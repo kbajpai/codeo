@@ -254,3 +254,4 @@
 | `issue:219` | Close the #204, #206, #195, #181 and #213 QC leftovers; board Status Backlog | backlog | 2026-11-28 |
 | `issue:220` | Make the shell tests deterministic under CI load; board Status Backlog | backlog | 2026-11-28 |
 | `issue:223` | Record the host a container runs on and show it with /codeo:meta; filed this session, board Status Backlog | ready | 2026-11-28 |
+| `issue:224` | Release v1.0.12 from main once #223 is closed; filed this session, board Status Backlog | ready | 2026-11-28 |
