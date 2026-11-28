@@ -8,6 +8,8 @@
 
 ## Where this stands
 
+**Round 2, after a send-back from `/codeo:qc` round 1. Q3 is open; nothing is drafted past it.** Answer it here or in the conversation, then re-run `/codeo:plan`. Round 1 below stays as written; its M3 row is the one QC found wrong (F1).
+
 Planned and approved: `docs/plans/2026-11-28-release-v1-0-12.md` (unstaged). Q1-Q2 are answered, nothing is open, `overlap.sh 224` printed nothing and the `skill:meta` lease is held. The next step is `/codeo:implement`, once the plan is reviewed and committed.
 
 What exploration found:
@@ -63,6 +65,19 @@ Go with the recommendation: M1-M5 plus the omissions the unreleased work introdu
 **Answer:**
 Go with the recommendation: point `tests/meta-skill.test.sh` at `bash tools/changelog.sh cat` (engineer, in the conversation, 2026-11-28: "Go with your picks"; recorded here by the skill).
 
+### Q3 — QC found two false statements the release PR put in the README, and `v1.0.12` is tagged. How does the correction ship?
+
+**Why it matters:** `/codeo:qc` round 1 sent the work back here. F1: `README.md:306` and `.devcontainer/README.md:148` say `codeo done` needs neither `claude` nor `jq`; it needs `jq` (`home_clone` runs `.devcontainer/scripts/role.sh`, which reads `baseBranch` with `jq` at line 53, `plugin_root` runs `codeo-root.sh`, `jq` at line 36, and `cleanup.sh prove` uses it), and without `jq` it stops with `is not a codeo home checkout`. My round-1 M3 row read `cmd_done`'s body alone and was wrong. F2: `README.md:248` leads "The project's clone **is at** `~/<codename>`" in a list of conditions that must hold; it was "is not at", and my own restoring edit inverted it. Acceptance criterion 2 says every mismatch is fixed "in the release PR", and that PR is merged and tagged; a pushed tag is never moved. So the criterion cannot be met as written any more, and the choice is where the fix goes and whether a release follows it now.
+
+**Options:**
+- **Fix on this branch; it reaches `main` with the pin PR and ships in the next release.** A round-2 plan corrects F1 and F2 plus the three non-blocking findings (F3: the old "makes every `codeo` command stop" sentence in `.devcontainer/README.md:290` and `docs/container-templates.md:164`; F4: `open` listed unqualified at `README.md:248`; F5: the `codeo go` troubleshooting Cause), and adds `changelog.d/224.md` so the next release's notes say the v1.0.12 README was corrected. `main`'s README is right within the day; the `v1.0.12` tag's copy stays wrong until a v1.0.13 exists. Criterion 2 is then met on `main`, not in the tag, and `/codeo:qc` records it that way.
+- **The same fix, then cut v1.0.13 straight away.** A second release PR, tag, GitHub Release and pin, so the newest tag's README is right. That is a new issue (this one is v1.0.12, and waiting for other issues is out of its scope), and roughly this workflow again for five sentences of documentation.
+- **Leave `v1.0.12` and `main` as they are and file the corrections as an issue.** The pin PR then merges with criterion 2 not met.
+
+*Recommendation:* the first. The plugin's behaviour is unaffected; the false statements are in prose an adopter reads on GitHub's default branch, which is `main`, and that is corrected at once. A fragment makes the correction visible in the next release without spending a release on it. If you would rather have a clean tag, say so and I will note v1.0.13 as a follow-up issue for you to file in the home checkout.
+
+**Answer:**
+
 ## Notes
 
 `superpowers:brainstorming` ran before these questions. The role check (`role.sh --check plan`) exited 0 and `lock.sh verify` printed `lock: verified #224 as kbajpai`. The overlays `plan-shape`, `proof-of-done` and `wiki-rules` are not set (exit 3), so the generic shape and the default proof apply. No invariants document, no shared environment and no `wiki` module are configured, so no task carries `Needs lease:`. One exclusive resource is configured, `skill` (`skills/**`, `tests/*-skill.test.sh`); whether the footprint names `skill:meta` depends on Q2. The lock's host is `container`, so the engineer-host tasks (merges, tag push, rebuild) need no shell question: each command is a single neutral command. Steps 6 and 7 (`engineering:system-design`, `engineering:architecture`) do not apply: no new component and no technology choice.
@@ -106,3 +121,4 @@ sequenced:  none
 - 2026-11-28 — Q1-Q2 raised · cost: 8m · fable-5-2 116k in + 1.2M cached / 16k out · sonnet-5-5 377k in + 7.1M cached / 43k out
 - 2026-11-28 — Q1-Q2 answered; draft written to plan-draft.md for review · cost: unavailable
 - 2026-11-28 — planned: docs/plans/2026-11-28-release-v1-0-12.md · cost: 3m · sonnet-5-5 147k in + 1.6M cached / 21k out
+- 2026-11-28 — round 2 (send-back from qc.md round 1): Q3 raised · cost: 0m · fable-5-2 295k in + 28k cached / 1k out
