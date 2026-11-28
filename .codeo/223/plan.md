@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3, after a send-back from `/codeo:qc` round 2 (F10-F17). No question is open: each finding has one truthful fix that needs no decision from the engineer. The round-3 plan is drafted at `.codeo/223/plan-draft.md` and waits for approval.
+Round 3, finished. The footprint check prints nothing and the `skill:meta` lease is held. The round-3 plan is written at `docs/plans/2026-11-28-record-host-meta-223-round-3.md`, unstaged. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -94,15 +94,6 @@ Accepted the recommendation: record only a private address, otherwise `unknown: 
 7. `docker version --format {{.Server.Platform.Name}}/{{.Server.Version}}`
 
 
-### Footprint
-
-```
-files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/scripts/role.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, .sbx/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.sbx/codeo-sandbox.sh, scripts/meta.sh, skills/meta/**, tests/host.test.sh, tests/meta.test.sh, tests/meta-skill.test.sh, tests/host-launch.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, tests/role-guard.test.sh, tests/cmd-mode.test.sh, docs/skills.md, docs/handoff.md, docs/container-templates.md, docs/plans/2026-11-28-record-host-meta-223.md, docs/plans/2026-11-28-record-host-meta-223-round-2.md, docs/plans/2026-11-28-record-host-meta-223-round-3.md, README.md, changelog.d/223.md
-wiki:       none
-exclusive:  skill:meta
-sequenced:  none
-```
-
 ## Outcome
 
 Plan: `docs/plans/2026-11-28-record-host-meta-223.md` (9 tasks), left unstaged for the engineer to commit. Shape: an executable plan under `docs/plans/`; no reference doc, since no architectural choice outlives the work.
@@ -129,6 +120,29 @@ Plan: `docs/plans/2026-11-28-record-host-meta-223-round-2.md` (7 tasks), unstage
 **Intake question resolved:** none new.
 **Lock held:** `skill:meta` (still this issue's).
 
+
+### Round 3
+
+2026-11-28
+(send-back from qc.md round 2)
+
+Plan: `docs/plans/2026-11-28-record-host-meta-223-round-3.md` (7 tasks), unstaged for the engineer to commit; rounds 1 and 2's plans stand as its spec. Shape: an executable plan under `docs/plans/`; no reference doc. No question was raised: each finding has one truthful fix that needs no decision from the engineer.
+
+**Decisions.** The rule of the round: record a value only on positive evidence, otherwise `unknown:` with a reason that asserts nothing unobserved. F10 (blocking, the plan's): the VS Code placeholder also requires the sandbox marker to be absent, and a launcher's `ensure_record` treats a `source=dev-container` record as absent and replaces it with a late record of real facts (a record a launcher wrote is still never rewritten); a late sandbox record's image is `unknown: the image pin is not read for an existing sandbox` (F14). F11 (blocking): `lan_ip` is the private address of the default route's interface (Linux: the `ip route get` source, decisive; fallbacks skip docker, br-, virbr and veth interfaces and 172.17.*; macOS: `route -n get default`'s interface, else en0/en1; a leading-zero octet is not an address). F12 (blocking): the Wi-Fi device is found with `networksetup -listallhardwareports`, a name is accepted only from a `Current Wi-Fi Network: ` line, every other answer is one `unknown:` that does not claim the Mac is offline; the `nmcli` colon escape is undone; a Docker engine with no platform name reads `Docker Engine <version>` (F16). F13/F15: a late record is shown as `Recorded by:` and the container no-record line stops claiming why a record is missing. F17: `docs/skills.md` names the sandbox marker.
+**Options rejected.** Gating the placeholder on `REMOTE_CONTAINERS` instead of the marker (a VS Code container started another way would not carry it); keeping the first private `hostname -I` entry with an exclusion list only (a public route source would still fall through to a bridge); a `Wi-Fi`-name allowlist of known `networksetup` phrases (the "Current Wi-Fi Network:" prefix is the only positive evidence).
+**Documentation the plan changes:** `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `docs/skills.md`, `changelog.d/223.md`. No wiki module.
+**Intake question resolved:** none new.
+**Lock held:** `skill:meta` (still this issue's).
+
+### Footprint
+
+```
+files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/scripts/role.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, .sbx/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.sbx/codeo-sandbox.sh, scripts/meta.sh, skills/meta/**, tests/host.test.sh, tests/meta.test.sh, tests/meta-skill.test.sh, tests/host-launch.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, tests/role-guard.test.sh, tests/cmd-mode.test.sh, docs/skills.md, docs/handoff.md, docs/container-templates.md, docs/plans/2026-11-28-record-host-meta-223.md, docs/plans/2026-11-28-record-host-meta-223-round-2.md, docs/plans/2026-11-28-record-host-meta-223-round-3.md, README.md, changelog.d/223.md
+wiki:       none
+exclusive:  skill:meta
+sequenced:  none
+```
+
 ## Log
 
 - 2026-11-28 — Q1-Q4 raised · cost: 3m · fable-5-2 111k in + 1M cached / 14k out · sonnet-5-5 118k in + 1M cached / 13k out
@@ -136,3 +150,4 @@ Plan: `docs/plans/2026-11-28-record-host-meta-223-round-2.md` (7 tasks), unstage
 - 2026-11-28 — round 2 (send-back from qc.md round 1): Q5 raised · cost: 0m · fable-5-2 341k in + 25k cached / 800 out
 - 2026-11-28 — planned (round 2): docs/plans/2026-11-28-record-host-meta-223-round-2.md · cost: 9m · fable-5-2 349k in + 762k cached / 3k out · sonnet-5-5 30k in + 1.5M cached / 11k out
 - 2026-11-28 — round 3 (send-back from qc.md round 2): no question raised, draft written for review · cost: 1m · fable-5-2 478k in + 28k cached / 3k out
+- 2026-11-28 — planned (round 3): docs/plans/2026-11-28-record-host-meta-223-round-3.md · cost: 8m · fable-5-2 495k in + 1.1M cached / 13k out · sonnet-5-5 29k in + 486k cached / 790 out
