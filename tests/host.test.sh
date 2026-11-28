@@ -164,10 +164,33 @@ t_a_fact_the_host_cannot_supply_is_unknown_with_a_reason() {
     hs_out networksetup "Current Wi-Fi Network: <redacted>"
     hs_capture
     want 'wifi=unknown: macOS hides the Wi-Fi name from command-line tools without Location Services permission'
+}
+
+t_wifi_not_associated_reads_not_connected() {
+    current=wifi_not_associated_reads_not_connected
     hs_setup assoc macos
     hs_out networksetup "You are not associated with an AirPort network."
     hs_capture
-    want 'wifi=unknown: networksetup printed nothing'
+    want 'wifi=unknown: not connected to Wi-Fi'
+}
+
+t_wifi_names_both_missing_tools() {
+    current=wifi_names_both_missing_tools
+    hs_setup nowifi linux
+    hs_capture
+    want 'wifi=unknown: neither iwgetid nor nmcli is available'
+}
+
+t_wifi_one_tool_missing_names_the_other() {
+    current=wifi_one_tool_missing_names_the_other
+    hs_setup onlynm linux
+    hs_stub nmcli
+    hs_capture
+    want 'wifi=unknown: nmcli printed nothing'
+    hs_setup onlyiw linux
+    hs_stub iwgetid
+    hs_capture
+    want 'wifi=unknown: iwgetid printed nothing'
 }
 
 t_empty_path_gives_unknown_everywhere_and_exits_0() {
@@ -184,6 +207,7 @@ t_empty_path_gives_unknown_everywhere_and_exits_0() {
         case $line in '#'*) continue ;; *=) fail "empty value: $line" ;; esac
     done <<<"$hs_out_text"
     want 'container=c1'; want 'image=img:1'
+    want 'wifi=unknown: neither iwgetid nor nmcli is available'
     want 'host_name=unknown: hostname not available'
     want 'host_arch=unknown: uname not available'
     HS_PATH= hs_run capture --name '' --image '' --source sandbox
@@ -317,6 +341,9 @@ cases=(
     t_late_capture_adds_after_creation_yes
     t_engine_flag_replaces_docker
     t_a_fact_the_host_cannot_supply_is_unknown_with_a_reason
+    t_wifi_not_associated_reads_not_connected
+    t_wifi_names_both_missing_tools
+    t_wifi_one_tool_missing_names_the_other
     t_macos_os_falls_back_to_uname_sr
     t_non_numeric_memory_has_a_reason
     t_empty_path_gives_unknown_everywhere_and_exits_0

@@ -189,17 +189,25 @@ fact_wifi() {
     if is_macos; then
         if probe networksetup -getairportnetwork en0; then
             case $val in
-                "You are not associated"*) val=; miss='unknown: networksetup printed nothing' ;;
+                "You are not associated"*) val=; miss='unknown: not connected to Wi-Fi' ;;
                 *redacted*) val=; miss='unknown: macOS hides the Wi-Fi name from command-line tools without Location Services permission' ;;
                 *) val=${val#Current Wi-Fi Network: } ;;
             esac
         fi
     else
-        probe iwgetid -r
-        if [[ -z $val ]] && command -v nmcli >/dev/null 2>&1; then
-            while IFS= read -r line; do
-                case $line in yes:*) val=$(clean "${line#yes:}"); break ;; esac
-            done < <(nmcli -t -f active,ssid dev wifi 2>/dev/null)
+        local have_iw= have_nm=
+        command -v iwgetid >/dev/null 2>&1 && have_iw=1
+        command -v nmcli >/dev/null 2>&1 && have_nm=1
+        if [[ -z $have_iw && -z $have_nm ]]; then
+            miss='unknown: neither iwgetid nor nmcli is available'
+        else
+            if [[ -n $have_iw ]]; then probe iwgetid -r || true; fi
+            if [[ -z $val && -n $have_nm ]]; then
+                while IFS= read -r line; do
+                    case $line in yes:*) val=$(clean "${line#yes:}"); break ;; esac
+                done < <(nmcli -t -f active,ssid dev wifi 2>/dev/null)
+                [[ -n $val ]] || { [[ -n $miss ]] || miss='unknown: nmcli printed nothing'; }
+            fi
         fi
     fi
     emit wifi
