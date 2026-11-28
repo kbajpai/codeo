@@ -173,6 +173,144 @@ t_the_record_is_passed_through_stdin_not_on_the_command_line() {
     grep -q '^host_os=' "$hl_dir/rec_stdin" || fail 'the record on stdin lacks host_os'
 }
 
+sandbox_script="$repo/.sbx/codeo-sandbox.sh"
+
+# sx_setup <name> [state]: a scratch directory sx_dir with stub sbx and git in bin/ and a clone codeo-7
+# in work/. Files: sandboxes (what `sbx ls` prints), rec_rc (status of `test -s` on the record), write_rc,
+# version (what `sbx version` prints), version_rc, calls, rec_stdin.
+sx_setup() {
+    sx_dir="$scratch/$1"
+    mkdir -p "$sx_dir/bin" "$sx_dir/work/codeo-7/.git"
+    : >"$sx_dir/calls"
+    if [[ "${2:-missing}" == running ]]; then echo 'codeo-7 claude running' >"$sx_dir/sandboxes"; else : >"$sx_dir/sandboxes"; fi
+    echo 1 >"$sx_dir/rec_rc"
+    echo 0 >"$sx_dir/write_rc"
+    echo 'sbx 0.9.1' >"$sx_dir/version"
+    echo 0 >"$sx_dir/version_rc"
+    echo 'docker.io/sbx/claude@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' >"$sx_dir/pin"
+    cat >"$sx_dir/bin/sbx" <<'STUB'
+#!/bin/bash
+d=${0%/bin/sbx}
+echo "$*" >>"$d/calls"
+case "$1" in
+    ls) cat "$d/sandboxes" ;;
+    version) cat "$d/version"; exit "$(<"$d/version_rc")" ;;
+    exec)
+        case "$*" in
+            *"test -s"*) exit "$(<"$d/rec_rc")" ;;
+            "exec -i "*" cat > "*)
+                while IFS= read -r line || [[ -n "$line" ]]; do echo "$line"; done >"$d/rec_stdin"
+                rc=$(<"$d/write_rc")
+                if ((rc == 0)); then echo 0 >"$d/rec_rc"; fi
+                exit "$rc" ;;
+            *container-name.sh*) echo codeo-7 ;;
+        esac ;;
+esac
+exit 0
+STUB
+    cat >"$sx_dir/bin/git" <<'STUB'
+#!/bin/bash
+if [[ "$*" == *"branch --show-current"* ]]; then echo fix/x; fi
+exit 0
+STUB
+    chmod +x "$sx_dir/bin/sbx" "$sx_dir/bin/git"
+    printf '%s\n' 'exit 0' >"$sx_dir/track.sh"
+}
+
+# sx_run: run `codeo-sandbox.sh issue 7 fix/x` with only the stubs (and /usr/bin:/bin) on PATH; sets sx_rc, sx_err.
+sx_run() {
+    sx_rc=0
+    : >"$sx_dir/gitconfig"
+    env -i PATH="$sx_dir/bin:/usr/bin:/bin" HOME="$sx_dir" GIT_CONFIG_GLOBAL="$sx_dir/gitconfig" \
+        CODEO_TRACK="$sx_dir/track.sh" CODEO_HOST="${HL_HOST-$host_script}" CODEO_SBX_IMAGE="$sx_dir/pin" \
+        "$bash_abs" -c 'cd "$1" && shift && exec "$@"' _ "$sx_dir/work" "$bash_abs" "$sandbox_script" issue 7 fix/x \
+        >"$sx_dir/out" 2>"$sx_dir/err" || sx_rc=$?
+    sx_err=$(<"$sx_dir/err")
+}
+
+# sx_record_writes: how many times the record was written.
+sx_record_writes() { grep -c '^exec -i .* cat > ' "$sx_dir/calls" || true; }
+
+t_sandbox_creation_writes_the_record() {
+    sx_setup sbxcreate
+    sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue exited $sx_rc: $sx_err"
+    [[ "$(sx_record_writes)" == 1 ]] || fail "expected one record write: $(<"$sx_dir/calls")"
+    [[ "$(head -n 1 "$sx_dir/rec_stdin" 2>/dev/null || true)" == '# codeo host record'* ]] || fail 'the record does not start with the comment line'
+    grep -q '^source=sandbox$' "$sx_dir/rec_stdin" || fail 'the record lacks source=sandbox'
+    ! grep -q 'after_creation' "$sx_dir/rec_stdin" || fail 'a fresh creation has after_creation'
+    grep -q '^container=codeo-7$' "$sx_dir/rec_stdin" || fail 'the record lacks container=codeo-7'
+    grep -q '^image=docker.io/sbx/claude@sha256:0123' "$sx_dir/rec_stdin" || fail 'the record lacks the pinned image'
+    local key
+    for key in captured= host_name= host_user= host_os= lan_ip= wifi= 'codeo host record'; do
+        ! grep -qF -- "$key" "$sx_dir/calls" || fail "an sbx argv carries $key: $(<"$sx_dir/calls")"
+    done
+}
+
+t_existing_record_is_kept() {
+    sx_setup sbxkept running
+    echo 0 >"$sx_dir/rec_rc"
+    sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue exited $sx_rc: $sx_err"
+    [[ "$(sx_record_writes)" == 0 ]] || fail "the record was rewritten: $(<"$sx_dir/calls")"
+    [[ -z "$sx_err" ]] || fail "a run with a record printed: $sx_err"
+}
+
+t_late_record_for_an_existing_sandbox() {
+    sx_setup sbxlate running
+    sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue exited $sx_rc: $sx_err"
+    [[ "$(sx_record_writes)" == 1 ]] || fail 'expected one record write'
+    grep -q '^after_creation=yes$' "$sx_dir/rec_stdin" || fail 'a late record lacks after_creation=yes'
+    grep -q '^source=sandbox$' "$sx_dir/rec_stdin" || fail 'the late record lacks source=sandbox'
+    grep -q '^image=sbx claude image$' "$sx_dir/rec_stdin" || fail "the late record's image: $(grep '^image=' "$sx_dir/rec_stdin")"
+}
+
+t_engine_line_names_sbx() {
+    sx_setup sbxengine
+    sx_run
+    grep -q '^engine=sbx sbx 0.9.1$' "$sx_dir/rec_stdin" || fail "engine line: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    # Only the first line of a multi-line version counts.
+    sx_setup sbxengine2 running
+    printf '%s\n' 'sbx 1.2' 'build abc' >"$sx_dir/version"
+    sx_run
+    grep -q '^engine=sbx sbx 1.2$' "$sx_dir/rec_stdin" || fail "multi-line engine: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    # A failing or silent `sbx version` leaves just sbx.
+    sx_setup sbxengine3 running
+    echo 1 >"$sx_dir/version_rc"
+    sx_run
+    grep -q '^engine=sbx$' "$sx_dir/rec_stdin" || fail "failed version: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    sx_setup sbxengine4 running
+    : >"$sx_dir/version"
+    sx_run
+    grep -q '^engine=sbx$' "$sx_dir/rec_stdin" || fail "silent version: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+}
+
+t_missing_script_notes_once() {
+    sx_setup sbxnohost
+    HL_HOST="$sx_dir/nope.sh" sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue exited $sx_rc: $sx_err"
+    [[ "$(sx_record_writes)" == 0 ]] || fail 'a record was written without codeo-host.sh'
+    [[ "$(grep -c 'codeo-sandbox: note: codeo-host.sh is not beside this script' "$sx_dir/err")" == 1 ]] || fail "expected one note: $sx_err"
+    grep -q 'devcontainer-start.sh' "$sx_dir/calls" || fail 'the start script did not run'
+}
+
+t_sandbox_capture_or_write_failure_never_fails_the_launch() {
+    sx_setup sbxcapfail
+    printf '%s\n' 'exit 3' >"$sx_dir/host.sh"
+    HL_HOST="$sx_dir/host.sh" sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue exited $sx_rc: $sx_err"
+    [[ "$(grep -c 'codeo-sandbox: note:' "$sx_dir/err")" == 1 ]] || fail "expected one note: $sx_err"
+    [[ "$(sx_record_writes)" == 0 ]] || fail 'a record was written after a failed capture'
+    grep -q 'devcontainer-start.sh' "$sx_dir/calls" || fail 'the start script did not run'
+    sx_setup sbxwritefail
+    echo 1 >"$sx_dir/write_rc"
+    sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue with a failing write exited $sx_rc: $sx_err"
+    [[ "$(grep -c 'codeo-sandbox: note:' "$sx_dir/err")" == 1 ]] || fail "expected one note for the write: $sx_err"
+    grep -q 'devcontainer-start.sh' "$sx_dir/calls" || fail 'the start script did not run after a failed write'
+}
+
 cases=(
     t_home_creation_writes_the_record_once
     t_second_run_does_not_rewrite
@@ -181,6 +319,12 @@ cases=(
     t_missing_codeo_host_prints_one_note_and_still_creates
     t_capture_failure_never_fails_the_launch
     t_the_record_is_passed_through_stdin_not_on_the_command_line
+    t_sandbox_creation_writes_the_record
+    t_existing_record_is_kept
+    t_late_record_for_an_existing_sandbox
+    t_engine_line_names_sbx
+    t_missing_script_notes_once
+    t_sandbox_capture_or_write_failure_never_fails_the_launch
 )
 
 for current in "${cases[@]}"; do
