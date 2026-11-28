@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 are answered (the recommended option each time). The plan is drafted in `.codeo/227/plan-draft.md` and waits for the engineer's approval; nothing is open in this file.
+Planned and approved. Plan: `docs/plans/2026-11-28-close-223-qc-leftovers-227.md` (unstaged). Nothing is open. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -62,6 +62,21 @@ Accept all four. (The engineer's reply in the conversation, 2026-11-28: "go ahea
 
 - 2026-11-28 — approved by the engineer ("Approved"); the plan is `docs/plans/2026-11-28-close-223-qc-leftovers-227.md`, left unstaged.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-11-28-close-223-qc-leftovers-227.md`, approved by the engineer, left unstaged. Shape: a scoped, executable plan under `plansDir` (eleven test-first tasks, one `Runs on: the engineer's host`); no reference doc, since nothing here is a standing decision. `superpowers:brainstorming` and `superpowers:writing-plans` were used; `engineering:system-design` and `engineering:architecture` were not needed (no new component; the one design choice, Q2, is in the plan's Global Constraints).
+
+**Decisions.**
+- Q1: the real-Mac check runs in this workflow (Task 10: three neutral commands on the engineer's Mac). The end-to-end `codeo update` → `codeo home --rebuild` → `/codeo:meta` needs a release, so the pull request names it as the post-release check.
+- Q2: a caveat about a doubtful fact is a parenthesis inside the recorded value, as `host_os` already does. Rejected: caveat keys printed by `meta.sh`; refusing the value as `unknown:`.
+- Q3: accepted as they are: an IPv4-mapped IPv6 address, a leading-zero octet, a network named like `Redacted Cafe`, and the unmarked sandbox (only its line is reworded). The plan also accepts a CRLF-edited placeholder as a record.
+- Plan's own calls: a `hostname -I` pick in 172.16/12 carries the caveat and other picks stay bare; the VS Code placeholder's `container=` reads `unknown: not known inside the container (clone folder <name>)`; `probe` treats non-zero status with output as a miss and keeps `printed nothing` for non-zero with none.
+- About half the issue's findings were already fixed by #223's round 3; the plan's ledger names the test that proves each.
+
+**Documentation the plan changes:** `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `docs/skills.md` (including its flowchart) and `changelog.d/227.md`. No wiki module. No intake question was resolved here.
+
+**Overlap:** `overlap.sh 227` and `overlap.sh --outside 227` printed nothing; #193 and #220 had no footprint and no changed path. No exclusive resource is named, so no lease was taken.
+
 ### Footprint
 
 ```
@@ -71,11 +86,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-28 — Q1-Q3 raised · cost: 2m · fable-5-2 109k in + 511k cached / 8k out
 - 2026-11-28 — Q1-Q3 answered; plan drafted in plan-draft.md, awaiting approval · cost: 7m · fable-5-2 129k in + 944k cached / 13k out · sonnet-5-5 167k in + 684k cached / 31k out
+- 2026-11-28 — planned: docs/plans/2026-11-28-close-223-qc-leftovers-227.md · cost: 9m · fable-5-2 129k in + 944k cached / 13k out · sonnet-5-5 173k in + 2M cached / 37k out
