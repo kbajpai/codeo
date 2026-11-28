@@ -1,4 +1,4 @@
-# Issue — new-223-qc-leftovers
+# Issue #227 — issue
 
 ## Questions
 
@@ -59,7 +59,7 @@ Docs, comments and tests:
 
 ## Outcome
 
-Draft awaiting approval.
+Approved and filed as #227 (priority: low).
 
 ## Log
 
