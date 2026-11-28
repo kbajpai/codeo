@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q4 are answered (recommendations accepted; Q2 taken as skip). The plan is drafted at `.codeo/223/plan-draft.md` and waits for the engineer's approval.
+Round 1, finished. Q1-Q4 are answered, the footprint check prints nothing, and the `skill:meta` lease is held. The plan is written at `docs/plans/2026-11-28-record-host-meta-223.md`, unstaged. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -83,6 +83,18 @@ Accepted the recommendation: a shared `codeo-host.sh` beside the other host scri
 7. `docker version --format {{.Server.Platform.Name}}/{{.Server.Version}}`
 
 
+## Outcome
+
+Plan: `docs/plans/2026-11-28-record-host-meta-223.md` (9 tasks), left unstaged for the engineer to commit. Shape: an executable plan under `docs/plans/`; no reference doc, since no architectural choice outlives the work.
+
+**Decisions.** A shared host script `codeo-host.sh` captures the facts and both launchers pipe the record into `$HOME/.codeo-host` in the environment (Q4). A VS Code container records what it can see and marks each host fact `unknown: <reason>`; `devcontainer.json` is unchanged (Q1). A running container with no record gets a late one, marked captured after creation (Q3). `/codeo:meta` is unguarded like `/codeo:doctor`; no role guard, overlay or inventory rule. The public IP is never read. No codeo version or container-side architecture, CPU or memory is recorded (calls of mine).
+**Options rejected.** An `initializeCommand` or `localEnv` for VS Code (needs bash on the host, no host checkout in a volume clone, and the test forbids `localEnv`); the capture duplicated into both launchers; creation-only records.
+**Q2 resolved as skip:** no host trial was run, so every task is proved with stubbed commands and `/codeo:qc` checks criterion 1 on the engineer's Mac. The Wi-Fi name may read unknown there.
+**Documentation the plan changes:** `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `docs/skills.md`, `docs/handoff.md`, `docs/container-templates.md`, `changelog.d/223.md`. No wiki module.
+**Intake question resolved:** whether each launch path can supply every fact: containers and sandboxes can, VS Code cannot and says why.
+**Lock taken:** `skill:meta`.
+
+
 ### Footprint
 
 ```
@@ -92,10 +104,7 @@ exclusive:  skill:meta
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-28 — Q1-Q4 raised · cost: 3m · fable-5-2 111k in + 1M cached / 14k out · sonnet-5-5 118k in + 1M cached / 13k out
+- 2026-11-28 — planned: docs/plans/2026-11-28-record-host-meta-223.md · cost: 8m · fable-5-2 113k in + 1.4M cached / 15k out · sonnet-5-5 249k in + 1.8M cached / 34k out
