@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1 is answered (fragment only). The draft plan is at `.codeo/193/plan-draft.md`, awaiting the engineer's approval at the review gate; nothing is open.
+Q1 is answered (fragment only). The plan was approved and written to `docs/plans/2026-11-28-close-179-182-qc-leftovers-193.md` (unstaged). The footprint overlaps #227 on `README.md`: Q2 is open, and the outcome waits for it.
 
 ## Questions
 
@@ -37,6 +37,14 @@ record as not fixed.
 
 **Answer:**
 Fragment only. (The engineer's reply in the conversation, 2026-11-28: "go with your picks", taking the recommended option.)
+
+### Q2 — #227 overlaps on `glob:README.md`: how to proceed?
+
+**Why it matters:** #227 (branch `chore/227-close-223-qc-leftovers-untrue`, assignee kbajpai, at step plan, waiting for `/codeo:implement`) lists `README.md` in its footprint, and so does this plan; `overlap.sh` printed `glob:README.md`. The two touch different passages as far as the plans say: this plan edits the Start-here step 6 (`README.md:27`), the `/codeo:setup` paragraph (`:173`), the stuck-lock entry (`:524`), the `config.` entry (`:562`) and the *Updating* superpowers sentence (`:658`); #227's issue edits the README's list of unusable host-record values (reserved 240-254), in the host-record section. #227 also lists `docs/skills.md` and the tests under `tests/` for the host record, none of which this plan touches, and this plan's `tests/readme.test.sh` is not in #227's footprint (though a README edit of #227's may need a pin there). *Proceed and coordinate* drafts as is; the second to merge rebases over edits in different paragraphs of one file. *Sequence after #227* holds this plan's hand-off until #227 merges. *Re-scope* drops the README tasks (1-4) from this pull request.
+
+**Options:** proceed and coordinate (recommended: the passages are far apart, and a rebase over separate paragraphs is cheap) · sequence after #227 · re-scope.
+
+**Answer:**
 
 ## Notes
 
@@ -100,3 +108,4 @@ _Pending — written at the hand-off._
 
 - 2026-11-28 — Q1 raised · cost: 2m · fable-5-2 112k in + 923k cached / 7k out
 - 2026-11-28 — Q1 answered; draft written for review · cost: 9m · fable-5-2 124k in + 1.4M cached / 12k out · sonnet-5-5 146k in + 642k cached / 27k out
+- 2026-11-28 — plan approved and written; footprint committed; Q2 raised (overlap with #227) · cost: 12m · fable-5-2 124k in + 1.4M cached / 12k out · sonnet-5-5 159k in + 1.4M cached / 29k out
