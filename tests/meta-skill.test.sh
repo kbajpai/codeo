@@ -96,13 +96,21 @@ grep -qF 'the interface the default route uses' "$cl" || check_fail "changelog.d
 grep -qF 'replaced by the real record' "$cl" || check_fail "changelog.d/223.md lacks the placeholder-replacement rule"
 for page in README.md .devcontainer/README.md changelog.d/223.md; do
     ! grep -qF 'never a Docker bridge address' "$repo/$page" || check_fail "$page overclaims: never a Docker bridge address"
-    grep -qF 'bridge address is skipped when the default route gives none' "$repo/$page" || check_fail "$page lacks the bridge-skip rule"
 done
 ! grep -qF 'without a route the global' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md says without a route"
 grep -qF 'without a usable route source' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the usable-route-source rule"
 grep -qF 'else none, or a VS Code placeholder' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md diagram does not draw the placeholder case"
-grep -qF 'only where `hostname -I` is the probe' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the IPv6 probe rule"
 ! grep -qF 'The first line of a record it shows' "$repo/docs/skills.md" || check_fail "docs/skills.md says first line"
+for page in README.md changelog.d/223.md; do
+    grep -qF 'hostname -I` skips only the default Docker bridge, 172.17.*' "$repo/$page" || check_fail "$page lacks the per-probe bridge rule"
+    ! grep -qF 'bridge address is skipped when the default route gives none' "$repo/$page" || check_fail "$page overclaims the bridge skip"
+done
+! grep -qF 'bridge address is skipped when the default route gives none' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md overclaims the bridge skip"
+grep -qF 'skipping `docker*`, `br-*`, `virbr*` and `veth*`' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the per-probe bridge sentence"
+for page in README.md .devcontainer/README.md; do
+    grep -qF 'and so do IPv6 fc00::/7 and fe80::/10 when a probe returns one' "$repo/$page" || check_fail "$page lacks the IPv6 rule"
+    ! grep -qF 'only where `hostname -I` is the probe' "$repo/$page" || check_fail "$page restricts IPv6 to hostname -I"
+done
 
 # has_does_not_depend_on_pipe_timing: under pipefail, a pipe into an early-exit grep can report 141 (SIGPIPE) when
 # grep quits at its first match, so a present line looks missing (and a negation can wrongly pass).
