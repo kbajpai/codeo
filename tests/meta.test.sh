@@ -85,6 +85,20 @@ late_record_says_captured_after_creation() {
     grep -q '^Captured after creation: yes — ' <<<"$out" || fail "no late line: $out"
 }
 
+late_record_says_recorded_by() {
+    write_record
+    sed -i 's/^source=.*/&\nafter_creation=yes/' "$record"; run "$record"
+    has 'Recorded by: the codeo host command'
+    if grep -q '^Created by:' <<<"$out"; then fail "Created by on a late record: $out"; fi
+    grep -q '^Captured after creation: yes — ' <<<"$out" || fail "late line gone: $out"
+}
+
+timely_record_still_says_created_by() {
+    write_record; run "$record"
+    has 'Created by: the codeo host command'
+    if grep -q '^Recorded by:' <<<"$out"; then fail "Recorded by on a timely record: $out"; fi
+}
+
 missing_key_prints_not_recorded() {
     write_record
     sed -i '/^lan_ip=/d' "$record"; run "$record"
@@ -95,11 +109,13 @@ missing_key_prints_not_recorded() {
 no_record_in_a_container_says_created_before() {
     : > "$scratch/dockerenv"
     out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
-    has 'No host record: this container was created before codeo recorded its host. Run codeo shell <N> on the host for an issue container or codeo home for the home container, or rebuild with --rebuild, to write one.'
+    has 'No host record: this container has none. Run codeo shell <N> on the host for an issue container, or codeo home for the home container, to write one (run codeo update first if the host scripts are older than this feature).'
     not_has 'codeo issue'
+    not_has 'created before'
     out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/dockerenv" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
-    has 'No host record: this container was created before codeo recorded its host. Run codeo shell <N> on the host for an issue container or codeo home for the home container, or rebuild with --rebuild, to write one.'
+    has 'No host record: this container has none. Run codeo shell <N> on the host for an issue container, or codeo home for the home container, to write one (run codeo update first if the host scripts are older than this feature).'
     not_has 'codeo issue'
+    not_has 'created before'
 }
 
 no_record_in_a_sandbox_names_issue_sandbox() {
@@ -112,8 +128,9 @@ no_record_in_a_sandbox_names_issue_sandbox() {
 no_record_in_a_container_still_names_shell_home_rebuild() {
     : > "$scratch/dockerenv"
     out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
-    has 'No host record: this container was created before codeo recorded its host. Run codeo shell <N> on the host for an issue container or codeo home for the home container, or rebuild with --rebuild, to write one.'
+    has 'No host record: this container has none. Run codeo shell <N> on the host for an issue container, or codeo home for the home container, to write one (run codeo update first if the host scripts are older than this feature).'
     not_has 'sandbox'
+    not_has 'created before'
 }
 
 no_record_on_the_host_says_not_a_container() {
@@ -200,6 +217,7 @@ STUB
 
 cases=(prints_every_fact_and_the_capture_time source_labels unknown_fact_prints_its_reason
     snapshot_note_names_lan_ip_and_wifi_as_stale late_record_says_captured_after_creation
+    late_record_says_recorded_by timely_record_still_says_created_by
     missing_key_prints_not_recorded no_record_in_a_container_says_created_before
     no_record_in_a_sandbox_names_issue_sandbox no_record_in_a_container_still_names_shell_home_rebuild
     no_record_on_the_host_says_not_a_container works_in_an_empty_directory_with_no_repo

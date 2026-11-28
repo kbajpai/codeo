@@ -6,7 +6,7 @@
 #   meta.sh [record-path]
 #       record-path defaults to ${CODEO_HOST_RECORD:-$HOME/.codeo-host}.
 #       With a record: a heading, one `Label: value` line per fact (a fact the file lacks reads
-#       `unknown: not recorded`), `Captured after creation: yes — …` for a late record, then a note that the
+#       `unknown: not recorded`; the first is `Created by:`, or `Recorded by:` for a late record), `Captured after creation: yes — …` for a late record, then a note that the
 #       record is a snapshot. Without one, a single `No host record: …` line (the wording depends on whether
 #       the sandbox marker ${CODEO_SANDBOX_MARK:-$HOME/.codeo-sandbox} exists, else on whether /.dockerenv or
 #       /run/.containerenv exists; CODEO_DOCKERENV and CODEO_CONTAINERENV override those two).
@@ -18,7 +18,7 @@ if [[ ! -r $record || -d $record ]]; then
     if [[ -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} ]]; then
         echo 'No host record: this sandbox was created without a record. Run codeo issue <N> --sandbox on the host to write one.'
     elif [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]]; then
-        echo 'No host record: this container was created before codeo recorded its host. Run codeo shell <N> on the host for an issue container or codeo home for the home container, or rebuild with --rebuild, to write one.'
+        echo 'No host record: this container has none. Run codeo shell <N> on the host for an issue container, or codeo home for the home container, to write one (run codeo update first if the host scripts are older than this feature).'
     else
         echo 'No host record: this is not a container, so there is no record of a host. /codeo:meta reports the host of a codeo container or sandbox.'
     fi
@@ -60,7 +60,7 @@ esac
 echo 'Host that created this container'
 show 'Captured' "$captured"
 [[ $after == yes ]] && echo 'Captured after creation: yes — this record was written after the container already existed, so it may not describe the host that created it.'
-show 'Created by' "$created"
+if [[ $after == yes ]]; then show 'Recorded by' "$created"; else show 'Created by' "$created"; fi
 show 'Container' "$container"
 show 'Image' "$image"
 show 'Host name' "$host_name"
