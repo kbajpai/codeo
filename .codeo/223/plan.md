@@ -82,6 +82,16 @@ Accepted the recommendation: a shared `codeo-host.sh` beside the other host scri
 6. `ipconfig getsummary en0` (only the `SSID` line is needed; it may say `<redacted>`)
 7. `docker version --format {{.Server.Platform.Name}}/{{.Server.Version}}`
 
+
+### Footprint
+
+```
+files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, .sbx/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.sbx/codeo-sandbox.sh, scripts/meta.sh, skills/meta/**, tests/host.test.sh, tests/meta.test.sh, tests/meta-skill.test.sh, tests/host-launch.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, tests/role-guard.test.sh, docs/skills.md, docs/handoff.md, docs/container-templates.md, docs/plans/2026-11-28-record-host-meta-223.md, README.md, changelog.d/223.md
+wiki:       none
+exclusive:  skill:meta
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
