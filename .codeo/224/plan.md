@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-**Round 2, after a send-back from `/codeo:qc` round 1. Q3 is open; nothing is drafted past it.** Answer it here or in the conversation, then re-run `/codeo:plan`. Round 1 below stays as written; its M3 row is the one QC found wrong (F1).
+**Round 2, after a send-back from `/codeo:qc` round 1. Q3 is answered and the round-2 draft is under review (`.codeo/224/plan-draft.md`).** Round 1 below stays as written; its M3 row is the one QC found wrong (F1).
 
 Planned and approved: `docs/plans/2026-11-28-release-v1-0-12.md` (unstaged). Q1-Q2 are answered, nothing is open, `overlap.sh 224` printed nothing and the `skill:meta` lease is held. The next step is `/codeo:implement`, once the plan is reviewed and committed.
 
@@ -77,6 +77,7 @@ Go with the recommendation: point `tests/meta-skill.test.sh` at `bash tools/chan
 *Recommendation:* the first. The plugin's behaviour is unaffected; the false statements are in prose an adopter reads on GitHub's default branch, which is `main`, and that is corrected at once. A fragment makes the correction visible in the next release without spending a release on it. If you would rather have a clean tag, say so and I will note v1.0.13 as a follow-up issue for you to file in the home checkout.
 
 **Answer:**
+Go with the recommendation: fix on this branch, so the correction reaches `main` with the pin PR and ships in the next release, with a `changelog.d/224.md` fragment; criterion 2 is then met on `main`, not in the `v1.0.12` tag, and no v1.0.13 is cut now (engineer, in the conversation, 2026-11-28: "Go with your picks"; recorded here by the skill).
 
 ## Notes
 
