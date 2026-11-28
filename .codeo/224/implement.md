@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is **paused at Task 7**, waiting for your merge of the release pull request. Tasks 1-6 of `docs/plans/2026-11-28-release-v1-0-12.md` are done and nothing is open (no question; `sync-main.sh` found the branch already holding `origin/main`, and `overlap.sh 224` printed nothing).
+Round 1 is **paused at Task 9**, waiting for you to tag and push `v1.0.12`. Task 7 is done: #228 merged as `c6b4deb0b5d5ac9e9cc9d97dc2261eaf12fef8cb` (2026-11-28T21:28:23Z); the release worktree is removed. Task 8 is done: in a clean clone at that SHA, `git rev-parse HEAD` printed it, `jq -r .version .claude-plugin/plugin.json` printed `1.0.12` and `bash tests/run.sh` ended `all cases passed`. Tasks 1-6 of `docs/plans/2026-11-28-release-v1-0-12.md` are done and nothing is open (no question; `sync-main.sh` found the branch already holding `origin/main`, and `overlap.sh 224` printed nothing).
 
 **Release pull request: https://github.com/kbajpai/codeo/pull/228** (`release/v1.0.12`, base `main`, opened 2026-11-28T21:21:21Z, head `317fa35`). It changes exactly the eleven planned files and no `.codeo/` path: `.claude-plugin/plugin.json`, `.devcontainer/codeo`, `templates/containers/.devcontainer/codeo`, `CHANGELOG.md`, `changelog.d/207.md` and `changelog.d/223.md` (deleted), `README.md`, `.devcontainer/README.md`, `docs/updating.md`, `tests/install.test.sh`, `tests/meta-skill.test.sh`. On that head `bash tests/run.sh` and `bash tests/readme.test.sh` end `all cases passed`. The changelog heading's date is `2026-11-28`, the UTC date the pull request opened, which is the date `docs/release-checklist.md` asks for. The required checks `tests` and `qc-verdict` were pending when this was written.
 
@@ -37,3 +37,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-11-28 — Tasks 1-6 done; release pull request #228 opened; waiting for the merge (Task 7) · cost: unavailable (the invocation spans several stops; the subagents' cost is not summed)
+- 2026-11-28 — Tasks 7-8 done: #228 merged as `c6b4deb`; clean-clone test passed; waiting for the tag (Task 9) · cost: unavailable
