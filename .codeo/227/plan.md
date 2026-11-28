@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The issue, #223's `qc.md` and `implement.md`, and the code they point at are read. Three questions are open (Q1-Q3); the plan is drafted once they are answered.
+Q1-Q3 are answered (the recommended option each time). The plan is drafted in `.codeo/227/plan-draft.md` and waits for the engineer's approval; nothing is open in this file.
 
 ## Questions
 
@@ -21,6 +21,7 @@ If you pick *run it*, say whether the machine you would run it on is the Mac (zs
 **Options:** run it on my Mac in this workflow (recommended) · accept the gap, record it in the pull request.
 
 **Answer:**
+Run it on my Mac in this workflow. (The engineer's reply in the conversation, 2026-11-28: "go ahead with your picks", taking the recommended option; the machine is taken to be the Mac. The commands are neutral, so any shell passes them.)
 
 ### Q2 — Where does a caveat about a doubtful fact go: in the recorded value, or in a line `meta.sh` adds?
 
@@ -35,6 +36,7 @@ Either way the tunnel and bridge interface names (`tailscale*`, `wg*`, `tun*`, `
 **Options:** in the value (recommended) · a line from `meta.sh` · refuse instead.
 
 **Answer:**
+In the value. (The engineer's reply in the conversation, 2026-11-28: "go ahead with your picks", taking the recommended option.)
 
 ### Q3 — Which small leftovers are recorded as accepted and left as they are?
 
@@ -50,6 +52,7 @@ Everything else the issue lists is fixed, or shown in the plan's ledger as alrea
 **Options:** accept all four (recommended) · accept some (name them) · fix all four.
 
 **Answer:**
+Accept all four. (The engineer's reply in the conversation, 2026-11-28: "go ahead with your picks", taking the recommended option.)
 
 ## Notes
 
@@ -64,3 +67,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-11-28 — Q1-Q3 raised · cost: 2m · fable-5-2 109k in + 511k cached / 8k out
+- 2026-11-28 — Q1-Q3 answered; plan drafted in plan-draft.md, awaiting approval · cost: 7m · fable-5-2 129k in + 944k cached / 13k out · sonnet-5-5 167k in + 684k cached / 31k out
