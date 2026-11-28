@@ -15,8 +15,6 @@ flowchart LR
     triage -. files loose ends through .-> issue
     close -. after a merge .-> triage
     close -. after a merge .-> cleanup
-    doctor
-    meta
 ```
 
 ## issue
@@ -334,7 +332,7 @@ Shows the record of the host that created this container or sandbox: the machine
 
 ### Reads and writes
 
-- Reads the host record, `$HOME/.codeo-host` (or the path in `CODEO_HOST_RECORD`), as text; it never evals or sources it. Without a record it reads the sandbox marker `~/.codeo-sandbox`, `/.dockerenv` and `/run/.containerenv` to word its one-line answer. Its report has a `Created by:` line (`Recorded by:` for a record written after the environment existed).
+- Reads the host record, `$HOME/.codeo-host` (or the path in `CODEO_HOST_RECORD`), as text; it never evals or sources it. Without a record it reads the sandbox marker `~/.codeo-sandbox`, `/.dockerenv` and `/run/.containerenv` to word its one-line answer. Its report has a `Created by:` line (`Recorded by:` for a record written after the environment existed). A record written after the environment existed is headed `Host record, written after this container was created` and ends with a note that the snapshot was taken when the record was written, after the container was created. A record that exists but cannot be read prints `No host record: <path> exists but cannot be read.`; without a record the output is one `No host record: …` line that says whether it is a sandbox (created without a record; run `codeo issue <N> --sandbox` on the host), a container (run `codeo shell <N>` or `codeo home` on the host, or `bash .devcontainer/scripts/devcontainer-start.sh` in a container VS Code started), or neither marker was found (it does not look like a codeo container or sandbox).
 - Writes nothing but its report.
 
 ### Hand-offs and non-goals
