@@ -67,8 +67,14 @@ uname_out() {
     clean "$(uname "$@" 2>/dev/null)"
 }
 is_macos() { [[ $(uname_out -s) == Darwin ]]; }
-is_wsl() {
-    case $(uname_out -r) in *[Mm][Ii][Cc][Rr][Oo][Ss][Oo][Ff][Tt]*) [[ -n ${WSL_DISTRO_NAME:-} ]] ;; *) return 1 ;; esac
+# wsl_version: prints 1 or 2 on a WSL host (WSL_DISTRO_NAME set), nothing elsewhere. The kernel release
+# tells them apart: WSL2 names itself WSL2 or microsoft-standard, WSL1 only says Microsoft.
+wsl_version() {
+    [[ -n ${WSL_DISTRO_NAME:-} ]] || return 0
+    case $(uname_out -r) in
+        *[Ww][Ss][Ll]2*|*[Mm][Ii][Cc][Rr][Oo][Ss][Oo][Ff][Tt]-[Ss][Tt][Aa][Nn][Dd][Aa][Rr][Dd]*) echo 2 ;;
+        *[Mm][Ii][Cc][Rr][Oo][Ss][Oo][Ff][Tt]*) echo 1 ;;
+    esac
 }
 
 # file_key <file> <prefix>: sets val to the rest of the first line of the file that starts with prefix.
@@ -106,7 +112,8 @@ fact_os() {
     fi
     [[ -n $val ]] || probe uname -sr
     if [[ -n $val ]]; then
-        if is_wsl; then val="$val (WSL2, $WSL_DISTRO_NAME)"; fi
+        local wv; wv=$(wsl_version)
+        if [[ -n $wv ]]; then val="$val (WSL$wv, $WSL_DISTRO_NAME)"; fi
     else
         miss=$last_miss
     fi
@@ -133,6 +140,7 @@ fact_memory() {
             if [[ -n $n ]]; then val="$(((n + 524288) / 1048576)) GiB"; else val=; miss='unknown: memory size was not a number'; fi
         fi
     fi
+    [[ $(wsl_version) != 2 ]] || lan_note "WSL2 VM, $WSL_DISTRO_NAME"
     emit host_memory
 }
 
@@ -288,6 +296,7 @@ fact_lan() {
             [[ -n $val || -n $miss ]] || miss='unknown: hostname printed nothing usable'
         fi
     fi
+    [[ $(wsl_version) != 2 ]] || lan_note "WSL2 VM, $WSL_DISTRO_NAME"
     emit lan_ip
 }
 

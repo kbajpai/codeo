@@ -141,6 +141,41 @@ t_linux_record_reads_os_release_and_meminfo() {
     want 'host_os=Ubuntu 24.04 LTS (WSL2, Ubuntu)'
 }
 
+t_wsl2_address_and_memory_carry_the_vm_caveat() {
+    current=wsl2_address_and_memory_carry_the_vm_caveat
+    hs_setup w2 linux
+    hs_stub ip
+    hs_out uname_r 5.15.90.1-microsoft-standard-WSL2
+    hs_out ip_route "1.1.1.1 via 172.20.0.1 dev eth0 src 172.20.0.5 uid 0"
+    HS_ENV="WSL_DISTRO_NAME=Ubuntu" hs_capture
+    want 'lan_ip=172.20.0.5 (WSL2 VM, Ubuntu)'; want 'host_memory=16 GiB (WSL2 VM, Ubuntu)'
+    hs_setup w2t linux
+    hs_stub ip
+    hs_out uname_r 5.15.90.1-microsoft-standard-WSL2
+    hs_out ip_route "1.1.1.1 dev tun0 src 10.8.0.2 uid 0"
+    HS_ENV="WSL_DISTRO_NAME=Ubuntu" hs_capture
+    want 'lan_ip=10.8.0.2 (on tun0, a tunnel interface) (WSL2 VM, Ubuntu)'
+}
+
+t_wsl1_is_not_called_wsl2() {
+    current=wsl1_is_not_called_wsl2
+    hs_setup w1 linux
+    hs_stub ip
+    hs_out uname_r 4.4.0-19041-Microsoft
+    hs_out ip_route "1.1.1.1 via 192.168.1.1 dev eth0 src 192.168.1.20 uid 0"
+    HS_ENV="WSL_DISTRO_NAME=Ubuntu" hs_capture
+    want 'host_os=Ubuntu 24.04 LTS (WSL1, Ubuntu)'; want 'lan_ip=192.168.1.20'; want 'host_memory=16 GiB'
+}
+
+t_microsoft_kernel_without_a_distro_name_is_not_wsl() {
+    current=microsoft_kernel_without_a_distro_name_is_not_wsl
+    hs_setup w0 linux
+    hs_out uname_r 5.15.90.1-microsoft-standard-WSL2
+    hs_capture
+    want 'host_os=Ubuntu 24.04 LTS'
+    ! grep -q '^host_os=.*(' <<<"$hs_out_text" || fail "host_os has a parenthesis without WSL_DISTRO_NAME"
+}
+
 t_late_capture_adds_after_creation_yes() {
     current=late_capture_adds_after_creation_yes
     hs_setup late linux
@@ -771,6 +806,9 @@ cases=(
     t_global_ipv6_is_still_public
     t_macos_record_has_every_key_in_order
     t_linux_record_reads_os_release_and_meminfo
+    t_wsl2_address_and_memory_carry_the_vm_caveat
+    t_wsl1_is_not_called_wsl2
+    t_microsoft_kernel_without_a_distro_name_is_not_wsl
     t_late_capture_adds_after_creation_yes
     t_engine_flag_replaces_docker
     t_a_fact_the_host_cannot_supply_is_unknown_with_a_reason
