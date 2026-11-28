@@ -141,7 +141,7 @@ A sandbox that only `sbx create` and `sbx exec` have started stops by itself abo
 
 ## Recording the sandbox on the issue
 
-`issue` adds a `sandbox` row (`codeo-<N>`, the host's name, `active`) to the issue's tracking comment, and `end` marks it `removed` once the sandbox is gone. `.devcontainer/codeo-track.sh` writes the comment; `codeo-sandbox.sh` runs it from beside itself (`CODEO_TRACK` names another), so download it next to the script or run `codeo update`, which fetches all three scripts:
+`issue` adds a `sandbox` row (`codeo-<N>`, the host's name, `active`) to the issue's tracking comment, and `end` marks it `removed` once the sandbox is gone. `.devcontainer/codeo-track.sh` writes the comment; `codeo-sandbox.sh` runs it from beside itself (`CODEO_TRACK` names another), so download it next to the script or run `codeo update`, which fetches all four scripts (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh` and `codeo-track.sh`):
 
 ```bash
 curl -fsSL -o codeo-track.sh https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-track.sh
@@ -150,3 +150,7 @@ curl -fsSL -o codeo-track.sh https://raw.githubusercontent.com/kbajpai/codeo/mai
 In another project the line is `curl -fsSL -o codeo-track.sh https://raw.githubusercontent.com/<owner>/<repo>/<base>/.devcontainer/codeo-track.sh`.
 
 The tracker takes the repository from `CODEO_REPO_URL`, else from the `origin` of the checkout it runs in, else the upstream default; `codeo-sandbox.sh` runs it with `CODEO_REPO_URL` set to the repository it clones from (the variable, else the upstream default), so it records against that repository whatever directory it runs in. Without `codeo-track.sh` the script prints one `codeo-sandbox: note:` line and records nothing. A record that fails (`gh` missing or not logged in) prints one `track:` line naming the row to add by hand and never fails `issue` or `end`. `.devcontainer/README.md` describes the comment.
+
+## The host record
+
+`issue` writes a record of the host into the sandbox as `~/.codeo-host`, outside the clone, so it is never committed or pushed. `codeo-host.sh` reads it (`capture --source sandbox`) from beside `codeo-sandbox.sh` (`CODEO_HOST` names another); `codeo update` fetches it. The record holds the host's machine name, user, OS and version, architecture, CPUs, memory, LAN IP and Wi-Fi name, and the engine as `sbx <version>`. A fact the host cannot supply reads `unknown: <reason>`, and the public IP is never read. The record is written once, when the sandbox is created, and never refreshed. A sandbox that has none (one created before codeo kept a record) gets one the next time `issue` runs against it, marked `after_creation=yes`. Without `codeo-host.sh` beside the script, the script prints one `codeo-sandbox: note:` line and writes no record; a capture or write that fails prints one note and never fails the command. `/codeo:meta` shows the record inside the sandbox as a snapshot taken at creation. `.devcontainer/README.md` lists the keys.

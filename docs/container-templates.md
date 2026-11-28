@@ -28,7 +28,7 @@ This page is the reference for the dev container and sbx sandbox files codeo wri
 | `.sbx/codeo-sandbox.sh`, the name of a sandbox for issue N | `<codename>-N` | Placeholder: `@CODENAME@` |
 | `.devcontainer/devcontainer.json`, the container name and the two volume names | `<codename>`, `<codename>-gh`, `<codename>-git` | Placeholder: `@CODENAME@` |
 | `.devcontainer/codeo` (the `~/<codename>` home directory), `.devcontainer/codeo-container.sh` (the `<codename>-home` and `<codename>-N` containers, the `<codename>-dev` images, the `<codename>-gh` and `<codename>-git` volumes) and the `.codeo/overlays/` seeds (the `<codename>-N` container pattern) | the project name | Placeholder: `@CODENAME@` |
-| The file names `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-track.sh` and the `codeo-<kind>.sh` forms the `codeo` command builds from them | the plugin's own scripts | Intentionally codeo's |
+| The file names `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh` and the `codeo-<kind>.sh` forms the `codeo` command builds from them | the plugin's own scripts | Intentionally codeo's |
 | The `codeo-sandbox:`, `codeo-container:` and `codeo-root:` prefixes of the scripts' messages | the plugin's own scripts | Intentionally codeo's |
 | `~/.codeo-sandbox` and the `CODEO_SANDBOX_MARK` variable (`.devcontainer/scripts/session-title.sh`, `.sbx/codeo-sandbox.sh`) | the marker that says a shell is inside a sandbox | Intentionally codeo's |
 | `.devcontainer/scripts/codeo-root.sh` | the lookup of the installed plugin | Intentionally codeo's |
@@ -47,6 +47,7 @@ A project that is not codeo therefore carries its own name, its repository and i
 
 - `.devcontainer/codeo`
 - `.devcontainer/codeo-container.sh`
+- `.devcontainer/codeo-host.sh`
 - `.devcontainer/codeo-track.sh`
 - `.sbx/codeo-sandbox.sh`
 - every file under `.devcontainer/scripts/` (`codeo-root.sh`, `container-name.sh`, `devcontainer-start.sh`, `folder-check.sh`, `plugins.sh`, `role.sh`, `session-title.sh`, `window-title.sh`), copied as they are, with no placeholder filled

@@ -26,4 +26,24 @@ done
 grep -qxF '## meta' "$repo/docs/skills.md" || check_fail "docs/skills.md has no ## meta section"
 grep -qF '| `meta` |' "$repo/docs/handoff.md" || check_fail "docs/handoff.md has no meta row"
 
+# Documentation: the pages that describe the host record and the host scripts.
+grep -qF '/codeo:meta' "$repo/README.md" || check_fail "README.md does not name /codeo:meta"
+grep -qF 'codeo-host.sh' "$repo/README.md" || check_fail "README.md does not name codeo-host.sh"
+for page in .devcontainer/README.md .sbx/README.md; do
+    grep -qF '.codeo-host' "$repo/$page" || check_fail "$page does not name .codeo-host"
+done
+grep -qF 'codeo-host.sh' "$repo/docs/container-templates.md" || check_fail "docs/container-templates.md does not name codeo-host.sh"
+frag="$repo/changelog.d/223.md"
+if [[ -f $frag ]]; then
+    bullets=$(grep -c '^- ' "$frag" || true)
+    [[ $bullets -ge 4 ]] || check_fail "changelog.d/223.md has fewer than four bullets"
+    bad=$(grep '^- ' "$frag" | grep -vE '\(#223\)\.?$' || true)
+    [[ -z $bad ]] || check_fail "a changelog.d/223.md bullet does not end (#223): $bad"
+else
+    check_fail "changelog.d/223.md does not exist"
+fi
+for page in README.md .devcontainer/README.md .sbx/README.md; do
+    ! grep -qiE 'three scripts' "$repo/$page" || check_fail "$page still says three scripts"
+done
+
 if [[ $fail -eq 0 ]]; then echo "all cases passed"; else exit 1; fi
