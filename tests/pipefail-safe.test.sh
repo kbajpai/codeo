@@ -4,22 +4,13 @@
 # producer is killed by SIGPIPE and the pipeline reports failure, so the test passes or fails on
 # timing. Write `grep -q … <(producer)` or a here-string instead.
 #
-#   bash tests/pipefail-safe.test.sh          scan tests/*.test.sh, skipping the pending files
-#   bash tests/pipefail-safe.test.sh --all    scan them too
+#   bash tests/pipefail-safe.test.sh          scan every tests/*.test.sh except this file
 #
 # Prints one "FAIL <detail>" line per problem and exits 1; prints "all cases passed" otherwise.
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 self=$(basename "${BASH_SOURCE[0]}")
-
-# Test files not yet fixed. Each fixing task deletes its entries.
-pending=(
-    codeo-command.test.sh
-    example.test.sh
-    install.test.sh
-    sync-main.test.sh
-)
 
 # pipefail_hits <file>: prints "<line>:<text>" for each non-comment statement whose pipeline ends in
 # a quiet grep (-q, a flag cluster containing q, --quiet, --silent), on one line or across a line
@@ -40,9 +31,6 @@ pipefail_hits() {
         }
     ' "$1"
 }
-
-all=0
-[[ "${1:-}" == "--all" ]] && all=1
 
 out=""
 
@@ -71,7 +59,6 @@ fi
 for file in "$repo"/tests/*.test.sh; do
     name=$(basename "$file")
     [[ "$name" == "$self" ]] && continue
-    if [[ "$all" -eq 0 ]] && [[ " ${pending[*]} " == *" $name "* ]]; then continue; fi
     while IFS= read -r hit; do
         [[ -n "$hit" ]] || continue
         out+="FAIL pipefail-safe $name:${hit%%:*}: ${hit#*:} — use grep -q … <(producer) or a here-string"$'\n'

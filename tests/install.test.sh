@@ -1682,9 +1682,7 @@ t_readme_names_the_restore_command() {
         line=$(scenario_lines "$s" | grep -F 'restore it' | tail -n 1)
         [[ -n $line ]] || fail "scenario $s prints no restore line"
         norm=$(printf '%s' "$line" | sed -E 's/ for [^ ]+ \(/ for <path> (/; s/, v[0-9.]+\)/, vX)/')
-        grep -hE '^install: codeo is no longer installed for ' "${docs[@]}" \
-            | sed -E 's/ for [^ ]+ \(/ for <path> (/; s/, v[0-9.]+\)/, vX)/' | grep -qxF "$norm" \
-            || fail "README does not quote: $line"
+        grep -qxF "$norm" <(grep -hE '^install: codeo is no longer installed for ' "${docs[@]}" | sed -E 's/ for [^ ]+ \(/ for <path> (/; s/, v[0-9.]+\)/, vX)/') || fail "README does not quote: $line"
     done
 }
 

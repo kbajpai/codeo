@@ -133,7 +133,7 @@ assert_eq "HEAD unchanged" "$before" "$(git -C "$clone" rev-parse HEAD)"
 
 setup
 case_desc="clean merge under a collation that sorts paths differently from comm"
-if locale -a 2> /dev/null | grep -qix 'en_US\.utf-\?8'; then
+if grep -qix 'en_US\.utf-\?8' <(locale -a 2> /dev/null); then
     mkdir -p "$origin/.codeo" "$origin/.devcontainer"
     for f in .codeo/x .devcontainer/y CHANGELOG.md; do printf 'one\ntwo\nthree\n' > "$origin/$f"; done
     git -C "$origin" add .
