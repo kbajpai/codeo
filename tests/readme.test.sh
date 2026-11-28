@@ -18,7 +18,7 @@
 #   troubleshooting  the four new entries sit beside the existing doctor entries
 #   lock-entry       the stuck-lock entry, sentence by sentence: found 0 -> /codeo:init #<N>; found more than one -> more than one
 #                    init.md names the branch (archived too); reconcile by hand -> the branch HEAD is on and origin/<branch> have diverged
-#   setup-steps      Setting a project up has ### 1. 2. 3., Running on the host, then Adopting codeo with containers; no prose line starts with a space
+#   setup-steps      Setting a project up has ### 1. 2. 3., Running on the host, then Adopting codeo with containers; no prose line starts with a space or tab or lazily continues a list item
 #   adopting-paths   Setting a project up has an "Adopting codeo with containers" section naming scripts/codeo-init.sh and
 #                    /codeo:setup --containers and linking docs/container-templates.md
 #   troubleshooting-groups
@@ -248,7 +248,7 @@ grep -qF -- '--override' <<<"$lock" || fail lock-override "the lock entry does n
 # subsection <text> <title>: the body of a ### subsection, up to the next ###.
 subsection() { awk -v t="### $2" '/^### / { on = ($0 == t); next } on' <<<"$1"; }
 
-# setup-steps: three numbered ### steps, then Running on the host and Adopting codeo with containers; no prose line starts with a space.
+# setup-steps: three numbered ### steps, then Running on the host and Adopting codeo with containers; no prose line starts with a space or tab or lazily continues a list item.
 setup=$(section "$readme" "Setting a project up")
 setup_heads=$(sed -n 's/^### \(.*\)$/\1/p' <<<"$setup")
 for i in 1 2 3; do
@@ -259,8 +259,35 @@ done
     fail setup-steps "Setting a project up: the ### heading after step 3 is not \"Running on the host\""
 [[ "$(sed -n 5p <<<"$setup_heads")" == "Adopting codeo with containers" ]] ||
     fail setup-steps "Setting a project up: the ### heading after Running on the host is not \"Adopting codeo with containers\""
-indented=$(grep -c '^ ' <<<"$setup" || true)
-[[ "$indented" -eq 0 ]] || fail setup-steps "Setting a project up has $indented prose lines starting with a space"
+# setup_layout_problems <text>: one line per prose line a strict renderer reads differently; nothing when clean.
+setup_layout_problems() {
+    # item: the previous line was a list item, so a bare text line now is a lazy continuation.
+    awk '
+        /^[ \t]/ { print; item = 0; next }
+        /^([-*+]|[0-9]+\.) / { item = 1; next }
+        /^#/ || /^$/ { item = 0; next }
+        item { print }
+        { item = 0 }
+    ' <<<"$1"
+}
+
+# setup-steps self-check: each synthetic text gives the number of offending lines it should.
+setup_cases=(
+    '|clean|- a\n\n- b\n\ntext\n|0'
+    '|space-indented| indented\n|1'
+    '|tab-indented|\ttabbed\n|1'
+    '|lazy-continuation|- item\ncontinues here\n|1'
+    '|list-then-heading|- item\n### H\n|0'
+)
+for setup_case in "${setup_cases[@]}"; do
+    IFS='|' read -r _ case_name case_text case_want <<<"$setup_case"
+    case_got=$(setup_layout_problems "$(printf -- "$case_text")" | grep -c . || true)
+    [[ "$case_got" -eq "$case_want" ]] || fail setup-steps-self "$case_name gives $case_got lines, want $case_want"
+done
+
+setup_problems=$(setup_layout_problems "$setup")
+[[ -z $setup_problems ]] ||
+    fail setup-steps "Setting a project up has prose lines a strict renderer reads differently: $(head -n 1 <<<"$setup_problems")"
 
 # adopting-paths: the section names both ways to adopt the containers and links the reference page.
 adopting=$(subsection "$setup" "Adopting codeo with containers")
