@@ -42,6 +42,7 @@ if [[ -f $frag ]]; then
 else
     check_fail "changelog.d/223.md does not exist"
 fi
+! grep -qF "or the sbx script" "$repo/README.md" || check_fail "README.md says the sbx script writes late for every command"
 for page in README.md .devcontainer/README.md .sbx/README.md; do
     ! grep -qiE 'three scripts' "$repo/$page" || check_fail "$page still says three scripts"
 done
