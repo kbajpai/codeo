@@ -48,7 +48,7 @@ curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bas
 It installs the latest release, which is the highest `vX.Y.Z` tag of the repository. Claude Code sessions that are already open need a restart to load the plugins. It prints one `install:` line per step, between the lines `claude` prints itself.
 
 ```
-install: release v1.0.11
+install: release v1.0.12
 Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/obra/superpowers-marketplace.git
 Refreshing marketplace cache (timeout: 120s)…
 Cloning repository (timeout: 120s): https://github.com/obra/superpowers-marketplace.git
@@ -59,13 +59,13 @@ Installing plugin "superpowers@superpowers-marketplace"...✔ Successfully insta
 install: superpowers installed (user scope)
 Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/kbajpai/codeo.git
 Refreshing marketplace cache (timeout: 120s)…
-Cloning repository (timeout: 120s): https://github.com/kbajpai/codeo.git (ref: v1.0.11)
+Cloning repository (timeout: 120s): https://github.com/kbajpai/codeo.git (ref: v1.0.12)
 Clone complete, validating marketplace…
 Cleaning up old marketplace cache…
 ✔ Successfully added marketplace: codeo (declared in user settings)
 Installing plugin "codeo@codeo"...✔ Successfully installed plugin: codeo@codeo (scope: user)
-install: codeo v1.0.11 installed (user scope)
-install: done - codeo v1.0.11, user scope, superpowers 7.0.2
+install: codeo v1.0.12 installed (user scope)
+install: done - codeo v1.0.12, user scope, superpowers 7.0.2
 install: restart any Claude Code sessions already open to load the plugins
 ```
 
@@ -74,10 +74,10 @@ install: restart any Claude Code sessions already open to load the plugins
 Run it again and nothing changes:
 
 ```
-install: release v1.0.11
+install: release v1.0.12
 install: superpowers already installed (user scope), left alone
-install: codeo v1.0.11 already installed (user scope)
-install: nothing changed - codeo v1.0.11, user scope, superpowers 7.0.2
+install: codeo v1.0.12 already installed (user scope)
+install: nothing changed - codeo v1.0.12, user scope, superpowers 7.0.2
 ```
 
 `claude plugin list` shows what is installed:
@@ -86,7 +86,7 @@ install: nothing changed - codeo v1.0.11, user scope, superpowers 7.0.2
 Installed plugins:
 
   ❯ codeo@codeo
-    Version: 1.0.11
+    Version: 1.0.12
     Scope: user
     Status: ✔ enabled
 
@@ -98,10 +98,10 @@ Installed plugins:
 
 ### Options
 
-`--version` installs a release other than the latest (`v1.0.10`, or `1.0.10`). The installer checks the tag exists before it changes anything. Asking for a different version than the one installed replaces it; [docs/updating.md](docs/updating.md) shows what that prints, including a downgrade:
+`--version` installs a release other than the latest (`v1.0.11`, or `1.0.11`). The installer checks the tag exists before it changes anything. Asking for a different version than the one installed replaces it; [docs/updating.md](docs/updating.md) shows what that prints, including a downgrade:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version v1.0.10
+curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version v1.0.11
 ```
 
 `--scope project` installs both plugins for one project instead of for you. Run it inside the project's git repository (any folder in it works); it writes the project's `.claude/settings.json`:
@@ -111,7 +111,7 @@ curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bas
 ```
 
 ```
-install: release v1.0.11
+install: release v1.0.12
 Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/obra/superpowers-marketplace.git
 Refreshing marketplace cache (timeout: 120s)…
 Cloning repository (timeout: 120s): https://github.com/obra/superpowers-marketplace.git
@@ -122,13 +122,13 @@ Installing plugin "superpowers@superpowers-marketplace"...✔ Successfully insta
 install: superpowers installed (project scope)
 Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/kbajpai/codeo.git
 Refreshing marketplace cache (timeout: 120s)…
-Cloning repository (timeout: 120s): https://github.com/kbajpai/codeo.git (ref: v1.0.11)
+Cloning repository (timeout: 120s): https://github.com/kbajpai/codeo.git (ref: v1.0.12)
 Clone complete, validating marketplace…
 Cleaning up old marketplace cache…
 ✔ Successfully added marketplace: codeo (declared in project settings)
 Installing plugin "codeo@codeo"...✔ Successfully installed plugin: codeo@codeo (scope: project)
-install: codeo v1.0.11 installed (project scope)
-install: done - codeo v1.0.11, project scope, superpowers 7.0.2
+install: codeo v1.0.12 installed (project scope)
+install: done - codeo v1.0.12, project scope, superpowers 7.0.2
 install: restart any Claude Code sessions already open to load the plugins
 ```
 
@@ -143,7 +143,7 @@ Commit the file it wrote. This is its content (`jq -S . .claude/settings.json`),
   "extraKnownMarketplaces": {
     "codeo": {
       "source": {
-        "ref": "v1.0.11",
+        "ref": "v1.0.12",
         "repo": "kbajpai/codeo",
         "source": "github"
       }
@@ -233,6 +233,8 @@ Then commit `.codeo/` and `docs/plans/`; the config is shared by everyone who wo
 
 The home role runs `/codeo:issue`, `/codeo:init`, `/codeo:triage` and `/codeo:cleanup` in a clone named `<codename>-home`. A project with its own role guard refuses a skill outside its checkout, and the plugin's edit guard refuses project edits in a home checkout (see [The edit guard](docs/home-checkout.md#the-edit-guard)). The project needs a GitHub repository whose `origin` remote points at it; a project board is optional.
 
+On the host, `codeo go <N>` and `codeo done <N>` run from the home clone: `CODEO_HOME_CLONE`, else the current directory when its role is `home`; anywhere else they stop with `is not a codeo home checkout`. `codeo go` runs `/codeo:init #<N> --approved` headless through `claude -p`, so the issue starts without the review stop (see [Your first workflow](#your-first-workflow)); `codeo done` proves the issue finished before it removes the container.
+
 See [docs/home-checkout.md](docs/home-checkout.md) for the home checkout, the guard and the tracking comment, and [.devcontainer/README.md](.devcontainer/README.md) for the dev container.
 
 ### Adopting codeo with containers
@@ -241,10 +243,10 @@ A project that wants codeo's dev container and sbx sandbox files has two ways to
 
 Four more conditions decide whether the result works:
 
-- **The repository is public.** The container route builds the image from `https://github.com/<owner>/<repo>.git`, clones the repository inside the container, and the `codeo` command, its scripts and the project's `codeo` install line (under *The project's `codeo` command* below) download from `raw.githubusercontent.com`. The image build's Git URL, the container's clone and the `raw.githubusercontent.com` downloads use no credentials (the `codeo issue` branch lookup uses the host's own `git`, which can use the host's credentials). For a private repository the install line, `codeo issue <N>`, `codeo update` and the container's clone fail with no explanation. The workarounds are narrow. `CODEO_CONTEXT` (the `.devcontainer` directory of a local clone) builds the image without fetching it, but the container still clones from `CODEO_REPO_URL` with no credentials, so a private repository's container still fails at the clone. `CODEO_RAW_URL` names another base URL the `codeo` command downloads its four scripts from, and a script already in `CODEO_HOME` is not downloaded again. The sandbox route's clone is made by the host's own `git`. codeo does not test a private repository and has no authenticated fetch. The wizard prints a note when `gh` reports the repository private; it is a note, not a refusal.
+- **The repository is public.** The container route builds the image from `https://github.com/<owner>/<repo>.git`, clones the repository inside the container, and the `codeo` command, its scripts and the project's `codeo` install line (under *The project's `codeo` command* below) download from `raw.githubusercontent.com`. The image build's Git URL, the container's clone and the `raw.githubusercontent.com` downloads use no credentials (the `codeo issue` branch lookup uses the host's own `git`, which can use the host's credentials). For a private repository the install line, `codeo issue <N>`, `codeo go <N>`, `codeo update` and the container's clone fail with no explanation. The workarounds are narrow. `CODEO_CONTEXT` (the `.devcontainer` directory of a local clone) builds the image without fetching it, but the container still clones from `CODEO_REPO_URL` with no credentials, so a private repository's container still fails at the clone. `CODEO_RAW_URL` names another base URL the `codeo` command downloads its four scripts from, and a script already in `CODEO_HOME` is not downloaded again. The sandbox route's clone is made by the host's own `git`. codeo does not test a private repository and has no authenticated fetch. The wizard prints a note when `gh` reports the repository private; it is a note, not a refusal.
 - **The home checkout's folder is named `<codename>-home`.** The clone you run `/codeo:setup --containers` or the wizard in is a home checkout only under that name. The role guard decides it (`.devcontainer/scripts/role.sh`): On the host, a clone is a home checkout when its folder is named `<codename>-home`, it holds no lock and it is on the base branch; a host clone with no lock in a differently named folder reads as `stray`, and the home skills (`/codeo:issue`, `/codeo:init`, `/codeo:triage`, `/codeo:cleanup`) are refused there. (A clone inside a container in a folder named neither `<codename>-home` nor `<codename>-<N>` is not guarded at all.) Both ways end by printing the name the folder needs and whether the current folder has it; rename or re-clone the folder when it does not.
-- **The project's clone is not at `~/<codename>`.** The `codeo` command keeps its scripts and sandbox clones in `~/<codename>` (`CODEO_HOME`), and the codename defaults to the repository's name, so a project cloned to `~/<codename>` (the repository's name made to fit the rule, unless it is set) makes every `codeo` command stop with "is a git checkout; set CODEO_HOME". Keep the project's clone elsewhere, or set `CODEO_HOME` to another directory.
-- **One `codeo` command serves one project per machine.** The rendered `codeo` command is installed as `~/.local/bin/codeo`, the same name and path as codeo's own command and as every other adopted project's, and it carries its project's codename and repository. Installing a second project's command at that path replaces the first, and `codeo` on `PATH` is whichever project's command was installed last; `codeo issue 5` then works on that project's repository and `codeo rm 5` removes that project's `<codename>-5`. To work with two projects, install each command under its own file name, for example `~/.local/bin/<codename>`; renaming the file is enough, because the command keeps its files in `~/<codename>` (a different directory for each codename) and `codeo update` replaces the file it runs as. The command's messages and the `codeo rm <N>` a workflow prints still say `codeo`: type the renamed command in its place.
+- **The project's clone is at `~/<codename>`.** The `codeo` command keeps its scripts and sandbox clones in `~/<codename>` (`CODEO_HOME`), and the codename defaults to the repository's name. When `CODEO_HOME` is unset and `~/<codename>` is a git checkout, the commands that keep files there (`home`, `issue`, `shell`, `open`, `list`, `default`, `update`, `go` and the sandbox forms of `rm` and `done`) stop with "is a git checkout; set CODEO_HOME". `help`, `--version` and a container's `rm` and `done` do not. Keep the project's clone elsewhere, or set `CODEO_HOME` to another directory.
+- **One `codeo` command serves one project per machine.** The rendered `codeo` command is installed as `~/.local/bin/codeo`, the same name and path as codeo's own command and as every other adopted project's, and it carries its project's codename and repository. Installing a second project's command at that path replaces the first, and `codeo` on `PATH` is whichever project's command was installed last; `codeo issue 5` then works on that project's repository, `codeo go 5` starts its issue 5 and `codeo rm 5` removes that project's `<codename>-5`. To work with two projects, install each command under its own file name, for example `~/.local/bin/<codename>`; renaming the file is enough, because the command keeps its files in `~/<codename>` (a different directory for each codename) and `codeo update` replaces the file it runs as. The command's messages and the `codeo rm <N>` a workflow prints still say `codeo`: type the renamed command in its place.
 
 In a command below, `<plugin>` is the installed plugin's directory. `bash .devcontainer/scripts/codeo-root.sh` run inside a project that has the container scripts prints it and exits 0, or exits 1 with one `codeo-root:` line when it finds no installed codeo (`CODEO_ROOT` overrides the lookup; one set to a directory without `scripts/lock.sh` fails). Otherwise it is the `installPath` recorded for `codeo@codeo` in the plugin registry, `~/.claude/plugins/installed_plugins.json` (an entry for another project is skipped; `CLAUDE_CONFIG_DIR` replaces `~/.claude`), a directory under `~/.claude/plugins/cache/` in a default install, and the command fails when that directory has no `scripts/lock.sh`.
 
@@ -260,7 +262,7 @@ The command fetches the newest release (the highest `vX.Y.Z` tag) and works from
 
 A repository with no commit yet has no `origin/HEAD`, and the wizard then prints `init: fail config: baseBranch is TODO-set-me (the clone has no origin/HEAD: …)` and `init: skip containers: baseBranch is not set` in place of the lines below; the first run has already written `.codeo/config.json` with `baseBranch` set to `TODO-set-me`, and a rerun keeps that config and stops with `init: fail config: config.json: baseBranch is TODO-set-me; set baseBranch in .codeo/config.json to the repository's base branch`. Set `baseBranch` in `.codeo/config.json` to the branch (for example `main`) and run the wizard again; the config is kept, so nothing else changes. To avoid the failure, push the first commit and run `git remote set-head origin <base>` before the first run.
 
-The block below is the output of a run on a Linux host with `--yes --skip-install --env containers --codename shopdemo` and one `--suite` per suite (`api`, `web` and `k8s`), in a clone of a repository with one commit on `main` and `origin/HEAD` set, with `dotnet`, `npm` and `kubectl` on the host's `PATH` and the superpowers plugin installed (without them doctor prints `fail suites` and `fail superpowers` lines in place of the two `ok` lines), whose `.devcontainer/Dockerfile` was already in place (the example's), which is why `init: ok containers:` reports 22 written and 1 kept; a project with no Dockerfile yet gets all 23 written. `--skip-install` is why the install step prints `init: skip`, and `fail ruleset` is the expected failure on a new repository (see below). The block is that run's output up to the `containers` line and doctor's lines; the wizard also prints the `init: note:` lines described here, which are not in the block. It prints the notes after the `containers` line, before doctor's lines: when it kept a seed file, `init: note: kept files are yours and are not checked against the templates …` (the sentence ends by pointing at `docs/container-templates.md`, Managed and seed files), and, when the containers step ran and the config has a codename, `init: note: the home checkout is a clone whose folder is named <codename>-home; this folder is '<folder>'`, followed, only when the folder is named otherwise, by `init: note: rename or re-clone it as <codename>-home to run the home skills (/codeo:issue, /codeo:init, /codeo:triage, /codeo:cleanup) here`. When `gh` reports the repository private, a note follows the `preflight` line: `init: note: <owner>/<repo> is private; the container route and the codeo command fetch GitHub URLs without credentials and fail for a private repository …`. It is a note, not a refusal; the run goes on:
+The block below is the output of a run on a Linux host with `--yes --skip-install --env containers --codename shopdemo` and one `--suite` per suite (`api`, `web` and `k8s`), in a clone of a repository with one commit on `main` and `origin/HEAD` set, with `dotnet`, `npm` and `kubectl` on the host's `PATH` and the superpowers plugin installed (without them doctor prints `fail suites` and `fail superpowers` lines in place of the two `ok` lines), whose `.devcontainer/Dockerfile` was already in place (the example's), which is why `init: ok containers:` reports 23 written and 1 kept; a project with no Dockerfile yet gets all 24 written. `--skip-install` is why the install step prints `init: skip`, and `fail ruleset` is the expected failure on a new repository (see below). The block is that run's output up to the `containers` line and doctor's lines; the wizard also prints the `init: note:` lines described here, which are not in the block. It prints the notes after the `containers` line, before doctor's lines: when it kept a seed file, `init: note: kept files are yours and are not checked against the templates …` (the sentence ends by pointing at `docs/container-templates.md`, Managed and seed files), and, when the containers step ran and the config has a codename, `init: note: the home checkout is a clone whose folder is named <codename>-home; this folder is '<folder>'`, followed, only when the folder is named otherwise, by `init: note: rename or re-clone it as <codename>-home to run the home skills (/codeo:issue, /codeo:init, /codeo:triage, /codeo:cleanup) here`. When `gh` reports the repository private, a note follows the `preflight` line: `init: note: <owner>/<repo> is private; the container route and the codeo command fetch GitHub URLs without credentials and fail for a private repository …`. It is a note, not a refusal; the run goes on:
 
 ```
 init: ok preflight: kbajpai/rodeo2 exists and gh can see it
@@ -269,8 +271,8 @@ init: ok config: .codeo/config.json written
 init: ok suite: api
 init: ok suite: web
 init: ok suite: k8s
-init: ok config: plugin pin v1.0.11 (the container installs it)
-init: ok containers: 22 written, 1 kept
+init: ok config: plugin pin v1.0.12 (the container installs it)
+init: ok containers: 23 written, 1 kept
 ok config: config.json is valid
 ok schema: supported (plugin understands up to 1)
 ok codename: shopdemo
@@ -301,7 +303,7 @@ mkdir -p ~/.local/bin && curl -fsSL -o ~/.local/bin/codeo https://raw.githubuser
 
 The same line is in [.devcontainer/README.md](.devcontainer/README.md#using-this-in-another-project), next to the one-`codeo`-per-machine condition above.
 
-On the host the command also starts and finishes an issue in one step. `codeo go <N>` starts issue N from the home clone and opens its container, and `codeo done <N>` proves the issue finished and removes its container with the safe `codeo rm`, never `--force`. Both need `claude` and `jq` on the host and a home clone (`CODEO_HOME_CLONE`, else the current directory when its role is `home`), and on macOS they stop first on a locked login keychain. `codeo --version` prints the command's version, and `codeo update` prints each file it downloads and installs and the version change. [.devcontainer/README.md](.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command) has the steps. The headless run behind `go` has the reach of an unrestricted `Bash` on the host; the section says what that means.
+On the host the command also starts and finishes an issue in one step. `codeo go <N>` starts issue N from the home clone and opens its container, and `codeo done <N>` proves the issue finished and removes its container with the safe `codeo rm`, never `--force`. `codeo go` needs `claude` and `jq` on the host; `codeo done` needs neither. Both need a home clone (`CODEO_HOME_CLONE`, else the current directory when its role is `home`), and on macOS they stop first on a locked login keychain. `codeo --version` prints the command's version, and `codeo update` prints each file it downloads and installs and the version change. [.devcontainer/README.md](.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command) has the steps. The headless run behind `go` has the reach of an unrestricted `Bash` on the host; the section says what that means.
 
 A new repository has no branch ruleset, so `/codeo:doctor` reports `fail ruleset` until the base branch requires the checks `tests` and `qc-verdict` (or `ci.requiredChecks` lists your own). On a host that has the project's toolchain and the plugins installed, `fail ruleset` is the one failure a fresh adoption is expected to show; a host without them also shows the `deps`, `superpowers` or `suites` check.
 
@@ -337,8 +339,8 @@ Details: [docs/skills.md#issue](docs/skills.md#issue).
 
 ### 2. /codeo:init
 
-- **Run:** `/codeo:init <number>`. The number can be `42`, `#42` or the issue's URL.
-- **It asks:** almost nothing. It stops for one review of `init.md` (approve, change or reject), and for an override if you are taking over someone else's claim. Its own question list normally reads `None.`
+- **Run:** `/codeo:init <number> [--approved]`. The number can be `42`, `#42` or the issue's URL. `--approved` is your approval given in advance, which `codeo go` passes: the review gate is skipped only when nothing in `init.md` is open and no stop applies, and the run records `approved in advance by the engineer (--approved)` under `## Notes`. A bare `--approved` still stops and asks for the issue.
+- **It asks:** almost nothing. It stops for one review of `init.md` (approve, change or reject; `--approved` skips it when nothing else is open), and for an override if you are taking over someone else's claim. Its own question list normally reads `None.`
 - **It checks who you are:** `github.sh user whoami` must name a person's GitHub account. It refuses when it cannot tell who you are (`CODEO_GITHUB_LOGIN` counts only in a hosted web session, where it is compared with the owner and the assignees like any login but cannot vouch for you) and when the account is a bot or an organization, and it records you as the owner in `init.md`. When it cannot add you to the issue's assignees it records an `assignee-add failed` line under `## Notes` and says so. Every later step then checks you are that owner (see Troubleshooting, "A lock that is stuck or not yours").
 - **It writes:** [.codeo/<N>/init.md](.codeo/done/143/init.md): the issue, the branch, the state, and the acceptance criteria word for word. It also copies the approved draft to `.codeo/<N>/issue.md`. It cuts and pushes the branch (`<type>/<N>-<slug>`), moves the card to In progress and takes the workflow lock. Once the push has claimed the branch, it assigns you to the issue. A failed assignment is recorded as an `assignee-add failed` line under `## Notes` of `init.md`, in a commit of its own that is pushed, and reported in the closing message; the claim stands on the pushed branch. Init stops before any of this when it cannot tell who you are.
 - **It names leases:** it reads `intake.sh lease list --tsv` and prints `#<M> holds <resource>` for each lease another issue holds and `#<M> waits for <resource>` for each lease another issue waits for, and nothing when there are none. This issue's own rows are left out. It asks nothing and blocks nothing; a failed read is reported in one line, and the overlap is decided at `/codeo:plan`.
@@ -382,7 +384,7 @@ Details: [docs/skills.md#qc](docs/skills.md#qc).
 
 - **Run:** `/codeo:close [--stash]`. `--stash` parks the workflow instead of finishing it.
 - **It asks:** whether to delete the remote branch, once, after the merge. It never merges: you merge the pull request on GitHub, then run the command again. Overlap with another workflow (`overlap.sh`) is a numbered question in `close.md`, and so is what to do with a pull request closed unmerged: reopen it, stash the work or abandon it.
-- **It writes:** [.codeo/<N>/close.md](.codeo/done/143/close.md). It archives the dossier to `.codeo/done/<N>/` and pushes it before opening the pull request, so the first check passes, then opens the pull request and records it. With a board, the card goes to In review when the pull request opens, back to In progress on a send-back, and to Done once the merge is proved and the issue is closed. When the pull request is behind the base branch (which GitHub reports only where the base requires branches to be up to date), it first runs `scripts/base-moved.sh <N>`: when the base changed files QC graded, it sends the branch back to `/codeo:implement` as a `### Round <n> — base moved` round in `close.md` (the paths, `qc round at review: <k>`, the dossier un-archived, the card back to In progress); `/codeo:implement` merges the base and re-checks the named files, and `/codeo:qc` grades the merged tree and records a new `Graded base:`. The check runs on every pass, also when the branch already holds the base through an *Update branch* merge. Exit 4 from the script says the QC round predates `Graded base:`. When the base changed nothing QC graded, or on exit 4, a clean `git merge --no-edit origin/<base>` is pushed for you. A conflict is a send-back. It comments on the pull request when it returns from review, listing what changed, and again after the merge, recording what it checked and released. After you merge and run it again, it proves the merge, releases every lease, asks about deleting the branch, then deletes the issue's `codeo-live/<issue>/*` branches on origin (a hosted web session deletes none: it cannot delete a branch) and removes the lock. A stash sends the card back to Ready. A stash or an abandon removes you from the issue's assignees. A pull request closed unmerged can be abandoned, which sends the card to Backlog.
+- **It writes:** [.codeo/<N>/close.md](.codeo/done/143/close.md). It archives the dossier to `.codeo/done/<N>/` and pushes it before opening the pull request, so the first check passes, then opens the pull request and records it. With a board, the card goes to In review when the pull request opens, back to In progress on a send-back, and to Done once the merge is proved and the issue is closed. On every pass of its pull step, whether or not the pull request is behind the base branch, it first runs `scripts/base-moved.sh <N>`: when the base changed files QC graded, it sends the branch back to `/codeo:implement` as a `### Round <n> — base moved` round in `close.md` (the paths, `qc round at review: <k>`, the dossier un-archived, the card back to In progress); `/codeo:implement` merges the base and re-checks the named files, and `/codeo:qc` grades the merged tree and records a new `Graded base:`. The check also holds when the branch already holds the base through an *Update branch* merge. Exit 4 from the script says the QC round predates `Graded base:`. When the base changed nothing QC graded, or on exit 4, and the branch is behind the base branch (which GitHub reports only where the base requires branches to be up to date) with a clean `git merge-tree`, a clean `git merge --no-edit origin/<base>` is pushed for you. A conflict is a send-back. It comments on the pull request when it returns from review, listing what changed, and again after the merge, recording what it checked and released. After you merge and run it again, it proves the merge, releases every lease, asks about deleting the branch, then deletes the issue's `codeo-live/<issue>/*` branches on origin (a hosted web session deletes none: it cannot delete a branch) and removes the lock. A stash sends the card back to Ready. A stash or an abandon removes you from the issue's assignees. A pull request closed unmerged can be abandoned, which sends the card to Backlog.
 - **It commits:** `docs(codeo): close dossier for #<N> — archived`, then `docs(codeo): close dossier for #<N> — PR #<pr>`. Review feedback, a conflict with the base branch or a moved base is another round (`— review feedback`, `— conflicts with <base>`, `— base moved`) and goes back through `/codeo:implement` and `/codeo:qc`.
 - **Next:** the first run ends by telling you to review and merge the pull request, then run `/codeo:close` again. After the merge, `/codeo:triage`, which looks for loose ends the work left behind. A stash ends with `/codeo:init #<N>`, to start it again.
 
@@ -509,6 +511,12 @@ The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks
 /codeo:plan runs in an issue's checkout, but this checkout's role is home.
 ```
 
+**A finished issue that `codeo done` will not remove.** This applies to a project with containers.
+
+- **Symptom.** `codeo done <N>` prints `done: #<N> is not finished: <proof> failed; nothing removed`.
+- **Cause.** The command proves the issue finished before it removes anything, and `<proof>` names the first proof that failed: `issue` (the issue is not closed), `pull-request` (no merged pull request, or no `.codeo/done/<N>` on the base branch), `branch` (the branch is still on origin), `dossier` (a dossier is still on a branch) or `lease` (the issue still holds a lease).
+- **Fix.** Finish what the proof names (merge the pull request, delete the branch, release the lease) and run `codeo done <N>` again. `/codeo:cleanup` lists the same proofs for every finished issue.
+
 **A lock that is stuck or not yours.** Every step after `/codeo:init` checks the workflow lock file first. The file belongs to one checkout (it is not committed), and `/codeo:close` removes it when the workflow ends, is stashed or is abandoned (the dev container start script also removes an empty one).
 
 - **Symptom.** A skill stops and says there is no lock; or says the lock's `branch` differs from the branch you are on; or says the lock names a different issue from the one you asked for; or `/codeo:init` refuses because a lock already exists; or a `lock: TODO …` line appears.
@@ -528,6 +536,18 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 - **Symptom.** A session ended part way, a push failed, or a step is waiting on an answer.
 - **Cause.** The session ended, a push failed, or a question was left unanswered.
 - **Fix.** Run the same command again. An unanswered question is a `### Q<n>` heading in `.codeo/<N>/<step>.md` with an empty `**Answer:**`: write your answer under it and run the command again. A failed push is loud; the commit stays on your machine until the push lands, so push again before you continue elsewhere. `/codeo:close` is safe to repeat at any point. If `/codeo:init` stops half way, the next run reports a leftover local branch and the `git worktree remove --force <scratch>` and `git branch -D <branch>` commands that remove it; run them, then run `/codeo:init #<N>` again. Contributors to codeo can check a dossier's shape with `bash scripts/dossier-check.sh .codeo/<N>` (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+**A `codeo go` whose headless init or verify failed.** `codeo go` prints `codeo: go: init: <reason>` or `codeo: go: verify: <reason>`, then the run's result text.
+
+- **Symptom.** `go: init:` says the run did not succeed, was denied permission, or `jq` is not installed; `go: verify:` says the run pushed no branch holding `.codeo/<N>/init.md`, or that several branches hold it.
+- **Cause.** The headless `/codeo:init #<N> --approved` stopped before it pushed the branch: a question in `init.md`, a closed issue, another assignee or a failed script still stops it, because nobody can answer a headless run.
+- **Fix.** Read the result text under the line, then run `/codeo:init #<N>` in the home clone and answer what it asks, or install `jq`. For several branches, run `codeo issue <N> <branch>` with the one you mean.
+
+**A `codeo go` that stopped at the card.** This applies when the project has a board.
+
+- **Symptom.** `codeo go <N>` prints `the card of #<N> is <status>, not Ready or Backlog; nothing started`, or `could not read the card of #<N>`.
+- **Cause.** `codeo go` starts only an issue whose card is in Ready, and it moves a card in Backlog, unset or off the board to Ready first. Any other column stops it, and so does a board script that fails.
+- **Fix.** For the first, move the card to Backlog or Ready by hand, or run `/codeo:triage`, then run `codeo go <N>` again. For the second, read the rest of the line, and see "A card that is not Ready" below for a refused token.
 
 **A card that is not Ready.** This applies when the project has a board.
 
@@ -589,7 +609,7 @@ fail suites: not installed or unset: api:make api:pytest
 
 **deps.** `missing: …` names a tool `codeo` needs that is not installed (`jq`, `git`, or `bash>=4.3` with the version found): install it with your package manager.
 
-**overlays.** Each `## <name>` heading in `.codeo/overlays/<skill>.md` must be an extension point of that skill, spelled `## <point>` with one space after the hashes, and used once. The message names the file, the heading and the points the skill has; rename or delete the section. `docs/extension-points.md` lists them. Two more failures: `<file>: no extension points for skill <skill>` means the file is named for a skill that has none (`setup` and `doctor` have none, as does any name that is not a skill): rename the file to a skill that has them, or delete it. `extension-point registry not readable: <path>` means the plugin's own list of extension points cannot be read at that path (the plugin's `lib/extension-points.tsv`).
+**overlays.** Each `## <name>` heading in `.codeo/overlays/<skill>.md` must be an extension point of that skill, spelled `## <point>` with one space after the hashes, and used once. The message names the file, the heading and the points the skill has; rename or delete the section. `docs/extension-points.md` lists them. Two more failures: `<file>: no extension points for skill <skill>` means the file is named for a skill that has none (`setup`, `doctor` and `meta` have none, as does any name that is not a skill): rename the file to a skill that has them, or delete it. `extension-point registry not readable: <path>` means the plugin's own list of extension points cannot be read at that path (the plugin's `lib/extension-points.tsv`).
 
 **superpowers.** `not installed; install it with: claude plugin install superpowers@superpowers-marketplace`: run that command (or the install command, which installs it). A `cannot verify` result is `ok`: the file `claude` keeps of installed plugins was not readable.
 
@@ -608,7 +628,7 @@ fail containers: differ from the templates: .devcontainer/codeo-container.sh; re
 **`its source doesn't match its extraKnownMarketplaces entry`.** Adding the codeo marketplace at a second tag by hand fails, because the marketplace is already added at the first:
 
 ```
-$ claude plugin marketplace add kbajpai/codeo@v1.0.11
+$ claude plugin marketplace add kbajpai/codeo@v1.0.12
 Adding marketplace…✘ Failed to add marketplace: Cannot add marketplace "codeo": its source doesn't match its extraKnownMarketplaces entry in user or managed settings; add it from the source that entry lists, or change the entry.
 ```
 
@@ -621,15 +641,15 @@ Run the install command instead, which removes the marketplace and adds it at th
 Run the install command again. With no `--version` it installs the latest release. If that differs from what you have, it replaces codeo: one machine holds one codeo version, so the replace removes the codeo marketplace, which uninstalls codeo at every scope on the machine, and installs the new release at the scope you asked for. A plain run installs it at user scope, for you; `--scope project` installs it for the project; `--version <tag>` picks a release, and moving to an older one also replaces codeo ([docs/updating.md](docs/updating.md)):
 
 ```
-install: release v1.0.11
+install: release v1.0.12
 install: superpowers already installed (user scope), left alone
 ✔ Successfully removed marketplace: codeo
 Also uninstalled 1 plugin from this marketplace:
   codeo@codeo
 The removal also deletes their saved options, secrets and data where it can.
 To use a plugin again, add the marketplace back and reinstall the plugin.
-install: codeo v1.0.10 -> v1.0.11 (user scope)
-install: done - codeo v1.0.11, user scope, superpowers 7.0.2
+install: codeo v1.0.11 -> v1.0.12 (user scope)
+install: done - codeo v1.0.12, user scope, superpowers 7.0.2
 install: restart any Claude Code sessions already open to load the plugins
 ```
 
@@ -638,6 +658,8 @@ Before you run the install command, read [`CHANGELOG.md`](CHANGELOG.md) for ever
 superpowers is left alone by the installer when it is already installed. Update it with `claude plugin update superpowers@superpowers-marketplace`.
 
 A replace drops every project and local install of codeo on the machine and prints a restore command for each. [docs/updating.md](docs/updating.md) covers [what a replace drops](docs/updating.md#what-a-replace-drops), [restoring a project or local install](docs/updating.md#restoring-a-project-or-local-install), [when an update fails](docs/updating.md#when-an-update-fails) and [moving a project's pin](docs/updating.md#moving-a-projects-pin).
+
+A project with containers also runs `codeo update` on the host after a plugin update. It fetches the five host scripts (`codeo` itself, `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh` and `codeo-track.sh`), printing `downloading <name>` and `downloaded <name>` for each, and changes nothing when one fails; see [.devcontainer/README.md](.devcontainer/README.md).
 
 ## Uninstalling
 
@@ -699,7 +721,7 @@ The six pipeline skills run in order inside one workflow. Each one other than `i
 | [`/codeo:plan`](docs/skills.md#plan) | Explore, ask, and document a change as a reference doc or implementation plan, and check its footprint against every other workflow in flight |
 | [`/codeo:implement`](docs/skills.md#implement) | Execute the approved plan task by task through the superpowers execution skills, deploy to a shared environment under its lease when the plan needs it, build, and hand off to QC |
 | [`/codeo:qc`](docs/skills.md#qc) | Check the build, the suites, the criteria, the documentation and an independent review, read what the environment runs, and route forward or back |
-| [`/codeo:close`](docs/skills.md#close) | Open the pull request, wait for the merge, route review feedback back, verify the merge, clean up and release the lock; also the way to stash or abandon a workflow |
+| [`/codeo:close`](docs/skills.md#close) | Open the pull request, wait for the merge, route review feedback, a conflict with the base branch or a moved base back, verify the merge, clean up and release the lock; also the way to stash or abandon a workflow |
 | [`/codeo:triage`](docs/skills.md#triage) | Find the loose ends development left behind and route them to issues |
 | [`/codeo:cleanup`](docs/skills.md#cleanup) | Print the commands that remove finished issues' containers; it proves each one first and runs nothing; tell it which removals you did and it stops listing them |
 | [`/codeo:meta`](docs/skills.md#meta) | Show the record of the host that created this container or sandbox: machine, OS, CPUs, memory, engine and network; it reads one file and writes nothing |
@@ -721,9 +743,11 @@ in `docs/dossier.md` and `docs/handoff.md`.
 - [`docs/home-checkout.md`](docs/home-checkout.md): the home checkout, the role guard and the tracking comment
 - [`docs/container-templates.md`](docs/container-templates.md): the dev container and sbx sandbox files codeo writes, managed or seed, and where each name comes from
 - [`docs/updating.md`](docs/updating.md): updating, replacing, restoring and moving a project's pin
+- [`docs/skills-inventory.md`](docs/skills-inventory.md): the rules the skills carry, one line each, pinned by a test
+- [`docs/release-checklist.md`](docs/release-checklist.md): the engineer's own steps to cut a release, in order
 - [`.devcontainer/README.md`](.devcontainer/README.md): the dev container, roles and the `codeo` host command
 - [`CHANGELOG.md`](CHANGELOG.md): every release, with its config schema, shared state and mid-workflow safety
 
 ## Contributing
 
-Working on codeo itself (the dev container, the tests, the dossier checker): see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Working on codeo itself (the dev container, the tests, the dossier checker): see [`CONTRIBUTING.md`](CONTRIBUTING.md). A change that belongs in the changelog adds its entry as `changelog.d/<N>.md`, where `<N>` is the issue number; `CHANGELOG.md` is edited only by `bash tools/changelog.sh assemble` at release time.

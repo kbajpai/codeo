@@ -145,7 +145,7 @@ A bad or missing argument, or an unknown command, prints the usage on stderr and
 
 ### Starting and finishing an issue with one command
 
-`codeo go <N>` starts issue N from the home clone and `codeo done <N>` removes its container when it is finished. Both run on the host. They need `claude` and `jq` on the host's `PATH`, and a home clone: `CODEO_HOME_CLONE` names it, else the current directory when its role is `home` (`.devcontainer/scripts/role.sh`). On macOS both run the keychain check first (see *The keychain over SSH on macOS*). A bad argument prints the usage and exits 2 before any other check.
+`codeo go <N>` starts issue N from the home clone and `codeo done <N>` removes its container when it is finished. Both run on the host. `codeo go` needs `claude` and `jq` on the host's `PATH`; `codeo done` needs neither. Both need a home clone: `CODEO_HOME_CLONE` names it, else the current directory when its role is `home` (`.devcontainer/scripts/role.sh`). On macOS both run the keychain check first (see *The keychain over SSH on macOS*). A bad argument prints the usage and exits 2 before any other check.
 
 ```mermaid
 flowchart TD
