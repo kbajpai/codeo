@@ -97,6 +97,39 @@ timely_record_still_says_created_by() {
     write_record; run "$record"
     has 'Created by: the codeo host command'
     if grep -q '^Recorded by:' <<<"$out"; then fail "Recorded by on a timely record: $out"; fi
+    has 'Host that created this container'
+    not_has 'Host record, written after'
+    grep -q '^This is a snapshot taken when the container was created, not a live reading\.' <<<"$out" || fail "old footer gone: $out"
+}
+
+late_record_heading_and_footer_say_after_creation() {
+    write_record
+    sed -i 's/^source=.*/&\nafter_creation=yes/' "$record"; run "$record"
+    has 'Host record, written after this container was created'
+    not_has 'Host that created this container'
+    local last; last=$(tail -n 1 <<<"$out")
+    [[ $last == 'This is a snapshot taken when the record was written, after the container was created, not a live reading.'* ]] || fail "late footer wrong: $last"
+    [[ $last == *'Most likely stale: LAN IP, Wi-Fi'* ]] || fail "late footer lost stale list: $last"
+}
+
+crlf_record_prints_clean_values() {
+    write_record
+    sed -i 's/$/\r/' "$record"; run "$record"
+    has 'Memory: 16 GiB'
+    [[ $(grep -c $'\r' <<<"$out" || true) == 0 ]] || fail "carriage return in output"
+}
+
+unreadable_record_says_so() {
+    if [[ $(id -u) == 0 ]]; then return 0; fi
+    write_record; chmod 000 "$record"; run "$record"; chmod 600 "$record"
+    has "No host record: $record exists but cannot be read."
+}
+
+no_record_text_never_claims_a_sandbox_is_not_a_container() {
+    run "$scratch/absent"
+    local l; l=$(grep '^No host record:' <<<"$out")
+    [[ $l == *sandbox* ]] || fail "no sandbox in: $l"
+    [[ $l == *'codeo issue <N> --sandbox'* ]] || fail "no --sandbox hint in: $l"
 }
 
 missing_key_prints_not_recorded() {
@@ -109,11 +142,11 @@ missing_key_prints_not_recorded() {
 no_record_in_a_container_says_created_before() {
     : > "$scratch/dockerenv"
     out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
-    has 'No host record: this container has none. Run codeo shell <N> on the host for an issue container, or codeo home for the home container, to write one (run codeo update first if the host scripts are older than this feature).'
+    has 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh in it.'
     not_has 'codeo issue'
     not_has 'created before'
     out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/dockerenv" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
-    has 'No host record: this container has none. Run codeo shell <N> on the host for an issue container, or codeo home for the home container, to write one (run codeo update first if the host scripts are older than this feature).'
+    has 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh in it.'
     not_has 'codeo issue'
     not_has 'created before'
 }
@@ -128,14 +161,14 @@ no_record_in_a_sandbox_names_issue_sandbox() {
 no_record_in_a_container_still_names_shell_home_rebuild() {
     : > "$scratch/dockerenv"
     out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
-    has 'No host record: this container has none. Run codeo shell <N> on the host for an issue container, or codeo home for the home container, to write one (run codeo update first if the host scripts are older than this feature).'
+    has 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh in it.'
     not_has 'sandbox'
     not_has 'created before'
 }
 
 no_record_on_the_host_says_not_a_container() {
     run "$scratch/absent"
-    has 'No host record: this is not a container, so there is no record of a host. /codeo:meta reports the host of a codeo container or sandbox.'
+    has 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this does not look like a codeo container or sandbox. /codeo:meta reports the host of a codeo container or sandbox; a sandbox whose start script has not run looks the same, and codeo issue <N> --sandbox on the host writes its record.'
 }
 
 works_in_an_empty_directory_with_no_repo() {
@@ -222,7 +255,9 @@ cases=(prints_every_fact_and_the_capture_time source_labels unknown_fact_prints_
     no_record_in_a_sandbox_names_issue_sandbox no_record_in_a_container_still_names_shell_home_rebuild
     no_record_on_the_host_says_not_a_container works_in_an_empty_directory_with_no_repo
     value_is_printed_verbatim_not_evaluated public_ip_never_appears
-    real_capture_round_trips_through_the_display)
+    real_capture_round_trips_through_the_display late_record_heading_and_footer_say_after_creation
+    crlf_record_prints_clean_values unreadable_record_says_so
+    no_record_text_never_claims_a_sandbox_is_not_a_container)
 for current in "${cases[@]}"; do "$current"; done
 
 if ((failures)); then echo "$failures failure(s)"; exit 1; fi
