@@ -47,6 +47,7 @@ What exploration found:
 *Recommendation:* the second, the same answer as v1.0.11. Whichever you pick, I would also correct M3's twin sentence in `.devcontainer/README.md:148`: it is the same false statement, and leaving it means the release ships a known one.
 
 **Answer:**
+Go with the recommendation: M1-M5 plus the omissions the unreleased work introduced (the #217 and #207 lists), and M3's twin sentence in `.devcontainer/README.md:148`; older omissions go to one later issue (engineer, in the conversation, 2026-11-28: "Go with your picks"; recorded here by the skill).
 
 ### Q2 — Assembling the changelog deletes `changelog.d/223.md`, and `tests/meta-skill.test.sh` reads that file. How does the release PR keep the suite passing?
 
@@ -60,6 +61,7 @@ What exploration found:
 *Recommendation:* the first. It is the form the contributing guide names and it holds in both states. Why #223 shipped a test that breaks at release is a QC leftover for #227, not this plan's to fix further.
 
 **Answer:**
+Go with the recommendation: point `tests/meta-skill.test.sh` at `bash tools/changelog.sh cat` (engineer, in the conversation, 2026-11-28: "Go with your picks"; recorded here by the skill).
 
 ## Notes
 
@@ -81,3 +83,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-11-28 — Q1-Q2 raised · cost: 8m · fable-5-2 116k in + 1.2M cached / 16k out · sonnet-5-5 377k in + 7.1M cached / 43k out
+- 2026-11-28 — Q1-Q2 answered; draft written to plan-draft.md for review · cost: unavailable
