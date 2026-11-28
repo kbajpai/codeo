@@ -35,8 +35,8 @@
 #   home-checkout    docs/home-checkout.md says what a missing jq and an existing container do
 #   host-command     Installing points at the codeo command's section of .devcontainer/README.md; home-checkout.md and
 #                    .devcontainer/README.md carry the macOS notes (flock, the keychain over SSH)
-#   pipefail-safe    no code line in this file ends a pipeline in grep -q: a producer still writing when grep -q exits
-#                    dies of SIGPIPE and pipefail reports a false failure, so it reads grep -q... <(producer) instead
+#   pipefail-safe    no code line in this file ends a pipeline in an early-exit consumer (`grep -q`, `grep -m`, `head`),
+#                    including across a line break
 # Headings and backticked tokens inside a ``` fence do not count; commands inside a fence do.
 #
 #   bash tests/readme.test.sh
@@ -461,10 +461,19 @@ fi
 # A pipeline whose consumer is grep -q: grep exits at its first match, a producer still writing is killed
 # by SIGPIPE (141), and pipefail fails the whole pipeline although the line was found. The race is lost
 # on a slow runner and won on a fast machine, so this reads the source instead of waiting for it to flake.
-while IFS=: read -r n text; do
-    [[ $text =~ ^[[:space:]]*# ]] && continue
+# hits.awk joins a line ending in a single | with the next, blanks quoted strings and comments, and reads a line with an
+# unmatched quote to its end as a string, so a consumer after it is missed.
+pipefail_hits() {
+    awk -f tests/fixtures/pipefail-safe/hits.awk "$1"
+}
+for pair in flagged.sh:6 clean.sh:0; do
+    f=tests/fixtures/pipefail-safe/${pair%%:*}
+    got=$(pipefail_hits "$f" | wc -l | tr -d ' ')
+    [[ $got -eq ${pair##*:} ]] || fail pipefail-safe-self "$f gives $got hits, want ${pair##*:}"
+done
+while IFS=: read -r n _; do
     fail pipefail-safe "${BASH_SOURCE[0]##*/}:$n: a producer still writing when grep -q exits dies of SIGPIPE and pipefail reports a false failure; use grep -q... <(producer) instead"
-done < <(grep -nE '[|] *grep -[a-zA-Z]*q' "${BASH_SOURCE[0]}" || true)
+done < <(pipefail_hits "${BASH_SOURCE[0]}")
 
 if [[ $failed -ne 0 ]]; then
     exit 1
