@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` round 1. One question is open (Q5): whether the record leaves out a public address. The rest of the round needs no answer: Task 7's placeholder is gated on cmd mode (F1), the no-record message, two capture reasons and two stale doc lines are corrected (F3, F5, F8), a test chains a real capture into the display (F4), and the footprint gains the paths it missed (F9). Nothing is drafted until Q5 is answered.
+Round 2, after a send-back from `/codeo:qc` round 1. Q5 is answered (recommendation accepted). The round-2 plan is drafted at `.codeo/223/plan-draft.md` and waits for the engineer's approval.
 
 ## Questions
 
@@ -69,6 +69,7 @@ Accepted the recommendation: a shared `codeo-host.sh` beside the other host scri
 - *Keep it as built:* the address is recorded whatever it is, and the docs keep the sentence saying a host with only a public interface records that address. Nothing changes in the capture.
 
 **Answer:**
+Accepted the recommendation: record only a private address, otherwise `unknown: the host's address is public, so it is not recorded` (engineer, in the conversation, 2026-11-28: "go with your picks").
 
 ## Notes
 
