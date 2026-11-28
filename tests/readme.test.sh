@@ -28,6 +28,8 @@
 #                    /codeo:doctor); the README role-guard entry and docs/extension-points.md link to it
 #   adopting-guard-ships  the Adopting the guard section no longer says role.sh "is not shipped" and says
 #                    `/codeo:setup --containers` writes it
+#   doctor-skips     each check scripts/doctor.sh reports as "skipped: config is unusable" is named in the sentence that
+#                    says the config is unusable, in Setting a project up and in the config. troubleshooting entry
 #   updating         docs/updating.md's Updating superpowers section says restart
 #   skill-count      docs/handoff.md has a line starting "Six pipeline skills" (and none "Seven"), docs/skills.md one starting "Six skills form the pipeline"
 #   home-checkout    docs/home-checkout.md says what a missing jq and an existing container do
@@ -415,6 +417,19 @@ grep -qF 'when it has any' README.md || fail identity-docs "README.md does not s
 grep -qF 'branch matches' docs/handoff.md && fail identity-docs "docs/handoff.md's verify flowchart still says branch matches"
 grep -qF 'is assigned to' docs/handoff.md || fail identity-docs "docs/handoff.md does not name the 'is assigned to' refusal"
 grep -qF 'locked by' docs/handoff.md || fail identity-docs "docs/handoff.md does not name the 'locked by' refusal"
+
+# doctor-skips: every check doctor.sh skips on an unusable config is named where the README says so.
+skips=$(sed -n 's/.*report fail \([a-z-]*\) "skipped: config is unusable".*/\1/p' scripts/doctor.sh)
+if [[ -z "$skips" ]]; then
+    fail doctor-skips "no check name read from scripts/doctor.sh (the pattern stopped matching)"
+else
+    setup_s=$(sentence_with "$(section "$readme" "Setting a project up")" 'config is unusable')
+    config_s=$(sentence_with "$(entry "$trouble" "config.")" 'config is unusable')
+    for name in $skips; do
+        [[ "$setup_s" == *"\`$name\`"* ]] || fail doctor-skips "Setting a project up: the config is unusable sentence does not name \`$name\`"
+        [[ "$config_s" == *"\`$name\`"* ]] || fail doctor-skips "the config. entry: the config is unusable sentence does not name \`$name\`"
+    done
+fi
 
 # A pipeline whose consumer is grep -q: grep exits at its first match, a producer still writing is killed
 # by SIGPIPE (141), and pipefail fails the whole pipeline although the line was found. The race is lost
