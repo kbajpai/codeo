@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# Exercises scripts/meta.sh: the host record shown line by line, unknown facts, a late capture, a missing key,
+# the two no-record messages, an empty HOME with no repository, verbatim values and no public IP.
+# Touches no real HOME, network or container engine.
+#
+#   meta.test.sh
+#       Exits non-zero and names the failing cases; prints "all cases passed" otherwise.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+script=$repo/scripts/meta.sh
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+mkdir -p "$scratch/home" "$scratch/work"
+export HOME="$scratch/home"
+unset CODEO_HOST_RECORD
+
+failures=0
+current=
+fail() { echo "FAIL $current: $*"; failures=$((failures + 1)); }
+
+record="$scratch/record"
+write_record() {
+    cat > "$record" <<'REC'
+# codeo host record: the host that created this container
+captured=2026-11-28T10:15:30Z
+source=host-command
+container=codeo-223
+image=codeo-img:1
+host_name=Kunal's Mac
+host_user=dev
+host_os=macOS 15.1
+host_arch=arm64
+host_cpus=10
+host_memory=16 GiB
+engine=Docker Desktop 4.5.0
+lan_ip=192.168.1.20
+wifi=HomeNet
+REC
+}
+
+run() { out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/no-dockerenv" CODEO_CONTAINERENV="$scratch/no-containerenv" bash "$script" "$@"); }
+has() { printf '%s\n' "$out" | grep -qxF -- "$1" || fail "missing line: $1"; }
+
+prints_every_fact_and_the_capture_time() {
+    write_record; run "$record"
+    has 'Captured: 2026-11-28T10:15:30Z'
+    has 'Created by: the codeo host command'
+    has 'Container: codeo-223'
+    has 'Image: codeo-img:1'
+    has "Host name: Kunal's Mac"
+    has 'Host user: dev'
+    has 'Host OS: macOS 15.1'
+    has 'Architecture: arm64'
+    has 'CPUs: 10'
+    has 'Memory: 16 GiB'
+    has 'Engine: Docker Desktop 4.5.0'
+    has 'LAN IP: 192.168.1.20'
+    has 'Wi-Fi: HomeNet'
+    if printf '%s\n' "$out" | grep -q 'after creation'; then fail "late line on a timely record"; fi
+}
+
+source_labels() {
+    write_record
+    sed -i 's/^source=.*/source=sandbox/' "$record"; run "$record"; has 'Created by: an sbx sandbox'
+    sed -i 's/^source=.*/source=dev-container/' "$record"; run "$record"; has 'Created by: a VS Code dev container'
+}
+
+unknown_fact_prints_its_reason() {
+    write_record
+    sed -i 's/^wifi=.*/wifi=unknown: no Wi-Fi tool on this host/' "$record"; run "$record"
+    has 'Wi-Fi: unknown: no Wi-Fi tool on this host'
+}
+
+snapshot_note_names_lan_ip_and_wifi_as_stale() {
+    write_record; run "$record"
+    has 'This is a snapshot taken when the container was created, not a live reading. Most likely stale: LAN IP, Wi-Fi, and the host OS version and engine after an update; the machine name and user rarely change.'
+}
+
+late_record_says_captured_after_creation() {
+    write_record
+    sed -i 's/^source=.*/&\nafter_creation=yes/' "$record"; run "$record"
+    printf '%s\n' "$out" | grep -q '^Captured after creation: yes — ' || fail "no late line: $out"
+}
+
+missing_key_prints_not_recorded() {
+    write_record
+    sed -i '/^lan_ip=/d' "$record"; run "$record"
+    has 'LAN IP: unknown: not recorded'
+    has 'Wi-Fi: HomeNet'
+}
+
+no_record_in_a_container_says_created_before() {
+    : > "$scratch/dockerenv"
+    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv" CODEO_CONTAINERENV="$scratch/none" bash "$script" "$scratch/absent")
+    has 'No host record: this container was created before codeo recorded its host. Run codeo home, codeo issue or codeo shell on the host to write one.'
+    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/dockerenv" bash "$script" "$scratch/absent")
+    has 'No host record: this container was created before codeo recorded its host. Run codeo home, codeo issue or codeo shell on the host to write one.'
+}
+
+no_record_on_the_host_says_not_a_container() {
+    run "$scratch/absent"
+    has 'No host record: this is not a container, so there is no record of a host. /codeo:meta reports the host of a codeo container or sandbox.'
+}
+
+works_in_an_empty_directory_with_no_repo() {
+    write_record; cp "$record" "$HOME/.codeo-host"
+    local d; d=$(mktemp -d)
+    out=$(cd "$d" && env -i HOME="$HOME" PATH="$PATH" bash "$script") || fail "nonzero exit"
+    rm -rf "$d"
+    has 'Host name: Kunal'"'"'s Mac'
+    rm -f "$HOME/.codeo-host"
+}
+
+value_is_printed_verbatim_not_evaluated() {
+    write_record
+    grep -v '^host_name=' "$record" > "$record.new"
+    printf '%s\n' 'host_name=$(touch '"$scratch"'/pwned) `id` a=b=c \n *' >> "$record.new"
+    mv "$record.new" "$record"; run "$record"
+    has 'Host name: $(touch '"$scratch"'/pwned) `id` a=b=c \n *'
+    [[ ! -e $scratch/pwned ]] || fail "value was evaluated"
+}
+
+public_ip_never_appears() {
+    write_record; run "$record"
+    if printf '%s\n' "$out" | grep -qi 'public'; then fail "public appears"; fi
+}
+
+cases=(prints_every_fact_and_the_capture_time source_labels unknown_fact_prints_its_reason
+    snapshot_note_names_lan_ip_and_wifi_as_stale late_record_says_captured_after_creation
+    missing_key_prints_not_recorded no_record_in_a_container_says_created_before
+    no_record_on_the_host_says_not_a_container works_in_an_empty_directory_with_no_repo
+    value_is_printed_verbatim_not_evaluated public_ip_never_appears)
+for current in "${cases[@]}"; do "$current"; done
+
+if ((failures)); then echo "$failures failure(s)"; exit 1; fi
+echo "all cases passed"
