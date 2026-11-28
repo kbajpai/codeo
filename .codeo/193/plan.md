@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1 is answered (fragment only). The plan was approved and written to `docs/plans/2026-11-28-close-179-182-qc-leftovers-193.md` (unstaged). The footprint overlaps #227 on `README.md`: Q2 is open, and the outcome waits for it.
+Planned. Q1 (fragment only) and Q2 (proceed and coordinate with #227) are answered; the plan is at `docs/plans/2026-11-28-close-179-182-qc-leftovers-193.md`, unstaged. Next: review and commit it, then `/codeo:implement`.
 
 ## Questions
 
@@ -86,11 +86,25 @@ Calls the draft will make unless you say otherwise; none changes the scope, so n
   release" step moves it at each release from now on.
 - **Changelog.** This issue's entry is `changelog.d/193.md`.
 - **Other workflows in flight.** `inflight.sh --except 193` lists #227 and #220, both at `init` with
-  nothing changed, so neither has a footprint to compare yet; that is not the same as touching nothing.
+  nothing changed at the time; #227 later pushed a footprint that lists `README.md` (Q2).
   By its issue text #220 will change tests that pipe into `grep -q` under `pipefail`, and may reach
   `tests/readme.test.sh`. `overlap.sh` is run on the committed footprint at the hand-off.
+## Outcome
 
+| | |
+|---|---|
+| Plan | `docs/plans/2026-11-28-close-179-182-qc-leftovers-193.md` (unstaged, awaiting commit) |
+| Shape | an executable plan under `docs/plans/`, eight tasks; no reference doc, since nothing here is a standing decision |
 
+**Decisions.** One task per finding or small group, each pinned first in `tests/readme.test.sh` so it fails before the page changes. The three weak guards (`setup-steps`, `pipefail-safe`, and the sentence split of `lock-entry`) become functions with self-checks, as `slugs` has. `scripts/lock.sh` and `scripts/doctor.sh` are not edited: the docs follow them. F1 names six checks, not the five the issue lists (`containers` also skips). J1's guard stays on `tests/readme.test.sh`; #220 owns the same pattern in the other tests.
+
+**Rejected.** For F3 (Q1): editing the released v1.0.10 bullet and its GitHub Release, and recording F3 as not fixed. It is closed by a clause in `changelog.d/193.md` instead, since `CHANGELOG.md` is edited only by `tools/changelog.sh assemble`. For the #227 overlap (Q2): sequencing after #227, and dropping the README tasks. The two plans edit different README passages.
+
+**Documentation the plan changes.** `README.md` (Start here step 6, the `/codeo:setup` paragraph, the stuck-lock entry, the `config.` entry, the *Updating* superpowers sentence) and `docs/home-checkout.md` (the exit sentence). No diagram changes.
+
+**Intake questions resolved here.** None; `init.md` left nothing open.
+
+**Skills.** `engineering:system-design` and `engineering:architecture` were not used: no new component and no technology choice.
 
 ### Footprint
 
@@ -101,12 +115,9 @@ exclusive:  none
 sequenced:  beside #227 — README.md, in different passages (Q2)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-28 — Q1 raised · cost: 2m · fable-5-2 112k in + 923k cached / 7k out
 - 2026-11-28 — Q1 answered; draft written for review · cost: 9m · fable-5-2 124k in + 1.4M cached / 12k out · sonnet-5-5 146k in + 642k cached / 27k out
 - 2026-11-28 — plan approved and written; footprint committed; Q2 raised (overlap with #227) · cost: 12m · fable-5-2 124k in + 1.4M cached / 12k out · sonnet-5-5 159k in + 1.4M cached / 29k out
+- 2026-11-28 — planned: docs/plans/2026-11-28-close-179-182-qc-leftovers-193.md · cost: 13m · fable-5-2 124k in + 1.4M cached / 12k out · sonnet-5-5 164k in + 2.3M cached / 33k out
