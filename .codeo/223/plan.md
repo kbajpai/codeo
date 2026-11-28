@@ -1,0 +1,85 @@
+# Issue #223 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/223 |
+| Branch | `feat/223-record-host-container-runs-show` |
+| Updated | 2026-11-28 |
+
+## Where this stands
+
+Round 1. The code is read and four questions are open (Q1-Q4). Nothing is drafted yet: the answers decide which launch paths get a host record, how the capture code reaches the host, and whether the plan opens with a trial on your machine. No other workflow is in flight, so there is no overlap to ask about yet.
+
+## Questions
+
+### Q1 — What should a container started by VS Code record about its host?
+
+**Why it matters:** the `codeo` command and the sbx script both run on the host before the container exists, so they can read the host's facts and write them in. VS Code's route runs nothing of ours on the host: `devcontainer.json` has no host step, and `tests/devcontainer.test.sh` forbids `localEnv` in it today. The second acceptance criterion allows either a full record or a statement of which facts are unknown and why. The answer decides whether `devcontainer.json` and that test change.
+
+**Options:**
+- *Record what the container can see and say the rest is unknown* (recommended): the start script writes the record when none exists, with the container's own facts (name, architecture, the CPUs and memory it was given, capture time) and each host fact marked unknown with the reason "VS Code started this container, and nothing of codeo's ran on the host". `devcontainer.json` and its test stay as they are.
+- *Add an `initializeCommand` that captures on the host:* VS Code runs it on the host before it builds. It needs bash there, so it fails on a Windows host without WSL, and with "Clone Repository in Container Volume" (the route the README teaches) there is no host checkout for it to run from. I would need a trial on your machine before planning it.
+- *Pass a few values through `localEnv`:* only the host user and whatever else the host happens to export, which is rarely the machine name and never the OS version or network. It also means lifting the test's `localEnv` ban.
+
+**Answer:**
+
+### Q2 — Will you run the short trial in Notes on your Mac now, or should the plan carry it as its first task?
+
+**Why it matters:** this container cannot see your host, so I cannot check which commands give each fact there. The one I expect to fail is the Wi-Fi name: macOS 14.4 and later hide it from command-line tools unless the terminal has Location Services permission, so on your Mac it may always read "unknown". With the output in hand I write one firm capture routine per fact. Without it the plan's first task is the same trial, marked `Runs on: the engineer's host`, and the capture task carries a fallback for each outcome.
+
+**Options:**
+- *Run it now* (recommended): seven single commands, listed under Notes → Host trial. Paste the output under each. They only read; none changes anything.
+- *Carry it as the first task:* `/codeo:implement` stops there for you to run it.
+- *Skip it:* the capture tries the commands in Notes in order and records "unknown" with the reason when all fail. You find out what your Mac shows when `/codeo:qc` checks the first criterion.
+
+If you run it, say which shell you typed in (zsh, bash, or other), so the plan's host tasks are written for it.
+
+**Answer:**
+
+### Q3 — What should happen in a container that has no record because it was created before this change?
+
+**Why it matters:** every container that exists today (`codeo-home` and this one included) has no record. It decides what `/codeo:meta` prints there and whether the launchers write to a container they did not just create.
+
+**Options:**
+- *Capture on the next launcher run, and say so* (recommended): when `codeo home`, `codeo issue` or `codeo shell` finds a running container with no record, it writes one then. The record carries its real capture time and a line saying it was captured after creation, and `/codeo:meta` prints both. A record that exists is never rewritten.
+- *Creation only:* `/codeo:meta` prints "no record: this container was created before codeo recorded its host" and names `--rebuild` as the way to get one. The launchers stay simpler, and the record always means "at creation".
+
+**Answer:**
+
+### Q4 — May the capture be a fourth host script, `codeo-host.sh`, installed beside the other three?
+
+**Why it matters:** the host scripts are separate files in `~/codeo` (`codeo`, `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-track.sh`), each downloaded by `codeo` and replaced by `codeo update`. Both launchers need the same capture code. The answer decides whether `codeo`'s download and update lists, the templates for other projects and their tests gain a file.
+
+**Options:**
+- *A shared `codeo-host.sh`* (recommended): one copy of the capture, called by both launchers the way they call `codeo-track.sh`. When it is missing the launcher prints one note and creates the container without a host record, as it does for a missing tracker. Existing installs get it on their next `codeo update`.
+- *The same function written into both launchers:* no new file to install, as `git_is_usable` is duplicated today. Roughly 80 lines exist twice, one copy under bash 3.2 rules and one under 4.3, and a test has to hold them equal.
+
+**Answer:**
+
+## Notes
+
+**Calls I made, to correct at the draft if wrong** (none needs an answer now):
+
+- The record is a small text file in the container's own filesystem, outside the clone and outside the `/workspaces` volume. It is therefore never committed or pushed, it is written fresh by `--rebuild`, and a volume moved to another machine does not carry the old machine's facts with it.
+- A fact the host cannot supply is stored as unknown with a one-line reason, and `/codeo:meta` prints that reason. A failed or slow capture never fails or blocks a creation.
+- `/codeo:meta` is unguarded, as `/codeo:doctor` is: it runs in `home`, in an issue container and on a host checkout, with no lock. On a host checkout it says there is no container and so no record.
+- The facts are the ones you chose at intake: machine name, host user, OS and version, architecture, CPU and memory, container engine and version, LAN IP address, Wi-Fi name, and the container's name, image, capture time and the version of the `codeo` command that created it. The public IP address is never read.
+- On WSL2 the record describes what the WSL shell sees (the distro and the Windows machine's name).
+- One pull request. The change moves `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `docs/skills.md` and the templates.
+
+**Host trial (Q2).** Run each on the Mac, in the terminal you start `codeo` from, and paste what it prints:
+
+1. `sw_vers`
+2. `scutil --get ComputerName`
+3. `sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize`
+4. `ipconfig getifaddr en0`
+5. `networksetup -getairportnetwork en0`
+6. `ipconfig getsummary en0` (only the `SSID` line is needed; it may say `<redacted>`)
+7. `docker version --format {{.Server.Platform.Name}}/{{.Server.Version}}`
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
