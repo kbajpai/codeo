@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q2 are open. Nothing is drafted past them. Answer them here or in the conversation, then re-run `/codeo:plan`.
+Planned and approved: `docs/plans/2026-11-28-release-v1-0-12.md` (unstaged). Q1-Q2 are answered, nothing is open, `overlap.sh 224` printed nothing and the `skill:meta` lease is held. The next step is `/codeo:implement`, once the plan is reviewed and committed.
 
 What exploration found:
 - **The gate is met.** #223 is closed (2026-11-28T20:39:37Z). `origin/main` is at `3c30e5c`, 5 commits past `v1.0.11`: #216 (the v1.0.11 pin), #218 (#181), #221 (#217), #222 (#207), #225 (#223). `inflight.sh --except 224` printed `no other workflow in flight`.
@@ -76,6 +76,22 @@ Calls I made without a question:
 - `main` may move before the release branch is cut: the first task re-reads `## Unreleased` and `changelog.d/`, and re-runs the README comparison for any file the new commits touched.
 - Changing `docs/release-checklist.md` is out of scope (issue). Its step 6 wording on a leftover `## Unreleased` is F18 of #207, filed in #226.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-11-28-release-v1-0-12.md` (approved 2026-11-28, unstaged) |
+| Shape | Plan under `docs/plans/`, 12 tasks; no reference doc, since nothing is a standing decision |
+
+**Decisions.** Q1: the release PR fixes the five README mismatches M1-M5, M3's twin in `.devcontainer/README.md`, and the omissions the unreleased work introduced (#217 and #207); older omissions go to one later issue. Q2: `tests/meta-skill.test.sh` reads `bash tools/changelog.sh cat`, so it passes before and after the assembly. Two PRs, as for v1.0.11: the release PR from `release/v1.0.12` cut from `origin/main` in a worktree (11 files), this branch carrying the pin, plan and dossier. `## Unreleased` is folded into `changelog.d/181.md` and `changelog.d/217.md`, then `tools/changelog.sh assemble v1.0.12` runs. You merge both PRs and tag (lightweight, `git tag v1.0.12 <SHA>`); the agent runs the clean-clone test and publishes the Release on your say-so.
+
+**Rejected.** Mismatches only, and mismatches plus every omission (Q1); reading `CHANGELOG.md` alone and dropping the changelog assertions (Q2); one PR from this branch, which `qc-verdict` fails, and pinning before the tag exists.
+
+**Documentation pages the plan changes:** `README.md` (Tasks 3-4), `.devcontainer/README.md` (one sentence) and `docs/updating.md` (version numbers only). No wiki module. No intake question was resolved by this skill; no issue was filed; the `engineering` skills were not used (no new component, no technology choice).
+
+**Risk for `/codeo:qc`.** Criteria 3-8 depend on your merge, tag and rebuild; criterion 7 is met when `/codeo:close`'s PR merges. README edits must be checked against the cited code, not the plan summary. `main` may move before Task 1.
+
 ### Footprint
 
 ```
@@ -85,11 +101,8 @@ exclusive:  skill:meta
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-28 — Q1-Q2 raised · cost: 8m · fable-5-2 116k in + 1.2M cached / 16k out · sonnet-5-5 377k in + 7.1M cached / 43k out
 - 2026-11-28 — Q1-Q2 answered; draft written to plan-draft.md for review · cost: unavailable
+- 2026-11-28 — planned: docs/plans/2026-11-28-release-v1-0-12.md · cost: 3m · sonnet-5-5 147k in + 1.6M cached / 21k out
