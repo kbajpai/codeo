@@ -1,0 +1,91 @@
+# Issue #193 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/193 |
+| Branch | `docs/193-close-179-182-qc-leftovers` |
+| Updated | 2026-11-28 |
+
+## Where this stands
+
+The twelve findings and the code each one cites have been read. Eleven have one sensible fix and are
+listed under Notes as the plan will carry them. One, F3 (the #182 changelog bullet), is open as Q1:
+the bullet sits in a released section of `CHANGELOG.md`. The draft waits for that answer.
+
+## Questions
+
+### Q1 — F3: how is the incomplete #182 changelog bullet closed, now that it sits in the released v1.0.10 section?
+
+**Why it matters:** the bullet is `CHANGELOG.md:48`, inside `## v1.0.10 — 2026-11-26`, and the v1.0.10
+GitHub Release carries the same text. `CONTRIBUTING.md` says `CHANGELOG.md` is edited only by
+`tools/changelog.sh assemble`, and that a plan's changelog task writes `changelog.d/<issue>.md`, never
+`CHANGELOG.md`. So the fix the finding implies (complete the bullet) is a hand edit of a released
+section, against that rule, and it leaves the published Release notes differing from the file unless
+they are edited on GitHub too. The answer decides whether the plan has a task that edits
+`CHANGELOG.md:48`, whether it asks you to edit the v1.0.10 Release on GitHub, or neither.
+
+With *fragment only*, `changelog.d/193.md` (which this issue writes anyway) gains one clause: v1.0.10's
+README corrections also covered the `/codeo:qc` round-start sentence and the `/codeo:doctor` summary
+line, which its entry did not list. `CHANGELOG.md` and the Release stay as published, and the dossier
+records F3 as closed that way. With *edit the released bullet*, a task adds the two items to
+`CHANGELOG.md:48` by hand, as the one stated exception to the `assemble`-only rule, and the plan ends
+with a step for you to make the same edit to the v1.0.10 Release notes (the plan never edits a Release
+itself). With *record as not fixed*, nothing is written about it outside the dossier, which states the
+reason: released notes are not rewritten, and the omission is incomplete, not untrue.
+
+**Options:** fragment only (recommended: it puts the two omitted items on record without rewriting a
+release or breaking the `assemble`-only rule) · edit the released bullet and the Release notes ·
+record as not fixed.
+
+**Answer:**
+
+## Notes
+
+Calls the draft will make unless you say otherwise; none changes the scope, so none is a question.
+
+- **Line numbers moved.** The issue's `README.md:437/466/549` are now `:524` (lock entry), `:562` (the
+  `config.` entry) and `:658` (*Updating*); `docs/home-checkout.md:49` is `:99`; `scripts/lock.sh:121`
+  is `:313` and `find_issue` is `:57-66`. The plan cites the current ones.
+- **H1, I2 (lock entry, `README.md:524`).** "the branch and `origin/<branch>` have diverged" becomes
+  "the branch HEAD is on and `origin/<branch>` have diverged", and "two issues' dossiers name the same
+  branch" becomes "more than one `init.md` names the branch (live dossiers, or archived ones the base
+  branch does not have yet)", which is what `find_issue` counts. `scripts/lock.sh` is not edited.
+- **H2 (`README.md:27`).** Step 6 keeps `/codeo:close` and "again" (both pinned by `start-here`) and
+  stops promising "the second run": it will say the workflow finishes on the run after the merge, that a
+  review send-back means more runs first, and that with the background watch accepted the same session
+  finishes without a second command.
+- **H3, J3 (`lock-entry`).** The sentence split moves from `sed 's/\. /.\n/g'` to `awk`, which is the
+  same on GNU and BSD. The check that could not fail is replaced by one on the "init fixes it" group: a
+  sentence of the entry must name both `found 0` and `/codeo:init #<N>`.
+- **G4 (`setup-steps`).** The check fails a prose line that starts with a space or a tab, and a
+  non-blank line that directly follows a list item without being a list item itself (a lazy
+  continuation).
+- **I1.** `README.md:658` gains the restart sentence `docs/updating.md` has, and the `updating` check
+  pins it in the README's *Updating* section too.
+- **J1 (`pipefail-safe`).** Widened, not narrowed, since the criterion asks for the forms to be caught:
+  continuation lines are joined, `-q` is accepted anywhere among the options, `--quiet`, `| head` and
+  `| grep -m` count, `||` does not, and quoted strings and comments are skipped. The scan becomes a
+  function that takes a file, proved against two small fixture files (forms it must flag, correct code
+  it must not) before it reads `tests/readme.test.sh` itself. It still reads only this one file: #220
+  owns the same pattern across the other tests.
+- **J2.** `docs/home-checkout.md:99` reads "on any exit other than 0 and 1".
+- **F1.** `README.md:173` and `:562` name every check that prints `skipped: config is unusable`.
+  `scripts/doctor.sh` has six, not the five the issue lists: `codename`, `gh-scopes`, `board`,
+  `ruleset`, `suites`, and `containers` (`:280`, only in a project with container scripts). A new check
+  reads the names out of `scripts/doctor.sh` and fails when the `config.` entry lacks one.
+- **F2.** `t_latest_installed_without_version` uses `v1.0.11` and `v1.0.12`, as its neighbour
+  `t_given_tag_installed` does, so `docs/release-checklist.md`'s "stubs that stand for the latest
+  release" step moves it at each release from now on.
+- **Changelog.** This issue's entry is `changelog.d/193.md`.
+- **Other workflows in flight.** `inflight.sh --except 193` lists #227 and #220, both at `init` with
+  nothing changed, so neither has a footprint to compare yet; that is not the same as touching nothing.
+  By its issue text #220 will change tests that pipe into `grep -q` under `pipefail`, and may reach
+  `tests/readme.test.sh`. `overlap.sh` is run on the committed footprint at the hand-off.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-11-28 — Q1 raised · cost: COST
