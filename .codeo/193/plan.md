@@ -45,6 +45,7 @@ Fragment only. (The engineer's reply in the conversation, 2026-11-28: "go with y
 **Options:** proceed and coordinate (recommended: the passages are far apart, and a rebase over separate paragraphs is cheap) · sequence after #227 · re-scope.
 
 **Answer:**
+Proceed and coordinate. (The engineer's reply in the conversation, 2026-11-28: "Go with your pick", taking the recommended option.)
 
 ## Notes
 
@@ -97,7 +98,7 @@ Calls the draft will make unless you say otherwise; none changes the scope, so n
 files:      README.md, docs/home-checkout.md, tests/readme.test.sh, tests/install.test.sh, tests/fixtures/pipefail-safe/**, changelog.d/193.md, docs/plans/2026-11-28-close-179-182-qc-leftovers-193.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #227 — README.md, in different passages (Q2)
 ```
 
 ## Outcome
