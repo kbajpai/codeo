@@ -330,6 +330,16 @@ t_engine_line_names_sbx() {
     printf '%s\n' 'sbx version v1.2' 'build abc' >"$sx_dir/version"
     sx_run
     grep -q '^engine=sbx v1.2$' "$sx_dir/rec_stdin" || fail "multi-line engine: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    # Real macOS output: a blank first line, then indented text.
+    sx_setup sbxengine6 running
+    printf '\n  sbx version v0.54.1 3df896d5784200e8dfe6dca28ebd7102fe064169\n' >"$sx_dir/version"
+    sx_run
+    grep -q '^engine=sbx v0.54.1$' "$sx_dir/rec_stdin" || fail "blank-first-line version: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    # A whitespace-only first line is skipped too.
+    sx_setup sbxengine7 running
+    printf '  \t \n0.9.1\nbuild abc\n' >"$sx_dir/version"
+    sx_run
+    grep -q '^engine=sbx 0.9.1$' "$sx_dir/rec_stdin" || fail "blank-spaces first line: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
     # A bare version number is kept as is.
     sx_setup sbxengine5 running
     echo 0.9.1 >"$sx_dir/version"
