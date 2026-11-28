@@ -255,3 +255,7 @@
 | `issue:220` | Make the shell tests deterministic under CI load; board Status Backlog | backlog | 2026-11-28 |
 | `issue:223` | Record the host a container runs on and show it with /codeo:meta; filed this session, board Status Backlog | ready | 2026-11-28 |
 | `issue:224` | Release v1.0.12 from main once #223 is closed; filed this session, board Status Backlog | ready | 2026-11-28 |
+| `qc:207:F10-F11-F13-F14-F18` | #207 changelog tool and release-checklist leftovers (F18 `## Unreleased` sentence, F13, F14, F10, F11, minors) | filed #226 | 2026-11-28 |
+| `qc:207:F12-F16-F17-F19-F20-F21` | #207 close, init and inventory-pin leftovers (F20 init vs init-12, F21 `codeo go` drops holds/waits, F12 wording, F19 pin conflict, minors) | filed #226 | 2026-11-28 |
+| `qc:217:F13-F20` | #217 `codeo go`/`done`/`update` leftovers (F13 "already the newest", F14-F18 inexact docs and board-before-checks, F19-F20 nits) | filed #226 | 2026-11-28 |
+| `issue:226` | Close the #207 and #217 QC leftovers; filed this run, board Status Backlog | backlog | 2026-11-28 |
