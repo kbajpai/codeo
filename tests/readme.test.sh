@@ -16,7 +16,8 @@
 #                    /codeo:close and says "again"
 #   walkthrough      Your first workflow has six "###" steps: issue, init, plan, implement, qc, close
 #   troubleshooting  the four new entries sit beside the existing doctor entries
-#   lock-entry       the stuck-lock entry names both groups: /codeo:init #<N> and "reconcile by hand" (with diverged)
+#   lock-entry       the stuck-lock entry, sentence by sentence: found 0 -> /codeo:init #<N>; found more than one -> more than one
+#                    init.md names the branch (archived too); reconcile by hand -> the branch HEAD is on and origin/<branch> have diverged
 #   setup-steps      Setting a project up has ### 1. 2. 3., Running on the host, then Adopting codeo with containers; no prose line starts with a space
 #   adopting-paths   Setting a project up has an "Adopting codeo with containers" section naming scripts/codeo-init.sh and
 #                    /codeo:setup --containers and linking docs/container-templates.md
@@ -215,15 +216,26 @@ entry() {
     awk -v l="**$2" 'index($0, l) == 1 { on = 1; print; next } /^\*\*/ || /^### / { on = 0 } on' <<<"$1"
 }
 
+# sentences <text>: the text on one line, split after each ". ", one sentence per line (awk, so BSD and GNU agree).
+sentences() { tr '\n' ' ' <<<"$1" | awk '{ gsub(/\. /, ".\n"); print }'; }
+# sentence_with <text> <needle>: the sentences of <text> containing <needle>; always exits 0.
+sentence_with() { sentences "$1" | grep -F -- "$2" || true; }
+
 # lock-entry: the stuck-lock entry names both groups.
 lock=$(entry "$trouble" "A lock that is stuck or not yours")
 if [[ -z "$lock" ]]; then
     fail lock-entry "Troubleshooting has no entry **A lock that is stuck or not yours"
 else
-    grep -qF '/codeo:init #<N>' <<<"$lock" || fail lock-entry "the lock entry does not contain /codeo:init #<N>"
     grep -qF 'reconcile by hand' <<<"$lock" || fail lock-entry "the lock entry does not contain reconcile by hand"
-    grep -qF diverged <(tr '\n' ' ' <<<"$lock" | sed 's/\. /.\n/g' | grep -F 'reconcile by hand') ||
-        fail lock-entry "no sentence of the lock entry names both reconcile by hand and diverged"
+    s=$(sentence_with "$lock" 'reconcile by hand')
+    grep -qF 'the branch `HEAD` is on and `origin/<branch>` have diverged' <<<"$s" ||
+        fail lock-entry "the reconcile by hand sentence does not say the branch HEAD is on and origin/<branch> have diverged"
+    s=$(sentence_with "$lock" 'found more than one')
+    grep -qF 'more than one `init.md` names the branch' <<<"$s" ||
+        fail lock-entry "the found more than one sentence does not say more than one init.md names the branch"
+    grep -qF archived <<<"$s" || fail lock-entry "the found more than one sentence does not mention archived dossiers"
+    s=$(sentence_with "$lock" 'found 0')
+    grep -qF '/codeo:init #<N>' <<<"$s" || fail lock-entry "the found 0 sentence does not contain /codeo:init #<N>"
 fi
 
 # lock-override: the stuck-lock entry says how a refused owner is overridden.
