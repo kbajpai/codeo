@@ -1,0 +1,256 @@
+#!/usr/bin/env bash
+# Guards .devcontainer/codeo-host.sh, the host script that prints a record of the host's facts.
+# Each case is a function named in the final cases=( ... ) array; add a case by writing a function
+# and listing it. The script runs under env -i with PATH holding stub commands plus sys/ links to
+# plain system tools, against a scratch directory; the stubs read their output from files, and a
+# logging curl, wget, dig and nslookup prove no network lookup is made.
+#
+#   bash tests/host.test.sh
+#
+# Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
+# line per problem and exits 1 otherwise.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+script="$repo/.devcontainer/codeo-host.sh"
+bash_abs=$(command -v bash)
+
+failures=0
+current=""
+fail() {
+    printf 'FAIL %s: %s\n' "$current" "$1"
+    failures=$((failures + 1))
+}
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+# hs_setup <name> <os>: scratch dir hs_dir with bin/ stubs (each prints $d/<name>_out, or nothing when
+# that file is absent; a stub prints nothing for an arg-specific file <name>_out_<lastarg> when present
+# instead) and sys/ links. <os> is macos or linux; it only picks the default outputs.
+hs_setup() {
+    hs_dir="$scratch/$1"
+    mkdir -p "$hs_dir/bin" "$hs_dir/sys"
+    : >"$hs_dir/calls"
+    local t p n
+    for t in bash env cat grep sed tr head cut date sort mkdir rm; do
+        p=$(PATH=/usr/bin:/bin command -v "$t" 2>/dev/null) || continue
+        ln -sf "$p" "$hs_dir/sys/$t"
+    done
+    for n in uname sw_vers scutil sysctl ipconfig networksetup id hostname nproc docker; do
+        hs_stub "$n"
+    done
+    for n in curl wget dig nslookup; do
+        cat >"$hs_dir/bin/$n" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+echo "${0##*/} $*" >>"$d/calls"
+echo 203.0.113.9
+STUB
+        chmod +x "$hs_dir/bin/$n"
+    done
+    if [[ $2 == macos ]]; then
+        hs_out uname_s Darwin; hs_out uname_r 24.1.0; hs_out uname_m arm64
+        hs_out sw_vers_productName macOS; hs_out sw_vers_productVersion 15.1
+        hs_out scutil "Kunal's Mac"; hs_out hostname mac.local; hs_out id dev
+        hs_out sysctl_hw.ncpu 10; hs_out sysctl_hw.memsize 17179869184
+        hs_out ipconfig_en0 192.168.1.20
+        hs_out networksetup "Current Wi-Fi Network: HomeNet"
+        hs_out docker "Docker Desktop 4.5.0"
+    else
+        hs_out uname_s Linux; hs_out uname_r 6.1.0; hs_out uname_m x86_64
+        hs_out hostname box; hs_out id dev; hs_out nproc 8
+        hs_out hostname_I "10.0.0.5 172.17.0.1"
+        hs_out docker "Docker Engine - Community 27.0.1"
+        printf 'NAME="Ubuntu"\nPRETTY_NAME="Ubuntu 24.04 LTS"\n' >"$hs_dir/os-release"
+        printf 'MemTotal:       16384000 kB\nMemFree: 1 kB\n' >"$hs_dir/meminfo"
+    fi
+}
+
+# hs_out <key> <text>: set what a stub prints. Keys: <cmd> or <cmd>_<selector> (uname -s/-r/-m, sw_vers
+# name, sysctl name, ipconfig interface, hostname -I).
+hs_out() { printf '%s\n' "$2" >"$hs_dir/out_$1"; }
+hs_none() { rm -f "$hs_dir/bin/$1" "$hs_dir"/out_"$1"*; }
+
+hs_stub() {
+    cat >"$hs_dir/bin/$1" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+n=${0##*/}
+f() { [[ -e "$d/out_$1" ]] && cat "$d/out_$1"; return 0; }
+case $n in
+    uname) case "$1" in -s) f uname_s ;; -r) f uname_r ;; -m) f uname_m ;; -sr) f uname_s ;; esac ;;
+    sw_vers) case "$1" in -productName) f sw_vers_productName ;; -productVersion) f sw_vers_productVersion ;; esac ;;
+    sysctl) f "sysctl_$2" ;;
+    ipconfig) f "ipconfig_$2" ;;
+    hostname) case "$1" in -I) f hostname_I ;; *) f hostname ;; esac ;;
+    scutil) f scutil ;;
+    *) f "$n" ;;
+esac
+exit 0
+STUB
+    chmod +x "$hs_dir/bin/$1"
+}
+
+# hs_run <args…>: run the script with the private PATH; stdout in hs_out_text, status in hs_status.
+hs_run() {
+    hs_status=0
+    hs_err="$hs_dir/err"
+    hs_out_text=$(cd "$hs_dir" && env -i PATH="$hs_dir/bin:$hs_dir/sys" HOME="$hs_dir/home" \
+        CODEO_OS_RELEASE="$hs_dir/os-release" CODEO_MEMINFO="$hs_dir/meminfo" ${HS_ENV:-} \
+        "$bash_abs" "$script" "$@" 2>"$hs_err") || hs_status=$?
+}
+hs_capture() { hs_run capture --name c1 --image img:1 --source host-command "$@"; }
+
+want() { # want <line>: the record holds exactly this line
+    printf '%s\n' "$hs_out_text" | grep -qxF -- "$1" || fail "missing line: $1 (got: $(printf '%s' "$hs_out_text" | tr '\n' '|'))"
+}
+
+t_macos_record_has_every_key_in_order() {
+    current=macos_record_has_every_key_in_order
+    hs_setup macos macos
+    hs_capture
+    [[ $hs_status -eq 0 ]] || fail "exit $hs_status"
+    local keys
+    keys=$(printf '%s\n' "$hs_out_text" | sed -n 's/^\([a-z_]*\)=.*/\1/p' | tr '\n' ' ')
+    [[ $keys == "captured source container image host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi " ]] || fail "keys: $keys"
+    [[ $(printf '%s\n' "$hs_out_text" | head -n 1) == '#'* ]] || fail "first line is not a comment"
+    printf '%s\n' "$hs_out_text" | grep -Eq '^captured=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' || fail "captured format"
+    want 'source=host-command'; want 'container=c1'; want 'image=img:1'
+    want "host_name=Kunal's Mac"; want 'host_user=dev'; want 'host_os=macOS 15.1'
+    want 'host_arch=arm64'; want 'host_cpus=10'; want 'host_memory=16 GiB'
+    want 'engine=Docker Desktop 4.5.0'; want 'lan_ip=192.168.1.20'; want 'wifi=HomeNet'
+    ! printf '%s\n' "$hs_out_text" | grep -q '^after_creation=' || fail "after_creation present"
+}
+
+t_linux_record_reads_os_release_and_meminfo() {
+    current=linux_record_reads_os_release_and_meminfo
+    hs_setup linux linux
+    hs_capture
+    want 'host_os=Ubuntu 24.04 LTS'; want 'host_memory=16 GiB'; want 'host_cpus=8'
+    want 'host_name=box'; want 'lan_ip=10.0.0.5'; want 'host_arch=x86_64'
+    hs_setup wsl linux
+    hs_out uname_r 5.15.90.1-microsoft-standard-WSL2
+    HS_ENV="WSL_DISTRO_NAME=Ubuntu" hs_capture
+    want 'host_os=Ubuntu 24.04 LTS (WSL2, Ubuntu)'
+}
+
+t_late_capture_adds_after_creation_yes() {
+    current=late_capture_adds_after_creation_yes
+    hs_setup late linux
+    hs_capture --late
+    want 'after_creation=yes'
+    local second
+    second=$(printf '%s\n' "$hs_out_text" | sed -n 3,4p | tr '\n' ' ')
+    [[ $second == source=*' after_creation=yes ' ]] || fail "order: $second"
+}
+
+t_engine_flag_replaces_docker() {
+    current=engine_flag_replaces_docker
+    hs_setup engine linux
+    hs_capture --engine "sbx 0.9"
+    want 'engine=sbx 0.9'
+}
+
+t_a_fact_the_host_cannot_supply_is_unknown_with_a_reason() {
+    current=a_fact_the_host_cannot_supply_is_unknown_with_a_reason
+    hs_setup unk macos
+    hs_none networksetup
+    rm -f "$hs_dir/out_ipconfig_en0"
+    hs_capture
+    want 'wifi=unknown: networksetup not available'
+    want 'lan_ip=unknown: ipconfig printed nothing'
+    hs_setup hid macos
+    hs_out networksetup "Current Wi-Fi Network: <redacted>"
+    hs_capture
+    want 'wifi=unknown: macOS hides the Wi-Fi name from command-line tools without Location Services permission'
+    hs_setup assoc macos
+    hs_out networksetup "You are not associated with an AirPort network."
+    hs_capture
+    want 'wifi=unknown: networksetup printed nothing'
+}
+
+t_empty_path_gives_unknown_everywhere_and_exits_0() {
+    current=empty_path_gives_unknown_everywhere_and_exits_0
+    hs_setup empty linux
+    local n
+    for n in uname id hostname nproc docker; do hs_none "$n"; done
+    rm -f "$hs_dir/os-release" "$hs_dir/meminfo"
+    hs_capture
+    [[ $hs_status -eq 0 ]] || fail "exit $hs_status"
+    local k
+    for k in host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
+        printf '%s\n' "$hs_out_text" | grep -q "^$k=unknown: .\+" || fail "$k not unknown with reason"
+    done
+}
+
+t_values_with_spaces_equals_and_substitutions_are_kept_verbatim() {
+    current=values_with_spaces_equals_and_substitutions_are_kept_verbatim
+    hs_setup verb linux
+    hs_out hostname 'Kunal'\''s Mac = $(touch pwned)'
+    hs_capture
+    want 'host_name=Kunal'\''s Mac = $(touch pwned)'
+    [[ ! -e "$hs_dir/pwned" ]] || fail "substitution ran"
+    hs_run capture --name 'a b=c' --image 'i$(touch pwned)' --source sandbox
+    want 'container=a b=c'; want 'image=i$(touch pwned)'; want 'source=sandbox'
+    [[ ! -e "$hs_dir/pwned" ]] || fail "substitution ran on argument"
+    hs_out hostname $'two\nlines'
+    hs_capture
+    want 'host_name=two lines'
+}
+
+t_no_network_lookup_is_ever_run() {
+    current=no_network_lookup_is_ever_run
+    local os
+    for os in macos linux; do
+        hs_setup "net_$os" "$os"
+        hs_capture
+        [[ ! -s "$hs_dir/calls" ]] || fail "$os: network stub called: $(cat "$hs_dir/calls")"
+        ! printf '%s\n' "$hs_out_text" | grep -q '203.0.113.9' || fail "$os: stub public address in record"
+    done
+    ! grep -Eq '(^|[^a-z])(curl|wget|dig|nslookup)([^a-z]|$)' <(grep -v '^#' "$script") || fail "script names a network command"
+}
+
+t_bad_arguments_exit_2() {
+    current=bad_arguments_exit_2
+    hs_setup bad linux
+    local a
+    for a in "" "bogus" "capture" "capture --name c" "capture --name c --image i" \
+        "capture --name c --image i --source other" "capture --name c --image i --source sandbox --nope" \
+        "capture --name"; do
+        # shellcheck disable=SC2086
+        hs_run $a
+        [[ $hs_status -eq 2 ]] || fail "'$a': exit $hs_status"
+        [[ -z $hs_out_text ]] || fail "'$a': stdout not empty"
+        grep -q '^usage:' "$hs_err" || fail "'$a': no usage line"
+    done
+}
+
+t_file_is_executable_and_matches_template() {
+    current=file_is_executable_and_matches_template
+    [[ -x $script ]] || fail "not executable"
+    [[ $(head -n 1 "$script") == '#!/usr/bin/env bash' ]] || fail "shebang"
+    cmp -s "$script" "$repo/templates/containers/.devcontainer/codeo-host.sh" || fail "template differs"
+}
+
+cases=(
+    t_macos_record_has_every_key_in_order
+    t_linux_record_reads_os_release_and_meminfo
+    t_late_capture_adds_after_creation_yes
+    t_engine_flag_replaces_docker
+    t_a_fact_the_host_cannot_supply_is_unknown_with_a_reason
+    t_empty_path_gives_unknown_everywhere_and_exits_0
+    t_values_with_spaces_equals_and_substitutions_are_kept_verbatim
+    t_no_network_lookup_is_ever_run
+    t_bad_arguments_exit_2
+    t_file_is_executable_and_matches_template
+)
+
+for c in "${cases[@]}"; do
+    "$c"
+done
+
+if ((failures > 0)); then
+    exit 1
+fi
+echo "all cases passed"
