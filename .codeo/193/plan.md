@@ -88,4 +88,4 @@ _Pending — written at the hand-off._
 
 ## Log
 
-- 2026-11-28 — Q1 raised · cost: COST
+- 2026-11-28 — Q1 raised · cost: 2m · fable-5-2 112k in + 923k cached / 7k out
