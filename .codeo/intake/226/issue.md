@@ -1,4 +1,4 @@
-# Issue — new-207-217-qc-leftovers
+# Issue #226 — issue
 
 ## Questions
 
@@ -63,7 +63,7 @@ From #217, `codeo go`, `codeo done` and `codeo update` (`.codeo/done/217/qc.md` 
 
 ## Outcome
 
-Draft awaiting approval.
+Approved and filed as #226 (priority: medium).
 
 ## Log
 
