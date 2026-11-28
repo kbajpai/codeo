@@ -136,12 +136,13 @@ fact_engine() {
 }
 
 # is_private <addr>: succeeds for a private address (IPv4 10/8, 172.16/12, 192.168/16, 100.64/10,
-# 169.254/16; IPv6 fc00::/7, fe80::/10), fails for a public, loopback or non-address value.
+# 169.254/16; IPv6 fc00::/7, fe80::/10), fails for a public, loopback or non-address value (an IPv4
+# octet with a leading zero or above 255 is not an address).
 # A zone (%eth0) or prefix length (/64) suffix is ignored.
 is_private() {
     local a=${1%%%*} o1 o2 o3 o4
     a=${a%%/*}
-    if [[ $a =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+    if [[ $a =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
         o1=$((10#${BASH_REMATCH[1]})); o2=$((10#${BASH_REMATCH[2]}))
         o3=$((10#${BASH_REMATCH[3]})); o4=$((10#${BASH_REMATCH[4]}))
         ((o1 <= 255 && o2 <= 255 && o3 <= 255 && o4 <= 255)) || return 1
@@ -160,27 +161,71 @@ is_private() {
     return 1
 }
 
+# lan_pick <addr…>: sets val to the first private address; with none private but some given, miss
+# says the address is public (no address ever appears in a reason).
+lan_pick() {
+    local c
+    val=
+    for c in "$@"; do
+        if is_private "$c"; then val=$c; return 0; fi
+    done
+    if [[ $# -gt 0 ]]; then miss="unknown: the host's address is public, so it is not recorded"; fi
+    return 1
+}
+
+# The LAN address is the private address of the interface the default route uses. Linux: the source
+# of the route to 1.1.1.1 is decisive (`ip route get` only reads the routing table, nothing is sent);
+# without one, the global addresses of the interfaces that are not Docker/libvirt bridges; without
+# `ip`, `hostname -I` minus 172.17.*. macOS: the default route's interface, else en0 then en1.
 fact_lan() {
-    local out w prev c cands=
+    local out w prev line iface= src= a
+    local -a cands=()
+    val=
     if is_macos; then
-        if probe ipconfig getifaddr en0; then cands=$val; fi
-        if probe ipconfig getifaddr en1; then cands="$cands $val"; fi
+        if command -v route >/dev/null 2>&1; then
+            out=$(route -n get default 2>/dev/null) || out=
+            while IFS= read -r line; do
+                case $line in *interface:*) iface=$(clean "${line#*interface:}"); break ;; esac
+            done <<<"$out"
+            case $iface in *[!A-Za-z0-9._-]*) iface= ;; esac
+        fi
+        if [[ -n $iface ]]; then
+            if probe ipconfig getifaddr "$iface"; then cands=("$val"); fi
+        else
+            if probe ipconfig getifaddr en0; then cands=("$val"); fi
+            if probe ipconfig getifaddr en1; then cands=(${cands[@]+"${cands[@]}"} "$val"); fi
+        fi
+        lan_pick ${cands[@]+"${cands[@]}"} || true
+    elif command -v ip >/dev/null 2>&1; then
+        out=$(ip route get 1.1.1.1 2>/dev/null) || out=
+        prev=
+        for w in $out; do
+            if [[ $prev == src ]]; then src=$w; break; fi
+            prev=$w
+        done
+        if [[ -n $src ]]; then
+            lan_pick "$src" || true
+        else
+            out=$(ip -o -4 addr show scope global 2>/dev/null) || out=
+            while IFS= read -r line; do
+                # shellcheck disable=SC2086
+                set -- $line
+                case ${2:-} in docker*|br-*|virbr*|veth*) continue ;; esac
+                [[ ${3:-} == inet && -n ${4:-} ]] || continue
+                cands=(${cands[@]+"${cands[@]}"} "${4%%/*}")
+            done <<<"$out"
+            lan_pick ${cands[@]+"${cands[@]}"} || true
+            [[ -n $val || ${#cands[@]} -gt 0 ]] || miss='unknown: ip printed nothing usable'
+        fi
     else
-        if probe hostname -I; then cands=$val; fi
-        if command -v ip >/dev/null 2>&1; then
-            out=$(ip route get 1.1.1.1 2>/dev/null) || out=
-            prev=
-            for w in $out; do
-                if [[ $prev == src ]]; then cands="$cands $w"; break; fi
-                prev=$w
+        if probe hostname -I; then
+            for a in $val; do
+                case $a in 172.17.*) ;; *) cands=(${cands[@]+"${cands[@]}"} "$a") ;; esac
             done
+            lan_pick ${cands[@]+"${cands[@]}"} || true
+            [[ -n $val || ${#cands[@]} -gt 0 ]] || miss='unknown: hostname printed nothing usable'
         fi
     fi
-    val=
-    for c in $cands; do
-        if is_private "$c"; then val=$c; break; fi
-    done
-    if [[ -z $val && -n $cands ]]; then miss="unknown: the host's address is public, so it is not recorded"; fi
     emit lan_ip
 }
 

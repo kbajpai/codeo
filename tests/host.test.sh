@@ -84,6 +84,8 @@ case $n in
     sysctl) f "sysctl_$2" ;;
     ipconfig) f "ipconfig_$2" ;;
     hostname) case "$1" in -I) f hostname_I ;; *) f hostname ;; esac ;;
+    ip) case "$1" in route) f ip_route ;; *) f ip_addr ;; esac ;;
+    route) f route ;;
     scutil) f scutil ;;
     *) f "$n" ;;
 esac
@@ -303,7 +305,7 @@ t_public_address_is_not_recorded() {
     hs_setup pubip linux
     hs_none hostname
     hs_stub ip
-    hs_out ip "1.1.1.1 via 10.0.0.1 dev eth0 src 8.8.4.4 uid 0"
+    hs_out ip_route "1.1.1.1 via 10.0.0.1 dev eth0 src 8.8.4.4 uid 0"
     hs_capture
     want "lan_ip=unknown: the host's address is public, so it is not recorded"
     ! grep -qF 8.8.4.4 <<<"$hs_out_text" || fail "route src appears in the record"
@@ -331,11 +333,113 @@ t_macos_private_en1_wins_over_public_en0() {
     want "lan_ip=unknown: the host's address is public, so it is not recorded"
 }
 
+t_route_source_is_decisive_when_public() {
+    current=route_source_is_decisive_when_public
+    hs_setup rsp linux
+    hs_stub ip
+    hs_out hostname_I "203.0.113.5 172.17.0.1"
+    hs_out ip_route "1.1.1.1 via 203.0.113.1 dev eth0 src 203.0.113.5 uid 0"
+    hs_capture
+    want "lan_ip=unknown: the host's address is public, so it is not recorded"
+    ! grep -qF 172.17.0.1 <<<"$hs_out_text" || fail "bridge address in the record"
+    ! grep -qF 203.0.113.5 <<<"$hs_out_text" || fail "public address in the record"
+}
+
+t_route_source_private_is_recorded() {
+    current=route_source_private_is_recorded
+    hs_setup rspr linux
+    hs_stub ip
+    hs_out hostname_I "172.17.0.1 192.168.1.20"
+    hs_out ip_route "1.1.1.1 via 192.168.1.1 dev eth0 src 192.168.1.20 uid 0"
+    hs_capture
+    want 'lan_ip=192.168.1.20'
+}
+
+t_no_route_skips_bridge_interfaces() {
+    current=no_route_skips_bridge_interfaces
+    hs_setup nrb linux
+    hs_stub ip
+    hs_out hostname_I "172.17.0.1"
+    hs_out ip_addr $'2: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0\n3: br-ab12    inet 172.18.0.1/16 brd 172.18.255.255 scope global br-ab12\n4: eth0    inet 10.0.0.5/24 brd 10.0.0.255 scope global eth0'
+    hs_capture
+    want 'lan_ip=10.0.0.5'
+}
+
+t_only_a_bridge_gives_unknown() {
+    current=only_a_bridge_gives_unknown
+    hs_setup oab linux
+    hs_stub ip
+    hs_out ip_addr '2: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0'
+    hs_capture
+    grep -q '^lan_ip=unknown: ' <<<"$hs_out_text" || fail "no unknown reason: $(printf '%s' "$hs_out_text" | tr '\n' '|')"
+    ! grep -qF 172.17.0.1 <<<"$hs_out_text" || fail "bridge address in the record"
+}
+
+t_no_ip_tool_skips_172_17() {
+    current=no_ip_tool_skips_172_17
+    hs_setup nip linux
+    hs_out hostname_I "172.17.0.1 192.168.1.20"
+    hs_capture
+    want 'lan_ip=192.168.1.20'
+    hs_setup nip2 linux
+    hs_out hostname_I "172.17.0.1"
+    hs_capture
+    grep -q '^lan_ip=unknown: ' <<<"$hs_out_text" || fail "no unknown reason"
+    ! grep -qF 172.17.0.1 <<<"$hs_out_text" || fail "bridge address in the record"
+}
+
+t_macos_default_route_interface_is_used() {
+    current=macos_default_route_interface_is_used
+    hs_setup mdr macos
+    hs_stub route
+    hs_out route $'   route to: default\ndestination: default\n    gateway: 10.0.0.1\n  interface: en7\n      flags: <UP,GATEWAY,DONE>'
+    hs_out ipconfig_en7 10.0.0.9
+    hs_out ipconfig_en0 192.168.1.20
+    hs_capture
+    want 'lan_ip=10.0.0.9'
+}
+
+t_macos_without_default_route_tries_en0_en1() {
+    current=macos_without_default_route_tries_en0_en1
+    hs_setup mnr macos
+    hs_stub route
+    hs_out route 'route: writing to routing socket: not in table'
+    hs_out ipconfig_en0 203.0.113.9
+    hs_out ipconfig_en1 10.2.3.4
+    hs_out ipconfig_en7 10.9.9.9
+    hs_capture
+    want 'lan_ip=10.2.3.4'
+    hs_setup mnr2 macos
+    hs_stub route
+    hs_capture
+    want 'lan_ip=192.168.1.20'
+}
+
+t_leading_zero_octet_is_not_private() {
+    current=leading_zero_octet_is_not_private
+    local a
+    for a in 010.1.1.1 172.016.0.1 192.168.01.1 10.1.1.256; do
+        hs_setup lz linux
+        hs_out hostname_I "$a"
+        hs_capture
+        ! grep -qxF "lan_ip=$a" <<<"$hs_out_text" || fail "$a recorded"
+        ! grep -qF -- "$a" <<<"$hs_out_text" || fail "$a appears in the record"
+    done
+}
+
 cases=(
     t_private_address_is_recorded
     t_public_address_is_not_recorded
     t_private_wins_over_a_public_first_address
     t_macos_private_en1_wins_over_public_en0
+    t_route_source_is_decisive_when_public
+    t_route_source_private_is_recorded
+    t_no_route_skips_bridge_interfaces
+    t_only_a_bridge_gives_unknown
+    t_no_ip_tool_skips_172_17
+    t_macos_default_route_interface_is_used
+    t_macos_without_default_route_tries_en0_en1
+    t_leading_zero_octet_is_not_private
     t_macos_record_has_every_key_in_order
     t_linux_record_reads_os_release_and_meminfo
     t_late_capture_adds_after_creation_yes
