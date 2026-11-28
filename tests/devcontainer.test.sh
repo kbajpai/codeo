@@ -697,7 +697,8 @@ start_writes_a_dev_container_record_when_none_exists() {
     got=$(grep -v '^#' "$rec" | cut -d= -f1 | tr '\n' ' ')
     [[ $got == "$want " ]] || fail "key order is wrong: $got"
     [[ $(stat -c %a "$rec") == 600 ]] || fail "the record is not mode 600"
-    ! ls -A "$ds_dir/home" | grep -q '^\.codeo-host\.' || fail "a temp file was left behind"
+    ds_listing=$(ls -A "$ds_dir/home")
+    ! grep -q '^\.codeo-host\.' <<<"$ds_listing" || fail "a temp file was left behind"
     # The two ends agree: meta.sh reads this record.
     out=$(bash "$repo/scripts/meta.sh" "$rec")
     grep -qF 'Created by: a VS Code dev container' <<<"$out" || fail "meta.sh does not show the VS Code creator: $out"

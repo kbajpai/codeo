@@ -103,7 +103,7 @@ hs_run() {
 hs_capture() { hs_run capture --name c1 --image img:1 --source host-command "$@"; }
 
 want() { # want <line>: the record holds exactly this line
-    printf '%s\n' "$hs_out_text" | grep -qxF -- "$1" || fail "missing line: $1 (got: $(printf '%s' "$hs_out_text" | tr '\n' '|'))"
+    grep -qxF -- "$1" <<<"$hs_out_text" || fail "missing line: $1 (got: $(printf '%s' "$hs_out_text" | tr '\n' '|'))"
 }
 
 t_macos_record_has_every_key_in_order() {
@@ -115,12 +115,12 @@ t_macos_record_has_every_key_in_order() {
     keys=$(printf '%s\n' "$hs_out_text" | sed -n 's/^\([a-z_]*\)=.*/\1/p' | tr '\n' ' ')
     [[ $keys == "captured source container image host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi " ]] || fail "keys: $keys"
     [[ $(printf '%s\n' "$hs_out_text" | head -n 1) == '#'* ]] || fail "first line is not a comment"
-    printf '%s\n' "$hs_out_text" | grep -Eq '^captured=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' || fail "captured format"
+    grep -Eq '^captured=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' <<<"$hs_out_text" || fail "captured format"
     want 'source=host-command'; want 'container=c1'; want 'image=img:1'
     want "host_name=Kunal's Mac"; want 'host_user=dev'; want 'host_os=macOS 15.1'
     want 'host_arch=arm64'; want 'host_cpus=10'; want 'host_memory=16 GiB'
     want 'engine=Docker Desktop 4.5.0'; want 'lan_ip=192.168.1.20'; want 'wifi=HomeNet'
-    ! printf '%s\n' "$hs_out_text" | grep -q '^after_creation=' || fail "after_creation present"
+    ! grep -q '^after_creation=' <<<"$hs_out_text" || fail "after_creation present"
 }
 
 t_linux_record_reads_os_release_and_meminfo() {
@@ -228,7 +228,7 @@ t_no_network_lookup_is_ever_run() {
         hs_setup "net_$os" "$os"
         hs_capture
         [[ ! -s "$hs_dir/calls" ]] || fail "$os: network stub called: $(cat "$hs_dir/calls")"
-        ! printf '%s\n' "$hs_out_text" | grep -q '203.0.113.9' || fail "$os: stub public address in record"
+        ! grep -q '203.0.113.9' <<<"$hs_out_text" || fail "$os: stub public address in record"
     done
     ! grep -Eq '(^|[^a-z])(curl|wget|dig|nslookup)([^a-z]|$)' <(grep -v '^#' "$script") || fail "script names a network command"
 }

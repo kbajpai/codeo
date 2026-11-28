@@ -41,7 +41,7 @@ REC
 }
 
 run() { out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/no-dockerenv" CODEO_CONTAINERENV="$scratch/no-containerenv" bash "$script" "$@"); }
-has() { printf '%s\n' "$out" | grep -qxF -- "$1" || fail "missing line: $1"; }
+has() { grep -qxF -- "$1" <<<"$out" || fail "missing line: $1"; }
 
 prints_every_fact_and_the_capture_time() {
     write_record; run "$record"
@@ -58,7 +58,7 @@ prints_every_fact_and_the_capture_time() {
     has 'Engine: Docker Desktop 4.5.0'
     has 'LAN IP: 192.168.1.20'
     has 'Wi-Fi: HomeNet'
-    if printf '%s\n' "$out" | grep -q 'after creation'; then fail "late line on a timely record"; fi
+    if grep -q 'after creation' <<<"$out"; then fail "late line on a timely record"; fi
 }
 
 source_labels() {
@@ -81,7 +81,7 @@ snapshot_note_names_lan_ip_and_wifi_as_stale() {
 late_record_says_captured_after_creation() {
     write_record
     sed -i 's/^source=.*/&\nafter_creation=yes/' "$record"; run "$record"
-    printf '%s\n' "$out" | grep -q '^Captured after creation: yes — ' || fail "no late line: $out"
+    grep -q '^Captured after creation: yes — ' <<<"$out" || fail "no late line: $out"
 }
 
 missing_key_prints_not_recorded() {
@@ -124,7 +124,7 @@ value_is_printed_verbatim_not_evaluated() {
 
 public_ip_never_appears() {
     write_record; run "$record"
-    if printf '%s\n' "$out" | grep -qi 'public'; then fail "public appears"; fi
+    if grep -qi 'public' <<<"$out"; then fail "public appears"; fi
 }
 
 cases=(prints_every_fact_and_the_capture_time source_labels unknown_fact_prints_its_reason

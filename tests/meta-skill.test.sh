@@ -47,4 +47,12 @@ for page in README.md .devcontainer/README.md .sbx/README.md; do
     ! grep -qiE 'three scripts' "$repo/$page" || check_fail "$page still says three scripts"
 done
 
+# has_does_not_depend_on_pipe_timing: under pipefail, a pipe into an early-exit grep can report 141 (SIGPIPE) when
+# grep quits at its first match, so a present line looks missing (and a negation can wrongly pass).
+# These tests read from a here-string or a file instead.
+for t in host meta meta-skill host-launch; do
+    ! grep -nE '\| *grep +-[A-Za-z]*q' "$repo/tests/$t.test.sh" ||
+        check_fail "has_does_not_depend_on_pipe_timing: tests/$t.test.sh pipes into an early-exit grep -q"
+done
+
 if [[ $fail -eq 0 ]]; then echo "all cases passed"; else exit 1; fi
