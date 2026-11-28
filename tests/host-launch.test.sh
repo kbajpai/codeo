@@ -32,7 +32,8 @@ trap 'rm -rf "$scratch"' EXIT
 
 # hl_setup <name>: a scratch directory hl_dir with a stub docker in bin/. Files: state (missing,
 # stopped or running), rec_rc (the status of `test -s` on the record: 1 = none yet, 0 = present),
-# write_rc (status of the record write), calls (every call), rec_stdin (the last record written).
+# write_rc (status of the record write; a failing write saves nothing), inspect_rc and inspect_out (what
+# `inspect --format {{.Config.Image}}` exits with and prints; default codeo-dev:<name>), calls (every call), rec_stdin (the last record written).
 hl_setup() {
     hl_dir="$scratch/$1"
     mkdir -p "$hl_dir/bin"
@@ -40,6 +41,7 @@ hl_setup() {
     echo "${2:-missing}" >"$hl_dir/state"
     echo 1 >"$hl_dir/rec_rc"
     echo 0 >"$hl_dir/write_rc"
+    echo 0 >"$hl_dir/inspect_rc"
     cat >"$hl_dir/bin/docker" <<'STUB'
 #!/bin/bash
 d=${0%/bin/docker}
@@ -47,6 +49,10 @@ echo "$*" >>"$d/calls"
 state=$(<"$d/state")
 case "$1" in
     inspect)
+        if [[ "$*" == "inspect --format {{.Config.Image}} "* ]]; then
+            if [[ -f "$d/inspect_out" ]]; then printf "%s\n" "$(<"$d/inspect_out")"; else echo "codeo-dev:$4"; fi
+            exit "$(<"$d/inspect_rc")"
+        fi
         case "$state" in
             missing) exit 1 ;;
             running) echo true ;;
@@ -64,9 +70,8 @@ case "$1" in
                 exit "$(<"$d/rec_rc")" ;;
             "exec -i "*" cat > "*)
                 while IFS= read -r line || [[ -n "$line" ]]; do echo "$line"; done >"$d/rec_stdin"
-                mkdir -p "$d/home"; cp "$d/rec_stdin" "$d/home/.codeo-host"
                 rc=$(<"$d/write_rc")
-                if ((rc == 0)); then echo 0 >"$d/rec_rc"; fi
+                if ((rc == 0)); then mkdir -p "$d/home"; cp "$d/rec_stdin" "$d/home/.codeo-host"; echo 0 >"$d/rec_rc"; fi
                 exit "$rc"
                 ;;
             *" test -d "*) exit 0 ;;
@@ -129,6 +134,36 @@ t_running_container_without_record_gets_a_late_one() {
     grep -q '^source=host-command$' "$hl_dir/rec_stdin" || fail 'the late record lacks source=host-command'
 }
 
+t_late_container_image_is_read_not_assumed() {
+    hl_setup lateimg running
+    echo custom:7 >"$hl_dir/inspect_out"
+    hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
+    grep -qx 'image=custom:7' "$hl_dir/rec_stdin" || fail "image: $(grep '^image=' "$hl_dir/rec_stdin" || true)"
+}
+
+t_late_container_image_unreadable_is_unknown() {
+    hl_setup lateunk running
+    echo 1 >"$hl_dir/inspect_rc"
+    : >"$hl_dir/inspect_out"
+    hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
+    grep -qx 'image=unknown: the image was not read from the container' "$hl_dir/rec_stdin" || fail "image: $(grep '^image=' "$hl_dir/rec_stdin" || true)"
+    hl_setup lateempty running
+    : >"$hl_dir/inspect_out"
+    hl_run home
+    grep -qx 'image=unknown: the image was not read from the container' "$hl_dir/rec_stdin" || fail "empty output: $(grep '^image=' "$hl_dir/rec_stdin" || true)"
+}
+
+t_creation_record_never_inspects_the_image() {
+    hl_setup creationimg
+    echo custom:7 >"$hl_dir/inspect_out"
+    hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
+    ! grep -q 'Config.Image' "$hl_dir/calls" || fail "inspect read the image: $(<"$hl_dir/calls")"
+    grep -qx 'image=codeo-dev:codeo-home' "$hl_dir/rec_stdin" || fail 'the creation record lost the image argument'
+}
+
 t_rebuilt_container_gets_a_normal_record() {
     hl_setup rebuild running
     hl_run home --rebuild
@@ -177,6 +212,7 @@ t_capture_failure_never_fails_the_launch() {
     hl_run home
     [[ "$hl_rc" == 0 ]] || fail "home with a failing write exited $hl_rc: $hl_err"
     [[ "$(grep -c 'codeo-container: note:' "$hl_dir/err")" == 1 ]] || fail "expected one note for the write: $hl_err"
+    [[ ! -e "$hl_dir/home/.codeo-host" ]] || fail 'a failed write saved a record'
 }
 
 t_the_record_is_passed_through_stdin_not_on_the_command_line() {
@@ -219,9 +255,8 @@ case "$1" in
                 exit "$(<"$d/rec_rc")" ;;
             "exec -i "*" cat > "*)
                 while IFS= read -r line || [[ -n "$line" ]]; do echo "$line"; done >"$d/rec_stdin"
-                mkdir -p "$d/home"; cp "$d/rec_stdin" "$d/home/.codeo-host"
                 rc=$(<"$d/write_rc")
-                if ((rc == 0)); then echo 0 >"$d/rec_rc"; fi
+                if ((rc == 0)); then mkdir -p "$d/home"; cp "$d/rec_stdin" "$d/home/.codeo-host"; echo 0 >"$d/rec_rc"; fi
                 exit "$rc" ;;
             *container-name.sh*) echo codeo-7 ;;
         esac ;;
@@ -333,6 +368,7 @@ t_sandbox_capture_or_write_failure_never_fails_the_launch() {
     sx_run
     [[ "$sx_rc" == 0 ]] || fail "issue with a failing write exited $sx_rc: $sx_err"
     [[ "$(grep -c 'codeo-sandbox: note:' "$sx_dir/err")" == 1 ]] || fail "expected one note for the write: $sx_err"
+    [[ ! -e "$sx_dir/home/.codeo-host" ]] || fail 'a failed write saved a record'
     grep -q 'devcontainer-start.sh' "$sx_dir/calls" || fail 'the start script did not run after a failed write'
 }
 
@@ -384,6 +420,9 @@ cases=(
     t_home_creation_writes_the_record_once
     t_second_run_does_not_rewrite
     t_running_container_without_record_gets_a_late_one
+    t_late_container_image_is_read_not_assumed
+    t_late_container_image_unreadable_is_unknown
+    t_creation_record_never_inspects_the_image
     t_rebuilt_container_gets_a_normal_record
     t_shell_on_a_stopped_container_starts_it_then_records
     t_missing_codeo_host_prints_one_note_and_still_creates
