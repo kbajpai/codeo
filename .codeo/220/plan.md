@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored, nothing drafted. Q1-Q6 are open; the plan is drafted once they are answered. `bash tests/run.sh` passes on this branch as it is (73 s, 18 CPUs, git 2.53.0).
+Planned and approved: `docs/plans/2026-11-28-test-determinism-220.md` (unstaged). Q1-Q6 are answered. `bash tests/run.sh` passes on this branch as it is (73 s, 18 CPUs, git 2.53.0).
 
 What exploration found:
 
@@ -33,6 +33,7 @@ What exploration found:
 *Recommendation:* the third. It removes the real exposure without rewriting lines like `sed -n 3p file | head -n 1` that cannot fail.
 
 **Answer:**
+The third: `grep -q` everywhere, plus `head`/`grep -m` only where the producer can print more than one line. (engineer, in the conversation: "go with your picks", 2026-11-28; recorded here by the skill)
 
 ### Q2 — Should a test keep the pattern from coming back across the whole suite?
 
@@ -46,6 +47,7 @@ What exploration found:
 *Recommendation:* the second. It does not wait on #193 and touches none of its files; the duplication is about ten lines.
 
 **Answer:**
+The second: a new `tests/pipefail-safe.test.sh` with its own small check over every `tests/*.sh`. (engineer, in the conversation: "go with your picks", 2026-11-28; recorded here by the skill)
 
 ### Q3 — The `live.test.sh` failure could not be reproduced here. How should criterion 4 ("a recorded cause and a fix or a stated bound") be met?
 
@@ -59,6 +61,7 @@ What exploration found:
 *Recommendation:* the third. If the counter is the cause, the fix ends it; if it is not, the next failure prints what is needed and nothing is lost meanwhile.
 
 **Answer:**
+The third: fix the counter race and make the assertion self-diagnosing now; a throwaway draft pull request for diagnostics only if `tests` fails on this test again. (engineer, in the conversation: "go with your picks", 2026-11-28; recorded here by the skill)
 
 ### Q4 — What counts as "20 times in a row under parallel load", and where is it run?
 
@@ -72,6 +75,7 @@ What exploration found:
 *Recommendation:* the first, as an ad-hoc loop and no new script in the repository; `/codeo:qc` repeats it.
 
 **Answer:**
+The first: 20 runs in this container pinned to 4 CPUs with `CODEO_TEST_JOBS=8`, as an ad-hoc loop and no new script in the repository. (engineer, in the conversation: "go with your picks", 2026-11-28; recorded here by the skill)
 
 ### Q5 — Overlap with #227: `tests/cmd-mode.test.sh` and `tests/devcontainer.test.sh`
 
@@ -82,6 +86,7 @@ What exploration found:
 *Recommendation:* proceed and coordinate. With the guard of Q2, any `| grep -q` #227 adds is caught at the merge.
 
 **Answer:**
+Proceed and coordinate. (engineer, in the conversation: "go with your picks", 2026-11-28; recorded here by the skill)
 
 ### Q6 — Overlap with #193: `tests/install.test.sh`
 
@@ -92,8 +97,18 @@ What exploration found:
 *Recommendation:* proceed and coordinate: the two edits are 1,100 lines apart.
 
 **Answer:**
+Proceed and coordinate. (engineer, in the conversation: "go with your picks", 2026-11-28; recorded here by the skill)
 
 ## Notes
+
+### Footprint
+
+```
+files:      tests/pipefail-safe.test.sh, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/close-skill.test.sh, tests/role-guard.test.sh, tests/init-skill.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/install.test.sh, tests/sync-main.test.sh, tests/live.test.sh, tests/sandbox.test.sh, CONTRIBUTING.md, changelog.d/220.md, docs/plans/2026-11-28-test-determinism-220.md
+wiki:       none
+exclusive:  skill:close, skill:init
+sequenced:  beside #227 — tests/cmd-mode.test.sh, tests/devcontainer.test.sh (Q5); beside #193 — tests/install.test.sh (Q6)
+```
 
 ## Outcome
 
