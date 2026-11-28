@@ -131,7 +131,12 @@ fact_memory() {
 }
 
 fact_engine() {
-    if [[ -n $1 ]]; then val=$1; else probe docker version --format '{{.Server.Platform.Name}} {{.Server.Version}}'; fi
+    if [[ -n $1 ]]; then
+        val=$1
+    elif probe docker version --format '{{.Server.Platform.Name}} {{.Server.Version}}'; then
+        # An empty platform name leaves only the version once trimmed: that is a plain engine.
+        case $val in *[[:space:]]*) ;; *) val="Docker Engine $val" ;; esac
+    fi
     emit engine
 }
 
@@ -246,15 +251,49 @@ fact_lan() {
     emit lan_ip
 }
 
+wifi_withheld='unknown: macOS did not report a Wi-Fi network name (not connected, or the name is withheld without Location Services permission)'
+
+# mac_wifi_device: sets val to the device of the "Wi-Fi" hardware port (blank-line separated blocks of
+# Hardware Port / Device / Ethernet Address), or leaves it empty with miss set.
+mac_wifi_device() {
+    local out line port= dev=
+    val=
+    if ! command -v networksetup >/dev/null 2>&1; then miss='unknown: networksetup not available'; return 1; fi
+    out=$(networksetup -listallhardwareports 2>/dev/null) || true
+    if [[ -z $(clean "$out") ]]; then miss='unknown: networksetup printed nothing'; return 1; fi
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=$(clean "$line")
+        case $line in
+            '') port= ;;
+            'Hardware Port:'*) port=$(clean "${line#Hardware Port:}") ;;
+            'Device:'*) if [[ $port == Wi-Fi && -z $dev ]]; then dev=$(clean "${line#Device:}"); fi ;;
+        esac
+    done <<<"$out"
+    case $dev in
+        '') miss='unknown: this Mac has no Wi-Fi interface'; return 1 ;;
+        *[!A-Za-z0-9]*) miss='unknown: this Mac has no Wi-Fi interface'; return 1 ;;
+    esac
+    val=$dev
+}
+
 fact_wifi() {
-    local line
+    local line dev out rest
     if is_macos; then
-        if probe networksetup -getairportnetwork en0; then
-            case $val in
-                "You are not associated"*) val=; miss='unknown: not connected to Wi-Fi' ;;
-                *redacted*) val=; miss='unknown: macOS hides the Wi-Fi name from command-line tools without Location Services permission' ;;
-                *) val=${val#Current Wi-Fi Network: } ;;
-            esac
+        if mac_wifi_device; then
+            dev=$val
+            val=
+            out=$(networksetup -getairportnetwork "$dev" 2>/dev/null) || true
+            while IFS= read -r line || [[ -n $line ]]; do
+                line=${line%$'\r'}
+                case $line in
+                    'Current Wi-Fi Network: '*)
+                        rest=$(clean "${line#Current Wi-Fi Network: }")
+                        case $rest in *[Rr][Ee][Dd][Aa][Cc][Tt][Ee][Dd]*) rest= ;; esac
+                        val=$rest
+                        break ;;
+                esac
+            done <<<"$out"
+            [[ -n $val ]] || miss=$wifi_withheld
         fi
     else
         local have_iw= have_nm=
@@ -266,10 +305,11 @@ fact_wifi() {
             if [[ -n $have_iw ]]; then probe iwgetid -r || true; fi
             if [[ -z $val && -n $have_nm ]]; then
                 while IFS= read -r line; do
-                    case $line in yes:*) val=$(clean "${line#yes:}"); break ;; esac
+                    case $line in yes:*) val=$(clean "${line#yes:}"); val=${val//\\:/:}; break ;; esac
                 done < <(nmcli -t -f active,ssid dev wifi 2>/dev/null)
                 [[ -n $val ]] || { [[ -n $miss ]] || miss='unknown: nmcli printed nothing'; }
             fi
+            if [[ -z $val && -n $have_iw && -n $have_nm ]]; then miss='unknown: neither iwgetid nor nmcli reported a network'; fi
         fi
     fi
     emit wifi

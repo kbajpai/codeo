@@ -167,6 +167,7 @@ case "${0##*/} $*" in
     'sysctl -n hw.ncpu') echo 10 ;;
     'sysctl -n hw.memsize') echo 17179869184 ;;
     'ipconfig getifaddr en0') echo 192.168.1.20 ;;
+    'networksetup -listallhardwareports') printf 'Hardware Port: Wi-Fi\nDevice: en0\nEthernet Address: bb\n' ;;
     'networksetup -getairportnetwork en0') echo 'Current Wi-Fi Network: HomeNet' ;;
     docker*) echo 'Docker Desktop 4.5.0' ;;
 esac

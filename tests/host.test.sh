@@ -55,7 +55,8 @@ STUB
         hs_out scutil "Kunal's Mac"; hs_out hostname mac.local; hs_out id dev
         hs_out sysctl_hw.ncpu 10; hs_out sysctl_hw.memsize 17179869184
         hs_out ipconfig_en0 192.168.1.20
-        hs_out networksetup "Current Wi-Fi Network: HomeNet"
+        hs_out networksetup_ports $'Hardware Port: Ethernet\nDevice: en5\nEthernet Address: aa\n\nHardware Port: Wi-Fi\nDevice: en0\nEthernet Address: bb'
+        hs_out networksetup_get_en0 "Current Wi-Fi Network: HomeNet"
         hs_out docker "Docker Desktop 4.5.0"
     else
         hs_out uname_s Linux; hs_out uname_r 6.1.0; hs_out uname_m x86_64
@@ -87,6 +88,7 @@ case $n in
     ip) case "$1" in route) f ip_route ;; *) f ip_addr ;; esac ;;
     route) f route ;;
     scutil) f scutil ;;
+    networksetup) case "$1" in -listallhardwareports) f networksetup_ports ;; -getairportnetwork) echo "$2" >>"$d/asked"; f "networksetup_get_$2" ;; esac ;;
     *) f "$n" ;;
 esac
 exit 0
@@ -163,17 +165,103 @@ t_a_fact_the_host_cannot_supply_is_unknown_with_a_reason() {
     want 'wifi=unknown: networksetup not available'
     want 'lan_ip=unknown: ipconfig printed nothing'
     hs_setup hid macos
-    hs_out networksetup "Current Wi-Fi Network: <redacted>"
+    hs_out networksetup_get_en0 "Current Wi-Fi Network: <redacted>"
     hs_capture
-    want 'wifi=unknown: macOS hides the Wi-Fi name from command-line tools without Location Services permission'
+    want "wifi=$withheld"
 }
 
 t_wifi_not_associated_reads_not_connected() {
     current=wifi_not_associated_reads_not_connected
     hs_setup assoc macos
-    hs_out networksetup "You are not associated with an AirPort network."
+    hs_out networksetup_get_en0 "You are not associated with an AirPort network."
     hs_capture
-    want 'wifi=unknown: not connected to Wi-Fi'
+    want "wifi=$withheld"
+}
+
+withheld='unknown: macOS did not report a Wi-Fi network name (not connected, or the name is withheld without Location Services permission)'
+
+t_wifi_device_is_found_not_assumed() {
+    current=wifi_device_is_found_not_assumed
+    hs_setup dev1 macos
+    hs_out networksetup_ports $'Hardware Port: Ethernet\nDevice: en0\nEthernet Address: aa\n\nHardware Port: Wi-Fi\nDevice: en1\nEthernet Address: bb\n\nHardware Port: Thunderbolt Bridge\nDevice: bridge0'
+    hs_out networksetup_get_en1 "Current Wi-Fi Network: HomeNet"
+    hs_capture
+    want 'wifi=HomeNet'
+    [[ -e $hs_dir/asked ]] || fail "networksetup -getairportnetwork never asked"
+    ! grep -qx en0 "$hs_dir/asked" || fail "en0 was asked"
+    grep -qx en1 "$hs_dir/asked" || fail "en1 was not asked"
+}
+
+t_mac_without_wifi_port() {
+    current=mac_without_wifi_port
+    hs_setup noport macos
+    hs_out networksetup_ports $'Hardware Port: Ethernet\nDevice: en0\nEthernet Address: aa'
+    hs_capture
+    want 'wifi=unknown: this Mac has no Wi-Fi interface'
+    [[ ! -e $hs_dir/asked ]] || fail "asked for a name without a Wi-Fi device"
+}
+
+t_not_a_wifi_interface_is_never_a_name() {
+    current=not_a_wifi_interface_is_never_a_name
+    hs_setup notwifi macos
+    hs_out networksetup_get_en0 "en0 is not a Wi-Fi interface."
+    hs_capture
+    want "wifi=$withheld"
+}
+
+t_not_associated_asserts_nothing() {
+    current=not_associated_asserts_nothing
+    hs_setup notassoc macos
+    hs_out networksetup_get_en0 "You are not associated with an AirPort network."
+    hs_capture
+    want "wifi=$withheld"
+}
+
+t_redacted_name_is_unknown() {
+    current=redacted_name_is_unknown
+    hs_setup redact macos
+    hs_out networksetup_get_en0 "Current Wi-Fi Network: <redacted>"
+    hs_capture
+    want "wifi=$withheld"
+    hs_out networksetup_get_en0 "Current Wi-Fi Network: "
+    hs_capture
+    want "wifi=$withheld"
+}
+
+t_nmcli_colon_is_unescaped() {
+    current=nmcli_colon_is_unescaped
+    hs_setup nmcolon linux
+    hs_stub nmcli
+    hs_out nmcli $'no:Other\nyes:Cafe\\:5G'
+    hs_capture
+    want 'wifi=Cafe:5G'
+}
+
+t_both_tools_silent_names_both() {
+    current=both_tools_silent_names_both
+    hs_setup silent linux
+    hs_stub nmcli
+    hs_stub iwgetid
+    hs_capture
+    want 'wifi=unknown: neither iwgetid nor nmcli reported a network'
+}
+
+t_engine_without_platform_name() {
+    current=engine_without_platform_name
+    hs_setup engnone linux
+    hs_out docker " 27.0.1"
+    hs_capture
+    want 'engine=Docker Engine 27.0.1'
+}
+
+t_engine_with_platform_name_is_kept() {
+    current=engine_with_platform_name_is_kept
+    hs_setup engkept macos
+    hs_capture
+    want 'engine=Docker Desktop 4.5.0'
+    hs_setup engkept2 linux
+    hs_capture
+    want 'engine=Docker Engine - Community 27.0.1'
 }
 
 t_wifi_names_both_missing_tools() {
@@ -516,6 +604,15 @@ cases=(
     t_engine_flag_replaces_docker
     t_a_fact_the_host_cannot_supply_is_unknown_with_a_reason
     t_wifi_not_associated_reads_not_connected
+    t_wifi_device_is_found_not_assumed
+    t_mac_without_wifi_port
+    t_not_a_wifi_interface_is_never_a_name
+    t_not_associated_asserts_nothing
+    t_redacted_name_is_unknown
+    t_nmcli_colon_is_unescaped
+    t_both_tools_silent_names_both
+    t_engine_without_platform_name
+    t_engine_with_platform_name_is_kept
     t_wifi_names_both_missing_tools
     t_wifi_one_tool_missing_names_the_other
     t_macos_os_falls_back_to_uname_sr
