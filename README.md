@@ -540,7 +540,7 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 **A `codeo go` whose headless init or verify failed.** `codeo go` prints `codeo: go: init: <reason>` or `codeo: go: verify: <reason>`, then the run's result text.
 
 - **Symptom.** `go: init:` says the run did not succeed, was denied permission, or `jq` is not installed; `go: verify:` says the run pushed no branch holding `.codeo/<N>/init.md`, or that several branches hold it.
-- **Cause.** The headless `/codeo:init #<N> --approved` stopped before it pushed the branch: a question in `init.md`, a closed issue, another assignee or a failed script still stops it, because nobody can answer a headless run.
+- **Cause.** Either `jq` is not installed, and `codeo go` stops before it starts the headless run; or the headless `/codeo:init #<N> --approved` stopped before it pushed the branch: a question in `init.md`, a closed issue, another assignee or a failed script still stops it, because nobody can answer a headless run.
 - **Fix.** Read the result text under the line, then run `/codeo:init #<N>` in the home clone and answer what it asks, or install `jq`. For several branches, run `codeo issue <N> <branch>` with the one you mean.
 
 **A `codeo go` that stopped at the card.** This applies when the project has a board.
