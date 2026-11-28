@@ -188,6 +188,8 @@ done
 step6=$(grep '^6\. ' <<<"$start" || true)
 [[ "$step6" == *'/codeo:close'* ]] || fail start-here "step 6 does not name /codeo:close"
 [[ "$step6" == *again* ]] || fail start-here "step 6 does not say \"again\""
+[[ "$step6" == *'send-back'* ]] || fail start-here "step 6 does not mention send-back"
+[[ "$step6" == *'background watch'* ]] || fail start-here "step 6 does not mention background watch"
 
 # walkthrough: six ### steps, in order.
 steps=$(section "$readme" "Your first workflow" | sed -n 's/^### \(.*\)$/\1/p')

@@ -24,7 +24,7 @@ codeo is an agent-workflow plugin for Claude Code. It is for engineers who work 
 3. In your project, run `/codeo:setup` and then `/codeo:doctor`, and see `.codeo/config.json` written and every check pass or each failure explained ([Setting a project up](#setting-a-project-up)).
 4. File your first issue with `/codeo:issue` and see it created on GitHub.
 5. Run the six steps for that issue, each handing off to the next ([Your first workflow](#your-first-workflow)).
-6. Merge the pull request that `/codeo:close` opens, then run `/codeo:close` again: the workflow finishes on that second run.
+6. Merge the pull request that `/codeo:close` opens, then run `/codeo:close` again, which proves the merge and finishes the workflow; a review send-back adds runs before that, and when you accept its background watch the same session finishes without a second command.
 7. If something stops, find its message in [Troubleshooting](#troubleshooting).
 
 ## Requirements
