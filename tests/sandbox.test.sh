@@ -32,6 +32,15 @@ fail() {
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
+# isolate_git_config: git reads no config of the machine's (global, system or XDG), only empty ones in scratch.
+# Idempotent.
+isolate_git_config() {
+    : >"$scratch/gitconfig-global"
+    mkdir -p "$scratch/xdg"
+    export GIT_CONFIG_GLOBAL="$scratch/gitconfig-global" GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch/xdg"
+}
+isolate_git_config
+
 # sb_setup <name>: a scratch directory sb_dir with stubs in bin/ that log "<name> <args>" to calls.
 # The stub sbx and sbx.exe answer `ls` with the contents of the sandboxes file.
 sb_setup() {
@@ -1442,6 +1451,20 @@ a_refused_end_marks_nothing() {
     [[ "$(sb_calls)" != *"track "* ]] || fail "tracker called: $(sb_calls)"
 }
 
+# A machine whose global git config excludes .sbx must not stop pin_setup from committing the pin.
+pin_setup_ignores_a_global_excludes_file_listing_sbx() {
+    local h=$scratch/hostile
+    mkdir -p "$h/xdg/git"
+    printf '.sbx\n' >"$h/ignore"
+    printf '.sbx\n' >"$h/xdg/git/ignore"
+    printf '[core]\n\texcludesFile = %s/ignore\n' "$h" >"$h/gitconfig"
+    export GIT_CONFIG_GLOBAL="$h/gitconfig" XDG_CONFIG_HOME="$h/xdg"
+    isolate_git_config
+    pin_setup hostile a b
+    $real_git -C "$sb_dir/origin.git" cat-file -e fix/x:.sbx/claude-image || fail "the pin was not committed under a hostile global excludes file"
+    isolate_git_config
+}
+
 cases=(
     usage_without_arguments_exits_2
     bad_numbers_and_branches_exit_2_before_any_call
@@ -1567,6 +1590,7 @@ cases=(
     the_tracker_beside_a_bare_script_name_is_found
     end_marks_the_sandbox_removed_after_the_rm
     a_refused_end_marks_nothing
+    pin_setup_ignores_a_global_excludes_file_listing_sbx
 )
 
 for current in "${cases[@]}"; do
