@@ -328,7 +328,7 @@ None.
 
 ### Purpose and triggers
 
-Shows the record of the host that created this container or sandbox: the machine's name, user, OS, architecture, CPUs and memory, the container engine, and the LAN address and Wi-Fi network at creation. It runs `scripts/meta.sh` from anywhere and reports the output verbatim. It is standalone and lock-free, like `doctor`. It triggers on "which machine is this", "host info", "meta", "where is this container running".
+Shows the record of the host that created this container or sandbox: the machine's name, user, OS, architecture, CPUs and memory, the container engine, and the LAN address and Wi-Fi network when the record was written (at creation, or later for a late record). It runs `scripts/meta.sh` from anywhere and reports the output verbatim. It is standalone and lock-free, like `doctor`. It triggers on "which machine is this", "host info", "meta", "where is this container running".
 
 ### Reads and writes
 
@@ -337,7 +337,7 @@ Shows the record of the host that created this container or sandbox: the machine
 
 ### Hand-offs and non-goals
 
-- Hands off to nobody. The skill reports the script's output verbatim, then ends with the closing block and adds nothing else. The record is a snapshot taken at creation; the skill never captures, rewrites or refreshes it, and never reads the public IP address or calls the network.
+- Hands off to nobody. The skill reports the script's output verbatim, then ends with the closing block and adds nothing else. The record is a snapshot taken when it was written (at creation, or later for a late record); the skill never captures, rewrites or refreshes it, and never reads the public IP address or calls the network.
 
 ### Extension points
 
