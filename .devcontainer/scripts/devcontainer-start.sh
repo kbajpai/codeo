@@ -277,6 +277,32 @@ fi
 # 3b. Window title: write this clone's title into .vscode/settings.json. Cmd mode (CODEO_CMD_MODE set) skips it: there is no VS Code to name.
 [[ -n ${CODEO_CMD_MODE:-} ]] || bash .devcontainer/scripts/window-title.sh || add_todo "window-title.sh did not finish: fix what it printed, then run bash .devcontainer/scripts/window-title.sh"
 
+# 3b'. Host record: a record already there (a launcher wrote it before this script ran) is never touched. Otherwise VS Code
+# started this container and nothing of codeo's ran on the host, so write the record codeo-host.sh would, with every host
+# fact unknown. It goes through a temp file beside the record, then mv; a failure is one TODO and never changes the exit status.
+host_record=${CODEO_HOST_RECORD:-$HOME/.codeo-host}
+if [[ ! -e $host_record ]]; then
+    host_why="unknown: VS Code started this container, and nothing of codeo's ran on the host"
+    host_now=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) || host_now=
+    [[ -n $host_now ]] || host_now='unknown: date not available'
+    if host_tmp=$(umask 077; mktemp "$(dirname "$host_record")/.codeo-host.XXXXXX" 2>/dev/null); then
+        if {
+            echo '# codeo host record: facts about the machine that runs the containers. Never committed.'
+            printf 'captured=%s\nsource=dev-container\ncontainer=%s\nimage=unknown: not known inside the container\n' "$host_now" "$(basename "$clone")"
+            for host_key in host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
+                printf '%s=%s\n' "$host_key" "$host_why"
+            done
+        } > "$host_tmp" 2>/dev/null && mv -f "$host_tmp" "$host_record" 2>/dev/null; then
+            :
+        else
+            rm -f "$host_tmp" 2>/dev/null || true
+            add_todo "could not write the host record at $host_record: /codeo:meta will say there is none"
+        fi
+    else
+        add_todo "could not write the host record at $host_record: /codeo:meta will say there is none"
+    fi
+fi
+
 # 3c. Remote Control: merge {"remoteControlAtStartup": true} into the user-scope Claude settings, keeping every other key.
 # A symlinked settings.json is written through (readlink -f), and the file keeps its mode. A file that is not valid
 # JSON, or not a JSON object, is left untouched; a path that exists but is not a regular file is reported as a TODO and left alone. The merge goes through a temp file beside the target, removed on failure.
