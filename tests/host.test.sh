@@ -71,6 +71,8 @@ STUB
 # hs_out <key> <text>: set what a stub prints. Keys: <cmd> or <cmd>_<selector> (uname -s/-r/-m, sw_vers
 # name, sysctl name, ipconfig interface, hostname -I).
 hs_out() { printf '%s\n' "$2" >"$hs_dir/out_$1"; }
+# hs_rc <cmd> <code>: make the stub exit with that status (default 0).
+hs_rc() { printf '%s\n' "$2" >"$hs_dir/rc_$1"; }
 hs_none() { rm -f "$hs_dir/bin/$1" "$hs_dir"/out_"$1"*; }
 
 hs_stub() {
@@ -91,7 +93,7 @@ case $n in
     networksetup) case "$1" in -listallhardwareports) f networksetup_ports ;; -getairportnetwork) echo "$2" >>"$d/asked"; f "networksetup_get_$2" ;; esac ;;
     *) f "$n" ;;
 esac
-exit 0
+exit "$(cat "$d/rc_$n" 2>/dev/null || echo 0)"
 STUB
     chmod +x "$hs_dir/bin/$1"
 }
@@ -642,6 +644,38 @@ t_global_ipv6_is_still_public() {
     done
 }
 
+t_failing_command_with_output_is_not_a_fact() {
+    current=failing_command_with_output_is_not_a_fact
+    hs_setup failout macos
+    hs_out scutil "ComputerName: not set"
+    hs_rc scutil 1
+    hs_capture
+    want 'host_name=mac.local'
+    hs_setup failout2 macos
+    hs_out docker "Error response from daemon"
+    hs_rc docker 1
+    hs_capture
+    want 'engine=unknown: docker failed'
+}
+
+t_failing_command_with_no_output_keeps_printed_nothing() {
+    current=failing_command_with_no_output_keeps_printed_nothing
+    hs_setup failnone macos
+    hs_none nproc
+    rm -f "$hs_dir/out_sysctl_hw.ncpu"
+    hs_rc sysctl 1
+    hs_capture
+    want 'host_cpus=unknown: sysctl printed nothing'
+}
+
+t_macos_memory_rounds_like_linux() {
+    current=macos_memory_rounds_like_linux
+    hs_setup memround macos
+    hs_out sysctl_hw.memsize 4026531840
+    hs_capture
+    want 'host_memory=4 GiB'
+}
+
 cases=(
     t_private_address_is_recorded
     t_public_address_is_not_recorded
@@ -690,6 +724,9 @@ cases=(
     t_values_with_spaces_equals_and_substitutions_are_kept_verbatim
     t_no_network_lookup_is_ever_run
     t_bad_arguments_exit_2
+    t_failing_command_with_output_is_not_a_fact
+    t_failing_command_with_no_output_keeps_printed_nothing
+    t_macos_memory_rounds_like_linux
     t_file_is_executable_and_matches_template
 )
 

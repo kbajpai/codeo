@@ -23,7 +23,8 @@ val=
 miss=
 
 # Only bash builtins sit on the capture path besides the probed commands themselves, so a host with
-# an empty PATH still gets a full record.
+# an empty PATH still gets every key; each fact then reads unknown with its reason, the capture time
+# included.
 
 # clean <text>: one line (newlines become spaces), trimmed.
 clean() {
@@ -39,12 +40,13 @@ note_miss() { last_miss=$1; [[ -n $miss ]] || miss=$1; }
 
 # probe <cmd…>: run it; sets val to its cleaned output, or leaves val empty and records why.
 probe() {
-    local out
+    local out rc=0
     val=
     if ! command -v "$1" >/dev/null 2>&1; then note_miss "unknown: $1 not available"; return 1; fi
-    out=$("$@" 2>/dev/null) || true
+    out=$("$@" 2>/dev/null) || rc=$?
     out=$(clean "$out")
     if [[ -z $out ]]; then note_miss "unknown: $1 printed nothing"; return 1; fi
+    if ((rc != 0)); then note_miss "unknown: $1 failed"; return 1; fi
     val=$out
 }
 
@@ -119,7 +121,7 @@ fact_memory() {
     local n
     if is_macos; then
         if probe sysctl -n hw.memsize; then
-            case $val in *[!0-9]*) val=; miss='unknown: memory size was not a number' ;; *) val="$((val / 1073741824)) GiB" ;; esac
+            case $val in *[!0-9]*) val=; miss='unknown: memory size was not a number' ;; *) val="$(((val + 536870912) / 1073741824)) GiB" ;; esac
         fi
     else
         if file_key "${CODEO_MEMINFO:-/proc/meminfo}" MemTotal:; then
