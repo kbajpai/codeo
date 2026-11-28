@@ -80,6 +80,21 @@ while IFS= read -r line; do
     [[ $line == *' (#223).' ]] || check_fail "changelog.d/223.md bullet does not end (#223).: ${line:0:60}"
 done < "$cl"
 
+# Round 3 documentation: the placeholder, default-route and sandbox-late rules.
+for page in README.md .devcontainer/README.md; do
+    ! grep -qF "first private address of the host's own network interface" "$repo/$page" ||
+        check_fail "$page still says the first private address of the host's own network interface"
+    grep -qF 'the interface the default route uses' "$repo/$page" || check_fail "$page does not say the LAN address comes from the default route"
+done
+grep -qF 'sandbox marker `~/.codeo-sandbox`' "$repo/.devcontainer/README.md" ||
+    check_fail ".devcontainer/README.md does not name the sandbox marker in the VS Code rule"
+grep -qF 'Recorded by:' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md does not name Recorded by:"
+sk=$(sed -n '/^## meta$/,$p' "$repo/docs/skills.md")
+[[ $sk == *'.codeo-sandbox'* ]] || check_fail "docs/skills.md meta section does not name .codeo-sandbox"
+grep -qF 'image pin is not read for an existing sandbox' "$repo/.sbx/README.md" || check_fail ".sbx/README.md lacks the late-image sentence"
+grep -qF 'the interface the default route uses' "$cl" || check_fail "changelog.d/223.md lacks the default-route rule"
+grep -qF 'replaced by the real record' "$cl" || check_fail "changelog.d/223.md lacks the placeholder-replacement rule"
+
 # has_does_not_depend_on_pipe_timing: under pipefail, a pipe into an early-exit grep can report 141 (SIGPIPE) when
 # grep quits at its first match, so a present line looks missing (and a negation can wrongly pass).
 # These tests read from a here-string or a file instead.
