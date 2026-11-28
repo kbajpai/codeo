@@ -502,7 +502,7 @@ ds_run() {
     ds_rc=0
     env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u CODEO_ROOT -u CODEO_CMD_MODE -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL \
         ${DS_CODEO_ROOT:+CODEO_ROOT="$DS_CODEO_ROOT"} \
-        ${DS_SET:+"$DS_SET"} ${DS_CMD_MODE:+CODEO_CMD_MODE=1} \
+        CODEO_SANDBOX_MARK="$ds_dir/no-such-mark" ${DS_SET:+"$DS_SET"} ${DS_CMD_MODE:+CODEO_CMD_MODE=1} \
         ${DS_AUTHOR_NAME:+GIT_AUTHOR_NAME="$DS_AUTHOR_NAME"} ${DS_AUTHOR_EMAIL:+GIT_AUTHOR_EMAIL="$DS_AUTHOR_EMAIL"} \
         CODEO_GITCONFIG_WAIT="${DS_GITCONFIG_WAIT:-0}" \
         PATH="$ds_dir/bin:$PATH" HOME="$ds_dir/home" CLAUDE_CONFIG_DIR="$ds_dir/claude" GIT_CONFIG_GLOBAL="${DS_GITCONFIG:-$ds_dir/gitconfig}" GIT_CONFIG_NOSYSTEM=1 \
@@ -673,6 +673,97 @@ start_nonempty_lock_file_is_left_alone() {
 }
 
 # ds_no_issue <content>: write <content> (printf %b) to the scratch .codeo/active, keep a copy, and run.
+# The VS Code record: with no record, the start script writes one of codeo-host.sh's format; with one, it never touches it.
+dc_reason="unknown: VS Code started this container, and nothing of codeo's ran on the host"
+
+start_writes_a_dev_container_record_when_none_exists() {
+    local rec want got out key
+    ds_setup vsrec || return 0
+    ds_identity
+    rec="$ds_dir/home/.codeo-host"
+    ds_run
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    [[ -f $rec ]] || { fail "no record at $rec"; return 0; }
+    [[ $(head -n 1 "$rec") == '# codeo host record:'* ]] || fail "the first line is not the record comment: $(head -n 1 "$rec")"
+    grep -Eq '^captured=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' "$rec" || fail "captured is not a UTC time: $(cat "$rec")"
+    grep -qxF 'source=dev-container' "$rec" || fail "source is not dev-container"
+    grep -qxF 'container=codeo-home' "$rec" || fail "container is not the folder name"
+    grep -qxF 'image=unknown: not known inside the container' "$rec" || fail "image line is wrong"
+    ! grep -q '^after_creation' "$rec" || fail "after_creation was written"
+    for key in host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
+        grep -qxF "$key=$dc_reason" "$rec" || fail "$key is not unknown with the reason"
+    done
+    want='captured source container image host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi'
+    got=$(grep -v '^#' "$rec" | cut -d= -f1 | tr '\n' ' ')
+    [[ $got == "$want " ]] || fail "key order is wrong: $got"
+    [[ $(stat -c %a "$rec") == 600 ]] || fail "the record is not mode 600"
+    ds_listing=$(ls -A "$ds_dir/home")
+    ! grep -q '^\.codeo-host\.' <<<"$ds_listing" || fail "a temp file was left behind"
+    # The two ends agree: meta.sh reads this record.
+    out=$(bash "$repo/scripts/meta.sh" "$rec")
+    grep -qF 'Created by: a VS Code dev container' <<<"$out" || fail "meta.sh does not show the VS Code creator: $out"
+    grep -qF "$dc_reason" <<<"$out" || fail "meta.sh does not show the unknown reason: $out"
+}
+
+sandbox_rerun_without_cmd_mode_writes_no_placeholder() {
+    local rec n
+    ds_setup sbxrerun || return 0
+    ds_identity
+    rec="$ds_dir/home/.codeo-host"
+    : > "$ds_dir/sandbox-mark"
+    DS_SET="CODEO_SANDBOX_MARK=$ds_dir/sandbox-mark" ds_run
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    [[ ! -e $rec ]] || fail "a placeholder record was written in a sandbox: $(cat "$rec")"
+    n=$(ds_todos 'host record'); ((n == 0)) || fail "wanted no host record TODO, got $n: $ds_err"
+}
+
+start_keeps_a_record_a_launcher_wrote() {
+    local rec before
+    ds_setup vskeep || return 0
+    ds_identity
+    rec="$ds_dir/home/.codeo-host"
+    printf '# codeo host record: x\ncaptured=2026-01-01T00:00:00Z\nsource=host-command\ncontainer=c\n' > "$rec"
+    before=$(cat "$rec")
+    ds_run
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    [[ $(cat "$rec") == "$before" ]] || fail "the record changed: $(cat "$rec")"
+    DS_CMD_MODE=1 ds_run
+    [[ $(cat "$rec") == "$before" ]] || fail "the record changed in cmd mode: $(cat "$rec")"
+}
+
+unwritable_record_path_is_one_todo_and_exit_0() {
+    local n
+    ds_setup vsbad || return 0
+    ds_identity
+    DS_SET="CODEO_HOST_RECORD=$ds_dir/no-such-dir/.codeo-host" ds_run
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    n=$(ds_todos 'host record'); ((n == 1)) || fail "wanted one host record TODO, got $n: $ds_err"
+    [[ ! -e $ds_dir/no-such-dir ]] || fail "the directory was created"
+}
+
+cmd_mode_without_a_record_writes_none() {
+    local rec n
+    ds_setup cmdnorec || return 0
+    ds_identity
+    rec="$ds_dir/home/.codeo-host"
+    DS_CMD_MODE=1 ds_run
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    [[ ! -e $rec ]] || fail "a record was written in cmd mode: $(cat "$rec")"
+    n=$(ds_todos 'host record'); ((n == 0)) || fail "wanted no host record TODO, got $n: $ds_err"
+}
+
+cmd_mode_keeps_a_launcher_record() {
+    local rec
+    ds_setup cmdkeep || return 0
+    ds_identity
+    rec="$ds_dir/home/.codeo-host"
+    printf '# codeo host record: x\ncaptured=2026-01-01T00:00:00Z\nsource=host-command\ncontainer=c\n' > "$rec"
+    cp "$rec" "$ds_dir/rec-before"
+    DS_CMD_MODE=1 ds_run
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    cmp -s "$rec" "$ds_dir/rec-before" || fail "the record changed in cmd mode: $(cat "$rec")"
+}
+
 ds_no_issue() {
     printf '%b' "$1" > "$ds_dir/codeo-home/.codeo/active"
     cp "$ds_dir/codeo-home/.codeo/active" "$ds_dir/active-before"
@@ -2836,6 +2927,12 @@ cases=(
     start_empty_lock_file_that_cannot_be_removed_is_one_todo
     start_unreadable_lock_file_is_one_todo
     start_nonempty_lock_file_is_left_alone
+    start_writes_a_dev_container_record_when_none_exists
+    sandbox_rerun_without_cmd_mode_writes_no_placeholder
+    start_keeps_a_record_a_launcher_wrote
+    cmd_mode_without_a_record_writes_none
+    cmd_mode_keeps_a_launcher_record
+    unwritable_record_path_is_one_todo_and_exit_0
     start_newline_only_lock_file_is_a_todo
     start_lock_file_without_an_issue_line_is_a_todo
     start_no_issue_lock_file_on_the_base_branch_is_a_todo

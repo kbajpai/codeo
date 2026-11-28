@@ -1,0 +1,407 @@
+#!/usr/bin/env bash
+# Guards the host record the launchers write: .devcontainer/codeo-container.sh puts codeo-host.sh's
+# record into the container's home through stdin (docker exec -i), once, and never fails a launch
+# over it. Each case is a function named in the final cases=( ... ) array; add a case by writing a
+# function and listing it. The script runs with PATH holding only a stub docker that logs every call,
+# answers inspect and exec (the record's presence comes from the rec_rc file, the stdin of
+# `exec -i ... cat` is saved to rec_stdin).
+#
+#   bash tests/host-launch.test.sh
+#
+# Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
+# line per problem and exits 1 otherwise.
+set -euo pipefail
+
+repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }
+repo=$(repo_root)
+container_script="$repo/.devcontainer/codeo-container.sh"
+host_script="$repo/.devcontainer/codeo-host.sh"
+bash_abs=$(command -v bash)
+
+failures=0
+current=""
+
+# fail <message>: record one failure against the running case.
+fail() {
+    printf 'FAIL %s: %s\n' "$current" "$1"
+    failures=$((failures + 1))
+}
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+# hl_setup <name>: a scratch directory hl_dir with a stub docker in bin/. Files: state (missing,
+# stopped or running), rec_rc (the status of `test -s` on the record: 1 = none yet, 0 = present),
+# write_rc (status of the record write), calls (every call), rec_stdin (the last record written).
+hl_setup() {
+    hl_dir="$scratch/$1"
+    mkdir -p "$hl_dir/bin"
+    : >"$hl_dir/calls"
+    echo "${2:-missing}" >"$hl_dir/state"
+    echo 1 >"$hl_dir/rec_rc"
+    echo 0 >"$hl_dir/write_rc"
+    cat >"$hl_dir/bin/docker" <<'STUB'
+#!/bin/bash
+d=${0%/bin/docker}
+echo "$*" >>"$d/calls"
+state=$(<"$d/state")
+case "$1" in
+    inspect)
+        case "$state" in
+            missing) exit 1 ;;
+            running) echo true ;;
+            *) echo false ;;
+        esac
+        ;;
+    image) exit 0 ;;
+    run | start) echo running >"$d/state" ;;
+    rm) echo missing >"$d/state" ;;
+    exec)
+        case "$*" in
+            *"test -s"*)
+                # A saved record is judged by the real command text; otherwise rec_rc answers.
+                if [[ -f "$d/home/.codeo-host" ]]; then PATH=/usr/bin:/bin HOME="$d/home" bash -c "$5"; exit $?; fi
+                exit "$(<"$d/rec_rc")" ;;
+            "exec -i "*" cat > "*)
+                while IFS= read -r line || [[ -n "$line" ]]; do echo "$line"; done >"$d/rec_stdin"
+                mkdir -p "$d/home"; cp "$d/rec_stdin" "$d/home/.codeo-host"
+                rc=$(<"$d/write_rc")
+                if ((rc == 0)); then echo 0 >"$d/rec_rc"; fi
+                exit "$rc"
+                ;;
+            *" test -d "*) exit 0 ;;
+        esac
+        ;;
+esac
+exit 0
+STUB
+    chmod +x "$hl_dir/bin/docker"
+    # A track script that does nothing, so the tracker never touches the network.
+    printf '%s\n' 'exit 0' >"$hl_dir/track.sh"
+}
+
+# hl_run <args...>: run the launcher with only the stub on PATH; sets hl_rc, hl_err. HL_HOST sets
+# CODEO_HOST (default the real codeo-host.sh).
+hl_run() {
+    hl_rc=0
+    : >"$hl_dir/gitconfig"
+    env -i PATH="$hl_dir/bin" HOME="$hl_dir" GIT_CONFIG_GLOBAL="$hl_dir/gitconfig" \
+        CODEO_TRACK="$hl_dir/track.sh" CODEO_HOST="${HL_HOST-$host_script}" \
+        "$bash_abs" "$container_script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
+    hl_err=$(<"$hl_dir/err")
+}
+
+# hl_record_writes: how many times the record was written.
+hl_record_writes() { grep -c '^exec -i .* cat > ' "$hl_dir/calls" || true; }
+
+t_home_creation_writes_the_record_once() {
+    hl_setup creation
+    hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
+    [[ "$(hl_record_writes)" == 1 ]] || fail "expected one record write: $(<"$hl_dir/calls")"
+    local first
+    first=$(head -n 1 "$hl_dir/rec_stdin" 2>/dev/null || true)
+    [[ "$first" == '# codeo host record'* ]] || fail "the record starts with: $first"
+    grep -q '^source=host-command$' "$hl_dir/rec_stdin" || fail 'the record lacks source=host-command'
+    ! grep -q 'after_creation' "$hl_dir/rec_stdin" || fail 'a fresh creation has after_creation'
+    grep -q '^container=codeo-home$' "$hl_dir/rec_stdin" || fail 'the record lacks container=codeo-home'
+    grep -q '^image=codeo-dev:codeo-home$' "$hl_dir/rec_stdin" || fail 'the record lacks the image'
+}
+
+t_second_run_does_not_rewrite() {
+    hl_setup second
+    hl_run home
+    cp "$hl_dir/rec_stdin" "$hl_dir/first_record"
+    : >"$hl_dir/calls"
+    hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "second home exited $hl_rc: $hl_err"
+    [[ "$(hl_record_writes)" == 0 ]] || fail "the record was rewritten: $(<"$hl_dir/calls")"
+    cmp -s "$hl_dir/first_record" "$hl_dir/rec_stdin" || fail 'the saved record changed'
+    [[ -z "$hl_err" ]] || fail "second run printed: $hl_err"
+}
+
+t_running_container_without_record_gets_a_late_one() {
+    hl_setup late running
+    hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
+    [[ "$(hl_record_writes)" == 1 ]] || fail 'expected one record write'
+    grep -q '^after_creation=yes$' "$hl_dir/rec_stdin" || fail 'a late record lacks after_creation=yes'
+    grep -q '^source=host-command$' "$hl_dir/rec_stdin" || fail 'the late record lacks source=host-command'
+}
+
+t_rebuilt_container_gets_a_normal_record() {
+    hl_setup rebuild running
+    hl_run home --rebuild
+    [[ "$hl_rc" == 0 ]] || fail "home --rebuild exited $hl_rc: $hl_err"
+    local calls
+    calls=$(<"$hl_dir/calls")
+    [[ "$calls" == *'rm -f codeo-home'* ]] || fail "no docker rm -f: $calls"
+    [[ "$(hl_record_writes)" == 1 ]] || fail "expected one record write: $calls"
+    ! grep -q 'after_creation' "$hl_dir/rec_stdin" || fail 'a rebuilt container record is marked late'
+    grep -q '^source=host-command$' "$hl_dir/rec_stdin" || fail 'the rebuilt record lacks source=host-command'
+}
+
+t_shell_on_a_stopped_container_starts_it_then_records() {
+    hl_setup shell stopped
+    hl_run shell home
+    [[ "$hl_rc" == 0 ]] || fail "shell exited $hl_rc: $hl_err"
+    local start_line write_line
+    start_line=$(grep -n '^start codeo-home' "$hl_dir/calls" | head -n 1 | cut -d: -f1 || true)
+    write_line=$(grep -n '^exec -i .* cat > ' "$hl_dir/calls" | head -n 1 | cut -d: -f1 || true)
+    [[ -n "$start_line" && -n "$write_line" ]] || fail "no start or no write: $(<"$hl_dir/calls")"
+    [[ -z "$start_line" || -z "$write_line" ]] || ((start_line < write_line)) || fail 'the record was written before the start'
+    grep -q '^after_creation=yes$' "$hl_dir/rec_stdin" || fail 'the shell record lacks after_creation=yes'
+}
+
+t_missing_codeo_host_prints_one_note_and_still_creates() {
+    hl_setup nohost
+    HL_HOST="$hl_dir/nope.sh" hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
+    [[ "$(hl_record_writes)" == 0 ]] || fail 'a record was written without codeo-host.sh'
+    [[ "$(grep -c 'note: codeo-host.sh is not beside this script' "$hl_dir/err")" == 1 ]] || fail "expected one note: $hl_err"
+    grep -q '^run ' "$hl_dir/calls" || fail 'the container was not created'
+    grep -q 'devcontainer-start.sh' "$hl_dir/calls" || fail 'the start script did not run'
+}
+
+t_capture_failure_never_fails_the_launch() {
+    hl_setup capfail
+    printf '%s\n' 'exit 3' >"$hl_dir/host.sh"
+    HL_HOST="$hl_dir/host.sh" hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
+    [[ "$(grep -c 'codeo-container: note:' "$hl_dir/err")" == 1 ]] || fail "expected one note: $hl_err"
+    [[ "$(hl_record_writes)" == 0 ]] || fail 'a record was written after a failed capture'
+    grep -q 'devcontainer-start.sh' "$hl_dir/calls" || fail 'the start script did not run'
+    # A failing write is a note too.
+    hl_setup writefail
+    echo 1 >"$hl_dir/write_rc"
+    hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "home with a failing write exited $hl_rc: $hl_err"
+    [[ "$(grep -c 'codeo-container: note:' "$hl_dir/err")" == 1 ]] || fail "expected one note for the write: $hl_err"
+}
+
+t_the_record_is_passed_through_stdin_not_on_the_command_line() {
+    hl_setup stdin
+    hl_run home
+    local key
+    for key in captured= host_name= host_user= host_os= host_arch= lan_ip= wifi= 'codeo host record'; do
+        ! grep -qF -- "$key" "$hl_dir/calls" || fail "docker's argv carries $key: $(<"$hl_dir/calls")"
+    done
+    grep -q '^host_os=' "$hl_dir/rec_stdin" || fail 'the record on stdin lacks host_os'
+}
+
+sandbox_script="$repo/.sbx/codeo-sandbox.sh"
+
+# sx_setup <name> [state]: a scratch directory sx_dir with stub sbx and git in bin/ and a clone codeo-7
+# in work/. Files: sandboxes (what `sbx ls` prints), rec_rc (status of `test -s` on the record), write_rc,
+# version (what `sbx version` prints), version_rc, calls, rec_stdin.
+sx_setup() {
+    sx_dir="$scratch/$1"
+    mkdir -p "$sx_dir/bin" "$sx_dir/work/codeo-7/.git"
+    : >"$sx_dir/calls"
+    if [[ "${2:-missing}" == running ]]; then echo 'codeo-7 claude running' >"$sx_dir/sandboxes"; else : >"$sx_dir/sandboxes"; fi
+    echo 1 >"$sx_dir/rec_rc"
+    echo 0 >"$sx_dir/write_rc"
+    echo 'sbx 0.9.1' >"$sx_dir/version"
+    echo 0 >"$sx_dir/version_rc"
+    echo 'docker.io/sbx/claude@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' >"$sx_dir/pin"
+    cat >"$sx_dir/bin/sbx" <<'STUB'
+#!/bin/bash
+d=${0%/bin/sbx}
+echo "$*" >>"$d/calls"
+case "$1" in
+    ls) cat "$d/sandboxes" ;;
+    version) cat "$d/version"; exit "$(<"$d/version_rc")" ;;
+    exec)
+        case "$*" in
+            *"test -s"*)
+                # A saved record is judged by the real command text; otherwise rec_rc answers.
+                if [[ -f "$d/home/.codeo-host" ]]; then PATH=/usr/bin:/bin HOME="$d/home" bash -c "$5"; exit $?; fi
+                exit "$(<"$d/rec_rc")" ;;
+            "exec -i "*" cat > "*)
+                while IFS= read -r line || [[ -n "$line" ]]; do echo "$line"; done >"$d/rec_stdin"
+                mkdir -p "$d/home"; cp "$d/rec_stdin" "$d/home/.codeo-host"
+                rc=$(<"$d/write_rc")
+                if ((rc == 0)); then echo 0 >"$d/rec_rc"; fi
+                exit "$rc" ;;
+            *container-name.sh*) echo codeo-7 ;;
+        esac ;;
+esac
+exit 0
+STUB
+    cat >"$sx_dir/bin/git" <<'STUB'
+#!/bin/bash
+if [[ "$*" == *"branch --show-current"* ]]; then echo fix/x; fi
+exit 0
+STUB
+    chmod +x "$sx_dir/bin/sbx" "$sx_dir/bin/git"
+    printf '%s\n' 'exit 0' >"$sx_dir/track.sh"
+}
+
+# sx_run: run `codeo-sandbox.sh issue 7 fix/x` with only the stubs (and /usr/bin:/bin) on PATH; sets sx_rc, sx_err.
+sx_run() {
+    sx_rc=0
+    : >"$sx_dir/gitconfig"
+    env -i PATH="$sx_dir/bin:/usr/bin:/bin" HOME="$sx_dir" GIT_CONFIG_GLOBAL="$sx_dir/gitconfig" \
+        CODEO_TRACK="$sx_dir/track.sh" CODEO_HOST="${HL_HOST-$host_script}" CODEO_SBX_IMAGE="$sx_dir/pin" \
+        "$bash_abs" -c 'cd "$1" && shift && exec "$@"' _ "$sx_dir/work" "$bash_abs" "$sandbox_script" issue 7 fix/x \
+        >"$sx_dir/out" 2>"$sx_dir/err" || sx_rc=$?
+    sx_err=$(<"$sx_dir/err")
+}
+
+# sx_record_writes: how many times the record was written.
+sx_record_writes() { grep -c '^exec -i .* cat > ' "$sx_dir/calls" || true; }
+
+t_sandbox_creation_writes_the_record() {
+    sx_setup sbxcreate
+    sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue exited $sx_rc: $sx_err"
+    [[ "$(sx_record_writes)" == 1 ]] || fail "expected one record write: $(<"$sx_dir/calls")"
+    [[ "$(head -n 1 "$sx_dir/rec_stdin" 2>/dev/null || true)" == '# codeo host record'* ]] || fail 'the record does not start with the comment line'
+    grep -q '^source=sandbox$' "$sx_dir/rec_stdin" || fail 'the record lacks source=sandbox'
+    ! grep -q 'after_creation' "$sx_dir/rec_stdin" || fail 'a fresh creation has after_creation'
+    grep -q '^container=codeo-7$' "$sx_dir/rec_stdin" || fail 'the record lacks container=codeo-7'
+    grep -q '^image=docker.io/sbx/claude@sha256:0123' "$sx_dir/rec_stdin" || fail 'the record lacks the pinned image'
+    local key
+    for key in captured= host_name= host_user= host_os= lan_ip= wifi= 'codeo host record'; do
+        ! grep -qF -- "$key" "$sx_dir/calls" || fail "an sbx argv carries $key: $(<"$sx_dir/calls")"
+    done
+}
+
+t_existing_record_is_kept() {
+    sx_setup sbxkept running
+    echo 0 >"$sx_dir/rec_rc"
+    sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue exited $sx_rc: $sx_err"
+    [[ "$(sx_record_writes)" == 0 ]] || fail "the record was rewritten: $(<"$sx_dir/calls")"
+    [[ -z "$sx_err" ]] || fail "a run with a record printed: $sx_err"
+}
+
+t_late_record_for_an_existing_sandbox() {
+    sx_setup sbxlate running
+    sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue exited $sx_rc: $sx_err"
+    [[ "$(sx_record_writes)" == 1 ]] || fail 'expected one record write'
+    grep -q '^after_creation=yes$' "$sx_dir/rec_stdin" || fail 'a late record lacks after_creation=yes'
+    grep -q '^source=sandbox$' "$sx_dir/rec_stdin" || fail 'the late record lacks source=sandbox'
+    grep -qx 'image=unknown: the image pin is not read for an existing sandbox' "$sx_dir/rec_stdin" || fail "the late record's image: $(grep '^image=' "$sx_dir/rec_stdin")"
+}
+
+t_engine_line_names_sbx() {
+    sx_setup sbxengine
+    sx_run
+    grep -q '^engine=sbx sbx 0.9.1$' "$sx_dir/rec_stdin" || fail "engine line: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    # Only the first line of a multi-line version counts.
+    sx_setup sbxengine2 running
+    printf '%s\n' 'sbx 1.2' 'build abc' >"$sx_dir/version"
+    sx_run
+    grep -q '^engine=sbx sbx 1.2$' "$sx_dir/rec_stdin" || fail "multi-line engine: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    # A failing or silent `sbx version` leaves just sbx.
+    sx_setup sbxengine3 running
+    echo 1 >"$sx_dir/version_rc"
+    sx_run
+    grep -q '^engine=sbx$' "$sx_dir/rec_stdin" || fail "failed version: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    sx_setup sbxengine4 running
+    : >"$sx_dir/version"
+    sx_run
+    grep -q '^engine=sbx$' "$sx_dir/rec_stdin" || fail "silent version: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+}
+
+t_missing_script_notes_once() {
+    sx_setup sbxnohost
+    HL_HOST="$sx_dir/nope.sh" sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue exited $sx_rc: $sx_err"
+    [[ "$(sx_record_writes)" == 0 ]] || fail 'a record was written without codeo-host.sh'
+    [[ "$(grep -c 'codeo-sandbox: note: codeo-host.sh is not beside this script' "$sx_dir/err")" == 1 ]] || fail "expected one note: $sx_err"
+    grep -q 'devcontainer-start.sh' "$sx_dir/calls" || fail 'the start script did not run'
+}
+
+t_sandbox_capture_or_write_failure_never_fails_the_launch() {
+    sx_setup sbxcapfail
+    printf '%s\n' 'exit 3' >"$sx_dir/host.sh"
+    HL_HOST="$sx_dir/host.sh" sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue exited $sx_rc: $sx_err"
+    [[ "$(grep -c 'codeo-sandbox: note:' "$sx_dir/err")" == 1 ]] || fail "expected one note: $sx_err"
+    [[ "$(sx_record_writes)" == 0 ]] || fail 'a record was written after a failed capture'
+    grep -q 'devcontainer-start.sh' "$sx_dir/calls" || fail 'the start script did not run'
+    sx_setup sbxwritefail
+    echo 1 >"$sx_dir/write_rc"
+    sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue with a failing write exited $sx_rc: $sx_err"
+    [[ "$(grep -c 'codeo-sandbox: note:' "$sx_dir/err")" == 1 ]] || fail "expected one note for the write: $sx_err"
+    grep -q 'devcontainer-start.sh' "$sx_dir/calls" || fail 'the start script did not run after a failed write'
+}
+
+# hl_plant / sx_plant <lines...>: a saved record already in the stub environment (a placeholder or a real one).
+hl_plant() { mkdir -p "$hl_dir/home"; printf '%s\n' "$@" >"$hl_dir/home/.codeo-host"; }
+sx_plant() { mkdir -p "$sx_dir/home"; printf '%s\n' "$@" >"$sx_dir/home/.codeo-host"; }
+
+t_placeholder_is_replaced_by_a_late_record() {
+    hl_setup placeholder running
+    hl_plant '# codeo host record' 'source=dev-container'
+    hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
+    [[ "$(hl_record_writes)" == 1 ]] || fail "expected one record write: $(<"$hl_dir/calls")"
+    grep -qx 'source=host-command' "$hl_dir/rec_stdin" || fail 'the written record lacks source=host-command'
+    grep -qx 'after_creation=yes' "$hl_dir/rec_stdin" || fail 'the written record lacks after_creation=yes'
+}
+
+t_real_record_is_still_kept() {
+    hl_setup realkept running
+    hl_plant '# codeo host record' 'source=host-command'
+    hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
+    [[ "$(hl_record_writes)" == 0 ]] || fail "a real record was rewritten: $(<"$hl_dir/calls")"
+}
+
+t_sandbox_placeholder_is_replaced() {
+    sx_setup sbxplaceholder running
+    sx_plant '# codeo host record' 'source=dev-container'
+    sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue exited $sx_rc: $sx_err"
+    [[ "$(sx_record_writes)" == 1 ]] || fail "expected one record write: $(<"$sx_dir/calls")"
+    grep -qx 'source=sandbox' "$sx_dir/rec_stdin" || fail 'the written record lacks source=sandbox'
+    grep -qx 'after_creation=yes' "$sx_dir/rec_stdin" || fail 'the written record lacks after_creation=yes'
+}
+
+t_late_sandbox_image_is_an_honest_unknown() {
+    sx_setup sbxhonest running
+    sx_run
+    grep -qx 'image=unknown: the image pin is not read for an existing sandbox' "$sx_dir/rec_stdin" || fail "image: $(grep '^image=' "$sx_dir/rec_stdin" || true)"
+}
+
+t_new_sandbox_image_is_the_pin() {
+    sx_setup sbxpin
+    sx_run
+    grep -qx 'image=docker.io/sbx/claude@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' "$sx_dir/rec_stdin" || fail "image: $(grep '^image=' "$sx_dir/rec_stdin" || true)"
+}
+
+cases=(
+    t_home_creation_writes_the_record_once
+    t_second_run_does_not_rewrite
+    t_running_container_without_record_gets_a_late_one
+    t_rebuilt_container_gets_a_normal_record
+    t_shell_on_a_stopped_container_starts_it_then_records
+    t_missing_codeo_host_prints_one_note_and_still_creates
+    t_capture_failure_never_fails_the_launch
+    t_the_record_is_passed_through_stdin_not_on_the_command_line
+    t_sandbox_creation_writes_the_record
+    t_existing_record_is_kept
+    t_late_record_for_an_existing_sandbox
+    t_engine_line_names_sbx
+    t_missing_script_notes_once
+    t_sandbox_capture_or_write_failure_never_fails_the_launch
+    t_placeholder_is_replaced_by_a_late_record
+    t_real_record_is_still_kept
+    t_sandbox_placeholder_is_replaced
+    t_late_sandbox_image_is_an_honest_unknown
+    t_new_sandbox_image_is_the_pin
+)
+
+for current in "${cases[@]}"; do
+    "$current"
+done
+
+if ((failures > 0)); then
+    exit 1
+fi
+echo "all cases passed"

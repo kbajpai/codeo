@@ -1493,7 +1493,7 @@ t_update_replaces_three() {
     update_setup "$current"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its three scripts" ]] || fail "stdout: $cm_out"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its four scripts" ]] || fail "stdout: $cm_out"
     grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
     grep -q 'new codeo-sandbox.sh' "$cm_home/codeo-sandbox.sh" || fail "sandbox script not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
@@ -1502,7 +1502,7 @@ t_update_replaces_three() {
     [[ -x "$cm_home/codeo-container.sh" && -x "$cm_home/codeo-sandbox.sh" && -x "$cm_dir/inst/codeo" ]] ||
         fail "an installed file is not executable"
     [[ "$(stat -c %a "$cm_home/codeo-container.sh" "$cm_home/codeo-sandbox.sh" "$cm_dir/inst/codeo" | sort -u)" == 755 ]] || fail "installed files are not all mode 755"
-    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 4 ]] || fail "want four curl -fsSL calls: $(cat "$cm_dir/calls")"
+    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 5 ]] || fail "want five curl -fsSL calls: $(cat "$cm_dir/calls")"
     local mvs
     mvs=$(grep '^mv ' "$cm_dir/calls")
     [[ "$(tail -n 1 <<<"$mvs")" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last mv is not onto codeo: $mvs"
@@ -1524,14 +1524,14 @@ t_update_prints_versions_and_each_file() {
     printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    for f in codeo-container.sh codeo-sandbox.sh codeo-track.sh codeo; do
+    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo; do
         want+="downloading $f"$'\n'"downloaded $f"$'\n'
     done
     want+="version: $old -> $new"$'\n'
-    for f in codeo-container.sh codeo-sandbox.sh codeo-track.sh codeo; do
+    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo; do
         want+="installing $f"$'\n'"installed $f"$'\n'
     done
-    want+="updated codeo and its three scripts"
+    want+="updated codeo and its four scripts"
     [[ "$cm_out" == "$want" ]] || fail "stdout: $cm_out"
 }
 
@@ -1555,7 +1555,7 @@ t_update_old_download_says_unknown() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -qxF "version: $old -> unknown" <<<"$cm_out" || fail "stdout: $cm_out"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its three scripts" ]] || fail "stdout: $cm_out"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its four scripts" ]] || fail "stdout: $cm_out"
 }
 
 t_update_failed_download_changes_nothing() {
@@ -1610,9 +1610,31 @@ expect_update_partial() {
     [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo: $(ls -A "$cm_dir/inst")"
 }
 
-t_update_partial_second_mv() { expect_update_partial 2 "codeo-container.sh is new, codeo-sandbox.sh, codeo-track.sh and codeo are still old"; }
-t_update_partial_third_mv() { expect_update_partial 3 "codeo-container.sh and codeo-sandbox.sh are new, codeo-track.sh and codeo are still old"; }
-t_update_partial_final_mv() { expect_update_partial 4 "all three scripts are new, codeo is still old"; }
+t_update_partial_second_mv() { expect_update_partial 2 "codeo-container.sh is new, codeo-sandbox.sh, codeo-host.sh, codeo-track.sh and codeo are still old"; }
+t_update_partial_third_mv() { expect_update_partial 3 "codeo-container.sh and codeo-sandbox.sh are new, codeo-host.sh, codeo-track.sh and codeo are still old"; }
+t_update_partial_fourth_mv() { expect_update_partial 4 "codeo-container.sh, codeo-sandbox.sh and codeo-host.sh are new, codeo-track.sh and codeo are still old"; }
+t_update_partial_final_mv() { expect_update_partial 5 "all four scripts are new, codeo is still old"; }
+t_update_part_way_message_names_codeo_host() { expect_update_partial 3 "codeo-container.sh and codeo-sandbox.sh are new, codeo-host.sh, codeo-track.sh and codeo are still old"; }
+
+t_update_installs_codeo_host() {
+    update_setup "$current"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    local a b
+    a=$(grep -nxF "installing codeo-host.sh" <<<"$cm_out" | cut -d: -f1)
+    b=$(grep -nxF "installed codeo-host.sh" <<<"$cm_out" | cut -d: -f1)
+    [[ -n "$a" && -n "$b" && "$a" -lt "$b" ]] || fail "installing/installed codeo-host.sh missing or out of order: $cm_out"
+    grep -q 'new codeo-host.sh' "$cm_home/codeo-host.sh" || fail "codeo-host.sh not replaced"
+    [[ -x "$cm_home/codeo-host.sh" ]] || fail "codeo-host.sh not executable"
+}
+
+t_first_use_downloads_codeo_host() {
+    cm_setup "$current"
+    rm -f "$cm_home"/*.sh
+    cm_run home
+    grep -q "^curl -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-host.sh\$" "$cm_dir/calls" || fail "no download of codeo-host.sh"
+    [[ -x "$cm_home/codeo-host.sh" ]] || fail "codeo-host.sh not installed executable"
+}
 
 t_update_usage_extra_args() { expect_usage update now; }
 
@@ -2967,6 +2989,10 @@ cases=(
     t_update_without_scripts
     t_update_usage_extra_args
     t_update_partial_second_mv
+    t_update_partial_fourth_mv
+    t_update_part_way_message_names_codeo_host
+    t_update_installs_codeo_host
+    t_first_use_downloads_codeo_host
     t_update_partial_third_mv
     t_update_partial_final_mv
     t_update_through_symlink

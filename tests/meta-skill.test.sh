@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Pins /codeo:meta: the skill names its script and the closing block, carries no guard, point or rule
+# marker; docs/skills.md has its section and docs/handoff.md its default-next-goal row.
+#
+#   bash tests/meta-skill.test.sh
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+skill="$repo/skills/meta/SKILL.md"
+fail=0
+check_fail() { printf 'FAIL %s\n' "$1"; fail=1; }
+
+[[ -f $skill ]] || { printf 'FAIL skills/meta/SKILL.md does not exist\n'; exit 1; }
+grep -qxF 'name: meta' "$skill" || check_fail "frontmatter name is not meta"
+grep -qxF 'model: sonnet' "$skill" || check_fail "frontmatter model is not sonnet"
+grep -qE '^description: .*which machine is this.*host info.*meta.*where is this container running' "$skill" || check_fail "the description lacks the triggers"
+body=$(awk 'n>=2{print} /^---$/{n++}' "$skill" | awk 'NF' | head -1)
+[[ $body == 'Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.' ]] ||
+    check_fail "the first body line is not the precedence line: $body"
+grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/meta.sh"' "$skill" || check_fail "the skill does not run scripts/meta.sh"
+grep -qF '${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block' "$skill" || check_fail "the skill does not cite the closing block"
+grep -qF 'Read tool' "$skill" || check_fail "the skill does not say to read the template with the Read tool"
+for bad in role-guard 'point:' 'rule:'; do
+    ! grep -qF -- "$bad" "$skill" || check_fail "the skill contains: $bad"
+done
+grep -qxF '## meta' "$repo/docs/skills.md" || check_fail "docs/skills.md has no ## meta section"
+grep -qF '| `meta` |' "$repo/docs/handoff.md" || check_fail "docs/handoff.md has no meta row"
+
+# Documentation: the pages that describe the host record and the host scripts.
+grep -qF '/codeo:meta' "$repo/README.md" || check_fail "README.md does not name /codeo:meta"
+grep -qF 'codeo-host.sh' "$repo/README.md" || check_fail "README.md does not name codeo-host.sh"
+for page in .devcontainer/README.md .sbx/README.md; do
+    grep -qF '.codeo-host' "$repo/$page" || check_fail "$page does not name .codeo-host"
+done
+grep -qF 'codeo-host.sh' "$repo/docs/container-templates.md" || check_fail "docs/container-templates.md does not name codeo-host.sh"
+frag="$repo/changelog.d/223.md"
+if [[ -f $frag ]]; then
+    bullets=$(grep -c '^- ' "$frag" || true)
+    [[ $bullets -ge 4 ]] || check_fail "changelog.d/223.md has fewer than four bullets"
+    bad=$(grep '^- ' "$frag" | grep -vE '\(#223\)\.?$' || true)
+    [[ -z $bad ]] || check_fail "a changelog.d/223.md bullet does not end (#223): $bad"
+else
+    check_fail "changelog.d/223.md does not exist"
+fi
+! grep -qF "or the sbx script" "$repo/README.md" || check_fail "README.md says the sbx script writes late for every command"
+for page in README.md .devcontainer/README.md .sbx/README.md; do
+    ! grep -qiE 'three scripts' "$repo/$page" || check_fail "$page still says three scripts"
+done
+
+# The late-record commands of a container are `codeo home` and `codeo shell`: `codeo issue` stops at an existing container.
+for page in README.md .devcontainer/README.md changelog.d/223.md; do
+    for bad in '`codeo home`, `codeo issue` or `codeo shell`' '`codeo home`, `codeo issue` and `codeo shell`' \
+        '`codeo home`, `codeo issue`, `codeo shell`' 'codeo home, codeo issue or codeo shell'; do
+        ! grep -qF -- "$bad" "$repo/$page" || check_fail "$page lists codeo issue as a late-record command: $bad"
+    done
+done
+
+# Round 2 documentation: the private-address rule, the cmd-mode record, the unguarded skills.
+for page in README.md .devcontainer/README.md; do
+    ! grep -qF 'records that address' "$repo/$page" || check_fail "$page still says a public interface records that address"
+    grep -qF "unknown: the host's address is public, so it is not recorded" "$repo/$page" ||
+        check_fail "$page does not give the public-address reason"
+    grep -qF 'WSL2' "$repo/$page" || check_fail "$page does not give the WSL2 caveat"
+done
+grep -qF '`/codeo:doctor`, `/codeo:meta` and `/codeo:setup` are outside the guard' "$repo/.devcontainer/README.md" ||
+    check_fail ".devcontainer/README.md does not name meta among the skills outside the guard"
+grep -qF 'doctor, meta and setup are not guarded' "$repo/.devcontainer/scripts/role.sh" ||
+    check_fail "role.sh does not name meta among the unguarded skills"
+grep -qF 'codeo issue <N> --sandbox' "$repo/.sbx/README.md" || check_fail ".sbx/README.md does not name codeo issue <N> --sandbox"
+grep -qF 'says so' "$repo/.sbx/README.md" || check_fail ".sbx/README.md does not say /codeo:meta names the route"
+grep -qF 'only when a launcher did not start the container (`CODEO_CMD_MODE` unset)' "$repo/.devcontainer/README.md" ||
+    check_fail ".devcontainer/README.md does not state the cmd-mode rule"
+grep -qF 'works in the home container, an issue container and a sandbox' "$repo/.devcontainer/README.md" ||
+    check_fail ".devcontainer/README.md does not say where /codeo:meta works"
+cl="$repo/changelog.d/223.md"
+grep -qF 'private' "$cl" || check_fail "changelog.d/223.md lacks the private-address rule"
+grep -qF 'CODEO_CMD_MODE' "$cl" || check_fail "changelog.d/223.md lacks the cmd-mode rule"
+while IFS= read -r line; do
+    [[ $line == '- '* ]] || continue
+    [[ $line == *' (#223).' ]] || check_fail "changelog.d/223.md bullet does not end (#223).: ${line:0:60}"
+done < "$cl"
+
+# Round 3 documentation: the placeholder, default-route and sandbox-late rules.
+for page in README.md .devcontainer/README.md; do
+    ! grep -qF "first private address of the host's own network interface" "$repo/$page" ||
+        check_fail "$page still says the first private address of the host's own network interface"
+    grep -qF 'the interface the default route uses' "$repo/$page" || check_fail "$page does not say the LAN address comes from the default route"
+done
+grep -qF 'sandbox marker `~/.codeo-sandbox`' "$repo/.devcontainer/README.md" ||
+    check_fail ".devcontainer/README.md does not name the sandbox marker in the VS Code rule"
+grep -qF 'Recorded by:' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md does not name Recorded by:"
+sk=$(sed -n '/^## meta$/,$p' "$repo/docs/skills.md")
+[[ $sk == *'.codeo-sandbox'* ]] || check_fail "docs/skills.md meta section does not name .codeo-sandbox"
+grep -qF 'image pin is not read for an existing sandbox' "$repo/.sbx/README.md" || check_fail ".sbx/README.md lacks the late-image sentence"
+grep -qF 'the interface the default route uses' "$cl" || check_fail "changelog.d/223.md lacks the default-route rule"
+grep -qF 'replaced by the real record' "$cl" || check_fail "changelog.d/223.md lacks the placeholder-replacement rule"
+for page in README.md .devcontainer/README.md changelog.d/223.md; do
+    ! grep -qF 'never a Docker bridge address' "$repo/$page" || check_fail "$page overclaims: never a Docker bridge address"
+done
+! grep -qF 'without a route the global' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md says without a route"
+grep -qF 'without a usable route source' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the usable-route-source rule"
+grep -qF 'else none, or a VS Code placeholder' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md diagram does not draw the placeholder case"
+! grep -qF 'The first line of a record it shows' "$repo/docs/skills.md" || check_fail "docs/skills.md says first line"
+for page in README.md changelog.d/223.md; do
+    grep -qF 'hostname -I` skips only the default Docker bridge, 172.17.*' "$repo/$page" || check_fail "$page lacks the per-probe bridge rule"
+    ! grep -qF 'bridge address is skipped when the default route gives none' "$repo/$page" || check_fail "$page overclaims the bridge skip"
+done
+! grep -qF 'bridge address is skipped when the default route gives none' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md overclaims the bridge skip"
+grep -qF 'skipping `docker*`, `br-*`, `virbr*` and `veth*`' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the per-probe bridge sentence"
+for page in README.md .devcontainer/README.md; do
+    grep -qF 'and so do IPv6 fc00::/7 and fe80::/10 when a probe returns one' "$repo/$page" || check_fail "$page lacks the IPv6 rule"
+    ! grep -qF 'only where `hostname -I` is the probe' "$repo/$page" || check_fail "$page restricts IPv6 to hostname -I"
+done
+
+# has_does_not_depend_on_pipe_timing: under pipefail, a pipe into an early-exit grep can report 141 (SIGPIPE) when
+# grep quits at its first match, so a present line looks missing (and a negation can wrongly pass).
+# These tests read from a here-string or a file instead.
+for t in host meta meta-skill host-launch; do
+    ! grep -nE '\| *grep +-[A-Za-z]*q' "$repo/tests/$t.test.sh" ||
+        check_fail "has_does_not_depend_on_pipe_timing: tests/$t.test.sh pipes into an early-exit grep -q"
+done
+
+if [[ $fail -eq 0 ]]; then echo "all cases passed"; else exit 1; fi

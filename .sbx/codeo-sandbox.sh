@@ -10,6 +10,7 @@
 # CODEO_SBX  the sbx program to run, instead of sbx or sbx.exe found on PATH
 # CODEO_REPO_URL  the repository issue clones (default https://github.com/kbajpai/codeo.git)
 # CODEO_TRACK  the tracker (default: codeo-track.sh beside this script); issue records the sandbox on the issue, end marks it removed
+# CODEO_HOST  the host-record script (default: codeo-host.sh beside this script); the sandbox gets a record of the host in ~/.codeo-host
 set -euo pipefail
 
 sbx=''
@@ -21,6 +22,8 @@ script_dir=${BASH_SOURCE[0]%/*}
 [[ "$script_dir" != "${BASH_SOURCE[0]}" ]] || script_dir=.
 tracker=${CODEO_TRACK:-$script_dir/codeo-track.sh}
 track_noted=0
+hoster=${CODEO_HOST:-$script_dir/codeo-host.sh}
+host_noted=0
 
 # track_present: succeed when the tracker exists; otherwise say so once per run and fail.
 track_present() {
@@ -192,20 +195,51 @@ ensure_windows_trust() {
     git.exe config --global --add safe.directory "$path" || die "git.exe could not add $path to safe.directory"
 }
 
+# ensure_record <name> <created:0|1>: write the host record into the sandbox's home unless it holds a real one (a
+# VS Code placeholder, source=dev-container, is written over). The record travels on stdin. Any failure prints one note line and returns 0.
+ensure_record() {
+    local name=$1 created=$2 record rec_late='' rec_image rec_engine
+    "$sbx" exec "$name" bash -c 'test -s "$HOME/.codeo-host" && ! grep -qx "source=dev-container" "$HOME/.codeo-host"' >/dev/null 2>&1 && return 0
+    if [[ ! -f "$hoster" ]]; then
+        if [[ "$host_noted" == 0 ]]; then
+            host_noted=1
+            echo 'codeo-sandbox: note: codeo-host.sh is not beside this script, so no host record was written (codeo update fetches it)' >&2
+        fi
+        return 0
+    fi
+    if [[ "$created" != 1 ]]; then rec_late=--late; fi
+    if [[ "$created" == 1 ]]; then rec_image=${create_agent:-sbx claude image}; else rec_image='unknown: the image pin is not read for an existing sandbox'; fi
+    rec_engine=$("$sbx" version 2>/dev/null) || rec_engine=''
+    rec_engine=${rec_engine%%$'\n'*}
+    rec_engine=${rec_engine//$'\r'/}
+    if [[ -n "$rec_engine" ]]; then rec_engine="sbx $rec_engine"; else rec_engine=sbx; fi
+    if ! record=$("$BASH" "$hoster" capture --name "$name" --image "$rec_image" --source sandbox --engine "$rec_engine" ${rec_late:+"$rec_late"} 2>/dev/null) || [[ -z "$record" ]]; then
+        echo 'codeo-sandbox: note: the host record could not be captured, so none was written' >&2
+        return 0
+    fi
+    # shellcheck disable=SC2016
+    if ! printf '%s\n' "$record" | "$sbx" exec -i "$name" bash -c 'umask 077; cat > "$HOME/.codeo-host"' >/dev/null 2>&1; then
+        echo 'codeo-sandbox: note: the host record could not be written into the sandbox' >&2
+    fi
+    return 0
+}
+
 # ensure_sandbox <N>: read the image pin and create the sandbox from inside the clone unless one by that name exists (a stopped
 # one is left alone: sbx exec starts it), then write the marker session-title.sh looks for, holding the sandbox name. The marker is
-# written on every run, so a rerun repairs a missing one.
+# written on every run, so a rerun repairs a missing one. It then writes the host record (ensure_record) unless the sandbox has one.
 ensure_sandbox() {
-    local name=codeo-$1 state
+    local name=codeo-$1 state created=0
     state=$(sandbox_state "$name")
     if [[ "$state" == missing ]]; then
         read_pin "$1"
         (cd "$name" && "$sbx" create --clone --name "$name" --cpus 2 --memory 4g "$create_agent" .) ||
             die "could not create the sandbox $name"
         track add "$1" sandbox "$name"
+        created=1
     fi
     # shellcheck disable=SC2016
     "$sbx" exec "$name" bash -c 'printf "%s\n" "$1" > "$HOME/.codeo-sandbox"' _ "$name" || die "could not mark the sandbox $name"
+    ensure_record "$name" "$created"
 }
 
 # git_is_usable: git is on PATH and will not open an installer (a Mac stub).
