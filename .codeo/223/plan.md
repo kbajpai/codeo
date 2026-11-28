@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, finished. Q1-Q4 are answered, the footprint check prints nothing, and the `skill:meta` lease is held. The plan is written at `docs/plans/2026-11-28-record-host-meta-223.md`, unstaged. Next: `/codeo:implement`.
+Round 2, after a send-back from `/codeo:qc` round 1. One question is open (Q5): whether the record leaves out a public address. The rest of the round needs no answer: Task 7's placeholder is gated on cmd mode (F1), the no-record message, two capture reasons and two stale doc lines are corrected (F3, F5, F8), a test chains a real capture into the display (F4), and the footprint gains the paths it missed (F9). Nothing is drafted until Q5 is answered.
 
 ## Questions
 
@@ -60,6 +60,16 @@ Accepted the recommendation: the launchers write a record into a running contain
 **Answer:**
 Accepted the recommendation: a shared `codeo-host.sh` beside the other host scripts (engineer, in the conversation, 2026-11-28: "Go with your picks").
 
+### Q5 — Should the record leave out the host's own address when it is a public one?
+
+**Why it matters:** `/codeo:qc` round 1 found (F2) that `lan_ip` is whatever address the host's own network interface has. On a laptop behind a router that is a private address such as `192.168.1.20`. On a cloud VM, or a network that hands out public addresses, it is the machine's public address, and the fourth acceptance criterion says "the public IP address does not appear in the record". Nothing looks an address up either way. The answer decides whether the capture gains a filter and a test, or the criterion keeps its caveat in the docs.
+
+**Options:**
+- *Record only a private address* (recommended): keep the address when it is in a private range (10.x, 172.16-31.x, 192.168.x, 100.64-127.x carrier-grade NAT, 169.254.x link-local, IPv6 `fc00::/7` and `fe80::/10`); otherwise write `lan_ip=unknown: the host's address is public, so it is not recorded`. The criterion then holds on every host.
+- *Keep it as built:* the address is recorded whatever it is, and the docs keep the sentence saying a host with only a public interface records that address. Nothing changes in the capture.
+
+**Answer:**
+
 ## Notes
 
 **Calls I made, to correct at the draft if wrong** (none needs an answer now):
@@ -108,3 +118,4 @@ sequenced:  none
 
 - 2026-11-28 — Q1-Q4 raised · cost: 3m · fable-5-2 111k in + 1M cached / 14k out · sonnet-5-5 118k in + 1M cached / 13k out
 - 2026-11-28 — planned: docs/plans/2026-11-28-record-host-meta-223.md · cost: 8m · fable-5-2 113k in + 1.4M cached / 15k out · sonnet-5-5 249k in + 1.8M cached / 34k out
+- 2026-11-28 — round 2 (send-back from qc.md round 1): Q5 raised · cost: 0m · fable-5-2 341k in + 25k cached / 800 out
