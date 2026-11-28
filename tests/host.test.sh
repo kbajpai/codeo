@@ -371,7 +371,7 @@ t_only_a_bridge_gives_unknown() {
     hs_stub ip
     hs_out ip_addr '2: docker0    inet 172.17.0.1/16 brd 172.17.255.255 scope global docker0'
     hs_capture
-    grep -q '^lan_ip=unknown: ' <<<"$hs_out_text" || fail "no unknown reason: $(printf '%s' "$hs_out_text" | tr '\n' '|')"
+    want "lan_ip=unknown: ip printed nothing usable"
     ! grep -qF 172.17.0.1 <<<"$hs_out_text" || fail "bridge address in the record"
 }
 
@@ -384,7 +384,7 @@ t_no_ip_tool_skips_172_17() {
     hs_setup nip2 linux
     hs_out hostname_I "172.17.0.1"
     hs_capture
-    grep -q '^lan_ip=unknown: ' <<<"$hs_out_text" || fail "no unknown reason"
+    want "lan_ip=unknown: hostname printed nothing usable"
     ! grep -qF 172.17.0.1 <<<"$hs_out_text" || fail "bridge address in the record"
 }
 
@@ -422,9 +422,73 @@ t_leading_zero_octet_is_not_private() {
         hs_setup lz linux
         hs_out hostname_I "$a"
         hs_capture
-        ! grep -qxF "lan_ip=$a" <<<"$hs_out_text" || fail "$a recorded"
+        want "lan_ip=unknown: hostname printed nothing usable"
         ! grep -qF -- "$a" <<<"$hs_out_text" || fail "$a appears in the record"
     done
+}
+
+t_malformed_route_src_is_not_called_public() {
+    current=malformed_route_src_is_not_called_public
+    hs_setup mrs linux
+    hs_stub ip
+    hs_out ip_route "1.1.1.1 via 10.0.0.1 dev eth0 src garbage uid 0"
+    hs_out ip_addr '2: eth0    inet 10.0.0.5/24 brd 10.0.0.255 scope global eth0'
+    hs_capture
+    want 'lan_ip=10.0.0.5'
+}
+
+t_malformed_candidates_only_give_an_honest_unknown() {
+    current=malformed_candidates_only_give_an_honest_unknown
+    hs_setup mco linux
+    hs_stub ip
+    hs_out ip_route "1.1.1.1 via 10.0.0.1 dev eth0 src garbage uid 0"
+    hs_capture
+    want "lan_ip=unknown: ip printed nothing usable"
+    ! grep -q '^lan_ip=.*public' <<<"$hs_out_text" || fail "malformed value called public"
+    hs_setup mco2 linux
+    hs_stub ip
+    hs_out ip_addr '2: eth0    inet garbage/24 scope global eth0'
+    hs_capture
+    want "lan_ip=unknown: ip printed nothing usable"
+}
+
+t_leading_zero_octet_is_not_called_public() {
+    current=leading_zero_octet_is_not_called_public
+    hs_setup lzp linux
+    hs_out hostname_I "010.1.1.1"
+    hs_capture
+    want "lan_ip=unknown: hostname printed nothing usable"
+    hs_setup lzp2 linux
+    hs_stub ip
+    hs_out ip_route "1.1.1.1 dev eth0 src 010.1.1.1"
+    hs_capture
+    want "lan_ip=unknown: ip printed nothing usable"
+}
+
+t_ip_addr_handles_interface_suffix_and_secondary_address() {
+    current=ip_addr_handles_interface_suffix_and_secondary_address
+    hs_setup ias linux
+    hs_stub ip
+    hs_out ip_addr $'2: eth0@if5    inet 203.0.113.7/24 brd 203.0.113.255 scope global eth0\n2: eth0@if5    inet 192.168.1.20/24 brd 192.168.1.255 scope global secondary eth0\n3: veth12@if4    inet 10.9.9.9/24 scope global veth12'
+    hs_capture
+    want 'lan_ip=192.168.1.20'
+}
+
+t_ipv6_route_src_ula_is_private() {
+    current=ipv6_route_src_ula_is_private
+    hs_setup ula linux
+    hs_stub ip
+    hs_out ip_route "1.1.1.1 via fe80::1 dev eth0 src fd00::1 uid 0"
+    hs_capture
+    want 'lan_ip=fd00::1'
+}
+
+t_ip_present_no_route_no_addresses() {
+    current=ip_present_no_route_no_addresses
+    hs_setup ipn linux
+    hs_stub ip
+    hs_capture
+    want "lan_ip=unknown: ip printed nothing usable"
 }
 
 cases=(
@@ -440,6 +504,12 @@ cases=(
     t_macos_default_route_interface_is_used
     t_macos_without_default_route_tries_en0_en1
     t_leading_zero_octet_is_not_private
+    t_malformed_route_src_is_not_called_public
+    t_malformed_candidates_only_give_an_honest_unknown
+    t_leading_zero_octet_is_not_called_public
+    t_ip_addr_handles_interface_suffix_and_secondary_address
+    t_ipv6_route_src_ula_is_private
+    t_ip_present_no_route_no_addresses
     t_macos_record_has_every_key_in_order
     t_linux_record_reads_os_release_and_meminfo
     t_late_capture_adds_after_creation_yes

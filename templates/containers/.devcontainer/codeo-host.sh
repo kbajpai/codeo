@@ -161,22 +161,38 @@ is_private() {
     return 1
 }
 
-# lan_pick <addr…>: sets val to the first private address; with none private but some given, miss
-# says the address is public (no address ever appears in a reason).
+# is_address <addr>: succeeds for a well-formed address (IPv4 dotted quad, octets 0-255 without a
+# leading zero; IPv6 literal), whatever its range. A zone or prefix length suffix is ignored.
+is_address() {
+    local a=${1%%%*}
+    a=${a%%/*}
+    if [[ $a =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+        ((BASH_REMATCH[1] <= 255 && BASH_REMATCH[2] <= 255 && BASH_REMATCH[3] <= 255 && BASH_REMATCH[4] <= 255))
+        return
+    fi
+    [[ $a == *:* && $a != *[!0-9a-fA-F:]* ]]
+}
+
+lan_public="unknown: the host's address is public, so it is not recorded"
+
+# lan_pick <addr…>: sets val to the first private address. With none private, miss says the address
+# is public only when a candidate is a well-formed address; a malformed value is not public, so it
+# leaves miss alone (no address ever appears in a reason).
 lan_pick() {
-    local c
+    local c wellformed=
     val=
     for c in "$@"; do
         if is_private "$c"; then val=$c; return 0; fi
+        if is_address "$c"; then wellformed=1; fi
     done
-    if [[ $# -gt 0 ]]; then miss="unknown: the host's address is public, so it is not recorded"; fi
+    if [[ -n $wellformed ]]; then miss=$lan_public; fi
     return 1
 }
 
 # The LAN address is the private address of the interface the default route uses. Linux: the source
 # of the route to 1.1.1.1 is decisive (`ip route get` only reads the routing table, nothing is sent);
-# without one, the global addresses of the interfaces that are not Docker/libvirt bridges; without
-# `ip`, `hostname -I` minus 172.17.*. macOS: the default route's interface, else en0 then en1.
+# without a usable one, the global addresses of the interfaces that are not Docker/libvirt bridges;
+# without `ip`, `hostname -I` minus 172.17.*. macOS: the default route's interface, else en0 then en1.
 fact_lan() {
     local out w prev line iface= src= a
     local -a cands=()
@@ -196,6 +212,7 @@ fact_lan() {
             if probe ipconfig getifaddr en1; then cands=(${cands[@]+"${cands[@]}"} "$val"); fi
         fi
         lan_pick ${cands[@]+"${cands[@]}"} || true
+        [[ -n $val || -n $miss ]] || miss='unknown: ipconfig printed nothing usable'
     elif command -v ip >/dev/null 2>&1; then
         out=$(ip route get 1.1.1.1 2>/dev/null) || out=
         prev=
@@ -203,7 +220,7 @@ fact_lan() {
             if [[ $prev == src ]]; then src=$w; break; fi
             prev=$w
         done
-        if [[ -n $src ]]; then
+        if [[ -n $src ]] && is_address "$src"; then
             lan_pick "$src" || true
         else
             out=$(ip -o -4 addr show scope global 2>/dev/null) || out=
@@ -215,7 +232,7 @@ fact_lan() {
                 cands=(${cands[@]+"${cands[@]}"} "${4%%/*}")
             done <<<"$out"
             lan_pick ${cands[@]+"${cands[@]}"} || true
-            [[ -n $val || ${#cands[@]} -gt 0 ]] || miss='unknown: ip printed nothing usable'
+            [[ -n $val || -n $miss ]] || miss='unknown: ip printed nothing usable'
         fi
     else
         if probe hostname -I; then
@@ -223,7 +240,7 @@ fact_lan() {
                 case $a in 172.17.*) ;; *) cands=(${cands[@]+"${cands[@]}"} "$a") ;; esac
             done
             lan_pick ${cands[@]+"${cands[@]}"} || true
-            [[ -n $val || ${#cands[@]} -gt 0 ]] || miss='unknown: hostname printed nothing usable'
+            [[ -n $val || -n $miss ]] || miss='unknown: hostname printed nothing usable'
         fi
     fi
     emit lan_ip
