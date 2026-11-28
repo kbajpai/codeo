@@ -131,13 +131,22 @@ clone_with_lock() {
 # Every invocation gets its own commit dates (a counter file, so it survives the $(...) subshells), so two
 # beats never write byte-identical commits whatever the wall clock does; the wall clock is not monotonic
 # on every host.
-live() {
-    local where=$1 n
-    shift
-    n=$(( $(cat "$scratch_root/seq" 2> /dev/null || echo 0) + 1 ))
+#
+# next_n allocates the counter and is called only in the parent shell (never inside a backgrounded beat):
+# two beats reading and rewriting the file at once would share a value, or read it half-written.
+next_n() {
+    local n=$(( $(cat "$scratch_root/seq" 2> /dev/null || echo 0) + 1 ))
     echo "$n" > "$scratch_root/seq"
+    echo "$n"
+}
+# live_as <n> <where> <args...>: live with commit dates 1700000000 + n; n is logged in dates.log.
+live_as() {
+    local n=$1 where=$2
+    shift 2
+    echo "$n" >> "$scratch_root/dates.log"
     (cd "$where" && GIT_AUTHOR_DATE="@$((1700000000 + n)) +0000" GIT_COMMITTER_DATE="@$((1700000000 + n)) +0000" bash "$plugin/scripts/live.sh" "$@")
 }
+live() { live_as "$(next_n)" "$@"; }
 
 # Run live in $clone with stdout in $out, stderr in $err, status in $rc.
 out= err= rc=0
@@ -490,8 +499,9 @@ assert_eq "ages are small" "" "$(cut -f5 <<< "$tsv" | grep -vE '^[0-5]$' || true
 case_desc=concurrent_forced_beats_do_not_share_a_message_file
 new_world; clone_with_lock 104 container codeo-104
 for round in 1 2 3 4 5 6 7 8 9 10; do
-    CODEO_MACHINE=m1 live "$clone" beat --force 2> "$scratch_root/err1" > /dev/null & pid1=$!
-    CODEO_MACHINE=m2 live "$clone" beat --force 2> "$scratch_root/err2" > /dev/null & pid2=$!
+    n1=$(next_n) n2=$(next_n)
+    CODEO_MACHINE=m1 live_as "$n1" "$clone" beat --force 2> "$scratch_root/err1" > /dev/null & pid1=$!
+    CODEO_MACHINE=m2 live_as "$n2" "$clone" beat --force 2> "$scratch_root/err2" > /dev/null & pid2=$!
     rc1=0 rc2=0
     wait "$pid1" || rc1=$?
     wait "$pid2" || rc2=$?
@@ -501,19 +511,29 @@ done
 assert_eq "both refs exist" 2 "$(refs | grep -c .)"
 assert_eq "no message file left" "" "$(ls "$clone/.git" | grep '^codeo-live-message' || true)"
 
+# The bound: at most one of two simultaneous beats may be refused (scripts/live.sh header, "Limits worth
+# knowing"), so a round passes when the ref changed. Each beat gets its own commit date, allocated here in the
+# parent shell, so the two commits are never byte-identical.
 case_desc=two_simultaneous_beats_from_one_checkout_leave_a_fresh_signal
 new_world; clone_with_lock 104 container codeo-104
 for round in 1 2 3 4 5 6 7 8 9 10; do
     before=$(ref_sha refs/codeo/live/104/codeo-104) # empty before round 1
-    live "$clone" beat --force 2> "$scratch_root/err1" > /dev/null & pid1=$!
-    live "$clone" beat --force 2> "$scratch_root/err2" > /dev/null & pid2=$!
+    n1=$(next_n) n2=$(next_n)
+    live_as "$n1" "$clone" beat --force 2> "$scratch_root/err1" > /dev/null & pid1=$!
+    live_as "$n2" "$clone" beat --force 2> "$scratch_root/err2" > /dev/null & pid2=$!
     rc1=0 rc2=0
     wait "$pid1" || rc1=$?
     wait "$pid2" || rc2=$?
     assert_eq "round $round exits" "0 0" "$rc1 $rc2"
+    assert_eq "round $round: distinct dates" 2 "$(tail -n 2 "$scratch_root/dates.log" | sort -u | grep -c .)"
     after=$(ref_sha refs/codeo/live/104/codeo-104)
-    assert_eq "round $round published" 1 \
-        "$([[ -n $after && $after != "$before" ]] && echo 1 || echo 0)"
+    published=$([[ -n $after && $after != "$before" ]] && echo 1 || echo 0)
+    if [[ $published != 1 ]]; then
+        commit=$(git -C "$origin" log -1 --format='%ct %B' refs/codeo/live/104/codeo-104 2>&1 | tr '\n' ' ' || true)
+        echo "FAIL $case_desc — round $round diagnostics: n1=$n1 n2=$n2 before=$before after=$after" \
+            "err1=[$(cat "$scratch_root/err1")] err2=[$(cat "$scratch_root/err2")] commit=$commit"
+    fi
+    assert_eq "round $round published" 1 "$published"
     for f in err1 err2; do
         e=$(cat "$scratch_root/$f")
         [[ -z $e || $e == "live: could not publish"* ]] || {
