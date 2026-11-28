@@ -166,16 +166,35 @@ is_private() {
     return 1
 }
 
-# is_address <addr>: succeeds for a well-formed address (IPv4 dotted quad, octets 0-255 without a
-# leading zero; IPv6 literal), whatever its range. A zone or prefix length suffix is ignored.
+# is_address <addr>: succeeds for a usable, well-formed address: an IPv4 dotted quad (octets 0-255,
+# no leading zero) or a plausible IPv6 literal, but never a loopback, unspecified, broadcast or
+# multicast one (those are not LAN addresses and not public ones either). A zone or prefix length
+# suffix is ignored.
 is_address() {
-    local a=${1%%%*}
+    local a=${1%%%*} head tail g n oldifs=$IFS
     a=${a%%/*}
     if [[ $a =~ ^(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
-        ((BASH_REMATCH[1] <= 255 && BASH_REMATCH[2] <= 255 && BASH_REMATCH[3] <= 255 && BASH_REMATCH[4] <= 255))
-        return
+        ((BASH_REMATCH[1] <= 255 && BASH_REMATCH[2] <= 255 && BASH_REMATCH[3] <= 255 && BASH_REMATCH[4] <= 255)) || return 1
+        ((BASH_REMATCH[1] != 0 && BASH_REMATCH[1] != 127 && BASH_REMATCH[1] < 224)) || return 1
+        return 0
     fi
-    [[ $a == *:* && $a != *[!0-9a-fA-F:]* ]]
+    [[ $a == *:*:* && $a != *[!0-9a-fA-F:]* && $a != *:::* ]] || return 1
+    case $a in ::|::1|[fF][fF]*) return 1 ;; esac
+    head=$a; tail=
+    if [[ $a == *::* ]]; then
+        head=${a%%::*}; tail=${a#*::}
+        [[ $tail != *::* ]] || return 1
+    fi
+    n=0
+    IFS=:
+    # shellcheck disable=SC2086
+    set -- $head $tail
+    IFS=$oldifs
+    for g in "$@"; do
+        [[ $g =~ ^[0-9a-fA-F]{1,4}$ ]] || return 1
+        n=$((n + 1))
+    done
+    if [[ $a == *::* ]]; then ((n <= 7)); else ((n == 8)); fi
 }
 
 lan_public="unknown: the host's address is public, so it is not recorded"
@@ -187,8 +206,9 @@ lan_pick() {
     local c wellformed=
     val=
     for c in "$@"; do
+        is_address "$c" || continue
         if is_private "$c"; then val=$c; return 0; fi
-        if is_address "$c"; then wellformed=1; fi
+        wellformed=1
     done
     if [[ -n $wellformed ]]; then miss=$lan_public; fi
     return 1
@@ -256,7 +276,7 @@ wifi_withheld='unknown: macOS did not report a Wi-Fi network name (not connected
 # mac_wifi_device: sets val to the device of the "Wi-Fi" hardware port (blank-line separated blocks of
 # Hardware Port / Device / Ethernet Address), or leaves it empty with miss set.
 mac_wifi_device() {
-    local out line port= dev=
+    local out line port= dev= seen=
     val=
     if ! command -v networksetup >/dev/null 2>&1; then miss='unknown: networksetup not available'; return 1; fi
     out=$(networksetup -listallhardwareports 2>/dev/null) || true
@@ -265,13 +285,13 @@ mac_wifi_device() {
         line=$(clean "$line")
         case $line in
             '') port= ;;
-            'Hardware Port:'*) port=$(clean "${line#Hardware Port:}") ;;
+            'Hardware Port:'*) port=$(clean "${line#Hardware Port:}"); if [[ $port == Wi-Fi ]]; then seen=1; fi ;;
             'Device:'*) if [[ $port == Wi-Fi && -z $dev ]]; then dev=$(clean "${line#Device:}"); fi ;;
         esac
     done <<<"$out"
+    if [[ -z $seen ]]; then miss='unknown: this Mac has no Wi-Fi interface'; return 1; fi
     case $dev in
-        '') miss='unknown: this Mac has no Wi-Fi interface'; return 1 ;;
-        *[!A-Za-z0-9]*) miss='unknown: this Mac has no Wi-Fi interface'; return 1 ;;
+        ''|*[!A-Za-z0-9]*) miss='unknown: networksetup gave no usable Wi-Fi device name'; return 1 ;;
     esac
     val=$dev
 }

@@ -383,7 +383,7 @@ t_private_address_is_recorded() {
 t_public_address_is_not_recorded() {
     current=public_address_is_not_recorded
     local a
-    for a in 203.0.113.9 8.8.8.8 172.15.0.1 172.32.0.1 100.63.255.255 100.128.0.1 2001:db8::1 ::1; do
+    for a in 203.0.113.9 8.8.8.8 172.15.0.1 172.32.0.1 100.63.255.255 100.128.0.1 2001:db8::1; do
         hs_setup pub linux
         hs_out hostname_I "$a"
         hs_capture
@@ -579,6 +579,69 @@ t_ip_present_no_route_no_addresses() {
     want "lan_ip=unknown: ip printed nothing usable"
 }
 
+t_wifi_port_without_device_line() {
+    current=wifi_port_without_device_line
+    hs_setup nodev macos
+    hs_out networksetup_ports $'Hardware Port: Ethernet\nDevice: en5\nEthernet Address: aa\n\nHardware Port: Wi-Fi\nEthernet Address: bb'
+    hs_capture
+    want 'wifi=unknown: networksetup gave no usable Wi-Fi device name'
+    [[ ! -e $hs_dir/asked ]] || fail "asked for a name without a Wi-Fi device"
+}
+
+t_wifi_malformed_device_name_is_not_called_absent() {
+    current=wifi_malformed_device_name_is_not_called_absent
+    hs_setup baddev macos
+    hs_out networksetup_ports $'Hardware Port: Wi-Fi\nDevice: en 1;x\nEthernet Address: bb'
+    hs_capture
+    want 'wifi=unknown: networksetup gave no usable Wi-Fi device name'
+    [[ ! -e $hs_dir/asked ]] || fail "asked for a name with a malformed device"
+}
+
+t_loopback_is_not_called_public() {
+    current=loopback_is_not_called_public
+    local a
+    for a in 127.0.0.1 127.9.9.9; do
+        hs_setup lo linux
+        hs_stub ip
+        hs_out ip_route "1.1.1.1 dev lo src $a"
+        hs_capture
+        want "lan_ip=unknown: ip printed nothing usable"
+    done
+}
+
+t_unspecified_and_multicast_are_not_called_public() {
+    current=unspecified_and_multicast_are_not_called_public
+    local a
+    for a in 0.0.0.0 255.255.255.255 224.0.0.1 239.255.255.250 ff02::1; do
+        hs_setup um linux
+        hs_out hostname_I "$a"
+        hs_capture
+        want "lan_ip=unknown: hostname printed nothing usable"
+    done
+}
+
+t_ipv6_loopback_and_garbage_are_not_called_public() {
+    current=ipv6_loopback_and_garbage_are_not_called_public
+    local a
+    for a in ::1 : :: ::: 1:2:3:4:5:6:7:8:9 1::2::3 fd00; do
+        hs_setup v6 linux
+        hs_out hostname_I "$a"
+        hs_capture
+        want "lan_ip=unknown: hostname printed nothing usable"
+    done
+}
+
+t_global_ipv6_is_still_public() {
+    current=global_ipv6_is_still_public
+    local a
+    for a in 2606:4700::1 2001:db8::1 8.8.8.8; do
+        hs_setup g6 linux
+        hs_out hostname_I "$a"
+        hs_capture
+        want "lan_ip=unknown: the host's address is public, so it is not recorded"
+    done
+}
+
 cases=(
     t_private_address_is_recorded
     t_public_address_is_not_recorded
@@ -598,6 +661,12 @@ cases=(
     t_ip_addr_handles_interface_suffix_and_secondary_address
     t_ipv6_route_src_ula_is_private
     t_ip_present_no_route_no_addresses
+    t_wifi_port_without_device_line
+    t_wifi_malformed_device_name_is_not_called_absent
+    t_loopback_is_not_called_public
+    t_unspecified_and_multicast_are_not_called_public
+    t_ipv6_loopback_and_garbage_are_not_called_public
+    t_global_ipv6_is_still_public
     t_macos_record_has_every_key_in_order
     t_linux_record_reads_os_release_and_meminfo
     t_late_capture_adds_after_creation_yes
