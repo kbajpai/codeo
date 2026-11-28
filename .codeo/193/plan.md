@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-The twelve findings and the code each one cites have been read. Eleven have one sensible fix and are
-listed under Notes as the plan will carry them. One, F3 (the #182 changelog bullet), is open as Q1:
-the bullet sits in a released section of `CHANGELOG.md`. The draft waits for that answer.
+Q1 is answered (fragment only). The draft plan is at `.codeo/193/plan-draft.md`, awaiting the engineer's approval at the review gate; nothing is open.
 
 ## Questions
 
@@ -38,6 +36,7 @@ release or breaking the `assemble`-only rule) · edit the released bullet and th
 record as not fixed.
 
 **Answer:**
+Fragment only. (The engineer's reply in the conversation, 2026-11-28: "go with your picks", taking the recommended option.)
 
 ## Notes
 
@@ -89,3 +88,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-11-28 — Q1 raised · cost: 2m · fable-5-2 112k in + 923k cached / 7k out
+- 2026-11-28 — Q1 answered; draft written for review · cost: 9m · fable-5-2 124k in + 1.4M cached / 12k out · sonnet-5-5 146k in + 642k cached / 27k out
