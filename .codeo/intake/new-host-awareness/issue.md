@@ -76,6 +76,10 @@ container (never committed) or may be pushed.
 
 ## Notes
 
+**Answers the engineer gave in conversation (round 2):** Q1 my picks (chosen in the draft: machine name, host user, OS and version, architecture, CPU and memory, engine and version, LAN IP and Wi-Fi name, plus the container's own facts; public IP left out because it needs an outside service). Q2 all containers if possible. Q3 captured at creation; report it later with a note that some facts may be outdated. Q4 informative only. Q5 `/codeo:meta`. Q6 may be posted.
+
+**Draft at the review gate:** title `Record the host a container runs on and show it with /codeo:meta`; label `enhancement`; no Issue Type (the repository has none); priority `medium` (worth doing, nothing blocked); body in `body.md`.
+
 - Launch paths seen: `.devcontainer/codeo-container.sh:118` (`docker run`, host command) and
   `.devcontainer/devcontainer.json` (VS Code). Both would need to pass the host facts in.
 
@@ -86,3 +90,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-11-28 — Q1-Q6 raised
+- 2026-11-28 — Q1-Q6 answered in conversation; draft ready for review
