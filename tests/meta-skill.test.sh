@@ -55,6 +55,31 @@ for page in README.md .devcontainer/README.md changelog.d/223.md; do
     done
 done
 
+# Round 2 documentation: the private-address rule, the cmd-mode record, the unguarded skills.
+for page in README.md .devcontainer/README.md; do
+    ! grep -qF 'records that address' "$repo/$page" || check_fail "$page still says a public interface records that address"
+    grep -qF "unknown: the host's address is public, so it is not recorded" "$repo/$page" ||
+        check_fail "$page does not give the public-address reason"
+    grep -qF 'WSL2' "$repo/$page" || check_fail "$page does not give the WSL2 caveat"
+done
+grep -qF '`/codeo:doctor`, `/codeo:meta` and `/codeo:setup` are outside the guard' "$repo/.devcontainer/README.md" ||
+    check_fail ".devcontainer/README.md does not name meta among the skills outside the guard"
+grep -qF 'doctor, meta and setup are not guarded' "$repo/.devcontainer/scripts/role.sh" ||
+    check_fail "role.sh does not name meta among the unguarded skills"
+grep -qF 'codeo issue <N> --sandbox' "$repo/.sbx/README.md" || check_fail ".sbx/README.md does not name codeo issue <N> --sandbox"
+grep -qF 'says so' "$repo/.sbx/README.md" || check_fail ".sbx/README.md does not say /codeo:meta names the route"
+grep -qF 'only when a launcher did not start the container (`CODEO_CMD_MODE` unset)' "$repo/.devcontainer/README.md" ||
+    check_fail ".devcontainer/README.md does not state the cmd-mode rule"
+grep -qF 'works in the home container, an issue container and a sandbox' "$repo/.devcontainer/README.md" ||
+    check_fail ".devcontainer/README.md does not say where /codeo:meta works"
+cl="$repo/changelog.d/223.md"
+grep -qF 'private' "$cl" || check_fail "changelog.d/223.md lacks the private-address rule"
+grep -qF 'CODEO_CMD_MODE' "$cl" || check_fail "changelog.d/223.md lacks the cmd-mode rule"
+while IFS= read -r line; do
+    [[ $line == '- '* ]] || continue
+    [[ $line == *' (#223).' ]] || check_fail "changelog.d/223.md bullet does not end (#223).: ${line:0:60}"
+done < "$cl"
+
 # has_does_not_depend_on_pipe_timing: under pipefail, a pipe into an early-exit grep can report 141 (SIGPIPE) when
 # grep quits at its first match, so a present line looks missing (and a negation can wrongly pass).
 # These tests read from a here-string or a file instead.

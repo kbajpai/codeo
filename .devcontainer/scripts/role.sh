@@ -26,7 +26,7 @@
 #       may not. The home-only skills (issue init triage cleanup) run on unguarded and home; the lock
 #       skills (plan implement qc close) run on unguarded and issue:<N>; every other role refuses.
 #   dir is anywhere inside the clone (default: the current directory). Exits 2 with one "role: ..."
-#   line on stderr for an unknown skill (doctor and setup are not guarded) or a non-repository.
+#   line on stderr for an unknown skill (doctor, meta and setup are not guarded) or a non-repository.
 set -euo pipefail
 
 here=$(dirname "${BASH_SOURCE[0]}")
