@@ -58,9 +58,13 @@ case "$1" in
     rm) echo missing >"$d/state" ;;
     exec)
         case "$*" in
-            *"test -s"*) exit "$(<"$d/rec_rc")" ;;
+            *"test -s"*)
+                # A saved record is judged by the real command text; otherwise rec_rc answers.
+                if [[ -f "$d/home/.codeo-host" ]]; then PATH=/usr/bin:/bin HOME="$d/home" bash -c "$5"; exit $?; fi
+                exit "$(<"$d/rec_rc")" ;;
             "exec -i "*" cat > "*)
                 while IFS= read -r line || [[ -n "$line" ]]; do echo "$line"; done >"$d/rec_stdin"
+                mkdir -p "$d/home"; cp "$d/rec_stdin" "$d/home/.codeo-host"
                 rc=$(<"$d/write_rc")
                 if ((rc == 0)); then echo 0 >"$d/rec_rc"; fi
                 exit "$rc"
@@ -209,9 +213,13 @@ case "$1" in
     version) cat "$d/version"; exit "$(<"$d/version_rc")" ;;
     exec)
         case "$*" in
-            *"test -s"*) exit "$(<"$d/rec_rc")" ;;
+            *"test -s"*)
+                # A saved record is judged by the real command text; otherwise rec_rc answers.
+                if [[ -f "$d/home/.codeo-host" ]]; then PATH=/usr/bin:/bin HOME="$d/home" bash -c "$5"; exit $?; fi
+                exit "$(<"$d/rec_rc")" ;;
             "exec -i "*" cat > "*)
                 while IFS= read -r line || [[ -n "$line" ]]; do echo "$line"; done >"$d/rec_stdin"
+                mkdir -p "$d/home"; cp "$d/rec_stdin" "$d/home/.codeo-host"
                 rc=$(<"$d/write_rc")
                 if ((rc == 0)); then echo 0 >"$d/rec_rc"; fi
                 exit "$rc" ;;
@@ -275,7 +283,7 @@ t_late_record_for_an_existing_sandbox() {
     [[ "$(sx_record_writes)" == 1 ]] || fail 'expected one record write'
     grep -q '^after_creation=yes$' "$sx_dir/rec_stdin" || fail 'a late record lacks after_creation=yes'
     grep -q '^source=sandbox$' "$sx_dir/rec_stdin" || fail 'the late record lacks source=sandbox'
-    grep -q '^image=sbx claude image$' "$sx_dir/rec_stdin" || fail "the late record's image: $(grep '^image=' "$sx_dir/rec_stdin")"
+    grep -qx 'image=unknown: the image pin is not read for an existing sandbox' "$sx_dir/rec_stdin" || fail "the late record's image: $(grep '^image=' "$sx_dir/rec_stdin")"
 }
 
 t_engine_line_names_sbx() {
@@ -323,6 +331,50 @@ t_sandbox_capture_or_write_failure_never_fails_the_launch() {
     grep -q 'devcontainer-start.sh' "$sx_dir/calls" || fail 'the start script did not run after a failed write'
 }
 
+# hl_plant / sx_plant <lines...>: a saved record already in the stub environment (a placeholder or a real one).
+hl_plant() { mkdir -p "$hl_dir/home"; printf '%s\n' "$@" >"$hl_dir/home/.codeo-host"; }
+sx_plant() { mkdir -p "$sx_dir/home"; printf '%s\n' "$@" >"$sx_dir/home/.codeo-host"; }
+
+t_placeholder_is_replaced_by_a_late_record() {
+    hl_setup placeholder running
+    hl_plant '# codeo host record' 'source=dev-container'
+    hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
+    [[ "$(hl_record_writes)" == 1 ]] || fail "expected one record write: $(<"$hl_dir/calls")"
+    grep -qx 'source=host-command' "$hl_dir/rec_stdin" || fail 'the written record lacks source=host-command'
+    grep -qx 'after_creation=yes' "$hl_dir/rec_stdin" || fail 'the written record lacks after_creation=yes'
+}
+
+t_real_record_is_still_kept() {
+    hl_setup realkept running
+    hl_plant '# codeo host record' 'source=host-command'
+    hl_run home
+    [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
+    [[ "$(hl_record_writes)" == 0 ]] || fail "a real record was rewritten: $(<"$hl_dir/calls")"
+}
+
+t_sandbox_placeholder_is_replaced() {
+    sx_setup sbxplaceholder running
+    sx_plant '# codeo host record' 'source=dev-container'
+    sx_run
+    [[ "$sx_rc" == 0 ]] || fail "issue exited $sx_rc: $sx_err"
+    [[ "$(sx_record_writes)" == 1 ]] || fail "expected one record write: $(<"$sx_dir/calls")"
+    grep -qx 'source=sandbox' "$sx_dir/rec_stdin" || fail 'the written record lacks source=sandbox'
+    grep -qx 'after_creation=yes' "$sx_dir/rec_stdin" || fail 'the written record lacks after_creation=yes'
+}
+
+t_late_sandbox_image_is_an_honest_unknown() {
+    sx_setup sbxhonest running
+    sx_run
+    grep -qx 'image=unknown: the image pin is not read for an existing sandbox' "$sx_dir/rec_stdin" || fail "image: $(grep '^image=' "$sx_dir/rec_stdin" || true)"
+}
+
+t_new_sandbox_image_is_the_pin() {
+    sx_setup sbxpin
+    sx_run
+    grep -qx 'image=docker.io/sbx/claude@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' "$sx_dir/rec_stdin" || fail "image: $(grep '^image=' "$sx_dir/rec_stdin" || true)"
+}
+
 cases=(
     t_home_creation_writes_the_record_once
     t_second_run_does_not_rewrite
@@ -338,6 +390,11 @@ cases=(
     t_engine_line_names_sbx
     t_missing_script_notes_once
     t_sandbox_capture_or_write_failure_never_fails_the_launch
+    t_placeholder_is_replaced_by_a_late_record
+    t_real_record_is_still_kept
+    t_sandbox_placeholder_is_replaced
+    t_late_sandbox_image_is_an_honest_unknown
+    t_new_sandbox_image_is_the_pin
 )
 
 for current in "${cases[@]}"; do

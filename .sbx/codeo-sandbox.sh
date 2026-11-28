@@ -195,11 +195,11 @@ ensure_windows_trust() {
     git.exe config --global --add safe.directory "$path" || die "git.exe could not add $path to safe.directory"
 }
 
-# ensure_record <name> <created:0|1>: write the host record into the sandbox's home unless it holds one (never
-# rewritten). The record travels on stdin. Any failure prints one note line and returns 0.
+# ensure_record <name> <created:0|1>: write the host record into the sandbox's home unless it holds a real one (a
+# VS Code placeholder, source=dev-container, is written over). The record travels on stdin. Any failure prints one note line and returns 0.
 ensure_record() {
     local name=$1 created=$2 record rec_late='' rec_image rec_engine
-    "$sbx" exec "$name" bash -c 'test -s "$HOME/.codeo-host"' >/dev/null 2>&1 && return 0
+    "$sbx" exec "$name" bash -c 'test -s "$HOME/.codeo-host" && ! grep -qx "source=dev-container" "$HOME/.codeo-host"' >/dev/null 2>&1 && return 0
     if [[ ! -f "$hoster" ]]; then
         if [[ "$host_noted" == 0 ]]; then
             host_noted=1
@@ -208,7 +208,7 @@ ensure_record() {
         return 0
     fi
     if [[ "$created" != 1 ]]; then rec_late=--late; fi
-    rec_image=${create_agent:-sbx claude image}
+    if [[ "$created" == 1 ]]; then rec_image=${create_agent:-sbx claude image}; else rec_image='unknown: the image pin is not read for an existing sandbox'; fi
     rec_engine=$("$sbx" version 2>/dev/null) || rec_engine=''
     rec_engine=${rec_engine%%$'\n'*}
     rec_engine=${rec_engine//$'\r'/}

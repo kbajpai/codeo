@@ -175,10 +175,10 @@ run_start() {
 }
 
 # ensure_record <name> <image> <created:0|1>: write the host record into the container's home unless it holds
-# one (never rewritten). The record travels on stdin. Any failure prints one note line and returns 0.
+# a real one (a VS Code placeholder, source=dev-container, is written over). The record travels on stdin. Any failure prints one note line and returns 0.
 ensure_record() {
     local name=$1 image=$2 created=$3 record rec_late=''
-    docker exec "$name" bash -c 'test -s "$HOME/.codeo-host"' >/dev/null 2>&1 && return 0
+    docker exec "$name" bash -c 'test -s "$HOME/.codeo-host" && ! grep -qx "source=dev-container" "$HOME/.codeo-host"' >/dev/null 2>&1 && return 0
     if [[ ! -f "$hoster" ]]; then
         echo 'codeo-container: note: codeo-host.sh is not beside this script, so no host record was written (codeo update fetches it)' >&2
         return 0
