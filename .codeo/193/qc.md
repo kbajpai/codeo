@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 stopped at step 2, before the build. `sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main`. `overlap.sh 193` printed an overlap with #220 that this issue's dossiers have not raised yet. Q1 is open, and the pass resumes from step 2 once it is answered.
+Round 1 is under way. Q1 (overlap with #220 on `tests/install.test.sh`) is answered: proceed and coordinate. The pass resumes from step 2.
 
 ## Questions
 
@@ -23,6 +23,7 @@ There is one related point that does not change the answer. #220 will add `tests
 **Options:** proceed and coordinate (recommended: the edits are about 1,100 lines apart, and #220 already chose the same on its side) · sequence after #220 · re-scope.
 
 **Answer:**
+Proceed and coordinate. (The engineer's reply in the conversation, 2026-11-28: "go with your pick", taking the recommended option.)
 
 ## Notes
 
