@@ -109,7 +109,7 @@ HELP
     esac
 }
 
-# raw_base: print the base URL the three files are downloaded from.
+# raw_base: print the base URL the scripts are downloaded from.
 raw_base() {
     printf '%s\n' "${CODEO_RAW_URL:-https://raw.githubusercontent.com/@REPO_SLUG@/@BASE_BRANCH@}"
 }
@@ -121,7 +121,7 @@ ensure_home() {
     dir=$(home_dir)
     base=$(raw_base)
     mkdir -p "$dir" 2>/dev/null || die "could not create $dir"
-    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-track.sh; do
+    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh; do
         name=${f##*/}
         [[ -s "$dir/$name" ]] && continue
         tmp=$(mktemp "$dir/.$name.XXXXXX") || die "could not create a temporary file in $dir"
@@ -768,8 +768,8 @@ upd_cleanup() {
     [[ -z "$upd_new" ]] || rm -f "$upd_new"
 }
 
-# cmd_update: replace codeo and its three scripts with the latest from the raw URL; a failed
-# download changes nothing. All four are downloaded into a fresh directory in the home directory,
+# cmd_update: replace codeo and its four scripts with the latest from the raw URL; a failed
+# download changes nothing. All five are downloaded into a fresh directory in the home directory,
 # each non-empty and starting with "#!"; only then are the scripts moved into place, and codeo itself
 # last, through a temporary file beside the installed codeo so the running copy is replaced atomically,
 # never truncated. Any failure removes what was made and changes nothing installed. Needs no script
@@ -787,7 +787,7 @@ cmd_update() {
     trap 'exit 143' TERM
     trap '' PIPE
     upd_tmp=$(mktemp -d "$dir/.update.XXXXXX") || die "could not create a temporary directory in $dir"
-    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-track.sh .devcontainer/codeo; do
+    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo; do
         name=${f##*/}
         echo "downloading $name" 2>/dev/null || true
         curl -fsSL -o "$upd_tmp/$name" "$base/$f" 2>/dev/null || die "could not download $base/$f; nothing changed"
@@ -804,25 +804,29 @@ cmd_update() {
     fi
     upd_new=$(mktemp "$self_dir/.codeo.XXXXXX") || die "could not write beside $self; nothing changed"
     cp "$upd_tmp/codeo" "$upd_new" || die "could not write beside $self; nothing changed"
-    chmod 755 "$upd_tmp/codeo-container.sh" "$upd_tmp/codeo-sandbox.sh" "$upd_tmp/codeo-track.sh" "$upd_new"
+    chmod 755 "$upd_tmp/codeo-container.sh" "$upd_tmp/codeo-sandbox.sh" "$upd_tmp/codeo-host.sh" "$upd_tmp/codeo-track.sh" "$upd_new"
     echo "installing codeo-container.sh" 2>/dev/null || true
     mv -f "$upd_tmp/codeo-container.sh" "$dir/codeo-container.sh" ||
         die "update failed part-way: nothing installed was changed; run codeo update again"
     echo "installed codeo-container.sh" 2>/dev/null || true
     echo "installing codeo-sandbox.sh" 2>/dev/null || true
     mv -f "$upd_tmp/codeo-sandbox.sh" "$dir/codeo-sandbox.sh" ||
-        die "update failed part-way: codeo-container.sh is new, codeo-sandbox.sh, codeo-track.sh and codeo are still old; run codeo update again to finish"
+        die "update failed part-way: codeo-container.sh is new, codeo-sandbox.sh, codeo-host.sh, codeo-track.sh and codeo are still old; run codeo update again to finish"
     echo "installed codeo-sandbox.sh" 2>/dev/null || true
+    echo "installing codeo-host.sh" 2>/dev/null || true
+    mv -f "$upd_tmp/codeo-host.sh" "$dir/codeo-host.sh" ||
+        die "update failed part-way: codeo-container.sh and codeo-sandbox.sh are new, codeo-host.sh, codeo-track.sh and codeo are still old; run codeo update again to finish"
+    echo "installed codeo-host.sh" 2>/dev/null || true
     echo "installing codeo-track.sh" 2>/dev/null || true
     mv -f "$upd_tmp/codeo-track.sh" "$dir/codeo-track.sh" ||
-        die "update failed part-way: codeo-container.sh and codeo-sandbox.sh are new, codeo-track.sh and codeo are still old; run codeo update again to finish"
+        die "update failed part-way: codeo-container.sh, codeo-sandbox.sh and codeo-host.sh are new, codeo-track.sh and codeo are still old; run codeo update again to finish"
     echo "installed codeo-track.sh" 2>/dev/null || true
     echo "installing codeo" 2>/dev/null || true
     mv -f "$upd_new" "$self" ||
-        die "update failed part-way: all three scripts are new, codeo is still old; run codeo update again to finish"
+        die "update failed part-way: all four scripts are new, codeo is still old; run codeo update again to finish"
     echo "installed codeo" 2>/dev/null || true
     upd_new=""
-    echo "updated codeo and its three scripts" 2>/dev/null || true
+    echo "updated codeo and its four scripts" 2>/dev/null || true
 }
 
 # keychain_check: on macOS, stop when the login keychain is locked, because claude and docker read it. Any
