@@ -332,6 +332,9 @@ grep -qF '`/codeo:setup --containers` writes `.devcontainer/scripts/role.sh`' <<
 # updating: the superpowers update says to restart.
 grep -qF restart <(section docs/updating.md "Updating superpowers") ||
     fail updating "docs/updating.md's Updating superpowers section does not say restart"
+sup=$(section "$readme" Updating | grep -F 'superpowers is left alone' || true)
+[[ $sup == *restart* ]] ||
+    fail updating "README.md's Updating superpowers sentence does not say restart"
 
 # skill-count: the page ledes say six.
 grep -q '^Six pipeline skills' docs/handoff.md ||
@@ -355,6 +358,8 @@ grep -qF 'live.sh` publishes the signal without `jq`' <<<"$home" ||
     fail home-checkout "docs/home-checkout.md does not say live.sh publishes the signal without jq"
 grep -qF 'asks about it even with no active row' <<<"$home" ||
     fail home-checkout "docs/home-checkout.md does not say the tracker asks about an existing container even with no active row"
+grep -qF 'on any exit other than 0 and 1' <<<"$home" ||
+    fail home-checkout "docs/home-checkout.md does not say on any exit other than 0 and 1"
 dc=.devcontainer/README.md
 grep -qxF '### The keychain over SSH on macOS' "$dc" ||
     fail host-command "$dc has no line \"### The keychain over SSH on macOS\""
