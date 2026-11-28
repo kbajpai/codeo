@@ -1,10 +1,10 @@
 # Skills
 
-This page describes each codeo skill: what it is for and when it triggers, what it reads and writes, where it hands off and what it refuses to do, and which extension points it registers. The sections follow the order a workflow meets the skills in, then the two that set a project up.
+This page describes each codeo skill: what it is for and when it triggers, what it reads and writes, where it hands off and what it refuses to do, and which extension points it registers. The sections follow the order a workflow meets the skills in, then the three that stand apart from the workflow: `setup`, `doctor` and `meta`.
 
 Six skills form the pipeline: `issue`, `init`, `plan`, `implement`, `qc` and `close`. They run in that order inside one workflow, and the workflow is bound to one issue by the lock (`.codeo/active`, written by `init` and released by `close`). Each skill hands the next one a dossier file, `.codeo/<N>/<skill>.md`, under the protocol in `docs/handoff.md`. `qc` can send a change back to `implement` or `plan`, and `close` can send review feedback or a conflict with the base branch back to `implement`. `issue` runs before an issue number or a branch exists, so it sits outside the lock.
 
-`triage` runs outside the lock too, between workflows: it collects the loose ends development left behind and routes anything worth filing through `issue`. `cleanup` also runs outside the lock, in the checkout the project's role check allows, and only prints: it proves which finished issues' dev containers can go and prints the commands that remove them. `setup` and `doctor` are not part of any workflow: `setup` creates the project's codeo state and `doctor` checks that the project is ready.
+`triage` runs outside the lock too, between workflows: it collects the loose ends development left behind and routes anything worth filing through `issue`. `cleanup` also runs outside the lock, in the checkout the project's role check allows, and only prints: it proves which finished issues' dev containers can go and prints the commands that remove them. `setup`, `doctor` and `meta` are not part of any workflow: `setup` creates the project's codeo state, `doctor` checks that the project is ready and `meta` shows the record of the host that created the container. `meta` and `doctor` are standalone and lock-free.
 
 ```mermaid
 flowchart LR
@@ -15,6 +15,8 @@ flowchart LR
     triage -. files loose ends through .-> issue
     close -. after a merge .-> triage
     close -. after a merge .-> cleanup
+    doctor
+    meta
 ```
 
 ## issue
@@ -319,6 +321,25 @@ The script runs eleven checks: config, schema, codename, gh-auth, gh-scopes, boa
 ### Hand-offs and non-goals
 
 - Hands off to nobody. The skill reports the script's output verbatim, then ends with the closing block and adds nothing else; if the script exits non-zero, it says so and stops.
+
+### Extension points
+
+None.
+
+## meta
+
+### Purpose and triggers
+
+Shows the record of the host that created this container or sandbox: the machine's name, user, OS, architecture, CPUs and memory, the container engine, and the LAN address and Wi-Fi network at creation. It runs `scripts/meta.sh` from anywhere and reports the output verbatim. It is standalone and lock-free, like `doctor`. It triggers on "which machine is this", "host info", "meta", "where is this container running".
+
+### Reads and writes
+
+- Reads the host record, `$HOME/.codeo-host` (or the path in `CODEO_HOST_RECORD`), as text; it never evals or sources it. Without a record it reads `/.dockerenv` and `/run/.containerenv` to word its one-line answer.
+- Writes nothing but its report.
+
+### Hand-offs and non-goals
+
+- Hands off to nobody. The skill reports the script's output verbatim, then ends with the closing block and adds nothing else. The record is a snapshot taken at creation; the skill never captures, rewrites or refreshes it, and never reads the public IP address or calls the network.
 
 ### Extension points
 

@@ -525,6 +525,7 @@ The default next goal of each skill:
 |---|---|
 | `setup` | a working install — `/codeo:doctor` |
 | `doctor` | everything green, or failures fixed — then `/codeo:issue` or `/codeo:init #<N>` |
+| `meta` | nothing further: the engineer carries on with whatever they were doing |
 | `issue` | the issue started — `/codeo:init #<N>` |
 | `init` | a reviewed plan — `/codeo:plan` |
 | `plan` | the plan built — `/codeo:implement` |
