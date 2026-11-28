@@ -9,7 +9,7 @@
 # a usage on stderr, exits 2 and runs nothing. Add a command by writing a cmd_<name> function and
 # listing its name in the case in main.
 set -euo pipefail
-CODEO_VERSION=1.0.11
+CODEO_VERSION=1.0.12
 
 # die <message> [code]: print "codeo: <message>" on stderr and exit with code (default 1).
 die() {
