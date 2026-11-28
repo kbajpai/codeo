@@ -81,6 +81,17 @@ Calls the draft will make unless you say otherwise; none changes the scope, so n
   By its issue text #220 will change tests that pipe into `grep -q` under `pipefail`, and may reach
   `tests/readme.test.sh`. `overlap.sh` is run on the committed footprint at the hand-off.
 
+
+
+### Footprint
+
+```
+files:      README.md, docs/home-checkout.md, tests/readme.test.sh, tests/install.test.sh, tests/fixtures/pipefail-safe/**, changelog.d/193.md, docs/plans/2026-11-28-close-179-182-qc-leftovers-193.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
