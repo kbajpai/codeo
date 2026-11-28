@@ -259,3 +259,5 @@
 | `qc:207:F12-F16-F17-F19-F20-F21` | #207 close, init and inventory-pin leftovers (F20 init vs init-12, F21 `codeo go` drops holds/waits, F12 wording, F19 pin conflict, minors) | filed #226 | 2026-11-28 |
 | `qc:217:F13-F20` | #217 `codeo go`/`done`/`update` leftovers (F13 "already the newest", F14-F18 inexact docs and board-before-checks, F19-F20 nits) | filed #226 | 2026-11-28 |
 | `issue:226` | Close the #207 and #217 QC leftovers; filed this run, board Status Backlog | backlog | 2026-11-28 |
+| `qc:223:F2-F27` | #223 `/codeo:meta` and host-capture leftovers (F18/F20 untrue lines, F2-F27 unusual-host facts, doc and test gaps, unrun real-Mac check) | filed #227 | 2026-11-28 |
+| `issue:227` | Close the #223 QC leftovers; filed this run, board Status Backlog | backlog | 2026-11-28 |
