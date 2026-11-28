@@ -29,7 +29,7 @@
 #   adopting-guard-ships  the Adopting the guard section no longer says role.sh "is not shipped" and says
 #                    `/codeo:setup --containers` writes it
 #   doctor-skips     each check scripts/doctor.sh reports as "skipped: config is unusable" is named in the sentence that
-#                    says the config is unusable, in Setting a project up and in the config. troubleshooting entry
+#                    says the config is unusable, in Setting a project up and in the `config.` troubleshooting entry
 #   updating         docs/updating.md's Updating superpowers section says restart
 #   skill-count      docs/handoff.md has a line starting "Six pipeline skills" (and none "Seven"), docs/skills.md one starting "Six skills form the pipeline"
 #   home-checkout    docs/home-checkout.md says what a missing jq and an existing container do
