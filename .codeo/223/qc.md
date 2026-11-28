@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, finished: back to `/codeo:plan`. The build passes, the whole `shell` suite passes and five of six criteria are met. One blocking finding (F1) is the plan's: Task 7 had the start script write a "VS Code" placeholder record in cmd mode too, so a container a launcher started, with an old or failed capture, keeps a false record for life. Nothing is open as a question.
+Round 2, finished: back to `/codeo:plan`. The build passes, the whole `shell` suite passes and all six criteria are met on the common routes, but three blocking findings remain, each the plan's: a sandbox whose start script is re-run by hand gets a permanent false "VS Code" record (F10), the LAN IP can be the Docker bridge address (F11), and the macOS Wi-Fi probe assumes `en0` and can record "en0 is not a Wi-Fi interface." as the network name (F12). Nothing is open as a question.
 
 ## Questions
 
@@ -62,6 +62,48 @@ Reviewer: opus (`models.reviewer`), description `QC review: …`, handed the acc
 
 **Verdict: back to `/codeo:plan`.**
 
+
+### Round 2 — 2026-11-28
+
+**Commands run, real output.**
+- `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main` (exit 0); `overlap.sh 223` → nothing; `overlap.sh --outside 223` → nothing (the round-2 footprint covers the branch, including `tests/cmd-mode.test.sh` and `.devcontainer/scripts/role.sh`).
+- `git diff origin/main...HEAD --stat` → 34 files changed, 2774 insertions(+), 50 deletions(-). `scope.sh origin/main HEAD` → `suite.shell=true` (exit 0); no `deploy=` line, no environment.
+- Build: the `shell` suite's build is `true` → exit 0 (`build rc=0`).
+- Test: `bash tests/run.sh`, run whole → `all cases passed`, `suite rc=0`, real 1m09s. `bash scripts/containers.sh --check` → clean; `cmp` of `.devcontainer/codeo-host.sh` and its template → identical.
+- Run by hand at head `b68659e`: a real `codeo-host.sh capture` (`PATH=/usr/bin:/bin`) → exit 0, `lan_ip=172.17.0.3`, `wifi=unknown: neither iwgetid nor nmcli is available`, and `meta.sh` of it printed every labelled line plus the snapshot note (exit 0). A stub host whose only addresses are public (`hostname -I` → `203.0.113.9 2001:db8::1`, `ip route get` → `src 203.0.113.9`) → `lan_ip=unknown: the host's address is public, so it is not recorded`, and neither address appears anywhere in the record (0 matches). `meta.sh` in a sandbox with no record (marker present, no container markers) → `No host record: this sandbox was created without a record. Run codeo issue <N> --sandbox on the host to write one.`
+
+**Criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A container started by the `codeo` host command has the record, and `/codeo:meta` prints each captured fact and the capture time | met | `tests/host-launch.test.sh` `home_creation_writes_the_record_once`, `running_container_without_record_gets_a_late_one`, `t_rebuilt_container_gets_a_normal_record`; `tests/meta.test.sh` `real_capture_round_trips_through_the_display`; the round-trip above. The real macOS commands are not run here |
+| A container started by the VS Code dev container and an sbx sandbox do the same, or `/codeo:meta` says which facts are unknown there and why | met — except F10: a sandbox whose start script is re-run by hand with no record gets the false VS Code record | `tests/devcontainer.test.sh` `start_writes_a_dev_container_record_when_none_exists`, `cmd_mode_without_a_record_writes_none`; `tests/host-launch.test.sh` `sandbox_creation_writes_the_record` |
+| The output states that the record is a snapshot from creation and names the facts most likely to be stale | met | `scripts/meta.sh:73`, quoted in the round-trip; `tests/meta.test.sh` `snapshot_note_names_lan_ip_and_wifi_as_stale` |
+| The public IP address does not appear in the record | met | `tests/host.test.sh` `public_address_is_not_recorded`, `no_network_lookup_is_ever_run`; the public-only stub run above |
+| `/codeo:meta` works in `home` with no issue and no lock | met | `tests/meta.test.sh` `works_in_an_empty_directory_with_no_repo`; `skills/meta/SKILL.md` has no role guard and no lock step |
+| Tests cover the capture and the display, including a fact the host cannot supply | met | `tests/host.test.sh` `a_fact_the_host_cannot_supply_is_unknown_with_a_reason`, `empty_path_gives_unknown_everywhere_and_exits_0`; `tests/meta.test.sh` `unknown_fact_prints_its_reason` |
+
+**Documentation.** `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `docs/skills.md`, `docs/handoff.md`, `docs/container-templates.md` and `changelog.d/223.md` were read against the code: the private-address rule, the cmd-mode record, the late-record commands (container: `codeo home`, `codeo shell`; sandbox: `codeo issue <N> --sandbox`), the unguarded-skills lists and the Mermaid sequence match it. One page is incomplete: `docs/skills.md`'s `meta` section does not list the sandbox marker `~/.codeo-sandbox`, which `meta.sh` reads (F17).
+
+**Round 1's findings, recapped.** F1 (blocking in round 1) — fixed by 916c99e. F2 — fixed by 43e3c0e (a public address is never recorded). F3 — fixed by 3aecd5c. F4 — fixed by 982d30f. F5 — fixed by cf1f86b. F6 and F8 — fixed by 85bef51. F7 — left alone on purpose (the memory rounding differs, harmless). F9 — the footprint now covers every changed path; `scripts/containers.sh:13`'s header comment is untouched.
+
+**New findings** (the Opus reviewer's, each checked against the code by me).
+- **F10 — blocking — `/codeo:plan`'s.** `.devcontainer/scripts/devcontainer-start.sh:285` writes the `source=dev-container` record whenever `CODEO_CMD_MODE` is unset and there is no record. A container a launcher started inherits `CODEO_CMD_MODE` from `docker run -e`, but a sandbox gets it only on the one `sbx exec` in `run_start` (`.sbx/codeo-sandbox.sh:265`). The project's own init overlay tells the engineer to re-run `bash .devcontainer/scripts/devcontainer-start.sh` inside the issue environment (`.codeo/overlays/init.md:41`), so in a sandbox with no record — every sandbox that predates this change, or one whose write failed — that re-run writes a permanent false "VS Code" record, `ensure_record`'s `test -s` never replaces it, and `/codeo:meta` says "Created by: a VS Code dev container" for a sandbox; `meta.sh` and both READMEs name `codeo issue <N> --sandbox` as the fix and it cannot be. Root cause (Phase 1): round 2's plan gated the placeholder on `CODEO_CMD_MODE` alone, an assumption true for the launcher's own start and false for a re-run; the code does what the plan says and the plan was wrong. Signals that separate a real VS Code start already exist: `REMOTE_CONTAINERS=true` (what `session-title.sh` reads) and the absent sandbox marker (`mark` at `devcontainer-start.sh:196`).
+- **F11 — blocking — `/codeo:plan`'s.** On Linux `fact_lan` collects every `hostname -I` address and then the `ip route get` source, and the first private one wins, so a Docker host's `docker0` address (172.17.0.1) is recorded as the host's LAN IP when it is listed first or when the real address is public — the reviewer ran stubs `hostname -I` → `203.0.113.5 172.17.0.1`, `src 203.0.113.5` and got `lan_ip=172.17.0.1`, where the rule says `unknown: the host's address is public, so it is not recorded`. An offline Linux laptop with only `docker0` records it too. The README sentence "the first private address of the host's own network interface" is then untrue. Cause: round 2's plan fixed the candidate order as `hostname -I` first.
+- **F12 — blocking — `/codeo:plan`'s.** `fact_wifi` assumes the Wi-Fi device is `en0` and records any other `networksetup -getairportnetwork en0` output as the network name (`*) val=${val#Current Wi-Fi Network: }`): on a Mac whose `en0` is Ethernet (Mac mini, Mac Studio) the answer `en0 is not a Wi-Fi interface.` becomes the "Wi-Fi name", a false fact; and the reviewer, with medium confidence, expects macOS 14.4 and later to answer "You are not associated" even while connected, which would make `unknown: not connected to Wi-Fi` false (round 2's own wording; I could not check it here).
+- **F13 — non-blocking.** `codeo home` or `codeo shell` on a container VS Code created that has no record yet writes `source=host-command`, so `/codeo:meta` says "Created by: the codeo host command" beside the "captured after creation" line; once a VS Code placeholder exists no later `codeo home` upgrades it.
+- **F14 — non-blocking.** A late sandbox record has `image=sbx claude image`, a stand-in presented as a fact (`.sbx/codeo-sandbox.sh:211`); `unknown: the pin is not read for an existing sandbox` would be true.
+- **F15 — non-blocking.** `scripts/meta.sh:21-22` says a container "was created before codeo recorded its host", wrong when `codeo-host.sh` was absent or the capture failed, and the `codeo shell <N>` advice does not apply to a VS Code container whose placeholder write failed.
+- **F16 — non-blocking.** Smaller probe gaps: `engine` is a bare version on a Linux engine (`Platform.Name` is empty there); `nmcli -t` escapes `:` in SSIDs; a Mac on a USB or Thunderbolt Ethernet port (`en5` and up) gets `lan_ip=unknown: ipconfig printed nothing`.
+- **F17 — non-blocking — `/codeo:implement`'s.** `docs/skills.md`'s `meta` "Reads and writes" omits the sandbox marker.
+- Deferred minors from the round-2 implement dossier stand (non-blocking): `::ffff:`-mapped and leading-zero octets, the `iwgetid`-and-`nmcli`-both-silent reason, test-pin and stub-breadth gaps.
+- Nothing was filed with `/codeo:issue`.
+
+**Routing.** F10, F11 and F12 are blocking, and each is the plan's: round 2's plan fixed the gate, the candidate order and the interface probe, and the code does what it said. The plan round should (a) write the VS Code placeholder only on a real VS Code start (`REMOTE_CONTAINERS` set, or no sandbox marker, in addition to `CODEO_CMD_MODE` unset), with a test that re-runs the start script in a sandbox; (b) put the `ip route get` source first, treat a public routed address as the answer rather than falling through, and skip the Docker bridge (`docker0`, `br-*`, 172.17.0.0/16) addresses; (c) find the Wi-Fi device with `networksetup -listallhardwareports`, treat `is not a Wi-Fi interface` as a miss, and word the "not associated" reason without asserting the host is offline unless the engineer can confirm macOS's behaviour. F13-F17 can ride the same round; two of them (F15, F17) have no plan question behind them.
+
+**Verdict: back to `/codeo:plan`.**
+
 ## Log
 
 - 2026-11-28 — qc round 1: build and suite clear, one blocking finding (F1), routed to /codeo:plan · cost: 4m · opus-5-5 392k in + 2.8M cached / 17k out · sonnet-5-5 30k in + 972k cached / 2k out
+- 2026-11-28 — qc round 2: build and suite clear, three blocking findings (F10-F12), routed to /codeo:plan · cost: 6m · opus-5-5 539k in + 3.2M cached / 25k out · sonnet-5-5 27k in + 1.4M cached / 1k out
