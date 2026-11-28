@@ -41,6 +41,8 @@ script_dir=${BASH_SOURCE[0]%/*}
 [[ "$script_dir" != "${BASH_SOURCE[0]}" ]] || script_dir=.
 tracker=${CODEO_TRACK:-$script_dir/codeo-track.sh}
 track_noted=0
+hoster=${CODEO_HOST:-$script_dir/codeo-host.sh}
+created_now=0
 
 # track_present: succeed when the tracker exists; otherwise say so once per run and fail.
 track_present() {
@@ -103,6 +105,7 @@ ensure_container() {
             track mark "$n" container "$name" removed
         fi
     fi
+    created_now=0
     case "$state" in
         running) return 0 ;;
         stopped)
@@ -119,6 +122,7 @@ ensure_container() {
         -v "$name:/workspaces" -v codeo-gh:/home/dev/.config/gh -v codeo-git:/home/dev/.config/git \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
         -e CODEO_CMD_MODE=1 "codeo-dev:$name" sleep infinity
+    created_now=1
     docker exec -u root "$name" chown dev:dev /workspaces
     if [[ "$tracked" == 1 ]]; then
         if [[ "$built" == 1 ]]; then track add "$n" image "codeo-dev:$name"; fi
@@ -170,10 +174,31 @@ run_start() {
     docker "$@"
 }
 
+# ensure_record <name> <image> <created:0|1>: write the host record into the container's home unless it holds
+# one (never rewritten). The record travels on stdin. Any failure prints one note line and returns 0.
+ensure_record() {
+    local name=$1 image=$2 created=$3 record rec_late=''
+    docker exec "$name" bash -c 'test -s "$HOME/.codeo-host"' >/dev/null 2>&1 && return 0
+    if [[ ! -f "$hoster" ]]; then
+        echo 'codeo-container: note: codeo-host.sh is not beside this script, so no host record was written (codeo update fetches it)' >&2
+        return 0
+    fi
+    if [[ "$created" != 1 ]]; then rec_late=--late; fi
+    if ! record=$("$BASH" "$hoster" capture --name "$name" --image "$image" --source host-command ${rec_late:+"$rec_late"} 2>/dev/null) || [[ -z "$record" ]]; then
+        echo 'codeo-container: note: the host record could not be captured, so none was written' >&2
+        return 0
+    fi
+    if ! printf '%s\n' "$record" | docker exec -i "$name" bash -c 'umask 077; cat > "$HOME/.codeo-host"' >/dev/null 2>&1; then
+        echo 'codeo-container: note: the host record could not be written into the container' >&2
+    fi
+    return 0
+}
+
 # bring_up <name> <ref> <rebuild:0|1> <fresh_only:0|1> [yes:0|1]: the whole route for one container, shared by home
 # and issue (fresh_only is 1 for issue: it refuses an existing container and a clone on another branch).
 bring_up() {
     ensure_container "$1" "$2" "$3" "$4" "${5:-0}"
+    ensure_record "$1" "codeo-dev:$1" "$created_now"
     ensure_clone "$1" "$2" "$4"
     run_start "$1"
 }
@@ -245,6 +270,7 @@ cmd_shell() {
         missing) die "no container $name: create it with '$create'" ;;
         stopped) docker start "$name" ;;
     esac
+    ensure_record "$name" "codeo-dev:$name" 0
     if [ -t 1 ]; then printf '\033]0;%s\007' "$title"; fi
     flags=-i
     if [ -t 0 ] && [ -t 1 ]; then flags=-it; fi

@@ -47,6 +47,8 @@ cm_setup() {
     cat >"$cm_dir/bin/docker" <<'STUB'
 #!/bin/bash
 d=${0%/bin/docker}
+# The host record check (see host-launch.test.sh) is not part of what these cases count: a record is present.
+case "$*" in *"test -s"*) exit 0 ;; esac
 echo "$*" >>"$d/calls"
 echo "$*" >>"$d/all"
 state=$(<"$d/state")
