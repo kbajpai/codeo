@@ -105,6 +105,25 @@ Proceed and coordinate. (engineer, in the conversation: "go with your picks", 20
 
 ## Notes
 
+
+## Outcome
+
+**Plan:** `docs/plans/2026-11-28-test-determinism-220.md` (unstaged until the engineer commits it). Shape: an executable plan under `docs/plans/`, nine tasks; no reference doc, since nothing outlives the plan except the rule, which `CONTRIBUTING.md` carries.
+
+**Decisions** (Q1-Q6, answered "go with your picks", 2026-11-28):
+- Q1 — `grep -q` everywhere (41 lines, 9 files), `head`/`grep -m` only where the producer can write more than one 4 KB chunk and the status is tested; Task 5 audits them and expects none.
+- Q2 — a new `tests/pipefail-safe.test.sh` for the whole suite, with an allowlist that makes the per-file tasks independent; it duplicates part of #193's function on purpose.
+- Q3 — fix the `live.test.sh` helper's shared date counter and make the assertion print its diagnostics; a diagnostic draft pull request only if `tests` fails on it again. The cause is recorded as most probable, not reproduced.
+- Q4 — acceptance: 20 runs pinned to 4 CPUs with 8 workers, in this container, as an ad-hoc loop.
+- Q5, Q6 — proceed and coordinate with #227 and #193.
+- `tests/sandbox.test.sh` isolates itself from the global, system and XDG git config (the plan's call).
+
+**Rejected:** a guard that waits for #193; fixing `head`/`grep -m` wholesale; diagnosing on CI first.
+
+**Documentation:** `CONTRIBUTING.md` (`## Tests`) and `changelog.d/220.md`. No wiki module.
+
+**Intake questions resolved:** none; init left none open.
+
 ### Footprint
 
 ```
@@ -114,10 +133,7 @@ exclusive:  skill:close, skill:init
 sequenced:  beside #227 — tests/cmd-mode.test.sh, tests/devcontainer.test.sh (Q5); beside #193 — tests/install.test.sh (Q6)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-28 — Q1-Q6 raised · cost: 13m · fable-5-2 104k in + 1.8M cached / 27k out
+- 2026-11-28 — planned: docs/plans/2026-11-28-test-determinism-220.md · cost: 47m · sonnet-5-5 146k in + 1.8M cached / 33k out
