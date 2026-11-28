@@ -230,7 +230,7 @@
 | `issue:195` | Identify the acting user strictly and verify ownership; board Status `Backlog` → `Ready` on the engineer's say-so | ready | 2026-11-27 |
 | `issue:196` | multi-user audit issue #196; board Status Backlog | backlog | 2026-11-27 |
 | `issue:197` | multi-user audit issue #197; board Status Backlog | backlog | 2026-11-27 |
-| `issue:198` | multi-user audit issue #198; board Status Backlog | backlog | 2026-11-27 |
+| `issue:198` | Stop run files, intake drafts, the triage ledger and the archive colliding between engineers; board Status Backlog → Ready, chosen as the one backlog issue touching no file #193, #220 or #227 works on (`scripts/intake.sh` and its tests) | ready | 2026-11-28 |
 | `issue:199` | multi-user audit issue #199; board Status Backlog | backlog | 2026-11-27 |
 | `issue:200` | multi-user audit issue #200; board Status Backlog | backlog | 2026-11-27 |
 | `issue:201` | multi-user audit issue #201; board Status Backlog | backlog | 2026-11-27 |
