@@ -687,7 +687,7 @@ start_writes_a_dev_container_record_when_none_exists() {
     [[ $(head -n 1 "$rec") == '# codeo host record:'* ]] || fail "the first line is not the record comment: $(head -n 1 "$rec")"
     grep -Eq '^captured=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' "$rec" || fail "captured is not a UTC time: $(cat "$rec")"
     grep -qxF 'source=dev-container' "$rec" || fail "source is not dev-container"
-    grep -qxF 'container=codeo-home' "$rec" || fail "container is not the folder name"
+    grep -qxF 'container=unknown: not known inside the container (clone folder codeo-home)' "$rec" || fail "container is not unknown with the clone folder: $(grep '^container=' "$rec")"
     grep -qxF 'image=unknown: not known inside the container' "$rec" || fail "image line is wrong"
     ! grep -q '^after_creation' "$rec" || fail "after_creation was written"
     for key in host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
@@ -703,6 +703,20 @@ start_writes_a_dev_container_record_when_none_exists() {
     out=$(bash "$repo/scripts/meta.sh" "$rec")
     grep -qF 'Created by: a VS Code dev container' <<<"$out" || fail "meta.sh does not show the VS Code creator: $out"
     grep -qF "$dc_reason" <<<"$out" || fail "meta.sh does not show the unknown reason: $out"
+}
+
+placeholder_container_is_not_presented_as_a_name() {
+    local rec out want
+    ds_setup vsname || return 0
+    ds_identity
+    rec="$ds_dir/home/.codeo-host"
+    ds_run
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    [[ -f $rec ]] || { fail "no record at $rec"; return 0; }
+    want='unknown: not known inside the container (clone folder codeo-home)'
+    grep -qxF "container=$want" "$rec" || fail "container line is wrong: $(grep '^container=' "$rec")"
+    out=$(bash "$repo/scripts/meta.sh" "$rec")
+    grep -qxF "Container: $want" <<<"$out" || fail "meta.sh does not print the unknown container: $out"
 }
 
 sandbox_rerun_without_cmd_mode_writes_no_placeholder() {
@@ -2928,6 +2942,7 @@ cases=(
     start_unreadable_lock_file_is_one_todo
     start_nonempty_lock_file_is_left_alone
     start_writes_a_dev_container_record_when_none_exists
+    placeholder_container_is_not_presented_as_a_name
     sandbox_rerun_without_cmd_mode_writes_no_placeholder
     start_keeps_a_record_a_launcher_wrote
     cmd_mode_without_a_record_writes_none
