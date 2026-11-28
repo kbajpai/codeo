@@ -15,9 +15,6 @@ self=$(basename "${BASH_SOURCE[0]}")
 
 # Test files not yet fixed. Each fixing task deletes its entries.
 pending=(
-    close-skill.test.sh
-    role-guard.test.sh
-    init-skill.test.sh
     codeo-command.test.sh
     example.test.sh
     install.test.sh

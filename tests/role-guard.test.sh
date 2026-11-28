@@ -23,7 +23,7 @@ check_guarded() {
     n=$(grep -oF "<!-- point: $skill/role-guard -->" "$file" | wc -l)
     [[ "$n" -eq 1 ]] || printf 'FAIL %s: the point marker appears %s times, expected once\n' "$skill" "$n"
     if ! grep -qE "<!-- rule: $skill-[0-9]+ -->" "$file" ||
-        ! grep -A3 -E '<!-- rule: '"$skill"'-[0-9]+ -->' "$file" | grep -q 'The engineer.s words do not lift it'; then
+        ! grep -q 'The engineer.s words do not lift it' <(grep -A3 -E '<!-- rule: '"$skill"'-[0-9]+ -->' "$file"); then
         printf 'FAIL %s: no rule marker whose paragraph says there is no override\n' "$skill"
     fi
     grep -q "overlay.sh\" $skill role-guard" "$file" ||
