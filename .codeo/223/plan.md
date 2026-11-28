@@ -94,6 +94,15 @@ Accepted the recommendation: record only a private address, otherwise `unknown: 
 7. `docker version --format {{.Server.Platform.Name}}/{{.Server.Version}}`
 
 
+### Footprint
+
+```
+files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/scripts/role.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, .sbx/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.sbx/codeo-sandbox.sh, scripts/meta.sh, skills/meta/**, tests/host.test.sh, tests/meta.test.sh, tests/meta-skill.test.sh, tests/host-launch.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, tests/role-guard.test.sh, tests/cmd-mode.test.sh, docs/skills.md, docs/handoff.md, docs/container-templates.md, docs/plans/2026-11-28-record-host-meta-223.md, docs/plans/2026-11-28-record-host-meta-223-round-2.md, docs/plans/2026-11-28-record-host-meta-223-round-3.md, README.md, changelog.d/223.md
+wiki:       none
+exclusive:  skill:meta
+sequenced:  none
+```
+
 ## Outcome
 
 Plan: `docs/plans/2026-11-28-record-host-meta-223.md` (9 tasks), left unstaged for the engineer to commit. Shape: an executable plan under `docs/plans/`; no reference doc, since no architectural choice outlives the work.
@@ -119,15 +128,6 @@ Plan: `docs/plans/2026-11-28-record-host-meta-223-round-2.md` (7 tasks), unstage
 **Documentation the plan changes:** `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `changelog.d/223.md`. No wiki module.
 **Intake question resolved:** none new.
 **Lock held:** `skill:meta` (still this issue's).
-
-### Footprint
-
-```
-files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/scripts/role.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, .sbx/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.sbx/codeo-sandbox.sh, scripts/meta.sh, skills/meta/**, tests/host.test.sh, tests/meta.test.sh, tests/meta-skill.test.sh, tests/host-launch.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, tests/role-guard.test.sh, tests/cmd-mode.test.sh, docs/skills.md, docs/handoff.md, docs/container-templates.md, docs/plans/2026-11-28-record-host-meta-223.md, docs/plans/2026-11-28-record-host-meta-223-round-2.md, README.md, changelog.d/223.md
-wiki:       none
-exclusive:  skill:meta
-sequenced:  none
-```
 
 ## Log
 
