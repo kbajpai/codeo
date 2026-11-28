@@ -502,7 +502,7 @@ ds_run() {
     ds_rc=0
     env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u CODEO_ROOT -u CODEO_CMD_MODE -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL \
         ${DS_CODEO_ROOT:+CODEO_ROOT="$DS_CODEO_ROOT"} \
-        ${DS_SET:+"$DS_SET"} ${DS_CMD_MODE:+CODEO_CMD_MODE=1} \
+        CODEO_SANDBOX_MARK="$ds_dir/no-such-mark" ${DS_SET:+"$DS_SET"} ${DS_CMD_MODE:+CODEO_CMD_MODE=1} \
         ${DS_AUTHOR_NAME:+GIT_AUTHOR_NAME="$DS_AUTHOR_NAME"} ${DS_AUTHOR_EMAIL:+GIT_AUTHOR_EMAIL="$DS_AUTHOR_EMAIL"} \
         CODEO_GITCONFIG_WAIT="${DS_GITCONFIG_WAIT:-0}" \
         PATH="$ds_dir/bin:$PATH" HOME="$ds_dir/home" CLAUDE_CONFIG_DIR="$ds_dir/claude" GIT_CONFIG_GLOBAL="${DS_GITCONFIG:-$ds_dir/gitconfig}" GIT_CONFIG_NOSYSTEM=1 \
@@ -703,6 +703,18 @@ start_writes_a_dev_container_record_when_none_exists() {
     out=$(bash "$repo/scripts/meta.sh" "$rec")
     grep -qF 'Created by: a VS Code dev container' <<<"$out" || fail "meta.sh does not show the VS Code creator: $out"
     grep -qF "$dc_reason" <<<"$out" || fail "meta.sh does not show the unknown reason: $out"
+}
+
+sandbox_rerun_without_cmd_mode_writes_no_placeholder() {
+    local rec n
+    ds_setup sbxrerun || return 0
+    ds_identity
+    rec="$ds_dir/home/.codeo-host"
+    : > "$ds_dir/sandbox-mark"
+    DS_SET="CODEO_SANDBOX_MARK=$ds_dir/sandbox-mark" ds_run
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    [[ ! -e $rec ]] || fail "a placeholder record was written in a sandbox: $(cat "$rec")"
+    n=$(ds_todos 'host record'); ((n == 0)) || fail "wanted no host record TODO, got $n: $ds_err"
 }
 
 start_keeps_a_record_a_launcher_wrote() {
@@ -2916,6 +2928,7 @@ cases=(
     start_unreadable_lock_file_is_one_todo
     start_nonempty_lock_file_is_left_alone
     start_writes_a_dev_container_record_when_none_exists
+    sandbox_rerun_without_cmd_mode_writes_no_placeholder
     start_keeps_a_record_a_launcher_wrote
     cmd_mode_without_a_record_writes_none
     cmd_mode_keeps_a_launcher_record

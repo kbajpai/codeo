@@ -279,10 +279,12 @@ fi
 
 # 3b'. Host record: a record already there (a launcher wrote it before this script ran) is never touched. Both launchers set
 # CODEO_CMD_MODE and VS Code never does, so with it set a missing record is the launcher's to write, late, on the next run:
-# no placeholder then. Otherwise VS Code started this container and nothing of codeo's ran on the host, so write the record codeo-host.sh would, with every host
+# no placeholder then. A sandbox's later shells do not carry CODEO_CMD_MODE (only the one launcher exec does), so a hand re-run there
+# looks like a VS Code start: the sandbox marker is what tells a sandbox from a VS Code container, and with it present write nothing.
+# Otherwise VS Code started this container and nothing of codeo's ran on the host, so write the record codeo-host.sh would, with every host
 # fact unknown. It goes through a temp file beside the record, then mv; a failure is one TODO and never changes the exit status.
 host_record=${CODEO_HOST_RECORD:-$HOME/.codeo-host}
-if [[ -z ${CODEO_CMD_MODE:-} && ! -e $host_record ]]; then
+if [[ -z ${CODEO_CMD_MODE:-} && ! -e $mark && ! -e $host_record ]]; then
     host_why="unknown: VS Code started this container, and nothing of codeo's ran on the host"
     host_now=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) || host_now=
     [[ -n $host_now ]] || host_now='unknown: date not available'
