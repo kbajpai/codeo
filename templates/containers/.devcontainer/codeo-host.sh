@@ -135,21 +135,52 @@ fact_engine() {
     emit engine
 }
 
+# is_private <addr>: succeeds for a private address (IPv4 10/8, 172.16/12, 192.168/16, 100.64/10,
+# 169.254/16; IPv6 fc00::/7, fe80::/10), fails for a public, loopback or non-address value.
+# A zone (%eth0) or prefix length (/64) suffix is ignored.
+is_private() {
+    local a=${1%%%*} o1 o2 o3 o4
+    a=${a%%/*}
+    if [[ $a =~ ^([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})\.([0-9]{1,3})$ ]]; then
+        o1=$((10#${BASH_REMATCH[1]})); o2=$((10#${BASH_REMATCH[2]}))
+        o3=$((10#${BASH_REMATCH[3]})); o4=$((10#${BASH_REMATCH[4]}))
+        ((o1 <= 255 && o2 <= 255 && o3 <= 255 && o4 <= 255)) || return 1
+        ((o1 == 10)) && return 0
+        ((o1 == 172 && o2 >= 16 && o2 <= 31)) && return 0
+        ((o1 == 192 && o2 == 168)) && return 0
+        ((o1 == 100 && o2 >= 64 && o2 <= 127)) && return 0
+        ((o1 == 169 && o2 == 254)) && return 0
+        return 1
+    fi
+    [[ $a == *:* && $a != *[!0-9a-fA-F:]* ]] || return 1
+    case $a in
+        [fF][cCdD][0-9a-fA-F][0-9a-fA-F]:*) return 0 ;;
+        [fF][eE][89abAB][0-9a-fA-F]:*) return 0 ;;
+    esac
+    return 1
+}
+
 fact_lan() {
-    local out w prev line
+    local out w prev c cands=
     if is_macos; then
-        probe ipconfig getifaddr en0 || probe ipconfig getifaddr en1
+        if probe ipconfig getifaddr en0; then cands=$val; fi
+        if probe ipconfig getifaddr en1; then cands="$cands $val"; fi
     else
-        if probe hostname -I; then val=${val%% *}; fi
-        if [[ -z $val ]] && command -v ip >/dev/null 2>&1; then
+        if probe hostname -I; then cands=$val; fi
+        if command -v ip >/dev/null 2>&1; then
             out=$(ip route get 1.1.1.1 2>/dev/null) || out=
             prev=
             for w in $out; do
-                if [[ $prev == src ]]; then val=$w; break; fi
+                if [[ $prev == src ]]; then cands="$cands $w"; break; fi
                 prev=$w
             done
         fi
     fi
+    val=
+    for c in $cands; do
+        if is_private "$c"; then val=$c; break; fi
+    done
+    if [[ -z $val && -n $cands ]]; then miss="unknown: the host's address is public, so it is not recorded"; fi
     emit lan_ip
 }
 

@@ -255,7 +255,63 @@ t_file_is_executable_and_matches_template() {
     cmp -s "$script" "$repo/templates/containers/.devcontainer/codeo-host.sh" || fail "template differs"
 }
 
+t_private_address_is_recorded() {
+    current=private_address_is_recorded
+    local a
+    for a in 10.1.2.3 172.16.0.1 172.31.255.254 192.168.1.20 100.64.0.1 100.127.255.255 169.254.1.1 fd12:3456::1 fe80::1; do
+        hs_setup priv linux
+        hs_out hostname_I "$a"
+        hs_capture
+        want "lan_ip=$a"
+    done
+}
+
+t_public_address_is_not_recorded() {
+    current=public_address_is_not_recorded
+    local a
+    for a in 203.0.113.9 8.8.8.8 172.15.0.1 172.32.0.1 100.63.255.255 100.128.0.1 2001:db8::1 ::1; do
+        hs_setup pub linux
+        hs_out hostname_I "$a"
+        hs_capture
+        want "lan_ip=unknown: the host's address is public, so it is not recorded"
+        ! grep -qF -- "$a" <<<"$hs_out_text" || fail "$a appears in the record"
+    done
+    hs_setup pubip linux
+    hs_none hostname
+    hs_stub ip
+    hs_out ip "1.1.1.1 via 10.0.0.1 dev eth0 src 8.8.4.4 uid 0"
+    hs_capture
+    want "lan_ip=unknown: the host's address is public, so it is not recorded"
+    ! grep -qF 8.8.4.4 <<<"$hs_out_text" || fail "route src appears in the record"
+}
+
+t_private_wins_over_a_public_first_address() {
+    current=private_wins_over_a_public_first_address
+    hs_setup pwin linux
+    hs_out hostname_I "203.0.113.9 192.168.1.20"
+    hs_capture
+    want 'lan_ip=192.168.1.20'
+    ! grep -qF 203.0.113.9 <<<"$hs_out_text" || fail "public address in record"
+}
+
+t_macos_private_en1_wins_over_public_en0() {
+    current=macos_private_en1_wins_over_public_en0
+    hs_setup mpub macos
+    hs_out ipconfig_en0 203.0.113.9
+    hs_out ipconfig_en1 10.2.3.4
+    hs_capture
+    want 'lan_ip=10.2.3.4'
+    hs_setup mpub2 macos
+    hs_out ipconfig_en0 203.0.113.9
+    hs_capture
+    want "lan_ip=unknown: the host's address is public, so it is not recorded"
+}
+
 cases=(
+    t_private_address_is_recorded
+    t_public_address_is_not_recorded
+    t_private_wins_over_a_public_first_address
+    t_macos_private_en1_wins_over_public_en0
     t_macos_record_has_every_key_in_order
     t_linux_record_reads_os_release_and_meminfo
     t_late_capture_adds_after_creation_yes
