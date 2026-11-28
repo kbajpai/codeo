@@ -233,6 +233,8 @@ Then commit `.codeo/` and `docs/plans/`; the config is shared by everyone who wo
 
 The home role runs `/codeo:issue`, `/codeo:init`, `/codeo:triage` and `/codeo:cleanup` in a clone named `<codename>-home`. A project with its own role guard refuses a skill outside its checkout, and the plugin's edit guard refuses project edits in a home checkout (see [The edit guard](docs/home-checkout.md#the-edit-guard)). The project needs a GitHub repository whose `origin` remote points at it; a project board is optional.
 
+On the host, `codeo go <N>` and `codeo done <N>` run from the home clone: `CODEO_HOME_CLONE`, else the current directory when its role is `home`; anywhere else they stop with `is not a codeo home checkout`. `codeo go` runs `/codeo:init #<N> --approved` headless through `claude -p`, so the issue starts without the review stop (see [Your first workflow](#your-first-workflow)); `codeo done` proves the issue finished before it removes the container.
+
 See [docs/home-checkout.md](docs/home-checkout.md) for the home checkout, the guard and the tracking comment, and [.devcontainer/README.md](.devcontainer/README.md) for the dev container.
 
 ### Adopting codeo with containers
@@ -241,10 +243,10 @@ A project that wants codeo's dev container and sbx sandbox files has two ways to
 
 Four more conditions decide whether the result works:
 
-- **The repository is public.** The container route builds the image from `https://github.com/<owner>/<repo>.git`, clones the repository inside the container, and the `codeo` command, its scripts and the project's `codeo` install line (under *The project's `codeo` command* below) download from `raw.githubusercontent.com`. The image build's Git URL, the container's clone and the `raw.githubusercontent.com` downloads use no credentials (the `codeo issue` branch lookup uses the host's own `git`, which can use the host's credentials). For a private repository the install line, `codeo issue <N>`, `codeo update` and the container's clone fail with no explanation. The workarounds are narrow. `CODEO_CONTEXT` (the `.devcontainer` directory of a local clone) builds the image without fetching it, but the container still clones from `CODEO_REPO_URL` with no credentials, so a private repository's container still fails at the clone. `CODEO_RAW_URL` names another base URL the `codeo` command downloads its four scripts from, and a script already in `CODEO_HOME` is not downloaded again. The sandbox route's clone is made by the host's own `git`. codeo does not test a private repository and has no authenticated fetch. The wizard prints a note when `gh` reports the repository private; it is a note, not a refusal.
+- **The repository is public.** The container route builds the image from `https://github.com/<owner>/<repo>.git`, clones the repository inside the container, and the `codeo` command, its scripts and the project's `codeo` install line (under *The project's `codeo` command* below) download from `raw.githubusercontent.com`. The image build's Git URL, the container's clone and the `raw.githubusercontent.com` downloads use no credentials (the `codeo issue` branch lookup uses the host's own `git`, which can use the host's credentials). For a private repository the install line, `codeo issue <N>`, `codeo go <N>`, `codeo update` and the container's clone fail with no explanation. The workarounds are narrow. `CODEO_CONTEXT` (the `.devcontainer` directory of a local clone) builds the image without fetching it, but the container still clones from `CODEO_REPO_URL` with no credentials, so a private repository's container still fails at the clone. `CODEO_RAW_URL` names another base URL the `codeo` command downloads its four scripts from, and a script already in `CODEO_HOME` is not downloaded again. The sandbox route's clone is made by the host's own `git`. codeo does not test a private repository and has no authenticated fetch. The wizard prints a note when `gh` reports the repository private; it is a note, not a refusal.
 - **The home checkout's folder is named `<codename>-home`.** The clone you run `/codeo:setup --containers` or the wizard in is a home checkout only under that name. The role guard decides it (`.devcontainer/scripts/role.sh`): On the host, a clone is a home checkout when its folder is named `<codename>-home`, it holds no lock and it is on the base branch; a host clone with no lock in a differently named folder reads as `stray`, and the home skills (`/codeo:issue`, `/codeo:init`, `/codeo:triage`, `/codeo:cleanup`) are refused there. (A clone inside a container in a folder named neither `<codename>-home` nor `<codename>-<N>` is not guarded at all.) Both ways end by printing the name the folder needs and whether the current folder has it; rename or re-clone the folder when it does not.
 - **The project's clone is at `~/<codename>`.** The `codeo` command keeps its scripts and sandbox clones in `~/<codename>` (`CODEO_HOME`), and the codename defaults to the repository's name. When `CODEO_HOME` is unset and `~/<codename>` is a git checkout, the commands that keep files there (`home`, `issue`, `shell`, `open`, `list`, `default`, `update`, `go` and the sandbox forms of `rm` and `done`) stop with "is a git checkout; set CODEO_HOME". `help`, `--version` and a container's `rm` and `done` do not. Keep the project's clone elsewhere, or set `CODEO_HOME` to another directory.
-- **One `codeo` command serves one project per machine.** The rendered `codeo` command is installed as `~/.local/bin/codeo`, the same name and path as codeo's own command and as every other adopted project's, and it carries its project's codename and repository. Installing a second project's command at that path replaces the first, and `codeo` on `PATH` is whichever project's command was installed last; `codeo issue 5` then works on that project's repository and `codeo rm 5` removes that project's `<codename>-5`. To work with two projects, install each command under its own file name, for example `~/.local/bin/<codename>`; renaming the file is enough, because the command keeps its files in `~/<codename>` (a different directory for each codename) and `codeo update` replaces the file it runs as. The command's messages and the `codeo rm <N>` a workflow prints still say `codeo`: type the renamed command in its place.
+- **One `codeo` command serves one project per machine.** The rendered `codeo` command is installed as `~/.local/bin/codeo`, the same name and path as codeo's own command and as every other adopted project's, and it carries its project's codename and repository. Installing a second project's command at that path replaces the first, and `codeo` on `PATH` is whichever project's command was installed last; `codeo issue 5` then works on that project's repository, `codeo go 5` starts its issue 5 and `codeo rm 5` removes that project's `<codename>-5`. To work with two projects, install each command under its own file name, for example `~/.local/bin/<codename>`; renaming the file is enough, because the command keeps its files in `~/<codename>` (a different directory for each codename) and `codeo update` replaces the file it runs as. The command's messages and the `codeo rm <N>` a workflow prints still say `codeo`: type the renamed command in its place.
 
 In a command below, `<plugin>` is the installed plugin's directory. `bash .devcontainer/scripts/codeo-root.sh` run inside a project that has the container scripts prints it and exits 0, or exits 1 with one `codeo-root:` line when it finds no installed codeo (`CODEO_ROOT` overrides the lookup; one set to a directory without `scripts/lock.sh` fails). Otherwise it is the `installPath` recorded for `codeo@codeo` in the plugin registry, `~/.claude/plugins/installed_plugins.json` (an entry for another project is skipped; `CLAUDE_CONFIG_DIR` replaces `~/.claude`), a directory under `~/.claude/plugins/cache/` in a default install, and the command fails when that directory has no `scripts/lock.sh`.
 
@@ -337,8 +339,8 @@ Details: [docs/skills.md#issue](docs/skills.md#issue).
 
 ### 2. /codeo:init
 
-- **Run:** `/codeo:init <number>`. The number can be `42`, `#42` or the issue's URL.
-- **It asks:** almost nothing. It stops for one review of `init.md` (approve, change or reject), and for an override if you are taking over someone else's claim. Its own question list normally reads `None.`
+- **Run:** `/codeo:init <number> [--approved]`. The number can be `42`, `#42` or the issue's URL. `--approved` is your approval given in advance, which `codeo go` passes: the review gate is skipped only when nothing in `init.md` is open and no stop applies, and the run records `approved in advance by the engineer (--approved)` under `## Notes`. A bare `--approved` still stops and asks for the issue.
+- **It asks:** almost nothing. It stops for one review of `init.md` (approve, change or reject; `--approved` skips it when nothing else is open), and for an override if you are taking over someone else's claim. Its own question list normally reads `None.`
 - **It checks who you are:** `github.sh user whoami` must name a person's GitHub account. It refuses when it cannot tell who you are (`CODEO_GITHUB_LOGIN` counts only in a hosted web session, where it is compared with the owner and the assignees like any login but cannot vouch for you) and when the account is a bot or an organization, and it records you as the owner in `init.md`. When it cannot add you to the issue's assignees it records an `assignee-add failed` line under `## Notes` and says so. Every later step then checks you are that owner (see Troubleshooting, "A lock that is stuck or not yours").
 - **It writes:** [.codeo/<N>/init.md](.codeo/done/143/init.md): the issue, the branch, the state, and the acceptance criteria word for word. It also copies the approved draft to `.codeo/<N>/issue.md`. It cuts and pushes the branch (`<type>/<N>-<slug>`), moves the card to In progress and takes the workflow lock. Once the push has claimed the branch, it assigns you to the issue. A failed assignment is recorded as an `assignee-add failed` line under `## Notes` of `init.md`, in a commit of its own that is pushed, and reported in the closing message; the claim stands on the pushed branch. Init stops before any of this when it cannot tell who you are.
 - **It names leases:** it reads `intake.sh lease list --tsv` and prints `#<M> holds <resource>` for each lease another issue holds and `#<M> waits for <resource>` for each lease another issue waits for, and nothing when there are none. This issue's own rows are left out. It asks nothing and blocks nothing; a failed read is reported in one line, and the overlap is decided at `/codeo:plan`.
@@ -509,6 +511,12 @@ The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks
 /codeo:plan runs in an issue's checkout, but this checkout's role is home.
 ```
 
+**A finished issue that `codeo done` will not remove.** This applies to a project with containers.
+
+- **Symptom.** `codeo done <N>` prints `done: #<N> is not finished: <proof> failed; nothing removed`.
+- **Cause.** The command proves the issue finished before it removes anything, and `<proof>` names the first proof that failed: `issue` (the issue is not closed), `pull-request` (no merged pull request, or no `.codeo/done/<N>` on the base branch), `branch` (the branch is still on origin), `dossier` (a dossier is still on a branch) or `lease` (the issue still holds a lease).
+- **Fix.** Finish what the proof names (merge the pull request, delete the branch, release the lease) and run `codeo done <N>` again. `/codeo:cleanup` lists the same proofs for every finished issue.
+
 **A lock that is stuck or not yours.** Every step after `/codeo:init` checks the workflow lock file first. The file belongs to one checkout (it is not committed), and `/codeo:close` removes it when the workflow ends, is stashed or is abandoned (the dev container start script also removes an empty one).
 
 - **Symptom.** A skill stops and says there is no lock; or says the lock's `branch` differs from the branch you are on; or says the lock names a different issue from the one you asked for; or `/codeo:init` refuses because a lock already exists; or a `lock: TODO …` line appears.
@@ -528,6 +536,18 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 - **Symptom.** A session ended part way, a push failed, or a step is waiting on an answer.
 - **Cause.** The session ended, a push failed, or a question was left unanswered.
 - **Fix.** Run the same command again. An unanswered question is a `### Q<n>` heading in `.codeo/<N>/<step>.md` with an empty `**Answer:**`: write your answer under it and run the command again. A failed push is loud; the commit stays on your machine until the push lands, so push again before you continue elsewhere. `/codeo:close` is safe to repeat at any point. If `/codeo:init` stops half way, the next run reports a leftover local branch and the `git worktree remove --force <scratch>` and `git branch -D <branch>` commands that remove it; run them, then run `/codeo:init #<N>` again. Contributors to codeo can check a dossier's shape with `bash scripts/dossier-check.sh .codeo/<N>` (see [CONTRIBUTING.md](CONTRIBUTING.md)).
+
+**A `codeo go` whose headless init or verify failed.** `codeo go` prints `codeo: go: init: <reason>` or `codeo: go: verify: <reason>`, then the run's result text.
+
+- **Symptom.** `go: init:` says the run did not succeed, was denied permission, or `jq` is not installed; `go: verify:` says the run pushed no branch holding `.codeo/<N>/init.md`, or that several branches hold it.
+- **Cause.** The headless `/codeo:init #<N> --approved` stopped before it pushed the branch: a question in `init.md`, a closed issue, another assignee or a failed script still stops it, because nobody can answer a headless run.
+- **Fix.** Read the result text under the line, then run `/codeo:init #<N>` in the home clone and answer what it asks, or install `jq`. For several branches, run `codeo issue <N> <branch>` with the one you mean.
+
+**A `codeo go` that stopped at the card.** This applies when the project has a board.
+
+- **Symptom.** `codeo go <N>` prints `the card of #<N> is <status>, not Ready or Backlog; nothing started`, or `could not read the card of #<N>`.
+- **Cause.** `codeo go` starts only an issue whose card is in Ready, and it moves a card in Backlog, unset or off the board to Ready first. Any other column stops it, and so does a board script that fails.
+- **Fix.** For the first, move the card to Backlog or Ready by hand, or run `/codeo:triage`, then run `codeo go <N>` again. For the second, read the rest of the line, and see "A card that is not Ready" below for a refused token.
 
 **A card that is not Ready.** This applies when the project has a board.
 
@@ -639,6 +659,8 @@ superpowers is left alone by the installer when it is already installed. Update 
 
 A replace drops every project and local install of codeo on the machine and prints a restore command for each. [docs/updating.md](docs/updating.md) covers [what a replace drops](docs/updating.md#what-a-replace-drops), [restoring a project or local install](docs/updating.md#restoring-a-project-or-local-install), [when an update fails](docs/updating.md#when-an-update-fails) and [moving a project's pin](docs/updating.md#moving-a-projects-pin).
 
+A project with containers also runs `codeo update` on the host after a plugin update. It fetches the five host scripts (`codeo` itself, `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh` and `codeo-track.sh`), printing `downloading <name>` and `downloaded <name>` for each, and changes nothing when one fails; see [.devcontainer/README.md](.devcontainer/README.md).
+
 ## Uninstalling
 
 Uninstall codeo for you:
@@ -699,7 +721,7 @@ The six pipeline skills run in order inside one workflow. Each one other than `i
 | [`/codeo:plan`](docs/skills.md#plan) | Explore, ask, and document a change as a reference doc or implementation plan, and check its footprint against every other workflow in flight |
 | [`/codeo:implement`](docs/skills.md#implement) | Execute the approved plan task by task through the superpowers execution skills, deploy to a shared environment under its lease when the plan needs it, build, and hand off to QC |
 | [`/codeo:qc`](docs/skills.md#qc) | Check the build, the suites, the criteria, the documentation and an independent review, read what the environment runs, and route forward or back |
-| [`/codeo:close`](docs/skills.md#close) | Open the pull request, wait for the merge, route review feedback back, verify the merge, clean up and release the lock; also the way to stash or abandon a workflow |
+| [`/codeo:close`](docs/skills.md#close) | Open the pull request, wait for the merge, route review feedback, a conflict with the base branch or a moved base back, verify the merge, clean up and release the lock; also the way to stash or abandon a workflow |
 | [`/codeo:triage`](docs/skills.md#triage) | Find the loose ends development left behind and route them to issues |
 | [`/codeo:cleanup`](docs/skills.md#cleanup) | Print the commands that remove finished issues' containers; it proves each one first and runs nothing; tell it which removals you did and it stops listing them |
 | [`/codeo:meta`](docs/skills.md#meta) | Show the record of the host that created this container or sandbox: machine, OS, CPUs, memory, engine and network; it reads one file and writes nothing |
@@ -721,9 +743,11 @@ in `docs/dossier.md` and `docs/handoff.md`.
 - [`docs/home-checkout.md`](docs/home-checkout.md): the home checkout, the role guard and the tracking comment
 - [`docs/container-templates.md`](docs/container-templates.md): the dev container and sbx sandbox files codeo writes, managed or seed, and where each name comes from
 - [`docs/updating.md`](docs/updating.md): updating, replacing, restoring and moving a project's pin
+- [`docs/skills-inventory.md`](docs/skills-inventory.md): the rules the skills carry, one line each, pinned by a test
+- [`docs/release-checklist.md`](docs/release-checklist.md): the engineer's own steps to cut a release, in order
 - [`.devcontainer/README.md`](.devcontainer/README.md): the dev container, roles and the `codeo` host command
 - [`CHANGELOG.md`](CHANGELOG.md): every release, with its config schema, shared state and mid-workflow safety
 
 ## Contributing
 
-Working on codeo itself (the dev container, the tests, the dossier checker): see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+Working on codeo itself (the dev container, the tests, the dossier checker): see [`CONTRIBUTING.md`](CONTRIBUTING.md). A change that belongs in the changelog adds its entry as `changelog.d/<N>.md`, where `<N>` is the issue number; `CHANGELOG.md` is edited only by `bash tools/changelog.sh assemble` at release time.
