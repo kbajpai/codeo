@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, finished: back to `/codeo:plan`. The build passes, the whole `shell` suite passes and all six criteria are met on the common routes, but three blocking findings remain, each the plan's: a sandbox whose start script is re-run by hand gets a permanent false "VS Code" record (F10), the LAN IP can be the Docker bridge address (F11), and the macOS Wi-Fi probe assumes `en0` and can record "en0 is not a Wi-Fi interface." as the network name (F12). Nothing is open as a question.
+Round 3, finished: clear. The build passes, the whole `shell` suite passes, all six criteria are met and no finding is blocking. Round 2's three blocking findings (F10-F12) are fixed. Ten non-blocking findings (F18-F27) are recorded; none is open as a question.
 
 ## Questions
 
@@ -103,7 +103,50 @@ Reviewer: opus (`models.reviewer`), description `QC review: …`, handed the acc
 
 **Verdict: back to `/codeo:plan`.**
 
+
+### Round 3 — 2026-11-28
+
+**Commands run, real output.**
+- `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main` (exit 0); `overlap.sh 223` → nothing; `overlap.sh --outside 223` → nothing (exit 0): the footprint covers every changed path.
+- `git diff origin/main...HEAD --stat` → 35 files changed, 3700 insertions(+), 51 deletions(-). `scope.sh origin/main HEAD` → `suite.shell=true` (exit 0); no `deploy=` line, no environment.
+- Build: the `shell` suite's build is `true` → exit 0 (`build rc=0`).
+- Test: `bash tests/run.sh`, run whole → `all cases passed`, `suite rc=0`, real 1m09s, at head `d511885`.
+- By hand at head: a real `codeo-host.sh capture` (`PATH=/usr/bin:/bin`) → exit 0, every key present, `lan_ip=unknown: hostname printed nothing usable`, `wifi=unknown: neither iwgetid nor nmcli is available`, and `meta.sh` of it from a fresh directory with `env -i HOME=/nonexistent` printed the heading, every labelled line, the capture time and the snapshot note (exit 0). A stub host with `hostname -I` → `203.0.113.5 172.17.0.1` and `ip route get` → `src 203.0.113.5` → `lan_ip=unknown: the host's address is public, so it is not recorded`, and neither address appears anywhere in the record (0 matches). `env -i PATH= /bin/bash codeo-host.sh capture …` → exit 0, 0 bytes on stderr, no empty value. `cmp` of `.devcontainer/codeo-host.sh` and its template → identical.
+
+**Criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A container started by the `codeo` host command has the record, and `/codeo:meta` prints each captured fact and the capture time | met | `tests/host-launch.test.sh` `home_creation_writes_the_record_once`, `running_container_without_record_gets_a_late_one`, `placeholder_is_replaced_by_a_late_record`; `tests/meta.test.sh` `real_capture_round_trips_through_the_display`; the round-trip above. The real macOS commands are not run here |
+| A container started by the VS Code dev container and an sbx sandbox do the same, or `/codeo:meta` says which facts are unknown there and why | met | `tests/devcontainer.test.sh` `start_writes_a_dev_container_record_when_none_exists`, `cmd_mode_without_a_record_writes_none`, `sandbox_rerun_without_cmd_mode_writes_no_placeholder`; `tests/host-launch.test.sh` `sandbox_creation_writes_the_record`, `sandbox_placeholder_is_replaced` |
+| The output states that the record is a snapshot from creation and names the facts most likely to be stale | met | `scripts/meta.sh`'s last paragraph, quoted in the round-trip; `tests/meta.test.sh` `snapshot_note_names_lan_ip_and_wifi_as_stale`. For a record written after the environment existed the same footer is untrue (F18, non-blocking) |
+| The public IP address does not appear in the record | met | `tests/host.test.sh` `public_address_is_not_recorded`, `route_source_is_decisive_when_public`, `no_network_lookup_is_ever_run`; the public-route-plus-bridge stub run above |
+| `/codeo:meta` works in `home` with no issue and no lock | met | `tests/meta.test.sh` `works_in_an_empty_directory_with_no_repo`; the fresh-directory run above; `skills/meta/SKILL.md` has no role guard and no lock step |
+| Tests cover the capture and the display, including a fact the host cannot supply | met | `tests/host.test.sh` `a_fact_the_host_cannot_supply_is_unknown_with_a_reason`, `empty_path_gives_unknown_everywhere_and_exits_0`; `tests/meta.test.sh` `unknown_fact_prints_its_reason` |
+
+**Documentation.** `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `docs/skills.md`, `docs/handoff.md`, `docs/container-templates.md` and `changelog.d/223.md` were read against the code (placeholder rule, replacement rule, default-route LAN address and its per-probe bridge skips, Wi-Fi and engine texts, `Recorded by:`/`Created by:`, the three no-record lines, the sandbox marker in `docs/skills.md`); the Opus reviewer found no sentence the code contradicts. Two gaps: the hand-install sections of `.devcontainer/README.md` and `.sbx/README.md` give curl lines for `codeo-container.sh` and `codeo-track.sh` but not `codeo-host.sh`, and `scripts/containers.sh:13`'s header comment omits it (F26).
+
+**Round 2's findings, recapped.** F10 (blocking in round 2) — fixed by bf69148 and aab9951. F11 (blocking in round 2) — fixed by 4162b90 and f4a93ac. F12 (blocking in round 2) — fixed by 9f2935c and 28f7577. F13 and F15 — fixed by b8ae1b8. F14 — fixed by aab9951. F16 — fixed by 4162b90 and 9f2935c. F17 — fixed by a821f60.
+
+**New findings** (the Opus reviewer's; I checked F18, F20, F23 and F25 against the code, and the others stand on its stub probes). None is blocking: each is a wording or a rare-environment gap, none puts a wrong value in a common record, and the engineer can still send any of them back.
+- **F18 — non-blocking — `/codeo:plan`'s.** For a record with `after_creation=yes`, `scripts/meta.sh` still prints the heading `Host that created this container` and ends with `This is a snapshot taken when the container was created` (lines 61 and 76, unconditional), while the line above says the record was written after the container existed. A neutral heading and a footer that says "taken when it was recorded, after the container was created" would be true; the plan's Task 5 changed only the label.
+- **F19 — non-blocking.** Under WSL2 the recorded LAN IP and memory are the WSL VM's, shown without a qualifier; only `host_os` carries `(WSL2, <distro>)` and the READMEs state the caveat.
+- **F20 — non-blocking.** On a Linux host with `nmcli` but no `iwgetid`, when `nmcli` lists networks but none is active (`no:Neighbour`), `wifi` reads `unknown: nmcli printed nothing`; `nmcli reported no active Wi-Fi network` would be true (`.devcontainer/codeo-host.sh:326-330`, the test uses an empty stub).
+- **F21 — non-blocking.** `probe` (`.devcontainer/codeo-host.sh:45`) ignores a command's exit status, so a failing command's stdout can become the fact (`scutil` printing `ComputerName: not set` with exit 1; a docker error on stdout with exit 1).
+- **F22 — non-blocking.** The sandbox engine can read `sbx sbx version v0.54.1`: the launcher prefixes `sbx ` to the first line of `sbx version`, and `tests/host-launch.test.sh:292` pins `sbx sbx 0.9.1`. The reviewer cites a repository document for the real output; I could not confirm that line.
+- **F23 — non-blocking.** A late container record's `image=` is assumed to be `codeo-dev:<name>`, not read with `docker inspect`.
+- **F24 — non-blocking.** Without `ip`, the `hostname -I` fallback skips only 172.17.*, so a user-defined Docker bridge (172.18.x) can be recorded as the LAN IP; the READMEs say so.
+- **F25 — non-blocking.** The comment at `.devcontainer/codeo-host.sh:25-26` says an empty PATH still gives a full record; `captured` becomes `unknown: date not available`.
+- **F26 — non-blocking.** The documentation gaps named above.
+- **F27 — non-blocking.** `is_wsl` matches any case of "microsoft" and so labels WSL1 as WSL2.
+- Deferred minors from the round-3 implement dossier stand (non-blocking). Nothing was filed with `/codeo:issue`.
+
+**Routing.** No finding is blocking. All six acceptance criteria are met on this pass's evidence, the build and the whole suite pass, the footprint covers the branch, and every blocking finding of rounds 1 and 2 is fixed. Because F18 and F20 are visible untruths in the output and cost a few lines each, `/codeo:implement` could take F18-F22 and F26 in a short round before the pull request; that is the engineer's call, and sending the change back for non-blocking polish is not this skill's. The real-Mac check of the first criterion (`codeo update`, `codeo home --rebuild`, `/codeo:meta`) stays with the engineer: the macOS commands were exercised only through stubs.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-11-28 — qc round 1: build and suite clear, one blocking finding (F1), routed to /codeo:plan · cost: 4m · opus-5-5 392k in + 2.8M cached / 17k out · sonnet-5-5 30k in + 972k cached / 2k out
 - 2026-11-28 — qc round 2: build and suite clear, three blocking findings (F10-F12), routed to /codeo:plan · cost: 6m · opus-5-5 539k in + 3.2M cached / 25k out · sonnet-5-5 27k in + 1.4M cached / 1k out
+- 2026-11-28 — qc round 3: build and suite clear, no blocking finding, forward to /codeo:close · cost: 9m · opus-5-5 757k in + 4.9M cached / 38k out · sonnet-5-5 27k in + 2M cached / 999 out
