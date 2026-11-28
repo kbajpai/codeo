@@ -81,6 +81,8 @@ The first: 20 runs in this container pinned to 4 CPUs with `CODEO_TEST_JOBS=8`, 
 
 **Why it matters:** #227 (branch `chore/227-close-223-qc-leftovers-untrue`, assignee kbajpai, step `plan (working)`, waiting on its `implement.md` Q1) lists `tests/cmd-mode.test.sh` and `tests/devcontainer.test.sh` in its footprint. This plan rewrites 13 and 15 `| grep -q` lines in them. #227's plan adds assertions to `tests/devcontainer.test.sh` (its Task 8) and only runs `tests/cmd-mode.test.sh`; the edits are to different lines, so a textual conflict is unlikely but whichever merges second rebases.
 
+**Overlap tokens (as `overlap.sh` prints them):** #227 `glob:tests/cmd-mode.test.sh`, #227 `glob:tests/devcontainer.test.sh`.
+
 **Options:** proceed and coordinate · sequence after #227 · re-scope (leave these two files to a later issue).
 
 *Recommendation:* proceed and coordinate. With the guard of Q2, any `| grep -q` #227 adds is caught at the merge.
@@ -91,6 +93,8 @@ Proceed and coordinate. (engineer, in the conversation: "go with your picks", 20
 ### Q6 — Overlap with #193: `tests/install.test.sh`
 
 **Why it matters:** #193 (branch `docs/193-close-179-182-qc-leftovers`, assignee kbajpai, step `plan (working)`, waiting on `/codeo:implement`) lists `tests/install.test.sh` in its footprint and edits lines 518-524. This plan changes one pipeline at line 1686. #193 also owns `tests/readme.test.sh` and `tests/fixtures/pipefail-safe/**`, which this plan does not touch under Q2's recommendation.
+
+**Overlap token (as `overlap.sh` prints it):** #193 `glob:tests/install.test.sh`.
 
 **Options:** proceed and coordinate · sequence after #193 · re-scope (leave line 1686 to #193 or a later issue).
 
