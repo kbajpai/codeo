@@ -225,7 +225,7 @@
 | `issue:192` | Guard the home checkout; filed 2026-11-26, not on the board → `Ready` on the engineer's say-so | ready | 2026-11-26 |
 | `qc:182:F1-F3` | #182 QC round 1 F1-F3 (README doctor-skip wording, install test still uses v1.0.9 as latest, changelog bullet omits qc/doctor changes) | filed #193 | 2026-11-26 |
 | `qc:179:G4-H1-H3-I1-I2-J1-J3` | #179 QC rounds 2-5 non-blocking notes (lock-entry wording, README:27, test guards, Updating restart line, home-checkout:49) | filed #193 | 2026-11-26 |
-| `issue:193` | Close the #179 and #182 QC leftovers; filed 2026-11-26, board Status Backlog | backlog | 2026-11-26 |
+| `issue:193` | Close the #179 and #182 QC leftovers; board Status Backlog → Ready on the engineer's say-so; init waits for #224 | ready | 2026-11-28 |
 | `issue:194` | Tracker: make codeo safe for several engineers; board Status Backlog | backlog | 2026-11-27 |
 | `issue:195` | Identify the acting user strictly and verify ownership; board Status `Backlog` → `Ready` on the engineer's say-so | ready | 2026-11-27 |
 | `issue:196` | multi-user audit issue #196; board Status Backlog | backlog | 2026-11-27 |
@@ -252,7 +252,7 @@
 | `qc:213:F1-F3-F5` | #213 shipped v1.0.11 README and changelog inaccuracies | filed #219 | 2026-11-28 |
 | `qc:213:F4-F6` | CI flakes (`pipefail` SIGPIPE, `live.test.sh` race) and `sandbox.test.sh` global gitignore | filed #220 | 2026-11-28 |
 | `issue:219` | Close the #204, #206, #195, #181 and #213 QC leftovers; board Status Backlog | backlog | 2026-11-28 |
-| `issue:220` | Make the shell tests deterministic under CI load; board Status Backlog | backlog | 2026-11-28 |
+| `issue:220` | Make the shell tests deterministic under CI load; board Status Backlog → Ready on the engineer's say-so; init waits for #224 | ready | 2026-11-28 |
 | `issue:223` | Record the host a container runs on and show it with /codeo:meta; filed this session, board Status Backlog | ready | 2026-11-28 |
 | `issue:224` | Release v1.0.12 from main once #223 is closed; filed this session, board Status Backlog | ready | 2026-11-28 |
 | `qc:207:F10-F11-F13-F14-F18` | #207 changelog tool and release-checklist leftovers (F18 `## Unreleased` sentence, F13, F14, F10, F11, minors) | filed #226 | 2026-11-28 |
@@ -260,4 +260,4 @@
 | `qc:217:F13-F20` | #217 `codeo go`/`done`/`update` leftovers (F13 "already the newest", F14-F18 inexact docs and board-before-checks, F19-F20 nits) | filed #226 | 2026-11-28 |
 | `issue:226` | Close the #207 and #217 QC leftovers; filed this run, board Status Backlog | backlog | 2026-11-28 |
 | `qc:223:F2-F27` | #223 `/codeo:meta` and host-capture leftovers (F18/F20 untrue lines, F2-F27 unusual-host facts, doc and test gaps, unrun real-Mac check) | filed #227 | 2026-11-28 |
-| `issue:227` | Close the #223 QC leftovers; filed this run, board Status Backlog | backlog | 2026-11-28 |
+| `issue:227` | Close the #223 QC leftovers; board Status Backlog → Ready on the engineer's say-so; init waits for #224 | ready | 2026-11-28 |
