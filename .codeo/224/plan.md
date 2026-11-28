@@ -93,6 +93,15 @@ Calls I made without a question:
 - Changing `docs/release-checklist.md` is out of scope (issue). Its step 6 wording on a leftover `## Unreleased` is F18 of #207, filed in #226.
 
 
+### Footprint
+
+```
+files:      .codeo/config.json, .codeo/224/**, docs/plans/2026-11-28-release-v1-0-12.md, docs/plans/2026-11-28-release-v1-0-12-round-2.md, README.md, .devcontainer/README.md, docs/container-templates.md, changelog.d/224.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 | | |
@@ -108,14 +117,6 @@ Calls I made without a question:
 
 **Risk for `/codeo:qc`.** Criteria 3-8 depend on your merge, tag and rebuild; criterion 7 is met when `/codeo:close`'s PR merges. README edits must be checked against the cited code, not the plan summary. `main` may move before Task 1.
 
-### Footprint
-
-```
-files:      .claude-plugin/plugin.json, .devcontainer/codeo, templates/containers/.devcontainer/codeo, CHANGELOG.md, changelog.d/**, README.md, .devcontainer/README.md, docs/updating.md, tests/install.test.sh, tests/meta-skill.test.sh, .codeo/config.json, docs/plans/2026-11-28-release-v1-0-12.md, .codeo/224/**
-wiki:       none
-exclusive:  skill:meta
-sequenced:  none
-```
 
 ## Log
 
