@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` round 1. Q5 is answered (recommendation accepted). The round-2 plan is drafted at `.codeo/223/plan-draft.md` and waits for the engineer's approval.
+Round 2, finished. Q5 is answered, the footprint check prints nothing and the `skill:meta` lease is held. The round-2 plan is written at `docs/plans/2026-11-28-record-host-meta-223-round-2.md`, unstaged. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -94,15 +94,6 @@ Accepted the recommendation: record only a private address, otherwise `unknown: 
 7. `docker version --format {{.Server.Platform.Name}}/{{.Server.Version}}`
 
 
-### Footprint
-
-```
-files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/scripts/role.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, .sbx/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.sbx/codeo-sandbox.sh, scripts/meta.sh, skills/meta/**, tests/host.test.sh, tests/meta.test.sh, tests/meta-skill.test.sh, tests/host-launch.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, tests/role-guard.test.sh, tests/cmd-mode.test.sh, docs/skills.md, docs/handoff.md, docs/container-templates.md, docs/plans/2026-11-28-record-host-meta-223.md, docs/plans/2026-11-28-record-host-meta-223-round-2.md, README.md, changelog.d/223.md
-wiki:       none
-exclusive:  skill:meta
-sequenced:  none
-```
-
 ## Outcome
 
 Plan: `docs/plans/2026-11-28-record-host-meta-223.md` (9 tasks), left unstaged for the engineer to commit. Shape: an executable plan under `docs/plans/`; no reference doc, since no architectural choice outlives the work.
@@ -115,8 +106,32 @@ Plan: `docs/plans/2026-11-28-record-host-meta-223.md` (9 tasks), left unstaged f
 **Lock taken:** `skill:meta`.
 
 
+
+### Round 2
+
+2026-11-28
+(send-back from qc.md round 1)
+
+Plan: `docs/plans/2026-11-28-record-host-meta-223-round-2.md` (7 tasks), unstaged for the engineer to commit; round 1's plan stands as its spec. Shape: an executable plan under `docs/plans/`; no reference doc.
+
+**Decisions.** F1 (blocking, the plan's): `devcontainer-start.sh` writes the VS Code placeholder only when `CODEO_CMD_MODE` is unset, since both launchers set it and VS Code never does, so a launcher-started container with no record gets the real one, late, from the next `codeo home`/`shell` or `codeo issue --sandbox`. F2 (Q5, recommendation accepted): `lan_ip` keeps only a private address (10/8, 172.16/12, 192.168/16, 100.64/10, 169.254/16, IPv6 fc00::/7 and fe80::/10), `unknown: the host's address is public, so it is not recorded` otherwise. F3 `meta.sh` tells a sandbox with no record to run `codeo issue <N> --sandbox`; F4 a test chains a real capture into the display; F5 two Wi-Fi reasons made true; F6 the WSL2 address caveat documented; F8 the unguarded-skills lists name `meta`; F9 the footprint gains `tests/cmd-mode.test.sh` and `.devcontainer/scripts/role.sh`.
+**Options rejected.** Keeping the public-address caveat in the docs (Q5); detecting VS Code some other way than `CODEO_CMD_MODE`; fixing `scripts/containers.sh`'s header comment (no behaviour; left out of the footprint) and the macOS/Linux memory rounding (F7, harmless).
+**Documentation the plan changes:** `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `changelog.d/223.md`. No wiki module.
+**Intake question resolved:** none new.
+**Lock held:** `skill:meta` (still this issue's).
+
+### Footprint
+
+```
+files:      .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/scripts/role.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, .sbx/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.sbx/codeo-sandbox.sh, scripts/meta.sh, skills/meta/**, tests/host.test.sh, tests/meta.test.sh, tests/meta-skill.test.sh, tests/host-launch.test.sh, tests/codeo-command.test.sh, tests/devcontainer.test.sh, tests/role-guard.test.sh, tests/cmd-mode.test.sh, docs/skills.md, docs/handoff.md, docs/container-templates.md, docs/plans/2026-11-28-record-host-meta-223.md, docs/plans/2026-11-28-record-host-meta-223-round-2.md, README.md, changelog.d/223.md
+wiki:       none
+exclusive:  skill:meta
+sequenced:  none
+```
+
 ## Log
 
 - 2026-11-28 — Q1-Q4 raised · cost: 3m · fable-5-2 111k in + 1M cached / 14k out · sonnet-5-5 118k in + 1M cached / 13k out
 - 2026-11-28 — planned: docs/plans/2026-11-28-record-host-meta-223.md · cost: 8m · fable-5-2 113k in + 1.4M cached / 15k out · sonnet-5-5 249k in + 1.8M cached / 34k out
 - 2026-11-28 — round 2 (send-back from qc.md round 1): Q5 raised · cost: 0m · fable-5-2 341k in + 25k cached / 800 out
+- 2026-11-28 — planned (round 2): docs/plans/2026-11-28-record-host-meta-223-round-2.md · cost: 9m · fable-5-2 349k in + 762k cached / 3k out · sonnet-5-5 30k in + 1.5M cached / 11k out
