@@ -65,7 +65,8 @@ If you run it, say which shell you typed in (zsh, bash, or other), so the plan's
 - `/codeo:meta` is unguarded, as `/codeo:doctor` is: it runs in `home`, in an issue container and on a host checkout, with no lock. On a host checkout it says there is no container and so no record.
 - The facts are the ones you chose at intake: machine name, host user, OS and version, architecture, CPU and memory, container engine and version, LAN IP address, Wi-Fi name, and the container's name, image, capture time and the version of the `codeo` command that created it. The public IP address is never read.
 - On WSL2 the record describes what the WSL shell sees (the distro and the Windows machine's name).
-- One pull request. The change moves `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `docs/skills.md` and the templates.
+- One pull request. The change moves `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `docs/skills.md`, `docs/handoff.md`, `docs/container-templates.md` and the templates, and adds `changelog.d/223.md`.
+- `/codeo:meta` carries no role guard, no overlay and no inventory rule, so `role.sh`, `lib/extension-points.tsv` and `docs/skills-inventory.md` stay as they are; `tests/role-guard.test.sh` lists it with the unguarded skills.
 
 **Host trial (Q2).** Run each on the Mac, in the terminal you start `codeo` from, and paste what it prints:
 
@@ -83,3 +84,4 @@ _Pending — written at the hand-off._
 
 ## Log
 
+- 2026-11-28 — Q1-Q4 raised · cost: 3m · fable-5-2 111k in + 1M cached / 14k out · sonnet-5-5 118k in + 1M cached / 13k out
