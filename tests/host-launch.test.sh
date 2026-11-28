@@ -201,7 +201,7 @@ sx_setup() {
     if [[ "${2:-missing}" == running ]]; then echo 'codeo-7 claude running' >"$sx_dir/sandboxes"; else : >"$sx_dir/sandboxes"; fi
     echo 1 >"$sx_dir/rec_rc"
     echo 0 >"$sx_dir/write_rc"
-    echo 'sbx 0.9.1' >"$sx_dir/version"
+    echo 'sbx version v0.54.1 3df896d5784200e8dfe6dca28ebd7102fe064169' >"$sx_dir/version"
     echo 0 >"$sx_dir/version_rc"
     echo 'docker.io/sbx/claude@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' >"$sx_dir/pin"
     cat >"$sx_dir/bin/sbx" <<'STUB'
@@ -289,12 +289,17 @@ t_late_record_for_an_existing_sandbox() {
 t_engine_line_names_sbx() {
     sx_setup sbxengine
     sx_run
-    grep -q '^engine=sbx sbx 0.9.1$' "$sx_dir/rec_stdin" || fail "engine line: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    grep -q '^engine=sbx v0.54.1$' "$sx_dir/rec_stdin" || fail "engine line: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
     # Only the first line of a multi-line version counts.
     sx_setup sbxengine2 running
-    printf '%s\n' 'sbx 1.2' 'build abc' >"$sx_dir/version"
+    printf '%s\n' 'sbx version v1.2' 'build abc' >"$sx_dir/version"
     sx_run
-    grep -q '^engine=sbx sbx 1.2$' "$sx_dir/rec_stdin" || fail "multi-line engine: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    grep -q '^engine=sbx v1.2$' "$sx_dir/rec_stdin" || fail "multi-line engine: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    # A bare version number is kept as is.
+    sx_setup sbxengine5 running
+    echo 0.9.1 >"$sx_dir/version"
+    sx_run
+    grep -q '^engine=sbx 0.9.1$' "$sx_dir/rec_stdin" || fail "bare version: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
     # A failing or silent `sbx version` leaves just sbx.
     sx_setup sbxengine3 running
     echo 1 >"$sx_dir/version_rc"

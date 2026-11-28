@@ -212,7 +212,11 @@ ensure_record() {
     rec_engine=$("$sbx" version 2>/dev/null) || rec_engine=''
     rec_engine=${rec_engine%%$'\n'*}
     rec_engine=${rec_engine//$'\r'/}
-    if [[ -n "$rec_engine" ]]; then rec_engine="sbx $rec_engine"; else rec_engine=sbx; fi
+    # `sbx version` prints "sbx version <v> <commit>": keep the first word left after a leading "sbx" and "version".
+    set -- $rec_engine
+    if [[ "${1:-}" == sbx ]]; then shift; fi
+    if [[ "${1:-}" == version ]]; then shift; fi
+    if [[ -n "${1:-}" ]]; then rec_engine="sbx $1"; else rec_engine=sbx; fi
     if ! record=$("$BASH" "$hoster" capture --name "$name" --image "$rec_image" --source sandbox --engine "$rec_engine" ${rec_late:+"$rec_late"} 2>/dev/null) || [[ -z "$record" ]]; then
         echo 'codeo-sandbox: note: the host record could not be captured, so none was written' >&2
         return 0
