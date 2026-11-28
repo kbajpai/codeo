@@ -76,6 +76,15 @@ Calls I made without a question:
 - `main` may move before the release branch is cut: the first task re-reads `## Unreleased` and `changelog.d/`, and re-runs the README comparison for any file the new commits touched.
 - Changing `docs/release-checklist.md` is out of scope (issue). Its step 6 wording on a leftover `## Unreleased` is F18 of #207, filed in #226.
 
+### Footprint
+
+```
+files:      .claude-plugin/plugin.json, .devcontainer/codeo, templates/containers/.devcontainer/codeo, CHANGELOG.md, changelog.d/**, README.md, .devcontainer/README.md, docs/updating.md, tests/install.test.sh, tests/meta-skill.test.sh, .codeo/config.json, docs/plans/2026-11-28-release-v1-0-12.md, .codeo/224/**
+wiki:       none
+exclusive:  skill:meta
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
