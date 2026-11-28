@@ -144,12 +144,66 @@ public_ip_never_appears() {
     if grep -qi 'public' <<<"$out"; then fail "public appears"; fi
 }
 
+real_capture_round_trips_through_the_display() {
+    local stubs=$scratch/rt/bin sys=$scratch/rt/sys t p n
+    mkdir -p "$stubs" "$sys"
+    for t in bash env cat grep sed tr head cut date sort mkdir rm; do
+        p=$(PATH=/usr/bin:/bin command -v "$t" 2>/dev/null) || continue
+        ln -sf "$p" "$sys/$t"
+    done
+    # One stub, linked under every command codeo-host.sh probes, answering a macOS 15.1 host.
+    cat > "$stubs/stub" <<'STUB'
+#!/bin/bash
+case "${0##*/} $*" in
+    'uname -s') echo Darwin ;;
+    'uname -r') echo 24.1.0 ;;
+    'uname -m') echo arm64 ;;
+    'uname -sr') echo 'Darwin 24.1.0' ;;
+    'sw_vers -productName') echo macOS ;;
+    'sw_vers -productVersion') echo 15.1 ;;
+    'scutil --get ComputerName') echo "Kunal's Mac" ;;
+    'hostname') echo mac.local ;;
+    'id -un') echo dev ;;
+    'sysctl -n hw.ncpu') echo 10 ;;
+    'sysctl -n hw.memsize') echo 17179869184 ;;
+    'ipconfig getifaddr en0') echo 192.168.1.20 ;;
+    'networksetup -getairportnetwork en0') echo 'Current Wi-Fi Network: HomeNet' ;;
+    docker*) echo 'Docker Desktop 4.5.0' ;;
+esac
+exit 0
+STUB
+    chmod +x "$stubs/stub"
+    for n in uname sw_vers scutil hostname id sysctl ipconfig networksetup docker; do ln -sf stub "$stubs/$n"; done
+    env -i PATH="$stubs:$sys" HOME="$scratch/rt/home" "$(command -v bash)" "$repo/.devcontainer/codeo-host.sh" \
+        capture --name c --image i:1 --source host-command > "$scratch/rt/record"
+    run "$scratch/rt/record"
+    has 'Created by: the codeo host command'
+    has 'Container: c'
+    has 'Image: i:1'
+    has "Host name: Kunal's Mac"
+    has 'Host user: dev'
+    has 'Host OS: macOS 15.1'
+    has 'Architecture: arm64'
+    has 'CPUs: 10'
+    has 'Memory: 16 GiB'
+    has 'Engine: Docker Desktop 4.5.0'
+    has 'LAN IP: 192.168.1.20'
+    has 'Wi-Fi: HomeNet'
+    grep -q '^Captured: 20' <<<"$out" || fail "no Captured time: $out"
+    not_has 'unknown: not recorded'
+    # The guard can fail: a key meta.sh does not read shows up as not recorded.
+    sed 's/^lan_ip=/lan_addr=/' "$scratch/rt/record" > "$scratch/rt/renamed"
+    run "$scratch/rt/renamed"
+    has 'LAN IP: unknown: not recorded'
+}
+
 cases=(prints_every_fact_and_the_capture_time source_labels unknown_fact_prints_its_reason
     snapshot_note_names_lan_ip_and_wifi_as_stale late_record_says_captured_after_creation
     missing_key_prints_not_recorded no_record_in_a_container_says_created_before
     no_record_in_a_sandbox_names_issue_sandbox no_record_in_a_container_still_names_shell_home_rebuild
     no_record_on_the_host_says_not_a_container works_in_an_empty_directory_with_no_repo
-    value_is_printed_verbatim_not_evaluated public_ip_never_appears)
+    value_is_printed_verbatim_not_evaluated public_ip_never_appears
+    real_capture_round_trips_through_the_display)
 for current in "${cases[@]}"; do "$current"; done
 
 if ((failures)); then echo "$failures failure(s)"; exit 1; fi
