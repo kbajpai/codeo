@@ -8,6 +8,12 @@ set -euo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 skill="$repo/skills/meta/SKILL.md"
 fail=0
+# The changelog text as a release leaves it: CHANGELOG.md, then every fragment still in changelog.d.
+cl=$(mktemp)
+trap 'rm -f "$cl"' EXIT
+(cd "$repo" && bash tools/changelog.sh cat) > "$cl" || { printf 'FAIL tools/changelog.sh cat failed\n'; exit 1; }
+# page_path: a page of the repo, or the changelog text for the name "changelog".
+page_path() { if [[ $1 == changelog ]]; then printf '%s' "$cl"; else printf '%s' "$repo/$1"; fi; }
 check_fail() { printf 'FAIL %s\n' "$1"; fail=1; }
 
 [[ -f $skill ]] || { printf 'FAIL skills/meta/SKILL.md does not exist\n'; exit 1; }
@@ -33,25 +39,20 @@ for page in .devcontainer/README.md .sbx/README.md; do
     grep -qF '.codeo-host' "$repo/$page" || check_fail "$page does not name .codeo-host"
 done
 grep -qF 'codeo-host.sh' "$repo/docs/container-templates.md" || check_fail "docs/container-templates.md does not name codeo-host.sh"
-frag="$repo/changelog.d/223.md"
-if [[ -f $frag ]]; then
-    bullets=$(grep -c '^- ' "$frag" || true)
-    [[ $bullets -ge 4 ]] || check_fail "changelog.d/223.md has fewer than four bullets"
-    bad=$(grep '^- ' "$frag" | grep -vE '\(#223\)\.?$' || true)
-    [[ -z $bad ]] || check_fail "a changelog.d/223.md bullet does not end (#223): $bad"
-else
-    check_fail "changelog.d/223.md does not exist"
-fi
+bullets=$(grep -cE '^- .*\(#223\)\.$' "$cl" || true)
+[[ $bullets -ge 4 ]] || check_fail "the changelog text has fewer than four (#223). bullets"
+bad=$(grep '^- ' "$cl" | grep -F '#223' | grep -vE '\(#223\)\.?$' || true)
+[[ -z $bad ]] || check_fail "a changelog bullet naming #223 does not end (#223): $bad"
 ! grep -qF "or the sbx script" "$repo/README.md" || check_fail "README.md says the sbx script writes late for every command"
 for page in README.md .devcontainer/README.md .sbx/README.md; do
     ! grep -qiE 'three scripts' "$repo/$page" || check_fail "$page still says three scripts"
 done
 
 # The late-record commands of a container are `codeo home` and `codeo shell`: `codeo issue` stops at an existing container.
-for page in README.md .devcontainer/README.md changelog.d/223.md; do
+for page in README.md .devcontainer/README.md changelog; do
     for bad in '`codeo home`, `codeo issue` or `codeo shell`' '`codeo home`, `codeo issue` and `codeo shell`' \
         '`codeo home`, `codeo issue`, `codeo shell`' 'codeo home, codeo issue or codeo shell'; do
-        ! grep -qF -- "$bad" "$repo/$page" || check_fail "$page lists codeo issue as a late-record command: $bad"
+        ! grep -qF -- "$bad" "$(page_path "$page")" || check_fail "$page lists codeo issue as a late-record command: $bad"
     done
 done
 
@@ -72,12 +73,11 @@ grep -qF 'only when a launcher did not start the container (`CODEO_CMD_MODE` uns
     check_fail ".devcontainer/README.md does not state the cmd-mode rule"
 grep -qF 'works in the home container, an issue container and a sandbox' "$repo/.devcontainer/README.md" ||
     check_fail ".devcontainer/README.md does not say where /codeo:meta works"
-cl="$repo/changelog.d/223.md"
-grep -qF 'private' "$cl" || check_fail "changelog.d/223.md lacks the private-address rule"
-grep -qF 'CODEO_CMD_MODE' "$cl" || check_fail "changelog.d/223.md lacks the cmd-mode rule"
+grep -qF 'private' "$cl" || check_fail "the changelog lacks the private-address rule"
+grep -qF 'CODEO_CMD_MODE' "$cl" || check_fail "the changelog lacks the cmd-mode rule"
 while IFS= read -r line; do
-    [[ $line == '- '* ]] || continue
-    [[ $line == *' (#223).' ]] || check_fail "changelog.d/223.md bullet does not end (#223).: ${line:0:60}"
+    [[ $line == '- '* && $line == *'#223'* ]] || continue
+    [[ $line == *' (#223).' ]] || check_fail "the changelog bullet naming #223 does not end (#223).: ${line:0:60}"
 done < "$cl"
 
 # Round 3 documentation: the placeholder, default-route and sandbox-late rules.
@@ -92,18 +92,18 @@ grep -qF 'Recorded by:' "$repo/.devcontainer/README.md" || check_fail ".devconta
 sk=$(sed -n '/^## meta$/,$p' "$repo/docs/skills.md")
 [[ $sk == *'.codeo-sandbox'* ]] || check_fail "docs/skills.md meta section does not name .codeo-sandbox"
 grep -qF 'image pin is not read for an existing sandbox' "$repo/.sbx/README.md" || check_fail ".sbx/README.md lacks the late-image sentence"
-grep -qF 'the interface the default route uses' "$cl" || check_fail "changelog.d/223.md lacks the default-route rule"
-grep -qF 'replaced by the real record' "$cl" || check_fail "changelog.d/223.md lacks the placeholder-replacement rule"
-for page in README.md .devcontainer/README.md changelog.d/223.md; do
-    ! grep -qF 'never a Docker bridge address' "$repo/$page" || check_fail "$page overclaims: never a Docker bridge address"
+grep -qF 'the interface the default route uses' "$cl" || check_fail "the changelog lacks the default-route rule"
+grep -qF 'replaced by the real record' "$cl" || check_fail "the changelog lacks the placeholder-replacement rule"
+for page in README.md .devcontainer/README.md changelog; do
+    ! grep -qF 'never a Docker bridge address' "$(page_path "$page")" || check_fail "$page overclaims: never a Docker bridge address"
 done
 ! grep -qF 'without a route the global' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md says without a route"
 grep -qF 'without a usable route source' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the usable-route-source rule"
 grep -qF 'else none, or a VS Code placeholder' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md diagram does not draw the placeholder case"
 ! grep -qF 'The first line of a record it shows' "$repo/docs/skills.md" || check_fail "docs/skills.md says first line"
-for page in README.md changelog.d/223.md; do
-    grep -qF 'hostname -I` skips only the default Docker bridge, 172.17.*' "$repo/$page" || check_fail "$page lacks the per-probe bridge rule"
-    ! grep -qF 'bridge address is skipped when the default route gives none' "$repo/$page" || check_fail "$page overclaims the bridge skip"
+for page in README.md changelog; do
+    grep -qF 'hostname -I` skips only the default Docker bridge, 172.17.*' "$(page_path "$page")" || check_fail "$page lacks the per-probe bridge rule"
+    ! grep -qF 'bridge address is skipped when the default route gives none' "$(page_path "$page")" || check_fail "$page overclaims the bridge skip"
 done
 ! grep -qF 'bridge address is skipped when the default route gives none' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md overclaims the bridge skip"
 grep -qF 'skipping `docker*`, `br-*`, `virbr*` and `veth*`' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the per-probe bridge sentence"
