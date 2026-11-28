@@ -729,6 +729,29 @@ unwritable_record_path_is_one_todo_and_exit_0() {
     [[ ! -e $ds_dir/no-such-dir ]] || fail "the directory was created"
 }
 
+cmd_mode_without_a_record_writes_none() {
+    local rec n
+    ds_setup cmdnorec || return 0
+    ds_identity
+    rec="$ds_dir/home/.codeo-host"
+    DS_CMD_MODE=1 ds_run
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    [[ ! -e $rec ]] || fail "a record was written in cmd mode: $(cat "$rec")"
+    n=$(ds_todos 'host record'); ((n == 0)) || fail "wanted no host record TODO, got $n: $ds_err"
+}
+
+cmd_mode_keeps_a_launcher_record() {
+    local rec
+    ds_setup cmdkeep || return 0
+    ds_identity
+    rec="$ds_dir/home/.codeo-host"
+    printf '# codeo host record: x\ncaptured=2026-01-01T00:00:00Z\nsource=host-command\ncontainer=c\n' > "$rec"
+    cp "$rec" "$ds_dir/rec-before"
+    DS_CMD_MODE=1 ds_run
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    cmp -s "$rec" "$ds_dir/rec-before" || fail "the record changed in cmd mode: $(cat "$rec")"
+}
+
 ds_no_issue() {
     printf '%b' "$1" > "$ds_dir/codeo-home/.codeo/active"
     cp "$ds_dir/codeo-home/.codeo/active" "$ds_dir/active-before"
@@ -2894,6 +2917,8 @@ cases=(
     start_nonempty_lock_file_is_left_alone
     start_writes_a_dev_container_record_when_none_exists
     start_keeps_a_record_a_launcher_wrote
+    cmd_mode_without_a_record_writes_none
+    cmd_mode_keeps_a_launcher_record
     unwritable_record_path_is_one_todo_and_exit_0
     start_newline_only_lock_file_is_a_todo
     start_lock_file_without_an_issue_line_is_a_todo

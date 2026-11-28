@@ -277,11 +277,12 @@ fi
 # 3b. Window title: write this clone's title into .vscode/settings.json. Cmd mode (CODEO_CMD_MODE set) skips it: there is no VS Code to name.
 [[ -n ${CODEO_CMD_MODE:-} ]] || bash .devcontainer/scripts/window-title.sh || add_todo "window-title.sh did not finish: fix what it printed, then run bash .devcontainer/scripts/window-title.sh"
 
-# 3b'. Host record: a record already there (a launcher wrote it before this script ran) is never touched. Otherwise VS Code
-# started this container and nothing of codeo's ran on the host, so write the record codeo-host.sh would, with every host
+# 3b'. Host record: a record already there (a launcher wrote it before this script ran) is never touched. Both launchers set
+# CODEO_CMD_MODE and VS Code never does, so with it set a missing record is the launcher's to write, late, on the next run:
+# no placeholder then. Otherwise VS Code started this container and nothing of codeo's ran on the host, so write the record codeo-host.sh would, with every host
 # fact unknown. It goes through a temp file beside the record, then mv; a failure is one TODO and never changes the exit status.
 host_record=${CODEO_HOST_RECORD:-$HOME/.codeo-host}
-if [[ ! -e $host_record ]]; then
+if [[ -z ${CODEO_CMD_MODE:-} && ! -e $host_record ]]; then
     host_why="unknown: VS Code started this container, and nothing of codeo's ran on the host"
     host_now=$(date -u +%Y-%m-%dT%H:%M:%SZ 2>/dev/null) || host_now=
     [[ -n $host_now ]] || host_now='unknown: date not available'
