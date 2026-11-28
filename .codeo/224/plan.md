@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-**Round 2, after a send-back from `/codeo:qc` round 1. Q3 is answered and the round-2 draft is under review (`.codeo/224/plan-draft.md`).** Round 1 below stays as written; its M3 row is the one QC found wrong (F1).
+**Round 2 is planned and approved: `docs/plans/2026-11-28-release-v1-0-12-round-2.md` (unstaged). Q3 is answered, nothing is open, `overlap.sh 224` printed nothing, and the `skill:meta` lease is released. The next step is `/codeo:implement`, once the plan is reviewed and committed.** Round 1 below stays as written; its M3 row is the one QC found wrong (F1).
 
 Planned and approved: `docs/plans/2026-11-28-release-v1-0-12.md` (unstaged). Q1-Q2 are answered, nothing is open, `overlap.sh 224` printed nothing and the `skill:meta` lease is held. The next step is `/codeo:implement`, once the plan is reviewed and committed.
 
@@ -93,15 +93,6 @@ Calls I made without a question:
 - Changing `docs/release-checklist.md` is out of scope (issue). Its step 6 wording on a leftover `## Unreleased` is F18 of #207, filed in #226.
 
 
-### Footprint
-
-```
-files:      .codeo/config.json, .codeo/224/**, docs/plans/2026-11-28-release-v1-0-12.md, docs/plans/2026-11-28-release-v1-0-12-round-2.md, README.md, .devcontainer/README.md, docs/container-templates.md, changelog.d/224.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
-
 ## Outcome
 
 | | |
@@ -118,9 +109,37 @@ sequenced:  none
 **Risk for `/codeo:qc`.** Criteria 3-8 depend on your merge, tag and rebuild; criterion 7 is met when `/codeo:close`'s PR merges. README edits must be checked against the cited code, not the plan summary. `main` may move before Task 1.
 
 
+### Round 2
+
+2026-11-28
+(send-back from qc.md round 1)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-11-28-release-v1-0-12-round-2.md` (approved 2026-11-28, unstaged) |
+| Shape | Plan under `docs/plans/`, 5 tasks; no reference doc |
+
+**Decisions.** Q3: the correction ships on this branch, so it reaches `main` with the pin pull request and the next release, with a `changelog.d/224.md` fragment; no v1.0.13 is cut now. Criterion 2 is met on `main`, not in the `v1.0.12` tag (a pushed tag is never moved), and `/codeo:qc` records it that way. The five QC findings are answered: F1 (`codeo done` needs `jq`; the round-1 M3 row read `cmd_done`'s body alone and was wrong), F2 and F4 (`README.md`'s condition and its command list), F3 (the same sentence in `.devcontainer/README.md` and `docs/container-templates.md`, which the footprint now names) and F5 (the `codeo go` troubleshooting cause). The `skill:meta` lease is released: this round changes no skill file.
+
+**Rejected.** Cutting v1.0.13 straight away, and filing the corrections as an issue with the pin PR merged over a missing fix (Q3).
+
+**Documentation pages the plan changes:** `README.md`, `.devcontainer/README.md` and `docs/container-templates.md`. No wiki module. No intake question was resolved by this skill; no issue was filed; the `engineering` skills were not used (no new component, no technology choice).
+
+**Risk for `/codeo:qc`.** Each edit must come from the code: re-check F1 against `home_clone`, `plugin_root`, `role.sh` and `cleanup.sh prove` rather than this plan, which was wrong about it once. The three pages must agree on which commands stop at the home directory.
+
+### Footprint
+
+```
+files:      .codeo/config.json, .codeo/224/**, docs/plans/2026-11-28-release-v1-0-12.md, docs/plans/2026-11-28-release-v1-0-12-round-2.md, README.md, .devcontainer/README.md, docs/container-templates.md, changelog.d/224.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Log
 
 - 2026-11-28 — Q1-Q2 raised · cost: 8m · fable-5-2 116k in + 1.2M cached / 16k out · sonnet-5-5 377k in + 7.1M cached / 43k out
 - 2026-11-28 — Q1-Q2 answered; draft written to plan-draft.md for review · cost: unavailable
 - 2026-11-28 — planned: docs/plans/2026-11-28-release-v1-0-12.md · cost: 3m · sonnet-5-5 147k in + 1.6M cached / 21k out
 - 2026-11-28 — round 2 (send-back from qc.md round 1): Q3 raised · cost: 0m · fable-5-2 295k in + 28k cached / 1k out
+- 2026-11-28 — planned (round 2, send-back from qc.md round 1): docs/plans/2026-11-28-release-v1-0-12-round-2.md; the `skill:meta` lease released · cost: 3m · fable-5-2 305k in + 683k cached / 4k out · sonnet-5-5 41k in + 2.7M cached / 13k out
