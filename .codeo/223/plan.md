@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, finished. Q5 is answered, the footprint check prints nothing and the `skill:meta` lease is held. The round-2 plan is written at `docs/plans/2026-11-28-record-host-meta-223-round-2.md`, unstaged. Next: `/codeo:implement`.
+Round 3, after a send-back from `/codeo:qc` round 2 (F10-F17). No question is open: each finding has one truthful fix that needs no decision from the engineer. The round-3 plan is drafted at `.codeo/223/plan-draft.md` and waits for approval.
 
 ## Questions
 
@@ -135,3 +135,4 @@ sequenced:  none
 - 2026-11-28 — planned: docs/plans/2026-11-28-record-host-meta-223.md · cost: 8m · fable-5-2 113k in + 1.4M cached / 15k out · sonnet-5-5 249k in + 1.8M cached / 34k out
 - 2026-11-28 — round 2 (send-back from qc.md round 1): Q5 raised · cost: 0m · fable-5-2 341k in + 25k cached / 800 out
 - 2026-11-28 — planned (round 2): docs/plans/2026-11-28-record-host-meta-223-round-2.md · cost: 9m · fable-5-2 349k in + 762k cached / 3k out · sonnet-5-5 30k in + 1.5M cached / 11k out
+- 2026-11-28 — round 3 (send-back from qc.md round 2): no question raised, draft written for review · cost: 1m · fable-5-2 478k in + 28k cached / 3k out
