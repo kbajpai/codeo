@@ -79,7 +79,7 @@ d=${0%/bin/*}
 n=${0##*/}
 f() { [[ -e "$d/out_$1" ]] && cat "$d/out_$1"; return 0; }
 case $n in
-    uname) case "$1" in -s) f uname_s ;; -r) f uname_r ;; -m) f uname_m ;; -sr) f uname_s ;; esac ;;
+    uname) case "$1" in -s) f uname_s ;; -r) f uname_r ;; -m) f uname_m ;; -sr) echo "$(f uname_s) $(f uname_r)" ;; esac ;;
     sw_vers) case "$1" in -productName) f sw_vers_productName ;; -productVersion) f sw_vers_productVersion ;; esac ;;
     sysctl) f "sysctl_$2" ;;
     ipconfig) f "ipconfig_$2" ;;
@@ -96,7 +96,7 @@ STUB
 hs_run() {
     hs_status=0
     hs_err="$hs_dir/err"
-    hs_out_text=$(cd "$hs_dir" && env -i PATH="$hs_dir/bin:$hs_dir/sys" HOME="$hs_dir/home" \
+    hs_out_text=$(cd "$hs_dir" && env -i PATH="${HS_PATH-$hs_dir/bin:$hs_dir/sys}" HOME="$hs_dir/home" \
         CODEO_OS_RELEASE="$hs_dir/os-release" CODEO_MEMINFO="$hs_dir/meminfo" ${HS_ENV:-} \
         "$bash_abs" "$script" "$@" 2>"$hs_err") || hs_status=$?
 }
@@ -173,15 +173,37 @@ t_a_fact_the_host_cannot_supply_is_unknown_with_a_reason() {
 t_empty_path_gives_unknown_everywhere_and_exits_0() {
     current=empty_path_gives_unknown_everywhere_and_exits_0
     hs_setup empty linux
-    local n
-    for n in uname id hostname nproc docker; do hs_none "$n"; done
     rm -f "$hs_dir/os-release" "$hs_dir/meminfo"
-    hs_capture
+    HS_PATH= hs_capture
     [[ $hs_status -eq 0 ]] || fail "exit $hs_status"
-    local k
-    for k in host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
-        printf '%s\n' "$hs_out_text" | grep -q "^$k=unknown: .\+" || fail "$k not unknown with reason"
-    done
+    [[ ! -s $hs_err ]] || fail "stderr not empty: $(cat "$hs_err")"
+    local keys line
+    keys=$(printf '%s\n' "$hs_out_text" | sed -n 's/^\([a-z_]*\)=.*/\1/p' | tr '\n' ' ')
+    [[ $keys == "captured source container image host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi " ]] || fail "keys: $keys"
+    while IFS= read -r line; do
+        case $line in '#'*) continue ;; *=) fail "empty value: $line" ;; esac
+    done <<<"$hs_out_text"
+    want 'container=c1'; want 'image=img:1'
+    want 'host_name=unknown: hostname not available'
+    want 'host_arch=unknown: uname not available'
+    HS_PATH= hs_run capture --name '' --image '' --source sandbox
+    want 'container=unknown: not given'; want 'image=unknown: not given'
+}
+
+t_macos_os_falls_back_to_uname_sr() {
+    current=macos_os_falls_back_to_uname_sr
+    hs_setup osfb macos
+    hs_none sw_vers
+    hs_capture
+    want 'host_os=Darwin 24.1.0'
+}
+
+t_non_numeric_memory_has_a_reason() {
+    current=non_numeric_memory_has_a_reason
+    hs_setup memx macos
+    hs_out sysctl_hw.memsize lots
+    hs_capture
+    want 'host_memory=unknown: memory size was not a number'
 }
 
 t_values_with_spaces_equals_and_substitutions_are_kept_verbatim() {
@@ -239,6 +261,8 @@ cases=(
     t_late_capture_adds_after_creation_yes
     t_engine_flag_replaces_docker
     t_a_fact_the_host_cannot_supply_is_unknown_with_a_reason
+    t_macos_os_falls_back_to_uname_sr
+    t_non_numeric_memory_has_a_reason
     t_empty_path_gives_unknown_everywhere_and_exits_0
     t_values_with_spaces_equals_and_substitutions_are_kept_verbatim
     t_no_network_lookup_is_ever_run

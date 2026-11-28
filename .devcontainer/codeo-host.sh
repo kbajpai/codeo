@@ -22,16 +22,20 @@ usage() {
 val=
 miss=
 
-# clean <text>: one line, trimmed.
+# Only bash builtins sit on the capture path besides the probed commands themselves, so a host with
+# an empty PATH still gets a full record.
+
+# clean <text>: one line (newlines become spaces), trimmed.
 clean() {
-    local v
-    v=$(printf '%s' "$1" | tr '\n\r' '  ')
+    local v=${1//$'\n'/ }
+    v=${v//$'\r'/ }
     v=${v#"${v%%[![:space:]]*}"}
     v=${v%"${v##*[![:space:]]}"}
     printf '%s' "$v"
 }
 
-note_miss() { [[ -n $miss ]] || miss=$1; }
+last_miss=
+note_miss() { last_miss=$1; [[ -n $miss ]] || miss=$1; }
 
 # probe <cmd…>: run it; sets val to its cleaned output, or leaves val empty and records why.
 probe() {
@@ -49,22 +53,26 @@ emit() {
     if [[ -n $val ]]; then printf '%s=%s\n' "$1" "$val"; else printf '%s=%s\n' "$1" "${miss:-unknown: no source}"; fi
     val=
     miss=
+    last_miss=
 }
 
-uname_out() { clean "$(uname "$@" 2>/dev/null)"; }
+uname_out() {
+    command -v uname >/dev/null 2>&1 || return 0
+    clean "$(uname "$@" 2>/dev/null)"
+}
 is_macos() { [[ $(uname_out -s) == Darwin ]]; }
 is_wsl() {
-    local r
-    r=$(uname_out -r)
-    r=$(printf '%s' "$r" | tr '[:upper:]' '[:lower:]')
-    [[ $r == *microsoft* && -n ${WSL_DISTRO_NAME:-} ]]
+    case $(uname_out -r) in *[Mm][Ii][Cc][Rr][Oo][Ss][Oo][Ff][Tt]*) [[ -n ${WSL_DISTRO_NAME:-} ]] ;; *) return 1 ;; esac
 }
 
-# file_line <file> <sed-expr>: the sed -n output of a readable file, else a miss.
-file_line() {
+# file_key <file> <prefix>: sets val to the rest of the first line of the file that starts with prefix.
+file_key() {
+    local line
     val=
     if [[ ! -r $1 ]]; then note_miss "unknown: $1 not available"; return 1; fi
-    val=$(clean "$(sed -n "$2" "$1" 2>/dev/null | head -n 1)")
+    while IFS= read -r line || [[ -n $line ]]; do
+        case $line in "$2"*) val=$(clean "${line#"$2"}"); break ;; esac
+    done <"$1"
     if [[ -z $val ]]; then note_miss "unknown: $1 printed nothing"; return 1; fi
 }
 
@@ -84,14 +92,18 @@ fact_os() {
             if probe sw_vers -productVersion; then val="$p $val"; else val=$p; fi
         fi
     else
-        if file_line "$rel" 's/^PRETTY_NAME=//p'; then
+        if file_key "$rel" PRETTY_NAME=; then
             v=$val
             v=${v#\"}; v=${v%\"}; v=${v#\'}; v=${v%\'}
             val=$v
         fi
-        [[ -n $val ]] || probe uname -sr
     fi
-    if [[ -n $val ]] && is_wsl; then val="$val (WSL2, $WSL_DISTRO_NAME)"; fi
+    [[ -n $val ]] || probe uname -sr
+    if [[ -n $val ]]; then
+        if is_wsl; then val="$val (WSL2, $WSL_DISTRO_NAME)"; fi
+    else
+        miss=$last_miss
+    fi
     emit host_os
 }
 
@@ -107,12 +119,12 @@ fact_memory() {
     local n
     if is_macos; then
         if probe sysctl -n hw.memsize; then
-            case $val in *[!0-9]*) val= ;; *) val="$((val / 1073741824)) GiB" ;; esac
+            case $val in *[!0-9]*) val=; miss='unknown: memory size was not a number' ;; *) val="$((val / 1073741824)) GiB" ;; esac
         fi
     else
-        if file_line "${CODEO_MEMINFO:-/proc/meminfo}" 's/^MemTotal:[[:space:]]*\([0-9]*\).*/\1/p'; then
-            n=$val
-            case $n in *[!0-9]*) val= ;; *) val="$(((n + 524288) / 1048576)) GiB" ;; esac
+        if file_key "${CODEO_MEMINFO:-/proc/meminfo}" MemTotal:; then
+            n=${val%%[!0-9]*}
+            if [[ -n $n ]]; then val="$(((n + 524288) / 1048576)) GiB"; else val=; miss='unknown: memory size was not a number'; fi
         fi
     fi
     emit host_memory
@@ -124,24 +136,29 @@ fact_engine() {
 }
 
 fact_lan() {
-    local out
+    local out w prev line
     if is_macos; then
         probe ipconfig getifaddr en0 || probe ipconfig getifaddr en1
     else
         if probe hostname -I; then val=${val%% *}; fi
         if [[ -z $val ]] && command -v ip >/dev/null 2>&1; then
-            out=$(ip route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([^ ]*\).*/\1/p' | head -n 1)
-            val=$(clean "$out")
+            out=$(ip route get 1.1.1.1 2>/dev/null) || out=
+            prev=
+            for w in $out; do
+                if [[ $prev == src ]]; then val=$w; break; fi
+                prev=$w
+            done
         fi
     fi
     emit lan_ip
 }
 
 fact_wifi() {
+    local line
     if is_macos; then
         if probe networksetup -getairportnetwork en0; then
             case $val in
-                "You are not associated"*) val=; note_miss 'unknown: networksetup printed nothing' ;;
+                "You are not associated"*) val=; miss='unknown: networksetup printed nothing' ;;
                 *redacted*) val=; miss='unknown: macOS hides the Wi-Fi name from command-line tools without Location Services permission' ;;
                 *) val=${val#Current Wi-Fi Network: } ;;
             esac
@@ -149,25 +166,27 @@ fact_wifi() {
     else
         probe iwgetid -r
         if [[ -z $val ]] && command -v nmcli >/dev/null 2>&1; then
-            val=$(clean "$(nmcli -t -f active,ssid dev wifi 2>/dev/null | sed -n 's/^yes://p' | head -n 1)")
+            while IFS= read -r line; do
+                case $line in yes:*) val=$(clean "${line#yes:}"); break ;; esac
+            done < <(nmcli -t -f active,ssid dev wifi 2>/dev/null)
         fi
     fi
     emit wifi
 }
 
 capture() {
-    local name= image= source= late= engine= have_engine=
+    local name= image= source= late= engine= have_engine= got_name= got_image=
     while [[ $# -gt 0 ]]; do
         case $1 in
-            --name) [[ $# -ge 2 ]] || usage; name=$2; shift 2 ;;
-            --image) [[ $# -ge 2 ]] || usage; image=$2; shift 2 ;;
+            --name) [[ $# -ge 2 ]] || usage; name=$2; got_name=1; shift 2 ;;
+            --image) [[ $# -ge 2 ]] || usage; image=$2; got_image=1; shift 2 ;;
             --source) [[ $# -ge 2 ]] || usage; source=$2; shift 2 ;;
             --engine) [[ $# -ge 2 ]] || usage; engine=$2; have_engine=1; shift 2 ;;
             --late) late=1; shift ;;
             *) usage ;;
         esac
     done
-    [[ -n $name && -n $image ]] || usage
+    [[ -n $got_name && -n $got_image ]] || usage
     case $source in host-command|sandbox) ;; *) usage ;; esac
     [[ -n $have_engine ]] || engine=
 
@@ -178,8 +197,9 @@ capture() {
     printf 'captured=%s\n' "$now"
     printf 'source=%s\n' "$source"
     [[ -z $late ]] || echo 'after_creation=yes'
-    printf 'container=%s\n' "$(clean "$name")"
-    printf 'image=%s\n' "$(clean "$image")"
+    name=$(clean "$name"); image=$(clean "$image")
+    printf 'container=%s\n' "${name:-unknown: not given}"
+    printf 'image=%s\n' "${image:-unknown: not given}"
     fact_name
     fact_user
     fact_os
