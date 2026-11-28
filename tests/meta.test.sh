@@ -40,7 +40,7 @@ wifi=HomeNet
 REC
 }
 
-run() { out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/no-dockerenv" CODEO_CONTAINERENV="$scratch/no-containerenv" bash "$script" "$@"); }
+run() { out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/no-dockerenv" CODEO_CONTAINERENV="$scratch/no-containerenv" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$@"); }
 has() { grep -qxF -- "$1" <<<"$out" || fail "missing line: $1"; }
 not_has() { ! grep -qF -- "$1" <<<"$out" || fail "unexpected text: $1"; }
 
@@ -94,12 +94,26 @@ missing_key_prints_not_recorded() {
 
 no_record_in_a_container_says_created_before() {
     : > "$scratch/dockerenv"
-    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv" CODEO_CONTAINERENV="$scratch/none" bash "$script" "$scratch/absent")
+    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
     has 'No host record: this container was created before codeo recorded its host. Run codeo shell <N> on the host for an issue container or codeo home for the home container, or rebuild with --rebuild, to write one.'
     not_has 'codeo issue'
-    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/dockerenv" bash "$script" "$scratch/absent")
+    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/dockerenv" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
     has 'No host record: this container was created before codeo recorded its host. Run codeo shell <N> on the host for an issue container or codeo home for the home container, or rebuild with --rebuild, to write one.'
     not_has 'codeo issue'
+}
+
+no_record_in_a_sandbox_names_issue_sandbox() {
+    : > "$scratch/sandbox-mark"
+    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/sandbox-mark" bash "$script" "$scratch/absent")
+    has 'No host record: this sandbox was created without a record. Run codeo issue <N> --sandbox on the host to write one.'
+    not_has 'not a container'
+}
+
+no_record_in_a_container_still_names_shell_home_rebuild() {
+    : > "$scratch/dockerenv"
+    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
+    has 'No host record: this container was created before codeo recorded its host. Run codeo shell <N> on the host for an issue container or codeo home for the home container, or rebuild with --rebuild, to write one.'
+    not_has 'sandbox'
 }
 
 no_record_on_the_host_says_not_a_container() {
@@ -133,6 +147,7 @@ public_ip_never_appears() {
 cases=(prints_every_fact_and_the_capture_time source_labels unknown_fact_prints_its_reason
     snapshot_note_names_lan_ip_and_wifi_as_stale late_record_says_captured_after_creation
     missing_key_prints_not_recorded no_record_in_a_container_says_created_before
+    no_record_in_a_sandbox_names_issue_sandbox no_record_in_a_container_still_names_shell_home_rebuild
     no_record_on_the_host_says_not_a_container works_in_an_empty_directory_with_no_repo
     value_is_printed_verbatim_not_evaluated public_ip_never_appears)
 for current in "${cases[@]}"; do "$current"; done

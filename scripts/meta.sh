@@ -8,13 +8,16 @@
 #       With a record: a heading, one `Label: value` line per fact (a fact the file lacks reads
 #       `unknown: not recorded`), `Captured after creation: yes — …` for a late record, then a note that the
 #       record is a snapshot. Without one, a single `No host record: …` line (the wording depends on whether
-#       /.dockerenv or /run/.containerenv exists; CODEO_DOCKERENV and CODEO_CONTAINERENV override them).
+#       the sandbox marker ${CODEO_SANDBOX_MARK:-$HOME/.codeo-sandbox} exists, else on whether /.dockerenv or
+#       /run/.containerenv exists; CODEO_DOCKERENV and CODEO_CONTAINERENV override those two).
 set -euo pipefail
 
 record=${1:-${CODEO_HOST_RECORD:-${HOME:-}/.codeo-host}}
 
 if [[ ! -r $record || -d $record ]]; then
-    if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]]; then
+    if [[ -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} ]]; then
+        echo 'No host record: this sandbox was created without a record. Run codeo issue <N> --sandbox on the host to write one.'
+    elif [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]]; then
         echo 'No host record: this container was created before codeo recorded its host. Run codeo shell <N> on the host for an issue container or codeo home for the home container, or rebuild with --rebuild, to write one.'
     else
         echo 'No host record: this is not a container, so there is no record of a host. /codeo:meta reports the host of a codeo container or sandbox.'
