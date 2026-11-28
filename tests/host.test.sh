@@ -125,7 +125,7 @@ t_macos_record_has_every_key_in_order() {
     want 'source=host-command'; want 'container=c1'; want 'image=img:1'
     want "host_name=Kunal's Mac"; want 'host_user=dev'; want 'host_os=macOS 15.1'
     want 'host_arch=arm64'; want 'host_cpus=10'; want 'host_memory=16 GiB'
-    want 'engine=Docker Desktop 4.5.0'; want 'lan_ip=192.168.1.20'; want 'wifi=HomeNet'
+    want 'engine=Docker Desktop 4.5.0'; want 'lan_ip=192.168.1.20 (on en0, the default route was not read)'; want 'wifi=HomeNet'
     ! grep -q '^after_creation=' <<<"$hs_out_text" || fail "after_creation present"
 }
 
@@ -393,11 +393,17 @@ t_file_is_executable_and_matches_template() {
 t_private_address_is_recorded() {
     current=private_address_is_recorded
     local a
-    for a in 10.1.2.3 172.16.0.1 172.31.255.254 192.168.1.20 100.64.0.1 100.127.255.255 169.254.1.1 fd12:3456::1 fe80::1; do
+    for a in 10.1.2.3 192.168.1.20 100.64.0.1 100.127.255.255 169.254.1.1 fd12:3456::1 fe80::1; do
         hs_setup priv linux
         hs_out hostname_I "$a"
         hs_capture
         want "lan_ip=$a"
+    done
+    for a in 172.16.0.1 172.31.255.254; do
+        hs_setup priv172 linux
+        hs_out hostname_I "$a"
+        hs_capture
+        want "lan_ip=$a (from hostname -I, interface not known)"
     done
 }
 
@@ -435,7 +441,7 @@ t_macos_private_en1_wins_over_public_en0() {
     hs_out ipconfig_en0 203.0.113.9
     hs_out ipconfig_en1 10.2.3.4
     hs_capture
-    want 'lan_ip=10.2.3.4'
+    want 'lan_ip=10.2.3.4 (on en1, the default route was not read)'
     hs_setup mpub2 macos
     hs_out ipconfig_en0 203.0.113.9
     hs_capture
@@ -517,9 +523,49 @@ t_macos_without_default_route_tries_en0_en1() {
     hs_out ipconfig_en1 10.2.3.4
     hs_out ipconfig_en7 10.9.9.9
     hs_capture
-    want 'lan_ip=10.2.3.4'
+    want 'lan_ip=10.2.3.4 (on en1, the default route was not read)'
     hs_setup mnr2 macos
     hs_stub route
+    hs_capture
+    want 'lan_ip=192.168.1.20 (on en0, the default route was not read)'
+}
+
+t_hostname_i_bridge_range_pick_has_a_caveat() {
+    current=hostname_i_bridge_range_pick_has_a_caveat
+    hs_setup hib linux
+    hs_out hostname_I "172.18.0.1"
+    hs_capture
+    want 'lan_ip=172.18.0.1 (from hostname -I, interface not known)'
+    hs_setup hib2 linux
+    hs_out hostname_I "192.168.1.20"
+    hs_capture
+    want 'lan_ip=192.168.1.20'
+}
+
+t_tunnel_interfaces_are_skipped_in_the_address_list() {
+    current=tunnel_interfaces_are_skipped_in_the_address_list
+    hs_setup tis linux
+    hs_stub ip
+    hs_out ip_addr $'2: tailscale0    inet 100.101.102.103/32 scope global tailscale0\n3: eth0    inet 10.0.0.5/24 brd 10.0.0.255 scope global eth0'
+    hs_capture
+    want 'lan_ip=10.0.0.5'
+    hs_setup tis2 linux
+    hs_stub ip
+    hs_out ip_addr '2: wg0    inet 10.8.0.2/24 scope global wg0'
+    hs_capture
+    want 'lan_ip=unknown: ip printed nothing usable'
+}
+
+t_tunnel_default_route_has_a_caveat() {
+    current=tunnel_default_route_has_a_caveat
+    hs_setup tdr linux
+    hs_stub ip
+    hs_out ip_route "1.1.1.1 dev tun0 src 10.8.0.2 uid 0"
+    hs_capture
+    want 'lan_ip=10.8.0.2 (on tun0, a tunnel interface)'
+    hs_setup tdr2 linux
+    hs_stub ip
+    hs_out ip_route "1.1.1.1 via 192.168.1.1 dev eth0 src 192.168.1.20 uid 0"
     hs_capture
     want 'lan_ip=192.168.1.20'
 }
@@ -707,6 +753,9 @@ cases=(
     t_no_ip_tool_skips_172_17
     t_macos_default_route_interface_is_used
     t_macos_without_default_route_tries_en0_en1
+    t_hostname_i_bridge_range_pick_has_a_caveat
+    t_tunnel_interfaces_are_skipped_in_the_address_list
+    t_tunnel_default_route_has_a_caveat
     t_leading_zero_octet_is_not_private
     t_malformed_route_src_is_not_called_public
     t_malformed_candidates_only_give_an_honest_unknown

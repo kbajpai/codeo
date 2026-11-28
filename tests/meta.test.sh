@@ -238,7 +238,7 @@ STUB
     has 'CPUs: 10'
     has 'Memory: 16 GiB'
     has 'Engine: Docker Desktop 4.5.0'
-    has 'LAN IP: 192.168.1.20'
+    has 'LAN IP: 192.168.1.20 (on en0, the default route was not read)'
     has 'Wi-Fi: HomeNet'
     grep -q '^Captured: 20' <<<"$out" || fail "no Captured time: $out"
     not_has 'unknown: not recorded'

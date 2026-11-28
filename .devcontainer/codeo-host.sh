@@ -58,6 +58,10 @@ emit() {
     last_miss=
 }
 
+# lan_note <text>: appends " (<text>)" to a value that was found, where the value may mislead. A
+# missing value stays missing: a reason is never given a caveat.
+lan_note() { [[ -z $val ]] || val="$val ($1)"; }
+
 uname_out() {
     command -v uname >/dev/null 2>&1 || return 0
     clean "$(uname "$@" 2>/dev/null)"
@@ -201,6 +205,12 @@ is_address() {
 
 lan_public="unknown: the host's address is public, so it is not recorded"
 
+# is_tunnel_iface <name>: succeeds for a VPN or tunnel interface name.
+is_tunnel_iface() {
+    case $1 in tailscale*|wg*|tun*|tap*|utun*|zt*) return 0 ;; esac
+    return 1
+}
+
 # lan_pick <addr…>: sets val to the first private address. With none private, miss says the address
 # is public only when a candidate is a well-formed address; a malformed value is not public, so it
 # leaves miss alone (no address ever appears in a reason).
@@ -221,7 +231,7 @@ lan_pick() {
 # without a usable one, the global addresses of the interfaces that are not Docker/libvirt bridges;
 # without `ip`, `hostname -I` minus 172.17.*. macOS: the default route's interface, else en0 then en1.
 fact_lan() {
-    local out w prev line iface= src= a
+    local out w prev line iface= src= a dev= e0= e1=
     local -a cands=()
     val=
     if is_macos; then
@@ -235,26 +245,33 @@ fact_lan() {
         if [[ -n $iface ]]; then
             if probe ipconfig getifaddr "$iface"; then cands=("$val"); fi
         else
-            if probe ipconfig getifaddr en0; then cands=("$val"); fi
-            if probe ipconfig getifaddr en1; then cands=(${cands[@]+"${cands[@]}"} "$val"); fi
+            if probe ipconfig getifaddr en0; then e0=$val; cands=("$val"); fi
+            if probe ipconfig getifaddr en1; then e1=$val; cands=(${cands[@]+"${cands[@]}"} "$val"); fi
         fi
         lan_pick ${cands[@]+"${cands[@]}"} || true
+        if [[ -z $iface && -n $val ]]; then
+            if [[ $val == "$e0" ]]; then lan_note "on en0, the default route was not read"; else lan_note "on en1, the default route was not read"; fi
+        fi
         [[ -n $val || -n $miss ]] || miss='unknown: ipconfig printed nothing usable'
     elif command -v ip >/dev/null 2>&1; then
         out=$(ip route get 1.1.1.1 2>/dev/null) || out=
         prev=
         for w in $out; do
+            if [[ $prev == dev ]]; then dev=$w; fi
             if [[ $prev == src ]]; then src=$w; break; fi
             prev=$w
         done
         if [[ -n $src ]] && is_address "$src"; then
             lan_pick "$src" || true
+            case $dev in *[!A-Za-z0-9._-]*) dev= ;; esac
+            if [[ -n $val && -n $dev ]] && is_tunnel_iface "$dev"; then lan_note "on $dev, a tunnel interface"; fi
         else
             out=$(ip -o -4 addr show scope global 2>/dev/null) || out=
             while IFS= read -r line; do
                 # shellcheck disable=SC2086
                 set -- $line
                 case ${2:-} in docker*|br-*|virbr*|veth*) continue ;; esac
+                ! is_tunnel_iface "${2:-}" || continue
                 [[ ${3:-} == inet && -n ${4:-} ]] || continue
                 cands=(${cands[@]+"${cands[@]}"} "${4%%/*}")
             done <<<"$out"
@@ -267,6 +284,7 @@ fact_lan() {
                 case $a in 172.17.*) ;; *) cands=(${cands[@]+"${cands[@]}"} "$a") ;; esac
             done
             lan_pick ${cands[@]+"${cands[@]}"} || true
+            if [[ $val =~ ^172\.(1[6-9]|2[0-9]|3[01])\. ]]; then lan_note "from hostname -I, interface not known"; fi
             [[ -n $val || -n $miss ]] || miss='unknown: hostname printed nothing usable'
         fi
     fi
