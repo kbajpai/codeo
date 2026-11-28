@@ -47,6 +47,10 @@ version; if not, the steps you want dropped or added change the criteria.
 
 ## Notes
 
+**Answers given in conversation:** "Go with your picks" for Q1-Q3. Picks: v1.0.12 (patch, as every earlier release), gated on #223 only, same shape as #213.
+
+**Draft at the review gate:** title `Release v1.0.12 from main once #223 is closed, check the README, and pin codeo to it`; label `enhancement`; no Issue Type (the repository has none); priority `medium` (worth doing, nothing blocked), the same as #213; body in `body.md`.
+
 - Previous release issues: #213 (v1.0.11), #182 (v1.0.10), #168 (v1.0.9), #146 (v1.0.8), #100 (v1.0.7).
 - `docs/release-checklist.md` steps 6-8 are the release procedure.
 
@@ -57,3 +61,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-11-28 — Q1-Q3 raised
+- 2026-11-28 — Q1-Q3 answered ('go with your picks'); draft ready for review
