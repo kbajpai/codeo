@@ -248,6 +248,25 @@ t_both_tools_silent_names_both() {
     want 'wifi=unknown: neither iwgetid nor nmcli reported a network'
 }
 
+t_nmcli_lists_networks_but_none_active() {
+    current=nmcli_lists_networks_but_none_active
+    hs_setup nmnone linux
+    hs_stub nmcli
+    hs_out nmcli $'no:Neighbour\nno:Cafe'
+    hs_capture
+    want 'wifi=unknown: nmcli reported no active Wi-Fi network'
+}
+
+t_nmcli_with_iwgetid_silent_names_both() {
+    current=nmcli_with_iwgetid_silent_names_both
+    hs_setup nmiw linux
+    hs_stub nmcli
+    hs_out nmcli $'no:Neighbour\nno:Cafe'
+    hs_stub iwgetid
+    hs_capture
+    want 'wifi=unknown: neither iwgetid nor nmcli reported a network'
+}
+
 t_engine_without_platform_name() {
     current=engine_without_platform_name
     hs_setup engnone linux
@@ -713,6 +732,8 @@ cases=(
     t_not_associated_asserts_nothing
     t_redacted_name_is_unknown
     t_nmcli_colon_is_unescaped
+    t_nmcli_lists_networks_but_none_active
+    t_nmcli_with_iwgetid_silent_names_both
     t_both_tools_silent_names_both
     t_engine_without_platform_name
     t_engine_with_platform_name_is_kept

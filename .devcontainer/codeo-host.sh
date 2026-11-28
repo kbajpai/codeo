@@ -326,10 +326,12 @@ fact_wifi() {
         else
             if [[ -n $have_iw ]]; then probe iwgetid -r || true; fi
             if [[ -z $val && -n $have_nm ]]; then
+                local nm_lines=
                 while IFS= read -r line; do
+                    nm_lines=1
                     case $line in yes:*) val=$(clean "${line#yes:}"); val=${val//\\:/:}; break ;; esac
                 done < <(nmcli -t -f active,ssid dev wifi 2>/dev/null)
-                [[ -n $val ]] || { [[ -n $miss ]] || miss='unknown: nmcli printed nothing'; }
+                [[ -n $val ]] || { [[ -n $miss ]] || { if [[ -n $nm_lines ]]; then miss='unknown: nmcli reported no active Wi-Fi network'; else miss='unknown: nmcli printed nothing'; fi; }; }
             fi
             if [[ -z $val && -n $have_iw && -n $have_nm ]]; then miss='unknown: neither iwgetid nor nmcli reported a network'; fi
         fi
