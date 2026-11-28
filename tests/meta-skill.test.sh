@@ -94,6 +94,15 @@ sk=$(sed -n '/^## meta$/,$p' "$repo/docs/skills.md")
 grep -qF 'image pin is not read for an existing sandbox' "$repo/.sbx/README.md" || check_fail ".sbx/README.md lacks the late-image sentence"
 grep -qF 'the interface the default route uses' "$cl" || check_fail "changelog.d/223.md lacks the default-route rule"
 grep -qF 'replaced by the real record' "$cl" || check_fail "changelog.d/223.md lacks the placeholder-replacement rule"
+for page in README.md .devcontainer/README.md changelog.d/223.md; do
+    ! grep -qF 'never a Docker bridge address' "$repo/$page" || check_fail "$page overclaims: never a Docker bridge address"
+    grep -qF 'bridge address is skipped when the default route gives none' "$repo/$page" || check_fail "$page lacks the bridge-skip rule"
+done
+! grep -qF 'without a route the global' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md says without a route"
+grep -qF 'without a usable route source' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the usable-route-source rule"
+grep -qF 'else none, or a VS Code placeholder' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md diagram does not draw the placeholder case"
+grep -qF 'only where `hostname -I` is the probe' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the IPv6 probe rule"
+! grep -qF 'The first line of a record it shows' "$repo/docs/skills.md" || check_fail "docs/skills.md says first line"
 
 # has_does_not_depend_on_pipe_timing: under pipefail, a pipe into an early-exit grep can report 141 (SIGPIPE) when
 # grep quits at its first match, so a present line looks missing (and a negation can wrongly pass).

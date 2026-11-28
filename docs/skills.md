@@ -334,7 +334,7 @@ Shows the record of the host that created this container or sandbox: the machine
 
 ### Reads and writes
 
-- Reads the host record, `$HOME/.codeo-host` (or the path in `CODEO_HOST_RECORD`), as text; it never evals or sources it. Without a record it reads the sandbox marker `~/.codeo-sandbox`, `/.dockerenv` and `/run/.containerenv` to word its one-line answer. The first line of a record it shows is `Created by:`, or `Recorded by:` for a late record.
+- Reads the host record, `$HOME/.codeo-host` (or the path in `CODEO_HOST_RECORD`), as text; it never evals or sources it. Without a record it reads the sandbox marker `~/.codeo-sandbox`, `/.dockerenv` and `/run/.containerenv` to word its one-line answer. Its report has a `Created by:` line (`Recorded by:` for a record written after the environment existed).
 - Writes nothing but its report.
 
 ### Hand-offs and non-goals
