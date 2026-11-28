@@ -42,6 +42,7 @@ REC
 
 run() { out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/no-dockerenv" CODEO_CONTAINERENV="$scratch/no-containerenv" bash "$script" "$@"); }
 has() { grep -qxF -- "$1" <<<"$out" || fail "missing line: $1"; }
+not_has() { ! grep -qF -- "$1" <<<"$out" || fail "unexpected text: $1"; }
 
 prints_every_fact_and_the_capture_time() {
     write_record; run "$record"
@@ -94,9 +95,11 @@ missing_key_prints_not_recorded() {
 no_record_in_a_container_says_created_before() {
     : > "$scratch/dockerenv"
     out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv" CODEO_CONTAINERENV="$scratch/none" bash "$script" "$scratch/absent")
-    has 'No host record: this container was created before codeo recorded its host. Run codeo home, codeo issue or codeo shell on the host to write one.'
+    has 'No host record: this container was created before codeo recorded its host. Run codeo shell <N> on the host for an issue container or codeo home for the home container, or rebuild with --rebuild, to write one.'
+    not_has 'codeo issue'
     out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/dockerenv" bash "$script" "$scratch/absent")
-    has 'No host record: this container was created before codeo recorded its host. Run codeo home, codeo issue or codeo shell on the host to write one.'
+    has 'No host record: this container was created before codeo recorded its host. Run codeo shell <N> on the host for an issue container or codeo home for the home container, or rebuild with --rebuild, to write one.'
+    not_has 'codeo issue'
 }
 
 no_record_on_the_host_says_not_a_container() {

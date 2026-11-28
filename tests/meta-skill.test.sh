@@ -47,6 +47,14 @@ for page in README.md .devcontainer/README.md .sbx/README.md; do
     ! grep -qiE 'three scripts' "$repo/$page" || check_fail "$page still says three scripts"
 done
 
+# The late-record commands of a container are `codeo home` and `codeo shell`: `codeo issue` stops at an existing container.
+for page in README.md .devcontainer/README.md changelog.d/223.md; do
+    for bad in '`codeo home`, `codeo issue` or `codeo shell`' '`codeo home`, `codeo issue` and `codeo shell`' \
+        '`codeo home`, `codeo issue`, `codeo shell`' 'codeo home, codeo issue or codeo shell'; do
+        ! grep -qF -- "$bad" "$repo/$page" || check_fail "$page lists codeo issue as a late-record command: $bad"
+    done
+done
+
 # has_does_not_depend_on_pipe_timing: under pipefail, a pipe into an early-exit grep can report 141 (SIGPIPE) when
 # grep quits at its first match, so a present line looks missing (and a negation can wrongly pass).
 # These tests read from a here-string or a file instead.

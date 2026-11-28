@@ -125,6 +125,18 @@ t_running_container_without_record_gets_a_late_one() {
     grep -q '^source=host-command$' "$hl_dir/rec_stdin" || fail 'the late record lacks source=host-command'
 }
 
+t_rebuilt_container_gets_a_normal_record() {
+    hl_setup rebuild running
+    hl_run home --rebuild
+    [[ "$hl_rc" == 0 ]] || fail "home --rebuild exited $hl_rc: $hl_err"
+    local calls
+    calls=$(<"$hl_dir/calls")
+    [[ "$calls" == *'rm -f codeo-home'* ]] || fail "no docker rm -f: $calls"
+    [[ "$(hl_record_writes)" == 1 ]] || fail "expected one record write: $calls"
+    ! grep -q 'after_creation' "$hl_dir/rec_stdin" || fail 'a rebuilt container record is marked late'
+    grep -q '^source=host-command$' "$hl_dir/rec_stdin" || fail 'the rebuilt record lacks source=host-command'
+}
+
 t_shell_on_a_stopped_container_starts_it_then_records() {
     hl_setup shell stopped
     hl_run shell home
@@ -315,6 +327,7 @@ cases=(
     t_home_creation_writes_the_record_once
     t_second_run_does_not_rewrite
     t_running_container_without_record_gets_a_late_one
+    t_rebuilt_container_gets_a_normal_record
     t_shell_on_a_stopped_container_starts_it_then_records
     t_missing_codeo_host_prints_one_note_and_still_creates
     t_capture_failure_never_fails_the_launch

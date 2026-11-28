@@ -15,7 +15,7 @@ record=${1:-${CODEO_HOST_RECORD:-${HOME:-}/.codeo-host}}
 
 if [[ ! -r $record || -d $record ]]; then
     if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]]; then
-        echo 'No host record: this container was created before codeo recorded its host. Run codeo home, codeo issue or codeo shell on the host to write one.'
+        echo 'No host record: this container was created before codeo recorded its host. Run codeo shell <N> on the host for an issue container or codeo home for the home container, or rebuild with --rebuild, to write one.'
     else
         echo 'No host record: this is not a container, so there is no record of a host. /codeo:meta reports the host of a codeo container or sandbox.'
     fi
