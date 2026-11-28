@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code is read and four questions are open (Q1-Q4). Nothing is drafted yet: the answers decide which launch paths get a host record, how the capture code reaches the host, and whether the plan opens with a trial on your machine. No other workflow is in flight, so there is no overlap to ask about yet.
+Round 1. Q1-Q4 are answered (recommendations accepted; Q2 taken as skip). The plan is drafted at `.codeo/223/plan-draft.md` and waits for the engineer's approval.
 
 ## Questions
 
@@ -22,6 +22,7 @@ Round 1. The code is read and four questions are open (Q1-Q4). Nothing is drafte
 - *Pass a few values through `localEnv`:* only the host user and whatever else the host happens to export, which is rarely the machine name and never the OS version or network. It also means lifting the test's `localEnv` ban.
 
 **Answer:**
+Accepted the recommendation: the start script records what the container can see and marks each host fact unknown with the reason; `devcontainer.json` and its test stay as they are (engineer, in the conversation, 2026-11-28: "Go with your picks").
 
 ### Q2 — Will you run the short trial in Notes on your Mac now, or should the plan carry it as its first task?
 
@@ -35,6 +36,7 @@ Round 1. The code is read and four questions are open (Q1-Q4). Nothing is drafte
 If you run it, say which shell you typed in (zsh, bash, or other), so the plan's host tasks are written for it.
 
 **Answer:**
+Went with my pick, but its recommended option needs output only the engineer can produce and none was supplied, so I took the *skip* option (my interpretation): no trial. The capture tries the commands in Notes in order and records unknown with the reason when all fail, and `/codeo:qc` checks the first criterion on the engineer's Mac (engineer, in the conversation, 2026-11-28: "Go with your picks").
 
 ### Q3 — What should happen in a container that has no record because it was created before this change?
 
@@ -45,6 +47,7 @@ If you run it, say which shell you typed in (zsh, bash, or other), so the plan's
 - *Creation only:* `/codeo:meta` prints "no record: this container was created before codeo recorded its host" and names `--rebuild` as the way to get one. The launchers stay simpler, and the record always means "at creation".
 
 **Answer:**
+Accepted the recommendation: the launchers write a record into a running container that has none, marked as captured after creation; an existing record is never rewritten (engineer, in the conversation, 2026-11-28: "Go with your picks").
 
 ### Q4 — May the capture be a fourth host script, `codeo-host.sh`, installed beside the other three?
 
@@ -55,6 +58,7 @@ If you run it, say which shell you typed in (zsh, bash, or other), so the plan's
 - *The same function written into both launchers:* no new file to install, as `git_is_usable` is duplicated today. Roughly 80 lines exist twice, one copy under bash 3.2 rules and one under 4.3, and a test has to hold them equal.
 
 **Answer:**
+Accepted the recommendation: a shared `codeo-host.sh` beside the other host scripts (engineer, in the conversation, 2026-11-28: "Go with your picks").
 
 ## Notes
 
