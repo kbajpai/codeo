@@ -60,6 +60,17 @@ Accept all four. (The engineer's reply in the conversation, 2026-11-28: "go ahea
 - No invariants document, no shared environment, no `wiki` module; the overlay has no `plan-shape`, `proof-of-done` or `wiki-rules` section (each exits 3). The `shell` suite has no `filter`, so a task's proof is `bash tests/run.sh`.
 - Decided without a question, to be shown in the draft: `probe` treats a non-zero exit as a miss (F21); a late container record reads its image with `docker inspect` (F23); the sandbox engine reads `sbx <version>` (F22); WSL1 is told from WSL2 by the kernel release and carries no VM qualifier, since WSL1 shares the Windows network stack (F27); memory rounds the same way on macOS and Linux (F7).
 
+- 2026-11-28 — approved by the engineer ("Approved"); the plan is `docs/plans/2026-11-28-close-223-qc-leftovers-227.md`, left unstaged.
+
+### Footprint
+
+```
+files:      scripts/meta.sh, scripts/containers.sh, .devcontainer/codeo-host.sh, .devcontainer/codeo-container.sh, .devcontainer/scripts/devcontainer-start.sh, .sbx/codeo-sandbox.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.sbx/codeo-sandbox.sh, tests/meta.test.sh, tests/host.test.sh, tests/host-launch.test.sh, tests/devcontainer.test.sh, tests/cmd-mode.test.sh, README.md, .devcontainer/README.md, .sbx/README.md, docs/skills.md, docs/plans/2026-11-28-close-223-qc-leftovers-227.md, changelog.d/227.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
