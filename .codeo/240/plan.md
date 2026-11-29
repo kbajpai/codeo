@@ -109,6 +109,20 @@ Settled without a question (each is a default the plan takes; object in the answ
 - **Invariants:** none configured. **Wiki module:** not configured. Documentation pages the change moves: `docs/home-checkout.md`, `docs/dossier.md`, `docs/skills.md`, `docs/release-checklist.md`, `docs/container-templates.md`, `README.md`, `.devcontainer/README.md`, `CONTRIBUTING.md`.
 - The six exploration reports are in the session scratchpad only; their findings are summarised above and will be folded into the plan's ledger.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-11-29-close-medium-qc-leftovers-240.md` (committed at the engineer's request). Shape: a `$PLANS` implementation plan, 11 test-first tasks, no reference doc (nothing here is a standing decision).
+
+**Decisions (Q1-Q8, all "take the recommendation" — engineer: "go with your picks"):** guard refuses `stage`, `update-index`, `update-ref`, `notes`, `sparse-checkout`, attached `-C<dir>`, `--am` and rename sources; lists `~`/`$VAR`/bare `cd`, `checkout --`, `config`, `gc`, wrapper prefixes; `clean` and `branch -f` stay out and are named on the page. Stale-vs-edited triage run by blob ancestry; edited local + finished origin stops with one `intake:` line. Logins compared case-insensitively, no `--abandon` verb. Wizard: kept codename first, `sed` replaces `perl`, `--force` replaces a symlink, `--containers` refuses a `TODO-set-me` base before writing, docs sentences for N2 and M6. Changelog: append, refuse `1 → 2` and orphan text, released text untouched, F21 accepted, F12 reworded. Tests: poll count for `live`, `< 9` for `devcontainer`, per-command Try line, touched files 20x under load plus one full run.
+
+**Options rejected:** mtime for stale runs; a doctor check for N2; an env var for M6; hand-editing released `CHANGELOG.md:27`; running the moved-base check in close step 3; refusing unresolvable `cd` targets.
+
+**Documentation pages the plan changes:** `docs/home-checkout.md`, `docs/dossier.md`, `docs/skills.md`, `docs/release-checklist.md`, `docs/container-templates.md`, `README.md`, `.devcontainer/README.md`, `CONTRIBUTING.md`, `changelog.d/240.md`.
+
+**Intake questions resolved:** none; the open intake question (`git clean -fdx`, `git branch -f`) is kept out of scope and named on the page.
+
+**Leases taken:** `skill:close`, `skill:init`, `skill:triage`.
+
 ### Footprint
 
 ```
@@ -118,10 +132,7 @@ exclusive:  skill:close, skill:init, skill:triage
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-29 — Q1-Q8 raised · cost: unavailable until usage.sh runs at the hand-off
+- 2026-11-29 — planned: docs/plans/2026-11-29-close-medium-qc-leftovers-240.md · cost: 20m · fable-5-2 94k in + 607k cached / 14k out · sonnet-5-5 850k in + 12.1M cached / 130k out
