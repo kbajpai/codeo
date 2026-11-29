@@ -47,7 +47,7 @@ Run the commands from the directory that holds the downloaded file. The clone `c
 
 ## On every host
 
-These hold on macOS, and on Linux and WSL2 as far as they were tried (on WSL2 the program is `sbx.exe`, so the `sbx` commands below run as `sbx.exe`):
+These apply to every host, but they were observed on macOS only: on WSL2 the program is `sbx.exe` (the `sbx` commands below run as `sbx.exe`), and Linux was not tried:
 
 - `sbx secret set github --command 'gh auth token'` resolves `gh`'s token and saves it as a global secret.
 - A host with no global `user.name` and `user.email`, and no `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` in the environment, gets the start script's git identity `TODO` in the sandbox: set them with `git config --global user.name 'Your Name'` and `git config --global user.email you@example.com`.
@@ -61,7 +61,7 @@ The script needs bash 4.3 or later and runs on a Mac with these additions to the
 - `code` must be on `PATH` for `open`: in VS Code, run *Shell Command: Install 'code' command in PATH*, or set `CODEO_CODE` to the program.
 - Over SSH, `sbx login` does not open a browser from the SSH shell. It prints a one-time code and the URL `https://login.docker.com/activate`; open the URL on any machine and enter the code. On a locked login keychain it then fails with `macOS Keychain denied access` (the sign-in succeeded but the credentials could not be saved) until the keychain is unlocked with `security -v unlock-keychain ~/Library/Keychains/login.keychain-db` (see *The keychain over SSH on macOS* in `.devcontainer/README.md`, `#the-keychain-over-ssh-on-macos`); run `sbx login` again and it signs in and prints the warning `schedule credential exchange failed`, which does not stop the sign-in.
 - `sbx setup ssh` enables the `*.sbx` hosts. On the macOS trial it warned that it could not pre-trust the host key yet, and the first connect trusted it on use; on WSL2 the program is `sbx.exe`, and Linux was not tried.
-- git needs the Command Line Tools: `xcode-select --install` (Homebrew installs them). Without them `git` is a stub that opens an installer, so `issue` cannot clone.
+- git needs the Command Line Tools: `xcode-select --install` (Homebrew installs them). Without them `git` is a stub that opens an installer: `codeo-sandbox.sh issue` stops with one line telling you to run `xcode-select --install` before it clones, but `codeo issue <N> --sandbox` without a branch looks the branches up with the host's `git` first and can open the installer.
 
 ## Commands
 
