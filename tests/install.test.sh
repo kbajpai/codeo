@@ -301,13 +301,26 @@ t_no_args_ok_up_to_prereqs() {
     expect_no_pkg_calls
 }
 
+# expect_sectioned_help <label>: stdout is the seven-section help, with the usage line as its SYNOPSIS content.
+expect_sectioned_help() {
+    local want='NAME
+SYNOPSIS
+DESCRIPTION
+OPTIONS
+EXIT STATUS
+ENVIRONMENT
+EXAMPLES'
+    [[ $in_out == *"  ${usage_line#install: usage: }"* ]] || fail "$1: SYNOPSIS lacks the usage line: $in_out"
+    [[ $(grep -E '^[A-Z][A-Z ]*$' <<<"$in_out") == "$want" ]] || fail "$1: headings are not the seven sections: $in_out"
+}
+
 t_help_prints_usage() {
     local flag
     for flag in -h --help; do
         in_setup help
         in_run "$flag"
         [[ $in_rc -eq 0 ]] || fail "$flag: exit $in_rc, want 0"
-        [[ $in_out == "$usage_line" ]] || fail "$flag: stdout is: $in_out"
+        expect_sectioned_help "$flag"
         [[ -z $in_err ]] || fail "$flag: stderr is: $in_err"
     done
 }
@@ -413,7 +426,7 @@ t_help_works_without_the_prerequisites() {
     in_hide jq gh
     in_run --help
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc, want 0 (stderr: $in_err)"
-    [[ $in_out == "$usage_line" ]] || fail "stdout is: $in_out"
+    expect_sectioned_help help
 }
 
 t_prerequisites_still_checked_after_good_arguments() {
