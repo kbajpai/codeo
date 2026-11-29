@@ -23,6 +23,7 @@ At plan time, `plan.md` Q9 answered `glob:tests/*.test.sh` with *proceed and coo
 **Options:** *proceed and coordinate* (recommended: as in `plan.md` Q7 and Q9, the cases differ and both branches only add) · *sequence after #240* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate (the engineer, in conversation: "go with your picks", taking the recommended option).
 
 ## Notes
 
