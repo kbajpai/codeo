@@ -136,6 +136,13 @@ case_devcontainer_readme_describes_the_help() {
     fi
 }
 
+case_sbx_readme_names_the_help() {
+    local f=.sbx/README.md needle
+    for needle in 'codeo-sandbox.sh --help' 'Try'; do
+        grep -qF -- "$needle" "$f" || fail "$f lacks '$needle'"
+    done
+}
+
 cases=(
     case_the_guide_exists_with_its_sections
     case_every_codeo_command_is_accepted
@@ -144,6 +151,7 @@ cases=(
     case_go_and_done_name_their_home_clone
     case_links_resolve
     case_devcontainer_readme_describes_the_help
+    case_sbx_readme_names_the_help
 )
 for case_name in "${cases[@]}"; do "$case_name"; done
 h_finish
