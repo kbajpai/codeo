@@ -79,3 +79,37 @@ Engineer asked for sample tables in the body. Added an "Example output" section 
 ## Outcome (amendment)
 
 Amended #243 on GitHub 2026-11-29 after the engineer approved the draft (title widened, doctor table and example output added).
+
+## Amendment 2 — 2026-11-29
+
+The engineer asked: "Another edit for #243. I want every skill execution to end with a performance logs in table … It should clock with every skill & a final after the second close. It can be a comment. Also, if we can clock the tokens consumed, that'd be great." They quoted the five time buckets, which are #244's text, not #243's. Both issues are still Ready, unassigned and unstarted.
+
+Restated: every codeo skill run should end with a performance table that shows that run's time split into the five buckets (model, tool execution, network/GitHub, engineer wait, idle) and the tokens it used. After the final `/codeo:close`, the one that verifies the merge, a last table should total the whole workflow. It could be posted as a comment. `scripts/usage.sh` already measures wall time and tokens per model (for example `0m · opus-5-5 14k in + 110k cached / 1k out`) but has no buckets.
+
+### Q9 — Which issue changes
+- **A.** #244, which already owns the five buckets and the clock: add the per-skill table, the final total and tokens to it, and leave #243 as it is (my recommendation);
+- **B.** #243, as you said: it becomes the issue for every table, and depends on #244 for the numbers;
+- **C.** split: #244 gets the clock, the tables and the final total, and #243 only adds that the performance table uses the same table style.
+**Answer:**
+
+### Q10 — Which skills end with the table
+- **A.** the workflow steps only: `init`, `plan`, `implement`, `qc` and `close`, every invocation;
+- **B.** A, plus the standalone skills (`issue`, `triage`, `doctor`, `meta`, `setup`, `cleanup`), each clocking its own run;
+- **C.** another set?
+**Answer:**
+
+### Q11 — The final table
+"After the second close" — my reading is the `/codeo:close` that verifies the merge, with one table that totals every step of the workflow, send-back rounds included. #244's benchmark runs end at an abandon instead, so the final table would also follow an abandon (and a stash?). Is that right?
+**Answer:**
+
+### Q12 — "It can be a comment"
+Where does the table go:
+- **A.** each skill's table in its final chat message, above the closing block, and recorded in its dossier `## Log`; the final total also posted as one comment on the GitHub issue (my default);
+- **B.** every skill's table also posted as a comment on the issue (one comment per step);
+- **C.** a comment on the pull request instead of the issue;
+- **D.** you meant a Markdown/HTML comment inside a file, not a GitHub comment?
+**Answer:**
+
+### Q13 — Tokens
+`usage.sh` already counts tokens per model as input, cached input and output, subagents included. Show those three per model in the table, plus a total? Should cost in money be included too (#244 currently rules money out)?
+**Answer:**
