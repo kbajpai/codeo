@@ -35,6 +35,17 @@ Static proof now, the run's annotations read at close. (Engineer, with the quest
 - Kept as today without a question: the pin stays a floating major tag (`@v7`, as `@v4` was). Pinning a commit SHA is a different policy and outside "bump only" (`issue.md` Q2).
 - `/codeo:plan`'s `plan-shape`, `proof-of-done` and `wiki-rules` overlay points are not defined in this project (exit 3), so the generic shape and the default proof apply.
 
+- 2026-11-29 — approved by the engineer; the plan is written to `docs/plans/2026-11-29-checkout-node24-246.md`, unstaged.
+
+### Footprint
+
+```
+files:      .github/workflows/ci.yml, changelog.d/246.md, docs/plans/2026-11-29-checkout-node24-246.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
