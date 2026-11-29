@@ -323,8 +323,8 @@ fi
 if [[ $markdown -eq 1 ]]; then
     printf '%s\n' '| Check | Status | Detail |' '|---|---|---|'
     for i in "${!row_check[@]}"; do
-        mark=❌
-        [[ ${row_status[i]} == ok ]] && mark=✅
+        mark='❌'
+        [[ ${row_status[i]} == ok ]] && mark='✅'
         printf '| %s | %s | %s |\n' "${row_check[i]}" "$mark" "$(codeo_md_cell "${row_detail[i]}")"
     done
 fi
