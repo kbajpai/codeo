@@ -209,8 +209,11 @@ it.
   touched and by what evidence (`touched:`), what it waits on (`waits:`), qc's last verdict when
   there is one (`verdict:`), and a `live:` line per live session. `waits:` names a live stash or an
   abandon first (`resume — …`), then open questions (`engineer — plan.md Q2`), then
-  `review — dossier archived` once `close` has archived the dossier and
-  the archive is not on the base branch yet (the line does not look for a pull request: in the window between `close`'s archive push and `pr create` none is open, and the workflow waits for `/codeo:close` to open it, not for review), then the step the workflow
+  `/codeo:close` once `close` has archived the dossier and
+  the archive is not on the base branch yet, until `done/<N>/close.md` holds a `— pull request opened` round with its `#<number> <url>`
+  line, and `review — dossier archived` after it (the line is read from the pushed branch, with no
+  GitHub lookup: in the window between `close`'s archive push and `pr create` the workflow waits for
+  `/codeo:close` to open the pull request, not for review), then the step the workflow
   owes next, read from the rounds' send-back markers, qc's verdict and the last finished step
   and stepping past any `close` outcome no earlier rule took, and `nothing known` when none applies. The `touched:`,
   `waits:` and `verdict:` lines are read from the
