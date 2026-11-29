@@ -165,12 +165,10 @@ case_release_checklist_moves_the_man_page_version() {
 }
 
 case_changelog_fragment_exists() {
-    local f=changelog.d/233.md first out
-    [[ -f $f ]] || { fail "$f: No such file"; return 0; }
-    first=$(head -n 1 "$f")
-    [[ $first == '- '* ]] || fail "$f's first line does not start with '- '"
+    local out
     if out=$(bash tools/changelog.sh cat); then
         [[ $out == *'codeo(1)'* ]] || fail "changelog.sh cat does not include codeo(1)"
+        grep -E -- '^- .*\(#233\)\.$' <<<"$out" >/dev/null || fail "changelog.sh cat has no entry ending (#233)."
     else
         fail "changelog.sh cat exits non-zero"
     fi
