@@ -49,7 +49,6 @@ Run the commands from the directory that holds the downloaded file. The clone `c
 
 These hold on Linux, macOS and WSL2 alike:
 
-- Over SSH, `sbx login` does not open a browser from the SSH shell. It prints a one-time code and the URL `https://login.docker.com/activate`; open the URL on any machine and enter the code. It then signs in and prints the warning `schedule credential exchange failed`, the same warning as on Windows, which does not stop the sign-in.
 - `sbx secret set github --command 'gh auth token'` resolves `gh`'s token and saves it as a global secret. `sbx setup ssh` enables the `*.sbx` hosts; it warns that it could not pre-trust the host key yet, and the first connect trusts it on use.
 - A host with no global `user.name` and `user.email` gets the start script's git identity `TODO` in the sandbox: set them with `git config --global user.name 'Your Name'` and `git config --global user.email you@example.com`.
 
@@ -60,7 +59,7 @@ The script needs bash 4.3 or later and runs on a Mac with these additions to the
 - The stock bash is 3.2. Run `brew install bash` and make it the first `bash` on `PATH`.
 - `codeo` also needs `flock`: `brew install flock` (see *Installing the `codeo` command* in `.devcontainer/README.md`).
 - `code` must be on `PATH` for `open`: in VS Code, run *Shell Command: Install 'code' command in PATH*, or set `CODEO_CODE` to the program.
-- Over SSH, `sbx login` fails with `macOS Keychain denied access` until the login keychain is unlocked with `security -v unlock-keychain ~/Library/Keychains/login.keychain-db` (see *The keychain over SSH on macOS* in `.devcontainer/README.md`, `#the-keychain-over-ssh-on-macos`).
+- Over SSH, `sbx login` fails with `macOS Keychain denied access` until the login keychain is unlocked with `security -v unlock-keychain ~/Library/Keychains/login.keychain-db` (see *The keychain over SSH on macOS* in `.devcontainer/README.md`, `#the-keychain-over-ssh-on-macos`). With the keychain unlocked, it does not open a browser from the SSH shell: it prints a one-time code and the URL `https://login.docker.com/activate`; open the URL on any machine and enter the code. It then signs in and prints the warning `schedule credential exchange failed`, which does not stop the sign-in.
 - git needs the Command Line Tools: `xcode-select --install` (Homebrew installs them). Without them `git` is a stub that opens an installer, so `issue` cannot clone.
 
 ## Commands
