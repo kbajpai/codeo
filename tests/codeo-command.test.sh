@@ -303,6 +303,11 @@ t_creates_home() {
     [[ -f "$cm_home/codeo-container.sh" ]] || fail "home not created and populated"
 }
 
+# expect_short_usage <err>: the usage error is the two-line short form (Task 2 pins the called command's own line).
+expect_short_usage() {
+    [[ "$1" == $'usage: codeo <command> [args]\nTry \'codeo --help\' for more information.' ]] || fail "usage is not the short form: $1"
+}
+
 t_help_lists_commands() {
     cm_setup "$current"
     cm_run help
@@ -312,8 +317,6 @@ t_help_lists_commands() {
         grep -qw "$c" <<<"$cm_out" || fail "help does not name $c"
     done
     grep -q 'export PATH="$HOME/.local/bin:$PATH"' <<<"$cm_out" || fail "help lacks the PATH line"
-    grep -qF 'exits 1' <<<"$cm_out" && grep -qF 'warns on stderr' <<<"$cm_out" ||
-        fail "help does not say a failed listing warns and exits 1"
     [[ ! -s "$cm_dir/calls" ]] || fail "help made calls"
 }
 
@@ -769,15 +772,18 @@ t_lookup_branch_list_failure() {
 
 t_help_names_kind_flags() {
     cm_setup "$current"
-    cm_run help
-    local c
-    for c in 'shell home|<N> [--container|--sandbox]' 'open <N> [--container|--sandbox]' 'rm <N> [--force] [--container|--sandbox]'; do
-        grep -qF -- "$c" <<<"$cm_out" || fail "help lacks '$c'"
+    local c w
+    for w in shell open rm; do
+        cm_run help "$w"
+        case "$w" in
+            shell) c='shell home|<N> [--container|--sandbox]' ;;
+            open) c='open <N> [--container|--sandbox]' ;;
+            rm) c='rm <N> [--force] [--container|--sandbox]' ;;
+        esac
+        grep -qF -- "$c" <<<"$cm_out" || fail "help $w lacks '$c'"
     done
     cm_run frob
-    for c in 'shell home|<N> [--container|--sandbox]' 'open <N> [--container|--sandbox]' 'rm <N> [--force] [--container|--sandbox]'; do
-        grep -qF -- "$c" <<<"$cm_err" || fail "usage lacks '$c'"
-    done
+    expect_short_usage "$cm_err"
 }
 
 t_rm_refusal_stops_started_container() {
@@ -2107,10 +2113,10 @@ t_yes_refused_elsewhere() {
 
 t_usage_and_help_list_yes() {
     cm_setup "$current"
-    cm_run help
+    cm_run help issue
     grep -qF 'issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]' <<<"$cm_out" || fail "help lacks --yes: $cm_out"
     cm_run issue
-    grep -qF '[--container|--sandbox] [--yes]' <<<"$cm_err" || fail "usage lacks --yes: $cm_err"
+    expect_short_usage "$cm_err"
 }
 
 t_version_flags_print_the_constant() {
@@ -2145,7 +2151,7 @@ t_help_and_usage_list_version() {
     cm_run help
     grep -qF -- '--version, -v' <<<"$cm_out" || fail "help lacks --version: $cm_out"
     cm_run
-    grep -qF -- '--version, -v' <<<"$cm_err" || fail "usage lacks --version: $cm_err"
+    expect_short_usage "$cm_err"
 }
 
 # cm_keychain: the login keychain file in the scratch HOME.
@@ -2228,12 +2234,14 @@ t_bad_arguments_are_usage_before_the_keychain() {
 
 t_usage_and_help_list_go_and_done() {
     cm_setup "$current"
+    cm_run help go
+    grep -q 'codeo go <N>' <<<"$cm_out" || fail "help go: $cm_out"
+    cm_run help done
+    grep -q 'codeo done <N>' <<<"$cm_out" || fail "help done: $cm_out"
     cm_run help
-    { grep -q 'codeo go <N>' <<<"$cm_out" && grep -q 'codeo done <N>' <<<"$cm_out"; } || fail "help: $cm_out"
     { grep -qF "start the issue and open its container" <<<"$cm_out" && grep -qF "prove the issue finished and remove its container or sandbox" <<<"$cm_out"; } || fail "help text: $cm_out"
     cm_run
-    { grep -q '  go <N>' <<<"$cm_err" && grep -q '  done <N>' <<<"$cm_err"; } || fail "usage: $cm_err"
-    { grep -qF "start the issue and open its container" <<<"$cm_err" && grep -qF "prove the issue finished and remove its container or sandbox" <<<"$cm_err"; } || fail "usage text: $cm_err"
+    expect_short_usage "$cm_err"
 }
 
 # rm_stubs_152: rm_stubs for issue 152 (the stub names codeo-5).

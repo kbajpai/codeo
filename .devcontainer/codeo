@@ -6,8 +6,9 @@
 #   codeo help
 #
 # Every command checks its arguments first: a bad or missing argument, or an unknown command, prints
-# a usage on stderr, exits 2 and runs nothing. Add a command by writing a cmd_<name> function and
-# listing its name in the case in main.
+# a short usage on stderr, exits 2 and runs nothing. -h or --help among a command's arguments prints
+# that command's help. Add a command by writing `cmd_<name>`, its `help_text` entry and its dispatch
+# label.
 set -euo pipefail
 CODEO_VERSION=1.0.12
 
@@ -17,25 +18,47 @@ die() {
     exit "${2:-1}"
 }
 
-# usage [<message>]: print the command list on stderr, then the message as one codeo: line, and exit 2.
-usage() {
-    cat >&2 <<'USAGE'
-usage: codeo <command> [args]
-  home [--rebuild]                                                  start the home dev container
-  issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]  start work on issue N
-  shell home|<N> [--container|--sandbox]                            open a shell in the home or issue environment
-  open <N> [--container|--sandbox]                                  open the issue's sandbox in VS Code
-  list                                                              list issue containers and sandboxes
-  rm <N> [--force] [--container|--sandbox]                          remove the issue's container or sandbox
-  go <N> [--container|--sandbox] [--yes]                            start the issue and open its container
-  done <N> [--container|--sandbox]                                  prove the issue finished and remove its container or sandbox
-  default [container|sandbox]                                       show or set the default kind for issue
-  update                                                            update codeo and its scripts
-  help                                                              show this help
-  --version, -v    print the codeo version
-USAGE
-    [[ -z "${1:-}" ]] || echo "codeo: $1" >&2
+# short_usage [<message>]: print the usage line and a pointer to --help on stderr, then the message as one
+# codeo: line, and exit 2.
+short_usage() {
+    {
+        echo "usage: codeo <command> [args]"
+        echo "Try 'codeo --help' for more information."
+        [[ -z "${1:-}" ]] || echo "codeo: $1"
+    } >&2
     exit 2
+}
+
+# usage [<message>]: every argument check calls this; it is the short usage.
+usage() {
+    short_usage "$@"
+}
+
+# wants_help <args...>: succeed when -h or --help appears before any --.
+wants_help() {
+    local a
+    for a in "$@"; do
+        case "$a" in
+            --) return 1 ;;
+            -h | --help) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+# strip_dashdash <args...>: set the array ARGS to the arguments with the first -- dropped; an argument
+# after it that begins with - is a usage error, since no positional of codeo begins with one.
+strip_dashdash() {
+    local a seen=""
+    ARGS=()
+    for a in "$@"; do
+        if [[ -z "$seen" && "$a" == -- ]]; then
+            seen=1
+            continue
+        fi
+        [[ -z "$seen" || "$a" != -* ]] || usage
+        ARGS+=("$a")
+    done
 }
 
 # valid_number <N>: a positive integer without a leading zero.
@@ -78,35 +101,142 @@ cmd_version() {
     echo "codeo $CODEO_VERSION"
 }
 
-# cmd_help: print the commands on stdout, and the PATH line when ~/.local/bin is not on PATH.
-cmd_help() {
-    [[ $# -eq 0 ]] || usage
-    cat <<'HELP'
-codeo: work a GitHub issue in a dev container or an sbx sandbox.
+# placeholder_help <command> <summary> <synopsis>: the NAME, synopsis and headings, until the command has its page.
+placeholder_help() {
+    cat <<HELP
+NAME
+  codeo $1 - $2
 
-  codeo home [--rebuild]                                                  start the home dev container
-  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]  start work on issue N
-  codeo shell home|<N> [--container|--sandbox]                            open a shell in the home or issue environment
-  codeo open <N> [--container|--sandbox]                                  open the issue's sandbox in VS Code
-  codeo list                                                              list issue containers and sandboxes
-  codeo rm <N> [--force] [--container|--sandbox]                          remove the issue's container or sandbox
-  codeo go <N> [--container|--sandbox] [--yes]                            start the issue and open its container
-  codeo done <N> [--container|--sandbox]                                  prove the issue finished and remove its container or sandbox
-  codeo default [container|sandbox]                                       show or set the default kind for issue
-  codeo update                                                            update codeo and its scripts
-  codeo help                                                              show this help
-  --version, -v    print the codeo version
+SYNOPSIS
+  codeo $3
 
-codeo list prints what it can; when docker or sbx fails to list it warns on stderr and exits 1.
+DESCRIPTION
+  $2.
+
+OPTIONS
+  -h, --help  print this help and exit
+
+EXIT STATUS
+  0 on success, 2 on a usage error, 1 otherwise.
+
+ENVIRONMENT
+  none
+
+EXAMPLES
+  codeo $1 --help
 HELP
-    case ":$PATH:" in
-        *":${HOME:-}/.local/bin:"*) ;;
-        *)
-            echo
-            echo '~/.local/bin is not on your PATH; add this line to your shell profile:'
-            echo 'export PATH="$HOME/.local/bin:$PATH"'
+}
+
+# help_text <name>: print the help of overview or a command on stdout; fail for any other name.
+help_text() {
+    case "$1" in
+        overview)
+            cat <<'HELP'
+NAME
+  codeo - work a GitHub issue in a dev container or an sbx sandbox
+
+SYNOPSIS
+  codeo <command> [args]
+  codeo -h | --help | help [<command>]
+  codeo --version | -v
+
+DESCRIPTION
+  codeo wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default ~/codeo).
+  A bad or missing argument, or an unknown command, prints a short usage on stderr, exits 2 and
+  runs nothing. -h or --help among a command's arguments, before any --, prints that command's
+  help; after a --, an argument that begins with - is a usage error.
+
+  Commands:
+    home      start the home dev container
+    issue     start work on issue N
+    shell     open a shell in the home or issue environment
+    open      open the issue's sandbox in VS Code
+    list      list issue containers and sandboxes
+    rm        remove the issue's container or sandbox
+    go        start the issue and open its container
+    done      prove the issue finished and remove its container or sandbox
+    default   show or set the default kind for issue
+    update    update codeo and its scripts
+    help      show help for codeo or one of its commands
+
+OPTIONS
+  -h, --help     print this help and exit
+  --version, -v  print the codeo version
+
+EXIT STATUS
+  0 on success, 1 on a failure (codeo list prints what it can and exits 1 when docker or sbx fails
+  to list), 2 on a usage error.
+
+ENVIRONMENT
+  CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/codeo)
+  CODEO_RAW_URL     the base URL the scripts are downloaded from
+  CODEO_REPO_URL    the repository codeo clones and records removals against
+  CODEO_TRACK       the tracker script codeo rm marks removals with
+  CODEO_CONTEXT     the build context of the dev container image
+  CODEO_SBX         the sbx program to run
+  CODEO_SBX_IMAGE   the image a sandbox starts from
+  CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
+
+EXAMPLES
+  codeo issue 42
+  codeo help rm
+HELP
             ;;
+        help)
+            cat <<'HELP'
+NAME
+  codeo help - show help for codeo or one of its commands
+
+SYNOPSIS
+  codeo help [<command>]
+
+DESCRIPTION
+  With no argument, print the overview of codeo and its commands. With a command name, print that
+  command's help. The same text is printed by codeo <command> --help.
+
+OPTIONS
+  -h, --help  print this help and exit
+
+EXIT STATUS
+  0 on success, 2 when the command is unknown or more than one is given.
+
+ENVIRONMENT
+  none
+
+EXAMPLES
+  codeo help
+  codeo help rm
+HELP
+            ;;
+        home) placeholder_help home "start the home dev container" "home [--rebuild]" ;;
+        issue) placeholder_help issue "start work on issue N" "issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]" ;;
+        shell) placeholder_help shell "open a shell in the home or issue environment" "shell home|<N> [--container|--sandbox]" ;;
+        open) placeholder_help open "open the issue's sandbox in VS Code" "open <N> [--container|--sandbox]" ;;
+        list) placeholder_help list "list issue containers and sandboxes" "list" ;;
+        rm) placeholder_help rm "remove the issue's container or sandbox" "rm <N> [--force] [--container|--sandbox]" ;;
+        go) placeholder_help go "start the issue and open its container" "go <N> [--container|--sandbox] [--yes]" ;;
+        done) placeholder_help done "prove the issue finished and remove its container or sandbox" "done <N> [--container|--sandbox]" ;;
+        default) placeholder_help default "show or set the default kind for issue" "default [container|sandbox]" ;;
+        update) placeholder_help update "update codeo and its scripts" "update" ;;
+        *) return 1 ;;
     esac
+}
+
+# cmd_help [<command>]: print the overview, or the help of one command, on stdout. The overview is
+# followed by the PATH line when ~/.local/bin is not on PATH.
+cmd_help() {
+    [[ $# -le 1 ]] || usage
+    if [[ $# -eq 0 ]]; then
+        help_text overview
+        case ":$PATH:" in
+            *":${HOME:-}/.local/bin:"*) ;;
+            *) printf '%s\n' '' '~/.local/bin is not on your PATH; add this line to your shell profile:' 'export PATH="$HOME/.local/bin:$PATH"' ;;
+        esac
+        return 0
+    fi
+    [[ "$1" != overview ]] || usage
+    [[ "$1" != -h && "$1" != --help ]] || set -- help
+    help_text "$1" || usage
 }
 
 # raw_base: print the base URL the scripts are downloaded from.
@@ -1044,19 +1174,35 @@ main() {
     [[ $# -gt 0 ]] || usage
     local cmd=$1
     shift
+    cur_cmd=$cmd
     case "$cmd" in
-        home) cmd_home "$@" ;;
-        issue) cmd_issue "$@" ;;
-        shell) cmd_shell "$@" ;;
-        open) cmd_open "$@" ;;
-        list) cmd_list "$@" ;;
-        rm) cmd_rm "$@" ;;
-        go) cmd_go "$@" ;;
-        done) cmd_done "$@" ;;
-        default) cmd_default "$@" ;;
-        update) cmd_update "$@" ;;
-        help | -h | --help) cmd_help "$@" ;;
-        --version | -v) cmd_version "$@" ;;
+        help | -h | --help | --version | -v) ;;
+        *)
+            if wants_help "$@"; then
+                [[ "$cmd" != overview ]] || usage
+                help_text "$cmd" || usage
+                return 0
+            fi
+            strip_dashdash "$@"
+            ;;
+    esac
+    case "$cmd" in
+        home) cmd_home ${ARGS[@]+"${ARGS[@]}"} ;;
+        issue) cmd_issue ${ARGS[@]+"${ARGS[@]}"} ;;
+        shell) cmd_shell ${ARGS[@]+"${ARGS[@]}"} ;;
+        open) cmd_open ${ARGS[@]+"${ARGS[@]}"} ;;
+        list) cmd_list ${ARGS[@]+"${ARGS[@]}"} ;;
+        rm) cmd_rm ${ARGS[@]+"${ARGS[@]}"} ;;
+        go) cmd_go ${ARGS[@]+"${ARGS[@]}"} ;;
+        done) cmd_done ${ARGS[@]+"${ARGS[@]}"} ;;
+        default) cmd_default ${ARGS[@]+"${ARGS[@]}"} ;;
+        update) cmd_update ${ARGS[@]+"${ARGS[@]}"} ;;
+        help) cmd_help "$@" ;;
+        -h | --help)
+            [[ $# -eq 0 ]] || usage
+            cmd_help
+            ;;
+        --version|-v) cmd_version "$@" ;;
         *) usage ;;
     esac
 }
