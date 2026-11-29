@@ -138,13 +138,14 @@ A bad or missing argument, or an unknown command, prints the short usage on stde
 
 Every tool answers `-h` and `--help`: `codeo`, the four scripts (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`) and `install.sh`. The help goes to stdout and the exit status is 0; nothing else runs and nothing is checked first. For `codeo`, `--help` or `-h` among a command's arguments, before any `--`, prints that command's help, so `codeo rm --help`, `codeo help rm` and `man codeo` describe the same command and `codeo rm 42 --help` removes nothing.
 
-A bad or missing argument, or an unknown command, prints a short usage on stderr, then one line `Try '<tool> --help' for more information.`, exits 2 and runs nothing. The usage is the one SYNOPSIS line of the command being run, not the whole help. `--` ends the options: an argument after it that begins with `-` is a usage error, and `--help` after a `--` is not a request for help.
+A bad or missing argument, or an unknown command, prints a short usage on stderr, then one line `Try '<tool> --help' for more information.`, exits 2 and runs nothing. For `codeo` the usage is the SYNOPSIS line of the command being run, not the whole help; the scripts print their own usage lines: `codeo-container.sh` its three command lines, `codeo-track.sh` the line of the subcommand run (and a `kinds:` line), `codeo-sandbox.sh` and `codeo-host.sh` one line each, and `install.sh` an `install: usage:` line. `--` ends the options: an argument after it that begins with `-` is a usage error, and `--help` after a `--` is not a request for help.
 
 ```mermaid
 flowchart TD
     A["codeo args"] --> B{first word}
     B -- none --> U["short usage, exit 2"]
-    B -- "help | -h | --help" --> H["help [command] to stdout, exit 0"]
+    B -- "help [command] | -h alone | --help alone" --> H["help to stdout, exit 0"]
+    B -- "-h or --help followed by more words" --> U
     B -- "--version | -v" --> V["codeo version, exit 0"]
     B -- known command --> D{"--help or -h before any --?"}
     B -- other --> U
