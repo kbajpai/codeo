@@ -1,0 +1,318 @@
+#!/usr/bin/env bash
+# Guards the help framework of .devcontainer/codeo: -h/--help and `codeo help`, the overview, the
+# `--` rule and the short usage error. Each case is a function named in the cases=( ... ) array.
+#
+#   bash tests/codeo-help.test.sh
+#
+# Exits 0 and prints "all cases passed"; prints one "FAIL <case>: <detail>" line per problem and exits 1.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+script="$repo/.devcontainer/codeo"
+# shellcheck source=fixtures/help-harness.sh
+source "$repo/tests/fixtures/help-harness.sh"
+
+commands="home issue shell open list rm go done default update help"
+seven=$'NAME\nSYNOPSIS\nDESCRIPTION\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nEXAMPLES'
+case_name=""
+
+fail() { h_fail "$case_name" "$1"; }
+
+case_overview_forms_agree() {
+    h_setup
+    local f first="" out
+    for f in --help -h help; do
+        h_run "$script" "$f"
+        [[ "$h_status" -eq 0 ]] || fail "$f: status $h_status, want 0"
+        [[ -z "$h_err" ]] || fail "$f: stderr '$h_err', want empty"
+        [[ ! -s "$h_dir/calls" ]] || fail "$f: made calls: $(cat "$h_dir/calls")"
+        if [[ -z "$first" ]]; then first=$h_out; else [[ "$h_out" == "$first" ]] || fail "$f: stdout differs from --help"; fi
+    done
+    out=$(h_headings "$first")
+    [[ "$out" == "$seven" ]] || fail "headings are: $(tr '\n' '|' <<<"$out")"
+    local c
+    for c in $commands --version; do
+        grep -qF -- "$c" <<<"$first" || fail "overview does not name $c"
+    done
+}
+
+case_overview_has_the_path_hint_only_when_off_path() {
+    h_setup
+    h_run "$script" help
+    [[ "$(tail -n1 <<<"$h_out")" == 'export PATH="$HOME/.local/bin:$PATH"' ]] || fail "off PATH: last line is not the export line"
+    h_status=0
+    env -i HOME="$h_dir/home" PATH="$h_dir/home/.local/bin:$h_dir/bin:/usr/bin:/bin" CODEO_HOME="$h_dir/codeo" \
+        bash "$script" help >"$h_dir/out" 2>"$h_dir/err" || h_status=$?
+    [[ "$h_status" -eq 0 ]] || fail "on PATH: status $h_status, want 0"
+    ! grep -qF 'export PATH=' "$h_dir/out" || fail "on PATH: the export line is printed"
+}
+
+case_help_about_help() {
+    h_setup
+    local a
+    for a in "help help" "help --help"; do
+        # shellcheck disable=SC2086
+        h_run "$script" $a
+        [[ "$h_status" -eq 0 ]] || fail "$a: status $h_status"
+        grep -qxF '  codeo help - show help for codeo or one of its commands' <<<"$h_out" || fail "$a: NAME line missing"
+        [[ "$(h_headings "$h_out")" == "$seven" ]] || fail "$a: headings wrong"
+    done
+}
+
+case_help_needs_nothing() {
+    h_setup
+    h_status=0
+    env -i PATH="$h_dir/bin:/usr/bin:/bin" bash "$script" --help >"$h_dir/out" 2>"$h_dir/err" || h_status=$?
+    [[ "$h_status" -eq 0 ]] || fail "HOME unset: status $h_status"
+    mkdir -p "$h_dir/checkout/.git"
+    h_status=0
+    env -i HOME="$h_dir/home" PATH="$h_dir/bin:/usr/bin:/bin" CODEO_HOME="$h_dir/checkout" bash "$script" --help \
+        >"$h_dir/out" 2>"$h_dir/err" || h_status=$?
+    [[ "$h_status" -eq 0 ]] || fail "CODEO_HOME with .git: status $h_status"
+    h_run "$script" --help
+    [[ "$h_status" -eq 0 && ! -e "$h_dir/codeo" ]] || fail "absent CODEO_HOME: status $h_status or it was created"
+    [[ ! -s "$h_dir/calls" ]] || fail "made calls: $(cat "$h_dir/calls")"
+}
+
+case_dashdash() {
+    h_setup
+    h_run "$script" default -- sandbox
+    [[ "$h_status" -eq 0 ]] || fail "default -- sandbox: status $h_status, err $h_err"
+    h_run "$script" default
+    [[ "$h_out" == sandbox ]] || fail "default then prints '$h_out', want sandbox"
+    h_run "$script" default sandbox -- --force
+    [[ "$h_status" -eq 2 ]] || fail "default sandbox -- --force: status $h_status, want 2"
+    h_run "$script" default -- --help
+    [[ "$h_status" -eq 2 ]] || fail "default -- --help: status $h_status, want 2"
+}
+
+case_usage_is_short() {
+    h_setup
+    local a want=$'usage: codeo <command> [args]\nTry '"'codeo --help'"' for more information.'
+    for a in "" frob "help frob" "frob --help" "help rm extra" "--help rm" "--version x"; do
+        # shellcheck disable=SC2086
+        h_run "$script" $a
+        [[ "$h_status" -eq 2 ]] || fail "'$a': status $h_status, want 2"
+        [[ -z "$h_out" ]] || fail "'$a': stdout '$h_out'"
+        [[ "$h_err" == "$want" ]] || fail "'$a': stderr is: $h_err"
+    done
+}
+
+case_every_variable_is_documented() {
+    h_setup
+    h_run "$script" --help
+    local v env_section
+    env_section=$(sed -n '/^ENVIRONMENT$/,/^EXAMPLES$/p' <<<"$h_out")
+    while read -r v; do
+        [[ "$v" == CODEO_VERSION ]] && continue
+        grep -qw "$v" <<<"$env_section" || fail "$v is read but not in the overview's ENVIRONMENT"
+    done < <(grep -oE '\$\{?CODEO_[A-Z_]+' "$script" | tr -d '${' | sort -u)
+}
+
+case_every_command_has_a_page_of_help() {
+    local got want c
+    got=$(grep -E '^ +[a-z|-]+\) cmd_' "$script" | grep -oE 'cmd_[a-z]+' | sed 's/^cmd_//' | sort -u | tr '\n' ' ')
+    want=$(printf '%s\n' $commands version | sort | tr '\n' ' ')
+    [[ "$got" == "$want" ]] || fail "main dispatches: $got; want: $want"
+    h_setup
+    for c in $got; do
+        [[ "$c" != version ]] || continue # version is the --version flag, not a command word
+        h_run "$script" "$c" --help
+        [[ "$h_status" -eq 0 ]] || fail "$c --help: status $h_status, want 0"
+    done
+}
+
+# page_section <text> <heading>: print the non-blank lines of one section of a help page, indent kept.
+page_section() {
+    awk -v h="$2" '$0 == h { on = 1; next } /^[A-Z][A-Z ]*$/ { on = 0 } on && NF' <<<"$1"
+}
+
+tencommands="home issue shell open list rm go done default update"
+
+case_every_command_three_ways() {
+    h_setup
+    local c f first n
+    for c in $tencommands help; do
+        first=""
+        for f in "$c --help" "$c -h" "help $c"; do
+            # shellcheck disable=SC2086
+            h_run "$script" $f
+            [[ "$h_status" -eq 0 ]] || fail "$f: status $h_status, want 0"
+            [[ -z "$h_err" ]] || fail "$f: stderr '$h_err', want empty"
+            [[ ! -s "$h_dir/calls" ]] || fail "$f: made calls: $(cat "$h_dir/calls")"
+            if [[ -z "$first" ]]; then first=$h_out; else [[ "$h_out" == "$first" ]] || fail "$f: stdout differs from '$c --help'"; fi
+        done
+        [[ "$(h_headings "$first")" == "$seven" ]] || fail "$c: headings are: $(h_headings "$first" | tr '\n' '|')"
+        n=$(page_section "$first" NAME)
+        [[ "$n" == "  codeo $c - "* ]] || fail "$c: NAME line is '$n'"
+        ! grep -qF 'export PATH=' <<<"$first" || fail "$c: has the PATH hint"
+    done
+}
+
+case_help_anywhere_wins_over_validation() {
+    h_setup
+    local a c
+    for a in "issue 5 --help" "issue abc --help" "rm 5 6 --help" "home --bogus -h" "go x --help"; do
+        c=${a%% *}
+        # shellcheck disable=SC2086
+        h_run "$script" $a
+        [[ "$h_status" -eq 0 ]] || fail "$a: status $h_status, want 0"
+        [[ ! -s "$h_dir/calls" ]] || fail "$a: made calls"
+        [[ "$(page_section "$h_out" NAME)" == "  codeo $c - "* ]] || fail "$a: not the $c page"
+    done
+}
+
+case_synopsis_matches_the_usage_error() {
+    h_setup
+    local a c want
+    for a in "issue abc" "rm 5 6" "go x" "done" "shell"; do
+        c=${a%% *}
+        h_run "$script" "$c" --help
+        want="usage: $(page_section "$h_out" SYNOPSIS | sed 's/^ *//')"
+        # shellcheck disable=SC2086
+        h_run "$script" $a
+        [[ "$h_status" -eq 2 ]] || fail "$a: status $h_status, want 2"
+        [[ -z "$h_out" ]] || fail "$a: stdout '$h_out'"
+        [[ "$(sed -n 1p <<<"$h_err")" == "$want" ]] || fail "$a: first stderr line is '$(sed -n 1p <<<"$h_err")', want '$want'"
+        [[ "$(sed -n 2p <<<"$h_err")" == "Try 'codeo --help' for more information." ]] || fail "$a: second line is '$(sed -n 2p <<<"$h_err")'"
+    done
+}
+
+case_messaged_usage_keeps_its_message_last() {
+    h_setup
+    mkdir -p "$h_dir/.git"
+    h_run "$script" issue 5 --sandbox --rebuild
+    [[ "$h_status" -eq 2 ]] || fail "status $h_status, want 2"
+    [[ "$(tail -n1 <<<"$h_err")" == 'codeo: --rebuild applies only to a container, and the kind here is a sandbox' ]] ||
+        fail "last stderr line is: $(tail -n1 <<<"$h_err")"
+}
+
+case_exit_status_names_0_and_2() {
+    h_setup
+    local c s
+    for c in $tencommands; do
+        h_run "$script" "$c" --help
+        s=$(page_section "$h_out" "EXIT STATUS")
+        grep -q '^  0' <<<"$s" || fail "$c: EXIT STATUS has no line for 0"
+        grep -q '^  2' <<<"$s" || fail "$c: EXIT STATUS has no line for 2"
+    done
+}
+
+case_examples_are_accepted() {
+    h_setup
+    local c line ex
+    for c in $tencommands; do
+        h_run "$script" "$c" --help
+        ex=$(page_section "$h_out" EXAMPLES)
+        [[ -n "$ex" ]] || fail "$c: no EXAMPLES"
+        while read -r line; do
+            [[ "$line" == "codeo "* ]] || fail "$c: example '$line' does not start with codeo"
+            # shellcheck disable=SC2086
+            h_run "$script" ${line#codeo }
+            [[ "$h_status" -ne 2 ]] || fail "$c: example '$line' is a usage error: $h_err"
+        done <<<"$ex"
+    done
+}
+
+case_every_variable_is_in_some_page() {
+    h_setup
+    local c want env_section got
+    local all="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE CODEO_HOME_CLONE"
+    for c in $tencommands; do
+        # What the command can read: its own reads plus those of the scripts it runs, from the code of each command.
+        case "$c" in
+            home) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT" ;;
+            issue | shell) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE" ;;
+            open) want="CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_SBX_IMAGE" ;;
+            list) want="CODEO_HOME CODEO_SBX" ;;
+            rm) want="CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_TRACK CODEO_REPO_URL" ;;
+            go) want="$all" ;;
+            done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_SBX" ;;
+            default) want="CODEO_HOME" ;;
+            update) want="CODEO_HOME CODEO_RAW_URL" ;;
+        esac
+        h_run "$script" "$c" --help
+        env_section=$(page_section "$h_out" ENVIRONMENT)
+        got=$(grep -oE '^  CODEO_[A-Z_]+' <<<"$env_section" | tr -d ' ' | sort | tr '\n' ' ')
+        want=$(printf '%s\n' $want | sort | tr '\n' ' ')
+        [[ "$got" == "$want" ]] || fail "$c: ENVIRONMENT lists '$got', the command reads '$want'"
+        if [[ "$c" == open ]]; then
+            grep -qw CODEO_CODE <<<"$h_out" || fail "open: the page does not name CODEO_CODE"
+        fi
+    done
+}
+
+case_sbx_image_is_a_file() {
+    h_setup
+    local c
+    for c in overview issue shell open go; do
+        if [[ "$c" == overview ]]; then h_run "$script" --help; else h_run "$script" "$c" --help; fi
+        grep -q 'a file holding the one-line image pin' <<<"$(grep -E '^  CODEO_SBX_IMAGE' <<<"$h_out")" ||
+            fail "$c: CODEO_SBX_IMAGE is not described as a file holding the image pin"
+    done
+}
+
+case_default_names_exit_1() {
+    h_setup
+    h_run "$script" default --help
+    grep -q '^  1' <<<"$(page_section "$h_out" "EXIT STATUS")" || fail "default: EXIT STATUS has no line for 1"
+}
+
+case_rm_dashdash_help_is_usage() {
+    h_setup
+    h_run "$script" rm 5 -- --help
+    [[ "$h_status" -eq 2 ]] || fail "rm 5 -- --help: status $h_status, want 2"
+    [[ -z "$h_out" ]] || fail "rm 5 -- --help: stdout '$h_out'"
+    [[ "$h_err" == usage:* ]] || fail "rm 5 -- --help: stderr is: $h_err"
+    [[ ! -s "$h_dir/calls" ]] || fail "rm 5 -- --help: made calls"
+}
+
+# A command page needs nothing from the host, whatever CODEO_HOME is.
+case_command_help_needs_nothing() {
+    h_setup
+    local mode
+    mkdir -p "$h_dir/checkout/.git" "$h_dir/home2/codeo/.git"
+    for mode in unset gitdir missing; do
+        h_status=0
+        case "$mode" in
+            unset) env -i PATH="$h_dir/bin:/usr/bin:/bin" bash "$script" issue 5 --help >"$h_dir/out" 2>"$h_dir/err" || h_status=$? ;;
+            gitdir) env -i HOME="$h_dir/home2" PATH="$h_dir/bin:/usr/bin:/bin" CODEO_HOME="$h_dir/checkout" bash "$script" issue 5 --help \
+                >"$h_dir/out" 2>"$h_dir/err" || h_status=$? ;;
+            missing) env -i HOME="$h_dir/home" PATH="$h_dir/bin:/usr/bin:/bin" CODEO_HOME="$h_dir/nonexistent" bash "$script" issue 5 --help \
+                >"$h_dir/out" 2>"$h_dir/err" || h_status=$? ;;
+        esac
+        h_out=$(cat "$h_dir/out")
+        h_err=$(cat "$h_dir/err")
+        [[ "$h_status" -eq 0 ]] || fail "$mode: status $h_status, err $h_err"
+        [[ -z "$h_err" ]] || fail "$mode: stderr '$h_err'"
+        [[ "$(h_headings "$h_out")" == "$seven" ]] || fail "$mode: headings wrong"
+        [[ ! -s "$h_dir/calls" ]] || fail "$mode: made calls"
+        [[ "$mode" != missing || ! -e "$h_dir/nonexistent" ]] || fail "missing: CODEO_HOME was created"
+    done
+}
+
+cases=(
+    case_overview_forms_agree
+    case_overview_has_the_path_hint_only_when_off_path
+    case_help_about_help
+    case_help_needs_nothing
+    case_dashdash
+    case_usage_is_short
+    case_every_variable_is_documented
+    case_every_command_has_a_page_of_help
+    case_every_command_three_ways
+    case_help_anywhere_wins_over_validation
+    case_synopsis_matches_the_usage_error
+    case_messaged_usage_keeps_its_message_last
+    case_exit_status_names_0_and_2
+    case_examples_are_accepted
+    case_every_variable_is_in_some_page
+    case_sbx_image_is_a_file
+    case_default_names_exit_1
+    case_rm_dashdash_help_is_usage
+    case_command_help_needs_nothing
+)
+for case_name in "${cases[@]}"; do
+    "$case_name"
+done
+h_finish

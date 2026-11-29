@@ -8,6 +8,7 @@
 #   codeo-track.sh mark <N> <kind> <name> removed|deleted
 #   codeo-track.sh confirm <N> [--yes] [--local <text>]
 #
+# -h or --help prints the help on stdout (exit 0).
 # kinds: branch container image volume sandbox.   Exit: add/mark 0 recorded or nothing to do,
 # 3 not recorded (one `track:` line printed), 2 usage. confirm: 0 go on, 1 refused.
 # A failed record must never fail a creation: callers ignore the status.
@@ -20,14 +21,98 @@ header='| Kind | Name | Host | Status | Created (UTC) | Removed (UTC) |'
 separator='|---|---|---|---|---|---|'
 nl=$'\n'
 
+# cur_cmd is the command being run, once main has named it; usage prints that command's synopsis.
+cur_cmd=
+
+# usage: print the usage (the called command's synopsis, or all three), then the pointer to the help,
+# on stderr and exit 2.
 usage() {
-    cat >&2 <<'USAGE'
-usage: codeo-track.sh add <N> <kind> <name>
-       codeo-track.sh mark <N> <kind> <name> removed|deleted
-       codeo-track.sh confirm <N> [--yes] [--local <text>]
-kinds: branch container image volume sandbox
-USAGE
+    {
+        case $cur_cmd in
+            add) echo 'usage: codeo-track.sh add <N> <kind> <name>' ;;
+            mark) echo 'usage: codeo-track.sh mark <N> <kind> <name> removed|deleted' ;;
+            confirm) echo 'usage: codeo-track.sh confirm <N> [--yes] [--local <text>]' ;;
+            *)
+                echo 'usage: codeo-track.sh add <N> <kind> <name>'
+                echo '       codeo-track.sh mark <N> <kind> <name> removed|deleted'
+                echo '       codeo-track.sh confirm <N> [--yes] [--local <text>]'
+                ;;
+        esac
+        case $cur_cmd in add | mark | '') echo 'kinds: branch container image volume sandbox' ;; esac
+        echo "Try 'codeo-track.sh --help' for more information."
+    } >&2
     exit 2
+}
+
+# help_text: print the help of the script on stdout.
+help_text() {
+    cat <<'HELP'
+NAME
+  codeo-track.sh - record an issue's branches, containers and sandboxes on the issue
+
+SYNOPSIS
+  codeo-track.sh add <N> <kind> <name>
+  codeo-track.sh mark <N> <kind> <name> removed|deleted
+  codeo-track.sh confirm <N> [--yes] [--local <text>]
+
+DESCRIPTION
+  Keep one comment on GitHub issue <N>, found by its hidden marker and created on first use, that
+  lists the issue's branches, containers, images, volumes and sandboxes and when each was removed.
+  It needs only gh, hostname, date and coreutils.
+
+  Commands:
+    add      add a row for <name> of the given kind, status active, created now; a matching active
+             row on this host is left alone
+    mark     set the active row of <name> to removed, or to deleted (a branch only); says so on
+             stdout when there is no such row
+    confirm  list the active containers and sandboxes on record for the issue and ask whether to
+             create another; --yes goes on without asking
+
+  kinds: branch, container, image, volume, sandbox
+
+  A failed record must never fail a creation, so callers ignore the status of add and mark.
+
+  -h or --help among the arguments of a command, before any --, prints this help; after a --, an
+  argument that begins with - is a usage error. A bad or missing argument, or an unknown command,
+  prints the usage on stderr, exits 2 and changes nothing.
+  An option value that is -h or --help is not taken as a value: it prints this help.
+
+OPTIONS
+  --yes          (confirm) go on without asking
+  --local <text> (confirm) add <text> to the list of what the issue already has on this machine
+  --             end of options; an argument after it that begins with - is a usage error
+  -h, --help     print this help and exit
+
+EXIT STATUS
+  0  add, mark: recorded, or nothing to do; confirm: go on
+  1  confirm: refused, or not a terminal and no --yes
+  2  usage error
+  3  add, mark: not recorded, with one track: line on stdout
+
+ENVIRONMENT
+  CODEO_REPO_URL    the repository whose issue is edited (default: origin of the current directory,
+                    else https://github.com/kbajpai/codeo.git)
+  CODEO_TRACK_HOST  the host name written to a row, instead of hostname
+  CODEO_TRACK_NOW   the time written to a row, instead of the current UTC time
+  CODEO_TRACK_TTY   set to 1, confirm reads the answer from stdin instead of requiring a terminal
+
+EXAMPLES
+  codeo-track.sh add 42 container codeo-42
+  codeo-track.sh mark 42 container codeo-42 removed
+  codeo-track.sh confirm 42 --yes
+HELP
+}
+
+# wants_help <args...>: succeed when -h or --help appears before any --.
+wants_help() {
+    local a
+    for a in "$@"; do
+        case $a in
+            --) return 1 ;;
+            -h | --help) return 0 ;;
+        esac
+    done
+    return 1
 }
 
 repo_slug() {
@@ -235,11 +320,43 @@ cmd_confirm() {
     return 1
 }
 
-[[ $# -ge 1 ]] || usage
-cmd=$1; shift
-case $cmd in
-    add) cmd_add "$@" ;;
-    mark) cmd_mark "$@" ;;
-    confirm) cmd_confirm "$@" ;;
-    *) usage ;;
-esac
+main() {
+    [[ $# -ge 1 ]] || usage
+    local cmd=$1
+    shift
+    case $cmd in
+        -h | --help)
+            [[ $# -eq 0 ]] || usage
+            help_text
+            exit 0
+            ;;
+        add | mark | confirm) cur_cmd=$cmd ;;
+        *) usage ;;
+    esac
+    if wants_help "$@"; then
+        help_text
+        exit 0
+    fi
+    # Drop the first --; an argument after it that begins with - is a usage error, since no positional
+    # of this script begins with one (--yes and --local are accepted only before any --). The kept
+    # arguments are rotated to the end of "$@".
+    local n=$# seen= a
+    while ((n > 0)); do
+        a=$1
+        shift
+        n=$((n - 1))
+        if [[ -z $seen && $a == -- ]]; then
+            seen=1
+            continue
+        fi
+        [[ -z $seen || $a != -* ]] || usage
+        set -- "$@" "$a"
+    done
+    case $cmd in
+        add) cmd_add "$@" ;;
+        mark) cmd_mark "$@" ;;
+        confirm) cmd_confirm "$@" ;;
+    esac
+}
+
+main "$@"

@@ -35,6 +35,7 @@
 #   home-checkout    docs/home-checkout.md says what a missing jq and an existing container do
 #   host-command     Installing points at the codeo command's section of .devcontainer/README.md; home-checkout.md and
 #                    .devcontainer/README.md carry the macOS notes (flock, the keychain over SSH)
+#   quick-start      README.md links docs/quickstart.md twice and counts 24 written, 1 kept in the adoption transcript
 #   pipefail-safe    no code line in this file ends a pipeline in an early-exit consumer (`grep -q`, `grep -m`, `head`),
 #                    including across a line break
 # Headings and backticked tokens inside a ``` fence do not count; commands inside a fence do.
@@ -89,10 +90,10 @@ slug_got=$(slugs "$slug_tmp/h.md" | tr '\n' ' ')
 rm -rf "$slug_tmp"
 [[ "$slug_got" == "x x-1 x-2 y " ]] || fail slugs "repeated headings give \"$slug_got\", want \"x x-1 x-2 y \""
 
-pages=("$readme" docs/updating.md docs/home-checkout.md docs/container-templates.md)
+pages=("$readme" docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md)
 for p in "${pages[@]:1}"; do [[ -f $p ]] || fail pages "$p is missing"; done
 pages=("$readme")
-for p in docs/updating.md docs/home-checkout.md docs/container-templates.md; do [[ -f $p ]] && pages+=("$p"); done
+for p in docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md; do [[ -f $p ]] && pages+=("$p"); done
 
 # commands: every /codeo:<name> on every page, fences included.
 while IFS= read -r name; do
@@ -418,7 +419,7 @@ awk -v t="### Adopting codeo with containers" '/^### / { on = ($0 == t); next } 
     fail containers-transcript "Adopting codeo with containers has no code-fenced line starting init: ok containers:"
 
 # adopting-install-line: the adoption section shows the project's own codeo install line inside a code fence.
-awk -v t="### Adopting codeo with containers" '/^### / { on = ($0 == t); next } on && /^```/ { f = !f; next } on && f && /curl -fsSL -o ~\/.local\/bin\/codeo https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo && chmod \+x ~\/.local\/bin\/codeo/ { found = 1 } END { exit !found }' "$readme" ||
+awk -v t="### Adopting codeo with containers" '/^### / { on = ($0 == t); next } on && /^```/ { f = !f; next } on && f && /curl -fsSL -o ~\/.local\/bin\/codeo https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo && chmod \+x ~\/.local\/bin\/codeo && curl -fsSL -o ~\/.local\/share\/man\/man1\/codeo.1 https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo.1/ { found = 1 } END { exit !found }' "$readme" ||
     fail adopting-install-line "Adopting codeo with containers has no code-fenced project install line for the codeo command"
 
 # adopting-notes: the adoption section names the wizard's `init: note:` lines (the kept-seed and home-checkout notes, and the private-repository note).
@@ -457,6 +458,13 @@ else
         [[ "$config_s" == *"\`$name\`"* ]] || fail doctor-skips "the config. entry: the config is unusable sentence does not name \`$name\`"
     done
 fi
+
+# quick-start: README.md links the quick start from Start here and from More documentation, and its adoption
+# transcript counts the 24 files written beside the one kept (the man page is the 25th file, the Dockerfile the kept one).
+qs_links=$({ grep -oF '](docs/quickstart.md)' "$readme" || true; } | wc -l | tr -d ' ')
+[[ $qs_links -eq 2 ]] || fail quick-start "README.md links ](docs/quickstart.md) $qs_links times, want 2"
+grep -qF '24 written, 1 kept' "$readme" || fail quick-start "README.md does not say 24 written, 1 kept"
+grep -qF '23 written' "$readme" && fail quick-start "README.md still says 23 written"
 
 # A pipeline whose consumer is grep -q: grep exits at its first match, a producer still writing is killed
 # by SIGPIPE (141), and pipefail fails the whole pipeline although the line was found. The race is lost

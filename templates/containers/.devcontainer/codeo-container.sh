@@ -13,6 +13,7 @@
 #                 recorded on the issue, and a duplicate on another host is asked about first (--yes answers it)
 # CODEO_CONTEXT   the .devcontainer directory of a local clone, to build the image from instead of the Git URL (the
 #                 repository is still cloned from CODEO_REPO_URL)
+# CODEO_HOST      the host-record script (default: codeo-host.sh beside this script)
 set -euo pipefail
 
 repo_url=${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git}
@@ -31,8 +32,74 @@ usage() {
         echo 'usage: codeo-container.sh home [--rebuild]'
         echo '       codeo-container.sh issue <N> <branch> [--rebuild] [--yes]'
         echo '       codeo-container.sh shell home|<N>'
+        echo "Try 'codeo-container.sh --help' for more information."
     } >&2
     exit 2
+}
+
+# help_text: print the help of the script on stdout.
+help_text() {
+    cat <<'HELP'
+NAME
+  codeo-container.sh - start a codeo dev container from a host shell, without VS Code
+
+SYNOPSIS
+  codeo-container.sh home [--rebuild]
+  codeo-container.sh issue <N> <branch> [--rebuild] [--yes]
+  codeo-container.sh shell home|<N>
+
+DESCRIPTION
+  Build the dev container image from the repository's .devcontainer/, run the container with the
+  same name, volumes, memory cap and git config as the VS Code route, clone the repository into it
+  and run the container's start script. It needs only bash 3.2 or later and Docker.
+
+  Commands:
+    home    start the home container, @CODENAME@-home, on the base branch
+    issue   start the container @CODENAME@-<N> for issue N on <branch>; refuses one that exists
+    shell   open a login shell in the home container or in @CODENAME@-<N>, starting it when stopped
+
+  -h or --help among a command's arguments, before any --, prints this help; after a --, an
+  argument that begins with - is a usage error. A bad or missing argument, or an unknown command,
+  prints the usage on stderr, exits 2 and runs nothing.
+
+OPTIONS
+  --rebuild   (home, issue) remove the container and build its image again; volumes are kept
+  --yes       (issue) answer yes to the question about a duplicate on another host
+  --          end of options; an argument after it that begins with - is a usage error
+  -h, --help  print this help and exit
+
+EXIT STATUS
+  0  success
+  1  a refusal, Docker unavailable or a failed step, with one codeo-container: line on stderr
+  2  usage error
+  for shell, the status of the shell in the container
+
+ENVIRONMENT
+  CODEO_REPO_URL  the repository to build from and clone (default https://github.com/@REPO_SLUG@.git)
+  CODEO_TRACK     the tracker script (default: codeo-track.sh beside this script); an issue container,
+                  its image and volume are recorded on the issue, and a duplicate on another host is
+                  asked about first
+  CODEO_CONTEXT   the .devcontainer directory of a local clone, to build the image from instead of
+                  the Git URL (the repository is still cloned from CODEO_REPO_URL)
+  CODEO_HOST      the host-record script (default: codeo-host.sh beside this script)
+
+EXAMPLES
+  codeo-container.sh home
+  codeo-container.sh issue 42 feat/42-help --yes
+  codeo-container.sh shell 42
+HELP
+}
+
+# wants_help <args...>: succeed when -h or --help appears before any --.
+wants_help() {
+    local a
+    for a in "$@"; do
+        case "$a" in
+            --) return 1 ;;
+            -h | --help) return 0 ;;
+        esac
+    done
+    return 1
 }
 
 # The tracker: CODEO_TRACK, else codeo-track.sh beside this script (a bare script name has no slash, so its
@@ -289,10 +356,36 @@ main() {
     local cmd=$1
     shift
     case "$cmd" in
+        -h | --help)
+            [[ $# -eq 0 ]] || usage
+            help_text
+            return 0
+            ;;
+        home | issue | shell) ;;
+        *) usage ;;
+    esac
+    if wants_help "$@"; then
+        help_text
+        return 0
+    fi
+    # Drop the first --; an argument after it that begins with - is a usage error, since no positional of
+    # this script begins with one. The kept arguments are rotated to the end of "$@".
+    local n=$# seen="" a
+    while [[ $n -gt 0 ]]; do
+        a=$1
+        shift
+        n=$((n - 1))
+        if [[ -z "$seen" && "$a" == -- ]]; then
+            seen=1
+            continue
+        fi
+        [[ -z "$seen" || "$a" != -* ]] || usage
+        set -- "$@" "$a"
+    done
+    case "$cmd" in
         home) cmd_home "$@" ;;
         issue) cmd_issue "$@" ;;
         shell) cmd_shell "$@" ;;
-        *) usage ;;
     esac
 }
 
