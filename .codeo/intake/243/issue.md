@@ -1,8 +1,12 @@
-# Issue — issue (draft: show /codeo:meta's host record as a table)
+# Issue #243 — issue
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #243 (enhancement, priority: low) after the engineer approved the draft with the snapshot note kept.
+
+## Log
+
+- 2026-11-29 — filed #243 · cost: unavailable
 
 ## Problem statement
 
