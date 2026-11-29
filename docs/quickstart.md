@@ -1,0 +1,158 @@
+# Quick start: from a bare host to codeo home
+
+> **Status:** current. It covers a macOS, Linux or WSL2 host with nothing installed and ends with the `codeo-home` container running.
+
+This guide takes a machine with none of codeo's tools and brings it to a running `codeo home`, then through one issue. Each step names the page that explains the part it uses.
+
+## Contents
+
+| Section | What it covers |
+|---|---|
+| [Before you start](#before-you-start) | What you get, and the six steps |
+| [1. Prerequisites](#1-prerequisites) | bash 4.3 or later, `flock`, `jq`, `git`, `gh`, Docker |
+| [2. Log in](#2-log-in) | `gh auth login`, then `claude` once |
+| [3. Install the plugins](#3-install-the-plugins) | The codeo and superpowers plugins |
+| [4. Install the codeo command](#4-install-the-codeo-command) | The host command and its man page |
+| [5. Start the home container](#5-start-the-home-container) | `codeo home`, then `codeo shell home` |
+| [6. Your first issue](#6-your-first-issue) | File it, start it, finish it |
+| [Or use a sandbox](#or-use-a-sandbox) | The same flow in an sbx sandbox |
+| [When something fails](#when-something-fails) | The usual failures and their one-line fixes |
+
+## Before you start
+
+You get one long-lived container, the home container `codeo-home`, where you file and start issues, and then one container per issue, `codeo-<N>`, where the workflow for that issue runs. Both are dev containers on your machine; the `codeo` command starts, lists and removes them.
+
+```mermaid
+flowchart TD
+    A["1. Prerequisites"] --> B["2. Log in"]
+    B --> C["3. Install the plugins"]
+    C --> D["4. Install the codeo command"]
+    D --> E["5. Start the home container"]
+    E --> F["6. Your first issue"]
+```
+
+Windows runs everything inside WSL2, as Linux.
+
+## 1. Prerequisites
+
+| Tool | Needed for | macOS | Linux and WSL2 |
+|---|---|---|---|
+| bash 4.3 or later | `codeo` and the installer | `brew install bash` | the distribution's bash |
+| `flock` | `codeo` | `brew install flock` | `util-linux` |
+| `jq`, `git`, `curl` | the plugin and `codeo` | `brew install jq git` | the distribution's packages |
+| `gh` | GitHub access | `brew install gh` | the distribution's package, or [cli.github.com](https://cli.github.com) |
+| Docker with BuildKit (Docker 23 or later) | the dev containers | Docker Desktop | Docker Engine |
+| `claude`, Claude Code | the workflow | see the Claude Code install guide | see the Claude Code install guide |
+
+macOS ships bash 3.2, which `codeo` cannot use. `codeo` starts with `#!/usr/bin/env bash`, so Homebrew's bash must come first on `PATH`. Check it:
+
+```bash
+bash --version
+```
+
+The first line must say 4.3 or later. If it says 3.2, put Homebrew's `bin` first on `PATH` (`/opt/homebrew/bin` on Apple silicon, `/usr/local/bin` on Intel) in your shell profile. The requirements of each tool are in the [README](../README.md#requirements), [the `codeo` command](../.devcontainer/README.md#installing-the-codeo-command) and the [home checkout](home-checkout.md#the-home-checkout) page.
+
+## 2. Log in
+
+```bash
+gh auth login
+claude
+```
+
+`gh auth login` signs the GitHub CLI in; run `claude` once, sign in, and quit.
+
+## 3. Install the plugins
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash
+```
+
+It installs the codeo and superpowers plugins for you. Claude Code sessions that are already open need a restart. See [*Installing*](../README.md#installing).
+
+## 4. Install the codeo command
+
+```bash
+mkdir -p ~/.local/bin ~/.local/share/man/man1 && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1 && chmod +x ~/.local/bin/codeo
+```
+
+Put `~/.local/bin` on `PATH`. In zsh, add this line to `~/.zshrc`; in bash, add it to `~/.bashrc`, or to `~/.bash_profile` on macOS:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+Open a new terminal, then check the command and its manual:
+
+```bash
+codeo --version
+man codeo
+```
+
+When `man` does not find the page, add its directory:
+
+```bash
+export MANPATH="$HOME/.local/share/man:$(manpath 2>/dev/null)"
+```
+
+`codeo help` lists the commands and `codeo help <command>` explains one. `codeo update` brings the command, its scripts and the man page up to date. See [*Installing the `codeo` command*](../.devcontainer/README.md#installing-the-codeo-command).
+
+## 5. Start the home container
+
+`codeo` downloads its scripts into `~/codeo` the first time it needs them. The home container is a clone of `main`, so the host needs no clone of the project:
+
+```bash
+codeo home
+codeo shell home
+```
+
+`codeo home` builds the image and starts `codeo-home`; the first build takes a few minutes. `codeo shell home` opens a shell in it. On a Mac over SSH the build can stop on a locked keychain; see [the keychain over SSH on macOS](../.devcontainer/README.md#the-keychain-over-ssh-on-macos).
+
+## 6. Your first issue
+
+In the shell of the home container, start `claude` and file the issue:
+
+```text
+/codeo:issue
+```
+
+Then, on the host, start the issue by its number. `codeo go <N>` runs the init step and opens the container; `codeo issue <N>` starts the container for an issue that is already initialised:
+
+```bash
+codeo go <N>
+codeo issue <N>
+codeo list
+```
+
+Open a shell in the issue's container and continue the workflow there:
+
+```bash
+codeo shell <N>
+```
+
+When the pull request is merged, `codeo done <N>` proves the issue finished and removes its container:
+
+```bash
+codeo done <N>
+```
+
+See [*Starting and finishing an issue with one command*](../.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command) and the [README's first workflow](../README.md#your-first-workflow).
+
+## Or use a sandbox
+
+An sbx sandbox runs the same flow without Docker; its host needs `sbx`. Choose it per command, or save it as the default (see [`.sbx/README.md`](../.sbx/README.md)):
+
+```bash
+codeo issue <N> --sandbox
+codeo shell <N> --sandbox
+codeo default sandbox
+```
+
+## When something fails
+
+| Symptom | Cause | Fix | More |
+|---|---|---|---|
+| The image build fails or builds the wrong files | `CODEO_CONTEXT` is a leftover alias or export that points at a deleted or old clone | Run `alias` and look for `CODEO_CONTEXT`, then run `unset CODEO_CONTEXT` | [`CODEO_CONTEXT`](../.devcontainer/README.md#opening-a-container-from-the-command-line) |
+| `codeo` fails with a syntax error or `bash 4.3 or later` | The system bash is 3.2 | `brew install bash`, and put `/opt/homebrew/bin` first on `PATH` | [Prerequisites](#1-prerequisites) |
+| `flock: command not found` | `flock` is not installed | `brew install flock` on macOS; `util-linux` on Linux | [Installing the `codeo` command](../.devcontainer/README.md#installing-the-codeo-command) |
+| `error getting credentials` and `keychain cannot be accessed` during `codeo home` | The macOS login keychain is locked in an SSH session | `security -v unlock-keychain ~/Library/Keychains/login.keychain-db`, then run the command again | [The keychain over SSH on macOS](../.devcontainer/README.md#the-keychain-over-ssh-on-macos) |
+| `codeo: command not found` | `~/.local/bin` is not on `PATH` | Add `export PATH="$HOME/.local/bin:$PATH"` to your profile and open a new terminal | [Install the codeo command](#4-install-the-codeo-command) |

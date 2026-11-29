@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# Guards docs/quickstart.md, the quick start from a bare host to a running `codeo home`. Each case is a
+# function named in the cases=( ... ) array.
+#   sections       the "##" headings are the expected ones, in order
+#   commands       every codeo line of a fenced bash or text block is accepted (never exit 2), at least eight
+#   help           each `codeo <command>` the guide uses is a command `codeo --help` lists
+#   install-line   the install line names the man page path and the codeo.1 URL
+#   links          every relative link resolves, and its #anchor is a GitHub slug of a heading in the target
+#
+#   bash tests/quickstart.test.sh
+#
+# Exits 0 and prints "all cases passed"; prints one "FAIL <case>: <detail>" line per problem and exits 1.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+cd "$repo"
+# shellcheck source=fixtures/help-harness.sh
+source "$repo/tests/fixtures/help-harness.sh"
+
+guide=docs/quickstart.md
+case_name=""
+
+fail() { h_fail "$case_name" "$1"; }
+
+# prose <file>: the file without fenced code blocks, CRLF removed.
+prose() { tr -d '\r' <"$1" | awk '/^```/ { f = !f; next } !f'; }
+
+# slugs <file>: GitHub slugs of every heading of the file outside fences.
+slugs() {
+    prose "$1" | sed -n 's/^#\{1,6\} \(.*\)$/\1/p' |
+        tr 'A-Z' 'a-z' | sed 's/[^a-z0-9 _-]//g; s/ /-/g' |
+        awk '{ n = seen[$0]++; print (n ? $0 "-" n : $0) }'
+}
+
+# codeo_lines: every line of a fenced bash or text block of the guide that starts a codeo command,
+# with <N> replaced by 12.
+codeo_lines() {
+    tr -d '\r' <"$guide" | awk '
+        /^```/ { if (f) { f = 0 } else { f = ($0 ~ /^```(bash|text)[[:space:]]*$/) } next }
+        f && /^(codeo|codeo-container\.sh|codeo-sandbox\.sh) / { print }' | sed 's/<N>/12/g'
+}
+
+case_the_guide_exists_with_its_sections() {
+    [[ -f $guide ]] || { fail "$guide: No such file"; return 0; }
+    local want got
+    want=$'Contents\nBefore you start\n1. Prerequisites\n2. Log in\n3. Install the plugins\n4. Install the codeo command\n5. Start the home container\n6. Your first issue\nOr use a sandbox\nWhen something fails'
+    got=$(prose "$guide" | sed -n 's/^## \(.*\)$/\1/p')
+    [[ "$got" == "$want" ]] || fail "the ## headings are: $(tr '\n' '|' <<<"$got")"
+    [[ "$(prose "$guide" | sed -n '1,/^## /p' | grep -c 'Status')" -ge 1 ]] || fail "no status banner before Contents"
+}
+
+case_every_codeo_command_is_accepted() {
+    [[ -f $guide ]] || { fail "$guide: No such file"; return 0; }
+    h_setup
+    mkdir -p "$h_dir/codeo"
+    local s n=0 line
+    for s in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+        printf '#!/bin/bash\nexit 0\n' >"$h_dir/codeo/$s"
+    done
+    while IFS= read -r line; do
+        n=$((n + 1))
+        local -a words
+        read -r -a words <<<"$line"
+        case ${words[0]} in
+            codeo) h_run "$repo/.devcontainer/codeo" "${words[@]:1}" ;;
+            codeo-container.sh) h_run "$repo/.devcontainer/codeo-container.sh" "${words[@]:1}" ;;
+            codeo-sandbox.sh) h_run "$repo/.sbx/codeo-sandbox.sh" "${words[@]:1}" ;;
+        esac
+        [[ "$h_status" -ne 2 ]] || fail "'$line' exits 2: $h_err"
+    done < <(codeo_lines)
+    ((n >= 8)) || fail "found $n codeo lines, want at least 8"
+}
+
+case_commands_are_in_help() {
+    [[ -f $guide ]] || { fail "$guide: No such file"; return 0; }
+    h_setup
+    h_run "$repo/.devcontainer/codeo" --help
+    local listed word
+    listed=$(sed -n 's/^    \([a-z][a-z]*\)  .*/\1/p' <<<"$h_out")
+    while IFS= read -r word; do
+        grep -qxF -- "$word" <<<"$listed" || fail "codeo $word is not a command codeo --help lists"
+    done < <(codeo_lines | awk '$1 == "codeo" && $2 !~ /^-/ { print $2 }' | sort -u)
+}
+
+case_install_line_matches_the_man_page_path() {
+    [[ -f $guide ]] || { fail "$guide: No such file"; return 0; }
+    local line
+    line=$(grep -F 'curl -fsSL -o ~/.local/bin/codeo' "$guide" || true)
+    [[ -n $line ]] || { fail "no install line"; return 0; }
+    grep -qF -- '-o ~/.local/share/man/man1/codeo.1' <<<"$line" || fail "the install line does not write ~/.local/share/man/man1/codeo.1"
+    grep -qF -- 'main/.devcontainer/codeo.1' <<<"$line" || fail "the install line does not fetch .devcontainer/codeo.1"
+    [[ -f .devcontainer/codeo.1 ]] || fail ".devcontainer/codeo.1 does not exist"
+}
+
+case_links_resolve() {
+    [[ -f $guide ]] || { fail "$guide: No such file"; return 0; }
+    local link file anchor n=0
+    while IFS= read -r link; do
+        [[ "$link" == http* || "$link" == mailto:* ]] && continue
+        n=$((n + 1))
+        file=${link%%#*}
+        anchor=""
+        [[ "$link" == *'#'* ]] && anchor=${link#*#}
+        if [[ -z "$file" ]]; then file=$guide; else file=$(dirname "$guide")/$file; fi
+        [[ -e "$file" ]] || { fail "$link: $file does not exist"; continue; }
+        if [[ -n "$anchor" && -f "$file" && "$file" == *.md ]]; then
+            grep -qxF -- "$anchor" <(slugs "$file") || fail "$link has no heading $anchor in $file"
+        fi
+    done < <(prose "$guide" | grep -o ']([^)]*)' | sed 's/^](//; s/)$//' | sort -u || true)
+    ((n >= 4)) || fail "found $n relative links, want at least 4"
+}
+
+cases=(
+    case_the_guide_exists_with_its_sections
+    case_every_codeo_command_is_accepted
+    case_commands_are_in_help
+    case_install_line_matches_the_man_page_path
+    case_links_resolve
+)
+for case_name in "${cases[@]}"; do "$case_name"; done
+h_finish
