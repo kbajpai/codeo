@@ -277,3 +277,4 @@
 | `branch:release/v1.0.13` | Merged via #241, still on origin | dismissed — engineer deletes it by hand | 2026-11-29 |
 | `issue:243` | Show /codeo:meta host record as a Markdown table with a Likely stale column; filed 2026-11-29, no branch, board Status `Backlog` | ready | 2026-11-29 |
 | `issue:246` | Move CI actions/checkout off Node.js 20; filed 2026-11-29, no branch, board Status `Backlog` | ready | 2026-11-29 |
+| `issue:249` | Add Python to this repo's dev container as tooling, and document that codeo stays plain bash; filed 2026-11-29, no branch, board Status `Backlog` | ready | 2026-11-29 |
