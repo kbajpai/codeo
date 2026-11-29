@@ -114,6 +114,8 @@ Built from `docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md`, one co
 
 **Deviations from the plan:** none in substance. Task 1's first wording split the phrase `the archive is not on the base branch yet`, which `tests/inflight.test.sh` pins; the line break moved and the test passed. Task 3's scratch-clone run was replaced by reading `intake.sh`'s `restore`, which writes only files the branch has. No ledger deviation, no `/codeo:issue` filed. Step 2a: the branch already contains `origin/main`; `overlap.sh 239` printed nothing. No shared environment is configured. No final subagent review was run here; `/codeo:qc` is the independent review.
 
+**Merge of `origin/main` after #240 (PR #245), run before QC:** `sync-main.sh` conflicted in `README.md` (two hunks) and `docs/dossier.md` (one). README, the `/codeo:close` "It writes" bullet: took main's wording (it carries #240's `waiting phase` and moved-path text and nothing of this branch's was lost; the two sides differed only by #240's edits). README, the `codeo go` troubleshooting entry: main's Symptom, Cause and Fix (`jq` or `claude`, the `home` step), with this branch's note that a host without `jq` rarely reaches that line kept in the Cause. `docs/dossier.md`, the run-file paragraph: main's text on stale copies of an open run, plus this branch's sentence that `commit` only adds and updates files. `bash tests/run.sh` ends `all cases passed` after the merge.
+
 ## Log
 
 - 2026-11-29 — implemented: 12 tasks, 14 commits (2d42d65..4801c8e), whole suite clean · cost: 96m · sonnet-5-5 1.3M in + 47.5M cached / 201k out
