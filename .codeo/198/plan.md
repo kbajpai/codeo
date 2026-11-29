@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. All of Q1-Q7 are answered and the plan is approved (`docs/plans/2026-11-29-intake-collisions-198.md`). #198 holds `skill:triage`, `skill:cleanup` and `skill:issue` and waits for `skill:close`, held by #220 (branch `fix/220-make-shell-tests-deterministic-under`). `## Outcome` stays pending until the lease is held; re-run `/codeo:plan` once #220 releases it.
+Round 1, done: the plan is approved and committed (`docs/plans/2026-11-29-intake-collisions-198.md`), every question is answered and #198 holds `skill:triage`, `skill:cleanup`, `skill:issue` and `skill:close`. Next step: `/codeo:implement`.
 
 ## Questions
 
@@ -126,6 +126,22 @@ Calls made without a question; say so in any answer if one is wrong.
 
 - The run-file counter is a dot, not a hyphen (my call, refining Q1): `<date>.<login>.md`, then `<date>.<login>.2.md`. A login may end in digits, so `bob-2` and `bob`'s second run would otherwise share a name.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-11-29-intake-collisions-198.md`, an implementation plan (nine test-first tasks, each ending in a `bash tests/run.sh <pattern>` proof; Task 9 runs the whole suite). No separate reference doc: the behaviour is described by the pages below.
+
+**Decisions (Q1-Q7), all the recommended option:**
+- Owner in the name after a dot: `<date>.<login>.md`, `<date>.<login>.2.md`, `new-<slug>.<login>/`. The counter is a dot, my refinement of Q1, so a login ending in digits cannot collide. Rejected: a directory per login (moves the ledger's neighbours, changes `intake:<dir>` fingerprints), a unique id (step 0 could not find the caller's own run).
+- A script chooses and checks the names: `intake.sh run-file` and `draft-dir`, `commit triage|cleanup` pushes only the caller's run files and the ledger, `--drop` refuses another login's draft. Rejected: the skills' words only (nothing stops a wrong name; the stale-copy overwrite stays).
+- Old unowned run files and drafts stay on `codeo/intake` and are nobody's. Rejected: treating them as the caller's (keeps B6), renaming them (the commit author is not a GitHub login).
+- Ledger: `deferred` and `fix named` are weak and never replace a firm decision; otherwise the later date wins. Rejected: a full ranking (blocks `dismissed` after `filed` and `ready` back to `backlog`, both done on purpose), firm rows final (`backlog` could never become `ready`).
+- `scripts/archive.sh <N>` and `--undo <N>` are the only way close moves a dossier into or out of `done/`, and refuse an existing destination. Rejected: archive direction only, the skill's words only.
+- #220 holds `skill:close` and both plans change `tests/close-skill.test.sh`: this plan waited for the lease (Q6) and implements after #220 (Q7). Rejected: re-scoping close out, proceeding alongside.
+
+**Documentation the plan changes:** `docs/dossier.md` (Intake, and the `done/<N>` paragraph under Where), `docs/skills.md` (the triage, cleanup, issue and close entries), `docs/skills-inventory.md` with its pin where a rule's text changes, `changelog.d/198.md` (`Shared state:` names the changed intake names). `docs/handoff.md` moves no page.
+
+**Intake questions resolved:** none.
+
 ### Footprint
 
 ```
@@ -135,13 +151,10 @@ exclusive:  skill:triage, skill:cleanup, skill:issue, skill:close
 sequenced:  locked — skill:close behind #220 (Q6); after #220 — both change tests/close-skill.test.sh (Q7)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-29 — Q1-Q6 raised · cost: 1m · fable-5-2 90k in + 510k cached / 6k out
 - 2026-11-29 — Q1-Q6 answered, plan drafted (plan-draft.md) · cost: unavailable until the hand-off
 - 2026-11-29 — plan approved, footprint committed, overlap with #220 raised as Q7 · cost: unavailable until the hand-off
 - 2026-11-29 — Q7 answered; took skill:triage, skill:cleanup, skill:issue; waiting for skill:close behind #220 · cost: unavailable until the hand-off
+- 2026-11-29 — planned: docs/plans/2026-11-29-intake-collisions-198.md; took skill:close after #220 released it · cost: 250m · fable-5-2 108k in + 881k cached / 12k out · sonnet-5-5 276k in + 3.5M cached / 25k out
