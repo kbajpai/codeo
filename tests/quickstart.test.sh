@@ -173,6 +173,15 @@ case_changelog_fragment_exists() {
     fi
 }
 
+case_docs_do_not_describe_the_old_update() {
+    local f s
+    for s in 'fetches the five host scripts' 'and changes nothing when one fails' "the \`codeo\` command, its scripts and the project's" "four script downloads" "downloads its four scripts from"; do
+        for f in README.md docs/container-templates.md; do
+            if grep -qF -- "$s" "$f"; then fail "$f still says '$s'"; fi
+        done
+    done
+}
+
 cases=(
     case_the_guide_exists_with_its_sections
     case_every_codeo_command_is_accepted
@@ -186,6 +195,7 @@ cases=(
     case_home_checkout_mentions_the_man_page
     case_release_checklist_moves_the_man_page_version
     case_changelog_fragment_exists
+    case_docs_do_not_describe_the_old_update
 )
 for case_name in "${cases[@]}"; do "$case_name"; done
 h_finish
