@@ -774,6 +774,58 @@ run "$ca" run-file triage
 assert_eq "run-file exit" 1 "$status"
 assert_contains "run-file names the file" "$run_rel" "$err"
 
+case_desc="the_stop_message_names_a_safe_remedy"
+finished_on_origin_stale_locally
+dossier "$ca" "$run_rel" "${pending_run/keep it/something new}"
+run "$ca" commit triage "docs(codeo): next"
+assert_eq "commit exit" 1 "$status"
+assert_contains "names merging" "merge" "$err"
+assert_contains "names deleting" "delete" "$err"
+assert_eq "no finish by hand" 0 "$(grep -c "by hand" <<<"$err")"
+
+case_desc="a_local_copy_finished_by_hand_still_does_not_overwrite_origins_finished_run"
+finished_on_origin_stale_locally
+dossier "$ca" "$run_rel" "${pending_run/keep it/something new}"
+dossier "$ca" "$run_rel" "${done_run/keep it/something new}"
+before=$(git -C "$o" rev-parse codeo/intake)
+run "$ca" commit triage "docs(codeo): next"
+assert_eq "commit exit" 1 "$status"
+assert_eq "one line" 1 "$(grep -c '' <<<"$err")"
+assert_contains "intake line" "intake: " "$err"
+assert_eq "origin untouched" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+assert_eq "origin's finished run" "${done_run%$'\n'}" "$(show_origin "$o" "$run_rel")"
+
+case_desc="deleting_the_local_copy_lets_the_run_go_on"
+finished_on_origin_stale_locally
+dossier "$ca" "$run_rel" "${pending_run/keep it/something new}"
+rm "$ca/.codeo/intake/$run_rel"
+run "$ca" run-file triage
+assert_eq "run-file exit" 0 "$status"
+assert_eq "run-file line" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+run "$ca" commit triage "docs(codeo): next"
+assert_eq "commit exit" 0 "$status"
+assert_eq "origin's finished run survives" "${done_run%$'\n'}" "$(show_origin "$o" "$run_rel")"
+
+case_desc="a_finished_local_copy_identical_to_origins_is_not_an_error"
+finished_on_origin_stale_locally
+dossier "$ca" "$run_rel" "$done_run"
+run "$ca" commit triage "docs(codeo): next"
+assert_eq "commit exit" 0 "$status"
+assert_eq "origin's finished run" "${done_run%$'\n'}" "$(show_origin "$o" "$run_rel")"
+run "$ca" run-file triage
+assert_eq "run-file exit" 0 "$status"
+
+case_desc="run_file_stops_on_an_edited_stale_run_beside_a_newer_open_run_every_time"
+finished_on_origin_stale_locally
+dossier "$ca" "$run_rel" "${pending_run/keep it/something new}"
+newer=triage/$(date -u -d "$today +1 day" +%F 2>/dev/null || echo 9999-12-31).alice.md
+dossier "$ca" "$newer" "$open_run"
+for i in 1 2 3 4; do
+    run "$ca" run-file triage
+    assert_eq "run $i exit" 1 "$status"
+    assert_contains "run $i names the file" "$run_rel" "$err"
+done
+
 # --- logins compare case-insensitively ------------------------------------------------------------------
 
 case_desc="run_file_resumes_a_run_under_a_login_in_another_case"

@@ -394,25 +394,27 @@ run_is_open() {
         END { exit !(hasq && (!seen || first ~ /^_Pending/)) }'
 }
 
-# Settles the local copy of one run file against <tip>'s, when the local copy is open and origin's
-# is finished. A local blob that is a version of the file in <tip>'s history is a stale copy: origin
-# wins and the local file is refreshed. Any other local blob holds edits origin has never seen: one
-# `intake:` line naming the file, exit 1, nothing overwritten. In every other case the local copy
-# wins, as it may carry answers not yet committed. <path> is relative to the project root.
+# Settles the local copy of one run file against <tip>'s, when origin's copy is finished. A local
+# blob that is a version of the file in <tip>'s history is a stale copy: origin wins and the local
+# file is refreshed. Any other local blob that differs from origin's holds content origin has never
+# seen, whether the local copy is still open or has been finished locally since: one `intake:` line
+# naming the file, exit 1, nothing overwritten. A local copy identical to origin's is left alone.
+# When origin's copy is open, or has none, the local copy wins, as it may carry answers not yet
+# committed. <path> is relative to the project root.
 reconcile_run() {
     local from=$1 path=$2 theirs blob c
     [[ -n $from && -f $path ]] || return 0
     theirs=$(git show "$from:$path" 2>/dev/null) || return 0
     ! run_is_open <<< "$theirs" || return 0
-    run_is_open < "$path" || return 0
     blob=$(git hash-object -- "$path")
+    [[ $(git rev-parse -q --verify "$from:$path" 2>/dev/null || true) != "$blob" ]] || return 0
     while IFS= read -r c; do
         if [[ $(git rev-parse -q --verify "$c:$path" 2>/dev/null || true) == "$blob" ]]; then
             git show "$from:$path" > "$path"
             return 0
         fi
     done < <(git rev-list --full-history "$from" -- "$path")
-    die "$path holds edits to a run that is already finished on $branch; finish or discard the local copy by hand (nothing was overwritten)"
+    die "$path differs from the run already finished on $branch; merge the finished version (git show $from:$path) into the local copy or delete the local file (nothing was overwritten)"
 }
 
 # run-file <triage|cleanup>: where this engineer's run goes. Reads origin's branch and the local
@@ -433,16 +435,21 @@ run_file() {
         seen[$name]=1
     done < <({ [[ -z $from ]] || git ls-tree --name-only "$from" -- "$base/$dir/" 2>/dev/null || true
                ls "$base/$dir" 2>/dev/null || true; })
-    for name in "${!seen[@]}"; do
+    local -a names=()
+    while IFS= read -r name; do
+        [[ -z $name ]] || names+=("$name")
+    done < <(printf '%s\n' "${!seen[@]}" | sort)
+    for name in ${names[@]+"${names[@]}"}; do
         day=${name%%.*}
         n=${name%.md}
         n=${n#*.}; n=${n:${#who}}; n=${n#.}
         n=$((10#${n:-1}))
         [[ $day != "$today" ]] || ((n <= max)) || max=$n
+        # The local file is the one with answers not yet committed, unless it differs from a run
+        # origin has finished. Every name is settled, in sorted order, so a stop never depends on
+        # which run is the best one; origin's copy is the fallback.
+        reconcile_run "$from" "$base/$dir/$name"
         if [[ $day > $bestday || ( $day == "$bestday" && $n -gt $bestn ) ]]; then
-            # The local file is the one with answers not yet committed, unless it is a stale copy of a
-            # run origin has finished; origin's is the fallback.
-            reconcile_run "$from" "$base/$dir/$name"
             if [[ -f $base/$dir/$name ]]; then body=$(cat "$base/$dir/$name")
             else body=$(git show "$from:$base/$dir/$name" 2>/dev/null || true); fi
             if run_is_open <<< "$body"; then best=$name bestday=$day bestn=$n; fi
