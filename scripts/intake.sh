@@ -119,8 +119,9 @@
 # commit is built in a throwaway index with plumbing, so it works from any branch or checkout,
 # dirty or not. Several engineers push here at once, so a rejected push is rebuilt on origin's new
 # tip and retried — safe because `commit` only adds and updates files and deletes only what --drop
-# names, so a retry cannot delete a file another writer added. It does take this clone's copy of each
-# file it commits, so a file two writers both changed ends as the retrying writer's: each file has one writer.
+# names, so a retry cannot delete a file another writer added. Like any commit it puts this clone's copy
+# of every file in the directory on the branch, so a clone holding an older copy of a file that another
+# clone has since changed puts the older copy back.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
