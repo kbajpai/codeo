@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` round 1 and `/codeo:plan` round 2: all 6 tasks of `docs/plans/2026-11-29-close-low-qc-leftovers-239-round-2.md` are done and each passed its review. The whole suite ends `all cases passed` and `bash scripts/containers.sh --check` prints only `containers: ok` lines. Next: `/codeo:qc`.
+Round 3, after a send-back from `/codeo:qc` round 2 and `/codeo:plan` round 3: all 6 tasks of `docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md` are done, the build passes, and the outcome is written. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -92,7 +92,30 @@ Answers `qc.md` round 1 (send-back, `/codeo:qc` → `/codeo:plan` round 2 → he
 1. Task 5's missing report file was not chased: the review read the diff and the hand-back (costs nothing if wrong).
 2. The whole suite ran once, at Task 6, plus the per-task test files (the round 1 suite run caught a template leak the per-file runs missed; this round's per-task reviews named the template check explicitly).
 
+### Round 3
+
+2026-11-29
+(send-back from qc.md round 2)
+
+Built from `docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md`, one commit per task, run in this session through `superpowers:executing-plans` (inline, not subagent-driven; the tasks are six small edits and one function):
+
+| Task | Commit | What |
+|---|---|---|
+| 1 | c177294 | G1: `docs/handoff.md`'s `waits:` paragraph says `/codeo:close` until `close.md` records the pull-request round, then `review — dossier archived`; read from the branch, no GitHub lookup |
+| 2 | dad98a9 | G2: `verify_conflict` returns every stale child ref; one keeps the singular message, several get the plural one with the `git for-each-ref … \| git update-ref --stdin` command; two new cases in `tests/lock-verify.test.sh`; `docs/handoff.md` and `changelog.d/239.md` say so |
+| 3 | da7bd46 | G3: `docs/skills.md` drops the removal record on the branch first, then every clone deletes its copy |
+| 4 | c6f316e | G4: the `sbx setup ssh` pre-trust warning moved to `.sbx/README.md`'s `## On macOS`, with WSL2 and Linux noted |
+| 5 | da82c05 | G6: the T14 sentence says which `rm` the pasted `removed` row belongs to; G7: the "do not move" lead-in covers asked-for stubs, found or not |
+| 6 | e0c14f3 | G8: the changelog fragment names both disagreements |
+
+**Documentation pages changed:** `docs/handoff.md`, `docs/skills.md`, `.sbx/README.md`, `docs/dev-environment-sbx-evaluation.md`, `docs/release-checklist.md`, `changelog.d/239.md`.
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. Per-task proofs each ended `all cases passed` (`lock-verify`, `lock`, `skills-doc`, `inflight`, `cleanup`, `readme`, `sandbox`, `install`, `changelog`); `bash tests/run.sh` also ended `all cases passed`, and `scripts/containers.sh --check` printed only `containers: ok` lines.
+
+**Deviations from the plan:** none in substance. Task 1's first wording split the phrase `the archive is not on the base branch yet`, which `tests/inflight.test.sh` pins; the line break moved and the test passed. Task 3's scratch-clone run was replaced by reading `intake.sh`'s `restore`, which writes only files the branch has. No ledger deviation, no `/codeo:issue` filed. Step 2a: the branch already contains `origin/main`; `overlap.sh 239` printed nothing. No shared environment is configured. No final subagent review was run here; `/codeo:qc` is the independent review.
+
 ## Log
 
 - 2026-11-29 — implemented: 12 tasks, 14 commits (2d42d65..4801c8e), whole suite clean · cost: 96m · sonnet-5-5 1.3M in + 47.5M cached / 201k out
 - 2026-11-29 — implemented round 2: 6 tasks, 6 commits (ca91eb1..92dc2d4), whole suite clean · cost: 14m · sonnet-5-5 478k in + 29.1M cached / 69k out
+- 2026-11-29 — round 3 implemented: 6 tasks of docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md, build ok · cost: 4m · sonnet-5-5 37k in + 3.6M cached / 10k out
