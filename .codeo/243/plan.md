@@ -8,10 +8,9 @@
 
 ## Where this stands
 
-Round 1. The code, tests and docs the change touches are read; nothing is drafted yet. Three
-questions decide what the tables look like (Q1-Q3). The smaller calls are listed under `## Notes`
-as proposals, to be corrected at the review gate. No other workflow is in flight, so there is no
-overlap question yet.
+Round 1. Q1-Q3 are answered (the engineer took the recommended option for each). The draft is at
+`.codeo/243/plan-draft.md`, waiting at the review gate. No other workflow is in flight, so no
+overlap question was raised. The plan is approved and written to `docs/plans/2026-11-29-meta-doctor-tables-243.md`.
 
 ## Questions
 
@@ -29,6 +28,7 @@ capture line".
 example is marked illustrative) · a line above the table, as the example shows.
 
 **Answer:**
+A row, first in the table (engineer, in chat: "go with your picks" — the recommended option).
 
 ### Q2 — What marks a row as likely stale?
 
@@ -38,6 +38,7 @@ and what `tests/meta.test.sh` pins. The other nine rows get an empty cell either
 doctor) · the word `yes` · something else you name.
 
 **Answer:**
+`⚠️` (engineer, in chat: "go with your picks" — the recommended option).
 
 ### Q3 — How far should a value be protected from Markdown?
 
@@ -60,6 +61,7 @@ reads in a terminal.
   column looks like code.
 
 **Answer:**
+A — escape `|` and `\` only (engineer, in chat: "go with your picks" — the recommended option).
 
 ## Notes
 
@@ -82,6 +84,15 @@ Calls I am making unless you say otherwise at the review gate. None needs an ans
 - **Documentation the change moves:** `docs/skills.md` (`## doctor`, `## meta`), `README.md` (the
   host-record paragraph and the first line of *Checks from /codeo:doctor*), the header comments of
   both scripts, and a `changelog.d/243.md` fragment.
+
+### Footprint
+
+```
+files:      scripts/meta.sh, scripts/doctor.sh, lib/mdcell.sh, skills/doctor/SKILL.md, tests/mdcell.test.sh, tests/meta.test.sh, tests/doctor.test.sh, tests/meta-skill.test.sh, docs/skills.md, README.md, .devcontainer/README.md, changelog.d/243.md, docs/plans/2026-11-29-meta-doctor-tables-243.md
+wiki:       none
+exclusive:  skill:doctor, skill:meta
+sequenced:  none
+```
 
 ## Outcome
 
