@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` round 1: Q10-Q12 are answered, the round 2 plan is approved and saved at `docs/plans/2026-11-29-close-low-qc-leftovers-239-round-2.md`, the footprint overlap checks are clean, and the outcome is written. Next: `/codeo:implement`.
+Round 3, after a send-back from `/codeo:qc` round 2: the round 3 plan is approved and saved at `docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md`, the footprint overlap checks are clean, and the outcome is written. Next: `/codeo:implement`.
 
 **What exploration found, before the questions.**
 
@@ -133,14 +133,6 @@ Decisions I took without a question, because the code or `CONTRIBUTING.md` settl
 
 
 
-### Footprint
-
-```
-files:      scripts/cleanup.sh, scripts/inflight.sh, scripts/lock.sh, scripts/intake.sh, scripts/meta.sh, .devcontainer/scripts/session-title.sh, .sbx/codeo-sandbox.sh, templates/containers/.sbx/codeo-sandbox.sh, .claude/hooks/session-start.sh, tests/**, README.md, .devcontainer/README.md, .sbx/README.md, docs/dossier.md, docs/skills.md, docs/handoff.md, docs/container-templates.md, docs/home-checkout.md, docs/release-checklist.md, docs/extension-points.md, docs/dev-environment-sbx-evaluation.md, docs/plans/2026-11-29-close-low-qc-leftovers-239.md, docs/plans/2026-11-29-close-low-qc-leftovers-239-round-2.md, docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md, changelog.d/239.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #240 — shared docs, README and test paragraphs (Q7, Q9); rescoped — the two skills/close/SKILL.md wording edits dropped because of #240 (Q8)
-```
 
 ## Outcome
 
@@ -173,6 +165,32 @@ sequenced:  beside #240 — shared docs, README and test paragraphs (Q7, Q9); re
 
 The footprint is unchanged from round 1 except that it lists this round's plan file; `overlap.sh --outside 239` and `overlap.sh 239` print nothing.
 
+### Round 3
+
+2026-11-29
+(send-back from qc.md round 2)
+
+**Plan:** `docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md` (unstaged until committed, approved by the engineer). **Shape:** an executable plan under `$PLANS`, 6 tasks, each ending in its own proof command; rounds 1 and 2 stand for everything it does not change.
+
+**Decisions** (taken without a question, the code and QC's findings settling them): G1 (blocking) corrects `docs/handoff.md`'s `waits:` paragraph to the `close.md` pull-request round the code reads; G2 names every stale child ref, singular message for one and a plural one with a single `git for-each-ref … | git update-ref --stdin` command for several; G3 drops the removal record on the branch first, then each clone deletes its copy; G4 moves the `sbx setup ssh` pre-trust warning to `## On macOS`; G6 says which `rm` the pasted `removed` row belongs to; G7 widens the "do not move" lead-in so `v1.0.5` needs no parenthetical; G8 names both disagreements in the changelog fragment. G5 is recorded as accepted (round 1's F4).
+
+**Rejected:** naming only the parent ref for G2; leaving the record's delete order and documenting the `restore` window; any change under `skills/**` (so `skills/triage/SKILL.md:340` stays).
+
+**Documentation pages the plan changes:** `docs/handoff.md`, `docs/skills.md`, `.sbx/README.md`, `docs/dev-environment-sbx-evaluation.md`, `docs/release-checklist.md`, `changelog.d/239.md`.
+
+**Intake questions resolved here:** none. No `/codeo:issue` filed. The `engineering` skills were not used: no new component or technology choice.
+
+The footprint is round 2's plus this round's plan file; `overlap.sh --outside 239` and `overlap.sh 239` print nothing.
+
+### Footprint
+
+```
+files:      scripts/cleanup.sh, scripts/inflight.sh, scripts/lock.sh, scripts/intake.sh, scripts/meta.sh, .devcontainer/scripts/session-title.sh, .sbx/codeo-sandbox.sh, templates/containers/.sbx/codeo-sandbox.sh, .claude/hooks/session-start.sh, tests/**, README.md, .devcontainer/README.md, .sbx/README.md, docs/dossier.md, docs/skills.md, docs/handoff.md, docs/container-templates.md, docs/home-checkout.md, docs/release-checklist.md, docs/extension-points.md, docs/dev-environment-sbx-evaluation.md, docs/plans/2026-11-29-close-low-qc-leftovers-239.md, docs/plans/2026-11-29-close-low-qc-leftovers-239-round-2.md, docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md, changelog.d/239.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #240 — shared docs, README and test paragraphs (Q7, Q9); rescoped — the two skills/close/SKILL.md wording edits dropped because of #240 (Q8)
+```
+
 ## Log
 
 - 2026-11-29 — Q1-Q8 raised · cost: unavailable
@@ -181,3 +199,4 @@ The footprint is unchanged from round 1 except that it lists this round's plan f
 - 2026-11-29 — planned: docs/plans/2026-11-29-close-low-qc-leftovers-239.md · cost: 38m · fable-5-2 80k in + 403k cached / 10k out · sonnet-5-5 686k in + 20.5M cached / 147k out
 - 2026-11-29 — round 2 (send-back from qc.md round 1): Q10-Q12 raised and answered through the question tool; round 2 plan drafted, awaiting approval · cost: 4m · fable-5-2 419k in + 1.3M cached / 11k out
 - 2026-11-29 — planned round 2: docs/plans/2026-11-29-close-low-qc-leftovers-239-round-2.md · cost: 8m · fable-5-2 426k in + 2.2M cached / 12k out · sonnet-5-5 429k in + 28k cached / 2k out
+- 2026-11-29 — planned round 3: docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md · cost: 5m · sonnet-5-5 56k in + 1.5M cached / 13k out
