@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 written: the build and the full suite pass and every acceptance criterion has a settling test or documented disposition, but the independent review and my own reading found three untrue statements the change itself introduces (an unresolved `git -C` target is skipped and the page says otherwise; `CONTRIBUTING.md` says the isolation leaves `~/.gitconfig` unpinned when it does not; `codeo update` says "identical" without comparing the man page) and one instruction that does not work (giving up an abandoned run). Verdict: back to `/codeo:implement`.
+Round 2 written: the build and the full suite pass and every criterion is met or not yet checkable, but the README row for a codename change tells the reader to delete five overlay files that hold no codename, which would lose their edits (F1, blocking), plus four small documentation inaccuracies (F2-F5, non-blocking). Verdict: back to `/codeo:implement`.
 
 ## Questions
 
@@ -19,6 +19,14 @@ Round 1 written: the build and the full suite pass and every acceptance criterio
 
 **Answer:**
 Proceed and coordinate. (Engineer, in the conversation, 2026-11-29, choosing "Proceed and coordinate (Recommended)".)
+
+### Q2 — Overlap with #239, raised again with every path quoted: proceed, sequence after, or re-scope?
+
+**Why it matters:** round 1's answer (Q1) covered the paths `overlap.sh` printed then, but the check reads a pair as already raised only when a `### Q` block quotes `#M` and the printed `what` verbatim, and #239's branch (`docs/239-close-low-priority-qc-leftovers`, assignee kbajpai, step plan, waits for `/codeo:implement`) has since grown to touch more test files. Sequencing would hold this built and tested change behind a workflow that has written no code; #239's own plan already says `beside #240`. `#239` shares with this branch: `docs/container-templates.md`, `docs/dossier.md`, `docs/home-checkout.md`, `docs/release-checklist.md`, `docs/skills.md`, `glob:.devcontainer/README.md`, `glob:README.md`, `glob:docs/container-templates.md`, `glob:docs/dossier.md`, `glob:docs/home-checkout.md`, `glob:docs/release-checklist.md`, `glob:docs/skills.md`, `glob:scripts/intake.sh`, `tests/changelog.test.sh`, `tests/cleanup.test.sh`, `tests/close-skill.test.sh`, `tests/codeo-command.test.sh`, `tests/codeo-help.test.sh`, `tests/containers.test.sh`, `tests/devcontainer.test.sh`, `tests/doctor.test.sh`, `tests/home-guard.test.sh`, `tests/host-launch.test.sh`, `tests/inflight.test.sh`, `tests/init-skill.test.sh`, `tests/init.test.sh`, `tests/intake.test.sh`, `tests/inventory-pin.test.sh`, `tests/live-signal.test.sh`, `tests/live.test.sh`, `tests/lock-verify.test.sh`, `tests/lock.test.sh`, `tests/meta.test.sh`, `tests/pipefail-safe.test.sh`, `tests/readme.test.sh`, `tests/sandbox.test.sh`, `tests/scope.test.sh`, `tests/session-start-hook.test.sh`, `tests/skills.test.sh`, `tests/sync-main.test.sh`.
+**Options:** proceed and coordinate · sequence after #239 · re-scope.
+
+**Answer:**
+Proceed and coordinate. (Engineer, in the conversation, 2026-11-29, again choosing "Proceed and coordinate (Recommended)" when round 2 raised it.)
 
 ## Notes
 
@@ -100,6 +108,69 @@ No issue was filed by this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-11-29
+
+Graded base: 704063a4586f7e493ca90cadfc21aa7fe5d8cb57
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`, no `also changed on main:` lines. Graded commit `96889d3`.
+
+`scope.sh origin/main HEAD` (quoted): `scope: suite shell needed for unclassified paths:` (`.codeo/240/*.md`, `CONTRIBUTING.md`, `README.md`, `changelog.d/240.md`, `templates/containers/.devcontainer/Dockerfile`, `templates/containers/.devcontainer/codeo`, `templates/containers/.devcontainer/codeo.1`, `tools/changelog.sh`) then `suite.shell=true`.
+
+**Commands run.** Build (`true`): exit 0. `bash tests/run.sh`: `all cases passed` (1m14s). `bash scripts/containers.sh --check`: no line other than `ok`. `overlap.sh --outside 240`: nothing. Reproductions: the new `tests/intake.test.sh` against `704063a` fails `a_finished_run_on_origin_is_not_replaced_by_a_stale_local_pending_copy` (1), `an_edited_local_copy_of_a_finished_run_stops_with_one_line` (6), `run_file_does_not_resume_a_stale_pending_copy_of_a_finished_run` (2), the two case-insensitive-login tests; against `1f6053d` it fails `two_drafts_with_one_slug_do_not_overwrite` (7) and `two_logins_the_same_day_make_two_run_files` (3). The reviewer ran HEAD's `tests/home-guard.test.sh` against the base hook: 10 failures (`stage`, `update-index`, `update-ref`, `notes`, `sparse-checkout`, `--am`, quoted targets with a space, a rename into `.codeo/`).
+
+**Round 1 findings.** F1 (blocking in round 1) — fixed by `3ccc684`, with the page sentence corrected in `aab7f60`; F2 (blocking in round 1) — fixed by `3ccc684`; F3 (blocking in round 1) — fixed by `3ccc684`; F4 (blocking in round 1) — fixed by `3ccc684`; F5-F9 and F11 fixed by `3ccc684`; F10 accepted by the implementer (the wizard's `--env none` path takes no containers refusal), which this pass agrees with.
+
+**Criteria**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `git commit --am -m x` refused, with a test | met | `tests/home-guard.test.sh` `bash_commit_abbreviated_options`; fails on the base hook |
+| A quoted `-C`/`cd` target with a space refused from an issue checkout or listed | met | `bash_quoted_targets_with_a_space`; `docs/home-checkout.md:54,66` |
+| A rename into `.codeo/` that removes a tracked source is refused | met | `hooks/home-guard.sh` (`--no-renames`), `bash_commit_rename_into_codeo`; fails on the base hook |
+| Every command F18 names is refused or on the page's list | met | `hooks/home-guard.sh:69`, `docs/home-checkout.md:46,66-74`; attached `-C<dir>` is not a git form and the page says so |
+| Wizard rerun with no codename in the repo name uses the kept codename | met | `tests/init.test.sh` `a_rerun_uses_the_kept_codename_when_the_repo_name_gives_none` |
+| After a codename change doctor or the docs say to re-seed | met, with F1 for the README row's overlay list | `docs/container-templates.md:66`, `README.md:424` |
+| `perl` listed, or `containers.sh` renders without it | met | `scripts/containers.sh`, `containers_render_needs_no_perl` |
+| Invalid kept codename, non-object `repo`, `TODO-set-me` base refused before writing | met | `tests/containers.test.sh`, `tests/init.test.sh` `the_wizard_stops_on_a_bad_codename_before_any_write` |
+| `containers.sh --force` leaves a symlink's target untouched | met | `force_does_not_write_through_a_symlink` |
+| Each wording slip corrected or dropped with a reason | met | the plan ledger's already-fixed rows and the diff |
+| The full suite passes | met | `bash tests/run.sh` ended `all cases passed` this pass |
+| `release-checklist.md` step 6 no longer says "remove the heading"; assemble refuses or the sentence leads right | met | `docs/release-checklist.md:90`, `text_before_the_first_heading_is_refused` |
+| A `yes, with one step: …` / `no — …` mix keeps the step | met | `tests/changelog.test.sh` "a yes note survives a caution" |
+| `Config schema:` and `none (…)` covered by tests; bad version or date rejected | met | `config_schema_arrow_is_refused`, `none_with_a_note_does_not_lead`, `bad_version_or_date` |
+| README, `docs/skills.md`, `CONTRIBUTING.md` state what the moved-base check, the pin and the init lease read do, with no sentence claiming more than the code | met for those three subjects; `CONTRIBUTING.md:37` claims more than the changelog regex (F3) | `README.md:350,391`, `docs/skills.md:67,200`, `CONTRIBUTING.md:43` |
+| `codeo update` prints a version line that is true when files changed and the constant did not; a test covers it | met | `.devcontainer/codeo:1284-1303` (man page now compared), `t_update_same_version_says_so`, the man-page and identical tests |
+| Every #217 documentation statement matches the code; `go` writes the board only after its `jq` and `claude` checks | met | `.devcontainer/codeo` `go`, `t_go_missing_jq_stops_before_the_board`, `t_go_missing_claude_stops_before_the_board` |
+| Each finding fixed or recorded as accepted in the pull request description (#226) | not yet checkable — the pull request does not exist yet | — |
+| `bash tests/readme.test.sh` and `bash tests/run.sh` pass | met | `bash tests/run.sh` ended `all cases passed` this pass |
+| A finished triage run on origin is not replaced by a stale local `_Pending` copy; the test fails on the base | met | `tests/intake.test.sh` `a_finished_run_on_origin_is_not_replaced_by_a_stale_local_pending_copy`, reproduced against `704063a` |
+| The two F9 naming tests fail against the old whole-directory commit | met | reproduced against `1f6053d` |
+| Each finding fixed or recorded as accepted in the pull request description (#238) | not yet checkable — the pull request does not exist yet | — |
+| README, `docs/`, help and man page lines named above match what the code prints | not met — F1 and F2 | `README.md:424`, `.devcontainer/README.md:115` |
+| `bash tests/run.sh` ends `all cases passed`, and the touched tests pass 20 of 20 runs under load | not yet checkable — the full suite ended `all cases passed` this pass; the 20-run loop is `implement.md`'s evidence and was not repeated | `CONTRIBUTING.md:31` |
+| Every finding above fixed or recorded as accepted in the pull request description | not yet checkable — the pull request does not exist yet | — |
+
+**Documentation check.** Reviewed against the diff: `docs/home-checkout.md`, `docs/dossier.md`, `docs/skills.md`, `docs/release-checklist.md`, `docs/container-templates.md`, `README.md`, `.devcontainer/README.md`, `CONTRIBUTING.md`, `changelog.d/240.md`. The added lines carry no issue numbers or history wording. Untrue or imprecise statements: F1-F5.
+
+**Independent review.** Opus review of `704063a..96889d3`: no critical and no important findings, "ready to merge"; its seven minors are F1-F7 below (F1 raised to blocking after verification here). Quoted in plain text.
+
+**Findings.** All `/codeo:implement`'s.
+
+- **F1 — blocking, `/codeo:implement`'s.** `README.md:424` (the `codename` row) says, after a codename change, to "delete the seeds that carry the name (`.devcontainer/devcontainer.json` and the `.codeo/overlays/` files)". Only `init.md`, `cleanup.md` and `close.md` in `.codeo/overlays/` carry `@CODENAME@` (`docs/container-templates.md:66` says so); the other five overlays (`plan.md`, `qc.md`, `implement.md`, `issue.md`, `triage.md`) hold no codename and are the project's own edited text, so following the README as written deletes a user's edits. The README sentence was added by this change.
+- **F2 — non-blocking, `/codeo:implement`'s.** `.devcontainer/README.md:115` says the update line is the no-claim `version: <old> (same version)` "when `cmp` is not installed or the man page was not downloaded, or `HOME` is not set". In `.devcontainer/codeo:1296-1303` a missing man page or unset `HOME` only drops the claim when every script is otherwise identical; when any script differs the line is "the files differ from the installed ones" (which is true). The sentence needs "and every script is identical".
+- **F3 — non-blocking, `/codeo:implement`'s.** `CONTRIBUTING.md:37` says a leading `no` is dropped "with any dash, colon, comma, full stop or semicolon after it"; `tools/changelog.sh`'s regex is `(—|-|:|,|\.|;)*`, so an en dash (`No – reason`) is kept. Say "an em dash or hyphen" or add the en dash to the regex.
+- **F4 — non-blocking, `/codeo:implement`'s.** `docs/home-checkout.md:68`'s unresolvable-`cd` bullet omits `cd -- <dir>` and `cd -P <dir>`: the guard reads the first word after `cd` as the target, so `cd -- '<home>' && git push` from an issue worktree is allowed where `cd '<home>' && git push` is refused. It fits the binding decision (an unresolvable target stays allowed) but the page's examples do not cover it; add them to the list.
+- **F5 — non-blocking, `/codeo:implement`'s.** `changelog.d/240.md:3` says "with one step:" and lists three steps (`codeo update`, `containers.sh --force`, re-seeding after a codename change); the text lands in the next release's assembled line. Say "steps".
+- **F6 — non-blocking, no action.** `tests/scope.test.sh:169` allows 30 s instead of 5 s. The issue asked for this load margin; recorded as deliberate.
+- **F7 — non-blocking, no action.** The date check accepts `2026-02-31`; `docs/release-checklist.md:90` and `CONTRIBUTING.md` say exactly what is checked (month 01-12, day 01-31), so nothing untrue is stated.
+
+Parked from earlier rounds and not re-raised: the schema-refusal message, the line-1 title assumption, the no-`cmp` and unset-`HOME` update tests, the `open --help` exit list, the fresh-config owner/name check, F10 of round 1 (`--env none`).
+
+No issue was filed by this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-11-29 — round 1: back to implement (F1-F4 blocking, F5-F11 non-blocking); Q1 raised and answered in the conversation · cost: 8m · opus-5-5 501k in + 8.3M cached / 40k out · sonnet-5-5 308k in + 694k cached / 736 out
+- 2026-11-29 — round 2: back to implement (F1 blocking, F2-F5 non-blocking); Q2 raised and answered in the conversation · cost: 10m · opus-5-5 558k in + 9.1M cached / 37k out · sonnet-5-5 386k in + 2.1M cached / 2k out
