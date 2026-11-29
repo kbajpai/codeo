@@ -48,7 +48,7 @@ case_th_names_the_version() {
     ver=$(sed -n 's/^CODEO_VERSION=//p' "$script" | head -n1)
     for f in "$page" "$tpl"; do
         th=$(grep -m1 '^\.TH ' "$f" || true)
-        [[ $th == ".TH CODEO 1 \"2026-11-29\" \"codeo $ver\" \"codeo manual\"" ]] || fail "$f: .TH is '$th'"
+        [[ $th =~ ^\.TH\ CODEO\ 1\ \"[0-9]{4}-[0-9]{2}-[0-9]{2}\"\ \"codeo\ $ver\"\ \"codeo\ manual\"$ ]] || fail "$f: .TH is '$th'"
     done
 }
 
@@ -107,10 +107,18 @@ case_template_matches_the_live_page() {
 }
 
 case_no_placeholder_survives_a_render() {
-    local n
-    n=$(CODENAME=acme REPO_SLUG=acme/shop BASE_BRANCH=trunk perl -pe 's/\@CODENAME\@/$ENV{CODENAME}/g; s/\@REPO_SLUG\@/$ENV{REPO_SLUG}/g; s/\@BASE_BRANCH\@/$ENV{BASE_BRANCH}/g' "$tpl" | grep -c '@[A-Z_]*@' || true)
+    local n rendered
+    grep -q '@CODENAME@' "$tpl" || fail "the template page has no @CODENAME@ placeholder"
+    rendered=$(CODENAME=acme REPO_SLUG=acme/shop BASE_BRANCH=trunk perl -pe 's/\@CODENAME\@/$ENV{CODENAME}/g; s/\@REPO_SLUG\@/$ENV{REPO_SLUG}/g; s/\@BASE_BRANCH\@/$ENV{BASE_BRANCH}/g' "$tpl")
+    n=$(grep -c '@[A-Z_]*@' <<<"$rendered" || true)
     [[ $n -eq 0 ]] || fail "$n placeholder line(s) survive a render"
+    grep -qF '~/acme' <<<"$rendered" || fail "a render with codename acme has no ~/acme"
+    ! grep -qF '~/codeo' <<<"$rendered" || fail "a render with codename acme still names ~/codeo"
+    ! grep -qF 'codeo-home' <<<"$rendered" || fail "a render with codename acme still names codeo-home"
     ! grep -q 'kbajpai\|codeo-[0-9<]' "$tpl" || fail "the template names codeo's own repository or containers"
+    for f in "$page" "$tpl"; do
+        ! section "$f" "SEE ALSO" | grep -q quickstart || fail "$f: SEE ALSO names the quickstart, which an adopter does not have"
+    done
 }
 
 case_renders_when_a_renderer_exists() {

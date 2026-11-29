@@ -216,27 +216,78 @@ case_examples_are_accepted() {
 
 case_every_variable_is_in_some_page() {
     h_setup
-    local c want v env_section
+    local c want env_section got
+    local all="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE CODEO_HOME_CLONE"
     for c in $tencommands; do
+        # What the command can read: its own reads plus those of the scripts it runs, from the code of each command.
         case "$c" in
-            home | shell) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT" ;;
-            issue) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE" ;;
+            home) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT" ;;
+            issue | shell) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE" ;;
             open) want="CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_SBX_IMAGE" ;;
-            list) want="CODEO_SBX" ;;
-            rm) want="CODEO_HOME CODEO_SBX CODEO_TRACK CODEO_REPO_URL" ;;
-            go) want="CODEO_HOME_CLONE CODEO_HOME CODEO_REPO_URL" ;;
-            done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_REPO_URL CODEO_SBX" ;;
+            list) want="CODEO_HOME CODEO_SBX" ;;
+            rm) want="CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_TRACK CODEO_REPO_URL" ;;
+            go) want="$all" ;;
+            done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_SBX" ;;
             default) want="CODEO_HOME" ;;
             update) want="CODEO_HOME CODEO_RAW_URL" ;;
         esac
         h_run "$script" "$c" --help
         env_section=$(page_section "$h_out" ENVIRONMENT)
-        for v in $want; do
-            grep -qw "$v" <<<"$env_section" || fail "$c: ENVIRONMENT lacks $v"
-        done
+        got=$(grep -oE '^  CODEO_[A-Z_]+' <<<"$env_section" | tr -d ' ' | sort | tr '\n' ' ')
+        want=$(printf '%s\n' $want | sort | tr '\n' ' ')
+        [[ "$got" == "$want" ]] || fail "$c: ENVIRONMENT lists '$got', the command reads '$want'"
         if [[ "$c" == open ]]; then
             grep -qw CODEO_CODE <<<"$h_out" || fail "open: the page does not name CODEO_CODE"
         fi
+    done
+}
+
+case_sbx_image_is_a_file() {
+    h_setup
+    local c
+    for c in overview issue shell open go; do
+        if [[ "$c" == overview ]]; then h_run "$script" --help; else h_run "$script" "$c" --help; fi
+        grep -E '^  CODEO_SBX_IMAGE' <<<"$h_out" | grep -q 'a file holding the one-line image pin' ||
+            fail "$c: CODEO_SBX_IMAGE is not described as a file holding the image pin"
+    done
+}
+
+case_default_names_exit_1() {
+    h_setup
+    h_run "$script" default --help
+    page_section "$h_out" "EXIT STATUS" | grep -q '^  1' || fail "default: EXIT STATUS has no line for 1"
+}
+
+case_rm_dashdash_help_is_usage() {
+    h_setup
+    h_run "$script" rm 5 -- --help
+    [[ "$h_status" -eq 2 ]] || fail "rm 5 -- --help: status $h_status, want 2"
+    [[ -z "$h_out" ]] || fail "rm 5 -- --help: stdout '$h_out'"
+    [[ "$h_err" == usage:* ]] || fail "rm 5 -- --help: stderr is: $h_err"
+    [[ ! -s "$h_dir/calls" ]] || fail "rm 5 -- --help: made calls"
+}
+
+# A command page needs nothing from the host, whatever CODEO_HOME is.
+case_command_help_needs_nothing() {
+    h_setup
+    local mode
+    mkdir -p "$h_dir/checkout/.git" "$h_dir/home2/codeo/.git"
+    for mode in unset gitdir missing; do
+        h_status=0
+        case "$mode" in
+            unset) env -i PATH="$h_dir/bin:/usr/bin:/bin" bash "$script" issue 5 --help >"$h_dir/out" 2>"$h_dir/err" || h_status=$? ;;
+            gitdir) env -i HOME="$h_dir/home2" PATH="$h_dir/bin:/usr/bin:/bin" CODEO_HOME="$h_dir/checkout" bash "$script" issue 5 --help \
+                >"$h_dir/out" 2>"$h_dir/err" || h_status=$? ;;
+            missing) env -i HOME="$h_dir/home" PATH="$h_dir/bin:/usr/bin:/bin" CODEO_HOME="$h_dir/nonexistent" bash "$script" issue 5 --help \
+                >"$h_dir/out" 2>"$h_dir/err" || h_status=$? ;;
+        esac
+        h_out=$(cat "$h_dir/out")
+        h_err=$(cat "$h_dir/err")
+        [[ "$h_status" -eq 0 ]] || fail "$mode: status $h_status, err $h_err"
+        [[ -z "$h_err" ]] || fail "$mode: stderr '$h_err'"
+        [[ "$(h_headings "$h_out")" == "$seven" ]] || fail "$mode: headings wrong"
+        [[ ! -s "$h_dir/calls" ]] || fail "$mode: made calls"
+        [[ "$mode" != missing || ! -e "$h_dir/nonexistent" ]] || fail "missing: CODEO_HOME was created"
     done
 }
 
@@ -256,6 +307,10 @@ cases=(
     case_exit_status_names_0_and_2
     case_examples_are_accepted
     case_every_variable_is_in_some_page
+    case_sbx_image_is_a_file
+    case_default_names_exit_1
+    case_rm_dashdash_help_is_usage
+    case_command_help_needs_nothing
 )
 for case_name in "${cases[@]}"; do
     "$case_name"
