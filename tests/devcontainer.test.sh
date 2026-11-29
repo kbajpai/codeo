@@ -711,7 +711,7 @@ start_writes_a_dev_container_record_when_none_exists() {
     ! grep -q '^\.codeo-host\.' <<<"$ds_listing" || fail "a temp file was left behind"
     # The two ends agree: meta.sh reads this record.
     out=$(bash "$repo/scripts/meta.sh" "$rec")
-    grep -qF 'Created by: a VS Code dev container' <<<"$out" || fail "meta.sh does not show the VS Code creator: $out"
+    grep -qxF '| Created by | a VS Code dev container | |' <<<"$out" || fail "meta.sh does not show the VS Code creator: $out"
     grep -qF "$dc_reason" <<<"$out" || fail "meta.sh does not show the unknown reason: $out"
 }
 
@@ -726,7 +726,7 @@ placeholder_container_is_not_presented_as_a_name() {
     want='unknown: not known inside the container (clone folder codeo-home)'
     grep -qxF "container=$want" "$rec" || fail "container line is wrong: $(grep '^container=' "$rec")"
     out=$(bash "$repo/scripts/meta.sh" "$rec")
-    grep -qxF "Container: $want" <<<"$out" || fail "meta.sh does not print the unknown container: $out"
+    grep -qxF "| Container | $want | |" <<<"$out" || fail "meta.sh does not print the unknown container: $out"
 }
 
 sandbox_rerun_without_cmd_mode_writes_no_placeholder() {
