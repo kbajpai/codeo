@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.13), because the issue's line numbers are stale. Q1-Q9 are answered (recommended options, in conversation), the plan is approved and saved at `docs/plans/2026-11-29-close-low-qc-leftovers-239.md` (unstaged), the overlaps with #240 are settled (proceed and coordinate), and the outcome is written. Next: `/codeo:implement`.
+Round 2, after a send-back from `/codeo:qc` round 1 (F1 blocking: the stale verify-ref refusal is cut off and names no ref). Q10-Q12 are answered. The round 2 plan is drafted at `.codeo/239/plan-draft.md` and awaits approval.
 
 **What exploration found, before the questions.**
 
@@ -96,6 +96,30 @@ Re-scope: drop the two `skills/close/SKILL.md` wording edits and their pin; reco
 **Answer:**
 Proceed and coordinate (the engineer, in conversation: "proceed and coordinate"). `sequenced:` records `beside #240`; `files:` is narrowed to the specific `docs/` pages.
 
+### Q10 — How should `lock.sh` handle a stale `refs/codeo/verify/*` ref that conflicts with the fetch? (send-back from qc.md round 1, F1)
+
+**Why it matters:** round 1's Q4 answer (keep the first line of git's stderr) produces `error: some local refs could not be updated; try running` on git 2.53: cut off, and naming no ref. Naming the conflicting ref means `check_owner` looks for it after a failed fetch and refuses with the ref and the command that clears it; deleting it means `lock.sh` removes a ref on its own and retries.
+**Options:** name it and refuse, with `git update-ref -d <ref>` as the fix, and a generic "fetch failed" wording carrying git's text for every other fetch error (recommended) · delete it and retry.
+
+**Answer:**
+Name it and refuse (the engineer, through the question tool, 2026-11-29).
+
+### Q11 — Which of QC's non-blocking findings go into round 2 with F1?
+
+**Why it matters:** each one adds a task: F2 rewrites the changelog fragment's header lines, F5 moves a bullet in `.sbx/README.md`, F7 moves the Command Line Tools guard before the tracker prompt, F8 adds a test to `tests/install.test.sh`, F9 adds the stale-ref refusal to `docs/handoff.md`. F4 and F6 would be recorded as accepted either way.
+**Options:** F1 + F2, F5, F7, F8, F9 (recommended) · F1 and F2 only · F1 only.
+
+**Answer:**
+F1 + F2, F5, F7, F8, F9; F4 and F6 recorded as accepted (the engineer, through the question tool, 2026-11-29).
+
+### Q12 — F3: `fact_lan` still records `(WSL2 VM, <distro>)` under mirrored networking. Accept, or soften the recorded note?
+
+**Why it matters:** softening the note changes both copies of `codeo-host.sh`, the host tests and the README strings that pin the text; accepting changes nothing and is recorded in the pull request.
+**Options:** record as accepted (recommended; Q5 chose wording only, and mirrored mode cannot be probed here) · soften the recorded note.
+
+**Answer:**
+Record as accepted (the engineer, through the question tool, 2026-11-29).
+
 ## Notes
 
 Decisions I took without a question, because the code or `CONTRIBUTING.md` settles them. Say so in the answers if any is wrong.
@@ -136,3 +160,4 @@ sequenced:  beside #240 — shared docs, README and test paragraphs (Q7, Q9); re
 - 2026-11-29 — Q1-Q8 answered in conversation ("Go with your picks"); plan drafted, awaiting approval · cost: unavailable
 - 2026-11-29 — plan approved and saved; footprint committed; overlap.sh raised Q9 · cost: unavailable
 - 2026-11-29 — planned: docs/plans/2026-11-29-close-low-qc-leftovers-239.md · cost: 38m · fable-5-2 80k in + 403k cached / 10k out · sonnet-5-5 686k in + 20.5M cached / 147k out
+- 2026-11-29 — round 2 (send-back from qc.md round 1): Q10-Q12 raised and answered through the question tool; round 2 plan drafted, awaiting approval · cost: 4m · fable-5-2 419k in + 1.3M cached / 11k out
