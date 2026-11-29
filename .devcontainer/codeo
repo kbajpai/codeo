@@ -322,7 +322,7 @@ EXIT STATUS
   0  success
   1  the issue has no sandbox, or it is a container
   2  usage error
-     otherwise the status of the script that ran
+  otherwise the status of the script that ran
 
 ENVIRONMENT
   CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/codeo)

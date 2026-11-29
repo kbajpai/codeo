@@ -88,7 +88,7 @@ codeo --version
 man codeo
 ```
 
-When `man` does not find the page, add its directory:
+When `man` does not find the page, add its directory. Put this line in the same shell profile as the `PATH` line:
 
 ```bash
 export MANPATH="$HOME/.local/share/man:$(manpath 2>/dev/null)"
@@ -115,7 +115,7 @@ In the shell of the home container, start `claude` and file the issue:
 /codeo:issue
 ```
 
-`codeo go` and `codeo done` run on the host, from a clone of your project named `<codename>-home` (see [the home checkout](home-checkout.md#the-home-checkout)), on the base branch. Clone it once, then either `cd` into it or name it with `CODEO_HOME_CLONE`:
+`codeo go` and `codeo done` run on the host, from a clone of the repository you installed codeo from (codeo itself, here) named `<codename>-home` (see [the home checkout](home-checkout.md#the-home-checkout)), on the base branch. Clone it once, then either `cd` into it or name it with `CODEO_HOME_CLONE`:
 
 ```bash
 git clone https://github.com/kbajpai/codeo.git ~/codeo-home
@@ -158,7 +158,7 @@ See [*Starting and finishing an issue with one command*](../.devcontainer/README
 
 ## Or use a sandbox
 
-An sbx sandbox runs the same flow without Docker; its host needs `sbx`. Choose it per command, or save it as the default (see [`.sbx/README.md`](../.sbx/README.md)):
+An sbx sandbox runs the per-issue flow without Docker (`codeo home` is still a Docker container); the host needs `sbx`. Choose it per command, or save it as the default (see [`.sbx/README.md`](../.sbx/README.md)):
 
 ```bash
 codeo issue <N> --sandbox

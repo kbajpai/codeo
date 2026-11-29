@@ -10,7 +10,7 @@
 #   install.sh -h | --help
 #
 # Exit codes: 0 done; 1 a prerequisite is missing or another failure; 2 a usage error, before any
-# command runs. Every output line starts with "install: ". It never installs a system package.
+# command runs. Every message line starts with "install: ". It never installs a system package.
 
 # The arguments are parsed before the prerequisite check, so a usage error exits 2 and --help exits 0
 # whatever else is missing. set -u is not on yet, so every variable is set; no [[ =~ ]] (the head test bans it).
@@ -34,7 +34,7 @@ DESCRIPTION
   ref or repo is replaced, and a replace drops every codeo install the machine holds, naming each
   one and the command that restores it. It never installs a system package, and a user-scope run
   never touches a project's .claude/settings.json. It needs bash 4.3 or later, jq, git, gh and
-  claude. Every output line starts with "install: ".
+  claude. Every message line starts with "install: ".
 
   Run it as: curl -fsSL <url>/install.sh | bash -s -- [options]
 
