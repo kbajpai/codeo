@@ -467,13 +467,22 @@ case_desc="two_drafts_with_one_slug_do_not_overwrite"
 o=$(fresh_origin)
 ca=$(clone_of "$o")
 cb=$(clone_of "$o")
-dossier "$ca" new-fix-it.alice/issue.md "alices"
-dossier "$cb" new-fix-it.bob/issue.md "bobs"
-run "$ca" commit new-fix-it.alice "docs(codeo): alice draft"
-assert_eq "alice exit" 0 "$status"
-GH_STUB_USER=$bob run "$cb" commit new-fix-it.bob "docs(codeo): bob draft"
+run "$ca" draft-dir fix-it
+assert_eq "alice draft-dir exit" 0 "$status"
+da=$out
+GH_STUB_USER=$bob run "$cb" draft-dir fix-it
+assert_eq "bob draft-dir exit" 0 "$status"
+db=$out
+[[ -n $da && $da != "$db" ]] || { echo "FAIL: $case_desc — names [$da] [$db]"; failures=$((failures + 1)); }
+dossier "$cb" "$db/issue.md" "bobs"
+GH_STUB_USER=$bob run "$cb" commit "$db" "docs(codeo): bob draft"
 assert_eq "bob exit" 0 "$status"
-assert_eq "both on origin" $'.codeo/intake/new-fix-it.alice/issue.md\n.codeo/intake/new-fix-it.bob/issue.md' "$(on_origin "$o")"
+dossier "$ca" "$da/issue.md" "alices"
+dossier "$ca" "$db/issue.md" "a stale copy"
+run "$ca" commit "$da" "docs(codeo): alice draft"
+assert_eq "alice exit" 0 "$status"
+assert_eq "bob's draft untouched" "bobs" "$(show_origin "$o" "$db/issue.md")"
+assert_eq "alice's pushed" "alices" "$(show_origin "$o" "$da/issue.md")"
 
 # --- run-file, and commit pushes only the caller's own run files -------------------------------------
 
@@ -631,14 +640,24 @@ case_desc="two_logins_the_same_day_make_two_run_files"
 o=$(fresh_origin)
 ca=$(clone_of "$o")
 cb=$(clone_of "$o")
-dossier "$ca" triage/$today.alice.md "alices run"
-dossier "$cb" triage/$today.bob.md "bobs run"
-run "$ca" commit triage "docs(codeo): alice triage"
-assert_eq "alice exit" 0 "$status"
+run "$ca" run-file triage
+assert_eq "alice run-file exit" 0 "$status"
+na=${out#*"$tab"}; na=${na#.codeo/intake/}
+GH_STUB_USER=$bob run "$cb" run-file triage
+assert_eq "bob run-file exit" 0 "$status"
+nb=${out#*"$tab"}; nb=${nb#.codeo/intake/}
+[[ -n $na && $na != "$nb" ]] || { echo "FAIL: $case_desc — names [$na] [$nb]"; failures=$((failures + 1)); }
+dossier "$cb" "$nb" "bobs run"
 GH_STUB_USER=$bob run "$cb" commit triage "docs(codeo): bob triage"
 assert_eq "bob exit" 0 "$status"
-assert_eq "both on origin" ".codeo/intake/triage/$today.alice.md
-.codeo/intake/triage/$today.bob.md" "$(on_origin "$o")"
+dossier "$ca" "$na" "alices run"
+dossier "$ca" "$nb" "a stale copy"
+run "$ca" commit triage "docs(codeo): alice triage"
+assert_eq "alice exit" 0 "$status"
+assert_eq "both on origin" ".codeo/intake/$na
+.codeo/intake/$nb" "$(on_origin "$o")"
+assert_eq "bob's run untouched" "bobs run" "$(show_origin "$o" "$nb")"
+assert_eq "alice's pushed" "alices run" "$(show_origin "$o" "$na")"
 
 case_desc="commit_does_not_push_a_stale_copy_of_anothers_run_file"
 o=$(fresh_origin)
@@ -699,6 +718,170 @@ assert_eq "exit" 0 "$status"
 assert_contains "says so" "nothing to commit for triage" "$out"
 assert_eq "no local branch" "" "$(git -C "$c" rev-parse -q --verify refs/heads/codeo/intake || true)"
 assert_eq "no branch on origin" "" "$(git -C "$o" rev-parse -q --verify refs/heads/codeo/intake || true)"
+
+# --- giving up a run by hand ------------------------------------------------------------------
+
+case_desc="replacing_the_pending_line_under_outcome_gives_a_run_up"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+run_rel=triage/$today.alice.md
+dossier "$ca" "$run_rel" "$pending_run"
+run "$ca" commit triage "docs(codeo): pending run"
+run "$ca" run-file triage
+assert_eq "pending run is open" "resume${tab}.codeo/intake/$run_rel" "$out"
+dossier "$ca" "$run_rel" "${pending_run/_Pending — written at the hand-off._/Abandoned: no one will finish it.}"
+run "$ca" commit triage "docs(codeo): given up"
+assert_eq "commit exit" 0 "$status"
+run "$ca" run-file triage
+assert_eq "given-up run is not resumed" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+
+case_desc="text_appended_below_the_pending_line_leaves_the_run_open"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+run_rel=triage/$today.alice.md
+dossier "$ca" "$run_rel" "$pending_run"
+run "$ca" commit triage "docs(codeo): pending run"
+dossier "$ca" "$run_rel" "$pending_run"$'\nAbandoned: no one will finish it.\n'
+run "$ca" commit triage "docs(codeo): appended"
+run "$ca" run-file triage
+assert_eq "appended text does not close the run" "resume${tab}.codeo/intake/$run_rel" "$out"
+
+# --- a finished run on origin against a stale or edited local copy ------------------------------------
+
+# alice's run is pending on origin; another clone finishes it and pushes; clone ca still holds the
+# pending copy. Sets o, ca and run_rel (the path under .codeo/intake).
+finished_on_origin_stale_locally() {
+    local cb
+    o=$(fresh_origin)
+    ca=$(clone_of "$o")
+    run_rel=triage/$today.alice.md
+    dossier "$ca" "$run_rel" "$pending_run"
+    run "$ca" commit triage "docs(codeo): pending run"
+    cb=$(clone_of "$o")
+    run "$cb" restore triage
+    dossier "$cb" "$run_rel" "$done_run"
+    run "$cb" commit triage "docs(codeo): finished run"
+}
+
+case_desc="a_finished_run_on_origin_is_not_replaced_by_a_stale_local_pending_copy"
+finished_on_origin_stale_locally
+run "$ca" commit triage "docs(codeo): next"
+assert_eq "exit" 0 "$status"
+assert_eq "origin's finished run survives" "${done_run%$'\n'}" "$(show_origin "$o" "$run_rel")"
+
+case_desc="run_file_does_not_resume_a_stale_pending_copy_of_a_finished_run"
+finished_on_origin_stale_locally
+run "$ca" run-file triage
+assert_eq "exit" 0 "$status"
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+assert_eq "local copy refreshed" "${done_run%$'\n'}" "$(cat "$ca/.codeo/intake/$run_rel")"
+
+case_desc="unsaved_local_answers_still_win_over_an_older_origin_copy"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+run_rel=triage/$today.alice.md
+dossier "$ca" "$run_rel" "$open_run"
+run "$ca" commit triage "docs(codeo): open run"
+dossier "$ca" "$run_rel" "$pending_run"
+run "$ca" run-file triage
+assert_eq "resumes the local copy" "resume${tab}.codeo/intake/$run_rel" "$out"
+run "$ca" commit triage "docs(codeo): answers"
+assert_eq "exit" 0 "$status"
+assert_eq "local answers pushed" "${pending_run%$'\n'}" "$(show_origin "$o" "$run_rel")"
+
+case_desc="an_edited_local_copy_of_a_finished_run_stops_with_one_line"
+finished_on_origin_stale_locally
+dossier "$ca" "$run_rel" "${pending_run/keep it/something new}"
+before=$(git -C "$o" rev-parse codeo/intake)
+run "$ca" commit triage "docs(codeo): next"
+assert_eq "commit exit" 1 "$status"
+assert_eq "one line" 1 "$(grep -c '' <<<"$err")"
+assert_contains "intake line" "intake: " "$err"
+assert_contains "names the file" "$run_rel" "$err"
+assert_eq "origin untouched" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+assert_contains "local edit kept" "something new" "$(cat "$ca/.codeo/intake/$run_rel")"
+run "$ca" run-file triage
+assert_eq "run-file exit" 1 "$status"
+assert_contains "run-file names the file" "$run_rel" "$err"
+
+case_desc="the_stop_message_names_remedies_that_work"
+finished_on_origin_stale_locally
+dossier "$ca" "$run_rel" "${pending_run/keep it/something new}"
+run "$ca" commit triage "docs(codeo): next"
+assert_eq "commit exit" 1 "$status"
+assert_contains "names deleting" "delete the local file" "$err"
+assert_contains "names renaming" "another run file name" "$err"
+assert_eq "no merging" 0 "$(grep -c "merge" <<<"$err")"
+assert_eq "no finish by hand" 0 "$(grep -c "by hand" <<<"$err")"
+
+case_desc="a_finished_local_edit_of_an_already_finished_origin_run_wins"
+finished_on_origin_stale_locally
+dossier "$ca" "$run_rel" "${done_run/keep it/something new}"
+run "$ca" run-file triage
+assert_eq "run-file exit" 0 "$status"
+run "$ca" commit triage "docs(codeo): edited finished run"
+assert_eq "commit exit" 0 "$status"
+edited=${done_run/keep it/something new}
+assert_eq "local edit pushed" "${edited%$'\n'}" "$(show_origin "$o" "$run_rel")"
+
+case_desc="deleting_the_local_copy_lets_the_run_go_on"
+finished_on_origin_stale_locally
+dossier "$ca" "$run_rel" "${pending_run/keep it/something new}"
+rm "$ca/.codeo/intake/$run_rel"
+run "$ca" run-file triage
+assert_eq "run-file exit" 0 "$status"
+assert_eq "run-file line" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+run "$ca" commit triage "docs(codeo): next"
+assert_eq "commit exit" 0 "$status"
+assert_eq "origin's finished run survives" "${done_run%$'\n'}" "$(show_origin "$o" "$run_rel")"
+
+case_desc="a_finished_local_copy_identical_to_origins_is_not_an_error"
+finished_on_origin_stale_locally
+dossier "$ca" "$run_rel" "$done_run"
+run "$ca" commit triage "docs(codeo): next"
+assert_eq "commit exit" 0 "$status"
+assert_eq "origin's finished run" "${done_run%$'\n'}" "$(show_origin "$o" "$run_rel")"
+run "$ca" run-file triage
+assert_eq "run-file exit" 0 "$status"
+
+case_desc="run_file_stops_on_an_edited_stale_run_beside_a_newer_open_run_every_time"
+finished_on_origin_stale_locally
+dossier "$ca" "$run_rel" "${pending_run/keep it/something new}"
+newer=triage/$(date -u -d "$today +1 day" +%F 2>/dev/null || echo 9999-12-31).alice.md
+dossier "$ca" "$newer" "$open_run"
+for i in 1 2 3 4; do
+    run "$ca" run-file triage
+    assert_eq "run $i exit" 1 "$status"
+    assert_contains "run $i names the file" "$run_rel" "$err"
+done
+
+case_desc="run_file_orders_counters_numerically_and_resumes_the_greatest"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice.2.md "$open_run"
+dossier "$c" triage/$today.alice.10.md "$open_run"
+run "$c" run-file triage
+assert_eq "exit" 0 "$status"
+assert_eq "line" "resume${tab}.codeo/intake/triage/$today.alice.10.md" "$out"
+
+# --- logins compare case-insensitively ------------------------------------------------------------------
+
+case_desc="run_file_resumes_a_run_under_a_login_in_another_case"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.Alice.md "$open_run"
+run "$c" run-file triage
+assert_eq "exit" 0 "$status"
+assert_eq "line" "resume${tab}.codeo/intake/triage/$today.Alice.md" "$out"
+
+case_desc="drop_accepts_the_callers_draft_in_another_case"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+dossier "$c" new-fix-it.Alice/issue.md "draft"
+run "$c" commit new-fix-it.Alice "docs(codeo): draft"
+assert_eq "commit exit" 0 "$status"
+dossier "$c" 42/issue.md "filed"
+run "$c" commit 42 "docs(codeo): filed as #42" --drop new-fix-it.Alice
+assert_eq "exit" 0 "$status"
+assert_eq "only the filed dossier" ".codeo/intake/42/issue.md" "$(on_origin "$o")"
 
 if ((failures)); then
     echo "$failures case(s) failed"

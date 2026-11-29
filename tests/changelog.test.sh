@@ -73,6 +73,17 @@ run_cl assemble v9.9.9 2026-12-01
 assert_eq "exit" 0 "$status"
 assert_contains "joined" 'Shared state: adds `a`; adds `c`' "$(cat "$work/CHANGELOG.md")"
 assert_eq "first bullet is fragment 1" "- A (#1)." "$(grep -m1 '^- ' "$work/CHANGELOG.md")"
+new_work
+printf 'Shared state: none (nothing changes)\n\n- A (#1).\n' > "$work/changelog.d/1.md"
+printf 'Shared state: adds `c`\n\n- B (#2).\n' > "$work/changelog.d/2.md"
+run_cl assemble v9.9.9 2026-12-01
+assert_eq "none with a note: exit" 0 "$status"
+assert_eq "none with a note does not lead" 'Shared state: adds `c`' "$(grep -m1 '^Shared state' "$work/CHANGELOG.md")"
+new_work
+printf 'Shared state: none (nothing changes)\n\n- A (#1).\n' > "$work/changelog.d/1.md"
+printf 'Shared state: none\n\n- B (#2).\n' > "$work/changelog.d/2.md"
+run_cl assemble v9.9.9 2026-12-01
+assert_eq "all none-ish: line" 'Shared state: none (nothing changes)' "$(grep -m1 '^Shared state' "$work/CHANGELOG.md")"
 
 case_desc=numeric_order_beats_lexical
 new_work
@@ -277,7 +288,11 @@ assert_eq "bare yes beside a note" "Safe to bump mid-workflow: yes, after you re
 assert_eq "note beside bare yes" "Safe to bump mid-workflow: yes, a" "$(safe_of 'yes, a' yes)"
 assert_eq "identical notes once" "Safe to bump mid-workflow: yes, a" "$(safe_of 'yes, a' 'yes, a')"
 assert_eq "bare yes only" "Safe to bump mid-workflow: yes" "$(safe_of yes yes)"
-assert_eq "caution beats notes" "Safe to bump mid-workflow: no — a" "$(safe_of 'yes, with a step' 'no — a')"
+assert_eq "a yes note survives a caution" "Safe to bump mid-workflow: no — a; yes, with a step" "$(safe_of 'yes, with a step' 'no — a')"
+assert_eq "yes dedupe ignores case" "Safe to bump mid-workflow: yes, a" "$(safe_of 'yes, a' 'Yes, a')"
+assert_eq "bare No. keeps no punctuation" "Safe to bump mid-workflow: no" "$(safe_of 'No.' yes)"
+assert_eq "No. with a reason" "Safe to bump mid-workflow: no — Because x" "$(safe_of 'No. Because x' yes)"
+assert_eq "two non-no cautions" "Safe to bump mid-workflow: maybe; depends" "$(safe_of maybe depends)"
 
 case_desc=config_schema_follows_the_newest_section
 new_work
@@ -289,8 +304,8 @@ new_work
 sed 's/^Config schema: .*/Config schema: 2 (adds x)/' "$fx/base.md" > "$work/CHANGELOG.md"
 printf -- '- A (#1).\n' > "$work/changelog.d/1.md"
 run_cl assemble v9.9.9 2026-12-01
-assert_eq "schema 2 exit" 0 "$status"
-assert_eq "schema 2" "Config schema: 2 (unchanged)" "$(grep -m1 '^Config schema' "$work/CHANGELOG.md")"
+assert_eq "schema 2 with a note is refused" 1 "$status"
+assert_eq "schema 2 note kept" "Config schema: 2 (adds x)" "$(grep -m1 "^Config schema" "$work/CHANGELOG.md")"
 new_work
 grep -v '^Config schema' "$fx/base.md" > "$work/CHANGELOG.md"
 printf -- '- A (#1).\n' > "$work/changelog.d/1.md"
@@ -307,6 +322,38 @@ run_cl assemble v9.9.9 2026-12-01
 assert_eq "fragment schema exit" 0 "$status"
 assert_eq "fragment schema" "Config schema: 3" "$(grep -m1 '^Config schema' "$work/CHANGELOG.md")"
 
+case_desc=config_schema_arrow_is_refused
+new_work
+sed 's/^Config schema: .*/Config schema: 1 → 2/' "$fx/base.md" > "$work/CHANGELOG.md"
+printf -- '- A (#1).\n' > "$work/changelog.d/1.md"
+before=$(cat "$work/CHANGELOG.md")
+run_cl assemble v9.9.9 2026-12-01
+assert_eq "exit" 1 "$status"
+assert_contains "message" "changelog: cannot read Config schema from CHANGELOG.md; say it in a fragment" "$out"
+assert_eq "CHANGELOG.md unchanged" "$before" "$(cat "$work/CHANGELOG.md")"
+assert_eq "fragments kept" "1.md" "$(fragments_left)"
+new_work
+sed 's/^Config schema: .*/Config schema: 2 (unchanged)/' "$fx/base.md" > "$work/CHANGELOG.md"
+printf -- '- A (#1).\n' > "$work/changelog.d/1.md"
+run_cl assemble v9.9.9 2026-12-01
+assert_eq "unchanged form exit" 0 "$status"
+assert_eq "unchanged form" "Config schema: 2 (unchanged)" "$(grep -m1 '^Config schema' "$work/CHANGELOG.md")"
+
+case_desc=text_before_the_first_heading_is_refused
+new_work
+printf -- '- A (#1).\n' > "$work/changelog.d/1.md"
+sed 's/^# Changelog$/# Changelog\n\n- orphan entry/' "$fx/base.md" > "$work/CHANGELOG.md"
+before=$(cat "$work/CHANGELOG.md")
+run_cl assemble v9.9.9 2026-12-01
+assert_eq "exit" 1 "$status"
+assert_contains "message" "changelog: CHANGELOG.md has text outside any release" "$out"
+assert_eq "CHANGELOG.md unchanged" "$before" "$(cat "$work/CHANGELOG.md")"
+assert_eq "fragments kept" "1.md" "$(fragments_left)"
+if [[ $(cat "$plugin_root/docs/release-checklist.md") == *'or remove the heading'* ]]; then
+    echo "FAIL: $case_desc — checklist still says to remove the heading"
+    failures=$((failures + 1))
+fi
+
 case_desc=blank_lines_after_the_header_do_not_leak
 new_work
 printf -- '- A (#1).\n' > "$work/changelog.d/1.md"
@@ -320,7 +367,7 @@ case_desc=bad_version_or_date
 new_work
 printf -- '- A (#1).\n' > "$work/changelog.d/1.md"
 before=$(cat "$work/CHANGELOG.md")
-for args in "1.0.12 2026-12-01" "v1.0 2026-12-01" "v1.0.12 12/01/2026"; do
+for args in "1.0.12 2026-12-01" "v1.0 2026-12-01" "v1.0.12 12/01/2026" "v1.0.12 2026-13-45" "v1.0.12 2026-00-10" "v1.0.12 2026-12-32"; do
     # shellcheck disable=SC2086
     run_cl assemble $args
     assert_eq "exit ($args)" 2 "$status"

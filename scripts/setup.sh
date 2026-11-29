@@ -83,6 +83,7 @@ if [[ -e "$CODEO_STATE_DIR/config.json" && $containers == 1 && ${#stacks[@]} == 
     msg=$(codeo_config_shape_error "$CODEO_STATE_DIR/config.json") || codeo_die "config.json $msg"
     msg=$(codeo_pin_repo_error "$CODEO_STATE_DIR/config.json") || codeo_die "$msg"
     msg=$(codeo_base_error "$CODEO_STATE_DIR/config.json") || codeo_die "$msg"
+    msg=$(codeo_containers_error "$CODEO_STATE_DIR/config.json") || codeo_die "$msg"
     existing_cn=$(jq -r '.codename // empty' "$CODEO_STATE_DIR/config.json" 2>/dev/null || true)
     if [[ -n $codename && -n $existing_cn && $codename != "$existing_cn" ]]; then
         codeo_die "$CODEO_STATE_DIR/config.json already names '$existing_cn'; setup does not overwrite it"
@@ -145,7 +146,12 @@ base=TODO-set-me
 if ref=$(git -C "$CODEO_PROJECT_ROOT" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null) && [[ -n "$ref" ]]; then
     base=${ref#refs/remotes/origin/}
 else
-    echo "codeo: could not read origin/HEAD; set baseBranch in .codeo/config.json" >&2
+    echo "codeo: could not read origin/HEAD; run 'git remote set-head origin -a', or set baseBranch in .codeo/config.json once setup has written it" >&2
+fi
+
+if ((containers)); then
+    [[ $base != TODO-set-me ]] || codeo_die "baseBranch is TODO-set-me; run 'git remote set-head origin -a' and run setup.sh --containers again, or run setup.sh without --containers, set baseBranch in .codeo/config.json and run setup.sh --containers again"
+    msg=$(codeo_base_value_error "$base") || codeo_die "$msg"
 fi
 
 mkdir -p "$CODEO_STATE_DIR" "$CODEO_PROJECT_ROOT/docs/plans"

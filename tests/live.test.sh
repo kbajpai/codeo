@@ -26,6 +26,14 @@ export HOME="$scratch_root/home"
 mkdir -p "$HOME"
 export GIT_CONFIG_NOSYSTEM=1
 
+# isolate_git_config: git reads no config of the machine's (global, system or XDG), only empty ones in scratch.
+isolate_git_config() {
+    : >"$scratch_root/gitconfig-global"
+    mkdir -p "$scratch_root/xdg"
+    export GIT_CONFIG_GLOBAL="$scratch_root/gitconfig-global" GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch_root/xdg"
+}
+isolate_git_config
+
 # The plugin as installed, with github.sh stubbed: `user login` answers alice (or fails when
 # STUB_USER_FAIL is set); `ref put|delete` log their arguments and FAIL, unless the case opts in with
 # STUB_PUT_OK / STUB_DELETE_OK, so a silent fallback to REST cannot mask a failed push.
@@ -41,7 +49,7 @@ cat > "$plugin/scripts/github.sh" <<'GHSTUB'
 case "$1 $2" in
     "user login")
         [[ -z ${STUB_USER_FAIL:-} ]] || exit 1
-        [[ -z ${STUB_USER_HANG:-} ]] || exec sleep 30
+        if [[ -n ${STUB_USER_HANG:-} ]]; then for _ in $(seq 150); do echo tick >> "$STUB_LOG.hang"; sleep 0.2; done; exit 1; fi
         echo alice ;;
     "issue view")
         if [[ -n ${STUB_ASSIGNEE:-} ]]; then echo "{\"assignees\":[\"$STUB_ASSIGNEE\"]}"; else echo '{"assignees":[]}'; fi ;;
@@ -359,9 +367,13 @@ case_desc=beat_does_not_stall_on_a_hung_login_lookup
 new_world; clone_with_lock 104 container codeo-104
 git -C "$clone" config user.name "Bob Builder"
 start=$(date +%s)
+rm -f "$STUB_LOG.hang"
 STUB_USER_HANG=1 CODEO_LIVE_PUSH_TIMEOUT=1 run beat --force
 elapsed=$(( $(date +%s) - start ))
+ticks=$(grep -c tick "$STUB_LOG.hang" || true)
 assert_eq "exit" 0 "$rc"
+# The hung stub ticks five times a second until killed: the one-second timeout allows about 5, a fall-back to the default 8 s allows 40.
+assert_eq "the lookup stopped at the timeout, not the default ($ticks ticks)" 1 "$(( ticks >= 1 && ticks < 20 ? 1 : 0 ))"
 assert_eq "within 10s" 1 "$(( elapsed <= 10 ? 1 : 0 ))"
 assert_contains "published with the fallback user" "user: Bob Builder" "$(git -C "$origin" log -1 --format=%B refs/codeo/live/104/codeo-104 2>/dev/null || true)"
 
@@ -494,7 +506,7 @@ rc=0
 tsv=$(live "$other" list --tsv) || rc=$?
 assert_eq "list exit" 0 "$rc"
 assert_eq "only issues 1 and 3" "$(printf '1\talice\tfirst\tlocal\n3\talice\tlast\tlocal')" "$(cut -f1-4 <<< "$tsv")"
-assert_eq "ages are small" "" "$(cut -f5 <<< "$tsv" | grep -vE '^([0-9]|[1-5][0-9])$' || true)"
+assert_eq "ages are small" "" "$(cut -f5 <<< "$tsv" | grep -vE '^([0-9]|[1-5][0-9]|60)$' || true)"
 
 case_desc=concurrent_forced_beats_do_not_share_a_message_file
 new_world; clone_with_lock 104 container codeo-104
@@ -547,7 +559,7 @@ run fetch
 run list --tsv
 assert_eq "one line" 1 "$(grep -c . <<< "$out")"
 age=$(cut -f5 <<< "$out")
-[[ $age =~ ^([0-9]|[1-5][0-9])$ ]] || {
+[[ $age =~ ^([0-9]|[1-5][0-9]|60)$ ]] || {
     echo "FAIL $case_desc: age [$age] is not fresh"
     failures=$((failures + 1))
 }

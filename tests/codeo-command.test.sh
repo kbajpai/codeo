@@ -37,7 +37,7 @@ cm_sys() {
     local t p
     mkdir -p "$cm_dir/sys"
     for t in bash env cat grep sed sort cut head tail tr wc mkdir mv cp rm chmod mktemp readlink \
-        dirname basename ls sleep date find id flock jq; do
+        dirname basename ls sleep date find id flock cmp jq; do
         p=$(PATH=/usr/bin:/bin command -v "$t" 2>/dev/null) || continue
         ln -sf "$p" "$cm_dir/sys/$t"
     done
@@ -307,7 +307,10 @@ t_creates_home() {
 # when none is given), then the Try line.
 expect_short_usage() {
     local want=${2:-codeo <command> [args]}
-    [[ "$1" == "usage: $want"$'\nTry \'codeo --help\' for more information.' ]] || fail "usage is not the short form of $want: $1"
+    local try=codeo w2
+    w2=$(cut -d" " -f2 <<<"$want")
+    [[ "$w2" == "<command>" ]] || try="codeo $w2"
+    [[ "$1" == "usage: $want"$'\n'"Try '$try --help' for more information." ]] || fail "usage is not the short form of $want: $1"
 }
 
 t_help_lists_commands() {
@@ -1558,8 +1561,76 @@ t_update_same_version_says_so() {
     printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$old" >"$cm_dir/body_codeo"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -qxF "version: $old (already the newest)" <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -qxF "version: $old (same version; the files differ from the installed ones)" <<<"$cm_out" || fail "stdout: $cm_out"
+    ! grep -q 'already the newest' <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not installed"
+    grep -qx 'installed codeo' <<<"$cm_out" || fail "stdout: $cm_out"
+}
+
+# update_same_everything: the same version, every downloaded script equal to its installed one, a man page installed and served alike.
+update_same_everything() {
+    local f
+    update_setup "$current"
+    printf '#!/bin/bash\n# old host\n' >"$cm_home/codeo-host.sh"
+    printf '#!/bin/bash\n# old track\n' >"$cm_home/codeo-track.sh"
+    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+        cp "$cm_home/$f" "$cm_dir/body_$f"
+    done
+    cp "$cm_dir/inst/codeo" "$cm_dir/body_codeo"
+    mkdir -p "$cm_dir/h/.local/share/man/man1"
+    printf '.TH CODEO 1\n.SH NAME\ncodeo\n' >"$(update_man)"
+    cp "$(update_man)" "$cm_dir/body_codeo.1"
+}
+
+t_update_same_version_identical_files_says_so() {
+    local old
+    update_same_everything
+    old=$(update_old_version)
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF "version: $old (same version; the files are identical to the installed ones)" <<<"$cm_out" || fail "stdout: $cm_out"
+    ! grep -q 'already the newest' <<<"$cm_out" || fail "stdout: $cm_out"
+}
+
+t_update_same_version_man_page_only_differs() {
+    local old
+    update_same_everything
+    old=$(update_old_version)
+    printf '.TH CODEO 1\n.SH NAME\nchanged\n' >"$cm_dir/body_codeo.1"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF "version: $old (same version; the files differ from the installed ones)" <<<"$cm_out" || fail "stdout: $cm_out"
+}
+
+t_update_same_version_man_page_not_installed_differs() {
+    local old
+    update_same_everything
+    old=$(update_old_version)
+    rm -f "$(update_man)"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF "version: $old (same version; the files differ from the installed ones)" <<<"$cm_out" || fail "stdout: $cm_out"
+}
+
+t_update_same_version_man_page_not_downloaded_claims_nothing() {
+    local old
+    update_same_everything
+    old=$(update_old_version)
+    printf '#!/bin/bash\n' >"$cm_dir/body_codeo.1"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF "version: $old (same version)" <<<"$cm_out" || fail "stdout: $cm_out"
+}
+
+t_update_same_version_without_cmp_claims_nothing() {
+    update_setup "$current"
+    local old
+    old=$(update_old_version)
+    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$old" >"$cm_dir/body_codeo"
+    rm -f "$cm_dir/sys/cmp" "$cm_dir/bin/cmp"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF "version: $old (same version)" <<<"$cm_out" || fail "stdout: $cm_out"
     grep -qx 'installed codeo' <<<"$cm_out" || fail "stdout: $cm_out"
 }
 
@@ -2315,11 +2386,13 @@ t_keychain_locked_stops_before_any_call() {
 
 t_keychain_unlocked_goes_on() {
     cm_setup "$current"
+    cm_keychain
     echo Darwin >"$cm_dir/uname_out"
     cm_clone "$cm_dir/clone" stray
     CODEO_HOME_CLONE="$cm_dir/clone" cm_run done 5
     if grep -q "keychain is locked" <<<"$cm_err"; then fail "keychain line present: $cm_err"; fi
     grep -qF "is not a codeo home checkout" <<<"$cm_err" || fail "no home_clone message: $cm_err"
+    grep -qxF "security show-keychain-info $cm_dir/h/Library/Keychains/login.keychain-db" "$cm_dir/calls" || fail "security not called: $(cat "$cm_dir/calls")"
 }
 
 t_keychain_skipped_off_macos() {
@@ -2685,6 +2758,7 @@ d=${0%/plug/*}
 echo "board.sh $* pwd=$(pwd)" >>"$d/calls"
 [[ ! -e "$d/board_warn" ]] || cat "$d/board_warn" >&2
 [[ "$1" != status ]] || cat "$d/board_status"
+if [[ "$1" == set && -e "$d/board_set_rc" ]]; then echo "board refused the move" >&2; exit "$(cat "$d/board_set_rc")"; fi
 exit "$(cat "$d/board_rc" 2>/dev/null || echo 0)"
 STUB
     cat >"$cm_dir/plug/scripts/config.sh" <<'STUB'
@@ -2724,6 +2798,37 @@ t_go_ready_card_is_not_moved() {
     grep -q '^claude ' "$cm_dir/calls" || fail "no claude call"
 }
 
+t_go_missing_jq_stops_before_the_board() {
+    go_setup "$current"
+    rm -f "$cm_dir/bin/jq" "$cm_dir/sys/jq"
+    echo Backlog >"$cm_dir/board_status"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == "codeo: go: home: jq is not installed" ]] || fail "stderr: $cm_err"
+    ! grep -qE '^(board.sh|claude|codeo-container)' "$cm_dir/calls" || fail "later step ran: $(cat "$cm_dir/calls")"
+}
+
+t_go_missing_claude_stops_before_the_board() {
+    go_setup "$current"
+    rm -f "$cm_dir/bin/claude"
+    echo Backlog >"$cm_dir/board_status"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == "codeo: go: home: claude is not installed" ]] || fail "stderr: $cm_err"
+    ! grep -qE '^(board.sh|codeo-container)' "$cm_dir/calls" || fail "later step ran: $(cat "$cm_dir/calls")"
+}
+
+t_go_board_set_failure_stops_before_claude() {
+    go_setup "$current"
+    echo Backlog >"$cm_dir/board_status"
+    echo 1 >"$cm_dir/board_set_rc"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == "codeo: go: board: could not move #5 to Ready: board refused the move" ]] || fail "stderr: $cm_err"
+    grep -q '^board.sh set 5 ready' "$cm_dir/calls" || fail "no set call"
+    ! grep -qE '^(claude|codeo-container)' "$cm_dir/calls" || fail "later step ran: $(cat "$cm_dir/calls")"
+}
+
 t_go_none_and_unset_cards_are_set_to_ready() {
     local s
     for s in none unset; do
@@ -2755,7 +2860,7 @@ t_go_without_a_board_skips_the_move() {
     echo "board: not configured" >"$cm_dir/board_status"
     done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_err" == "codeo: go: board: not configured, skipped" ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == "codeo: note: go: board: not configured, skipped" ]] || fail "stderr: $cm_err"
     ! grep -q '^board.sh set' "$cm_dir/calls" || fail "card moved"
     grep -q '^claude ' "$cm_dir/calls" || fail "no claude call"
 }
@@ -2804,7 +2909,7 @@ t_go_container_failure_says_how_to_retry() {
     echo 1 >"$cm_dir/status"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
-    [[ "$cm_err" == *"codeo: go: container: codeo issue 5 feat/5-x failed; the branch is pushed and the card is In progress: retry with codeo issue 5 feat/5-x" ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"codeo: go: container: codeo issue 5 feat/5-x failed; the branch is pushed: retry with codeo issue 5 feat/5-x" ]] || fail "stderr: $cm_err"
 }
 
 t_go_passes_kind_and_yes_to_issue() {
@@ -3124,6 +3229,11 @@ cases=(
     t_update_replaces_three
     t_update_prints_versions_and_each_file
     t_update_same_version_says_so
+    t_update_same_version_identical_files_says_so
+    t_update_same_version_man_page_only_differs
+    t_update_same_version_man_page_not_installed_differs
+    t_update_same_version_man_page_not_downloaded_claims_nothing
+    t_update_same_version_without_cmp_claims_nothing
     t_update_old_download_says_unknown
     t_update_failed_download_changes_nothing
     t_update_empty_file_refused
@@ -3216,6 +3326,9 @@ cases=(
     t_done_dies_with_codeo_roots_line
     t_go_runs_the_steps_in_order
     t_go_ready_card_is_not_moved
+    t_go_missing_jq_stops_before_the_board
+    t_go_missing_claude_stops_before_the_board
+    t_go_board_set_failure_stops_before_claude
     t_go_none_and_unset_cards_are_set_to_ready
     t_go_refuses_a_card_past_ready
     t_go_without_a_board_skips_the_move

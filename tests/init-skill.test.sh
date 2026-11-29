@@ -95,6 +95,7 @@ step_contains "step 3 maps waiting to waits for" 3 'for `waiting`'
 step_contains "step 3 prints nothing when there is none" 3 'and nothing when there is none'
 step_contains "step 3 excludes this issue's own rows" 3 'whose issue is not this one'
 step_contains "step 3 reports a failed read in one line" 3 'reported in one line and the step carries on'
+step_contains "step 3 says the lease read never stops the skill" 3 'never stops the skill, `--approved` or not'
 step_contains "step 3 asks nothing and blocks nothing" 3 'asks nothing and blocks nothing'
 step_contains "step 3 leaves the overlap to plan" 3 'decided at `/codeo:plan`'
 step_contains "step 3 keeps inflight.sh alone as the check" 3 'so `init`'"'"'s check is `inflight.sh` alone'
@@ -113,7 +114,7 @@ step_contains "step 8 names --approved" 8 '--approved'
 step_contains "step 8 gate is unchanged" 8 'Nothing below this line runs before it'
 step_contains "step 8 proceeds only when nothing is open" 8 'only when nothing in the file is still open and no earlier stop applies'
 grep -qF -- '<!-- rule: init-12 -->' "$skill" || fail "no init-12 rule"
-grep -qF -- 'approved in advance by the engineer (--approved)' "$skill" || fail "no approved-in-advance note wording"
+grep -qF -- 'approved in advance by the command that started this run' "$skill" || fail "no approved-in-advance note wording"
 
 if ((failures)); then
     echo "$failures case(s) failed"

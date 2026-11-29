@@ -120,9 +120,25 @@ appended_rules_still_conflict() {
     [[ "$conflicted" == *docs/skills-inventory.md* ]] || fail "docs/skills-inventory.md is not among the conflicts: [$conflicted]"
 }
 
+last_rule_beside_reworded_next_first_rule_conflicts_in_the_fixture() {
+    case_desc=last_rule_beside_reworded_next_first_rule_conflicts_in_the_fixture
+    local r conflicted
+    r=$(new_repo beside)
+    append_rule_and_pin "$r" a alpha
+    reword_and_pin "$r" b close-01 bravo
+    git -C "$r" checkout -q a
+    if git -C "$r" merge --no-edit b >/dev/null 2>&1; then
+        fail "merge of b into a succeeded though the fixture lines are adjacent"
+        return
+    fi
+    conflicted=$(git -C "$r" diff --name-only --diff-filter=U)
+    [[ "$conflicted" == "tests/fixtures/skills-inventory.rules.sha256" ]] || fail "the conflict set is not only the fixture: [$conflicted]"
+}
+
 different_rules_merge_cleanly
 adjacent_rules_merge_cleanly
 appended_rules_still_conflict
+last_rule_beside_reworded_next_first_rule_conflicts_in_the_fixture
 the_same_rule_still_conflicts
 
 if ((failures > 0)); then

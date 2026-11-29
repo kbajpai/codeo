@@ -40,6 +40,8 @@ done
 ((check == 0 || force == 0)) || usage
 
 [[ -n "$CODEO_PROJECT_ROOT" ]] || codeo_die "not inside a git repository"
+cfg=$(_codeo_config_file) || exit 1
+msg=$(codeo_containers_error "$cfg") || codeo_die "$msg"
 owner=$(codeo_cfg_required .repo.owner)
 repo=$(codeo_cfg_required .repo.name)
 codename=$(codeo_cfg .codename) || codeo_die "config.json has no codename: run /codeo:setup --containers (it adds one), or set codename in .codeo/config.json"
@@ -49,11 +51,7 @@ base=$(codeo_cfg .baseBranch || echo main)
 msg=$(codeo_base_value_error "$base") || codeo_die "$msg"
 [[ $owner != TODO-set-me && $repo != TODO-set-me ]] || codeo_die "config.json: repo.owner and repo.name are TODO-set-me; set repo in .codeo/config.json to the GitHub owner and repository name"
 
-# These land in file names, container names and URLs, so only the characters those allow get through.
-[[ $codename =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ ]] ||
-    codeo_die "config.json: codename '$codename' must be lower-case letters, digits and single hyphens, starting with a letter"
-[[ $owner =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ && $repo =~ ^[A-Za-z0-9_.-]+$ ]] ||
-    codeo_die "config.json: repo.owner/repo.name are not a GitHub owner and repository name"
+# The validator above lets only the characters file names, container names and URLs allow through (so the sed in render needs no escaping).
 
 tpl_root="$CODEO_PLUGIN_ROOT/templates/containers"
 [[ -d $tpl_root ]] || codeo_die "no templates at $tpl_root"
@@ -68,7 +66,7 @@ is_seed() {
 
 # render <template> <destination>: the template with the project's names filled in.
 render() {
-    CODENAME=$codename REPO_SLUG="$owner/$repo" BASE_BRANCH=$base perl -pe 's/\@CODENAME\@/$ENV{CODENAME}/g; s/\@REPO_SLUG\@/$ENV{REPO_SLUG}/g; s/\@BASE_BRANCH\@/$ENV{BASE_BRANCH}/g' "$1" >"$2"
+    sed -e "s|@CODENAME@|$codename|g" -e "s|@REPO_SLUG@|$owner/$repo|g" -e "s|@BASE_BRANCH@|$base|g" "$1" >"$2"
 }
 
 differs=0
@@ -97,6 +95,7 @@ while IFS= read -r -d '' src; do
     fi
     mkdir -p "$(dirname "$dest")"
     render "$src" "$tmp"
+    [[ ! -L $dest ]] || rm -f "$dest"
     cat "$tmp" >"$dest"
     chmod --reference="$src" "$dest" 2>/dev/null || { [[ -x $src ]] && chmod +x "$dest"; } || true
     echo "containers: wrote $rel"

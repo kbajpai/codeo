@@ -40,7 +40,7 @@ RUN userdel -r ubuntu \
 #   RUN apt-get update \
 #       && apt-get install -y --no-install-recommends build-essential \
 #       && rm -rf /var/lib/apt/lists/*
-# (examples/csharp-angular shows a full .NET, Node, Docker CLI and kubectl section.)
+# (the codeo plugin's `examples/csharp-angular` shows a full .NET, Node, Docker CLI and kubectl section.)
 # ---- End project toolchain -----------------------------------------------------------------------
 
 USER ${USERNAME}
