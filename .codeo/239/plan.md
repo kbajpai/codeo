@@ -107,6 +107,19 @@ Decisions I took without a question, because the code or `CONTRIBUTING.md` settl
 - **The `.sbx/README.md` curl line** moves under `## The host record`.
 
 
+
+## Outcome
+
+**Plan:** `docs/plans/2026-11-29-close-low-qc-leftovers-239.md` (unstaged, approved by the engineer). **Shape:** an executable plan under `$PLANS` (12 tasks, each ending in its own proof command); no reference doc, since nothing here is a standing decision.
+
+**Decisions** (Q1-Q9, all taken at the recommended option in conversation): corrections to released text go in one `changelog.d/239.md` fragment, never into a released section (Q1); the session-start hook keeps its behaviour, its comments are fixed and a test pins "skips" (Q2); `inflight.sh` reads `close.md` for the pull-request round, changing only `waits:` and the header and keeping the `(PR open)` label and `pr-open` token (Q3); `check_owner` keeps the first line of the fetch's stderr in its refusal (Q4); the WSL2 LAN caveat is reworded to NAT mode only, no code (Q5); `hits.awk`'s limits are documented in three copies, not handled (Q6); proceed and coordinate with #240 on the shared paragraphs (Q7, Q9); the two `skills/close/SKILL.md` "the assignee" edits are dropped and left to #240, so this plan holds no exclusive resource (Q8).
+
+**Rejected:** editing released changelog sections in place; making the hook judge only the first entry; relabelling `(PR open)`; deleting or flattening the private verify ref; detecting `networkingMode=mirrored`; handling the `hits.awk` forms; locking or sequencing behind #240.
+
+**Documentation pages the plan changes:** `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `docs/dossier.md`, `docs/skills.md`, `docs/handoff.md` (the verify flowchart), `docs/container-templates.md`, `docs/home-checkout.md`, `docs/release-checklist.md`, `docs/extension-points.md` (if it describes the placeholder characters), `docs/dev-environment-sbx-evaluation.md` (T14).
+
+**Intake questions resolved here:** none (init.md's "Open at intake" named only the #240 overlap, answered by Q7-Q9). No `/codeo:issue` filed; the two dropped `close` wording edits are named in the pull request for #240. The `engineering` skills (system-design, architecture) were not used: no new component or technology choice.
+
 ### Footprint
 
 ```
@@ -116,12 +129,10 @@ exclusive:  none
 sequenced:  beside #240 — shared docs, README and test paragraphs (Q7, Q9); rescoped — the two skills/close/SKILL.md wording edits dropped because of #240 (Q8)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-11-29 — Q1-Q8 raised · cost: unavailable
 - 2026-11-29 — Q1-Q8 answered in conversation ("Go with your picks"); plan drafted, awaiting approval · cost: unavailable
 - 2026-11-29 — plan approved and saved; footprint committed; overlap.sh raised Q9 · cost: unavailable
+- 2026-11-29 — planned: docs/plans/2026-11-29-close-low-qc-leftovers-239.md · cost: 38m · fable-5-2 80k in + 403k cached / 10k out · sonnet-5-5 686k in + 20.5M cached / 147k out
