@@ -115,7 +115,8 @@
 # None of these checks the branch out, touches the index, or changes what is checked out: every
 # commit is built in a throwaway index with plumbing, so it works from any branch or checkout,
 # dirty or not. Several engineers push here at once, so a rejected push is rebuilt on origin's new
-# tip and retried — safe because each writer owns a directory no other writer touches.
+# tip and retried — safe because `commit` only adds and updates files and deletes only what --drop
+# names, so a retry cannot delete a file another writer added.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"

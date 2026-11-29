@@ -211,6 +211,36 @@ assert_eq "exit" 0 "$status"
 assert_contains "retried" "push refused (attempt 1) — rebuilding on origin's tip" "$err"
 assert_eq "origin has all three" $'.codeo/intake/1/issue.md\n.codeo/intake/2/issue.md\n.codeo/intake/3/issue.md' "$(on_origin "$o")"
 
+case_desc="a_rebuilt_push_deletes_nothing_another_writer_added_to_the_same_directory"
+o=$(fresh_origin)
+a=$(clone_of "$o")
+b=$(clone_of "$o")
+dossier "$a" 1/a.md "first"
+run "$a" commit 1 "one"
+git -C "$b" fetch -q origin
+dossier "$b" 1/b.md "other writer"
+dossier "$a" 1/a.md "first, edited"
+# Clone b pushes its file into the same directory just before a's push, so a's push is refused as stale.
+rm -f "$scratch_root/raced"
+real_git=$(command -v git)
+race_bin="$scratch_root/race-bin-same-dir"
+mkdir -p "$race_bin"
+cat > "$race_bin/git" <<STUB
+#!/usr/bin/env bash
+if [[ \${1:-} == push && ! -e "$scratch_root/raced" ]]; then
+    : > "$scratch_root/raced"
+    (cd "$b" && PATH="$PATH" bash "$intake" commit 1 other >/dev/null 2>&1)
+fi
+exec "$real_git" "\$@"
+STUB
+chmod +x "$race_bin/git"
+status=0
+out=$(cd "$a" && PATH="$race_bin:$PATH" bash "$intake" commit 1 again 2>"$scratch_root/stderr") || status=$?
+err=$(cat "$scratch_root/stderr")
+assert_eq "exit" 0 "$status"
+assert_contains "retried" "push refused (attempt 1) — rebuilding on origin's tip" "$err"
+assert_eq "origin keeps both files" $'.codeo/intake/1/a.md\n.codeo/intake/1/b.md' "$(on_origin "$o")"
+
 case_desc="commit_unions_the_triage_ledger_rows_by_fingerprint"
 o=$(fresh_origin)
 a=$(clone_of "$o")

@@ -644,6 +644,32 @@ assert_eq "files" "2026-11-27.alice.md
 removed/12.md
 removed/30.md" "$(git -C "$REPO_WORK" ls-tree -r --name-only origin/codeo/intake | sed 's|.*/cleanup/||' | sort)"
 
+case_desc="a removal record deleted on the branch stays deleted once every clone drops it"
+two_proven
+new_clone clone_b
+record_in "$REPO_WORK" 12
+commit_in "$REPO_WORK"
+git -C "$clone_b" fetch -q origin
+record_in "$clone_b" 30
+# Clone B deletes its own copy of the wrong record first; clone A deletes its copy and drops it on the branch.
+rm -f "$clone_b/.codeo/intake/cleanup/removed/12.md"
+rm -f "$REPO_WORK/.codeo/intake/cleanup/removed/12.md"
+drop_out=$(cd "$REPO_WORK" && PATH="$stub_bin:$PATH" bash "$plugin_src/scripts/intake.sh" commit cleanup "drop 12" --drop cleanup/removed/12.md 2>&1) || true
+assert_eq "drop commit" "yes" "$([[ $drop_out == *"intake: committed cleanup as "* ]] && echo yes || echo no)"
+git -C "$REPO_WORK" fetch -q origin
+assert_eq "origin has no record of 12" "0" "$(git -C "$REPO_WORK" ls-tree -r --name-only origin/codeo/intake | grep -c '/removed/12.md$' || true)"
+# B's next commit carries only what B holds: 12 stays gone.
+commit_in "$clone_b"
+git -C "$REPO_WORK" fetch -q origin
+assert_eq "origin after B commits" "30.md" "$(git -C "$REPO_WORK" ls-tree -r --name-only origin/codeo/intake | sed -n 's|.*/removed/||p' | sort)"
+assert_eq "A can record 12 again" "12${tab}recorded" "$(run_record 12)"
+assert_eq "B can record 12 again" "12${tab}recorded" "$(cd "$clone_b" && PATH="$stub_bin:$PATH" bash "$script" record 12 2>&1)"
+# A clone that still holds its copy adds the record back at its next commit.
+commit_in "$clone_b"
+git -C "$REPO_WORK" fetch -q origin
+assert_eq "a clone holding the file re-adds it" "12.md
+30.md" "$(git -C "$REPO_WORK" ls-tree -r --name-only origin/codeo/intake | sed -n 's|.*/removed/||p' | sort)"
+
 # prove <N>: stdout only, then the exit status on a last line.
 run_prove() {
     local rc=0 out

@@ -132,13 +132,14 @@ preflight.
   only the ledger (`triage/ledger.md`), the cleanup removal records (`cleanup/removed/`) and the
   caller's own run files, and need a GitHub login; `run-file triage` resumes only the caller's own open run, the newest from any day
   (open: a question and no written outcome); a cleanup run is always new. Run files and drafts already on the branch without an owner stay where they are and
-  belong to nobody. Same subject convention as above, with the slug
+  belong to nobody. `commit` only adds and updates files and deletes only what `--drop` names, so a file missing from the clone is left on the branch. Same subject convention as above, with the slug
   standing in for the number until there is one.
 - **`bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" restore <dir>`** brings a dossier to a clone
   that lacks it — the second machine. It writes only files that are missing, never one that is
   present, because a present file may hold answers that have not been committed yet.
 - **Several engineers push here at once.** A push that loses the race is rebuilt on origin's new
-  tip and retried, which is safe because every writer owns a file no other writer touches.
+  tip and retried, which is safe because `commit` only adds and updates files and deletes only what
+  `--drop` names, so a retry cannot delete a file another writer added.
   The one shared file, `triage/ledger.md`, is merged rather than overwritten: rows are unioned by
   fingerprint; a decision starting `deferred` or `fix named` is weak and never replaces any other
   decision, a firm row replaces a weak one, and within a tier the later date wins and a tie keeps
