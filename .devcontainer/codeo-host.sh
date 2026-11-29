@@ -8,14 +8,77 @@
 #
 # Prints the record on stdout and exits 0 whatever the host can or cannot tell. A fact it cannot
 # supply reads `unknown: <reason>`. Exit 2 on bad arguments (one usage line on stderr).
+# -h or --help prints the help on stdout (exit 0).
 # --late marks a record written after the container already existed (after_creation=yes).
 # --engine replaces the Docker lookup (the sandbox launcher passes `sbx <version>`).
 # Seams: CODEO_OS_RELEASE (default /etc/os-release), CODEO_MEMINFO (default /proc/meminfo).
 set -uo pipefail
 
 usage() {
-    echo 'usage: codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox [--late] [--engine <text>]' >&2
+    {
+        echo 'usage: codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox [--late] [--engine <text>]'
+        echo "Try 'codeo-host.sh --help' for more information."
+    } >&2
     exit 2
+}
+
+# help_text: print the help of the script on stdout.
+help_text() {
+    cat <<'HELP'
+NAME
+  codeo-host.sh - print a record of the machine that runs the containers
+
+SYNOPSIS
+  codeo-host.sh capture --name <container> --image <image> --source host-command|sandbox
+                [--late] [--engine <text>]
+
+DESCRIPTION
+  Print the facts of the host (its name, user, OS, architecture, CPUs, memory, container engine, LAN
+  address and Wi-Fi network) as key=value lines on stdout, for the launchers to store in the host's
+  home directory. It runs local commands and reads local files only, and never contacts a network
+  service. A fact the host cannot tell reads "unknown: <reason>".
+
+  Command:
+    capture   print the record
+
+  -h or --help among the arguments of capture, before any --, prints this help; after a --, an
+  argument that begins with - is a usage error. A bad or missing argument, or an unknown command,
+  prints the usage on stderr, exits 2 and prints no record.
+
+OPTIONS
+  --name <container>   the name of the container or sandbox the record belongs to (required)
+  --image <image>      the image it runs (required)
+  --source <source>    who asks: host-command or sandbox (required)
+  --late               mark a record written after the container already existed (after_creation=yes)
+  --engine <text>      the container engine to record, instead of asking Docker (the sandbox launcher
+                       passes sbx and its version)
+  --                   end of options; an argument after it that begins with - is a usage error
+  -h, --help           print this help and exit
+
+EXIT STATUS
+  0  the record was printed, whatever the host can or cannot tell
+  2  usage error
+
+ENVIRONMENT
+  CODEO_OS_RELEASE  the file read for the OS name (default /etc/os-release)
+  CODEO_MEMINFO     the file read for the memory size (default /proc/meminfo)
+
+EXAMPLES
+  codeo-host.sh capture --name issue-42 --image app-image --source host-command
+  codeo-host.sh capture --name issue-42 --image app-image --source sandbox --late --engine 'sbx 0.1'
+HELP
+}
+
+# wants_help <args...>: succeed when -h or --help appears before any --.
+wants_help() {
+    local a
+    for a in "$@"; do
+        case $a in
+            --) return 1 ;;
+            -h | --help) return 0 ;;
+        esac
+    done
+    return 1
 }
 
 # val is the value a probe found; miss the reason of the first probe of a fact that found nothing.
@@ -405,10 +468,36 @@ capture() {
 
 main() {
     [[ $# -ge 1 ]] || usage
-    case $1 in
-        capture) shift; capture "$@" ;;
+    local cmd=$1
+    shift
+    case $cmd in
+        -h | --help)
+            [[ $# -eq 0 ]] || usage
+            help_text
+            exit 0
+            ;;
+        capture) ;;
         *) usage ;;
     esac
+    if wants_help "$@"; then
+        help_text
+        exit 0
+    fi
+    # Drop the first --; an argument after it that begins with - is a usage error, since no value of
+    # this script begins with one. The kept arguments are rotated to the end of "$@".
+    local n=$# seen= a
+    while ((n > 0)); do
+        a=$1
+        shift
+        n=$((n - 1))
+        if [[ -z $seen && $a == -- ]]; then
+            seen=1
+            continue
+        fi
+        [[ -z $seen || $a != -* ]] || usage
+        set -- "$@" "$a"
+    done
+    capture "$@"
 }
 
 main "$@"
