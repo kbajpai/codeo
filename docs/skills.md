@@ -34,7 +34,7 @@ With `issue.priority` on (only the boolean `true`; the text "true" is off, as fo
 - Reads the repository's labels when `issue.priority` is on.
 - Writes the issue's priority label, under `issue.priority` only.
 - Writes the new issue's board Status, to Backlog only, through `board.sh set <N> backlog`, when a board is configured; a failed move is reported and never fails the filing. With no board it makes no `board.sh` call.
-- Writes the GitHub issue, and `.codeo/intake/<N>/issue.md`, drafted under `new-<slug>/` and renamed once the number exists. The dossier is committed only to the intake branch, through `scripts/intake.sh`, which never checks that branch out. Nothing goes on the default branch or on a feature branch: no branch is cut and no commit is made where a PR could pick it up.
+- Writes the GitHub issue, and `.codeo/intake/<N>/issue.md`, drafted under `new-<slug>.<login>/` (named by `intake.sh draft-dir <slug>`, so two engineers never share a draft) and renamed once the number exists. The dossier is committed only to the intake branch, through `scripts/intake.sh`, which never checks that branch out. Nothing goes on the default branch or on a feature branch: no branch is cut and no commit is made where a PR could pick it up.
 
 ### Hand-offs and non-goals
 
@@ -189,7 +189,7 @@ The skill is the gate between building and merging. It never fixes what it finds
 
 ### Purpose and triggers
 
-Ends a codeo workflow. It archives the dossier and pushes it, opens the pull request, records the pull request in the dossier, waits for the engineer to merge it, routes review feedback or a conflict with the base branch back through `/codeo:implement` and `/codeo:qc`, releases the shared environment at approval when it is still held, then proves the merge, deletes the remote branch on the engineer's yes, sweeps the issue's leftover live-signal branches (a hosted web session deletes none: it cannot delete a branch), and releases every lease and the lock. It is also the way to stash a workflow (park it, Ready to start again) and to abandon one whose pull request was closed unmerged (back to the backlog). It triggers on "close", "close the workflow", "open the PR", "it's merged", "clean up", "stash this", or right after `/codeo:qc` returns a clear verdict.
+Ends a codeo workflow. It archives the dossier with `scripts/archive.sh <N>` (which refuses, moving nothing, when `done/<N>/` exists or the dossier is not tracked) and pushes it, opens the pull request, records the pull request in the dossier, waits for the engineer to merge it, routes review feedback or a conflict with the base branch back through `/codeo:implement` and `/codeo:qc`, releases the shared environment at approval when it is still held, then proves the merge, deletes the remote branch on the engineer's yes, sweeps the issue's leftover live-signal branches (a hosted web session deletes none: it cannot delete a branch), and releases every lease and the lock. It is also the way to stash a workflow (park it, Ready to start again) and to abandon one whose pull request was closed unmerged (back to the backlog). It triggers on "close", "close the workflow", "open the PR", "it's merged", "clean up", "stash this", or right after `/codeo:qc` returns a clear verdict.
 
 The skill is the pipeline's last step. The workflow ends at the merge, not when the pull request opens: until then review feedback still has somewhere to go. It never merges, approves or reviews; the merge is the engineer's. It runs in phases and works out which one from facts (the lock, where the dossier sits, and the pull request's state on GitHub), so running it again is safe at any time. A first run does three things in order: it archives the dossier and pushes it as `docs(codeo): close dossier for #<N> — archived`, opens the pull request, and records it in `close.md` in a second commit, `docs(codeo): close dossier for #<N> — PR #<pr>`, so the first check run passes. A run interrupted between the first push and the pull request leaves an archived dossier with no pull request, which the next run finishes.
 
@@ -234,7 +234,7 @@ Every step of the pipeline notices things that are real but not its job, and not
 ### Reads and writes
 
 - Reads anything: every branch's dossiers, the intake branch, issues, pull requests and their review threads, and, with the flags, the project's docs, its wiki pages and the code; `inflight.sh` also supplies its `live:`, `touched:`, `waits:` and `verdict:` lines. The config's `triage.parkedDays` (default 7) sets when a quiet workflow is asked about as parked work. A workflow assigned to nobody is asked about whatever its date, once: dismissing that question holds across pushes. Answering *resume* names the step and stops nothing; it comes back until the workflow has an assignee. `board.sh status` is compared with the dossier and the pull request for each workflow in flight; a mismatch is named, with its `board.sh set` command (or `/codeo:close` in that issue's checkout when there is no pull request or it was closed unmerged), and never fixed by triage; a live abandon is expected at Backlog or Ready.
-- Writes `.codeo/intake/triage/` (the ledger and the run files), committed to `codeo/intake` through `intake.sh`, never to the checked-out branch.
+- Writes `.codeo/intake/triage/` (the ledger and the run files, `<date>.<login>.md` and `<date>.<login>.2.md` for a later run the same day, named by `intake.sh run-file triage`), committed to `codeo/intake` through `intake.sh commit triage`, which pushes only the ledger and the caller's own run files, never to the checked-out branch.
 - Writes an issue's board Status, to Ready or Backlog only, only through `board.sh`, and only on the engineer's answer of mark Ready, resume or leave in the backlog. A new issue arrives in Backlog already, because `/codeo:issue` writes that Status when it files it; this skill moves a card to Backlog only when it is not already there.
 
 ### Hand-offs and non-goals
@@ -266,7 +266,7 @@ To record a removal, the engineer names the issues they removed and the skill ru
 ### Reads and writes
 
 - Reads `origin`: the base branch's `.codeo/done/` directories, branch listings, issues and pull requests, through `scripts/cleanup.sh`. For a proven issue, or one that failed only the `name` proof, it also reads `refs/remotes/origin/codeo-live/<N>/*`, the leftover live-signal branches. It reads `refs/remotes/origin/codeo/intake` for the file names under `removed/`.
-- Writes `.codeo/intake/cleanup/` (a record of what was printed) and `.codeo/intake/cleanup/removed/<N>.md` (written by `cleanup.sh record`), committed to `codeo/intake` through `intake.sh`, never to the checked-out branch.
+- Writes `.codeo/intake/cleanup/` (a record of what was printed, in `<date>.<login>.md` run files named by `intake.sh run-file cleanup`) and `.codeo/intake/cleanup/removed/<N>.md` (written by `cleanup.sh record`), committed to `codeo/intake` through `intake.sh`, never to the checked-out branch.
 
 ### Hand-offs and non-goals
 
