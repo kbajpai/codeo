@@ -160,7 +160,7 @@ step_contains "no pull request opens on a live dossier" 4 'no pull request is op
 must_contain "close-17 is placed" '<!-- rule: close-17 -->'
 text_order "the archive push comes before pr create" "$(step 4)$(step 5)" 'git push' 'pr create'
 if [[ $(step 4) == *'github.sh" pr create'* ]]; then fail "step 4 runs pr create — the archive step must open nothing"; fi
-grep -B1 -F '4. **Archive' "$skill" | head -n1 | grep -qF '<!-- rule: close-17 -->' || fail "close-17 is not directly above step 4"
+grep -qF '<!-- rule: close-17 -->' <(grep -B1 -F '4. **Archive' "$skill" | head -n1) || fail "close-17 is not directly above step 4"
 must_contain "whether a round records the pull request is read from HEAD" 'Whether a round in `close.md` records this pull request is read from `HEAD`'
 step_contains "the archive-push row runs steps 2, 3 and 5 onward" 1 'steps 2, 3 and 5 onward'
 step_contains "the pr-create row runs steps 2–3, then 6–8" 1 'steps 2–3, then 6–8'
@@ -171,8 +171,8 @@ step_contains "step 3 names both resumed rows for the close.md exception" 3 'on 
 step_contains "an open pull request's conflict is step 11's send-back" 3 "a conflict is"
 step_contains "step 3 sends nothing back on an open pull request" 3 "step 11's send-back instead: step 3 sends nothing back there"
 step_contains "step 3 goes on to steps 6-7 on an open pull request" 3 "and the run goes on to steps 6-7"
-if step 1 | grep -qF 'a send-back round with no record is a return from review'; then fail "step 1 still calls a send-back round with no record a return from review"; fi
-if step 1 | grep -qF 'round at all'; then fail "step 1 still keys the first open resumed on there being no send-back round at all"; fi
+if grep -qF 'a send-back round with no record is a return from review' <(step 1); then fail "step 1 still calls a send-back round with no record a return from review"; fi
+if grep -qF 'round at all' <(step 1); then fail "step 1 still keys the first open resumed on there being no send-back round at all"; fi
 step_contains "no round records the pull request: a first open resumed, whatever other rounds exist" 1 'or no round records it, whatever other rounds exist'
 step_contains "a conflict round with no record predates the pull request" 1 'a `— conflicts with <base>` round with no record predates the pull request'
 step_contains "only a recorded pull request followed by a send-back round is a return from review" 1 'a round records this pull request and a `— review feedback`, `— conflicts with <base>` or `— base moved` round comes after it'
@@ -296,7 +296,7 @@ step_contains "step 17 skips a printed name outside the allowlist" 17 'print no 
 step_contains "step 17 names /codeo:cleanup for the exact command" 17 'prints it with the branch'"'"'s exact name'
 step_order "the web branch paragraph follows the host-workflow bullets" 17 'on exit 1, 2 or 4' 'git push origin --delete codeo-live/<issue>/<machine>'
 step_order "the web branch paragraph comes before the finished-exit text" 17 'git push origin --delete codeo-live/<issue>/<machine>' 'On the finished exit only'
-if step 17 | grep -qF 'nothing to remove'; then fail "step 17 still says nothing to remove"; fi
+if grep -qF 'nothing to remove' <(step 17); then fail "step 17 still says nothing to remove"; fi
 must_contain "the abandon exit has a finished closing block" '**Closing block — abandon finished:**'
 must_contain "the abandon exit has an interrupted closing block" '**Closing block — abandon interrupted:**'
 must_contain "the abandon ends with the matching closing block" 'End with the closing block that matches how the abandon ended'
@@ -518,8 +518,8 @@ must_precede 'the overlap stop sentence comes first' 'The step stops until it is
 must_precede 'the overlap skipping sentence comes after the stop sentence' 'The step stops until it is answered' 'An `overlap: skipping #<M>'\''s changed paths` warning'
 
 # The web-session exception is in the description and in docs/skills.md, not only in step 16.
-sed -n 3p "$skill" | grep -qF 'a hosted web session deletes none' || fail "the description has no web-session exception"
-awk '/^## close$/{f=1} /^## triage$/{f=0} f' "$plugin_root/docs/skills.md" | grep -qF 'a hosted web session deletes none' || fail "docs/skills.md close section has no web-session exception"
+grep -qF 'a hosted web session deletes none' <(sed -n 3p "$skill") || fail "the description has no web-session exception"
+grep -qF 'a hosted web session deletes none' <(awk '/^## close$/{f=1} /^## triage$/{f=0} f' "$plugin_root/docs/skills.md") || fail "docs/skills.md close section has no web-session exception"
 
 # Step 0 verifies ownership (close-15).
 must_contain 'close step 0 runs verify' 'lock.sh" verify'

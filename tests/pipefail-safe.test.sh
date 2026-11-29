@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# Pins pipefail safety in the test suite: no test statement pipes a producer into a quiet grep
+# (`producer | grep -q …`). Under `set -euo pipefail`, grep -q exits at the first match, the
+# producer is killed by SIGPIPE and the pipeline reports failure, so the test passes or fails on
+# timing. Write `grep -q … <(producer)` or a here-string instead.
+#
+#   bash tests/pipefail-safe.test.sh          scan every tests/*.test.sh except this file
+#
+# Prints one "FAIL <detail>" line per problem and exits 1; prints "all cases passed" otherwise.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+self=$(basename "${BASH_SOURCE[0]}")
+
+# pipefail_hits <file>: prints "<line>:<text>" for each statement whose pipeline ends in a quiet grep
+# (-q, a flag cluster containing q, --quiet, --silent), on one line or across a line ending in "|".
+# <line> is the statement's first physical line. It runs fixtures/pipefail-safe/hits.awk with
+# only=quiet. Limits (those of hits.awk): quoted strings and comments are blanked before the test, but
+# a line with an unmatched quote is read to its end as a string, so a consumer after it is missed;
+# `|&`, `xargs grep -q`, `command grep -q`, `egrep -q` and `fgrep -q` are missed. Consumers that exit
+# early without -q (`head`, `grep -m`) are not covered.
+pipefail_hits() {
+    awk -v only=quiet -f "$repo/tests/fixtures/pipefail-safe/hits.awk" "$1"
+}
+
+out=""
+
+# The self-check: the sample below must flag exactly the five statements that pipe into a quiet grep.
+sample=$(mktemp)
+trap 'rm -f "$sample"' EXIT
+cat >"$sample" <<'SAMPLE'
+p | grep -q x
+p | grep -F -q x
+p | grep -qF -- x
+p | grep --quiet x
+p |
+    grep -q x
+grep -q x <(p)
+grep -q x <<<"$v"
+# p | grep -q x
+a || grep -q x f
+p | grep x
+echo 'a | grep -q b'
+echo "a | grep -q b"
+x=1 # a | grep -q b
+p | head -1
+p | grep -m1 x
+SAMPLE
+expected=$'p | grep -q x\np | grep -F -q x\np | grep -qF -- x\np | grep --quiet x\np |'
+flagged=$(pipefail_hits "$sample" | sed 's/^[0-9]*://')
+if [[ "$flagged" != "$expected" ]]; then
+    out+="FAIL self-check: the sample is flagged as:"$'\n'"$flagged"$'\n'
+fi
+
+for pair in flagged.sh:4 clean.sh:0; do
+    fx=${pair%%:*}
+    want=${pair##*:}
+    got=$(pipefail_hits "$repo/tests/fixtures/pipefail-safe/$fx" | wc -l | tr -d ' ')
+    [[ "$got" == "$want" ]] || out+="FAIL fixture $fx: $got statements under only=quiet, expected $want"$'\n'
+done
+
+for file in "$repo"/tests/*.test.sh; do
+    name=$(basename "$file")
+    [[ "$name" == "$self" ]] && continue
+    while IFS= read -r hit; do
+        [[ -n "$hit" ]] || continue
+        out+="FAIL pipefail-safe $name:${hit%%:*}: ${hit#*:} — use grep -q … <(producer) or a here-string"$'\n'
+    done < <(pipefail_hits "$file")
+done
+
+out=$(sed '/^$/d' <<<"$out")
+if [[ -n "$out" ]]; then
+    echo "$out"
+    exit 1
+fi
+echo "all cases passed"

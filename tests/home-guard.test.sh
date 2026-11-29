@@ -313,12 +313,19 @@ h=$(bhome lc1 src)
 line="echo \"line of text 'quoted' here\" 'and more'"$'\n'
 filler=
 while [[ ${#filler} -lt 30000 ]]; do filler+=$line; done
+# An earlier run failed once under load and the failing assertion was not captured. The most
+# probable cause (not reproduced): a whole-second `date +%s` and a 3 s bound against a command
+# that took up to 2 s under CPU contention. The check only has to catch a quadratic blow-up
+# (minutes), so the bound is 15 s, overridable through CODEO_HOME_GUARD_BOUND.
 timed() {
-    local want=$1 cmd=$2 t0 t1
+    local want=$1 cmd=$2 t0 t1 bound=${CODEO_HOME_GUARD_BOUND:-15}
     t0=$(date +%s)
     bcheck "$want" "$h" "$cmd" LC_ALL=C.UTF-8
     t1=$(date +%s)
-    [[ $((t1 - t0)) -le 3 ]] || assert_eq "a 30 KB command is judged in 3 s" "<= 3" "$((t1 - t0))"
+    if [[ $((t1 - t0)) -gt $bound ]]; then
+        echo "diagnostics: elapsed $((t1 - t0)) s, command length ${#cmd} bytes"
+        assert_eq "a 30 KB command is judged in $bound s" "<= $bound" "$((t1 - t0))"
+    fi
 }
 timed allow "$filler"
 timed allow "${filler}git push"
