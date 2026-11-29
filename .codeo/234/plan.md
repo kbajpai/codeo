@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration is done and the plan is not drafted: Q1-Q3 are open. The next step is to answer them in this file and re-run `/codeo:plan`.
+Q1-Q3 are answered; nothing is open. The draft plan is at `.codeo/234/plan-draft.md`, awaiting approval; the footprint and `## Outcome` follow it.
 
 What exploration found:
 - **The gate is met.** #233 closed 2026-11-29T14:23:40Z. `origin/main` is `c3d483f`, six issues past `v1.0.12`: #193, #198, #220, #224, #227, #233. `inflight.sh --except 234` printed `no other workflow in flight`; #198's PR (#237) has merged, so it ships in this release (see Q2).
@@ -41,6 +41,7 @@ What exploration found:
 *Recommendation:* the third. All three omissions come from work in this release, #233's help and man page and #198's names, and a reader of the release's README should find them. Whichever you pick, `README.md` is the only page edited; the other pages already say it.
 
 **Answer:**
+Go with the recommendation: M1 plus O1, O2 and O3, in `README.md` only (engineer, in the conversation, 2026-11-29: "Go with your picks"; recorded here by the skill).
 
 ### Q2 — #198 is on `main` and is not in the issue's list. Does it ship in v1.0.13?
 
@@ -50,6 +51,7 @@ What exploration found:
 *Recommendation:* ship `main` as it stands. The release's scope is whatever is on `main` when the release PR opens (v1.0.12's rule), #198 is merged and tested, and the changelog's caution says honestly what it changes.
 
 **Answer:**
+Go with the recommendation: ship `main` as it stands, #198 included, with the `Safe to bump mid-workflow: no` caution (engineer, in the conversation, 2026-11-29: "Go with your picks"; recorded here by the skill).
 
 ### Q3 — `tests/quickstart.test.sh` fails once the changelog is assembled. How does the release PR keep the suite passing?
 
@@ -62,6 +64,7 @@ What exploration found:
 *Recommendation:* the first, as in v1.0.12.
 
 **Answer:**
+Go with the recommendation: `tests/quickstart.test.sh` reads `bash tools/changelog.sh cat` (engineer, in the conversation, 2026-11-29: "Go with your picks"; recorded here by the skill).
 
 ## Notes
 
