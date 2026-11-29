@@ -118,6 +118,24 @@ case_links_resolve() {
     ((n >= 4)) || fail "found $n relative links, want at least 4"
 }
 
+case_devcontainer_readme_describes_the_help() {
+    local readme=.devcontainer/README.md needle h
+    [[ -f $readme ]] || { fail "$readme: No such file"; return 0; }
+    for needle in 'codeo help <command>' 'man codeo' '-o ~/.local/share/man/man1/codeo.1' 'main/.devcontainer/codeo.1' \
+        CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE CODEO_HOME_CLONE CODEO_CODE; do
+        grep -qF -- "$needle" "$readme" || fail "$readme lacks '$needle'"
+    done
+    h=$(grep -nxF '### Help, exit codes and the manual' "$readme" | head -1 | cut -d: -f1 || true)
+    if [[ -z $h ]]; then
+        fail "$readme has no '### Help, exit codes and the manual' heading"
+    else
+        tail -n +"$h" "$readme" | grep -qxF '```mermaid' || fail "no mermaid block after the help heading"
+    fi
+    if grep -qxF '  codeo help                                                              show this help' "$readme"; then
+        fail "$readme still quotes the whole codeo help list"
+    fi
+}
+
 cases=(
     case_the_guide_exists_with_its_sections
     case_every_codeo_command_is_accepted
@@ -125,6 +143,7 @@ cases=(
     case_install_line_matches_the_man_page_path
     case_go_and_done_name_their_home_clone
     case_links_resolve
+    case_devcontainer_readme_describes_the_help
 )
 for case_name in "${cases[@]}"; do "$case_name"; done
 h_finish
