@@ -115,3 +115,7 @@ Where does the table go:
 **Answer:** Tokens only (input, cached, output, total per model); no money.
 
 Engineer approved the look of the tables (icons, share-of-run bars, bold totals) and took the defaults for Q9–Q13. The change goes into #244's body; the draft is at scratchpad bench-body-v2.md.
+
+## Outcome (amendment 2)
+
+The engineer approved the draft; the change went into #244 (title widened, per-step performance tables, workflow-total comment, tokens). #243 unchanged.
