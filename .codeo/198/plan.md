@@ -112,6 +112,7 @@ Lock, wait behind #220, as recommended. Given in the conversation: "go with your
 **Options:** sequence after #220 (recommended) · proceed and coordinate · re-scope.
 
 **Answer:**
+Sequence after #220, as recommended. Given in the conversation: "go with your picks".
 
 ## Notes
 
@@ -131,7 +132,7 @@ Calls made without a question; say so in any answer if one is wrong.
 files:      scripts/intake.sh, scripts/archive.sh, skills/triage/SKILL.md, skills/cleanup/SKILL.md, skills/issue/SKILL.md, skills/close/SKILL.md, tests/intake.test.sh, tests/archive.test.sh, tests/triage-skill.test.sh, tests/cleanup-skill.test.sh, tests/issue-skill.test.sh, tests/close-skill.test.sh, tests/fixtures/skills-inventory.rules.sha256, docs/dossier.md, docs/skills.md, docs/skills-inventory.md, changelog.d/198.md, docs/plans/2026-11-29-intake-collisions-198.md
 wiki:       none
 exclusive:  skill:triage, skill:cleanup, skill:issue, skill:close
-sequenced:  locked — skill:close behind #220 (Q6)
+sequenced:  locked — skill:close behind #220 (Q6); after #220 — both change tests/close-skill.test.sh (Q7)
 ```
 
 ## Outcome
