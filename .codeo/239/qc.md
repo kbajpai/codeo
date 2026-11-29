@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written: **back to `/codeo:plan`**. The build, the full suite and the footprint checks are clean and round 1's blocking finding is fixed, but `docs/handoff.md:211-213` still describes the old `waits:` behaviour that this change replaced (G1, blocking), and seven non-blocking wording or coverage findings (G2-G8) are recorded. Q1 and Q2 (overlap with #240) are answered.
+Round 3 is written: **back to `/codeo:implement`**. The merged tree builds and the full suite passes, and round 2's findings are fixed, but two corrections of this round are untrue as written: the removal-record delete order in `docs/skills.md:264` (H1) and the release checklist's do-not-move group (H2). Three non-blocking wording findings (H3-H5) go with them.
 
 ## Questions
 
@@ -182,8 +182,65 @@ No issue was filed by this pass.
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 3 — 2026-11-29
+
+Graded base: 851014499c4cd85a136546e2ba37b0a2edb78e26
+
+Pass history: re-run from step 0 after the send-back to `/codeo:plan` (round 2) and the implement and plan rounds that answered it. Main had moved by #240's merge (PR #245); `/codeo:implement` merged it before this pass, resolving `README.md` and `docs/dossier.md`, so this pass's sync found nothing to merge.
+
+**Commands run, with their output**
+
+- `lock.sh verify` → `lock: verified #239 as kbajpai`. Role check exit 0.
+- `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main` (exit 0). No `also changed on main:` lines and no `Behind:` line.
+- `overlap.sh 239` → no output, exit 0; `overlap.sh --outside 239` → no output, exit 0.
+- `scope.sh origin/main HEAD` → `suite.shell=true` (unclassified paths: `.claude/hooks/session-start.sh`, `.codeo/239/*`, `README.md`, `changelog.d/239.md`, `templates/containers/.sbx/codeo-sandbox.sh`).
+- Build: the `shell` suite's `build` is `true`; exit 0.
+- Suite `shell`: `bash tests/run.sh` → `all cases passed`, `exit=0`.
+- `bash scripts/containers.sh --check` → only `containers: ok …` lines.
+- Independent code review (opus, `QC review:`), given the acceptance criteria and the diff only. Assessment: *With fixes*. I checked each finding against the code before classifying it; H1 and H2 hold, H3-H5 hold as minor.
+
+**Acceptance criteria** (one row per `- [ ]` in `init.md`)
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Each requirement above is fixed, or the pull request names it as dismissed with a reason | not met — two corrections are untrue as written (H1: the removal-record delete order; H2: the release checklist's do-not-move group); round 2's G1-G8 are otherwise fixed | `docs/skills.md:264`, `docs/release-checklist.md:84-87` against `scripts/intake.sh` `build` and `tests/install.test.sh` |
+| `session-start.sh` and `installed_entry` agree on two `superpowers@*` entries, or the comment states the difference; a test pins it | met | `.claude/hooks/session-start.sh:2-6`; `tests/session-start-hook.test.sh`; `tests/install.test.sh` `t_two_superpowers_entries_first_disabled_enables_the_first` |
+| `docs/release-checklist.md` step 6 names every release-version stub and example, none in a contradicting group | not met — the "do not move" lead-in says stubs asked for with `--version` stay put, but `--version v1.0.13` and `v1.0.12` are in the two move groups (H2) | `docs/release-checklist.md:84-87` against `tests/install.test.sh:247,277,297,525` |
+| `docs/home-checkout.md` says the `codeo` command, not `install.sh`, needs `flock` | met | `docs/home-checkout.md:22` |
+| `open_on_macos_without_code_is_one_line` runs on a host with `code` on a standard path; `a_failing_uname_is_not_macos` asserts the exit code | met | `tests/sandbox.test.sh` |
+| `bash tests/run.sh` ends `all cases passed` | met | `all cases passed`, exit 0, this pass |
+| `inflight.sh` and its header name the archive-to-`pr create` window, and a test covers it | met | `scripts/inflight.sh` header and `waits_of`; `tests/inflight.test.sh` (cases 36, 91, 92) |
+| `cleanup.sh` refuses `{issue-number}` and `{a.b}`, accepts `{a,b}` and `{{.Names}}`; the dossier and intake comment state the real reason; the removal-record delete is documented | not met — the code is as before and the comments hold for deletion (H4 notes the overwrite), but the documented delete order does not delete the record (H1) | `docs/skills.md:264` against `scripts/intake.sh` `build` (its `git add -f --ignore-removal` of `removed/` re-adds the running engineer's local copy); `tests/cleanup.test.sh:651-657` deletes it first |
+| A stale `refs/codeo/verify/*` ref produces its own message, not "cannot reach origin" | met | `scripts/lock.sh` `verify_conflict` and `check_owner`; `tests/lock-verify.test.sh` conflict cases on real git (reviewer reproduced both directions) |
+| The #195 test and doc gaps listed above are covered or recorded as accepted | met | `tests/lock.test.sh`, `tests/live-signal.test.sh`, `tests/lock-verify.test.sh`, `docs/handoff.md` flowchart and could-not-check list |
+| The README, changelog and header text for #181 match `session-title.sh`, and `seq_file` no longer needs git 2.31 | met | `.devcontainer/scripts/session-title.sh`; `.devcontainer/README.md`; `changelog.d/239.md`; `tests/devcontainer.test.sh` |
+| Every #213 README and changelog item corrected under `## Unreleased`, and `readme.test.sh` passes | met — corrections live in `changelog.d/239.md` (no `## Unreleased` heading exists; the fragment is what the next release assembles); its header is now `Safe to bump mid-workflow: yes` | `changelog.d/239.md`; `tests/readme.test.sh` `all cases passed` |
+| `bash tests/run.sh` passes | met | as above |
+| `README.md:173`, `:562`, `:27`, `:542-544`, `.devcontainer/README.md:106` and the WSL2 sentence match what the code prints | met — `fact_lan` still records the unconditional WSL2 label, accepted for the pull request | `README.md` against `scripts/doctor.sh`, `.devcontainer/codeo`, `skills/close/SKILL.md` (reviewer re-read each) |
+| Each finding listed above is fixed or recorded as accepted in the pull request description | not yet checkable — the pull request does not exist | — |
+| `/codeo:meta`'s no-record container advice says where to run `devcontainer-start.sh`; a test covers it | met | `scripts/meta.sh:31`; `tests/meta.test.sh` |
+| `hits.awk`'s header states what it cannot detect | met | `tests/fixtures/pipefail-safe/hits.awk:9-11` |
+| `bash tests/readme.test.sh` and `bash tests/run.sh` pass | met | both `all cases passed` |
+| Every finding above is fixed or recorded as accepted in the pull request description | not yet checkable — the pull request does not exist | — |
+
+**Documentation check.** Round 2's G1-G8 are fixed: `docs/handoff.md`'s `waits:` paragraph now matches `scripts/inflight.sh:261-268` (and keeps the phrase `tests/inflight.test.sh` pins); the stale child refs are all named (`scripts/lock.sh`, two new cases, both removal commands clear the refusal in the tests); `docs/dev-environment-sbx-evaluation.md` says which `rm` its row belongs to; `changelog.d/239.md` names both disagreements. Not true: `docs/skills.md:264` (H1), `docs/release-checklist.md:84-87` (H2), `.sbx/README.md:50-53` (H3), `docs/dossier.md:229-230` and `scripts/intake.sh:121-122` (H4), `changelog.d/239.md:4` (H5). The plan names no wiki module or diagram tool.
+
+**Findings** (round 3; `H` numbers)
+
+- **H1 — blocking — `/codeo:implement`'s.** `docs/skills.md:264` says to run `intake.sh commit cleanup … --drop cleanup/removed/<N>.md` first, and only then to have every engineer, "the one who ran it included", delete their local copy. `scripts/intake.sh` `build` drops the path from the index and then runs `git add -f --ignore-removal` on `.codeo/intake/cleanup/removed`, which `run_paths` always includes, so the running engineer's still-present local `<N>.md` goes straight back into the same commit: the tree is unchanged, nothing is committed and the record stays on the branch. `tests/cleanup.test.sh:651-657` deletes the running engineer's copy before the drop, which is the order that works. Round 3's plan told the implementer to run the sequence once in a scratch clone before writing it; that run was replaced by reading `restore` (`implement.md` says so), and it would have shown this. The right order is: the engineer who runs the drop deletes their own copy first, then drops; every other engineer deletes theirs before their next `commit cleanup` (`restore` cannot bring it back once the branch lacks it).
+- **H2 — blocking — `/codeo:implement`'s.** `docs/release-checklist.md:84` now says the stubs that "are asked for with `--version` (found or not)" do not move, but `--version v1.0.13` (`tests/install.test.sh:247,277,297`) is in the "move to the release being cut" group and `--version v1.0.12` (`:525`) in the "move to the release before it" group, so the lead-in contradicts both. The acceptance criterion asks for none in a contradicting group. Also false at `:86-87`: `v1.0.5` "also orders tags"; its only uses (`:781,783`) are a `--version` lookup beside a tag stub. The plan said to keep the sentence true to `tests/install.test.sh`; it is not. A true reading: the do-not-move stubs only order tags, are asked for and not found (`v9.9.9`), are refused, or name a fixed old release the test asks for by number (`v1.0.5`, `t_restore_line_is_not_a_replace`).
+- **H3 — non-blocking — `/codeo:implement`'s.** `.sbx/README.md:50-53`: "These hold on Linux, macOS and WSL2 alike" over `sbx secret set …`, but from WSL2 the program is `sbx.exe` (the page says so at `:19` and `:63`), and Linux was never tried; the git-identity bullet is also untrue when `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` are set (`.sbx/codeo-sandbox.sh:348-352`, one key at a time).
+- **H4 — non-blocking — `/codeo:implement`'s.** `docs/dossier.md:229-230` and `scripts/intake.sh:121-122` give "only adds and updates files and deletes only what `--drop` names" as the reason a rebuilt retry is safe; a retry still overwrites a file both writers changed (`build` takes this clone's copy), which the old "each writer owns its files" reason covered. True for the deletion it names, silent about overwrite.
+- **H5 — non-blocking — `/codeo:implement`'s.** `changelog.d/239.md:4` says `cleanup.sh` refuses "a placeholder with `-` or `.` in it"; the pattern requires a first character of letter, digit or `_`, so `{-x}` and `{.x}` pass (`scripts/cleanup.sh:47` is right).
+- **H6 — non-blocking — accepted (round 1's F4).** `tests/live-signal.test.sh:333-334` asserts `exit` from a stale `rc`; the file's existing pattern, accepted for the pull request.
+
+Accepted for the pull request, as in round 2: F3 (`fact_lan` records `(WSL2 VM, <distro>)` in either networking mode), F4 and F6 (the `(PR open)` label is kept on purpose). No issue was filed by this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-11-29 — round 1 stopped at step 2: Q1 raised (overlap with #240's test files) · cost: 0m · opus-5-5 358k in + 406k cached / 960 out
 - 2026-11-29 — round 1 graded: back to /codeo:plan (F1 blocking) · cost: 12m · opus-5-5 529k in + 8.2M cached / 33k out · sonnet-5-5 397k in + 4.5M cached / 10k out
 - 2026-11-29 — round 2 graded: back to /codeo:plan (G1 blocking: docs/handoff.md still describes the old waits: line); Q2 raised and answered · cost: 11m · opus-5-5 725k in + 13.9M cached / 43k out · sonnet-5-5 542k in + 1.7M cached / 1k out
+- 2026-11-29 — round 3 graded: back to /codeo:implement (H1, H2 blocking: the removal-record delete order and the release checklist do-not-move group are untrue as written) · cost: 6m · opus-5-5 138k in + 2.1M cached / 15k out · sonnet-5-5 38k in + 2.2M cached / 11k out
