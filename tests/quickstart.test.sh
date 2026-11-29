@@ -155,6 +155,12 @@ case_home_checkout_mentions_the_man_page() {
     grep -qF -- '](quickstart.md)' "$f" || fail "$f does not link the quick start"
 }
 
+case_release_checklist_moves_the_man_page_version() {
+    local f=docs/release-checklist.md
+    grep -qF -- 'codeo.1' "$f" || fail "$f does not name codeo.1"
+    grep -qF -- '.TH' "$f" || fail "$f does not name the .TH line"
+}
+
 cases=(
     case_the_guide_exists_with_its_sections
     case_every_codeo_command_is_accepted
@@ -166,6 +172,7 @@ cases=(
     case_sbx_readme_names_the_help
     case_container_templates_lists_the_man_page
     case_home_checkout_mentions_the_man_page
+    case_release_checklist_moves_the_man_page_version
 )
 for case_name in "${cases[@]}"; do "$case_name"; done
 h_finish
