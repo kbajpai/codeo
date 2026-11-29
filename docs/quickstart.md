@@ -42,7 +42,7 @@ Windows runs everything inside WSL2, as Linux.
 | `jq`, `git`, `curl` | the plugin and `codeo` | `brew install jq git` | the distribution's packages |
 | `gh` | GitHub access | `brew install gh` | the distribution's package, or [cli.github.com](https://cli.github.com) |
 | Docker with BuildKit (Docker 23 or later) | the dev containers | Docker Desktop | Docker Engine |
-| `claude`, Claude Code | the workflow | see the Claude Code install guide | see the Claude Code install guide |
+| `claude`, Claude Code | the workflow | install Claude Code | install Claude Code |
 
 macOS ships bash 3.2, which `codeo` cannot use. `codeo` starts with `#!/usr/bin/env bash`, so Homebrew's bash must come first on `PATH`. Check it:
 
@@ -98,7 +98,7 @@ export MANPATH="$HOME/.local/share/man:$(manpath 2>/dev/null)"
 
 ## 5. Start the home container
 
-`codeo` downloads its scripts into `~/codeo` the first time it needs them. The home container is a clone of `main`, so the host needs no clone of the project:
+`codeo` downloads its scripts into `~/codeo` the first time it needs them. `codeo home` and `codeo shell home` need no clone of the project on the host, because the home container clones `main` itself:
 
 ```bash
 codeo home
@@ -115,11 +115,29 @@ In the shell of the home container, start `claude` and file the issue:
 /codeo:issue
 ```
 
-Then, on the host, start the issue by its number. `codeo go <N>` runs the init step and opens the container; `codeo issue <N>` starts the container for an issue that is already initialised:
+`codeo go` and `codeo done` run on the host, from a clone of your project named `<codename>-home` (see [the home checkout](home-checkout.md#the-home-checkout)), on the base branch. Clone it once, then either `cd` into it or name it with `CODEO_HOME_CLONE`:
+
+```bash
+export CODEO_HOME_CLONE=~/codeo-home
+```
+
+`codeo go` and `codeo done` stop with `is not a codeo home checkout` when the current directory or `CODEO_HOME_CLONE` is not that clone. `codeo home`, `codeo issue`, `codeo shell` and `codeo list` need no clone.
+
+The one-command route starts issue N from that clone, runs its init step with `claude` and opens the issue's container:
 
 ```bash
 codeo go <N>
+```
+
+Alternatively, when you have started the issue yourself with `/codeo:init` in the home container, start only its container:
+
+```bash
 codeo issue <N>
+```
+
+`codeo list` shows the issue containers and sandboxes:
+
+```bash
 codeo list
 ```
 
@@ -129,7 +147,7 @@ Open a shell in the issue's container and continue the workflow there:
 codeo shell <N>
 ```
 
-When the pull request is merged, `codeo done <N>` proves the issue finished and removes its container:
+When the pull request is merged, `codeo done <N>`, run from the home clone, proves the issue finished and removes its container:
 
 ```bash
 codeo done <N>
@@ -152,7 +170,7 @@ codeo default sandbox
 | Symptom | Cause | Fix | More |
 |---|---|---|---|
 | The image build fails or builds the wrong files | `CODEO_CONTEXT` is a leftover alias or export that points at a deleted or old clone | Run `alias` and look for `CODEO_CONTEXT`, then run `unset CODEO_CONTEXT` | [`CODEO_CONTEXT`](../.devcontainer/README.md#opening-a-container-from-the-command-line) |
-| `codeo` fails with a syntax error or `bash 4.3 or later` | The system bash is 3.2 | `brew install bash`, and put `/opt/homebrew/bin` first on `PATH` | [Prerequisites](#1-prerequisites) |
+| `install.sh` ends `install: bash 4.3 or later is required (found 3.2)`, or `codeo` fails with a command error from a bash feature | The system bash is 3.2 | Run `bash --version`, then `brew install bash` and put `/opt/homebrew/bin` first on `PATH` | [Prerequisites](#1-prerequisites) |
 | `flock: command not found` | `flock` is not installed | `brew install flock` on macOS; `util-linux` on Linux | [Installing the `codeo` command](../.devcontainer/README.md#installing-the-codeo-command) |
 | `error getting credentials` and `keychain cannot be accessed` during `codeo home` | The macOS login keychain is locked in an SSH session | `security -v unlock-keychain ~/Library/Keychains/login.keychain-db`, then run the command again | [The keychain over SSH on macOS](../.devcontainer/README.md#the-keychain-over-ssh-on-macos) |
 | `codeo: command not found` | `~/.local/bin` is not on `PATH` | Add `export PATH="$HOME/.local/bin:$PATH"` to your profile and open a new terminal | [Install the codeo command](#4-install-the-codeo-command) |

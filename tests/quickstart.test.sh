@@ -92,6 +92,14 @@ case_install_line_matches_the_man_page_path() {
     [[ -f .devcontainer/codeo.1 ]] || fail ".devcontainer/codeo.1 does not exist"
 }
 
+case_go_and_done_name_their_home_clone() {
+    [[ -f $guide ]] || { fail "$guide: No such file"; return 0; }
+    [[ -n $(codeo_lines | grep -E '^codeo (go|done) ' || true) ]] || return 0
+    grep -qF 'CODEO_HOME_CLONE' "$guide" || fail "the guide uses codeo go or done but never names CODEO_HOME_CLONE"
+    grep -qF '](../.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command)' "$guide" ||
+        fail "the guide does not link .devcontainer/README.md#starting-and-finishing-an-issue-with-one-command"
+}
+
 case_links_resolve() {
     [[ -f $guide ]] || { fail "$guide: No such file"; return 0; }
     local link file anchor n=0
@@ -115,6 +123,7 @@ cases=(
     case_every_codeo_command_is_accepted
     case_commands_are_in_help
     case_install_line_matches_the_man_page_path
+    case_go_and_done_name_their_home_clone
     case_links_resolve
 )
 for case_name in "${cases[@]}"; do "$case_name"; done
