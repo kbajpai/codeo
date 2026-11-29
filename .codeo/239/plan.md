@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.13), because the issue's line numbers are stale. Eight questions are open and the plan is not drafted: Q1-Q6 are choices between real fixes, Q7-Q8 are overlaps with #240. Answer in place, then re-run `/codeo:plan`.
+Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.13), because the issue's line numbers are stale. All eight questions are answered (recommended options, in conversation). The plan is drafted at `.codeo/239/plan-draft.md` and awaits approval.
 
 **What exploration found, before the questions.**
 
@@ -25,6 +25,7 @@ Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.1
 **Options:** one `changelog.d/239.md` fragment that restates each correction as a bullet, with a `Shared state:` line naming #195's `resumed: by` owner read and #204's close-phase read, and a `Safe to bump mid-workflow:` caution carrying #195's caveats (recommended: it follows the repo's own rule, and the next release is the first that can carry it; the released sections stay as shipped) · edit the released sections in place (rewrites shipped release notes against `CONTRIBUTING.md:31`) · fragment only for new facts, and record the rest as accepted.
 
 **Answer:**
+Fragment (the engineer, in conversation: "Go with your picks", taking the recommended option). One `changelog.d/239.md`; released sections stay as shipped.
 
 ### Q2 — Should the session-start hook and `installed_entry` agree, or should the comment say they differ?
 
@@ -32,6 +33,7 @@ Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.1
 **Options:** keep the hook as it is, fix its header and line 16's "both counts", and add a test that pins "skips" for that input (recommended: #173's plan chose this deliberately, and a skip when any enabled `superpowers@*` exists is the safe direction) · make the hook judge only the first entry, as `installed_entry` does, and pin "installs".
 
 **Answer:**
+Keep the hook, fix its comments, pin "skips" with a test (the engineer, in conversation: "Go with your picks").
 
 ### Q3 — How far does the `inflight.sh` archive-to-`pr create` window go?
 
@@ -39,6 +41,7 @@ Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.1
 **Options:** read `close.md`, change only the `waits:` line and the header, keep the `(PR open)` label and the `pr-open` token, add a no-PR-record case (recommended) · comment-only, and record the test as accepted · also relabel `(PR open)` (touches the `--tsv` token and two skills; not recommended).
 
 **Answer:**
+Read `close.md`; change only `waits:` and the header; keep the `(PR open)` label and `pr-open` token; add a no-PR-record case (the engineer, in conversation: "Go with your picks").
 
 ### Q4 — What does a stale `refs/codeo/verify/*` ref report?
 
@@ -46,6 +49,7 @@ Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.1
 **Options:** keep the first line of the fetch's stderr in the refusal, as `codeo: could not check who owns #N: could not update refs/codeo/verify/<branch>: <git's line>`, keeping the `could not check` prefix tests and docs assert, and keeping "cannot reach origin" for a real unreachable origin (recommended: it reports any cause, not just this one) · delete a conflicting private ref before the fetch (the ref is private and regenerated, but the finding asks to *report* the cause, and a deletion hides it) · flatten the ref name (removes the conflict, but changes where the ref lives and what `docs/handoff.md` and `tests/skills-doc.test.sh` name).
 
 **Answer:**
+Keep the first line of the fetch's stderr in the refusal (the engineer, in conversation: "Go with your picks").
 
 ### Q5 — Is the WSL2 LAN-address caveat reworded, or does `fact_lan` learn `mirrored`?
 
@@ -53,6 +57,7 @@ Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.1
 **Options:** reword the README, `.devcontainer/README.md` and `.sbx/README.md` to say the address caveat holds in NAT mode and that under `networkingMode=mirrored` the address is the Windows machine's; make no code change (recommended) · detect `mirrored` and drop the suffix, with stubs and tests.
 
 **Answer:**
+Reword to NAT mode only; no code change (the engineer, in conversation: "Go with your picks").
 
 ### Q6 — Does `hits.awk` handle the forms #193's F3 named, or state that it cannot?
 
@@ -60,6 +65,7 @@ Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.1
 **Options:** document every form as a limit, in all three copies (recommended: no test statement in this repo uses any of them, and the issue accepts "states it cannot detect") · handle them and add a fixture line per form.
 
 **Answer:**
+Document every form as a limit, in all three copies (the engineer, in conversation: "Go with your picks").
 
 ### Q7 — #240 and this plan touch the same files. Proceed alongside it?
 
@@ -67,6 +73,7 @@ Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.1
 **Options:** *proceed and coordinate*: the second pull request rebases, with `bash scripts/containers.sh --check` run after the rebase (recommended: the paragraphs differ, and waiting would hold a documentation fix behind a larger change) · *sequence after #240* · *re-scope* to drop `.devcontainer/codeo`, `scripts/intake.sh` and their tests (the #206 reason sentence and the removal-record procedure would then wait).
 
 **Answer:**
+Proceed and coordinate (the engineer, in conversation: "Go with your picks").
 
 ### Q8 — #240 holds `exclusive:skill:close`. This plan edits `skills/close/SKILL.md`. What then?
 
@@ -74,6 +81,7 @@ Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.1
 **Options:** *lock* `skill:close` behind #240, which holds the lease until it merges (what the rule would otherwise default to) · *re-scope*: drop the two `close` wording edits from this plan, record them in the pull request as left to #240 and offer to file them with `/codeo:issue` (recommended: it is two sentences in a skill, and it keeps every other task unblocked) · *proceed and coordinate* (not recommended for an exclusive resource).
 
 **Answer:**
+Re-scope: drop the two `skills/close/SKILL.md` wording edits and their pin; record them in the pull request as left to #240 (the engineer, in conversation: "Go with your picks").
 
 ## Notes
 
@@ -92,3 +100,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-11-29 — Q1-Q8 raised · cost: unavailable
+- 2026-11-29 — Q1-Q8 answered in conversation ("Go with your picks"); plan drafted, awaiting approval · cost: unavailable
