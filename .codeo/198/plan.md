@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, done: the plan is approved and committed (`docs/plans/2026-11-29-intake-collisions-198.md`), every question is answered and #198 holds `skill:triage`, `skill:cleanup`, `skill:issue` and `skill:close`. Next step: `/codeo:implement`.
+Round 2 (send-back from `qc.md` round 1): Q8-Q11 are raised and open: what makes a triage run open, whether an earlier day's run resumes, what happens to a login with a dot, and which small findings are folded in. Round 1's outcome stands as written. Next step: answer Q8-Q11, then re-run `/codeo:plan`.
 
 ## Questions
 
@@ -114,6 +114,55 @@ Lock, wait behind #220, as recommended. Given in the conversation: "go with your
 **Answer:**
 Sequence after #220, as recommended. Given in the conversation: "go with your picks".
 
+### Q8 — What makes a triage run "open", so `run-file` resumes it? (send-back from qc.md round 1, F1)
+
+**Why it matters:** `run-file triage` prints `resume` only while some `### Q` block has an empty `**Answer:**` (`run_is_open`, `scripts/intake.sh`). The normal flow is that step 4 raises the questions and ends the turn, the engineer fills in every answer, and triage is run again to act on them at step 5. Every answer is then filled, so `run-file` prints `new …<login>.2.md`, step 0 starts a second run, and the answers are ignored. Nothing has reached the ledger yet (step 6 writes it), so the same items are raised again. A run is finished when step 6 has written its `## Outcome`; a run that "finds nothing new" writes only its `## Log` line and has no `### Q` block.
+
+- *Open means a `### Q` block and no written `## Outcome`*: a run file is open while it holds at least one `### Q` heading and its `## Outcome` is still the `_Pending_` placeholder (or absent). An answered but unprocessed run resumes at step 5; a finished run (outcome written) and a question-free run never do. Recommended: it is the dossier's own definition of unfinished, and it needs no new marker.
+- *Unanswered question only (as built)*: keep the rule and make step 0 say the engineer must name the run to resume it once answered. A script then cannot find the caller's own run unaided, which is what step 0 asked it to do.
+- *A marker line*: step 6 appends `Done: <date>` and `run-file` treats a file without it as open. A second convention for what `## Outcome` already says.
+
+Under the recommendation `run-file cleanup` prints `new` every time, since a cleanup run file holds no questions; the `resume` branch in `skills/cleanup/SKILL.md` step 0 and the words "which resumes the caller's own open run" for cleanup in `docs/skills.md` then go.
+
+**Options:** open = a `### Q` and no written `## Outcome` (recommended) · unanswered question only · a marker line.
+
+**Answer:**
+
+### Q9 — Does `run-file` resume only today's run, or the caller's newest open run of any day? (send-back from qc.md round 1, F2)
+
+**Why it matters:** `run_file` considers only files dated today (`is_run_file_of "$name" "$who" "$today"`), so a run asked on the 28th and answered on the 29th is orphaned and a new `2026-11-29.<login>.md` starts. The old step 0 resumed any run with an open question, whatever its date, and answering overnight is the usual case for questions asked in a file. The counter rule (`.2`, `.3`) is per day and is not in question.
+
+- *Any day*: resume the caller's newest open run (by date, then counter); the next free name for a new run is still counted over today's files. The resumed file keeps its date. Recommended: it is the old behaviour, now limited to the caller's own files.
+- *Today only (as built)*: a run left open overnight is abandoned and the next day starts again; the skill and `docs/dossier.md` say so.
+
+**Options:** any day (recommended) · today only.
+
+**Answer:**
+
+### Q10 — What does `intake.sh` do with a login it cannot name a file after? (send-back from qc.md round 1, F4)
+
+**Why it matters:** file names assume a login holds only letters, digits and hyphens, so the first dot ends the date and the next ends the login. `codeo_whoami` returns what `gh api user` gives, which satisfies that, but in a hosted web session it may return the unverified `$CODEO_GITHUB_LOGIN`, any string. With `Bob.Smith` `run-file` names `2026-11-29.Bob.Smith.md`, which `is_run_file_of` never recognises as his: it is never committed or resumed. A login with `/` would put a path separator in the name.
+
+- *Refuse*: `me()` dies with one `codeo:` line when the login is not `^[A-Za-z0-9-]+$`, before any name is built. Recommended: a login that is not a GitHub login is a misconfigured web session, and the line says which variable to fix.
+- *Normalise*: replace other characters with `-`. Two logins could then map to one name, which is the collision this issue removes.
+- *Leave*: document that the unverified login must be a valid GitHub login.
+
+**Options:** refuse (recommended) · normalise · leave.
+
+**Answer:**
+
+### Q11 — Which of the review's small findings are fixed in this round? (send-back from qc.md round 1, F3, F5, F6)
+
+**Why it matters:** these are non-blocking and `/codeo:triage` could collect them instead, but they touch the files this round already edits, and each is a few lines with a test.
+
+- *F3*: a hand-made counter `2026-11-29.alice.08.md` is read by bash as octal and `run-file` aborts; read the counter in base 10.
+- *F5*: `new-v1.2-fix` (an old draft whose slug has a dot) reads as owned by `2-fix` and is refused. The slug was never validated before, so a dot is rare; the fix would be to document it as a limit, since no rule can tell `2-fix` the login from `2-fix` the slug tail.
+- *F6*: `skills/triage/SKILL.md` lines 84 and 199 still call a draft `new-<slug>/`; `docs/dossier.md:129` says "still accepted"; `docs/dossier.md:73-74` says the refusal names "the directory in the way", but for an untracked source it names the source.
+
+**Options:** fix F3 and F6 in this round, document F5 as a limit (recommended) · fix all three, F5 by refusing a dotted slug at `draft-dir` and leaving old dotted drafts to the engineer · leave all three to `/codeo:triage`.
+
+**Answer:**
+
 ## Notes
 
 Calls made without a question; say so in any answer if one is wrong.
@@ -158,3 +207,4 @@ sequenced:  locked — skill:close behind #220 (Q6); after #220 — both change 
 - 2026-11-29 — plan approved, footprint committed, overlap with #220 raised as Q7 · cost: unavailable until the hand-off
 - 2026-11-29 — Q7 answered; took skill:triage, skill:cleanup, skill:issue; waiting for skill:close behind #220 · cost: unavailable until the hand-off
 - 2026-11-29 — planned: docs/plans/2026-11-29-intake-collisions-198.md; took skill:close after #220 released it · cost: 250m · fable-5-2 108k in + 881k cached / 12k out · sonnet-5-5 276k in + 3.5M cached / 25k out
+- 2026-11-29 — round 2 (send-back from qc.md round 1): Q8-Q11 raised · cost: 1m · sonnet-5-5 22k in + 436k cached / 1k out
