@@ -261,3 +261,8 @@
 | `issue:226` | Close the #207 and #217 QC leftovers; filed this run, board Status Backlog | backlog | 2026-11-28 |
 | `qc:223:F2-F27` | #223 `/codeo:meta` and host-capture leftovers (F18/F20 untrue lines, F2-F27 unusual-host facts, doc and test gaps, unrun real-Mac check) | filed #227 | 2026-11-28 |
 | `issue:227` | Close the #223 QC leftovers; board Status Backlog → Ready on the engineer's say-so; init waits for #224 | ready | 2026-11-28 |
+| `qc:193:F1-F5` | #193 README `:173`/`:562`/`:27` wording, `hits.awk` coverage, changelog completeness | filed #232 | 2026-11-29 |
+| `qc:224:F6-F9` | #224 `.devcontainer/README.md:106` "every command", `jq` symptom, two wording slips | filed #232 | 2026-11-29 |
+| `qc:227:F2-F5` | #227 WSL2 mirrored caveat, `meta.sh` advice path, uid-0 and `sbx version` `*` test gaps, deferred minors | filed #232 | 2026-11-29 |
+| `branch:release/v1.0.12` | Merged via #228, still on origin | dismissed — engineer deletes it by hand | 2026-11-29 |
+| `issue:232` | Close the #193, #224 and #227 QC leftovers; filed this run, board Status Backlog | backlog | 2026-11-29 |
