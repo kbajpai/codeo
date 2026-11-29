@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` round 1 (criterion 1 failed at run 19 of 20 on `tests/home-guard.test.sh`). Q7-Q10 are open; the plan `docs/plans/2026-11-28-test-determinism-220.md` is committed and stays as written until they are answered. A second loop of 30 loaded full-suite runs, keeping the full output of any failure, passed 30 of 30, so the home-guard failure is not reproduced. `bash tests/run.sh` passes on this branch as it is (73 s, 18 CPUs, git 2.53.0).
+Round 2, after a send-back from `/codeo:qc` round 1 (criterion 1 failed at run 19 of 20 on `tests/home-guard.test.sh`). Q7-Q10 are answered (the engineer's picks); the plan `docs/plans/2026-11-28-test-determinism-220.md` is committed and stays as written until they are answered. A second loop of 30 loaded full-suite runs, keeping the full output of any failure, passed 30 of 30, so the home-guard failure is not reproduced. `bash tests/run.sh` passes on this branch as it is (73 s, 18 CPUs, git 2.53.0).
 
 What exploration found:
 
@@ -115,6 +115,7 @@ Proceed and coordinate. (engineer, in the conversation: "go with your picks", 20
 *Recommendation:* the first. It follows the method this issue already uses for `live.test.sh` and keeps the test's purpose (catching a blow-up) intact.
 
 **Answer:**
+Widen the bound and make the failure explain itself: 3 s to 15 s, a failing `timed` prints the elapsed seconds and the command's length, and the cause is recorded as most probable, not reproduced. (engineer, in the conversation: "Go with your picks", 2026-11-29; recorded here by the skill)
 
 ### Q8 — Other tests assert elapsed time with a thin margin. Audit them here, or leave them?
 
@@ -128,6 +129,7 @@ Proceed and coordinate. (engineer, in the conversation: "go with your picks", 20
 *Recommendation:* the first. The issue is "deterministic under CI load", the audit is a read plus a handful of one-line bounds, and the loop that decides acceptance runs all of them. Overlap: `tests/devcontainer.test.sh` was also changed by #227 (merged); no workflow in flight lists the other files.
 
 **Answer:**
+Audit and fix those with a thin margin; list the rest as left alone with the reason. (engineer, in the conversation: "Go with your picks", 2026-11-29; recorded here by the skill)
 
 ### Q9 — Should the suite-wide guard reuse `tests/fixtures/pipefail-safe/hits.awk`, which `main` now has?
 
@@ -141,6 +143,7 @@ Proceed and coordinate. (engineer, in the conversation: "go with your picks", 20
 *Recommendation:* the first: one definition, no false positives on quoted text, and the change is a few lines. The guard's regex and its known-misses comment go away.
 
 **Answer:**
+Reuse and extend `hits.awk` (an awk variable restricting it to quiet-grep statements); the guard drops its own awk. (engineer, in the conversation: "Go with your picks", 2026-11-29; recorded here by the skill)
 
 ### Q10 — Which of the other non-blocking QC findings (F2-F5) go into this round?
 
@@ -154,6 +157,7 @@ Proceed and coordinate. (engineer, in the conversation: "go with your picks", 20
 *Recommendation:* the first.
 
 **Answer:**
+Fold in F2 and F3; record F4 and F5 (F5 as a `## Notes` line for `/codeo:triage`). (engineer, in the conversation: "Go with your picks", 2026-11-29; recorded here by the skill)
 
 ## Notes
 
