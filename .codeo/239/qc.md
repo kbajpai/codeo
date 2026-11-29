@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written: **back to `/codeo:plan`**. The build, the full suite and the footprint checks are clean, but the stale-ref refusal (plan Task 4, dossier Q4) does not report the real cause on current git: the plan chose "keep the first line of git's stderr", and that line is cut off mid-sentence and names no ref (F1, blocking). Two non-blocking findings are worth fixing in the same plan round (F2, F3). Q1 (overlap with #240) is answered.
+Round 2 is written: **back to `/codeo:plan`**. The build, the full suite and the footprint checks are clean and round 1's blocking finding is fixed, but `docs/handoff.md:211-213` still describes the old `waits:` behaviour that this change replaced (G1, blocking), and seven non-blocking wording or coverage findings (G2-G8) are recorded. Q1 and Q2 (overlap with #240) are answered.
 
 ## Questions
 
@@ -24,6 +24,16 @@ At plan time, `plan.md` Q9 answered `glob:tests/*.test.sh` with *proceed and coo
 
 **Answer:**
 Proceed and coordinate (the engineer, in conversation: "go with your picks", taking the recommended option).
+
+### Q2 — #240 and this branch's new change to `tests/install.test.sh`: proceed alongside it?
+
+`overlap.sh 239` (exit 0, round 2) printed `240	tests/install.test.sh` for **#240** (branch `fix/240-close-medium-priority-qc-leftovers`, assignee `kbajpai`, step `qc` (working)). #240's branch does not change the file; its footprint's `tests/*.test.sh` glob covers it. This branch added `t_two_superpowers_entries_first_disabled_enables_the_first` there in plan round 2.
+
+**Why it matters:** *proceed and coordinate* lets round 2 continue now; *sequence after #240* stops it until #240 merges; *re-scope* sends F8's test back to `/codeo:plan`.
+**Options:** *proceed and coordinate* (recommended, as Q1) · *sequence after #240* · *re-scope*.
+
+**Answer:**
+Proceed and coordinate (the engineer, through the question tool, 2026-11-29).
 
 ## Notes
 
@@ -107,7 +117,73 @@ No issue was filed by this pass. The dropped `skills/close/SKILL.md` wording edi
 
 **Verdict: back to `/codeo:plan`.**
 
+
+### Round 2 — 2026-11-29
+
+Graded base: 704063a4586f7e493ca90cadfc21aa7fe5d8cb57
+
+Pass history: re-run from step 0 after the send-back; the overlap with #240 on `tests/install.test.sh` was raised as Q2 and answered (*proceed and coordinate*).
+
+**Commands run, with their output**
+
+- `lock.sh verify` → `lock: verified #239 as kbajpai`. Role check exit 0.
+- `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main` (exit 0). No `also changed on main:` lines and no `Behind:` line.
+- `overlap.sh 239` → `240	tests/install.test.sh` (raised as Q2, answered), then no output once answered; `overlap.sh --outside 239` → no output, exit 0.
+- `scope.sh origin/main HEAD` → `suite.shell=true`.
+- Build: the `shell` suite's `build` is `true`; exit 0.
+- Suite `shell`: `bash tests/run.sh` → `all cases passed`, `exit=0`.
+- `bash scripts/containers.sh --check` → only `containers: ok …` lines.
+- `bash tests/lock-verify.test.sh`, `tests/sandbox.test.sh`, `tests/install.test.sh`, `tests/changelog.test.sh`, `tests/readme.test.sh`, `tests/pipefail-safe.test.sh` → each `all cases passed`.
+- `git diff --stat 704063a..HEAD -- CHANGELOG.md skills` → empty (released changelog and skills untouched).
+- Independent code review (opus, `QC review:`), given the acceptance criteria and the diff only; it reproduced the stale-ref conflicts on git 2.53.0 in scratch repositories. Assessment: *With fixes*; classified below.
+
+**Acceptance criteria** (one row per `- [ ]` in `init.md`)
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Each requirement above is fixed, or the pull request names it as dismissed with a reason | not met — #204's requirement leaves `docs/handoff.md` describing the old `waits:` behaviour (G1); every other requirement is fixed or carries a ledger disposition in the plan | `docs/handoff.md:211-213` against `scripts/inflight.sh:261-268` |
+| `session-start.sh` and `installed_entry` agree on two `superpowers@*` entries, or the comment states the difference; a test pins it | met | `.claude/hooks/session-start.sh:2-6`; `tests/session-start-hook.test.sh`; `tests/install.test.sh` `t_two_superpowers_entries_first_disabled_enables_the_first` |
+| `docs/release-checklist.md` step 6 names every release-version stub and example, none in a contradicting group | met (the `v1.0.5` placement is clumsy: G7) | `docs/release-checklist.md` step 6 against `tests/install.test.sh` |
+| `docs/home-checkout.md` says the `codeo` command, not `install.sh`, needs `flock` | met | `docs/home-checkout.md:22` |
+| `open_on_macos_without_code_is_one_line` runs on a host with `code` on a standard path; `a_failing_uname_is_not_macos` asserts the exit code | met | `tests/sandbox.test.sh` |
+| `bash tests/run.sh` ends `all cases passed` | met | `all cases passed`, exit 0, this pass |
+| `inflight.sh` and its header name the archive-to-`pr create` window, and a test covers it | met | `scripts/inflight.sh` header and `waits_of`; `tests/inflight.test.sh` (cases 36, 91, 92) |
+| `cleanup.sh` refuses `{issue-number}` and `{a.b}`, accepts `{a,b}` and `{{.Names}}`; the dossier and intake comment state the real reason; the removal-record delete is documented | met (the delete procedure has an unmentioned window: G3) | `scripts/cleanup.sh`; `tests/cleanup.test.sh`; `docs/dossier.md`, `scripts/intake.sh`, `docs/skills.md:264` |
+| A stale `refs/codeo/verify/*` ref produces its own message, not "cannot reach origin" | met | `scripts/lock.sh` `verify_conflict` and `check_owner`; `tests/lock-verify.test.sh` conflict cases on real git (reviewer reproduced both directions) |
+| The #195 test and doc gaps listed above are covered or recorded as accepted | met | `tests/lock.test.sh`, `tests/live-signal.test.sh`, `tests/lock-verify.test.sh`, `docs/handoff.md` flowchart and could-not-check list |
+| The README, changelog and header text for #181 match `session-title.sh`, and `seq_file` no longer needs git 2.31 | met | `.devcontainer/scripts/session-title.sh`; `.devcontainer/README.md`; `changelog.d/239.md`; `tests/devcontainer.test.sh` |
+| Every #213 README and changelog item corrected under `## Unreleased`, and `readme.test.sh` passes | met — corrections live in `changelog.d/239.md` (no `## Unreleased` heading exists; the fragment is what the next release assembles); its header is now `Safe to bump mid-workflow: yes` | `changelog.d/239.md`; `tests/readme.test.sh` `all cases passed` |
+| `bash tests/run.sh` passes | met | as above |
+| `README.md:173`, `:562`, `:27`, `:542-544`, `.devcontainer/README.md:106` and the WSL2 sentence match what the code prints | met — `fact_lan` still records the unconditional WSL2 label, accepted for the pull request | `README.md` against `scripts/doctor.sh`, `.devcontainer/codeo`, `skills/close/SKILL.md` (reviewer re-read each) |
+| Each finding listed above is fixed or recorded as accepted in the pull request description | not yet checkable — the pull request does not exist | — |
+| `/codeo:meta`'s no-record container advice says where to run `devcontainer-start.sh`; a test covers it | met | `scripts/meta.sh:31`; `tests/meta.test.sh` |
+| `hits.awk`'s header states what it cannot detect | met | `tests/fixtures/pipefail-safe/hits.awk:9-11` |
+| `bash tests/readme.test.sh` and `bash tests/run.sh` pass | met | both `all cases passed` |
+| Every finding above is fixed or recorded as accepted in the pull request description | not yet checkable — the pull request does not exist | — |
+
+**Documentation check.** Every page the diff rewrote was read against the code (README.md, `.devcontainer/README.md`, `.sbx/README.md`, `docs/*.md`, `changelog.d/239.md`); the reviewer re-read the doctor, guard, `jq`, `--force`, session-title and #195 sentences against the code and found them true. Not true or not clear: `docs/handoff.md:211-213` (G1), `docs/skills.md:264` (G3), `.sbx/README.md:48-53` (G4), `docs/dev-environment-sbx-evaluation.md:554` (G6), `docs/release-checklist.md:84-89` (G7), `changelog.d/239.md:11` (G8). The plan names no wiki module or diagram tool; the changed `verify` flowchart matches `scripts/lock.sh`.
+
+**Round 1's findings, recapped:** F1 (blocking in round 1) — fixed by ca91eb1; F2 — fixed by 92dc2d4; F5 — fixed by b4aab19 and 5d57796; F7 — fixed by 2213c74; F8 — fixed by 357ac0e; F9 — fixed by ca91eb1; F3, F4 and F6 are accepted for the pull request.
+
+**Findings** (round 2; `G` numbers)
+
+- **G1 — blocking — `/codeo:plan`'s.** `docs/handoff.md:211-213` still says `waits:` shows `review — dossier archived` once `close` has archived the dossier, and "the line does not look for a pull request: in the window between `close`'s archive push and `pr create` none is open, and the workflow waits for `/codeo:close` to open it, not for review". The code now does the opposite in that window: `scripts/inflight.sh:261-268` prints `/codeo:close` until `done/<N>/close.md` has a `— pull request opened` round with a `#<number> <url>` line, and `review — dossier archived` only after it; the read is from the branch, no GitHub lookup. The page documents the line this change altered, and the plan named no documentation task for the `waits:` change, so it is the plan's. (`skills/triage/SKILL.md:340` describes the same line, but only as the archived state, which is still true; skills are frozen on this branch.)
+- **G2 — non-blocking — `/codeo:plan`'s.** `scripts/lock.sh:98` (`verify_conflict`): `for-each-ref --count=1` names one ref below `<ref>/`. With two (`feat2/y`, `feat2/z` blocking `feat2`) the message names one, and after it is removed the next run names the other. The plan specified naming the first ref found; listing every ref, or naming the parent with the one-line `git for-each-ref … | git update-ref --stdin` suggestion, would clear it in one step.
+- **G3 — non-blocking — `/codeo:plan`'s.** `docs/skills.md:264`: step 1 has every other engineer delete their local copy of a removal record before the branch-side `--drop`, but `/codeo:cleanup` step 0 runs `intake.sh restore cleanup`, which writes any file the branch has and the clone lacks, so an engineer who runs it in that window gets the record back. Dropping on the branch first and then having each clone delete its copy before its next commit avoids it.
+- **G4 — non-blocking — `/codeo:plan`'s.** `.sbx/README.md:48-53` says the `## On every host` bullets "hold on Linux, macOS and WSL2 alike", but on WSL2 the program is `sbx.exe`, and the "could not pre-trust the host key" warning was observed only on the macOS trial; Linux was never tried.
+- **G5 — non-blocking — accepted (round 1's F4).** `tests/live-signal.test.sh:333-334`: `assert_eq "exit" 0 "$rc"` reads a stale `rc` because `run_settings` runs in a subshell; the file's existing pattern, accepted for the pull request.
+- **G6 — non-blocking — `/codeo:plan`'s.** `docs/dev-environment-sbx-evaluation.md:554`: the new sentence says "the later `codeo rm 176 --sandbox` is inferred from the `removed` row", but the only `removed` row shown belongs to the first `rm` (lines 545-549); the sentence should say which `rm` is inferred and from what.
+- **G7 — non-blocking — `/codeo:plan`'s.** `docs/release-checklist.md:84-89`: `v1.0.5` (an older release asked for) fits none of the three kinds the "do not move" lead-in names and is kept there by a parenthetical.
+- **G8 — non-blocking — `/codeo:implement`'s.** `changelog.d/239.md:11` says the docs "disagreed with what the scripts print"; `docs/release-checklist.md` disagreed with the test, not a script.
+
+Edge cases the reviewer set aside as beyond the issue: a corrupt loose ref under `refs/codeo/verify` that `show-ref --verify` rejects falls through to git's own message; `inflight.sh` accepts only `http(s)://` in the `#<N> <url>` line, which `close` always writes; the stale-ref wording is used even when a fetch failed for another reason while a stale ref also exists, which `ls-remote` having reached origin makes unlikely.
+
+No issue was filed by this pass.
+
+**Verdict: back to `/codeo:plan`.**
+
 ## Log
 
 - 2026-11-29 — round 1 stopped at step 2: Q1 raised (overlap with #240's test files) · cost: 0m · opus-5-5 358k in + 406k cached / 960 out
 - 2026-11-29 — round 1 graded: back to /codeo:plan (F1 blocking) · cost: 12m · opus-5-5 529k in + 8.2M cached / 33k out · sonnet-5-5 397k in + 4.5M cached / 10k out
+- 2026-11-29 — round 2 graded: back to /codeo:plan (G1 blocking: docs/handoff.md still describes the old waits: line); Q2 raised and answered · cost: 11m · opus-5-5 725k in + 13.9M cached / 43k out · sonnet-5-5 542k in + 1.7M cached / 1k out
