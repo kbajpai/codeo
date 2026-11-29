@@ -35,7 +35,21 @@ Static proof now, the run's annotations read at close. (Engineer, with the quest
 - Kept as today without a question: the pin stays a floating major tag (`@v7`, as `@v4` was). Pinning a commit SHA is a different policy and outside "bump only" (`issue.md` Q2).
 - `/codeo:plan`'s `plan-shape`, `proof-of-done` and `wiki-rules` overlay points are not defined in this project (exit 3), so the generic shape and the default proof apply.
 
-- 2026-11-29 — approved by the engineer; the plan is written to `docs/plans/2026-11-29-checkout-node24-246.md`, unstaged.
+## Outcome
+
+**Plan file:** `docs/plans/2026-11-29-checkout-node24-246.md` (approved by the engineer 2026-11-29; left unstaged for them to commit).
+**Shape:** a plan under `docs/plans/`, two checkbox tasks, each with its own proof command; no separate reference doc, the one decision is in the plan's *Decision* table.
+
+**Decisions.**
+- Both `actions/checkout` pins in `.github/workflows/ci.yml` (lines 21 and 30) move to `@v7` (Q1). `v5`, `v6` and `v7` all declare `using: node24`; v7 is the latest major, and `ci.yml` uses none of the triggers or post-checkout git that v6/v7 change.
+- Acceptance criterion 1 is evidenced in two parts (Q2): statically now (the pin plus the tag's `action.yml`), and by reading the pull request run's annotation counts at `/codeo:close` (the plan's *Evidence at close*, not an implement task).
+- Task 1 is the two-line pin change; Task 2 is `changelog.d/246.md` plus the whole suite.
+
+**Options rejected.** `@v6` and `@v5` (older, no gain); a commit SHA pin (new policy, outside "bump only"); a `workflow_dispatch` trigger (widens the issue, and still not a run on a pull request); a guard test against Node 20 pins (out of scope in the issue).
+
+**Documentation the plan changes.** None under `docs/` or the README: no page names the checkout version. The one new file is `changelog.d/246.md`. No wiki module.
+
+**Intake questions resolved.** None; `init.md` left none open.
 
 ### Footprint
 
@@ -46,8 +60,6 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
+
+- 2026-11-29 — Q1-Q2 raised and answered; planned: docs/plans/2026-11-29-checkout-node24-246.md · cost: 7m · fable-5-2 86k in + 923k cached / 14k out · sonnet-5-5 88k in + 346k cached / 5k out
