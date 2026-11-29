@@ -37,7 +37,10 @@ if [[ ${1:-} == checkout ]]; then
 fi
 # $GIT_STUB_FAIL is a glob over the arguments, deliberately unquoted: a case sets it to make one
 # git subcommand fail while everything else still reaches the real git.
-if [[ -n ${GIT_STUB_FAIL:-} && "$*" == $GIT_STUB_FAIL ]]; then exit 1; fi
+if [[ -n ${GIT_STUB_FAIL:-} && "$*" == $GIT_STUB_FAIL ]]; then
+    if [[ -n ${GIT_STUB_STDERR:-} ]]; then printf '%s\n' "$GIT_STUB_STDERR" >&2; fi
+    exit 1
+fi
 if [[ ${1:-} == fetch && -n ${GIT_FETCH_LOG:-} ]]; then printf "%s\n" "$*" >> "$GIT_FETCH_LOG"; fi
 if [[ ${1:-} == fetch && -n ${GIT_STUB_AFTER_FETCH:-} ]]; then
     "$REAL_GIT" "$@" || exit $?
@@ -316,25 +319,49 @@ setup alice; write_lock alice
 git -C "$repo" update-ref refs/codeo/verify/feat/x HEAD
 GIT_STUB_FAIL='fetch -q*' run_verify
 assert_eq "exit" 1 "$rc"
-assert_contains "msg" "could not check" "$err"
+assert_contains "msg" "could not check who owns #38: cannot reach origin" "$err"
 
-case_desc="a stale ref that is a parent of the new one reports the conflict"
+case_desc="a stale parent ref is named with the command that removes it"
 setup alice; write_lock alice
 git -C "$repo" update-ref refs/codeo/verify/feat HEAD
 run_verify
 assert_eq "exit" 1 "$rc"
-assert_contains "msg" "could not check who owns #38: could not update refs/codeo/verify/feat/x" "$err"
+assert_contains "msg" "codeo: could not check who owns #38: the stale private ref refs/codeo/verify/feat is in the way of refs/codeo/verify/feat/x: remove it with git update-ref -d refs/codeo/verify/feat" "$err"
 assert_not_contains "not unreachable" "cannot reach origin" "$err"
+assert_not_contains "not truncated" "try running" "$err"
 
-case_desc="a stale ref that is a child of the new one reports the conflict"
+case_desc="the removal the message names clears the refusal"
+git -C "$repo" update-ref -d refs/codeo/verify/feat
+run_verify
+assert_eq "exit" 0 "$rc"
+
+case_desc="a stale child ref is named"
 setup alice
 git -C "$origin" branch -q -m feat/x feat
 git -C "$repo" update-ref refs/codeo/verify/feat/x HEAD
 printf 'issue:   38\nbranch:  feat\nstarted: 2026-11-27\nhost:    local\nuser:    alice\n' > "$repo/.codeo/active"
 run_verify
 assert_eq "exit" 1 "$rc"
-assert_contains "msg" "could not check who owns #38: could not update refs/codeo/verify/feat" "$err"
+assert_contains "msg" "codeo: could not check who owns #38: the stale private ref refs/codeo/verify/feat/x is in the way of refs/codeo/verify/feat: remove it with git update-ref -d refs/codeo/verify/feat/x" "$err"
 assert_not_contains "not unreachable" "cannot reach origin" "$err"
+assert_not_contains "not truncated" "try running" "$err"
+
+case_desc="a deeper branch names its nearest stale prefix"
+setup alice
+git -C "$origin" branch -q -m feat/x feat/a/b
+git -C "$repo" update-ref refs/codeo/verify/feat/a HEAD
+printf 'issue:   38\nbranch:  feat/a/b\nstarted: 2026-11-27\nhost:    local\nuser:    alice\n' > "$repo/.codeo/active"
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "the stale private ref refs/codeo/verify/feat/a is in the way of refs/codeo/verify/feat/a/b: remove it with git update-ref -d refs/codeo/verify/feat/a" "$err"
+
+case_desc="another fetch error does not blame a ref"
+setup alice; write_lock alice
+git -C "$repo" update-ref refs/codeo/verify/other HEAD
+GIT_STUB_FAIL='fetch -q*' GIT_STUB_STDERR=$'fatal: boom\n  second line  ' run_verify
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "codeo: could not check who owns #38: the fetch of origin's feat/x failed: fatal: boom second line" "$err"
+assert_not_contains "no blame" "stale private ref" "$err"
 
 case_desc="origin unreachable"
 setup alice; write_lock alice
