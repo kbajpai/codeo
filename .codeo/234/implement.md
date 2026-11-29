@@ -8,11 +8,7 @@
 
 ## Where this stands
 
-Round 1, paused at Task 7 of `docs/plans/2026-11-29-release-v1-0-13.md`: **the release PR is open and waiting for your merge: https://github.com/kbajpai/codeo/pull/241** (`release/v1.0.13`, 17 files, `bash tests/run.sh` ends `all cases passed` on the branch; CI `tests` and `qc-verdict` were pending when this was written).
-
-Tasks 1-6 are done, in the worktree `../codeo-234-release`: `cde7acd` (versions), `c4f7dcf` (`tests/quickstart.test.sh` reads `tools/changelog.sh cat`), `70b518c` and `8604ca2` (README: how `codeo update` ends, help and the man page, the `archive:` refusals, the per-login run files), and the `release: v1.0.13` commit (changelog assembled, dated 2026-11-29, the day the PR opened in UTC).
-
-Next: you merge PR #241 (the agent never merges). Then re-invoke `/codeo:implement`: Task 7 step 2 records the merge SHA, Task 8 runs the clean-clone test, Task 9 gives you the three tag commands, Task 10 publishes the Release, Task 11 pins this branch.
+Round 1, paused at Task 9 of `docs/plans/2026-11-29-release-v1-0-13.md`: **the release PR #241 is merged as `63de7343fc5e250a053b4cab919bb5d4c689920a` (2026-11-29T15:10:47Z; it opened 15:04Z the same UTC day, so the changelog date stands). Task 8 passed: a clean clone at that SHA reports version `1.0.13` and `bash tests/run.sh` ends `all cases passed`.** Waiting for you to tag and push `v1.0.13` (Task 9); then I publish the Release (Task 10) and pin this branch (Task 11).
 
 ## Questions
 
