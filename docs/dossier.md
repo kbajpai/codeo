@@ -139,7 +139,9 @@ preflight.
   present, because a present file may hold answers that have not been committed yet.
 - **Several engineers push here at once.** A push that loses the race is rebuilt on origin's new
   tip and retried, which is safe because `commit` only adds and updates files and deletes only what
-  `--drop` names, so a retry cannot delete a file another writer added.
+  `--drop` names, so a retry cannot delete a file another writer added; it does take this clone's
+  copy of each file it commits, so a file two writers both changed ends as the retrying writer's, which
+  is why each file has one writer.
   The one shared file, `triage/ledger.md`, is merged rather than overwritten: rows are unioned by
   fingerprint; a decision starting `deferred` or `fix named` is weak and never replaces any other
   decision, a firm row replaces a weak one, and within a tier the later date wins and a tie keeps

@@ -47,10 +47,10 @@ Run the commands from the directory that holds the downloaded file. The clone `c
 
 ## On every host
 
-These hold on Linux, macOS and WSL2 alike:
+These hold on macOS, and on Linux and WSL2 as far as they were tried (on WSL2 the program is `sbx.exe`, so the `sbx` commands below run as `sbx.exe`):
 
 - `sbx secret set github --command 'gh auth token'` resolves `gh`'s token and saves it as a global secret.
-- A host with no global `user.name` and `user.email` gets the start script's git identity `TODO` in the sandbox: set them with `git config --global user.name 'Your Name'` and `git config --global user.email you@example.com`.
+- A host with no global `user.name` and `user.email`, and no `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` in the environment, gets the start script's git identity `TODO` in the sandbox: set them with `git config --global user.name 'Your Name'` and `git config --global user.email you@example.com`.
 
 ## On macOS
 
