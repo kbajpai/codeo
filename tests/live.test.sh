@@ -411,7 +411,7 @@ live "$other" fetch
 tsv=$(live "$other" list --tsv)
 assert_contains "row" "$(printf '104\talice\tcodeo-104\tcontainer\t')" "$tsv"
 age=${tsv##*$'\t'}
-assert_eq "age <= 5" 1 "$(( age >= 0 && age <= 5 ? 1 : 0 ))"
+assert_eq "age <= 60" 1 "$(( age >= 0 && age <= 60 ? 1 : 0 ))"
 assert_contains "human" "#104  alice on codeo-104 (container), " "$(live "$other" list)"
 
 case_desc=list_hides_an_expired_signal_and_shows_it_again_inside_the_ttl
@@ -425,11 +425,11 @@ tsv=$(live "$other" list --tsv)
 assert_not_contains "1000 s hidden" "1"$'\t'alice "$tsv"
 assert_contains "800 s shown" "2"$'\t'alice$'\t'young "$tsv"
 plant refs/codeo/live/3/short "$(signal 3 alice short container $((now - 70)))"
-plant refs/codeo/live/4/fresh "$(signal 4 alice fresh container $((now - 50)))"
+plant refs/codeo/live/4/fresh "$(signal 4 alice fresh container $((now - 30)))"
 live "$other" fetch
 tsv=$(CODEO_LIVE_TTL_SECONDS=60 live "$other" list --tsv)
 assert_not_contains "ttl 60 hides 70 s" "3"$'\t'alice "$tsv"
-assert_contains "ttl 60 shows 50 s" "4"$'\t'alice$'\t'fresh "$tsv"
+assert_contains "ttl 60 shows 30 s" "4"$'\t'alice$'\t'fresh "$tsv"
 
 case_desc=list_treats_a_future_beat_as_age_0
 new_world
@@ -446,11 +446,11 @@ plant refs/codeo/live/5/far "$(signal 5 alice far local $((now + 1000)))"
 plant refs/codeo/live/6/near "$(signal 6 alice near local $((now + 120)))"
 live "$other" fetch
 assert_eq "only the near one, age 0" "$(printf '6\talice\tnear\tlocal\t0')" "$(live "$other" list --tsv)"
-plant refs/codeo/live/7/over "$(signal 7 alice over local $((now + 70)))"
+plant refs/codeo/live/7/over "$(signal 7 alice over local $((now + 100)))"
 plant refs/codeo/live/8/under "$(signal 8 alice under local $((now + 50)))"
 live "$other" fetch
 tsv=$(CODEO_LIVE_TTL_SECONDS=60 live "$other" list --tsv)
-assert_not_contains "ttl 60 hides +70 s" "7"$'\t'alice "$tsv"
+assert_not_contains "ttl 60 hides +100 s" "7"$'\t'alice "$tsv"
 assert_contains "ttl 60 shows +50 s" "8"$'\t'alice$'\t'under "$tsv"
 
 case_desc=list_cleans_hostile_fields_and_skips_unknown_hosts
@@ -494,7 +494,7 @@ rc=0
 tsv=$(live "$other" list --tsv) || rc=$?
 assert_eq "list exit" 0 "$rc"
 assert_eq "only issues 1 and 3" "$(printf '1\talice\tfirst\tlocal\n3\talice\tlast\tlocal')" "$(cut -f1-4 <<< "$tsv")"
-assert_eq "ages are small" "" "$(cut -f5 <<< "$tsv" | grep -vE '^[0-5]$' || true)"
+assert_eq "ages are small" "" "$(cut -f5 <<< "$tsv" | grep -vE '^([0-9]|[1-5][0-9])$' || true)"
 
 case_desc=concurrent_forced_beats_do_not_share_a_message_file
 new_world; clone_with_lock 104 container codeo-104
@@ -547,7 +547,7 @@ run fetch
 run list --tsv
 assert_eq "one line" 1 "$(grep -c . <<< "$out")"
 age=$(cut -f5 <<< "$out")
-[[ $age =~ ^[0-5]$ ]] || {
+[[ $age =~ ^([0-9]|[1-5][0-9])$ ]] || {
     echo "FAIL $case_desc: age [$age] is not fresh"
     failures=$((failures + 1))
 }

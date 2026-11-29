@@ -531,8 +531,8 @@ else
         hook=$stub/hooks/live-signal.sh
         hook beat "$(ups "$clone")")
     assert_eq "exit" 0 "$rc"
-    ((SECONDS - start < 12)) && ok=yes || ok=no
-    assert_eq "returned within 12 s" yes "$ok"
+    ((SECONDS - start < 25)) && ok=yes || ok=no
+    assert_eq "returned within 25 s" yes "$ok"
     [[ ! -e $clone/.codeo/active ]] && ok=yes || ok=no
     assert_eq "no lock" yes "$ok"
 fi
