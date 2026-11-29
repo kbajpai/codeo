@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.13), because the issue's line numbers are stale. All eight questions are answered (recommended options, in conversation). The plan is drafted at `.codeo/239/plan-draft.md` and awaits approval.
+Exploration is done. Every finding was re-read against `main` at 267f294 (v1.0.13), because the issue's line numbers are stale. Q1-Q9 are answered (recommended options, in conversation), the plan is approved and saved at `docs/plans/2026-11-29-close-low-qc-leftovers-239.md` (unstaged), the overlaps with #240 are settled (proceed and coordinate), and the outcome is written. Next: `/codeo:implement`.
 
 **What exploration found, before the questions.**
 
