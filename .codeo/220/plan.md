@@ -161,6 +161,17 @@ Fold in F2 and F3; record F4 and F5 (F5 as a `## Notes` line for `/codeo:triage`
 
 ## Notes
 
+- 2026-11-29 — later work: give `tests/live.test.sh`, `tests/sync-main.test.sh` and `tests/devcontainer.test.sh` the git-config isolation `tests/sandbox.test.sh` has (qc.md round 1, F5); for `/codeo:triage`.
+
+### Footprint
+
+```
+files:      tests/pipefail-safe.test.sh, tests/fixtures/pipefail-safe/hits.awk, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/close-skill.test.sh, tests/role-guard.test.sh, tests/init-skill.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/install.test.sh, tests/sync-main.test.sh, tests/live.test.sh, tests/live-signal.test.sh, tests/home-guard.test.sh, tests/sandbox.test.sh, CONTRIBUTING.md, changelog.d/220.md, docs/plans/2026-11-28-test-determinism-220.md
+wiki:       none
+exclusive:  skill:close, skill:init
+sequenced:  beside #227 — tests/cmd-mode.test.sh, tests/devcontainer.test.sh (Q5); beside #193 — tests/install.test.sh (Q6)
+```
+
 
 ## Outcome
 
@@ -180,14 +191,6 @@ Fold in F2 and F3; record F4 and F5 (F5 as a `## Notes` line for `/codeo:triage`
 
 **Intake questions resolved:** none; init left none open.
 
-### Footprint
-
-```
-files:      tests/pipefail-safe.test.sh, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/close-skill.test.sh, tests/role-guard.test.sh, tests/init-skill.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/install.test.sh, tests/sync-main.test.sh, tests/live.test.sh, tests/sandbox.test.sh, CONTRIBUTING.md, changelog.d/220.md, docs/plans/2026-11-28-test-determinism-220.md
-wiki:       none
-exclusive:  skill:close, skill:init
-sequenced:  beside #227 — tests/cmd-mode.test.sh, tests/devcontainer.test.sh (Q5); beside #193 — tests/install.test.sh (Q6)
-```
 
 ## Log
 
