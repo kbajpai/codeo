@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 finished, answering qc.md round 2: F1-F5 are fixed (docs and one test group), the build and `bash tests/run.sh` pass. Ready for `/codeo:qc`.
+Round 4 finished, answering qc.md round 3: F1-F5, F7 and F8 are fixed and reviewed (one fix corrected after review), the build and `bash tests/run.sh` pass. Ready for `/codeo:qc`.
 
 ## Questions
 
@@ -81,8 +81,22 @@ Every finding was checked against the code first; F1-F5 held and were fixed in o
 
 **Build and checks:** the `shell` build (`true`) exited 0; `bash tests/run.sh` ends `all cases passed`; `bash scripts/containers.sh --check` prints only `ok` lines; `overlap.sh --outside 240` prints nothing.
 
+### Round 4
+
+2026-11-29
+(send-back from qc.md round 3)
+
+Every finding was checked against the code first; F1-F5, F7 and F8 held and were fixed in `77913b1`, which a scoped review then showed to be wrong in one respect, corrected by `88728b2`. F6 and F9 are recorded by QC as no action.
+
+- **F1:** `reconcile_run` stops only a local run file that is still open beside a run origin finished (a stale open copy is refreshed from origin; any other open copy stops the verb with one `intake:` line and writes nothing). The first fix (`77913b1`) also stopped a locally finished copy that diverged from origin's finished run, but that blocked editing and recommitting a run this clone had already pushed, and its "merge" remedy could never succeed, so it was narrowed: a finished local copy is the engineer's deliberate edit and wins, as before. The message names remedies that work: delete the local file (the finished run stands and `run-file` starts a new one) or save the text under another run file name.
+- **F2:** `run-file` visits the names in (day, numeric counter) order and reconciles every name, so an older edited run finished on origin stops it whatever the open run beside it is; the test fails when `reconcile_run` is restricted to the chosen run (shown with a scratch mutation), and a test pins that `alice.10` outranks `alice.2`.
+- **F3-F5, F7, F8:** the give-up-a-run instruction (`skills/triage/SKILL.md`, `docs/dossier.md`) says to `restore triage` first when the run exists only on origin and to replace the `_Pending` line or write an `## Outcome`; `CONTRIBUTING.md` states the leading-`no` rule as the tool applies it (only the first punctuation run is dropped, a bare `no` stays `no`, an en dash is kept); `changelog.d/240.md` says "at most one" `jq` and `git rev-parse`; `README.md` and `docs/container-templates.md` say the home clone's folder must be renamed to `<newname>-home` and existing `<old>-N` containers keep the old name; `.devcontainer/README.md` says `--version` and `help` with extra words print `Try 'codeo --help'`.
+
+**Build and checks:** the `shell` build (`true`) exited 0; `bash tests/run.sh` ends `all cases passed`; `bash scripts/containers.sh --check` prints only `ok` lines; `overlap.sh --outside 240` prints nothing.
+
 ## Log
 
 - 2026-11-29 — implemented: 10 tasks, 15 commits c32367f..411b210 · cost: 80m · sonnet-5-5 1.3M in + 40.9M cached / 231k out
 - 2026-11-29 — round 2 after qc.md round 1: F1-F9 and F11 fixed, F10 accepted; 2 commits 3ccc684, aab7f60 · cost: 9m · sonnet-5-5 499k in + 6.4M cached / 29k out
 - 2026-11-29 — round 3 after qc.md round 2: F1-F5 fixed; 1 commit 10ef1b9 · cost: 3m · sonnet-5-5 82k in + 4.1M cached / 10k out
+- 2026-11-29 — round 4 after qc.md round 3: F1-F5 F7 F8 fixed; 2 commits 77913b1, 88728b2 · cost: 11m · sonnet-5-5 213k in + 9.3M cached / 46k out
