@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 (send-back from qc round 1), done. F1-F7 are fixed and Q1 is answered (A). The build passes, `bash tests/run.sh` ends `all cases passed`, `bash scripts/containers.sh --check` exits 0 and `bash tests/pipefail-safe.test.sh` passes at `d63807d`. Next step: `/codeo:qc`.
+Round 3 (send-back from qc round 2), done. F10 and F11 are fixed, with the F12 minors that hold. The build passes, `bash tests/run.sh` ended `all cases passed` and `bash scripts/containers.sh --check` exits 0 at `cdc6424`. Next step: `/codeo:qc`.
 
 ## Questions
 
@@ -85,7 +85,31 @@ A — proceed and coordinate. As recommended. Given in the conversation: "Go wit
 
 **Build result:** the `shell` suite's build is `true` and exits 0. Not graded here: the full suite was run to confirm the tree and ended `all cases passed`.
 
+### Round 3
+
+2026-11-29
+(send-back from qc.md round 2)
+
+**Sync:** `sync-main.sh` found the branch already containing `origin/main`; `overlap.sh 233` printed nothing (the #198 `README.md` overlap was answered at Q1, A).
+
+**Checked against the code before fixing:** F10 holds (simulated in a temporary `HOME` with a failing `curl` for `codeo.1`: with `chmod +x` last, `codeo` is `-rw-r--r--`) and F11 holds (an installed `codeo` that predates the page fetches five files and no page). The plan's Task 9 gives the install line in the order that fails; the round changes the order (deviation below).
+
+**Built** (`17572af..cdc6424`, one subagent on the configured model, then a scoped review: no Critical or Important issues, two minors left as they are):
+
+- F10: the install line runs `chmod +x ~/.local/bin/codeo` straight after the `codeo` download and before the page download, in `README.md`, `.devcontainer/README.md` (both copies) and `docs/quickstart.md`; `tests/readme.test.sh` (`adopting-install-line`) and `tests/quickstart.test.sh` pin the order and fail when `chmod` comes after the page download.
+- F11: `README.md` *Updating*, the `codeo update` paragraph of `.devcontainer/README.md` and `docs/quickstart.md` say that an installed `codeo` that predates the man page does not fetch it, so `codeo update` is run a second time.
+- F12 minors (1), (3), (4), (5), (8), (9), (10): the man page described as covering the same commands as the help; the quick start's Docker, repository and `MANPATH` wording; the indent in `codeo open --help` (both copies); the `kinds:` line described as printed after `add`, `mark` or a missing or unknown subcommand; `install.sh`'s "Every message line starts with `install: `".
+
+**Documentation pages changed:** `README.md`, `.devcontainer/README.md`, `docs/quickstart.md`; `install.sh` and the `codeo open` help text in both copies.
+
+**Deviation from the plan:** Task 9's install line is in the order `mkdir`, `curl codeo`, `chmod +x`, `curl codeo.1`; the plan has `chmod +x` last. Wrong → an adopter whose base branch has no `codeo.1` would be left with a non-executable `codeo`.
+
+**Not done, and why:** F12 (2), (6) and (7) (progress-line timing prose, the `Try` line's target, two exit-status list gaps: wording that does not change what a reader does); F8 and F9 from round 1. The scoped review's two minors: the `.devcontainer/README.md` install lines are not pinned by a test, and the historical `CHANGELOG.md:89` entry shows the old line.
+
+**Build result:** the `shell` suite's build is `true` and exits 0. Not graded here: the implementer's full run ended `all cases passed`, and `bash scripts/containers.sh --check` exits 0.
+
 ## Log
 
 - 2026-11-29 — implemented: plan docs/plans/2026-11-29-posix-help-quickstart-233.md, 24 commits cd4a786..7ae59c4, build passed, full suite and containers check passed · cost: 71m · sonnet-5-5 1.8M in + 56.9M cached / 343k out
 - 2026-11-29 — round 2: send-back from qc round 1, F1-F7 fixed, Q1 answered, build passed, full suite and containers check passed · cost: 21m · sonnet-5-5 235k in + 4.3M cached / 31k out
+- 2026-11-29 — round 3: send-back from qc round 2, F10 and F11 fixed with the F12 minors that hold, build passed, full suite and containers check passed · cost: 3m · sonnet-5-5 130k in + 2.3M cached / 14k out
