@@ -551,7 +551,7 @@ sandbox │ codeo-176 │ mac-studio.lan │ removed │ 2026-11-25T20:44:45Z �
 
 A later `codeo open 176 --sandbox` and `codeo rm 176 --sandbox` printed `codeo-sandbox: codeo-176 does not exist: create it with codeo-sandbox.sh issue 176 <branch>` and `codeo-sandbox: no sandbox codeo-176`.
 
-A second `codeo issue 176 --sandbox --yes` recreated the sandbox. The later `codeo rm 176 --sandbox` is inferred from the `removed` row, not pasted.
+A second `codeo issue 176 --sandbox --yes` recreated the sandbox. The only `removed` row pasted above belongs to the first `codeo rm 176 --sandbox`; the `rm` after this second `issue` was not pasted and left no row in this record.
 
 `codeo open 176 --sandbox` was run again with `main`'s script and with this branch's script. With `main`'s it printed `window-title: codeo [#176]`, `/Users/kbajpai/codeo/codeo-sandbox.sh: line 290: code: command not found` and `codeo-sandbox: could not start VS Code`. With this branch's it printed `window-title: codeo [#176]` and `codeo-sandbox: code is not on PATH: in VS Code run "Shell Command: Install 'code' command in PATH", or set CODEO_CODE to the VS Code program`. After the engineer installed VS Code's `code` command they reported "Yes, I was able to open code. I had to install \"code\" command for VS Code".
 
