@@ -129,7 +129,7 @@ case_devcontainer_readme_describes_the_help() {
     if [[ -z $h ]]; then
         fail "$readme has no '### Help, exit codes and the manual' heading"
     else
-        tail -n +"$h" "$readme" | grep -qxF '```mermaid' || fail "no mermaid block after the help heading"
+        grep -qxF '```mermaid' <<<"$(tail -n +"$h" "$readme")" || fail "no mermaid block after the help heading"
     fi
     if grep -qxF '  codeo help                                                              show this help' "$readme"; then
         fail "$readme still quotes the whole codeo help list"

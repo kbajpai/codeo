@@ -82,14 +82,14 @@ case_every_flag_is_described() {
         done
     done
     for f in --version -v -h --help; do
-        section "$page" OPTIONS | grep -qF -- "$f" || fail "$f is not in OPTIONS"
+        grep -qF -- "$f" <<<"$(section "$page" OPTIONS)" || fail "$f is not in OPTIONS"
     done
 }
 
 case_every_variable_is_described() {
     local v
     for v in $(in_section "$(help_of)" ENVIRONMENT | grep -oE '^  CODEO_[A-Z_]+' | tr -d ' ') CODEO_CODE; do
-        section "$page" ENVIRONMENT | grep -qF "$v" || fail "$v is not in ENVIRONMENT"
+        grep -qF "$v" <<<"$(section "$page" ENVIRONMENT)" || fail "$v is not in ENVIRONMENT"
     done
 }
 
@@ -117,7 +117,8 @@ case_no_placeholder_survives_a_render() {
     ! grep -qF 'codeo-home' <<<"$rendered" || fail "a render with codename acme still names codeo-home"
     ! grep -q 'kbajpai\|codeo-[0-9<]' "$tpl" || fail "the template names codeo's own repository or containers"
     for f in "$page" "$tpl"; do
-        ! section "$f" "SEE ALSO" | grep -q quickstart || fail "$f: SEE ALSO names the quickstart, which an adopter does not have"
+        see_also=$(section "$f" "SEE ALSO")
+        ! grep -q quickstart <<<"$see_also" || fail "$f: SEE ALSO names the quickstart, which an adopter does not have"
     done
 }
 

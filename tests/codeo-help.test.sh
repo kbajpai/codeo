@@ -247,7 +247,7 @@ case_sbx_image_is_a_file() {
     local c
     for c in overview issue shell open go; do
         if [[ "$c" == overview ]]; then h_run "$script" --help; else h_run "$script" "$c" --help; fi
-        grep -E '^  CODEO_SBX_IMAGE' <<<"$h_out" | grep -q 'a file holding the one-line image pin' ||
+        grep -q 'a file holding the one-line image pin' <<<"$(grep -E '^  CODEO_SBX_IMAGE' <<<"$h_out")" ||
             fail "$c: CODEO_SBX_IMAGE is not described as a file holding the image pin"
     done
 }
@@ -255,7 +255,7 @@ case_sbx_image_is_a_file() {
 case_default_names_exit_1() {
     h_setup
     h_run "$script" default --help
-    page_section "$h_out" "EXIT STATUS" | grep -q '^  1' || fail "default: EXIT STATUS has no line for 1"
+    grep -q '^  1' <<<"$(page_section "$h_out" "EXIT STATUS")" || fail "default: EXIT STATUS has no line for 1"
 }
 
 case_rm_dashdash_help_is_usage() {
