@@ -16,6 +16,9 @@ self=$(basename "${BASH_SOURCE[0]}")
 # a quiet grep (-q, a flag cluster containing q, --quiet, --silent), on one line or across a line
 # ending in "|" or "| \". The line is the statement's first physical line. Always returns 0.
 # Limit: the match is textual, so a quoted "| grep -q" inside a string is flagged too.
+# Known misses: `|&`, a flag that takes an argument before -q (`grep -e pat -q`), `xargs grep -q`,
+# `command grep -q`, `egrep -q` and `fgrep -q`. Consumers that exit early without -q (`head`,
+# `grep -m`) are not covered.
 pipefail_hits() {
     awk '
         function trim(s) { sub(/^[[:space:]]+/, "", s); return s }

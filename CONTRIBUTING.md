@@ -24,7 +24,7 @@ bash tests/run.sh [pattern]   # runs tests/*.test.sh whose name contains the pat
 
 Tests run under `set -euo pipefail`, so a producer piped into `grep -q` dies of SIGPIPE when the match comes early, and the pipeline fails on a loaded machine. A test writes `grep -q X <(producer)` or `grep -q X <<<"$v"`, and `tests/pipefail-safe.test.sh` fails any test that ends a pipeline in `grep -q`.
 
-`tests/sandbox.test.sh` sets its own `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` and `XDG_CONFIG_HOME`, so the machine's git configuration cannot change a result. A test that runs real `git` against a scratch repository sets the same three.
+`tests/sandbox.test.sh` sets its own `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` and `XDG_CONFIG_HOME`, so the machine's git configuration cannot change a result. A new test that runs real `git` against a scratch repository sets the same three variables.
 
 ## Changelog entries
 

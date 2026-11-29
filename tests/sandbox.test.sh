@@ -1454,11 +1454,19 @@ a_refused_end_marks_nothing() {
 # A machine whose global git config excludes .sbx must not stop pin_setup from committing the pin.
 pin_setup_ignores_a_global_excludes_file_listing_sbx() {
     local h=$scratch/hostile
+    [[ "${GIT_CONFIG_GLOBAL:-}" == "$scratch/gitconfig-global" ]] || fail "the file-top isolation is not in force: GIT_CONFIG_GLOBAL is ${GIT_CONFIG_GLOBAL:-unset}"
+    [[ "${GIT_CONFIG_NOSYSTEM:-}" == 1 ]] || fail "the file-top isolation is not in force: GIT_CONFIG_NOSYSTEM is ${GIT_CONFIG_NOSYSTEM:-unset}"
+    [[ "${XDG_CONFIG_HOME:-}" == "$scratch/xdg" ]] || fail "the file-top isolation is not in force: XDG_CONFIG_HOME is ${XDG_CONFIG_HOME:-unset}"
     mkdir -p "$h/xdg/git"
     printf '.sbx\n' >"$h/ignore"
     printf '.sbx\n' >"$h/xdg/git/ignore"
     printf '[core]\n\texcludesFile = %s/ignore\n' "$h" >"$h/gitconfig"
     export GIT_CONFIG_GLOBAL="$h/gitconfig" XDG_CONFIG_HOME="$h/xdg"
+    # Backgrounded and waited on: errexit is off inside an `if` condition, so the subshell would not stop at git add.
+    (pin_setup hostile-raw a b) >/dev/null 2>&1 &
+    if wait $!; then
+        fail "the hostile global excludes did not stop git add .sbx, so this case proves nothing"
+    fi
     isolate_git_config
     pin_setup hostile a b
     $real_git -C "$sb_dir/origin.git" cat-file -e fix/x:.sbx/claude-image || fail "the pin was not committed under a hostile global excludes file"
