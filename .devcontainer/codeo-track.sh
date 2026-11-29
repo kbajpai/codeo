@@ -87,6 +87,7 @@ EXIT STATUS
   1  confirm: refused, or not a terminal and no --yes
   2  usage error
   3  add, mark: not recorded, with one track: line on stdout
+
 ENVIRONMENT
   CODEO_REPO_URL    the repository whose issue is edited (default: origin of the current directory,
                     else https://github.com/kbajpai/codeo.git)

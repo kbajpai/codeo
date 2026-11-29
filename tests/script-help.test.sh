@@ -186,6 +186,23 @@ case_exit_status_names_0_and_2() {
     done
 }
 
+case_blank_line_before_each_section() {
+    h_setup
+    local t h prev line
+    for t in "${tools[@]}"; do
+        h_run "$repo/$t" --help
+        prev=x
+        while IFS= read -r line; do
+            case "$line" in
+                SYNOPSIS | DESCRIPTION | OPTIONS | "EXIT STATUS" | ENVIRONMENT | EXAMPLES)
+                    [[ -z "$prev" ]] || fail "$t: $line is not preceded by an empty line"
+                    ;;
+            esac
+            prev=$line
+        done <<<"$h_out"
+    done
+}
+
 cases=(
     case_help_forms
     case_help_wins_over_validation
@@ -193,6 +210,7 @@ cases=(
     case_dashdash
     case_every_variable_is_documented
     case_exit_status_names_0_and_2
+    case_blank_line_before_each_section
 )
 for case_name in "${cases[@]}"; do
     "$case_name"
