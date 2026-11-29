@@ -272,3 +272,6 @@
 | `issue:238` | Close the #198, #220 and #233 QC leftovers; filed this run, board Status Backlog | backlog | 2026-11-29 |
 | `issue:239` | Low-priority QC leftovers; consolidates #185, #219, #232; board Status Backlog → `Ready` on the engineer's say-so; #240 is in progress with overlapping docs and test files | ready | 2026-11-29 |
 | `issue:240` | Medium-priority QC leftovers; consolidates #205, #226, #238; board Status Backlog → `Ready` on the engineer's say-so; start after #234 merges (shared files) | ready | 2026-11-29 |
+| `qc:234:F1` | v1.0.13 `Shared state:` line omits that an older `intake.sh` can let a `deferred` row replace a firmer ledger decision | already #240 (consolidated; engineer adds it to #240's scope, no new issue) | 2026-11-29 |
+| `qc:234:F2` | README says `archive.sh --undo` runs on send-back or stash, omits abandon | already #239 | 2026-11-29 |
+| `branch:release/v1.0.13` | Merged via #241, still on origin | dismissed — engineer deletes it by hand | 2026-11-29 |
