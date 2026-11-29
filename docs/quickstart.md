@@ -94,7 +94,7 @@ When `man` does not find the page, add its directory:
 export MANPATH="$HOME/.local/share/man:$(manpath 2>/dev/null)"
 ```
 
-`codeo help` lists the commands and `codeo help <command>` explains one. `codeo update` brings the command, its scripts and the man page up to date. See [*Installing the `codeo` command*](../.devcontainer/README.md#installing-the-codeo-command).
+`codeo help` lists the commands and `codeo help <command>` explains one. `codeo update` brings the command, its scripts and the man page up to date. An installed `codeo` that predates the man page does not fetch it, so run `codeo update` a second time to install the page. See [*Installing the `codeo` command*](../.devcontainer/README.md#installing-the-codeo-command).
 
 ## 5. Start the home container
 
