@@ -290,9 +290,40 @@ No issue was filed by this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 5 — 2026-11-29
+
+Graded base: 704063a4586f7e493ca90cadfc21aa7fe5d8cb57
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`, no `also changed on main:` lines. Graded commit `63d9489`. `overlap.sh 240` printed nothing; `overlap.sh --outside 240` printed nothing.
+
+`scope.sh origin/main HEAD` (quoted): `scope: suite shell needed for unclassified paths:` (`.codeo/240/*.md`, `CONTRIBUTING.md`, `README.md`, `changelog.d/240.md`, `templates/containers/.devcontainer/Dockerfile`, `codeo`, `codeo.1`, `tools/changelog.sh`) then `suite.shell=true`.
+
+**Commands run.** Build (`true`): exit 0. `bash tests/run.sh`: `all cases passed` (1m14s). No overlay invariants (`overlay.sh qc invariants-extra` exit 3) and no wiki rules (exit 3).
+
+**Round 4 findings.** F1 (blocking in round 4) — fixed by `45723fd`: `changelog.d/240.md` now says a rename into `.codeo/` from a file outside it, which the reviewer confirmed against `hooks/home-guard.sh:113` and `bash_commit_rename_into_codeo`. F2, F3, F4 and F6 fixed by `45723fd` (the reviewer read each changed sentence against the code); round 4's F5, F7 and F8 stay no action.
+
+**Criteria.** Every criterion is settled as in round 4 by this pass's full-suite run and the reviewer's reading of the diff; the two rows round 4 left open stand: the pull request description does not exist yet (`/codeo:close` writes it, and must record the accepted findings), and the 20-of-20 loop under load is `implement.md`'s evidence, not repeated here.
+
+**Documentation check.** All pages touched since round 4 reviewed against the code. Two sentences are not exactly true (F1, F2 below); both are non-blocking.
+
+**Independent review.** Opus review of `704063a..63d9489`: no critical, no important findings, three minor; "Ready to merge: with fixes". Quoted in plain text.
+
+**Findings.** All non-blocking, all `/codeo:implement`'s; none sends the change back on its own.
+
+- **F1 — non-blocking, `/codeo:implement`'s.** `docs/home-checkout.md:66`: "the hook returns early" is wrong for a `git -C <worktree>` target without `role.sh`. `guarded_role` fails and the loop `continue`s (`hooks/home-guard.sh:221-222`), so only that segment goes unjudged and later segments are still checked; the only early return (`:248`) concerns the session's own project. Verified here by reading the lines. Say "that segment is not judged".
+- **F2 — non-blocking, `/codeo:implement`'s.** `changelog.d/240.md:7` (and the matching `CONTRIBUTING.md` and `docs/release-checklist.md` sentences) state the refusal of a newest `Config schema:` that is not a number as unconditional; `tools/changelog.sh:124-131` applies it only when no fragment names a schema. Verified here.
+- **F3 — non-blocking, `/codeo:implement`'s.** `.devcontainer/codeo.1:65` and `go --help` say an init or verify failure is followed by the run's result text; `go_fail` prints none when the run produced none (the README says so).
+
+Parked from earlier rounds and not re-raised: the schema-refusal message, the line-1 title assumption, the no-`cmp` and unset-`HOME` update tests, the `open --help` exit list, the fresh-config owner/name check, `--env none`, the 2026-02-31 date, `read-tree -u` and the other unlisted writers.
+
+No issue was filed by this pass. The three findings are worth fixing in the pull request or recording as accepted in its description; none blocks the merge.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-11-29 — round 1: back to implement (F1-F4 blocking, F5-F11 non-blocking); Q1 raised and answered in the conversation · cost: 8m · opus-5-5 501k in + 8.3M cached / 40k out · sonnet-5-5 308k in + 694k cached / 736 out
 - 2026-11-29 — round 2: back to implement (F1 blocking, F2-F5 non-blocking); Q2 raised and answered in the conversation · cost: 10m · opus-5-5 558k in + 9.1M cached / 37k out · sonnet-5-5 386k in + 2.1M cached / 2k out
 - 2026-11-29 — round 3: back to implement (F1 blocking, F2-F5 F7 F8 non-blocking); no overlap question · cost: 10m · opus-5-5 628k in + 6.7M cached / 34k out · sonnet-5-5 26k in + 913k cached / 950 out
 - 2026-11-29 — round 4: back to implement (F1 blocking, F2-F4 F6 non-blocking); Q3 raised and answered in the conversation · cost: 9m · opus-5-5 702k in + 7.5M cached / 36k out · sonnet-5-5 26k in + 1.6M cached / 770 out
+- 2026-11-29 — round 5: clear (F1-F3 non-blocking) · cost: 5m · opus-5-5 227k in + 3.7M cached / 21k out · sonnet-5-5 85k in + 243k cached / 575 out
