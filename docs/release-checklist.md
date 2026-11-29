@@ -81,10 +81,9 @@ constrain other people and accidents, not the owner.
      release that is installed, pinned or asked for; in `docs/updating.md`, every version that
      stands for the release before it (the installed side of the update transcripts, the
      downgrade's target and the dropped-install lines);
-   - **do not move:** the test's stubs that only order tags, are asked for with `--version` (found or not), or are refused:
+   - **do not move:** the test's stubs that only order tags, are asked for and not found, are refused, or name a fixed old release the test asks for by number:
      the tags that `t_latest_is_highest_release` orders (`v1.0.9`, `v1.0.8`, `v2.0.0-rc1`, and its
-     highest tag, `v1.0.14`), the release asked for and not found (`v9.9.9`), the older release asked for and found (`v1.0.5`, which
-     also orders tags), and the refused inputs (`v1.0.9;x`, `v1.0`, `v1.0.9.1` and
+     highest tag, `v1.0.14`), the release asked for and not found (`v9.9.9`), the fixed old release `t_restore_line_is_not_a_replace` asks for (`v1.0.5`), and the refused inputs (`v1.0.9;x`, `v1.0`, `v1.0.9.1` and
      the empty one, which stay refused whatever the release); each stays put unless the release being
      cut is equal to it, in which case that stub takes the next higher version.
 
