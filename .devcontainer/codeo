@@ -19,17 +19,20 @@ die() {
 }
 
 # short_usage [<message>]: print "usage: " and the one SYNOPSIS line of the command being run (cur_cmd; the
-# generic line when none was named) and a pointer to --help on stderr, then the message as one codeo: line,
-# and exit 2. Every argument check calls it.
+# generic line when none was named) and a pointer to that command's --help (the overview's when it has none) on stderr,
+# then the message as one codeo: line, and exit 2. Every argument check calls it.
 short_usage() {
-    local line=""
+    local line="" try="codeo"
     case "${cur_cmd:-}" in
         "" | help | overview) ;;
-        *) line=$(help_text "$cur_cmd" 2>/dev/null | sed -n "/^SYNOPSIS\$/{n;s/^ *//;p;q;}") || line="" ;;
+        *)
+            line=$(help_text "$cur_cmd" 2>/dev/null | sed -n "/^SYNOPSIS\$/{n;s/^ *//;p;q;}") || line=""
+            [[ -z "$line" ]] || try="codeo $cur_cmd"
+            ;;
     esac
     {
         echo "usage: ${line:-codeo <command> [args]}"
-        echo "Try 'codeo --help' for more information."
+        echo "Try '$try --help' for more information."
         [[ -z "${1:-}" ]] || echo "codeo: $1"
     } >&2
     exit 2
@@ -140,7 +143,7 @@ OPTIONS
 
 EXIT STATUS
   0 on success, 1 on a failure (codeo list prints what it can and exits 1 when docker or sbx fails
-  to list), 2 on a usage error.
+  to list), 2 on a usage error; otherwise the script's status.
 
 ENVIRONMENT
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/codeo)
@@ -151,6 +154,7 @@ ENVIRONMENT
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
+  CODEO_CODE        the VS Code program codeo open runs, instead of code
 
 EXAMPLES
   codeo issue 42
@@ -320,7 +324,10 @@ OPTIONS
 
 EXIT STATUS
   0  success
-  1  the issue has no sandbox, or it is a container
+  1  the issue has no sandbox, or it is a container; no container or sandbox codeo-N was found;
+     both a container and a sandbox codeo-N exist and no flag picks one; could not ask docker or sbx
+     whether codeo-N exists and no flag names the kind; could not download a script, or
+     could not create CODEO_HOME
   2  usage error
   otherwise the status of the script that ran
 
@@ -329,6 +336,7 @@ ENVIRONMENT
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
+  CODEO_CODE       the VS Code program codeo open runs, instead of code
 
 EXAMPLES
   codeo open 42

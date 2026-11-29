@@ -307,7 +307,10 @@ t_creates_home() {
 # when none is given), then the Try line.
 expect_short_usage() {
     local want=${2:-codeo <command> [args]}
-    [[ "$1" == "usage: $want"$'\nTry \'codeo --help\' for more information.' ]] || fail "usage is not the short form of $want: $1"
+    local try=codeo w2
+    w2=$(cut -d" " -f2 <<<"$want")
+    [[ "$w2" == "<command>" ]] || try="codeo $w2"
+    [[ "$1" == "usage: $want"$'\n'"Try '$try --help' for more information." ]] || fail "usage is not the short form of $want: $1"
 }
 
 t_help_lists_commands() {
