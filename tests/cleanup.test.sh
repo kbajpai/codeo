@@ -24,6 +24,8 @@ unset CODEO_CLEANUP_REMOVAL
 stub_bin="$scratch_root/bin"
 export GH_STUB_DIR="$scratch_root/canned"
 mkdir -p "$stub_bin" "$GH_STUB_DIR"
+# The acting engineer, for the verbs that name a run file after one.
+printf '{"login":"alice","type":"User"}' > "$GH_STUB_DIR/GET_user.json"
 cat > "$stub_bin/gh" <<'STUB'
 #!/usr/bin/env bash
 [[ ${1:-} == api ]] || exit 1
@@ -602,10 +604,10 @@ commit_in "$REPO_WORK"
 commit_in "$clone_b"
 new_clone clone_c
 mkdir -p "$clone_c/.codeo/intake/cleanup"
-printf 'run\n' > "$clone_c/.codeo/intake/cleanup/2026-11-27.md"
+printf 'run\n' > "$clone_c/.codeo/intake/cleanup/2026-11-27.alice.md"
 commit_in "$clone_c"
 git -C "$REPO_WORK" fetch -q origin
-assert_eq "files" "2026-11-27.md
+assert_eq "files" "2026-11-27.alice.md
 removed/12.md
 removed/30.md" "$(git -C "$REPO_WORK" ls-tree -r --name-only origin/codeo/intake | sed 's|.*/cleanup/||' | sort)"
 

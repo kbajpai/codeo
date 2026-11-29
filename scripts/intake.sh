@@ -440,6 +440,8 @@ commit() {
     for ((attempt = 1; attempt <= attempts; attempt++)); do
         parent=$(tip "$base/$dir" ${drop:+"$base/$drop"})
         [[ $dir != triage ]] || merge_ledger "$parent"
+        # Nothing to add and no branch yet: a commit would be an empty root commit.
+        if [[ -z $parent && ${#paths[@]} -eq 0 ]]; then echo "intake: nothing to commit for $dir"; return 0; fi
         new=$(build "$parent" "$message" "${drop:+$base/$drop}" ${paths[@]+"${paths[@]}"})
         if [[ $new == "$parent" ]]; then echo "intake: nothing to commit for $dir"
         else echo "intake: committed $dir as ${new:0:7}"

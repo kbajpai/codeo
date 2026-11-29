@@ -48,6 +48,8 @@ chmod +x "$stub_bin/gh"
 export PATH="$stub_bin:$PATH"
 export GH_STUB_USER='{"login":"alice","type":"User"}'
 bob='{"login":"bob","type":"User"}'
+# Pins the day run-file names, so midnight UTC cannot flake the run-file cases.
+export CODEO_TODAY=2026-11-29
 
 failures=0
 case_desc=
@@ -398,7 +400,7 @@ assert_eq "both on origin" $'.codeo/intake/new-fix-it.alice/issue.md\n.codeo/int
 
 # --- run-file, and commit pushes only the caller's own run files -------------------------------------
 
-today=$(date -u +%F)
+today=2026-11-29
 tab=$'\t'
 open_run=$'# Triage run\n\n### Q1\nWhat now?\n\n**Answer:**\n\n'
 done_run=$'# Triage run\n\n### Q1\nWhat now?\n\n**Answer:** keep it\n'
@@ -519,6 +521,29 @@ dossier "$c" triage/$today.alice.md "run"
 GH_STUB_USER=FAIL run "$c" commit triage "docs(codeo): triage"
 assert_eq "exit" 1 "$status"
 assert_contains "codeo line" "codeo: cannot tell who you are" "$err"
+
+case_desc="run_file_does_not_mistake_a_hyphenated_login_for_a_prefix"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.bob-2.md "$open_run"
+GH_STUB_USER=$bob run "$c" run-file triage
+assert_eq "bob" "new${tab}.codeo/intake/triage/$today.bob.md" "$out"
+
+case_desc="run_file_does_not_resume_a_longer_login_that_starts_with_alice"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice-2.md "$open_run"
+run "$c" run-file triage
+assert_eq "alice" "new${tab}.codeo/intake/triage/$today.alice.md" "$out"
+
+case_desc="commit_triage_with_nothing_to_add_creates_no_empty_commit"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+mkdir -p "$c/.codeo/intake/triage"
+dossier "$c" triage/2026-11-07.md "legacy unowned"
+run "$c" commit triage "docs(codeo): triage"
+assert_eq "exit" 0 "$status"
+assert_contains "says so" "nothing to commit for triage" "$out"
+assert_eq "no local branch" "" "$(git -C "$c" rev-parse -q --verify refs/heads/codeo/intake || true)"
+assert_eq "no branch on origin" "" "$(git -C "$o" rev-parse -q --verify refs/heads/codeo/intake || true)"
 
 if ((failures)); then
     echo "$failures case(s) failed"
