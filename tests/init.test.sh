@@ -86,7 +86,7 @@ a_rerun_keeps_the_config() {
     (cd "$d" && bash "$init" --yes --skip-install >"$work/out" 2>&1) || true
     grep -q '^init: skip config' "$work/out" || fail "did not keep the config"
     [[ $(jq -r .touched "$d/.codeo/config.json") == true ]] || fail "config was rewritten"
-    grep -q "^init: skip codename: .codeo/config.json already names 'acme'; the derived codename 'shop' is ignored\$" "$work/out" || fail "no codename line: $(cat "$work/out")"
+    ! grep -q '^init: skip codename' "$work/out" || fail "a rerun defaults to the kept codename, so nothing is ignored: $(cat "$work/out")"
     [[ $(jq -r .codename "$d/.codeo/config.json") == acme ]] || fail "the codename changed"
     # A rerun with containers over a seed the project edited keeps the edit.
     (cd "$d" && bash "$init" --yes --skip-install --env containers >/dev/null 2>&1) || true
@@ -384,6 +384,44 @@ the_wizard_stops_on_a_bad_base_branch_before_any_write() {
     done
 }
 
+a_rerun_uses_the_kept_codename_when_the_repo_name_gives_none() {
+    local d; d=$(new_clone keptcn git@github.com:acme-co/2048.git)
+    mkdir "$d/.codeo"; echo '{"schema":1,"codename":"shop","repo":{"owner":"acme-co","name":"2048"},"baseBranch":"main"}' >"$d/.codeo/config.json"
+    (cd "$d" && bash "$init" --yes --skip-install --env containers --version v9.9.9 >"$work/out" 2>&1) || true
+    ! grep -q 'cannot derive' "$work/out" || fail "derived from the repo name: $(cat "$work/out")"
+    [[ $(jq -r .codename "$d/.codeo/config.json") == shop && -f $d/.devcontainer/codeo-container.sh ]] || fail "the kept codename was not used"
+}
+
+an_interactive_rerun_defaults_to_the_kept_codename() {
+    local d; d=$(new_clone keptask git@github.com:acme-co/other.git)
+    mkdir "$d/.codeo"; echo '{"schema":1,"codename":"widget","repo":{"owner":"acme-co","name":"other"},"baseBranch":"main"}' >"$d/.codeo/config.json"
+    (cd "$d" && CODEO_PROMPT_TTY=1 bash "$init" --skip-install --scope project <<<$'\nnone\nn' >"$work/out" 2>"$work/err") || true
+    grep -qF 'Codename (names containers, images and volumes) [widget]' "$work/err" || fail "default not the kept codename: $(cat "$work/err")"
+    ! grep -q 'skip codename' "$work/out" || fail "said the codename was ignored: $(cat "$work/out")"
+    [[ $(jq -r .codename "$d/.codeo/config.json") == widget ]] || fail "the codename changed"
+}
+
+an_invalid_flag_codename_does_not_stop_a_rerun_with_a_kept_one() {
+    local d; d=$(new_clone keptflag git@github.com:acme-co/shop.git)
+    mkdir "$d/.codeo"; echo '{"schema":1,"codename":"widget","repo":{"owner":"acme-co","name":"shop"},"baseBranch":"main"}' >"$d/.codeo/config.json"
+    (cd "$d" && bash "$init" --yes --skip-install --env none --codename Bad_X >"$work/out" 2>&1) || true
+    grep -qF "init: skip codename: .codeo/config.json already names 'widget'" "$work/out" || fail "no skip line: $(cat "$work/out")"
+    [[ $(jq -r .codename "$d/.codeo/config.json") == widget ]] || fail "the codename changed"
+}
+
+the_wizard_stops_on_a_bad_codename_before_any_write() {
+    local d n=0 cfg want
+    for cfg in '{"schema":1,"codename":"Bad_X","repo":{"owner":"acme-co","name":"shop"},"baseBranch":"main"}' \
+        '{"schema":1,"codename":"shop","repo":"x","baseBranch":"main"}'; do
+        n=$((n + 1)); d=$(new_clone "wizbadcn$n" git@github.com:acme-co/shop.git)
+        mkdir "$d/.codeo"; echo "$cfg" >"$d/.codeo/config.json"; cp "$d/.codeo/config.json" "$work/bad.orig"
+        if (cd "$d" && bash "$init" --yes --skip-install --env containers --version v9.9.9 >"$work/out" 2>&1); then fail "accepted config $n"; fi
+        [[ $(grep -c 'fail config' "$work/out") == 1 ]] || fail "message $n: $(cat "$work/out")"
+        ! grep -q 'bad filter\|plugin pin' "$work/out" || fail "went on $n: $(cat "$work/out")"
+        cmp -s "$work/bad.orig" "$d/.codeo/config.json" && [[ ! -e $d/.codeo/config.json.new && ! -e $d/.devcontainer ]] || fail "something was written for $n"
+    done
+}
+
 for c in refuses_without_an_origin refuses_a_repository_gh_cannot_see_and_creates_nothing \
     refuses_when_gh_is_not_logged_in an_unattended_run_adopts_another_project a_rerun_keeps_the_config \
     questions_are_asked_only_for_what_flags_left an_unattended_run_never_asks \
@@ -394,7 +432,8 @@ for c in refuses_without_an_origin refuses_a_repository_gh_cannot_see_and_create
     an_invalid_explicit_codename_states_the_rule a_flag_without_a_value_is_a_usage_error a_setup_failure_names_its_reason \
     a_kept_config_without_a_codename_gets_the_answer_written_into_it a_kept_config_without_a_codename_and_an_underivable_name_fails_before_writing \
     a_failed_suite_write_is_reported_and_the_next_suite_is_tried the_wizard_fills_only_the_missing_plugin_key the_wizard_notes_kept_seeds_once the_wizard_takes_the_ref_from_the_forks_repository_and_refuses_invalid_json \
-    a_flag_codename_that_the_config_overrules_is_called_the_answer a_version_that_is_not_a_release_tag_is_a_usage_error a_private_repository_gets_a_note_and_the_wizard_goes_on the_wizard_stops_on_a_todo_base_branch_before_any_write the_wizard_stops_on_a_bad_base_branch_before_any_write; do
+    a_flag_codename_that_the_config_overrules_is_called_the_answer a_version_that_is_not_a_release_tag_is_a_usage_error a_private_repository_gets_a_note_and_the_wizard_goes_on the_wizard_stops_on_a_todo_base_branch_before_any_write the_wizard_stops_on_a_bad_base_branch_before_any_write \
+    a_rerun_uses_the_kept_codename_when_the_repo_name_gives_none an_interactive_rerun_defaults_to_the_kept_codename an_invalid_flag_codename_does_not_stop_a_rerun_with_a_kept_one the_wizard_stops_on_a_bad_codename_before_any_write; do
     "$c"
 done
 echo "all cases passed"

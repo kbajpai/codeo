@@ -450,6 +450,66 @@ doctor_passes_overlays_in_the_rendered_project() {
     grep -q "^ok overlays" <<<"$doc" || fail "overlays not ok: $(grep overlays <<<"$doc")"
 }
 
+setup_refuses_a_bad_codename_before_the_pin_is_written() {
+    local d
+    pin_project badcn null; d="$work/badcn"
+    jq '.codename = "Bad_X"' "$d/.codeo/config.json" >"$d/c.new" && mv "$d/c.new" "$d/.codeo/config.json"
+    cp "$d/.codeo/config.json" "$work/orig.json"
+    if run_setup badcn; then fail "setup accepted a bad codename"; fi
+    grep -qF "codename 'Bad_X' must be" "$work/out" || fail "message: $(cat "$work/out")"
+    ! grep -q 'pinned' "$work/out" || fail "pinned before refusing: $(cat "$work/out")"
+    cmp -s "$work/orig.json" "$d/.codeo/config.json" && [[ ! -e $d/.devcontainer ]] || fail "something was written"
+}
+
+setup_refuses_a_non_object_repo_before_any_write() {
+    local d
+    pin_project badrepo null; d="$work/badrepo"
+    jq '.repo = "x"' "$d/.codeo/config.json" >"$d/c.new" && mv "$d/c.new" "$d/.codeo/config.json"
+    cp "$d/.codeo/config.json" "$work/orig.json"
+    if run_setup badrepo; then fail "setup accepted a repo that is not an object"; fi
+    grep -qF 'repo is not an object' "$work/out" && ! grep -q 'bad filter' "$work/out" || fail "message: $(cat "$work/out")"
+    cmp -s "$work/orig.json" "$d/.codeo/config.json" && [[ ! -e $d/.devcontainer ]] || fail "something was written"
+    if (cd "$d" && bash "$script" >"$work/out" 2>&1); then fail "containers.sh accepted it"; fi
+    ! grep -q 'bad filter' "$work/out" || fail "containers.sh message: $(cat "$work/out")"
+}
+
+setup_without_origin_head_writes_nothing_with_containers() {
+    local d="$work/nohead"
+    git init -q "$d"; git -C "$d" remote add origin git@github.com:acme-co/shop.git
+    if (cd "$d" && bash "$plugin_root/scripts/setup.sh" --containers >"$work/out" 2>&1); then fail "setup --containers ran without origin/HEAD"; fi
+    grep -qF 'baseBranch is TODO-set-me' "$work/out" || fail "message: $(cat "$work/out")"
+    grep -qF "git remote set-head origin -a" "$work/out" && ! grep -qF "set baseBranch in .codeo/config.json to" "$work/out" || fail "remedy: $(cat "$work/out")"
+    [[ ! -e $d/.codeo/config.json && ! -e $d/.devcontainer ]] || fail "something was written"
+    (cd "$d" && bash "$plugin_root/scripts/setup.sh" >/dev/null 2>&1) || fail "plain setup refused"
+    [[ $(jq -r .baseBranch "$d/.codeo/config.json") == TODO-set-me ]] || fail "plain setup stopped writing the marker"
+}
+
+force_does_not_write_through_a_symlink() {
+    local d
+    d=$(new_project symlk "$acme")
+    (cd "$d" && bash "$script" >/dev/null) || fail "render failed"
+    echo precious >"$work/symtarget"
+    rm "$d/.devcontainer/codeo"; ln -s "$work/symtarget" "$d/.devcontainer/codeo"
+    (cd "$d" && bash "$script" --force >/dev/null) || fail "--force failed"
+    [[ $(cat "$work/symtarget") == precious ]] || fail "the target was overwritten"
+    [[ ! -L $d/.devcontainer/codeo && -f $d/.devcontainer/codeo ]] || fail "the link was not replaced by the file"
+    (cd "$d" && bash "$script" --check >/dev/null) || fail "check differs after --force"
+}
+
+containers_render_needs_no_perl() {
+    local nop="$work/noperl" t d
+    mkdir -p "$nop"
+    for t in bash jq git sed cmp find sort mktemp cat chmod dirname mkdir rm tr cut grep awk basename readlink uname head tail cp mv env; do
+        ln -sf "$(command -v "$t")" "$nop/$t" 2>/dev/null || true
+    done
+    ! PATH="$nop" command -v perl >/dev/null || fail "perl is on the stripped PATH"
+    (cd "$plugin_root" && PATH="$nop" bash "$script" --check >"$work/out" 2>&1) || fail "--check without perl: $(cat "$work/out")"
+    ! grep -qv '^containers: ok ' "$work/out" || fail "not all ok: $(grep -v '^containers: ok ' "$work/out")"
+    d=$(new_project noperl "$acme")
+    (cd "$d" && PATH="$nop" bash "$script" >/dev/null 2>&1) || fail "render without perl failed"
+    grep -q 'acme-gh' "$d/.devcontainer/devcontainer.json" || fail "not rendered"
+}
+
 for c in codeos_dockerfile_equals_the_template_outside_the_toolchain_section codeos_devcontainer_json_equals_the_template_but_the_extensions overlays_are_written_with_the_projects_names codeos_own_overlays_equal_the_render a_seed_overlay_is_never_overwritten doctor_passes_overlays_in_the_rendered_project \
     setup_writes_codename_and_containers_in_one_go doctor_reports_a_drifted_container_script codeos_own_files_match_their_templates another_project_gets_its_own_names \
     no_shipped_file_names_codeo_where_the_project_belongs the_toolchain_section_is_the_one_place_to_extend \
@@ -459,7 +519,8 @@ for c in codeos_dockerfile_equals_the_template_outside_the_toolchain_section cod
     setup_codename_with_containers_writes_it_into_a_codenameless_config setup_refuses_another_codename_on_a_config_that_has_one setup_refuses_a_todo_repository_before_deriving_a_codename setup_says_where_the_home_checkout_lives \
     an_underivable_repo_name_fails_before_any_write setup_containers_writes_the_plugin_pin the_plugin_pin_fails_soft_without_a_release \
     a_base_branch_other_than_main_is_followed overlays_name_the_base_branch a_bad_base_branch_is_refused a_prefix_codename_does_not_leak dots_in_owner_and_repo_survive \
-    setup_fills_only_the_missing_plugin_key setup_reports_a_failed_pin_write setup_notes_kept_seeds_once the_ref_comes_from_the_repository_the_config_names setup_refuses_an_invalid_config_before_the_pin setup_refuses_a_plugin_repo_that_is_not_an_owner_and_name setup_refuses_a_todo_base_branch_before_any_write setup_refuses_a_bad_base_branch_before_any_write setup_follows_a_slash_base_branch_and_defaults_an_absent_one pin_fill_says_when_it_replaces_a_plugin_that_is_not_an_object; do
+    setup_fills_only_the_missing_plugin_key setup_reports_a_failed_pin_write setup_notes_kept_seeds_once the_ref_comes_from_the_repository_the_config_names setup_refuses_an_invalid_config_before_the_pin setup_refuses_a_plugin_repo_that_is_not_an_owner_and_name setup_refuses_a_todo_base_branch_before_any_write setup_refuses_a_bad_base_branch_before_any_write setup_follows_a_slash_base_branch_and_defaults_an_absent_one pin_fill_says_when_it_replaces_a_plugin_that_is_not_an_object \
+    setup_refuses_a_bad_codename_before_the_pin_is_written setup_refuses_a_non_object_repo_before_any_write setup_without_origin_head_writes_nothing_with_containers force_does_not_write_through_a_symlink containers_render_needs_no_perl; do
     "$c"
 done
 echo "all cases passed"

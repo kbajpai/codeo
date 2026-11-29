@@ -106,7 +106,9 @@ is the container the message names.
    `## Outcome` is written. On `resume`, the run is in progress: resume it at step 5 rather than
    starting another. On `new`, start a new run and write it to that path. Step 0
    resumes only the caller's own run (a run file is the caller's when its name carries their
-   login) and never an older unowned `<YYYY-MM-DD>.md`. A script failure is reported and the step
+   login, compared without regard to case) and never an older unowned `<YYYY-MM-DD>.md`. A run that will never be
+   finished is given up by hand: run `restore triage` first when the file exists only on origin, then replace the `_Pending …` line under its `## Outcome` (or write an `## Outcome` when it is missing or empty) with any text that does not start with `_Pending` in the local file and commit it
+   (`commit triage`), and it is no longer open. A script failure is reported and the step
    stops.
 
 1. **Collect**, from what is pushed rather than what happens to be checked out:

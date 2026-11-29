@@ -62,7 +62,7 @@ A container is checked for unsaved work first and kept when it holds some.
 .TP
 \fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
 From the codeo-home clone, take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
-Each failure is one line, "codeo: go: \fIstep\fR: \fIreason\fR", and the later steps do not run.
+A failed step prints "codeo: go: \fIstep\fR: \fIreason\fR", followed by the run's result text, indented, for init and verify, and the later steps do not run.
 It ends by printing the kind and name and the branch.
 .TP
 \fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]

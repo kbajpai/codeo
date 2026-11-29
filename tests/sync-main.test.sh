@@ -17,6 +17,14 @@ trap cleanup EXIT
 export HOME="$scratch_root/home"
 mkdir -p "$HOME"
 
+# isolate_git_config: git reads no config of the machine's (global, system or XDG), only empty ones in scratch.
+isolate_git_config() {
+    : >"$scratch_root/gitconfig-global"
+    mkdir -p "$scratch_root/xdg"
+    export GIT_CONFIG_GLOBAL="$scratch_root/gitconfig-global" GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch_root/xdg"
+}
+isolate_git_config
+
 failures=0
 case_desc=
 assert_eq() {

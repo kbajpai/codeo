@@ -28,7 +28,7 @@ lint_frontmatter() {
         lint_fail "$skill" 1 frontmatter "no frontmatter block"
         return
     fi
-    fm=$(sed -n '2,$p' "$file" | awk '/^---$/{exit} {print}')
+    fm=$(awk 'NR>1{if(/^---$/)exit;print}' "$file")
     name=$(sed -n 's/^name:[[:space:]]*//p' <<<"$fm" | head -1)
     # A folded or literal block ("description: >") keeps its text on the indented lines below.
     desc=$(awk '/^description:/{sub(/^description:[[:space:]]*/,""); v=$0; d=1; next}

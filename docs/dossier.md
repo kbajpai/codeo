@@ -71,7 +71,7 @@ dossier to degrade to; it has found that no workflow is running, and it stops.
 before it opens the pull request, then records the pull request in `done/<N>/close.md` in a second commit. The archive
 merges with the change — nothing is committed to the base branch after the merge — and the first
 check run sees no live dossier. `archive.sh` refuses, with one `archive:` line naming the path
-in the way (the existing destination, or the untracked source) and nothing moved, when `done/<N>/` already exists or the source is not tracked. A
+in the way (the existing destination, or a source that is missing or untracked) and nothing moved, when `done/<N>/` already exists or the source is missing or not tracked. A
 send-back (review feedback, a conflict or a moved base), a stash or an abandon moves it back to
 `.codeo/<N>/` with `archive.sh --undo <N>`; where the directory sits is how `close`
 tells an open PR that is waiting from one whose review work is in flight. What sits at the top
@@ -131,7 +131,7 @@ preflight.
   `commit triage` and `commit cleanup` push
   only the ledger (`triage/ledger.md`), the cleanup removal records (`cleanup/removed/`) and the
   caller's own run files, and need a GitHub login; `run-file triage` resumes only the caller's own open run, the newest from any day
-  (open: a question and no written outcome); a cleanup run is always new. Run files and drafts already on the branch without an owner stay where they are and
+  (open: a question and no written outcome); a cleanup run is always new. A local copy of an open run that origin has since finished is a stale copy: origin's wins and the local file is refreshed, while an open local copy that is no version in the finished run's history (it holds edits origin has never seen) stops the verb with one `intake:` line naming the file and overwrites nothing: delete the local file (origin's finished run stands and `run-file` starts a new run) or move it to another run file name. A finished local copy is the engineer's own edit and is committed as it is. A run no one will finish is given up by hand: `restore triage` first when the file exists only on origin, then replace the `_Pending …` line under its `## Outcome` (or write an `## Outcome` when it is missing or empty) with any text that does not start with `_Pending` in the local file (or drop its `### Q` lines) and run `commit triage`. Run files and drafts already on the branch without an owner stay where they are and
   belong to nobody. Same subject convention as above, with the slug
   standing in for the number until there is one.
 - **`bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" restore <dir>`** brings a dossier to a clone
@@ -355,7 +355,7 @@ Each is stated here once; a skill's `SKILL.md` says when it writes one.
   `Lease not held: <line>`, `Environment released at the clear verdict: <output>` and
   `Environment NOT released: <output>` in a `qc.md` round. None is required; each, when present,
   starts its line in exactly that form.
-- **What a round graded.** Each `qc.md` round that was graded has `Graded base: <sha>` as a bare line, the
+- **What a round graded.** Each `qc.md` round that was graded has `Graded base: <sha>` as a bare line (a `- ` list item and a sha in backticks are read too; a bold `**Graded base:**` is not read: `base-moved.sh` then uses the latest recognised line of an earlier round, or exits 4 when the file has none), the
   base commit the graded tree contains, `git merge-base HEAD origin/<base>`; `scripts/base-moved.sh` reads the latest such line in
   the file. A round that merged base commits before grading also has
   `Behind: merged <n> commit(s) from origin/<base> before grading`; it is optional and absent when

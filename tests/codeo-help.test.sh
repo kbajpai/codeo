@@ -89,7 +89,7 @@ case_dashdash() {
 case_usage_is_short() {
     h_setup
     local a want=$'usage: codeo <command> [args]\nTry '"'codeo --help'"' for more information.'
-    for a in "" frob "help frob" "frob --help" "help rm extra" "--help rm" "--version x"; do
+    for a in "" frob "help frob" "frob --help" "help rm extra" "--help rm" "--version x" "-h extra" "help rm --help" "help -- rm"; do
         # shellcheck disable=SC2086
         h_run "$script" $a
         [[ "$h_status" -eq 2 ]] || fail "'$a': status $h_status, want 2"
@@ -174,7 +174,7 @@ case_synopsis_matches_the_usage_error() {
         [[ "$h_status" -eq 2 ]] || fail "$a: status $h_status, want 2"
         [[ -z "$h_out" ]] || fail "$a: stdout '$h_out'"
         [[ "$(sed -n 1p <<<"$h_err")" == "$want" ]] || fail "$a: first stderr line is '$(sed -n 1p <<<"$h_err")', want '$want'"
-        [[ "$(sed -n 2p <<<"$h_err")" == "Try 'codeo --help' for more information." ]] || fail "$a: second line is '$(sed -n 2p <<<"$h_err")'"
+        [[ "$(sed -n 2p <<<"$h_err")" == "Try 'codeo $c --help' for more information." ]] || fail "$a: second line is '$(sed -n 2p <<<"$h_err")'"
     done
 }
 
@@ -223,7 +223,7 @@ case_every_variable_is_in_some_page() {
         case "$c" in
             home) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT" ;;
             issue | shell) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE" ;;
-            open) want="CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_SBX_IMAGE" ;;
+            open) want="CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_SBX_IMAGE CODEO_CODE" ;;
             list) want="CODEO_HOME CODEO_SBX" ;;
             rm) want="CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_TRACK CODEO_REPO_URL" ;;
             go) want="$all" ;;
@@ -265,6 +265,41 @@ case_rm_dashdash_help_is_usage() {
     [[ -z "$h_out" ]] || fail "rm 5 -- --help: stdout '$h_out'"
     [[ "$h_err" == usage:* ]] || fail "rm 5 -- --help: stderr is: $h_err"
     [[ ! -s "$h_dir/calls" ]] || fail "rm 5 -- --help: made calls"
+}
+
+case_rm_unknown_option_names_its_own_help() {
+    h_setup
+    h_run "$script" rm 42 --frob
+    [[ "$h_status" -eq 2 ]] || fail "rm 42 --frob: status $h_status, want 2"
+    [[ -z "$h_out" ]] || fail "rm 42 --frob: stdout '$h_out'"
+    [[ "$(sed -n 1p <<<"$h_err")" == "usage: codeo rm"* ]] || fail "rm 42 --frob: first line is '$(sed -n 1p <<<"$h_err")'"
+    [[ "$(sed -n 2p <<<"$h_err")" == "Try 'codeo rm --help' for more information." ]] || fail "rm 42 --frob: second line is '$(sed -n 2p <<<"$h_err")'"
+    [[ ! -s "$h_dir/calls" ]] || fail "rm 42 --frob: made calls"
+}
+
+case_help_unknown_command_names_the_overview() {
+    h_setup
+    h_run "$script" help frob
+    [[ "$h_status" -eq 2 ]] || fail "help frob: status $h_status, want 2"
+    [[ "$(sed -n 2p <<<"$h_err")" == "Try 'codeo --help' for more information." ]] || fail "help frob: second line is '$(sed -n 2p <<<"$h_err")'"
+    h_run "$script" frob --help
+    [[ "$(sed -n 2p <<<"$h_err")" == "Try 'codeo --help' for more information." ]] || fail "frob --help: second line is '$(sed -n 2p <<<"$h_err")'"
+}
+
+case_overview_and_open_pages_state_status_and_code() {
+    h_setup
+    local sec
+    h_run "$script" --help
+    grep -q "otherwise the script's status" <<<"$(page_section "$h_out" "EXIT STATUS")" || fail "overview EXIT STATUS lacks the script's status"
+    grep -q '^  CODEO_CODE ' <<<"$(page_section "$h_out" ENVIRONMENT)" || fail "overview ENVIRONMENT lacks CODEO_CODE"
+    h_run "$script" open --help
+    grep -q '^  CODEO_CODE ' <<<"$(page_section "$h_out" ENVIRONMENT)" || fail "open ENVIRONMENT lacks CODEO_CODE"
+    sec=$(page_section "$h_out" "EXIT STATUS")
+    grep -q 'no container or sandbox' <<<"$sec" || fail "open EXIT STATUS lacks the none-found failure"
+    grep -q 'both a container and a sandbox' <<<"$sec" || fail "open EXIT STATUS lacks the both-found failure"
+    grep -q 'could not ask docker or sbx' <<<"$sec" || fail "open EXIT STATUS lacks the listing failure"
+    grep -q 'could not download' <<<"$sec" || fail "open EXIT STATUS lacks the download failure"
+    grep -q 'could not create' <<<"$sec" || fail "open EXIT STATUS lacks the create failure"
 }
 
 # A command page needs nothing from the host, whatever CODEO_HOME is.
@@ -310,6 +345,9 @@ cases=(
     case_sbx_image_is_a_file
     case_default_names_exit_1
     case_rm_dashdash_help_is_usage
+    case_rm_unknown_option_names_its_own_help
+    case_help_unknown_command_names_the_overview
+    case_overview_and_open_pages_state_status_and_code
     case_command_help_needs_nothing
 )
 for case_name in "${cases[@]}"; do

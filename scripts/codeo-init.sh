@@ -119,7 +119,15 @@ fi
 # 2. Questions.
 # The default codename is the repository name made to fit the codename rule (lower case, . _ and spaces as
 # hyphens, no repeated or edge hyphens, a letter first, at most 30 characters); empty when nothing valid is left.
-default_codename=$(codeo_derive_codename "$repo" || true)
+# A kept config decides it first: its codename, else the name its repo.name derives, else the origin's repository name.
+kept_codename=
+default_codename=
+if [[ -e .codeo/config.json ]]; then
+    kept_codename=$(jq -r '.codename // empty | tostring' .codeo/config.json 2>/dev/null || true)
+    default_codename=$kept_codename
+    [[ -n $default_codename ]] || default_codename=$(codeo_derive_codename "$(jq -r '(.repo | objects | .name) // empty | tostring' .codeo/config.json 2>/dev/null || true)" || true)
+fi
+[[ -n $default_codename ]] || default_codename=$(codeo_derive_codename "$repo" || true)
 codename_word=answer
 [[ -n $codename ]] || codeo_interactive || codename_word=derived
 codeo_ask codename "Codename (names containers, images and volumes)" "$default_codename"
@@ -129,10 +137,13 @@ codeo_ask env "Dev container and sbx sandbox files (none|containers)" none
 [[ $env == none || $env == containers ]] || stop "answer: env must be none or containers"
 if [[ $env == containers && -e .codeo/config.json ]]; then
     cfg_err=$(codeo_base_error .codeo/config.json) || stop "config: $cfg_err"
+    cfg_err=$(codeo_containers_error .codeo/config.json) || stop "config: $cfg_err"
 fi
 [[ -n $codename ]] || stop "answer: cannot derive a codename from '$repo'; pass --codename <name>"
-[[ $codename =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#codename} -ge 2 && ${#codename} -le 30 ]] ||
-    stop "answer: codename '$codename' must be lower-case letters, digits and single hyphens, starting with a letter, 2-30 characters"
+# A kept codename is the one in force (step 4 says so when the answer differs), so only a codename about to be written is checked.
+if [[ -z $kept_codename ]]; then
+    cfg_err=$(codeo_codename_error "$codename") || stop "answer: $cfg_err"
+fi
 if [[ ${#suites[@]} == 0 ]] && codeo_interactive; then
     while codeo_confirm "Add a test suite" n; do
         s_name="" s_paths="" s_build="" s_test=""

@@ -34,6 +34,16 @@ set -euo pipefail
 repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }
 repo=$(repo_root)
 
+# isolate_git_config: git reads no config of the machine's (global, system or XDG), only empty ones in a scratch directory.
+# HOME stays as it is: ds_run and pl_setup set their own.
+iso_dir=$(mktemp -d)
+isolate_git_config() {
+    : >"$iso_dir/gitconfig-global"
+    mkdir -p "$iso_dir/xdg"
+    export GIT_CONFIG_GLOBAL="$iso_dir/gitconfig-global" GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$iso_dir/xdg"
+}
+isolate_git_config
+
 failures=0
 current=""
 
@@ -208,7 +218,7 @@ dockerfile_does_not_create_workspaces() {
 }
 
 pl_root=""
-cleanup() { [[ -z $pl_root ]] || rm -rf "$pl_root"; }
+cleanup() { rm -rf "$iso_dir"; [[ -z $pl_root ]] || rm -rf "$pl_root"; }
 trap cleanup EXIT
 
 # pl_setup <name> <config-plugin-json|none>: a scratch git repo holding plugins.sh and a config, with stub
@@ -1357,7 +1367,7 @@ start_does_not_stall_on_a_host_gitconfig_that_stays_empty() {
     ds_setup emptyhost || return 0
     : > "$ds_dir/home/.gitconfig"
     DS_GITCONFIG_WAIT=2 DS_AUTHOR_NAME='Grace Hopper' DS_AUTHOR_EMAIL=grace@example.com ds_ready_run
-    ((SECONDS - start < 15)) || fail "the run took $((SECONDS - start))s"
+    ((SECONDS - start < 9)) || fail "the run took $((SECONDS - start))s"
     ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0: $ds_err"
     [[ $(ds_global user.name) == 'Grace Hopper' ]] || fail "user.name is not the environment's: $(ds_global user.name)"
     grep -qF 'user.name set from GIT_AUTHOR_NAME' <<<"$ds_out" || fail "no report of user.name: $ds_out"
