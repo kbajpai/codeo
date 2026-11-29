@@ -83,6 +83,18 @@ Proceed and coordinate (the engineer, in conversation: "Go with your picks").
 **Answer:**
 Re-scope: drop the two `skills/close/SKILL.md` wording edits and their pin; record them in the pull request as left to #240 (the engineer, in conversation: "Go with your picks").
 
+### Q9 — Which of #240's pushed paths does this plan overlap, and how is each handled?
+
+`overlap.sh` compared the footprint as committed against every other pushed workflow and printed these lines for **#240** (branch `fix/240-close-medium-priority-qc-leftovers`, assignee `kbajpai`, step `plan`, waits for `/codeo:implement`): `docs/plans/2026-11-29-close-medium-qc-leftovers-240.md`, `glob:.devcontainer/README.md`, `glob:README.md`, `glob:docs/container-templates.md`, `glob:docs/dossier.md`, `glob:docs/home-checkout.md`, `glob:docs/plans/2026-11-29-close-medium-qc-leftovers-240.md`, `glob:docs/release-checklist.md`, `glob:docs/skills.md`, `glob:scripts/intake.sh`, `glob:tests/*.test.sh`. Q7 settled the principle (proceed and coordinate); this records it per overlap, as `overlap.sh` requires.
+
+- `docs/plans/…-240.md` and `glob:docs/plans/…-240.md` are an artifact of this plan's coarse `docs/**` glob, not an edit: this plan only creates `docs/plans/2026-11-29-close-low-qc-leftovers-239.md`. I will narrow `files:` to the specific `docs/` pages the tasks touch, so these two lines drop out.
+- The rest are real shared files. This plan's edits: `README.md` (doctor, step 6, `jq`, WSL, the over-general sentences), `.devcontainer/README.md` (`:90`, `:112`, `:229`, `:330`, `:357`), `docs/container-templates.md:168`, `docs/dossier.md` (the rebuilt-push reason), `docs/home-checkout.md:22`, `docs/release-checklist.md` step 6, `docs/skills.md:264`, `scripts/intake.sh:117-118` (a comment), and `tests/*.test.sh` (about fifteen test files, each a new case or a tightened assertion). #240's plan edits `scripts/intake.sh`'s run-file behaviour and the same pages for #192, #198, #207, #217, #233 and #190.
+
+**Why it matters:** if proceeding alongside #240, the footprint's `sequenced:` line says `beside #240` and no task changes; the second branch to merge rebases. If sequencing, this plan waits for #240's pull request to merge before `/codeo:implement` starts. If re-scoping, `scripts/intake.sh`, `docs/dossier.md` and `docs/skills.md` leave Task 2 (the rebuilt-push reason and the removal-record delete procedure).
+**Options:** *proceed and coordinate* (recommended, as in Q7: the edits are to different paragraphs, and `scripts/intake.sh` here is one comment) · *sequence after #240* · *re-scope* as above.
+
+**Answer:**
+
 ## Notes
 
 Decisions I took without a question, because the code or `CONTRIBUTING.md` settles them. Say so in the answers if any is wrong.
@@ -111,3 +123,4 @@ _Pending — written at the hand-off._
 
 - 2026-11-29 — Q1-Q8 raised · cost: unavailable
 - 2026-11-29 — Q1-Q8 answered in conversation ("Go with your picks"); plan drafted, awaiting approval · cost: unavailable
+- 2026-11-29 — plan approved and saved; footprint committed; overlap.sh raised Q9 · cost: unavailable
