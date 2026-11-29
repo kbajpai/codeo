@@ -15,6 +15,7 @@ _Pending — written at the hand-off._
 - **A.** a Markdown table printed by `meta.sh`. It renders in Claude's chat, but a raw terminal run shows pipes;
 - **B.** aligned plain-text columns printed by `meta.sh`. They read the same everywhere but don't render as a chat table;
 - **C.** Markdown by default, with a flag for plain lines (or the reverse)?
+**Answer:** A — Markdown table.
 
 ### Q2 — Columns
 - **A.** two columns, `Fact | Value`, with the staleness paragraph kept below as now;
@@ -23,10 +24,11 @@ _Pending — written at the hand-off._
 
 ### Q3 — The lines around the facts
 The heading, the "Captured after creation: yes — …" warning and the "No host record: …" messages: should they stay as prose outside the table (my default), or should the warning become a row?
+**Answer:** keep as prose.
 
 ### Q4 — Scope
-**Answer:** keep as prose.
 Is anything beyond `/codeo:meta`'s display in scope, such as the host record file `~/.codeo-host` (key=value) or other host scripts? My default is display only, with the record format unchanged.
+**Answer:** display only.
 
 ## Draft
 
