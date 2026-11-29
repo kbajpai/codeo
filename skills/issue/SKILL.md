@@ -65,9 +65,11 @@ is the container the message names.
 
 3. **Run the question-and-answer pass in the dossier — this is the skill's core, not a
    formality.** There is no issue number yet, so the file is
-   `.codeo/intake/<DRAFT>/issue.md`, where `DRAFT=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" draft-dir <slug>)`
+   `.codeo/intake/$DRAFT/issue.md`, where `DRAFT=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" draft-dir <slug>)`
    prints `new-<slug>.<login>` — the caller's own draft directory, slugged from the working title
    and renamed in step 8, so two engineers drafting the same title never share one.
+   Shell state does not persist between turns: re-derive `DRAFT` with that command before every
+   command below that uses it, on every resume included.
    `intake/` is ignored on every branch; the file's durable copy lives on the intake branch
    instead — see `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Intake`. Resuming a dossier this clone
    does not have yet (it was started on another machine), run
@@ -187,8 +189,8 @@ is the container the message names.
    This needs nothing but `gh`'s login, so it works the same on any machine; no GitHub MCP server
    is involved anywhere in this skill.
 
-8. **Rename the dossier directory, commit it, report, and stop.** `.codeo/intake/<DRAFT>/`
-   (`new-<slug>.<login>`) becomes `.codeo/intake/<N>/` now that the number exists — that is what lets
+8. **Rename the dossier directory, commit it, report, and stop.** `.codeo/intake/$DRAFT/`
+   (`new-<slug>.<login>`; re-derive `DRAFT` first, as in step 3) becomes `.codeo/intake/<N>/` now that the number exists — that is what lets
    `/codeo:init` adopt it and what keeps the reasoning that produced the issue attached to the
    issue. The draft's title had no number to carry, so in the same commit as the rename,
    rewrite its first line to `# Issue #<N> — issue`, the title every dossier carries

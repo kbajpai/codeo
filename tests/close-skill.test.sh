@@ -551,6 +551,9 @@ must_lack "no bare un-archive git mv" 'git mv .codeo/done/<N> .codeo/<N>'
 must_lack "no bare archive git mv" 'git mv .codeo/<N> .codeo/done/<N>'
 must_lack "no mkdir for the done directory" 'mkdir -p .codeo/done'
 must_contain "an archive.sh refusal is a stop" 'A refusal from `archive.sh` is a stop'
+step_contains "step 3's conflict resume un-archives through archive.sh" 3 'archive.sh" --undo <N>'
+section_contains "the stash moves the dossier back through archive.sh" "Stash, and closed unmerged" 'archive.sh" --undo <N>'
+step_order "step 11 un-archives before it records the round" 11 'Un-archive first, so a refusal writes no round' '- Add `### Round <n> — review feedback`'
 
 if ((failures)); then
     echo "$failures case(s) failed"

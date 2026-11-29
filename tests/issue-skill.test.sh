@@ -97,8 +97,9 @@ doc_has "triage still files through issue" skills/triage/SKILL.md '/codeo:issue'
 must_contain "step 3 asks intake.sh for the draft directory" 'intake.sh" draft-dir'
 must_contain "the draft directory is owned by a login" 'new-<slug>.<login>'
 must_contain "--drop removes only the caller's own draft" '`--drop` removes only the caller'"'"'s own draft'
-must_lack "restore no longer takes the bare draft name" 'restore new-<slug>`'
-must_lack "--drop no longer takes the bare draft name" '--drop new-<slug>`'
+must_contain "DRAFT is re-derived on every resume" 're-derive `DRAFT` with that command before every'
+must_lack "restore takes the draft-dir name" 'restore new-<slug>`'
+must_lack "--drop takes the draft-dir name" '--drop new-<slug>`'
 
 if ((failures)); then
     echo "$failures case(s) failed"

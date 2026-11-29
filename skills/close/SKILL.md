@@ -458,17 +458,17 @@ is the container the message names.
       `<base>` that touched them instead, as at step 3. For a moved base, the paths `base-moved.sh` printed.
       The round has no review points, so the paths stand in for them. When review feedback and a moved base arrive in the same pass,
       the round is headed `— review feedback` and lists the moved paths after the review's points under the words `Base moved under graded files:`; one round, one send-back.
+    - Un-archive first, so a refusal writes no round: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/archive.sh" --undo <N>`. A refusal from it is a stop, reported as at step 4. The dossier's place is what tells every
+      later invocation that review work is in flight (step 1's table), and a live dossier keeps the
+      `qc-verdict` check failing until step 4 archives it again — staged on this return path and
+      committed with step 7's record, or committed alone and pushed when step 3 sent back a first open
+      that had no pull request yet.
     - Add `### Round <n> — review feedback` (or `### Round <n> — conflicts with <base>`, or `### Round <n> — base moved`) to
       `close.md`'s `## Outcome` — the next round after the highest `### Round` already there —
       with the date as its first line; then each point verbatim with its link (or each file with
       its log, or each path `base-moved.sh` printed, one per line); then the line `qc round at review: <k>`, where `<k>` is the number of the latest
       `### Round` in `qc.md`'s `## Outcome` now, which step 2 compares the next clear round
       against. This round is what `/codeo:implement` reads after the send-back.
-    - Un-archive: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/archive.sh" --undo <N>`. A refusal from it is a stop, reported as at step 4. The dossier's place is what tells every
-      later invocation that review work is in flight (step 1's table), and a live dossier keeps the
-      `qc-verdict` check failing until step 4 archives it again — staged on this return path and
-      committed with step 7's record, or committed alone and pushed when step 3 sent back a first open
-      that had no pull request yet.
     - Move the card back, with a board:
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS"`, handled as the
       preamble says; the send-back carries on whatever it prints.
