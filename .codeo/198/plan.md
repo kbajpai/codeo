@@ -167,6 +167,19 @@ Refuse, as recommended. Given in the conversation: "go with your picks".
 **Answer:**
 Fix F3 and F6 in this round, document F5 as a limit, as recommended. Given in the conversation: "go with your picks".
 
+### Q12 — Overlap with #233 on `README.md` and `glob:README.md`: how do the two coexist?
+
+**Why it matters:** `overlap.sh 198` printed `233	README.md` and `233	glob:README.md` once `README.md` joined this plan's footprint (QC finding F7). #233 (branch `docs/233-make-codeo-command-s-help`, assignee kbajpai, step `qc (working)`, last verdict back to `/codeo:implement`) changes `README.md` in nine hunks; this branch changes one line, 333 (the `/codeo:issue` draft path). The hunks are about 20 lines apart. The same overlap was raised at `/codeo:qc`'s step 2 as `qc.md` Q1 and answered there; the answer is carried here because that question no longer sits in an open block `overlap.sh` can read.
+
+- *Proceed and coordinate*: leave both edits; whichever branch merges second picks up the other's `README.md` through its sync with `main`. Recommended: one line, 20 lines apart.
+- *Sequence after #233*: hold this plan's hand-off until #233 merges.
+- *Re-scope*: drop the `README.md` line from this branch.
+
+**Options:** proceed and coordinate (recommended) · sequence after #233 · re-scope.
+
+**Answer:**
+Proceed and coordinate. Carried over from the engineer's answer to the same overlap at `/codeo:qc` (`qc.md` Q1, 2026-11-29): "Proceed and coordinate".
+
 ## Notes
 
 Calls made without a question; say so in any answer if one is wrong.
@@ -185,7 +198,7 @@ Calls made without a question; say so in any answer if one is wrong.
 files:      scripts/intake.sh, scripts/archive.sh, skills/triage/SKILL.md, skills/cleanup/SKILL.md, skills/issue/SKILL.md, skills/close/SKILL.md, tests/intake.test.sh, tests/archive.test.sh, tests/triage-skill.test.sh, tests/cleanup-skill.test.sh, tests/issue-skill.test.sh, tests/close-skill.test.sh, tests/fixtures/skills-inventory.rules.sha256, docs/dossier.md, docs/skills.md, docs/skills-inventory.md, changelog.d/198.md, docs/plans/2026-11-29-intake-collisions-198.md, README.md, tests/cleanup.test.sh
 wiki:       none
 exclusive:  skill:triage, skill:cleanup, skill:issue, skill:close
-sequenced:  locked — skill:close behind #220 (Q6); after #220 — both change tests/close-skill.test.sh (Q7)
+sequenced:  locked — skill:close behind #220 (Q6); after #220 — both change tests/close-skill.test.sh (Q7); beside #233 — README.md (Q12)
 ```
 
 ## Outcome
