@@ -271,4 +271,4 @@
 | `qc:233:F8-F14` | #233 man-page install test, help/README wording, `CODEO_CODE`, exit-status gaps | filed #238 | 2026-11-29 |
 | `issue:238` | Close the #198, #220 and #233 QC leftovers; filed this run, board Status Backlog | backlog | 2026-11-29 |
 | `issue:239` | Low-priority QC leftovers; consolidates #185, #219, #232 (closed as done); board Status Backlog | backlog | 2026-11-29 |
-| `issue:240` | Medium-priority QC leftovers; consolidates #205, #226, #238 (closed as done); board Status Backlog | backlog | 2026-11-29 |
+| `issue:240` | Medium-priority QC leftovers; consolidates #205, #226, #238; board Status Backlog → `Ready` on the engineer's say-so; start after #234 merges (shared files) | ready | 2026-11-29 |
