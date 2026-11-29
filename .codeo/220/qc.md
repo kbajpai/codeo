@@ -64,5 +64,5 @@ _Pending — written at the hand-off._
 
 ## Log
 
-- 2026-11-29 — round 1 stopped at step 2: Q1 raised (overlap with #198) · cost: unavailable (earlier invocation; see its commit)
+- 2026-11-29 — round 1 stopped at step 2: Q1 raised (overlap with #198) · cost: 0m · opus-5-5 276k in + 324k cached / 841 out
 - 2026-11-29 — round 1 stopped at step 10: Q1 answered, Q2 raised (run 19 of 20 failed on home-guard.test.sh) · cost: 40m · opus-5-5 101k in + 2.1M cached / 24k out · sonnet-5-5 42k in + 6.6M cached / 11k out
