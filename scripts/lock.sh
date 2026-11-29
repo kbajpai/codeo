@@ -84,9 +84,9 @@ local_init() {
     return 0
 }
 
-# verify_conflict <ref>: prints the first ref under refs/codeo/verify/ that keeps git from writing <ref>
-# (a proper path-prefix of <ref>, or a ref below <ref>/) and returns 0; prints nothing and returns 1
-# when none exists. Deletes nothing.
+# verify_conflict <ref>: prints, one per line, the refs under refs/codeo/verify/ that keep git from writing
+# <ref> and returns 0: the one that is a proper path-prefix of <ref> (git allows at most one), else every
+# ref below <ref>/. Prints nothing and returns 1 when none exists. Deletes nothing.
 verify_conflict() {
     local ref=$1 base=refs/codeo/verify rest prefix= part found
     rest=${ref#"$base/"}
@@ -95,7 +95,7 @@ verify_conflict() {
         prefix="$prefix/$part"
         if git show-ref --verify --quiet "$base$prefix"; then printf '%s\n' "$base$prefix"; return 0; fi
     done
-    found=$(git for-each-ref --count=1 --format='%(refname)' "$ref/")
+    found=$(git for-each-ref --format='%(refname)' "$ref/")
     if [[ -n $found ]]; then printf '%s\n' "$found"; return 0; fi
     return 1
 }
@@ -126,7 +126,9 @@ check_owner() {
                 conflict=$(verify_conflict "$ref") || conflict=
                 ferr=$(printf '%s' "$ferr" | tr -s '[:space:]' ' ')
                 ferr=${ferr# }; ferr=${ferr% }
-                if [[ -n $conflict ]]; then
+                if [[ $conflict == *$'\n'* ]]; then
+                    refusal="codeo: could not check who owns #$n: the stale private refs ${conflict//$'\n'/, } are in the way of $ref: remove them with git for-each-ref --format='delete %(refname)' $ref/ | git update-ref --stdin"
+                elif [[ -n $conflict ]]; then
                     refusal="codeo: could not check who owns #$n: the stale private ref $conflict is in the way of $ref: remove it with git update-ref -d $conflict"
                 elif [[ -n $ferr ]]; then
                     refusal="codeo: could not check who owns #$n: the fetch of origin's $branch failed: $ferr"

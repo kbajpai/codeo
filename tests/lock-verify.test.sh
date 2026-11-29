@@ -346,6 +346,22 @@ assert_contains "msg" "codeo: could not check who owns #38: the stale private re
 assert_not_contains "not unreachable" "cannot reach origin" "$err"
 assert_not_contains "not truncated" "try running" "$err"
 
+case_desc="several stale child refs are all named"
+setup alice
+git -C "$origin" branch -q -m feat/x feat2
+git -C "$repo" update-ref refs/codeo/verify/feat2/y HEAD
+git -C "$repo" update-ref refs/codeo/verify/feat2/z HEAD
+printf 'issue:   38\nbranch:  feat2\nstarted: 2026-11-27\nhost:    local\nuser:    alice\n' > "$repo/.codeo/active"
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "codeo: could not check who owns #38: the stale private refs refs/codeo/verify/feat2/y, refs/codeo/verify/feat2/z are in the way of refs/codeo/verify/feat2: remove them with git for-each-ref --format='delete %(refname)' refs/codeo/verify/feat2/ | git update-ref --stdin" "$err"
+assert_not_contains "not unreachable" "cannot reach origin" "$err"
+
+case_desc="the one-liner the message names clears the refusal"
+git -C "$repo" for-each-ref --format='delete %(refname)' refs/codeo/verify/feat2/ | git -C "$repo" update-ref --stdin
+run_verify
+assert_eq "exit" 0 "$rc"
+
 case_desc="a deeper branch names its nearest stale prefix"
 setup alice
 git -C "$origin" branch -q -m feat/x feat/a/b

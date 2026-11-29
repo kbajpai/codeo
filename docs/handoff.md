@@ -102,7 +102,7 @@ the checkout the session is in:
    `init.md`'s `## Notes`; the next step judges again. A takeover that should last is
    `/codeo:init`'s resume path, which writes a resume line naming the new owner. A refusal that
    says ownership could not be checked (origin unreachable, a failed fetch of the pushed branch, a
-   stale private ref in the way (the message names it and `git update-ref -d <ref>`), no dossier on
+   stale private ref in the way (the message names it and `git update-ref -d <ref>`; several below the branch's ref are all named, with one `git for-each-ref … | git update-ref --stdin` that removes them), no dossier on
    origin's branch, and assignees unreadable) is not lifted by an override.
 
 ```mermaid
