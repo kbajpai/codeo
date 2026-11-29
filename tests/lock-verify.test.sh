@@ -318,6 +318,24 @@ GIT_STUB_FAIL='fetch -q*' run_verify
 assert_eq "exit" 1 "$rc"
 assert_contains "msg" "could not check" "$err"
 
+case_desc="a stale ref that is a parent of the new one reports the conflict"
+setup alice; write_lock alice
+git -C "$repo" update-ref refs/codeo/verify/feat HEAD
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "could not check who owns #38: could not update refs/codeo/verify/feat/x" "$err"
+assert_not_contains "not unreachable" "cannot reach origin" "$err"
+
+case_desc="a stale ref that is a child of the new one reports the conflict"
+setup alice
+git -C "$origin" branch -q -m feat/x feat
+git -C "$repo" update-ref refs/codeo/verify/feat/x HEAD
+printf 'issue:   38\nbranch:  feat\nstarted: 2026-11-27\nhost:    local\nuser:    alice\n' > "$repo/.codeo/active"
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "could not check who owns #38: could not update refs/codeo/verify/feat" "$err"
+assert_not_contains "not unreachable" "cannot reach origin" "$err"
+
 case_desc="origin unreachable"
 setup alice; write_lock alice
 rm -rf "$origin"
@@ -331,7 +349,7 @@ git -C "$origin" branch -q -D feat/x
 git -C "$repo" remote prune origin >/dev/null 2>&1 || true
 run_verify
 assert_eq "exit" 0 "$rc"
-assert_contains "local" "local" "$out"
+assert_contains "note" "branch not on origin: read the local dossier" "$out"
 
 case_desc="legacy lock and dossier"
 setup ""; write_lock ""

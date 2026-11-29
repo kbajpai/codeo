@@ -327,6 +327,18 @@ found=no
 for ((i = 0; i < 150; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
 assert_eq "branch published" yes "$found"
 
+case_desc=live_signal_with_web_a_login_variable_and_a_failing_user_endpoint
+new_world
+sed -i 's/^host:.*/host:    web/' "$clone/.codeo/active"
+(export CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=carol GH_STUB_USER=FAIL; run_settings PostToolUse "{\"cwd\": \"$clone\"}")
+assert_eq "exit" 0 "$rc"
+found=no
+for ((i = 0; i < 150; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
+assert_eq "branch published" yes "$found"
+msg=$(git -C "$origin" log -1 --format=%B refs/heads/codeo-live/104/testbox 2> /dev/null || true)
+[[ $msg == *$'\nuser: carol\n'* ]] && ok=yes || ok=no
+assert_eq "signal names the variable's login" yes "$ok"
+
 # new_world_with_dossier: new_world plus a live dossier for #104 naming feat/x and no lock,
 # committed and pushed.
 new_world_with_dossier() {

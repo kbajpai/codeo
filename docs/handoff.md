@@ -119,8 +119,10 @@ flowchart TD
     F --> G
     F2 --> G{login equals owner?}
     G -- no --> X4["refuse: belongs to OWNER"]
+    G -- "no owner recorded" --> H
     G -- yes --> H{an assignee, when there are any?}
     H -- no --> X5["refuse: is assigned to (names assignee-add when the caller is the owner)"]
+    H -- "assignees unreadable" --> X3
     H -- yes --> I{equals the lock's user, when it has one?}
     I -- no --> X6["refuse: locked by USER"]
     I -- yes --> OK["pass; notes: not independently verified (unverified), legacy lock"]

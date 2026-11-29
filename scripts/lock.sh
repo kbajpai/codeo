@@ -94,17 +94,25 @@ local_init() {
 # branch on origin, or no origin remote at all, means the local dossier; a branch on origin without
 # a dossier, or any other failure to reach origin, fails closed.
 check_owner() {
-    local n=$1 branch=$2 login=$3 type=$4 rc=0 src= p tmp owner date when assignees out ref nofh=
+    local n=$1 branch=$2 login=$3 type=$4 rc=0 src= p tmp owner date when assignees out ref nofh= ferr
     refusal= refused_owner= note=
     [[ $type != unverified ]] || note="not independently verified: hosted web session"
     ref="refs/codeo/verify/$branch"
     if [[ $(git fetch -h 2>&1) == *write-fetch-head* ]]; then nofh=--no-write-fetch-head; fi
     tmp=$(mktemp)
     if git remote get-url origin >/dev/null 2>&1; then
+        # ls-remote matches a pattern tail-wise, so a ref refs/x/refs/heads/<branch> could answer;
+        # the only effect is that the next fetch fails and the read refuses (fails closed, never a
+        # wrong pass).
         GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1 || rc=$?
         if ((rc == 0)); then
-            if ! GIT_TERMINAL_PROMPT=0 git fetch -q ${nofh:+"$nofh"} origin "+refs/heads/$branch:$ref" 2>/dev/null; then
-                refusal="codeo: could not check who owns #$n: cannot reach origin"
+            if ! ferr=$(GIT_TERMINAL_PROMPT=0 git fetch -q ${nofh:+"$nofh"} origin "+refs/heads/$branch:$ref" 2>&1 >/dev/null); then
+                ferr=${ferr%%$'\n'*}
+                if [[ -n $ferr ]]; then
+                    refusal="codeo: could not check who owns #$n: could not update $ref: $ferr"
+                else
+                    refusal="codeo: could not check who owns #$n: cannot reach origin"
+                fi
                 rm -f "$tmp"; return 2
             fi
             for p in "$state_rel/$n/init.md" "$state_rel/done/$n/init.md"; do
