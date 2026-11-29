@@ -1,8 +1,8 @@
-# Issue new-posix-help-and-quickstart — issue
+# Issue #233 — issue
 
 | | |
 |---|---|
-| Issue | _not filed yet_ |
+| Issue | https://github.com/kbajpai/codeo/issues/233 |
 | Branch | _none — /codeo:issue cuts no branch_ |
 | Updated | 2026-11-29 |
 
@@ -85,7 +85,7 @@ Issue Types: `github.sh issue-types` printed nothing (a user-owned repository), 
 **Issue B — title:** Release v1.0.13 once #A closes, and pin codeo to it
 **Labels:** `documentation`, `priority: medium`
 
-Bodies are presented in the conversation; Issue B's number is filled in after A is filed.
+Bodies are presented in the conversation; Filed as #233 (A) and #234 (B, the release).
 
 ## Outcome
 
