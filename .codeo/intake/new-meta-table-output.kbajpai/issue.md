@@ -19,9 +19,21 @@ _Pending — written at the hand-off._
 ### Q2 — Columns
 - **A.** two columns, `Fact | Value`, with the staleness paragraph kept below as now;
 - **B.** three columns, `Fact | Value | Likely stale`, marking LAN IP, Wi-Fi, Host OS and Engine, which replaces the paragraph?
+**Answer:** B — `Fact | Value | Likely stale`.
 
 ### Q3 — The lines around the facts
 The heading, the "Captured after creation: yes — …" warning and the "No host record: …" messages: should they stay as prose outside the table (my default), or should the warning become a row?
 
 ### Q4 — Scope
+**Answer:** keep as prose.
 Is anything beyond `/codeo:meta`'s display in scope, such as the host record file `~/.codeo-host` (key=value) or other host scripts? My default is display only, with the record format unchanged.
+
+## Draft
+
+**Title:** Show /codeo:meta's host record as a Markdown table with a "Likely stale" column
+**Issue Type:** none (user-owned repository has no Issue Types)
+**Labels:** `enhancement`
+**Priority:** `priority: low` (rubric: polish nobody is waiting on)
+**Open at the gate:** the one-line "snapshot, not a live reading" note that stays after the staleness paragraph goes (Q2 B) is my reading of Q2. Confirm it, or drop the note.
+
+Body: as presented in the conversation (scratchpad meta-body.md), copied in at filing.
