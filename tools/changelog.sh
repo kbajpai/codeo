@@ -41,6 +41,8 @@ assemble)
     (($# == 3)) || usage
     version=$2 date=$3
     [[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && $date =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || usage
+    month=$((10#${date:5:2})) day=$((10#${date:8:2}))
+    ((month >= 1 && month <= 12 && day >= 1 && day <= 31)) || usage
     if [[ ! -f $changelog ]]; then
         echo "changelog: no CHANGELOG.md here" >&2
         exit 1
@@ -59,8 +61,12 @@ assemble)
         echo "changelog: $changelog has an ## Unreleased heading; fold it into a fragment first" >&2
         exit 1
     fi
+    if awk 'NR == 1 { next } /^## / { exit } /[^[:space:]]/ { found = 1 } END { exit !found }' "$changelog"; then
+        echo "changelog: $changelog has text outside any release (between the title and the first ## heading); move it into a fragment first" >&2
+        exit 1
+    fi
 
-    schema= schema_from= safe= yes_notes= shared= safe_no= safe_reasons= safe_other= lc=
+    schema= schema_from= safe= yes_notes= shared= safe_no= safe_reasons= safe_other= lc= yes_lc= shared_none=
     body=
     blank_tail=$'\n''[[:blank:]]*'$'\n''$'
     for f in "${frags[@]}"; do
@@ -86,11 +92,11 @@ assemble)
                     lc=${v,,}
                     if [[ -z $v || $lc =~ ^yes($|[^[:alnum:]_]) ]]; then
                         if [[ -n $v && $lc != yes ]]; then
-                            case "; $yes_notes; " in *"; $v; "*) ;; *) yes_notes=${yes_notes:+$yes_notes; }$v ;; esac
+                            case "; $yes_lc; " in *"; $lc; "*) ;; *) yes_notes=${yes_notes:+$yes_notes; }$v yes_lc=${yes_lc:+$yes_lc; }$lc ;; esac
                         fi
                     elif [[ $lc =~ ^no($|[^[:alnum:]_]) ]]; then
                         safe_no=1
-                        [[ $v =~ ^[Nn][Oo][[:space:]]*(—|-|:|,)?[[:space:]]*(.*)$ ]]
+                        [[ $v =~ ^[Nn][Oo][[:space:]]*(—|-|:|,|\.|;)*[[:space:]]*(.*)$ ]]
                         [[ -z ${BASH_REMATCH[2]} ]] || safe_reasons=${safe_reasons:+$safe_reasons; }${BASH_REMATCH[2]}
                     else
                         safe_other=${safe_other:+$safe_other; }$v
@@ -98,7 +104,9 @@ assemble)
                     continue ;;
                 "Shared state: "*)
                     v=${line#"Shared state: "}
-                    if [[ $v != none && -n $v ]]; then
+                    if [[ $v =~ ^none($|[^[:alnum:]_]) ]]; then
+                        [[ -n $shared_none ]] || shared_none=$v
+                    elif [[ -n $v ]]; then
                         shared=${shared:+$shared; }$v
                     fi
                     continue ;;
@@ -115,7 +123,7 @@ assemble)
 
     if [[ -z $schema ]]; then
         newest=$(awk '/^## v/ { if (seen) exit; seen = 1; next } seen && /^Config schema: / { sub(/^Config schema: /, ""); print; exit }' "$changelog")
-        if [[ $newest =~ ^([0-9]+) ]]; then
+        if [[ $newest =~ ^([0-9]+)(\ \(unchanged\))?$ ]]; then
             schema="${BASH_REMATCH[1]} (unchanged)"
         else
             echo "changelog: cannot read Config schema from CHANGELOG.md; say it in a fragment" >&2
@@ -129,14 +137,16 @@ assemble)
     safe_line=${yes_notes:-yes}
     if [[ -n $safe_no ]]; then
         safe_line=no
-        [[ -z $safe_reasons && -z $safe_other ]] || safe_line="no — ${safe_reasons}${safe_reasons:+${safe_other:+; }}$safe_other"
+        caution=${safe_reasons}${safe_reasons:+${safe_other:+; }}$safe_other
+        caution=${caution}${caution:+${yes_notes:+; }}$yes_notes
+        [[ -z $caution ]] || safe_line="no — $caution"
     elif [[ -n $safe_other ]]; then
-        safe_line=$safe_other
+        safe_line=${safe_other}${yes_notes:+; $yes_notes}
     fi
     {
         printf '## %s — %s\n\n' "$version" "$date"
         printf 'Config schema: %s\n' "$schema"
-        printf 'Shared state: %s\n' "${shared:-none}"
+        printf 'Shared state: %s\n' "${shared:-${shared_none:-none}}"
         printf 'Safe to bump mid-workflow: %s\n\n' "$safe_line"
         printf '%s\n' "${body%$'\n'}"
     } > "$section"
