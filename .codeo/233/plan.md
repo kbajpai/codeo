@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Exploration is done (the host command, the four scripts it wraps, `install.sh`, the tests that pin their help and usage, the docs that quote it, the templates). Q1-Q5 are open and nothing is drafted until they are answered. The calls I will make unless you object are under `## Notes`.
+Round 1. Q1-Q5 are answered ("go with your picks": every recommendation taken) and the plan is being drafted. Exploration is done (the host command, the four scripts it wraps, `install.sh`, the tests that pin their help and usage, the docs that quote it, the templates). The calls I will make unless you object are under `## Notes`.
 
 What exploration found that shapes the questions:
 
@@ -33,6 +33,7 @@ I recommend A: the page is a reviewable document, `update` stays a list of downl
 **Options:** A (recommended) · B · no preference, you pick.
 
 **Answer:**
+A: a `codeo.1` roff file in the repository, downloaded like a script. As recommended. Given in the conversation: "go with your picks".
 
 ### Q2 — Do `codeo-host.sh` and `codeo-track.sh` get `-h`/`--help` too?
 
@@ -41,6 +42,7 @@ I recommend A: the page is a reviewable document, `update` stays a list of downl
 **Options:** all five scripts and `install.sh`, each with the seven sections (ENVIRONMENT says "none" where there is none) — about 20 lines each, and tested the same way (recommended) · only the three the criterion names, leaving `codeo-host.sh` and `codeo-track.sh` as they are · the three plus `codeo-track.sh`.
 
 **Answer:**
+All five scripts and `install.sh`, each with the seven sections. As recommended. Given in the conversation: "go with your picks".
 
 ### Q3 — Do projects that adopt the container templates get the man page too?
 
@@ -49,6 +51,7 @@ I recommend A: the page is a reviewable document, `update` stays a list of downl
 **Options:** yes — add the page to `templates/containers/` as a managed file, and make the man page download non-fatal in any case so a project that has not re-rendered still updates (recommended) · no — codeo's own repository only, with the man page step skipped when the project's repository lacks it, at the cost of two behaviours in `update`.
 
 **Answer:**
+Yes: the page goes into `templates/containers/` as a managed file, and the man page download is non-fatal. As recommended. Given in the conversation: "go with your picks".
 
 ### Q4 — Which route does the quick start lead with?
 
@@ -57,6 +60,7 @@ I recommend A: the page is a reviewable document, `update` stays a list of downl
 **Options:** the container route as the main path, with a short "or use a sandbox" section that links to `.sbx/README.md` (recommended) · both routes written out in full, side by side · the container route only.
 
 **Answer:**
+The container route as the main path, with a short sandbox section linking to `.sbx/README.md`. As recommended. Given in the conversation: "go with your picks".
 
 ### Q5 — #220 changes four of the test files this plan changes. How do the two coordinate?
 
@@ -65,6 +69,7 @@ I recommend A: the page is a reviewable document, `update` stays a list of downl
 **Options:** *proceed and coordinate* — start from `origin/main` and merge it at the start of each round, and put new cases in new files where that is possible (recommended; #220 is back in planning, so waiting on it has no end date) · *sequence after #220* — this plan waits until #220 is merged · *re-scope* — leave `tests/sandbox.test.sh`, `tests/cmd-mode.test.sh` and `tests/install.test.sh` out and give `codeo-container.sh`, `codeo-sandbox.sh` and `install.sh` their help in a follow-up issue.
 
 **Answer:**
+Proceed and coordinate: merge `origin/main` at the start of each round. As recommended. Given in the conversation: "go with your picks".
 
 ## Notes
 
@@ -81,6 +86,15 @@ I recommend A: the page is a reviewable document, `update` stays a list of downl
 9. **Changelog:** `changelog.d/233.md`. No invariants document is configured, no shared environment (no lease marker), no `wiki` module.
 
 **Footprint against other workflows.** `#198` (`feat/198-stop-run-files-intake-drafts`, step `init`) touches skills, `scripts/intake.sh`, `docs/dossier.md` and `docs/skills*.md`: no overlap with the files above. `#220` overlaps as Q5 says. This change touches nothing under `skills/**`, so it takes no `skill:` lease.
+
+### Footprint
+
+```
+files:      .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/codeo-track.sh, .sbx/codeo-sandbox.sh, install.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers/.sbx/codeo-sandbox.sh, scripts/containers.sh, tests/fixtures/help-harness.sh, tests/codeo-help.test.sh, tests/script-help.test.sh, tests/manpage.test.sh, tests/quickstart.test.sh, tests/codeo-command.test.sh, tests/cmd-mode.test.sh, tests/sandbox.test.sh, tests/install.test.sh, tests/readme.test.sh, tests/containers.test.sh, docs/quickstart.md, README.md, .devcontainer/README.md, .sbx/README.md, docs/container-templates.md, docs/home-checkout.md, docs/release-checklist.md, changelog.d/233.md, docs/plans/2026-11-29-posix-help-quickstart-233.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #220 — tests/codeo-command.test.sh, tests/install.test.sh, tests/sandbox.test.sh, tests/cmd-mode.test.sh (Q5)
+```
 
 ## Outcome
 
