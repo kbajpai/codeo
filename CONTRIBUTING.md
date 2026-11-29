@@ -22,7 +22,7 @@ If the `/codeo:*` commands are not listed after the hook ran, start a new sessio
 bash tests/run.sh [pattern]   # runs tests/*.test.sh whose name contains the pattern
 ```
 
-Tests run under `set -euo pipefail`, so a producer piped into `grep -q` dies of SIGPIPE when the match comes early, and the pipeline fails on a loaded machine. A test writes `grep -q X <(producer)` or `grep -q X <<<"$v"`, and `tests/pipefail-safe.test.sh` fails any test that ends a pipeline in `grep -q`.
+Tests run under `set -euo pipefail`, so a producer piped into `grep -q` dies of SIGPIPE when the match comes early, and the pipeline fails on a loaded machine. A test writes `grep -q X <(producer)` or `grep -q X <<<"$v"`, and `tests/pipefail-safe.test.sh` fails a test statement whose pipeline ends in `grep -q`, `--quiet` or `--silent`. A test that bounds elapsed time uses a bound well above its idle time and well below the stall it catches, so load cannot trip it.
 
 `tests/sandbox.test.sh` sets its own `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` and `XDG_CONFIG_HOME`, so the machine's git configuration cannot change a result. A new test that runs real `git` against a scratch repository sets the same three variables.
 

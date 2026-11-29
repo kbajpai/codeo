@@ -1463,10 +1463,11 @@ pin_setup_ignores_a_global_excludes_file_listing_sbx() {
     printf '[core]\n\texcludesFile = %s/ignore\n' "$h" >"$h/gitconfig"
     export GIT_CONFIG_GLOBAL="$h/gitconfig" XDG_CONFIG_HOME="$h/xdg"
     # Backgrounded and waited on: errexit is off inside an `if` condition, so the subshell would not stop at git add.
-    (pin_setup hostile-raw a b) >/dev/null 2>&1 &
+    (pin_setup hostile-raw a b) >/dev/null 2>"$scratch/hostile-raw.err" &
     if wait $!; then
         fail "the hostile global excludes did not stop git add .sbx, so this case proves nothing"
     fi
+    grep -qF 'ignored' "$scratch/hostile-raw.err" || fail "the control failed, but not because git refused an ignored path: $(cat "$scratch/hostile-raw.err")"
     isolate_git_config
     pin_setup hostile a b
     $real_git -C "$sb_dir/origin.git" cat-file -e fix/x:.sbx/claude-image || fail "the pin was not committed under a hostile global excludes file"
