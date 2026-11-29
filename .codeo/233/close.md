@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Phase 1, stopped before the pull request opens: the verdict is clear (`qc.md` round 3), the tree is clean and pushed and the branch merges cleanly into `origin/main`, but `overlap.sh 233` printed one overlap not yet raised in this form (Q1). Next step: answer Q1, then `/codeo:close` again.
+Phase 1, Q1 answered (A). Next: archive the dossier and open the pull request.
 
 ## Questions
 
@@ -23,6 +23,7 @@ Phase 1, stopped before the pull request opens: the verdict is clear (`qc.md` ro
 **Options:** A (recommended) · B · C · no preference, you pick.
 
 **Answer:**
+A — proceed and coordinate. Given in the conversation: "Proceed & Coordinate".
 
 ## Notes
 
