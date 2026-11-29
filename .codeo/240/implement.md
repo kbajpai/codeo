@@ -94,9 +94,25 @@ Every finding was checked against the code first; F1-F5, F7 and F8 held and were
 
 **Build and checks:** the `shell` build (`true`) exited 0; `bash tests/run.sh` ends `all cases passed`; `bash scripts/containers.sh --check` prints only `ok` lines; `overlap.sh --outside 240` prints nothing.
 
+### Round 5
+
+2026-11-29
+(send-back from qc.md round 4)
+
+Every finding was checked against the code first; F1-F4 and F6 held and were fixed in `45723fd`. F5, F7 and F8 are recorded by QC as no action. No subagents were dispatched: the fixes are one-line wording and documentation edits.
+
+- **F1:** `changelog.d/240.md` says the guard refuses "a rename into `.codeo/` from a file outside it".
+- **F2:** the `reconcile_run` stop message and `docs/dossier.md` say to "move it to another run file name".
+- **F3:** the `run-file:` header of `scripts/intake.sh` says run-file rewrites a stale local copy from origin and that run-file and commit stop on an open edited copy.
+- **F4:** `docs/home-checkout.md` says the allowed list is not exhaustive (naming the other writers) and lists the early return for a `git -C` target whose checkout has no `role.sh`.
+- **F6:** `docs/release-checklist.md` step 6 loses the doubled "first"; `README.md` and `docs/skills.md` say `codeo go` prints only `container:` and `branch:` on stdout and that `codeo issue`'s output goes to stderr.
+
+**Build and checks:** the `shell` build (`true`) exited 0; `tests/readme`, `intake`, `home-guard`, `changelog` and `script-help` tests end `all cases passed`; `bash scripts/containers.sh --check` prints only `ok` lines. The full suite is `/codeo:qc`'s.
+
 ## Log
 
 - 2026-11-29 — implemented: 10 tasks, 15 commits c32367f..411b210 · cost: 80m · sonnet-5-5 1.3M in + 40.9M cached / 231k out
 - 2026-11-29 — round 2 after qc.md round 1: F1-F9 and F11 fixed, F10 accepted; 2 commits 3ccc684, aab7f60 · cost: 9m · sonnet-5-5 499k in + 6.4M cached / 29k out
 - 2026-11-29 — round 3 after qc.md round 2: F1-F5 fixed; 1 commit 10ef1b9 · cost: 3m · sonnet-5-5 82k in + 4.1M cached / 10k out
 - 2026-11-29 — round 4 after qc.md round 3: F1-F5 F7 F8 fixed; 2 commits 77913b1, 88728b2 · cost: 11m · sonnet-5-5 213k in + 9.3M cached / 46k out
+- 2026-11-29 — round 5 after qc.md round 4: F1-F4 F6 fixed; 1 commit 45723fd · cost: 5m · sonnet-5-5 est. small
