@@ -65,7 +65,7 @@ grep -qF -- 'When `user whoami` exits 1, print its one `codeo:` line and stop' "
 ! grep -qF -- 'no login to' "$skill" "$skill" || fail "the skill still has [no login to]"
 ! grep -qF -- 'user login' "$skill" || fail "the skill still has [user login]"
 grep -qF -- '| Owner | <login> |' "$skill" || fail "the skill names no Owner row"
-! sed -n '/^```markdown/,/^```/p' "$skill" | grep -qF -- '| Owner |' || fail "the Outcome template carries an Owner row — it lives in the header table"
+! grep -qF -- '| Owner |' <(sed -n '/^```markdown/,/^```/p' "$skill") || fail "the Outcome template carries an Owner row — it lives in the header table"
 step_contains "step 9 puts the owner in the header table" 9 "the header table, after \`| Branch |\`"
 step_contains "the resume passes the whoami login to --resume-line" 6 'whoami` printed'
 grep -qF -- '<!-- rule: init-11 -->' "$skill" || fail "marker init-11 is missing"

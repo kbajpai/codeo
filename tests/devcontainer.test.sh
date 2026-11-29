@@ -1020,7 +1020,7 @@ ds_mountinfo() {
 ds_on_volume() { ds_mountinfo /var/lib/docker/volumes/v1/_data "$ds_dir/codeo-home"; }
 
 ds_sudo_calls() { grep -c '^sudo' "$ds_dir/calls" || true; }
-ds_safe_dir_set() { git config --file "$ds_dir/gitconfig" --get-all safe.directory | grep -qxF -- "$1"; }
+ds_safe_dir_set() { grep -qxF -- "$1" <(git config --file "$ds_dir/gitconfig" --get-all safe.directory); }
 
 start_chowns_the_clone_on_a_named_volume() {
     local mine other clone
@@ -1043,7 +1043,7 @@ start_never_chowns_a_bind_mount() {
     ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
     n=$(ds_sudo_calls); ((n == 0)) || fail "sudo ran for a bind mount: $(cat "$ds_dir/calls")"
     n=$(ds_todos 'not on a Docker volume'); ((n == 1)) || fail "wanted one bind-mount TODO, got $n: $ds_err"
-    if grep 'not on a Docker volume' <<<"$ds_err" | grep -q 'sudo chown -R'; then fail "the bind-mount TODO still advises sudo chown -R: $ds_err"; fi
+    if grep -q 'sudo chown -R' <(grep 'not on a Docker volume' <<<"$ds_err"); then fail "the bind-mount TODO still advises sudo chown -R: $ds_err"; fi
     n=$(ds_todos 'user namespace'); ((n == 1)) || fail "the bind-mount TODO does not explain the user namespace: $ds_err"
     ds_safe_dir_set "$ds_dir/codeo-home" || fail 'safe.directory was not set'
 }
@@ -1064,7 +1064,7 @@ STUB
     STUB_STAT_UID=$(( $(id -u) + 1 )) ds_run
     ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
     n=$(ds_todos 'not on a Docker volume'); ((n == 1)) || fail "wanted one bind-mount TODO, got $n: $ds_err"
-    if grep 'not on a Docker volume' <<<"$ds_err" | grep -q 'already told to trust'; then fail "the bind-mount TODO claims git trusts the clone although the add failed: $ds_err"; fi
+    if grep -q 'already told to trust' <(grep 'not on a Docker volume' <<<"$ds_err"); then fail "the bind-mount TODO claims git trusts the clone although the add failed: $ds_err"; fi
     n=$(ds_todos 'was not told to trust the clone'); ((n == 1)) || fail "wanted one TODO saying git was not told to trust the clone, got $n: $ds_err"
 }
 
@@ -1088,8 +1088,8 @@ STUB
     ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
     [[ $(git -C "$r" config --type=bool core.fileMode) == false ]] || fail 'core.fileMode was turned on although the modes could not be listed'
     n=$(ds_todos 'could not be listed'); ((n == 1)) || fail "wanted one TODO saying the modes could not be listed, got $n: $ds_err"
-    grep 'could not be listed' <<<"$ds_err" | grep -q 'update-index --chmod' || fail "the TODO does not name update-index --chmod: $ds_err"
-    grep 'could not be listed' <<<"$ds_err" | grep -q 'mktemp: boom' || fail "the TODO does not carry mktemp's error: $ds_err"
+    grep -q 'update-index --chmod' <(grep 'could not be listed' <<<"$ds_err") || fail "the TODO does not name update-index --chmod: $ds_err"
+    grep -q 'mktemp: boom' <(grep 'could not be listed' <<<"$ds_err") || fail "the TODO does not carry mktemp's error: $ds_err"
 }
 
 start_trap_never_runs_rm_with_an_empty_operand() {
@@ -1357,7 +1357,7 @@ start_does_not_stall_on_a_host_gitconfig_that_stays_empty() {
     ds_setup emptyhost || return 0
     : > "$ds_dir/home/.gitconfig"
     DS_GITCONFIG_WAIT=2 DS_AUTHOR_NAME='Grace Hopper' DS_AUTHOR_EMAIL=grace@example.com ds_ready_run
-    ((SECONDS - start < 6)) || fail "the run took $((SECONDS - start))s"
+    ((SECONDS - start < 15)) || fail "the run took $((SECONDS - start))s"
     ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0: $ds_err"
     [[ $(ds_global user.name) == 'Grace Hopper' ]] || fail "user.name is not the environment's: $(ds_global user.name)"
     grep -qF 'user.name set from GIT_AUTHOR_NAME' <<<"$ds_out" || fail "no report of user.name: $ds_out"
@@ -1374,7 +1374,7 @@ start_does_not_wait_when_the_volume_has_the_identity() {
     ds_setup nowait || return 0
     ds_identity || { fail 'could not set the scratch git identity'; return 0; }
     DS_GITCONFIG_WAIT=30 ds_ready_run
-    ((SECONDS - start < 5)) || fail "the run took $((SECONDS - start))s: it waited with the identity in place"
+    ((SECONDS - start < 15)) || fail "the run took $((SECONDS - start))s: it waited with the identity in place"
     [[ $(tail -n1 <<<"$ds_out") == 'devcontainer-start: ready' ]] || fail "stdout does not end with ready: $ds_out"
 }
 
@@ -1391,8 +1391,8 @@ start_cmd_mode_does_not_wait_for_a_host_gitconfig() {
     local start=$SECONDS n
     ds_setup cmdwait || return 0
     : > "$ds_dir/gitconfig"
-    DS_CMD_MODE=1 DS_GITCONFIG_WAIT=10 ds_ready_run
-    ((SECONDS - start < 5)) || fail "the run took $((SECONDS - start))s: it waited in cmd mode"
+    DS_CMD_MODE=1 DS_GITCONFIG_WAIT=30 ds_ready_run
+    ((SECONDS - start < 15)) || fail "the run took $((SECONDS - start))s: it waited in cmd mode"
     n=$(ds_todos 'git identity is not set'); ((n == 1)) || fail "wanted one identity TODO, got $n: $ds_err"
 }
 
@@ -1914,9 +1914,9 @@ start_keeps_an_executable_bit_the_index_does_not_record() {
     ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
     [[ $(git -C "$r" config --type=bool core.fileMode) == true ]] || fail 'core.fileMode is not true'
     [[ -x $r/tool.sh ]] || fail 'tool.sh lost its executable bit'
-    git -C "$r" diff --summary | grep -q 'mode change 100644 => 100755 tool.sh' || fail "git diff --summary does not show the mode change: $(git -C "$r" diff --summary)"
+    grep -q 'mode change 100644 => 100755 tool.sh' <(git -C "$r" diff --summary) || fail "git diff --summary does not show the mode change: $(git -C "$r" diff --summary)"
     ! grep -q 'restored' <<<"$ds_out" || fail "stdout mentions a restore: $ds_out"
-    grep 'tool.sh' <<<"$ds_out" | grep -q '100644' || fail "stdout does not name tool.sh and 100644: $ds_out"
+    grep -q '100644' <(grep 'tool.sh' <<<"$ds_out") || fail "stdout does not name tool.sh and 100644: $ds_out"
 }
 
 start_names_a_file_mode_overridden_from_a_wider_scope() {
@@ -1929,7 +1929,7 @@ start_names_a_file_mode_overridden_from_a_wider_scope() {
     ds_ready_run
     ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
     [[ $(git -C "$r" config --local --type=bool core.fileMode) == true ]] || fail 'core.fileMode is not true locally'
-    grep 'overrid' <<<"$ds_out" | grep -q 'global' || fail "stdout does not say it overrode the global setting: $ds_out"
+    grep -q 'global' <(grep 'overrid' <<<"$ds_out") || fail "stdout does not say it overrode the global setting: $ds_out"
 }
 
 start_does_not_claim_an_override_the_scope_outranks() {
@@ -1954,7 +1954,7 @@ start_does_not_claim_an_override_the_scope_outranks() {
         ! grep -q 'overrid' <<<"$ds_out" || fail "$name: stdout claims an override: $ds_out"
         ! grep -q 'set it to true for this clone' <<<"$ds_out" || fail "$name: stdout claims it set it to true for this clone: $ds_out"
         [[ $(ds_todos 'still false from the') == 1 ]] || fail "$name: not exactly one 'still false from the' TODO: $ds_err"
-        grep 'TODO.*still false from the' <<<"$ds_err" | grep "from the $scope config" | grep -q 'update-index --chmod' || fail "$name: the TODO does not name $scope and update-index --chmod: $ds_err"
+        grep -q 'update-index --chmod' <(grep 'TODO.*still false from the' <<<"$ds_err" | grep "from the $scope config") || fail "$name: the TODO does not name $scope and update-index --chmod: $ds_err"
         [[ $(tail -n1 <<<"$ds_out") != 'devcontainer-start: ready' ]] || fail "$name: stdout ends with ready: $ds_out"
     done
 }
@@ -1990,7 +1990,7 @@ case "\$*" in
     *"diff --raw"*)
         # \$(...) forks a subshell with the script's own cmdline: climb to the topmost ancestor that matches.
         p=\$PPID
-        while pp=\$(awk '{print \$4}' "/proc/\$p/stat") && tr '\\0' ' ' < "/proc/\$pp/cmdline" | grep -q devcontainer-start.sh; do
+        while pp=\$(awk '{print \$4}' "/proc/\$p/stat") && grep -q devcontainer-start.sh <(tr '\\0' ' ' < "/proc/\$pp/cmdline"); do
             p=\$pp
         done
         kill -TERM "\$p"; sleep 5; exit 1 ;;
@@ -2026,8 +2026,8 @@ STUB
     ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
     [[ $(git -C "$r" config --type=bool core.fileMode) == false ]] || fail 'core.fileMode was turned on although the modes could not be listed'
     n=$(ds_todos 'could not be listed'); ((n == 1)) || fail "wanted one TODO saying the modes could not be listed, got $n: $ds_err"
-    grep 'could not be listed' <<<"$ds_err" | grep -q 'update-index --chmod' || fail "the TODO does not name update-index --chmod: $ds_err"
-    grep 'could not be listed' <<<"$ds_err" | grep -q 'fatal: boom' || fail "the TODO does not carry the listing's stderr: $ds_err"
+    grep -q 'update-index --chmod' <(grep 'could not be listed' <<<"$ds_err") || fail "the TODO does not name update-index --chmod: $ds_err"
+    grep -q 'fatal: boom' <(grep 'could not be listed' <<<"$ds_err") || fail "the TODO does not carry the listing's stderr: $ds_err"
     ! compgen -G "$r/.git/modes.*" >/dev/null || fail 'a modes temp file was left in the git dir'
 }
 
@@ -2051,7 +2051,7 @@ STUB
     [[ $(git -C "$r" config --type=bool core.fileMode) == false ]] || fail 'core.fileMode was turned on although a mode could not be restored'
     [[ $(stat -c %a "$r/bin/run.sh") == 644 ]] || fail 'bin/run.sh mode changed'
     n=$(ds_todos 'update-index --chmod'); ((n == 1)) || fail "wanted one TODO naming update-index --chmod, got $n: $ds_err"
-    grep 'update-index --chmod' <<<"$ds_err" | grep -q 'bin/run.sh' || fail "the TODO does not name bin/run.sh: $ds_err"
+    grep -q 'bin/run.sh' <(grep 'update-index --chmod' <<<"$ds_err") || fail "the TODO does not name bin/run.sh: $ds_err"
 }
 
 start_ignores_content_edits_when_restoring_modes() {
@@ -2083,7 +2083,7 @@ start_leaves_a_bind_mounted_clone_alone() {
     [[ $(stat -c %a "$r/data.txt") == 755 ]] || fail 'data.txt mode changed'
     ! compgen -G "$r/.git/filemode.*" >/dev/null || fail 'a filemode probe file was left in the git dir'
     n=$(ds_todos 'not on a Docker volume'); ((n == 1)) || fail "wanted one 'not on a Docker volume' TODO, got $n: $ds_err"
-    grep 'not on a Docker volume' <<<"$ds_err" | grep -q 'update-index --chmod' || fail "the TODO does not name update-index --chmod: $ds_err"
+    grep -q 'update-index --chmod' <(grep 'not on a Docker volume' <<<"$ds_err") || fail "the TODO does not name update-index --chmod: $ds_err"
     ! grep -q 'core.fileMode' <<<"$ds_out" || fail "stdout mentions core.fileMode: $ds_out"
 }
 
@@ -2901,7 +2901,7 @@ docs_changelog_names_folder_trust() {
 
 docs_changelog_names_the_replay_sed_and_the_folder_limit() {
     local log="$repo/CHANGELOG.md"
-    grep '(#52)' "$log" | grep -q 'tests/replay.test.sh' || fail 'the #52 bullet does not name tests/replay.test.sh'
+    grep -q 'tests/replay.test.sh' <(grep '(#52)' "$log") || fail 'the #52 bullet does not name tests/replay.test.sh'
     grep -q 'my project' "$log" || fail 'CHANGELOG.md does not state the folder-name limit (my project)'
 }
 

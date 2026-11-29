@@ -194,7 +194,7 @@ rebuild_removes_the_container_and_keeps_the_volumes() {
     if [[ -z "$rm_at" || -z "$build_at" || -z "$run_at" ]] || ((rm_at > build_at || build_at > run_at)); then
         fail "expected rm, then build, then run; calls were: $calls"
     fi
-    if printf '%s\n' "$calls" | grep -q '^volume'; then fail "a volume was touched: $calls"; fi
+    if grep -q '^volume' <<<"$calls"; then fail "a volume was touched: $calls"; fi
 }
 
 home_reports_a_failed_clone_as_one_line() {
@@ -204,7 +204,7 @@ home_reports_a_failed_clone_as_one_line() {
     [[ "$cm_err" != *$'\n'* && -n "$cm_err" ]] || fail "stderr is not one line: $cm_err"
     [[ "$cm_err" == *main* && "$cm_err" == *"$url"* && "$cm_err" == *codeo-home* ]] \
         || fail "stderr misses the branch, URL or name: $cm_err"
-    if cm_calls | grep -q 'devcontainer-start.sh'; then fail "the start script ran after a failed clone"; fi
+    if grep -q 'devcontainer-start.sh' <(cm_calls); then fail "the start script ran after a failed clone"; fi
 }
 
 the_script_is_committed_executable_with_a_bash_shebang() {
@@ -238,7 +238,7 @@ identity_is_passed_to_the_start_script_only() {
     local want="exec -e GIT_AUTHOR_NAME=Ada O'Neil -e GIT_AUTHOR_EMAIL=ada@example.com $l_start_id"
     [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_image" "$l_build" "$l_run" "$l_chown" "$l_test" "$l_clone" "$want")" ]] \
         || fail "calls were: $(cm_calls)"
-    if cm_calls | grep '^run ' | grep -q GIT_AUTHOR; then fail "run carries the identity"; fi
+    if grep -q GIT_AUTHOR <(cm_calls | grep '^run '); then fail "run carries the identity"; fi
 }
 
 identity_falls_back_to_the_host_environment_then_to_nothing() {
@@ -342,7 +342,7 @@ issue_on_a_running_container_is_refused() {
     STUB_CLONE=present cm_run issue 5 feat/x
     ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
     [[ "$cm_err" == "$(issue_existing_line 5 feat/x running)" ]] || fail "stderr: $cm_err"
-    if cm_calls | grep -qE '^(start|run|rm|build|exec)'; then fail "calls were: $(cm_calls)"; fi
+    if grep -qE '^(start|run|rm|build|exec)' <(cm_calls); then fail "calls were: $(cm_calls)"; fi
 }
 
 issue_on_a_stopped_container_is_refused_and_not_started() {
@@ -351,7 +351,7 @@ issue_on_a_stopped_container_is_refused_and_not_started() {
     STUB_CLONE=present cm_run issue 5 feat/x
     ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
     [[ "$cm_err" == "$(issue_existing_line 5 feat/x stopped)" ]] || fail "stderr: $cm_err"
-    if cm_calls | grep -q '^start'; then fail "the container was started: $(cm_calls)"; fi
+    if grep -q '^start' <(cm_calls); then fail "the container was started: $(cm_calls)"; fi
 }
 
 issue_rebuild_on_a_matching_clone_goes_ahead() {
@@ -369,7 +369,7 @@ issue_rebuild_on_another_branch_is_refused() {
     STUB_IMAGE=present STUB_CLONE=present STUB_BRANCH=feat/old cm_run issue 5 feat/x --rebuild
     ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
     [[ "$cm_err" == "$(issue_mismatch_line 5 feat/old feat/x)" ]] || fail "stderr: $cm_err"
-    if cm_calls | grep -q 'devcontainer-start.sh'; then fail "the start script ran: $(cm_calls)"; fi
+    if grep -q 'devcontainer-start.sh' <(cm_calls); then fail "the start script ran: $(cm_calls)"; fi
 }
 
 issue_on_a_volume_left_without_its_container_checks_the_branch() {
@@ -378,7 +378,7 @@ issue_on_a_volume_left_without_its_container_checks_the_branch() {
     ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
     [[ "$cm_err" == "$(issue_mismatch_line 5 '' feat/x)" ]] || fail "stderr: $cm_err"
     [[ "$cm_err" == *"is on (no branch), not 'feat/x'"* ]] || fail "no-branch wording: $cm_err"
-    if cm_calls | grep -q 'devcontainer-start.sh'; then fail "the start script ran: $(cm_calls)"; fi
+    if grep -q 'devcontainer-start.sh' <(cm_calls); then fail "the start script ran: $(cm_calls)"; fi
 }
 
 home_rerun_still_runs_the_start_script_on_an_existing_container() {
@@ -416,13 +416,13 @@ shell_on_a_missing_container_names_the_command_that_creates_it() {
     ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
     [[ -n "$cm_err" && "$cm_err" != *$'\n'* && "$cm_err" == *"codeo-container.sh issue 113 <branch>"* ]] \
         || fail "stderr was: $cm_err"
-    if cm_calls | grep -q '^exec'; then fail "exec ran on a missing container: $(cm_calls)"; fi
+    if grep -q '^exec' <(cm_calls); then fail "exec ran on a missing container: $(cm_calls)"; fi
     cm_setup shellmissinghome
     cm_run shell home
     ((cm_rc == 1)) || fail "home exited $cm_rc, not 1"
     [[ -n "$cm_err" && "$cm_err" != *$'\n'* && "$cm_err" == *"no container codeo-home: create it with 'bash codeo-container.sh home'"* ]] \
         || fail "home stderr was: $cm_err"
-    if cm_calls | grep -q '^exec'; then fail "exec ran on a missing home: $(cm_calls)"; fi
+    if grep -q '^exec' <(cm_calls); then fail "exec ran on a missing home: $(cm_calls)"; fi
 }
 
 shell_rejects_anything_but_home_or_a_number() {
@@ -538,7 +538,7 @@ a_refused_confirm_stops_before_build_and_run() {
     cm_setup track_refuse
     STUB_CONFIRM_RC=1 cm_run issue 152 feat/x
     ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
-    if cm_all | grep -qE '^(build|run|rm|start)'; then fail "docker went on: $(cm_all)"; fi
+    if grep -qE '^(build|run|rm|start)' <(cm_all); then fail "docker went on: $(cm_all)"; fi
     [[ "$(<"$cm_dir/track")" == 'confirm 152' ]] || fail "tracker calls: $(<"$cm_dir/track")"
 }
 
@@ -605,7 +605,7 @@ an_existing_container_is_warned_about_and_refused_without_the_tracker() {
         [[ "$cm_err" == "codeo-container: warning: codeo-152 already exists on this host ($state)"$'\n'* ]] \
             || fail "$state stderr: $cm_err"
         [[ ! -s "$cm_dir/track" ]] || fail "$state called the tracker: $(<"$cm_dir/track")"
-        if cm_calls | grep -q '^run '; then fail "$state ran a container"; fi
+        if grep -q '^run ' <(cm_calls); then fail "$state ran a container"; fi
     done
 }
 
@@ -628,7 +628,7 @@ a_missing_tracker_is_noted_and_creation_goes_on() {
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$cm_err" == *"codeo-container: note: codeo-track.sh is not beside this script, so nothing was recorded on the issue (codeo update fetches it)"* ]] \
         || fail "no note: $cm_err"
-    cm_calls | grep -q '^run ' || fail "no docker run: $(cm_calls)"
+    grep -q '^run ' <(cm_calls) || fail "no docker run: $(cm_calls)"
 }
 
 the_tracker_beside_a_bare_script_name_is_found() {
@@ -696,7 +696,7 @@ script_uses_only_bash_3_2_and_bsd_constructs() {
     [[ -z "$hit" ]] || fail "uses a case-conversion expansion (bash 4+): $hit"
     hit=$(printf '%s\n' "$code" | grep -nE '\[\[.*=~[[:space:]]*["'"'"']') || hit=''
     [[ -z "$hit" ]] || fail "quotes a [[ =~ ]] pattern (bash 3.2 matches it literally): $hit"
-    printf '%s\n' "$code" | grep -qxF 'set -euo pipefail' || fail "no 'set -euo pipefail' line"
+    grep -qxF 'set -euo pipefail' <<<"$code" || fail "no 'set -euo pipefail' line"
 }
 
 docs_readme_documents_the_command_line_route() {

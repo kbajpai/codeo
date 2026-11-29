@@ -2484,7 +2484,7 @@ t_rm_container_fetches_missing_tracker() {
     [[ "$cm_status" -eq 0 && -z "$cm_err" ]] || fail "exit $cm_status, err: $cm_err"
     [[ -x "$cm_home/codeo-track.sh" ]] || fail "tracker not installed"
     [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 1 ]] || fail "want one curl: $(cat "$cm_dir/calls")"
-    grep '^curl ' "$cm_dir/calls" | grep -q 'codeo-track.sh$' || fail "wrong file fetched"
+    grep -q 'codeo-track.sh$' <(grep '^curl ' "$cm_dir/calls") || fail "wrong file fetched"
     local want=$'mark 152 container codeo-152 removed\nmark 152 volume codeo-152 removed\nmark 152 image codeo-dev:codeo-152 removed'
     [[ "$(cat "$cm_dir/track" 2>/dev/null)" == "$want" ]] || fail "track: $(tr '\n' '|' <"$cm_dir/track")"
 }
@@ -2808,7 +2808,7 @@ t_go_keychain_locked_makes_no_other_call() {
 t_go_never_passes_bare() {
     go_setup "$current"
     done_run go 5
-    ! grep "^claude " "$cm_dir/calls" | grep -qE -- "--bare|--dangerously-skip-permissions" || fail "claude called with a banned flag"
+    ! grep -qE -- "--bare|--dangerously-skip-permissions" <(grep "^claude " "$cm_dir/calls") || fail "claude called with a banned flag"
 }
 
 
