@@ -193,6 +193,7 @@ step6=$(grep '^6\. ' <<<"$start" || true)
 [[ "$step6" == *again* ]] || fail start-here "step 6 does not say \"again\""
 [[ "$step6" == *'send-back'* ]] || fail start-here "step 6 does not mention send-back"
 [[ "$step6" == *'background watch'* ]] || fail start-here "step 6 does not mention background watch"
+[[ "$step6" == *'`host` is `web`'* ]] || fail start-here "step 6 does not say the background watch is not offered when the lock's host is web"
 
 # walkthrough: six ### steps, in order.
 steps=$(section "$readme" "Your first workflow" | sed -n 's/^### \(.*\)$/\1/p')

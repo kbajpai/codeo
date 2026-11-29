@@ -106,6 +106,23 @@ doctor_reports_a_todo_marker_as_a_config_failure_and_skips_the_ruleset() {
     grep -q '^fail ruleset: skipped: baseBranch is not set' <<<"$out" || fail "ruleset not skipped"
 }
 
+doctor_without_a_base_branch_key_says_config_is_unusable() {
+    jq 'del(.baseBranch)' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    grep -qxF 'fail ruleset: skipped: config is unusable' <<<"$out" || fail "a missing baseBranch key is not config is unusable"
+    ! grep -qF 'baseBranch is not set' <<<"$out" || fail "a missing baseBranch key printed baseBranch is not set"
+}
+
+doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels() {
+    jq '.repo.name = "TODO-set-me" | .issue.priority = true' <<<"$healthy" > .codeo/config.json
+    GH_LABELS_FAIL=1 run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    grep -q '^fail config: .*repo.name is still TODO-set-me' <<<"$out" || fail "no config failure"
+    grep -q '^ok schema: ' <<<"$out" || fail "schema is not ok with a TODO repo name"
+    ! grep -qF 'priority-labels' <<<"$out" || fail "a priority-labels line printed with an unusable config"
+}
+
 doctor_reports_an_unauthenticated_gh_without_hanging() {
     echo "$healthy" > .codeo/config.json
     out=$(GH_AUTH_FAIL=1 timeout 20 bash "$script" 2>&1) && rc=0 || rc=$?
@@ -376,7 +393,8 @@ doctor_fails_containers_without_the_plugin_pin() {
     rm -rf .devcontainer .sbx .codeo/overlays
 }
 
-for c in doctor_fails_containers_without_the_plugin_pin doctor_overlays_ok_with_trailing_whitespace_and_crlf doctor_overlays_fail_on_a_duplicate_section \
+for c in doctor_without_a_base_branch_key_says_config_is_unusable \
+    doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels doctor_fails_containers_without_the_plugin_pin doctor_overlays_ok_with_trailing_whitespace_and_crlf doctor_overlays_fail_on_a_duplicate_section \
     doctor_overlays_hint_at_a_double_space_heading doctor_superpowers_json_without_plugins_key_is_not_a_fail \
     doctor_overlays_ok_when_none doctor_overlays_ok_counts_sections \
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
