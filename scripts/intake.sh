@@ -145,8 +145,9 @@ env_resource=
 
 die() { echo "intake: $*" >&2; exit 1; }
 
-# The login of whoever is acting, or the one `codeo:` line of codeo_whoami and exit 1. Only a draft
-# directory (new-<slug>.<login>) needs it, so commit <N>, restore and every lease verb never call gh.
+# The login of whoever is acting, or the one `codeo:` line of codeo_whoami and exit 1. A draft
+# directory (new-<slug>.<login>), run-file and commit triage|cleanup need it; commit <N>, restore and
+# every lease verb never call gh.
 me() {
     local row login
     row=$(codeo_whoami) || exit 1

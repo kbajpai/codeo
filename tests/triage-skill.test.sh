@@ -41,7 +41,6 @@ must_contain "no move quotes the status line" 'the `status` line when no move wa
 must_contain "the question says when the card moves" 'the card moves to Backlog when it is not already there'
 must_contain "reads the threshold" '.triage.parkedDays // 7'
 must_contain "more than the threshold is parked" 'more than the threshold'
-must_contain "within the threshold is listed, not asked" 'listed in the run'"'"'s `## Outcome` with its `touched:` and `waits:` lines and not asked about'
 must_contain "quotes the date and the threshold" 'quote its `touched:` line and the threshold'
 must_contain "parked fingerprint" '`parked:<N>:<touched date>`'
 must_contain "board fingerprint" '`board:<N>:<Status found>`'
@@ -80,11 +79,21 @@ must_lack "no same-day -2 sentence" 'adds `-2`'
 must_contain "the commit pushes only the caller's run files and the ledger" "pushes only the caller's own run files and the ledger"
 must_contain "a weak decision never replaces a firm one" 'a weak decision (`deferred`, `fix named`) never replaces a firm one'
 must_contain "a run is open while it has a question and no written outcome" 'has a question and no written outcome'
-must_contain "an answered run resumes from any day" 'An answered run still resumes, from any day'
+must_contain "an answered run resumes from any day" 'An answered run resumes, from any day'
 must_contain "the fingerprint names a draft with its owner" 'is only for a `new-<slug>.<login>/` draft.'
 must_contain "the intake branch draft is named with its owner" 'On `codeo/intake`: a `new-<slug>.<login>/` directory is a draft never filed'
 must_lack "no bare new-<slug>/ draft in the collect step" 'a `new-<slug>/` directory is a draft never filed'
 must_lack "no bare new-<slug>/ draft in the fingerprint rule" 'is only for a `new-<slug>/` draft'
+
+must_contain "step 4 creates the run file with a pending outcome" 'its `## Outcome` set to `_Pending — written at the hand-off._`'
+must_contain "interim notes go under Notes" 'Every note taken before step 6 goes under the run'"'"'s `## Notes`'
+must_contain "step 6 writes the real outcome" 'write the run'"'"'s `## Outcome`, replacing the placeholder'
+must_contain "within the threshold is noted under Notes" 'listed under the run'"'"'s `## Notes` with its `touched:` and `waits:` lines and not asked about'
+must_lack "no board-comparison note in Outcome" 'in the run'"'"'s `## Outcome` that the board comparison was unavailable'
+must_lack "no interim quote in Outcome" 'quoting in the run'"'"'s `## Outcome` the line the script printed'
+must_lack "no live-unknown note in Outcome" 'say so in the run'"'"'s `## Outcome`'
+must_lack "no skipped-review note in Outcome" 'from a local checkout for this source" in its `## Outcome`'
+must_lack "no still-resumes wording" 'An answered run still resumes'
 
 if ((failures)); then
     echo "$failures case(s) failed"

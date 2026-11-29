@@ -102,7 +102,7 @@ is the container the message names.
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" run-file triage`. It prints `resume<TAB><path>`
    when the caller has an open run file, and `new<TAB><path>` with the name for a new one. A run is
    open while it has a question and no written outcome: a `### Q` line, and a `## Outcome` that is
-   empty or still starts `_Pending`. An answered run still resumes, from any day, until its
+   empty or still starts `_Pending`. An answered run resumes, from any day, until its
    `## Outcome` is written. On `resume`, the run is in progress: resume it at step 5 rather than
    starting another. On `new`, start a new run and write it to that path. Step 0
    resumes only the caller's own run (a run file is the caller's when its name carries their
@@ -135,10 +135,10 @@ is the container the message names.
         until the workflow has an assignee, and *dismiss* is what stops it.
         A workflow that is both carries both fingerprints in its one question.
         One within the threshold and assigned is
-        listed in the run's `## Outcome` with its `touched:` and `waits:` lines and not asked about.
+        listed under the run's `## Notes` with its `touched:` and `waits:` lines and not asked about.
         A workflow whose block carries a `live:` line has a session working it now: quote the line as
         evidence and do not ask about it as parked work. `live: unknown` means the signals could not
-        be read; judge that workflow as before and say so in the run's `## Outcome`.
+        be read; judge that workflow as before and say so in the run's `## Notes`.
       - **Board mismatch.** With a board, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" status <N>`
         for each workflow in flight, compared with what is pushed. The statuses are the options
         `board.statuses` names, as `/codeo:init` and `/codeo:close` name them; a pull request's state
@@ -164,9 +164,9 @@ is the container the message names.
         line, the `step:` line and the pull request's state; the fingerprint is
         `board:<N>:<Status found>`. With no board there is nothing to compare (the run's opening
         line already says the board is not configured). `unavailable` is never a mismatch: say
-        once in the run's `## Outcome` that the board comparison was unavailable (`triage-07`).
+        once in the run's `## Notes` that the board comparison was unavailable (`triage-07`).
         Likewise a failed `board.sh status` read is never a mismatch (a non-zero exit other than
-        the not-configured exit 3): report it once in the run's `## Outcome` with the line it
+        the not-configured exit 3): report it once in the run's `## Notes` with the line it
         printed, as for `unavailable`.
         One workflow is one question: the parked facts, a board mismatch and a stash or branch
         finding for the same issue go into a single question,
@@ -214,13 +214,13 @@ is the container the message names.
         A source that is unavailable in a hosted web session is reported, never skipped silently:
         when the board is not configured, or the read is `unavailable` there, list the issue
         without that classification — as an ordinary item to ask about, since there is no board
-        Status to tell it apart from one still undecided — and note in the run's `## Outcome` that
+        Status to tell it apart from one still undecided — and note in the run's `## Notes` that
         board-status enrichment was unavailable, the same way source 1.3 reports itself skipped.
    3. **Unresolved review threads on merged PRs** — merged since the ledger's last run, or the last
       twenty on a first run.
       This one has no REST form: the session's proxy refuses GraphQL outside a pinned set of PR
       operations regardless of token, so a web-session run reports "review threads: skipped, run
-      from a local checkout for this source" in its `## Outcome` and continues with every other
+      from a local checkout for this source" in its `## Notes` and continues with every other
       source; a local checkout runs it as follows, with the owner and name read from the config as
       above:
 
@@ -248,7 +248,7 @@ is the container the message names.
       Fetch them with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" triage todo-excludes`: on
       exit 0, add the printed pathspecs (each as `':!<glob>'`) to the command; on exit 3, use the
       default: scan tracked files only, with no exclusions. On exit 1, 2 or 4 the script prints one `codeo:`
-      line: report it to the engineer in the run's `## Outcome` and use the default.
+      line: report it to the engineer in the run's `## Notes` and use the default.
 
    Collecting is lookup work — delegate a source to a subagent only when it is too large to read
    directly, and then on the configured subagent model (`models.subagent`, sonnet when unset),
@@ -265,7 +265,10 @@ is the container the message names.
    "possibly #N", with the line of the issue that covers it. Say "possibly": the engineer confirms.
 
 4. **Write the run's dossier and stop.** One numbered question per item, most actionable first —
-   a real defect before a stale doc line before a parked branch. Each question carries:
+   a real defect before a stale doc line before a parked branch. The run file is created here with
+   its `## Outcome` set to `_Pending — written at the hand-off._` and the questions, so an unanswered run reads as open.
+   Every note taken before step 6 goes under the run's `## Notes` (created when absent), including the ones step 1 collected and the ones step 5 adds while acting on answers.
+   Each question carries:
    - **What** — the item in a sentence, and the evidence:
      <!-- rule: triage-09 -->
      quote the evidence, don't summarise it — the dossier line quoted, the branch and its last
@@ -309,7 +312,7 @@ is the container the message names.
      new issue is ready to work on (with a board); yes is a *mark Ready*; a no is a *leave in the backlog*, recorded as `issue:<N>` → `backlog`, so it is not asked about again.
    - **Mark Ready** → `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> ready`, which adds the
      issue to a synced project only where that project's Status has the Ready option, and sets Ready there. Record `ready` and quote the line the script prints (it reports the old status, the new option and the project) in
-     the run's `## Outcome`.
+     the run's `## Notes`.
      <!-- rule: triage-06 -->
      A script failure — the `project` token scope is the likely one, and the script names the
      fix — is reported, the item stays unrecorded, and it comes back next run.
@@ -322,7 +325,7 @@ is the container the message names.
    - **Leave in the backlog** → with no board configured, only record it in the ledger (no
      `board.sh` call). With a board, read `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" status <N>` first:
      when it prints the Backlog status (the option `board.statuses.backlog` names, else `Backlog`), record the decision and make no `board.sh set` call; otherwise run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> backlog` as before.
-     Record it, quoting in the run's `## Outcome` the line the script printed — the `status` line when no move was made, else the `set` line — and note in the
+     Record it, quoting in the run's `## Notes` the line the script printed — the `status` line when no move was made, else the `set` line — and note in the
      `## Log` line the backlog move, its failure and the reason, or `already in Backlog`; it does not come back. A
      script failure is reported, and the decision is still recorded — the issue is on the tracker
      either way.
@@ -342,8 +345,8 @@ is the container the message names.
      A script failure is reported and the resume still named.
 
 6. **Record and report.** Append every decision to the ledger — built from the intake branch's
-   copy, as above — write the run's `## Outcome` (what was found, what was decided, the issue
-   numbers filed, the issues moved to Ready) and its `## Log` line
+   copy, as above — write the run's `## Outcome`, replacing the placeholder (what was found, what was decided, the issue
+   numbers filed, the issues moved to Ready, and any note from `## Notes` it needs) and its `## Log` line
    (`<date> — <event> · cost: <output of bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" triage>`, or
    `cost: unavailable`), and commit both through `intake.sh`. Report the issues filed, the issues
    moved to Ready (each with `/codeo:init #<N>` as its next step), the commands the engineer chose
