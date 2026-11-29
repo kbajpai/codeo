@@ -68,11 +68,20 @@ Go with the recommendation: `tests/quickstart.test.sh` reads `bash tools/changel
 
 ## Notes
 
+### Footprint
+
+```
+files:      .claude-plugin/plugin.json, .devcontainer/codeo, .devcontainer/codeo.1, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, install.sh, README.md, docs/updating.md, CHANGELOG.md, changelog.d/**, tests/install.test.sh, tests/quickstart.test.sh, .codeo/config.json, docs/plans/2026-11-29-release-v1-0-13.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 Decisions made without a question (corrections welcome):
 - The release PR comes from `release/v1.0.13`, cut from `origin/main` in a worktree, as for v1.0.11 and v1.0.12; this branch carries the pin.
 - The date in the changelog heading is the UTC date the release PR opens; 2026-11-29 in the dry-run.
 - The lock's host is `container`, so the merge, the tag push and the container rebuild are tasks on the engineer's host, each a single neutral command; no shell question is needed.
-- No shared environment, no invariants document, no `wiki` module. The footprint holds `skill:quickstart` only if a `skills/**` or `tests/*-skill.test.sh` path is in it; `tests/quickstart.test.sh` matches neither glob, so no `skill:` lease is expected.
+- No shared environment, no invariants document, no `wiki` module; `tests/quickstart.test.sh` matches neither `skills/**` nor `tests/*-skill.test.sh`, so the footprint names no `exclusive` resource and takes no lease.
 
 ## Outcome
 
