@@ -1,0 +1,9 @@
+# Read by the pipefail-safe guard in tests/readme.test.sh; never run. Correct forms the guard must leave alone.
+a || grep -q x f
+echo 'a | grep -q b'
+echo "a | grep -q b"
+# a | grep -q b
+x=1 # a | grep -q b
+grep -q x <(produce)
+grep -q x <<<"$v"
+produce | grep -c x
