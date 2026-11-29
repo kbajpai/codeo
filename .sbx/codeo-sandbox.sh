@@ -383,15 +383,15 @@ cmd_issue() {
     valid_number "$1" || usage
     valid_branch "$2" || usage
     pick_sbx
-    # The confirmation needs only <N>: ask before the clone, so a refusal leaves nothing behind. It applies
-    # when the sandbox is to be created, as ensure_sandbox does.
     state=$(sandbox_state "codeo-$1") || exit 1
-    if [[ "$state" == missing ]]; then track_confirm "$1" "$yes"; fi
     # A missing clone is made with git: on a Mac without the Command Line Tools that opens an installer or
     # fails, so say so before it starts (an absent git counts as not usable).
     if [[ ! -e "codeo-$1" ]] && host_is_macos; then
         git_is_usable || die "git is not usable: run xcode-select --install (macOS Command Line Tools), then run this again"
     fi
+    # The confirmation needs only <N>: ask before the clone, so a refusal leaves nothing behind. It applies
+    # when the sandbox is to be created, as ensure_sandbox does.
+    if [[ "$state" == missing ]]; then track_confirm "$1" "$yes"; fi
     ensure_host_clone "$1" "$2"
     ensure_windows_trust "$1"
     ensure_sandbox "$1"

@@ -1171,6 +1171,7 @@ issue_on_macos_without_command_line_tools_says_so_before_the_clone() {
     ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
     [[ "$sb_err" == *"xcode-select --install"* && "$sb_err" != *$'\n'* ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *"git clone"* ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" != *"track "* ]] || fail "tracker called: $(sb_calls)"
 }
 
 open_on_macos_with_codeo_code_skips_the_code_check() {
