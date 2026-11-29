@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written: back to `/codeo:plan` (Q1 and Q2 answered). Nothing is open.
+Round 1 is written (back to `/codeo:plan`, Q1 and Q2 answered). Round 2 ran every step and stopped at step 10 on Q3: the independent review found two widened bounds above the scripts' own default timeouts, and whether to fix that in a third plan round or clear with the limit recorded is the engineer's. No verdict is written while Q3 is open. The evidence below stands for the next invocation.
 
 ## Questions
 
@@ -37,6 +37,19 @@ The lock: `locked — skill:close behind #220` (engineer, in the conversation: "
 **Answer:**
 Fix it here — back to `/codeo:plan` (engineer, in the conversation: "Go with your picks", 2026-11-29; recorded here by the skill).
 
+### Q3 — Two widened bounds now sit above the scripts' own default timeouts, so the tests no longer tell "honours the configured limit" from "falls back to the default". Fix that in a third plan round, or clear with the limit recorded?
+
+**Why it matters:** the independent review (round 2, Important) found that two bounds this branch widened in round 2 no longer separate a configured short limit from the script's default one. I checked both against the code. **`tests/devcontainer.test.sh:1359-1360`** (`start_does_not_stall_on_a_host_gitconfig_that_stays_empty`): the test configures `CODEO_GITCONFIG_WAIT` to 2 (through `DS_GITCONFIG_WAIT=2`); `.devcontainer/scripts/devcontainer-start.sh:414` defaults it to 10 (`wait_max=${CODEO_GITCONFIG_WAIT:-10}`); the bound is now `< 15`, so a regression that ignores the setting and waits the default 10 s passes, which the old `< 6` failed. **`tests/live.test.sh:361-365`** (`beat_does_not_stall_on_a_hung_login_lookup`): the test sets `CODEO_LIVE_PUSH_TIMEOUT=1`; `scripts/live.sh:89` defaults it to 8; the bound is now `<= 10`, so a lookup that falls back to the 8 s default passes, which the old `<= 3` failed. Both still catch a truly unbounded hang (the 30 s stub, a wait that never ends). Round 2's plan chose 15 and 10 (Task 12) by the rule "well under the stall it catches" and did not weigh the default; the code does what the plan says, so a fix is the plan's. Neither bound can make `tests` flaky; the loss is that two tests catch less than they did. Everything else QC checked holds (see `## Notes`): the suite passes, and QC's own 20 loaded runs all passed.
+
+**Options:**
+- **Fix it in a third plan round.** `/codeo:plan` changes the two bounds to sit under their defaults with room for load (`< 9` for the devcontainer case, whose idle time is 2-3 s; `<= 7` for the live case, whose idle time is about 1 s) and says why; `/codeo:implement` edits two numbers; `/codeo:qc` runs again, including its 20-run check (about 35 minutes). The margins become about 3 times and 7 times the idle times, thinner than the 10 times the rule asks for, so the plan states that trade.
+- **Clear with the limit recorded.** The two findings stay non-blocking (the plan's), are written into the round and the pull request as a known limit (these two tests catch an unbounded hang, not a fall-back to the default), and go to `/codeo:triage`; `/codeo:close` follows.
+- **Make the check structural.** Count something instead of timing it (for example, have the stub record how many times the script polled, or how long the hung stub was waited on), so the configured limit is asserted without a clock. More design, a new test seam, and a third plan round.
+
+*Recommendation:* the second. The issue is about making the suite deterministic under load, and both tests still catch the hangs they exist for; the lost precision is about two defaults that moved nobody's behaviour, while a third round costs another plan, build and 20-run check. I would record it clearly rather than hide it.
+
+**Answer:**
+
 ## Notes
 
 **Round 1 evidence** (graded tree `595e4cd`; `Graded base: cd4a786cf4cfeadc2cf15b956ca7bcbdbd1fbc4a`, the sync merged `origin/main` (2 commits, `sync-main: also changed on main: tests/devcontainer.test.sh`, `… tests/install.test.sh`) and later passes found the branch already contained it; `Behind: merged 2 commit(s) from origin/main before grading`):
@@ -56,6 +69,28 @@ Fix it here — back to `/codeo:plan` (engineer, in the conversation: "Go with y
 - F4 — non-blocking; plan's: the `tests/devcontainer.test.sh:1993` rewrite sits in a heredoc stub with no `pipefail`, so the original could not have flaked; it was rewritten only because the guard scans heredoc text. Behaviour is unchanged.
 - F5 — non-blocking; plan's, for `/codeo:triage`: `live.test.sh`, `sync-main.test.sh` and `devcontainer.test.sh` run real `git` on scratch repositories without the isolation `sandbox.test.sh` now has, so a hostile global config can still change them. The issue names only `sandbox.test.sh`.
 - F6 — blocking or not by Q2; the plan's if it is fixed here: `tests/home-guard.test.sh` failed at run 19 of the 20-run check (Q2).
+
+No issue was filed by this pass (`/codeo:issue` runs in a home checkout).
+
+
+**Round 2 evidence** (graded tree `73ac95b`; `Graded base: cd4a786cf4cfeadc2cf15b956ca7bcbdbd1fbc4a`; the branch already contained `origin/main`, so no `Behind:` line):
+- `bash .devcontainer/scripts/role.sh --check qc` exit 0; `lock.sh verify` exit 0; `sync-main.sh --abort-on-conflict` exit 0 (`the branch already contains origin/main`); `overlap.sh 220` and `overlap.sh --outside 220` printed nothing (exit 0).
+- `scope.sh origin/main HEAD` → `suite.shell=true` (unclassified paths `.codeo/220/*`, `CONTRIBUTING.md`, `changelog.d/220.md`); no `deploy=` line; no environment is configured.
+- Build: the `shell` suite's `build` (`true`) exit 0.
+- Suite: `bash tests/run.sh` → `all cases passed` (real 1m13.5s).
+- 20-run check on `73ac95b`: `taskset -c 0-3 env CODEO_TEST_JOBS=8 bash tests/run.sh`, `run 1 ok` … `run 20 ok`, each log kept.
+- Criterion 2: `bash tests/pipefail-safe.test.sh` → `all cases passed`; the reviewer found 0 statements with `hits.awk` under `only=quiet` and none of the forms the guard misses.
+- Criterion 3: `GIT_CONFIG_GLOBAL=<file with core.excludesFile → ignore listing .sbx> XDG_CONFIG_HOME=<dir with git/ignore listing .sbx> bash tests/sandbox.test.sh` → `all cases passed`; the reviewer also ran it with a hostile `HOME` (`~/.gitconfig` and `~/.config/git/ignore`) and got the same.
+- `bash tests/readme.test.sh` → `all cases passed` (the guard's `hits.awk` change leaves its defaults alone). `scripts/`, `lib/`, `hooks/`, `skills/`, `templates/`, `.github/`: empty `git diff --stat`.
+- Documentation: `CONTRIBUTING.md` `## Tests` and `changelog.d/220.md` read against the code; the guard sentence names `grep -q`, `--quiet` and `--silent` and not `head` or `grep -m`; no issue number or "now" in the added page text.
+- Independent review (`QC review:`, opus, `cd4a786..73ac95b`, given only the criteria and the issue): no Critical; one Important (Q3); four Minor. "Ready to merge: With fixes."
+
+**Findings so far** (both answers):
+- F7 — non-blocking or blocking by Q3; the plan's: `tests/devcontainer.test.sh:1359-1360` and `tests/live.test.sh:361-365` (Q3).
+- F8 — non-blocking; plan's, for `/codeo:triage`: `tests/scope.test.sh:169` (`< 5`, 400-file diff, sub-second idle; outside the plan's footprint).
+- F9 — non-blocking; plan's, for `/codeo:triage`: `tests/inflight.test.sh:243` asserts a signal age of 35 s as `, 3` (a 5 s margin; outside the footprint; recorded by implement round 2).
+- F10 — non-blocking; plan's, for `/codeo:triage`: `tests/skills.test.sh:31`, `sed -n '2,$p' "$file" | awk '/^---$/{exit} {print}'` under `pipefail` — the same early-exit shape as the issue (an awk that exits at the first `---` while `sed` is still writing); `skills/close/SKILL.md` is 67,589 bytes, over a 64 KB pipe. 50 runs here did not fail it (mawk reads in large blocks). Not a `grep -q`, so outside criterion 2 and the guard.
+- F11 — non-blocking; implement's, for `/codeo:triage`: the sandbox case's positive half plants the hostile config through `GIT_CONFIG_GLOBAL`/`XDG_CONFIG_HOME` and does not show that `$HOME/.gitconfig` and `$HOME/.config/git/ignore` are overridden; the reviewer's hostile-`HOME` run passed. Also `tests/live.test.sh:497` and `:550` accept ages 0-59 while `:416` accepts `<= 60` (cosmetic).
 
 No issue was filed by this pass (`/codeo:issue` runs in a home checkout).
 
@@ -96,3 +131,4 @@ The environment is not configured, so there is no lease to release; the `skill:c
 - 2026-11-29 — round 1 stopped at step 2: Q1 raised (overlap with #198) · cost: 0m · opus-5-5 276k in + 324k cached / 841 out
 - 2026-11-29 — round 1 stopped at step 10: Q1 answered, Q2 raised (run 19 of 20 failed on home-guard.test.sh) · cost: 40m · opus-5-5 101k in + 2.1M cached / 24k out · sonnet-5-5 42k in + 6.6M cached / 11k out
 - 2026-11-29 — round 1: back to /codeo:plan; criterion 1 not met (run 19 of 20 failed on home-guard.test.sh), 5 non-blocking findings · cost: 50m · opus-5-5 101k in + 2.1M cached / 24k out · sonnet-5-5 49k in + 8.3M cached / 18k out
+- 2026-11-29 — round 2 stopped at step 10: Q3 raised (two widened bounds above the scripts' defaults); suite and 20 loaded runs passed · cost: 28m · opus-5-5 597k in + 4M cached / 27k out · sonnet-5-5 30k in + 3M cached / 3k out
