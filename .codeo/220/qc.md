@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written (back to `/codeo:plan`, Q1 and Q2 answered). Round 2 ran every step and stopped at step 10 on Q3: the independent review found two widened bounds above the scripts' own default timeouts, and whether to fix that in a third plan round or clear with the limit recorded is the engineer's. No verdict is written while Q3 is open. The evidence below stands for the next invocation.
+Round 2 is written: clear, forward to `/codeo:close` (Q1-Q3 answered). Nothing is open.
 
 ## Questions
 
@@ -49,6 +49,7 @@ Fix it here — back to `/codeo:plan` (engineer, in the conversation: "Go with y
 *Recommendation:* the second. The issue is about making the suite deterministic under load, and both tests still catch the hangs they exist for; the lost precision is about two defaults that moved nobody's behaviour, while a third round costs another plan, build and 20-run check. I would record it clearly rather than hide it.
 
 **Answer:**
+Clear with the limit recorded (the second option) (engineer, in the conversation: "go with your pick", 2026-11-29; recorded here by the skill).
 
 ## Notes
 
@@ -126,9 +127,38 @@ The environment is not configured, so there is no lease to release; the `skill:c
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-11-29
+
+Graded base: cd4a786cf4cfeadc2cf15b956ca7bcbdbd1fbc4a
+
+Graded tree `73ac95b`. The commands and their output are in `## Notes` ("Round 2 evidence"): `scope.sh` → `suite.shell=true`; build `true` exit 0; `bash tests/run.sh` → `all cases passed` (real 1m13.5s); QC's own 20-run check `taskset -c 0-3 env CODEO_TEST_JOBS=8 bash tests/run.sh` → `run 1 ok` … `run 20 ok`; `bash tests/pipefail-safe.test.sh`, `bash tests/readme.test.sh` and `bash tests/sandbox.test.sh` under a hostile global excludes file → `all cases passed`.
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `bash tests/run.sh` passes 20 times in a row under parallel load, and the `tests` check no longer needs a rerun for these causes | the 20-run loop of this pass (20 of 20 ok); the CI half is seen only on `main` after the merge | met — 20 of 20 on `73ac95b`; whether CI needs no rerun cannot be seen before the merge |
+| 2 | No test pipes a producer into `grep -q` under `pipefail` without capturing the output first | `tests/pipefail-safe.test.sh` (`all cases passed`) and the reviewer's scan with `hits.awk` under `only=quiet` (0 statements) | met |
+| 3 | `tests/sandbox.test.sh` passes with a global excludes file that lists `.sbx` | `GIT_CONFIG_GLOBAL=<excludes listing .sbx> XDG_CONFIG_HOME=<dir with git/ignore listing .sbx> bash tests/sandbox.test.sh` → `all cases passed`; the reviewer's hostile-`HOME` run; the case `pin_setup_ignores_a_global_excludes_file_listing_sbx` | met |
+| 4 | The `live.test.sh` race has a recorded cause and a fix or a stated bound | `implement.md` Outcome, the comment above the case in `tests/live.test.sh`; `next_n` and `live_as`; `bash tests/run.sh` includes `live.test.sh` | met — the cause is recorded as most probable, not a reproduced one |
+
+**Documentation.** `CONTRIBUTING.md` `## Tests` and `changelog.d/220.md` match the code: the guard sentence names `grep -q`, `--quiet` and `--silent` and does not claim `head` or `grep -m`; the bound sentence is accurate; no issue number, "now" or "no longer" in the added text. The plan's "one page moves" holds. No wiki module; `overlay.sh qc wiki-rules` and `invariants-extra` exit 3.
+
+**Findings.**
+- F6 (blocking in round 1) — fixed by `5f6adbb` and the timing commits after it; 20 of 20 loaded runs on `73ac95b`. The cause of the failed run is still most probable, not reproduced.
+- F1 (non-blocking in round 1) — fixed by `aa4b43e` (the guard reuses `hits.awk`); F2 — fixed by `c0f9acd`; F3 — fixed by `c0f9acd`; F4 — left as ruled; F5 — recorded in `plan.md` for `/codeo:triage`.
+- F7 — non-blocking; plan's, for `/codeo:triage` (Q3 answered "clear with the limit recorded"): `tests/devcontainer.test.sh:1359-1360` (configured wait 2 s, script default 10 s, bound `< 15`) and `tests/live.test.sh:361-365` (configured timeout 1 s, script default 8 s, bound `<= 10`) catch an unbounded hang but no longer a fall-back to the script's default; the bounds sit above the defaults.
+- F8 — non-blocking; plan's, for `/codeo:triage`: `tests/scope.test.sh:169` (`< 5`, 400-file diff, sub-second idle; outside the footprint).
+- F9 — non-blocking; plan's, for `/codeo:triage`: `tests/inflight.test.sh:243` asserts a signal age of 35 s as `, 3` (a 5 s margin; outside the footprint).
+- F10 — non-blocking; plan's, for `/codeo:triage`: `tests/skills.test.sh:31` has the same early-exit shape as the issue (`sed … | awk '/^---$/{exit}…'` under `pipefail`, producer over 64 KB for `skills/close/SKILL.md`); 50 runs did not fail it; not a `grep -q`, so outside criterion 2 and the guard.
+- F11 — non-blocking; implement's, for `/codeo:triage`: the sandbox case's positive half does not pin `$HOME/.gitconfig` and `$HOME/.config/git/ignore` directly (the reviewer's hostile-`HOME` run passed); `tests/live.test.sh:497` and `:550` accept ages 0-59 while `:416` accepts `<= 60`.
+
+No issue was filed by this pass. There is no shared environment; the `skill:close` and `skill:init` leases stay with #220 until `/codeo:close` releases them at the merge, and #198 waits behind `skill:close`.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-11-29 — round 1 stopped at step 2: Q1 raised (overlap with #198) · cost: 0m · opus-5-5 276k in + 324k cached / 841 out
 - 2026-11-29 — round 1 stopped at step 10: Q1 answered, Q2 raised (run 19 of 20 failed on home-guard.test.sh) · cost: 40m · opus-5-5 101k in + 2.1M cached / 24k out · sonnet-5-5 42k in + 6.6M cached / 11k out
 - 2026-11-29 — round 1: back to /codeo:plan; criterion 1 not met (run 19 of 20 failed on home-guard.test.sh), 5 non-blocking findings · cost: 50m · opus-5-5 101k in + 2.1M cached / 24k out · sonnet-5-5 49k in + 8.3M cached / 18k out
 - 2026-11-29 — round 2 stopped at step 10: Q3 raised (two widened bounds above the scripts' defaults); suite and 20 loaded runs passed · cost: 28m · opus-5-5 597k in + 4M cached / 27k out · sonnet-5-5 30k in + 3M cached / 3k out
+- 2026-11-29 — round 2: clear, forward to /codeo:close; criteria 1-4 met (suite and 20 of 20 loaded runs passed), 5 non-blocking findings for triage · cost: 33m · opus-5-5 597k in + 4M cached / 27k out · sonnet-5-5 36k in + 4.1M cached / 9k out
