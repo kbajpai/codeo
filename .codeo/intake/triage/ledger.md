@@ -266,3 +266,7 @@
 | `qc:227:F2-F5` | #227 WSL2 mirrored caveat, `meta.sh` advice path, uid-0 and `sbx version` `*` test gaps, deferred minors | filed #232 | 2026-11-29 |
 | `branch:release/v1.0.12` | Merged via #228, still on origin | dismissed — engineer deletes it by hand | 2026-11-29 |
 | `issue:232` | Close the #193, #224 and #227 QC leftovers; filed this run, board Status Backlog | backlog | 2026-11-29 |
+| `qc:198:F8-F13` | #198 run-file overwrite from a second machine (F8), naming-test strength, doc/header wording, login case and abandoned runs | filed #238 | 2026-11-29 |
+| `qc:220:F5-F11` | #220 git-config isolation in three tests, timeout bounds, CI margins, `skills.test.sh:31` early-exit `awk` | filed #238 | 2026-11-29 |
+| `qc:233:F8-F14` | #233 man-page install test, help/README wording, `CODEO_CODE`, exit-status gaps | filed #238 | 2026-11-29 |
+| `issue:238` | Close the #198, #220 and #233 QC leftovers; filed this run, board Status Backlog | backlog | 2026-11-29 |
