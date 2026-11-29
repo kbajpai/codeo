@@ -148,9 +148,13 @@ die() { echo "intake: $*" >&2; exit 1; }
 # The login of whoever is acting, or the one `codeo:` line of codeo_whoami and exit 1. Only a draft
 # directory (new-<slug>.<login>) needs it, so commit <N>, restore and every lease verb never call gh.
 me() {
-    local row
+    local row login
     row=$(codeo_whoami) || exit 1
-    printf '%s\n' "${row%%$'\t'*}"
+    login=${row%%$'\t'*}
+    # An unverified login in a hosted web session can be any string; a file name parses only letters,
+    # digits and hyphens.
+    [[ $login =~ ^[A-Za-z0-9-]+$ ]] || die "\"$login\" cannot name a file: a login holds letters, digits and hyphens (set CODEO_GITHUB_LOGIN to your GitHub login)"
+    printf '%s\n' "$login"
 }
 
 # Refuses a new-*.<login> directory that is not the caller's. A login and a slug hold letters, digits

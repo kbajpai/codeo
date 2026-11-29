@@ -565,6 +565,33 @@ GH_STUB_USER=FAIL run "$c" run-file triage
 assert_eq "exit" 1 "$status"
 assert_contains "codeo line" "codeo: cannot tell who you are" "$err"
 
+# A hosted web session may carry an unverified login of any shape; a name built from it must parse.
+for bad in "Bob.Smith" "bob/smith"; do
+    case_desc="me_refuses_a_login_that_cannot_name_a_file [$bad] run-file"
+    c=$(clone_of "$(fresh_origin)")
+    CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=$bad GH_STUB_USER=FAIL run "$c" run-file triage
+    assert_eq "exit" 1 "$status"
+    assert_eq "no stdout" "" "$out"
+    assert_eq "one line" 1 "$(grep -c '' <<<"$err")"
+    assert_contains "names the login" "\"$bad\"" "$err"
+    assert_contains "names the variable" "CODEO_GITHUB_LOGIN" "$err"
+done
+
+case_desc="me_refuses_a_login_with_a_dot_draft_dir"
+c=$(clone_of "$(fresh_origin)")
+CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=Bob.Smith GH_STUB_USER=FAIL run "$c" draft-dir fix-it
+assert_eq "exit" 1 "$status"
+assert_eq "no stdout" "" "$out"
+assert_eq "one line" 1 "$(grep -c '' <<<"$err")"
+assert_contains "names the login" '"Bob.Smith"' "$err"
+assert_contains "names the variable" "CODEO_GITHUB_LOGIN" "$err"
+
+case_desc="me_accepts_a_hyphenated_login"
+c=$(clone_of "$(fresh_origin)")
+CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=Bob-Smith GH_STUB_USER=FAIL run "$c" run-file triage
+assert_eq "exit" 0 "$status"
+assert_contains "names the login" "Bob-Smith" "$out"
+
 case_desc="cleanup_run_file_is_new_and_owned"
 c=$(clone_of "$(fresh_origin)")
 run "$c" run-file cleanup
