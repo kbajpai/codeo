@@ -2,7 +2,10 @@
 # Checks the project is ready to run codeo. Prints one `ok|fail <check>: <detail>` line per check,
 # runs every check even after a failure, and exits non-zero if any failed.
 #
-#   doctor.sh
+#   doctor.sh [--markdown]
+#
+# With --markdown nothing is printed per check; after the last check the checks are printed once as a
+# Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
 # Checks: config, schema, codename, gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
@@ -13,12 +16,26 @@
 # (default: tests, qc-verdict).
 set -uo pipefail
 
+markdown=0
+if [[ $# -eq 1 && $1 == --markdown ]]; then
+    markdown=1
+elif [[ $# -ne 0 ]]; then
+    echo "usage: doctor.sh [--markdown]" >&2
+    exit 2
+fi
+
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/codename.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/mdcell.sh"
 
 failed=0
+row_status=() row_check=() row_detail=()
 report() { # status check detail
-    printf '%s %s: %s\n' "$1" "$2" "$3"
+    if [[ $markdown -eq 1 ]]; then
+        row_status+=("$1") row_check+=("$2") row_detail+=("$3")
+    else
+        printf '%s %s: %s\n' "$1" "$2" "$3"
+    fi
     [[ "$1" == ok ]] || failed=1
 }
 
@@ -301,6 +318,15 @@ if [[ -e $CODEO_PROJECT_ROOT/.devcontainer/codeo-container.sh || -e $CODEO_PROJE
             report ok containers "managed scripts match the templates"
         fi
     fi
+fi
+
+if [[ $markdown -eq 1 ]]; then
+    printf '%s\n' '| Check | Status | Detail |' '|---|---|---|'
+    for i in "${!row_check[@]}"; do
+        mark=❌
+        [[ ${row_status[i]} == ok ]] && mark=✅
+        printf '| %s | %s | %s |\n' "${row_check[i]}" "$mark" "$(codeo_md_cell "${row_detail[i]}")"
+    done
 fi
 
 exit "$failed"

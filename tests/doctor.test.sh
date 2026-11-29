@@ -44,7 +44,7 @@ export PATH="$work/bin:$PATH"
 fail() { echo "FAIL: $1" >&2; echo "$out" >&2; exit 1; }
 
 healthy='{"schema":1,"repo":{"owner":"acme","name":"widgets"},"baseBranch":"main","board":{"owner":"acme","projects":[2]},"suites":[{"name":"s","paths":["a"],"build":"git status","test":"jq --version"}]}'
-run() { out=$(bash "$script" 2>&1) && rc=0 || rc=$?; }
+run() { out=$(bash "$script" "$@" 2>&1) && rc=0 || rc=$?; }
 
 doctor_passes_a_healthy_project() {
     echo "$healthy" > .codeo/config.json
@@ -393,7 +393,62 @@ doctor_fails_containers_without_the_plugin_pin() {
     rm -rf .devcontainer .sbx .codeo/overlays
 }
 
-for c in doctor_without_a_base_branch_key_says_config_is_unusable \
+doctor_markdown_prints_one_row_per_check() {
+    echo "$healthy" > .codeo/config.json
+    run --markdown
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
+    [[ $(sed -n 1p <<<"$out") == '| Check | Status | Detail |' ]] || fail "no header: $out"
+    [[ $(sed -n 2p <<<"$out") == '|---|---|---|' ]] || fail "no separator: $out"
+    [[ $(grep -c '^| .* | ✅ |' <<<"$out") -eq 11 ]] || fail "expected eleven ok rows: $out"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 0 ]] || fail "plain lines leaked: $out"
+    local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
+    [[ $order == config,schema,codename,gh-auth,gh-scopes,board,ruleset,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
+}
+
+doctor_markdown_marks_a_failing_check() {
+    echo "$healthy" > .codeo/config.json
+    GH_CHECKS="tests" run --markdown
+    local md_rc=$rc md_out=$out
+    [[ $md_rc -ne 0 ]] || fail "expected non-zero"
+    out=$md_out
+    grep -qxF '| ruleset | ❌ | main does not require: qc-verdict |' <<<"$md_out" || fail "no failing row"
+    [[ $(grep -c '^| .* | ❌ |' <<<"$md_out") -eq 1 ]] || fail "expected exactly one failing row"
+    [[ $(grep -c '^| .* | ✅ |' <<<"$md_out") -eq 10 ]] || fail "other rows not ok"
+    GH_CHECKS="tests" run
+    [[ $rc -eq $md_rc ]] || fail "plain exit $rc differs from markdown exit $md_rc"
+}
+
+doctor_markdown_keeps_a_pipe_in_one_cell() {
+    codename_line '"a|b"'
+    run --markdown
+    local row header
+    row=$(grep '^| codename | ' <<<"$out") || fail "no codename row"
+    grep -qF '| codename | ❌ | "a\|b" is not valid: ' <<<"$row" || fail "pipe not escaped: $row"
+    header=$(sed -n 1p <<<"$out")
+    [[ $(sed 's/\\|//g' <<<"$row" | tr -cd '|' | wc -c) -eq $(tr -cd '|' <<<"$header" | wc -c) ]] || fail "cell count differs: $row"
+}
+
+doctor_without_the_flag_is_unchanged() {
+    echo "$healthy" > .codeo/config.json
+    run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
+    ! grep -q '^|' <<<"$out" || fail "a table line in plain output"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 11 ]] || fail "expected eleven ok lines"
+}
+
+doctor_rejects_an_unknown_argument() {
+    echo "$healthy" > .codeo/config.json
+    local so se
+    so=$(bash "$script" --markdwon 2>"$work/stderr") && rc=0 || rc=$?
+    se=$(cat "$work/stderr"); out="$so $se"
+    [[ $rc -eq 2 ]] || fail "expected exit 2, got $rc"
+    [[ -z $so ]] || fail "stdout not empty"
+    [[ $se == "usage: doctor.sh"* ]] || fail "no usage on stderr"
+}
+
+for c in doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
+    doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
+    doctor_without_a_base_branch_key_says_config_is_unusable \
     doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels doctor_fails_containers_without_the_plugin_pin doctor_overlays_ok_with_trailing_whitespace_and_crlf doctor_overlays_fail_on_a_duplicate_section \
     doctor_overlays_hint_at_a_double_space_heading doctor_superpowers_json_without_plugins_key_is_not_a_fail \
     doctor_overlays_ok_when_none doctor_overlays_ok_counts_sections \
