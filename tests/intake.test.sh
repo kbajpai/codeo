@@ -22,6 +22,33 @@ trap cleanup EXIT
 export HOME="$scratch_root/home"
 mkdir -p "$HOME"
 
+# A stub `gh` answering only `gh api user` from $GH_STUB_USER (JSON, or FAIL to exit 1), applying
+# the caller's -q filter with jq as gh does. First on PATH for the whole file; alice by default.
+stub_bin="$scratch_root/stub-bin"
+mkdir -p "$stub_bin"
+cat > "$stub_bin/gh" <<'STUB'
+#!/usr/bin/env bash
+[[ ${1:-} == api ]] || { echo "gh-stub: only 'gh api' is stubbed, got: $*" >&2; exit 1; }
+shift
+query=
+path=
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        -q) query=$2; shift 2 ;;
+        -*) shift ;;
+        *) path=$1; shift ;;
+    esac
+done
+[[ $path == user ]] || { echo "gh-stub: no answer for $path" >&2; exit 1; }
+[[ ${GH_STUB_USER:-} != FAIL ]] || { echo "gh: 403" >&2; exit 1; }
+json=${GH_STUB_USER:-'{"login":"alice","type":"User"}'}
+if [[ -n $query ]]; then jq -rc "$query" <<< "$json"; else printf '%s\n' "$json"; fi
+STUB
+chmod +x "$stub_bin/gh"
+export PATH="$stub_bin:$PATH"
+export GH_STUB_USER='{"login":"alice","type":"User"}'
+bob='{"login":"bob","type":"User"}'
+
 failures=0
 case_desc=
 assert_eq() {
@@ -280,7 +307,94 @@ assert_contains "says so" "intake: no codeo/intake branch, locally or on origin"
 case_desc="an unknown verb prints the usage"
 run "$c" bogus
 assert_eq "exit" 1 "$status"
-assert_contains "usage" "usage: intake.sh commit <dir> <message> [--drop <old-dir>] | restore <dir> | lease" "$err"
+assert_contains "usage" "usage: intake.sh commit <dir> <message> [--drop <old-dir>] | restore <dir> | draft-dir <slug> | lease" "$err"
+
+# --- who is acting ----------------------------------------------------------------------------------
+
+case_desc="draft_dir_prints_new_slug_dot_login"
+c=$(clone_of "$(fresh_origin)")
+run "$c" draft-dir fix-it
+assert_eq "exit" 0 "$status"
+assert_eq "name" "new-fix-it.alice" "$out"
+
+case_desc="draft_dir_refuses_a_bad_slug"
+for bad in Fix-It fix.it -fix fix--it ""; do
+    run "$c" draft-dir "$bad"
+    assert_eq "exit for [$bad]" 1 "$status"
+    assert_eq "no stdout for [$bad]" "" "$out"
+done
+
+case_desc="draft_dir_refuses_without_a_login"
+GH_STUB_USER=FAIL run "$c" draft-dir fix-it
+assert_eq "exit" 1 "$status"
+assert_eq "no stdout" "" "$out"
+assert_matches "one codeo line" '^codeo: [^'$'\n'']+$' "$err"
+
+case_desc="drop_removes_the_callers_own_draft"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+dossier "$c" new-fix-it.alice/issue.md "draft"
+run "$c" commit new-fix-it.alice "docs(codeo): draft"
+dossier "$c" 42/issue.md "filed"
+run "$c" commit 42 "docs(codeo): filed as #42" --drop new-fix-it.alice
+assert_eq "exit" 0 "$status"
+assert_eq "only the filed dossier" ".codeo/intake/42/issue.md" "$(on_origin "$o")"
+
+case_desc="drop_refuses_another_logins_draft"
+o=$(fresh_origin)
+cb=$(clone_of "$o")
+dossier "$cb" new-fix-it.bob/issue.md "bobs"
+GH_STUB_USER=$bob run "$cb" commit new-fix-it.bob "docs(codeo): draft"
+assert_eq "bob exit" 0 "$status"
+c=$(clone_of "$o")
+dossier "$c" 42/issue.md "filed"
+before=$(git -C "$o" rev-parse codeo/intake)
+run "$c" commit 42 "docs(codeo): filed as #42" --drop new-fix-it.bob
+assert_eq "exit" 1 "$status"
+assert_contains "names the owner" "intake: new-fix-it.bob belongs to bob, not alice" "$err"
+assert_eq "origin unmoved" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+
+case_desc="drop_of_a_legacy_unowned_draft_is_allowed_and_says_so"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+dossier "$c" new-fix-it/issue.md "old"
+run "$c" commit new-fix-it "docs(codeo): draft"
+assert_eq "legacy commit exit" 0 "$status"
+assert_contains "says so" "intake: new-fix-it names no owner; treating it as yours" "$err"
+dossier "$c" 42/issue.md "filed"
+run "$c" commit 42 "docs(codeo): filed as #42" --drop new-fix-it
+assert_eq "exit" 0 "$status"
+assert_contains "says so on drop" "intake: new-fix-it names no owner; treating it as yours" "$err"
+assert_eq "only the filed dossier" ".codeo/intake/42/issue.md" "$(on_origin "$o")"
+
+case_desc="commit_of_another_logins_draft_is_refused"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+dossier "$c" new-fix-it.bob/issue.md "bobs"
+run "$c" commit new-fix-it.bob "docs(codeo): draft"
+assert_eq "exit" 1 "$status"
+assert_contains "names the owner" "intake: new-fix-it.bob belongs to bob, not alice" "$err"
+assert_eq "nothing on origin" "" "$(git -C "$o" branch --list codeo/intake)"
+
+case_desc="commit_N_and_restore_need_no_login"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" 42/issue.md "x"
+GH_STUB_USER=FAIL run "$c" commit 42 "docs(codeo): x"
+assert_eq "commit N exit" 0 "$status"
+GH_STUB_USER=FAIL run "$c" restore 42
+assert_eq "restore exit" 0 "$status"
+
+case_desc="two_drafts_with_one_slug_do_not_overwrite"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+cb=$(clone_of "$o")
+dossier "$ca" new-fix-it.alice/issue.md "alices"
+dossier "$cb" new-fix-it.bob/issue.md "bobs"
+run "$ca" commit new-fix-it.alice "docs(codeo): alice draft"
+assert_eq "alice exit" 0 "$status"
+GH_STUB_USER=$bob run "$cb" commit new-fix-it.bob "docs(codeo): bob draft"
+assert_eq "bob exit" 0 "$status"
+assert_eq "both on origin" $'.codeo/intake/new-fix-it.alice/issue.md\n.codeo/intake/new-fix-it.bob/issue.md' "$(on_origin "$o")"
 
 if ((failures)); then
     echo "$failures case(s) failed"

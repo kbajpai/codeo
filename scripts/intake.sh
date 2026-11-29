@@ -5,6 +5,7 @@
 #
 #   intake.sh commit <dir> <message> [--drop <old-dir>]
 #   intake.sh restore <dir>
+#   intake.sh draft-dir <slug>
 #   intake.sh lease take <resource> <N> <purpose> [--override <reason>]
 #   intake.sh lease wait <resource> <N>
 #   intake.sh lease release <resource> <N>
@@ -19,6 +20,16 @@
 #   <N> once the issue is filed). restore writes any file of .codeo/intake/<dir>/ that the branch
 #   has and this clone does not; a file already here is left alone, as it may carry answers not yet
 #   committed. Neither reads the project config.
+#
+# draft-dir and whose draft it is:
+#   draft-dir prints new-<slug>.<login>, the directory this engineer's issue draft lives in, so two
+#   engineers drafting the same slug do not collide. The slug is lowercase letters, digits and single
+#   hyphens; the login comes from codeo_whoami, and a failure there ends the verb with its one
+#   `codeo:` line. A login and a slug never hold a dot, so everything after the first dot of a new-*
+#   directory is its owner. commit of a new-* directory, and --drop of one, is refused when the owner
+#   is not the caller (the login is compared as an exact string); a new-* name with no dot is a legacy
+#   draft, allowed, and the script says it treats it as yours. Only that needs a login: commit <N>,
+#   restore and every lease verb never call gh.
 #
 # lease take:
 #   A lease is a lock on an exclusive resource, under .codeo/intake/leases/. The resource must be
@@ -92,6 +103,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/identity.sh"
 [[ -n $CODEO_PROJECT_ROOT ]] || codeo_die "not inside a git repository"
 cd "$CODEO_PROJECT_ROOT"
 
@@ -116,6 +128,38 @@ hook_override=
 env_resource=
 
 die() { echo "intake: $*" >&2; exit 1; }
+
+# The login of whoever is acting, or the one `codeo:` line of codeo_whoami and exit 1. Only a draft
+# directory (new-<slug>.<login>) needs it, so commit <N>, restore and every lease verb never call gh.
+me() {
+    local row
+    row=$(codeo_whoami) || exit 1
+    printf '%s\n' "${row%%$'\t'*}"
+}
+
+# Refuses a new-*.<login> directory that is not the caller's. A login and a slug hold letters, digits
+# and hyphens, never a dot, so everything after the first dot is the owner, compared as a string. A
+# new-* name with no dot predates owned drafts: allowed, and said so.
+guard_draft() {
+    local d=$1 owner
+    [[ $d == new-* ]] || return 0
+    if [[ $d != *.* ]]; then
+        echo "intake: $d names no owner; treating it as yours" >&2
+        return 0
+    fi
+    owner=${d#*.}
+    local who
+    who=$(me) || exit 1
+    [[ $owner == "$who" ]] || die "$d belongs to $owner, not $who"
+}
+
+# new-<slug>.<login>, the directory this engineer's issue draft lives in.
+draft_dir() {
+    local slug=${1:-} who
+    [[ $slug =~ ^[a-z0-9]+(-[a-z0-9]+)*$ ]] || die "draft slug must be lowercase letters, digits and hyphens, got [$slug]"
+    who=$(me) || exit 1
+    echo "new-$slug.$who"
+}
 
 # The newer of the local branch and origin's, after a fetch. Diverged, origin's wins when every
 # local-only commit touches nothing but the paths given — the ones the caller is about to re-add
@@ -283,6 +327,8 @@ commit() {
     local dir=${1:?dir} message=${2:?message} drop=
     shift 2
     [[ ${1:-} == --drop ]] && drop=${2:?old dir}
+    guard_draft "$dir"
+    [[ -z $drop || $drop == "$dir" ]] || guard_draft "$drop"
     [[ -d $base/$dir ]] || die "$base/$dir does not exist"
 
     fetch_mode=stale-ok
@@ -815,6 +861,7 @@ lease() {
 case ${1:-} in
     commit) shift; commit "$@" ;;
     restore) shift; restore "$@" ;;
+    draft-dir) shift; draft_dir "$@" ;;
     lease) shift; lease "$@" ;;
-    *) die "usage: intake.sh commit <dir> <message> [--drop <old-dir>] | restore <dir> | lease …" ;;
+    *) die "usage: intake.sh commit <dir> <message> [--drop <old-dir>] | restore <dir> | draft-dir <slug> | lease …" ;;
 esac
