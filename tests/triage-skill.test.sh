@@ -73,6 +73,13 @@ must_contain "mismatch names, never runs" 'a board mismatch: *fix it* (the `boar
 must_contain "unavailable is not a mismatch" '`unavailable` is never a mismatch'
 must_contain "signal branches are not parked work" 'codeo-live/'
 
+must_contain "step 0 asks run-file for the caller's run" 'intake.sh" run-file triage'
+must_contain "run files carry the login" '<YYYY-MM-DD>.<login>.md'
+must_contain "step 0 resumes only the caller's own run" "resumes only the caller's own"
+must_lack "no same-day -2 sentence" 'A second run on the same day adds `-2`'
+must_contain "the commit pushes only the caller's run files and the ledger" "pushes only the caller's own run files and the ledger"
+must_contain "a weak decision never replaces a firm one" 'a weak decision (`deferred`, `fix named`) never replaces a firm one'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

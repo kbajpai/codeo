@@ -147,5 +147,9 @@ cs=$(awk '/^## cleanup$/{f=1;next} /^## /{f=0} f' "$repo/docs/skills.md")
 [[ $cs == *'adds it back'* ]] || check_fail "docs/skills.md cleanup does not say a clone adds it back"
 [[ $(<"$repo/README.md") == *'still listed'* ]] || check_fail "README.md does not say the issue is still listed"
 
+grep -qF 'run-file cleanup' "$skill" || check_fail "step 0 does not call run-file cleanup"
+grep -qF '<YYYY-MM-DD>.<login>.md' "$skill" || check_fail "the run file name does not carry the login"
+! grep -qF 'a second run on the same day adds `-2`' "$skill" || check_fail "the skill still has the same-day -2 sentence"
+
 [[ $fail -eq 0 ]] || exit 1
 echo "all cases passed"

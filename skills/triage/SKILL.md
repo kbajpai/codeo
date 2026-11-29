@@ -50,11 +50,15 @@ the same reasons as `/codeo:issue`'s dossiers (`${CLAUDE_PLUGIN_ROOT}/docs/dossi
   The copy on the intake branch is authoritative: read it with
   `git show <intake tip>:.codeo/intake/triage/ledger.md`, never trust a stale local copy, and
   write the new version from that content. Another engineer's triage may land in between.
-  `intake.sh commit triage` merges the two ledgers row by row on fingerprint, the later date
-  winning, so neither run's decisions are lost.
-- **`<YYYY-MM-DD>.md`** — one run's dossier: the items found, each a numbered question in
-  `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md`'s format, with its `## Outcome` and `## Log`. A second
-  run on the same day adds `-2`.
+  `intake.sh commit triage` merges the two ledgers row by row on fingerprint, and a weak decision (`deferred`, `fix named`) never replaces a firm one;
+  within a tier the later date wins, and a tie keeps the local row, so neither run's decisions
+  are lost.
+- **`<YYYY-MM-DD>.<login>.md`** — one run's dossier, owned by the engineer whose GitHub login is in
+  its name: the items found, each a numbered question in
+  `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md`'s format, with its `## Outcome` and `## Log`. Step 0 asks
+  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" run-file triage` for the name; it never builds one.
+  A later run the same day gets the next free name, `<YYYY-MM-DD>.<login>.2.md`. An older run file
+  named `<YYYY-MM-DD>.md` belongs to nobody: it is never resumed and never rewritten.
 
 The ledger's shape:
 
@@ -93,8 +97,13 @@ is the container the message names.
 
 0. **Resume or start.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" restore triage` brings the
    folder to a clone that lacks it; an error saying there is no intake branch, or that it has no
-   `triage` directory, means a first run: start a new run. A run file with an open question is a
-   run in progress: resume it at step 5 rather than starting another. Otherwise start a new run.
+   `triage` directory, means a first run: start a new run. Then run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" run-file triage`. It prints `resume<TAB><path>`
+   when the caller has a run file with an open question, and `new<TAB><path>` with the name for a
+   new one. On `resume`, the run is in progress: resume it at step 5 rather than starting another.
+   On `new`, start a new run and write it to that path. Step 0 resumes only the caller's own run (a
+   run file is the caller's when its name carries their login) and never an older unowned
+   `<YYYY-MM-DD>.md`. A script failure is reported and the step stops.
 
 1. **Collect**, from what is pushed rather than what happens to be checked out:
    <!-- rule: triage-03 -->
@@ -281,7 +290,7 @@ is the container the message names.
        the ledger, no card move, no `board.sh` call) · *dismiss (why)*.
 
    Commit it — `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" commit triage "docs(codeo): triage dossier for <date> — Q1-Q<n> raised"`
-   — then print the path and the numbers, and end the turn. Three items or fewer may go to the
+   — then print the path and the numbers, and end the turn. The commit pushes only the caller's own run files and the ledger, never another engineer's run file. Three items or fewer may go to the
    engineer in the conversation instead, as `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Asking in the conversation instead`
    allows; record the answers in the file either way. A run that finds nothing new says so and
    writes only its `## Log` line.
@@ -345,7 +354,7 @@ is the container the message names.
 
 - **Reads** anything: every branch's dossiers, the intake branch, issues, pull requests and their
   review threads, and — with the flags — the project's docs, its wiki pages and the code.
-- **Writes** `.codeo/intake/triage/` — the ledger and the run files — committed to
+- **Writes** `.codeo/intake/triage/` — the ledger and the caller's own run files — committed to
   `codeo/intake` through `intake.sh`, never to the checked-out branch; and an issue's board
   Status, to **Ready** or **Backlog** only, only through `board.sh`, only on the engineer's *mark
   Ready*, *resume* or *leave in the backlog*, and a Backlog move only when the card is not already in the Backlog.
