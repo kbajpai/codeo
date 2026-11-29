@@ -10,6 +10,8 @@
 
 Round 2 done: tasks 10-13 of the plan's Round 2 section are complete, reviewed and pushed. Nothing is open; the next step is `/codeo:qc`.
 
+## Questions
+
 None.
 
 ## Notes
