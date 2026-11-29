@@ -90,17 +90,17 @@ Restated: every codeo skill run should end with a performance table that shows t
 - **A.** #244, which already owns the five buckets and the clock: add the per-skill table, the final total and tokens to it, and leave #243 as it is (my recommendation);
 - **B.** #243, as you said: it becomes the issue for every table, and depends on #244 for the numbers;
 - **C.** split: #244 gets the clock, the tables and the final total, and #243 only adds that the performance table uses the same table style.
-**Answer:**
+**Answer:** A — #244 changes; #243 stays as it is.
 
 ### Q10 — Which skills end with the table
 - **A.** the workflow steps only: `init`, `plan`, `implement`, `qc` and `close`, every invocation;
 - **B.** A, plus the standalone skills (`issue`, `triage`, `doctor`, `meta`, `setup`, `cleanup`), each clocking its own run;
 - **C.** another set?
-**Answer:**
+**Answer:** A — the workflow steps only (init, plan, implement, qc, close), every invocation.
 
 ### Q11 — The final table
 "After the second close" — my reading is the `/codeo:close` that verifies the merge, with one table that totals every step of the workflow, send-back rounds included. #244's benchmark runs end at an abandon instead, so the final table would also follow an abandon (and a stash?). Is that right?
-**Answer:**
+**Answer:** Yes — the final total follows a merged close, an abandon and a stash.
 
 ### Q12 — "It can be a comment"
 Where does the table go:
@@ -108,8 +108,10 @@ Where does the table go:
 - **B.** every skill's table also posted as a comment on the issue (one comment per step);
 - **C.** a comment on the pull request instead of the issue;
 - **D.** you meant a Markdown/HTML comment inside a file, not a GitHub comment?
-**Answer:**
+**Answer:** A — per-skill table in the chat message and the dossier log; final total posted as one comment on the GitHub issue.
 
 ### Q13 — Tokens
 `usage.sh` already counts tokens per model as input, cached input and output, subagents included. Show those three per model in the table, plus a total? Should cost in money be included too (#244 currently rules money out)?
-**Answer:**
+**Answer:** Tokens only (input, cached, output, total per model); no money.
+
+Engineer approved the look of the tables (icons, share-of-run bars, bold totals) and took the defaults for Q9–Q13. The change goes into #244's body; the draft is at scratchpad bench-body-v2.md.
