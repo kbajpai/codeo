@@ -143,6 +143,12 @@ case_sbx_readme_names_the_help() {
     done
 }
 
+case_container_templates_lists_the_man_page() {
+    local f=docs/container-templates.md
+    grep -qxF -- '- `.devcontainer/codeo.1`' "$f" || fail "$f has no managed-list line for .devcontainer/codeo.1"
+    grep -qF -- '~/.local/share/man/man1/codeo.1' "$f" || fail "$f lacks the man page's install path"
+}
+
 cases=(
     case_the_guide_exists_with_its_sections
     case_every_codeo_command_is_accepted
@@ -152,6 +158,7 @@ cases=(
     case_links_resolve
     case_devcontainer_readme_describes_the_help
     case_sbx_readme_names_the_help
+    case_container_templates_lists_the_man_page
 )
 for case_name in "${cases[@]}"; do "$case_name"; done
 h_finish

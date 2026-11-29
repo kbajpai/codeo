@@ -35,6 +35,7 @@ This page is the reference for the dev container and sbx sandbox files codeo wri
 | The `CODEO_*` environment variables and the `.codeo/` directory | the plugin's settings and state | Intentionally codeo's |
 | The home clone's folder name, which `.devcontainer/scripts/role.sh` reads | `<codename>-home` | Placeholder: `@CODENAME@`; the clone `setup --containers` ran in is a home checkout only when its folder has this name |
 | The command name `codeo` and its install path `~/.local/bin/codeo` (the install line in `.devcontainer/README.md`) | the host command: every adopted project, and codeo's own, installs its rendered command there, so one machine holds one `codeo` command; installing another project's at that path replaces it, and `codeo` on `PATH` is the project's whose command was installed last. Another file name, for example `~/.local/bin/<codename>`, keeps two projects side by side (the command reads its home from `~/<codename>` and `codeo update` replaces the file it runs as; its messages and the `codeo rm <N>` a workflow prints still say `codeo`) | Intentionally codeo's |
+| The man page name `codeo(1)` and its install path `~/.local/share/man/man1/codeo.1` (the install line in `.devcontainer/README.md`, which `codeo update` refreshes) | the manual of the host command, which has the command's name and shares its one-per-machine condition | Intentionally codeo's |
 | `kbajpai/codeo` in `scripts/codeo-init.sh`, `scripts/setup.sh` and `lib/codename.sh` (`CODEO_PLUGIN_REPO`, default `kbajpai/codeo`) and the `codeo-init.sh` usage text | the plugin's own source repository | Intentionally codeo's |
 
 A project that is not codeo therefore carries its own name, its repository and its base branch in every shipped file, and codeo's own name only where the plugin's own scripts and settings are meant.
@@ -50,7 +51,10 @@ A project that is not codeo therefore carries its own name, its repository and i
 - `.devcontainer/codeo-host.sh`
 - `.devcontainer/codeo-track.sh`
 - `.sbx/codeo-sandbox.sh`
+- `.devcontainer/codeo.1`
 - every file under `.devcontainer/scripts/` (`codeo-root.sh`, `container-name.sh`, `devcontainer-start.sh`, `folder-check.sh`, `plugins.sh`, `role.sh`, `session-title.sh`, `window-title.sh`), copied as they are, with no placeholder filled
+
+`.devcontainer/codeo.1` is the manual page `codeo update` downloads beside the command, into `~/.local/share/man/man1/codeo.1`; its `.TH` line carries the codeo version, and `codeo` and the install path stay codeo's own, like the command name. A project that has not re-rendered its files has no `.devcontainer/codeo.1` on its base branch: `codeo update` then prints a note, `codeo: note: ...; the man page was not updated`, on stderr, updates the command and its four scripts, and does not fail.
 
 **Seed** files are the ones a project edits. They are written only when absent, never overwritten, even by `--force`, and never checked:
 
