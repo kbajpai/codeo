@@ -290,7 +290,9 @@ is the container the message names.
        the ledger, no card move, no `board.sh` call) · *dismiss (why)*.
 
    Commit it — `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" commit triage "docs(codeo): triage dossier for <date> — Q1-Q<n> raised"`
-   — then print the path and the numbers, and end the turn. The commit pushes only the caller's own run files and the ledger, never another engineer's run file. Three items or fewer may go to the
+   — then print the path and the numbers, and end the turn.
+   The commit pushes only the caller's own run files and the ledger, never another engineer's run file.
+   Three items or fewer may go to the
    engineer in the conversation instead, as `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Asking in the conversation instead`
    allows; record the answers in the file either way. A run that finds nothing new says so and
    writes only its `## Log` line.

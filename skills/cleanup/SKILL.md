@@ -41,9 +41,11 @@ is the container the message names.
    folder to a clone that lacks it; an error saying there is no intake branch, or that it has no
    `cleanup` directory, means a first run. Carry on either way. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" run-file cleanup`. It prints `resume<TAB><path>`
-   for the caller's own open run file, else `new<TAB><path>` with the next free name. Step 0 uses
-   only the caller's own run file (a run file is the caller's when its name carries their login),
-   never an older unowned `<YYYY-MM-DD>.md`. Keep the path for step 3.
+   for the caller's own open run file, else `new<TAB><path>` with the next free name. Cleanup has no
+   open questions, so on `resume` step 3 appends this run's record to that file, and on `new` it
+   writes the printed path. Step 0 uses only the caller's own run file (a run file is the caller's
+   when its name carries their login), never an older unowned `<YYYY-MM-DD>.md`. Keep the path for
+   step 3. If `run-file` fails, report its line and stop.
 
 1. **Run the script and relay it.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.sh"` prints one
    tab-separated line per issue: `<N>`, `proven`, the command (or `-` when the project gives
