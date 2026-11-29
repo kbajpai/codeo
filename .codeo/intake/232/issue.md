@@ -1,4 +1,4 @@
-# Issue — Close the #193, #224 and #227 QC leftovers
+# Issue #232 — issue
 
 ## Questions
 
@@ -56,4 +56,4 @@ From #227 (`.codeo/done/227/qc.md` F2-F5, `implement.md`'s deferred minors):
 
 ## Log
 
-- 2026-11-29 — draft written, awaiting approval at the review gate
+- 2026-11-29 — draft approved by the engineer; filed as #232 · cost: unavailable
