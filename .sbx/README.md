@@ -45,6 +45,14 @@ The `codeo` command runs this script for you: `codeo issue <N> [<branch>] --sand
 
 Run the commands from the directory that holds the downloaded file. The clone `codeo-<N>` is made in that directory. When `CODEO_SBX_IMAGE` is set, the script reads the image pin from the file it names, and refuses when that file is missing. Otherwise it reads `codeo-<N>/.sbx/claude-image` in the clone, then `.sbx/claude-image` on `origin/HEAD` of the clone (`git -C codeo-<N> show origin/HEAD:.sbx/claude-image`). No file beside the script is read. `CODEO_REPO_URL` names another repository to clone (default `https://github.com/kbajpai/codeo.git`), and `CODEO_CODE` names the VS Code program `open` runs, in place of `code`.
 
+## On every host
+
+These hold on Linux, macOS and WSL2 alike:
+
+- Over SSH, `sbx login` does not open a browser from the SSH shell. It prints a one-time code and the URL `https://login.docker.com/activate`; open the URL on any machine and enter the code. It then signs in and prints the warning `schedule credential exchange failed`, the same warning as on Windows, which does not stop the sign-in.
+- `sbx secret set github --command 'gh auth token'` resolves `gh`'s token and saves it as a global secret. `sbx setup ssh` enables the `*.sbx` hosts; it warns that it could not pre-trust the host key yet, and the first connect trusts it on use.
+- A host with no global `user.name` and `user.email` gets the start script's git identity `TODO` in the sandbox: set them with `git config --global user.name 'Your Name'` and `git config --global user.email you@example.com`.
+
 ## On macOS
 
 The script needs bash 4.3 or later and runs on a Mac with these additions to the prerequisites above:
@@ -52,11 +60,8 @@ The script needs bash 4.3 or later and runs on a Mac with these additions to the
 - The stock bash is 3.2. Run `brew install bash` and make it the first `bash` on `PATH`.
 - `codeo` also needs `flock`: `brew install flock` (see *Installing the `codeo` command* in `.devcontainer/README.md`).
 - `code` must be on `PATH` for `open`: in VS Code, run *Shell Command: Install 'code' command in PATH*, or set `CODEO_CODE` to the program.
-- Over SSH, `sbx login` does not open a browser from the SSH shell. It prints a one-time code and the URL `https://login.docker.com/activate`; open the URL on any machine and enter the code. It fails with `macOS Keychain denied access` until the login keychain is unlocked with `security -v unlock-keychain ~/Library/Keychains/login.keychain-db` (see *The keychain over SSH on macOS* in `.devcontainer/README.md`, `#the-keychain-over-ssh-on-macos`). It then signs in and prints the warning `schedule credential exchange failed`, the same warning as on Windows, which does not stop the sign-in.
-- `sbx secret set github --command 'gh auth token'` resolves `gh`'s token and saves it as a global secret. `sbx setup ssh` enables the `*.sbx` hosts; it warns that it could not pre-trust the host key yet, and the first connect trusts it on use.
-- A host with no global `user.name` and `user.email` gets the start script's git identity `TODO` in the sandbox: set them with `git config --global user.name 'Your Name'` and `git config --global user.email you@example.com` (a Mac that has not set them gets it).
+- Over SSH, `sbx login` fails with `macOS Keychain denied access` until the login keychain is unlocked with `security -v unlock-keychain ~/Library/Keychains/login.keychain-db` (see *The keychain over SSH on macOS* in `.devcontainer/README.md`, `#the-keychain-over-ssh-on-macos`).
 - git needs the Command Line Tools: `xcode-select --install` (Homebrew installs them). Without them `git` is a stub that opens an installer, so `issue` cannot clone.
-- `codeo open` starts VS Code on the Mac with the `code` command. Without `code` on `PATH` it stops with one line naming the fix (`Shell Command: Install 'code' command in PATH`, or `CODEO_CODE`). After installing the command, VS Code opened (see T14 in `docs/dev-environment-sbx-evaluation.md`).
 
 ## Commands
 
@@ -147,13 +152,20 @@ A sandbox that only `sbx create` and `sbx exec` have started stops by itself abo
 
 ```bash
 curl -fsSL -o codeo-track.sh https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-track.sh
-curl -fsSL -o codeo-host.sh https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-host.sh
 ```
 
-In another project the lines are `curl -fsSL -o codeo-track.sh https://raw.githubusercontent.com/<owner>/<repo>/<base>/.devcontainer/codeo-track.sh` and `curl -fsSL -o codeo-host.sh https://raw.githubusercontent.com/<owner>/<repo>/<base>/.devcontainer/codeo-host.sh`.
+In another project the line is `curl -fsSL -o codeo-track.sh https://raw.githubusercontent.com/<owner>/<repo>/<base>/.devcontainer/codeo-track.sh`.
 
 The tracker takes the repository from `CODEO_REPO_URL`, else from the `origin` of the checkout it runs in, else the upstream default; `codeo-sandbox.sh` runs it with `CODEO_REPO_URL` set to the repository it clones from (the variable, else the upstream default), so it records against that repository whatever directory it runs in. Without `codeo-track.sh` the script prints one `codeo-sandbox: note:` line and records nothing. A record that fails (`gh` missing or not logged in) prints one `track:` line naming the row to add by hand and never fails `issue` or `end`. `.devcontainer/README.md` describes the comment.
 
 ## The host record
 
-`issue` writes a record of the host into the sandbox as `~/.codeo-host`, outside the clone, so it is never committed or pushed. `codeo-host.sh` reads it (`capture --source sandbox`) from beside `codeo-sandbox.sh` (`CODEO_HOST` names another); `codeo update` fetches it. The record holds the host's machine name, user, OS and version, architecture, CPUs, memory (rounded to the nearest GiB), LAN IP and Wi-Fi name, and the engine as `sbx <version>` (for example `sbx v0.54.1`). A fact the host cannot supply reads `unknown: <reason>`, a command that exits non-zero with output reads `unknown: <cmd> failed`, and a LAN IP or memory read under WSL2 is the WSL VM's and ends `(WSL2 VM, <distro>)`. The public IP is never read. The record is written once, when the sandbox is created, and never refreshed. A sandbox that has none (one created without a record) gets one only from `codeo issue <N> --sandbox`, marked `after_creation=yes`, and its `image` reads `unknown: the image pin is not read for an existing sandbox`; `/codeo:meta` shows such a record as `Recorded by:`; `shell` and `open` write none, and `/codeo:meta` in such a sandbox says so and names that command. Without `codeo-host.sh` beside the script, the script prints one `codeo-sandbox: note:` line and writes no record; a capture or write that fails prints one note and never fails the command. `/codeo:meta` shows the record inside the sandbox as a snapshot taken at creation. `.devcontainer/README.md` lists the keys.
+`issue` writes a record of the host into the sandbox as `~/.codeo-host`, outside the clone, so it is never committed or pushed. `codeo-host.sh` reads it (`capture --source sandbox`) from beside `codeo-sandbox.sh` (`CODEO_HOST` names another); `codeo update` fetches it. To download it by hand next to the script:
+
+```bash
+curl -fsSL -o codeo-host.sh https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-host.sh
+```
+
+In another project the line is `curl -fsSL -o codeo-host.sh https://raw.githubusercontent.com/<owner>/<repo>/<base>/.devcontainer/codeo-host.sh`.
+
+The record holds the host's machine name, user, OS and version, architecture, CPUs, memory (rounded to the nearest GiB), LAN IP and Wi-Fi name, and the engine as `sbx <version>` (for example `sbx v0.54.1`). A fact the host cannot supply reads `unknown: <reason>`, a command that exits non-zero with output reads `unknown: <cmd> failed`, and a LAN IP or memory read under WSL2 is read inside the WSL VM and ends `(WSL2 VM, <distro>)` (the address caveat holds in NAT mode; under `networkingMode=mirrored` the address is the Windows machine's (not checked); the memory caveat holds in both modes). The public IP is never read. The record is written once, when the sandbox is created, and never refreshed. A sandbox that has none (one created without a record) gets one only from `codeo issue <N> --sandbox`, marked `after_creation=yes`, and its `image` reads `unknown: the image pin is not read for an existing sandbox`; `/codeo:meta` shows such a record as `Recorded by:`; `shell` and `open` write none, and `/codeo:meta` in such a sandbox says so and names that command. Without `codeo-host.sh` beside the script, the script prints one `codeo-sandbox: note:` line and writes no record; a capture or write that fails prints one note and never fails the command. `/codeo:meta` shows the record inside the sandbox as a snapshot taken at creation. `.devcontainer/README.md` lists the keys.
