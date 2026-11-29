@@ -26,6 +26,10 @@ Tests run under `set -euo pipefail`, so a producer piped into `grep -q` dies of 
 
 `tests/sandbox.test.sh` sets its own `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` and `XDG_CONFIG_HOME`, so the machine's git configuration cannot change a result. A new test that runs real `git` against a scratch repository sets the same three variables.
 
+The isolation sets only those three variables: a machine's own `~/.gitconfig` and `~/.config/git/ignore` are not pinned by it, and `tests/live.test.sh` and `tests/sync-main.test.sh` additionally point `HOME` at a scratch directory.
+
+A change to a test's timing is checked under load: `taskset -c 0-3 env CODEO_TEST_JOBS=8 bash tests/run.sh <pattern>` for each touched test file, 20 times, and one full-suite run the same way. Each run ends `all cases passed`.
+
 ## Changelog entries
 
 An issue's entry is the file `changelog.d/<issue>.md`: optional header lines `Config schema:`, `Shared state:` and `Safe to bump mid-workflow:` before the first blank line, then the bullets. `CHANGELOG.md` is edited only by `tools/changelog.sh assemble`, which folds the fragments into a release section at release time. A test that looks for an entry reads `bash tools/changelog.sh cat`.

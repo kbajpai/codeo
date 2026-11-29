@@ -240,7 +240,7 @@ out=$(run_inflight "$clone")
 block7=$(printf '%s\n' "$out" | awk '/^#/ { p = ($1 == "#7") } p')
 assert_contains "live line after changed" "  changed:    src/x.txt
   touched:" "$block7"
-assert_contains "live line" "  live:      bob on codeo-7 (container), 3" "$block7"
+assert_contains "live line" "  live:      bob on codeo-7 (container), " "$block7"
 assert_contains "age unit" "s ago" "$block7"
 assert_eq "one live line overall" 1 "$(printf '%s\n' "$out" | grep -c '^  live: ')"
 

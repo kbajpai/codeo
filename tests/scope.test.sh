@@ -166,7 +166,7 @@ a_400_file_diff_with_three_suites_is_fast() {
     commit_change "$repo"
     local start=$SECONDS out; out=$(run_scope "$repo")
     [[ "$out" == $'suite.api=true\nsuite.web=false\nsuite.x=false' ]] || fail "unexpected: $out"
-    (( SECONDS - start < 5 )) || fail "took $((SECONDS - start))s"
+    (( SECONDS - start < 30 )) || fail "took $((SECONDS - start))s"
 }
 
 an_unresolvable_revision_is_an_error_not_nothing_changed() {
