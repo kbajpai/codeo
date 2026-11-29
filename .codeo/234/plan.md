@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 are answered; nothing is open. The draft plan is at `.codeo/234/plan-draft.md`, awaiting approval; the footprint and `## Outcome` follow it.
+Planned and approved: `docs/plans/2026-11-29-release-v1-0-13.md` (unstaged). Q1-Q3 are answered, nothing is open, `overlap.sh 234` printed nothing and no lease is held. The next step is `/codeo:implement`, once the plan is reviewed and committed.
 
 What exploration found:
 - **The gate is met.** #233 closed 2026-11-29T14:23:40Z. `origin/main` is `c3d483f`, six issues past `v1.0.12`: #193, #198, #220, #224, #227, #233. `inflight.sh --except 234` printed `no other workflow in flight`; #198's PR (#237) has merged, so it ships in this release (see Q2).
@@ -68,6 +68,27 @@ Go with the recommendation: `tests/quickstart.test.sh` reads `bash tools/changel
 
 ## Notes
 
+Decisions made without a question (corrections welcome):
+- The release PR comes from `release/v1.0.13`, cut from `origin/main` in a worktree, as for v1.0.11 and v1.0.12; this branch carries the pin.
+- The date in the changelog heading is the UTC date the release PR opens; 2026-11-29 in the dry-run.
+- The lock's host is `container`, so the merge, the tag push and the container rebuild are tasks on the engineer's host, each a single neutral command; no shell question is needed.
+- No shared environment, no invariants document, no `wiki` module; `tests/quickstart.test.sh` matches neither `skills/**` nor `tests/*-skill.test.sh`, so the footprint names no `exclusive` resource and takes no lease.
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-11-29-release-v1-0-13.md` (unstaged until reviewed and committed) |
+| Shape | A plan under `$PLANS`: 12 tasks, two pull requests (the release PR from `release/v1.0.13`, then the pin PR from this branch) |
+
+**Decisions.**
+- Q1: `README.md` only, M1 (how `codeo update` ends) plus O1 (`codeo help`, `man codeo`, exit 2), O2 (`archive.sh` refusals) and O3 (per-login run files). Rejected: M1 only; M1 plus O1.
+- Q2: ship `main` as it stands, #198 included, so the changelog carries `Safe to bump mid-workflow: no`. Rejected: cutting from `1f6053d` without #198.
+- Q3: `tests/quickstart.test.sh` reads `bash tools/changelog.sh cat`. Rejected: reading `CHANGELOG.md` only; dropping the case.
+- The release PR comes from a worktree on `release/v1.0.13` so `qc-verdict` passes; the date is the UTC date it opens; Tasks 7, 9 and 12 run on the engineer's host with single neutral commands; no lease and no overlap (`overlap.sh 234` printed nothing, `inflight.sh` showed no other workflow).
+
+**Documentation the plan changes:** `README.md` (Tasks 3-4) and `docs/updating.md` (version numbers only). `.devcontainer/README.md` and `docs/quickstart.md` already say it. No intake question was resolved by this skill; no `/codeo:issue` filed; `engineering:*` skills were not needed (no new component or technology choice).
+
 ### Footprint
 
 ```
@@ -77,16 +98,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-Decisions made without a question (corrections welcome):
-- The release PR comes from `release/v1.0.13`, cut from `origin/main` in a worktree, as for v1.0.11 and v1.0.12; this branch carries the pin.
-- The date in the changelog heading is the UTC date the release PR opens; 2026-11-29 in the dry-run.
-- The lock's host is `container`, so the merge, the tag push and the container rebuild are tasks on the engineer's host, each a single neutral command; no shell question is needed.
-- No shared environment, no invariants document, no `wiki` module; `tests/quickstart.test.sh` matches neither `skills/**` nor `tests/*-skill.test.sh`, so the footprint names no `exclusive` resource and takes no lease.
-
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-29 — Q1-Q3 raised · cost: 4m · fable-5-2 103k in + 1.4M cached / 11k out · sonnet-5-5 276k in + 3.2M cached / 26k out
+- 2026-11-29 — planned: docs/plans/2026-11-29-release-v1-0-13.md · cost: 7m · fable-5-2 103k in + 1.4M cached / 11k out · sonnet-5-5 301k in + 4.4M cached / 44k out
