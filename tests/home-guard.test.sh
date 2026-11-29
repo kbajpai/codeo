@@ -168,8 +168,14 @@ h=$(bhome bw1 src)
 for cmd in "git commit -m x" "git push" "git push origin main" "git checkout -b feat/x" "git switch -c feat/x" \
     "git add src/a.txt" "git add -A" "git add ." "git stash" "git reset --hard" "git commit --amend -m x" \
     "git commit -m x -- src/a.txt" "git -C $h commit -m x" "cd $h && git push" "echo hi && git push" \
-    "ls | git push" "CODEO_HOME_EDITS=allow git push" "git tag v1" "git merge x" "git rebase main"; do
+    "ls | git push" "CODEO_HOME_EDITS=allow git push" "git tag v1" "git merge x" "git rebase main" \
+    "git stage src/a.txt" "git update-index --add src/a.txt" "git update-ref refs/heads/x HEAD" "git notes add -m x" \
+    "git sparse-checkout set src" "git -C$h commit -m x" "git -C$h push"; do
     bcheck deny "$h" "$cmd"
+done
+# What the page promises stays allowed.
+for cmd in "git status" "git log" "git diff" "git checkout main"; do
+    bcheck allow "$h" "$cmd"
 done
 h=$(bhome bw2)
 bcheck deny "$h" "git commit -a -m x"
@@ -338,7 +344,7 @@ timed deny "${filler:0:16000}; git push"
 
 case_desc=bash_commit_abbreviated_options
 h=$(bhome ab1 codeo)
-for cmd in "git commit --amen -m x" "git commit --ame -m x" "git commit --amend -m x" "git commit --inc .codeo/192/init.md -m x" \
+for cmd in "git commit --am -m x" "git commit --amen -m x" "git commit --ame -m x" "git commit --amend -m x" "git commit --inc .codeo/192/init.md -m x" \
     "git commit --incl .codeo/192/init.md -m x" "git commit --include .codeo/192/init.md -m x" "git commit --onl .codeo/192/init.md -m x" \
     "git commit --only .codeo/192/init.md -m x"; do
     bcheck deny "$h" "$cmd"
@@ -346,6 +352,37 @@ done
 bcheck allow "$h" "git commit --all-x -m x"
 bcheck allow "$h" "git commit --message x"
 bcheck allow "$h" "git commit --no-verify -m x"
+
+case_desc=bash_quoted_targets_with_a_space
+h=$(bhome "sp ace" src)
+i=$(clone "sp ace-i" codeo-192 feat/192-x 192)
+bcheck deny "$i" "git -C \"$h\" commit -m x" CLAUDE_PROJECT_DIR="$h"
+bcheck deny "$i" "cd \"$h\" && git commit -m x" CLAUDE_PROJECT_DIR="$h"
+bcheck deny "$i" "git -C\"$h\" commit -m x" CLAUDE_PROJECT_DIR="$h"
+bcheck allow "$h" "git -C \"$i\" commit -m x"
+bcheck allow "$h" "cd \"$i\" && git commit -m x"
+i2=$(clone ur-att codeo-192 feat/192-x 192)
+h2=$(bhome ur-att-h src)
+bcheck deny "$i2" "git -C$h2 commit -m x" CLAUDE_PROJECT_DIR="$h2"
+bcheck allow "$h2" "git -C$i2 commit -m x"
+
+case_desc=bash_commit_rename_into_codeo
+h=$(bhome rn1)
+git -C "$h" mv src/a.txt .codeo/a.txt
+bcheck deny "$h" "git commit -m x"
+h=$(bhome rn2)
+git -C "$h" mv .codeo/config.json .codeo/c2.json
+bcheck allow "$h" "git commit -m x"
+
+case_desc=bash_unresolvable_targets_are_listed_not_refused
+# Listed on docs/home-checkout.md under "What it does not see": the target stays unresolved, so the
+# command is judged where it was run (an issue checkout, and a home whose staged set is .codeo/ only).
+i=$(clone ur1 codeo-192 feat/192-x 192)
+h=$(bhome ur2 codeo)
+bcheck allow "$i" 'cd ~/x && git commit -m x'
+bcheck allow "$i" 'cd $VAR/x && git commit -m x'
+bcheck allow "$h" 'cd ~/x && git commit -m x'
+bcheck allow "$h" 'cd $VAR/x && git commit -m x'
 
 case_desc=role_sh_need_not_be_executable
 h=$(clone nx1 codeo-home main)

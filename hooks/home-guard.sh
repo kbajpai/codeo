@@ -66,6 +66,7 @@ git_write_p() {
     shift 2
     case $sub in
         push | merge | rebase | cherry-pick | revert | am | apply | reset | stash | tag) return 0 ;;
+        update-index | update-ref | notes | sparse-checkout) return 0 ;;
         checkout)
             for a in "$@"; do
                 [[ $a == --orphan || $a =~ ^-[A-Za-z]*[bB][A-Za-z]*$ ]] && return 0
@@ -76,7 +77,7 @@ git_write_p() {
                 [[ $a == --create || $a == --force-create || $a == --orphan || $a =~ ^-[A-Za-z]*[cC][A-Za-z]*$ ]] && return 0
             done
             return 1 ;;
-        add | rm | mv | restore)
+        add | stage | rm | mv | restore)
             root=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || return 0
             for a in "$@"; do
                 if [[ $skip == 1 ]]; then skip=0; continue; fi
@@ -99,15 +100,18 @@ git_write_p() {
                     --message | --file | --author | --reuse-message | --reedit-message) skip=1 ;;
                     --*)
                         o=${a#--}
-                        if [[ ${#o} -ge 3 ]] && [[ amend == "$o"* || include == "$o"* || only == "$o"* ]]; then return 0; fi ;;
+                        # "--am" is already unambiguous for --amend; include and only keep three letters.
+                        if [[ ${#o} -ge 2 && amend == "$o"* ]]; then return 0
+                        elif [[ ${#o} -ge 3 ]] && [[ include == "$o"* || only == "$o"* ]]; then return 0; fi ;;
                     -?*)
                         [[ $a == *a* ]] && cluster_a=1
                         [[ $a =~ [mFCc]$ ]] && skip=1 ;;
                     *) under_codeo_p "$a" "$dir" "$root" || return 0 ;;
                 esac
             done
-            changed=$(git -C "$dir" diff --cached --name-only 2>/dev/null)
-            [[ $cluster_a == 1 ]] && changed+=$'\n'$(git -C "$dir" diff --name-only 2>/dev/null)
+            # --no-renames lists a rename's source as well as its target; diff.relative=false keeps the paths root-relative.
+            changed=$(git -C "$dir" -c diff.relative=false diff --cached --no-renames --name-only 2>/dev/null)
+            [[ $cluster_a == 1 ]] && changed+=$'\n'$(git -C "$dir" -c diff.relative=false diff --no-renames --name-only 2>/dev/null)
             while IFS= read -r path; do
                 [[ -n $path ]] || continue
                 under_codeo_p "$path" "$root" "$root" || return 0
@@ -124,7 +128,7 @@ git_write_p() {
 normalize_cmd() {
     local LC_ALL=C   # byte-wise, so indexing a long command is cheap
     local s=$1 n=${#1} tail i=0 c j q rest pre next prev out= keep
-    local ctx_cd='(^|[[:space:];&|(])cd[[:space:]]+$' ctx_c='-C[[:space:]]+$'
+    local ctx_cd='(^|[[:space:];&|(])cd[[:space:]]+$' ctx_c='-C[[:space:]]*$'
     while [[ $i -lt $n ]]; do
         c=${s:i:1}
         case $c in
@@ -148,7 +152,8 @@ normalize_cmd() {
                     if [[ $j -ge $n ]]; then out+=$c; i=$((i + 1)); continue; fi
                     pre=${s:i+1:j-i-1}
                 fi
-                if [[ $keep == 1 ]]; then out+=$pre; else out+=Q; fi
+                # A kept target loses its quotes; its spaces become \001 so the word split keeps it whole.
+                if [[ $keep == 1 ]]; then out+=${pre// /$'\001'}; else out+=Q; fi
                 i=$((j + 1)) ;;
             ';') out+=$'\n'; i=$((i + 1)) ;;
             '|')
@@ -171,10 +176,10 @@ normalize_cmd() {
 # command; each segment is judged by the checkout it addresses. Scripts are not looked into.
 bash_guard() {
     local cur=${1:-.} cmd=$2 proj=${3:-.} seg w i d sub root role
-    cur=$(cd "$cur" 2>/dev/null && pwd -P) || cur=$1
     local -a words args
     case $cmd in *git*) ;; *) return 1 ;; esac
     [[ $(LC_ALL=C; echo ${#cmd}) -le 16384 ]] || return 1
+    cur=$(cd "$cur" 2>/dev/null && pwd -P) || cur=$1
     normalize_cmd "$cmd"
     cmd=$NORM
     while IFS= read -r seg; do
@@ -185,6 +190,7 @@ bash_guard() {
         case ${words[0]} in
             cd)
                 d=${words[1]:-}
+                d=${d//$'\001'/ }
                 [[ -n $d && $d != - ]] || continue
                 [[ $d == /* ]] || d="$cur/$d"
                 d=$(cd "$d" 2>/dev/null && pwd -P) && cur=$d
@@ -198,9 +204,16 @@ bash_guard() {
             case ${words[i]} in
                 -C)
                     w=${words[i + 1]:-}
+                    w=${w//$'\001'/ }
                     [[ $w == /* ]] || w="$d/$w"
                     d=$(cd "$w" 2>/dev/null && pwd -P) || d=
                     i=$((i + 2)) ;;
+                -C?*)
+                    w=${words[i]#-C}
+                    w=${w//$'\001'/ }
+                    [[ $w == /* ]] || w="$d/$w"
+                    d=$(cd "$w" 2>/dev/null && pwd -P) || d=
+                    i=$((i + 1)) ;;
                 -c) i=$((i + 2)) ;;
                 *) i=$((i + 1)) ;;
             esac
@@ -221,24 +234,28 @@ bash_guard() {
 main() {
     [[ ${CODEO_HOME_EDITS:-} == allow ]] && return 0
     command -v jq >/dev/null 2>&1 || return 0
-    local input tool cwd path key=file_path proj
+    local input tool cwd path proj ptop
     input=$(cat) || return 0
-    tool=$(jq -r '.tool_name // empty' <<<"$input" 2>/dev/null) || return 0
-    cwd=$(jq -r '.cwd // empty' <<<"$input" 2>/dev/null) || return 0
-    proj=${CLAUDE_PROJECT_DIR:-}
-    [[ -d $proj ]] || proj=${cwd:-.}
+    # One jq run: the tool, the cwd and the command (Bash) or the path (the file tools), NUL-separated.
+    { IFS= read -r -d '' tool; IFS= read -r -d '' cwd; IFS= read -r -d '' path; } < <(printf '%s' "$input" | jq -j \
+        '(.tool_name // ""), "\u0000", (.cwd // ""), "\u0000",
+        (if .tool_name == "NotebookEdit" then .tool_input.notebook_path else (.tool_input.command // .tool_input.file_path) end // ""), "\u0000"' 2>/dev/null)
     case $tool in
         Bash)
-            path=$(jq -r '.tool_input.command // empty' <<<"$input" 2>/dev/null) || return 0
             [[ -n $path ]] || return 0
-            bash_guard "${cwd:-.}" "$path" "$proj"
-            return 0 ;;
-        Edit | Write) ;;
-        NotebookEdit) key=notebook_path ;;
+            case $path in *git*) ;; *) return 0 ;; esac ;;
+        Edit | Write | NotebookEdit) [[ -n $path ]] || return 0 ;;
         *) return 0 ;;
     esac
-    path=$(jq -r --arg k "$key" '.tool_input[$k] // empty' <<<"$input" 2>/dev/null) || return 0
-    [[ -n $path ]] || return 0
+    proj=${CLAUDE_PROJECT_DIR:-}
+    [[ -d $proj ]] || proj=${cwd:-.}
+    # A project without the role check judges nothing.
+    ptop=$(git -C "$proj" rev-parse --show-toplevel 2>/dev/null) || return 0
+    [[ -f $ptop/.devcontainer/scripts/role.sh ]] || return 0
+    if [[ $tool == Bash ]]; then
+        bash_guard "${cwd:-.}" "$path" "$proj"
+        return 0
+    fi
     [[ $path == /* ]] || path="${cwd:-.}/$path"
 
     # The nearest existing ancestor decides: the file, or its directories, may not exist yet.
