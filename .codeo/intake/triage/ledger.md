@@ -232,7 +232,7 @@
 | `issue:197` | multi-user audit issue #197; board Status Backlog | backlog | 2026-11-27 |
 | `issue:198` | Stop run files, intake drafts, the triage ledger and the archive colliding between engineers; board Status Backlog → Ready, chosen as the one backlog issue touching no file #193, #220 or #227 works on (`scripts/intake.sh` and its tests) | ready | 2026-11-28 |
 | `issue:199` | multi-user audit issue #199; board Status Backlog | backlog | 2026-11-27 |
-| `issue:200` | multi-user audit issue #200; board Status Backlog | backlog | 2026-11-27 |
+| `issue:200` | Detect and report codeo version skew between engineers and the repository state; filed earlier, no branch, board Status `Backlog` | ready | 2026-11-29 |
 | `issue:201` | multi-user audit issue #201; board Status Backlog | backlog | 2026-11-27 |
 | `qc:192:F15-F19` | #192 non-blocking guard gaps: `--am` abbreviation, quoted `-C`/`cd` targets, rename sources, unlisted writes, per-call cost (F5/F13 left as an open question) | filed #205 | 2026-11-27 |
 | `qc:190:N1-N5-K-L-M-leftovers` | #190 non-blocking fixes and doc slips: codename on rerun, rename re-seed, `perl` requirement, refusals before writes, symlink on `--force`, wording | filed #205 | 2026-11-27 |
