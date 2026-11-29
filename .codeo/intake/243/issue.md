@@ -71,3 +71,7 @@ Three skills report a script's output verbatim: `/codeo:meta`, `/codeo:doctor` a
 ### Q8 — Title
 The current title names only `/codeo:meta`. Proposed: "Show /codeo:meta's host record and /codeo:doctor's checks as Markdown tables". OK, or reword?
 **Answer:** OK — "Show /codeo:meta's host record and /codeo:doctor's checks as Markdown tables".
+
+## Draft revision
+
+Engineer asked for sample tables in the body. Added an "Example output" section (meta and doctor, illustrative; ⚠️ marks likely-stale rows, one invented ❌ row). Awaiting approval; draft body at scratchpad 243-body.md.
