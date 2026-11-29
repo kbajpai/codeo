@@ -31,8 +31,15 @@ Proceed and coordinate (engineer, in the conversation: "go with your picks", 202
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1 — pull request opened
+
+2026-11-29
+
+#235 https://github.com/kbajpai/codeo/pull/235
+
+Opened on `qc.md` round 2 (2026-11-29), verdict **clear**, with no override. Q1 (the overlap with #233: `tests/cmd-mode.test.sh`, `tests/codeo-command.test.sh`, `tests/install.test.sh`, `tests/sandbox.test.sh`) was answered "proceed and coordinate". The pull request body carries the criteria as QC settled them, the Q3 known limit and the triage items.
 
 ## Log
 
 - 2026-11-29 — close started: Q1 raised (overlap with #233) · cost: 0m · sonnet-5-5 28k in + 1.6M cached / 1k out
+- 2026-11-29 — opened #235 on qc round 2 (clear); card moved to In review (board.sh: #220 In progress → In review on #3 Codeo ) · cost: 32m · sonnet-5-5 36k in + 6.1M cached / 9k out
