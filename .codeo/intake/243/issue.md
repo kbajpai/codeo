@@ -75,3 +75,7 @@ The current title names only `/codeo:meta`. Proposed: "Show /codeo:meta's host r
 ## Draft revision
 
 Engineer asked for sample tables in the body. Added an "Example output" section (meta and doctor, illustrative; ⚠️ marks likely-stale rows, one invented ❌ row). Awaiting approval; draft body at scratchpad 243-body.md.
+
+## Outcome (amendment)
+
+Amended #243 on GitHub 2026-11-29 after the engineer approved the draft (title widened, doctor table and example output added).
