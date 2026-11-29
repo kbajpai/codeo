@@ -277,12 +277,15 @@ fi
 # 3b. Window title: write this clone's title into .vscode/settings.json. Cmd mode (CODEO_CMD_MODE set) skips it: there is no VS Code to name.
 [[ -n ${CODEO_CMD_MODE:-} ]] || bash .devcontainer/scripts/window-title.sh || add_todo "window-title.sh did not finish: fix what it printed, then run bash .devcontainer/scripts/window-title.sh"
 
-# 3b'. Host record: a record already there (a launcher wrote it before this script ran) is never touched. Both launchers set
-# CODEO_CMD_MODE and VS Code never does, so with it set a missing record is the launcher's to write, late, on the next run:
-# no placeholder then. A sandbox's later shells do not carry CODEO_CMD_MODE (only the one launcher exec does), so a hand re-run there
-# looks like a VS Code start: the sandbox marker is what tells a sandbox from a VS Code container, and with it present write nothing.
-# Otherwise VS Code started this container and nothing of codeo's ran on the host, so write the record codeo-host.sh would, with every host
-# fact unknown. It goes through a temp file beside the record, then mv; a failure is one TODO and never changes the exit status.
+# 3b'. Host record placeholder. None is written when a record already exists (a launcher wrote it before this script ran, and it is never
+# touched), when CODEO_CMD_MODE is set (both launchers set it and VS Code never does, so a missing record is the launcher's to write, late,
+# on the next run), or when the sandbox marker is present (a sandbox's later shells do not carry CODEO_CMD_MODE, so a hand re-run there looks
+# like a VS Code start; the marker is what tells a sandbox from a VS Code container).
+#
+# Otherwise VS Code started this container and nothing of codeo's ran on the host, so write the record codeo-host.sh would, with every
+# host fact unknown. The container's own name is one of them: only the clone folder is known, and it is not that name.
+#
+# The record goes through a temp file beside it, then mv. A failure is one TODO and never changes the exit status.
 host_record=${CODEO_HOST_RECORD:-$HOME/.codeo-host}
 if [[ -z ${CODEO_CMD_MODE:-} && ! -e $mark && ! -e $host_record ]]; then
     host_why="unknown: VS Code started this container, and nothing of codeo's ran on the host"
@@ -291,7 +294,7 @@ if [[ -z ${CODEO_CMD_MODE:-} && ! -e $mark && ! -e $host_record ]]; then
     if host_tmp=$(umask 077; mktemp "$(dirname "$host_record")/.codeo-host.XXXXXX" 2>/dev/null); then
         if {
             echo '# codeo host record: facts about the machine that runs the containers. Never committed.'
-            printf 'captured=%s\nsource=dev-container\ncontainer=%s\nimage=unknown: not known inside the container\n' "$host_now" "$(basename "$clone")"
+            printf 'captured=%s\nsource=dev-container\ncontainer=unknown: not known inside the container (clone folder %s)\nimage=unknown: not known inside the container\n' "$host_now" "$(basename "$clone")"
             for host_key in host_name host_user host_os host_arch host_cpus host_memory engine lan_ip wifi; do
                 printf '%s=%s\n' "$host_key" "$host_why"
             done

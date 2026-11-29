@@ -10,7 +10,7 @@
 # repo.owner/repo.name give the repository URL, and baseBranch (default main) is the branch the raw URL and the clones follow. Nothing defaults to codeo's own values.
 #
 # Two kinds of file:
-#   managed  the scripts (.devcontainer/scripts/*, copied as they are, and codeo, codeo-container.sh, codeo-track.sh, codeo-sandbox.sh): rewritten from
+#   managed  the scripts (.devcontainer/scripts/*, copied as they are, and codeo, codeo-container.sh, codeo-host.sh, codeo-track.sh, codeo-sandbox.sh): rewritten from
 #            the template whenever --force is given; --check fails when one differs from its template.
 #   seed     the files a project edits (the Dockerfile and its toolchain section, devcontainer.json,
 #            the sbx image pin, the skill overlays under .codeo/overlays/): written only when absent, never checked, never overwritten.

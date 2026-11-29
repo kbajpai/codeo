@@ -15,8 +15,6 @@ flowchart LR
     triage -. files loose ends through .-> issue
     close -. after a merge .-> triage
     close -. after a merge .-> cleanup
-    doctor
-    meta
 ```
 
 ## issue
@@ -330,16 +328,16 @@ None.
 
 ### Purpose and triggers
 
-Shows the record of the host that created this container or sandbox: the machine's name, user, OS, architecture, CPUs and memory, the container engine, and the LAN address and Wi-Fi network at creation. It runs `scripts/meta.sh` from anywhere and reports the output verbatim. It is standalone and lock-free, like `doctor`. It triggers on "which machine is this", "host info", "meta", "where is this container running".
+Shows the record of the host that created this container or sandbox: the machine's name, user, OS, architecture, CPUs and memory, the container engine, and the LAN address and Wi-Fi network when the record was written (at creation, or later for a late record). It runs `scripts/meta.sh` from anywhere and reports the output verbatim. It is standalone and lock-free, like `doctor`. It triggers on "which machine is this", "host info", "meta", "where is this container running".
 
 ### Reads and writes
 
-- Reads the host record, `$HOME/.codeo-host` (or the path in `CODEO_HOST_RECORD`), as text; it never evals or sources it. Without a record it reads the sandbox marker `~/.codeo-sandbox`, `/.dockerenv` and `/run/.containerenv` to word its one-line answer. Its report has a `Created by:` line (`Recorded by:` for a record written after the environment existed).
+- Reads the host record, `$HOME/.codeo-host` (or the path in `CODEO_HOST_RECORD`), as text; it never evals or sources it. Without a record it reads the sandbox marker `~/.codeo-sandbox`, `/.dockerenv` and `/run/.containerenv` to word its one-line answer. Its report has a `Created by:` line (`Recorded by:` for a record written after the environment existed). A record written after the environment existed is headed `Host record, written after this container was created` and ends with a note that the snapshot was taken when the record was written, after the container was created. A record that exists but cannot be read prints `No host record: <path> exists but cannot be read.`; without a record the output is one `No host record: …` line that says whether it is a sandbox (created without a record; run `codeo issue <N> --sandbox` on the host), a container (run `codeo shell <N>` or `codeo home` on the host, or `bash .devcontainer/scripts/devcontainer-start.sh` in a container VS Code started), or neither marker was found (it does not look like a codeo container or sandbox).
 - Writes nothing but its report.
 
 ### Hand-offs and non-goals
 
-- Hands off to nobody. The skill reports the script's output verbatim, then ends with the closing block and adds nothing else. The record is a snapshot taken at creation; the skill never captures, rewrites or refreshes it, and never reads the public IP address or calls the network.
+- Hands off to nobody. The skill reports the script's output verbatim, then ends with the closing block and adds nothing else. The record is a snapshot taken when it was written (at creation, or later for a late record); the skill never captures, rewrites or refreshes it, and never reads the public IP address or calls the network.
 
 ### Extension points
 
