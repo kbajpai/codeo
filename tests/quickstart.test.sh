@@ -149,6 +149,12 @@ case_container_templates_lists_the_man_page() {
     grep -qF -- '~/.local/share/man/man1/codeo.1' "$f" || fail "$f lacks the man page's install path"
 }
 
+case_home_checkout_mentions_the_man_page() {
+    local f=docs/home-checkout.md
+    grep -qF -- 'man page' "$f" || fail "$f does not mention the man page"
+    grep -qF -- '](quickstart.md)' "$f" || fail "$f does not link the quick start"
+}
+
 cases=(
     case_the_guide_exists_with_its_sections
     case_every_codeo_command_is_accepted
@@ -159,6 +165,7 @@ cases=(
     case_devcontainer_readme_describes_the_help
     case_sbx_readme_names_the_help
     case_container_templates_lists_the_man_page
+    case_home_checkout_mentions_the_man_page
 )
 for case_name in "${cases[@]}"; do "$case_name"; done
 h_finish
