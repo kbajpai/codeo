@@ -118,6 +118,7 @@ In the shell of the home container, start `claude` and file the issue:
 `codeo go` and `codeo done` run on the host, from a clone of your project named `<codename>-home` (see [the home checkout](home-checkout.md#the-home-checkout)), on the base branch. Clone it once, then either `cd` into it or name it with `CODEO_HOME_CLONE`:
 
 ```bash
+git clone https://github.com/kbajpai/codeo.git ~/codeo-home
 export CODEO_HOME_CLONE=~/codeo-home
 ```
 
