@@ -165,3 +165,78 @@ sequenceDiagram
 - **Criteria.** 1 → Tasks 2-7 and the run in Task 9; 2 → Tasks 1-5, held by the guard; 3 → Task 6; 4 → Task 7 (cause recorded as most probable, not reproduced; fix; bound; self-diagnosing failure).
 - **Names.** `pipefail_hits`, `pending`, `isolate_git_config`, `next_n`, `live_as`, `dates.log` are each defined in the task that produces them and used under the same name.
 - **Known limits.** The guard flags a quoted `| grep -q` in a string and cannot see a pipeline built from variables; the `live.test.sh` failure may have a second cause, which the diagnostics are there to show.
+
+---
+
+## Round 2 — after `/codeo:qc` round 1
+
+> **For agentic workers:** the same sub-skill and rules as above. Tasks 1-9 are done and stay as built; the tasks below are added after them, numbered on.
+
+**Why a second round.** QC's 20-run check on the finished branch failed at run 19 on `tests/home-guard.test.sh` (`qc.md` round 1, F6). The failing assertion was not captured and two later loops (30 full-suite runs, 268 single-file runs) did not reproduce it, so the cause is recorded as **most probable, not reproduced**: the file's only wall-clock check, `timed` (`tests/home-guard.test.sh:316-322`, whole-second `date +%s`, bound 3 s on a command that takes about 0.3-1 s idle and took up to 2 s with six busy loops on one CPU). The same kind of thin bound exists in `tests/live.test.sh` and `tests/devcontainer.test.sh`, and the suite-wide guard duplicates, more weakly, `tests/fixtures/pipefail-safe/hits.awk` that `main` gained from #193.
+
+**Decisions** (`plan.md` Q7-Q10, "go with your picks"): widen `home-guard`'s bound to 15 s and make it say what it measured (Q7); audit every bounded-time assertion and widen the thin ones (Q8); the guard reuses `hits.awk` through a new `only=quiet` switch (Q9); fold in F2 (the "any test" wording) and F3 (the sandbox control's stderr check), leave F4, send F5 to `/codeo:triage` as a `## Notes` line (Q10).
+
+### Added Global Constraints
+
+- A bounded-time assertion's bound is at least 10 times the time measured on an idle machine and well under the failure it catches (a stall of 30 s, a hang of 5 s made longer), so load cannot trip it and a real stall still does.
+- `tests/readme.test.sh` keeps running `hits.awk` with its defaults: the `only` variable is empty by default and leaves `hits.awk`'s output unchanged.
+- Still nothing under `scripts/`, `lib/`, `hooks/`, `skills/`, `templates/`, `.github/` changes.
+- **Documentation.** `CONTRIBUTING.md` `## Tests` (Task 13) and `changelog.d/220.md` (Task 13) are the pages that move. No wiki module.
+- **Order and leases.** No shared environment, no `Needs lease:` or `Runs on:` marker; every task is proved in this checkout. The `skill:close` and `skill:init` leases are already held and stay held.
+- **Round-2 footprint additions:** `tests/home-guard.test.sh`, `tests/fixtures/pipefail-safe/hits.awk`, `tests/live-signal.test.sh`.
+
+### Task 10: The guard reuses `hits.awk` (Q9, F1)
+
+**Files:** Modify `tests/fixtures/pipefail-safe/hits.awk`, `tests/pipefail-safe.test.sh`.
+
+**Interfaces:**
+- Produces: `awk -v only=quiet -f tests/fixtures/pipefail-safe/hits.awk <file>` prints `<line>:<text>` for each statement whose pipeline ends in `grep` with `-q`, a flag cluster containing `q`, `--quiet` or `--silent`, and nothing for `head` or `grep -m`; with `only` unset it behaves exactly as before. `pipefail_hits <file>` in the guard becomes a call to it.
+
+- [ ] **Step 1: Write the failing check.** In `tests/pipefail-safe.test.sh` replace the body of `pipefail_hits` with `awk -v only=quiet -f "$repo/tests/fixtures/pipefail-safe/hits.awk" "$1"` and extend the self-check sample: the five statements flagged today stay (`p | grep -q x`, `p | grep -F -q x`, `p | grep -qF -- x`, `p | grep --quiet x`, `p |` followed by `    grep -q x`); the sample adds these negatives, none flagged: `echo 'a | grep -q b'`, `echo "a | grep -q b"`, `x=1 # a | grep -q b`, `p | head -1`, `p | grep -m1 x`. Add a fixture check: `flagged.sh` gives 4 statements and `clean.sh` 0 under `only=quiet`.
+- [ ] **Step 2: Run it to see it fail.** `bash tests/pipefail-safe.test.sh` → `FAIL self-check`, the sample flagged with `p | head -1` and `p | grep -m1 x` too (`hits.awk` ignores `only`).
+- [ ] **Step 3: Implement the `only` variable** in `early(seg)` of `hits.awk`: when `only == "quiet"`, `head` returns 0 and a `-m`/`--max-count` flag does not count; `--quiet`, `--silent` and a cluster containing `q` still do. Update its header comment (it is used by `tests/readme.test.sh` and `tests/pipefail-safe.test.sh`; the variable; its limits: a line with an unmatched quote is read to its end as a string, `|&`, `xargs grep -q`, `command grep -q`, `egrep -q` and `fgrep -q` are missed). Replace the guard's header comment about limits to match; delete the guard's own awk.
+- [ ] **Step 4: Proof.** `bash tests/pipefail-safe.test.sh` → `all cases passed` over the whole suite; `bash tests/readme.test.sh` → `all cases passed`. If the guard now flags a statement the old regex missed, convert it by the Global Constraints rewrite forms and list it in the commit message.
+- [ ] **Step 5: Commit** `git add tests/fixtures/pipefail-safe/hits.awk tests/pipefail-safe.test.sh` · `test: the guard reuses hits.awk for the suite-wide scan (#220)`.
+
+### Task 11: `home-guard.test.sh` bounds its 30 KB check with room and says what it measured (Q7, F6)
+
+**Files:** Modify `tests/home-guard.test.sh` (`timed`, lines 316-322).
+
+- [ ] **Step 1: Write the failing check.** Make `timed` read its bound from `${CODEO_HOME_GUARD_BOUND:-15}` (seconds) and, when `t1 - t0` exceeds it, print through `assert_eq` the label `a 30 KB command is judged in <bound> s`, wanting `<= <bound>`, and add one `echo "diagnostics: elapsed <n> s, command length <len> bytes"` line before it. Add a comment above `timed` recording the cause as most probable, not reproduced (whole-second `date +%s`, a 3 s bound against a command that takes up to 2 s under load).
+- [ ] **Step 2: Run it to see the diagnostics.** `CODEO_HOME_GUARD_BOUND=-1 bash tests/home-guard.test.sh` → exit 1, with `diagnostics: elapsed 0 s, command length` lines and the `judged in -1 s` failure (the bound cannot hold), proving the failure explains itself.
+- [ ] **Step 3: Proof.** `bash tests/home-guard.test.sh` → `all cases passed`; `bash tests/pipefail-safe.test.sh` → `all cases passed`.
+- [ ] **Step 4: Commit** `git add tests/home-guard.test.sh` · `test: home-guard's 30 KB check has room under load and says what it measured (#220)`.
+
+### Task 12: The other thin elapsed-time bounds (Q8)
+
+**Files:** Modify `tests/live.test.sh` (the `github.sh` stub's `STUB_USER_HANG` line 44; the two assertions near lines 356 and 365), `tests/devcontainer.test.sh` (lines 1360, 1377, 1395 and the `DS_GITCONFIG_WAIT` of the third), `tests/live-signal.test.sh` (the `for ((i = 0; i < 50; i++))` polls at lines 91, 327, 344, 359, 377, 391, 505).
+
+- [ ] **Step 1: List every bounded-time assertion** with `grep -nE 'SECONDS - start|elapsed|date \+%s\) - |for \(\(i = 0; i < [0-9]+' tests/*.test.sh` and write the audit table in the commit message: file, line, bound, what a real failure would take, the decision. The expected decisions: `live.test.sh` unreachable-origin case (`elapsed <= 3`, the push fails at once, no stall to catch): bound 10; `live.test.sh` hung login lookup (`STUB_USER_HANG`: stub `exec sleep 5`, push timeout 1, bound 3): the stub sleeps 30 and the bound is 10; `devcontainer.test.sh` `start_does_not_stall_on_a_host_gitconfig_that_stays_empty` (`< 6`, wait 2): `< 15`; `…_does_not_wait_when_the_volume_has_the_identity` (`< 5`, wait 30): `< 15`; `…_cmd_mode_does_not_wait_for_a_host_gitconfig` (`< 5`, wait 10): wait 30, `< 15`; `live-signal.test.sh:534` (`< 12` against a 30 s stub): left, margin already 18 s; the `live-signal.test.sh` polls (50 iterations of 0.2 s, they return at the first success): 150 iterations, which costs nothing when they pass; the fixed `sleep 1`/`sleep 2` lines that let a one-second refresh interval pass are semantics, not bounds: left. Any other bound the listing finds is judged by the same rule (Global Constraints) and added to the table.
+- [ ] **Step 2: Measure before editing.** For each case you widen, run its file once idle and once under load (`taskset -c 0 bash -c 'for i in 1 2 3 4 5 6; do (timeout 120 bash -c "while :; do :; done") & done; bash tests/<file>.test.sh; wait'`) and keep the two times in the report: each new bound must be at least 10 times the idle time and below the failure it catches.
+- [ ] **Step 3: Edit** the lines named above, one-line changes; update the assertion labels (`within 3s` → `within 10s`; `within timeout + 1s` → `within timeout + 8s`) and the wait values.
+- [ ] **Step 4: Proof.** `grep -nE 'elapsed <= 3|SECONDS - start < [56]\)\)' tests/live.test.sh tests/devcontainer.test.sh` prints nothing; `bash tests/live.test.sh`, `bash tests/devcontainer.test.sh`, `bash tests/live-signal.test.sh` and `bash tests/pipefail-safe.test.sh` each → `all cases passed`; the same three files under the load command from Step 2 → `all cases passed`.
+- [ ] **Step 5: Commit** `git add tests/live.test.sh tests/devcontainer.test.sh tests/live-signal.test.sh` · `test: elapsed-time bounds that load could trip are widened (#220)`.
+
+### Task 13: F2 and F3, the documentation, and the later-work note (Q10)
+
+**Files:** Modify `tests/sandbox.test.sh` (the negative control, around lines 1475-1479), `CONTRIBUTING.md` (`## Tests`), `changelog.d/220.md`.
+
+- [ ] **Step 1 (F3).** In the sandbox case `pin_setup_ignores_a_global_excludes_file_listing_sbx`, send the control subshell's stderr to `"$scratch/hostile-raw.err"` instead of `/dev/null`, and after `wait` require both that it failed and `grep -qF 'ignored' "$scratch/hostile-raw.err"` (git's refusal names the ignored path); otherwise `fail` with the file's contents. `bash tests/sandbox.test.sh` → `all cases passed`; with the in-case `isolate_git_config` call temporarily removed the case fails (restore it).
+- [ ] **Step 2 (F2 and the documentation).** `CONTRIBUTING.md` `## Tests`: the guard sentence reads that `tests/pipefail-safe.test.sh` fails a test statement whose pipeline ends in `grep -q`, `--quiet` or `--silent` (and names no "any"); add one sentence: a test that bounds elapsed time uses a bound well above its idle time and well below the stall it catches, so load cannot trip it. `changelog.d/220.md` stays one bullet and now also names the widened elapsed-time bounds and the guard's reuse of `hits.awk`, still ending `Nothing the plugin does changes (#220).`
+- [ ] **Step 3: Proof.** `bash tests/sandbox.test.sh`, `bash tests/run.sh changelog`, `bash tests/run.sh readme` → each `all cases passed`; `grep -c 'any test that ends' CONTRIBUTING.md changelog.d/220.md` prints `0` for both files.
+- [ ] **Step 4: Commit** `git add tests/sandbox.test.sh CONTRIBUTING.md changelog.d/220.md` · `test: the sandbox control checks why it failed; the docs say what the guard and the bounds do (#220)`.
+
+### Task 14: The acceptance run, with the failure kept
+
+**Files:** none.
+
+- [ ] **Step 1: Twenty runs under load, keeping each failing run's output (Q4, Q7).** `d=$(mktemp -d); for i in $(seq 1 20); do taskset -c 0-3 env CODEO_TEST_JOBS=8 bash tests/run.sh > "$d/run-$i.log" 2>&1 || { echo "run $i failed: $d/run-$i.log"; break; }; echo "run $i ok"; done` → twenty `run N ok` lines. A failing run's log is the evidence the next plan round needs; do not rerun until it has been read.
+- [ ] **Step 2: Record** the result and the cause of `home-guard` as most probable, not reproduced, in `implement.md`. That `tests` no longer needs a rerun on CI can only be seen on `main` after the merge.
+
+**Proof of done:** the loop in Step 1 prints `run 20 ok`.
+
+### Round-2 self-review
+
+- **Findings covered.** F6 → Task 11 (and Task 12 for the same kind of bound); F1 → Task 10; F2, F3 → Task 13; F4 left (rewriting the stub back would make the guard fail; harmless); F5 → the `## Notes` line in `plan.md` for `/codeo:triage`.
+- **Names.** `only=quiet`, `CODEO_HOME_GUARD_BOUND` and `pipefail_hits` are each defined in the task that produces them.
+- **Known limits.** The `home-guard` cause stays unconfirmed; Task 11's diagnostics and Task 14's kept logs are what will show it if it recurs. Tasks 10 and 12 touch more than one test file each; they are independent of each other.

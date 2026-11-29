@@ -163,14 +163,6 @@ Fold in F2 and F3; record F4 and F5 (F5 as a `## Notes` line for `/codeo:triage`
 
 - 2026-11-29 — later work: give `tests/live.test.sh`, `tests/sync-main.test.sh` and `tests/devcontainer.test.sh` the git-config isolation `tests/sandbox.test.sh` has (qc.md round 1, F5); for `/codeo:triage`.
 
-### Footprint
-
-```
-files:      tests/pipefail-safe.test.sh, tests/fixtures/pipefail-safe/hits.awk, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/close-skill.test.sh, tests/role-guard.test.sh, tests/init-skill.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/install.test.sh, tests/sync-main.test.sh, tests/live.test.sh, tests/live-signal.test.sh, tests/home-guard.test.sh, tests/sandbox.test.sh, CONTRIBUTING.md, changelog.d/220.md, docs/plans/2026-11-28-test-determinism-220.md
-wiki:       none
-exclusive:  skill:close, skill:init
-sequenced:  beside #227 — tests/cmd-mode.test.sh, tests/devcontainer.test.sh (Q5); beside #193 — tests/install.test.sh (Q6)
-```
 
 
 ## Outcome
@@ -192,8 +184,35 @@ sequenced:  beside #227 — tests/cmd-mode.test.sh, tests/devcontainer.test.sh (
 **Intake questions resolved:** none; init left none open.
 
 
+### Round 2
+
+2026-11-29
+(send-back from qc.md round 1)
+
+**Plan:** `docs/plans/2026-11-28-test-determinism-220.md`, its new `## Round 2` section (tasks 10-14; tasks 1-9 stay as built), unstaged until the engineer commits it.
+
+**Why:** QC's 20-run load check failed at run 19 on `tests/home-guard.test.sh` (F6). The failing assertion was not captured and 30 further loaded full-suite runs and 268 single-file runs did not reproduce it; the cause is recorded as most probable, not reproduced (the file's whole-second 3 s check on a command that took up to 2 s under load).
+
+**Decisions** (Q7-Q10, "go with your picks"): widen `home-guard`'s bound to 15 s and print what it measured; audit every bounded-time assertion and widen the thin ones (`live.test.sh`, `devcontainer.test.sh`, the polls in `live-signal.test.sh`); the suite-wide guard reuses `hits.awk` through an `only=quiet` variable; fold in F2 (the "any test" wording) and F3 (the sandbox control's stderr check); F4 left, F5 recorded under `## Notes` for `/codeo:triage`.
+
+**Rejected:** keeping 3 s and diagnosing on CI first; replacing the wall-clock check with a structural one; keeping the standalone guard; making `hits.awk` the guard for `head` and `grep -m` too.
+
+**Documentation pages:** `CONTRIBUTING.md` `## Tests` and `changelog.d/220.md`. No wiki module.
+
+**Intake questions resolved:** none.
+
+### Footprint
+
+```
+files:      tests/pipefail-safe.test.sh, tests/fixtures/pipefail-safe/hits.awk, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/close-skill.test.sh, tests/role-guard.test.sh, tests/init-skill.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/install.test.sh, tests/sync-main.test.sh, tests/live.test.sh, tests/live-signal.test.sh, tests/home-guard.test.sh, tests/sandbox.test.sh, CONTRIBUTING.md, changelog.d/220.md, docs/plans/2026-11-28-test-determinism-220.md
+wiki:       none
+exclusive:  skill:close, skill:init
+sequenced:  beside #227 — tests/cmd-mode.test.sh, tests/devcontainer.test.sh (Q5); beside #193 — tests/install.test.sh (Q6)
+```
+
 ## Log
 
 - 2026-11-28 — Q1-Q6 raised · cost: 13m · fable-5-2 104k in + 1.8M cached / 27k out
 - 2026-11-28 — planned: docs/plans/2026-11-28-test-determinism-220.md · cost: 47m · sonnet-5-5 146k in + 1.8M cached / 33k out
 - 2026-11-29 — round 2: Q7-Q10 raised (send-back from qc.md round 1) · cost: 37m · fable-5-2 355k in + 774k cached / 3k out · sonnet-5-5 28k in + 2.9M cached / 4k out
+- 2026-11-29 — planned round 2: docs/plans/2026-11-28-test-determinism-220.md (Round 2 section) · cost: 51m · fable-5-2 355k in + 774k cached / 3k out · sonnet-5-5 58k in + 7.4M cached / 28k out
