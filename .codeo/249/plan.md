@@ -50,6 +50,15 @@ A — Dockerfile only. (Engineer, 2026-11-29: "Go with your picks", which took m
 - `/codeo:plan`'s `plan-shape`, `proof-of-done` and `wiki-rules` overlay points are not defined in this project (exit 3), so the generic shape and the default proof apply. The `shell` suite has no `filter`, so a task with a test is proved by `bash tests/run.sh containers` and the whole suite.
 - Other workflows in flight (`inflight.sh --except 249`): `#243` (`feat/243-show-codeo-meta-s-host`, kbajpai, at plan). Its footprint shares no file with this change and this change touches no skill, so no overlap question is raised.
 
+### Footprint
+
+```
+files:      .devcontainer/Dockerfile, tests/containers.test.sh, docs/container-templates.md, CONTRIBUTING.md, changelog.d/249.md, docs/plans/2026-11-29-python-devcontainer-249.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
