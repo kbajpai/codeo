@@ -774,26 +774,25 @@ run "$ca" run-file triage
 assert_eq "run-file exit" 1 "$status"
 assert_contains "run-file names the file" "$run_rel" "$err"
 
-case_desc="the_stop_message_names_a_safe_remedy"
+case_desc="the_stop_message_names_remedies_that_work"
 finished_on_origin_stale_locally
 dossier "$ca" "$run_rel" "${pending_run/keep it/something new}"
 run "$ca" commit triage "docs(codeo): next"
 assert_eq "commit exit" 1 "$status"
-assert_contains "names merging" "merge" "$err"
-assert_contains "names deleting" "delete" "$err"
+assert_contains "names deleting" "delete the local file" "$err"
+assert_contains "names renaming" "another run file name" "$err"
+assert_eq "no merging" 0 "$(grep -c "merge" <<<"$err")"
 assert_eq "no finish by hand" 0 "$(grep -c "by hand" <<<"$err")"
 
-case_desc="a_local_copy_finished_by_hand_still_does_not_overwrite_origins_finished_run"
+case_desc="a_finished_local_edit_of_an_already_finished_origin_run_wins"
 finished_on_origin_stale_locally
-dossier "$ca" "$run_rel" "${pending_run/keep it/something new}"
 dossier "$ca" "$run_rel" "${done_run/keep it/something new}"
-before=$(git -C "$o" rev-parse codeo/intake)
-run "$ca" commit triage "docs(codeo): next"
-assert_eq "commit exit" 1 "$status"
-assert_eq "one line" 1 "$(grep -c '' <<<"$err")"
-assert_contains "intake line" "intake: " "$err"
-assert_eq "origin untouched" "$before" "$(git -C "$o" rev-parse codeo/intake)"
-assert_eq "origin's finished run" "${done_run%$'\n'}" "$(show_origin "$o" "$run_rel")"
+run "$ca" run-file triage
+assert_eq "run-file exit" 0 "$status"
+run "$ca" commit triage "docs(codeo): edited finished run"
+assert_eq "commit exit" 0 "$status"
+edited=${done_run/keep it/something new}
+assert_eq "local edit pushed" "${edited%$'\n'}" "$(show_origin "$o" "$run_rel")"
 
 case_desc="deleting_the_local_copy_lets_the_run_go_on"
 finished_on_origin_stale_locally
@@ -825,6 +824,14 @@ for i in 1 2 3 4; do
     assert_eq "run $i exit" 1 "$status"
     assert_contains "run $i names the file" "$run_rel" "$err"
 done
+
+case_desc="run_file_orders_counters_numerically_and_resumes_the_greatest"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice.2.md "$open_run"
+dossier "$c" triage/$today.alice.10.md "$open_run"
+run "$c" run-file triage
+assert_eq "exit" 0 "$status"
+assert_eq "line" "resume${tab}.codeo/intake/triage/$today.alice.10.md" "$out"
 
 # --- logins compare case-insensitively ------------------------------------------------------------------
 
