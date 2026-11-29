@@ -553,6 +553,8 @@ must_lack "no mkdir for the done directory" 'mkdir -p .codeo/done'
 must_contain "an archive.sh refusal is a stop" 'A refusal from `archive.sh` is a stop'
 step_contains "step 3's conflict resume un-archives through archive.sh" 3 'archive.sh" --undo <N>'
 section_contains "the stash moves the dossier back through archive.sh" "Stash, and closed unmerged" 'archive.sh" --undo <N>'
+step_contains "step 3's conflict resume treats an archive.sh refusal as a stop" 3 'A refusal from `archive.sh` is a stop'
+section_contains "the stash treats an archive.sh refusal as a stop" "Stash, and closed unmerged" 'A refusal from `archive.sh` is a stop'
 step_order "step 11 un-archives before it records the round" 11 'Un-archive first, so a refusal writes no round' '- Add `### Round <n> — review feedback`'
 
 if ((failures)); then

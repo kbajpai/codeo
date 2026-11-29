@@ -217,7 +217,7 @@ is the container the message names.
    exit is a stop — report what git printed. A conflict is a send-back to `/codeo:implement`, the same as
    review feedback:
    - On a resume after the archive push (no pull request yet), un-archive first: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/archive.sh" --undo <N>`, staged
-     and committed with the round below, exactly as step 11 does. Then add
+     and committed with the round below, exactly as step 11 does. A refusal from `archive.sh` is a stop, reported as at step 4. Then add
      `### Round <n> — conflicts with <base>` to `close.md`'s `## Outcome` (under `.codeo/<N>/`) — the next round
      after the highest `### Round` already there, or `### Round 1` when there is none — with the
      date as its first line, then each conflicting file and the changes on `<base>` that touched it
@@ -685,7 +685,7 @@ Never infer a stash from a failing verdict — a change that isn't ready is a se
 step 2's stop leaves the lease held, the dossier live and the card where it is.
 
 If the dossier is under `.codeo/done/<N>/`, move it back first — `bash "${CLAUDE_PLUGIN_ROOT}/scripts/archive.sh" --undo <N>` —
-since parked work is not finished work. Then add the next round to `close.md`'s `## Outcome` (the
+since parked work is not finished work. A refusal from `archive.sh` is a stop, reported as at step 4. Then add the next round to `close.md`'s `## Outcome` (the
 next after the highest `### Round` there, or `### Round 1` when there is none), headed exactly:
 
 <!-- example: stash -->

@@ -17,8 +17,8 @@
 # commit and restore:
 #   commit puts .codeo/intake/<dir>/ as it stands in the working tree onto codeo/intake, and pushes
 #   it. commit adds and updates files and deletes only what --drop names; a file missing from this
-#   clone is left on the branch. --drop removes <old-dir> from the branch in the same commit (the rename from new-<slug> to
-#   <N> once the issue is filed). restore writes any file of .codeo/intake/<dir>/ that the branch
+#   clone is left on the branch. --drop removes <old-dir> from the branch in the same commit (the
+#   rename from new-<slug>.<login> to <N> once the issue is filed). restore writes any file of .codeo/intake/<dir>/ that the branch
 #   has and this clone does not; a file already here is left alone, as it may carry answers not yet
 #   committed. Neither reads the project config.
 #
@@ -43,7 +43,7 @@
 #   hyphens; the login comes from codeo_whoami, and a failure there ends the verb with its one
 #   `codeo:` line. A login and a slug never hold a dot, so everything after the first dot of a new-*
 #   directory is its owner. commit of a new-* directory, and --drop of one, is refused when the owner
-#   is not the caller (the login is compared as an exact string); a new-* name with no dot is a legacy
+#   is not the caller (the login is compared without regard to case); a new-* name with no dot is a legacy
 #   draft, allowed, and the script says it treats it as yours. Only drafts, run files and run-file need a
 #   login: commit <N>, restore and every lease verb never call gh.
 #
@@ -159,7 +159,7 @@ me() {
 }
 
 # Refuses a new-*.<login> directory that is not the caller's. A login and a slug hold letters, digits
-# and hyphens, never a dot, so everything after the first dot is the owner, compared as a string. A
+# and hyphens, never a dot, so everything after the first dot is the owner, compared without regard to case. A
 # new-* name with no dot predates owned drafts: allowed, and said so.
 guard_draft() {
     local d=$1 owner
@@ -171,8 +171,11 @@ guard_draft() {
     owner=${d#*.}
     local who
     who=$(me) || exit 1
-    [[ $owner == "$who" ]] || die "$d belongs to $owner, not $who"
+    [[ $(lc "$owner") == "$(lc "$who")" ]] || die "$d belongs to $owner, not $who"
 }
+
+# <text> in lowercase: a GitHub login is case-insensitive.
+lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 # new-<slug>.<login>, the directory this engineer's issue draft lives in.
 draft_dir() {
@@ -352,7 +355,7 @@ push_failed() {
 
 # Exit 0 when <name> is a run file of <login> — <YYYY-MM-DD>.<login>.md or <YYYY-MM-DD>.<login>.<n>.md —
 # and, when <date> is given, of that day. A login never holds a dot, so the first dot ends the date
-# and the next ends the login, which is compared as an exact string.
+# and the next ends the login, which is compared without regard to case.
 is_run_file_of() {
     local name=$1 login=$2 date=${3:-} stem day rest
     [[ $name == *.md ]] || return 1
@@ -362,8 +365,8 @@ is_run_file_of() {
     rest=${stem#*.}
     [[ $day =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
     [[ -z $date || $day == "$date" ]] || return 1
-    [[ ${rest%%.*} == "$login" ]] || return 1
-    rest=${rest#"$login"}
+    [[ $(lc "${rest%%.*}") == "$(lc "$login")" ]] || return 1
+    rest=${rest:${#login}}
     [[ -z $rest || $rest =~ ^\.[0-9]+$ ]]
 }
 
@@ -391,6 +394,27 @@ run_is_open() {
         END { exit !(hasq && (!seen || first ~ /^_Pending/)) }'
 }
 
+# Settles the local copy of one run file against <tip>'s, when the local copy is open and origin's
+# is finished. A local blob that is a version of the file in <tip>'s history is a stale copy: origin
+# wins and the local file is refreshed. Any other local blob holds edits origin has never seen: one
+# `intake:` line naming the file, exit 1, nothing overwritten. In every other case the local copy
+# wins, as it may carry answers not yet committed. <path> is relative to the project root.
+reconcile_run() {
+    local from=$1 path=$2 theirs blob c
+    [[ -n $from && -f $path ]] || return 0
+    theirs=$(git show "$from:$path" 2>/dev/null) || return 0
+    ! run_is_open <<< "$theirs" || return 0
+    run_is_open < "$path" || return 0
+    blob=$(git hash-object -- "$path")
+    while IFS= read -r c; do
+        if [[ $(git rev-parse -q --verify "$c:$path" 2>/dev/null || true) == "$blob" ]]; then
+            git show "$from:$path" > "$path"
+            return 0
+        fi
+    done < <(git rev-list "$from" -- "$path")
+    die "$path holds edits to a run that is already finished on $branch; finish or discard the local copy by hand (nothing was overwritten)"
+}
+
 # run-file <triage|cleanup>: where this engineer's run goes. Reads origin's branch and the local
 # folder; prints resume<TAB><path> for the caller's newest open run of any day (greatest date, then
 # counter), else new<TAB><path> with the next free counter over today's files. Today is
@@ -412,11 +436,13 @@ run_file() {
     for name in "${!seen[@]}"; do
         day=${name%%.*}
         n=${name%.md}
-        n=${n#*.}; n=${n#"$who"}; n=${n#.}
+        n=${n#*.}; n=${n:${#who}}; n=${n#.}
         n=$((10#${n:-1}))
         [[ $day != "$today" ]] || ((n <= max)) || max=$n
         if [[ $day > $bestday || ( $day == "$bestday" && $n -gt $bestn ) ]]; then
-            # The local file is the one with answers not yet committed; origin's is the fallback.
+            # The local file is the one with answers not yet committed, unless it is a stale copy of a
+            # run origin has finished; origin's is the fallback.
+            reconcile_run "$from" "$base/$dir/$name"
             if [[ -f $base/$dir/$name ]]; then body=$(cat "$base/$dir/$name")
             else body=$(git show "$from:$base/$dir/$name" 2>/dev/null || true); fi
             if run_is_open <<< "$body"; then best=$name bestday=$day bestn=$n; fi
@@ -441,16 +467,21 @@ commit() {
     # triage and cleanup hold several engineers' run files: only the caller's own go in, so a stale
     # local copy of anyone else's never overwrites origin's.
     local -a paths=("$base/$dir")
-    if [[ $dir == triage || $dir == cleanup ]]; then
-        local who
-        who=$(me) || exit 1
-        mapfile -t paths < <(run_paths "$dir" "$who")
-    fi
+    local who=
+    if [[ $dir == triage || $dir == cleanup ]]; then who=$(me) || exit 1; fi
 
     fetch_mode=stale-ok
     local attempt parent new
     for ((attempt = 1; attempt <= attempts; attempt++)); do
         parent=$(tip "$base/$dir" ${drop:+"$base/$drop"})
+        # Per attempt: the filter reads the tip this attempt builds on.
+        if [[ -n $who ]]; then
+            mapfile -t paths < <(run_paths "$dir" "$who")
+            local p
+            for p in ${paths[@]+"${paths[@]}"}; do
+                ! is_run_file_of "${p##*/}" "$who" || reconcile_run "$parent" "$p"
+            done
+        fi
         [[ $dir != triage ]] || merge_ledger "$parent"
         # Nothing to add and no branch yet: a commit would be an empty root commit.
         if [[ -z $parent && ${#paths[@]} -eq 0 ]]; then echo "intake: nothing to commit for $dir"; return 0; fi
