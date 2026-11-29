@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 (send-back from qc.md round 1) is started and stopped at its first step: a new overlap with #198 is waiting for an answer (Q1). Round 1 stays as written below. Next step: answer Q1, then `/codeo:implement` again.
+Round 2 (send-back from qc round 1), done. F1-F7 are fixed and Q1 is answered (A). The build passes, `bash tests/run.sh` ends `all cases passed`, `bash scripts/containers.sh --check` exits 0 and `bash tests/pipefail-safe.test.sh` passes at `d63807d`. Next step: `/codeo:qc`.
 
 ## Questions
 
@@ -60,6 +60,32 @@ A — proceed and coordinate. As recommended. Given in the conversation: "Go wit
 - R7: an option value that looks like a help flag (`--local --help`, `--name -h`) prints help instead of being taken literally. Wrong → someone passing such a value must use another spelling; no in-repo caller does.
 - Review rounds: Tasks 5, 8, 9, 10 and 11-16 each needed one fix round; Tasks 1-4, 6 and 7 were approved first time; the final whole-branch review returned "with fixes" and one fix wave, approved by a scoped re-review. The one fix not re-reviewed by a separate reviewer is Task 10's three-line README correction, which the controller checked against `track_mark` and the signal traps.
 
+### Round 2
+
+2026-11-29
+(send-back from qc.md round 1)
+
+**Sync:** `sync-main.sh` found the branch already containing `origin/main`. `overlap.sh 233` printed `198	README.md` (#198 edits one line of the `/codeo:issue` section); Q1, answered A (proceed and coordinate). This round leaves that section alone.
+
+**Checked against the code before fixing:** F1-F4 hold (the lint failed on exactly the six lines; the `update` help said "nothing changed" for every failure; the README sentence and flowchart were untrue for `--help rm`, which exits 2; `cmd_open` ends in `run_script`).
+
+**Built** (`4ecfada..d63807d`, one subagent on the configured model, then a task review: all seven fixed, no Critical or Important, three minors, one fixed):
+
+- F1: the six `producer | grep -q` statements are here-strings; the `!` one captures the section first and keeps its meaning.
+- F2: `codeo update --help` DESCRIPTION covers the man page; EXIT STATUS 1 says a failed download or check changes nothing and a failed install names the files new and old; the man page entry and both copies match.
+- F3: `.devcontainer/README.md` says only `codeo` prints the SYNOPSIS line of the command run and describes each script's usage; the flowchart sends `--help`/`-h` followed by more words to exit 2.
+- F4: `codeo open --help` EXIT STATUS adds "otherwise the status of the script that ran".
+- F5: `HOME` in `codeo update`'s ENVIRONMENT (help and man page).
+- F6: the four `codeo.1` progress lines print together, only after the page is installed (so they now follow `codeo-track.sh`); the part-way failure message names the man page only when it was installed; the update tests pin the order.
+- F7: the three unconditional "so `man codeo` works" sentences are conditional, with a `MANPATH` pointer to the quick start.
+
+**Documentation pages changed:** `.devcontainer/README.md`; the help text and `codeo.1` in both copies.
+
+**Not done, and why:** F8 (no `man` renderer in this container, so no render test; Task 17 stays the engineer's) and F9 (the man page `mv` can cross filesystems; recorded, nothing builds on it).
+
+**Build result:** the `shell` suite's build is `true` and exits 0. Not graded here: the full suite was run to confirm the tree and ended `all cases passed`.
+
 ## Log
 
 - 2026-11-29 — implemented: plan docs/plans/2026-11-29-posix-help-quickstart-233.md, 24 commits cd4a786..7ae59c4, build passed, full suite and containers check passed · cost: 71m · sonnet-5-5 1.8M in + 56.9M cached / 343k out
+- 2026-11-29 — round 2: send-back from qc round 1, F1-F7 fixed, Q1 answered, build passed, full suite and containers check passed · cost: 21m · sonnet-5-5 235k in + 4.3M cached / 31k out
