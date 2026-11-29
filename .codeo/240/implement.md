@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 finished, answering qc.md round 1: F1-F9 and F11 are fixed and reviewed, F10 is accepted, the build and `bash tests/run.sh` pass. Ready for `/codeo:qc`.
+Round 3 finished, answering qc.md round 2: F1-F5 are fixed (docs and one test group), the build and `bash tests/run.sh` pass. Ready for `/codeo:qc`.
 
 ## Questions
 
@@ -66,7 +66,23 @@ Every finding was checked against the code first; all of F1-F9 held and were fix
 
 **Build and checks:** the `shell` build (`true`) exited 0; `bash tests/run.sh` ends `all cases passed`; `bash scripts/containers.sh --check` prints only `ok` lines; `overlap.sh --outside 240` prints nothing. Q1 (overlap with #239) was answered "proceed and coordinate" in `qc.md`.
 
+### Round 3
+
+2026-11-29
+(send-back from qc.md round 2)
+
+Every finding was checked against the code first; F1-F5 held and were fixed in one docs commit (`10ef1b9`). F6 (the `tests/scope.test.sh` 30 s margin) and F7 (the date check accepts `2026-02-31`) are recorded by QC as no action.
+
+- **F1:** the `codename` row in `README.md` names the seeds that carry the codename (`.devcontainer/devcontainer.json`, `.codeo/overlays/init.md`, `cleanup.md`, `close.md`) and says the other overlays hold no codename and are left alone; `docs/container-templates.md` and `.devcontainer/README.md` already said so.
+- **F2:** `.devcontainer/README.md` says `codeo update` makes no claim whenever `cmp` is not installed, and also when the man page was not downloaded or `HOME` is not set and every compared script is identical; if any compared script differs the line says the files differ.
+- **F3:** `CONTRIBUTING.md` says a leading `no` is dropped with an em dash, hyphen, colon, comma, full stop or semicolon, and that an en dash is kept.
+- **F4:** `docs/home-checkout.md` lists `cd -- <dir>` and `cd -P <dir>` among the unresolvable `cd` targets; the F4 example in the QC round (from an issue checkout) was the wrong direction, so the test lines run from home: `cd '<issue>' && git push` is allowed, `cd -- '<issue>' && git push` and `cd -P '<issue>' && git push` are refused because the target is not resolved and the command is judged in home. Three lines added to `bash_unresolvable_targets_are_listed_not_refused`.
+- **F5:** `changelog.d/240.md` says "yes, with steps:" and still assembles with the steps kept.
+
+**Build and checks:** the `shell` build (`true`) exited 0; `bash tests/run.sh` ends `all cases passed`; `bash scripts/containers.sh --check` prints only `ok` lines; `overlap.sh --outside 240` prints nothing.
+
 ## Log
 
 - 2026-11-29 — implemented: 10 tasks, 15 commits c32367f..411b210 · cost: 80m · sonnet-5-5 1.3M in + 40.9M cached / 231k out
 - 2026-11-29 — round 2 after qc.md round 1: F1-F9 and F11 fixed, F10 accepted; 2 commits 3ccc684, aab7f60 · cost: 9m · sonnet-5-5 499k in + 6.4M cached / 29k out
+- 2026-11-29 — round 3 after qc.md round 2: F1-F5 fixed; 1 commit 10ef1b9 · cost: 3m · sonnet-5-5 82k in + 4.1M cached / 10k out
