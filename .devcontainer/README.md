@@ -163,7 +163,7 @@ The exit status follows one convention:
 | 0 | Success, or a help page. |
 | 1 | A refusal or a failed step, named on stderr in one `codeo: ...` line (`codeo list` prints what it can and exits 1 when `docker` or `sbx` fails to list). |
 | 2 | A usage error. |
-| 130, 143 | The command was interrupted by SIGINT or SIGTERM (the commands that remove or wait say so in their EXIT STATUS). |
+| 130, 143 | The command was interrupted by SIGINT or SIGTERM (`codeo rm` of a sandbox and `codeo update`; their EXIT STATUS says so). |
 | the script's | For `home`, `issue`, `shell`, `open` and `rm` of a sandbox, the status of the script `codeo` runs; for `shell`, the status of the shell in the container. |
 
 These variables change what the tools read or run. `codeo --help` lists them under ENVIRONMENT, and each command's help lists the ones it reads.
@@ -173,7 +173,7 @@ These variables change what the tools read or run. `codeo --help` lists them und
 | `CODEO_HOME` | The directory holding the scripts and the sandbox clones. Default `~/codeo`. |
 | `CODEO_RAW_URL` | The base URL the scripts and the man page are downloaded from. |
 | `CODEO_REPO_URL` | The repository `codeo` clones and records removals against. |
-| `CODEO_TRACK` | The tracker script `codeo rm` marks removals with; default `codeo-track.sh` beside the script. |
+| `CODEO_TRACK` | The tracker script `codeo rm` marks removals with. Default `$CODEO_HOME/codeo-track.sh` (`~/codeo/codeo-track.sh`); `codeo-container.sh` and `codeo-sandbox.sh`, run by hand, default to the `codeo-track.sh` beside them. |
 | `CODEO_CONTEXT` | The `.devcontainer` directory of a local clone to build the image from (see the table in *Opening a container from the command line*). |
 | `CODEO_SBX` | The sbx program to run. |
 | `CODEO_SBX_IMAGE` | A file holding the one-line image pin a sandbox starts from, instead of `.sbx/claude-image` in the clone. |
@@ -324,7 +324,7 @@ mkdir -p ~/.local/bin ~/.local/share/man/man1 && curl -fsSL -o ~/.local/bin/code
 
 **One `codeo` command per machine.** The install line puts the command at `~/.local/bin/codeo`, the same name and path as codeo's own command and as every other adopted project's, and the command carries its project's codename and repository. Installing another project's command at that path replaces the first, and `codeo` on `PATH` is whichever project's command was installed last: `codeo issue 5` then works on that project's repository and `codeo rm 5` removes that project's `<codename>-5`. To work with two projects, install each command under its own file name, for example the same line with `-o ~/.local/bin/<codename>` and `chmod +x ~/.local/bin/<codename>`. Renaming the file is enough: the command keeps its files in `~/<codename>` (one directory per codename, unless `CODEO_HOME` says otherwise) and `codeo update` replaces the file it runs as. The command's messages and the `codeo rm <N>` that a workflow prints still say `codeo`; type the renamed command in its place.
 
-**The repository must be public.** The image build (`https://github.com/<owner>/<repo>.git#<ref>:.devcontainer`), the container's clone and the downloads above fetch without credentials, so for a private repository the install line, `codeo issue <N>`, `codeo update` and the container's clone fail with no explanation. `CODEO_CONTEXT` (the `.devcontainer` directory of a local clone) builds the image without fetching it, but the container still clones from `CODEO_REPO_URL` with no credentials, so a private repository's container still fails at the clone. `CODEO_RAW_URL` can name a server that serves the four scripts without credentials, and a script already in `CODEO_HOME` is not downloaded again. The sandbox route's clone is made by the host's own `git`. codeo does not test a private repository and has no authenticated fetch.
+**The repository must be public.** The image build (`https://github.com/<owner>/<repo>.git#<ref>:.devcontainer`), the container's clone and the downloads above fetch without credentials, so for a private repository the install line, `codeo issue <N>`, `codeo update` and the container's clone fail with no explanation. `CODEO_CONTEXT` (the `.devcontainer` directory of a local clone) builds the image without fetching it, but the container still clones from `CODEO_REPO_URL` with no credentials, so a private repository's container still fails at the clone. `CODEO_RAW_URL` can name a server that serves the four scripts without credentials (and, optionally, the man page `.devcontainer/codeo.1`, which `codeo update` skips with a note when it is missing), and a script already in `CODEO_HOME` is not downloaded again. The sandbox route's clone is made by the host's own `git`. codeo does not test a private repository and has no authenticated fetch.
 
 **Where the `codeo` command keeps its files.** `CODEO_HOME` defaults to `~/<codename>`, and the codename defaults to the repository's name, so a project cloned to `~/<codename>` (the repository's name made to fit the rule, unless it is set) makes `home`, `issue`, `shell`, `list`, `default`, `update`, `go` and the sandbox forms of `open`, `rm` and `done` stop with "is a git checkout; set CODEO_HOME" (`help`, `--version` and a container's `rm`, `open` and `done` do not). Keep the project's clone elsewhere, or set `CODEO_HOME`.
 
