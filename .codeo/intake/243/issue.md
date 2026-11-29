@@ -43,3 +43,31 @@ Is anything beyond `/codeo:meta`'s display in scope, such as the host record fil
 **Open at the gate:** the one-line "snapshot, not a live reading" note that stays after the staleness paragraph goes (Q2 B) is my reading of Q2. Confirm it, or drop the note.
 
 Body: as presented in the conversation (scratchpad meta-body.md), copied in at filing.
+
+## Amendment — 2026-11-29
+
+The engineer asked to widen #243: "Can we modify #243 to also include /codeo:doctor & similar kind of formatting to output." #243 is still Ready, unassigned and unstarted (no branch), so the issue is amended in place rather than a new one filed.
+
+Restated: `/codeo:doctor` reports `scripts/doctor.sh`'s output verbatim as one `ok|fail <check>: <detail>` line per check (`report()` at `scripts/doctor.sh:20`). The engineer wants it shown as a Markdown table too, like `/codeo:meta` will be under #243.
+
+### Q5 — Who else reads doctor.sh's lines
+Unlike `meta.sh`, `doctor.sh`'s lines have other readers: `scripts/codeo-init.sh:252` prints them in the terminal after its own `init: ok|fail` lines, and tests grep them (`^ok containers` in `tests/containers.test.sh`, `^fail ruleset` in `tests/init.test.sh`). Should the table be:
+- **A.** what `doctor.sh` prints by default, so the wizard's terminal output shows pipes too;
+- **B.** behind a flag (`doctor.sh --markdown`) that only `/codeo:doctor` passes, so the wizard and the line format stay as they are (my default);
+- **C.** the reverse: Markdown by default, with `--plain` for the wizard?
+**Answer:**
+
+### Q6 — Doctor's columns
+My default is `Check | Status | Detail`, one row per check in today's order, with `ok`/`fail` kept as words (no emoji). Anything different, such as a column order, symbols, or failures listed first?
+**Answer:**
+
+### Q7 — "Similar kind" — which other outputs
+Three skills report a script's output verbatim: `/codeo:meta`, `/codeo:doctor` and `/codeo:setup` (`setup.sh`'s `codeo: created …` lines). Which are in scope beyond doctor:
+- **A.** doctor only;
+- **B.** doctor and setup;
+- **C.** others you have in mind (name them)?
+**Answer:**
+
+### Q8 — Title
+The current title names only `/codeo:meta`. Proposed: "Show /codeo:meta's host record and /codeo:doctor's checks as Markdown tables". OK, or reword?
+**Answer:**
