@@ -63,6 +63,8 @@ A project that is not codeo therefore carries its own name, its repository and i
 - `.sbx/claude-image`
 - `.codeo/overlays/issue.md`, `init.md`, `triage.md`, `cleanup.md`, `plan.md`, `implement.md`, `qc.md` and `close.md`
 
+The seeds `.devcontainer/devcontainer.json` and the overlays `init.md`, `cleanup.md` and `close.md` carry the codename. After a change of codename, `--force` rewrites the managed files only: delete those seeds, then run `--force` again to write them with the new name (or edit the old name in them by hand). `/codeo:doctor` cannot tell an old name in a seed from a deliberate one, so it does not check them.
+
 Run it from inside the project, where `<plugin>` is the installed plugin's directory (the script is in the plugin, not in the project). `bash .devcontainer/scripts/codeo-root.sh` run inside a project that has the container scripts prints it and exits 0, or exits 1 with one `codeo-root:` line when it finds no installed codeo (`CODEO_ROOT` overrides the lookup; one set to a directory without `scripts/lock.sh` fails). Otherwise it is the `installPath` recorded for `codeo@codeo` in the plugin registry, `~/.claude/plugins/installed_plugins.json` (an entry for another project is skipped; `CLAUDE_CONFIG_DIR` replaces `~/.claude`), a directory under `~/.claude/plugins/cache/` in a default install, and the command fails when that directory has no `scripts/lock.sh`. The command:
 
 ```bash
@@ -87,7 +89,7 @@ Running it twice writes nothing the second time, and a seed you edited stays as 
 
 | Placeholder | Config key | Default | Example |
 |---|---|---|---|
-| `@CODENAME@` | `codename` | none: it is required, and the script stops saying how to set it (`/codeo:setup --containers` writes it from the repository name) | `shop` gives the containers `shop-home` and `shop-<N>`, the volumes `shop-gh` and `shop-git` |
+| `@CODENAME@` | `codename` | none: it is required, and the script stops saying how to set it (`/codeo:setup --containers` writes it from the repository name) | `shop` gives the containers `shop-home` and `shop-<N>`, the volumes `shop-gh` and `shop-git`; changing it later means `--force` and re-seeding the seeds that carry it (Managed and seed files) |
 | `@REPO_SLUG@` | `repo.owner` and `repo.name`, joined with a slash | none: both are required, and the script stops naming the missing key | `acme-co/shop` |
 | `@BASE_BRANCH@` | `baseBranch` | `main` | `develop` makes the `codeo` command download from, and the checkouts start from, `develop` |
 

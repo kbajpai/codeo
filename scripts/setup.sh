@@ -83,6 +83,7 @@ if [[ -e "$CODEO_STATE_DIR/config.json" && $containers == 1 && ${#stacks[@]} == 
     msg=$(codeo_config_shape_error "$CODEO_STATE_DIR/config.json") || codeo_die "config.json $msg"
     msg=$(codeo_pin_repo_error "$CODEO_STATE_DIR/config.json") || codeo_die "$msg"
     msg=$(codeo_base_error "$CODEO_STATE_DIR/config.json") || codeo_die "$msg"
+    msg=$(codeo_containers_error "$CODEO_STATE_DIR/config.json") || codeo_die "$msg"
     existing_cn=$(jq -r '.codename // empty' "$CODEO_STATE_DIR/config.json" 2>/dev/null || true)
     if [[ -n $codename && -n $existing_cn && $codename != "$existing_cn" ]]; then
         codeo_die "$CODEO_STATE_DIR/config.json already names '$existing_cn'; setup does not overwrite it"
@@ -146,6 +147,10 @@ if ref=$(git -C "$CODEO_PROJECT_ROOT" symbolic-ref refs/remotes/origin/HEAD 2>/d
     base=${ref#refs/remotes/origin/}
 else
     echo "codeo: could not read origin/HEAD; set baseBranch in .codeo/config.json" >&2
+fi
+
+if ((containers)); then
+    msg=$(codeo_base_value_error "$base") || codeo_die "$msg"
 fi
 
 mkdir -p "$CODEO_STATE_DIR" "$CODEO_PROJECT_ROOT/docs/plans"

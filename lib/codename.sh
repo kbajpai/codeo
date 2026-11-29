@@ -15,6 +15,9 @@
 #   codeo_config_is_object <config>     succeeds when the config parses and is a JSON object.
 #   codeo_config_shape_error <config>   prints "is not valid JSON" or "is not a JSON object" (exit 1) when it is not one.
 #   codeo_base_error <config>           prints the baseBranch message and exits 1 when baseBranch is TODO-set-me.
+#   codeo_codename_error <codename>     prints the codename rule and exits 1 when the codename breaks it.
+#   codeo_containers_error <config>     prints the first thing scripts/containers.sh would refuse in the config (repo not an object, a bad
+#                                       owner/name, a bad codename) and exits 1; callers run it before they write.
 #   codeo_kept_seeds <output>, codeo_kept_seeds_note   count the seed files containers.sh kept; the one-line note about them.
 codeo_derive_codename() {
     local c
@@ -128,4 +131,33 @@ codeo_pin_repo_error() {
     [[ -z $repo || $repo =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9_.-]+$ ]] && return 0
     printf "config.json: plugin.repo '%s' is not an owner/name\n" "$repo"
     return 1
+}
+
+# codeo_codename_error <codename>: the rule's message and exit 1 when the codename is not 2-30 characters of lower-case
+# letters, digits and single hyphens starting with a letter.
+codeo_codename_error() {
+    [[ $1 =~ ^[a-z][a-z0-9]*(-[a-z0-9]+)*$ && ${#1} -ge 2 && ${#1} -le 30 ]] && return 0
+    printf "codename '%s' must be lower-case letters, digits and single hyphens, starting with a letter, 2-30 characters\n" "$1"
+    return 1
+}
+
+# codeo_containers_error <config>: what scripts/containers.sh would refuse in a config, said before anything is written:
+# repo is an object, repo.owner and repo.name (unless the TODO-set-me marker, which has its own message) are a GitHub
+# owner and repository name, and a codename, when there is one, is valid. Prints the line and exits 1; prints nothing otherwise.
+codeo_containers_error() {
+    local o n c
+    if ! jq -e '(has("repo") | not) or (.repo | type == "object")' "$1" >/dev/null 2>&1; then
+        echo "config.json: repo is not an object with owner and name"
+        return 1
+    fi
+    o=$(jq -r '.repo.owner // empty | tostring' "$1" 2>/dev/null || true)
+    n=$(jq -r '.repo.name // empty | tostring' "$1" 2>/dev/null || true)
+    if [[ -n $o && $o != TODO-set-me && ! $o =~ ^[A-Za-z0-9][A-Za-z0-9_.-]*$ ]] ||
+        [[ -n $n && $n != TODO-set-me && ! $n =~ ^[A-Za-z0-9_.-]+$ ]]; then
+        echo "config.json: repo.owner/repo.name are not a GitHub owner and repository name"
+        return 1
+    fi
+    c=$(jq -r '.codename // empty | tostring' "$1" 2>/dev/null || true)
+    [[ -z $c ]] && return 0
+    c=$(codeo_codename_error "$c") || { echo "config.json: $c"; return 1; }
 }
