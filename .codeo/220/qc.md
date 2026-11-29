@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 stopped at step 2 on an overlap `overlap.sh 220` reported with #198 (Q1). Nothing was built, run or reviewed yet. Once Q1 is answered, `/codeo:qc` runs the whole pass from step 0.
+Round 1 ran every step through the review and stopped at step 10 on Q2: this pass's own 20-run check failed at run 19 on a test this branch did not touch, and what that means for acceptance criterion 1 is the engineer's to settle. No verdict is written while Q2 is open. Q1 (the overlap with #198) is answered. The evidence below stands for the next invocation, which re-reads this file.
 
 ## Questions
 
@@ -23,12 +23,40 @@ Round 1 stopped at step 2 on an overlap `overlap.sh 220` reported with #198 (Q1)
 **Answer:**
 The lock: `locked — skill:close behind #220` (engineer, in the conversation: "Go with your pick", 2026-11-29; recorded here by the skill).
 
+### Q2 — Criterion 1 failed at run 19 of this pass's own 20-run check, on `tests/home-guard.test.sh`, a file this branch did not touch. Fix it here, or file it and count criterion 1 as met for the three causes?
+
+**Why it matters:** criterion 1 reads "`bash tests/run.sh` passes 20 times in a row under parallel load, and the `tests` check no longer needs a rerun for these causes." This pass ran `taskset -c 0-3 env CODEO_TEST_JOBS=8 bash tests/run.sh` 20 times on `595e4cd`: runs 1-18 ended `all cases passed`, run 19 ended `failed: home-guard.test.sh` and the loop stopped. The loop keeps only each run's last line, so the failing assertion was not captured, and I could not reproduce it (268 later single-file runs under load all passed). The only wall-clock assertion in that file is `tests/home-guard.test.sh:318-322`, "a 30 KB command is judged in 3 s" (`timed`, used at lines 321, 322 and 331): the whole file takes 3.3-3.5 s unloaded, and on one CPU with six busy loops a single judgement took up to 2 s of the 3 s bound. That fits a load flake of exactly the kind this issue names, but it is not proven to be the one that failed. The earlier 20 green runs in `implement.md` ran on `62089d7` and `c1ad9a1`; this pass is the one that counts for the verdict (and this issue's own CI cost, six red runs, came from flakes of this kind).
+
+**Options:**
+- **Fix it here.** Back to `/codeo:plan`: the plan adds `tests/home-guard.test.sh` to its footprint (the plan's footprint does not list it, so `overlap.sh --outside` would fail the pull request otherwise), captures the actual failure under load first, and fixes it; `/codeo:implement` and a new QC round follow. Criterion 1 stays as written.
+- **File it and clear this change.** `/codeo:issue` files the `home-guard.test.sh` flake as its own issue; this round's verdict reads criterion 1 as met for the causes the issue names (the three fixed here), recording that run 19 failed on a fourth cause and why it was judged out of scope. The `tests` check may still need a rerun until that issue is fixed.
+- **Widen the check only.** Re-run the 20 runs, capturing each failing run's full output, before deciding either way.
+
+*Recommendation:* fix it here (the first). Criterion 1 is an explicit acceptance criterion and says "20 times in a row" without limiting it to causes; leaving the loop at 18 means the next red `tests` run is the one this issue was filed to end. The plan already knows the method (capture the cause, fix or bound it, state it), and it is one file and one assertion.
+
+**Answer:**
+
 ## Notes
 
-- `sync-main.sh --abort-on-conflict`: `sync-main: merged origin/main (2 commit(s))`, `sync-main: also changed on main: tests/devcontainer.test.sh`, `sync-main: also changed on main: tests/install.test.sh` (#227 as `cd4a786`, #193 as `15eca8b`). Both files are in this branch's footprint and are re-checked in the pass.
-- `git merge-base HEAD origin/main` → `cd4a786cf4cfeadc2cf15b956ca7bcbdbd1fbc4a`; the round records it once it is written.
-- `scope.sh origin/main HEAD` → `suite.shell=true` (no `deploy=` line: no environment is configured).
-- `overlay.sh qc invariants-extra` exit 3, `overlay.sh qc wiki-rules` exit 3, no invariants file; `overlap.sh --outside 220` printed nothing (exit 0).
+**Round 1 evidence** (graded tree `595e4cd`; `Graded base: cd4a786cf4cfeadc2cf15b956ca7bcbdbd1fbc4a`, the sync merged `origin/main` (2 commits, `sync-main: also changed on main: tests/devcontainer.test.sh`, `… tests/install.test.sh`) and later passes found the branch already contained it; `Behind: merged 2 commit(s) from origin/main before grading`):
+- `scope.sh origin/main HEAD` → `suite.shell=true` (unclassified paths `.codeo/220/*`, `CONTRIBUTING.md`, `changelog.d/220.md`); no `deploy=` line, no environment configured.
+- Build: `bash -c true` (the `shell` suite's `build`) exit 0.
+- Suite: `bash tests/run.sh` → `all cases passed` (1m10s). The files the sync changed on `main` (`devcontainer`, `install`) and every file this branch changed pass inside it.
+- Criterion 2: `bash tests/pipefail-safe.test.sh` → `all cases passed`; a hand scan of `tests/*.sh` for a pipe into `grep` with a quiet flag, comments excluded, counted 0.
+- Criterion 3: `GIT_CONFIG_GLOBAL=<file with core.excludesFile → ignore listing .sbx> XDG_CONFIG_HOME=<dir> bash tests/sandbox.test.sh` → `all cases passed`.
+- Criterion 4: cause, fix and bound are in `implement.md`'s Outcome and in the comment above the case in `tests/live.test.sh`; `bash tests/live.test.sh` passes inside the suite run.
+- Documentation: `CONTRIBUTING.md` `## Tests` and `changelog.d/220.md` read against the code by the reviewer and by me; the plan's "one page moves" holds. `overlay.sh qc wiki-rules` and `invariants-extra` exit 3 (none); no invariants file; `overlap.sh --outside 220` printed nothing; `scripts/`, `lib/`, `hooks/`, `skills/`, `templates/`, `.github/` are unchanged (empty `git diff --stat`).
+- Independent review (`QC review:`, opus, range `cd4a786..595e4cd`, given only the criteria and the issue): no Critical, no Important; "Ready to merge: With fixes" on documentation wording and a duplicate guard. It confirmed no `grep -q` pipeline is left (four ways), that the rewrites keep their meaning, that `next_n` removes the concurrent counter access and that the sandbox isolation precedes every case. It also found that the rewrite of `tests/codeo-command.test.sh:2689` removes a false pass (a SIGPIPE'd first `grep` made the negated pipeline true).
+
+**Findings so far** (both answers; none is raised again in the round unless Q2's answer changes it):
+- F1 — non-blocking; plan's: `tests/pipefail-safe.test.sh` re-implements, more weakly, the check `tests/fixtures/pipefail-safe/hits.awk` already provides (#193, merged as `15eca8b` after Q2 of the plan chose a standalone guard): it flags a quoted `| grep -q` inside a string or a comment, which `hits.awk` blanks, and `hits.awk` also covers `head` and `grep -m`. `tests/readme.test.sh` runs `hits.awk` on itself only, so the suite-wide guard is still this branch's. Two definitions of "pipefail-safe" now exist; a legitimate future test with a quoted `| grep -q` in a message would fail falsely.
+- F2 — non-blocking; implement's: `CONTRIBUTING.md:25` and `changelog.d/220.md` say the guard fails "any test that ends a pipeline in `grep -q`"; its own header lists misses (`|&`, `grep -e pat -q`, `xargs grep -q`, `command grep -q`, `egrep -q`/`fgrep -q`). None occurs in the suite.
+- F3 — non-blocking; implement's: the negative control in the new sandbox case (`tests/sandbox.test.sh:1475-1479`) accepts any non-zero exit of `pin_setup hostile-raw a b`, not specifically the ignored-path refusal.
+- F4 — non-blocking; plan's: the `tests/devcontainer.test.sh:1993` rewrite sits in a heredoc stub with no `pipefail`, so the original could not have flaked; it was rewritten only because the guard scans heredoc text. Behaviour is unchanged.
+- F5 — non-blocking; plan's, for `/codeo:triage`: `live.test.sh`, `sync-main.test.sh` and `devcontainer.test.sh` run real `git` on scratch repositories without the isolation `sandbox.test.sh` now has, so a hostile global config can still change them. The issue names only `sandbox.test.sh`.
+- F6 — blocking or not by Q2; the plan's if it is fixed here: `tests/home-guard.test.sh` failed at run 19 of the 20-run check (Q2).
+
+No issue was filed by this pass (`/codeo:issue` runs in a home checkout).
 
 ## Outcome
 
@@ -36,4 +64,5 @@ _Pending — written at the hand-off._
 
 ## Log
 
-- 2026-11-29 — round 1 stopped at step 2: Q1 raised (overlap with #198) · cost: 0m · opus-5-5 276k in + 324k cached / 841 out
+- 2026-11-29 — round 1 stopped at step 2: Q1 raised (overlap with #198) · cost: unavailable (earlier invocation; see its commit)
+- 2026-11-29 — round 1 stopped at step 10: Q1 answered, Q2 raised (run 19 of 20 failed on home-guard.test.sh) · cost: 40m · opus-5-5 101k in + 2.1M cached / 24k out · sonnet-5-5 42k in + 6.6M cached / 11k out
