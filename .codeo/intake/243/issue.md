@@ -55,19 +55,19 @@ Unlike `meta.sh`, `doctor.sh`'s lines have other readers: `scripts/codeo-init.sh
 - **A.** what `doctor.sh` prints by default, so the wizard's terminal output shows pipes too;
 - **B.** behind a flag (`doctor.sh --markdown`) that only `/codeo:doctor` passes, so the wizard and the line format stay as they are (my default);
 - **C.** the reverse: Markdown by default, with `--plain` for the wizard?
-**Answer:**
+**Answer:** B — behind a flag that only `/codeo:doctor` passes; the wizard and the line format stay as they are.
 
 ### Q6 — Doctor's columns
 My default is `Check | Status | Detail`, one row per check in today's order, with `ok`/`fail` kept as words (no emoji). Anything different, such as a column order, symbols, or failures listed first?
-**Answer:**
+**Answer:** `Check | Status | Detail`, one row per check in today's order, with ✅ and ❌ in place of the words `ok` and `fail` (engineer: make it more aesthetically appealing, a checkmark or cross).
 
 ### Q7 — "Similar kind" — which other outputs
 Three skills report a script's output verbatim: `/codeo:meta`, `/codeo:doctor` and `/codeo:setup` (`setup.sh`'s `codeo: created …` lines). Which are in scope beyond doctor:
 - **A.** doctor only;
 - **B.** doctor and setup;
 - **C.** others you have in mind (name them)?
-**Answer:**
+**Answer:** A — doctor only.
 
 ### Q8 — Title
 The current title names only `/codeo:meta`. Proposed: "Show /codeo:meta's host record and /codeo:doctor's checks as Markdown tables". OK, or reword?
-**Answer:**
+**Answer:** OK — "Show /codeo:meta's host record and /codeo:doctor's checks as Markdown tables".
