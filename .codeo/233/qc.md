@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, sent back. The build passes and ten of the eleven checks pass, but the full suite does not end `all cases passed`: `tests/pipefail-safe.test.sh`, which arrived on `main` with #220 after this branch was built, rejects six new test statements. The independent review also found three wrong documented facts (`codeo update`'s help and man page, the README's usage sentence, `codeo open`'s exit status). Next step: `/codeo:implement`.
+Round 2, sent back. The build passes, `bash tests/run.sh` ends `all cases passed`, and round 1's four blocking findings are fixed. The independent review found two more: the documented install line leaves `codeo` non-executable when the man page cannot be fetched (F10), and `README.md` *Updating* does not say an existing install needs a second `codeo update` to get the page (F11). Next step: `/codeo:implement`.
 
 ## Questions
 
@@ -78,6 +78,56 @@ No `/codeo:issue` was filed for this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-11-29
+
+Graded base: 04fc6f0a7d75dd1fe1e40e14d32925c63eaeab4b
+
+The branch already contained `origin/main` (`sync-main.sh`: "the branch already contains origin/main"), so no `Behind:` line. `overlap.sh 233` printed nothing and `overlap.sh --outside 233` printed nothing. Graded at `8cf37eb`. No `qc/invariants-extra` or `qc/wiki-rules` overlay exists (exit 3 each), and no invariants file or environment is configured.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true` (same unclassified paths as round 1).
+
+**Build.** The `shell` suite's build is `true`: exit 0.
+
+**Suites.** `bash tests/run.sh`, run whole on the graded tree: ends `all cases passed`, exit 0, no `FAIL` line. `bash scripts/containers.sh --check`: `ok` for all 14 managed files, `.devcontainer/codeo.1` included. `bash tests/pipefail-safe.test.sh`: `all cases passed`.
+
+**Round 1's blocking findings, recapped**
+
+- F1 (blocking in round 1) — fixed by `4ecfada`; the lint passes and the full suite ends `all cases passed`.
+- F2 (blocking in round 1) — fixed by `6d11369`; `codeo update --help` and the `codeo.1` entry now cover the man page and say what a failed install names.
+- F3 (blocking in round 1) — fixed by `76885c2`; the README usage sentence and the flowchart match the tools (`codeo --help rm` exits 2, verified).
+- F4 (blocking in round 1) — fixed by `df2048b`; `codeo open --help` EXIT STATUS adds "otherwise the status of the script that ran".
+- F5 (`25f9cdb`), F6 (`c661c20`) and F7 (`10b98c5`) are fixed. F8 (no `man` renderer here) and F9 (the man page `mv` can cross filesystems) stand as non-blocking.
+
+**Acceptance criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `codeo --help`, `<command> --help`, `help <command>` print help to stdout, exit 0, every listed command | `tests/codeo-help.test.sh` `case_every_command_three_ways` (passes); by hand, 24 invocations (the overview and the 11 commands, `--help` and `help` forms) with `CODEO_HOME=/nonexistent`: exit 0, empty stderr, the seven headings in order | met |
+| 2 | That help has the seven sections | same cases; the same 24 outputs | met |
+| 3 | `codeo-container.sh`, `codeo-sandbox.sh`, `install.sh` take `-h`/`--help`, exit 0 | `tests/script-help.test.sh` `case_help_forms` (passes); by hand, all five scripts and `install.sh`, both flags: exit 0, seven sections, empty stderr | met |
+| 4 | Unknown command or flag exits 2, short usage on stderr, nothing on stdout | `case_usage_is_short`, `case_usage_errors`; by hand `codeo frob`, `--frob`, `rm --frob`, `list -x`, and `--frob` on the three scripts: exit 2, empty stdout, usage plus a `Try '<tool> --help'` line | met |
+| 5 | `man codeo` shows the page after the documented install line, and `codeo update` refreshes it | structure and drift: `tests/manpage.test.sh` (passes); update: `tests/codeo-command.test.sh` (passes); no renderer here (`man` is the minimized-system stub, so `man codeo` and `man -l` print only its notice). Two defects in the documented path: F10 and F11 | not met |
+| 6 | `docs/quickstart.md` exists, is linked from the README, each command in it is accepted | `tests/quickstart.test.sh` `case_every_codeo_command_is_accepted`, `case_links_resolve` (pass); `README.md` links it twice | met |
+| 7 | `bash tests/run.sh` ends `all cases passed`, with help, exit codes and man page pinned | `bash tests/run.sh` exit 0, `all cases passed` | met |
+
+**Documentation check.** Every page the plan named is changed, and the behaviour text matches the code on the checks made (the usage sentences, the flowchart, the update progress lines, the exit-status lists). No added doc line uses "now", "no longer" or an issue number outside the plan and the changelog fragment. Two doc statements are untrue (F10's install line, F11's *Updating*); the Mermaid diagram was not rendered here (no renderer), and its edges were checked against the tool's behaviour by hand.
+
+**Independent review** (`QC review:`, model `opus`, given the acceptance criteria and the diff only): "Ready to merge? With fixes" — no Critical issue, two Important (F10, F11), ten Minor. It ran about 27 argument forms on `codeo` and the host scripts and found the dispatch, the usage errors and the template equality correct.
+
+**Findings**
+
+- **F10 — blocking — `/codeo:implement`'s.** The documented install line is `mkdir … && curl … -o ~/.local/bin/codeo … && curl … -o ~/.local/share/man/man1/codeo.1 … && chmod +x ~/.local/bin/codeo` (`README.md:305`, `.devcontainer/README.md:107` and `:321`, `docs/quickstart.md:75`). `curl -f` exits non-zero on a 404, so when the page cannot be fetched `chmod +x` never runs and `~/.local/bin/codeo` is left without the execute bit. That is the case `docs/container-templates.md` names (an adopting project whose base branch has no `codeo.1` yet), and it is also codeo's own `main` until this merges. `codeo update` treats a missing page as a note, so the install line fails where the tool does not. The plan's Task 9 gives the line in this order; the fix is a different order (`chmod +x` before the page `curl`, or the page `curl` ending `|| :`), which the implementer records as a deviation. Cause is in the line's order, not in any test: no test runs the line.
+- **F11 — blocking — `/codeo:implement`'s.** `README.md` *Updating* (line 666) and the quick start say `codeo update` downloads the page and prints `updated codeo, its four scripts and its man page`. On an existing install the first `codeo update` is run by the old `codeo`, which downloads five files and no page, so `man codeo` exists only after a second run. Only `changelog.d/233.md` says so. State it in `README.md` *Updating* and in the `codeo update` paragraph of `.devcontainer/README.md` (and the quick start's update line if it makes the same claim).
+- **F12 — non-blocking.** The reviewer's minors, recorded and not re-litigated: (1) `.devcontainer/README.md:114` and `:184` say the man page is "the same text" as the help, though `codeo.1` is a separately written summary with COMMANDS, FILES and SEE ALSO; (2) the `codeo.1` progress lines print after the page is installed, and `README.md:666` reads as if at download time; (3) `docs/quickstart.md:161` says an sbx sandbox runs "the same flow without Docker", though `codeo home` is a Docker container; (4) `docs/quickstart.md:118-121` says "your project" and clones codeo's own repository; (5) the `MANPATH` export in the quick start is shown as a one-off while the `PATH` line above it is put in the profile; (6) `codeo rm 42 --frob` prints `rm`'s usage but a `Try 'codeo --help'` line, and `codeo help frob` prints the generic usage; (7) the overview EXIT STATUS leaves out "otherwise the script's status", and `codeo go --help` lists the keychain refusal's exit 1 only as `codeo: go: <step>: …`; (8) one stray indent at `.devcontainer/codeo:325` (the "otherwise the status of the script that ran" line, 5 spaces, which reads as a continuation of the line for 2: seen); (9) `.devcontainer/README.md:139` says `codeo-track.sh` prints a `kinds:` line for every subcommand; (10) `install.sh`'s help says "Every output line starts with `install: `", which its own help lines do not.
+- F8 and F9 from round 1 stand, non-blocking.
+
+No `/codeo:issue` was filed for this pass.
+
+**Routing.** F10 and F11 are the documented install and update path not matching what the commands do; the code and its tests are otherwise as the plan says. Both are `/codeo:implement`'s: the fix for F10 is the order of one line, which the plan's text did not forbid.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-11-29 — round 1: build and suites run, 7 criteria checked, independent review, 4 blocking findings, back to implement · cost: 8m · opus-5-5 584k in + 7.2M cached / 28k out · sonnet-5-5 427k in + 28k cached / 1k out
+- 2026-11-29 — round 2: build and suites run, 7 criteria checked, independent review, 2 blocking findings, back to implement · cost: 6m · opus-5-5 289k in + 5.5M cached / 28k out · sonnet-5-5 142k in + 517k cached / 2k out
