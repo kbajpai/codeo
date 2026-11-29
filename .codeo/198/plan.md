@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code is read and six questions are open (Q1-Q6); nothing is drafted until they are answered. Each has a recommendation, so "go with your picks" is a complete answer.
+Round 1. Q1-Q6 are answered ("go with your picks"). The plan is drafted at `.codeo/198/plan-draft.md` and waits for the engineer's approval; the footprint, the `skill:*` leases (`skill:close` is held by #220) and the outcome come after it.
 
 ## Questions
 
@@ -25,6 +25,7 @@ I recommend the dot form. The login comes from `lib/identity.sh`'s `codeo_whoami
 **Options:** dot before the login (recommended) · a directory per login · a unique id · something else, described in the answer.
 
 **Answer:**
+Dot before the login, as recommended. Given in the conversation: "go with your picks".
 
 ### Q2 — Does a script choose and check these names, or do the skills' words?
 
@@ -38,6 +39,7 @@ I recommend the script. It makes `commit`, which today reads no login, call `gh`
 **Options:** a script, with the skills calling it (recommended) · the skills' words only.
 
 **Answer:**
+A script, with the skills calling it, as recommended. Given in the conversation: "go with your picks".
 
 ### Q3 — What happens to the run files and drafts already on the intake branch, which name no owner?
 
@@ -52,6 +54,7 @@ I recommend the first. Nothing is removed or renamed on the intake branch, which
 **Options:** leave them, nobody's (recommended) · the caller's · rename them once.
 
 **Answer:**
+Leave them, nobody's, as recommended. Given in the conversation: "go with your picks".
 
 ### Q4 — Which ledger decisions are "weaker", and what wins between two firm ones?
 
@@ -66,6 +69,7 @@ I recommend two tiers. One consequence to check: two engineers who file the same
 **Options:** two tiers, weak never replaces firm (recommended) · a full ranking · firm rows are final.
 
 **Answer:**
+Two tiers, weak never replaces firm, as recommended. Given in the conversation: "go with your picks".
 
 ### Q5 — Where does the refusal to archive into an existing `done/<N>` live, and does it cover the move back?
 
@@ -80,6 +84,7 @@ I recommend the script in both directions. A refusal stops close and leaves the 
 **Options:** a script, both directions (recommended) · a script, archive only · the skill's words only.
 
 **Answer:**
+A script, both directions, as recommended. Given in the conversation: "go with your picks".
 
 ### Q6 — This plan changes `skills/close/SKILL.md`, and #220 holds `exclusive:skill:close`. Wait for it, or leave close out?
 
@@ -94,6 +99,7 @@ I recommend the lock. #220's changes to close are to its test file's determinism
 **Options:** lock, wait behind #220 (recommended) · re-scope, close switched over in a follow-up issue · proceed and coordinate.
 
 **Answer:**
+Lock, wait behind #220, as recommended. Given in the conversation: "go with your picks".
 
 ## Notes
 
@@ -105,6 +111,8 @@ Calls made without a question; say so in any answer if one is wrong.
 - The dossier format itself does not change (the issue's out-of-scope line): only file and directory names under `.codeo/intake/`, and the ledger's merge rule.
 - Output shape: an implementation plan under `docs/plans/`, with documentation tasks for `docs/dossier.md` (Intake), `docs/skills.md`, `docs/skills-inventory.md` where a rule's text changes, and `changelog.d/198.md` with a `Shared state:` line, since the names on `codeo/intake` change.
 
+- The run-file counter is a dot, not a hyphen (my call, refining Q1): `<date>.<login>.md`, then `<date>.<login>.2.md`. A login may end in digits, so `bob-2` and `bob`'s second run would otherwise share a name.
+
 ## Outcome
 
 _Pending — written at the hand-off._
@@ -112,3 +120,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-11-29 — Q1-Q6 raised · cost: 1m · fable-5-2 90k in + 510k cached / 6k out
+- 2026-11-29 — Q1-Q6 answered, plan drafted (plan-draft.md) · cost: unavailable until the hand-off
