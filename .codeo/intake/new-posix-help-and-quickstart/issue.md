@@ -20,6 +20,7 @@ Round 1. Request restated, duplicates checked (none open; #133, #143, #149 and #
 **Options:** two issues, this one and a release issue gated on it (the precedent) · one issue whose acceptance criteria include the release · no preference, you pick.
 
 **Answer:**
+Two issues: this one, and a release issue gated on it (the precedent). "Go with your picks."
 
 ### Q2 — Which commands are in scope?
 
@@ -27,6 +28,7 @@ Round 1. Request restated, duplicates checked (none open; #133, #143, #149 and #
 **Options:** (a) the `codeo` host command only · (b) (a) plus the host scripts it wraps (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`) and `install.sh` · (c) (b) plus the plugin's `scripts/*.sh` (`config.sh`, `board.sh`, `intake.sh` …), which skills call rather than people · you pick.
 
 **Answer:**
+No pick was stated in the question, so the engineer's "go with your picks" is taken as (b): `codeo`, the host scripts it wraps, and `install.sh`. The plugin's `scripts/*.sh` are out of scope (skills call them, people do not).
 
 ### Q3 — What does "POSIX/Linux-like" have to include?
 
@@ -34,6 +36,7 @@ Round 1. Request restated, duplicates checked (none open; #133, #143, #149 and #
 **Options (pick any):** `-h`/`--help` on every command and subcommand, printing to stdout and exiting 0 · `codeo help <command>` showing that command's help · help laid out in NAME / SYNOPSIS / DESCRIPTION / OPTIONS / EXIT STATUS / ENVIRONMENT / EXAMPLES sections · usage errors kept on stderr with exit 2, printing a short usage line and "try `codeo --help`" instead of the full list · an installed man page, so `man codeo` works (for example under `~/.local/share/man/man1`, installed by the same line that installs `codeo`, or by `codeo update`) · GNU-style `--` to end option parsing.
 
 **Answer:**
+All six: `-h`/`--help` everywhere to stdout with exit 0; `codeo help <command>`; sectioned help; short usage plus "try `codeo --help`" on usage errors (stderr, exit 2); an installed man page; `--` ends option parsing.
 
 ### Q4 — What should the quick start cover, and where should it live?
 
@@ -41,6 +44,7 @@ Round 1. Request restated, duplicates checked (none open; #133, #143, #149 and #
 **Options:** a new `docs/quickstart.md` covering host prerequisites per OS (macOS: Homebrew bash, flock and jq, and the zsh vs bash profile), plugin install, `codeo` install, the first `codeo home` and first issue, linked from the top of the README · the same content as an expanded "Start here" in the README · both, with the README section short and linking to the guide · you pick.
 
 **Answer:**
+Both: a new `docs/quickstart.md` from a bare host to a running `codeo home`, plus a short README section that links to it.
 
 ### Q5 — Can the existing output change?
 
@@ -48,6 +52,7 @@ Round 1. Request restated, duplicates checked (none open; #133, #143, #149 and #
 **Options:** the help text may change freely; only exit codes for real usage errors (2) and the commands' behaviour must stay · keep `codeo help`'s current list as the first part of the output and add to it · you pick.
 
 **Answer:**
+The help text may change freely; exit 2 for real usage errors and every command's behaviour stay.
 
 ### Q6 — Which version, and what does the release wait for?
 
@@ -55,6 +60,7 @@ Round 1. Request restated, duplicates checked (none open; #133, #143, #149 and #
 **Options:** v1.0.13, a patch bump as before, gated only on this issue · v1.0.13 gated on this issue and on whatever else is open and Ready now · a minor bump (v1.1.0), because the CLI's help interface changes · you pick.
 
 **Answer:**
+v1.0.13, a patch bump, gated only on this issue.
 
 ## Notes
 
@@ -70,6 +76,16 @@ Observed on `main` at ca8683f (v1.0.12):
 - The meaning of each flag, the exit codes and the `CODEO_*` variables are documented only in `.devcontainer/README.md` prose and its environment table.
 
 Issue Types: `github.sh issue-types` printed nothing (a user-owned repository), so no type is proposed. Labels that fit: `documentation`, `enhancement`. Priority is on (`issue.priority` is true). The rubric line likely to apply is `medium`: worth doing, and there is a workaround (the README). It gets proposed at the gate.
+
+## Draft (awaiting approval)
+
+**Issue A — title:** Make the `codeo` command's help POSIX-like (`--help`, `help <command>`, sectioned help, a man page) and add a quick-start guide
+**Labels:** `documentation`, `enhancement`, `priority: medium` (rubric: worth doing; the README is the workaround)
+
+**Issue B — title:** Release v1.0.13 once #A closes, and pin codeo to it
+**Labels:** `documentation`, `priority: medium`
+
+Bodies are presented in the conversation; Issue B's number is filled in after A is filed.
 
 ## Outcome
 
