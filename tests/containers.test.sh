@@ -478,6 +478,7 @@ setup_without_origin_head_writes_nothing_with_containers() {
     git init -q "$d"; git -C "$d" remote add origin git@github.com:acme-co/shop.git
     if (cd "$d" && bash "$plugin_root/scripts/setup.sh" --containers >"$work/out" 2>&1); then fail "setup --containers ran without origin/HEAD"; fi
     grep -qF 'baseBranch is TODO-set-me' "$work/out" || fail "message: $(cat "$work/out")"
+    grep -qF "git remote set-head origin -a" "$work/out" && ! grep -qF "set baseBranch in .codeo/config.json to" "$work/out" || fail "remedy: $(cat "$work/out")"
     [[ ! -e $d/.codeo/config.json && ! -e $d/.devcontainer ]] || fail "something was written"
     (cd "$d" && bash "$plugin_root/scripts/setup.sh" >/dev/null 2>&1) || fail "plain setup refused"
     [[ $(jq -r .baseBranch "$d/.codeo/config.json") == TODO-set-me ]] || fail "plain setup stopped writing the marker"

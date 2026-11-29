@@ -146,10 +146,11 @@ base=TODO-set-me
 if ref=$(git -C "$CODEO_PROJECT_ROOT" symbolic-ref refs/remotes/origin/HEAD 2>/dev/null) && [[ -n "$ref" ]]; then
     base=${ref#refs/remotes/origin/}
 else
-    echo "codeo: could not read origin/HEAD; set baseBranch in .codeo/config.json" >&2
+    echo "codeo: could not read origin/HEAD; run 'git remote set-head origin -a', or set baseBranch in .codeo/config.json once setup has written it" >&2
 fi
 
 if ((containers)); then
+    [[ $base != TODO-set-me ]] || codeo_die "baseBranch is TODO-set-me; run 'git remote set-head origin -a' and run setup.sh --containers again, or run setup.sh without --containers, set baseBranch in .codeo/config.json and run setup.sh --containers again"
     msg=$(codeo_base_value_error "$base") || codeo_die "$msg"
 fi
 

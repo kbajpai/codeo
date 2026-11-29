@@ -26,7 +26,7 @@ Tests run under `set -euo pipefail`, so a producer piped into `grep -q` dies of 
 
 `tests/sandbox.test.sh` sets its own `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` and `XDG_CONFIG_HOME`, so the machine's git configuration cannot change a result. A new test that runs real `git` against a scratch repository sets the same three variables.
 
-The isolation sets only those three variables: a machine's own `~/.gitconfig` and `~/.config/git/ignore` are not pinned by it, and `tests/live.test.sh` and `tests/sync-main.test.sh` additionally point `HOME` at a scratch directory.
+The isolation covers the system, global and XDG configuration: with the three variables set, git reads neither `~/.gitconfig` nor `~/.config/git/ignore`, whatever `HOME` is. `tests/live.test.sh` and `tests/sync-main.test.sh` additionally point `HOME` at a scratch directory; `tests/devcontainer.test.sh` leaves `HOME` as it is.
 
 A change to a test's timing is checked under load: `taskset -c 0-3 env CODEO_TEST_JOBS=8 bash tests/run.sh <pattern>` for each touched test file, 20 times, and one full-suite run the same way. Each run ends `all cases passed`.
 

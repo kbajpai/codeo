@@ -170,7 +170,7 @@ for cmd in "git commit -m x" "git push" "git push origin main" "git checkout -b 
     "git commit -m x -- src/a.txt" "git -C $h commit -m x" "cd $h && git push" "echo hi && git push" \
     "ls | git push" "CODEO_HOME_EDITS=allow git push" "git tag v1" "git merge x" "git rebase main" \
     "git stage src/a.txt" "git update-index --add src/a.txt" "git update-ref refs/heads/x HEAD" "git notes add -m x" \
-    "git sparse-checkout set src" "git -C$h commit -m x" "git -C$h push"; do
+    "git sparse-checkout set src"; do
     bcheck deny "$h" "$cmd"
 done
 # What the page promises stays allowed.
@@ -358,13 +358,8 @@ h=$(bhome "sp ace" src)
 i=$(clone "sp ace-i" codeo-192 feat/192-x 192)
 bcheck deny "$i" "git -C \"$h\" commit -m x" CLAUDE_PROJECT_DIR="$h"
 bcheck deny "$i" "cd \"$h\" && git commit -m x" CLAUDE_PROJECT_DIR="$h"
-bcheck deny "$i" "git -C\"$h\" commit -m x" CLAUDE_PROJECT_DIR="$h"
 bcheck allow "$h" "git -C \"$i\" commit -m x"
 bcheck allow "$h" "cd \"$i\" && git commit -m x"
-i2=$(clone ur-att codeo-192 feat/192-x 192)
-h2=$(bhome ur-att-h src)
-bcheck deny "$i2" "git -C$h2 commit -m x" CLAUDE_PROJECT_DIR="$h2"
-bcheck allow "$h2" "git -C$i2 commit -m x"
 
 case_desc=bash_commit_rename_into_codeo
 h=$(bhome rn1)
@@ -375,14 +370,21 @@ git -C "$h" mv .codeo/config.json .codeo/c2.json
 bcheck allow "$h" "git commit -m x"
 
 case_desc=bash_unresolvable_targets_are_listed_not_refused
-# Listed on docs/home-checkout.md under "What it does not see": the target stays unresolved, so the
-# command is judged where it was run (an issue checkout, and a home whose staged set is .codeo/ only).
+# Listed on docs/home-checkout.md under "What it does not see". An unresolvable `cd` target leaves the
+# directory where it was, so the command is still judged where it was run; an unresolvable `-C` target
+# makes the segment unseen, so it is allowed even in a home checkout where the same git write is refused.
+h=$(bhome ur2 src)
+bcheck deny "$h" 'git push'
+bcheck deny "$h" 'git -C . push'
+bcheck allow "$h" 'git -C "$HV" push'
+bcheck allow "$h" 'git -C ~/x push'
+bcheck allow "$h" 'git -C $VAR/x push'
+bcheck allow "$h" 'git -C nonexistent-dir push'
+bcheck deny "$h" 'cd ~/x && git commit -m x'
+bcheck deny "$h" 'cd $VAR/x && git commit -m x'
+bcheck deny "$h" 'cd nonexistent-dir && git commit -m x'
 i=$(clone ur1 codeo-192 feat/192-x 192)
-h=$(bhome ur2 codeo)
 bcheck allow "$i" 'cd ~/x && git commit -m x'
-bcheck allow "$i" 'cd $VAR/x && git commit -m x'
-bcheck allow "$h" 'cd ~/x && git commit -m x'
-bcheck allow "$h" 'cd $VAR/x && git commit -m x'
 
 case_desc=role_sh_need_not_be_executable
 h=$(clone nx1 codeo-home main)

@@ -689,6 +689,33 @@ assert_contains "says so" "nothing to commit for triage" "$out"
 assert_eq "no local branch" "" "$(git -C "$c" rev-parse -q --verify refs/heads/codeo/intake || true)"
 assert_eq "no branch on origin" "" "$(git -C "$o" rev-parse -q --verify refs/heads/codeo/intake || true)"
 
+# --- giving up a run by hand ------------------------------------------------------------------
+
+case_desc="replacing_the_pending_line_under_outcome_gives_a_run_up"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+run_rel=triage/$today.alice.md
+dossier "$ca" "$run_rel" "$pending_run"
+run "$ca" commit triage "docs(codeo): pending run"
+run "$ca" run-file triage
+assert_eq "pending run is open" "resume${tab}.codeo/intake/$run_rel" "$out"
+dossier "$ca" "$run_rel" "${pending_run/_Pending — written at the hand-off._/Abandoned: no one will finish it.}"
+run "$ca" commit triage "docs(codeo): given up"
+assert_eq "commit exit" 0 "$status"
+run "$ca" run-file triage
+assert_eq "given-up run is not resumed" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+
+case_desc="text_appended_below_the_pending_line_leaves_the_run_open"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+run_rel=triage/$today.alice.md
+dossier "$ca" "$run_rel" "$pending_run"
+run "$ca" commit triage "docs(codeo): pending run"
+dossier "$ca" "$run_rel" "$pending_run"$'\nAbandoned: no one will finish it.\n'
+run "$ca" commit triage "docs(codeo): appended"
+run "$ca" run-file triage
+assert_eq "appended text does not close the run" "resume${tab}.codeo/intake/$run_rel" "$out"
+
 # --- a finished run on origin against a stale or edited local copy ------------------------------------
 
 # alice's run is pending on origin; another clone finishes it and pushes; clone ca still holds the

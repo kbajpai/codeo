@@ -1565,20 +1565,59 @@ t_update_same_version_says_so() {
     grep -qx 'installed codeo' <<<"$cm_out" || fail "stdout: $cm_out"
 }
 
-t_update_same_version_identical_files_says_so() {
+# update_same_everything: the same version, every downloaded script equal to its installed one, a man page installed and served alike.
+update_same_everything() {
+    local f
     update_setup "$current"
-    local old f
-    old=$(update_old_version)
     printf '#!/bin/bash\n# old host\n' >"$cm_home/codeo-host.sh"
     printf '#!/bin/bash\n# old track\n' >"$cm_home/codeo-track.sh"
     for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
         cp "$cm_home/$f" "$cm_dir/body_$f"
     done
     cp "$cm_dir/inst/codeo" "$cm_dir/body_codeo"
+    mkdir -p "$cm_dir/h/.local/share/man/man1"
+    printf '.TH CODEO 1\n.SH NAME\ncodeo\n' >"$(update_man)"
+    cp "$(update_man)" "$cm_dir/body_codeo.1"
+}
+
+t_update_same_version_identical_files_says_so() {
+    local old
+    update_same_everything
+    old=$(update_old_version)
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -qxF "version: $old (same version; the files are identical to the installed ones)" <<<"$cm_out" || fail "stdout: $cm_out"
     ! grep -q 'already the newest' <<<"$cm_out" || fail "stdout: $cm_out"
+}
+
+t_update_same_version_man_page_only_differs() {
+    local old
+    update_same_everything
+    old=$(update_old_version)
+    printf '.TH CODEO 1\n.SH NAME\nchanged\n' >"$cm_dir/body_codeo.1"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF "version: $old (same version; the files differ from the installed ones)" <<<"$cm_out" || fail "stdout: $cm_out"
+}
+
+t_update_same_version_man_page_not_installed_differs() {
+    local old
+    update_same_everything
+    old=$(update_old_version)
+    rm -f "$(update_man)"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF "version: $old (same version; the files differ from the installed ones)" <<<"$cm_out" || fail "stdout: $cm_out"
+}
+
+t_update_same_version_man_page_not_downloaded_claims_nothing() {
+    local old
+    update_same_everything
+    old=$(update_old_version)
+    printf '#!/bin/bash\n' >"$cm_dir/body_codeo.1"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -qxF "version: $old (same version)" <<<"$cm_out" || fail "stdout: $cm_out"
 }
 
 t_update_same_version_without_cmp_claims_nothing() {
@@ -3172,6 +3211,9 @@ cases=(
     t_update_prints_versions_and_each_file
     t_update_same_version_says_so
     t_update_same_version_identical_files_says_so
+    t_update_same_version_man_page_only_differs
+    t_update_same_version_man_page_not_installed_differs
+    t_update_same_version_man_page_not_downloaded_claims_nothing
     t_update_same_version_without_cmp_claims_nothing
     t_update_old_download_says_unknown
     t_update_failed_download_changes_nothing

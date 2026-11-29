@@ -107,7 +107,7 @@ is the container the message names.
    starting another. On `new`, start a new run and write it to that path. Step 0
    resumes only the caller's own run (a run file is the caller's when its name carries their
    login, compared without regard to case) and never an older unowned `<YYYY-MM-DD>.md`. A run that will never be
-   finished is given up by hand: write any text under its `## Outcome` in the local file and commit it
+   finished is given up by hand: replace the `_Pending …` line under its `## Outcome` with any text that does not start with `_Pending` in the local file and commit it
    (`commit triage`), and it is no longer open. A script failure is reported and the step
    stops.
 

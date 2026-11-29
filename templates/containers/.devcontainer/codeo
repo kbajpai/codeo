@@ -1289,6 +1289,11 @@ cmd_update() {
                 cmp -s "$upd_tmp/$name" "$dir/$name" 2>/dev/null || same=differ
             done
             cmp -s "$upd_tmp/codeo" "$self" 2>/dev/null || same=differ
+            if [[ -n "$man_ok" && -n "${HOME:-}" ]]; then
+                cmp -s "$upd_tmp/codeo.1" "$HOME/.local/share/man/man1/codeo.1" 2>/dev/null || same=differ
+            elif [[ "$same" == identical ]]; then
+                same=""
+            fi
         fi
         case "$same" in
             differ) echo "version: $CODEO_VERSION (same version; the files differ from the installed ones)" 2>/dev/null || true ;;

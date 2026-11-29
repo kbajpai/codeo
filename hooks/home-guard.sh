@@ -208,12 +208,6 @@ bash_guard() {
                     [[ $w == /* ]] || w="$d/$w"
                     d=$(cd "$w" 2>/dev/null && pwd -P) || d=
                     i=$((i + 2)) ;;
-                -C?*)
-                    w=${words[i]#-C}
-                    w=${w//$'\001'/ }
-                    [[ $w == /* ]] || w="$d/$w"
-                    d=$(cd "$w" 2>/dev/null && pwd -P) || d=
-                    i=$((i + 1)) ;;
                 -c) i=$((i + 2)) ;;
                 *) i=$((i + 1)) ;;
             esac

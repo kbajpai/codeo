@@ -131,7 +131,7 @@ preflight.
   `commit triage` and `commit cleanup` push
   only the ledger (`triage/ledger.md`), the cleanup removal records (`cleanup/removed/`) and the
   caller's own run files, and need a GitHub login; `run-file triage` resumes only the caller's own open run, the newest from any day
-  (open: a question and no written outcome); a cleanup run is always new. A local copy of an open run that origin has since finished is a stale copy: origin's wins and the local file is refreshed, while a local copy with edits origin never saw stops the verb with one `intake:` line naming the file and overwrites nothing. A run no one will finish is given up by hand: write any text under its `## Outcome` in the local file (or drop its `### Q` lines) and run `commit triage`. Run files and drafts already on the branch without an owner stay where they are and
+  (open: a question and no written outcome); a cleanup run is always new. A local copy of an open run that origin has since finished is a stale copy: origin's wins and the local file is refreshed, while a local copy with edits origin never saw stops the verb with one `intake:` line naming the file and overwrites nothing. A run no one will finish is given up by hand: replace the `_Pending …` line under its `## Outcome` with any text that does not start with `_Pending` in the local file (or drop its `### Q` lines) and run `commit triage`. Run files and drafts already on the branch without an owner stay where they are and
   belong to nobody. Same subject convention as above, with the slug
   standing in for the number until there is one.
 - **`bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" restore <dir>`** brings a dossier to a clone
@@ -355,7 +355,7 @@ Each is stated here once; a skill's `SKILL.md` says when it writes one.
   `Lease not held: <line>`, `Environment released at the clear verdict: <output>` and
   `Environment NOT released: <output>` in a `qc.md` round. None is required; each, when present,
   starts its line in exactly that form.
-- **What a round graded.** Each `qc.md` round that was graded has `Graded base: <sha>` as a bare line (a `- ` list item and a sha in backticks are read too; a bold `**Graded base:**` is not read, and `base-moved.sh` then exits 4), the
+- **What a round graded.** Each `qc.md` round that was graded has `Graded base: <sha>` as a bare line (a `- ` list item and a sha in backticks are read too; a bold `**Graded base:**` is not read: `base-moved.sh` then uses the latest recognised line of an earlier round, or exits 4 when the file has none), the
   base commit the graded tree contains, `git merge-base HEAD origin/<base>`; `scripts/base-moved.sh` reads the latest such line in
   the file. A round that merged base commits before grading also has
   `Behind: merged <n> commit(s) from origin/<base> before grading`; it is optional and absent when
