@@ -1,8 +1,8 @@
-# Issue — issue (draft: Python in the dev container)
+# Issue #249 — issue
 
 ## Where this stands
 
-Round 1. Problem confirmed in the code; no duplicate issue found (searched "python", "devcontainer python"). Q1-Q4 answered; draft awaiting approval at the review gate.
+Filed as #249.
 
 ## Outcome
 
