@@ -543,6 +543,7 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_HOME     the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
   CODEO_RAW_URL  the base URL the scripts are downloaded from
+  HOME           where the man page is installed ($HOME/.local/share/man/man1)
 
 EXAMPLES
   codeo update
