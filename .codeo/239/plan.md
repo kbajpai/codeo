@@ -133,6 +133,15 @@ Decisions I took without a question, because the code or `CONTRIBUTING.md` settl
 
 
 
+### Footprint
+
+```
+files:      scripts/cleanup.sh, scripts/inflight.sh, scripts/lock.sh, scripts/intake.sh, scripts/meta.sh, .devcontainer/scripts/session-title.sh, .sbx/codeo-sandbox.sh, templates/containers/.sbx/codeo-sandbox.sh, .claude/hooks/session-start.sh, tests/**, README.md, .devcontainer/README.md, .sbx/README.md, docs/dossier.md, docs/skills.md, docs/handoff.md, docs/container-templates.md, docs/home-checkout.md, docs/release-checklist.md, docs/extension-points.md, docs/dev-environment-sbx-evaluation.md, docs/plans/2026-11-29-close-low-qc-leftovers-239.md, docs/plans/2026-11-29-close-low-qc-leftovers-239-round-2.md, docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md, changelog.d/239.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #240 — shared docs, README and test paragraphs (Q7, Q9); rescoped — the two skills/close/SKILL.md wording edits dropped because of #240 (Q8)
+```
+
 ## Outcome
 
 **Plan:** `docs/plans/2026-11-29-close-low-qc-leftovers-239.md` (unstaged, approved by the engineer). **Shape:** an executable plan under `$PLANS` (12 tasks, each ending in its own proof command); no reference doc, since nothing here is a standing decision.
@@ -163,15 +172,6 @@ Decisions I took without a question, because the code or `CONTRIBUTING.md` settl
 **Intake questions resolved here:** none. No `/codeo:issue` filed. The `engineering` skills were not used: no new component or technology choice.
 
 The footprint is unchanged from round 1 except that it lists this round's plan file; `overlap.sh --outside 239` and `overlap.sh 239` print nothing.
-
-### Footprint
-
-```
-files:      scripts/cleanup.sh, scripts/inflight.sh, scripts/lock.sh, scripts/intake.sh, scripts/meta.sh, .devcontainer/scripts/session-title.sh, .sbx/codeo-sandbox.sh, templates/containers/.sbx/codeo-sandbox.sh, .claude/hooks/session-start.sh, tests/**, README.md, .devcontainer/README.md, .sbx/README.md, docs/dossier.md, docs/skills.md, docs/handoff.md, docs/container-templates.md, docs/home-checkout.md, docs/release-checklist.md, docs/extension-points.md, docs/dev-environment-sbx-evaluation.md, docs/plans/2026-11-29-close-low-qc-leftovers-239.md, docs/plans/2026-11-29-close-low-qc-leftovers-239-round-2.md, changelog.d/239.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #240 — shared docs, README and test paragraphs (Q7, Q9); rescoped — the two skills/close/SKILL.md wording edits dropped because of #240 (Q8)
-```
 
 ## Log
 
