@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4, after a send-back from `/codeo:qc` round 3: H1-H5 are fixed, the build passes, and the outcome is written. Next: `/codeo:qc`.
+Round 5, after a send-back from `/codeo:qc` round 4: I1-I5 are fixed, the build passes, and the outcome is written. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -135,9 +135,29 @@ QC round 3 sent back H1 and H2 (blocking) and H3-H5 (non-blocking); each was che
 
 **Deviations from the plan:** none. H1 was not re-run in a scratch clone: the order is the one `tests/cleanup.test.sh:651-657` already runs and passes. Step 2a: the branch already contains `origin/main`; `overlap.sh 239` printed nothing. No shared environment is configured.
 
+### Round 5
+
+2026-11-29
+(send-back from qc.md round 4)
+
+QC round 4 sent back I1 and I2 (blocking) and I3-I5 (non-blocking); each was checked against the code before it was taken, and all five held. No plan change: the fixes correct wording the earlier rounds wrote. Run in this session through `superpowers:executing-plans`, inline.
+
+| Finding | Commit | What |
+|---|---|---|
+| I1 | d76d6eb | `.devcontainer/scripts/session-title.sh` header: when the ledger cannot be read or written, a session whose own title already carries a number keeps it, and any other session gets the title with no number (the `|| nn=$own_nn` line) |
+| I2 | 42aa185 | `docs/dossier.md` and the `scripts/intake.sh` header: a retry commits what the first attempt would have, on origin's new tip, deleting only what `--drop` names; like any commit it puts this clone's copy of every file in the directory on the branch, so a clone holding an older copy of a changed file puts the older copy back. The "each file has one writer" claim is gone. |
+| I3, I4, I5 | ae1c77e | `README.md`: the edit-guard list is "among them" with a pointer to the full list, and `git commit` is exempt only without `--amend`, `--only`, `--include` or `--`; `.sbx/README.md`: the Command Line Tools bullet says the one-line stop is `codeo-sandbox.sh issue` run directly and that `codeo issue <N> --sandbox` without a branch can still open the installer, and the "On every host" lead-in says the bullets were observed on macOS only; `changelog.d/239.md`: the same direct-run qualification |
+
+**Documentation pages changed:** `README.md`, `.sbx/README.md`, `docs/dossier.md`, `changelog.d/239.md`; `.devcontainer/scripts/session-title.sh` and `scripts/intake.sh` (header comments only).
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. `bash tests/run.sh` ends `all cases passed`; `scripts/containers.sh --check` printed only `containers: ok` lines; the tests that pin the edited pages (`readme`, `skills-doc`, `intake`, `sandbox`, `changelog`, `devcontainer`, `home-guard`, `cleanup`) each ended `all cases passed`.
+
+**Deviations from the plan:** none. Step 2a: the branch already contains `origin/main`; `overlap.sh 239` printed nothing. No shared environment is configured.
+
 ## Log
 
 - 2026-11-29 — implemented: 12 tasks, 14 commits (2d42d65..4801c8e), whole suite clean · cost: 96m · sonnet-5-5 1.3M in + 47.5M cached / 201k out
 - 2026-11-29 — implemented round 2: 6 tasks, 6 commits (ca91eb1..92dc2d4), whole suite clean · cost: 14m · sonnet-5-5 478k in + 29.1M cached / 69k out
 - 2026-11-29 — round 3 implemented: 6 tasks of docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md, build ok · cost: 4m · sonnet-5-5 37k in + 3.6M cached / 10k out
 - 2026-11-29 — round 4 implemented: H1-H5 of qc.md round 3, build ok · cost: 2m · sonnet-5-5 17k in + 1.1M cached / 4k out
+- 2026-11-29 — round 5 implemented: I1-I5 of qc.md round 4, build ok · cost: 3m · sonnet-5-5 16k in + 1.1M cached / 4k out
