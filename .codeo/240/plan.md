@@ -10,7 +10,7 @@
 
 Round 1. Exploration is done: six read-only passes re-checked every finding in the issue against `main` at `dfb75d2` (baseline `bash tests/run.sh` ends `all cases passed`, 72 s). Most findings are still present; several are already fixed and the plan will record them as such instead of redoing them (#190: J7, N4, M3-M5, L2-L4, K4-K6; #207: CRLF, existing-version refusal, header blank lines, version shape, close step 9 remedy, the *Update branch* test; #217: the "both need `claude`" statement; #233: F8 test gap, F12 (2)). Nothing is drafted until the questions below are answered, because six of them change what gets built or which behaviour ships.
 
-Questions Q1-Q8 are open. Each states my recommendation; "take the recommendations" is a valid answer for any question, or for all of them.
+Questions Q1-Q8 were all answered "take the recommendations" by the engineer in the conversation. Each states my recommendation; "take the recommendations" is a valid answer for any question, or for all of them.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Questions Q1-Q8 are open. Each states my recommendation; "take the recommendatio
 **My recommendation:** keep allowing and list it (b). The page's contract is already "a guard against slips, not a sandbox".
 
 **Answer:**
+Take my recommendation. (Engineer, in the conversation, 2026-11-29: "go with your picks".)
 
 ### Q2 — Home-checkout guard: which of the writes F18 names get refused, and which are only listed?
 
@@ -29,6 +30,7 @@ Questions Q1-Q8 are open. Each states my recommendation; "take the recommendatio
 **My recommendation:** (2). The home skills go through scripts the guard never sees, so refusing plumbing writes is low-risk, and the rest (prefix wrappers, `checkout -- path`, `config`, `gc`) are listed.
 
 **Answer:**
+Take my recommendation. (Engineer, in the conversation, 2026-11-29: "go with your picks".)
 
 ### Q3 — `git clean -fdx` and `git branch -f` in the home guard: still out of scope?
 
@@ -37,6 +39,7 @@ Questions Q1-Q8 are open. Each states my recommendation; "take the recommendatio
 **My recommendation:** keep out and name `clean` on the page; both are recoverable or deliberate, and the guard is for slips into `main`'s tree.
 
 **Answer:**
+Take my recommendation. (Engineer, in the conversation, 2026-11-29: "go with your picks".)
 
 ### Q4 — Triage run file: what wins when origin has the finished run and the local stale `_Pending` copy has new unsaved edits? (#198 F8)
 
@@ -45,6 +48,7 @@ Questions Q1-Q8 are open. Each states my recommendation; "take the recommendatio
 **My recommendation:** stop with one `intake:` line. It is the only option that loses neither side, and it is a rare case. Design: ancestry comparison with `git hash-object` against `git rev-list <tip> -- <path>`; mtime is rejected because `restore` and clone write fresh mtimes.
 
 **Answer:**
+Take my recommendation. (Engineer, in the conversation, 2026-11-29: "go with your picks".)
 
 ### Q5 — Login comparison and abandoned runs (#198 F13)
 
@@ -53,6 +57,7 @@ Questions Q1-Q8 are open. Each states my recommendation; "take the recommendatio
 **My recommendation:** case-insensitive compare only; accept (b) and document the hand-edit in `skills/triage/SKILL.md` step 0's neighbour and `docs/dossier.md`.
 
 **Answer:**
+Take my recommendation. (Engineer, in the conversation, 2026-11-29: "go with your picks".)
 
 ### Q6 — Wizard and container-template choices (#190 N2, N3, K2, K8, L8, M6)
 
@@ -65,6 +70,7 @@ Questions Q1-Q8 are open. Each states my recommendation; "take the recommendatio
 - **M6 (the refresh hint under `curl | bash` names a temporary path):** one docs sentence — *or* an env var from the wizard that doctor reads. **Recommend the docs sentence.**
 
 **Answer:**
+Take my recommendation. (Engineer, in the conversation, 2026-11-29: "go with your picks".)
 
 ### Q7 — Changelog and release docs (#207)
 
@@ -76,6 +82,7 @@ Questions Q1-Q8 are open. Each states my recommendation; "take the recommendatio
 - **F12 (moved-base check "on every pass"):** reword to say it runs on every pass of `/codeo:close`'s waiting phase (step 9) — *or* also run it in step 3, which means new rule text, a test and an inventory-pin update. **Recommend the wording.**
 
 **Answer:**
+Take my recommendation. (Engineer, in the conversation, 2026-11-29: "go with your picks".)
 
 ### Q8 — Test margins, the Try line, and how "20 of 20 under load" is proved (#220 F7; #233 F12 (6); acceptance)
 
@@ -85,6 +92,7 @@ Questions Q1-Q8 are open. Each states my recommendation; "take the recommendatio
 - **"Touched tests pass 20 of 20 runs under load":** the recipe in `.codeo/done/220/plan.md:71` is 20 runs of `taskset -c 0-3 env CODEO_TEST_JOBS=8 bash tests/run.sh`, about 25-35 minutes. Options: run that recipe on the touched test files only (pattern argument to `tests/run.sh`) plus one full-suite run at the end · the full suite 20 times. **Recommend the touched files 20 times and the full suite once**, with the recipe written into `CONTRIBUTING.md` `## Tests` so the next reader has it.
 
 **Answer:**
+Take my recommendation. (Engineer, in the conversation, 2026-11-29: "go with your picks".)
 
 ## Notes
 
@@ -100,6 +108,15 @@ Settled without a question (each is a default the plan takes; object in the answ
 - **Host tasks.** The lock's `host` is `container`: no task runs on the engineer's own machine, and `.codeo/config.json` configures no shared environment, so no task carries `Runs on:` or `Needs lease:`.
 - **Invariants:** none configured. **Wiki module:** not configured. Documentation pages the change moves: `docs/home-checkout.md`, `docs/dossier.md`, `docs/skills.md`, `docs/release-checklist.md`, `docs/container-templates.md`, `README.md`, `.devcontainer/README.md`, `CONTRIBUTING.md`.
 - The six exploration reports are in the session scratchpad only; their findings are summarised above and will be folded into the plan's ledger.
+
+### Footprint
+
+```
+files:      hooks/home-guard.sh, scripts/intake.sh, scripts/codeo-init.sh, scripts/setup.sh, scripts/containers.sh, scripts/base-moved.sh, lib/codename.sh, tools/changelog.sh, skills/close/SKILL.md, skills/init/SKILL.md, skills/triage/SKILL.md, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/Dockerfile, tests/*.test.sh, docs/home-checkout.md, docs/dossier.md, docs/skills.md, docs/release-checklist.md, docs/container-templates.md, docs/plans/2026-11-29-close-medium-qc-leftovers-240.md, README.md, CONTRIBUTING.md, changelog.d/240.md
+wiki:       none
+exclusive:  skill:close, skill:init, skill:triage
+sequenced:  none
+```
 
 ## Outcome
 
