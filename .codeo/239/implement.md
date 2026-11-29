@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3, after a send-back from `/codeo:qc` round 2 and `/codeo:plan` round 3: all 6 tasks of `docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md` are done, the build passes, and the outcome is written. Next: `/codeo:qc`.
+Round 4, after a send-back from `/codeo:qc` round 3: H1-H5 are fixed, the build passes, and the outcome is written. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -116,8 +116,28 @@ Built from `docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md`, one co
 
 **Merge of `origin/main` after #240 (PR #245), run before QC:** `sync-main.sh` conflicted in `README.md` (two hunks) and `docs/dossier.md` (one). README, the `/codeo:close` "It writes" bullet: took main's wording (it carries #240's `waiting phase` and moved-path text and nothing of this branch's was lost; the two sides differed only by #240's edits). README, the `codeo go` troubleshooting entry: main's Symptom, Cause and Fix (`jq` or `claude`, the `home` step), with this branch's note that a host without `jq` rarely reaches that line kept in the Cause. `docs/dossier.md`, the run-file paragraph: main's text on stale copies of an open run, plus this branch's sentence that `commit` only adds and updates files. `bash tests/run.sh` ends `all cases passed` after the merge.
 
+### Round 4
+
+2026-11-29
+(send-back from qc.md round 3)
+
+QC round 3 sent back H1 and H2 (blocking) and H3-H5 (non-blocking); each was checked against the code before it was taken, and all five held. No plan change: the plan's tasks stand, and the fixes correct wording the earlier round wrote. Run in this session through `superpowers:executing-plans`, inline.
+
+| Finding | Commit | What |
+|---|---|---|
+| H1 | 3ef8a6a | `docs/skills.md`: the engineer who runs `--drop` deletes their own local copy first (with it in place `build` adds the file straight back and nothing changes), then every other engineer deletes theirs before their next `commit cleanup`. This is the order `tests/cleanup.test.sh:651-657` runs. |
+| H2 | f777a7a | `docs/release-checklist.md` step 6: the "do not move" lead-in names stubs that only order tags, are asked for and not found, are refused, or name a fixed old release the test asks for by number; `v1.0.5` is listed as the one `t_restore_line_is_not_a_replace` asks for, with no claim that it orders tags. |
+| H3, H4, H5 | 75eef95 | `.sbx/README.md`: the "On every host" lead-in says what was tried and that WSL2 runs `sbx.exe`, and the git-identity bullet covers `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`; `docs/dossier.md` and `scripts/intake.sh`: a rebuilt retry takes this clone's copy of each file it commits, so each file has one writer; `changelog.d/239.md`: the placeholder rule says a word starting with a letter, digit or `_`. |
+
+**Documentation pages changed:** `docs/skills.md`, `docs/release-checklist.md`, `.sbx/README.md`, `docs/dossier.md`, `changelog.d/239.md`; `scripts/intake.sh` (a header comment only).
+
+**Build:** the `shell` suite's `build` is `true`; exit 0. `bash tests/run.sh` ends `all cases passed`; the tests that pin the edited pages (`skills-doc`, `cleanup`, `intake`, `install`, `readme`, `sandbox`, `changelog`) each ended `all cases passed`.
+
+**Deviations from the plan:** none. H1 was not re-run in a scratch clone: the order is the one `tests/cleanup.test.sh:651-657` already runs and passes. Step 2a: the branch already contains `origin/main`; `overlap.sh 239` printed nothing. No shared environment is configured.
+
 ## Log
 
 - 2026-11-29 — implemented: 12 tasks, 14 commits (2d42d65..4801c8e), whole suite clean · cost: 96m · sonnet-5-5 1.3M in + 47.5M cached / 201k out
 - 2026-11-29 — implemented round 2: 6 tasks, 6 commits (ca91eb1..92dc2d4), whole suite clean · cost: 14m · sonnet-5-5 478k in + 29.1M cached / 69k out
 - 2026-11-29 — round 3 implemented: 6 tasks of docs/plans/2026-11-29-close-low-qc-leftovers-239-round-3.md, build ok · cost: 4m · sonnet-5-5 37k in + 3.6M cached / 10k out
+- 2026-11-29 — round 4 implemented: H1-H5 of qc.md round 3, build ok · cost: 2m · sonnet-5-5 17k in + 1.1M cached / 4k out
