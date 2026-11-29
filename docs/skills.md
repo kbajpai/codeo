@@ -266,7 +266,7 @@ To record a removal, the engineer names the issues they removed and the skill ru
 ### Reads and writes
 
 - Reads `origin`: the base branch's `.codeo/done/` directories, branch listings, issues and pull requests, through `scripts/cleanup.sh`. For a proven issue, or one that failed only the `name` proof, it also reads `refs/remotes/origin/codeo-live/<N>/*`, the leftover live-signal branches. It reads `refs/remotes/origin/codeo/intake` for the file names under `removed/`.
-- Writes `.codeo/intake/cleanup/` (a record of what was printed, in `<date>.<login>.md` run files named by `intake.sh run-file cleanup`) and `.codeo/intake/cleanup/removed/<N>.md` (written by `cleanup.sh record`), committed to `codeo/intake` through `intake.sh`, never to the checked-out branch.
+- Writes `.codeo/intake/cleanup/` (a record of what was printed, in `<date>.<login>.md` run files, `<date>.<login>.2.md` for a later run the same day, named by `intake.sh run-file cleanup`, which resumes the caller's own open run) and `.codeo/intake/cleanup/removed/<N>.md` (written by `cleanup.sh record`), committed to `codeo/intake` through `intake.sh`, never to the checked-out branch.
 
 ### Hand-offs and non-goals
 

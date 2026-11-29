@@ -57,7 +57,8 @@ with a different reader: the project's documentation (`docsDir` in the config, a
 
 `/codeo:issue` runs before the issue has a number, so it writes `.codeo/intake/new-<slug>.<login>/`
 (the name comes from `intake.sh draft-dir <slug>`, the login being the engineer's GitHub login, so
-two engineers drafting the same slug never share a directory) and renames the directory to `.codeo/intake/<N>/` once the issue is filed, rewriting `issue.md`'s
+two engineers drafting the same slug never share a directory) and renames the directory to
+`.codeo/intake/<N>/` once the issue is filed, rewriting `issue.md`'s
 first line to `# Issue #<N> — issue` in the same commit. `/codeo:init` adopts that
 `issue.md` into `.codeo/<N>/` on the branch it cuts, rather than objecting that it already exists.
 
@@ -127,8 +128,8 @@ preflight.
   records the rename to `<N>` in the same commit and removes only the caller's own draft; an old
   unowned `new-<slug>/` is still accepted, with a note. `commit triage` and `commit cleanup` push
   only the ledger (`triage/ledger.md`), the cleanup removal records (`cleanup/removed/`) and the
-  caller's own run files, and need a GitHub login; `run-file` resumes only the caller's own open
-  triage run. Run files and drafts already on the branch without an owner stay where they are and
+  caller's own run files, and need a GitHub login; `run-file` resumes only the caller's own open run
+  (triage or cleanup). Run files and drafts already on the branch without an owner stay where they are and
   belong to nobody. Same subject convention as above, with the slug
   standing in for the number until there is one.
 - **`bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" restore <dir>`** brings a dossier to a clone
