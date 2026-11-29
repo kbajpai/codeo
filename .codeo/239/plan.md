@@ -93,6 +93,16 @@ Decisions I took without a question, because the code or `CONTRIBUTING.md` settl
 - **Dismissed with a reason in the pull request:** F13 (the literal `<N>` in the macOS missing-`sbx` message, optional and a placeholder like the usage lines); F18 and R2-F5 (unverifiable here); #195's `ls-remote` tail matching (judged: it can only fail closed, one comment added); #195's "later step reads the `assignee-add` note" (judged: `verify` reads the assignees themselves, which is the stronger check); the #227 minors on `hostname -I`/macOS tunnel caveat (accepted in #227's QC, recorded; the docs already limit the caveat to Linux with `ip`), the duplicated footer suffix in `meta.sh` (one shared variable, output unchanged) and `tests/meta-skill.test.sh:109` (a footprint note, nothing to change).
 - **The `.sbx/README.md` curl line** moves under `## The host record`.
 
+
+### Footprint
+
+```
+files:      scripts/cleanup.sh, scripts/inflight.sh, scripts/lock.sh, scripts/intake.sh, scripts/meta.sh, .devcontainer/scripts/session-title.sh, .sbx/codeo-sandbox.sh, templates/containers/.sbx/codeo-sandbox.sh, .claude/hooks/session-start.sh, tests/**, README.md, .devcontainer/README.md, .sbx/README.md, docs/**, changelog.d/239.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #240 — shared docs, README and test paragraphs (Q7); rescoped — the two skills/close/SKILL.md wording edits dropped because of #240 (Q8)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
