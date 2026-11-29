@@ -32,10 +32,10 @@
 # run-file:
 #   run-file triage|cleanup prints one line, resume<TAB><path> or new<TAB><path>, the path relative to the
 #   project root. It reads origin's branch (stale-ok fetch, like restore) and the local folder and looks
-#   at the caller's run files of today (UTC; $CODEO_TODAY overrides the date, for tests). A run is open
-#   when a `### Q` block has an `**Answer:**` line followed only by blank lines up to the next heading
-#   or the end of the file; the newest open run is resumed, otherwise the next free counter is new.
-#   Any other argument is a usage error.
+#   at the caller's run files of every day. A run is open when it has a `### Q` line and its `## Outcome`
+#   section is empty or begins `_Pending`; the newest open run (greatest date, then counter) is resumed,
+#   otherwise the next free counter over today's files (UTC; $CODEO_TODAY overrides the date, for tests)
+#   is new. Counters are read in base 10. Any other argument is a usage error.
 #
 # draft-dir and whose draft it is:
 #   draft-dir prints new-<slug>.<login>, the directory this engineer's issue draft lives in, so two
@@ -375,23 +375,23 @@ run_paths() {
     done
 }
 
-# Exit 0 when the run file on stdin has a `### Q` block whose **Answer:** line is followed only by
-# blank lines up to the next heading or the end of the file.
+# Exit 0 when the run file on stdin is unfinished: it has a `### Q` line, and its `## Outcome` section
+# (the lines up to the next `## ` heading or the end of the file) has no non-blank line or begins
+# with `_Pending`. A run with no `### Q`, such as a cleanup run, is never open.
 run_is_open() {
     awk '
-        /^#/ { if (pending) found = 1; pending = 0; inq = ($0 ~ /^### Q/); next }
-        inq && /^\*\*Answer:\*\*[ \t]*$/ { pending = 1; next }
-        /^[ \t]*$/ { next }
-        { pending = 0 }
-        END { exit !(found || pending) }'
+        /^### Q/ { hasq = 1 }
+        /^## / { inout = ($0 ~ /^## Outcome[ \t]*$/); next }
+        inout && !seen && /[^ \t]/ { seen = 1; first = $0 }
+        END { exit !(hasq && (!seen || first ~ /^_Pending/)) }'
 }
 
-# run-file <triage|cleanup>: where this engineer's run goes today. Reads origin's branch and the
-# local folder; prints resume<TAB><path> for the caller's newest run today that still has an open
-# question, else new<TAB><path> with the next free counter. Today is `date -u +%F`, or $CODEO_TODAY
-# when set (tests).
+# run-file <triage|cleanup>: where this engineer's run goes. Reads origin's branch and the local
+# folder; prints resume<TAB><path> for the caller's newest open run of any day (greatest date, then
+# counter), else new<TAB><path> with the next free counter over today's files. Today is
+# `date -u +%F`, or $CODEO_TODAY when set (tests). Counters are read in base 10.
 run_file() {
-    local dir=${1:-} who today name n max=0 best= bestn=0 body from
+    local dir=${1:-} who today name n day max=0 best= bestday= bestn=0 body from
     (($# == 1)) && [[ $dir == triage || $dir == cleanup ]] || die "usage: intake.sh run-file <triage|cleanup>"
     who=$(me) || exit 1
     today=${CODEO_TODAY:-$(date -u +%F)}
@@ -400,20 +400,21 @@ run_file() {
     local -A seen=()
     while IFS= read -r name; do
         name=${name##*/}
-        is_run_file_of "$name" "$who" "$today" || continue
+        is_run_file_of "$name" "$who" || continue
         seen[$name]=1
     done < <({ [[ -z $from ]] || git ls-tree --name-only "$from" -- "$base/$dir/" 2>/dev/null || true
                ls "$base/$dir" 2>/dev/null || true; })
     for name in "${!seen[@]}"; do
+        day=${name%%.*}
         n=${name%.md}
         n=${n#*.}; n=${n#"$who"}; n=${n#.}
-        n=${n:-1}
-        ((n <= max)) || max=$n
-        if ((n > bestn)); then
+        n=$((10#${n:-1}))
+        [[ $day != "$today" ]] || ((n <= max)) || max=$n
+        if [[ $day > $bestday || ( $day == "$bestday" && $n -gt $bestn ) ]]; then
             # The local file is the one with answers not yet committed; origin's is the fallback.
             if [[ -f $base/$dir/$name ]]; then body=$(cat "$base/$dir/$name")
             else body=$(git show "$from:$base/$dir/$name" 2>/dev/null || true); fi
-            if run_is_open <<< "$body"; then best=$name bestn=$n; fi
+            if run_is_open <<< "$body"; then best=$name bestday=$day bestn=$n; fi
         fi
     done
     if [[ -n $best ]]; then

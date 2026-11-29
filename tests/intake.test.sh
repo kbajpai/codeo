@@ -450,7 +450,8 @@ assert_eq "both on origin" $'.codeo/intake/new-fix-it.alice/issue.md\n.codeo/int
 today=2026-11-29
 tab=$'\t'
 open_run=$'# Triage run\n\n### Q1\nWhat now?\n\n**Answer:**\n\n'
-done_run=$'# Triage run\n\n### Q1\nWhat now?\n\n**Answer:** keep it\n'
+done_run=$'# Triage run\n\n### Q1\nWhat now?\n\n**Answer:** keep it\n\n## Outcome\n\nFiled #4.\n'
+pending_run=$'# Triage run\n\n### Q1\nWhat now?\n\n**Answer:** keep it\n\n## Outcome\n\n_Pending — written at the hand-off._\n'
 
 case_desc="run_file_triage_names_today_and_login"
 c=$(clone_of "$(fresh_origin)")
@@ -484,6 +485,56 @@ assert_eq "an answered run is not resumed" "new${tab}.codeo/intake/triage/$today
 dossier "$ca" triage/$today.alice.2.md $'### Q1\n\n**Answer:**\n\n## Next'
 run "$ca" run-file triage
 assert_eq "the newest open run" "resume${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+
+case_desc="run_file_resumes_an_answered_unfinished_run"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice.md "$pending_run"
+run "$c" run-file triage
+assert_eq "line" "resume${tab}.codeo/intake/triage/$today.alice.md" "$out"
+
+case_desc="run_file_does_not_resume_a_finished_run"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice.md "$done_run"
+run "$c" run-file triage
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+
+case_desc="run_file_does_not_resume_a_run_with_no_questions"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice.md $'# Triage run\n\n## Log\n\nstarted\n'
+run "$c" run-file triage
+assert_eq "log only" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+dossier "$c" cleanup/$today.alice.md $'# Cleanup run\n\n## Log\n\nremoved nothing\n'
+run "$c" run-file cleanup
+assert_eq "cleanup" "new${tab}.codeo/intake/cleanup/$today.alice.2.md" "$out"
+
+case_desc="run_file_resumes_an_earlier_days_open_run"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/2026-11-28.alice.md "$open_run"
+run "$c" run-file triage
+assert_eq "line" "resume${tab}.codeo/intake/triage/2026-11-28.alice.md" "$out"
+
+case_desc="run_file_resumes_the_newest_open_run"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/2026-11-28.alice.md "$open_run"
+dossier "$c" triage/$today.alice.md "$open_run"
+run "$c" run-file triage
+assert_eq "today's" "resume${tab}.codeo/intake/triage/$today.alice.md" "$out"
+dossier "$c" triage/$today.alice.md "$done_run"
+run "$c" run-file triage
+assert_eq "yesterday's" "resume${tab}.codeo/intake/triage/2026-11-28.alice.md" "$out"
+
+case_desc="run_file_names_a_new_run_from_todays_files_only"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/2026-11-28.alice.2.md "$done_run"
+run "$c" run-file triage
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.md" "$out"
+
+case_desc="run_file_reads_a_zero_padded_counter_in_base_10"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice.08.md "$done_run"
+run "$c" run-file triage
+assert_eq "exit" 0 "$status"
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.9.md" "$out"
 
 case_desc="run_file_resumes_a_run_that_only_origin_has"
 o=$(fresh_origin)
