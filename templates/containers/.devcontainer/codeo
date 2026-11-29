@@ -18,20 +18,21 @@ die() {
     exit "${2:-1}"
 }
 
-# short_usage [<message>]: print the usage line and a pointer to --help on stderr, then the message as one
-# codeo: line, and exit 2.
+# short_usage [<message>]: print "usage: " and the one SYNOPSIS line of the command being run (cur_cmd; the
+# generic line when none was named) and a pointer to --help on stderr, then the message as one codeo: line,
+# and exit 2. Every argument check calls it.
 short_usage() {
+    local line=""
+    case "${cur_cmd:-}" in
+        "" | help | overview) ;;
+        *) line=$(help_text "$cur_cmd" 2>/dev/null | sed -n "/^SYNOPSIS\$/{n;s/^ *//;p;q;}") || line="" ;;
+    esac
     {
-        echo "usage: codeo <command> [args]"
+        echo "usage: ${line:-codeo <command> [args]}"
         echo "Try 'codeo --help' for more information."
         [[ -z "${1:-}" ]] || echo "codeo: $1"
     } >&2
     exit 2
-}
-
-# usage [<message>]: every argument check calls this; it is the short usage.
-usage() {
-    short_usage "$@"
 }
 
 # wants_help <args...>: succeed when -h or --help appears before any --.
@@ -56,7 +57,7 @@ strip_dashdash() {
             seen=1
             continue
         fi
-        [[ -z "$seen" || "$a" != -* ]] || usage
+        [[ -z "$seen" || "$a" != -* ]] || short_usage
         ARGS+=("$a")
     done
 }
@@ -97,34 +98,8 @@ abs_path_env() {
 
 # cmd_version: print "codeo <version>" on stdout.
 cmd_version() {
-    [[ $# -eq 0 ]] || usage
+    [[ $# -eq 0 ]] || short_usage
     echo "codeo $CODEO_VERSION"
-}
-
-# placeholder_help <command> <summary> <synopsis>: the NAME, synopsis and headings, until the command has its page.
-placeholder_help() {
-    cat <<HELP
-NAME
-  codeo $1 - $2
-
-SYNOPSIS
-  codeo $3
-
-DESCRIPTION
-  $2.
-
-OPTIONS
-  -h, --help  print this help and exit
-
-EXIT STATUS
-  0 on success, 2 on a usage error, 1 otherwise.
-
-ENVIRONMENT
-  none
-
-EXAMPLES
-  codeo $1 --help
-HELP
 }
 
 # help_text <name>: print the help of overview or a command on stdout; fail for any other name.
@@ -208,16 +183,354 @@ EXAMPLES
   codeo help rm
 HELP
             ;;
-        home) placeholder_help home "start the home dev container" "home [--rebuild]" ;;
-        issue) placeholder_help issue "start work on issue N" "issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]" ;;
-        shell) placeholder_help shell "open a shell in the home or issue environment" "shell home|<N> [--container|--sandbox]" ;;
-        open) placeholder_help open "open the issue's sandbox in VS Code" "open <N> [--container|--sandbox]" ;;
-        list) placeholder_help list "list issue containers and sandboxes" "list" ;;
-        rm) placeholder_help rm "remove the issue's container or sandbox" "rm <N> [--force] [--container|--sandbox]" ;;
-        go) placeholder_help go "start the issue and open its container" "go <N> [--container|--sandbox] [--yes]" ;;
-        done) placeholder_help done "prove the issue finished and remove its container or sandbox" "done <N> [--container|--sandbox]" ;;
-        default) placeholder_help default "show or set the default kind for issue" "default [container|sandbox]" ;;
-        update) placeholder_help update "update codeo and its scripts" "update" ;;
+        home)
+            cat <<'HELP'
+NAME
+  codeo home - start the home dev container
+
+SYNOPSIS
+  codeo home [--rebuild]
+
+DESCRIPTION
+  Start the home dev container from the scripts in $CODEO_HOME (default ~/@CODENAME@), downloading any
+  that are missing. It is the container codeo shell home opens a shell in.
+
+OPTIONS
+  --rebuild   rebuild the container image instead of reusing it
+  -h, --help  print this help and exit
+  --          end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  success
+  1  a refusal or a failed download or lookup, as one codeo: line
+  2  usage error
+  otherwise the status of the script that ran
+
+ENVIRONMENT
+  CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_RAW_URL   the base URL the scripts are downloaded from
+  CODEO_REPO_URL  the repository codeo clones and records removals against
+  CODEO_TRACK     the tracker script codeo rm marks removals with
+  CODEO_CONTEXT   the build context of the dev container image
+
+EXAMPLES
+  codeo home
+  codeo home --rebuild
+HELP
+            ;;
+        issue)
+            cat <<'HELP'
+NAME
+  codeo issue - start work on issue N
+
+SYNOPSIS
+  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]
+
+DESCRIPTION
+  Start a dev container (@CODENAME@-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
+  codeo looks the branch up on origin. Without --container or --sandbox it uses the kind saved by
+  codeo default, container until one is saved.
+
+OPTIONS
+  <branch>      the branch to work on, when it cannot be found from the issue number
+  --rebuild     rebuild the container image; a container only
+  --container   start a dev container
+  --sandbox     start an sbx sandbox
+  --yes         answer yes to the script's question, so nothing waits for input
+  -h, --help    print this help and exit
+  --            end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  success
+  1  a refusal or a failed download or lookup, as one codeo: line
+  2  usage error
+  otherwise the status of the script that ran
+
+ENVIRONMENT
+  CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_RAW_URL    the base URL the scripts are downloaded from
+  CODEO_REPO_URL   the repository codeo clones and records removals against
+  CODEO_TRACK      the tracker script codeo rm marks removals with
+  CODEO_CONTEXT    the build context of the dev container image
+  CODEO_SBX        the sbx program to run
+  CODEO_SBX_IMAGE  the image a sandbox starts from
+
+EXAMPLES
+  codeo issue 42
+  codeo issue 42 my-branch --sandbox
+  codeo issue 42 --container --rebuild
+HELP
+            ;;
+        shell)
+            cat <<'HELP'
+NAME
+  codeo shell - open a shell in the home or issue environment
+
+SYNOPSIS
+  codeo shell home|<N> [--container|--sandbox]
+
+DESCRIPTION
+  Open a shell in the home dev container (home) or in the container or sandbox of issue N. When
+  both kinds exist for N, say which with --container or --sandbox.
+
+OPTIONS
+  --container  the issue's container
+  --sandbox    the issue's sandbox
+  -h, --help   print this help and exit
+  --           end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  success
+  1  a refusal or a failed download or lookup, as one codeo: line
+  2  usage error
+  otherwise the status of the script that ran
+
+ENVIRONMENT
+  CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_RAW_URL   the base URL the scripts are downloaded from
+  CODEO_REPO_URL  the repository codeo clones and records removals against
+  CODEO_TRACK     the tracker script codeo rm marks removals with
+  CODEO_CONTEXT   the build context of the dev container image
+
+EXAMPLES
+  codeo shell home
+  codeo shell 42
+  codeo shell 42 --sandbox
+HELP
+            ;;
+        open)
+            cat <<'HELP'
+NAME
+  codeo open - open the issue's sandbox in VS Code
+
+SYNOPSIS
+  codeo open <N> [--container|--sandbox]
+
+DESCRIPTION
+  Open the sbx sandbox of issue N in VS Code. It works on sandboxes only. The VS Code program is
+  CODEO_CODE when set; codeo-sandbox.sh reads it.
+
+OPTIONS
+  --container  look for the issue's container; open then refuses, as a container has no sandbox
+  --sandbox    the issue's sandbox
+  -h, --help   print this help and exit
+  --           end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  success
+  1  the issue has no sandbox, or it is a container
+  2  usage error
+
+ENVIRONMENT
+  CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_RAW_URL    the base URL the scripts are downloaded from
+  CODEO_SBX        the sbx program to run
+  CODEO_SBX_IMAGE  the image a sandbox starts from
+
+EXAMPLES
+  codeo open 42
+  codeo open 42 --sandbox
+HELP
+            ;;
+        list)
+            cat <<'HELP'
+NAME
+  codeo list - list issue containers and sandboxes
+
+SYNOPSIS
+  codeo list
+
+DESCRIPTION
+  Print one row per issue container or sandbox, "#<N>  <kind>  <state>  <branch>", containers
+  first, each kind by number. It needs neither the scripts nor a download. A program that fails
+  to list is reported on stderr and what the other shows is still printed.
+
+OPTIONS
+  -h, --help  print this help and exit
+  --          end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  success
+  1  docker or sbx could not list, or neither is installed
+  2  usage error
+
+ENVIRONMENT
+  CODEO_SBX  the sbx program to run
+
+EXAMPLES
+  codeo list
+HELP
+            ;;
+        rm)
+            cat <<'HELP'
+NAME
+  codeo rm - remove the issue's container or sandbox
+
+SYNOPSIS
+  codeo rm <N> [--force] [--container|--sandbox]
+
+DESCRIPTION
+  Remove the container or sandbox of issue N and record the removal on the issue. A container is
+  checked for unsaved work first and kept when it holds some.
+
+OPTIONS
+  --force      remove even when it holds unsaved work, or when the check cannot run
+  --container  the issue's container
+  --sandbox    the issue's sandbox
+  -h, --help   print this help and exit
+  --           end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0    removed, or nothing to remove
+  1    a refusal: unsaved work, or nothing found
+  2    usage error
+  130  interrupted by SIGINT
+  143  interrupted by SIGTERM
+  otherwise the status of codeo-sandbox.sh end
+
+ENVIRONMENT
+  CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_SBX       the sbx program to run
+  CODEO_TRACK     the tracker script codeo rm marks removals with
+  CODEO_REPO_URL  the repository codeo clones and records removals against
+
+EXAMPLES
+  codeo rm 42
+  codeo rm 42 --force --sandbox
+HELP
+            ;;
+        go)
+            cat <<'HELP'
+NAME
+  codeo go - start the issue and open its container
+
+SYNOPSIS
+  codeo go <N> [--container|--sandbox] [--yes]
+
+DESCRIPTION
+  From the @CODENAME@-home clone, take issue N through its steps: keychain, home, branch, board, init,
+  verify, container. Each failure is one line, codeo: go: <step>: <reason>, and the later steps
+  do not run. It ends by printing the kind and name (container: @CODENAME@-<N>) and the branch.
+
+OPTIONS
+  --container  start a dev container
+  --sandbox    start an sbx sandbox
+  --yes        answer yes to the script's question, so nothing waits for input
+  -h, --help   print this help and exit
+  --           end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  success
+  1  a failed step, named as codeo: go: <step>: <reason>
+  2  usage error
+
+ENVIRONMENT
+  CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
+  CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_REPO_URL    the repository codeo clones and records removals against
+
+EXAMPLES
+  codeo go 42
+  codeo go 42 --sandbox --yes
+HELP
+            ;;
+        done)
+            cat <<'HELP'
+NAME
+  codeo done - prove the issue finished and remove its container or sandbox
+
+SYNOPSIS
+  codeo done <N> [--container|--sandbox]
+
+DESCRIPTION
+  From the @CODENAME@-home clone, prove issue N is finished (issue closed, pull request merged, branch
+  gone from origin) and only then remove its container or sandbox, as codeo rm does without
+  --force. A failed proof names the first check that failed and removes nothing.
+
+OPTIONS
+  --container  the issue's container
+  --sandbox    the issue's sandbox
+  -h, --help   print this help and exit
+  --           end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  success
+  1  a proof failed or the removal was refused
+  2  usage error
+  otherwise the status codeo rm gives
+
+ENVIRONMENT
+  CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
+  CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_REPO_URL    the repository codeo clones and records removals against
+  CODEO_SBX         the sbx program to run
+
+EXAMPLES
+  codeo done 42
+  codeo done 42 --container
+HELP
+            ;;
+        default)
+            cat <<'HELP'
+NAME
+  codeo default - show or set the default kind for issue
+
+SYNOPSIS
+  codeo default [container|sandbox]
+
+DESCRIPTION
+  With no argument, print the saved default kind, container until one is saved. With one, save it
+  in $CODEO_HOME/default; codeo issue and codeo go start that kind unless told otherwise.
+
+OPTIONS
+  container   save container as the default kind
+  sandbox     save sandbox as the default kind
+  -h, --help  print this help and exit
+  --          end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  success
+  2  usage error
+
+ENVIRONMENT
+  CODEO_HOME  the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+
+EXAMPLES
+  codeo default
+  codeo default sandbox
+HELP
+            ;;
+        update)
+            cat <<'HELP'
+NAME
+  codeo update - update codeo and its scripts
+
+SYNOPSIS
+  codeo update
+
+DESCRIPTION
+  Download codeo and its four scripts, check each is a non-empty script, and only then move them
+  into place, codeo last. A failed download or check changes nothing installed.
+
+OPTIONS
+  -h, --help  print this help and exit
+  --          end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0    success
+  1    a failed download or install; nothing changed, and the message names the state
+  2    usage error
+  130  interrupted by SIGINT
+  143  interrupted by SIGTERM
+
+ENVIRONMENT
+  CODEO_HOME     the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_RAW_URL  the base URL the scripts are downloaded from
+
+EXAMPLES
+  codeo update
+HELP
+            ;;
         *) return 1 ;;
     esac
 }
@@ -225,7 +538,7 @@ HELP
 # cmd_help [<command>]: print the overview, or the help of one command, on stdout. The overview is
 # followed by the PATH line when ~/.local/bin is not on PATH.
 cmd_help() {
-    [[ $# -le 1 ]] || usage
+    [[ $# -le 1 ]] || short_usage
     if [[ $# -eq 0 ]]; then
         help_text overview
         case ":$PATH:" in
@@ -234,9 +547,9 @@ cmd_help() {
         esac
         return 0
     fi
-    [[ "$1" != overview ]] || usage
+    [[ "$1" != overview ]] || short_usage
     [[ "$1" != -h && "$1" != --help ]] || set -- help
-    help_text "$1" || usage
+    help_text "$1" || short_usage
 }
 
 # raw_base: print the base URL the scripts are downloaded from.
@@ -350,10 +663,10 @@ run_script() {
 
 # cmd_home [--rebuild]: start the home dev container; at most one argument.
 cmd_home() {
-    [[ $# -le 1 ]] || usage
+    [[ $# -le 1 ]] || short_usage
     local a
     for a in "$@"; do
-        [[ "$a" == --rebuild ]] || usage
+        [[ "$a" == --rebuild ]] || short_usage
     done
     ensure_home
     run_script codeo-container.sh home "$@"
@@ -458,25 +771,25 @@ detect_kind() {
 kind_flag=""
 parse_kind_flag() {
     local k=${1#--}
-    [[ -z "$kind_flag" || "$kind_flag" == "$k" ]] || usage
+    [[ -z "$kind_flag" || "$kind_flag" == "$k" ]] || short_usage
     kind_flag=$k
 }
 
 # cmd_issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]: start work on issue N; --yes is passed
 # on to the script as its last argument.
 cmd_issue() {
-    [[ $# -ge 1 ]] || usage
+    [[ $# -ge 1 ]] || short_usage
     local n=$1 branch="" rebuild="" yes="" a kind
     shift
-    valid_number "$n" || usage
+    valid_number "$n" || short_usage
     for a in "$@"; do
         case "$a" in
             --rebuild) rebuild=--rebuild ;;
             --yes) yes=--yes ;;
             --container | --sandbox) parse_kind_flag "$a" ;;
             *)
-                [[ -z "$branch" ]] || usage
-                valid_branch "$a" || usage
+                [[ -z "$branch" ]] || short_usage
+                valid_branch "$a" || short_usage
                 branch=$a
                 ;;
         esac
@@ -486,7 +799,7 @@ cmd_issue() {
         home_dir >/dev/null # saved_default reads the home directory: a refused one ends the command here, once
         kind=$(saved_default)
     fi
-    [[ "$kind" == container || -z "$rebuild" ]] || usage "--rebuild applies only to a container, and the kind here is a sandbox"
+    [[ "$kind" == container || -z "$rebuild" ]] || short_usage "--rebuild applies only to a container, and the kind here is a sandbox"
     ensure_home
     if [[ -z "$branch" ]]; then
         branch=$(find_branch "$n")
@@ -505,23 +818,23 @@ parse_target() {
         case "$a" in
             --container | --sandbox) parse_kind_flag "$a" ;;
             *)
-                [[ -z "$target" ]] || usage
+                [[ -z "$target" ]] || short_usage
                 target=$a
                 ;;
         esac
     done
-    [[ -n "$target" ]] || usage
+    [[ -n "$target" ]] || short_usage
 }
 
 # cmd_shell home|<N> [--container|--sandbox]: open a shell in the home or issue environment.
 cmd_shell() {
     parse_target "$@"
     if [[ "$target" == home ]]; then
-        [[ -z "$kind_flag" ]] || usage
+        [[ -z "$kind_flag" ]] || short_usage
         ensure_home
         run_script codeo-container.sh shell home
     fi
-    valid_number "$target" || usage
+    valid_number "$target" || short_usage
     ensure_home
     local kind
     kind=$(detect_kind "$target" "$kind_flag")
@@ -531,7 +844,7 @@ cmd_shell() {
 # cmd_open <N> [--container|--sandbox]: open the issue's sandbox in VS Code.
 cmd_open() {
     parse_target "$@"
-    valid_number "$target" || usage
+    valid_number "$target" || short_usage
     local kind
     kind=$(detect_kind "$target" "$kind_flag")
     [[ "$kind" == sandbox ]] || die "@CODENAME@-$target is a container; open works on sandboxes only"
@@ -553,7 +866,7 @@ print_sorted() {
 # started or exec'd into a stopped environment: a container that is not running has branch "-", and
 # its state is paused or restarting when docker says so, else stopped.
 cmd_list() {
-    [[ $# -eq 0 ]] || usage
+    [[ $# -eq 0 ]] || short_usage
     home_dir >/dev/null # a refused home directory ends the command before anything is listed
     local listing name state branch dir agent status n rows shown=0 failed=0 sbx
     command -v docker >/dev/null 2>&1 || sbx_prog >/dev/null ||
@@ -615,12 +928,12 @@ cmd_default() {
     case $# in
         0) saved_default ;;
         1)
-            [[ "$1" == container || "$1" == sandbox ]] || usage
+            [[ "$1" == container || "$1" == sandbox ]] || short_usage
             d=$(home_dir)
             mkdir -p "$d" 2>/dev/null || die "could not create $d"
             printf '%s\n' "$1" >"$d/default"
             ;;
-        *) usage ;;
+        *) short_usage ;;
     esac
 }
 
@@ -741,14 +1054,14 @@ cmd_rm() {
         case "$a" in
             --force) force=1 ;;
             --container | --sandbox) parse_kind_flag "$a" ;;
-            -*) usage ;;
+            -*) short_usage ;;
             *)
-                [[ -z "$n" ]] || usage
+                [[ -z "$n" ]] || short_usage
                 n=$a
                 ;;
         esac
     done
-    [[ -n "$n" ]] && valid_number "$n" || usage
+    [[ -n "$n" ]] && valid_number "$n" || short_usage
     kind=$(detect_kind "$n" "$kind_flag")
     if [[ "$kind" == sandbox ]]; then
         ensure_home
@@ -905,7 +1218,7 @@ upd_cleanup() {
 # never truncated. Any failure removes what was made and changes nothing installed. Needs no script
 # to be present beforehand.
 cmd_update() {
-    [[ $# -eq 0 ]] || usage
+    [[ $# -eq 0 ]] || short_usage
     local dir base self self_dir f name new_ver
     dir=$(home_dir)
     base=$(raw_base)
@@ -1022,11 +1335,11 @@ cmd_go() {
         case "$arg" in
             --container | --sandbox) parse_kind_flag "$arg" ;;
             --yes) yes=--yes ;;
-            -*) usage ;;
-            *) [[ -z "$n" ]] || usage; n=$arg ;;
+            -*) short_usage ;;
+            *) [[ -z "$n" ]] || short_usage; n=$arg ;;
         esac
     done
-    [[ -n "$n" ]] && valid_number "$n" || usage
+    [[ -n "$n" ]] && valid_number "$n" || short_usage
     keychain_check
     errf=$(mktemp) || go_fail home "could not create a temporary file"
     clone=$(home_clone 2>"$errf") || {
@@ -1137,14 +1450,14 @@ cmd_done() {
                 parse_kind_flag "$arg"
                 rm_args+=("$arg")
                 ;;
-            -*) usage ;;
+            -*) short_usage ;;
             *)
-                [[ -z "$n" ]] || usage
+                [[ -z "$n" ]] || short_usage
                 n=$arg
                 ;;
         esac
     done
-    [[ -n "$n" ]] && valid_number "$n" || usage
+    [[ -n "$n" ]] && valid_number "$n" || short_usage
     keychain_check
     clone=$(home_clone)
     root=$(plugin_root "$clone")
@@ -1171,7 +1484,7 @@ main() {
     abs_path_env CODEO_CONTEXT always
     abs_path_env CODEO_SBX_IMAGE always
     abs_path_env CODEO_SBX slash
-    [[ $# -gt 0 ]] || usage
+    [[ $# -gt 0 ]] || short_usage
     local cmd=$1
     shift
     cur_cmd=$cmd
@@ -1179,8 +1492,8 @@ main() {
         help | -h | --help | --version | -v) ;;
         *)
             if wants_help "$@"; then
-                [[ "$cmd" != overview ]] || usage
-                help_text "$cmd" || usage
+                [[ "$cmd" != overview ]] || short_usage
+                help_text "$cmd" || short_usage
                 return 0
             fi
             strip_dashdash "$@"
@@ -1199,11 +1512,11 @@ main() {
         update) cmd_update ${ARGS[@]+"${ARGS[@]}"} ;;
         help) cmd_help "$@" ;;
         -h | --help)
-            [[ $# -eq 0 ]] || usage
+            [[ $# -eq 0 ]] || short_usage
             cmd_help
             ;;
         --version|-v) cmd_version "$@" ;;
-        *) usage ;;
+        *) short_usage ;;
     esac
 }
 

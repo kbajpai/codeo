@@ -43,6 +43,7 @@ case_overview_has_the_path_hint_only_when_off_path() {
     h_status=0
     env -i HOME="$h_dir/home" PATH="$h_dir/home/.local/bin:$h_dir/bin:/usr/bin:/bin" CODEO_HOME="$h_dir/codeo" \
         bash "$script" help >"$h_dir/out" 2>"$h_dir/err" || h_status=$?
+    [[ "$h_status" -eq 0 ]] || fail "on PATH: status $h_status, want 0"
     ! grep -qF 'export PATH=' "$h_dir/out" || fail "on PATH: the export line is printed"
 }
 
@@ -109,10 +110,134 @@ case_every_variable_is_documented() {
 }
 
 case_every_command_has_a_page_of_help() {
-    local got want
+    local got want c
     got=$(grep -E '^ +[a-z|-]+\) cmd_' "$script" | grep -oE 'cmd_[a-z]+' | sed 's/^cmd_//' | sort -u | tr '\n' ' ')
     want=$(printf '%s\n' $commands version | sort | tr '\n' ' ')
     [[ "$got" == "$want" ]] || fail "main dispatches: $got; want: $want"
+    h_setup
+    for c in $got; do
+        [[ "$c" != version ]] || continue # version is the --version flag, not a command word
+        h_run "$script" "$c" --help
+        [[ "$h_status" -eq 0 ]] || fail "$c --help: status $h_status, want 0"
+    done
+}
+
+# page_section <text> <heading>: print the non-blank lines of one section of a help page, indent kept.
+page_section() {
+    awk -v h="$2" '$0 == h { on = 1; next } /^[A-Z][A-Z ]*$/ { on = 0 } on && NF' <<<"$1"
+}
+
+tencommands="home issue shell open list rm go done default update"
+
+case_every_command_three_ways() {
+    h_setup
+    local c f first n
+    for c in $tencommands help; do
+        first=""
+        for f in "$c --help" "$c -h" "help $c"; do
+            # shellcheck disable=SC2086
+            h_run "$script" $f
+            [[ "$h_status" -eq 0 ]] || fail "$f: status $h_status, want 0"
+            [[ -z "$h_err" ]] || fail "$f: stderr '$h_err', want empty"
+            [[ ! -s "$h_dir/calls" ]] || fail "$f: made calls: $(cat "$h_dir/calls")"
+            if [[ -z "$first" ]]; then first=$h_out; else [[ "$h_out" == "$first" ]] || fail "$f: stdout differs from '$c --help'"; fi
+        done
+        [[ "$(h_headings "$first")" == "$seven" ]] || fail "$c: headings are: $(h_headings "$first" | tr '\n' '|')"
+        n=$(page_section "$first" NAME)
+        [[ "$n" == "  codeo $c - "* ]] || fail "$c: NAME line is '$n'"
+        ! grep -qF 'export PATH=' <<<"$first" || fail "$c: has the PATH hint"
+    done
+}
+
+case_help_anywhere_wins_over_validation() {
+    h_setup
+    local a c
+    for a in "issue 5 --help" "issue abc --help" "rm 5 6 --help" "home --bogus -h" "go x --help"; do
+        c=${a%% *}
+        # shellcheck disable=SC2086
+        h_run "$script" $a
+        [[ "$h_status" -eq 0 ]] || fail "$a: status $h_status, want 0"
+        [[ ! -s "$h_dir/calls" ]] || fail "$a: made calls"
+        [[ "$(page_section "$h_out" NAME)" == "  codeo $c - "* ]] || fail "$a: not the $c page"
+    done
+}
+
+case_synopsis_matches_the_usage_error() {
+    h_setup
+    local a c want
+    for a in "issue abc" "rm 5 6" "go x" "done" "shell"; do
+        c=${a%% *}
+        h_run "$script" "$c" --help
+        want="usage: $(page_section "$h_out" SYNOPSIS | sed 's/^ *//')"
+        # shellcheck disable=SC2086
+        h_run "$script" $a
+        [[ "$h_status" -eq 2 ]] || fail "$a: status $h_status, want 2"
+        [[ -z "$h_out" ]] || fail "$a: stdout '$h_out'"
+        [[ "$(sed -n 1p <<<"$h_err")" == "$want" ]] || fail "$a: first stderr line is '$(sed -n 1p <<<"$h_err")', want '$want'"
+        [[ "$(sed -n 2p <<<"$h_err")" == "Try 'codeo --help' for more information." ]] || fail "$a: second line is '$(sed -n 2p <<<"$h_err")'"
+    done
+}
+
+case_messaged_usage_keeps_its_message_last() {
+    h_setup
+    mkdir -p "$h_dir/.git"
+    h_run "$script" issue 5 --sandbox --rebuild
+    [[ "$h_status" -eq 2 ]] || fail "status $h_status, want 2"
+    [[ "$(tail -n1 <<<"$h_err")" == 'codeo: --rebuild applies only to a container, and the kind here is a sandbox' ]] ||
+        fail "last stderr line is: $(tail -n1 <<<"$h_err")"
+}
+
+case_exit_status_names_0_and_2() {
+    h_setup
+    local c s
+    for c in $tencommands; do
+        h_run "$script" "$c" --help
+        s=$(page_section "$h_out" "EXIT STATUS")
+        grep -q '^  0' <<<"$s" || fail "$c: EXIT STATUS has no line for 0"
+        grep -q '^  2' <<<"$s" || fail "$c: EXIT STATUS has no line for 2"
+    done
+}
+
+case_examples_are_accepted() {
+    h_setup
+    local c line ex
+    for c in $tencommands; do
+        h_run "$script" "$c" --help
+        ex=$(page_section "$h_out" EXAMPLES)
+        [[ -n "$ex" ]] || fail "$c: no EXAMPLES"
+        while read -r line; do
+            [[ "$line" == "codeo "* ]] || fail "$c: example '$line' does not start with codeo"
+            # shellcheck disable=SC2086
+            h_run "$script" ${line#codeo }
+            [[ "$h_status" -ne 2 ]] || fail "$c: example '$line' is a usage error: $h_err"
+        done <<<"$ex"
+    done
+}
+
+case_every_variable_is_in_some_page() {
+    h_setup
+    local c want v env_section
+    for c in $tencommands; do
+        case "$c" in
+            home | shell) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT" ;;
+            issue) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE" ;;
+            open) want="CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_SBX_IMAGE" ;;
+            list) want="CODEO_SBX" ;;
+            rm) want="CODEO_HOME CODEO_SBX CODEO_TRACK CODEO_REPO_URL" ;;
+            go) want="CODEO_HOME_CLONE CODEO_HOME CODEO_REPO_URL" ;;
+            done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_REPO_URL CODEO_SBX" ;;
+            default) want="CODEO_HOME" ;;
+            update) want="CODEO_HOME CODEO_RAW_URL" ;;
+        esac
+        h_run "$script" "$c" --help
+        env_section=$(page_section "$h_out" ENVIRONMENT)
+        for v in $want; do
+            grep -qw "$v" <<<"$env_section" || fail "$c: ENVIRONMENT lacks $v"
+        done
+        if [[ "$c" == open ]]; then
+            grep -qw CODEO_CODE <<<"$h_out" || fail "open: the page does not name CODEO_CODE"
+        fi
+    done
 }
 
 cases=(
@@ -124,6 +249,13 @@ cases=(
     case_usage_is_short
     case_every_variable_is_documented
     case_every_command_has_a_page_of_help
+    case_every_command_three_ways
+    case_help_anywhere_wins_over_validation
+    case_synopsis_matches_the_usage_error
+    case_messaged_usage_keeps_its_message_last
+    case_exit_status_names_0_and_2
+    case_examples_are_accepted
+    case_every_variable_is_in_some_page
 )
 for case_name in "${cases[@]}"; do
     "$case_name"
