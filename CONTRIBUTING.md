@@ -22,6 +22,10 @@ If the `/codeo:*` commands are not listed after the hook ran, start a new sessio
 bash tests/run.sh [pattern]   # runs tests/*.test.sh whose name contains the pattern
 ```
 
+Tests run under `set -euo pipefail`, so a producer piped into `grep -q` dies of SIGPIPE when the match comes early, and the pipeline fails on a loaded machine. A test writes `grep -q X <(producer)` or `grep -q X <<<"$v"`, and `tests/pipefail-safe.test.sh` fails any test that ends a pipeline in `grep -q`.
+
+`tests/sandbox.test.sh` sets its own `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` and `XDG_CONFIG_HOME`, so the machine's git configuration cannot change a result. A test that runs real `git` against a scratch repository sets the same three.
+
 ## Changelog entries
 
 An issue's entry is the file `changelog.d/<issue>.md`: optional header lines `Config schema:`, `Shared state:` and `Safe to bump mid-workflow:` before the first blank line, then the bullets. `CHANGELOG.md` is edited only by `tools/changelog.sh assemble`, which folds the fragments into a release section at release time. A test that looks for an entry reads `bash tools/changelog.sh cat`.
