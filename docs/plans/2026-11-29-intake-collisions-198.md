@@ -134,3 +134,67 @@ flowchart LR
 | Two drafts with one slug do not overwrite each other | 1, `two_drafts_with_one_slug_do_not_overwrite` |
 | Archiving into an existing `done/<N>` fails clearly | 4, `archive_refuses_when_done_n_exists` |
 | Tests cover each case | Tasks 1-6 |
+
+---
+
+## Round 2 — send-back from `qc.md` round 1 (F1, F2, F3, F4, F5, F6, F7)
+
+Decisions (`.codeo/198/plan.md` Q8-Q11, all the recommended option):
+
+- **Open run (Q8).** A run file is open while it holds a `### Q` heading and its `## Outcome` is empty or still starts `_Pending`. Answers filled in do not close it; step 6 writing the outcome does. A run with no `### Q` (a cleanup run, or a triage run that found nothing) is never open.
+- **Any day (Q9).** `run-file` resumes the caller's newest open run whatever its date (date, then counter). The next free name for a new run is counted over today's files only.
+- **Login (Q10).** `me()` refuses a login that is not `^[A-Za-z0-9-]+$`, before any name is built.
+- **Small findings (Q11).** F3 (counter read in base 10) and F6 (stale wording) are fixed; F5 (an old draft whose slug holds a dot) is documented as a limit.
+- **Footprint (F7).** `README.md` and `tests/cleanup.test.sh` join `files:`.
+
+Global Constraints for this round: the names, the ledger rule, the archive rule and the lease set above are unchanged. `run-file`'s output format (`resume<TAB><path>` / `new<TAB><path>`) is unchanged, so the skills' calls stay as they are; only what makes a run "open" and which days count change. Documentation moved: `docs/dossier.md` (Intake), `docs/skills.md` (triage and cleanup entries), `skills/triage/SKILL.md`, `skills/cleanup/SKILL.md`, `changelog.d/198.md` where a bullet says "open run". `docs/handoff.md` moves no page. No shared environment is configured: no task needs one.
+
+```mermaid
+flowchart TD
+    A[run-file triage] --> B[caller's run files, any day]
+    B --> C{has a ### Q and Outcome empty or _Pending?}
+    C -- yes --> D[resume the newest by date, then counter]
+    C -- no --> E[new: next counter over today's files only]
+```
+
+### Task 10: `run-file` resumes an unfinished run, from any day
+
+**Files:** `scripts/intake.sh`, `tests/intake.test.sh`
+
+- [ ] Fix the fixtures first. `done_run` (a `### Q` answered, no `## Outcome`) now reads as open, so give it `## Outcome` and a result line (`Filed #4.`). `open_run` stays: an empty answer and no outcome.
+- [ ] Failing cases beside `run_file_resumes_only_the_callers_open_run`: `run_file_resumes_an_answered_unfinished_run` (every `**Answer:**` filled, `## Outcome` `_Pending — written at the hand-off._`: `resume`, QC F1); `run_file_does_not_resume_a_finished_run` (the same file with a written outcome: `new`); `run_file_does_not_resume_a_run_with_no_questions` (a `## Log` only run, and a cleanup run file: `new`); `run_file_resumes_an_earlier_days_open_run` (`2026-11-28.alice.md` open, today 2026-11-29: `resume …2026-11-28.alice.md`, QC F2); `run_file_resumes_the_newest_open_run` (an open `2026-11-28.alice.md` and an open `2026-11-29.alice.md`: today's; an open run of yesterday and a finished one of today: yesterday's); `run_file_names_a_new_run_from_todays_files_only` (finished `2026-11-28.alice.2.md` and no file today: `new …2026-11-29.alice.md`); `run_file_reads_a_zero_padded_counter_in_base_10` (`<today>.alice.08.md` finished: `new …alice.9.md`, no octal error, QC F3). Existing cases stay and must still pass.
+- [ ] Run `bash tests/run.sh intake` — expected: the new cases FAIL (answered run prints `new`; yesterday's run ignored; `.08` aborts).
+- [ ] Implement in `scripts/intake.sh`: rewrite `run_is_open` to read the whole file on stdin and exit 0 only when it has a line `### Q…` and the `## Outcome` section (the lines up to the next `## ` heading or the end) has no non-blank line, or its first non-blank line starts `_Pending`. In `run_file`, collect the caller's run files of every date (`is_run_file_of "$name" "$who"` with no date), pick the open one with the greatest `<date>` then counter, and count the next free counter over today's names only; read every counter with `10#`. Update the header comment ("today" only for the counter) and the comment above `run_is_open`.
+- [ ] **Proof:** `bash tests/run.sh intake` → `all cases passed`.
+
+### Task 11: `me()` refuses a login that cannot name a file
+
+**Files:** `scripts/intake.sh`, `tests/intake.test.sh`
+
+- [ ] Failing cases: `me_refuses_a_login_with_a_dot` (a hosted web session with `CLAUDE_CODE_REMOTE=true`, `GH_STUB_USER=FAIL` and `CODEO_GITHUB_LOGIN=Bob.Smith`: `run-file triage` and `draft-dir fix-it` each exit 1 with one `codeo:` line naming the login and `CODEO_GITHUB_LOGIN`); `me_refuses_a_login_with_a_slash`; `me_accepts_a_hyphenated_login` (`Bob-Smith` named in the output). QC F4.
+- [ ] Run `bash tests/run.sh intake` — expected: the dot and slash cases FAIL.
+- [ ] Implement in `me()`: after `codeo_whoami`, `[[ $login =~ ^[A-Za-z0-9-]+$ ]]` or `die` with `intake: "<login>" cannot name a file: a login holds letters, digits and hyphens (set CODEO_GITHUB_LOGIN to your GitHub login)`. The comment above `guard_draft` already says logins hold no dot; keep it true.
+- [ ] **Proof:** `bash tests/run.sh intake` → `all cases passed`.
+
+### Task 12: the skills and pages say what `run-file` does
+
+**Files:** `skills/triage/SKILL.md`, `skills/cleanup/SKILL.md`, `docs/dossier.md`, `docs/skills.md`, `changelog.d/198.md`, `tests/triage-skill.test.sh`, `tests/cleanup-skill.test.sh`
+
+- [ ] Add guards (single-line needles, proven to hit the old text first, as in Task 5): triage step 0 says a run is open while it has a question and no written `## Outcome` and that an answered run resumes, from any day; triage lines 84 and 199 say `new-<slug>.<login>/`; cleanup step 0 says cleanup has no open run (`run-file cleanup` prints `new`) and drops "on `resume` step 3 appends"; `docs/skills.md`'s cleanup entry no longer says `resumes the caller's own open run`.
+- [ ] Run `bash tests/run.sh triage-skill` and `bash tests/run.sh cleanup-skill` — expected: the new guards FAIL.
+- [ ] Edit `skills/triage/SKILL.md` step 0 (the open-run definition, any day), lines 84 and 199 (`new-<slug>.<login>/`), and the run-file bullet. Edit `skills/cleanup/SKILL.md` step 0 and step 3 (every run is `new`; the record goes to the printed path). Edit `docs/dossier.md` Intake: `run-file` resumes the caller's newest open triage run, from any day (open: a question and no written outcome), and a cleanup run is always new; drop "still" from the old-draft sentence; the `archive.sh` refusal "names the path in the way" (the existing destination, or the untracked source); a draft whose slug holds a dot reads as owned by the text after its first dot, so `commit` refuses it for anyone else and the engineer renames it by hand (QC F5, a limit). Edit `docs/skills.md` (cleanup entry; triage entry says an unfinished run resumes). Edit `changelog.d/198.md`'s triage bullet to "resumes the caller's own unfinished run, from any day".
+- [ ] **Proof:** `bash tests/run.sh triage-skill`, `bash tests/run.sh cleanup-skill`, `bash tests/run.sh skills-doc`, `bash tests/run.sh readme`, `bash tests/run.sh changelog` and `bash tests/run.sh inventory` → `all cases passed`. (Needs `skill:triage` and `skill:cleanup`.)
+
+### Task 13: the whole suite
+
+- [ ] **Proof:** `bash tests/run.sh` → every file `all cases passed`, exit 0. Then `bash scripts/dossier-check.sh .codeo/198` reports nothing new from this plan's files.
+
+| Finding | Task |
+|---|---|
+| F1 an answered run starts a second run | 10 |
+| F2 only today's run resumes | 10 |
+| F3 octal counter | 10 |
+| F4 login with a dot or slash | 11 |
+| F5 dotted legacy draft slug | 12 (documented) |
+| F6 stale wording | 12 |
+| F7 footprint | the `### Footprint` below, both files added |
