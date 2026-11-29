@@ -1,4 +1,4 @@
-# Issue draft — CI actions target the deprecated Node.js 20 runtime
+# Issue #246 — issue
 
 ## Problem statement
 
@@ -25,7 +25,7 @@ The merge on #245 was blocked by the `tests` check still running, not by this wa
 
 ## Outcome
 
-_Pending — written at the review gate._
+Approved by the engineer and filed as #246 with labels enhancement and priority: low.
 
 ## Log
 
