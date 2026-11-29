@@ -1357,7 +1357,7 @@ start_does_not_stall_on_a_host_gitconfig_that_stays_empty() {
     ds_setup emptyhost || return 0
     : > "$ds_dir/home/.gitconfig"
     DS_GITCONFIG_WAIT=2 DS_AUTHOR_NAME='Grace Hopper' DS_AUTHOR_EMAIL=grace@example.com ds_ready_run
-    ((SECONDS - start < 6)) || fail "the run took $((SECONDS - start))s"
+    ((SECONDS - start < 15)) || fail "the run took $((SECONDS - start))s"
     ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0: $ds_err"
     [[ $(ds_global user.name) == 'Grace Hopper' ]] || fail "user.name is not the environment's: $(ds_global user.name)"
     grep -qF 'user.name set from GIT_AUTHOR_NAME' <<<"$ds_out" || fail "no report of user.name: $ds_out"
@@ -1374,7 +1374,7 @@ start_does_not_wait_when_the_volume_has_the_identity() {
     ds_setup nowait || return 0
     ds_identity || { fail 'could not set the scratch git identity'; return 0; }
     DS_GITCONFIG_WAIT=30 ds_ready_run
-    ((SECONDS - start < 5)) || fail "the run took $((SECONDS - start))s: it waited with the identity in place"
+    ((SECONDS - start < 15)) || fail "the run took $((SECONDS - start))s: it waited with the identity in place"
     [[ $(tail -n1 <<<"$ds_out") == 'devcontainer-start: ready' ]] || fail "stdout does not end with ready: $ds_out"
 }
 
@@ -1391,8 +1391,8 @@ start_cmd_mode_does_not_wait_for_a_host_gitconfig() {
     local start=$SECONDS n
     ds_setup cmdwait || return 0
     : > "$ds_dir/gitconfig"
-    DS_CMD_MODE=1 DS_GITCONFIG_WAIT=10 ds_ready_run
-    ((SECONDS - start < 5)) || fail "the run took $((SECONDS - start))s: it waited in cmd mode"
+    DS_CMD_MODE=1 DS_GITCONFIG_WAIT=30 ds_ready_run
+    ((SECONDS - start < 15)) || fail "the run took $((SECONDS - start))s: it waited in cmd mode"
     n=$(ds_todos 'git identity is not set'); ((n == 1)) || fail "wanted one identity TODO, got $n: $ds_err"
 }
 

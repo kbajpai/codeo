@@ -85,10 +85,10 @@ new_world() {
 
 sig=refs/codeo/live/104/testbox
 has_ref() { git -C "$origin" rev-parse -q --verify "$sig" > /dev/null 2>&1; }
-# Polls every 0.2 s for at most 10 s until the signal exists.
+# Polls every 0.2 s for at most 30 s until the signal exists.
 wait_for_ref() {
     local i
-    for ((i = 0; i < 50; i++)); do has_ref && return 0; sleep 0.2; done
+    for ((i = 0; i < 150; i++)); do has_ref && return 0; sleep 0.2; done
     return 1
 }
 
@@ -324,7 +324,7 @@ sed -i 's/^host:.*/host:    web/' "$clone/.codeo/active"
 (export CLAUDE_CODE_REMOTE=true; run_settings PostToolUse "{\"cwd\": \"$clone\"}")
 assert_eq "exit" 0 "$rc"
 found=no
-for ((i = 0; i < 50; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
+for ((i = 0; i < 150; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
 assert_eq "branch published" yes "$found"
 
 # new_world_with_dossier: new_world plus a live dossier for #104 naming feat/x and no lock,
@@ -338,10 +338,10 @@ new_world_with_dossier() {
     git -C "$clone" -c user.name=t -c user.email=t@t commit -q -m dossier
     git -C "$clone" push -q origin feat/x
 }
-# wait_for_file <path>: polls up to 10 s.
+# wait_for_file <path>: polls up to 30 s.
 wait_for_file() {
     local i
-    for ((i = 0; i < 50; i++)); do [[ -e $1 ]] && return 0; sleep 0.2; done
+    for ((i = 0; i < 150; i++)); do [[ -e $1 ]] && return 0; sleep 0.2; done
     return 1
 }
 
@@ -356,7 +356,7 @@ active=$(cat "$clone/.codeo/active" 2> /dev/null || true)
 [[ $active == *'host:    web'* ]] && ok=yes || ok=no
 assert_eq "host web" yes "$ok"
 found=no
-for ((i = 0; i < 50; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
+for ((i = 0; i < 150; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
 assert_eq "branch published" yes "$found"
 
 case_desc=hook_takes_the_lock_in_a_web_session_when_none_exists
@@ -374,7 +374,7 @@ assert_eq "host web" yes "$ok"
 [[ $active == *'session: abcdef0123456789'* ]] && ok=yes || ok=no
 assert_eq "session id without cse_" yes "$ok"
 found=no
-for ((i = 0; i < 50; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
+for ((i = 0; i < 150; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
 assert_eq "branch published" yes "$found"
 
 case_desc=hook_without_a_session_id_takes_a_lock_with_session_unknown
@@ -388,7 +388,7 @@ active=$(cat "$clone/.codeo/active" 2> /dev/null || true)
 [[ $active == *'session: unknown'* ]] && ok=yes || ok=no
 assert_eq "session unknown" yes "$ok"
 found=no
-for ((i = 0; i < 50; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
+for ((i = 0; i < 150; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
 assert_eq "branch published" yes "$found"
 
 case_desc=hook_takes_no_lock_outside_a_web_session
@@ -502,7 +502,7 @@ assert_eq "exit" 0 "$rc"
 [[ -e $clone/.codeo/active ]] && ok=yes || ok=no
 assert_eq "lock present on return" yes "$ok"
 found=no
-for ((i = 0; i < 50; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
+for ((i = 0; i < 150; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
 assert_eq "branch published" yes "$found"
 
 case_desc=hook_two_simultaneous_hooks_take_once

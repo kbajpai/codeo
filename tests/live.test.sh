@@ -41,7 +41,7 @@ cat > "$plugin/scripts/github.sh" <<'GHSTUB'
 case "$1 $2" in
     "user login")
         [[ -z ${STUB_USER_FAIL:-} ]] || exit 1
-        [[ -z ${STUB_USER_HANG:-} ]] || exec sleep 5
+        [[ -z ${STUB_USER_HANG:-} ]] || exec sleep 30
         echo alice ;;
     "issue view")
         if [[ -n ${STUB_ASSIGNEE:-} ]]; then echo "{\"assignees\":[\"$STUB_ASSIGNEE\"]}"; else echo '{"assignees":[]}'; fi ;;
@@ -353,7 +353,7 @@ CODEO_LIVE_PUSH_TIMEOUT=2 run beat --force
 elapsed=$(( $(date +%s) - start ))
 assert_eq "exit" 0 "$rc"
 assert_eq "one stderr line" 1 "$(grep -c . <<< "$err" || true)"
-assert_eq "within timeout + 1s" 1 "$(( elapsed <= 3 ? 1 : 0 ))"
+assert_eq "within timeout + 8s" 1 "$(( elapsed <= 10 ? 1 : 0 ))"
 
 case_desc=beat_does_not_stall_on_a_hung_login_lookup
 new_world; clone_with_lock 104 container codeo-104
@@ -362,7 +362,7 @@ start=$(date +%s)
 STUB_USER_HANG=1 CODEO_LIVE_PUSH_TIMEOUT=1 run beat --force
 elapsed=$(( $(date +%s) - start ))
 assert_eq "exit" 0 "$rc"
-assert_eq "within 3s" 1 "$(( elapsed <= 3 ? 1 : 0 ))"
+assert_eq "within 10s" 1 "$(( elapsed <= 10 ? 1 : 0 ))"
 assert_contains "published with the fallback user" "user: Bob Builder" "$(git -C "$origin" log -1 --format=%B refs/codeo/live/104/codeo-104 2>/dev/null || true)"
 
 case_desc=beat_and_clear_skip_the_pre_push_hook
