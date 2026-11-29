@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Exploration is done; Q1 and Q2 are open and nothing is drafted past them. What the change touches: the toolchain section of `.devcontainer/Dockerfile` (lines 38-44, today `shellcheck` only), the *Adding your toolchain* section of `docs/container-templates.md`, a new section in `CONTRIBUTING.md`, and `changelog.d/249.md`. `tests/containers.test.sh` already fails if this repository's Dockerfile differs from the template outside the toolchain markers, so criteria 2 and 3 have a test today. No Docker is available inside this container, so the image cannot be built here.
+Round 1. Q1 and Q2 are answered and the plan is approved and written. What the change touches: the toolchain section of `.devcontainer/Dockerfile` (lines 38-44, today `shellcheck` only), the *Adding your toolchain* section of `docs/container-templates.md`, a new section in `CONTRIBUTING.md`, and `changelog.d/249.md`. `tests/containers.test.sh` already fails if this repository's Dockerfile differs from the template outside the toolchain markers, so criteria 2 and 3 have a test today. No Docker is available inside this container, so the image cannot be built here.
 
 ## Questions
 
@@ -50,6 +50,21 @@ A — Dockerfile only. (Engineer, 2026-11-29: "Go with your picks", which took m
 - `/codeo:plan`'s `plan-shape`, `proof-of-done` and `wiki-rules` overlay points are not defined in this project (exit 3), so the generic shape and the default proof apply. The `shell` suite has no `filter`, so a task with a test is proved by `bash tests/run.sh containers` and the whole suite.
 - Other workflows in flight (`inflight.sh --except 249`): `#243` (`feat/243-show-codeo-meta-s-host`, kbajpai, at plan). Its footprint shares no file with this change and this change touches no skill, so no overlap question is raised.
 
+## Outcome
+
+**Plan file:** `docs/plans/2026-11-29-python-devcontainer-249.md` (approved by the engineer 2026-11-29; left unstaged for them to commit).
+**Shape:** a plan under `docs/plans/`, five checkbox tasks, each with its own proof command; no separate reference doc, the one decision is in the plan's *Decision* table.
+
+**Decisions.**
+- `python3` (full, not `python3-minimal`) goes into this repository's own toolchain section only, as a session tool (`issue.md` Q1: B, Q3). The shipped template and the sbx image stay as they are.
+- Q1 (A): criterion 1 is proved by a throwaway image built on the engineer's host from the pushed branch (Task 5, `Runs on: the engineer's host`, three single commands), not by rebuilding the running container.
+- Q2 (A): one new case in `tests/containers.test.sh` pins `python3` inside the markers and no Python in the template Dockerfile or `templates/containers/.sbx`; the two documentation tasks are proved by a `grep` and the suite.
+- Rejected: Python in the template or the sbx image, `python3-minimal`, a check that enforces the plain-bash rule (out of scope), a real `--rebuild` for the proof.
+
+**Documentation the plan changes.** `docs/container-templates.md` (*Adding your toolchain*, Task 2) and `CONTRIBUTING.md` (a new section, Task 3). `.devcontainer/README.md` stays: its "no language runtime" sentence is about the template.
+
+**Intake questions resolved.** None; `init.md` left none open.
+
 ### Footprint
 
 ```
@@ -59,10 +74,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-29 — Q1-Q2 raised · cost: 1m · fable-5-2 78k in + 560k cached / 9k out
+- 2026-11-29 — Q1-Q2 answered; planned: docs/plans/2026-11-29-python-devcontainer-249.md · cost: 8m · fable-5-2 82k in + 766k cached / 10k out · sonnet-5-5 97k in + 924k cached / 11k out
