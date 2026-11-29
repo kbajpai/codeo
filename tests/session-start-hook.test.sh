@@ -87,6 +87,9 @@ check both_enabled_skips no
 list "$cx" "$(entry superpowers@elsewhere user true)"
 check superpowers_from_another_marketplace_skips no
 
+list "$cx" "$(entry superpowers@a user false)" "$sp"
+check first_superpowers_disabled_second_enabled_skips no
+
 list "$cx" "$sp"
 printf 'Checking for updates\n' > "$STUB/list-pre"
 printf 'done\n' > "$STUB/list-post"

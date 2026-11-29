@@ -81,10 +81,12 @@ constrain other people and accidents, not the owner.
      release that is installed, pinned or asked for; in `docs/updating.md`, every version that
      stands for the release before it (the installed side of the update transcripts, the
      downgrade's target and the dropped-install lines);
-   - **do not move:** the test's stubs that only order tags or are refused (`v1.0.5`, `v1.0.10`,
-     `v1.0.9.1`, `v2.0.0-rc1`, `v9.9.9`, `v1.0`, and `v1.0.9;x`, which stays refused whatever the
-     release), unless the release being cut is one of them, in which case that stub takes the next
-     higher version.
+   - **do not move:** the test's stubs that only order tags, are asked for and not found, or are refused:
+     the tags that `t_latest_is_highest_release` orders (`v1.0.9`, `v1.0.8`, `v2.0.0-rc1`, and its
+     highest tag, `v1.0.14`), the release asked for and not found (`v9.9.9`), `v1.0.5` (asked for with
+     `--version` and also an ordering tag), and the refused inputs (`v1.0.9;x`, `v1.0`, `v1.0.9.1` and
+     the empty one, which stay refused whatever the release); each stays put unless the release being
+     cut is equal to it, in which case that stub takes the next higher version.
 
    (`.claude-plugin/marketplace.json` carries no version.) Also run
    `bash tools/changelog.sh assemble vX.Y.Z YYYY-MM-DD` (a `vX.Y.Z` version and a `YYYY-MM-DD` date, else exit 2; it refuses a leftover `## Unreleased` heading in `CHANGELOG.md` and a version that already has a section, writing and deleting nothing; fold or remove the heading or the existing section first) and commit `CHANGELOG.md` and the deleted fragments, through a pull request
