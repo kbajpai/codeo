@@ -50,4 +50,4 @@ None.
 
 ## Log
 
-- 2026-11-29 — implemented: 10 tasks, 17 commits c32367f..411b210 · cost: 80m · sonnet-5-5 1.3M in + 40.9M cached / 231k out
+- 2026-11-29 — implemented: 10 tasks, 15 commits c32367f..411b210 · cost: 80m · sonnet-5-5 1.3M in + 40.9M cached / 231k out
