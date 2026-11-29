@@ -385,6 +385,9 @@ bcheck deny "$h" 'cd $VAR/x && git commit -m x'
 bcheck deny "$h" 'cd nonexistent-dir && git commit -m x'
 i=$(clone ur1 codeo-192 feat/192-x 192)
 bcheck allow "$i" 'cd ~/x && git commit -m x'
+bcheck allow "$h" "cd '$i' && git push"
+bcheck deny "$h" "cd -- '$i' && git push"
+bcheck deny "$h" "cd -P '$i' && git push"
 
 case_desc=role_sh_need_not_be_executable
 h=$(clone nx1 codeo-home main)
