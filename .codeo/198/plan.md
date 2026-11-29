@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 (send-back from `qc.md` round 1): Q8-Q11 are raised and open: what makes a triage run open, whether an earlier day's run resumes, what happens to a login with a dot, and which small findings are folded in. Round 1's outcome stands as written. Next step: answer Q8-Q11, then re-run `/codeo:plan`.
+Round 2, done: Q8-Q12 are answered, the plan is extended in place (Tasks 10-13, unstaged for your review) and the footprint covers the branch. #198 still holds `skill:triage`, `skill:cleanup`, `skill:issue` and `skill:close`. Next step: commit the plan, then `/codeo:implement`.
 
 ## Questions
 
@@ -192,15 +192,6 @@ Calls made without a question; say so in any answer if one is wrong.
 
 - The run-file counter is a dot, not a hyphen (my call, refining Q1): `<date>.<login>.md`, then `<date>.<login>.2.md`. A login may end in digits, so `bob-2` and `bob`'s second run would otherwise share a name.
 
-### Footprint
-
-```
-files:      scripts/intake.sh, scripts/archive.sh, skills/triage/SKILL.md, skills/cleanup/SKILL.md, skills/issue/SKILL.md, skills/close/SKILL.md, tests/intake.test.sh, tests/archive.test.sh, tests/triage-skill.test.sh, tests/cleanup-skill.test.sh, tests/issue-skill.test.sh, tests/close-skill.test.sh, tests/fixtures/skills-inventory.rules.sha256, docs/dossier.md, docs/skills.md, docs/skills-inventory.md, changelog.d/198.md, docs/plans/2026-11-29-intake-collisions-198.md, README.md, tests/cleanup.test.sh
-wiki:       none
-exclusive:  skill:triage, skill:cleanup, skill:issue, skill:close
-sequenced:  locked — skill:close behind #220 (Q6); after #220 — both change tests/close-skill.test.sh (Q7); beside #233 — README.md (Q12)
-```
-
 ## Outcome
 
 **Plan:** `docs/plans/2026-11-29-intake-collisions-198.md`, an implementation plan (nine test-first tasks, each ending in a `bash tests/run.sh <pattern>` proof; Task 9 runs the whole suite). No separate reference doc: the behaviour is described by the pages below.
@@ -218,6 +209,33 @@ sequenced:  locked — skill:close behind #220 (Q6); after #220 — both change 
 **Intake questions resolved:** none.
 
 
+### Round 2 — 2026-11-29
+(send-back from qc.md round 1)
+
+**Plan:** `docs/plans/2026-11-29-intake-collisions-198.md`, extended in place with a `Round 2` section: Tasks 10-13, test-first, each proved by `bash tests/run.sh <pattern>`; Task 13 runs the whole suite. The earlier tasks stand as written.
+
+**Decisions (Q8-Q12), all the recommended option:**
+- A triage run is open while it has a `### Q` block and no written `## Outcome`; answers filled in do not close it. Rejected: the unanswered-question rule as built (an answered run starts a second run), a marker line (a second convention for what `## Outcome` says).
+- `run-file` resumes the caller's newest open run from any day; only the counter for a new name is counted over today's files. Rejected: today only (a run answered overnight is orphaned).
+- `me()` refuses a login outside `[A-Za-z0-9-]`. Rejected: normalising (two logins could map to one name), leaving it.
+- F3 (base-10 counter) and F6 (stale wording) are fixed; F5 (an old draft slug with a dot) is documented as a limit. Rejected: refusing dotted slugs at `draft-dir`, leaving all three to `/codeo:triage`.
+- The overlap with #233 on `README.md` is *proceed and coordinate* (Q12, carried from the answer at `/codeo:qc`).
+
+**Documentation the round changes:** `docs/dossier.md` (Intake), `docs/skills.md` (triage and cleanup entries), `skills/triage/SKILL.md`, `skills/cleanup/SKILL.md`, `changelog.d/198.md`. `docs/handoff.md` moves no page.
+
+**Intake questions resolved:** none.
+
+The footprint now covers the branch: `README.md` and `tests/cleanup.test.sh` are added to `files:` (QC F7).
+
+### Footprint
+
+```
+files:      scripts/intake.sh, scripts/archive.sh, skills/triage/SKILL.md, skills/cleanup/SKILL.md, skills/issue/SKILL.md, skills/close/SKILL.md, tests/intake.test.sh, tests/archive.test.sh, tests/triage-skill.test.sh, tests/cleanup-skill.test.sh, tests/issue-skill.test.sh, tests/close-skill.test.sh, tests/fixtures/skills-inventory.rules.sha256, docs/dossier.md, docs/skills.md, docs/skills-inventory.md, changelog.d/198.md, docs/plans/2026-11-29-intake-collisions-198.md, README.md, tests/cleanup.test.sh
+wiki:       none
+exclusive:  skill:triage, skill:cleanup, skill:issue, skill:close
+sequenced:  locked — skill:close behind #220 (Q6); after #220 — both change tests/close-skill.test.sh (Q7); beside #233 — README.md (Q12)
+```
+
 ## Log
 
 - 2026-11-29 — Q1-Q6 raised · cost: 1m · fable-5-2 90k in + 510k cached / 6k out
@@ -226,3 +244,4 @@ sequenced:  locked — skill:close behind #220 (Q6); after #220 — both change 
 - 2026-11-29 — Q7 answered; took skill:triage, skill:cleanup, skill:issue; waiting for skill:close behind #220 · cost: unavailable until the hand-off
 - 2026-11-29 — planned: docs/plans/2026-11-29-intake-collisions-198.md; took skill:close after #220 released it · cost: 250m · fable-5-2 108k in + 881k cached / 12k out · sonnet-5-5 276k in + 3.5M cached / 25k out
 - 2026-11-29 — round 2 (send-back from qc.md round 1): Q8-Q11 raised · cost: 1m · sonnet-5-5 22k in + 436k cached / 1k out
+- 2026-11-29 — round 2 planned (send-back from qc.md round 1): Tasks 10-13 added to docs/plans/2026-11-29-intake-collisions-198.md; Q8-Q12 answered; leases still held · cost: 32m · sonnet-5-5 44k in + 2.2M cached / 16k out
