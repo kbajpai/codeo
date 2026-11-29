@@ -1,0 +1,56 @@
+# Issue #233 — implement
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/233 |
+| Branch | `docs/233-make-codeo-command-s-help` |
+| Updated | 2026-11-29 |
+
+## Where this stands
+
+Round 1, done. The plan `docs/plans/2026-11-29-posix-help-quickstart-233.md` is built: Tasks 1-16 and 18 are done, Task 17 (the optional man page render check on the engineer's own host) is left to the engineer. The build passes, `bash tests/run.sh` ends `all cases passed` and `bash scripts/containers.sh --check` exits 0 at `7ae59c4`. Next step: `/codeo:qc`.
+
+## Questions
+
+None.
+
+## Notes
+
+- 2026-11-29 — `sync-main.sh` at the start of the round: the branch already contained `origin/main`; `overlap.sh 233` printed nothing (the #220 overlap was raised and answered at plan, Q5: proceed and coordinate).
+
+## Outcome
+
+**Built** (24 commits, `cd4a786..7ae59c4`, one subagent per task on the configured subagent model, each followed by a task review, and a final whole-branch review with one fix wave):
+
+- Help in every tool: `codeo`, `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh` and `install.sh` answer `-h`/`--help` with seven-section help on stdout and exit 0, before any validation or side effect; `codeo help <command>` and `codeo <command> --help` print one command's page; a usage error is the short usage plus a `Try '<tool> --help' for more information.` line, exit 2, nothing on stdout; `--` ends option parsing. `short_usage` takes its line from the command's own `SYNOPSIS`.
+- `.devcontainer/codeo.1`, the `codeo(1)` man page, with a drift test against the help; `codeo update` downloads it as a sixth, non-fatal download and installs it to `$HOME/.local/share/man/man1/codeo.1` (a problem is one `codeo: note: …; the man page was not updated` line on stderr and the update goes on).
+- `docs/quickstart.md`, from a bare host to a running `codeo home`, with a test that every `codeo …` line in it is accepted.
+- Both copies of every host file (live and under `templates/containers/`), held equal by `bash scripts/containers.sh --check`.
+
+**Documentation pages changed:** `docs/quickstart.md` (new), `README.md` (a `### Quick start for the host command` subsection, the Installing and Updating text, the managed list and the `24 written, 1 kept` transcript), `.devcontainer/README.md` (install line, update prose, a `### Help, exit codes and the manual` section with the dispatch flowchart and the variable and exit tables), `.sbx/README.md`, `docs/container-templates.md`, `docs/home-checkout.md`, `docs/release-checklist.md` (the man page's `.TH` moves with the version), `changelog.d/233.md`.
+
+**Build result:** the configured `shell` suite's build is `true` and exits 0. Not graded here (that is `/codeo:qc`'s): the full suite was run only to confirm the tree, and ended `all cases passed`.
+
+**Deployed revision:** none (no shared environment is configured).
+
+**Deviations from the plan, and why:**
+
+- The man page installs to `$HOME/.local/share/man/man1` with no `$XDG_DATA_HOME` (the plan's Q1 option text said to honour it; the plan's Global Constraints already dropped it, because `man` does not read it).
+- Tasks 11-16, small one-page documentation edits, were dispatched as one batch with a commit each; Task 10 had its own dispatch. Review of a batch is one unit.
+- Beyond the plan's task text: `case_every_variable_is_in_some_page` now compares the exact set of `CODEO_*` each page lists (from the code, not a hand table); `codeo list` lists `CODEO_HOME`; the `codeo default` page names exit 1; track's and host's help say an option value of `-h`/`--help` prints help; a closed stderr cannot abort `codeo update` (`upd_man_note`); the quick start names the home clone and shows the `git clone`; `tests/readme.test.sh`'s `adopting-install-line` check was moved to the two-`curl` form (stricter, not weaker).
+- Edits to the four files shared with #220 were limited to cases that pin the old text: `tests/codeo-command.test.sh` (help and update cases), `tests/sandbox.test.sh` (`usage_without_arguments_exits_2`), `tests/install.test.sh` (`t_help_prints_usage`, `t_help_works_without_the_prerequisites`); `tests/cmd-mode.test.sh` is untouched.
+- Task 17 was not run (it is the engineer's host: `man .devcontainer/codeo.1`). The acceptance line "`man codeo` shows the page after the install line" is proved here by tests of the page's structure and of `codeo update`; a real render, and the `MANPATH` fallback on macOS, are checked on a host after the release (#234).
+
+**Rulings made while building** (each with what it costs if wrong):
+
+- R1: Task 1's `short_usage` printed the generic usage until Task 2 made it use the command's `SYNOPSIS` (one line per page). Wrong → a usage error shows the generic line.
+- R2/R3: shared script tests match `usage: <tool>` anywhere in stderr and the Try line as the last stderr line; for command tools `-h/--help` is honoured as the first word alone or after a known command, and an unknown first word with `--help` is a usage error. Wrong → `frob --help` would be help instead of exit 2.
+- R4: Tasks 11-16 batched. Wrong → a page edit got less individual review.
+- R5: the man page template uses `@CODENAME@` for codename-dependent names; its SEE ALSO names only things an adopter has. Wrong → an adopter's page lacks the quick start pointer.
+- R6: parked as real but cosmetic or test-strength: the loose `list --help` assertion in `t_help_lists_commands`; short-flag substring matching and per-command scoping in `tests/manpage.test.sh`; the sandbox `--yes`/`--force` position wording; the quick start commands test asserting only exit status ≠ 2; the overlap between the new `CODEO_*` table and the older three-row one in `.devcontainer/README.md`. Nothing builds on them.
+- R7: an option value that looks like a help flag (`--local --help`, `--name -h`) prints help instead of being taken literally. Wrong → someone passing such a value must use another spelling; no in-repo caller does.
+- Review rounds: Tasks 5, 8, 9, 10 and 11-16 each needed one fix round; Tasks 1-4, 6 and 7 were approved first time; the final whole-branch review returned "with fixes" and one fix wave, approved by a scoped re-review. The one fix not re-reviewed by a separate reviewer is Task 10's three-line README correction, which the controller checked against `track_mark` and the signal traps.
+
+## Log
+
+- 2026-11-29 — implemented: plan docs/plans/2026-11-29-posix-help-quickstart-233.md, 24 commits cd4a786..7ae59c4, build passed, full suite and containers check passed · cost: 71m · sonnet-5-5 1.8M in + 56.9M cached / 343k out
