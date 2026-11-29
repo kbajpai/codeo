@@ -1211,15 +1211,16 @@ upd_cleanup() {
     [[ -z "$upd_new" ]] || rm -f "$upd_new"
 }
 
-# cmd_update: replace codeo and its four scripts with the latest from the raw URL; a failed
-# download changes nothing. All five are downloaded into a fresh directory in the home directory,
-# each non-empty and starting with "#!"; only then are the scripts moved into place, and codeo itself
+# cmd_update: replace codeo and its four scripts, and the man page, with the latest from the raw URL; a
+# failed script download changes nothing. All five scripts are downloaded into a fresh directory in the home
+# directory, each non-empty and starting with "#!", then the man page (non-empty, starting with "."); only
+# then are the scripts moved into place, then the man page into $HOME/.local/share/man/man1, and codeo itself
 # last, through a temporary file beside the installed codeo so the running copy is replaced atomically,
-# never truncated. Any failure removes what was made and changes nothing installed. Needs no script
-# to be present beforehand.
+# never truncated. Any script failure removes what was made and changes nothing installed. A man page
+# problem is only a note on stderr and never fails the update. Needs no script to be present beforehand.
 cmd_update() {
     [[ $# -eq 0 ]] || short_usage
-    local dir base self self_dir f name new_ver
+    local dir base self self_dir f name new_ver man_dir man_ok=""
     dir=$(home_dir)
     base=$(raw_base)
     self=$(readlink -f "${BASH_SOURCE[0]}")
@@ -1238,6 +1239,15 @@ cmd_update() {
         [[ "$(head -c2 "$upd_tmp/$name")" == "#!" ]] || die "$base/$f is not a script; nothing changed"
         echo "downloaded $name" 2>/dev/null || true
     done
+    if ! curl -fsSL -o "$upd_tmp/codeo.1" "$base/.devcontainer/codeo.1" 2>/dev/null; then
+        echo "codeo: note: could not download $base/.devcontainer/codeo.1; the man page was not updated" >&2
+    elif [[ ! -s "$upd_tmp/codeo.1" || "$(head -c1 "$upd_tmp/codeo.1")" != "." ]]; then
+        echo "codeo: note: $base/.devcontainer/codeo.1 is not a man page; the man page was not updated" >&2
+    else
+        man_ok=1
+        echo "downloading codeo.1" 2>/dev/null || true
+        echo "downloaded codeo.1" 2>/dev/null || true
+    fi
     new_ver=$(sed -n 's/^CODEO_VERSION=//p' "$upd_tmp/codeo" | head -n 1)
     [[ -n "$new_ver" ]] || new_ver=unknown
     if [[ "$new_ver" == "$CODEO_VERSION" ]]; then
@@ -1264,12 +1274,30 @@ cmd_update() {
     mv -f "$upd_tmp/codeo-track.sh" "$dir/codeo-track.sh" ||
         die "update failed part-way: codeo-container.sh, codeo-sandbox.sh and codeo-host.sh are new, codeo-track.sh and codeo are still old; run codeo update again to finish"
     echo "installed codeo-track.sh" 2>/dev/null || true
+    if [[ -n "$man_ok" ]]; then
+        man_dir=${HOME:-}/.local/share/man/man1
+        if [[ -z "${HOME:-}" ]]; then
+            man_ok=""
+            echo "codeo: note: HOME is not set; the man page was not updated" >&2
+        elif mkdir -p "$man_dir" 2>/dev/null && chmod 644 "$upd_tmp/codeo.1" 2>/dev/null &&
+            mv -f "$upd_tmp/codeo.1" "$man_dir/codeo.1" 2>/dev/null; then
+            echo "installing codeo.1" 2>/dev/null || true
+            echo "installed codeo.1" 2>/dev/null || true
+        else
+            man_ok=""
+            echo "codeo: note: could not install the man page into $man_dir; the man page was not updated" >&2
+        fi
+    fi
     echo "installing codeo" 2>/dev/null || true
     mv -f "$upd_new" "$self" ||
         die "update failed part-way: all four scripts are new, codeo is still old; run codeo update again to finish"
     echo "installed codeo" 2>/dev/null || true
     upd_new=""
-    echo "updated codeo and its four scripts" 2>/dev/null || true
+    if [[ -n "$man_ok" ]]; then
+        echo "updated codeo, its four scripts and its man page" 2>/dev/null || true
+    else
+        echo "updated codeo and its four scripts" 2>/dev/null || true
+    fi
 }
 
 # keychain_check: on macOS, stop when the login keychain is locked, because claude and docker read it. Any

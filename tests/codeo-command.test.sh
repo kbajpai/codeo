@@ -1471,7 +1471,7 @@ while [[ $# -gt 0 ]]; do
 done
 f=${url##*/}
 if grep -qxF "$f" "$d/fail" 2>/dev/null; then exit 22; fi
-if [[ -e "$d/body_$f" ]]; then cp "$d/body_$f" "$out"; else printf '#!/bin/bash\n# new %s\n' "$f" >"$out"; fi
+if [[ -e "$d/body_$f" ]]; then cp "$d/body_$f" "$out"; elif [[ "$f" == codeo.1 ]]; then printf '.TH TEST 1\n' >"$out"; else printf '#!/bin/bash\n# new %s\n' "$f" >"$out"; fi
 STUB
     cat >"$cm_dir/bin/mv" <<'STUB'
 #!/bin/bash
@@ -1499,13 +1499,14 @@ expect_update_untouched() {
     left=$(find "$cm_home" -mindepth 1 \( -name '.update.*' -o -name '*.part' \) | head -n 3)
     [[ -z "$left" ]] || fail "leftovers: $left"
     [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo: $(ls -A "$cm_dir/inst")"
+    [[ -z "$(find "$cm_dir/h" -name codeo.1)" ]] || fail "a man page was installed"
 }
 
 t_update_replaces_three() {
     update_setup "$current"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its four scripts" ]] || fail "stdout: $cm_out"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo, its four scripts and its man page" ]] || fail "stdout: $cm_out"
     grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
     grep -q 'new codeo-sandbox.sh' "$cm_home/codeo-sandbox.sh" || fail "sandbox script not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
@@ -1514,7 +1515,7 @@ t_update_replaces_three() {
     [[ -x "$cm_home/codeo-container.sh" && -x "$cm_home/codeo-sandbox.sh" && -x "$cm_dir/inst/codeo" ]] ||
         fail "an installed file is not executable"
     [[ "$(stat -c %a "$cm_home/codeo-container.sh" "$cm_home/codeo-sandbox.sh" "$cm_dir/inst/codeo" | sort -u)" == 755 ]] || fail "installed files are not all mode 755"
-    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 5 ]] || fail "want five curl -fsSL calls: $(cat "$cm_dir/calls")"
+    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 6 ]] || fail "want six curl -fsSL calls: $(cat "$cm_dir/calls")"
     local mvs
     mvs=$(grep '^mv ' "$cm_dir/calls")
     [[ "$(tail -n 1 <<<"$mvs")" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last mv is not onto codeo: $mvs"
@@ -1539,11 +1540,12 @@ t_update_prints_versions_and_each_file() {
     for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo; do
         want+="downloading $f"$'\n'"downloaded $f"$'\n'
     done
+    want+="downloading codeo.1"$'\n'"downloaded codeo.1"$'\n'
     want+="version: $old -> $new"$'\n'
-    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo; do
+    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo.1 codeo; do
         want+="installing $f"$'\n'"installed $f"$'\n'
     done
-    want+="updated codeo and its four scripts"
+    want+="updated codeo, its four scripts and its man page"
     [[ "$cm_out" == "$want" ]] || fail "stdout: $cm_out"
 }
 
@@ -1567,7 +1569,7 @@ t_update_old_download_says_unknown() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -qxF "version: $old -> unknown" <<<"$cm_out" || fail "stdout: $cm_out"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its four scripts" ]] || fail "stdout: $cm_out"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo, its four scripts and its man page" ]] || fail "stdout: $cm_out"
 }
 
 t_update_failed_download_changes_nothing() {
@@ -1625,8 +1627,79 @@ expect_update_partial() {
 t_update_partial_second_mv() { expect_update_partial 2 "codeo-container.sh is new, codeo-sandbox.sh, codeo-host.sh, codeo-track.sh and codeo are still old"; }
 t_update_partial_third_mv() { expect_update_partial 3 "codeo-container.sh and codeo-sandbox.sh are new, codeo-host.sh, codeo-track.sh and codeo are still old"; }
 t_update_partial_fourth_mv() { expect_update_partial 4 "codeo-container.sh, codeo-sandbox.sh and codeo-host.sh are new, codeo-track.sh and codeo are still old"; }
-t_update_partial_final_mv() { expect_update_partial 5 "all four scripts are new, codeo is still old"; }
+t_update_partial_final_mv() { expect_update_partial 6 "all four scripts are new, codeo is still old"; }
 t_update_part_way_message_names_codeo_host() { expect_update_partial 3 "codeo-container.sh and codeo-sandbox.sh are new, codeo-host.sh, codeo-track.sh and codeo are still old"; }
+
+# update_man: the installed man page.
+update_man() { printf '%s\n' "$cm_dir/h/.local/share/man/man1/codeo.1"; }
+
+# expect_man_note <what>: update went on without the man page, with one note line and no codeo.1 line.
+expect_man_note() {
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" == "codeo: note: $1; the man page was not updated" ]] || fail "stderr: $cm_err"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its four scripts" ]] || fail "stdout: $cm_out"
+    ! grep -q '^install.* codeo\.1$' <<<"$cm_out" || fail "stdout has an install line for codeo.1: $cm_out"
+    grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
+    [[ ! -e "$(update_man)" ]] || fail "a man page was installed"
+    [[ -z "$(find "$cm_home" -name '.update.*')" ]] || fail "temp directory left"
+}
+
+t_update_installs_the_man_page() {
+    update_setup "$current"
+    printf '.TH CODEO 1\n.SH NAME\ncodeo\n' >"$cm_dir/body_codeo.1"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    cmp -s "$cm_dir/body_codeo.1" "$(update_man)" || fail "page missing or different"
+    [[ "$(stat -c %a "$(update_man)")" == 644 ]] || fail "mode is not 644"
+    [[ "$(grep '^mv ' "$cm_dir/calls" | tail -n 1)" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last mv is not onto codeo"
+    [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
+}
+
+t_update_man_page_download_failure_is_a_note() {
+    update_setup "$current"
+    echo codeo.1 >"$cm_dir/fail"
+    cm_run update
+    expect_man_note "could not download https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1"
+    ! grep -q 'codeo\.1' <<<"$cm_out" || fail "stdout names codeo.1: $cm_out"
+}
+
+t_update_man_page_not_roff_is_a_note() {
+    update_setup "$current"
+    printf '#!/bin/bash\n' >"$cm_dir/body_codeo.1"
+    cm_run update
+    expect_man_note "https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1 is not a man page"
+    ! grep -q 'codeo\.1' <<<"$cm_out" || fail "stdout names codeo.1: $cm_out"
+    update_setup "$current-2"
+    : >"$cm_dir/body_codeo.1"
+    cm_run update
+    expect_man_note "https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1 is not a man page"
+}
+
+t_update_man_dir_unwritable_is_a_note() {
+    update_setup "$current"
+    mkdir -p "$cm_dir/h/.local/share/man"
+    : >"$cm_dir/h/.local/share/man/man1"
+    cm_run update
+    expect_man_note "could not install the man page into $cm_dir/h/.local/share/man/man1"
+}
+
+t_update_man_page_mv_failure_is_a_note() {
+    update_setup "$current"
+    echo 5 >"$cm_dir/mv_fail_at"
+    cm_run update
+    expect_man_note "could not install the man page into $cm_dir/h/.local/share/man/man1"
+}
+
+t_update_script_failure_leaves_the_man_page() {
+    update_setup "$current"
+    echo codeo-track.sh >"$cm_dir/fail"
+    local before
+    before=$(update_snapshot)
+    cm_run update
+    expect_update_untouched "$before" codeo-track.sh
+    [[ ! -e "$(update_man)" ]] || fail "a man page was installed"
+}
 
 t_update_installs_codeo_host() {
     update_setup "$current"
@@ -3006,6 +3079,12 @@ cases=(
     t_update_partial_fourth_mv
     t_update_part_way_message_names_codeo_host
     t_update_installs_codeo_host
+    t_update_installs_the_man_page
+    t_update_man_page_download_failure_is_a_note
+    t_update_man_page_not_roff_is_a_note
+    t_update_man_dir_unwritable_is_a_note
+    t_update_man_page_mv_failure_is_a_note
+    t_update_script_failure_leaves_the_man_page
     t_first_use_downloads_codeo_host
     t_update_partial_third_mv
     t_update_partial_final_mv
