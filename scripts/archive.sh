@@ -27,6 +27,7 @@ fi
 (($# == 1)) && [[ $1 =~ ^[1-9][0-9]*$ ]] || die "usage: archive.sh [--undo] <issue>"
 n=$1
 
+[[ -n $CODEO_PROJECT_ROOT ]] || die "not inside a git repository"
 cd "$CODEO_PROJECT_ROOT"
 state_rel=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}
 
@@ -40,6 +41,7 @@ fi
 
 [[ -e $from ]] || die "$from does not exist; nothing moved"
 [[ ! -e $to ]] || die "$to already exists; nothing moved"
+[[ -n $(git ls-files -- "$from") ]] || die "$from is not tracked; nothing moved"
 
 mkdir -p "$(dirname "$to")"
 git mv "$from" "$to"

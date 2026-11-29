@@ -64,6 +64,7 @@ run_archive 5
 assert_eq "exit" 0 "$status"
 assert_eq "stdout" "archive: moved .codeo/5 to .codeo/done/5" "$out"
 assert_eq "content" live "$(cat "$repo/.codeo/done/5/init.md")"
+assert_eq "decoy untouched" old "$(cat "$repo/.codeo/done/1/init.md")"
 [[ -e $repo/.codeo/5 ]] && live=yes || live=no
 assert_eq "live gone" no "$live"
 assert_contains "rename staged" "R  .codeo/5/init.md -> .codeo/done/5/init.md" "$(git -C "$repo" status --porcelain)"
@@ -120,6 +121,54 @@ assert_eq "stderr" "archive: .codeo/5 already exists; nothing moved" "$err"
 assert_eq "no nesting" no "$nested"
 assert_eq "live untouched" live "$(cat "$repo/.codeo/5/init.md")"
 assert_eq "done untouched" old "$(cat "$repo/.codeo/done/5/init.md")"
+
+setup
+case_desc="archive_refuses_when_done_n_is_an_empty_directory"
+dossier .codeo/5 live
+mkdir -p "$repo/.codeo/done/5"
+run_archive 5
+assert_eq "exit" 1 "$status"
+assert_eq "stderr" "archive: .codeo/done/5 already exists; nothing moved" "$err"
+assert_eq "live untouched" live "$(cat "$repo/.codeo/5/init.md")"
+assert_eq "done still empty" "" "$(ls -A "$repo/.codeo/done/5")"
+
+setup
+case_desc="archive_refuses_when_done_n_is_a_file"
+dossier .codeo/5 live
+mkdir -p "$repo/.codeo/done"
+echo stray > "$repo/.codeo/done/5"
+run_archive 5
+assert_eq "exit" 1 "$status"
+assert_eq "stderr" "archive: .codeo/done/5 already exists; nothing moved" "$err"
+assert_eq "live untouched" live "$(cat "$repo/.codeo/5/init.md")"
+assert_eq "file untouched" stray "$(cat "$repo/.codeo/done/5")"
+
+setup
+case_desc="archive_runs_from_a_subdirectory"
+dossier .codeo/5 live
+mkdir -p "$repo/sub/dir"
+status=0
+out=$(cd "$repo/sub/dir" && bash "$plugin_root/scripts/archive.sh" 5 2>"$scratch_root/stderr") || status=$?
+assert_eq "exit" 0 "$status"
+assert_eq "stdout" "archive: moved .codeo/5 to .codeo/done/5" "$out"
+assert_eq "content" live "$(cat "$repo/.codeo/done/5/init.md")"
+
+setup
+case_desc="archive_refuses_an_untracked_source"
+mkdir -p "$repo/.codeo/5"
+echo live > "$repo/.codeo/5/init.md"
+run_archive 5
+assert_eq "exit" 1 "$status"
+assert_eq "stderr" "archive: .codeo/5 is not tracked; nothing moved" "$err"
+[[ -e $repo/.codeo/done ]] && made=yes || made=no
+assert_eq "done not created" no "$made"
+assert_eq "live untouched" live "$(cat "$repo/.codeo/5/init.md")"
+
+setup
+case_desc="undo_refuses_when_done_n_is_missing"
+run_archive --undo 5
+assert_eq "exit" 1 "$status"
+assert_eq "stderr" "archive: .codeo/done/5 does not exist; nothing moved" "$err"
 
 setup
 case_desc="a_non_number_is_a_usage_error"
