@@ -161,6 +161,18 @@ case_release_checklist_moves_the_man_page_version() {
     grep -qF -- '.TH' "$f" || fail "$f does not name the .TH line"
 }
 
+case_changelog_fragment_exists() {
+    local f=changelog.d/233.md first out
+    [[ -f $f ]] || { fail "$f: No such file"; return 0; }
+    first=$(head -n 1 "$f")
+    [[ $first == '- '* ]] || fail "$f's first line does not start with '- '"
+    if out=$(bash tools/changelog.sh cat); then
+        [[ $out == *'codeo(1)'* ]] || fail "changelog.sh cat does not include codeo(1)"
+    else
+        fail "changelog.sh cat exits non-zero"
+    fi
+}
+
 cases=(
     case_the_guide_exists_with_its_sections
     case_every_codeo_command_is_accepted
@@ -173,6 +185,7 @@ cases=(
     case_container_templates_lists_the_man_page
     case_home_checkout_mentions_the_man_page
     case_release_checklist_moves_the_man_page_version
+    case_changelog_fragment_exists
 )
 for case_name in "${cases[@]}"; do "$case_name"; done
 h_finish
