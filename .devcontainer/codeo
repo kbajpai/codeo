@@ -414,8 +414,9 @@ SYNOPSIS
 
 DESCRIPTION
   From the codeo-home clone, take issue N through its steps: keychain, home, branch, board, init,
-  verify, container. Each failure is one line, codeo: go: <step>: <reason>, and the later steps
-  do not run. It ends by printing the kind and name (container: codeo-<N>) and the branch.
+  verify, container. A failed step prints codeo: go: <step>: <reason> (an init or verify failure
+  adds the run's result text, indented) and the later steps do not run. It ends by printing the
+  kind and name (container: codeo-<N>) and the branch.
 
 OPTIONS
   --container  start a dev container
@@ -1244,7 +1245,7 @@ upd_man_note() {
 # problem is only a note on stderr and never fails the update. Needs no script to be present beforehand.
 cmd_update() {
     [[ $# -eq 0 ]] || short_usage
-    local dir base self self_dir f name new_ver man_dir man_ok=""
+    local dir base self self_dir f name new_ver same man_dir man_ok=""
     dir=$(home_dir)
     base=$(raw_base)
     self=$(readlink -f "${BASH_SOURCE[0]}")
@@ -1273,7 +1274,19 @@ cmd_update() {
     new_ver=$(sed -n 's/^CODEO_VERSION=//p' "$upd_tmp/codeo" | head -n 1)
     [[ -n "$new_ver" ]] || new_ver=unknown
     if [[ "$new_ver" == "$CODEO_VERSION" ]]; then
-        echo "version: $CODEO_VERSION (already the newest)" 2>/dev/null || true
+        same=""
+        if command -v cmp >/dev/null 2>&1; then
+            same=identical
+            for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+                cmp -s "$upd_tmp/$name" "$dir/$name" 2>/dev/null || same=differ
+            done
+            cmp -s "$upd_tmp/codeo" "$self" 2>/dev/null || same=differ
+        fi
+        case "$same" in
+            differ) echo "version: $CODEO_VERSION (same version; the files differ from the installed ones)" 2>/dev/null || true ;;
+            identical) echo "version: $CODEO_VERSION (same version; the files are identical to the installed ones)" 2>/dev/null || true ;;
+            *) echo "version: $CODEO_VERSION (same version)" 2>/dev/null || true ;;
+        esac
     else
         echo "version: $CODEO_VERSION -> $new_ver" 2>/dev/null || true
     fi
@@ -1377,8 +1390,9 @@ go_branches() {
 }
 
 # cmd_go <N> [--container|--sandbox] [--yes]: start issue N and open its container from the home clone, in
-# steps (keychain, home, branch, board, init, verify, container); each failure is one "go: <step>: <reason>"
-# line and the later steps do not run. Prints "container: codeo-<N>" ("sandbox:" for a sandbox) and "branch: <branch>".
+# steps (keychain, home, branch, board, init, verify, container); a failed step prints "go: <step>: <reason>"
+# (and, for init and verify, the run's result text) and the later steps do not run.
+# Prints "container: codeo-<N>" ("sandbox:" for a sandbox) and "branch: <branch>".
 cmd_go() {
     local n="" arg yes="" clone root dir out rc status ready backlog result branch errf berr kind
     local -a found=() issue_args=()
@@ -1411,6 +1425,8 @@ cmd_go() {
     }
     rm -f "$errf"
     mkdir -p "$dir" 2>/dev/null || go_fail home "could not create $dir"
+    command -v jq >/dev/null 2>&1 || go_fail home "jq is not installed"
+    command -v claude >/dev/null 2>&1 || go_fail home "claude is not installed"
 
     out=$(go_branches "$n" branch) || exit 1
     if [[ -n "$out" ]]; then
@@ -1424,7 +1440,7 @@ cmd_go() {
     status=${status%%$'\n'*}
     if [[ $rc -eq 3 ]]; then
         rm -f "$berr"
-        echo "codeo: go: board: not configured, skipped" >&2
+        echo "codeo: note: go: board: not configured, skipped" >&2
     elif [[ $rc -ne 0 ]]; then
         out=$(grep -v '^[[:space:]]*$' "$berr" | head -n 1) || out=""
         rm -f "$berr"
@@ -1448,7 +1464,6 @@ cmd_go() {
         fi
     fi
 
-    command -v jq >/dev/null 2>&1 || go_fail init "jq is not installed"
     errf=$(mktemp) || go_fail init "could not create a temporary file"
     rc=0
     out=$(cd "$clone" && claude -p "/codeo:init #$n --approved" --output-format json --permission-prompts none \
@@ -1481,7 +1496,7 @@ cmd_go() {
     issue_args=(issue "$n" "$branch")
     [[ -z "$kind_flag" ]] || issue_args+=("--$kind_flag")
     [[ -z "$yes" ]] || issue_args+=(--yes)
-    "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" >&2 || go_fail container "codeo ${issue_args[*]} failed; the branch is pushed and the card is In progress: retry with codeo ${issue_args[*]}"
+    "$BASH" "${BASH_SOURCE[0]}" "${issue_args[@]}" >&2 || go_fail container "codeo ${issue_args[*]} failed; the branch is pushed: retry with codeo ${issue_args[*]}"
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container

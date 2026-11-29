@@ -343,7 +343,7 @@ Details: [docs/skills.md#issue](docs/skills.md#issue).
 
 ### 2. /codeo:init
 
-- **Run:** `/codeo:init <number> [--approved]`. The number can be `42`, `#42` or the issue's URL. `--approved` is your approval given in advance, which `codeo go` passes: the review gate is skipped only when nothing in `init.md` is open and no stop applies, and the run records `approved in advance by the engineer (--approved)` under `## Notes`. A bare `--approved` still stops and asks for the issue.
+- **Run:** `/codeo:init <number> [--approved]`. The number can be `42`, `#42` or the issue's URL. `--approved` is your approval given in advance, which `codeo go` passes: the review gate is skipped only when nothing in `init.md` is open and no stop applies, and the run records `approved in advance by the command that started this run` under `## Notes`. A bare `--approved` still stops and asks for the issue.
 - **It asks:** almost nothing. It stops for one review of `init.md` (approve, change or reject; `--approved` skips it when nothing else is open), and for an override if you are taking over someone else's claim. Its own question list normally reads `None.`
 - **It checks who you are:** `github.sh user whoami` must name a person's GitHub account. It refuses when it cannot tell who you are (`CODEO_GITHUB_LOGIN` counts only in a hosted web session, where it is compared with the owner and the assignees like any login but cannot vouch for you) and when the account is a bot or an organization, and it records you as the owner in `init.md`. When it cannot add you to the issue's assignees it records an `assignee-add failed` line under `## Notes` and says so. Every later step then checks you are that owner (see Troubleshooting, "A lock that is stuck or not yours").
 - **It writes:** [.codeo/<N>/init.md](.codeo/done/143/init.md): the issue, the branch, the state, and the acceptance criteria word for word. It also copies the approved draft to `.codeo/<N>/issue.md`. It cuts and pushes the branch (`<type>/<N>-<slug>`), moves the card to In progress and takes the workflow lock. Once the push has claimed the branch, it assigns you to the issue. A failed assignment is recorded as an `assignee-add failed` line under `## Notes` of `init.md`, in a commit of its own that is pushed, and reported in the closing message; the claim stands on the pushed branch. Init stops before any of this when it cannot tell who you are.
@@ -549,9 +549,9 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 
 **A `codeo go` whose headless init or verify failed.** `codeo go` prints `codeo: go: init: <reason>` or `codeo: go: verify: <reason>`, then the run's result text.
 
-- **Symptom.** `go: init:` says the run did not succeed, was denied permission, or `jq` is not installed; `go: verify:` says the run pushed no branch holding `.codeo/<N>/init.md`, or that several branches hold it.
-- **Cause.** Either `jq` is not installed, and `codeo go` stops before it starts the headless run; or the headless `/codeo:init #<N> --approved` stopped before it pushed the branch: a question in `init.md`, a closed issue, another assignee or a failed script still stops it, because nobody can answer a headless run.
-- **Fix.** Read the result text under the line, then run `/codeo:init #<N>` in the home clone and answer what it asks, or install `jq`. For several branches, run `codeo issue <N> <branch>` with the one you mean.
+- **Symptom.** `go: init:` says the run did not succeed or was denied permission, and `go: home:` says `jq` or `claude` is not installed; `go: verify:` says the run pushed no branch holding `.codeo/<N>/init.md`, or that several branches hold it.
+- **Cause.** Either `jq` or `claude` is not installed, and `codeo go` stops at the `home` step before it writes to the board or starts the headless run; or the headless `/codeo:init #<N> --approved` stopped before it pushed the branch: a question in `init.md`, a closed issue, another assignee or a failed script still stops it, because nobody can answer a headless run.
+- **Fix.** Read the result text under the line, then run `/codeo:init #<N>` in the home clone and answer what it asks, or install `jq` and `claude`. For several branches, run `codeo issue <N> <branch>` with the one you mean.
 
 **A `codeo go` that stopped at the card.** This applies when the project has a board.
 
