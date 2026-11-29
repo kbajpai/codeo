@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 written: the build and the full suite pass and every criterion is met or not yet checkable, but the README row for a codename change tells the reader to delete five overlay files that hold no codename, which would lose their edits (F1, blocking), plus four small documentation inaccuracies (F2-F5, non-blocking). Verdict: back to `/codeo:implement`.
+Round 3 written: the build and the full suite pass, but the stop message for an edited run file (scripts/intake.sh) advises "finish the local copy by hand", which after the edit lets the next commit overwrite origin's finished run (F1, blocking), plus seven small documentation or determinism points (F2-F5, F7, F8; F6 and F9 no action). Verdict: back to `/codeo:implement`.
 
 ## Questions
 
@@ -170,7 +170,72 @@ No issue was filed by this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-11-29
+
+Graded base: 704063a4586f7e493ca90cadfc21aa7fe5d8cb57
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`, no `also changed on main:` lines. Graded commit `31c307b`. `overlap.sh 240` printed nothing (Q2 quotes the pairs).
+
+`scope.sh origin/main HEAD` (quoted): `scope: suite shell needed for unclassified paths:` (`.codeo/240/*.md`, `CONTRIBUTING.md`, `README.md`, `changelog.d/240.md`, `templates/containers/.devcontainer/Dockerfile`, `templates/containers/.devcontainer/codeo`, `templates/containers/.devcontainer/codeo.1`, `tools/changelog.sh`) then `suite.shell=true`.
+
+**Commands run.** Build (`true`): exit 0. `bash tests/run.sh`: `all cases passed` (1m12s). `bash scripts/containers.sh --check`: no line other than `ok`. `overlap.sh --outside 240`: nothing. The new `tests/intake.test.sh` against `704063a` fails `a_finished_run_on_origin_is_not_replaced_by_a_stale_local_pending_copy` (1), `an_edited_local_copy_of_a_finished_run_stops_with_one_line` (6), `run_file_does_not_resume_a_stale_pending_copy_of_a_finished_run` (2); against `1f6053d` it fails `two_drafts_with_one_slug_do_not_overwrite` (7) and `two_logins_the_same_day_make_two_run_files` (3). `codeo help rm extra`, `codeo version x` and `codeo --version x` each print the overview usage and `Try 'codeo --help'` (run under `env -i`).
+
+**Round 2 findings.** F1 (blocking in round 2) — fixed by `10ef1b9`; F2-F5 fixed by `10ef1b9`; round 2's F6 and F7 stay recorded as no action.
+
+**Criteria.** Unchanged from round 2 except where noted; every row below was settled again this pass by the commands above and the reviewer's per-file runs.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `git commit --am -m x` refused, with a test | met | `tests/home-guard.test.sh` `bash_commit_abbreviated_options` |
+| A quoted `-C`/`cd` target with a space refused from an issue checkout or listed | met | `bash_quoted_targets_with_a_space`; `docs/home-checkout.md` |
+| A rename into `.codeo/` that removes a tracked source is refused | met | `hooks/home-guard.sh` `--no-renames`, `bash_commit_rename_into_codeo` |
+| Every command F18 names is refused or on the page's list | met | `.codeo/done/192/qc.md:199`'s list against `hooks/home-guard.sh:69` and `docs/home-checkout.md`; see F6 for plumbing writes F18 does not name |
+| Wizard rerun with no codename in the repo name uses the kept codename | met | `tests/init.test.sh` `a_rerun_uses_the_kept_codename_when_the_repo_name_gives_none` |
+| After a codename change doctor or the docs say to re-seed | met; F7 notes the page does not mention renaming the home clone | `docs/container-templates.md:66`, `README.md:424` |
+| `perl` listed, or `containers.sh` renders without it | met | `containers_render_needs_no_perl` |
+| Invalid kept codename, non-object `repo`, `TODO-set-me` base refused before writing | met | `tests/containers.test.sh`, `tests/init.test.sh` |
+| `containers.sh --force` leaves a symlink's target untouched | met | `force_does_not_write_through_a_symlink` |
+| Each wording slip corrected or dropped with a reason | met | the diff and `docs/container-templates.md` |
+| The full suite passes | met | `bash tests/run.sh` ended `all cases passed` this pass |
+| `release-checklist.md` step 6 no longer says "remove the heading"; assemble refuses or the sentence leads right | met | `docs/release-checklist.md:90`, `text_before_the_first_heading_is_refused` |
+| A `yes, with one step: …` / `no — …` mix keeps the step | met | `tests/changelog.test.sh` "a yes note survives a caution" |
+| `Config schema:` and `none (…)` covered by tests; bad version or date rejected | met | `config_schema_arrow_is_refused`, `none_with_a_note_does_not_lead`, `bad_version_or_date` |
+| README, `docs/skills.md`, `CONTRIBUTING.md` state what the moved-base check, the pin and the init lease read do, with no sentence claiming more than the code | met for those three subjects; F4 notes the leading-`no` sentence omits the bare case | `README.md:350,391`, `docs/skills.md:67,200`, `CONTRIBUTING.md:43` |
+| `codeo update` prints a version line that is true when files changed and the constant did not; a test covers it | met | `.devcontainer/codeo` `cmd_update`, `t_update_same_version_says_so`, the man-page and identical tests |
+| Every #217 documentation statement matches the code; `go` writes the board only after its `jq` and `claude` checks | met | `.devcontainer/codeo` `go`, `t_go_missing_jq_stops_before_the_board`, `t_go_missing_claude_stops_before_the_board` |
+| Each finding fixed or recorded as accepted in the pull request description (#226) | not yet checkable — the pull request does not exist yet | — |
+| `bash tests/readme.test.sh` and `bash tests/run.sh` pass | met | `bash tests/run.sh` ended `all cases passed` this pass |
+| A finished triage run on origin is not replaced by a stale local `_Pending` copy; the test fails on the base | not met — F1: the stop message's own advice ("finish … the local copy by hand") leads to the overwrite | `scripts/intake.sh:415`; `tests/intake.test.sh` `a_finished_run_on_origin_is_not_replaced_by_a_stale_local_pending_copy` reproduced against `704063a` |
+| The two F9 naming tests fail against the old whole-directory commit | met | reproduced against `1f6053d` |
+| Each finding fixed or recorded as accepted in the pull request description (#238) | not yet checkable — the pull request does not exist yet | — |
+| README, `docs/`, help and man page lines named above match what the code prints | not met — F8 (the Try-line sentence) | `.devcontainer/README.md` |
+| `bash tests/run.sh` ends `all cases passed`, and the touched tests pass 20 of 20 runs under load | not yet checkable — the full suite ended `all cases passed` this pass; the 20-run loop is `implement.md`'s evidence and was not repeated | `CONTRIBUTING.md:31` |
+| Every finding above fixed or recorded as accepted in the pull request description | not yet checkable — the pull request does not exist yet | — |
+
+**Documentation check.** Reviewed against the diff: `docs/home-checkout.md`, `docs/dossier.md`, `docs/skills.md`, `docs/release-checklist.md`, `docs/container-templates.md`, `README.md`, `.devcontainer/README.md`, `CONTRIBUTING.md`, `skills/triage/SKILL.md`, `changelog.d/240.md`. The seed list that carries the codename, the `-C`/`cd` lists on the home-checkout page and the update line's three forms match the code. Untrue or incomplete statements: F3, F4, F5, F7, F8.
+
+**Independent review.** Opus review of `704063a..31c307b`: no critical finding, one important finding (F1 below), eight minors folded into F2-F9; "ready to merge in substance, with one fix strongly advised first". Quoted in plain text.
+
+**Findings.** All `/codeo:implement`'s.
+
+- **F1 — blocking, `/codeo:implement`'s.** `scripts/intake.sh:415`, the `reconcile_run` stop message: "holds edits to a run that is already finished on <branch>; finish or discard the local copy by hand (nothing was overwritten)". Verified by reading `reconcile_run` (:402-416): the stop applies only while the local copy is open (`run_is_open < "$path" || return 0`, :407). If the engineer takes the "finish" half and writes an outcome locally, the local copy is no longer open, `reconcile_run` returns 0, and the next `commit triage` builds the local file over origin's finished run — the overwrite this change exists to prevent, reached by following the tool's own advice. Cause: the message names a remedy that moves the file out of the case the guard covers. The message must name a remedy that cannot overwrite origin (merge origin's version into the local copy from `git show <tip>:<path>`, or delete the local file), or `commit` must also stop on a finished local copy whose blob is not in the tip's history while origin's copy is finished.
+- **F2 — non-blocking, `/codeo:implement`'s.** `scripts/intake.sh:437-449`, `run-file`: `reconcile_run` runs only for a name that beats the current best open run, and the names come from the associative array `seen`, whose iteration order is not defined; an older edited-and-finished-on-origin run beside a newer open run makes `run-file` stop or resume depending on that order, while `commit` always stops. Sorting the names first (or reconciling every name) makes it deterministic.
+- **F3 — non-blocking, `/codeo:implement`'s.** `skills/triage/SKILL.md:109`: the give-up instruction says only to replace the `_Pending …` line. `run_is_open` also reads a run with an empty or missing `## Outcome` as open, where there is no `_Pending` line, and neither text says to `restore triage` first when the file exists only on origin; `docs/dossier.md` mentions dropping the `### Q` lines but the skill does not.
+- **F4 — non-blocking, `/codeo:implement`'s.** `CONTRIBUTING.md:36` (the leading-`no` rule) says what follows a leading `no` is dropped for an em dash, hyphen, colon, comma, full stop or semicolon and an en dash is kept, but `tools/changelog.sh:99` strips a bare `no x` too (giving `no — x`), and `no – x` gives `no — – x`, a doubled dash.
+- **F5 — non-blocking, `/codeo:implement`'s.** `changelog.d/240.md` bullet 1: "a Bash call that writes nothing runs one `jq` and one `git rev-parse`" — a Bash call with no `git` in its text returns before any `rev-parse` (`hooks/home-guard.sh:180,240`), so "at most one" is true.
+- **F6 — non-blocking, no action.** `read-tree -u`, `checkout-index -f`, `symbolic-ref`, `commit-tree`, `filter-branch`, `reflog expire` and `submodule` are neither refused nor listed on `docs/home-checkout.md`; F18's list does not name them.
+- **F7 — non-blocking, `/codeo:implement`'s.** `README.md` (`codename` row) and `docs/container-templates.md:66` cover `--force` and re-seeding after a codename change but not that the home clone's folder must be renamed to `<newname>-home` and that existing `<old>-N` containers and volumes keep the old name (otherwise `role.sh` reads the old folder as `stray`).
+- **F8 — non-blocking, `/codeo:implement`'s.** `.devcontainer/README.md`: the sentence saying `Try 'codeo --help'` is printed "when the command is unknown or none was given" is untrue for known commands without a help page — `codeo help rm extra`, `codeo version x` and `codeo --version x` print it too (reproduced). The parallel wording "when the command has no help page of its own" is the accurate one.
+- **F9 — non-blocking, no action.** `tests/scope.test.sh:169` allows 30 s and `tests/inflight.test.sh:243` dropped the leading age digit; both are the issue's requested margins and the assertions can still fail.
+
+Parked from earlier rounds and not re-raised: the schema-refusal message, the line-1 title assumption, the no-`cmp` and unset-`HOME` update tests, the `open --help` exit list, the fresh-config owner/name check, `--env none` (round 1 F10), the 2026-02-31 date.
+
+No issue was filed by this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-11-29 — round 1: back to implement (F1-F4 blocking, F5-F11 non-blocking); Q1 raised and answered in the conversation · cost: 8m · opus-5-5 501k in + 8.3M cached / 40k out · sonnet-5-5 308k in + 694k cached / 736 out
 - 2026-11-29 — round 2: back to implement (F1 blocking, F2-F5 non-blocking); Q2 raised and answered in the conversation · cost: 10m · opus-5-5 558k in + 9.1M cached / 37k out · sonnet-5-5 386k in + 2.1M cached / 2k out
+- 2026-11-29 — round 3: back to implement (F1 blocking, F2-F5 F7 F8 non-blocking); no overlap question · cost: 10m · opus-5-5 628k in + 6.7M cached / 34k out · sonnet-5-5 26k in + 913k cached / 950 out
