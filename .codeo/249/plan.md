@@ -23,6 +23,7 @@ Round 1. Exploration is done; Q1 and Q2 are open and nothing is drafted past the
 **My recommendation:** A. It is the same Dockerfile and the same user, and the workflow is not interrupted.
 
 **Answer:**
+A — the throwaway image. (Engineer, 2026-11-29: "Go with your picks", which took my recommendation.)
 
 ### Q2 — Does the change get a test, and how far does it go?
 
@@ -35,6 +36,7 @@ Round 1. Exploration is done; Q1 and Q2 are open and nothing is drafted past the
 **My recommendation:** A.
 
 **Answer:**
+A — Dockerfile only. (Engineer, 2026-11-29: "Go with your picks", which took my recommendation.)
 
 ## Notes
 
