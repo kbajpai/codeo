@@ -75,6 +75,7 @@ DESCRIPTION
   -h or --help among the arguments of a command, before any --, prints this help; after a --, an
   argument that begins with - is a usage error. A bad or missing argument, or an unknown command,
   prints the usage on stderr, exits 2 and changes nothing.
+  An option value that is -h or --help is not taken as a value: it prints this help.
 
 OPTIONS
   --yes          (confirm) go on without asking

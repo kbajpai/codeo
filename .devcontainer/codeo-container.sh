@@ -13,6 +13,7 @@
 #                 recorded on the issue, and a duplicate on another host is asked about first (--yes answers it)
 # CODEO_CONTEXT   the .devcontainer directory of a local clone, to build the image from instead of the Git URL (the
 #                 repository is still cloned from CODEO_REPO_URL)
+# CODEO_HOST      the host-record script (default: codeo-host.sh beside this script)
 set -euo pipefail
 
 repo_url=${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}
@@ -100,7 +101,6 @@ wants_help() {
     done
     return 1
 }
-
 
 # The tracker: CODEO_TRACK, else codeo-track.sh beside this script (a bare script name has no slash, so its
 # directory is .).

@@ -149,7 +149,7 @@ ENVIRONMENT
   CODEO_TRACK       the tracker script codeo rm marks removals with
   CODEO_CONTEXT     the build context of the dev container image
   CODEO_SBX         the sbx program to run
-  CODEO_SBX_IMAGE   the image a sandbox starts from
+  CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
 
 EXAMPLES
@@ -253,7 +253,7 @@ ENVIRONMENT
   CODEO_TRACK      the tracker script codeo rm marks removals with
   CODEO_CONTEXT    the build context of the dev container image
   CODEO_SBX        the sbx program to run
-  CODEO_SBX_IMAGE  the image a sandbox starts from
+  CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
 
 EXAMPLES
   codeo issue 42
@@ -286,11 +286,13 @@ EXIT STATUS
   otherwise the status of the script that ran
 
 ENVIRONMENT
-  CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
-  CODEO_RAW_URL   the base URL the scripts are downloaded from
-  CODEO_REPO_URL  the repository codeo clones and records removals against
-  CODEO_TRACK     the tracker script codeo rm marks removals with
-  CODEO_CONTEXT   the build context of the dev container image
+  CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_RAW_URL    the base URL the scripts are downloaded from
+  CODEO_REPO_URL   the repository codeo clones and records removals against
+  CODEO_TRACK      the tracker script codeo rm marks removals with
+  CODEO_CONTEXT    the build context of the dev container image
+  CODEO_SBX        the sbx program to run
+  CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
 
 EXAMPLES
   codeo shell home
@@ -325,7 +327,7 @@ ENVIRONMENT
   CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_SBX        the sbx program to run
-  CODEO_SBX_IMAGE  the image a sandbox starts from
+  CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
 
 EXAMPLES
   codeo open 42
@@ -355,7 +357,8 @@ EXIT STATUS
   2  usage error
 
 ENVIRONMENT
-  CODEO_SBX  the sbx program to run
+  CODEO_HOME  the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_SBX   the sbx program to run
 
 EXAMPLES
   codeo list
@@ -390,9 +393,10 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
-  CODEO_SBX       the sbx program to run
-  CODEO_TRACK     the tracker script codeo rm marks removals with
+  CODEO_RAW_URL   the base URL the scripts are downloaded from
   CODEO_REPO_URL  the repository codeo clones and records removals against
+  CODEO_TRACK     the tracker script codeo rm marks removals with
+  CODEO_SBX       the sbx program to run
 
 EXAMPLES
   codeo rm 42
@@ -427,7 +431,12 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
+  CODEO_TRACK       the tracker script codeo rm marks removals with
+  CODEO_CONTEXT     the build context of the dev container image
+  CODEO_SBX         the sbx program to run
+  CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
 
 EXAMPLES
   codeo go 42
@@ -462,7 +471,9 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
+  CODEO_TRACK       the tracker script codeo rm marks removals with
   CODEO_SBX         the sbx program to run
 
 EXAMPLES
@@ -490,6 +501,7 @@ OPTIONS
 
 EXIT STATUS
   0  success
+  1  a refused home directory, or one that cannot be created
   2  usage error
 
 ENVIRONMENT
