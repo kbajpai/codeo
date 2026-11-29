@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# Guards the codeo(1) man page, .devcontainer/codeo.1 and its template: the page exists with mode 644, names the
+# version, has its sections in order and describes every command, flag, variable and exit code the help texts do.
+# The page is read as text (roff escapes normalised), not rendered, so no man renderer is needed.
+#
+#   bash tests/manpage.test.sh
+#
+# Exits 0 and prints "all cases passed"; prints one "FAIL <case>: <detail>" line per problem and exits 1.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+script="$repo/.devcontainer/codeo"
+page="$repo/.devcontainer/codeo.1"
+tpl="$repo/templates/containers/.devcontainer/codeo.1"
+# shellcheck source=fixtures/help-harness.sh
+source "$repo/tests/fixtures/help-harness.sh"
+
+commands="home issue shell open list rm go done default update help"
+sections=$'NAME\nSYNOPSIS\nDESCRIPTION\nCOMMANDS\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nFILES\nEXAMPLES\nSEE ALSO'
+case_name=""
+
+fail() { h_fail "$case_name" "$1"; }
+
+# text <page>: the page with roff escapes and font changes removed, as plain text.
+text() { sed -e 's/\\-/-/g' -e 's/\\f[BIRP]//g' -e 's/\\&//g' "$1"; }
+
+# section <page> <title>: the normalised text of one .SH section.
+section() { text "$1" | awk -v t="$2" '/^\.SH /{s=$0; sub(/^\.SH +"?/,"",s); sub(/"$/,"",s); on=(s==t); next} on'; }
+
+# help_of <args...>: the stdout of codeo <args> --help.
+help_of() { h_setup; h_run "$script" "$@" --help; printf '%s\n' "$h_out"; }
+
+# in_section <text> <heading>: the lines of a help section.
+in_section() { awk -v t="$2" '/^[A-Z][A-Z ]*$/{on=($0==t); next} on' <<<"$1"; }
+
+case_page_exists_and_is_not_executable() {
+    local f rel
+    for f in "$page" "$tpl"; do
+        [[ -f $f ]] || fail "$f: No such file"
+        [[ ! -x $f ]] || fail "$f is executable"
+        rel=${f#"$repo"/}
+        [[ $(git -C "$repo" ls-files -s -- "$rel" | cut -d' ' -f1) == 100644 ]] || fail "$rel is not mode 100644 in git"
+    done
+}
+
+case_th_names_the_version() {
+    local ver f th
+    ver=$(sed -n 's/^CODEO_VERSION=//p' "$script" | head -n1)
+    for f in "$page" "$tpl"; do
+        th=$(grep -m1 '^\.TH ' "$f" || true)
+        [[ $th == ".TH CODEO 1 \"2026-11-29\" \"codeo $ver\" \"codeo manual\"" ]] || fail "$f: .TH is '$th'"
+    done
+}
+
+case_sections_in_order() {
+    local f got
+    for f in "$page" "$tpl"; do
+        got=$(sed -n 's/^\.SH  *"\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "$f")
+        [[ $got == "$sections" ]] || fail "$f: sections are $(tr '\n' '|' <<<"$got")"
+    done
+}
+
+case_every_command_is_described() {
+    local overview c listed
+    overview=$(help_of)
+    listed=$(in_section "$overview" DESCRIPTION | sed -n 's/^    \([a-z]*\)  .*/\1/p' | tr '\n' ' ')
+    [[ ${listed% } == "$commands" ]] || fail "overview lists '$listed', the test expects '$commands'"
+    for c in $listed; do
+        grep -qF "\\fBcodeo $c" "$page" || fail "no \\fBcodeo $c tag"
+    done
+}
+
+case_every_flag_is_described() {
+    local c out flags f
+    for c in $commands; do
+        out=$(help_of "$c")
+        flags=$(in_section "$out" OPTIONS | grep -E '^  -' | sed 's/  .*//;s/^ *//' | grep -oE -- '--?[a-zA-Z][a-zA-Z-]*' | sort -u || true)
+        for f in $flags; do
+            section "$page" OPTIONS >"$h_dir/opts"
+            section "$page" COMMANDS >>"$h_dir/opts"
+            grep -qF -- "$f" "$h_dir/opts" || fail "codeo $c: $f is not on the page"
+        done
+    done
+    for f in --version -v -h --help; do
+        section "$page" OPTIONS | grep -qF -- "$f" || fail "$f is not in OPTIONS"
+    done
+}
+
+case_every_variable_is_described() {
+    local v
+    for v in $(in_section "$(help_of)" ENVIRONMENT | grep -oE '^  CODEO_[A-Z_]+' | tr -d ' ') CODEO_CODE; do
+        section "$page" ENVIRONMENT | grep -qF "$v" || fail "$v is not in ENVIRONMENT"
+    done
+}
+
+case_exit_codes_are_described() {
+    local n body
+    body=$(section "$page" "EXIT STATUS")
+    for n in 0 1 2 130 143; do
+        grep -qE "(^|[^0-9])$n([^0-9]|$)" <<<"$body" || fail "EXIT STATUS lacks $n"
+    done
+}
+
+case_template_matches_the_live_page() {
+    (cd "$repo" && bash scripts/containers.sh --check >"$h_scratch/check.out" 2>&1) || { cat "$h_scratch/check.out" >&2; fail "containers.sh --check failed"; }
+    grep -qxF 'containers: ok .devcontainer/codeo.1' "$h_scratch/check.out" || fail "no 'containers: ok .devcontainer/codeo.1' line"
+}
+
+case_no_placeholder_survives_a_render() {
+    local n
+    n=$(CODENAME=acme REPO_SLUG=acme/shop BASE_BRANCH=trunk perl -pe 's/\@CODENAME\@/$ENV{CODENAME}/g; s/\@REPO_SLUG\@/$ENV{REPO_SLUG}/g; s/\@BASE_BRANCH\@/$ENV{BASE_BRANCH}/g' "$tpl" | grep -c '@[A-Z_]*@' || true)
+    [[ $n -eq 0 ]] || fail "$n placeholder line(s) survive a render"
+    ! grep -q 'kbajpai\|codeo-[0-9<]' "$tpl" || fail "the template names codeo's own repository or containers"
+}
+
+case_renders_when_a_renderer_exists() {
+    if command -v man >/dev/null && { command -v nroff >/dev/null || command -v mandoc >/dev/null; }; then
+        local err
+        err=$(man -l "$page" 2>&1 >/dev/null) || fail "man -l failed: $err"
+        ! grep -qi warning <<<"$err" || fail "man warns: $err"
+    else
+        echo "skip: no man renderer"
+    fi
+}
+
+cases=(
+    case_page_exists_and_is_not_executable
+    case_th_names_the_version
+    case_sections_in_order
+    case_every_command_is_described
+    case_every_flag_is_described
+    case_every_variable_is_described
+    case_exit_codes_are_described
+    case_template_matches_the_live_page
+    case_no_placeholder_survives_a_render
+    case_renders_when_a_renderer_exists
+)
+for case_name in "${cases[@]}"; do
+    "$case_name"
+done
+h_finish
