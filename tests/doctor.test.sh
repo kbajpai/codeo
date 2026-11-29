@@ -446,8 +446,15 @@ doctor_rejects_an_unknown_argument() {
     [[ $se == "usage: doctor.sh"* ]] || fail "no usage on stderr"
 }
 
+doctor_skill_runs_the_script_with_the_flag() {
+    local f="$plugin_root/skills/doctor/SKILL.md"
+    grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.sh" --markdown' "$f" || fail "skill does not pass --markdown"
+    grep -qF 'Report its output verbatim' "$f" || fail "skill lost the verbatim sentence"
+}
+
 for c in doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
     doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
+    doctor_skill_runs_the_script_with_the_flag \
     doctor_without_a_base_branch_key_says_config_is_unusable \
     doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels doctor_fails_containers_without_the_plugin_pin doctor_overlays_ok_with_trailing_whitespace_and_crlf doctor_overlays_fail_on_a_duplicate_section \
     doctor_overlays_hint_at_a_double_space_heading doctor_superpowers_json_without_plugins_key_is_not_a_fail \
