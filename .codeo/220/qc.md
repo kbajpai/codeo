@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 ran every step through the review and stopped at step 10 on Q2: this pass's own 20-run check failed at run 19 on a test this branch did not touch, and what that means for acceptance criterion 1 is the engineer's to settle. No verdict is written while Q2 is open. Q1 (the overlap with #198) is answered. The evidence below stands for the next invocation, which re-reads this file.
+Round 1 is written: back to `/codeo:plan` (Q1 and Q2 answered). Nothing is open.
 
 ## Questions
 
@@ -35,6 +35,7 @@ The lock: `locked — skill:close behind #220` (engineer, in the conversation: "
 *Recommendation:* fix it here (the first). Criterion 1 is an explicit acceptance criterion and says "20 times in a row" without limiting it to causes; leaving the loop at 18 means the next red `tests` run is the one this issue was filed to end. The plan already knows the method (capture the cause, fix or bound it, state it), and it is one file and one assertion.
 
 **Answer:**
+Fix it here — back to `/codeo:plan` (engineer, in the conversation: "Go with your picks", 2026-11-29; recorded here by the skill).
 
 ## Notes
 
@@ -60,9 +61,38 @@ No issue was filed by this pass (`/codeo:issue` runs in a home checkout).
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1 — 2026-11-29
+
+Graded base: cd4a786cf4cfeadc2cf15b956ca7bcbdbd1fbc4a
+Behind: merged 2 commit(s) from origin/main before grading
+
+Commands and their output are under `## Notes` (the round-1 evidence list) and in the sections above: `scope.sh` → `suite.shell=true`; build `true` exit 0; `bash tests/run.sh` → `all cases passed`; the 20-run check `taskset -c 0-3 env CODEO_TEST_JOBS=8 bash tests/run.sh` on `595e4cd` → `run 1 ok` … `run 18 ok`, then `run 19: failed: home-guard.test.sh`.
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `bash tests/run.sh` passes 20 times in a row under parallel load, and the `tests` check no longer needs a rerun for these causes | the 20-run loop of this pass | not met — run 19 of 20 failed on `tests/home-guard.test.sh`, which this branch did not touch; Q2 answered "fix it here". The second half (no rerun on CI) can only be seen on `main` after the merge |
+| 2 | No test pipes a producer into `grep -q` under `pipefail` without capturing the output first | `tests/pipefail-safe.test.sh` (`all cases passed`) and a hand scan of `tests/*.sh` (0) | met |
+| 3 | `tests/sandbox.test.sh` passes with a global excludes file that lists `.sbx` | `GIT_CONFIG_GLOBAL=<excludes listing .sbx> bash tests/sandbox.test.sh` → `all cases passed`; the case `pin_setup_ignores_a_global_excludes_file_listing_sbx` | met |
+| 4 | The `live.test.sh` race has a recorded cause and a fix or a stated bound | `implement.md` Outcome and the comment above the case in `tests/live.test.sh`; `bash tests/run.sh` includes `live.test.sh` | met — the cause is recorded as the most probable, not a reproduced one |
+
+**Documentation.** `CONTRIBUTING.md` `## Tests` and `changelog.d/220.md` match the code except F2; the plan's "one page moves" holds; no wiki module.
+
+**Findings.**
+- F1 — non-blocking; plan's. `tests/pipefail-safe.test.sh` duplicates, more weakly, `tests/fixtures/pipefail-safe/hits.awk` (#193); it flags a quoted `| grep -q` in a string or comment.
+- F2 — non-blocking; implement's. `CONTRIBUTING.md:25` and `changelog.d/220.md` say "any test" where the guard has listed misses.
+- F3 — non-blocking; implement's. The sandbox case's negative control accepts any non-zero exit (`tests/sandbox.test.sh:1475-1479`).
+- F4 — non-blocking; plan's. The `tests/devcontainer.test.sh:1993` rewrite was needed only for the guard (a heredoc stub with no `pipefail`).
+- F5 — non-blocking; plan's, for `/codeo:triage`. `live`, `sync-main` and `devcontainer` tests run real `git` without the isolation `sandbox.test.sh` has.
+- F6 — blocking; plan's. `tests/home-guard.test.sh` failed at run 19 of the 20-run check. The only wall-clock assertion in it is "a 30 KB command is judged in 3 s" (`tests/home-guard.test.sh:318-322`); the file takes 3.3-3.5 s unloaded and one judgement took up to 2 s on one CPU with six busy loops. The failing assertion was not captured and the failure was not reproduced, so the cause is unconfirmed. The plan's footprint does not list `tests/home-guard.test.sh`, so only a new plan round can add it.
+
+No issue was filed by this pass.
+
+The environment is not configured, so there is no lease to release; the `skill:close` and `skill:init` leases stay with #220 until the merge.
+
+**Verdict: back to `/codeo:plan`.**
 
 ## Log
 
 - 2026-11-29 — round 1 stopped at step 2: Q1 raised (overlap with #198) · cost: 0m · opus-5-5 276k in + 324k cached / 841 out
 - 2026-11-29 — round 1 stopped at step 10: Q1 answered, Q2 raised (run 19 of 20 failed on home-guard.test.sh) · cost: 40m · opus-5-5 101k in + 2.1M cached / 24k out · sonnet-5-5 42k in + 6.6M cached / 11k out
+- 2026-11-29 — round 1: back to /codeo:plan; criterion 1 not met (run 19 of 20 failed on home-guard.test.sh), 5 non-blocking findings · cost: 50m · opus-5-5 101k in + 2.1M cached / 24k out · sonnet-5-5 49k in + 8.3M cached / 18k out
