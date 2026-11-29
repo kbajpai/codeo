@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q6 are answered ("go with your picks"). The plan is drafted at `.codeo/198/plan-draft.md` and waits for the engineer's approval; the footprint, the `skill:*` leases (`skill:close` is held by #220) and the outcome come after it.
+Round 1. Q1-Q6 are answered and the plan is approved (`docs/plans/2026-11-29-intake-collisions-198.md`). Q7 is open: #220 also changes `tests/close-skill.test.sh`. The footprint is committed; the leases and the outcome wait for Q7.
 
 ## Questions
 
@@ -101,6 +101,18 @@ I recommend the lock. #220's changes to close are to its test file's determinism
 **Answer:**
 Lock, wait behind #220, as recommended. Given in the conversation: "go with your picks".
 
+### Q7 — Overlap with #220 on `glob:tests/close-skill.test.sh`: how do the two plans coexist?
+
+**Why it matters:** `overlap.sh` found #220 (branch `fix/220-make-shell-tests-deterministic-under`, assignee kbajpai, step `plan (working)`, waiting on `/codeo:implement`) and this plan both changing `glob:tests/close-skill.test.sh`; #220 makes the shell tests deterministic there, Task 6 adds guards. Q6 settled the lease on `skill:close`; this asks about the shared file itself, and whether the hand-off waits for #220 to merge or only for its lease.
+
+- *Sequence after #220*: `/codeo:implement` starts once #220 has released `skill:close` and merged, so Task 6 builds on its version of the file. No merge conflict in the test. Recommended, as it follows from Q6.
+- *Proceed and coordinate*: implement beside #220 and resolve the conflict in `tests/close-skill.test.sh` at merge.
+- *Re-scope*: drop the `tests/close-skill.test.sh` guards from Task 6 and file them as a follow-up through `/codeo:issue`; close's criterion is then proved by `tests/archive.test.sh` alone.
+
+**Options:** sequence after #220 (recommended) · proceed and coordinate · re-scope.
+
+**Answer:**
+
 ## Notes
 
 Calls made without a question; say so in any answer if one is wrong.
@@ -130,3 +142,4 @@ _Pending — written at the hand-off._
 
 - 2026-11-29 — Q1-Q6 raised · cost: 1m · fable-5-2 90k in + 510k cached / 6k out
 - 2026-11-29 — Q1-Q6 answered, plan drafted (plan-draft.md) · cost: unavailable until the hand-off
+- 2026-11-29 — plan approved, footprint committed, overlap with #220 raised as Q7 · cost: unavailable until the hand-off
