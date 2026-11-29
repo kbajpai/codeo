@@ -21,8 +21,8 @@
 # else the number in the session's own title (the title's eight hex digits are its id's, or the event is a
 # SessionStart with source "resume"), recorded just before the last ledger line so the next fresh session
 # still follows the last number given out; else the number after the last ledger line's. When the ledger cannot be
-# read or written (or flock is missing or times out after two seconds) the title falls back to
-# "<window title> · <eight characters of the id>" with no number.
+# read or written (or flock is missing or times out after two seconds) a session whose own title already carries
+# a number keeps it, and any other session gets "<window title> · <eight characters of the id>" with no number.
 #
 #   bash .devcontainer/scripts/session-title.sh < <hook json>
 set -uo pipefail
