@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Phase 1, before the pull request: QC's round 2 verdict is clear, the tree is clean and pushed, and the branch merges cleanly with `origin/main` (`git merge-tree --write-tree` exit 0). It stopped at step 3 on an overlap with #233 (Q1). No pull request exists and the dossier is still under `.codeo/220/`.
+Phase 1, before the pull request: Q1 (the overlap with #233) is answered, "proceed and coordinate". QC round 2's verdict is clear, the tree is clean and pushed, and the branch merges cleanly with `origin/main`. Next: archive the dossier, push, open the pull request.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Phase 1, before the pull request: QC's round 2 verdict is clear, the tree is cle
 *Recommendation:* proceed and coordinate. #233 has already chosen to run beside this issue, its branch changes no file yet, and re-scoping or waiting would hold back the fix for the flakes that cost the reruns; #233's author writes new assertions as `grep -q X <(producer)` or a here-string, which `tests/pipefail-safe.test.sh` enforces after the merge.
 
 **Answer:**
+Proceed and coordinate (engineer, in the conversation: "go with your picks", 2026-11-29; recorded here by the skill).
 
 ## Notes
 
