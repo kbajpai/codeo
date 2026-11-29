@@ -8,11 +8,22 @@
 
 ## Where this stands
 
-Round 1, done. The plan `docs/plans/2026-11-29-posix-help-quickstart-233.md` is built: Tasks 1-16 and 18 are done, Task 17 (the optional man page render check on the engineer's own host) is left to the engineer. The build passes, `bash tests/run.sh` ends `all cases passed` and `bash scripts/containers.sh --check` exits 0 at `7ae59c4`. Next step: `/codeo:qc`.
+Round 2 (send-back from qc.md round 1) is started and stopped at its first step: a new overlap with #198 is waiting for an answer (Q1). Round 1 stays as written below. Next step: answer Q1, then `/codeo:implement` again.
 
 ## Questions
 
-None.
+### Q1 — #198 changed `README.md`, a file this change also changes. How do we handle it?
+
+**Why it matters:** `overlap.sh 233` printed `198	README.md`. #198 (`feat/198-stop-run-files-intake-drafts`, assignee kbajpai, step implement, waits `/codeo:qc`) has a one-line change in `README.md` (the `/codeo:issue` draft path becomes `.codeo/intake/new-<slug>.<login>/issue.md`, around line 333). This branch edits `README.md` in several places (a quick start subsection, Installing and Updating, the managed list, the `24 written, 1 kept` transcript), and round 2 touches it again for F6 and F7. #198 does not list `README.md` in its footprint, so neither plan raised it. The two edits are on different lines, so a textual conflict is unlikely, and whichever branch merges second takes a clean or trivial merge.
+
+- **A. Proceed and coordinate** — carry on; keep this change out of the `/codeo:issue` section of `README.md`, and let the second to merge resolve any conflict. Costs nothing now (recommended).
+- **B. Sequence after #198** — wait for #198 to merge, then sync and carry on. Safe, but this branch stops until then.
+- **C. Re-scope** — drop the `README.md` edits from this change. Not possible: the issue requires the README link to the quick start.
+
+**Options:** A (recommended) · B · C · no preference, you pick.
+
+**Answer:**
+
 
 ## Notes
 
