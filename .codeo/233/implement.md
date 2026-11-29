@@ -23,7 +23,7 @@ Round 2 (send-back from qc.md round 1) is started and stopped at its first step:
 **Options:** A (recommended) · B · C · no preference, you pick.
 
 **Answer:**
-
+A — proceed and coordinate. As recommended. Given in the conversation: "Go with your pick".
 
 ## Notes
 
