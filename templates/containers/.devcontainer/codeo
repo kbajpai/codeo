@@ -1211,6 +1211,12 @@ upd_cleanup() {
     [[ -z "$upd_new" ]] || rm -f "$upd_new"
 }
 
+# upd_man_note <what>: one stderr note that the man page was not updated. A failed write is harmless: a man
+# page problem must never fail the update.
+upd_man_note() {
+    echo "codeo: note: $1; the man page was not updated" >&2 || true
+}
+
 # cmd_update: replace codeo and its four scripts, and the man page, with the latest from the raw URL; a
 # failed script download changes nothing. All five scripts are downloaded into a fresh directory in the home
 # directory, each non-empty and starting with "#!", then the man page (non-empty, starting with "."); only
@@ -1240,9 +1246,9 @@ cmd_update() {
         echo "downloaded $name" 2>/dev/null || true
     done
     if ! curl -fsSL -o "$upd_tmp/codeo.1" "$base/.devcontainer/codeo.1" 2>/dev/null; then
-        echo "codeo: note: could not download $base/.devcontainer/codeo.1; the man page was not updated" >&2
+        upd_man_note "could not download $base/.devcontainer/codeo.1"
     elif [[ ! -s "$upd_tmp/codeo.1" || "$(head -c1 "$upd_tmp/codeo.1")" != "." ]]; then
-        echo "codeo: note: $base/.devcontainer/codeo.1 is not a man page; the man page was not updated" >&2
+        upd_man_note "$base/.devcontainer/codeo.1 is not a man page"
     else
         man_ok=1
         echo "downloading codeo.1" 2>/dev/null || true
@@ -1278,14 +1284,14 @@ cmd_update() {
         man_dir=${HOME:-}/.local/share/man/man1
         if [[ -z "${HOME:-}" ]]; then
             man_ok=""
-            echo "codeo: note: HOME is not set; the man page was not updated" >&2
+            upd_man_note "HOME is not set"
         elif mkdir -p "$man_dir" 2>/dev/null && chmod 644 "$upd_tmp/codeo.1" 2>/dev/null &&
             mv -f "$upd_tmp/codeo.1" "$man_dir/codeo.1" 2>/dev/null; then
             echo "installing codeo.1" 2>/dev/null || true
             echo "installed codeo.1" 2>/dev/null || true
         else
             man_ok=""
-            echo "codeo: note: could not install the man page into $man_dir; the man page was not updated" >&2
+            upd_man_note "could not install the man page into $man_dir"
         fi
     fi
     echo "installing codeo" 2>/dev/null || true

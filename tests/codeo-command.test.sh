@@ -1691,6 +1691,41 @@ t_update_man_page_mv_failure_is_a_note() {
     expect_man_note "could not install the man page into $cm_dir/h/.local/share/man/man1"
 }
 
+# expect_update_without_man_note: update went on to the end with the scripts and codeo installed.
+expect_update_without_man_note() {
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its four scripts" ]] || fail "stdout: $cm_out"
+    grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
+}
+
+t_update_man_note_with_stderr_closed() {
+    update_setup "$current"
+    echo codeo.1 >"$cm_dir/fail"
+    printf '#!/bin/bash\nexec "%s" "%s/inst/codeo" "$@" 2>&-\n' "$bash_abs" "$cm_dir" >"$cm_dir/wrap"
+    chmod +x "$cm_dir/wrap"
+    cm_script="$cm_dir/wrap"
+    cm_run update
+    expect_update_without_man_note
+}
+
+t_update_man_page_without_home_is_a_note() {
+    local mode
+    for mode in unset empty; do
+        update_setup "$current-$mode"
+        if [[ "$mode" == unset ]]; then
+            printf '#!/bin/bash\nunset HOME\nexec "%s" "%s/inst/codeo" "$@"\n' "$bash_abs" "$cm_dir" >"$cm_dir/wrap"
+        else
+            printf '#!/bin/bash\nHOME=\nexport HOME\nexec "%s" "%s/inst/codeo" "$@"\n' "$bash_abs" "$cm_dir" >"$cm_dir/wrap"
+        fi
+        chmod +x "$cm_dir/wrap"
+        cm_script="$cm_dir/wrap"
+        cm_run update
+        [[ "$cm_err" == "codeo: note: HOME is not set; the man page was not updated" ]] || fail "$mode: stderr: $cm_err"
+        expect_update_without_man_note
+    done
+}
+
 t_update_script_failure_leaves_the_man_page() {
     update_setup "$current"
     echo codeo-track.sh >"$cm_dir/fail"
@@ -3085,6 +3120,8 @@ cases=(
     t_update_man_dir_unwritable_is_a_note
     t_update_man_page_mv_failure_is_a_note
     t_update_script_failure_leaves_the_man_page
+    t_update_man_note_with_stderr_closed
+    t_update_man_page_without_home_is_a_note
     t_first_use_downloads_codeo_host
     t_update_partial_third_mv
     t_update_partial_final_mv
