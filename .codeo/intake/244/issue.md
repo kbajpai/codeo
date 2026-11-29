@@ -1,4 +1,4 @@
-# Issue (draft) — issue
+# Issue #244 — issue
 
 ## Problem statement
 
@@ -46,3 +46,7 @@ Each run would claim the issue, cut a branch and open a PR. Should each run:
 **Priority:** `priority: low` (rubric: nobody is waiting on this; it is a follow-up to a choice the engineer has yet to make)
 
 Body: scratchpad bench-body.md, copied in at filing.
+
+## Outcome
+
+Filed as #244 (enhancement, priority: low) after the engineer approved the draft.
