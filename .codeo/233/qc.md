@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, sent back. The build passes, `bash tests/run.sh` ends `all cases passed`, and round 1's four blocking findings are fixed. The independent review found two more: the documented install line leaves `codeo` non-executable when the man page cannot be fetched (F10), and `README.md` *Updating* does not say an existing install needs a second `codeo update` to get the page (F11). Next step: `/codeo:implement`.
+Round 3, clear. The build passes, `bash tests/run.sh` ends `all cases passed`, criteria 1-7 are met (the rendered man page is not checkable here) and the independent review found no Critical or Important issue. Next step: `/codeo:close`.
 
 ## Questions
 
@@ -127,7 +127,54 @@ No `/codeo:issue` was filed for this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-11-29
+
+Graded base: 04fc6f0a7d75dd1fe1e40e14d32925c63eaeab4b
+
+The branch already contained `origin/main` (`sync-main.sh`: "the branch already contains origin/main"), so no `Behind:` line. `overlap.sh 233` and `overlap.sh --outside 233` printed nothing. Graded at `2ade417`. No invariants file, no overlay rules and no environment are configured.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true`.
+
+**Build.** The `shell` suite's build is `true`: exit 0.
+
+**Suites.** `bash tests/run.sh`, run whole on the graded tree: ends `all cases passed`, exit 0, no `FAIL` line. `bash scripts/containers.sh --check`: every line `ok`. `bash tests/pipefail-safe.test.sh`: `all cases passed`.
+
+**Round 2's blocking findings, recapped**
+
+- F10 (blocking in round 2) — fixed by `17572af`. Run by hand in a temporary `HOME` with `curl` failing for `codeo.1`, `docs/quickstart.md` line 75 exits 22 and leaves `codeo` `-rwxr-xr-x`; the same line is in `README.md:305` and `.devcontainer/README.md:107` and `:321`, and `tests/readme.test.sh` and `tests/quickstart.test.sh` pin the order.
+- F11 (blocking in round 2) — fixed by `9d38ee1`; `README.md` *Updating*, `.devcontainer/README.md` and `docs/quickstart.md` say an installed `codeo` that predates the man page needs a second `codeo update`.
+- F12's minors (1), (3), (4), (5), (8), (9), (10) are fixed by `cdc6424`; F8 and F9 from round 1 and F12 (2), (6), (7) stand as non-blocking.
+
+**Acceptance criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `codeo --help`, `<command> --help`, `help <command>` print help to stdout, exit 0, every listed command | `tests/codeo-help.test.sh` `case_every_command_three_ways` (passes); by hand, 24 invocations with `CODEO_HOME=/nonexistent`: exit 0, empty stderr, the seven headings in order | met |
+| 2 | That help has the seven sections | same cases; the same 24 outputs | met |
+| 3 | `codeo-container.sh`, `codeo-sandbox.sh`, `install.sh` take `-h`/`--help`, exit 0 | `tests/script-help.test.sh` `case_help_forms` (passes); by hand, the three scripts, both flags: exit 0, seven sections, empty stderr | met |
+| 4 | Unknown command or flag exits 2, short usage on stderr, nothing on stdout | `case_usage_is_short`, `case_usage_errors`; by hand `codeo frob`, `--frob`, `rm --frob`, `issue --bogus` and `--frob` on the three scripts: exit 2, empty stdout, usage and a `Try '<tool> --help'` line | met |
+| 5 | `man codeo` shows the page after the documented install line, and `codeo update` refreshes it | install line: run by hand as above; page structure and drift: `tests/manpage.test.sh`; install and refresh: `tests/codeo-command.test.sh` (all pass). The rendered page and the `man` lookup are not run here: `man` is the minimized-system stub and no `groff`, `nroff` or `mandoc` exists, so Task 17 (`man .devcontainer/codeo.1` on the engineer's host) and the post-release `man codeo` check stand | met — rendering is not checkable here |
+| 6 | `docs/quickstart.md` exists, is linked from the README, each command in it is accepted | `tests/quickstart.test.sh` `case_every_codeo_command_is_accepted`, `case_links_resolve` (pass); `README.md` links it | met |
+| 7 | `bash tests/run.sh` ends `all cases passed`, with help, exit codes and man page pinned | `bash tests/run.sh` exit 0, `all cases passed` | met |
+
+**Documentation check.** Every page the plan named is changed. The behaviour text matches the code on the checks made (usage lines, flowchart edges, update progress lines and failure messages, exit-status lists, the install line). The one untrue statement found is F13 below. The `/codeo:issue` section of `README.md`, which #198 also edits, is untouched by this branch. The Mermaid diagram was not rendered (no renderer here); its edges were checked against the tool by hand.
+
+**Independent review** (`QC review:`, model `opus`, given the acceptance criteria and the diff only): "Ready to merge? Yes" — no Critical or Important issue; five Minor. It ran about 30 argument forms on `codeo` and all five scripts under `env -i`, and confirmed the template equality, the bash 3.2 syntax and the man page's best-effort path.
+
+**Findings**
+
+- **F13 — non-blocking — `/codeo:implement`'s.** `.devcontainer/README.md:170` says `codeo --help` lists every `CODEO_*` variable of the table above it under ENVIRONMENT and each command's help lists the ones it reads, but `CODEO_CODE` is in neither the overview's ENVIRONMENT (0 matches in `codeo --help`) nor `codeo open --help`'s ENVIRONMENT (it appears only in that page's DESCRIPTION); the man page lists it. Add it to both, or reword the sentence.
+- **F14 — non-blocking.** The reviewer's other minors: `.devcontainer/README.md:139` says "nothing else runs and nothing is checked first" while `codeo -h extra` exits 2 (verified) and `install.sh -h x` prints help and exits 0 (verified); `codeo help rm --help` and `codeo help -- rm` exit 2; the `codeo.1` progress lines print after the page is installed (documented); `codeo open --help` EXIT STATUS leaves out two exit-1 causes (`detect_kind` and `ensure_home` failures).
+- F8, F9 and F12 (2), (6), (7) from earlier rounds stand, non-blocking.
+
+No blocking finding. No `/codeo:issue` was filed for this pass; F8, F9, F13 and F14 are for `/codeo:triage` to collect.
+
+**Routing.** The help, the exit codes, the man page, the quick start and the install and update path meet the seven criteria, and the full suite is green. The open items are wording that does not change what a reader runs.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-11-29 — round 1: build and suites run, 7 criteria checked, independent review, 4 blocking findings, back to implement · cost: 8m · opus-5-5 584k in + 7.2M cached / 28k out · sonnet-5-5 427k in + 28k cached / 1k out
 - 2026-11-29 — round 2: build and suites run, 7 criteria checked, independent review, 2 blocking findings, back to implement · cost: 6m · opus-5-5 289k in + 5.5M cached / 28k out · sonnet-5-5 142k in + 517k cached / 2k out
+- 2026-11-29 — round 3: build and suites run, 7 criteria checked, independent review, no blocking finding, clear · cost: 5m · opus-5-5 346k in + 4.6M cached / 23k out · sonnet-5-5 27k in + 873k cached / 808 out
