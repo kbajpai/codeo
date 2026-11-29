@@ -65,11 +65,13 @@ is the container the message names.
 
 3. **Run the question-and-answer pass in the dossier — this is the skill's core, not a
    formality.** There is no issue number yet, so the file is
-   `.codeo/intake/new-<slug>/issue.md`, slugged from the working title and renamed in step 8.
+   `.codeo/intake/<DRAFT>/issue.md`, where `DRAFT=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" draft-dir <slug>)`
+   prints `new-<slug>.<login>` — the caller's own draft directory, slugged from the working title
+   and renamed in step 8, so two engineers drafting the same title never share one.
    `intake/` is ignored on every branch; the file's durable copy lives on the intake branch
    instead — see `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Intake`. Resuming a dossier this clone
    does not have yet (it was started on another machine), run
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" restore new-<slug>` first.
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" restore "$DRAFT"` first.
    `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md` is the format. Write the questions there as numbered
    entries and cover:
    - The problem as they see it, and where their account and the code disagree — which is right.
@@ -80,7 +82,7 @@ is the container the message names.
 
    Ask in small batches rather than one interrogation, and only about things whose answer would
    change the issue. Commit the file to the intake branch —
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" commit new-<slug> "docs(codeo): issue dossier for new-<slug>"`
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" commit "$DRAFT" "docs(codeo): issue dossier for $DRAFT"`
    — then print the path and the numbers still open, end the turn, and resume from the file when
    re-invoked; ask follow-ups as new numbers until the issue's shape stops moving. Every turn that
    writes the file ends with that commit, which is how a question left open survives the machine.
@@ -185,13 +187,14 @@ is the container the message names.
    This needs nothing but `gh`'s login, so it works the same on any machine; no GitHub MCP server
    is involved anywhere in this skill.
 
-8. **Rename the dossier directory, commit it, report, and stop.** `.codeo/intake/new-<slug>/`
-   becomes `.codeo/intake/<N>/` now that the number exists — that is what lets
+8. **Rename the dossier directory, commit it, report, and stop.** `.codeo/intake/<DRAFT>/`
+   (`new-<slug>.<login>`) becomes `.codeo/intake/<N>/` now that the number exists — that is what lets
    `/codeo:init` adopt it and what keeps the reasoning that produced the issue attached to the
    issue. The draft's title had no number to carry, so in the same commit as the rename,
    rewrite its first line to `# Issue #<N> — issue`, the title every dossier carries
    (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → The shape of a file`). Commit the rename in one step:
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" commit <N> "docs(codeo): issue dossier for #<N> — filed" --drop new-<slug>`.
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" commit <N> "docs(codeo): issue dossier for #<N> — filed" --drop "$DRAFT"`.
+   `--drop` removes only the caller's own draft, never another login's.
    Then, with a board (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .board` succeeds; exit 1
    with nothing printed means no board), put the new issue in the Backlog:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> backlog`, with `<N>` from the created
@@ -225,7 +228,7 @@ lifecycle — it runs before an issue number or a branch exists, and it hands of
 
 - **Reads** existing issues, the relevant code, and whatever context a calling skill passes.
 - **Writes** the GitHub issue, and `.codeo/intake/<N>/issue.md` — drafted under
-  `new-<slug>/` and renamed once the number exists — committed only to the intake
+  `new-<slug>.<login>/` and renamed once the number exists — committed only to the intake
   branch, through `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh"`, which never checks that branch
   out. Nothing on the default branch or on a feature branch: no branch cut, no commit where a PR
   could pick it up. With a board, also the new issue's card: its board Status, to Backlog only, through `board.sh`.

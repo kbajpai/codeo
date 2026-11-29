@@ -216,7 +216,7 @@ is the container the message names.
    each conflicting file by name, one per line, up to a blank line and git's messages. Any other
    exit is a stop — report what git printed. A conflict is a send-back to `/codeo:implement`, the same as
    review feedback:
-   - On a resume after the archive push (no pull request yet), un-archive first: `git mv .codeo/done/<N> .codeo/<N>`, staged
+   - On a resume after the archive push (no pull request yet), un-archive first: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/archive.sh" --undo <N>`, staged
      and committed with the round below, exactly as step 11 does. Then add
      `### Round <n> — conflicts with <base>` to `close.md`'s `## Outcome` (under `.codeo/<N>/`) — the next round
      after the highest `### Round` already there, or `### Round 1` when there is none — with the
@@ -251,11 +251,11 @@ is the container the message names.
    step carries on with that workflow's footprint alone.
 
 <!-- rule: close-17 -->
-4. **Archive the dossier, before the pull request opens.** `mkdir -p .codeo/done`, then
-   `git mv .codeo/<N> .codeo/done/<N>` — the files are tracked, so git records a rename. The
-   `mkdir` is for a project's first close: `git mv` will not create a missing destination
-   directory, and git tracks no empty one, so `.codeo/done/` exists only once something has been
-   archived into it. The archive reaches `<base>` with the merge, which is the only way it can:
+4. **Archive the dossier, before the pull request opens.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/archive.sh" <N>` —
+   the files are tracked, so git records a rename. The script creates `.codeo/done/` itself on a
+   project's first close. A refusal from `archive.sh` is a stop: it prints one `archive:` line
+   naming the path in the way; report that line and do nothing else — no merging, no overwriting.
+   The archive reaches `<base>` with the merge, which is the only way it can:
    nothing is committed to the base branch after the merge. Archive and push before opening the
    pull request: the head the pull request opens on carries no live dossier, so the first
    `qc-verdict` run passes, since that check fails closed on a live dossier.
@@ -319,7 +319,7 @@ is the container the message names.
    with what `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints.
 
 7. **Commit and push.** One commit carrying `.codeo/done/<N>/close.md`, staged by name — and, on a
-   return from review or a pull request opened on the live dossier, the rename `git mv` staged at
+   return from review or a pull request opened on the live dossier, the rename `archive.sh` staged at
    step 4 with it, since a first open archived and pushed it already — with the subject
    `docs(codeo): close dossier for #<N> — PR #<pr>` (`— round <n>` on a return from review, and
    only then: a first open resumed keeps the `— PR #<pr>` subject;
@@ -464,7 +464,7 @@ is the container the message names.
       its log, or each path `base-moved.sh` printed, one per line); then the line `qc round at review: <k>`, where `<k>` is the number of the latest
       `### Round` in `qc.md`'s `## Outcome` now, which step 2 compares the next clear round
       against. This round is what `/codeo:implement` reads after the send-back.
-    - Un-archive: `git mv .codeo/done/<N> .codeo/<N>`. The dossier's place is what tells every
+    - Un-archive: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/archive.sh" --undo <N>`. A refusal from it is a stop, reported as at step 4. The dossier's place is what tells every
       later invocation that review work is in flight (step 1's table), and a live dossier keeps the
       `qc-verdict` check failing until step 4 archives it again — staged on this return path and
       committed with step 7's record, or committed alone and pushed when step 3 sent back a first open
@@ -474,7 +474,7 @@ is the container the message names.
       preamble says; the send-back carries on whatever it prints.
     - Append this invocation's `## Log` line, ending ` · cost: ` with what
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints. Commit, staged by name — the
-      rename `git mv` staged, and `.codeo/<N>/close.md` — with the subject
+      rename `archive.sh` staged, and `.codeo/<N>/close.md` — with the subject
       `docs(codeo): close dossier for #<N> — review feedback` (or `— conflicts with <base>`), and
       push; a moved base's subject is `docs(codeo): close dossier for #<N> — base moved`. A failed push is reported loudly and the commit kept, and there is no hand-off until
       it lands: `/codeo:implement` reads the round from origin. Say what failed, and that the
@@ -684,7 +684,7 @@ saying to park it.
 Never infer a stash from a failing verdict — a change that isn't ready is a send-back, not a park;
 step 2's stop leaves the lease held, the dossier live and the card where it is.
 
-If the dossier is under `.codeo/done/<N>/`, move it back first — `git mv .codeo/done/<N> .codeo/<N>` —
+If the dossier is under `.codeo/done/<N>/`, move it back first — `bash "${CLAUDE_PLUGIN_ROOT}/scripts/archive.sh" --undo <N>` —
 since parked work is not finished work. Then add the next round to `close.md`'s `## Outcome` (the
 next after the highest `### Round` there, or `### Round 1` when there is none), headed exactly:
 
