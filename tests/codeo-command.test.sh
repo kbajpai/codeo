@@ -303,6 +303,13 @@ t_creates_home() {
     [[ -f "$cm_home/codeo-container.sh" ]] || fail "home not created and populated"
 }
 
+# expect_short_usage <err> [<synopsis>]: the usage error is two lines: "usage: " and the called command's one synopsis line (the generic line
+# when none is given), then the Try line.
+expect_short_usage() {
+    local want=${2:-codeo <command> [args]}
+    [[ "$1" == "usage: $want"$'\nTry \'codeo --help\' for more information.' ]] || fail "usage is not the short form of $want: $1"
+}
+
 t_help_lists_commands() {
     cm_setup "$current"
     cm_run help
@@ -312,8 +319,8 @@ t_help_lists_commands() {
         grep -qw "$c" <<<"$cm_out" || fail "help does not name $c"
     done
     grep -q 'export PATH="$HOME/.local/bin:$PATH"' <<<"$cm_out" || fail "help lacks the PATH line"
-    grep -qF 'exits 1' <<<"$cm_out" && grep -qF 'warns on stderr' <<<"$cm_out" ||
-        fail "help does not say a failed listing warns and exits 1"
+    cm_run list --help
+    grep -qF stderr <<<"$cm_out" && grep -q '^  1 ' <<<"$cm_out" || fail "list --help does not say a failed listing warns on stderr and exits 1: $cm_out"
     [[ ! -s "$cm_dir/calls" ]] || fail "help made calls"
 }
 
@@ -769,15 +776,20 @@ t_lookup_branch_list_failure() {
 
 t_help_names_kind_flags() {
     cm_setup "$current"
-    cm_run help
-    local c
-    for c in 'shell home|<N> [--container|--sandbox]' 'open <N> [--container|--sandbox]' 'rm <N> [--force] [--container|--sandbox]'; do
-        grep -qF -- "$c" <<<"$cm_out" || fail "help lacks '$c'"
+    local c w
+    for w in shell open rm; do
+        cm_run "$w" --help
+        case "$w" in
+            shell) c='shell home|<N> [--container|--sandbox]' ;;
+            open) c='open <N> [--container|--sandbox]' ;;
+            rm) c='rm <N> [--force] [--container|--sandbox]' ;;
+        esac
+        grep -qF -- "$c" <<<"$cm_out" || fail "help $w lacks '$c'"
     done
     cm_run frob
-    for c in 'shell home|<N> [--container|--sandbox]' 'open <N> [--container|--sandbox]' 'rm <N> [--force] [--container|--sandbox]'; do
-        grep -qF -- "$c" <<<"$cm_err" || fail "usage lacks '$c'"
-    done
+    expect_short_usage "$cm_err"
+    cm_run rm
+    expect_short_usage "$cm_err" "codeo rm <N> [--force] [--container|--sandbox]"
 }
 
 t_rm_refusal_stops_started_container() {
@@ -1459,7 +1471,7 @@ while [[ $# -gt 0 ]]; do
 done
 f=${url##*/}
 if grep -qxF "$f" "$d/fail" 2>/dev/null; then exit 22; fi
-if [[ -e "$d/body_$f" ]]; then cp "$d/body_$f" "$out"; else printf '#!/bin/bash\n# new %s\n' "$f" >"$out"; fi
+if [[ -e "$d/body_$f" ]]; then cp "$d/body_$f" "$out"; elif [[ "$f" == codeo.1 ]]; then printf '.TH TEST 1\n' >"$out"; else printf '#!/bin/bash\n# new %s\n' "$f" >"$out"; fi
 STUB
     cat >"$cm_dir/bin/mv" <<'STUB'
 #!/bin/bash
@@ -1487,13 +1499,14 @@ expect_update_untouched() {
     left=$(find "$cm_home" -mindepth 1 \( -name '.update.*' -o -name '*.part' \) | head -n 3)
     [[ -z "$left" ]] || fail "leftovers: $left"
     [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo: $(ls -A "$cm_dir/inst")"
+    [[ -z "$(find "$cm_dir/h" -name codeo.1)" ]] || fail "a man page was installed"
 }
 
 t_update_replaces_three() {
     update_setup "$current"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its four scripts" ]] || fail "stdout: $cm_out"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo, its four scripts and its man page" ]] || fail "stdout: $cm_out"
     grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
     grep -q 'new codeo-sandbox.sh' "$cm_home/codeo-sandbox.sh" || fail "sandbox script not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
@@ -1502,7 +1515,7 @@ t_update_replaces_three() {
     [[ -x "$cm_home/codeo-container.sh" && -x "$cm_home/codeo-sandbox.sh" && -x "$cm_dir/inst/codeo" ]] ||
         fail "an installed file is not executable"
     [[ "$(stat -c %a "$cm_home/codeo-container.sh" "$cm_home/codeo-sandbox.sh" "$cm_dir/inst/codeo" | sort -u)" == 755 ]] || fail "installed files are not all mode 755"
-    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 5 ]] || fail "want five curl -fsSL calls: $(cat "$cm_dir/calls")"
+    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 6 ]] || fail "want six curl -fsSL calls: $(cat "$cm_dir/calls")"
     local mvs
     mvs=$(grep '^mv ' "$cm_dir/calls")
     [[ "$(tail -n 1 <<<"$mvs")" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last mv is not onto codeo: $mvs"
@@ -1528,10 +1541,11 @@ t_update_prints_versions_and_each_file() {
         want+="downloading $f"$'\n'"downloaded $f"$'\n'
     done
     want+="version: $old -> $new"$'\n'
-    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo; do
+    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo.1 codeo; do
+        [[ "$f" != codeo.1 ]] || want+="downloading codeo.1"$'\n'"downloaded codeo.1"$'\n'
         want+="installing $f"$'\n'"installed $f"$'\n'
     done
-    want+="updated codeo and its four scripts"
+    want+="updated codeo, its four scripts and its man page"
     [[ "$cm_out" == "$want" ]] || fail "stdout: $cm_out"
 }
 
@@ -1555,7 +1569,7 @@ t_update_old_download_says_unknown() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -qxF "version: $old -> unknown" <<<"$cm_out" || fail "stdout: $cm_out"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its four scripts" ]] || fail "stdout: $cm_out"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo, its four scripts and its man page" ]] || fail "stdout: $cm_out"
 }
 
 t_update_failed_download_changes_nothing() {
@@ -1613,8 +1627,115 @@ expect_update_partial() {
 t_update_partial_second_mv() { expect_update_partial 2 "codeo-container.sh is new, codeo-sandbox.sh, codeo-host.sh, codeo-track.sh and codeo are still old"; }
 t_update_partial_third_mv() { expect_update_partial 3 "codeo-container.sh and codeo-sandbox.sh are new, codeo-host.sh, codeo-track.sh and codeo are still old"; }
 t_update_partial_fourth_mv() { expect_update_partial 4 "codeo-container.sh, codeo-sandbox.sh and codeo-host.sh are new, codeo-track.sh and codeo are still old"; }
-t_update_partial_final_mv() { expect_update_partial 5 "all four scripts are new, codeo is still old"; }
+t_update_partial_final_mv() { expect_update_partial 6 "all four scripts and the man page are new, codeo is still old"; }
 t_update_part_way_message_names_codeo_host() { expect_update_partial 3 "codeo-container.sh and codeo-sandbox.sh are new, codeo-host.sh, codeo-track.sh and codeo are still old"; }
+
+# update_man: the installed man page.
+update_man() { printf '%s\n' "$cm_dir/h/.local/share/man/man1/codeo.1"; }
+
+# expect_man_note <what>: update went on without the man page, with one note line and no codeo.1 line.
+expect_man_note() {
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" == "codeo: note: $1; the man page was not updated" ]] || fail "stderr: $cm_err"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its four scripts" ]] || fail "stdout: $cm_out"
+    ! grep -q '^install.* codeo\.1$' <<<"$cm_out" || fail "stdout has an install line for codeo.1: $cm_out"
+    grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
+    [[ ! -e "$(update_man)" ]] || fail "a man page was installed"
+    [[ -z "$(find "$cm_home" -name '.update.*')" ]] || fail "temp directory left"
+}
+
+t_update_installs_the_man_page() {
+    update_setup "$current"
+    printf '.TH CODEO 1\n.SH NAME\ncodeo\n' >"$cm_dir/body_codeo.1"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    cmp -s "$cm_dir/body_codeo.1" "$(update_man)" || fail "page missing or different"
+    [[ "$(stat -c %a "$(update_man)")" == 644 ]] || fail "mode is not 644"
+    [[ "$(grep '^mv ' "$cm_dir/calls" | tail -n 1)" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last mv is not onto codeo"
+    [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
+}
+
+t_update_man_page_download_failure_is_a_note() {
+    update_setup "$current"
+    echo codeo.1 >"$cm_dir/fail"
+    cm_run update
+    expect_man_note "could not download https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1"
+    ! grep -q 'codeo\.1' <<<"$cm_out" || fail "stdout names codeo.1: $cm_out"
+}
+
+t_update_man_page_not_roff_is_a_note() {
+    update_setup "$current"
+    printf '#!/bin/bash\n' >"$cm_dir/body_codeo.1"
+    cm_run update
+    expect_man_note "https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1 is not a man page"
+    ! grep -q 'codeo\.1' <<<"$cm_out" || fail "stdout names codeo.1: $cm_out"
+    update_setup "$current-2"
+    : >"$cm_dir/body_codeo.1"
+    cm_run update
+    expect_man_note "https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1 is not a man page"
+}
+
+t_update_man_dir_unwritable_is_a_note() {
+    update_setup "$current"
+    mkdir -p "$cm_dir/h/.local/share/man"
+    : >"$cm_dir/h/.local/share/man/man1"
+    cm_run update
+    expect_man_note "could not install the man page into $cm_dir/h/.local/share/man/man1"
+    ! grep -q 'codeo\.1' <<<"$cm_out" || fail "stdout names codeo.1 though it was not installed: $cm_out"
+}
+
+t_update_man_page_mv_failure_is_a_note() {
+    update_setup "$current"
+    echo 5 >"$cm_dir/mv_fail_at"
+    cm_run update
+    expect_man_note "could not install the man page into $cm_dir/h/.local/share/man/man1"
+}
+
+# expect_update_without_man_note: update went on to the end with the scripts and codeo installed.
+expect_update_without_man_note() {
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its four scripts" ]] || fail "stdout: $cm_out"
+    grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
+}
+
+t_update_man_note_with_stderr_closed() {
+    update_setup "$current"
+    echo codeo.1 >"$cm_dir/fail"
+    printf '#!/bin/bash\nexec "%s" "%s/inst/codeo" "$@" 2>&-\n' "$bash_abs" "$cm_dir" >"$cm_dir/wrap"
+    chmod +x "$cm_dir/wrap"
+    cm_script="$cm_dir/wrap"
+    cm_run update
+    expect_update_without_man_note
+}
+
+t_update_man_page_without_home_is_a_note() {
+    local mode
+    for mode in unset empty; do
+        update_setup "$current-$mode"
+        if [[ "$mode" == unset ]]; then
+            printf '#!/bin/bash\nunset HOME\nexec "%s" "%s/inst/codeo" "$@"\n' "$bash_abs" "$cm_dir" >"$cm_dir/wrap"
+        else
+            printf '#!/bin/bash\nHOME=\nexport HOME\nexec "%s" "%s/inst/codeo" "$@"\n' "$bash_abs" "$cm_dir" >"$cm_dir/wrap"
+        fi
+        chmod +x "$cm_dir/wrap"
+        cm_script="$cm_dir/wrap"
+        cm_run update
+        [[ "$cm_err" == "codeo: note: HOME is not set; the man page was not updated" ]] || fail "$mode: stderr: $cm_err"
+        expect_update_without_man_note
+    done
+}
+
+t_update_script_failure_leaves_the_man_page() {
+    update_setup "$current"
+    echo codeo-track.sh >"$cm_dir/fail"
+    local before
+    before=$(update_snapshot)
+    cm_run update
+    expect_update_untouched "$before" codeo-track.sh
+    [[ ! -e "$(update_man)" ]] || fail "a man page was installed"
+}
 
 t_update_installs_codeo_host() {
     update_setup "$current"
@@ -2107,10 +2228,10 @@ t_yes_refused_elsewhere() {
 
 t_usage_and_help_list_yes() {
     cm_setup "$current"
-    cm_run help
+    cm_run issue --help
     grep -qF 'issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]' <<<"$cm_out" || fail "help lacks --yes: $cm_out"
     cm_run issue
-    grep -qF '[--container|--sandbox] [--yes]' <<<"$cm_err" || fail "usage lacks --yes: $cm_err"
+    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]"
 }
 
 t_version_flags_print_the_constant() {
@@ -2145,7 +2266,7 @@ t_help_and_usage_list_version() {
     cm_run help
     grep -qF -- '--version, -v' <<<"$cm_out" || fail "help lacks --version: $cm_out"
     cm_run
-    grep -qF -- '--version, -v' <<<"$cm_err" || fail "usage lacks --version: $cm_err"
+    expect_short_usage "$cm_err"
 }
 
 # cm_keychain: the login keychain file in the scratch HOME.
@@ -2228,12 +2349,14 @@ t_bad_arguments_are_usage_before_the_keychain() {
 
 t_usage_and_help_list_go_and_done() {
     cm_setup "$current"
+    cm_run go --help
+    grep -q 'codeo go <N>' <<<"$cm_out" || fail "help go: $cm_out"
+    cm_run done --help
+    grep -q 'codeo done <N>' <<<"$cm_out" || fail "help done: $cm_out"
     cm_run help
-    { grep -q 'codeo go <N>' <<<"$cm_out" && grep -q 'codeo done <N>' <<<"$cm_out"; } || fail "help: $cm_out"
     { grep -qF "start the issue and open its container" <<<"$cm_out" && grep -qF "prove the issue finished and remove its container or sandbox" <<<"$cm_out"; } || fail "help text: $cm_out"
     cm_run
-    { grep -q '  go <N>' <<<"$cm_err" && grep -q '  done <N>' <<<"$cm_err"; } || fail "usage: $cm_err"
-    { grep -qF "start the issue and open its container" <<<"$cm_err" && grep -qF "prove the issue finished and remove its container or sandbox" <<<"$cm_err"; } || fail "usage text: $cm_err"
+    expect_short_usage "$cm_err"
 }
 
 # rm_stubs_152: rm_stubs for issue 152 (the stub names codeo-5).
@@ -2992,6 +3115,14 @@ cases=(
     t_update_partial_fourth_mv
     t_update_part_way_message_names_codeo_host
     t_update_installs_codeo_host
+    t_update_installs_the_man_page
+    t_update_man_page_download_failure_is_a_note
+    t_update_man_page_not_roff_is_a_note
+    t_update_man_dir_unwritable_is_a_note
+    t_update_man_page_mv_failure_is_a_note
+    t_update_script_failure_leaves_the_man_page
+    t_update_man_note_with_stderr_closed
+    t_update_man_page_without_home_is_a_note
     t_first_use_downloads_codeo_host
     t_update_partial_third_mv
     t_update_partial_final_mv

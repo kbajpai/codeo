@@ -127,7 +127,7 @@ usage_without_arguments_exits_2() {
     sb_setup usage
     sb_run
     ((sb_rc == 2)) || fail "exited $sb_rc, not 2"
-    [[ "$sb_err" == "$usage_line" ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" == "$usage_line"$'\n'"Try 'codeo-sandbox.sh --help' for more information." ]] || fail "stderr was: $sb_err"
     [[ -z "$sb_out" ]] || fail "stdout was: $sb_out"
 }
 

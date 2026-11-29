@@ -7,9 +7,10 @@
 # dropped and does not reinstall, with the command that restores it.
 #
 #   install.sh [--version vX.Y.Z] [--scope user|project]
+#   install.sh -h | --help
 #
 # Exit codes: 0 done; 1 a prerequisite is missing or another failure; 2 a usage error, before any
-# command runs. Every output line starts with "install: ". It never installs a system package.
+# command runs. Every message line starts with "install: ". It never installs a system package.
 
 # The arguments are parsed before the prerequisite check, so a usage error exits 2 and --help exits 0
 # whatever else is missing. set -u is not on yet, so every variable is set; no [[ =~ ]] (the head test bans it).
@@ -17,20 +18,77 @@ usage_text='install: usage: install.sh [--version vX.Y.Z] [--scope user|project]
 want_version=""
 scope="user"
 
-# usage [reason]: the reason (when given) and the usage line on stderr, exit 2.
+# help_text: the help of the script on stdout.
+help_text() {
+    cat <<'HELP'
+NAME
+  install.sh - install the codeo and superpowers Claude Code plugins in one command
+
+SYNOPSIS
+  install.sh [--version vX.Y.Z] [--scope user|project]
+  install.sh -h | --help
+
+DESCRIPTION
+  Install the codeo and superpowers plugins into Claude Code. codeo counts as installed when its
+  marketplace is pinned at the release and codeo has an entry at the asked scope; a pin at another
+  ref or repo is replaced, and a replace drops every codeo install the machine holds, naming each
+  one and the command that restores it. It never installs a system package, and a user-scope run
+  never touches a project's .claude/settings.json. It needs bash 4.3 or later, jq, git, gh and
+  claude. Every message line starts with "install: ".
+
+  Run it as: curl -fsSL <url>/install.sh | bash -s -- [options]
+
+  -h or --help among the arguments, before any --, prints this help and exits 0 before anything else
+  is checked. A bad option or value prints the usage on stderr, exits 2 and changes nothing.
+
+OPTIONS
+  --version vX.Y.Z    install this release (default: the highest vX.Y.Z tag)
+  --scope user|project
+                      where codeo is installed (default: user)
+  --                  end of options; an argument after it is a usage error
+  -h, --help          print this help and exit
+
+EXIT STATUS
+  0  done
+  1  a prerequisite is missing, or another failure
+  2  usage error, before any command runs
+
+ENVIRONMENT
+  CLAUDE_CONFIG_DIR  Claude Code's configuration directory (default: $HOME/.claude)
+
+EXAMPLES
+  install.sh
+  install.sh --version v1.0.12 --scope project
+  curl -fsSL <url>/install.sh | bash -s -- --scope user
+HELP
+}
+
+# usage [reason]: the reason (when given), the usage line and the Try line on stderr, exit 2.
 usage() {
     [ -z "${1:-}" ] || printf 'install: %s\n' "$1" >&2
     printf '%s\n' "$usage_text" >&2
+    printf "install: Try 'install.sh --help' for more information.\n" >&2
     exit 2
 }
 
 parse_args() {
     version_re='^v?[0-9]+\.[0-9]+\.[0-9]+$'
+    # -h/--help anywhere before a -- wins over everything else.
+    for help_arg in "$@"; do
+        case $help_arg in
+            --) break ;;
+            -h | --help)
+                help_text
+                exit 0 ;;
+        esac
+    done
+    unset help_arg
     while [ $# -gt 0 ]; do
         case $1 in
-            -h | --help)
-                printf '%s\n' "$usage_text"
-                exit 0 ;;
+            --)
+                shift
+                [ $# -eq 0 ] || usage "unexpected argument after --: $1"
+                ;;
             --version)
                 [ $# -ge 2 ] || usage "missing value for --version"
                 printf '%s\n' "$2" | grep -Eq "$version_re" || usage "malformed version: $2"

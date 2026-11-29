@@ -1,0 +1,184 @@
+.TH CODEO 1 "2026-11-29" "codeo 1.0.12" "codeo manual"
+.SH NAME
+codeo \- work a GitHub issue in a dev container or an sbx sandbox
+.SH SYNOPSIS
+.B codeo
+.I command
+[\fIargs\fR]
+.br
+.B codeo
+.B \-h
+|
+.B \-\-help
+|
+.B help
+[\fIcommand\fR]
+.br
+.B codeo
+.B \-\-version
+|
+.B \-v
+.SH DESCRIPTION
+.B codeo
+wraps
+.B codeo-container.sh
+and
+.BR codeo-sandbox.sh ,
+which live in
+.B $CODEO_HOME
+(default
+.BR ~/@CODENAME@ ).
+A bad or missing argument, or an unknown command, prints a short usage on stderr, exits 2 and runs nothing.
+\fB\-h\fR or \fB\-\-help\fR among a command's arguments, before any \fB\-\-\fR, prints that command's help;
+after a \fB\-\-\fR, an argument that begins with \- is a usage error.
+.SH COMMANDS
+.TP
+\fBcodeo home\fR [\fB\-\-rebuild\fR]
+Start the home dev container from the scripts in \fB$CODEO_HOME\fR, downloading any that are missing.
+It is the container \fBcodeo shell home\fR opens a shell in.
+.TP
+\fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
+Start a dev container (\fB@CODENAME@\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
+Without \fIbranch\fR codeo looks the branch up on origin.
+Without \fB\-\-container\fR or \fB\-\-sandbox\fR it uses the kind saved by \fBcodeo default\fR, container until one is saved.
+.TP
+\fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
+Open a shell in the home dev container, or in the container or sandbox of issue \fIN\fR.
+When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
+.TP
+\fBcodeo open\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
+Open the sbx sandbox of issue \fIN\fR in VS Code.
+It works on sandboxes only; \fB\-\-container\fR makes it refuse.
+The VS Code program is \fBCODEO_CODE\fR when set.
+.TP
+\fBcodeo list\fR
+Print one row per issue container or sandbox, "#\fIN\fR  \fIkind\fR  \fIstate\fR  \fIbranch\fR", containers first, each kind by number.
+It needs neither the scripts nor a download.
+A program that fails to list is reported on stderr and what the other shows is still printed.
+.TP
+\fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR]
+Remove the container or sandbox of issue \fIN\fR and record the removal on the issue.
+A container is checked for unsaved work first and kept when it holds some.
+.TP
+\fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
+From the @CODENAME@-home clone, take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
+Each failure is one line, "codeo: go: \fIstep\fR: \fIreason\fR", and the later steps do not run.
+It ends by printing the kind and name and the branch.
+.TP
+\fBcodeo done\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
+From the @CODENAME@-home clone, prove issue \fIN\fR is finished (issue closed, pull request merged, branch gone from origin) and only then remove its container or sandbox, as \fBcodeo rm\fR does without \fB\-\-force\fR.
+A failed proof names the first check that failed and removes nothing.
+.TP
+\fBcodeo default\fR [\fBcontainer\fR|\fBsandbox\fR]
+With no argument, print the saved default kind, container until one is saved.
+With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo go\fR start that kind unless told otherwise.
+.TP
+\fBcodeo update\fR
+Download codeo and its four scripts, check each is a non-empty script, and only then move them into place, codeo last.
+It also downloads this man page and installs it as \fB$HOME/.local/share/man/man1/codeo.1\fR; a problem with the page is one note on stderr and the update continues.
+A failed download or check changes nothing installed; a failed install names which files are new and which are still old.
+.TP
+\fBcodeo help\fR [\fIcommand\fR]
+With no argument, print the overview of codeo and its commands.
+With a command name, print that command's help, the same text \fBcodeo \fIcommand\fB \-\-help\fR prints.
+.SH OPTIONS
+.TP
+\fB\-h\fR, \fB\-\-help\fR
+Print help and exit.
+.TP
+\fB\-\-version\fR, \fB\-v\fR
+Print the codeo version.
+.TP
+\fB\-\-container\fR
+Choose the dev container kind (\fBissue\fR, \fBgo\fR), or look for the issue's container (\fBshell\fR, \fBopen\fR, \fBrm\fR, \fBdone\fR).
+.TP
+\fB\-\-sandbox\fR
+Choose the sbx sandbox kind, or the issue's sandbox.
+.TP
+\fB\-\-rebuild\fR
+Rebuild the container image instead of reusing it (\fBhome\fR, \fBissue\fR); a container only.
+.TP
+\fB\-\-yes\fR
+Answer yes to the script's question, so nothing waits for input (\fBissue\fR, \fBgo\fR).
+.TP
+\fB\-\-force\fR
+Remove even when the container holds unsaved work, or when the check cannot run (\fBrm\fR).
+.TP
+\fB\-\-\fR
+End of options; an argument after it that begins with \- is a usage error.
+.SH EXIT STATUS
+.TP
+.B 0
+Success; for \fBrm\fR, removed or nothing to remove.
+.TP
+.B 1
+A failure: a refusal, a failed download or lookup, a failed step of \fBgo\fR, a failed proof of \fBdone\fR, or docker or sbx failing to list in \fBcodeo list\fR, which still prints what it can.
+.TP
+.B 2
+A usage error.
+.TP
+.B 130
+Interrupted by SIGINT (\fBrm\fR, \fBupdate\fR).
+.TP
+.B 143
+Interrupted by SIGTERM (\fBrm\fR, \fBupdate\fR).
+.PP
+Otherwise, the status of the script that ran.
+.SH ENVIRONMENT
+.TP
+.B CODEO_HOME
+The directory holding the scripts and sandbox clones (default \fB~/@CODENAME@\fR).
+.TP
+.B CODEO_RAW_URL
+The base URL the scripts are downloaded from.
+.TP
+.B CODEO_REPO_URL
+The repository codeo clones and records removals against.
+.TP
+.B CODEO_TRACK
+The tracker script \fBcodeo rm\fR marks removals with.
+.TP
+.B CODEO_CONTEXT
+The build context of the dev container image.
+.TP
+.B CODEO_SBX
+The sbx program to run.
+.TP
+.B CODEO_SBX_IMAGE
+A file holding the one-line image pin a sandbox starts from.
+.TP
+.B CODEO_HOME_CLONE
+The home checkout \fBcodeo go\fR and \fBcodeo done\fR work in.
+.TP
+.B CODEO_CODE
+The VS Code program \fBcodeo open\fR starts.
+.TP
+.B HOME
+Where \fBcodeo update\fR installs this page: \fB$HOME/.local/share/man/man1\fR.
+.SH FILES
+.TP
+.B ~/.local/bin/codeo
+The command.
+.TP
+.B $CODEO_HOME
+Default \fB~/@CODENAME@\fR.
+Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR and \fBcodeo-sandbox.sh\fR, and the sandbox clones.
+.TP
+.B $CODEO_HOME/default
+The saved default kind, written by \fBcodeo default\fR.
+.TP
+.B ~/.local/share/man/man1/codeo.1
+This page.
+.SH EXAMPLES
+.nf
+codeo issue 42
+codeo issue 42 \-\-sandbox \-\-yes
+codeo shell 42
+codeo list
+codeo done 42
+codeo help rm
+.fi
+.SH SEE ALSO
+.BR codeo " \-\-help" ,
+.BR codeo-container.sh " \-\-help" ,
+.BR codeo-sandbox.sh " \-\-help"

@@ -104,31 +104,16 @@ Two variables change where the script reads from, and `CODEO_SBX` picks the sbx 
 Install it once:
 
 ```bash
-mkdir -p ~/.local/bin && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo && chmod +x ~/.local/bin/codeo
+mkdir -p ~/.local/bin ~/.local/share/man/man1 && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo && chmod +x ~/.local/bin/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1
 ```
 
-When `~/.local/bin` is not on `PATH`, `codeo help` ends with the one line to add to the shell profile: `export PATH="$HOME/.local/bin:$PATH"`. `codeo` never edits a shell profile.
+The install line makes `codeo` executable before it fetches the manual page, so a page that cannot be fetched does not stop `codeo` from being installed and executable. It puts the manual page at `~/.local/share/man/man1/codeo.1`, and `man codeo` shows it when `man` is installed and looks in that directory; when it does not find the page, add `$HOME/.local/share/man` to `MANPATH`, as the [quick start](../docs/quickstart.md#4-install-the-codeo-command) shows. When `~/.local/bin` is not on `PATH`, `codeo help` and `codeo --help` end with the one line to add to the shell profile: `export PATH="$HOME/.local/bin:$PATH"`. `codeo` never edits a shell profile.
 
 `~/codeo` (`CODEO_HOME`) holds what `codeo` keeps: the four scripts `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh` and `codeo-track.sh`, the sandbox clones `codeo-<N>`, the saved default kind in `default`, and a blob-less bare clone `.lookup.git` used to find branches. `codeo` makes `~/codeo` and downloads a missing script the first time a command needs it, then runs the scripts from there, so the commands need no particular working directory. Each download goes to a temporary file of its own in `~/codeo` and is renamed into place, and the scripts it installs are made executable. The lookup clone `.lookup.git` is made in a temporary directory and renamed into place, and every branch lookup runs under an exclusive `flock` on `~/codeo/.lookup.lock`, so two first-use commands started together are safe: the scripts and the lookup clone are complete whichever finishes first, and the clone is made once. When `CODEO_HOME` is unset and `~/codeo` is a git checkout (what `git clone` of this repository makes there), `codeo` stops with one line that asks for `CODEO_HOME` to name the directory it should keep its files in, and writes nothing. That covers every command that reads the home directory: `home`, `issue`, `shell`, `list`, `default`, `update`, and `rm` or `open` of a sandbox. `help` and a usage error never read it, so they go ahead. `rm` of a container reads `~/codeo` only to fetch a missing `codeo-track.sh` and never stops over it, and so does `open` of a container, which fails with "is a container" before it reads it. The one usage error that needs the kind (`--rebuild` for a sandbox) reads the home directory only for the saved default, so the stop comes first only when neither `--container` nor `--sandbox` is given. A relative `CODEO_HOME`, `CODEO_CONTEXT` or `CODEO_SBX_IMAGE`, and a `CODEO_SBX` that holds a `/`, are read against the directory `codeo` was started in, so a later `cd` inside `codeo` cannot change what it names; a `CODEO_SBX` with no `/` is a program name and stays one. `CODEO_RAW_URL` names another base URL to download from (default `https://raw.githubusercontent.com/kbajpai/codeo/main`), and `CODEO_REPO_URL` another repository (default `https://github.com/kbajpai/codeo.git`).
 
-`codeo help` lists the commands, and the kind flag `[--container|--sandbox]` on the commands that take it:
+Ask `codeo` for help three ways: `codeo --help` (or `codeo -h`) prints the overview and lists every command, `codeo <command> --help` prints one command's help, and `codeo help <command>` prints the same page. Each page has seven sections: NAME, SYNOPSIS, DESCRIPTION, OPTIONS, EXIT STATUS, ENVIRONMENT and EXAMPLES. The manual page describes the same commands in a separately written summary (with COMMANDS, FILES and SEE ALSO sections): after the install line above, `man codeo` opens it where `man` finds the page (see the `MANPATH` note in *Installing the `codeo` command*). The commands are in the table below, each with its kind flag `[--container|--sandbox]` where it takes one; `codeo --help` is the authoritative list.
 
-```text
-  codeo home [--rebuild]                                                  start the home dev container
-  codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]  start work on issue N
-  codeo shell home|<N> [--container|--sandbox]                            open a shell in the home or issue environment
-  codeo open <N> [--container|--sandbox]                                  open the issue's sandbox in VS Code
-  codeo list                                                              list issue containers and sandboxes
-  codeo rm <N> [--force] [--container|--sandbox]                          remove the issue's container or sandbox
-  codeo go <N> [--container|--sandbox] [--yes]                            start the issue and open its container
-  codeo done <N> [--container|--sandbox]                                  prove the issue finished and remove its container or sandbox
-  codeo default [container|sandbox]                                       show or set the default kind for issue
-  codeo update                                                            update codeo and its scripts
-  codeo help                                                              show this help
-  --version, -v    print the codeo version
-```
-
-`codeo update` downloads the newest `codeo` and its four scripts (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh` and `codeo-track.sh`) into a temporary directory inside `~/codeo`, checks that each file is non-empty and starts with `#!`, and only then moves them over the installed ones, `codeo` last. A failed download or check removes the temporary directory and changes nothing installed; a failure while moving the files names which are new and which are still old, and running `codeo update` again finishes it. `codeo update` overwrites the installed `codeo` and its four scripts in `~/codeo`, including any hand edits made to them, and prints its progress: `downloading <name>` and `downloaded <name>` for each of the five files (the four scripts, then `codeo`), then `version: <old> -> <new>` (`version: <old> (already the newest)` when they are equal, and `unknown` for the new version when the downloaded `codeo` has no `CODEO_VERSION` line), then `installing <name>` and `installed <name>` for each file, and last `updated codeo and its four scripts`. `codeo --version` (or `-v`) prints `codeo <version>` from the constant `CODEO_VERSION` in the command itself, without a call to any other program.
+`codeo update` downloads the newest `codeo`, its four scripts (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh` and `codeo-track.sh`) and its man page `codeo.1` into a temporary directory inside `~/codeo`, checks that each script is non-empty and starts with `#!` and that the man page is non-empty and starts with `.`, and only then moves them over the installed ones (the man page to `~/.local/share/man/man1/codeo.1`), `codeo` last. The man page is the one part that cannot fail the update: when it cannot be downloaded, is not a man page or cannot be written, `codeo update` prints one `codeo: note: ...; the man page was not updated` line on stderr and finishes the rest. A failed download or check of a script removes the temporary directory and changes nothing installed; a failure while moving the files names which are new and which are still old, and running `codeo update` again finishes it. `codeo update` overwrites the installed `codeo` and its four scripts in `~/codeo`, including any hand edits made to them, and prints its progress: `downloading <name>` and `downloaded <name>` for each of the five files (the four scripts, then `codeo`), then `version: <old> -> <new>` (`version: <old> (already the newest)` when they are equal, and `unknown` for the new version when the downloaded `codeo` has no `CODEO_VERSION` line), then `installing <name>` and `installed <name>` for each file; the man page has its own four lines (`downloading codeo.1`, `downloaded codeo.1`, `installing codeo.1`, `installed codeo.1`), printed together after `codeo-track.sh` and only when the page was installed. The last line is `updated codeo, its four scripts and its man page` (`updated codeo and its four scripts` when the man page was not updated). An installed `codeo` that predates the man page does not fetch it, so run `codeo update` a second time to install the page. `codeo --version` (or `-v`) prints `codeo <version>` from the constant `CODEO_VERSION` in the command itself, without a call to any other program.
 
 | Command | Long form | What it does |
 |---|---|---|
@@ -141,13 +126,62 @@ When `~/.local/bin` is not on `PATH`, `codeo help` ends with the one line to add
 | `codeo go <N> [--container\|--sandbox] [--yes]` | none | Starts issue N from the home clone and opens its container (see *Starting and finishing an issue with one command*). |
 | `codeo done <N> [--container\|--sandbox]` | none | Proves issue N finished, then removes its container with the safe `codeo rm`. |
 | `codeo default [container\|sandbox]` | none | Shows the saved default kind for `codeo issue`, or saves one. |
-| `codeo update`, `codeo help`, `codeo --version` | none | Update the command and the scripts; print the commands; print the command's version. |
+| `codeo update`, `codeo help [<command>]`, `codeo --version` | none | Update the command, the scripts and the man page; print the help; print the command's version. |
 
 With no `<branch>`, `codeo issue <N>` looks for the branch that holds `.codeo/<N>/init.md` on origin: it fetches `.lookup.git` on every lookup and tests each origin branch. One match is the branch. With none, or with several, it prints one line naming what it found, asks for `codeo issue <N> <branch>` and starts nothing. `issue` starts a container or a sandbox: the flag `[--container|--sandbox]` says which, else the saved default in `~/codeo/default` (`codeo default container` or `codeo default sandbox` saves it, `codeo default` shows it, and a container is the default when none is saved; when `codeo default <kind>` cannot create the directory it keeps the file in, it prints one line, `codeo: could not create <dir>`, and exits 1). `--rebuild` is a usage error when the kind is a sandbox, whether by flag or by the saved default; the usage message says why. `shell`, `open` and `rm` look at the host instead: a Docker container `codeo-<N>` and an sbx sandbox `codeo-<N>`. When only one exists it is used. When `docker` or `sbx` fails to list, `codeo` warns on stderr and, unless `--container` or `--sandbox` names the kind, stops with one line asking for the flag, because the other kind may hold `codeo-<N>`; nothing runs. With neither, `codeo` prints one line naming `codeo issue <N>` and exits 1; with both, it prints one line and `--container` or `--sandbox` picks. `.sbx/README.md` describes the sandbox side.
 
 `codeo list` prints one row per issue container or sandbox, containers first, each kind by number: `#<N>  <kind>  <state>  <branch>`. The state of a container is `running`, `paused`, `restarting` or `stopped`, and of a sandbox `running`, `detached` or `stopped`. The branch is read from the running container or from the sandbox's clone in `~/codeo`, and is `-` for a stopped container or a sandbox with no clone. `list` starts nothing. When an installed program fails to list, `codeo list` prints a warning on stderr, still prints what the other program shows, withholds `no issue containers or sandboxes` and exits 1. With nothing to list it prints `no issue containers or sandboxes`; with neither `docker` nor `sbx` installed it says so and exits 1.
 
-A bad or missing argument, or an unknown command, prints the usage on stderr and exits 2 without running `docker`, `sbx`, `git`, `curl` or a script. Otherwise, for the commands that run a script (`home`, `issue`, `shell`, `open`, and `rm` of a sandbox), the exit status is the called script's.
+A bad or missing argument, or an unknown command, prints the short usage on stderr, followed by a `Try 'codeo --help'` line, and exits 2 without running `docker`, `sbx`, `git`, `curl` or a script. Otherwise, for the commands that run a script (`home`, `issue`, `shell`, `open`, and `rm` of a sandbox), the exit status is the called script's. `--help` exits 0 and runs nothing; see *Help, exit codes and the manual* below.
+
+### Help, exit codes and the manual
+
+Every tool answers `-h` and `--help`: `codeo`, the four scripts (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`) and `install.sh`. The help goes to stdout and the exit status is 0; nothing else runs and nothing is checked first. For `codeo`, `--help` or `-h` among a command's arguments, before any `--`, prints that command's help, so `codeo rm --help`, `codeo help rm` and `man codeo` describe the same command and `codeo rm 42 --help` removes nothing.
+
+A bad or missing argument, or an unknown command, prints a short usage on stderr, then one line `Try '<tool> --help' for more information.`, exits 2 and runs nothing. For `codeo` the usage is the SYNOPSIS line of the command being run, not the whole help; the scripts print their own usage lines: `codeo-container.sh` its three command lines, `codeo-track.sh` the line of the subcommand run (and a `kinds:` line after `add` or `mark`, or when the subcommand is missing or unknown), `codeo-sandbox.sh` and `codeo-host.sh` one line each, and `install.sh` an `install: usage:` line. `--` ends the options: an argument after it that begins with `-` is a usage error, and `--help` after a `--` is not a request for help.
+
+```mermaid
+flowchart TD
+    A["codeo args"] --> B{first word}
+    B -- none --> U["short usage, exit 2"]
+    B -- "help [command] | -h alone | --help alone" --> H["help to stdout, exit 0"]
+    B -- "-h or --help followed by more words" --> U
+    B -- "--version | -v" --> V["codeo version, exit 0"]
+    B -- known command --> D{"--help or -h before any --?"}
+    B -- other --> U
+    D -- yes --> HC["that command's help to stdout, exit 0, nothing run"]
+    D -- no --> E{"after --: any argument starting with - ?"}
+    E -- yes --> U
+    E -- no --> F["validate arguments"]
+    F -- bad --> U
+    F -- ok --> G["run the command"]
+```
+
+The exit status follows one convention:
+
+| Status | Meaning |
+|---|---|
+| 0 | Success, or a help page. |
+| 1 | A refusal or a failed step, named on stderr in one `codeo: ...` line (`codeo list` prints what it can and exits 1 when `docker` or `sbx` fails to list). |
+| 2 | A usage error. |
+| 130, 143 | The command was interrupted by SIGINT or SIGTERM (`codeo rm` of a sandbox and `codeo update`; their EXIT STATUS says so). |
+| the script's | For `home`, `issue`, `shell`, `open` and `rm` of a sandbox, the status of the script `codeo` runs; for `shell`, the status of the shell in the container. |
+
+These variables change what the tools read or run. `codeo --help` lists them under ENVIRONMENT, and each command's help lists the ones it reads.
+
+| Variable | Meaning |
+|---|---|
+| `CODEO_HOME` | The directory holding the scripts and the sandbox clones. Default `~/codeo`. |
+| `CODEO_RAW_URL` | The base URL the scripts and the man page are downloaded from. |
+| `CODEO_REPO_URL` | The repository `codeo` clones and records removals against. |
+| `CODEO_TRACK` | The tracker script `codeo rm` marks removals with. Default `$CODEO_HOME/codeo-track.sh` (`~/codeo/codeo-track.sh`); `codeo-container.sh` and `codeo-sandbox.sh`, run by hand, default to the `codeo-track.sh` beside them. |
+| `CODEO_CONTEXT` | The `.devcontainer` directory of a local clone to build the image from (see the table in *Opening a container from the command line*). |
+| `CODEO_SBX` | The sbx program to run. |
+| `CODEO_SBX_IMAGE` | A file holding the one-line image pin a sandbox starts from, instead of `.sbx/claude-image` in the clone. |
+| `CODEO_HOME_CLONE` | The home checkout `codeo go` and `codeo done` work in. |
+| `CODEO_CODE` | The VS Code program `codeo open` runs, instead of `code`. |
+
+`man codeo` prints one manual that describes the same commands, where `man` finds the page, and `codeo update` refreshes it.
 
 ### Starting and finishing an issue with one command
 
@@ -284,14 +318,14 @@ Each file gets one line, `containers: wrote <path>`, `containers: skip <path>`, 
 **Where the `codeo` command downloads from.** The `codeo` command, and the scripts it downloads, come from the project's own repository on its base branch: `https://raw.githubusercontent.com/<owner>/<repo>/<base>`, where `<base>` is `baseBranch` in the config (default `main`). Commit `.devcontainer/`, `.sbx/` and `.codeo/` to that branch first, then install the command from the project's own copy:
 
 ```bash
-mkdir -p ~/.local/bin && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/<owner>/<repo>/<base>/.devcontainer/codeo && chmod +x ~/.local/bin/codeo
+mkdir -p ~/.local/bin ~/.local/share/man/man1 && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/<owner>/<repo>/<base>/.devcontainer/codeo && chmod +x ~/.local/bin/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 https://raw.githubusercontent.com/<owner>/<repo>/<base>/.devcontainer/codeo.1
 ```
 
 `CODEO_RAW_URL` names another base URL to download from, and `CODEO_REPO_URL` another repository to clone; in a rendered script their defaults are the project's own.
 
 **One `codeo` command per machine.** The install line puts the command at `~/.local/bin/codeo`, the same name and path as codeo's own command and as every other adopted project's, and the command carries its project's codename and repository. Installing another project's command at that path replaces the first, and `codeo` on `PATH` is whichever project's command was installed last: `codeo issue 5` then works on that project's repository and `codeo rm 5` removes that project's `<codename>-5`. To work with two projects, install each command under its own file name, for example the same line with `-o ~/.local/bin/<codename>` and `chmod +x ~/.local/bin/<codename>`. Renaming the file is enough: the command keeps its files in `~/<codename>` (one directory per codename, unless `CODEO_HOME` says otherwise) and `codeo update` replaces the file it runs as. The command's messages and the `codeo rm <N>` that a workflow prints still say `codeo`; type the renamed command in its place.
 
-**The repository must be public.** The image build (`https://github.com/<owner>/<repo>.git#<ref>:.devcontainer`), the container's clone and the downloads above fetch without credentials, so for a private repository the install line, `codeo issue <N>`, `codeo update` and the container's clone fail with no explanation. `CODEO_CONTEXT` (the `.devcontainer` directory of a local clone) builds the image without fetching it, but the container still clones from `CODEO_REPO_URL` with no credentials, so a private repository's container still fails at the clone. `CODEO_RAW_URL` can name a server that serves the four scripts without credentials, and a script already in `CODEO_HOME` is not downloaded again. The sandbox route's clone is made by the host's own `git`. codeo does not test a private repository and has no authenticated fetch.
+**The repository must be public.** The image build (`https://github.com/<owner>/<repo>.git#<ref>:.devcontainer`), the container's clone and the downloads above fetch without credentials, so for a private repository the install line, `codeo issue <N>`, `codeo update` and the container's clone fail with no explanation. `CODEO_CONTEXT` (the `.devcontainer` directory of a local clone) builds the image without fetching it, but the container still clones from `CODEO_REPO_URL` with no credentials, so a private repository's container still fails at the clone. `CODEO_RAW_URL` can name a server that serves the four scripts without credentials (and, optionally, the man page `.devcontainer/codeo.1`, which `codeo update` skips with a note when it is missing), and a script already in `CODEO_HOME` is not downloaded again. The sandbox route's clone is made by the host's own `git`. codeo does not test a private repository and has no authenticated fetch.
 
 **Where the `codeo` command keeps its files.** `CODEO_HOME` defaults to `~/<codename>`, and the codename defaults to the repository's name, so a project cloned to `~/<codename>` (the repository's name made to fit the rule, unless it is set) makes `home`, `issue`, `shell`, `list`, `default`, `update`, `go` and the sandbox forms of `open`, `rm` and `done` stop with "is a git checkout; set CODEO_HOME" (`help`, `--version` and a container's `rm`, `open` and `done` do not). Keep the project's clone elsewhere, or set `CODEO_HOME`.
 
