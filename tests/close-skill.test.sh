@@ -209,6 +209,8 @@ must_contain 'close-18 rule marker' '<!-- rule: close-18 -->'
 text_order 'base-moved.sh runs after the pull' "$s9" 'git pull --ff-only' 'scripts/base-moved.sh" <N>'
 text_order 'base-moved.sh runs before the BEHIND handling' "$s9" 'scripts/base-moved.sh" <N>' '**`BEHIND`**'
 text_order 'base-moved.sh runs before any merge' "$s9" 'scripts/base-moved.sh" <N>' 'git merge --no-edit origin/<base>'
+[[ $s9 == *'compares the base commit the graded tree contains (`git merge-base <sha> HEAD`) with `origin/<base>`'* ]] || fail "step 9 does not name the merge base"
+[[ $s9 != *'compares the graded commit with'* ]] || fail "step 9 still compares the graded commit with origin/<base>"
 for needle in 'every pass' 'whether or not' 'Exit 0' 'Exit 4' 'predates `Graded base:`' 'Exit 3' 'merge nothing' \
     'Name each' 'graded those files before the base changed them' '`— base moved`' 'step 11' \
     '`/codeo:implement`' 'Exit 1' 'quoting the stderr line' 'stdout carries only paths' 'on stderr'; do

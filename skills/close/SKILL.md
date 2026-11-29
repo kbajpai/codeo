@@ -392,7 +392,8 @@ is the container the message names.
      of step 9, after the pull above and whether or not the branch is `BEHIND`, run
      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/base-moved.sh" <N>`, which prints every file this branch
      changed that the base changed since QC graded it. It holds after an *Update branch* merge
-     too, since it compares the graded commit with `origin/<base>` and the branch's own changes.
+     too, since it compares the base commit the graded tree contains (`git merge-base <sha> HEAD`) with
+     `origin/<base>` and the branch's own changes.
      Its stdout carries only paths, one per line; the exit-1 and exit-4 lines are on stderr. Act
      on its exit:
      - Exit 0, nothing moved under a graded file: carry on to the `BEHIND` handling below.
