@@ -72,7 +72,7 @@ It installs the codeo and superpowers plugins for you. Claude Code sessions that
 ## 4. Install the codeo command
 
 ```bash
-mkdir -p ~/.local/bin ~/.local/share/man/man1 && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1 && chmod +x ~/.local/bin/codeo
+mkdir -p ~/.local/bin ~/.local/share/man/man1 && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo && chmod +x ~/.local/bin/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1
 ```
 
 Put `~/.local/bin` on `PATH`. In zsh, add this line to `~/.zshrc`; in bash, add it to `~/.bashrc`, or to `~/.bash_profile` on macOS:

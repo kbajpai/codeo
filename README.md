@@ -302,7 +302,7 @@ Commit `.devcontainer/`, `.sbx/` and `.codeo/` to your base branch: `codeo issue
 **The project's `codeo` command.** Once the files are on the base branch, install the project's own command on each host that runs `codeo issue <N>`, with `<owner>/<repo>` the repository and `<base>` its base branch (`baseBranch` in the config, default `main`):
 
 ```bash
-mkdir -p ~/.local/bin ~/.local/share/man/man1 && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/<owner>/<repo>/<base>/.devcontainer/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 https://raw.githubusercontent.com/<owner>/<repo>/<base>/.devcontainer/codeo.1 && chmod +x ~/.local/bin/codeo
+mkdir -p ~/.local/bin ~/.local/share/man/man1 && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/<owner>/<repo>/<base>/.devcontainer/codeo && chmod +x ~/.local/bin/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 https://raw.githubusercontent.com/<owner>/<repo>/<base>/.devcontainer/codeo.1
 ```
 
 The same line is in [.devcontainer/README.md](.devcontainer/README.md#using-this-in-another-project), next to the one-`codeo`-per-machine condition above.

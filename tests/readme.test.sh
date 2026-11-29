@@ -419,7 +419,7 @@ awk -v t="### Adopting codeo with containers" '/^### / { on = ($0 == t); next } 
     fail containers-transcript "Adopting codeo with containers has no code-fenced line starting init: ok containers:"
 
 # adopting-install-line: the adoption section shows the project's own codeo install line inside a code fence.
-awk -v t="### Adopting codeo with containers" '/^### / { on = ($0 == t); next } on && /^```/ { f = !f; next } on && f && /curl -fsSL -o ~\/.local\/bin\/codeo https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo && curl -fsSL -o ~\/.local\/share\/man\/man1\/codeo.1 https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo.1 && chmod \+x ~\/.local\/bin\/codeo/ { found = 1 } END { exit !found }' "$readme" ||
+awk -v t="### Adopting codeo with containers" '/^### / { on = ($0 == t); next } on && /^```/ { f = !f; next } on && f && /curl -fsSL -o ~\/.local\/bin\/codeo https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo && chmod \+x ~\/.local\/bin\/codeo && curl -fsSL -o ~\/.local\/share\/man\/man1\/codeo.1 https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo.1/ { found = 1 } END { exit !found }' "$readme" ||
     fail adopting-install-line "Adopting codeo with containers has no code-fenced project install line for the codeo command"
 
 # adopting-notes: the adoption section names the wizard's `init: note:` lines (the kept-seed and home-checkout notes, and the private-repository note).
