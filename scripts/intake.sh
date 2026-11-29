@@ -411,7 +411,7 @@ reconcile_run() {
             git show "$from:$path" > "$path"
             return 0
         fi
-    done < <(git rev-list "$from" -- "$path")
+    done < <(git rev-list --full-history "$from" -- "$path")
     die "$path holds edits to a run that is already finished on $branch; finish or discard the local copy by hand (nothing was overwritten)"
 }
 
