@@ -21,6 +21,7 @@ Round 1 stopped at step 2 on an overlap `overlap.sh 220` reported with #198 (Q1)
 *Recommendation:* the lock: `locked — skill:close behind #220` from this side too. This issue holds the lease, #198 has already chosen to wait for it, and `/codeo:close` releases it at the merge. Re-scoping would put back the race this issue exists to remove.
 
 **Answer:**
+The lock: `locked — skill:close behind #220` (engineer, in the conversation: "Go with your pick", 2026-11-29; recorded here by the skill).
 
 ## Notes
 
