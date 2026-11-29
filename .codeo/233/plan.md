@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q5 are answered ("go with your picks": every recommendation taken) and the plan is being drafted. Exploration is done (the host command, the four scripts it wraps, `install.sh`, the tests that pin their help and usage, the docs that quote it, the templates). The calls I will make unless you object are under `## Notes`.
+Round 1, done. Q1-Q5 are answered ("go with your picks") and the plan is approved and committed: `docs/plans/2026-11-29-posix-help-quickstart-233.md`. Next step: `/codeo:implement`. Exploration covered the host command, the four scripts it wraps, `install.sh`, the tests that pin their help, the docs that quote it and the templates. The calls I will make unless you object are under `## Notes`.
 
 What exploration found that shapes the questions:
 
@@ -64,7 +64,7 @@ The container route as the main path, with a short sandbox section linking to `.
 
 ### Q5 — #220 changes four of the test files this plan changes. How do the two coordinate?
 
-**Why it matters:** `#220` (`fix/220-make-shell-tests-deterministic-under`, assignee `kbajpai`, step `qc`, sent back to `/codeo:plan` by its first QC round) changes `tests/codeo-command.test.sh`, `tests/install.test.sh`, `tests/sandbox.test.sh` and `tests/cmd-mode.test.sh`. This plan has to edit the help and usage cases in each of them (about forty cases in `tests/codeo-command.test.sh` alone), and add new cases that use the helpers #220 may be rewriting. Whichever merges second resolves the conflicts.
+**Why it matters:** `#220` (`fix/220-make-shell-tests-deterministic-under`, assignee `kbajpai`, step `qc`, sent back to `/codeo:plan` by its first QC round) changes `glob:tests/codeo-command.test.sh`, `glob:tests/install.test.sh`, `glob:tests/sandbox.test.sh` and `glob:tests/cmd-mode.test.sh` (the tokens `overlap.sh` prints). This plan has to edit the help and usage cases in each of them (about forty cases in `tests/codeo-command.test.sh` alone), and add new cases that use the helpers #220 may be rewriting. Whichever merges second resolves the conflicts.
 
 **Options:** *proceed and coordinate* — start from `origin/main` and merge it at the start of each round, and put new cases in new files where that is possible (recommended; #220 is back in planning, so waiting on it has no end date) · *sequence after #220* — this plan waits until #220 is merged · *re-scope* — leave `tests/sandbox.test.sh`, `tests/cmd-mode.test.sh` and `tests/install.test.sh` out and give `codeo-container.sh`, `codeo-sandbox.sh` and `install.sh` their help in a follow-up issue.
 
@@ -87,6 +87,22 @@ Proceed and coordinate: merge `origin/main` at the start of each round. As recom
 
 **Footprint against other workflows.** `#198` (`feat/198-stop-run-files-intake-drafts`, step `init`) touches skills, `scripts/intake.sh`, `docs/dossier.md` and `docs/skills*.md`: no overlap with the files above. `#220` overlaps as Q5 says. This change touches nothing under `skills/**`, so it takes no `skill:` lease.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-11-29-posix-help-quickstart-233.md` (committed) |
+| Shape | a plan under `docs/plans/`, 18 checkbox tasks, each with its own proof command; no separate reference doc, the decisions are in the plan |
+
+**Decisions.** Help lives in each tool as a `help_text` function under one seven-section layout (`NAME`, `SYNOPSIS`, `DESCRIPTION`, `OPTIONS`, `EXIT STATUS`, `ENVIRONMENT`, `EXAMPLES`), checked before any validation or side effect. `-h`/`--help` anywhere before a `--` prints that command's help, exit 0; after `--` an argument starting with `-` is a usage error. A usage error is the usage plus a `Try '<tool> --help'` line, exit 2, nothing on stdout. All of `codeo`, the four host scripts and `install.sh` get this (Q2). The man page is a hand-written `.devcontainer/codeo.1`, fetched by the install line and by `codeo update` as a sixth, non-fatal download into `~/.local/share/man/man1` (Q1; `$XDG_DATA_HOME` dropped because `man` does not read it); it is a managed template file, so adopting projects get it (Q3). The quick start leads with the container route (Q4). `CODEO_VERSION` stays 1.0.12 (release is #234). Tests: new files for every new case, edits to the four files shared with #220 limited to cases that pin the old text (Q5, proceed and coordinate).
+
+**Options rejected.** A man page written by the script itself (`codeo man --install`) and one generated from the help text (needs `help2man` or `pandoc`); help for only the three scripts the acceptance criterion names; leaving the man page out of the templates; a sandbox-first or two-route quick start; sequencing after, or re-scoping around, #220.
+
+**Documentation the plan changes.** `docs/quickstart.md` (new), `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `docs/container-templates.md`, `docs/home-checkout.md`, `docs/release-checklist.md`, `changelog.d/233.md`. No wiki module.
+
+**Intake questions resolved here.** None (intake's Q1-Q6 were answered before filing). `engineering:system-design` and `engineering:architecture` were not installed; their structure was applied directly. Work found and not filed: none.
+
+
 ### Footprint
 
 ```
@@ -96,10 +112,7 @@ exclusive:  none
 sequenced:  beside #220 — tests/codeo-command.test.sh, tests/install.test.sh, tests/sandbox.test.sh, tests/cmd-mode.test.sh (Q5)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-29 — Q1-Q5 raised · cost: 6m · fable-5-2 76k in + 638k cached / 5k out · sonnet-5-5 313k in + 6.2M cached / 44k out
+- 2026-11-29 — planned: docs/plans/2026-11-29-posix-help-quickstart-233.md · cost: 25m · fable-5-2 76k in + 638k cached / 5k out · sonnet-5-5 396k in + 9M cached / 105k out
