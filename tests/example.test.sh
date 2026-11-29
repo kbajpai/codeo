@@ -158,7 +158,7 @@ the_dockerfile_points_chrome_bin_at_a_no_sandbox_wrapper() {
     bin=$(sed -n 's/^ENV CHROME_BIN=//p' "$df")
     [[ -n $bin ]] || fail "no ENV CHROME_BIN"
     grep -q "$bin" <(grep -v '^ENV CHROME_BIN=' "$df") || fail "the Dockerfile never creates $bin"
-    grep -E "$bin" "$df" | grep -v '^ENV' | grep -q -- '--no-sandbox' || fail "the wrapper $bin does not pass --no-sandbox"
+    grep -q -- '--no-sandbox' <(grep -E "$bin" "$df" | grep -v '^ENV') || fail "the wrapper $bin does not pass --no-sandbox"
 }
 
 host_run_refuses_without_docker_and_arguments() {
