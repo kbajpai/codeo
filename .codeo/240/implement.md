@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 finished: all 10 tasks of `docs/plans/2026-11-29-close-medium-qc-leftovers-240.md` are built, reviewed (one task review each plus a whole-branch review) and committed; the build step and `bash tests/run.sh` pass. Ready for `/codeo:qc`.
+Round 2 finished, answering qc.md round 1: F1-F9 and F11 are fixed and reviewed, F10 is accepted, the build and `bash tests/run.sh` pass. Ready for `/codeo:qc`.
 
 ## Questions
 
@@ -48,6 +48,25 @@ None.
 - Task 9 changed one line only; Task 10 chose `Safe to bump mid-workflow: yes, with one step`.
 - The final reviewer found the changelog bullet for `codeo update` misstated the printed line; fixed before this outcome.
 
+### Round 2
+
+2026-11-29
+(send-back from qc.md round 1)
+
+Every finding was checked against the code first; all of F1-F9 held and were fixed in one commit (`3ccc684`), plus one sentence the re-review found untrue (`aab7f60`). F10 is recorded as accepted, F11 is fixed (the unresolvable-target test is now discriminating) and its second half (`tests/scope.test.sh` margin) is left as a load margin.
+
+- **F1:** an unresolvable `git -C` target stays allowed (the decided behaviour) and is now listed under "What it does not see" in `docs/home-checkout.md`; the page says only an unresolvable `-C` target makes the command unseen, while an unresolvable `cd` target leaves the directory as it was and the command is judged where it ran. `bash_unresolvable_targets_are_listed_not_refused` now allows `git -C "$HV" push`, `-C ~/x`, `-C $VAR/x` and a nonexistent `-C` while `git push` and `git -C . push` stay denied.
+- **F2:** `CONTRIBUTING.md` says the three variables make git read no system, global or XDG config (verified with a scratch `HOME`).
+- **F3:** `codeo update` also compares the man page (`codeo.1`) with the installed one; a man-page-only change, or one not installed, reads `differ`; with the man page not downloaded or `HOME` unset the line is the no-claim `version: X (same version)`. Both copies of `codeo` stay in parity; `.devcontainer/README.md` says so.
+- **F4:** `docs/dossier.md` and `skills/triage/SKILL.md` say to replace the `_Pending` line under `## Outcome`; two `tests/intake.test.sh` cases prove replacing closes the run and appending beneath does not.
+- **F5:** the attached `-C<dir>` branch, its tests and its mentions are removed (git rejects `-C/path`); the page says there is nothing to guard. This deviates from the plan's Q2 list, which named an attached `-C<dir>`.
+- **F6-F9:** `changelog.d/240.md` states the `jq`/`rev-parse` cost truthfully; `setup.sh --containers` with no `origin/HEAD` names `git remote set-head origin -a` or plain `setup.sh` first; `docs/dossier.md` states that a bold `**Graded base:**` is ignored and an earlier round's recognised line is then used; README and `docs/skills.md` say `init` prints the `holds`/`waits for` lines, writes them nowhere, and a successful `codeo go` prints only `container:` and `branch:`.
+
+**Accepted:** F10 (with `--env none` the wizard takes no containers refusal and still writes a missing codename; the criterion covers the containers path and nothing is written for containers). Minor, parked: no test for `codeo update` with `HOME` unset.
+
+**Build and checks:** the `shell` build (`true`) exited 0; `bash tests/run.sh` ends `all cases passed`; `bash scripts/containers.sh --check` prints only `ok` lines; `overlap.sh --outside 240` prints nothing. Q1 (overlap with #239) was answered "proceed and coordinate" in `qc.md`.
+
 ## Log
 
 - 2026-11-29 — implemented: 10 tasks, 15 commits c32367f..411b210 · cost: 80m · sonnet-5-5 1.3M in + 40.9M cached / 231k out
+- 2026-11-29 — round 2 after qc.md round 1: F1-F9 and F11 fixed, F10 accepted; 2 commits 3ccc684, aab7f60 · cost: 9m · sonnet-5-5 499k in + 6.4M cached / 29k out
