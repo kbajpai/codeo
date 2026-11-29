@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q6 are answered and the plan is approved (`docs/plans/2026-11-29-intake-collisions-198.md`). Q7 is open: #220 also changes `tests/close-skill.test.sh`. The footprint is committed; the leases and the outcome wait for Q7.
+Round 1. All of Q1-Q7 are answered and the plan is approved (`docs/plans/2026-11-29-intake-collisions-198.md`). #198 holds `skill:triage`, `skill:cleanup` and `skill:issue` and waits for `skill:close`, held by #220 (branch `fix/220-make-shell-tests-deterministic-under`). `## Outcome` stays pending until the lease is held; re-run `/codeo:plan` once #220 releases it.
 
 ## Questions
 
@@ -144,3 +144,4 @@ _Pending — written at the hand-off._
 - 2026-11-29 — Q1-Q6 raised · cost: 1m · fable-5-2 90k in + 510k cached / 6k out
 - 2026-11-29 — Q1-Q6 answered, plan drafted (plan-draft.md) · cost: unavailable until the hand-off
 - 2026-11-29 — plan approved, footprint committed, overlap with #220 raised as Q7 · cost: unavailable until the hand-off
+- 2026-11-29 — Q7 answered; took skill:triage, skill:cleanup, skill:issue; waiting for skill:close behind #220 · cost: unavailable until the hand-off
