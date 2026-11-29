@@ -57,7 +57,8 @@ the same reasons as `/codeo:issue`'s dossiers (`${CLAUDE_PLUGIN_ROOT}/docs/dossi
   its name: the items found, each a numbered question in
   `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md`'s format, with its `## Outcome` and `## Log`. Step 0 asks
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" run-file triage` for the name; it never builds one.
-  A later run the same day gets the next free name, `<YYYY-MM-DD>.<login>.2.md`. An older run file
+  An unfinished run of the caller's, from any day, is resumed; a later run the same day gets the next
+  free name, `<YYYY-MM-DD>.<login>.2.md`. An older run file
   named `<YYYY-MM-DD>.md` belongs to nobody: it is never resumed and never rewritten.
 
 The ledger's shape:
@@ -81,7 +82,7 @@ finding's first words), `implement:<N>:<slug>`, `stash:<N>`, `branch:<name>`,
 
 A filed issue that was never started
 has one fingerprint, `issue:<N>`, whichever source finds it; `intake:<dir>`
-is only for a `new-<slug>/` draft.
+is only for a `new-<slug>.<login>/` draft.
 
 ## Workflow
 
@@ -99,11 +100,14 @@ is the container the message names.
    folder to a clone that lacks it; an error saying there is no intake branch, or that it has no
    `triage` directory, means a first run: start a new run. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" run-file triage`. It prints `resume<TAB><path>`
-   when the caller has a run file with an open question, and `new<TAB><path>` with the name for a
-   new one. On `resume`, the run is in progress: resume it at step 5 rather than starting another.
-   On `new`, start a new run and write it to that path. Step 0 resumes only the caller's own run (a
-   run file is the caller's when its name carries their login) and never an older unowned
-   `<YYYY-MM-DD>.md`. A script failure is reported and the step stops.
+   when the caller has an open run file, and `new<TAB><path>` with the name for a new one. A run is
+   open while it has a question and no written outcome: a `### Q` line, and a `## Outcome` that is
+   empty or still starts `_Pending`. An answered run still resumes, from any day, until its
+   `## Outcome` is written. On `resume`, the run is in progress: resume it at step 5 rather than
+   starting another. On `new`, start a new run and write it to that path. Step 0
+   resumes only the caller's own run (a run file is the caller's when its name carries their
+   login) and never an older unowned `<YYYY-MM-DD>.md`. A script failure is reported and the step
+   stops.
 
 1. **Collect**, from what is pushed rather than what happens to be checked out:
    <!-- rule: triage-03 -->
@@ -196,7 +200,7 @@ is the container the message names.
         than one PR — an older one still open against a base other than the base branch, shadowed
         by a newer closed-unmerged one — is not fully covered by this check; this is the same gap
         `/codeo:close` documents, not one this step closes.
-      - On `codeo/intake`: a `new-<slug>/` directory is a draft never filed; an `<N>/` whose
+      - On `codeo/intake`: a `new-<slug>.<login>/` directory is a draft never filed; an `<N>/` whose
         issue is open with no branch or PR is filed and never started: the same item the next bullet finds,
         under the same fingerprint `issue:<N>`, never a second one.
       - Open issues with no branch or PR at all

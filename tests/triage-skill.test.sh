@@ -33,7 +33,7 @@ must_contain "no board, no call" 'no card move, no `board.sh` call'
 must_contain "one fingerprint whichever source finds it" 'has one fingerprint, `issue:<N>`, whichever source finds it'
 must_contain "the pull-request state is read by step 1's branch bullet" 'the state step 1'\''s branch bullet read with `pr list-for-branch`'
 must_lack "no step 2 pull-request lookup" 'the state step 2 read'
-must_contain "intake fingerprints are for drafts" 'is only for a `new-<slug>/` draft'
+must_contain "intake fingerprints are for drafts" 'is only for a `new-<slug>.<login>/` draft'
 must_contain "the intake dossier is not a second item" 'the same item the next bullet finds'
 must_contain "a backlog decision is dropped at step 2" 'left-in-the-backlog items are not shown again'
 must_contain "leave in the backlog records, and moves only when needed" 'records the decision, and moves the card only for an issue that is not there yet'
@@ -79,6 +79,12 @@ must_contain "step 0 resumes only the caller's own run" "resumes only the caller
 must_lack "no same-day -2 sentence" 'adds `-2`'
 must_contain "the commit pushes only the caller's run files and the ledger" "pushes only the caller's own run files and the ledger"
 must_contain "a weak decision never replaces a firm one" 'a weak decision (`deferred`, `fix named`) never replaces a firm one'
+must_contain "a run is open while it has a question and no written outcome" 'has a question and no written outcome'
+must_contain "an answered run resumes from any day" 'An answered run still resumes, from any day'
+must_contain "the fingerprint names a draft with its owner" 'is only for a `new-<slug>.<login>/` draft.'
+must_contain "the intake branch draft is named with its owner" 'On `codeo/intake`: a `new-<slug>.<login>/` directory is a draft never filed'
+must_lack "no bare new-<slug>/ draft in the collect step" 'a `new-<slug>/` directory is a draft never filed'
+must_lack "no bare new-<slug>/ draft in the fingerprint rule" 'is only for a `new-<slug>/` draft'
 
 if ((failures)); then
     echo "$failures case(s) failed"

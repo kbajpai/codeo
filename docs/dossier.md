@@ -70,8 +70,8 @@ dossier to degrade to; it has found that no workflow is running, and it stops.
 `/codeo:close` moves an issue's directory to `.codeo/done/<N>/` with `scripts/archive.sh <N>` and pushes it
 before it opens the pull request, then records the pull request in `done/<N>/close.md` in a second commit. The archive
 merges with the change — nothing is committed to the base branch after the merge — and the first
-check run sees no live dossier. `archive.sh` refuses, with one `archive:` line naming the directory
-in the way and nothing moved, when `done/<N>/` already exists or the source is not tracked. A
+check run sees no live dossier. `archive.sh` refuses, with one `archive:` line naming the path
+in the way (the existing destination, or the untracked source) and nothing moved, when `done/<N>/` already exists or the source is not tracked. A
 send-back (review feedback, a conflict or a moved base), a stash or an abandon moves it back to
 `.codeo/<N>/` with `archive.sh --undo <N>`; where the directory sits is how `close`
 tells an open PR that is waiting from one whose review work is in flight. What sits at the top
@@ -126,10 +126,12 @@ preflight.
   builds the commit in a throwaway index and pushes it, so it never checks the intake branch out,
   never touches the real index, and works from any branch, dirty or clean. `--drop new-<slug>.<login>`
   records the rename to `<N>` in the same commit and removes only the caller's own draft; an old
-  unowned `new-<slug>/` is still accepted, with a note. `commit triage` and `commit cleanup` push
+  unowned `new-<slug>/` is accepted, with a note. A draft whose slug holds a dot reads as owned by the
+  text after its first dot, so `commit` refuses it for anyone else and the engineer renames it by hand.
+  `commit triage` and `commit cleanup` push
   only the ledger (`triage/ledger.md`), the cleanup removal records (`cleanup/removed/`) and the
-  caller's own run files, and need a GitHub login; `run-file` resumes only the caller's own open run
-  (triage or cleanup). Run files and drafts already on the branch without an owner stay where they are and
+  caller's own run files, and need a GitHub login; `run-file triage` resumes only the caller's own open run, the newest from any day
+  (open: a question and no written outcome); a cleanup run is always new. Run files and drafts already on the branch without an owner stay where they are and
   belong to nobody. Same subject convention as above, with the slug
   standing in for the number until there is one.
 - **`bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" restore <dir>`** brings a dossier to a clone
