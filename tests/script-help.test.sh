@@ -12,7 +12,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=fixtures/help-harness.sh
 source "$repo/tests/fixtures/help-harness.sh"
 
-tools=(.devcontainer/codeo-container.sh)
+tools=(.devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh)
 
 seven=$'NAME\nSYNOPSIS\nDESCRIPTION\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nEXAMPLES'
 case_name=""
@@ -22,32 +22,38 @@ fail() { h_fail "$case_name" "$1"; }
 # Per-tool data. Each lists invocations one per line; "-" is no arguments at all.
 tool_bad() { # invocations that are usage errors
     case "$1" in
-        .devcontainer/codeo-container.sh) printf '%s\n' - frob ;;
+        .devcontainer/codeo-container.sh) printf '%s\n' - frob '-h x' ;;
+        .sbx/codeo-sandbox.sh) printf '%s\n' - frob '-h x' open 'open 5 x' ;;
     esac
 }
 tool_help_ok() { # invocations, besides --help and -h, that print the help and exit 0
     case "$1" in
         .devcontainer/codeo-container.sh) printf '%s\n' 'issue x --help' 'home --bogus -h' 'shell --help' ;;
+        .sbx/codeo-sandbox.sh) printf '%s\n' 'issue x --help' 'open 5 -h' 'shell --help' 'end 5 --force --help' ;;
     esac
 }
 tool_help_bad() { # invocations with --help that are still usage errors
     case "$1" in
         .devcontainer/codeo-container.sh) printf '%s\n' 'frob --help' 'issue x -- --help' ;;
+        .sbx/codeo-sandbox.sh) printf '%s\n' 'frob --help' 'open 5 -- --help' ;;
     esac
 }
 tool_dashdash_ok() { # invocations with a lone -- that are not a usage error
     case "$1" in
         .devcontainer/codeo-container.sh) printf '%s\n' 'issue -- 5 b' ;;
+        .sbx/codeo-sandbox.sh) printf '%s\n' 'open -- 5' ;;
     esac
 }
 tool_dashdash_bad() { # invocations with an option-like argument after -- (usage errors)
     case "$1" in
         .devcontainer/codeo-container.sh) printf '%s\n' 'issue 5 b -- --yes' ;;
+        .sbx/codeo-sandbox.sh) printf '%s\n' 'issue 5 b -- --yes' 'end 5 -- --force' ;;
     esac
 }
 tool_variables() { # the CODEO_* names the tool documents
     case "$1" in
         .devcontainer/codeo-container.sh) printf '%s\n' CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_HOST ;;
+        .sbx/codeo-sandbox.sh) printf '%s\n' CODEO_SBX CODEO_REPO_URL CODEO_TRACK CODEO_HOST CODEO_SBX_IMAGE CODEO_CODE ;;
     esac
 }
 
@@ -137,6 +143,7 @@ case_dashdash() {
             [[ -n "$a" ]] || continue
             run_inv "$t" "$a"
             [[ "$h_status" -eq 2 ]] || fail "$t $a: status $h_status, want 2"
+            grep -qF "usage: ${t##*/}" <<<"$h_err" || fail "$t $a: no 'usage: ${t##*/}' in stderr"
         done < <(tool_dashdash_bad "$t")
     done
 }
@@ -151,7 +158,6 @@ case_every_variable_is_documented() {
             grep -qw "$v" <<<"$env_section" || fail "$t: $v is documented as needed but not in ENVIRONMENT"
         done < <(tool_variables "$t")
         while read -r v; do
-            [[ "$v" == CODEO_VERSION ]] && continue
             grep -qw "$v" <<<"$env_section" || fail "$t: $v is read but not in ENVIRONMENT"
         done < <(grep -oE '\$\{?CODEO_[A-Z_]+' "$repo/$t" | tr -d '${' | sort -u)
     done

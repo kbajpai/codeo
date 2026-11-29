@@ -60,10 +60,84 @@ die() {
     exit "${2:-1}"
 }
 
-# usage: print the usage line on stderr and exit 2.
+# usage: print the usage line, then the pointer to the help, on stderr and exit 2.
 usage() {
-    echo 'usage: codeo-sandbox.sh issue <N> <branch> [--yes] | open <N> | shell <N> | end <N> [--force]' >&2
+    {
+        echo 'usage: codeo-sandbox.sh issue <N> <branch> [--yes] | open <N> | shell <N> | end <N> [--force]'
+        echo "Try 'codeo-sandbox.sh --help' for more information."
+    } >&2
     exit 2
+}
+
+# help_text: print the help of the script on stdout.
+help_text() {
+    cat <<'HELP'
+NAME
+  codeo-sandbox.sh - start, open and end a Docker Sandboxes (sbx) sandbox for a GitHub issue
+
+SYNOPSIS
+  codeo-sandbox.sh issue <N> <branch> [--yes]
+  codeo-sandbox.sh open <N>
+  codeo-sandbox.sh shell <N>
+  codeo-sandbox.sh end <N> [--force]
+
+DESCRIPTION
+  Run one sandbox, @CODENAME@-<N>, per GitHub issue on a Linux, macOS or WSL2 host, driving sbx (or
+  sbx.exe from WSL2). It needs bash 4.3 or later and sbx.
+
+  Commands:
+    issue   clone the repository to ./@CODENAME@-<N> on <branch>, create the sandbox @CODENAME@-<N> from it, run
+            the start script in it and keep it running detached; a sandbox that exists is reused
+    open    open VS Code on the sandbox's folder over SSH, starting the sandbox when stopped
+    shell   open a login shell in the sandbox, starting it when stopped
+    end     remove the sandbox @CODENAME@-<N>; refuses while it holds commits on no origin branch or
+            uncommitted work, and says so on stdout
+
+  -h or --help among a command's arguments, before any --, prints this help; after a --, an
+  argument that begins with - is a usage error. A bad or missing argument, or an unknown command,
+  prints the usage on stderr, exits 2 and runs nothing.
+
+OPTIONS
+  --yes       (issue, third argument only) answer yes to the question about a duplicate on another host
+  --force     (end, second argument only) remove the sandbox even with unpushed or uncommitted work;
+              its refs are kept under refs/sandboxes/ in ./@CODENAME@-<N>
+  --          end of options; an argument after it that begins with - is a usage error
+  -h, --help  print this help and exit
+
+EXIT STATUS
+  0  success
+  1  a refusal (end with work to keep, printed on stdout), sbx unavailable or a failed step, with
+     one codeo-sandbox: line on stderr
+  2  usage error
+  for shell, the status of the shell in the sandbox
+
+ENVIRONMENT
+  CODEO_SBX        the sbx program to run, instead of sbx or sbx.exe found on PATH
+  CODEO_REPO_URL   the repository issue clones (default https://github.com/@REPO_SLUG@.git)
+  CODEO_TRACK      the tracker script (default: codeo-track.sh beside this script); issue records the
+                   sandbox on the issue, end marks it removed
+  CODEO_HOST       the host-record script (default: codeo-host.sh beside this script); the sandbox
+                   gets a record of the host in ~/.codeo-host
+  CODEO_SBX_IMAGE  a file holding the one-line image pin, instead of .sbx/claude-image in the clone
+  CODEO_CODE       the VS Code program open runs, instead of code
+
+EXAMPLES
+  codeo-sandbox.sh issue 42 feat/42-help --yes
+  codeo-sandbox.sh open 42
+  codeo-sandbox.sh end 42
+HELP
+}
+
+# wants_help <args...>: succeed when -h or --help appears before any --.
+wants_help() {
+    local a
+    for a in "$@"; do
+        case "$a" in
+            --) return 1 ;;
+            -h | --help) return 0 ;;
+        esac
+    done
+    return 1
 }
 
 # host_is_macos: succeed when uname -s prints Darwin; a missing or failing uname is not macOS.
@@ -533,11 +607,38 @@ main() {
     local cmd=$1
     shift
     case "$cmd" in
+        -h | --help)
+            (($# == 0)) || usage
+            help_text
+            return 0
+            ;;
+        issue | open | shell | end) ;;
+        *) usage ;;
+    esac
+    if wants_help "$@"; then
+        help_text
+        return 0
+    fi
+    # Drop the first --; an argument after it that begins with - is a usage error, since no positional of
+    # this script begins with one (--yes and --force are accepted only before any --). The kept arguments
+    # are rotated to the end of "$@".
+    local n=$# seen='' a
+    while ((n > 0)); do
+        a=$1
+        shift
+        n=$((n - 1))
+        if [[ -z "$seen" && "$a" == -- ]]; then
+            seen=1
+            continue
+        fi
+        [[ -z "$seen" || "$a" != -* ]] || usage
+        set -- "$@" "$a"
+    done
+    case "$cmd" in
         issue) cmd_issue "$@" ;;
         open) cmd_open "$@" ;;
         shell) cmd_shell "$@" ;;
         end) cmd_end "$@" ;;
-        *) usage ;;
     esac
 }
 
