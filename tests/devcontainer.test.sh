@@ -2653,6 +2653,37 @@ session_title_wraps_after_ff() {
     printf 'FE aaaaaaaa-0000\nFF bbbbbbbb-0000\n' >"$(st_seq_file)"
     st_run "$(st_json SessionStart $st_sid)"
     [[ $(st_title) == 'codeo [home] · 00-a21b9973' ]] || fail "title '$(st_title)'"
+    st_run "$(st_json SessionStart $st_sid_b)"
+    [[ $(st_title) == 'codeo [home] · 01-b3c4d5e6' ]] || fail "after the wrap, the next fresh title follows the last number given out: '$(st_title)'"
+}
+
+session_title_ledger_path_needs_no_path_format() {
+    st_setup no-path-format || return 0
+    local bin=$pl_root/old-git-bin real
+    real=$(command -v git)
+    mkdir -p "$bin"
+    {
+        printf '#!/usr/bin/env bash\n'
+        printf 'for a in "$@"; do\n'
+        printf '    [[ $a == --path-format* ]] && { echo "error: unknown option" >&2; exit 129; }\n'
+        printf 'done\n'
+        printf 'exec %q "$@"\n' "$real"
+    } >"$bin/git"
+    chmod +x "$bin/git"
+    ST_PATH=$bin:$PATH st_run "$(st_json SessionStart $st_sid)"
+    ((st_rc == 0)) || fail "exit $st_rc"
+    [[ -z $st_err ]] || fail "stderr '$st_err'"
+    [[ $(st_title) == 'codeo [home] · 00-a21b9973' ]] || fail "title '$(st_title)'"
+    [[ -f $(st_seq_file) ]] || fail 'no ledger under .git/codeo/session-seq'
+}
+
+session_title_clear_with_an_inherited_numbered_title() {
+    st_setup clear-inherited || return 0
+    st_run "$(st_json SessionStart $st_sid)"
+    st_run "$(st_json UserPromptSubmit $st_sid_b 'codeo [home] · 00-a21b9973')"
+    [[ $(st_title) == 'codeo [home] · 01-b3c4d5e6' ]] || fail "prompt: title '$(st_title)'"
+    st_run "$(st_json SessionStart $st_sid_c 'codeo [home] · 00-a21b9973' clear)"
+    [[ $(st_title) == 'codeo [home] · 02-c4d5e6f7' ]] || fail "clear: title '$(st_title)'"
 }
 
 session_title_counts_per_clone() {
@@ -3082,6 +3113,8 @@ cases=(
     session_title_clear_and_fork_take_the_next_number
     session_title_resume_keeps_its_number
     session_title_wraps_after_ff
+    session_title_ledger_path_needs_no_path_format
+    session_title_clear_with_an_inherited_numbered_title
     session_title_counts_per_clone
     session_title_lock_change_keeps_the_number
     session_title_moves_an_old_shape_title
