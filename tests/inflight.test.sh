@@ -474,7 +474,7 @@ assert_eq "branches columns" "3" "$(printf '%s\n' "$out" | head -1 | awk -F'\t' 
 assert_contains "branches row" "22${tab}feat/t22${tab}.codeo/done/22" "$out"
 
 # waits: and verdict: — what a workflow waits on, and qc's last verdict.
-for n in 31 32 33 34 35 36 37 38 39 40; do
+for n in 31 32 33 34 35 36 37 38 39 40 91 92; do
     printf '{"number":%s,"labels":[],"assignees":[]}' "$n" > "$stub_dir/GET_repos_o_n_issues_$n.json"
 done
 w_origin=$(fresh_repo)
@@ -565,6 +565,28 @@ w_dossier done/36 qc "# qc
 ## Outcome
 
 Done."
+raw_dossier "$w_origin" done/36 close 2026-11-10 "# close
+
+## Outcome
+
+### Round 1 — pull request opened
+
+#42 https://example.com/pull/42"
+w_dossier done/91 qc "# qc
+
+## Outcome
+
+Done."
+raw_dossier "$w_origin" done/91 close 2026-11-10 "# close
+
+## Outcome
+
+$pending"
+w_dossier done/92 qc "# qc
+
+## Outcome
+
+Done."
 w_dossier 37 qc '# qc
 
 ## Outcome
@@ -621,8 +643,15 @@ assert_contains "line" "  waits:     resume — #34's stash is live" "$(w_block 
 case_desc="waits_on_an_abandon"
 assert_contains "line" "  waits:     resume — #35 was abandoned on" "$(w_block 35)"
 
-case_desc="waits_on_review"
+case_desc="waits_on_review_once_the_pr_is_recorded"
 assert_contains "line" "  waits:     review — dossier archived" "$(w_block 36)"
+
+case_desc="waits_on_close_before_the_pr_is_recorded"
+assert_contains "line" "  waits:     /codeo:close" "$(w_block 91)"
+assert_contains "label unchanged" "(PR open)" "$(w_block 91)"
+
+case_desc="waits_on_close_when_close_md_is_missing"
+assert_contains "line" "  waits:     /codeo:close" "$(w_block 92)"
 
 case_desc="waits_comments_say_what_they_do"
 assert_eq "script header says the archive is not on the base branch" 1 "$(grep -cF 'the archive is not on the base branch yet' "$plugin_src/scripts/inflight.sh" || true)"
