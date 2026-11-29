@@ -1,4 +1,4 @@
-# Issue — issue (new-close-198-220-233-qc-leftovers)
+# Issue #238 — issue
 
 ## Questions
 
@@ -15,8 +15,8 @@ Body: see the issue as filed.
 
 ## Outcome
 
-_Pending._
+Filed as #238 (bug, priority: medium).
 
 ## Log
 
-- 2026-11-29 — draft written, awaiting approval
+- 2026-11-29 — draft written, approved by the engineer; filed as #238 · cost: unavailable
