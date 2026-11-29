@@ -306,7 +306,9 @@ is_env() { [[ -n $env_resource && $1 == "$env_resource" ]]; }
 
 # Two triage runs on two machines both append to the one shared file, so a rebuild on a newer tip
 # unions the rows by fingerprint rather than letting the later push drop the earlier one's
-# decisions. The later Date wins; a tie keeps the local row.
+# decisions. A decision cell starting "deferred" or "fix named" is weak, every other is firm: a weak
+# row never replaces a firm one and a firm row always replaces a weak one, whatever the dates. Within
+# one tier the later Date wins; a tie keeps the local row.
 merge_ledger() {
     local parent=$1 ledger=$base/triage/ledger.md theirs merged
     [[ -n $parent && -f $ledger ]] || return 0
@@ -314,11 +316,15 @@ merge_ledger() {
     merged=$(mktemp)
     if git show "$parent:$ledger" > "$theirs" 2>/dev/null; then
         awk -F'|' '
-            function keep(line,   f, n, key, d) {
-                n = split(line, f, "|"); key = f[2]; d = f[n - 1]
-                gsub(/ /, "", key); gsub(/ /, "", d)
+            function keep(line,   f, n, key, d, dec, w, take) {
+                n = split(line, f, "|"); key = f[2]; d = f[n - 1]; dec = tolower(f[n - 2])
+                gsub(/ /, "", key); gsub(/ /, "", d); sub(/^[ \t]+/, "", dec)
+                w = (dec ~ /^(deferred|fix named)/) ? 1 : 0
                 if (!(key in row)) order[++count] = key
-                if (!(key in row) || d >= dated[key]) { row[key] = line; dated[key] = d }
+                if (!(key in row)) take = 1
+                else if (weak[key] != w) take = (weak[key] == 1)
+                else take = (d >= dated[key])
+                if (take) { row[key] = line; dated[key] = d; weak[key] = w }
             }
             /^\| `/ { keep($0); if (FILENAME == ARGV[2]) rows = 1; next }
             FILENAME == ARGV[2] { if (rows) tail[++t] = $0; else head[++h] = $0 }

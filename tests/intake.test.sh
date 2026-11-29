@@ -229,6 +229,53 @@ assert_contains "the later fp3 wins" '| `fp3` | dropped | 2026-10-09 |' "$ledger
 assert_eq "three rows" 3 "$(grep -c '^| `' <<<"$ledger")"
 assert_eq "footer kept" "footer" "$(tail -n 1 <<<"$ledger")"
 
+# Origin holds <origin-rows>; the local clone then commits <local-rows>; prints origin's ledger.
+ledger_meet() {
+    local lh=$'# Triage ledger\n\n| Fingerprint | Item | Decision | Date |\n|---|---|---|---|'
+    o=$(fresh_origin)
+    a=$(clone_of "$o")
+    b=$(clone_of "$o")
+    dossier "$a" triage/ledger.md "$lh"$'\n'"$1"
+    run "$a" commit triage "docs(codeo): triage a"
+    dossier "$b" triage/ledger.md "$lh"$'\n'"$2"
+    run "$b" commit triage "docs(codeo): triage b"
+    show_origin "$o" triage/ledger.md
+}
+
+case_desc="deferred_cannot_replace_filed"
+ledger=$(ledger_meet '| `fp1` | item | filed #4 | 2026-10-01 |' '| `fp1` | item | deferred | 2026-10-09 |')
+assert_contains "filed stays" '| `fp1` | item | filed #4 | 2026-10-01 |' "$ledger"
+assert_eq "one row" 1 "$(grep -c '^| `' <<<"$ledger")"
+
+case_desc="deferred_cannot_replace_dismissed"
+ledger=$(ledger_meet '| `fp1` | item | dismissed | 2026-10-01 |' '| `fp1` | item | deferred — later | 2026-10-09 |')
+assert_contains "dismissed stays" '| `fp1` | item | dismissed | 2026-10-01 |' "$ledger"
+
+case_desc="fix_named_cannot_replace_filed"
+ledger=$(ledger_meet '| `fp1` | item | filed #4 | 2026-10-01 |' '| `fp1` | item | fix named — /codeo:issue | 2026-10-09 |')
+assert_contains "filed stays" '| `fp1` | item | filed #4 | 2026-10-01 |' "$ledger"
+
+case_desc="filed_replaces_deferred_whatever_the_date"
+ledger=$(ledger_meet '| `fp1` | item | deferred | 2026-10-09 |' '| `fp1` | item | filed #4 | 2026-10-01 |')
+assert_contains "filed wins" '| `fp1` | item | filed #4 | 2026-10-01 |' "$ledger"
+ledger=$(ledger_meet '| `fp1` | item | fix named — x | 2026-10-09 |' '| `fp1` | item | Filed #4 | 2026-10-01 |')
+assert_contains "filed wins over fix named" '| `fp1` | item | Filed #4 | 2026-10-01 |' "$ledger"
+
+case_desc="dismissed_then_filed_still_lands"
+ledger=$(ledger_meet '| `fp1` | item | dismissed | 2026-10-01 |' '| `fp1` | item | filed #4 | 2026-10-09 |')
+assert_contains "later firm wins" '| `fp1` | item | filed #4 | 2026-10-09 |' "$ledger"
+
+case_desc="backlog_becomes_ready_later"
+ledger=$(ledger_meet '| `fp1` | item | backlog | 2026-10-01 |' '| `fp1` | item | ready | 2026-10-09 |')
+assert_contains "later firm wins" '| `fp1` | item | ready | 2026-10-09 |' "$ledger"
+
+case_desc="a_tie_in_one_tier_keeps_the_local_row"
+ledger=$(ledger_meet '| `fp1` | item | filed #4 | 2026-10-01 |
+| `fp2` | item | deferred | 2026-10-01 |' '| `fp1` | item | dismissed | 2026-10-01 |
+| `fp2` | item | fix named — y | 2026-10-01 |')
+assert_contains "firm tie keeps local" '| `fp1` | item | dismissed | 2026-10-01 |' "$ledger"
+assert_contains "weak tie keeps local" '| `fp2` | item | fix named — y | 2026-10-01 |' "$ledger"
+
 case_desc="commit_keeps_files_the_clone_lacks"
 o=$(fresh_origin)
 a=$(clone_of "$o")
