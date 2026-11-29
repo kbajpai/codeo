@@ -31,8 +31,6 @@ None.
 
 **Build result:** the configured `shell` suite's build is `true` and exits 0. Not graded here (that is `/codeo:qc`'s): the full suite was run only to confirm the tree, and ended `all cases passed`.
 
-**Deployed revision:** none (no shared environment is configured).
-
 **Deviations from the plan, and why:**
 
 - The man page installs to `$HOME/.local/share/man/man1` with no `$XDG_DATA_HOME` (the plan's Q1 option text said to honour it; the plan's Global Constraints already dropped it, because `man` does not read it).
