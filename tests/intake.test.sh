@@ -22,6 +22,35 @@ trap cleanup EXIT
 export HOME="$scratch_root/home"
 mkdir -p "$HOME"
 
+# A stub `gh` answering only `gh api user` from $GH_STUB_USER (JSON, or FAIL to exit 1), applying
+# the caller's -q filter with jq as gh does. First on PATH for the whole file; alice by default.
+stub_bin="$scratch_root/stub-bin"
+mkdir -p "$stub_bin"
+cat > "$stub_bin/gh" <<'STUB'
+#!/usr/bin/env bash
+[[ ${1:-} == api ]] || { echo "gh-stub: only 'gh api' is stubbed, got: $*" >&2; exit 1; }
+shift
+query=
+path=
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        -q) query=$2; shift 2 ;;
+        -*) shift ;;
+        *) path=$1; shift ;;
+    esac
+done
+[[ $path == user ]] || { echo "gh-stub: no answer for $path" >&2; exit 1; }
+[[ ${GH_STUB_USER:-} != FAIL ]] || { echo "gh: 403" >&2; exit 1; }
+json=${GH_STUB_USER:-'{"login":"alice","type":"User"}'}
+if [[ -n $query ]]; then jq -rc "$query" <<< "$json"; else printf '%s\n' "$json"; fi
+STUB
+chmod +x "$stub_bin/gh"
+export PATH="$stub_bin:$PATH"
+export GH_STUB_USER='{"login":"alice","type":"User"}'
+bob='{"login":"bob","type":"User"}'
+# Pins the day run-file names, so midnight UTC cannot flake the run-file cases.
+export CODEO_TODAY=2026-11-29
+
 failures=0
 case_desc=
 assert_eq() {
@@ -200,6 +229,53 @@ assert_contains "the later fp3 wins" '| `fp3` | dropped | 2026-10-09 |' "$ledger
 assert_eq "three rows" 3 "$(grep -c '^| `' <<<"$ledger")"
 assert_eq "footer kept" "footer" "$(tail -n 1 <<<"$ledger")"
 
+# Origin holds <origin-rows>; the local clone then commits <local-rows>; prints origin's ledger.
+ledger_meet() {
+    local lh=$'# Triage ledger\n\n| Fingerprint | Item | Decision | Date |\n|---|---|---|---|'
+    o=$(fresh_origin)
+    a=$(clone_of "$o")
+    b=$(clone_of "$o")
+    dossier "$a" triage/ledger.md "$lh"$'\n'"$1"
+    run "$a" commit triage "docs(codeo): triage a"
+    dossier "$b" triage/ledger.md "$lh"$'\n'"$2"
+    run "$b" commit triage "docs(codeo): triage b"
+    show_origin "$o" triage/ledger.md
+}
+
+case_desc="deferred_cannot_replace_filed"
+ledger=$(ledger_meet '| `fp1` | item | filed #4 | 2026-10-01 |' '| `fp1` | item | deferred | 2026-10-09 |')
+assert_contains "filed stays" '| `fp1` | item | filed #4 | 2026-10-01 |' "$ledger"
+assert_eq "one row" 1 "$(grep -c '^| `' <<<"$ledger")"
+
+case_desc="deferred_cannot_replace_dismissed"
+ledger=$(ledger_meet '| `fp1` | item | dismissed | 2026-10-01 |' '| `fp1` | item | deferred — later | 2026-10-09 |')
+assert_contains "dismissed stays" '| `fp1` | item | dismissed | 2026-10-01 |' "$ledger"
+
+case_desc="fix_named_cannot_replace_filed"
+ledger=$(ledger_meet '| `fp1` | item | filed #4 | 2026-10-01 |' '| `fp1` | item | fix named — /codeo:issue | 2026-10-09 |')
+assert_contains "filed stays" '| `fp1` | item | filed #4 | 2026-10-01 |' "$ledger"
+
+case_desc="filed_replaces_deferred_whatever_the_date"
+ledger=$(ledger_meet '| `fp1` | item | deferred | 2026-10-09 |' '| `fp1` | item | filed #4 | 2026-10-01 |')
+assert_contains "filed wins" '| `fp1` | item | filed #4 | 2026-10-01 |' "$ledger"
+ledger=$(ledger_meet '| `fp1` | item | fix named — x | 2026-10-09 |' '| `fp1` | item | Filed #4 | 2026-10-01 |')
+assert_contains "filed wins over fix named" '| `fp1` | item | Filed #4 | 2026-10-01 |' "$ledger"
+
+case_desc="dismissed_then_filed_still_lands"
+ledger=$(ledger_meet '| `fp1` | item | dismissed | 2026-10-01 |' '| `fp1` | item | filed #4 | 2026-10-09 |')
+assert_contains "later firm wins" '| `fp1` | item | filed #4 | 2026-10-09 |' "$ledger"
+
+case_desc="backlog_becomes_ready_later"
+ledger=$(ledger_meet '| `fp1` | item | backlog | 2026-10-01 |' '| `fp1` | item | ready | 2026-10-09 |')
+assert_contains "later firm wins" '| `fp1` | item | ready | 2026-10-09 |' "$ledger"
+
+case_desc="a_tie_in_one_tier_keeps_the_local_row"
+ledger=$(ledger_meet '| `fp1` | item | filed #4 | 2026-10-01 |
+| `fp2` | item | deferred | 2026-10-01 |' '| `fp1` | item | dismissed | 2026-10-01 |
+| `fp2` | item | fix named — y | 2026-10-01 |')
+assert_contains "firm tie keeps local" '| `fp1` | item | dismissed | 2026-10-01 |' "$ledger"
+assert_contains "weak tie keeps local" '| `fp2` | item | fix named — y | 2026-10-01 |' "$ledger"
+
 case_desc="commit_keeps_files_the_clone_lacks"
 o=$(fresh_origin)
 a=$(clone_of "$o")
@@ -280,7 +356,319 @@ assert_contains "says so" "intake: no codeo/intake branch, locally or on origin"
 case_desc="an unknown verb prints the usage"
 run "$c" bogus
 assert_eq "exit" 1 "$status"
-assert_contains "usage" "usage: intake.sh commit <dir> <message> [--drop <old-dir>] | restore <dir> | lease" "$err"
+assert_contains "usage" "usage: intake.sh commit <dir> <message> [--drop <old-dir>] | restore <dir> | draft-dir <slug> | lease" "$err"
+
+# --- who is acting ----------------------------------------------------------------------------------
+
+case_desc="draft_dir_prints_new_slug_dot_login"
+c=$(clone_of "$(fresh_origin)")
+run "$c" draft-dir fix-it
+assert_eq "exit" 0 "$status"
+assert_eq "name" "new-fix-it.alice" "$out"
+
+case_desc="draft_dir_refuses_a_bad_slug"
+for bad in Fix-It fix.it -fix fix--it ""; do
+    run "$c" draft-dir "$bad"
+    assert_eq "exit for [$bad]" 1 "$status"
+    assert_eq "no stdout for [$bad]" "" "$out"
+done
+
+case_desc="draft_dir_refuses_without_a_login"
+GH_STUB_USER=FAIL run "$c" draft-dir fix-it
+assert_eq "exit" 1 "$status"
+assert_eq "no stdout" "" "$out"
+assert_matches "one codeo line" '^codeo: [^'$'\n'']+$' "$err"
+
+case_desc="drop_removes_the_callers_own_draft"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+dossier "$c" new-fix-it.alice/issue.md "draft"
+run "$c" commit new-fix-it.alice "docs(codeo): draft"
+dossier "$c" 42/issue.md "filed"
+run "$c" commit 42 "docs(codeo): filed as #42" --drop new-fix-it.alice
+assert_eq "exit" 0 "$status"
+assert_eq "only the filed dossier" ".codeo/intake/42/issue.md" "$(on_origin "$o")"
+
+case_desc="drop_refuses_another_logins_draft"
+o=$(fresh_origin)
+cb=$(clone_of "$o")
+dossier "$cb" new-fix-it.bob/issue.md "bobs"
+GH_STUB_USER=$bob run "$cb" commit new-fix-it.bob "docs(codeo): draft"
+assert_eq "bob exit" 0 "$status"
+c=$(clone_of "$o")
+dossier "$c" 42/issue.md "filed"
+before=$(git -C "$o" rev-parse codeo/intake)
+run "$c" commit 42 "docs(codeo): filed as #42" --drop new-fix-it.bob
+assert_eq "exit" 1 "$status"
+assert_contains "names the owner" "intake: new-fix-it.bob belongs to bob, not alice" "$err"
+assert_eq "origin unmoved" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+
+case_desc="drop_of_a_legacy_unowned_draft_is_allowed_and_says_so"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+dossier "$c" new-fix-it/issue.md "old"
+run "$c" commit new-fix-it "docs(codeo): draft"
+assert_eq "legacy commit exit" 0 "$status"
+assert_contains "says so" "intake: new-fix-it names no owner; treating it as yours" "$err"
+dossier "$c" 42/issue.md "filed"
+run "$c" commit 42 "docs(codeo): filed as #42" --drop new-fix-it
+assert_eq "exit" 0 "$status"
+assert_contains "says so on drop" "intake: new-fix-it names no owner; treating it as yours" "$err"
+assert_eq "only the filed dossier" ".codeo/intake/42/issue.md" "$(on_origin "$o")"
+
+case_desc="commit_of_another_logins_draft_is_refused"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+dossier "$c" new-fix-it.bob/issue.md "bobs"
+run "$c" commit new-fix-it.bob "docs(codeo): draft"
+assert_eq "exit" 1 "$status"
+assert_contains "names the owner" "intake: new-fix-it.bob belongs to bob, not alice" "$err"
+assert_eq "nothing on origin" "" "$(git -C "$o" branch --list codeo/intake)"
+
+case_desc="commit_N_and_restore_need_no_login"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" 42/issue.md "x"
+GH_STUB_USER=FAIL run "$c" commit 42 "docs(codeo): x"
+assert_eq "commit N exit" 0 "$status"
+GH_STUB_USER=FAIL run "$c" restore 42
+assert_eq "restore exit" 0 "$status"
+
+case_desc="two_drafts_with_one_slug_do_not_overwrite"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+cb=$(clone_of "$o")
+dossier "$ca" new-fix-it.alice/issue.md "alices"
+dossier "$cb" new-fix-it.bob/issue.md "bobs"
+run "$ca" commit new-fix-it.alice "docs(codeo): alice draft"
+assert_eq "alice exit" 0 "$status"
+GH_STUB_USER=$bob run "$cb" commit new-fix-it.bob "docs(codeo): bob draft"
+assert_eq "bob exit" 0 "$status"
+assert_eq "both on origin" $'.codeo/intake/new-fix-it.alice/issue.md\n.codeo/intake/new-fix-it.bob/issue.md' "$(on_origin "$o")"
+
+# --- run-file, and commit pushes only the caller's own run files -------------------------------------
+
+today=2026-11-29
+tab=$'\t'
+open_run=$'# Triage run\n\n### Q1\nWhat now?\n\n**Answer:**\n\n'
+done_run=$'# Triage run\n\n### Q1\nWhat now?\n\n**Answer:** keep it\n\n## Outcome\n\nFiled #4.\n'
+pending_run=$'# Triage run\n\n### Q1\nWhat now?\n\n**Answer:** keep it\n\n## Outcome\n\n_Pending — written at the hand-off._\n'
+
+case_desc="run_file_triage_names_today_and_login"
+c=$(clone_of "$(fresh_origin)")
+run "$c" run-file triage
+assert_eq "exit" 0 "$status"
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.md" "$out"
+
+case_desc="run_file_counts_origin_too"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+dossier "$ca" triage/$today.alice.md "$done_run"
+run "$ca" commit triage "docs(codeo): triage run"
+assert_eq "commit exit" 0 "$status"
+cb=$(clone_of "$o")
+run "$cb" run-file triage
+assert_eq "exit" 0 "$status"
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+
+case_desc="run_file_resumes_only_the_callers_open_run"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+dossier "$ca" triage/$today.alice.md "$open_run"
+dossier "$ca" triage/$today.bob.md "$open_run"
+run "$ca" run-file triage
+assert_eq "alice resumes hers" "resume${tab}.codeo/intake/triage/$today.alice.md" "$out"
+GH_STUB_USER=$bob run "$ca" run-file triage
+assert_eq "bob resumes his" "resume${tab}.codeo/intake/triage/$today.bob.md" "$out"
+dossier "$ca" triage/$today.alice.md "$done_run"
+run "$ca" run-file triage
+assert_eq "an answered run is not resumed" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+dossier "$ca" triage/$today.alice.2.md $'### Q1\n\n**Answer:**\n\n## Next'
+run "$ca" run-file triage
+assert_eq "the newest open run" "resume${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+
+case_desc="run_file_resumes_an_answered_unfinished_run"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice.md "$pending_run"
+run "$c" run-file triage
+assert_eq "line" "resume${tab}.codeo/intake/triage/$today.alice.md" "$out"
+
+case_desc="run_file_does_not_resume_a_finished_run"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice.md "$done_run"
+run "$c" run-file triage
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+
+case_desc="run_file_does_not_resume_a_run_with_no_questions"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice.md $'# Triage run\n\n## Log\n\nstarted\n'
+run "$c" run-file triage
+assert_eq "log only" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+dossier "$c" cleanup/$today.alice.md $'# Cleanup run\n\n## Log\n\nremoved nothing\n'
+run "$c" run-file cleanup
+assert_eq "cleanup" "new${tab}.codeo/intake/cleanup/$today.alice.2.md" "$out"
+
+case_desc="run_file_resumes_an_earlier_days_open_run"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/2026-11-28.alice.md "$open_run"
+run "$c" run-file triage
+assert_eq "line" "resume${tab}.codeo/intake/triage/2026-11-28.alice.md" "$out"
+
+case_desc="run_file_resumes_the_newest_open_run"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/2026-11-28.alice.md "$open_run"
+dossier "$c" triage/$today.alice.md "$open_run"
+run "$c" run-file triage
+assert_eq "today's" "resume${tab}.codeo/intake/triage/$today.alice.md" "$out"
+dossier "$c" triage/$today.alice.md "$done_run"
+run "$c" run-file triage
+assert_eq "yesterday's" "resume${tab}.codeo/intake/triage/2026-11-28.alice.md" "$out"
+
+case_desc="run_file_names_a_new_run_from_todays_files_only"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/2026-11-28.alice.2.md "$done_run"
+run "$c" run-file triage
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.md" "$out"
+
+case_desc="run_file_reads_a_zero_padded_counter_in_base_10"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice.08.md "$done_run"
+run "$c" run-file triage
+assert_eq "exit" 0 "$status"
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.9.md" "$out"
+
+case_desc="run_file_resumes_a_run_that_only_origin_has"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+dossier "$ca" triage/$today.alice.md "$open_run"
+run "$ca" commit triage "docs(codeo): triage run"
+cb=$(clone_of "$o")
+run "$cb" run-file triage
+assert_eq "line" "resume${tab}.codeo/intake/triage/$today.alice.md" "$out"
+
+case_desc="run_file_ignores_unowned_old_files"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/2026-11-07.md "$open_run"
+run "$c" run-file triage
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.md" "$out"
+
+case_desc="run_file_wants_triage_or_cleanup"
+c=$(clone_of "$(fresh_origin)")
+run "$c" run-file other
+assert_eq "exit" 1 "$status"
+assert_contains "usage" "usage" "$err"
+run "$c" run-file
+assert_eq "no arg exit" 1 "$status"
+
+case_desc="run_file_needs_a_login"
+c=$(clone_of "$(fresh_origin)")
+GH_STUB_USER=FAIL run "$c" run-file triage
+assert_eq "exit" 1 "$status"
+assert_contains "codeo line" "codeo: cannot tell who you are" "$err"
+
+# A hosted web session may carry an unverified login of any shape; a name built from it must parse.
+for bad in "Bob.Smith" "bob/smith"; do
+    case_desc="me_refuses_a_login_that_cannot_name_a_file [$bad] run-file"
+    c=$(clone_of "$(fresh_origin)")
+    CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=$bad GH_STUB_USER=FAIL run "$c" run-file triage
+    assert_eq "exit" 1 "$status"
+    assert_eq "no stdout" "" "$out"
+    assert_eq "one line" 1 "$(grep -c '' <<<"$err")"
+    assert_contains "names the login" "\"$bad\"" "$err"
+    assert_contains "names the variable" "CODEO_GITHUB_LOGIN" "$err"
+done
+
+case_desc="me_refuses_a_login_with_a_dot_draft_dir"
+c=$(clone_of "$(fresh_origin)")
+CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=Bob.Smith GH_STUB_USER=FAIL run "$c" draft-dir fix-it
+assert_eq "exit" 1 "$status"
+assert_eq "no stdout" "" "$out"
+assert_eq "one line" 1 "$(grep -c '' <<<"$err")"
+assert_contains "names the login" '"Bob.Smith"' "$err"
+assert_contains "names the variable" "CODEO_GITHUB_LOGIN" "$err"
+
+case_desc="me_accepts_a_hyphenated_login"
+c=$(clone_of "$(fresh_origin)")
+CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=Bob-Smith GH_STUB_USER=FAIL run "$c" run-file triage
+assert_eq "exit" 0 "$status"
+assert_contains "names the login" "Bob-Smith" "$out"
+
+case_desc="cleanup_run_file_is_new_and_owned"
+c=$(clone_of "$(fresh_origin)")
+run "$c" run-file cleanup
+assert_eq "line" "new${tab}.codeo/intake/cleanup/$today.alice.md" "$out"
+
+case_desc="two_logins_the_same_day_make_two_run_files"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+cb=$(clone_of "$o")
+dossier "$ca" triage/$today.alice.md "alices run"
+dossier "$cb" triage/$today.bob.md "bobs run"
+run "$ca" commit triage "docs(codeo): alice triage"
+assert_eq "alice exit" 0 "$status"
+GH_STUB_USER=$bob run "$cb" commit triage "docs(codeo): bob triage"
+assert_eq "bob exit" 0 "$status"
+assert_eq "both on origin" ".codeo/intake/triage/$today.alice.md
+.codeo/intake/triage/$today.bob.md" "$(on_origin "$o")"
+
+case_desc="commit_does_not_push_a_stale_copy_of_anothers_run_file"
+o=$(fresh_origin)
+cb=$(clone_of "$o")
+dossier "$cb" triage/$today.bob.md "bobs real run"
+GH_STUB_USER=$bob run "$cb" commit triage "docs(codeo): bob triage"
+ca=$(clone_of "$o")
+dossier "$ca" triage/$today.bob.md "a stale copy"
+dossier "$ca" triage/2026-11-07.md "legacy unowned"
+dossier "$ca" triage/$today.alice.md "alices run"
+run "$ca" commit triage "docs(codeo): alice triage"
+assert_eq "exit" 0 "$status"
+assert_eq "bob's file untouched" "bobs real run" "$(show_origin "$o" triage/$today.bob.md)"
+assert_eq "alice's pushed" "alices run" "$(show_origin "$o" triage/$today.alice.md)"
+assert_eq "legacy not pushed" "" "$(show_origin "$o" triage/2026-11-07.md)"
+
+case_desc="commit_triage_still_pushes_the_ledger_and_removed_records"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+dossier "$c" triage/ledger.md "ledger"
+dossier "$c" triage/$today.alice.md "run"
+run "$c" commit triage "docs(codeo): triage"
+assert_eq "triage exit" 0 "$status"
+assert_eq "ledger on origin" "ledger" "$(show_origin "$o" triage/ledger.md)"
+dossier "$c" cleanup/removed/12.md "issue: #12"
+dossier "$c" cleanup/$today.alice.md "cleanup run"
+run "$c" commit cleanup "docs(codeo): cleanup"
+assert_eq "cleanup exit" 0 "$status"
+assert_eq "removed on origin" "issue: #12" "$(show_origin "$o" cleanup/removed/12.md)"
+assert_eq "run on origin" "cleanup run" "$(show_origin "$o" cleanup/$today.alice.md)"
+
+case_desc="commit_triage_needs_a_login"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice.md "run"
+GH_STUB_USER=FAIL run "$c" commit triage "docs(codeo): triage"
+assert_eq "exit" 1 "$status"
+assert_contains "codeo line" "codeo: cannot tell who you are" "$err"
+
+case_desc="run_file_does_not_mistake_a_hyphenated_login_for_a_prefix"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.bob-2.md "$open_run"
+GH_STUB_USER=$bob run "$c" run-file triage
+assert_eq "bob" "new${tab}.codeo/intake/triage/$today.bob.md" "$out"
+
+case_desc="run_file_does_not_resume_a_longer_login_that_starts_with_alice"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice-2.md "$open_run"
+run "$c" run-file triage
+assert_eq "alice" "new${tab}.codeo/intake/triage/$today.alice.md" "$out"
+
+case_desc="commit_triage_with_nothing_to_add_creates_no_empty_commit"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+mkdir -p "$c/.codeo/intake/triage"
+dossier "$c" triage/2026-11-07.md "legacy unowned"
+run "$c" commit triage "docs(codeo): triage"
+assert_eq "exit" 0 "$status"
+assert_contains "says so" "nothing to commit for triage" "$out"
+assert_eq "no local branch" "" "$(git -C "$c" rev-parse -q --verify refs/heads/codeo/intake || true)"
+assert_eq "no branch on origin" "" "$(git -C "$o" rev-parse -q --verify refs/heads/codeo/intake || true)"
 
 if ((failures)); then
     echo "$failures case(s) failed"

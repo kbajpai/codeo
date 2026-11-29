@@ -55,8 +55,10 @@ and drops into the questions only for the why. What the *application* does is a 
 with a different reader: the project's documentation (`docsDir` in the config, and the optional
 `wiki` module's pages), which `handoff.md` describes.
 
-`/codeo:issue` runs before the issue has a number, so it writes `.codeo/intake/new-<slug>/` and
-renames the directory to `.codeo/intake/<N>/` once the issue is filed, rewriting `issue.md`'s
+`/codeo:issue` runs before the issue has a number, so it writes `.codeo/intake/new-<slug>.<login>/`
+(the name comes from `intake.sh draft-dir <slug>`, the login being the engineer's GitHub login, so
+two engineers drafting the same slug never share a directory) and renames the directory to
+`.codeo/intake/<N>/` once the issue is filed, rewriting `issue.md`'s
 first line to `# Issue #<N> — issue` in the same commit. `/codeo:init` adopts that
 `issue.md` into `.codeo/<N>/` on the branch it cuts, rather than objecting that it already exists.
 
@@ -65,11 +67,13 @@ binds each workflow — each issue checkout — to one issue: `.codeo/active` al
 directories is that lock, and `handoff.md` governs it. A skill that finds no lock has not found a
 dossier to degrade to; it has found that no workflow is running, and it stops.
 
-`/codeo:close` moves an issue's directory to `.codeo/done/<N>/` and pushes it before it opens the
-pull request, then records the pull request in `done/<N>/close.md` in a second commit. The archive
+`/codeo:close` moves an issue's directory to `.codeo/done/<N>/` with `scripts/archive.sh <N>` and pushes it
+before it opens the pull request, then records the pull request in `done/<N>/close.md` in a second commit. The archive
 merges with the change — nothing is committed to the base branch after the merge — and the first
-check run sees no live dossier. A
-send-back (review feedback, a conflict or a moved base), a stash or an abandon moves it back to `.codeo/<N>/`; where the directory sits is how `close`
+check run sees no live dossier. `archive.sh` refuses, with one `archive:` line naming the path
+in the way (the existing destination, or the untracked source) and nothing moved, when `done/<N>/` already exists or the source is not tracked. A
+send-back (review feedback, a conflict or a moved base), a stash or an abandon moves it back to
+`.codeo/<N>/` with `archive.sh --undo <N>`; where the directory sits is how `close`
 tells an open PR that is waiting from one whose review work is in flight. What sits at the top
 level is work someone is actively changing. Nothing is ever deleted — a closed issue's dossier is
 the best record of why it closed the way it did.
@@ -108,7 +112,8 @@ ever commits to the base branch. It commits to the intake branch instead, below.
 
 `/codeo:issue`'s dossiers live on their own branch, `codeo/intake`, which holds nothing but
 `.codeo/intake/` and never gets a pull request. `/codeo:triage` keeps its ledger and run files
-there too, under `triage/`, through the same script, for the same reasons. Committing them to
+there too, under `triage/`, through the same script (a run file is `<date>.<login>.md`, a later
+run the same day `<date>.<login>.2.md`, `.3.md` and on, named by `intake.sh run-file <triage|cleanup>`), for the same reasons. Committing them to
 whatever happens to be checked out would put one issue's dossier into another issue's PR; leaving
 them untracked would lose a draft stopped on open questions with the machine it was on, and would
 leave every other branch's `git status` cluttered — enough to stop `/codeo:init`'s clean-tree
@@ -119,16 +124,25 @@ preflight.
   sees the file.
 - **`bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" commit <dir> <message>`** is the commit. It
   builds the commit in a throwaway index and pushes it, so it never checks the intake branch out,
-  never touches the real index, and works from any branch, dirty or clean. `--drop new-<slug>`
-  records the rename to `<N>` in the same commit. Same subject convention as above, with the slug
+  never touches the real index, and works from any branch, dirty or clean. `--drop new-<slug>.<login>`
+  records the rename to `<N>` in the same commit and removes only the caller's own draft; an old
+  unowned `new-<slug>/` is accepted, with a note. A draft whose slug holds a dot reads as owned by the
+  text after its first dot, so `commit` refuses it for anyone else and the engineer renames it by hand.
+  `commit triage` and `commit cleanup` push
+  only the ledger (`triage/ledger.md`), the cleanup removal records (`cleanup/removed/`) and the
+  caller's own run files, and need a GitHub login; `run-file triage` resumes only the caller's own open run, the newest from any day
+  (open: a question and no written outcome); a cleanup run is always new. Run files and drafts already on the branch without an owner stay where they are and
+  belong to nobody. Same subject convention as above, with the slug
   standing in for the number until there is one.
 - **`bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" restore <dir>`** brings a dossier to a clone
   that lacks it — the second machine. It writes only files that are missing, never one that is
   present, because a present file may hold answers that have not been committed yet.
 - **Several engineers push here at once.** A push that loses the race is rebuilt on origin's new
-  tip and retried, which is safe because every writer owns a directory no other writer touches.
-  The one shared file, `triage/ledger.md`, is merged row by row on fingerprint rather than
-  overwritten. A local branch carrying unpushed commits for some *other* directory is the one
+  tip and retried, which is safe because every writer owns a file no other writer touches.
+  The one shared file, `triage/ledger.md`, is merged rather than overwritten: rows are unioned by
+  fingerprint; a decision starting `deferred` or `fix named` is weak and never replaces any other
+  decision, a firm row replaces a weak one, and within a tier the later date wins and a tie keeps
+  the local row. A local branch carrying unpushed commits for some *other* directory is the one
   thing the script will not paper over; it stops and names the path.
 - **`intake.sh lease take|wait|release|release-all|check|list`** is how a step claims a lock on an
   exclusive resource — one the config's `resources[]` lists, or the `environment.resource` —
@@ -138,7 +152,7 @@ preflight.
   carries an `override:` line with the reason); each issue waiting for it has its own
   `leases/waiting/<resource>-<N>.md`, so waiters never write the same file. Both are read from the
   branch, never from a local copy, and the push is the compare-and-swap.
-- **Nothing is removed from the intake branch** except a `new-<slug>/` directory at its rename,
+- **Nothing is removed from the intake branch** except a `new-<slug>.<login>/` directory at its rename,
   the lease at its release, and a wait when its issue takes the lease or closes.
   After `/codeo:init` adopts a dossier, the copy on the feature branch is the live one and the
   intake copy is the record of it at filing.

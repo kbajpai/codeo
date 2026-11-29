@@ -39,7 +39,13 @@ is the container the message names.
 
 0. **Resume or start.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" restore cleanup` brings the
    folder to a clone that lacks it; an error saying there is no intake branch, or that it has no
-   `cleanup` directory, means a first run. Carry on either way.
+   `cleanup` directory, means a first run. Carry on either way. Then run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" run-file cleanup`. It prints `resume<TAB><path>`
+   for the caller's own open run file, else `new<TAB><path>` with the next free name.
+   Cleanup has no open run, so `run-file cleanup` always prints `new`, and step 3 writes this run's
+   record to the printed path. Step 0 uses only the caller's own run file (a run file is the caller's
+   when its name carries their login), never an older unowned `<YYYY-MM-DD>.md`. Keep the path for
+   step 3. If `run-file` fails, report its line and stop.
 
 1. **Run the script and relay it.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/cleanup.sh"` prints one
    tab-separated line per issue: `<N>`, `proven`, the command (or `-` when the project gives
@@ -78,8 +84,9 @@ is the container the message names.
    - The commands run on the host, in a shell, and only after `git status` in that clone shows
      nothing left to lose.
 
-3. **Record what was printed.** Write `.codeo/intake/cleanup/<YYYY-MM-DD>.md` (a second run on the
-   same day adds `-2`): the lists as printed and the date. Commit it with
+3. **Record what was printed.** Write the run file step 0 named, `.codeo/intake/cleanup/<YYYY-MM-DD>.<login>.md`:
+   the lists as printed and the date. Commit it; the commit pushes only your own run files and
+   the removal records, never another engineer's, with
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" commit cleanup "docs(codeo): cleanup record for <date>"`
    and say what `intake.sh` printed.
 

@@ -334,7 +334,7 @@ flowchart LR
 ### 1. /codeo:issue
 
 - **Run:** `/codeo:issue <idea, bug, or problem to turn into an issue>`.
-- **It asks:** numbered questions (the problem, what is out of scope, what done looks like, constraints) in a draft file, `.codeo/intake/new-<slug>/issue.md`. It shows you the finished draft in the conversation and files nothing on GitHub until you approve.
+- **It asks:** numbered questions (the problem, what is out of scope, what done looks like, constraints) in a draft file, `.codeo/intake/new-<slug>.<login>/issue.md`. It shows you the finished draft in the conversation and files nothing on GitHub until you approve.
 - **It writes:** `.codeo/intake/<N>/issue.md` on the project's `codeo/intake` branch only (the example: [issue.md](.codeo/done/143/issue.md)), and the GitHub issue itself. With a project board, the card goes to Backlog.
 - **It commits:** `docs(codeo): issue dossier for #<N> — filed`.
 - **Next:** `/codeo:init #<N>` when the issue is Ready (or the project has no board). Otherwise `/codeo:triage` first, then `/codeo:init #<N>`.

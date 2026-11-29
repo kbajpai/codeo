@@ -19,6 +19,7 @@ fail() {
 
 # $1 case, $2 fixed string the skill must contain.
 must_contain() { grep -qF -- "$2" "$skill" || fail "$1 — no [$2]"; }
+must_lack() { ! grep -qF -- "$2" "$skill" || fail "$1 — still has [$2]"; }
 
 # $1 case, $2 file relative to the repository root, $3 fixed string the file must contain.
 doc_has() { grep -qF -- "$3" "$plugin_root/$2" || fail "$1 — no [$3] in $2"; }
@@ -91,6 +92,14 @@ doc_has "skills.md names the setting" docs/skills.md 'issue.priority'
 doc_has "skills.md names a priority label" docs/skills.md 'priority: blocker'
 doc_has "the changelog names the setting" CHANGELOG.md 'issue.priority'
 doc_has "triage still files through issue" skills/triage/SKILL.md '/codeo:issue'
+
+# #198: the draft directory is the caller's own, named by intake.sh draft-dir.
+must_contain "step 3 asks intake.sh for the draft directory" 'intake.sh" draft-dir'
+must_contain "the draft directory is owned by a login" 'new-<slug>.<login>'
+must_contain "--drop removes only the caller's own draft" '`--drop` removes only the caller'"'"'s own draft'
+must_contain "DRAFT is re-derived on every resume" 're-derive `DRAFT` with that command before every'
+must_lack "restore takes the draft-dir name" 'restore new-<slug>`'
+must_lack "--drop takes the draft-dir name" '--drop new-<slug>`'
 
 if ((failures)); then
     echo "$failures case(s) failed"

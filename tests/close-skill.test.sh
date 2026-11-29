@@ -26,6 +26,7 @@ fail() {
 
 # $1 case, $2 fixed string the skill must contain.
 must_contain() { grep -qF -- "$2" "$skill" || fail "$1 — no [$2]"; }
+must_lack() { ! grep -qF -- "$2" "$skill" || fail "$1 — still has [$2]"; }
 
 # $1 case, $2 and $3 fixed strings: the skill, its whitespace collapsed to single spaces, must
 # contain $2 at a lower offset than $3.
@@ -151,8 +152,8 @@ step_contains 'a return from review is a pull request updated round' 6 'A return
 step_contains 'the updated round names the review round on the next line' 6 'first line and, on the next line, `(send-back from close.md round <m>)` naming the review round'
 step_contains 'pull request opened heads exactly one round' 6 '`— pull request opened` heads exactly one round'
 
-# Step 4: archive before the pull request. A project's first close has no .codeo/done/ yet, and git mv will not create it.
-step_order "the archive directory is created before the move" 4 'mkdir -p .codeo/done' 'git mv .codeo/<N> .codeo/done/<N>'
+# Step 4: archive before the pull request; archive.sh creates .codeo/done/ itself on a first close.
+step_contains "step 4 archives through archive.sh" 4 'scripts/archive.sh" <N>'
 step_contains "the archive commit is named archived" 4 '— archived'
 step_contains "the archive subject names the dossier close" 4 'docs(codeo): close dossier for #<N> — archived'
 step_contains "a failed archive push is a stop" 4 'A failed push is a stop'
@@ -237,7 +238,7 @@ step_contains "the send-back round records the qc round line" 11 'qc round at re
 step_contains "the feedback is collected verbatim" 11 'verbatim'
 step_contains "the reviews are read" 11 'github.sh" pr reviews <PR>'
 step_contains "the inline comments are read" 11 'github.sh" pr review-comments <PR>'
-step_contains "the dossier is un-archived" 11 'git mv .codeo/done/<N> .codeo/<N>'
+step_contains "the dossier is un-archived" 11 'archive.sh" --undo <N>'
 step_contains "the card goes back to in progress" 11 'board.sh" set <N> "$IN_PROGRESS"'
 step_contains "the sender never starts the fixing" 11 'never start the fixing'
 step_contains "the send-back hands off to implement" 11 '/codeo:implement'
@@ -543,6 +544,16 @@ must_contain 'close exit 1 names the fetch way on' '`git fetch origin` and run t
 must_contain 'close exit 1 falls back to a new Graded base' 'run `/codeo:qc` again, which records a new `Graded base:`'
 must_contain 'close step 11 heads a combined round review feedback' 'the round is headed `— review feedback` and lists the moved paths after the review'\''s points under the words `Base moved under graded files:`'
 must_contain 'close step 11 sends back once' 'one round, one send-back'
+
+# #198: every dossier move goes through archive.sh, never a bare git mv.
+must_contain "each un-archive goes through archive.sh --undo" 'archive.sh" --undo <N>'
+must_lack "no bare un-archive git mv" 'git mv .codeo/done/<N> .codeo/<N>'
+must_lack "no bare archive git mv" 'git mv .codeo/<N> .codeo/done/<N>'
+must_lack "no mkdir for the done directory" 'mkdir -p .codeo/done'
+must_contain "an archive.sh refusal is a stop" 'A refusal from `archive.sh` is a stop'
+step_contains "step 3's conflict resume un-archives through archive.sh" 3 'archive.sh" --undo <N>'
+section_contains "the stash moves the dossier back through archive.sh" "Stash, and closed unmerged" 'archive.sh" --undo <N>'
+step_order "step 11 un-archives before it records the round" 11 'Un-archive first, so a refusal writes no round' '- Add `### Round <n> — review feedback`'
 
 if ((failures)); then
     echo "$failures case(s) failed"
