@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-All 12 tasks of `docs/plans/2026-11-29-close-low-qc-leftovers-239.md` are done and each passed its own review. The whole suite (`bash tests/run.sh`) ends `all cases passed`, and `bash scripts/containers.sh --check` prints only `containers: ok` lines. A final whole-branch review found nothing blocking. Next: `/codeo:qc`.
+Round 2, after a send-back from `/codeo:qc` round 1 and `/codeo:plan` round 2: all 6 tasks of `docs/plans/2026-11-29-close-low-qc-leftovers-239-round-2.md` are done and each passed its review. The whole suite ends `all cases passed` and `bash scripts/containers.sh --check` prints only `containers: ok` lines. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -59,6 +59,40 @@ None.
 1. Task 12 step 3 not done here: the ledger lives in the plan and `/codeo:close` writes the pull request body from it (costs nothing if wrong).
 2. Tests run per file as the plan says, the whole suite once at Task 12 (cost: the one defect the per-file runs missed was caught there and fixed).
 
+
+### Round 2
+
+2026-11-29
+(after plan.md round 2)
+
+Answers `qc.md` round 1 (send-back, `/codeo:qc` → `/codeo:plan` round 2 → here). Plan: `docs/plans/2026-11-29-close-low-qc-leftovers-239-round-2.md`; all 6 tasks done, each reviewed. `sync-main.sh` reported that the branch already contained `origin/main`; `overlap.sh 239` printed nothing.
+
+| Task | Commit | QC finding | What |
+|---|---|---|---|
+| 1 | ca91eb1 | F1 (blocking), F9 | `scripts/lock.sh` `check_owner`: a new `verify_conflict` finds a stale ref in the way of the private ref (a path-prefix of it, or one below it) and the refusal names it with `git update-ref -d <ref>`; another fetch failure reads `the fetch of origin's <branch> failed: <git's text on one line>`; `cannot reach origin` stays for an unreachable origin and a silent failure; `lock.sh` deletes nothing. `docs/handoff.md`'s could-not-check list names the new refusals. Tests with real git on 2.53 for a parent ref, a child ref, a deeper branch, an unrelated stale ref, and that the named command clears the refusal. |
+| 2 | 2213c74 | F7 | the macOS Command Line Tools guard runs before the tracker prompt, in both sandbox copies (the template says `@CODENAME@`); the test asserts the tracker is not called |
+| 3 | 357ac0e | F8 | `t_two_superpowers_entries_first_disabled_enables_the_first` pins `install.sh`'s first-match rule; a mutation of `installed_entry` makes it fail |
+| 4 | b4aab19, 5d57796 | F5 | the `sbx login` over SSH bullet is a macOS note again, in the order T14 recorded (code and URL first, the Keychain failure after the web sign-in) |
+| 5 | 92dc2d4 | F2 | `changelog.d/239.md`: `Safe to bump mid-workflow: yes`, `Shared state:` names only the new `inflight.sh` read of `close.md`, a bullet corrects v1.0.11's header with its #195 caveats, the lock and sandbox bullets match Tasks 1-2 |
+| 6 | — | — | whole suite |
+
+**Documentation pages changed:** `docs/handoff.md`, `.sbx/README.md`, `changelog.d/239.md`.
+
+**Build:** the `shell` suite's `build` is `true` and exits 0. The whole suite, run by this skill, ends `all cases passed`; `bash scripts/containers.sh --check` prints only `containers: ok` lines.
+
+**Deviations from the plan, and why:**
+- Task 1: the existing case `fetch fails while a stale private ref exists` stubs a failure with the target ref itself present, which is not a conflict, so it now expects `cannot reach origin` (the silent-failure form).
+- Task 3: the stub logs `plugin enable superpowers@a --scope user`, so the test asserts that line, not the bare form the plan quoted; `seed_superpowers` gained an optional second argument.
+- Task 4 needed one fix round: the first bullet put the Keychain failure before the one-time code; T14 records the code first.
+- Task 5 wrote no report file; its hand-back and the review stand in for it.
+
+**Accepted, recorded for the pull request (plan Q11, Q12):** F3 (`fact_lan` records `(WSL2 VM, <distro>)` in either networking mode), F4 (`tests/live-signal.test.sh`'s stale `rc`), F6 (the `(PR open)` label is kept on purpose). Deferred minors from the task reviews, accepted by the final review: `scripts/lock.sh:77`'s `${1,,}` is older than this change; a stale-looking comment on `seed_superpowers` and the placement of the new case in `tests/install.test.sh`; the long SSH sign-in bullet and its "locked keychain" inference; the v1.0.11 legacy-stash caveat is not repeated in the correction bullet.
+
+**Rulings made:**
+1. Task 5's missing report file was not chased: the review read the diff and the hand-back (costs nothing if wrong).
+2. The whole suite ran once, at Task 6, plus the per-task test files (the round 1 suite run caught a template leak the per-file runs missed; this round's per-task reviews named the template check explicitly).
+
 ## Log
 
 - 2026-11-29 — implemented: 12 tasks, 14 commits (2d42d65..4801c8e), whole suite clean · cost: 96m · sonnet-5-5 1.3M in + 47.5M cached / 201k out
+- 2026-11-29 — implemented round 2: 6 tasks, 6 commits (ca91eb1..92dc2d4), whole suite clean · cost: 14m · sonnet-5-5 478k in + 29.1M cached / 69k out
