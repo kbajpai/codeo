@@ -58,7 +58,7 @@ ENVIRONMENT
 
 EXAMPLES
   install.sh
-  install.sh --version v1.0.12 --scope project
+  install.sh --version v1.0.13 --scope project
   curl -fsSL <url>/install.sh | bash -s -- --scope user
 HELP
 }
