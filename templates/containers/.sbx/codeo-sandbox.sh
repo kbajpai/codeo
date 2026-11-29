@@ -198,7 +198,7 @@ ensure_windows_trust() {
 # ensure_record <name> <created:0|1>: write the host record into the sandbox's home unless it holds a real one (a
 # VS Code placeholder, source=dev-container, is written over). The record travels on stdin. Any failure prints one note line and returns 0.
 ensure_record() {
-    local name=$1 created=$2 record rec_late='' rec_image rec_engine
+    local name=$1 created=$2 record rec_late='' rec_image rec_engine rec_line rec_noglob
     "$sbx" exec "$name" bash -c 'test -s "$HOME/.codeo-host" && ! grep -qx "source=dev-container" "$HOME/.codeo-host"' >/dev/null 2>&1 && return 0
     if [[ ! -f "$hoster" ]]; then
         if [[ "$host_noted" == 0 ]]; then
@@ -210,9 +210,20 @@ ensure_record() {
     if [[ "$created" != 1 ]]; then rec_late=--late; fi
     if [[ "$created" == 1 ]]; then rec_image=${create_agent:-sbx claude image}; else rec_image='unknown: the image pin is not read for an existing sandbox'; fi
     rec_engine=$("$sbx" version 2>/dev/null) || rec_engine=''
-    rec_engine=${rec_engine%%$'\n'*}
     rec_engine=${rec_engine//$'\r'/}
-    if [[ -n "$rec_engine" ]]; then rec_engine="sbx $rec_engine"; else rec_engine=sbx; fi
+    rec_line=''
+    while IFS= read -r rec_line; do
+        [[ "$rec_line" == *[![:space:]]* ]] && break
+        rec_line=''
+    done <<<"$rec_engine"
+    rec_engine=$rec_line
+    # `sbx version` prints "sbx version <v> <commit>": keep the first word left after a leading "sbx" and "version".
+    case $- in *f*) rec_noglob=1 ;; *) rec_noglob=0; set -f ;; esac
+    set -- $rec_engine
+    if [[ "$rec_noglob" == 0 ]]; then set +f; fi
+    if [[ "${1:-}" == sbx ]]; then shift; fi
+    if [[ "${1:-}" == version ]]; then shift; fi
+    if [[ -n "${1:-}" ]]; then rec_engine="sbx $1"; else rec_engine=sbx; fi
     if ! record=$("$BASH" "$hoster" capture --name "$name" --image "$rec_image" --source sandbox --engine "$rec_engine" ${rec_late:+"$rec_late"} 2>/dev/null) || [[ -z "$record" ]]; then
         echo 'codeo-sandbox: note: the host record could not be captured, so none was written' >&2
         return 0

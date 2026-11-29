@@ -16,8 +16,9 @@
 #                    /codeo:close and says "again"
 #   walkthrough      Your first workflow has six "###" steps: issue, init, plan, implement, qc, close
 #   troubleshooting  the four new entries sit beside the existing doctor entries
-#   lock-entry       the stuck-lock entry names both groups: /codeo:init #<N> and "reconcile by hand" (with diverged)
-#   setup-steps      Setting a project up has ### 1. 2. 3., Running on the host, then Adopting codeo with containers; no prose line starts with a space
+#   lock-entry       the stuck-lock entry, sentence by sentence: found 0 -> /codeo:init #<N>; found more than one -> more than one
+#                    init.md names the branch (archived too); reconcile by hand -> the branch HEAD is on and origin/<branch> have diverged
+#   setup-steps      Setting a project up has ### 1. 2. 3., Running on the host, then Adopting codeo with containers; no prose line starts with a space or tab or lazily continues a list item
 #   adopting-paths   Setting a project up has an "Adopting codeo with containers" section naming scripts/codeo-init.sh and
 #                    /codeo:setup --containers and linking docs/container-templates.md
 #   troubleshooting-groups
@@ -27,13 +28,15 @@
 #                    /codeo:doctor); the README role-guard entry and docs/extension-points.md link to it
 #   adopting-guard-ships  the Adopting the guard section no longer says role.sh "is not shipped" and says
 #                    `/codeo:setup --containers` writes it
+#   doctor-skips     each check scripts/doctor.sh reports as "skipped: config is unusable" is named in the sentence that
+#                    says the config is unusable, in Setting a project up and in the `config.` troubleshooting entry
 #   updating         docs/updating.md's Updating superpowers section says restart
 #   skill-count      docs/handoff.md has a line starting "Six pipeline skills" (and none "Seven"), docs/skills.md one starting "Six skills form the pipeline"
 #   home-checkout    docs/home-checkout.md says what a missing jq and an existing container do
 #   host-command     Installing points at the codeo command's section of .devcontainer/README.md; home-checkout.md and
 #                    .devcontainer/README.md carry the macOS notes (flock, the keychain over SSH)
-#   pipefail-safe    no code line in this file ends a pipeline in grep -q: a producer still writing when grep -q exits
-#                    dies of SIGPIPE and pipefail reports a false failure, so it reads grep -q... <(producer) instead
+#   pipefail-safe    no code line in this file ends a pipeline in an early-exit consumer (`grep -q`, `grep -m`, `head`),
+#                    including across a line break
 # Headings and backticked tokens inside a ``` fence do not count; commands inside a fence do.
 #
 #   bash tests/readme.test.sh
@@ -187,6 +190,8 @@ done
 step6=$(grep '^6\. ' <<<"$start" || true)
 [[ "$step6" == *'/codeo:close'* ]] || fail start-here "step 6 does not name /codeo:close"
 [[ "$step6" == *again* ]] || fail start-here "step 6 does not say \"again\""
+[[ "$step6" == *'send-back'* ]] || fail start-here "step 6 does not mention send-back"
+[[ "$step6" == *'background watch'* ]] || fail start-here "step 6 does not mention background watch"
 
 # walkthrough: six ### steps, in order.
 steps=$(section "$readme" "Your first workflow" | sed -n 's/^### \(.*\)$/\1/p')
@@ -215,15 +220,26 @@ entry() {
     awk -v l="**$2" 'index($0, l) == 1 { on = 1; print; next } /^\*\*/ || /^### / { on = 0 } on' <<<"$1"
 }
 
+# sentences <text>: the text on one line, split after each ". ", one sentence per line (awk, so BSD and GNU agree).
+sentences() { tr '\n' ' ' <<<"$1" | awk '{ gsub(/\. /, ".\n"); print }'; }
+# sentence_with <text> <needle>: the sentences of <text> containing <needle>; always exits 0.
+sentence_with() { sentences "$1" | grep -F -- "$2" || true; }
+
 # lock-entry: the stuck-lock entry names both groups.
 lock=$(entry "$trouble" "A lock that is stuck or not yours")
 if [[ -z "$lock" ]]; then
     fail lock-entry "Troubleshooting has no entry **A lock that is stuck or not yours"
 else
-    grep -qF '/codeo:init #<N>' <<<"$lock" || fail lock-entry "the lock entry does not contain /codeo:init #<N>"
     grep -qF 'reconcile by hand' <<<"$lock" || fail lock-entry "the lock entry does not contain reconcile by hand"
-    grep -qF diverged <(tr '\n' ' ' <<<"$lock" | sed 's/\. /.\n/g' | grep -F 'reconcile by hand') ||
-        fail lock-entry "no sentence of the lock entry names both reconcile by hand and diverged"
+    s=$(sentence_with "$lock" 'reconcile by hand')
+    grep -qF 'the branch `HEAD` is on and `origin/<branch>` have diverged' <<<"$s" ||
+        fail lock-entry "the reconcile by hand sentence does not say the branch HEAD is on and origin/<branch> have diverged"
+    s=$(sentence_with "$lock" 'found more than one')
+    grep -qF 'more than one `init.md` names the branch' <<<"$s" ||
+        fail lock-entry "the found more than one sentence does not say more than one init.md names the branch"
+    grep -qF archived <<<"$s" || fail lock-entry "the found more than one sentence does not mention archived dossiers"
+    s=$(sentence_with "$lock" 'found 0')
+    grep -qF '/codeo:init #<N>' <<<"$s" || fail lock-entry "the found 0 sentence does not contain /codeo:init #<N>"
 fi
 
 # lock-override: the stuck-lock entry says how a refused owner is overridden.
@@ -232,7 +248,7 @@ grep -qF -- '--override' <<<"$lock" || fail lock-override "the lock entry does n
 # subsection <text> <title>: the body of a ### subsection, up to the next ###.
 subsection() { awk -v t="### $2" '/^### / { on = ($0 == t); next } on' <<<"$1"; }
 
-# setup-steps: three numbered ### steps, then Running on the host and Adopting codeo with containers; no prose line starts with a space.
+# setup-steps: three numbered ### steps, then Running on the host and Adopting codeo with containers; no prose line starts with a space or tab or lazily continues a list item.
 setup=$(section "$readme" "Setting a project up")
 setup_heads=$(sed -n 's/^### \(.*\)$/\1/p' <<<"$setup")
 for i in 1 2 3; do
@@ -243,8 +259,35 @@ done
     fail setup-steps "Setting a project up: the ### heading after step 3 is not \"Running on the host\""
 [[ "$(sed -n 5p <<<"$setup_heads")" == "Adopting codeo with containers" ]] ||
     fail setup-steps "Setting a project up: the ### heading after Running on the host is not \"Adopting codeo with containers\""
-indented=$(grep -c '^ ' <<<"$setup" || true)
-[[ "$indented" -eq 0 ]] || fail setup-steps "Setting a project up has $indented prose lines starting with a space"
+# setup_layout_problems <text>: one line per prose line a strict renderer reads differently; nothing when clean.
+setup_layout_problems() {
+    # item: the previous line was a list item, so a bare text line now is a lazy continuation.
+    awk '
+        /^[ \t]/ { print; item = 0; next }
+        /^([-*+]|[0-9]+\.) / { item = 1; next }
+        /^#/ || /^$/ { item = 0; next }
+        item { print }
+        { item = 0 }
+    ' <<<"$1"
+}
+
+# setup-steps self-check: each synthetic text gives the number of offending lines it should.
+setup_cases=(
+    '|clean|- a\n\n- b\n\ntext\n|0'
+    '|space-indented| indented\n|1'
+    '|tab-indented|\ttabbed\n|1'
+    '|lazy-continuation|- item\ncontinues here\n|1'
+    '|list-then-heading|- item\n### H\n|0'
+)
+for setup_case in "${setup_cases[@]}"; do
+    IFS='|' read -r _ case_name case_text case_want <<<"$setup_case"
+    case_got=$(setup_layout_problems "$(printf -- "$case_text")" | grep -c . || true)
+    [[ "$case_got" -eq "$case_want" ]] || fail setup-steps-self "$case_name gives $case_got lines, want $case_want"
+done
+
+setup_problems=$(setup_layout_problems "$setup")
+[[ -z $setup_problems ]] ||
+    fail setup-steps "Setting a project up has prose lines a strict renderer reads differently: $(head -n 1 <<<"$setup_problems")"
 
 # adopting-paths: the section names both ways to adopt the containers and links the reference page.
 adopting=$(subsection "$setup" "Adopting codeo with containers")
@@ -318,6 +361,9 @@ grep -qF '`/codeo:setup --containers` writes `.devcontainer/scripts/role.sh`' <<
 # updating: the superpowers update says to restart.
 grep -qF restart <(section docs/updating.md "Updating superpowers") ||
     fail updating "docs/updating.md's Updating superpowers section does not say restart"
+sup=$(section "$readme" Updating | grep -F 'superpowers is left alone' || true)
+[[ $sup == *restart* ]] ||
+    fail updating "README.md's Updating superpowers sentence does not say restart"
 
 # skill-count: the page ledes say six.
 grep -q '^Six pipeline skills' docs/handoff.md ||
@@ -341,6 +387,8 @@ grep -qF 'live.sh` publishes the signal without `jq`' <<<"$home" ||
     fail home-checkout "docs/home-checkout.md does not say live.sh publishes the signal without jq"
 grep -qF 'asks about it even with no active row' <<<"$home" ||
     fail home-checkout "docs/home-checkout.md does not say the tracker asks about an existing container even with no active row"
+grep -qF 'on any exit other than 0 and 1' <<<"$home" ||
+    fail home-checkout "docs/home-checkout.md does not say on any exit other than 0 and 1"
 dc=.devcontainer/README.md
 grep -qxF '### The keychain over SSH on macOS' "$dc" ||
     fail host-command "$dc has no line \"### The keychain over SSH on macOS\""
@@ -397,13 +445,35 @@ grep -qF 'branch matches' docs/handoff.md && fail identity-docs "docs/handoff.md
 grep -qF 'is assigned to' docs/handoff.md || fail identity-docs "docs/handoff.md does not name the 'is assigned to' refusal"
 grep -qF 'locked by' docs/handoff.md || fail identity-docs "docs/handoff.md does not name the 'locked by' refusal"
 
+# doctor-skips: every check doctor.sh skips on an unusable config is named where the README says so.
+skips=$(sed -n 's/.*report fail \([a-z-]*\) "skipped: config is unusable".*/\1/p' scripts/doctor.sh)
+if [[ -z "$skips" ]]; then
+    fail doctor-skips "no check name read from scripts/doctor.sh (the pattern stopped matching)"
+else
+    setup_s=$(sentence_with "$(section "$readme" "Setting a project up")" 'config is unusable')
+    config_s=$(sentence_with "$(entry "$trouble" "config.")" 'config is unusable')
+    for name in $skips; do
+        [[ "$setup_s" == *"\`$name\`"* ]] || fail doctor-skips "Setting a project up: the config is unusable sentence does not name \`$name\`"
+        [[ "$config_s" == *"\`$name\`"* ]] || fail doctor-skips "the config. entry: the config is unusable sentence does not name \`$name\`"
+    done
+fi
+
 # A pipeline whose consumer is grep -q: grep exits at its first match, a producer still writing is killed
 # by SIGPIPE (141), and pipefail fails the whole pipeline although the line was found. The race is lost
 # on a slow runner and won on a fast machine, so this reads the source instead of waiting for it to flake.
-while IFS=: read -r n text; do
-    [[ $text =~ ^[[:space:]]*# ]] && continue
+# hits.awk joins a line ending in a single | with the next, blanks quoted strings and comments, and reads a line with an
+# unmatched quote to its end as a string, so a consumer after it is missed.
+pipefail_hits() {
+    awk -f tests/fixtures/pipefail-safe/hits.awk "$1"
+}
+for pair in flagged.sh:6 clean.sh:0; do
+    f=tests/fixtures/pipefail-safe/${pair%%:*}
+    got=$(pipefail_hits "$f" | wc -l | tr -d ' ')
+    [[ $got -eq ${pair##*:} ]] || fail pipefail-safe-self "$f gives $got hits, want ${pair##*:}"
+done
+while IFS=: read -r n _; do
     fail pipefail-safe "${BASH_SOURCE[0]##*/}:$n: a producer still writing when grep -q exits dies of SIGPIPE and pipefail reports a false failure; use grep -q... <(producer) instead"
-done < <(grep -nE '[|] *grep -[a-zA-Z]*q' "${BASH_SOURCE[0]}" || true)
+done < <(pipefail_hits "${BASH_SOURCE[0]}")
 
 if [[ $failed -ne 0 ]]; then
     exit 1

@@ -23,7 +23,8 @@ val=
 miss=
 
 # Only bash builtins sit on the capture path besides the probed commands themselves, so a host with
-# an empty PATH still gets a full record.
+# an empty PATH still gets every key; each fact then reads unknown with its reason, the capture time
+# included.
 
 # clean <text>: one line (newlines become spaces), trimmed.
 clean() {
@@ -39,12 +40,13 @@ note_miss() { last_miss=$1; [[ -n $miss ]] || miss=$1; }
 
 # probe <cmd…>: run it; sets val to its cleaned output, or leaves val empty and records why.
 probe() {
-    local out
+    local out rc=0
     val=
     if ! command -v "$1" >/dev/null 2>&1; then note_miss "unknown: $1 not available"; return 1; fi
-    out=$("$@" 2>/dev/null) || true
+    out=$("$@" 2>/dev/null) || rc=$?
     out=$(clean "$out")
     if [[ -z $out ]]; then note_miss "unknown: $1 printed nothing"; return 1; fi
+    if ((rc != 0)); then note_miss "unknown: $1 failed"; return 1; fi
     val=$out
 }
 
@@ -56,13 +58,23 @@ emit() {
     last_miss=
 }
 
+# lan_note <text>: appends " (<text>)" to a value that was found, where the value may mislead. A
+# missing value stays missing: a reason is never given a caveat.
+lan_note() { [[ -z $val ]] || val="$val ($1)"; }
+
 uname_out() {
     command -v uname >/dev/null 2>&1 || return 0
     clean "$(uname "$@" 2>/dev/null)"
 }
 is_macos() { [[ $(uname_out -s) == Darwin ]]; }
-is_wsl() {
-    case $(uname_out -r) in *[Mm][Ii][Cc][Rr][Oo][Ss][Oo][Ff][Tt]*) [[ -n ${WSL_DISTRO_NAME:-} ]] ;; *) return 1 ;; esac
+# wsl_version: prints 1 or 2 on a WSL host (WSL_DISTRO_NAME set), nothing elsewhere. The kernel release
+# tells them apart: WSL2 names itself WSL2 or microsoft-standard, WSL1 only says Microsoft.
+wsl_version() {
+    [[ -n ${WSL_DISTRO_NAME:-} ]] || return 0
+    case $(uname_out -r) in
+        *[Ww][Ss][Ll]2*|*[Mm][Ii][Cc][Rr][Oo][Ss][Oo][Ff][Tt]-[Ss][Tt][Aa][Nn][Dd][Aa][Rr][Dd]*) echo 2 ;;
+        *[Mm][Ii][Cc][Rr][Oo][Ss][Oo][Ff][Tt]*) echo 1 ;;
+    esac
 }
 
 # file_key <file> <prefix>: sets val to the rest of the first line of the file that starts with prefix.
@@ -100,7 +112,8 @@ fact_os() {
     fi
     [[ -n $val ]] || probe uname -sr
     if [[ -n $val ]]; then
-        if is_wsl; then val="$val (WSL2, $WSL_DISTRO_NAME)"; fi
+        local wv; wv=$(wsl_version)
+        if [[ -n $wv ]]; then val="$val (WSL$wv, $WSL_DISTRO_NAME)"; fi
     else
         miss=$last_miss
     fi
@@ -119,7 +132,7 @@ fact_memory() {
     local n
     if is_macos; then
         if probe sysctl -n hw.memsize; then
-            case $val in *[!0-9]*) val=; miss='unknown: memory size was not a number' ;; *) val="$((val / 1073741824)) GiB" ;; esac
+            case $val in *[!0-9]*) val=; miss='unknown: memory size was not a number' ;; *) val="$(((val + 536870912) / 1073741824)) GiB" ;; esac
         fi
     else
         if file_key "${CODEO_MEMINFO:-/proc/meminfo}" MemTotal:; then
@@ -127,6 +140,7 @@ fact_memory() {
             if [[ -n $n ]]; then val="$(((n + 524288) / 1048576)) GiB"; else val=; miss='unknown: memory size was not a number'; fi
         fi
     fi
+    [[ $(wsl_version) != 2 ]] || lan_note "WSL2 VM, $WSL_DISTRO_NAME"
     emit host_memory
 }
 
@@ -199,6 +213,12 @@ is_address() {
 
 lan_public="unknown: the host's address is public, so it is not recorded"
 
+# is_tunnel_iface <name>: succeeds for a VPN or tunnel interface name.
+is_tunnel_iface() {
+    case $1 in tailscale*|wg*|tun*|tap*|utun*|zt*) return 0 ;; esac
+    return 1
+}
+
 # lan_pick <addr…>: sets val to the first private address. With none private, miss says the address
 # is public only when a candidate is a well-formed address; a malformed value is not public, so it
 # leaves miss alone (no address ever appears in a reason).
@@ -219,7 +239,7 @@ lan_pick() {
 # without a usable one, the global addresses of the interfaces that are not Docker/libvirt bridges;
 # without `ip`, `hostname -I` minus 172.17.*. macOS: the default route's interface, else en0 then en1.
 fact_lan() {
-    local out w prev line iface= src= a
+    local out w prev line iface= src= a dev= e0= e1=
     local -a cands=()
     val=
     if is_macos; then
@@ -233,26 +253,33 @@ fact_lan() {
         if [[ -n $iface ]]; then
             if probe ipconfig getifaddr "$iface"; then cands=("$val"); fi
         else
-            if probe ipconfig getifaddr en0; then cands=("$val"); fi
-            if probe ipconfig getifaddr en1; then cands=(${cands[@]+"${cands[@]}"} "$val"); fi
+            if probe ipconfig getifaddr en0; then e0=$val; cands=("$val"); fi
+            if probe ipconfig getifaddr en1; then e1=$val; cands=(${cands[@]+"${cands[@]}"} "$val"); fi
         fi
         lan_pick ${cands[@]+"${cands[@]}"} || true
+        if [[ -z $iface && -n $val ]]; then
+            if [[ $val == "$e0" ]]; then lan_note "on en0, the default route was not read"; else lan_note "on en1, the default route was not read"; fi
+        fi
         [[ -n $val || -n $miss ]] || miss='unknown: ipconfig printed nothing usable'
     elif command -v ip >/dev/null 2>&1; then
         out=$(ip route get 1.1.1.1 2>/dev/null) || out=
         prev=
         for w in $out; do
+            if [[ $prev == dev ]]; then dev=$w; fi
             if [[ $prev == src ]]; then src=$w; break; fi
             prev=$w
         done
         if [[ -n $src ]] && is_address "$src"; then
             lan_pick "$src" || true
+            case $dev in *[!A-Za-z0-9._-]*) dev= ;; esac
+            if [[ -n $val && -n $dev ]] && is_tunnel_iface "$dev"; then lan_note "on $dev, a tunnel interface"; fi
         else
             out=$(ip -o -4 addr show scope global 2>/dev/null) || out=
             while IFS= read -r line; do
                 # shellcheck disable=SC2086
                 set -- $line
                 case ${2:-} in docker*|br-*|virbr*|veth*) continue ;; esac
+                ! is_tunnel_iface "${2:-}" || continue
                 [[ ${3:-} == inet && -n ${4:-} ]] || continue
                 cands=(${cands[@]+"${cands[@]}"} "${4%%/*}")
             done <<<"$out"
@@ -265,9 +292,11 @@ fact_lan() {
                 case $a in 172.17.*) ;; *) cands=(${cands[@]+"${cands[@]}"} "$a") ;; esac
             done
             lan_pick ${cands[@]+"${cands[@]}"} || true
+            if [[ $val =~ ^172\.(1[6-9]|2[0-9]|3[01])\. ]]; then lan_note "from hostname -I, interface not known"; fi
             [[ -n $val || -n $miss ]] || miss='unknown: hostname printed nothing usable'
         fi
     fi
+    [[ $(wsl_version) != 2 ]] || lan_note "WSL2 VM, $WSL_DISTRO_NAME"
     emit lan_ip
 }
 
@@ -324,10 +353,12 @@ fact_wifi() {
         else
             if [[ -n $have_iw ]]; then probe iwgetid -r || true; fi
             if [[ -z $val && -n $have_nm ]]; then
+                local nm_lines=
                 while IFS= read -r line; do
+                    nm_lines=1
                     case $line in yes:*) val=$(clean "${line#yes:}"); val=${val//\\:/:}; break ;; esac
                 done < <(nmcli -t -f active,ssid dev wifi 2>/dev/null)
-                [[ -n $val ]] || { [[ -n $miss ]] || miss='unknown: nmcli printed nothing'; }
+                [[ -n $val ]] || { [[ -n $miss ]] || { if [[ -n $nm_lines ]]; then miss='unknown: nmcli reported no active Wi-Fi network'; else miss='unknown: nmcli printed nothing'; fi; }; }
             fi
             if [[ -z $val && -n $have_iw && -n $have_nm ]]; then miss='unknown: neither iwgetid nor nmcli reported a network'; fi
         fi

@@ -183,7 +183,13 @@ ensure_record() {
         echo 'codeo-container: note: codeo-host.sh is not beside this script, so no host record was written (codeo update fetches it)' >&2
         return 0
     fi
-    if [[ "$created" != 1 ]]; then rec_late=--late; fi
+    if [[ "$created" != 1 ]]; then
+        rec_late=--late
+        # A late record reads the image from the container; it is never assumed.
+        image=$(docker inspect --format '{{.Config.Image}}' "$name" 2>/dev/null) || image=''
+        image=${image//[$'\r\n']/}
+        if [[ -z "${image// /}" ]]; then image='unknown: the image was not read from the container'; fi
+    fi
     if ! record=$("$BASH" "$hoster" capture --name "$name" --image "$image" --source host-command ${rec_late:+"$rec_late"} 2>/dev/null) || [[ -z "$record" ]]; then
         echo 'codeo-container: note: the host record could not be captured, so none was written' >&2
         return 0

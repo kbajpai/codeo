@@ -517,10 +517,10 @@ t_given_tag_installed() {
 
 t_latest_installed_without_version() {
     in_setup latest_installed
-    printf 'a\trefs/tags/v1.0.8\nb\trefs/tags/v1.0.9\n' >"$STUB_DIR/tags"
+    printf 'a\trefs/tags/v1.0.11\nb\trefs/tags/v1.0.12\n' >"$STUB_DIR/tags"
     in_run
-    grep -qx 'plugin marketplace add kbajpai/codeo@v1.0.9' "$STUB_DIR/calls" || fail "calls: $(cat "$STUB_DIR/calls")"
-    [[ $in_out == *'install: done - codeo v1.0.9, user scope, superpowers 7.0.2'* ]] || fail "stdout: $in_out"
+    grep -qx 'plugin marketplace add kbajpai/codeo@v1.0.12' "$STUB_DIR/calls" || fail "calls: $(cat "$STUB_DIR/calls")"
+    [[ $in_out == *'install: done - codeo v1.0.12, user scope, superpowers 7.0.2'* ]] || fail "stdout: $in_out"
 }
 
 t_superpowers_from_other_marketplace_left_alone() {

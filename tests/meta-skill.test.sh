@@ -106,7 +106,7 @@ for page in README.md changelog; do
     ! grep -qF 'bridge address is skipped when the default route gives none' "$(page_path "$page")" || check_fail "$page overclaims the bridge skip"
 done
 ! grep -qF 'bridge address is skipped when the default route gives none' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md overclaims the bridge skip"
-grep -qF 'skipping `docker*`, `br-*`, `virbr*` and `veth*`' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the per-probe bridge sentence"
+grep -qF 'skipping `docker*`, `br-*`, `virbr*`, `veth*` and the tunnel interfaces' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the per-probe bridge sentence"
 for page in README.md .devcontainer/README.md; do
     grep -qF 'and so do IPv6 fc00::/7 and fe80::/10 when a probe returns one' "$repo/$page" || check_fail "$page lacks the IPv6 rule"
     ! grep -qF 'only where `hostname -I` is the probe' "$repo/$page" || check_fail "$page restricts IPv6 to hostname -I"
