@@ -127,6 +127,7 @@ Under the recommendation `run-file cleanup` prints `new` every time, since a cle
 **Options:** open = a `### Q` and no written `## Outcome` (recommended) · unanswered question only · a marker line.
 
 **Answer:**
+Open means a `### Q` block and no written `## Outcome`, as recommended. Given in the conversation: "go with your picks".
 
 ### Q9 — Does `run-file` resume only today's run, or the caller's newest open run of any day? (send-back from qc.md round 1, F2)
 
@@ -138,6 +139,7 @@ Under the recommendation `run-file cleanup` prints `new` every time, since a cle
 **Options:** any day (recommended) · today only.
 
 **Answer:**
+Any day, as recommended. Given in the conversation: "go with your picks".
 
 ### Q10 — What does `intake.sh` do with a login it cannot name a file after? (send-back from qc.md round 1, F4)
 
@@ -150,6 +152,7 @@ Under the recommendation `run-file cleanup` prints `new` every time, since a cle
 **Options:** refuse (recommended) · normalise · leave.
 
 **Answer:**
+Refuse, as recommended. Given in the conversation: "go with your picks".
 
 ### Q11 — Which of the review's small findings are fixed in this round? (send-back from qc.md round 1, F3, F5, F6)
 
@@ -162,6 +165,7 @@ Under the recommendation `run-file cleanup` prints `new` every time, since a cle
 **Options:** fix F3 and F6 in this round, document F5 as a limit (recommended) · fix all three, F5 by refusing a dotted slug at `draft-dir` and leaving old dotted drafts to the engineer · leave all three to `/codeo:triage`.
 
 **Answer:**
+Fix F3 and F6 in this round, document F5 as a limit, as recommended. Given in the conversation: "go with your picks".
 
 ## Notes
 
@@ -174,6 +178,15 @@ Calls made without a question; say so in any answer if one is wrong.
 - Output shape: an implementation plan under `docs/plans/`, with documentation tasks for `docs/dossier.md` (Intake), `docs/skills.md`, `docs/skills-inventory.md` where a rule's text changes, and `changelog.d/198.md` with a `Shared state:` line, since the names on `codeo/intake` change.
 
 - The run-file counter is a dot, not a hyphen (my call, refining Q1): `<date>.<login>.md`, then `<date>.<login>.2.md`. A login may end in digits, so `bob-2` and `bob`'s second run would otherwise share a name.
+
+### Footprint
+
+```
+files:      scripts/intake.sh, scripts/archive.sh, skills/triage/SKILL.md, skills/cleanup/SKILL.md, skills/issue/SKILL.md, skills/close/SKILL.md, tests/intake.test.sh, tests/archive.test.sh, tests/triage-skill.test.sh, tests/cleanup-skill.test.sh, tests/issue-skill.test.sh, tests/close-skill.test.sh, tests/fixtures/skills-inventory.rules.sha256, docs/dossier.md, docs/skills.md, docs/skills-inventory.md, changelog.d/198.md, docs/plans/2026-11-29-intake-collisions-198.md, README.md, tests/cleanup.test.sh
+wiki:       none
+exclusive:  skill:triage, skill:cleanup, skill:issue, skill:close
+sequenced:  locked — skill:close behind #220 (Q6); after #220 — both change tests/close-skill.test.sh (Q7)
+```
 
 ## Outcome
 
@@ -191,14 +204,6 @@ Calls made without a question; say so in any answer if one is wrong.
 
 **Intake questions resolved:** none.
 
-### Footprint
-
-```
-files:      scripts/intake.sh, scripts/archive.sh, skills/triage/SKILL.md, skills/cleanup/SKILL.md, skills/issue/SKILL.md, skills/close/SKILL.md, tests/intake.test.sh, tests/archive.test.sh, tests/triage-skill.test.sh, tests/cleanup-skill.test.sh, tests/issue-skill.test.sh, tests/close-skill.test.sh, tests/fixtures/skills-inventory.rules.sha256, docs/dossier.md, docs/skills.md, docs/skills-inventory.md, changelog.d/198.md, docs/plans/2026-11-29-intake-collisions-198.md
-wiki:       none
-exclusive:  skill:triage, skill:cleanup, skill:issue, skill:close
-sequenced:  locked — skill:close behind #220 (Q6); after #220 — both change tests/close-skill.test.sh (Q7)
-```
 
 ## Log
 
