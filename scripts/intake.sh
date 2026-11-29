@@ -6,6 +6,7 @@
 #   intake.sh commit <dir> <message> [--drop <old-dir>]
 #   intake.sh restore <dir>
 #   intake.sh draft-dir <slug>
+#   intake.sh run-file <triage|cleanup>
 #   intake.sh lease take <resource> <N> <purpose> [--override <reason>]
 #   intake.sh lease wait <resource> <N>
 #   intake.sh lease release <resource> <N>
@@ -21,6 +22,21 @@
 #   has and this clone does not; a file already here is left alone, as it may carry answers not yet
 #   committed. Neither reads the project config.
 #
+# commit triage and cleanup:
+#   commit triage and commit cleanup add only the caller's own run files and the shared records:
+#   ledger.md (triage), removed/ (cleanup), and files named <YYYY-MM-DD>.<login>.md or
+#   <YYYY-MM-DD>.<login>.<n>.md (a second run that day). Another login's file or a legacy unowned
+#   <date>.md is not added, so a stale local copy never overwrites origin's; a file left out stays on
+#   the branch untouched. These two need the login (codeo_whoami's `codeo:` line when it fails).
+#
+# run-file:
+#   run-file triage|cleanup prints one line, resume<TAB><path> or new<TAB><path>, the path relative to the
+#   project root. It reads origin's branch (stale-ok fetch, like restore) and the local folder and looks
+#   at the caller's run files of today (UTC; $CODEO_TODAY overrides the date, for tests). A run is open
+#   when a `### Q` block has an `**Answer:**` line followed only by blank lines up to the next heading
+#   or the end of the file; the newest open run is resumed, otherwise the next free counter is new.
+#   Any other argument is a usage error.
+#
 # draft-dir and whose draft it is:
 #   draft-dir prints new-<slug>.<login>, the directory this engineer's issue draft lives in, so two
 #   engineers drafting the same slug do not collide. The slug is lowercase letters, digits and single
@@ -28,8 +44,8 @@
 #   `codeo:` line. A login and a slug never hold a dot, so everything after the first dot of a new-*
 #   directory is its owner. commit of a new-* directory, and --drop of one, is refused when the owner
 #   is not the caller (the login is compared as an exact string); a new-* name with no dot is a legacy
-#   draft, allowed, and the script says it treats it as yours. Only that needs a login: commit <N>,
-#   restore and every lease verb never call gh.
+#   draft, allowed, and the script says it treats it as yours. Only drafts, run files and run-file need a
+#   login: commit <N>, restore and every lease verb never call gh.
 #
 # lease take:
 #   A lease is a lock on an exclusive resource, under .codeo/intake/leases/. The resource must be
@@ -323,6 +339,86 @@ push_failed() {
     exit 3
 }
 
+# Exit 0 when <name> is a run file of <login> — <YYYY-MM-DD>.<login>.md or <YYYY-MM-DD>.<login>.<n>.md —
+# and, when <date> is given, of that day. A login never holds a dot, so the first dot ends the date
+# and the next ends the login, which is compared as an exact string.
+is_run_file_of() {
+    local name=$1 login=$2 date=${3:-} stem day rest
+    [[ $name == *.md ]] || return 1
+    stem=${name%.md}
+    [[ $stem == *.* ]] || return 1
+    day=${stem%%.*}
+    rest=${stem#*.}
+    [[ $day =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || return 1
+    [[ -z $date || $day == "$date" ]] || return 1
+    [[ ${rest%%.*} == "$login" ]] || return 1
+    rest=${rest#"$login"}
+    [[ -z $rest || $rest =~ ^\.[0-9]+$ ]]
+}
+
+# The paths a triage or cleanup commit adds: the ledger (triage) and the removal records (cleanup)
+# when there, and the caller's own run files. Another login's file, or a legacy unowned one, stays
+# out, so a stale local copy never overwrites what origin has.
+run_paths() {
+    local dir=$1 who=$2 f
+    [[ $dir != triage || ! -f $base/triage/ledger.md ]] || echo "$base/triage/ledger.md"
+    [[ $dir != cleanup || ! -d $base/cleanup/removed ]] || echo "$base/cleanup/removed"
+    for f in "$base/$dir"/*.md; do
+        [[ -f $f ]] || continue
+        ! is_run_file_of "${f##*/}" "$who" || echo "$f"
+    done
+}
+
+# Exit 0 when the run file on stdin has a `### Q` block whose **Answer:** line is followed only by
+# blank lines up to the next heading or the end of the file.
+run_is_open() {
+    awk '
+        /^#/ { if (pending) found = 1; pending = 0; inq = ($0 ~ /^### Q/); next }
+        inq && /^\*\*Answer:\*\*[ \t]*$/ { pending = 1; next }
+        /^[ \t]*$/ { next }
+        { pending = 0 }
+        END { exit !(found || pending) }'
+}
+
+# run-file <triage|cleanup>: where this engineer's run goes today. Reads origin's branch and the
+# local folder; prints resume<TAB><path> for the caller's newest run today that still has an open
+# question, else new<TAB><path> with the next free counter. Today is `date -u +%F`, or $CODEO_TODAY
+# when set (tests).
+run_file() {
+    local dir=${1:-} who today name n max=0 best= bestn=0 body from
+    (($# == 1)) && [[ $dir == triage || $dir == cleanup ]] || die "usage: intake.sh run-file <triage|cleanup>"
+    who=$(me) || exit 1
+    today=${CODEO_TODAY:-$(date -u +%F)}
+    fetch_mode=stale-ok
+    from=$(tip)
+    local -A seen=()
+    while IFS= read -r name; do
+        name=${name##*/}
+        is_run_file_of "$name" "$who" "$today" || continue
+        seen[$name]=1
+    done < <({ [[ -z $from ]] || git ls-tree --name-only "$from" -- "$base/$dir/" 2>/dev/null || true
+               ls "$base/$dir" 2>/dev/null || true; })
+    for name in "${!seen[@]}"; do
+        n=${name%.md}
+        n=${n#*.}; n=${n#"$who"}; n=${n#.}
+        n=${n:-1}
+        ((n <= max)) || max=$n
+        if ((n > bestn)); then
+            # The local file is the one with answers not yet committed; origin's is the fallback.
+            if [[ -f $base/$dir/$name ]]; then body=$(cat "$base/$dir/$name")
+            else body=$(git show "$from:$base/$dir/$name" 2>/dev/null || true); fi
+            if run_is_open <<< "$body"; then best=$name bestn=$n; fi
+        fi
+    done
+    if [[ -n $best ]]; then
+        printf 'resume\t%s/%s/%s\n' "$base" "$dir" "$best"
+    elif ((max == 0)); then
+        printf 'new\t%s/%s/%s.%s.md\n' "$base" "$dir" "$today" "$who"
+    else
+        printf 'new\t%s/%s/%s.%s.%d.md\n' "$base" "$dir" "$today" "$who" $((max + 1))
+    fi
+}
+
 commit() {
     local dir=${1:?dir} message=${2:?message} drop=
     shift 2
@@ -330,13 +426,21 @@ commit() {
     guard_draft "$dir"
     [[ -z $drop || $drop == "$dir" ]] || guard_draft "$drop"
     [[ -d $base/$dir ]] || die "$base/$dir does not exist"
+    # triage and cleanup hold several engineers' run files: only the caller's own go in, so a stale
+    # local copy of anyone else's never overwrites origin's.
+    local -a paths=("$base/$dir")
+    if [[ $dir == triage || $dir == cleanup ]]; then
+        local who
+        who=$(me) || exit 1
+        mapfile -t paths < <(run_paths "$dir" "$who")
+    fi
 
     fetch_mode=stale-ok
     local attempt parent new
     for ((attempt = 1; attempt <= attempts; attempt++)); do
         parent=$(tip "$base/$dir" ${drop:+"$base/$drop"})
         [[ $dir != triage ]] || merge_ledger "$parent"
-        new=$(build "$parent" "$message" "${drop:+$base/$drop}" "$base/$dir")
+        new=$(build "$parent" "$message" "${drop:+$base/$drop}" ${paths[@]+"${paths[@]}"})
         if [[ $new == "$parent" ]]; then echo "intake: nothing to commit for $dir"
         else echo "intake: committed $dir as ${new:0:7}"
         fi
@@ -862,6 +966,7 @@ case ${1:-} in
     commit) shift; commit "$@" ;;
     restore) shift; restore "$@" ;;
     draft-dir) shift; draft_dir "$@" ;;
+    run-file) shift; run_file "$@" ;;
     lease) shift; lease "$@" ;;
-    *) die "usage: intake.sh commit <dir> <message> [--drop <old-dir>] | restore <dir> | draft-dir <slug> | lease …" ;;
+    *) die "usage: intake.sh commit <dir> <message> [--drop <old-dir>] | restore <dir> | draft-dir <slug> | lease … | run-file <triage|cleanup>" ;;
 esac

@@ -396,6 +396,130 @@ GH_STUB_USER=$bob run "$cb" commit new-fix-it.bob "docs(codeo): bob draft"
 assert_eq "bob exit" 0 "$status"
 assert_eq "both on origin" $'.codeo/intake/new-fix-it.alice/issue.md\n.codeo/intake/new-fix-it.bob/issue.md' "$(on_origin "$o")"
 
+# --- run-file, and commit pushes only the caller's own run files -------------------------------------
+
+today=$(date -u +%F)
+tab=$'\t'
+open_run=$'# Triage run\n\n### Q1\nWhat now?\n\n**Answer:**\n\n'
+done_run=$'# Triage run\n\n### Q1\nWhat now?\n\n**Answer:** keep it\n'
+
+case_desc="run_file_triage_names_today_and_login"
+c=$(clone_of "$(fresh_origin)")
+run "$c" run-file triage
+assert_eq "exit" 0 "$status"
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.md" "$out"
+
+case_desc="run_file_counts_origin_too"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+dossier "$ca" triage/$today.alice.md "$done_run"
+run "$ca" commit triage "docs(codeo): triage run"
+assert_eq "commit exit" 0 "$status"
+cb=$(clone_of "$o")
+run "$cb" run-file triage
+assert_eq "exit" 0 "$status"
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+
+case_desc="run_file_resumes_only_the_callers_open_run"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+dossier "$ca" triage/$today.alice.md "$open_run"
+dossier "$ca" triage/$today.bob.md "$open_run"
+run "$ca" run-file triage
+assert_eq "alice resumes hers" "resume${tab}.codeo/intake/triage/$today.alice.md" "$out"
+GH_STUB_USER=$bob run "$ca" run-file triage
+assert_eq "bob resumes his" "resume${tab}.codeo/intake/triage/$today.bob.md" "$out"
+dossier "$ca" triage/$today.alice.md "$done_run"
+run "$ca" run-file triage
+assert_eq "an answered run is not resumed" "new${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+dossier "$ca" triage/$today.alice.2.md $'### Q1\n\n**Answer:**\n\n## Next'
+run "$ca" run-file triage
+assert_eq "the newest open run" "resume${tab}.codeo/intake/triage/$today.alice.2.md" "$out"
+
+case_desc="run_file_resumes_a_run_that_only_origin_has"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+dossier "$ca" triage/$today.alice.md "$open_run"
+run "$ca" commit triage "docs(codeo): triage run"
+cb=$(clone_of "$o")
+run "$cb" run-file triage
+assert_eq "line" "resume${tab}.codeo/intake/triage/$today.alice.md" "$out"
+
+case_desc="run_file_ignores_unowned_old_files"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/2026-11-07.md "$open_run"
+run "$c" run-file triage
+assert_eq "line" "new${tab}.codeo/intake/triage/$today.alice.md" "$out"
+
+case_desc="run_file_wants_triage_or_cleanup"
+c=$(clone_of "$(fresh_origin)")
+run "$c" run-file other
+assert_eq "exit" 1 "$status"
+assert_contains "usage" "usage" "$err"
+run "$c" run-file
+assert_eq "no arg exit" 1 "$status"
+
+case_desc="run_file_needs_a_login"
+c=$(clone_of "$(fresh_origin)")
+GH_STUB_USER=FAIL run "$c" run-file triage
+assert_eq "exit" 1 "$status"
+assert_contains "codeo line" "codeo: cannot tell who you are" "$err"
+
+case_desc="cleanup_run_file_is_new_and_owned"
+c=$(clone_of "$(fresh_origin)")
+run "$c" run-file cleanup
+assert_eq "line" "new${tab}.codeo/intake/cleanup/$today.alice.md" "$out"
+
+case_desc="two_logins_the_same_day_make_two_run_files"
+o=$(fresh_origin)
+ca=$(clone_of "$o")
+cb=$(clone_of "$o")
+dossier "$ca" triage/$today.alice.md "alices run"
+dossier "$cb" triage/$today.bob.md "bobs run"
+run "$ca" commit triage "docs(codeo): alice triage"
+assert_eq "alice exit" 0 "$status"
+GH_STUB_USER=$bob run "$cb" commit triage "docs(codeo): bob triage"
+assert_eq "bob exit" 0 "$status"
+assert_eq "both on origin" ".codeo/intake/triage/$today.alice.md
+.codeo/intake/triage/$today.bob.md" "$(on_origin "$o")"
+
+case_desc="commit_does_not_push_a_stale_copy_of_anothers_run_file"
+o=$(fresh_origin)
+cb=$(clone_of "$o")
+dossier "$cb" triage/$today.bob.md "bobs real run"
+GH_STUB_USER=$bob run "$cb" commit triage "docs(codeo): bob triage"
+ca=$(clone_of "$o")
+dossier "$ca" triage/$today.bob.md "a stale copy"
+dossier "$ca" triage/2026-11-07.md "legacy unowned"
+dossier "$ca" triage/$today.alice.md "alices run"
+run "$ca" commit triage "docs(codeo): alice triage"
+assert_eq "exit" 0 "$status"
+assert_eq "bob's file untouched" "bobs real run" "$(show_origin "$o" triage/$today.bob.md)"
+assert_eq "alice's pushed" "alices run" "$(show_origin "$o" triage/$today.alice.md)"
+assert_eq "legacy not pushed" "" "$(show_origin "$o" triage/2026-11-07.md)"
+
+case_desc="commit_triage_still_pushes_the_ledger_and_removed_records"
+o=$(fresh_origin)
+c=$(clone_of "$o")
+dossier "$c" triage/ledger.md "ledger"
+dossier "$c" triage/$today.alice.md "run"
+run "$c" commit triage "docs(codeo): triage"
+assert_eq "triage exit" 0 "$status"
+assert_eq "ledger on origin" "ledger" "$(show_origin "$o" triage/ledger.md)"
+dossier "$c" cleanup/removed/12.md "issue: #12"
+dossier "$c" cleanup/$today.alice.md "cleanup run"
+run "$c" commit cleanup "docs(codeo): cleanup"
+assert_eq "cleanup exit" 0 "$status"
+assert_eq "removed on origin" "issue: #12" "$(show_origin "$o" cleanup/removed/12.md)"
+assert_eq "run on origin" "cleanup run" "$(show_origin "$o" cleanup/$today.alice.md)"
+
+case_desc="commit_triage_needs_a_login"
+c=$(clone_of "$(fresh_origin)")
+dossier "$c" triage/$today.alice.md "run"
+GH_STUB_USER=FAIL run "$c" commit triage "docs(codeo): triage"
+assert_eq "exit" 1 "$status"
+assert_contains "codeo line" "codeo: cannot tell who you are" "$err"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
