@@ -75,7 +75,8 @@ With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo g
 .TP
 \fBcodeo update\fR
 Download codeo and its four scripts, check each is a non-empty script, and only then move them into place, codeo last.
-A failed download or check changes nothing installed.
+It also downloads this man page and installs it as \fB$HOME/.local/share/man/man1/codeo.1\fR; a problem with the page is one note on stderr and the update continues.
+A failed download or check changes nothing installed; a failed install names which files are new and which are still old.
 .TP
 \fBcodeo help\fR [\fIcommand\fR]
 With no argument, print the overview of codeo and its commands.
