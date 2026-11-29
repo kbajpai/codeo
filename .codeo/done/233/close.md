@@ -10,6 +10,8 @@
 
 Phase 2, waiting. Pull request #236 is open on `main`; the dossier is archived under `.codeo/done/233/`. Next step: review and merge it, then `/codeo:close` again.
 
+## Questions
+
 ### Q1 — #198 and this change both touch `README.md`. Open the pull request as it stands?
 
 **Why it matters:** `overlap.sh 233` printed `198	glob:README.md`. #198 (`feat/198-stop-run-files-intake-drafts`, assignee kbajpai, step qc) has a one-line change in the `/codeo:issue` section of `README.md` and lists the pairing as `beside #233 — README.md (Q12)` in its own plan. This branch edits other parts of `README.md` (the quick start subsection, Installing and Updating, the managed list), and `git merge-tree` against `origin/main` reports a clean merge. The same file was raised at `implement.md` Q1 as the path `README.md` and answered *proceed and coordinate*; this round's printed token is the glob form, which the earlier question does not name, so the script raises it again.
