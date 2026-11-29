@@ -1263,8 +1263,6 @@ cmd_update() {
         upd_man_note "$base/.devcontainer/codeo.1 is not a man page"
     else
         man_ok=1
-        echo "downloading codeo.1" 2>/dev/null || true
-        echo "downloaded codeo.1" 2>/dev/null || true
     fi
     new_ver=$(sed -n 's/^CODEO_VERSION=//p' "$upd_tmp/codeo" | head -n 1)
     [[ -n "$new_ver" ]] || new_ver=unknown
@@ -1299,6 +1297,8 @@ cmd_update() {
             upd_man_note "HOME is not set"
         elif mkdir -p "$man_dir" 2>/dev/null && chmod 644 "$upd_tmp/codeo.1" 2>/dev/null &&
             mv -f "$upd_tmp/codeo.1" "$man_dir/codeo.1" 2>/dev/null; then
+            echo "downloading codeo.1" 2>/dev/null || true
+            echo "downloaded codeo.1" 2>/dev/null || true
             echo "installing codeo.1" 2>/dev/null || true
             echo "installed codeo.1" 2>/dev/null || true
         else
@@ -1308,7 +1308,7 @@ cmd_update() {
     fi
     echo "installing codeo" 2>/dev/null || true
     mv -f "$upd_new" "$self" ||
-        die "update failed part-way: all four scripts are new, codeo is still old; run codeo update again to finish"
+        die "update failed part-way: all four scripts${man_ok:+ and the man page} are new, codeo is still old; run codeo update again to finish"
     echo "installed codeo" 2>/dev/null || true
     upd_new=""
     if [[ -n "$man_ok" ]]; then

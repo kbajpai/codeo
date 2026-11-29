@@ -1540,9 +1540,9 @@ t_update_prints_versions_and_each_file() {
     for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo; do
         want+="downloading $f"$'\n'"downloaded $f"$'\n'
     done
-    want+="downloading codeo.1"$'\n'"downloaded codeo.1"$'\n'
     want+="version: $old -> $new"$'\n'
     for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo.1 codeo; do
+        [[ "$f" != codeo.1 ]] || want+="downloading codeo.1"$'\n'"downloaded codeo.1"$'\n'
         want+="installing $f"$'\n'"installed $f"$'\n'
     done
     want+="updated codeo, its four scripts and its man page"
@@ -1627,7 +1627,7 @@ expect_update_partial() {
 t_update_partial_second_mv() { expect_update_partial 2 "codeo-container.sh is new, codeo-sandbox.sh, codeo-host.sh, codeo-track.sh and codeo are still old"; }
 t_update_partial_third_mv() { expect_update_partial 3 "codeo-container.sh and codeo-sandbox.sh are new, codeo-host.sh, codeo-track.sh and codeo are still old"; }
 t_update_partial_fourth_mv() { expect_update_partial 4 "codeo-container.sh, codeo-sandbox.sh and codeo-host.sh are new, codeo-track.sh and codeo are still old"; }
-t_update_partial_final_mv() { expect_update_partial 6 "all four scripts are new, codeo is still old"; }
+t_update_partial_final_mv() { expect_update_partial 6 "all four scripts and the man page are new, codeo is still old"; }
 t_update_part_way_message_names_codeo_host() { expect_update_partial 3 "codeo-container.sh and codeo-sandbox.sh are new, codeo-host.sh, codeo-track.sh and codeo are still old"; }
 
 # update_man: the installed man page.
@@ -1682,6 +1682,7 @@ t_update_man_dir_unwritable_is_a_note() {
     : >"$cm_dir/h/.local/share/man/man1"
     cm_run update
     expect_man_note "could not install the man page into $cm_dir/h/.local/share/man/man1"
+    ! grep -q 'codeo\.1' <<<"$cm_out" || fail "stdout names codeo.1 though it was not installed: $cm_out"
 }
 
 t_update_man_page_mv_failure_is_a_note() {
