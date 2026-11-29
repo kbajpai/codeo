@@ -94,6 +94,7 @@ Re-scope: drop the two `skills/close/SKILL.md` wording edits and their pin; reco
 **Options:** *proceed and coordinate* (recommended, as in Q7: the edits are to different paragraphs, and `scripts/intake.sh` here is one comment) · *sequence after #240* · *re-scope* as above.
 
 **Answer:**
+Proceed and coordinate (the engineer, in conversation: "proceed and coordinate"). `sequenced:` records `beside #240`; `files:` is narrowed to the specific `docs/` pages.
 
 ## Notes
 
@@ -109,10 +110,10 @@ Decisions I took without a question, because the code or `CONTRIBUTING.md` settl
 ### Footprint
 
 ```
-files:      scripts/cleanup.sh, scripts/inflight.sh, scripts/lock.sh, scripts/intake.sh, scripts/meta.sh, .devcontainer/scripts/session-title.sh, .sbx/codeo-sandbox.sh, templates/containers/.sbx/codeo-sandbox.sh, .claude/hooks/session-start.sh, tests/**, README.md, .devcontainer/README.md, .sbx/README.md, docs/**, changelog.d/239.md
+files:      scripts/cleanup.sh, scripts/inflight.sh, scripts/lock.sh, scripts/intake.sh, scripts/meta.sh, .devcontainer/scripts/session-title.sh, .sbx/codeo-sandbox.sh, templates/containers/.sbx/codeo-sandbox.sh, .claude/hooks/session-start.sh, tests/**, README.md, .devcontainer/README.md, .sbx/README.md, docs/dossier.md, docs/skills.md, docs/handoff.md, docs/container-templates.md, docs/home-checkout.md, docs/release-checklist.md, docs/extension-points.md, docs/dev-environment-sbx-evaluation.md, docs/plans/2026-11-29-close-low-qc-leftovers-239.md, changelog.d/239.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #240 — shared docs, README and test paragraphs (Q7); rescoped — the two skills/close/SKILL.md wording edits dropped because of #240 (Q8)
+sequenced:  beside #240 — shared docs, README and test paragraphs (Q7, Q9); rescoped — the two skills/close/SKILL.md wording edits dropped because of #240 (Q8)
 ```
 
 ## Outcome
