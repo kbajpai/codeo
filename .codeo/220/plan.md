@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Planned and approved: `docs/plans/2026-11-28-test-determinism-220.md` (unstaged). Q1-Q6 are answered. `bash tests/run.sh` passes on this branch as it is (73 s, 18 CPUs, git 2.53.0).
+Round 2, after a send-back from `/codeo:qc` round 1 (criterion 1 failed at run 19 of 20 on `tests/home-guard.test.sh`). Q7-Q10 are open; the plan `docs/plans/2026-11-28-test-determinism-220.md` is committed and stays as written until they are answered. A second loop of 30 loaded full-suite runs, keeping the full output of any failure, passed 30 of 30, so the home-guard failure is not reproduced. `bash tests/run.sh` passes on this branch as it is (73 s, 18 CPUs, git 2.53.0).
 
 What exploration found:
 
@@ -103,6 +103,58 @@ Proceed and coordinate. (engineer, in the conversation: "go with your picks", 20
 **Answer:**
 Proceed and coordinate. (engineer, in the conversation: "go with your picks", 2026-11-28; recorded here by the skill)
 
+### Q7 — `tests/home-guard.test.sh` failed once in a 20-run load check and has not failed since. What should the plan do about a failure that cannot be reproduced?
+
+**Why it matters:** QC round 1 (`qc.md`, F6, Q2 "fix it here") found run 19 of 20 failing on `tests/home-guard.test.sh`. The failing assertion was not captured. I then ran the same loop again, keeping the full output of any failing run: 30 runs, 0 failures; 268 single-file runs under CPU load earlier, 0 failures. So the cause is unconfirmed. The only wall-clock check in that file is `timed` (`tests/home-guard.test.sh:316-322`, used at lines 321, 322 and 331): a 30 KB command must be judged in 3 s, measured with `date +%s` (whole-second resolution, so a 2.01 s run can read as 3 and a 2.99 s run as 3 or 4). The whole file takes 3.3-3.5 s unloaded, and one judgement took up to 2 s with six busy loops on one CPU. The assertion exists to catch a quadratic blow-up in `hooks/home-guard.sh` (its comment at line 125: byte-wise so indexing a long command is cheap); a blow-up would take minutes, so the margin between "fine" and "broken" is two orders of magnitude and 3 s sits on the wrong side of load.
+
+**Options:**
+- **Widen the bound and make the failure explain itself.** The bound goes from 3 s to 15 s (still far below a quadratic blow-up), and a failing `timed` prints the elapsed seconds and the command's length; the plan records the cause as "most probable, not reproduced", as it does for the `live.test.sh` race.
+- **Diagnose first.** Keep 3 s, add only the diagnostics, run the 20-run check on CI-like load until it fails again, then decide. Costs another round trip and an unknown wait.
+- **Replace the wall-clock check with a structural one.** Assert the cost without a clock, for example that the hook's work on the 30 KB command is bounded by counting its subprocesses (none per byte), or compare the 30 KB time with the 10 KB time (a ratio, not seconds). More precise; more design, and it changes what the test pins.
+
+*Recommendation:* the first. It follows the method this issue already uses for `live.test.sh` and keeps the test's purpose (catching a blow-up) intact.
+
+**Answer:**
+
+### Q8 — Other tests assert elapsed time with a thin margin. Audit them here, or leave them?
+
+**Why it matters:** `home-guard.test.sh` is probably not the only one. These bound elapsed time against a small number: `tests/live.test.sh:351-363` ("within timeout + 1s": `CODEO_LIVE_PUSH_TIMEOUT=2`, passes when elapsed ≤ 3, two cases), `tests/devcontainer.test.sh:1356-1395` (three cases: run took under 6 s, under 5 s and under 5 s, with `DS_GITCONFIG_WAIT=2`), and `tests/live-signal.test.sh:529-534` (returns within 12 s of a 30 s stub, a wide margin). Under the same load they can fail the same way, and fixing one and leaving the rest means the next red run is one of them. Widening all of them costs one edit each; each needs a margin that still catches what it pins (a push that ignores its timeout, a wait that never ends).
+
+**Options:**
+- **Audit and fix those with a thin margin.** The plan lists every bounded-time assertion in `tests/*.sh` with its bound and the unloaded and loaded time measured here, widens those where the loaded time exceeds half the bound (expected: `live.test.sh` 353 and 363, the `devcontainer.test.sh` cases at 6 s and 5 s), and records the rest as left alone with the reason.
+- **Fix `home-guard.test.sh` only** and file the others (`/codeo:issue`, or a note for `/codeo:triage`).
+- **Audit and record only:** the table goes in the plan and the outcome, no further edits.
+
+*Recommendation:* the first. The issue is "deterministic under CI load", the audit is a read plus a handful of one-line bounds, and the loop that decides acceptance runs all of them. Overlap: `tests/devcontainer.test.sh` was also changed by #227 (merged); no workflow in flight lists the other files.
+
+**Answer:**
+
+### Q9 — Should the suite-wide guard reuse `tests/fixtures/pipefail-safe/hits.awk`, which `main` now has?
+
+**Why it matters:** QC finding F1 (non-blocking, the plan's): `tests/pipefail-safe.test.sh` re-implements, more weakly, what `hits.awk` (merged by #193 after this plan chose a standalone guard) already does. `hits.awk` blanks quoted strings and comments, so a message or a `grep -qF 'x | grep -q' file` assertion does not trip it; the new guard flags both. `hits.awk` also reports `head` and `grep -m` consumers, 44 lines in the suite today, almost all harmless (Q1 chose to leave those alone), so reuse needs a way to ask it for the quiet-grep statements only. Two definitions of the same rule will drift. `tests/readme.test.sh` runs `hits.awk` on itself only, so the suite-wide scan is still this branch's job.
+
+**Options:**
+- **Reuse and extend `hits.awk`.** Add an awk variable (`-v only=quiet`) that restricts it to `grep -q`/`--quiet`/`--silent`; `tests/pipefail-safe.test.sh` calls it for every `tests/*.test.sh`, drops its own awk, keeps its self-check (now on `flagged.sh`/`clean.sh` plus one case for the new variable). `tests/readme.test.sh` is unchanged. Touches a fixture another test reads, so `tests/readme.test.sh` must stay green.
+- **Keep the standalone guard** and record the duplication as a follow-up (a `## Notes` line for `/codeo:triage`).
+- **Make `hits.awk` the guard for the whole suite**, including `head` and `grep -m`: fixes the other early-exit consumers too, but needs the 44 lines converted or waived, which Q1 declined.
+
+*Recommendation:* the first: one definition, no false positives on quoted text, and the change is a few lines. The guard's regex and its known-misses comment go away.
+
+**Answer:**
+
+### Q10 — Which of the other non-blocking QC findings (F2-F5) go into this round?
+
+**Why it matters:** a plan round costs the same whether it carries two small edits or none, but each edit the plan adds is another thing `/codeo:qc` must grade again. The findings: **F2** `CONTRIBUTING.md:25` and `changelog.d/220.md` say the guard fails "any test that ends a pipeline in `grep -q`" while it has listed misses (resolved by Q9's first option, which removes most of them; the wording still needs an edit); **F3** the sandbox case's negative control (`tests/sandbox.test.sh:1475-1479`) accepts any non-zero exit of `pin_setup hostile-raw a b` instead of the ignored-path refusal; **F4** the `tests/devcontainer.test.sh:1993` rewrite sits in a stub with no `pipefail`, so it was only needed for the guard, and is harmless; **F5** `live.test.sh`, `sync-main.test.sh` and `devcontainer.test.sh` run real `git` on scratch repositories without the isolation `sandbox.test.sh` has.
+
+**Options:**
+- **Fold in F2 and F3, record F4 and F5.** F2's wording follows Q9's answer; F3 saves the control's stderr and checks it names the ignored path; F4 is left (rewriting it back would make the guard fail); F5 goes to `/codeo:triage` as a `## Notes` line with no issue number, as it is a larger change than this issue.
+- **Fold in F2 only.**
+- **Fold in none**; all four go to `/codeo:triage`.
+
+*Recommendation:* the first.
+
+**Answer:**
+
 ## Notes
 
 
@@ -137,3 +189,4 @@ sequenced:  beside #227 — tests/cmd-mode.test.sh, tests/devcontainer.test.sh (
 
 - 2026-11-28 — Q1-Q6 raised · cost: 13m · fable-5-2 104k in + 1.8M cached / 27k out
 - 2026-11-28 — planned: docs/plans/2026-11-28-test-determinism-220.md · cost: 47m · sonnet-5-5 146k in + 1.8M cached / 33k out
+- 2026-11-29 — round 2: Q7-Q10 raised (send-back from qc.md round 1) · cost: 37m · fable-5-2 355k in + 774k cached / 3k out · sonnet-5-5 28k in + 2.9M cached / 4k out
