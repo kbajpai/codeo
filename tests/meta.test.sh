@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises scripts/meta.sh: the host record shown line by line, unknown facts, a late capture, a missing key,
+# Exercises scripts/meta.sh: the host record shown as a Markdown table, unknown facts, a late capture, a missing key,
 # the two no-record messages, an empty HOME with no repository, verbatim values and no public IP.
 # Touches no real HOME, network or container engine.
 #
@@ -43,40 +43,51 @@ REC
 run() { out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/no-dockerenv" CODEO_CONTAINERENV="$scratch/no-containerenv" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$@"); }
 has() { grep -qxF -- "$1" <<<"$out" || fail "missing line: $1"; }
 not_has() { ! grep -qF -- "$1" <<<"$out" || fail "unexpected text: $1"; }
+row() { if [[ ${3:-} == stale ]]; then has "| $1 | $2 | ⚠️ |"; else has "| $1 | $2 | |"; fi; }
 
 prints_every_fact_and_the_capture_time() {
     write_record; run "$record"
-    has 'Captured: 2026-11-28T10:15:30Z'
-    has 'Created by: the codeo host command'
-    has 'Container: codeo-223'
-    has 'Image: codeo-img:1'
-    has "Host name: Kunal's Mac"
-    has 'Host user: dev'
-    has 'Host OS: macOS 15.1'
-    has 'Architecture: arm64'
-    has 'CPUs: 10'
-    has 'Memory: 16 GiB'
-    has 'Engine: Docker Desktop 4.5.0'
-    has 'LAN IP: 192.168.1.20'
-    has 'Wi-Fi: HomeNet'
+    has '| Fact | Value | Likely stale |'
+    has '|---|---|---|'
+    [[ $(grep '^|' <<<"$out" | sed -n 3p) == '| Captured | 2026-11-28T10:15:30Z | |' ]] || fail "Captured is not the first row: $out"
+    row 'Captured' '2026-11-28T10:15:30Z'
+    row 'Created by' 'the codeo host command'
+    row 'Container' 'codeo-223'
+    row 'Image' 'codeo-img:1'
+    row 'Host name' "Kunal's Mac"
+    row 'Host user' 'dev'
+    row 'Host OS' 'macOS 15.1' stale
+    row 'Architecture' 'arm64'
+    row 'CPUs' '10'
+    row 'Memory' '16 GiB'
+    row 'Engine' 'Docker Desktop 4.5.0' stale
+    row 'LAN IP' '192.168.1.20' stale
+    row 'Wi-Fi' 'HomeNet' stale
     if grep -q 'after creation' <<<"$out"; then fail "late line on a timely record"; fi
 }
 
 source_labels() {
     write_record
-    sed -i 's/^source=.*/source=sandbox/' "$record"; run "$record"; has 'Created by: an sbx sandbox'
-    sed -i 's/^source=.*/source=dev-container/' "$record"; run "$record"; has 'Created by: a VS Code dev container'
+    sed -i 's/^source=.*/source=sandbox/' "$record"; run "$record"; row 'Created by' 'an sbx sandbox'
+    sed -i 's/^source=.*/source=dev-container/' "$record"; run "$record"; row 'Created by' 'a VS Code dev container'
 }
 
 unknown_fact_prints_its_reason() {
     write_record
     sed -i 's/^wifi=.*/wifi=unknown: no Wi-Fi tool on this host/' "$record"; run "$record"
-    has 'Wi-Fi: unknown: no Wi-Fi tool on this host'
+    row 'Wi-Fi' 'unknown: no Wi-Fi tool on this host' stale
 }
 
-snapshot_note_names_lan_ip_and_wifi_as_stale() {
+stale_column_marks_exactly_four_rows() {
     write_record; run "$record"
-    has 'This is a snapshot taken when the container was created, not a live reading. Most likely stale: LAN IP, Wi-Fi, and the host OS version and engine after an update; the machine name and user rarely change.'
+    local marked f last; marked=$(grep '^| ' <<<"$out" | grep '⚠️' || true)
+    [[ $(grep -c '' <<<"$marked") == 4 ]] || fail "expected 4 marked rows: $marked"
+    for f in 'Host OS' 'Engine' 'LAN IP' 'Wi-Fi'; do
+        [[ $marked == *"| $f |"* ]] || fail "$f not marked: $marked"
+    done
+    last=$(tail -n 1 <<<"$out")
+    [[ $last == 'This is a snapshot taken when the container was created, not a live reading; ⚠️ marks the facts most likely to have changed since.' ]] || fail "timely note wrong: $last"
+    not_has 'Most likely stale'
 }
 
 late_record_says_captured_after_creation() {
@@ -88,18 +99,18 @@ late_record_says_captured_after_creation() {
 late_record_says_recorded_by() {
     write_record
     sed -i 's/^source=.*/&\nafter_creation=yes/' "$record"; run "$record"
-    has 'Recorded by: the codeo host command'
-    if grep -q '^Created by:' <<<"$out"; then fail "Created by on a late record: $out"; fi
+    row 'Recorded by' 'the codeo host command'
+    if grep -q '^| Created by |' <<<"$out"; then fail "Created by row on a late record: $out"; fi
     grep -q '^Captured after creation: yes — ' <<<"$out" || fail "late line gone: $out"
 }
 
 timely_record_still_says_created_by() {
     write_record; run "$record"
-    has 'Created by: the codeo host command'
-    if grep -q '^Recorded by:' <<<"$out"; then fail "Recorded by on a timely record: $out"; fi
+    row 'Created by' 'the codeo host command'
+    if grep -q '^| Recorded by |' <<<"$out"; then fail "Recorded by row on a timely record: $out"; fi
     has 'Host that created this container'
     not_has 'Host record, written after'
-    grep -q '^This is a snapshot taken when the container was created, not a live reading\.' <<<"$out" || fail "old footer gone: $out"
+    grep -q '^This is a snapshot taken when the container was created, not a live reading; ' <<<"$out" || fail "timely note gone: $out"
 }
 
 late_record_heading_and_footer_say_after_creation() {
@@ -108,14 +119,13 @@ late_record_heading_and_footer_say_after_creation() {
     has 'Host record, written after this container was created'
     not_has 'Host that created this container'
     local last; last=$(tail -n 1 <<<"$out")
-    [[ $last == 'This is a snapshot taken when the record was written, after the container was created, not a live reading.'* ]] || fail "late footer wrong: $last"
-    [[ $last == *'Most likely stale: LAN IP, Wi-Fi'* ]] || fail "late footer lost stale list: $last"
+    [[ $last == 'This is a snapshot taken when the record was written, after the container was created, not a live reading; ⚠️ marks the facts most likely to have changed since.' ]] || fail "late note wrong: $last"
 }
 
 crlf_record_prints_clean_values() {
     write_record
     sed -i 's/$/\r/' "$record"; run "$record"
-    has 'Memory: 16 GiB'
+    row 'Memory' '16 GiB'
     [[ $(grep -c $'\r' <<<"$out" || true) == 0 ]] || fail "carriage return in output"
 }
 
@@ -123,6 +133,7 @@ unreadable_record_says_so() {
     if [[ $(id -u) == 0 ]]; then echo "note: running as root, skipping unreadable_record_says_so"; return 0; fi
     write_record; chmod 000 "$record"; run "$record"; chmod 600 "$record"
     has "No host record: $record exists but cannot be read."
+    [[ $(grep -c '^|' <<<"$out" || true) == 0 ]] || fail "table on an unreadable record"
 }
 
 no_record_text_never_claims_a_sandbox_is_not_a_container() {
@@ -135,8 +146,8 @@ no_record_text_never_claims_a_sandbox_is_not_a_container() {
 missing_key_prints_not_recorded() {
     write_record
     sed -i '/^lan_ip=/d' "$record"; run "$record"
-    has 'LAN IP: unknown: not recorded'
-    has 'Wi-Fi: HomeNet'
+    row 'LAN IP' 'unknown: not recorded' stale
+    row 'Wi-Fi' 'HomeNet' stale
 }
 
 no_record_in_a_container_says_created_before() {
@@ -182,7 +193,7 @@ works_in_an_empty_directory_with_no_repo() {
     local d; d=$(mktemp -d)
     out=$(cd "$d" && env -i HOME="$HOME" PATH="$PATH" bash "$script") || fail "nonzero exit"
     rm -rf "$d"
-    has 'Host name: Kunal'"'"'s Mac'
+    row 'Host name' "Kunal's Mac"
     rm -f "$HOME/.codeo-host"
 }
 
@@ -191,8 +202,32 @@ value_is_printed_verbatim_not_evaluated() {
     grep -v '^host_name=' "$record" > "$record.new"
     printf '%s\n' 'host_name=$(touch '"$scratch"'/pwned) `id` a=b=c \n *' >> "$record.new"
     mv "$record.new" "$record"; run "$record"
-    has 'Host name: $(touch '"$scratch"'/pwned) `id` a=b=c \n *'
+    has '| Host name | $(touch '"$scratch"'/pwned) `id` a=b=c \\n * | |'
     [[ ! -e $scratch/pwned ]] || fail "value was evaluated"
+}
+
+a_pipe_or_backslash_stays_in_one_cell() {
+    write_record
+    grep -v '^host_name=' "$record" > "$record.new"
+    printf '%s\n' 'host_name=a|b\c' >> "$record.new"
+    mv "$record.new" "$record"; run "$record"
+    has '| Host name | a\|b\\c | |'
+    local got line
+    while IFS= read -r line; do
+        got=$(sed 's/\\.//g' <<<"$line" | tr -cd '|' | wc -c)
+        [[ $got == 4 ]] || fail "table line has $got unescaped pipes, wanted 4: $line"
+    done < <(grep '^|' <<<"$out")
+    [[ $(grep -c '^|' <<<"$out") == 15 ]] || fail "expected 15 table lines: $out"
+}
+
+no_record_cases_print_no_table() {
+    : > "$scratch/dockerenv2"; : > "$scratch/mark2"
+    run "$scratch/absent"
+    [[ $(grep -c '^|' <<<"$out" || true) == 0 ]] || fail "table on the host case"
+    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv2" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
+    [[ $(grep -c '^|' <<<"$out" || true) == 0 ]] || fail "table on the container case"
+    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/mark2" bash "$script" "$scratch/absent")
+    [[ $(grep -c '^|' <<<"$out" || true) == 0 ]] || fail "table on the sandbox case"
 }
 
 public_ip_never_appears() {
@@ -234,35 +269,35 @@ STUB
     env -i PATH="$stubs:$sys" HOME="$scratch/rt/home" "$(command -v bash)" "$repo/.devcontainer/codeo-host.sh" \
         capture --name c --image i:1 --source host-command > "$scratch/rt/record"
     run "$scratch/rt/record"
-    has 'Created by: the codeo host command'
-    has 'Container: c'
-    has 'Image: i:1'
-    has "Host name: Kunal's Mac"
-    has 'Host user: dev'
-    has 'Host OS: macOS 15.1'
-    has 'Architecture: arm64'
-    has 'CPUs: 10'
-    has 'Memory: 16 GiB'
-    has 'Engine: Docker Desktop 4.5.0'
-    has 'LAN IP: 192.168.1.20 (on en0, the default route was not read)'
-    has 'Wi-Fi: HomeNet'
-    grep -q '^Captured: 20' <<<"$out" || fail "no Captured time: $out"
+    row 'Created by' 'the codeo host command'
+    row 'Container' 'c'
+    row 'Image' 'i:1'
+    row 'Host name' "Kunal's Mac"
+    row 'Host user' 'dev'
+    row 'Host OS' 'macOS 15.1' stale
+    row 'Architecture' 'arm64'
+    row 'CPUs' '10'
+    row 'Memory' '16 GiB'
+    row 'Engine' 'Docker Desktop 4.5.0' stale
+    row 'LAN IP' '192.168.1.20 (on en0, the default route was not read)' stale
+    row 'Wi-Fi' 'HomeNet' stale
+    grep -q '^| Captured | 20' <<<"$out" || fail "no Captured time: $out"
     not_has 'unknown: not recorded'
     # The guard can fail: a key meta.sh does not read shows up as not recorded.
     sed 's/^lan_ip=/lan_addr=/' "$scratch/rt/record" > "$scratch/rt/renamed"
     run "$scratch/rt/renamed"
-    has 'LAN IP: unknown: not recorded'
+    row 'LAN IP' 'unknown: not recorded' stale
 }
 
 cases=(prints_every_fact_and_the_capture_time source_labels unknown_fact_prints_its_reason
-    snapshot_note_names_lan_ip_and_wifi_as_stale late_record_says_captured_after_creation
+    stale_column_marks_exactly_four_rows late_record_says_captured_after_creation
     late_record_says_recorded_by timely_record_still_says_created_by
     missing_key_prints_not_recorded no_record_in_a_container_says_created_before
     no_record_in_a_sandbox_names_issue_sandbox no_record_advice_says_where_devcontainer_start_runs no_record_in_a_container_still_names_shell_home_rebuild
     no_record_on_the_host_says_not_a_container works_in_an_empty_directory_with_no_repo
     value_is_printed_verbatim_not_evaluated public_ip_never_appears
     real_capture_round_trips_through_the_display late_record_heading_and_footer_say_after_creation
-    crlf_record_prints_clean_values unreadable_record_says_so
+    crlf_record_prints_clean_values unreadable_record_says_so a_pipe_or_backslash_stays_in_one_cell no_record_cases_print_no_table
     no_record_text_never_claims_a_sandbox_is_not_a_container)
 for current in "${cases[@]}"; do "$current"; done
 
