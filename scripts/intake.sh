@@ -36,6 +36,9 @@
 #   section is empty or begins `_Pending`; the newest open run (greatest date, then counter) is resumed,
 #   otherwise the next free counter over today's files (UTC; $CODEO_TODAY overrides the date, for tests)
 #   is new. Counters are read in base 10. Any other argument is a usage error.
+#   When origin has finished a run the local copy still holds as open, run-file rewrites the stale copy
+#   from origin; when the open local copy holds edits origin never saw, run-file (and commit) stops with
+#   one `intake:` line naming the file and overwrites nothing.
 #
 # draft-dir and whose draft it is:
 #   draft-dir prints new-<slug>.<login>, the directory this engineer's issue draft lives in, so two
@@ -413,7 +416,7 @@ reconcile_run() {
             return 0
         fi
     done < <(git rev-list --full-history "$from" -- "$path")
-    die "$path is still open beside a run already finished on $branch; delete the local file (the finished run stands and run-file starts a new one) or save its text under another run file name (nothing was overwritten)"
+    die "$path is still open beside a run already finished on $branch; delete the local file (the finished run stands and run-file starts a new one) or move it to another run file name (nothing was overwritten)"
 }
 
 # run-file <triage|cleanup>: where this engineer's run goes. Reads origin's branch and the local
