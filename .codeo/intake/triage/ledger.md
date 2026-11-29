@@ -275,3 +275,4 @@
 | `qc:234:F1` | v1.0.13 `Shared state:` line omits that an older `intake.sh` can let a `deferred` row replace a firmer ledger decision | already #240 (consolidated; engineer adds it to #240's scope, no new issue) | 2026-11-29 |
 | `qc:234:F2` | README says `archive.sh --undo` runs on send-back or stash, omits abandon | already #239 | 2026-11-29 |
 | `branch:release/v1.0.13` | Merged via #241, still on origin | dismissed — engineer deletes it by hand | 2026-11-29 |
+| `issue:243` | Show /codeo:meta host record as a Markdown table with a Likely stale column; filed 2026-11-29, no branch, board Status `Backlog` | ready | 2026-11-29 |
