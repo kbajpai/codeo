@@ -113,6 +113,15 @@ Calls made without a question; say so in any answer if one is wrong.
 
 - The run-file counter is a dot, not a hyphen (my call, refining Q1): `<date>.<login>.md`, then `<date>.<login>.2.md`. A login may end in digits, so `bob-2` and `bob`'s second run would otherwise share a name.
 
+### Footprint
+
+```
+files:      scripts/intake.sh, scripts/archive.sh, skills/triage/SKILL.md, skills/cleanup/SKILL.md, skills/issue/SKILL.md, skills/close/SKILL.md, tests/intake.test.sh, tests/archive.test.sh, tests/triage-skill.test.sh, tests/cleanup-skill.test.sh, tests/issue-skill.test.sh, tests/close-skill.test.sh, tests/fixtures/skills-inventory.rules.sha256, docs/dossier.md, docs/skills.md, docs/skills-inventory.md, changelog.d/198.md, docs/plans/2026-11-29-intake-collisions-198.md
+wiki:       none
+exclusive:  skill:triage, skill:cleanup, skill:issue, skill:close
+sequenced:  locked — skill:close behind #220 (Q6)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
