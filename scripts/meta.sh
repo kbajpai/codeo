@@ -28,7 +28,7 @@ if [[ ! -r $record || -d $record ]]; then
     if [[ -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} ]]; then
         echo 'No host record: this sandbox was created without a record. Run codeo issue <N> --sandbox on the host to write one.'
     elif [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]]; then
-        echo 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh in it.'
+        echo 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh from the clone'\''s root in it.'
     else
         echo 'No host record: no record, sandbox marker, /.dockerenv or /run/.containerenv was found here, so this does not look like a codeo container or sandbox. /codeo:meta reports the host of a codeo container or sandbox; a sandbox whose start script has not run looks the same, and codeo issue <N> --sandbox on the host writes its record.'
     fi
@@ -84,8 +84,9 @@ show 'Engine' "$engine"
 show 'LAN IP' "$lan_ip"
 show 'Wi-Fi' "$wifi"
 echo
+stale_note='not a live reading. Most likely stale: LAN IP, Wi-Fi, and the host OS version and engine after an update; the machine name and user rarely change.'
 if [[ $after == yes ]]; then
-    echo 'This is a snapshot taken when the record was written, after the container was created, not a live reading. Most likely stale: LAN IP, Wi-Fi, and the host OS version and engine after an update; the machine name and user rarely change.'
+    echo "This is a snapshot taken when the record was written, after the container was created, $stale_note"
 else
-    echo 'This is a snapshot taken when the container was created, not a live reading. Most likely stale: LAN IP, Wi-Fi, and the host OS version and engine after an update; the machine name and user rarely change.'
+    echo "This is a snapshot taken when the container was created, $stale_note"
 fi

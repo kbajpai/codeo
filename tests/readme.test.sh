@@ -193,6 +193,7 @@ step6=$(grep '^6\. ' <<<"$start" || true)
 [[ "$step6" == *again* ]] || fail start-here "step 6 does not say \"again\""
 [[ "$step6" == *'send-back'* ]] || fail start-here "step 6 does not mention send-back"
 [[ "$step6" == *'background watch'* ]] || fail start-here "step 6 does not mention background watch"
+[[ "$step6" == *'`host` is `web`'* ]] || fail start-here "step 6 does not say the background watch is not offered when the lock's host is web"
 
 # walkthrough: six ### steps, in order.
 steps=$(section "$readme" "Your first workflow" | sed -n 's/^### \(.*\)$/\1/p')
@@ -469,8 +470,10 @@ grep -qF '23 written' "$readme" && fail quick-start "README.md still says 23 wri
 # A pipeline whose consumer is grep -q: grep exits at its first match, a producer still writing is killed
 # by SIGPIPE (141), and pipefail fails the whole pipeline although the line was found. The race is lost
 # on a slow runner and won on a fast machine, so this reads the source instead of waiting for it to flake.
-# hits.awk joins a line ending in a single | with the next, blanks quoted strings and comments, and reads a line with an
-# unmatched quote to its end as a string, so a consumer after it is missed.
+# hits.awk joins a line ending in a single | with the next, blanks quoted strings and comments.
+# Limits: `|&`, `| command grep -q`, `| sudo grep -q` and `xargs`/`egrep`/`fgrep` consumers are missed;
+# `grep -e -q x` is flagged although -q is the pattern; lines inside a multi-line quoted string or a heredoc
+# body are read as code, so they can be flagged; an unmatched quote hides a later consumer.
 pipefail_hits() {
     awk -f tests/fixtures/pipefail-safe/hits.awk "$1"
 }

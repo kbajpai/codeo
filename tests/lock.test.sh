@@ -687,6 +687,17 @@ assert_eq "no lock" no "$(active_exists "$repo")"
 assert_contains "todo" "lock: TODO" "$out"
 assert_contains "owner" "belongs to" "$out"
 
+case_desc="take on a web checkout with an unverified login"
+repo=$(owned_clone carol)
+marker=$(fresh_marker)
+out=$(GH_STUB_USER=FAIL CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=carol run_lock "$repo" "$marker" web sess_2)
+assert_contains "took the lock" "took the lock for #38 on feat/x" "$out"
+assert_eq "lock" yes "$(active_exists "$repo")"
+active=$(cat "$repo/.codeo/active")
+assert_contains "user is the unverified login" "user:    carol" "$active"
+assert_contains "host" "host:    web" "$active"
+assert_contains "session" "session: sess_2" "$active"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

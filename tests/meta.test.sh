@@ -120,7 +120,7 @@ crlf_record_prints_clean_values() {
 }
 
 unreadable_record_says_so() {
-    if [[ $(id -u) == 0 ]]; then return 0; fi
+    if [[ $(id -u) == 0 ]]; then echo "note: running as root, skipping unreadable_record_says_so"; return 0; fi
     write_record; chmod 000 "$record"; run "$record"; chmod 600 "$record"
     has "No host record: $record exists but cannot be read."
 }
@@ -142,13 +142,19 @@ missing_key_prints_not_recorded() {
 no_record_in_a_container_says_created_before() {
     : > "$scratch/dockerenv"
     out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
-    has 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh in it.'
+    has 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh from the clone'\''s root in it.'
     not_has 'codeo issue'
     not_has 'created before'
     out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/none" CODEO_CONTAINERENV="$scratch/dockerenv" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
-    has 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh in it.'
+    has 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh from the clone'\''s root in it.'
     not_has 'codeo issue'
     not_has 'created before'
+}
+
+no_record_advice_says_where_devcontainer_start_runs() {
+    : > "$scratch/dockerenv"
+    out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
+    [[ $out == *"from the clone's root"* ]] || fail "advice does not say where devcontainer-start.sh runs: $out"
 }
 
 no_record_in_a_sandbox_names_issue_sandbox() {
@@ -161,7 +167,7 @@ no_record_in_a_sandbox_names_issue_sandbox() {
 no_record_in_a_container_still_names_shell_home_rebuild() {
     : > "$scratch/dockerenv"
     out=$(cd "$scratch/work" && CODEO_DOCKERENV="$scratch/dockerenv" CODEO_CONTAINERENV="$scratch/none" CODEO_SANDBOX_MARK="$scratch/no-sandbox-mark" bash "$script" "$scratch/absent")
-    has 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh in it.'
+    has 'No host record: this container has none. If a codeo command started it, run codeo shell <N> (an issue container) or codeo home (the home container) on the host to write one (run codeo update first if the host scripts are older than this feature); if VS Code started it, run bash .devcontainer/scripts/devcontainer-start.sh from the clone'\''s root in it.'
     not_has 'sandbox'
     not_has 'created before'
 }
@@ -252,7 +258,7 @@ cases=(prints_every_fact_and_the_capture_time source_labels unknown_fact_prints_
     snapshot_note_names_lan_ip_and_wifi_as_stale late_record_says_captured_after_creation
     late_record_says_recorded_by timely_record_still_says_created_by
     missing_key_prints_not_recorded no_record_in_a_container_says_created_before
-    no_record_in_a_sandbox_names_issue_sandbox no_record_in_a_container_still_names_shell_home_rebuild
+    no_record_in_a_sandbox_names_issue_sandbox no_record_advice_says_where_devcontainer_start_runs no_record_in_a_container_still_names_shell_home_rebuild
     no_record_on_the_host_says_not_a_container works_in_an_empty_directory_with_no_repo
     value_is_printed_verbatim_not_evaluated public_ip_never_appears
     real_capture_round_trips_through_the_display late_record_heading_and_footer_say_after_creation

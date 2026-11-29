@@ -14,9 +14,11 @@
 #       `waits:` follows `touched:` — what the workflow waits on, the first that applies: `resume — …` when its
 #       stash is live or it was abandoned unresumed (claim.sh --stash-live, reading the fetched branch; working
 #       dossiers only); `engineer — plan.md Q2; qc.md Q1` for open questions in its dossiers (after `resume — …;`
-#       when both apply); `review — dossier archived` once close has archived the dossier and
-#       the archive is not on the base branch yet (a pull request is usually open, but this line does not
-#       look for one); the step a close send-back
+#       when both apply); once close has archived the dossier and
+#       the archive is not on the base branch yet: `/codeo:close` while done/<N>/close.md has no
+#       `### Round <n> — pull request opened` round with its `#<number> <url>` line (the window from close's
+#       archive push to `pr create`; the `(PR open)` label means only that the archive is not on the base
+#       branch yet), `review — dossier archived` once it has; the step a close send-back
 #       (review feedback, a conflict with the base, a moved base) leaves owing (`/codeo:implement`, then `/codeo:qc` until qc
 #       grades a later round); the step qc's last verdict leaves owing, read from the `(send-back from …)` and
 #       `(after plan.md round <j>…)` markers (`/codeo:close` when clear, else `/codeo:plan`, `/codeo:implement`
@@ -235,7 +237,8 @@ last_qc_round() {
 # What a workflow waits on, first that applies (rules 1 and 2 share one line): a live stash or abandon
 # (`resume — …`, claim.sh --stash-live on the already-fetched branch, working dossiers only); an open
 # question (`engineer — plan.md Q2; qc.md Q1`); an archived dossier
-# whose archive is not on the base branch yet (`review — dossier archived`; no pull-request lookup); the round
+# whose archive is not on the base branch yet (`/codeo:close` until close.md records the pull request, then
+# `review — dossier archived`; read from the branch, no network); the round
 # close sent back (`/codeo:implement`, then `/codeo:qc` until qc re-grades); qc's last verdict (clear:
 # `/codeo:close`; back to plan or implement: that step until its round answers the verdict's round, then
 # `/codeo:qc`); else the step after the last one finished, which
@@ -244,7 +247,7 @@ last_qc_round() {
 # exited 0 or 4 with no output); else `nothing known`. Any failure falls to the next.
 waits_of() {
     local sha=$1 dir=$2 state_token=$3 branch=$4 n=$5 verdict=$6 step=$7
-    local s q parts= out rc=0 lead= sb m k j qcr
+    local s q parts= out rc=0 lead= sb m k j qcr pr
     if [[ $state_token == working ]]; then
         out=$(bash "$CODEO_PLUGIN_ROOT/scripts/claim.sh" --stash-live "$n" "$branch" . </dev/null 2>/dev/null) || rc=$?
         if [[ $rc == 0 || $rc == 4 ]] && [[ -n $out ]]; then lead="resume — ${out#claim: }"; fi
@@ -255,7 +258,14 @@ waits_of() {
     done
     if [[ -n $parts ]]; then lead+="${lead:+; }engineer — $parts"; fi
     if [[ -n $lead ]]; then echo "$lead"; return 0; fi
-    if [[ $state_token == pr-open ]]; then echo "review — dossier archived"; return 0; fi
+    if [[ $state_token == pr-open ]]; then
+        # close.md carries no `#<N> <url>` line until close has run `pr create`: no line, no pull request yet.
+        pr=$({ git show "$sha:$dir/close.md" 2>/dev/null || true; } | tr -d '\r' |
+            awk '/^### Round [0-9]+ — pull request opened/ { r = 1; next } /^#+ / { r = 0 }
+                r && /^#[0-9]+ https?:\/\// { print $1; exit }') || true
+        if [[ -n $pr ]]; then echo "review — dossier archived"; else echo "/codeo:close"; fi
+        return 0
+    fi
     sb=$(close_send_back "$sha" "$dir")
     if [[ -n $sb ]]; then
         m=${sb% *} k=${sb#* }

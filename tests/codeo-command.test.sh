@@ -533,9 +533,11 @@ t_open_container_refused() {
     cm_run open 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     [[ "$(wc -l <"$cm_dir/err")" -eq 1 && "$cm_err" == "codeo: "* ]] || fail "not one line: $cm_err"
+    [[ "$cm_err" == *"is a container; open works on sandboxes only"* ]] || fail "wrong text: $cm_err"
     expect_no_script
     cm_run open 5 --container
     [[ "$cm_status" -eq 1 ]] || fail "--container: exit $cm_status, want 1"
+    [[ "$cm_err" == *"is a container; open works on sandboxes only"* ]] || fail "--container: wrong text: $cm_err"
     expect_no_script
 }
 
@@ -1911,6 +1913,23 @@ t_home_checkout_collision() {
     [[ "$cm_status" -eq 0 ]] || fail "with CODEO_HOME: exit $cm_status, err: $cm_err"
 }
 
+t_home_checkout_collision_stops_go_and_sandbox_done() {
+    local want="~/codeo is a git checkout; set CODEO_HOME to the directory codeo should keep its files in" c acted
+    local -a cmds=("go 5" "shell 5 --sandbox" "update" "open 5 --sandbox" "rm 5 --sandbox" "done 5 --sandbox")
+    for c in "${cmds[@]}"; do
+        done_setup "$current"
+        mkdir -p "$cm_dir/h/codeo/.git"
+        # shellcheck disable=SC2086
+        cm_nohome=1 done_run $c
+        [[ "$cm_status" -eq 1 ]] || fail "$c: exit $cm_status, want 1, err: $cm_err"
+        [[ "$cm_err" == *"$want" ]] || fail "$c: stderr is '$cm_err'"
+        home_untouched "$c"
+        expect_no_script
+        acted=$(grep -cE '^(docker (rm|run|start|stop)|sbx (rm|run))' "$cm_dir/calls" || true)
+        [[ "$acted" -eq 0 ]] || fail "$c: acted: $(cat "$cm_dir/calls")"
+    done
+}
+
 t_home_checkout_collision_git_file() {
     cm_setup "$current"
     mkdir -p "$cm_dir/h/codeo"
@@ -3242,6 +3261,7 @@ cases=(
     t_relative_overrides_made_absolute
     t_home_checkout_collision
     t_home_checkout_collision_git_file
+    t_home_checkout_collision_stops_go_and_sandbox_done
     t_default_mkdir_failure_is_one_line
     t_home_unset
     t_home_dir_uncreatable

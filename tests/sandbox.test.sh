@@ -112,10 +112,11 @@ sb_macos() { echo Darwin >"$sb_dir/os"; }
 export WSL_DISTRO_NAME=${WSL_DISTRO_NAME:-Ubuntu}
 
 # sb_run <args...>: run the script with the stubs on PATH; sets sb_rc, sb_out, sb_err.
+# SB_PATH, when set, replaces the PATH the script runs with.
 sb_run() {
     sb_rc=0
     # shellcheck disable=SC2016
-    env -u CODEO_SBX ${SB_NODISTRO:+-u WSL_DISTRO_NAME} PATH="$sb_dir/bin:/usr/bin:/bin" CODEO_TRACK="${SB_TRACK-$sb_dir/track.sh}" ${SB_SBX:+CODEO_SBX="$SB_SBX"} \
+    env -u CODEO_SBX ${SB_NODISTRO:+-u WSL_DISTRO_NAME} PATH="${SB_PATH-$sb_dir/bin:/usr/bin:/bin}" CODEO_TRACK="${SB_TRACK-$sb_dir/track.sh}" ${SB_SBX:+CODEO_SBX="$SB_SBX"} \
         "$bash_abs" -c 'cd "$1" && shift && exec "$@"' _ "$sb_dir/work" "$bash_abs" "$script" "$@" >"$sb_dir/out" 2>"$sb_dir/err" || sb_rc=$?
     sb_out=$(<"$sb_dir/out")
     sb_err=$(<"$sb_dir/err")
@@ -202,6 +203,7 @@ a_failing_uname_is_not_macos() {
     printf '#!/bin/bash\nexit 1\n' >"$sb_dir/bin/uname"
     rm "$sb_dir/bin/sbx" "$sb_dir/bin/sbx.exe"
     sb_run open 1
+    ((sb_rc == 1)) || fail "exited $sb_rc, not 1: $sb_err"
     [[ "$sb_err" == *"from WSL2 make sbx.exe"* ]] || fail "stderr was: $sb_err"
 }
 
@@ -1142,17 +1144,34 @@ a_missing_xcode_select_on_macos_counts_as_no_git() {
 }
 
 open_on_macos_without_code_is_one_line() {
-    # A VS Code package may install a real code in these directories, which the PATH here keeps.
-    [[ -x /usr/bin/code || -x /bin/code ]] && return 0
     sb_setup macnocode
     echo 'codeo-113 claude running (detached)' >"$sb_dir/sandboxes"
     sb_macos
     rm "$sb_dir/bin/code"
-    sb_run open 113
+    # A VS Code package may install a real code in /usr/bin or /bin: run with a PATH of the stubs and
+    # links to everything else those directories hold, so no real code is found.
+    mkdir -p "$sb_dir/tools"
+    local f
+    for f in /usr/bin/* /bin/*; do
+        [[ "${f##*/}" == code ]] || ln -sf "$f" "$sb_dir/tools/${f##*/}" 2>/dev/null || true
+    done
+    SB_PATH="$sb_dir/bin:$sb_dir/tools" sb_run open 113
     ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
     [[ "$sb_err" == "codeo-sandbox: code is not on PATH"* && "$sb_err" != *$'\n'* ]] || fail "stderr was: $sb_err"
     [[ "$sb_err" == *"Install 'code' command in PATH"* && "$sb_err" == *CODEO_CODE* ]] || fail "stderr was: $sb_err"
     [[ "$(sb_calls)" != *$'\ncode '* && "$(sb_calls)" != code* ]] || fail "calls: $(sb_calls)"
+}
+
+issue_on_macos_without_command_line_tools_says_so_before_the_clone() {
+    sb_setup macnoclt-clone
+    sb_macos
+    printf '#!/bin/bash\nexit 1\n' >"$sb_dir/bin/xcode-select"
+    chmod +x "$sb_dir/bin/xcode-select"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *"xcode-select --install"* && "$sb_err" != *$'\n'* ]] || fail "stderr was: $sb_err"
+    [[ "$(sb_calls)" != *"git clone"* ]] || fail "calls: $(sb_calls)"
+    [[ "$(sb_calls)" != *"track "* ]] || fail "tracker called: $(sb_calls)"
 }
 
 open_on_macos_with_codeo_code_skips_the_code_check() {
@@ -1532,6 +1551,7 @@ cases=(
     issue_on_macos_with_command_line_tools_takes_the_identity_from_gitconfig
     a_missing_xcode_select_on_macos_counts_as_no_git
     open_on_macos_without_code_is_one_line
+    issue_on_macos_without_command_line_tools_says_so_before_the_clone
     open_on_macos_with_codeo_code_skips_the_code_check
     open_on_macos_with_code_launches_it
     shell_execs_bash_in_the_clone

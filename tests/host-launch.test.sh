@@ -345,6 +345,17 @@ t_engine_line_names_sbx() {
     echo 0.9.1 >"$sx_dir/version"
     sx_run
     grep -q '^engine=sbx 0.9.1$' "$sx_dir/rec_stdin" || fail "bare version: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    # Glob characters in the version text stay literal: the work directory holds files.
+    sx_setup sbxglob1 running
+    : >"$sx_dir/work/afile"; : >"$sx_dir/work/bfile"
+    echo 'sbx version v0.54.1 *' >"$sx_dir/version"
+    sx_run
+    grep -qxF 'engine=sbx v0.54.1' "$sx_dir/rec_stdin" || fail "glob after version: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
+    sx_setup sbxglob2 running
+    : >"$sx_dir/work/afile"; : >"$sx_dir/work/bfile"
+    echo 'sbx version *' >"$sx_dir/version"
+    sx_run
+    grep -qxF 'engine=sbx *' "$sx_dir/rec_stdin" || fail "bare glob version: $(grep '^engine=' "$sx_dir/rec_stdin" || true)"
     # A failing or silent `sbx version` leaves just sbx.
     sx_setup sbxengine3 running
     echo 1 >"$sx_dir/version_rc"

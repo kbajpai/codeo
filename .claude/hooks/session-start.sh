@@ -2,7 +2,8 @@
 # Install the codeo and superpowers plugins in a cloud session when either is missing or disabled
 # at user scope, by running install.sh. Cloud sessions only (CLAUDE_CODE_REMOTE=true); skipped when
 # both are installed and enabled, read from `claude plugin list --json`, parsed as install.sh parses
-# it; any enabled `superpowers@*` entry counts.
+# it. Any enabled user-scope `superpowers@*` entry counts, while install.sh (installed_entry) judges the
+# first match only: with two entries, the first disabled, this hook skips and `install` enables the first.
 # What the session then lists is described in CONTRIBUTING.md → Hosted sessions.
 set -euo pipefail
 
@@ -13,7 +14,7 @@ fi
 cd "${CLAUDE_PROJECT_DIR:-.}"
 
 # Notice lines may surround the array: read the first array from the first line starting with "[".
-# A failing claude, a missing jq or unparsable output leaves both counts empty, so it installs.
+# A failing claude, a missing jq or unparsable output leaves ready empty, so it installs.
 raw=$(claude plugin list --json 2>/dev/null || true)
 ready=$(printf '%s\n' "$raw" | sed -n '/^\[/,$p' | jq -c 'select(type == "array")' 2>/dev/null \
   | head -n 1 | jq -r '

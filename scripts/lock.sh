@@ -84,6 +84,22 @@ local_init() {
     return 0
 }
 
+# verify_conflict <ref>: prints, one per line, the refs under refs/codeo/verify/ that keep git from writing
+# <ref> and returns 0: the one that is a proper path-prefix of <ref> (git allows at most one), else every
+# ref below <ref>/. Prints nothing and returns 1 when none exists. Deletes nothing.
+verify_conflict() {
+    local ref=$1 base=refs/codeo/verify rest prefix= part found
+    rest=${ref#"$base/"}
+    while [[ $rest == */* ]]; do
+        part=${rest%%/*}; rest=${rest#*/}
+        prefix="$prefix/$part"
+        if git show-ref --verify --quiet "$base$prefix"; then printf '%s\n' "$base$prefix"; return 0; fi
+    done
+    found=$(git for-each-ref --format='%(refname)' "$ref/")
+    if [[ -n $found ]]; then printf '%s\n' "$found"; return 0; fi
+    return 1
+}
+
 # check_owner <issue> <branch> <login> <type>: exit 0 when <login> may act on the issue; 1 with one
 # "codeo:" line in $refusal (and $refused_owner) when it belongs to someone else; 2 when it could
 # not be checked (no override applies). $note collects what a pass should say. Every login type is
@@ -94,17 +110,31 @@ local_init() {
 # branch on origin, or no origin remote at all, means the local dossier; a branch on origin without
 # a dossier, or any other failure to reach origin, fails closed.
 check_owner() {
-    local n=$1 branch=$2 login=$3 type=$4 rc=0 src= p tmp owner date when assignees out ref nofh=
+    local n=$1 branch=$2 login=$3 type=$4 rc=0 src= p tmp owner date when assignees out ref nofh= ferr conflict
     refusal= refused_owner= note=
     [[ $type != unverified ]] || note="not independently verified: hosted web session"
     ref="refs/codeo/verify/$branch"
     if [[ $(git fetch -h 2>&1) == *write-fetch-head* ]]; then nofh=--no-write-fetch-head; fi
     tmp=$(mktemp)
     if git remote get-url origin >/dev/null 2>&1; then
+        # ls-remote matches a pattern tail-wise, so a ref refs/x/refs/heads/<branch> could answer;
+        # the only effect is that the next fetch fails and the read refuses (fails closed, never a
+        # wrong pass): "the fetch of origin's <branch> failed: ..." with git's own words.
         GIT_TERMINAL_PROMPT=0 git ls-remote --exit-code origin "refs/heads/$branch" >/dev/null 2>&1 || rc=$?
         if ((rc == 0)); then
-            if ! GIT_TERMINAL_PROMPT=0 git fetch -q ${nofh:+"$nofh"} origin "+refs/heads/$branch:$ref" 2>/dev/null; then
-                refusal="codeo: could not check who owns #$n: cannot reach origin"
+            if ! ferr=$(GIT_TERMINAL_PROMPT=0 git fetch -q ${nofh:+"$nofh"} origin "+refs/heads/$branch:$ref" 2>&1 >/dev/null); then
+                conflict=$(verify_conflict "$ref") || conflict=
+                ferr=$(printf '%s' "$ferr" | tr -s '[:space:]' ' ')
+                ferr=${ferr# }; ferr=${ferr% }
+                if [[ $conflict == *$'\n'* ]]; then
+                    refusal="codeo: could not check who owns #$n: the stale private refs ${conflict//$'\n'/, } are in the way of $ref: remove them with git for-each-ref --format='delete %(refname)' $ref/ | git update-ref --stdin"
+                elif [[ -n $conflict ]]; then
+                    refusal="codeo: could not check who owns #$n: the stale private ref $conflict is in the way of $ref: remove it with git update-ref -d $conflict"
+                elif [[ -n $ferr ]]; then
+                    refusal="codeo: could not check who owns #$n: the fetch of origin's $branch failed: $ferr"
+                else
+                    refusal="codeo: could not check who owns #$n: cannot reach origin"
+                fi
                 rm -f "$tmp"; return 2
             fi
             for p in "$state_rel/$n/init.md" "$state_rel/done/$n/init.md"; do

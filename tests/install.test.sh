@@ -464,8 +464,8 @@ seed_codeo() {
         && mv "$STUB_DIR/m.new" "$CLAUDE_CONFIG_DIR/plugins/known_marketplaces.json"
 }
 seed_superpowers() {
-    local id=${1:-superpowers@superpowers-marketplace}
-    jq --arg id "$id" '. + [{id: $id, version: "7.0.2", scope: "user", enabled: true, projectPath: "/x"}]' \
+    local id=${1:-superpowers@superpowers-marketplace} on=${2:-true}
+    jq --arg id "$id" --argjson on "$on" '. + [{id: $id, version: "7.0.2", scope: "user", enabled: $on, projectPath: "/x"}]' \
         "$STUB_DIR/list.json" >"$STUB_DIR/list.new" && mv "$STUB_DIR/list.new" "$STUB_DIR/list.json"
 }
 
@@ -545,6 +545,17 @@ t_superpowers_from_other_marketplace_left_alone() {
     expect_calls 'plugin marketplace add kbajpai/codeo@v1.0.13' 'plugin install codeo@codeo --scope user'
     [[ $in_out == *'install: superpowers already installed (user scope), left alone'* ]] || fail "stdout: $in_out"
     [[ $in_out == *'install: done - codeo v1.0.13, user scope, superpowers 7.0.2'* ]] || fail "stdout: $in_out"
+}
+
+t_two_superpowers_entries_first_disabled_enables_the_first() {
+    in_setup sp_two
+    printf 'a\trefs/tags/v1.0.13\n' >"$STUB_DIR/tags"
+    seed_superpowers superpowers@a false
+    seed_superpowers superpowers@b true
+    seed_codeo 1.0.13
+    in_run
+    [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
+    expect_calls 'plugin enable superpowers@a --scope user'
 }
 
 t_missing_known_marketplaces_file_is_fresh() {
@@ -1709,6 +1720,7 @@ t_readme_restore_blocks_do_not_replace() {
 }
 
 cases=(
+    t_two_superpowers_entries_first_disabled_enables_the_first
     t_list_with_a_notice_before_the_json
     t_list_with_a_notice_after_the_json
     t_list_compact_json_with_a_notice

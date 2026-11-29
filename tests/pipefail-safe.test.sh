@@ -15,9 +15,10 @@ self=$(basename "${BASH_SOURCE[0]}")
 # pipefail_hits <file>: prints "<line>:<text>" for each statement whose pipeline ends in a quiet grep
 # (-q, a flag cluster containing q, --quiet, --silent), on one line or across a line ending in "|".
 # <line> is the statement's first physical line. It runs fixtures/pipefail-safe/hits.awk with
-# only=quiet. Limits (those of hits.awk): quoted strings and comments are blanked before the test, but
-# a line with an unmatched quote is read to its end as a string, so a consumer after it is missed;
-# `|&`, `xargs grep -q`, `command grep -q`, `egrep -q` and `fgrep -q` are missed. Consumers that exit
+# only=quiet. Quoted strings and comments are blanked before the test.
+# Limits: `|&`, `| command grep -q`, `| sudo grep -q` and `xargs`/`egrep`/`fgrep` consumers are missed;
+# `grep -e -q x` is flagged although -q is the pattern; lines inside a multi-line quoted string or a heredoc
+# body are read as code, so they can be flagged; an unmatched quote hides a later consumer. Consumers that exit
 # early without -q (`head`, `grep -m`) are not covered.
 pipefail_hits() {
     awk -v only=quiet -f "$repo/tests/fixtures/pipefail-safe/hits.awk" "$1"

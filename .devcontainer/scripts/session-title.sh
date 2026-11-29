@@ -20,21 +20,22 @@
 # per container; the last 256 lines are kept). Three rules: a number already recorded for the session id wins;
 # else the number in the session's own title (the title's eight hex digits are its id's, or the event is a
 # SessionStart with source "resume"), recorded just before the last ledger line so the next fresh session
-# still follows the highest number; else the number after the last ledger line's. When the ledger cannot be
-# read or written (or flock is missing or times out after two seconds) the title falls back to
-# "<window title> · <eight characters of the id>" with no number.
+# still follows the last number given out; else the number after the last ledger line's. When the ledger cannot be
+# read or written (or flock is missing or times out after two seconds) a session whose own title already carries
+# a number keeps it, and any other session gets "<window title> · <eight characters of the id>" with no number.
 #
 #   bash .devcontainer/scripts/session-title.sh < <hook json>
 set -uo pipefail
 
-# seq_file: prints the absolute path of the ledger; 1 when there is none.
+# seq_file: prints the absolute path of the ledger; 1 when there is none. git prints a relative path relative
+# to -C, so a relative one is anchored on the same directory (no --path-format, which needs git 2.31).
 seq_file() {
-    local p root
-    p=$(git -C "$here" rev-parse --path-format=absolute --git-path codeo/session-seq 2>/dev/null) || return 1
+    local p base
+    p=$(git -C "$here" rev-parse --git-path codeo/session-seq 2>/dev/null) || return 1
     [[ -n $p ]] || return 1
     if [[ $p != /* ]]; then
-        root=$(git -C "$here" rev-parse --show-toplevel 2>/dev/null) || return 1
-        p=$root/$p
+        base=$(cd "$here" 2>/dev/null && pwd) || return 1
+        p=$base/$p
     fi
     printf '%s\n' "$p"
 }
@@ -71,7 +72,7 @@ seq_take() {
         printf -v n '%02X' $(((16#$last + 1) % 256))
     fi
     if [[ -n $want && ${#lines[@]} -gt 0 ]]; then
-        # An inherited number goes before the last line, so the next fresh session still follows the highest.
+        # An inherited number goes before the last line, so the next fresh session still follows the last number given out (after a wrap, not the highest).
         lines=("${lines[@]:0:${#lines[@]}-1}" "$n $sid" "${lines[@]: -1}")
     else
         lines+=("$n $sid")

@@ -101,8 +101,9 @@ the checkout the session is in:
    that one call and appends `- <date> — override: <login> over <owner>: "<words>"` to the local
    `init.md`'s `## Notes`; the next step judges again. A takeover that should last is
    `/codeo:init`'s resume path, which writes a resume line naming the new owner. A refusal that
-   says ownership could not be checked (origin unreachable, no dossier on origin's branch,
-   assignees unreadable) is not lifted by an override.
+   says ownership could not be checked (origin unreachable, a failed fetch of the pushed branch, a
+   stale private ref in the way (the message names it and `git update-ref -d <ref>`; several below the branch's ref are all named, with one `git for-each-ref … | git update-ref --stdin` that removes them), no dossier on
+   origin's branch, and assignees unreadable) is not lifted by an override.
 
 ```mermaid
 flowchart TD
@@ -119,8 +120,10 @@ flowchart TD
     F --> G
     F2 --> G{login equals owner?}
     G -- no --> X4["refuse: belongs to OWNER"]
+    G -- "no owner recorded" --> H
     G -- yes --> H{an assignee, when there are any?}
     H -- no --> X5["refuse: is assigned to (names assignee-add when the caller is the owner)"]
+    H -- "assignees unreadable" --> X3
     H -- yes --> I{equals the lock's user, when it has one?}
     I -- no --> X6["refuse: locked by USER"]
     I -- yes --> OK["pass; notes: not independently verified (unverified), legacy lock"]
@@ -206,8 +209,11 @@ it.
   touched and by what evidence (`touched:`), what it waits on (`waits:`), qc's last verdict when
   there is one (`verdict:`), and a `live:` line per live session. `waits:` names a live stash or an
   abandon first (`resume — …`), then open questions (`engineer — plan.md Q2`), then
-  `review — dossier archived` once `close` has archived the dossier and
-  the archive is not on the base branch yet (the line does not look for a pull request: in the window between `close`'s archive push and `pr create` none is open, and the workflow waits for `/codeo:close` to open it, not for review), then the step the workflow
+  `/codeo:close` once `close` has archived the dossier and
+  the archive is not on the base branch yet, until `done/<N>/close.md` holds a `— pull request opened` round with its `#<number> <url>`
+  line, and `review — dossier archived` after it (the line is read from the pushed branch, with no
+  GitHub lookup: in the window between `close`'s archive push and `pr create` the workflow waits for
+  `/codeo:close` to open the pull request, not for review), then the step the workflow
   owes next, read from the rounds' send-back markers, qc's verdict and the last finished step
   and stepping past any `close` outcome no earlier rule took, and `nothing known` when none applies. The `touched:`,
   `waits:` and `verdict:` lines are read from the

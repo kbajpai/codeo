@@ -6,9 +6,10 @@
 # flag cluster containing q, --quiet or --silent; head and grep -m / --max-count are then not reported.
 #
 # A physical line ending in a single | is joined with the next. Full-line comments are dropped; single- and
-# double-quoted strings and a trailing " #" comment are blanked before the test. Limits: a line with an unmatched
-# quote is read to its end as a string, so a consumer after it is missed; `|&`, `xargs grep -q`, `command grep -q`,
-# `egrep -q` and `fgrep -q` are missed.
+# double-quoted strings and a trailing " #" comment are blanked before the test.
+# Limits: `|&`, `| command grep -q`, `| sudo grep -q` and `xargs`/`egrep`/`fgrep` consumers are missed;
+# `grep -e -q x` is flagged although -q is the pattern; lines inside a multi-line quoted string or a heredoc
+# body are read as code, so they can be flagged; an unmatched quote hides a later consumer.
 function strip(s,    out, i, c, q, n) {
     out = ""; q = ""; n = length(s)
     for (i = 1; i <= n; i++) {
