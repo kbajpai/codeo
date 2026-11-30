@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 written: the build and the full suite pass and criteria 1-4 are met, but F1 is blocking. The sentence the issue's fifth criterion asked for lists directories and leaves out committed scripts that run, and the plan dictated that list. Verdict: back to `/codeo:plan`.
+Round 2 written: the build and the full suite pass on the merged tree, all five criteria are met (criterion 1 on the engineer's host run, `Python 3.14.4`), and the independent review found nothing Critical or Important. F1 is fixed; F3, F6 and F7 are non-blocking. Verdict: clear.
 
 ## Questions
 
@@ -76,7 +76,49 @@ Graded base: 0d9592f25c560b4080a61926cadc03aefca4f75a
 
 **Verdict: back to `/codeo:plan`.**
 
+
+### Round 2 — 2026-11-30
+
+Graded base: 468d32bb45ef6f20ae5c89f81a2ee353173c1434
+
+Behind: merged 1 commit(s) from origin/main before grading
+
+The merge brought in #243 (`468d32b`, the `/codeo:meta` and `/codeo:doctor` tables: `lib/mdcell.sh`, `scripts/meta.sh`, `scripts/doctor.sh`, `skills/doctor/SKILL.md`, `README.md`, `.devcontainer/README.md`, `.sbx/README.md`, `docs/home-checkout.md`, `docs/skills.md` and their tests). None of those files is in this branch's footprint, and `.devcontainer/README.md` changed only on one line that does not mention runtimes or Python (`git diff 0d9592f 468d32b -- .devcontainer/README.md` shows no `runtime`, `toolchain` or `python` line).
+
+- `overlap.sh 249` printed nothing (exit 0), and `overlap.sh --outside 249` printed nothing (exit 0): the branch stays inside its round 2 footprint.
+- `git diff origin/main...HEAD --stat`: 12 files, 628 insertions, 2 deletions. The product change is `.devcontainer/Dockerfile` (3), `tests/containers.test.sh` (13), `docs/container-templates.md` (2), `CONTRIBUTING.md` (4) and `changelog.d/249.md` (new). The rest is the dossier and the two plans.
+- `scope.sh origin/main HEAD` ended `suite.shell=true`. No environment is configured, so there is no `deploy=` line and step 9 does not apply.
+- Build: the `shell` suite's build is `true`, which exits 0.
+- Suite: `bash tests/run.sh` on the merged tree exited 0 and ended `all cases passed`, with 0 lines starting `FAIL`; `bash tests/run.sh containers` ended `all cases passed`.
+- `git diff 0d9592f..HEAD --stat -- templates .sbx` is empty, and `git diff e0ff6ea..HEAD -- .devcontainer/Dockerfile` prints nothing: the Dockerfile is the one the engineer built on their host.
+
+**Criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | After rebuilding the container, `python3 --version` succeeds as the `dev` user | met — the image built from the pushed branch printed `Python 3.14.4`, and the Dockerfile is byte-identical since | the engineer's host run (round 1, Q1); `.devcontainer/Dockerfile:43`; the empty `git diff e0ff6ea..HEAD -- .devcontainer/Dockerfile` |
+| 2 | The `.devcontainer/Dockerfile` change sits only between the "Project toolchain" markers | met | `git diff origin/main...HEAD -- .devcontainer/Dockerfile` (lines 39 and 43); `codeos_dockerfile_equals_the_template_outside_the_toolchain_section` |
+| 3 | `templates/containers/.devcontainer/Dockerfile` and the sbx image are unchanged | met | the empty `git diff 0d9592f..HEAD --stat -- templates .sbx`; `codeos_toolchain_installs_python3_and_the_template_names_no_python` |
+| 4 | `docs/container-templates.md` suggests adding Python in the project toolchain section as an example | met | `docs/container-templates.md:121` |
+| 5 | `CONTRIBUTING.md` states that committed code and tests stay plain bash and do not require Python | met | `CONTRIBUTING.md:9`: "Every script this repository commits, its tests included, is plain bash and does not require Python"; round 1's list problem is gone |
+
+**Documentation check.** The plan names `CONTRIBUTING.md` and `docs/container-templates.md`; both say what the system does, with no issue number, "now" or history. The reviewer confirmed that every committed `.sh` file starts with a bash shebang, including those under `.devcontainer/scripts/`, `.sbx/`, `.claude/hooks/`, `hooks/` and `tools/`, so the rule is true as written. `.devcontainer/README.md:308` is unchanged and left for triage (F3).
+
+**Findings** (independent review on opus, plus this pass; no Critical or Important).
+- F1 (blocking in round 1) — fixed by `c1ba61e`: the rule names no directory and covers every committed script.
+- F2 — fixed by `97e243d`: "codeo's own container installs `python3` in its toolchain section".
+- F4 — fixed by `7017e75`: the check matches `python3` as a whole package name.
+- F5 — gone with F1's rewrite (`c1ba61e`).
+- F3 — non-blocking; `/codeo:plan`'s, left for `/codeo:triage`. `.devcontainer/README.md:308` says the Dockerfile has no language runtime, which is not literally true for this repository's own image; the sentence is addressed to adopters of the template.
+- F6 — non-blocking; `/codeo:plan`'s. `CONTRIBUTING.md:7,9`: "Every script this repository commits, its tests included" is true of codeo's scripts and tests, but the repository also commits the C# + Angular example's own sources under `examples/csharp-angular/` (`.cs` and `.ts` files). A reader could take the rule to forbid that example. The rule that matters, that no committed file requires Python, holds for it too, and the issue's own criterion uses the words "committed code and tests", so the text follows the issue.
+- F7 — non-blocking; `/codeo:plan`'s. `tests/containers.test.sh:390-394` checks that the template Dockerfile and `templates/containers/.sbx` do not contain "python", which is weaker than "unchanged": a changed image digest in `claude-image` would pass. Criterion 3 is met by the diff itself, and the issue rules out enforcement automation.
+
+Routing: no blocking finding. Nothing is released, because no shared environment is configured and no lease is held.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-11-30 — Q1-Q2 raised · cost: 4m · opus-5-5 245k in + 1.3M cached / 13k out
 - 2026-11-30 — Q1-Q2 answered; round 1 written, verdict: back to /codeo:plan · cost: 7m · opus-5-5 249k in + 1.5M cached / 14k out · sonnet-5-5 195k in + 466k cached / 2k out
+- 2026-11-30 — round 2 written, verdict: clear — forward to /codeo:close · cost: 5m · opus-5-5 346k in + 1.5M cached / 9k out
