@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, all ten questions answered in the conversation ("go with your picks"); drafting the plan.
+Round 1 finished: the plan is approved and saved at `docs/plans/2026-11-30-claim-per-issue-197.md` (unstaged). Next: review and commit it, then `/codeo:implement`.
 tracker `.devcontainer/codeo-track.sh`, every skill and overlay that calls them, and the tests and
 docs that pin them). Ten questions are open; no draft is written until they are answered.
 
@@ -199,6 +199,23 @@ into follow-up issues now through `/codeo:issue`, with this issue covering the c
 - The tracker and its `templates/containers/` copy change together; a changelog fragment
   `changelog.d/197.md` with a `Shared state:` header is a documentation task (new refs).
 
+## Outcome
+
+**Plan:** `docs/plans/2026-11-30-claim-per-issue-197.md` — the engineer approved it in the conversation; the file is left unstaged. Shape: an executable plan under `$PLANS` (twelve tasks, each test-first with its own proof command), with its decisions table in the plan itself and no separate reference doc. Order: board `--from` (Tasks 1-2), fail-closed reads (3-4), tracker (5-8), claim (9-11), documentation (12).
+
+**Decisions** (Q1-Q10, all answered "go with your picks"):
+- Claim: an atomic push of the branch and a create-only `refs/heads/codeo-claim/<N>` (an empty-tree commit whose message names the branch and claimant); rejected `refs/codeo/claim/<N>` (a web session's proxy refuses it) and checking both namespaces. Kept through a stash; released at close after the merge and at abandon; `--resume` creates it for older branches; cleanup prints the delete command when a hosted session could not.
+- Fail closed: `inflight.sh` exits 1 on a failed fetch in every mode but `--live`, `overlap.sh` passes it through, `init` stops, `triage` reports it and skips in-flight classification; rejected an `--offline` flag and making `triage` stop.
+- Tracker: matched by marker at the start of the body plus `OWNER`/`MEMBER`/`COLLABORATOR`, oldest wins; re-read and retry for concurrent edits (rejected one comment per row and a git-ref lock); `confirm` refuses an unreadable comment even with `--yes`; callers report a failed record but it never blocks a creation.
+- Board: `set --from <statuses>` (exit 4, gate project's status, `none` and `unset` allowed) on every move but `close`'s Done; triage passes the status it classified with, plus an in-flight and assignee check; `unavailable` in a web session stops `init` until the engineer confirms the card is Ready.
+- One plan, one pull request. My calls: a deterministic claim commit, so a re-run of the same claim is still exit 0; `init` re-reads the assignees right before the claim push; `init` never falls back to an unguarded claim when the atomic push fails (untestable here through a hosted-session proxy).
+
+**Documentation the plan will change:** `docs/handoff.md` (the claim, the board, who else is in flight), `docs/home-checkout.md` and `.devcontainer/README.md` (the tracking comment), `README.md` (init walk-through, the card troubleshooting entry), `docs/skills.md`, `docs/skills-inventory.md`, and `changelog.d/197.md`.
+
+**Intake questions resolved here:** none; `init.md` left nothing open.
+
+**Overlap:** no other workflow was in flight, `overlap.sh 197` printed nothing, and the leases `skill:init`, `skill:close` and `skill:triage` are taken.
+
 ### Footprint
 
 ```
@@ -208,10 +225,7 @@ exclusive:  skill:init, skill:close, skill:triage
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-30 — Q1-Q10 raised · cost: codeo 1.0.14 · 5m · fable-5-2 87k in + 597k cached / 4k out · sonnet-5-5 164k in + 3.1M cached / 30k out
+- 2026-11-30 — planned: docs/plans/2026-11-30-claim-per-issue-197.md · optional skills engineering:system-design and engineering:architecture unavailable, their structure applied directly · cost: codeo 1.0.14 · 21m · fable-5-2 87k in + 597k cached / 4k out · sonnet-5-5 348k in + 5.7M cached / 81k out
