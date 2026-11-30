@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 graded and sent back to `/codeo:implement`: the code and tests are right, but three README/doc sentences still describe `/codeo:doctor`'s output as the old `ok|fail` lines (one criterion not met). Nothing is open.
+Round 2 graded clear: round 1's three blocking findings are fixed, all ten criteria are met, and three non-blocking wording items (F6-F8) are recorded. Nothing is open. Next: `/codeo:close`.
 
 ## Questions
 
@@ -72,6 +72,55 @@ Graded base: 0d9592f25c560b4080a61926cadc03aefca4f75a
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-11-30
+
+Graded base: 0d9592f25c560b4080a61926cadc03aefca4f75a
+
+Graded tree: `daa525f` (round 2 of `implement.md`, a fix for F1-F3 of round 1, commit `5409c02`).
+
+**Sync.** `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`. No `Behind:` line. `overlap.sh 243`: nothing printed.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the `.codeo/243/*.md` dossiers, `README.md`, `changelog.d/243.md`). No environment configured, so no environment step.
+
+**Build.** `shell` suite `build` = `true`, exit 0.
+
+**Tests.** `shell` suite `test` = `bash tests/run.sh`, whole: exit 0, `all cases passed`, 71 s.
+
+**Re-checked against the scripts directly in this pass** (a hand-written record; the base scripts from `git archive 0d9592f`): the meta table has 13 rows in the old order, ⚠️ on exactly Host OS, Engine, LAN IP and Wi-Fi, `a|b\c` prints as `a\|b\\c` in one cell, one snapshot note and no `Most likely stale` text; a late record prints its heading, the warning line, a blank line, then the table with a `Recorded by` row; the three `No host record:` messages and the unreadable-record message equal the base script's output; plain `doctor.sh` output and exit code equal the base's (rc 0/0, identical); `doctor.sh --markdown` prints 13 ✅ rows; with `codename` = `a|b` plain and `--markdown` both exit 1 and the row reads `| codename | ❌ | "a\|b" is not valid: … |`; `doctor.sh --x` exits 2; `scripts/codeo-init.sh` is not in the diff.
+
+**Criteria**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `/codeo:meta` shows a `Fact \| Value \| Likely stale` table with all 13 facts in today's order | met | direct run above; `tests/meta.test.sh` `prints_every_fact_and_the_capture_time` |
+| LAN IP, Wi-Fi, Host OS and Engine are marked, no other row | met | direct run (`grep '⚠️'` lists exactly those four); `stale_column_marks_exactly_four_rows` |
+| The staleness paragraph is gone, a one-line snapshot note remains | met | direct run; one note line, no `Most likely stale` |
+| A late record keeps heading and warning outside the table and shows `Recorded by` as a row | met | direct run; the late-record cases, including the layout pin |
+| The no-record and unreadable-record cases print their current messages unchanged, no table | met | equality with the base script's output for all four; `no_record_cases_print_no_table` |
+| `/codeo:doctor` shows a `Check \| Status \| Detail` table, ✅ per passing check and ❌ per failing one | met | direct run of `doctor.sh --markdown`; `skills/doctor/SKILL.md:11` passes the flag |
+| `doctor.sh` without the flag prints the same `ok\|fail` lines, `codeo-init.sh` output unchanged | met | identical to the base copy's output and exit code; `scripts/codeo-init.sh` not in the diff |
+| `doctor.sh` exits non-zero when a check fails, with or without the flag | met | direct run: rc 1 plain and rc 1 `--markdown` |
+| A meta value or a doctor detail containing `\|` renders as one cell | met | direct runs (`a\|b\\c`, `"a\|b"`); `a_pipe_or_backslash_stays_in_one_cell`, `doctor_markdown_keeps_a_pipe_in_one_cell` |
+| The three named tests pass, and `docs/skills.md`, `README.md` and the changelog describe the tables where they describe the output | met — the tests pass; round 1's F1-F3 are fixed, and what is left is wording (F6-F8 below) | `bash tests/run.sh` exit 0; `README.md:214-228` is now a table; `README.md:572`, `docs/skills.md`, `changelog.d/243.md` |
+
+**Documentation check.** The README's "Run /codeo:doctor" block is a table (blank line before it, header and separator, no code fence) with the same eleven checks as the old block; `README.md:314`, `README.md:300` and `docs/home-checkout.md:9` speak of rows and the four marked facts. Left: F6-F8.
+
+**Independent review** (`QC review:` on opus, given the criteria and the diff only): no Critical or Important issue; it ran the scripts itself and its checks agree with the above. Its verdict was "With fixes", for four minor wording items, three of which are F6-F8.
+
+**Findings**
+
+- F1, F2, F3 (blocking in round 1) — fixed by `5409c02`. F4 and F5 stand as recorded in round 1 (F4 now covers `.sbx/README.md`, `docs/home-checkout.md` and `tests/devcontainer.test.sh`; still not blocking, since `plan.md` has no `### Round 2`).
+- **F6 — non-blocking, `/codeo:implement`'s.** `README.md:504` says *Checks from /codeo:doctor* "covers the lines `/codeo:doctor` prints"; the skill shows rows. Wording: "the checks `/codeo:doctor` reports".
+- **F7 — non-blocking, `/codeo:implement`'s.** `README.md:576-636`, the *Checks from /codeo:doctor* examples, are fenced `fail <check>: …` lines, which is `doctor.sh`'s plain output; `README.md:572` says so in the section intro, so only the shape differs from the ❌ row an engineer saw.
+- **F8 — non-blocking, `/codeo:implement`'s.** `docs/container-templates.md:47` ("runs the same check in its `containers` line") and `.devcontainer/README.md:256` (the meta output "names" the LAN IP, Wi-Fi, OS version and engine, now by the ⚠️ column) have wording that predates the table; both still true in substance.
+
+Not blocking, so no further round: three polish items on their own never send a change back, and each is a one-line wording edit the engineer can make at review, or `/codeo:triage` can collect from this dossier.
+
+**Lease.** No shared environment is configured. The `skill:doctor` and `skill:meta` leases are released by `/codeo:close`, which releases everything this issue holds.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-11-30 — qc round 1: build ok, suite ok, 9 of 10 criteria met, 2 blocking and 3 non-blocking findings, back to implement · cost: 6m · opus-5-5 325k in + 3.6M cached / 15k out · sonnet-5-5 243k in + 26k cached / 567 out
+- 2026-11-30 — qc round 2: build ok, suite ok, 10 of 10 criteria met, F1-F3 fixed, 3 non-blocking wording findings, clear · cost: 4m · opus-5-5 382k in + 2.2M cached / 12k out
