@@ -45,6 +45,7 @@ Omissions that are true statements the README leaves out (none is a falsehood; `
 *Recommendation:* the second. It fixes the false sentence and covers the one omission that is about `/codeo:doctor`'s output, which is what the criterion names; O2-O4 are covered on another page and are not what a README reader needs to start. Whichever you pick, `README.md` is the only page edited.
 
 **Answer:**
+Go with the recommendation: M1 plus O1, in `README.md` only (engineer, in the conversation, 2026-11-30: "Go with your picks"; recorded here by the skill).
 
 ## Notes
 
@@ -56,6 +57,15 @@ Decisions made without a question (corrections welcome):
 - The lock's host is `container`, so the merge, the tag push and the rebuild are tasks marked `Runs on: the engineer's host`, each a single neutral command; no shell question is needed.
 - The pin PR is this branch's PR, opened by `/codeo:close` after the tag exists; the pin moves `.codeo/config.json`'s `plugin.ref` only (`.claude/settings.json` carries no pinned ref in this repository).
 - No shared environment, no invariants document, no `wiki` module; the footprint touches no `skills/**` file and no `tests/*-skill.test.sh`, so it names no `exclusive` resource and takes no lease.
+
+### Footprint
+
+```
+files:      .claude-plugin/plugin.json, .devcontainer/codeo, .devcontainer/codeo.1, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, install.sh, README.md, docs/updating.md, CHANGELOG.md, changelog.d/**, tests/install.test.sh, .codeo/config.json, docs/plans/2026-11-30-release-v1-0-14.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
