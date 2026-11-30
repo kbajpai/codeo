@@ -187,7 +187,7 @@ name_proof() {
 }
 
 # The `<N>\tleftover\t<command>` line for issue $1, or nothing. Reads the refs the fetch pruned, never ls-remote (a failed
-# ls-remote prints nothing and would read as "none"). Only names that are exactly codeo-live/<N>/<letters, digits, . _ ->
+# ls-remote prints nothing and would read as "none"). Only names that are exactly codeo-live/<N>/<letters, digits, . _ -> or codeo-claim/<N>
 # go in (the five proofs that the issue is finished passed, so its branches are deletable whatever the container name): anyone with push access can name a branch with shell metacharacters, and the engineer runs what is printed.
 leftover_proof() {
     local n=$1 name names=()

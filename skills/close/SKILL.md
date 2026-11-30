@@ -590,7 +590,8 @@ is the container the message names.
     goes, as with `clear`. `--release` deletes the issue's `codeo-claim/<N>` branch on origin and
     prints `released` or `has no claim`; in a hosted web session it deletes nothing and prints
     `claim: a hosted session cannot delete branches — delete codeo-claim/<N> on origin by hand`.
-    A failed `--release` (exit 1) keeps the lock like a failed sweep: say what failed. When a release, a branch deletion or a
+    A failed `--release` (exit 1) prints one `claim:` line and the lock still goes, as with `clear` and
+    `sweep`: say what failed; step 17 names the claim branch as a leftover. When a release, a branch deletion or a
     push failed above, keep it: say what failed, and that running `/codeo:close` again in this
     checkout finishes the close.
 
@@ -629,11 +630,11 @@ is the container the message names.
     machine label is saved in `<git dir>/codeo-live-machine` (`git rev-parse --git-path codeo-live-machine`;
     `CODEO_MACHINE` wins when set), and the command is `git push origin --delete codeo-live/<issue>/<machine>`.
     `/codeo:cleanup` prints it with the branch's exact name once the issue is finished.
-    When step 16's `--release` printed its `a hosted session cannot delete branches` line, `codeo-claim/<N>` stays on `origin`
+    When step 16's `--release` printed its `a hosted session cannot delete branches` line, or exited 1, `codeo-claim/<N>` stays on `origin`
     too: print `git push origin --delete codeo-claim/<N>` with the issue number filled in, that exact
     name and no other, run outside the hosted session, and say a claim branch is still on `origin`
     until it is.
-    When the read printed a branch, never describe such a close as leaving nothing behind.
+    When the read printed a branch, or a claim branch stays on `origin`, never describe such a close as leaving nothing behind.
 
     On the finished exit only: everything the workflow committed is merged or on origin; anything
     left uncommitted or unpushed in the checkout is not, which is why the host workflow's clean-up
@@ -779,9 +780,9 @@ deleting an unmerged branch deletes the only copy of its dossier, `close.md` and
 included — with the same `git ls-remote` check, never the base branch, and never a force-push.
 Work that never merged is kept unless someone says otherwise. Then the lock is deleted last,
 as a stash does, as step 16 does, with the signal cleared and its web branches swept, and the claim released
-(`bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> .`, in the one command step 16 gives), so the issue can be started afresh; a deletion that failed keeps it (a release that failed too), as
+(`bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> .`, in the one command step 16 gives), so the issue can be started afresh; a deletion that failed keeps it, as
 close-10 does on the merge path, and running
-`/codeo:close` again finishes the abandon.
+`/codeo:close` again finishes the abandon. The claim release is handled as step 16's is: a failed one prints its line and the lock still goes.
 
 Once the lock is gone, say what is left of the checkout as step 17 does, by the lock's host, read
 before the lock goes. With the branch kept, the checkout holds nothing the branch lacks. Fetch the project's `close/host-workflow` as step 17 does, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow` and its exits handled the same way, and relay the part that is for this exit. When the
