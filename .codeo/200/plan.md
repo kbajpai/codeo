@@ -9,9 +9,8 @@
 
 ## Where this stands
 
-Round 1. Q1-Q8 are answered and the plan is approved and written (docs/plans/2026-11-30-version-skew-200.md, unstaged).
-Waiting for the skill:doctor lease, held by #243 since 2026-11-29T23:35:34Z (purpose meta-doctor-tables). No outcome is written until it is taken;
-run /codeo:plan again once #243 has released it.
+Round 1. Q1-Q8 answered; the plan is written (docs/plans/2026-11-30-version-skew-200.md, unstaged) and the skill:doctor lease is held.
+Done at this step; next is /codeo:implement.
 
 ## Questions
 
@@ -180,6 +179,27 @@ only list of config keys.
 - A truly older codeo (1.0.13 and before) cannot be made to print anything; the criterion holds
   from the release that ships this onwards.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-11-30-version-skew-200.md` (unstaged, for the engineer to review and commit) |
+| Shape | A plan under `docs/plans/`, eight tasks; no standing reference doc |
+| Lease | `skill:doctor` taken on 2026-11-30 after #243 merged (`468d32b`) |
+
+**Decisions.**
+- A stamp is a version a codeo wrote into a file. `usage.sh`, which every skill already runs for its `## Log` line, opens its output with `codeo <version>`, so every Log line records its writer; `lock.sh take` writes a `codeo:` line into the lock. `lib/version.sh` holds the version, the comparison and the reader.
+- Q1: `lock.sh verify` refuses a newer or unreadable stamp with one `codeo:` line, exit 1, and `--override` does not lift it. Q2: `inflight.sh` and `overlap.sh` warn once per newer workflow, never fatal.
+- Q3: `doctor`'s `plugin-pin` compares the running plugin's `plugin.json` version with `plugin.ref`; a non-tag ref is `ok … cannot verify`, no `plugin` key is `ok … not pinned`. Q4: `config-keys` checks every documented level against `lib/config-keys.tsv`, `board.statuses` and `labelTypes` free.
+- Q5: the malformed-row requirement is already met (`codeo-track.sh`, `dossier-check.sh`); the date skips in `inflight.sh`, `live.sh` and `intake.sh` are left alone. Q6: `install.sh` and the host `codeo` do not change.
+- Q7, Q8: `skill:doctor` locked behind #243; Tasks 6-8 were written against its merged output (`doctor.sh --markdown`, the table) and Task 5's `README.md` edit ran beside it.
+
+**Rejected.** A `Codeo` row in every dossier header (eight skill edits and a stamp that goes stale); warn-only on skew; top-level-only key check; a pin-aware `install.sh`; making the three silent date skips loud.
+
+**Documentation the plan changes.** `docs/dossier.md` (the Log line), `docs/handoff.md` (the lock, the fifth check), `docs/updating.md` (*Version skew*), `docs/skills.md` (doctor's checks), `README.md` (troubleshooting, doctor checks and samples), `skills/doctor/SKILL.md` (description), `changelog.d/200.md`.
+
+**Intake questions resolved.** None: init's *Open at intake* was empty. No issue filed; no optional skill unavailable.
+
 ### Footprint
 
 ```
@@ -189,9 +209,6 @@ exclusive: skill:doctor
 sequenced: locked — skill:doctor behind #243 (Q7); after #243 — Tasks 6-8 edit the doctor files it reshapes (Q8); beside #243 — Task 5 edits README.md in another section (Q8)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
@@ -200,3 +217,4 @@ _Pending — written at the hand-off._
 - 2026-11-30 — plan approved and written; footprint committed; overlap with #243 raised as Q8 · cost: 8m · fable-5-2 83k in + 827k cached / 12k out · sonnet-5-5 123k in + 2M cached / 24k out
 - 2026-11-30 — Q8 answered; footprint recommitted; skill:doctor lease refused (held by #243), wait recorded · cost: 9m · fable-5-2 83k in + 827k cached / 12k out · sonnet-5-5 127k in + 2.4M cached / 26k out
 - 2026-11-30 — re-invoked: skill:doctor still leased to #243, still waiting · cost: 0m · fable-5-2 144k in + 195k cached / 956 out
+- 2026-11-30 — planned: docs/plans/2026-11-30-version-skew-200.md · cost: 11m · fable-5-2 145k in + 364k cached / 1k out · sonnet-5-5 21k in + 832k cached / 2k out
