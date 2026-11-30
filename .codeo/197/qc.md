@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 graded `1a9ede3` and sent the change back to `/codeo:implement`: round 1's three blocking findings are fixed and the build and whole suite pass, but a tracker row can still be lost silently when two adds really are simultaneous (acceptance criterion 6), and its docs promise a recovery nobody is told to do.
+Round 3 graded `6751c7e` and cleared the change for `/codeo:close`: the build and the whole suite pass, every acceptance criterion is met (the tracker row guarantee as far as the comment API allows), round 2's blocking finding is fixed and no blocking finding remains; the non-blocking findings (a hosted-session README sentence, the plan's F7, F9 and F12, and polish) are recorded.
 
 ## Questions
 
@@ -130,7 +130,64 @@ No issue was filed by this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-11-30
+
+Graded base: 6a00a37ae60bb4cbec254a78010881364d1ad504
+
+Graded `6751c7e` (round 3 of implement, answering round 2). Round 2's findings are recapped, not raised again:
+
+- F11 (blocking in round 2) — fixed by `0338978`: the tracker reads the comment again after every write, ordinary and duplicate-merge, checks the writer's own effect is present and writes again within the same 5 attempts (exit 3 `kept changing`); a failing post-write read is exit 3. A row erased by a write that lands after a writer's last check cannot be ruled out (GitHub's comment API has no compare-and-swap) and the docs say so.
+- F12 — the implement-side tidy (delete an unrecognised just-created comment) is in `0338978`; the login-matching rule stays `/codeo:plan`'s (plan decision Q4).
+- F13, F14, F15, F17, F18, F19 (non-blocking in round 2) — fixed by `2f43a81`. F16 stays accepted.
+- F7 and F9 (`/codeo:plan`'s, non-blocking, rounds 1 and 2) stand: `skills/plan` step 8's `inflight.sh --except <N>` states no stop of its own, and seven files sit outside the plan's footprint (listed below).
+
+**Commands and output**
+
+- `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0). `overlap.sh 197`: nothing printed (exit 0).
+- `scope.sh origin/main HEAD`: `suite.shell=true` (exit 0).
+- Build, suite `shell`: `true` → exit 0.
+- Test, suite `shell`: `bash tests/run.sh` → `all cases passed` (about 70 s, exit 0).
+- `overlap.sh --outside 197` printed seven paths outside the footprint: `skills/cleanup/SKILL.md`, `tests/cleanup-skill.test.sh`, `tests/close-removal.test.sh`, `tests/cmd-mode.test.sh`, `tests/codeo-command.test.sh`, `tests/readme.test.sh`, `tests/sandbox.test.sh` (exit 0). `plan.md` has no `### Round 2`, so this is not blocking by rule (F9).
+- No invariants file, no overlay rules, no shared environment: step 9 does not apply.
+- The independent review ran on opus (`QC review:`) with the criteria and the diff range only; it also ran the `claim`, `board`, `track`, `overlap` and `inflight` tests (all pass).
+
+**Acceptance criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| Retitling an issue between two `init`s leaves the second refused | `claim.test.sh` `retitle_second_refused`; `scripts/claim.sh` one atomic create-only push of the branch and `codeo-claim/<N>`; `init`'s claim check before deriving a name | met |
+| Two concurrent `init`s of one issue: exactly one succeeds | `concurrent_one_wins` (5 real parallel rounds), `server_race_names_the_winner` | met |
+| `--resume` still works on the claimed branch | `resume_with_matching_claim`, `resume_creates_missing_claim`, `resume_race_still_one_winner` | met |
+| Tests cover each case (claim) | the cases above | met |
+| With the remote unreachable, overlap and start refuse with one line | `inflight.test.sh` `fetch_fails_is_exit_1_and_one_stderr_line_in_every_dossier_mode`, `overlap.test.sh` `inflight_unreadable`; `init` stop pinned in `init-skill.test.sh` (skill text, tested as text) | met |
+| Two simultaneous tracker adds both survive | `track.test.sh` `simultaneous_adds`, `simultaneous_mark_and_add`, `row_erased_after_write_is_rewritten`, `merge_patch_is_verified`, `verify_exhausted_exit_3`; the residual window (an erasure after the last check) is documented in `docs/home-checkout.md` and `.devcontainer/README.md` | met — as far as the comment API allows; the residual is documented |
+| A foreign comment containing the marker is not treated as the tracker | `foreign_marker_ignored`, `marker_not_at_start_ignored`, `oldest_wins` | met |
+| Tests cover each case (tracker) | the cases above | met |
+| A move whose `--from` no longer matches is refused with the current status shown | `board.test.sh` `from_mismatch`, `from_list_and_keys`, `from_none_unset` (`scripts/board.sh:191-209`) | met |
+| Triage does not move a card that has since been started | `skills/triage/SKILL.md` shared re-check (`inflight.sh --tsv`, assignee) with the Resume exemption and `--from "<status>"`; script side `from_mismatch` | met — as skill text, tested as text by `triage-skill.test.sh` |
+| Tests cover each case (board and triage) | board cases above; the triage pins are wording checks | met |
+
+**Documentation check**
+
+- `docs/handoff.md`, `docs/skills.md`, `README.md`, the tracker pages and `changelog.d/197.md` describe the claim and its lifecycle, `--release`, the board's `--from`, the Resume exemption, the unreadable-origin stops and the tracker's write-then-verify loop as the code does, except F20. No page names the issue number or uses "now"/"no longer" about the change.
+
+**Findings**
+
+- **F20 — non-blocking — `/codeo:implement`'s.** `README.md:578` says that after a hosted-session confirmation, "If the card is not Ready after all, the move to In progress is refused with `board: skipped` and nothing is overwritten." In a hosted session `board.sh set` exits 1 at its `CLAUDE_CODE_REMOTE` check (`scripts/board.sh:176-181`) before the `--from` check runs, so `board: skipped` cannot appear there; the engineer is told to move the card by hand. Nothing is overwritten either way, so no harm follows, but the sentence promises a guard a hosted session does not have. Fix: say that in a hosted session the move is not made and the card is checked and moved by hand.
+- **F7 (carried, non-blocking) — `/codeo:plan`'s.** `skills/plan/SKILL.md:264` (`inflight.sh --except <N>`) states no stop on exit 1; the later `overlap.sh` run stops, so the effect is defence in depth. Out of the plan's footprint.
+- **F9 (carried, non-blocking) — `/codeo:plan`'s.** The seven files above; a later plan round must list them or `qc-verdict` fails the archiving pull request.
+- **F12 (carried, non-blocking) — `/codeo:plan`'s.** The tracker recognises its comment only by author association (decision Q4-a); a login whose association is not OWNER, MEMBER or COLLABORATOR fails loudly (exit 3, the created comment deleted) instead of piling up duplicates.
+- **F21–F27 — non-blocking — `/codeo:implement`'s, polish.** (F21) `scripts/claim.sh:497-499`: on a flaky fetch of a refused fresh claim whose branch is absent the script dies with "<branch> already exists on origin, and fetching it … failed" — wrong text, still exit 1. (F22) `scripts/claim.sh:394-399`: a claim deleted between the listing and the leased delete prints "changed since it was read; left in place" though nothing is left; exit code correct. (F23) `skills/init/SKILL.md` steps 6.5 and 9: the assignee re-read does not exempt the acting engineer's own login, so a self-assignment made in the GitHub UI mid-run stops `init`. (F24) `skills/init/SKILL.md` claim check: a claim naming a branch that no longer exists on origin gets "resume it there"; only the "delete both" remedy applies. (F25) `scripts/board.sh:197`: the `--from` list splits on bare commas, so spaces after commas or a comma inside an option name do not match; the skills always pass `"$A,$B"`. (F26) `skills/close/SKILL.md` step 16: the older sentence "When a release … failed above, keep it" sits beside the claim-release sentence and "release" can be read as the claim's. (F27) `changelog.d/197.md`: the `Safe to bump mid-workflow: no` reason names a workflow with no claim ref; the other direction — a workflow claimed by this version and closed by an older `close` never releases `codeo-claim/<N>` — also holds.
+- **F16 accepted** as documented behaviour (a resume leaves the claim naming the original claimant; "since" is the branch tip's date).
+
+Recommendations from the review, not findings: try one `init` in a real hosted web session before release to confirm the proxy accepts the atomic two-ref push (it cannot be tried here; `init` fails closed with git's message if refused); consider having `doctor` or `cleanup` flag a `codeo-claim/<N>` whose branch is gone and whose issue is closed.
+
+No issue was filed by this pass.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-11-30 — Round 1: build and suite pass; 3 blocking findings (F1-F3), 6 non-blocking · cost: codeo 1.0.14 · 6m · opus-5-5 604k in + 6.2M cached / 29k out · sonnet-5-5 33k in + 1.4M cached / 2k out
 - 2026-11-30 — Round 2: build and suite pass; round 1's F1-F3 fixed; 1 blocking finding (F11), 8 non-blocking · cost: codeo 1.0.14 · 5m · opus-5-5 708k in + 5.8M cached / 29k out · sonnet-5-5 24k in + 1.7M cached / 485 out
+- 2026-11-30 — Round 3: build and suite pass; round 2's F11 fixed; no blocking finding, clear · cost: codeo 1.0.14 · 9m · opus-5-5 780k in + 6.3M cached / 34k out · sonnet-5-5 35k in + 5.2M cached / 7k out
