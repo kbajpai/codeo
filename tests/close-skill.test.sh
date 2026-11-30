@@ -427,13 +427,19 @@ section_order "a stash deletes the lock last" "$stash_section" 'lease release-al
 step_contains "step 16 clears the live signal and releases the claim with the lock" 16 'live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> . <branch>; rm -f .codeo/active'
 step_contains "step 16 passes the lock's branch and leaves another branch's claim in place" 16 'a claim naming another branch is left in place and the close goes on'
 step_contains "step 16 reads the lock's branch before the lock goes" 16 "the lock's \`branch:\` line, read before this step deletes it"
-step_contains "a failed release is reported and the lock still goes" 16 'failed `--release` (exit 1) prints one `claim:` line and the lock still goes'
+step_contains "a failed release is reported and the lock still goes" 16 'failed `--release` (exit 1) prints git'"'"'s message and the lock still goes'
+if [[ $(step 16) == *'prints one `claim:` line'* ]]; then fail "step 16 still says a failed release prints one claim: line"; fi
 step_contains "step 17 names the claim branch after a failed release" 17 'or exited 1'
 step_contains "step 17 names the claim branch delete" 17 'git push origin --delete codeo-claim/<N>'
 step_contains "step 17 keys it on the hosted-session line" 17 'a hosted session cannot delete branches'
-paragraph_contains_flat "a stash does not release the claim" "$stash_section" 'Then write beneath the round what the environment is left carrying' 'A stash does not release the claim'
+paragraph_contains_flat "a stash does not release the claim" "$stash_section" 'Then write beneath the round what the environment is left carrying' 'a stash does not release the claim'
+paragraph_contains_flat "a stash has its own command, without the release" "$stash_section" 'Then write beneath the round what the environment is left carrying' 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; rm -f .codeo/active'
+paragraph_contains_flat "the stash command says it does not run the release" "$stash_section" 'Then write beneath the round what the environment is left carrying' 'does not run `claim.sh --release`'
+stash_para=$(section "$stash_section" | awk 'BEGIN{RS=""} index($0,"Then write beneath the round what the environment is left carrying")' | tr '\n' ' ' | tr -s ' ')
+[[ -n $stash_para ]] || fail "no stash paragraph"
+[[ $stash_para != *'claim.sh" --release'* ]] || fail "the stash paragraph still runs claim.sh --release"
 paragraph_contains_flat "an abandon releases the claim" "$stash_section" 'Work that never merged is kept unless someone says otherwise' 'claim.sh" --release <N> . <branch>'
-paragraph_contains_flat "a stash clears the signal with the lock" "$stash_section" 'Then write beneath the round what the environment is left carrying' 'Delete `.codeo/active` last, as step 16 does, with the signal cleared and its web branches swept'
+paragraph_contains_flat "a stash clears the signal with the lock" "$stash_section" 'Then write beneath the round what the environment is left carrying' 'Delete `.codeo/active` last, with the signal cleared and its web branches swept, in one command'
 paragraph_contains_flat "an abandon clears the signal with the lock" "$stash_section" 'Work that never merged is kept unless someone says otherwise' 'the lock is deleted last, as a stash does, as step 16 does, with the signal cleared and its web branches swept'
 for id in close-11 close-12 close-13; do
     section_contains "$id sits in the stash section" "$stash_section" "<!-- rule: $id -->"

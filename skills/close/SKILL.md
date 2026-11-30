@@ -591,7 +591,7 @@ is the container the message names.
     goes, as with `clear`. `--release` deletes the issue's `codeo-claim/<N>` branch on origin and
     prints `released` or `has no claim`; a claim naming another branch is left in place and the close goes on; in a hosted web session it deletes nothing and prints
     `claim: a hosted session cannot delete branches — delete codeo-claim/<N> on origin by hand`.
-    A failed `--release` (exit 1) prints one `claim:` line and the lock still goes, as with `clear` and
+    A failed `--release` (exit 1) prints git's message and the lock still goes, as with `clear` and
     `sweep`: say what failed; step 17 names the claim branch as a leftover. When a release, a branch deletion or a
     push failed above, keep it: say what failed, and that running `/codeo:close` again in this
     checkout finishes the close.
@@ -737,9 +737,11 @@ Then write beneath the round what the environment is left carrying, when a `Depl
 was recorded, and append this invocation's `## Log` line — the date, the stash, what was released, the board
 result, then ` · cost: ` with what `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints —
 and commit `close.md`, staged by name, with the same subject, and push. Delete `.codeo/active`
-last, as step 16 does, with the signal cleared and its web branches swept; when the release or a push failed, keep it, say what failed, and that running
-`/codeo:close --stash` again in this checkout finishes the stash. A stash does not release the claim: the
-workflow is parked, not finished, and `codeo-claim/<N>` keeps naming the branch `/codeo:init` resumes it on. Once the lock is gone, everything
+last, with the signal cleared and its web branches swept, in one command:
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; rm -f .codeo/active`.
+That command does not run `claim.sh --release`, which step 16's does: a stash does not release the claim, since the
+workflow is parked, not finished, and `codeo-claim/<N>` keeps naming the branch `/codeo:init` resumes it on. When the release or a push failed, keep the lock, say what failed, and that running
+`/codeo:close --stash` again in this checkout finishes the stash. Once the lock is gone, everything
 is pushed, so this checkout holds nothing the branch lacks: say what is left of it as step 17
 does, by the lock's host, read before the lock goes. Fetch the project's `close/host-workflow` as step 17 does, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow` and its exits handled the same way, and relay the part that is for this exit. An open pull request stays open; say so. End
 with the closing block that matches how the stash ended.
@@ -783,7 +785,7 @@ Work that never merged is kept unless someone says otherwise. Then the lock is d
 as a stash does, as step 16 does, with the signal cleared and its web branches swept, and the claim released
 (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> . <branch>`, in the one command step 16 gives), so the issue can be started afresh; a deletion that failed keeps it, as
 close-10 does on the merge path, and running
-`/codeo:close` again finishes the abandon. The claim release is handled as step 16's is: a failed one prints its line and the lock still goes.
+`/codeo:close` again finishes the abandon. The claim release is handled as step 16's is: a failed one prints git's message and the lock still goes.
 
 Once the lock is gone, say what is left of the checkout as step 17 does, by the lock's host, read
 before the lock goes. With the branch kept, the checkout holds nothing the branch lacks. Fetch the project's `close/host-workflow` as step 17 does, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow` and its exits handled the same way, and relay the part that is for this exit. When the

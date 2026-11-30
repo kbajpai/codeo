@@ -60,8 +60,9 @@ step_contains "step 6 checks the claim ref only when no row exists" 6 'applies o
 step_contains "step 6 asks origin for the claim ref before deriving" 6 'git ls-remote --heads origin refs/heads/codeo-claim/<N>'
 step_contains "step 6 stops when origin does not answer" 6 'origin did not answer'
 step_contains "step 6 fetches a present claim ref" 6 "git fetch -q origin '+refs/heads/codeo-claim/<N>:refs/remotes/origin/codeo-claim/<N>'"
-step_contains "step 6 stops on a failed claim fetch" 6 'A failed `git fetch` stops: quote git'"'"'s message.'
-step_contains "step 6 goes on when --claimed finds no claim" 6 'exit 3, `has no claim`: a release landed between the listing and the fetch, so there is no claim: go on and derive'
+step_contains "step 6 goes on when the claim was released before the fetch" 6 'A fetch that fails with `couldn'"'"'t find remote ref` means the claim was released after the listing, so there is no claim: go on and derive'
+step_contains "step 6 stops on any other claim fetch failure" 6 'Any other failed fetch stops: quote git'"'"'s message.'
+step_contains "step 6 goes on when --claimed finds no claim" 6 'exit 3, `has no claim`: there is no claim: go on and derive'
 step_contains "step 6 reads the claim" 6 'scripts/claim.sh" --claimed <N> .'
 step_contains "step 6 stops on a claimed issue whatever the title is" 6 'whatever the title is now'
 step_contains "step 6 passes the login to a resume" 6 'claim.sh" --resume <N> <branch> <scratch> "$seen" <login>'

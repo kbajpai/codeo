@@ -854,7 +854,7 @@ assert_eq "no claim line" "claim: #99 has no claim" "$out"
 
 case_desc="claimed_reads_old_subject"
 old_sha=$(GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x@x GIT_COMMITTER_DATE="$(git -C "$k_wt" log -1 --format=%cI HEAD)" \
-    git -C "$kr" commit-tree -m $'codeo-claim #7\n\nIssue: 7\nBranch: feat/7-old\nClaimant: alice' "$(git -C "$kr" hash-object -w -t tree /dev/null)")
+    git -C "$kr" commit-tree -m $'codeo-claim #8\n\nIssue: 8\nBranch: feat/7-old\nClaimant: alice' "$(git -C "$kr" hash-object -w -t tree /dev/null)")
 git -C "$kr" update-ref refs/remotes/origin/codeo-claim/8 "$old_sha"
 run_claim --claimed 8 "$kr"
 assert_eq "exit" 0 "$status"
@@ -1103,6 +1103,55 @@ out=$(cd "$project" && PATH="$stub_bin:$PATH" STUB_MODE=fetch-fails bash "$claim
 assert_eq "exit" 1 "$status"
 assert_contains "git's message" "stubbed fetch failure" "$(cat "$scratch_root/err.f")"
 assert_eq "claim stays" "$claim_before" "$(git -C "$ro" rev-parse refs/heads/codeo-claim/47)"
+
+# --- --release compares the branch before the hosted exit; read_claim checks the Issue line (#197 QC round 2) ---
+case_desc="release_hosted_other_branch_left_in_place"
+ho=$(fresh_origin); hc=$(clone_of "$ho")
+mk_claim_ref "$ho" 51 feat/51-a alice
+claim_before=$(git -C "$ho" rev-parse refs/heads/codeo-claim/51)
+status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release 51 "$hc" feat/51-b 2>/dev/null) || status=$?
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: #51 is claimed on feat/51-a, not feat/51-b; left in place" "$out"
+assert_not_contains "no hosted line" "hosted session" "$out"
+assert_eq "claim stays" "$claim_before" "$(git -C "$ho" rev-parse refs/heads/codeo-claim/51)"
+
+case_desc="release_hosted_matching_branch_prints_command"
+status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release 51 "$hc" feat/51-a 2>/dev/null) || status=$?
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: a hosted session cannot delete branches — delete codeo-claim/51 on origin by hand" "$out"
+assert_eq "claim stays" "$claim_before" "$(git -C "$ho" rev-parse refs/heads/codeo-claim/51)"
+
+case_desc="release_hosted_unreadable_claim_left_in_place"
+git -C "$ho" update-ref refs/heads/codeo-claim/52 "$(GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x@x git -C "$ho" commit-tree -m hello "$(git -C "$ho" hash-object -w -t tree /dev/null)")"
+status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release 52 "$hc" feat/52 2>/dev/null) || status=$?
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: #52 is claimed on an unreadable claim, not feat/52; left in place" "$out"
+
+case_desc="release_hosted_without_branch_does_not_fetch"
+status=0
+out=$(cd "$project" && CLAUDE_CODE_REMOTE=true PATH="$stub_bin:$PATH" STUB_MODE=fetch-fails bash "$claim" --release 51 "$hc" 2>/dev/null) || status=$?
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: a hosted session cannot delete branches — delete codeo-claim/51 on origin by hand" "$out"
+
+case_desc="read_claim_requires_the_issue_line"
+io=$(fresh_origin); ic=$(clone_of "$io")
+mk_claim_ref "$io" 99 feat/99 alice
+git -C "$io" update-ref refs/heads/codeo-claim/7 "$(git -C "$io" rev-parse refs/heads/codeo-claim/99)"
+git -C "$ic" fetch -q origin 'refs/heads/codeo-claim/*:refs/remotes/origin/codeo-claim/*'
+run_claim --claimed 7 "$ic"
+assert_eq "claimed exit" 1 "$status"
+assert_contains "claimed message" "does not parse" "$err"
+run_claim --claimed 99 "$ic"
+assert_eq "own issue still parses" 0 "$status"
+i_wt=$(worktree_for "$ic" feat/7-x 7 "Engineer A" a@example.com)
+run_claim 7 feat/7-x "$i_wt" alice
+assert_eq "fresh exit" 2 "$status"
+assert_contains "fresh message" "message does not parse" "$err"
+claim_before=$(git -C "$io" rev-parse refs/heads/codeo-claim/7)
+run_claim --release 7 "$ic" feat/99
+assert_eq "release exit" 0 "$status"
+assert_eq "release line" "claim: #7 is claimed on an unreadable claim, not feat/99; left in place" "$out"
+assert_eq "claim stays" "$claim_before" "$(git -C "$io" rev-parse refs/heads/codeo-claim/7)"
 
 case_desc="n_must_be_numeric"
 no=$(fresh_origin); nl=$(clone_of "$no")

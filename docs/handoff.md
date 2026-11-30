@@ -200,8 +200,9 @@ it.
   tip it read, so of two resumes exactly one succeeds, a stash it resumes is spent, and
   `claim.sh --resume` creates the claim ref when the workflow's branch has none.
   GitHub cannot add an assignee atomically, so `/codeo:init` re-reads the assignees just before the
-  push, refusing an issue assigned to someone else or already started on a pushed branch unless the
-  engineer says otherwise in so many words, and adds the engineer to the assignees after it. The
+  push and stops only on an assignee login that was not in step 3's reading (someone took the
+  issue in the meantime); step 3 carries the engineer's override and the stop for an issue already
+  started on a pushed branch. It adds the engineer to the assignees after the push. The
   assignee is what the rest of the team sees on GitHub.
 
   The claim lives as long as the workflow. A stash keeps it, because the workflow is parked and
@@ -274,7 +275,8 @@ it.
   lease change is. Any such report is a view of what is pushed: a row that looks wrong is fixed by
   pushing, never by editing the report. When origin cannot be read, `inflight.sh` and
   `overlap.sh` print one line and exit 1 instead of reporting no workflow in flight, and
-  `/codeo:init` and `/codeo:plan` stop on it. The `codeo-claim/` branches are claims, not
+  `/codeo:init` stops on it, and `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and
+  `/codeo:close` stop through their `overlap.sh` runs. The `codeo-claim/` branches are claims, not
   workflows: a claim commit has an empty tree, so no scan for dossiers counts one.
 - **Who is working right now.** While a Claude session runs in a checkout holding `.codeo/active`,
   a hook publishes a signal — one parentless commit, force-pushed over itself — at most every 5

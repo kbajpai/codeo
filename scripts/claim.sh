@@ -33,7 +33,8 @@
 #         0  "claim: #N is claimed by <claimant> on <branch> since <date>" (<date> is the claim
 #            commit's committer date, %cs)
 #         3  "claim: #N has no claim"
-#         1  the ref cannot be read, or its message does not parse
+#         1  the ref cannot be read, or its message does not parse (a message whose "Issue:" line is
+#            not <issue> does not parse: the ref name and the commit must agree)
 #
 #   claim.sh --carries <issue> <branch> <repo>
 #       Reads origin/<branch> in <repo> (the caller fetches first) and says what the branch adds
@@ -118,11 +119,12 @@
 #       from <repo>) once the issue's work is finished. The delete is leased on the sha the
 #       ls-remote line showed (--force-with-lease=<ref>:<sha>), so a claim that changed since it
 #       was read is never deleted. With <branch>, the claim ref is fetched and read first, and a
-#       claim naming another branch (or one that does not parse) is left in place. With
-#       CLAUDE_CODE_REMOTE=true (a hosted web session cannot delete branches) it deletes nothing
-#       and prints the command to run by hand.
+#       claim naming another branch (or one that does not parse) is left in place — in a hosted
+#       session too, since fetching works there. With CLAUDE_CODE_REMOTE=true (a hosted web session
+#       cannot delete branches) it deletes nothing and prints the command to run by hand, once the
+#       claim is known to name <branch>; without <branch> it does so with no fetch.
 #         0  "claim: #N released"; "claim: #N has no claim" when origin has no claim ref; in a
-#            hosted session with a claim ref present, "claim: a hosted session cannot delete
+#            hosted session with a claim ref present (naming <branch>, when given), "claim: a hosted session cannot delete
 #            branches — delete codeo-claim/N on origin by hand"; with <branch>, "claim: #N is
 #            claimed on <other-branch>, not <branch>; left in place" (<other-branch> is "an
 #            unreadable claim" when the message does not parse); or, when the lease was lost,
@@ -248,13 +250,15 @@ claim_commit() {
 }
 
 # read_claim <repo> <ref>: sets claim_branch, claim_claimant and claim_date from the claim commit at
-# <ref>; returns 1 when the commit cannot be read or its message does not parse.
+# <ref>; returns 1 when the commit cannot be read, its message does not parse, or its "Issue:" line is not
+# $n (the issue the ref is for; every caller has it set).
 read_claim() {
     local msg
     msg=$(git -C "$1" log -1 --format=%B "$2" 2>/dev/null) || return 1
     claim_branch=$(sed -n 's/^Branch: //p' <<<"$msg" | head -n1)
     claim_claimant=$(sed -n 's/^Claimant: //p' <<<"$msg" | head -n1)
-    [[ $(head -n1 <<<"$msg") == "codeo-claim #"* && -n $claim_branch && -n $claim_claimant ]] || return 1
+    claim_issue=$(sed -n 's/^Issue: //p' <<<"$msg" | head -n1)
+    [[ $(head -n1 <<<"$msg") == "codeo-claim #"* && -n $claim_branch && -n $claim_claimant && $claim_issue == "$n" ]] || return 1
     claim_date=$(git -C "$1" log -1 --format=%cs "$2")
 }
 
@@ -368,11 +372,8 @@ if [[ $mode == release ]]; then
         echo "claim: #$n has no claim"
         exit 0
     fi
-    if [[ ${CLAUDE_CODE_REMOTE:-} == true ]]; then
-        echo "claim: a hosted session cannot delete branches — delete codeo-claim/$n on origin by hand"
-        exit 0
-    fi
-    read -r seen_sha _ <<<"$listed"
+    # With <branch>, the claim is fetched and read first (fetching works in a hosted session), so a claim
+    # naming another branch is left in place there too.
     if [[ -n $rbranch ]]; then
         tracking="refs/remotes/origin/codeo-claim/$n"
         git -C "$repo" fetch -q origin "+$claim_ref:$tracking" 2>"$errfile" || { cat "$errfile" >&2; exit 1; }
@@ -385,6 +386,11 @@ if [[ $mode == release ]]; then
             exit 0
         fi
     fi
+    if [[ ${CLAUDE_CODE_REMOTE:-} == true ]]; then
+        echo "claim: a hosted session cannot delete branches — delete codeo-claim/$n on origin by hand"
+        exit 0
+    fi
+    read -r seen_sha _ <<<"$listed"
     if ! git -C "$repo" push -q --no-verify --force-with-lease="$claim_ref:$seen_sha" origin --delete "$claim_ref" 2>"$errfile"; then
         # Git's own wording only (see the classifier below): a lost lease is not an error, anything else is.
         grep -v '^remote:' "$errfile" >"$errfile.git" || true
