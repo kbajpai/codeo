@@ -150,8 +150,12 @@ else
                 keys_within_one_edit "$leaf" "${k#"$parent"}" && near+=("$k")
             done
             if [[ $leaf == *$'\x01'* ]]; then
-                flat=${leaf//$'\x01'/.}
-                part="unknown key ${path//$'\x01'/.} (misspelt, or written for a newer codeo); \"$flat\" is a flat key, nest it as ${flat//./ → }"
+                flat=${leaf//$'\x01'/.} nested=${path//$'\x01'/.}
+                part="unknown key $nested (misspelt, or written for a newer codeo)"
+                # Name the nested form only when it is a key codeo reads.
+                for k in "${known[@]}"; do
+                    [[ $k == "$nested" ]] && { part+="; \"$flat\" is a flat key, nest it as ${nested//./ → }"; break; }
+                done
             else
                 part="unknown key ${path//$'\x01'/.} (misspelt, or written for a newer codeo)"
                 [[ ${#near[@]} -eq 1 ]] && part+="; did you mean ${near[0]}?"

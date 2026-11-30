@@ -446,6 +446,15 @@ doctor_config_keys_rejects_a_flat_dotted_key() {
     run
     line=$(keys_line)
     [[ $line == 'fail config-keys: unknown key models.subagent'*'flat key'* ]] || fail "models.subagent: $out"
+    jq '.environment = {"hooks.start": "x"}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(keys_line)
+    [[ $line == 'fail config-keys: unknown key environment.hooks.start'*'nest it as environment → hooks → start'* ]] || fail "environment hooks.start: $out"
+    [[ $line != *'hooks → start'*'hooks → start'* && $line != *'nest it as hooks'* ]] || fail "parent dropped: $line"
+    jq '. + {"foo.bar": "x"}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(keys_line)
+    [[ $line == 'fail config-keys: unknown key foo.bar'* && $line != *'nest it'* ]] || fail "foo.bar must get no hint: $out"
     jq '.plugin = {ref: "v1.0.0"} | .models = {subagent: "haiku"} | .labelTypes = {"a.b": "feat"} | .board.statuses = {"x.y": "z"}' <<<"$healthy" > .codeo/config.json
     run
     [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "nested/free map: $out"
