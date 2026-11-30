@@ -383,6 +383,17 @@ codeos_dockerfile_equals_the_template_outside_the_toolchain_section() {
         fail "codeo's Dockerfile differs from the template outside the toolchain section: $(cat "$work/dfdiff")"
 }
 
+codeos_toolchain_installs_python3_and_the_template_names_no_python() {
+    local t="$plugin_root/templates/containers"
+    grep -qE '^[[:space:]]+python3[[:space:]\\]*$' <(sed -n '/^# ---- Project toolchain/,/^# ---- End project toolchain/p' "$plugin_root/.devcontainer/Dockerfile" | grep -v '^[[:space:]]*#') ||
+        fail "codeo's toolchain section does not install python3"
+    [ -f "$t/.devcontainer/Dockerfile" ] || fail "the template Dockerfile moved: $t/.devcontainer/Dockerfile"
+    [ -d "$t/.sbx" ] || fail "the template .sbx directory moved: $t/.sbx"
+    if grep -rqi python "$t/.devcontainer/Dockerfile" "$t/.sbx"; then
+        fail "the shipped template names Python"
+    fi
+}
+
 codeos_devcontainer_json_equals_the_template_but_the_extensions() {
     local t="$plugin_root/templates/containers/.devcontainer/devcontainer.json" o="$plugin_root/.devcontainer/devcontainer.json"
     local tj oj
@@ -510,7 +521,7 @@ containers_render_needs_no_perl() {
     grep -q 'acme-gh' "$d/.devcontainer/devcontainer.json" || fail "not rendered"
 }
 
-for c in codeos_dockerfile_equals_the_template_outside_the_toolchain_section codeos_devcontainer_json_equals_the_template_but_the_extensions overlays_are_written_with_the_projects_names codeos_own_overlays_equal_the_render a_seed_overlay_is_never_overwritten doctor_passes_overlays_in_the_rendered_project \
+for c in codeos_dockerfile_equals_the_template_outside_the_toolchain_section codeos_toolchain_installs_python3_and_the_template_names_no_python codeos_devcontainer_json_equals_the_template_but_the_extensions overlays_are_written_with_the_projects_names codeos_own_overlays_equal_the_render a_seed_overlay_is_never_overwritten doctor_passes_overlays_in_the_rendered_project \
     setup_writes_codename_and_containers_in_one_go doctor_reports_a_drifted_container_script codeos_own_files_match_their_templates another_project_gets_its_own_names \
     no_shipped_file_names_codeo_where_the_project_belongs the_toolchain_section_is_the_one_place_to_extend \
     a_second_run_skips_and_never_overwrites_seeds check_reports_a_drifted_script \
