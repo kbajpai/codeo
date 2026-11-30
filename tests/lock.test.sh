@@ -176,6 +176,10 @@ assert_contains "issue" "issue:   38" "$active"
 assert_contains "host" "host:    container" "$active"
 assert_not_contains "no session line" "session:" "$active"
 assert_contains "user" "user:    alice" "$active"
+plugin_version=$(jq -r .version "$plugin_root/.claude-plugin/plugin.json")
+assert_contains "codeo line" "codeo: $plugin_version" "$active"
+assert_eq "codeo line sits between host and user" "host codeo user" \
+    "$(grep -oE '^(host|codeo|user):' <<< "$active" | tr -d ':' | tr '\n' ' ' | sed 's/ $//')"
 
 # --- container, sandbox lock ---------------------------------------------------------------------
 case_desc="container, sandbox lock"

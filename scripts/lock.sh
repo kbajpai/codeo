@@ -17,12 +17,17 @@
 #       Needs a login (lib/identity.sh codeo_whoami): without one, or when the issue's owner or
 #       assignees are someone else, it takes no lock and prints a TODO line. A hosted web session's
 #       unverified login ($CODEO_GITHUB_LOGIN) is compared exactly like a verified one. The lock
-#       records the login on a `user:` line after `host:`.
+#       records the codeo version that took it on a `codeo: <version>` line after `host:`, and the login
+#       on a `user:` line after that.
 #
 #   lock.sh verify [--override "<words>"]
 #       Exit 0 and "lock: verified #<N> as <login>" when the acting login (verified, or a web
 #       session's unverified one, which passes with a note) owns the locked issue;
-#       exit 1 and one "codeo:" line on stderr otherwise. --override passes one ownership refusal
+#       exit 1 and one "codeo:" line on stderr otherwise. Once ownership passes it also refuses, with
+#       one "codeo: #<N> was last written by codeo <X>, this is codeo <Y>; update this codeo ..." line,
+#       when the newest version stamp (the lock's `codeo:` line, the `cost: codeo <v>` of every Log
+#       line in <state>/<N>/*.md) is newer than this codeo or not X.Y.Z; no stamp, or an equal or
+#       older one, passes. --override passes one ownership refusal (never a version refusal)
 #       and records an `override:` line under ## Notes of the local init.md.
 #
 #   lock.sh owner [<N>]
@@ -31,6 +36,7 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/identity.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
 # The dossier globs and git pathspecs below are relative to the repo root, not the caller's cwd.
 [[ -z $CODEO_PROJECT_ROOT ]] || cd "$CODEO_PROJECT_ROOT"
 
@@ -212,7 +218,7 @@ record_override() {
 }
 
 verify() {
-    local override= have_override= row login type n branch locked_user rc=0 file line
+    local skew override= have_override= row login type n branch locked_user rc=0 file line
     while (($#)); do
         case $1 in
             --override) have_override=1; override=${2:-}; shift; if (($# > 0)); then shift; fi ;;
@@ -248,9 +254,21 @@ verify() {
         fi
     fi
 
+    # A skew refusal is not an ownership refusal: it comes after the ownership checks pass and
+    # --override does not lift it.
+    if [[ -z $refusal ]] && skew=$(version_skew "$n"); then
+        echo "$skew" >&2
+        return 1
+    fi
+
     if [[ -n $refusal ]]; then
         if [[ -z $have_override ]]; then
             echo "$refusal" >&2
+            return 1
+        fi
+        # An override lifts the ownership refusal only; a version refusal still stops here.
+        if skew=$(version_skew "$n"); then
+            echo "$skew" >&2
             return 1
         fi
         file=$(local_init "$n")
@@ -268,6 +286,33 @@ verify() {
         return 0
     fi
     say "verified #$n as $login${note:+ ($note)}"
+}
+
+# Succeeds, printing the one refusal line, when the newest codeo stamp on #<N> (the lock's `codeo:`
+# line and every Log stamp in <state>/<N>/*.md) is newer than this codeo or cannot be read; fails,
+# printing nothing, when there is no stamp, none is newer, or this codeo's own version is unreadable.
+version_skew() {
+    local n=$1 mine stamp newest= cmp unreadable=
+    mine=$(codeo_version) || return 1
+    while IFS= read -r stamp; do
+        [[ -n $stamp ]] || continue
+        cmp=$(codeo_version_cmp "$stamp" "$mine")
+        if [[ $cmp == '?' ]]; then
+            unreadable=${unreadable:-$stamp}
+        elif [[ -z $newest || $(codeo_version_cmp "$stamp" "$newest") == 1 ]]; then
+            newest=$stamp
+        fi
+    done < <({
+        cat "$CODEO_STATE_DIR/active" 2>/dev/null
+        cat "$CODEO_STATE_DIR/$n"/*.md 2>/dev/null
+    } | codeo_stamps_of)
+    if [[ -n $unreadable ]]; then
+        echo "codeo: #$n has a codeo version stamp this codeo cannot read ($unreadable); update this codeo (docs/updating.md)"
+    elif [[ -n $newest && $(codeo_version_cmp "$newest" "$mine") == 1 ]]; then
+        echo "codeo: #$n was last written by codeo $newest, this is codeo $mine; update this codeo to $newest or newer (docs/updating.md)"
+    else
+        return 1
+    fi
 }
 
 owner() {
@@ -396,8 +441,11 @@ take() {
         else
             n=$(basename "$(dirname "${found[0]}")")
             {
-                printf 'issue:   %s\nbranch:  %s\nstarted: %s\nhost:    %s\nuser:    %s\n' \
-                    "$n" "$branch" "$(date -u +%Y-%m-%d)" "$host" "$login"
+                printf 'issue:   %s\nbranch:  %s\nstarted: %s\nhost:    %s\n' \
+                    "$n" "$branch" "$(date -u +%Y-%m-%d)" "$host"
+                # The codeo that took the lock; left out when its own version is unreadable.
+                if v=$(codeo_version); then printf 'codeo: %s\n' "$v"; fi
+                printf 'user:    %s\n' "$login"
                 if [[ $host == container && -n $sandbox_flag && $sandbox =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
                     # Told which sandbox this checkout runs in: record it, not a volume.
                     printf 'sandbox: %s\n' "$sandbox"

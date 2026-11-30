@@ -469,6 +469,85 @@ assert_eq "exit" 0 "$rc"
 assert_eq "no stray second line" 0 "$(grep -c '^second' "$repo/.codeo/38/init.md")"
 assert_contains "collapsed" 'override: bob over alice: "first second"' "$(cat "$repo/.codeo/38/init.md")"
 
+# --- version skew -------------------------------------------------------------------------------
+plugin_version=$(jq -r .version "$plugin_root/.claude-plugin/plugin.json")
+# A lock stamped with <version> (the codeo: line goes after host:, before user:).
+write_stamped_lock() {
+    printf 'issue:   38\nbranch:  feat/x\nstarted: 2026-11-27\nhost:    local\ncodeo: %s\nuser:    alice\n' "$1" > "$repo/.codeo/active"
+}
+# A dossier file whose Log carries one line stamped <version>.
+write_log_stamp() {
+    printf '# Plan\n\n## Log\n\n- 2026-11-27 — did X · cost: codeo %s · 3m · model m\n' "$1" > "$repo/.codeo/38/plan.md"
+}
+
+case_desc="skew: lock stamped newer"
+setup alice; write_stamped_lock 99.0.0
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "issue" "#38" "$err"
+assert_contains "stamp" "codeo 99.0.0" "$err"
+assert_contains "this" "this is codeo $plugin_version" "$err"
+assert_contains "docs" "docs/updating.md" "$err"
+assert_not_contains "no verified line" "verified" "$out"
+
+case_desc="skew: dossier Log stamped newer, lock unstamped"
+setup alice; write_lock alice; write_log_stamp 99.0.0
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "stamp" "codeo 99.0.0" "$err"
+assert_contains "this" "this is codeo $plugin_version" "$err"
+
+case_desc="skew: equal and older stamps pass"
+setup alice; write_stamped_lock "$plugin_version"; write_log_stamp 0.0.1
+run_verify
+assert_eq "exit equal" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+setup alice; write_stamped_lock 0.0.1
+run_verify
+assert_eq "exit older" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+
+case_desc="skew: no stamp anywhere (legacy)"
+setup alice; write_lock alice
+run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+assert_contains "stdout" "verified #38 as alice" "$out"
+
+case_desc="skew: mangled stamp is unreadable"
+setup alice; write_lock alice; write_log_stamp 1.0
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "unreadable" "cannot read" "$err"
+assert_contains "stamp named" "(1.0)" "$err"
+
+case_desc="skew: --override does not lift it"
+setup alice; write_stamped_lock 99.0.0
+run_verify --override "I am sure"
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "skew line" "codeo 99.0.0" "$err"
+assert_eq "no override recorded" 0 "$(grep -c 'override:' "$repo/.codeo/38/init.md")"
+
+case_desc="skew: --override on an ownership refusal plus skew still exits 1"
+setup alice; write_stamped_lock 99.0.0
+GH_STUB_USER='{"login":"bob","type":"User"}' run_verify --override "I am sure"
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "skew line" "codeo 99.0.0" "$err"
+assert_eq "no override recorded" 0 "$(grep -c 'override:' "$repo/.codeo/38/init.md")"
+
+case_desc="skew: ownership refusal wins over skew"
+setup alice; write_stamped_lock 99.0.0
+GH_STUB_USER='{"login":"bob","type":"User"}' run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "ownership" "belongs to alice" "$err"
+assert_not_contains "no skew" "99.0.0" "$err"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
