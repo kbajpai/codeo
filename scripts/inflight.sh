@@ -343,7 +343,7 @@ while IFS= read -r ref; do
         fi
         found=1
         # A workflow written by a newer codeo may be read wrongly here: one line on stderr, never fatal.
-        for s in "${steps[@]}"; do git show "$sha:$dir/$s.md" 2>/dev/null || true; done | codeo_skew_warn "$n"
+        for s in "${steps[@]}"; do { git show "$sha:$dir/$s.md" 2>/dev/null || true; } | codeo_stamps_of; done | codeo_skew_warn "$n"
         if [[ -n $branches ]]; then
             rows+=$(printf '%s\t%s\t%s' "$n" "$branch" "$dir")$'\n'
             continue

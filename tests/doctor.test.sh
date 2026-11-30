@@ -494,6 +494,16 @@ doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version() {
     grep -qxF "ok plugin-pin: cannot verify, this plugin's version is unreadable" <<<"$out" || fail "unreadable version: $out"
 }
 
+doctor_plugin_pin_cannot_verify_a_development_plugin_version() {
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    local copy="$work/devversion"
+    mkdir -p "$copy/.claude-plugin"
+    cp -R "$plugin_root/scripts" "$plugin_root/lib" "$copy/"
+    jq '.version = "1.0.14-dev"' "$plugin_root/.claude-plugin/plugin.json" > "$copy/.claude-plugin/plugin.json"
+    out=$(bash "$copy/scripts/doctor.sh" 2>&1) || true
+    grep -qxF "ok plugin-pin: cannot verify, this plugin's version (1.0.14-dev) is not a release version" <<<"$out" || fail "development version: $out"
+}
+
 doctor_markdown_has_a_plugin_pin_row() {
     jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r}' <<<"$healthy" > .codeo/config.json
     run --markdown
@@ -663,7 +673,7 @@ for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_confi
     doctor_markdown_has_a_config_keys_row \
     doctor_plugin_pin_ok_when_the_pin_is_this_plugin doctor_plugin_pin_fails_on_an_older_or_newer_pin \
     doctor_plugin_pin_cannot_verify_a_ref_that_is_not_a_tag doctor_plugin_pin_ok_when_not_pinned \
-    doctor_plugin_pin_is_skipped_when_the_config_is_unusable doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version \
+    doctor_plugin_pin_is_skipped_when_the_config_is_unusable doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version doctor_plugin_pin_cannot_verify_a_development_plugin_version \
     doctor_markdown_has_a_plugin_pin_row \
     doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
     doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \

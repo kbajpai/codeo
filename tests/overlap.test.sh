@@ -514,6 +514,7 @@ skew_clone() {
     if [[ -n ${2:-} ]]; then
         printf '# qc\n\n## Log\n\n- 2026-11-10 — graded · cost: codeo %s · 3m\n' "$2" > "$origin/.codeo/9/qc.md"
     fi
+    if [[ -n ${SKEW_FENCE:-} ]]; then printf '# issue\n\n```\nan issue body copied with an unclosed fence\n' > "$origin/.codeo/9/issue.md"; fi
     git -C "$origin" add .codeo
     git -C "$origin" commit -q -m "stamp"
     git -C "$origin" checkout -q feat/a
@@ -564,6 +565,21 @@ case_desc="skew: an unreadable stamp is named"
 clone=$(skew_clone 1.0)
 rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
 assert_eq "stderr" "codeo: #9 was written by codeo 1.0, this is codeo $this_ver; its footprint may be read wrongly" "$(cat "$scratch_root/s.err")"
+
+case_desc="skew: a newer stamp after an unclosed fence in an earlier file still warns once"
+clone=$(SKEW_FENCE=1 skew_clone 99.0.0)
+rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
+assert_eq "exit" "$ref_rc" "$rc"
+assert_eq "stdout" "$(cat "$scratch_root/ref.out")" "$(cat "$scratch_root/s.out")"
+assert_eq "stderr" "$skew_line" "$(cat "$scratch_root/s.err")"
+
+case_desc="skew: a development version warns about nothing"
+clone=$(skew_clone 99.0.0)
+jq '.version = "1.0.14-dev"' "$plugin_src/.claude-plugin/plugin.json" > "$plugin/.claude-plugin/plugin.json"
+rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
+cp "$plugin_src/.claude-plugin/plugin.json" "$plugin/.claude-plugin/plugin.json"
+assert_eq "exit" "$ref_rc" "$rc"
+assert_eq "stderr" "" "$(cat "$scratch_root/s.err")"
 
 if ((failures)); then
     echo "$failures case(s) failed"

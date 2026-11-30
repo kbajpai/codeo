@@ -220,7 +220,7 @@ while IFS=$'\t' read -r m branch dir; do
     sha=$(git rev-parse "origin/$branch" 2>/dev/null) || continue
     theirplan=$(git show "$sha:$dir/plan.md" 2>/dev/null || true)
     # A workflow written by a newer codeo may be read wrongly here: one line on stderr, never fatal.
-    for step in issue init plan implement qc close; do git show "$sha:$dir/$step.md" 2>/dev/null || true; done | codeo_skew_warn "$m"
+    for step in issue init plan implement qc close; do { git show "$sha:$dir/$step.md" 2>/dev/null || true; } | codeo_stamps_of; done | codeo_skew_warn "$m"
     mapfile -t their_globs < <(footprint files <<<"$theirplan")
     mapfile -t their_excl < <(footprint exclusive <<<"$theirplan")
     their_wiki=()

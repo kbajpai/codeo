@@ -570,6 +570,21 @@ run_verify
 assert_eq "exit" 0 "$rc"
 assert_eq "stderr empty" "" "$err"
 
+case_desc="skew: an unclosed fence in issue.md does not hide a newer Log stamp in plan.md"
+setup alice; write_lock alice; write_log_stamp 99.0.0
+printf '# Issue\n\n```\nan issue body copied with an unclosed fence\n' > "$repo/.codeo/38/issue.md"
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "stamp" "codeo 99.0.0" "$err"
+
+case_desc="skew: codeo: lines in dossier text outside the Log are not stamps"
+setup alice; write_lock alice
+printf '# Issue\n\ncodeo: 2.x\ncodeo: 9.9.9\n\n## Notes\n\n- 2026-11-27 — x · cost: codeo 9.9.9 · 3m\n' > "$repo/.codeo/38/issue.md"
+run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+
 # The dossier /codeo:close archives lives under done/<N>/; its stamps count too.
 archive_dossier() { mkdir -p "$repo/.codeo/done"; mv "$repo/.codeo/38" "$repo/.codeo/done/38"; }
 

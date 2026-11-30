@@ -1126,7 +1126,7 @@ k_branch() { # k_branch <n> <stamp|""> [<second-file stamp>]
     fi
     [[ -z ${3:-} ]] || raw_dossier "$k_origin" "$1" qc 2026-11-10 "$(k_log "$3")"
 }
-for n in 41 42 43 44 45; do
+for n in 41 42 43 44 45 46; do
     printf '{"number":%s,"labels":[],"assignees":[]}' "$n" > "$stub_dir/GET_repos_o_n_issues_$n.json"
 done
 k_branch 41 99.0.0
@@ -1134,6 +1134,9 @@ k_branch 42 99.0.0 98.0.0
 k_branch 43 0.0.1
 k_branch 44 ""
 k_branch 45 1.0
+# An issue.md ending inside an unclosed fence sorts before the plan: it must not hide the plan's stamp.
+k_branch 46 99.0.0
+raw_dossier "$k_origin" 46 issue 2026-11-10 "$(printf '# issue\n\n```\nan issue body copied with an unclosed fence\n')"
 git -C "$k_origin" checkout -q main
 k_clone=$(clone_of "$k_origin")
 k_run() { # k_run <outfile> <errfile> args... — stdout and stderr kept apart; prints the exit code
@@ -1156,9 +1159,19 @@ for mode in "" --tsv --branches; do
     assert_eq "reference run is silent for readable stamps [$mode]" "" "$(grep 'written by codeo' "$scratch_root/k.referr" | grep -v '#45 ' || true)"
     want="codeo: #41 was written by codeo 99.0.0, this is codeo $this_ver; its footprint may be read wrongly
 codeo: #42 was written by codeo 99.0.0, this is codeo $this_ver; its footprint may be read wrongly
-codeo: #45 was written by codeo 1.0, this is codeo $this_ver; its footprint may be read wrongly"
+codeo: #45 was written by codeo 1.0, this is codeo $this_ver; its footprint may be read wrongly
+codeo: #46 was written by codeo 99.0.0, this is codeo $this_ver; its footprint may be read wrongly"
     assert_eq "stderr warnings [$mode]" "$want" "$(grep '^codeo: #' "$k_err" || true)"
 done
+
+case_desc="skew_a_development_version_warns_about_nothing"
+jq '.version = "1.0.14-dev"' "$plugin_src/.claude-plugin/plugin.json" > "$plugin/.claude-plugin/plugin.json"
+for mode in "" --tsv --branches; do
+    rc=$(k_run "$k_out" "$k_err" $mode)
+    assert_eq "exit [$mode]" 0 "$rc"
+    assert_eq "stderr [$mode]" "" "$(grep 'written by codeo' "$k_err" || true)"
+done
+cp "$plugin_src/.claude-plugin/plugin.json" "$plugin/.claude-plugin/plugin.json"
 
 case_desc="skew_live_prints_no_warning"
 rc=$(k_run "$k_out" "$k_err" --live)

@@ -73,6 +73,8 @@ else
         report ok plugin-pin "cannot verify, plugin.ref \"$pin_ref\" is not a vX.Y.Z tag"
     elif ! running=$(codeo_version); then
         report ok plugin-pin "cannot verify, this plugin's version is unreadable"
+    elif ! codeo_version_stampable; then
+        report ok plugin-pin "cannot verify, this plugin's version ($running) is not a release version"
     elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 0 ]]; then
         report ok plugin-pin "this plugin is $running, as plugin.ref pins"
     else

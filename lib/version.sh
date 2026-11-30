@@ -10,13 +10,21 @@
 #                            file or its version is unreadable.
 #   codeo_version_cmp A B    print -1, 0 or 1 as A is older than, equal to or newer than B; print ?
 #                            when either is not exactly X.Y.Z (digits only), so it cannot be compared.
-#   codeo_stamps_of          read stdin, print one stamp per line: the text after ` · cost: codeo `
-#                            in a Log line, after ` · ` (up to the next space), and the text after a `codeo: ` lock
-#                            line. A Log line without that field prints nothing. The stamp is the raw
-#                            text, so a mangled one such as `1.0` is printed for the caller to report.
-#                            Lines inside a fenced code block (opened and closed by a line that starts, after at
-#                            most three spaces, with three backticks or three tildes) are examples, not stamps, and are ignored. A fence
-#                            that is never closed swallows the rest of the input: it fails open.
+#   codeo_stamps_of          read the text of ONE dossier file on stdin, print one stamp per line: the
+#                            text after ` · cost: codeo ` (up to the next space) in each bullet under the
+#                            file's `## Log` heading, up to the next `## ` heading. A Log line without that
+#                            field prints nothing; text outside the Log section never counts. The stamp is
+#                            the raw text, so a mangled one such as `1.0` is printed for the caller to
+#                            report. Lines inside a fenced code block are examples, not stamps. A fence
+#                            opens on a line that, after at most three spaces, starts with three or more
+#                            backticks or tildes, and closes on a later line that is only that character,
+#                            at least as many times as the opener (after at most three spaces); an
+#                            unclosed fence hides the rest of that one file, since fence state is local to
+#                            each call.
+#   codeo_lock_stamp_of      read the text of the lock file on stdin, print the value of its first
+#                            `codeo: <v>` line (at column 0). Nothing else counts as a lock stamp.
+#   codeo_skew_warn M        read stamp lines on stdin, print one stderr line when the newest is newer than
+#                            this plugin or unreadable; silent when this plugin's version is not X.Y.Z.
 
 codeo_version() {
     local root v
@@ -46,26 +54,51 @@ codeo_version_cmp() {
     echo 0
 }
 
+# codeo_stamps_of   read the text of ONE dossier file on stdin, print the stamp of each bullet under its
+# `## Log` heading, one per line (see the header). Fence state is local to the call.
 codeo_stamps_of() {
-    tr -d '\r' | awk '/^ ? ? ?(```|~~~)/ { fenced = !fenced; next } !fenced' | sed -nE \
-        -e 's/^codeo: (v?[0-9][0-9A-Za-z._-]*) *$/\1/p' \
-        -e 's/^- .* · cost: codeo (v?[0-9][0-9A-Za-z._-]*)( ·.*)?$/\1/p'
+    tr -d '\r' | awk '
+        function lead(s) { match(s, /^ ? ? ?/); return substr(s, RLENGTH + 1) }
+        function run(s, ch,   n) { n = 0; while (substr(s, n + 1, 1) == ch) n++; return n }
+        {
+            r = lead($0)
+            ch = substr(r, 1, 1)
+            if (ch == "`" || ch == "~") {
+                n = run(r, ch)
+                if (fch == "" && n >= 3) { fch = ch; flen = n; next }
+                if (fch == ch && n >= flen && substr(r, n + 1) ~ /^ *$/) { fch = ""; flen = 0; next }
+            }
+            if (fch != "") next
+            if ($0 ~ /^## Log[ \t]*$/) { inlog = 1; next }
+            if ($0 ~ /^## /) { inlog = 0; next }
+            if (inlog) print
+        }' | sed -nE 's/^- .* · cost: codeo (v?[0-9][0-9A-Za-z._-]*)( ·.*)?$/\1/p'
 }
 
-# codeo_skew_warn <M>   read dossier text on stdin (all of workflow #M's files), and when its newest
-#                       stamp is newer than this plugin, or cannot be read as X.Y.Z, print one line on
-#                       stderr: `codeo: #<M> was written by codeo <X>, this is codeo <Y>; its footprint
-#                       may be read wrongly`. Prints nothing for an older or absent stamp or when this
-#                       plugin's own version is unreadable. Always returns 0: it never fails a caller.
+# codeo_lock_stamp_of   read the text of the lock file on stdin, print the value of its first `codeo: <v>`
+# line (at column 0). Nothing else counts as a lock stamp.
+codeo_lock_stamp_of() {
+    tr -d '\r' | sed -nE 's/^codeo: (v?[0-9][0-9A-Za-z._-]*) *$/\1/p' | sed -n 1p
+}
+
+# codeo_skew_warn <M>   read stamp lines on stdin (as codeo_stamps_of prints them, from all of workflow
+#                       #M's files), and when the newest is newer than this plugin, or cannot be read as
+#                       X.Y.Z, print one line on stderr: `codeo: #<M> was written by codeo <X>, this is
+#                       codeo <Y>; its footprint may be read wrongly`. Prints nothing for an older or absent
+#                       stamp or when this plugin's own version is not stampable (unreadable or not X.Y.Z).
+#                       Always returns 0: it never fails a caller.
 codeo_skew_warn() {
     local m=$1 mine stamp newest= c
-    mine=$(codeo_version) || { cat >/dev/null; return 0; }
+    if ! codeo_version_stampable; then cat >/dev/null; return 0; fi
+    mine=$(codeo_version)
     while IFS= read -r stamp; do
+        [[ -n $stamp ]] || continue
         c=$(codeo_version_cmp "$stamp" "$mine")
         if [[ $c == '?' ]]; then newest=$stamp; break; fi
         [[ $c == 1 ]] || continue
         if [[ -z $newest ]] || [[ $(codeo_version_cmp "$stamp" "$newest") == 1 ]]; then newest=$stamp; fi
-    done < <(codeo_stamps_of)
+    done
     [[ -z $newest ]] || echo "codeo: #$m was written by codeo $newest, this is codeo $mine; its footprint may be read wrongly" >&2
+    cat >/dev/null
     return 0
 }

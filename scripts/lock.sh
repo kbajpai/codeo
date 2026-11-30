@@ -289,11 +289,11 @@ verify() {
 }
 
 # Succeeds, printing the one refusal line, when the newest codeo stamp on #<N> (the lock's `codeo:`
-# line and every Log stamp in <state>/<N>/*.md, or in <state>/done/<N>/*.md once /codeo:close has
+# line and the `## Log` stamps of each file in <state>/<N>/*.md, or in <state>/done/<N>/*.md once /codeo:close has
 # archived the dossier) is newer than this codeo or cannot be read; fails,
 # printing nothing, when there is no stamp, none is newer, or this codeo's own version is unreadable or not X.Y.Z.
 version_skew() {
-    local n=$1 mine stamp newest= cmp unreadable=
+    local n=$1 mine stamp newest= cmp unreadable= file
     codeo_version_stampable && mine=$(codeo_version) || return 1
     while IFS= read -r stamp; do
         [[ -n $stamp ]] || continue
@@ -303,10 +303,12 @@ version_skew() {
         elif [[ -z $newest || $(codeo_version_cmp "$stamp" "$newest") == 1 ]]; then
             newest=$stamp
         fi
-    done < <({
-        cat "$CODEO_STATE_DIR/active" 2>/dev/null
-        cat "$CODEO_STATE_DIR/$n"/*.md "$CODEO_STATE_DIR/done/$n"/*.md 2>/dev/null
-    } | codeo_stamps_of)
+    done < <(
+        if [[ -f $CODEO_STATE_DIR/active ]]; then codeo_lock_stamp_of < "$CODEO_STATE_DIR/active"; fi
+        for file in "$CODEO_STATE_DIR/$n"/*.md "$CODEO_STATE_DIR/done/$n"/*.md; do
+            if [[ -f $file ]]; then codeo_stamps_of < "$file"; fi
+        done
+    )
     if [[ -n $unreadable ]]; then
         echo "codeo: #$n has a codeo version stamp this codeo cannot read ($unreadable); update this codeo (docs/updating.md)"
     elif [[ -n $newest && $(codeo_version_cmp "$newest" "$mine") == 1 ]]; then
