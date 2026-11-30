@@ -6,10 +6,13 @@
 #   meta.sh [record-path]
 #       record-path defaults to ${CODEO_HOST_RECORD:-$HOME/.codeo-host}.
 #       With a record: a heading (`Host that created this container`, or `Host record, written after this
-#       container was created` for a late record), one `Label: value` line per fact (a fact the file lacks reads
-#       `unknown: not recorded`; the first is `Created by:`, or `Recorded by:` for a late record),
-#       `Captured after creation: yes — …` for a late record, then a note that the record is a snapshot (worded
-#       for a late record as taken when the record was written). CRLF line endings are tolerated.
+#       container was created` for a late record), for a late record `Captured after creation: yes — …`, then a
+#       Markdown table `| Fact | Value | Likely stale |` with one row per fact, `Captured` first (a fact the file
+#       lacks reads `unknown: not recorded`; the second row is `Created by`, or `Recorded by` for a late record).
+#       A cell escapes only `|` and `\`; the stale column holds `⚠️` on Host OS, Engine, LAN IP and Wi-Fi, the
+#       facts most likely to have changed, and is empty on the rest. A last line says the record is a snapshot
+#       and that ⚠️ marks those facts (worded for a late record as taken when the record was written). CRLF line
+#       endings are tolerated.
 #       A record that exists but cannot be read prints `No host record: <path> exists but cannot be read.`
 #       Without one, a single `No host record: …` line (the wording depends on whether the sandbox marker
 #       ${CODEO_SANDBOX_MARK:-$HOME/.codeo-sandbox} exists, else on whether /.dockerenv or /run/.containerenv
@@ -59,7 +62,16 @@ while IFS= read -r line || [[ -n $line ]]; do
     esac
 done < "$record"
 
-show() { printf '%s: %s\n' "$1" "${2:-unknown: not recorded}"; }
+# shellcheck source=../lib/mdcell.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/mdcell.sh"
+
+# row <fact> <value> [stale]: one table row; the third cell is the stale marker for the facts likely to change.
+row() {
+    local cell mark=
+    cell=$(codeo_md_cell "${2:-unknown: not recorded}")
+    [[ ${3:-} == stale ]] && mark=' ⚠️'
+    printf '| %s | %s |%s |\n' "$1" "$cell" "$mark"
+}
 
 case $source in
     host-command) created='the codeo host command' ;;
@@ -69,24 +81,26 @@ case $source in
 esac
 
 if [[ $after == yes ]]; then echo 'Host record, written after this container was created'; else echo 'Host that created this container'; fi
-show 'Captured' "$captured"
 [[ $after == yes ]] && echo 'Captured after creation: yes — this record was written after the container already existed, so it may not describe the host that created it.'
-if [[ $after == yes ]]; then show 'Recorded by' "$created"; else show 'Created by' "$created"; fi
-show 'Container' "$container"
-show 'Image' "$image"
-show 'Host name' "$host_name"
-show 'Host user' "$host_user"
-show 'Host OS' "$host_os"
-show 'Architecture' "$host_arch"
-show 'CPUs' "$host_cpus"
-show 'Memory' "$host_memory"
-show 'Engine' "$engine"
-show 'LAN IP' "$lan_ip"
-show 'Wi-Fi' "$wifi"
 echo
-stale_note='not a live reading. Most likely stale: LAN IP, Wi-Fi, and the host OS version and engine after an update; the machine name and user rarely change.'
+echo '| Fact | Value | Likely stale |'
+echo '|---|---|---|'
+row 'Captured' "$captured"
+if [[ $after == yes ]]; then row 'Recorded by' "$created"; else row 'Created by' "$created"; fi
+row 'Container' "$container"
+row 'Image' "$image"
+row 'Host name' "$host_name"
+row 'Host user' "$host_user"
+row 'Host OS' "$host_os" stale
+row 'Architecture' "$host_arch"
+row 'CPUs' "$host_cpus"
+row 'Memory' "$host_memory"
+row 'Engine' "$engine" stale
+row 'LAN IP' "$lan_ip" stale
+row 'Wi-Fi' "$wifi" stale
+echo
 if [[ $after == yes ]]; then
-    echo "This is a snapshot taken when the record was written, after the container was created, $stale_note"
+    echo 'This is a snapshot taken when the record was written, after the container was created, not a live reading; ⚠️ marks the facts most likely to have changed since.'
 else
-    echo "This is a snapshot taken when the container was created, $stale_note"
+    echo 'This is a snapshot taken when the container was created, not a live reading; ⚠️ marks the facts most likely to have changed since.'
 fi
