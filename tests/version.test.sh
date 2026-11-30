@@ -53,6 +53,16 @@ check "stamp unavailable" "" "$(stamps '- 2026-11-30 — did X · cost: unavaila
 check "stamp no cost" "" "$(stamps '- 2026-11-30 — did X')"
 check "stamp codeo outside cost" "" "$(stamps '- 2026-11-30 — ran codeo 1.0.2 · cost: unavailable')"
 check "stamp mangled" "1.0" "$(stamps '- 2026-11-30 — did X · cost: codeo 1.0 · 3m')"
+check "stamp crlf log" "1.0.14" "$(printf -- '- 2026-11-30 — x · cost: codeo 1.0.14 · 3m\r\n' | codeo_stamps_of)"
+check "stamp crlf log end" "1.0.14" "$(printf -- '- 2026-11-30 — x · cost: codeo 1.0.14\r\n' | codeo_stamps_of)"
+check "stamp crlf lock" "1.0.14" "$(printf 'codeo: 1.0.14\r\n' | codeo_stamps_of)"
+check "stamp prose backticked" "" "$(stamps '- 2026-11-30 — docs: describe `cost: codeo <v> · ` in the log')"
+check "stamp prose yes" "" "$(stamps '- 2026-11-30 — a · cost: codeo yes')"
+check "stamp lock yes" "" "$(stamps 'codeo: yes')"
+check "stamp lock placeholder" "" "$(stamps 'codeo: <v>')"
+check "stamp lock mangled" "1.0" "$(stamps 'codeo: 1.0')"
+check "stamp lock trailing spaces" "1.0.1" "$(stamps 'codeo: 1.0.1  ')"
+check "stamp v prefix reported" "v1.0.14" "$(stamps '- 2026-11-30 — a · cost: codeo v1.0.14 · 3m')"
 multi=$(printf '%s\n' 'codeo: 1.0.1' '# title' '- 2026-11-30 — a · cost: codeo 1.0.2 · x' '- 2026-11-30 — b · cost: codeo 1.0.3' | codeo_stamps_of)
 check "stamp multi" $'1.0.1\n1.0.2\n1.0.3' "$multi"
 

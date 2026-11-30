@@ -22,7 +22,7 @@
 #   adopting-paths   Setting a project up has an "Adopting codeo with containers" section naming scripts/codeo-init.sh and
 #                    /codeo:setup --containers and linking docs/container-templates.md
 #   troubleshooting-groups
-#                    Troubleshooting has three ### groups in order; the doctor group's bold leads are the thirteen
+#                    Troubleshooting has three ### groups in order; the doctor group's bold leads are the fifteen
 #                    check names; the Installing and the pin group opens with its two entries; the intro says three groups
 #   adopting-guard   docs/home-checkout.md has "Adopting the guard in your project" (role-guard, .codeo/overlays/,
 #                    /codeo:doctor); the README role-guard entry and docs/extension-points.md link to it

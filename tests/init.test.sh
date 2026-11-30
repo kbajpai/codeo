@@ -65,7 +65,7 @@ refuses_when_gh_is_not_logged_in() {
 
 an_unattended_run_adopts_another_project() {
     local d; d=$(new_clone shop git@github.com:acme-co/shop.git)
-    # doctor looks for the suite's tool; a stub stands in for dotnet so the ruleset (the stub gh's) is the one failure.
+    # doctor looks for the suite's tool; a stub stands in for dotnet so the ruleset (the stub gh's) and the plugin-pin check (the stand-in release is v9.9.9) are the failures.
     mkdir -p "$work/stubbin" && printf '#!/bin/sh\nexit 0\n' >"$work/stubbin/dotnet" && chmod +x "$work/stubbin/dotnet"
     (cd "$d" && PATH="$work/stubbin:$PATH" bash "$init" --yes --skip-install --codename acme --env containers --version v9.9.9 \
         --suite 'api:src/**,tests/**:dotnet build:dotnet test --no-build' >"$work/out" 2>&1) || true

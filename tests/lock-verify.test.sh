@@ -548,6 +548,20 @@ assert_eq "one line" 1 "$(lines "$err")"
 assert_contains "ownership" "belongs to alice" "$err"
 assert_not_contains "no skew" "99.0.0" "$err"
 
+case_desc="skew: CRLF dossier stamps are readable"
+setup alice; write_stamped_lock "$plugin_version"
+printf '## Log\r\n\r\n- 2026-11-27 — did X · cost: codeo %s · 3m\r\n- 2026-11-27 — did Y · cost: codeo %s\r\n' "$plugin_version" "$plugin_version" > "$repo/.codeo/38/plan.md"
+run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+
+case_desc="skew: prose mentioning the stamp format does not refuse"
+setup alice; write_lock alice
+printf '# Plan\n\ncodeo: yes\ncodeo: <v>\n\n## Log\n\n- 2026-11-27 — docs: describe `cost: codeo <v> · ` in the log\n- 2026-11-27 — b · cost: codeo yes\n' > "$repo/.codeo/38/plan.md"
+run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

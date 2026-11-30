@@ -10,8 +10,8 @@
 #                            file or its version is unreadable.
 #   codeo_version_cmp A B    print -1, 0 or 1 as A is older than, equal to or newer than B; print ?
 #                            when either is not exactly X.Y.Z (digits only), so it cannot be compared.
-#   codeo_stamps_of          read stdin, print one stamp per line: the text right after `cost: codeo `
-#                            in a Log line (up to the next space), and the text after a `codeo: ` lock
+#   codeo_stamps_of          read stdin, print one stamp per line: the text after ` · cost: codeo `
+#                            in a Log line, after ` · ` (up to the next space), and the text after a `codeo: ` lock
 #                            line. A Log line without that field prints nothing. The stamp is the raw
 #                            text, so a mangled one such as `1.0` is printed for the caller to report.
 
@@ -36,10 +36,9 @@ codeo_version_cmp() {
 }
 
 codeo_stamps_of() {
-    sed -nE \
-        -e 's/^codeo: ([^ ]+)[[:space:]]*$/\1/p' \
-        -e 's/^- .*cost: codeo ([^ ]+).*$/\1/p; t' \
-        -e 's/^- .*cost: codeo ([^ ]+)$/\1/p'
+    tr -d '\r' | sed -nE \
+        -e 's/^codeo: (v?[0-9][0-9A-Za-z._-]*) *$/\1/p' \
+        -e 's/^- .* · cost: codeo (v?[0-9][0-9A-Za-z._-]*)( ·.*)?$/\1/p'
 }
 
 # codeo_skew_warn <M>   read dossier text on stdin (all of workflow #M's files), and when its newest
@@ -55,7 +54,7 @@ codeo_skew_warn() {
         if [[ $c == '?' ]]; then newest=$stamp; break; fi
         [[ $c == 1 ]] || continue
         if [[ -z $newest ]] || [[ $(codeo_version_cmp "$stamp" "$newest") == 1 ]]; then newest=$stamp; fi
-    done < <(tr -d '\r' | codeo_stamps_of)
+    done < <(codeo_stamps_of)
     [[ -z $newest ]] || echo "codeo: #$m was written by codeo $newest, this is codeo $mine; its footprint may be read wrongly" >&2
     return 0
 }
