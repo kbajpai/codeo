@@ -119,7 +119,7 @@ When a teammate runs a newer codeo than yours, the lock or the `## Log` lines th
 codeo: #12 was last written by codeo 1.0.14, this is codeo 1.0.13; update this codeo to 1.0.14 or newer (docs/updating.md)
 ```
 
-`--override` does not lift it. Install the release the project's `plugin.ref` pins, or a newer one, with the install command above (`--version` and that tag, or none for the latest), restart every open Claude Code session, and run the step again. `/codeo:doctor`'s `plugin-pin` check reports a plugin that differs from `plugin.ref`. A codeo from before the stamp existed cannot print the line, so the first release that prints it is the oldest that can protect a workflow.
+A stamp that is not `X.Y.Z` cannot be compared, so the step stops with `codeo: #<N> has a codeo version stamp this codeo cannot read (<stamp>); update this codeo (docs/updating.md)` instead. `--override` does not lift either. Install the release the project's `plugin.ref` pins, or a newer one, with the install command above (`--version` and that tag, or none for the latest), restart every open Claude Code session, and run the step again. `/codeo:doctor`'s `plugin-pin` check reports a plugin that differs from `plugin.ref`. A codeo from before the stamp existed cannot print the line, so the first release that prints it is the oldest that can protect a workflow.
 
 ## Updating superpowers
 

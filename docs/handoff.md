@@ -109,7 +109,7 @@ the checkout the session is in:
    issue: the lock's `codeo:` line and the `cost: codeo <version>` of every `## Log` line in
    `.codeo/<N>/*.md`. When the newest is newer than this plugin's version, or is not a version it
    can read, it exits 1 with one `codeo:` line and the skill stops: `codeo: #<N> was last written
-   by codeo <X>, this is codeo <Y>; update this codeo to <X> or newer (docs/updating.md)`. This is
+   by codeo <X>, this is codeo <Y>; update this codeo to <X> or newer (docs/updating.md)`, or, for a stamp that is not `X.Y.Z`, `codeo: #<N> has a codeo version stamp this codeo cannot read (<stamp>); update this codeo (docs/updating.md)`. This is
    not an ownership refusal, so `--override` does not lift it; the fix is to update codeo. A lock or
    dossier with no stamp reads as older and says nothing. `inflight.sh` and `overlap.sh` only warn
    about the other workflows, one non-fatal `codeo:` line on stderr for each one written by a newer
