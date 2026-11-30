@@ -43,6 +43,15 @@ Calls I made without asking. Say so in an answer above if any is wrong.
 - **Shape:** one plan under `docs/plans/`, no reference doc. Small change, four independent fixes, each test-first.
 - **Other workflows:** only #196 is in flight (`feat/196-own-expire-shared-environment-leases`, kbajpai, at `init`, no footprint yet, nothing changed). Nothing to compare until it plans. No exclusive resource: nothing under `skills/**` or `tests/*-skill.test.sh` is touched.
 
+### Footprint
+
+```
+files:      .devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-host.sh, scripts/meta.sh, tests/host.test.sh, tests/meta.test.sh, tests/live-signal.test.sh, README.md, .devcontainer/README.md, .sbx/README.md, changelog.d/256.md, docs/plans/2026-11-30-close-code-test-qc-leftovers-256.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
