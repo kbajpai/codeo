@@ -36,6 +36,13 @@ assert_eq() {
         failures=$((failures + 1))
     fi
 }
+assert_contains() {
+    local label=$1 needle=$2 haystack=$3
+    if [[ $haystack != *"$needle"* ]]; then
+        echo "FAIL: $case_desc — $label: want substring [$needle] in [$haystack]"
+        failures=$((failures + 1))
+    fi
+}
 
 tab=$'\t'
 
@@ -580,6 +587,22 @@ rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
 cp "$plugin_src/.claude-plugin/plugin.json" "$plugin/.claude-plugin/plugin.json"
 assert_eq "exit" "$ref_rc" "$rc"
 assert_eq "stderr" "" "$(cat "$scratch_root/s.err")"
+
+case_desc="inflight_unreadable: one overlap line, nothing on stdout, exit 1"
+clone=$(scenario 'Clips/Endpoints/**')
+git -C "$clone" remote set-url origin "$scratch_root/no-such-origin"
+rc=0
+(cd "$clone" && bash "$plugin/scripts/overlap.sh" 7 >"$scratch_root/u.out" 2>"$scratch_root/u.err") || rc=$?
+assert_eq "exit" 1 "$rc"
+assert_eq "stdout" "" "$(cat "$scratch_root/u.out")"
+assert_eq "stderr lines" 1 "$(wc -l < "$scratch_root/u.err" | tr -d ' ')"
+assert_contains "stderr" "overlap: cannot list the workflows in flight — cannot read origin — " "$(cat "$scratch_root/u.err")"
+
+case_desc="skew: inflight's own warning stays hidden when the run succeeds (one line, from overlap)"
+clone=$(skew_clone 99.0.0)
+rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr lines" 1 "$(wc -l < "$scratch_root/s.err" | tr -d ' ')"
 
 if ((failures)); then
     echo "$failures case(s) failed"

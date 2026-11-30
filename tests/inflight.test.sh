@@ -1177,6 +1177,25 @@ case_desc="skew_live_prints_no_warning"
 rc=$(k_run "$k_out" "$k_err" --live)
 assert_eq "stderr" "" "$(grep 'written by codeo' "$k_err" || true)"
 
+case_desc="fetch_fails_is_exit_1_and_one_stderr_line_in_every_dossier_mode"
+f_origin=$(fresh_repo)
+f_clone=$(clone_of "$f_origin")
+git -C "$f_clone" remote set-url origin "$scratch_root/no-such-origin"
+for mode in "" --tsv --branches; do
+    f_rc=0
+    # shellcheck disable=SC2086
+    (cd "$f_clone" && PATH="$stub_bin:$PATH" bash "$plugin/scripts/inflight.sh" $mode >"$scratch_root/f.out" 2>"$scratch_root/f.err") || f_rc=$?
+    assert_eq "exit [$mode]" 1 "$f_rc"
+    assert_eq "stdout [$mode]" "" "$(cat "$scratch_root/f.out")"
+    assert_eq "stderr lines [$mode]" 1 "$(wc -l < "$scratch_root/f.err" | tr -d ' ')"
+    assert_contains "stderr [$mode]" "inflight: cannot read origin — " "$(cat "$scratch_root/f.err")"
+done
+
+case_desc="fetch_fails_live_is_unchanged_and_reports_through_live_sh"
+f_rc=0
+(cd "$f_clone" && PATH="$stub_bin:$PATH" bash "$plugin/scripts/inflight.sh" --live >"$scratch_root/f.out" 2>"$scratch_root/f.err") || f_rc=$?
+assert_eq "no inflight: cannot read origin" "" "$(grep 'inflight: cannot read origin' "$scratch_root/f.err" || true)"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
