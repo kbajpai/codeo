@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration is done and one question is open (Q1). No plan is drafted yet: the README scope decides how many documentation tasks it carries. The next step is to answer Q1 and re-run `/codeo:plan`.
+Planned and approved: `docs/plans/2026-11-30-release-v1-0-14.md` (unstaged). Q1 is answered, nothing is open, `overlap.sh 251` printed nothing and no lease is held. The next step is `/codeo:implement`, once the plan is reviewed and committed.
 
 What exploration found (all on `origin/main` = `4a5c652`, seven commits past `v1.0.13`; `inflight.sh --except 251` printed `no other workflow in flight`):
 - **Release scope** is #239, #240, #243, #246, #249 and #200 (init Q1: everything on `main` ships). Six fragments sit in `changelog.d/`: `200.md 239.md 240.md 243.md 246.md 249.md`.
@@ -58,6 +58,20 @@ Decisions made without a question (corrections welcome):
 - The pin PR is this branch's PR, opened by `/codeo:close` after the tag exists; the pin moves `.codeo/config.json`'s `plugin.ref` only (`.claude/settings.json` carries no pinned ref in this repository).
 - No shared environment, no invariants document, no `wiki` module; the footprint touches no `skills/**` file and no `tests/*-skill.test.sh`, so it names no `exclusive` resource and takes no lease.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-11-30-release-v1-0-14.md` (unstaged until reviewed and committed) |
+| Shape | A plan under `$PLANS`: 10 tasks, two pull requests (the release PR from `release/v1.0.14`, then the pin PR from this branch) |
+
+**Decisions.**
+- Q1: `README.md` only, M1 (the usage-error line says `Try 'codeo <command> --help'`) plus O1 (`doctor.sh --markdown`, its exit statuses and the bad-flag exit 2). Rejected: M1 only; M1 plus O1-O4 (O2-O4 are covered on other pages; O5 was unverified and is left for `/codeo:triage`).
+- Release scope is `main` as it stands (#239, #240, #243, #246, #249, #200), per init Q1; the issue's out-of-scope line about #249 and #200 no longer applies.
+- The release PR comes from a worktree on `release/v1.0.14` so `qc-verdict` passes; the date is the UTC date it opens. The version substitution adds a first step `1.0.14`→`1.0.15` because #200 made `1.0.14` an example of a newer codeo. `tests/quickstart.test.sh` needs no change. The assembled changelog's caution line is not edited. Tasks 5, 7 and 10 run on the engineer's host with single neutral commands; no lease and no overlap (`overlap.sh 251` printed nothing, `inflight.sh` showed no other workflow).
+
+**Documentation the plan changes:** `README.md` (Task 2) and `docs/updating.md` (version numbers only). `.devcontainer/README.md` and `docs/skills.md` already say what Task 2 adds. No intake question was resolved by this skill; no `/codeo:issue` filed; `engineering:*` skills were not needed (no new component or technology choice).
+
 ### Footprint
 
 ```
@@ -67,10 +81,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-30 — Q1 raised · cost: 4m · fable-5-2 108k in + 1.3M cached / 11k out · sonnet-5-5 199k in + 1.3M cached / 15k out
+- 2026-11-30 — planned: docs/plans/2026-11-30-release-v1-0-14.md · cost: 18m · fable-5-2 108k in + 1.3M cached / 11k out · sonnet-5-5 228k in + 2.5M cached / 32k out
