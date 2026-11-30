@@ -1,4 +1,4 @@
-# Issue (draft) — Close the #239 and #243 code and test QC leftovers: WSL2 LAN note, meta paragraph, two test gaps
+# Issue #256 — issue
 
 ## Questions
 
@@ -7,7 +7,7 @@
 **Why it matters:** filing is visible to every engineer.
 **Options:** approve · change (say what) · reject
 
-**Answer:**
+**Answer:** approved (engineer, 2026-11-30)
 
 ## Draft
 
