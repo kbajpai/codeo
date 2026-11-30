@@ -4,6 +4,10 @@
 
 The home container and the per-issue containers, how to open each and the folder names Docker accepts: [`.devcontainer/README.md`](.devcontainer/README.md).
 
+## Committed code stays plain bash
+
+The files this repository commits that run (`scripts/`, `lib/`, `hooks/`, `tools/`, `templates/`, `install.sh` and `tests/`) are plain bash and do not require Python, because a project that adopts codeo may not have it. This repository's dev container has `python3` only so a session can make a bulk edit, which a session may use and a committed file may not need.
+
 ## Hosted sessions
 
 This repository's `.claude/settings.json` runs `.claude/hooks/session-start.sh` at `SessionStart`. It runs only in a hosted session (`CLAUDE_CODE_REMOTE=true`) and only when a session starts, resumes or forks, not on `clear` or `compact`.
