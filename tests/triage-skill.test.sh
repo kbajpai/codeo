@@ -107,8 +107,12 @@ must_contain "the re-check reads the issue's assignees" 'scripts/github.sh" issu
 must_contain "a started issue's move is skipped" 'board: skipped — #<N> is started'
 must_contain "an unreadable origin does not move the card" 'do not move the card'
 must_contain "the mark Ready item refers to the re-check" '**Mark Ready** → after the re-check above'
+must_lack "the mark Ready item has no Resume exception" "**Mark Ready** → after the re-check above (its *Resume*"
 must_contain "the backlog item refers to the re-check" 'run the re-check above, then `bash'
-must_contain "the resume item refers to the re-check" 'after the re-check above, `bash'
+must_contain "the resume item refers to the re-check's Resume exception" 'after the re-check above (its *Resume* exception: the in-flight row is the item itself), `bash'
+must_contain "the re-check exempts the Resume move from the in-flight skip" 'for the *Resume* move the in-flight row is the item itself and is not a reason to skip'
+must_contain "resume checks that inflight.sh exits 0" 'Resume checks instead that `inflight.sh --tsv` exits 0'
+must_contain "resume checks that the issue has no assignee" 'shows no assignee'
 must_contain "a refused move names exit 4" 'exits 4'
 must_contain "a refused move is skipped, not failed" 'board: skipped — #<N> is <current>'
 

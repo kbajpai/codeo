@@ -193,11 +193,12 @@ is the container the message names.
      the issue's claim ref: `git ls-remote --heads origin refs/heads/codeo-claim/<N>`. An exit
      other than 0 means origin did not answer: stop and quote git's message. Empty output means no
      claim: go on and derive. Any output means the issue is claimed: run
-     `git fetch -q origin '+refs/heads/codeo-claim/<N>:refs/remotes/origin/codeo-claim/<N>'`, then
-     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --claimed <N> .` and stop, quoting its line
+     `git fetch -q origin '+refs/heads/codeo-claim/<N>:refs/remotes/origin/codeo-claim/<N>'`. A failed `git fetch` stops: quote git's message.
+     Then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --claimed <N> .` and stop, quoting its line
      (exit 0: the issue is claimed, whatever the title is now — the engineer resumes it on the
      branch the line names, or deletes both that branch and `codeo-claim/<N>` on origin to start
-     over; exit 1: stop). Then, in this order:
+     over; exit 1: stop; exit 3, `has no claim`: a release landed between the listing and the fetch, so there is no claim: go on and derive).
+     Then, in this order:
 
    - Only when there was no row: `git ls-remote --exit-code --heads origin <branch>`. Exit 2,
      absent: nothing has the name, so go on to steps 7–11, a fresh claim (the push at step 9 is

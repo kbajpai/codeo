@@ -364,6 +364,8 @@ section_contains "overlay text is never executed" Non-goals 'never executed'
 section_contains "the hand-off names the swept branches" Hand-off 'codeo-live/<issue>/*'
 section_contains_flat "the hand-off says the sweep does not ask" Hand-off 'without asking'
 section_contains "the non-goals except the swept branches" Non-goals 'codeo-live/<issue>/*'
+section_contains_flat "the non-goals except the claim branch" Non-goals 'and its `codeo-claim/<N>` branch'
+section_contains_flat "the deletes bullet names the claim branch" Hand-off 'and the issue'"'"'s `codeo-claim/<N>` branch, through `claim.sh --release`'
 section_contains_flat "the non-goals say the sweep does not ask" Non-goals 'without asking'
 
 # Re-invocation safety.

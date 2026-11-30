@@ -33,8 +33,13 @@ when origin cannot be read: then do not move the card, report that line once und
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue view <N>`: an `assignees` entry means someone has
 taken it, and a failed read likewise does not move the card. An issue listed in flight or with an
 assignee is skipped and reported as `board: skipped — #<N> is started` — the same family as the exit 4
-wording, not a failure; the item stays unrecorded and comes back next run. Each card move below
-refers to this re-check.
+wording, not a failure; the item stays unrecorded and comes back next run. Exception: for the *Resume* move the in-flight row is the item itself and is not a reason to skip, because
+`inflight.sh` always lists a stashed or abandoned workflow. Resume checks instead that `inflight.sh --tsv` exits 0 (an unreadable origin
+still means do not move the card, report that line once under `## Notes` and leave the item
+unrecorded) and that `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue view <N>` shows no assignee,
+because a stash or an abandon removed the owner. Any assignee means someone took it: skip as
+`board: skipped — #<N> is started`; a failed read does not move the card. Each other card move below
+refers to this re-check as written.
 
 Those card moves are the only changes it makes outside
 its ledger, each only while acting on the engineer's answer.
@@ -347,7 +352,7 @@ is the container the message names.
      script failure is reported, and the decision is still recorded — the issue is on the tracker
      either way.
    - **Resume** → with a board, and only for a workflow whose `waits:` starts `resume — `,
-     after the re-check above, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> ready --from "<status>"` — the stash already set it, but
+     after the re-check above (its *Resume* exception: the in-flight row is the item itself), `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> ready --from "<status>"` — the stash already set it, but
      a lost checkout may not have — recorded the same way, then name the command in the report.
      For a workflow with no live stash or abandon, whether raised for its age or for having no
      assignee, *resume* names what its `waits:` line shows, to be done in that issue's checkout,

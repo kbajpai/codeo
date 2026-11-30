@@ -822,7 +822,8 @@ ran.
   comments. Nothing else.
 - **Deletes** `.codeo/active`; the issue's `codeo-live/<issue>/*` live-signal branches on the
   remote, through `live.sh sweep` and without asking, since each holds only an empty signal
-  commit and no work; and the merged branch on the remote — or, on an abandon, the unmerged
+  commit and no work; and the issue's `codeo-claim/<N>` branch, through `claim.sh --release` and
+  without asking for the same reason, only the one named for this issue and this branch; and the merged branch on the remote — or, on an abandon, the unmerged
   one, only when the engineer asks — and moves the dossier directory in and out of
   `.codeo/done/`. It is the only skill that may do any of these.
 - **Releases** every lease the issue holds at every exit — the merge, a stash, an abandon — and
@@ -854,8 +855,8 @@ ran.
 - Doesn't delete a branch without GitHub's merged state, a tip that matches the pull request's
   head and the engineer's yes — except on an abandon, when the engineer asks in so many words,
   after the same confirmation, and except the issue's own `codeo-live/<issue>/*` live-signal
-  branches, which step 16's `live.sh sweep` deletes without asking: they hold an empty signal
-  commit, never work — and never deletes the base branch, force-pushes, or rewrites history.
+  branches and its `codeo-claim/<N>` branch, which step 16's `live.sh sweep` and
+  `claim.sh --release` delete without asking: they hold an empty signal commit, never work — and never deletes the base branch, force-pushes, or rewrites history.
 - Doesn't commit to the base branch. Its last commit is on the branch, before the merge.
 - Doesn't start the next workflow. Releasing the lock is the invitation; `/codeo:init` is still
   the engineer's to run.
