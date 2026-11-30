@@ -1010,6 +1010,45 @@ assert_eq "exit" 1 "$status"
 assert_contains "git's message" "update hook: no deleting claims" "$err"
 assert_eq "claim ref stays" "$claim_before" "$(git -C "$reo" rev-parse refs/heads/codeo-claim/32)"
 
+case_desc="release with CLAUDE_CODE_REMOTE and no claim ref is has-no-claim"
+status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release 99 "$rel" 2>/dev/null) || status=$?
+git -C "$rel" remote set-url origin "$reo" 2>/dev/null || true
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: #99 has no claim" "$out"
+
+case_desc="n_must_be_numeric"
+no=$(fresh_origin); nl=$(clone_of "$no")
+mk_claim_ref "$no" 7 feat/7 alice
+n_refs_before=$(git -C "$no" for-each-ref)
+n_wt=$(worktree_for "$nl" feat/n 7 "Engineer A" a@example.com)
+for bad in '7 --all' '../x' '7x'; do
+    run_claim --release "$bad" "$nl"
+    assert_eq "release [$bad] exit" 1 "$status"
+    assert_contains "release [$bad] message" "<issue> must be a number, got '$bad'" "$err"
+    run_claim --resume "$bad" feat/n "$n_wt" "$(git -C "$n_wt" rev-parse HEAD)" alice
+    assert_eq "resume [$bad] exit" 1 "$status"
+    assert_contains "resume [$bad] message" "<issue> must be a number, got '$bad'" "$err"
+    run_claim "$bad" feat/n "$n_wt" alice
+    assert_eq "fresh [$bad] exit" 1 "$status"
+    assert_contains "fresh [$bad] message" "<issue> must be a number, got '$bad'" "$err"
+done
+assert_eq "origin refs unchanged" "$n_refs_before" "$(git -C "$no" for-each-ref)"
+
+case_desc="hook_text_is_not_a_race"
+for text in "error: got X but expected Y" "rejected: incorrect old value provided"; do
+    resume_setup 33 feat/33
+    printf '#!/bin/sh\necho "%s" >&2\nexit 1\n' "$text" > "$rs_o/.git/hooks/pre-receive"
+    chmod +x "$rs_o/.git/hooks/pre-receive"
+    tip_before=$(git -C "$rs_o" rev-parse refs/heads/feat/33)
+    run_claim --resume 33 feat/33 "$rs_wt" "$rs_seen" alice
+    assert_eq "[$text] exit" 1 "$status"
+    assert_contains "[$text] git's stderr" "$text" "$err"
+    assert_not_contains "[$text] not moved" "moved since" "$err"
+    assert_not_contains "[$text] not resumed" "resumed since" "$err"
+    assert_not_contains "[$text] not claimed" "already claimed" "$err"
+    assert_eq "[$text] tip unchanged" "$tip_before" "$(git -C "$rs_o" rev-parse refs/heads/feat/33)"
+done
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

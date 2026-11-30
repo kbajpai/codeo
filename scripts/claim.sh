@@ -126,6 +126,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
 die() { echo "claim: $*" >&2; exit 1; }
 
+# need_number <issue>: the issue number is part of a ref name (and --release deletes that ref), so it must
+# be digits before any git command sees it.
+need_number() { [[ $1 =~ ^[0-9]+$ ]] || die "<issue> must be a number, got '$1'"; }
+
 # The markers the park predicate counts (the dashes are em dashes, U+2014). Lines are trimmed
 # of trailing whitespace (CR included) first. A stash heading has "stashed" right after an "— ",
 # with an optional note before it ("— 2026-10-01 — stashed") or after it ("— stashed (2026-10-01)"),
@@ -344,6 +348,7 @@ fi
 if [[ $mode == release ]]; then
     n=${1:?usage: claim.sh --release <issue> <repo>}
     repo=${2:?usage: claim.sh --release <issue> <repo>}
+    need_number "$n"
     claim_ref="refs/heads/codeo-claim/$n"
     errfile=$(mktemp)
     trap 'rm -f "$errfile"' EXIT
@@ -376,8 +381,9 @@ else
     expect=
 fi
 
+need_number "$n"
 errfile=$(mktemp)
-trap 'rm -f "$errfile"' EXIT
+trap 'rm -f "$errfile" "$errfile.git"' EXIT
 
 # fetch_claim: fetches origin's claim ref into the worktree's remote-tracking namespace; fails when origin has none.
 fetch_claim() { git -C "$worktree" fetch -q origin "+$claim_ref:refs/remotes/origin/codeo-claim/$n" 2>/dev/null; }
@@ -427,7 +433,11 @@ fi
 # SERVER, where both pushes saw empty refs and the loser's transaction fails ("atomic transaction
 # failed", "atomic push failed", "reference already exists"). A bare "[remote rejected]" is NOT
 # matched: a permission or hook failure ("pre-receive hook declined") stays exit 1 with git's stderr.
-if ! grep -Eq '\[rejected\]|stale info|fetch first|atomic (push|transaction) fail|reference already exists|incorrect old value|but expected' "$errfile"; then
+# Lines a server hook printed (prefixed "remote:") are not git's wording and are left out of the match.
+# A lost compare-and-swap at the server prints " ! [remote rejected] … (incorrect old value provided)"
+# or "error: cannot lock ref … but expected …".
+grep -v '^remote:' "$errfile" >"$errfile.git" || true
+if ! grep -Eq '\[rejected\]|stale info|fetch first|atomic (push|transaction) fail|reference already exists|^[[:space:]]*! .*incorrect old value|^error: cannot lock ref.*but expected' "$errfile.git"; then
     cat "$errfile" >&2
     exit 1
 fi
