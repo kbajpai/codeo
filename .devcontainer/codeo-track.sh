@@ -10,7 +10,8 @@
 #
 # -h or --help prints the help on stdout (exit 0).
 # kinds: branch container image volume sandbox.   Exit: add/mark 0 recorded or nothing to do,
-# 3 not recorded (one `track:` line printed), 2 usage. confirm: 0 go on, 1 refused.
+# 3 not recorded (one `track:` line printed), 2 usage. confirm: 0 go on, 1 refused (also when the
+# tracking comment cannot be read).
 # A failed record must never fail a creation: callers ignore the status.
 # Seams: CODEO_REPO_URL, CODEO_TRACK_HOST, CODEO_TRACK_NOW, CODEO_TRACK_TTY=1 (read the answer
 # of `confirm` from stdin instead of requiring a terminal).
@@ -68,6 +69,7 @@ DESCRIPTION
              stdout when there is no such row
     confirm  list the active containers and sandboxes on record for the issue and ask whether to
              create another; --yes goes on without asking
+             and refuse (status 1) when the comment cannot be read; an issue with no comment is fine
 
   kinds: branch, container, image, volume, sandbox
 
@@ -86,7 +88,8 @@ OPTIONS
 
 EXIT STATUS
   0  add, mark: recorded, or nothing to do; confirm: go on
-  1  confirm: refused, or not a terminal and no --yes
+  1  confirm: refused, not a terminal and no --yes, or the tracking comment cannot be read (no gh,
+     a failed read, no recognisable table or a malformed row), whatever --yes and --local say
   2  usage error
   3  add, mark: not recorded, with one track: line on stdout
 
@@ -341,14 +344,15 @@ cmd_confirm() {
         esac
     done
     slug=; cid=
-    if slug=$(repo_slug) && find_comment "$n" && { [[ -z $cid ]] || { body=$(read_body "$cid") && { parse_body "$body"; [[ $? -ne 1 ]]; }; }; }; then
+    if slug=$(repo_slug) && find_comment "$n" && { [[ -z $cid ]] || { body=$(read_body "$cid") && { parse_body "$body"; [[ $? -eq 0 ]]; }; }; }; then
         for r in ${rows[@]+"${rows[@]}"}; do
             IFS='|' read -r k nm h s c rm <<< "$r"
             [[ $s == active && ( $k == container || $k == sandbox ) ]] || continue
             lines="$lines  - $k \`$nm\` on host ${h:-unknown}, created $c, status $s$nl"
         done
     else
-        printf 'track: could not read the tracking comment for #%s\n' "$n"
+        printf 'track: could not read the tracking comment for #%s; not going on\n' "$n"
+        return 1
     fi
     [[ -n $lines || -n $local_text ]] || return 0
     printf 'Issue #%s already has containers on record:\n' "$n"

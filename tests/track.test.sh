@@ -17,6 +17,7 @@ mkdir -p "$stub_bin"
 
 # State layout: $state/list_<N> (one row per comment of the issue, in API order: "<id> <association>"),
 # $state/body_<id>, $state/calls (log), $state/fail (any call fails), $state/failread (GETs fail),
+# $state/failbody (comment body reads fail),
 # $state/failrelist (after a POST, listing fails), $state/norecognise (after a POST, listing matches nothing),
 # $state/race_body (when present, a POST also makes an older valid comment 50 with that body appear).
 # $state/race (a table row): before the stub serves a comment body for the second time it inserts that
@@ -63,6 +64,7 @@ case $method in
                 exit 0 ;;
             repos/acme/widgets/issues/comments/*)
                 cid=${path##*/}
+                [[ -f $GH_STATE/failbody ]] && exit 1
                 [[ -f $GH_STATE/body_$cid ]] || exit 1
                 reads=$(cat "$GH_STATE/reads_$cid" 2>/dev/null || echo 0); reads=$((reads + 1)); echo "$reads" > "$GH_STATE/reads_$cid"
                 newrow=
@@ -241,8 +243,38 @@ run_in '' confirm 152; assert_eq rc-empty 1 "$rc"
 
 case_desc=confirm_unreadable
 reset; touch "$state/failread"
+want="track: could not read the tracking comment for #152; not going on"
 run confirm 152
-assert_eq rc 0 "$rc"; assert_has msg "track: could not read the tracking comment for #152" "$out"
+assert_eq rc 1 "$rc"; assert_eq msg "$want" "$out"
+run confirm 152 --yes
+assert_eq rc-yes 1 "$rc"; assert_eq msg-yes "$want" "$out"
+run confirm 152 --yes --local "a container codeo-152 exists here"
+assert_eq rc-local 1 "$rc"; assert_eq msg-local "$want" "$out"
+
+case_desc=confirm_unreadable_list
+reset; touch "$state/fail"
+run confirm 152 --yes
+assert_eq rc 1 "$rc"; assert_eq msg "$want" "$out"
+
+case_desc=confirm_unreadable_body
+reset; fixture 77 '| container | `c1` | box2 | active | 2026-11-01T00:00:00Z | |'; touch "$state/failbody"
+run confirm 152 --yes --local "x"
+assert_eq rc 1 "$rc"; assert_eq msg "$want" "$out"
+
+case_desc=confirm_unreadable_no_gh
+reset; mkdir -p "$work/empty"
+out=$(PATH="$work/empty" "$BASH" "$script" confirm 152 --yes 2>&1 < /dev/null); rc=$?
+assert_eq rc 1 "$rc"; assert_eq msg "$want" "$out"
+
+case_desc=confirm_unrecognisable_table
+reset; echo "77 OWNER" > "$state/list_152"; printf '<!-- codeo:tracking -->\nno table here\n' > "$state/body_77"
+run confirm 152 --yes
+assert_eq rc 1 "$rc"; assert_eq msg "$want" "$out"
+
+case_desc=confirm_no_comment_is_readable
+reset
+run confirm 152 --yes --local "x"
+assert_eq rc 0 "$rc"; assert_not unreadable "could not read" "$out"
 
 case_desc=values_with_pipe_refused
 reset
@@ -281,10 +313,10 @@ bad_case row_eight_cells '| image | `x` | box1 | active | 2026-11-01T00:00:00Z |
 bad_case row_unknown_kind '| widget | `x` | box1 | active | 2026-11-01T00:00:00Z | |'
 bad_case row_unknown_status '| image | `x` | box1 | zombie | 2026-11-01T00:00:00Z | |'
 
-case_desc=confirm_reads_good_rows_before_a_bad_one
+case_desc=confirm_refuses_a_malformed_row
 reset; fixture 77 '| container | `c1` | box2 | active | 2026-11-01T00:00:00Z | |' '| image | `x` | box1 | zombie | t | |'
 run confirm 152 --yes
-assert_eq rc 0 "$rc"; assert_has good 'container `c1` on host box2' "$out"; assert_not unreadable "could not read" "$out"
+assert_eq rc 1 "$rc"; assert_eq msg "track: could not read the tracking comment for #152; not going on" "$out"
 
 case_desc=mark_miss_prints_a_note
 reset; fixture 77 '| container | `c1` | box1 | active | 2026-11-01T00:00:00Z | |'
