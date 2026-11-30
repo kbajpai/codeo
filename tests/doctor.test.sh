@@ -410,11 +410,45 @@ doctor_plugin_pin_fails_on_an_older_or_newer_pin() {
         [[ $rc -ne 0 ]] || fail "expected non-zero for $ref"
         line=$(grep '^fail plugin-pin: ' <<<"$out") || fail "no fail plugin-pin for $ref: $out"
         [[ $line == *"${ref#v}"* && $line == *"$plugin_version"* ]] || fail "versions not named for $ref: $line"
-        [[ $line == *"install.sh | bash -s -- --version $ref"* ]] || fail "no install command for $ref: $line"
         [[ $line == *docs/updating.md* ]] || fail "no pointer to docs/updating.md: $line"
+        if [[ $ref == v99.0.0 ]]; then
+            [[ $line == *"install the pinned release"* ]] || fail "no install advice for $ref: $line"
+            [[ $line == *"install.sh | bash -s -- --version $ref"* ]] || fail "no install command for $ref: $line"
+        else
+            [[ $line == *"move"*plugin.ref*".claude/settings.json"*"v$plugin_version"* ]] || fail "no move-the-pin advice for $ref: $line"
+            [[ $line != *curl* && $line != *"install the pinned release"* ]] || fail "newer plugin told to downgrade: $line"
+        fi
         [[ $(wc -l <<<"$out") -eq 13 ]] || fail "other checks did not print: $out"
         grep -q '^ok config: ' <<<"$out" || fail "config line missing: $out"
     done
+}
+
+doctor_plugin_pin_install_command_uses_the_configured_repo() {
+    local line
+    jq '.plugin = {repo: "acme/codeo", ref: "v99.0.0"}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(grep '^fail plugin-pin: ' <<<"$out") || fail "no fail: $out"
+    [[ $line == *acme/codeo/main/install.sh* && $line != *kbajpai/codeo* ]] || fail "repo not used: $line"
+    jq '.plugin = {ref: "v99.0.0"}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(grep '^fail plugin-pin: ' <<<"$out") || fail "no fail: $out"
+    [[ $line == *kbajpai/codeo/main/install.sh* ]] || fail "default repo missing: $line"
+}
+
+doctor_config_keys_rejects_a_flat_dotted_key() {
+    local line
+    jq '. + {"plugin.ref": "v9.9.9"}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero: $out"
+    line=$(keys_line)
+    [[ $line == 'fail config-keys: unknown key plugin.ref'*'"plugin.ref" is a flat key'*'plugin → ref'* ]] || fail "plugin.ref: $out"
+    jq '. + {"models.subagent": "haiku"}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(keys_line)
+    [[ $line == 'fail config-keys: unknown key models.subagent'*'flat key'* ]] || fail "models.subagent: $out"
+    jq '.plugin = {ref: "v1.0.0"} | .models = {subagent: "haiku"} | .labelTypes = {"a.b": "feat"} | .board.statuses = {"x.y": "z"}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "nested/free map: $out"
 }
 
 doctor_plugin_pin_cannot_verify_a_ref_that_is_not_a_tag() {
@@ -613,7 +647,7 @@ doctor_skill_runs_the_script_with_the_flag() {
     grep -qF 'Report its output verbatim' "$f" || fail "skill lost the verbatim sentence"
 }
 
-for c in doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
+for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
     doctor_config_keys_reaches_into_arrays_of_objects doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away \
     doctor_config_keys_lets_the_free_maps_name_anything doctor_config_keys_names_every_unknown_key_on_one_line \
     doctor_config_keys_is_skipped_when_the_config_is_unusable doctor_config_keys_passes_every_config_the_project_ships \

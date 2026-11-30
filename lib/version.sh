@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Knows which codeo wrote what. Source it; it is safe under `set -euo pipefail` and does nothing at
 # source time. A "stamp" is a version a codeo wrote into a file: the `cost: codeo <v>` field of a
-# dossier Log line, or a lock's leading `codeo: <v>` line.
+# dossier Log line, or a lock's `codeo: <v>` line (written after `host:`).
 #
 # Functions:
 #   codeo_version            print this plugin's version, read from
@@ -14,6 +14,9 @@
 #                            in a Log line, after ` · ` (up to the next space), and the text after a `codeo: ` lock
 #                            line. A Log line without that field prints nothing. The stamp is the raw
 #                            text, so a mangled one such as `1.0` is printed for the caller to report.
+#                            Lines inside a fenced code block (opened and closed by a line starting
+#                            with three backticks) are examples, not stamps, and are ignored. A fence
+#                            that is never closed swallows the rest of the input: it fails open.
 
 codeo_version() {
     local root v
@@ -36,7 +39,7 @@ codeo_version_cmp() {
 }
 
 codeo_stamps_of() {
-    tr -d '\r' | sed -nE \
+    tr -d '\r' | awk '/^```/ { fenced = !fenced; next } !fenced' | sed -nE \
         -e 's/^codeo: (v?[0-9][0-9A-Za-z._-]*) *$/\1/p' \
         -e 's/^- .* · cost: codeo (v?[0-9][0-9A-Za-z._-]*)( ·.*)?$/\1/p'
 }

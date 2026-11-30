@@ -65,6 +65,13 @@ check "stamp lock trailing spaces" "1.0.1" "$(stamps 'codeo: 1.0.1  ')"
 check "stamp v prefix reported" "v1.0.14" "$(stamps '- 2026-11-30 — a · cost: codeo v1.0.14 · 3m')"
 multi=$(printf '%s\n' 'codeo: 1.0.1' '# title' '- 2026-11-30 — a · cost: codeo 1.0.2 · x' '- 2026-11-30 — b · cost: codeo 1.0.3' | codeo_stamps_of)
 check "stamp multi" $'1.0.1\n1.0.2\n1.0.3' "$multi"
+fence=$'```'
+check "stamp fenced lock example" "" "$(printf '%s\n' "$fence" 'codeo: 1.0.14' "$fence" | codeo_stamps_of)"
+check "stamp fenced log line" "" "$(printf '%s\n' "$fence"text '- 2026-11-30 — a · cost: codeo 1.0.14 · 3m' "$fence" | codeo_stamps_of)"
+check "stamp after closed fence" "1.0.2" "$(printf '%s\n' "$fence" 'codeo: 1.0.9' "$fence" '- 2026-11-30 — a · cost: codeo 1.0.2' | codeo_stamps_of)"
+check "stamp before fence" "1.0.1" "$(printf '%s\n' 'codeo: 1.0.1' "$fence" 'codeo: 1.0.9' "$fence" | codeo_stamps_of)"
+check "stamp unclosed fence swallows the rest" "" "$(printf '%s\n' "$fence" 'codeo: 1.0.9' | codeo_stamps_of)"
+check "stamp fenced crlf" "" "$(printf '%s\r\n' "$fence" 'codeo: 1.0.9' "$fence" | codeo_stamps_of)"
 
 if ((${#failures[@]})); then
     printf 'FAIL %s\n' "${failures[@]}" >&2

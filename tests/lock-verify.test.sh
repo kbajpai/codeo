@@ -509,6 +509,14 @@ run_verify
 assert_eq "exit older" 0 "$rc"
 assert_eq "stderr empty" "" "$err"
 
+case_desc="skew: a fenced example newer than the plugin is not a stamp"
+setup alice; write_lock alice
+printf '# Plan\n\n```\ncodeo: 99.0.0\n- 2026-11-27 — x · cost: codeo 99.0.0 · 3m\n```\n' > "$repo/.codeo/38/plan.md"
+run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+assert_contains "stdout" "verified #38 as alice" "$out"
+
 case_desc="skew: no stamp anywhere (legacy)"
 setup alice; write_lock alice
 run_verify

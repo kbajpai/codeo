@@ -76,7 +76,12 @@ else
     elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 0 ]]; then
         report ok plugin-pin "this plugin is $running, as plugin.ref pins"
     else
-        report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version $pin_ref (see docs/updating.md, Moving a project's pin)"
+        if [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 1 ]]; then
+            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running and commit (see docs/updating.md, Moving a project's pin)"
+        else
+            pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
+            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/${pin_repo:-kbajpai/codeo}/main/install.sh | bash -s -- --version $pin_ref (see docs/updating.md, Moving a project's pin)"
+        fi
     fi
 fi
 
@@ -131,7 +136,7 @@ else
         for k in "${known[@]}"; do [[ $path == "$k" ]] && continue 2; done
         for k in ${free[@]+"${free[@]}"}; do [[ $path == "$k".* ]] && continue 2; done
         unknown+=("$path")
-    done < <(jq -r '[paths | map(if type == "number" then "[]" else . end) | join(".")] | unique | .[]' "$CODEO_STATE_DIR/config.json" 2>/dev/null)
+    done < <(jq -r '[paths | map(if type == "number" then "[]" else gsub("\\."; "\u0001") end) | join(".")] | unique | .[]' "$CODEO_STATE_DIR/config.json" 2>/dev/null)
     if [[ ${#unknown[@]} -eq 0 ]]; then
         report ok config-keys "every key is known"
     else
@@ -144,8 +149,13 @@ else
                 [[ $k == "$parent"* && ${k#"$parent"} != *.* ]] || continue
                 keys_within_one_edit "$leaf" "${k#"$parent"}" && near+=("$k")
             done
-            part="unknown key $path (misspelt, or written for a newer codeo)"
-            [[ ${#near[@]} -eq 1 ]] && part+="; did you mean ${near[0]}?"
+            if [[ $leaf == *$'\x01'* ]]; then
+                flat=${leaf//$'\x01'/.}
+                part="unknown key ${path//$'\x01'/.} (misspelt, or written for a newer codeo); \"$flat\" is a flat key, nest it as ${flat//./ → }"
+            else
+                part="unknown key ${path//$'\x01'/.} (misspelt, or written for a newer codeo)"
+                [[ ${#near[@]} -eq 1 ]] && part+="; did you mean ${near[0]}?"
+            fi
             parts+=("$part")
         done
         joined=$(printf '%s, ' "${parts[@]}")
