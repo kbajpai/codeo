@@ -10,9 +10,10 @@
 #       WHOLE push, writing neither ref, whenever either already exists — even when a plain push
 #       would fast-forward. The claim ref points at an empty-tree commit made by claim_commit:
 #       author and committer "codeo-claim <codeo-claim@invalid>", both dates the branch tip's
-#       committer date, message "codeo-claim #N", a blank line, then "Issue: N", "Branch: <branch>"
+#       committer date, subject "codeo-claim #N [skip ci]" (push-triggered CI skips it, as it does a live signal), a blank line, then "Issue: N", "Branch: <branch>"
 #       and "Claimant: <login>" (<login> is the optional 4th argument; "unknown" when absent or
-#       empty). The same inputs give the same commit. This is what stops two inits on one issue
+#       empty). A claim ref written by an earlier version has the subject without " [skip ci]";
+#       read_claim reads both. The same inputs give the same commit. This is what stops two inits on one issue
 #       under DIFFERENT branch names (a retitle): the claim ref is one name for the issue.
 #         0  pushed: "claim: #N claimed <branch>"
 #         2  refused, writing nothing. When origin has codeo-claim/<N>, one stderr line: "claim: #N
@@ -112,14 +113,22 @@
 #            before the push or it appeared during it
 #         1  any other failure, with git's own stderr (ls-remote included)
 #
-#   claim.sh --release <issue> <repo>
+#   claim.sh --release <issue> <repo> [<branch>]
 #       Deletes origin's per-issue claim ref (git push --delete refs/heads/codeo-claim/<issue>
-#       from <repo>) once the issue's work is finished. With CLAUDE_CODE_REMOTE=true (a hosted web
-#       session cannot delete branches) it deletes nothing and prints the command to run by hand.
-#         0  "claim: #N released"; "claim: #N has no claim" when origin has no claim ref; or, in a
+#       from <repo>) once the issue's work is finished. The delete is leased on the sha the
+#       ls-remote line showed (--force-with-lease=<ref>:<sha>), so a claim that changed since it
+#       was read is never deleted. With <branch>, the claim ref is fetched and read first, and a
+#       claim naming another branch (or one that does not parse) is left in place. With
+#       CLAUDE_CODE_REMOTE=true (a hosted web session cannot delete branches) it deletes nothing
+#       and prints the command to run by hand.
+#         0  "claim: #N released"; "claim: #N has no claim" when origin has no claim ref; in a
 #            hosted session with a claim ref present, "claim: a hosted session cannot delete
-#            branches — delete codeo-claim/N on origin by hand"
-#         1  origin cannot be reached, or refuses the delete, with git's own stderr
+#            branches — delete codeo-claim/N on origin by hand"; with <branch>, "claim: #N is
+#            claimed on <other-branch>, not <branch>; left in place" (<other-branch> is "an
+#            unreadable claim" when the message does not parse); or, when the lease was lost,
+#            "claim: #N changed since it was read; left in place"
+#         1  origin cannot be reached, the claim ref cannot be fetched (with <branch>), or origin
+#            refuses the delete, with git's own stderr
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
@@ -232,7 +241,7 @@ claim_commit() {
     [[ -n $who ]] || who=unknown
     tree=$(git -C "$wt" hash-object -w -t tree /dev/null)
     date=$(git -C "$wt" log -1 --format=%cI "refs/heads/$br") || return 1
-    msg=$(printf 'codeo-claim #%s\n\nIssue: %s\nBranch: %s\nClaimant: %s' "$issue" "$issue" "$br" "$who")
+    msg=$(printf 'codeo-claim #%s [skip ci]\n\nIssue: %s\nBranch: %s\nClaimant: %s' "$issue" "$issue" "$br" "$who")
     GIT_AUTHOR_NAME=codeo-claim GIT_AUTHOR_EMAIL=codeo-claim@invalid GIT_AUTHOR_DATE=$date \
         GIT_COMMITTER_NAME=codeo-claim GIT_COMMITTER_EMAIL=codeo-claim@invalid GIT_COMMITTER_DATE=$date \
         git -C "$wt" commit-tree "$tree" -m "$msg"
@@ -346,12 +355,14 @@ if [[ $mode == resume-line ]]; then
 fi
 
 if [[ $mode == release ]]; then
-    n=${1:?usage: claim.sh --release <issue> <repo>}
-    repo=${2:?usage: claim.sh --release <issue> <repo>}
+    usage='usage: claim.sh --release <issue> <repo> [<branch>]'
+    n=${1:?$usage}
+    repo=${2:?$usage}
+    rbranch=${3:-}
     need_number "$n"
     claim_ref="refs/heads/codeo-claim/$n"
     errfile=$(mktemp)
-    trap 'rm -f "$errfile"' EXIT
+    trap 'rm -f "$errfile" "$errfile.git"' EXIT
     listed=$(git -C "$repo" ls-remote --heads origin "$claim_ref" 2>"$errfile") || { cat "$errfile" >&2; exit 1; }
     if [[ -z $listed ]]; then
         echo "claim: #$n has no claim"
@@ -361,7 +372,29 @@ if [[ $mode == release ]]; then
         echo "claim: a hosted session cannot delete branches — delete codeo-claim/$n on origin by hand"
         exit 0
     fi
-    git -C "$repo" push -q --no-verify origin --delete "$claim_ref" 2>"$errfile" || { cat "$errfile" >&2; exit 1; }
+    read -r seen_sha _ <<<"$listed"
+    if [[ -n $rbranch ]]; then
+        tracking="refs/remotes/origin/codeo-claim/$n"
+        git -C "$repo" fetch -q origin "+$claim_ref:$tracking" 2>"$errfile" || { cat "$errfile" >&2; exit 1; }
+        if ! read_claim "$repo" "$tracking"; then
+            echo "claim: #$n is claimed on an unreadable claim, not $rbranch; left in place"
+            exit 0
+        fi
+        if [[ $claim_branch != "$rbranch" ]]; then
+            echo "claim: #$n is claimed on $claim_branch, not $rbranch; left in place"
+            exit 0
+        fi
+    fi
+    if ! git -C "$repo" push -q --no-verify --force-with-lease="$claim_ref:$seen_sha" origin --delete "$claim_ref" 2>"$errfile"; then
+        # Git's own wording only (see the classifier below): a lost lease is not an error, anything else is.
+        grep -v '^remote:' "$errfile" >"$errfile.git" || true
+        if grep -Eq '\[rejected\]|stale info' "$errfile.git"; then
+            echo "claim: #$n changed since it was read; left in place"
+            exit 0
+        fi
+        cat "$errfile" >&2
+        exit 1
+    fi
     echo "claim: #$n released"
     exit 0
 fi

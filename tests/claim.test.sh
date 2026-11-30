@@ -734,7 +734,7 @@ assert_contains "claimed" "claim: #7 claimed feat/7-old" "$out"
 assert_eq "branch on origin" "$(git -C "$k_wt" rev-parse HEAD)" "$(git -C "$ko" rev-parse refs/heads/feat/7-old)"
 claim_sha=$(git -C "$ko" rev-parse refs/heads/codeo-claim/7)
 assert_eq "empty tree" "$(git hash-object -t tree /dev/null)" "$(git -C "$ko" rev-parse "$claim_sha^{tree}")"
-assert_eq "message" $'codeo-claim #7\n\nIssue: 7\nBranch: feat/7-old\nClaimant: alice' "$(git -C "$ko" log -1 --format=%B "$claim_sha" | sed '/^$/N;/^\n$/D' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
+assert_eq "message" $'codeo-claim #7 [skip ci]\n\nIssue: 7\nBranch: feat/7-old\nClaimant: alice' "$(git -C "$ko" log -1 --format=%B "$claim_sha" | sed '/^$/N;/^\n$/D' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
 assert_eq "author" "codeo-claim <codeo-claim@invalid>" "$(git -C "$ko" log -1 --format='%an <%ae>' "$claim_sha")"
 assert_eq "committer" "codeo-claim <codeo-claim@invalid>" "$(git -C "$ko" log -1 --format='%cn <%ce>' "$claim_sha")"
 assert_eq "dates are the tip's" "$(git -C "$k_wt" log -1 --format=%cI HEAD)|$(git -C "$k_wt" log -1 --format=%cI HEAD)" "$(git -C "$ko" log -1 --format=%aI "$claim_sha")|$(git -C "$ko" log -1 --format=%cI "$claim_sha")"
@@ -851,6 +851,18 @@ assert_eq "line" "claim: #7 is claimed by alice on feat/7-old since $(git -C "$k
 run_claim --claimed 99 "$kr"
 assert_eq "no claim exit" 3 "$status"
 assert_eq "no claim line" "claim: #99 has no claim" "$out"
+
+case_desc="claimed_reads_old_subject"
+old_sha=$(GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x@x GIT_COMMITTER_DATE="$(git -C "$k_wt" log -1 --format=%cI HEAD)" \
+    git -C "$kr" commit-tree -m $'codeo-claim #7\n\nIssue: 7\nBranch: feat/7-old\nClaimant: alice' "$(git -C "$kr" hash-object -w -t tree /dev/null)")
+git -C "$kr" update-ref refs/remotes/origin/codeo-claim/8 "$old_sha"
+run_claim --claimed 8 "$kr"
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: #8 is claimed by alice on feat/7-old since $(git -C "$kr" log -1 --format=%cs "$old_sha")" "$out"
+case_desc="claimed_reads_new_subject"
+run_claim --claimed 7 "$kr"
+assert_eq "exit" 0 "$status"
+assert_contains "subject carries [skip ci]" "codeo-claim #7 [skip ci]" "$(git -C "$kr" log -1 --format=%s refs/remotes/origin/codeo-claim/7)"
 
 case_desc="--claimed exits 1 on a claim ref whose message does not parse"
 bad=$(GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x@x git -C "$kr" commit-tree -m "hello" "$(git -C "$kr" hash-object -w -t tree /dev/null)")
@@ -1015,6 +1027,82 @@ status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release
 git -C "$rel" remote set-url origin "$reo" 2>/dev/null || true
 assert_eq "exit" 0 "$status"
 assert_eq "line" "claim: #99 has no claim" "$out"
+
+# A git stub for the release cases: STUB_MODE=lease-lost moves the claim ref on STUB_ORIGIN just before the
+# lease-guarded delete runs; STUB_MODE=fetch-fails fails every fetch. Everything else goes to the real git.
+real_git=$(command -v git)
+stub_bin="$scratch_root/stubbin"
+mkdir -p "$stub_bin"
+cat > "$stub_bin/git" <<STUB
+#!/usr/bin/env bash
+args=" \$* "
+if [[ \${STUB_MODE:-} == lease-lost && \$args == *" --delete "* && \$args == *"--force-with-lease=refs/heads/codeo-claim/"* ]]; then
+    env -u GIT_QUARANTINE_PATH $real_git -C "\$STUB_ORIGIN" update-ref "refs/heads/codeo-claim/\$STUB_N" "\$STUB_NEW"
+fi
+if [[ \${STUB_MODE:-} == fetch-fails && \$args == *" fetch "* ]]; then
+    echo "fatal: stubbed fetch failure" >&2
+    exit 128
+fi
+exec $real_git "\$@"
+STUB
+chmod +x "$stub_bin/git"
+
+# --- --release names the branch and leases the delete (#197 QC F4) ---
+case_desc="release_other_branch_left_in_place"
+ro=$(fresh_origin); rc=$(clone_of "$ro")
+mk_claim_ref "$ro" 41 feat/41-a alice
+claim_before=$(git -C "$ro" rev-parse refs/heads/codeo-claim/41)
+run_claim --release 41 "$rc" feat/41-b
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: #41 is claimed on feat/41-a, not feat/41-b; left in place" "$out"
+assert_eq "claim stays" "$claim_before" "$(git -C "$ro" rev-parse refs/heads/codeo-claim/41)"
+
+case_desc="release_branch_given_unreadable_claim_left_in_place"
+git -C "$ro" update-ref refs/heads/codeo-claim/42 "$(GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x@x git -C "$ro" commit-tree -m hello "$(git -C "$ro" hash-object -w -t tree /dev/null)")"
+claim_before=$(git -C "$ro" rev-parse refs/heads/codeo-claim/42)
+run_claim --release 42 "$rc" feat/42
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: #42 is claimed on an unreadable claim, not feat/42; left in place" "$out"
+assert_eq "claim stays" "$claim_before" "$(git -C "$ro" rev-parse refs/heads/codeo-claim/42)"
+
+case_desc="release_matching_branch_deletes"
+mk_claim_ref "$ro" 43 feat/43 alice
+run_claim --release 43 "$rc" feat/43
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: #43 released" "$out"
+assert_eq "claim gone" "" "$(git -C "$ro" for-each-ref refs/heads/codeo-claim/43)"
+
+case_desc="release_without_branch_still_deletes"
+mk_claim_ref "$ro" 44 feat/44 alice
+run_claim --release 44 "$rc"
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: #44 released" "$out"
+assert_eq "claim gone" "" "$(git -C "$ro" for-each-ref refs/heads/codeo-claim/44)"
+
+case_desc="release_lease_lost_left_in_place"
+for given in "" feat/45; do
+    mk_claim_ref "$ro" 45 feat/45 alice
+    old=$(git -C "$ro" rev-parse refs/heads/codeo-claim/45)
+    mk_claim_ref "$ro" 46 feat/45-new bob
+    new=$(git -C "$ro" rev-parse refs/heads/codeo-claim/46)
+    git -C "$ro" update-ref -d refs/heads/codeo-claim/46
+    status=0
+    out=$(cd "$project" && PATH="$stub_bin:$PATH" STUB_MODE=lease-lost STUB_ORIGIN="$ro" STUB_N=45 STUB_NEW="$new" \
+        bash "$claim" --release 45 "$rc" ${given:+"$given"} 2>/dev/null) || status=$?
+    assert_eq "[$given] exit" 0 "$status"
+    assert_eq "[$given] line" "claim: #45 changed since it was read; left in place" "$out"
+    assert_eq "[$given] their claim stays" "$new" "$(git -C "$ro" rev-parse refs/heads/codeo-claim/45)"
+    git -C "$ro" update-ref -d refs/heads/codeo-claim/45
+done
+
+case_desc="release_branch_given_fetch_fails_exit_1"
+mk_claim_ref "$ro" 47 feat/47 alice
+claim_before=$(git -C "$ro" rev-parse refs/heads/codeo-claim/47)
+status=0
+out=$(cd "$project" && PATH="$stub_bin:$PATH" STUB_MODE=fetch-fails bash "$claim" --release 47 "$rc" feat/47 2>"$scratch_root/err.f") || status=$?
+assert_eq "exit" 1 "$status"
+assert_contains "git's message" "stubbed fetch failure" "$(cat "$scratch_root/err.f")"
+assert_eq "claim stays" "$claim_before" "$(git -C "$ro" rev-parse refs/heads/codeo-claim/47)"
 
 case_desc="n_must_be_numeric"
 no=$(fresh_origin); nl=$(clone_of "$no")

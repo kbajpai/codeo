@@ -581,14 +581,15 @@ is the container the message names.
     Delete `.codeo/active` — last, so a failure anywhere above leaves the workflow intact and
     re-invokable rather than orphaned with no lock. Do it with the live-signal clear, the
     branch sweep and the claim release in one command,
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> .; rm -f .codeo/active`:
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> . <branch>; rm -f .codeo/active`, where `<branch>` is
+    the lock's `branch:` line, read before this step deletes it:
     `clear` and `sweep` need the lock to name the issue, and a separate call would let the next
     hook publish the signal again. A `clear` that cannot reach origin prints one `live:` line and changes
     nothing; the signal then expires (`docs/handoff.md`). `sweep` deletes the issue's
     `codeo-live/<issue>/*` branches on origin; it does nothing in a hosted web session, which
     cannot delete a branch, and when it fails it prints one `live:` line and the lock still
     goes, as with `clear`. `--release` deletes the issue's `codeo-claim/<N>` branch on origin and
-    prints `released` or `has no claim`; in a hosted web session it deletes nothing and prints
+    prints `released` or `has no claim`; a claim naming another branch is left in place and the close goes on; in a hosted web session it deletes nothing and prints
     `claim: a hosted session cannot delete branches — delete codeo-claim/<N> on origin by hand`.
     A failed `--release` (exit 1) prints one `claim:` line and the lock still goes, as with `clear` and
     `sweep`: say what failed; step 17 names the claim branch as a leftover. When a release, a branch deletion or a
@@ -780,7 +781,7 @@ deleting an unmerged branch deletes the only copy of its dossier, `close.md` and
 included — with the same `git ls-remote` check, never the base branch, and never a force-push.
 Work that never merged is kept unless someone says otherwise. Then the lock is deleted last,
 as a stash does, as step 16 does, with the signal cleared and its web branches swept, and the claim released
-(`bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> .`, in the one command step 16 gives), so the issue can be started afresh; a deletion that failed keeps it, as
+(`bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> . <branch>`, in the one command step 16 gives), so the issue can be started afresh; a deletion that failed keeps it, as
 close-10 does on the merge path, and running
 `/codeo:close` again finishes the abandon. The claim release is handled as step 16's is: a failed one prints its line and the lock still goes.
 
