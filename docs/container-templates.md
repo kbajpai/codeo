@@ -118,6 +118,8 @@ The Dockerfile is stack-neutral: Ubuntu with `git`, `jq`, `gh` and Claude Code, 
 
 Put every `RUN` for your compilers, SDKs and CLIs inside it and nowhere else, so that comparing the file with a newer template stays a small diff. The section runs as root, before the `dev` user takes over. The Dockerfile is a seed, so the script never rewrites what you put there.
 
+A runtime you want only as a tool in the container, such as `python3` for bulk edits and JSON transforms in a session, belongs in the same section, as `RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*`. codeo's own container installs `python3` in its toolchain section and still commits only plain bash.
+
 Then tell codeo how to build and test, in `suites` in `.codeo/config.json`: each suite has a `name`, the `paths` that make it run, a `build` command and a `test` command, and optionally `filter` and `parallel`. The fields are in the README's [Configuration](../README.md#configuration) section, and `/codeo:doctor` checks that each suite's commands are found.
 
 The toolchain section configures the dev container image only. The sandbox runs Docker's pinned image and does not get it; [the sandbox's README](../.sbx/README.md#what-the-sandbox-contains) says what that means for a build. The example's suites were run in the dev container.
