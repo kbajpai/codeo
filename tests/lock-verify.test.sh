@@ -570,6 +570,32 @@ run_verify
 assert_eq "exit" 0 "$rc"
 assert_eq "stderr empty" "" "$err"
 
+# The dossier /codeo:close archives lives under done/<N>/; its stamps count too.
+archive_dossier() { mkdir -p "$repo/.codeo/done"; mv "$repo/.codeo/38" "$repo/.codeo/done/38"; }
+
+case_desc="skew: archived dossier stamped newer, live dossier absent"
+setup alice; write_lock alice; write_log_stamp 99.0.0; archive_dossier
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "issue" "#38 was last written by codeo 99.0.0, this is codeo $plugin_version" "$err"
+
+case_desc="skew: archived dossier stamped equal or older passes"
+setup alice; write_lock alice; write_log_stamp "$plugin_version"; archive_dossier
+run_verify
+assert_eq "exit equal" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+setup alice; write_lock alice; write_log_stamp 0.0.1; archive_dossier
+run_verify
+assert_eq "exit older" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+
+case_desc="skew: neither live nor archived dossier passes"
+setup alice; write_lock alice; rm -rf "$repo/.codeo/38"
+run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

@@ -26,7 +26,7 @@
 #       exit 1 and one "codeo:" line on stderr otherwise. Once ownership passes it also refuses, with
 #       one "codeo: #<N> was last written by codeo <X>, this is codeo <Y>; update this codeo ..." line,
 #       when the newest version stamp (the lock's `codeo:` line, the `cost: codeo <v>` of every Log
-#       line in <state>/<N>/*.md) is newer than this codeo or not X.Y.Z; no stamp, or an equal or
+#       line in <state>/<N>/*.md, or <state>/done/<N>/*.md once archived) is newer than this codeo or not X.Y.Z; no stamp, or an equal or
 #       older one, passes. --override passes one ownership refusal (never a version refusal)
 #       and records an `override:` line under ## Notes of the local init.md.
 #
@@ -289,7 +289,8 @@ verify() {
 }
 
 # Succeeds, printing the one refusal line, when the newest codeo stamp on #<N> (the lock's `codeo:`
-# line and every Log stamp in <state>/<N>/*.md) is newer than this codeo or cannot be read; fails,
+# line and every Log stamp in <state>/<N>/*.md, or in <state>/done/<N>/*.md once /codeo:close has
+# archived the dossier) is newer than this codeo or cannot be read; fails,
 # printing nothing, when there is no stamp, none is newer, or this codeo's own version is unreadable.
 version_skew() {
     local n=$1 mine stamp newest= cmp unreadable=
@@ -304,7 +305,7 @@ version_skew() {
         fi
     done < <({
         cat "$CODEO_STATE_DIR/active" 2>/dev/null
-        cat "$CODEO_STATE_DIR/$n"/*.md 2>/dev/null
+        cat "$CODEO_STATE_DIR/$n"/*.md "$CODEO_STATE_DIR/done/$n"/*.md 2>/dev/null
     } | codeo_stamps_of)
     if [[ -n $unreadable ]]; then
         echo "codeo: #$n has a codeo version stamp this codeo cannot read ($unreadable); update this codeo (docs/updating.md)"
