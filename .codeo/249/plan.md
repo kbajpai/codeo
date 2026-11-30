@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 in progress, after a send-back from `/codeo:qc` round 1 (F1 blocking, Q2 there answered A). Nothing new is ambiguous, so no question is raised. The round 2 draft is at `.codeo/249/plan-draft.md`, waiting for the engineer's approval; nothing is written under `docs/plans/` until then.
+Round 2 (send-back from `/codeo:qc` round 1): the plan is approved and written at `docs/plans/2026-11-30-python-devcontainer-249-round-2.md`, the footprint overlap checks are clean, and the outcome is written. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -50,15 +50,6 @@ A — Dockerfile only. (Engineer, 2026-11-29: "Go with your picks", which took m
 - `/codeo:plan`'s `plan-shape`, `proof-of-done` and `wiki-rules` overlay points are not defined in this project (exit 3), so the generic shape and the default proof apply. The `shell` suite has no `filter`, so a task with a test is proved by `bash tests/run.sh containers` and the whole suite.
 - Other workflows in flight (`inflight.sh --except 249`): `#243` (`feat/243-show-codeo-meta-s-host`, kbajpai, at plan). Its footprint shares no file with this change and this change touches no skill, so no overlap question is raised.
 
-### Footprint
-
-```
-files:      .devcontainer/Dockerfile, tests/containers.test.sh, docs/container-templates.md, CONTRIBUTING.md, changelog.d/249.md, docs/plans/2026-11-29-python-devcontainer-249.md, docs/plans/2026-11-30-python-devcontainer-249-round-2.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
-
 ## Outcome
 
 **Plan file:** `docs/plans/2026-11-29-python-devcontainer-249.md` (approved by the engineer 2026-11-29; left unstaged for them to commit).
@@ -74,8 +65,33 @@ sequenced:  none
 
 **Intake questions resolved.** None; `init.md` left none open.
 
+
+### Round 2
+
+2026-11-30
+(send-back from qc.md round 1)
+
+**Plan file:** `docs/plans/2026-11-30-python-devcontainer-249-round-2.md` (approved by the engineer 2026-11-30; left unstaged for them to commit). **Shape:** an executable plan under `docs/plans/`, three checkbox tasks, each with its own proof command; round 1's plan stands for everything this round does not change.
+
+**Decisions.** F1 (blocking, `qc.md` Q2 answered A): the `CONTRIBUTING.md` rule drops its directory list and says "Every script this repository commits, its tests included, is plain bash and does not require Python" (Task 2). F4 (Task 1): the test matches `python3` as a whole package name, so `python3-minimal` no longer passes. F2 (Task 3): `docs/container-templates.md` says codeo's container installs `python3` in its toolchain section instead of "does exactly that". F5 goes with F1's rewrite. No new question was raised.
+
+**Rejected / left out.** F3 (`.devcontainer/README.md:308`) is left for `/codeo:triage`: its sentence is addressed to template adopters and #243's footprint lists that file. A test that scans committed files for Python is out of scope in the issue.
+
+**Documentation pages the plan changes.** `CONTRIBUTING.md` (Task 2) and `docs/container-templates.md` (Task 3). `.devcontainer/Dockerfile` is not changed, so the host run in `qc.md` Q1 (`Python 3.14.4`) stands for criterion 1; the plan has no host task.
+
+**Intake questions resolved.** None.
+
+### Footprint
+
+```
+files:      .devcontainer/Dockerfile, tests/containers.test.sh, docs/container-templates.md, CONTRIBUTING.md, changelog.d/249.md, docs/plans/2026-11-29-python-devcontainer-249.md, docs/plans/2026-11-30-python-devcontainer-249-round-2.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Log
 
 - 2026-11-29 — Q1-Q2 raised · cost: 1m · fable-5-2 78k in + 560k cached / 9k out
 - 2026-11-29 — Q1-Q2 answered; planned: docs/plans/2026-11-29-python-devcontainer-249.md · cost: 8m · fable-5-2 82k in + 766k cached / 10k out · sonnet-5-5 97k in + 924k cached / 11k out
-- 2026-11-30 — round 2 (send-back from qc.md round 1): no question raised; round 2 plan drafted, awaiting approval · cost: 1m · fable-5-2 220k in + 267k cached / 6k out
+- 2026-11-30 — round 2 (send-back from qc.md round 1): no question raised; round 2 planned: docs/plans/2026-11-30-python-devcontainer-249-round-2.md
