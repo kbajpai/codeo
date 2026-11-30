@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The four sites are read and three of them need no decision. The WSL2 note does: Q1 picks how `fact_lan` learns the networking mode, and Q2 whether anyone checks it on a real WSL2 machine. The draft waits on both.
+Round 1. Q1 and Q2 are answered (probe with `wslinfo`, stub-tested only). The draft plan is at `.codeo/256/plan-draft.md`, awaiting the engineer's review.
 
 ## Questions
 
@@ -20,6 +20,7 @@ Round 1. The four sites are read and three of them need no decision. The WSL2 no
 Not offered: reading the Windows `.wslconfig` through `/mnt/c`. It needs the Windows profile path, fails when automount is off, and holds the mode that was asked for, not the one in effect (Windows falls back to NAT when it cannot mirror).
 
 **Answer:**
+Probe with `wslinfo --networking-mode`, drop the note only on `mirrored` (engineer, in the conversation, 2026-11-30: "Go with your picks", the recommended option).
 
 ### Q2 — Is the probe checked on a real WSL2 machine before the pull request, or stub-tested only?
 
@@ -28,6 +29,7 @@ Not offered: reading the Windows `.wslconfig` through `/mnt/c`. It needs the Win
 **Options:** stub-tested only, said so in the pull request · add the host task, I have a WSL2 machine to run it on.
 
 **Answer:**
+Stub-tested only, said so in the pull request (engineer, in the conversation, 2026-11-30: "Go with your picks"; no WSL2 machine was offered).
 
 ## Notes
 
@@ -48,3 +50,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-11-30 — Q1-Q2 raised · cost: codeo 1.0.14 · 2m · fable-5-2 115k in + 785k cached / 9k out
+- 2026-11-30 — Q1-Q2 answered, draft written to plan-draft.md for review · cost: codeo 1.0.14 · 17m · fable-5-2 119k in + 1.1M cached / 10k out · sonnet-5-5 123k in + 314k cached / 8k out
