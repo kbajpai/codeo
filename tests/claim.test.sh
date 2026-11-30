@@ -114,11 +114,9 @@ assert_eq "origin has A's tip" "$(git -C "$a_wt" rev-parse HEAD)" "$a_tip"
 case_desc="second push on the same name is refused and names the first pusher"
 run_claim 42 feat/x "$b_wt"
 assert_eq "exit" 2 "$status"
-assert_contains "names the pusher" "pushed by Engineer A <a@example.com>" "$err"
-assert_contains "names the dossier" "it carries #42's init.md" "$err"
-assert_contains "names the issue line" "| Issue |" "$err"
+assert_contains "names the claim" "claim: #42 is already claimed by unknown on feat/x, since " "$err"
 assert_eq "origin unchanged" "$a_tip" "$(git -C "$o" rev-parse feat/x)"
-assert_eq "one stderr line is the refusal" 1 "$(grep -c 'already exists on origin' <<<"$err")"
+assert_eq "one stderr line is the refusal" 1 "$(grep -c 'already claimed' <<<"$err")"
 
 case_desc="a descendant of origin's tip is refused too (no fast-forward claim)"
 git -C "$b_wt" reset -q --hard "$a_tip"
@@ -720,8 +718,90 @@ run_claim 44 feat/d "$d1"
 assert_eq "first exit" 0 "$status"
 run_claim 44 feat/d "$d2"
 assert_eq "second exit" 2 "$status"
-assert_contains "names the first pusher" "pushed by Engineer D <d@example.com>" "$err"
+assert_contains "names the claim" "claim: #44 is already claimed by unknown on feat/d, since " "$err"
 sed -i 's/"baseBranch":"develop"/"baseBranch":"main"/' "$project/.codeo/config.json"
+
+# --- the per-issue claim ref (#197) -----------------------------------------------------------
+
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch_root/xdg"
+
+case_desc="claim_creates_both_refs"
+ko=$(fresh_origin); k=$(clone_of "$ko")
+k_wt=$(worktree_for "$k" feat/7-old 7 "Engineer A" a@example.com)
+run_claim 7 feat/7-old "$k_wt" alice
+assert_eq "exit" 0 "$status"
+assert_contains "claimed" "claim: #7 claimed feat/7-old" "$out"
+assert_eq "branch on origin" "$(git -C "$k_wt" rev-parse HEAD)" "$(git -C "$ko" rev-parse refs/heads/feat/7-old)"
+claim_sha=$(git -C "$ko" rev-parse refs/heads/codeo-claim/7)
+assert_eq "empty tree" "$(git hash-object -t tree /dev/null)" "$(git -C "$ko" rev-parse "$claim_sha^{tree}")"
+assert_eq "message" $'codeo-claim #7\n\nIssue: 7\nBranch: feat/7-old\nClaimant: alice' "$(git -C "$ko" log -1 --format=%B "$claim_sha" | sed '/^$/N;/^\n$/D' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')"
+assert_eq "author" "codeo-claim <codeo-claim@invalid>" "$(git -C "$ko" log -1 --format='%an <%ae>' "$claim_sha")"
+assert_eq "committer" "codeo-claim <codeo-claim@invalid>" "$(git -C "$ko" log -1 --format='%cn <%ce>' "$claim_sha")"
+assert_eq "dates are the tip's" "$(git -C "$k_wt" log -1 --format=%cI HEAD)|$(git -C "$k_wt" log -1 --format=%cI HEAD)" "$(git -C "$ko" log -1 --format=%aI "$claim_sha")|$(git -C "$ko" log -1 --format=%cI "$claim_sha")"
+
+case_desc="claim without a login says unknown"
+ko2=$(fresh_origin); k2=$(clone_of "$ko2")
+k2_wt=$(worktree_for "$k2" feat/8 8 "Engineer A" a@example.com)
+run_claim 8 feat/8 "$k2_wt"
+assert_eq "exit" 0 "$status"
+assert_contains "unknown" "Claimant: unknown" "$(git -C "$ko2" log -1 --format=%B refs/heads/codeo-claim/8)"
+
+case_desc="retitle_second_refused"
+k_b=$(clone_of "$ko")
+kb_wt=$(worktree_for "$k_b" feat/7-new 7 "Engineer B" b@example.com)
+claim_before=$(git -C "$ko" rev-parse refs/heads/codeo-claim/7)
+run_claim 7 feat/7-new "$kb_wt" bob
+assert_eq "exit" 2 "$status"
+assert_contains "names the old branch" "feat/7-old" "$err"
+assert_contains "names the claimant" "already claimed by alice on feat/7-old, since $(git -C "$k_wt" log -1 --format=%cs HEAD);" "$err"
+assert_contains "remedy" "resume it there, or delete feat/7-old and codeo-claim/7 on origin to start over" "$err"
+assert_eq "one stderr line" 1 "$(wc -l <<<"$err")"
+assert_eq "new branch not on origin" "" "$(git -C "$ko" branch --list feat/7-new)"
+assert_eq "claim ref unchanged" "$claim_before" "$(git -C "$ko" rev-parse refs/heads/codeo-claim/7)"
+
+case_desc="a rejected atomic push leaves both refs unwritten for the loser"
+ko3=$(fresh_origin); k3a=$(clone_of "$ko3"); k3b=$(clone_of "$ko3")
+git -C "$ko3" update-ref refs/heads/codeo-claim/9 "$(git -C "$ko3" rev-parse HEAD)"
+k3_wt=$(worktree_for "$k3b" feat/9 9 "Engineer B" b@example.com)
+run_claim 9 feat/9 "$k3_wt" bob
+assert_eq "exit" 2 "$status"
+assert_eq "branch absent" "" "$(git -C "$ko3" branch --list feat/9)"
+assert_eq "claim ref unchanged" "$(git -C "$ko3" rev-parse HEAD)" "$(git -C "$ko3" rev-parse refs/heads/codeo-claim/9)"
+
+case_desc="concurrent_one_wins"
+for round in 1 2 3 4 5; do
+    co=$(fresh_origin); ca=$(clone_of "$co"); cb=$(clone_of "$co")
+    ca_wt=$(worktree_for "$ca" feat/c-a 11 "Engineer A" a@example.com)
+    cb_wt=$(worktree_for "$cb" feat/c-b 11 "Engineer B" b@example.com)
+    (cd "$project" && rc=0 && { bash "$claim" 11 feat/c-a "$ca_wt" a >/dev/null 2>&1 || rc=$?; } && echo "$rc" > "$scratch_root/rc.a") &
+    (cd "$project" && rc=0 && { bash "$claim" 11 feat/c-b "$cb_wt" b >/dev/null 2>&1 || rc=$?; } && echo "$rc" > "$scratch_root/rc.b") &
+    wait
+    zeros=0
+    for r in a b; do [[ $(cat "$scratch_root/rc.$r") == 0 ]] && zeros=$((zeros + 1)); done
+    assert_eq "round $round: exactly one exit 0" 1 "$zeros"
+    heads=$(git -C "$co" for-each-ref --format='%(refname)' 'refs/heads/feat/c-*' | wc -l)
+    assert_eq "round $round: exactly one branch on origin" 1 "$heads"
+done
+
+case_desc="rerun_identical_is_zero"
+run_claim 7 feat/7-old "$k_wt" alice
+assert_eq "exit" 0 "$status"
+assert_eq "claim ref unchanged" "$claim_before" "$(git -C "$ko" rev-parse refs/heads/codeo-claim/7)"
+
+case_desc="claimed_reads"
+kr=$(clone_of "$ko"); git -C "$kr" fetch -q origin 'refs/heads/codeo-claim/*:refs/remotes/origin/codeo-claim/*'
+run_claim --claimed 7 "$kr"
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: #7 is claimed by alice on feat/7-old since $(git -C "$k_wt" log -1 --format=%cs HEAD)" "$out"
+run_claim --claimed 99 "$kr"
+assert_eq "no claim exit" 3 "$status"
+assert_eq "no claim line" "claim: #99 has no claim" "$out"
+
+case_desc="--claimed exits 1 on a claim ref whose message does not parse"
+bad=$(GIT_AUTHOR_NAME=x GIT_AUTHOR_EMAIL=x@x GIT_COMMITTER_NAME=x GIT_COMMITTER_EMAIL=x@x git -C "$kr" commit-tree -m "hello" "$(git -C "$kr" hash-object -w -t tree /dev/null)")
+git -C "$kr" update-ref refs/remotes/origin/codeo-claim/12 "$bad"
+run_claim --claimed 12 "$kr"
+assert_eq "exit" 1 "$status"
 
 if ((failures)); then
     echo "$failures case(s) failed"
