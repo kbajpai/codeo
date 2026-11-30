@@ -71,6 +71,12 @@ check "stamp fenced log line" "" "$(printf '%s\n' "$fence"text '- 2026-11-30 —
 check "stamp after closed fence" "1.0.2" "$(printf '%s\n' "$fence" 'codeo: 1.0.9' "$fence" '- 2026-11-30 — a · cost: codeo 1.0.2' | codeo_stamps_of)"
 check "stamp before fence" "1.0.1" "$(printf '%s\n' 'codeo: 1.0.1' "$fence" 'codeo: 1.0.9' "$fence" | codeo_stamps_of)"
 check "stamp unclosed fence swallows the rest" "" "$(printf '%s\n' "$fence" 'codeo: 1.0.9' | codeo_stamps_of)"
+tilde=$'~~~'
+check "stamp tilde fence" "" "$(printf '%s\n' "$tilde" 'codeo: 1.0.9' '- 2026-11-30 — a · cost: codeo 1.0.9 · 3m' "$tilde" | codeo_stamps_of)"
+check "stamp after tilde fence" "1.0.2" "$(printf '%s\n' "$tilde" 'codeo: 1.0.9' "$tilde" 'codeo: 1.0.2' | codeo_stamps_of)"
+check "stamp indented fence" "" "$(printf '%s\n' "  $fence" 'codeo: 1.0.9' '- 2026-11-30 — a · cost: codeo 1.0.9 · 3m' "  $fence" | codeo_stamps_of)"
+check "stamp after indented fence" "1.0.2" "$(printf '%s\n' "  $fence" 'codeo: 1.0.9' "  $fence" 'codeo: 1.0.2' | codeo_stamps_of)"
+check "stamp four-space indent is not a fence" "1.0.9" "$(printf '%s\n' "    $fence" 'codeo: 1.0.9' | codeo_stamps_of)"
 check "stamp fenced crlf" "" "$(printf '%s\r\n' "$fence" 'codeo: 1.0.9' "$fence" | codeo_stamps_of)"
 
 if ((${#failures[@]})); then

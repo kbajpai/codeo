@@ -14,8 +14,8 @@
 #                            in a Log line, after ` · ` (up to the next space), and the text after a `codeo: ` lock
 #                            line. A Log line without that field prints nothing. The stamp is the raw
 #                            text, so a mangled one such as `1.0` is printed for the caller to report.
-#                            Lines inside a fenced code block (opened and closed by a line starting
-#                            with three backticks) are examples, not stamps, and are ignored. A fence
+#                            Lines inside a fenced code block (opened and closed by a line that starts, after at
+#                            most three spaces, with three backticks or three tildes) are examples, not stamps, and are ignored. A fence
 #                            that is never closed swallows the rest of the input: it fails open.
 
 codeo_version() {
@@ -47,7 +47,7 @@ codeo_version_cmp() {
 }
 
 codeo_stamps_of() {
-    tr -d '\r' | awk '/^```/ { fenced = !fenced; next } !fenced' | sed -nE \
+    tr -d '\r' | awk '/^ ? ? ?(```|~~~)/ { fenced = !fenced; next } !fenced' | sed -nE \
         -e 's/^codeo: (v?[0-9][0-9A-Za-z._-]*) *$/\1/p' \
         -e 's/^- .* · cost: codeo (v?[0-9][0-9A-Za-z._-]*)( ·.*)?$/\1/p'
 }
