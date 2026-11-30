@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), codename, gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -95,6 +95,61 @@ else
         report ok codename "$codename"
     else
         report fail codename "\"$codename\" is not valid: lower-case letters, digits and single hyphens between them, starting with a letter, 2-30 characters"
+    fi
+fi
+
+# config-keys: every key the config holds, at every level, must be in lib/config-keys.tsv, else it is a typo
+# or was written for a newer codeo and no codeo reads it. One line names every unknown key; one known key
+# at the same level a single edit away is offered as the likely intent. A trailing .* in the table marks a
+# free map (board.statuses, labelTypes): the map and everything beneath it passes.
+keys_within_one_edit() { # a b: succeeds when b is a, or a with one character inserted, deleted or replaced
+    local a=$1 b=$2 i
+    ((${#a} - ${#b} <= 1 && ${#b} - ${#a} <= 1)) || return 1
+    [[ $a != "$b" ]] || return 1
+    local n=${#a}; ((${#b} < n)) && n=${#b}
+    i=0; while ((i < n)) && [[ ${a:i:1} == "${b:i:1}" ]]; do i=$((i + 1)); done
+    if ((${#a} == ${#b})); then
+        [[ ${a:i+1} == "${b:i+1}" ]]
+    elif ((${#a} > ${#b})); then
+        [[ ${a:i+1} == "${b:i}" ]]
+    else
+        [[ ${a:i} == "${b:i+1}" ]]
+    fi
+}
+if [[ $config_ok -eq 0 ]]; then
+    report fail config-keys "skipped: config is unusable"
+else
+    key_table=$CODEO_PLUGIN_ROOT/lib/config-keys.tsv
+    known=() free=() unknown=()
+    while IFS= read -r k; do
+        [[ -n $k && $k != '#'* ]] || continue
+        if [[ $k == *.'*' ]]; then free+=("${k%.\*}"); known+=("${k%.\*}"); else known+=("$k"); fi
+    done < "$key_table"
+    while IFS= read -r path; do
+        [[ -n $path ]] || continue
+        for u in ${unknown[@]+"${unknown[@]}"}; do [[ $path == "$u".* ]] && continue 2; done
+        for k in "${known[@]}"; do [[ $path == "$k" ]] && continue 2; done
+        for k in ${free[@]+"${free[@]}"}; do [[ $path == "$k".* ]] && continue 2; done
+        unknown+=("$path")
+    done < <(jq -r '[paths | map(if type == "number" then "[]" else . end) | join(".")] | unique | .[]' "$CODEO_STATE_DIR/config.json" 2>/dev/null)
+    if [[ ${#unknown[@]} -eq 0 ]]; then
+        report ok config-keys "every key is known"
+    else
+        parts=()
+        for path in "${unknown[@]}"; do
+            parent="" leaf=$path
+            [[ $path == *.* ]] && { parent=${path%.*}.; leaf=${path##*.}; }
+            near=()
+            for k in "${known[@]}"; do
+                [[ $k == "$parent"* && ${k#"$parent"} != *.* ]] || continue
+                keys_within_one_edit "$leaf" "${k#"$parent"}" && near+=("$k")
+            done
+            part="unknown key $path (misspelt, or written for a newer codeo)"
+            [[ ${#near[@]} -eq 1 ]] && part+="; did you mean ${near[0]}?"
+            parts+=("$part")
+        done
+        joined=$(printf '%s, ' "${parts[@]}")
+        report fail config-keys "${joined%, }"
     fi
 fi
 

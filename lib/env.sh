@@ -21,7 +21,8 @@
 #   codeo_docs_dir                docsDir, or "docs" when the key is absent
 #   codeo_plans_dir               plansDir, or "docs/plans" when the key is absent
 #
-# Config keys (.codeo/config.json):
+# Config keys (.codeo/config.json). A new key is also added to lib/config-keys.tsv, the table
+# /codeo:doctor's config-keys check reads; without it doctor reports the key as unknown:
 #   schema                  integer, required, <= CODEO_SCHEMA
 #   repo{owner,name}        required
 #   baseBranch              required
