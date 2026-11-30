@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is in progress and stopped before the verdict. The build and the full suite pass. Criteria 2-5 are met on this pass's evidence. Two questions block the verdict: Q1 is criterion 1's evidence, which only the engineer's host can give, and Q2 is how severe the review's one Important finding is, which depends on what the rule's list was meant to cover.
+Round 1 is in progress and stopped before the verdict. The build and the full suite pass, and criteria 1-4 are met (criterion 1 on the engineer's host run: `Python 3.14.4`). Q1 is answered. Q2 is open: how severe F1 is, which depends on what the rule's directory list was meant to cover.
 
 ## Questions
 
@@ -19,6 +19,7 @@ Round 1 is in progress and stopped before the verdict. The build and the full su
 **My recommendation:** paste the output. Expected: one line starting `Python 3.`.
 
 **Answer:**
+Task 5 run on the engineer's host, pasted 2026-11-30, against the pushed branch: `docker build -t codeo-249-proof https://github.com/kbajpai/codeo.git#feat/249-add-python-this-repo-s:.devcontainer` finished (step 5/7, the toolchain `RUN`, was rebuilt in 8.7 s, not cached); `docker run --rm codeo-249-proof python3 --version` printed `Python 3.14.4`; `docker rmi codeo-249-proof` removed the image. The image's user is `dev`, so criterion 1 is met.
 
 ### Q2 — Is the list in the new CONTRIBUTING.md rule meant to be exhaustive? (F1's severity)
 
@@ -47,7 +48,7 @@ These are the pass's results so far. Step 11 writes them into the round once Q1 
 - Overlay points `invariants-extra` and `wiki-rules` are not defined (exit 3). `.invariants` is unset.
 
 **Criteria so far.**
-1. **Open (Q1).** `.devcontainer/Dockerfile:43` adds `python3` to the toolchain `apt-get install`, which runs as root before `USER dev`. It has not been observed running.
+1. **Met (Q1).** Task 5 on the engineer's host printed `Python 3.14.4`. `.devcontainer/Dockerfile:43` adds `python3` to the toolchain `apt-get install`, which runs as root before `USER dev`. It has not been observed running.
 2. **Met.** `git diff origin/main...HEAD -- .devcontainer/Dockerfile` changes only line 39 (the comment) and adds line 43, both inside the markers. `codeos_dockerfile_equals_the_template_outside_the_toolchain_section` passes in `bash tests/run.sh containers`.
 3. **Met.** `git diff 0d9592f..HEAD --stat -- templates .sbx` is empty. The new case `codeos_toolchain_installs_python3_and_the_template_names_no_python` passes.
 4. **Met.** `docs/container-templates.md:121`, in *Adding your toolchain*.
