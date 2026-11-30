@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is built and waits for `/codeo:qc`: it answers the blocking finding of qc.md round 2 (the skew check did not read an archived dossier) and four cheap non-blocking ones. The build passes and the focused suites pass; QC runs the whole suite.
+Round 4 is built and waits for `/codeo:qc`: it answers the two blocking findings of qc.md round 3 (the stamp reader scoped and fenced its input wrongly across dossier files) and two cheap non-blocking ones. The build passes and the focused suites pass; QC runs the whole suite.
 
 ## Questions
 
@@ -91,8 +91,31 @@ None.
 
 **Deviations from the plan.** None beyond rounds 1 and 2. Reviewer Minors left as they are: a fence of one type is closed by the other type; a redundant clause in one `tests/doctor.test.sh` assertion; `docs/handoff.md` and `docs/updating.md` do not say that a development version skips the check (the changelog and the code comments do).
 
+### Round 4 — 2026-11-30
+(send-back from qc.md round 3)
+
+**What was answered.** QC round 3 found two blocking defects and three non-blocking ones. Each was checked against the code before work started: F19, F20 and F21 had been reproduced by hand in QC with scratch inputs, and F22 was confirmed by reading the `plugin-pin` branch in `scripts/doctor.sh`, where a `?` comparison falls into the "older" branch.
+
+**Built (commits ac5ad64 and 23b48a3).**
+- F19 and F20, one redesign of the stamp reader in `lib/version.sh`: `codeo_stamps_of` reads the text of one dossier file and prints only the stamps of the bullets under its `## Log` heading, with fence state local to the call (a fence opens with three or more backticks or tildes after at most three spaces and closes only with the same character at least as long, so a `~~~` block containing a backtick line, or a four-backtick block closed by three, stays open, and an unclosed fence hides the rest of its own file only); `codeo_lock_stamp_of` is new and reads only the lock's `codeo:` line; `codeo_skew_warn` now takes stamp lines on stdin. `version_skew` in `scripts/lock.sh` reads the lock and then each file of `.codeo/<N>/` and `.codeo/done/<N>/` on its own, and `scripts/inflight.sh` and `scripts/overlap.sh` loop per file. A column-0 `codeo:` line in issue text or notes, a stamp-shaped bullet outside `## Log`, and an unclosed fence in an earlier file no longer change what is read.
+- F21: `codeo_skew_warn` is silent for a development plugin version, so `inflight.sh` and `overlap.sh` no longer warn about every stamped workflow.
+- F22: `plugin-pin` reports `ok … cannot verify, this plugin's version (<ver>) is not a release version` for a version that is not exactly X.Y.Z.
+- Tests: new and updated cases in `tests/version.test.sh`, `tests/lock-verify.test.sh`, `tests/inflight.test.sh`, `tests/overlap.test.sh` and `tests/doctor.test.sh`; each finding's tests failed before its fix.
+- Fix round 1 (23b48a3): the first commit changed `scripts/lock.sh` from mode 100755 to 100644 by accident; the mode is restored and `git diff --summary` over the round shows no mode change.
+
+**Documentation pages changed.** `docs/handoff.md`, `docs/updating.md`, `docs/skills.md`, `README.md`, `changelog.d/200.md`; the header comment of `lib/version.sh` describes what is read.
+
+**Build result.** The shell suite's build is `true`: exit 0. The focused suites for the touched files (`version`, `lock`, `inflight`, `overlap`, `doctor`, `usage`, `readme`, `skills`, `changelog`, `setup`, `init`) pass; the whole suite is `/codeo:qc`'s to run.
+
+**Base branch.** Step 2a reported the branch already contains `origin/main`; nothing to merge or re-check.
+
+**Not taken in this round.** F23 (one stray newer stamp leaves teammates between the pin and the refusal) is for a plan round; F4 (`/codeo:init`'s resume has no skew check), F5 (the footprint in `plan.md` omits `lib/env.sh`, `tests/init.test.sh` and `tests/readme.test.sh`; it needs `/codeo:plan` before `qc-verdict` runs on the pull request), F8, F9, F11 and F17 stay as classified. F15 is closed by F19's change.
+
+**Deviations from the plan.** `lib/version.sh`'s three reader functions changed interface (they have no callers outside the three scripts and the tests). No new deviation otherwise.
+
 ## Log
 
 - 2026-11-30 — implemented round 1: Tasks 1-8, final-review fix wave, build and full suite pass · cost: 51m · sonnet-5-5 1.1M in + 33.7M cached / 175k out
 - 2026-11-30 — implemented round 2 (send-back from qc.md round 1): F1, F2 blocking and F3, F6, F7, F10 fixed · cost: 6m · sonnet-5-5 174k in + 6.2M cached / 32k out
 - 2026-11-30 — implemented round 3 (send-back from qc.md round 2): F12 blocking and F13, F14, F16, F18 fixed · cost: 9m · sonnet-5-5 169k in + 7.3M cached / 32k out
+- 2026-11-30 — implemented round 4 (send-back from qc.md round 3): F19, F20 blocking and F21, F22 fixed · cost: 14m · sonnet-5-5 215k in + 11.6M cached / 44k out
