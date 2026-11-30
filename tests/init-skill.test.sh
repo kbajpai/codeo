@@ -116,6 +116,13 @@ step_contains "step 8 proceeds only when nothing is open" 8 'only when nothing i
 grep -qF -- '<!-- rule: init-12 -->' "$skill" || fail "no init-12 rule"
 grep -qF -- 'approved in advance by the command that started this run' "$skill" || fail "no approved-in-advance note wording"
 
+# Card moves are conditional on the status the skill saw (#197); exit 4 is skipped, not failed.
+step_contains "a fresh claim moves Ready to in progress only" 9 'board.sh" set <N> "$IN_PROGRESS" --from "$READY"'
+step_contains "a resume moves from where a stash or abandon left it" 6 'board.sh" set <N> "$IN_PROGRESS" --from "$READY,$BACKLOG,$IN_PROGRESS"'
+step_contains "a fresh claim reads exit 4 as skipped" 9 'Exit 4'
+step_contains "a fresh claim reports board: skipped" 9 'board: skipped — #<N> is <current>'
+step_contains "a resume reads exit 4 as skipped" 6 'board: skipped — #<N> is <current>'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

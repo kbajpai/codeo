@@ -57,7 +57,11 @@ Every card move is part of its step and never a gate on it. Quote the `board.sh`
 prints in the report and end that invocation's `## Log` line with `board: <status> on #<n>…`; a
 failure — a refusal in a hosted session, a token without the `project` scope — is reported with
 `#<N>` and the status to move it to by hand, the `## Log` line ends `board: failed — <reason>`, and
-the step carries on.
+the step carries on. Every move but Done passes `--from`, the statuses the card may be in for it to
+move, and `board.sh` exits 4 when it is in none of them, printing `board.sh: #<N> is <current>, not
+<list> — nothing moved`: the card moved while the skill ran. That is reported as `board: skipped —
+#<N> is <current>`, never as a failure; the `## Log` line ends `board: skipped — <current>`, the
+step carries on, and the closing message says to check the card by hand.
 
 ## Phase detection
 
@@ -310,7 +314,7 @@ is the container the message names.
    `— pull request opened` heads exactly one round, and a re-run that finds a
    `— pull request updated` round after the latest review round adds no second one.
 
-   **Move the card** — with a board — `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_REVIEW"`,
+   **Move the card** — with a board — `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_REVIEW" --from "$IN_PROGRESS,$IN_REVIEW"`,
    once the pull request is open; on a return from review the same call puts it back, since the
    send-back moved it to `$IN_PROGRESS`. Exit 3 (`board: not configured`) skips it. The card is
    handled as the preamble says: never a gate on the pull request or the dossier.
@@ -471,8 +475,8 @@ is the container the message names.
       `### Round` in `qc.md`'s `## Outcome` now, which step 2 compares the next clear round
       against. This round is what `/codeo:implement` reads after the send-back.
     - Move the card back, with a board:
-      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS"`, handled as the
-      preamble says; the send-back carries on whatever it prints.
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS" --from "$IN_REVIEW,$IN_PROGRESS"`, handled as the
+      preamble says (exit 4 is `board: skipped — #<N> is <current>`); the send-back carries on whatever it prints.
     - Append this invocation's `## Log` line, ending ` · cost: ` with what
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints. Commit, staged by name — the
       rename `archive.sh` staged, and `.codeo/<N>/close.md` — with the subject
@@ -715,9 +719,9 @@ resume on. Then let go of what a parked workflow must not hold, in this order:
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" user whoami` prints, the caller step 0 verified,
   only when step 0's `verify` passed without an override. With an override and no owner, skip the
   call and say so rather than stopping. Never remove a login that was not verified.
-- With a board, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$READY"`, so the board
+- With a board, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$READY" --from "$IN_PROGRESS,$IN_REVIEW,$READY"`, so the board
   shows it free too, and so `/codeo:init`, which starts only a Ready issue, can start it again.
-  Handled as the preamble says: a failure is written into `close.md`'s outcome with `#<N>` and the
+  Handled as the preamble says (exit 4 is `board: skipped — <current>`): a failure is written into `close.md`'s outcome with `#<N>` and the
   status to move it to by hand, and never stops the stash.
 
 Then write beneath the round what the environment is left carrying, when a `Deployed revision:`
@@ -758,8 +762,8 @@ resuming it. Then everything a stash does, in the same order: the dossier back t
 it was archived, committed and pushed with the subject
 `docs(codeo): close dossier for #<N> — abandoned`; the environment put back; every lease released;
 the assignee removed. Bar the board: an abandoned issue is not Ready, so with a board
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$BACKLOG"` moves its card there, handled
-as a stash's is (`board: Backlog on #<n>…`, or `board: failed — <reason>` with the card left for
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$BACKLOG" --from "$IN_PROGRESS,$IN_REVIEW,$BACKLOG"` moves its card there, handled
+as a stash's is (`board: Backlog on #<n>…`, `board: skipped — <current>` on exit 4, or `board: failed — <reason>` with the card left for
 the engineer to move by hand). Then the `## Log` line and the last commit and push. It deletes
 the branch only if the engineer asks, after the
 same confirmation as step 14 — what the branch carries shown, and asked once, saying that

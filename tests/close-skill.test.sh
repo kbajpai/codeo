@@ -189,6 +189,10 @@ step_contains "the record commit is PR-subjected" 7 '— PR #<pr>'
 step_contains "a resumed archive push is a phase row" 1 'resumed after the archive push'
 step_contains "an open pull request with no recorded round is a phase row" 1 'no round in `close.md` records this pull request'
 
+step_contains "the In review move is conditional" 6 'board.sh" set <N> "$IN_REVIEW" --from "$IN_PROGRESS,$IN_REVIEW"'
+grep -qF -- 'exit 4' "$skill" || fail "the preamble does not name exit 4"
+grep -qF -- 'board: skipped — <current>' "$skill" || fail "the preamble has no board: skipped line"
+
 # Step 7: the review-return comment body is written outside the tree.
 step_order "the review-return comment body is a mktemp file" 7 'pr comment <PR> <body-file>' 'mktemp'
 
@@ -241,7 +245,8 @@ step_contains "the feedback is collected verbatim" 11 'verbatim'
 step_contains "the reviews are read" 11 'github.sh" pr reviews <PR>'
 step_contains "the inline comments are read" 11 'github.sh" pr review-comments <PR>'
 step_contains "the dossier is un-archived" 11 'archive.sh" --undo <N>'
-step_contains "the card goes back to in progress" 11 'board.sh" set <N> "$IN_PROGRESS"'
+step_contains "the card goes back to in progress" 11 'board.sh" set <N> "$IN_PROGRESS" --from "$IN_REVIEW,$IN_PROGRESS"'
+step_contains "the send-back reads exit 4 as skipped" 11 'board: skipped — #<N> is <current>'
 step_contains "the sender never starts the fixing" 11 'never start the fixing'
 step_contains "the send-back hands off to implement" 11 '/codeo:implement'
 
@@ -254,6 +259,7 @@ step_contains "a squashed branch cannot be told apart by ancestry" 12 'squash'
 step_contains "the issue is checked closed" 13 'github.sh" issue view <N>'
 step_contains "an open issue is offered, not closed" 13 "don't on your own"
 step_contains "the card is Done" 13 'board.sh" set <N> "$DONE"'
+must_lack "the Done move stays unconditional" '"$DONE" --from'
 step_contains "the ci-publish-check point is fetched" 13 'overlay.sh" close ci-publish-check'
 step_order "the ci-publish-check exit 3 is handled" 13 'close ci-publish-check' 'on exit 3'
 step_order "the ci-publish-check failure exits are handled" 13 'close ci-publish-check' 'on exit 1, 2 or 4'
@@ -409,8 +415,9 @@ section_contains "close-11 never infers a stash" "$stash_section" 'Never infer a
 section_contains "close-13 names the skill not to use" "$stash_section" 'finishing-a-development-branch'
 section_contains "a stash releases every lease" "$stash_section" 'lease release-all <N>'
 section_order "the put-back comes before the release" "$stash_section" 'close put-back' 'lease release-all <N>'
-section_contains "a stash moves the card to Ready" "$stash_section" 'board.sh" set <N> "$READY"'
-section_contains "an abandon moves the card to Backlog" "$stash_section" 'board.sh" set <N> "$BACKLOG"'
+section_contains "a stash moves the card to Ready" "$stash_section" 'board.sh" set <N> "$READY" --from "$IN_PROGRESS,$IN_REVIEW,$READY"'
+section_contains "an abandon moves the card to Backlog" "$stash_section" 'board.sh" set <N> "$BACKLOG" --from "$IN_PROGRESS,$IN_REVIEW,$BACKLOG"'
+section_contains "a refused stash or abandon move is skipped, not failed" "$stash_section" 'board: skipped — <current>'
 section_contains "init resumes a stash" "$stash_section" '/codeo:init #<N>'
 section_contains "an open pull request stays open" "$stash_section" 'stays open'
 section_contains "the abandon deletes the branch only on request" "$stash_section" 'same confirmation as step 14'

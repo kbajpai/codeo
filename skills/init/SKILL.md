@@ -268,11 +268,11 @@ is the container the message names.
    <branch>`, and write nothing else — no assignee, no card move. Exit 1 is a push failure of
    another kind; report git's message and stop. On exit 0, `git worktree remove <scratch>`, then
    run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue assignee-add <N> <login>` and, with a board,
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS"` (a stash normally moved
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS" --from "$READY,$BACKLOG,$IN_PROGRESS"` (a stash normally moved
    it back to Ready and an abandon to the backlog, but a failed move or a lost checkout may have
    left it anywhere). Quote the line(s) it prints in this turn's output. A failed `assignee-add` here is recorded as step 9 says (an `assignee-add failed` line under `## Notes`, its own commit, pushed, and reported in the closing message). A failure moving the card
    (refused in a web session, or a missing `project` scope) is reported — say to move `#<N>` to
-   `$IN_PROGRESS` by hand — and the claim still stands; go on to step 10 regardless. Any other checkout of
+   `$IN_PROGRESS` by hand — and the claim still stands. Exit 4 (the card is in none of those statuses) is reported as `board: skipped — #<N> is <current>`, not as a failure: say to check the card by hand; go on to step 10 regardless. Any other checkout of
    this branch the engineer still has open needs `git pull --ff-only` there, because the resume
    pushed a commit it does not have. If the pull is refused, that checkout has commits it never
    pushed: stop and name them (`git log origin/<branch>..`), and leave them to the engineer as
@@ -339,7 +339,7 @@ is the container the message names.
    Then `git worktree remove <scratch>` — the local `<branch>` stays, tracking `origin/<branch>`
    (the push set its upstream) — and, now that the push has claimed the branch,
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue assignee-add <N> <login>`. Finally,
-   with a board, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS"` — the card
+   with a board, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS" --from "$READY"` — the card
    move is the claim as the board shows it, as the assignee is on the issue. It sets the Status
    on every synced project (`board.projects` plus the gate project) whose board has the option,
    adding the issue there first when it is missing, leaving a card on any other project alone, printing one `board.sh: #<N> <old> → <new> on #<project> <title>`
@@ -348,7 +348,9 @@ is the container the message names.
    step 10, not in the `## Log` line (a failed `assignee-add` has its own `## Notes` commit above). A failure here (refused in a web session, or a missing
    `project` scope) is reported and the claim still stands — say to move `#<N>` to `$IN_PROGRESS`
    by hand, and continue rather than stopping; the branch, dossier and lock never wait on the
-   board. With no board there is no call to make.
+   board. Exit 4 means the card is no longer Ready (someone moved it, or the issue was claimed elsewhere):
+   it is reported as `board: skipped — #<N> is <current>`, not as a failure, the claim still stands,
+   and the closing message says to check the card by hand. With no board there is no call to make.
 
    The push is what everything after this hangs on: the checkout the issue's later steps run in
    takes its lock from the `init.md` on it, and every skill commits its dossier onto it as it goes.

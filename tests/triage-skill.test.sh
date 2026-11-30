@@ -95,6 +95,12 @@ must_lack "no live-unknown note in Outcome" 'say so in the run'"'"'s `## Outcome
 must_lack "no skipped-review note in Outcome" 'from a local checkout for this source" in its `## Outcome`'
 must_lack "no still-resumes wording" 'An answered run still resumes'
 
+must_contain "mark Ready is conditional on the classified status" 'board.sh" set <N> ready --from <status>'
+must_contain "leave in backlog is conditional on the classified status" 'board.sh" set <N> backlog --from <status>'
+must_contain "resume is conditional on the classified status" 'set <N> ready --from <status>` — the stash already set it'
+must_contain "a refused move names exit 4" 'exits 4'
+must_contain "a refused move is skipped, not failed" 'board: skipped — #<N> is <current>'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
