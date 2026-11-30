@@ -502,6 +502,8 @@ grep -qF 'and its `codeo-claim/<N>` branch, which it deletes without asking' "$r
 grep -qF 'leftover `codeo-claim/<N>` and `codeo-live/<N>/<machine>` branches' "$repo/docs/skills.md" || fail skills-cleanup-claim "docs/skills.md cleanup does not name the claim branch in the leftover command"
 grep -qF 'The assignees are re-read before the claim push and you are added to them after it.' "$repo/README.md" || fail readme-order "README.md does not state the assignee order"
 
+grep -qF 'releases the issue'"'"'s `codeo-claim/<N>` branch with `claim.sh --release` on a merge and an abandon, never on a stash' "$repo/README.md" || fail readme-close-claim "README.md close walk-through does not name the claim branch release"
+
 if [[ $failed -ne 0 ]]; then
     exit 1
 fi
