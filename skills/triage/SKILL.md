@@ -22,8 +22,25 @@ command to run, never run.
 
 **It is what makes an issue startable.** `/codeo:init` starts only an issue whose Status on
 the project board is **Ready** (when a board is configured), and this skill is where the engineer
-says an issue is: *mark Ready* runs `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> ready`. Its other card move is
-*leave in the backlog* (`set <N> backlog`).
+says an issue is: *mark Ready* runs `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> ready --from "<status>"`. Its other card move is
+*leave in the backlog* (`set <N> backlog --from "<status>"`). Every `set` passes `--from` the quoted Status `board.sh status <N>` printed when the item was classified (`none` and `unset` included; for an issue just filed, read it first), so a card that moved since is never overwritten: `board.sh` exits 4, reported as `board: skipped — #<N> is <current>` and never as a failure.
+
+Before any card move, re-check that the issue is not started, immediately before the write (the
+move's `--from` guards the card, not the issue). Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/inflight.sh" --tsv`:
+a row whose first field is the issue means a workflow is in flight. `--tsv` exits 1 with one line
+when origin cannot be read: then do not move the card, report that line once under the run's
+`## Notes`, and leave the item unrecorded so it comes back next run. Also run
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue view <N>`: an `assignees` entry means someone has
+taken it, and a failed read likewise does not move the card. An issue listed in flight or with an
+assignee is skipped and reported as `board: skipped — #<N> is started` — the same family as the exit 4
+wording, not a failure; the item stays unrecorded and comes back next run. Exception: for the *Resume* move the in-flight row is the item itself and is not a reason to skip, because
+`inflight.sh` always lists a stashed or abandoned workflow. Resume checks instead that `inflight.sh --tsv` exits 0 (an unreadable origin
+still means do not move the card, report that line once under `## Notes` and leave the item
+unrecorded) and that `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue view <N>` shows no assignee,
+because a stash or an abandon removed the owner. Any assignee means someone took it: skip as
+`board: skipped — #<N> is started`; a failed read does not move the card. Each other card move below
+refers to this re-check as written.
+
 Those card moves are the only changes it makes outside
 its ledger, each only while acting on the engineer's answer.
 `/codeo:issue` writes the Backlog Status when it files a new issue, so a new issue is already in the Backlog when it reaches this skill; this skill's *leave in the backlog* records the decision, and moves the card only for an issue that is not there yet. When the project has no board
@@ -125,7 +142,8 @@ is the container the message names.
       - any `## Outcome` or `## Notes` line promising later work without an issue number next to it.
    2. **Parked work:**
       - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/inflight.sh"` for every workflow on a pushed branch,
-        with its last step, assignee and the `touched:`, `waits:` and `verdict:` lines. Read the
+        with its last step, assignee and the `touched:`, `waits:` and `verdict:` lines.
+        When `inflight.sh` exits non-zero, report its one `inflight:` line once under the run's `## Notes`, skip the in-flight classification and carry on. Read the
         threshold with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.triage.parkedDays // 7'`.
         A workflow whose `touched:` day count is more than the threshold is asked about as parked
         work, and so is one assigned to nobody: quote its `touched:` line and the threshold
@@ -193,8 +211,9 @@ is the container the message names.
         branch, or whose branch is still on origin, never finished `/codeo:close` — and its
         checkout is probably still open on someone's machine. Fingerprint `unclosed:<N>`; options
         *finish it* (`/codeo:close` in that checkout, named) · *dismiss (why)*.
-      - Branches on origin other than the base branch, `codeo/intake` and the `codeo-live/` signal
-        branches (a web session's live signal, which expires and is never a parked workflow), each looked up with
+      - Branches on origin other than the base branch, `codeo/intake`, the `codeo-live/` signal
+        branches (a web session's live signal, which expires and is never a parked workflow) and the `codeo-claim/` claim
+        branches (an issue's claim, an empty commit that carries no dossier), each looked up with
         `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" pr list-for-branch <branch>`: no PR
         (`number` is null), or a PR closed unmerged (`state` is `closed` with `merged_at` empty),
         is parked. A `.codeo/<N>/close.md` on it recording a stash or an abandon says why. `pr
@@ -312,12 +331,13 @@ is the container the message names.
      hand-off: `/codeo:issue` asks the engineer its own questions and returns a number. One at
      a time, in the order the engineer ranked them. Then ask, as a follow-up question, whether the
      new issue is ready to work on (with a board); yes is a *mark Ready*; a no is a *leave in the backlog*, recorded as `issue:<N>` → `backlog`, so it is not asked about again.
-   - **Mark Ready** → `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> ready`, which adds the
+   - **Mark Ready** → after the re-check above, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> ready --from "<status>"`, which adds the
      issue to a synced project only where that project's Status has the Ready option, and sets Ready there. Record `ready` and quote the line the script prints (it reports the old status, the new option and the project) in
      the run's `## Notes`.
      <!-- rule: triage-06 -->
      A script failure — the `project` token scope is the likely one, and the script names the
-     fix — is reported, the item stays unrecorded, and it comes back next run.
+     fix — is reported, the item stays unrecorded, and it comes back next run. Exit 4 means the card
+     moved since the run file was written: report `board: skipped — #<N> is <current>`, leave the item unrecorded, and it comes back next run.
    - **Fix it** → record `fix named — <the command>`, name the command in the report, and run
      nothing. A fix-named item is not among step 2's dropped decisions, so it comes back next
      run while the mismatch persists.
@@ -326,13 +346,13 @@ is the container the message names.
    - **Defer** → record it; it comes back next run.
    - **Leave in the backlog** → with no board configured, only record it in the ledger (no
      `board.sh` call). With a board, read `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" status <N>` first:
-     when it prints the Backlog status (the option `board.statuses.backlog` names, else `Backlog`), record the decision and make no `board.sh set` call; otherwise run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> backlog` as before.
+     when it prints the Backlog status (the option `board.statuses.backlog` names, else `Backlog`), record the decision and make no `board.sh set` call; otherwise run the re-check above, then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> backlog --from "<status>"`, with the status that read printed. Exit 4 means the card moved since the run file was written: report `board: skipped — #<N> is <current>`, and the decision is still recorded.
      Record it, quoting in the run's `## Notes` the line the script printed — the `status` line when no move was made, else the `set` line — and note in the
      `## Log` line the backlog move, its failure and the reason, or `already in Backlog`; it does not come back. A
      script failure is reported, and the decision is still recorded — the issue is on the tracker
      either way.
    - **Resume** → with a board, and only for a workflow whose `waits:` starts `resume — `,
-     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> ready` — the stash already set it, but
+     after the re-check above (its *Resume* exception: the in-flight row is the item itself), `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> ready --from "<status>"` — the stash already set it, but
      a lost checkout may not have — recorded the same way, then name the command in the report.
      For a workflow with no live stash or abandon, whether raised for its age or for having no
      assignee, *resume* names what its `waits:` line shows, to be done in that issue's checkout,

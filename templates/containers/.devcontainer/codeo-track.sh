@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
-# macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH), `hostname`,
+# macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
 # `date` and coreutils. Never needs jq.
 #
 #   codeo-track.sh add <N> <kind> <name>
@@ -10,7 +10,8 @@
 #
 # -h or --help prints the help on stdout (exit 0).
 # kinds: branch container image volume sandbox.   Exit: add/mark 0 recorded or nothing to do,
-# 3 not recorded (one `track:` line printed), 2 usage. confirm: 0 go on, 1 refused.
+# 3 not recorded (one `track:` line printed), 2 usage. confirm: 0 go on, 1 refused (also when the
+# tracking comment cannot be read).
 # A failed record must never fail a creation: callers ignore the status.
 # Seams: CODEO_REPO_URL, CODEO_TRACK_HOST, CODEO_TRACK_NOW, CODEO_TRACK_TTY=1 (read the answer
 # of `confirm` from stdin instead of requiring a terminal).
@@ -56,7 +57,8 @@ SYNOPSIS
   codeo-track.sh confirm <N> [--yes] [--local <text>]
 
 DESCRIPTION
-  Keep one comment on GitHub issue <N>, found by its hidden marker and created on first use, that
+  Keep one comment on GitHub issue <N>, found by its hidden marker at the start of a comment by the
+  repository's owner, a member or a collaborator, and created on first use, that
   lists the issue's branches, containers, images, volumes and sandboxes and when each was removed.
   It needs only gh, hostname, date and coreutils.
 
@@ -67,6 +69,7 @@ DESCRIPTION
              stdout when there is no such row
     confirm  list the active containers and sandboxes on record for the issue and ask whether to
              create another; --yes goes on without asking
+             and refuse (status 1) when the comment cannot be read; an issue with no comment is fine
 
   kinds: branch, container, image, volume, sandbox
 
@@ -85,7 +88,8 @@ OPTIONS
 
 EXIT STATUS
   0  add, mark: recorded, or nothing to do; confirm: go on
-  1  confirm: refused, or not a terminal and no --yes
+  1  confirm: refused, not a terminal and no --yes, or the tracking comment cannot be read (no gh,
+     a failed read, no recognisable table or a malformed row), whatever --yes and --local say
   2  usage error
   3  add, mark: not recorded, with one track: line on stdout
 
@@ -141,12 +145,14 @@ new_tmp() { tmp_file=$(mktemp "${TMPDIR:-/tmp}/codeo-track.XXXXXX") || return 1;
 
 trim() { local v=$1; v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}; printf '%s' "$v"; }
 
-# `find_comment <N>` sets cid (empty when none); returns 1 when gh cannot answer.
+# `find_comment <N>` sets cid (empty when none): the oldest comment whose body starts with the marker
+# and whose author is the repository's own (OWNER, MEMBER or COLLABORATOR), so a stranger quoting the
+# marker is never edited. Returns 1 when gh cannot answer. The selection is gh's built-in --jq.
 find_comment() {
     local ids
     command -v gh >/dev/null 2>&1 || return 1
     ids=$(gh api --paginate "repos/$slug/issues/$1/comments" \
-        --jq ".[] | select(.body | contains(\"$marker\")) | .id" 2>/dev/null) || return 1
+        --jq ".[] | select((.body | startswith(\"$marker\")) and (.author_association == \"OWNER\" or .author_association == \"MEMBER\" or .author_association == \"COLLABORATOR\")) | .id" 2>/dev/null) || return 1
     cid=${ids%%$'\n'*}
 }
 
@@ -197,9 +203,12 @@ build_table_text() { local r; for r in ${rows[@]+"${rows[@]}"}; do fmt_row "$r";
 # fail_record <message>: one track: line, exit 3
 fail_record() { printf 'track: %s\n' "$1"; exit 3; }
 
-# load <N> <manual-hint>: sets slug, cid, rows, head_text, tail_text; exits 3 on trouble.
+# load <N> <manual-hint>: sets slug, cid, rows, head_text, tail_text and loaded_body (the body it read,
+# empty when there is no comment yet); exits 3 on trouble.
+loaded_body=
 load() {
     local n=$1 hint=$2 body
+    loaded_body=
     slug=$(repo_slug) || fail_record "cannot read owner/repo from CODEO_REPO_URL; $hint"
     find_comment "$n" || fail_record "could not read the comments of #$n; $hint"
     if [[ -z $cid ]]; then
@@ -209,6 +218,7 @@ load() {
         return 0
     fi
     body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
+    loaded_body=$body
     parse_body "$body"
     case $? in
         0) ;;
@@ -217,20 +227,87 @@ load() {
     esac
 }
 
-# save <N> <manual-hint>: POST (no comment yet) or PATCH the rebuilt body.
+# The effect the caller wants written: eff_cmd (add|mark), eff_kind, eff_name, eff_host and, for mark,
+# eff_status. `effect_present` reads the rows[] just parsed and succeeds when it is there: for add an active
+# row of that kind, name and host; for mark no active row of that kind and name (on this host unless a
+# branch) is left. It is a check of the effect, not of the bytes, so a later writer that merged our row
+# keeps it true. `wrote` is 1 once this run has written the comment.
+eff_cmd=; eff_kind=; eff_name=; eff_host=; eff_status=
+wrote=0
+effect_present() {
+    local r k nm h s c rm found=0
+    for r in ${rows[@]+"${rows[@]}"}; do
+        IFS='|' read -r k nm h s c rm <<< "$r"
+        [[ $k == "$eff_kind" && $nm == "$eff_name" ]] || continue
+        case $eff_cmd in
+            add) [[ $h == "$eff_host" && $s == active ]] && found=1 ;;
+            mark) { [[ $k == branch ]] || [[ $h == "$eff_host" ]]; } && [[ $s == active ]] && found=1 ;;
+        esac
+    done
+    if [[ $eff_cmd == add ]]; then [[ $found -eq 1 ]]; else [[ $found -eq 0 ]]; fi
+}
+
+# verify_write <N> <hint>: read the comment again after a PATCH. Succeeds when the effect is there; returns 10
+# when another writer's later write erased it (the caller starts again from the fresh body); a failed read
+# or an unreadable table ends the run with exit 3.
+verify_write() {
+    local n=$1 hint=$2 vbody
+    vbody=$(read_body "$cid") || fail_record "could not verify tracking comment $cid on #$n after updating it; $hint"
+    parse_body "$vbody" || fail_record "could not verify tracking comment $cid on #$n after updating it; $hint"
+    effect_present || return 10
+    return 0
+}
+
+# save <N> <manual-hint>: POST (no comment yet) or PATCH the rebuilt body. Just before a PATCH the comment
+# is read again: when it is no longer the body load read, nothing is written and save returns 10 (the
+# caller starts again from the fresh body). After every PATCH the comment is read once more and the
+# caller's effect checked; when another writer's write erased it, save returns 10 too. After a POST the
+# comments are listed again: when an older tracking comment now exists (two first creations raced), our
+# rows are merged into it, the comment just created is deleted, and the merge is verified like any PATCH,
+# so the issue keeps one. A created comment that is not recognised is deleted again.
 save() {
-    local n=$1 hint=$2 f
+    local n=$1 hint=$2 f newid r have x body mine=() msg
     new_tmp || fail_record "could not write a temporary file; $hint"
     f=$tmp_file
     { printf '%s' "$head_text"; build_table_text; printf '%s' "$tail_text"; } > "$f"
     if [[ -z $cid ]]; then
-        gh api -X POST "repos/$slug/issues/$n/comments" -F "body=@$f" >/dev/null 2>&1 \
-            || fail_record "could not create the tracking comment on #$n; $hint"
-    else
+        newid=$(gh api -X POST "repos/$slug/issues/$n/comments" -F "body=@$f" --jq .id 2>/dev/null)             || fail_record "could not create the tracking comment on #$n; $hint"
+        newid=${newid%%$'\n'*}
+        find_comment "$n" || fail_record "could not verify the tracking comment on #$n after creating it; $hint"
+        if [[ -z $cid || -z $newid ]]; then
+            msg="the created comment ${newid:-(id unknown)} on #$n is not recognised as the tracking comment (marker or author association); $hint"
+            if [[ -n $newid ]] && ! gh api -X DELETE "repos/$slug/issues/comments/$newid" >/dev/null 2>&1; then
+                msg="$msg; the created comment $newid could not be deleted — delete it by hand"
+            fi
+            fail_record "$msg"
+        fi
+        [[ $cid != "$newid" ]] || return 0
+        mine=(${rows[@]+"${rows[@]}"})
+        body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
+        parse_body "$body" || fail_record "tracking comment $cid on #$n has no recognisable table and was left untouched; $hint"
+        for r in ${mine[@]+"${mine[@]}"}; do
+            have=0
+            for x in ${rows[@]+"${rows[@]}"}; do [[ $x == "$r" ]] && have=1; done
+            [[ $have -eq 1 ]] || rows+=("$r")
+        done
+        { printf '%s' "$head_text"; build_table_text; printf '%s' "$tail_text"; } > "$f"
         gh api -X PATCH "repos/$slug/issues/comments/$cid" -F "body=@$f" >/dev/null 2>&1 \
             || fail_record "could not update tracking comment $cid on #$n; $hint"
+        wrote=1
+        gh api -X DELETE "repos/$slug/issues/comments/$newid" >/dev/null 2>&1 \
+            || fail_record "could not delete the duplicate tracking comment $newid on #$n; $hint"
+        verify_write "$n" "$hint"
+    else
+        body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
+        [[ $body == "$loaded_body" ]] || return 10
+        gh api -X PATCH "repos/$slug/issues/comments/$cid" -F "body=@$f" >/dev/null 2>&1 \
+            || fail_record "could not update tracking comment $cid on #$n; $hint"
+        wrote=1
+        verify_write "$n" "$hint"
     fi
 }
+
+max_attempts=5
 
 valid_kind() { case $1 in branch|container|image|volume|sandbox) return 0 ;; *) return 1 ;; esac; }
 valid_text() { case $1 in ''|*'|'*|*'`'*|*$'\n'*) return 1 ;; esac; return 0; }
@@ -245,13 +322,22 @@ cmd_add() {
     row="| $kind | \`$name\` | $host | active | $created | |"
     [[ -n $host ]] || row="| $kind | \`$name\` | | active | $created | |"
     hint="add this row by hand: $row"
-    load "$n" "$hint"
-    for r in ${rows[@]+"${rows[@]}"}; do
-        IFS='|' read -r k nm h s c rm <<< "$r"
-        if [[ $k == "$kind" && $nm == "$name" && $h == "$host" && $s == active ]]; then return 0; fi
+    eff_cmd=add; eff_kind=$kind; eff_name=$name; eff_host=$host
+    local attempt=0 rc dup
+    while [[ $attempt -lt $max_attempts ]]; do
+        attempt=$((attempt + 1))
+        load "$n" "$hint"
+        dup=0
+        for r in ${rows[@]+"${rows[@]}"}; do
+            IFS='|' read -r k nm h s c rm <<< "$r"
+            if [[ $k == "$kind" && $nm == "$name" && $h == "$host" && $s == active ]]; then dup=1; fi
+        done
+        [[ $dup -eq 0 ]] || return 0
+        rows+=("$kind|$name|$host|active|$created|")
+        save "$n" "$hint"; rc=$?
+        [[ $rc -eq 10 ]] || return $rc
     done
-    rows+=("$kind|$name|$host|active|$created|")
-    save "$n" "$hint"
+    fail_record "tracking comment $cid on #$n kept changing; not recorded; $hint"
 }
 
 cmd_mark() {
@@ -266,19 +352,28 @@ cmd_mark() {
     host=$(this_host)
     removed=$(now)
     hint="set $kind \`$name\` to $status ($removed) in the tracking comment by hand"
-    load "$n" "$hint"
+    local attempt=0 rc
     note="track: no active $kind $name row on $host in #$n's tracking comment; nothing changed"
-    [[ -n $cid ]] || { printf '%s\n' "$note"; return 0; }
-    for r in ${rows[@]+"${rows[@]}"}; do
-        IFS='|' read -r k nm h s c rm <<< "$r"
-        if [[ $k == "$kind" && $nm == "$name" && $s == active ]] && { [[ $kind == branch ]] || [[ $h == "$host" ]]; }; then
-            rows[$i]="$k|$nm|$h|$status|$c|$removed"
-            changed=1
-        fi
-        i=$((i + 1))
+    eff_cmd=mark; eff_kind=$kind; eff_name=$name; eff_host=$host; eff_status=$status
+    while [[ $attempt -lt $max_attempts ]]; do
+        attempt=$((attempt + 1))
+        changed=0; i=0
+        load "$n" "$hint"
+        [[ -n $cid ]] || { printf '%s\n' "$note"; return 0; }
+        for r in ${rows[@]+"${rows[@]}"}; do
+            IFS='|' read -r k nm h s c rm <<< "$r"
+            if [[ $k == "$kind" && $nm == "$name" && $s == active ]] && { [[ $kind == branch ]] || [[ $h == "$host" ]]; }; then
+                rows[$i]="$k|$nm|$h|$status|$c|$removed"
+                changed=1
+            fi
+            i=$((i + 1))
+        done
+        # After a write of this run, no active row left is the effect already in place: say nothing.
+        [[ $changed -eq 1 ]] || { [[ $wrote -eq 1 ]] || printf '%s\n' "$note"; return 0; }
+        save "$n" "$hint"; rc=$?
+        [[ $rc -eq 10 ]] || return $rc
     done
-    [[ $changed -eq 1 ]] || { printf '%s\n' "$note"; return 0; }
-    save "$n" "$hint"
+    fail_record "tracking comment $cid on #$n kept changing; not recorded; $hint"
 }
 
 cmd_confirm() {
@@ -294,14 +389,15 @@ cmd_confirm() {
         esac
     done
     slug=; cid=
-    if slug=$(repo_slug) && find_comment "$n" && { [[ -z $cid ]] || { body=$(read_body "$cid") && { parse_body "$body"; [[ $? -ne 1 ]]; }; }; }; then
+    if slug=$(repo_slug) && find_comment "$n" && { [[ -z $cid ]] || { body=$(read_body "$cid") && { parse_body "$body"; [[ $? -eq 0 ]]; }; }; }; then
         for r in ${rows[@]+"${rows[@]}"}; do
             IFS='|' read -r k nm h s c rm <<< "$r"
             [[ $s == active && ( $k == container || $k == sandbox ) ]] || continue
             lines="$lines  - $k \`$nm\` on host ${h:-unknown}, created $c, status $s$nl"
         done
     else
-        printf 'track: could not read the tracking comment for #%s\n' "$n"
+        printf 'track: could not read the tracking comment for #%s; not going on\n' "$n"
+        return 1
     fi
     [[ -n $lines || -n $local_text ]] || return 0
     printf 'Issue #%s already has containers on record:\n' "$n"

@@ -15,6 +15,8 @@ scratch_root=$(mktemp -d)
 trap 'rm -rf "$scratch_root"' EXIT
 export HOME="$scratch_root/home"
 mkdir -p "$HOME"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch_root/xdg"
+mkdir -p "$XDG_CONFIG_HOME"
 
 # The plugin as installed, so lib/env.sh resolves CODEO_PLUGIN_ROOT to a directory this test owns.
 # overlap.sh asks inflight.sh (beside it) which workflows are in flight; inflight.sh in turn asks
@@ -33,6 +35,13 @@ assert_eq() {
     local label=$1 want=$2 got=$3
     if [[ $want != "$got" ]]; then
         echo "FAIL: $case_desc — $label: want [$want] got [$got]"
+        failures=$((failures + 1))
+    fi
+}
+assert_contains() {
+    local label=$1 needle=$2 haystack=$3
+    if [[ $haystack != *"$needle"* ]]; then
+        echo "FAIL: $case_desc — $label: want substring [$needle] in [$haystack]"
         failures=$((failures + 1))
     fi
 }
@@ -580,6 +589,22 @@ rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
 cp "$plugin_src/.claude-plugin/plugin.json" "$plugin/.claude-plugin/plugin.json"
 assert_eq "exit" "$ref_rc" "$rc"
 assert_eq "stderr" "" "$(cat "$scratch_root/s.err")"
+
+case_desc="inflight_unreadable: one overlap line, nothing on stdout, exit 1"
+clone=$(scenario 'Clips/Endpoints/**')
+git -C "$clone" remote set-url origin "$scratch_root/no-such-origin"
+rc=0
+(cd "$clone" && bash "$plugin/scripts/overlap.sh" 7 >"$scratch_root/u.out" 2>"$scratch_root/u.err") || rc=$?
+assert_eq "exit" 1 "$rc"
+assert_eq "stdout" "" "$(cat "$scratch_root/u.out")"
+assert_eq "stderr lines" 1 "$(wc -l < "$scratch_root/u.err" | tr -d ' ')"
+assert_contains "stderr" "overlap: cannot list the workflows in flight — cannot read origin — " "$(cat "$scratch_root/u.err")"
+
+case_desc="skew: inflight's own warning stays hidden when the run succeeds (one line, from overlap)"
+clone=$(skew_clone 99.0.0)
+rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr lines" 1 "$(wc -l < "$scratch_root/s.err" | tr -d ' ')"
 
 if ((failures)); then
     echo "$failures case(s) failed"

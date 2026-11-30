@@ -55,10 +55,41 @@ step_contains "either TODO case ends the turn" 11 'Either way, end the turn with
 # Whole file, not step 3: step() stops at step 3's first rule comment (init-02), so it would pass vacuously.
 ! grep -qF -- 'restore the title' "$skill" || fail "step 3 no longer says restore the title — the skill still has [restore the title]"
 
+# Task 11 (#197): the claim ref is checked before a name is derived, and the claim call passes the login.
+step_contains "step 6 checks the claim ref only when no row exists" 6 'applies only when no row exists for the issue'
+step_contains "step 6 asks origin for the claim ref before deriving" 6 'git ls-remote --heads origin refs/heads/codeo-claim/<N>'
+step_contains "step 6 stops when origin does not answer" 6 'origin did not answer'
+step_contains "step 6 fetches a present claim ref" 6 "git fetch -q origin '+refs/heads/codeo-claim/<N>:refs/remotes/origin/codeo-claim/<N>'"
+step_contains "step 6 goes on when the claim was released before the fetch" 6 'A fetch that fails with `couldn'"'"'t find remote ref` means the claim was released after the listing, so there is no claim: go on and derive'
+step_contains "step 6 stops on any other claim fetch failure" 6 'Any other failed fetch stops: quote git'"'"'s message.'
+step_contains "step 6 goes on when --claimed finds no claim" 6 'exit 3, `has no claim`: there is no claim: go on and derive'
+step_contains "step 6 reads the claim" 6 'scripts/claim.sh" --claimed <N> .'
+step_contains "step 6 stops on a claimed issue whatever the title is" 6 'whatever the title is now'
+step_contains "step 6 passes the login to a resume" 6 'claim.sh" --resume <N> <branch> <scratch> "$seen" <login>'
+step_contains "step 9 passes the login to the claim" 9 'claim.sh" <N> <branch> <scratch> <login>'
+step_contains "step 9 re-reads the assignees before the push" 9 'scripts/github.sh" issue view <N>'
+for n in 6 9; do
+    step_contains "step $n re-read compares with step 3's reading" $n "compare it with step 3's reading"
+    step_contains "step $n re-read stops only on a new login" $n "only on a login that was not in step 3's reading"
+    step_contains "step $n re-read leaves a seen login to step 3" $n "covered by step 3's own stop-or-override decision"
+    step_contains "step $n a failed issue view stops" $n 'A failed `issue view` stops the skill'
+done
+step_contains "step 9 never claims without the ref" 9 'never claim without the ref'
+step_contains "step 9 names the hosted-session proxy" 9 'hosted-session proxy'
+
 # Task 6 (#195): init resolves the user strictly and records the owner.
 # Whole file: step() would stop at step 3's first rule comment.
 grep -qF -- 'scripts/github.sh" user whoami' "$skill" || fail "the skill never runs user whoami"
 grep -qF -- 'When `user whoami` exits 1, print its one `codeo:` line and stop' "$skill" || fail "the skill does not stop on whoami's exit 1"
+
+# #197: an unreadable origin or an unverified Ready stops init.
+grep -qF -- 'When `inflight.sh` exits non-zero, print its one `inflight:` line and stop: nothing can be said about who has the issue' "$skill" || fail "step 3 does not stop on inflight.sh's exit 1"
+grep -qF -- 'When `inflight.sh --branches` exits non-zero, print its one `inflight:` line and stop: nothing can be said about who has the issue' "$skill" || fail "step 6 does not stop on inflight.sh --branches' exit 1"
+grep -qF -- 'A board `status` of `unavailable` stops the skill too' "$skill" || fail "init-06 does not stop on unavailable"
+grep -qF -- 'and continue only when they say in so many words that it is' "$skill" || fail "init-06 has no engineer confirmation"
+grep -qF -- '- <date> — board unavailable: engineer confirmed the card is Ready: "<words>"' "$skill" || fail "init-06 has no Notes line"
+grep -qF -- 'unavailable — Ready confirmed by the engineer' "$skill" || fail "no Outcome Board row for a confirmed unavailable"
+! grep -qF -- 'continue as if the check passed' "$skill" || fail "init-06 still continues as if the check passed"
 ! grep -qF -- 'say so and continue' "$skill" || fail "the skill still says [say so and continue]"
 ! grep -qF -- 'never compared with an assignee' "$skill" || fail "the skill still exempts an unverified login from the assignee comparison"
 ! grep -qF -- 'skips only the assignee comparison' "$skill" || fail "the skill still says an unverified login skips the assignee comparison"
@@ -115,6 +146,15 @@ step_contains "step 8 gate is unchanged" 8 'Nothing below this line runs before 
 step_contains "step 8 proceeds only when nothing is open" 8 'only when nothing in the file is still open and no earlier stop applies'
 grep -qF -- '<!-- rule: init-12 -->' "$skill" || fail "no init-12 rule"
 grep -qF -- 'approved in advance by the command that started this run' "$skill" || fail "no approved-in-advance note wording"
+
+# Card moves are conditional on the status the skill saw (#197); exit 4 is skipped, not failed.
+step_contains "a fresh claim moves Ready to in progress only" 9 'board.sh" set <N> "$IN_PROGRESS" --from "$READY"'
+step_contains "a resume moves from where a stash or abandon left it" 6 'board.sh" set <N> "$IN_PROGRESS" --from "$READY,$BACKLOG,$IN_PROGRESS"'
+step_contains "a fresh claim reads exit 4 as skipped" 9 'Exit 4'
+step_contains "a fresh claim reports board: skipped" 9 'board: skipped — #<N> is <current>'
+step_contains "a resume reads exit 4 as skipped" 6 'board: skipped — #<N> is <current>'
+
+step_contains "the status block defines BACKLOG for the resume --from list" 3 'BACKLOG=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '"'"'.board.statuses.backlog // "Backlog"'"'"')'
 
 if ((failures)); then
     echo "$failures case(s) failed"

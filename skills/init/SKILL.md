@@ -104,6 +104,7 @@ is the container the message names.
    someone else's claim needs the engineer to say so in so many words, and that override goes under
    `## Notes` in `init.md` verbatim — one line, `- <date> — override: "<the engineer's words>"` — in the
    dossier's first commit at step 9, or the resume's commit at step 6.
+   When `inflight.sh` exits non-zero, print its one `inflight:` line and stop: nothing can be said about who has the issue.
    `${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Parallel workflows`.
    An `unverified` login is compared with the assignee like any other, as said above, and the `inflight.sh`
    check applies too. `overlap.sh` has nothing to compare
@@ -134,6 +135,7 @@ is the container the message names.
    ```bash
    READY=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.board.statuses.ready // "Ready"')
    IN_PROGRESS=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.board.statuses.inProgress // "In progress"')
+   BACKLOG=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.board.statuses.backlog // "Backlog"')
    ```
 
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" status <N>` must print `$READY` — the Status on
@@ -148,10 +150,13 @@ is the container the message names.
    <!-- rule: init-06 -->
    A script failure — the likely one is the gh token lacking the `project` scope, and the script
    names the fix — stops the skill too; the Ready check is never skipped because it could not run.
-   The one exception is `unavailable` (a hosted web session — Projects v2 is GraphQL-only and the
-   session's proxy refuses it): that is not a script failure, so note it in `init.md`'s
-   `## Outcome` and continue as if the check passed, rather than stopping. Every other outcome —
-   `none`, `unset`, a column before `$READY`, or a real script failure — still stops the skill.
+   A board `status` of `unavailable` stops the skill too (a hosted web session — Projects v2 is
+   GraphQL-only and the session's proxy refuses it): ask the engineer whether the card is Ready,
+   and continue only when they say in so many words that it is. Record their words under `## Notes`
+   in `init.md` as `- <date> — board unavailable: engineer confirmed the card is Ready: "<words>"`,
+   and write the Board row of `## Outcome` as `unavailable — Ready confirmed by the engineer`.
+   Without those words, stop: the Ready check is never skipped because it could not run.
+   Every other outcome — `none`, `unset`, a column before `$READY`, or a real script failure — still stops the skill.
 
 4. **Read the whole issue and restate it in 3-5 lines** — problem, acceptance criteria,
    out-of-scope, unresolved questions. This is the heart of the `## Outcome` below, written once.
@@ -178,10 +183,22 @@ is the container the message names.
      `dir` is `.codeo/done/<N>` is step 3's `(PR open)` stop; that stop also covers an archive
      pushed before its pull request exists. When this issue has more than one row,
      stop and name every branch: one workflow is never started on two.
+     When `inflight.sh --branches` exits non-zero, print its one `inflight:` line and stop: nothing can be said about who has the issue.
    - *No row: derive.* The name comes from
      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/branch-name.sh" <N>`, which prints
      `<type>/<N>-<slug>` — never chosen by the agent, so two `init`s on one issue derive one name,
-     and `init` never picks a different one itself. Then, in this order:
+     and `init` never picks a different one itself. But first, before deriving a name — this check
+     applies only when no row exists for the issue (a claim ref naming a branch whose row
+     `inflight.sh --branches` also shows is the normal resume path, handled below) — ask origin for
+     the issue's claim ref: `git ls-remote --heads origin refs/heads/codeo-claim/<N>`. An exit
+     other than 0 means origin did not answer: stop and quote git's message. Empty output means no
+     claim: go on and derive. Any output means the issue is claimed: run
+     `git fetch -q origin '+refs/heads/codeo-claim/<N>:refs/remotes/origin/codeo-claim/<N>'`. A fetch that fails with `couldn't find remote ref` means the claim was released after the listing, so there is no claim: go on and derive. Any other failed fetch stops: quote git's message.
+     Then `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --claimed <N> .` and stop, quoting its line
+     (exit 0: the issue is claimed, whatever the title is now — the engineer resumes it on the
+     branch the line names, or deletes both that branch and `codeo-claim/<N>` on origin to start
+     over; exit 1: stop; exit 3, `has no claim`: there is no claim: go on and derive).
+     Then, in this order:
 
    - Only when there was no row: `git ls-remote --exit-code --heads origin <branch>`. Exit 2,
      absent: nothing has the name, so go on to steps 7–11, a fresh claim (the push at step 9 is
@@ -260,19 +277,22 @@ is the container the message names.
       carries the engineer's override line under `## Notes`. Its log line is also what spends the
       stash or the abandon: each `after the stash of` or `after the abandon of` line answers one
       such heading, so it cannot be resumed again until `close` writes another.
-   5. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --resume <N> <branch> <scratch> "$seen"` — a
-      push that origin accepts only while the branch tip is still `$seen`.
+   5. Re-read the assignees with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue view <N>`
+      immediately before the push (not step 3's reading) and compare it with step 3's reading: stop, naming the person, only on a login that was not in step 3's reading (someone took the issue in the meantime); a login step 3 already saw is covered by step 3's own stop-or-override decision, a recorded takeover included. A failed `issue view` stops the skill: the re-read is never skipped because it could not run. Then
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --resume <N> <branch> <scratch> "$seen" <login>` — a
+      push that origin accepts only while the branch tip is still `$seen`, and that writes the
+      claim ref when it is missing.
 
    Exit 2 means someone else's resume (or other push) got there first: stop, naming the winner
    from the script's line, run `git worktree remove --force <scratch>` and `git branch -D
    <branch>`, and write nothing else — no assignee, no card move. Exit 1 is a push failure of
-   another kind; report git's message and stop. On exit 0, `git worktree remove <scratch>`, then
+   another kind (an atomic push a hosted-session proxy refuses included); report git's message and stop, never claim without the ref. On exit 0, `git worktree remove <scratch>`, then
    run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue assignee-add <N> <login>` and, with a board,
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS"` (a stash normally moved
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS" --from "$READY,$BACKLOG,$IN_PROGRESS"` (a stash normally moved
    it back to Ready and an abandon to the backlog, but a failed move or a lost checkout may have
    left it anywhere). Quote the line(s) it prints in this turn's output. A failed `assignee-add` here is recorded as step 9 says (an `assignee-add failed` line under `## Notes`, its own commit, pushed, and reported in the closing message). A failure moving the card
    (refused in a web session, or a missing `project` scope) is reported — say to move `#<N>` to
-   `$IN_PROGRESS` by hand — and the claim still stands; go on to step 10 regardless. Any other checkout of
+   `$IN_PROGRESS` by hand — and the claim still stands. Exit 4 (the card is in none of those statuses) is reported as `board: skipped — #<N> is <current>`, not as a failure: say to check the card by hand; go on to step 10 regardless. Any other checkout of
    this branch the engineer still has open needs `git pull --ff-only` there, because the resume
    pushed a commit it does not have. If the pull is refused, that checkout has commits it never
    pushed: stop and name them (`git log origin/<branch>..`), and leave them to the engineer as
@@ -326,20 +346,21 @@ is the container the message names.
    Commit `.codeo/.gitignore`, `.codeo/<N>/init.md`, and any adopted `issue.md` there, staged by
    name (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability` has the convention), with the subject
    `docs(codeo): init dossier for #<N>`; the `.gitignore` especially, because untracked it does
-   not reach the next clone and the lock stops being ignored there. Then claim it with the push:
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" <N> <branch> <scratch>`, which prints
+   not reach the next clone and the lock stops being ignored there. Then re-read the assignees with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue view <N>`
+   immediately before the push (not step 3's reading) and compare it with step 3's reading: stop, naming the person, only on a login that was not in step 3's reading (someone took the issue in the meantime); a login step 3 already saw is covered by step 3's own stop-or-override decision, a recorded takeover included. A failed `issue view` stops the skill: the re-read is never skipped because it could not run. Claim it with the push:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" <N> <branch> <scratch> <login>`, which prints
    `claim: #<N> claimed <branch>`. The push is create-only, so of two `init`s on one issue exactly
-   one succeeds, and it runs **before** the assignee is added. Exit 2 means the branch already
-   exists on origin: stop the skill naming the claimant from the script's line, move `.codeo/<N>/`
+   one succeeds, and it runs **before** the assignee is added. The push also creates the issue's claim ref, `codeo-claim/<N>`. Exit 2 means the branch or the
+   claim already exists on origin: stop the skill naming the claimant from the script's line, move `.codeo/<N>/`
    back to this checkout (the draft is left for the engineer to delete), run `git worktree remove
    --force <scratch>`, delete the local branch (`git branch -D <branch>`), and write nothing else —
-   no assignee, no card move, no `init.md` on origin. Exit 1 is a push failure of another kind;
-   report git's message and stop.
+   no assignee, no card move, no `init.md` on origin. Exit 1 is a push failure of another kind (an atomic push a hosted-session proxy refuses
+   included); report git's message and stop, never claim without the ref.
 
    Then `git worktree remove <scratch>` — the local `<branch>` stays, tracking `origin/<branch>`
    (the push set its upstream) — and, now that the push has claimed the branch,
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue assignee-add <N> <login>`. Finally,
-   with a board, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS"` — the card
+   with a board, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS" --from "$READY"` — the card
    move is the claim as the board shows it, as the assignee is on the issue. It sets the Status
    on every synced project (`board.projects` plus the gate project) whose board has the option,
    adding the issue there first when it is missing, leaving a card on any other project alone, printing one `board.sh: #<N> <old> → <new> on #<project> <title>`
@@ -348,7 +369,9 @@ is the container the message names.
    step 10, not in the `## Log` line (a failed `assignee-add` has its own `## Notes` commit above). A failure here (refused in a web session, or a missing
    `project` scope) is reported and the claim still stands — say to move `#<N>` to `$IN_PROGRESS`
    by hand, and continue rather than stopping; the branch, dossier and lock never wait on the
-   board. With no board there is no call to make.
+   board. Exit 4 means the card is no longer Ready (someone moved it, or the issue was claimed elsewhere):
+   it is reported as `board: skipped — #<N> is <current>`, not as a failure, the claim still stands,
+   and the closing message says to check the card by hand. With no board there is no call to make.
 
    The push is what everything after this hangs on: the checkout the issue's later steps run in
    takes its lock from the `init.md` on it, and every skill commits its dossier onto it as it goes.
@@ -357,8 +380,8 @@ is the container the message names.
     branch, and `git show origin/<branch>:.codeo/<N>/init.md` shows the dossier. A checkout of a
     branch without it comes up with no lock, and every later skill in it refuses to start. With a
     board, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" status <N>` prints `$IN_PROGRESS` — or
-    `unavailable` in a web session, the exception step 3 names, where the card was moved by hand
-    at step 9 or is still to be.
+    `unavailable` in a web session, where the card was moved by hand
+    at step 9 or is still to be — step 3 let the run start only on the engineer's word that it was Ready.
 
 11. **Take the lock and hand off** to `/codeo:plan`. With a host workflow, do as its text says —
     where the lock is taken and how that checkout is opened — and say so here.
@@ -413,7 +436,7 @@ judges against.
 | Issue | <html_url> — <title> |
 | State | open · labels `<label>` |
 | Branch | `<branch>` off `<base>` at `<sha>` |
-| Board | <ready status> → <in-progress status> (or `not configured`, or `unavailable`) |
+| Board | <ready status> → <in-progress status> (or `not configured`, or `unavailable — Ready confirmed by the engineer`) |
 
 **Problem.** Three to five lines, restated from the issue.
 

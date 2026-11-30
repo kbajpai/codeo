@@ -23,8 +23,12 @@ for needle in 'codeo rm <N>' '^codeo-[0-9]+$' 'unknown' 'docker ps' \
     'its number is the lock'"'"'s `issue`' '/codeo:init #<N>' 'codeo help' \
     'When the lock has a `sandbox:` line' 'codeo-sandbox.sh issue <N> <branch>' \
     'bash .devcontainer/codeo-track.sh mark <N> branch <branch> deleted' 'track:' 'project root' 'step 14' \
-    'docker rmi codeo-dev:codeo-<N>' 'on the host that created the container' 'bash codeo-sandbox.sh end <N>' 'does not end a sandbox'; do
+    'in the closing message as `Tracking: not recorded — <the track: line>; add the row by hand`, then carry on' 'docker rmi codeo-dev:codeo-<N>' 'on the host that created the container' 'bash codeo-sandbox.sh end <N>' 'does not end a sandbox'; do
     [[ "$out" == *"$needle"* ]] || fail "overlay output lacks: $needle"
+done
+
+for f in .codeo/overlays/close.md templates/containers/.codeo/overlays/close.md; do
+    ! grep -qF 'whatever its exit status' "$f" || fail "$f still says whatever its exit status"
 done
 
 seg=${out#*'Add one sentence'}

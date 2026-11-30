@@ -189,6 +189,10 @@ step_contains "the record commit is PR-subjected" 7 '— PR #<pr>'
 step_contains "a resumed archive push is a phase row" 1 'resumed after the archive push'
 step_contains "an open pull request with no recorded round is a phase row" 1 'no round in `close.md` records this pull request'
 
+step_contains "the In review move is conditional" 6 'board.sh" set <N> "$IN_REVIEW" --from "$IN_PROGRESS,$IN_REVIEW"'
+grep -qF -- 'exit 4' "$skill" || fail "the preamble does not name exit 4"
+grep -qF -- 'board: skipped — <current>' "$skill" || fail "the preamble has no board: skipped line"
+
 # Step 7: the review-return comment body is written outside the tree.
 step_order "the review-return comment body is a mktemp file" 7 'pr comment <PR> <body-file>' 'mktemp'
 
@@ -241,7 +245,8 @@ step_contains "the feedback is collected verbatim" 11 'verbatim'
 step_contains "the reviews are read" 11 'github.sh" pr reviews <PR>'
 step_contains "the inline comments are read" 11 'github.sh" pr review-comments <PR>'
 step_contains "the dossier is un-archived" 11 'archive.sh" --undo <N>'
-step_contains "the card goes back to in progress" 11 'board.sh" set <N> "$IN_PROGRESS"'
+step_contains "the card goes back to in progress" 11 'board.sh" set <N> "$IN_PROGRESS" --from "$IN_REVIEW,$IN_PROGRESS"'
+step_contains "the send-back reads exit 4 as skipped" 11 'board: skipped — #<N> is <current>'
 step_contains "the sender never starts the fixing" 11 'never start the fixing'
 step_contains "the send-back hands off to implement" 11 '/codeo:implement'
 
@@ -254,6 +259,7 @@ step_contains "a squashed branch cannot be told apart by ancestry" 12 'squash'
 step_contains "the issue is checked closed" 13 'github.sh" issue view <N>'
 step_contains "an open issue is offered, not closed" 13 "don't on your own"
 step_contains "the card is Done" 13 'board.sh" set <N> "$DONE"'
+must_lack "the Done move stays unconditional" '"$DONE" --from'
 step_contains "the ci-publish-check point is fetched" 13 'overlay.sh" close ci-publish-check'
 step_order "the ci-publish-check exit 3 is handled" 13 'close ci-publish-check' 'on exit 3'
 step_order "the ci-publish-check failure exits are handled" 13 'close ci-publish-check' 'on exit 1, 2 or 4'
@@ -358,6 +364,8 @@ section_contains "overlay text is never executed" Non-goals 'never executed'
 section_contains "the hand-off names the swept branches" Hand-off 'codeo-live/<issue>/*'
 section_contains_flat "the hand-off says the sweep does not ask" Hand-off 'without asking'
 section_contains "the non-goals except the swept branches" Non-goals 'codeo-live/<issue>/*'
+section_contains_flat "the non-goals except the claim branch" Non-goals 'and its `codeo-claim/<N>` branch'
+section_contains_flat "the deletes bullet names the claim branch" Hand-off 'and the issue'"'"'s `codeo-claim/<N>` branch, through `claim.sh --release`'
 section_contains_flat "the non-goals say the sweep does not ask" Non-goals 'without asking'
 
 # Re-invocation safety.
@@ -409,14 +417,29 @@ section_contains "close-11 never infers a stash" "$stash_section" 'Never infer a
 section_contains "close-13 names the skill not to use" "$stash_section" 'finishing-a-development-branch'
 section_contains "a stash releases every lease" "$stash_section" 'lease release-all <N>'
 section_order "the put-back comes before the release" "$stash_section" 'close put-back' 'lease release-all <N>'
-section_contains "a stash moves the card to Ready" "$stash_section" 'board.sh" set <N> "$READY"'
-section_contains "an abandon moves the card to Backlog" "$stash_section" 'board.sh" set <N> "$BACKLOG"'
+section_contains "a stash moves the card to Ready" "$stash_section" 'board.sh" set <N> "$READY" --from "$IN_PROGRESS,$IN_REVIEW,$READY"'
+section_contains "an abandon moves the card to Backlog" "$stash_section" 'board.sh" set <N> "$BACKLOG" --from "$IN_PROGRESS,$IN_REVIEW,$BACKLOG"'
+section_contains "a refused stash or abandon move is skipped, not failed" "$stash_section" 'board: skipped — <current>'
 section_contains "init resumes a stash" "$stash_section" '/codeo:init #<N>'
 section_contains "an open pull request stays open" "$stash_section" 'stays open'
 section_contains "the abandon deletes the branch only on request" "$stash_section" 'same confirmation as step 14'
 section_order "a stash deletes the lock last" "$stash_section" 'lease release-all <N>' 'Delete `.codeo/active`'
-step_contains "step 16 clears the live signal with the lock" 16 'live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; rm -f .codeo/active'
-paragraph_contains_flat "a stash clears the signal with the lock" "$stash_section" 'Then write beneath the round what the environment is left carrying' 'Delete `.codeo/active` last, as step 16 does, with the signal cleared and its web branches swept'
+step_contains "step 16 clears the live signal and releases the claim with the lock" 16 'live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> . <branch>; rm -f .codeo/active'
+step_contains "step 16 passes the lock's branch and leaves another branch's claim in place" 16 'a claim naming another branch is left in place and the close goes on'
+step_contains "step 16 reads the lock's branch before the lock goes" 16 "the lock's \`branch:\` line, read before this step deletes it"
+step_contains "a failed release is reported and the lock still goes" 16 'failed `--release` (exit 1) prints git'"'"'s message and the lock still goes'
+if [[ $(step 16) == *'prints one `claim:` line'* ]]; then fail "step 16 still says a failed release prints one claim: line"; fi
+step_contains "step 17 names the claim branch after a failed release" 17 'or exited 1'
+step_contains "step 17 names the claim branch delete" 17 'git push origin --delete codeo-claim/<N>'
+step_contains "step 17 keys it on the hosted-session line" 17 'a hosted session cannot delete branches'
+paragraph_contains_flat "a stash does not release the claim" "$stash_section" 'Then write beneath the round what the environment is left carrying' 'a stash does not release the claim'
+paragraph_contains_flat "a stash has its own command, without the release" "$stash_section" 'Then write beneath the round what the environment is left carrying' 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; rm -f .codeo/active'
+paragraph_contains_flat "the stash command says it does not run the release" "$stash_section" 'Then write beneath the round what the environment is left carrying' 'does not run `claim.sh --release`'
+stash_para=$(section "$stash_section" | awk 'BEGIN{RS=""} index($0,"Then write beneath the round what the environment is left carrying")' | tr '\n' ' ' | tr -s ' ')
+[[ -n $stash_para ]] || fail "no stash paragraph"
+[[ $stash_para != *'claim.sh" --release'* ]] || fail "the stash paragraph still runs claim.sh --release"
+paragraph_contains_flat "an abandon releases the claim" "$stash_section" 'Work that never merged is kept unless someone says otherwise' 'claim.sh" --release <N> . <branch>'
+paragraph_contains_flat "a stash clears the signal with the lock" "$stash_section" 'Then write beneath the round what the environment is left carrying' 'Delete `.codeo/active` last, with the signal cleared and its web branches swept, in one command'
 paragraph_contains_flat "an abandon clears the signal with the lock" "$stash_section" 'Work that never merged is kept unless someone says otherwise' 'the lock is deleted last, as a stash does, as step 16 does, with the signal cleared and its web branches swept'
 for id in close-11 close-12 close-13; do
     section_contains "$id sits in the stash section" "$stash_section" "<!-- rule: $id -->"

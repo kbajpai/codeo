@@ -3,18 +3,38 @@
 # exactly one succeeds. "<base>" below is the config's baseBranch, and ".codeo" the state
 # directory as git sees it (the dossiers live in the repo, so the path is relative).
 #
-#   claim.sh <issue> <branch> <worktree>
-#       Pushes <branch> from <worktree> with --force-with-lease=refs/heads/<branch>: — an empty
-#       expected value, so origin refuses the push whenever the branch already exists there, even
-#       when a plain push would fast-forward. Nothing is written on origin by a refused push.
+#   claim.sh <issue> <branch> <worktree> [<login>]
+#       One atomic push (--atomic) of <branch> from <worktree> and the per-issue claim ref
+#       refs/heads/codeo-claim/<issue> (a heads ref: a hosted web session's proxy refuses
+#       refs/codeo/*), each with an empty --force-with-lease expected value, so origin refuses the
+#       WHOLE push, writing neither ref, whenever either already exists — even when a plain push
+#       would fast-forward. The claim ref points at an empty-tree commit made by claim_commit:
+#       author and committer "codeo-claim <codeo-claim@invalid>", both dates the branch tip's
+#       committer date, subject "codeo-claim #N [skip ci]" (push-triggered CI skips it, as it does a live signal), a blank line, then "Issue: N", "Branch: <branch>"
+#       and "Claimant: <login>" (<login> is the optional 4th argument; "unknown" when absent or
+#       empty). A claim ref written by an earlier version has the subject without " [skip ci]";
+#       read_claim reads both. The same inputs give the same commit. This is what stops two inits on one issue
+#       under DIFFERENT branch names (a retitle): the claim ref is one name for the issue.
 #         0  pushed: "claim: #N claimed <branch>"
-#         2  refused because the branch exists: one stderr line naming who pushed it and what it
-#            carries (this issue's init.md, another issue's dossier, or no dossier)
-#         1  any other push failure, with git's own stderr
+#         2  refused, writing nothing. When origin has codeo-claim/<N>, one stderr line: "claim: #N
+#            is already claimed by <claimant> on <branch>, since <YYYY-MM-DD>; resume it there, or
+#            delete <branch> and codeo-claim/<N> on origin to start over". When there is no claim
+#            ref but the branch exists, one stderr line naming who pushed it and what it carries
+#            (this issue's init.md, another issue's dossier, or no dossier)
+#         1  any other push failure, with git's own stderr (an atomic push the remote or proxy
+#            refuses stops here; it never falls back to a branch-only push)
 #       Re-running it from the SAME worktree with an identical tip exits 0: git answers "Everything
-#       up-to-date" for an unchanged ref before it evaluates --force-with-lease. The create-only
+#       up-to-date" for unchanged refs before it evaluates --force-with-lease. The create-only
 #       invariant still holds across checkouts, because a second init makes a different commit and
 #       is refused.
+#
+#   claim.sh --claimed <issue> <repo>
+#       Reads origin/codeo-claim/<issue> in <repo> (the caller fetches first).
+#         0  "claim: #N is claimed by <claimant> on <branch> since <date>" (<date> is the claim
+#            commit's committer date, %cs)
+#         3  "claim: #N has no claim"
+#         1  the ref cannot be read, or its message does not parse (a message whose "Issue:" line is
+#            not <issue> does not parse: the ref name and the commit must agree)
 #
 #   claim.sh --carries <issue> <branch> <repo>
 #       Reads origin/<branch> in <repo> (the caller fetches first) and says what the branch adds
@@ -76,19 +96,50 @@
 #         0  printed
 #         1  the branch or ref is missing
 #
-#   claim.sh --resume <issue> <branch> <worktree> <seen-sha>
+#   claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]
 #       Pushes <branch> from <worktree> with --force-with-lease=refs/heads/<branch>:<seen-sha>, so
-#       origin refuses the push unless the tip is still the commit this resume read.
+#       origin refuses the push unless the tip is still the commit this resume read, and makes sure
+#       origin has the per-issue claim ref. It first asks origin (git ls-remote) for
+#       refs/heads/codeo-claim/<issue>. Absent (a branch from before claim refs, or one whose claim
+#       was released): ONE atomic push of the branch (that lease) and the claim ref (create-only),
+#       the claim commit built by claim_commit as for a fresh claim (<login> is the optional 5th
+#       argument; "unknown" when absent or empty). Present and naming <branch>: the single-ref push
+#       above, the claim ref untouched. Present and naming ANOTHER branch (or one whose message does
+#       not parse): refused with the fresh claim's stderr line, nothing pushed.
 #         0  pushed: "claim: #N resumed <branch>"
 #         2  refused: one stderr line, "was resumed since <seen> — <the last resume line>" when
 #            init.md has more resume lines at the tip than at <seen>, else "moved since <seen> —
-#            pushed by <author, date>"
-#         1  any other push failure, with git's own stderr
+#            pushed by <author, date>"; or the "already claimed by …" line (or the "message does
+#            not parse" one) when the claim ref names another branch, whether origin showed it
+#            before the push or it appeared during it
+#         1  any other failure, with git's own stderr (ls-remote included)
+#
+#   claim.sh --release <issue> <repo> [<branch>]
+#       Deletes origin's per-issue claim ref (git push --delete refs/heads/codeo-claim/<issue>
+#       from <repo>) once the issue's work is finished. The delete is leased on the sha the
+#       ls-remote line showed (--force-with-lease=<ref>:<sha>), so a claim that changed since it
+#       was read is never deleted. With <branch>, the claim ref is fetched and read first, and a
+#       claim naming another branch (or one that does not parse) is left in place — in a hosted
+#       session too, since fetching works there. With CLAUDE_CODE_REMOTE=true (a hosted web session
+#       cannot delete branches) it deletes nothing and prints the command to run by hand, once the
+#       claim is known to name <branch>; without <branch> it does so with no fetch.
+#         0  "claim: #N released"; "claim: #N has no claim" when origin has no claim ref; in a
+#            hosted session with a claim ref present (naming <branch>, when given), "claim: a hosted session cannot delete
+#            branches — delete codeo-claim/N on origin by hand"; with <branch>, "claim: #N is
+#            claimed on <other-branch>, not <branch>; left in place" (<other-branch> is "an
+#            unreadable claim" when the message does not parse); or, when the lease was lost,
+#            "claim: #N changed since it was read; left in place"
+#         1  origin cannot be reached, the claim ref cannot be fetched (with <branch>), or origin
+#            refuses the delete, with git's own stderr
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
 die() { echo "claim: $*" >&2; exit 1; }
+
+# need_number <issue>: the issue number is part of a ref name (and --release deletes that ref), so it must
+# be digits before any git command sees it.
+need_number() { [[ $1 =~ ^[0-9]+$ ]] || die "<issue> must be a number, got '$1'"; }
 
 # The markers the park predicate counts (the dashes are em dashes, U+2014). Lines are trimmed
 # of trailing whitespace (CR included) first. A stash heading has "stashed" right after an "— ",
@@ -183,13 +234,51 @@ bare_branch() {
     grep -qx "$sha" <<<"$list"
 }
 
+# claim_commit <worktree> <issue> <branch> <login>: prints the sha of the claim commit — an empty-tree
+# commit whose message names the issue, the branch and the claimant. Identity and both dates come from
+# the environment of the one command (no git config is read), and the dates are the branch tip's
+# committer date, so the same inputs make the same commit.
+claim_commit() {
+    local wt=$1 issue=$2 br=$3 who=${4:-} tree date msg
+    [[ -n $who ]] || who=unknown
+    tree=$(git -C "$wt" hash-object -w -t tree /dev/null)
+    date=$(git -C "$wt" log -1 --format=%cI "refs/heads/$br") || return 1
+    msg=$(printf 'codeo-claim #%s [skip ci]\n\nIssue: %s\nBranch: %s\nClaimant: %s' "$issue" "$issue" "$br" "$who")
+    GIT_AUTHOR_NAME=codeo-claim GIT_AUTHOR_EMAIL=codeo-claim@invalid GIT_AUTHOR_DATE=$date \
+        GIT_COMMITTER_NAME=codeo-claim GIT_COMMITTER_EMAIL=codeo-claim@invalid GIT_COMMITTER_DATE=$date \
+        git -C "$wt" commit-tree "$tree" -m "$msg"
+}
+
+# read_claim <repo> <ref>: sets claim_branch, claim_claimant and claim_date from the claim commit at
+# <ref>; returns 1 when the commit cannot be read, its message does not parse, or its "Issue:" line is not
+# $n (the issue the ref is for; every caller has it set).
+read_claim() {
+    local msg
+    msg=$(git -C "$1" log -1 --format=%B "$2" 2>/dev/null) || return 1
+    claim_branch=$(sed -n 's/^Branch: //p' <<<"$msg" | head -n1)
+    claim_claimant=$(sed -n 's/^Claimant: //p' <<<"$msg" | head -n1)
+    claim_issue=$(sed -n 's/^Issue: //p' <<<"$msg" | head -n1)
+    [[ $(head -n1 <<<"$msg") == "codeo-claim #"* && -n $claim_branch && -n $claim_claimant && $claim_issue == "$n" ]] || return 1
+    claim_date=$(git -C "$1" log -1 --format=%cs "$2")
+}
+
 mode=claim
 case ${1:-} in
-    --carries | --stash-live | --resume-line | --resume) mode=${1#--}; shift ;;
+    --carries | --claimed | --stash-live | --resume-line | --resume | --release) mode=${1#--}; shift ;;
 esac
 
 # A bare assignment, so a failing config read (which already printed its one line) ends the script.
 base=$(codeo_base_branch)
+
+if [[ $mode == claimed ]]; then
+    n=${1:?usage: claim.sh --claimed <issue> <repo>}
+    repo=${2:?usage: claim.sh --claimed <issue> <repo>}
+    ref="refs/remotes/origin/codeo-claim/$n"
+    git -C "$repo" rev-parse -q --verify "$ref^{commit}" >/dev/null || { echo "claim: #$n has no claim"; exit 3; }
+    read_claim "$repo" "$ref" || die "the claim ref for #$n cannot be read or its message does not parse"
+    echo "claim: #$n is claimed by $claim_claimant on $claim_branch since $claim_date"
+    exit 0
+fi
 
 if [[ $mode == carries ]]; then
     n=${1:?usage: claim.sh --carries <issue> <branch> <repo>}
@@ -269,32 +358,140 @@ if [[ $mode == resume-line ]]; then
     exit 0
 fi
 
+if [[ $mode == release ]]; then
+    usage='usage: claim.sh --release <issue> <repo> [<branch>]'
+    n=${1:?$usage}
+    repo=${2:?$usage}
+    rbranch=${3:-}
+    need_number "$n"
+    claim_ref="refs/heads/codeo-claim/$n"
+    errfile=$(mktemp)
+    trap 'rm -f "$errfile" "$errfile.git"' EXIT
+    listed=$(git -C "$repo" ls-remote --heads origin "$claim_ref" 2>"$errfile") || { cat "$errfile" >&2; exit 1; }
+    if [[ -z $listed ]]; then
+        echo "claim: #$n has no claim"
+        exit 0
+    fi
+    # With <branch>, the claim is fetched and read first (fetching works in a hosted session), so a claim
+    # naming another branch is left in place there too.
+    if [[ -n $rbranch ]]; then
+        tracking="refs/remotes/origin/codeo-claim/$n"
+        git -C "$repo" fetch -q origin "+$claim_ref:$tracking" 2>"$errfile" || { cat "$errfile" >&2; exit 1; }
+        if ! read_claim "$repo" "$tracking"; then
+            echo "claim: #$n is claimed on an unreadable claim, not $rbranch; left in place"
+            exit 0
+        fi
+        if [[ $claim_branch != "$rbranch" ]]; then
+            echo "claim: #$n is claimed on $claim_branch, not $rbranch; left in place"
+            exit 0
+        fi
+    fi
+    if [[ ${CLAUDE_CODE_REMOTE:-} == true ]]; then
+        echo "claim: a hosted session cannot delete branches — delete codeo-claim/$n on origin by hand"
+        exit 0
+    fi
+    read -r seen_sha _ <<<"$listed"
+    if ! git -C "$repo" push -q --no-verify --force-with-lease="$claim_ref:$seen_sha" origin --delete "$claim_ref" 2>"$errfile"; then
+        # Git's own wording only (see the classifier below): a lost lease is not an error, anything else is.
+        grep -v '^remote:' "$errfile" >"$errfile.git" || true
+        if grep -Eq '\[rejected\]|stale info' "$errfile.git"; then
+            echo "claim: #$n changed since it was read; left in place"
+            exit 0
+        fi
+        cat "$errfile" >&2
+        exit 1
+    fi
+    echo "claim: #$n released"
+    exit 0
+fi
+
 if [[ $mode == resume ]]; then
-    n=${1:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha>}
-    branch=${2:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha>}
-    worktree=${3:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha>}
-    seen=${4:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha>}
+    n=${1:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]}
+    branch=${2:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]}
+    worktree=${3:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]}
+    seen=${4:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]}
+    login=${5:-}
     expect=$seen
 else
-    n=${1:?usage: claim.sh <issue> <branch> <worktree>}
-    branch=${2:?usage: claim.sh <issue> <branch> <worktree>}
-    worktree=${3:?usage: claim.sh <issue> <branch> <worktree>}
+    n=${1:?usage: claim.sh <issue> <branch> <worktree> [<login>]}
+    branch=${2:?usage: claim.sh <issue> <branch> <worktree> [<login>]}
+    worktree=${3:?usage: claim.sh <issue> <branch> <worktree> [<login>]}
+    login=${4:-}
     expect=
 fi
 
+need_number "$n"
 errfile=$(mktemp)
-trap 'rm -f "$errfile"' EXIT
+trap 'rm -f "$errfile" "$errfile.git"' EXIT
+
+# fetch_claim: fetches origin's claim ref into the worktree's remote-tracking namespace; fails when origin has none.
+fetch_claim() { git -C "$worktree" fetch -q origin "+$claim_ref:refs/remotes/origin/codeo-claim/$n" 2>/dev/null; }
+
+# refuse_claimed: says who holds the claim ref (just fetched) and exits 2.
+refuse_claimed() {
+    if ! read_claim "$worktree" "refs/remotes/origin/codeo-claim/$n"; then
+        echo "claim: #$n is already claimed on origin (codeo-claim/$n), and its message does not parse; delete codeo-claim/$n on origin to start over" >&2
+        exit 2
+    fi
+    echo "claim: #$n is already claimed by $claim_claimant on $claim_branch, since $claim_date; resume it there, or delete $claim_branch and codeo-claim/$n on origin to start over" >&2
+    exit 2
+}
+
+claim_ref="refs/heads/codeo-claim/$n"
+lease_branch="--force-with-lease=refs/heads/$branch:"
+atomic=1
+if [[ $mode == resume ]]; then
+    lease_branch="--force-with-lease=refs/heads/$branch:$expect"
+    listed=$(git -C "$worktree" ls-remote --heads origin "$claim_ref" 2>"$errfile") || { cat "$errfile" >&2; exit 1; }
+    if [[ -n $listed ]]; then
+        # A claim ref that names this branch is the usual resume; anything else is another's claim.
+        fetch_claim || die "origin has $claim_ref, and fetching it failed"
+        if read_claim "$worktree" "refs/remotes/origin/codeo-claim/$n" && [[ $claim_branch == "$branch" ]]; then
+            atomic=0
+        else
+            refuse_claimed
+        fi
+    fi
+fi
 
 # Create-only expects nothing at the ref; a resume expects the tip it read.
-if git -C "$worktree" push -q --force-with-lease="refs/heads/$branch:$expect" -u origin "$branch" 2>"$errfile"; then
+if ((atomic)); then
+    claim_sha=$(claim_commit "$worktree" "$n" "$branch" "$login") || die "cannot build the claim commit for $branch"
+    push=(git -C "$worktree" push -q --atomic "$lease_branch" --force-with-lease="$claim_ref:" \
+        -u origin "$branch" "$claim_sha:$claim_ref")
+else
+    push=(git -C "$worktree" push -q "$lease_branch" -u origin "$branch")
+fi
+if "${push[@]}" 2>"$errfile"; then
     if [[ $mode == resume ]]; then echo "claim: #$n resumed $branch"; else echo "claim: #$n claimed $branch"; fi
     exit 0
 fi
 
-# Only git's own wording tells a refusal because the ref exists from a push that never got there.
-if ! grep -Eq '\[rejected\]|stale info|fetch first' "$errfile"; then
+# Only git's own wording tells a refusal because the ref exists from a push that never got there:
+# the client-side lease check ("[rejected]", "stale info", "fetch first"), or a race lost at the
+# SERVER, where both pushes saw empty refs and the loser's transaction fails ("atomic transaction
+# failed", "atomic push failed", "reference already exists"). A bare "[remote rejected]" is NOT
+# matched: a permission or hook failure ("pre-receive hook declined") stays exit 1 with git's stderr.
+# Lines a server hook printed (prefixed "remote:") are not git's wording and are left out of the match.
+# A lost compare-and-swap at the server prints " ! [remote rejected] … (incorrect old value provided)"
+# or "error: cannot lock ref … but expected …".
+grep -v '^remote:' "$errfile" >"$errfile.git" || true
+if ! grep -Eq '\[rejected\]|stale info|fetch first|atomic (push|transaction) fail|reference already exists|^[[:space:]]*! .*incorrect old value|^error: cannot lock ref.*but expected' "$errfile.git"; then
     cat "$errfile" >&2
     exit 1
+fi
+
+if ((atomic)) && fetch_claim; then
+    if [[ $mode == claim ]]; then
+        # The branch too, when origin has it (the refused caller may want its tip); a retitle has none.
+        git -C "$worktree" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
+        refuse_claimed
+    fi
+    # A resume: a claim ref for ANOTHER branch (or an unparsable one) is the refusal; one naming this
+    # branch means a concurrent resume won, which the branch checks below report.
+    if ! read_claim "$worktree" "refs/remotes/origin/codeo-claim/$n" || [[ $claim_branch != "$branch" ]]; then
+        refuse_claimed
+    fi
 fi
 
 git -C "$worktree" fetch -q origin \

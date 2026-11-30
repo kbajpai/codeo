@@ -20,6 +20,8 @@ trap cleanup EXIT
 # No ~/.codeo-secrets here, and no real git config read.
 export HOME="$scratch_root/home"
 mkdir -p "$HOME"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch_root/xdg"
+mkdir -p "$XDG_CONFIG_HOME"
 
 # A stub `gh` for the whole run. It logs "$*" to $GH_STUB_LOG; for `gh api <path>` the method is -X,
 # else POST when any -f/-F is present, else GET; --paginate is ignored; the answer is
@@ -356,6 +358,16 @@ run_inflight "$clone" --branches > /dev/null
 assert_eq "gh log" "" "$(cat "$GH_STUB_LOG")"
 clear_signals "$origin"
 
+
+case_desc="a claim ref on origin is no workflow"
+claim_origin=$(fresh_repo)
+claim_tree=$(git -C "$claim_origin" hash-object -t tree /dev/null)
+claim_commit=$(git -C "$claim_origin" commit-tree "$claim_tree" -m "codeo-claim #7")
+git -C "$claim_origin" update-ref refs/heads/codeo-claim/7 "$claim_commit"
+claim_clone=$(clone_of "$claim_origin")
+assert_eq "tsv" "" "$(run_inflight "$claim_clone" --tsv)"
+assert_eq "branches" "" "$(run_inflight "$claim_clone" --branches)"
+assert_eq "human" "inflight: no other workflow in flight" "$(run_inflight "$claim_clone")"
 
 case_desc="tsv empty"
 out=$(run_inflight "$empty_clone" --tsv)
@@ -1176,6 +1188,25 @@ cp "$plugin_src/.claude-plugin/plugin.json" "$plugin/.claude-plugin/plugin.json"
 case_desc="skew_live_prints_no_warning"
 rc=$(k_run "$k_out" "$k_err" --live)
 assert_eq "stderr" "" "$(grep 'written by codeo' "$k_err" || true)"
+
+case_desc="fetch_fails_is_exit_1_and_one_stderr_line_in_every_dossier_mode"
+f_origin=$(fresh_repo)
+f_clone=$(clone_of "$f_origin")
+git -C "$f_clone" remote set-url origin "$scratch_root/no-such-origin"
+for mode in "" --tsv --branches; do
+    f_rc=0
+    # shellcheck disable=SC2086
+    (cd "$f_clone" && PATH="$stub_bin:$PATH" bash "$plugin/scripts/inflight.sh" $mode >"$scratch_root/f.out" 2>"$scratch_root/f.err") || f_rc=$?
+    assert_eq "exit [$mode]" 1 "$f_rc"
+    assert_eq "stdout [$mode]" "" "$(cat "$scratch_root/f.out")"
+    assert_eq "stderr lines [$mode]" 1 "$(wc -l < "$scratch_root/f.err" | tr -d ' ')"
+    assert_contains "stderr [$mode]" "inflight: cannot read origin — " "$(cat "$scratch_root/f.err")"
+done
+
+case_desc="fetch_fails_live_is_unchanged_and_reports_through_live_sh"
+f_rc=0
+(cd "$f_clone" && PATH="$stub_bin:$PATH" bash "$plugin/scripts/inflight.sh" --live >"$scratch_root/f.out" 2>"$scratch_root/f.err") || f_rc=$?
+assert_eq "no inflight: cannot read origin" "" "$(grep 'inflight: cannot read origin' "$scratch_root/f.err" || true)"
 
 if ((failures)); then
     echo "$failures case(s) failed"

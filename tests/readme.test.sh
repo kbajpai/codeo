@@ -486,6 +486,24 @@ while IFS=: read -r n _; do
     fail pipefail-safe "${BASH_SOURCE[0]##*/}:$n: a producer still writing when grep -q exits dies of SIGPIPE and pipefail reports a false failure; use grep -q... <(producer) instead"
 done < <(pipefail_hits "${BASH_SOURCE[0]}")
 
+# Wording pins (#197): the tracker's wording says what the code does, and the claim pages say what the scripts do.
+for f in docs/home-checkout.md .devcontainer/README.md; do
+    ! grep -qF 'both survive' "$repo/$f" || fail tracker-overclaim "$f still says two simultaneous adds both survive"
+    grep -qF 'no compare-and-swap, so the check cannot rule out a row erased by another writer' "$repo/$f" || fail tracker-gap "$f does not say the check cannot rule out a row erased by a later write"
+    grep -qF 'kept changing' "$repo/$f" || fail tracker-kept "$f does not name the kept changing line"
+done
+grep -qF 'claim.sh --resume` creates the claim ref when the workflow'"'"'s branch has none' "$repo/docs/handoff.md" || fail handoff-resume "docs/handoff.md does not say --resume creates the claim ref when the branch has none"
+grep -qF 'narrows the window between reading the card and writing it without closing it' "$repo/docs/handoff.md" || fail handoff-from "docs/handoff.md does not say --from narrows the window without closing it"
+grep -qF 'codeo-claim #<N> [skip ci]' "$repo/docs/handoff.md" || fail handoff-skip-ci "docs/handoff.md does not name the claim commit subject"
+grep -qF 'excluding `codeo-claim/**`' "$repo/docs/handoff.md" || fail handoff-claim-filter "docs/handoff.md does not name the codeo-claim/** filter"
+grep -qF 'is left in place' "$repo/docs/handoff.md" || fail handoff-release-branch "docs/handoff.md does not say --release leaves another branch's claim in place"
+grep -qF 'The assignees are re-read before the claim push and the engineer is added to them after it.' "$repo/docs/skills.md" || fail skills-order "docs/skills.md init does not state the assignee order"
+grep -qF 'and its `codeo-claim/<N>` branch, which it deletes without asking' "$repo/docs/skills.md" || fail skills-claim-exception "docs/skills.md close does not cover the claim branch in its exception"
+grep -qF 'leftover `codeo-claim/<N>` and `codeo-live/<N>/<machine>` branches' "$repo/docs/skills.md" || fail skills-cleanup-claim "docs/skills.md cleanup does not name the claim branch in the leftover command"
+grep -qF 'The assignees are re-read before the claim push and you are added to them after it.' "$repo/README.md" || fail readme-order "README.md does not state the assignee order"
+
+grep -qF 'releases the issue'"'"'s `codeo-claim/<N>` branch with `claim.sh --release` on a merge and an abandon, never on a stash' "$repo/README.md" || fail readme-close-claim "README.md close walk-through does not name the claim branch release"
+
 if [[ $failed -ne 0 ]]; then
     exit 1
 fi

@@ -70,7 +70,9 @@ must_contain "each fingerprint records the answer" 'recorded against every finge
 must_contain "a failed board read is not a mismatch" 'a failed `board.sh status` read is never a mismatch'
 must_contain "mismatch names, never runs" 'a board mismatch: *fix it* (the `board.sh set <N> <status>` command, named, never run'
 must_contain "unavailable is not a mismatch" '`unavailable` is never a mismatch'
+must_contain "an unreadable origin is reported once and skipped" 'When `inflight.sh` exits non-zero, report its one `inflight:` line once under the run'"'"'s `## Notes`, skip the in-flight classification and carry on'
 must_contain "signal branches are not parked work" 'codeo-live/'
+must_contain "claim branches are not parked work" 'codeo-claim/'
 
 must_contain "step 0 asks run-file for the caller's run" 'intake.sh" run-file triage'
 must_contain "run files carry the login" '<YYYY-MM-DD>.<login>.md'
@@ -94,6 +96,25 @@ must_lack "no interim quote in Outcome" 'quoting in the run'"'"'s `## Outcome` t
 must_lack "no live-unknown note in Outcome" 'say so in the run'"'"'s `## Outcome`'
 must_lack "no skipped-review note in Outcome" 'from a local checkout for this source" in its `## Outcome`'
 must_lack "no still-resumes wording" 'An answered run still resumes'
+
+must_contain "mark Ready is conditional on the classified status" 'board.sh" set <N> ready --from "<status>"'
+must_contain "leave in backlog is conditional on the classified status" 'board.sh" set <N> backlog --from "<status>"'
+must_contain "resume is conditional on the classified status" 'set <N> ready --from "<status>"` — the stash already set it'
+must_lack "no unquoted --from <status>" '--from <status>'
+must_contain "one shared re-check before a card move" 'Before any card move, re-check that the issue is not started'
+must_contain "the re-check reads inflight.sh --tsv" 'scripts/inflight.sh" --tsv'
+must_contain "the re-check reads the issue's assignees" 'scripts/github.sh" issue view <N>'
+must_contain "a started issue's move is skipped" 'board: skipped — #<N> is started'
+must_contain "an unreadable origin does not move the card" 'do not move the card'
+must_contain "the mark Ready item refers to the re-check" '**Mark Ready** → after the re-check above'
+must_lack "the mark Ready item has no Resume exception" "**Mark Ready** → after the re-check above (its *Resume*"
+must_contain "the backlog item refers to the re-check" 'run the re-check above, then `bash'
+must_contain "the resume item refers to the re-check's Resume exception" 'after the re-check above (its *Resume* exception: the in-flight row is the item itself), `bash'
+must_contain "the re-check exempts the Resume move from the in-flight skip" 'for the *Resume* move the in-flight row is the item itself and is not a reason to skip'
+must_contain "resume checks that inflight.sh exits 0" 'Resume checks instead that `inflight.sh --tsv` exits 0'
+must_contain "resume checks that the issue has no assignee" 'shows no assignee'
+must_contain "a refused move names exit 4" 'exits 4'
+must_contain "a refused move is skipped, not failed" 'board: skipped — #<N> is <current>'
 
 if ((failures)); then
     echo "$failures case(s) failed"

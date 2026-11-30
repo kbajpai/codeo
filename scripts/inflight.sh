@@ -44,6 +44,8 @@
 #       --live prints `live.sh list --tsv`'s lines (issue, user, machine, host, age in seconds) after a
 #       fetch, minus the --except issue, and nothing when no one is live. A failed fetch exits 1 with the
 #       reason on stderr and nothing on stdout. It cannot be combined with --tsv or --branches.
+#       An origin that cannot be fetched (all but --live, which fetches through live.sh) prints nothing on stdout and
+#       one stderr line, `inflight: cannot read origin — <last line of git's message>`, and exits 1.
 #       Version skew: for each workflow whose dossiers carry a `cost: codeo <v>` stamp newer than this plugin
 #       (or one that is not X.Y.Z), one line on stderr — `codeo: #<N> was written by codeo <X>, this is
 #       codeo <Y>; its footprint may be read wrongly` — naming the newest stamp. In every mode but --live
@@ -83,7 +85,14 @@ fi
 base=$(codeo_base_branch)
 # The state directory as git sees it (relative to the repo root, where this runs).
 state_rel=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}
-git fetch -q --prune origin 2>/dev/null || echo "inflight: fetch failed; reading what is already here" >&2
+# An origin that cannot be read is an error, never "nothing in flight": the stale read would pass for a clean one.
+fetch_rc=0
+fetch_err=$(git fetch -q --prune origin 2>&1 >/dev/null) || fetch_rc=$?
+if ((fetch_rc != 0)); then
+    last=$(printf '%s\n' "$fetch_err" | awk 'NF { l = $0 } END { print l }')
+    echo "inflight: cannot read origin — ${last:-git fetch exited $fetch_rc}" >&2
+    exit 1
+fi
 
 # The last step, in pipeline order, whose dossier has an `## Outcome` that is not still pending.
 # A step named in the optional third argument is not a candidate.

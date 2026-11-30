@@ -57,7 +57,11 @@ Every card move is part of its step and never a gate on it. Quote the `board.sh`
 prints in the report and end that invocation's `## Log` line with `board: <status> on #<n>…`; a
 failure — a refusal in a hosted session, a token without the `project` scope — is reported with
 `#<N>` and the status to move it to by hand, the `## Log` line ends `board: failed — <reason>`, and
-the step carries on.
+the step carries on. Every move but Done passes `--from`, the statuses the card may be in for it to
+move, and `board.sh` exits 4 when it is in none of them, printing `board.sh: #<N> is <current>, not
+<list> — nothing moved`: the card moved while the skill ran. That is reported as `board: skipped —
+#<N> is <current>`, never as a failure; the `## Log` line ends `board: skipped — <current>`, the
+step carries on, and the closing message says to check the card by hand.
 
 ## Phase detection
 
@@ -310,7 +314,7 @@ is the container the message names.
    `— pull request opened` heads exactly one round, and a re-run that finds a
    `— pull request updated` round after the latest review round adds no second one.
 
-   **Move the card** — with a board — `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_REVIEW"`,
+   **Move the card** — with a board — `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_REVIEW" --from "$IN_PROGRESS,$IN_REVIEW"`,
    once the pull request is open; on a return from review the same call puts it back, since the
    send-back moved it to `$IN_PROGRESS`. Exit 3 (`board: not configured`) skips it. The card is
    handled as the preamble says: never a gate on the pull request or the dossier.
@@ -471,8 +475,8 @@ is the container the message names.
       `### Round` in `qc.md`'s `## Outcome` now, which step 2 compares the next clear round
       against. This round is what `/codeo:implement` reads after the send-back.
     - Move the card back, with a board:
-      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS"`, handled as the
-      preamble says; the send-back carries on whatever it prints.
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS" --from "$IN_REVIEW,$IN_PROGRESS"`, handled as the
+      preamble says (exit 4 is `board: skipped — #<N> is <current>`); the send-back carries on whatever it prints.
     - Append this invocation's `## Log` line, ending ` · cost: ` with what
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints. Commit, staged by name — the
       rename `archive.sh` staged, and `.codeo/<N>/close.md` — with the subject
@@ -575,15 +579,20 @@ is the container the message names.
 16. **Release the lock.**
     <!-- rule: close-10 -->
     Delete `.codeo/active` — last, so a failure anywhere above leaves the workflow intact and
-    re-invokable rather than orphaned with no lock. Do it with the live-signal clear and the
-    branch sweep in one command,
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; rm -f .codeo/active`:
+    re-invokable rather than orphaned with no lock. Do it with the live-signal clear, the
+    branch sweep and the claim release in one command,
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> . <branch>; rm -f .codeo/active`, where `<branch>` is
+    the lock's `branch:` line, read before this step deletes it:
     `clear` and `sweep` need the lock to name the issue, and a separate call would let the next
     hook publish the signal again. A `clear` that cannot reach origin prints one `live:` line and changes
     nothing; the signal then expires (`docs/handoff.md`). `sweep` deletes the issue's
     `codeo-live/<issue>/*` branches on origin; it does nothing in a hosted web session, which
     cannot delete a branch, and when it fails it prints one `live:` line and the lock still
-    goes, as with `clear`. When a release, a branch deletion or a
+    goes, as with `clear`. `--release` deletes the issue's `codeo-claim/<N>` branch on origin and
+    prints `released` or `has no claim`; a claim naming another branch is left in place and the close goes on; in a hosted web session it deletes nothing and prints
+    `claim: a hosted session cannot delete branches — delete codeo-claim/<N> on origin by hand`.
+    A failed `--release` (exit 1) prints git's message and the lock still goes, as with `clear` and
+    `sweep`: say what failed; step 17 names the claim branch as a leftover. When a release, a branch deletion or a
     push failed above, keep it: say what failed, and that running `/codeo:close` again in this
     checkout finishes the close.
 
@@ -622,7 +631,11 @@ is the container the message names.
     machine label is saved in `<git dir>/codeo-live-machine` (`git rev-parse --git-path codeo-live-machine`;
     `CODEO_MACHINE` wins when set), and the command is `git push origin --delete codeo-live/<issue>/<machine>`.
     `/codeo:cleanup` prints it with the branch's exact name once the issue is finished.
-    When the read printed a branch, never describe such a close as leaving nothing behind.
+    When step 16's `--release` printed its `a hosted session cannot delete branches` line, or exited 1, `codeo-claim/<N>` stays on `origin`
+    too: print `git push origin --delete codeo-claim/<N>` with the issue number filled in, that exact
+    name and no other, run outside the hosted session, and say a claim branch is still on `origin`
+    until it is.
+    When the read printed a branch, or a claim branch stays on `origin`, never describe such a close as leaving nothing behind.
 
     On the finished exit only: everything the workflow committed is merged or on origin; anything
     left uncommitted or unpushed in the checkout is not, which is why the host workflow's clean-up
@@ -715,16 +728,19 @@ resume on. Then let go of what a parked workflow must not hold, in this order:
   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" user whoami` prints, the caller step 0 verified,
   only when step 0's `verify` passed without an override. With an override and no owner, skip the
   call and say so rather than stopping. Never remove a login that was not verified.
-- With a board, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$READY"`, so the board
+- With a board, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$READY" --from "$IN_PROGRESS,$IN_REVIEW,$READY"`, so the board
   shows it free too, and so `/codeo:init`, which starts only a Ready issue, can start it again.
-  Handled as the preamble says: a failure is written into `close.md`'s outcome with `#<N>` and the
+  Handled as the preamble says (exit 4 is `board: skipped — <current>`): a failure is written into `close.md`'s outcome with `#<N>` and the
   status to move it to by hand, and never stops the stash.
 
 Then write beneath the round what the environment is left carrying, when a `Deployed revision:`
 was recorded, and append this invocation's `## Log` line — the date, the stash, what was released, the board
 result, then ` · cost: ` with what `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints —
 and commit `close.md`, staged by name, with the same subject, and push. Delete `.codeo/active`
-last, as step 16 does, with the signal cleared and its web branches swept; when the release or a push failed, keep it, say what failed, and that running
+last, with the signal cleared and its web branches swept, in one command:
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; rm -f .codeo/active`.
+That command does not run `claim.sh --release`, which step 16's does: a stash does not release the claim, since the
+workflow is parked, not finished, and `codeo-claim/<N>` keeps naming the branch `/codeo:init` resumes it on. When the release or a push failed, keep the lock, say what failed, and that running
 `/codeo:close --stash` again in this checkout finishes the stash. Once the lock is gone, everything
 is pushed, so this checkout holds nothing the branch lacks: say what is left of it as step 17
 does, by the lock's host, read before the lock goes. Fetch the project's `close/host-workflow` as step 17 does, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow` and its exits handled the same way, and relay the part that is for this exit. An open pull request stays open; say so. End
@@ -758,17 +774,18 @@ resuming it. Then everything a stash does, in the same order: the dossier back t
 it was archived, committed and pushed with the subject
 `docs(codeo): close dossier for #<N> — abandoned`; the environment put back; every lease released;
 the assignee removed. Bar the board: an abandoned issue is not Ready, so with a board
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$BACKLOG"` moves its card there, handled
-as a stash's is (`board: Backlog on #<n>…`, or `board: failed — <reason>` with the card left for
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$BACKLOG" --from "$IN_PROGRESS,$IN_REVIEW,$BACKLOG"` moves its card there, handled
+as a stash's is (`board: Backlog on #<n>…`, `board: skipped — <current>` on exit 4, or `board: failed — <reason>` with the card left for
 the engineer to move by hand). Then the `## Log` line and the last commit and push. It deletes
 the branch only if the engineer asks, after the
 same confirmation as step 14 — what the branch carries shown, and asked once, saying that
 deleting an unmerged branch deletes the only copy of its dossier, `close.md` and the abandon round
 included — with the same `git ls-remote` check, never the base branch, and never a force-push.
 Work that never merged is kept unless someone says otherwise. Then the lock is deleted last,
-as a stash does, as step 16 does, with the signal cleared and its web branches swept; a deletion that failed keeps it, as
+as a stash does, as step 16 does, with the signal cleared and its web branches swept, and the claim released
+(`bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> . <branch>`, in the one command step 16 gives), so the issue can be started afresh; a deletion that failed keeps it, as
 close-10 does on the merge path, and running
-`/codeo:close` again finishes the abandon.
+`/codeo:close` again finishes the abandon. The claim release is handled as step 16's is: a failed one prints git's message and the lock still goes.
 
 Once the lock is gone, say what is left of the checkout as step 17 does, by the lock's host, read
 before the lock goes. With the branch kept, the checkout holds nothing the branch lacks. Fetch the project's `close/host-workflow` as step 17 does, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow` and its exits handled the same way, and relay the part that is for this exit. When the
@@ -807,7 +824,8 @@ ran.
   comments. Nothing else.
 - **Deletes** `.codeo/active`; the issue's `codeo-live/<issue>/*` live-signal branches on the
   remote, through `live.sh sweep` and without asking, since each holds only an empty signal
-  commit and no work; and the merged branch on the remote — or, on an abandon, the unmerged
+  commit and no work; and the issue's `codeo-claim/<N>` branch, through `claim.sh --release` and
+  without asking for the same reason, only the one named for this issue and this branch; and the merged branch on the remote — or, on an abandon, the unmerged
   one, only when the engineer asks — and moves the dossier directory in and out of
   `.codeo/done/`. It is the only skill that may do any of these.
 - **Releases** every lease the issue holds at every exit — the merge, a stash, an abandon — and
@@ -839,8 +857,8 @@ ran.
 - Doesn't delete a branch without GitHub's merged state, a tip that matches the pull request's
   head and the engineer's yes — except on an abandon, when the engineer asks in so many words,
   after the same confirmation, and except the issue's own `codeo-live/<issue>/*` live-signal
-  branches, which step 16's `live.sh sweep` deletes without asking: they hold an empty signal
-  commit, never work — and never deletes the base branch, force-pushes, or rewrites history.
+  branches and its `codeo-claim/<N>` branch, which step 16's `live.sh sweep` and
+  `claim.sh --release` delete without asking: they hold an empty signal commit, never work — and never deletes the base branch, force-pushes, or rewrites history.
 - Doesn't commit to the base branch. Its last commit is on the branch, before the merge.
 - Doesn't start the next workflow. Releasing the lock is the invitation; `/codeo:init` is still
   the engineer's to run.

@@ -23,6 +23,8 @@
 #       is no new overlap. Exit 1 on a usage error or when this branch cannot be diffed
 #       (`overlap: cannot diff <range>`); another workflow whose diff cannot be made is skipped with
 #       `overlap: skipping #<M>'s changed paths` on stderr, its footprint still compared, and the run exits 0.
+#       Exit 1 too, with `overlap: cannot list the workflows in flight — <why>` and nothing on stdout, when
+#       inflight.sh cannot read origin (its `inflight: ` prefix dropped from <why>).
 #       Version skew: another workflow whose dossiers carry a `cost: codeo <v>` stamp newer than this
 #       plugin (or one that is not X.Y.Z) gets one line on stderr, naming the newest stamp — `codeo: #<M>
 #       was written by codeo <X>, this is codeo <Y>; its footprint may be read wrongly`. Stdout and the
@@ -214,6 +216,19 @@ raised() {
 
 mapfile -t tree < <(git ls-tree -r --name-only "origin/$base" 2>/dev/null | grep -v "^${state_rel//./\\.}/" || true)
 
+# The other workflows in flight. When inflight cannot read origin there is no honest answer, so this stops
+# with its one line rather than report "no overlap"; on success its stderr (skew warnings) stays hidden.
+inflight_err=$(mktemp)
+branches_rc=0
+branches_out=$(bash "$CODEO_PLUGIN_ROOT/scripts/inflight.sh" --branches --except "$n" 2>"$inflight_err") || branches_rc=$?
+if ((branches_rc != 0)); then
+    why=$(awk 'NF { l = $0 } END { print l }' "$inflight_err")
+    rm -f "$inflight_err"
+    echo "overlap: cannot list the workflows in flight — ${why#inflight: }" >&2
+    exit 1
+fi
+rm -f "$inflight_err"
+
 pairs=
 while IFS=$'\t' read -r m branch dir; do
     [[ -n $m ]] || continue
@@ -273,7 +288,7 @@ while IFS=$'\t' read -r m branch dir; do
     for w in "${whats[@]}"; do
         raised "$m" "$w" || pairs+="$m"$'\t'"$w"$'\n'
     done
-done < <(bash "$CODEO_PLUGIN_ROOT/scripts/inflight.sh" --branches --except "$n" 2>/dev/null || true)
+done <<<"$branches_out"
 
 [[ -z $pairs ]] || printf '%s' "$pairs" | sort -u
 exit 0

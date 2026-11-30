@@ -51,7 +51,7 @@ in prose exist (only the script's existence is checked).
 - [init-05] The resume line's wording belongs to the script; write nothing else on it, and put an override in
   Notes, never on that line.
 
-- [init-06] `unavailable` is not a failure, but the Ready check is never skipped just because it could not run.
+- [init-06] A board status of `unavailable` stops `init` until the engineer says in so many words that the card is Ready; the Ready check is never skipped just because it could not run.
 
 - [init-07] Never merge, rebase or reset a container's unpushed commits.
 
