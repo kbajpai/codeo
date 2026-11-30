@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. `init.md`, `issue.md`, `scripts/intake.sh` (the lease verbs), `scripts/live.sh`, `hooks/live-signal.sh`, `lib/identity.sh`, `docs/handoff.md` and the #197 plan are read. Five questions are open (Q1-Q5); nothing is drafted until they are answered. What I will decide myself, unless you object, is listed under `## Notes`.
+Round 1, answered. Q1-Q5 are closed (the engineer took every pick). The plan is drafted in `.codeo/196/plan-draft.md` and waits for review; nothing is written under `docs/plans/` until it is approved.
 
 ## Questions
 
@@ -21,6 +21,7 @@ Round 1. `init.md`, `issue.md`, `scripts/intake.sh` (the lease verbs), `scripts/
 - **C. As B, with a different default** (say which: 1 hour, 4 hours, …).
 
 **Answer:**
+B, my pick (the engineer: "Go with your picks", in the conversation, 2026-11-30). Stale means no live signal and no sign of life within `CODEO_LEASE_STALE_SECONDS`, default 24 hours.
 
 ### Q2 — Same issue, different checkout or different login: what may it do with the issue's lease?
 
@@ -31,6 +32,7 @@ Round 1. `init.md`, `issue.md`, `scripts/intake.sh` (the lease verbs), `scripts/
 - **C. Same login is enough.** Any checkout of the lease's login may release or re-take, with no entry. Cheapest, but it drops the "(and checkout)" half of the requirement and the hooks would run in a second checkout.
 
 **Answer:**
+B, my pick (the engineer: "Go with your picks"). The issue's recorded owner may steal its own issue's lease from another checkout, audited.
 
 ### Q3 — May issue #M steal a stale lease held by a different issue #N, and does the queue still bind?
 
@@ -41,6 +43,7 @@ Round 1. `init.md`, `issue.md`, `scripts/intake.sh` (the lease verbs), `scripts/
 - **C. Same issue only.** A stale lease of another issue cannot be stolen at all; only a second checkout or login of the *same* issue may steal. Then a crashed holder on #N blocks #M until someone on #N acts.
 
 **Answer:**
+A, my pick (the engineer: "Go with your picks"). One verb, `lease steal`, queue respected.
 
 ### Q4 — Where is a second session shown the first one's signal, how often is it asked, and does the same login on another machine count?
 
@@ -53,6 +56,7 @@ Round 1. `init.md`, `issue.md`, `scripts/intake.sh` (the lease verbs), `scripts/
 Also say whether **the same login on a different machine** counts as "another session" (my pick: yes, it is how one engineer's two containers find each other) or only a different login.
 
 **Answer:**
+A, my pick (the engineer: "Go with your picks"): at every pipeline step through `lock.sh verify`, once per other session. The same login on another machine counts as another session.
 
 ### Q5 — One plan and one pull request, or leases and live signals split?
 
@@ -60,6 +64,7 @@ Also say whether **the same login on a different machine** counts as "another se
 **Options:** one plan, one pull request, signals before leases (my pick; #197 was handled this way) · split into two issues · no preference, you pick.
 
 **Answer:**
+One plan, one pull request, signals before leases (the engineer: "Go with your picks").
 
 ## Notes
 
@@ -80,3 +85,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-11-30 — Q1-Q5 raised · cost: codeo 1.0.14 · 2m · fable-5-2 127k in + 739k cached / 3k out
+- 2026-11-30 — Q1-Q5 answered, plan drafted for review · cost: codeo 1.0.14 · 20m · fable-5-2 141k in + 1.2M cached / 12k out · sonnet-5-5 176k in + 1.1M cached / 30k out
