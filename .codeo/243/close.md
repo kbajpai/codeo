@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Phase 1, stopped before archiving: `/codeo:qc` round 2 is clear, the tree is clean and pushed, and the branch merges cleanly with `origin/main`. `overlap.sh 243` now reports #200, which started after the QC pass; Q1-Q2 ask how to proceed. No pull request is open and the dossier is still live under `.codeo/243/`.
+Phase 1: Q1-Q2 answered (proceed and coordinate). Next: archive the dossier, push, open the pull request.
 
 ## Questions
 
@@ -20,6 +20,7 @@ Phase 1, stopped before archiving: `/codeo:qc` round 2 is clear, the tree is cle
 **Options:** proceed and coordinate (open the pull request; #200 stays behind it, as its own plan already says — my recommendation) · re-scope (drop `skills/doctor/SKILL.md` and `scripts/doctor.sh` from this change, which would undo the feature) · no sequencing for a lock: a lock replaces *sequence after* here, so the lease stays held until the merge.
 
 **Answer:**
+Proceed and coordinate: open the pull request; #200 stays behind it, as its own plan says (engineer, in chat: "Go with your picks").
 
 ### Q2 — #200 shares `README.md`, `docs/skills.md`, `scripts/doctor.sh`, `skills/doctor/SKILL.md` and `tests/doctor.test.sh` with this branch: open the pull request as it stands?
 
@@ -29,6 +30,7 @@ From `inflight.sh`, #200 plans changes to `scripts/doctor.sh`, `skills/doctor/SK
 **Options:** proceed and coordinate (open the pull request now; #200 takes this branch's `doctor.sh` as its base — my recommendation) · sequence after #200 (hold this pull request until #200 merges, the reverse of what #200 recorded) · re-scope.
 
 **Answer:**
+Proceed and coordinate: open the pull request now; #200 takes this branch as its base (engineer, in chat: "Go with your picks").
 
 ## Notes
 
