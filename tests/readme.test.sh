@@ -316,12 +316,12 @@ Installing and the pin" ]] ||
 if ! grep -qxF '### Checks from /codeo:doctor' <<<"$trouble"; then
     fail troubleshooting-groups "Troubleshooting has no ### Checks from /codeo:doctor"
 else
-    doctor_checks="config schema codename gh-auth gh-scopes board priority-labels ruleset suites deps overlays superpowers containers"
+    doctor_checks="config schema plugin-pin codename config-keys gh-auth gh-scopes board priority-labels ruleset suites deps overlays superpowers containers"
     while IFS= read -r line; do
         lead=$(sed -n 's/^\*\*\([^*]*\)\*\*.*$/\1/p' <<<"$line")
         lead=${lead%.}
         grep -qxF -- "$lead" < <(printf '%s\n' $doctor_checks) ||
-            fail troubleshooting-groups "an entry under Checks from /codeo:doctor starts \"${line:0:60}\", not one of the thirteen checks"
+            fail troubleshooting-groups "an entry under Checks from /codeo:doctor starts \"${line:0:60}\", not one of the fifteen checks"
     done < <(subsection "$trouble" "Checks from /codeo:doctor" | grep '^\*\*' || true)
     doctor_leads=$(subsection "$trouble" "Checks from /codeo:doctor" | grep '^\*\*' | sed -n 's/^\*\*\([^*]*\)\*\*.*$/\1/p' | sed 's/\.$//' || true)
     for check in $doctor_checks; do

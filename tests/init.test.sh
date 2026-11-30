@@ -75,7 +75,8 @@ an_unattended_run_adopts_another_project() {
     grep -rIq 'kbajpai' "$d/.devcontainer" "$d/.sbx" "$d/.codeo/overlays" && fail "codeo's repository named in the project's files" || true
     grep -rIEq 'codeo-([0-9]+|<N>|home)' "$d/.devcontainer" "$d/.sbx" "$d/.codeo/overlays" && fail "codeo's container names in the project's files: $(grep -rIEn 'codeo-([0-9]+|<N>|home)' "$d/.devcontainer" "$d/.sbx" "$d/.codeo/overlays" | head -3)"
     grep -q '^init: ok containers: [0-9][0-9]* written, 0 kept$' "$work/out" || fail "containers line: $(grep '^init: .*containers' "$work/out")"
-    [[ $(grep -c '^fail ' "$work/out") == 1 ]] && grep -q '^fail ruleset' "$work/out" || fail "doctor's fail lines are not just ruleset: $(grep '^fail ' "$work/out")"
+    # The stand-in release is tagged v9.9.9, which is not the plugin running doctor, so plugin-pin fails as well.
+    [[ $(grep -c '^fail ' "$work/out") == 2 ]] && grep -q '^fail ruleset' "$work/out" && grep -q '^fail plugin-pin: .*9\.9\.9' "$work/out" || fail "doctor's fail lines are not just ruleset and plugin-pin: $(grep '^fail ' "$work/out")"
     ! grep -q '^init: fail' "$work/out" || fail "a wizard step failed: $(grep '^init: fail' "$work/out")"
     [[ $(jq -r .codename "$d/.codeo/config.json") == acme ]] || fail "the config lacks the project's codename"
 }
