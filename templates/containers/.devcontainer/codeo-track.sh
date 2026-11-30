@@ -232,8 +232,9 @@ save() {
         newid=$(gh api -X POST "repos/$slug/issues/$n/comments" -F "body=@$f" --jq .id 2>/dev/null) \
             || fail_record "could not create the tracking comment on #$n; $hint"
         newid=${newid%%$'\n'*}
-        find_comment "$n" || return 0
-        [[ -n $cid && $cid != "$newid" && -n $newid ]] || return 0
+        find_comment "$n" || fail_record "could not verify the tracking comment on #$n after creating it; $hint"
+        [[ -n $cid && -n $newid ]] || fail_record "the created comment ${newid:-(id unknown)} on #$n is not recognised as the tracking comment (marker or author association); $hint"
+        [[ $cid != "$newid" ]] || return 0
         mine=(${rows[@]+"${rows[@]}"})
         body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
         parse_body "$body" || fail_record "tracking comment $cid on #$n has no recognisable table and was left untouched; $hint"

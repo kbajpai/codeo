@@ -17,6 +17,7 @@ mkdir -p "$stub_bin"
 
 # State layout: $state/list_<N> (one row per comment of the issue, in API order: "<id> <association>"),
 # $state/body_<id>, $state/calls (log), $state/fail (any call fails), $state/failread (GETs fail),
+# $state/failrelist (after a POST, listing fails), $state/norecognise (after a POST, listing matches nothing),
 # $state/race_body (when present, a POST also makes an older valid comment 50 with that body appear).
 # The stub does no jq: it applies the author-association and starts-with-marker conditions itself,
 # and fails a list call whose --jq program text lacks author_association or startswith.
@@ -48,6 +49,8 @@ case $method in
                 if [[ $jq != *author_association* || $jq != *startswith* ]]; then
                     echo "gh-stub: --jq lacks author_association/startswith" >&2; echo bad > "$GH_STATE/jqbad"; exit 1
                 fi
+                [[ -f $GH_STATE/posted && -f $GH_STATE/failrelist ]] && exit 1
+                [[ -f $GH_STATE/posted && -f $GH_STATE/norecognise ]] && exit 0
                 [[ -f $GH_STATE/list_$n ]] || exit 0
                 while read -r id assoc; do
                     case $assoc in OWNER|MEMBER|COLLABORATOR) ;; *) continue ;; esac
@@ -339,6 +342,18 @@ assert_has theirs '| image | `theirs` | box2 | active | 2026-11-01T00:00:00Z | |
 assert_has ours '| container | `codeo-152` | box1 | active | 2026-11-22T10:00:00Z | |' "$b"
 assert_eq newer-gone "" "$(body 99)"
 assert_eq list "50 OWNER" "$(cat "$state/list_152")"
+
+case_desc=relist_fails_exit_3
+reset; touch "$state/failrelist"
+run add 152 container codeo-152
+assert_eq rc 3 "$rc"; assert_eq prefix "track:" "${out%% *}"; assert_eq lines 1 "$(nlines "$out")"
+assert_has msg "could not verify" "$out"
+
+case_desc=created_not_recognised_exit_3
+reset; touch "$state/norecognise"
+run add 152 container codeo-152
+assert_eq rc 3 "$rc"; assert_eq prefix "track:" "${out%% *}"; assert_eq lines 1 "$(nlines "$out")"
+assert_has msg "not recognised" "$out"
 
 if ((failures)); then echo "$failures failure(s)"; exit 1; fi
 echo "all cases passed"
