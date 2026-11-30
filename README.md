@@ -595,10 +595,22 @@ fail config: config.json: schema 2 is newer than this plugin supports (1); updat
 fail schema: 2 is newer than this plugin supports (1)
 ```
 
+**plugin-pin.** Compares the version of the running plugin (its `plugin.json`) with `plugin.ref` in `.codeo/config.json`, without the `v`. Any difference fails, and the line names both versions and the install command that fetches the pinned release: run it, or change `plugin.ref` to the release you run (see [docs/updating.md](docs/updating.md)). A `plugin.ref` that is not `vX.Y.Z` (a branch, say) is `ok` with `cannot verify`, as is a plugin whose own version cannot be read; a project with no `plugin.ref` is `ok` with `not pinned`. With an unusable config the line is `skipped: config is unusable`; fix the config first.
+
+```
+fail plugin-pin: this plugin is 1.0.12 but plugin.ref pins 1.0.13; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version v1.0.13 (see docs/updating.md, Moving a project's pin)
+```
+
 **codename.** The optional `codename` must be lower-case letters, digits and single hyphens between them, starting with a letter, 2 to 30 characters. Change it in `.codeo/config.json`, or remove it.
 
 ```
 fail codename: "Bad Name" is not valid: lower-case letters, digits and single hyphens between them, starting with a letter, 2-30 characters
+```
+
+**config-keys.** Every key of `.codeo/config.json`, at every level, must be one codeo reads (the list is the plugin's `lib/config-keys.tsv`; the names under `board.statuses` and `labelTypes` are free). An unknown key fails, and the line says it is misspelt or written for a newer codeo; when exactly one known key is one edit away it adds `did you mean <key>?`. Several unknown keys share one line. Correct or remove the key in `.codeo/config.json`, or update the plugin if a newer codeo wrote it. With an unusable config the line is `skipped: config is unusable`; fix the config first.
+
+```
+fail config-keys: unknown key baseBrach (misspelt, or written for a newer codeo); did you mean baseBranch?
 ```
 
 **gh-auth.** `gh api user failed` means `gh` is not logged in or its token was rejected: run `gh auth login`. `gh is not installed` means install `gh`.
