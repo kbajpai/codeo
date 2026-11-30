@@ -52,7 +52,7 @@ curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bas
 It installs the latest release, which is the highest `vX.Y.Z` tag of the repository. Claude Code sessions that are already open need a restart to load the plugins. It prints one `install:` line per step, between the lines `claude` prints itself.
 
 ```
-install: release v1.0.13
+install: release v1.0.14
 Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/obra/superpowers-marketplace.git
 Refreshing marketplace cache (timeout: 120s)…
 Cloning repository (timeout: 120s): https://github.com/obra/superpowers-marketplace.git
@@ -63,13 +63,13 @@ Installing plugin "superpowers@superpowers-marketplace"...✔ Successfully insta
 install: superpowers installed (user scope)
 Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/kbajpai/codeo.git
 Refreshing marketplace cache (timeout: 120s)…
-Cloning repository (timeout: 120s): https://github.com/kbajpai/codeo.git (ref: v1.0.13)
+Cloning repository (timeout: 120s): https://github.com/kbajpai/codeo.git (ref: v1.0.14)
 Clone complete, validating marketplace…
 Cleaning up old marketplace cache…
 ✔ Successfully added marketplace: codeo (declared in user settings)
 Installing plugin "codeo@codeo"...✔ Successfully installed plugin: codeo@codeo (scope: user)
-install: codeo v1.0.13 installed (user scope)
-install: done - codeo v1.0.13, user scope, superpowers 7.0.2
+install: codeo v1.0.14 installed (user scope)
+install: done - codeo v1.0.14, user scope, superpowers 7.0.2
 install: restart any Claude Code sessions already open to load the plugins
 ```
 
@@ -78,10 +78,10 @@ install: restart any Claude Code sessions already open to load the plugins
 Run it again and nothing changes:
 
 ```
-install: release v1.0.13
+install: release v1.0.14
 install: superpowers already installed (user scope), left alone
-install: codeo v1.0.13 already installed (user scope)
-install: nothing changed - codeo v1.0.13, user scope, superpowers 7.0.2
+install: codeo v1.0.14 already installed (user scope)
+install: nothing changed - codeo v1.0.14, user scope, superpowers 7.0.2
 ```
 
 `claude plugin list` shows what is installed:
@@ -90,7 +90,7 @@ install: nothing changed - codeo v1.0.13, user scope, superpowers 7.0.2
 Installed plugins:
 
   ❯ codeo@codeo
-    Version: 1.0.13
+    Version: 1.0.14
     Scope: user
     Status: ✔ enabled
 
@@ -102,10 +102,10 @@ Installed plugins:
 
 ### Options
 
-`--version` installs a release other than the latest (`v1.0.12`, or `1.0.12`). The installer checks the tag exists before it changes anything. Asking for a different version than the one installed replaces it; [docs/updating.md](docs/updating.md) shows what that prints, including a downgrade:
+`--version` installs a release other than the latest (`v1.0.13`, or `1.0.13`). The installer checks the tag exists before it changes anything. Asking for a different version than the one installed replaces it; [docs/updating.md](docs/updating.md) shows what that prints, including a downgrade:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version v1.0.12
+curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version v1.0.13
 ```
 
 `--scope project` installs both plugins for one project instead of for you. Run it inside the project's git repository (any folder in it works); it writes the project's `.claude/settings.json`:
@@ -115,7 +115,7 @@ curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bas
 ```
 
 ```
-install: release v1.0.13
+install: release v1.0.14
 Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/obra/superpowers-marketplace.git
 Refreshing marketplace cache (timeout: 120s)…
 Cloning repository (timeout: 120s): https://github.com/obra/superpowers-marketplace.git
@@ -126,13 +126,13 @@ Installing plugin "superpowers@superpowers-marketplace"...✔ Successfully insta
 install: superpowers installed (project scope)
 Adding marketplace…SSH not configured, cloning via HTTPS: https://github.com/kbajpai/codeo.git
 Refreshing marketplace cache (timeout: 120s)…
-Cloning repository (timeout: 120s): https://github.com/kbajpai/codeo.git (ref: v1.0.13)
+Cloning repository (timeout: 120s): https://github.com/kbajpai/codeo.git (ref: v1.0.14)
 Clone complete, validating marketplace…
 Cleaning up old marketplace cache…
 ✔ Successfully added marketplace: codeo (declared in project settings)
 Installing plugin "codeo@codeo"...✔ Successfully installed plugin: codeo@codeo (scope: project)
-install: codeo v1.0.13 installed (project scope)
-install: done - codeo v1.0.13, project scope, superpowers 7.0.2
+install: codeo v1.0.14 installed (project scope)
+install: done - codeo v1.0.14, project scope, superpowers 7.0.2
 install: restart any Claude Code sessions already open to load the plugins
 ```
 
@@ -147,7 +147,7 @@ Commit the file it wrote. This is its content (`jq -S . .claude/settings.json`),
   "extraKnownMarketplaces": {
     "codeo": {
       "source": {
-        "ref": "v1.0.13",
+        "ref": "v1.0.14",
         "repo": "kbajpai/codeo",
         "source": "github"
       }
@@ -229,7 +229,7 @@ It checks that everything the workflow needs is in place and reports every failu
 | overlays | ✅ | none |
 | superpowers | ✅ | installed |
 
-`bash scripts/doctor.sh` prints the same checks as plain `ok` and `fail` lines.
+`bash scripts/doctor.sh` prints the same checks as plain `ok` and `fail` lines, and `bash scripts/doctor.sh --markdown` prints the table above, which is what `/codeo:doctor` passes. Both forms exit 1 when any check failed and 0 when none did. Any other argument prints `usage: doctor.sh [--markdown]` on stderr and exits 2.
 
 That is what a project sees when its base branch has the ruleset. A new repository has no branch ruleset yet, so the `ruleset` row shows ❌ (`main does not require: tests qc-verdict`, or `could not read rules`) until the base branch requires the checks `tests` and `qc-verdict`, or you list your own under `ci.requiredChecks` (see [Configuration](#configuration)); see **ruleset.** in [Checks from /codeo:doctor](#checks-from-codeodoctor).
 
@@ -279,11 +279,11 @@ init: ok config: .codeo/config.json written
 init: ok suite: api
 init: ok suite: web
 init: ok suite: k8s
-init: ok config: plugin pin v1.0.13 (the container installs it)
+init: ok config: plugin pin v1.0.14 (the container installs it)
 init: ok containers: 24 written, 1 kept
 ok config: config.json is valid
 ok schema: supported (plugin understands up to 1)
-ok plugin-pin: this plugin is 1.0.13, as plugin.ref pins
+ok plugin-pin: this plugin is 1.0.14, as plugin.ref pins
 ok codename: shopdemo
 ok config-keys: every key is known
 ok gh-auth: gh api user succeeded
@@ -313,7 +313,7 @@ mkdir -p ~/.local/bin ~/.local/share/man/man1 && curl -fsSL -o ~/.local/bin/code
 
 The same line is in [.devcontainer/README.md](.devcontainer/README.md#using-this-in-another-project), next to the one-`codeo`-per-machine condition above.
 
-On the host the command also starts and finishes an issue in one step. `codeo go <N>` starts issue N from the home clone and opens its container, and `codeo done <N>` proves the issue finished and removes its container with the safe `codeo rm`, never `--force`. `codeo go` needs `claude` and `jq` on the host; `codeo done` needs `jq` and does not run `claude`. Both need a home clone (`CODEO_HOME_CLONE`, else the current directory when its role is `home`), and on macOS they stop first on a locked login keychain. `codeo --version` prints the command's version, and `codeo update` refreshes the command, its four scripts and its man page, and prints each file it downloads and installs and the version change. `codeo --help` and `codeo help <command>` (also `codeo <command> --help`) print help in seven sections (NAME, SYNOPSIS, DESCRIPTION, OPTIONS, EXIT STATUS, ENVIRONMENT and EXAMPLES) and exit 0; a bad or missing argument or an unknown command prints a short usage and `Try 'codeo --help' for more information.` on stderr, runs nothing and exits 2. `man codeo` opens the manual page the install line puts in `~/.local/share/man/man1`; when `man` does not find it, that directory has to be on `MANPATH`, as `docs/quickstart.md` shows and [.devcontainer/README.md](.devcontainer/README.md#installing-the-codeo-command) describes. [.devcontainer/README.md](.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command) has the steps. The headless run behind `go` has the reach of an unrestricted `Bash` on the host; the section says what that means.
+On the host the command also starts and finishes an issue in one step. `codeo go <N>` starts issue N from the home clone and opens its container, and `codeo done <N>` proves the issue finished and removes its container with the safe `codeo rm`, never `--force`. `codeo go` needs `claude` and `jq` on the host; `codeo done` needs `jq` and does not run `claude`. Both need a home clone (`CODEO_HOME_CLONE`, else the current directory when its role is `home`), and on macOS they stop first on a locked login keychain. `codeo --version` prints the command's version, and `codeo update` refreshes the command, its four scripts and its man page, and prints each file it downloads and installs and the version change. `codeo --help` and `codeo help <command>` (also `codeo <command> --help`) print help in seven sections (NAME, SYNOPSIS, DESCRIPTION, OPTIONS, EXIT STATUS, ENVIRONMENT and EXAMPLES) and exit 0; a bad or missing argument or an unknown command prints a short usage on stderr, followed by a `Try 'codeo <command> --help' for more information.` line naming the command's own help (`Try 'codeo --help'` when the command has no help page of its own: an unknown command, none, or `help`), runs nothing and exits 2. `man codeo` opens the manual page the install line puts in `~/.local/share/man/man1`; when `man` does not find it, that directory has to be on `MANPATH`, as `docs/quickstart.md` shows and [.devcontainer/README.md](.devcontainer/README.md#installing-the-codeo-command) describes. [.devcontainer/README.md](.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command) has the steps. The headless run behind `go` has the reach of an unrestricted `Bash` on the host; the section says what that means.
 
 A new repository has no branch ruleset, so the `ruleset` row of `/codeo:doctor` shows ❌ until the base branch requires the checks `tests` and `qc-verdict` (or `ci.requiredChecks` lists your own). On a host that has the project's toolchain and the plugins installed, the `ruleset` row is the one failure a fresh adoption is expected to show; a host without them also shows the `deps`, `superpowers` or `suites` check.
 
@@ -595,16 +595,16 @@ fail config: config.json: schema 2 is newer than this plugin supports (1); updat
 fail schema: 2 is newer than this plugin supports (1)
 ```
 
-**plugin-pin.** Compares the version of the running plugin (its `plugin.json`) with `plugin.ref` in `.codeo/config.json`, without the `v`. Any difference fails, and the line names both versions and what to do: when the plugin is older than the pin, the install command that fetches the pinned release; when it is newer, to move the pin forward by setting `plugin.ref` in `.codeo/config.json` and `ref` under `extraKnownMarketplaces.codeo.source` in `.claude/settings.json` to the release you run and committing (see [docs/updating.md](docs/updating.md)). A `plugin.ref` that is not `vX.Y.Z` (a branch, say) is `ok` with `cannot verify`, as is a plugin whose own version cannot be read or is not a release version (a development build such as `1.0.14-dev`); a project with no `plugin.ref` is `ok` with `not pinned`. With an unusable config the line is `skipped: config is unusable`; fix the config first.
+**plugin-pin.** Compares the version of the running plugin (its `plugin.json`) with `plugin.ref` in `.codeo/config.json`, without the `v`. Any difference fails, and the line names both versions and what to do: when the plugin is older than the pin, the install command that fetches the pinned release; when it is newer, to move the pin forward by setting `plugin.ref` in `.codeo/config.json` and `ref` under `extraKnownMarketplaces.codeo.source` in `.claude/settings.json` to the release you run and committing (see [docs/updating.md](docs/updating.md)). A `plugin.ref` that is not `vX.Y.Z` (a branch, say) is `ok` with `cannot verify`, as is a plugin whose own version cannot be read or is not a release version (a development build such as `1.0.15-dev`); a project with no `plugin.ref` is `ok` with `not pinned`. With an unusable config the line is `skipped: config is unusable`; fix the config first.
 
 ```
-fail plugin-pin: this plugin is 1.0.12 but plugin.ref pins 1.0.13; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version v1.0.13 (see docs/updating.md, Moving a project's pin)
+fail plugin-pin: this plugin is 1.0.13 but plugin.ref pins 1.0.14; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version v1.0.14 (see docs/updating.md, Moving a project's pin)
 ```
 
 A plugin newer than the pin says to move the pin instead:
 
 ```
-fail plugin-pin: this plugin is 1.0.13 but plugin.ref pins 1.0.12; the pin is behind, so move it forward instead of downgrading: set plugin.ref in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v1.0.13 and commit (see docs/updating.md, Moving a project's pin)
+fail plugin-pin: this plugin is 1.0.14 but plugin.ref pins 1.0.13; the pin is behind, so move it forward instead of downgrading: set plugin.ref in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v1.0.14 and commit (see docs/updating.md, Moving a project's pin)
 ```
 
 **codename.** The optional `codename` must be lower-case letters, digits and single hyphens between them, starting with a letter, 2 to 30 characters. Change it in `.codeo/config.json`, or remove it.
@@ -668,7 +668,7 @@ fail containers: differ from the templates: .devcontainer/codeo-container.sh; re
 **`its source doesn't match its extraKnownMarketplaces entry`.** Adding the codeo marketplace at a second tag by hand fails, because the marketplace is already added at the first:
 
 ```
-$ claude plugin marketplace add kbajpai/codeo@v1.0.13
+$ claude plugin marketplace add kbajpai/codeo@v1.0.14
 Adding marketplace…✘ Failed to add marketplace: Cannot add marketplace "codeo": its source doesn't match its extraKnownMarketplaces entry in user or managed settings; add it from the source that entry lists, or change the entry.
 ```
 
@@ -681,15 +681,15 @@ Run the install command instead, which removes the marketplace and adds it at th
 Run the install command again. With no `--version` it installs the latest release. If that differs from what you have, it replaces codeo: one machine holds one codeo version, so the replace removes the codeo marketplace, which uninstalls codeo at every scope on the machine, and installs the new release at the scope you asked for. A plain run installs it at user scope, for you; `--scope project` installs it for the project; `--version <tag>` picks a release, and moving to an older one also replaces codeo ([docs/updating.md](docs/updating.md)):
 
 ```
-install: release v1.0.13
+install: release v1.0.14
 install: superpowers already installed (user scope), left alone
 ✔ Successfully removed marketplace: codeo
 Also uninstalled 1 plugin from this marketplace:
   codeo@codeo
 The removal also deletes their saved options, secrets and data where it can.
 To use a plugin again, add the marketplace back and reinstall the plugin.
-install: codeo v1.0.12 -> v1.0.13 (user scope)
-install: done - codeo v1.0.13, user scope, superpowers 7.0.2
+install: codeo v1.0.13 -> v1.0.14 (user scope)
+install: done - codeo v1.0.14, user scope, superpowers 7.0.2
 install: restart any Claude Code sessions already open to load the plugins
 ```
 
