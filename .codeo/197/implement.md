@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 finished: all twelve tasks of `docs/plans/2026-11-30-claim-per-issue-197.md` are built, reviewed task by task and as a whole branch, and pushed. The build step (`true`) passes. Next: `/codeo:qc`.
+Round 2 finished: qc round 1's blocking findings F1-F3 and the implement-owned non-blocking ones F4-F6 and F8 are fixed, reviewed and pushed; F7 and F9 are the plan's. The build step (`true`) passes. Next: `/codeo:qc`.Next: `/codeo:qc`.
 
 ## Questions
 
@@ -52,6 +52,31 @@ Final-review fix wave: `skills/triage` re-checks in-flight state (`inflight.sh -
 
 **Plan gaps:** the plan did not list `skills/cleanup/SKILL.md` or `docs/skills.md`'s cleanup lines (above); `skills/plan` step 8 and `skills/qc` call `inflight.sh` with no stop of their own on exit 1 (`plan` stops via `overlap.sh`).
 
+### Round 2
+
+2026-11-30
+(send-back from qc.md round 1)
+
+**Built** (commits `d669343`, `b90dccc`, `66d0f37`), answering qc round 1's findings — each checked against the code before work started; all held:
+
+- **F1 (blocking):** `skills/triage` — the shared re-check exempts the *Resume* move from the "an in-flight row means started" test, because a stashed or abandoned workflow is always listed; Resume instead requires `inflight.sh --tsv` to exit 0 and `github.sh issue view` to show no assignee. Mark Ready and Leave-in-backlog keep the full re-check.
+- **F2 (blocking):** `docs/home-checkout.md` and `.devcontainer/README.md` no longer say "two simultaneous adds both survive": they say each edit re-reads and re-merges when the comment changed, retried up to 5 times, that a write racing inside the last gap between re-read and write can still lose a row, and that a comment that keeps changing ends in exit 3 `kept changing`. No code change (see the ruling).
+- **F3 (blocking):** `skills/close/SKILL.md` (Deletes, Non-goals), `docs/skills.md` (close Deletes, the one-exception sentence, the cleanup section) and `README.md` (the close walk-through) name the `codeo-claim/<N>` branch next to the `codeo-live/<issue>/*` ones.
+- **F4:** `claim.sh --release <N> <repo> [<branch>]` — with a branch it leaves a claim naming another branch in place (exit 0, `claim: #<N> is claimed on <other>, not <branch>; left in place`), and it always deletes leased on the sha it read, treating a lost lease as `changed since it was read; left in place`; `skills/close` step 16 and the abandon path pass the lock's branch.
+- **F5:** `skills/init` step 6 stops on a failed claim fetch and goes on to derive on `--claimed` exit 3.
+- **F6:** the claim commit's subject is `codeo-claim #<N> [skip ci]` (older claim refs still parse; both pinned); `docs/handoff.md` documents the CI side effect and the unsuppressed `create` event.
+- **F8:** the history-sounding sentence and the repeated caveat in `docs/handoff.md`, and the order of the assignee re-read and add in `README.md` and `docs/skills.md`.
+
+**Build:** the configured suite's build command (`true`) exits 0. Each task's implementer ran its covering tests and the whole suite (`all cases passed`); grading is `/codeo:qc`'s.
+
+**Deviations and rulings** (each with what it costs if wrong):
+- F2: no verify-after-write in the tracker. Plan decision Q5-A accepted a narrowed window, GitHub's comment API has no compare-and-swap, and the only complete fix (one comment per row) was rejected at Q5. Cost: a lost row in a race inside the last gap stays possible and is now documented.
+- F7 (`skills/plan` step 8 has no stop of its own on `inflight.sh` exit 1) and F9 (six files outside the plan's footprint) are `/codeo:plan`'s by qc's classification, non-blocking, and were not touched. A later plan round has to list the F9 files, or `qc-verdict` fails the archiving pull request.
+- The two reviewers' "Resume skipped when the stash left an assignee" (stash assignee removal failed, or a legacy stash under an override) is conservative, not unsafe; left as is. Cost: such a workflow's card is not moved by triage until the assignee is removed by hand.
+- Review minors deferred: the `--release` classifier is narrower than the file's other one (a server-side compare-and-swap loss ends as exit 1, never a deletion); no test pins a bare `[remote rejected]` on the leased delete; the fetch leaves `refs/remotes/origin/codeo-claim/<N>` behind; the Resume skip does not repeat "leave the item unrecorded"; `tests/triage-skill.test.sh` guards Mark Ready but not Leave-in-backlog against a Resume exception; a loose `is left in place` pin in `tests/readme.test.sh`.
+
+
 ## Log
 
 - 2026-11-30 — implemented: 12 tasks, 7 fix rounds, one whole-branch review and one fix wave · cost: codeo 1.0.14 · 70m · sonnet-5-5 1.7M in + 54.2M cached / 311k out
+- 2026-11-30 — round 2: send-back from qc.md round 1, F1-F6 and F8 fixed in 3 tasks · cost: codeo 1.0.14 · 14m · sonnet-5-5 311k in + 12.6M cached / 60k out
