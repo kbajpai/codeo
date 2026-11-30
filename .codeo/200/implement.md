@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is built and waits for `/codeo:qc`: it answers the two blocking findings of qc.md round 1 (and four cheap non-blocking ones). The build passes and the focused suites pass; QC runs the whole suite.
+Round 3 is built and waits for `/codeo:qc`: it answers the blocking finding of qc.md round 2 (the skew check did not read an archived dossier) and four cheap non-blocking ones. The build passes and the focused suites pass; QC runs the whole suite.
 
 ## Questions
 
@@ -68,7 +68,31 @@ None.
 
 **Deviations from the plan.** None beyond round 1's. Reviewer Minors left as they are: the `docs/skills.md` sentence "It also fails a flat dotted key" follows the `plugin-pin` sentence and reads as if it were that check; `~~~` and indented fences are not skipped by the stamp reader; the "nest it as" hint is no help for a flat key whose nested form is not a known key.
 
+### Round 3 — 2026-11-30
+(send-back from qc.md round 2)
+
+**What was answered.** QC round 2 found one blocking defect (F12) and six non-blocking ones. Each was checked against the code before work started: F12 by reading `version_skew` in `scripts/lock.sh` and `skills/close/SKILL.md`, F13, F14, F16 and F18 by reading `scripts/usage.sh`, `lib/version.sh`, `scripts/doctor.sh` and `docs/skills.md`.
+
+**Built (commits 6cdefa7, fea6ea1, f202656, c9da29e).**
+- F12: the skew check in `lock.sh verify` also reads the dossier archived under `.codeo/done/<N>/`, which is where `/codeo:close` runs `verify` against while its pull request waits. Three new cases in `tests/lock-verify.test.sh`: a newer stamp found only in `done/<N>/` refuses with one line, an equal or older one passes, and neither directory present passes. `docs/handoff.md` check 5 names the archive.
+- F13: an own version that is not exactly X.Y.Z (a development build) writes no stamp (`usage.sh`, `lock.sh take`) and skips the check; a helper `codeo_version_stampable` in `lib/version.sh` serves the three places.
+- F14: the fence skip also covers `~~~` fences and fences indented by up to three spaces.
+- F16: the config-keys hint for a flat dotted key uses the key's full nested path and appears only when that path is a known key.
+- F18: `docs/skills.md` no longer names the plugin pin twice, and the flat-dotted-key sentence follows the `config-keys` sentence.
+- `changelog.d/200.md` gains a bullet for the round.
+
+**Documentation pages changed.** `docs/handoff.md`, `docs/skills.md`, `changelog.d/200.md`.
+
+**Build result.** The shell suite's build is `true`: exit 0. The focused suites for the touched files (`lock`, `version`, `usage`, `doctor`, `inflight`, `overlap`, `readme`, `skills`, `changelog`, `setup`, `init`) pass; the whole suite is `/codeo:qc`'s to run.
+
+**Base branch.** Step 2a reported the branch already contains `origin/main`; nothing to merge or re-check.
+
+**Not taken in this round.** F15 (the Log pattern also matches a bullet outside `## Log`) is left as it is: fixing it would split `codeo_stamps_of` into a lock reader and a Log reader, a new interface and test churn, for a false positive that needs a Notes bullet quoting a Log line; it stays non-blocking. F4 (`/codeo:init`'s resume has no skew check), F5 (the footprint in `plan.md` omits `lib/env.sh`, `tests/init.test.sh` and `tests/readme.test.sh`; it needs `/codeo:plan` before `qc-verdict` runs on the pull request), F8, F9, F11 and F17 belong to a plan round or follow-up issues.
+
+**Deviations from the plan.** None beyond rounds 1 and 2. Reviewer Minors left as they are: a fence of one type is closed by the other type; a redundant clause in one `tests/doctor.test.sh` assertion; `docs/handoff.md` and `docs/updating.md` do not say that a development version skips the check (the changelog and the code comments do).
+
 ## Log
 
 - 2026-11-30 — implemented round 1: Tasks 1-8, final-review fix wave, build and full suite pass · cost: 51m · sonnet-5-5 1.1M in + 33.7M cached / 175k out
 - 2026-11-30 — implemented round 2 (send-back from qc.md round 1): F1, F2 blocking and F3, F6, F7, F10 fixed · cost: 6m · sonnet-5-5 174k in + 6.2M cached / 32k out
+- 2026-11-30 — implemented round 3 (send-back from qc.md round 2): F12 blocking and F13, F14, F16, F18 fixed · cost: 9m · sonnet-5-5 169k in + 7.3M cached / 32k out
