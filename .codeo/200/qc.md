@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is checked but not written: two questions (Q1, Q2) turn on intent the plan did not settle and must be answered before a verdict. Build and the full suite pass; round 3's blocking findings are fixed and re-checked. Nine non-blocking findings (F24 to F30) are classified under Notes.
+Round 4 is written: verdict clear, forward to `/codeo:close`. Q1 and Q2 are answered (the engineer took the recommended option for each). Build and the full suite pass; no finding is blocking. The non-blocking findings (F24 to F31) and the follow-up issues are listed in round 4.
 
 ## Questions
 
@@ -18,6 +18,7 @@ Round 4 is checked but not written: two questions (Q1, Q2) turn on intent the pl
 **Options:** yes, check before init resumes: back to `/codeo:plan` for a new round that adds it (my recommendation if you want the criterion to cover every step that reads a dossier) · no, only `lock.sh verify`; file the init resume gap as its own issue and say so in `docs/handoff.md` (my recommendation if the scope is as planned: init is the one step that runs before a lock exists, and it already warns through `inflight.sh`) · check in `lock.sh take` only (does not stop the resume that happens before it, so not recommended).
 
 **Answer:**
+No, only `lock.sh verify`: file the init resume gap as its own issue and say so in `docs/handoff.md`. (Engineer, 2026-11-30: "Go with your picks", the recommended option; recorded by the skill.)
 
 ### Q2 — Which pin must `plugin-pin` compare the running plugin with: `plugin.ref` in `.codeo/config.json`, or the project's pin in `.claude/settings.json`?
 
@@ -25,6 +26,7 @@ Round 4 is checked but not written: two questions (Q1, Q2) turn on intent the pl
 **Options:** `plugin.ref` only, as the issue says; document in `docs/updating.md` and the README that `plugin-pin` checks the container pin and file a follow-up issue for the settings pin (my recommendation: it is what the issue asks for, and a settings-file reader is a design of its own) · read `.claude/settings.json`'s `ref` as well, failing on a mismatch with either: back to `/codeo:plan` · read only the settings pin.
 
 **Answer:**
+`plugin.ref` only, as the issue says: document that `plugin-pin` checks the container pin and file a follow-up issue for the settings pin. (Engineer, 2026-11-30: "Go with your picks", the recommended option; recorded by the skill.)
 
 
 ## Notes
@@ -173,9 +175,53 @@ Blocking findings from earlier rounds: F1, F2 (round 1) and F12 (round 2), all f
 
 **Verdict: back to `/codeo:implement`.** Fix F19 and F20 together (read the lock and each dossier file separately; `codeo:` rule on the lock only, Log rule under `## Log` only, fence state per file and per fence type), with tests for an unclosed fence in an earlier file, a column-0 `codeo:` line in `issue.md`, and a `~~~` block containing a backtick fence line; F21 and F22 are cheap to take in the same round, and F23 and the earlier open findings are for a plan round or follow-up issues.
 
+### Round 4 — 2026-11-30
+
+Graded base: 90a6c5c12d51a59725728fdeaf13ba3169983c38
+
+**Sync and scope.** `sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main` (exit 0, again on resuming after the answers), so no `Behind:` line. `overlap.sh 200` printed nothing (exit 0). `scope.sh origin/main HEAD` printed `suite.shell=true` after `scope: suite shell needed for unclassified paths:` and the seven paths `.codeo/200/{implement,init,issue,plan,qc}.md`, `README.md`, `changelog.d/200.md`.
+
+**Build.** The `shell` suite's build is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (whole `shell` suite, this pass, after the sync): `all cases passed`, exit 0, 2m21s.
+
+**Footprint.** `overlap.sh --outside 200` printed `lib/env.sh`, `tests/init.test.sh` and `tests/readme.test.sh` (exit 0), as in every round (F5). `plan.md` has no `### Round 2`, so it is not blocking by rule.
+
+**Round 3's blocking findings, re-checked by hand this pass.** F19 and F20 (blocking in round 3) — fixed by ac5ad64 and 23b48a3: an unclosed fence in `issue.md` no longer hides a `9.9.9` stamp in `plan.md` (each file is read on its own); column-0 `codeo: 2.x` and `codeo: 9.9.9` lines and a stamp-shaped bullet under `## Notes` are not read; a `~~~` block containing a backtick line stays open; the lock reader returns only the lock's own `codeo:` line; real writer shapes (CRLF, a `## Log  ` heading with trailing spaces, a stamp ending the line) read back. F21 and F22 are fixed in the same commits. `git diff --summary` over the branch shows no mode change on an existing file.
+
+**Questions answered.** Q1: only `lock.sh verify` refuses, so the init resume gap is not part of this change (it goes to its own issue and `docs/handoff.md` says so). Q2: `plugin-pin` compares `plugin.ref`, as the issue says (the settings pin is a follow-up issue and the docs say which pin is checked).
+
+**Criteria.**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | An older codeo reading a newer dossier prints one `codeo:` line. | `tests/lock-verify.test.sh` skew cases (lock stamped newer, Log stamped newer, archived dossier, equal and older pass, mangled, override, CRLF, prose, fenced example, unclosed fence in an earlier file, column-0 `codeo:` text in `issue.md`, development build) and `tests/inflight.test.sh` / `tests/overlap.test.sh` skew cases; by-hand runs above | met — for every step that runs `lock.sh verify` (plan, implement, qc, close), as scoped by `plan.md` Q1 and confirmed by Q1 here; `/codeo:init`'s resume is outside that scope |
+| 2 | `doctor` fails on a plugin/pin mismatch and on an unknown config key. | `tests/doctor.test.sh` plugin-pin cases (older and newer pin, non-tag ref, not pinned, development version) and config-keys cases (misspelt, nested, flat dotted, several, free maps), by-hand runs in round 2 | met — the pin is `plugin.ref`, as the issue says and Q2 confirms |
+| 3 | Tests cover each case. | `tests/version.test.sh`, `tests/usage.test.sh`, `tests/lock.test.sh`, `tests/lock-verify.test.sh`, `tests/inflight.test.sh`, `tests/overlap.test.sh`, `tests/doctor.test.sh` | met |
+
+**Documentation.** The pages the diff touches agree with the code on the stamp, the refusal, the archived dossier, what is read (the lock's `codeo:` line and each file's `## Log` bullets, outside fences), the development-version rule and both doctor checks. Findings: F26, F27 and F30 below are statements that are wrong or overstated; the two sentences Q1 and Q2 commit the docs to (init's resume is not covered; `plugin-pin` checks the container pin) are not written yet (F31). No added page line carries an issue number or "now".
+
+**Independent review** (reviewer model `opus`, handed the criteria and the diff only): "Ready to merge: With fixes." Its nine findings are classified below.
+
+**Findings.** None is blocking.
+
+- F19, F20 (blocking in round 3) — fixed by ac5ad64 and 23b48a3; F12 (blocking in round 2) — fixed by 6cdefa7; F1, F2 (blocking in round 1) — fixed by 586adc2.
+- F24 — non-blocking, `/codeo:implement`'s. A Log entry wrapped onto an indented continuation line, with its cost field on the continuation, is missed by `codeo_stamps_of` (`dossier-check.sh` joins such lines). No real dossier does this (none of 499 archived and live dossier files has a cost field on an indented line); it fails open only on hand-wrapped entries.
+- F25 — non-blocking, `/codeo:implement`'s. The refusal for an unreadable stamp ends "update this codeo", while the docs say updating does not lift it and the stamp must be corrected.
+- F26 — non-blocking, `/codeo:implement`'s. The README `config-keys` sample (`unknown key baseBrach …; did you mean baseBranch?`) cannot occur: a misspelt required key makes `config` fail first and `config-keys` print `skipped: config is unusable`.
+- F27 — non-blocking, `/codeo:implement`'s. `README.md` line 420 says doctor fails a flat key that contains a dot (not so under the free maps) and still lists `resources`, `environment`, `hooks`, `modules`, `models` as unchecked although their key names are now checked.
+- F28 — non-blocking, `/codeo:implement`'s. `config-keys` shows an array element as `suites.[].paralel` without an index or name, and a flat dotted key whose nested path is not known gets no flat-key note.
+- F29 — non-blocking, `/codeo:plan`'s (supersedes F17). A non-string `plugin.ref` reads as `not pinned`; `plugin.repo` goes into the install URL without a format check and `install.sh` installs `kbajpai/codeo` whatever the URL says.
+- F30 — non-blocking, `/codeo:implement`'s. `changelog.d/200.md` says a stamp-shaped line in an issue body cannot fake a stamp; a body with its own column-0 `## Log` heading and Log-shaped bullets, embedded in `issue.md`, would be read.
+- F31 — non-blocking, `/codeo:implement`'s. The answers to Q1 and Q2 chose to document the two limits: `docs/handoff.md` should say `/codeo:init`'s resume runs before any lock and is not checked, and `docs/updating.md`, the README and `docs/skills.md` should say `plugin-pin` checks `plugin.ref` (the container pin), not the pin in `.claude/settings.json`, so `ok … not pinned` does not speak for that file. Small enough to ride along with any later change; say so and I route it back now.
+- Follow-up issues the answers commit to, not filed here (filing runs through `/codeo:issue` with the engineer): the init resume check (F4, Q1) and a `plugin-pin` that reads the settings pin (F9, Q2). F5 (the footprint in `plan.md` omits `lib/env.sh`, `tests/init.test.sh` and `tests/readme.test.sh`), F8, F11 and F23 are as classified in earlier rounds; they and F24 to F31 are what `/codeo:triage` collects once the dossier is archived.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-11-30 — checked round 1: build and full suite pass, two blocking findings, back to implement · cost: 8m · opus-5-5 454k in + 5.7M cached / 29k out · sonnet-5-5 344k in + 1.5M cached / 9k out
 - 2026-11-30 — checked round 2: build and full suite pass, round 1's blocking findings fixed, one new blocking finding, back to implement · cost: 5m · opus-5-5 504k in + 2.5M cached / 19k out · sonnet-5-5 31k in + 2.2M cached / 7k out
 - 2026-11-30 — checked round 3: build and full suite pass, round 2's blocking finding fixed, two new blocking findings, back to implement · cost: 4m · opus-5-5 567k in + 2.8M cached / 16k out · sonnet-5-5 29k in + 2M cached / 7k out
 - 2026-11-30 — checked round 4: build and full suite pass, round 3's blocking findings fixed, two questions raised (Q1-Q2), no verdict yet · cost: 7m · opus-5-5 665k in + 4.4M cached / 26k out · sonnet-5-5 35k in + 2.9M cached / 8k out
+- 2026-11-30 — resumed after Q1-Q2 answered; wrote round 4: build and full suite pass, no blocking finding, clear, forward to close · cost: 13m · opus-5-5 665k in + 4.4M cached / 26k out · sonnet-5-5 41k in + 5.2M cached / 16k out
