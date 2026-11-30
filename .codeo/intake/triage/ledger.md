@@ -280,3 +280,18 @@
 | `issue:249` | Add Python to this repo's dev container as tooling, and document that codeo stays plain bash; filed 2026-11-29, no branch, board Status `Backlog` | ready | 2026-11-29 |
 | `issue:244` | Clock codeo runs in time buckets, end every skill with a performance table, and compare a benchmark issue across machines; moved back from Ready, board Status `Backlog` | backlog | 2026-11-29 |
 | `issue:251` | Release v1.0.14 from main, check the README, and pin codeo to it; filed 2026-11-30, no branch, board Status `Backlog` | ready | 2026-11-30 |
+| `qc:239:F3` | `fact_lan` labels every WSL2 `lan_ip` as the VM's, even under mirrored networking | filed #256 | 2026-11-30 |
+| `qc:243:F5` | `/codeo:meta` late record: heading and `Captured after creation` line adjacent, merge into one paragraph | filed #256 | 2026-11-30 |
+| `qc:239:F4` | `tests/live-signal.test.sh:333-334` asserts exit from a stale `rc` | filed #256 | 2026-11-30 |
+| `qc:239:F8` | `session-start.sh` comment's "install enables the first" half has no test | filed #256 | 2026-11-30 |
+| `qc:243:F6` | README says `/codeo:doctor` prints "lines"; the skill shows rows | filed #257 | 2026-11-30 |
+| `qc:243:F8` | container-templates.md:47 and .devcontainer/README.md:256 describe the old doctor and meta output | filed #257 | 2026-11-30 |
+| `qc:243:F7` | README doctor examples are plain `fail` lines; the intro already says so | already fixed on main (README intro line) | 2026-11-30 |
+| `qc:249:F3` | .devcontainer/README.md:308 "no language runtime" untrue for this repo's own image | filed #257 | 2026-11-30 |
+| `qc:249:F6` | CONTRIBUTING.md plain-bash rule reads as covering examples/ | filed #257 | 2026-11-30 |
+| `qc:249:F2` | container-templates.md:121 "exactly that" | already fixed on main | 2026-11-30 |
+| `qc:249:F5` | CONTRIBUTING.md repeated "so" | already fixed on main | 2026-11-30 |
+| `qc:239:J1` | intake.sh comment and dossier.md say a commit adds every file in the directory | filed #257 | 2026-11-30 |
+| `qc:239:J2` | inflight.sh and handoff.md say the close wait ends at `pr create` | filed #257 | 2026-11-30 |
+| `qc:239:J3` | changelog.d/239.md Command Line Tools wording | dismissed — already in the released v1.0.13 changelog | 2026-11-30 |
+| `branch:release/v1.0.14` | Merged via #254, still on origin | dismissed — engineer deletes it by hand | 2026-11-30 |
