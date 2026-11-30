@@ -174,7 +174,7 @@ Run these once, in the project's git repository, inside Claude Code, after insta
 
 ### 1. Run /codeo:setup
 
-It creates `.codeo/` with a starter `config.json` (the schema, the repository's owner and name read from the `origin` remote, the base branch read from `origin/HEAD`, and empty `suites` and `resources`), a `.codeo/.gitignore` for the per-checkout files, and `docs/plans/`. A value it cannot read is written as `TODO-set-me` and named on stderr. Until you replace it, `/codeo:doctor` fails `config` (`config.json: repo.owner is still TODO-set-me`, and likewise `repo.name` or `baseBranch`) and the checks that read the config cannot run: `codename`, `gh-scopes`, `board`, `suites` and, in a project with container scripts, `containers` report `skipped: config is unusable`, and so does `ruleset`, which reports `skipped: baseBranch is not set` instead only when `baseBranch` is itself `TODO-set-me` (a `baseBranch` key that is missing is `config is unusable`); `priority-labels` prints nothing, `schema` can still say `ok`, and `gh-auth`, `deps`, `overlays` and `superpowers` do not read the config. It refuses to overwrite a `config.json` that exists, unless `--containers` is the only option besides `--codename`: that runs on an existing config and adds a missing `codename` and `plugin` pin (see [Adopting codeo with containers](#adopting-codeo-with-containers)). `--stack <name>` records a stack name; `--codename <name>` records the project's codename (2-30 characters of lower-case letters, digits and single hyphens, starting with a letter); `--containers` also writes the dev container and sandbox files. In a project cloned from a GitHub repository whose `origin` points at it, `setup` prints:
+It creates `.codeo/` with a starter `config.json` (the schema, the repository's owner and name read from the `origin` remote, the base branch read from `origin/HEAD`, and empty `suites` and `resources`), a `.codeo/.gitignore` for the per-checkout files, and `docs/plans/`. A value it cannot read is written as `TODO-set-me` and named on stderr. Until you replace it, `/codeo:doctor` fails `config` (`config.json: repo.owner is still TODO-set-me`, and likewise `repo.name` or `baseBranch`) and the checks that read the config cannot run: `plugin-pin`, `codename`, `config-keys`, `gh-scopes`, `board`, `suites` and, in a project with container scripts, `containers` report `skipped: config is unusable`, and so does `ruleset`, which reports `skipped: baseBranch is not set` instead only when `baseBranch` is itself `TODO-set-me` (a `baseBranch` key that is missing is `config is unusable`); `priority-labels` prints nothing, `schema` can still say `ok`, and `gh-auth`, `deps`, `overlays` and `superpowers` do not read the config. It refuses to overwrite a `config.json` that exists, unless `--containers` is the only option besides `--codename`: that runs on an existing config and adds a missing `codename` and `plugin` pin (see [Adopting codeo with containers](#adopting-codeo-with-containers)). `--stack <name>` records a stack name; `--codename <name>` records the project's codename (2-30 characters of lower-case letters, digits and single hyphens, starting with a letter); `--containers` also writes the dev container and sandbox files. In a project cloned from a GitHub repository whose `origin` points at it, `setup` prints:
 
 ```
 codeo: created .codeo/config.json for kbajpai/codeo (base main); run /codeo:doctor next
@@ -217,7 +217,9 @@ It checks that everything the workflow needs is in place and reports every failu
 |---|---|---|
 | config | ✅ | config.json is valid |
 | schema | ✅ | supported (plugin understands up to 1) |
+| plugin-pin | ✅ | not pinned |
 | codename | ✅ | not set |
+| config-keys | ✅ | every key is known |
 | gh-auth | ✅ | gh api user succeeded |
 | gh-scopes | ✅ | no board configured; the project scope is not needed |
 | board | ✅ | no board configured |
@@ -281,7 +283,9 @@ init: ok config: plugin pin v1.0.13 (the container installs it)
 init: ok containers: 24 written, 1 kept
 ok config: config.json is valid
 ok schema: supported (plugin understands up to 1)
+ok plugin-pin: this plugin is 1.0.13, as plugin.ref pins
 ok codename: shopdemo
+ok config-keys: every key is known
 ok gh-auth: gh api user succeeded
 ok gh-scopes: no board configured; the project scope is not needed
 ok board: no board configured
@@ -413,7 +417,7 @@ Run the command in Steps 1. A step that was interrupted can be run again: it wor
 
 ## Configuration
 
-The project's settings live in `.codeo/config.json`. It is committed, so everyone on the project shares it. Four keys are required (`schema`, `repo.owner`, `repo.name`, `baseBranch`); every other key is optional and has the default shown. A key the plugin does not know is ignored without a message, so a misspelt key does nothing. The four required keys fail validation if they are missing or still hold the `TODO-set-me` marker that `/codeo:setup` writes for a value it could not read. `/codeo:doctor` checks that, and then `schema`, `codename`, `board` (`board.owner` and `board.projects` are read, and the board counts as set if either is present), `issue.priority`, `ci.requiredChecks` (against the base branch's ruleset, which also reads `repo.*` and `baseBranch`) and each suite's `build` and `test`. It does not check `resources`, `environment`, `hooks`, `modules`, `models`, `triage`, `invariants`, `docsDir`, `plansDir`, `labelTypes`, `skipGlobs` or `stacks`. It checks `plugin.repo` and `plugin.ref` only for a project that has container scripts (the `containers` check). `/codeo:setup` writes only the required keys plus an empty `suites` and an empty `resources`; `/codeo:setup --stack <name>` also writes `stacks`.
+The project's settings live in `.codeo/config.json`. It is committed, so everyone on the project shares it. Four keys are required (`schema`, `repo.owner`, `repo.name`, `baseBranch`); every other key is optional and has the default shown. The plugin ignores a key it does not know, so a misspelt key does nothing, but `/codeo:doctor` fails it in its `config-keys` check. A dotted name in the table is a nesting path, written as nested objects (`plugin.ref` is `{"plugin": {"ref": ...}}`); `doctor` fails a flat key that contains a dot. The four required keys fail validation if they are missing or still hold the `TODO-set-me` marker that `/codeo:setup` writes for a value it could not read. `/codeo:doctor` checks that, and then `schema`, `plugin-pin`, `codename`, `config-keys`, `board` (`board.owner` and `board.projects` are read, and the board counts as set if either is present), `issue.priority`, `ci.requiredChecks` (against the base branch's ruleset, which also reads `repo.*` and `baseBranch`) and each suite's `build` and `test`. It does not check `resources`, `environment`, `hooks`, `modules`, `models`, `triage`, `invariants`, `docsDir`, `plansDir`, `labelTypes`, `skipGlobs` or `stacks`. `plugin-pin` reads `plugin.ref` in every project; that `plugin.repo` and `plugin.ref` are both set is checked only for a project that has container scripts (the `containers` check). `/codeo:setup` writes only the required keys plus an empty `suites` and an empty `resources`; `/codeo:setup --stack <name>` also writes `stacks`.
 
 The table runs in five groups, in this order: required keys, project and suites, board and issues, environment and leases, models and checks. A key written `suites[].name` is a field of each entry in the `suites` list.
 
@@ -523,6 +527,12 @@ The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks
 - **Cause.** The command proves the issue finished before it removes anything, and `<proof>` names the first proof that failed: `issue` (the issue is not closed), `pull-request` (no merged pull request, or no `.codeo/done/<N>` on the base branch), `branch` (the branch is still on origin), `dossier` (a dossier is still on a branch) or `lease` (the issue still holds a lease).
 - **Fix.** Finish what the proof names (merge the pull request, delete the branch, release the lease) and run `codeo done <N>` again. `/codeo:cleanup` lists the same proofs for every finished issue; it stops with `the overlay's <key>: keeps a placeholder the script does not expand: {word}` when the overlay's `command:` or `fallback:` uses a `{word}` placeholder the script cannot fill, and the fix is the overlay.
 
+**A codeo older than the one that last worked the issue.**
+
+- **Symptom.** A step stops with `codeo: #<N> was last written by codeo <X>, this is codeo <Y>; update this codeo to <X> or newer (docs/updating.md)`, or, for a stamp that is not `X.Y.Z`, `codeo: #<N> has a codeo version stamp this codeo cannot read (<stamp>); update this codeo (docs/updating.md)`. `--override` does not lift either.
+- **Cause.** The lock (its `codeo:` line) or the issue's dossier (the `cost: codeo <version>` of the bullets under `## Log` in each file of `.codeo/<N>/`, outside code fences) carries the version of a newer codeo, written by a teammate's session. Nothing else in a dossier counts as a stamp. This codeo may read what that one wrote wrongly, so it does not act on it. A stamp that is not `X.Y.Z` cannot be compared, so the second line names it, and updating does not lift it: correct the stamp in the lock (`.codeo/active`) or in the `## Log` line the refusal's `<stamp>` came from.
+- **Fix.** Update codeo to `<X>` or newer, as in [Version skew](docs/updating.md#version-skew), restart every open Claude Code session, and run the step again.
+
 **A lock that is stuck or not yours.** Every step after `/codeo:init` checks the workflow lock file first. The file belongs to one checkout (it is not committed), and `/codeo:close` removes it when the workflow ends, is stashed or is abandoned (the dev container start script also removes an empty one).
 
 - **Symptom.** A skill stops and says there is no lock; or says the lock's `branch` differs from the branch you are on; or says the lock names a different issue from the one you asked for; or `/codeo:init` refuses because a lock already exists; or a `lock: TODO …` line appears.
@@ -571,7 +581,7 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 
 `/codeo:doctor` shows a table with one row per check (✅ or ❌) and reports every failure; `doctor.sh` prints plain `ok` or `fail` lines without `--markdown`. Each entry below is one check and the fix its own message gives. Paths in the messages below are your project's own.
 
-**config.** `config.json not found at …/.codeo/config.json` means the project has no codeo state: run `/codeo:setup`. An `invalid JSON` message means the file does not parse; fix the file with `jq . .codeo/config.json`, which points at the error. A `schema … is newer than this plugin supports (1); update the plugin` message means the project was set up by a newer codeo: run the install command to get the latest release. A `config.json: missing <key>` message (`.schema`, `.repo.owner`, `.repo.name` or `.baseBranch`) means a required key is absent, and `config.json: repo.owner is still TODO-set-me` (or `repo.name`, or `baseBranch`) means `/codeo:setup` could not read it and wrote the marker: set the value in `.codeo/config.json`. Until you do, `codename`, `gh-scopes`, `board`, `suites` and, in a project with container scripts, `containers` also fail and report `skipped: config is unusable`, and so does `ruleset`, which reports `skipped: baseBranch is not set` instead only when `baseBranch` is itself `TODO-set-me` (a `baseBranch` key that is missing is `config is unusable`); `priority-labels` prints nothing, `schema` can still say `ok`, and `gh-auth`, `deps`, `overlays` and `superpowers` do not read the config.
+**config.** `config.json not found at …/.codeo/config.json` means the project has no codeo state: run `/codeo:setup`. An `invalid JSON` message means the file does not parse; fix the file with `jq . .codeo/config.json`, which points at the error. A `schema … is newer than this plugin supports (1); update the plugin` message means the project was set up by a newer codeo: run the install command to get the latest release. A `config.json: missing <key>` message (`.schema`, `.repo.owner`, `.repo.name` or `.baseBranch`) means a required key is absent, and `config.json: repo.owner is still TODO-set-me` (or `repo.name`, or `baseBranch`) means `/codeo:setup` could not read it and wrote the marker: set the value in `.codeo/config.json`. Until you do, `plugin-pin`, `codename`, `config-keys`, `gh-scopes`, `board`, `suites` and, in a project with container scripts, `containers` also fail and report `skipped: config is unusable`, and so does `ruleset`, which reports `skipped: baseBranch is not set` instead only when `baseBranch` is itself `TODO-set-me` (a `baseBranch` key that is missing is `config is unusable`); `priority-labels` prints nothing, `schema` can still say `ok`, and `gh-auth`, `deps`, `overlays` and `superpowers` do not read the config.
 
 ```
 fail config: config.json not found at /home/you/app/.codeo/config.json
@@ -585,10 +595,28 @@ fail config: config.json: schema 2 is newer than this plugin supports (1); updat
 fail schema: 2 is newer than this plugin supports (1)
 ```
 
+**plugin-pin.** Compares the version of the running plugin (its `plugin.json`) with `plugin.ref` in `.codeo/config.json`, without the `v`. Any difference fails, and the line names both versions and what to do: when the plugin is older than the pin, the install command that fetches the pinned release; when it is newer, to move the pin forward by setting `plugin.ref` in `.codeo/config.json` and `ref` under `extraKnownMarketplaces.codeo.source` in `.claude/settings.json` to the release you run and committing (see [docs/updating.md](docs/updating.md)). A `plugin.ref` that is not `vX.Y.Z` (a branch, say) is `ok` with `cannot verify`, as is a plugin whose own version cannot be read or is not a release version (a development build such as `1.0.14-dev`); a project with no `plugin.ref` is `ok` with `not pinned`. With an unusable config the line is `skipped: config is unusable`; fix the config first.
+
+```
+fail plugin-pin: this plugin is 1.0.12 but plugin.ref pins 1.0.13; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version v1.0.13 (see docs/updating.md, Moving a project's pin)
+```
+
+A plugin newer than the pin says to move the pin instead:
+
+```
+fail plugin-pin: this plugin is 1.0.13 but plugin.ref pins 1.0.12; the pin is behind, so move it forward instead of downgrading: set plugin.ref in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v1.0.13 and commit (see docs/updating.md, Moving a project's pin)
+```
+
 **codename.** The optional `codename` must be lower-case letters, digits and single hyphens between them, starting with a letter, 2 to 30 characters. Change it in `.codeo/config.json`, or remove it.
 
 ```
 fail codename: "Bad Name" is not valid: lower-case letters, digits and single hyphens between them, starting with a letter, 2-30 characters
+```
+
+**config-keys.** Every key of `.codeo/config.json`, at every level, must be one codeo reads (the list is the plugin's `lib/config-keys.tsv`; the names under `board.statuses` and `labelTypes` are free). An unknown key fails, and the line says it is misspelt or written for a newer codeo; when exactly one known key is one edit away it adds `did you mean <key>?`. Several unknown keys share one line. Correct or remove the key in `.codeo/config.json`, or update the plugin if a newer codeo wrote it. With an unusable config the line is `skipped: config is unusable`; fix the config first.
+
+```
+fail config-keys: unknown key baseBrach (misspelt, or written for a newer codeo); did you mean baseBranch?
 ```
 
 **gh-auth.** `gh api user failed` means `gh` is not logged in or its token was rejected: run `gh auth login`. `gh is not installed` means install `gh`.
@@ -739,7 +767,7 @@ The six pipeline skills run in order inside one workflow. Each one other than `i
 | [`/codeo:meta`](docs/skills.md#meta) | Show the record of the host that created this container or sandbox: machine, OS, CPUs, memory, engine and network; it reads one file and writes nothing |
 
 [`/codeo:setup`](docs/skills.md#setup) writes `.codeo/` with a starter `config.json` and creates `docs/plans/`;
-[`/codeo:doctor`](docs/skills.md#doctor) checks the whole set-up — config, schema, codename, GitHub login and scopes, board, branch ruleset, suites, dependencies, overlays and superpowers (eleven checks, plus `priority-labels` when `issue.priority` is `true` and `containers` when the project has container scripts) — and reports every failure.
+[`/codeo:doctor`](docs/skills.md#doctor) checks the whole set-up — config, schema, the plugin pin, codename, config keys, GitHub login and scopes, board, branch ruleset, suites, dependencies, overlays and superpowers (thirteen checks, plus `priority-labels` when `issue.priority` is `true` and `containers` when the project has container scripts) — and reports every failure.
 
 A project shapes a skill without editing it through overlay files, `.codeo/overlays/<skill>.md`.
 Each skill's extension points are listed in `docs/skills.md` and documented in

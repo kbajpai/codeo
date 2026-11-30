@@ -50,7 +50,7 @@ doctor_passes_a_healthy_project() {
     echo "$healthy" > .codeo/config.json
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 11 ]] || fail "expected eleven ok lines"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 13 ]] || fail "expected thirteen ok lines"
 }
 
 doctor_fails_when_the_board_scope_is_missing() {
@@ -88,14 +88,14 @@ doctor_reports_every_failure_not_only_the_first() {
     for c in gh-scopes board ruleset suites; do
         grep -q "^fail $c: " <<<"$out" || fail "missing failure for $c"
     done
-    [[ $(wc -l <<<"$out") -eq 11 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 13 ]] || fail "expected one line per check"
 }
 
 doctor_survives_an_unusable_config() {
     echo '{"schema":9,"repo":{"owner":"a","name":"b"},"baseBranch":"main"}' > .codeo/config.json
     run
     grep -q '^fail config: ' <<<"$out" && grep -q '^fail schema: ' <<<"$out" || fail "config/schema failures"
-    [[ $(wc -l <<<"$out") -eq 11 ]] || fail "later checks did not run"
+    [[ $(wc -l <<<"$out") -eq 13 ]] || fail "later checks did not run"
 }
 
 doctor_reports_a_todo_marker_as_a_config_failure_and_skips_the_ruleset() {
@@ -128,14 +128,14 @@ doctor_reports_an_unauthenticated_gh_without_hanging() {
     out=$(GH_AUTH_FAIL=1 timeout 20 bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -ne 0 && $rc -ne 124 ]] || fail "expected a prompt non-zero exit, got $rc"
     grep -q '^fail gh-auth: ' <<<"$out" || fail "no gh-auth failure"
-    [[ $(wc -l <<<"$out") -eq 11 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 13 ]] || fail "expected one line per check"
 }
 
-doctor_outside_a_repository_prints_eleven_lines_and_fails_cleanly() {
+doctor_outside_a_repository_prints_thirteen_lines_and_fails_cleanly() {
     local outside; outside=$(mktemp -d "$work/outside.XXXXXX")
     out=$(cd "$outside" && bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -ne 0 ]] || fail "expected non-zero"
-    [[ $(wc -l <<<"$out") -eq 11 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 13 ]] || fail "expected one line per check"
     ! grep -Eqi 'unbound|traceback|syntax error|line [0-9]+:' <<<"$out" || fail "stack trace leaked"
 }
 
@@ -207,7 +207,7 @@ doctor_overlays_fail_names_file_section_and_known_points() {
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -q '^fail overlays: .*plan.md: ## plan-shpae is not an extension point of plan (known: plan-shape, wiki-rules)' <<<"$out" || fail "no section failure: $out"
     grep -q 'nosuch.md: no extension points for skill nosuch' <<<"$out" || fail "no unknown-skill failure: $out"
-    [[ $(wc -l <<<"$out") -eq 11 ]] || fail "overlays must stay one line: $out"
+    [[ $(wc -l <<<"$out") -eq 13 ]] || fail "overlays must stay one line: $out"
 }
 
 doctor_superpowers_fail_with_install_command() {
@@ -250,7 +250,7 @@ doctor_overlays_fail_on_a_duplicate_section() {
     CODEO_EXTENSION_POINTS="$reg" run
     rm -rf .codeo/overlays
     grep -q '^fail overlays: plan.md: duplicate section ## plan-shape' <<<"$out" || fail "no duplicate failure: $out"
-    [[ $(wc -l <<<"$out") -eq 11 ]] || fail "overlays must stay one line: $out"
+    [[ $(wc -l <<<"$out") -eq 13 ]] || fail "overlays must stay one line: $out"
 }
 
 doctor_overlays_hint_at_a_double_space_heading() {
@@ -316,7 +316,7 @@ doctor_priority_labels_ok_when_all_four_exist() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     grep -q '^ok priority-labels: all four exist' <<<"$out" || fail "no priority-labels line: $out"
-    [[ $(wc -l <<<"$out") -eq 12 ]] || fail "expected twelve lines: $out"
+    [[ $(wc -l <<<"$out") -eq 14 ]] || fail "expected fourteen lines: $out"
 }
 
 doctor_priority_labels_fail_names_the_missing_one() {
@@ -342,7 +342,7 @@ doctor_priority_labels_say_nothing_when_off() {
         GH_LABELS_FAIL=1 run
         [[ $rc -eq 0 ]] || fail "expected exit 0 for '$v', got $rc: $out"
         ! grep -q 'priority-labels' <<<"$out" || fail "line printed for '$v': $out"
-        [[ $(wc -l <<<"$out") -eq 11 ]] || fail "expected eleven lines for '$v': $out"
+        [[ $(wc -l <<<"$out") -eq 13 ]] || fail "expected thirteen lines for '$v': $out"
     done
 }
 
@@ -393,16 +393,136 @@ doctor_fails_containers_without_the_plugin_pin() {
     rm -rf .devcontainer .sbx .codeo/overlays
 }
 
+plugin_version=$(jq -r .version "$plugin_root/.claude-plugin/plugin.json")
+
+doctor_plugin_pin_ok_when_the_pin_is_this_plugin() {
+    jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    grep -q '^ok plugin-pin: ' <<<"$out" || fail "no ok plugin-pin line: $out"
+}
+
+doctor_plugin_pin_fails_on_an_older_or_newer_pin() {
+    local ref line
+    for ref in v0.0.1 v99.0.0; do
+        jq --arg r "$ref" '.plugin = {repo: "o/codeo", ref: $r}' <<<"$healthy" > .codeo/config.json
+        run
+        [[ $rc -ne 0 ]] || fail "expected non-zero for $ref"
+        line=$(grep '^fail plugin-pin: ' <<<"$out") || fail "no fail plugin-pin for $ref: $out"
+        [[ $line == *"${ref#v}"* && $line == *"$plugin_version"* ]] || fail "versions not named for $ref: $line"
+        [[ $line == *docs/updating.md* ]] || fail "no pointer to docs/updating.md: $line"
+        if [[ $ref == v99.0.0 ]]; then
+            [[ $line == *"install the pinned release"* ]] || fail "no install advice for $ref: $line"
+            [[ $line == *"install.sh | bash -s -- --version $ref"* ]] || fail "no install command for $ref: $line"
+        else
+            [[ $line == *"move"*plugin.ref*".claude/settings.json"*"v$plugin_version"* ]] || fail "no move-the-pin advice for $ref: $line"
+            [[ $line != *curl* && $line != *"install the pinned release"* ]] || fail "newer plugin told to downgrade: $line"
+        fi
+        [[ $(wc -l <<<"$out") -eq 13 ]] || fail "other checks did not print: $out"
+        grep -q '^ok config: ' <<<"$out" || fail "config line missing: $out"
+    done
+}
+
+doctor_plugin_pin_install_command_uses_the_configured_repo() {
+    local line
+    jq '.plugin = {repo: "acme/codeo", ref: "v99.0.0"}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(grep '^fail plugin-pin: ' <<<"$out") || fail "no fail: $out"
+    [[ $line == *acme/codeo/main/install.sh* && $line != *kbajpai/codeo* ]] || fail "repo not used: $line"
+    jq '.plugin = {ref: "v99.0.0"}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(grep '^fail plugin-pin: ' <<<"$out") || fail "no fail: $out"
+    [[ $line == *kbajpai/codeo/main/install.sh* ]] || fail "default repo missing: $line"
+}
+
+doctor_config_keys_rejects_a_flat_dotted_key() {
+    local line
+    jq '. + {"plugin.ref": "v9.9.9"}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero: $out"
+    line=$(keys_line)
+    [[ $line == 'fail config-keys: unknown key plugin.ref'*'"plugin.ref" is a flat key'*'plugin → ref'* ]] || fail "plugin.ref: $out"
+    jq '. + {"models.subagent": "haiku"}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(keys_line)
+    [[ $line == 'fail config-keys: unknown key models.subagent'*'flat key'* ]] || fail "models.subagent: $out"
+    jq '.environment = {"hooks.start": "x"}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(keys_line)
+    [[ $line == 'fail config-keys: unknown key environment.hooks.start'*'nest it as environment → hooks → start'* ]] || fail "environment hooks.start: $out"
+    [[ $line != *'hooks → start'*'hooks → start'* && $line != *'nest it as hooks'* ]] || fail "parent dropped: $line"
+    jq '. + {"foo.bar": "x"}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(keys_line)
+    [[ $line == 'fail config-keys: unknown key foo.bar'* && $line != *'nest it'* ]] || fail "foo.bar must get no hint: $out"
+    jq '.plugin = {ref: "v1.0.0"} | .models = {subagent: "haiku"} | .labelTypes = {"a.b": "feat"} | .board.statuses = {"x.y": "z"}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "nested/free map: $out"
+}
+
+doctor_plugin_pin_cannot_verify_a_ref_that_is_not_a_tag() {
+    local ref
+    for ref in main 3f2a9c1 v1.0 v1.0.0-rc1; do
+        jq --arg r "$ref" '.plugin = {repo: "o/codeo", ref: $r}' <<<"$healthy" > .codeo/config.json
+        run
+        [[ $rc -eq 0 ]] || fail "expected exit 0 for $ref: $out"
+        grep -qxF "ok plugin-pin: cannot verify, plugin.ref \"$ref\" is not a vX.Y.Z tag" <<<"$out" || fail "no cannot-verify for $ref: $out"
+    done
+}
+
+doctor_plugin_pin_ok_when_not_pinned() {
+    echo "$healthy" > .codeo/config.json
+    run
+    grep -qx 'ok plugin-pin: not pinned' <<<"$out" || fail "no key: $out"
+    jq '.plugin = {repo: "o/codeo"}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -qx 'ok plugin-pin: not pinned' <<<"$out" || fail "no ref: $out"
+}
+
+doctor_plugin_pin_is_skipped_when_the_config_is_unusable() {
+    echo '{ not json' > .codeo/config.json
+    run
+    grep -qx 'fail plugin-pin: skipped: config is unusable' <<<"$out" || fail "unusable config: $out"
+}
+
+doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version() {
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    local copy="$work/noversion"
+    mkdir -p "$copy"
+    cp -R "$plugin_root/scripts" "$plugin_root/lib" "$copy/"
+    out=$(bash "$copy/scripts/doctor.sh" 2>&1) || true
+    grep -qxF "ok plugin-pin: cannot verify, this plugin's version is unreadable" <<<"$out" || fail "unreadable version: $out"
+}
+
+doctor_plugin_pin_cannot_verify_a_development_plugin_version() {
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    local copy="$work/devversion"
+    mkdir -p "$copy/.claude-plugin"
+    cp -R "$plugin_root/scripts" "$plugin_root/lib" "$copy/"
+    jq '.version = "1.0.14-dev"' "$plugin_root/.claude-plugin/plugin.json" > "$copy/.claude-plugin/plugin.json"
+    out=$(bash "$copy/scripts/doctor.sh" 2>&1) || true
+    grep -qxF "ok plugin-pin: cannot verify, this plugin's version (1.0.14-dev) is not a release version" <<<"$out" || fail "development version: $out"
+}
+
+doctor_markdown_has_a_plugin_pin_row() {
+    jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r}' <<<"$healthy" > .codeo/config.json
+    run --markdown
+    grep -q '^| plugin-pin | ✅ | ' <<<"$out" || fail "no plugin-pin row: $out"
+    jq '.plugin = {repo: "o/codeo", ref: "v0.0.1"}' <<<"$healthy" > .codeo/config.json
+    run --markdown
+    grep -q '^| plugin-pin | ❌ | ' <<<"$out" || fail "no failing plugin-pin row: $out"
+}
+
 doctor_markdown_prints_one_row_per_check() {
     echo "$healthy" > .codeo/config.json
     run --markdown
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     [[ $(sed -n 1p <<<"$out") == '| Check | Status | Detail |' ]] || fail "no header: $out"
     [[ $(sed -n 2p <<<"$out") == '|---|---|---|' ]] || fail "no separator: $out"
-    [[ $(grep -c '^| .* | ✅ |' <<<"$out") -eq 11 ]] || fail "expected eleven ok rows: $out"
+    [[ $(grep -c '^| .* | ✅ |' <<<"$out") -eq 13 ]] || fail "expected thirteen ok rows: $out"
     [[ $(grep -c '^ok ' <<<"$out") -eq 0 ]] || fail "plain lines leaked: $out"
     local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
-    [[ $order == config,schema,codename,gh-auth,gh-scopes,board,ruleset,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
+    [[ $order == config,schema,plugin-pin,codename,config-keys,gh-auth,gh-scopes,board,ruleset,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
 }
 
 doctor_markdown_marks_a_failing_check() {
@@ -413,7 +533,7 @@ doctor_markdown_marks_a_failing_check() {
     out=$md_out
     grep -qxF '| ruleset | ❌ | main does not require: qc-verdict |' <<<"$md_out" || fail "no failing row"
     [[ $(grep -c '^| .* | ❌ |' <<<"$md_out") -eq 1 ]] || fail "expected exactly one failing row"
-    [[ $(grep -c '^| .* | ✅ |' <<<"$md_out") -eq 10 ]] || fail "other rows not ok"
+    [[ $(grep -c '^| .* | ✅ |' <<<"$md_out") -eq 12 ]] || fail "other rows not ok"
     GH_CHECKS="tests" run
     [[ $rc -eq $md_rc ]] || fail "plain exit $rc differs from markdown exit $md_rc"
 }
@@ -433,7 +553,7 @@ doctor_without_the_flag_is_unchanged() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     ! grep -q '^|' <<<"$out" || fail "a table line in plain output"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 11 ]] || fail "expected eleven ok lines"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 13 ]] || fail "expected thirteen ok lines"
 }
 
 doctor_rejects_an_unknown_argument() {
@@ -446,13 +566,116 @@ doctor_rejects_an_unknown_argument() {
     [[ $se == "usage: doctor.sh"* ]] || fail "no usage on stderr"
 }
 
+# config-keys: the config is read as written and every key checked against lib/config-keys.tsv.
+keys_line() { grep '^\(ok\|fail\) config-keys: ' <<<"$out" || fail "no config-keys line: $out"; }
+
+doctor_config_keys_ok_for_a_healthy_config() {
+    echo "$healthy" > .codeo/config.json
+    run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "wrong line: $out"
+}
+
+doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key() {
+    local line
+    jq '.enviroment = {}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    line=$(keys_line)
+    [[ $line == 'fail config-keys: unknown key enviroment (misspelt, or written for a newer codeo); did you mean environment?' ]] || fail "top level: $line"
+    jq '.board.gateProjct = 3' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(keys_line)
+    [[ $line == 'fail config-keys: unknown key board.gateProjct (misspelt, or written for a newer codeo); did you mean board.gateProject?' ]] || fail "board: $line"
+    jq '.environment = {hooks: {preflght: "true"}}' <<<"$healthy" > .codeo/config.json
+    run
+    line=$(keys_line)
+    [[ $line == 'fail config-keys: unknown key environment.hooks.preflght (misspelt, or written for a newer codeo); did you mean environment.hooks.preflight?' ]] || fail "hooks: $line"
+    [[ $(wc -l <<<"$out") -eq 13 ]] || fail "other checks did not print: $out"
+}
+
+doctor_config_keys_reaches_into_arrays_of_objects() {
+    jq '.suites[0].tests = "x"' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $(keys_line) == 'fail config-keys: unknown key suites.[].tests (misspelt, or written for a newer codeo); did you mean suites.[].test?' ]] || fail "suite key: $out"
+}
+
+doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away() {
+    jq '.futureThing = {deep: 1}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $(keys_line) == 'fail config-keys: unknown key futureThing (misspelt, or written for a newer codeo)' ]] || fail "future key: $out"
+}
+
+doctor_config_keys_lets_the_free_maps_name_anything() {
+    jq '.board.statuses = {ready: "Todo", "Any Thing": "x", deep: {a: 1}} | .labelTypes = {enhancement: "feat", "my label": "chore"}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "free map: $out"
+}
+
+doctor_config_keys_names_every_unknown_key_on_one_line() {
+    local line
+    jq '.enviroment = {} | .board.gateProjct = 3 | .environment = {hooks: {preflght: "x"}}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $(grep -c '^fail config-keys: ' <<<"$out") -eq 1 ]] || fail "not one line: $out"
+    line=$(keys_line)
+    for k in enviroment board.gateProjct environment.hooks.preflght; do
+        [[ $line == *"unknown key"*"$k"* ]] || fail "$k not named: $line"
+    done
+    [[ $line == *', '* ]] || fail "keys not joined with a comma: $line"
+}
+
+doctor_config_keys_is_skipped_when_the_config_is_unusable() {
+    echo '{ not json' > .codeo/config.json
+    run
+    grep -qxF 'fail config-keys: skipped: config is unusable' <<<"$out" || fail "unusable config: $out"
+}
+
+doctor_config_keys_passes_every_config_the_project_ships() {
+    local f d
+    for f in "$plugin_root/.codeo/config.json" "$plugin_root"/examples/*/.codeo/config.json; do
+        [[ -f $f ]] || continue
+        cp "$f" .codeo/config.json
+        run
+        grep -qxF 'ok config-keys: every key is known' <<<"$out" || fail "$f: $(grep 'config-keys' <<<"$out")"
+    done
+    d="$work/setup-repo"
+    git init -q "$d"; git -C "$d" remote add origin https://github.com/acme/widgets.git; git -C "$d" symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+    (cd "$d" && bash "$plugin_root/scripts/setup.sh" >/dev/null 2>&1) || fail "setup.sh failed"
+    cp "$d/.codeo/config.json" .codeo/config.json
+    run
+    grep -qxF 'ok config-keys: every key is known' <<<"$out" || fail "setup.sh config: $(grep 'config-keys' <<<"$out")"
+    (cd "$d" && rm -rf .codeo docs && bash "$plugin_root/scripts/setup.sh" --stack dotnet >/dev/null 2>&1) || fail "setup.sh --stack failed"
+    cp "$d/.codeo/config.json" .codeo/config.json
+    run
+    grep -qxF 'ok config-keys: every key is known' <<<"$out" || fail "setup.sh --stack config: $(grep 'config-keys' <<<"$out")"
+}
+
+doctor_markdown_has_a_config_keys_row() {
+    echo "$healthy" > .codeo/config.json
+    run --markdown
+    grep -qxF '| config-keys | ✅ | every key is known |' <<<"$out" || fail "no ok row: $out"
+    jq '.enviroment = {}' <<<"$healthy" > .codeo/config.json
+    run --markdown
+    grep -q '^| config-keys | ❌ | unknown key enviroment ' <<<"$out" || fail "no failing row: $out"
+}
+
 doctor_skill_runs_the_script_with_the_flag() {
     local f="$plugin_root/skills/doctor/SKILL.md"
     grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/doctor.sh" --markdown' "$f" || fail "skill does not pass --markdown"
     grep -qF 'Report its output verbatim' "$f" || fail "skill lost the verbatim sentence"
 }
 
-for c in doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
+for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
+    doctor_config_keys_reaches_into_arrays_of_objects doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away \
+    doctor_config_keys_lets_the_free_maps_name_anything doctor_config_keys_names_every_unknown_key_on_one_line \
+    doctor_config_keys_is_skipped_when_the_config_is_unusable doctor_config_keys_passes_every_config_the_project_ships \
+    doctor_markdown_has_a_config_keys_row \
+    doctor_plugin_pin_ok_when_the_pin_is_this_plugin doctor_plugin_pin_fails_on_an_older_or_newer_pin \
+    doctor_plugin_pin_cannot_verify_a_ref_that_is_not_a_tag doctor_plugin_pin_ok_when_not_pinned \
+    doctor_plugin_pin_is_skipped_when_the_config_is_unusable doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version doctor_plugin_pin_cannot_verify_a_development_plugin_version \
+    doctor_markdown_has_a_plugin_pin_row \
+    doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
     doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
     doctor_skill_runs_the_script_with_the_flag \
     doctor_without_a_base_branch_key_says_config_is_unusable \
@@ -462,7 +685,7 @@ for c in doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failin
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
     doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
     doctor_reports_an_unauthenticated_gh_without_hanging \
-    doctor_outside_a_repository_prints_eleven_lines_and_fails_cleanly \
+    doctor_outside_a_repository_prints_thirteen_lines_and_fails_cleanly \
     doctor_does_not_call_an_unusable_config_no_board doctor_accepts_a_token_that_sends_no_scopes_header \
     doctor_names_the_right_command_when_build_is_empty doctor_encodes_a_slash_in_the_base_branch \
     doctor_requires_bash_4_3 doctor_codename_ok_when_valid doctor_codename_ok_when_not_set \

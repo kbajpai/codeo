@@ -15,6 +15,9 @@ export CLAUDE_CONFIG_DIR="$scratch_root/claude"
 export CLAUDE_CODE_SESSION_ID=sess-1
 mkdir -p "$HOME" "$CLAUDE_CONFIG_DIR/projects/p/sess-1/subagents"
 
+ver=$(jq -r .version "$plugin_root/.claude-plugin/plugin.json")
+stamp="codeo $ver · "
+
 failures=0
 case_desc=
 assert_eq() {
@@ -51,6 +54,7 @@ asst "$t_after" s1 claude-opus-5-5 3000 700 >"$CLAUDE_CONFIG_DIR/projects/p/sess
 
 case_desc=usage_matches_codeo_invocations_and_ignores_other_plugins_ones
 out=$("$usage" qc)
+assert_eq "output opens with the plugin version" "$stamp" "${out:0:${#stamp}}"
 assert_contains "sonnet counted since /codeo:qc" "sonnet-5-5 2k in" "$out"
 assert_contains "subagent counted" "opus-5-5 3k in" "$out"
 if [[ $out == *"100k"* ]]; then
@@ -62,6 +66,22 @@ assert_eq "another plugin's invocation is not matched" 1 "$rc"
 assert_contains "says it was not invoked" "/codeo:plan was not invoked" "$err"
 out=$("$usage" plan --since "$t_after")
 assert_contains "--since overrides" "sonnet-5-5 2k in" "$out"
+assert_eq "--since output is stamped" "$stamp" "${out:0:${#stamp}}"
+
+case_desc=usage_stamps_the_nothing_recorded_form
+out=$("$usage" plan --since 2030-01-01T00:00:00Z)
+assert_eq "nothing recorded is stamped" "${stamp}nothing recorded since 2030-01-01T00:00:00Z" "$out"
+
+case_desc=usage_with_a_development_version_prints_the_line_unchanged
+dev_plugin="$scratch_root/dev-plugin"
+mkdir -p "$dev_plugin/.claude-plugin"
+echo '{"version":"1.0.14-dev"}' > "$dev_plugin/.claude-plugin/plugin.json"
+out=$(CODEO_PLUGIN_ROOT="$dev_plugin" "$usage" plan --since 2030-01-01T00:00:00Z)
+assert_eq "no stamp for a development version" "nothing recorded since 2030-01-01T00:00:00Z" "$out"
+
+case_desc=usage_without_a_readable_version_prints_the_line_unchanged
+out=$(CODEO_PLUGIN_ROOT="$scratch_root/none" "$usage" plan --since 2030-01-01T00:00:00Z)
+assert_eq "no stamp when no version" "nothing recorded since 2030-01-01T00:00:00Z" "$out"
 
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2

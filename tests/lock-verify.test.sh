@@ -469,6 +469,162 @@ assert_eq "exit" 0 "$rc"
 assert_eq "no stray second line" 0 "$(grep -c '^second' "$repo/.codeo/38/init.md")"
 assert_contains "collapsed" 'override: bob over alice: "first second"' "$(cat "$repo/.codeo/38/init.md")"
 
+# --- version skew -------------------------------------------------------------------------------
+plugin_version=$(jq -r .version "$plugin_root/.claude-plugin/plugin.json")
+# A lock stamped with <version> (the codeo: line goes after host:, before user:).
+write_stamped_lock() {
+    printf 'issue:   38\nbranch:  feat/x\nstarted: 2026-11-27\nhost:    local\ncodeo: %s\nuser:    alice\n' "$1" > "$repo/.codeo/active"
+}
+# A dossier file whose Log carries one line stamped <version>.
+write_log_stamp() {
+    printf '# Plan\n\n## Log\n\n- 2026-11-27 — did X · cost: codeo %s · 3m · model m\n' "$1" > "$repo/.codeo/38/plan.md"
+}
+
+case_desc="skew: lock stamped newer"
+setup alice; write_stamped_lock 99.0.0
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "issue" "#38" "$err"
+assert_contains "stamp" "codeo 99.0.0" "$err"
+assert_contains "this" "this is codeo $plugin_version" "$err"
+assert_contains "docs" "docs/updating.md" "$err"
+assert_not_contains "no verified line" "verified" "$out"
+
+case_desc="skew: dossier Log stamped newer, lock unstamped"
+setup alice; write_lock alice; write_log_stamp 99.0.0
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "stamp" "codeo 99.0.0" "$err"
+assert_contains "this" "this is codeo $plugin_version" "$err"
+
+case_desc="skew: equal and older stamps pass"
+setup alice; write_stamped_lock "$plugin_version"; write_log_stamp 0.0.1
+run_verify
+assert_eq "exit equal" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+setup alice; write_stamped_lock 0.0.1
+run_verify
+assert_eq "exit older" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+
+case_desc="skew: a fenced example newer than the plugin is not a stamp"
+setup alice; write_lock alice
+printf '# Plan\n\n```\ncodeo: 99.0.0\n- 2026-11-27 — x · cost: codeo 99.0.0 · 3m\n```\n' > "$repo/.codeo/38/plan.md"
+run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+assert_contains "stdout" "verified #38 as alice" "$out"
+
+case_desc="skew: no stamp anywhere (legacy)"
+setup alice; write_lock alice
+run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+assert_contains "stdout" "verified #38 as alice" "$out"
+
+case_desc="skew: mangled stamp is unreadable"
+setup alice; write_lock alice; write_log_stamp 1.0
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "unreadable" "cannot read" "$err"
+assert_contains "stamp named" "(1.0)" "$err"
+
+case_desc="skew: --override does not lift it"
+setup alice; write_stamped_lock 99.0.0
+run_verify --override "I am sure"
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "skew line" "codeo 99.0.0" "$err"
+assert_eq "no override recorded" 0 "$(grep -c 'override:' "$repo/.codeo/38/init.md")"
+
+case_desc="skew: --override on an ownership refusal plus skew still exits 1"
+setup alice; write_stamped_lock 99.0.0
+GH_STUB_USER='{"login":"bob","type":"User"}' run_verify --override "I am sure"
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "skew line" "codeo 99.0.0" "$err"
+assert_eq "no override recorded" 0 "$(grep -c 'override:' "$repo/.codeo/38/init.md")"
+
+case_desc="skew: ownership refusal wins over skew"
+setup alice; write_stamped_lock 99.0.0
+GH_STUB_USER='{"login":"bob","type":"User"}' run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "ownership" "belongs to alice" "$err"
+assert_not_contains "no skew" "99.0.0" "$err"
+
+case_desc="skew: CRLF dossier stamps are readable"
+setup alice; write_stamped_lock "$plugin_version"
+printf '## Log\r\n\r\n- 2026-11-27 — did X · cost: codeo %s · 3m\r\n- 2026-11-27 — did Y · cost: codeo %s\r\n' "$plugin_version" "$plugin_version" > "$repo/.codeo/38/plan.md"
+run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+
+case_desc="skew: prose mentioning the stamp format does not refuse"
+setup alice; write_lock alice
+printf '# Plan\n\ncodeo: yes\ncodeo: <v>\n\n## Log\n\n- 2026-11-27 — docs: describe `cost: codeo <v> · ` in the log\n- 2026-11-27 — b · cost: codeo yes\n' > "$repo/.codeo/38/plan.md"
+run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+
+case_desc="skew: an unclosed fence in issue.md does not hide a newer Log stamp in plan.md"
+setup alice; write_lock alice; write_log_stamp 99.0.0
+printf '# Issue\n\n```\nan issue body copied with an unclosed fence\n' > "$repo/.codeo/38/issue.md"
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "stamp" "codeo 99.0.0" "$err"
+
+case_desc="skew: codeo: lines in dossier text outside the Log are not stamps"
+setup alice; write_lock alice
+printf '# Issue\n\ncodeo: 2.x\ncodeo: 9.9.9\n\n## Notes\n\n- 2026-11-27 — x · cost: codeo 9.9.9 · 3m\n' > "$repo/.codeo/38/issue.md"
+run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+
+# The dossier /codeo:close archives lives under done/<N>/; its stamps count too.
+archive_dossier() { mkdir -p "$repo/.codeo/done"; mv "$repo/.codeo/38" "$repo/.codeo/done/38"; }
+
+case_desc="skew: archived dossier stamped newer, live dossier absent"
+setup alice; write_lock alice; write_log_stamp 99.0.0; archive_dossier
+run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "issue" "#38 was last written by codeo 99.0.0, this is codeo $plugin_version" "$err"
+
+case_desc="skew: archived dossier stamped equal or older passes"
+setup alice; write_lock alice; write_log_stamp "$plugin_version"; archive_dossier
+run_verify
+assert_eq "exit equal" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+setup alice; write_lock alice; write_log_stamp 0.0.1; archive_dossier
+run_verify
+assert_eq "exit older" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+
+case_desc="skew: neither live nor archived dossier passes"
+setup alice; write_lock alice; rm -rf "$repo/.codeo/38"
+run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+
+# A development build (a version that is not X.Y.Z) writes no stamp and skips the check, so it
+# never refuses its own lock. lock.sh resolves its plugin root from its own location: run a copy.
+dev_plugin="$scratch_root/dev-plugin"
+mkdir -p "$dev_plugin/.claude-plugin"
+cp -R "$plugin_root/scripts" "$plugin_root/lib" "$dev_plugin/"
+jq '.version = "1.0.14-dev"' "$plugin_root/.claude-plugin/plugin.json" > "$dev_plugin/.claude-plugin/plugin.json"
+
+case_desc="skew: a development version skips the check and passes a good stamp"
+setup alice; write_stamped_lock 1.0.13
+script="$dev_plugin/scripts/lock.sh" run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+assert_contains "stdout" "verified #38 as alice" "$out"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

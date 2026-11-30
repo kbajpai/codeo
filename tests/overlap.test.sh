@@ -24,6 +24,7 @@ plugin="$scratch_root/plugin"
 mkdir -p "$plugin"
 cp -R "$plugin_src/scripts" "$plugin/scripts"
 cp -R "$plugin_src/lib" "$plugin/lib"
+cp -R "$plugin_src/.claude-plugin" "$plugin/.claude-plugin"
 printf '#!/usr/bin/env bash\necho "github.sh stub reached" >&2\nexit 1\n' > "$plugin/scripts/github.sh"
 
 failures=0
@@ -496,6 +497,89 @@ case_desc="no issue number is a usage error"
 rc=0
 (cd "$clone" && bash "$plugin/scripts/overlap.sh" >/dev/null 2>&1) || rc=$?
 assert_eq "exit" 1 "$rc"
+
+# Version skew (#200): another workflow written by a newer codeo is one stderr line, never a change to stdout.
+this_ver=$(jq -r .version "$plugin_src/.claude-plugin/plugin.json")
+# skew_clone <plan-stamp|""> [<qc-stamp>] — a scenario whose workflow #9 carries those stamps in its dossiers.
+skew_clone() {
+    local clone origin
+    clone=$(scenario 'Clips/Endpoints/**')
+    origin=$(origin_of "$clone")
+    git -C "$origin" checkout -q feat/b
+    if [[ -n ${1:-} ]]; then
+        printf '\n## Log\n\n- 2026-11-10 — planned · cost: codeo %s · 3m · model x\n' "$1" >> "$origin/.codeo/9/plan.md"
+    else
+        printf '\n## Log\n\n- 2026-11-10 — planned\n' >> "$origin/.codeo/9/plan.md"
+    fi
+    if [[ -n ${2:-} ]]; then
+        printf '# qc\n\n## Log\n\n- 2026-11-10 — graded · cost: codeo %s · 3m\n' "$2" > "$origin/.codeo/9/qc.md"
+    fi
+    if [[ -n ${SKEW_FENCE:-} ]]; then printf '# issue\n\n```\nan issue body copied with an unclosed fence\n' > "$origin/.codeo/9/issue.md"; fi
+    git -C "$origin" add .codeo
+    git -C "$origin" commit -q -m "stamp"
+    git -C "$origin" checkout -q feat/a
+    printf '%s' "$clone"
+}
+# skew_run <clone> <outfile> <errfile> — prints the exit code.
+skew_run() {
+    local rc=0
+    (cd "$1" && bash "$plugin/scripts/overlap.sh" 7 >"$2" 2>"$3") || rc=$?
+    echo "$rc"
+}
+skew_line="codeo: #9 was written by codeo 99.0.0, this is codeo $this_ver; its footprint may be read wrongly"
+# The reference: the same run under a plugin newer than every stamp.
+clone=$(skew_clone 99.0.0)
+jq '.version = "999.0.0"' "$plugin_src/.claude-plugin/plugin.json" > "$plugin/.claude-plugin/plugin.json"
+ref_rc=$(skew_run "$clone" "$scratch_root/ref.out" "$scratch_root/ref.err")
+cp "$plugin_src/.claude-plugin/plugin.json" "$plugin/.claude-plugin/plugin.json"
+
+case_desc="skew: a newer stamp warns once on stderr and changes nothing else"
+rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
+assert_eq "exit" "$ref_rc" "$rc"
+assert_eq "stdout" "$(cat "$scratch_root/ref.out")" "$(cat "$scratch_root/s.out")"
+assert_eq "stdout is not empty" 1 "$([[ -s $scratch_root/s.out ]] && echo 1 || echo 0)"
+assert_eq "stderr" "$skew_line" "$(cat "$scratch_root/s.err")"
+assert_eq "reference stderr" "" "$(cat "$scratch_root/ref.err")"
+
+case_desc="skew: two files written by newer codeos give one line"
+clone=$(skew_clone 99.0.0 98.0.0)
+rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
+assert_eq "exit" "$ref_rc" "$rc"
+assert_eq "stdout" "$(cat "$scratch_root/ref.out")" "$(cat "$scratch_root/s.out")"
+assert_eq "stderr" "$skew_line" "$(cat "$scratch_root/s.err")"
+
+case_desc="skew: an older stamp prints nothing"
+clone=$(skew_clone 0.0.1)
+rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
+assert_eq "exit" "$ref_rc" "$rc"
+assert_eq "stdout" "$(cat "$scratch_root/ref.out")" "$(cat "$scratch_root/s.out")"
+assert_eq "stderr" "" "$(cat "$scratch_root/s.err")"
+
+case_desc="skew: no stamp prints nothing"
+clone=$(skew_clone "")
+rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
+assert_eq "exit" "$ref_rc" "$rc"
+assert_eq "stderr" "" "$(cat "$scratch_root/s.err")"
+
+case_desc="skew: an unreadable stamp is named"
+clone=$(skew_clone 1.0)
+rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
+assert_eq "stderr" "codeo: #9 was written by codeo 1.0, this is codeo $this_ver; its footprint may be read wrongly" "$(cat "$scratch_root/s.err")"
+
+case_desc="skew: a newer stamp after an unclosed fence in an earlier file still warns once"
+clone=$(SKEW_FENCE=1 skew_clone 99.0.0)
+rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
+assert_eq "exit" "$ref_rc" "$rc"
+assert_eq "stdout" "$(cat "$scratch_root/ref.out")" "$(cat "$scratch_root/s.out")"
+assert_eq "stderr" "$skew_line" "$(cat "$scratch_root/s.err")"
+
+case_desc="skew: a development version warns about nothing"
+clone=$(skew_clone 99.0.0)
+jq '.version = "1.0.14-dev"' "$plugin_src/.claude-plugin/plugin.json" > "$plugin/.claude-plugin/plugin.json"
+rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
+cp "$plugin_src/.claude-plugin/plugin.json" "$plugin/.claude-plugin/plugin.json"
+assert_eq "exit" "$ref_rc" "$rc"
+assert_eq "stderr" "" "$(cat "$scratch_root/s.err")"
 
 if ((failures)); then
     echo "$failures case(s) failed"

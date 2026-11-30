@@ -176,6 +176,23 @@ assert_contains "issue" "issue:   38" "$active"
 assert_contains "host" "host:    container" "$active"
 assert_not_contains "no session line" "session:" "$active"
 assert_contains "user" "user:    alice" "$active"
+plugin_version=$(jq -r .version "$plugin_root/.claude-plugin/plugin.json")
+assert_contains "codeo line" "codeo: $plugin_version" "$active"
+assert_eq "codeo line sits between host and user" "host codeo user" \
+    "$(grep -oE '^(host|codeo|user):' <<< "$active" | tr -d ':' | tr '\n' ' ' | sed 's/ $//')"
+
+# A development version (not X.Y.Z) is never written as a stamp.
+case_desc="container, development version writes no codeo line"
+dev_plugin="$scratch_root/dev-plugin"
+mkdir -p "$dev_plugin/.claude-plugin"
+cp -R "$plugin_root/scripts" "$plugin_root/lib" "$dev_plugin/"
+jq '.version = "1.0.14-dev"' "$plugin_root/.claude-plugin/plugin.json" > "$dev_plugin/.claude-plugin/plugin.json"
+repo=$(fresh_repo)
+git -C "$repo" checkout -q -b feat/x
+write_init "$repo/.codeo/38/init.md" feat/x
+out=$(script="$dev_plugin/scripts/lock.sh" run_lock "$repo" "$(fresh_marker)" container)
+assert_contains "took the lock" "took the lock for #38" "$out"
+assert_not_contains "no codeo line" "codeo:" "$(cat "$repo/.codeo/active")"
 
 # --- container, sandbox lock ---------------------------------------------------------------------
 case_desc="container, sandbox lock"

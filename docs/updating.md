@@ -111,6 +111,16 @@ install: codeo is no longer installed: Error: network unreachable; run this agai
 
 Before you run the install command, read [`CHANGELOG.md`](../CHANGELOG.md) for every release between yours and the new one. Each entry opens with three lines: `Config schema` (a project's `.codeo/config.json` must not be newer than the plugin understands), `Shared state` (what the plugin keeps on GitHub or in `.codeo/` that changed) and `Safe to bump mid-workflow` (`yes`, or what to finish first). Projects whose install the update drops are named in its output (see *What a replace drops*).
 
+## Version skew
+
+When a teammate runs a newer codeo than yours, the lock (its `codeo:` line) or the `## Log` lines they wrote carry its version, and a step that reaches `lock.sh verify` stops with one line:
+
+```
+codeo: #12 was last written by codeo 1.0.14, this is codeo 1.0.13; update this codeo to 1.0.14 or newer (docs/updating.md)
+```
+
+Only two things are read: the lock's `codeo:` line, and the `cost: codeo <version>` of the bullets under `## Log` in each file of `.codeo/<N>/` (or `.codeo/done/<N>/` once `/codeo:close` has archived the dossier), each file on its own and outside code fences. Text elsewhere in a dossier that looks like a stamp does not count. A stamp that is not `X.Y.Z` cannot be compared, so the step stops with `codeo: #<N> has a codeo version stamp this codeo cannot read (<stamp>); update this codeo (docs/updating.md)` instead. `--override` does not lift either. Update this codeo to the version the line names or newer, with the install command above (`--version` and that tag, or none for the latest), restart every open Claude Code session, and run the step again. If that version is newer than the project's `plugin.ref`, move the pin forward too (`plugin.ref` in `.codeo/config.json` and `ref` under `extraKnownMarketplaces.codeo.source` in `.claude/settings.json`, then commit), because `/codeo:doctor`'s `plugin-pin` check fails any difference from `plugin.ref`. Installing the pinned release when it is older than the stamp does not lift the refusal. For a stamp that is not `X.Y.Z`, no codeo can read it, so updating does not lift the refusal: correct the stamp in the lock (`.codeo/active`) or in the `## Log` line the refusal's `<stamp>` came from. A codeo from before the stamp existed cannot print the line, so the first release that prints it is the oldest that can protect a workflow.
+
 ## Updating superpowers
 
 superpowers is left alone by the installer when it is already installed. Update it with:
