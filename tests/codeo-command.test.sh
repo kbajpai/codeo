@@ -2500,7 +2500,8 @@ t_rm_tracker_failure_is_ignored() {
     rm_stubs
     echo 3 >"$cm_dir/track_status"
     cm_run rm 5
-    [[ "$cm_status" -eq 0 && "$cm_out" == "removed codeo-5 "* && -z "$cm_err" ]] || fail "$cm_status out=$cm_out err=$cm_err"
+    [[ "$cm_status" -eq 0 && "$cm_out" == "removed codeo-5 "* ]] || fail "$cm_status out=$cm_out err=$cm_err"
+    [[ "$cm_err" == *"note: the tracking comment was not updated (track mark exited 3); see the track: line above"* ]] || fail "no note: $cm_err"
     cm_setup "$current-2"
     rm_stubs
     rm -f "$cm_home/codeo-track.sh"

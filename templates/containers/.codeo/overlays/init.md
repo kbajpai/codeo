@@ -9,7 +9,7 @@ checkout. Another issue's workflow in its own container is no obstacle; that is 
 Nothing is switched in the home checkout's clone — the branch is cut in a scratch worktree and
 never checked out here — so uncommitted work here is not in the way and is never stashed or discarded.
 
-After the claim push succeeds (and for a resume too), run `bash .devcontainer/codeo-track.sh add <N> branch <branch>` from the project root: it records the branch in the issue's tracking comment, and a second run changes nothing. Relay a `track:` line it prints and carry on whatever its exit status.
+After the claim push succeeds (and for a resume too), run `bash .devcontainer/codeo-track.sh add <N> branch <branch>` from the project root: it records the branch in the issue's tracking comment, and a second run changes nothing. Relay a `track:` line it prints in the closing message as `Tracking: not recorded — <the track: line>; add the row by hand`, then carry on.
 
 Once the claim succeeds, `git worktree remove <scratch>`, then `git branch -D <branch>` (it is on
 origin now, and the home checkout has no use for a local copy that would only go stale).

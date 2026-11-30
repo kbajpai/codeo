@@ -19,8 +19,12 @@ for needle in 'home checkout' 'the host clone named `codeo-home`' 'This skill do
     'https://github.com/kbajpai/codeo/tree/' 'codeo-<N>' 'git worktree remove' 'git branch -D' \
     '/codeo:plan' 'lock: took the lock for #<N>' \
     'codeo issue <N> <branch> --container' 'no clone of the project is needed on the host' 'From a host clone of the project, `bash .devcontainer/codeo-container.sh issue <N> <branch>`' 'codeo shell <N>' 'bash .devcontainer/codeo-container.sh shell <N>' 'codeo issue <N> <branch> --sandbox' 'outside the project clone' 'bash codeo-sandbox.sh issue <N> <branch>' 'command line' 'codeo rm <N>' \
-    'bash .devcontainer/codeo-track.sh add <N> branch <branch>' 'track:' 'changes nothing'; do
+    'bash .devcontainer/codeo-track.sh add <N> branch <branch>' 'track:' 'changes nothing' 'in the closing message as `Tracking: not recorded — <the track: line>; add the row by hand`, then carry on'; do
     [[ "$out" == *"$needle"* ]] || fail "overlay output lacks: $needle"
+done
+for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
+    grep -qF 'in the closing message as `Tracking: not recorded — <the track: line>; add the row by hand`, then carry on' "$f" || fail "$f lacks the tracking relay sentence"
+    ! grep -qF 'whatever its exit status' "$f" || fail "$f still says whatever its exit status"
 done
 [[ "$out" != *'docker volume rm'* ]] || fail "overlay output still names docker volume rm"
 [[ "$out" != *'claude --cloud'* ]] || fail "overlay output mentions claude --cloud"

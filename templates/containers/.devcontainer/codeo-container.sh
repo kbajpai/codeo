@@ -121,10 +121,13 @@ track_present() {
     return 1
 }
 
-# track <args...>: run the tracker, ignoring its status: a failed record never fails a creation.
+# track <args...>: run the tracker; a failed record never fails a creation, but it is reported on stderr.
 track() {
     track_present || return 0
-    CODEO_REPO_URL="$repo_url" "$BASH" "$tracker" "$@" || true
+    local rc=0
+    CODEO_REPO_URL="$repo_url" "$BASH" "$tracker" "$@" || rc=$?
+    [[ "$rc" -eq 0 ]] || echo "note: the tracking comment was not updated (track $1 exited $rc); see the track: line above" >&2
+    return 0
 }
 
 # track_confirm <N> <yes:0|1>: ask the tracker whether to go on; exit 1 when it says stop.

@@ -1409,6 +1409,7 @@ a_failing_tracker_does_not_fail_the_creation() {
     sb_run issue 152 fix/x
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
     [[ "$(sb_calls)" == *"track add 152 sandbox codeo-152"* ]] || fail "calls: $(sb_calls)"
+    [[ "$sb_err" == *"note: the tracking comment was not updated (track add exited 3); see the track: line above"* ]] || fail "no note: $sb_err"
 }
 
 # sb_repo_tracker: a tracker that logs the CODEO_REPO_URL it runs with, one line per call, to $sb_dir/repo.

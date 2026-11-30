@@ -650,6 +650,7 @@ a_tracker_that_fails_does_not_fail_the_creation() {
     cm_run issue 152 feat/x
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$(grep -c '^add' "$cm_dir/track")" == 3 ]] || fail "tracker calls: $(<"$cm_dir/track")"
+    [[ "$(grep -c '^note: the tracking comment was not updated (track add exited 3); see the track: line above$' "$cm_dir/err")" == 3 ]] || fail "stderr: $cm_err"
 }
 
 # cm_repo_tracker: a tracker that logs the CODEO_REPO_URL it runs with, one line per call, to $cm_dir/repo.

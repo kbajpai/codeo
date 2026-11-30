@@ -35,10 +35,13 @@ track_present() {
     return 1
 }
 
-# track <args...>: run the tracker, ignoring its status: a failed record never fails a creation or an end.
+# track <args...>: run the tracker; a failed record never fails a creation or an end, but it is reported on stderr.
 track() {
     track_present || return 0
-    CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$BASH" "$tracker" "$@" || true
+    local rc=0
+    CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$BASH" "$tracker" "$@" || rc=$?
+    [[ "$rc" -eq 0 ]] || echo "note: the tracking comment was not updated (track $1 exited $rc); see the track: line above" >&2
+    return 0
 }
 
 # track_confirm <N> <yes:0|1>: ask the tracker whether to go on (naming a local container codeo-N when docker
