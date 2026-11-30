@@ -199,3 +199,4 @@ _Pending — written at the hand-off._
 - 2026-11-30 — Q1-Q7 answered, plan drafted for review · cost: 6m · fable-5-2 83k in + 827k cached / 12k out · sonnet-5-5 117k in + 823k cached / 19k out
 - 2026-11-30 — plan approved and written; footprint committed; overlap with #243 raised as Q8 · cost: 8m · fable-5-2 83k in + 827k cached / 12k out · sonnet-5-5 123k in + 2M cached / 24k out
 - 2026-11-30 — Q8 answered; footprint recommitted; skill:doctor lease refused (held by #243), wait recorded · cost: 9m · fable-5-2 83k in + 827k cached / 12k out · sonnet-5-5 127k in + 2.4M cached / 26k out
+- 2026-11-30 — re-invoked: skill:doctor still leased to #243, still waiting · cost: 0m · fable-5-2 144k in + 195k cached / 956 out
