@@ -19,6 +19,9 @@ mkdir -p "$stub_bin"
 # $state/body_<id>, $state/calls (log), $state/fail (any call fails), $state/failread (GETs fail),
 # $state/failrelist (after a POST, listing fails), $state/norecognise (after a POST, listing matches nothing),
 # $state/race_body (when present, a POST also makes an older valid comment 50 with that body appear).
+# $state/race (a table row): before the stub serves a comment body for the second time it inserts that
+# row into the table and deletes the file; $state/raceall does so (a fresh row) before EVERY read from the
+# second on. $state/reads_<id> counts the body reads.
 # The stub does no jq: it applies the author-association and starts-with-marker conditions itself,
 # and fails a list call whose --jq program text lacks author_association or startswith.
 cat > "$stub_bin/gh" <<'STUB'
@@ -59,7 +62,18 @@ case $method in
                 done < "$GH_STATE/list_$n"
                 exit 0 ;;
             repos/acme/widgets/issues/comments/*)
-                cat "$GH_STATE/body_${path##*/}" 2>/dev/null || exit 1; exit 0 ;;
+                cid=${path##*/}
+                [[ -f $GH_STATE/body_$cid ]] || exit 1
+                reads=$(cat "$GH_STATE/reads_$cid" 2>/dev/null || echo 0); reads=$((reads + 1)); echo "$reads" > "$GH_STATE/reads_$cid"
+                newrow=
+                if [[ $reads -ge 2 && -f $GH_STATE/raceall ]]; then newrow="| image | \`raced$reads\` | box2 | active | 2026-11-01T00:00:00Z | |"
+                elif [[ $reads -eq 2 && -f $GH_STATE/race ]]; then newrow=$(cat "$GH_STATE/race"); rm -f "$GH_STATE/race"; fi
+                if [[ -n $newrow ]]; then
+                    awk -v row="$newrow" 'NR==FNR { if ($0 ~ /^\|/) last=NR; next } { print; if (FNR==last) print row }' \
+                        "$GH_STATE/body_$cid" "$GH_STATE/body_$cid" > "$GH_STATE/body_$cid.new"
+                    mv "$GH_STATE/body_$cid.new" "$GH_STATE/body_$cid"
+                fi
+                cat "$GH_STATE/body_$cid"; exit 0 ;;
         esac
         case $path in repos/*/issues/*/comments) exit 0 ;; esac
         exit 1 ;;
@@ -354,6 +368,51 @@ reset; touch "$state/norecognise"
 run add 152 container codeo-152
 assert_eq rc 3 "$rc"; assert_eq prefix "track:" "${out%% *}"; assert_eq lines 1 "$(nlines "$out")"
 assert_has msg "not recognised" "$out"
+
+# --- round 3: simultaneous edits both survive ---
+case_desc=simultaneous_adds
+reset; fixture 77 '| image | `x` | box1 | active | 2026-11-01T00:00:00Z | |'
+echo '| container | `b` | box2 | active | 2026-11-01T00:00:00Z | |' > "$state/race"
+run add 152 container a
+assert_eq rc 0 "$rc"; assert_eq out "" "$out"
+b=$(body 77)
+assert_has x '| image | `x` | box1 | active | 2026-11-01T00:00:00Z | |' "$b"
+assert_has b '| container | `b` | box2 | active | 2026-11-01T00:00:00Z | |' "$b"
+assert_has a '| container | `a` | box1 | active | 2026-11-22T10:00:00Z | |' "$b"
+assert_has footer "footer kept" "$b"
+assert_eq one-patch 1 "$(grep -c '^PATCH' "$state/calls")"
+
+case_desc=simultaneous_mark_and_add
+reset; fixture 77 '| container | `c1` | box1 | active | 2026-11-01T00:00:00Z | |'
+echo '| volume | `v9` | box2 | active | 2026-11-01T00:00:00Z | |' > "$state/race"
+export CODEO_TRACK_NOW=2026-11-22T11:00:00Z
+run mark 152 container c1 removed
+export CODEO_TRACK_NOW=2026-11-22T10:00:00Z
+assert_eq rc 0 "$rc"
+b=$(body 77)
+assert_has marked '| container | `c1` | box1 | removed | 2026-11-01T00:00:00Z | 2026-11-22T11:00:00Z |' "$b"
+assert_has other '| volume | `v9` | box2 | active | 2026-11-01T00:00:00Z | |' "$b"
+reset; fixture 77 '| container | `c1` | box1 | active | 2026-11-01T00:00:00Z | |'
+echo '| container | `c1` | box1 | removed | 2026-11-01T00:00:00Z | 2026-11-22T09:00:00Z |' > "$state/race"
+run add 152 container c2
+assert_eq rc-add 0 "$rc"
+assert_has theirs '| container | `c1` | box1 | removed |' "$(body 77)"
+assert_has mine '| container | `c2` | box1 | active |' "$(body 77)"
+
+case_desc=race_exhausted
+reset; fixture 77 '| image | `x` | box1 | active | 2026-11-01T00:00:00Z | |'
+touch "$state/raceall"
+run add 152 container a
+assert_eq rc 3 "$rc"; assert_eq lines 1 "$(nlines "$out")"; assert_eq prefix "track:" "${out%% *}"
+assert_has msg "tracking comment 77 on #152 kept changing; not recorded; add this row by hand:" "$out"
+assert_not patch PATCH "$(calls)"
+assert_has theirs '`raced' "$(body 77)"
+assert_not mine '`a`' "$(body 77)"
+assert_eq ten-reads 10 "$(cat "$state/reads_77")"
+reset; fixture 77 '| container | `c1` | box1 | active | 2026-11-01T00:00:00Z | |'; touch "$state/raceall"
+run mark 152 container c1 removed
+assert_eq mark-rc 3 "$rc"; assert_has mark-msg "kept changing; not recorded; set container" "$out"
+assert_not mark-patch PATCH "$(calls)"
 
 if ((failures)); then echo "$failures failure(s)"; exit 1; fi
 echo "all cases passed"

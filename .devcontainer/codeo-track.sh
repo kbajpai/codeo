@@ -200,9 +200,12 @@ build_table_text() { local r; for r in ${rows[@]+"${rows[@]}"}; do fmt_row "$r";
 # fail_record <message>: one track: line, exit 3
 fail_record() { printf 'track: %s\n' "$1"; exit 3; }
 
-# load <N> <manual-hint>: sets slug, cid, rows, head_text, tail_text; exits 3 on trouble.
+# load <N> <manual-hint>: sets slug, cid, rows, head_text, tail_text and loaded_body (the body it read,
+# empty when there is no comment yet); exits 3 on trouble.
+loaded_body=
 load() {
     local n=$1 hint=$2 body
+    loaded_body=
     slug=$(repo_slug) || fail_record "cannot read owner/repo from CODEO_REPO_URL; $hint"
     find_comment "$n" || fail_record "could not read the comments of #$n; $hint"
     if [[ -z $cid ]]; then
@@ -212,6 +215,7 @@ load() {
         return 0
     fi
     body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
+    loaded_body=$body
     parse_body "$body"
     case $? in
         0) ;;
@@ -220,7 +224,9 @@ load() {
     esac
 }
 
-# save <N> <manual-hint>: POST (no comment yet) or PATCH the rebuilt body. After a POST the comments are
+# save <N> <manual-hint>: POST (no comment yet) or PATCH the rebuilt body. Just before a PATCH the comment
+# is read again: when it is no longer the body load read, nothing is written and save returns 10 (the
+# caller starts again from the fresh body). After a POST the comments are
 # listed again: when an older tracking comment now exists (two first creations raced), our rows are merged
 # into it and the comment just created is deleted, so the issue keeps one.
 save() {
@@ -249,10 +255,14 @@ save() {
         gh api -X DELETE "repos/$slug/issues/comments/$newid" >/dev/null 2>&1 \
             || fail_record "could not delete the duplicate tracking comment $newid on #$n; $hint"
     else
+        body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
+        [[ $body == "$loaded_body" ]] || return 10
         gh api -X PATCH "repos/$slug/issues/comments/$cid" -F "body=@$f" >/dev/null 2>&1 \
             || fail_record "could not update tracking comment $cid on #$n; $hint"
     fi
 }
+
+max_attempts=5
 
 valid_kind() { case $1 in branch|container|image|volume|sandbox) return 0 ;; *) return 1 ;; esac; }
 valid_text() { case $1 in ''|*'|'*|*'`'*|*$'\n'*) return 1 ;; esac; return 0; }
@@ -267,13 +277,21 @@ cmd_add() {
     row="| $kind | \`$name\` | $host | active | $created | |"
     [[ -n $host ]] || row="| $kind | \`$name\` | | active | $created | |"
     hint="add this row by hand: $row"
-    load "$n" "$hint"
-    for r in ${rows[@]+"${rows[@]}"}; do
-        IFS='|' read -r k nm h s c rm <<< "$r"
-        if [[ $k == "$kind" && $nm == "$name" && $h == "$host" && $s == active ]]; then return 0; fi
+    local attempt=0 rc dup
+    while [[ $attempt -lt $max_attempts ]]; do
+        attempt=$((attempt + 1))
+        load "$n" "$hint"
+        dup=0
+        for r in ${rows[@]+"${rows[@]}"}; do
+            IFS='|' read -r k nm h s c rm <<< "$r"
+            if [[ $k == "$kind" && $nm == "$name" && $h == "$host" && $s == active ]]; then dup=1; fi
+        done
+        [[ $dup -eq 0 ]] || return 0
+        rows+=("$kind|$name|$host|active|$created|")
+        save "$n" "$hint"; rc=$?
+        [[ $rc -eq 10 ]] || return $rc
     done
-    rows+=("$kind|$name|$host|active|$created|")
-    save "$n" "$hint"
+    fail_record "tracking comment $cid on #$n kept changing; not recorded; $hint"
 }
 
 cmd_mark() {
@@ -288,19 +306,26 @@ cmd_mark() {
     host=$(this_host)
     removed=$(now)
     hint="set $kind \`$name\` to $status ($removed) in the tracking comment by hand"
-    load "$n" "$hint"
+    local attempt=0 rc
     note="track: no active $kind $name row on $host in #$n's tracking comment; nothing changed"
-    [[ -n $cid ]] || { printf '%s\n' "$note"; return 0; }
-    for r in ${rows[@]+"${rows[@]}"}; do
-        IFS='|' read -r k nm h s c rm <<< "$r"
-        if [[ $k == "$kind" && $nm == "$name" && $s == active ]] && { [[ $kind == branch ]] || [[ $h == "$host" ]]; }; then
-            rows[$i]="$k|$nm|$h|$status|$c|$removed"
-            changed=1
-        fi
-        i=$((i + 1))
+    while [[ $attempt -lt $max_attempts ]]; do
+        attempt=$((attempt + 1))
+        changed=0; i=0
+        load "$n" "$hint"
+        [[ -n $cid ]] || { printf '%s\n' "$note"; return 0; }
+        for r in ${rows[@]+"${rows[@]}"}; do
+            IFS='|' read -r k nm h s c rm <<< "$r"
+            if [[ $k == "$kind" && $nm == "$name" && $s == active ]] && { [[ $kind == branch ]] || [[ $h == "$host" ]]; }; then
+                rows[$i]="$k|$nm|$h|$status|$c|$removed"
+                changed=1
+            fi
+            i=$((i + 1))
+        done
+        [[ $changed -eq 1 ]] || { printf '%s\n' "$note"; return 0; }
+        save "$n" "$hint"; rc=$?
+        [[ $rc -eq 10 ]] || return $rc
     done
-    [[ $changed -eq 1 ]] || { printf '%s\n' "$note"; return 0; }
-    save "$n" "$hint"
+    fail_record "tracking comment $cid on #$n kept changing; not recorded; $hint"
 }
 
 cmd_confirm() {
