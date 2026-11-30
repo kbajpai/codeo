@@ -354,8 +354,12 @@ if "${push[@]}" 2>"$errfile"; then
     exit 0
 fi
 
-# Only git's own wording tells a refusal because the ref exists from a push that never got there.
-if ! grep -Eq '\[rejected\]|stale info|fetch first' "$errfile"; then
+# Only git's own wording tells a refusal because the ref exists from a push that never got there:
+# the client-side lease check ("[rejected]", "stale info", "fetch first"), or a race lost at the
+# SERVER, where both pushes saw empty refs and the loser's transaction fails ("atomic transaction
+# failed", "atomic push failed", "reference already exists"). A bare "[remote rejected]" is NOT
+# matched: a permission or hook failure ("pre-receive hook declined") stays exit 1 with git's stderr.
+if ! grep -Eq '\[rejected\]|stale info|fetch first|atomic (push|transaction) fail|reference already exists' "$errfile"; then
     cat "$errfile" >&2
     exit 1
 fi

@@ -767,21 +767,76 @@ run_claim 9 feat/9 "$k3_wt" bob
 assert_eq "exit" 2 "$status"
 assert_eq "branch absent" "" "$(git -C "$ko3" branch --list feat/9)"
 assert_eq "claim ref unchanged" "$(git -C "$ko3" rev-parse HEAD)" "$(git -C "$ko3" rev-parse refs/heads/codeo-claim/9)"
+assert_contains "unparsable claim says so" "message does not parse" "$err"
 
 case_desc="concurrent_one_wins"
 for round in 1 2 3 4 5; do
     co=$(fresh_origin); ca=$(clone_of "$co"); cb=$(clone_of "$co")
     ca_wt=$(worktree_for "$ca" feat/c-a 11 "Engineer A" a@example.com)
     cb_wt=$(worktree_for "$cb" feat/c-b 11 "Engineer B" b@example.com)
-    (cd "$project" && rc=0 && { bash "$claim" 11 feat/c-a "$ca_wt" a >/dev/null 2>&1 || rc=$?; } && echo "$rc" > "$scratch_root/rc.a") &
-    (cd "$project" && rc=0 && { bash "$claim" 11 feat/c-b "$cb_wt" b >/dev/null 2>&1 || rc=$?; } && echo "$rc" > "$scratch_root/rc.b") &
+    (cd "$project" && rc=0 && { bash "$claim" 11 feat/c-a "$ca_wt" a >/dev/null 2>"$scratch_root/err.a" || rc=$?; } && echo "$rc" > "$scratch_root/rc.a") &
+    (cd "$project" && rc=0 && { bash "$claim" 11 feat/c-b "$cb_wt" b >/dev/null 2>"$scratch_root/err.b" || rc=$?; } && echo "$rc" > "$scratch_root/rc.b") &
     wait
     zeros=0
-    for r in a b; do [[ $(cat "$scratch_root/rc.$r") == 0 ]] && zeros=$((zeros + 1)); done
+    for r in a b; do
+        if [[ $(cat "$scratch_root/rc.$r") == 0 ]]; then
+            zeros=$((zeros + 1)); winner=$r
+        else
+            loser=$r
+        fi
+    done
     assert_eq "round $round: exactly one exit 0" 1 "$zeros"
+    assert_eq "round $round: the loser is exit 2" 2 "$(cat "$scratch_root/rc.$loser")"
+    assert_contains "round $round: the loser names the winner" "already claimed by $winner on feat/c-$winner," "$(cat "$scratch_root/err.$loser")"
     heads=$(git -C "$co" for-each-ref --format='%(refname)' 'refs/heads/feat/c-*' | wc -l)
     assert_eq "round $round: exactly one branch on origin" 1 "$heads"
 done
+
+case_desc="server_race_names_the_winner"
+# A pre-receive hook plants the competing claim ref after the loser's client saw empty refs,
+# so the push fails at the server (atomic transaction failed / reference already exists).
+ro=$(fresh_origin); rl=$(clone_of "$ro")
+race_tree=$(git -C "$ro" hash-object -w -t tree /dev/null)
+race_sha=$(GIT_AUTHOR_NAME=codeo-claim GIT_AUTHOR_EMAIL=codeo-claim@invalid GIT_COMMITTER_NAME=codeo-claim GIT_COMMITTER_EMAIL=codeo-claim@invalid \
+    git -C "$ro" commit-tree "$race_tree" -m $'codeo-claim #13\n\nIssue: 13\nBranch: feat/13-win\nClaimant: winner')
+cat > "$ro/.git/hooks/pre-receive" <<HOOK
+#!/bin/sh
+env -u GIT_QUARANTINE_PATH git update-ref refs/heads/codeo-claim/13 $race_sha
+exit 0
+HOOK
+chmod +x "$ro/.git/hooks/pre-receive"
+rl_wt=$(worktree_for "$rl" feat/13-lose 13 "Engineer L" l@example.com)
+run_claim 13 feat/13-lose "$rl_wt" loser
+assert_eq "exit" 2 "$status"
+assert_contains "names the winner" "claim: #13 is already claimed by winner on feat/13-win, since $(git -C "$ro" log -1 --format=%cs "$race_sha"); resume it there" "$err"
+assert_eq "one stderr line" 1 "$(wc -l <<<"$err")"
+assert_eq "loser's branch absent" "" "$(git -C "$ro" branch --list feat/13-lose)"
+assert_eq "one claim ref" 1 "$(git -C "$ro" for-each-ref 'refs/heads/codeo-claim/*' | wc -l)"
+assert_eq "it is the winner's" "$race_sha" "$(git -C "$ro" rev-parse refs/heads/codeo-claim/13)"
+
+case_desc="a hook that declines the push is exit 1 with git's message, not a refusal"
+ho=$(fresh_origin); hl=$(clone_of "$ho")
+printf '#!/bin/sh\necho "pre-receive hook declined" >&2\nexit 1\n' > "$ho/.git/hooks/pre-receive"
+chmod +x "$ho/.git/hooks/pre-receive"
+hl_wt=$(worktree_for "$hl" feat/14 14 "Engineer H" h@example.com)
+run_claim 14 feat/14 "$hl_wt" hank
+assert_eq "exit" 1 "$status"
+assert_contains "git's message" "pre-receive hook declined" "$err"
+assert_not_contains "not a claim refusal" "already claimed" "$err"
+assert_eq "branch absent" "" "$(git -C "$ho" branch --list feat/14)"
+assert_eq "no claim ref" 0 "$(git -C "$ho" for-each-ref 'refs/heads/codeo-claim/*' | wc -l)"
+
+case_desc="a legacy branch with no claim ref keeps the old refusal"
+lo=$(fresh_origin); ll=$(clone_of "$lo")
+ll_wt=$(worktree_for "$ll" feat/15 15 "Engineer P" p@example.com)
+git -C "$ll_wt" push -q origin feat/15
+ll2=$(clone_of "$lo"); ll2_wt=$(worktree_for "$ll2" feat/15 15 "Engineer Q" q@example.com)
+run_claim 15 feat/15 "$ll2_wt" quinn
+assert_eq "exit" 2 "$status"
+assert_contains "old line" "claim: feat/15 already exists on origin — pushed by Engineer P <p@example.com>" "$err"
+assert_contains "carries" "it carries #15's init.md" "$err"
+assert_not_contains "not a claim refusal" "already claimed" "$err"
+assert_eq "no claim ref written" 0 "$(git -C "$lo" for-each-ref 'refs/heads/codeo-claim/*' | wc -l)"
 
 case_desc="rerun_identical_is_zero"
 run_claim 7 feat/7-old "$k_wt" alice
