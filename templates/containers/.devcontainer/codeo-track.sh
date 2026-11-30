@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
-# macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH), `hostname`,
+# macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
 # `date` and coreutils. Never needs jq.
 #
 #   codeo-track.sh add <N> <kind> <name>
@@ -56,7 +56,8 @@ SYNOPSIS
   codeo-track.sh confirm <N> [--yes] [--local <text>]
 
 DESCRIPTION
-  Keep one comment on GitHub issue <N>, found by its hidden marker and created on first use, that
+  Keep one comment on GitHub issue <N>, found by its hidden marker at the start of a comment by the
+  repository's owner, a member or a collaborator, and created on first use, that
   lists the issue's branches, containers, images, volumes and sandboxes and when each was removed.
   It needs only gh, hostname, date and coreutils.
 
@@ -141,12 +142,14 @@ new_tmp() { tmp_file=$(mktemp "${TMPDIR:-/tmp}/codeo-track.XXXXXX") || return 1;
 
 trim() { local v=$1; v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}; printf '%s' "$v"; }
 
-# `find_comment <N>` sets cid (empty when none); returns 1 when gh cannot answer.
+# `find_comment <N>` sets cid (empty when none): the oldest comment whose body starts with the marker
+# and whose author is the repository's own (OWNER, MEMBER or COLLABORATOR), so a stranger quoting the
+# marker is never edited. Returns 1 when gh cannot answer. The selection is gh's built-in --jq.
 find_comment() {
     local ids
     command -v gh >/dev/null 2>&1 || return 1
     ids=$(gh api --paginate "repos/$slug/issues/$1/comments" \
-        --jq ".[] | select(.body | contains(\"$marker\")) | .id" 2>/dev/null) || return 1
+        --jq ".[] | select((.body | startswith(\"$marker\")) and (.author_association == \"OWNER\" or .author_association == \"MEMBER\" or .author_association == \"COLLABORATOR\")) | .id" 2>/dev/null) || return 1
     cid=${ids%%$'\n'*}
 }
 
@@ -217,15 +220,33 @@ load() {
     esac
 }
 
-# save <N> <manual-hint>: POST (no comment yet) or PATCH the rebuilt body.
+# save <N> <manual-hint>: POST (no comment yet) or PATCH the rebuilt body. After a POST the comments are
+# listed again: when an older tracking comment now exists (two first creations raced), our rows are merged
+# into it and the comment just created is deleted, so the issue keeps one.
 save() {
-    local n=$1 hint=$2 f
+    local n=$1 hint=$2 f newid r have x body mine=()
     new_tmp || fail_record "could not write a temporary file; $hint"
     f=$tmp_file
     { printf '%s' "$head_text"; build_table_text; printf '%s' "$tail_text"; } > "$f"
     if [[ -z $cid ]]; then
-        gh api -X POST "repos/$slug/issues/$n/comments" -F "body=@$f" >/dev/null 2>&1 \
+        newid=$(gh api -X POST "repos/$slug/issues/$n/comments" -F "body=@$f" --jq .id 2>/dev/null) \
             || fail_record "could not create the tracking comment on #$n; $hint"
+        newid=${newid%%$'\n'*}
+        find_comment "$n" || return 0
+        [[ -n $cid && $cid != "$newid" && -n $newid ]] || return 0
+        mine=(${rows[@]+"${rows[@]}"})
+        body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
+        parse_body "$body" || fail_record "tracking comment $cid on #$n has no recognisable table and was left untouched; $hint"
+        for r in ${mine[@]+"${mine[@]}"}; do
+            have=0
+            for x in ${rows[@]+"${rows[@]}"}; do [[ $x == "$r" ]] && have=1; done
+            [[ $have -eq 1 ]] || rows+=("$r")
+        done
+        { printf '%s' "$head_text"; build_table_text; printf '%s' "$tail_text"; } > "$f"
+        gh api -X PATCH "repos/$slug/issues/comments/$cid" -F "body=@$f" >/dev/null 2>&1 \
+            || fail_record "could not update tracking comment $cid on #$n; $hint"
+        gh api -X DELETE "repos/$slug/issues/comments/$newid" >/dev/null 2>&1 \
+            || fail_record "could not delete the duplicate tracking comment $newid on #$n; $hint"
     else
         gh api -X PATCH "repos/$slug/issues/comments/$cid" -F "body=@$f" >/dev/null 2>&1 \
             || fail_record "could not update tracking comment $cid on #$n; $hint"

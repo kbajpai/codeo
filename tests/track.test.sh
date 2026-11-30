@@ -15,18 +15,23 @@ stub_bin=$work/bin
 state=$work/state
 mkdir -p "$stub_bin"
 
-# State layout: $state/list_<N> (comment ids carrying the marker, as the --jq would print them),
-# $state/body_<id>, $state/calls (log), $state/fail (any call fails), $state/failread (GETs fail).
+# State layout: $state/list_<N> (one row per comment of the issue, in API order: "<id> <association>"),
+# $state/body_<id>, $state/calls (log), $state/fail (any call fails), $state/failread (GETs fail),
+# $state/race_body (when present, a POST also makes an older valid comment 50 with that body appear).
+# The stub does no jq: it applies the author-association and starts-with-marker conditions itself,
+# and fails a list call whose --jq program text lacks author_association or startswith.
 cat > "$stub_bin/gh" <<'STUB'
 #!/usr/bin/env bash
 [[ ${1:-} == api ]] || { echo "gh-stub: only api" >&2; exit 1; }
 shift
-method= path= bodyfile=
+method= path= bodyfile= jq=
+marker='<!-- codeo:tracking -->'
 while [[ $# -gt 0 ]]; do
     case $1 in
         -X) method=$2; shift 2 ;;
         -F) case $2 in body=@*) bodyfile=${2#body=@} ;; esac; shift 2 ;;
-        --jq|--paginate) [[ $1 == --jq ]] && shift; shift ;;
+        --jq) jq=$2; shift 2 ;;
+        --paginate) shift ;;
         -*) shift ;;
         *) path=$1; shift ;;
     esac
@@ -40,7 +45,16 @@ case $method in
         case $path in
             repos/acme/widgets/issues/*/comments)
                 n=${path#repos/acme/widgets/issues/}; n=${n%/comments}
-                [[ -f $GH_STATE/list_$n ]] && cat "$GH_STATE/list_$n"; exit 0 ;;
+                if [[ $jq != *author_association* || $jq != *startswith* ]]; then
+                    echo "gh-stub: --jq lacks author_association/startswith" >&2; echo bad > "$GH_STATE/jqbad"; exit 1
+                fi
+                [[ -f $GH_STATE/list_$n ]] || exit 0
+                while read -r id assoc; do
+                    case $assoc in OWNER|MEMBER|COLLABORATOR) ;; *) continue ;; esac
+                    first=$(head -n1 "$GH_STATE/body_$id" 2>/dev/null)
+                    [[ $first == "$marker"* ]] && echo "$id"
+                done < "$GH_STATE/list_$n"
+                exit 0 ;;
             repos/acme/widgets/issues/comments/*)
                 cat "$GH_STATE/body_${path##*/}" 2>/dev/null || exit 1; exit 0 ;;
         esac
@@ -48,9 +62,17 @@ case $method in
         exit 1 ;;
     POST)
         n=${path#repos/acme/widgets/issues/}; n=${n%/comments}
-        echo 99 > "$GH_STATE/list_$n"; cp "$bodyfile" "$GH_STATE/body_99"; cp "$bodyfile" "$GH_STATE/posted"; exit 0 ;;
+        if [[ -f $GH_STATE/race_body ]]; then
+            echo "50 OWNER" >> "$GH_STATE/list_$n"; cp "$GH_STATE/race_body" "$GH_STATE/body_50"
+        fi
+        echo "99 OWNER" >> "$GH_STATE/list_$n"; cp "$bodyfile" "$GH_STATE/body_99"; cp "$bodyfile" "$GH_STATE/posted"
+        echo 99; exit 0 ;;
     PATCH)
         cp "$bodyfile" "$GH_STATE/body_${path##*/}"; exit 0 ;;
+    DELETE)
+        id=${path##*/}; n=152
+        grep -v "^$id " "$GH_STATE/list_$n" > "$GH_STATE/list_$n.new"; mv "$GH_STATE/list_$n.new" "$GH_STATE/list_$n"
+        rm -f "$GH_STATE/body_$id"; exit 0 ;;
 esac
 exit 1
 STUB
@@ -76,7 +98,7 @@ run_in() { local input=$1; shift; out=$(printf '%s' "$input" | PATH="$stub_bin:$
 hdr='| Kind | Name | Host | Status | Created (UTC) | Removed (UTC) |'
 fixture() { # fixture <id> <rows...>: a tracking comment 77-style with a hand-written line
     local id=$1; shift
-    echo "$id" > "$state/list_152"
+    echo "$id OWNER" > "$state/list_152"
     { printf '<!-- codeo:tracking -->\nMy own note above the table.\n\n%s\n|---|---|---|---|---|---|\n' "$hdr"
       for r in "$@"; do printf '%s\n' "$r"; done
       printf '\nfooter kept\n'; } > "$state/body_$id"
@@ -87,7 +109,8 @@ reset
 run add 152 container codeo-152
 assert_eq rc 0 "$rc"; assert_eq out "" "$out"
 assert_eq calls "GET repos/acme/widgets/issues/152/comments
-POST repos/acme/widgets/issues/152/comments" "$(calls)"
+POST repos/acme/widgets/issues/152/comments
+GET repos/acme/widgets/issues/152/comments" "$(calls)"
 posted=$(cat "$state/posted")
 assert_eq first-line '<!-- codeo:tracking -->' "$(head -n1 "$state/posted")"
 assert_has header "$hdr" "$posted"
@@ -162,7 +185,7 @@ assert_eq failmark-rc 3 "$rc"; assert_eq failmark-prefix "track:" "${out%% *}"
 
 case_desc=malformed_table
 reset
-echo 77 > "$state/list_152"; printf '<!-- codeo:tracking -->\nno table here\n' > "$state/body_77"
+echo "77 OWNER" > "$state/list_152"; printf '<!-- codeo:tracking -->\nno table here\n' > "$state/body_77"
 run add 152 container codeo-152
 assert_eq rc 3 "$rc"; assert_has names "77" "$out"; assert_has untouched "untouched" "$out"
 assert_not patch PATCH "$(calls)"
@@ -272,6 +295,50 @@ run add 152 container codeo-152; assert_eq failed_save_rc 3 "$rc"
 if [[ $saved_tmpdir == unset ]]; then unset TMPDIR; else export TMPDIR=$saved_tmpdir; fi
 assert_eq "TMPDIR restored" "${saved_tmpdir-unset}" "${TMPDIR-unset}"
 assert_eq "files left in TMPDIR" "0" "$(find "$tdir" -name 'codeo-track.*' | wc -l | tr -d ' ')"
+
+case_desc=foreign_marker_ignored
+reset
+echo "31 CONTRIBUTOR" > "$state/list_152"; printf '<!-- codeo:tracking -->\nquoted by a stranger\n' > "$state/body_31"
+run add 152 container codeo-152
+assert_eq rc 0 "$rc"
+assert_has post "POST repos/acme/widgets/issues/152/comments" "$(calls)"
+assert_not patch "PATCH" "$(calls)"
+assert_eq foreign-untouched $'<!-- codeo:tracking -->\nquoted by a stranger' "$(body 31)"
+assert_has row 'codeo-152' "$(body 99)"
+[[ ! -f $state/jqbad ]] || fail "jq program lacked author_association/startswith"
+
+case_desc=marker_not_at_start_ignored
+reset
+echo "32 OWNER" > "$state/list_152"; printf 'see below\n<!-- codeo:tracking -->\n' > "$state/body_32"
+run add 152 container codeo-152
+assert_eq rc 0 "$rc"
+assert_has post "POST repos/acme/widgets/issues/152/comments" "$(calls)"
+assert_not patch "PATCH" "$(calls)"
+assert_not untouched "codeo-152" "$(body 32)"
+
+case_desc=oldest_wins
+reset; fixture 70 '| image | `b` | box1 | active | 2026-11-02T00:00:00Z | |'
+fixture 60 '| image | `a` | box1 | active | 2026-11-01T00:00:00Z | |'
+printf '60 OWNER\n70 OWNER\n' > "$state/list_152"
+run add 152 container codeo-152
+assert_eq rc 0 "$rc"
+assert_has patch "PATCH repos/acme/widgets/issues/comments/60" "$(calls)"
+assert_not patch70 "PATCH repos/acme/widgets/issues/comments/70" "$(calls)"
+assert_has new 'codeo-152' "$(body 60)"
+
+case_desc=create_race_merges
+reset
+{ printf '<!-- codeo:tracking -->\nraced\n\n%s\n|---|---|---|---|---|---|\n' "$hdr"
+  printf '| image | `theirs` | box2 | active | 2026-11-01T00:00:00Z | |\n\nfooter kept\n'; } > "$state/race_body"
+run add 152 container codeo-152
+assert_eq rc 0 "$rc"
+assert_has delete "DELETE repos/acme/widgets/issues/comments/99" "$(calls)"
+assert_has patch "PATCH repos/acme/widgets/issues/comments/50" "$(calls)"
+b=$(body 50)
+assert_has theirs '| image | `theirs` | box2 | active | 2026-11-01T00:00:00Z | |' "$b"
+assert_has ours '| container | `codeo-152` | box1 | active | 2026-11-22T10:00:00Z | |' "$b"
+assert_eq newer-gone "" "$(body 99)"
+assert_eq list "50 OWNER" "$(cat "$state/list_152")"
 
 if ((failures)); then echo "$failures failure(s)"; exit 1; fi
 echo "all cases passed"
