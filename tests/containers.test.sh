@@ -384,9 +384,12 @@ codeos_dockerfile_equals_the_template_outside_the_toolchain_section() {
 }
 
 codeos_toolchain_installs_python3_and_the_template_names_no_python() {
-    grep -qw python3 <(sed -n '/^# ---- Project toolchain/,/^# ---- End project toolchain/p' "$plugin_root/.devcontainer/Dockerfile") ||
+    local t="$plugin_root/templates/containers"
+    grep -qw python3 <(sed -n '/^# ---- Project toolchain/,/^# ---- End project toolchain/p' "$plugin_root/.devcontainer/Dockerfile" | grep -v '^[[:space:]]*#') ||
         fail "codeo's toolchain section does not install python3"
-    if grep -rqi python "$plugin_root/templates/containers/.devcontainer/Dockerfile" "$plugin_root/templates/containers/.sbx"; then
+    [ -f "$t/.devcontainer/Dockerfile" ] || fail "the template Dockerfile moved: $t/.devcontainer/Dockerfile"
+    [ -d "$t/.sbx" ] || fail "the template .sbx directory moved: $t/.sbx"
+    if grep -rqi python "$t/.devcontainer/Dockerfile" "$t/.sbx"; then
         fail "the shipped template names Python"
     fi
 }
