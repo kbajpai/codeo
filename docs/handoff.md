@@ -39,7 +39,7 @@ issue:   12
 branch:  feat/12-order-export
 started: 2026-03-04
 host:    local
-codeo:   1.0.14
+codeo: 1.0.14
 user:    alice
 ```
 
