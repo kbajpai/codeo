@@ -22,6 +22,8 @@ grep -qF '`issue`, `pull-request`, `branch`, `dossier`, `lease` or `name`' "$ski
 grep -qF '`leftover`' "$skill" || check_fail "step 1 does not name the leftover lines"
 grep -qF 'a second line, `leftover`' "$skill" || check_fail "step 1 does not say a proven issue can print two lines"
 grep -qF 'a second line, `leftover`' "$repo/scripts/cleanup.sh" || check_fail "the script header does not say a proven issue can print two lines"
+grep -qF 'git push origin --delete codeo-claim/<N> codeo-live/<N>/<machine>' "$skill" || check_fail "step 1 does not show the claim branch in the leftover command"
+grep -qF 'a validly named `codeo-live/<N>/*` branch or the issue'"'"'s `codeo-claim/<N>` branch' "$skill" || check_fail "step 4 does not cover a claim branch"
 grep -qF 'git push origin --delete' "$skill" || check_fail "step 1 does not show the leftover command as printed"
 grep -qF 'only when `name` is the proof that failed' "$skill" || check_fail "rule cleanup-02 does not say a name failure still gets the leftover line"
 grep -qF 'or an issue whose only failed proof is `name`' "$skill" || check_fail "step 1 does not say which issues get a leftover line"

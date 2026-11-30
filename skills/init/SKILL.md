@@ -277,8 +277,7 @@ is the container the message names.
       stash or the abandon: each `after the stash of` or `after the abandon of` line answers one
       such heading, so it cannot be resumed again until `close` writes another.
    5. Re-read the assignees with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue view <N>`
-      immediately before the push (not step 3's reading) and stop, naming the person, on any login
-      other than the one `user whoami` printed. Then
+      immediately before the push (not step 3's reading) and compare it with step 3's reading: stop, naming the person, only on a login that was not in step 3's reading (someone took the issue in the meantime); a login step 3 already saw is covered by step 3's own stop-or-override decision, a recorded takeover included. A failed `issue view` stops the skill: the re-read is never skipped because it could not run. Then
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --resume <N> <branch> <scratch> "$seen" <login>` — a
       push that origin accepts only while the branch tip is still `$seen`, and that writes the
       claim ref when it is missing.
@@ -347,8 +346,7 @@ is the container the message names.
    name (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability` has the convention), with the subject
    `docs(codeo): init dossier for #<N>`; the `.gitignore` especially, because untracked it does
    not reach the next clone and the lock stops being ignored there. Then re-read the assignees with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue view <N>`
-   immediately before the push (not step 3's reading) and stop, naming the person, on any login
-   other than the one `user whoami` printed. Claim it with the push:
+   immediately before the push (not step 3's reading) and compare it with step 3's reading: stop, naming the person, only on a login that was not in step 3's reading (someone took the issue in the meantime); a login step 3 already saw is covered by step 3's own stop-or-override decision, a recorded takeover included. A failed `issue view` stops the skill: the re-read is never skipped because it could not run. Claim it with the push:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" <N> <branch> <scratch> <login>`, which prints
    `claim: #<N> claimed <branch>`. The push is create-only, so of two `init`s on one issue exactly
    one succeeds, and it runs **before** the assignee is added. The push also creates the issue's claim ref, `codeo-claim/<N>`. Exit 2 means the branch or the

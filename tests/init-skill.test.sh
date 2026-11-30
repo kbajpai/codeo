@@ -65,7 +65,12 @@ step_contains "step 6 stops on a claimed issue whatever the title is" 6 'whateve
 step_contains "step 6 passes the login to a resume" 6 'claim.sh" --resume <N> <branch> <scratch> "$seen" <login>'
 step_contains "step 9 passes the login to the claim" 9 'claim.sh" <N> <branch> <scratch> <login>'
 step_contains "step 9 re-reads the assignees before the push" 9 'scripts/github.sh" issue view <N>'
-step_contains "step 9 stops on another login" 9 'any login other than the one `user whoami` printed'
+for n in 6 9; do
+    step_contains "step $n re-read compares with step 3's reading" $n "compare it with step 3's reading"
+    step_contains "step $n re-read stops only on a new login" $n "only on a login that was not in step 3's reading"
+    step_contains "step $n re-read leaves a seen login to step 3" $n "covered by step 3's own stop-or-override decision"
+    step_contains "step $n a failed issue view stops" $n 'A failed `issue view` stops the skill'
+done
 step_contains "step 9 never claims without the ref" 9 'never claim without the ref'
 step_contains "step 9 names the hosted-session proxy" 9 'hosted-session proxy'
 
