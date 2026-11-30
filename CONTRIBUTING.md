@@ -6,7 +6,7 @@ The home container and the per-issue containers, how to open each and the folder
 
 ## Committed code stays plain bash
 
-The files this repository commits that run (`scripts/`, `lib/`, `hooks/`, `tools/`, `templates/`, `install.sh` and `tests/`) are plain bash and do not require Python, because a project that adopts codeo may not have it. This repository's dev container has `python3` only so a session can make a bulk edit, so a session may use it, but no committed file may require it.
+Every script this repository commits, its tests included, is plain bash and does not require Python, because a project that adopts codeo may not have it. This repository's dev container has `python3` as a tool for a session, such as for a bulk edit: a session may use it, but no committed file may require it.
 
 ## Hosted sessions
 
