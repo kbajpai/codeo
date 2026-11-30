@@ -187,7 +187,17 @@ is the container the message names.
    - *No row: derive.* The name comes from
      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/branch-name.sh" <N>`, which prints
      `<type>/<N>-<slug>` — never chosen by the agent, so two `init`s on one issue derive one name,
-     and `init` never picks a different one itself. Then, in this order:
+     and `init` never picks a different one itself. But first, before deriving a name — this check
+     applies only when no row exists for the issue (a claim ref naming a branch whose row
+     `inflight.sh --branches` also shows is the normal resume path, handled below) — ask origin for
+     the issue's claim ref: `git ls-remote --heads origin refs/heads/codeo-claim/<N>`. An exit
+     other than 0 means origin did not answer: stop and quote git's message. Empty output means no
+     claim: go on and derive. Any output means the issue is claimed: run
+     `git fetch -q origin '+refs/heads/codeo-claim/<N>:refs/remotes/origin/codeo-claim/<N>'`, then
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --claimed <N> .` and stop, quoting its line
+     (exit 0: the issue is claimed, whatever the title is now — the engineer resumes it on the
+     branch the line names, or deletes both that branch and `codeo-claim/<N>` on origin to start
+     over; exit 1: stop). Then, in this order:
 
    - Only when there was no row: `git ls-remote --exit-code --heads origin <branch>`. Exit 2,
      absent: nothing has the name, so go on to steps 7–11, a fresh claim (the push at step 9 is
@@ -266,13 +276,17 @@ is the container the message names.
       carries the engineer's override line under `## Notes`. Its log line is also what spends the
       stash or the abandon: each `after the stash of` or `after the abandon of` line answers one
       such heading, so it cannot be resumed again until `close` writes another.
-   5. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --resume <N> <branch> <scratch> "$seen"` — a
-      push that origin accepts only while the branch tip is still `$seen`.
+   5. Re-read the assignees with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue view <N>`
+      immediately before the push (not step 3's reading) and stop, naming the person, on any login
+      other than the one `user whoami` printed. Then
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --resume <N> <branch> <scratch> "$seen" <login>` — a
+      push that origin accepts only while the branch tip is still `$seen`, and that writes the
+      claim ref when it is missing.
 
    Exit 2 means someone else's resume (or other push) got there first: stop, naming the winner
    from the script's line, run `git worktree remove --force <scratch>` and `git branch -D
    <branch>`, and write nothing else — no assignee, no card move. Exit 1 is a push failure of
-   another kind; report git's message and stop. On exit 0, `git worktree remove <scratch>`, then
+   another kind (an atomic push a hosted-session proxy refuses included); report git's message and stop, never claim without the ref. On exit 0, `git worktree remove <scratch>`, then
    run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue assignee-add <N> <login>` and, with a board,
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS" --from "$READY,$BACKLOG,$IN_PROGRESS"` (a stash normally moved
    it back to Ready and an abandon to the backlog, but a failed move or a lost checkout may have
@@ -332,15 +346,17 @@ is the container the message names.
    Commit `.codeo/.gitignore`, `.codeo/<N>/init.md`, and any adopted `issue.md` there, staged by
    name (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability` has the convention), with the subject
    `docs(codeo): init dossier for #<N>`; the `.gitignore` especially, because untracked it does
-   not reach the next clone and the lock stops being ignored there. Then claim it with the push:
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" <N> <branch> <scratch>`, which prints
+   not reach the next clone and the lock stops being ignored there. Then re-read the assignees with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue view <N>`
+   immediately before the push (not step 3's reading) and stop, naming the person, on any login
+   other than the one `user whoami` printed. Claim it with the push:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" <N> <branch> <scratch> <login>`, which prints
    `claim: #<N> claimed <branch>`. The push is create-only, so of two `init`s on one issue exactly
-   one succeeds, and it runs **before** the assignee is added. Exit 2 means the branch already
-   exists on origin: stop the skill naming the claimant from the script's line, move `.codeo/<N>/`
+   one succeeds, and it runs **before** the assignee is added. The push also creates the issue's claim ref, `codeo-claim/<N>`. Exit 2 means the branch or the
+   claim already exists on origin: stop the skill naming the claimant from the script's line, move `.codeo/<N>/`
    back to this checkout (the draft is left for the engineer to delete), run `git worktree remove
    --force <scratch>`, delete the local branch (`git branch -D <branch>`), and write nothing else —
-   no assignee, no card move, no `init.md` on origin. Exit 1 is a push failure of another kind;
-   report git's message and stop.
+   no assignee, no card move, no `init.md` on origin. Exit 1 is a push failure of another kind (an atomic push a hosted-session proxy refuses
+   included); report git's message and stop, never claim without the ref.
 
    Then `git worktree remove <scratch>` — the local `<branch>` stays, tracking `origin/<branch>`
    (the push set its upstream) — and, now that the push has claimed the branch,

@@ -72,6 +72,7 @@ must_contain "mismatch names, never runs" 'a board mismatch: *fix it* (the `boar
 must_contain "unavailable is not a mismatch" '`unavailable` is never a mismatch'
 must_contain "an unreadable origin is reported once and skipped" 'When `inflight.sh` exits non-zero, report its one `inflight:` line once under the run'"'"'s `## Notes`, skip the in-flight classification and carry on'
 must_contain "signal branches are not parked work" 'codeo-live/'
+must_contain "claim branches are not parked work" 'codeo-claim/'
 
 must_contain "step 0 asks run-file for the caller's run" 'intake.sh" run-file triage'
 must_contain "run files carry the login" '<YYYY-MM-DD>.<login>.md'

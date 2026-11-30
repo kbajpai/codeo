@@ -359,6 +359,16 @@ assert_eq "gh log" "" "$(cat "$GH_STUB_LOG")"
 clear_signals "$origin"
 
 
+case_desc="a claim ref on origin is no workflow"
+claim_origin=$(fresh_repo)
+claim_tree=$(git -C "$claim_origin" hash-object -t tree /dev/null)
+claim_commit=$(git -C "$claim_origin" commit-tree "$claim_tree" -m "codeo-claim #7")
+git -C "$claim_origin" update-ref refs/heads/codeo-claim/7 "$claim_commit"
+claim_clone=$(clone_of "$claim_origin")
+assert_eq "tsv" "" "$(run_inflight "$claim_clone" --tsv)"
+assert_eq "branches" "" "$(run_inflight "$claim_clone" --branches)"
+assert_eq "human" "inflight: no other workflow in flight" "$(run_inflight "$claim_clone")"
+
 case_desc="tsv empty"
 out=$(run_inflight "$empty_clone" --tsv)
 assert_eq "stdout" "" "$out"

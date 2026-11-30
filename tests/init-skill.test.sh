@@ -55,6 +55,20 @@ step_contains "either TODO case ends the turn" 11 'Either way, end the turn with
 # Whole file, not step 3: step() stops at step 3's first rule comment (init-02), so it would pass vacuously.
 ! grep -qF -- 'restore the title' "$skill" || fail "step 3 no longer says restore the title — the skill still has [restore the title]"
 
+# Task 11 (#197): the claim ref is checked before a name is derived, and the claim call passes the login.
+step_contains "step 6 checks the claim ref only when no row exists" 6 'applies only when no row exists for the issue'
+step_contains "step 6 asks origin for the claim ref before deriving" 6 'git ls-remote --heads origin refs/heads/codeo-claim/<N>'
+step_contains "step 6 stops when origin does not answer" 6 'origin did not answer'
+step_contains "step 6 fetches a present claim ref" 6 "git fetch -q origin '+refs/heads/codeo-claim/<N>:refs/remotes/origin/codeo-claim/<N>'"
+step_contains "step 6 reads the claim" 6 'scripts/claim.sh" --claimed <N> .'
+step_contains "step 6 stops on a claimed issue whatever the title is" 6 'whatever the title is now'
+step_contains "step 6 passes the login to a resume" 6 'claim.sh" --resume <N> <branch> <scratch> "$seen" <login>'
+step_contains "step 9 passes the login to the claim" 9 'claim.sh" <N> <branch> <scratch> <login>'
+step_contains "step 9 re-reads the assignees before the push" 9 'scripts/github.sh" issue view <N>'
+step_contains "step 9 stops on another login" 9 'any login other than the one `user whoami` printed'
+step_contains "step 9 never claims without the ref" 9 'never claim without the ref'
+step_contains "step 9 names the hosted-session proxy" 9 'hosted-session proxy'
+
 # Task 6 (#195): init resolves the user strictly and records the owner.
 # Whole file: step() would stop at step 3's first rule comment.
 grep -qF -- 'scripts/github.sh" user whoami' "$skill" || fail "the skill never runs user whoami"

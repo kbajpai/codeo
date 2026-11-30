@@ -143,6 +143,29 @@ push_branch codeo-live/7/web-b
 assert_eq "lines" "7${tab}proven${tab}-${tab}-
 7${tab}leftover${tab}git push origin --delete codeo-live/7/web-a codeo-live/7/web-b" "$(run_cleanup)"
 
+case_desc="a claim branch still on origin is named in the leftover line"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch codeo-live/7/web-a
+push_branch codeo-claim/7
+assert_eq "lines" "7${tab}proven${tab}-${tab}-
+7${tab}leftover${tab}git push origin --delete codeo-claim/7 codeo-live/7/web-a" "$(run_cleanup)"
+
+case_desc="a claim branch alone is a leftover line"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch codeo-claim/7
+assert_eq "lines" "7${tab}proven${tab}-${tab}-
+7${tab}leftover${tab}git push origin --delete codeo-claim/7" "$(run_cleanup)"
+
+case_desc="a malformed claim branch name is not printed"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch 'codeo-claim/7;touch-y'
+push_branch codeo-claim/7/extra
+push_branch codeo-claim/70
+assert_eq "line" "7${tab}proven${tab}-${tab}-" "$(run_cleanup)"
+
 case_desc="an issue that failed a proof gets no leftover line"
 setup_repo "7:$body"
 fixture 7 open 41 2026-01-01T00:00:00Z feat/7

@@ -11,9 +11,10 @@
 #                                           <fallback> is the overlay's expanded fallback text, or `-` when it has none
 #           <N> TAB failed TAB <proof>      the first proof that failed
 #           <N> TAB leftover TAB <command>  right after a proven line or a `failed name` line, or alone when the issue's removal is recorded, when origin still holds codeo-live/<N>/<machine> branches
-#                                           (a hosted web session's live signal); <command> is one `git push origin --delete` naming
-#                                           each such branch whose name is only letters, digits, `.`, `_` and `-`. Read from the
-#                                           refs the fetch pruned; none, no line.
+#                                           (a hosted web session's live signal) or the codeo-claim/<N> branch (the issue's claim,
+#                                           which a hosted session cannot delete); <command> is one `git push origin --delete` naming
+#                                           each such branch whose name is only letters, digits, `.`, `_` and `-` (the claim: exactly
+#                                           codeo-claim/<N>). Read from the refs the fetch pruned; none, no line.
 #       An issue that passes every proof but has a removal record on origin's codeo/intake (see `record`) is not listed
 #       (its leftover line still is), and stderr says `cleanup: note: <k> issue(s) with a recorded removal are not listed`.
 #       A record never hides a failed proof: an issue that fails one is listed as failed, recorded or not.
@@ -191,9 +192,9 @@ name_proof() {
 leftover_proof() {
     local n=$1 name names=()
     while IFS= read -r name; do
-        [[ $name =~ ^codeo-live/$n/[A-Za-z0-9._-]+$ ]] || continue
+        [[ $name =~ ^codeo-live/$n/[A-Za-z0-9._-]+$ || $name == "codeo-claim/$n" ]] || continue
         names+=("$name")
-    done < <(git for-each-ref --format='%(refname:strip=3)' "refs/remotes/origin/codeo-live/$n/")
+    done < <(git for-each-ref --format='%(refname:strip=3)' "refs/remotes/origin/codeo-live/$n/" "refs/remotes/origin/codeo-claim/$n")
     ((${#names[@]})) || return 0
     printf '%s\tleftover\tgit push origin --delete %s\n' "$n" "${names[*]}"
 }
