@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, codename, gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), codename, gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -27,6 +27,7 @@ fi
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/codename.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/mdcell.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
 
 failed=0
 row_status=() row_check=() row_detail=()
@@ -58,6 +59,26 @@ else
 fi
 
 cfg() { jq -r "$1" "$CODEO_STATE_DIR/config.json" 2>/dev/null; }
+
+# plugin-pin: the running plugin must be the release plugin.ref pins, else the project's teammates and
+# container run another codeo than the one it names. Only a ref of exactly vX.Y.Z can be compared; a branch
+# or SHA is "cannot verify", and no plugin.ref is "not pinned".
+if [[ $config_ok -eq 0 ]]; then
+    report fail plugin-pin "skipped: config is unusable"
+else
+    pin_ref=$(cfg '.plugin.ref // empty | select(type == "string")')
+    if [[ -z $pin_ref ]]; then
+        report ok plugin-pin "not pinned"
+    elif [[ ! $pin_ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        report ok plugin-pin "cannot verify, plugin.ref \"$pin_ref\" is not a vX.Y.Z tag"
+    elif ! running=$(codeo_version); then
+        report ok plugin-pin "cannot verify, this plugin's version is unreadable"
+    elif [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 0 ]]; then
+        report ok plugin-pin "this plugin is $running, as plugin.ref pins"
+    else
+        report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version $pin_ref (see docs/updating.md, Moving a project's pin)"
+    fi
+fi
 
 # codename: the project's own key, used by projects that derive their tooling names from it. Absent is
 # fine (codeo itself does not need one); present, it must be a string of lower-case letters and digits
