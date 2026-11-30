@@ -390,4 +390,45 @@ for order in "blank-first:$url\t\t\t\t\n$P2" "blank-last:$P2\n$url\t\t\t\t"; do
     ! grep -q "project item-add 2" "$GH_STUB_LOG" || fail "beyond-50 ${order%%:*}: the card was added a second time"
 done
 
+# set --from: the move is refused (rc 4, nothing written) when the gate project's card is not
+# where the caller saw it. none / unset stand for "not on the gate project" / "no Status".
+GH_STUB_ROWS="$url\tITEM_2\tIn progress\t2\tAcme - Kanban" run set 7 ready --from backlog
+[[ $rc -eq 4 && $err == *"board.sh: #7 is In progress, not Backlog — nothing moved"* ]] || fail "from_mismatch: rc=$rc err=$err"
+! grep -q "item-edit" "$GH_STUB_LOG" || fail "from_mismatch still edited an item"
+! grep -q "item-add" "$GH_STUB_LOG" || fail "from_mismatch still added an item"
+
+GH_STUB_ROWS="$url\tITEM_2\tBacklog\t2\tAcme - Kanban" run set 7 ready --from backlog
+[[ $rc -eq 0 ]] || fail "from_match: rc=$rc err=$err"
+grep -q "item-edit" "$GH_STUB_LOG" || fail "from_match did not write"
+
+GH_STUB_ROWS="$url\tITEM_2\tIn review\t2\tAcme - Kanban" run set 7 ready --from inProgress,inReview
+[[ $rc -eq 0 ]] || fail "from_list_and_keys: a listed key did not match: rc=$rc err=$err"
+grep -q "item-edit" "$GH_STUB_LOG" || fail "from_list_and_keys did not write"
+GH_STUB_ROWS="$url\tITEM_2\tIn review\t2\tAcme - Kanban" run set 7 ready --from "Ready,Backlog"
+[[ $rc -eq 4 && $err == *"#7 is In review, not Ready, Backlog — nothing moved"* ]] || fail "from_list_and_keys: refusal: rc=$rc err=$err"
+! grep -q "item-edit" "$GH_STUB_LOG" || fail "from_list_and_keys refusal still edited"
+
+GH_STUB_ROWS="$url\t\t\t\t" run set 7 ready --from none
+[[ $rc -eq 0 ]] || fail "from_none_unset: none: rc=$rc err=$err"
+grep -q "item-edit" "$GH_STUB_LOG" || fail "from_none_unset: none did not write"
+GH_STUB_ROWS="$url\tITEM_2\t\t2\tAcme - Kanban" run set 7 ready --from unset
+[[ $rc -eq 0 ]] || fail "from_none_unset: unset: rc=$rc err=$err"
+grep -q "item-edit" "$GH_STUB_LOG" || fail "from_none_unset: unset did not write"
+GH_STUB_ROWS="$url\tITEM_2\t\t2\tAcme - Kanban" run set 7 ready --from backlog
+[[ $rc -eq 4 && $err == *"#7 is unset, not Backlog"* ]] || fail "from_none_unset: refusal shows unset: rc=$rc err=$err"
+GH_STUB_ROWS="$P1" run set 7 ready --from backlog
+[[ $rc -eq 4 && $err == *"#7 is none, not Backlog"* ]] || fail "from_none_unset: only on another project is none: rc=$rc err=$err"
+! grep -q "item-" "$GH_STUB_LOG" || fail "from_none_unset: a refusal wrote"
+
+for args in "set 7 ready --from" "set 7 ready extra" "status 7 --from x"; do
+    # shellcheck disable=SC2086
+    GH_STUB_ROWS=x run $args
+    [[ $rc -eq 1 && $err == usage* ]] || fail "from_usage ($args): rc=$rc err=$err"
+    [[ ! -s $GH_STUB_LOG ]] || fail "from_usage ($args) called gh"
+done
+
+CLAUDE_CODE_REMOTE=true run set 7 ready --from backlog
+[[ $rc -eq 1 && $err == *"unavailable in a web session"* ]] || fail "from_web: rc=$rc err=$err"
+[[ ! -s $GH_STUB_LOG ]] || fail "from_web called gh"
+
 echo "board.test.sh: all cases passed"

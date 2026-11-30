@@ -13,7 +13,7 @@
 #       on it with no Status, or `none` when it is not on it at all. When the issue is on several
 #       synced boards and their Status differs, one line on stderr says so; the answer is still
 #       the gate project's.
-#   board.sh set <N> <status>
+#   board.sh set <N> <status> [--from <s>[,<s>...]]
 #       Sets issue N's Status to the option named <status> ("Ready", "In progress"), or, when
 #       <status> is one of the keys ready, backlog, inProgress, inReview, done, to the name
 #       configured under board.statuses for it, else its conventional default (Ready, Backlog,
@@ -30,6 +30,12 @@
 #       the exit is non-zero at the end even though something was written. When nothing failed but
 #       nothing was written either, no synced project has the option, and the stderr line
 #       names the options that exist.
+#       With --from, the move is made only while the gate project's card is where the caller saw
+#       it: each <s> is an option name, a logical key (resolved as <status> is), `none` (the issue
+#       is not on the gate project) or `unset` (on it with no Status). When the card is none of
+#       them, nothing is written on any project, one stderr line says
+#       `board.sh: #<N> is <current>, not <s1, s2> — nothing moved`, and the exit is 4. `status`
+#       takes no --from.
 #
 # Needs a gh login with the `project` scope; without it, says `gh auth refresh -s project`.
 set -euo pipefail
@@ -61,7 +67,7 @@ synced=$projects
 [[ " $projects " == *" $project "* ]] || synced+=" $project"
 
 usage() {
-    echo "usage: board.sh status <N> | board.sh set <N> <status>" >&2
+    echo "usage: board.sh status <N> | board.sh set <N> <status> [--from <s>[,<s>...]]" >&2
     exit 1
 }
 
@@ -112,6 +118,20 @@ split_row() {
     IFS=$'\x1f' read -r url item status pnum ptitle <<<"$row"
 }
 
+# --from <list> is taken out of the arguments first, so `set` keeps exactly three.
+from_arg= has_from=
+args=()
+while [[ $# -gt 0 ]]; do
+    if [[ $1 == --from ]]; then
+        [[ $# -ge 2 && -n $2 && -z $has_from ]] || usage
+        from_arg=$2 has_from=1
+        shift 2
+    else
+        args+=("$1")
+        shift
+    fi
+done
+set -- ${args[@]+"${args[@]}"}
 [[ $# -ge 2 ]] || usage
 cmd=$1
 n=${2#\#}
@@ -119,7 +139,7 @@ n=${2#\#}
 # Checked before the host check below, so a wrong count prints usage on both hosts rather than
 # the web branch reading a $3 that is not there.
 case $cmd in
-    status) [[ $# -eq 2 ]] || usage ;;
+    status) [[ $# -eq 2 && -z $has_from ]] || usage ;;
     set) [[ $# -eq 3 ]] || usage ;;
     *) usage ;;
 esac
@@ -138,11 +158,17 @@ default_status() {
 # A logical name resolves to its entry under board.statuses when one is configured, else to its
 # conventional default; any other string is already an option name and passes through.
 # Only a plain word is looked up, so the argument can never reshape the jq filter.
-want_arg=${3:-}
-if [[ $cmd == set && $want_arg =~ ^[A-Za-z0-9_]+$ ]]; then
-    if mapped=$(codeo_cfg ".board.statuses.$want_arg") || mapped=$(default_status "$want_arg"); then
-        set -- "$1" "$2" "$mapped"
+resolve_status() {
+    local mapped
+    if [[ $1 =~ ^[A-Za-z0-9_]+$ ]] && { mapped=$(codeo_cfg ".board.statuses.$1") || mapped=$(default_status "$1"); }; then
+        echo "$mapped"
+    else
+        echo "$1"
     fi
+}
+want_arg=${3:-}
+if [[ $cmd == set ]]; then
+    set -- "$1" "$2" "$(resolve_status "$want_arg")"
 fi
 
 # Projects v2 is GraphQL-only, and a web session's proxy refuses GraphQL outright — the same
@@ -160,6 +186,26 @@ split_row "${rows%%$'\n'*}"
 if [[ -z ${url:-} ]]; then
     echo "board.sh: no issue #$n in $repo" >&2
     exit 1
+fi
+
+if [[ -n $has_from ]]; then
+    current=none
+    while IFS= read -r row; do
+        split_row "$row"
+        [[ ${pnum:-} == "$project" ]] && current=${status:-unset}
+    done <<<"$rows"
+    shown=() matched=
+    IFS=, read -r -a from_items <<<"$from_arg"
+    for s in ${from_items[@]+"${from_items[@]}"}; do
+        s=$(resolve_status "$s")
+        shown+=("$s")
+        [[ $s == "$current" ]] && matched=1
+    done
+    if [[ -z $matched ]]; then
+        listing=$(printf '%s, ' "${shown[@]}")
+        echo "board.sh: #$n is $current, not ${listing%, } — nothing moved" >&2
+        exit 4
+    fi
 fi
 
 case $cmd in
