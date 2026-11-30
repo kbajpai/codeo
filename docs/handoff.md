@@ -172,15 +172,45 @@ everything else. These things do, and none of them is a registry someone has to 
 each is either derived from what is already pushed or taken and released by the step that needs
 it.
 
-- **The claim.** The branch push is the claim — create-only
-  (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh"`), so of two `init`s on one issue exactly one
-  succeeds. A resume is claimed the same way: its `resumed:` line in `init.md` is pushed against the
-  branch tip it read, so of two resumes exactly one succeeds, and a stash it resumes is spent. The
-  assignee and the card follow the push. `/codeo:init` assigns the issue to the engineer running
-  it, and refuses one already assigned to someone else, or already started on a pushed branch,
-  unless the engineer says otherwise in so many words. The assignee is what the rest of the team
-  sees on GitHub. `/codeo:close` unassigns on a stash or an abandon; a merge closes the issue
-  anyway.
+- **The claim.** One atomic, create-only push
+  (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh"`) writes the branch and the issue's claim ref,
+  `codeo-claim/<N>` on origin, an empty commit naming the issue, the branch and the claimant. Origin
+  refuses the whole push when either name exists, so of two `init`s on one issue exactly one
+  succeeds, even under two different branch names (an issue retitled between them). The loser
+  writes nothing and is told who holds it, with `claim: #<N> is already claimed by <claimant> on
+  <branch>, since <date>` and exit 2; it resumes that branch, or deletes both names on origin to
+  start over. Before it derives a branch name, `init` also asks origin for the claim ref
+  (`git ls-remote`), so a retitled issue finds its claim without a branch to match.
+
+  ```mermaid
+  sequenceDiagram
+      participant A as init (engineer A)
+      participant B as init (engineer B, after a retitle)
+      participant O as origin
+      A->>O: push --atomic feat/7-old + codeo-claim/7 (both create-only)
+      O-->>A: both created
+      B->>O: push --atomic feat/7-new + codeo-claim/7 (both create-only)
+      O-->>B: rejected, nothing written (claim exists)
+      B->>O: fetch codeo-claim/7
+      B-->>B: claim: #7 is already claimed by A on feat/7-old
+  ```
+
+  `claim.sh --claimed <N> <repo>` reads a claim ref the caller fetched (exit 3 when there is none).
+  A resume is claimed the same way: its `resumed:` line in `init.md` is pushed against the branch
+  tip it read, so of two resumes exactly one succeeds, a stash it resumes is spent, and
+  `claim.sh --resume` creates the claim ref when a workflow started before claim refs has none.
+  GitHub cannot add an assignee atomically, so `/codeo:init` re-reads the assignees just before the
+  push, refusing an issue assigned to someone else or already started on a pushed branch unless the
+  engineer says otherwise in so many words, and adds the engineer to the assignees after it. The
+  assignee is what the rest of the team sees on GitHub.
+
+  The claim lives as long as the workflow. A stash keeps it, because the workflow is parked and
+  `codeo-claim/<N>` names the branch `/codeo:init` resumes it on. `/codeo:close` releases it
+  (`claim.sh --release <N>`) when it sweeps after the merge is proven and when it abandons a
+  workflow, and a failed release is reported like a failed sweep and never keeps the lock. A hosted
+  session cannot delete a branch: it prints the by-hand delete, and `/codeo:cleanup` and the
+  closing message print `git push origin --delete codeo-claim/<N>`. `/codeo:close` unassigns on a
+  stash or an abandon; a merge closes the issue anyway.
 - **The board.** When the config has a `board`, its Status carries the same claim: `init` starts
   only a **Ready** issue — read on `board.gateProject`, and marked by `/codeo:triage` on the
   engineer's answer — and moves it to **In progress**. A new issue is in Backlog before that:
@@ -201,6 +231,16 @@ it.
   hosted web session), `set` fails saying to move the card by hand. With no `board` configured,
   every verb prints `board: not configured` and exits 3: the board steps are skipped, and the skill
   says so once.
+
+  The check and the write are two calls on a board nobody locks, so `set` takes
+  `--from <status>[,<status>...]`: the card moves only while the gate project's card is in one of
+  the statuses the caller saw (`none` and `unset` count). Otherwise nothing is written on any
+  project, one line says `board.sh: #<N> is <current>, not <list> — nothing moved`, and the exit
+  is 4, which a caller reports as `board: skipped — #<N> is <current>` and never as a failure.
+  `init`, `close` (every move but Done) and `triage` pass it. Done does not: the merge is proven
+  and the card goes there from any column. Even so, a move made between the check and the write is
+  possible only inside that gap. Where the board is `unavailable` (a hosted web session) `init`
+  stops until the engineer confirms in so many words that the card is Ready, and records the words.
 
   | Moment | Skill | Status key |
   |---|---|---|
@@ -232,7 +272,10 @@ it.
   `intake.sh lease list --tsv` are the forms a status reporter reads, and the config's
   `hooks.onLeaseChange` runs after every lease change, since a push to the intake branch is all a
   lease change is. Any such report is a view of what is pushed: a row that looks wrong is fixed by
-  pushing, never by editing the report.
+  pushing, never by editing the report. When origin cannot be read, `inflight.sh` and
+  `overlap.sh` print one line and exit 1 instead of reporting no workflow in flight, and
+  `/codeo:init` and `/codeo:plan` stop on it. The `codeo-claim/` branches are claims, not
+  workflows: a claim commit has an empty tree, so no scan for dossiers counts one.
 - **Who is working right now.** While a Claude session runs in a checkout holding `.codeo/active`,
   a hook publishes a signal — one parentless commit, force-pushed over itself — at most every 5
   minutes. A container or local session publishes `refs/codeo/live/<issue>/<machine>`, deletes it
