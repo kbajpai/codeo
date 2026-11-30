@@ -523,6 +523,12 @@ The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks
 - **Cause.** The command proves the issue finished before it removes anything, and `<proof>` names the first proof that failed: `issue` (the issue is not closed), `pull-request` (no merged pull request, or no `.codeo/done/<N>` on the base branch), `branch` (the branch is still on origin), `dossier` (a dossier is still on a branch) or `lease` (the issue still holds a lease).
 - **Fix.** Finish what the proof names (merge the pull request, delete the branch, release the lease) and run `codeo done <N>` again. `/codeo:cleanup` lists the same proofs for every finished issue; it stops with `the overlay's <key>: keeps a placeholder the script does not expand: {word}` when the overlay's `command:` or `fallback:` uses a `{word}` placeholder the script cannot fill, and the fix is the overlay.
 
+**A codeo older than the one that last worked the issue.**
+
+- **Symptom.** A step stops with `codeo: #<N> was last written by codeo <X>, this is codeo <Y>; update this codeo to <X> or newer (docs/updating.md)`. `--override` does not lift it.
+- **Cause.** The lock or the issue's dossier carries the version of a newer codeo, written by a teammate's session. This codeo may read what that one wrote wrongly, so it does not act on it.
+- **Fix.** Update codeo to `<X>` or newer, as in [Version skew](docs/updating.md#version-skew), restart every open Claude Code session, and run the step again.
+
 **A lock that is stuck or not yours.** Every step after `/codeo:init` checks the workflow lock file first. The file belongs to one checkout (it is not committed), and `/codeo:close` removes it when the workflow ends, is stashed or is abandoned (the dev container start script also removes an empty one).
 
 - **Symptom.** A skill stops and says there is no lock; or says the lock's `branch` differs from the branch you are on; or says the lock names a different issue from the one you asked for; or `/codeo:init` refuses because a lock already exists; or a `lock: TODO …` line appears.

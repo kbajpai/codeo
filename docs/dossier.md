@@ -210,7 +210,7 @@ _Pending — written at the hand-off._
 
 ## Log
 
-- 2026-03-04 — Q1-Q2 raised · cost: 14m · fable-5-2 96k in + 1.2M cached / 18k out · sonnet-5-5 41k in + 380k cached / 4k out
+- 2026-03-04 — Q1-Q2 raised · cost: codeo 1.0.14 · 14m · fable-5-2 96k in + 1.2M cached / 18k out · sonnet-5-5 41k in + 380k cached / 4k out
 ```
 
 - `## Where this stands` is rewritten each round; it is the skill's own summary of what it has
@@ -224,8 +224,9 @@ _Pending — written at the hand-off._
   `dossier-check.sh`, `inflight.sh` and `qc-verdict.sh` all read them that way.
 - `## Log` gets one line per invocation, appended and never edited: the date, what the invocation
   did, then ` · cost: ` and the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" <skill>`
-  — elapsed minutes, then one `<model> <fresh> in + <cached> cached / <out> out` group per model,
-  all separated by ` · ` — or `cost: unavailable` when the script cannot run. `handoff.md` has the rule.
+  — it opens with `codeo <version> · `, the version of the codeo that wrote the line, then elapsed minutes, then one `<model> <fresh> in + <cached> cached / <out> out` group per model,
+  all separated by ` · ` — or `cost: unavailable` when the script cannot run. The newest `codeo <version>`
+  across an issue's Log lines is the newest codeo to have worked it. `handoff.md` has the rule.
 
 ## The owner
 

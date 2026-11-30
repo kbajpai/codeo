@@ -111,6 +111,16 @@ install: codeo is no longer installed: Error: network unreachable; run this agai
 
 Before you run the install command, read [`CHANGELOG.md`](../CHANGELOG.md) for every release between yours and the new one. Each entry opens with three lines: `Config schema` (a project's `.codeo/config.json` must not be newer than the plugin understands), `Shared state` (what the plugin keeps on GitHub or in `.codeo/` that changed) and `Safe to bump mid-workflow` (`yes`, or what to finish first). Projects whose install the update drops are named in its output (see *What a replace drops*).
 
+## Version skew
+
+When a teammate runs a newer codeo than yours, the lock or the `## Log` lines they wrote carry its version, and a step that reaches `lock.sh verify` stops with one line:
+
+```
+codeo: #12 was last written by codeo 1.0.14, this is codeo 1.0.13; update this codeo to 1.0.14 or newer (docs/updating.md)
+```
+
+`--override` does not lift it. Install the release the project's `plugin.ref` pins, or a newer one, with the install command above (`--version` and that tag, or none for the latest), restart every open Claude Code session, and run the step again. `/codeo:doctor`'s `plugin-pin` check reports a plugin that differs from `plugin.ref`. A codeo from before the stamp existed cannot print the line, so the first release that prints it is the oldest that can protect a workflow.
+
 ## Updating superpowers
 
 superpowers is left alone by the installer when it is already installed. Update it with:

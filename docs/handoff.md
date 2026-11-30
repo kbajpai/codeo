@@ -39,6 +39,7 @@ issue:   12
 branch:  feat/12-order-export
 started: 2026-03-04
 host:    local
+codeo:   1.0.14
 user:    alice
 ```
 
@@ -47,7 +48,7 @@ from the `init.md` that names the branch the checkout has checked out; it never 
 typed by hand, and it never fails its caller — what it could not do it prints as a `TODO` line. On
 the base branch it takes no lock. `user` is the login `github.sh user whoami` resolved when it took
 the lock; without a resolved login, or when the issue's recorded owner or assignees are someone
-else, it takes no lock and prints a `TODO`. `host` says what kind of checkout took it:
+else, it takes no lock and prints a `TODO`. `codeo` is the version of the codeo that took the lock, and `take` writes it after `host:`. `host` says what kind of checkout took it:
 
 - **`container`** — a dev container; a `volume:` line follows, identifying the container so it can
   be found again. When its start script ran in an sbx sandbox, a `sandbox:` line with the sandbox's
@@ -74,7 +75,7 @@ back, and until the merge the issue is what the pipeline is working on.
 dossiers or the lock record may carry a home directory or any other absolute path: those are one
 machine's, and the records travel.
 
-**Every other skill reads it first and stops if it can't.** Four checks, in order — each against
+**Every other skill reads it first and stops if it can't.** Five checks, in order — each against
 the checkout the session is in:
 
 1. **No `active` file?** No workflow is running *here*. Name `/codeo:init #<N>` as the step that
@@ -104,6 +105,15 @@ the checkout the session is in:
    says ownership could not be checked (origin unreachable, a failed fetch of the pushed branch, a
    stale private ref in the way (the message names it and `git update-ref -d <ref>`; several below the branch's ref are all named, with one `git for-each-ref … | git update-ref --stdin` that removes them), no dossier on
    origin's branch, and assignees unreadable) is not lifted by an override.
+5. **A codeo version stamp newer than this plugin?** `lock.sh verify` also reads the stamps on the
+   issue: the lock's `codeo:` line and the `cost: codeo <version>` of every `## Log` line in
+   `.codeo/<N>/*.md`. When the newest is newer than this plugin's version, or is not a version it
+   can read, it exits 1 with one `codeo:` line and the skill stops: `codeo: #<N> was last written
+   by codeo <X>, this is codeo <Y>; update this codeo to <X> or newer (docs/updating.md)`. This is
+   not an ownership refusal, so `--override` does not lift it; the fix is to update codeo. A lock or
+   dossier with no stamp reads as older and says nothing. `inflight.sh` and `overlap.sh` only warn
+   about the other workflows, one non-fatal `codeo:` line on stderr for each one written by a newer
+   codeo.
 
 ```mermaid
 flowchart TD
