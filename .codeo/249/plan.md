@@ -94,4 +94,4 @@ sequenced:  none
 
 - 2026-11-29 — Q1-Q2 raised · cost: 1m · fable-5-2 78k in + 560k cached / 9k out
 - 2026-11-29 — Q1-Q2 answered; planned: docs/plans/2026-11-29-python-devcontainer-249.md · cost: 8m · fable-5-2 82k in + 766k cached / 10k out · sonnet-5-5 97k in + 924k cached / 11k out
-- 2026-11-30 — round 2 (send-back from qc.md round 1): no question raised; round 2 planned: docs/plans/2026-11-30-python-devcontainer-249-round-2.md
+- 2026-11-30 — round 2 (send-back from qc.md round 1): no question raised; round 2 planned: docs/plans/2026-11-30-python-devcontainer-249-round-2.md · cost: 2m · fable-5-2 224k in + 762k cached / 7k out · sonnet-5-5 24k in + 725k cached / 3k out
