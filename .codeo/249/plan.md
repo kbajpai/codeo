@@ -50,6 +50,15 @@ A — Dockerfile only. (Engineer, 2026-11-29: "Go with your picks", which took m
 - `/codeo:plan`'s `plan-shape`, `proof-of-done` and `wiki-rules` overlay points are not defined in this project (exit 3), so the generic shape and the default proof apply. The `shell` suite has no `filter`, so a task with a test is proved by `bash tests/run.sh containers` and the whole suite.
 - Other workflows in flight (`inflight.sh --except 249`): `#243` (`feat/243-show-codeo-meta-s-host`, kbajpai, at plan). Its footprint shares no file with this change and this change touches no skill, so no overlap question is raised.
 
+### Footprint
+
+```
+files:      .devcontainer/Dockerfile, tests/containers.test.sh, docs/container-templates.md, CONTRIBUTING.md, changelog.d/249.md, docs/plans/2026-11-29-python-devcontainer-249.md, docs/plans/2026-11-30-python-devcontainer-249-round-2.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 **Plan file:** `docs/plans/2026-11-29-python-devcontainer-249.md` (approved by the engineer 2026-11-29; left unstaged for them to commit).
@@ -64,15 +73,6 @@ A — Dockerfile only. (Engineer, 2026-11-29: "Go with your picks", which took m
 **Documentation the plan changes.** `docs/container-templates.md` (*Adding your toolchain*, Task 2) and `CONTRIBUTING.md` (a new section, Task 3). `.devcontainer/README.md` stays: its "no language runtime" sentence is about the template.
 
 **Intake questions resolved.** None; `init.md` left none open.
-
-### Footprint
-
-```
-files:      .devcontainer/Dockerfile, tests/containers.test.sh, docs/container-templates.md, CONTRIBUTING.md, changelog.d/249.md, docs/plans/2026-11-29-python-devcontainer-249.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
 
 ## Log
 
