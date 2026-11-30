@@ -1,11 +1,11 @@
-# Issue (draft) — Correct the wording leftovers from #239, #243 and #249: doctor and meta docs, the no-language-runtime line, the plain-bash scope, two comments
+# Issue #257 — issue
 
 ## Questions
 
 ### Q1 — Approve the draft below (title, body, labels, priority)?
 **Options:** approve · change (say what) · reject
 
-**Answer:**
+**Answer:** approved (engineer, 2026-11-30)
 
 ## Draft
 
