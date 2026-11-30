@@ -1,0 +1,160 @@
+# Issue #200 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/200 |
+| Branch | `feat/200-detect-report-codeo-version-skew` |
+| Owner | kbajpai |
+| Updated | 2026-11-30 |
+
+## Where this stands
+
+Round 1. The code is read and the request restated under `## Notes`, with the calls I intend to
+make unless corrected. Seven questions are open (Q1-Q7); nothing is drafted until they are
+answered.
+
+## Questions
+
+### Q1 — When a codeo reads a lock or dossier stamped by a newer codeo, does it refuse or only warn?
+
+**Why it matters:** the acceptance criterion says "prints one `codeo:` line" and does not say what
+happens next. *Refuse* puts the check in `lock.sh verify`, which every skill already runs at step 0
+and already treats exit 1 as "print the line and stop": no skill file changes, and nobody can miss
+the line, but an engineer one patch release behind a teammate cannot work on that issue until they
+update. *Warn* prints the line and carries on: nobody is blocked, but the skills say "on exit 0
+carry on", so each skill's step 0 has to be edited to relay the line, or it is lost in tool output.
+**Options:** refuse, exit 1 (my recommendation: the whole point is that mixed versions stop failing
+quietly, and the fix is one update command the line names) · warn and carry on · refuse on a
+major/minor difference, warn on a patch difference.
+
+**Answer:**
+
+### Q2 — Which readers make that check: only this workflow's own files, or other workflows' dossiers too?
+
+**Why it matters:** `lock.sh verify` reads this checkout's `.codeo/active` and `.codeo/<N>/*.md`.
+`inflight.sh` and `overlap.sh` also read *other* issues' `plan.md` from their pushed branches, and
+a footprint written by a newer codeo is exactly where a changed regex would bite. Covering them
+adds a check and tests to two more scripts; there it could only be a warning on stderr (a newer
+teammate must not stop my unrelated plan), which `/codeo:plan` would quote like its existing
+`overlap: skipping` warning.
+**Options:** own workflow only, in `lock.sh verify` · also `inflight.sh` and `overlap.sh`, as a
+non-fatal `codeo:` line per newer workflow (my recommendation) · you name others.
+
+**Answer:**
+
+### Q3 — What does `doctor` compare for the plugin/pin check, and what when `plugin.ref` is not a release tag?
+
+**Why it matters:** `plugin.ref` may be a tag or a branch. I would compare the `version` in the
+running plugin's own `.claude-plugin/plugin.json` (the plugin that is actually executing `doctor`)
+with `plugin.ref` minus its leading `v`, and fail on any difference, newer or older. A branch ref
+such as `main` has no version to compare. `install.sh` already notes that a tag's `plugin.json`
+may not have been bumped, though the release checklist and `tests/codeo-command.test.sh` now hold
+the two together.
+**Options for a non-tag ref:** `ok plugin-pin: cannot verify, plugin.ref is not a vX.Y.Z tag` (my
+recommendation, matching the `superpowers` check's "cannot verify") · fail, a pin must be a release
+tag. **Options for no `plugin` key at all:** `ok plugin-pin: not pinned` (my recommendation; the
+key is optional) · fail.
+
+**Answer:**
+
+### Q4 — How deep does the unknown-key check go?
+
+**Why it matters:** top-level only catches `enviroment` but not `board.gateProjct` or
+`environment.hooks.preflght`, which are the misspellings that silently disable a gate. Checking
+every documented level means `doctor` carries the full key list from `lib/env.sh`'s header
+(one table, tested against that header so the two cannot drift), and that an older codeo reading a
+config with a legitimately new key fails `doctor` too, with a message that says "misspelt, or
+written for a newer codeo".
+**Options:** every documented level, with `board.statuses` and `labelTypes` left as free maps (my
+recommendation) · top level only.
+
+**Answer:**
+
+### Q5 — Key requirement 4, "a malformed dossier or tracker row is reported, not skipped silently": which skips are in scope?
+
+**Why it matters:** this requirement has no acceptance criterion, and the example the issue quotes
+is already loud: `codeo-track.sh` prints `track: tracking comment … has a malformed row (…) and was
+left untouched` and exits 3, and `dossier-check.sh` fails malformed dossiers. The skips that are
+still silent are: `inflight.sh` dropping an `Updated` or `## Log` date that does not parse,
+`live.sh` dropping a malformed heartbeat, and `intake.sh` dropping a malformed `since` on a lease
+wait. Each one made loud is a stderr line, a test, and a doc sentence.
+**Options:** all three print one `codeo:` line on stderr and carry on · none: the requirement is
+already met, say so in the plan and leave these alone (my recommendation, they are not version
+skew) · none here, and I file the three as one follow-up issue through `/codeo:issue` · you name
+which.
+
+**Answer:**
+
+### Q6 — Do `install.sh` and the host `codeo` command change, or does `doctor` alone report the mismatch?
+
+**Why it matters:** audit finding C7 says `install.sh` installs the highest release tag and ignores
+`plugin.ref`, and the host scripts refresh only on a manual `codeo update`. The key requirements
+and acceptance criteria name only `doctor`, and automatic upgrades are out of scope. Making
+`install.sh` default to the project's pin when run inside a project, or making host `codeo`
+compare its `CODEO_VERSION` with the pin, each adds a task with its own tests and touches the
+`.devcontainer/` and `templates/` copies.
+**Options:** `doctor` only; its fail line names the command that installs the pinned version (my
+recommendation) · also `install.sh` defaults to `plugin.ref` inside a project · also host `codeo`
+prints one line when its version differs from the pin · both.
+
+**Answer:**
+
+### Q7 — This plan overlaps #243 on `exclusive:skill:doctor` and `scripts/doctor.sh`: sequence, coordinate or re-scope?
+
+**Why it matters:** #243 (branch `feat/243-show-codeo-meta-s-host`, assignee kbajpai, step qc,
+round 1 sent back to `/codeo:implement`) has `exclusive:skill:doctor` in its footprint and has
+changed `scripts/doctor.sh`, `tests/doctor.test.sh`, `skills/doctor/SKILL.md`, `docs/skills.md`,
+`README.md` and `.devcontainer/README.md`. This plan adds two checks to `scripts/doctor.sh`, their
+cases to `tests/doctor.test.sh`, and the check list in `skills/doctor/SKILL.md` and
+`docs/skills.md`. #243 reshapes `doctor`'s output into tables, so two branches editing the same
+`report` calls will not merge cleanly. The footprint is not drafted yet; this is raised early
+because the overlap is certain.
+**Options:** take the `skill:doctor` lock behind #243, so this plan's `doctor` tasks are written
+against #243's merged output (my recommendation; the lock replaces *sequence after* for an
+exclusive resource) · proceed and coordinate · re-scope: this issue keeps the stamp and reader
+check, and the two `doctor` checks move to a new issue.
+
+**Answer:**
+
+## Notes
+
+**The request as I read it.** Three things make mixed codeo versions fail quietly, and each gets a
+loud line: (1) nothing records which codeo wrote a lock or dossier, so an older reader cannot know
+it is behind; (2) `doctor` checks only the config schema, never the running plugin against
+`plugin.ref`; (3) `config.json` keys nobody reads are ignored, so a misspelt key does nothing.
+
+**How it works today.** The version lives in `.claude-plugin/plugin.json` (`1.0.13`) and in
+`CODEO_VERSION` in the host `codeo` command; no script under `scripts/` or `lib/` reads either.
+`lock.sh` writes `.codeo/active` as `key: value` lines. Dossier files are written by the skills
+from the shape in `docs/dossier.md`, a header table of `Issue`, `Branch`, `Owner`, `Updated`.
+`doctor.sh` prints one `ok|fail <check>: <detail>` line per check. `lib/env.sh`'s header is the
+only list of config keys.
+
+**Calls I intend to make unless you correct them** (none needs an answer):
+
+- The version has one reader: a `codeo_version` function in `lib/`, printing `plugin.json`'s
+  `version`, exposed to skills as `config.sh version`.
+- The lock gains a `codeo: <version>` line, written by `lock.sh`. A dossier gains a `Codeo` row in
+  its header table, written by the skill that writes the file, updated to the writer's version
+  whenever the file is written.
+- A lock or dossier with no stamp was written before this change: it is read as older, silently.
+  `dossier-check.sh` reports a missing `Codeo` row as drift, never FAIL, so archived dossiers
+  still pass.
+- Versions compare numerically field by field (`1.0.9` is older than `1.0.13`). A stamp that is
+  not `X.Y.Z` is reported with the same one line as a newer one.
+- One line per invocation however many files are newer, naming the newest stamp, this codeo's
+  version and the update command.
+- `doctor` gets two new checks, `plugin-pin` and `config-keys`, each one line like the others.
+- One pull request. A plan under `docs/plans/`, no standing reference doc: `docs/dossier.md`,
+  `docs/handoff.md`, `docs/skills.md`, `docs/updating.md` and `README.md` get the documentation
+  tasks.
+- A truly older codeo (1.0.13 and before) cannot be made to print anything; the criterion holds
+  from the release that ships this onwards.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-11-30 — Q1-Q7 raised · cost: 1m · fable-5-2 73k in + 530k cached / 6k out
