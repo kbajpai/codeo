@@ -9,9 +9,8 @@
 
 ## Where this stands
 
-Round 1. The code is read and the request restated under `## Notes`, with the calls I intend to
-make unless corrected. Seven questions are open (Q1-Q7); nothing is drafted until they are
-answered.
+Round 1. Q1-Q7 are answered (the engineer took the recommended option for each). The plan is drafted in
+.codeo/200/plan-draft.md and waits for the engineer's approval; nothing is written under docs/plans/ yet.
 
 ## Questions
 
@@ -28,6 +27,7 @@ quietly, and the fix is one update command the line names) · warn and carry on 
 major/minor difference, warn on a patch difference.
 
 **Answer:**
+Refuse, exit 1, from `lock.sh verify`. (Engineer, 2026-11-30: "Go with your picks", the recommended option; recorded by the skill.)
 
 ### Q2 — Which readers make that check: only this workflow's own files, or other workflows' dossiers too?
 
@@ -41,6 +41,7 @@ teammate must not stop my unrelated plan), which `/codeo:plan` would quote like 
 non-fatal `codeo:` line per newer workflow (my recommendation) · you name others.
 
 **Answer:**
+Own workflow in `lock.sh verify`, plus a non-fatal `codeo:` line per newer workflow from `inflight.sh` and `overlap.sh`. (Engineer, 2026-11-30: "Go with your picks", the recommended option; recorded by the skill.)
 
 ### Q3 — What does `doctor` compare for the plugin/pin check, and what when `plugin.ref` is not a release tag?
 
@@ -56,6 +57,7 @@ tag. **Options for no `plugin` key at all:** `ok plugin-pin: not pinned` (my rec
 key is optional) · fail.
 
 **Answer:**
+Compare the running plugin's `plugin.json` version with `plugin.ref` minus `v`, fail on any difference. A non-tag ref is `ok … cannot verify`; no `plugin` key is `ok … not pinned`. (Engineer, 2026-11-30: "Go with your picks", the recommended option; recorded by the skill.)
 
 ### Q4 — How deep does the unknown-key check go?
 
@@ -69,6 +71,7 @@ written for a newer codeo".
 recommendation) · top level only.
 
 **Answer:**
+Every documented level, `board.statuses` and `labelTypes` left as free maps, the key table tested against `lib/env.sh`'s header. (Engineer, 2026-11-30: "Go with your picks", the recommended option; recorded by the skill.)
 
 ### Q5 — Key requirement 4, "a malformed dossier or tracker row is reported, not skipped silently": which skips are in scope?
 
@@ -84,6 +87,7 @@ skew) · none here, and I file the three as one follow-up issue through `/codeo:
 which.
 
 **Answer:**
+None: the requirement is already met by `codeo-track.sh` and `dossier-check.sh`; the plan says so and leaves the three date skips alone. (Engineer, 2026-11-30: "Go with your picks", the recommended option; recorded by the skill.)
 
 ### Q6 — Do `install.sh` and the host `codeo` command change, or does `doctor` alone report the mismatch?
 
@@ -98,6 +102,7 @@ recommendation) · also `install.sh` defaults to `plugin.ref` inside a project �
 prints one line when its version differs from the pin · both.
 
 **Answer:**
+`doctor` only; its fail line names the command that installs the pinned version. `install.sh` and the host `codeo` do not change. (Engineer, 2026-11-30: "Go with your picks", the recommended option; recorded by the skill.)
 
 ### Q7 — This plan overlaps #243 on `exclusive:skill:doctor` and `scripts/doctor.sh`: sequence, coordinate or re-scope?
 
@@ -115,6 +120,7 @@ exclusive resource) · proceed and coordinate · re-scope: this issue keeps the 
 check, and the two `doctor` checks move to a new issue.
 
 **Answer:**
+Take the `skill:doctor` lock behind #243; the `doctor` tasks are written against #243's merged output. (Engineer, 2026-11-30: "Go with your picks", the recommended option; recorded by the skill.)
 
 ## Notes
 
@@ -134,6 +140,8 @@ only list of config keys.
 
 - The version has one reader: a `codeo_version` function in `lib/`, printing `plugin.json`'s
   `version`, exposed to skills as `config.sh version`.
+- (Changed at drafting: the dossier stamp is not a header row and `dossier-check.sh` is unchanged. Every `## Log`
+  line carries it, through `usage.sh`'s output, so no skill file changes; the next bullet is superseded.)
 - The lock gains a `codeo: <version>` line, written by `lock.sh`. A dossier gains a `Codeo` row in
   its header table, written by the skill that writes the file, updated to the writer's version
   whenever the file is written.
@@ -158,3 +166,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-11-30 — Q1-Q7 raised · cost: 1m · fable-5-2 73k in + 530k cached / 6k out
+- 2026-11-30 — Q1-Q7 answered, plan drafted for review · cost: 6m · fable-5-2 83k in + 827k cached / 12k out · sonnet-5-5 117k in + 823k cached / 19k out
