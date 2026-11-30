@@ -199,6 +199,15 @@ into follow-up issues now through `/codeo:issue`, with this issue covering the c
 - The tracker and its `templates/containers/` copy change together; a changelog fragment
   `changelog.d/197.md` with a `Shared state:` header is a documentation task (new refs).
 
+### Footprint
+
+```
+files:      scripts/board.sh, scripts/inflight.sh, scripts/overlap.sh, scripts/claim.sh, scripts/cleanup.sh, .devcontainer/codeo-track.sh, .devcontainer/codeo-container.sh, .devcontainer/codeo, .devcontainer/README.md, .sbx/codeo-sandbox.sh, templates/containers/**, .codeo/overlays/init.md, .codeo/overlays/close.md, skills/init/**, skills/close/**, skills/triage/**, tests/board.test.sh, tests/inflight.test.sh, tests/overlap.test.sh, tests/claim.test.sh, tests/track.test.sh, tests/cleanup.test.sh, tests/script-help.test.sh, tests/init-overlay.test.sh, tests/init-skill.test.sh, tests/close-skill.test.sh, tests/triage-skill.test.sh, tests/fixtures/skills-inventory.rules.sha256, docs/handoff.md, docs/skills.md, docs/skills-inventory.md, docs/home-checkout.md, README.md, changelog.d/**
+wiki:       none
+exclusive:  skill:init, skill:close, skill:triage
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
