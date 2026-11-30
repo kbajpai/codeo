@@ -228,7 +228,7 @@
 | `issue:193` | Close the #179 and #182 QC leftovers; board Status Backlog → Ready on the engineer's say-so; init waits for #224 | ready | 2026-11-28 |
 | `issue:194` | Tracker: make codeo safe for several engineers; board Status Backlog | backlog | 2026-11-27 |
 | `issue:195` | Identify the acting user strictly and verify ownership; board Status `Backlog` → `Ready` on the engineer's say-so | ready | 2026-11-27 |
-| `issue:196` | multi-user audit issue #196; board Status Backlog | backlog | 2026-11-27 |
+| `issue:196` | Own and expire shared-environment leases and live signals, with an audited takeover; board Status `Backlog` | ready | 2026-11-30 |
 | `issue:197` | multi-user audit issue #197; board Status Backlog | backlog | 2026-11-27 |
 | `issue:198` | Stop run files, intake drafts, the triage ledger and the archive colliding between engineers; board Status Backlog → Ready, chosen as the one backlog issue touching no file #193, #220 or #227 works on (`scripts/intake.sh` and its tests) | ready | 2026-11-28 |
 | `issue:199` | multi-user audit issue #199; board Status Backlog | backlog | 2026-11-27 |
@@ -295,3 +295,4 @@
 | `qc:239:J2` | inflight.sh and handoff.md say the close wait ends at `pr create` | filed #257 | 2026-11-30 |
 | `qc:239:J3` | changelog.d/239.md Command Line Tools wording | dismissed — already in the released v1.0.13 changelog | 2026-11-30 |
 | `branch:release/v1.0.14` | Merged via #254, still on origin | dismissed — engineer deletes it by hand | 2026-11-30 |
+| `issue:256` | Code and test QC leftovers from #239 and #243; filed 2026-11-30, board Status `Backlog` | ready | 2026-11-30 |
