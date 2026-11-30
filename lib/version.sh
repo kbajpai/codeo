@@ -26,6 +26,14 @@ codeo_version() {
     printf '%s\n' "$v"
 }
 
+# codeo_version_stampable   succeeds only when codeo_version prints an exact X.Y.Z. A development build
+# (1.0.14-dev) is not stampable: it writes no stamp and skips the skew check, since others could not
+# read its stamp.
+codeo_version_stampable() {
+    local v re='^[0-9]+\.[0-9]+\.[0-9]+$'
+    v=$(codeo_version) && [[ $v =~ $re ]]
+}
+
 codeo_version_cmp() {
     local re='^[0-9]+\.[0-9]+\.[0-9]+$' a b i
     [[ ${1:-} =~ $re && ${2:-} =~ $re ]] || { echo '?'; return 0; }

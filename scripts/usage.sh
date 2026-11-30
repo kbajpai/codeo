@@ -38,8 +38,7 @@ fi
 shopt -s nullglob
 files=("$transcript" "${transcript%.jsonl}"/subagents/*.jsonl)
 
-ver=$(codeo_version || true)
-[[ -z $ver ]] || ver="codeo $ver · "
+ver=; if codeo_version_stampable; then ver="codeo $(codeo_version) · "; fi
 
 cat "${files[@]}" | jq -rs --arg since "$since" --arg ver "$ver" '
     def n: if . >= 1e6 then "\(. / 1e5 | round / 10)M"

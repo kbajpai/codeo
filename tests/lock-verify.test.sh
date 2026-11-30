@@ -596,6 +596,20 @@ run_verify
 assert_eq "exit" 0 "$rc"
 assert_eq "stderr empty" "" "$err"
 
+# A development build (a version that is not X.Y.Z) writes no stamp and skips the check, so it
+# never refuses its own lock. lock.sh resolves its plugin root from its own location: run a copy.
+dev_plugin="$scratch_root/dev-plugin"
+mkdir -p "$dev_plugin/.claude-plugin"
+cp -R "$plugin_root/scripts" "$plugin_root/lib" "$dev_plugin/"
+jq '.version = "1.0.14-dev"' "$plugin_root/.claude-plugin/plugin.json" > "$dev_plugin/.claude-plugin/plugin.json"
+
+case_desc="skew: a development version skips the check and passes a good stamp"
+setup alice; write_stamped_lock 1.0.13
+script="$dev_plugin/scripts/lock.sh" run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr empty" "" "$err"
+assert_contains "stdout" "verified #38 as alice" "$out"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

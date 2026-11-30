@@ -291,10 +291,10 @@ verify() {
 # Succeeds, printing the one refusal line, when the newest codeo stamp on #<N> (the lock's `codeo:`
 # line and every Log stamp in <state>/<N>/*.md, or in <state>/done/<N>/*.md once /codeo:close has
 # archived the dossier) is newer than this codeo or cannot be read; fails,
-# printing nothing, when there is no stamp, none is newer, or this codeo's own version is unreadable.
+# printing nothing, when there is no stamp, none is newer, or this codeo's own version is unreadable or not X.Y.Z.
 version_skew() {
     local n=$1 mine stamp newest= cmp unreadable=
-    mine=$(codeo_version) || return 1
+    codeo_version_stampable && mine=$(codeo_version) || return 1
     while IFS= read -r stamp; do
         [[ -n $stamp ]] || continue
         cmp=$(codeo_version_cmp "$stamp" "$mine")
@@ -444,8 +444,8 @@ take() {
             {
                 printf 'issue:   %s\nbranch:  %s\nstarted: %s\nhost:    %s\n' \
                     "$n" "$branch" "$(date -u +%Y-%m-%d)" "$host"
-                # The codeo that took the lock; left out when its own version is unreadable.
-                if v=$(codeo_version); then printf 'codeo: %s\n' "$v"; fi
+                # The codeo that took the lock; left out when its own version is unreadable or not X.Y.Z.
+                if codeo_version_stampable && v=$(codeo_version); then printf 'codeo: %s\n' "$v"; fi
                 printf 'user:    %s\n' "$login"
                 if [[ $host == container && -n $sandbox_flag && $sandbox =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; then
                     # Told which sandbox this checkout runs in: record it, not a volume.

@@ -72,6 +72,13 @@ case_desc=usage_stamps_the_nothing_recorded_form
 out=$("$usage" plan --since 2030-01-01T00:00:00Z)
 assert_eq "nothing recorded is stamped" "${stamp}nothing recorded since 2030-01-01T00:00:00Z" "$out"
 
+case_desc=usage_with_a_development_version_prints_the_line_unchanged
+dev_plugin="$scratch_root/dev-plugin"
+mkdir -p "$dev_plugin/.claude-plugin"
+echo '{"version":"1.0.14-dev"}' > "$dev_plugin/.claude-plugin/plugin.json"
+out=$(CODEO_PLUGIN_ROOT="$dev_plugin" "$usage" plan --since 2030-01-01T00:00:00Z)
+assert_eq "no stamp for a development version" "nothing recorded since 2030-01-01T00:00:00Z" "$out"
+
 case_desc=usage_without_a_readable_version_prints_the_line_unchanged
 out=$(CODEO_PLUGIN_ROOT="$scratch_root/none" "$usage" plan --since 2030-01-01T00:00:00Z)
 assert_eq "no stamp when no version" "nothing recorded since 2030-01-01T00:00:00Z" "$out"
