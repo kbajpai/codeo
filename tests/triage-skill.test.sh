@@ -70,6 +70,7 @@ must_contain "each fingerprint records the answer" 'recorded against every finge
 must_contain "a failed board read is not a mismatch" 'a failed `board.sh status` read is never a mismatch'
 must_contain "mismatch names, never runs" 'a board mismatch: *fix it* (the `board.sh set <N> <status>` command, named, never run'
 must_contain "unavailable is not a mismatch" '`unavailable` is never a mismatch'
+must_contain "an unreadable origin is reported once and skipped" 'When `inflight.sh` exits non-zero, report its one `inflight:` line once under the run'"'"'s `## Notes`, skip the in-flight classification and carry on'
 must_contain "signal branches are not parked work" 'codeo-live/'
 
 must_contain "step 0 asks run-file for the caller's run" 'intake.sh" run-file triage'

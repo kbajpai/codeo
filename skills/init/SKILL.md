@@ -104,6 +104,7 @@ is the container the message names.
    someone else's claim needs the engineer to say so in so many words, and that override goes under
    `## Notes` in `init.md` verbatim — one line, `- <date> — override: "<the engineer's words>"` — in the
    dossier's first commit at step 9, or the resume's commit at step 6.
+   When `inflight.sh` exits non-zero, print its one `inflight:` line and stop: nothing can be said about who has the issue.
    `${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Parallel workflows`.
    An `unverified` login is compared with the assignee like any other, as said above, and the `inflight.sh`
    check applies too. `overlap.sh` has nothing to compare
@@ -149,10 +150,13 @@ is the container the message names.
    <!-- rule: init-06 -->
    A script failure — the likely one is the gh token lacking the `project` scope, and the script
    names the fix — stops the skill too; the Ready check is never skipped because it could not run.
-   The one exception is `unavailable` (a hosted web session — Projects v2 is GraphQL-only and the
-   session's proxy refuses it): that is not a script failure, so note it in `init.md`'s
-   `## Outcome` and continue as if the check passed, rather than stopping. Every other outcome —
-   `none`, `unset`, a column before `$READY`, or a real script failure — still stops the skill.
+   A board `status` of `unavailable` stops the skill too (a hosted web session — Projects v2 is
+   GraphQL-only and the session's proxy refuses it): ask the engineer whether the card is Ready,
+   and continue only when they say in so many words that it is. Record their words under `## Notes`
+   in `init.md` as `- <date> — board unavailable: engineer confirmed the card is Ready: "<words>"`,
+   and write the Board row of `## Outcome` as `unavailable — Ready confirmed by the engineer`.
+   Without those words, stop: the Ready check is never skipped because it could not run.
+   Every other outcome — `none`, `unset`, a column before `$READY`, or a real script failure — still stops the skill.
 
 4. **Read the whole issue and restate it in 3-5 lines** — problem, acceptance criteria,
    out-of-scope, unresolved questions. This is the heart of the `## Outcome` below, written once.
@@ -179,6 +183,7 @@ is the container the message names.
      `dir` is `.codeo/done/<N>` is step 3's `(PR open)` stop; that stop also covers an archive
      pushed before its pull request exists. When this issue has more than one row,
      stop and name every branch: one workflow is never started on two.
+     When `inflight.sh --branches` exits non-zero, print its one `inflight:` line and stop: nothing can be said about who has the issue.
    - *No row: derive.* The name comes from
      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/branch-name.sh" <N>`, which prints
      `<type>/<N>-<slug>` — never chosen by the agent, so two `init`s on one issue derive one name,
@@ -360,8 +365,8 @@ is the container the message names.
     branch, and `git show origin/<branch>:.codeo/<N>/init.md` shows the dossier. A checkout of a
     branch without it comes up with no lock, and every later skill in it refuses to start. With a
     board, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" status <N>` prints `$IN_PROGRESS` — or
-    `unavailable` in a web session, the exception step 3 names, where the card was moved by hand
-    at step 9 or is still to be.
+    `unavailable` in a web session, where the card was moved by hand
+    at step 9 or is still to be — step 3 let the run start only on the engineer's word that it was Ready.
 
 11. **Take the lock and hand off** to `/codeo:plan`. With a host workflow, do as its text says —
     where the lock is taken and how that checkout is opened — and say so here.
@@ -416,7 +421,7 @@ judges against.
 | Issue | <html_url> — <title> |
 | State | open · labels `<label>` |
 | Branch | `<branch>` off `<base>` at `<sha>` |
-| Board | <ready status> → <in-progress status> (or `not configured`, or `unavailable`) |
+| Board | <ready status> → <in-progress status> (or `not configured`, or `unavailable — Ready confirmed by the engineer`) |
 
 **Problem.** Three to five lines, restated from the issue.
 

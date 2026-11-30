@@ -59,6 +59,15 @@ step_contains "either TODO case ends the turn" 11 'Either way, end the turn with
 # Whole file: step() would stop at step 3's first rule comment.
 grep -qF -- 'scripts/github.sh" user whoami' "$skill" || fail "the skill never runs user whoami"
 grep -qF -- 'When `user whoami` exits 1, print its one `codeo:` line and stop' "$skill" || fail "the skill does not stop on whoami's exit 1"
+
+# #197: an unreadable origin or an unverified Ready stops init.
+grep -qF -- 'When `inflight.sh` exits non-zero, print its one `inflight:` line and stop: nothing can be said about who has the issue' "$skill" || fail "step 3 does not stop on inflight.sh's exit 1"
+grep -qF -- 'When `inflight.sh --branches` exits non-zero, print its one `inflight:` line and stop: nothing can be said about who has the issue' "$skill" || fail "step 6 does not stop on inflight.sh --branches' exit 1"
+grep -qF -- 'A board `status` of `unavailable` stops the skill too' "$skill" || fail "init-06 does not stop on unavailable"
+grep -qF -- 'and continue only when they say in so many words that it is' "$skill" || fail "init-06 has no engineer confirmation"
+grep -qF -- '- <date> — board unavailable: engineer confirmed the card is Ready: "<words>"' "$skill" || fail "init-06 has no Notes line"
+grep -qF -- 'unavailable — Ready confirmed by the engineer' "$skill" || fail "no Outcome Board row for a confirmed unavailable"
+! grep -qF -- 'continue as if the check passed' "$skill" || fail "init-06 still continues as if the check passed"
 ! grep -qF -- 'say so and continue' "$skill" || fail "the skill still says [say so and continue]"
 ! grep -qF -- 'never compared with an assignee' "$skill" || fail "the skill still exempts an unverified login from the assignee comparison"
 ! grep -qF -- 'skips only the assignee comparison' "$skill" || fail "the skill still says an unverified login skips the assignee comparison"

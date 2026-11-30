@@ -125,7 +125,8 @@ is the container the message names.
       - any `## Outcome` or `## Notes` line promising later work without an issue number next to it.
    2. **Parked work:**
       - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/inflight.sh"` for every workflow on a pushed branch,
-        with its last step, assignee and the `touched:`, `waits:` and `verdict:` lines. Read the
+        with its last step, assignee and the `touched:`, `waits:` and `verdict:` lines.
+        When `inflight.sh` exits non-zero, report its one `inflight:` line once under the run's `## Notes`, skip the in-flight classification and carry on. Read the
         threshold with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.triage.parkedDays // 7'`.
         A workflow whose `touched:` day count is more than the threshold is asked about as parked
         work, and so is one assigned to nobody: quote its `touched:` line and the threshold
