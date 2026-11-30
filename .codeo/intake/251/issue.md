@@ -1,8 +1,8 @@
-# Issue — issue (draft: release v1.0.14 and pin codeo to it)
+# Issue #251 — issue
 
 ## Where this stands
 
-Round 1. No open release issue exists (searched "release"; the last one, #234 for v1.0.13, is closed). Q1-Q3 answered (defaults); draft awaiting approval at the review gate.
+Filed as #251.
 
 ## Outcome
 
