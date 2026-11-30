@@ -41,3 +41,21 @@ codeo_stamps_of() {
         -e 's/^- .*cost: codeo ([^ ]+).*$/\1/p; t' \
         -e 's/^- .*cost: codeo ([^ ]+)$/\1/p'
 }
+
+# codeo_skew_warn <M>   read dossier text on stdin (all of workflow #M's files), and when its newest
+#                       stamp is newer than this plugin, or cannot be read as X.Y.Z, print one line on
+#                       stderr: `codeo: #<M> was written by codeo <X>, this is codeo <Y>; its footprint
+#                       may be read wrongly`. Prints nothing for an older or absent stamp or when this
+#                       plugin's own version is unreadable. Always returns 0: it never fails a caller.
+codeo_skew_warn() {
+    local m=$1 mine stamp newest= c
+    mine=$(codeo_version) || { cat >/dev/null; return 0; }
+    while IFS= read -r stamp; do
+        c=$(codeo_version_cmp "$stamp" "$mine")
+        if [[ $c == '?' ]]; then newest=$stamp; break; fi
+        [[ $c == 1 ]] || continue
+        if [[ -z $newest ]] || [[ $(codeo_version_cmp "$stamp" "$newest") == 1 ]]; then newest=$stamp; fi
+    done < <(tr -d '\r' | codeo_stamps_of)
+    [[ -z $newest ]] || echo "codeo: #$m was written by codeo $newest, this is codeo $mine; its footprint may be read wrongly" >&2
+    return 0
+}

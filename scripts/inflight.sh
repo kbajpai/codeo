@@ -44,6 +44,10 @@
 #       --live prints `live.sh list --tsv`'s lines (issue, user, machine, host, age in seconds) after a
 #       fetch, minus the --except issue, and nothing when no one is live. A failed fetch exits 1 with the
 #       reason on stderr and nothing on stdout. It cannot be combined with --tsv or --branches.
+#       Version skew: for each workflow whose dossiers carry a `cost: codeo <v>` stamp newer than this plugin
+#       (or one that is not X.Y.Z), one line on stderr — `codeo: #<N> was written by codeo <X>, this is
+#       codeo <Y>; its footprint may be read wrongly` — naming the newest stamp. In every mode but --live
+#       (which reads no dossier); stdout and the exit code are untouched. An older or absent stamp is silent.
 #
 # A workflow is a branch on origin, other than the base branch and codeo/intake, carrying a dossier:
 # at <state>/<N>/ while it is being worked, or at <state>/done/<N>/ once close has opened its PR —
@@ -52,6 +56,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
 
 steps=(issue init plan implement qc close)
 
@@ -337,6 +342,8 @@ while IFS= read -r ref; do
             state=working state_token=working
         fi
         found=1
+        # A workflow written by a newer codeo may be read wrongly here: one line on stderr, never fatal.
+        for s in "${steps[@]}"; do git show "$sha:$dir/$s.md" 2>/dev/null || true; done | codeo_skew_warn "$n"
         if [[ -n $branches ]]; then
             rows+=$(printf '%s\t%s\t%s' "$n" "$branch" "$dir")$'\n'
             continue

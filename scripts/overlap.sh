@@ -23,6 +23,10 @@
 #       is no new overlap. Exit 1 on a usage error or when this branch cannot be diffed
 #       (`overlap: cannot diff <range>`); another workflow whose diff cannot be made is skipped with
 #       `overlap: skipping #<M>'s changed paths` on stderr, its footprint still compared, and the run exits 0.
+#       Version skew: another workflow whose dossiers carry a `cost: codeo <v>` stamp newer than this
+#       plugin (or one that is not X.Y.Z) gets one line on stderr, naming the newest stamp — `codeo: #<M>
+#       was written by codeo <X>, this is codeo <Y>; its footprint may be read wrongly`. Stdout and the
+#       exit code are untouched; an older or absent stamp is silent. Not given by --outside.
 #   overlap.sh --outside <N> [--base <ref>] [--head <ref>]
 #       Prints this branch's changed paths that match none of its own `files` globs, one per line.
 #       With --head the diff is `git diff --name-only <base>...<head>` (--base defaults to
@@ -42,6 +46,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
 
 usage() {
     echo "usage: overlap.sh <N>" >&2
@@ -214,6 +219,8 @@ while IFS=$'\t' read -r m branch dir; do
     [[ -n $m ]] || continue
     sha=$(git rev-parse "origin/$branch" 2>/dev/null) || continue
     theirplan=$(git show "$sha:$dir/plan.md" 2>/dev/null || true)
+    # A workflow written by a newer codeo may be read wrongly here: one line on stderr, never fatal.
+    for step in issue init plan implement qc close; do git show "$sha:$dir/$step.md" 2>/dev/null || true; done | codeo_skew_warn "$m"
     mapfile -t their_globs < <(footprint files <<<"$theirplan")
     mapfile -t their_excl < <(footprint exclusive <<<"$theirplan")
     their_wiki=()

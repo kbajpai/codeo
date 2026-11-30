@@ -59,6 +59,7 @@ plugin="$scratch_root/plugin"
 mkdir -p "$plugin"
 cp -R "$plugin_src/scripts" "$plugin/scripts"
 cp -R "$plugin_src/lib" "$plugin/lib"
+cp -R "$plugin_src/.claude-plugin" "$plugin/.claude-plugin"
 cat > "$plugin/scripts/github.sh" <<'GHSTUB'
 #!/usr/bin/env bash
 set -o pipefail
@@ -1111,6 +1112,57 @@ case_desc="waits_after_a_resumed_abandon"
 assert_contains "plan owed" "  waits:     /codeo:plan" "$(w_block 64)"
 case_desc="waits_nothing_known_when_only_the_park_is_finished"
 assert_contains "line" "  waits:     nothing known" "$(w_block 65)"
+
+# Version skew (#200): another workflow written by a newer codeo is one stderr line, never a change to stdout.
+this_ver=$(jq -r .version "$plugin_src/.claude-plugin/plugin.json")
+k_origin=$(fresh_repo)
+k_log() { printf '# plan\n\n## Outcome\n\nDone.\n\n## Log\n\n- 2026-11-10 — planned · cost: codeo %s · 3m · model x\n' "$1"; }
+k_branch() { # k_branch <n> <stamp|""> [<second-file stamp>]
+    touched_branch "$k_origin" "feat/k$1"
+    if [[ -n ${2:-} ]]; then
+        raw_dossier "$k_origin" "$1" plan 2026-11-10 "$(k_log "$2")"
+    else
+        raw_dossier "$k_origin" "$1" plan 2026-11-10 "$(printf '# plan\n\n## Outcome\n\nDone.\n\n## Log\n\n- 2026-11-10 — planned\n')"
+    fi
+    [[ -z ${3:-} ]] || raw_dossier "$k_origin" "$1" qc 2026-11-10 "$(k_log "$3")"
+}
+for n in 41 42 43 44 45; do
+    printf '{"number":%s,"labels":[],"assignees":[]}' "$n" > "$stub_dir/GET_repos_o_n_issues_$n.json"
+done
+k_branch 41 99.0.0
+k_branch 42 99.0.0 98.0.0
+k_branch 43 0.0.1
+k_branch 44 ""
+k_branch 45 1.0
+git -C "$k_origin" checkout -q main
+k_clone=$(clone_of "$k_origin")
+k_run() { # k_run <outfile> <errfile> args... — stdout and stderr kept apart; prints the exit code
+    local o=$1 e=$2 rc=0
+    shift 2
+    (cd "$k_clone" && CODEO_TODAY=2026-11-17 PATH="$stub_bin:$PATH" bash "$plugin/scripts/inflight.sh" "$@" >"$o" 2>"$e") || rc=$?
+    echo "$rc"
+}
+k_out="$scratch_root/k.out" k_err="$scratch_root/k.err"
+
+case_desc="skew_warns_once_per_workflow_on_stderr_in_every_dossier_mode"
+for mode in "" --tsv --branches; do
+    # The same run with a plugin newer than every stamp: the stdout and the exit code to compare with.
+    jq '.version = "999.0.0"' "$plugin_src/.claude-plugin/plugin.json" > "$plugin/.claude-plugin/plugin.json"
+    rc_ref=$(k_run "$scratch_root/k.ref" "$scratch_root/k.referr" $mode)
+    cp "$plugin_src/.claude-plugin/plugin.json" "$plugin/.claude-plugin/plugin.json"
+    rc=$(k_run "$k_out" "$k_err" $mode)
+    assert_eq "exit [$mode]" "$rc_ref" "$rc"
+    assert_eq "stdout [$mode]" "$(cat "$scratch_root/k.ref")" "$(cat "$k_out")"
+    assert_eq "reference run is silent for readable stamps [$mode]" "" "$(grep 'written by codeo' "$scratch_root/k.referr" | grep -v '#45 ' || true)"
+    want="codeo: #41 was written by codeo 99.0.0, this is codeo $this_ver; its footprint may be read wrongly
+codeo: #42 was written by codeo 99.0.0, this is codeo $this_ver; its footprint may be read wrongly
+codeo: #45 was written by codeo 1.0, this is codeo $this_ver; its footprint may be read wrongly"
+    assert_eq "stderr warnings [$mode]" "$want" "$(grep '^codeo: #' "$k_err" || true)"
+done
+
+case_desc="skew_live_prints_no_warning"
+rc=$(k_run "$k_out" "$k_err" --live)
+assert_eq "stderr" "" "$(grep 'written by codeo' "$k_err" || true)"
 
 if ((failures)); then
     echo "$failures case(s) failed"
