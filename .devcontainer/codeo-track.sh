@@ -227,22 +227,60 @@ load() {
     esac
 }
 
+# The effect the caller wants written: eff_cmd (add|mark), eff_kind, eff_name, eff_host and, for mark,
+# eff_status. `effect_present` reads the rows[] just parsed and succeeds when it is there: for add an active
+# row of that kind, name and host; for mark no active row of that kind and name (on this host unless a
+# branch) is left. It is a check of the effect, not of the bytes, so a later writer that merged our row
+# keeps it true. `wrote` is 1 once this run has written the comment.
+eff_cmd=; eff_kind=; eff_name=; eff_host=; eff_status=
+wrote=0
+effect_present() {
+    local r k nm h s c rm found=0
+    for r in ${rows[@]+"${rows[@]}"}; do
+        IFS='|' read -r k nm h s c rm <<< "$r"
+        [[ $k == "$eff_kind" && $nm == "$eff_name" ]] || continue
+        case $eff_cmd in
+            add) [[ $h == "$eff_host" && $s == active ]] && found=1 ;;
+            mark) { [[ $k == branch ]] || [[ $h == "$eff_host" ]]; } && [[ $s == active ]] && found=1 ;;
+        esac
+    done
+    if [[ $eff_cmd == add ]]; then [[ $found -eq 1 ]]; else [[ $found -eq 0 ]]; fi
+}
+
+# verify_write <N> <hint>: read the comment again after a PATCH. Succeeds when the effect is there; returns 10
+# when another writer's later write erased it (the caller starts again from the fresh body); a failed read
+# or an unreadable table ends the run with exit 3.
+verify_write() {
+    local n=$1 hint=$2 vbody
+    vbody=$(read_body "$cid") || fail_record "could not verify tracking comment $cid on #$n after updating it; $hint"
+    parse_body "$vbody" || fail_record "could not verify tracking comment $cid on #$n after updating it; $hint"
+    effect_present || return 10
+    return 0
+}
+
 # save <N> <manual-hint>: POST (no comment yet) or PATCH the rebuilt body. Just before a PATCH the comment
 # is read again: when it is no longer the body load read, nothing is written and save returns 10 (the
-# caller starts again from the fresh body). After a POST the comments are
-# listed again: when an older tracking comment now exists (two first creations raced), our rows are merged
-# into it and the comment just created is deleted, so the issue keeps one.
+# caller starts again from the fresh body). After every PATCH the comment is read once more and the
+# caller's effect checked; when another writer's write erased it, save returns 10 too. After a POST the
+# comments are listed again: when an older tracking comment now exists (two first creations raced), our
+# rows are merged into it, the comment just created is deleted, and the merge is verified like any PATCH,
+# so the issue keeps one. A created comment that is not recognised is deleted again.
 save() {
-    local n=$1 hint=$2 f newid r have x body mine=()
+    local n=$1 hint=$2 f newid r have x body mine=() msg
     new_tmp || fail_record "could not write a temporary file; $hint"
     f=$tmp_file
     { printf '%s' "$head_text"; build_table_text; printf '%s' "$tail_text"; } > "$f"
     if [[ -z $cid ]]; then
-        newid=$(gh api -X POST "repos/$slug/issues/$n/comments" -F "body=@$f" --jq .id 2>/dev/null) \
-            || fail_record "could not create the tracking comment on #$n; $hint"
+        newid=$(gh api -X POST "repos/$slug/issues/$n/comments" -F "body=@$f" --jq .id 2>/dev/null)             || fail_record "could not create the tracking comment on #$n; $hint"
         newid=${newid%%$'\n'*}
         find_comment "$n" || fail_record "could not verify the tracking comment on #$n after creating it; $hint"
-        [[ -n $cid && -n $newid ]] || fail_record "the created comment ${newid:-(id unknown)} on #$n is not recognised as the tracking comment (marker or author association); $hint"
+        if [[ -z $cid || -z $newid ]]; then
+            msg="the created comment ${newid:-(id unknown)} on #$n is not recognised as the tracking comment (marker or author association); $hint"
+            if [[ -n $newid ]] && ! gh api -X DELETE "repos/$slug/issues/comments/$newid" >/dev/null 2>&1; then
+                msg="$msg; the created comment $newid could not be deleted — delete it by hand"
+            fi
+            fail_record "$msg"
+        fi
         [[ $cid != "$newid" ]] || return 0
         mine=(${rows[@]+"${rows[@]}"})
         body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
@@ -255,13 +293,17 @@ save() {
         { printf '%s' "$head_text"; build_table_text; printf '%s' "$tail_text"; } > "$f"
         gh api -X PATCH "repos/$slug/issues/comments/$cid" -F "body=@$f" >/dev/null 2>&1 \
             || fail_record "could not update tracking comment $cid on #$n; $hint"
+        wrote=1
         gh api -X DELETE "repos/$slug/issues/comments/$newid" >/dev/null 2>&1 \
             || fail_record "could not delete the duplicate tracking comment $newid on #$n; $hint"
+        verify_write "$n" "$hint"
     else
         body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
         [[ $body == "$loaded_body" ]] || return 10
         gh api -X PATCH "repos/$slug/issues/comments/$cid" -F "body=@$f" >/dev/null 2>&1 \
             || fail_record "could not update tracking comment $cid on #$n; $hint"
+        wrote=1
+        verify_write "$n" "$hint"
     fi
 }
 
@@ -280,6 +322,7 @@ cmd_add() {
     row="| $kind | \`$name\` | $host | active | $created | |"
     [[ -n $host ]] || row="| $kind | \`$name\` | | active | $created | |"
     hint="add this row by hand: $row"
+    eff_cmd=add; eff_kind=$kind; eff_name=$name; eff_host=$host
     local attempt=0 rc dup
     while [[ $attempt -lt $max_attempts ]]; do
         attempt=$((attempt + 1))
@@ -311,6 +354,7 @@ cmd_mark() {
     hint="set $kind \`$name\` to $status ($removed) in the tracking comment by hand"
     local attempt=0 rc
     note="track: no active $kind $name row on $host in #$n's tracking comment; nothing changed"
+    eff_cmd=mark; eff_kind=$kind; eff_name=$name; eff_host=$host; eff_status=$status
     while [[ $attempt -lt $max_attempts ]]; do
         attempt=$((attempt + 1))
         changed=0; i=0
@@ -324,7 +368,8 @@ cmd_mark() {
             fi
             i=$((i + 1))
         done
-        [[ $changed -eq 1 ]] || { printf '%s\n' "$note"; return 0; }
+        # After a write of this run, no active row left is the effect already in place: say nothing.
+        [[ $changed -eq 1 ]] || { [[ $wrote -eq 1 ]] || printf '%s\n' "$note"; return 0; }
         save "$n" "$hint"; rc=$?
         [[ $rc -eq 10 ]] || return $rc
     done

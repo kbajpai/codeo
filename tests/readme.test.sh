@@ -489,7 +489,7 @@ done < <(pipefail_hits "${BASH_SOURCE[0]}")
 # Wording pins (#197): the tracker's wording says what the code does, and the claim pages say what the scripts do.
 for f in docs/home-checkout.md .devcontainer/README.md; do
     ! grep -qF 'both survive' "$repo/$f" || fail tracker-overclaim "$f still says two simultaneous adds both survive"
-    grep -qF 'can still lose a row' "$repo/$f" || fail tracker-gap "$f does not say a write racing the last gap can lose a row"
+    grep -qF 'no compare-and-swap, so the check cannot rule out a row erased by another writer' "$repo/$f" || fail tracker-gap "$f does not say the check cannot rule out a row erased by a later write"
     grep -qF 'kept changing' "$repo/$f" || fail tracker-kept "$f does not name the kept changing line"
 done
 grep -qF 'claim.sh --resume` creates the claim ref when the workflow'"'"'s branch has none' "$repo/docs/handoff.md" || fail handoff-resume "docs/handoff.md does not say --resume creates the claim ref when the branch has none"
