@@ -123,6 +123,8 @@ step_contains "a fresh claim reads exit 4 as skipped" 9 'Exit 4'
 step_contains "a fresh claim reports board: skipped" 9 'board: skipped — #<N> is <current>'
 step_contains "a resume reads exit 4 as skipped" 6 'board: skipped — #<N> is <current>'
 
+step_contains "the status block defines BACKLOG for the resume --from list" 3 'BACKLOG=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '"'"'.board.statuses.backlog // "Backlog"'"'"')'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

@@ -134,6 +134,7 @@ is the container the message names.
    ```bash
    READY=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.board.statuses.ready // "Ready"')
    IN_PROGRESS=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.board.statuses.inProgress // "In progress"')
+   BACKLOG=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.board.statuses.backlog // "Backlog"')
    ```
 
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" status <N>` must print `$READY` — the Status on
