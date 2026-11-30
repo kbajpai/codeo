@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 finished: qc round 1's blocking findings F1-F3 and the implement-owned non-blocking ones F4-F6 and F8 are fixed, reviewed and pushed; F7 and F9 are the plan's. The build step (`true`) passes. Next: `/codeo:qc`.
+Round 3 finished: qc round 2's blocking finding F11 and the implement-owned non-blocking ones F13-F15 and F17-F19 are fixed, reviewed and pushed; F7, F9 and F12 are the plan's. The build step (`true`) passes. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -76,7 +76,33 @@ Final-review fix wave: `skills/triage` re-checks in-flight state (`inflight.sh -
 - Review minors deferred: the `--release` classifier is narrower than the file's other one (a server-side compare-and-swap loss ends as exit 1, never a deletion); no test pins a bare `[remote rejected]` on the leased delete; the fetch leaves `refs/remotes/origin/codeo-claim/<N>` behind; the Resume skip does not repeat "leave the item unrecorded"; `tests/triage-skill.test.sh` guards Mark Ready but not Leave-in-backlog against a Resume exception; a loose `is left in place` pin in `tests/readme.test.sh`.
 
 
+### Round 3
+
+2026-11-30
+(send-back from qc.md round 2)
+
+**Built** (commits `0338978`, `2f43a81`), answering qc round 2's findings — each checked against the code before work started; all held:
+
+- **F11 (blocking in round 2):** `.devcontainer/codeo-track.sh` and its `templates/containers/` copy read the comment again after every write, ordinary and duplicate-merge, and check this writer's effect is present (`add`: an active row of the same kind, name and host; `mark`: no active matching row remains). When another writer erased it, the caller's loop re-loads, re-applies and writes again within the same 5 attempts, ending in exit 3 `kept changing`; a failing post-write read is exit 3 `could not verify`. A `mark` retry after the process's own earlier write is silent. `docs/home-checkout.md`, `.devcontainer/README.md` and the changelog bullet say exactly this, including that a row erased by a write landing after this writer's last check cannot be ruled out.
+- **F12 tidy:** an unrecognised just-created comment is deleted (a failed delete is reported in the same `track:` line).
+- **F13:** `skills/init` step 6 treats `couldn't find remote ref` on the claim fetch as a released claim and derives; any other fetch failure stops.
+- **F14, F17:** `skills/close` step 16 says a failed `--release` prints git's message (lock still goes); the stash path has its own command without `claim.sh --release` and a pin that it never releases.
+- **F15:** `claim.sh --release <N> <repo> <branch>` compares the claim's branch before the hosted-session exit, so a hosted close never names another branch's claim for deletion.
+- **F18:** `docs/handoff.md` and `changelog.d/197.md` say what the assignee re-read and the unreadable-origin stops really do (`/codeo:init` stops; implement, qc, close and plan stop through their `overlap.sh` runs).
+- **F19:** `read_claim` requires the commit's `Issue:` line to equal the issue number the ref is for; one earlier test fixture that built claim #8 with `Issue: 7` was corrected.
+
+**Build:** the configured suite's build command (`true`) exits 0. Each task's implementer ran its covering tests and the whole suite (`all cases passed`); grading is `/codeo:qc`'s.
+
+**Deviations and rulings** (each with what it costs if wrong):
+- F11: verify-after-write narrows the window and makes a lost row visible when the erased writer checks afterwards, but it cannot close it: a row erased by another writer's write that lands after this writer's last check stays undetectable, because GitHub's comment API has no compare-and-swap. Criterion "two simultaneous tracker adds both survive" is therefore met as far as the API allows, not absolutely. The only complete answer is one comment per row (rejected at Q5); if the engineer wants the strict guarantee that is a `/codeo:plan` decision. Cost: a row can be missing from the tracking comment after a rare race; the only tracker reader that acts on the rows is `confirm`, so the effect is a missing "already on record" warning.
+- F12's login-matching rule (accept the current `gh` login as well as an association) changes plan decision Q4 and stays `/codeo:plan`'s; only the delete-the-unrecognised-comment tidy was done.
+- F7 and F9 (`/codeo:plan`'s, non-blocking, carried from round 1): `skills/plan` step 8 has no stop of its own on an unreadable origin, and seven files sit outside the plan's footprint (`skills/cleanup/SKILL.md`, `tests/cleanup-skill.test.sh`, `tests/close-removal.test.sh`, `tests/cmd-mode.test.sh`, `tests/codeo-command.test.sh`, `tests/readme.test.sh`, `tests/sandbox.test.sh`). A later plan round must list them or `qc-verdict` fails the archiving pull request.
+- F16 accepted as documented behaviour (a resume leaves the claim naming the original claimant; "since" is the branch tip's date).
+- Review minors deferred: `mark` verify treats a row erased entirely as success and matches any active row of that kind, name and host; no `mark` exhaustion test; a long header comment line in `claim.sh`; "the release" in the stash paragraph can read as the claim release; step 6's "Then `claim.sh --claimed`" lacks "otherwise" after the derive case; no hosted fetch-failure test for `--release`.
+
+
 ## Log
 
 - 2026-11-30 — implemented: 12 tasks, 7 fix rounds, one whole-branch review and one fix wave · cost: codeo 1.0.14 · 70m · sonnet-5-5 1.7M in + 54.2M cached / 311k out
 - 2026-11-30 — round 2: send-back from qc.md round 1, F1-F6 and F8 fixed in 3 tasks · cost: codeo 1.0.14 · 14m · sonnet-5-5 311k in + 12.6M cached / 60k out
+- 2026-11-30 — round 3: send-back from qc.md round 2, F11-F15 and F17-F19 fixed in 2 tasks · cost: codeo 1.0.14 · 14m · sonnet-5-5 280k in + 11.1M cached / 54k out
