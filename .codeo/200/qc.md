@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written and routed back to `/codeo:implement`: one blocking finding (F12, the skew check does not read an archived dossier); the two blocking findings of round 1 are fixed and re-checked. Build and the full suite pass.
+Round 3 is written and routed back to `/codeo:implement`: two blocking findings (F19, F20: the stamp reader scopes and fences wrongly across dossier files); round 2's blocking finding is fixed and re-checked. Build and the full suite pass.
 
 ## Questions
 
@@ -107,7 +107,47 @@ Blocking findings from earlier rounds: F1 and F2, both fixed (above).
 
 **Verdict: back to `/codeo:implement`.** Fix F12 (read the archived dossier under `done/<N>` in the skew check, with a test); F13, F14, F15, F16 and F18 are cheap to take in the same round; F4, F5, F8, F9, F11 and F17 are for a plan round or follow-up issues.
 
+### Round 3 — 2026-11-30
+
+Graded base: 90a6c5c12d51a59725728fdeaf13ba3169983c38
+
+**Sync and scope.** `sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main` (exit 0), so no `Behind:` line. `overlap.sh 200` printed nothing (exit 0). `scope.sh origin/main HEAD` printed `suite.shell=true` after `scope: suite shell needed for unclassified paths:` and the seven paths `.codeo/200/{implement,init,issue,plan,qc}.md`, `README.md`, `changelog.d/200.md`.
+
+**Build.** The `shell` suite's build is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (whole `shell` suite, this pass, after the sync): `all cases passed`, exit 0, 2m18s.
+
+**Footprint.** `overlap.sh --outside 200` printed `lib/env.sh`, `tests/init.test.sh` and `tests/readme.test.sh` (exit 0), as in rounds 1 and 2 (F5). `plan.md` still has no `### Round 2`, so it is not blocking by rule.
+
+**Round 2's blocking finding, re-checked by hand this pass.** F12 (blocking in round 2) — fixed by 6cdefa7: `version_skew` now reads `$CODEO_STATE_DIR/done/<N>/*.md` as well (`scripts/lock.sh:308`), the Log stamp `cost: codeo 1.0.14` in an archived dossier reads as `1.0.14`, and `tests/lock-verify.test.sh` has the three archived-dossier cases. F13, F14, F16 and F18 are fixed in fea6ea1, f202656 and c9da29e; this issue's own dossiers and lock carry no stamp that would refuse (`codeo_stamps_of` over `.codeo/200/*.md` and `.codeo/active` printed nothing).
+
+**Criteria.**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | An older codeo reading a newer dossier prints one `codeo:` line. | `tests/lock-verify.test.sh` skew cases (lock stamped newer, Log stamped newer, archived dossier stamped newer, equal and older pass, mangled, override, CRLF, prose, fenced example) and `tests/inflight.test.sh` / `tests/overlap.test.sh` skew cases | not met for one input class: stamps are read from every dossier file as one concatenated stream, so an unclosed fence in an earlier file (an issue body copied into `issue.md` that ends inside a code block) hides the stamps of every later file, and the older codeo passes `verify` on a dossier a newer one wrote (F20, reproduced by hand); the lock, a Log stamp in a well-formed dossier and an archived dossier are covered |
+| 2 | `doctor` fails on a plugin/pin mismatch and on an unknown config key. | `tests/doctor.test.sh` plugin-pin and config-keys cases; by-hand runs in round 2 | met |
+| 3 | Tests cover each case. | `tests/version.test.sh`, `tests/usage.test.sh`, `tests/lock.test.sh`, `tests/lock-verify.test.sh`, `tests/inflight.test.sh`, `tests/overlap.test.sh`, `tests/doctor.test.sh` | met for the cases the criteria name; none covers an unclosed fence in an earlier file, a column-0 stamp line outside the lock, or a development build in `inflight`, `overlap` and `plugin-pin` (F19-F22) |
+
+**Documentation.** The pages the diff touches agree with the code on the refusal, the archived dossier, the development-version rule for `lock.sh` and `usage.sh`, both doctor checks and the flat-key hint. Two statements are untrue: `changelog.d/200.md` says a development version "skips the check", which holds for `lock.sh verify` but not for the warnings in `inflight.sh` and `overlap.sh` (F21), and `docs/handoff.md`, the README troubleshooting entry and `docs/updating.md` say the fix for an unreadable stamp is to correct it "in the lock or in the `## Log` line", which is wrong when the line is in issue text or notes (F19). No added page line carries an issue number or "now".
+
+**Independent review** (reviewer model `opus`, handed the criteria and the diff only): "Ready to merge? With fixes." Its six findings are classified below; I reproduced items 1 to 3 by hand (a newer stamp in `plan.md` after an unclosed fence in `issue.md` printed nothing; `codeo: 2.x` and `codeo: 9.9.9` at column 0 each printed as stamps; a plugin at `1.0.14-dev` warned about a `1.0.13` stamp).
+
+**Findings.**
+
+- **F19 — blocking, `/codeo:implement`'s.** `codeo_stamps_of` applies its column-0 lock rule to every dossier file and its Log rule to any bullet anywhere, not to the lock and to `## Log` only. `issue.md` carries the GitHub issue body verbatim, and notes and QC findings quote locks; a line `codeo: 2.x` or `codeo: 9.9.9` at column 0 outside a fence reads as a stamp, and `lock.sh verify` then refuses with the unreadable-stamp or newer-stamp line, which `--override` does not lift, while the documented fix ("correct the stamp in `.codeo/active` or in the `## Log` line") points at the wrong place. This is the same class as round 2's F15, which round 2 ruled non-blocking as a low-probability false positive; with `issue.md` as a verbatim, user-written source and an issue about codeo itself the likely carrier, and the refusal unoverridable, it is blocking. Fix: the `codeo:` rule reads only the lock's text and the Log rule only lines under `## Log`; callers feed the lock and each dossier file separately.
+- **F20 — blocking, `/codeo:implement`'s.** The fence skip added in round 1's fix wave keeps its state across the concatenated files (`cat <dir>/*.md` in `version_skew`, the per-step `git show` loops in `inflight.sh` and `overlap.sh`), and toggles on any fence marker whatever its type or length, so one unclosed fence, or a three-backtick line inside a `~~~` block, hides every later stamp: the check fails open on shared input, which defeats criterion 1. Fix: reset the fence state per file (read each file on its own), and close a fence only with the same character and at least the opener's length. F19's per-file reading is the same change.
+- **F21 — non-blocking, `/codeo:implement`'s.** `codeo_skew_warn` does not use `codeo_version_stampable`, so a development build warns about every stamped workflow in `inflight.sh` and `overlap.sh` (reproduced), against the changelog's "skips the check". Guard it like `version_skew`; add a case to each of the two tests.
+- **F22 — non-blocking, `/codeo:implement`'s.** `plugin-pin` with a development version such as `1.0.14-dev` gets `?` from the comparison, falls into the "older" branch and tells the engineer to install the pinned release; it should say `ok … cannot verify` (the plugin's version is not a release). The README `plugin-pin` paragraph then needs the case.
+- **F23 — non-blocking, `/codeo:plan`'s.** One stray newer stamp (a pre-release run once on a project pinned to an older release) leaves every teammate between the pin and the refusal until the pin moves or the Log lines are edited; `docs/updating.md` mentions moving the pin but not this trap. A design and documentation point for a plan round.
+- **F4, F5, F8, F9, F11, F15, F17 (earlier rounds) — non-blocking, unchanged.** F15 is superseded by F19. The reviewer also notes the issue's fourth Key Requirement (a malformed dossier or tracker row is reported, not skipped silently) is not an acceptance criterion; `plan.md` Q5 settled it as already met by `codeo-track.sh` and `dossier-check.sh`.
+
+Blocking findings from earlier rounds: F1, F2 (round 1) and F12 (round 2), all fixed.
+
+**Verdict: back to `/codeo:implement`.** Fix F19 and F20 together (read the lock and each dossier file separately; `codeo:` rule on the lock only, Log rule under `## Log` only, fence state per file and per fence type), with tests for an unclosed fence in an earlier file, a column-0 `codeo:` line in `issue.md`, and a `~~~` block containing a backtick fence line; F21 and F22 are cheap to take in the same round, and F23 and the earlier open findings are for a plan round or follow-up issues.
+
 ## Log
 
 - 2026-11-30 — checked round 1: build and full suite pass, two blocking findings, back to implement · cost: 8m · opus-5-5 454k in + 5.7M cached / 29k out · sonnet-5-5 344k in + 1.5M cached / 9k out
 - 2026-11-30 — checked round 2: build and full suite pass, round 1's blocking findings fixed, one new blocking finding, back to implement · cost: 5m · opus-5-5 504k in + 2.5M cached / 19k out · sonnet-5-5 31k in + 2.2M cached / 7k out
+- 2026-11-30 — checked round 3: build and full suite pass, round 2's blocking finding fixed, two new blocking findings, back to implement · cost: 4m · opus-5-5 567k in + 2.8M cached / 16k out · sonnet-5-5 29k in + 2M cached / 7k out
