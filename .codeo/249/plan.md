@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1 and Q2 are answered and the plan is approved and written. What the change touches: the toolchain section of `.devcontainer/Dockerfile` (lines 38-44, today `shellcheck` only), the *Adding your toolchain* section of `docs/container-templates.md`, a new section in `CONTRIBUTING.md`, and `changelog.d/249.md`. `tests/containers.test.sh` already fails if this repository's Dockerfile differs from the template outside the toolchain markers, so criteria 2 and 3 have a test today. No Docker is available inside this container, so the image cannot be built here.
+Round 2 in progress, after a send-back from `/codeo:qc` round 1 (F1 blocking, Q2 there answered A). Nothing new is ambiguous, so no question is raised. The round 2 draft is at `.codeo/249/plan-draft.md`, waiting for the engineer's approval; nothing is written under `docs/plans/` until then.
 
 ## Questions
 
@@ -78,3 +78,4 @@ sequenced:  none
 
 - 2026-11-29 — Q1-Q2 raised · cost: 1m · fable-5-2 78k in + 560k cached / 9k out
 - 2026-11-29 — Q1-Q2 answered; planned: docs/plans/2026-11-29-python-devcontainer-249.md · cost: 8m · fable-5-2 82k in + 766k cached / 10k out · sonnet-5-5 97k in + 924k cached / 11k out
+- 2026-11-30 — round 2 (send-back from qc.md round 1): no question raised; round 2 plan drafted, awaiting approval · cost: 1m · fable-5-2 220k in + 267k cached / 6k out
