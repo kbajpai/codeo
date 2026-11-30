@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 finished: qc round 1's blocking findings F1-F3 and the implement-owned non-blocking ones F4-F6 and F8 are fixed, reviewed and pushed; F7 and F9 are the plan's. The build step (`true`) passes. Next: `/codeo:qc`.Next: `/codeo:qc`.
+Round 2 finished: qc round 1's blocking findings F1-F3 and the implement-owned non-blocking ones F4-F6 and F8 are fixed, reviewed and pushed; F7 and F9 are the plan's. The build step (`true`) passes. Next: `/codeo:qc`.
 
 ## Questions
 
