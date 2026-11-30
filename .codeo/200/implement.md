@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is built and waits for `/codeo:qc`. All eight tasks are done and each passed its own review; the whole-branch review found two false-refusal bugs, fixed in one wave and re-reviewed. The whole suite passes (`bash tests/run.sh`, exit 0) and the shell suite's build (`true`) passes.
+Round 2 is built and waits for `/codeo:qc`: it answers the two blocking findings of qc.md round 1 (and four cheap non-blocking ones). The build passes and the focused suites pass; QC runs the whole suite.
 
 ## Questions
 
@@ -44,6 +44,31 @@ None.
 
 **Rulings I made.** None needed a human: the pre-flight scan was clean; the two out-of-plan test edits above are the one ruling (cost if wrong: the footprint gap named above). Parked Minors, none blocking: the reviewers' cosmetic notes (long lines in `docs/dossier.md` and `docs/handoff.md`, "the plugin pin" named twice in `docs/skills.md`, a Log stamp followed by trailing whitespace is ignored and fails open, dotted key names mis-split in the `did you mean` hint, a non-string `plugin.ref` reads as not pinned).
 
+### Round 2 — 2026-11-30
+(send-back from qc.md round 1)
+
+**What was answered.** QC round 1 found two blocking defects and nine non-blocking ones. Each was checked against the code before work started: F1 by reading `scripts/doctor.sh` and `lock.sh`'s skew check, F2 by reproducing it in a scratch repo, F3, F6, F7 and F10 by reading the code and pages.
+
+**Built (commits 586adc2 and 9e6de4e).**
+- F1: when the running plugin is newer than `plugin.ref`, `plugin-pin` says the pin is behind and to move `plugin.ref` (in `.codeo/config.json`) and `ref` (in `.claude/settings.json`) forward, with no install command; when it is older, the install advice stays. Failing on any difference is unchanged.
+- F2: a flat top-level key with a dot in its name, such as `plugin.ref` or `models.subagent`, fails `config-keys` with a hint to nest it; the free maps still accept dotted keys.
+- F3: `codeo_stamps_of` skips fenced code blocks, so a dossier that quotes the lock example or a Log-shaped line in a fence is not read as a stamp. An unclosed fence hides the rest of its input and fails open; the header comment says so.
+- F6: the README, `docs/updating.md` and `docs/handoff.md` say the fix for a stamp that is not X.Y.Z is to correct the stamp in `.codeo/active` or in the `## Log` line, since no update lifts it.
+- F7: the install command in the `plugin-pin` failure uses `plugin.repo` when it is set.
+- F10: the comment in `lib/version.sh` and the changelog line about the stamp are corrected; `changelog.d/200.md` gains a bullet for this round.
+- Tests: new cases in `tests/doctor.test.sh`, `tests/version.test.sh` and `tests/lock-verify.test.sh`; each failed before its fix.
+
+**Documentation pages changed.** `README.md`, `docs/updating.md`, `docs/handoff.md`, `docs/skills.md`, `changelog.d/200.md`.
+
+**Build result.** The shell suite's build is `true`: exit 0. The focused suites for the touched files (`doctor`, `version`, `lock`, `readme`, `skills`, `changelog`, `setup`, `init`) pass; the whole suite is `/codeo:qc`'s to run.
+
+**Base branch.** Step 2a reported the branch already contains `origin/main`; nothing to merge or re-check.
+
+**Not taken in this round.** F4 (`/codeo:init`'s resume has no skew check), F5 (the footprint in `plan.md` omits `lib/env.sh`, `tests/init.test.sh` and `tests/readme.test.sh`), F8 (`plugin.json` can lag a tag), F9 (which pin `doctor` reads) and F11 (the skills do not mention the new stderr warning) belong to a plan round or follow-up issues; none is blocking. F5 needs `/codeo:plan` to add the three files to `files:` before `qc-verdict` runs on the pull request.
+
+**Deviations from the plan.** None beyond round 1's. Reviewer Minors left as they are: the `docs/skills.md` sentence "It also fails a flat dotted key" follows the `plugin-pin` sentence and reads as if it were that check; `~~~` and indented fences are not skipped by the stamp reader; the "nest it as" hint is no help for a flat key whose nested form is not a known key.
+
 ## Log
 
 - 2026-11-30 — implemented round 1: Tasks 1-8, final-review fix wave, build and full suite pass · cost: 51m · sonnet-5-5 1.1M in + 33.7M cached / 175k out
+- 2026-11-30 — implemented round 2 (send-back from qc.md round 1): F1, F2 blocking and F3, F6, F7, F10 fixed · cost: 6m · sonnet-5-5 174k in + 6.2M cached / 32k out
