@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written and routed back to `/codeo:implement`: two blocking findings (F1, F2). Build, the full suite and the three acceptance criteria's tests pass for what they cover; the two findings are inputs those tests do not cover.
+Round 2 is written and routed back to `/codeo:implement`: one blocking finding (F12, the skew check does not read an archived dossier); the two blocking findings of round 1 are fixed and re-checked. Build and the full suite pass.
 
 ## Questions
 
@@ -63,6 +63,51 @@ Blocking findings from earlier rounds: none.
 
 **Verdict: back to `/codeo:implement`.** Fix F1 (what `plugin-pin` and `docs/updating.md` advise when the running plugin is newer than the pin) and F2 (a flat dotted key must fail `config-keys`, with a test); F3, F6, F7 and F10 are cheap to take in the same round, and F4, F5, F8, F9 and F11 are for a plan round or follow-up issues.
 
+### Round 2 — 2026-11-30
+
+Graded base: 90a6c5c12d51a59725728fdeaf13ba3169983c38
+
+**Sync and scope.** `sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main` (exit 0), so no `Behind:` line. `overlap.sh 200` printed nothing (exit 0). `scope.sh origin/main HEAD` printed `suite.shell=true` after `scope: suite shell needed for unclassified paths:` and the seven paths `.codeo/200/{implement,init,issue,plan,qc}.md`, `README.md`, `changelog.d/200.md`.
+
+**Build.** The `shell` suite's build is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (whole `shell` suite, this pass, after the sync): `all cases passed`, exit 0, 2m17s.
+
+**Footprint.** `overlap.sh --outside 200` printed `lib/env.sh`, `tests/init.test.sh` and `tests/readme.test.sh` (exit 0): the same three paths as round 1 (F5). `plan.md` has no `### Round 2` yet, so this is still not blocking by rule.
+
+**Round 1's blocking findings, re-checked by hand this pass** (scratch repos, real `scripts/doctor.sh` and `lib/version.sh`):
+- F1 (blocking in round 1) — fixed by 586adc2: with `plugin.ref` `v0.0.1` (running 1.0.13) doctor prints `fail plugin-pin: this plugin is 1.0.13 but plugin.ref pins 0.0.1; the pin is behind, so move it forward instead of downgrading: set plugin.ref in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v1.0.13 and commit (see docs/updating.md, Moving a project's pin)` and no install command; with `v99.0.0` and `plugin.repo` `acme/codeo` it prints the install command naming `acme/codeo`; an equal pin prints `ok plugin-pin: this plugin is 1.0.13, as plugin.ref pins`.
+- F2 (blocking in round 1) — fixed by 586adc2: a config with the flat keys `"plugin.ref"` and `"models.subagent"` prints `fail config-keys: unknown key models.subagent (misspelt, or written for a newer codeo); "models.subagent" is a flat key, nest it as models → subagent, unknown key plugin.ref …`; a dotted key under `labelTypes` still prints `ok config-keys: every key is known`.
+- F3 (fixed by 586adc2): a fenced `codeo: 99.0.0` and a fenced Log-shaped line yield no stamp, an unfenced stamp after the fence still reads `1.0.13`. F6, F7 and F10 are fixed in 586adc2 and 9e6de4e.
+
+**Criteria.**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | An older codeo reading a newer dossier prints one `codeo:` line. | `tests/lock-verify.test.sh` cases `skew: lock stamped newer`, `skew: dossier Log stamped newer, lock unstamped`, `skew: --override does not lift it`, the CRLF and prose cases and the fenced-example case; `tests/inflight.test.sh` and `tests/overlap.test.sh` for other workflows | not met for one input: `lock.sh verify` reads `.codeo/<N>/*.md` only, so a dossier archived under `.codeo/done/<N>/` while its pull request waits is not read, and `/codeo:close`'s own `verify` passes over a newer codeo's stamps (F12); the live dossier and the lock are covered |
+| 2 | `doctor` fails on a plugin/pin mismatch and on an unknown config key. | `tests/doctor.test.sh` `doctor_plugin_pin_fails_on_an_older_or_newer_pin`, the config-keys cases for a misspelt, nested, flat dotted and several unknown keys, and the by-hand runs above | met |
+| 3 | Tests cover each case. | `tests/version.test.sh`, `tests/usage.test.sh`, `tests/lock.test.sh`, `tests/lock-verify.test.sh`, `tests/inflight.test.sh`, `tests/overlap.test.sh`, `tests/doctor.test.sh` | met for the cases the criteria name; none covers an archived dossier (F12) |
+
+**Documentation.** The pages the diff touches describe the stamp, the refusal, both doctor checks and the new advice, and agree with `scripts/doctor.sh` and `scripts/lock.sh`, with two exceptions: the doctor paragraph in `docs/skills.md` still lists "plugin pin" a second time among what runs only for container projects, and a sentence about the flat dotted key follows the `plugin-pin` sentence so that "It" reads as that check (F18). No added page line carries an issue number or "now".
+
+**Independent review** (reviewer model `opus`, handed the criteria and the diff only): "Ready to merge? With fixes." Its nine findings are classified below; its point 9 (the changelog line overstating the stamp) is not raised, because the `resumed:` lines `init` writes end with `usage.sh`'s cost like every other Log line, and the one Log-adjacent line without a cost, the override line from `lock.sh`, is not a Log entry of a skill.
+
+**Findings.**
+
+- **F12 — blocking, `/codeo:implement`'s.** `version_skew` in `scripts/lock.sh` reads `$CODEO_STATE_DIR/active` and `$CODEO_STATE_DIR/<N>/*.md` only. Once `/codeo:close` opens the pull request, the dossier lives under `.codeo/done/<N>/` (`skills/close/SKILL.md` names `.codeo/done/<N>/close.md` while the pull request waits) and `close` runs `lock.sh verify` again at its step 0; `local_init` in the same script already looks in both places. Scenario: Alice on 1.0.14 opens the pull request, Bob on 1.0.13 takes the workflow over and runs `/codeo:close` to route a review round; his lock says 1.0.13, `.codeo/<N>/` does not exist, so `verify` passes and the older codeo reads and writes the newer dossier with no `codeo:` line. Fix: also read `done/<N>/*.md` (one helper for the issue's dossier directory, live else archived), with a test.
+- **F13 — non-blocking, `/codeo:implement`'s.** When this plugin's own version is not exactly X.Y.Z (a development build such as `1.0.14-dev`), `usage.sh` and `lock.sh take` write it as a stamp, every teammate then gets the unreadable-stamp refusal for it, and the author's own `verify` refuses their own lock naming a good stamp. Released versions are all X.Y.Z. Fix: treat an own version that is not X.Y.Z like an unreadable one (no stamp written, no check).
+- **F14 — non-blocking, `/codeo:implement`'s.** The fence skip in `lib/version.sh` toggles only on a line starting with three backticks; a `~~~` fence or a fence indented by up to three spaces is not skipped, so a Log-shaped example inside one reads as a stamp.
+- **F15 — non-blocking, `/codeo:implement`'s.** The Log pattern matches a bullet anywhere in a dossier, not only under `## Log`, while `docs/dossier.md` and `docs/handoff.md` say only Log lines are read.
+- **F16 — non-blocking, `/codeo:implement`'s.** The "nest it as" hint for a flat dotted key drops the key's parent path (`{"environment": {"hooks.start": …}}` suggests `hooks → start`) and does not check that the nested form is a known key.
+- **F17 — non-blocking, `/codeo:plan`'s.** A `plugin` value of the wrong type (`"plugin": "v1.0.13"`, a numeric `plugin.ref`) reads as `not pinned` and passes `config-keys`, which checks names, not types; no check in the plan covers value types.
+- **F18 — non-blocking, `/codeo:implement`'s.** The `docs/skills.md` doctor paragraph names "plugin pin" twice, the second time among what only a project with container scripts gets, and a misplaced "It also fails a flat dotted key" sentence (see Documentation above).
+- **F4, F5, F8, F9, F11 (from round 1) — non-blocking, unchanged and not blocking.** F4 is raised again by the reviewer as the second gap on criterion 1: `/codeo:init`'s resume has no skew check and `lock.sh take` has none, so an older codeo can resume a newer dossier and only `/codeo:plan` refuses. The plan scoped the check to `lock.sh verify` (`plan.md` Q1), so it is the plan's; file it as its own issue. F5 (the footprint omits `lib/env.sh`, `tests/init.test.sh`, `tests/readme.test.sh`), F8 (`plugin.json` can lag a tag), F9 (`doctor` reads `plugin.ref`, not the `.claude/settings.json` pin) and F11 (the skills do not mention the new stderr warning) are as classified in round 1.
+
+Blocking findings from earlier rounds: F1 and F2, both fixed (above).
+
+**Verdict: back to `/codeo:implement`.** Fix F12 (read the archived dossier under `done/<N>` in the skew check, with a test); F13, F14, F15, F16 and F18 are cheap to take in the same round; F4, F5, F8, F9, F11 and F17 are for a plan round or follow-up issues.
+
 ## Log
 
 - 2026-11-30 — checked round 1: build and full suite pass, two blocking findings, back to implement · cost: 8m · opus-5-5 454k in + 5.7M cached / 29k out · sonnet-5-5 344k in + 1.5M cached / 9k out
+- 2026-11-30 — checked round 2: build and full suite pass, round 1's blocking findings fixed, one new blocking finding, back to implement · cost: 5m · opus-5-5 504k in + 2.5M cached / 19k out · sonnet-5-5 31k in + 2.2M cached / 7k out
