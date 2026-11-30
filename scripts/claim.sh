@@ -94,14 +94,32 @@
 #         0  printed
 #         1  the branch or ref is missing
 #
-#   claim.sh --resume <issue> <branch> <worktree> <seen-sha>
+#   claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]
 #       Pushes <branch> from <worktree> with --force-with-lease=refs/heads/<branch>:<seen-sha>, so
-#       origin refuses the push unless the tip is still the commit this resume read.
+#       origin refuses the push unless the tip is still the commit this resume read, and makes sure
+#       origin has the per-issue claim ref. It first asks origin (git ls-remote) for
+#       refs/heads/codeo-claim/<issue>. Absent (a branch from before claim refs, or one whose claim
+#       was released): ONE atomic push of the branch (that lease) and the claim ref (create-only),
+#       the claim commit built by claim_commit as for a fresh claim (<login> is the optional 5th
+#       argument; "unknown" when absent or empty). Present and naming <branch>: the single-ref push
+#       above, the claim ref untouched. Present and naming ANOTHER branch (or one whose message does
+#       not parse): refused with the fresh claim's stderr line, nothing pushed.
 #         0  pushed: "claim: #N resumed <branch>"
 #         2  refused: one stderr line, "was resumed since <seen> — <the last resume line>" when
 #            init.md has more resume lines at the tip than at <seen>, else "moved since <seen> —
-#            pushed by <author, date>"
-#         1  any other push failure, with git's own stderr
+#            pushed by <author, date>"; or the "already claimed by …" line (or the "message does
+#            not parse" one) when the claim ref names another branch, whether origin showed it
+#            before the push or it appeared during it
+#         1  any other failure, with git's own stderr (ls-remote included)
+#
+#   claim.sh --release <issue> <repo>
+#       Deletes origin's per-issue claim ref (git push --delete refs/heads/codeo-claim/<issue>
+#       from <repo>) once the issue's work is finished. With CLAUDE_CODE_REMOTE=true (a hosted web
+#       session cannot delete branches) it deletes nothing and prints the command to run by hand.
+#         0  "claim: #N released"; "claim: #N has no claim" when origin has no claim ref; or, in a
+#            hosted session with a claim ref present, "claim: a hosted session cannot delete
+#            branches — delete codeo-claim/N on origin by hand"
+#         1  origin cannot be reached, or refuses the delete, with git's own stderr
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
@@ -229,7 +247,7 @@ read_claim() {
 
 mode=claim
 case ${1:-} in
-    --carries | --claimed | --stash-live | --resume-line | --resume) mode=${1#--}; shift ;;
+    --carries | --claimed | --stash-live | --resume-line | --resume | --release) mode=${1#--}; shift ;;
 esac
 
 # A bare assignment, so a failing config read (which already printed its one line) ends the script.
@@ -323,11 +341,32 @@ if [[ $mode == resume-line ]]; then
     exit 0
 fi
 
+if [[ $mode == release ]]; then
+    n=${1:?usage: claim.sh --release <issue> <repo>}
+    repo=${2:?usage: claim.sh --release <issue> <repo>}
+    claim_ref="refs/heads/codeo-claim/$n"
+    errfile=$(mktemp)
+    trap 'rm -f "$errfile"' EXIT
+    listed=$(git -C "$repo" ls-remote --heads origin "$claim_ref" 2>"$errfile") || { cat "$errfile" >&2; exit 1; }
+    if [[ -z $listed ]]; then
+        echo "claim: #$n has no claim"
+        exit 0
+    fi
+    if [[ ${CLAUDE_CODE_REMOTE:-} == true ]]; then
+        echo "claim: a hosted session cannot delete branches — delete codeo-claim/$n on origin by hand"
+        exit 0
+    fi
+    git -C "$repo" push -q --no-verify origin --delete "$claim_ref" 2>"$errfile" || { cat "$errfile" >&2; exit 1; }
+    echo "claim: #$n released"
+    exit 0
+fi
+
 if [[ $mode == resume ]]; then
-    n=${1:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha>}
-    branch=${2:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha>}
-    worktree=${3:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha>}
-    seen=${4:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha>}
+    n=${1:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]}
+    branch=${2:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]}
+    worktree=${3:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]}
+    seen=${4:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]}
+    login=${5:-}
     expect=$seen
 else
     n=${1:?usage: claim.sh <issue> <branch> <worktree> [<login>]}
@@ -340,14 +379,43 @@ fi
 errfile=$(mktemp)
 trap 'rm -f "$errfile"' EXIT
 
-# Create-only expects nothing at the ref; a resume expects the tip it read.
+# fetch_claim: fetches origin's claim ref into the worktree's remote-tracking namespace; fails when origin has none.
+fetch_claim() { git -C "$worktree" fetch -q origin "+$claim_ref:refs/remotes/origin/codeo-claim/$n" 2>/dev/null; }
+
+# refuse_claimed: says who holds the claim ref (just fetched) and exits 2.
+refuse_claimed() {
+    if ! read_claim "$worktree" "refs/remotes/origin/codeo-claim/$n"; then
+        echo "claim: #$n is already claimed on origin (codeo-claim/$n), and its message does not parse; delete codeo-claim/$n on origin to start over" >&2
+        exit 2
+    fi
+    echo "claim: #$n is already claimed by $claim_claimant on $claim_branch, since $claim_date; resume it there, or delete $claim_branch and codeo-claim/$n on origin to start over" >&2
+    exit 2
+}
+
+claim_ref="refs/heads/codeo-claim/$n"
+lease_branch="--force-with-lease=refs/heads/$branch:"
+atomic=1
 if [[ $mode == resume ]]; then
-    push=(git -C "$worktree" push -q --force-with-lease="refs/heads/$branch:$expect" -u origin "$branch")
-else
-    claim_ref="refs/heads/codeo-claim/$n"
+    lease_branch="--force-with-lease=refs/heads/$branch:$expect"
+    listed=$(git -C "$worktree" ls-remote --heads origin "$claim_ref" 2>"$errfile") || { cat "$errfile" >&2; exit 1; }
+    if [[ -n $listed ]]; then
+        # A claim ref that names this branch is the usual resume; anything else is another's claim.
+        fetch_claim || die "origin has $claim_ref, and fetching it failed"
+        if read_claim "$worktree" "refs/remotes/origin/codeo-claim/$n" && [[ $claim_branch == "$branch" ]]; then
+            atomic=0
+        else
+            refuse_claimed
+        fi
+    fi
+fi
+
+# Create-only expects nothing at the ref; a resume expects the tip it read.
+if ((atomic)); then
     claim_sha=$(claim_commit "$worktree" "$n" "$branch" "$login") || die "cannot build the claim commit for $branch"
-    push=(git -C "$worktree" push -q --atomic --force-with-lease="refs/heads/$branch:" --force-with-lease="$claim_ref:" \
+    push=(git -C "$worktree" push -q --atomic "$lease_branch" --force-with-lease="$claim_ref:" \
         -u origin "$branch" "$claim_sha:$claim_ref")
+else
+    push=(git -C "$worktree" push -q "$lease_branch" -u origin "$branch")
 fi
 if "${push[@]}" 2>"$errfile"; then
     if [[ $mode == resume ]]; then echo "claim: #$n resumed $branch"; else echo "claim: #$n claimed $branch"; fi
@@ -359,21 +427,22 @@ fi
 # SERVER, where both pushes saw empty refs and the loser's transaction fails ("atomic transaction
 # failed", "atomic push failed", "reference already exists"). A bare "[remote rejected]" is NOT
 # matched: a permission or hook failure ("pre-receive hook declined") stays exit 1 with git's stderr.
-if ! grep -Eq '\[rejected\]|stale info|fetch first|atomic (push|transaction) fail|reference already exists' "$errfile"; then
+if ! grep -Eq '\[rejected\]|stale info|fetch first|atomic (push|transaction) fail|reference already exists|incorrect old value|but expected' "$errfile"; then
     cat "$errfile" >&2
     exit 1
 fi
 
-if [[ $mode == claim ]] &&
-    git -C "$worktree" fetch -q origin "+$claim_ref:refs/remotes/origin/codeo-claim/$n" 2>/dev/null; then
-    # The branch too, when origin has it (the refused caller may want its tip); a retitle has none.
-    git -C "$worktree" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
-    if ! read_claim "$worktree" "refs/remotes/origin/codeo-claim/$n"; then
-        echo "claim: #$n is already claimed on origin (codeo-claim/$n), and its message does not parse; delete codeo-claim/$n on origin to start over" >&2
-        exit 2
+if ((atomic)) && fetch_claim; then
+    if [[ $mode == claim ]]; then
+        # The branch too, when origin has it (the refused caller may want its tip); a retitle has none.
+        git -C "$worktree" fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
+        refuse_claimed
     fi
-    echo "claim: #$n is already claimed by $claim_claimant on $claim_branch, since $claim_date; resume it there, or delete $claim_branch and codeo-claim/$n on origin to start over" >&2
-    exit 2
+    # A resume: a claim ref for ANOTHER branch (or an unparsable one) is the refusal; one naming this
+    # branch means a concurrent resume won, which the branch checks below report.
+    if ! read_claim "$worktree" "refs/remotes/origin/codeo-claim/$n" || [[ $claim_branch != "$branch" ]]; then
+        refuse_claimed
+    fi
 fi
 
 git -C "$worktree" fetch -q origin \

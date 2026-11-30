@@ -858,6 +858,158 @@ git -C "$kr" update-ref refs/remotes/origin/codeo-claim/12 "$bad"
 run_claim --claimed 12 "$kr"
 assert_eq "exit" 1 "$status"
 
+# --- --resume ensures the claim ref, --release deletes it (#197) ------------------------------------
+
+# mk_claim_ref <origin> <issue> <branch> <login>: plants a claim ref on <origin> naming <branch>, as init would.
+mk_claim_ref() {
+    local tree sha
+    tree=$(git -C "$1" hash-object -w -t tree /dev/null)
+    sha=$(GIT_AUTHOR_NAME=codeo-claim GIT_AUTHOR_EMAIL=codeo-claim@invalid GIT_COMMITTER_NAME=codeo-claim GIT_COMMITTER_EMAIL=codeo-claim@invalid \
+        git -C "$1" commit-tree "$tree" -m "$(printf 'codeo-claim #%s\n\nIssue: %s\nBranch: %s\nClaimant: %s' "$2" "$2" "$3" "$4")")
+    git -C "$1" update-ref "refs/heads/codeo-claim/$2" "$sha"
+}
+
+# resume_setup <issue> <branch>: sets rs_o (origin with a stashed <branch>), rs_seen and rs_wt (a resume worktree).
+resume_setup() {
+    rs_o=$(fresh_origin)
+    stashed_branch "$rs_o" "$2" "$1"
+    local c
+    c=$(clone_of "$rs_o")
+    rs_seen=$(git -C "$c" rev-parse "origin/$2")
+    rs_wt=$(resume_wt "$c" "$2" "$1" "Engineer A" a@example.com)
+}
+
+case_desc="resume_creates_missing_claim"
+resume_setup 21 feat/21
+run_claim --resume 21 feat/21 "$rs_wt" "$rs_seen" alice
+assert_eq "exit" 0 "$status"
+assert_contains "resumed" "claim: #21 resumed feat/21" "$out"
+assert_eq "branch pushed" "$(git -C "$rs_wt" rev-parse HEAD)" "$(git -C "$rs_o" rev-parse refs/heads/feat/21)"
+assert_contains "claim names branch and login" $'Branch: feat/21\nClaimant: alice' "$(git -C "$rs_o" log -1 --format=%B refs/heads/codeo-claim/21)"
+
+case_desc="resume without a login says unknown"
+resume_setup 22 feat/22
+run_claim --resume 22 feat/22 "$rs_wt" "$rs_seen"
+assert_eq "exit" 0 "$status"
+assert_contains "unknown" "Claimant: unknown" "$(git -C "$rs_o" log -1 --format=%B refs/heads/codeo-claim/22)"
+
+case_desc="resume_claim_names_other_branch_refused"
+resume_setup 23 feat/23
+mk_claim_ref "$rs_o" 23 feat/23-other zed
+tip_before=$(git -C "$rs_o" rev-parse refs/heads/feat/23)
+claim_before=$(git -C "$rs_o" rev-parse refs/heads/codeo-claim/23)
+run_claim --resume 23 feat/23 "$rs_wt" "$rs_seen" alice
+assert_eq "exit" 2 "$status"
+assert_contains "already claimed" "claim: #23 is already claimed by zed on feat/23-other, since " "$err"
+assert_contains "remedy" "resume it there, or delete feat/23-other and codeo-claim/23 on origin to start over" "$err"
+assert_eq "branch tip unchanged" "$tip_before" "$(git -C "$rs_o" rev-parse refs/heads/feat/23)"
+assert_eq "claim unchanged" "$claim_before" "$(git -C "$rs_o" rev-parse refs/heads/codeo-claim/23)"
+
+case_desc="resume with an unparsable claim ref is exit 2, nothing pushed"
+resume_setup 24 feat/24
+git -C "$rs_o" update-ref refs/heads/codeo-claim/24 "$(git -C "$rs_o" rev-parse HEAD)"
+tip_before=$(git -C "$rs_o" rev-parse refs/heads/feat/24)
+run_claim --resume 24 feat/24 "$rs_wt" "$rs_seen" alice
+assert_eq "exit" 2 "$status"
+assert_contains "does not parse" "message does not parse" "$err"
+assert_eq "branch tip unchanged" "$tip_before" "$(git -C "$rs_o" rev-parse refs/heads/feat/24)"
+
+case_desc="resume_with_matching_claim"
+resume_setup 25 feat/25
+mk_claim_ref "$rs_o" 25 feat/25 bob
+claim_before=$(git -C "$rs_o" rev-parse refs/heads/codeo-claim/25)
+run_claim --resume 25 feat/25 "$rs_wt" "$rs_seen" alice
+assert_eq "exit" 0 "$status"
+assert_contains "resumed" "claim: #25 resumed feat/25" "$out"
+assert_eq "branch pushed" "$(git -C "$rs_wt" rev-parse HEAD)" "$(git -C "$rs_o" rev-parse refs/heads/feat/25)"
+assert_eq "claim unchanged" "$claim_before" "$(git -C "$rs_o" rev-parse refs/heads/codeo-claim/25)"
+
+case_desc="resume_race_still_one_winner: claim ref present, then absent (legacy)"
+for shape in present absent; do
+    resume_setup 26 feat/26
+    [[ $shape == absent ]] || mk_claim_ref "$rs_o" 26 feat/26 bob
+    rc=$(clone_of "$rs_o")
+    rb_wt=$(resume_wt "$rc" feat/26 26 "Engineer B" b@example.com)
+    (cd "$project" && rc=0 && { bash "$claim" --resume 26 feat/26 "$rs_wt" "$rs_seen" a >/dev/null 2>"$scratch_root/err.a" || rc=$?; } && echo "$rc" > "$scratch_root/rc.a") &
+    (cd "$project" && rc=0 && { bash "$claim" --resume 26 feat/26 "$rb_wt" "$rs_seen" b >/dev/null 2>"$scratch_root/err.b" || rc=$?; } && echo "$rc" > "$scratch_root/rc.b") &
+    wait
+    zeros=0
+    for r in a b; do
+        if [[ $(cat "$scratch_root/rc.$r") == 0 ]]; then zeros=$((zeros + 1)); winner=$r; else loser=$r; fi
+    done
+    assert_eq "$shape: exactly one exit 0" 1 "$zeros"
+    assert_eq "$shape: the loser is exit 2" 2 "$(cat "$scratch_root/rc.$loser")"
+    assert_contains "$shape: the loser says resumed" "was resumed since" "$(cat "$scratch_root/err.$loser")"
+    assert_eq "$shape: one claim ref" 1 "$(git -C "$rs_o" for-each-ref 'refs/heads/codeo-claim/*' | wc -l)"
+done
+
+case_desc="resume: a claim ref planted by the server mid-push (other branch) is the already-claimed refusal"
+resume_setup 27 feat/27
+race_sha=$(GIT_AUTHOR_NAME=codeo-claim GIT_AUTHOR_EMAIL=codeo-claim@invalid GIT_COMMITTER_NAME=codeo-claim GIT_COMMITTER_EMAIL=codeo-claim@invalid \
+    git -C "$rs_o" commit-tree "$(git -C "$rs_o" hash-object -w -t tree /dev/null)" -m $'codeo-claim #27\n\nIssue: 27\nBranch: feat/27-win\nClaimant: winner')
+cat > "$rs_o/.git/hooks/pre-receive" <<HOOK
+#!/bin/sh
+env -u GIT_QUARANTINE_PATH git update-ref refs/heads/codeo-claim/27 $race_sha
+exit 0
+HOOK
+chmod +x "$rs_o/.git/hooks/pre-receive"
+tip_before=$(git -C "$rs_o" rev-parse refs/heads/feat/27)
+run_claim --resume 27 feat/27 "$rs_wt" "$rs_seen" alice
+assert_eq "exit" 2 "$status"
+assert_contains "names the winner" "claim: #27 is already claimed by winner on feat/27-win, since " "$err"
+assert_eq "branch tip unchanged" "$tip_before" "$(git -C "$rs_o" rev-parse refs/heads/feat/27)"
+
+case_desc="a hook that declines a resume push is exit 1 with git's message"
+resume_setup 28 feat/28
+printf '#!/bin/sh\necho "pre-receive hook declined" >&2\nexit 1\n' > "$rs_o/.git/hooks/pre-receive"
+chmod +x "$rs_o/.git/hooks/pre-receive"
+run_claim --resume 28 feat/28 "$rs_wt" "$rs_seen" alice
+assert_eq "exit" 1 "$status"
+assert_contains "git's message" "pre-receive hook declined" "$err"
+
+case_desc="resume with an unreachable origin is exit 1 and pushes nothing"
+resume_setup 29 feat/29
+git -C "$rs_wt" remote set-url origin "$scratch_root/does-not-exist"
+run_claim --resume 29 feat/29 "$rs_wt" "$rs_seen" alice
+assert_eq "exit" 1 "$status"
+assert_contains "git's message" "does-not-exist" "$err"
+
+case_desc="release_deletes"
+reo=$(fresh_origin); rel=$(clone_of "$reo")
+mk_claim_ref "$reo" 31 feat/31 alice
+run_claim --release 31 "$rel"
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: #31 released" "$out"
+assert_eq "claim ref gone" 0 "$(git -C "$reo" for-each-ref 'refs/heads/codeo-claim/*' | wc -l)"
+
+case_desc="release_absent_ok"
+run_claim --release 31 "$rel"
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: #31 has no claim" "$out"
+
+case_desc="release_web_prints_command"
+mk_claim_ref "$reo" 32 feat/32 alice
+claim_before=$(git -C "$reo" rev-parse refs/heads/codeo-claim/32)
+status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release 32 "$rel" 2>/dev/null) || status=$?
+assert_eq "exit" 0 "$status"
+assert_eq "line" "claim: a hosted session cannot delete branches — delete codeo-claim/32 on origin by hand" "$out"
+assert_eq "nothing deleted" "$claim_before" "$(git -C "$reo" rev-parse refs/heads/codeo-claim/32)"
+
+case_desc="release_unreachable_exit_1"
+git -C "$rel" remote set-url origin "$scratch_root/does-not-exist"
+run_claim --release 32 "$rel"
+assert_eq "exit" 1 "$status"
+assert_contains "git's message" "does-not-exist" "$err"
+git -C "$rel" remote set-url origin "$reo"
+
+case_desc="release: a delete that origin refuses is exit 1 with git's message, the claim ref stays"
+printf '#!/bin/sh\ncase "$1" in refs/heads/codeo-claim/*) echo "update hook: no deleting claims" >&2; exit 1;; esac\nexit 0\n' > "$reo/.git/hooks/update"
+chmod +x "$reo/.git/hooks/update"
+run_claim --release 32 "$rel"
+assert_eq "exit" 1 "$status"
+assert_contains "git's message" "update hook: no deleting claims" "$err"
+assert_eq "claim ref stays" "$claim_before" "$(git -C "$reo" rev-parse refs/heads/codeo-claim/32)"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
