@@ -94,10 +94,11 @@ late_record_says_captured_after_creation() {
     write_record
     sed -i 's/^source=.*/&\nafter_creation=yes/' "$record"; run "$record"
     grep -q '^Captured after creation: yes — ' <<<"$out" || fail "no late line: $out"
-    local line2 line3 tablelines first
-    line2=$(sed -n 2p <<<"$out"); line3=$(sed -n 3p <<<"$out"); tablelines=$(grep -c '^| ' <<<"$out")
-    [[ $line2 == 'Captured after creation: yes — '* ]] || fail "line 2 of a late record is: '$line2'"
-    [[ -z $line3 ]] || fail "line 3 of a late record is not empty: '$line3'"
+    local line2 line3 line4 tablelines first
+    line2=$(sed -n 2p <<<"$out"); line3=$(sed -n 3p <<<"$out"); line4=$(sed -n 4p <<<"$out"); tablelines=$(grep -c '^| ' <<<"$out")
+    [[ -z $line2 ]] || fail "line 2 of a late record is not empty: '$line2'"
+    [[ $line3 == 'Captured after creation: yes — '* ]] || fail "line 3 of a late record is: '$line3'"
+    [[ -z $line4 ]] || fail "line 4 of a late record is not empty: '$line4'"
     [[ $tablelines -eq 14 ]] || fail "a late record has $tablelines table lines, not 14: $out"
     write_record; run "$record"
     line2=$(sed -n 2p <<<"$out"); first=$(grep -n -m1 '^| ' <<<"$out"); first=${first%%:*}
