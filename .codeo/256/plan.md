@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1 and Q2 are answered (probe with `wslinfo`, stub-tested only). The draft plan is at `.codeo/256/plan-draft.md`, awaiting the engineer's review.
+Round 1 done: plan approved and saved at `docs/plans/2026-11-30-close-code-test-qc-leftovers-256.md`. Nothing is open. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -43,6 +43,23 @@ Calls I made without asking. Say so in an answer above if any is wrong.
 - **Shape:** one plan under `docs/plans/`, no reference doc. Small change, four independent fixes, each test-first.
 - **Other workflows:** only #196 is in flight (`feat/196-own-expire-shared-environment-leases`, kbajpai, at `init`, no footprint yet, nothing changed). Nothing to compare until it plans. No exclusive resource: nothing under `skills/**` or `tests/*-skill.test.sh` is touched.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-11-30-close-code-test-qc-leftovers-256.md`, approved by the engineer 2026-11-30, left unstaged. Shape: one plan under `docs/plans/`, no reference doc (four small independent fixes).
+
+**Decisions.**
+- Q1: `fact_lan` runs `wslinfo --networking-mode` and drops the `(WSL2 VM, <distro>)` note only when it exits 0 and prints exactly `mirrored`; a missing, failing or other answer keeps it. Rejected: conservative wording with no probe (cannot meet criterion 1), and reading `.wslconfig` through `/mnt/c` (profile path, automount, requested rather than effective mode).
+- Q2: stub-tested only; the pull request says it was not run on a real WSL2 machine.
+- Criterion 5 is already met by `tests/install.test.sh:550`; no task.
+- The stale `rc` is fixed at all four `run_settings` call sites (`tests/live-signal.test.sh:316`, `:324`, `:333`, `:363`), not only `:333`.
+- `host_memory`'s note (`.devcontainer/codeo-host.sh:207`) is unchanged: the VM's in both modes.
+
+**Documentation moved:** the mirrored sentence in `README.md`, `.devcontainer/README.md` and `.sbx/README.md`; `changelog.d/256.md`. No `docs/` page, no wiki module.
+
+**Intake question resolved:** how `fact_lan` can tell mirrored from NAT: `wslinfo --networking-mode` (Q1).
+
+**Overlap:** `overlap.sh 256` printed nothing; #196 is at `init` with no footprint. No exclusive resource, no lease taken.
+
 ### Footprint
 
 ```
@@ -52,11 +69,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-11-30 — Q1-Q2 raised · cost: codeo 1.0.14 · 2m · fable-5-2 115k in + 785k cached / 9k out
 - 2026-11-30 — Q1-Q2 answered, draft written to plan-draft.md for review · cost: codeo 1.0.14 · 17m · fable-5-2 119k in + 1.1M cached / 10k out · sonnet-5-5 123k in + 314k cached / 8k out
+- 2026-11-30 — planned: docs/plans/2026-11-30-close-code-test-qc-leftovers-256.md · cost: codeo 1.0.14 · 18m · fable-5-2 119k in + 1.1M cached / 10k out · sonnet-5-5 127k in + 919k cached / 12k out
