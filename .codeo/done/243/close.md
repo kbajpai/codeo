@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Phase 1: Q1-Q2 answered (proceed and coordinate). Next: archive the dossier, push, open the pull request.
+Phase 2: pull request #250 is open and waiting for review. Nothing is open in this dossier. Next: review and merge it, then run `/codeo:close` again.
 
 ## Questions
 
@@ -38,8 +38,15 @@ Proceed and coordinate: open the pull request now; #200 takes this branch as its
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1 — pull request opened
+
+2026-11-30
+
+#250 https://github.com/kbajpai/codeo/pull/250
+
+Went out on `qc.md` round 2, verdict: clear — forward to `/codeo:close`. Questions Q1-Q2 (the overlap with #200) were answered *proceed and coordinate*. No override.
 
 ## Log
 
 - 2026-11-30 — close: stopped at step 3 on an overlap with #200, Q1-Q2 raised · cost: 0m · sonnet-5-5 29k in + 1.1M cached / 1k out
+- 2026-11-30 — close: archived the dossier, opened #250, board: In progress → In review on #3 Codeo · cost: 3m · sonnet-5-5 39k in + 4.3M cached / 9k out
