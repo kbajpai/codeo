@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Exploration is done (claim.sh, branch-name.sh, inflight.sh, overlap.sh, board.sh, the
+Round 1, all ten questions answered in the conversation ("go with your picks"); drafting the plan.
 tracker `.devcontainer/codeo-track.sh`, every skill and overlay that calls them, and the tests and
 docs that pin them). Ten questions are open; no draft is written until they are answered.
 
@@ -45,6 +45,7 @@ A claim has to be seen by container and web sessions alike, so one namespace has
 Whichever you pick, I will verify the atomic two-ref push works through the proxy before relying on it.
 
 **Answer:**
+B — `refs/heads/codeo-claim/<N>` everywhere, as recommended. (The engineer, in the conversation: "go with your picks".)
 
 ### Q2 — When is the claim released, and what happens to workflows already in flight?
 
@@ -60,6 +61,7 @@ owner (the issue's requirement), read from the ref's commit and the branch's `in
 Alternative: never auto-release, and have `/codeo:cleanup` print the deletion.
 
 **Answer:**
+As proposed: kept through a stash; released at close after the merge, at abandon, and by the leftover sweep; `--resume` creates the ref create-only for older branches and is refused when it names another branch. (The engineer: "go with your picks".)
 
 ### Q3 — What does a failed or stale fetch do in `inflight.sh`, and who must refuse?
 
@@ -75,6 +77,7 @@ refs; I see no caller that needs it. The `live:` signal fetch is separate and ke
 `live: unknown` reading.
 
 **Answer:**
+(a), as recommended. (The engineer: "go with your picks".)
 
 ### Q4 — Which comments count as "the tracker"?
 
@@ -89,6 +92,7 @@ Either way the lookup takes the oldest matching comment, which also settles the 
 creations" race documented in `docs/home-checkout.md`.
 
 **Answer:**
+(a), as recommended. (The engineer: "go with your picks".)
 
 ### Q5 — How are two simultaneous tracker `add`s both kept?
 
@@ -106,6 +110,7 @@ already have installed).
   edit depend on a push, and the tracker has no git dependency today.
 
 **Answer:**
+A, as recommended. (The engineer: "go with your picks".)
 
 ### Q6 — Do tracker failures block, or only get louder; and does `--yes` pass an unreadable comment?
 
@@ -121,6 +126,7 @@ and `--yes` does not override that, only a readable comment does. *My recommenda
 saying go ahead. (c) A failed `add` blocks the creation it records.
 
 **Answer:**
+(a), as recommended: `--yes` does not override an unreadable comment. (The engineer: "go with your picks".)
 
 ### Q7 — What does `board.sh set --from` accept, and which moves carry it?
 
@@ -139,6 +145,7 @@ The check and the write stay two calls on a board with no lock (Locking the boar
 stash only, as the issue lists.
 
 **Answer:**
+The proposal, with `close`'s Done left unconditional. (The engineer: "go with your picks".)
 
 ### Q8 — How much does triage re-check before it moves a card?
 
@@ -152,6 +159,7 @@ skipped and the item is reported as "started since the run file was written". *M
 simpler, but a stale `unset` card that was started without a board move is missed.
 
 **Answer:**
+(a), as recommended. (The engineer: "go with your picks".)
 
 ### Q9 — What must `init` do when the board status is `unavailable` in a web session?
 
@@ -164,6 +172,7 @@ today, but put one `Board | unavailable — Ready not verified` row in the Outco
 closing block (louder, no stop). (c) Refuse in a web session when a board is configured.
 
 **Answer:**
+(a), as recommended. (The engineer: "go with your picks".)
 
 ### Q10 — One plan and one pull request, or split?
 
@@ -177,6 +186,7 @@ works per issue. (b) one plan, but the parts land as separate commits grouped fo
 into follow-up issues now through `/codeo:issue`, with this issue covering the claim only.
 
 **Answer:**
+(a), one plan and one pull request, as recommended. (The engineer: "go with your picks".)
 
 ## Notes
 
