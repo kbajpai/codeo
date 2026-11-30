@@ -40,5 +40,5 @@ Plan: `docs/plans/2026-11-30-release-v1-0-14.md`. Tasks 1-9 are done; Task 10 (r
 ## Log
 
 - 2026-11-30 — Tasks 1-4 done, release PR #254 opened, waiting for the merge · cost: 10m · sonnet-5-5 242k in + 6.2M cached / 36k out
-- 2026-11-30 — Tasks 5-6: #254 merged as ff7d690, clean-clone test passed (1.0.14, all cases passed), release worktree removed, waiting for the tag push
+- 2026-11-30 — Tasks 5-6: #254 merged as ff7d690, clean-clone test passed (1.0.14, all cases passed), release worktree removed, waiting for the tag push · cost: unavailable (no separate reading was taken for this short turn; it is inside the next line's)
 - 2026-11-30 — tasks 7-9: tag verified, Release published, pin on this branch · cost: 46m · sonnet-5-5 249k in + 8.9M cached / 43k out
