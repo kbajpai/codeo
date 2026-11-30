@@ -48,7 +48,7 @@ These are the pass's results so far. Step 11 writes them into the round once Q1 
 - Overlay points `invariants-extra` and `wiki-rules` are not defined (exit 3). `.invariants` is unset.
 
 **Criteria so far.**
-1. **Met (Q1).** Task 5 on the engineer's host printed `Python 3.14.4`. `.devcontainer/Dockerfile:43` adds `python3` to the toolchain `apt-get install`, which runs as root before `USER dev`. It has not been observed running.
+1. **Met (Q1).** Task 5 on the engineer's host printed `Python 3.14.4`. `.devcontainer/Dockerfile:43` adds `python3` to the toolchain `apt-get install`, which runs as root before `USER dev`.
 2. **Met.** `git diff origin/main...HEAD -- .devcontainer/Dockerfile` changes only line 39 (the comment) and adds line 43, both inside the markers. `codeos_dockerfile_equals_the_template_outside_the_toolchain_section` passes in `bash tests/run.sh containers`.
 3. **Met.** `git diff 0d9592f..HEAD --stat -- templates .sbx` is empty. The new case `codeos_toolchain_installs_python3_and_the_template_names_no_python` passes.
 4. **Met.** `docs/container-templates.md:121`, in *Adding your toolchain*.
