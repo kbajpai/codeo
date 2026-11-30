@@ -159,6 +159,15 @@ only list of config keys.
 - A truly older codeo (1.0.13 and before) cannot be made to print anything; the criterion holds
   from the release that ships this onwards.
 
+### Footprint
+
+```
+files: lib/version.sh, lib/config-keys.tsv, scripts/usage.sh, scripts/lock.sh, scripts/inflight.sh, scripts/overlap.sh, scripts/doctor.sh, skills/doctor/SKILL.md, tests/version.test.sh, tests/usage.test.sh, tests/lock.test.sh, tests/lock-verify.test.sh, tests/inflight.test.sh, tests/overlap.test.sh, tests/doctor.test.sh, docs/dossier.md, docs/handoff.md, docs/updating.md, docs/skills.md, README.md, changelog.d/200.md, docs/plans/2026-11-30-version-skew-200.md
+wiki: none
+exclusive: skill:doctor
+sequenced: locked — skill:doctor behind #243 (Q7)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
