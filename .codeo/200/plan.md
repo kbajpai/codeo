@@ -9,8 +9,9 @@
 
 ## Where this stands
 
-Round 1. Q1-Q7 are answered and the plan is approved and written (docs/plans/2026-11-30-version-skew-200.md, unstaged).
-Q8, the five-path overlap with #243 that the footprint now shows, is open; the lock on skill:doctor is not taken and no outcome is written until it is answered.
+Round 1. Q1-Q8 are answered and the plan is approved and written (docs/plans/2026-11-30-version-skew-200.md, unstaged).
+Waiting for the skill:doctor lease, held by #243 since 2026-11-29T23:35:34Z (purpose meta-doctor-tables). No outcome is written until it is taken;
+run /codeo:plan again once #243 has released it.
 
 ## Questions
 
@@ -197,3 +198,4 @@ _Pending — written at the hand-off._
 - 2026-11-30 — Q1-Q7 raised · cost: 1m · fable-5-2 73k in + 530k cached / 6k out
 - 2026-11-30 — Q1-Q7 answered, plan drafted for review · cost: 6m · fable-5-2 83k in + 827k cached / 12k out · sonnet-5-5 117k in + 823k cached / 19k out
 - 2026-11-30 — plan approved and written; footprint committed; overlap with #243 raised as Q8 · cost: 8m · fable-5-2 83k in + 827k cached / 12k out · sonnet-5-5 123k in + 2M cached / 24k out
+- 2026-11-30 — Q8 answered; footprint recommitted; skill:doctor lease refused (held by #243), wait recorded · cost: 9m · fable-5-2 83k in + 827k cached / 12k out · sonnet-5-5 127k in + 2.4M cached / 26k out
