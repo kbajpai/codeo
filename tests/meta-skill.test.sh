@@ -88,7 +88,13 @@ for page in README.md .devcontainer/README.md; do
 done
 grep -qF 'sandbox marker `~/.codeo-sandbox`' "$repo/.devcontainer/README.md" ||
     check_fail ".devcontainer/README.md does not name the sandbox marker in the VS Code rule"
-grep -qF 'Recorded by:' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md does not name Recorded by:"
+grep -qF 'a `Recorded by` row' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md does not name a Recorded by row"
+meta_sec=$(sed -n '/^## meta$/,$p' "$repo/docs/skills.md")
+doctor_sec=$(sed -n '/^## doctor$/,/^## meta$/p' "$repo/docs/skills.md")
+[[ $meta_sec == *'Fact | Value | Likely stale'* ]] || check_fail "docs/skills.md meta section does not give the Fact | Value | Likely stale table"
+[[ $doctor_sec == *'Check | Status | Detail'* ]] || check_fail "docs/skills.md doctor section does not give the Check | Status | Detail table"
+[[ $doctor_sec == *'--markdown'* ]] || check_fail "docs/skills.md doctor section does not name --markdown"
+grep -qF -- '--markdown' "$cl" || check_fail "the changelog lacks doctor.sh --markdown"
 sk=$(sed -n '/^## meta$/,$p' "$repo/docs/skills.md")
 [[ $sk == *'.codeo-sandbox'* ]] || check_fail "docs/skills.md meta section does not name .codeo-sandbox"
 grep -qF 'image pin is not read for an existing sandbox' "$repo/.sbx/README.md" || check_fail ".sbx/README.md lacks the late-image sentence"
