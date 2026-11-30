@@ -39,8 +39,6 @@ Final-review fix wave: `skills/triage` re-checks in-flight state (`inflight.sh -
 
 **Build:** the configured suite's build command (`true`) exits 0. Every task's implementer ran its covering tests and the whole suite (`bash tests/run.sh` ends `all cases passed`); grading them is `/codeo:qc`'s.
 
-**Deployed revision:** none; the project has no shared environment.
-
 **Deviations from the plan, and rulings** (each with what it costs if wrong):
 - Task 8 touched four test files outside the plan footprint (`tests/cmd-mode.test.sh`, `codeo-command.test.sh`, `sandbox.test.sh`, `close-removal.test.sh`), where the wrappers' tracker stubs live. A footprint miss is non-blocking at qc round 1.
 - `skills/cleanup/SKILL.md` was edited although outside the footprint (lease `skill:cleanup` taken): `scripts/cleanup.sh` gained the claim branch and the skill still said live-signal only.
