@@ -20,6 +20,8 @@ trap cleanup EXIT
 # No ~/.codeo-secrets here, and no real git config read.
 export HOME="$scratch_root/home"
 mkdir -p "$HOME"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch_root/xdg"
+mkdir -p "$XDG_CONFIG_HOME"
 
 # A stub `gh` for the whole run. It logs "$*" to $GH_STUB_LOG; for `gh api <path>` the method is -X,
 # else POST when any -f/-F is present, else GET; --paginate is ignored; the answer is

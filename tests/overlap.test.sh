@@ -15,6 +15,8 @@ scratch_root=$(mktemp -d)
 trap 'rm -rf "$scratch_root"' EXIT
 export HOME="$scratch_root/home"
 mkdir -p "$HOME"
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch_root/xdg"
+mkdir -p "$XDG_CONFIG_HOME"
 
 # The plugin as installed, so lib/env.sh resolves CODEO_PLUGIN_ROOT to a directory this test owns.
 # overlap.sh asks inflight.sh (beside it) which workflows are in flight; inflight.sh in turn asks
