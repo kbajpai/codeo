@@ -9,8 +9,8 @@
 
 ## Where this stands
 
-Round 1. Q1-Q7 are answered (the engineer took the recommended option for each). The plan is drafted in
-.codeo/200/plan-draft.md and waits for the engineer's approval; nothing is written under docs/plans/ yet.
+Round 1. Q1-Q7 are answered and the plan is approved and written (docs/plans/2026-11-30-version-skew-200.md, unstaged).
+Q8, the five-path overlap with #243 that the footprint now shows, is open; the lock on skill:doctor is not taken and no outcome is written until it is answered.
 
 ## Questions
 
@@ -122,6 +122,25 @@ check, and the two `doctor` checks move to a new issue.
 **Answer:**
 Take the `skill:doctor` lock behind #243; the `doctor` tasks are written against #243's merged output. (Engineer, 2026-11-30: "Go with your picks", the recommended option; recorded by the skill.)
 
+### Q8 — The footprint overlaps #243 on five paths; Q7 settled the lock, but how do these paths proceed?
+
+`overlap.sh` reads the footprint and finds #243 (branch `feat/243-show-codeo-meta-s-host`, assignee
+kbajpai, step qc, sent back to `/codeo:implement`) changing `glob:README.md`, `glob:docs/skills.md`,
+`glob:scripts/doctor.sh`, `glob:skills/doctor/SKILL.md` and `glob:tests/doctor.test.sh`. Q7 raised the same
+workflow before the footprint existed, with the paths spelled differently, so this is the same overlap
+in the form `overlap.sh` reads.
+
+**Why it matters:** *sequence after #243* means Tasks 6-8 (and the `README.md` and `docs/skills.md` edits
+in them) start only once #243's `doctor` output has merged, which is what the `skill:doctor` lock
+already enforces; Task 5's `README.md` edit is in a different section from #243's and can run beside it.
+*Proceed and coordinate* means both branches edit those files at once and the second to merge rebases.
+*Re-scope* drops Tasks 6-8 into a new issue.
+**Options:** sequence after #243 for Tasks 6-8, proceed and coordinate for Task 5 (my recommendation,
+and it is what Q7 chose) · proceed and coordinate for everything · sequence after #243 for everything ·
+re-scope.
+
+**Answer:**
+
 ## Notes
 
 **The request as I read it.** Three things make mixed codeo versions fail quietly, and each gets a
@@ -176,3 +195,4 @@ _Pending — written at the hand-off._
 
 - 2026-11-30 — Q1-Q7 raised · cost: 1m · fable-5-2 73k in + 530k cached / 6k out
 - 2026-11-30 — Q1-Q7 answered, plan drafted for review · cost: 6m · fable-5-2 83k in + 827k cached / 12k out · sonnet-5-5 117k in + 823k cached / 19k out
+- 2026-11-30 — plan approved and written; footprint committed; overlap with #243 raised as Q8 · cost: 8m · fable-5-2 83k in + 827k cached / 12k out · sonnet-5-5 123k in + 2M cached / 24k out
