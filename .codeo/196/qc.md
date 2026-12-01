@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 done. The build and the full suite pass, but four findings block the merge (F1-F4): a same-identity take race that runs the loser's hooks, wrong hosted-web cleanup text in `skills/close/SKILL.md`, `lease check` exiting 1 when the caller's identity cannot be resolved, and a failed steal that never fires `hooks.onLeaseChange` while `docs/handoff.md` calls the net state unchanged. Sent back to `/codeo:implement`.
+Round 2 done. Build and the full suite pass, but four findings block the merge (F13-F16): two simultaneous owner steals both win, a degraded identity lookup publishes a phantom signal and adds a GitHub call to every beat, `--override` with a live session is documented wrongly in the skills, and a handoff sentence still calls the signal "information only". Sent back to `/codeo:implement`.
 
 ## Questions
 
@@ -92,7 +92,62 @@ Environment: none configured; nothing to release or check.
 
 **Routing: back to `/codeo:implement`** — fix F1 (with a test for two takers sharing one identity: one wins, the other runs no hook), F2 (`skills/close/SKILL.md` to the `<login>/<machine>` shape), F3 (`lease check` exits 2 on an identity failure, with a test) and F4 (the two `docs/handoff.md` sentences, and `lease_changed` after a failed steal or take whose removal lands). The non-blocking findings may ride the same round.
 
+
+### Round 2 — 2026-12-01
+
+Graded base: a16c08f40cf2389f3f2c00d71484c7fefe290571
+
+The branch already contained `origin/main` (`sync-main: the branch already contains origin/main`, exit 0), so no `Behind:` line. Round 1's sync had merged #256's change to `tests/live-signal.test.sh`; `overlap.sh 196` printed nothing.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the `.codeo/196/*` dossiers and `changelog.d/196.md`). No `deploy=` line; no shared environment is configured, so nothing in this round concerns one.
+
+**Build.** Suite `shell`, build command `true`: exit 0.
+
+**Tests.** Suite `shell`, `bash tests/run.sh`, run whole at head `5e40d83`: `all cases passed`, exit 0.
+
+**Criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| Releasing another login's lease is refused | `tests/intake-lease.test.sh` release and release-all refusals; `same_holder` | met |
+| A second checkout of the same issue is told who holds it and does not re-run the hooks | `scripts/intake.sh` take dies naming holder and checkout before any hook; second-checkout cases | met |
+| A stale holder can be stolen with a recorded entry; a live holder cannot | `lease steal`; steal, `leases/stolen/` and live-holder refusal cases | met |
+| Two simultaneous takers: one wins, the other runs no hooks | `same_identity_racer` (ok, fail, same_second) and the different-issue race: met for takers. Two same-issue owner steals from different checkouts both succeed and both run the hooks (F13, reproduced by the reviewer in 3 of 3 rounds) | not met — simultaneous owner steals |
+| Tests cover each case (leases) | `two_simultaneous_steals_one_wins` races stealers of different issues only; none races two owner steals (F13) | not met — F13 has no test |
+| Two logins on one issue publish two signals; neither overwrites the other | `two_logins_two_signals`, `two_web_sessions_on_one_issue_publish_two_branches` in `tests/live.test.sh` | met |
+| `clear` and `sweep` leave the other login's signal | `clear_leaves_other_login`, `sweep_leaves_other_login` in `tests/live.test.sh` | met |
+| A second session sees the first and must confirm | `second_session_exit_3_names_it`, `confirm_live_passes_and_records_note` in `tests/lock-verify.test.sh` | met |
+| Tests cover each case (signals) | the cases above | met |
+
+**Footprint.** `overlap.sh --outside 196`: `scripts/cleanup.sh`, `skills/init/SKILL.md`, `tests/live-signal.test.sh`. `plan.md` has no `### Round 2` (the plan was not re-opened), so this stays non-blocking, as in round 1 (F7).
+
+**Documentation check.** The fix commits' text now matches the code for the `lease check` exit codes, `onLeaseChange` after a failed take or steal, the sweep scope and the `<login>/<machine>` close text. No added line talks about the issue except the `(#196)` tags in `changelog.d/196.md`, which are that file's form. Defects found: `docs/handoff.md` and four skills on `--override` with a live session (F15); `docs/handoff.md:327-328` calls the signal "information only" (F16); the smaller text slips under F17-F23.
+
+**Independent review** (`opus`, description `QC review: issue 196 round 2`, given the criteria and the diff only). Its verdict: "With fixes". It ran the intake-lease, live, live-signal, lock-verify, github, the four skill suites, intake, lock, cleanup and inventory suites in a separate worktree: all pass. It reproduced issues 1 and 2 by hand. Its Declined-to-judge list (per-login cleanup gap, leases not moving between checkouts, hooks' own behaviour after a steal, the owner's steal after the signal TTL, `verify` passing on unreadable signals, one confirmation per session, email-owned old leases, queue ordering) was read; each is a documented design limit or outside the criteria.
+
+**Findings** (round 1's F1-F4 are fixed and confirmed: F1 (blocking in round 1) — fixed by `6f99035` and `1ead1b8`; F2 (blocking in round 1) — fixed by `becda2d` and `f71d102`; F3 (blocking in round 1) — fixed by `2740676`; F4 (blocking in round 1) — fixed by `c2854ef` and `3449b27`.)
+
+- **F13 — blocking — `/codeo:implement`'s.** Two simultaneous steals by the same issue's owner both succeed (`scripts/intake.sh:1106-1164`). Issue 7 held by alice in box-a; alice's checkouts box-b and box-c both hold the lock and `verify` passes; both run `lease steal terraform 7`: in 3 of 3 rounds both exited 0, two `stolen/` records were written, and the lease ping-ponged. Cause (Phase 1): the loser retries and reads the winner as holder; the winner is another checkout, so `same_holder` fails; as owner the loser skips the staleness test, and `holder_live` is the only guard, which sees nothing because the winner has no signal for its new checkout yet. For the environment both run `start`, `preflight` and `activate`. This breaks the fourth criterion and the `docs/handoff.md` and `scripts/intake.sh` header claims that one of two simultaneous steals is refused; `two_simultaneous_steals_one_wins` covers only different issues. The plan's Task 9 said what to build, the code does not do it, so the fix is the implementer's: a loser of the push must not take a lease a steal or take wrote after its own attempt began (the way `lost` works for `take`), with a test.
+- **F14 — blocking — `/codeo:implement`'s.** The signal ref's identity depends on a network call that can fall back to another name (`scripts/live.sh:122-128` `user_label`, called from `read_lock`). (a) `read_lock` runs before the 300 s throttle in `beat`, so every PostToolUse and UserPromptSubmit makes a `gh api user` call (3 beats, 1 publish, 3 calls; one call per publish before). (b) In a container or local session a failed `gh` falls back to `git config user.name`, and that name goes into the ref path: the reviewer reproduced `refs/codeo/live/5/Kunal-B/m1` published beside `refs/codeo/live/5/kb/m1`; `live.sh others` then lists the caller as another session, `lock.sh verify` exits 3 asking the engineer to confirm working beside themselves, `clear` leaves the phantom ref and `holder_live` ignores it; in web the fallback is the issue's assignee, so a branch can carry another login's label. (c) `clear` can make up to three bounded calls (24 s at the default) inside the 20 s SessionEnd hook; `docs/handoff.md:326-327` still says "the two bounds of a `clear`". Checked against `scripts/live.sh`. This is round 1's F10, now reproduced and blocking. Cause: identity is looked up on every call and degrades silently into the ref path. Fix at the cause: resolve the login once and reuse it, and publish no signal under a non-login fallback.
+- **F15 — blocking — `/codeo:implement`'s.** `--override` with `--confirm-live` is documented wrongly and the skills lead into a refusal. `scripts/lock.sh:330-333` returns 3 before it records the override when another live session is pending and no `--confirm-live` was given; `docs/handoff.md:118` says "the override is applied and recorded first and the question follows", and the `lock.sh` header (line 39) says a foreign owner never reaches the live check. All four skills (`plan`, `implement`, `qc`, `close`) step 0 say to re-run `verify --confirm-live "<words>"` after exit 3 without keeping `--override`, which then hits the ownership refusal (exit 1). Checked in `lock.sh` and `docs/handoff.md`. (This widens round 1's F12.)
+- **F16 — blocking — `/codeo:implement`'s.** `docs/handoff.md:327-328` says the live signal is "information only: no script refuses or waits because a workflow is live"; `lock.sh verify` now exits 3 on a live session and `lease steal` refuses a live holder. Checked in the file. A false documentation claim about a changed behaviour.
+- **F17 — non-blocking — `/codeo:implement`'s.** `skills/qc/SKILL.md` (lease check, exit 1) says "this issue does not hold it"; exit 1 also means it holds it from another checkout, and the send-back then ends in `implement`'s take refusing.
+- **F18 — non-blocking — `/codeo:implement`'s.** `docs/handoff.md` says a lease without `checkout:` is compared on the login for `lease check`; in `scripts/intake.sh` (~970) `check` returns 0 without a login comparison.
+- **F19 — non-blocking — `/codeo:implement`'s.** `skills/implement/SKILL.md` ("A hook") says after a first-take hook failure "no lease is held and there is nothing to release"; when origin refuses the removal `abort_take` says to run `lease release` and the lease stays.
+- **F20 — non-blocking — `/codeo:implement`'s.** `skills/qc/SKILL.md` names one line where two print when a holder's re-take hook fails (`refused — the <name> hook exited …` first, then `still holds … unchanged`).
+- **F21 — non-blocking — `/codeo:implement`'s.** The take refusal prints "taken by X in  since …" with an empty checkout for an old lease without `checkout:` (`scripts/intake.sh` ~992).
+- **F22 — non-blocking — `/codeo:implement`'s.** A take can print "took" for a lease it lost: the traps go up only inside `granted_hooks`, after `publish`; an interruption between the push and the trap leaves a published lease with no hooks run, and if the owner steals it while the hooks run the take still reports success.
+- **F23 — non-blocking — `/codeo:implement`'s.** The `scripts/intake.sh` header's list of verbs that need a login leaves out `steal`.
+- Carried from round 1, unchanged and non-blocking: F5-F12 as recorded there (F5, F8, F9 were fixed in the implement round; F6, F7, F11, F12 remain; F10 is now F14).
+
+No issue was filed from this pass; the non-blocking findings are recorded here for `/codeo:triage`.
+
+Environment: none configured; nothing to release or check.
+
+**Routing: back to `/codeo:implement`** — fix F13 (an owner-steal race: the loser of a lost push must not take what another steal or take wrote after its attempt began, with a test racing two owner steals from different checkouts), F14 (resolve the signal's login once, publish under no non-login fallback, no `gh` call on a throttled beat, and a `clear` that fits the SessionEnd hook), F15 (the override and confirm-live order in `docs/handoff.md`, the `lock.sh` header and the four skills' step 0) and F16 (the "information only" sentences). The non-blocking findings may ride the same round.
+
 ## Log
 
 - 2026-12-01 — round 1 stopped at step 2: Q1 raised (overlap with #256 on `tests/live-signal.test.sh`) · cost: codeo 1.0.14 · 0m · opus-5-5 90k in + 574k cached / 2k out
 - 2026-12-01 — round 1: Q1 answered (A), build, suite, criteria and review run; back to `/codeo:implement` on F1-F4 · cost: codeo 1.0.14 · 21m · opus-5-5 268k in + 5.2M cached / 36k out · sonnet-5-5 116k in + 1.3M cached / 10k out
+- 2026-12-01 — round 2: build, suite, criteria and review run; back to `/codeo:implement` on F13-F16 · cost: codeo 1.0.14 · 6m · opus-5-5 359k in + 5M cached / 33k out · sonnet-5-5 27k in + 1.2M cached / 6k out
