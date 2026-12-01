@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 done. All 11 tasks of `docs/plans/2026-12-01-own-expire-leases-and-signals-196.md` are built, reviewed and committed. Ready for `/codeo:qc`.
+Round 2 done (the answer to `qc.md` round 1): F1-F4 and the cheap non-blocking items F5, F8, F9 are fixed, the merged base (#256) re-checked, and the full suite passes. Ready for `/codeo:qc`.
 
 ## Questions
 
@@ -57,6 +57,35 @@ None. The plan settled the design; no question was raised in this step.
 - A lease released from a checkout with no lock gets a different checkout label (hostname) than the one it was taken under; the issue's owner recovers it with `lease steal`. Documented in `docs/handoff.md`.
 - Deferred minors from the reviews (none blocks): a few tests depend on state left by an earlier case; no test for an owner takeover on an unreadable branch, for an email-owned lease steal, or for an environment steal that loses the race; SIGKILL and SIGHUP between publish and the end of the hooks leave the lease for a manual `release`.
 
+
+### Round 2 — 2026-12-01
+(send-back from qc.md round 1)
+
+**Base sync.** `sync-main.sh` merged `origin/main` (1 commit, `f203df8`); `also changed on main: tests/live-signal.test.sh` (#256's `run_settings` status file). Re-checked against this branch's per-login ref edits to the same file: the merge was clean and `bash tests/live-signal.test.sh` prints `all cases passed`. `overlap.sh 196`: no overlap.
+
+**Findings checked against the code before work** (`superpowers:receiving-code-review`): F1-F4 each held; F2 and F3 were read in the code and the other two reproduced by the reviewer. All four became work.
+
+**Built** (commits `6f99035`..`88bde93`, subagent model `sonnet`, one implementer for the code and one for the text, each with a scoped re-review):
+
+1. F1 `6f99035`, `1ead1b8`: a take whose push was lost never re-runs the environment hooks or `revoke` for a same-login, same-checkout racer; it exits 1 saying a concurrent take won. Every lease commit carries a per-process nonce, so two such takers in one second cannot push identical commits (the first fix alone left that open). Tests `same_identity_racer` (ok, fail, same_second).
+2. F3 `2740676`: `lease check` exits 2 when it cannot tell who is asking; the write verbs still exit 1. Test `check_exits_2_when_identity_cannot_be_resolved`.
+3. F4 `c2854ef`: `abort_take` fires `hooks.onLeaseChange` for its removal when the removal lands and the net state changed: always after a failed steal, after a failed take only when it dropped waits. Three tests.
+4. F5 `ba31e63`: `abort_take` removes only the lease this login and checkout holds. Test `abort_take_leaves_a_lease_another_checkout_now_holds`.
+5. F2 `becda2d`, `f71d102`: `skills/close/SKILL.md` steps 16 and 17 and the two "Deletes" bullets name the caller's own `<login>/<machine>` web branches; another login's is never given a delete command; the login keeps its case. Close-skill pins updated.
+6. F4 text, F8, F9 `3449b27`: `docs/handoff.md` and `changelog.d/196.md` say what a failed take or steal leaves and what `onLeaseChange` fires; the right-of-way clock wording and the `by:` fallback wording match the code.
+7. Review follow-ups `47fd4ea`, `88bde93`: the `lease check` exit-2 contract in the `scripts/intake.sh` header, `docs/handoff.md` and `skills/qc/SKILL.md`; the `scripts/live.sh` sweep header.
+
+**Documentation pages changed:** `docs/handoff.md`, `skills/close/SKILL.md`, `skills/qc/SKILL.md`, `changelog.d/196.md`.
+
+**Build result:** suite `shell`, build command `true`: exit 0. Full `bash tests/run.sh` at head: `all cases passed`. No shared environment is configured, so no lease or deploy applies.
+
+**Deviations and follow-ups, none blocking:**
+
+- The `lost` guard in `lease take` also applies to resources with no hooks, and its message says "runs its own hooks"; for such a resource a lost-then-identical-holder race now exits 1 where it used to say "already holds". Matches F1's requirement; the wording is not tuned for hook-less resources.
+- The nonce uses `date +%s%N`; on BSD `%N` is literal, leaving pid and `$RANDOM`, which still separate same-machine racers.
+- Not done (qc F6, F7, F10, F11, F12): the queue place a failed first take loses; `README.md`, `scripts/cleanup.sh` and `skills/cleanup/SKILL.md` for per-login web branches; the signal user and lease `by:` coming from different sources; old-layout signal refs that `clear` never deletes; the `--override` re-run wording in the exit-3 skill text. Each belongs to `/codeo:issue`; none was filed.
+
 ## Log
 
 - 2026-12-01 — round 1: plan tasks 1-11 built and reviewed, final review fix wave applied · cost: codeo 1.0.14 · 149m · sonnet-5-5 2M in + 50.6M cached / 317k out
+- 2026-12-01 — round 2: qc round 1 sent back F1-F4; fixed with F5, F8, F9 · cost: codeo 1.0.14 · 44m · sonnet-5-5 288k in + 11.8M cached / 63k out
