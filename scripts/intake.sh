@@ -9,6 +9,7 @@
 #   intake.sh run-file <triage|cleanup>
 #   intake.sh lease take <resource> <N> <purpose> [--override <reason>]
 #   intake.sh lease wait <resource> <N>
+#   intake.sh lease steal <resource> <N> "<reason>"
 #   intake.sh lease release <resource> <N>
 #   intake.sh lease release-all <N>
 #   intake.sh lease check <resource> [N]
@@ -107,9 +108,32 @@
 #   future still slides the start to now until that time passes, so such a wait holds right of way
 #   for the grace from then. In a shallow clone positions can tie, and ties fall back to issue number.
 #
+# lease steal:
+#   intake.sh lease steal <resource> <N> "<reason>" takes a lease from a holder that has gone quiet,
+#   and leaves a record of it. The reason is required. It is refused, exit 1 and one line each, when
+#   the resource is not held; the caller (issue N, same login and checkout) already holds it;
+#   another waiter has right of way (the line names whose turn, as a take does); the holder's live
+#   signal — issue, login by: and, when recorded, machine checkout:, read through live.sh fetch and
+#   list --tsv — is fresh, or the signals cannot be fetched; or, unless the caller is the lease
+#   issue's recorded owner (N is the lease's issue, the lock is N's, and `lock.sh verify --no-live`
+#   passes — a takeover from another checkout of the same issue), the holder's last sign of life is
+#   newer than CODEO_LEASE_STALE_SECONDS (default 86400; the line says when it will be stale). The
+#   sign of life is the newest of the lease's since: (never later than now) and the committer time
+#   of origin's tip of the lease's branch: (a branch origin lacks counts for nothing).
+#   Success is one commit: the lease rewritten to the caller with `stolen-from: #<M> by <login> in
+#   <checkout>`, a record leases/stolen/<lease-file>-<N>-<UTC yyyymmddThhmmssZ>.md (resource, who
+#   stole from whom, the old since:, the last sign of life and where it came from, the reason), and
+#   the caller's own wait dropped. The push is the compare-and-swap, retried as a take is, and every
+#   check is made again on the new tip, so of two simultaneous steals one wins and the other is
+#   refused. An environment resource then runs the hooks as a take does (and needs the branch to
+#   contain origin/<baseBranch> first); a hook failure releases the lease again, runs revoke, and
+#   the stolen/ record stays. hooks.onLeaseChange runs. `lease list` shows stolen-from. Nothing ever
+#   removes a stolen/ record: release and release-all leave leases/stolen/ alone.
+#
 # lease release and release-all:
 #   A release is refused from an issue that does not hold the lease; releasing environment.resource
-#   runs the revoke hook. release-all releases everything an issue holds and waits for.
+#   runs the revoke hook. release-all releases everything an issue holds and waits for; it removes
+#   no leases/stolen/ record.
 #
 # lease check:
 #   Exits 0 when N (default: the issue of .codeo/active) holds <resource> on origin, 1 when not
@@ -369,6 +393,100 @@ abort_take() {
 
 # Exit 0 when <resource> is the configured environment's.
 is_env() { [[ -n $env_resource && $1 == "$env_resource" ]]; }
+
+# The environment is about to run this branch. Missing something already merged, it would roll the
+# environment back and test against a base that no longer exists: die unless the branch contains
+# origin/<baseBranch>, naming <resource> in the line.
+env_base_check() {
+    local base_branch
+    base_branch=$(codeo_base_branch) || exit 1
+    if ! git fetch -q origin "$base_branch" 2>/dev/null; then
+        # A failed fetch is an outage only when origin answers nothing at all (the
+        # probe tip() uses); otherwise the configured base branch is the thing at fault.
+        if git ls-remote -q --heads origin >/dev/null 2>&1; then
+            die "branch $base_branch does not exist on origin — check baseBranch in config.json"
+        fi
+        die "origin is unreachable — could not fetch $base_branch, which $1 must be checked against"
+    fi
+    git merge-base --is-ancestor "origin/$base_branch" HEAD ||
+        die "this branch does not contain origin/$base_branch — merge it in first, then take $1"
+}
+
+# The environment lease is on origin: run its hooks with the abort trap up, so a refusal or an
+# interruption removes it again. Non-zero after abort_take when a hook refused. A take or a steal
+# that lost the race never gets here, so it runs no hook and has nothing to revoke. The traps go up
+# before the first hook: a hook may take seconds, and an interruption (Ctrl-C, a closed terminal, a
+# killed agent) or a set -e abort in that window would otherwise leave a lease published for an
+# environment that never activated. INT and TERM become exits so the EXIT trap runs and the status
+# is still signal-style. This runs in the top-level shell (the dispatch calls `lease` directly), so
+# the traps are the process's.
+granted_hooks() {
+    trap abort_take EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    if ! env_hooks; then
+        abort_take
+        return 1
+    fi
+    trap - EXIT INT TERM
+}
+
+# The holder's last sign of life, from the lease file <path> at <commit>: sets life (epoch seconds)
+# and life_evidence. The newest of the lease's since: (clamped to now: a clock that runs ahead is
+# not trusted) and the committer time of origin's tip of the lease's branch: (a branch origin does
+# not have counts for nothing). Nothing readable at all is life=0.
+life=0
+life_evidence=
+sign_of_life() {
+    local since branch_name t now
+    now=$(date -u +%s)
+    life=0 life_evidence="no sign of life recorded"
+    since=$(field "$1" "$2" since)
+    if [[ $since =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && t=$(date -u -d "$since" +%s 2>/dev/null); then
+        ((t <= now)) || t=$now
+        life=$t life_evidence="the lease's since: $since"
+    fi
+    branch_name=$(field "$1" "$2" branch)
+    if [[ -n $branch_name && $branch_name != -* ]] && git check-ref-format "refs/heads/$branch_name" 2>/dev/null &&
+        git fetch -q origin "refs/heads/$branch_name" 2>/dev/null &&
+        t=$(git log -1 --format=%ct FETCH_HEAD 2>/dev/null) && [[ $t =~ ^[0-9]+$ ]]; then
+        ((t <= now)) || t=$now
+        if ((t > life)); then
+            life=$t life_evidence="the tip of $branch_name on origin"
+        fi
+    fi
+}
+
+# Whether the holder of the lease file <path> at <commit> is live: 0 live (a line saying who, on
+# stdout), 1 not live, 2 the signals cannot be read (the reason on stdout). A signal is the holder's
+# when it is for the lease's issue, by the lease's login and, when the lease records a checkout, on
+# that checkout; a lease whose by: is an email (codeo 1.0.14 or earlier) names no login a signal
+# could carry, so any signal on its issue counts.
+holder_live() {
+    local here reason rows i u m h a by checkout issue_m
+    here=$(dirname "${BASH_SOURCE[0]}")
+    by=$(field "$1" "$2" by)
+    checkout=$(field "$1" "$2" checkout)
+    issue_m=$(holder "$1" "$2")
+    if ! reason=$(bash "$here/live.sh" fetch 2>&1); then
+        echo "${reason##*$'\n'}"
+        return 2
+    fi
+    if ! rows=$(bash "$here/live.sh" list --tsv 2>&1); then
+        echo "${rows##*$'\n'}"
+        return 2
+    fi
+    while IFS=$'\t' read -r i u m h a; do
+        [[ $i == "$issue_m" ]] || continue
+        if [[ $by != *@* ]]; then
+            [[ $(lc "$u") == "$(lc "$by")" ]] || continue
+            [[ -z $checkout || $m == "$checkout" ]] || continue
+        fi
+        echo "$u on $m ($h) signalled ${a}s ago"
+        return 0
+    done <<< "$rows"
+    return 1
+}
 
 # Two triage runs on two machines both append to the one shared file, so a rebuild on a newer tip
 # unions the rows by fingerprint rather than letting the later push drop the earlier one's
@@ -774,14 +892,14 @@ lease_name() {
 }
 
 lease() {
-    local head op=${1:-} resource= issue= purpose path waiting attempt parent held new file found= override= checked= ls_status row n end drop base_branch
+    local head there reason_live op=${1:-} resource= issue= purpose path waiting attempt parent held new file found= override= checked= ls_status row n end drop base_branch
     local -a expired=()
     # An unusable config ends the script here, in the top-level shell, in one line: every lease verb
     # reads the resource list from it.
     codeo_cfg .schema >/dev/null || true
     env_resource=$(codeo_cfg .environment.resource 2>/dev/null || true)
     case $op in
-        take | release | wait)
+        take | release | wait | steal)
             resource=${2:?resource} issue=${3:?issue number}
             resource_ok "$resource"
             [[ $issue =~ ^[0-9]+$ ]] || die "issue must be a number, got $issue"
@@ -850,21 +968,7 @@ lease() {
                 (($# == 4)) || die "usage: intake.sh lease take <resource> <N> <purpose> [--override <reason>]"
             fi
             hook_override=$override
-            # The environment is about to run this branch. Missing something already merged, it
-            # would roll the environment back and test against a base that no longer exists.
-            if is_env "$resource"; then
-                base_branch=$(codeo_base_branch) || exit 1
-                if ! git fetch -q origin "$base_branch" 2>/dev/null; then
-                    # A failed fetch is an outage only when origin answers nothing at all (the
-                    # probe tip() uses); otherwise the configured base branch is the thing at fault.
-                    if git ls-remote -q --heads origin >/dev/null 2>&1; then
-                        die "branch $base_branch does not exist on origin — check baseBranch in config.json"
-                    fi
-                    die "origin is unreachable — could not fetch $base_branch, which $resource must be checked against"
-                fi
-                git merge-base --is-ancestor "origin/$base_branch" HEAD ||
-                    die "this branch does not contain origin/$base_branch — merge it in first, then take $resource"
-            fi
+            ! is_env "$resource" || env_base_check "$resource"
             for ((attempt = 1; attempt <= attempts; attempt++)); do
                 parent=$(tip "$path" "$waiting")
                 held=$(holder "$(origin_tip)" "$path")
@@ -940,24 +1044,8 @@ lease() {
                 # holder is read again rather than the take retried blindly.
                 if publish "$new"; then
                     rm -f "$waiting"
-                    if is_env "$resource"; then
-                        # Granted, so the hooks may run: a take that lost the race above ran none and
-                        # has nothing to revoke. The traps go up now, before the first hook: a hook
-                        # may take seconds, and an interruption (Ctrl-C, a closed terminal, a killed
-                        # agent) or a set -e abort in that window would otherwise leave a lease
-                        # published for an environment that never activated. INT and TERM become
-                        # exits so the EXIT trap runs and the status is still signal-style. This
-                        # runs in the top-level shell (the dispatch below calls `lease` directly),
-                        # so the traps are the process's.
-                        trap abort_take EXIT
-                        trap 'exit 130' INT
-                        trap 'exit 143' TERM
-                        if ! env_hooks; then
-                            abort_take
-                            return 1
-                        fi
-                        trap - EXIT INT TERM
-                    fi
+                    # Granted, so the hooks may run (see granted_hooks).
+                    ! is_env "$resource" || granted_hooks || return 1
                     echo "intake: #$issue took $resource"
                     for row in ${expired[@]+"${expired[@]}"}; do
                         echo "intake: dropped #${row%% *}'s wait for $resource — right of way ended ${row#* }"
@@ -967,6 +1055,72 @@ lease() {
                     lease_changed
                     return 0
                 fi
+            done
+            push_failed lease
+            ;;
+        steal)
+            # An audited takeover of a lease whose holder has gone quiet: refused unless the holder
+            # is not live and, unless the caller is the lease issue's own recorded owner, has shown
+            # no sign of life for CODEO_LEASE_STALE_SECONDS. Everything is read again on every
+            # attempt: a push that lost the race finds the winner holding the lease, and the winner
+            # is neither stale nor the loser's own.
+            (($# == 4)) || die "usage: intake.sh lease steal <resource> <N> \"<reason>\""
+            local reason stale=${CODEO_LEASE_STALE_SECONDS:-86400} record now by_old checkout_old since_old from owner= verdict
+            reason=$(printf '%s' "$4" | tr '\r\n\t' '   ' | sed 's/^ *//; s/ *$//')
+            [[ -n $reason ]] || die "a steal needs a reason: intake.sh lease steal $resource $issue \"<why the holder's lease is dead>\""
+            [[ $stale =~ ^[0-9]+$ ]] || die "CODEO_LEASE_STALE_SECONDS must be a number of seconds, got $stale"
+            hook_override=
+            ! is_env "$resource" || env_base_check "$resource"
+            for ((attempt = 1; attempt <= attempts; attempt++)); do
+                parent=$(tip "$path" "$waiting" "$base/leases/stolen")
+                there=$(origin_tip)
+                held=$(holder "$there" "$path")
+                [[ -n $held ]] || die "$resource is not held — take it with: intake.sh lease take $resource $issue <purpose>"
+                if [[ $held == "$issue" ]] && same_holder "$there" "$path"; then
+                    die "#$issue already holds $resource — there is nothing to steal"
+                fi
+                head=$(queue_head "$resource" "$issue")
+                if [[ -n $head ]]; then
+                    die "$resource is #${head%% *}'s turn — it has waited since $(field "$there" "$base/leases/waiting/$(lease_file "$resource")-${head%% *}.md" since) and keeps right of way until ${head#* }; a steal does not jump the queue"
+                fi
+                by_old=$(field "$there" "$path" by)
+                checkout_old=$(field "$there" "$path" checkout)
+                from="#$held by $by_old${checkout_old:+ in $checkout_old}"
+                verdict=0
+                reason_live=$(holder_live "$there" "$path") || verdict=$?
+                case $verdict in
+                    0) die "$from is live — $reason_live; $resource is not stale" ;;
+                    2) die "cannot read the live signals ($reason_live) — not stealing $resource from $from blind" ;;
+                esac
+                owner=
+                if [[ $held == "$issue" && -f $CODEO_STATE_DIR/active && $(codeo_lock_field issue | sed 's/^#//') == "$issue" ]] &&
+                    bash "$(dirname "${BASH_SOURCE[0]}")/lock.sh" verify --no-live >/dev/null 2>&1; then
+                    owner=1
+                fi
+                sign_of_life "$there" "$path"
+                now=$(date -u +%s)
+                if [[ -z $owner ]] && ((now - life < stale)); then
+                    die "$from last showed a sign of life at $(date -u -d "@$life" +%Y-%m-%dT%H:%M:%SZ) ($life_evidence) — $resource is not stale until $(date -u -d "@$((life + stale))" +%Y-%m-%dT%H:%M:%SZ)"
+                fi
+                since_old=$(field "$there" "$path" since)
+                record=$base/leases/stolen/$(lease_file "$resource")-$issue-$(date -u +%Y%m%dT%H%M%SZ).md
+                mkdir -p "$(dirname "$path")" "$(dirname "$record")"
+                printf 'issue:   #%s\nbranch:  %s\nby:      %s\ncheckout: %s\nsince:   %s\npurpose: %s\nstolen-from: %s\n' \
+                    "$issue" "$(git branch --show-current)" "$who_login" "$who_checkout" \
+                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "stolen: $reason" "$from" > "$path"
+                printf 'resource: %s\nstolen-by: #%s by %s in %s\nstolen-at: %s\nstolen-from: %s\nholder-since: %s\nlast-sign-of-life: %s\nevidence: %s\nreason: %s\n' \
+                    "$resource" "$issue" "$who_login" "$who_checkout" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$from" \
+                    "$since_old" "$(date -u -d "@$life" +%Y-%m-%dT%H:%M:%SZ)" "$life_evidence" "$reason" > "$record"
+                new=$(build "$parent" "docs(codeo): #$issue steals $resource from #$held — $reason" "$waiting" "$path" "$record")
+                # The push is the compare-and-swap, as in a take: refused means someone moved the
+                # branch, so the holder is read again.
+                if publish "$new"; then
+                    ! is_env "$resource" || granted_hooks || return 1
+                    echo "intake: #$issue stole $resource from $from — recorded in $record"
+                    lease_changed
+                    return 0
+                fi
+                rm -f "$record"
             done
             push_failed lease
             ;;
@@ -1110,7 +1264,7 @@ lease() {
             fi
             [[ -n $found || -n $tsv ]] || echo "intake: no leases"
             ;;
-        *) die "usage: intake.sh lease take <resource> <N> <purpose> [--override <reason>] | wait <resource> <N> | release <resource> <N> | release-all <N> | check <resource> [N] | list [--tsv]" ;;
+        *) die "usage: intake.sh lease take <resource> <N> <purpose> [--override <reason>] | wait <resource> <N> | release <resource> <N> | steal <resource> <N> "<reason>" | release-all <N> | check <resource> [N] | list [--tsv]" ;;
     esac
 }
 

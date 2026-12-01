@@ -1470,6 +1470,246 @@ run_full "$c" lease take dev 3 deploy
 assert_eq "exit" 1 "$status"
 assert_contains "the earlier-recorded wait is first" "#5's turn" "$err"
 
+
+# --- lease steal -------------------------------------------------------------------------------
+
+# A copy of the plugin whose lock.sh verify answers $LOCK_VERIFY_RC (default 1) and whose live.sh
+# fetch fails under LIVE_FETCH_FAILS=1; every other live.sh verb is the real one.
+stub_plugin="$scratch_root/stub-plugin"
+mkdir -p "$stub_plugin/.claude-plugin"
+cp -R "$plugin_root/scripts" "$plugin_root/lib" "$stub_plugin/"
+cp "$plugin_root/.claude-plugin/plugin.json" "$stub_plugin/.claude-plugin/plugin.json"
+mv "$stub_plugin/scripts/live.sh" "$stub_plugin/scripts/live-real.sh"
+cat > "$stub_plugin/scripts/live.sh" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${1:-} == fetch && ${LIVE_FETCH_FAILS:-} == 1 ]]; then echo "live: could not fetch — origin said no" >&2; exit 1; fi
+exec bash "$(dirname "${BASH_SOURCE[0]}")/live-real.sh" "$@"
+STUB
+mv "$stub_plugin/scripts/lock.sh" "$stub_plugin/scripts/lock-real.sh"
+cat > "$stub_plugin/scripts/lock.sh" <<'STUB'
+#!/usr/bin/env bash
+[[ ${1:-} == verify ]] || exit 1
+exit "${LOCK_VERIFY_RC:-1}"
+STUB
+real_intake=$intake
+stub_intake="$stub_plugin/scripts/intake.sh"
+
+# A clone on a branch origin does not have, so the holder's branch counts for nothing.
+steal_world() { # <resource> [holder issue]
+    o=$(origin_with)
+    c=$(clone_of "$o")
+    HOOK_ORIGIN=$o
+    git -C "$c" checkout -q -b feat/x
+    LEASE_LOGIN=alice CHECKOUT=box-a run_full "$c" lease take "$1" "${2:-7}" deploy
+}
+# Rewrites a held lease's since: on origin, to age it.
+age_lease() { # <origin> <lease file stem> <iso>
+    local t
+    t=$(mktemp -d "$scratch_root/al.XXXXXX")
+    git clone -q -b codeo/intake "$1" "$t"
+    sed -i "s/^since:.*/since:   $3/" "$t/.codeo/intake/leases/$2.md"
+    git -C "$t" add -A
+    git -C "$t" commit -q -m "age $2"
+    git -C "$t" push -q origin codeo/intake
+    rm -rf "$t"
+}
+# Plants a live signal on origin, as live.sh beat would publish it.
+plant_signal() { # <origin> <issue> <login> <machine> [age seconds]
+    local sha
+    sha=$(git -C "$1" commit-tree "$(git -C "$1" hash-object -t tree /dev/null)" \
+        -m "$(printf 'codeo live signal\n\nissue: %s\nuser: %s\nmachine: %s\nhost: local\nbeat: %s\n' "$2" "$3" "$4" "$(($(date +%s) - ${5:-0}))")")
+    git -C "$1" update-ref "refs/codeo/live/$2/$3/$4" "$sha"
+}
+steal() { # <issue> <reason> [resource]  — as bob in box-b
+    LEASE_LOGIN=bob CHECKOUT=box-b run_full "$c" lease steal "${3:-terraform}" "$1" "$2"
+}
+stolen_files() { git -C "$o" ls-tree -r --name-only codeo/intake -- .codeo/intake/leases/stolen; }
+old=2000-01-01T00:00:00Z
+
+case_desc="steal_not_held_refused"
+o=$(origin_with); c=$(clone_of "$o")
+steal 9 "it is idle"
+assert_eq "exit" 1 "$status"
+assert_contains "line" "terraform is not held" "$err"
+assert_eq "nothing written" "" "$(leases_on "$o")"
+
+case_desc="steal_own_refused"
+steal_world terraform 7
+LEASE_LOGIN=alice CHECKOUT=box-a run_full "$c" lease steal terraform 7 "mine already"
+assert_eq "exit" 1 "$status"
+assert_contains "line" "#7 already holds terraform" "$err"
+
+case_desc="steal_needs_reason"
+steal_world terraform 7
+age_lease "$o" terraform "$old"
+steal 9 ""
+assert_eq "empty exit" 1 "$status"
+assert_contains "empty line" "reason" "$err"
+LEASE_LOGIN=bob CHECKOUT=box-b run_full "$c" lease steal terraform 9
+assert_eq "missing exit" 1 "$status"
+assert_eq "still held by 7" "issue:   #7" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md | head -n 1)"
+
+case_desc="steal_refused_for_live_holder"
+steal_world terraform 7
+age_lease "$o" terraform "$old"
+plant_signal "$o" 7 alice box-a 30
+steal 9 "gone quiet"
+assert_eq "exit" 1 "$status"
+assert_contains "line" "#7 by alice in box-a is live" "$err"
+assert_contains "who" "alice on box-a" "$err"
+assert_eq "no record" "" "$(stolen_files)"
+case_desc="steal_ignores_another_machines_signal"
+plant_signal "$o" 7 alice box-z 30
+git -C "$o" update-ref -d refs/codeo/live/7/alice/box-a
+steal 9 "gone quiet"
+assert_eq "other machine does not hold it up" 0 "$status"
+
+case_desc="steal_refused_when_signals_unreadable"
+steal_world terraform 7
+age_lease "$o" terraform "$old"
+intake=$stub_intake LIVE_FETCH_FAILS=1 steal 9 "gone quiet"
+intake=$real_intake
+assert_eq "exit" 1 "$status"
+assert_contains "line" "cannot read the live signals" "$err"
+assert_contains "reason" "origin said no" "$err"
+assert_eq "no record" "" "$(stolen_files)"
+
+case_desc="steal_refused_within_stale_bound"
+steal_world terraform 7
+steal 9 "impatient"
+assert_eq "exit" 1 "$status"
+assert_matches "line" "not stale until [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z" "$err"
+assert_eq "no record" "" "$(stolen_files)"
+case_desc="steal_branch_tip_counts_as_a_sign_of_life"
+age_lease "$o" terraform "$old"
+git -C "$c" push -q origin feat/x
+steal 9 "impatient"
+assert_eq "exit" 1 "$status"
+assert_contains "evidence" "feat/x" "$err"
+case_desc="steal_old_branch_tip_does_not"
+git -C "$c" commit -q --allow-empty -m old --date="$old"
+GIT_COMMITTER_DATE="$old" git -C "$c" commit -q --amend --allow-empty --no-edit --date="$old"
+git -C "$c" push -q -f origin feat/x
+steal 9 "impatient"
+assert_eq "exit" 0 "$status"
+
+case_desc="steal_allowed_when_stale"
+steal_world terraform 7
+age_lease "$o" terraform "$old"
+before=$(git -C "$o" rev-parse codeo/intake)
+run_full "$c" lease wait terraform 9
+before=$(git -C "$o" rev-parse codeo/intake)
+CODEO_LEASE_STALE_SECONDS=100 steal 9 "the session died"
+assert_eq "exit" 0 "$status"
+assert_contains "line" "#9 stole terraform from #7" "$out"
+assert_eq "one commit" 1 "$(git -C "$o" rev-list --count "$before..codeo/intake")"
+text=$(lease_on terraform)
+assert_contains "issue" "issue:   #9" "$text"
+assert_contains "by" "by:      bob" "$text"
+assert_contains "checkout" "checkout: box-b" "$text"
+assert_contains "stolen-from" "stolen-from: #7 by alice in box-a" "$text"
+assert_matches "record name" "^\.codeo/intake/leases/stolen/terraform-9-[0-9]{8}T[0-9]{6}Z\.md$" "$(stolen_files)"
+rec=$(git -C "$o" show "codeo/intake:$(stolen_files)")
+assert_contains "record reason" "the session died" "$rec"
+assert_contains "record resource" "terraform" "$rec"
+assert_contains "record holder" "#7 by alice in box-a" "$rec"
+assert_contains "record since" "$old" "$rec"
+assert_contains "record evidence" "since" "$rec"
+assert_not_contains "own wait dropped" "waiting/terraform-9.md" "$(leases_on "$o")"
+assert_eq "one change" 1 "$(changes)"
+run_full "$c" lease list
+assert_contains "list shows it" "stolen-from: #7 by alice in box-a" "$out"
+
+case_desc="stolen_record_survives_release"
+LEASE_LOGIN=bob CHECKOUT=box-b run_full "$c" lease release terraform 9
+assert_eq "release exit" 0 "$status"
+LEASE_LOGIN=bob CHECKOUT=box-b run_full "$c" lease release-all 9
+assert_matches "record kept" "terraform-9-" "$(stolen_files)"
+assert_not_contains "lease gone" "terraform.md" "$(leases_on "$o" | grep -v stolen)"
+
+case_desc="steal_by_owner_skips_age_not_live"
+steal_world terraform 7
+printf 'issue: 7\nhost: local\n' > "$c/.codeo/active"
+intake=$stub_intake LOCK_VERIFY_RC=0 LEASE_LOGIN=alice CHECKOUT=box-b run_full "$c" lease steal terraform 7 "my other box died"
+intake=$real_intake
+assert_eq "owner exit" 0 "$status"
+assert_contains "stolen-from" "stolen-from: #7 by alice in box-a" "$(lease_on terraform)"
+steal_world terraform 7
+printf 'issue: 7\nhost: local\n' > "$c/.codeo/active"
+plant_signal "$o" 7 alice box-a 30
+intake=$stub_intake LOCK_VERIFY_RC=0 LEASE_LOGIN=alice CHECKOUT=box-b run_full "$c" lease steal terraform 7 "my other box died"
+intake=$real_intake
+assert_eq "live still refused" 1 "$status"
+assert_contains "live line" "is live" "$err"
+steal_world terraform 7
+printf 'issue: 7\nhost: local\n' > "$c/.codeo/active"
+intake=$stub_intake LOCK_VERIFY_RC=1 LEASE_LOGIN=alice CHECKOUT=box-b run_full "$c" lease steal terraform 7 "not verified"
+intake=$real_intake
+assert_eq "unverified owner is bound by age" 1 "$status"
+assert_contains "age line" "not stale until" "$err"
+
+case_desc="steal_respects_queue"
+steal_world terraform 7
+age_lease "$o" terraform "$old"
+LEASE_LOGIN=carol CHECKOUT=box-c run_full "$c" lease wait terraform 5
+steal 9 "mine now"
+assert_eq "exit" 1 "$status"
+assert_contains "names the head" "#5's turn" "$err"
+assert_eq "no record" "" "$(stolen_files)"
+
+case_desc="steal_drops_callers_wait"
+steal_world terraform 7
+age_lease "$o" terraform "$old"
+LEASE_LOGIN=bob CHECKOUT=box-b run_full "$c" lease wait terraform 9
+assert_contains "waiting" "waiting/terraform-9.md" "$(leases_on "$o")"
+steal 9 "my turn"
+assert_eq "exit" 0 "$status"
+assert_not_contains "wait gone" "waiting/terraform-9.md" "$(leases_on "$o")"
+
+case_desc="steal_environment_runs_hooks_once"
+steal_world dev 7
+age_lease "$o" dev "$old"
+steal 9 "env abandoned" dev
+assert_eq "exit" 0 "$status"
+assert_eq "hooks" "start preflight activate" "$(hooks_run)"
+assert_contains "published first" "start #9 dev published" "$(cat "$HOOK_LOG")"
+assert_eq "one change" 1 "$(changes)"
+assert_contains "holds" "stolen-from: #7 by alice in box-a" "$(lease_on dev)"
+
+case_desc="steal_hook_failure_releases_and_keeps_record"
+steal_world dev 7
+age_lease "$o" dev "$old"
+HOOK_FAIL=activate steal 9 "env abandoned" dev
+assert_eq "exit" 1 "$status"
+assert_eq "hooks then revoke" "start preflight activate revoke" "$(hooks_run)"
+assert_not_contains "lease released" "dev.md" "$(leases_on "$o" | grep -v stolen)"
+assert_matches "record stays" "dev-9-" "$(stolen_files)"
+
+case_desc="steal_environment_is_not_run_by_a_loser"
+steal_world dev 7
+steal 9 "too early" dev
+assert_eq "exit" 1 "$status"
+assert_eq "no hooks" "" "$(cat "$HOOK_LOG")"
+
+case_desc="two_simultaneous_steals_one_wins"
+for round in 1 2 3 4 5; do
+    o=$(origin_with)
+    c1=$(clone_of "$o"); c2=$(clone_of "$o")
+    for cc in "$c1" "$c2"; do git -C "$cc" checkout -q -b feat/x; done
+    LEASE_LOGIN=alice CHECKOUT=box-a run_full "$c1" lease take terraform 7 deploy
+    age_lease "$o" terraform "$old"
+    rm -f "$scratch_root"/sim.*
+    (cd "$c1" && LEASE_LOGIN=bob CODEO_MACHINE=box-b PATH="$stub_bin:$PATH" bash "$intake" lease steal terraform 8 "first" >"$scratch_root/sim.o1" 2>"$scratch_root/sim.e1" || rc=$?; echo ${rc:-0} >"$scratch_root/sim.r1") &
+    (cd "$c2" && LEASE_LOGIN=carol CODEO_MACHINE=box-c PATH="$stub_bin:$PATH" bash "$intake" lease steal terraform 9 "second" >"$scratch_root/sim.o2" 2>"$scratch_root/sim.e2" || rc=$?; echo ${rc:-0} >"$scratch_root/sim.r2") &
+    wait
+    r1=$(cat "$scratch_root/sim.r1"); r2=$(cat "$scratch_root/sim.r2")
+    assert_eq "round $round exactly one wins" "0 1" "$( (( r1 < r2 )) && echo "$r1 $r2" || echo "$r2 $r1")"
+    winner=$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md | sed -n 's/^issue: *#//p')
+    [[ $r1 == 0 ]] && want=8 || want=9
+    assert_eq "round $round the winner holds it" "$want" "$winner"
+    assert_eq "round $round one record" 1 "$(git -C "$o" ls-tree -r --name-only codeo/intake -- .codeo/intake/leases/stolen | wc -l)"
+done
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
