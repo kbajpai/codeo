@@ -300,13 +300,15 @@ assert_eq "gated commands" 2 "$(jq -r '[.hooks[][].hooks[].command
 assert_eq "no SessionEnd" null "$(jq -c '.hooks.SessionEnd' "$s")"
 
 # run_settings <event> <stdin> [dir]: runs an event's lock/beat command from dir (default scratch
-# root) the way a session would; sets rc.
+# root) the way a session would; writes its status to $scratch_root/rc (call sites run it in a
+# subshell, so they read it back).
 run_settings() {
     local c
     c=$(jq -r --arg e "$1" '[.hooks[$e][].hooks[].command
         | select(contains("live-signal.sh") or contains("lock.sh"))][0]' "$s")
     (cd "${3:-$scratch_root}" && printf '%s' "$2" | CLAUDE_PROJECT_DIR=$plugin_root timeout 30 sh -c "$c") \
         > "$scratch_root/out" 2> "$scratch_root/err" && rc=0 || rc=$?
+    printf %s "$rc" > "$scratch_root/rc"
 }
 web_ref() { git -C "$origin" rev-parse -q --verify refs/heads/codeo-live/104/testbox > /dev/null 2>&1; }
 
@@ -314,6 +316,7 @@ case_desc=settings_hooks_do_nothing_outside_a_web_session
 new_world
 sed -i 's/^host:.*/host:    web/' "$clone/.codeo/active"
 (unset CLAUDE_CODE_REMOTE; run_settings PostToolUse "{\"cwd\": \"$clone\"}")
+rc=$(cat "$scratch_root/rc")
 assert_eq "exit" 0 "$rc"
 sleep 2
 assert_eq "no branch" "" "$(git -C "$origin" for-each-ref 'refs/heads/codeo-live/')"
@@ -322,6 +325,7 @@ case_desc=settings_beat_hook_publishes_in_a_web_session
 new_world
 sed -i 's/^host:.*/host:    web/' "$clone/.codeo/active"
 (export CLAUDE_CODE_REMOTE=true; run_settings PostToolUse "{\"cwd\": \"$clone\"}")
+rc=$(cat "$scratch_root/rc")
 assert_eq "exit" 0 "$rc"
 found=no
 for ((i = 0; i < 150; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
@@ -331,6 +335,7 @@ case_desc=live_signal_with_web_a_login_variable_and_a_failing_user_endpoint
 new_world
 sed -i 's/^host:.*/host:    web/' "$clone/.codeo/active"
 (export CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=carol GH_STUB_USER=FAIL; run_settings PostToolUse "{\"cwd\": \"$clone\"}")
+rc=$(cat "$scratch_root/rc")
 assert_eq "exit" 0 "$rc"
 found=no
 for ((i = 0; i < 150; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
@@ -361,6 +366,7 @@ case_desc=settings_beat_hook_takes_the_lock_and_publishes
 new_world_with_dossier
 (export CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789
     run_settings UserPromptSubmit "{\"hook_event_name\":\"UserPromptSubmit\",\"cwd\": \"$clone\"}" "$clone")
+rc=$(cat "$scratch_root/rc")
 assert_eq "exit" 0 "$rc"
 wait_for_file "$clone/.codeo/active" && ok=yes || ok=no
 assert_eq "lock appears" yes "$ok"
