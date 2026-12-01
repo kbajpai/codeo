@@ -77,7 +77,7 @@
 #   same login (case-insensitively) and, when the lease records a checkout, the same checkout. A
 #   take of a lease its issue holds from another checkout or login is refused before any hook, and
 #   a release by anyone else is refused; release-all leaves such a lease, releases the rest and
-#   exits 1. check exits 1 naming the holder when it is not the caller's.
+#   exits 1. check exits 1 naming the holder when it is not the caller's, and 2 when it cannot tell who is asking.
 #   --override <reason> applies to environment.resource only. The reason is exported to the hooks
 #   as CODEO_OVERRIDE — whether it excuses anything is the hooks' decision — and recorded as the
 #   lease's last line, "override: <reason>". A holder's re-take with --override replaces that
@@ -138,7 +138,8 @@
 #
 # lease check:
 #   Exits 0 when N (default: the issue of .codeo/active) holds <resource> on origin, 1 when not
-#   (naming the holder), 2 when origin cannot be asked. It fetches strictly and publishes nothing;
+#   (naming the holder), 2 when origin cannot be asked or, for a lease that records a checkout, when
+#   the caller's login cannot be resolved (a checkout-less old lease needs no login lookup). It fetches strictly and publishes nothing;
 #   after a failed fetch it asks origin whether the branch exists, so it never answers from a ref it
 #   could not refresh. With no .codeo/active and no N, exit 1: a checkout with no workflow holds
 #   nothing.

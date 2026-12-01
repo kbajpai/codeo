@@ -349,7 +349,7 @@ is the container the message names.
      Record no wait: `/codeo:implement`'s own take records one if it is queued. (When
      `/codeo:implement` owes nothing — no `Deployed revision:` and no environment change — *The
      revision* above has already routed the plan gap to `/codeo:plan`.)
-   - **Exit 2**: origin cannot be asked — report its line, and stop as under *Stopping here*.
+   - **Exit 2**: origin cannot be asked, or the caller's login cannot be resolved — report its line, and stop as under *Stopping here*.
 
    **The rows.** Run the evidence hook from the project root as
    `CODEO_ISSUE=<N> CODEO_RESOURCE="$ENV_RESOURCE" bash -c "$deployed"` and read its exit status.

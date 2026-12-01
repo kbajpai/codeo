@@ -450,7 +450,7 @@ it.
     on the lease as its `override:` line; the step repeats it in its `## Log` line. It bypasses no
     hook failure: a hook that exits non-zero refuses the take, override or not.
   - `intake.sh lease check <resource> [N]` exits 0 when the issue holds the lease on origin, 1 when
-    it does not (naming the holder), 2 when origin cannot be asked — which is how a project's own
+    it does not (naming the holder), 2 when origin cannot be asked or, for a lease that records a checkout, the caller's login cannot be resolved — which is how a project's own
     deploy command refuses a caller whose issue does not hold it.
   - `/codeo:qc` releases it at a clear verdict, after recording what the environment ran and its
     results in `qc.md` — `environment.hooks.deployed` is how `qc` learns what the branch left
