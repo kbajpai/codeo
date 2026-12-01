@@ -10,10 +10,10 @@
 #                                           every proof passed and no removal is recorded; <command> is `-` when the overlay gives none;
 #                                           <fallback> is the overlay's expanded fallback text, or `-` when it has none
 #           <N> TAB failed TAB <proof>      the first proof that failed
-#           <N> TAB leftover TAB <command>  right after a proven line or a `failed name` line, or alone when the issue's removal is recorded, when origin still holds codeo-live/<N>/<machine> branches
+#           <N> TAB leftover TAB <command>  right after a proven line or a `failed name` line, or alone when the issue's removal is recorded, when origin still holds codeo-live/<N>/<login>/<machine> branches (or codeo-live/<N>/<machine>, the older layout)
 #                                           (a hosted web session's live signal) or the codeo-claim/<N> branch (the issue's claim,
 #                                           which a hosted session cannot delete); <command> is one `git push origin --delete` naming
-#                                           each such branch whose name is only letters, digits, `.`, `_` and `-` (the claim: exactly
+#                                           each such branch of any login whose name segments are only letters, digits, `.`, `_` and `-` (the claim: exactly
 #                                           codeo-claim/<N>). Read from the refs the fetch pruned; none, no line.
 #       An issue that passes every proof but has a removal record on origin's codeo/intake (see `record`) is not listed
 #       (its leftover line still is), and stderr says `cleanup: note: <k> issue(s) with a recorded removal are not listed`.
@@ -102,7 +102,7 @@ if [[ $mode == record ]]; then
     exit 0
 fi
 
-# Every lease and wait on the intake branch, read once: held|waiting TAB resource TAB issue TAB by TAB since.
+# Every lease and wait on the intake branch, read once: held|waiting TAB resource TAB issue TAB by TAB since TAB checkout (empty for an old lease).
 leases=$(bash "$CODEO_PLUGIN_ROOT/scripts/intake.sh" lease list --tsv </dev/null 2>/dev/null) || die "could not read the leases"
 
 # The first failing proof for issue $1, or `ok`.
@@ -187,12 +187,12 @@ name_proof() {
 }
 
 # The `<N>\tleftover\t<command>` line for issue $1, or nothing. Reads the refs the fetch pruned, never ls-remote (a failed
-# ls-remote prints nothing and would read as "none"). Only names that are exactly codeo-live/<N>/<letters, digits, . _ -> or codeo-claim/<N>
+# ls-remote prints nothing and would read as "none"). Only names that are exactly codeo-live/<N>/<segment> or codeo-live/<N>/<segment>/<segment> (a segment is letters, digits, . _ -, so the older one-segment and the per-login layouts both go in, every login's) or codeo-claim/<N>
 # go in (the five proofs that the issue is finished passed, so its branches are deletable whatever the container name): anyone with push access can name a branch with shell metacharacters, and the engineer runs what is printed.
 leftover_proof() {
     local n=$1 name names=()
     while IFS= read -r name; do
-        [[ $name =~ ^codeo-live/$n/[A-Za-z0-9._-]+$ || $name == "codeo-claim/$n" ]] || continue
+        [[ $name =~ ^codeo-live/$n/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ || $name == "codeo-claim/$n" ]] || continue
         names+=("$name")
     done < <(git for-each-ref --format='%(refname:strip=3)' "refs/remotes/origin/codeo-live/$n/" "refs/remotes/origin/codeo-claim/$n")
     ((${#names[@]})) || return 0

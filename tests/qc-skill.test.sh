@@ -114,6 +114,13 @@ if grep -qF 'lease wait' "$skill"; then
     fail "the skill records a lease wait — $(grep -nF 'lease wait' "$skill" | head -1)"
 fi
 must_follow "a hook refusal records no wait" 'hook exited' 'no wait'
+must_contain "a first take's hook refusal removes the lease again and runs revoke" 'the lease was published, then removed again, and `revoke` ran'
+must_contain "a holder's re-take hook failure leaves the lease unchanged" '#<N> still holds <resource> — the lease is unchanged'
+must_contain "a holder's re-take hook failure releases and steals nothing" 'nothing is released or stolen'
+must_contain "the other-checkout refusal tail is reported, not run" 'Its recorded owner can take it over with: intake.sh lease steal <resource> <N> "<reason>"'
+must_lack "a hook refusal no longer says nothing was published" 'nothing was published'
+must_contain "a take refused for another checkout's holder is reported and stops" 'held by another checkout'
+must_contain "a steal is run only on the engineer's words, which become the reason" 'only when the engineer says so in so many words, with their words as the reason'
 must_contain "a refusal for a stale base re-runs step 2's sync" 'does not contain origin/'
 must_contain "a stopped row runs the start hook" 'config.sh" get .environment.hooks.start'
 must_contain "a stopped row re-runs the deployed hook once" 're-run the `deployed` hook once'
@@ -230,6 +237,8 @@ must_contain 'qc verify carries its rule marker' '<!-- rule: qc-15 -->'
 must_contain 'qc a refused verify prints its line and stops' 'print its one line and stop — nothing else is'
 must_contain 'qc the override is named' '--override "<the engineer'\''s exact words>"'
 must_contain 'qc the override is never inferred' 'never inferred'
+must_contain 'qc verify exit 3 asks about the live session' 'On exit 3 print its line and ask the engineer whether to carry on alongside that live session'
+must_contain 'qc confirm-live only on the engineer'\''s words' '--confirm-live "<the engineer'\''s exact words>"'
 
 # Each round records the base commit it graded (qc-16).
 sync_line=$(grep -nF 'scripts/sync-main.sh" --abort-on-conflict' "$skill" | head -1 | cut -d: -f1 || true)

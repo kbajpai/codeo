@@ -180,6 +180,38 @@ push_branch 'codeo-live/7/x;touch-y'
 assert_eq "lines" "7${tab}proven${tab}-${tab}-
 7${tab}leftover${tab}git push origin --delete codeo-live/7/web-a" "$(run_cleanup)"
 
+case_desc="a per-login leftover branch is printed"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch codeo-live/7/alice/web-a
+assert_eq "lines" "7${tab}proven${tab}-${tab}-
+7${tab}leftover${tab}git push origin --delete codeo-live/7/alice/web-a" "$(run_cleanup)"
+
+case_desc="older and per-login leftover branches are printed together in sorted order"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch codeo-live/7/web-b
+push_branch codeo-live/7/alice/web-a
+push_branch codeo-live/7/bob/web-a
+assert_eq "lines" "7${tab}proven${tab}-${tab}-
+7${tab}leftover${tab}git push origin --delete codeo-live/7/alice/web-a codeo-live/7/bob/web-a codeo-live/7/web-b" "$(run_cleanup)"
+
+case_desc="per-login branches with metacharacters or a third segment are not printed"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch codeo-live/7/alice/web-a
+push_branch 'codeo-live/7/al;ice/m'
+push_branch 'codeo-live/7/bob/m;touch-y'
+push_branch codeo-live/7/carol/m/extra
+assert_eq "lines" "7${tab}proven${tab}-${tab}-
+7${tab}leftover${tab}git push origin --delete codeo-live/7/alice/web-a" "$(run_cleanup)"
+
+case_desc="a per-login branch of another issue is not printed"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch codeo-live/70/alice/web-z
+assert_eq "line" "7${tab}proven${tab}-${tab}-" "$(run_cleanup)"
+
 case_desc="an issue that failed only the name proof still gets its leftover line"
 setup_repo "7:$body"
 fixture 7 closed 41 2026-01-01T00:00:00Z feat/7

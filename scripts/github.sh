@@ -18,7 +18,7 @@
 #   workflow file and the caller needs `actions: write`), label list | label create <name>
 #   (prints nothing on success; an existing label fails),
 #   ref put <ref> <message-file> (prints the new root commit's sha) | ref delete <ref> (prints
-#   nothing, also when the ref is already gone); both only for refs/codeo/live/<issue>/<machine>.
+#   nothing, also when the ref is already gone); both only for refs/codeo/live/<issue>/<machine> or refs/codeo/live/<issue>/<login>/<machine>.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
@@ -264,8 +264,8 @@ case $group in
         esac
         # Only the live-session signal's namespace may be written through this verb.
         # The whole shape is checked: a glob would let `*` match `/` and `..` and walk out of it.
-        [[ ${1:-} =~ ^refs/codeo/live/[0-9]+/[A-Za-z0-9._-]+$ && ${1:-} != *..* ]] \
-            || die "ref $sub: only refs/codeo/live/<issue>/<machine> may be written, got ${1:-nothing}"
+        [[ ${1:-} =~ ^refs/codeo/live/[0-9]+/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ && ${1:-} != *..* ]] \
+            || die "ref $sub: only refs/codeo/live/<issue>/<machine> or refs/codeo/live/<issue>/<login>/<machine> may be written, got ${1:-nothing}"
         ref=$1; api_ref=${ref#refs/}
         case $sub in
             put)

@@ -92,6 +92,13 @@ must_follow() {
     grep -F -A3 -- "$2" "$skill" | grep -F -- "$3" >/dev/null || fail "$1 — no [$3] within three lines of [$2]"
 }
 must_follow "a hook refusal records no wait" 'hook exited' 'no wait'
+must_contain "a first take's hook refusal removes the lease again and runs revoke" 'the lease was published, then removed again, and `revoke` ran'
+must_contain "a holder's re-take hook failure leaves the lease unchanged" '#<N> still holds <resource> — the lease is unchanged'
+must_contain "a holder's re-take hook failure releases and steals nothing" 'nothing is released or stolen'
+must_contain "the other-checkout refusal tail is reported, not run" 'Its recorded owner can take it over with: intake.sh lease steal <resource> <N> "<reason>"'
+must_lack "a hook refusal no longer says nothing was published" 'nothing was published'
+must_contain "a take refused for another checkout's holder is reported and stops" 'held by another checkout'
+must_contain "a steal is run only on the engineer's words, which become the reason" 'only when the engineer says so in so many words, with their words as the reason'
 must_follow "a dirty tree after the deploy is never committed" 'git status --porcelain' 'never commit'
 
 # The comparison revision is this skill's own; no other skill's dossier format is assumed.
@@ -131,6 +138,8 @@ must_contain 'implement verify carries its rule marker' '<!-- rule: implement-11
 must_contain 'implement a refused verify prints its line and stops' 'print its one line and stop — nothing else is'
 must_contain 'implement the override is named' '--override "<the engineer'\''s exact words>"'
 must_contain 'implement the override is never inferred' 'never inferred'
+must_contain 'implement verify exit 3 asks about the live session' 'On exit 3 print its line and ask the engineer whether to carry on alongside that live session'
+must_contain 'implement confirm-live only on the engineer'\''s words' '--confirm-live "<the engineer'\''s exact words>"'
 
 if ((failures)); then
     echo "$failures case(s) failed"

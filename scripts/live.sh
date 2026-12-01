@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The live-session signal: a short-lived marker that this checkout is working on an issue right now,
-# kept as a git ref — refs/codeo/live/<issue>/<machine> on origin — so every other clone can see
+# kept as a git ref — refs/codeo/live/<issue>/<login>/<machine> on origin — so every other clone can see
 # who is live without a branch, a commit on any branch or a pull request. "Live" means the signal's
 # `beat` is at most CODEO_LIVE_TTL_SECONDS old; whatever beats it keeps it fresh, and a signal
 # nobody refreshes simply ages out of `list`.
@@ -11,7 +11,7 @@
 #       $CODEO_STATE_DIR/active lock or on the base branch, and — without --force — while the last
 #       beat is younger than CODEO_LIVE_REFRESH_SECONDS. A refused or failed push is retried once
 #       through `github.sh ref put`, except for a web session: it cannot write refs/codeo/live/*, so
-#       it force-pushes refs/heads/codeo-live/<issue>/<machine> instead and has no fallback. Exits 0
+#       it force-pushes refs/heads/codeo-live/<issue>/<login>/<machine> instead and has no fallback. Exits 0
 #       whatever happens; a failure is one `live:` stderr line.
 #   live.sh clear
 #       Deletes this checkout's signal (`git push --delete`, else `github.sh ref delete`) and its
@@ -19,8 +19,10 @@
 #       machine label (codeo-live-machine), which names the checkout until the checkout goes, and its
 #       branch ages out after the TTL. Exits 0 whatever happens.
 #   live.sh sweep
-#       Deletes every refs/heads/codeo-live/<issue>/* branch on origin for the lock's issue (a bounded
-#       `git ls-remote`, then one `git push --delete`), the web signals a web session cannot delete
+#       Fetches (bounded) refs/heads/codeo-live/* into the refs/codeo/live-web/ namespace, reads the commit message of each
+#       older-layout refs/heads/codeo-live/<issue>/<machine> branch for its user, and deletes the caller's own
+#       refs/heads/codeo-live/<issue>/<login>/* branches on origin for the lock's issue, and each older-layout one whose
+#       message names the caller, with one `git push --delete`: the web signals a web session cannot delete
 #       itself. Does nothing without a lock or for a web host, and touches no other issue's branch and
 #       nothing under refs/codeo/live/. Exits 0 whatever happens; a failure is one `live:` stderr line.
 #   live.sh fetch
@@ -35,11 +37,16 @@
 #       with a non-numeric beat, is skipped; a beat up to the TTL in the future counts as age 0, one
 #       further ahead is skipped.
 #
+#   live.sh others
+#       For the lock's issue, fetches and prints one `user<TAB>machine<TAB>host<TAB>age` row per live signal
+#       that is not this login on this machine (the same login on another machine is listed). Exit 0, also
+#       with no rows or no lock; exit 1 and one `live:` stderr line when the signals cannot be fetched.
+#
 # The signal's commit message:
 #       codeo live signal   (a web host: `codeo live signal [skip ci]`, so push-triggered CI skips the beat; subject line only)
 #
 #       issue: <N>
-#       user: <GitHub login, else git user.name, else unknown; a web session never uses git config user.name>
+#       user: <the GitHub login; never git user.name, an assignee or a placeholder>
 #       machine: <label>
 #       host: <container|web|local>   (always web when CLAUDE_CODE_REMOTE is true, whatever the lock's host says)
 #       beat: <epoch seconds>
@@ -50,6 +57,14 @@
 #   for it or written, and no email address goes in the message.
 #
 # Limits worth knowing:
+#   - A signal is per login and machine: the same login on two hosts that share one volume name (and so one
+#     machine label) still shares a ref; set CODEO_MACHINE on one of them. `clear` deletes only the caller's own ref,
+#     never another login's nor a signal in the older refs/codeo/live/<issue>/<machine> layout (it ages out).
+#   - The signal's user is a real login or nothing. It is looked up with `github.sh user login` once the
+#     throttle lets a beat through, and kept in <git dir>/codeo-live-login: a failed lookup then
+#     publishes under that cached login, and `clear` and `sweep` use the cache first and ask only when
+#     there is none. With no login at all `beat` publishes nothing, `clear` and `sweep` do nothing and
+#     `others` lists nothing, all silently and with exit 0.
 #   - Without a `timeout` binary (stock macOS) a push or fetch is unbounded.
 #   - `beat` is fail-open by design: it is called as `beat "$@" || true`, which turns `set -e` off
 #     inside it, so a failing step never stops the caller.
@@ -75,13 +90,14 @@
 #                               fallback when GET /user is refused; never read here
 #   CLAUDE_CODE_REMOTE_SESSION_ID  a web session's id, which gives its machine label `web-<first 8>`
 #                               when the lock holds none
-#   CODEO_LIVE_PUSH_TIMEOUT     seconds each git push or fetch, the login lookup, the issue-assignee
-#                               lookup, and the REST fallback may take (default 8); the fallback is `github.sh ref put`
+#   CODEO_LIVE_PUSH_TIMEOUT     seconds each git push or fetch, the login lookup,
+#                               and the REST fallback may take (default 8); the fallback is `github.sh ref put`
 #                               for a `beat` and `github.sh ref delete` for a `clear`, all of its
 #                               calls together
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/machine.sh"
 [[ -z $CODEO_PROJECT_ROOT ]] || cd "$CODEO_PROJECT_ROOT"
 
 refresh=${CODEO_LIVE_REFRESH_SECONDS:-300}
@@ -100,84 +116,60 @@ bounded() {
     if command -v timeout > /dev/null 2>&1; then timeout "$push_timeout" "$@"; else "$@"; fi
 }
 
-# A lock field's value; the lock aligns its values with spaces after the colon.
-lock_field() { sed -n "s/^$1:[[:space:]]*//p" "$CODEO_STATE_DIR/active" | head -n 1; }
-
 # Printable single-line text of at most <n> characters, with no '@': nothing in a signal can look
 # like an email address or carry a second field.
 clean() { tr -c '[:print:]' ' ' <<< "$1" | tr -s ' ' | tr '@' '-' | cut -c "1-$2" | sed 's/^ //; s/ $//'; }
 
-# A label that is one valid ref component whatever the host calls itself: only [A-Za-z0-9._-],
-# at most 64 characters, no "..", no leading or trailing ".", no ".lock" suffix.
-ref_label() {
-    local label
-    label=$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-' | cut -c 1-64 | sed 's/\.\.*\./-/g; s/^\./-/; s/\.$/-/')
-    label=${label/%.lock/-lock}
-    [[ -n $label ]] || label=unknown
-    printf '%s' "$label"
+# The git-dir file that keeps the last login `github.sh user login` returned, so the identity is a
+# real login looked up once and reused, never a network call per hook and never a different name.
+login_file() { git rev-parse --git-path codeo-live-login; }
+
+# The cached login, or nothing.
+cached_login() {
+    local name
+    name=$(head -n 1 "$(login_file)" 2> /dev/null) || name=
+    clean "$name" 64
 }
 
-# Where a web checkout keeps its first machine label, so a session id that changes later does not
-# publish under a second one.
-label_file() { git rev-parse --git-path codeo-live-machine; }
-
-# The saved web label, or nothing when there is none or it is not already a clean ref label.
-saved_label() {
-    local saved
-    saved=$(head -n 1 "$(label_file)" 2> /dev/null) || saved=
-    if [[ -n $saved && $(ref_label "$saved") == "$saved" ]]; then printf '%s' "$saved"; fi
-}
-
-machine_label() {
-    local host=$1 name= saved
-    if [[ -n ${CODEO_MACHINE:-} ]]; then
-        name=$CODEO_MACHINE
-    elif [[ $host == web ]] && saved=$(saved_label) && [[ -n $saved ]]; then
-        name=$saved
-    else
-        case $host in
-            container) name=$(lock_field volume); [[ -n $name ]] || name=$(lock_field sandbox) ;;
-            web)
-                name=$(lock_field session)
-                [[ -n $name && $name != unknown ]] || name=${CLAUDE_CODE_REMOTE_SESSION_ID:-}
-                name=${name#cse_}
-                name=${name#session_}
-                [[ -z $name || $name == unknown ]] || name=web-${name:0:8}
-                ;;
-        esac
-        [[ -n $name && $name != unknown ]] || name=$(hostname 2> /dev/null || echo unknown)
-    fi
-    ref_label "$name"
-}
-
-# The first assignee of the issue, or nothing on any failure.
-assignee_label() {
-    bounded bash "$github" issue view "$issue" 2> /dev/null | jq -r '.assignees[0] // empty' 2> /dev/null || true
-}
-
-user_label() {
+# The login GitHub reports now, saved for later calls; nothing when it cannot be had.
+lookup_login() {
     local name
     name=$(bounded bash "$github" user login 2> /dev/null) || name=
-    [[ -n $name || $host != web ]] || name=$(assignee_label)
-    [[ -n $name || $host == web ]] || name=$(git config user.name 2> /dev/null) || name=
     name=$(clean "$name" 64)
-    printf '%s' "${name:-unknown}"
+    [[ -z $name ]] || printf '%s\n' "$name" > "$(login_file)" 2> /dev/null || true
+    printf '%s' "$name"
 }
 
-# Sets issue, host, signal_ref and push_ref from the lock; non-zero when there is none to speak for.
+# Sets user, signal_ref and push_ref from read_lock's issue, host and machine: `fresh` asks GitHub and
+# falls back to the cached login; `cached` uses the cache and asks only when there is none. Non-zero,
+# with nothing set, when no login resolves: the signal's identity is a real login or nothing.
+resolve_user() {
+    local name=
+    if [[ ${1:-fresh} == cached ]]; then
+        name=$(cached_login)
+        [[ -n $name ]] || name=$(lookup_login)
+    else
+        name=$(lookup_login)
+        [[ -n $name ]] || name=$(cached_login)
+    fi
+    [[ -n $name ]] || return 1
+    user=$name
+    signal_ref=refs/codeo/live/$issue/$(codeo_ref_label "$user")/$machine
+    # A hosted web session cannot write refs/codeo/live/*, but it can force-push a branch.
+    if [[ $host == web ]]; then push_ref=refs/heads/codeo-live/$issue/$(codeo_ref_label "$user")/$machine; else push_ref=$signal_ref; fi
+}
+
+# Sets issue, host and machine from the lock; non-zero when there is none to speak for.
 read_lock() {
     [[ -f $CODEO_STATE_DIR/active ]] || return 1
-    issue=$(lock_field issue)
-    host=$(lock_field host)
+    issue=$(codeo_lock_field issue)
+    host=$(codeo_lock_field host)
     [[ $issue =~ ^[1-9][0-9]{0,8}$ ]] || return 1
     case $host in container | web | local) ;; *) return 1 ;; esac
     # A hosted web session is web whatever its lock says (init may have written local): the label,
     # the route and the REST-fallback guard all follow. The lock file is left as it is.
-    [[ ${CLAUDE_CODE_REMOTE:-} != true ]] || host=web
-    machine=$(machine_label "$host")
-    signal_ref=refs/codeo/live/$issue/$machine
-    # A hosted web session cannot write refs/codeo/live/*, but it can force-push a branch.
-    if [[ $host == web ]]; then push_ref=refs/heads/codeo-live/$issue/$machine; else push_ref=$signal_ref; fi
+    host=$(codeo_effective_host)
+    machine=$(codeo_machine_label "$host")
 }
 
 stamp() { git rev-parse --git-path codeo-live-beat; }
@@ -196,16 +188,18 @@ beat() {
         [[ $last =~ ^[0-9]+$ ]] && ((now - last < refresh)) && return 0
     fi
     echo "$now" > "$(stamp)"
+    # Stamped before the lookup, so a login that cannot be had is not asked for again on every hook.
+    resolve_user fresh || return 0
     # A web checkout keeps the first label it publishes under; CODEO_MACHINE is never saved.
     if [[ $host == web && -z ${CODEO_MACHINE:-} ]]; then
-        printf '%s\n' "$machine" > "$(label_file)" 2> /dev/null || true
+        printf '%s\n' "$machine" > "$(codeo_label_file)" 2> /dev/null || true
     fi
 
     message_file=$(mktemp "$(git rev-parse --git-path codeo-live-message).XXXXXX")
     subject='codeo live signal'
     [[ $host == web ]] && subject='codeo live signal [skip ci]'
     printf '%s\n\nissue: %s\nuser: %s\nmachine: %s\nhost: %s\nbeat: %s\n' \
-        "$subject" "$issue" "$(user_label)" "$machine" "$host" "$now" > "$message_file"
+        "$subject" "$issue" "$user" "$machine" "$host" "$now" > "$message_file"
     tree=$(git hash-object -t tree -w /dev/null)
     sha=$(GIT_AUTHOR_NAME=codeo-live GIT_AUTHOR_EMAIL=codeo-live@invalid \
         GIT_COMMITTER_NAME=codeo-live GIT_COMMITTER_EMAIL=codeo-live@invalid \
@@ -228,26 +222,41 @@ clear() {
     read_lock || return 0
     rm -f "$(stamp)"
     [[ $host != web ]] || return 0
+    # The cached login first: a clear makes at most the two delete calls. No login, nothing to delete.
+    resolve_user cached || return 0
     bounded git push -q --no-verify origin --delete "$signal_ref" > /dev/null 2>&1 && return 0
     if reason=$(bounded bash "$github" ref delete "$signal_ref" 2>&1 > /dev/null); then return 0; fi
     warn "could not clear — $(last_line "$reason")"
 }
 
-# Deletes every refs/heads/codeo-live/<issue>/<label> on origin for this lock's issue: the web
-# sessions' signal branches, which a web session cannot delete itself. Nothing else is touched.
+# Deletes on origin this lock's issue's web signal branches that are the caller's: every
+# refs/heads/codeo-live/<issue>/<caller's login label>/*, and each older-layout
+# refs/heads/codeo-live/<issue>/<machine> whose message names the caller as `user:`. Another login's
+# branch, and anything of another issue, is left.
 sweep() {
-    local listing reason line ref refs=()
+    local reason line ref rest label own_label own_user refs=()
     read_lock || return 0
     [[ $host != web ]] || return 0
-    if ! listing=$(bounded git ls-remote --heads origin "refs/heads/codeo-live/$issue/*" 2>&1); then
-        warn "could not sweep — $(last_line "$listing")"
+    resolve_user cached || return 0
+    if ! reason=$(bounded git fetch -q --prune origin '+refs/heads/codeo-live/*:refs/codeo/live-web/*' 2>&1); then
+        warn "could not sweep — $(last_line "$reason")"
         return 0
     fi
+    own_label=$(codeo_ref_label "$user")
     while IFS= read -r line; do
-        ref=${line#*$'\t'}
-        [[ $ref =~ ^refs/heads/codeo-live/$issue/[A-Za-z0-9._-]+$ ]] || continue
-        refs+=("$ref")
-    done <<< "$listing"
+        [[ -n $line ]] || continue
+        ref=${line#refs/codeo/live-web/}
+        [[ $ref =~ ^$issue/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ ]] || continue
+        rest=${ref#"$issue"/}
+        if [[ $rest == */* ]]; then
+            label=${rest%%/*}
+            [[ $label == "$own_label" ]] || continue
+        else
+            own_user=$(git log -1 --format=%B "$line" 2> /dev/null | sed -n 's/^user: //p' | head -n 1) || own_user=
+            [[ -n $own_user && $(codeo_ref_label "$own_user") == "$own_label" ]] || continue
+        fi
+        refs+=("refs/heads/codeo-live/$ref")
+    done < <(git for-each-ref --format='%(refname)' "refs/codeo/live-web/$issue/")
     ((${#refs[@]})) || return 0
     if ! reason=$(bounded git push -q --no-verify origin --delete "${refs[@]}" 2>&1); then
         warn "could not sweep — $(last_line "$reason")"
@@ -296,11 +305,27 @@ list() {
         fi
 }
 
+# The live signals of the lock's issue that are not this login on this machine, as
+# user<TAB>machine<TAB>host<TAB>age rows; nothing without a lock; fails when the signals cannot be fetched.
+others() {
+    local i u m h a
+    read_lock || return 0
+    # Without a login this checkout cannot tell which signal is its own: it lists nothing.
+    resolve_user fresh || return 0
+    fetch || return 1
+    while IFS=$'\t' read -r i u m h a; do
+        [[ $i == "$issue" ]] || continue
+        [[ $u != "$user" || $m != "$machine" ]] || continue
+        printf '%s\t%s\t%s\t%s\n' "$u" "$m" "$h" "$a"
+    done < <(list --tsv)
+}
+
 case ${1:-} in
     beat) shift; beat "$@" || true; exit 0 ;;
     clear) clear || true; exit 0 ;;
     sweep) sweep || true; exit 0 ;;
     fetch) fetch ;;
     list) shift; list "$@" ;;
-    *) echo "usage: live.sh beat [--force] | clear | sweep | fetch | list [--tsv]" >&2; exit 1 ;;
+    others) others ;;
+    *) echo "usage: live.sh beat [--force] | clear | sweep | fetch | list [--tsv] | others" >&2; exit 1 ;;
 esac

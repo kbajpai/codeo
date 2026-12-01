@@ -63,7 +63,10 @@ is the container the message names.
    lock's `issue`.
    <!-- rule: qc-15 -->
    Then run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lock.sh" verify`: it proves the person acting
-   owns this workflow. On exit 0 carry on. On exit 1 print its one line and stop — nothing else is
+   owns this workflow. On exit 0 carry on. On exit 3 print its line and ask the engineer whether to carry on alongside that live session;
+   run `verify --confirm-live "<the engineer's exact words>"` only on their answer in so many words, never inferred,
+   and a no answer stops. When this step needed `--override`, the exit 3 recorded nothing: re-run with the same
+   `--override "<words>"` beside `--confirm-live "<words>"` (the script accepts both together). On exit 1 print its one line and stop — nothing else is
    done. Pass `--override "<the engineer's exact words>"` only when the engineer has said in so
    many words to take the workflow over; it is never inferred, and a refusal that says it could
    not check is not lifted by it. The override line the script writes under `## Notes` goes into this skill's next dossier commit. The role check's refusal above has no override.
@@ -338,16 +341,17 @@ is the container the message names.
    **The lease.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease check "$ENV_RESOURCE" <N>`.
    - **Exit 0**: this issue holds it — `/codeo:implement` took it and keeps it until this skill's
      clear verdict — so go on to the rows. Nothing is re-taken up front.
-   - **Exit 1**: this issue does not hold it. Quote the check's line, which names the holder or
+   - **Exit 1**: this issue does not hold it, or holds it from another checkout. Quote the check's line, which names the holder or
      says it is not held; each criterion that needs the environment is *not yet checkable*, and the
      take and the deploy this branch still owes are a send-back to `/codeo:implement`. Write the
      round with the line `Lease not held: <the check's line>`, route, and run nothing below. The
      send-back asks for the take and a redeploy whatever `scope.sh` prints since the recorded
      revision: while the lease was not held, another issue may have put something else there.
+     When the line names this issue as the holder in another checkout, the send-back ends in `/codeo:implement`'s take refusing, naming that holder and the steal command; the engineer decides.
      Record no wait: `/codeo:implement`'s own take records one if it is queued. (When
      `/codeo:implement` owes nothing — no `Deployed revision:` and no environment change — *The
      revision* above has already routed the plan gap to `/codeo:plan`.)
-   - **Exit 2**: origin cannot be asked — report its line, and stop as under *Stopping here*.
+   - **Exit 2**: origin cannot be asked, or the caller's login cannot be resolved — report its line, and stop as under *Stopping here*.
 
    **The rows.** Run the evidence hook from the project root as
    `CODEO_ISSUE=<N> CODEO_RESOURCE="$ENV_RESOURCE" bash -c "$deployed"` and read its exit status.
@@ -362,14 +366,20 @@ is the container the message names.
 
    That re-take's refusals are handled apart, and none is ever retried with an override, since
    nothing this skill does changes what the lease guards:
-   - **A hook** — `intake: <resource> refused — the <name> hook exited <rc>`: report the hook and
-     what it printed, and record no wait. The lease stays with this issue, unchanged, and the
-     criteria are *not yet checkable*. A failing hook is the project's to fix.
+   - **A hook**: report the hook and what it printed, and record no wait; the criteria are *not yet
+     checkable*. This re-take is by the holder, so the line is
+     `intake: #<N> still holds <resource> — the lease is unchanged`: it is still held, and nothing is released or stolen. (A hook that fails on this re-take prints two lines, `intake: <resource> refused — the <name> hook exited <rc>` and then that `still holds` line. Only on a first take, which this skill never makes, does the first line stand alone; there, record no wait too, and
+     on a first take the lease was published, then removed again, and `revoke` ran.) A failing hook is the project's to fix.
    - **A stale base** — `this branch does not contain origin/<base>`: the base branch moved during
      this round, so the build, the suites and the review judged a tree that a merge would replace.
      Run this pass again from step 2, sync included, rather than only taking again — once only: a
      second such refusal is a stop, as under *Stopping here*. The restarted attempt is the same
      round, and the superseded attempt's output is not quoted.
+   - **Another checkout holds this issue's lease** — `#<N> holds <resource> — taken by <login> in
+     <checkout> since <time>`: the lease is held by another checkout of this issue. Print that line, including its tail `Its recorded owner can take it over with: intake.sh lease steal <resource> <N> "<reason>"` (reported, never run), and
+     stop as under *Stopping here*. Run
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease steal "$ENV_RESOURCE" <N> "<reason>"`
+     only when the engineer says so in so many words, with their words as the reason; never inferred, never offered as the default.
    - **Anything else**: report the one line it printed, and stop as under *Stopping here*.
 
    <!-- point: qc/environment-evidence -->

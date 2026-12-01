@@ -48,9 +48,10 @@ cat > "$plugin/scripts/github.sh" <<'GHSTUB'
 #!/usr/bin/env bash
 case "$1 $2" in
     "user login")
+        echo "user login" >> "$STUB_LOG.user"
         [[ -z ${STUB_USER_FAIL:-} ]] || exit 1
         if [[ -n ${STUB_USER_HANG:-} ]]; then for _ in $(seq 150); do echo tick >> "$STUB_LOG.hang"; sleep 0.2; done; exit 1; fi
-        echo alice ;;
+        echo "${STUB_LOGIN:-alice}" ;;
     "issue view")
         if [[ -n ${STUB_ASSIGNEE:-} ]]; then echo "{\"assignees\":[\"$STUB_ASSIGNEE\"]}"; else echo '{"assignees":[]}'; fi ;;
     "ref put")
@@ -95,6 +96,7 @@ new_world() {
     local seed
     origin=$(mktemp -d "$scratch_root/origin.XXXXXX")
     : > "$STUB_LOG"
+    : > "$STUB_LOG.user"
     seed=$(mktemp -d "$scratch_root/seed.XXXXXX")
     git init -q --bare -b main "$origin"
     # Every push into this origin makes receive-pack start a detached `git maintenance run --auto`
@@ -171,6 +173,8 @@ assert_pushed_quietly() {
 }
 
 refs() { git -C "$origin" for-each-ref --format='%(refname)' refs/codeo/live/; }
+signals() { git -C "$origin" for-each-ref refs/codeo refs/heads/codeo-live; }
+only_ref() { refs | head -n 1; }
 ref_sha() { git -C "$origin" rev-parse -q --verify "$1" 2>/dev/null || true; }
 
 # A signal planted straight in origin: plant <ref> <message>.
@@ -188,7 +192,7 @@ signal() { # signal <issue> <user> <machine> <host> <beat>
 case_desc=beat_publishes_one_parentless_commit_naming_issue_user_machine
 new_world; clone_with_lock 104 container codeo-104
 run beat --force
-ref=refs/codeo/live/104/codeo-104
+ref=refs/codeo/live/104/alice/codeo-104
 msg=$(git -C "$origin" log -1 --format=%B "$ref" 2>/dev/null || true)
 assert_eq "exit" 0 "$rc"
 assert_pushed_quietly publish
@@ -217,18 +221,18 @@ assert_eq "commits off every branch" 1 "$(git -C "$origin" rev-list --all --not 
 case_desc=beat_is_throttled_and_force_is_not
 new_world; clone_with_lock 104 container codeo-104
 run beat
-first=$(ref_sha refs/codeo/live/104/codeo-104)
+first=$(ref_sha refs/codeo/live/104/alice/codeo-104)
 assert_eq "first beat published" 1 "$([[ -n $first ]] && echo 1 || echo 0)"
 assert_pushed_quietly first
 run beat
-assert_eq "second beat throttled" "$first" "$(ref_sha refs/codeo/live/104/codeo-104)"
+assert_eq "second beat throttled" "$first" "$(ref_sha refs/codeo/live/104/alice/codeo-104)"
 assert_pushed_quietly second
 run beat --force
-second=$(ref_sha refs/codeo/live/104/codeo-104)
+second=$(ref_sha refs/codeo/live/104/alice/codeo-104)
 assert_eq "force republishes" 1 "$([[ $second != "$first" ]] && echo 1 || echo 0)"
 assert_pushed_quietly force
 CODEO_LIVE_REFRESH_SECONDS=-100 run beat # negative: a small clock step back must not throttle
-third=$(ref_sha refs/codeo/live/104/codeo-104)
+third=$(ref_sha refs/codeo/live/104/alice/codeo-104)
 assert_eq "a negative refresh interval republishes" 1 \
     "$([[ $third != "$second" ]] && echo 1 || echo 0)"
 assert_pushed_quietly negative
@@ -238,7 +242,7 @@ new_world; clone_with_lock 104 container codeo-104
 run beat --force; assert_pushed_quietly one
 run beat --force; assert_pushed_quietly two
 run beat --force; assert_pushed_quietly three
-assert_eq "history length" 1 "$(git -C "$origin" rev-list --count refs/codeo/live/104/codeo-104 2>/dev/null || true)"
+assert_eq "history length" 1 "$(git -C "$origin" rev-list --count refs/codeo/live/104/alice/codeo-104 2>/dev/null || true)"
 
 case_desc=beat_without_a_lock_or_on_the_base_branch_does_nothing
 new_world
@@ -269,41 +273,95 @@ done
 case_desc=machine_by_host
 new_world; clone_with_lock 104 container codeo-104
 CODEO_MACHINE=laptop run beat --force
-assert_eq "CODEO_MACHINE wins" refs/codeo/live/104/laptop "$(refs)"
+assert_eq "CODEO_MACHINE wins" refs/codeo/live/104/alice/laptop "$(refs)"
 new_world; clone_with_lock 104 web abcdef0123456789
 run beat --force
-assert_eq "web" refs/heads/codeo-live/104/web-abcdef01 "$(git -C "$origin" for-each-ref --format='%(refname)' refs/heads/codeo-live/)"
+assert_eq "web" refs/heads/codeo-live/104/alice/web-abcdef01 "$(git -C "$origin" for-each-ref --format='%(refname)' refs/heads/codeo-live/)"
 host_label=$(hostname | sed 's/[^A-Za-z0-9._-]/-/g')
 new_world; clone_with_lock 104 local
 run beat --force
-assert_eq "local" "refs/codeo/live/104/$host_label" "$(refs)"
+assert_eq "local" "refs/codeo/live/104/alice/$host_label" "$(refs)"
 new_world; clone_with_lock 104 container unknown
 run beat --force
-assert_eq "container, volume unknown" "refs/codeo/live/104/$host_label" "$(refs)"
+assert_eq "container, volume unknown" "refs/codeo/live/104/alice/$host_label" "$(refs)"
 new_world; clone_with_lock 104 local
 printf 'issue:   104\nbranch:  feat/x\nstarted: 2026-11-15\nhost:    container\nsandbox: codeo-104\n' > "$clone/.codeo/active"
 run beat --force
-assert_eq "container, sandbox line" refs/codeo/live/104/codeo-104 "$(refs)"
+assert_eq "container, sandbox line" refs/codeo/live/104/alice/codeo-104 "$(refs)"
 
-case_desc=user_falls_back_to_git_user_name_and_never_an_email
+case_desc=machine_label_is_shared
+new_world; clone_with_lock 104 container codeo-9
+assert_eq "container volume" codeo-9 "$(cd "$clone" && CODEO_STATE_DIR="$clone/.codeo" bash -c 'source "$1/lib/machine.sh"; codeo_machine_label container' _ "$plugin" 2>&1)"
+new_world; clone_with_lock 104 web cse_abcdef123456
+assert_eq "web session" web-abcdef12 "$(cd "$clone" && CODEO_STATE_DIR="$clone/.codeo" bash -c 'source "$1/lib/machine.sh"; codeo_machine_label web' _ "$plugin" 2>&1)"
+
+case_desc=a_failed_login_lookup_publishes_nothing_and_git_user_name_never_names_a_ref
 new_world; clone_with_lock 104 container codeo-104
 git -C "$clone" config user.name "Bob Builder"
 STUB_USER_FAIL=1 run beat --force
-msg=$(git -C "$origin" log -1 --format=%B refs/codeo/live/104/codeo-104 2>/dev/null || true)
-assert_contains "user.name" "user: Bob Builder" "$msg"
-assert_not_contains "no @" "@" "$msg"
+assert_eq "exit" 0 "$rc"
+assert_eq "silent" "" "$err"
+assert_eq "no ref at all" "" "$(refs)"
+assert_eq "no ref named for git user.name" "" "$(signals | grep -i 'bob\|unknown' || true)"
+assert_eq "no REST put" "" "$(cat "$STUB_LOG")"
 new_world; clone_with_lock 104 container codeo-104
 (cd "$clone" && GIT_CONFIG_GLOBAL=/dev/null git config --unset user.name) 2>/dev/null || true
 STUB_USER_FAIL=1 GIT_CONFIG_GLOBAL=/dev/null run beat --force
-msg=$(git -C "$origin" log -1 --format=%B refs/codeo/live/104/codeo-104 2>/dev/null || true)
-assert_contains "unknown" "user: unknown" "$msg"
-assert_not_contains "no @" "@" "$msg"
+assert_eq "no unknown ref" "" "$(signals)"
+
+case_desc=a_failed_login_lookup_publishes_under_the_cached_login
+new_world; clone_with_lock 104 container codeo-104
+run beat --force
+assert_eq "cache written" alice "$(cat "$(git -C "$clone" rev-parse --path-format=absolute --git-path codeo-live-login)")"
+git -C "$clone" config user.name "Bob Builder"
+STUB_USER_FAIL=1 run beat --force
+assert_eq "still alice's ref only" refs/codeo/live/104/alice/codeo-104 "$(refs)"
+assert_contains "user line" "user: alice" "$(git -C "$origin" log -1 --format=%B refs/codeo/live/104/alice/codeo-104)"
+assert_eq "no second ref" 1 "$(signals | grep -c . || true)"
+
+case_desc=throttled_beats_ask_for_the_login_once
+new_world; clone_with_lock 104 container codeo-104
+run beat
+run beat
+run beat
+assert_eq "one publish" 1 "$(signals | grep -c . || true)"
+assert_eq "one login call" 1 "$(grep -c . "$STUB_LOG.user" || true)"
+run beat --force
+assert_eq "a forced beat asks again" 2 "$(grep -c . "$STUB_LOG.user" || true)"
+
+case_desc=clear_with_a_cached_login_never_asks_for_it
+new_world; clone_with_lock 104 container codeo-104
+run beat --force
+: > "$STUB_LOG.user"
+run clear
+assert_eq "no login call" 0 "$(grep -c . "$STUB_LOG.user" || true)"
+assert_eq "ref deleted" "" "$(refs)"
+new_world; clone_with_lock 104 container codeo-104
+run beat --force
+: > "$STUB_LOG.user"
+STUB_USER_FAIL=1 STUB_DELETE_OK=1 run clear
+assert_eq "no login call, REST delete included" 0 "$(grep -c . "$STUB_LOG.user" || true)"
+
+case_desc=clear_and_others_without_a_login_do_nothing_and_stay_silent
+new_world; clone_with_lock 104 container codeo-104
+git -C "$origin" update-ref refs/codeo/live/104/alice/codeo-104 "$(git -C "$origin" rev-parse main)"
+STUB_USER_FAIL=1 run clear
+assert_eq "clear exit" 0 "$rc"
+assert_eq "clear silent" "" "$err"
+assert_eq "clear deleted nothing" refs/codeo/live/104/alice/codeo-104 "$(refs)"
+assert_eq "clear made no REST call" "" "$(cat "$STUB_LOG")"
+STUB_USER_FAIL=1 run others
+assert_eq "others exit" 0 "$rc"
+assert_eq "others lists nothing" "" "$out"
+assert_eq "others silent" "" "$err"
+STUB_USER_FAIL=1 run sweep
+assert_eq "sweep exit" 0 "$rc"
+assert_eq "sweep silent" "" "$err"
 
 case_desc=fields_are_cut_and_the_machine_stays_in_its_namespace
 new_world; clone_with_lock 104 container codeo-104
-git -C "$clone" config user.name "$(printf 'Al\nmachine: evil/../x%0200d' 0)"
-STUB_USER_FAIL=1 run beat --force
-msg=$(git -C "$origin" log -1 --format=%B refs/codeo/live/104/codeo-104 2>/dev/null || true)
+STUB_LOGIN="$(printf 'Al\nmachine: evil/../x%0200d' 0)" run beat --force
+msg=$(git -C "$origin" log -1 --format=%B "$(only_ref)" 2>/dev/null || true)
 user_lines=$(grep -c '^user:' <<< "$msg" || true)
 user_value=$(sed -n 's/^user: //p' <<< "$msg")
 assert_eq "one user line" 1 "$user_lines"
@@ -313,7 +371,7 @@ assert_eq "one machine line" 1 "$(grep -c '^machine:' <<< "$msg" || true)"
 new_world; clone_with_lock 104 container codeo-104
 CODEO_MACHINE='a/b/../c' run beat --force
 # git refuses ".." in a ref name, so the label is collapsed (and each dot run replaced) to a name it accepts.
-assert_eq "machine slashes" refs/codeo/live/104/a-b---c "$(refs)"
+assert_eq "machine slashes" refs/codeo/live/104/alice/a-b---c "$(refs)"
 
 case_desc=machine_label_never_forms_an_unsafe_ref_name
 for label in .. .hidden x.lock; do
@@ -345,7 +403,7 @@ chmod +x "$origin/hooks/pre-receive"
 : > "$STUB_LOG"
 STUB_PUT_OK=1 run beat --force
 assert_eq "exit" 0 "$rc"
-assert_contains "REST put" "ref put refs/codeo/live/104/codeo-104" "$(cat "$STUB_LOG")"
+assert_contains "REST put" "ref put refs/codeo/live/104/alice/codeo-104" "$(cat "$STUB_LOG")"
 assert_eq "stderr" "" "$err"
 : > "$STUB_LOG"
 run beat --force
@@ -375,7 +433,7 @@ assert_eq "exit" 0 "$rc"
 # The hung stub ticks five times a second until killed: the one-second timeout allows about 5, a fall-back to the default 8 s allows 40.
 assert_eq "the lookup stopped at the timeout, not the default ($ticks ticks)" 1 "$(( ticks >= 1 && ticks < 20 ? 1 : 0 ))"
 assert_eq "within 10s" 1 "$(( elapsed <= 10 ? 1 : 0 ))"
-assert_contains "published with the fallback user" "user: Bob Builder" "$(git -C "$origin" log -1 --format=%B refs/codeo/live/104/codeo-104 2>/dev/null || true)"
+assert_eq "nothing published without a login" "" "$(signals)"
 
 case_desc=beat_and_clear_skip_the_pre_push_hook
 new_world; clone_with_lock 104 container codeo-104
@@ -384,7 +442,7 @@ chmod +x "$clone/.git/hooks/pre-push"
 rm -f "$scratch_root/pre-push-ran"
 : > "$STUB_LOG"
 run beat --force
-assert_eq "ref published by push" 1 "$([[ -n $(ref_sha refs/codeo/live/104/codeo-104) ]] && echo 1 || echo 0)"
+assert_eq "ref published by push" 1 "$([[ -n $(ref_sha refs/codeo/live/104/alice/codeo-104) ]] && echo 1 || echo 0)"
 assert_eq "no REST fallback" "" "$(cat "$STUB_LOG")"
 run clear
 assert_eq "ref cleared by push" "" "$(refs)"
@@ -529,7 +587,7 @@ assert_eq "no message file left" "" "$(ls "$clone/.git" | grep '^codeo-live-mess
 case_desc=two_simultaneous_beats_from_one_checkout_leave_a_fresh_signal
 new_world; clone_with_lock 104 container codeo-104
 for round in 1 2 3 4 5 6 7 8 9 10; do
-    before=$(ref_sha refs/codeo/live/104/codeo-104) # empty before round 1
+    before=$(ref_sha refs/codeo/live/104/alice/codeo-104) # empty before round 1
     n1=$(next_n) n2=$(next_n)
     live_as "$n1" "$clone" beat --force 2> "$scratch_root/err1" > /dev/null & pid1=$!
     live_as "$n2" "$clone" beat --force 2> "$scratch_root/err2" > /dev/null & pid2=$!
@@ -538,10 +596,10 @@ for round in 1 2 3 4 5 6 7 8 9 10; do
     wait "$pid2" || rc2=$?
     assert_eq "round $round exits" "0 0" "$rc1 $rc2"
     assert_eq "round $round: distinct dates" 2 "$(tail -n 2 "$scratch_root/dates.log" | sort -u | grep -c .)"
-    after=$(ref_sha refs/codeo/live/104/codeo-104)
+    after=$(ref_sha refs/codeo/live/104/alice/codeo-104)
     published=$([[ -n $after && $after != "$before" ]] && echo 1 || echo 0)
     if [[ $published != 1 ]]; then
-        commit=$(git -C "$origin" log -1 --format='%ct %B' refs/codeo/live/104/codeo-104 2>&1 | tr '\n' ' ' || true)
+        commit=$(git -C "$origin" log -1 --format='%ct %B' refs/codeo/live/104/alice/codeo-104 2>&1 | tr '\n' ' ' || true)
         echo "FAIL $case_desc — round $round diagnostics: n1=$n1 n2=$n2 before=$before after=$after" \
             "err1=[$(cat "$scratch_root/err1")] err2=[$(cat "$scratch_root/err2")] commit=$commit"
     fi
@@ -554,7 +612,7 @@ for round in 1 2 3 4 5 6 7 8 9 10; do
         }
     done
 done
-assert_eq "one ref" "refs/codeo/live/104/codeo-104" "$(refs)"
+assert_eq "one ref" "refs/codeo/live/104/alice/codeo-104" "$(refs)"
 run fetch
 run list --tsv
 assert_eq "one line" 1 "$(grep -c . <<< "$out")"
@@ -574,6 +632,57 @@ run clear
 live "$other" fetch
 assert_eq "empty after" "" "$(live "$other" list --tsv)"
 
+# --- one signal per login and machine ----------------------------------------------------------
+
+# Two clones of one origin, one lock each, the stub login alice then bob, one machine label.
+two_logins() {
+    new_world
+    clone_with_lock 12 container shared-vol
+    clone2=$(clone_of "$origin")
+    git -C "$clone2" checkout -q feat/x
+    printf 'issue:   12\nbranch:  feat/x\nstarted: 2026-11-15\nhost:    container\nvolume:  shared-vol\n' > "$clone2/.codeo/active"
+    run beat --force
+    STUB_LOGIN=bob live "$clone2" beat --force
+}
+
+case_desc=two_logins_two_signals
+two_logins
+assert_eq "two refs" "$(printf 'refs/codeo/live/12/alice/shared-vol\nrefs/codeo/live/12/bob/shared-vol')" "$(refs)"
+other=$(clone_of "$origin")
+live "$other" fetch
+assert_eq "two rows" "$(printf '12\talice\tshared-vol\n12\tbob\tshared-vol')" "$(live "$other" list --tsv | cut -f1-3 | sort)"
+alice_sha=$(ref_sha refs/codeo/live/12/alice/shared-vol)
+STUB_LOGIN=bob live "$clone2" beat --force
+assert_eq "bob's beat leaves alice's sha" "$alice_sha" "$(ref_sha refs/codeo/live/12/alice/shared-vol)"
+
+case_desc=clear_leaves_other_login
+two_logins
+run clear
+assert_eq "only bob remains" refs/codeo/live/12/bob/shared-vol "$(refs)"
+other=$(clone_of "$origin")
+live "$other" fetch
+assert_eq "bob's row remains" "$(printf '12\tbob\tshared-vol')" "$(live "$other" list --tsv | cut -f1-3)"
+
+case_desc=old_layout_still_listed
+new_world; clone_with_lock 12 container codeo-12
+plant refs/codeo/live/12/codeo-12 "$(signal 12 carol codeo-12 container "$(date +%s)")"
+other=$(clone_of "$origin")
+live "$other" fetch
+assert_eq "old row listed" "$(printf '12\tcarol\tcodeo-12')" "$(live "$other" list --tsv | cut -f1-3)"
+
+case_desc=clear_leaves_old_layout_ref
+new_world; clone_with_lock 12 container codeo-12
+plant refs/codeo/live/12/codeo-12 "$(signal 12 carol codeo-12 container "$(date +%s)")"
+run beat --force
+run clear
+assert_eq "old ref stays" refs/codeo/live/12/codeo-12 "$(refs)"
+
+case_desc=login_with_odd_characters_is_a_valid_ref
+new_world; clone_with_lock 12 container codeo-12
+STUB_LOGIN='a b@c' run beat --force
+assert_eq "label a-b-c" refs/codeo/live/12/a-b-c/codeo-12 "$(refs)"
+assert_eq "stderr" "" "$err"
+
 # --- web session -------------------------------------------------------------------------------
 
 heads() { git -C "$origin" for-each-ref --format='%(refname)' refs/heads/codeo-live/; }
@@ -584,7 +693,7 @@ feat_before=$(git -C "$origin" rev-parse refs/heads/feat/x)
 run beat --force
 assert_eq "exit" 0 "$rc"
 assert_eq "no live ref" "" "$(refs)"
-assert_eq "branch" refs/heads/codeo-live/104/web-abcdef01 "$(heads)"
+assert_eq "branch" refs/heads/codeo-live/104/alice/web-abcdef01 "$(heads)"
 assert_eq "feature branch untouched" "$feat_before" "$(git -C "$origin" rev-parse refs/heads/feat/x)"
 assert_not_contains "no ref put" "ref put" "$(cat "$STUB_LOG")"
 
@@ -592,14 +701,14 @@ case_desc=web_beat_replaces_its_branch_by_force
 new_world; clone_with_lock 104 web abcdef0123456789
 run beat --force
 run beat --force
-assert_eq "history length" 1 "$(git -C "$origin" rev-list --count refs/heads/codeo-live/104/web-abcdef01 2>/dev/null || true)"
+assert_eq "history length" 1 "$(git -C "$origin" rev-list --count refs/heads/codeo-live/104/alice/web-abcdef01 2>/dev/null || true)"
 
 case_desc=web_clear_deletes_nothing
 new_world; clone_with_lock 104 web abcdef0123456789
 run beat --force
 run clear
 assert_eq "exit" 0 "$rc"
-assert_eq "branch stays" refs/heads/codeo-live/104/web-abcdef01 "$(heads)"
+assert_eq "branch stays" refs/heads/codeo-live/104/alice/web-abcdef01 "$(heads)"
 assert_eq "stamp" no "$([[ -e $(git -C "$clone" rev-parse --path-format=absolute --git-path codeo-live-beat) ]] && echo yes || echo no)"
 assert_not_contains "no ref delete" "ref delete" "$(cat "$STUB_LOG")"
 
@@ -611,7 +720,7 @@ run beat --force
 other=$(clone_of "$origin")
 live "$other" fetch
 assert_eq "both listed" "$(printf '104\talice\tweb-abcdef01\tweb\n105\talice\tcodeo-105\tcontainer')" "$(live "$other" list --tsv | cut -f1-4)"
-git -C "$origin" update-ref -d refs/codeo/live/105/codeo-105
+git -C "$origin" update-ref -d refs/codeo/live/105/alice/codeo-105
 live "$other" fetch
 assert_eq "only web remains" "$(printf '104\talice\tweb-abcdef01\tweb')" "$(live "$other" list --tsv | cut -f1-4)"
 
@@ -620,8 +729,8 @@ new_world; clone_with_lock 105 container codeo-105
 run beat --force
 clone_with_lock 104 web abcdef0123456789
 run beat --force
-assert_eq "web subject" "codeo live signal [skip ci]" "$(git -C "$origin" log -1 --format=%s refs/heads/codeo-live/104/web-abcdef01)"
-assert_eq "container subject" "codeo live signal" "$(git -C "$origin" log -1 --format=%s refs/codeo/live/105/codeo-105)"
+assert_eq "web subject" "codeo live signal [skip ci]" "$(git -C "$origin" log -1 --format=%s refs/heads/codeo-live/104/alice/web-abcdef01)"
+assert_eq "container subject" "codeo live signal" "$(git -C "$origin" log -1 --format=%s refs/codeo/live/105/alice/codeo-105)"
 other=$(clone_of "$origin")
 live "$other" fetch
 assert_eq "both listed" "$(printf '104\talice\tweb-abcdef01\tweb\n105\talice\tcodeo-105\tcontainer')" "$(live "$other" list --tsv | cut -f1-4)"
@@ -665,29 +774,29 @@ web_msg() { git -C "$origin" log -1 --format=%B "$1" 2>/dev/null || true; }
 case_desc=web_machine_from_the_lock_session_strips_a_cse_prefix
 new_world; clone_with_lock 104 web cse_abcdef0123456789
 run beat --force
-assert_eq "branch" refs/heads/codeo-live/104/web-abcdef01 "$(heads)"
-assert_contains "machine" "machine: web-abcdef01" "$(web_msg refs/heads/codeo-live/104/web-abcdef01)"
+assert_eq "branch" refs/heads/codeo-live/104/alice/web-abcdef01 "$(heads)"
+assert_contains "machine" "machine: web-abcdef01" "$(web_msg refs/heads/codeo-live/104/alice/web-abcdef01)"
 new_world; clone_with_lock 104 web session_abcdef0123456789
 run beat --force
-assert_eq "session_ prefix" refs/heads/codeo-live/104/web-abcdef01 "$(heads)"
+assert_eq "session_ prefix" refs/heads/codeo-live/104/alice/web-abcdef01 "$(heads)"
 
 case_desc=web_machine_from_the_environment_when_the_lock_has_none
 new_world; clone_with_lock 104 web unknown
 CLAUDE_CODE_REMOTE_SESSION_ID=cse_0123456789abcdef run beat --force
-assert_eq "branch" refs/heads/codeo-live/104/web-01234567 "$(heads)"
+assert_eq "branch" refs/heads/codeo-live/104/alice/web-01234567 "$(heads)"
 
 case_desc=lock_session_wins_over_the_environment
 new_world; clone_with_lock 104 web abcdef0123456789
 CLAUDE_CODE_REMOTE_SESSION_ID=cse_ffffffffffff run beat --force
-assert_eq "branch" refs/heads/codeo-live/104/web-abcdef01 "$(heads)"
+assert_eq "branch" refs/heads/codeo-live/104/alice/web-abcdef01 "$(heads)"
 
 case_desc=web_machine_short_id_and_none
 new_world; clone_with_lock 104 web unknown
 CLAUDE_CODE_REMOTE_SESSION_ID=cse_ab run beat --force
-assert_eq "short" refs/heads/codeo-live/104/web-ab "$(heads)"
+assert_eq "short" refs/heads/codeo-live/104/alice/web-ab "$(heads)"
 new_world; clone_with_lock 104 web unknown
 run beat --force
-assert_eq "hostname" "refs/heads/codeo-live/104/$host_label" "$(heads)"
+assert_eq "hostname" "refs/heads/codeo-live/104/alice/$host_label" "$(heads)"
 
 case_desc=two_web_sessions_on_one_issue_publish_two_branches
 new_world; clone_with_lock 104 web abcdef0123456789
@@ -702,7 +811,7 @@ new_world; clone_with_lock 104 web abcdef0123456789
 run beat --force
 clone_with_lock 104 web 99999999aaaaaaaa
 run beat --force
-assert_eq "one branch" refs/heads/codeo-live/104/web-abcdef01 "$(heads)"
+assert_eq "one branch" refs/heads/codeo-live/104/alice/web-abcdef01 "$(heads)"
 
 case_desc=web_clear_keeps_the_label
 new_world; clone_with_lock 104 web abcdef0123456789
@@ -712,55 +821,52 @@ run clear
 assert_eq "label file kept" yes "$label_kept"
 clone_with_lock 104 web 99999999aaaaaaaa
 run beat --force
-assert_eq "one branch" refs/heads/codeo-live/104/web-abcdef01 "$(heads)"
+assert_eq "one branch" refs/heads/codeo-live/104/alice/web-abcdef01 "$(heads)"
 
 case_desc=codeo_machine_is_not_saved_as_the_web_label
 new_world; clone_with_lock 104 web abcdef0123456789
 CODEO_MACHINE=boxA run beat --force
 run beat --force
-assert_contains "env label" "104/boxA" "$(heads)"
-assert_contains "web label" "104/web-abcdef01" "$(heads)"
+assert_contains "env label" "104/alice/boxA" "$(heads)"
+assert_contains "web label" "104/alice/web-abcdef01" "$(heads)"
 
 case_desc=a_saved_label_with_unsafe_text_is_ignored
 new_world; clone_with_lock 104 web abcdef0123456789
 printf 'a b;c\n' > "$(git -C "$clone" rev-parse --path-format=absolute --git-path codeo-live-machine)"
 run beat --force
-assert_eq "branch" refs/heads/codeo-live/104/web-abcdef01 "$(heads)"
+assert_eq "branch" refs/heads/codeo-live/104/alice/web-abcdef01 "$(heads)"
 
 case_desc=user_env_login_is_ignored_outside_a_web_session
 new_world; clone_with_lock 104 container codeo-104
 CODEO_GITHUB_LOGIN=bob run beat --force
-msg=$(web_msg refs/codeo/live/104/codeo-104)
+msg=$(web_msg refs/codeo/live/104/alice/codeo-104)
 assert_contains "resolver login" "user: alice" "$msg"
 [[ $msg != *"user: bob"* ]] || { echo "FAIL: $case_desc — the variable named the user"; failures=$((failures + 1)); }
 
-case_desc=web_user_falls_back_to_the_assignee
+case_desc=web_user_without_a_login_publishes_nothing_whatever_the_assignee_or_git_user
 new_world; clone_with_lock 104 web abcdef0123456789
 git -C "$clone" config user.name "Bob Builder"
 STUB_USER_FAIL=1 STUB_ASSIGNEE=carol run beat --force
-assert_contains "assignee" "user: carol" "$(web_msg refs/heads/codeo-live/104/web-abcdef01)"
-new_world; clone_with_lock 104 container codeo-104
-git -C "$clone" config user.name "Bob Builder"
-STUB_USER_FAIL=1 STUB_ASSIGNEE=carol run beat --force
-assert_contains "container ignores assignee" "user: Bob Builder" "$(web_msg refs/codeo/live/104/codeo-104)"
-
-case_desc=web_user_without_a_login_or_assignee_is_unknown
+assert_eq "exit" 0 "$rc"
+assert_eq "silent" "" "$err"
+assert_eq "no branch" "" "$(heads)"
 new_world; clone_with_lock 104 web abcdef0123456789
 git -C "$clone" config user.name "Claude"
 STUB_USER_FAIL=1 run beat --force
-assert_contains "unknown, never git user" "user: unknown" "$(web_msg refs/heads/codeo-live/104/web-abcdef01)"
+assert_eq "no unknown branch" "" "$(heads)"
+assert_eq "nothing under refs/codeo/live" "" "$(refs)"
 
 case_desc=local_lock_in_a_web_session_publishes_as_web
 new_world; clone_with_lock 104 local
 CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789 run beat --force
-assert_contains "web signal" "host: web" "$(web_msg refs/heads/codeo-live/104/web-abcdef01)"
+assert_contains "web signal" "host: web" "$(web_msg refs/heads/codeo-live/104/alice/web-abcdef01)"
 assert_eq "nothing under refs/codeo/live" "" "$(refs)"
 assert_not_contains "no REST put" "ref put" "$(cat "$STUB_LOG")"
 
 case_desc=container_lock_in_a_web_session_publishes_as_web
 new_world; clone_with_lock 104 container codeo-104
 CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789 run beat --force
-assert_contains "web signal" "host: web" "$(web_msg refs/heads/codeo-live/104/web-abcdef01)"
+assert_contains "web signal" "host: web" "$(web_msg refs/heads/codeo-live/104/alice/web-abcdef01)"
 assert_eq "nothing under refs/codeo/live" "" "$(refs)"
 assert_not_contains "no REST put" "ref put" "$(cat "$STUB_LOG")"
 
@@ -774,34 +880,34 @@ assert_eq "no web branch" "" "$(git -C "$origin" for-each-ref refs/heads/codeo-l
 
 case_desc=sweep_deletes_this_issues_web_branches_only
 new_world; clone_with_lock 10 container codeo-10
-for r in refs/heads/codeo-live/10/web-a refs/heads/codeo-live/10/web-b refs/heads/codeo-live/104/web-c refs/heads/codeo-live/11/web-d refs/codeo/live/10/codeo-10; do
+for r in refs/heads/codeo-live/10/alice/web-a refs/heads/codeo-live/10/alice/web-b refs/heads/codeo-live/104/alice/web-c refs/heads/codeo-live/11/alice/web-d refs/codeo/live/10/codeo-10; do
     plant "$r" "x"
 done
 run sweep
 assert_eq "exit" 0 "$rc"
 assert_eq "stderr" "" "$err"
-assert_eq "heads left" "$(printf 'refs/heads/codeo-live/104/web-c\nrefs/heads/codeo-live/11/web-d')" "$(heads)"
+assert_eq "heads left" "$(printf 'refs/heads/codeo-live/104/alice/web-c\nrefs/heads/codeo-live/11/alice/web-d')" "$(heads)"
 assert_eq "container signal kept" refs/codeo/live/10/codeo-10 "$(refs)"
 
 case_desc=sweep_from_a_web_session_deletes_nothing
 new_world; clone_with_lock 104 web abcdef0123456789
-plant refs/heads/codeo-live/104/web-a "x"
+plant refs/heads/codeo-live/104/alice/web-a "x"
 run sweep
 assert_eq "exit" 0 "$rc"
-assert_eq "branch stays" refs/heads/codeo-live/104/web-a "$(heads)"
+assert_eq "branch stays" refs/heads/codeo-live/104/alice/web-a "$(heads)"
 assert_eq "stderr" "" "$err"
 
 case_desc=sweep_without_a_lock_deletes_nothing
 new_world
-plant refs/heads/codeo-live/104/web-a "x"
+plant refs/heads/codeo-live/104/alice/web-a "x"
 run sweep
 assert_eq "exit" 0 "$rc"
-assert_eq "branch stays" refs/heads/codeo-live/104/web-a "$(heads)"
+assert_eq "branch stays" refs/heads/codeo-live/104/alice/web-a "$(heads)"
 assert_eq "stderr" "" "$err"
 
 case_desc=sweep_with_a_refused_delete_warns_once_and_exits_0
 new_world; clone_with_lock 104 container codeo-104
-plant refs/heads/codeo-live/104/web-a "x"
+plant refs/heads/codeo-live/104/alice/web-a "x"
 mkdir -p "$origin/hooks"
 printf '#!/bin/sh\nwhile read old new ref; do case $new in 0*) echo refused >&2; exit 1;; esac; done\n' > "$origin/hooks/pre-receive"
 chmod +x "$origin/hooks/pre-receive"
@@ -809,16 +915,123 @@ run sweep
 assert_eq "exit" 0 "$rc"
 assert_eq "one line" 1 "$(grep -c . <<< "$err")"
 assert_contains "warning" "live: could not sweep" "$err"
-assert_eq "branch stays" refs/heads/codeo-live/104/web-a "$(heads)"
+assert_eq "branch stays" refs/heads/codeo-live/104/alice/web-a "$(heads)"
 
 case_desc=sweep_with_nothing_to_delete_is_quiet
 new_world; clone_with_lock 104 container codeo-104
-plant refs/heads/codeo-live/11/web-d "x"
+plant refs/heads/codeo-live/11/alice/web-d "x"
 run sweep
 assert_eq "exit" 0 "$rc"
 assert_eq "stderr" "" "$err"
 assert_eq "stdout" "" "$out"
-assert_eq "branch stays" refs/heads/codeo-live/11/web-d "$(heads)"
+assert_eq "branch stays" refs/heads/codeo-live/11/alice/web-d "$(heads)"
+
+case_desc=sweep_leaves_other_login
+new_world; clone_with_lock 104 container codeo-104
+plant refs/heads/codeo-live/104/alice/web-a "$(signal 104 alice web-a web 1)"
+plant refs/heads/codeo-live/104/bob/web-b "$(signal 104 bob web-b web 1)"
+run sweep
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr" "" "$err"
+assert_eq "only bob's left" refs/heads/codeo-live/104/bob/web-b "$(heads)"
+
+case_desc=sweep_removes_own_old_layout_branch
+new_world; clone_with_lock 104 container codeo-104
+plant refs/heads/codeo-live/104/web-old "$(signal 104 alice web-old web 1)"
+run sweep
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr" "" "$err"
+assert_eq "gone" "" "$(heads)"
+
+case_desc=sweep_leaves_other_logins_old_layout_branch
+new_world; clone_with_lock 104 container codeo-104
+plant refs/heads/codeo-live/104/web-old "$(signal 104 bob web-old web 1)"
+run sweep
+assert_eq "exit" 0 "$rc"
+assert_eq "stays" refs/heads/codeo-live/104/web-old "$(heads)"
+
+case_desc=sweep_leaves_other_issue
+new_world; clone_with_lock 104 container codeo-104
+plant refs/heads/codeo-live/11/alice/web-a "$(signal 11 alice web-a web 1)"
+plant refs/heads/codeo-live/11/web-old "$(signal 11 alice web-old web 1)"
+run sweep
+assert_eq "exit" 0 "$rc"
+assert_eq "both stay" "$(printf 'refs/heads/codeo-live/11/alice/web-a\nrefs/heads/codeo-live/11/web-old')" "$(heads)"
+
+# --- others ------------------------------------------------------------------------------------
+
+case_desc=others_excludes_self
+new_world; clone_with_lock 104 container codeo-104
+run beat --force
+now=$(date +%s)
+plant refs/codeo/live/104/bob/m-bob "$(signal 104 bob m-bob container $((now - 30)))"
+plant refs/codeo/live/105/carol/m-c "$(signal 105 carol m-c container $((now - 30)))"
+run others
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr" "" "$err"
+assert_eq "one row" 1 "$(grep -c . <<< "$out")"
+assert_contains "bob" "$(printf 'bob\tm-bob\tcontainer\t')" "$out"
+assert_not_contains "not self" alice "$out"
+assert_not_contains "not another issue" carol "$out"
+
+case_desc=others_includes_same_login_other_machine
+new_world; clone_with_lock 104 container codeo-104
+run beat --force
+now=$(date +%s)
+plant refs/codeo/live/104/alice/laptop "$(signal 104 alice laptop local $((now - 30)))"
+run others
+assert_eq "exit" 0 "$rc"
+assert_contains "row" "$(printf 'alice\tlaptop\tlocal\t')" "$out"
+assert_not_contains "not own machine" codeo-104 "$out"
+
+case_desc=others_empty_exit_0
+new_world; clone_with_lock 104 container codeo-104
+run beat --force
+run others
+assert_eq "exit" 0 "$rc"
+assert_eq "stdout" "" "$out"
+assert_eq "stderr" "" "$err"
+
+case_desc=others_fetch_failure_exit_1
+new_world; clone_with_lock 104 container codeo-104
+git -C "$clone" remote set-url origin "$scratch_root/no-such-origin"
+run others
+assert_eq "exit" 1 "$rc"
+assert_eq "stdout" "" "$out"
+assert_eq "one live line" 1 "$(grep -c '^live: ' <<< "$err")"
+
+
+# --- the lease's checkout label is the signal's machine label ---------------------------------------
+
+# The machine a beat published, whichever namespace it went to, and the label a lease taken in the
+# same checkout records: intake.sh lease_who is codeo_machine_label of codeo_effective_host.
+signal_machine() {
+    local ref
+    ref=$(git -C "$origin" for-each-ref --format='%(refname)' refs/codeo/live/ refs/heads/codeo-live/ | head -n 1)
+    [[ -z $ref ]] || git -C "$origin" log -1 --format=%B "$ref" | sed -n 's/^machine: //p'
+}
+label_case() { # <name> <lock host> <lock extra> <env assignments...>
+    local name=$1 host=$2 extra=$3 want
+    shift 3
+    case_desc=lease_label_equals_signal_label_$name
+    new_world; clone_with_lock 104 "$host" "$extra"
+    case $name in
+        sandbox_lock) printf 'sandbox: my-sbx\n' >> "$clone/.codeo/active" ;;
+        saved_web_label) printf 'saved-label\n' > "$clone/.git/codeo-live-machine" ;;
+    esac
+    env "$@" bash -c 'cd "$1" && bash "$2/scripts/live.sh" beat --force' _ "$clone" "$plugin"
+    want=$(signal_machine)
+    [[ -n $want ]] || { echo "FAIL: $case_desc — no signal published"; failures=$((failures + 1)); }
+    assert_eq "labels agree" "$want" "$(env "$@" bash -c 'cd "$1" && source "$2/lib/env.sh"; source "$2/lib/machine.sh"; codeo_machine_label "$(codeo_effective_host)"' _ "$clone" "$plugin")"
+}
+label_case container_volume container codeo-104 X=1
+label_case sandbox_lock container "" X=1
+label_case web_lock web abcdef0123456789 X=1
+label_case local_lock_in_web_session local "" CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789
+label_case container_lock_in_web_session container codeo-104 CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789
+label_case codeo_machine_set container codeo-104 CODEO_MACHINE=my-box
+label_case saved_web_label web abcdef0123456789 X=1
+label_case plain_local local "" X=1
 
 if ((failures)); then
     echo "$failures assertion(s) failed"

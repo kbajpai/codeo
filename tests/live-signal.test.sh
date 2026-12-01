@@ -83,7 +83,7 @@ new_world() {
     printf 'issue:   104\nbranch:  feat/x\nstarted: 2026-11-15\nhost:    local\n' > "$clone/.codeo/active"
 }
 
-sig=refs/codeo/live/104/testbox
+sig=refs/codeo/live/104/alice/testbox
 has_ref() { git -C "$origin" rev-parse -q --verify "$sig" > /dev/null 2>&1; }
 # Polls every 0.2 s for at most 30 s until the signal exists.
 wait_for_ref() {
@@ -206,7 +206,7 @@ done
 
 case_desc=docs_state_the_web_session_signal
 handoff=$(<"$plugin_root/docs/handoff.md")
-for want in 'refs/heads/codeo-live/' 'live.sh sweep' '[skip ci]' 'codeo-live/**' 'refs/codeo/live-web/' 'codeo-live-machine' 'CLAUDE_CODE_REMOTE_SESSION_ID' 'CODEO_GITHUB_LOGIN' 'takes the lock' 'first assignee' 'else `unknown`' 'names the checkout' 'a `create` event'; do
+for want in 'refs/heads/codeo-live/' 'live.sh sweep' '[skip ci]' 'codeo-live/**' 'refs/codeo/live-web/' 'codeo-live-machine' 'CLAUDE_CODE_REMOTE_SESSION_ID' 'CODEO_GITHUB_LOGIN' 'takes the lock' 'codeo-live-login' 'names the checkout' 'a `create` event'; do
     [[ $handoff == *"$want"* ]] || {
         echo "FAIL $case_desc: no [$want]"
         failures=$((failures + 1))
@@ -255,7 +255,7 @@ skills=$(<"$plugin_root/docs/skills.md")
 
 case_desc=skills_doc_states_the_sweep_exception
 close_doc=$(awk '/^## close$/{f=1} /^## triage$/{f=0} f' "$plugin_root/docs/skills.md")
-for want in "sweeps the issue's leftover live-signal branches" 'deletes without asking'; do
+for want in "sweeps the caller's own leftover live-signal branches" 'deletes without asking'; do
     [[ $close_doc == *"$want"* ]] || {
         echo "FAIL $case_desc: no [$want]"
         failures=$((failures + 1))
@@ -310,7 +310,8 @@ run_settings() {
         > "$scratch_root/out" 2> "$scratch_root/err" && rc=0 || rc=$?
     printf %s "$rc" > "$scratch_root/rc"
 }
-web_ref() { git -C "$origin" rev-parse -q --verify refs/heads/codeo-live/104/testbox > /dev/null 2>&1; }
+web_ref() { git -C "$origin" rev-parse -q --verify refs/heads/codeo-live/104/alice/testbox > /dev/null 2>&1; }
+web_ref_carol() { git -C "$origin" rev-parse -q --verify refs/heads/codeo-live/104/carol/testbox > /dev/null 2>&1; }
 
 case_desc=settings_hooks_do_nothing_outside_a_web_session
 new_world
@@ -338,9 +339,9 @@ sed -i 's/^host:.*/host:    web/' "$clone/.codeo/active"
 rc=$(cat "$scratch_root/rc")
 assert_eq "exit" 0 "$rc"
 found=no
-for ((i = 0; i < 150; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
+for ((i = 0; i < 150; i++)); do web_ref_carol && { found=yes; break; }; sleep 0.2; done
 assert_eq "branch published" yes "$found"
-msg=$(git -C "$origin" log -1 --format=%B refs/heads/codeo-live/104/testbox 2> /dev/null || true)
+msg=$(git -C "$origin" log -1 --format=%B refs/heads/codeo-live/104/carol/testbox 2> /dev/null || true)
 [[ $msg == *$'\nuser: carol\n'* ]] && ok=yes || ok=no
 assert_eq "signal names the variable's login" yes "$ok"
 

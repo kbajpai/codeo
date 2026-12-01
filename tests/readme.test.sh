@@ -385,8 +385,8 @@ grep -qF '](../.devcontainer/README.md#the-keychain-over-ssh-on-macos)' <<<"$hom
     fail host-command "docs/home-checkout.md does not link ../.devcontainer/README.md#the-keychain-over-ssh-on-macos"
 grep -qF 'deps: missing: jq' <<<"$home" ||
     fail home-checkout "docs/home-checkout.md does not say /codeo:doctor reaches deps: missing: jq"
-grep -qF 'live.sh` publishes the signal without `jq`' <<<"$home" ||
-    fail home-checkout "docs/home-checkout.md does not say live.sh publishes the signal without jq"
+grep -qF 'live.sh` publishes a signal only when a login is cached' <<<"$home" ||
+    fail home-checkout "docs/home-checkout.md does not say live.sh publishes only when a login is cached"
 grep -qF 'asks about it even with no active row' <<<"$home" ||
     fail home-checkout "docs/home-checkout.md does not say the tracker asks about an existing container even with no active row"
 grep -qF 'on any exit other than 0 and 1' <<<"$home" ||
@@ -498,8 +498,8 @@ grep -qF 'codeo-claim #<N> [skip ci]' "$repo/docs/handoff.md" || fail handoff-sk
 grep -qF 'excluding `codeo-claim/**`' "$repo/docs/handoff.md" || fail handoff-claim-filter "docs/handoff.md does not name the codeo-claim/** filter"
 grep -qF 'is left in place' "$repo/docs/handoff.md" || fail handoff-release-branch "docs/handoff.md does not say --release leaves another branch's claim in place"
 grep -qF 'The assignees are re-read before the claim push and the engineer is added to them after it.' "$repo/docs/skills.md" || fail skills-order "docs/skills.md init does not state the assignee order"
-grep -qF 'and its `codeo-claim/<N>` branch, which it deletes without asking' "$repo/docs/skills.md" || fail skills-claim-exception "docs/skills.md close does not cover the claim branch in its exception"
-grep -qF 'leftover `codeo-claim/<N>` and `codeo-live/<N>/<machine>` branches' "$repo/docs/skills.md" || fail skills-cleanup-claim "docs/skills.md cleanup does not name the claim branch in the leftover command"
+grep -qF '`codeo-claim/<N>` branch, which it deletes without asking' "$repo/docs/skills.md" || fail skills-claim-exception "docs/skills.md close does not cover the claim branch in its exception"
+grep -qF 'leftover `codeo-claim/<N>` and `codeo-live/<N>/<login>/<machine>` branches' "$repo/docs/skills.md" || fail skills-cleanup-claim "docs/skills.md cleanup does not name the claim branch in the leftover command"
 grep -qF 'The assignees are re-read before the claim push and you are added to them after it.' "$repo/README.md" || fail readme-order "README.md does not state the assignee order"
 
 grep -qF 'releases the issue'"'"'s `codeo-claim/<N>` branch with `claim.sh --release` on a merge and an abandon, never on a stash' "$repo/README.md" || fail readme-close-claim "README.md close walk-through does not name the claim branch release"
