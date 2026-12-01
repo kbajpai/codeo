@@ -962,7 +962,9 @@ lease() {
             if [[ $held == "$issue" ]]; then
                 # An old lease records no checkout: it is the issue's alone and asks for no login.
                 [[ -n $(field "$(origin_tip)" "$path" checkout) ]] || return 0
-                lease_who
+                # An identity failure is "cannot find out" (2), never "not held" (1).
+                who_login=$(me) || { echo "intake: cannot tell who is asking whether #$issue holds $resource" >&2; exit 2; }
+                who_checkout=$(codeo_machine_label "$(codeo_effective_host)")
                 ! same_holder "$(origin_tip)" "$path" || return 0
                 echo "intake: #$issue holds $resource for $(field "$(origin_tip)" "$path" by) in $(field "$(origin_tip)" "$path" checkout), not for $who_login in $who_checkout" >&2
                 return 1

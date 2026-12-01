@@ -1857,6 +1857,14 @@ STUB
     fi
 done
 
+case_desc="check_exits_2_when_identity_cannot_be_resolved"
+fresh_env
+run_full "$c" lease take dev 7 deploy
+LEASE_NO_LOGIN=1 run_full "$c" lease check dev 7
+assert_eq "exit" 2 "$status"
+assert_contains "codeo line" "codeo: cannot tell who you are" "$err"
+assert_contains "intake line" "intake: cannot tell who is asking" "$err"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
