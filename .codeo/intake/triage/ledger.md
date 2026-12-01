@@ -296,3 +296,6 @@
 | `qc:239:J3` | changelog.d/239.md Command Line Tools wording | dismissed — already in the released v1.0.13 changelog | 2026-11-30 |
 | `branch:release/v1.0.14` | Merged via #254, still on origin | dismissed — engineer deletes it by hand | 2026-11-30 |
 | `issue:256` | Code and test QC leftovers from #239 and #243; filed 2026-11-30, board Status `Backlog` | ready | 2026-11-30 |
+| `issue:259` | Filed 2026-11-30, no branch, board Status `Backlog` | ready | 2026-12-01 |
+| `issue:265` | Filed 2026-11-30, no branch, board Status `Backlog` | ready | 2026-12-01 |
+| `issue:261` | Filed 2026-11-30, no branch, board Status `Backlog` | ready | 2026-12-01 |
