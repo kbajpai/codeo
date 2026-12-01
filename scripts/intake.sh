@@ -69,7 +69,7 @@
 #   keeps the lease (and its activation) whatever they answer.
 #   Who holds a lease: the file records issue, branch, by, checkout, since and purpose (then override,
 #   and stolen-from). by is the login from codeo_whoami; checkout is codeo_machine_label of the
-#   lock's host (the host's own label with no lock). take, wait, release and release-all need a
+#   lock's host (the host's own label with no lock). take, wait, release, release-all and steal need a
 #   login (codeo_whoami's `codeo:` line when there is none); check needs one only when the lease
 #   records a checkout. An old lease without one (codeo 1.0.14 or earlier, whose by: is the GitHub login, or the
 #   committer's email when the login could not be resolved) is held by the caller whose login or `git config user.email` matches its by:; a lease that
