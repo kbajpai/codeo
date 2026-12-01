@@ -1,4 +1,4 @@
-# Issue — init in the home container launches the issue container
+# Issue #267 — issue
 
 | | |
 |---|---|
