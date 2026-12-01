@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Read: the issue and #259, #260, #261, #255; `docs/release-checklist.md` steps 6-8; the v1.0.14 release plan (`docs/plans/2026-11-30-release-v1-0-14.md`); `tools/changelog.sh`; `scripts/containers.sh`; `cmd_update` and `raw_base` in `.devcontainer/codeo`; `.devcontainer/scripts/plugins.sh`; the `plugin-pin` block of `scripts/doctor.sh`; `.github/workflows/ci.yml`; #259's `plan.md` on its branch. Q1-Q5 are open; nothing is drafted until they are answered. Q1 and Q2 decide the script's shape; Q5 is the overlap with #259 that `init.md` asked this step to settle.
+Round 1. Q1-Q5 are answered (all recommendations taken: "go with your picks"). The plan is drafted in `.codeo/265/plan-draft.md` (6 tasks) and waits at the review gate for approval; nothing is written under `docs/plans/` yet and no footprint is committed. Q5 is answered *proceed and coordinate* with #259; #259 and #261 are both still at `init` with no footprint, so `overlap.sh` has nothing to compare until the footprint is written after approval.
 
 ## Questions
 
@@ -25,6 +25,7 @@ Round 1. Read: the issue and #259, #260, #261, #255; `docs/release-checklist.md`
 A consequence of the one-PR rule under any option: between the merge and the tag push, `main`'s `plugin.ref` names a tag that does not exist yet. I checked what that does: `plugins.sh` keeps the installed codeo ("codeo stays at v1.0.14: the pin … could not be fetched") and `doctor` fails `plugin-pin` until the tag is pushed and installed. Nothing breaks, but the window should be minutes, which is another reason for `publish`.
 
 **Answer:**
+A. Two subcommands, `prepare` and `publish` (with `publish --dry-run`), as recommended. You said: "go with your picks".
 
 ### Q2 — Where does `SHA256SUMS` live, and which files does it cover?
 
@@ -39,6 +40,7 @@ A consequence of the one-PR rule under any option: between the merge and the tag
 Coverage, under any option, is my call unless you say otherwise: the six files `codeo update` downloads, by repository path, in `sha256sum` format so `sha256sum -c SHA256SUMS` runs from the root of a checkout — `.devcontainer/codeo`, `.devcontainer/codeo-container.sh`, `.devcontainer/codeo-host.sh`, `.devcontainer/codeo-track.sh`, `.devcontainer/codeo.1`, `.sbx/codeo-sandbox.sh` — plus `install.sh`, so a careful person can check the installer they downloaded. Say so if you want it wider (every file in the tag) or narrower.
 
 **Answer:**
+A. Committed at the repository root, written by `prepare`, attached to the Release by `publish`; coverage as recommended (the six files `codeo update` downloads plus `install.sh`). You said: "go with your picks".
 
 ### Q3 — Does `prepare` also move the example versions in `README.md`, `docs/updating.md` and `tests/install.test.sh`?
 
@@ -52,6 +54,7 @@ Coverage, under any option, is my call unless you say otherwise: the six files `
 - **D. As A, but file the example clean-up as its own issue** (through `/codeo:issue`) and do B here until it lands.
 
 **Answer:**
+A. Script the mechanical moves only, and make the examples release-proof in this issue. You said: "go with your picks".
 
 ### Q4 — How is the version given: an explicit `vX.Y.Z`, or `patch` / `minor` / `major`?
 
@@ -62,6 +65,7 @@ Coverage, under any option, is my call unless you say otherwise: the six files `
 The changelog date is my call unless you say otherwise: `prepare` takes an optional `--date YYYY-MM-DD` and defaults to today's UTC date; the checklist keeps its sentence about correcting it when the PR opens on a later day.
 
 **Answer:**
+An explicit `vX.Y.Z` only, refused unless higher than the current version; optional `--date`, default today's UTC date. You said: "go with your picks".
 
 ### Q5 — #259 has not decided what a template stamp is. Does this plan wait for it?
 
@@ -74,6 +78,7 @@ The changelog date is my call unless you say otherwise: `prepare` takes an optio
 - **Re-scope.** Drop the stamps from this issue and file "release script: bump template stamps" as a follow-up through `/codeo:issue`. The issue's first requirement is then only partly met.
 
 **Answer:**
+Proceed and coordinate, as recommended. You said: "go with your picks".
 
 ## Notes
 
