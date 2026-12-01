@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, resumed. Q1-Q5 are answered, the plan is approved and written to `docs/plans/2026-12-01-readme-landing-page-261.md` (unstaged), and the footprint is committed. Q6 (#259, five files) is answered and both leases are held. `overlap.sh` then raised Q7 (#265); the outcome waits for it. The survey: the README (794 lines, 13 `##` sections, 100 KB) and every test and file that reads it are mapped.
+Round 1. Q1-Q7 are answered, the plan is approved and written to `docs/plans/2026-12-01-readme-landing-page-261.md` (unstaged), both leases are held and the footprint is in `## Outcome`. The next step is `/codeo:implement`, once #259 and #265 have merged.
 
 What the survey found that shapes the questions:
 
@@ -141,6 +141,31 @@ Calls I am making unless you say otherwise (each follows from the issue, the sur
 - `engineering:system-design` and `engineering:architecture` are not used: nothing here is a new component or a technology choice.
 
 
+
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-01-readme-landing-page-261.md` (left unstaged for review) |
+| Shape | A plan under `docs/plans/`; no separate reference doc, since nothing here is a standing decision, only a move of existing text |
+
+**Decisions.**
+- Move every long README section verbatim to its own page: `docs/installing.md`, `docs/setting-up.md`, `docs/first-workflow.md`, `docs/configuration.md`, `docs/troubleshooting.md`, `docs/uninstalling.md`, and the Updating text into `docs/updating.md` (Q1). Only heading levels, link targets and `<details>` wrappers change.
+- README becomes about 120 lines: tagline, CI and release badges, a Mermaid diagram of the six steps, one install command, a 6-line quick start, a docs table, the skills table and Contributing (Q2).
+- `<details>` wraps the content under headings and bold leads, never the headings (Q3): the five configuration groups, the three troubleshooting groups, the install transcripts and the wizard output.
+- In-repo links are retargeted; the README keeps invisible `<a id>` anchors for the eleven old `##` slugs; a new `tests/links.test.sh` checks every live `*.md` outside `docs/plans/`, `.codeo/`, `tests/fixtures/` and `examples/` (Q4).
+- Tests that pin README text are repointed at the new pages with the assertion unchanged; the 13-heading pin becomes the five new headings; absence checks widen to the new pages.
+- `/codeo:implement` starts only after #259 and #265 have merged (Q5-Q7); Task 0 re-reads the README as it then stands, and Tasks 4 and 8 retarget #265's script and test.
+
+**Options rejected.** Moving only Troubleshooting and Configuration and trimming the rest (rewrites content, cannot reach 200 lines); folding Uninstalling into `docs/updating.md`; wrapping each entry in its own `<details>`; shimless anchors; keeping all 13 `##` headings as stubs; proceeding alongside #259 or #265; leaving `containers` in the README (Q1, Q3, Q4, Q5-Q7).
+
+**Documentation pages the plan changes.** The six new pages, `README.md`, `docs/updating.md`, `docs/skills.md`, `docs/quickstart.md`, `docs/home-checkout.md`, `docs/container-templates.md`, `docs/release-checklist.md`, `CONTRIBUTING.md`, `.devcontainer/README.md`.
+
+**Intake questions resolved here.** What stays in the README and what the diagram shows (Q2). #260's `codeo update` output is not shown: the paragraph moves into `docs/updating.md` for #260 to change, and the plan's last task comments on #260.
+
+**Leases held.** `skill:meta` and `skill:cleanup` (two tests matching `tests/*-skill.test.sh` are edited). `/codeo:close` releases them.
+
 ### Footprint
 
 ```
@@ -150,11 +175,7 @@ exclusive:  skill:meta, skill:cleanup
 sequenced:  after #259 — both edit the README's containers entry (Q5); after #259 — its footprint also covers docs/updating.md, docs/container-templates.md, docs/skills.md and CONTRIBUTING.md (Q6); after #265 — its release script edits the README lines this plan moves, and its footprint covers docs/release-checklist.md, tests/install.test.sh and the same pages (Q7)
 ```
 
-
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-01 — Q1-Q5 raised · cost: unavailable
+- 2026-12-01 — planned: docs/plans/2026-12-01-readme-landing-page-261.md · cost: codeo 1.0.14 · 46m · fable-5-2 107k in + 617k cached / 7k out · sonnet-5-5 280k in + 5.3M cached / 70k out
