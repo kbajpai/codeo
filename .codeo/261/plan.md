@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The README (794 lines, 13 `##` sections, 100 KB) and every test and file that reads it are mapped. Q1-Q5 are open and nothing is drafted until they are answered. Q1 and Q4 decide the layout; Q5 is the overlap with #259.
+Round 1, resumed. Q1-Q5 are answered (the engineer took every recommendation) and the draft is `.codeo/261/plan-draft.md`, awaiting review. The survey: the README (794 lines, 13 `##` sections, 100 KB) and every test and file that reads it are mapped.
 
 What the survey found that shapes the questions:
 
@@ -31,6 +31,7 @@ What the survey found that shapes the questions:
 - **C. As A, but fold Uninstalling into `docs/updating.md`** instead of a page of its own: one page fewer, but `updating.md` is titled for updating, replacing and restoring and would grow a topic it was not written for.
 
 **Answer:**
+A. Move every long section verbatim to its own page under `docs/`, as listed in the option (the engineer: "Go with your picks").
 
 ### Q2 — What stays in the README, and what does it show?
 
@@ -61,6 +62,7 @@ My calls inside it: the badges are the `ci` workflow status and the latest relea
 **Options:** approve as drawn · change which sections stay · different badges or no badges.
 
 **Answer:**
+Approve as drawn, with the badges, diagram and sections proposed (the engineer: "Go with your picks").
 
 ### Q3 — Which long lists become collapsible, and how?
 
@@ -73,6 +75,7 @@ My calls inside it: the badges are the `ci` workflow status and the latest relea
 - **C. No collapsing in Troubleshooting** (readers search it by Ctrl-F, which does not open a closed `<details>`); collapse Configuration and the transcripts only.
 
 **Answer:**
+A. Headings and bold leads stay outside `<details>`; the content under them is wrapped (the engineer: "Go with your picks").
 
 ### Q4 — What happens to the old anchors, and what does the link check cover?
 
@@ -89,6 +92,7 @@ The link check is a new `tests/links.test.sh`, and I need your call on its reach
 **Options for the check:** that reach (recommended) · only the pages this change touches · as recommended but also `docs/plans/**` (it will fail on old plans, which I would not edit).
 
 **Answer:**
+B, with the link check reaching every tracked `*.md` outside `docs/plans/`, `.codeo/`, `tests/fixtures/` and `examples/` (the engineer: "Go with your picks").
 
 ### Q5 — #259 also edits the README. Proceed, sequence after it, or re-scope?
 
@@ -101,6 +105,7 @@ The link check is a new `tests/links.test.sh`, and I need your call on its reach
 - **C. Re-scope:** leave Troubleshooting's `containers` entry in the README until #259 merges. It keeps one anchor in the README and breaks the "moved sections are complete" criterion.
 
 **Answer:**
+A. Sequence after #259 (the engineer: "Go with your picks").
 
 ## Notes
 
@@ -111,7 +116,7 @@ Calls I am making unless you say otherwise (each follows from the issue, the sur
 - Tests are repointed, not weakened: every assertion in `readme.test.sh`, `install.test.sh`, `meta-skill.test.sh`, `cleanup-skill.test.sh`, `init.test.sh`, `quickstart.test.sh`, `close-removal.test.sh` and `sandbox.test.sh` that reads moved text reads the new page with the same pattern. Absence checks (`powershell`, `fetches the five host scripts`, `never macOS`, `Claim line`, `23 written`) cover the new pages too, so moved text does not escape them. The `pages` array in `readme.test.sh` gains the new pages, which also puts them under its path, command and link checks. New README heading list replaces the 13-heading pin in `readme.test.sh` and `install.test.sh`.
 - Install blocks: `install.test.sh` requires at least 8 install transcripts across README and `docs/updating.md`; it is changed to read `docs/installing.md` and `docs/updating.md`, with the minimum unchanged.
 - `docs/release-checklist.md` lines 75 and 79 tell the engineer to edit `README.md`'s `--version` example and the `codeo vA -> vB` replace line at each release; those lines move to `docs/installing.md` and `docs/updating.md`, so the checklist is updated to name them.
-- Documentation pages moved by this change: all of the above, plus the links in `docs/quickstart.md`, `docs/home-checkout.md`, `docs/container-templates.md`, `CONTRIBUTING.md` and `.devcontainer/README.md`. No skill file changes (`exclusive:` is `none`); no `skills/**` or `tests/*-skill.test.sh` is touched, so the `skill` lease does not apply.
+- Documentation pages moved by this change: all of the above, plus the links in `docs/quickstart.md`, `docs/home-checkout.md`, `docs/container-templates.md`, `CONTRIBUTING.md` and `.devcontainer/README.md`. No skill file changes, but two tests match the configured `skill` resource glob `tests/*-skill.test.sh` and are edited (`tests/meta-skill.test.sh`, `tests/cleanup-skill.test.sh`), so the footprint's `exclusive:` is `skill:meta, skill:cleanup`; this corrects an earlier line here that said `none`. The #260 line above is confirmed by the same answer.
 - `changelog.d/261.md` is added (a documentation change with no behaviour or schema effect, `Safe to bump mid-workflow: yes`).
 - This lock's `host` is `container`, so no task runs on the engineer's host and no shell question is needed. There is no shared environment (`environment.resource` unset) and no `invariants` document, so there are no lease markers and no invariant check.
 - Test proof per task is `bash tests/run.sh <pattern>` for the file the task repoints (the suite has no single-test filter), and `bash tests/run.sh` at the end.
