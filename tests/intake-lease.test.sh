@@ -1710,6 +1710,72 @@ for round in 1 2 3 4 5; do
     assert_eq "round $round one record" 1 "$(git -C "$o" ls-tree -r --name-only codeo/intake -- .codeo/intake/leases/stolen | wc -l)"
 done
 
+
+# --- lease steal: review fixes ------------------------------------------------------------------
+
+case_desc="unknown_verb_prints_usage_and_creates_nothing"
+o=$(origin_with); c=$(clone_of "$o")
+run_full "$c" lease bogus
+assert_eq "exit" 1 "$status"
+assert_contains "usage names steal" 'steal <resource> <N> "<reason>"' "$err"
+assert_eq "no stray file" "" "$(ls "$c" | grep -x reason || true)"
+
+# A git that fails the fetch and the ls-remote of one branch, whatever else happens.
+gitfail_bin="$scratch_root/gitfail-bin"
+mkdir -p "$gitfail_bin"
+real_git=$(command -v git)
+cat > "$gitfail_bin/git" <<STUB
+#!/usr/bin/env bash
+if [[ -n \${GIT_FAIL_BRANCH:-} && "\$*" == *"refs/heads/\$GIT_FAIL_BRANCH"* && ( "\$1" == fetch || "\$1" == ls-remote ) ]]; then
+    echo "fatal: unable to access origin" >&2; exit 128
+fi
+exec $real_git "\$@"
+STUB
+chmod +x "$gitfail_bin/git"
+
+case_desc="steal_refused_when_the_branch_cannot_be_read"
+steal_world terraform 7
+age_lease "$o" terraform "$old"
+git -C "$c" push -q origin feat/x
+saved_path=$PATH
+PATH="$gitfail_bin:$PATH"
+GIT_FAIL_BRANCH=feat/x steal 9 "looks idle"
+PATH=$saved_path
+assert_eq "exit" 1 "$status"
+assert_contains "line" "could not read feat/x on origin" "$err"
+assert_eq "no record" "" "$(stolen_files)"
+
+case_desc="steal_absent_branch_counts_for_nothing"
+steal_world terraform 7
+age_lease "$o" terraform "$old"
+PATH="$gitfail_bin:$PATH"
+GIT_FAIL_BRANCH=some-other-branch steal 9 "looks idle"
+PATH=$saved_path
+assert_eq "exit" 0 "$status"
+
+case_desc="stolen_record_names_are_unique_within_one_second"
+fixed_bin="$scratch_root/fixed-bin"
+mkdir -p "$fixed_bin"
+cat > "$fixed_bin/date" <<STUB
+#!/usr/bin/env bash
+if [[ "\$*" == "-u +%Y%m%dT%H%M%SZ" ]]; then echo 20300101T000000Z; else exec $real_date "\$@"; fi
+STUB
+chmod +x "$fixed_bin/date"
+steal_world terraform 7
+PATH="$fixed_bin:$PATH"
+age_lease "$o" terraform "$old"
+LEASE_LOGIN=bob CHECKOUT=box-b run_full "$c" lease steal terraform 9 "first"
+assert_eq "first exit" 0 "$status"
+age_lease "$o" terraform "$old"
+LEASE_LOGIN=carol CHECKOUT=box-c run_full "$c" lease steal terraform 5 "second"
+assert_eq "second exit" 0 "$status"
+age_lease "$o" terraform "$old"
+LEASE_LOGIN=bob CHECKOUT=box-b run_full "$c" lease steal terraform 9 "third"
+assert_eq "third exit" 0 "$status"
+PATH=$saved_path
+assert_eq "three distinct records" 3 "$(stolen_files | wc -l)"
+assert_eq "both of #9's kept" 2 "$(stolen_files | grep -c 'terraform-9-20300101T000000Z')"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

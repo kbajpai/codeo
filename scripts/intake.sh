@@ -121,7 +121,8 @@
 #   sign of life is the newest of the lease's since: (never later than now) and the committer time
 #   of origin's tip of the lease's branch: (a branch origin lacks counts for nothing).
 #   Success is one commit: the lease rewritten to the caller with `stolen-from: #<M> by <login> in
-#   <checkout>`, a record leases/stolen/<lease-file>-<N>-<UTC yyyymmddThhmmssZ>.md (resource, who
+#   <checkout>`, a record leases/stolen/<lease-file>-<N>-<UTC yyyymmddThhmmssZ>.md (-<pid> is added to the
+#   name when origin already holds it; the record has resource, who
 #   stole from whom, the old since:, the last sign of life and where it came from, the reason), and
 #   the caller's own wait dropped. The push is the compare-and-swap, retried as a take is, and every
 #   check is made again on the new tip, so of two simultaneous steals one wins and the other is
@@ -437,24 +438,38 @@ granted_hooks() {
 # not have counts for nothing). Nothing readable at all is life=0.
 life=0
 life_evidence=
+# life_unreadable is the branch's name when origin could not be asked about it: a transient failure
+# must never read as an absent branch, so the steal is refused on it (the owner's, which needs no
+# age, is not).
+life_unreadable=
 sign_of_life() {
-    local since branch_name t now
+    local since branch_name t now listed
     now=$(date -u +%s)
-    life=0 life_evidence="no sign of life recorded"
+    life=0 life_evidence="no sign of life recorded" life_unreadable=
     since=$(field "$1" "$2" since)
     if [[ $since =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && t=$(date -u -d "$since" +%s 2>/dev/null); then
         ((t <= now)) || t=$now
         life=$t life_evidence="the lease's since: $since"
     fi
     branch_name=$(field "$1" "$2" branch)
-    if [[ -n $branch_name && $branch_name != -* ]] && git check-ref-format "refs/heads/$branch_name" 2>/dev/null &&
-        git fetch -q origin "refs/heads/$branch_name" 2>/dev/null &&
-        t=$(git log -1 --format=%ct FETCH_HEAD 2>/dev/null) && [[ $t =~ ^[0-9]+$ ]]; then
+    [[ -n $branch_name && $branch_name != -* ]] && git check-ref-format "refs/heads/$branch_name" 2>/dev/null || return 0
+    if git fetch -q origin "refs/heads/$branch_name" 2>/dev/null; then
+        t=$(git log -1 --format=%ct FETCH_HEAD 2>/dev/null) && [[ $t =~ ^[0-9]+$ ]] || { life_unreadable=$branch_name; return 0; }
         ((t <= now)) || t=$now
         if ((t > life)); then
             life=$t life_evidence="the tip of $branch_name on origin"
         fi
+        return 0
     fi
+    # The fetch failed: only an origin that answers and has no such branch makes it absent.
+    if listed=$(git ls-remote --heads origin "refs/heads/$branch_name" 2>/dev/null); then
+        while read -r _ ref; do
+            [[ $ref != "refs/heads/$branch_name" ]] || life_unreadable=$branch_name
+        done <<< "$listed"
+    else
+        life_unreadable=$branch_name
+    fi
+    return 0
 }
 
 # Whether the holder of the lease file <path> at <commit> is live: 0 live (a line saying who, on
@@ -892,7 +907,7 @@ lease_name() {
 }
 
 lease() {
-    local head there reason_live op=${1:-} resource= issue= purpose path waiting attempt parent held new file found= override= checked= ls_status row n end drop base_branch
+    local head there reason_live op=${1:-} resource= issue= purpose path waiting attempt parent held new file found= override= checked= ls_status row n end drop
     local -a expired=()
     # An unusable config ends the script here, in the top-level shell, in one line: every lease verb
     # reads the resource list from it.
@@ -1098,12 +1113,17 @@ lease() {
                     owner=1
                 fi
                 sign_of_life "$there" "$path"
+                if [[ -z $owner && -n $life_unreadable ]]; then
+                    die "could not read $life_unreadable on origin — not judging $from stale without it, and not stealing $resource"
+                fi
                 now=$(date -u +%s)
                 if [[ -z $owner ]] && ((now - life < stale)); then
                     die "$from last showed a sign of life at $(date -u -d "@$life" +%Y-%m-%dT%H:%M:%SZ) ($life_evidence) — $resource is not stale until $(date -u -d "@$((life + stale))" +%Y-%m-%dT%H:%M:%SZ)"
                 fi
                 since_old=$(field "$there" "$path" since)
                 record=$base/leases/stolen/$(lease_file "$resource")-$issue-$(date -u +%Y%m%dT%H%M%SZ).md
+                # Two steals by one issue in one second would name one file: the second is told apart.
+                ! on_origin "$record" || record=${record%.md}-$$.md
                 mkdir -p "$(dirname "$path")" "$(dirname "$record")"
                 printf 'issue:   #%s\nbranch:  %s\nby:      %s\ncheckout: %s\nsince:   %s\npurpose: %s\nstolen-from: %s\n' \
                     "$issue" "$(git branch --show-current)" "$who_login" "$who_checkout" \
@@ -1264,7 +1284,7 @@ lease() {
             fi
             [[ -n $found || -n $tsv ]] || echo "intake: no leases"
             ;;
-        *) die "usage: intake.sh lease take <resource> <N> <purpose> [--override <reason>] | wait <resource> <N> | release <resource> <N> | steal <resource> <N> "<reason>" | release-all <N> | check <resource> [N] | list [--tsv]" ;;
+        *) die "usage: intake.sh lease take <resource> <N> <purpose> [--override <reason>] | wait <resource> <N> | release <resource> <N> | steal <resource> <N> \"<reason>\" | release-all <N> | check <resource> [N] | list [--tsv]" ;;
     esac
 }
 
