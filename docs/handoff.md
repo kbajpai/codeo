@@ -105,6 +105,16 @@ the checkout the session is in:
    says ownership could not be checked (origin unreachable, a failed fetch of the pushed branch, a
    stale private ref in the way (the message names it and `git update-ref -d <ref>`; several below the branch's ref are all named, with one `git for-each-ref … | git update-ref --stdin` that removes them), no dossier on
    origin's branch, and assignees unreadable) is not lifted by an override.
+   Once ownership and the version stamp pass, `verify` asks `live.sh others` who else is live on the
+   issue: another login, or the same login on another machine. Each such session prints
+   `codeo: #<N> is live in another session — <user> on <machine> (<host>), <age> ago; …` and the call
+   exits 3, which is neither a pass nor a refusal: the skill shows the line and asks the engineer
+   whether to carry on alongside that session. `verify --confirm-live "<the engineer's words>"` runs
+   only on their answer in so many words; it records one `confirmed:` line per session under `## Notes`
+   of the local `init.md`, remembers the session in this checkout's `codeo-live-confirmed` file so the
+   next step does not ask again, and passes. `--no-live` skips the question. Signals that cannot be
+   read pass with the note `live signals unreadable`, and an ownership refusal is always decided
+   first, so a foreign owner never reaches the question.
 5. **A codeo version stamp newer than this plugin?** `lock.sh verify` also reads the stamps on the
    issue: the lock's `codeo:` line and the `cost: codeo <version>` of the bullets under `## Log` in each
    file of `.codeo/<N>/*.md`, or of `.codeo/done/<N>/*.md` once `/codeo:close` has archived it, each file read on its own and outside code fences. Nothing else counts: text elsewhere in a dossier that looks like a stamp cannot refuse a step. When the newest is newer than this plugin's version, or is not a version it
@@ -270,9 +280,12 @@ it.
   `waits:` and `verdict:` lines are read from the
   pushed branch only, and `--tsv` does not carry them. It reads origin, so it sees other
   engineers' work as soon as they push, which every step does. `inflight.sh --tsv` and
-  `intake.sh lease list --tsv` are the forms a status reporter reads, and the config's
-  `hooks.onLeaseChange` runs after every lease change, since a push to the intake branch is all a
-  lease change is. Any such report is a view of what is pushed: a row that looks wrong is fixed by
+  `intake.sh lease list --tsv` (held or waiting, resource, issue, login, since and checkout) are the
+  forms a status reporter reads, and the config's `hooks.onLeaseChange` runs after every lease change
+  that reaches origin and stands: a take, a wait, a release, a steal, and once per `release-all` that
+  removed anything, since a push to the intake branch is all a lease change is. A take of the
+  environment lease whose hook fails publishes the lease and removes it again, so the net state is
+  unchanged and the hook is not run for either push. Any such report is a view of what is pushed: a row that looks wrong is fixed by
   pushing, never by editing the report. When origin cannot be read, `inflight.sh` and
   `overlap.sh` print one line and exit 1 instead of reporting no workflow in flight, and
   `/codeo:init` stops on it, and `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and
@@ -280,12 +293,12 @@ it.
   workflows: a claim commit has an empty tree, so no scan for dossiers counts one.
 - **Who is working right now.** While a Claude session runs in a checkout holding `.codeo/active`,
   a hook publishes a signal — one parentless commit, force-pushed over itself — at most every 5
-  minutes. A container or local session publishes `refs/codeo/live/<issue>/<machine>`, deletes it
+  minutes. A container or local session publishes `refs/codeo/live/<issue>/<login>/<machine>`, deletes it
   when the session ends, and `/codeo:close` clears it in the command that deletes the lock, at a finished close, a stash and an abandon.
-  A hosted web session publishes `refs/heads/codeo-live/<issue>/<machine>` instead, because the
+  A hosted web session publishes `refs/heads/codeo-live/<issue>/<login>/<machine>` instead, because the
   proxy refuses a push to the first and accepts the second, and a REST write of the commit is
   refused. The proxy refuses branch deletions, so a web session cannot delete its signal: it expires
-  after the TTL, and the branch stays on origin until it is swept. `/codeo:close`, run outside a web session, runs `live.sh sweep`, which deletes the issue's `codeo-live/<issue>/*` branches on origin (a failure prints one `live:` line and the close goes on); `/codeo:cleanup` prints `git push origin --delete …` for a finished issue's leftover branches, and by hand the command is `git push origin --delete codeo-live/<issue>/<machine>`. A web session still working the issue republishes on its next beat. A web signal's commit subject is `codeo live signal [skip ci]`; in a project whose workflow runs `on: push` for all branches every beat is a push, GitHub Actions honours `[skip ci]` for push events, and another CI system may not; each new web branch also fires a `create` event, which `[skip ci]` does not suppress, so excluding `codeo-live/**` from its branch filter is the sure way. The claim branch's commit is `[skip ci]` too, and GitHub Actions honours it for push events, but the branch's `create` event is not suppressed: excluding `codeo-claim/**` from a workflow's branch filter is the sure way. A session with `CLAUDE_CODE_REMOTE` set to `true` publishes as a web session
+  after the TTL, and the branch stays on origin until it is swept. `/codeo:close`, run outside a web session, runs `live.sh sweep`, which deletes the caller's own `codeo-live/<issue>/<login>/*` branches on origin, and any older-layout `codeo-live/<issue>/<machine>` branch whose message names the caller as its user (a failure prints one `live:` line and the close goes on); `/codeo:cleanup` prints `git push origin --delete …` for a finished issue's leftover branches, and by hand the command is `git push origin --delete codeo-live/<issue>/<login>/<machine>`. A signal is one per login and machine: `clear` and `sweep` remove only the caller's own, never another login's signal on the same issue, and a signal in the older layout without a login ages out. A web session still working the issue republishes on its next beat. A web signal's commit subject is `codeo live signal [skip ci]`; in a project whose workflow runs `on: push` for all branches every beat is a push, GitHub Actions honours `[skip ci]` for push events, and another CI system may not; each new web branch also fires a `create` event, which `[skip ci]` does not suppress, so excluding `codeo-live/**` from its branch filter is the sure way. The claim branch's commit is `[skip ci]` too, and GitHub Actions honours it for push events, but the branch's `create` event is not suppressed: excluding `codeo-claim/**` from a workflow's branch filter is the sure way. A session with `CLAUDE_CODE_REMOTE` set to `true` publishes as a web session
   whatever its lock's `host` says. In a hosted web session the beat hook takes the lock itself, so no
   separate lock step is needed: on a `UserPromptSubmit` event, when the project has a `.codeo/`
   directory and there is no `.codeo/active`, the hook runs `lock.sh take web` with the session id
@@ -305,11 +318,11 @@ it.
   a `live:` line (`<user> on <machine> (<host>), <age> ago`) for a workflow with a signal at most 15
   minutes old, and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/inflight.sh" --live` lists them as TSV
   (issue, user, machine, host, age in seconds). It fetches both refspecs: the `refs/codeo/live/*`
-  signals stay under `refs/codeo/live/` and the `codeo-live` branches go to `refs/codeo/live-web/`, so a web and a container signal with one `<issue>/<machine>` show as two rows and the fetch does not abort. When the signals cannot be fetched the block says
+  signals stay under `refs/codeo/live/` and the `codeo-live` branches go to `refs/codeo/live-web/`, so a web and a container signal with one `<issue>/<login>/<machine>` show as two rows and the fetch does not abort. When the signals cannot be fetched the block says
   `live: unknown (could not fetch the signals)`. A crash needs no cleanup: the line stops after the
   expiry, and a session with no prompt or tool call for 10 to 15 minutes stops reading as
-  live until its next one. Set `CODEO_MACHINE` in one of two containers with the same volume name working one
-  issue: they share a ref, so one signal replaces the other. A `beat` up to the expiry ahead of
+  live until its next one. Set `CODEO_MACHINE` in one of two containers with the same volume name and the same login working one
+  issue: they share a ref, so one signal replaces the other. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" others` prints one `user<TAB>machine<TAB>host<TAB>age` row for each live signal on the lock's issue that is not this login on this machine (the same login on another machine is listed); it is what `lock.sh verify` asks, and it exits 1 with one `live:` line when the signals cannot be fetched. A `beat` up to the expiry ahead of
   the reader's clock counts as age 0, and one further ahead is not listed. The `SessionEnd` hook
   gets 20 seconds, the two bounds of a `clear` at the default `CODEO_LIVE_PUSH_TIMEOUT` of 8; set it to 10 or more and the hook can end `clear` during the REST delete, so the signal then only expires. The signal adds nothing to the feature branch or its PR, and it is information only:
   no script refuses or waits because a workflow is live. On a public repository it names a user, a
@@ -338,8 +351,9 @@ it.
   sequenceDiagram
       participant S as Claude session (checkout bound to #N)
       participant H as hooks/live-signal.sh
-      participant O as origin (refs/codeo/live/N/machine, refs/heads/codeo-live/N/machine)
+      participant O as origin (refs/codeo/live/N/login/machine, refs/heads/codeo-live/N/login/machine)
       participant R as inflight.sh in another clone
+      participant V as lock.sh verify (a later step)
       S->>H: UserPromptSubmit
       H->>H: web, .codeo/ present, no lock, interval claimed atomically?
       H->>H: foreground, bounded: CODEO_LOCK_SKIP_PARKED=1 lock.sh take web (a stashed or abandoned dossier takes nothing)
@@ -350,9 +364,10 @@ it.
       R->>O: fetch +refs/codeo/live/*:refs/codeo/live/* and +refs/heads/codeo-live/*:refs/codeo/live-web/* (--prune)
       R->>R: beat within 15 min? print "live:" line
       S->>O: /codeo:close runs live.sh clear and live.sh sweep, and deletes the lock in one command
+      V->>O: live.sh others — a live session of another login or machine ends verify in exit 3, and the engineer is asked before --confirm-live
       S->>H: SessionEnd
       H->>O: delete the ref (a web session deletes nothing: its branch waits for the sweep)
-      Note over O,R: a crash or a web session deletes nothing; the line stops printing 15 min after the last beat, and live.sh sweep removes the web branches
+      Note over O,R: a crash or a web session deletes nothing; the line stops printing 15 min after the last beat, and live.sh sweep removes the caller's own web branches
   ```
 - **The footprint.** `/codeo:plan` records what the change will touch — `dossier.md` → *The
   footprint* has the block — and compares it with every other workflow's before its review gate.
@@ -380,9 +395,11 @@ it.
   is is refused. Each waiter in turn has right of way for `CODEO_LEASE_GRACE_SECONDS` (default one
   hour), starting at the latest of its wait, the moment the lease freed and the end of the turn of
   the waiter ahead (the clock never runs while the lease is held) — and a take that finds an
-  expired wait drops it. A holder's own re-take is exempt, and the rule covers every lock. The step
+  expired wait drops it. A holder's own re-take is exempt, and the rule covers every lock. The queue's order is the order origin accepted the waits (the position of the commit that added each wait file, never the `since:` each writer stamped), and the right of way is measured as a duration from the writer's clock, clamped to never start before the lease freed or the wait ahead ended and never later than now, so a clock that runs ahead gains nothing. A renewed wait keeps its position; a wait removed and recorded again goes behind everyone queued meanwhile. The step
   stops at that task, never in a loop; everything before it is done and pushed. A background watch
   on `lease list` may resume it, costing nothing while it waits.
+  A lease has an owner: it records the login that took it (`by:`) and the checkout (`checkout:`, the machine label of the lock's host, and the host's own name when no lock is present). Only that login in that checkout re-takes it, releases it or passes `lease check`; a lease taken before leases recorded a checkout is compared on the login, or on `git config user.email` where it names the committer's email. A take of the issue's own lease from another checkout or login is refused before any hook, naming the holder and the steal line, and `release-all` leaves such a lease, releases the rest and exits 1. Because the checkout label falls back to the host's name when no lock is present, a lease taken under a lock but released with no lock is refused: release it from the checkout that took it, or steal it as the issue's owner.
+  `intake.sh lease steal <resource> <N> "<reason>"` takes a lease from a holder that has gone quiet and leaves an audit record. It is refused while the resource is free, when the caller already holds it, when another waiter has right of way, when the holder's live signal is fresh or the signals or the lease's branch cannot be read (it never decides blind), and, unless the caller is the lease issue's own owner, until the holder's last sign of life (the newer of the lease's `since:` and the tip of its branch on origin) is older than `CODEO_LEASE_STALE_SECONDS` (default 86400). The owner, running it for the same issue from another checkout, passes `lock.sh verify --no-live` and needs no wait. One commit rewrites the lease to the caller with a `stolen-from:` line, drops the caller's own wait and adds `leases/stolen/<resource>-<N>-<UTC time>.md`, which nothing removes; of two simultaneous steals one wins and the other is refused. The environment resource then runs its hooks as a take does, and a failing hook releases the lease again, runs `revoke` and keeps the record. A step runs a steal only on the engineer's words, never on its own.
 - **The environment lease.** When the config has an `environment`, its `resource` — an entry of
   `resources[]` — is the one lock with side effects. Everything before it runs in parallel: each
   checkout builds and runs the suites on its own. The shared environment is where the branch runs
@@ -394,14 +411,19 @@ it.
   - `intake.sh lease take <environment.resource> <N> "<purpose>"` takes it. It refuses a branch that
     does not contain `origin/<baseBranch>`, because the environment is about to run the branch, and
     one missing already-merged work would roll it back.
-  - It then runs `environment.hooks` in order — `start`, `preflight`, `activate` — each before the
-    lease is published; a non-zero exit from any of them refuses the take and publishes nothing.
+  - It then publishes the lease, the push being the compare-and-swap, and only then runs `environment.hooks` in
+    order — `start`, `preflight`, `activate`; a take that loses the push runs no hook and no `revoke`.
+    A non-zero exit from any hook refuses the take, `--override` or not: on a first take the lease is
+    removed again in a second commit, `revoke` runs and the take exits 1, and an interruption while the hooks run does the same.
     Each hook is a shell command run from the project root with `CODEO_ISSUE`, `CODEO_RESOURCE` and
-    `CODEO_OVERRIDE` exported; an absent hook is skipped. `revoke` runs whenever a take that began
-    running them does not end holding the lease — a hook refused, another issue won the race, the
-    push failed, the take was interrupted — and on a release, so it must be safe to run when
-    activation never finished or was already given back. A holder's own re-take runs the hooks
-    again and keeps the lease, and its activation, whatever they answer.
+    `CODEO_OVERRIDE` exported; an absent hook is skipped, and the hooks see the lease already on origin's intake
+    branch. `revoke` runs whenever a take that published the lease does not end holding it — a hook
+    refused, the take was interrupted — and on a release, so it must be safe to run when activation
+    never finished or was already given back. When origin refuses the removal of that lease, the line
+    says to run `intake.sh lease release` and `revoke` still runs. A holder's own re-take runs the hooks
+    again and keeps the lease, and its activation, whatever they answer. A failed take is not a lease
+    change for `hooks.onLeaseChange`: the lease is published and removed again, the net state on origin is
+    unchanged, and the hook is not run.
   - `--override "<reason>"` applies to the environment resource only. The reason is exported to the
     hooks as `CODEO_OVERRIDE` — whether it excuses anything is the hooks' decision — and recorded
     on the lease as its `override:` line; the step repeats it in its `## Log` line. It bypasses no

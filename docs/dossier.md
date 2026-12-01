@@ -20,7 +20,8 @@ a hosted session write the same dossier files at the same paths.
     13/
       issue.md        # filed, waiting for /codeo:init
     triage/           # /codeo:triage's ledger.md and one file per run
-    leases/           # one <resource>.md per held lock; waiting/<resource>-<N>.md per issue queued
+    leases/           # one <resource>.md per held lock; waiting/<resource>-<N>.md per issue queued;
+                      # stolen/ keeps one record per steal
   12/
     issue.md          # only when /codeo:issue ran
     init.md
@@ -147,16 +148,21 @@ preflight.
   decision, a firm row replaces a weak one, and within a tier the later date wins and a tie keeps
   the local row. A local branch carrying unpushed commits for some *other* directory is the one
   thing the script will not paper over; it stops and names the path.
-- **`intake.sh lease take|wait|release|release-all|check|list`** is how a step claims a lock on an
+- **`intake.sh lease take|wait|steal|release|release-all|check|list`** is how a step claims a lock on an
   exclusive resource — one the config's `resources[]` lists, or the `environment.resource` —
   `handoff.md` → *Parallel workflows*. The lease is `leases/<resource>.md` (`:` spelled `_`, so a
   parameterised resource `migrations:Orders` is `leases/migrations_Orders.md`), naming the issue,
-  branch, engineer, time and purpose (an `environment.resource` lease taken with `--override` also
-  carries an `override:` line with the reason); each issue waiting for it has its own
+  branch, engineer (`by:`, the login), checkout (`checkout:`, the label of the checkout that took it),
+  time and purpose (an `environment.resource` lease taken with `--override` also carries an
+  `override:` line with the reason, and a stolen lease a `stolen-from:` line naming the issue, login
+  and checkout it came from); each issue waiting for it has its own
   `leases/waiting/<resource>-<N>.md`, so waiters never write the same file. Both are read from the
-  branch, never from a local copy, and the push is the compare-and-swap.
+  branch, never from a local copy, and the push is the compare-and-swap. A steal also writes a record,
+  `leases/stolen/<resource>-<N>-<UTC time>.md`, saying who took the lease from whom, the holder's last
+  sign of life and the reason.
 - **Nothing is removed from the intake branch** except a `new-<slug>.<login>/` directory at its rename,
-  the lease at its release, and a wait when its issue takes the lease or closes.
+  the lease at its release, and a wait when its issue takes the lease or closes. A `leases/stolen/` record
+  is never removed: a release leaves it, and so does `release-all`.
   After `/codeo:init` adopts a dossier, the copy on the feature branch is the live one and the
   intake copy is the record of it at filing.
 

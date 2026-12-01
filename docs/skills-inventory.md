@@ -231,7 +231,10 @@ in prose exist (only the script's existence is checked).
 4. `close`: the put-back section mixes tool-specific steps with "stop before irreversible" and
    "orphans are not removed".
 5. `implement` and `qc`: the lease refusal kinds. A schema or base-sync refusal is not a wait; a
-   holder refusal is a recorded wait. Hooks and queue refusals must stay distinct.
+   holder refusal is a recorded wait. Hook, queue and another-checkout refusals must stay distinct:
+   a hook refusal is no wait (a first take's lease is published then removed again; a holder's
+   re-take keeps it), and a lease held by another checkout is reported with its steal line and
+   stolen only on the engineer's words.
 6. `plan`: proof of done, environment-task ordering, and why the lease is held until QC.
 7. Documentation rules across `plan`, `implement` and `qc`: module rules and tool details share
    sentences.
