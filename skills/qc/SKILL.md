@@ -368,8 +368,7 @@ is the container the message names.
    nothing this skill does changes what the lease guards:
    - **A hook**: report the hook and what it printed, and record no wait; the criteria are *not yet
      checkable*. This re-take is by the holder, so the line is
-     `intake: #<N> still holds <resource> — the lease is unchanged`: it is still held, and nothing is released or stolen. (Only on a first take, which this skill never makes, does
-     `intake: <resource> refused — the <name> hook exited <rc>` appear; there, record no wait too, and
+     `intake: #<N> still holds <resource> — the lease is unchanged`: it is still held, and nothing is released or stolen. (A hook that fails on this re-take prints two lines, `intake: <resource> refused — the <name> hook exited <rc>` and then that `still holds` line. Only on a first take, which this skill never makes, does the first line stand alone; there, record no wait too, and
      on a first take the lease was published, then removed again, and `revoke` ran.) A failing hook is the project's to fix.
    - **A stale base** — `this branch does not contain origin/<base>`: the base branch moved during
      this round, so the build, the suites and the review judged a tree that a merge would replace.
