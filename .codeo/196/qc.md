@@ -30,7 +30,7 @@ This file is also outside the plan's footprint. Step 6 will record that separate
 - **C. Re-scope.** Take the change to `tests/live-signal.test.sh` out of this branch. That would break its cases, because the signal ref path has changed.
 
 **Answer:**
-
+A, proceed and coordinate (the engineer: "Go with your pick", 2026-12-01).
 
 ## Notes
 
