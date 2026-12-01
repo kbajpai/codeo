@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# codeo-template: 1
 # Prints a record of the host machine's facts (name, user, OS, CPUs, memory, LAN address, Wi-Fi)
 # for the launchers to store in the host's home directory. Bash 3.2 and macOS portable; reads
 # local commands and files only, never a network service, and never evals or sources anything.

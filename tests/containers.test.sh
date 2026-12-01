@@ -521,7 +521,53 @@ containers_render_needs_no_perl() {
     grep -q 'acme-gh' "$d/.devcontainer/devcontainer.json" || fail "not rendered"
 }
 
-for c in codeos_dockerfile_equals_the_template_outside_the_toolchain_section codeos_toolchain_installs_python3_and_the_template_names_no_python codeos_devcontainer_json_equals_the_template_but_the_extensions overlays_are_written_with_the_projects_names codeos_own_overlays_equal_the_render a_seed_overlay_is_never_overwritten doctor_passes_overlays_in_the_rendered_project \
+stamp_bumps_only_what_changed() {
+    local r="$work/stamproot" t="templates/containers/.devcontainer/codeo-track.sh" f rev rc
+    mkdir -p "$r/.devcontainer"
+    cp -R "$plugin_root/lib" "$plugin_root/scripts" "$plugin_root/templates" "$plugin_root/.claude-plugin" "$r/"
+    cp -R "$plugin_root/.devcontainer/scripts" "$r/.devcontainer/"
+    rm -f "$r/templates/containers.manifest"
+    # Start from unstamped sources, whatever the real ones carry.
+    for f in $(cd "$r" && grep -rlE '^(# |\.\\" )codeo-template: ' templates/containers .devcontainer/scripts || true); do
+        sed -i -E '1,3{/^(# |\.\\" )codeo-template: [0-9]+$/d}' "$r/$f"
+    done
+    mrev() { awk -v p="$1" '$3 == p { print $1 }' "$r/templates/containers.manifest"; }
+    (cd "$work" && bash "$r/scripts/containers.sh" --stamp >"$work/out" 2>&1) || { cat "$work/out" >&2; fail "first --stamp failed"; }
+    [[ $(wc -l <"$r/templates/containers.manifest") == 14 ]] || fail "the manifest does not list 14 files"
+    [[ $(sed -n 2p "$r/$t") == "# codeo-template: 1" ]] || fail "the stamp is not on line 2"
+    [[ $(head -n 1 "$r/templates/containers/.devcontainer/codeo.1") == '.\" codeo-template: 1' ]] || fail "the man page stamp is not on line 1"
+    while read -r rev _ f; do [[ $rev == 1 ]] || fail "$f starts at revision $rev"; done <"$r/templates/containers.manifest"
+    echo "# changed" >>"$r/$t"
+    (cd "$work" && bash "$r/scripts/containers.sh" --stamp >"$work/out" 2>&1) || fail "second --stamp failed"
+    grep -qx 'containers: stamped .devcontainer/codeo-track.sh 2' "$work/out" || fail "no stamped line: $(cat "$work/out")"
+    [[ $(sed -n 2p "$r/$t") == "# codeo-template: 2" ]] || fail "the changed file is not at 2"
+    while read -r rev _ f; do
+        if [[ $f == .devcontainer/codeo-track.sh ]]; then [[ $rev == 2 ]] || fail "manifest rev of $f is $rev"; else [[ $rev == 1 ]] || fail "$f moved to $rev"; fi
+    done <"$r/templates/containers.manifest"
+    cp -R "$r/templates" "$work/before"
+    (cd "$work" && bash "$r/scripts/containers.sh" --stamp >"$work/out" 2>&1) || fail "third --stamp failed"
+    grep -qx 'containers: stamp ok' "$work/out" || fail "third run was not a no-op: $(cat "$work/out")"
+    diff -r "$work/before" "$r/templates" >/dev/null || fail "the third run changed files"
+    rm -rf "$work/before"
+    # A stamp bumped by hand along with an edit is kept.
+    sed -i '2s/.*/# codeo-template: 5/' "$r/$t"
+    echo "# again" >>"$r/$t"
+    (cd "$work" && bash "$r/scripts/containers.sh" --stamp >/dev/null 2>&1) || fail "fourth --stamp failed"
+    [[ $(sed -n 2p "$r/$t") == "# codeo-template: 5" && $(mrev .devcontainer/codeo-track.sh) == 5 ]] || fail "a hand-set stamp was not kept"
+    # A deleted source leaves the manifest.
+    rm "$r/templates/containers/.sbx/codeo-sandbox.sh"
+    (cd "$work" && bash "$r/scripts/containers.sh" --stamp >/dev/null 2>&1) || fail "fifth --stamp failed"
+    ! grep -q 'codeo-sandbox.sh' "$r/templates/containers.manifest" || fail "the manifest still names a deleted file"
+    # --stamp stands alone.
+    for f in --check --force --allow-downgrade; do
+        rc=0
+        (cd "$work" && bash "$r/scripts/containers.sh" --stamp "$f" >/dev/null 2>&1) || rc=$?
+        [[ $rc == 2 ]] || fail "--stamp $f exited $rc, want 2"
+    done
+    rm -rf "$r"
+}
+
+for c in stamp_bumps_only_what_changed codeos_dockerfile_equals_the_template_outside_the_toolchain_section codeos_toolchain_installs_python3_and_the_template_names_no_python codeos_devcontainer_json_equals_the_template_but_the_extensions overlays_are_written_with_the_projects_names codeos_own_overlays_equal_the_render a_seed_overlay_is_never_overwritten doctor_passes_overlays_in_the_rendered_project \
     setup_writes_codename_and_containers_in_one_go doctor_reports_a_drifted_container_script codeos_own_files_match_their_templates another_project_gets_its_own_names \
     no_shipped_file_names_codeo_where_the_project_belongs the_toolchain_section_is_the_one_place_to_extend \
     a_second_run_skips_and_never_overwrites_seeds check_reports_a_drifted_script \

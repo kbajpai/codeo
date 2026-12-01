@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# codeo-template: 1
 # What role this checkout plays, and whether a codeo skill may run in it. The role comes from the
 # clone folder (the container's Docker name, see folder-check.sh), the workflow lock and the branch,
 # with the codename and the lock's issue number taken from container-name.sh. No container-engine

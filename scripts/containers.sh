@@ -3,7 +3,7 @@
 # (templates/containers/), filling in the project's own names from .codeo/config.json. Run from
 # inside the project.
 #
-#   containers.sh [--check] [--force]
+#   containers.sh [--check] [--force] | --stamp   (--stamp is for the plugin's own maintainers: it numbers the templates' revisions)
 #
 # Names come from config: the codename (`codename`, required) prefixes every container,
 # sandbox, image and volume (<codename>-home, <codename>-<N>, <codename>-dev, <codename>-gh), and
@@ -21,23 +21,34 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/codename.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/container-stamp.sh"
 
 usage() {
-    echo "usage: containers.sh [--check] [--force]" >&2
+    echo "usage: containers.sh [--check] [--force] | --stamp" >&2
     exit 2
 }
 
 check=0
 force=0
+stamp=0
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --check) check=1 ;;
         --force) force=1 ;;
+        --stamp) stamp=1 ;;
         *) usage ;;
     esac
     shift
 done
 ((check == 0 || force == 0)) || usage
+((stamp == 0 || (check == 0 && force == 0))) || usage
+
+# --stamp edits the plugin's own templates (it needs no project): it numbers each managed file's revision and writes
+# templates/containers.manifest.
+if ((stamp)); then
+    codeo_template_stamp_all "$CODEO_PLUGIN_ROOT"
+    exit 0
+fi
 
 [[ -n "$CODEO_PROJECT_ROOT" ]] || codeo_die "not inside a git repository"
 cfg=$(_codeo_config_file) || exit 1
@@ -56,14 +67,6 @@ msg=$(codeo_base_value_error "$base") || codeo_die "$msg"
 tpl_root="$CODEO_PLUGIN_ROOT/templates/containers"
 [[ -d $tpl_root ]] || codeo_die "no templates at $tpl_root"
 
-seeds=(.devcontainer/Dockerfile .devcontainer/devcontainer.json .sbx/claude-image)
-is_seed() {
-    local s
-    [[ $1 == .codeo/overlays/* ]] && return 0
-    for s in "${seeds[@]}"; do [[ $1 == "$s" ]] && return 0; done
-    return 1
-}
-
 # render <template> <destination>: the template with the project's names filled in.
 render() {
     sed -e "s|@CODENAME@|$codename|g" -e "s|@REPO_SLUG@|$owner/$repo|g" -e "s|@BASE_BRANCH@|$base|g" "$1" >"$2"
@@ -79,7 +82,7 @@ while IFS= read -r -d '' src; do
     esac
     dest="$CODEO_PROJECT_ROOT/$rel"
     if ((check)); then
-        is_seed "$rel" && continue
+        codeo_template_is_seed "$rel" && continue
         render "$src" "$tmp"
         if [[ -f $dest ]] && cmp -s "$tmp" "$dest"; then
             echo "containers: ok $rel"
@@ -89,7 +92,7 @@ while IFS= read -r -d '' src; do
         fi
         continue
     fi
-    if [[ -e $dest ]] && { ((force == 0)) || is_seed "$rel"; }; then
+    if [[ -e $dest ]] && { ((force == 0)) || codeo_template_is_seed "$rel"; }; then
         echo "containers: skip $rel"
         continue
     fi
@@ -99,5 +102,5 @@ while IFS= read -r -d '' src; do
     cat "$tmp" >"$dest"
     chmod --reference="$src" "$dest" 2>/dev/null || { [[ -x $src ]] && chmod +x "$dest"; } || true
     echo "containers: wrote $rel"
-done < <({ find "$tpl_root" -type f -print0; find "$CODEO_PLUGIN_ROOT/.devcontainer/scripts" -type f -print0; } | sort -z)
+done < <(codeo_template_sources "$CODEO_PLUGIN_ROOT")
 exit "$differs"
