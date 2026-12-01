@@ -327,14 +327,14 @@ it.
   live until its next one. Set `CODEO_MACHINE` in one of two containers with the same volume name and the same login working one
   issue: they share a ref, so one signal replaces the other. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" others` prints one `user<TAB>machine<TAB>host<TAB>age` row for each live signal on the lock's issue that is not this login on this machine (the same login on another machine is listed); it is what `lock.sh verify` asks, and it exits 1 with one `live:` line when the signals cannot be fetched. A `beat` up to the expiry ahead of
   the reader's clock counts as age 0, and one further ahead is not listed. The `SessionEnd` hook
-  gets 20 seconds, the two bounds of a `clear` at the default `CODEO_LIVE_PUSH_TIMEOUT` of 8; set it to 10 or more and the hook can end `clear` during the REST delete, so the signal then only expires. The signal adds nothing to the feature branch or its PR, and it is information only:
-  no script refuses or waits because a workflow is live. On a public repository it names a user, a
+  gets 20 seconds, the two bounds of a `clear` at the default `CODEO_LIVE_PUSH_TIMEOUT` of 8; set it to 10 or more and the hook can end `clear` during the REST delete, so the signal then only expires. The signal adds nothing to the feature branch or its PR, and it never decides ownership:
+  `lock.sh verify` exits 3 when another session is live on the issue (until `--confirm-live` or `--no-live`), and `intake.sh lease steal` refuses a holder whose live signal is fresh, but no script reads the signal to say who owns a workflow or a lease. On a public repository it names a user, a
   machine label and the host kind (container, web or local), and never an email address. The user
   is the lenient `github.sh user login` — the login `GET /user` returns, else `CODEO_GITHUB_LOGIN`
   only in a hosted web session (it is ignored anywhere else) — else for a web session the issue's
   first assignee (who may not be the person at the keyboard), else for any other session
   `git config user.name`, else `unknown`; a web session never uses `git config user.name`. The
-  signal is information only and never an ownership check: `lock.sh verify` compares `CODEO_GITHUB_LOGIN` with the
+  signal is never an ownership check: `lock.sh verify` compares `CODEO_GITHUB_LOGIN` with the
   owner and the assignees like any login and can only refuse with it. The machine is `CODEO_MACHINE`, else the
   container's volume, else its sandbox, else for a web session `web-` plus the first 8 characters
   of the session id without its `cse_` prefix (the lock's `session`, else
