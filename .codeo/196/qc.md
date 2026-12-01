@@ -244,6 +244,56 @@ Environment: none configured; nothing to release or check.
 
 **Routing: back to `/codeo:implement`** — fix F30 only: while a lease is held, no waiter's right of way has begun, so a steal by anyone but the head of the queue is refused, with a test that races a queued wait against a steal after the grace has elapsed. F31-F33 may ride the same round, and none sends the change back on its own.
 
+### Round 5 — 2026-12-01
+
+Graded base: a16c08f40cf2389f3f2c00d71484c7fefe290571
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`, exit 0, so no `Behind:` line. `overlap.sh 196` printed nothing.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true`. No `deploy=` line; no shared environment is configured.
+
+**Build.** Suite `shell`, build command `true`: exit 0.
+
+**Tests.** Suite `shell`, `bash tests/run.sh`, run whole at head `33e7067`: `all cases passed`, exit 0.
+
+**Criteria.** All nine rows of round 4's table are unchanged by the round 5 diff (`scripts/intake.sh` +3 lines, one test case, two summaries of close's sweep) and were re-read against the tests that settle them, which pass in the full run above.
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| Releasing another login's lease is refused | release and release-all refusals in `tests/intake-lease.test.sh` | met |
+| A second checkout of the same issue is told who holds it and does not re-run the hooks | take refusal naming holder and checkout before any hook (see F31) | met |
+| A stale holder can be stolen with a recorded entry; a live holder cannot | `lease steal` cases and `leases/stolen/`; see F34 for the owner's steal while someone waits | met |
+| Two simultaneous takers: one wins, the other runs no hooks | `same_identity_racer`, the different-issue race, `steal_owner_racer` | met |
+| Tests cover each case (leases) | the cases above | met |
+| Two logins on one issue publish two signals; neither overwrites the other | `tests/live.test.sh` | met |
+| `clear` and `sweep` leave the other login's signal | `tests/live.test.sh` | met |
+| A second session sees the first and must confirm | `tests/lock-verify.test.sh` | met |
+| Tests cover each case (signals) | the cases above | met |
+
+**Footprint.** `overlap.sh --outside 196` prints the same nine paths as round 4, non-blocking while `plan.md` has no `### Round 2` (as F7).
+
+**Round 4's finding** — F30 (blocking in round 4) — fixed by `9d4fde9`: `queue_rows` treats a held lease as freeing now, and `steal_respects_queue_after_grace` shows a non-waiter's steal refused after the grace. F32 fixed by `7ae6d41`. Re-run here: a steal by #9 behind #5's wait is refused.
+
+**Independent review** (`opus`, description `QC review: issue #196 round 5`, given the criteria and the diff only). Its verdict: not ready to merge. It ran the intake-lease, live, live-signal, lock-verify and close-skill suites: all pass. It wrote `qc5-queue.sh` and `qc5-dropwait.sh` in the scratchpad; this pass re-ran `qc5-queue.sh` and got the same output for Q1, Q2 and Q3.
+
+**Documentation check.** `docs/handoff.md:402` says the issue's own owner steals "from another checkout" and needs no wait; the code refuses it while another issue waits (F34). Otherwise the queue pages read true after the fix.
+
+**Findings**
+
+- **F34 — blocking — `/codeo:implement`'s.** The owner of a held lease cannot take it over from another checkout while any other issue waits. In `lease steal` the queue check (`scripts/intake.sh:1129-1132`) runs before the owner check (`:1143-1146`), and since `9d4fde9` a wait is live for as long as the lease is held, so the refusal lasts as long as anyone waits and not just for the grace. `lease take`'s own refusal tells the owner to run `lease steal` (`:1005`), and that steal is refused. Reproduced (`qc5-queue.sh`, Q1): #7's owner steals from a second checkout with `LOCK_VERIFY_RC=0`, three seconds after #5 waits, grace 1 s: exit 1, "#5's turn … a steal does not jump the queue". `docs/handoff.md:402` and its flowchart say the owner is exempt from the stale wait and the queue check comes first; they disagree with each other and with the owner's case. Cause (Phase 1): round 5 made every wait binding while held, and the queue guard does not distinguish the issue taking over its own lease (which jumps nobody: it already held the place) from another issue's steal. Required: the owner's takeover of its own lease is not refused by the queue (the same issue stays at the front), a non-owner's steal still is, and the page and flowchart say so; a test for each, the owner's included.
+- **F35 — non-blocking — `/codeo:implement`'s.** While a lease is held no wait ever lapses, so a stale holder with an abandoned wait ahead can be stolen only by that waiter, and the refusal's "keeps right of way until <time>" is always now plus the grace (Q2: both dated 2000-01-01, still "until 2026-12-01T19:19:57Z"), so a watch built on it never resolves. The way out is `release-all` for the abandoned wait. Not blocking: `/codeo:close` runs `release-all` for the issue it closes, and a waiter that abandons without closing is a rarer case; the refusal text could say "while it is held" instead of a time.
+- **F36 — non-blocking — `/codeo:implement`'s (pre-existing, carried).** `release-all <M>` removes `waiting/*-<M>.md` without checking the login or checkout (`scripts/intake.sh:1263-1280`), so another login can drop a wait and then steal past it with a recorded steal but no record of the dropped wait (Q4, `qc5-dropwait.sh`). Leases are owner-checked; waits are not.
+- **F37 — non-blocking — `/codeo:implement`'s (pre-existing, carried).** A lapsed waiter renewing its wait (`:1190-1195`) keeps its place and gets a new start of now, which pushes back every waiter behind it, including one whose turn has begun (Q3). `docs/handoff.md:398` states the rule, not the effect.
+- **F38 — non-blocking — `/codeo:implement`'s.** A release commit stamped in the future starts the first waiter's right of way later than now (`:830`: the freed time is applied after the clamp to now), against `docs/handoff.md:398` ("never later than now"). A releaser whose clock runs ahead gives the grace plus the skew.
+- Carried, unchanged and non-blocking: F22, F25, F27, F28, F31, F33, F6, F7, F11, F12 as recorded.
+
+No issue was filed from this pass; the non-blocking findings are recorded here for `/codeo:triage`.
+
+Environment: none configured; nothing to release or check.
+
+**Routing: back to `/codeo:implement`** — fix F34 only: the owner's takeover of its own lease is exempt from the queue check, a non-owner's steal still is not, with a test for each and `docs/handoff.md:402` and its flowchart saying so. F35-F38 may ride the same round; none sends the change back on its own.
+
+
 ## Log
 
 - 2026-12-01 — round 1 stopped at step 2: Q1 raised (overlap with #256 on `tests/live-signal.test.sh`) · cost: codeo 1.0.14 · 0m · opus-5-5 90k in + 574k cached / 2k out
@@ -251,3 +301,4 @@ Environment: none configured; nothing to release or check.
 - 2026-12-01 — round 2: build, suite, criteria and review run; back to `/codeo:implement` on F13-F16 · cost: codeo 1.0.14 · 6m · opus-5-5 359k in + 5M cached / 33k out · sonnet-5-5 27k in + 1.2M cached / 6k out
 - 2026-12-01 — round 3: build, suite, criteria and review run; back to `/codeo:implement` on F24 · cost: codeo 1.0.14 · 8m · opus-5-5 257k in + 4.3M cached / 31k out · sonnet-5-5 109k in + 554k cached / 2k out
 - 2026-12-01 — round 4: build, suite, criteria and review run; back to `/codeo:implement` on F30 · cost: codeo 1.0.14 · 8m · opus-5-5 326k in + 4M cached / 26k out · sonnet-5-5 174k in + 609k cached / 2k out
+- 2026-12-01 — round 5: build, suite, criteria and review run; back to `/codeo:implement` on F34 · cost: codeo 1.0.14 · 6m · opus-5-5 204k in + 1.9M cached / 13k out · sonnet-5-5 26k in + 527k cached / 2k out
