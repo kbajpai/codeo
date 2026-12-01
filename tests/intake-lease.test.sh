@@ -892,15 +892,15 @@ assert_eq "the head takes it" 0 "$status"
 
 o=$(origin_with)
 c=$(clone_of "$o")
-case_desc="a wait recorded with the same instant is ordered by issue number"
+case_desc="a wait recorded with the same instant keeps the order origin accepted"
 run_full "$c" lease wait dev 9
 run_full "$c" lease wait dev 5
 same=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 wait_since "$o" dev 9 "$same"
 wait_since "$o" dev 5 "$same"
-run_full "$c" lease take dev 9 deploy
+run_full "$c" lease take dev 5 deploy
 assert_eq "exit" 1 "$status"
-assert_contains "names the lower number" "#5's turn" "$err"
+assert_contains "names the first accepted" "#9's turn" "$err"
 
 o=$(origin_with)
 c=$(clone_of "$o")
@@ -1360,6 +1360,49 @@ run_full "$c" lease wait dev 9
 CHECKOUT=box-b run_full "$c" lease list --tsv
 assert_matches "held" "^held${tab}dev${tab}7${tab}tester${tab}${since}${tab}box-a\$" "$(printf '%s\n' "$out" | sed -n 1p)"
 assert_matches "waiting" "^waiting${tab}dev${tab}9${tab}tester${tab}${since}${tab}box-a\$" "$(printf '%s\n' "$out" | sed -n 2p)"
+
+# --- the queue is ordered by what origin accepted, not by what the writers stamped ----------------
+
+o=$(origin_with)
+c=$(clone_of "$o")
+case_desc="queue_order_ignores_since"
+run_full "$c" lease take dev 7 deploy
+run_full "$c" lease wait dev 8
+run_full "$c" lease wait dev 9
+wait_since "$o" dev 8 "2099-01-01T00:00:00Z"
+wait_since "$o" dev 9 "2000-01-01T00:00:00Z"
+run_full "$c" lease release dev 7
+run_full "$c" lease take dev 9 deploy
+assert_eq "the later-accepted wait is refused" 1 "$status"
+assert_contains "names #8" "#8's turn" "$err"
+run_full "$c" lease take dev 8 deploy
+assert_eq "the first accepted takes it" 0 "$status"
+
+o=$(origin_with)
+c=$(clone_of "$o")
+case_desc="future_since_cannot_extend_right_of_way"
+run_full "$c" lease take dev 7 deploy
+run_full "$c" lease wait dev 8
+wait_since "$o" dev 8 "$(date -u -d '1 year' +%Y-%m-%dT%H:%M:%SZ)"
+run_full "$c" lease release dev 7
+run_full "$c" lease take dev 5 deploy
+assert_eq "still protected inside the grace" 1 "$status"
+clock_ahead $((3600 + 60))
+run_full "$c" lease take dev 5 deploy
+clock_reset
+assert_eq "a year-ahead stamp ends with the grace" 0 "$status"
+
+o=$(origin_with)
+c=$(clone_of "$o")
+case_desc="past_since_cannot_jump_the_queue"
+run_full "$c" lease take dev 7 deploy
+run_full "$c" lease wait dev 9
+run_full "$c" lease wait dev 8
+wait_since "$o" dev 8 "2000-01-01T00:00:00Z"
+run_full "$c" lease release dev 7
+run_full "$c" lease take dev 8 deploy
+assert_eq "exit" 1 "$status"
+assert_contains "names #9" "#9's turn" "$err"
 
 if ((failures)); then
     echo "$failures case(s) failed"

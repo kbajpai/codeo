@@ -93,6 +93,11 @@
 #   CODEO_LEASE_GRACE_SECONDS (default 3600) — a take by any other issue is refused naming the
 #   first live one. A second wait by an issue already queued says it is already waiting; once its
 #   right of way has lapsed and the lease is free, it is renewed instead.
+#   The queue's order is the order origin accepted the waits: the position of the commit that added
+#   each wait file on the intake branch, not the since: each writer stamped (since is shown, never
+#   sorts). The remaining limit is the clock: a commit time or since is the writer's own clock, so
+#   a right of way is measured as a duration from it, clamped never later than now, never earlier
+#   than the lease's freeing or the wait ahead's end — never trusted as an instant.
 #
 # lease release and release-all:
 #   A release is refused from an issue that does not hold the lease; releasing environment.resource
@@ -606,17 +611,21 @@ lease_freed_at() {
     git log -1 --diff-filter=D --format=%ct "$there" -- "$base/leases/$(lease_file "$1").md" 2>/dev/null || true
 }
 
-# Every wait for <resource> as "<right of way ends, epoch> <issue> <since>", in queue order
-# (since, issue number). A wait's right of way starts at its since, when the lease last freed, or
-# when the wait ahead of it ends, whichever is latest — time spent behind a holder, or behind the
-# waiter ahead, is not time spent waiting — and lasts the grace. Right of way is cumulative so that
-# every waiter is protected in turn, not only the first.
+# Every wait for <resource> as "<right of way ends, epoch> <issue> <since>", in queue order: the
+# position of the commit that added each wait file on origin's intake branch (git rev-list --count),
+# then issue number. since is shown and never sorts. A wait's right of way starts at its since
+# (clamped never later than the newest commit touching the wait, nor than now), when the lease
+# last freed, or when the wait ahead of it ends,
+# whichever is latest — time spent behind a holder, or behind the waiter ahead, is not time spent
+# waiting — and lasts the grace. Right of way is cumulative so that every waiter is protected in
+# turn, not only the first.
 queue_rows() {
-    local resource=$1 there prefix file stem n since freed grace=${CODEO_LEASE_GRACE_SECONDS:-3600} start prev_end=0
+    local resource=$1 there prefix file stem n since freed grace=${CODEO_LEASE_GRACE_SECONDS:-3600} start prev_end=0 now adder pos accepted
     there=$(origin_tip)
     [[ -n $there ]] || return 0
     prefix=$(lease_file "$resource")
     freed=$(lease_freed_at "$resource")
+    now=$(date -u +%s)
     local -a rows=()
     while IFS= read -r file; do
         # Compared as strings, not a regex: a configured name may hold a regex metacharacter.
@@ -627,17 +636,25 @@ queue_rows() {
         since=$(field "$there" "$file" since)
         # A malformed since is skipped, never handed to date.
         [[ $since =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || continue
-        rows+=("$since $n")
+        # The newest commit that added this file, and its place in origin's history.
+        adder=$(git log -1 --diff-filter=A --format=%H "$there" -- "$file" 2>/dev/null || true)
+        [[ -n $adder ]] || continue
+        pos=$(git rev-list --count "$adder")
+        accepted=$(git log -1 --format=%ct "$there" -- "$file")
+        rows+=("$pos $n $since $accepted")
     done < <(git ls-tree --name-only "$there" -- "$base/leases/waiting/")
     ((${#rows[@]})) || return 0
     # GNU date (-d) only.
-    while read -r since n; do
+    while read -r _ n since accepted; do
         start=$(date -u -d "$since" +%s)
+        # A since later than the commit that last wrote the wait, or than now, is a clock that runs ahead.
+        ((start <= accepted)) || start=$accepted
+        ((start <= now)) || start=$now
         ((${freed:-0} <= start)) || start=$freed
         ((prev_end <= start)) || start=$prev_end
         prev_end=$((start + grace))
         echo "$prev_end $n $since"
-    done < <(printf '%s\n' "${rows[@]}" | sort -k1,1 -k2,2n)
+    done < <(printf '%s\n' "${rows[@]}" | sort -k1,1n -k2,2n)
 }
 
 # The first live wait ahead of <issue> in the cumulative order, for <resource> by an issue other than <issue>:
