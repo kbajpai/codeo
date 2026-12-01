@@ -35,6 +35,11 @@
 #       with a non-numeric beat, is skipped; a beat up to the TTL in the future counts as age 0, one
 #       further ahead is skipped.
 #
+#   live.sh others
+#       For the lock's issue, fetches and prints one `user<TAB>machine<TAB>host<TAB>age` row per live signal
+#       that is not this login on this machine (the same login on another machine is listed). Exit 0, also
+#       with no rows or no lock; exit 1 and one `live:` stderr line when the signals cannot be fetched.
+#
 # The signal's commit message:
 #       codeo live signal   (a web host: `codeo live signal [skip ci]`, so push-triggered CI skips the beat; subject line only)
 #
@@ -267,11 +272,25 @@ list() {
         fi
 }
 
+# The live signals of the lock's issue that are not this login on this machine, as
+# user<TAB>machine<TAB>host<TAB>age rows; nothing without a lock; fails when the signals cannot be fetched.
+others() {
+    local i u m h a
+    read_lock || return 0
+    fetch || return 1
+    while IFS=$'\t' read -r i u m h a; do
+        [[ $i == "$issue" ]] || continue
+        [[ $u != "$user" || $m != "$machine" ]] || continue
+        printf '%s\t%s\t%s\t%s\n' "$u" "$m" "$h" "$a"
+    done < <(list --tsv)
+}
+
 case ${1:-} in
     beat) shift; beat "$@" || true; exit 0 ;;
     clear) clear || true; exit 0 ;;
     sweep) sweep || true; exit 0 ;;
     fetch) fetch ;;
     list) shift; list "$@" ;;
-    *) echo "usage: live.sh beat [--force] | clear | sweep | fetch | list [--tsv]" >&2; exit 1 ;;
+    others) others ;;
+    *) echo "usage: live.sh beat [--force] | clear | sweep | fetch | list [--tsv] | others" >&2; exit 1 ;;
 esac

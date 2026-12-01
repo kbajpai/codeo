@@ -910,6 +910,48 @@ run sweep
 assert_eq "exit" 0 "$rc"
 assert_eq "both stay" "$(printf 'refs/heads/codeo-live/11/alice/web-a\nrefs/heads/codeo-live/11/web-old')" "$(heads)"
 
+# --- others ------------------------------------------------------------------------------------
+
+case_desc=others_excludes_self
+new_world; clone_with_lock 104 container codeo-104
+run beat --force
+now=$(date +%s)
+plant refs/codeo/live/104/bob/m-bob "$(signal 104 bob m-bob container $((now - 30)))"
+plant refs/codeo/live/105/carol/m-c "$(signal 105 carol m-c container $((now - 30)))"
+run others
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr" "" "$err"
+assert_eq "one row" 1 "$(grep -c . <<< "$out")"
+assert_contains "bob" "$(printf 'bob\tm-bob\tcontainer\t')" "$out"
+assert_not_contains "not self" alice "$out"
+assert_not_contains "not another issue" carol "$out"
+
+case_desc=others_includes_same_login_other_machine
+new_world; clone_with_lock 104 container codeo-104
+run beat --force
+now=$(date +%s)
+plant refs/codeo/live/104/alice/laptop "$(signal 104 alice laptop local $((now - 30)))"
+run others
+assert_eq "exit" 0 "$rc"
+assert_contains "row" "$(printf 'alice\tlaptop\tlocal\t')" "$out"
+assert_not_contains "not own machine" codeo-104 "$out"
+
+case_desc=others_empty_exit_0
+new_world; clone_with_lock 104 container codeo-104
+run beat --force
+run others
+assert_eq "exit" 0 "$rc"
+assert_eq "stdout" "" "$out"
+assert_eq "stderr" "" "$err"
+
+case_desc=others_fetch_failure_exit_1
+new_world; clone_with_lock 104 container codeo-104
+git -C "$clone" remote set-url origin "$scratch_root/no-such-origin"
+run others
+assert_eq "exit" 1 "$rc"
+assert_eq "stdout" "" "$out"
+assert_eq "one live line" 1 "$(grep -c '^live: ' <<< "$err")"
+
 if ((failures)); then
     echo "$failures assertion(s) failed"
     exit 1

@@ -82,6 +82,28 @@ if [[ -n $query ]]; then jq -rc "$query" <<< "$json"; else printf '%s\n' "$json"
 STUB
 chmod +x "$stub_bin/gh"
 
+
+# Real git runs with no config of the machine's.
+export GIT_CONFIG_GLOBAL="$scratch_root/gitconfig-global" GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch_root/xdg"
+mkdir -p "$XDG_CONFIG_HOME"
+: > "$GIT_CONFIG_GLOBAL"
+
+# The plugin as installed, with live.sh stubbed: `others` logs its call to $LIVE_STUB_LOG, prints the rows
+# of $LIVE_STUB_ROWS (printf %b: \t and \n are escapes) and exits $LIVE_STUB_RC (default 0).
+stub_plugin="$scratch_root/stub-plugin"
+mkdir -p "$stub_plugin/.claude-plugin"
+cp -R "$plugin_root/scripts" "$plugin_root/lib" "$stub_plugin/"
+cp "$plugin_root/.claude-plugin/plugin.json" "$stub_plugin/.claude-plugin/plugin.json"
+cat > "$stub_plugin/scripts/live.sh" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "${LIVE_STUB_LOG:?}"
+[[ -z ${LIVE_STUB_ROWS:-} ]] || printf '%b\n' "$LIVE_STUB_ROWS"
+exit "${LIVE_STUB_RC:-0}"
+STUB
+export LIVE_STUB_LOG="$scratch_root/live-stub.log"
+: > "$LIVE_STUB_LOG"
+script="$stub_plugin/scripts/lock.sh"
+
 failures=0
 case_desc=
 assert_eq() {
@@ -615,7 +637,7 @@ assert_eq "stderr empty" "" "$err"
 # never refuses its own lock. lock.sh resolves its plugin root from its own location: run a copy.
 dev_plugin="$scratch_root/dev-plugin"
 mkdir -p "$dev_plugin/.claude-plugin"
-cp -R "$plugin_root/scripts" "$plugin_root/lib" "$dev_plugin/"
+cp -R "$stub_plugin/scripts" "$stub_plugin/lib" "$dev_plugin/"
 jq '.version = "1.0.14-dev"' "$plugin_root/.claude-plugin/plugin.json" > "$dev_plugin/.claude-plugin/plugin.json"
 
 case_desc="skew: a development version skips the check and passes a good stamp"
@@ -624,6 +646,108 @@ script="$dev_plugin/scripts/lock.sh" run_verify
 assert_eq "exit" 0 "$rc"
 assert_eq "stderr empty" "" "$err"
 assert_contains "stdout" "verified #38 as alice" "$out"
+
+
+# --- another live session ---------------------------------------------------------------------------
+
+confirmed_file() { printf "%s/%s" "$repo" "$(git -C "$repo" rev-parse --git-path codeo-live-confirmed)"; }
+live_calls() { grep -c . "$LIVE_STUB_LOG" || true; }
+bob_row='bob\tm1\tcontainer\t120'
+
+case_desc="second_session_exit_3_names_it"
+setup alice; write_lock alice; : > "$LIVE_STUB_LOG"
+before=$(cat "$repo/.codeo/38/init.md")
+LIVE_STUB_ROWS=$bob_row run_verify
+assert_eq "exit" 3 "$rc"
+assert_eq "stdout" "" "$out"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "line" '#38 is live in another session — bob on m1 (container), 2m ago; ask the engineer, then run verify again with --confirm-live "<their words>"' "$err"
+assert_eq "dossier unchanged" "$before" "$(cat "$repo/.codeo/38/init.md")"
+assert_eq "asked live.sh others" "others" "$(cat "$LIVE_STUB_LOG")"
+
+case_desc="every second session is named, young ones in seconds"
+setup alice; write_lock alice
+LIVE_STUB_ROWS='bob\tm1\tcontainer\t120\ncarol\tm2\tweb\t30' run_verify
+assert_eq "exit" 3 "$rc"
+assert_eq "two lines" 2 "$(lines "$err")"
+assert_contains "carol" "carol on m2 (web), 30s ago" "$err"
+
+case_desc="confirm_live_passes_and_records_note"
+setup alice; write_lock alice
+LIVE_STUB_ROWS=$bob_row run_verify --confirm-live "bob is on the docs; I take the code"
+assert_eq "exit" 0 "$rc"
+assert_contains "stdout" "verified #38 as alice" "$out"
+init=$(cat "$repo/.codeo/38/init.md")
+assert_contains "note" 'confirmed: alice alongside bob on m1: "bob is on the docs; I take the code"' "$init"
+assert_eq "one line" 1 "$(grep -c 'confirmed:' "$repo/.codeo/38/init.md")"
+notes_at=$(grep -n '^## Notes' "$repo/.codeo/38/init.md" | cut -d: -f1)
+outcome_at=$(grep -n '^## Outcome' "$repo/.codeo/38/init.md" | cut -d: -f1)
+[[ -n $notes_at && $notes_at -lt $outcome_at ]] || { echo "FAIL: $case_desc — ## Notes not before ## Outcome"; failures=$((failures + 1)); }
+assert_eq "remembered" "$(printf '38\tbob\tm1')" "$(cat "$(confirmed_file)")"
+
+case_desc="confirmed_session_not_asked_again"
+LIVE_STUB_ROWS=$bob_row run_verify
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr" "" "$err"
+assert_eq "no second note" 1 "$(grep -c 'confirmed:' "$repo/.codeo/38/init.md")"
+
+case_desc="a_new_session_after_confirm_asks_again"
+LIVE_STUB_ROWS='bob\tm1\tcontainer\t120\ncarol\tm2\tlocal\t10' run_verify
+assert_eq "exit" 3 "$rc"
+assert_eq "one line" 1 "$(lines "$err")"
+assert_contains "carol" "carol on m2" "$err"
+assert_not_contains "not bob" "bob" "$err"
+
+case_desc="confirm_live_needs_words"
+setup alice; write_lock alice
+LIVE_STUB_ROWS=$bob_row run_verify --confirm-live ""
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "--confirm-live needs the engineer's words" "$err"
+LIVE_STUB_ROWS=$bob_row run_verify --confirm-live
+assert_eq "exit without value" 1 "$rc"
+
+case_desc="no_live_skips_the_check"
+setup alice; write_lock alice; : > "$LIVE_STUB_LOG"
+LIVE_STUB_ROWS=$bob_row run_verify --no-live
+assert_eq "exit" 0 "$rc"
+assert_contains "stdout" "verified #38 as alice" "$out"
+assert_eq "live.sh not called" 0 "$(live_calls)"
+
+case_desc="unreadable_signal_passes_with_note"
+setup alice; write_lock alice
+LIVE_STUB_RC=1 run_verify
+assert_eq "exit" 0 "$rc"
+assert_contains "note" "live signals unreadable" "$out"
+
+case_desc="ownership_refusal_comes_first"
+setup alice; write_lock alice; : > "$LIVE_STUB_LOG"
+GH_STUB_USER='{"login":"bob","type":"User"}' LIVE_STUB_ROWS='carol\tm9\tlocal\t5' run_verify
+assert_eq "exit" 1 "$rc"
+assert_contains "owner" "belongs to alice" "$err"
+assert_not_contains "no live line" "live in another session" "$err"
+assert_eq "live.sh not called" 0 "$(live_calls)"
+
+case_desc="a refused override still never asks about live sessions before the version check"
+setup alice; write_lock alice; write_log_stamp 99.0.0; : > "$LIVE_STUB_LOG"
+GH_STUB_USER='{"login":"bob","type":"User"}' LIVE_STUB_ROWS=$bob_row run_verify --override "x"
+assert_eq "exit" 1 "$rc"
+assert_eq "live.sh not called" 0 "$(live_calls)"
+
+case_desc="override_and_confirm_together"
+setup alice; write_lock alice
+GH_STUB_USER='{"login":"bob","type":"User"}' LIVE_STUB_ROWS='carol\tm9\tlocal\t5' run_verify --override "taking over" --confirm-live "carol knows"
+assert_eq "exit" 0 "$rc"
+init=$(cat "$repo/.codeo/38/init.md")
+assert_contains "override" 'override: bob over alice: "taking over"' "$init"
+assert_contains "confirmed" 'confirmed: bob alongside carol on m9: "carol knows"' "$init"
+assert_eq "one notes heading" 1 "$(grep -c '^## Notes' "$repo/.codeo/38/init.md")"
+
+case_desc="an override with a live session and no confirm records nothing"
+setup alice; write_lock alice
+before=$(cat "$repo/.codeo/38/init.md")
+GH_STUB_USER='{"login":"bob","type":"User"}' LIVE_STUB_ROWS='carol\tm9\tlocal\t5' run_verify --override "taking over"
+assert_eq "exit" 3 "$rc"
+assert_eq "dossier unchanged" "$before" "$(cat "$repo/.codeo/38/init.md")"
 
 if ((failures)); then
     echo "$failures case(s) failed"

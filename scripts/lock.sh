@@ -20,7 +20,7 @@
 #       records the codeo version that took it on a `codeo: <version>` line after `host:`, and the login
 #       on a `user:` line after that.
 #
-#   lock.sh verify [--override "<words>"]
+#   lock.sh verify [--override "<words>"] [--confirm-live "<words>"] [--no-live]
 #       Exit 0 and "lock: verified #<N> as <login>" when the acting login (verified, or a web
 #       session's unverified one, which passes with a note) owns the locked issue;
 #       exit 1 and one "codeo:" line on stderr otherwise. Once ownership passes it also refuses, with
@@ -29,6 +29,14 @@
 #       line in <state>/<N>/*.md, or <state>/done/<N>/*.md once archived) is newer than this codeo or not X.Y.Z; no stamp, or an equal or
 #       older one, passes. --override passes one ownership refusal (never a version refusal)
 #       and records an `override:` line under ## Notes of the local init.md.
+#       After ownership and version pass, unless --no-live, it asks `live.sh others` who else is live on
+#       the issue and drops the sessions already confirmed in this checkout (<git dir>/codeo-live-confirmed,
+#       lines <N><TAB><user><TAB><machine>). Any left: exit 3 and one "codeo: #<N> is live in another
+#       session — <user> on <machine> (<host>), <age> ago; ask the engineer, then run verify again with
+#       --confirm-live ..." line each. --confirm-live (the engineer's words required) records one
+#       `confirmed:` line per such session under ## Notes of the local init.md, remembers it in the
+#       confirmed file and passes. Signals that cannot be read pass with the note "live signals unreadable".
+#       An ownership refusal is always decided first: a foreign owner never reaches the live check.
 #
 #   lock.sh owner [<N>]
 #       Prints the recorded owner login of #<N> (default: the locked issue), or nothing.
@@ -217,14 +225,60 @@ record_override() {
     } > "$file.tmp.$$" && mv "$file.tmp.$$" "$file"
 }
 
+# Sets live_rows (user<TAB>machine<TAB>host<TAB>age) to the other sessions live on <issue> that this
+# checkout has not confirmed, or live_unreadable when live.sh could not say.
+pending_live() {
+    local n=$1 out confirmed u m h a
+    live_rows=()
+    live_unreadable=
+    out=$(bash "$CODEO_PLUGIN_ROOT/scripts/live.sh" others 2>/dev/null) || { live_unreadable=1; return 0; }
+    confirmed=$(git rev-parse --git-path codeo-live-confirmed)
+    while IFS=$'\t' read -r u m h a; do
+        [[ -n $u && -n $m ]] || continue
+        if [[ -f $confirmed ]] && grep -qxF -- "$n"$'\t'"$u"$'\t'"$m" "$confirmed"; then continue; fi
+        live_rows+=("$u"$'\t'"$m"$'\t'"$h"$'\t'"$a")
+    done <<< "$out"
+}
+
+# One exit-3 line per pending session.
+report_live() {
+    local r u m h a
+    for r in ${live_rows[@]+"${live_rows[@]}"}; do
+        IFS=$'\t' read -r u m h a <<< "$r"
+        if [[ $a =~ ^[0-9]+$ ]] && ((a >= 60)); then a="$((a / 60))m"; else a="${a:-0}s"; fi
+        echo "codeo: #$1 is live in another session — $u on $m ($h), $a ago; ask the engineer, then run verify again with --confirm-live \"<their words>\"" >&2
+    done
+}
+
+# For each pending session: a confirmed: line in the dossier's ## Notes, and its entry in the confirmed file.
+record_confirmed() {
+    local n=$1 login=$2 file=$3 words=$4 r u m h a confirmed line
+    words=${words//$'\r\n'/ }; words=${words//$'\r'/ }; words=${words//$'\n'/ }
+    confirmed=$(git rev-parse --git-path codeo-live-confirmed)
+    for r in ${live_rows[@]+"${live_rows[@]}"}; do
+        IFS=$'\t' read -r u m h a <<< "$r"
+        line="- $(date -u +%Y-%m-%d) — confirmed: $login alongside $u on $m: \"$words\""
+        record_override "$file" "$line"
+        echo "$line"
+        printf '%s\t%s\t%s\n' "$n" "$u" "$m" >> "$confirmed"
+    done
+}
+
 verify() {
     local skew override= have_override= row login type n branch locked_user rc=0 file line
+    local confirm= have_confirm= no_live= live_rows=() live_unreadable=
     while (($#)); do
         case $1 in
             --override) have_override=1; override=${2:-}; shift; if (($# > 0)); then shift; fi ;;
-            *) echo "usage: lock.sh verify [--override \"<words>\"]" >&2; return 1 ;;
+            --confirm-live) have_confirm=1; confirm=${2:-}; shift; if (($# > 0)); then shift; fi ;;
+            --no-live) no_live=1; shift ;;
+            *) echo "usage: lock.sh verify [--override \"<words>\"] [--confirm-live \"<words>\"] [--no-live]" >&2; return 1 ;;
         esac
     done
+    if [[ -n $have_confirm && -z ${confirm//[[:space:]]/} ]]; then
+        echo "codeo: --confirm-live needs the engineer's words" >&2
+        return 1
+    fi
     if [[ -n $have_override && -z ${override//[[:space:]]/} ]]; then
         echo "codeo: --override needs the engineer's words" >&2
         return 1
@@ -276,14 +330,32 @@ verify() {
             echo "codeo: no local dossier for #$n to record the override in" >&2
             return 1
         fi
+        if [[ -z $no_live ]]; then
+            pending_live "$n"
+            if ((${#live_rows[@]})) && [[ -z $have_confirm ]]; then report_live "$n"; return 3; fi
+        fi
         override=${override//$'\r\n'/ }
         override=${override//$'\r'/ }
         override=${override//$'\n'/ }
         line="- $(date -u +%Y-%m-%d) — override: $login over ${refused_owner:-unknown}: \"$override\""
         record_override "$file" "$line"
         echo "$line"
-        say "verified #$n as $login (by override)"
+        record_confirmed "$n" "$login" "$file" "$confirm"
+        say "verified #$n as $login (by override${live_unreadable:+; live signals unreadable})"
         return 0
+    fi
+    if [[ -z $no_live ]]; then
+        pending_live "$n"
+        if ((${#live_rows[@]})); then
+            if [[ -z $have_confirm ]]; then report_live "$n"; return 3; fi
+            file=$(local_init "$n")
+            if [[ -z $file ]]; then
+                echo "codeo: no local dossier for #$n to record the confirmation in" >&2
+                return 1
+            fi
+            record_confirmed "$n" "$login" "$file" "$confirm"
+        fi
+        [[ -z $live_unreadable ]] || note="${note:+$note; }live signals unreadable"
     fi
     say "verified #$n as $login${note:+ ($note)}"
 }
@@ -480,5 +552,5 @@ case ${1:-} in
     take) shift; take "$@" ;;
     verify) shift; verify "$@" ;;
     owner) shift; owner "$@" ;;
-    *) echo "usage: lock.sh take <container|web|local> [--sandbox <name>] [session-id] | verify [--override \"<words>\"] | owner [<N>]" >&2; exit 1 ;;
+    *) echo "usage: lock.sh take <container|web|local> [--sandbox <name>] [session-id] | verify [--override \"<words>\"] [--confirm-live \"<words>\"] [--no-live] | owner [<N>]" >&2; exit 1 ;;
 esac
