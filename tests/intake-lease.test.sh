@@ -1667,6 +1667,18 @@ assert_eq "exit" 1 "$status"
 assert_contains "names the head" "#5's turn" "$err"
 assert_eq "no record" "" "$(stolen_files)"
 
+case_desc="steal_respects_queue_after_grace"
+steal_world terraform 7
+age_lease "$o" terraform "$old"
+LEASE_LOGIN=carol CHECKOUT=box-c run_full "$c" lease wait terraform 5
+sleep 3
+CODEO_LEASE_GRACE_SECONDS=1 steal 9 "mine now"
+assert_eq "exit" 1 "$status"
+assert_contains "names the head" "#5's turn" "$err"
+assert_eq "no record" "" "$(stolen_files)"
+CODEO_LEASE_GRACE_SECONDS=1 steal 5 "my turn"
+assert_eq "the head steals" 0 "$status"
+
 case_desc="steal_drops_callers_wait"
 steal_world terraform 7
 age_lease "$o" terraform "$old"

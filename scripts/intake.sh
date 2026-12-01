@@ -800,6 +800,9 @@ queue_rows() {
     prefix=$(lease_file "$resource")
     freed=$(lease_freed_at "$resource")
     now=$(date -u +%s)
+    # While the lease is held no wait has right of way yet: the clock starts when it frees, so a
+    # held lease counts as freeing now.
+    [[ -z $(holder "$there" "$base/leases/$(lease_file "$resource").md") ]] || freed=$now
     local -a rows=()
     while IFS= read -r file; do
         # Compared as strings, not a regex: a configured name may hold a regex metacharacter.
