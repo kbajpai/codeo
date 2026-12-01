@@ -1936,6 +1936,52 @@ LEASE_LOGIN=carol CHECKOUT=box-z run_full "$c" lease take dev 7 deploy
 run_full "$c" lease take dev 7 deploy
 assert_contains "checkout named" "taken by carol in box-z since" "$err"
 
+for variant in distinct same_second; do
+    case_desc="steal_owner_racer ($variant)"
+    steal_world dev 7
+    c2=$(clone_of "$o")
+    git -C "$c2" checkout -q -b feat/x
+    printf 'issue: 7\nhost: local\n' > "$c/.codeo/active"
+    printf 'issue: 7\nhost: local\n' > "$c2/.codeo/active"
+    race_dir=$scratch_root/steal-race-$variant
+    rm -rf "$race_dir"; mkdir -p "$race_dir/bin"
+    sleep_pre="sleep 1.1"
+    extra_path=
+    if [[ $variant == same_second ]]; then
+        sleep_pre=:
+        mkdir -p "$race_dir/fake"
+        printf "#!/usr/bin/env bash\nif [[ \"\$*\" == \"-u +%%Y-%%m-%%dT%%H:%%M:%%SZ\" ]]; then echo 2030-01-01T00:00:00Z; else exec %s \"\$@\"; fi\n" "$real_date" > "$race_dir/fake/date"
+        chmod +x "$race_dir/fake/date"
+        extra_path=$race_dir/fake:
+        export GIT_AUTHOR_DATE="2030-01-01T00:00:00Z" GIT_COMMITTER_DATE="2030-01-01T00:00:00Z"
+    fi
+    # Before the loser's first push, the issue's other checkout steals the lease and sits in its slow activate.
+    cat > "$race_dir/bin/git" <<STUB
+#!/usr/bin/env bash
+if [[ "\$1" == push && ! -e "$race_dir/raced" ]]; then
+    touch "$race_dir/raced"; $sleep_pre
+    ( cd "$c" && PATH="$extra_path$stub_bin:$PATH" HOOK_SLEEP_AT=activate HOOK_SLEEP=2 CODEO_MACHINE=box-b LEASE_LOGIN=alice LOCK_VERIFY_RC=0 bash "$stub_intake" lease steal dev 7 "box died" >"$race_dir/w.out" 2>"$race_dir/w.err"; echo \$? > "$race_dir/w.rc" ) &
+    for _ in \$(seq 100); do
+        grep -q 'checkout: box-b' <($real_git -C "$o" show codeo/intake:.codeo/intake/leases/dev.md 2>/dev/null) && break
+        sleep 0.1
+    done
+fi
+exec $real_git "\$@"
+STUB
+    chmod +x "$race_dir/bin/git"
+    : > "$HOOK_LOG"
+    status=0
+    (cd "$c2" && PATH="$race_dir/bin:$extra_path$stub_bin:$PATH" CODEO_MACHINE=box-c LEASE_LOGIN=alice LOCK_VERIFY_RC=0 bash "$stub_intake" lease steal dev 7 "box died" >"$race_dir/l.out" 2>"$race_dir/l.err") || status=$?
+    for _ in $(seq 100); do [[ -e $race_dir/w.rc ]] && break; sleep 0.1; done
+    unset GIT_AUTHOR_DATE GIT_COMMITTER_DATE
+    assert_eq "loser exit" 1 "$status"
+    assert_eq "winner exit" 0 "$(cat "$race_dir/w.rc" 2>/dev/null || echo none)"
+    assert_eq "loser line" "intake: a concurrent steal or take by #7 won dev — it runs its own hooks; look at who holds it with: intake.sh lease list" "$(tail -n 1 "$race_dir/l.err")"
+    assert_eq "hooks ran once" "start preflight activate" "$(hooks_run)"
+    assert_eq "one stolen record" 1 "$(stolen_files | grep -c . || true)"
+    assert_contains "winner holds" "checkout: box-b" "$(lease_on dev)"
+done
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

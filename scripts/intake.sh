@@ -1111,6 +1111,12 @@ lease() {
                 there=$(origin_tip)
                 held=$(holder "$there" "$path")
                 [[ -n $held ]] || die "$resource is not held — take it with: intake.sh lease take $resource $issue <purpose>"
+                if [[ -n $lost && $held == "$issue" ]]; then
+                    # This invocation lost a push to the issue's own other checkout (or another
+                    # taker of the same issue): it won, and runs its own hooks. Change nothing.
+                    echo "intake: a concurrent steal or take by #$issue won $resource — it runs its own hooks; look at who holds it with: intake.sh lease list" >&2
+                    return 1
+                fi
                 if [[ $held == "$issue" ]] && same_holder "$there" "$path"; then
                     die "#$issue already holds $resource — there is nothing to steal"
                 fi
@@ -1162,6 +1168,7 @@ lease() {
                     return 0
                 fi
                 rm -f "$record"
+                lost=1
             done
             push_failed lease
             ;;
