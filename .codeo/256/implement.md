@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 built: plan Tasks 1-4 are committed on the branch, each reviewed clean. Nothing is open. Next: `/codeo:qc`.
+Round 2 built: the changelog line `qc.md` F1 called untrue is narrowed (706a4af). Round 1's plan Tasks 1-4 stand. Nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -35,6 +35,18 @@ None.
 **Criterion 5** is met by `tests/install.test.sh:550`, untouched.
 **Documentation pages changed:** the three READMEs; no other page. **Build:** the `shell` suite's `build` is `true`; exit 0. **Environment:** none configured; no lease, no deploy. **Deviations from the plan:** Task 5 as above; Task 4 replaced the whole parenthetical of the mirrored sentence rather than only "(not checked)", so the NAT-mode phrase stays consistent.
 
+### Round 2 — 2026-12-01
+
+(send-back from qc.md round 1)
+
+sync-main: the branch already contained `origin/main`; overlap: none; `overlap.sh --outside 256` printed nothing.
+
+- **F1 held** (checked against `tests/live-signal.test.sh:96-101`: `hook` sets `rc`, `out` and `err` inside `( … )`, and eleven call sites read them afterwards). Fixed by narrowing the claim, not by widening the code: 706a4af rewrites the third bullet of `changelog.d/256.md` to "The four live-signal cases that run `run_settings` in a subshell read that run's own exit code, so a non-zero exit there now fails the test (#256)." The plan's scope was the four `run_settings` sites and no criterion asks for `hook`; extending the fix would be new scope.
+- **F2, F3, F4** are non-blocking and were not acted on (they stay parked with the round 1 minors).
+- **Promised later work** (no issue filed here; file with `/codeo:issue`): the `hook` helper in `tests/live-signal.test.sh` has the same stale `rc`, `out` and `err` at eleven call sites (lines 383, 401, 415, 425, 445, 458, 480, 497, 510, 518, 550), and the reviewer proved one by mutation.
+- **Build:** the `shell` suite's `build` is `true`; exit 0. `bash tests/changelog.test.sh` ends `all cases passed`. No documentation page other than the changelog fragment changed. Environment: none configured.
+
 ## Log
 
 - 2026-11-30 — implemented plan Tasks 1-4 (ab67bc8..287508e); build ok · cost: codeo 1.0.14 · 7m · sonnet-5-5 302k in + 6.8M cached / 32k out
+- 2026-12-01 — round 2: narrowed the changelog line (706a4af) after qc.md F1; build ok · cost: codeo 1.0.14 · 0m · sonnet-5-5 137k in + 503k cached / 2k out
