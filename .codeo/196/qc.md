@@ -294,6 +294,53 @@ Environment: none configured; nothing to release or check.
 **Routing: back to `/codeo:implement`** — fix F34 only: the owner's takeover of its own lease is exempt from the queue check, a non-owner's steal still is not, with a test for each and `docs/handoff.md:402` and its flowchart saying so. F35-F38 may ride the same round; none sends the change back on its own.
 
 
+### Round 6 — 2026-12-01
+
+Graded base: a16c08f40cf2389f3f2c00d71484c7fefe290571
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`, exit 0, so no `Behind:` line. `overlap.sh 196` printed nothing.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true`. No `deploy=` line; no shared environment is configured.
+
+**Build.** Suite `shell`, build command `true`: exit 0.
+
+**Tests.** Suite `shell`, `bash tests/run.sh`, run whole at head `6c9466b`: `all cases passed`, exit 0.
+
+**Criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| Releasing another login's lease is refused | release and release-all refusals in `tests/intake-lease.test.sh`; `same_holder` | met |
+| A second checkout of the same issue is told who holds it and does not re-run the hooks | take refusal naming holder and checkout before any hook (see F31) | met |
+| A stale holder can be stolen with a recorded entry; a live holder cannot | `lease steal`; `leases/stolen/` cases, live-holder refusal, `steal_by_owner_is_not_held_by_the_queue`, `steal_by_same_issue_non_owner_meets_the_queue` | met |
+| Two simultaneous takers: one wins, the other runs no hooks | `same_identity_racer`, the different-issue race, `steal_owner_racer` | met |
+| Tests cover each case (leases) | the cases above | met |
+| Two logins on one issue publish two signals; neither overwrites the other | `tests/live.test.sh` | met |
+| `clear` and `sweep` leave the other login's signal | `tests/live.test.sh` | met |
+| A second session sees the first and must confirm | `tests/lock-verify.test.sh` | met |
+| Tests cover each case (signals) | the cases above | met |
+
+**Footprint.** `overlap.sh --outside 196` prints the same nine paths as rounds 4 and 5, non-blocking while `plan.md` has no `### Round 2` (as F7).
+
+**Round 5's finding** — F34 (blocking in round 5) — fixed by `b524412`: `lease steal` works out whether the caller is the lease issue's own owner before the queue check and skips the queue for that caller only. Checked in `scripts/intake.sh:1129-1138` and by the two new cases; the steal paragraph and flowchart in `docs/handoff.md` say the same. F30 and F32 stay fixed.
+
+**Independent review** (`opus`, description `QC review: issue #196 round 6`, given the criteria and the diff only). Its verdict: "with fixes", no Critical issue. It judged the round 6 change correct, documented accurately and tested (the owner check ahead of the queue; the live-signal and branch-readable checks still apply after it), and ran the intake-lease, live and lock-verify suites: all pass. Its two Important findings repeat F35, and its Minor is F39 below.
+
+**Documentation check.** The steal paragraph and flowchart in `docs/handoff.md` match the code in what is checked and in what order; no defect found in the pages the diff touches.
+
+**Findings**
+
+- **F35 — non-blocking — `/codeo:implement`'s (carried from round 5, restated).** While a lease is held no wait lapses (`scripts/intake.sh:805`, `:830-832`), so a stale holder with a departed waiter ahead can be stolen only by that waiter, and the refusal's "keeps right of way until <time>" is always now plus the grace (`:848`), so it moves on every call. The reviewer reproduced it (`qc6-repro.sh`, case B) and called it a deadlock with no command to clear it; that part is wrong: `lease release-all <M>` removes `#M`'s wait (F36), and `/codeo:close` runs it for the issue it closes. It stays non-blocking for the round 5 reasons: it needs a waiter that left without closing, the criterion holds for every holder with no stale waiter ahead, the behaviour was chosen to close F30 and is pinned by `steal_respects_queue_after_grace`, and a fix is a design choice (when does a held-lease wait lapse) the plan did not settle. The refusal could name `release-all` and say "while the lease is held" instead of a time.
+- **F39 — non-blocking — `/codeo:implement`'s.** An owner's steal is guarded by the live signal only, not by the lease's age, so a second checkout of the same owner can steal the lease seconds after the first steal, while the first is still inside its hooks (`:1131-1155`; `qc6-repro.sh`, case A: box-c exits 0 with `stolen-from: #7 by alice in box-b`). `hooks/live-signal.sh` beats on every prompt, so the first checkout normally has a fresh signal; it shows when the script is run by hand or a beat fails.
+- Carried, unchanged and non-blocking: F22, F25, F27, F28, F31, F33, F36, F37, F38, F6, F7, F11, F12 as recorded.
+
+No issue was filed from this pass; the non-blocking findings are recorded here for `/codeo:triage`.
+
+Environment: none configured; nothing to release or check.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
+
 ## Log
 
 - 2026-12-01 — round 1 stopped at step 2: Q1 raised (overlap with #256 on `tests/live-signal.test.sh`) · cost: codeo 1.0.14 · 0m · opus-5-5 90k in + 574k cached / 2k out
@@ -302,3 +349,4 @@ Environment: none configured; nothing to release or check.
 - 2026-12-01 — round 3: build, suite, criteria and review run; back to `/codeo:implement` on F24 · cost: codeo 1.0.14 · 8m · opus-5-5 257k in + 4.3M cached / 31k out · sonnet-5-5 109k in + 554k cached / 2k out
 - 2026-12-01 — round 4: build, suite, criteria and review run; back to `/codeo:implement` on F30 · cost: codeo 1.0.14 · 8m · opus-5-5 326k in + 4M cached / 26k out · sonnet-5-5 174k in + 609k cached / 2k out
 - 2026-12-01 — round 5: build, suite, criteria and review run; back to `/codeo:implement` on F34 · cost: codeo 1.0.14 · 6m · opus-5-5 204k in + 1.9M cached / 13k out · sonnet-5-5 26k in + 527k cached / 2k out
+- 2026-12-01 — round 6: build, suite, criteria and review run; clear, forward to `/codeo:close` · cost: codeo 1.0.14 · 5m · opus-5-5 255k in + 1.8M cached / 13k out · sonnet-5-5 167k in + 405k cached / 3k out
