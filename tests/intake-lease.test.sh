@@ -74,6 +74,15 @@ if [[ ${HOOK_KILL_AT:-} == "$name" ]]; then
     sleep 0.3
 fi
 if [[ ${HOOK_SLEEP_AT:-} == "$name" ]]; then sleep "${HOOK_SLEEP:-1}"; fi
+if [[ ${HOOK_REWRITE_AT:-} == "$name" ]]; then
+    # A steal from another checkout, as origin sees it: the lease's checkout: line is rewritten.
+    t=$(mktemp -d "${TMPDIR:-/tmp}/rw.XXXXXX")
+    git clone -q -b codeo/intake "$HOOK_ORIGIN" "$t"
+    sed -i 's/^checkout:.*/checkout: box-z/' "$t/.codeo/intake/leases/${CODEO_RESOURCE//:/_}.md"
+    git -C "$t" commit -qam "rewrite checkout"
+    git -C "$t" push -q origin codeo/intake
+    rm -rf "$t"
+fi
 if [[ ${HOOK_FAIL:-} == "$name" ]]; then
     echo "$name: the environment did not answer" >&2
     exit 4
@@ -1884,6 +1893,14 @@ fresh_env
 HOOK_FAIL=activate run_full "$c" lease take dev 7 deploy
 assert_eq "exit" 1 "$status"
 assert_eq "no change" 0 "$(changes)"
+
+case_desc="abort_take_leaves_a_lease_another_checkout_now_holds"
+fresh_env
+HOOK_REWRITE_AT=activate HOOK_FAIL=activate run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 1 "$status"
+assert_contains "the new holder's lease stays" "checkout: box-z" "$(lease_text)"
+assert_not_contains "no removal claimed" "was removed" "$err"
+assert_eq "no change fired" 0 "$(changes)"
 
 if ((failures)); then
     echo "$failures case(s) failed"

@@ -379,8 +379,9 @@ abort_take() {
     lease_path=$base/leases/$(lease_file "$hook_resource").md
     for ((attempt = 1; attempt <= attempts; attempt++)); do
         parent=$(tip "$lease_path") || break
-        # Only this take's own lease is removed.
-        [[ $(holder "$(origin_tip)" "$lease_path") == "$hook_issue" ]] || { attempt=0; break; }
+        # Only this take's own lease is removed: this issue, held by this login and checkout. A steal
+        # from another checkout while the hooks were failing holds a lease that is not ours.
+        [[ $(holder "$(origin_tip)" "$lease_path") == "$hook_issue" ]] && same_holder "$(origin_tip)" "$lease_path" || { attempt=0; break; }
         # A failed build ends the loop like a refused push: the "release it with" line, then revoke.
         new=$(build "$parent" "docs(codeo): release $hook_resource from #$hook_issue — a hook refused it" "$lease_path") || break
         if publish "$new"; then
