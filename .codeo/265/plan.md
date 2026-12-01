@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q5 are answered (all recommendations taken: "go with your picks"). The plan is drafted in `.codeo/265/plan-draft.md` (6 tasks) and waits at the review gate for approval; nothing is written under `docs/plans/` yet and no footprint is committed. Q5 is answered *proceed and coordinate* with #259; #259 and #261 are both still at `init` with no footprint, so `overlap.sh` has nothing to compare until the footprint is written after approval.
+Round 1. Q1-Q5 are answered and the plan was approved (`docs/plans/2026-12-01-release-script-265.md`, unstaged). Writing the footprint showed #259 (plan approved, waiting for implement) and #261 (footprint written) overlap it on shared pages, so Q6 (#259) and Q7 (#261) are raised; `## Outcome` stays pending until they are answered. #259's stamp design changed the draft in one place (Task 2 calls `containers.sh --stamp` when it exists, and finds the `.TH` line by its text).
 
 ## Questions
 
@@ -80,6 +80,22 @@ An explicit `vX.Y.Z` only, refused unless higher than the current version; optio
 **Answer:**
 Proceed and coordinate, as recommended. You said: "go with your picks".
 
+### Q6 — #259 (`fix/259-doctor-s-containers-check-cannot`, kbajpai, step `plan`, waits for `/codeo:implement`) overlaps this plan on `glob:CONTRIBUTING.md`, `glob:README.md` and `glob:docs/updating.md`. How do the two proceed?
+
+**Why it matters:** both plans edit those three pages. #259's plan is approved and committed, so its design is now known, and it changes one thing in this plan (already folded into the draft): #259 puts a revision stamp on line 1 or 2 of each template and a manifest test fails a template that changed without a bumped revision. `prepare` edits two templates' `CODEO_VERSION` and `.TH` lines, so after #259 merges it must run `containers.sh --stamp` before `--force`. The draft calls `--stamp` only when `scripts/containers.sh` supports it and finds the `.TH` line by its text, not by line number, so it works whichever of the two lands first. The pages: this plan adds a "Cutting a release" section to `CONTRIBUTING.md`; #259 edits that page for "editing a template". The `README.md` and `docs/updating.md` edits are one sentence each (see Q7 for whether they stay).
+
+**Options:** *proceed and coordinate* — different sections of `CONTRIBUTING.md`, merged by whoever lands second (my recommendation) · *sequence after #259* — this plan's implementation waits for #259's merge, which removes the "only when supported" branch · *re-scope* — drop the `CONTRIBUTING.md` section and put its five lines in `docs/release-checklist.md` only.
+
+**Answer:**
+
+### Q7 — #261 (`docs/261-make-readme-short-landing-page`, kbajpai, step `init`, plan.md Q6 open, itself sequenced after #259) overlaps this plan on `glob:CONTRIBUTING.md`, `glob:README.md`, `glob:docs/release-checklist.md`, `glob:docs/updating.md` and `glob:tests/install.test.sh`. How do the two proceed?
+
+**Why it matters:** #261 rewrites `README.md` into a landing page and moves its sections into new pages under `docs/`, including the install transcripts and the updating text, so a sentence this plan puts "beside the first install transcript" in `README.md` and `docs/updating.md` has no stable place to land. Its footprint also lists `docs/release-checklist.md`, `CONTRIBUTING.md` and `tests/install.test.sh`, where this plan rewrites checklist steps 6-8, adds a section, and changes one stub (`v1.0.15` to `v99.0.0`, lines 236 and 239). Those are different hunks and merge unless #261 renames or moves the same text.
+
+**Options:** *re-scope* — drop the `README.md` and `docs/updating.md` sentences from this plan; the transcript versions still stop following releases because the checklist no longer moves them, and #261, which rewrites those pages, can carry the "versions in transcripts are examples" sentence if it wants it (I would tell #261's plan this at its next round); the other three pages go *proceed and coordinate* (my recommendation) · *proceed and coordinate* on all five, keeping the two sentences, with the cost that whoever lands second resolves README conflicts · *sequence after #261*, which waits on #259 and on its own unanswered question and would hold this plan for a long time.
+
+**Answer:**
+
 ## Notes
 
 Calls I am making unless you say otherwise (each follows from the issue or from what the code does today):
@@ -110,3 +126,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-01 — Q1-Q5 raised · cost: codeo 1.0.14 · 2m · fable-5-2 78k in + 793k cached / 7k out
+- 2026-12-01 — plan approved; footprint written; Q6-Q7 raised (overlap with #259, #261) · cost: codeo 1.0.14 · 27m · fable-5-2 90k in + 1.1M cached / 13k out · sonnet-5-5 139k in + 2M cached / 38k out
