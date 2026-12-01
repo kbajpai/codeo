@@ -1914,6 +1914,28 @@ assert_contains "the new holder's lease stays" "checkout: box-z" "$(lease_text)"
 assert_not_contains "no removal claimed" "was removed" "$err"
 assert_eq "no change fired" 0 "$(changes)"
 
+# --- fix round A2 (#196): the take refusal of an old lease, and a lost steal by the issue's owner ---
+
+case_desc="take_refusal_of_an_old_lease_names_no_empty_checkout"
+fresh_env
+LEASE_LOGIN=carol run_full "$c" lease take dev 7 deploy
+t=$(mktemp -d "$scratch_root/old.XXXXXX")
+git clone -q -b codeo/intake "$o" "$t"
+sed -i '/^checkout:/d' "$t/.codeo/intake/leases/dev.md"
+git -C "$t" commit -qam "old lease: no checkout"
+git -C "$t" push -q origin codeo/intake
+rm -rf "$t"
+run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 1 "$status"
+assert_matches "line" "taken by carol since ${since}; this is tester in box-a" "$err"
+assert_not_contains "no empty checkout" " in  since" "$err"
+assert_eq "no hooks" "" "$(cat "$HOOK_LOG")"
+# A lease that does record a checkout still names it.
+fresh_env
+LEASE_LOGIN=carol CHECKOUT=box-z run_full "$c" lease take dev 7 deploy
+run_full "$c" lease take dev 7 deploy
+assert_contains "checkout named" "taken by carol in box-z since" "$err"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
