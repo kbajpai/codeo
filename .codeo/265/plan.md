@@ -87,6 +87,7 @@ Proceed and coordinate, as recommended. You said: "go with your picks".
 **Options:** *proceed and coordinate* — different sections of `CONTRIBUTING.md`, merged by whoever lands second (my recommendation) · *sequence after #259* — this plan's implementation waits for #259's merge, which removes the "only when supported" branch · *re-scope* — drop the `CONTRIBUTING.md` section and put its five lines in `docs/release-checklist.md` only.
 
 **Answer:**
+Proceed and coordinate, as recommended. You said: "Go with your picks".
 
 ### Q7 — #261 (`docs/261-make-readme-short-landing-page`, kbajpai, step `init`, plan.md Q6 open, itself sequenced after #259) overlaps this plan on `glob:CONTRIBUTING.md`, `glob:README.md`, `glob:docs/release-checklist.md`, `glob:docs/updating.md` and `glob:tests/install.test.sh`. How do the two proceed?
 
@@ -95,6 +96,7 @@ Proceed and coordinate, as recommended. You said: "go with your picks".
 **Options:** *re-scope* — drop the `README.md` and `docs/updating.md` sentences from this plan; the transcript versions still stop following releases because the checklist no longer moves them, and #261, which rewrites those pages, can carry the "versions in transcripts are examples" sentence if it wants it (I would tell #261's plan this at its next round); the other three pages go *proceed and coordinate* (my recommendation) · *proceed and coordinate* on all five, keeping the two sentences, with the cost that whoever lands second resolves README conflicts · *sequence after #261*, which waits on #259 and on its own unanswered question and would hold this plan for a long time.
 
 **Answer:**
+Re-scope the `README.md` and `docs/updating.md` sentences out of this plan; proceed and coordinate with #261 on `CONTRIBUTING.md`, `docs/release-checklist.md` and `tests/install.test.sh`, as recommended. You said: "Go with your picks".
 
 ## Notes
 
@@ -113,10 +115,10 @@ Calls I am making unless you say otherwise (each follows from the issue or from 
 ### Footprint
 
 ```
-files:      tools/release.sh, tests/release.test.sh, tests/install.test.sh, docs/release-checklist.md, CONTRIBUTING.md, README.md, docs/updating.md, changelog.d/265.md, docs/plans/2026-12-01-release-script-265.md
+files:      tools/release.sh, tests/release.test.sh, tests/install.test.sh, docs/release-checklist.md, CONTRIBUTING.md, changelog.d/265.md, docs/plans/2026-12-01-release-script-265.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #259 — release-checklist, README, updating and CONTRIBUTING pages, and the stamp format (Q5)
+sequenced:  beside #259 — CONTRIBUTING.md, and the stamp format through containers.sh --stamp (Q5, Q6); beside #261 — CONTRIBUTING.md, docs/release-checklist.md, tests/install.test.sh (Q7); rescoped — the README.md and docs/updating.md sentences dropped because of #261 (Q7)
 ```
 
 ## Outcome
