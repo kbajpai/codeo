@@ -11,6 +11,17 @@
 # A lock field's value; the lock aligns its values with spaces after the colon.
 codeo_lock_field() { sed -n "s/^$1:[[:space:]]*//p" "$CODEO_STATE_DIR/active" | head -n 1; }
 
+# The host this checkout acts as: the lock's host (local when there is no lock or it names none), and
+# web whatever the lock says in a hosted web session (init may have written local). The live signal's
+# machine label and a lease's checkout label both come from this, so they cannot drift apart.
+codeo_effective_host() {
+    local host=local lock_host=
+    if [[ -f $CODEO_STATE_DIR/active ]]; then lock_host=$(codeo_lock_field host); fi
+    [[ -z $lock_host ]] || host=$lock_host
+    [[ ${CLAUDE_CODE_REMOTE:-} != true ]] || host=web
+    printf '%s' "$host"
+}
+
 # A label that is one valid ref component whatever the host calls itself: only [A-Za-z0-9._-],
 # at most 64 characters, no "..", no leading or trailing ".", no ".lock" suffix.
 codeo_ref_label() {

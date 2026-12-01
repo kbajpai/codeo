@@ -112,7 +112,7 @@ is the container the message names.
 
    `init` also reads the leases other issues hold or wait for: it runs
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease list --tsv` (rows
-   `held|waiting<TAB>resource<TAB>issue<TAB>by<TAB>since`) and prints one line per row whose issue is not
+   `held|waiting<TAB>resource<TAB>issue<TAB>by<TAB>since<TAB>checkout`) and prints one line per row whose issue is not
    this one — `#<M> holds <resource>` for `held`, `#<M> waits for <resource>` for `waiting` — and nothing
    when there is none, before it cuts the branch. A footprint only names what a plan intends to lease, so
    the footprint lines of `inflight.sh` are not read for this. That is information only: it asks nothing and blocks

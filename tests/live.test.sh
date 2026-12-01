@@ -952,6 +952,39 @@ assert_eq "exit" 1 "$rc"
 assert_eq "stdout" "" "$out"
 assert_eq "one live line" 1 "$(grep -c '^live: ' <<< "$err")"
 
+
+# --- the lease's checkout label is the signal's machine label ---------------------------------------
+
+# The machine a beat published, whichever namespace it went to, and the label a lease taken in the
+# same checkout records: intake.sh lease_who is codeo_machine_label of codeo_effective_host.
+signal_machine() {
+    local ref
+    ref=$(git -C "$origin" for-each-ref --format='%(refname)' refs/codeo/live/ refs/heads/codeo-live/ | head -n 1)
+    [[ -z $ref ]] || git -C "$origin" log -1 --format=%B "$ref" | sed -n 's/^machine: //p'
+}
+label_case() { # <name> <lock host> <lock extra> <env assignments...>
+    local name=$1 host=$2 extra=$3 want
+    shift 3
+    case_desc=lease_label_equals_signal_label_$name
+    new_world; clone_with_lock 104 "$host" "$extra"
+    case $name in
+        sandbox_lock) printf 'sandbox: my-sbx\n' >> "$clone/.codeo/active" ;;
+        saved_web_label) printf 'saved-label\n' > "$clone/.git/codeo-live-machine" ;;
+    esac
+    env "$@" bash -c 'cd "$1" && bash "$2/scripts/live.sh" beat --force' _ "$clone" "$plugin"
+    want=$(signal_machine)
+    [[ -n $want ]] || { echo "FAIL: $case_desc — no signal published"; failures=$((failures + 1)); }
+    assert_eq "labels agree" "$want" "$(env "$@" bash -c 'cd "$1" && source "$2/lib/env.sh"; source "$2/lib/machine.sh"; codeo_machine_label "$(codeo_effective_host)"' _ "$clone" "$plugin")"
+}
+label_case container_volume container codeo-104 X=1
+label_case sandbox_lock container "" X=1
+label_case web_lock web abcdef0123456789 X=1
+label_case local_lock_in_web_session local "" CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789
+label_case container_lock_in_web_session container codeo-104 CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789
+label_case codeo_machine_set container codeo-104 CODEO_MACHINE=my-box
+label_case saved_web_label web abcdef0123456789 X=1
+label_case plain_local local "" X=1
+
 if ((failures)); then
     echo "$failures assertion(s) failed"
     exit 1

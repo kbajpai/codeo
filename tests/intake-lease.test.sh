@@ -34,7 +34,7 @@ mkdir -p "$stub_bin"
 cat > "$stub_bin/gh" <<'STUB'
 #!/usr/bin/env bash
 if [[ ${1:-} == api && ${2:-} == user && -z ${LEASE_NO_LOGIN:-} ]]; then
-    printf '%s\tUser\n' "${LEASE_LOGIN:-tester}"
+    if [[ $* == *" .login"* ]]; then printf "%s\n" "${LEASE_LOGIN:-tester}"; else printf "%s\tUser\n" "${LEASE_LOGIN:-tester}"; fi
     exit 0
 fi
 echo '{"message":"Not Found"}'
@@ -1775,6 +1775,41 @@ assert_eq "third exit" 0 "$status"
 PATH=$saved_path
 assert_eq "three distinct records" 3 "$(stolen_files | wc -l)"
 assert_eq "both of #9's kept" 2 "$(stolen_files | grep -c 'terraform-9-20300101T000000Z')"
+
+
+# --- final review: labels agree in a hosted web session; abort_take survives a failed build ----------
+
+case_desc="steal_refused_for_a_live_holder_in_a_web_session_with_a_local_lock"
+o=$(origin_with); c=$(clone_of "$o"); HOOK_ORIGIN=$o
+git -C "$c" checkout -q -b feat/x
+printf 'issue: 7\nbranch: feat/x\nhost: local\n' > "$c/.codeo/active"
+web_env=(env -u CODEO_MACHINE LEASE_LOGIN=alice CLAUDE_CODE_REMOTE=true CLAUDE_CODE_REMOTE_SESSION_ID=cse_abcdef0123456789 PATH="$stub_bin:$PATH")
+(cd "$c" && "${web_env[@]}" bash "$intake" lease take terraform 7 deploy >/dev/null 2>&1)
+assert_matches "lease recorded the web label" "checkout: web-abcdef01" "$(lease_on terraform)"
+(cd "$c" && "${web_env[@]}" bash "$plugin_root/scripts/live.sh" beat --force >/dev/null 2>&1) || true
+age_lease "$o" terraform "$old"
+steal 9 "gone quiet"
+assert_eq "exit" 1 "$status"
+assert_contains "refused as live" "is live" "$err"
+assert_eq "no record" "" "$(stolen_files)"
+
+case_desc="abort_take_revokes_even_when_its_removal_cannot_be_built"
+fail_commit_bin="$scratch_root/failcommit-bin"
+mkdir -p "$fail_commit_bin"
+cat > "$fail_commit_bin/git" <<STUB
+#!/usr/bin/env bash
+if [[ "\$1" == commit-tree && "\$*" == *"a hook refused it"* ]]; then echo "fatal: cannot commit" >&2; exit 128; fi
+exec $real_git "\$@"
+STUB
+chmod +x "$fail_commit_bin/git"
+o=$(origin_with); c=$(clone_of "$o"); HOOK_ORIGIN=$o
+saved_path=$PATH
+PATH="$fail_commit_bin:$PATH"
+HOOK_FAIL=activate run_full "$c" lease take dev 7 deploy
+PATH=$saved_path
+assert_eq "exit" 1 "$status"
+assert_eq "revoke still ran" "start preflight activate revoke" "$(hooks_run)"
+assert_contains "release line" "release it with: intake.sh lease release dev 7" "$err"
 
 if ((failures)); then
     echo "$failures case(s) failed"

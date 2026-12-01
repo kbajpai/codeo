@@ -136,7 +136,7 @@ read_lock() {
     case $host in container | web | local) ;; *) return 1 ;; esac
     # A hosted web session is web whatever its lock says (init may have written local): the label,
     # the route and the REST-fallback guard all follow. The lock file is left as it is.
-    [[ ${CLAUDE_CODE_REMOTE:-} != true ]] || host=web
+    host=$(codeo_effective_host)
     machine=$(codeo_machine_label "$host")
     user=$(user_label)
     signal_ref=refs/codeo/live/$issue/$(codeo_ref_label "$user")/$machine

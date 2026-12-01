@@ -378,7 +378,8 @@ abort_take() {
         parent=$(tip "$lease_path") || break
         # Only this take's own lease is removed.
         [[ $(holder "$(origin_tip)" "$lease_path") == "$hook_issue" ]] || { attempt=0; break; }
-        new=$(build "$parent" "docs(codeo): release $hook_resource from #$hook_issue — a hook refused it" "$lease_path")
+        # A failed build ends the loop like a refused push: the "release it with" line, then revoke.
+        new=$(build "$parent" "docs(codeo): release $hook_resource from #$hook_issue — a hook refused it" "$lease_path") || break
         if publish "$new"; then
             rm -f "$lease_path"
             echo "intake: #$hook_issue's lease on $hook_resource was removed" >&2
@@ -742,10 +743,8 @@ field() { { git show "$1:$2" 2>/dev/null || true; } | sed -n "s/^$3: *//p" | hea
 who_login=
 who_checkout=
 lease_who() {
-    local host=local
     who_login=$(me) || exit 1
-    if [[ -f $CODEO_STATE_DIR/active ]]; then host=$(codeo_lock_field host); fi
-    who_checkout=$(codeo_machine_label "${host:-local}")
+    who_checkout=$(codeo_machine_label "$(codeo_effective_host)")
 }
 
 # Whether the caller (lease_who) holds the lease file <path> at <commit>: the same login without
