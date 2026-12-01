@@ -1823,19 +1823,31 @@ assert_contains "release line" "release it with: intake.sh lease release dev 7" 
 
 # --- fix round A (#196): same-identity racers, check's identity failure, abort_take ---------------
 
-for variant in ok fail; do
+for variant in ok fail same_second; do
     fresh_env
     c2=$(clone_of "$o")
     race_dir=$scratch_root/race-$variant
     rm -rf "$race_dir"; mkdir -p "$race_dir/bin"
+    sleep_pre="sleep 1.1  # a later second, so the two commits are not byte-identical"
+    extra_path=
+    if [[ $variant == same_second ]]; then
+        # Both takers build in the very same second: same parent, tree, author, committer and
+        # date, so only what each process adds of its own keeps the two commits apart.
+        sleep_pre=:
+        mkdir -p "$race_dir/fake"
+        printf "#!/usr/bin/env bash\nif [[ \"\$*\" == \"-u +%%Y-%%m-%%dT%%H:%%M:%%SZ\" ]]; then echo 2030-01-01T00:00:00Z; else exec %s \"\$@\"; fi\n" "$real_date" > "$race_dir/fake/date"
+        chmod +x "$race_dir/fake/date"
+        extra_path=$race_dir/fake:
+        export GIT_AUTHOR_DATE="2030-01-01T00:00:00Z" GIT_COMMITTER_DATE="2030-01-01T00:00:00Z"
+    fi
     # The loser's first push is preceded by a winner with the very same login and checkout, taking
     # the same issue with a slow activate: it publishes, then is still inside its hooks when the
     # loser's push is refused and the loser reads the holder again.
     cat > "$race_dir/bin/git" <<STUB
 #!/usr/bin/env bash
 if [[ "\$1" == push && ! -e "$race_dir/raced" ]]; then
-    touch "$race_dir/raced"; sleep 1.1  # a later second, so the two commits are not byte-identical
-    ( cd "$c" && PATH="$stub_bin:$PATH" HOOK_SLEEP_AT=activate HOOK_SLEEP=2 CODEO_MACHINE=box-a bash "$intake" lease take dev 7 deploy >"$race_dir/w.out" 2>"$race_dir/w.err"; echo \$? > "$race_dir/w.rc" ) &
+    touch "$race_dir/raced"; $sleep_pre
+    ( cd "$c" && PATH="$extra_path$stub_bin:$PATH" HOOK_SLEEP_AT=activate HOOK_SLEEP=2 CODEO_MACHINE=box-a bash "$intake" lease take dev 7 deploy >"$race_dir/w.out" 2>"$race_dir/w.err"; echo \$? > "$race_dir/w.rc" ) &
     for _ in \$(seq 100); do
         $real_git -C "$o" cat-file -e codeo/intake:.codeo/intake/leases/dev.md 2>/dev/null && break
         sleep 0.1
@@ -1847,15 +1859,15 @@ STUB
     : > "$HOOK_LOG"
     status=0
     if [[ $variant == fail ]]; then export HOOK_FAIL=activate; fi
-    (cd "$c2" && PATH="$race_dir/bin:$stub_bin:$PATH" CODEO_MACHINE=box-a bash "$intake" lease take dev 7 deploy >"$race_dir/l.out" 2>"$race_dir/l.err") || status=$?
+    (cd "$c2" && PATH="$race_dir/bin:$extra_path$stub_bin:$PATH" CODEO_MACHINE=box-a bash "$intake" lease take dev 7 deploy >"$race_dir/l.out" 2>"$race_dir/l.err") || status=$?
     for _ in $(seq 100); do [[ -e $race_dir/w.rc ]] && break; sleep 0.1; done
-    unset HOOK_FAIL
+    unset HOOK_FAIL GIT_AUTHOR_DATE GIT_COMMITTER_DATE
     winner_rc=$(cat "$race_dir/w.rc" 2>/dev/null || echo none)
     case_desc="same_identity_racer ($variant)"
     assert_eq "loser exit" 1 "$status"
     assert_contains "loser says why" "a concurrent take by the same login and checkout won dev" "$(cat "$race_dir/l.err")"
     assert_not_contains "loser reports no success" "already holds" "$(cat "$race_dir/l.out")"
-    if [[ $variant == ok ]]; then
+    if [[ $variant != fail ]]; then
         assert_eq "winner exit" 0 "$winner_rc"
         assert_eq "hooks ran once" "start preflight activate" "$(hooks_run)"
         assert_eq "lease held" ".codeo/intake/leases/dev.md" "$(leases_on "$o")"

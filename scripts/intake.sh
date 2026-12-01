@@ -309,7 +309,9 @@ build() {
         if [[ -n $parent && $tree == "$(git rev-parse "$parent^{tree}")" ]]; then
             echo "$parent"
         else
-            git commit-tree "$tree" ${parent:+-p "$parent"} -m "$message"
+            # The nonce keeps two takers that build the same tree in the same second from making
+            # byte-identical commits: a push of the second would be a no-op that "succeeds".
+            git commit-tree "$tree" ${parent:+-p "$parent"} -m "$message" -m "nonce: $$-$RANDOM-$(date -u +%s%N)"
         fi
     )
 }
