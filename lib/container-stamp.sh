@@ -2,17 +2,17 @@
 # Does nothing when sourced.
 
 # codeo_template_stamp <file>: the revision N from a `# codeo-template: N` or `.\" codeo-template: N` line in the first
-# three lines; nothing and exit 1 when there is none or it is not a whole number.
+# three lines; nothing and exit 1 when there is none or it is not a whole number of at most nine digits.
 codeo_template_stamp() {
     local n
-    n=$(head -n 3 "$1" 2>/dev/null | tr -d '\r' | sed -n 's/^\(# \|\.\\" \)codeo-template: \([0-9][0-9]*\)$/\2/p' | head -n 1)
+    n=$(head -n 3 "$1" 2>/dev/null | tr -d '\r' | sed -n 's/^\(# \|\.\\" \)codeo-template: \([0-9]\{1,9\}\)$/\2/p' | head -n 1)
     [[ -n $n ]] || return 1
     printf '%s\n' "$n"
 }
 
 # codeo_template_body <file>: the file without its stamp line.
 codeo_template_body() {
-    awk 'NR <= 3 && /^(# |\.\\" )codeo-template: [0-9]+\r?$/ && !skipped { skipped = 1; next } { print }' "$1"
+    awk 'NR <= 3 && /^(# |\.\\" )codeo-template: [0-9][0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?[0-9]?\r?$/ && !skipped { skipped = 1; next } { print }' "$1"
 }
 
 # codeo_template_body_hash <file>: the sha256 of codeo_template_body.

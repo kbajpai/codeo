@@ -34,6 +34,9 @@ check "stamp trailing text" "|1" "$(stamp "$(f g $'FROM x\n# codeo-template: 7 e
 check "stamp line 4" "|1" "$(stamp "$(f h $'a\nb\nc\n# codeo-template: 7\n')")"
 check "stamp line 3" "7|0" "$(stamp "$(f h3 $'a\nb\n# codeo-template: 7\n')")"
 check "stamp absent file" "|1" "$(stamp "$scratch/nope")"
+check "stamp 9 digits" "123456789|0" "$(stamp "$(f n9 $'a\n# codeo-template: 123456789\n')")"
+check "stamp 10 digits" "|1" "$(stamp "$(f n10 $'a\n# codeo-template: 1234567890\n')")"
+check "stamp 20 digits" "|1" "$(stamp "$(f n20 $'a\n# codeo-template: 99999999999999999999\n')")"
 
 # codeo_template_body_hash
 h() { codeo_template_body_hash "$1"; }
@@ -54,6 +57,9 @@ check "class edited equal stamps" "edited" "$(cls "$t2" "$(f d_ed $'FROM x\n# co
 check "class edited template unstamped" "edited" "$(cls "$(f t_un $'FROM x\nRUN y\n')" "$(f d_any $'FROM x\n# codeo-template: 1\nRUN y\n')")"
 check "class leading zeros not octal" "newer" "$(cls "$(f t8 $'# codeo-template: 8\nx\n')" "$(f d09 $'# codeo-template: 09\ny\n')")"
 check "class leading zeros equal" "edited" "$(cls "$(f t7 $'# codeo-template: 7\nx\n')" "$(f d007 $'# codeo-template: 007\ny\n')")"
+check "hash keeps an overlong stamp line" "no" "$([[ $(h "$(f o1 $'FROM x\n# codeo-template: 99999999999999999999\nRUN y\n')") == $(h "$(f o2 $'FROM x\nRUN y\n')") ]] && echo yes || echo no)"
+check "class 20-digit dest is older" "older" "$(cls "$t2" "$(f d_20 $'FROM x\n# codeo-template: 99999999999999999999\nRUN y\n')")"
+check "class 20-digit template is edited" "edited" "$(cls "$(f t_20 $'FROM x\n# codeo-template: 99999999999999999999\nRUN y\n')" "$(f d_o $'FROM x\n# codeo-template: 1\nRUN y\n')")"
 
 if ((${#failures[@]})); then
     printf 'FAIL %s\n' "${failures[@]}" >&2
