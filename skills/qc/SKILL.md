@@ -63,7 +63,9 @@ is the container the message names.
    lock's `issue`.
    <!-- rule: qc-15 -->
    Then run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lock.sh" verify`: it proves the person acting
-   owns this workflow. On exit 0 carry on. On exit 1 print its one line and stop — nothing else is
+   owns this workflow. On exit 0 carry on. On exit 3 print its line and ask the engineer whether to carry on alongside that live session;
+   run `verify --confirm-live "<the engineer's exact words>"` only on their answer in so many words, never inferred,
+   and a no answer stops. On exit 1 print its one line and stop — nothing else is
    done. Pass `--override "<the engineer's exact words>"` only when the engineer has said in so
    many words to take the workflow over; it is never inferred, and a refusal that says it could
    not check is not lifted by it. The override line the script writes under `## Notes` goes into this skill's next dossier commit. The role check's refusal above has no override.
@@ -363,13 +365,18 @@ is the container the message names.
    That re-take's refusals are handled apart, and none is ever retried with an override, since
    nothing this skill does changes what the lease guards:
    - **A hook** — `intake: <resource> refused — the <name> hook exited <rc>`: report the hook and
-     what it printed, and record no wait. The lease stays with this issue, unchanged, and the
-     criteria are *not yet checkable*. A failing hook is the project's to fix.
+     what it printed, and record no wait. The lease was published and the script removed it again (and ran `revoke`), so the take left no
+     lease held and there is nothing to release; the criteria are *not yet checkable*. A failing hook is the project's to fix.
    - **A stale base** — `this branch does not contain origin/<base>`: the base branch moved during
      this round, so the build, the suites and the review judged a tree that a merge would replace.
      Run this pass again from step 2, sync included, rather than only taking again — once only: a
      second such refusal is a stop, as under *Stopping here*. The restarted attempt is the same
      round, and the superseded attempt's output is not quoted.
+   - **Another checkout holds this issue's lease** — `#<N> holds <resource> — taken by <login> in
+     <checkout> since <time>`: the lease is held by another checkout of this issue. Print that line and
+     stop as under *Stopping here*. Run
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease steal "$ENV_RESOURCE" <N> "<reason>"`
+     only when the engineer says so in so many words, with their words as the reason; never inferred, never offered as the default.
    - **Anything else**: report the one line it printed, and stop as under *Stopping here*.
 
    <!-- point: qc/environment-evidence -->

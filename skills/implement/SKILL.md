@@ -56,7 +56,9 @@ is the container the message names.
    lock's `issue`.
    <!-- rule: implement-11 -->
    Then run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lock.sh" verify`: it proves the person acting
-   owns this workflow. On exit 0 carry on. On exit 1 print its one line and stop — nothing else is
+   owns this workflow. On exit 0 carry on. On exit 3 print its line and ask the engineer whether to carry on alongside that live session;
+   run `verify --confirm-live "<the engineer's exact words>"` only on their answer in so many words, never inferred,
+   and a no answer stops. On exit 1 print its one line and stop — nothing else is
    done. Pass `--override "<the engineer's exact words>"` only when the engineer has said in so
    many words to take the workflow over; it is never inferred, and a refusal that says it could
    not check is not lifted by it. The override line the script writes under `## Notes` goes into this skill's next dossier commit. The role check's refusal above has no override.
@@ -172,16 +174,22 @@ is the container the message names.
      and the take refuses one that does not contain `origin/<baseBranch>`, since it would roll
      back already-merged work; if it refuses on that, run step 2a again, then take again.
    - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease take "$ENV_RESOURCE" <N> "<task name>"`.
-     The take also runs the project's environment hooks (`start`, `preflight`, `activate`) before
-     it publishes anything. Its refusals are handled apart:
+     The take publishes the lease first and then runs the project's environment hooks (`start`,
+     `preflight`, `activate`); a hook that fails takes the lease away again. Its refusals are handled apart:
      - **The queue.** The refusal names the issue that holds the lease
        (`<resource> is leased to #<M>`) or the waiter whose turn it is
        (`<resource> is #<M>'s turn — … keeps right of way until <time>`). That is a wait — *A take
        that is queued*, below.
-     - **A hook.** The refusal reads `intake: <resource> refused — the <name> hook exited <rc>`, and
-       nothing was published. That is not a wait: report the hook and what it printed to the
+     - **A hook.** The refusal reads `intake: <resource> refused — the <name> hook exited <rc>`. The lease was
+       published and the script removed it again (and ran `revoke`), so the take left no lease held and
+       there is nothing to release. That is not a wait: report the hook and what it printed to the
        engineer, record no wait, and stop. A failing hook is the project's to fix, and
        `--override` does not get past it.
+     - **Another checkout holds this issue's lease.** The refusal reads `#<N> holds <resource> — taken by
+       <login> in <checkout> since <time>`: the lease is held by another checkout of this issue. Print
+       that line, record no wait, and stop. Run
+       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease steal "$ENV_RESOURCE" <N> "<reason>"`
+       only when the engineer says so in so many words, with their words as the reason; never inferred, never offered as the default.
      - **Anything else** — origin unreachable, a push that failed after its retries: report the one
        line it printed and stop, and record no wait.
    - Only with the engineer's say-so take it with `--override "<reason>"` — the reason goes to the

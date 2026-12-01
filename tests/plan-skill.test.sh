@@ -98,6 +98,8 @@ must_contain 'plan verify carries its rule marker' '<!-- rule: plan-10 -->'
 must_contain 'plan a refused verify prints its line and stops' 'print its one line and stop — nothing else is'
 must_contain 'plan the override is named' '--override "<the engineer'\''s exact words>"'
 must_contain 'plan the override is never inferred' 'never inferred'
+must_contain 'plan verify exit 3 asks about the live session' 'On exit 3 print its line and ask the engineer whether to carry on alongside that live session'
+must_contain 'plan confirm-live only on the engineer'\''s words' '--confirm-live "<the engineer'\''s exact words>"'
 
 # The skill lease suffix and the recorded overlap decision (plan-11).
 must_contain 'plan derives the suffix from the first wildcard' 'the path segment the first wildcard'

@@ -86,7 +86,7 @@ in prose exist (only the script's existence is checked).
 
 - [plan-09] A refusal from the role check ends the step; no override.
 
-- [plan-10] Step 0 runs `lock.sh verify`: exit 1 prints its line and stops; `--override` only on the engineer's explicit words.
+- [plan-10] Step 0 runs `lock.sh verify`: exit 3 (another live session) is asked about and `--confirm-live` runs only on the engineer's words; exit 1 prints its line and stops; `--override` only on the engineer's explicit words.
 
 - [plan-11] An overlap question's answer is written to the footprint's `sequenced:` line before the footprint is committed: `after #M — <why> (Q<k>)` for *sequence after*, `beside #M — <what overlaps> (Q<k>)` for *proceed and coordinate*, `rescoped — <what was dropped> because of #M (Q<k>)` for *re-scope*, `locked — <resource> behind #M (Q<k>)` for an exclusive overlap the lease settles, `none` when no overlap was raised.
 
@@ -113,7 +113,7 @@ in prose exist (only the script's existence is checked).
 
 - [implement-10] A refusal from the role check ends the step; no override.
 
-- [implement-11] Step 0 runs `lock.sh verify`: exit 1 prints its line and stops; `--override` only on the engineer's explicit words.
+- [implement-11] Step 0 runs `lock.sh verify`: exit 3 (another live session) is asked about and `--confirm-live` runs only on the engineer's words; exit 1 prints its line and stops; `--override` only on the engineer's explicit words.
 
 ## qc
 
@@ -145,7 +145,7 @@ in prose exist (only the script's existence is checked).
 
 - [qc-14] A refusal from the role check ends the step; no override.
 
-- [qc-15] Step 0 runs `lock.sh verify`: exit 1 prints its line and stops; `--override` only on the engineer's explicit words.
+- [qc-15] Step 0 runs `lock.sh verify`: exit 3 (another live session) is asked about and `--confirm-live` runs only on the engineer's words; exit 1 prints its line and stops; `--override` only on the engineer's explicit words.
 
 - [qc-16] Each round that was graded records the base commit its tree contains, `git merge-base HEAD origin/<base>`, on a `Graded base:` line, and a round that merged base commits first says how many.
 
@@ -179,7 +179,7 @@ in prose exist (only the script's existence is checked).
 
 - [close-14] A refusal from the role check ends the step; no override.
 
-- [close-15] Step 0 runs `lock.sh verify`: exit 1 prints its line and stops; `--override` only on the engineer's explicit words, and its line is committed with close's dossier commit.
+- [close-15] Step 0 runs `lock.sh verify`: exit 3 (another live session) is asked about and `--confirm-live` runs only on the engineer's words; exit 1 prints its line and stops; `--override` only on the engineer's explicit words, and its line is committed with close's dossier commit.
 
 - [close-16] A stash or abandon removes the recorded owner (`lock.sh owner`); with no owner it removes the verified caller (`user whoami`) only when `verify` passed without an override, else skips and says so; never a login that was not verified.
 

@@ -87,7 +87,9 @@ is the container the message names.
    report depend on it.
    <!-- rule: close-15 -->
    Then run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lock.sh" verify`: it proves the person acting
-   owns this workflow. On exit 0 carry on. On exit 1 print its one line and stop — nothing else is
+   owns this workflow. On exit 0 carry on. On exit 3 print its line and ask the engineer whether to carry on alongside that live session;
+   run `verify --confirm-live "<the engineer's exact words>"` only on their answer in so many words, never inferred,
+   and a no answer stops. On exit 1 print its one line and stop — nothing else is
    done. Pass `--override "<the engineer's exact words>"` only when the engineer has said in so
    many words to take the workflow over; it is never inferred, and a refusal that says it could
    not check is not lifted by it. The override line the script writes under `## Notes` is committed with close's own dossier commit. The role check's refusal above has no override.
@@ -548,7 +550,9 @@ is the container the message names.
       nothing. Quote what it prints, then confirm with
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease list` that nothing is left under `#<N>`.
       A release that fails is reported with its line and not retried in a loop; the rest of the
-      phase still runs, and step 16 keeps the lock.
+      phase still runs, and step 16 keeps the lock. `release-all` exiting 1 left a lease held by another checkout:
+      name that holder from the line it printed, report it, and keep the lock as for any failed
+      release; the lease is never stolen here.
 
     <!-- rule: close-08 -->
     - Deleting the branch is the one destructive thing this skill does, so show the evidence from
@@ -720,7 +724,9 @@ resume on. Then let go of what a parked workflow must not hold, in this order:
 - Put the environment back, as above.
 - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease release-all <N>` — every lease the issue
   holds, the environment's and any other exclusive one, and every wait it still has queued. Quote
-  what it prints; a release that fails is reported with its line and not retried in a loop.
+  what it prints; a release that fails is reported with its line and not retried in a loop. `release-all` exiting 1 left a lease held by
+  another checkout: name that holder from the line it printed, and do not go on to hand the
+  workflow back as free; the lease is never stolen here.
 <!-- rule: close-16 -->
 - Take the owner from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lock.sh" owner <N>` and remove that
   login: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue assignee-remove <N> <owner>`, so the
