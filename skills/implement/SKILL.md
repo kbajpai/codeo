@@ -182,7 +182,7 @@ is the container the message names.
        (`<resource> is leased to #<M>`) or the waiter whose turn it is
        (`<resource> is #<M>'s turn — … keeps right of way until <time>`). That is a wait — *A take
        that is queued*, below.
-     - **A hook.** The refusal reads `intake: <resource> refused — the <name> hook exited <rc>`: record no wait. On a first take the lease was published, then removed again, and `revoke` ran, so no lease is held and there is nothing to release — unless origin refused the removal: then the line `intake: could not remove #<N>'s lease on <resource> — release it with: intake.sh lease release <resource> <N>` follows, the lease stays, and the engineer is told to run that release.
+     - **A hook.** The refusal reads `intake: <resource> refused — the <name> hook exited <rc>`: record no wait. On a first take the lease was published, then removed again, and `revoke` ran, so no lease is held and there is nothing to release — unless origin refused the removal: then the take prints `intake: could not remove #<N>'s lease on <resource>` and a line giving the release command, the lease stays, and the engineer is told so; this skill releases nothing itself.
        When this issue already held the lease (a later environment task), the line is instead
        `intake: #<N> still holds <resource> — the lease is unchanged`: it is still held, and nothing is released or stolen.
        Either way it is not a wait; report the hook and what it printed to the
