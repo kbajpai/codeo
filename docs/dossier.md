@@ -158,7 +158,7 @@ preflight.
   and checkout it came from); each issue waiting for it has its own
   `leases/waiting/<resource>-<N>.md`, so waiters never write the same file. Both are read from the
   branch, never from a local copy, and the push is the compare-and-swap. A steal also writes a record,
-  `leases/stolen/<resource>-<N>-<UTC time>.md`, saying who took the lease from whom, the holder's last
+  `leases/stolen/<lease-file>-<N>-<UTC time>.md` (the lease file spells `:` as `_`; `-<pid>` is added when origin already holds the name), saying who took the lease from whom, the holder's last
   sign of life and the reason.
 - **Nothing is removed from the intake branch** except a `new-<slug>.<login>/` directory at its rename,
   the lease at its release, and a wait when its issue takes the lease or closes. A `leases/stolen/` record
