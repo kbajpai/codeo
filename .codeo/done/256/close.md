@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 not started: `/codeo:qc` is clear (round 2), the tree is clean and pushed, and the branch merges cleanly into `origin/main`. One overlap question is open (Q1). Nothing is archived and no pull request is open. Next: answer Q1, then run `/codeo:close` again.
+Q1 is answered (proceed and coordinate, sequence after #196). The dossier is archived and the pull request is being opened. Next: review and merge it after #196's, then run `/codeo:close` again.
 
 ## Questions
 
@@ -19,6 +19,7 @@ Round 1 not started: `/codeo:qc` is clear (round 2), the tree is clean and pushe
 **Options:** proceed and coordinate (recommended: the trial merge is clean, the edits are in different lines, and each pull request's own `bash tests/run.sh` covers the file) · sequence after #196 (this branch waits; its footprint's `sequenced:` is updated by a plan round) · re-scope (drop the `tests/live-signal.test.sh` edit from this issue).
 
 **Answer:**
+"proceed and coordinate, sequence after [#196](https://github.com/kbajpai/codeo/issues/196)" (engineer, in the conversation, 2026-12-01). Read as: open the pull request now, and merge it after #196's. The pull request body says so. No plan round was run, so the footprint's `sequenced:` line stays `none`; the engineer can ask for that if the branch itself should wait.
 
 ## Notes
 
@@ -26,8 +27,15 @@ Round 1 not started: `/codeo:qc` is clear (round 2), the tree is clean and pushe
 
 ## Outcome
 
-_Pending_
+### Round 1 — pull request opened
+
+2026-12-01
+
+#266 https://github.com/kbajpai/codeo/pull/266
+
+Went out on `qc.md` Round 2, verdict: clear — forward to `/codeo:close`. No override. Q1 (overlap with #196 on `tests/live-signal.test.sh`) answered "proceed and coordinate, sequence after #196": the pull request body says to merge #196 first. Board: #256 In progress → In review on #3 Codeo.
 
 ## Log
 
 - 2026-12-01 — Q1 raised (overlap with #196 on `tests/live-signal.test.sh`); nothing archived, no pull request opened · cost: codeo 1.0.14 · 0m · sonnet-5-5 197k in + 682k cached / 2k out
+- 2026-12-01 — Q1 answered; archived the dossier, opened #266, moved the card to In review; board: In review on #256 · cost: codeo 1.0.14 · 13m · sonnet-5-5 204k in + 2.3M cached / 8k out
