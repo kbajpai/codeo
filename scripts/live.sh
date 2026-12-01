@@ -82,6 +82,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/machine.sh"
 [[ -z $CODEO_PROJECT_ROOT ]] || cd "$CODEO_PROJECT_ROOT"
 
 refresh=${CODEO_LIVE_REFRESH_SECONDS:-300}
@@ -100,55 +101,9 @@ bounded() {
     if command -v timeout > /dev/null 2>&1; then timeout "$push_timeout" "$@"; else "$@"; fi
 }
 
-# A lock field's value; the lock aligns its values with spaces after the colon.
-lock_field() { sed -n "s/^$1:[[:space:]]*//p" "$CODEO_STATE_DIR/active" | head -n 1; }
-
 # Printable single-line text of at most <n> characters, with no '@': nothing in a signal can look
 # like an email address or carry a second field.
 clean() { tr -c '[:print:]' ' ' <<< "$1" | tr -s ' ' | tr '@' '-' | cut -c "1-$2" | sed 's/^ //; s/ $//'; }
-
-# A label that is one valid ref component whatever the host calls itself: only [A-Za-z0-9._-],
-# at most 64 characters, no "..", no leading or trailing ".", no ".lock" suffix.
-ref_label() {
-    local label
-    label=$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-' | cut -c 1-64 | sed 's/\.\.*\./-/g; s/^\./-/; s/\.$/-/')
-    label=${label/%.lock/-lock}
-    [[ -n $label ]] || label=unknown
-    printf '%s' "$label"
-}
-
-# Where a web checkout keeps its first machine label, so a session id that changes later does not
-# publish under a second one.
-label_file() { git rev-parse --git-path codeo-live-machine; }
-
-# The saved web label, or nothing when there is none or it is not already a clean ref label.
-saved_label() {
-    local saved
-    saved=$(head -n 1 "$(label_file)" 2> /dev/null) || saved=
-    if [[ -n $saved && $(ref_label "$saved") == "$saved" ]]; then printf '%s' "$saved"; fi
-}
-
-machine_label() {
-    local host=$1 name= saved
-    if [[ -n ${CODEO_MACHINE:-} ]]; then
-        name=$CODEO_MACHINE
-    elif [[ $host == web ]] && saved=$(saved_label) && [[ -n $saved ]]; then
-        name=$saved
-    else
-        case $host in
-            container) name=$(lock_field volume); [[ -n $name ]] || name=$(lock_field sandbox) ;;
-            web)
-                name=$(lock_field session)
-                [[ -n $name && $name != unknown ]] || name=${CLAUDE_CODE_REMOTE_SESSION_ID:-}
-                name=${name#cse_}
-                name=${name#session_}
-                [[ -z $name || $name == unknown ]] || name=web-${name:0:8}
-                ;;
-        esac
-        [[ -n $name && $name != unknown ]] || name=$(hostname 2> /dev/null || echo unknown)
-    fi
-    ref_label "$name"
-}
 
 # The first assignee of the issue, or nothing on any failure.
 assignee_label() {
@@ -167,14 +122,14 @@ user_label() {
 # Sets issue, host, signal_ref and push_ref from the lock; non-zero when there is none to speak for.
 read_lock() {
     [[ -f $CODEO_STATE_DIR/active ]] || return 1
-    issue=$(lock_field issue)
-    host=$(lock_field host)
+    issue=$(codeo_lock_field issue)
+    host=$(codeo_lock_field host)
     [[ $issue =~ ^[1-9][0-9]{0,8}$ ]] || return 1
     case $host in container | web | local) ;; *) return 1 ;; esac
     # A hosted web session is web whatever its lock says (init may have written local): the label,
     # the route and the REST-fallback guard all follow. The lock file is left as it is.
     [[ ${CLAUDE_CODE_REMOTE:-} != true ]] || host=web
-    machine=$(machine_label "$host")
+    machine=$(codeo_machine_label "$host")
     signal_ref=refs/codeo/live/$issue/$machine
     # A hosted web session cannot write refs/codeo/live/*, but it can force-push a branch.
     if [[ $host == web ]]; then push_ref=refs/heads/codeo-live/$issue/$machine; else push_ref=$signal_ref; fi
@@ -198,7 +153,7 @@ beat() {
     echo "$now" > "$(stamp)"
     # A web checkout keeps the first label it publishes under; CODEO_MACHINE is never saved.
     if [[ $host == web && -z ${CODEO_MACHINE:-} ]]; then
-        printf '%s\n' "$machine" > "$(label_file)" 2> /dev/null || true
+        printf '%s\n' "$machine" > "$(codeo_label_file)" 2> /dev/null || true
     fi
 
     message_file=$(mktemp "$(git rev-parse --git-path codeo-live-message).XXXXXX")

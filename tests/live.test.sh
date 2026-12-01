@@ -285,6 +285,12 @@ printf 'issue:   104\nbranch:  feat/x\nstarted: 2026-11-15\nhost:    container\n
 run beat --force
 assert_eq "container, sandbox line" refs/codeo/live/104/codeo-104 "$(refs)"
 
+case_desc=machine_label_is_shared
+new_world; clone_with_lock 104 container codeo-9
+assert_eq "container volume" codeo-9 "$(cd "$clone" && CODEO_STATE_DIR="$clone/.codeo" bash -c 'source "$1/lib/machine.sh"; codeo_machine_label container' _ "$plugin" 2>&1)"
+new_world; clone_with_lock 104 web cse_abcdef123456
+assert_eq "web session" web-abcdef12 "$(cd "$clone" && CODEO_STATE_DIR="$clone/.codeo" bash -c 'source "$1/lib/machine.sh"; codeo_machine_label web' _ "$plugin" 2>&1)"
+
 case_desc=user_falls_back_to_git_user_name_and_never_an_email
 new_world; clone_with_lock 104 container codeo-104
 git -C "$clone" config user.name "Bob Builder"
