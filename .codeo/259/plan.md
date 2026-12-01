@@ -67,6 +67,25 @@ Calls I am making unless you say otherwise (each follows from the issue or from 
 
 - 2026-12-01 — to file with `/codeo:issue`: `/codeo:doctor` should check that `python3` is installed in the dev container (the engineer, on finding this container lacked it after #249 added it to the Dockerfile; the image had not been rebuilt). Collected by `/codeo:triage`.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-01-container-template-stamps-259.md` (committed) |
+| Shape | an executable plan under `docs/plans/`; no separate reference doc, the design is in the plan's Decisions table |
+
+**Decisions.** Q1: a per-file revision stamp (`# codeo-template: N`) in each of the 14 managed template sources, with `templates/containers.manifest` and a test that holds the bump, and `containers.sh --stamp` to make it. Q2: the existing `codeos_own_files_match_their_templates` case stays, and the `tests` job gains a named `containers.sh --check` step. Q3: `--force` is all or nothing, refusing the whole run when any file is newer, unless `--allow-downgrade`. Also: `--check` exits 0 when the only non-ok files are `newer`; the `differs` output line becomes `ok|older|newer|edited|missing`; doctor reports newer files as `ok` with a note naming `plugin.ref` and no `--force` command.
+
+**Rejected.** One revision for the whole template set; the plugin version as the stamp (equal between releases, the case in #196); a separate CI job; per-file `--force`.
+
+**Documentation moved.** `docs/container-templates.md`, `README.md` (the `containers` troubleshooting entry), `docs/skills.md`, `docs/updating.md`, `CONTRIBUTING.md`, `changelog.d/259.md`. No wiki module.
+
+**Intake questions resolved.** None; the stamp's encoding, which init left to this step, is Q1.
+
+**Overlap.** `overlap.sh 259` printed nothing. #261 (README rewrite) and #265 (release script) were at `init`/questions with no footprint when checked; the plan's README task is a minimal edit that rebases onto #261, and a release script that bumps `CODEO_VERSION` in the two `codeo` copies touches the same files as the stamp lines, which `/codeo:implement` should re-check at its start with `overlap.sh`.
+
+**Filed for triage.** `/codeo:doctor` should check that `python3` is installed in the dev container (a loose end in `## Notes`, no issue number).
+
 ### Footprint
 
 ```
@@ -76,10 +95,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-01 — Q1-Q3 raised · cost: codeo 1.0.14 · 2m · fable-5-2 69k in + 450k cached / 8k out
+- 2026-12-01 — planned: docs/plans/2026-12-01-container-template-stamps-259.md · cost: codeo 1.0.14 · 23m · fable-5-2 88k in + 763k cached / 13k out · sonnet-5-5 116k in + 1.2M cached / 25k out
