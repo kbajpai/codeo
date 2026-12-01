@@ -1865,6 +1865,26 @@ assert_eq "exit" 2 "$status"
 assert_contains "codeo line" "codeo: cannot tell who you are" "$err"
 assert_contains "intake line" "intake: cannot tell who is asking" "$err"
 
+case_desc="a_failed_steal_fires_onLeaseChange_for_the_removal"
+steal_world dev 7
+age_lease "$o" dev "$old"
+HOOK_FAIL=activate steal 9 "env abandoned" dev
+assert_eq "exit" 1 "$status"
+assert_eq "one change, for the removal" "change #9 dev" "$(cat "$CHANGE_LOG")"
+
+case_desc="a_failed_take_that_dropped_a_wait_fires_onLeaseChange"
+fresh_env
+run_full "$c" lease wait dev 7
+HOOK_FAIL=activate run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 1 "$status"
+assert_eq "one change" "change #7 dev" "$(cat "$CHANGE_LOG")"
+
+case_desc="a_failed_take_with_an_identical_net_state_fires_nothing"
+fresh_env
+HOOK_FAIL=activate run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 1 "$status"
+assert_eq "no change" 0 "$(changes)"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

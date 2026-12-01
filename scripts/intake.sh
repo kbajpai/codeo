@@ -197,6 +197,9 @@ fetch_mode=strict
 hook_issue=
 hook_resource=
 hook_override=
+# Whether abort_take announces its removal to hooks.onLeaseChange: set when the take or steal being
+# undone changed what origin held before it (a steal always; a take that ended waits).
+abort_notify=
 # environment.resource, read by lease() once the config is known to be usable.
 env_resource=
 
@@ -383,6 +386,7 @@ abort_take() {
         if publish "$new"; then
             rm -f "$lease_path"
             echo "intake: #$hook_issue's lease on $hook_resource was removed" >&2
+            [[ -z $abort_notify ]] || lease_changed
             attempt=0
             break
         fi
@@ -1065,6 +1069,8 @@ lease() {
                 new=$(build "$parent" "docs(codeo): lease $resource for #$issue" "$drop" "$path")
                 # The push is the compare-and-swap: refused means someone moved the branch, so the
                 # holder is read again rather than the take retried blindly.
+                abort_notify=
+                ! on_origin "$waiting" && ((${#expired[@]} == 0)) || abort_notify=1
                 if publish "$new"; then
                     rm -f "$waiting"
                     # Granted, so the hooks may run (see granted_hooks).
@@ -1144,6 +1150,7 @@ lease() {
                 # The push is the compare-and-swap, as in a take: refused means someone moved the
                 # branch, so the holder is read again.
                 if publish "$new"; then
+                    abort_notify=1
                     ! is_env "$resource" || granted_hooks || return 1
                     echo "intake: #$issue stole $resource from $from — recorded in $record"
                     lease_changed
