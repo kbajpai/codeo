@@ -16,23 +16,27 @@ intake="$plugin_root/scripts/intake.sh"
 
 export GIT_AUTHOR_NAME="Lease Test" GIT_AUTHOR_EMAIL="lease-test@example.com"
 export GIT_COMMITTER_NAME="Lease Test" GIT_COMMITTER_EMAIL="lease-test@example.com"
-# `github.sh user login` answers from this when GET /user is refused; the suite expects the
-# `git config user.email` fallback each clone sets.
-unset CODEO_GITHUB_LOGIN
+# No ambient git config: a case never reads the engineer's own.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+unset CODEO_GITHUB_LOGIN CODEO_MACHINE
 
 scratch_root=$(mktemp -d)
 cleanup() { rm -rf "$scratch_root"; }
 trap cleanup EXIT
 
-export HOME="$scratch_root/home"
-mkdir -p "$HOME"
+export HOME="$scratch_root/home" XDG_CONFIG_HOME="$scratch_root/xdg"
+mkdir -p "$HOME" "$XDG_CONFIG_HOME"
 
-# A `gh` that answers every call "Not Found" (exit 1): github.sh's `user login` then falls back to
-# `git config user.email`, which each clone sets below.
+# A `gh` that answers `gh api user` with $LEASE_LOGIN (default tester) as a User, or refuses it under
+# LEASE_NO_LOGIN=1, and every other call "Not Found" (exit 1).
 stub_bin="$scratch_root/bin"
 mkdir -p "$stub_bin"
 cat > "$stub_bin/gh" <<'STUB'
 #!/usr/bin/env bash
+if [[ ${1:-} == api && ${2:-} == user && -z ${LEASE_NO_LOGIN:-} ]]; then
+    printf '%s\tUser\n' "${LEASE_LOGIN:-tester}"
+    exit 0
+fi
 echo '{"message":"Not Found"}'
 exit 1
 STUB
@@ -61,7 +65,7 @@ if [[ ${HOOK_STEAL_AT:-} == "$name" ]]; then
     git clone -q -b codeo/intake "$HOOK_ORIGIN" "$t"
     if [[ ! -f $t/.codeo/intake/leases/dev.md ]]; then
         mkdir -p "$t/.codeo/intake/leases"
-        printf 'issue:   #%s\nbranch:  feat/other\nby:      other@example.com\nsince:   2026-01-01T00:00:00Z\npurpose: p\n' "${HOOK_STEAL_ISSUE:-8}" > "$t/.codeo/intake/leases/dev.md"
+        printf 'issue:   #%s\nbranch:  feat/other\nby:      %s\ncheckout: %s\nsince:   2026-01-01T00:00:00Z\npurpose: p\n' "${HOOK_STEAL_ISSUE:-8}" "${HOOK_STEAL_BY:-other}" "${HOOK_STEAL_CHECKOUT:-box-z}" > "$t/.codeo/intake/leases/dev.md"
         git -C "$t" add -A
         git -C "$t" commit -q -m steal
         git -C "$t" push -q origin codeo/intake
@@ -184,7 +188,6 @@ clone_of() {
     local dir
     dir=$(mktemp -d "$scratch_root/clone.XXXXXX")
     git clone -q "$1" "$dir"
-    git -C "$dir" config user.email tester@example.com
     printf '%s' "$dir"
 }
 
@@ -196,7 +199,7 @@ run_full() {
     : > "$HOOK_LOG"
     : > "$CHANGE_LOG"
     err_file=$scratch_root/stderr
-    out=$(cd "$clone" && PATH="$stub_bin:$PATH" bash "$intake" "$@" 2>"$err_file") || status=$?
+    out=$(cd "$clone" && CODEO_MACHINE=${CHECKOUT:-box-a} PATH="$stub_bin:$PATH" bash "$intake" "$@" 2>"$err_file") || status=$?
     err=$(cat "$err_file")
 }
 changes() { grep -c '^change' "$CHANGE_LOG" || true; }
@@ -228,8 +231,8 @@ run_full "$c" lease wait dev 9
 case_desc="tsv held then waiting"
 run_full "$c" lease list --tsv
 assert_eq "line count" 2 "$(printf '%s\n' "$out" | wc -l | tr -d ' ')"
-assert_matches "held row" "^held${tab}dev${tab}7${tab}tester@example.com${tab}${since}\$" "$(printf '%s\n' "$out" | sed -n 1p)"
-assert_matches "waiting row" "^waiting${tab}dev${tab}9${tab}tester@example.com${tab}${since}\$" "$(printf '%s\n' "$out" | sed -n 2p)"
+assert_matches "held row" "^held${tab}dev${tab}7${tab}tester${tab}${since}${tab}box-a\$" "$(printf '%s\n' "$out" | sed -n 1p)"
+assert_matches "waiting row" "^waiting${tab}dev${tab}9${tab}tester${tab}${since}${tab}box-a\$" "$(printf '%s\n' "$out" | sed -n 2p)"
 
 case_desc="human unchanged"
 run_full "$c" lease list
@@ -453,7 +456,7 @@ run_full "$c" lease take dev 7 deploy
 case_desc="a release by the wrong issue dies naming the holder"
 run_full "$c" lease release dev 8
 assert_eq "exit" 1 "$status"
-assert_contains "names the holder" "leased to #7, not #8" "$err"
+assert_contains "names the holder" "dev is held by tester in box-a (#7) — only the holder releases it, or steals it once it is stale" "$err"
 assert_eq "changes" 0 "$(changes)"
 assert_not_contains "no revoke" "revoke" "$(cat "$HOOK_LOG")"
 
@@ -614,8 +617,8 @@ run_full "$c" lease wait migrations:Clips 9
 assert_eq "wait exit" 0 "$status"
 assert_eq "origin files" $'.codeo/intake/leases/migrations_Clips.md\n.codeo/intake/leases/waiting/migrations_Clips-9.md' "$(leases_on "$o")"
 run_full "$c" lease list --tsv
-assert_matches "held row" "^held${tab}migrations:Clips${tab}7${tab}tester@example.com${tab}${since}"$'\n' "$out"$'\n'
-assert_matches "waiting row" "waiting${tab}migrations:Clips${tab}9${tab}tester@example.com${tab}${since}" "$out"
+assert_matches "held row" "^held${tab}migrations:Clips${tab}7${tab}tester${tab}${since}${tab}box-a"$'\n' "$out"$'\n'
+assert_matches "waiting row" "waiting${tab}migrations:Clips${tab}9${tab}tester${tab}${since}" "$out"
 run_full "$c" lease list
 assert_contains "held header" "== migrations:Clips — held" "$out"
 assert_contains "waiting header" "== migrations:Clips-9 — waiting" "$out"
@@ -717,7 +720,7 @@ run_full "$c" lease take dev 7 deploy
 assert_eq "granted: exit" 0 "$status"
 assert_not_contains "granted: no revoke" "revoke" "$(cat "$HOOK_LOG")"
 fresh_env
-HOOK_STEAL_AT=activate HOOK_STEAL_ISSUE=7 run_full "$c" lease take dev 7 deploy
+HOOK_STEAL_AT=activate HOOK_STEAL_ISSUE=7 HOOK_STEAL_BY=tester HOOK_STEAL_CHECKOUT=box-a run_full "$c" lease take dev 7 deploy
 assert_eq "lost to the same issue: exit" 0 "$status"
 assert_contains "lost to the same issue: reads itself as holder" "#7 already holds dev" "$out"
 assert_not_contains "lost to the same issue: no revoke" "revoke" "$(cat "$HOOK_LOG")"
@@ -1180,6 +1183,149 @@ case_desc="the_repo_declares_the_skill_resource"
 declared=no
 jq -e '.resources[] | select(.name == "skill" and .parameterised == true and (.paths | index("skills/**")) and (.paths | index("tests/*-skill.test.sh")))' "$plugin_root/.codeo/config.json" >/dev/null && declared=yes
 assert_eq "skill resource declared" yes "$declared"
+
+
+# --- who holds a lease: login and checkout -----------------------------------------------------
+
+lease_on() { git -C "$o" show "codeo/intake:.codeo/intake/leases/$1.md" 2>/dev/null || true; }
+
+case_desc="lease_records_by_and_checkout"
+o=$(origin_with)
+c=$(clone_of "$o")
+run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 0 "$status"
+assert_contains "by" "by:      tester" "$(lease_on dev)"
+assert_contains "checkout" "checkout: box-a" "$(lease_on dev)"
+run_full "$c" lease wait dev 9
+assert_contains "wait checkout" "checkout: box-a" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/waiting/dev-9.md)"
+
+case_desc="release_by_other_login_refused"
+o=$(origin_with)
+c=$(clone_of "$o")
+LEASE_LOGIN=alice run_full "$c" lease take dev 7 deploy
+before=$(lease_on dev)
+LEASE_LOGIN=bob run_full "$c" lease release dev 7
+assert_eq "exit" 1 "$status"
+assert_contains "line" "intake: dev is held by alice in box-a (#7) — only the holder releases it, or steals it once it is stale" "$err"
+assert_eq "unchanged" "$before" "$(lease_on dev)"
+assert_eq "revoke not run" "" "$(hooks_run)"
+
+case_desc="login_comparison_ignores_case"
+LEASE_LOGIN=Alice run_full "$c" lease release dev 7
+assert_eq "exit" 0 "$status"
+assert_eq "freed" "" "$(leases_on "$o")"
+
+case_desc="release_by_other_checkout_refused"
+o=$(origin_with)
+c=$(clone_of "$o")
+run_full "$c" lease take dev 7 deploy
+before=$(lease_on dev)
+CHECKOUT=box-b run_full "$c" lease release dev 7
+assert_eq "exit" 1 "$status"
+assert_contains "line" "dev is held by tester in box-a (#7)" "$err"
+assert_eq "unchanged" "$before" "$(lease_on dev)"
+run_full "$c" lease release dev 7
+assert_eq "holder releases" 0 "$status"
+
+case_desc="retake_other_checkout_refused_and_runs_no_hooks"
+o=$(origin_with)
+c=$(clone_of "$o")
+HOOK_ORIGIN=$o
+run_full "$c" lease take dev 7 deploy
+before=$(lease_on dev)
+CHECKOUT=box-b run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 1 "$status"
+assert_eq "no hooks" "" "$(cat "$HOOK_LOG")"
+assert_eq "no change hook" 0 "$(changes)"
+assert_matches "line" "intake: #7 holds dev — taken by tester in box-a since ${since}; this is tester in box-b\. Its recorded owner can take it over with: intake\.sh lease steal dev 7 \"<reason>\"" "$err"
+assert_eq "unchanged" "$before" "$(lease_on dev)"
+LEASE_LOGIN=carol run_full "$c" lease take dev 7 deploy
+assert_eq "other login exit" 1 "$status"
+assert_eq "other login no hooks" "" "$(cat "$HOOK_LOG")"
+
+case_desc="holder_retake_still_runs_hooks"
+run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 0 "$status"
+assert_contains "already holds" "already holds dev" "$out"
+assert_eq "hooks" "start preflight activate" "$(hooks_run)"
+
+case_desc="release_all_leaves_foreign_holder_exit_1"
+o=$(origin_with)
+c=$(clone_of "$o")
+run_full "$c" lease take terraform 7 x
+CHECKOUT=box-b run_full "$c" lease take postman 7 y
+CHECKOUT=box-b run_full "$c" lease release-all 7
+assert_eq "exit" 1 "$status"
+assert_contains "line" "terraform is held by tester in box-a (#7)" "$err"
+assert_contains "terraform stays" "terraform.md" "$(leases_on "$o")"
+assert_eq "own released" 0 "$(leases_on "$o" | grep -c postman || true)"
+assert_not_contains "no all-clear" "holds and waits for nothing" "$out"
+
+case_desc="check_other_checkout_exit_1"
+o=$(origin_with)
+c=$(clone_of "$o")
+run_full "$c" lease take dev 7 deploy
+run_full "$c" lease check dev 7
+assert_eq "holder exit" 0 "$status"
+CHECKOUT=box-b run_full "$c" lease check dev 7
+assert_eq "exit" 1 "$status"
+assert_contains "names holder" "tester in box-a" "$err"
+LEASE_LOGIN=bob run_full "$c" lease check dev 7
+assert_eq "other login exit" 1 "$status"
+
+case_desc="check_gates_a_deploy_on_the_holding_checkout"
+deploy_sh="$scratch_root/deploy.sh"
+printf '#!/usr/bin/env bash\nbash "%s" lease check dev 7 || exit $?\necho deployed\n' "$intake" > "$deploy_sh"
+run_deploy() { (cd "$c" && CODEO_MACHINE=${CHECKOUT:-box-a} PATH="$stub_bin:$PATH" bash "$deploy_sh" 2>&1) || return $?; }
+dep_status=0
+dep_out=$(run_deploy) || dep_status=$?
+assert_eq "holder deploys" 0 "$dep_status"
+assert_contains "deployed" "deployed" "$dep_out"
+dep_status=0
+dep_out=$(CHECKOUT=box-b run_deploy) || dep_status=$?
+assert_eq "second checkout blocked" 1 "$dep_status"
+assert_not_contains "no deploy" "deployed" "$dep_out"
+
+case_desc="old_lease_without_checkout_compares_login_only"
+o=$(origin_with)
+c=$(clone_of "$o")
+t=$(mktemp -d "$scratch_root/old.XXXXXX")
+git clone -q -b codeo/intake "$o" "$t"
+mkdir -p "$t/.codeo/intake/leases"
+printf 'issue:   #7\nbranch:  feat/x\nby:      tester\nsince:   2026-01-01T00:00:00Z\npurpose: p\n' > "$t/.codeo/intake/leases/terraform.md"
+git -C "$t" add -f -A
+git -C "$t" commit -q -m old
+git -C "$t" push -q origin codeo/intake
+CHECKOUT=box-b run_full "$c" lease check terraform 7
+assert_eq "check from another checkout needs no login or checkout" 0 "$status"
+CHECKOUT=box-b run_full "$c" lease take terraform 7 x
+assert_eq "same login retake" 0 "$status"
+LEASE_LOGIN=bob run_full "$c" lease release terraform 7
+assert_eq "other login refused" 1 "$status"
+CHECKOUT=box-b run_full "$c" lease release terraform 7
+assert_eq "same login any checkout releases" 0 "$status"
+run_full "$c" lease list --tsv
+
+case_desc="no_login_refuses_write_verbs"
+o=$(origin_with)
+c=$(clone_of "$o")
+for verb in "take dev 7 deploy" "wait dev 7" "release dev 7" "release-all 7"; do
+    # shellcheck disable=SC2086
+    LEASE_NO_LOGIN=1 run_full "$c" lease $verb
+    assert_eq "$verb exit" 1 "$status"
+    assert_contains "$verb codeo line" "codeo: cannot tell who you are" "$err"
+done
+assert_eq "nothing published" "" "$(leases_on "$o")"
+assert_eq "no hooks" "" "$(cat "$HOOK_LOG")"
+
+case_desc="list_tsv_has_checkout_column"
+o=$(origin_with)
+c=$(clone_of "$o")
+run_full "$c" lease take dev 7 deploy
+run_full "$c" lease wait dev 9
+CHECKOUT=box-b run_full "$c" lease list --tsv
+assert_matches "held" "^held${tab}dev${tab}7${tab}tester${tab}${since}${tab}box-a\$" "$(printf '%s\n' "$out" | sed -n 1p)"
+assert_matches "waiting" "^waiting${tab}dev${tab}9${tab}tester${tab}${since}${tab}box-a\$" "$(printf '%s\n' "$out" | sed -n 2p)"
 
 if ((failures)); then
     echo "$failures case(s) failed"

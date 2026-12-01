@@ -47,8 +47,8 @@
 #   `codeo:` line. A login and a slug never hold a dot, so everything after the first dot of a new-*
 #   directory is its owner. commit of a new-* directory, and --drop of one, is refused when the owner
 #   is not the caller (the login is compared without regard to case); a new-* name with no dot is a legacy
-#   draft, allowed, and the script says it treats it as yours. Only drafts, run files and run-file need a
-#   login: commit <N>, restore and every lease verb never call gh.
+#   draft, allowed, and the script says it treats it as yours. Only drafts, run files, run-file and the lease
+#   verbs need a login: commit <N> and restore never call gh.
 #
 # lease take:
 #   A lease is a lock on an exclusive resource, under .codeo/intake/leases/. The resource must be
@@ -64,6 +64,15 @@
 #   them does not end holding the lease: a hook refused, another issue won the race, the push
 #   failed, or the take was interrupted. A holder's own re-take runs the hooks again and keeps the
 #   lease (and its activation) whatever they answer.
+#   Who holds a lease: the file records issue, branch, by, checkout, since and purpose (then override,
+#   and stolen-from). by is the login from codeo_whoami; checkout is codeo_machine_label of the
+#   lock's host (the host's own label with no lock). take, wait, release and release-all need a
+#   login (codeo_whoami's `codeo:` line when there is none); check needs one only when the lease
+#   records a checkout, and an old lease without one is compared by login alone. The holder is the
+#   same login (case-insensitively) and, when the lease records a checkout, the same checkout. A
+#   take of a lease its issue holds from another checkout or login is refused before any hook, and
+#   a release by anyone else is refused; release-all leaves such a lease, releases the rest and
+#   exits 1. check exits 1 naming the holder when it is not the caller's.
 #   --override <reason> applies to environment.resource only. The reason is exported to the hooks
 #   as CODEO_OVERRIDE — whether it excuses anything is the hooks' decision — and recorded as the
 #   lease's last line, "override: <reason>". A holder's re-take with --override replaces that
@@ -96,7 +105,8 @@
 #
 # lease list --tsv:
 #   Prints one line per lease instead of the human form, tab-separated:
-#   held|waiting<TAB>resource<TAB>issue<TAB>by<TAB>since (issue is digits, no #). Held leases come
+#   held|waiting<TAB>resource<TAB>issue<TAB>by<TAB>since<TAB>checkout (issue is digits, no #; checkout
+#   is empty for an old lease). Held leases come
 #   first, then waiting ones, each in git ls-tree order; nothing is printed when there is no lease
 #   or no intake branch.
 #
@@ -126,6 +136,7 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/identity.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/machine.sh"
 [[ -n $CODEO_PROJECT_ROOT ]] || codeo_die "not inside a git repository"
 cd "$CODEO_PROJECT_ROOT"
 
@@ -152,8 +163,8 @@ env_resource=
 die() { echo "intake: $*" >&2; exit 1; }
 
 # The login of whoever is acting, or the one `codeo:` line of codeo_whoami and exit 1. A draft
-# directory (new-<slug>.<login>), run-file and commit triage|cleanup need it; commit <N>, restore and
-# every lease verb never call gh.
+# directory (new-<slug>.<login>), run-file, commit triage|cleanup and the lease write verbs need it;
+# commit <N> and restore never call gh.
 me() {
     local row login
     row=$(codeo_whoami) || exit 1
@@ -552,6 +563,32 @@ holder() {
 # The value of <key>: in the lease file <path> at <commit>, or nothing.
 field() { { git show "$1:$2" 2>/dev/null || true; } | sed -n "s/^$3: *//p" | head -n 1; }
 
+# Who is acting, set by lease() for the verbs that write: the GitHub login (codeo_whoami's `codeo:`
+# line and exit 1 when there is none) and this checkout, the machine label of the lock's host.
+who_login=
+who_checkout=
+lease_who() {
+    local host=local
+    who_login=$(me) || exit 1
+    if [[ -f $CODEO_STATE_DIR/active ]]; then host=$(codeo_lock_field host); fi
+    who_checkout=$(codeo_machine_label "${host:-local}")
+}
+
+# Whether the caller (lease_who) holds the lease file <path> at <commit>: the same login without
+# regard to case and, when the lease records a checkout, the same checkout.
+same_holder() {
+    local by checkout
+    by=$(field "$1" "$2" by)
+    checkout=$(field "$1" "$2" checkout)
+    [[ $(lc "$by") == "$(lc "$who_login")" ]] || return 1
+    [[ -z $checkout || $checkout == "$who_checkout" ]]
+}
+
+# The line that refuses a release by anyone but the holder: <resource> <commit> <lease path>.
+not_holder_line() {
+    echo "$1 is held by $(field "$2" "$3" by) in $(field "$2" "$3" checkout) (#$(holder "$2" "$3")) — only the holder releases it, or steals it once it is stale"
+}
+
 # The commit time (epoch seconds) of the newest commit on origin's intake branch that deleted
 # <resource>'s lease file, or nothing when it was never held (or never freed).
 lease_freed_at() {
@@ -691,6 +728,7 @@ lease() {
             [[ $issue =~ ^[0-9]+$ ]] || die "issue must be a number, got $issue"
             path=$base/leases/$(lease_file "$resource").md
             waiting=$base/leases/waiting/$(lease_file "$resource")-$issue.md
+            lease_who
             ;;
     esac
     hook_issue=$issue hook_resource=$resource
@@ -730,7 +768,14 @@ lease() {
             else
                 held=$(holder "$(origin_tip)" "$path")
             fi
-            [[ $held != "$issue" ]] || return 0
+            if [[ $held == "$issue" ]]; then
+                # An old lease records no checkout: it is the issue's alone and asks for no login.
+                [[ -n $(field "$(origin_tip)" "$path" checkout) ]] || return 0
+                lease_who
+                ! same_holder "$(origin_tip)" "$path" || return 0
+                echo "intake: #$issue holds $resource for $(field "$(origin_tip)" "$path" by) in $(field "$(origin_tip)" "$path" checkout), not for $who_login in $who_checkout" >&2
+                return 1
+            fi
             echo "intake: #$issue does not hold $resource (${held:+held by #}${held:-not held})" >&2
             return 1
             ;;
@@ -765,6 +810,8 @@ lease() {
                 parent=$(tip "$path" "$waiting")
                 held=$(holder "$(origin_tip)" "$path")
                 if [[ $held == "$issue" ]]; then
+                    same_holder "$(origin_tip)" "$path" ||
+                        die "#$issue holds $resource — taken by $(field "$(origin_tip)" "$path" by) in $(field "$(origin_tip)" "$path" checkout) since $(field "$(origin_tip)" "$path" since); this is $who_login in $who_checkout. Its recorded owner can take it over with: intake.sh lease steal $resource $issue \"<reason>\""
                     echo "intake: #$issue already holds $resource"
                     if is_env "$resource"; then
                         # Holding it already, this checkout keeps its activation however the hooks
@@ -851,9 +898,8 @@ lease() {
                     checked=1
                 fi
                 mkdir -p "$(dirname "$path")"
-                printf 'issue:   #%s\nbranch:  %s\nby:      %s\nsince:   %s\npurpose: %s\n' \
-                    "$issue" "$(git branch --show-current)" \
-                    "$(bash "$CODEO_PLUGIN_ROOT/scripts/github.sh" user login 2>/dev/null || git config user.email)" \
+                printf 'issue:   #%s\nbranch:  %s\nby:      %s\ncheckout: %s\nsince:   %s\npurpose: %s\n' \
+                    "$issue" "$(git branch --show-current)" "$who_login" "$who_checkout" \
                     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$purpose" > "$path"
                 [[ -z $override ]] || echo "override: $override" >> "$path"
                 # Taking the lease ends this issue's wait, in the same commit.
@@ -903,9 +949,8 @@ lease() {
                     renewed=1
                 fi
                 mkdir -p "$(dirname "$waiting")"
-                printf 'issue:   #%s\nbranch:  %s\nby:      %s\nsince:   %s\n' \
-                    "$issue" "$(git branch --show-current)" \
-                    "$(bash "$CODEO_PLUGIN_ROOT/scripts/github.sh" user login 2>/dev/null || git config user.email)" \
+                printf 'issue:   #%s\nbranch:  %s\nby:      %s\ncheckout: %s\nsince:   %s\n' \
+                    "$issue" "$(git branch --show-current)" "$who_login" "$who_checkout" \
                     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$waiting"
                 new=$(build "$parent" "docs(codeo): #$issue waits for $resource" "" "$waiting")
                 if publish "$new"; then
@@ -932,7 +977,7 @@ lease() {
                     ! is_env "$resource" || revoke
                     return 0
                 fi
-                [[ $held == "$issue" ]] || die "$resource is leased to #$held, not #$issue — only its holder releases it"
+                [[ $held == "$issue" ]] && same_holder "$(origin_tip)" "$path" || die "$(not_holder_line "$resource" "$(origin_tip)" "$path")"
                 new=$(build "$parent" "docs(codeo): release $resource from #$issue" "$path")
                 if publish "$new"; then
                     rm -f "$path"
@@ -950,6 +995,8 @@ lease() {
             issue=${2:?issue number}
             [[ $issue =~ ^[0-9]+$ ]] || die "issue must be a number, got $issue"
             hook_issue=$issue
+            lease_who
+            local kept=
             # tip's fetch is what makes origin_tip current; origin_tip never fetches.
             tip >/dev/null
             parent=$(origin_tip)
@@ -958,6 +1005,11 @@ lease() {
             for file in $(git ls-tree --name-only "$parent" -- "$base/leases/"); do
                 [[ $file == *.md ]] || continue
                 if [[ $(holder "$parent" "$file") == "$issue" ]]; then
+                    if ! same_holder "$parent" "$file"; then
+                        echo "intake: $(not_holder_line "$(lease_name "$(basename "$file" .md)")" "$parent" "$file")" >&2
+                        kept=1
+                        continue
+                    fi
                     lease release "$(lease_name "$(basename "$file" .md)")" "$issue"
                 fi
             done
@@ -982,6 +1034,7 @@ lease() {
             defer_notify=
             hook_issue=$issue hook_resource=
             [[ -z $notify_pending ]] || lease_changed
+            [[ -z $kept ]] || return 1
             echo "intake: #$issue holds and waits for nothing"
             ;;
         list)
@@ -999,7 +1052,7 @@ lease() {
                     [[ $file == *.md ]] || continue
                     found=1
                     if [[ -n $tsv ]]; then
-                        printf '%s\t%s\t%s\t%s\t%s\n' held "$(lease_name "$(basename "$file" .md)")" "$(holder "$parent" "$file")" "$(field "$parent" "$file" by)" "$(field "$parent" "$file" since)"
+                        printf '%s\t%s\t%s\t%s\t%s\t%s\n' held "$(lease_name "$(basename "$file" .md)")" "$(holder "$parent" "$file")" "$(field "$parent" "$file" by)" "$(field "$parent" "$file" since)" "$(field "$parent" "$file" checkout)"
                         continue
                     fi
                     echo "== $(lease_name "$(basename "$file" .md)") — held"
@@ -1009,7 +1062,7 @@ lease() {
                     found=1
                     if [[ -n $tsv ]]; then
                         resource_name=$(basename "$file" .md)
-                        printf '%s\t%s\t%s\t%s\t%s\n' waiting "$(lease_name "${resource_name%-*}")" "$(holder "$parent" "$file")" "$(field "$parent" "$file" by)" "$(field "$parent" "$file" since)"
+                        printf '%s\t%s\t%s\t%s\t%s\t%s\n' waiting "$(lease_name "${resource_name%-*}")" "$(holder "$parent" "$file")" "$(field "$parent" "$file" by)" "$(field "$parent" "$file" since)" "$(field "$parent" "$file" checkout)"
                         continue
                     fi
                     echo "== $(lease_name "$(basename "$file" .md)") — waiting"
