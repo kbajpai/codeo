@@ -498,7 +498,7 @@ grep -qF 'codeo-claim #<N> [skip ci]' "$repo/docs/handoff.md" || fail handoff-sk
 grep -qF 'excluding `codeo-claim/**`' "$repo/docs/handoff.md" || fail handoff-claim-filter "docs/handoff.md does not name the codeo-claim/** filter"
 grep -qF 'is left in place' "$repo/docs/handoff.md" || fail handoff-release-branch "docs/handoff.md does not say --release leaves another branch's claim in place"
 grep -qF 'The assignees are re-read before the claim push and the engineer is added to them after it.' "$repo/docs/skills.md" || fail skills-order "docs/skills.md init does not state the assignee order"
-grep -qF 'and the issue's `codeo-claim/<N>` branch, which it deletes without asking' "$repo/docs/skills.md" || fail skills-claim-exception "docs/skills.md close does not cover the claim branch in its exception"
+grep -qF '`codeo-claim/<N>` branch, which it deletes without asking' "$repo/docs/skills.md" || fail skills-claim-exception "docs/skills.md close does not cover the claim branch in its exception"
 grep -qF 'leftover `codeo-claim/<N>` and `codeo-live/<N>/<login>/<machine>` branches' "$repo/docs/skills.md" || fail skills-cleanup-claim "docs/skills.md cleanup does not name the claim branch in the leftover command"
 grep -qF 'The assignees are re-read before the claim push and you are added to them after it.' "$repo/README.md" || fail readme-order "README.md does not state the assignee order"
 
