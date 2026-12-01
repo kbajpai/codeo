@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, resumed. Q1-Q5 are answered (the engineer took every recommendation) and the draft is `.codeo/261/plan-draft.md`, awaiting review. The survey: the README (794 lines, 13 `##` sections, 100 KB) and every test and file that reads it are mapped.
+Round 1, resumed. Q1-Q5 are answered, the plan is approved and written to `docs/plans/2026-12-01-readme-landing-page-261.md` (unstaged), and the footprint is committed. `overlap.sh` then raised Q6 (#259 now has a footprint that overlaps in five files); the outcome waits for it. The survey: the README (794 lines, 13 `##` sections, 100 KB) and every test and file that reads it are mapped.
 
 What the survey found that shapes the questions:
 
@@ -106,6 +106,14 @@ B, with the link check reaching every tracked `*.md` outside `docs/plans/`, `.co
 
 **Answer:**
 A. Sequence after #259 (the engineer: "Go with your picks").
+
+### Q6 — #259's plan is written; its footprint overlaps this one in five files. Still sequence after it?
+
+**Why it matters:** Q5 was raised from #259's plan notes, before it had a footprint. `overlap.sh` now reads #259's pushed footprint and prints five overlaps, which it counts as new because Q5 did not quote them as printed: `glob:README.md`, `glob:docs/updating.md`, `glob:docs/container-templates.md`, `glob:docs/skills.md` and `glob:CONTRIBUTING.md`. #259 is `#259`, branch `fix/259-doctor-s-containers-check-cannot`, assigned to kbajpai, at step `plan`, and it now waits on `/codeo:implement`; its plan is `docs/plans/2026-12-01-container-template-stamps-259.md`. Of the five, `README.md` and `docs/updating.md` are the ones this plan moves text out of and into, so a conflict there is the expensive kind; `docs/skills.md` and `CONTRIBUTING.md` get small link and paragraph edits from this plan; `docs/container-templates.md` gets link retargets. There is no `exclusive:` overlap (#259 lists `none`; this plan's `skill:meta` and `skill:cleanup` are not held by it). #265 (`feat/265-add-release-script-that-bumps`, kbajpai, step `init`) has no footprint yet; `overlap.sh` printed nothing for it, and if it edits `docs/release-checklist.md` this plan also edits that page, so it will be compared again when it plans.
+
+**Options:** *sequence after #259* (my recommendation; it is the answer to Q5 and covers all five, since `/codeo:implement` for this issue starts only after #259 merges and its edits are then part of what moves) · *proceed and coordinate* · *re-scope* (leave the five pages alone and move only text that #259 does not touch, which fails the criteria that the README shrink and moves be complete).
+
+**Answer:**
 
 ## Notes
 
