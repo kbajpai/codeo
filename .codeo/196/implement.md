@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 done (the answer to `qc.md` round 1): F1-F4 and the cheap non-blocking items F5, F8, F9 are fixed, the merged base (#256) re-checked, and the full suite passes. Ready for `/codeo:qc`.
+Round 3 done (the answer to `qc.md` round 2): F13-F16 and the cheap non-blocking items F17-F21 and F23 are fixed, and the full suite passes. Ready for `/codeo:qc`.
 
 ## Questions
 
@@ -85,7 +85,38 @@ None. The plan settled the design; no question was raised in this step.
 - The nonce uses `date +%s%N`; on BSD `%N` is literal, leaving pid and `$RANDOM`, which still separate same-machine racers.
 - Not done (qc F6, F7, F10, F11, F12): the queue place a failed first take loses; `README.md`, `scripts/cleanup.sh` and `skills/cleanup/SKILL.md` for per-login web branches; the signal user and lease `by:` coming from different sources; old-layout signal refs that `clear` never deletes; the `--override` re-run wording in the exit-3 skill text. Each belongs to `/codeo:issue`; none was filed.
 
+
+### Round 3 — 2026-12-01
+(send-back from qc.md round 2)
+
+**Base sync.** `sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 196` printed nothing.
+
+**Findings checked against the code before work** (`superpowers:receiving-code-review`): F14, F15 and F16 were read in `scripts/live.sh`, `scripts/lock.sh` and `docs/handoff.md` and held; F13 was reproduced by the reviewer in 3 of 3 rounds. All four became work.
+
+**Built** (commits `e045429`..`2590f79`, subagent model `sonnet`, one implementer for the code and one for the text, each with a scoped re-review that found one further defect in the first fix, noted below):
+
+1. F13 `7ab5f37`, `11890d4`: a steal that lost its push to a concurrent steal or take by the same issue changes nothing, runs no hook and exits 1. The refusal fires only when the lease file differs from this invocation's first read, so a push lost to an unrelated commit on the intake branch retries as before (the first version refused on any lost push; the re-review caught it). Tests `steal_owner_racer` (distinct and same-second) and the unrelated-commit case.
+2. F14 `ff98b91`: the signal's user is a login resolved through `github.sh user login`, cached in the git directory (`codeo-live-login`); `beat` checks its throttle before calling out; `clear` uses the cache first; with no login nothing is published and `others` prints nothing. The `git config user.name` and issue-assignee fallbacks are gone from the ref path. Six new or reworked cases; the tests that pinned the old fallbacks now pin the new rule.
+3. F21 `e045429`: a take refusal names `in <checkout>` only when the lease records one.
+4. F15 `63ebebb`: `scripts/lock.sh` header, `docs/handoff.md` and the four skills' step 0 say that `--override` with a live session exits 3 before recording, and that the re-run passes the same `--override` beside `--confirm-live`.
+5. F16 `3f8d2e7`: the "information only" sentences say that `lock.sh verify` asks and `lease steal` refuses on a live signal, which never decides ownership.
+6. F17, F20, F18, F19, F23 `7d0cdeb`, `673503d`, `6805551`, `1a299d5`, `a1c6989`, `1f60b9e`: the QC lease-check exit-1 text, the holder's re-take two output lines, the checkout-less lease's `lease check`, the stuck lease after a refused removal, and the `intake.sh` header's verb list.
+7. `dfb1037`, `b68d695`, `2590f79`: `docs/handoff.md`, `docs/home-checkout.md` and `changelog.d/196.md` describe the resolved-login signal, the `clear` bounds, "once per throttle window" and the steal-race refusal; the web-signal docs pin names the login cache.
+
+**Documentation pages changed:** `docs/handoff.md`, `docs/home-checkout.md`, `skills/plan`, `implement`, `qc` and `close` `SKILL.md`, `changelog.d/196.md`.
+
+**Build result:** suite `shell`, build command `true`: exit 0. Full `bash tests/run.sh` at head: `all cases passed`. No shared environment is configured, so no lease or deploy applies.
+
+**Deviations and follow-ups, none blocking** (all from the re-review, left as they are):
+
+- With no resolvable login `live.sh others` prints nothing and exits 0, so `lock.sh verify` skips the live-session question silently rather than noting unreadable signals. The docs state it; making `others` exit 1 would have `verify` print the note.
+- `clear` with no cached login makes one bounded lookup and up to two deletes (24 s at the default timeout against a 20 s hook); with a cached login it makes at most the two deletes.
+- A cached login from another account is used first by `clear` and when a lookup fails; negligible.
+- The `STUB_ASSIGNEE` handling in the `tests/live.test.sh` stub stays: the web no-login test uses it to prove an assignee never names a signal.
+- Not done (qc F6, F7, F11, F12, F22): the queue place a failed first take loses; `README.md`, `scripts/cleanup.sh` and `skills/cleanup/SKILL.md` for per-login web branches; old-layout signal refs that `clear` never deletes; a take that reports success after an interruption between the push and the trap. Each belongs to `/codeo:issue`; none was filed.
+
 ## Log
 
 - 2026-12-01 — round 1: plan tasks 1-11 built and reviewed, final review fix wave applied · cost: codeo 1.0.14 · 149m · sonnet-5-5 2M in + 50.6M cached / 317k out
 - 2026-12-01 — round 2: qc round 1 sent back F1-F4; fixed with F5, F8, F9 · cost: codeo 1.0.14 · 44m · sonnet-5-5 288k in + 11.8M cached / 63k out
+- 2026-12-01 — round 3: qc round 2 sent back F13-F16; fixed with F17-F21, F23 · cost: codeo 1.0.14 · 40m · sonnet-5-5 417k in + 11.2M cached / 61k out
