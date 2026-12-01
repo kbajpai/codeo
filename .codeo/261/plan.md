@@ -1,0 +1,126 @@
+# Issue #261 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/261 |
+| Branch | `docs/261-make-readme-short-landing-page` |
+| Updated | 2026-12-01 |
+
+## Where this stands
+
+Round 1. The README (794 lines, 13 `##` sections, 100 KB) and every test and file that reads it are mapped. Q1-Q5 are open and nothing is drafted until they are answered. Q1 and Q4 decide the layout; Q5 is the overlap with #259.
+
+What the survey found that shapes the questions:
+
+- Troubleshooting (173 lines) and Configuration (88 lines) are only about a third of the README. Under 200 lines needs Installing, Setting a project up (with Adopting containers, 148 lines), Your first workflow, Updating and Uninstalling to leave too.
+- The anchors other files use are less scary than they look. In-repo links into the root README name only six `##`/`###` slugs: `#installing`, `#requirements`, `#your-first-workflow`, `#setting-a-project-up`, `#configuration`, `#adopting-codeo-with-containers` (from `docs/quickstart.md`, `docs/home-checkout.md`, `docs/container-templates.md`, `CONTRIBUTING.md`, `.devcontainer/README.md`). The six `.devcontainer/README.md#…` and `.sbx/README.md#…` anchors you may have seen belong to those sub-READMEs and do not move. No script, skill, hook or template names a README section.
+- The tests are the real cost. `tests/readme.test.sh` pins the 13 headings in order, the Configuration table (against the config key list), the Troubleshooting entries, Setting a project up and Adopting codeo, and `](docs/quickstart.md)` appearing exactly twice. `tests/install.test.sh` pins the install transcripts and the first JSON block, and requires 13 headings and at least 8 install blocks across README and `docs/updating.md`. Five more tests pin single phrases (`meta-skill`, `cleanup-skill`, `init`, `close-removal`, `quickstart`, `sandbox`). Every one is repointed at the page the text moves to, with the assertion unchanged, so that "the moved sections are complete" is checked by the existing tests rather than by me.
+- Link checking exists only for five hard-coded pages (`readme.test.sh` L93-96) and checks anchors there only. `docs/handoff.md`, `docs/skills.md`, `docs/dossier.md`, `CONTRIBUTING.md` and both sub-READMEs are never checked. `.devcontainer/README.md:18` already points at a README heading that does not exist, and `:296` points at `#adopting-codeo-with-containers`, which no test would catch moving.
+- `codeo update`'s output is quoted nowhere in the README today (only prose at the `## Updating` section), and #260 has not started (no branch, nothing in flight). Its output cannot be shown until it exists.
+
+## Questions
+
+### Q1 — How far does the move go?
+
+**Why it matters:** it sets the file list for the whole plan. The issue names Troubleshooting and Configuration, but those two alone leave about 530 lines, so "under about 200 lines" cannot be met by moving them only.
+
+**Options:**
+
+- **A. Move every long section, verbatim, to its own page under `docs/` (my recommendation).** Configuration to `docs/configuration.md`; Troubleshooting to `docs/troubleshooting.md`; Requirements and Installing to `docs/installing.md`; Setting a project up, Running on the host and Adopting codeo with containers to `docs/setting-up.md`; Your first workflow to `docs/first-workflow.md`; the Updating section (with its `codeo update` paragraph) to `docs/updating.md`, which already exists and the README already links; Uninstalling to `docs/uninstalling.md`. The text moves unchanged, as the issue's out-of-scope line requires; each new page gets a one-line intro, a back link to the README and, where it is long, `<details>` blocks (Q3).
+- **B. Move only Troubleshooting and Configuration, and trim the rest in place.** Trimming is rewriting content, which the issue puts out of scope, and the README would still not reach 200 lines without cutting the install transcripts and the first-workflow steps.
+- **C. As A, but fold Uninstalling into `docs/updating.md`** instead of a page of its own: one page fewer, but `updating.md` is titled for updating, replacing and restoring and would grow a topic it was not written for.
+
+**Answer:**
+
+### Q2 — What stays in the README, and what does it show?
+
+**Why it matters:** this is the design of the landing page, and the criteria say only "short, attractive, diagram renders".
+
+Proposed shape, about 110-130 lines, which you can correct line by line:
+
+```
+# codeo                       one-line tagline
+[ci badge] [release badge]
+what it is, in two sentences (keeps: unrelated to SYSGO's CODEO IDE and GoCodeo)
+
+## How it works               a Mermaid flowchart of the six steps, each node labelled
+                              with its dossier file; the qc→implement and close→implement
+                              send-back edges; "merged → archived in .codeo/done/N"
+## Quick start                one install command and a numbered list of 6 lines:
+                              install · restart · /codeo:setup · /codeo:doctor ·
+                              /codeo:issue · the six steps
+## Documentation              one table: Install · Set a project up · First workflow ·
+                              Configuration · Troubleshooting · Update · Uninstall · Quick
+                              start for the host command · every existing docs/ page
+## The skills                 the nine-row skills table, as it is today
+## Contributing               the two sentences, as they are today
+```
+
+My calls inside it: the badges are the `ci` workflow status and the latest release tag; the diagram is simpler than the one at README line 326 (which moves to `docs/first-workflow.md` with the steps) so that it reads at a glance; the requirements line (bash 4.3, `jq`, `git`, `gh`, `claude`) stays as one sentence above the install command because the install command fails without them.
+
+**Options:** approve as drawn · change which sections stay · different badges or no badges.
+
+**Answer:**
+
+### Q3 — Which long lists become collapsible, and how?
+
+**Why it matters:** the issue asks for "collapsible sections for long lists" and the tests read these pages with awk helpers (`section`, `subsection`, `entry`) that find text by `##`, `###` and `**lead.**` lines.
+
+**Options:**
+
+- **A. Keep every `##`/`###` heading and bold lead outside a `<details>`, and wrap what follows the heading in it (my recommendation):** the Configuration table's five groups (a `<summary>` naming the group), the three Troubleshooting groups' entries, the install transcripts and the 25-line `codeo-init.sh` output block. The headings stay visible and linkable, the helpers keep finding them, and nothing needs a different slug. GitHub renders Markdown inside `<details>` when blank lines surround it; the plan's link check treats the tags as plain text.
+- **B. Wrap each entry or table row individually:** more clicks, and a bold lead inside a `<summary>` is not found by `entry`.
+- **C. No collapsing in Troubleshooting** (readers search it by Ctrl-F, which does not open a closed `<details>`); collapse Configuration and the transcripts only.
+
+**Answer:**
+
+### Q4 — What happens to the old anchors, and what does the link check cover?
+
+**Why it matters:** "keep every inbound anchor working" has an inside and an outside. Inside the repo I can retarget every link and the check proves it. Outside it (GitHub issues, closed PRs, blog posts, a teammate's bookmark) a link like `README.md#configuration` can only land somewhere sensible if the README keeps something at that slug.
+
+**Options:**
+
+- **A. Retarget every in-repo link to the page the text moved to, and leave the old README slugs to dangle outside.** Smallest README; a bookmark to `#troubleshooting` lands on the top of the page.
+- **B. As A, plus an invisible `<a id="installing"></a>` shim at the right place in the README for each old `##` slug (`installing`, `requirements`, `setting-a-project-up`, `your-first-workflow`, `configuration`, `troubleshooting`, `updating`, `uninstalling`) (my recommendation).** Each shim sits in the README's section that now links to the moved page (the Documentation table row), so an outside link lands next to the way to the content. The `###` slugs inside moved sections (`#adopting-codeo-with-containers`, `#checks-from-codeodoctor`, …) are not shimmed; they move with their text, and the in-repo links to them are retargeted.
+- **C. Keep all 13 `##` headings in the README as two-line sections that link out.** Every old `##` slug works without shims, the 13-heading tests would barely change, but the README becomes an index of 13 stubs rather than a landing page.
+
+The link check is a new `tests/links.test.sh`, and I need your call on its reach too. My recommendation: every tracked `*.md` outside `docs/plans/`, `.codeo/`, `tests/fixtures/` and `examples/` (historical plans and archived dossiers link to things that have since moved on purpose); it checks that each relative link's file exists and each `#anchor` is a heading slug of the target, an explicit `<a id>`, or an `id` in a `<details>`'s heading, using the slug function `readme.test.sh` already has. Its own self-check includes a deliberately broken link, as `readme.test.sh`'s `slugs` does. It fails today on `.devcontainer/README.md:18` (a heading that does not exist); I fix that link to `docs/home-checkout.md` in the same change, since a link check that starts red helps nobody.
+
+**Options for the check:** that reach (recommended) · only the pages this change touches · as recommended but also `docs/plans/**` (it will fail on old plans, which I would not edit).
+
+**Answer:**
+
+### Q5 — #259 also edits the README. Proceed, sequence after it, or re-scope?
+
+**Why it matters:** `#259`, branch `fix/259-doctor-s-containers-check-cannot`, assigned to kbajpai, is at `init (working)` with its plan questions Q1-Q3 open and no footprint yet. Its own plan names `README.md` (the `containers` entry under Troubleshooting) as a page it changes, and `docs/container-templates.md`, `docs/skills.md`, `docs/updating.md`, `docs/release-checklist.md` and `CONTRIBUTING.md`. This plan moves that README entry to `docs/troubleshooting.md`, so whichever lands second has to redo its edit by hand: git cannot carry a change to a paragraph into the file it moved to. Overlap: `README.md` (and `docs/updating.md`, which Q1 also edits). `inflight.sh` shows #259 `changed: none`, so there is nothing to diff yet; `overlap.sh` runs again at the footprint step and will raise anything else it finds.
+
+**Options:**
+
+- **A. Sequence after #259 (my recommendation).** This plan is written now; `/codeo:implement` starts once #259 has merged. #259's README edit is one paragraph; redoing it in the new place is small, whereas moving 700 lines and then asking #259 to find its paragraph is not. The `sequenced:` line reads `after #259 — both edit the README's containers entry (Q5)`.
+- **B. Proceed and coordinate.** Both run now; #259 is told its README edit will have to follow the move into `docs/troubleshooting.md`. Whoever merges second rebases.
+- **C. Re-scope:** leave Troubleshooting's `containers` entry in the README until #259 merges. It keeps one anchor in the README and breaks the "moved sections are complete" criterion.
+
+**Answer:**
+
+## Notes
+
+Calls I am making unless you say otherwise (each follows from the issue, the survey or what the code does today):
+
+- One pull request. The diff is mostly moved text, which a reviewer follows with `git diff --color-moved`, and splitting it would leave the repo with half the README moved and a test list that mixes both states.
+- `#260`: the README and the new pages do not quote `codeo update`'s output. `docs/updating.md` gets the moved `codeo update` paragraph unchanged, and #260, which already lists "update the README, `docs/updating.md` and the man page" as a requirement, changes it there. I add a comment on #260 saying the README no longer holds update text. This is the one acceptance-adjacent line in the issue ("show the new `codeo update` output") that cannot be met before #260 exists; I need you to confirm it (it is not among the four acceptance criteria). If you would rather #261 wait for #260, say so and Q5 gains a second overlap.
+- Tests are repointed, not weakened: every assertion in `readme.test.sh`, `install.test.sh`, `meta-skill.test.sh`, `cleanup-skill.test.sh`, `init.test.sh`, `quickstart.test.sh`, `close-removal.test.sh` and `sandbox.test.sh` that reads moved text reads the new page with the same pattern. Absence checks (`powershell`, `fetches the five host scripts`, `never macOS`, `Claim line`, `23 written`) cover the new pages too, so moved text does not escape them. The `pages` array in `readme.test.sh` gains the new pages, which also puts them under its path, command and link checks. New README heading list replaces the 13-heading pin in `readme.test.sh` and `install.test.sh`.
+- Install blocks: `install.test.sh` requires at least 8 install transcripts across README and `docs/updating.md`; it is changed to read `docs/installing.md` and `docs/updating.md`, with the minimum unchanged.
+- `docs/release-checklist.md` lines 75 and 79 tell the engineer to edit `README.md`'s `--version` example and the `codeo vA -> vB` replace line at each release; those lines move to `docs/installing.md` and `docs/updating.md`, so the checklist is updated to name them.
+- Documentation pages moved by this change: all of the above, plus the links in `docs/quickstart.md`, `docs/home-checkout.md`, `docs/container-templates.md`, `CONTRIBUTING.md` and `.devcontainer/README.md`. No skill file changes (`exclusive:` is `none`); no `skills/**` or `tests/*-skill.test.sh` is touched, so the `skill` lease does not apply.
+- `changelog.d/261.md` is added (a documentation change with no behaviour or schema effect, `Safe to bump mid-workflow: yes`).
+- This lock's `host` is `container`, so no task runs on the engineer's host and no shell question is needed. There is no shared environment (`environment.resource` unset) and no `invariants` document, so there are no lease markers and no invariant check.
+- Test proof per task is `bash tests/run.sh <pattern>` for the file the task repoints (the suite has no single-test filter), and `bash tests/run.sh` at the end.
+- `engineering:system-design` and `engineering:architecture` are not used: nothing here is a new component or a technology choice.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-01 — Q1-Q5 raised · cost: unavailable
