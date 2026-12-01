@@ -58,12 +58,14 @@
 #   share the lease file name x_y, so avoid configuring both.
 #   The config's environment.resource alone has side effects. Its take needs the branch to contain
 #   origin/<baseBranch>, since the environment is about to run this branch and one missing merged
-#   work would roll it back. It then runs the environment.hooks, in order: start, preflight,
-#   activate — each before the lease is published, and a non-zero exit from any of them refuses the
-#   take and publishes nothing, --override or not. revoke runs when a take that began running
-#   them does not end holding the lease: a hook refused, another issue won the race, the push
-#   failed, or the take was interrupted. A holder's own re-take runs the hooks again and keeps the
-#   lease (and its activation) whatever they answer.
+#   work would roll it back. It then publishes the lease first — the push is the compare-and-swap —
+#   and only then runs the environment.hooks, in order: start, preflight, activate. A take that
+#   loses the race runs no hook and no revoke. A non-zero exit from any of them refuses the take,
+#   --override or not: the lease is removed in a second commit (the issue's own wait is not
+#   restored), revoke runs, and the take exits 1. An interruption (INT, TERM) or an abort while the
+#   hooks run does the same. If origin refuses that removal, the line says to run
+#   `intake.sh lease release` and revoke still runs. A holder's own re-take runs the hooks again and
+#   keeps the lease (and its activation) whatever they answer.
 #   Who holds a lease: the file records issue, branch, by, checkout, since and purpose (then override,
 #   and stolen-from). by is the login from codeo_whoami; checkout is codeo_machine_label of the
 #   lock's host (the host's own label with no lock). take, wait, release and release-all need a
@@ -84,8 +86,9 @@
 #   Each is a shell command from the config, run with `bash -c` from the project root with
 #   CODEO_ISSUE (digits), CODEO_RESOURCE and CODEO_OVERRIDE (empty without --override) exported;
 #   its stdout and stderr are the caller's. An absent hook is skipped, and with no
-#   environment.resource configured no environment hook runs at all. environment.hooks.deployed is
-#   not read here.
+#   environment.resource configured no environment hook runs at all. On a take the hooks see the
+#   lease already on origin, and revoke must be safe to run when activation never finished.
+#   environment.hooks.deployed is not read here.
 #
 # lease wait and the queue:
 #   A wait queues an issue behind the holder, and the queue binds: while any earlier wait has right
@@ -332,10 +335,36 @@ env_hooks() {
         rc=0
         run_hook "$name" || rc=$?
         if ((rc)); then
-            echo "intake: $hook_resource refused — the $name hook exited $rc; nothing was published${hook_override:+ (--override does not cover a failing hook)}" >&2
+            echo "intake: $hook_resource refused — the $name hook exited $rc${hook_override:+ (--override does not cover a failing hook)}" >&2
             return 1
         fi
     done
+}
+
+# A take that published the environment's lease and then failed — a hook refused, or the take was
+# interrupted: remove the lease in a second commit (its own wait is not restored), then revoke.
+# Globals only, as the EXIT/INT/TERM trap can fire after lease()'s frame is gone. A removal origin
+# refuses leaves the lease, and the line says how to release it by hand; revoke runs either way.
+abort_take() {
+    trap - EXIT INT TERM
+    local lease_path attempt parent new
+    lease_path=$base/leases/$(lease_file "$hook_resource").md
+    for ((attempt = 1; attempt <= attempts; attempt++)); do
+        parent=$(tip "$lease_path") || break
+        # Only this take's own lease is removed.
+        [[ $(holder "$(origin_tip)" "$lease_path") == "$hook_issue" ]] || { attempt=0; break; }
+        new=$(build "$parent" "docs(codeo): release $hook_resource from #$hook_issue — a hook refused it" "$lease_path")
+        if publish "$new"; then
+            rm -f "$lease_path"
+            echo "intake: #$hook_issue's lease on $hook_resource was removed" >&2
+            attempt=0
+            break
+        fi
+    done
+    if ((attempt)); then
+        echo "intake: could not remove #$hook_issue's lease on $hook_resource — release it with: intake.sh lease release $hook_resource $hook_issue" >&2
+    fi
+    revoke
 }
 
 # Exit 0 when <resource> is the configured environment's.
@@ -745,7 +774,7 @@ lease_name() {
 }
 
 lease() {
-    local head op=${1:-} resource= issue= purpose path waiting attempt parent held new file found= override= checked= ls_status activated_new= row n end drop base_branch
+    local head op=${1:-} resource= issue= purpose path waiting attempt parent held new file found= override= checked= ls_status row n end drop base_branch
     local -a expired=()
     # An unusable config ends the script here, in the top-level shell, in one line: every lease verb
     # reads the resource list from it.
@@ -845,11 +874,7 @@ lease() {
                     echo "intake: #$issue already holds $resource"
                     if is_env "$resource"; then
                         # Holding it already, this checkout keeps its activation however the hooks
-                        # end — never revoked on this path. That includes the traps an earlier
-                        # attempt of this same take set (a concurrent take of this issue published
-                        # first): left in place, the EXIT trap would revoke the holder's activation.
-                        if [[ -n $activated_new ]]; then trap - EXIT INT TERM; fi
-                        activated_new=
+                        # end — never revoked on this path, and no trap is set.
                         if [[ -z $checked ]]; then
                             if ! env_hooks; then
                                 echo "intake: #$issue still holds $resource — the lease is unchanged" >&2
@@ -888,45 +913,16 @@ lease() {
                 fi
                 if [[ -n $held ]]; then
                     git show "$(origin_tip):$path" >&2
-                    # The hooks ran for a take that is now lost: give the activation back.
-                    if [[ -n $activated_new ]]; then
-                        trap - EXIT INT TERM
-                        revoke
-                    fi
                     die "$resource is leased to #$held — record the wait with 'lease wait', or ask its holder"
                 fi
                 head=$(queue_head "$resource" "$issue")
                 if [[ -n $head ]]; then
-                    if [[ -n $activated_new ]]; then
-                        trap - EXIT INT TERM
-                        revoke
-                    fi
                     die "$resource is #${head%% *}'s turn — it has waited since $(field "$(origin_tip)" "$base/leases/waiting/$(lease_file "$resource")-${head%% *}.md" since) and keeps right of way until ${head#* }; record your own wait with 'lease wait', or ask #${head%% *}"
                 fi
                 expired=()
                 while read -r n end; do
                     [[ -z $n ]] || expired+=("$n $end")
                 done < <(queue_expired "$resource" "$issue")
-                if is_env "$resource" && [[ -z $checked ]]; then
-                    # The traps go up before the first hook, not after: a hook may take seconds,
-                    # and an interruption (Ctrl-C, a closed terminal, a killed agent) or a set -e
-                    # abort in that window would otherwise leave this checkout activated for a
-                    # lease it does not hold. The revoke hook must therefore be safe to run when
-                    # activation never finished. Until the lease is published, INT and TERM
-                    # become exits so the EXIT trap runs and the status is still signal-style.
-                    # This runs in the top-level shell (the dispatch below calls `lease` directly), so
-                    # the traps are the process's.
-                    activated_new=1
-                    trap revoke EXIT
-                    trap 'exit 130' INT
-                    trap 'exit 143' TERM
-                    if ! env_hooks; then
-                        trap - EXIT INT TERM
-                        revoke
-                        return 1
-                    fi
-                    checked=1
-                fi
                 mkdir -p "$(dirname "$path")"
                 printf 'issue:   #%s\nbranch:  %s\nby:      %s\ncheckout: %s\nsince:   %s\npurpose: %s\n' \
                     "$issue" "$(git branch --show-current)" "$who_login" "$who_checkout" \
@@ -943,9 +939,25 @@ lease() {
                 # The push is the compare-and-swap: refused means someone moved the branch, so the
                 # holder is read again rather than the take retried blindly.
                 if publish "$new"; then
-                    # Granted: the activation stays with the holder.
-                    trap - EXIT INT TERM
                     rm -f "$waiting"
+                    if is_env "$resource"; then
+                        # Granted, so the hooks may run: a take that lost the race above ran none and
+                        # has nothing to revoke. The traps go up now, before the first hook: a hook
+                        # may take seconds, and an interruption (Ctrl-C, a closed terminal, a killed
+                        # agent) or a set -e abort in that window would otherwise leave a lease
+                        # published for an environment that never activated. INT and TERM become
+                        # exits so the EXIT trap runs and the status is still signal-style. This
+                        # runs in the top-level shell (the dispatch below calls `lease` directly),
+                        # so the traps are the process's.
+                        trap abort_take EXIT
+                        trap 'exit 130' INT
+                        trap 'exit 143' TERM
+                        if ! env_hooks; then
+                            abort_take
+                            return 1
+                        fi
+                        trap - EXIT INT TERM
+                    fi
                     echo "intake: #$issue took $resource"
                     for row in ${expired[@]+"${expired[@]}"}; do
                         echo "intake: dropped #${row%% *}'s wait for $resource — right of way ended ${row#* }"
@@ -956,10 +968,6 @@ lease() {
                     return 0
                 fi
             done
-            if [[ -n $activated_new ]]; then
-                trap - EXIT INT TERM
-                revoke
-            fi
             push_failed lease
             ;;
         wait)

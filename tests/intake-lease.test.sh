@@ -45,8 +45,8 @@ chmod +x "$stub_bin/gh"
 # The environment hooks: one script, named by its first argument. It logs
 # "<hook> #<CODEO_ISSUE> <CODEO_RESOURCE> <published|unpublished> override=<CODEO_OVERRIDE>" to
 # $HOOK_LOG, where published says whether origin's intake branch already carries the resource's
-# lease. HOOK_FAIL=<hook> makes that hook exit 4 with a reason on stderr; HOOK_STEAL_AT=<hook> has
-# another issue (HOOK_STEAL_ISSUE, default 8) take dev on origin while it runs; HOOK_KILL_AT=<hook>
+# lease. HOOK_FAIL=<hook> makes that hook exit 4 with a reason on stderr; HOOK_REFUSE_AT=<hook> makes
+# origin refuse every later push of the intake branch while it runs; HOOK_KILL_AT=<hook>
 # sends $HOOK_KILL to the take's own shell.
 hook_sh="$scratch_root/hook.sh"
 cat > "$hook_sh" <<'HOOK'
@@ -60,17 +60,9 @@ if [[ -n ${HOOK_LOG:-} ]]; then
     fi
     echo "$name #${CODEO_ISSUE:-} ${CODEO_RESOURCE:-} $state override=${CODEO_OVERRIDE:-}" >> "$HOOK_LOG"
 fi
-if [[ ${HOOK_STEAL_AT:-} == "$name" ]]; then
-    t=$(mktemp -d)
-    git clone -q -b codeo/intake "$HOOK_ORIGIN" "$t"
-    if [[ ! -f $t/.codeo/intake/leases/dev.md ]]; then
-        mkdir -p "$t/.codeo/intake/leases"
-        printf 'issue:   #%s\nbranch:  feat/other\nby:      %s\ncheckout: %s\nsince:   2026-01-01T00:00:00Z\npurpose: p\n' "${HOOK_STEAL_ISSUE:-8}" "${HOOK_STEAL_BY:-other}" "${HOOK_STEAL_CHECKOUT:-box-z}" > "$t/.codeo/intake/leases/dev.md"
-        git -C "$t" add -A
-        git -C "$t" commit -q -m steal
-        git -C "$t" push -q origin codeo/intake
-    fi
-    rm -rf "$t"
+if [[ ${HOOK_REFUSE_AT:-} == "$name" ]]; then
+    printf '#!/bin/sh\nexit 1\n' > "$HOOK_ORIGIN/.git/hooks/pre-receive"
+    chmod +x "$HOOK_ORIGIN/.git/hooks/pre-receive"
 fi
 if [[ ${HOOK_KILL_AT:-} == "$name" ]]; then
     # The signal goes to the take's own shell: the topmost process still running intake.sh.
@@ -587,7 +579,7 @@ case_desc="the environment resource still requires the base branch"
 run_full "$c" lease take dev 7 deploy
 assert_eq "exit" 1 "$status"
 assert_contains "the message" "this branch does not contain origin/main — merge it in first, then take dev" "$err"
-assert_eq "no lease" "" "$(leases_on "$o")"
+assert_eq "the lease is removed" "" "$(leases_on "$o")"
 assert_eq "no hook ran" "" "$(cat "$HOOK_LOG")"
 
 case_desc="the environment resource names a base branch origin does not have, not a dead network"
@@ -668,30 +660,34 @@ assert_eq "only the other issue's waits remain" $'.codeo/intake/leases/waiting/k
 export HOOK_ORIGIN
 fresh_env() { o=$(origin_with "${1:-}"); c=$(clone_of "$o"); HOOK_ORIGIN=$o; }
 
-case_desc="activate_runs_after_preflight_and_before_publish"
+case_desc="hooks_see_the_lease_published"
 fresh_env
 run_full "$c" lease take dev 7 deploy
 assert_eq "exit" 0 "$status"
-assert_eq "order and state" $'start #7 dev unpublished override=\npreflight #7 dev unpublished override=\nactivate #7 dev unpublished override=' "$(cat "$HOOK_LOG")"
+assert_eq "order and state" $'start #7 dev published override=\npreflight #7 dev published override=\nactivate #7 dev published override=' "$(cat "$HOOK_LOG")"
 assert_contains "took" "intake: #7 took dev" "$out"
-assert_eq "published after" ".codeo/intake/leases/dev.md" "$(leases_on "$o")"
+assert_eq "kept" ".codeo/intake/leases/dev.md" "$(leases_on "$o")"
 assert_eq "one change" 1 "$(changes)"
-fresh_env
-HOOK_FAIL=preflight run_full "$c" lease take dev 7 deploy
-assert_eq "a failed preflight: exit" 1 "$status"
-assert_eq "a failed preflight: no activate" "start preflight revoke" "$(hooks_run)"
-assert_eq "a failed preflight: nothing published" "" "$(leases_on "$o")"
-fresh_env
-HOOK_FAIL=start run_full "$c" lease take dev 7 deploy
-assert_eq "a failed start: exit" 1 "$status"
-assert_eq "a failed start: no preflight" "start revoke" "$(hooks_run)"
-assert_contains "a failed start: says which" "the start hook exited 4" "$err"
-assert_eq "a failed start: nothing published" "" "$(leases_on "$o")"
-fresh_env
-HOOK_FAIL=activate run_full "$c" lease take dev 7 deploy
-assert_eq "a failed activate: exit" 1 "$status"
-assert_eq "a failed activate: revoked" "start preflight activate revoke" "$(hooks_run)"
-assert_eq "a failed activate: nothing published" "" "$(leases_on "$o")"
+
+case_desc="failing_hook_removes_the_lease_and_revokes"
+for hook in start preflight activate; do
+    fresh_env
+    run_full "$c" lease wait dev 7
+    HOOK_FAIL=$hook run_full "$c" lease take dev 7 deploy
+    assert_eq "$hook: exit" 1 "$status"
+    assert_contains "$hook: says which" "dev refused — the $hook hook exited 4" "$err"
+    assert_contains "$hook: the hook's reason" "$hook: the environment did not answer" "$err"
+    case $hook in
+        start) want="start revoke" ;;
+        preflight) want="start preflight revoke" ;;
+        *) want="start preflight activate revoke" ;;
+    esac
+    assert_eq "$hook: hooks run" "$want" "$(hooks_run)"
+    assert_eq "$hook: revoked after the lease was removed" "revoke #7 dev unpublished override=" "$(tail -n 1 "$HOOK_LOG")"
+    assert_eq "$hook: no lease, and the own wait is not restored" "" "$(leases_on "$o")"
+    assert_contains "$hook: the removal is its own commit" "release dev" "$(git -C "$o" log --format=%s codeo/intake | head -n 1)"
+    assert_eq "$hook: local branch agrees with origin" "$(git -C "$o" rev-parse codeo/intake)" "$(git -C "$c" rev-parse refs/heads/codeo/intake)"
+done
 
 case_desc="preflight_failure_refuses_even_under_override"
 fresh_env
@@ -700,30 +696,32 @@ assert_eq "exit" 1 "$status"
 assert_contains "the hook's reason" "preflight: the environment did not answer" "$err"
 assert_contains "the refusal" "dev refused — the preflight hook exited 4" "$err"
 assert_contains "the override does not cover it" "--override does not cover a failing hook" "$err"
-assert_eq "nothing published" "" "$(leases_on "$o")"
-assert_eq "the hook saw the override" "preflight #7 dev unpublished override=the check is wrong" "$(sed -n 2p "$HOOK_LOG")"
-assert_eq "changes" 0 "$(changes)"
+assert_eq "no lease left" "" "$(leases_on "$o")"
+assert_eq "the hook saw the override" "preflight #7 dev published override=the check is wrong" "$(sed -n 2p "$HOOK_LOG")"
 
-case_desc="revoke_runs_when_the_take_does_not_end_holding"
+case_desc="unpublish_failure_names_the_release_command"
 fresh_env
-HOOK_STEAL_AT=activate run_full "$c" lease take dev 7 deploy
-assert_eq "lost to another issue: exit" 1 "$status"
-assert_contains "lost to another issue: names the holder" "dev is leased to #8" "$err"
-assert_eq "lost to another issue: revoked once" "start preflight activate revoke" "$(hooks_run)"
+HOOK_FAIL=preflight HOOK_REFUSE_AT=preflight run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 1 "$status"
+assert_contains "the refusal" "dev refused — the preflight hook exited 4" "$err"
+assert_contains "the release command" "intake.sh lease release dev 7" "$err"
+assert_eq "still revoked" "start preflight revoke" "$(hooks_run)"
+assert_eq "the lease is still on origin" ".codeo/intake/leases/dev.md" "$(leases_on "$o")"
+rm -f "$o/.git/hooks/pre-receive"
+run_full "$c" lease release dev 7
+assert_eq "the named command frees it" 0 "$status"
+assert_eq "freed" "" "$(leases_on "$o")"
+
+case_desc="a push refused runs no hook and no revoke"
 fresh_env
 refuse_intake "$o"
 run_full "$c" lease take dev 7 deploy
 assert_eq "push refused: exit" 3 "$status"
-assert_eq "push refused: revoked" "start preflight activate revoke" "$(hooks_run)"
+assert_eq "push refused: no hook at all" "" "$(cat "$HOOK_LOG")"
 fresh_env
 run_full "$c" lease take dev 7 deploy
 assert_eq "granted: exit" 0 "$status"
 assert_not_contains "granted: no revoke" "revoke" "$(cat "$HOOK_LOG")"
-fresh_env
-HOOK_STEAL_AT=activate HOOK_STEAL_ISSUE=7 HOOK_STEAL_BY=tester HOOK_STEAL_CHECKOUT=box-a run_full "$c" lease take dev 7 deploy
-assert_eq "lost to the same issue: exit" 0 "$status"
-assert_contains "lost to the same issue: reads itself as holder" "#7 already holds dev" "$out"
-assert_not_contains "lost to the same issue: no revoke" "revoke" "$(cat "$HOOK_LOG")"
 fresh_env
 run_full "$c" lease take dev 7 deploy
 run_full "$c" lease take dev 8 other
@@ -735,6 +733,30 @@ HOOK_FAIL=revoke run_full "$c" lease release dev 7
 assert_eq "a failing revoke on a no-op release: exit" 0 "$status"
 assert_contains "a failing revoke says so" "the revoke hook exited 4" "$err"
 
+case_desc="two_takers_one_wins_runs_no_hooks_for_the_loser"
+for round in 1 2 3 4 5; do
+    fresh_env
+    c2=$(clone_of "$o")
+    : > "$HOOK_LOG"
+    # Issue 7 from $c, issue 8 from $c2, both at once; whichever push lands first holds the lease.
+    (cd "$c" && PATH="$stub_bin:$PATH" CODEO_MACHINE=box-a bash "$intake" lease take dev 7 deploy >"$scratch_root/race7.out" 2>"$scratch_root/race7.err") &
+    pid7=$!
+    (cd "$c2" && PATH="$stub_bin:$PATH" CODEO_MACHINE=box-a bash "$intake" lease take dev 8 deploy >"$scratch_root/race8.out" 2>"$scratch_root/race8.err") &
+    pid8=$!
+    s7=0 s8=0
+    wait "$pid7" || s7=$?
+    wait "$pid8" || s8=$?
+    assert_eq "round $round: exactly one exit 0" 1 "$(( (s7 == 0) + (s8 == 0) ))"
+    assert_eq "round $round: the other exit 1" 1 "$(( (s7 == 1) + (s8 == 1) ))"
+    assert_eq "round $round: the hooks ran once, for the winner only" "start preflight activate" "$(hooks_run)"
+    assert_not_contains "round $round: no revoke" "revoke" "$(cat "$HOOK_LOG")"
+    assert_eq "round $round: one lease on origin" ".codeo/intake/leases/dev.md" "$(leases_on "$o")"
+    winner=7
+    ((s7 == 0)) || winner=8
+    assert_contains "round $round: the lease is the winner's" "issue:   #$winner" "$(lease_text)"
+    assert_eq "round $round: every hook ran for the winner" 3 "$(grep -c "#$winner dev published" "$HOOK_LOG" || true)"
+done
+
 # The kill walks /proc to find the take's own shell, so the signal cases run only where it exists.
 proc_only() {
     [[ $(uname -s) == Linux && -r /proc/self/stat ]] && return 0
@@ -742,13 +764,13 @@ proc_only() {
     return 1
 }
 for sig in TERM:143 INT:130; do
-    case_desc="a take interrupted by ${sig%:*} during activate revokes and publishes nothing"
+    case_desc="interrupted_take_removes_the_lease (${sig%:*} during activate)"
     if proc_only; then
         fresh_env
         HOOK_KILL_AT=activate HOOK_KILL=${sig%:*} run_full "$c" lease take dev 7 deploy
         assert_eq "exit" "${sig#*:}" "$status"
         assert_eq "revoked" "start preflight activate revoke" "$(hooks_run)"
-        assert_eq "no lease" "" "$(leases_on "$o")"
+        assert_eq "the lease is removed" "" "$(leases_on "$o")"
     fi
 done
 case_desc="a holder's re-take interrupted during activate keeps its activation"
@@ -805,7 +827,7 @@ case_desc="--override needs a reason"
 fresh_env
 run_full "$c" lease take dev 7 deploy --override
 assert_eq "exit" 1 "$status"
-assert_eq "no lease" "" "$(leases_on "$o")"
+assert_eq "the lease is removed" "" "$(leases_on "$o")"
 
 case_desc="a resource other than the environment's rejects --override and runs no hook"
 fresh_env
