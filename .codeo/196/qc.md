@@ -146,8 +146,59 @@ Environment: none configured; nothing to release or check.
 
 **Routing: back to `/codeo:implement`** — fix F13 (an owner-steal race: the loser of a lost push must not take what another steal or take wrote after its attempt began, with a test racing two owner steals from different checkouts), F14 (resolve the signal's login once, publish under no non-login fallback, no `gh` call on a throttled beat, and a `clear` that fits the SessionEnd hook), F15 (the override and confirm-live order in `docs/handoff.md`, the `lock.sh` header and the four skills' step 0) and F16 (the "information only" sentences). The non-blocking findings may ride the same round.
 
+### Round 3 — 2026-12-01
+
+Graded base: a16c08f40cf2389f3f2c00d71484c7fefe290571
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`, exit 0, so no `Behind:` line. `overlap.sh 196` printed nothing.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the `.codeo/196/*` dossiers and `changelog.d/196.md`). No `deploy=` line; no shared environment is configured.
+
+**Build.** Suite `shell`, build command `true`: exit 0.
+
+**Tests.** Suite `shell`, `bash tests/run.sh`, run whole at head `deb4590`: `all cases passed`, exit 0.
+
+**Criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| Releasing another login's lease is refused | `tests/intake-lease.test.sh` release and release-all refusals; `same_holder` | met |
+| A second checkout of the same issue is told who holds it and does not re-run the hooks | `scripts/intake.sh` take refusal names holder and checkout before any hook; second-checkout cases | met |
+| A stale holder can be stolen with a recorded entry; a live holder cannot | `lease steal`; steal, `leases/stolen/` and live-holder refusal cases | met |
+| Two simultaneous takers: one wins, the other runs no hooks | `same_identity_racer` (ok, fail, same_second), the different-issue race, and `steal_owner_racer` (two owner steals, with an unrelated-commit case) | met |
+| Tests cover each case (leases) | the cases above | met |
+| Two logins on one issue publish two signals; neither overwrites the other | `two_logins_two_signals`, `two_web_sessions_on_one_issue_publish_two_branches` in `tests/live.test.sh` | met |
+| `clear` and `sweep` leave the other login's signal | `clear_leaves_other_login`, `sweep_leaves_other_login` in `tests/live.test.sh` | met |
+| A second session sees the first and must confirm | `second_session_exit_3_names_it`, `confirm_live_passes_and_records_note` in `tests/lock-verify.test.sh` | met |
+| Tests cover each case (signals) | the cases above | met |
+
+**Footprint.** `overlap.sh --outside 196`: `docs/home-checkout.md`, `scripts/cleanup.sh`, `skills/init/SKILL.md`, `tests/live-signal.test.sh`. `plan.md` has no `### Round 2`, so this stays non-blocking (as F7).
+
+**Round 2's blocking findings** — F13 (blocking in round 2) — fixed by `7ab5f37` and `11890d4`; F14 (blocking in round 2) — fixed by `ff98b91`; F15 (blocking in round 2) — fixed by `63ebebb`; F16 (blocking in round 2) — fixed by `3f8d2e7`. F17-F21 and F23 are fixed (`7d0cdeb`, `673503d`, `6805551`, `1a299d5`, `1f60b9e`, `e045429`). Checked in the code and the docs; the F13 and F14 tests exist and pass.
+
+**Independent review** (`opus`, description `QC review: issue #196 round 3`, given the criteria and the diff only). Its verdict: "With fixes", no Critical issue. It ran the intake-lease, live, lock-verify, live-signal and github suites at head: all pass. It reproduced issue 1 by hand (`scratchpad/repro1.sh`). Its Declined-to-judge list (a second session of the same login on the same machine label, one confirmation per checkout, `verify` passing with a note on unreadable signals, the owner's steal skipping the age bound, a release with no lock, old email-owned leases, hooks' behaviour after a steal, an owner's steal racing a `--override` re-take) was read; each is a documented design limit or outside the criteria.
+
+**Documentation check.** The round 2 fixes read true. Defects found: three pages still describe the old sweep and cleanup (F24); the `live.sh` header (F26); `docs/home-checkout.md` (F29).
+
+**Findings**
+
+- **F24 — blocking — `/codeo:implement`'s.** The per-login web branch `codeo-live/<N>/<login>/<machine>` is invisible to `/codeo:cleanup`, and three pages still say the old thing. (a) `scripts/cleanup.sh:195` `leftover_proof` matches only `codeo-live/<N>/<one segment>`, so a `<login>/<machine>` branch (every branch written from now on) is never listed, though `sweep` deletes only the caller's own: another login's branches, and any branch from a close run inside a web session, stay on origin with nothing to find them. This was recorded as a follow-up in round 2 (F6 family), but the pages now claim the opposite. (b) `README.md:397` says close "deletes the issue's `codeo-live/<issue>/*` branches on origin" and `docs/skills.md:214` says its exception covers "the issue's own `codeo-live/<issue>/*` live-signal branches", both untrue after this change (it deletes the caller's own). (c) `skills/close/SKILL.md:642` says "`/codeo:cleanup` prints it with the branch's exact name once the issue is finished", false for every per-login branch. Checked in the files. Cause (Phase 1): the change moved the branch shape and updated the sweep, the close skill's step text and the handoff pages, but left `cleanup.sh`'s name pattern and these three sentences on the old shape. Fix: either teach `leftover_proof` the `<login>/<machine>` shape (with the other login's branch printed for that login to run, as step 17 does) and its skill text and docs, or correct the three sentences to say the caller's own branches and that another login's stay, and file the gap; the engineer chooses. A false documentation claim about a changed behaviour is blocking under the rule that decided F16.
+- **F25 — non-blocking — `/codeo:implement`'s.** A second take in the same checkout, arriving while a first take's hooks run, takes the holder's re-take branch (it lost no push, so `lost` is empty), runs the hooks beside the first, and exits 0 "already holds" even if the first's failing hook then removes the lease (`scripts/intake.sh:999-1048` with `abort_take`). Reproduced by the reviewer: A (activate fails) and B 1.5 s later; B exit 0, origin holds no lease. Not blocking: it is one login running two takes in one checkout, a holder's re-take is by design, and the criterion's "two simultaneous takers" is met for takers that race the push; a local in-progress marker would close it.
+- **F26 — non-blocking — `/codeo:implement`'s.** The `scripts/live.sh` header (lines 22-26) describes `sweep` as a bounded `git ls-remote` then one `git push --delete`; the code fetches the `codeo-live/*` heads and reads commit messages for old-layout branches.
+- **F27 — non-blocking — `/codeo:implement`'s.** `lease steal` by an issue's owner moving the lease between its own checkouts is refused by another issue's recent wait (`scripts/intake.sh:1126-1129`), though the issue already holds the lease and a holder's re-take is exempt from the queue.
+- **F28 — non-blocking — `/codeo:implement`'s.** `sweep` trusts the `user:` line of an old-layout branch; a branch written before the upgrade by a web session whose login lookup failed carries the assignee's name there, so the assignee's sweep can delete another engineer's old-layout branch (`scripts/live.sh:247-251`). Affects only pre-upgrade branches.
+- **F29 — non-blocking — `/codeo:implement`'s.** `docs/home-checkout.md:9` says `live.sh` "publishes the signal without `jq`" and, later in the same sentence, that with no cached login it publishes nothing; the first clause is wrong when no login is cached.
+- Carried, unchanged and non-blocking: F22 (a take interrupted between the push and the trap), F6, F7, F11, F12 as recorded earlier.
+
+No issue was filed from this pass; the non-blocking findings are recorded here for `/codeo:triage`.
+
+Environment: none configured; nothing to release or check.
+
+**Routing: back to `/codeo:implement`** — fix F24 only: choose between teaching `cleanup.sh` (and its skill text and docs) the `<login>/<machine>` shape, and correcting `README.md:397`, `docs/skills.md:214` and `skills/close/SKILL.md:642` and filing the gap. F25-F29 may ride the same round, and none sends the change back on its own.
+
 ## Log
 
 - 2026-12-01 — round 1 stopped at step 2: Q1 raised (overlap with #256 on `tests/live-signal.test.sh`) · cost: codeo 1.0.14 · 0m · opus-5-5 90k in + 574k cached / 2k out
 - 2026-12-01 — round 1: Q1 answered (A), build, suite, criteria and review run; back to `/codeo:implement` on F1-F4 · cost: codeo 1.0.14 · 21m · opus-5-5 268k in + 5.2M cached / 36k out · sonnet-5-5 116k in + 1.3M cached / 10k out
 - 2026-12-01 — round 2: build, suite, criteria and review run; back to `/codeo:implement` on F13-F16 · cost: codeo 1.0.14 · 6m · opus-5-5 359k in + 5M cached / 33k out · sonnet-5-5 27k in + 1.2M cached / 6k out
+- 2026-12-01 — round 3: build, suite, criteria and review run; back to `/codeo:implement` on F24 · cost: codeo 1.0.14 · 8m · opus-5-5 257k in + 4.3M cached / 31k out · sonnet-5-5 109k in + 554k cached / 2k out
