@@ -30,3 +30,11 @@ Round 1. Request: when `/codeo:init #<N>` runs in the home container, it should 
 ## Outcome
 
 _Pending — written at the review gate._
+
+## Answers (2026-12-01)
+
+- Q1: keep "no engine in the home container"; a service outside the home container, on the server, launches the issue container.
+- Q2: wants the launch without leaving the home container's session; optionally the container is signed in via `claude auth login`; then attaches with VS Code remotely.
+- Q3: containers only; sandboxes are being phased out.
+- Scope: Linux only for now (home and issue containers both on Linux). Day 2: a pool of servers, the home container asking any of them in turn (round-robin); not in this issue.
+- Lean (non-binding, for /codeo:plan): `codeo serve` on the host, Unix socket in a directory mounted only into the home container, fixed `start <N> <branch>` / `status <N>` protocol that re-validates against origin; login left as a documented one-step follow-up.
