@@ -151,6 +151,19 @@ None. The plan settled the design; no question was raised in this step.
 **Deferred, non-blocking:** F31 (two local checkouts on one host share a label), F33 (a push that failed after origin accepted it), and F22, F25, F27, F28, unchanged.
 
 
+### Round 6 — 2026-12-01
+(send-back from qc.md round 5)
+
+**Base sync.** `sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 196` printed nothing.
+
+**Built.**
+- F34 (blocking in round 5), `b524412`: `lease steal` computes whether the caller is the lease issue's own owner (the lock names the issue and `lock.sh verify --no-live` passes) before the queue check, and skips the queue for that caller; every other steal still meets it. Tests `steal_by_owner_is_not_held_by_the_queue` (the owner steals from a second checkout while #5 waits past the grace) and `steal_by_same_issue_non_owner_meets_the_queue` (the same issue without a verified owner is refused). `docs/handoff.md` (the steal paragraph and its flowchart) says the owner's takeover is exempt from the queue.
+
+**Build result:** suite `shell`, build command `true`: exit 0. Full `bash tests/run.sh` at `b524412`: `all cases passed`. No shared environment is configured.
+
+**Deferred, non-blocking:** F35 (a held lease starts no wait's lapse, so an abandoned head blocks other steals and the refusal's "until" moves), F36 (`release-all` drops any login's wait), F37 (a renewed wait pushes back those behind it), F38 (a future-stamped release delays the first waiter's start), F31, F33, F22, F25, F27 and F28, unchanged.
+
+
 ## Log
 
 - 2026-12-01 — round 1: plan tasks 1-11 built and reviewed, final review fix wave applied · cost: codeo 1.0.14 · 149m · sonnet-5-5 2M in + 50.6M cached / 317k out
@@ -158,3 +171,4 @@ None. The plan settled the design; no question was raised in this step.
 - 2026-12-01 — round 3: qc round 2 sent back F13-F16; fixed with F17-F21, F23 · cost: codeo 1.0.14 · 40m · sonnet-5-5 417k in + 11.2M cached / 61k out
 - 2026-12-01 — round 4: qc round 3 sent back F24; fixed with F26, F29 · cost: codeo 1.0.14 · 14m · sonnet-5-5 102k in + 3.1M cached / 17k out
 - 2026-12-01 — round 5: qc round 4 sent back F30; fixed with F32 · cost: codeo 1.0.14 · 10m · sonnet-5-5 88k in + 1.2M cached / 4k out
+- 2026-12-01 — round 6: qc round 5 sent back F34; fixed · cost: codeo 1.0.14 · 10m · sonnet-5-5 19k in + 1.8M cached / 5k out
