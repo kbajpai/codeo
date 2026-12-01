@@ -157,6 +157,28 @@ t_wsl2_address_and_memory_carry_the_vm_caveat() {
     want 'lan_ip=10.8.0.2 (on tun0, a tunnel interface) (WSL2 VM, Ubuntu)'
 }
 
+t_wsl2_mirrored_networking_drops_the_vm_note_from_the_address() {
+    current=wsl2_mirrored_networking_drops_the_vm_note_from_the_address
+    hs_setup wm linux
+    hs_stub ip
+    hs_stub wslinfo
+    hs_out uname_r 5.15.90.1-microsoft-standard-WSL2
+    hs_out ip_route "1.1.1.1 via 172.20.0.1 dev eth0 src 172.20.0.5 uid 0"
+    hs_out wslinfo mirrored
+    HS_ENV="WSL_DISTRO_NAME=Ubuntu" hs_capture
+    want 'lan_ip=172.20.0.5'; want 'host_memory=16 GiB (WSL2 VM, Ubuntu)'
+    hs_out wslinfo nat
+    HS_ENV="WSL_DISTRO_NAME=Ubuntu" hs_capture
+    want 'lan_ip=172.20.0.5 (WSL2 VM, Ubuntu)'
+    hs_out wslinfo mirrored
+    hs_rc wslinfo 1
+    HS_ENV="WSL_DISTRO_NAME=Ubuntu" hs_capture
+    want 'lan_ip=172.20.0.5 (WSL2 VM, Ubuntu)'
+    hs_none wslinfo
+    HS_ENV="WSL_DISTRO_NAME=Ubuntu" hs_capture
+    want 'lan_ip=172.20.0.5 (WSL2 VM, Ubuntu)'
+}
+
 t_wsl1_is_not_called_wsl2() {
     current=wsl1_is_not_called_wsl2
     hs_setup w1 linux
@@ -807,6 +829,7 @@ cases=(
     t_macos_record_has_every_key_in_order
     t_linux_record_reads_os_release_and_meminfo
     t_wsl2_address_and_memory_carry_the_vm_caveat
+    t_wsl2_mirrored_networking_drops_the_vm_note_from_the_address
     t_wsl1_is_not_called_wsl2
     t_microsoft_kernel_without_a_distro_name_is_not_wsl
     t_late_capture_adds_after_creation_yes

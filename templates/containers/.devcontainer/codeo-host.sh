@@ -141,6 +141,16 @@ wsl_version() {
     esac
 }
 
+# wsl_mirrored: succeeds when WSL reports mirrored networking, where the address is the Windows
+# machine's. Only an exact "mirrored" from a wslinfo that exits 0 counts; a missing wslinfo (an older
+# WSL cannot be mirrored), a failing one or any other mode leaves the VM note on.
+wsl_mirrored() {
+    local out
+    command -v wslinfo >/dev/null 2>&1 || return 1
+    out=$(wslinfo --networking-mode 2>/dev/null) || return 1
+    [[ $(clean "$out") == mirrored ]]
+}
+
 # file_key <file> <prefix>: sets val to the rest of the first line of the file that starts with prefix.
 file_key() {
     local line
@@ -360,7 +370,7 @@ fact_lan() {
             [[ -n $val || -n $miss ]] || miss='unknown: hostname printed nothing usable'
         fi
     fi
-    [[ $(wsl_version) != 2 ]] || lan_note "WSL2 VM, $WSL_DISTRO_NAME"
+    [[ $(wsl_version) != 2 ]] || wsl_mirrored || lan_note "WSL2 VM, $WSL_DISTRO_NAME"
     emit lan_ip
 }
 

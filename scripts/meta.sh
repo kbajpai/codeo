@@ -81,6 +81,7 @@ case $source in
 esac
 
 if [[ $after == yes ]]; then echo 'Host record, written after this container was created'; else echo 'Host that created this container'; fi
+[[ $after == yes ]] && echo
 [[ $after == yes ]] && echo 'Captured after creation: yes — this record was written after the container already existed, so it may not describe the host that created it.'
 echo
 echo '| Fact | Value | Likely stale |'
