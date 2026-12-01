@@ -94,6 +94,15 @@ Calls I am making unless you say otherwise (each follows from the issue or from 
 - No skill file changes, so the footprint's `exclusive:` is `none` and no lease is taken. No shared environment, no invariants document and no `wiki` module are configured.
 - In flight: #261 (`docs/261-make-readme-short-landing-page`, kbajpai) is at `init` with no footprint and no changed files; it rewrites `README.md`, which this plan touches only under Q3 option A. #259 is Q5.
 
+### Footprint
+
+```
+files:      tools/release.sh, tests/release.test.sh, tests/install.test.sh, docs/release-checklist.md, CONTRIBUTING.md, README.md, docs/updating.md, changelog.d/265.md, docs/plans/2026-12-01-release-script-265.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #259 — release-checklist, README, updating and CONTRIBUTING pages, and the stamp format (Q5)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
