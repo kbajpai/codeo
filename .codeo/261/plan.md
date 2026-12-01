@@ -122,6 +122,17 @@ Calls I am making unless you say otherwise (each follows from the issue, the sur
 - Test proof per task is `bash tests/run.sh <pattern>` for the file the task repoints (the suite has no single-test filter), and `bash tests/run.sh` at the end.
 - `engineering:system-design` and `engineering:architecture` are not used: nothing here is a new component or a technology choice.
 
+
+### Footprint
+
+```
+files:      README.md, docs/installing.md, docs/setting-up.md, docs/first-workflow.md, docs/configuration.md, docs/troubleshooting.md, docs/uninstalling.md, docs/updating.md, docs/skills.md, docs/quickstart.md, docs/home-checkout.md, docs/container-templates.md, docs/release-checklist.md, CONTRIBUTING.md, .devcontainer/README.md, tests/links.test.sh, tests/readme.test.sh, tests/install.test.sh, tests/meta-skill.test.sh, tests/cleanup-skill.test.sh, tests/init.test.sh, tests/close-removal.test.sh, tests/quickstart.test.sh, changelog.d/261.md, docs/plans/2026-12-01-readme-landing-page-261.md
+wiki:       none
+exclusive:  skill:meta, skill:cleanup
+sequenced:  after #259 — both edit the README's containers entry (Q5)
+```
+
+
 ## Outcome
 
 _Pending — written at the hand-off._
