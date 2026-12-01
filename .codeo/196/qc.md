@@ -196,9 +196,58 @@ Environment: none configured; nothing to release or check.
 
 **Routing: back to `/codeo:implement`** — fix F24 only: choose between teaching `cleanup.sh` (and its skill text and docs) the `<login>/<machine>` shape, and correcting `README.md:397`, `docs/skills.md:214` and `skills/close/SKILL.md:642` and filing the gap. F25-F29 may ride the same round, and none sends the change back on its own.
 
+### Round 4 — 2026-12-01
+
+Graded base: a16c08f40cf2389f3f2c00d71484c7fefe290571
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`, exit 0, so no `Behind:` line. `overlap.sh 196` printed nothing.
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true`. No `deploy=` line; no shared environment is configured.
+
+**Build.** Suite `shell`, build command `true`: exit 0.
+
+**Tests.** Suite `shell`, `bash tests/run.sh`, run whole at head `715237f`: `all cases passed`, exit 0.
+
+**Criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| Releasing another login's lease is refused | `tests/intake-lease.test.sh` release and release-all refusals; `same_holder` | met |
+| A second checkout of the same issue is told who holds it and does not re-run the hooks | take refusal naming holder and checkout before any hook; second-checkout cases (checkouts with different labels; see F31 for two local checkouts on one host) | met |
+| A stale holder can be stolen with a recorded entry; a live holder cannot | `lease steal`; steal, `leases/stolen/` and live-holder refusal cases | met |
+| Two simultaneous takers: one wins, the other runs no hooks | `same_identity_racer`, the different-issue race, `steal_owner_racer` | met |
+| Tests cover each case (leases) | the cases above | met |
+| Two logins on one issue publish two signals; neither overwrites the other | `two_logins_two_signals`, `two_web_sessions_on_one_issue_publish_two_branches` in `tests/live.test.sh` | met |
+| `clear` and `sweep` leave the other login's signal | `clear_leaves_other_login`, `sweep_leaves_other_login` in `tests/live.test.sh` | met |
+| A second session sees the first and must confirm | `second_session_exit_3_names_it`, `confirm_live_passes_and_records_note` in `tests/lock-verify.test.sh` | met |
+| Tests cover each case (signals) | the cases above | met |
+
+**Footprint.** `overlap.sh --outside 196`: `README.md`, `docs/home-checkout.md`, `scripts/cleanup.sh`, `skills/cleanup/SKILL.md`, `skills/init/SKILL.md`, `tests/cleanup-skill.test.sh`, `tests/cleanup.test.sh`, `tests/live-signal.test.sh`, `tests/readme.test.sh`. `plan.md` has no `### Round 2`, so this stays non-blocking (as F7); round 3's F24 fix is the reason for the cleanup and README entries.
+
+**Round 3's finding** — F24 (blocking in round 3) — fixed by `1024471`, `a8a5687`, `326fb43` and `3be64bc`; F26 fixed by `678f245`; F29 fixed by `df86c45`. Checked in `scripts/cleanup.sh:195` (every segment `[A-Za-z0-9._-]+`, at most two after `<N>/`, so no metacharacter reaches the printed command) and the three pages.
+
+**Independent review** (`opus`, description `QC review: issue #196 round 4`, given the criteria and the diff only). Its verdict: "With fixes", no Critical issue. It ran the cleanup, live, intake-lease, lock-verify, readme, live-signal and github suites: all pass. It reproduced issues 1 and 2 by hand; this pass re-ran `repro3.sh` and `repro1.sh` and got the same output. Its Declined-to-judge list (hooks run after the lease is published, a failed first take not restoring dropped waits, `sweep` removing the caller's own branch from another machine of the same login, confirmations kept per issue, login and machine, a transitional older-layout signal, the close skill's web step reading a commit message) was read; each is documented, transitional or outside the criteria.
+
+**Documentation check.** The round 3 fixes read true. Defects found: a queue sentence that the steal does not honour (F30), the local-host checkout label (F31), and two summaries of close's sweep (F32).
+
+**Findings**
+
+- **F30 — blocking — `/codeo:implement`'s.** A steal jumps a waiter that queued during the stale hold. `scripts/intake.sh:1125-1128` (`lease steal`) refuses a steal ahead of the queue's head, but `queue_head` and `queue_rows` (`:787-831`) start a waiter's right of way at the latest of its `since` and the moment the lease last freed, and a held lease freed before the hold began. A steal needs `CODEO_LEASE_STALE_SECONDS` (default 24 h) of quiet and the grace is `CODEO_LEASE_GRACE_SECONDS` (1 h), so the grace of a wait recorded behind a stale holder has already run out when the steal happens. Reproduced (`repro3.sh`, `CODEO_LEASE_GRACE_SECONDS=2`, `CODEO_LEASE_STALE_SECONDS=0`): #1 takes `dev`, #2 waits, after 4 s #3, which never queued, steals `dev` with exit 0, then #2 steals it back. This contradicts the refusal's own text ("a steal does not jump the queue") and `docs/handoff.md` ("the clock never runs while the lease is held"; `docs/skills.md:192`). Cause (Phase 1): while the lease is held, the "freed" time the clock starts from is in the past, so the held period counts toward the waiter's grace. The plan's Task 9 said what to build; the code does not hold it, so the fix is the implementer's: while a lease is held, no waiter's right of way has begun (treat it as freeing now), with a test that steals behind a queued wait after the grace has elapsed.
+- **F31 — non-blocking — `/codeo:implement`'s (a documentation gap, or `/codeo:plan`'s if the label is to change).** Two checkouts of one issue on one `host: local` machine, with one login, get the same label (`lib/machine.sh:51-67` `codeo_machine_label` falls back to the hostname). The second checkout then reads as the holder: its take prints "already holds", runs the hooks, and can release the first's lease (`repro1.sh`), and the two write one signal ref so `live.sh others` hides each from the other (`repro2.sh`). `docs/handoff.md` names `CODEO_MACHINE` only for containers that share a volume name. Not blocking: leases are taken by the container and web hosts, whose labels differ, and the home (local) checkout does not take one; the criterion is met wherever labels differ. A line on the lease and verify pages naming `CODEO_MACHINE` for this case closes it; a per-checkout hash in the local label is the larger option.
+- **F32 — non-blocking — `/codeo:implement`'s.** `docs/skills.md:192` and the `description:` of `skills/close/SKILL.md:3` still say close sweeps "the issue's leftover live-signal branches"; `sweep` deletes only the caller's own, as the pages' other passages say.
+- **F33 — non-blocking — `/codeo:implement`'s.** When a push reports failure but origin accepted it (a timeout after the server took it), a take's retry finds its own lease, exits 1 "a concurrent take … won", and leaves the lease published with no hook run (`scripts/intake.sh:1006-1011`). The message says to take again, which runs the hooks.
+- Carried, unchanged and non-blocking: F22, F25, F27, F28, F6, F7, F11, F12 as recorded.
+
+No issue was filed from this pass; the non-blocking findings are recorded here for `/codeo:triage`.
+
+Environment: none configured; nothing to release or check.
+
+**Routing: back to `/codeo:implement`** — fix F30 only: while a lease is held, no waiter's right of way has begun, so a steal by anyone but the head of the queue is refused, with a test that races a queued wait against a steal after the grace has elapsed. F31-F33 may ride the same round, and none sends the change back on its own.
+
 ## Log
 
 - 2026-12-01 — round 1 stopped at step 2: Q1 raised (overlap with #256 on `tests/live-signal.test.sh`) · cost: codeo 1.0.14 · 0m · opus-5-5 90k in + 574k cached / 2k out
 - 2026-12-01 — round 1: Q1 answered (A), build, suite, criteria and review run; back to `/codeo:implement` on F1-F4 · cost: codeo 1.0.14 · 21m · opus-5-5 268k in + 5.2M cached / 36k out · sonnet-5-5 116k in + 1.3M cached / 10k out
 - 2026-12-01 — round 2: build, suite, criteria and review run; back to `/codeo:implement` on F13-F16 · cost: codeo 1.0.14 · 6m · opus-5-5 359k in + 5M cached / 33k out · sonnet-5-5 27k in + 1.2M cached / 6k out
 - 2026-12-01 — round 3: build, suite, criteria and review run; back to `/codeo:implement` on F24 · cost: codeo 1.0.14 · 8m · opus-5-5 257k in + 4.3M cached / 31k out · sonnet-5-5 109k in + 554k cached / 2k out
+- 2026-12-01 — round 4: build, suite, criteria and review run; back to `/codeo:implement` on F30 · cost: codeo 1.0.14 · 8m · opus-5-5 326k in + 4M cached / 26k out · sonnet-5-5 174k in + 609k cached / 2k out
