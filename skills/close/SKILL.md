@@ -589,8 +589,9 @@ is the container the message names.
     the lock's `branch:` line, read before this step deletes it:
     `clear` and `sweep` need the lock to name the issue, and a separate call would let the next
     hook publish the signal again. A `clear` that cannot reach origin prints one `live:` line and changes
-    nothing; the signal then expires (`docs/handoff.md`). `sweep` deletes the issue's
-    `codeo-live/<issue>/*` branches on origin; it does nothing in a hosted web session, which
+    nothing; the signal then expires (`docs/handoff.md`). `sweep` deletes the caller's own
+    `codeo-live/<issue>/<login>/*` web signal branches on origin, and any older-layout `codeo-live/<issue>/<machine>`
+    branch whose message names the caller, never another login's; it does nothing in a hosted web session, which
     cannot delete a branch, and when it fails it prints one `live:` line and the lock still
     goes, as with `clear`. `--release` deletes the issue's `codeo-claim/<N>` branch on origin and
     prints `released` or `has no claim`; a claim naming another branch is left in place and the close goes on; in a hosted web session it deletes nothing and prints
@@ -622,18 +623,22 @@ is the container the message names.
       still in it, theirs to delete or keep.
 
     A hosted web session cannot delete a branch. For `host: web`, and for any lock when
-    `CLAUDE_CODE_REMOTE` is `true`, step 16's `sweep` did nothing, so a `codeo-live/<issue>/<machine>`
-    live-signal branch stays on `origin` only when a beat pushed one. On the finished exit, whatever the
+    `CLAUDE_CODE_REMOTE` is `true`, step 16's `sweep` did nothing, so a `codeo-live/<issue>/<login>/<machine>`
+    live-signal branch (or an older-layout `codeo-live/<issue>/<machine>` one) stays on `origin` only when a beat pushed one. On the finished exit, whatever the
     host workflow printed, read `origin` with the lock's issue filled in:
     `git ls-remote --heads origin 'codeo-live/<issue>/*'`. Each line it prints is `<sha>`, a tab, then
     `refs/heads/<branch>`; drop the `refs/heads/` prefix first. For each name that is
-    `codeo-live/<issue>/` followed only by letters, digits, `.`, `_` or `-`, say it stays on `origin` and print
-    one `git push origin --delete <branch>` per branch that passes, with that exact name, run outside the hosted session. When it prints
+    `codeo-live/<issue>/` followed by one segment (`<machine>`, the older layout) or two (`<login>/<machine>`), each made only of
+    letters, digits, `.`, `_` or `-`, say it stays on `origin`. A branch with a login segment is the caller's own only when that
+    segment is the caller's login (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" user login`, lower-cased and with any other character
+    turned to `-`), and an older-layout branch only when its last commit's message names the caller as `user:`; print
+    one `git push origin --delete <branch>` per such branch that passes, with that exact name, run outside the hosted session.
+    A branch of another login is that login's own to delete: say it stays on `origin`, name its login, and print no delete command for it. When it prints
     none, say no live-signal branch is on `origin`; for a printed name that is outside that set,
     print no command for it and say it was skipped, and if every printed name was skipped say a live-signal branch
     with an unexpected name is on `origin` and to look at it by hand. When the read fails, say so and give the fallback: the
     machine label is saved in `<git dir>/codeo-live-machine` (`git rev-parse --git-path codeo-live-machine`;
-    `CODEO_MACHINE` wins when set), and the command is `git push origin --delete codeo-live/<issue>/<machine>`.
+    `CODEO_MACHINE` wins when set), and the command is `git push origin --delete codeo-live/<issue>/<login>/<machine>` with the caller's login (an older-layout branch is `codeo-live/<issue>/<machine>`).
     `/codeo:cleanup` prints it with the branch's exact name once the issue is finished.
     When step 16's `--release` printed its `a hosted session cannot delete branches` line, or exited 1, `codeo-claim/<N>` stays on `origin`
     too: print `git push origin --delete codeo-claim/<N>` with the issue number filled in, that exact
@@ -830,8 +835,8 @@ ran.
   per invocation — and the commits carrying it and the archive moves; the clean base-branch merge
   step 9 makes on `BEHIND`, its one commit that is not a dossier commit; the pull request and its
   comments. Nothing else.
-- **Deletes** `.codeo/active`; the issue's `codeo-live/<issue>/*` live-signal branches on the
-  remote, through `live.sh sweep` and without asking, since each holds only an empty signal
+- **Deletes** `.codeo/active`; the caller's own `codeo-live/<issue>/<login>/*` live-signal branches on the
+  remote (and an older-layout `codeo-live/<issue>/<machine>` branch that names the caller), through `live.sh sweep` and without asking, since each holds only an empty signal
   commit and no work; and the issue's `codeo-claim/<N>` branch, through `claim.sh --release` and
   without asking for the same reason, only the one named for this issue and this branch; and the merged branch on the remote — or, on an abandon, the unmerged
   one, only when the engineer asks — and moves the dossier directory in and out of
@@ -864,8 +869,8 @@ ran.
   send-backs.
 - Doesn't delete a branch without GitHub's merged state, a tip that matches the pull request's
   head and the engineer's yes — except on an abandon, when the engineer asks in so many words,
-  after the same confirmation, and except the issue's own `codeo-live/<issue>/*` live-signal
-  branches and its `codeo-claim/<N>` branch, which step 16's `live.sh sweep` and
+  after the same confirmation, and except the caller's own `codeo-live/<issue>/<login>/*` live-signal
+  branches (and an older-layout one naming the caller) and its `codeo-claim/<N>` branch, which step 16's `live.sh sweep` and
   `claim.sh --release` delete without asking: they hold an empty signal commit, never work — and never deletes the base branch, force-pushes, or rewrites history.
 - Doesn't commit to the base branch. Its last commit is on the branch, before the merge.
 - Doesn't start the next workflow. Releasing the lock is the invitation; `/codeo:init` is still
