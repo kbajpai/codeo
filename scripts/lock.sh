@@ -36,7 +36,11 @@
 #       --confirm-live ..." line each. --confirm-live (the engineer's words required) records one
 #       `confirmed:` line per such session under ## Notes of the local init.md, remembers it in the
 #       confirmed file and passes. Signals that cannot be read pass with the note "live signals unreadable".
-#       An ownership refusal is always decided first: a foreign owner never reaches the live check.
+#       An ownership refusal is always decided first: without --override a foreign owner never reaches
+#       the live check. With --override the live check comes before the override is recorded: while another
+#       live session is pending and --confirm-live is not given, verify exits 3 and records nothing (no
+#       `override:` line); run it again with the same --override and --confirm-live together, which
+#       records the override and then the confirmation.
 #
 #   lock.sh owner [<N>]
 #       Prints the recorded owner login of #<N> (default: the locked issue), or nothing.

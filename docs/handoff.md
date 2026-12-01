@@ -115,7 +115,10 @@ the checkout the session is in:
    next step does not ask again, and passes. `--no-live` skips the question. Signals that cannot be
    read pass with the note `live signals unreadable`, and an ownership refusal is decided
    first: without `--override` a foreign owner is refused before the question, and with `--override` the
-   override is applied and recorded first and the question follows.
+   question comes first: while another live session is pending and `--confirm-live` is not given,
+   `verify` exits 3 and records nothing, no `override:` line included. A step that needed
+   `--override` re-runs with the same `--override "<words>"` beside `--confirm-live "<words>"`; it
+   then records the override and the confirmation.
 5. **A codeo version stamp newer than this plugin?** `lock.sh verify` also reads the stamps on the
    issue: the lock's `codeo:` line and the `cost: codeo <version>` of the bullets under `## Log` in each
    file of `.codeo/<N>/*.md`, or of `.codeo/done/<N>/*.md` once `/codeo:close` has archived it, each file read on its own and outside code fences. Nothing else counts: text elsewhere in a dossier that looks like a stamp cannot refuse a step. When the newest is newer than this plugin's version, or is not a version it

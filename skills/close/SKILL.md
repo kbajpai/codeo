@@ -89,7 +89,8 @@ is the container the message names.
    Then run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lock.sh" verify`: it proves the person acting
    owns this workflow. On exit 0 carry on. On exit 3 print its line and ask the engineer whether to carry on alongside that live session;
    run `verify --confirm-live "<the engineer's exact words>"` only on their answer in so many words, never inferred,
-   and a no answer stops. On exit 1 print its one line and stop — nothing else is
+   and a no answer stops. When this step needed `--override`, the exit 3 recorded nothing: re-run with the same
+   `--override "<words>"` beside `--confirm-live "<words>"` (the script accepts both together). On exit 1 print its one line and stop — nothing else is
    done. Pass `--override "<the engineer's exact words>"` only when the engineer has said in so
    many words to take the workflow over; it is never inferred, and a refusal that says it could
    not check is not lifted by it. The override line the script writes under `## Notes` is committed with close's own dossier commit. The role check's refusal above has no override.
