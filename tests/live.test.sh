@@ -832,34 +832,34 @@ assert_eq "no web branch" "" "$(git -C "$origin" for-each-ref refs/heads/codeo-l
 
 case_desc=sweep_deletes_this_issues_web_branches_only
 new_world; clone_with_lock 10 container codeo-10
-for r in refs/heads/codeo-live/10/web-a refs/heads/codeo-live/10/web-b refs/heads/codeo-live/104/web-c refs/heads/codeo-live/11/web-d refs/codeo/live/10/codeo-10; do
+for r in refs/heads/codeo-live/10/alice/web-a refs/heads/codeo-live/10/alice/web-b refs/heads/codeo-live/104/alice/web-c refs/heads/codeo-live/11/alice/web-d refs/codeo/live/10/codeo-10; do
     plant "$r" "x"
 done
 run sweep
 assert_eq "exit" 0 "$rc"
 assert_eq "stderr" "" "$err"
-assert_eq "heads left" "$(printf 'refs/heads/codeo-live/104/web-c\nrefs/heads/codeo-live/11/web-d')" "$(heads)"
+assert_eq "heads left" "$(printf 'refs/heads/codeo-live/104/alice/web-c\nrefs/heads/codeo-live/11/alice/web-d')" "$(heads)"
 assert_eq "container signal kept" refs/codeo/live/10/codeo-10 "$(refs)"
 
 case_desc=sweep_from_a_web_session_deletes_nothing
 new_world; clone_with_lock 104 web abcdef0123456789
-plant refs/heads/codeo-live/104/web-a "x"
+plant refs/heads/codeo-live/104/alice/web-a "x"
 run sweep
 assert_eq "exit" 0 "$rc"
-assert_eq "branch stays" refs/heads/codeo-live/104/web-a "$(heads)"
+assert_eq "branch stays" refs/heads/codeo-live/104/alice/web-a "$(heads)"
 assert_eq "stderr" "" "$err"
 
 case_desc=sweep_without_a_lock_deletes_nothing
 new_world
-plant refs/heads/codeo-live/104/web-a "x"
+plant refs/heads/codeo-live/104/alice/web-a "x"
 run sweep
 assert_eq "exit" 0 "$rc"
-assert_eq "branch stays" refs/heads/codeo-live/104/web-a "$(heads)"
+assert_eq "branch stays" refs/heads/codeo-live/104/alice/web-a "$(heads)"
 assert_eq "stderr" "" "$err"
 
 case_desc=sweep_with_a_refused_delete_warns_once_and_exits_0
 new_world; clone_with_lock 104 container codeo-104
-plant refs/heads/codeo-live/104/web-a "x"
+plant refs/heads/codeo-live/104/alice/web-a "x"
 mkdir -p "$origin/hooks"
 printf '#!/bin/sh\nwhile read old new ref; do case $new in 0*) echo refused >&2; exit 1;; esac; done\n' > "$origin/hooks/pre-receive"
 chmod +x "$origin/hooks/pre-receive"
@@ -867,16 +867,48 @@ run sweep
 assert_eq "exit" 0 "$rc"
 assert_eq "one line" 1 "$(grep -c . <<< "$err")"
 assert_contains "warning" "live: could not sweep" "$err"
-assert_eq "branch stays" refs/heads/codeo-live/104/web-a "$(heads)"
+assert_eq "branch stays" refs/heads/codeo-live/104/alice/web-a "$(heads)"
 
 case_desc=sweep_with_nothing_to_delete_is_quiet
 new_world; clone_with_lock 104 container codeo-104
-plant refs/heads/codeo-live/11/web-d "x"
+plant refs/heads/codeo-live/11/alice/web-d "x"
 run sweep
 assert_eq "exit" 0 "$rc"
 assert_eq "stderr" "" "$err"
 assert_eq "stdout" "" "$out"
-assert_eq "branch stays" refs/heads/codeo-live/11/web-d "$(heads)"
+assert_eq "branch stays" refs/heads/codeo-live/11/alice/web-d "$(heads)"
+
+case_desc=sweep_leaves_other_login
+new_world; clone_with_lock 104 container codeo-104
+plant refs/heads/codeo-live/104/alice/web-a "$(signal 104 alice web-a web 1)"
+plant refs/heads/codeo-live/104/bob/web-b "$(signal 104 bob web-b web 1)"
+run sweep
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr" "" "$err"
+assert_eq "only bob's left" refs/heads/codeo-live/104/bob/web-b "$(heads)"
+
+case_desc=sweep_removes_own_old_layout_branch
+new_world; clone_with_lock 104 container codeo-104
+plant refs/heads/codeo-live/104/web-old "$(signal 104 alice web-old web 1)"
+run sweep
+assert_eq "exit" 0 "$rc"
+assert_eq "stderr" "" "$err"
+assert_eq "gone" "" "$(heads)"
+
+case_desc=sweep_leaves_other_logins_old_layout_branch
+new_world; clone_with_lock 104 container codeo-104
+plant refs/heads/codeo-live/104/web-old "$(signal 104 bob web-old web 1)"
+run sweep
+assert_eq "exit" 0 "$rc"
+assert_eq "stays" refs/heads/codeo-live/104/web-old "$(heads)"
+
+case_desc=sweep_leaves_other_issue
+new_world; clone_with_lock 104 container codeo-104
+plant refs/heads/codeo-live/11/alice/web-a "$(signal 11 alice web-a web 1)"
+plant refs/heads/codeo-live/11/web-old "$(signal 11 alice web-old web 1)"
+run sweep
+assert_eq "exit" 0 "$rc"
+assert_eq "both stay" "$(printf 'refs/heads/codeo-live/11/alice/web-a\nrefs/heads/codeo-live/11/web-old')" "$(heads)"
 
 if ((failures)); then
     echo "$failures assertion(s) failed"

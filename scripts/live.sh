@@ -192,21 +192,33 @@ clear() {
     warn "could not clear — $(last_line "$reason")"
 }
 
-# Deletes every refs/heads/codeo-live/<issue>/<label> on origin for this lock's issue: the web
-# sessions' signal branches, which a web session cannot delete itself. Nothing else is touched.
+# Deletes on origin this lock's issue's web signal branches that are the caller's: every
+# refs/heads/codeo-live/<issue>/<caller's login label>/*, and each older-layout
+# refs/heads/codeo-live/<issue>/<machine> whose message names the caller as `user:`. Another login's
+# branch, and anything of another issue, is left.
 sweep() {
-    local listing reason line ref refs=()
+    local reason line ref rest label own_label own_user refs=()
     read_lock || return 0
     [[ $host != web ]] || return 0
-    if ! listing=$(bounded git ls-remote --heads origin "refs/heads/codeo-live/$issue/*" 2>&1); then
-        warn "could not sweep — $(last_line "$listing")"
+    if ! reason=$(bounded git fetch -q --prune origin '+refs/heads/codeo-live/*:refs/codeo/live-web/*' 2>&1); then
+        warn "could not sweep — $(last_line "$reason")"
         return 0
     fi
+    own_label=$(codeo_ref_label "$user")
     while IFS= read -r line; do
-        ref=${line#*$'\t'}
-        [[ $ref =~ ^refs/heads/codeo-live/$issue/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ ]] || continue
-        refs+=("$ref")
-    done <<< "$listing"
+        [[ -n $line ]] || continue
+        ref=${line#refs/codeo/live-web/}
+        [[ $ref =~ ^$issue/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ ]] || continue
+        rest=${ref#"$issue"/}
+        if [[ $rest == */* ]]; then
+            label=${rest%%/*}
+            [[ $label == "$own_label" ]] || continue
+        else
+            own_user=$(git log -1 --format=%B "$line" 2> /dev/null | sed -n 's/^user: //p' | head -n 1) || own_user=
+            [[ -n $own_user && $(codeo_ref_label "$own_user") == "$own_label" ]] || continue
+        fi
+        refs+=("refs/heads/codeo-live/$ref")
+    done < <(git for-each-ref --format='%(refname)' "refs/codeo/live-web/$issue/")
     ((${#refs[@]})) || return 0
     if ! reason=$(bounded git push -q --no-verify origin --delete "${refs[@]}" 2>&1); then
         warn "could not sweep — $(last_line "$reason")"
