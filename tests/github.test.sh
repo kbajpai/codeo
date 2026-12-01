@@ -818,6 +818,29 @@ log=$(cat "$calls_log")
 assert_contains "ref POST" "METHOD=POST PATH=repos/$repo/git/refs" "$log"
 assert_contains "ref name" "FIELD=ref=refs/codeo/live/104/m" "$log"
 
+case_desc="ref_put_accepts_login_segment"
+reset_case
+ref_fixtures
+write_fixture PATCH "repos/$repo/git/refs/codeo/live/104/alice/m" <<'JSON'
+{}
+JSON
+if out=$(bash "$script" ref put refs/codeo/live/104/alice/m "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "stdout is the new sha" "c1" "$out"
+assert_contains "ref PATCH" "METHOD=PATCH PATH=repos/$repo/git/refs/codeo/live/104/alice/m" "$(cat "$calls_log")"
+
+case_desc="ref_put_rejects_four_segments"
+reset_case
+if out=$(bash "$script" ref put refs/codeo/live/104/a/b/c "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "no gh call" "" "$(cat "$calls_log")"
+
+case_desc="ref_put_rejects_dotdot_in_login"
+reset_case
+if out=$(bash "$script" ref put refs/codeo/live/104/a..b/m "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "no gh call" "" "$(cat "$calls_log")"
+
 case_desc="ref_put_refuses_other_namespaces"
 reset_case
 if out=$(bash "$script" ref put refs/heads/main "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
@@ -835,7 +858,7 @@ assert_contains "stderr is a github: line" "github: ref put" "$(cat "$err_file")
 assert_eq "no gh call" "" "$(cat "$calls_log")"
 
 case_desc="ref_put_refuses_malformed_signal_refs"
-for bad in refs/codeo/live/104 refs/codeo/live/104/ refs/codeo/live/abc/m refs/codeo/live/104/a/b refs/codeo/live/104/m..x; do
+for bad in refs/codeo/live/104 refs/codeo/live/104/ refs/codeo/live/abc/m refs/codeo/live/104/a/b/c refs/codeo/live/104/m..x; do
     reset_case
     if out=$(bash "$script" ref put "$bad" "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
     assert_eq "exit code for $bad" 1 "$rc"
@@ -851,7 +874,7 @@ assert_contains "stderr is a github: line" "github: ref delete" "$(cat "$err_fil
 assert_eq "no gh call" "" "$(cat "$calls_log")"
 
 case_desc="ref_delete_refuses_malformed_signal_refs"
-for bad in refs/codeo/live/104 refs/codeo/live/x/m refs/codeo/live/104/a/b; do
+for bad in refs/codeo/live/104 refs/codeo/live/x/m refs/codeo/live/104/a/b/c; do
     reset_case
     if out=$(bash "$script" ref delete "$bad" 2>"$err_file"); then rc=0; else rc=$?; fi
     assert_eq "exit code for $bad" 1 "$rc"
