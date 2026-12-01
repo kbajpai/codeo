@@ -630,8 +630,7 @@ is the container the message names.
     `refs/heads/<branch>`; drop the `refs/heads/` prefix first. For each name that is
     `codeo-live/<issue>/` followed by one segment (`<machine>`, the older layout) or two (`<login>/<machine>`), each made only of
     letters, digits, `.`, `_` or `-`, say it stays on `origin`. A branch with a login segment is the caller's own only when that
-    segment is the caller's login (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" user login`, lower-cased and with any other character
-    turned to `-`), and an older-layout branch only when its last commit's message names the caller as `user:`; print
+    segment is the caller's login (`bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" user login`, run through the label rule: any character outside letters, digits, `.`, `_` and `-` becomes `-`, and case is kept, so `Alice` stays `Alice`), and an older-layout branch only when its last commit's message names the caller as `user:`; print
     one `git push origin --delete <branch>` per such branch that passes, with that exact name, run outside the hosted session.
     A branch of another login is that login's own to delete: say it stays on `origin`, name its login, and print no delete command for it. When it prints
     none, say no live-signal branch is on `origin`; for a printed name that is outside that set,
