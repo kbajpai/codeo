@@ -78,6 +78,14 @@ Calls I intend to make without asking; say so in any answer if one is wrong.
 - **Queue order comes from the intake branch's history**: the order in which origin accepted the commits that wrote each wait, not the `since:` each writer stamped. The right-of-way *duration* still compares commit times with the reader's clock; that limit is documented, since git has no server clock.
 - **Overlap check at the draft:** `inflight.sh --except 196` shows one other workflow, #256 (`fix/256-close-239-243-code-test`, kbajpai, at `init`, no footprint yet, nothing changed). Nothing to compare until it has a plan; `overlap.sh` runs again at step 10.
 
+## Outcome
+
+- **Plan:** `docs/plans/2026-12-01-own-expire-leases-and-signals-196.md` (11 tasks, unstaged for review). Shape: an executable plan under `docs/plans`, no separate reference doc.
+- **Decisions:** stale means no live signal and no sign of life within `CODEO_LEASE_STALE_SECONDS` (default 86400); the issue's recorded owner may steal its own issue's lease without the age bound, a live signal still refuses; one verb, `lease steal`, queue respected; `lock.sh verify` exits 3 once per other live session until `--confirm-live`, the same login on another machine counts; one plan, one pull request, signals before leases; the login goes in the signal ref path; queue order is origin's acceptance order.
+- **Rejected:** signal-only staleness; strict ownership with no third path; a steal that only frees the lease; asking at `init` only or at every step every time; two issues; `--force-with-lease` on a shared signal ref; trusting `since:` for queue order.
+- **Documentation:** `docs/handoff.md`, `docs/dossier.md`, `docs/skills.md`, `docs/skills-inventory.md`, plus `changelog.d/196.md` (Task 11).
+- **Footprint:** below; exclusive `skill:plan`, `skill:implement`, `skill:qc`, `skill:close`, all four leased to #196. No overlap with #256.
+
 ### Footprint
 
 ```
@@ -86,14 +94,6 @@ wiki:       none
 exclusive:  skill:plan, skill:implement, skill:qc, skill:close
 sequenced:  none
 ```
-
-## Outcome
-
-- **Plan:** `docs/plans/2026-12-01-own-expire-leases-and-signals-196.md` (11 tasks, unstaged for review). Shape: an executable plan under `docs/plans`, no separate reference doc.
-- **Decisions:** stale means no live signal and no sign of life within `CODEO_LEASE_STALE_SECONDS` (default 86400); the issue's recorded owner may steal its own issue's lease without the age bound, a live signal still refuses; one verb, `lease steal`, queue respected; `lock.sh verify` exits 3 once per other live session until `--confirm-live`, the same login on another machine counts; one plan, one pull request, signals before leases; the login goes in the signal ref path; queue order is origin's acceptance order.
-- **Rejected:** signal-only staleness; strict ownership with no third path; a steal that only frees the lease; asking at `init` only or at every step every time; two issues; `--force-with-lease` on a shared signal ref; trusting `since:` for queue order.
-- **Documentation:** `docs/handoff.md`, `docs/dossier.md`, `docs/skills.md`, `docs/skills-inventory.md`, plus `changelog.d/196.md` (Task 11).
-- **Footprint:** under `## Notes`; exclusive `skill:plan`, `skill:implement`, `skill:qc`, `skill:close`, all four leased to #196. No overlap with #256.
 
 ## Log
 
