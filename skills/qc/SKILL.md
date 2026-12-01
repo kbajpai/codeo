@@ -341,12 +341,13 @@ is the container the message names.
    **The lease.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease check "$ENV_RESOURCE" <N>`.
    - **Exit 0**: this issue holds it — `/codeo:implement` took it and keeps it until this skill's
      clear verdict — so go on to the rows. Nothing is re-taken up front.
-   - **Exit 1**: this issue does not hold it. Quote the check's line, which names the holder or
+   - **Exit 1**: this issue does not hold it, or holds it from another checkout. Quote the check's line, which names the holder or
      says it is not held; each criterion that needs the environment is *not yet checkable*, and the
      take and the deploy this branch still owes are a send-back to `/codeo:implement`. Write the
      round with the line `Lease not held: <the check's line>`, route, and run nothing below. The
      send-back asks for the take and a redeploy whatever `scope.sh` prints since the recorded
      revision: while the lease was not held, another issue may have put something else there.
+     When the line names this issue as the holder in another checkout, the send-back ends in `/codeo:implement`'s take refusing, naming that holder and the steal command; the engineer decides.
      Record no wait: `/codeo:implement`'s own take records one if it is queued. (When
      `/codeo:implement` owes nothing — no `Deployed revision:` and no environment change — *The
      revision* above has already routed the plan gap to `/codeo:plan`.)
