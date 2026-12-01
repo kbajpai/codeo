@@ -48,6 +48,7 @@ cat > "$plugin/scripts/github.sh" <<'GHSTUB'
 #!/usr/bin/env bash
 case "$1 $2" in
     "user login")
+        echo "user login" >> "$STUB_LOG.user"
         [[ -z ${STUB_USER_FAIL:-} ]] || exit 1
         if [[ -n ${STUB_USER_HANG:-} ]]; then for _ in $(seq 150); do echo tick >> "$STUB_LOG.hang"; sleep 0.2; done; exit 1; fi
         echo "${STUB_LOGIN:-alice}" ;;
@@ -95,6 +96,7 @@ new_world() {
     local seed
     origin=$(mktemp -d "$scratch_root/origin.XXXXXX")
     : > "$STUB_LOG"
+    : > "$STUB_LOG.user"
     seed=$(mktemp -d "$scratch_root/seed.XXXXXX")
     git init -q --bare -b main "$origin"
     # Every push into this origin makes receive-pack start a detached `git maintenance run --auto`
@@ -171,6 +173,7 @@ assert_pushed_quietly() {
 }
 
 refs() { git -C "$origin" for-each-ref --format='%(refname)' refs/codeo/live/; }
+signals() { git -C "$origin" for-each-ref refs/codeo refs/heads/codeo-live; }
 only_ref() { refs | head -n 1; }
 ref_sha() { git -C "$origin" rev-parse -q --verify "$1" 2>/dev/null || true; }
 
@@ -292,24 +295,72 @@ assert_eq "container volume" codeo-9 "$(cd "$clone" && CODEO_STATE_DIR="$clone/.
 new_world; clone_with_lock 104 web cse_abcdef123456
 assert_eq "web session" web-abcdef12 "$(cd "$clone" && CODEO_STATE_DIR="$clone/.codeo" bash -c 'source "$1/lib/machine.sh"; codeo_machine_label web' _ "$plugin" 2>&1)"
 
-case_desc=user_falls_back_to_git_user_name_and_never_an_email
+case_desc=a_failed_login_lookup_publishes_nothing_and_git_user_name_never_names_a_ref
 new_world; clone_with_lock 104 container codeo-104
 git -C "$clone" config user.name "Bob Builder"
 STUB_USER_FAIL=1 run beat --force
-msg=$(git -C "$origin" log -1 --format=%B refs/codeo/live/104/Bob-Builder/codeo-104 2>/dev/null || true)
-assert_contains "user.name" "user: Bob Builder" "$msg"
-assert_not_contains "no @" "@" "$msg"
+assert_eq "exit" 0 "$rc"
+assert_eq "silent" "" "$err"
+assert_eq "no ref at all" "" "$(refs)"
+assert_eq "no ref named for git user.name" "" "$(signals | grep -i 'bob\|unknown' || true)"
+assert_eq "no REST put" "" "$(cat "$STUB_LOG")"
 new_world; clone_with_lock 104 container codeo-104
 (cd "$clone" && GIT_CONFIG_GLOBAL=/dev/null git config --unset user.name) 2>/dev/null || true
 STUB_USER_FAIL=1 GIT_CONFIG_GLOBAL=/dev/null run beat --force
-msg=$(git -C "$origin" log -1 --format=%B refs/codeo/live/104/unknown/codeo-104 2>/dev/null || true)
-assert_contains "unknown" "user: unknown" "$msg"
-assert_not_contains "no @" "@" "$msg"
+assert_eq "no unknown ref" "" "$(signals)"
+
+case_desc=a_failed_login_lookup_publishes_under_the_cached_login
+new_world; clone_with_lock 104 container codeo-104
+run beat --force
+assert_eq "cache written" alice "$(cat "$(git -C "$clone" rev-parse --path-format=absolute --git-path codeo-live-login)")"
+git -C "$clone" config user.name "Bob Builder"
+STUB_USER_FAIL=1 run beat --force
+assert_eq "still alice's ref only" refs/codeo/live/104/alice/codeo-104 "$(refs)"
+assert_contains "user line" "user: alice" "$(git -C "$origin" log -1 --format=%B refs/codeo/live/104/alice/codeo-104)"
+assert_eq "no second ref" 1 "$(signals | grep -c . || true)"
+
+case_desc=throttled_beats_ask_for_the_login_once
+new_world; clone_with_lock 104 container codeo-104
+run beat
+run beat
+run beat
+assert_eq "one publish" 1 "$(signals | grep -c . || true)"
+assert_eq "one login call" 1 "$(grep -c . "$STUB_LOG.user" || true)"
+run beat --force
+assert_eq "a forced beat asks again" 2 "$(grep -c . "$STUB_LOG.user" || true)"
+
+case_desc=clear_with_a_cached_login_never_asks_for_it
+new_world; clone_with_lock 104 container codeo-104
+run beat --force
+: > "$STUB_LOG.user"
+run clear
+assert_eq "no login call" 0 "$(grep -c . "$STUB_LOG.user" || true)"
+assert_eq "ref deleted" "" "$(refs)"
+new_world; clone_with_lock 104 container codeo-104
+run beat --force
+: > "$STUB_LOG.user"
+STUB_USER_FAIL=1 STUB_DELETE_OK=1 run clear
+assert_eq "no login call, REST delete included" 0 "$(grep -c . "$STUB_LOG.user" || true)"
+
+case_desc=clear_and_others_without_a_login_do_nothing_and_stay_silent
+new_world; clone_with_lock 104 container codeo-104
+git -C "$origin" update-ref refs/codeo/live/104/alice/codeo-104 "$(git -C "$origin" rev-parse main)"
+STUB_USER_FAIL=1 run clear
+assert_eq "clear exit" 0 "$rc"
+assert_eq "clear silent" "" "$err"
+assert_eq "clear deleted nothing" refs/codeo/live/104/alice/codeo-104 "$(refs)"
+assert_eq "clear made no REST call" "" "$(cat "$STUB_LOG")"
+STUB_USER_FAIL=1 run others
+assert_eq "others exit" 0 "$rc"
+assert_eq "others lists nothing" "" "$out"
+assert_eq "others silent" "" "$err"
+STUB_USER_FAIL=1 run sweep
+assert_eq "sweep exit" 0 "$rc"
+assert_eq "sweep silent" "" "$err"
 
 case_desc=fields_are_cut_and_the_machine_stays_in_its_namespace
 new_world; clone_with_lock 104 container codeo-104
-git -C "$clone" config user.name "$(printf 'Al\nmachine: evil/../x%0200d' 0)"
-STUB_USER_FAIL=1 run beat --force
+STUB_LOGIN="$(printf 'Al\nmachine: evil/../x%0200d' 0)" run beat --force
 msg=$(git -C "$origin" log -1 --format=%B "$(only_ref)" 2>/dev/null || true)
 user_lines=$(grep -c '^user:' <<< "$msg" || true)
 user_value=$(sed -n 's/^user: //p' <<< "$msg")
@@ -382,7 +433,7 @@ assert_eq "exit" 0 "$rc"
 # The hung stub ticks five times a second until killed: the one-second timeout allows about 5, a fall-back to the default 8 s allows 40.
 assert_eq "the lookup stopped at the timeout, not the default ($ticks ticks)" 1 "$(( ticks >= 1 && ticks < 20 ? 1 : 0 ))"
 assert_eq "within 10s" 1 "$(( elapsed <= 10 ? 1 : 0 ))"
-assert_contains "published with the fallback user" "user: Bob Builder" "$(git -C "$origin" log -1 --format=%B refs/codeo/live/104/Bob-Builder/codeo-104 2>/dev/null || true)"
+assert_eq "nothing published without a login" "" "$(signals)"
 
 case_desc=beat_and_clear_skip_the_pre_push_hook
 new_world; clone_with_lock 104 container codeo-104
@@ -792,21 +843,18 @@ msg=$(web_msg refs/codeo/live/104/alice/codeo-104)
 assert_contains "resolver login" "user: alice" "$msg"
 [[ $msg != *"user: bob"* ]] || { echo "FAIL: $case_desc — the variable named the user"; failures=$((failures + 1)); }
 
-case_desc=web_user_falls_back_to_the_assignee
+case_desc=web_user_without_a_login_publishes_nothing_whatever_the_assignee_or_git_user
 new_world; clone_with_lock 104 web abcdef0123456789
 git -C "$clone" config user.name "Bob Builder"
 STUB_USER_FAIL=1 STUB_ASSIGNEE=carol run beat --force
-assert_contains "assignee" "user: carol" "$(web_msg refs/heads/codeo-live/104/carol/web-abcdef01)"
-new_world; clone_with_lock 104 container codeo-104
-git -C "$clone" config user.name "Bob Builder"
-STUB_USER_FAIL=1 STUB_ASSIGNEE=carol run beat --force
-assert_contains "container ignores assignee" "user: Bob Builder" "$(web_msg refs/codeo/live/104/Bob-Builder/codeo-104)"
-
-case_desc=web_user_without_a_login_or_assignee_is_unknown
+assert_eq "exit" 0 "$rc"
+assert_eq "silent" "" "$err"
+assert_eq "no branch" "" "$(heads)"
 new_world; clone_with_lock 104 web abcdef0123456789
 git -C "$clone" config user.name "Claude"
 STUB_USER_FAIL=1 run beat --force
-assert_contains "unknown, never git user" "user: unknown" "$(web_msg refs/heads/codeo-live/104/unknown/web-abcdef01)"
+assert_eq "no unknown branch" "" "$(heads)"
+assert_eq "nothing under refs/codeo/live" "" "$(refs)"
 
 case_desc=local_lock_in_a_web_session_publishes_as_web
 new_world; clone_with_lock 104 local
