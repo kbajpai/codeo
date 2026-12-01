@@ -1100,7 +1100,7 @@ lease() {
             # attempt: a push that lost the race finds the winner holding the lease, and the winner
             # is neither stale nor the loser's own.
             (($# == 4)) || die "usage: intake.sh lease steal <resource> <N> \"<reason>\""
-            local reason stale=${CODEO_LEASE_STALE_SECONDS:-86400} record now by_old checkout_old since_old from owner= verdict
+            local reason stale=${CODEO_LEASE_STALE_SECONDS:-86400} record now by_old checkout_old since_old from owner= verdict first_read= now_read
             reason=$(printf '%s' "$4" | tr '\r\n\t' '   ' | sed 's/^ *//; s/ *$//')
             [[ -n $reason ]] || die "a steal needs a reason: intake.sh lease steal $resource $issue \"<why the holder's lease is dead>\""
             [[ $stale =~ ^[0-9]+$ ]] || die "CODEO_LEASE_STALE_SECONDS must be a number of seconds, got $stale"
@@ -1111,9 +1111,12 @@ lease() {
                 there=$(origin_tip)
                 held=$(holder "$there" "$path")
                 [[ -n $held ]] || die "$resource is not held — take it with: intake.sh lease take $resource $issue <purpose>"
-                if [[ -n $lost && $held == "$issue" ]]; then
-                    # This invocation lost a push to the issue's own other checkout (or another
-                    # taker of the same issue): it won, and runs its own hooks. Change nothing.
+                now_read=$(git rev-parse -q --verify "$there:$path" 2>/dev/null || true)
+                [[ -n $first_read ]] || first_read=$now_read
+                if [[ -n $lost && $held == "$issue" && $now_read != "$first_read" ]]; then
+                    # This invocation lost a push, and the lease it first read has since changed hands to
+                    # the issue itself (its other checkout, or another taker): that one won, and runs its
+                    # own hooks. Change nothing. A lease that is unchanged was lost to an unrelated commit.
                     echo "intake: a concurrent steal or take by #$issue won $resource — it runs its own hooks; look at who holds it with: intake.sh lease list" >&2
                     return 1
                 fi

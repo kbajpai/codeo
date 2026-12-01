@@ -1982,6 +1982,31 @@ STUB
     assert_contains "winner holds" "checkout: box-b" "$(lease_on dev)"
 done
 
+case_desc="steal_owner_survives_an_unrelated_commit_on_the_intake_branch"
+steal_world dev 7
+c3=$(clone_of "$o")
+printf 'issue: 7\nhost: local\n' > "$c/.codeo/active"
+race_dir=$scratch_root/steal-unrelated
+rm -rf "$race_dir"; mkdir -p "$race_dir/bin"
+# Before the steal's first push, another issue records a wait for another resource: the push is refused, the lease unchanged.
+cat > "$race_dir/bin/git" <<STUB
+#!/usr/bin/env bash
+if [[ "\$1" == push && ! -e "$race_dir/raced" ]]; then
+    touch "$race_dir/raced"
+    ( cd "$c3" && PATH="$stub_bin:\${PATH#$race_dir/bin:}" LEASE_LOGIN=carol CODEO_MACHINE=box-d bash "$intake" lease wait terraform 9 >/dev/null 2>&1 )
+fi
+exec $real_git "\$@"
+STUB
+chmod +x "$race_dir/bin/git"
+: > "$HOOK_LOG"
+status=0
+(cd "$c" && PATH="$race_dir/bin:$stub_bin:$PATH" CODEO_MACHINE=box-b LEASE_LOGIN=alice LOCK_VERIFY_RC=0 bash "$stub_intake" lease steal dev 7 "box died" >"$race_dir/o" 2>"$race_dir/e") || status=$?
+assert_eq "exit" 0 "$status"
+assert_not_contains "no false race line" "concurrent steal" "$(cat "$race_dir/e")"
+assert_eq "hooks ran once" "start preflight activate" "$(hooks_run)"
+assert_eq "one stolen record" 1 "$(stolen_files | grep -c . || true)"
+assert_contains "caller holds" "checkout: box-b" "$(lease_on dev)"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
