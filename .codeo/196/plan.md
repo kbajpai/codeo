@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, answered. Q1-Q5 are closed (the engineer took every pick). The plan is drafted in `.codeo/196/plan-draft.md` and waits for review; nothing is written under `docs/plans/` until it is approved.
+Round 1, answered. Q1-Q5 are closed and the engineer approved the plan. It is written to `docs/plans/2026-12-01-own-expire-leases-and-signals-196.md`; footprint committed, leases next.
 
 ## Questions
 
@@ -77,6 +77,15 @@ Calls I intend to make without asking; say so in any answer if one is wrong.
 - **The recorded steal entry** is one file per steal on the intake branch, `leases/stolen/<resource>-<N>-<n>.md` (who, from whom, when, the holder's last beat, the reason), never deleted, plus a `stolen-from:` line on the new lease. One file per steal, so two steals never write the same file.
 - **Queue order comes from the intake branch's history**: the order in which origin accepted the commits that wrote each wait, not the `since:` each writer stamped. The right-of-way *duration* still compares commit times with the reader's clock; that limit is documented, since git has no server clock.
 - **Overlap check at the draft:** `inflight.sh --except 196` shows one other workflow, #256 (`fix/256-close-239-243-code-test`, kbajpai, at `init`, no footprint yet, nothing changed). Nothing to compare until it has a plan; `overlap.sh` runs again at step 10.
+
+### Footprint
+
+```
+files:      lib/machine.sh, scripts/live.sh, scripts/github.sh, scripts/lock.sh, scripts/intake.sh, skills/plan/SKILL.md, skills/implement/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, tests/live.test.sh, tests/github.test.sh, tests/lock-verify.test.sh, tests/intake-lease.test.sh, tests/plan-skill.test.sh, tests/implement-skill.test.sh, tests/qc-skill.test.sh, tests/close-skill.test.sh, tests/fixtures/skills-inventory.rules.sha256, docs/handoff.md, docs/dossier.md, docs/skills.md, docs/skills-inventory.md, changelog.d/196.md
+wiki:       none
+exclusive:  skill:plan, skill:implement, skill:qc, skill:close
+sequenced:  none
+```
 
 ## Outcome
 
