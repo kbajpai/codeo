@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, resumed. Q1-Q5 are answered, the plan is approved and written to `docs/plans/2026-12-01-readme-landing-page-261.md` (unstaged), and the footprint is committed. `overlap.sh` then raised Q6 (#259 now has a footprint that overlaps in five files); the outcome waits for it. The survey: the README (794 lines, 13 `##` sections, 100 KB) and every test and file that reads it are mapped.
+Round 1, resumed. Q1-Q5 are answered, the plan is approved and written to `docs/plans/2026-12-01-readme-landing-page-261.md` (unstaged), and the footprint is committed. Q6 (#259, five files) is answered and both leases are held. `overlap.sh` then raised Q7 (#265); the outcome waits for it. The survey: the README (794 lines, 13 `##` sections, 100 KB) and every test and file that reads it are mapped.
 
 What the survey found that shapes the questions:
 
@@ -115,6 +115,14 @@ A. Sequence after #259 (the engineer: "Go with your picks").
 
 **Answer:**
 A. Sequence after #259, covering all five overlaps (the engineer: "Go with your picks").
+
+### Q7 — #265 (the release script) overlaps this plan, and its script would edit lines this plan moves. Sequence after it too?
+
+**Why it matters:** `overlap.sh` prints two new lines for `#265`, branch `feat/265-add-release-script-that-bumps`, assigned to kbajpai, at step `init`, now waiting on `/codeo:plan`: `glob:docs/release-checklist.md` and `glob:tests/install.test.sh`. Its footprint also lists `README.md`, `docs/updating.md` and `CONTRIBUTING.md`, which this plan also changes (Q6 already settles those against #259). The overlap that matters is not the file list. `docs/release-checklist.md` tells the engineer to move, at each release, the README's `--version` example and the left side of the `codeo vA -> vB` replace line, and a release script that does it for them will name `README.md` lines. This plan moves those lines to `docs/installing.md` and `docs/updating.md` and rewrites the checklist step to match, and `tests/install.test.sh` pins the README's install transcripts, which this plan repoints. Whichever of the two lands second has to redo its edits against the other's. #265 itself is `beside #259`, so a chain is possible; there is no `exclusive:` overlap.
+
+**Options:** *sequence after #265* (my recommendation: its script is built around the README's current text, and it is the smaller change to land first, after which this plan moves the lines the script edits and repoints the script's target and its test in the same tasks) · *proceed and coordinate* (this plan lands first or alongside; #265's plan then targets `docs/installing.md` and `docs/updating.md` from the start, which needs a comment on #265 now) · *re-scope* (leave `docs/release-checklist.md` and the `--version` and replace lines in the README, which breaks the criterion that the README shrinks).
+
+**Answer:**
 
 ## Notes
 
