@@ -115,8 +115,31 @@ None. The plan settled the design; no question was raised in this step.
 - The `STUB_ASSIGNEE` handling in the `tests/live.test.sh` stub stays: the web no-login test uses it to prove an assignee never names a signal.
 - Not done (qc F6, F7, F11, F12, F22): the queue place a failed first take loses; `README.md`, `scripts/cleanup.sh` and `skills/cleanup/SKILL.md` for per-login web branches; old-layout signal refs that `clear` never deletes; a take that reports success after an interruption between the push and the trap. Each belongs to `/codeo:issue`; none was filed.
 
+### Round 4 — 2026-12-01
+(send-back from qc.md round 3)
+
+**Base sync.** `sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 196` printed nothing.
+
+**Findings checked against the code before work** (`superpowers:receiving-code-review`): F24 was read in `scripts/cleanup.sh:195`, `README.md:397`, `docs/skills.md:214` and `skills/close/SKILL.md:642` and held. F26 and F29 were read and held. F25, F27 and F28 are behaviour changes outside the blocking fix and were left.
+
+**Ruling.** F24 offered two fixes (teach `cleanup.sh` the `<login>/<machine>` shape, or correct the three sentences and file the gap). The first was chosen, because the second leaves another login's web branches with nothing to find them. It costs one regular expression, its tests and the pages that describe it; if the engineer prefers the other route it is a revert of `1024471` and `a8a5687` plus three corrected sentences.
+
+**Built** (commits `1024471`..`3be64bc`, subagent model `sonnet`, one implementer; this skill read the diff and ran the full suite itself):
+
+1. F24 `1024471`: `leftover_proof` accepts `codeo-live/<N>/<segment>` and `codeo-live/<N>/<segment>/<segment>`, every login's, each segment only letters, digits, `.`, `_`, `-`; a third segment, an empty one or metacharacters are skipped as before. New cases in `tests/cleanup.test.sh` failed first.
+2. F24 `a8a5687`, `326fb43`, `3be64bc`: `skills/cleanup/SKILL.md`, `docs/skills.md`, `README.md` and `changelog.d/196.md` name the per-login branch and say close deletes the caller's own; the skill and readme pins follow (`326fb43` had a shell syntax error in a pin, `3be64bc` fixed it).
+3. F26 `678f245`: the `scripts/live.sh` sweep header says what sweep reads and deletes.
+4. F29 `df86c45`: `docs/home-checkout.md` says `live.sh` publishes only when a login is cached or resolvable.
+
+**Documentation pages changed:** `README.md`, `docs/skills.md`, `docs/home-checkout.md`, `skills/cleanup/SKILL.md`, `changelog.d/196.md`.
+
+**Build result:** suite `shell`, build command `true`: exit 0. Full `bash tests/run.sh` at head `3be64bc`: `all cases passed`. No shared environment is configured.
+
+**Deviations and follow-ups, none blocking:** F25 (a second take in one checkout during a first take's hooks), F27 (an owner's steal between its checkouts meets another issue's wait), F28 (`sweep` trusting an old-layout branch's `user:`), F22 and the items listed in round 3 are not done and none was filed; each belongs to `/codeo:issue`. The history carries a broken commit `326fb43` followed by its fix `3be64bc`; history on a pushed branch is only added to.
+
 ## Log
 
 - 2026-12-01 — round 1: plan tasks 1-11 built and reviewed, final review fix wave applied · cost: codeo 1.0.14 · 149m · sonnet-5-5 2M in + 50.6M cached / 317k out
 - 2026-12-01 — round 2: qc round 1 sent back F1-F4; fixed with F5, F8, F9 · cost: codeo 1.0.14 · 44m · sonnet-5-5 288k in + 11.8M cached / 63k out
 - 2026-12-01 — round 3: qc round 2 sent back F13-F16; fixed with F17-F21, F23 · cost: codeo 1.0.14 · 40m · sonnet-5-5 417k in + 11.2M cached / 61k out
+- 2026-12-01 — round 4: qc round 3 sent back F24; fixed with F26, F29 · cost: codeo 1.0.14 · 14m · sonnet-5-5 102k in + 3.1M cached / 17k out
