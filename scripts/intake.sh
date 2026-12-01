@@ -68,7 +68,9 @@
 #   and stolen-from). by is the login from codeo_whoami; checkout is codeo_machine_label of the
 #   lock's host (the host's own label with no lock). take, wait, release and release-all need a
 #   login (codeo_whoami's `codeo:` line when there is none); check needs one only when the lease
-#   records a checkout, and an old lease without one is compared by login alone. The holder is the
+#   records a checkout. An old lease without one (codeo 1.0.14 or earlier, whose by: is the committer's
+#   email) is held by the caller whose login or `git config user.email` matches its by:; a lease that
+#   records a checkout keeps the strict login and checkout rule. The holder is the
 #   same login (case-insensitively) and, when the lease records a checkout, the same checkout. A
 #   take of a lease its issue holds from another checkout or login is refused before any hook, and
 #   a release by anyone else is refused; release-all leaves such a lease, releases the rest and
@@ -580,13 +582,19 @@ same_holder() {
     local by checkout
     by=$(field "$1" "$2" by)
     checkout=$(field "$1" "$2" checkout)
+    if [[ -z $checkout ]]; then
+        # An old lease (codeo 1.0.14 or earlier) has no checkout and names the committer's email.
+        [[ $(lc "$by") == "$(lc "$(git config user.email 2>/dev/null || true)")" ]] && return 0
+    fi
     [[ $(lc "$by") == "$(lc "$who_login")" ]] || return 1
     [[ -z $checkout || $checkout == "$who_checkout" ]]
 }
 
 # The line that refuses a release by anyone but the holder: <resource> <commit> <lease path>.
 not_holder_line() {
-    echo "$1 is held by $(field "$2" "$3" by) in $(field "$2" "$3" checkout) (#$(holder "$2" "$3")) — only the holder releases it, or steals it once it is stale"
+    local checkout
+    checkout=$(field "$2" "$3" checkout)
+    echo "$1 is held by $(field "$2" "$3" by)${checkout:+ in $checkout} (#$(holder "$2" "$3")) — only the holder releases it, or steals it once it is stale"
 }
 
 # The commit time (epoch seconds) of the newest commit on origin's intake branch that deleted
@@ -977,7 +985,8 @@ lease() {
                     ! is_env "$resource" || revoke
                     return 0
                 fi
-                [[ $held == "$issue" ]] && same_holder "$(origin_tip)" "$path" || die "$(not_holder_line "$resource" "$(origin_tip)" "$path")"
+                [[ $held == "$issue" ]] || { same_holder "$(origin_tip)" "$path" && die "$resource is leased to #$held, not #$issue — only its holder releases it"; }
+                same_holder "$(origin_tip)" "$path" || die "$(not_holder_line "$resource" "$(origin_tip)" "$path")"
                 new=$(build "$parent" "docs(codeo): release $resource from #$issue" "$path")
                 if publish "$new"; then
                     rm -f "$path"

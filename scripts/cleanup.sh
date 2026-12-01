@@ -102,7 +102,7 @@ if [[ $mode == record ]]; then
     exit 0
 fi
 
-# Every lease and wait on the intake branch, read once: held|waiting TAB resource TAB issue TAB by TAB since.
+# Every lease and wait on the intake branch, read once: held|waiting TAB resource TAB issue TAB by TAB since TAB checkout (empty for an old lease).
 leases=$(bash "$CODEO_PLUGIN_ROOT/scripts/intake.sh" lease list --tsv </dev/null 2>/dev/null) || die "could not read the leases"
 
 # The first failing proof for issue $1, or `ok`.

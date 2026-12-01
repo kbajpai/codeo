@@ -456,7 +456,7 @@ run_full "$c" lease take dev 7 deploy
 case_desc="a release by the wrong issue dies naming the holder"
 run_full "$c" lease release dev 8
 assert_eq "exit" 1 "$status"
-assert_contains "names the holder" "dev is held by tester in box-a (#7) — only the holder releases it, or steals it once it is stale" "$err"
+assert_contains "names the holder" "dev is leased to #7, not #8 — only its holder releases it" "$err"
 assert_eq "changes" 0 "$(changes)"
 assert_not_contains "no revoke" "revoke" "$(cat "$HOOK_LOG")"
 
@@ -1296,6 +1296,8 @@ printf 'issue:   #7\nbranch:  feat/x\nby:      tester\nsince:   2026-01-01T00:00
 git -C "$t" add -f -A
 git -C "$t" commit -q -m old
 git -C "$t" push -q origin codeo/intake
+run_full "$c" lease list --tsv
+assert_matches "old lease 6th column empty" "^held${tab}terraform${tab}7${tab}tester${tab}2026-01-01T00:00:00Z${tab}\$" "$(printf '%s\n' "$out" | sed -n 1p)"
 CHECKOUT=box-b run_full "$c" lease check terraform 7
 assert_eq "check from another checkout needs no login or checkout" 0 "$status"
 CHECKOUT=box-b run_full "$c" lease take terraform 7 x
@@ -1304,7 +1306,39 @@ LEASE_LOGIN=bob run_full "$c" lease release terraform 7
 assert_eq "other login refused" 1 "$status"
 CHECKOUT=box-b run_full "$c" lease release terraform 7
 assert_eq "same login any checkout releases" 0 "$status"
-run_full "$c" lease list --tsv
+
+
+case_desc="old_lease_with_email_by_released_by_its_own_caller"
+o=$(origin_with)
+c=$(clone_of "$o")
+git -C "$c" config user.email old@example.com
+t=$(mktemp -d "$scratch_root/old.XXXXXX")
+git clone -q -b codeo/intake "$o" "$t"
+mkdir -p "$t/.codeo/intake/leases"
+printf 'issue:   #7\nbranch:  feat/x\nby:      Old@Example.com\nsince:   2026-01-01T00:00:00Z\npurpose: p\n' > "$t/.codeo/intake/leases/terraform.md"
+git -C "$t" add -f -A
+git -C "$t" commit -q -m old
+git -C "$t" push -q origin codeo/intake
+git -C "$c" config user.email other@example.com
+LEASE_LOGIN=alice run_full "$c" lease release terraform 7
+assert_eq "other email refused" 1 "$status"
+assert_contains "other email line" "terraform is held by Old@Example.com (#7)" "$err"
+git -C "$c" config user.email old@example.com
+LEASE_LOGIN=alice run_full "$c" lease take terraform 7 x
+assert_eq "own email retake" 0 "$status"
+LEASE_LOGIN=alice run_full "$c" lease release terraform 7
+assert_eq "own email release" 0 "$status"
+assert_eq "freed" "" "$(leases_on "$o")"
+
+case_desc="release_by_other_issue_same_caller_names_the_issue_mismatch"
+o=$(origin_with)
+c=$(clone_of "$o")
+run_full "$c" lease take dev 7 deploy
+run_full "$c" lease release dev 8
+assert_eq "exit" 1 "$status"
+assert_contains "mismatch line" "intake: dev is leased to #7, not #8 — only its holder releases it" "$err"
+LEASE_LOGIN=bob run_full "$c" lease release dev 8
+assert_contains "other login keeps new line" "dev is held by tester in box-a (#7)" "$err"
 
 case_desc="no_login_refuses_write_verbs"
 o=$(origin_with)
