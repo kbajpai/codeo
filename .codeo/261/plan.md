@@ -114,6 +114,7 @@ A. Sequence after #259 (the engineer: "Go with your picks").
 **Options:** *sequence after #259* (my recommendation; it is the answer to Q5 and covers all five, since `/codeo:implement` for this issue starts only after #259 merges and its edits are then part of what moves) · *proceed and coordinate* · *re-scope* (leave the five pages alone and move only text that #259 does not touch, which fails the criteria that the README shrink and moves be complete).
 
 **Answer:**
+A. Sequence after #259, covering all five overlaps (the engineer: "Go with your picks").
 
 ## Notes
 
@@ -137,7 +138,7 @@ Calls I am making unless you say otherwise (each follows from the issue, the sur
 files:      README.md, docs/installing.md, docs/setting-up.md, docs/first-workflow.md, docs/configuration.md, docs/troubleshooting.md, docs/uninstalling.md, docs/updating.md, docs/skills.md, docs/quickstart.md, docs/home-checkout.md, docs/container-templates.md, docs/release-checklist.md, CONTRIBUTING.md, .devcontainer/README.md, tests/links.test.sh, tests/readme.test.sh, tests/install.test.sh, tests/meta-skill.test.sh, tests/cleanup-skill.test.sh, tests/init.test.sh, tests/close-removal.test.sh, tests/quickstart.test.sh, changelog.d/261.md, docs/plans/2026-12-01-readme-landing-page-261.md
 wiki:       none
 exclusive:  skill:meta, skill:cleanup
-sequenced:  after #259 — both edit the README's containers entry (Q5)
+sequenced:  after #259 — both edit the README's containers entry (Q5); after #259 — its footprint also covers docs/updating.md, docs/container-templates.md, docs/skills.md and CONTRIBUTING.md (Q6)
 ```
 
 
