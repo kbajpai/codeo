@@ -906,7 +906,7 @@ lease_name() {
 }
 
 lease() {
-    local head there reason_live op=${1:-} resource= issue= purpose path waiting attempt parent held new file found= override= checked= ls_status row n end drop
+    local head there reason_live op=${1:-} resource= issue= purpose path waiting attempt parent held new file found= override= checked= lost= ls_status row n end drop
     local -a expired=()
     # An unusable config ends the script here, in the top-level shell, in one line: every lease verb
     # reads the resource list from it.
@@ -989,6 +989,13 @@ lease() {
                 if [[ $held == "$issue" ]]; then
                     same_holder "$(origin_tip)" "$path" ||
                         die "#$issue holds $resource — taken by $(field "$(origin_tip)" "$path" by) in $(field "$(origin_tip)" "$path" checkout) since $(field "$(origin_tip)" "$path" since); this is $who_login in $who_checkout. Its recorded owner can take it over with: intake.sh lease steal $resource $issue \"<reason>\""
+                    if [[ -n $lost ]]; then
+                        # This invocation lost a push, so the holder it now reads may be a racer with
+                        # this very login and checkout, still inside its own hooks: running them again
+                        # here would run them twice. Touch nothing.
+                        echo "intake: a concurrent take by the same login and checkout won $resource — it runs its own hooks; take again once it finishes" >&2
+                        return 1
+                    fi
                     echo "intake: #$issue already holds $resource"
                     if is_env "$resource"; then
                         # Holding it already, this checkout keeps its activation however the hooks
@@ -1069,6 +1076,7 @@ lease() {
                     lease_changed
                     return 0
                 fi
+                lost=1
             done
             push_failed lease
             ;;

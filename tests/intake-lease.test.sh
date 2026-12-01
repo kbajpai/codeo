@@ -73,6 +73,7 @@ if [[ ${HOOK_KILL_AT:-} == "$name" ]]; then
     kill -"$HOOK_KILL" "$pid"
     sleep 0.3
 fi
+if [[ ${HOOK_SLEEP_AT:-} == "$name" ]]; then sleep "${HOOK_SLEEP:-1}"; fi
 if [[ ${HOOK_FAIL:-} == "$name" ]]; then
     echo "$name: the environment did not answer" >&2
     exit 4
@@ -1810,6 +1811,51 @@ PATH=$saved_path
 assert_eq "exit" 1 "$status"
 assert_eq "revoke still ran" "start preflight activate revoke" "$(hooks_run)"
 assert_contains "release line" "release it with: intake.sh lease release dev 7" "$err"
+
+# --- fix round A (#196): same-identity racers, check's identity failure, abort_take ---------------
+
+for variant in ok fail; do
+    fresh_env
+    c2=$(clone_of "$o")
+    race_dir=$scratch_root/race-$variant
+    rm -rf "$race_dir"; mkdir -p "$race_dir/bin"
+    # The loser's first push is preceded by a winner with the very same login and checkout, taking
+    # the same issue with a slow activate: it publishes, then is still inside its hooks when the
+    # loser's push is refused and the loser reads the holder again.
+    cat > "$race_dir/bin/git" <<STUB
+#!/usr/bin/env bash
+if [[ "\$1" == push && ! -e "$race_dir/raced" ]]; then
+    touch "$race_dir/raced"; sleep 1.1  # a later second, so the two commits are not byte-identical
+    ( cd "$c" && PATH="$stub_bin:$PATH" HOOK_SLEEP_AT=activate HOOK_SLEEP=2 CODEO_MACHINE=box-a bash "$intake" lease take dev 7 deploy >"$race_dir/w.out" 2>"$race_dir/w.err"; echo \$? > "$race_dir/w.rc" ) &
+    for _ in \$(seq 100); do
+        $real_git -C "$o" cat-file -e codeo/intake:.codeo/intake/leases/dev.md 2>/dev/null && break
+        sleep 0.1
+    done
+fi
+exec $real_git "\$@"
+STUB
+    chmod +x "$race_dir/bin/git"
+    : > "$HOOK_LOG"
+    status=0
+    if [[ $variant == fail ]]; then export HOOK_FAIL=activate; fi
+    (cd "$c2" && PATH="$race_dir/bin:$stub_bin:$PATH" CODEO_MACHINE=box-a bash "$intake" lease take dev 7 deploy >"$race_dir/l.out" 2>"$race_dir/l.err") || status=$?
+    for _ in $(seq 100); do [[ -e $race_dir/w.rc ]] && break; sleep 0.1; done
+    unset HOOK_FAIL
+    winner_rc=$(cat "$race_dir/w.rc" 2>/dev/null || echo none)
+    case_desc="same_identity_racer ($variant)"
+    assert_eq "loser exit" 1 "$status"
+    assert_contains "loser says why" "a concurrent take by the same login and checkout won dev" "$(cat "$race_dir/l.err")"
+    assert_not_contains "loser reports no success" "already holds" "$(cat "$race_dir/l.out")"
+    if [[ $variant == ok ]]; then
+        assert_eq "winner exit" 0 "$winner_rc"
+        assert_eq "hooks ran once" "start preflight activate" "$(hooks_run)"
+        assert_eq "lease held" ".codeo/intake/leases/dev.md" "$(leases_on "$o")"
+    else
+        assert_eq "winner exit" 1 "$winner_rc"
+        assert_eq "one revoke, from the winner" "start preflight activate revoke" "$(hooks_run)"
+        assert_eq "no lease on origin" "" "$(leases_on "$o")"
+    fi
+done
 
 if ((failures)); then
     echo "$failures case(s) failed"
