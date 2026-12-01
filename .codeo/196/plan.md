@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, answered. Q1-Q5 are closed and the engineer approved the plan. It is written to `docs/plans/2026-12-01-own-expire-leases-and-signals-196.md`; footprint committed, leases next.
+Plan approved and written to `docs/plans/2026-12-01-own-expire-leases-and-signals-196.md`; hand-off to `/codeo:implement`.
 
 ## Questions
 
@@ -89,9 +89,14 @@ sequenced:  none
 
 ## Outcome
 
-_Pending — written at the hand-off._
+- **Plan:** `docs/plans/2026-12-01-own-expire-leases-and-signals-196.md` (11 tasks, unstaged for review). Shape: an executable plan under `docs/plans`, no separate reference doc.
+- **Decisions:** stale means no live signal and no sign of life within `CODEO_LEASE_STALE_SECONDS` (default 86400); the issue's recorded owner may steal its own issue's lease without the age bound, a live signal still refuses; one verb, `lease steal`, queue respected; `lock.sh verify` exits 3 once per other live session until `--confirm-live`, the same login on another machine counts; one plan, one pull request, signals before leases; the login goes in the signal ref path; queue order is origin's acceptance order.
+- **Rejected:** signal-only staleness; strict ownership with no third path; a steal that only frees the lease; asking at `init` only or at every step every time; two issues; `--force-with-lease` on a shared signal ref; trusting `since:` for queue order.
+- **Documentation:** `docs/handoff.md`, `docs/dossier.md`, `docs/skills.md`, `docs/skills-inventory.md`, plus `changelog.d/196.md` (Task 11).
+- **Footprint:** under `## Notes`; exclusive `skill:plan`, `skill:implement`, `skill:qc`, `skill:close`, all four leased to #196. No overlap with #256.
 
 ## Log
 
 - 2026-11-30 — Q1-Q5 raised · cost: codeo 1.0.14 · 2m · fable-5-2 127k in + 739k cached / 3k out
 - 2026-11-30 — Q1-Q5 answered, plan drafted for review · cost: codeo 1.0.14 · 20m · fable-5-2 141k in + 1.2M cached / 12k out · sonnet-5-5 176k in + 1.1M cached / 30k out
+- 2026-12-01 — plan approved and written, footprint checked, four skill leases taken · cost: codeo 1.0.14 · 122m total · fable-5-2 141k in + 1.2M cached / 12k out · sonnet-5-5 242k in + 1.8M cached / 33k out
