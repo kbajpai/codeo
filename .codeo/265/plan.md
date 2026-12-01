@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q5 are answered and the plan was approved (`docs/plans/2026-12-01-release-script-265.md`, unstaged). Writing the footprint showed #259 (plan approved, waiting for implement) and #261 (footprint written) overlap it on shared pages, so Q6 (#259) and Q7 (#261) are raised; `## Outcome` stays pending until they are answered. #259's stamp design changed the draft in one place (Task 2 calls `containers.sh --stamp` when it exists, and finds the `.TH` line by its text).
+Round 1, done. Q1-Q7 are answered, the plan is approved and written (`docs/plans/2026-12-01-release-script-265.md`, left unstaged), `overlap.sh` prints nothing, no lease is needed. Next: `/codeo:implement` on the plan, after the engineer reviews and commits it.
 
 ## Questions
 
@@ -108,9 +108,30 @@ Calls I am making unless you say otherwise (each follows from the issue or from 
 - `prepare` changes nothing under `.codeo/` except `plugin.ref` in `config.json`.
 - The tag stays lightweight and is never moved; `publish` refuses a tag that exists.
 - `publish` is run by the engineer, never by an agent, as the checklist's first line says of the tag push today.
-- Pages the change moves: `docs/release-checklist.md` (steps 6-8 become the two commands, keeping what stays manual), `CONTRIBUTING.md` (a short "Cutting a release" pointer), `docs/updating.md` only if Q2 changes what a release publishes for `codeo update` to read, `changelog.d/265.md`. `README.md` only under Q3 option A.
+- Pages the change moves: `docs/release-checklist.md` (steps 6-8 become the two commands, keeping what stays manual), `CONTRIBUTING.md` (a short "Cutting a release" pointer), `changelog.d/265.md`. `README.md` and `docs/updating.md` are not edited (Q7).
 - No skill file changes, so the footprint's `exclusive:` is `none` and no lease is taken. No shared environment, no invariants document and no `wiki` module are configured.
-- In flight: #261 (`docs/261-make-readme-short-landing-page`, kbajpai) is at `init` with no footprint and no changed files; it rewrites `README.md`, which this plan touches only under Q3 option A. #259 is Q5.
+- In flight: #259 (plan approved, waiting for implement) and #261 (footprint written, itself sequenced after #259); both settled in Q5-Q7.
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-01-release-script-265.md` (unstaged, awaiting the engineer's commit) |
+| Shape | an executable plan under `docs/plans/`, six tasks; no separate reference doc (the decisions are in its Global Constraints) |
+
+**Decisions.**
+- `tools/release.sh` with two subcommands (Q1 A). `prepare vX.Y.Z [--date]` edits the tree of a `release/vX.Y.Z` branch (plugin version, `plugin.ref`, the templates' `CODEO_VERSION` and `.TH`, the assembled changelog, re-rendered container files, `SHA256SUMS`), commits nothing, and restores the tree on any failure. `publish vX.Y.Z [--commit] [--dry-run]` runs after the merge: it checks a clean clone of the commit (versions, `sha256sum -c`, the suite), tags, creates the Release with `SHA256SUMS` attached and checks the published files against the published sums.
+- `SHA256SUMS` at the repository root, committed by the release PR and attached to the Release; covers the six files `codeo update` downloads plus `install.sh`; a test keeps the list equal to `codeo update`'s (Q2 A). Not committed by this issue: the first release creates it.
+- Only the mechanical moves are scripted; the example versions in `README.md`, `docs/updating.md` and `tests/install.test.sh` stop following releases because the checklist no longer moves them (Q3 A). The one stub that needed a far-future value, `tests/install.test.sh`'s ordering stub, becomes `v99.0.0`.
+- An explicit `vX.Y.Z`, higher than the current version; refusals on `plugin.json`/`plugin.ref` disagreement (criterion 3), a version mismatch in the templates, a dirty tree, a branch other than `release/<version>` and an existing tag (Q4).
+- #259: `prepare` knows no stamp format; it calls `containers.sh --stamp` only when that command exists, then `--force` and `--check`, and finds the `.TH` line by its text (Q5, Q6).
+- #261: this plan edits neither `README.md` nor `docs/updating.md`; it proceeds beside #261 on `CONTRIBUTING.md`, `docs/release-checklist.md` and `tests/install.test.sh` (Q7).
+
+**Options rejected.** One command that also commits, pushes and opens the PR (bypasses `/codeo:close`); `prepare` only (leaves the tag and the Release by hand); `SHA256SUMS` as a Release asset only, or kept fresh by the suite (a second URL for `codeo update`, or conflicts between parallel PRs); scripting the ordered example-version substitution (an exception list that has to track a test file); `patch`/`minor`/`major` keywords; waiting for #259 or #261.
+
+**Documentation pages the plan changes.** `docs/release-checklist.md` (steps 6-8) and `CONTRIBUTING.md` ("Cutting a release"), plus `changelog.d/265.md`. No wiki module.
+
+**Intake questions resolved.** `init.md` left open which files `SHA256SUMS` covers and how stamps are encoded: the first is Q2, the second is #259's and handled by Q5.
 
 ### Footprint
 
@@ -121,11 +142,8 @@ exclusive:  none
 sequenced:  beside #259 — CONTRIBUTING.md, and the stamp format through containers.sh --stamp (Q5, Q6); beside #261 — CONTRIBUTING.md, docs/release-checklist.md, tests/install.test.sh (Q7); rescoped — the README.md and docs/updating.md sentences dropped because of #261 (Q7)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-01 — Q1-Q5 raised · cost: codeo 1.0.14 · 2m · fable-5-2 78k in + 793k cached / 7k out
 - 2026-12-01 — plan approved; footprint written; Q6-Q7 raised (overlap with #259, #261) · cost: codeo 1.0.14 · 27m · fable-5-2 90k in + 1.1M cached / 13k out · sonnet-5-5 139k in + 2M cached / 38k out
+- 2026-12-01 — planned: docs/plans/2026-12-01-release-script-265.md · cost: codeo 1.0.14 · 41m · fable-5-2 90k in + 1.1M cached / 13k out · sonnet-5-5 150k in + 3.8M cached / 46k out
