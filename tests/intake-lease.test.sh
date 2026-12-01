@@ -1679,6 +1679,27 @@ assert_eq "no record" "" "$(stolen_files)"
 CODEO_LEASE_GRACE_SECONDS=1 steal 5 "my turn"
 assert_eq "the head steals" 0 "$status"
 
+case_desc="steal_by_owner_is_not_held_by_the_queue"
+steal_world terraform 7
+printf 'issue: 7\nhost: local\n' > "$c/.codeo/active"
+LEASE_LOGIN=carol CHECKOUT=box-c run_full "$c" lease wait terraform 5
+sleep 3
+intake=$stub_intake LOCK_VERIFY_RC=0 CODEO_LEASE_GRACE_SECONDS=1 LEASE_LOGIN=alice CHECKOUT=box-b run_full "$c" lease steal terraform 7 "my other box died"
+intake=$real_intake
+assert_eq "owner exit" 0 "$status"
+assert_contains "stolen-from" "stolen-from: #7 by alice in box-a" "$(lease_on terraform)"
+
+case_desc="steal_by_same_issue_non_owner_meets_the_queue"
+steal_world terraform 7
+printf 'issue: 7\nhost: local\n' > "$c/.codeo/active"
+age_lease "$o" terraform "$old"
+LEASE_LOGIN=carol CHECKOUT=box-c run_full "$c" lease wait terraform 5
+sleep 3
+intake=$stub_intake LOCK_VERIFY_RC=1 CODEO_LEASE_GRACE_SECONDS=1 LEASE_LOGIN=alice CHECKOUT=box-b run_full "$c" lease steal terraform 7 "not verified"
+intake=$real_intake
+assert_eq "non-owner exit" 1 "$status"
+assert_contains "names the head" "#5's turn" "$err"
+
 case_desc="steal_drops_callers_wait"
 steal_world terraform 7
 age_lease "$o" terraform "$old"

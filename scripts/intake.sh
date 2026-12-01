@@ -1126,7 +1126,15 @@ lease() {
                 if [[ $held == "$issue" ]] && same_holder "$there" "$path"; then
                     die "#$issue already holds $resource — there is nothing to steal"
                 fi
-                head=$(queue_head "$resource" "$issue")
+                # The issue's own owner taking its lease over from another checkout jumps nobody: the issue
+                # already holds the place. Everyone else's steal meets the queue.
+                owner=
+                if [[ $held == "$issue" && -f $CODEO_STATE_DIR/active && $(codeo_lock_field issue | sed 's/^#//') == "$issue" ]] &&
+                    bash "$(dirname "${BASH_SOURCE[0]}")/lock.sh" verify --no-live >/dev/null 2>&1; then
+                    owner=1
+                fi
+                head=
+                [[ -n $owner ]] || head=$(queue_head "$resource" "$issue")
                 if [[ -n $head ]]; then
                     die "$resource is #${head%% *}'s turn — it has waited since $(field "$there" "$base/leases/waiting/$(lease_file "$resource")-${head%% *}.md" since) and keeps right of way until ${head#* }; a steal does not jump the queue"
                 fi
@@ -1139,11 +1147,6 @@ lease() {
                     0) die "$from is live — $reason_live; $resource is not stale" ;;
                     2) die "cannot read the live signals ($reason_live) — not stealing $resource from $from blind" ;;
                 esac
-                owner=
-                if [[ $held == "$issue" && -f $CODEO_STATE_DIR/active && $(codeo_lock_field issue | sed 's/^#//') == "$issue" ]] &&
-                    bash "$(dirname "${BASH_SOURCE[0]}")/lock.sh" verify --no-live >/dev/null 2>&1; then
-                    owner=1
-                fi
                 sign_of_life "$there" "$path"
                 if [[ -z $owner && -n $life_unreadable ]]; then
                     die "could not read $life_unreadable on origin — not judging $from stale without it, and not stealing $resource"
