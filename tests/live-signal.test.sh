@@ -83,7 +83,7 @@ new_world() {
     printf 'issue:   104\nbranch:  feat/x\nstarted: 2026-11-15\nhost:    local\n' > "$clone/.codeo/active"
 }
 
-sig=refs/codeo/live/104/testbox
+sig=refs/codeo/live/104/alice/testbox
 has_ref() { git -C "$origin" rev-parse -q --verify "$sig" > /dev/null 2>&1; }
 # Polls every 0.2 s for at most 30 s until the signal exists.
 wait_for_ref() {
@@ -308,7 +308,8 @@ run_settings() {
     (cd "${3:-$scratch_root}" && printf '%s' "$2" | CLAUDE_PROJECT_DIR=$plugin_root timeout 30 sh -c "$c") \
         > "$scratch_root/out" 2> "$scratch_root/err" && rc=0 || rc=$?
 }
-web_ref() { git -C "$origin" rev-parse -q --verify refs/heads/codeo-live/104/testbox > /dev/null 2>&1; }
+web_ref() { git -C "$origin" rev-parse -q --verify refs/heads/codeo-live/104/alice/testbox > /dev/null 2>&1; }
+web_ref_carol() { git -C "$origin" rev-parse -q --verify refs/heads/codeo-live/104/carol/testbox > /dev/null 2>&1; }
 
 case_desc=settings_hooks_do_nothing_outside_a_web_session
 new_world
@@ -333,9 +334,9 @@ sed -i 's/^host:.*/host:    web/' "$clone/.codeo/active"
 (export CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=carol GH_STUB_USER=FAIL; run_settings PostToolUse "{\"cwd\": \"$clone\"}")
 assert_eq "exit" 0 "$rc"
 found=no
-for ((i = 0; i < 150; i++)); do web_ref && { found=yes; break; }; sleep 0.2; done
+for ((i = 0; i < 150; i++)); do web_ref_carol && { found=yes; break; }; sleep 0.2; done
 assert_eq "branch published" yes "$found"
-msg=$(git -C "$origin" log -1 --format=%B refs/heads/codeo-live/104/testbox 2> /dev/null || true)
+msg=$(git -C "$origin" log -1 --format=%B refs/heads/codeo-live/104/carol/testbox 2> /dev/null || true)
 [[ $msg == *$'\nuser: carol\n'* ]] && ok=yes || ok=no
 assert_eq "signal names the variable's login" yes "$ok"
 

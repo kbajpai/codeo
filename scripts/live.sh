@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The live-session signal: a short-lived marker that this checkout is working on an issue right now,
-# kept as a git ref — refs/codeo/live/<issue>/<machine> on origin — so every other clone can see
+# kept as a git ref — refs/codeo/live/<issue>/<login>/<machine> on origin — so every other clone can see
 # who is live without a branch, a commit on any branch or a pull request. "Live" means the signal's
 # `beat` is at most CODEO_LIVE_TTL_SECONDS old; whatever beats it keeps it fresh, and a signal
 # nobody refreshes simply ages out of `list`.
@@ -11,7 +11,7 @@
 #       $CODEO_STATE_DIR/active lock or on the base branch, and — without --force — while the last
 #       beat is younger than CODEO_LIVE_REFRESH_SECONDS. A refused or failed push is retried once
 #       through `github.sh ref put`, except for a web session: it cannot write refs/codeo/live/*, so
-#       it force-pushes refs/heads/codeo-live/<issue>/<machine> instead and has no fallback. Exits 0
+#       it force-pushes refs/heads/codeo-live/<issue>/<login>/<machine> instead and has no fallback. Exits 0
 #       whatever happens; a failure is one `live:` stderr line.
 #   live.sh clear
 #       Deletes this checkout's signal (`git push --delete`, else `github.sh ref delete`) and its
@@ -50,6 +50,9 @@
 #   for it or written, and no email address goes in the message.
 #
 # Limits worth knowing:
+#   - A signal is per login and machine: the same login on two hosts that share one volume name (and so one
+#     machine label) still shares a ref; set CODEO_MACHINE on one of them. `clear` deletes only the caller's own ref,
+#     never another login's nor a signal in the older refs/codeo/live/<issue>/<machine> layout (it ages out).
 #   - Without a `timeout` binary (stock macOS) a push or fetch is unbounded.
 #   - `beat` is fail-open by design: it is called as `beat "$@" || true`, which turns `set -e` off
 #     inside it, so a failing step never stops the caller.
@@ -119,7 +122,7 @@ user_label() {
     printf '%s' "${name:-unknown}"
 }
 
-# Sets issue, host, signal_ref and push_ref from the lock; non-zero when there is none to speak for.
+# Sets issue, host, machine, user, signal_ref and push_ref from the lock; non-zero when there is none to speak for.
 read_lock() {
     [[ -f $CODEO_STATE_DIR/active ]] || return 1
     issue=$(codeo_lock_field issue)
@@ -130,9 +133,10 @@ read_lock() {
     # the route and the REST-fallback guard all follow. The lock file is left as it is.
     [[ ${CLAUDE_CODE_REMOTE:-} != true ]] || host=web
     machine=$(codeo_machine_label "$host")
-    signal_ref=refs/codeo/live/$issue/$machine
+    user=$(user_label)
+    signal_ref=refs/codeo/live/$issue/$(codeo_ref_label "$user")/$machine
     # A hosted web session cannot write refs/codeo/live/*, but it can force-push a branch.
-    if [[ $host == web ]]; then push_ref=refs/heads/codeo-live/$issue/$machine; else push_ref=$signal_ref; fi
+    if [[ $host == web ]]; then push_ref=refs/heads/codeo-live/$issue/$(codeo_ref_label "$user")/$machine; else push_ref=$signal_ref; fi
 }
 
 stamp() { git rev-parse --git-path codeo-live-beat; }
@@ -160,7 +164,7 @@ beat() {
     subject='codeo live signal'
     [[ $host == web ]] && subject='codeo live signal [skip ci]'
     printf '%s\n\nissue: %s\nuser: %s\nmachine: %s\nhost: %s\nbeat: %s\n' \
-        "$subject" "$issue" "$(user_label)" "$machine" "$host" "$now" > "$message_file"
+        "$subject" "$issue" "$user" "$machine" "$host" "$now" > "$message_file"
     tree=$(git hash-object -t tree -w /dev/null)
     sha=$(GIT_AUTHOR_NAME=codeo-live GIT_AUTHOR_EMAIL=codeo-live@invalid \
         GIT_COMMITTER_NAME=codeo-live GIT_COMMITTER_EMAIL=codeo-live@invalid \
@@ -200,7 +204,7 @@ sweep() {
     fi
     while IFS= read -r line; do
         ref=${line#*$'\t'}
-        [[ $ref =~ ^refs/heads/codeo-live/$issue/[A-Za-z0-9._-]+$ ]] || continue
+        [[ $ref =~ ^refs/heads/codeo-live/$issue/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ ]] || continue
         refs+=("$ref")
     done <<< "$listing"
     ((${#refs[@]})) || return 0
