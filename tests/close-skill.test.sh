@@ -557,6 +557,7 @@ must_contain 'close verify exit 3 asks about the live session' 'On exit 3 print 
 must_contain 'close confirm-live only on the engineer'\''s words' '--confirm-live "<the engineer'\''s exact words>"'
 must_contain 'close commits the override line with its own dossier commit' 'committed with close'\''s own dossier commit'
 must_contain 'close release-all exit 1 keeps the lock and names the holder' '`release-all` exiting 1 left a lease held by another checkout'
+must_contain 'close stash keeps the lock after a release-all exit 1' 'a stash whose `release-all` exited 1 keeps the lock and ends as interrupted'
 must_contain 'close-16 rule marker' '<!-- rule: close-16 -->'
 section_contains "the owner comes from lock.sh owner" "$stash_section" 'lock.sh" owner <N>'
 section_contains "the owner is removed" "$stash_section" 'assignee-remove <N> <owner>'

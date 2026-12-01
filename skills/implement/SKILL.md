@@ -175,19 +175,21 @@ is the container the message names.
      back already-merged work; if it refuses on that, run step 2a again, then take again.
    - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease take "$ENV_RESOURCE" <N> "<task name>"`.
      The take publishes the lease first and then runs the project's environment hooks (`start`,
-     `preflight`, `activate`); a hook that fails takes the lease away again. Its refusals are handled apart:
+     `preflight`, `activate`); on a first take a hook that fails takes the lease away again, and on a
+     take by the holder it leaves the lease as it was. Its refusals are handled apart:
      - **The queue.** The refusal names the issue that holds the lease
        (`<resource> is leased to #<M>`) or the waiter whose turn it is
        (`<resource> is #<M>'s turn — … keeps right of way until <time>`). That is a wait — *A take
        that is queued*, below.
-     - **A hook.** The refusal reads `intake: <resource> refused — the <name> hook exited <rc>`. The lease was
-       published and the script removed it again (and ran `revoke`), so the take left no lease held and
-       there is nothing to release. That is not a wait: report the hook and what it printed to the
+     - **A hook.** The refusal reads `intake: <resource> refused — the <name> hook exited <rc>`: record no wait. On a first take the lease was published, then removed again, and `revoke` ran, so no lease is held and there is nothing to release.
+       When this issue already held the lease (a later environment task), the line is instead
+       `intake: #<N> still holds <resource> — the lease is unchanged`: it is still held, and nothing is released or stolen.
+       Either way it is not a wait; report the hook and what it printed to the
        engineer, record no wait, and stop. A failing hook is the project's to fix, and
        `--override` does not get past it.
      - **Another checkout holds this issue's lease.** The refusal reads `#<N> holds <resource> — taken by
        <login> in <checkout> since <time>`: the lease is held by another checkout of this issue. Print
-       that line, record no wait, and stop. Run
+       that line including its tail `Its recorded owner can take it over with: intake.sh lease steal <resource> <N> "<reason>"` (reported, never run), record no wait, and stop. Run
        `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease steal "$ENV_RESOURCE" <N> "<reason>"`
        only when the engineer says so in so many words, with their words as the reason; never inferred, never offered as the default.
      - **Anything else** — origin unreachable, a push that failed after its retries: report the one

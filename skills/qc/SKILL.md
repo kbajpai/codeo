@@ -364,16 +364,18 @@ is the container the message names.
 
    That re-take's refusals are handled apart, and none is ever retried with an override, since
    nothing this skill does changes what the lease guards:
-   - **A hook** — `intake: <resource> refused — the <name> hook exited <rc>`: report the hook and
-     what it printed, and record no wait. The lease was published and the script removed it again (and ran `revoke`), so the take left no
-     lease held and there is nothing to release; the criteria are *not yet checkable*. A failing hook is the project's to fix.
+   - **A hook**: report the hook and what it printed, and record no wait; the criteria are *not yet
+     checkable*. This re-take is by the holder, so the line is
+     `intake: #<N> still holds <resource> — the lease is unchanged`: it is still held, and nothing is released or stolen. (Only on a first take, which this skill never makes, does
+     `intake: <resource> refused — the <name> hook exited <rc>` appear; there, record no wait too, and
+     on a first take the lease was published, then removed again, and `revoke` ran.) A failing hook is the project's to fix.
    - **A stale base** — `this branch does not contain origin/<base>`: the base branch moved during
      this round, so the build, the suites and the review judged a tree that a merge would replace.
      Run this pass again from step 2, sync included, rather than only taking again — once only: a
      second such refusal is a stop, as under *Stopping here*. The restarted attempt is the same
      round, and the superseded attempt's output is not quoted.
    - **Another checkout holds this issue's lease** — `#<N> holds <resource> — taken by <login> in
-     <checkout> since <time>`: the lease is held by another checkout of this issue. Print that line and
+     <checkout> since <time>`: the lease is held by another checkout of this issue. Print that line, including its tail `Its recorded owner can take it over with: intake.sh lease steal <resource> <N> "<reason>"` (reported, never run), and
      stop as under *Stopping here*. Run
      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease steal "$ENV_RESOURCE" <N> "<reason>"`
      only when the engineer says so in so many words, with their words as the reason; never inferred, never offered as the default.

@@ -726,7 +726,9 @@ resume on. Then let go of what a parked workflow must not hold, in this order:
   holds, the environment's and any other exclusive one, and every wait it still has queued. Quote
   what it prints; a release that fails is reported with its line and not retried in a loop. `release-all` exiting 1 left a lease held by
   another checkout: name that holder from the line it printed, and do not go on to hand the
-  workflow back as free; the lease is never stolen here.
+  workflow back as free; the lease is never stolen here. The steps after it still run, as for any failed
+  release, but a stash whose `release-all` exited 1 keeps the lock and ends as interrupted (the closing
+  block below), since the lease is still held.
 <!-- rule: close-16 -->
 - Take the owner from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lock.sh" owner <N>` and remove that
   login: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue assignee-remove <N> <owner>`, so the
