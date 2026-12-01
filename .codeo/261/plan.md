@@ -123,6 +123,7 @@ A. Sequence after #259, covering all five overlaps (the engineer: "Go with your 
 **Options:** *sequence after #265* (my recommendation: its script is built around the README's current text, and it is the smaller change to land first, after which this plan moves the lines the script edits and repoints the script's target and its test in the same tasks) · *proceed and coordinate* (this plan lands first or alongside; #265's plan then targets `docs/installing.md` and `docs/updating.md` from the start, which needs a comment on #265 now) · *re-scope* (leave `docs/release-checklist.md` and the `--version` and replace lines in the README, which breaks the criterion that the README shrinks).
 
 **Answer:**
+A. Sequence after #265 (the engineer: "Go with your picks then plan").
 
 ## Notes
 
@@ -146,7 +147,7 @@ Calls I am making unless you say otherwise (each follows from the issue, the sur
 files:      README.md, docs/installing.md, docs/setting-up.md, docs/first-workflow.md, docs/configuration.md, docs/troubleshooting.md, docs/uninstalling.md, docs/updating.md, docs/skills.md, docs/quickstart.md, docs/home-checkout.md, docs/container-templates.md, docs/release-checklist.md, CONTRIBUTING.md, .devcontainer/README.md, tests/links.test.sh, tests/readme.test.sh, tests/install.test.sh, tests/meta-skill.test.sh, tests/cleanup-skill.test.sh, tests/init.test.sh, tests/close-removal.test.sh, tests/quickstart.test.sh, changelog.d/261.md, docs/plans/2026-12-01-readme-landing-page-261.md
 wiki:       none
 exclusive:  skill:meta, skill:cleanup
-sequenced:  after #259 — both edit the README's containers entry (Q5); after #259 — its footprint also covers docs/updating.md, docs/container-templates.md, docs/skills.md and CONTRIBUTING.md (Q6)
+sequenced:  after #259 — both edit the README's containers entry (Q5); after #259 — its footprint also covers docs/updating.md, docs/container-templates.md, docs/skills.md and CONTRIBUTING.md (Q6); after #265 — its release script edits the README lines this plan moves, and its footprint covers docs/release-checklist.md, tests/install.test.sh and the same pages (Q7)
 ```
 
 
