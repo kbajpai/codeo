@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code is read (`scripts/containers.sh`, the `containers` block of `scripts/doctor.sh`, the templates, `tests/containers.test.sh`, `tests/doctor.test.sh`, `.github/workflows/ci.yml`, `docs/container-templates.md`). Q1-Q3 are open; nothing is drafted until they are answered. Q1 decides the whole design.
+Round 1. The code is read (`scripts/containers.sh`, the `containers` block of `scripts/doctor.sh`, the templates, `tests/containers.test.sh`, `tests/doctor.test.sh`, `.github/workflows/ci.yml`, `docs/container-templates.md`). Q1-Q3 are answered (all the recommended options). The plan is drafted in `.codeo/259/plan-draft.md` and awaits the engineer's approval.
 
 ## Questions
 
@@ -23,6 +23,7 @@ Round 1. The code is read (`scripts/containers.sh`, the `containers` block of `s
 - **C. The plugin version, and `main` moves to the next version right after every release.** No manifest and no `--stamp`, but it changes the release process (`plugin.json`, both `CODEO_VERSION` copies, the `.TH` lines and the version tests move twice per release), every template change between two releases still shares one stamp, and `plugin-pin` semantics for a checkout of `main` need a look.
 
 **Answer:**
+A. A revision number per managed file, written in the template source (`# codeo-template: N`), with `templates/containers.manifest` and a test that a changed template has a bumped number. (Engineer, 2026-12-01: "Go with your picks", the recommended option; recorded by the skill.)
 
 ### Q2 — The CI guard: is the existing test enough, or do you want a step of its own?
 
@@ -35,6 +36,7 @@ Round 1. The code is read (`scripts/containers.sh`, the `containers` block of `s
 - **C. A separate job.** It would not be a required check until the ruleset is edited by hand, so I do not recommend it.
 
 **Answer:**
+A. Keep the existing case and add a named step to the `tests` job. (Engineer, 2026-12-01: "Go with your picks", the recommended option; recorded by the skill.)
 
 ### Q3 — When `--force` meets a newer file among older ones, does it write nothing at all, or refresh the rest?
 
@@ -46,6 +48,7 @@ Round 1. The code is read (`scripts/containers.sh`, the `containers` block of `s
 - **B. Per file:** refresh the older and edited ones, leave the newer ones, exit 1.
 
 **Answer:**
+A. All or nothing: any newer file without `--allow-downgrade` refuses the whole `--force`. (Engineer, 2026-12-01: "Go with your picks", the recommended option; recorded by the skill.)
 
 ## Notes
 
