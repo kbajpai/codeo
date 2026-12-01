@@ -1404,6 +1404,50 @@ run_full "$c" lease take dev 8 deploy
 assert_eq "exit" 1 "$status"
 assert_contains "names #9" "#9's turn" "$err"
 
+o=$(origin_with)
+c=$(clone_of "$o")
+case_desc="existing_grace_cases_unchanged"
+run_full "$c" lease take dev 7 deploy
+run_full "$c" lease wait dev 9
+run_full "$c" lease wait dev 5
+run_full "$c" lease release dev 7
+run_full "$c" lease take dev 3 deploy
+assert_eq "head has right of way" 1 "$status"
+assert_contains "names the head" "#9's turn" "$err"
+clock_ahead $((3600 + 60))
+run_full "$c" lease take dev 3 deploy
+clock_reset
+assert_eq "head lapsed, the next waiter follows" 1 "$status"
+assert_contains "names the next" "#5's turn" "$err"
+clock_ahead $((7200 + 60))
+run_full "$c" lease take dev 3 deploy
+clock_reset
+assert_eq "both lapsed" 0 "$status"
+
+o=$(origin_with)
+c=$(clone_of "$o")
+case_desc="renewed_wait_keeps_its_queue_position"
+run_full "$c" lease wait dev 9
+run_full "$c" lease wait dev 5
+clock_ahead $((3600 + 60))
+run_full "$c" lease wait dev 9
+clock_reset
+assert_contains "renewed" "renewed" "$out"
+run_full "$c" lease take dev 3 deploy
+assert_eq "exit" 1 "$status"
+assert_contains "the renewed wait is still first" "#9's turn" "$err"
+
+o=$(origin_with)
+c=$(clone_of "$o")
+case_desc="re_added_wait_gets_a_new_position"
+run_full "$c" lease wait dev 9
+run_full "$c" lease wait dev 5
+run_full "$c" lease release-all 9
+run_full "$c" lease wait dev 9
+run_full "$c" lease take dev 3 deploy
+assert_eq "exit" 1 "$status"
+assert_contains "the earlier-recorded wait is first" "#5's turn" "$err"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

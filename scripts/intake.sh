@@ -98,6 +98,11 @@
 #   sorts). The remaining limit is the clock: a commit time or since is the writer's own clock, so
 #   a right of way is measured as a duration from it, clamped never later than now, never earlier
 #   than the lease's freeing or the wait ahead's end — never trusted as an instant.
+#   A renewed wait (rewritten in place) keeps its original position, so a waiter who keeps renewing
+#   is not pushed behind later arrivals; a wait whose file was removed and recorded again is a new
+#   add and takes a new position, behind everyone queued meanwhile. A writer's commit time in the
+#   future still slides the start to now until that time passes, so such a wait holds right of way
+#   for the grace from then. In a shallow clone positions can tie, and ties fall back to issue number.
 #
 # lease release and release-all:
 #   A release is refused from an issue that does not hold the lease; releasing environment.resource
