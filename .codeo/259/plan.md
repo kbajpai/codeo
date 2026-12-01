@@ -65,6 +65,17 @@ Calls I am making unless you say otherwise (each follows from the issue or from 
 - Pages the change moves: `docs/container-templates.md` (managed files, the command, its output lines), `README.md` (the `containers` troubleshooting entry), `docs/skills.md` (doctor), `docs/updating.md`, `docs/release-checklist.md` (stamp before tagging, if Q1 is A or B), `CONTRIBUTING.md` (editing a template), `changelog.d/259.md`.
 - In flight: #261 (`docs/261-make-readme-short-landing-page`, kbajpai) is at `init` with no footprint and no changed files yet. Its title says it rewrites `README.md`, which this plan also edits; there is nothing to compare until it plans, and step 10's `overlap.sh` run will raise it if it has by then.
 
+- 2026-12-01 — to file with `/codeo:issue`: `/codeo:doctor` should check that `python3` is installed in the dev container (the engineer, on finding this container lacked it after #249 added it to the Dockerfile; the image had not been rebuilt). Collected by `/codeo:triage`.
+
+### Footprint
+
+```
+files:      scripts/containers.sh, scripts/doctor.sh, lib/container-stamp.sh, templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.sbx/codeo-sandbox.sh, .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/codeo-track.sh, .devcontainer/codeo.1, .devcontainer/scripts/*.sh, .sbx/codeo-sandbox.sh, tests/container-stamp.test.sh, tests/template-manifest.test.sh, tests/containers.test.sh, tests/doctor.test.sh, .github/workflows/ci.yml, docs/container-templates.md, docs/skills.md, docs/updating.md, README.md, CONTRIBUTING.md, changelog.d/259.md, docs/plans/2026-12-01-container-template-stamps-259.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
