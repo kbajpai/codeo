@@ -255,7 +255,7 @@ skills=$(<"$plugin_root/docs/skills.md")
 
 case_desc=skills_doc_states_the_sweep_exception
 close_doc=$(awk '/^## close$/{f=1} /^## triage$/{f=0} f' "$plugin_root/docs/skills.md")
-for want in "sweeps the issue's leftover live-signal branches" 'deletes without asking'; do
+for want in "sweeps the caller's own leftover live-signal branches" 'deletes without asking'; do
     [[ $close_doc == *"$want"* ]] || {
         echo "FAIL $case_desc: no [$want]"
         failures=$((failures + 1))
