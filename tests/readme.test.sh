@@ -385,8 +385,8 @@ grep -qF '](../.devcontainer/README.md#the-keychain-over-ssh-on-macos)' <<<"$hom
     fail host-command "docs/home-checkout.md does not link ../.devcontainer/README.md#the-keychain-over-ssh-on-macos"
 grep -qF 'deps: missing: jq' <<<"$home" ||
     fail home-checkout "docs/home-checkout.md does not say /codeo:doctor reaches deps: missing: jq"
-grep -qF 'live.sh` publishes the signal without `jq`' <<<"$home" ||
-    fail home-checkout "docs/home-checkout.md does not say live.sh publishes the signal without jq"
+grep -qF 'live.sh` publishes a signal only when a login is cached' <<<"$home" ||
+    fail home-checkout "docs/home-checkout.md does not say live.sh publishes only when a login is cached"
 grep -qF 'asks about it even with no active row' <<<"$home" ||
     fail home-checkout "docs/home-checkout.md does not say the tracker asks about an existing container even with no active row"
 grep -qF 'on any exit other than 0 and 1' <<<"$home" ||
