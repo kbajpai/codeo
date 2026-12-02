@@ -103,10 +103,29 @@ check_agreement() {
     done
 }
 
+# move_versions <version-without-v> <date>   rewrites the plugin version, plugin.ref and, in the two templates,
+# the CODEO_VERSION line and the .TH line (date and version), each by an anchored sed on that one line, then
+# reads them back. The rendered copies follow from containers.sh --force.
+move_versions() {
+    local ver=$1 date=$2 f
+    sed -i -E "s/^([[:space:]]*\"version\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"/\1\"$ver\"/" .claude-plugin/plugin.json
+    sed -i -E "s/^([[:space:]]*\"ref\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"/\1\"v$ver\"/" "$config"
+    sed -i -E "s/^CODEO_VERSION=.*/CODEO_VERSION=$ver/" "$tpl_script"
+    sed -i -E "s/^(\.TH CODEO [^ ]+ )\"[^\"]*\" \"codeo [^\"]*\"/\1\"$date\" \"codeo $ver\"/" "$tpl_man"
+    read_versions .
+    [[ $plugin_ver == "$ver" && $pin_ver == "$ver" && $script_ver == "$ver" && $man_ver == "$ver" ]] ||
+        die "the version edits did not stick (plugin $plugin_ver, ref $pin_ver, $tpl_script $script_ver, $tpl_man $man_ver)"
+}
+
+# restore_tree   puts the tree back at its starting commit and removes SHA256SUMS.
+restore_tree() {
+    git reset -q --hard HEAD
+    rm -f SHA256SUMS
+}
+
 # prepare <tag> <date>
 cmd_prepare() {
     local tag=$1 date=$2 current
-    : "$date"
     cd "$root"
     read_config
     [[ -z $(git status --porcelain) ]] || die "the working tree is not clean"
@@ -124,7 +143,21 @@ cmd_prepare() {
     check_agreement .
     current=$plugin_ver
     [[ $(codeo_version_cmp "${tag#v}" "$current") == 1 ]] || die "$tag is not higher than the current version $current"
-    echo "release: ready to prepare $tag (nothing written yet)"
+
+    # From the first write on, any failure puts the tree back.
+    trap 'rc=$?; if ((rc != 0)); then restore_tree; fi' EXIT
+    move_versions "${tag#v}" "$date"
+    bash tools/changelog.sh assemble "$tag" "$date"
+    if grep -q -- '--stamp' scripts/containers.sh; then
+        bash scripts/containers.sh --stamp
+    fi
+    bash scripts/containers.sh --force
+    local check_out
+    check_out=$(bash scripts/containers.sh --check 2>&1) ||
+        die "the containers check is not green after the bump: $check_out"
+    trap - EXIT
+    echo "release: containers.sh --check is green"
+    echo "release: prepared $tag; review \`git diff\`, commit, open the pull request"
 }
 
 cmd_publish() {

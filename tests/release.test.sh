@@ -118,7 +118,6 @@ repo=$(new_release_repo)
 rr prepare v99.0.0
 assert_not_contains "no disagreement" "disagree" "$err"
 assert_eq "rc" 0 "$rc"
-assert_clean
 
 case_desc=refuses_version_not_higher
 repo=$(new_release_repo v1.0.14)
@@ -173,6 +172,129 @@ repo=$(new_release_repo)
 rr prepare v99.0.0
 assert_eq "rc" 1 "$rc"
 assert_contains "names origin" "origin" "$err"
+assert_clean
+
+tpl_dir=templates/containers/.devcontainer
+th_line() { grep '^\.TH CODEO' "$1"; }
+
+case_desc=prepare_moves_the_versions
+repo=$(new_release_repo)
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 0 "$rc"
+assert_eq "plugin version" 99.0.0 "$(cd "$repo" && jq -r .version .claude-plugin/plugin.json)"
+assert_eq "plugin.ref" v99.0.0 "$(cd "$repo" && jq -r .plugin.ref .codeo/config.json)"
+for f in "$tpl_dir/codeo" .devcontainer/codeo; do
+    assert_eq "CODEO_VERSION in $f" "CODEO_VERSION=99.0.0" "$(cd "$repo" && grep '^CODEO_VERSION=' "$f")"
+done
+for f in "$tpl_dir/codeo.1" .devcontainer/codeo.1; do
+    assert_eq ".TH in $f" '.TH CODEO 1 "2026-12-02" "codeo 99.0.0" "codeo manual"' "$(cd "$repo" && th_line "$f")"
+done
+assert_eq "numstat" "1	1	.claude-plugin/plugin.json
+1	1	.codeo/config.json
+1	1	$tpl_dir/codeo
+1	1	$tpl_dir/codeo.1" "$(cd "$repo" && git diff --numstat -- .claude-plugin/plugin.json .codeo/config.json "$tpl_dir")"
+assert_contains "ends prepared" "release: prepared v99.0.0" "$out"
+
+case_desc=prepare_moves_th_line_that_is_not_first
+repo=$(new_release_repo)
+(cd "$repo" && for f in "$tpl_dir/codeo.1" .devcontainer/codeo.1; do sed -i '1i .\\" stamp line' "$f"; done)
+commit_all "stamp line first"
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 0 "$rc"
+assert_eq ".TH" '.TH CODEO 1 "2026-12-02" "codeo 99.0.0" "codeo manual"' "$(cd "$repo" && th_line "$tpl_dir/codeo.1")"
+assert_eq "first line kept" '.\" stamp line' "$(cd "$repo" && head -n 1 "$tpl_dir/codeo.1")"
+
+case_desc=prepare_touches_only_its_files
+repo=$(new_release_repo)
+frags=$(cd "$repo" && ls changelog.d/*.md | grep -E '/[0-9]+\.md$' | sed 's/^/ D /')
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 0 "$rc"
+want=$(
+    {
+        printf '%s\n' " M .claude-plugin/plugin.json" " M .codeo/config.json" " M CHANGELOG.md" \
+            " M .devcontainer/codeo" " M .devcontainer/codeo.1" " M $tpl_dir/codeo" " M $tpl_dir/codeo.1"
+        printf '%s\n' "$frags"
+    } | LC_ALL=C sort
+)
+got=$(cd "$repo" && git status --porcelain | LC_ALL=C sort)
+if [[ -f $repo/SHA256SUMS ]]; then want=$(printf '%s\n?? SHA256SUMS\n' "$want" | LC_ALL=C sort); fi
+assert_eq "status" "$want" "$got"
+
+case_desc=prepare_assembles_the_changelog
+repo=$(new_release_repo)
+prev=$(cd "$repo" && grep -m1 '^## ' CHANGELOG.md)
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 0 "$rc"
+heads=$(cd "$repo" && grep '^## ' CHANGELOG.md | head -n 2)
+assert_eq "headings" "## v99.0.0 — 2026-12-02
+$prev" "$heads"
+assert_eq "fragments left" "" "$(cd "$repo" && ls changelog.d | grep -E '^[0-9]+\.md$' || true)"
+
+case_desc=prepare_default_date_is_today_utc
+repo=$(new_release_repo)
+today=$(date -u +%F)
+rr prepare v99.0.0
+assert_eq "rc" 0 "$rc"
+assert_contains "heading date" "## v99.0.0 — $today" "$(cd "$repo" && cat CHANGELOG.md)"
+
+case_desc=prepare_checks_containers
+repo=$(new_release_repo)
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 0 "$rc"
+assert_contains "names the check" "containers.sh --check" "$out"
+check_rc=0
+(cd "$repo" && bash scripts/containers.sh --check >/dev/null 2>&1) || check_rc=$?
+assert_eq "check rc" 0 "$check_rc"
+
+case_desc=failure_restores_the_tree
+repo=$(new_release_repo)
+(cd "$repo" && printf '\n## Unreleased\n\n- x\n' >> CHANGELOG.md)
+commit_all "leftover Unreleased"
+before=$(cd "$repo" && ls changelog.d)
+rr prepare v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "from changelog.sh" "Unreleased" "$err"
+assert_clean
+assert_eq "fragments" "$before" "$(cd "$repo" && ls changelog.d)"
+
+# Replaces scripts/containers.sh in $repo with a stub that appends its arguments to $scratch_root/calls.
+# With "fail-check" the stub exits 1 under --check.
+stub_containers() {
+    {
+        echo '#!/usr/bin/env bash'
+        echo 'echo "$*" >> "'"$scratch_root"'/calls"'
+        [[ ${1:-} == fail-check ]] && echo '[[ ${1:-} == --check ]] && { echo "stub: drift" >&2; exit 1; }'
+        echo 'exit 0'
+    } > "$repo/scripts/containers.sh"
+}
+
+case_desc=prepare_runs_stamp_only_when_supported
+repo=$(new_release_repo)
+stub_containers
+commit_all "stub without stamp"
+: > "$scratch_root/calls"
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc plain" 0 "$rc"
+assert_eq "calls plain" "--force
+--check" "$(cat "$scratch_root/calls")"
+repo=$(new_release_repo)
+stub_containers
+echo '# supports --stamp' >> "$repo/scripts/containers.sh"
+commit_all "stub with stamp"
+: > "$scratch_root/calls"
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc stamp" 0 "$rc"
+assert_eq "calls stamp" "--stamp
+--force
+--check" "$(cat "$scratch_root/calls")"
+
+case_desc=failed_containers_check_restores_the_tree
+repo=$(new_release_repo)
+stub_containers fail-check
+commit_all "stub failing check"
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 1 "$rc"
+assert_contains "names check" "containers check is not green" "$err"
 assert_clean
 
 if ((failures > 0)); then
