@@ -348,6 +348,186 @@ want=$(printf '%s\n' "$from_update" .devcontainer/codeo.1 install.sh | LC_ALL=C 
 assert_eq "covered" "$want" "$(printf '%s\n' "$from_script" | LC_ALL=C sort)"
 assert_eq "covered count" 7 "$(printf '%s\n' "$from_script" | wc -l | tr -d ' ')"
 
+# ---- publish ----------------------------------------------------------------------------------------
+
+# A stub gh first on PATH. It records each call to $gh_dir/calls; "release create" saves the notes file it is
+# given to $gh_dir/notes and exits 0 (1 while $gh_dir/fail_create exists); "release download" copies
+# $gh_dir/sums into --dir.
+gh_dir="$scratch_root/gh"
+mkdir -p "$gh_dir/bin"
+cat > "$gh_dir/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+echo "$*" >> "$GH_STUB_DIR/calls"
+prev=
+for a in "$@"; do
+    [[ $prev == --notes-file ]] && cp "$a" "$GH_STUB_DIR/notes"
+    [[ $prev == --dir ]] && dl_dir=$a
+    prev=$a
+done
+case "${1:-} ${2:-}" in
+"release create")
+    if [[ -e $GH_STUB_DIR/fail_create ]]; then echo "stub gh: create failed" >&2; exit 1; fi
+    ;;
+"release download") cp "$GH_STUB_DIR/sums" "$dl_dir/SHA256SUMS" ;;
+esac
+exit 0
+STUB
+chmod +x "$gh_dir/bin/gh"
+export GH_STUB_DIR="$gh_dir" PATH="$gh_dir/bin:$PATH"
+export CODEO_RELEASE_TEST_CMD=true CODEO_RELEASE_RAW_BASE="file://$scratch_root/raw"
+gh_calls() { cat "$gh_dir/calls" 2>/dev/null || true; }
+origin_tag() { (cd "$repo" && git ls-remote --tags origin "$1"); }
+
+# Builds the "merged" release: a scratch repository with prepare run, committed and pushed to origin's main.
+# Sets repo and rel_sha, resets the gh stub and lays the release commit's files out under the raw base.
+new_published_repo() {
+    repo=$(new_release_repo)
+    rr prepare v99.0.0 --date 2026-12-02
+    assert_eq "fixture prepare rc" 0 "$rc"
+    commit_all "release v99.0.0"
+    (cd "$repo" && git push -q origin HEAD:main)
+    rel_sha=$(cd "$repo" && git rev-parse HEAD)
+    rm -rf "$gh_dir/calls" "$gh_dir/notes" "$gh_dir/fail_create" "$scratch_root/raw"
+    cp "$repo/SHA256SUMS" "$gh_dir/sums"
+    local f
+    for f in $covered_paths; do
+        mkdir -p "$scratch_root/raw/v99.0.0/$(dirname "$f")"
+        (cd "$repo" && git show "$rel_sha:$f") > "$scratch_root/raw/v99.0.0/$f"
+    done
+}
+# Commits the current working tree on top of the release commit and pushes it to origin's main.
+push_main() { commit_all "$1"; (cd "$repo" && git push -q origin HEAD:main); }
+
+case_desc=publish_dry_run_creates_nothing
+new_published_repo
+rr publish v99.0.0 --dry-run
+assert_eq "rc" 0 "$rc"
+assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
+assert_eq "no local tag" "" "$(cd "$repo" && git tag -l v99.0.0)"
+assert_not_contains "no gh create" "release create" "$(gh_calls)"
+assert_contains "lists the tag" "git tag v99.0.0 $rel_sha" "$out"
+assert_contains "lists the push" "git push origin v99.0.0" "$out"
+assert_contains "lists the release" "gh release create v99.0.0 --verify-tag --title v99.0.0" "$out"
+assert_clean
+
+case_desc=publish_tags_and_releases
+new_published_repo
+rr publish v99.0.0
+assert_eq "rc" 0 "$rc"
+assert_contains "tag at the release commit" "$rel_sha	refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
+assert_eq "lightweight" commit "$(cd "$repo" && git cat-file -t v99.0.0)"
+assert_contains "release create" "release create v99.0.0 --verify-tag --title v99.0.0 --notes-file" "$(gh_calls)"
+assert_contains "attaches the sums" "SHA256SUMS" "$(grep 'release create' "$gh_dir/calls")"
+assert_not_contains "no generated notes" "--generate-notes" "$(gh_calls)"
+assert_clean
+
+case_desc=publish_notes_are_the_changelog_section
+new_published_repo
+prev=$(cd "$repo" && grep -m1 '^## v1' CHANGELOG.md)
+rr publish v99.0.0
+assert_eq "rc" 0 "$rc"
+assert_eq "first line" "Config schema:" "$(head -n 1 "$gh_dir/notes" | cut -c1-14)"
+assert_not_contains "no own heading" "## v99.0.0" "$(cat "$gh_dir/notes")"
+assert_not_contains "no previous release" "$prev" "$(cat "$gh_dir/notes")"
+assert_not_contains "no next heading" "## " "$(cat "$gh_dir/notes")"
+
+case_desc=publish_refuses_pin_disagreement
+new_published_repo
+sed -i 's/"ref": "v99.0.0"/"ref": "v99.0.1"/' "$repo/.codeo/config.json"
+push_main "skew the pin"
+rr publish v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "names the pin" "99.0.1" "$err"
+assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
+assert_not_contains "no gh create" "release create" "$(gh_calls)"
+
+case_desc=publish_refuses_stale_sums
+new_published_repo
+printf 'x' >> "$repo/.devcontainer/codeo-track.sh"
+push_main "change a covered file"
+rr publish v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "names SHA256SUMS" "SHA256SUMS" "$err"
+assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
+assert_eq "no local tag" "" "$(cd "$repo" && git tag -l v99.0.0)"
+
+case_desc=publish_refuses_a_sums_list_missing_a_path
+new_published_repo
+sed -i '/  install.sh$/d' "$repo/SHA256SUMS"
+push_main "drop install.sh from the sums"
+rr publish v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "names SHA256SUMS" "SHA256SUMS" "$err"
+assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
+
+case_desc=publish_refuses_a_sums_list_with_an_extra_path
+new_published_repo
+(cd "$repo" && sha256sum tools/release.sh >> SHA256SUMS)
+push_main "add an extra path to the sums"
+rr publish v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "names SHA256SUMS" "SHA256SUMS" "$err"
+assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
+
+case_desc=publish_commit_option_tags_the_release_commit
+new_published_repo
+printf 'x' >> "$repo/.devcontainer/codeo-track.sh"
+push_main "later change to a covered file"
+rr publish v99.0.0 --commit "$rel_sha"
+assert_eq "rc" 0 "$rc"
+assert_contains "tag at the release commit" "$rel_sha	refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
+
+case_desc=publish_refuses_a_commit_not_on_the_base
+new_published_repo
+(cd "$repo" && git commit -q --allow-empty -m "unmerged")
+rr publish v99.0.0 --commit "$(cd "$repo" && git rev-parse HEAD)"
+assert_eq "rc" 1 "$rc"
+assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
+
+case_desc=publish_refuses_existing_tag
+new_published_repo
+(cd "$repo" && git tag v99.0.0 && git push -q origin v99.0.0 && git tag -d v99.0.0 >/dev/null)
+rr publish v99.0.0
+assert_eq "rc origin tag" 1 "$rc"
+assert_contains "names tag" "v99.0.0" "$err"
+assert_not_contains "no gh create" "release create" "$(gh_calls)"
+new_published_repo
+(cd "$repo" && git tag v99.0.0)
+rr publish v99.0.0
+assert_eq "rc local tag" 1 "$rc"
+assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
+
+case_desc=publish_refuses_failing_suite
+new_published_repo
+CODEO_RELEASE_TEST_CMD=false rr publish v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
+assert_not_contains "no gh create" "release create" "$(gh_calls)"
+
+case_desc=publish_keeps_the_tag_when_the_release_fails
+new_published_repo
+: > "$gh_dir/fail_create"
+rr publish v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "tag stays on origin" "refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
+assert_contains "prints the repair command" "gh release create v99.0.0 --verify-tag" "$err"
+
+case_desc=publish_detects_a_published_file_that_differs
+new_published_repo
+printf 'x' >> "$scratch_root/raw/v99.0.0/.devcontainer/codeo-host.sh"
+rr publish v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "names the path" ".devcontainer/codeo-host.sh" "$err"
+assert_contains "tag stays on origin" "refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
+
+case_desc=publish_detects_a_release_asset_that_differs
+new_published_repo
+echo "deadbeef  install.sh" > "$gh_dir/sums"
+rr publish v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "names SHA256SUMS" "SHA256SUMS" "$err"
+assert_contains "tag stays on origin" "refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
+
 if ((failures > 0)); then
     echo "$failures failure(s)"
     exit 1

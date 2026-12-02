@@ -8,7 +8,9 @@
 #       origin, plugin.json, plugin.ref and the template CODEO_VERSION/.TH lines agree, and vX.Y.Z is
 #       higher than the current version. Writes nothing when it refuses.
 #   release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]
-#       Tags and publishes the merged release. Not implemented yet.
+#       From a clean clone of origin at the merged release commit (or --commit, an ancestor of origin/<base>):
+#       checks agreement, SHA256SUMS and the suite; then tags, pushes, creates the GitHub Release and verifies
+#       the published files. --dry-run runs every check and prints what it would run. Never moves the tag.
 #   release.sh -h | --help
 #       Prints this text.
 #
@@ -138,6 +140,20 @@ check_sums() {
     (cd "$dir" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1) || die "SHA256SUMS does not match the files in $dir"
 }
 
+# check_tag_absent <tag>   refuses (exit 1) when the tag exists locally or on origin, or origin cannot be reached.
+check_tag_absent() {
+    local tag=$1 ls_rc=0
+    if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+        die "tag $tag already exists locally"
+    fi
+    git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 || ls_rc=$?
+    case $ls_rc in
+    0) die "tag $tag already exists on origin" ;;
+    2) ;;
+    *) die "cannot reach origin to check for tag $tag" ;;
+    esac
+}
+
 # restore_tree   puts the tree back at its starting commit and removes SHA256SUMS.
 restore_tree() {
     git reset -q --hard HEAD
@@ -151,16 +167,7 @@ cmd_prepare() {
     read_config
     [[ -z $(git status --porcelain) ]] || die "the working tree is not clean"
     [[ $(git rev-parse --abbrev-ref HEAD) == "release/$tag" ]] || die "not on branch release/$tag"
-    if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
-        die "tag $tag already exists locally"
-    fi
-    local ls_rc=0
-    git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 || ls_rc=$?
-    case $ls_rc in
-    0) die "tag $tag already exists on origin" ;;
-    2) ;;
-    *) die "cannot reach origin to check for tag $tag" ;;
-    esac
+    check_tag_absent "$tag"
     check_agreement .
     current=$plugin_ver
     [[ $(codeo_version_cmp "${tag#v}" "$current") == 1 ]] || die "$tag is not higher than the current version $current"
@@ -183,9 +190,94 @@ cmd_prepare() {
     echo "release: prepared $tag; review \`git diff\`, commit, open the pull request"
 }
 
+# publish_notes <changelog> <tag>   prints the lines between "## <tag>" and the next "## " heading, heading
+# excluded, without leading and trailing blank lines.
+publish_notes() {
+    awk -v h="## $1" '
+        /^## / { if (on) exit; if (index($0, h) == 1 && (length($0) == length(h) || substr($0, length(h) + 1, 1) == " ")) { on = 1 }; next }
+        on { lines[++n] = $0 }
+        END {
+            s = 1; while (s <= n && lines[s] == "") s++
+            e = n; while (e >= s && lines[e] == "") e--
+            for (i = s; i <= e; i++) print lines[i]
+        }' "$2"
+}
+
+# publish <tag> <commit-or-empty> <dry-run 0|1>
 cmd_publish() {
-    echo "release: publish is not implemented" >&2
-    exit 2
+    local tag=$1 commit=$2 dry_run=$3 sha clone notes dl
+    tmp='' keep=0 # global: the EXIT trap reads them
+    cd "$root"
+    read_config
+    git fetch -q origin "$base_branch" --tags || die "cannot fetch $base_branch from origin"
+    local tip
+    tip=$(git rev-parse --verify -q "refs/remotes/origin/$base_branch^{commit}") ||
+        die "origin/$base_branch is not known after the fetch"
+    if [[ -n $commit ]]; then
+        sha=$(git rev-parse --verify -q "$commit^{commit}") || die "--commit $commit is not a commit"
+        git merge-base --is-ancestor "$sha" "$tip" || die "--commit $commit is not an ancestor of origin/$base_branch"
+    else
+        sha=$tip
+    fi
+    check_tag_absent "$tag"
+
+    tmp=$(mktemp -d)
+    trap 'if ((keep == 0)); then rm -rf "$tmp"; fi' EXIT
+    clone=$tmp/clone
+    git clone -q "$(git remote get-url origin)" "$clone" || die "cannot clone origin"
+    git -C "$clone" checkout -q --detach "$sha" || die "cannot check out $sha in the clone"
+
+    check_agreement "$clone"
+    [[ $plugin_ver == "${tag#v}" ]] || die "$sha has version $plugin_ver, not ${tag#v}"
+    check_sums "$clone"
+    local suite_log=$tmp/suite.log
+    (cd "$clone" && bash -c "${CODEO_RELEASE_TEST_CMD:-bash tests/run.sh}") >"$suite_log" 2>&1 ||
+        die "the test suite failed in the clean clone of $sha: $(tail -n 5 "$suite_log" | tr '\n' ' ')"
+    notes=$tmp/notes.md
+    publish_notes "$tag" "$clone/CHANGELOG.md" > "$notes"
+    [[ $(head -n 1 "$notes") == "Config schema:"* ]] ||
+        die "CHANGELOG.md has no $tag section opening with \"Config schema:\""
+
+    local base=${CODEO_RELEASE_RAW_BASE:-https://raw.githubusercontent.com/$owner/$repo_name}
+    local create_cmd="gh release create $tag --verify-tag --title $tag --notes-file $notes SHA256SUMS"
+    if ((dry_run)); then
+        echo "release: dry run, every check passed for $tag at $sha; nothing created. It would run:"
+        echo "release:   git tag $tag $sha"
+        echo "release:   git push origin $tag"
+        echo "release:   git ls-remote --tags origin $tag"
+        echo "release:   (in a clone at $sha) $create_cmd"
+        echo "release:   gh release download $tag --pattern SHA256SUMS, then fetch each covered file from $base/$tag/<path>"
+        return 0
+    fi
+
+    git tag "$tag" "$sha"
+    git push -q origin "$tag" || { git tag -d "$tag" >/dev/null; die "cannot push $tag to origin; nothing was published"; }
+    git ls-remote --tags origin "$tag" | grep -q "refs/tags/$tag\$" ||
+        die "origin does not list $tag after the push; the tag was not moved or deleted"
+    echo "release: pushed $tag at $sha"
+
+    # From here the tag is public and stays: a failure prints the command that repairs it.
+    keep=1
+    local repair="cd $clone && $create_cmd"
+    (cd "$clone" && gh release create "$tag" --verify-tag --title "$tag" --notes-file "$notes" SHA256SUMS) ||
+        die "gh release create failed; the tag $tag stays on origin. Repair with: $repair"
+    echo "release: created the GitHub release $tag"
+
+    dl=$tmp/download
+    mkdir -p "$dl"
+    local after="the tag $tag and its release stay"
+    (cd "$clone" && gh release download "$tag" --pattern SHA256SUMS --dir "$dl") ||
+        die "cannot download SHA256SUMS from the release; $after. Check: gh release view $tag"
+    cmp -s "$dl/SHA256SUMS" "$clone/SHA256SUMS" ||
+        die "the release's SHA256SUMS differs from the committed one; $after. Repair with: cd $clone && gh release upload $tag SHA256SUMS --clobber"
+    local hash path got
+    while read -r hash path; do
+        got=$(curl -fsSL "$base/$tag/$path" | sha256sum | cut -d' ' -f1) || got=
+        [[ $got == "$hash" ]] ||
+            die "$path as published at $base/$tag/$path does not match SHA256SUMS; $after"
+    done < <(sed 's/^\([0-9a-f]*\)  \(.*\)$/\1 \2/' "$clone/SHA256SUMS")
+    keep=0
+    echo "release: published $tag; SHA256SUMS and every covered file match the published copies"
 }
 
 main() {
@@ -230,11 +322,10 @@ main() {
         *) usage_error "unexpected argument: $1" ;;
         esac
     done
-    : "$commit" "$dry_run"
 
     case $cmd in
     prepare) cmd_prepare "$tag" "$date" ;;
-    publish) cmd_publish ;;
+    publish) cmd_publish "$tag" "$commit" "$dry_run" ;;
     esac
 }
 
