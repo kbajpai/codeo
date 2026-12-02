@@ -117,6 +117,27 @@ move_versions() {
         die "the version edits did not stick (plugin $plugin_ver, ref $pin_ver, $tpl_script $script_ver, $tpl_man $man_ver)"
 }
 
+# The files SHA256SUMS covers: the six that codeo update downloads (a test keeps this equal to its list)
+# plus install.sh.
+COVERED=(.devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh
+    .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh)
+
+# write_sums   writes SHA256SUMS in the current directory from COVERED, LC_ALL=C sorted, in sha256sum's format.
+write_sums() {
+    printf '%s\n' "${COVERED[@]}" | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+}
+
+# check_sums <dir>   refuses (exit 1) unless <dir>/SHA256SUMS lists exactly the COVERED paths and every
+# listed hash matches the file in <dir>.
+check_sums() {
+    local dir=$1 listed want
+    [[ -f $dir/SHA256SUMS ]] || die "no SHA256SUMS in $dir"
+    listed=$(sed 's/^[0-9a-f]*  //' "$dir/SHA256SUMS" | LC_ALL=C sort)
+    want=$(printf '%s\n' "${COVERED[@]}" | LC_ALL=C sort)
+    [[ $listed == "$want" ]] || die "SHA256SUMS does not list exactly the covered files"
+    (cd "$dir" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1) || die "SHA256SUMS does not match the files in $dir"
+}
+
 # restore_tree   puts the tree back at its starting commit and removes SHA256SUMS.
 restore_tree() {
     git reset -q --hard HEAD
@@ -155,8 +176,10 @@ cmd_prepare() {
     local check_out
     check_out=$(bash scripts/containers.sh --check 2>&1) ||
         die "the containers check is not green after the bump: $check_out"
+    write_sums
     trap - EXIT
     echo "release: containers.sh --check is green"
+    echo "release: wrote SHA256SUMS"
     echo "release: prepared $tag; review \`git diff\`, commit, open the pull request"
 }
 

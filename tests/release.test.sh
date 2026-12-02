@@ -217,7 +217,7 @@ want=$(
     } | LC_ALL=C sort
 )
 got=$(cd "$repo" && git status --porcelain | LC_ALL=C sort)
-if [[ -f $repo/SHA256SUMS ]]; then want=$(printf '%s\n?? SHA256SUMS\n' "$want" | LC_ALL=C sort); fi
+want=$(printf '%s\n?? SHA256SUMS\n' "$want" | LC_ALL=C sort)
 assert_eq "status" "$want" "$got"
 
 case_desc=prepare_assembles_the_changelog
@@ -296,6 +296,57 @@ rr prepare v99.0.0 --date 2026-12-02
 assert_eq "rc" 1 "$rc"
 assert_contains "names check" "containers check is not green" "$err"
 assert_clean
+
+covered_paths=".devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh"
+sum_paths() { sed 's/^[0-9a-f]*  //' "$1/SHA256SUMS"; }
+
+case_desc=prepare_writes_verifiable_sums
+repo=$(new_release_repo)
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 0 "$rc"
+verify_rc=0
+(cd "$repo" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1) || verify_rc=$?
+assert_eq "sha256sum -c" 0 "$verify_rc"
+assert_eq "line count" 7 "$(wc -l < "$repo/SHA256SUMS" | tr -d ' ')"
+sort_rc=0
+sum_paths "$repo" | LC_ALL=C sort -c 2>/dev/null || sort_rc=$?
+assert_eq "sorted" 0 "$sort_rc"
+# shellcheck disable=SC2086
+assert_eq "paths" "$(printf '%s\n' $covered_paths | LC_ALL=C sort)" "$(sum_paths "$repo")"
+
+case_desc=sums_are_written_after_the_render
+repo=$(new_release_repo)
+committed=$(cd "$repo" && sha256sum .devcontainer/codeo | cut -d' ' -f1)
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 0 "$rc"
+now=$(cd "$repo" && sha256sum .devcontainer/codeo | cut -d' ' -f1)
+listed=$(cd "$repo" && grep '  \.devcontainer/codeo$' SHA256SUMS | cut -d' ' -f1)
+assert_eq "hash is the bumped file's" "$now" "$listed"
+if [[ $listed == "$committed" ]]; then
+    echo "FAIL: $case_desc — hash is the committed file's"
+    failures=$((failures + 1))
+fi
+
+case_desc=sums_detect_a_changed_file
+repo=$(new_release_repo)
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 0 "$rc"
+printf 'x' >> "$repo/.devcontainer/codeo-track.sh"
+verify_rc=0
+(cd "$repo" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1) || verify_rc=$?
+if ((verify_rc == 0)); then
+    echo "FAIL: $case_desc — sha256sum -c accepted a changed file"
+    failures=$((failures + 1))
+fi
+
+case_desc=covered_equals_codeo_updates_downloads
+from_update=$(sed -n '/^cmd_update()/,/^}/p' "$plugin_root/.devcontainer/codeo" | grep -m1 '^[[:space:]]*for f in .*; do$' |
+    sed -E 's/^[[:space:]]*for f in (.*); do$/\1/' | tr ' ' '\n')
+from_script=$(sed -n '/^COVERED=(/,/)/p' "$plugin_root/tools/release.sh" | tr '\n' ' ' |
+    sed -E 's/^COVERED=\((.*)\) *$/\1/' | tr -s ' ' '\n' | sed '/^$/d')
+want=$(printf '%s\n' "$from_update" .devcontainer/codeo.1 install.sh | LC_ALL=C sort)
+assert_eq "covered" "$want" "$(printf '%s\n' "$from_script" | LC_ALL=C sort)"
+assert_eq "covered count" 7 "$(printf '%s\n' "$from_script" | wc -l | tr -d ' ')"
 
 if ((failures > 0)); then
     echo "$failures failure(s)"
