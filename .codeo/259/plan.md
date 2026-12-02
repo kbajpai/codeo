@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after `qc.md` round 1 sent the change back. Q4 and Q5 are answered (both the recommended options). The round-2 plan is drafted in `.codeo/259/plan-draft.md` and awaits the engineer's approval.
+Round 2, after `qc.md` round 1 sent the change back. Q4-Q5 are answered and the round-2 plan (`docs/plans/2026-12-02-container-template-stamps-259-round-2.md`, approved, unstaged) is written. The footprint is committed; `overlap.sh` then raised Q6 (#261 on `.devcontainer/README.md`), so `## Outcome` stays pending for round 2 until it is answered.
 
 ## Questions
 
@@ -76,6 +76,13 @@ A. `--check` fails on `newer` when the project it checks is the plugin's own che
 **Answer:**
 A. Fold in F3, F4 and F5; F6 stays a loose end. (Engineer, 2026-12-02: "Go with your picks", the recommended option; recorded by the skill.)
 
+### Q6 — #261 overlaps this branch on `.devcontainer/README.md`: proceed, sequence after #261, or re-scope?
+
+**Why it matters:** `overlap.sh 259` printed, for #261 (`docs/261-make-readme-short-landing-page`, assignee kbajpai, step `plan (working)`, waiting on `/codeo:implement`): `glob:.devcontainer/README.md`. The footprint added that page this round because round 1's branch changed it (its `--check` paragraph quoted the removed `containers: differs` line, a small edit already committed). #261's footprint lists the page too, and it is already `sequenced: after #259` for the README's containers entry and four other pages (Q5, Q6 there); this page is a seventh path in the same ordering. No new change to the page is planned this round.
+**Options:** proceed and coordinate: this branch merges first, as #261 already planned, and it rebases its rewrite of the page onto the one-paragraph edit (my recommendation) · sequence after #261: this branch waits and re-applies its paragraph edit onto the rewritten page, which inverts the order #261 chose · re-scope: drop the paragraph edit, which would leave the page quoting a line `--check` no longer prints.
+
+**Answer:**
+
 ## Notes
 
 Calls I am making unless you say otherwise (each follows from the issue or from what the code does today):
@@ -126,3 +133,4 @@ sequenced:  none
 - 2026-12-01 — Q1-Q3 raised · cost: codeo 1.0.14 · 2m · fable-5-2 69k in + 450k cached / 8k out
 - 2026-12-01 — planned: docs/plans/2026-12-01-container-template-stamps-259.md · cost: codeo 1.0.14 · 23m · fable-5-2 88k in + 763k cached / 13k out · sonnet-5-5 116k in + 1.2M cached / 25k out
 - 2026-12-02 — round 2 (send-back from qc.md round 1): Q4-Q5 raised · cost: codeo 1.0.14 · 1m · fable-5-2 100k in + 240k cached / 3k out
+- 2026-12-02 — round 2 plan approved; footprint committed; Q6 raised (#261 on .devcontainer/README.md) · cost: codeo 1.0.14 · 20m · fable-5-2 104k in + 620k cached / 5k out · sonnet-5-5 127k in + 1.5M cached / 14k out
