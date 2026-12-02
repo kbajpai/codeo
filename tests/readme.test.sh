@@ -71,9 +71,12 @@ prose() { tr -d '\r' <"$1" | awk '/^```/ { f = !f; next } !f'; }
 # headings <file> <hashes>: headings of exactly that level outside fences, text only.
 headings() { prose "$1" | sed -n "s/^$2 \\(.*\\)\$/\\1/p"; }
 
-# section <file> <title>: the body of the "## <title>" section, outside fences, up to the next "##".
+# section <file> <title> [level]: the body of the section titled <title> whose heading has <level> hashes
+# (default 2), outside fences, up to the next heading of that level (a moved page's section is level 1).
 section() {
-    prose "$1" | awk -v t="$2" '/^## / { on = ($0 == "## " t); next } on'
+    local h
+    h=$(printf '%*s' "${3:-2}" '' | tr ' ' '#')
+    prose "$1" | awk -v h="$h" -v t="$2" 'index($0, h " ") == 1 { on = ($0 == h " " t); next } on'
 }
 
 # slugs <file>: GitHub slugs of every heading of the file outside fences.
@@ -90,10 +93,10 @@ slug_got=$(slugs "$slug_tmp/h.md" | tr '\n' ' ')
 rm -rf "$slug_tmp"
 [[ "$slug_got" == "x x-1 x-2 y " ]] || fail slugs "repeated headings give \"$slug_got\", want \"x x-1 x-2 y \""
 
-pages=("$readme" docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md)
+pages=("$readme" docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md docs/configuration.md)
 for p in "${pages[@]:1}"; do [[ -f $p ]] || fail pages "$p is missing"; done
 pages=("$readme")
-for p in docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md; do [[ -f $p ]] && pages+=("$p"); done
+for p in docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md docs/configuration.md; do [[ -f $p ]] && pages+=("$p"); done
 
 # commands: every /codeo:<name> on every page, fences included.
 while IFS= read -r name; do
@@ -140,10 +143,11 @@ for page in "${pages[@]}"; do
 done
 
 # config-keys: the Configuration table against known_keys and against the code.
-table_keys=$(section "$readme" Configuration | grep '^|' | sed '1,2d' |
+config=docs/configuration.md
+table_keys=$(section "$config" Configuration 1 | grep '^| `' |
     awk -F'|' '{ k = $2; gsub(/[ `]/, "", k); print k }' || true)
 if [[ -z "$table_keys" ]]; then
-    fail config-keys "README.md has no Configuration table"
+    fail config-keys "$config has no Configuration table (or is missing)"
 else
     for key in $table_keys; do
         grep -qxF -- "$key" < <(printf '%s\n' $known_keys) || fail config-keys "table key $key is not a key the plugin reads"
@@ -156,7 +160,7 @@ else
     for key in $known_keys; do
         if [[ "$key" == stacks ]]; then
             grep -qF stacks scripts/setup.sh || fail config-keys "stacks is not written by scripts/setup.sh"
-            grep -qF 'read by nothing' <(section "$readme" Configuration | grep '^| *`stacks`') ||
+            grep -qF 'read by nothing' <(section "$config" Configuration 1 | grep '^| *`stacks`') ||
                 fail config-keys "the stacks row is not labelled \"read by nothing\""
             continue
         fi
@@ -217,9 +221,12 @@ for lead in "A role-guard refusal" "A lock that is stuck or not yours" "A step t
     grep -qF -- "**$lead" <<<"$trouble" || fail troubleshooting "no entry starting **$lead"
 done
 
-# entry <text> <lead>: the entry of a section that starts with **<lead>, up to the next bold-led line or ### heading.
+# entry <text> <lead> [level]: the entry of a section that starts with **<lead>, up to the next bold-led line or
+# heading of the subsection level (default 3; 2 on a moved page).
 entry() {
-    awk -v l="**$2" 'index($0, l) == 1 { on = 1; print; next } /^\*\*/ || /^### / { on = 0 } on' <<<"$1"
+    local h
+    h=$(printf '%*s' "${3:-3}" '' | tr ' ' '#')
+    awk -v l="**$2" -v h="$h" 'index($0, l) == 1 { on = 1; print; next } /^\*\*/ || index($0, h " ") == 1 { on = 0 } on' <<<"$1"
 }
 
 # sentences <text>: the text on one line, split after each ". ", one sentence per line (awk, so BSD and GNU agree).
@@ -247,8 +254,12 @@ fi
 # lock-override: the stuck-lock entry says how a refused owner is overridden.
 grep -qF -- '--override' <<<"$lock" || fail lock-override "the lock entry does not mention --override"
 
-# subsection <text> <title>: the body of a ### subsection, up to the next ###.
-subsection() { awk -v t="### $2" '/^### / { on = ($0 == t); next } on' <<<"$1"; }
+# subsection <text> <title> [level]: the body of a subsection (default level 3; 2 on a moved page), up to the next one.
+subsection() {
+    local h
+    h=$(printf '%*s' "${3:-3}" '' | tr ' ' '#')
+    awk -v h="$h" -v t="$2" 'index($0, h " ") == 1 { on = ($0 == h " " t); next } on' <<<"$1"
+}
 
 # setup-steps: three numbered ### steps, then Running on the host and Adopting codeo with containers; no prose line starts with a space or tab or lazily continues a list item.
 setup=$(section "$readme" "Setting a project up")
