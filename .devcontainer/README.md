@@ -15,7 +15,7 @@ An issue can also run in a Docker Sandboxes (sbx) sandbox instead of an issue co
 
 `/codeo:doctor`, `/codeo:meta` and `/codeo:setup` run in either.
 
-`/codeo:init` runs in the home container, or in a host clone named `<codename>-home` (see *The home checkout* in the top-level `README.md`), and hands off to the issue's container. The home container and one or more issue containers can run at the same time, as can two issue containers: each has its own name, clone and volume.
+`/codeo:init` runs in the home container, or in a host clone named `<codename>-home` (see [The home checkout](../docs/home-checkout.md)), and hands off to the issue's container. The home container and one or more issue containers can run at the same time, as can two issue containers: each has its own name, clone and volume.
 
 ## Opening a container
 
@@ -270,7 +270,7 @@ sequenceDiagram
 
 ## Roles and the guard
 
-`.devcontainer/scripts/role.sh` says what role a checkout plays, from the clone folder (a container's Docker name), the workflow lock and the branch. It runs no container-engine command. A container is told from the host by `/.dockerenv` or `/run/.containerenv` (Podman). A clone on the host counts too: the home role also runs in a host clone named `<codename>-home` (see *The home checkout* in the top-level `README.md`).
+`.devcontainer/scripts/role.sh` says what role a checkout plays, from the clone folder (a container's Docker name), the workflow lock and the branch. It runs no container-engine command. A container is told from the host by `/.dockerenv` or `/run/.containerenv` (Podman). A clone on the host counts too: the home role also runs in a host clone named `<codename>-home` (see [The home checkout](../docs/home-checkout.md)).
 
 | Role | Means | What the guard does |
 |---|---|---|
@@ -293,7 +293,7 @@ A container whose clone lacks the role script and the guard overlays, such as on
 
 Everything above names codeo's own containers (`codeo-home`, `codeo-<N>`, `kbajpai/codeo`). Another project gets its own copy of these files, rendered from the plugin's `templates/containers/` with the project's names.
 
-**Where the files come from.** `/codeo:setup --containers`, or `scripts/codeo-init.sh --env containers` from outside Claude Code, writes `.codeo/config.json` and then the container files into the project. The top-level README's [Adopting codeo with containers](../README.md#adopting-codeo-with-containers) describes both ways, and [docs/container-templates.md](../docs/container-templates.md) is the reference for the files, the names and the placeholders.
+**Where the files come from.** `/codeo:setup --containers`, or `scripts/codeo-init.sh --env containers` from outside Claude Code, writes `.codeo/config.json` and then the container files into the project. [Adopting codeo with containers](../docs/setting-up.md#adopting-codeo-with-containers) describes both ways, and [docs/container-templates.md](../docs/container-templates.md) is the reference for the files, the names and the placeholders.
 
 **Managed and seed files.** The scripts (`.devcontainer/codeo`, `codeo-container.sh`, `codeo-host.sh`, `codeo-track.sh`, `.sbx/codeo-sandbox.sh` and `.devcontainer/scripts/`) are managed: codeo rewrites them on request and checks them. The Dockerfile, `devcontainer.json`, `.sbx/claude-image` and the `.codeo/overlays/` files are seeds: written once, never overwritten, yours to edit. [docs/container-templates.md](../docs/container-templates.md#managed-and-seed-files) lists each.
 
@@ -400,7 +400,7 @@ The two `/codeo:` commands above only print, and what they print is `codeo rm <N
 
 ## The tracking comment
 
-Each issue carries one comment, found by its marker `<!-- codeo:tracking -->` at the start of a comment body, written by the repository's owner, a member or a collaborator (the oldest such comment wins; two first creations at the same moment converge by merging into the oldest and deleting the newer), that records its branch, containers, images, volumes and sandboxes and when each was removed; the top-level `README.md` shows the table. `.devcontainer/codeo-track.sh` writes it with `gh api` (it needs `gh`, `hostname` and `date`, runs on bash 3.2 and never needs `jq`):
+Each issue carries one comment, found by its marker `<!-- codeo:tracking -->` at the start of a comment body, written by the repository's owner, a member or a collaborator (the oldest such comment wins; two first creations at the same moment converge by merging into the oldest and deleting the newer), that records its branch, containers, images, volumes and sandboxes and when each was removed; [The tracking comment](../docs/home-checkout.md#the-tracking-comment) shows the table. `.devcontainer/codeo-track.sh` writes it with `gh api` (it needs `gh`, `hostname` and `date`, runs on bash 3.2 and never needs `jq`):
 
 - `codeo-track.sh add <N> <kind> <name>` records a row `active`; a second identical `add` changes nothing. `<kind>` is `branch`, `container`, `image`, `volume` or `sandbox`.
 - `codeo-track.sh mark <N> <kind> <name> removed|deleted` sets the `active` row's status and its removal time; `deleted` is for a `branch` only. For a kind other than `branch` it changes only the rows of this host. When no row matches, it prints one `track:` note and changes nothing.

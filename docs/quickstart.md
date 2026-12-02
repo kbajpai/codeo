@@ -50,7 +50,7 @@ macOS ships bash 3.2, which `codeo` cannot use. `codeo` starts with `#!/usr/bin/
 bash --version
 ```
 
-The first line must say 4.3 or later. If it says 3.2, put Homebrew's `bin` first on `PATH` (`/opt/homebrew/bin` on Apple silicon, `/usr/local/bin` on Intel) in your shell profile. The requirements of each tool are in the [README](../README.md#requirements), [the `codeo` command](../.devcontainer/README.md#installing-the-codeo-command) and the [home checkout](home-checkout.md#the-home-checkout) page.
+The first line must say 4.3 or later. If it says 3.2, put Homebrew's `bin` first on `PATH` (`/opt/homebrew/bin` on Apple silicon, `/usr/local/bin` on Intel) in your shell profile. The requirements of each tool are in [Installing](installing.md#requirements), [the `codeo` command](../.devcontainer/README.md#installing-the-codeo-command) and the [home checkout](home-checkout.md#the-home-checkout) page.
 
 ## 2. Log in
 
@@ -67,7 +67,7 @@ claude
 curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash
 ```
 
-It installs the codeo and superpowers plugins for you. Claude Code sessions that are already open need a restart. See [*Installing*](../README.md#installing).
+It installs the codeo and superpowers plugins for you. Claude Code sessions that are already open need a restart. See [*Installing*](installing.md).
 
 ## 4. Install the codeo command
 
@@ -154,7 +154,7 @@ When the pull request is merged, `codeo done <N>`, run from the home clone, prov
 codeo done <N>
 ```
 
-See [*Starting and finishing an issue with one command*](../.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command) and the [README's first workflow](../README.md#your-first-workflow).
+See [*Starting and finishing an issue with one command*](../.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command) and [Your first workflow](first-workflow.md).
 
 ## Or use a sandbox
 

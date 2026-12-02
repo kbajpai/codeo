@@ -11,10 +11,11 @@
 #   config-keys      the Configuration table lists exactly the keys in known_keys below (a hand-kept list: a key the
 #                    code starts reading is added there by hand), and each key's last segment (its parent, for name,
 #                    paths, build and test) appears somewhere in the code, a weak check ("stacks" only in scripts/setup.sh, "read by nothing")
-#   sections         the "##" headings are the thirteen expected ones, in order; Contents links to all the others
+#   sections         the "##" headings are the five expected ones, in order; README.md has no Contents, is under 200
+#                    lines and its mermaid block names each of the six steps
 #   start-here       Start here links #installing, #setting-a-project-up and #your-first-workflow; its step 6 names
 #                    /codeo:close and says "again"
-#   walkthrough      Your first workflow has six "###" steps: issue, init, plan, implement, qc, close
+#   walkthrough      Your first workflow has six "##" steps: issue, init, plan, implement, qc, close
 #   troubleshooting  the four new entries sit beside the existing doctor entries
 #   lock-entry       the stuck-lock entry, sentence by sentence: found 0 -> /codeo:init #<N>; found more than one -> more than one
 #                    init.md names the branch (archived too); reconcile by hand -> the branch HEAD is on and origin/<branch> have diverged
@@ -52,8 +53,7 @@ cd "$repo"
 export LC_ALL=C
 
 readme=README.md
-expected_sections=(Contents "Start here" Requirements Installing "Setting a project up" "Your first workflow"
-    Configuration Troubleshooting Updating Uninstalling "The skills" "More documentation" Contributing)
+expected_sections=("How it works" "Quick start" Documentation "The skills" Contributing)
 known_keys="schema repo.owner repo.name baseBranch codename plugin.repo plugin.ref suites[].name suites[].paths
 suites[].build suites[].test suites[].filter suites[].parallel skipGlobs docsDir plansDir invariants modules
 labelTypes stacks board.owner board.gateProject board.projects board.statuses.backlog board.statuses.ready
@@ -71,9 +71,12 @@ prose() { tr -d '\r' <"$1" | awk '/^```/ { f = !f; next } !f'; }
 # headings <file> <hashes>: headings of exactly that level outside fences, text only.
 headings() { prose "$1" | sed -n "s/^$2 \\(.*\\)\$/\\1/p"; }
 
-# section <file> <title>: the body of the "## <title>" section, outside fences, up to the next "##".
+# section <file> <title> [level]: the body of the section titled <title> whose heading has <level> hashes
+# (default 2), outside fences, up to the next heading of that level (a moved page's section is level 1).
 section() {
-    prose "$1" | awk -v t="$2" '/^## / { on = ($0 == "## " t); next } on'
+    local h
+    h=$(printf '%*s' "${3:-2}" '' | tr ' ' '#')
+    prose "$1" | awk -v h="$h" -v t="$2" 'index($0, h " ") == 1 { on = ($0 == h " " t); next } on'
 }
 
 # slugs <file>: GitHub slugs of every heading of the file outside fences.
@@ -90,10 +93,10 @@ slug_got=$(slugs "$slug_tmp/h.md" | tr '\n' ' ')
 rm -rf "$slug_tmp"
 [[ "$slug_got" == "x x-1 x-2 y " ]] || fail slugs "repeated headings give \"$slug_got\", want \"x x-1 x-2 y \""
 
-pages=("$readme" docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md)
+pages=("$readme" docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md docs/configuration.md docs/setting-up.md docs/installing.md docs/uninstalling.md docs/first-workflow.md docs/troubleshooting.md)
 for p in "${pages[@]:1}"; do [[ -f $p ]] || fail pages "$p is missing"; done
 pages=("$readme")
-for p in docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md; do [[ -f $p ]] && pages+=("$p"); done
+for p in docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md docs/configuration.md docs/setting-up.md docs/installing.md docs/uninstalling.md docs/first-workflow.md docs/troubleshooting.md; do [[ -f $p ]] && pages+=("$p"); done
 
 # commands: every /codeo:<name> on every page, fences included.
 while IFS= read -r name; do
@@ -140,10 +143,11 @@ for page in "${pages[@]}"; do
 done
 
 # config-keys: the Configuration table against known_keys and against the code.
-table_keys=$(section "$readme" Configuration | grep '^|' | sed '1,2d' |
+config=docs/configuration.md
+table_keys=$(section "$config" Configuration 1 | grep '^| `' |
     awk -F'|' '{ k = $2; gsub(/[ `]/, "", k); print k }' || true)
 if [[ -z "$table_keys" ]]; then
-    fail config-keys "README.md has no Configuration table"
+    fail config-keys "$config has no Configuration table (or is missing)"
 else
     for key in $table_keys; do
         grep -qxF -- "$key" < <(printf '%s\n' $known_keys) || fail config-keys "table key $key is not a key the plugin reads"
@@ -156,7 +160,7 @@ else
     for key in $known_keys; do
         if [[ "$key" == stacks ]]; then
             grep -qF stacks scripts/setup.sh || fail config-keys "stacks is not written by scripts/setup.sh"
-            grep -qF 'read by nothing' <(section "$readme" Configuration | grep '^| *`stacks`') ||
+            grep -qF 'read by nothing' <(section "$config" Configuration 1 | grep '^| *`stacks`') ||
                 fail config-keys "the stacks row is not labelled \"read by nothing\""
             continue
         fi
@@ -172,21 +176,24 @@ else
     done
 fi
 
-# sections: the "##" headings, in order, and Contents linking to the rest.
+# sections: the "##" headings, in order, no Contents, under 200 lines, the six steps in the diagram.
 actual=$(headings "$readme" '##')
 want=$(printf '%s\n' "${expected_sections[@]}")
 if [[ "$actual" != "$want" ]]; then
     fail sections "## headings are: $(tr '\n' ',' <<<"$actual"); want: $(tr '\n' ',' <<<"$want")"
 fi
-contents=$(section "$readme" Contents | grep -o '\[[^]]*\]([^)]*)' | sed 's/^\[\(.*\)\](.*)$/\1/' || true)
-for h in "${expected_sections[@]:1}"; do
-    grep -qxF -- "$h" <<<"$contents" || fail sections "Contents does not link to \"$h\""
+grep -qxF '## Contents' "$readme" && fail sections "README.md has a ## Contents"
+readme_lines=$(wc -l <"$readme" | tr -d ' ')
+[[ $readme_lines -lt 200 ]] || fail sections "README.md has $readme_lines lines, want under 200"
+mermaid=$(awk '/^```mermaid/ { f = 1; next } /^```/ { f = 0 } f' "$readme")
+for w in /codeo:issue init plan implement qc close; do
+    grep -qF -- "$w" <<<"$mermaid" || fail sections "README.md's mermaid block does not name $w"
 done
 
 # start-here
-start=$(section "$readme" "Start here")
-for a in installing setting-a-project-up your-first-workflow; do
-    grep -qF "](#$a)" <<<"$start" || fail start-here "Start here does not link #$a"
+start=$(section docs/first-workflow.md "Start here" 2)
+for a in installing.md setting-up.md "#your-first-workflow"; do
+    grep -qF "]($a" <<<"$start" || fail start-here "Start here does not link $a"
 done
 step6=$(grep '^6\. ' <<<"$start" || true)
 [[ "$step6" == *'/codeo:close'* ]] || fail start-here "step 6 does not name /codeo:close"
@@ -195,11 +202,11 @@ step6=$(grep '^6\. ' <<<"$start" || true)
 [[ "$step6" == *'background watch'* ]] || fail start-here "step 6 does not mention background watch"
 [[ "$step6" == *'`host` is `web`'* ]] || fail start-here "step 6 does not say the background watch is not offered when the lock's host is web"
 
-# walkthrough: six ### steps, in order.
-steps=$(section "$readme" "Your first workflow" | sed -n 's/^### \(.*\)$/\1/p')
+# walkthrough: six ## steps, in order.
+steps=$(prose docs/first-workflow.md | sed -n 's/^## \([1-6]\. .*\)$/\1/p')
 n=$(grep -c . <<<"$steps" || true)
 if [[ "$n" -ne 6 ]]; then
-    fail walkthrough "Your first workflow has $n ### headings, want 6"
+    fail walkthrough "Your first workflow has $n ## headings, want 6"
 else
     i=0
     for cmd in issue init plan implement qc close; do
@@ -210,16 +217,19 @@ else
 fi
 
 # troubleshooting: new and existing entries by bold lead words.
-trouble=$(section "$readme" Troubleshooting)
+trouble=$(section docs/troubleshooting.md Troubleshooting 1)
 for lead in "A role-guard refusal" "A lock that is stuck or not yours" "A step that was interrupted" \
     "A card that is not Ready" config. schema. codename. gh-auth. gh-scopes. \
     board. priority-labels. ruleset. suites. deps. overlays. superpowers. containers.; do
     grep -qF -- "**$lead" <<<"$trouble" || fail troubleshooting "no entry starting **$lead"
 done
 
-# entry <text> <lead>: the entry of a section that starts with **<lead>, up to the next bold-led line or ### heading.
+# entry <text> <lead> [level]: the entry of a section that starts with **<lead>, up to the next bold-led line or
+# heading of the subsection level (default 3; 2 on a moved page).
 entry() {
-    awk -v l="**$2" 'index($0, l) == 1 { on = 1; print; next } /^\*\*/ || /^### / { on = 0 } on' <<<"$1"
+    local h
+    h=$(printf '%*s' "${3:-3}" '' | tr ' ' '#')
+    awk -v l="**$2" -v h="$h" 'index($0, l) == 1 { on = 1; print; next } /^\*\*/ || index($0, h " ") == 1 { on = 0 } on' <<<"$1"
 }
 
 # sentences <text>: the text on one line, split after each ". ", one sentence per line (awk, so BSD and GNU agree).
@@ -228,7 +238,7 @@ sentences() { tr '\n' ' ' <<<"$1" | awk '{ gsub(/\. /, ".\n"); print }'; }
 sentence_with() { sentences "$1" | grep -F -- "$2" || true; }
 
 # lock-entry: the stuck-lock entry names both groups.
-lock=$(entry "$trouble" "A lock that is stuck or not yours")
+lock=$(entry "$trouble" "A lock that is stuck or not yours" 2)
 if [[ -z "$lock" ]]; then
     fail lock-entry "Troubleshooting has no entry **A lock that is stuck or not yours"
 else
@@ -247,12 +257,16 @@ fi
 # lock-override: the stuck-lock entry says how a refused owner is overridden.
 grep -qF -- '--override' <<<"$lock" || fail lock-override "the lock entry does not mention --override"
 
-# subsection <text> <title>: the body of a ### subsection, up to the next ###.
-subsection() { awk -v t="### $2" '/^### / { on = ($0 == t); next } on' <<<"$1"; }
+# subsection <text> <title> [level]: the body of a subsection (default level 3; 2 on a moved page), up to the next one.
+subsection() {
+    local h
+    h=$(printf '%*s' "${3:-3}" '' | tr ' ' '#')
+    awk -v h="$h" -v t="$2" 'index($0, h " ") == 1 { on = ($0 == h " " t); next } on' <<<"$1"
+}
 
 # setup-steps: three numbered ### steps, then Running on the host and Adopting codeo with containers; no prose line starts with a space or tab or lazily continues a list item.
-setup=$(section "$readme" "Setting a project up")
-setup_heads=$(sed -n 's/^### \(.*\)$/\1/p' <<<"$setup")
+setup=$(section docs/setting-up.md "Setting a project up" 1)
+setup_heads=$(sed -n 's/^###\? \(.*\)$/\1/p' <<<"$setup")
 for i in 1 2 3; do
     [[ "$(sed -n "${i}p" <<<"$setup_heads")" == "$i. "* ]] ||
         fail setup-steps "Setting a project up: ### heading $i does not start \"$i. \""
@@ -292,29 +306,29 @@ setup_problems=$(setup_layout_problems "$setup")
     fail setup-steps "Setting a project up has prose lines a strict renderer reads differently: $(head -n 1 <<<"$setup_problems")"
 
 # adopting-paths: the section names both ways to adopt the containers and links the reference page.
-adopting=$(subsection "$setup" "Adopting codeo with containers")
+adopting=$(subsection "$setup" "Adopting codeo with containers" 2)
 if [[ -z $adopting ]]; then
     fail adopting-paths "Setting a project up has no ### Adopting codeo with containers"
 else
     grep -qF 'scripts/codeo-init.sh' <<<"$adopting" || fail adopting-paths "the Adopting section does not name scripts/codeo-init.sh"
     grep -qF '/codeo:setup --containers' <<<"$adopting" || fail adopting-paths "the Adopting section does not name /codeo:setup --containers"
-    grep -qF '](docs/container-templates.md' <<<"$adopting" || fail adopting-paths "the Adopting section does not link docs/container-templates.md"
+    grep -qF '](container-templates.md' <<<"$adopting" || fail adopting-paths "the Adopting section does not link docs/container-templates.md"
     grep -qiF "is public" <<<"$adopting" || fail adopting-paths "the Adopting section does not say the repository must be public"
     grep -qF "<codename>-home" <<<"$adopting" || fail adopting-paths "the Adopting section does not name the <codename>-home folder"
     grep -qF "CODEO_HOME" <<<"$adopting" || fail adopting-paths "the Adopting section does not name CODEO_HOME"
     grep -qiF 'one `codeo` command serves one project per machine' <<<"$adopting" || fail adopting-paths "the Adopting section does not state the one codeo command per machine condition"
-    grep -qF "](.devcontainer/README.md#using-this-in-another-project)" <<<"$adopting" || fail adopting-paths "the Adopting section does not link the project install line in .devcontainer/README.md"
+    grep -qF "](../.devcontainer/README.md#using-this-in-another-project)" <<<"$adopting" || fail adopting-paths "the Adopting section does not link the project install line in .devcontainer/README.md"
     ! grep -qF "bash scripts/containers.sh" <<<"$adopting" || fail adopting-paths "the Adopting section shows bash scripts/containers.sh, which a project does not have"
 fi
 
 # troubleshooting-groups: three ### groups, the doctor group's leads, the pin group's first entries.
-t_heads=$(sed -n 's/^### \(.*\)$/\1/p' <<<"$trouble")
+t_heads=$(sed -n 's/^## \(.*\)$/\1/p' <<<"$trouble")
 [[ "$t_heads" == "During a workflow
 Checks from /codeo:doctor
 Installing and the pin" ]] ||
-    fail troubleshooting-groups "Troubleshooting ### headings are: $(tr '\n' ',' <<<"$t_heads"); want During a workflow, Checks from /codeo:doctor, Installing and the pin"
-if ! grep -qxF '### Checks from /codeo:doctor' <<<"$trouble"; then
-    fail troubleshooting-groups "Troubleshooting has no ### Checks from /codeo:doctor"
+    fail troubleshooting-groups "Troubleshooting ## headings are: $(tr '\n' ',' <<<"$t_heads"); want During a workflow, Checks from /codeo:doctor, Installing and the pin"
+if ! grep -qxF '## Checks from /codeo:doctor' <<<"$trouble"; then
+    fail troubleshooting-groups "Troubleshooting has no ## Checks from /codeo:doctor"
 else
     doctor_checks="config schema plugin-pin codename config-keys gh-auth gh-scopes board priority-labels ruleset suites deps overlays superpowers containers"
     while IFS= read -r line; do
@@ -322,23 +336,23 @@ else
         lead=${lead%.}
         grep -qxF -- "$lead" < <(printf '%s\n' $doctor_checks) ||
             fail troubleshooting-groups "an entry under Checks from /codeo:doctor starts \"${line:0:60}\", not one of the fifteen checks"
-    done < <(subsection "$trouble" "Checks from /codeo:doctor" | grep '^\*\*' || true)
-    doctor_leads=$(subsection "$trouble" "Checks from /codeo:doctor" | grep '^\*\*' | sed -n 's/^\*\*\([^*]*\)\*\*.*$/\1/p' | sed 's/\.$//' || true)
+    done < <(subsection "$trouble" "Checks from /codeo:doctor" 2 | grep '^\*\*' || true)
+    doctor_leads=$(subsection "$trouble" "Checks from /codeo:doctor" 2 | grep '^\*\*' | sed -n 's/^\*\*\([^*]*\)\*\*.*$/\1/p' | sed 's/\.$//' || true)
     for check in $doctor_checks; do
         grep -qxF -- "$check" <<<"$doctor_leads" ||
             fail troubleshooting-groups "the doctor group has no entry $check."
     done
 fi
-if ! grep -qxF '### Installing and the pin' <<<"$trouble"; then
-    fail troubleshooting-groups "Troubleshooting has no ### Installing and the pin"
+if ! grep -qxF '## Installing and the pin' <<<"$trouble"; then
+    fail troubleshooting-groups "Troubleshooting has no ## Installing and the pin"
 else
-    pin_leads=$(subsection "$trouble" "Installing and the pin" | grep '^\*\*' || true)
+    pin_leads=$(subsection "$trouble" "Installing and the pin" 2 | grep '^\*\*' || true)
     [[ "$(sed -n 1p <<<"$pin_leads")" == "**\`its source doesn't match its extraKnownMarketplaces entry\`.**"* ]] ||
         fail troubleshooting-groups "Installing and the pin does not open with **\`its source doesn't match its extraKnownMarketplaces entry\`.**"
     [[ "$(sed -n 2p <<<"$pin_leads")" == '**A hand-edited `ref` does not take effect.**'* ]] ||
         fail troubleshooting-groups "Installing and the pin's second entry is not **A hand-edited \`ref\` does not take effect.**"
 fi
-grep -qi 'three groups' <(sed '/^### /,$d' <<<"$trouble") ||
+grep -qi 'three groups' <(sed '/^## /,$d' <<<"$trouble") ||
     fail troubleshooting-groups "the Troubleshooting intro does not say three groups"
 
 # adopting-guard: the home-checkout section and the two links to it.
@@ -349,8 +363,8 @@ adopt=$(section docs/home-checkout.md "Adopting the guard in your project")
 for w in role-guard .codeo/overlays/ /codeo:doctor; do
     grep -qF -- "$w" <<<"$adopt" || fail adopting-guard "the Adopting the guard section does not mention $w"
 done
-grep -qF "](docs/$anchor" <(entry "$trouble" "A role-guard refusal") ||
-    fail adopting-guard "README.md's role-guard entry does not link ](docs/$anchor"
+grep -qF "]($anchor" <(entry "$trouble" "A role-guard refusal" 2) ||
+    fail adopting-guard "docs/troubleshooting.md role-guard entry does not link ]($anchor"
 grep -qF "]($anchor" <(prose docs/extension-points.md 2>/dev/null) ||
     fail adopting-guard "docs/extension-points.md does not link ]($anchor"
 
@@ -363,9 +377,9 @@ grep -qF '`/codeo:setup --containers` writes `.devcontainer/scripts/role.sh`' <<
 # updating: the superpowers update says to restart.
 grep -qF restart <(section docs/updating.md "Updating superpowers") ||
     fail updating "docs/updating.md's Updating superpowers section does not say restart"
-sup=$(section "$readme" Updating | grep -F 'superpowers is left alone' || true)
+sup=$(section docs/updating.md Updating | grep -F 'superpowers is left alone' || true)
 [[ $sup == *restart* ]] ||
-    fail updating "README.md's Updating superpowers sentence does not say restart"
+    fail updating "docs/updating.md's Updating superpowers sentence does not say restart"
 
 # skill-count: the page ledes say six.
 grep -q '^Six pipeline skills' docs/handoff.md ||
@@ -376,8 +390,8 @@ grep -q '^Six skills form the pipeline' docs/skills.md ||
     fail skill-count "docs/skills.md has no line starting \"Six skills form the pipeline\""
 
 # host-command: the codeo command's install pointer and the macOS notes. Each assertion fails on its own.
-grep -qF '](.devcontainer/README.md#installing-the-codeo-command)' <(section "$readme" Installing) ||
-    fail host-command "Installing does not link .devcontainer/README.md#installing-the-codeo-command"
+grep -qF '](../.devcontainer/README.md#installing-the-codeo-command)' <(section docs/installing.md Installing 1) ||
+    fail host-command "docs/installing.md does not link ../.devcontainer/README.md#installing-the-codeo-command"
 home=$(prose docs/home-checkout.md)
 grep -qF 'brew install flock' <<<"$home" ||
     fail host-command "docs/home-checkout.md does not mention brew install flock"
@@ -403,7 +417,7 @@ grep -qF 'keychain cannot be accessed because the current session does not allow
 
 # host-command-go-done: both pages name codeo go, codeo done and --version; the release checklist names CODEO_VERSION;
 # the keychain section keeps its unlock pin and names the check go and done run.
-for f in .devcontainer/README.md README.md; do
+for f in .devcontainer/README.md docs/setting-up.md; do
     for w in 'codeo go' 'codeo done' '--version'; do
         grep -qF -- "$w" "$f" || fail host-command-go-done "$f does not name $w"
     done
@@ -416,15 +430,15 @@ grep -qF 'show-keychain-info' .devcontainer/README.md ||
     fail host-command-go-done ".devcontainer/README.md does not name show-keychain-info"
 
 # containers-transcript: the adoption section shows the wizard's init lines inside a code fence.
-awk -v t="### Adopting codeo with containers" '/^### / { on = ($0 == t); next } on && /^```/ { f = !f; next } on && f && /^init: ok containers:/ { found = 1 } END { exit !found }' "$readme" ||
+awk -v t="## Adopting codeo with containers" '/^## / { on = ($0 == t); next } on && /^```/ { f = !f; next } on && f && /^init: ok containers:/ { found = 1 } END { exit !found }' docs/setting-up.md ||
     fail containers-transcript "Adopting codeo with containers has no code-fenced line starting init: ok containers:"
 
 # adopting-install-line: the adoption section shows the project's own codeo install line inside a code fence.
-awk -v t="### Adopting codeo with containers" '/^### / { on = ($0 == t); next } on && /^```/ { f = !f; next } on && f && /curl -fsSL -o ~\/.local\/bin\/codeo https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo && chmod \+x ~\/.local\/bin\/codeo && curl -fsSL -o ~\/.local\/share\/man\/man1\/codeo.1 https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo.1/ { found = 1 } END { exit !found }' "$readme" ||
+awk -v t="## Adopting codeo with containers" '/^## / { on = ($0 == t); next } on && /^```/ { f = !f; next } on && f && /curl -fsSL -o ~\/.local\/bin\/codeo https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo && chmod \+x ~\/.local\/bin\/codeo && curl -fsSL -o ~\/.local\/share\/man\/man1\/codeo.1 https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo.1/ { found = 1 } END { exit !found }' docs/setting-up.md ||
     fail adopting-install-line "Adopting codeo with containers has no code-fenced project install line for the codeo command"
 
 # adopting-notes: the adoption section names the wizard's `init: note:` lines (the kept-seed and home-checkout notes, and the private-repository note).
-sec=$(awk -v t="### Adopting codeo with containers" '/^### / { on = ($0 == t); next } on' "$readme")
+sec=$(awk -v t="## Adopting codeo with containers" '/^## / { on = ($0 == t); next } on' docs/setting-up.md)
 for w in '`init: note:`' 'init: note: kept files are yours' 'init: note: the home checkout is a clone whose folder is named' 'init: note: rename or re-clone it as' 'is private;'; do
     [[ $sec == *"$w"* ]] || fail adopting-notes "Adopting codeo with containers does not mention $w"
 done
@@ -436,13 +450,13 @@ setup_sec=$(sed -n '/^## setup$/,/^## doctor$/p' docs/skills.md)
 
 # identity-docs: init's README entry names no Claim line (init stops when the login is unresolved); the lock entry
 # names all three refusal forms; the handoff flowchart does not give verify a branch check it does not make.
-grep -qF 'Claim line' README.md && fail identity-docs "README.md still mentions a Claim line"
+grep -qF 'Claim line' README.md docs/installing.md docs/setting-up.md docs/first-workflow.md docs/configuration.md docs/troubleshooting.md docs/uninstalling.md docs/updating.md && fail identity-docs "README.md or a moved page still mentions a Claim line"
 if [[ -n ${lock:-} ]]; then
     grep -qF 'is assigned to' <<<"$lock" || fail identity-docs "the lock entry does not name the 'is assigned to' refusal"
     grep -qF 'locked by' <<<"$lock" || fail identity-docs "the lock entry does not name the 'locked by' refusal"
     grep -qF 'assignee-add' <<<"$lock" || fail identity-docs "the lock entry does not name the assignee-add line"
 fi
-grep -qF 'when it has any' README.md || fail identity-docs "README.md does not say the assignee check applies only when the issue has assignees"
+grep -qF 'when it has any' docs/troubleshooting.md || fail identity-docs "docs/troubleshooting.md does not say the assignee check applies only when the issue has assignees"
 grep -qF 'branch matches' docs/handoff.md && fail identity-docs "docs/handoff.md's verify flowchart still says branch matches"
 grep -qF 'is assigned to' docs/handoff.md || fail identity-docs "docs/handoff.md does not name the 'is assigned to' refusal"
 grep -qF 'locked by' docs/handoff.md || fail identity-docs "docs/handoff.md does not name the 'locked by' refusal"
@@ -452,20 +466,20 @@ skips=$(sed -n 's/.*report fail \([a-z-]*\) "skipped: config is unusable".*/\1/p
 if [[ -z "$skips" ]]; then
     fail doctor-skips "no check name read from scripts/doctor.sh (the pattern stopped matching)"
 else
-    setup_s=$(sentence_with "$(section "$readme" "Setting a project up")" 'config is unusable')
-    config_s=$(sentence_with "$(entry "$trouble" "config.")" 'config is unusable')
+    setup_s=$(sentence_with "$(section docs/setting-up.md "Setting a project up" 1)" 'config is unusable')
+    config_s=$(sentence_with "$(entry "$trouble" "config." 2)" 'config is unusable')
     for name in $skips; do
         [[ "$setup_s" == *"\`$name\`"* ]] || fail doctor-skips "Setting a project up: the config is unusable sentence does not name \`$name\`"
         [[ "$config_s" == *"\`$name\`"* ]] || fail doctor-skips "the config. entry: the config is unusable sentence does not name \`$name\`"
     done
 fi
 
-# quick-start: README.md links the quick start from Start here and from More documentation, and its adoption
+# quick-start: README.md links the quick start from Quick start and from Documentation, and its adoption
 # transcript counts the 24 files written beside the one kept (the man page is the 25th file, the Dockerfile the kept one).
 qs_links=$({ grep -oF '](docs/quickstart.md)' "$readme" || true; } | wc -l | tr -d ' ')
 [[ $qs_links -eq 2 ]] || fail quick-start "README.md links ](docs/quickstart.md) $qs_links times, want 2"
-grep -qF '24 written, 1 kept' "$readme" || fail quick-start "README.md does not say 24 written, 1 kept"
-grep -qF '23 written' "$readme" && fail quick-start "README.md still says 23 written"
+grep -qF '24 written, 1 kept' docs/setting-up.md || fail quick-start "docs/setting-up.md does not say 24 written, 1 kept"
+grep -qF '23 written' "$readme" docs/setting-up.md && fail quick-start "README.md or docs/setting-up.md still says 23 written"
 
 # A pipeline whose consumer is grep -q: grep exits at its first match, a producer still writing is killed
 # by SIGPIPE (141), and pipefail fails the whole pipeline although the line was found. The race is lost
@@ -500,9 +514,9 @@ grep -qF 'is left in place' "$repo/docs/handoff.md" || fail handoff-release-bran
 grep -qF 'The assignees are re-read before the claim push and the engineer is added to them after it.' "$repo/docs/skills.md" || fail skills-order "docs/skills.md init does not state the assignee order"
 grep -qF '`codeo-claim/<N>` branch, which it deletes without asking' "$repo/docs/skills.md" || fail skills-claim-exception "docs/skills.md close does not cover the claim branch in its exception"
 grep -qF 'leftover `codeo-claim/<N>` and `codeo-live/<N>/<login>/<machine>` branches' "$repo/docs/skills.md" || fail skills-cleanup-claim "docs/skills.md cleanup does not name the claim branch in the leftover command"
-grep -qF 'The assignees are re-read before the claim push and you are added to them after it.' "$repo/README.md" || fail readme-order "README.md does not state the assignee order"
+grep -qF 'The assignees are re-read before the claim push and you are added to them after it.' "$repo/docs/first-workflow.md" || fail readme-order "docs/first-workflow.md does not state the assignee order"
 
-grep -qF 'releases the issue'"'"'s `codeo-claim/<N>` branch with `claim.sh --release` on a merge and an abandon, never on a stash' "$repo/README.md" || fail readme-close-claim "README.md close walk-through does not name the claim branch release"
+grep -qF 'releases the issue'"'"'s `codeo-claim/<N>` branch with `claim.sh --release` on a merge and an abandon, never on a stash' "$repo/docs/first-workflow.md" || fail readme-close-claim "docs/first-workflow.md close walk-through does not name the claim branch release"
 
 if [[ $failed -ne 0 ]]; then
     exit 1

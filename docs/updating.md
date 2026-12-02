@@ -1,6 +1,6 @@
 # Updating, replacing and restoring codeo
 
-This page covers what happens when you run the install command again: an update to a newer release, a downgrade, and what a replace does to codeo installs in other projects. The first install is in the [README](../README.md).
+This page covers what happens when you run the install command again: an update to a newer release, a downgrade, and what a replace does to codeo installs in other projects. The first install is in [Installing](installing.md).
 
 ## Updating
 
@@ -19,7 +19,7 @@ install: done - codeo v1.0.14, user scope, superpowers 7.0.2
 install: restart any Claude Code sessions already open to load the plugins
 ```
 
-To install a release other than the latest, pass `--version` (as in the README). A run that asks for a different version than the one installed replaces it, so this is also how you go back to an older release. Downgrading to `v1.0.13` prints:
+To install a release other than the latest, pass `--version` (as in [Installing](installing.md)). A run that asks for a different version than the one installed replaces it, so this is also how you go back to an older release. Downgrading to `v1.0.13` prints:
 
 ```
 install: release v1.0.13
@@ -33,6 +33,8 @@ install: codeo v1.0.14 -> v1.0.13 (user scope)
 install: done - codeo v1.0.13, user scope, superpowers 7.0.2
 install: restart any Claude Code sessions already open to load the plugins
 ```
+
+superpowers is left alone by the installer when it is already installed. Update it with `claude plugin update superpowers@superpowers-marketplace`, then restart any Claude Code sessions already open.
 
 ## What a replace drops
 
@@ -134,6 +136,10 @@ Checking for updates for plugin "superpowers@superpowers-marketplace"…
 ```
 
 Afterwards, restart every open Claude Code session, so it loads the updated plugin.
+
+## Updating the codeo host command
+
+A project with containers also runs `codeo update` on the host after a plugin update. It downloads the five host scripts (`codeo` itself, `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh` and `codeo-track.sh`) and then its man page `codeo.1`, printing `downloading <name>` and `downloaded <name>` for each script. A script that fails to download or is not a script changes nothing. The man page is the one part that cannot fail the update: a man page that cannot be downloaded or is not a man page, a `HOME` that is not set, or an install into `~/.local/share/man/man1` that fails prints one `codeo: note: <what>; the man page was not updated` line on stderr and the update goes on. When the man page was installed, its own four lines (`downloading codeo.1`, `downloaded codeo.1`, `installing codeo.1` and `installed codeo.1`) are printed after `codeo-track.sh`, and the last line is `updated codeo, its four scripts and its man page`. When it was not, those four lines are not printed and the last line is `updated codeo and its four scripts`. See [.devcontainer/README.md](../.devcontainer/README.md). An installed `codeo` that predates the man page does not fetch it, so run `codeo update` a second time to install the page.
 
 ## Moving a project's pin
 

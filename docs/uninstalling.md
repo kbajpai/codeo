@@ -1,0 +1,53 @@
+# Uninstalling
+
+How to remove codeo, for you or for a project, and what stays behind.
+
+[README](../README.md)
+
+
+Uninstall codeo for you:
+
+```
+$ claude plugin uninstall codeo@codeo
+✔ Successfully uninstalled plugin: codeo (scope: user)
+```
+
+Run in a project, the bare command acts on the copy you installed for yourself when there is one: with a user-scope copy and a project-scope install side by side, it uninstalls the user-scope copy and leaves the project's install in place:
+
+```
+$ cd /home/you/app
+$ claude plugin uninstall codeo@codeo
+✔ Successfully uninstalled plugin: codeo (scope: user)
+```
+
+When codeo is installed there at project scope and nowhere at user scope, `claude` refuses, and the scope must be named:
+
+```
+$ claude plugin uninstall codeo@codeo
+✘ Failed to uninstall plugin "codeo@codeo": Plugin "codeo@codeo" is enabled at project scope (.claude/settings.json, shared with your team). To disable just for you: claude plugin disable codeo@codeo --scope local
+```
+
+`claude plugin uninstall codeo@codeo --scope project`, run in the project, uninstalls it and removes `codeo@codeo` from `enabledPlugins` in the project's `.claude/settings.json`; the `codeo` entry under `extraKnownMarketplaces` stays, so the marketplace is still declared.
+
+To remove codeo and its marketplace together, which also uninstalls codeo at every scope on the machine:
+
+```
+$ claude plugin marketplace remove codeo
+✔ Successfully removed marketplace: codeo
+Also uninstalled 1 plugin from this marketplace:
+  codeo@codeo
+The removal also deletes their saved options, secrets and data where it can.
+To use a plugin again, add the marketplace back and reinstall the plugin.
+```
+
+Every project-scope and local install is gone afterwards, whichever project you ran it from; the installer does the same on a replace and prints a restore command for each (see [Restoring a project or local install](updating.md#restoring-a-project-or-local-install)). Run it from outside any project (`cd ~` first): then it leaves every project's `.claude/settings.json` alone. Run inside a project that declares codeo, it also removes `codeo@codeo` from that project's `enabledPlugins` and the `codeo` entry from its `extraKnownMarketplaces`, and the file shows as modified in `git status`.
+
+superpowers is separate: `claude plugin uninstall superpowers@superpowers-marketplace` (add `--scope project` for a project-scope install).
+
+What stays in each project that used codeo, unless you ran one of the commands above inside it:
+
+- `.codeo/`, with the config and every dossier, committed to the project's repository
+- `docs/plans/`, the plans
+- `.claude/settings.json`, which still declares both marketplaces and plugins
+
+To take codeo out of a project, delete `.codeo/` and `docs/plans/` (or keep the plans), and remove the `codeo` entries from `extraKnownMarketplaces` and `enabledPlugins` in `.claude/settings.json`, then commit.

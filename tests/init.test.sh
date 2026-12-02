@@ -180,7 +180,7 @@ a_suite_build_command_cannot_hold_a_colon() {
     [[ $(jq -r '.suites[0].build' "$d/.codeo/config.json") == 'echo a' ]] || fail "documented split changed: $(cat "$d/.codeo/config.json")"
     bash "$init" --bogus >"$work/usage" 2>&1 || true
     grep -q 'build command cannot contain a colon' "$work/usage" || fail "usage does not state the build limit"
-    grep -q 'build command cannot contain a colon' "$plugin_root/README.md" || fail "README does not state the build limit"
+    grep -q 'build command cannot contain a colon' "$plugin_root/docs/setting-up.md" || fail "docs/setting-up.md does not state the build limit"
     grep -q 'build command cannot contain a colon' "$init" || fail "header does not state the build limit"
 }
 

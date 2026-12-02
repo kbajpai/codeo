@@ -112,8 +112,8 @@ constrain other people and accidents, not the owner.
    `prepare` refuses, writes nothing and exits 1 when the working tree is not clean, the branch is
    not `release/vX.Y.Z`, the tag exists locally or on `origin`, `vX.Y.Z` is not higher than the
    current version, or the plugin's version, `plugin.ref`, either `CODEO_VERSION` or either `.TH`
-   version disagree. A malformed version or date exits 2. It does not edit `install.sh`, `README.md`,
-   `docs/updating.md` or `tests/`: the example versions on those pages and in
+   version disagree. A malformed version or date exits 2. It does not edit `install.sh`, the pages `docs/installing.md`, `docs/setting-up.md`,
+   `docs/troubleshooting.md` and `docs/updating.md`, or `tests/`: the example versions on those pages and in
    `tests/install.test.sh` do not follow releases.
 
    When a project keeps a golden directory of finished dossiers, replay it in the release worktree

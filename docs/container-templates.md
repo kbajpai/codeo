@@ -1,6 +1,6 @@
 # The container templates
 
-This page is the reference for the dev container and sbx sandbox files codeo writes into a project: what is codeo's and what is yours, which files are managed and which are seeds, where each name comes from, and where your own toolchain goes. The command that uses them is described in the [README](../README.md), and the container's own behaviour in the [dev container README](../.devcontainer/README.md).
+This page is the reference for the dev container and sbx sandbox files codeo writes into a project: what is codeo's and what is yours, which files are managed and which are seeds, where each name comes from, and where your own toolchain goes. The command that uses them is described in [Setting a project up](setting-up.md), and the container's own behaviour in the [dev container README](../.devcontainer/README.md).
 
 ## Contents
 
@@ -150,7 +150,7 @@ The container also needs `plugin.repo` and `plugin.ref` in the config to install
 
 A codename that is a prefix of another name, for example `shop` beside the repository `shop-api`, does not change the longer name: only the placeholder is replaced.
 
-Nothing defaults to codeo's own values. The settings themselves are described in the README's [Configuration](../README.md#configuration) section.
+Nothing defaults to codeo's own values. The settings themselves are described in [Configuration](configuration.md).
 
 ## Adding your toolchain
 
@@ -166,7 +166,7 @@ Put every `RUN` for your compilers, SDKs and CLIs inside it and nowhere else, so
 
 A runtime you want only as a tool in the container, such as `python3` for bulk edits and JSON transforms in a session, belongs in the same section, as `RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*`. codeo's own container installs `python3` in its toolchain section and still commits only plain bash.
 
-Then tell codeo how to build and test, in `suites` in `.codeo/config.json`: each suite has a `name`, the `paths` that make it run, a `build` command and a `test` command, and optionally `filter` and `parallel`. The fields are in the README's [Configuration](../README.md#configuration) section, and `/codeo:doctor` checks that each suite's commands are found.
+Then tell codeo how to build and test, in `suites` in `.codeo/config.json`: each suite has a `name`, the `paths` that make it run, a `build` command and a `test` command, and optionally `filter` and `parallel`. The fields are in [Configuration](configuration.md), and `/codeo:doctor` checks that each suite's commands are found.
 
 The toolchain section configures the dev container image only. The sandbox runs Docker's pinned image and does not get it; [the sandbox's README](../.sbx/README.md#what-the-sandbox-contains) says what that means for a build. The example's suites were run in the dev container.
 
@@ -194,7 +194,7 @@ To check the whole example in one command, run `bash examples/csharp-angular/scr
 
 ## Adopting the templates
 
-One command adopts the whole setup in a project that has a GitHub repository and a clone with an `origin`: `scripts/codeo-init.sh --env containers`, or `/codeo:setup --containers` where codeo is already installed. Either writes `.codeo/config.json` and then runs `scripts/containers.sh`. Once the files are on the base branch, the project's `codeo` command is installed with the line in [.devcontainer/README.md](../.devcontainer/README.md#using-this-in-another-project). The README's [Setting a project up](../README.md#setting-a-project-up) describes these two ways to adopt.
+One command adopts the whole setup in a project that has a GitHub repository and a clone with an `origin`: `scripts/codeo-init.sh --env containers`, or `/codeo:setup --containers` where codeo is already installed. Either writes `.codeo/config.json` and then runs `scripts/containers.sh`. Once the files are on the base branch, the project's `codeo` command is installed with the line in [.devcontainer/README.md](../.devcontainer/README.md#using-this-in-another-project). [Setting a project up](setting-up.md) describes these two ways to adopt.
 
 ```mermaid
 flowchart TD

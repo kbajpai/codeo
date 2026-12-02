@@ -1,0 +1,128 @@
+# Configuration
+
+The settings of a codeo project, kept in `.codeo/config.json`.
+
+[README](../README.md)
+
+The project's settings live in `.codeo/config.json`. It is committed, so everyone on the project shares it. Four keys are required (`schema`, `repo.owner`, `repo.name`, `baseBranch`); every other key is optional and has the default shown. The plugin ignores a key it does not know, so a misspelt key does nothing, but `/codeo:doctor` fails it in its `config-keys` check. A dotted name in the table is a nesting path, written as nested objects (`plugin.ref` is `{"plugin": {"ref": ...}}`); `doctor` fails a flat key that contains a dot. The four required keys fail validation if they are missing or still hold the `TODO-set-me` marker that `/codeo:setup` writes for a value it could not read. `/codeo:doctor` checks that, and then `schema`, `plugin-pin`, `codename`, `config-keys`, `board` (`board.owner` and `board.projects` are read, and the board counts as set if either is present), `issue.priority`, `ci.requiredChecks` (against the base branch's ruleset, which also reads `repo.*` and `baseBranch`) and each suite's `build` and `test`. It does not check `resources`, `environment`, `hooks`, `modules`, `models`, `triage`, `invariants`, `docsDir`, `plansDir`, `labelTypes`, `skipGlobs` or `stacks`. `plugin-pin` reads `plugin.ref` in every project; that `plugin.repo` and `plugin.ref` are both set is checked only for a project that has container scripts (the `containers` check). `/codeo:setup` writes only the required keys plus an empty `suites` and an empty `resources`; `/codeo:setup --stack <name>` also writes `stacks`.
+
+The table runs in five groups, in this order: required keys, project and suites, board and issues, environment and leases, models and checks. A key written `suites[].name` is a field of each entry in the `suites` list.
+
+<details>
+<summary>Required keys</summary>
+
+| Key | Required? | Default | What it does |
+|---|---|---|---|
+| `schema` | yes | none | The config format version, an integer. It is `1` today; a number higher than the plugin understands is refused. |
+| `repo.owner` | yes | none | The GitHub owner of the repository. |
+| `repo.name` | yes | none | The GitHub name of the repository. |
+| `baseBranch` | yes | none | The branch workflows start from and pull requests target, such as `main`. |
+
+</details>
+
+<details>
+<summary>Project and suites</summary>
+
+| Key | Required? | Default | What it does |
+|---|---|---|---|
+| `codename` | no | none for `scripts/containers.sh`, which refuses a config without one; the dev container's `container-name.sh` and `role.sh` fall back to the clone's folder name. `/codeo:setup --containers` and `scripts/codeo-init.sh` write it (the repository's name made to fit the rule, unless you pass `--codename`) | A short name for the project, used to name its clones and dev containers (`<codename>-home`, `<codename>-<N>`). Lower-case letters, digits and single hyphens, starting with a letter. `/codeo:setup --codename` and `/codeo:doctor` require 2 to 30 characters; `scripts/containers.sh` and `/codeo:setup --containers` require the same, and refuse a config whose codename breaks it before they write anything. After you change the codename, run `bash <plugin>/scripts/containers.sh --force` to rewrite the managed scripts, and delete the seeds that carry the name (`.devcontainer/devcontainer.json` and the overlays `.codeo/overlays/init.md`, `cleanup.md` and `close.md`; the other overlays hold no codename and are left alone) before that run so it writes them again, or edit the old name in them by hand: a seed is never overwritten. Rename the home clone's folder to `<newname>-home` as well: under the old folder name the role check reads a host clone with no lock as `stray` and refuses the home skills there. Existing `<old>-N` containers and volumes keep the old name. |
+| `plugin.repo` | no | none | The codeo plugin repository the dev container installs, as `owner/name`. Set it together with `plugin.ref`. |
+| `plugin.ref` | no | none | The tag or branch of the codeo plugin the dev container installs. Needed together with `plugin.repo`. |
+| `suites[].name` | yes, per suite | none | The suite's name. |
+| `suites[].paths` | no | none (never matches) | Globs of the files that make this suite run; `*` stays within a folder, `**` crosses folders. A suite without `paths` never matches a path itself, but every suite runs when a changed path matches no suite. |
+| `suites[].build` | no, but `/codeo:doctor` fails a suite without one | none | The command `/codeo:implement` and `/codeo:qc` run to build. `/codeo:doctor` fails a suite whose `build` is empty or unset, or whose first word is not found. |
+| `suites[].test` | no, but `/codeo:doctor` fails a suite without one | none | The command `/codeo:qc` runs to test. `/codeo:doctor` fails a suite whose `test` is empty or unset, or whose first word is not found. |
+| `suites[].filter` | no | none (the whole `test` command is the proof) | A command that runs one test; `{}` stands for the test's name. |
+| `suites[].parallel` | no | `false` | `true` lets the suite run at the same time as other parallel suites. |
+| `skipGlobs` | no | none | Globs of changed files to ignore when deciding which suites run. |
+| `docsDir` | no | `docs` | The project's documentation folder. |
+| `plansDir` | no | `docs/plans` | Where `/codeo:plan` saves plans. |
+| `invariants` | no | none | The path of the project's invariants document. `/codeo:plan` reads it and `/codeo:qc` checks the change against it. |
+| `modules` | no | none | Optional modules to switch on. Only `wiki` means anything; other entries are ignored. |
+| `labelTypes` | no | `enhancement:feat`, `bug:fix`, `documentation:docs`; any other label gives `chore` | Maps an issue label to the type that starts its branch name. A `labelTypes` you write replaces the defaults whole. |
+| `stacks` | no | none | Written by `/codeo:setup --stack`; read by nothing. It only records the stack names. |
+
+</details>
+
+<details>
+<summary>Board and issues</summary>
+
+| Key | Required? | Default | What it does |
+|---|---|---|---|
+| `board.owner` | yes, when `board` is set | none | The owner of the GitHub Projects board. |
+| `board.gateProject` | yes, when `board` is set | none | The board's project number. `/codeo:init` starts only an issue whose card is in its Ready column. |
+| `board.projects` | no | just `board.gateProject` | Every project number whose cards move as a workflow advances. |
+| `board.statuses.backlog` | no | `Backlog` | The name of the board column for backlog. |
+| `board.statuses.ready` | no | `Ready` | The name of the column for issues that may be started. |
+| `board.statuses.inProgress` | no | `In progress` | The name of the column for issues being worked on. |
+| `board.statuses.inReview` | no | `In review` | The name of the column for issues with a pull request open. |
+| `board.statuses.done` | no | `Done` | The name of the column for finished issues. |
+| `issue.priority` | no | off (only `true` turns it on) | `/codeo:issue` assigns one priority label (`priority: blocker`, `priority: high`, `priority: medium` or `priority: low`); `/codeo:doctor` checks the four labels exist. |
+| `triage.parkedDays` | no | `7` | Days without a pushed change after which `/codeo:triage` asks about a workflow in flight as parked. |
+
+</details>
+
+<details>
+<summary>Environment and leases</summary>
+
+| Key | Required? | Default | What it does |
+|---|---|---|---|
+| `resources[].name` | yes, per resource | none | The name of an exclusive resource, a lease two workflows cannot hold at once. |
+| `resources[].paths` | no | none | Globs of the files that need the resource. `/codeo:plan` uses them to fill the `exclusive:` line of a plan's footprint, for every resource except the one named by `environment.resource`; for that one they only decide the `deploy=` line `scope.sh` prints, which says whether a change must be deployed. With no suites configured `scope.sh` prints no `deploy=` line, and `/codeo:implement` and `/codeo:qc` read the diff themselves. |
+| `resources[].parameterised` | no | `false` | `true` makes the resource stand for `<name>:<suffix>` leases, never the bare name. The suffix is the path segment the first wildcard of the matching glob stands for. For example `{"name": "skill", "paths": ["skills/**", "tests/*-skill.test.sh"], "parameterised": true}` makes a plan that changes `skills/plan/SKILL.md` lease `skill:plan` and one that changes `skills/qc/SKILL.md` lease `skill:qc`, so the two run side by side. |
+| `environment.resource` | no | none (no shared environment) | The resource that is the project's shared environment. `/codeo:implement` takes its lease at the first task that needs it; `/codeo:qc` releases it at a clear verdict, otherwise `/codeo:close` does. The `environment.hooks.*` commands run only for this resource. |
+| `environment.hooks.start` | no | skipped | A command run first when the environment lease is taken; a non-zero exit refuses the lease. The hooks can run more than once: when its holder takes the lease again, which `/codeo:qc` does when `deployed` fails for want of activation, it re-runs `start`, `preflight` and `activate`, and `/codeo:qc` runs `start` when `deployed` reports a stopped workload, so each must be safe to run twice. |
+| `environment.hooks.preflight` | no | skipped | Run after `start`; a non-zero exit refuses the lease. |
+| `environment.hooks.activate` | no | skipped | Run after `preflight`; a non-zero exit refuses the lease. |
+| `environment.hooks.revoke` | no | skipped | Run when the lease is released or a take fails; a failure is ignored. |
+| `environment.hooks.deploy` | no | none (`/codeo:implement` stops if a plan needs a deploy) | The project's deploy command; its last line of output is the deployed revision. |
+| `environment.hooks.deployed` | no | none | A command that prints one tab-separated row per workload (name, revision, state, and optionally declared yes or no), for `/codeo:qc` to check. |
+| `hooks.onLeaseChange` | no | none | A command run, without failing the workflow, after every lease change that reaches origin. Top-level `hooks`, not under `environment`. |
+
+</details>
+
+<details>
+<summary>Models and checks</summary>
+
+| Key | Required? | Default | What it does |
+|---|---|---|---|
+| `models.subagent` | no | `sonnet` | The model every subagent of a workflow runs on; a hook refuses any other while a workflow is active. |
+| `models.reviewer` | no | `opus` | The model of the `/codeo:qc` code reviewer, the one subagent allowed to differ. |
+| `ci.requiredChecks` | no | `tests` and `qc-verdict` | The status checks the base branch's ruleset must require; `/codeo:doctor` checks them. |
+
+</details>
+
+The file `/codeo:setup` writes needs only the required keys:
+
+```json
+{
+  "schema": 1,
+  "repo": { "owner": "acme", "name": "shop" },
+  "baseBranch": "main",
+  "suites": [],
+  "resources": []
+}
+```
+
+A fuller file adds a codename, a shell suite, a board, priorities and models:
+
+```json
+{
+  "schema": 1,
+  "codename": "shop",
+  "repo": { "owner": "acme", "name": "shop" },
+  "baseBranch": "main",
+  "suites": [
+    {
+      "name": "shell",
+      "paths": ["scripts/**", "tests/**"],
+      "build": "bash -n scripts/*.sh",
+      "test": "bash tests/run.sh"
+    }
+  ],
+  "resources": [],
+  "board": { "owner": "acme", "gateProject": 3 },
+  "issue": { "priority": true },
+  "models": { "subagent": "sonnet", "reviewer": "opus" }
+}
+```

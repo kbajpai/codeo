@@ -20,7 +20,7 @@ The hook runs `install.sh` (the latest release, at user scope) unless `codeo@cod
 
 A failed install does not stop the session (the command ends `|| true`) and is bounded at 300 seconds.
 
-If the `/codeo:*` commands are not listed after the hook ran, start a new session; the [README](README.md#installing) says sessions that are already open need a restart to load the plugins.
+If the `/codeo:*` commands are not listed after the hook ran, start a new session; [Installing](docs/installing.md) says sessions that are already open need a restart to load the plugins.
 
 `tests/session-start-hook.test.sh` covers the skip rule.
 

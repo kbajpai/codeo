@@ -1,0 +1,191 @@
+# Troubleshooting
+
+What stops a step, what each /codeo:doctor check means and how to fix it, and two install problems.
+
+[README](../README.md)
+
+The entries are in three groups. *During a workflow* covers what stops a step while you work an issue: a refused skill, a lock that is not yours, a step that stopped half way, and a card that is not Ready. *Checks from /codeo:doctor* covers the lines `/codeo:doctor` prints when codeo is not ready in a project. *Installing and the pin* covers two problems with `claude plugin` and `install.sh` that `/codeo:doctor` does not check. Each entry gives the symptom, the cause and the fix.
+
+## During a workflow
+
+<details>
+<summary>During a workflow (9 entries)</summary>
+
+**A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
+
+- **Symptom.** The skill stops with one line that starts `/codeo:<skill> can't run here:` or says where the skill runs. For `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and `/codeo:close` in a container locked for another issue it reads `/codeo:<skill> runs in issue #<N>'s container, but this checkout's role is mismatch:<N>:<folder> (issue #<N>).`; for the home skills (`/codeo:issue`, `/codeo:init`, `/codeo:triage` and `/codeo:cleanup`) it names `a home checkout (the host clone named <codename>-home, or the home container)` in place of `issue #<N>'s container`.
+- **Cause.** The skill belongs in another checkout. `/codeo:issue`, `/codeo:init`, `/codeo:triage` and `/codeo:cleanup` run in a home checkout; `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and `/codeo:close` run in the issue's own checkout.
+- **Fix.** Run the skill in the checkout the line names. Nothing you say in the session lifts a refusal. In a dev container, a line with `role stale:<N>` says what became of the workflow: finished (`/codeo:cleanup` in a home checkout prints how to remove the container and, once you say you removed it, records that so the next run does not list the issue again unless it fails a proof, in which case it is still listed), stashed (`/codeo:init #<N>` in a home checkout is the way back, never the start script, and the old container is removed on the host first) or abandoned (nothing more runs there; check the branch is still on origin before removing the container). A workflow that is live but lost its lock is fixed by re-running `bash .devcontainer/scripts/devcontainer-start.sh`. The `stale` row of [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) has the full list. A clone named `<codename>-home` that reads as `stray` needs `jq` installed; see [docs/home-checkout.md](home-checkout.md).
+
+```
+/codeo:plan runs in an issue's checkout, but this checkout's role is home.
+```
+
+The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks/hooks.json`), which acts in the session's project (and its worktrees) when that project has `.devcontainer/scripts/role.sh`, and allows the call when it cannot find out the role. In a checkout whose role is `home`, `stale:?` or `stray`, Edit, Write, NotebookEdit and git writes through Bash are refused with one line, among them `commit`, `push`, `merge`, `rebase`, `cherry-pick`, `revert`, `am`, `apply`, `reset`, `stash`, `tag`, `add`, `rm`, `mv`, `restore`, `checkout -b`, `-B` or `--orphan`, and `switch -c`, `-C`, `--create`, `--force-create` or `--orphan` (the full list is in [The edit guard](home-checkout.md#the-edit-guard)). The way out is `/codeo:issue`, then `codeo issue <N>`, then the work in that issue's checkout. The `.codeo/` exemption covers Edit, Write and NotebookEdit of a path under `.codeo/`, `git add`, `rm`, `mv` and `restore` when every pathspec is `.codeo` or under it, and `git commit` without `--amend`, `--only`, `--include` or `--` when everything it would commit is under `.codeo/`; any other path or git write is refused. Starting Claude Code with `CODEO_HOME_EDITS=allow` in the environment switches the guard off for that session (only the exact value `allow` counts); see [The edit guard](home-checkout.md#the-edit-guard).
+
+**A finished issue that `codeo done` will not remove.** This applies to a project with containers.
+
+- **Symptom.** `codeo done <N>` prints `done: #<N> is not finished: <proof> failed; nothing removed`.
+- **Cause.** The command proves the issue finished before it removes anything, and `<proof>` names the first proof that failed: `issue` (the issue is not closed), `pull-request` (no merged pull request, or no `.codeo/done/<N>` on the base branch), `branch` (the branch is still on origin), `dossier` (a dossier is still on a branch) or `lease` (the issue still holds a lease).
+- **Fix.** Finish what the proof names (merge the pull request, delete the branch, release the lease) and run `codeo done <N>` again. `/codeo:cleanup` lists the same proofs for every finished issue; it stops with `the overlay's <key>: keeps a placeholder the script does not expand: {word}` when the overlay's `command:` or `fallback:` uses a `{word}` placeholder the script cannot fill, and the fix is the overlay.
+
+**A codeo older than the one that last worked the issue.**
+
+- **Symptom.** A step stops with `codeo: #<N> was last written by codeo <X>, this is codeo <Y>; update this codeo to <X> or newer (docs/updating.md)`, or, for a stamp that is not `X.Y.Z`, `codeo: #<N> has a codeo version stamp this codeo cannot read (<stamp>); update this codeo (docs/updating.md)`. `--override` does not lift either.
+- **Cause.** The lock (its `codeo:` line) or the issue's dossier (the `cost: codeo <version>` of the bullets under `## Log` in each file of `.codeo/<N>/`, outside code fences) carries the version of a newer codeo, written by a teammate's session. Nothing else in a dossier counts as a stamp. This codeo may read what that one wrote wrongly, so it does not act on it. A stamp that is not `X.Y.Z` cannot be compared, so the second line names it, and updating does not lift it: correct the stamp in the lock (`.codeo/active`) or in the `## Log` line the refusal's `<stamp>` came from.
+- **Fix.** Update codeo to `<X>` or newer, as in [Version skew](updating.md#version-skew), restart every open Claude Code session, and run the step again.
+
+**A lock that is stuck or not yours.** Every step after `/codeo:init` checks the workflow lock file first. The file belongs to one checkout (it is not committed), and `/codeo:close` removes it when the workflow ends, is stashed or is abandoned (the dev container start script also removes an empty one).
+
+- **Symptom.** A skill stops and says there is no lock; or says the lock's `branch` differs from the branch you are on; or says the lock names a different issue from the one you asked for; or `/codeo:init` refuses because a lock already exists; or a `lock: TODO …` line appears.
+- **Cause.** No lock means the step before was skipped, or you are in another checkout. A branch mismatch means someone switched branches or the lock is stale. The other two mean this checkout already holds a workflow. A `lock: TODO …` line means the lock script could not finish part of its work, and the line says which.
+- **Fix.** For no lock, run `/codeo:init #<N>`. For a branch mismatch, switch back to the branch the lock names (`git switch <branch>`), or finish the workflow there with `/codeo:close` or `/codeo:close --stash`; do not edit `.codeo/active` to make it agree with the branch. For another issue, finish or stash that one first, in its own checkout. When `/codeo:init` refuses, run it in another checkout (a second clone or a `git worktree`), or finish this workflow with `/codeo:close`. For a `lock: TODO …` line, do what it says, except as set out here: the example below is the one case where you edit the lock, by writing the volume name into its `volume:` line (`docker volume ls` on the host lists the volumes). For a TODO that says no single `init.md` names the branch and found 0, run `/codeo:init #<N>`. For a TODO that says the issue is stashed or abandoned, `/codeo:init #<N>` resumes a stashed issue; for an abandoned one it stops with the `claim: #<N> was abandoned …` line, and there are two ways on: say in so many words that you are taking the work up again, or delete the old branch on origin and run `/codeo:init #<N>` again (the card must then be Ready; see "A card that is not Ready" below). When the TODO says it found more than one, more than one `init.md` names the branch (several live dossiers or, when none is live, several archived under `.codeo/done/` that the base branch does not have yet); despite the line's "run init for the issue", `/codeo:init` does not fix it: settle by hand which issue owns the branch, then re-run the script. For a TODO that says the local branch holds commits the branch it would check out lacks (`origin/<branch>` or the current `HEAD`), or that the branch `HEAD` is on and `origin/<branch>` have diverged, reconcile by hand (the `git log --oneline …` command the line prints shows the commits) and re-run the script; `/codeo:init` does not fix it. Taking a lock that exists only prints `lock already taken`.
+
+A step that stops on the lock prints one of three `codeo:` lines: `codeo: #<N> belongs to <owner> (claimed) — you are <login>; …` (`(last resumed <date>)` after a resume), `codeo: #<N> is assigned to <assignees>, not <login> — …` or `codeo: this checkout was locked by <user>, you are <login> — …`. Usually this means the issue is someone else's: the owner is the login on the last resume line of the pushed `init.md`, else its `Owner` row, and you must also be among the issue's assignees **when it has any** and be the login that took the lock (its `user:` line). If you are the recorded owner but not an assignee, the line ends `add yourself: github.sh issue assignee-add <N> <login>`; run it. Ask the owner, or take the work over for good with `/codeo:init #<N>`, whose resume path records you as the new owner. To go on once, without changing the owner, tell the skill in so many words that you are taking the workflow over: it runs `lock.sh verify --override "<your words>"`, which passes that one call and records an `override:` line under `## Notes` of `init.md`. A refusal that says ownership could not be checked (origin unreachable, or the issue unreadable) is not lifted by an override: fix the connection and run the step again. When `github.sh user whoami` cannot name a person, `/codeo:init` and `lock.sh take` stop with `codeo: <login> is a Bot account, not a person: sign in with your own GitHub login` or `codeo: cannot tell who you are: …`, and `lock.sh take` prints it as a `lock: TODO — no lock taken: …` line. Sign in with your own GitHub login; `CODEO_GITHUB_LOGIN` counts only in a hosted web session.
+
+```
+lock: TODO — could not read the workspace volume's name from /proc/self/mountinfo: fill the lock's volume line in by hand (docker volume ls on the host)
+```
+
+Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a name of letters, digits, ., _ and -: the lock records a volume instead`. The sandbox name the dev container start script passes (the first line of the sandbox marker, else the clone folder's name) is not made of letters, digits, `.`, `_` and `-`, or does not start with a letter or digit, so the lock carries a `volume:` line instead of a `sandbox:` line. Give the sandbox a name made of those characters (`/codeo:close` removes the lock when the workflow ends, and the next lock records the sandbox).
+
+**An `archive:` line from `/codeo:close`.** `/codeo:close` moves the dossier with `scripts/archive.sh` before it opens the pull request, and on a send-back or a stash moves it back with `scripts/archive.sh --undo`.
+
+- **Symptom.** `/codeo:close` stops and reports one line that starts `archive:`. It reads `archive: <path> does not exist; nothing moved`, `archive: <path> already exists; nothing moved` or `archive: <path> is not tracked; nothing moved`, with `<path>` such as `.codeo/<N>` or `.codeo/done/<N>`. `archive: usage: archive.sh [--undo] <issue>` and `archive: not inside a git repository` are the script's other two refusals.
+- **Cause.** The script checks before it moves anything and touches nothing when it refuses. The source folder is missing, the source folder has no file tracked by git, or the destination already exists, so that a move would nest the folder inside it. The path in the line is the one in the way.
+- **Fix.** Look at the path the line names and settle it yourself: `/codeo:close` adds nothing to the line, does not merge and does not overwrite. Then run `/codeo:close` again; it works out where the workflow stands from the dossier and GitHub.
+
+**A step that was interrupted.** Every step resumes from its dossier file in `.codeo/<N>/` and from GitHub, not from the conversation.
+
+- **Symptom.** A session ended part way, a push failed, or a step is waiting on an answer.
+- **Cause.** The session ended, a push failed, or a question was left unanswered.
+- **Fix.** Run the same command again. An unanswered question is a `### Q<n>` heading in `.codeo/<N>/<step>.md` with an empty `**Answer:**`: write your answer under it and run the command again. A failed push is loud; the commit stays on your machine until the push lands, so push again before you continue elsewhere. `/codeo:close` is safe to repeat at any point. If `/codeo:init` stops half way, the next run reports a leftover local branch and the `git worktree remove --force <scratch>` and `git branch -D <branch>` commands that remove it; run them, then run `/codeo:init #<N>` again. Contributors to codeo can check a dossier's shape with `bash scripts/dossier-check.sh .codeo/<N>` (see [CONTRIBUTING.md](../CONTRIBUTING.md)).
+
+**A `codeo go` whose headless init or verify failed.** `codeo go` prints `codeo: go: init: <reason>` or `codeo: go: verify: <reason>`, then the run's result text.
+
+- **Symptom.** `go: init:` says the run did not succeed or was denied permission, and `go: home:` says `jq` or `claude` is not installed; `go: verify:` says the run pushed no branch holding `.codeo/<N>/init.md`, or that several branches hold it.
+- **Cause.** Either `jq` or `claude` is not installed, and `codeo go` stops at the `home` step before it writes to the board or starts the headless run (but a host without `jq` rarely reaches that line: with `CODEO_ROOT` unset, `codeo go` and `codeo done` meet `codeo-root: no installed codeo@codeo … install it or set CODEO_ROOT` first, because the plugin registry cannot be read without `jq`, and on a `<codename>-home` clone whose codename could not be read they stop even earlier, with `is not a codeo home checkout`; install `jq` and run the command again); or the headless `/codeo:init #<N> --approved` stopped before it pushed the branch: a question in `init.md`, a closed issue, another assignee or a failed script still stops it, because nobody can answer a headless run.
+- **Fix.** Read the result text under the line, then run `/codeo:init #<N>` in the home clone and answer what it asks, or install `jq` and `claude`. For several branches, run `codeo issue <N> <branch>` with the one you mean.
+
+**A `codeo go` that stopped at the card.** This applies when the project has a board.
+
+- **Symptom.** `codeo go <N>` prints `the card of #<N> is <status>, not Ready or Backlog; nothing started`, or `could not read the card of #<N>`.
+- **Cause.** `codeo go` starts only an issue whose card is in Ready, and it moves a card in Backlog, unset or off the board to Ready first. Any other column stops it, and so does a board script that fails.
+- **Fix.** For the first, move the card to Backlog or Ready by hand, or run `/codeo:triage`, then run `codeo go <N>` again. For the second, read the rest of the line, and see "A card that is not Ready" below for a refused token.
+
+**A card that is not Ready.** This applies when the project has a board.
+
+- **Symptom.** `/codeo:init` stops and names what the board script printed for the issue: `none`, `unset` or a column before Ready.
+- **Cause.** `/codeo:init` starts only an issue whose card is in the Ready column of the board named by `board.gateProject`. `none` means the issue is not on the board; `unset` means it has no status; an earlier column means nobody has said it is workable yet.
+- **Fix.** Run `/codeo:triage` and choose *mark Ready* for the issue, or move the card to Ready by hand, then run `/codeo:init #<N>` again. If the script fails because the token is refused, run `gh auth refresh -s project`. If the board has no column called Ready, set `board.statuses.ready` to the column you use. In a hosted session the check prints `unavailable`; `/codeo:init` then stops and asks you to confirm that the card is Ready, and goes on only with your words, which it records in `init.md`. In a hosted session the move to In progress is not made: `board.sh` cannot reach the board there, so check the card and move it to In progress by hand.
+
+</details>
+
+## Checks from /codeo:doctor
+
+`/codeo:doctor` shows a table with one row per check (✅ or ❌) and reports every failure; `doctor.sh` prints plain `ok` or `fail` lines without `--markdown`. Each entry below is one check and the fix its own message gives. Paths in the messages below are your project's own.
+
+<details>
+<summary>Checks from /codeo:doctor (15 entries)</summary>
+
+**config.** `config.json not found at …/.codeo/config.json` means the project has no codeo state: run `/codeo:setup`. An `invalid JSON` message means the file does not parse; fix the file with `jq . .codeo/config.json`, which points at the error. A `schema … is newer than this plugin supports (1); update the plugin` message means the project was set up by a newer codeo: run the install command to get the latest release. A `config.json: missing <key>` message (`.schema`, `.repo.owner`, `.repo.name` or `.baseBranch`) means a required key is absent, and `config.json: repo.owner is still TODO-set-me` (or `repo.name`, or `baseBranch`) means `/codeo:setup` could not read it and wrote the marker: set the value in `.codeo/config.json`. Until you do, `plugin-pin`, `codename`, `config-keys`, `gh-scopes`, `board`, `suites` and, in a project with container scripts, `containers` also fail and report `skipped: config is unusable`, and so does `ruleset`, which reports `skipped: baseBranch is not set` instead only when `baseBranch` is itself `TODO-set-me` (a `baseBranch` key that is missing is `config is unusable`); `priority-labels` prints nothing, `schema` can still say `ok`, and `gh-auth`, `deps`, `overlays` and `superpowers` do not read the config.
+
+```
+fail config: config.json not found at /home/you/app/.codeo/config.json
+fail schema: no usable schema value
+```
+
+**schema.** `no usable schema value` follows an unreadable config; fix the config. `N is newer than this plugin supports` means the plugin is older than the project's config; run the install command.
+
+```
+fail config: config.json: schema 2 is newer than this plugin supports (1); update the plugin
+fail schema: 2 is newer than this plugin supports (1)
+```
+
+**plugin-pin.** Compares the version of the running plugin (its `plugin.json`) with `plugin.ref` in `.codeo/config.json`, without the `v`. Any difference fails, and the line names both versions and what to do: when the plugin is older than the pin, the install command that fetches the pinned release; when it is newer, to move the pin forward by setting `plugin.ref` in `.codeo/config.json` and `ref` under `extraKnownMarketplaces.codeo.source` in `.claude/settings.json` to the release you run and committing (see [docs/updating.md](updating.md)). A `plugin.ref` that is not `vX.Y.Z` (a branch, say) is `ok` with `cannot verify`, as is a plugin whose own version cannot be read or is not a release version (a development build such as `1.0.15-dev`); a project with no `plugin.ref` is `ok` with `not pinned`. With an unusable config the line is `skipped: config is unusable`; fix the config first.
+
+```
+fail plugin-pin: this plugin is 1.0.13 but plugin.ref pins 1.0.14; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/kbajpai/codeo/main/install.sh | bash -s -- --version v1.0.14 (see docs/updating.md, Moving a project's pin)
+```
+
+A plugin newer than the pin says to move the pin instead:
+
+```
+fail plugin-pin: this plugin is 1.0.14 but plugin.ref pins 1.0.13; the pin is behind, so move it forward instead of downgrading: set plugin.ref in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v1.0.14 and commit (see docs/updating.md, Moving a project's pin)
+```
+
+**codename.** The optional `codename` must be lower-case letters, digits and single hyphens between them, starting with a letter, 2 to 30 characters. Change it in `.codeo/config.json`, or remove it.
+
+```
+fail codename: "Bad Name" is not valid: lower-case letters, digits and single hyphens between them, starting with a letter, 2-30 characters
+```
+
+**config-keys.** Every key of `.codeo/config.json`, at every level, must be one codeo reads (the list is the plugin's `lib/config-keys.tsv`; the names under `board.statuses` and `labelTypes` are free). An unknown key fails, and the line says it is misspelt or written for a newer codeo; when exactly one known key is one edit away it adds `did you mean <key>?`. Several unknown keys share one line. Correct or remove the key in `.codeo/config.json`, or update the plugin if a newer codeo wrote it. With an unusable config the line is `skipped: config is unusable`; fix the config first.
+
+```
+fail config-keys: unknown key baseBrach (misspelt, or written for a newer codeo); did you mean baseBranch?
+```
+
+**gh-auth.** `gh api user failed` means `gh` is not logged in or its token was rejected: run `gh auth login`. `gh is not installed` means install `gh`.
+
+```
+fail gh-auth: gh api user failed: HTTP/2.0 401 Unauthorized
+```
+
+**gh-scopes.** Checked only when the config has a board. `the token lacks the project scope; run 'gh auth refresh -s project'`: run that command.
+
+**board.** `not readable: <numbers>` lists the board projects in `.codeo/config.json` (`board.projects`) that `gh project view` cannot open. Correct the number or the `board.owner`, and check `gh auth status` shows the `project` scope.
+
+```
+fail board: not readable: 9999
+```
+
+**priority-labels.** Checked only when `issue.priority` is `true`. `missing: …; create each with: …` prints the command that creates each missing label; run them. `cannot read the repository's labels` means `gh` could not read them: check `repo` in the config and your access.
+
+**ruleset.** `<branch> does not require: <checks>` means the base branch's ruleset or branch protection lacks a required status check codeo relies on (`tests` and `qc-verdict`, or the names in `ci.requiredChecks`): add it to the ruleset in the repository's settings. `could not read rules for <owner>/<name>@<branch>` means the repository or branch in the config is wrong or `gh` cannot read it.
+
+```
+fail ruleset: main does not require: lint
+```
+
+**suites.** `not installed or unset: <suite>:<command>` means a suite's `build` or `test` command does not resolve on this machine: install the tool, or correct the command in `.codeo/config.json`.
+
+```
+fail suites: not installed or unset: api:make api:pytest
+```
+
+**deps.** `missing: …` names a tool `codeo` needs that is not installed (`jq`, `git`, or `bash>=4.3` with the version found): install it with your package manager.
+
+**overlays.** Each `## <name>` heading in `.codeo/overlays/<skill>.md` must be an extension point of that skill, spelled `## <point>` with one space after the hashes, and used once. The message names the file, the heading and the points the skill has; rename or delete the section. `docs/extension-points.md` lists them. Two more failures: `<file>: no extension points for skill <skill>` means the file is named for a skill that has none (`setup`, `doctor` and `meta` have none, as does any name that is not a skill): rename the file to a skill that has them, or delete it. `extension-point registry not readable: <path>` means the plugin's own list of extension points cannot be read at that path (the plugin's `lib/extension-points.tsv`).
+
+**superpowers.** `not installed; install it with: claude plugin install superpowers@superpowers-marketplace`: run that command (or the install command, which installs it). A `cannot verify` result is `ok`: the file `claude` keeps of installed plugins was not readable.
+
+```
+fail superpowers: not installed; install it with: claude plugin install superpowers@superpowers-marketplace
+```
+
+**containers.** Printed only when the project has `.devcontainer/codeo-container.sh` or `.sbx/codeo-sandbox.sh`. It fails for any of these causes, and reports every one that applies. `older than the plugin's templates or missing: <files>; refresh with: bash <plugin>/scripts/containers.sh --force` means a managed container script is older than the plugin's template or is missing: run that command (the message prints the plugin's folder in place of `<plugin>`). `locally edited: <files>` means a managed script has the plugin's revision but other content: review its diff before you refresh, since `--force` overwrites it. A script newer than the plugin's template does not fail: the line is `ok` with the note `newer than this plugin's templates: <files>; the plugin is behind the project, so set plugin.ref …`, and the fix is a newer `plugin.ref` and plugin, never `--force`, which refuses a newer file (the line names no `--force` command while one is newer). `the container scripts are present but .codeo/config.json has no plugin.repo and plugin.ref, so the container cannot install codeo; set them (see docs/container-templates.md …)` means the container has no pin to install codeo from: run `/codeo:setup --containers`, or set both `plugin.repo` and `plugin.ref` in `.codeo/config.json` by hand. The last cause is a config the templates cannot be rendered from (a missing or invalid `codename`, `TODO-set-me` in the repository or base branch, a malformed owner or name): the line is the first line of `containers.sh`'s refusal, for example `fail containers: codeo: config.json has no codename: run /codeo:setup --containers …`, and it names its own fix; fix the config key it names, then rerun. With an unusable config the line is `skipped: config is unusable`; fix the config first. When the wizard run through `curl | bash` prints the `refresh with:` line, the path in it is the temporary clone the wizard ran from, which is gone afterwards: run `containers.sh --force` from the installed plugin's folder instead.
+
+```
+fail containers: older than the plugin's templates or missing: .devcontainer/codeo-container.sh; refresh with: bash /home/you/.claude/plugins/codeo/scripts/containers.sh --force (it overwrites a locally edited file, so review its diff first)
+```
+
+</details>
+
+## Installing and the pin
+
+<details>
+<summary>Installing and the pin (2 entries)</summary>
+
+**`its source doesn't match its extraKnownMarketplaces entry`.** Adding the codeo marketplace at a second tag by hand fails, because the marketplace is already added at the first:
+
+```
+$ claude plugin marketplace add kbajpai/codeo@v1.0.14
+Adding marketplace…✘ Failed to add marketplace: Cannot add marketplace "codeo": its source doesn't match its extraKnownMarketplaces entry in user or managed settings; add it from the source that entry lists, or change the entry.
+```
+
+Run the install command instead, which removes the marketplace and adds it at the tag you ask for (the latest, or the one after `--version`).
+
+**A hand-edited `ref` does not take effect.** After you edit `ref` under `extraKnownMarketplaces.codeo.source` in a project's `.claude/settings.json`, `install.sh --scope project` still installs what the machine's codeo marketplace holds: the installer reads the machine's pin, not the project's file. Run `claude plugin marketplace remove codeo` first (from outside any project, to leave every project's settings file alone; it drops codeo from every project on the machine, so restore each as in [Restoring a project or local install](updating.md#restoring-a-project-or-local-install)), then `install.sh --scope project` in the project. The install rewrites `ref` to the latest release; to keep an older one, run `install.sh --scope project --version <tag>` instead.
+
+</details>
