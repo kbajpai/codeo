@@ -82,6 +82,7 @@ A. Fold in F3, F4 and F5; F6 stays a loose end. (Engineer, 2026-12-02: "Go with 
 **Options:** proceed and coordinate: this branch merges first, as #261 already planned, and it rebases its rewrite of the page onto the one-paragraph edit (my recommendation) · sequence after #261: this branch waits and re-applies its paragraph edit onto the rewritten page, which inverts the order #261 chose · re-scope: drop the paragraph edit, which would leave the page quoting a line `--check` no longer prints.
 
 **Answer:**
+Proceed and coordinate: this branch merges first, as #261 already planned, and #261 rebases its rewrite of the page onto the one-paragraph edit. (Engineer, 2026-12-02: "Proceed & Coordinate"; recorded by the skill.)
 
 ## Notes
 
@@ -106,7 +107,7 @@ Calls I am making unless you say otherwise (each follows from the issue or from 
 files:      scripts/containers.sh, scripts/doctor.sh, lib/container-stamp.sh, templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.sbx/codeo-sandbox.sh, .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/codeo-track.sh, .devcontainer/codeo.1, .devcontainer/scripts/*.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, tests/container-stamp.test.sh, tests/template-manifest.test.sh, tests/containers.test.sh, tests/doctor.test.sh, .github/workflows/ci.yml, docs/container-templates.md, docs/skills.md, docs/updating.md, README.md, CONTRIBUTING.md, changelog.d/259.md, docs/plans/2026-12-01-container-template-stamps-259.md, docs/plans/2026-12-02-container-template-stamps-259-round-2.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #261 — .devcontainer/README.md (Q6)
 ```
 
 ## Outcome
