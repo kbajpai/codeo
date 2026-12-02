@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3, done (the send-back from `qc.md` round 2). F11 is fixed (`publish` refuses a tip past the release commit, naming `--commit`), with F12-F14 folded in (`d692e4a`, `43ef8f7`, `c430ca9`); F15 and F7, F8 are deferred. The configured `shell` build is `true` and exits 0, and `bash tests/run.sh` ends `all cases passed`. Nothing is open. Next: `/codeo:qc`, a full pass.
+Round 4, done (the send-back from `qc.md` round 3). F16 and F17 are fixed (the release tests and the checklist follow #259's template stamps), with F18 and F21 folded in (`de4784a`); F7, F8, F15, F19, F20 are deferred. The configured `shell` build is `true` and exits 0, and `bash tests/run.sh` ends `all cases passed`. Nothing is open. Next: `/codeo:qc`, a full pass.
 
 ## Questions
 
@@ -106,8 +106,36 @@ Base sync: `sync-main.sh` — the branch already contained `origin/main`; `overl
 
 **Deferred minor findings:** those of rounds 1 and 2, plus F7, F8, F15; the new missing-file test covers only the template man page, not the other three files `read_versions` checks.
 
+### Round 4
+
+2026-12-02
+(send-back from qc.md round 3)
+
+Base sync: `sync-main.sh` — the branch already contained `origin/main` (the merge of #259's template stamps was made by `/codeo:qc` round 3); `overlap.sh 265` printed nothing. Each finding was checked against the code before any change: F16 by `qc.md`'s reproduction (after the merge `prepare` also changes the two templates' stamp lines and `templates/containers.manifest`, numstat `2 2`) and by the suite's own four failures; F17 by the same reproduction; F18 by reading `release_commit` and the refusal against the header and checklist; F21 by reading the code. One implementer on sonnet; the diff (assertions, one checklist bullet, one message, one comment) was read by the controller and no separate scoped review was dispatched.
+
+**Built** (commit `de4784a`)
+- F16 (blocking): `prepare_moves_the_versions` expects the templates' numstat `2	2` (version line and stamp line), asserts the manifest changed and `containers.sh --check` exits 0 in the scratch repository; `prepare_touches_only_its_files` lists ` M templates/containers.manifest`; the nested `release_tests_survive_a_release` passes again.
+- F17 (blocking): `docs/release-checklist.md` step 6 lists the `codeo-template:` stamp lines of the two templates and `templates/containers.manifest`, changed through `bash scripts/containers.sh --stamp` when that script supports it.
+- F18: the refusal for a tip past the release commit names the first commit at the version and says `--commit` takes the release pull request's last commit when it landed as several, with the first commit's sha for the single-commit case.
+- F21: the comment on `publish_notes` gives `<tag> <changelog>`.
+
+**Documentation pages changed:** `docs/release-checklist.md` only.
+
+**Build:** suite `shell`: `true` exits 0. `bash tests/run.sh` ends `all cases passed` (rc 0).
+
+**Deviations from the plan, and why:** none beyond earlier rounds'.
+
+**Rulings** (cost if wrong)
+1. Fix the two assertions rather than the product code for F16: `prepare` calling `--stamp` is what the plan's Coordination note requires once #259 lands — none if wrong beyond a later round.
+2. Defer F19 (exit codes after the push, `git tag` failing with 128, child scripts' lines without a `release:` prefix) and F20 (`--commit` accepts any ancestor with the right version): both widen the script's contract rather than fix a defect, and the checklist's wording is accurate for the supported flow — a later round or issue.
+
+**Found, not fixed (out of scope):** `changelog.d/256.md` says `Config schema: none` (see earlier rounds).
+
+**Deferred minor findings:** those of rounds 1-3, plus F7, F8, F15, F19, F20.
+
 ## Log
 
 - 2026-12-02 — implemented: 6 tasks, 8 commits `9b5aac2`..`704fb2c` · cost: codeo 1.0.14 · 40m · sonnet-5-5 792k in + 18.5M cached / 149k out
 - 2026-12-02 — implemented round 2 (send-back from qc.md round 1): F1, F2 fixed, F3-F6, F9, F10 folded in; commit e4755f3 · cost: codeo 1.0.14 · 23m · sonnet-5-5 176k in + 6.4M cached / 38k out
 - 2026-12-02 — implemented round 3 (send-back from qc.md round 2): F11 fixed, F12-F14 folded in; commits d692e4a..c430ca9 · cost: codeo 1.0.14 · 16m · sonnet-5-5 163k in + 6M cached / 33k out
+- 2026-12-02 — implemented round 4 (send-back from qc.md round 3): F16, F17 fixed, F18, F21 folded in; commit de4784a · cost: codeo 1.0.14 · 11m · sonnet-5-5 77k in + 2.2M cached / 8k out
