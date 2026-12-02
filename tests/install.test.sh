@@ -1415,7 +1415,7 @@ readme_headings() {
 
 # readme_snippet: the README's project snippet, its first ```json fenced block.
 readme_snippet() {
-    awk '/^```json$/ { on = 1; next } /^```$/ && on { exit } on' "$repo/README.md"
+    awk '/^```json$/ { on = 1; next } /^```$/ && on { exit } on' "$repo/docs/installing.md"
 }
 
 t_project_scope_writes_the_readme_snippet() {
@@ -1486,7 +1486,7 @@ t_contributing_sections() {
 
 t_readme_links_resolve() {
     local f target
-    for f in README.md docs/updating.md CONTRIBUTING.md; do
+    for f in README.md docs/installing.md docs/uninstalling.md docs/updating.md CONTRIBUTING.md; do
         [[ -f $repo/$f ]] || { fail "$f does not exist"; continue; }
         while IFS= read -r target; do
             target=${target%%#*}
@@ -1496,9 +1496,9 @@ t_readme_links_resolve() {
     done
 }
 
-# readme_install_lines: every README line that runs the installer through curl.
+# readme_install_lines: every README or installing-page line that runs the installer through curl.
 readme_install_lines() {
-    grep -E '^curl -fsSL .*install\.sh' "$repo/README.md" || true
+    grep -hE '^curl -fsSL .*install\.sh' "$repo/README.md" "$repo/docs/installing.md" || true
 }
 
 t_readme_install_command_runs() {
@@ -1543,7 +1543,7 @@ t_readme_names_only_real_options() {
             case $opt in --help) continue ;; esac
             [[ $help == *"$opt"* ]] || fail "README shows $opt after install.sh; --help does not list it"
         done
-    done < <(grep -F 'install.sh' "$repo/README.md" || true)
+    done < <(grep -hF 'install.sh' "$repo/README.md" "$repo/docs/installing.md" || true)
 }
 
 # readme_install_blocks: each fenced block of the README that has a line starting "install: release",
@@ -1552,13 +1552,13 @@ readme_install_blocks() {
     awk '
         /^```/ { if (on) { if (has) { printf "%s--\n", buf } on = 0; has = 0; buf = "" } else { on = 1 } next }
         on && /^install: / { buf = buf $0 "\n"; if ($0 ~ /^install: release/) has = 1 }
-    ' "$repo/README.md" "$repo/docs/updating.md"
+    ' "$repo/docs/installing.md" "$repo/docs/updating.md"
 }
 
 # readme_install_prose: every README line outside fenced blocks that starts "install: ", and every
 # inline code span there that starts "install: " (backticks stripped), one per line.
 readme_install_prose() {
-    awk '/^```/ { f = !f; next } !f' "$repo/README.md" "$repo/docs/updating.md" | {
+    awk '/^```/ { f = !f; next } !f' "$repo/docs/installing.md" "$repo/docs/updating.md" | {
         grep -E '^install: ' || true
         grep -oE '`install: [^`]*`' | tr -d '`' || true
     }
@@ -1690,7 +1690,7 @@ t_readme_install_blocks_match_the_script() {
 # is offered again.
 t_readme_has_no_offered_again_claim() {
     local f
-    for f in README.md docs/updating.md CHANGELOG.md; do
+    for f in README.md docs/installing.md docs/updating.md CHANGELOG.md; do
         ! grep -qE 'offered again|offered them again|are offered' "$repo/$f" || fail "$f still says an install is offered again"
     done
 }
@@ -1715,7 +1715,7 @@ t_readme_names_the_restore_command() {
 t_readme_restore_blocks_do_not_replace() {
     local bad
     bad=$(awk '/^```/ { if (f) { if (cd && inst) print blk; blk = ""; cd = 0; inst = 0 } f = !f; next }
-        f { blk = blk $0 "\n"; if ($0 ~ /^\$ cd /) cd = 1; if ($0 ~ /install\.sh/) inst = 1 }' "$repo/README.md" "$repo/docs/updating.md")
+        f { blk = blk $0 "\n"; if ($0 ~ /^\$ cd /) cd = 1; if ($0 ~ /install\.sh/) inst = 1 }' "$repo/README.md" "$repo/docs/installing.md" "$repo/docs/uninstalling.md" "$repo/docs/updating.md")
     [[ -z $bad ]] || fail "a README restore block runs the installer: $bad"
 }
 

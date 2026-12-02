@@ -387,8 +387,8 @@ grep -q '^Six skills form the pipeline' docs/skills.md ||
     fail skill-count "docs/skills.md has no line starting \"Six skills form the pipeline\""
 
 # host-command: the codeo command's install pointer and the macOS notes. Each assertion fails on its own.
-grep -qF '](.devcontainer/README.md#installing-the-codeo-command)' <(section "$readme" Installing) ||
-    fail host-command "Installing does not link .devcontainer/README.md#installing-the-codeo-command"
+grep -qF '](../.devcontainer/README.md#installing-the-codeo-command)' <(section docs/installing.md Installing 1) ||
+    fail host-command "docs/installing.md does not link ../.devcontainer/README.md#installing-the-codeo-command"
 home=$(prose docs/home-checkout.md)
 grep -qF 'brew install flock' <<<"$home" ||
     fail host-command "docs/home-checkout.md does not mention brew install flock"
