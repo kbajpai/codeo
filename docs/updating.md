@@ -1,6 +1,6 @@
 # Updating, replacing and restoring codeo
 
-This page covers what happens when you run the install command again: an update to a newer release, a downgrade, and what a replace does to codeo installs in other projects. The first install is in the [README](../README.md).
+This page covers what happens when you run the install command again: an update to a newer release, a downgrade, and what a replace does to codeo installs in other projects. The first install is in [Installing](installing.md).
 
 ## Updating
 
@@ -19,7 +19,7 @@ install: done - codeo v1.0.14, user scope, superpowers 7.0.2
 install: restart any Claude Code sessions already open to load the plugins
 ```
 
-To install a release other than the latest, pass `--version` (as in the README). A run that asks for a different version than the one installed replaces it, so this is also how you go back to an older release. Downgrading to `v1.0.13` prints:
+To install a release other than the latest, pass `--version` (as in [Installing](installing.md)). A run that asks for a different version than the one installed replaces it, so this is also how you go back to an older release. Downgrading to `v1.0.13` prints:
 
 ```
 install: release v1.0.13

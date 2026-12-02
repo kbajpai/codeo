@@ -72,12 +72,12 @@ constrain other people and accidents, not the owner.
    The list must show both rulesets as `active` before the next step.
 
 6. Before tagging, set the release's version where it is written:
-   - **move to the release being cut:** `.claude-plugin/plugin.json`'s version; `CODEO_VERSION` in `.devcontainer/codeo` and in `templates/containers/.devcontainer/codeo` (both copies, the same value; `tests/codeo-command.test.sh`'s version cases fail when either differs from the plugin version); the `.TH` line of `.devcontainer/codeo.1` and of `templates/containers/.devcontainer/codeo.1` (`codeo <version>`, and the date); in `README.md`, the
+   - **move to the release being cut:** `.claude-plugin/plugin.json`'s version; `CODEO_VERSION` in `.devcontainer/codeo` and in `templates/containers/.devcontainer/codeo` (both copies, the same value; `tests/codeo-command.test.sh`'s version cases fail when either differs from the plugin version); the `.TH` line of `.devcontainer/codeo.1` and of `templates/containers/.devcontainer/codeo.1` (`codeo <version>`, and the date); in `docs/installing.md`, the
      installer transcripts, the `ref` in the settings example and the `marketplace add` example; in
      `tests/install.test.sh`, the stubs that stand for the latest release; in `docs/updating.md`,
      every version that stands for the latest release;
-   - **move to the release before it:** in `README.md`, the `--version` example and the left side of
-     the `codeo vA -> vB` replace line; in `tests/install.test.sh`, the stubs that stand for an older
+   - **move to the release before it:** in `docs/installing.md`, the `--version` example, and in
+     `docs/updating.md`, the left side of the `codeo vA -> vB` replace line; in `tests/install.test.sh`, the stubs that stand for an older
      release that is installed, pinned or asked for; in `docs/updating.md`, every version that
      stands for the release before it (the installed side of the update transcripts, the
      downgrade's target and the dropped-install lines);
