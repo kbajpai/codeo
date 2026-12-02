@@ -188,9 +188,9 @@ for h in "${expected_sections[@]:1}"; do
 done
 
 # start-here
-start=$(section "$readme" "Start here")
-for a in installing setting-a-project-up your-first-workflow; do
-    grep -qF "](#$a)" <<<"$start" || fail start-here "Start here does not link #$a"
+start=$(section docs/first-workflow.md "Start here" 2)
+for a in installing.md setting-up.md "#your-first-workflow"; do
+    grep -qF "]($a" <<<"$start" || fail start-here "Start here does not link $a"
 done
 step6=$(grep '^6\. ' <<<"$start" || true)
 [[ "$step6" == *'/codeo:close'* ]] || fail start-here "step 6 does not name /codeo:close"
@@ -200,7 +200,7 @@ step6=$(grep '^6\. ' <<<"$start" || true)
 [[ "$step6" == *'`host` is `web`'* ]] || fail start-here "step 6 does not say the background watch is not offered when the lock's host is web"
 
 # walkthrough: six ### steps, in order.
-steps=$(section "$readme" "Your first workflow" | sed -n 's/^### \(.*\)$/\1/p')
+steps=$(prose docs/first-workflow.md | sed -n 's/^## \([1-6]\. .*\)$/\1/p')
 n=$(grep -c . <<<"$steps" || true)
 if [[ "$n" -ne 6 ]]; then
     fail walkthrough "Your first workflow has $n ### headings, want 6"
@@ -511,9 +511,9 @@ grep -qF 'is left in place' "$repo/docs/handoff.md" || fail handoff-release-bran
 grep -qF 'The assignees are re-read before the claim push and the engineer is added to them after it.' "$repo/docs/skills.md" || fail skills-order "docs/skills.md init does not state the assignee order"
 grep -qF '`codeo-claim/<N>` branch, which it deletes without asking' "$repo/docs/skills.md" || fail skills-claim-exception "docs/skills.md close does not cover the claim branch in its exception"
 grep -qF 'leftover `codeo-claim/<N>` and `codeo-live/<N>/<login>/<machine>` branches' "$repo/docs/skills.md" || fail skills-cleanup-claim "docs/skills.md cleanup does not name the claim branch in the leftover command"
-grep -qF 'The assignees are re-read before the claim push and you are added to them after it.' "$repo/README.md" || fail readme-order "README.md does not state the assignee order"
+grep -qF 'The assignees are re-read before the claim push and you are added to them after it.' "$repo/docs/first-workflow.md" || fail readme-order "docs/first-workflow.md does not state the assignee order"
 
-grep -qF 'releases the issue'"'"'s `codeo-claim/<N>` branch with `claim.sh --release` on a merge and an abandon, never on a stash' "$repo/README.md" || fail readme-close-claim "README.md close walk-through does not name the claim branch release"
+grep -qF 'releases the issue'"'"'s `codeo-claim/<N>` branch with `claim.sh --release` on a merge and an abandon, never on a stash' "$repo/docs/first-workflow.md" || fail readme-close-claim "docs/first-workflow.md close walk-through does not name the claim branch release"
 
 if [[ $failed -ne 0 ]]; then
     exit 1

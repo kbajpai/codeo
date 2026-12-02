@@ -80,7 +80,7 @@ Then commit `.codeo/` and `docs/plans/`; the config is shared by everyone who wo
 
 The home role runs `/codeo:issue`, `/codeo:init`, `/codeo:triage` and `/codeo:cleanup` in a clone named `<codename>-home`. A project with its own role guard refuses a skill outside its checkout, and the plugin's edit guard refuses project edits in a home checkout (see [The edit guard](home-checkout.md#the-edit-guard)). The project needs a GitHub repository whose `origin` remote points at it; a project board is optional.
 
-On the host, `codeo go <N>` and `codeo done <N>` run from the home clone: `CODEO_HOME_CLONE`, else the current directory when its role is `home`; anywhere else they stop with `is not a codeo home checkout`. `codeo go` runs `/codeo:init #<N> --approved` headless through `claude -p`, so the issue starts without the review stop (see [Your first workflow](../README.md#your-first-workflow)); `codeo done` proves the issue finished before it removes the container.
+On the host, `codeo go <N>` and `codeo done <N>` run from the home clone: `CODEO_HOME_CLONE`, else the current directory when its role is `home`; anywhere else they stop with `is not a codeo home checkout`. `codeo go` runs `/codeo:init #<N> --approved` headless through `claude -p`, so the issue starts without the review stop (see [Your first workflow](first-workflow.md)); `codeo done` proves the issue finished before it removes the container.
 
 See [docs/home-checkout.md](home-checkout.md) for the home checkout, the guard and the tracking comment, and [.devcontainer/README.md](../.devcontainer/README.md) for the dev container.
 
