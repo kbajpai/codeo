@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after `qc.md` round 1 sent the change back (F1: a copy stamped newer than its template passes this repository's own check; F2: a GNU-only `sed` pattern; F7: `.devcontainer/README.md` outside the footprint). Round 1's plan is built and stays as written. Q4 and Q5 are open; the round-2 plan is drafted once they are answered.
+Round 2, after `qc.md` round 1 sent the change back. Q4 and Q5 are answered (both the recommended options). The round-2 plan is drafted in `.codeo/259/plan-draft.md` and awaits the engineer's approval.
 
 ## Questions
 
@@ -61,6 +61,7 @@ A. All or nothing: any newer file without `--allow-downgrade` refuses the whole 
 - **C. No change to `containers.sh`; the CI step and the test fail on any output line that is not `containers: ok`.** Smallest code change, but the rule lives in two shell snippets instead of the script, and `--check` itself keeps exiting 0 on drift in this repository.
 
 **Answer:**
+A. `--check` fails on `newer` when the project it checks is the plugin's own checkout. (Engineer, 2026-12-02: "Go with your picks", the recommended option; recorded by the skill.)
 
 ### Q5 — Which of round 1's non-blocking findings go into this round's plan?
 
@@ -73,6 +74,7 @@ A. All or nothing: any newer file without `--allow-downgrade` refuses the whole 
 - **C. Only F3**, which `qc.md` asked this round to carry; F4-F6 go to `/codeo:triage`.
 
 **Answer:**
+A. Fold in F3, F4 and F5; F6 stays a loose end. (Engineer, 2026-12-02: "Go with your picks", the recommended option; recorded by the skill.)
 
 ## Notes
 
