@@ -10,6 +10,9 @@
 #   release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]
 #       From a clean clone of origin at its tip, which must be the release commit (or --commit, an ancestor of
 #       origin/<base>; publish refuses naming --commit when other commits have merged after the release commit):
+#       The release pull request reaches origin/<base> as one commit (a squash merge or a merge commit): publish takes
+#       the first commit of the release version as the release commit, so a rebase merge that lands several commits
+#       needs --commit <the last of them>.
 #       checks agreement, SHA256SUMS and the suite; then tags, pushes, creates the GitHub Release and verifies
 #       the published files. --dry-run runs every check and prints what it would run. Never moves the tag.
 #   release.sh -h | --help
@@ -214,16 +217,15 @@ publish_notes() {
 # plugin_version_at <commit>   prints the plugin.json version at a commit, empty when it has none.
 plugin_version_at() { git show "$1:.claude-plugin/plugin.json" 2>/dev/null | jq -r '.version // ""' 2>/dev/null || true; }
 
-# release_commit <tag-version> <tip>   prints the oldest commit on the first-parent history of <tip> whose
-# plugin.json version is <tag-version>, walking back while the version stays equal; prints <tip> when its own
-# version differs.
+# release_commit <tag-version> <tip>   prints the oldest commit of the newest run of first-parent commits, walking
+# back from <tip>, whose plugin.json version is <tag-version>; prints <tip> when no commit has that version.
 release_commit() {
-    local ver=$1 cur=$2 prev
-    [[ $(plugin_version_at "$cur") == "$ver" ]] || { echo "$cur"; return; }
-    while prev=$(git rev-parse --verify -q "$cur^1^{commit}") && [[ $(plugin_version_at "$prev") == "$ver" ]]; do
-        cur=$prev
-    done
-    echo "$cur"
+    local ver=$1 c found=
+    while IFS= read -r c; do
+        if [[ $(plugin_version_at "$c") == "$ver" ]]; then found=$c
+        elif [[ -n $found ]]; then break; fi
+    done < <(git rev-list --first-parent --max-count=500 "$2")
+    echo "${found:-$2}"
 }
 
 # publish <tag> <commit-or-empty> <dry-run 0|1>

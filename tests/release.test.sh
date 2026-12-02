@@ -581,6 +581,20 @@ rr publish v99.0.0 --commit "$rel_sha"
 assert_eq "rc with --commit" 0 "$rc"
 assert_contains "tag at the release commit" "$rel_sha	refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
 
+case_desc=publish_refuses_a_tip_with_a_later_version
+new_published_repo
+sed -i 's/"version": "99.0.0"/"version": "99.0.1"/' "$repo/.claude-plugin/plugin.json"
+push_main "bump the version"
+rr publish v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "names --commit" "--commit" "$err"
+assert_contains "names the release sha" "${rel_sha:0:7}" "$err"
+assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
+assert_not_contains "no gh create" "release create" "$(gh_calls)"
+rr publish v99.0.0 --commit "$rel_sha"
+assert_eq "rc with --commit" 0 "$rc"
+assert_contains "tag at the release commit" "$rel_sha	refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
+
 case_desc=publish_refuses_a_commit_not_on_the_base
 new_published_repo
 (cd "$repo" && git commit -q --allow-empty -m "unmerged")
