@@ -224,8 +224,12 @@ for f in "$tpl_dir/codeo.1" .devcontainer/codeo.1; do
 done
 assert_eq "numstat" "1	1	.claude-plugin/plugin.json
 1	1	.codeo/config.json
-1	1	$tpl_dir/codeo
-1	1	$tpl_dir/codeo.1" "$(cd "$repo" && git diff --numstat -- .claude-plugin/plugin.json .codeo/config.json "$tpl_dir")"
+2	2	$tpl_dir/codeo
+2	2	$tpl_dir/codeo.1" "$(cd "$repo" && git diff --numstat -- .claude-plugin/plugin.json .codeo/config.json "$tpl_dir")"
+assert_contains "manifest changed" " templates/containers.manifest" "$(cd "$repo" && git diff --stat -- templates/containers.manifest)"
+check_rc=0
+(cd "$repo" && bash scripts/containers.sh --check >/dev/null 2>&1) || check_rc=$?
+assert_eq "containers --check" 0 "$check_rc"
 assert_contains "ends prepared" "release: prepared v99.0.0" "$out"
 
 case_desc=prepare_moves_th_line_that_is_not_first
@@ -245,7 +249,7 @@ assert_eq "rc" 0 "$rc"
 want=$(
     {
         printf '%s\n' " M .claude-plugin/plugin.json" " M .codeo/config.json" " M CHANGELOG.md" \
-            " M .devcontainer/codeo" " M .devcontainer/codeo.1" " M $tpl_dir/codeo" " M $tpl_dir/codeo.1"
+            " M .devcontainer/codeo" " M .devcontainer/codeo.1" " M $tpl_dir/codeo" " M $tpl_dir/codeo.1" " M templates/containers.manifest"
         printf '%s\n' "$frags"
     } | LC_ALL=C sort
 )

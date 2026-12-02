@@ -201,7 +201,7 @@ cmd_prepare() {
     echo "release: prepared $tag; review \`git diff\`, commit, open the pull request"
 }
 
-# publish_notes <changelog> <tag>   prints the lines between "## <tag>" and the next "## " heading, heading
+# publish_notes <tag> <changelog>   prints the lines between "## <tag>" and the next "## " heading, heading
 # excluded, without leading and trailing blank lines.
 publish_notes() {
     awk -v h="## $1" '
@@ -252,7 +252,7 @@ cmd_publish() {
         local rel
         rel=$(release_commit "${tag#v}" "$tip")
         [[ $rel == "$tip" ]] ||
-            die "origin/$base_branch is at ${tip:0:7}, past the release commit ${rel:0:7}; pass --commit $rel to tag the release commit"
+            die "origin/$base_branch is at ${tip:0:7}, past the release commit ${rel:0:7} (the first commit at version ${tag#v}); pass --commit <sha> naming the release commit, the last commit of the release pull request when it landed as several ($rel when it landed as one)"
     fi
     check_tag_absent "$tag"
 
