@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is built and handed back to `/codeo:qc`. It fixes QC round 1's F1-F4. Nothing here is open.
+Round 3 is built and handed back to `/codeo:qc`. It merges `origin/main` (#265) and resolves the one conflict QC round 2 named (F8). Nothing here is open.
 
 ## Questions
 
@@ -69,8 +69,20 @@ The fixes were small edits made directly, with no subagent dispatch.
 
 **Checked before the hand-off:** `bash tests/run.sh` exits 0 (`all cases passed`) and the build step (`true`) exits 0. No shared environment is configured.
 
+### Round 3 — 2026-12-02
+(send-back from qc.md round 2)
+
+QC round 2 stopped at the sync with a conflict in `docs/release-checklist.md` after #265 merged (F8). It holds, and `sync-main.sh` reproduced it.
+
+- **Merge:** `origin/main` merged without a rebase (`1a2ddd0`). Also changed on `main`: `CONTRIBUTING.md`, `changelog.d/265.md`, `docs/plans/2026-12-01-release-script-265.md`, `docs/release-checklist.md`, `tests/install.test.sh`, `tests/release.test.sh`, `tools/release.sh` and `.codeo/done/265/`. Only `docs/release-checklist.md` conflicted; `CONTRIBUTING.md` and `tests/install.test.sh` merged cleanly and the suite passes on both.
+- **Resolution of `docs/release-checklist.md`:** step 6 is #265's, because its release script replaces the manual version list that round 2 edited for F1, so that list is gone and F1's edit goes with it. The one remaining README mention, in the paragraph on what `prepare` does not edit, now names `docs/installing.md`, `docs/setting-up.md`, `docs/troubleshooting.md` and `docs/updating.md`, the pages that carry the example versions.
+- **#265's script and test:** `tools/release.sh` and `tests/release.test.sh` do not mention `README.md`, so the plan's retargeting of them has nothing to do. This closes the deviation recorded in round 1.
+
+**Checked before the hand-off:** the `overlap.sh 261` exit is 0 with no output, the build step (`true`) exits 0, `bash tests/run.sh` exits 0 (`all cases passed`) and `wc -l < README.md` is 76.
+
 ## Log
 
 - 2026-12-02 — Q1 raised · cost: unavailable
 - 2026-12-02 — round 1: Q1 answered, plan committed, Tasks 0-9 built and reviewed · cost: codeo 1.0.14 · 102m · sonnet-5-5 937k in + 24.1M cached / 139k out
 - 2026-12-02 — round 2: QC round 1 F1-F4 fixed, build passes · cost: codeo 1.0.14 · 4m · sonnet-5-5 127k in + 771k cached / 3k out
+- 2026-12-02 — round 3: merged origin/main (#265), resolved docs/release-checklist.md, build passes · cost: codeo 1.0.14 · 5m · sonnet-5-5 166k in + 1.3M cached / 3k out
