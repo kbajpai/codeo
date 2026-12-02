@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is built and handed to `/codeo:qc`. Tasks 0-9 are done, the build passes, and nothing here is open. #265 had not merged, so its release script is not on this tree.
+Round 2 is built and handed back to `/codeo:qc`. It fixes QC round 1's F1-F4. Nothing here is open.
 
 ## Questions
 
@@ -54,7 +54,23 @@ Round 1 — plan `docs/plans/2026-12-01-readme-landing-page-261.md`, built on `d
 
 **Checked before the hand-off:** `bash tests/run.sh` exits 0, `wc -l < README.md` is 76, `bash scripts/containers.sh --check` exits 0, and the whole-branch review found nothing Critical or Important.
 
+### Round 2 — 2026-12-02
+(send-back from qc.md round 1)
+
+Each finding was checked against the files first; F1, F2 and F3 hold, and F4 holds too.
+
+- **F1** — `docs/release-checklist.md` step 6 now names where each latest-version example lives: `docs/installing.md` (the installer transcripts and the settings `ref`), `docs/troubleshooting.md` (the `marketplace add` example and the `plugin-pin` lines) and `docs/setting-up.md` (the wizard transcript's plugin pin and `plugin-pin` lines).
+- **F2** — `tests/readme.test.sh` `pages` list (both copies, lines 96 and 99) now also covers `docs/installing.md`, `docs/uninstalling.md`, `docs/first-workflow.md` and `docs/troubleshooting.md`, so the `commands` and `paths` checks cover every page the README's old sections moved to.
+- **F3** — `docs/setting-up.md` summary says 22-line, matching its block.
+- **F4** — `docs/installing.md` summary for the settings block reads "The content of .claude/settings.json".
+- **F5-F7** — non-blocking, left alone; they go to `/codeo:triage` through qc.md.
+
+The fixes were small edits made directly, with no subagent dispatch.
+
+**Checked before the hand-off:** `bash tests/run.sh` exits 0 (`all cases passed`) and the build step (`true`) exits 0. No shared environment is configured.
+
 ## Log
 
 - 2026-12-02 — Q1 raised · cost: unavailable
 - 2026-12-02 — round 1: Q1 answered, plan committed, Tasks 0-9 built and reviewed · cost: codeo 1.0.14 · 102m · sonnet-5-5 937k in + 24.1M cached / 139k out
+- 2026-12-02 — round 2: QC round 1 F1-F4 fixed, build passes · cost: codeo 1.0.14 · 4m · sonnet-5-5 127k in + 771k cached / 3k out

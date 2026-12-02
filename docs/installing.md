@@ -122,7 +122,7 @@ install: restart any Claude Code sessions already open to load the plugins
 Commit the file it wrote. This is its content (`jq -S . .claude/settings.json`), and you can write it by hand instead:
 
 <details>
-<summary>What it prints</summary>
+<summary>The content of .claude/settings.json</summary>
 
 ```json
 {
