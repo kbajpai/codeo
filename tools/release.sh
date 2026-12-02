@@ -1,0 +1,372 @@
+#!/usr/bin/env bash
+# Cuts a release of this repository: prepares the release commit, then publishes the tag.
+# This repository only, not part of the shipped plugin scripts. Run it from any directory; it works at
+# the repository root. The owner, repository and base branch come from .codeo/config.json.
+#
+#   release.sh prepare vX.Y.Z [--date YYYY-MM-DD]
+#       On branch release/vX.Y.Z, refuses unless the tree is clean, the tag is absent locally and on
+#       origin, plugin.json, plugin.ref and the template CODEO_VERSION/.TH lines agree, and vX.Y.Z is
+#       higher than the current version. Writes nothing when it refuses.
+#   release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]
+#       From a clean clone of origin at its tip, which must be the release commit (or --commit, an ancestor of
+#       origin/<base>; publish refuses naming --commit when other commits have merged after the release commit):
+#       checks agreement, SHA256SUMS and the suite; then tags, pushes, creates the GitHub Release and verifies
+#       the published files. --dry-run runs every check and prints what it would run. Never moves the tag.
+#       The release pull request reaches origin/<base> as one commit (a squash merge or a merge commit): publish takes
+#       the first commit of the release version as the release commit, so a rebase merge that lands several commits
+#       needs --commit <the last of them>.
+#   release.sh -h | --help
+#       Prints this text.
+#
+# Exit codes: 0 done, 1 a refusal (nothing changed), 2 a usage error. Results go to stdout, refusals
+# and errors to stderr, one "release:" line each.
+#
+# Environment (for the tests):
+#   CODEO_RELEASE_TEST_CMD   the suite command publish runs in the clean clone (default: bash tests/run.sh)
+#   CODEO_RELEASE_RAW_BASE   where publish fetches the tag's files from (default:
+#                            https://raw.githubusercontent.com/<owner>/<repo>)
+set -euo pipefail
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$script_dir/.." && pwd)
+# shellcheck source=../lib/version.sh
+source "$root/lib/version.sh"
+
+usage_text() {
+    cat <<'USAGE'
+usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD]
+       release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]
+       release.sh -h | --help
+
+  prepare   on branch release/vX.Y.Z, check the refusals and prepare the release commit
+  publish   tag and publish the merged release (--dry-run proves it without pushing)
+
+Environment:
+  CODEO_RELEASE_TEST_CMD   suite command publish runs in the clean clone (default: bash tests/run.sh)
+  CODEO_RELEASE_RAW_BASE   where publish fetches the tag's files from
+                           (default: https://raw.githubusercontent.com/<owner>/<repo>)
+
+Exit codes: 0 done, 1 a refusal (nothing changed), 2 a usage error.
+USAGE
+}
+
+usage() { usage_text; }
+
+die() { echo "release: $*" >&2; exit 1; }
+
+usage_error() {
+    echo "release: $*" >&2
+    echo "usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD] | release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]" >&2
+    exit 2
+}
+
+version_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
+date_re='^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+
+config=.codeo/config.json
+tpl_script=templates/containers/.devcontainer/codeo
+tpl_man=templates/containers/.devcontainer/codeo.1
+rendered_script=.devcontainer/codeo
+rendered_man=.devcontainer/codeo.1
+
+# Sets owner, repo_name and base_branch from .codeo/config.json in the current directory.
+read_config() {
+    [[ -f $config ]] || die "no $config here"
+    jq -e . "$config" >/dev/null 2>&1 || die "cannot read $config"
+    owner=$(jq -er '.repo.owner' "$config") || die "$config has no repo.owner"
+    repo_name=$(jq -er '.repo.name' "$config") || die "$config has no repo.name"
+    base_branch=$(jq -er '.baseBranch' "$config") || die "$config has no baseBranch"
+}
+
+# read_versions [dir]   sets plugin_ver, pin_ver (plugin.ref without its v), script_ver and
+# rendered_script_ver (CODEO_VERSION of the template and rendered codeo), man_ver and rendered_man_ver
+# (the .TH versions of the template and rendered codeo.1). All are without a v; an unreadable one is empty.
+read_versions() {
+    local dir=${1:-.} f
+    for f in "$tpl_script" "$rendered_script" "$tpl_man" "$rendered_man"; do
+        [[ -r $dir/$f ]] || die "cannot read $dir/$f"
+    done
+    plugin_ver=$(jq -r '.version // ""' "$dir/.claude-plugin/plugin.json") ||
+        die "cannot read $dir/.claude-plugin/plugin.json"
+    pin_ver=$(jq -r '.plugin.ref // ""' "$dir/$config") || die "cannot read $dir/$config"
+    pin_ver=${pin_ver#v}
+    script_ver=$(sed -n 's/^CODEO_VERSION=//p' "$dir/$tpl_script" | head -n 1)
+    rendered_script_ver=$(sed -n 's/^CODEO_VERSION=//p' "$dir/$rendered_script" | head -n 1)
+    man_ver=$(sed -n 's/^\.TH [^"]*"[^"]*" "codeo \([^"]*\)".*/\1/p' "$dir/$tpl_man" | head -n 1)
+    rendered_man_ver=$(sed -n 's/^\.TH [^"]*"[^"]*" "codeo \([^"]*\)".*/\1/p' "$dir/$rendered_man" | head -n 1)
+}
+
+# check_agreement [dir]   refuses (exit 1) unless plugin.json, plugin.ref and the CODEO_VERSION and .TH
+# versions all name the same version.
+check_agreement() {
+    local dir=${1:-.}
+    read_versions "$dir"
+    if [[ $plugin_ver != "$pin_ver" ]]; then
+        die "plugin.json version $plugin_ver and $config plugin.ref $pin_ver disagree"
+    fi
+    local pair file ver
+    for pair in "$tpl_script:$script_ver" "$rendered_script:$rendered_script_ver" \
+        "$tpl_man:$man_ver" "$rendered_man:$rendered_man_ver"; do
+        file=${pair%%:*} ver=${pair#*:}
+        if [[ $ver != "$plugin_ver" ]]; then
+            die "$file names version [$ver] but plugin.json says $plugin_ver"
+        fi
+    done
+}
+
+# move_versions <version-without-v> <date>   rewrites the plugin version, plugin.ref and, in the two templates,
+# the CODEO_VERSION line and the .TH line (date and version), each by an anchored sed on that one line, then
+# reads them back. The rendered copies follow from containers.sh --force.
+move_versions() {
+    local ver=$1 date=$2 f
+    sed -i -E "s/^([[:space:]]*\"version\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"/\1\"$ver\"/" .claude-plugin/plugin.json
+    sed -i -E "s/^([[:space:]]*\"ref\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"/\1\"v$ver\"/" "$config"
+    sed -i -E "s/^CODEO_VERSION=.*/CODEO_VERSION=$ver/" "$tpl_script"
+    sed -i -E "s/^(\.TH CODEO [^ ]+ )\"[^\"]*\" \"codeo [^\"]*\"/\1\"$date\" \"codeo $ver\"/" "$tpl_man"
+    read_versions .
+    [[ $plugin_ver == "$ver" && $pin_ver == "$ver" && $script_ver == "$ver" && $man_ver == "$ver" ]] ||
+        die "the version edits did not stick (plugin $plugin_ver, ref $pin_ver, $tpl_script $script_ver, $tpl_man $man_ver)"
+}
+
+# The files SHA256SUMS covers: the six that codeo update downloads (a test keeps this equal to its list)
+# plus install.sh.
+COVERED=(.devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh
+    .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh)
+
+# write_sums   writes SHA256SUMS in the current directory from COVERED, LC_ALL=C sorted, in sha256sum's format.
+write_sums() {
+    printf '%s\n' "${COVERED[@]}" | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+}
+
+# check_sums <dir>   refuses (exit 1) unless <dir>/SHA256SUMS lists exactly the COVERED paths and every
+# listed hash matches the file in <dir>.
+check_sums() {
+    local dir=$1 listed want
+    [[ -f $dir/SHA256SUMS ]] || die "no SHA256SUMS in $dir"
+    listed=$(sed 's/^[0-9a-f]*  //' "$dir/SHA256SUMS" | LC_ALL=C sort)
+    want=$(printf '%s\n' "${COVERED[@]}" | LC_ALL=C sort)
+    [[ $listed == "$want" ]] || die "SHA256SUMS does not list exactly the covered files"
+    (cd "$dir" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1) || die "SHA256SUMS does not match the files in $dir"
+}
+
+# check_tag_absent <tag>   refuses (exit 1) when the tag exists locally or on origin, or origin cannot be reached.
+check_tag_absent() {
+    local tag=$1 ls_rc=0
+    if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+        die "tag $tag already exists locally"
+    fi
+    git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 || ls_rc=$?
+    case $ls_rc in
+    0) die "tag $tag already exists on origin" ;;
+    2) ;;
+    *) die "cannot reach origin to check for tag $tag" ;;
+    esac
+}
+
+# restore_tree   puts the tree back at its starting commit: the clean-tree preflight guarantees no untracked file
+# existed before the first write, so removing every untracked file is exact.
+restore_tree() {
+    rm -f SHA256SUMS
+    git reset -q --hard HEAD || true
+    git clean -fdq || true
+}
+
+# prepare <tag> <date>
+cmd_prepare() {
+    local tag=$1 date=$2 current
+    cd "$root"
+    read_config
+    [[ -z $(git status --porcelain) ]] || die "the working tree is not clean"
+    [[ $(git rev-parse --abbrev-ref HEAD) == "release/$tag" ]] || die "not on branch release/$tag"
+    check_tag_absent "$tag"
+    check_agreement .
+    current=$plugin_ver
+    [[ $(codeo_version_cmp "${tag#v}" "$current") == 1 ]] || die "$tag is not higher than the current version $current"
+
+    # From the first write on, any failure puts the tree back.
+    trap 'rc=$?; if ((rc != 0)); then restore_tree; fi' EXIT
+    move_versions "${tag#v}" "$date"
+    bash tools/changelog.sh assemble "$tag" "$date"
+    if grep -q -- '--stamp' scripts/containers.sh; then
+        bash scripts/containers.sh --stamp
+    fi
+    bash scripts/containers.sh --force
+    local check_out
+    check_out=$(bash scripts/containers.sh --check 2>&1) ||
+        die "the containers check is not green after the bump: $check_out"
+    write_sums
+    trap - EXIT
+    echo "release: containers.sh --check is green"
+    echo "release: wrote SHA256SUMS"
+    echo "release: prepared $tag; review \`git diff\`, commit, open the pull request"
+}
+
+# publish_notes <tag> <changelog>   prints the lines between "## <tag>" and the next "## " heading, heading
+# excluded, without leading and trailing blank lines.
+publish_notes() {
+    awk -v h="## $1" '
+        /^## / { if (on) exit; if (index($0, h) == 1 && (length($0) == length(h) || substr($0, length(h) + 1, 1) == " ")) { on = 1 }; next }
+        on { lines[++n] = $0 }
+        END {
+            s = 1; while (s <= n && lines[s] == "") s++
+            e = n; while (e >= s && lines[e] == "") e--
+            for (i = s; i <= e; i++) print lines[i]
+        }' "$2"
+}
+
+# plugin_version_at <commit>   prints the plugin.json version at a commit, empty when it has none.
+plugin_version_at() { git show "$1:.claude-plugin/plugin.json" 2>/dev/null | jq -r '.version // ""' 2>/dev/null || true; }
+
+# release_commit <tag-version> <tip>   prints the oldest commit of the newest run of first-parent commits, walking
+# back from <tip>, whose plugin.json version is <tag-version>; prints <tip> when no commit has that version.
+release_commit() {
+    local ver=$1 c found=
+    while IFS= read -r c; do
+        if [[ $(plugin_version_at "$c") == "$ver" ]]; then found=$c
+        elif [[ -n $found ]]; then break; fi
+    done < <(git rev-list --first-parent --max-count=500 "$2")
+    echo "${found:-$2}"
+}
+
+# publish <tag> <commit-or-empty> <dry-run 0|1>
+cmd_publish() {
+    local tag=$1 commit=$2 dry_run=$3 sha clone notes dl
+    tmp='' keep=0 # global: the EXIT trap reads them
+    cd "$root"
+    local missing= t
+    for t in gh curl jq sha256sum; do
+        command -v "$t" >/dev/null 2>&1 || missing+=" $t"
+    done
+    [[ -z $missing ]] || die "publish needs these tools, missing:$missing"
+    gh auth status >/dev/null 2>&1 || die "gh is not logged in (gh auth status fails)"
+    read_config
+    git fetch -q origin "$base_branch" --tags || die "cannot fetch $base_branch from origin"
+    local tip
+    tip=$(git rev-parse --verify -q "refs/remotes/origin/$base_branch^{commit}") ||
+        die "origin/$base_branch is not known after the fetch"
+    if [[ -n $commit ]]; then
+        sha=$(git rev-parse --verify -q "$commit^{commit}") || die "--commit $commit is not a commit"
+        git merge-base --is-ancestor "$sha" "$tip" || die "--commit $commit is not an ancestor of origin/$base_branch"
+    else
+        sha=$tip
+        local rel
+        rel=$(release_commit "${tag#v}" "$tip")
+        [[ $rel == "$tip" ]] ||
+            die "origin/$base_branch is at ${tip:0:7}, past the release commit ${rel:0:7} (the first commit at version ${tag#v}); pass --commit <sha> naming the release commit, the last commit of the release pull request when it landed as several ($rel when it landed as one)"
+    fi
+    check_tag_absent "$tag"
+
+    tmp=$(mktemp -d)
+    trap 'if ((keep == 0)); then rm -rf "$tmp"; fi' EXIT
+    clone=$tmp/clone
+    git clone -q "$(git remote get-url origin)" "$clone" || die "cannot clone origin"
+    git -C "$clone" checkout -q --detach "$sha" || die "cannot check out $sha in the clone"
+
+    check_agreement "$clone"
+    [[ $plugin_ver == "${tag#v}" ]] || die "$sha has version $plugin_ver, not ${tag#v}"
+    check_sums "$clone"
+    local suite_log=$tmp/suite.log
+    [[ -z ${CODEO_RELEASE_TEST_CMD:-} ]] ||
+        echo "release: warning: CODEO_RELEASE_TEST_CMD is set ($CODEO_RELEASE_TEST_CMD); it replaces bash tests/run.sh as the suite command" >&2
+    (cd "$clone" && bash -c "${CODEO_RELEASE_TEST_CMD:-bash tests/run.sh}") >"$suite_log" 2>&1 ||
+        die "the test suite failed in the clean clone of $sha: $(tail -n 5 "$suite_log" | tr '\n' ' ')"
+    notes=$tmp/notes.md
+    publish_notes "$tag" "$clone/CHANGELOG.md" > "$notes"
+    [[ $(head -n 1 "$notes") == "Config schema:"* ]] ||
+        die "CHANGELOG.md has no $tag section opening with \"Config schema:\""
+
+    [[ -z ${CODEO_RELEASE_RAW_BASE:-} ]] ||
+        echo "release: warning: CODEO_RELEASE_RAW_BASE is set ($CODEO_RELEASE_RAW_BASE); it replaces https://raw.githubusercontent.com/$owner/$repo_name as the place the published files are fetched from" >&2
+    local base=${CODEO_RELEASE_RAW_BASE:-https://raw.githubusercontent.com/$owner/$repo_name}
+    local create_cmd="gh release create $tag --verify-tag --title $tag --notes-file $notes SHA256SUMS"
+    if ((dry_run)); then
+        echo "release: dry run, every check passed for $tag at $sha; nothing created. It would run:"
+        echo "release:   git tag $tag $sha"
+        echo "release:   git push origin $tag"
+        echo "release:   git ls-remote --tags origin $tag"
+        echo "release:   (in a clone at $sha) $create_cmd"
+        echo "release:   gh release download $tag --pattern SHA256SUMS, then fetch each covered file from $base/$tag/<path>"
+        return 0
+    fi
+
+    git tag "$tag" "$sha"
+    git push -q origin "$tag" || { git tag -d "$tag" >/dev/null; die "cannot push $tag to origin; nothing was published"; }
+    git ls-remote --tags origin "$tag" | grep -q "refs/tags/$tag\$" ||
+        die "origin does not list $tag after the push; the tag was not moved or deleted"
+    echo "release: pushed $tag at $sha"
+
+    # From here the tag is public and stays: a failure prints the command that repairs it.
+    keep=1
+    local repair="cd $clone && $create_cmd"
+    (cd "$clone" && gh release create "$tag" --verify-tag --title "$tag" --notes-file "$notes" SHA256SUMS) ||
+        die "gh release create failed; the tag $tag stays on origin and the clone is kept at $clone. Repair with: $repair"
+    echo "release: created the GitHub release $tag"
+
+    dl=$tmp/download
+    mkdir -p "$dl"
+    local after="the tag $tag and its release stay; the clone is kept at $clone"
+    (cd "$clone" && gh release download "$tag" --pattern SHA256SUMS --dir "$dl") ||
+        die "cannot download SHA256SUMS from the release; $after. Check: gh release view $tag"
+    cmp -s "$dl/SHA256SUMS" "$clone/SHA256SUMS" ||
+        die "the release's SHA256SUMS differs from the committed one; $after. Repair with: cd $clone && gh release upload $tag SHA256SUMS --clobber"
+    local hash path got body=$tmp/fetched
+    while read -r hash path; do
+        curl -fsSL "$base/$tag/$path" -o "$body" || die "cannot fetch $base/$tag/$path; $after"
+        got=$(sha256sum < "$body" | cut -d' ' -f1)
+        [[ $got == "$hash" ]] ||
+            die "$path as published at $base/$tag/$path does not match SHA256SUMS; $after"
+    done < <(sed 's/^\([0-9a-f]*\)  \(.*\)$/\1 \2/' "$clone/SHA256SUMS")
+    keep=0
+    echo "release: published $tag; SHA256SUMS and every covered file match the published copies"
+}
+
+main() {
+    local cmd=${1:-}
+    case $cmd in
+    -h | --help)
+        usage_text
+        exit 0
+        ;;
+    prepare | publish) shift ;;
+    '') usage_error "missing subcommand" ;;
+    *) usage_error "unknown subcommand: $cmd" ;;
+    esac
+
+    local tag=${1:-}
+    [[ -n $tag ]] || usage_error "$cmd needs a version"
+    shift
+    [[ $tag =~ $version_re ]] || usage_error "version must look like vX.Y.Z, got: $tag"
+
+    local date commit= dry_run=0
+    date=$(date -u +%F)
+    while (($# > 0)); do
+        case $1 in
+        --date)
+            [[ $cmd == prepare ]] || usage_error "--date is for prepare"
+            (($# >= 2)) || usage_error "--date needs a value"
+            [[ $2 =~ $date_re ]] || usage_error "--date must be YYYY-MM-DD, got: $2"
+            date=$2
+            shift 2
+            ;;
+        --commit)
+            [[ $cmd == publish ]] || usage_error "--commit is for publish"
+            (($# >= 2)) || usage_error "--commit needs a value"
+            commit=$2
+            shift 2
+            ;;
+        --dry-run)
+            [[ $cmd == publish ]] || usage_error "--dry-run is for publish"
+            dry_run=1
+            shift
+            ;;
+        *) usage_error "unexpected argument: $1" ;;
+        esac
+    done
+
+    case $cmd in
+    prepare) cmd_prepare "$tag" "$date" ;;
+    publish) cmd_publish "$tag" "$commit" "$dry_run" ;;
+    esac
+}
+
+main "$@"
