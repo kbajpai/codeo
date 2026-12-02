@@ -214,7 +214,7 @@ else
 fi
 
 # troubleshooting: new and existing entries by bold lead words.
-trouble=$(section "$readme" Troubleshooting)
+trouble=$(section docs/troubleshooting.md Troubleshooting 1)
 for lead in "A role-guard refusal" "A lock that is stuck or not yours" "A step that was interrupted" \
     "A card that is not Ready" config. schema. codename. gh-auth. gh-scopes. \
     board. priority-labels. ruleset. suites. deps. overlays. superpowers. containers.; do
@@ -235,7 +235,7 @@ sentences() { tr '\n' ' ' <<<"$1" | awk '{ gsub(/\. /, ".\n"); print }'; }
 sentence_with() { sentences "$1" | grep -F -- "$2" || true; }
 
 # lock-entry: the stuck-lock entry names both groups.
-lock=$(entry "$trouble" "A lock that is stuck or not yours")
+lock=$(entry "$trouble" "A lock that is stuck or not yours" 2)
 if [[ -z "$lock" ]]; then
     fail lock-entry "Troubleshooting has no entry **A lock that is stuck or not yours"
 else
@@ -319,13 +319,13 @@ else
 fi
 
 # troubleshooting-groups: three ### groups, the doctor group's leads, the pin group's first entries.
-t_heads=$(sed -n 's/^### \(.*\)$/\1/p' <<<"$trouble")
+t_heads=$(sed -n 's/^## \(.*\)$/\1/p' <<<"$trouble")
 [[ "$t_heads" == "During a workflow
 Checks from /codeo:doctor
 Installing and the pin" ]] ||
-    fail troubleshooting-groups "Troubleshooting ### headings are: $(tr '\n' ',' <<<"$t_heads"); want During a workflow, Checks from /codeo:doctor, Installing and the pin"
-if ! grep -qxF '### Checks from /codeo:doctor' <<<"$trouble"; then
-    fail troubleshooting-groups "Troubleshooting has no ### Checks from /codeo:doctor"
+    fail troubleshooting-groups "Troubleshooting ## headings are: $(tr '\n' ',' <<<"$t_heads"); want During a workflow, Checks from /codeo:doctor, Installing and the pin"
+if ! grep -qxF '## Checks from /codeo:doctor' <<<"$trouble"; then
+    fail troubleshooting-groups "Troubleshooting has no ## Checks from /codeo:doctor"
 else
     doctor_checks="config schema plugin-pin codename config-keys gh-auth gh-scopes board priority-labels ruleset suites deps overlays superpowers containers"
     while IFS= read -r line; do
@@ -333,23 +333,23 @@ else
         lead=${lead%.}
         grep -qxF -- "$lead" < <(printf '%s\n' $doctor_checks) ||
             fail troubleshooting-groups "an entry under Checks from /codeo:doctor starts \"${line:0:60}\", not one of the fifteen checks"
-    done < <(subsection "$trouble" "Checks from /codeo:doctor" | grep '^\*\*' || true)
-    doctor_leads=$(subsection "$trouble" "Checks from /codeo:doctor" | grep '^\*\*' | sed -n 's/^\*\*\([^*]*\)\*\*.*$/\1/p' | sed 's/\.$//' || true)
+    done < <(subsection "$trouble" "Checks from /codeo:doctor" 2 | grep '^\*\*' || true)
+    doctor_leads=$(subsection "$trouble" "Checks from /codeo:doctor" 2 | grep '^\*\*' | sed -n 's/^\*\*\([^*]*\)\*\*.*$/\1/p' | sed 's/\.$//' || true)
     for check in $doctor_checks; do
         grep -qxF -- "$check" <<<"$doctor_leads" ||
             fail troubleshooting-groups "the doctor group has no entry $check."
     done
 fi
-if ! grep -qxF '### Installing and the pin' <<<"$trouble"; then
-    fail troubleshooting-groups "Troubleshooting has no ### Installing and the pin"
+if ! grep -qxF '## Installing and the pin' <<<"$trouble"; then
+    fail troubleshooting-groups "Troubleshooting has no ## Installing and the pin"
 else
-    pin_leads=$(subsection "$trouble" "Installing and the pin" | grep '^\*\*' || true)
+    pin_leads=$(subsection "$trouble" "Installing and the pin" 2 | grep '^\*\*' || true)
     [[ "$(sed -n 1p <<<"$pin_leads")" == "**\`its source doesn't match its extraKnownMarketplaces entry\`.**"* ]] ||
         fail troubleshooting-groups "Installing and the pin does not open with **\`its source doesn't match its extraKnownMarketplaces entry\`.**"
     [[ "$(sed -n 2p <<<"$pin_leads")" == '**A hand-edited `ref` does not take effect.**'* ]] ||
         fail troubleshooting-groups "Installing and the pin's second entry is not **A hand-edited \`ref\` does not take effect.**"
 fi
-grep -qi 'three groups' <(sed '/^### /,$d' <<<"$trouble") ||
+grep -qi 'three groups' <(sed '/^## /,$d' <<<"$trouble") ||
     fail troubleshooting-groups "the Troubleshooting intro does not say three groups"
 
 # adopting-guard: the home-checkout section and the two links to it.
@@ -360,8 +360,8 @@ adopt=$(section docs/home-checkout.md "Adopting the guard in your project")
 for w in role-guard .codeo/overlays/ /codeo:doctor; do
     grep -qF -- "$w" <<<"$adopt" || fail adopting-guard "the Adopting the guard section does not mention $w"
 done
-grep -qF "](docs/$anchor" <(entry "$trouble" "A role-guard refusal") ||
-    fail adopting-guard "README.md's role-guard entry does not link ](docs/$anchor"
+grep -qF "]($anchor" <(entry "$trouble" "A role-guard refusal" 2) ||
+    fail adopting-guard "docs/troubleshooting.md role-guard entry does not link ]($anchor"
 grep -qF "]($anchor" <(prose docs/extension-points.md 2>/dev/null) ||
     fail adopting-guard "docs/extension-points.md does not link ]($anchor"
 
@@ -464,7 +464,7 @@ if [[ -z "$skips" ]]; then
     fail doctor-skips "no check name read from scripts/doctor.sh (the pattern stopped matching)"
 else
     setup_s=$(sentence_with "$(section "$readme" "Setting a project up")" 'config is unusable')
-    config_s=$(sentence_with "$(entry "$trouble" "config.")" 'config is unusable')
+    config_s=$(sentence_with "$(entry "$trouble" "config." 2)" 'config is unusable')
     for name in $skips; do
         [[ "$setup_s" == *"\`$name\`"* ]] || fail doctor-skips "Setting a project up: the config is unusable sentence does not name \`$name\`"
         [[ "$config_s" == *"\`$name\`"* ]] || fail doctor-skips "the config. entry: the config is unusable sentence does not name \`$name\`"

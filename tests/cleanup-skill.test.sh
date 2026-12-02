@@ -60,7 +60,7 @@ docs="$repo/docs/skills.md"
 section=$(awk '/^## cleanup$/{f=1; next} /^## /{f=0} f' "$docs")
 grep -qF 'every issue under `.codeo/done/`' <<<"$section" || check_fail "docs/skills.md cleanup section does not state the list's reach"
 grep -qF 'cleanup.sh record' <<<"$section" || check_fail "docs/skills.md cleanup section does not name cleanup.sh record"
-grep -qF 'records that so the next run' "$repo/README.md" || check_fail "README.md does not say cleanup records the removal so the next run omits it"
+grep -qF 'records that so the next run' "$repo/docs/troubleshooting.md" || check_fail "docs/troubleshooting.md does not say cleanup records the removal so the next run omits it"
 ! grep -qF 'in the home container, and only prints' "$docs" || check_fail "docs/skills.md still says cleanup runs in the home container"
 ! grep -qF 'runs in the home container only' "$docs" || check_fail "docs/skills.md still says cleanup runs in the home container only"
 
@@ -147,7 +147,7 @@ reads=$(grep -E '^- \*\*Reads\*\*' -A1 "$skill")
 cs=$(awk '/^## cleanup$/{f=1;next} /^## /{f=0} f' "$repo/docs/skills.md")
 [[ $cs != *"restores origin's records first"* ]] || check_fail "docs/skills.md cleanup still says record restores origin's records first"
 [[ $cs == *'adds it back'* ]] || check_fail "docs/skills.md cleanup does not say a clone adds it back"
-[[ $(<"$repo/README.md") == *'still listed'* ]] || check_fail "README.md does not say the issue is still listed"
+[[ $(<"$repo/docs/troubleshooting.md") == *'still listed'* ]] || check_fail "docs/troubleshooting.md does not say the issue is still listed"
 
 grep -qF 'run-file cleanup' "$skill" || check_fail "step 0 does not call run-file cleanup"
 grep -qF '<YYYY-MM-DD>.<login>.md' "$skill" || check_fail "the run file name does not carry the login"
