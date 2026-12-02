@@ -233,10 +233,10 @@ expect_no_pkg_calls() {
 
 t_latest_is_highest_release() {
     in_setup latest
-    printf 'a\trefs/tags/v1.0.9\nb\trefs/tags/v1.0.15\nc\trefs/tags/v1.0.8\nd\trefs/tags/v2.0.0-rc1\ne\trefs/tags/nightly\n' >"$STUB_DIR/tags"
+    printf 'a\trefs/tags/v1.0.9\nb\trefs/tags/v99.0.0\nc\trefs/tags/v1.0.8\nd\trefs/tags/v2.0.0-rc1\ne\trefs/tags/nightly\n' >"$STUB_DIR/tags"
     in_run
     [[ $in_rc -eq 0 ]] || fail "exit $in_rc (stderr: $in_err)"
-    [[ $in_out == 'install: release v1.0.15'* ]] || fail "stdout: $in_out"
+    [[ $in_out == 'install: release v99.0.0'* ]] || fail "stdout: $in_out"
     grep -q 'ls-remote --tags --refs https://github.com/kbajpai/codeo v\*' "$STUB_DIR/git-calls" \
         || fail "ls-remote call: $(cat "$STUB_DIR/git-calls")"
 }

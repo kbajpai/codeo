@@ -46,6 +46,14 @@ In the assembled `Safe to bump mid-workflow:` line a value beginning with the wh
 
 A plan's changelog documentation task writes `changelog.d/<issue>.md`, never `CHANGELOG.md`, and its footprint lists `changelog.d/**`.
 
+## Cutting a release
+
+A release is cut by the engineer, in two commands of `tools/release.sh`: `prepare vX.Y.Z` on a `release/vX.Y.Z` branch, which moves the versions, assembles the changelog and writes `SHA256SUMS`, and, once that pull request merges, `publish vX.Y.Z`, which tests a clean clone, tags, creates the GitHub Release and checks the published files.
+`bash tools/release.sh publish vX.Y.Z --dry-run` runs every check without tagging.
+`docs/release-checklist.md` has the steps in order, with what each command changes and refuses.
+`tests/release.test.sh` is the script's test; `bash tests/run.sh release` runs it.
+The example versions in `README.md`, `docs/updating.md` and `tests/install.test.sh` are not moved at release time.
+
 ## The skills inventory pin
 
 `tests/inventory.test.sh` pins `docs/skills-inventory.md` to the rules in the skills, one line per rule, each followed by a blank line. The pin covers only the `- [<id>]` rule bullets (each hashed with its wrapped lines joined), so a change to any other text of the page needs no `--update`; adding, removing, moving or rewording a rule bullet does, and `bash tests/inventory.test.sh --update` overwrites the fixture whole. Rules in the page are separated by a blank line (the test fails a rule that follows another directly), so two changes to different rules merge without a conflict, except that a rule appended after a skill's last rule beside a reworded first rule of the next skill conflicts in the fixture alone, where `bash tests/inventory.test.sh --update` resolves it. Two changes to the same rule, or two rules appended after the same rule, conflict in `docs/skills-inventory.md`: resolve the page, run `bash tests/inventory.test.sh --update` and commit the fixture.

@@ -71,37 +71,54 @@ constrain other people and accidents, not the owner.
 
    The list must show both rulesets as `active` before the next step.
 
-6. Before tagging, set the release's version where it is written:
-   - **move to the release being cut:** `.claude-plugin/plugin.json`'s version; `CODEO_VERSION` in `.devcontainer/codeo` and in `templates/containers/.devcontainer/codeo` (both copies, the same value; `tests/codeo-command.test.sh`'s version cases fail when either differs from the plugin version); the `.TH` line of `.devcontainer/codeo.1` and of `templates/containers/.devcontainer/codeo.1` (`codeo <version>`, and the date); in `docs/installing.md`, the
-     installer transcripts and the `ref` in the settings example; in `docs/troubleshooting.md`, the `marketplace add` example
-     and the `plugin-pin` lines that name the latest release; in `docs/setting-up.md`, the wizard transcript's plugin pin and `plugin-pin` lines; in
-     `tests/install.test.sh`, the stubs that stand for the latest release; in `docs/updating.md`,
-     every version that stands for the latest release;
-   - **move to the release before it:** in `docs/installing.md`, the `--version` example, and in
-     `docs/updating.md`, the left side of the `codeo vA -> vB` replace line; in `tests/install.test.sh`, the stubs that stand for an older
-     release that is installed, pinned or asked for; in `docs/updating.md`, every version that
-     stands for the release before it (the installed side of the update transcripts, the
-     downgrade's target and the dropped-install lines);
-   - **do not move:** the test's stubs that only order tags, are asked for and not found, are refused, or name a fixed old release the test asks for by number:
-     the tags that `t_latest_is_highest_release` orders (`v1.0.9`, `v1.0.8`, `v2.0.0-rc1`, and its
-     highest tag, `v1.0.14`), the release asked for and not found (`v9.9.9`), the fixed old release `t_restore_line_is_not_a_replace` asks for (`v1.0.5`), and the refused inputs (`v1.0.9;x`, `v1.0`, `v1.0.9.1` and
-     the empty one, which stay refused whatever the release); each stays put unless the release being
-     cut is equal to it, in which case that stub takes the next higher version.
-
-   (`.claude-plugin/marketplace.json` carries no version.) Also run
-   `bash tools/changelog.sh assemble vX.Y.Z YYYY-MM-DD` (a `vX.Y.Z` version and a `YYYY-MM-DD` date with a month 01-12 and a day 01-31, else exit 2; it refuses a leftover `## Unreleased` heading in `CHANGELOG.md` and a version that already has a section, writing and deleting nothing; fold `## Unreleased` into a fragment (`changelog.d/<N>.md`, its header lines first), and name a version that has no section yet; it also refuses any text between `# Changelog` and the first `## ` heading and a newest `Config schema:` that is not a bare number, optionally followed by `(unchanged)`, so say a changed schema in a fragment) and commit `CHANGELOG.md` and the deleted fragments, through a pull request
-   like any other change; read the `Shared state:` line it writes against the dossier conventions this step names, and the `Config schema:` line it writes (the newest section's number with `(unchanged)` when no fragment names one) against the release's actual schema. The date is the
-   UTC date the release pull request opens (`gh pr view --json createdAt`), which can differ by a day from the
-   engineer's local date. Once that pull request merges, test the merged commit — the one the tag will name — from a clean clone:
+6. Prepare the release in a pull request. From a worktree cut off `origin/main` on the branch
+   `release/vX.Y.Z`, run the script, read what it changed, commit, push and open the pull request:
 
    ```bash
-   dir=$(mktemp -d) && git clone https://github.com/kbajpai/codeo.git "$dir" && cd "$dir"
-   bash tests/run.sh
+   git fetch origin
+   git worktree add -b release/vX.Y.Z ../codeo-release origin/main
+   cd ../codeo-release
+   bash tools/release.sh prepare vX.Y.Z
+   git diff
    ```
 
-   It must end `all cases passed`.
+   Then commit everything, push the branch and open the pull request:
 
-   When a project keeps a golden directory of finished dossiers, replay it too:
+   ```bash
+   git add -A
+   git commit -m "release vX.Y.Z"
+   git push -u origin release/vX.Y.Z
+   ```
+
+   `SHA256SUMS` is a new untracked file on the first release, so `git diff` does not list it and
+   `git commit -a` would leave it out; `publish` refuses a release commit without it.
+
+   `--date YYYY-MM-DD` sets the changelog date; it defaults to today's UTC date, which is the day
+   the release pull request opens only when it is opened the same UTC day (pass `--date` otherwise;
+   `gh pr view --json createdAt` shows the opening time) and can differ by a day from the engineer's
+   local date. The branch carries no dossier.
+
+   `prepare` changes only these, and restores the tree to its starting commit when any step fails:
+   - `.claude-plugin/plugin.json`'s `version` and `plugin.ref` in `.codeo/config.json`;
+   - `CODEO_VERSION` in `templates/containers/.devcontainer/codeo` and the `.TH` line (version and date)
+     of `templates/containers/.devcontainer/codeo.1`;
+   - `CHANGELOG.md` and the deleted `changelog.d/*.md`, through `bash tools/changelog.sh assemble`;
+   - the `codeo-template:` revision stamp line of those two templates and `templates/containers.manifest`,
+     through `bash scripts/containers.sh --stamp` when that script supports it;
+   - the rendered copies that `scripts/containers.sh --force` rewrites, which it then requires
+     `--check` to find green;
+   - the checksum file `SHA256SUMS` at the repository root.
+
+   `prepare` refuses, writes nothing and exits 1 when the working tree is not clean, the branch is
+   not `release/vX.Y.Z`, the tag exists locally or on `origin`, `vX.Y.Z` is not higher than the
+   current version, or the plugin's version, `plugin.ref`, either `CODEO_VERSION` or either `.TH`
+   version disagree. A malformed version or date exits 2. It does not edit `install.sh`, the pages `docs/installing.md`, `docs/setting-up.md`,
+   `docs/troubleshooting.md` and `docs/updating.md`, or `tests/`: the example versions on those pages and in
+   `tests/install.test.sh` do not follow releases.
+
+   When a project keeps a golden directory of finished dossiers, replay it in the release worktree
+   after `prepare` and before the pull request is opened (the replay reads dossiers and needs no
+   tag, so nothing waits on it after the merge):
 
    ```bash
    CODEO_GOLDEN_DIR=<the project's golden directory> bash tests/replay.test.sh
@@ -109,23 +126,69 @@ constrain other people and accidents, not the owner.
 
    It must end `all as expected`.
 
-   The changelog's `Shared state:` line must name every dossier convention a script or a skill
-   reads back — today `qc round at review: <k>`, `### Round <n> — stashed|abandoned` and the forms the dossier checker reads — since a
-   project mid-workflow carries dossiers written to them.
+   Read the `Shared state:` line the changelog gets against the dossier conventions below, and the
+   `Config schema:` line (the newest section's number with `(unchanged)` when no fragment names
+   one) against the release's actual schema. A leftover `## Unreleased` heading in `CHANGELOG.md`
+   is folded into a fragment (`changelog.d/<N>.md`, its header lines first) before `prepare` runs,
+   and a changed schema is said in a fragment.
 
-7. Tag and push the release, then check it from a clean clone:
+   `SHA256SUMS` is published with each release so the downloaded files can be verified against it
+   with `sha256sum -c`. It is in `sha256sum`'s own format, `<hash>  <path>` per line with paths relative to the repository root,
+   sorted in the `C` locale, and it covers `.devcontainer/codeo`, `.devcontainer/codeo-container.sh`,
+   `.devcontainer/codeo-host.sh`, `.devcontainer/codeo-track.sh`, `.devcontainer/codeo.1`,
+   `.sbx/codeo-sandbox.sh` and `install.sh`. `sha256sum -c SHA256SUMS` run at the root of a checkout
+   verifies it. Each `prepare` rewrites it and the release pull request commits it, so it is on `main`
+   after every release; between releases it can lag the files, and `publish` refuses a commit where it
+   does not match them. It is attached to the GitHub Release.
+
+   The changelog's `Shared state:` line must name every dossier convention a script or a skill
+   reads back, today `qc round at review: <k>`, `### Round <n> — stashed|abandoned` and the forms
+   the dossier checker reads, since a project mid-workflow carries dossiers written to them.
+
+7. After the release pull request merges, run `publish` right away. Between the merge and the tag
+   push `main`'s `plugin.ref` names a tag that does not exist: `plugins.sh` keeps the installed
+   codeo and `doctor` fails `plugin-pin`. Check first, then publish, from the repository's own
+   checkout:
 
    ```bash
-   git tag vX.Y.Z && git push origin vX.Y.Z
-   git ls-remote --tags origin
+   bash tools/release.sh publish vX.Y.Z --dry-run
+   bash tools/release.sh publish vX.Y.Z
    ```
 
-8. Create the GitHub Release from the changelog section only, with its notes in a file and no
-   generated notes. Put the lines between the `## vX.Y.Z` heading and the next version's heading
-   in a file (without the heading), then:
+   `publish` clones `origin` at its tip, which must be the release commit, and refuses
+   naming `--commit <sha>` when other commits have merged after it (`--commit` names the release
+   commit, an ancestor of `origin/main`). The release pull request reaches `origin/main` as one
+   commit (a squash merge or a merge commit), because `publish` takes the first commit of the
+   release version as the release commit; a rebase merge that lands several commits needs
+   `--commit <the last of them>`. It also refuses with exit 1, before any tag exists,
+   when the plugin's version, `plugin.ref` or the template versions disagree or differ from
+   `vX.Y.Z`, when `SHA256SUMS` does not list exactly the covered files or does not match them, when
+   the tag already exists locally or on `origin`, when `CHANGELOG.md` has no `vX.Y.Z` section opening
+   with `Config schema:`, or when the whole suite (`bash tests/run.sh`) fails in that
+   clean clone. `--dry-run` runs every one of those checks and prints
+   what it would run, creating nothing.
+
+   When the release pull request merges on top of a `main` that changed a covered file, the merged
+   `SHA256SUMS` no longer matches that file and `publish` refuses before any tag exists. Land a
+   follow-up pull request that regenerates it: from a branch off `origin/main`, run
+   `sha256sum` over the covered files, sorted in the `C` locale, into `SHA256SUMS` at the repository
+   root (the command `prepare` runs is
+   `printf '%s\n' <covered files> | LC_ALL=C sort | xargs sha256sum > SHA256SUMS`), then run
+   `bash tools/release.sh publish vX.Y.Z --commit <that tip>`, where the tip is the follow-up's
+   merge commit on `origin/main` (`--commit` takes any ancestor of `origin/main`; `publish` checks
+   out that commit and tags it).
+
+   Then it tags the commit (a lightweight tag), pushes the tag and checks that `origin` lists it.
+
+8. The same run creates the GitHub Release from the changelog section only (the lines between the
+   `## vX.Y.Z` heading and the next version's heading, without the heading), with `SHA256SUMS`
+   attached and no generated notes, then downloads `SHA256SUMS` from the Release and fetches each
+   covered file at the tag from `raw.githubusercontent.com`, and checks both against the committed
+   sums. When `gh release create` fails after the tag is pushed, the tag stays and the script
+   prints the command that repairs it, from the clone it left behind:
 
    ```bash
-   gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file <the section>
+   gh release create vX.Y.Z --verify-tag --title vX.Y.Z --notes-file <the section> SHA256SUMS
    ```
 
    Never pass `--generate-notes`. A Release that was created with generated notes is repaired with:
@@ -134,5 +197,11 @@ constrain other people and accidents, not the owner.
    gh release edit vX.Y.Z --notes-file <the section>
    ```
 
+   When `gh release create` fails, or the Release's `SHA256SUMS` differs from the committed one, the
+   tag stays (a pushed tag is never moved) and `publish` prints the repair command: the
+   `gh release create` line above, or for a differing asset
+   `cd <the clone> && gh release upload vX.Y.Z SHA256SUMS --clobber`.
+
 A pushed tag is never moved. A fix ships as the next version. The tag ruleset's admin bypass would
 let the owner move one by mistake, so this rule is a convention that GitHub does not enforce.
+`publish` is the engineer's action, never an agent's.
