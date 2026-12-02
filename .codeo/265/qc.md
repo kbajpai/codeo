@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4, done: back to `/codeo:implement`. Round 3's F16 and F17 are fixed: the build passes and the whole `shell` suite passes, also on a copy right after `prepare v1.0.15`. One new blocking finding: the test fixture only adds its own schema-naming changelog fragment when `changelog.d` is empty, so after the first release any later pull request with an ordinary fragment leaves `release.test.sh` and the suite `publish` runs red on `main` (reproduced, F22). Nothing is open as a question.
+Round 5, done: clear, forward to `/codeo:close`. Round 4's F22 is fixed: the build passes, the whole `shell` suite passes, and the release tests pass on a copy cut by `prepare v1.0.15` with a later schema-less fragment. All three acceptance criteria are met. Four non-blocking findings are recorded (F25, a test that no longer proves numeric version ordering, is worth fixing before the pull request). Nothing is open as a question.
 
 ## Questions
 
@@ -208,9 +208,53 @@ Deferred minor findings from `implement.md` are recorded there and not repeated.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 5 — 2026-12-02
+
+Graded base: 3e451395ce59c30d20e7c98c7c4b0f4f1211d7cc
+
+Graded head: `afb80b5` (round 5 of `implement.md`, fix in `5230064`..`82502da`).
+
+**What ran**
+- Role check `bash .devcontainer/scripts/role.sh --check qc`: exit 0. `lock.sh verify`: `lock: verified #265 as kbajpai`.
+- `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0); no `also changed on` lines, no `Behind:`.
+- `overlap.sh 265`: nothing, exit 0. `overlap.sh --outside 265`: nothing, exit 0.
+- `git diff origin/main...HEAD --stat`: 12 files, 1999 insertions, 36 deletions; code and docs: `tools/release.sh` (+372), `tests/release.test.sh` (+764), `docs/release-checklist.md`, `CONTRIBUTING.md`, `changelog.d/265.md`, `tests/install.test.sh` (2 lines).
+- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: `.codeo/265/*`, `CONTRIBUTING.md`, `changelog.d/265.md`, `tools/release.sh`); no `deploy=` line (no shared environment configured).
+- Build, suite `shell`: `true`, exit 0.
+- Test, suite `shell`: `bash tests/run.sh` (the whole suite) ended `all cases passed`, `suite rc=0`.
+- Reproduction of F22, in a scratch copy of the tracked files at `HEAD` (throwaway repository with a bare local `origin`; nothing on GitHub touched): `bash tools/release.sh prepare v1.0.15 --date 2026-12-02` exited 0; `sha256sum -c SHA256SUMS`: `OK` for all seven covered files; the new section opens `Config schema: none`. After merging it to the scratch `main` and adding an ordinary fragment `changelog.d/300.md` (no `Config schema:` line), `bash tests/release.test.sh` ended `all cases passed`, rc 0. Round 4's same step failed there.
+- No invariants file, no overlay rules (`overlay.sh qc invariants-extra` and `wiki-rules`: exit 3), no wiki module, no environment (`$ENV_RESOURCE` empty), so no `#### Environment` block.
+
+**Acceptance criteria**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A release run produces the tag, `SHA256SUMS` and the `plugin.ref` bump in one PR. | met — `prepare` writes `SHA256SUMS` and the `plugin.ref` bump into the release PR and `publish` tags the merged release commit; the release tests and the suite `publish` runs now pass on the tree `prepare` leaves, and one pull request later with a schema-less fragment (F22 fixed). The tag cannot sit inside a pull request, which plan.md Q1 settled with the engineer | `tests/release.test.sh` cases `prepare_moves_the_versions`, `prepare_writes_verifiable_sums`, `publish_tags_and_releases`, `prepare_can_cut_the_next_release`, `prepare_survives_a_schema_less_fragment_over_a_none_section`, `release_tests_survive_a_release` (all passed in the whole-suite run); the reproduction above |
+| `SHA256SUMS` verifies against the released files. | met | `sha256sum -c SHA256SUMS` in the reproduction (seven `OK`); `tests/release.test.sh` cases `prepare_writes_verifiable_sums`, `publish_refuses_stale_sums`, `publish_detects_a_published_file_that_differs`, `publish_detects_a_release_asset_that_differs` |
+| It refuses when the version and `plugin.ref` disagree. | met | `tests/release.test.sh` cases `refuses_pin_disagreement` (prepare) and `publish_refuses_pin_disagreement` (publish); `check_agreement` in `tools/release.sh` |
+
+**Documentation check.** `docs/release-checklist.md` step 6 now has the `git add -A` commit block and says why the first release needs it (F23 fixed); step 7 says how to recover a stale `SHA256SUMS` with `publish --commit <tip>` (F24 fixed), the regeneration command being the one `write_sums` runs (`tools/release.sh:138`). The added lines contain no "now", "no longer" or issue numbers. One gap remains (F26). `README.md` and `docs/updating.md` are untouched (plan.md Q7).
+
+**Independent review** (opus, given the acceptance criteria and the diff only; base `3e45139`). Its verdict, in plain text: ready to merge with fixes; no Critical, one Important, three Minor findings. It reran `release.test.sh` (`all cases passed`) and the post-release simulation with a schema-less fragment (passed), confirming F22. I checked its Important finding myself (F25 below).
+
+**Findings**
+- F22 (blocking in round 4) — fixed by `5230064`; re-verified above. F23, F24 (non-blocking in round 4) — fixed by `c8b5fd8` and `82502da`.
+- F25 — non-blocking — `/codeo:implement`'s. `tests/install.test.sh:236-239` (`t_latest_is_highest_release`): the change replaced the highest stub `v1.0.15` with `v99.0.0`, and `v99.0.0` also sorts highest as text, so the test no longer proves that `install.sh:186` compares versions numerically (`v1.0.15` sorts below `v1.0.9` as text, which is what the original stub exercised). The reviewer's check: with `sort -t. -k1.2,1n …` replaced by a plain `sort` in a copy, the changed test passes where the base version fails (`install: release v1.0.9`). Needed: a stub that only numeric ordering puts on top and that no release will use, such as `v1.0.90` or `v1.10.0` beside `v1.0.9`, with `tests/release.test.sh:758` (below) adjusted to match. Non-blocking because no product behaviour is wrong; it is a coverage loss this diff introduced, and the engineer may prefer to fix it before the pull request.
+- F26 — non-blocking — `docs/release-checklist.md` step 6's list of `prepare` refusals leaves out the ones `tools/changelog.sh assemble` makes (no fragments, fragments that disagree on the schema, a newest `Config schema:` it cannot read); `prepare` then restores the tree. The first release is the one that meets it, since `changelog.d/256.md` and `259.md` say `Config schema: none` (recorded under `## Notes`).
+- F27 — non-blocking — `tests/release.test.sh:758` fails whenever `tests/install.test.sh` contains `v1.0.15`; a later legitimate test could name that release as a fixed old one. It guards a stub name, not behaviour.
+- F28 — non-blocking — `tests/release.test.sh:435`'s comment says the nested run "takes about a minute"; the whole file took 6m24s on the reviewer's 8 CPUs.
+- F19, F20, F7, F8, F15 (carried, non-blocking).
+
+Deferred minor findings from `implement.md` are recorded there and not repeated.
+
+**Routing.** No blocking finding. The code does what the plan says and every criterion is met; F25 to F28 are non-blocking test and wording polish (F25 the only one with a behavioural weight) and on their own do not send the change back. The `changelog.d/256.md` and `259.md` `Config schema: none` values stay under `## Notes` for `/codeo:triage`; no `/codeo:issue` was filed in this pass.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-02 — graded round 1: build and suite pass; back to implement (F1, F2) · cost: codeo 1.0.14 · 7m · opus-5-5 384k in + 2.9M cached / 15k out · sonnet-5-5 302k in + 1.6M cached / 5k out
 - 2026-12-02 — graded round 2: build and suite pass; back to implement (F11) · cost: codeo 1.0.14 · 13m · opus-5-5 209k in + 3.6M cached / 21k out · sonnet-5-5 107k in + 406k cached / 2k out
 - 2026-12-02 — graded round 3: build passes, suite fails (release.test.sh, 4 failures after #259 merged); back to implement (F16, F17) · cost: codeo 1.0.14 · 12m · opus-5-5 299k in + 3.3M cached / 24k out · sonnet-5-5 198k in + 1.5M cached / 3k out
 - 2026-12-02 — graded round 4: build and suite pass; back to implement (F22) · cost: codeo 1.0.14 · 10m · opus-5-5 376k in + 3.6M cached / 27k out · sonnet-5-5 29k in + 819k cached / 4k out
+- 2026-12-02 — graded round 5: build and suite pass; clear, forward to close (F25-F28 non-blocking) · cost: codeo 1.0.14 · 14m · opus-5-5 226k in + 3.8M cached / 27k out · sonnet-5-5 135k in + 813k cached / 2k out
