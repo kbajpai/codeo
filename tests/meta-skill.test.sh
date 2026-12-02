@@ -33,8 +33,8 @@ grep -qxF '## meta' "$repo/docs/skills.md" || check_fail "docs/skills.md has no 
 grep -qF '| `meta` |' "$repo/docs/handoff.md" || check_fail "docs/handoff.md has no meta row"
 
 # Documentation: the pages that describe the host record and the host scripts.
-grep -qF '/codeo:meta' "$repo/README.md" || check_fail "README.md does not name /codeo:meta"
-grep -qF 'codeo-host.sh' "$repo/README.md" || check_fail "README.md does not name codeo-host.sh"
+grep -qF '/codeo:meta' "$repo/docs/setting-up.md" || check_fail "docs/setting-up.md does not name /codeo:meta"
+grep -qF 'codeo-host.sh' "$repo/docs/setting-up.md" || check_fail "docs/setting-up.md does not name codeo-host.sh"
 for page in .devcontainer/README.md .sbx/README.md; do
     grep -qF '.codeo-host' "$repo/$page" || check_fail "$page does not name .codeo-host"
 done
@@ -43,13 +43,15 @@ bullets=$(grep -cE '^- .*\(#223\)\.$' "$cl" || true)
 [[ $bullets -ge 4 ]] || check_fail "the changelog text has fewer than four (#223). bullets"
 bad=$(grep '^- ' "$cl" | grep -F '#223' | grep -vE '\(#223\)\.?$' || true)
 [[ -z $bad ]] || check_fail "a changelog bullet naming #223 does not end (#223): $bad"
-! grep -qF "or the sbx script" "$repo/README.md" || check_fail "README.md says the sbx script writes late for every command"
-for page in README.md .devcontainer/README.md .sbx/README.md; do
+for page in README.md docs/setting-up.md; do
+    ! grep -qF "or the sbx script" "$repo/$page" || check_fail "$page says the sbx script writes late for every command"
+done
+for page in README.md docs/setting-up.md .devcontainer/README.md .sbx/README.md; do
     ! grep -qiE 'three scripts' "$repo/$page" || check_fail "$page still says three scripts"
 done
 
 # The late-record commands of a container are `codeo home` and `codeo shell`: `codeo issue` stops at an existing container.
-for page in README.md .devcontainer/README.md changelog; do
+for page in README.md docs/setting-up.md .devcontainer/README.md changelog; do
     for bad in '`codeo home`, `codeo issue` or `codeo shell`' '`codeo home`, `codeo issue` and `codeo shell`' \
         '`codeo home`, `codeo issue`, `codeo shell`' 'codeo home, codeo issue or codeo shell'; do
         ! grep -qF -- "$bad" "$(page_path "$page")" || check_fail "$page lists codeo issue as a late-record command: $bad"
@@ -57,7 +59,7 @@ for page in README.md .devcontainer/README.md changelog; do
 done
 
 # Round 2 documentation: the private-address rule, the cmd-mode record, the unguarded skills.
-for page in README.md .devcontainer/README.md; do
+for page in docs/setting-up.md .devcontainer/README.md; do
     ! grep -qF 'records that address' "$repo/$page" || check_fail "$page still says a public interface records that address"
     grep -qF "unknown: the host's address is public, so it is not recorded" "$repo/$page" ||
         check_fail "$page does not give the public-address reason"
@@ -81,7 +83,7 @@ while IFS= read -r line; do
 done < "$cl"
 
 # Round 3 documentation: the placeholder, default-route and sandbox-late rules.
-for page in README.md .devcontainer/README.md; do
+for page in docs/setting-up.md .devcontainer/README.md; do
     ! grep -qF "first private address of the host's own network interface" "$repo/$page" ||
         check_fail "$page still says the first private address of the host's own network interface"
     grep -qF 'the interface the default route uses' "$repo/$page" || check_fail "$page does not say the LAN address comes from the default route"
@@ -107,13 +109,13 @@ done
 grep -qF 'without a usable route source' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the usable-route-source rule"
 grep -qF 'else none, or a VS Code placeholder' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md diagram does not draw the placeholder case"
 ! grep -qF 'The first line of a record it shows' "$repo/docs/skills.md" || check_fail "docs/skills.md says first line"
-for page in README.md changelog; do
+for page in docs/setting-up.md changelog; do
     grep -qF 'hostname -I` skips only the default Docker bridge, 172.17.*' "$(page_path "$page")" || check_fail "$page lacks the per-probe bridge rule"
     ! grep -qF 'bridge address is skipped when the default route gives none' "$(page_path "$page")" || check_fail "$page overclaims the bridge skip"
 done
 ! grep -qF 'bridge address is skipped when the default route gives none' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md overclaims the bridge skip"
 grep -qF 'skipping `docker*`, `br-*`, `virbr*`, `veth*` and the tunnel interfaces' "$repo/.devcontainer/README.md" || check_fail ".devcontainer/README.md lacks the per-probe bridge sentence"
-for page in README.md .devcontainer/README.md; do
+for page in docs/setting-up.md .devcontainer/README.md; do
     grep -qF 'and so do IPv6 fc00::/7 and fe80::/10 when a probe returns one' "$repo/$page" || check_fail "$page lacks the IPv6 rule"
     ! grep -qF 'only where `hostname -I` is the probe' "$repo/$page" || check_fail "$page restricts IPv6 to hostname -I"
 done

@@ -93,10 +93,10 @@ slug_got=$(slugs "$slug_tmp/h.md" | tr '\n' ' ')
 rm -rf "$slug_tmp"
 [[ "$slug_got" == "x x-1 x-2 y " ]] || fail slugs "repeated headings give \"$slug_got\", want \"x x-1 x-2 y \""
 
-pages=("$readme" docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md docs/configuration.md)
+pages=("$readme" docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md docs/configuration.md docs/setting-up.md)
 for p in "${pages[@]:1}"; do [[ -f $p ]] || fail pages "$p is missing"; done
 pages=("$readme")
-for p in docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md docs/configuration.md; do [[ -f $p ]] && pages+=("$p"); done
+for p in docs/updating.md docs/home-checkout.md docs/container-templates.md docs/quickstart.md docs/configuration.md docs/setting-up.md; do [[ -f $p ]] && pages+=("$p"); done
 
 # commands: every /codeo:<name> on every page, fences included.
 while IFS= read -r name; do
@@ -262,8 +262,8 @@ subsection() {
 }
 
 # setup-steps: three numbered ### steps, then Running on the host and Adopting codeo with containers; no prose line starts with a space or tab or lazily continues a list item.
-setup=$(section "$readme" "Setting a project up")
-setup_heads=$(sed -n 's/^### \(.*\)$/\1/p' <<<"$setup")
+setup=$(section docs/setting-up.md "Setting a project up" 1)
+setup_heads=$(sed -n 's/^###\? \(.*\)$/\1/p' <<<"$setup")
 for i in 1 2 3; do
     [[ "$(sed -n "${i}p" <<<"$setup_heads")" == "$i. "* ]] ||
         fail setup-steps "Setting a project up: ### heading $i does not start \"$i. \""
@@ -303,18 +303,18 @@ setup_problems=$(setup_layout_problems "$setup")
     fail setup-steps "Setting a project up has prose lines a strict renderer reads differently: $(head -n 1 <<<"$setup_problems")"
 
 # adopting-paths: the section names both ways to adopt the containers and links the reference page.
-adopting=$(subsection "$setup" "Adopting codeo with containers")
+adopting=$(subsection "$setup" "Adopting codeo with containers" 2)
 if [[ -z $adopting ]]; then
     fail adopting-paths "Setting a project up has no ### Adopting codeo with containers"
 else
     grep -qF 'scripts/codeo-init.sh' <<<"$adopting" || fail adopting-paths "the Adopting section does not name scripts/codeo-init.sh"
     grep -qF '/codeo:setup --containers' <<<"$adopting" || fail adopting-paths "the Adopting section does not name /codeo:setup --containers"
-    grep -qF '](docs/container-templates.md' <<<"$adopting" || fail adopting-paths "the Adopting section does not link docs/container-templates.md"
+    grep -qF '](container-templates.md' <<<"$adopting" || fail adopting-paths "the Adopting section does not link docs/container-templates.md"
     grep -qiF "is public" <<<"$adopting" || fail adopting-paths "the Adopting section does not say the repository must be public"
     grep -qF "<codename>-home" <<<"$adopting" || fail adopting-paths "the Adopting section does not name the <codename>-home folder"
     grep -qF "CODEO_HOME" <<<"$adopting" || fail adopting-paths "the Adopting section does not name CODEO_HOME"
     grep -qiF 'one `codeo` command serves one project per machine' <<<"$adopting" || fail adopting-paths "the Adopting section does not state the one codeo command per machine condition"
-    grep -qF "](.devcontainer/README.md#using-this-in-another-project)" <<<"$adopting" || fail adopting-paths "the Adopting section does not link the project install line in .devcontainer/README.md"
+    grep -qF "](../.devcontainer/README.md#using-this-in-another-project)" <<<"$adopting" || fail adopting-paths "the Adopting section does not link the project install line in .devcontainer/README.md"
     ! grep -qF "bash scripts/containers.sh" <<<"$adopting" || fail adopting-paths "the Adopting section shows bash scripts/containers.sh, which a project does not have"
 fi
 
@@ -414,7 +414,7 @@ grep -qF 'keychain cannot be accessed because the current session does not allow
 
 # host-command-go-done: both pages name codeo go, codeo done and --version; the release checklist names CODEO_VERSION;
 # the keychain section keeps its unlock pin and names the check go and done run.
-for f in .devcontainer/README.md README.md; do
+for f in .devcontainer/README.md docs/setting-up.md; do
     for w in 'codeo go' 'codeo done' '--version'; do
         grep -qF -- "$w" "$f" || fail host-command-go-done "$f does not name $w"
     done
@@ -427,15 +427,15 @@ grep -qF 'show-keychain-info' .devcontainer/README.md ||
     fail host-command-go-done ".devcontainer/README.md does not name show-keychain-info"
 
 # containers-transcript: the adoption section shows the wizard's init lines inside a code fence.
-awk -v t="### Adopting codeo with containers" '/^### / { on = ($0 == t); next } on && /^```/ { f = !f; next } on && f && /^init: ok containers:/ { found = 1 } END { exit !found }' "$readme" ||
+awk -v t="## Adopting codeo with containers" '/^## / { on = ($0 == t); next } on && /^```/ { f = !f; next } on && f && /^init: ok containers:/ { found = 1 } END { exit !found }' docs/setting-up.md ||
     fail containers-transcript "Adopting codeo with containers has no code-fenced line starting init: ok containers:"
 
 # adopting-install-line: the adoption section shows the project's own codeo install line inside a code fence.
-awk -v t="### Adopting codeo with containers" '/^### / { on = ($0 == t); next } on && /^```/ { f = !f; next } on && f && /curl -fsSL -o ~\/.local\/bin\/codeo https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo && chmod \+x ~\/.local\/bin\/codeo && curl -fsSL -o ~\/.local\/share\/man\/man1\/codeo.1 https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo.1/ { found = 1 } END { exit !found }' "$readme" ||
+awk -v t="## Adopting codeo with containers" '/^## / { on = ($0 == t); next } on && /^```/ { f = !f; next } on && f && /curl -fsSL -o ~\/.local\/bin\/codeo https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo && chmod \+x ~\/.local\/bin\/codeo && curl -fsSL -o ~\/.local\/share\/man\/man1\/codeo.1 https:\/\/raw.githubusercontent.com\/<owner>\/<repo>\/<base>\/.devcontainer\/codeo.1/ { found = 1 } END { exit !found }' docs/setting-up.md ||
     fail adopting-install-line "Adopting codeo with containers has no code-fenced project install line for the codeo command"
 
 # adopting-notes: the adoption section names the wizard's `init: note:` lines (the kept-seed and home-checkout notes, and the private-repository note).
-sec=$(awk -v t="### Adopting codeo with containers" '/^### / { on = ($0 == t); next } on' "$readme")
+sec=$(awk -v t="## Adopting codeo with containers" '/^## / { on = ($0 == t); next } on' docs/setting-up.md)
 for w in '`init: note:`' 'init: note: kept files are yours' 'init: note: the home checkout is a clone whose folder is named' 'init: note: rename or re-clone it as' 'is private;'; do
     [[ $sec == *"$w"* ]] || fail adopting-notes "Adopting codeo with containers does not mention $w"
 done
@@ -463,7 +463,7 @@ skips=$(sed -n 's/.*report fail \([a-z-]*\) "skipped: config is unusable".*/\1/p
 if [[ -z "$skips" ]]; then
     fail doctor-skips "no check name read from scripts/doctor.sh (the pattern stopped matching)"
 else
-    setup_s=$(sentence_with "$(section "$readme" "Setting a project up")" 'config is unusable')
+    setup_s=$(sentence_with "$(section docs/setting-up.md "Setting a project up" 1)" 'config is unusable')
     config_s=$(sentence_with "$(entry "$trouble" "config." 2)" 'config is unusable')
     for name in $skips; do
         [[ "$setup_s" == *"\`$name\`"* ]] || fail doctor-skips "Setting a project up: the config is unusable sentence does not name \`$name\`"
@@ -475,8 +475,8 @@ fi
 # transcript counts the 24 files written beside the one kept (the man page is the 25th file, the Dockerfile the kept one).
 qs_links=$({ grep -oF '](docs/quickstart.md)' "$readme" || true; } | wc -l | tr -d ' ')
 [[ $qs_links -eq 2 ]] || fail quick-start "README.md links ](docs/quickstart.md) $qs_links times, want 2"
-grep -qF '24 written, 1 kept' "$readme" || fail quick-start "README.md does not say 24 written, 1 kept"
-grep -qF '23 written' "$readme" && fail quick-start "README.md still says 23 written"
+grep -qF '24 written, 1 kept' docs/setting-up.md || fail quick-start "docs/setting-up.md does not say 24 written, 1 kept"
+grep -qF '23 written' "$readme" docs/setting-up.md && fail quick-start "README.md or docs/setting-up.md still says 23 written"
 
 # A pipeline whose consumer is grep -q: grep exits at its first match, a producer still writing is killed
 # by SIGPIPE (141), and pipefail fails the whole pipeline although the line was found. The race is lost
