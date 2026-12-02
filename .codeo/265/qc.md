@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, done: back to `/codeo:implement`. Round 1's two blocking findings are fixed and re-verified (a scratch copy cuts v1.0.15 and its release tests pass). The build and the whole `shell` suite pass. One new blocking finding: `publish` tags the tip of `origin/main` and never checks it is the release commit, while the script header and the checklist say it tags "the merged release commit" (F11). Nothing is open as a question.
+Round 3, done: back to `/codeo:implement`. Round 2's F11 and F12-F14 are fixed. But `main` moved: #259's template revision stamps merged in at the start of this round, and `prepare` now runs `containers.sh --stamp`, which also changes the two templates' stamp lines and `templates/containers.manifest`. `tests/release.test.sh` does not expect that: the build passes, the whole `shell` suite fails (4 failures, all in `release.test.sh`), and so `publish`, which runs the suite in its clean clone, would refuse every release (F16). The checklist's list of what `prepare` changes is untrue for the same reason (F17). Nothing is open as a question.
 
 ## Questions
 
@@ -113,7 +113,59 @@ Deferred minor findings from `implement.md` are recorded there and not repeated.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-02
+
+Graded base: 3e451395ce59c30d20e7c98c7c4b0f4f1211d7cc
+
+Behind: merged 1 commit(s) from origin/main before grading
+
+Graded head: `b5de7ce` (round 3 of `implement.md`, fixes in `d692e4a`, `43ef8f7`, `c430ca9`, merged with `origin/main`).
+
+**What ran**
+- Role check `bash .devcontainer/scripts/role.sh --check qc`: exit 0. `lock.sh verify`: `lock: verified #265 as kbajpai`.
+- `sync-main.sh --abort-on-conflict`: `sync-main: merged origin/main (1 commit(s))`, `sync-main: also changed on main: CONTRIBUTING.md` (exit 0). The merged commit is #259/#270 (per-file template revision stamps, `containers.sh --stamp`, `templates/containers.manifest`, `lib/container-stamp.sh`). Re-checked against this branch: `CONTRIBUTING.md` gained a separate section, "Editing a container template", that does not touch "Cutting a release"; but `prepare`'s `--stamp` call is now live, which F16 and F17 come from.
+- `overlap.sh 265`: nothing, exit 0. `overlap.sh --outside 265`: nothing, exit 0.
+- `git diff origin/main...HEAD --stat`: 12 files, 1814 insertions, 37 deletions; code and docs: `tools/release.sh` (+372), `tests/release.test.sh` (+748), `docs/release-checklist.md`, `CONTRIBUTING.md`, `changelog.d/265.md`, `tests/install.test.sh` (2 lines).
+- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: `.codeo/265/*`, `CONTRIBUTING.md`, `changelog.d/265.md`, `tools/release.sh`); no `deploy=` line (no shared environment configured).
+- Build, suite `shell`: `true`, exit 0.
+- Test, suite `shell`: `bash tests/run.sh` (the whole suite) **failed**, `suite rc=1`: `=== FAIL: release.test.sh`, `4 failure(s)`:
+  - `FAIL: prepare_moves_the_versions — numstat: want [1	1	.claude-plugin/plugin.json …` (the templates now show `2	2`);
+  - `FAIL: prepare_touches_only_its_files — status: want [ D changelog.d/196.md … ?? SHA256SUMS]` (the real status also lists ` M templates/containers.manifest`);
+  - `FAIL: release_tests_survive_a_release — nested rc: want [0] got [1]` and `nested last line: want [all cases passed] got [2 failure(s)]` (the same two causes, inside the nested run).
+  Every other test file passed.
+- Reproduction, in a scratch copy of the tracked files at `HEAD` (a throwaway repository with a bare local `origin`; nothing on GitHub touched): `bash tools/release.sh prepare v1.0.15` exited 0 (`release: containers.sh --check is green`, `release: wrote SHA256SUMS`, `release: prepared v1.0.15`); `git status` then listed ` M templates/containers.manifest`, ` M templates/containers/.devcontainer/codeo`, ` M templates/containers/.devcontainer/codeo.1` as well as the files the tests expect; `git diff --numstat` on those three: `2	2` each; `sha256sum -c SHA256SUMS`: `OK` for all seven covered files; the whole suite on that copy: `suite rc=1`, `failed: release.test.sh`, `4 failure(s)`, the same four cases.
+- No invariants file, no overlay rules (`overlay.sh qc invariants-extra` and `wiki-rules`: exit 3), no wiki module, no environment (`$ENV_RESOURCE` empty), so no `#### Environment` block.
+
+**Acceptance criteria**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A release run produces the tag, `SHA256SUMS` and the `plugin.ref` bump in one PR. | not met — the mechanics exist and the release itself is correct (`prepare v1.0.15` ends green, `SHA256SUMS` verifies), but `publish` runs the whole suite in its clean clone (`tools/release.sh:271`) and the suite now fails on `release.test.sh`, so `publish` refuses to tag any release (F16) | the suite failure above; `tests/release.test.sh` cases `prepare_moves_the_versions`, `prepare_touches_only_its_files`, `release_tests_survive_a_release`; the v1.0.15 reproduction |
+| `SHA256SUMS` verifies against the released files. | met | `sha256sum -c SHA256SUMS` in the reproduction (seven `OK`); `tests/release.test.sh` cases `prepare_writes_verifiable_sums`, `publish_refuses_stale_sums`, `publish_detects_a_published_file_that_differs`, `publish_detects_a_release_asset_that_differs` (all passed in the failing run: only the four above failed) |
+| It refuses when the version and `plugin.ref` disagree. | met | `tests/release.test.sh` cases `refuses_pin_disagreement` (prepare) and `publish_refuses_pin_disagreement` (publish), both passed; `check_agreement` in `tools/release.sh` |
+
+**Documentation check.** `docs/release-checklist.md`'s step 6 says "`prepare` changes only these", and the list omits what `prepare` now also changes: the `codeo-template:` stamp lines of the two templates and `templates/containers.manifest` (F17; the reproduction shows both). Round 2's F11 wording is now true: the script header and checklist say `publish` takes the tip, which must be the release commit, and `refuses naming --commit`. `CONTRIBUTING.md`'s "Cutting a release" holds; main's new "Editing a container template" section is consistent with it. `README.md` and `docs/updating.md` are untouched (plan.md Q7). No page speaks of the issue instead of the system.
+
+**Independent review** (opus, given the acceptance criteria and the diff only; base `3e45139`). Its verdict, in plain text: not ready to merge; one Critical, two Important, four Minor findings. I verified the Critical one myself (the suite run and the reproduction above) and read the Important ones against the code: `release_commit` (`tools/release.sh:218-229`) returns the OLDEST commit of the newest run while the docs say a rebase merge needs `--commit <the last of them>` (F18 holds); the checklist list is incomplete (F17 holds).
+
+**Findings**
+- F1, F2 (blocking in round 1) — fixed by `e4755f3`; F11 (blocking in round 2) — fixed by `d692e4a` and `43ef8f7` (re-verified: `publish_refuses_a_tip_past_the_release_commit` and `publish_refuses_a_tip_with_a_later_version` passed in this round's run); F12-F14 (non-blocking in round 2) — fixed by `d692e4a`.
+- F16 — blocking — `/codeo:implement`'s. `tests/release.test.sh:225-228` (`prepare_moves_the_versions`) asserts the templates' numstat is `1	1`, and `:240-254` (`prepare_touches_only_its_files`) asserts the exact set of changed paths; after #259's merge `prepare` runs `scripts/containers.sh --stamp` (`tools/release.sh:190-191`, written to be conditional on that command existing), which moves the `codeo-template: N` line in `templates/containers/.devcontainer/codeo` and `codeo.1` (numstat `2	2`) and rewrites `templates/containers.manifest`. The nested case fails as a knock-on. Root cause (Phase 1): the tests were written when the stamp command did not exist and pin the pre-#259 output, which round 2's plan Coordination note and the conditional `--stamp` call anticipated for the code but not for these two assertions; the code does what the plan says. Consequence: the suite is red on this branch and `publish`'s clean-clone suite run refuses every release. Needed: the two assertions accept the stamp changes (the stamp line moved and the manifest changed when `--stamp` exists, nothing when it does not, as `prepare_runs_stamp_only_when_supported` already distinguishes); the case that proves the next release can be cut keeps running against a tree with the stamps. This is not a design change, and `main` merging first makes it the implementer's, not the plan's.
+- F17 — blocking — `/codeo:implement`'s. `docs/release-checklist.md` step 6, "`prepare` changes only these": the list omits the `codeo-template:` stamp lines of the two templates and `templates/containers.manifest`, which `prepare` changes through `containers.sh --stamp`; a page must describe what the system does.
+- F18 — non-blocking — `/codeo:implement`'s. `tools/release.sh:218-229` and `:254-255`: with no `--commit`, a tip past the release commit is refused with `pass --commit <the oldest commit of the newest run>`, but the script header and the checklist say a rebase merge that lands several commits needs `--commit <the last of them>`; following the message on a rebase merge tags a commit that leaves out the later ones, and every check passes on it. Make the message and the docs agree (name both the first and last commit at that version, or say which is meant).
+- F19 — non-blocking — `tools/release.sh` exit and output contract (`:21`, `:49`): failures after the push exit 1 with the tag public, a failing `git tag` exits 128 under `set -e`, and refusals from `changelog.sh` and `containers.sh` print no `release:` line.
+- F20 — non-blocking — `tools/release.sh:247-249`: `--commit` accepts any ancestor of `origin/<base>` that carries the right version, not only the release commit; the checklist says "`--commit` names the release commit".
+- F21 — non-blocking — `tools/release.sh:204`: the comment gives `publish_notes <changelog> <tag>`; the code and its caller use `<tag> <changelog>`.
+- F8 (carried), F7 (carried, now moot: `scripts/containers.sh` accepts `--stamp` since #259, so the `grep` is only a guard), F15 (non-blocking; `prepare` does not check the release branch was cut from `origin/<base>`).
+
+Deferred minor findings from `implement.md` are recorded there and not repeated.
+
+**Routing.** Two blocking findings, both the implementer's: the code does what the plan says, but the tests and the checklist were written before #259's stamps existed. F18-F21 are non-blocking and may ride the same round (F18 is the one worth folding: it is a wrong instruction in a refusal). `changelog.d/256.md`'s `Config schema: none` stays recorded under `## Notes`; no `/codeo:issue` was filed in this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-02 — graded round 1: build and suite pass; back to implement (F1, F2) · cost: codeo 1.0.14 · 7m · opus-5-5 384k in + 2.9M cached / 15k out · sonnet-5-5 302k in + 1.6M cached / 5k out
 - 2026-12-02 — graded round 2: build and suite pass; back to implement (F11) · cost: codeo 1.0.14 · 13m · opus-5-5 209k in + 3.6M cached / 21k out · sonnet-5-5 107k in + 406k cached / 2k out
+- 2026-12-02 — graded round 3: build passes, suite fails (release.test.sh, 4 failures after #259 merged); back to implement (F16, F17) · cost: codeo 1.0.14 · 12m · opus-5-5 299k in + 3.3M cached / 24k out · sonnet-5-5 198k in + 1.5M cached / 3k out
