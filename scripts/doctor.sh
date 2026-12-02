@@ -391,7 +391,7 @@ if [[ -e $CODEO_PROJECT_ROOT/.devcontainer/codeo-container.sh || -e $CODEO_PROJE
         if cont_out=$(bash "$CODEO_PLUGIN_ROOT/scripts/containers.sh" --check 2>&1); then
             :
         else
-            cont_bad=$(sed -n 's/^containers: differs //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
+            cont_bad=$(sed -n 's/^containers: \(older\|edited\|missing\) //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
             if [[ -n $cont_bad ]]; then
                 cont_msg="differ from the templates: $cont_bad; refresh with: bash $CODEO_PLUGIN_ROOT/scripts/containers.sh --force"
             else

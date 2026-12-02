@@ -123,9 +123,71 @@ check_reports_a_drifted_script() {
     (cd "$d" && bash "$script" --check >/dev/null) || fail "clean project failed --check"
     echo '# edit' >>"$d/.devcontainer/codeo-track.sh"
     if (cd "$d" && bash "$script" --check >"$work/out"); then fail "drift not reported"; fi
-    grep -q 'differs .devcontainer/codeo-track.sh' "$work/out" || fail "drifted file not named"
+    grep -q 'edited .devcontainer/codeo-track.sh' "$work/out" || fail "drifted file not named"
     (cd "$d" && bash "$script" --force >/dev/null)
     (cd "$d" && bash "$script" --check >/dev/null) || fail "--force did not refresh"
+}
+
+check_classifies_older_newer_edited_missing() {
+    local d; d=$(new_project classes "$acme")
+    (cd "$d" && bash "$script" >/dev/null) || fail "render failed"
+    local out="$work/out" rc=0
+    (cd "$d" && bash "$script" --check >"$out") || fail "clean project failed --check"
+    local n; n=$(grep -c '^containers: ok ' "$out" || true)
+    [[ $n -ge 10 ]] || fail "a clean project printed $n ok lines: $(cat "$out")"
+    ! grep -qv '^containers: ok ' "$out" || fail "a clean project printed a non-ok line: $(cat "$out")"
+    sed -i 2d "$d/.devcontainer/codeo-track.sh"
+    sed -i '2s/.*/# codeo-template: 9/' "$d/.devcontainer/codeo-host.sh"
+    echo '# edit' >>"$d/.devcontainer/codeo-container.sh"
+    rm "$d/.sbx/codeo-sandbox.sh"
+    (cd "$d" && bash "$script" --check >"$out") && rc=0 || rc=$?
+    [[ $rc == 1 ]] || fail "--check exited $rc, want 1"
+    grep -qx 'containers: older .devcontainer/codeo-track.sh' "$out" || fail "no older line: $(cat "$out")"
+    grep -qx 'containers: newer .devcontainer/codeo-host.sh' "$out" || fail "no newer line: $(cat "$out")"
+    grep -qx 'containers: edited .devcontainer/codeo-container.sh' "$out" || fail "no edited line: $(cat "$out")"
+    grep -qx 'containers: missing .sbx/codeo-sandbox.sh' "$out" || fail "no missing line: $(cat "$out")"
+    ! grep -q 'differs' "$out" || fail "differs still printed"
+    # Only newer files left: exit 0.
+    (cd "$d" && bash "$script" --force --allow-downgrade >/dev/null) || fail "refresh failed"
+    sed -i '2s/.*/# codeo-template: 9/' "$d/.devcontainer/codeo-host.sh"
+    (cd "$d" && bash "$script" --check >"$out") || fail "--check failed with only a newer file: $(cat "$out")"
+    grep -qx 'containers: newer .devcontainer/codeo-host.sh' "$out" || fail "no newer line when only newer: $(cat "$out")"
+}
+
+force_refuses_to_downgrade() {
+    local d; d=$(new_project refuse "$acme")
+    (cd "$d" && bash "$script" >/dev/null) || fail "render failed"
+    sed -i '2s/.*/# codeo-template: 9/' "$d/.devcontainer/codeo-host.sh"
+    sed -i 2d "$d/.devcontainer/codeo-track.sh"
+    rm "$d/.sbx/codeo-sandbox.sh"
+    local before after rc=0
+    before=$(cd "$d" && find . -path ./.git -prune -o -type f -print | sort | xargs sha256sum)
+    (cd "$d" && bash "$script" --force >"$work/out" 2>"$work/err") || rc=$?
+    [[ $rc == 1 ]] || fail "--force exited $rc, want 1"
+    grep -qx 'containers: newer .devcontainer/codeo-host.sh' "$work/out" || fail "newer file not named: $(cat "$work/out")"
+    ! grep -q 'wrote' "$work/out" || fail "--force wrote despite refusing"
+    grep -q 'plugin.ref' "$work/err" && grep -q -- '--allow-downgrade' "$work/err" || fail "stderr: $(cat "$work/err")"
+    after=$(cd "$d" && find . -path ./.git -prune -o -type f -print | sort | xargs sha256sum)
+    [[ $before == "$after" ]] || fail "a file changed during a refused --force"
+}
+
+allow_downgrade_writes() {
+    local d; d=$(new_project allow "$acme")
+    (cd "$d" && bash "$script" >/dev/null) || fail "render failed"
+    sed -i '2s/.*/# codeo-template: 9/' "$d/.devcontainer/codeo-host.sh"
+    (cd "$d" && bash "$script" --force --allow-downgrade >"$work/out") || fail "--force --allow-downgrade failed"
+    grep -qx 'containers: wrote .devcontainer/codeo-host.sh' "$work/out" || fail "newer file not written: $(cat "$work/out")"
+    (cd "$d" && bash "$script" --check >/dev/null) || fail "--check not clean after the downgrade"
+}
+
+allow_downgrade_alone_is_a_usage_error() {
+    local d rc a; d=$(new_project allowalone "$acme")
+    for a in "--allow-downgrade" "--check --allow-downgrade"; do
+        rc=0
+        # shellcheck disable=SC2086
+        (cd "$d" && bash "$script" $a >/dev/null 2>&1) || rc=$?
+        [[ $rc == 2 ]] || fail "$a exited $rc, want 2"
+    done
 }
 
 the_codename_is_required() {
@@ -570,7 +632,7 @@ stamp_bumps_only_what_changed() {
 for c in stamp_bumps_only_what_changed codeos_dockerfile_equals_the_template_outside_the_toolchain_section codeos_toolchain_installs_python3_and_the_template_names_no_python codeos_devcontainer_json_equals_the_template_but_the_extensions overlays_are_written_with_the_projects_names codeos_own_overlays_equal_the_render a_seed_overlay_is_never_overwritten doctor_passes_overlays_in_the_rendered_project \
     setup_writes_codename_and_containers_in_one_go doctor_reports_a_drifted_container_script codeos_own_files_match_their_templates another_project_gets_its_own_names \
     no_shipped_file_names_codeo_where_the_project_belongs the_toolchain_section_is_the_one_place_to_extend \
-    a_second_run_skips_and_never_overwrites_seeds check_reports_a_drifted_script \
+    a_second_run_skips_and_never_overwrites_seeds check_reports_a_drifted_script check_classifies_older_newer_edited_missing force_refuses_to_downgrade allow_downgrade_writes allow_downgrade_alone_is_a_usage_error \
     the_codename_is_required a_todo_marker_is_refused a_bad_codename_is_refused \
     setup_containers_writes_the_normalised_codename setup_containers_alone_adds_the_codename_to_an_existing_config \
     setup_codename_with_containers_writes_it_into_a_codenameless_config setup_refuses_another_codename_on_a_config_that_has_one setup_refuses_a_todo_repository_before_deriving_a_codename setup_says_where_the_home_checkout_lives \
