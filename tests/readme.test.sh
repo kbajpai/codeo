@@ -11,10 +11,11 @@
 #   config-keys      the Configuration table lists exactly the keys in known_keys below (a hand-kept list: a key the
 #                    code starts reading is added there by hand), and each key's last segment (its parent, for name,
 #                    paths, build and test) appears somewhere in the code, a weak check ("stacks" only in scripts/setup.sh, "read by nothing")
-#   sections         the "##" headings are the thirteen expected ones, in order; Contents links to all the others
+#   sections         the "##" headings are the five expected ones, in order; README.md has no Contents, is under 200
+#                    lines and its mermaid block names each of the six steps
 #   start-here       Start here links #installing, #setting-a-project-up and #your-first-workflow; its step 6 names
 #                    /codeo:close and says "again"
-#   walkthrough      Your first workflow has six "###" steps: issue, init, plan, implement, qc, close
+#   walkthrough      Your first workflow has six "##" steps: issue, init, plan, implement, qc, close
 #   troubleshooting  the four new entries sit beside the existing doctor entries
 #   lock-entry       the stuck-lock entry, sentence by sentence: found 0 -> /codeo:init #<N>; found more than one -> more than one
 #                    init.md names the branch (archived too); reconcile by hand -> the branch HEAD is on and origin/<branch> have diverged
@@ -52,8 +53,7 @@ cd "$repo"
 export LC_ALL=C
 
 readme=README.md
-expected_sections=(Contents "Start here" Requirements Installing "Setting a project up" "Your first workflow"
-    Configuration Troubleshooting Updating Uninstalling "The skills" "More documentation" Contributing)
+expected_sections=("How it works" "Quick start" Documentation "The skills" Contributing)
 known_keys="schema repo.owner repo.name baseBranch codename plugin.repo plugin.ref suites[].name suites[].paths
 suites[].build suites[].test suites[].filter suites[].parallel skipGlobs docsDir plansDir invariants modules
 labelTypes stacks board.owner board.gateProject board.projects board.statuses.backlog board.statuses.ready
@@ -176,15 +176,18 @@ else
     done
 fi
 
-# sections: the "##" headings, in order, and Contents linking to the rest.
+# sections: the "##" headings, in order, no Contents, under 200 lines, the six steps in the diagram.
 actual=$(headings "$readme" '##')
 want=$(printf '%s\n' "${expected_sections[@]}")
 if [[ "$actual" != "$want" ]]; then
     fail sections "## headings are: $(tr '\n' ',' <<<"$actual"); want: $(tr '\n' ',' <<<"$want")"
 fi
-contents=$(section "$readme" Contents | grep -o '\[[^]]*\]([^)]*)' | sed 's/^\[\(.*\)\](.*)$/\1/' || true)
-for h in "${expected_sections[@]:1}"; do
-    grep -qxF -- "$h" <<<"$contents" || fail sections "Contents does not link to \"$h\""
+grep -qxF '## Contents' "$readme" && fail sections "README.md has a ## Contents"
+readme_lines=$(wc -l <"$readme" | tr -d ' ')
+[[ $readme_lines -lt 200 ]] || fail sections "README.md has $readme_lines lines, want under 200"
+mermaid=$(awk '/^```mermaid/ { f = 1; next } /^```/ { f = 0 } f' "$readme")
+for w in /codeo:issue init plan implement qc close; do
+    grep -qF -- "$w" <<<"$mermaid" || fail sections "README.md's mermaid block does not name $w"
 done
 
 # start-here
@@ -199,11 +202,11 @@ step6=$(grep '^6\. ' <<<"$start" || true)
 [[ "$step6" == *'background watch'* ]] || fail start-here "step 6 does not mention background watch"
 [[ "$step6" == *'`host` is `web`'* ]] || fail start-here "step 6 does not say the background watch is not offered when the lock's host is web"
 
-# walkthrough: six ### steps, in order.
+# walkthrough: six ## steps, in order.
 steps=$(prose docs/first-workflow.md | sed -n 's/^## \([1-6]\. .*\)$/\1/p')
 n=$(grep -c . <<<"$steps" || true)
 if [[ "$n" -ne 6 ]]; then
-    fail walkthrough "Your first workflow has $n ### headings, want 6"
+    fail walkthrough "Your first workflow has $n ## headings, want 6"
 else
     i=0
     for cmd in issue init plan implement qc close; do
@@ -447,13 +450,13 @@ setup_sec=$(sed -n '/^## setup$/,/^## doctor$/p' docs/skills.md)
 
 # identity-docs: init's README entry names no Claim line (init stops when the login is unresolved); the lock entry
 # names all three refusal forms; the handoff flowchart does not give verify a branch check it does not make.
-grep -qF 'Claim line' README.md && fail identity-docs "README.md still mentions a Claim line"
+grep -qF 'Claim line' README.md docs/installing.md docs/setting-up.md docs/first-workflow.md docs/configuration.md docs/troubleshooting.md docs/uninstalling.md docs/updating.md && fail identity-docs "README.md or a moved page still mentions a Claim line"
 if [[ -n ${lock:-} ]]; then
     grep -qF 'is assigned to' <<<"$lock" || fail identity-docs "the lock entry does not name the 'is assigned to' refusal"
     grep -qF 'locked by' <<<"$lock" || fail identity-docs "the lock entry does not name the 'locked by' refusal"
     grep -qF 'assignee-add' <<<"$lock" || fail identity-docs "the lock entry does not name the assignee-add line"
 fi
-grep -qF 'when it has any' README.md || fail identity-docs "README.md does not say the assignee check applies only when the issue has assignees"
+grep -qF 'when it has any' docs/troubleshooting.md || fail identity-docs "docs/troubleshooting.md does not say the assignee check applies only when the issue has assignees"
 grep -qF 'branch matches' docs/handoff.md && fail identity-docs "docs/handoff.md's verify flowchart still says branch matches"
 grep -qF 'is assigned to' docs/handoff.md || fail identity-docs "docs/handoff.md does not name the 'is assigned to' refusal"
 grep -qF 'locked by' docs/handoff.md || fail identity-docs "docs/handoff.md does not name the 'locked by' refusal"
@@ -471,7 +474,7 @@ else
     done
 fi
 
-# quick-start: README.md links the quick start from Start here and from More documentation, and its adoption
+# quick-start: README.md links the quick start from Quick start and from Documentation, and its adoption
 # transcript counts the 24 files written beside the one kept (the man page is the 25th file, the Dockerfile the kept one).
 qs_links=$({ grep -oF '](docs/quickstart.md)' "$readme" || true; } | wc -l | tr -d ' ')
 [[ $qs_links -eq 2 ]] || fail quick-start "README.md links ](docs/quickstart.md) $qs_links times, want 2"

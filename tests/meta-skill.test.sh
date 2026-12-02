@@ -43,10 +43,10 @@ bullets=$(grep -cE '^- .*\(#223\)\.$' "$cl" || true)
 [[ $bullets -ge 4 ]] || check_fail "the changelog text has fewer than four (#223). bullets"
 bad=$(grep '^- ' "$cl" | grep -F '#223' | grep -vE '\(#223\)\.?$' || true)
 [[ -z $bad ]] || check_fail "a changelog bullet naming #223 does not end (#223): $bad"
-for page in README.md docs/setting-up.md; do
+for page in README.md docs/installing.md docs/setting-up.md docs/first-workflow.md docs/configuration.md docs/troubleshooting.md docs/uninstalling.md docs/updating.md; do
     ! grep -qF "or the sbx script" "$repo/$page" || check_fail "$page says the sbx script writes late for every command"
 done
-for page in README.md docs/setting-up.md .devcontainer/README.md .sbx/README.md; do
+for page in README.md docs/installing.md docs/setting-up.md docs/first-workflow.md docs/configuration.md docs/troubleshooting.md docs/uninstalling.md docs/updating.md .devcontainer/README.md .sbx/README.md; do
     ! grep -qiE 'three scripts' "$repo/$page" || check_fail "$page still says three scripts"
 done
 

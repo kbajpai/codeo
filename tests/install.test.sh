@@ -1467,9 +1467,10 @@ t_remove_from_home_leaves_project_settings() {
 
 t_readme_sections() {
     local want got h
-    want=$'## Contents\n## Start here\n## Requirements\n## Installing\n## Setting a project up\n## Your first workflow\n## Configuration\n## Troubleshooting\n## Updating\n## Uninstalling\n## The skills\n## More documentation\n## Contributing'
+    want=$'## How it works\n## Quick start\n## Documentation\n## The skills\n## Contributing'
     got=$(readme_headings "$repo/README.md" '##')
-    [[ $got == "$want" ]] || fail "README ## headings are not the thirteen in order: $got"
+    [[ $got == "$want" ]] || fail "README ## headings are not the five in order: $got"
+    ! grep -qxF '## Contents' "$repo/README.md" || fail "README still has ## Contents"
     for h in 'Tests' 'Checking a dossier' 'Replaying finished dossiers' 'Dev container'; do
         ! grep -qxF "## $h" "$repo/README.md" || fail "README still has ## $h"
     done
@@ -1690,7 +1691,7 @@ t_readme_install_blocks_match_the_script() {
 # is offered again.
 t_readme_has_no_offered_again_claim() {
     local f
-    for f in README.md docs/installing.md docs/updating.md CHANGELOG.md; do
+    for f in README.md docs/installing.md docs/setting-up.md docs/first-workflow.md docs/configuration.md docs/troubleshooting.md docs/uninstalling.md docs/updating.md CHANGELOG.md; do
         ! grep -qE 'offered again|offered them again|are offered' "$repo/$f" || fail "$f still says an install is offered again"
     done
 }

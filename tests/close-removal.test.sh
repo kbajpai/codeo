@@ -91,7 +91,7 @@ check_overlay() {
 msg=$(check_overlay "$out") || fail "$msg"
 
 # No page mentions PowerShell.
-for f in README.md .devcontainer/README.md .sbx/README.md CHANGELOG.md .codeo/overlays/*.md; do
+for f in README.md docs/installing.md docs/setting-up.md docs/first-workflow.md docs/configuration.md docs/troubleshooting.md docs/uninstalling.md docs/updating.md .devcontainer/README.md .sbx/README.md CHANGELOG.md .codeo/overlays/*.md; do
     ! grep -qi 'powershell' "$f" || fail "$f mentions PowerShell"
 done
 # Self-check: each mutant of the real overlay must fail, and from its own check.

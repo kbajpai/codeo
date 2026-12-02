@@ -177,7 +177,7 @@ case_changelog_fragment_exists() {
 case_docs_do_not_describe_the_old_update() {
     local f s
     for s in 'fetches the five host scripts' 'and changes nothing when one fails' "the \`codeo\` command, its scripts and the project's" "four script downloads" "downloads its four scripts from"; do
-        for f in README.md docs/container-templates.md; do
+        for f in README.md docs/container-templates.md docs/installing.md docs/setting-up.md docs/first-workflow.md docs/configuration.md docs/troubleshooting.md docs/uninstalling.md docs/updating.md; do
             if grep -qF -- "$s" "$f"; then fail "$f still says '$s'"; fi
         done
     done

@@ -6,8 +6,8 @@
 #                    <a id="..."></a> in that file; a bare #anchor resolves in the page itself
 #   self-checks      a broken file link, a broken anchor, an <a id> shim and a fenced link are each judged right
 #   slugs            a self-check: repeated headings get -1, -2 as GitHub does
-#   old_readme_slugs README.md carries each old "##" slug as a heading slug or an <a id> (armed in Task 8;
-#                    skipped unless CODEO_LINKS_OLD_SLUGS=1)
+#   old_readme_slugs README.md carries each old "##" slug as a heading slug or an <a id> (on by default;
+#                    on unless CODEO_LINKS_OLD_SLUGS=0)
 #
 #   bash tests/links.test.sh
 #
@@ -102,8 +102,8 @@ while IFS= read -r page; do
     done < <(link_errors "$page")
 done < <(git ls-files '*.md')
 
-# armed in Task 8: README.md keeps each old "##" slug, as a heading or an <a id> shim.
-if [[ "${CODEO_LINKS_OLD_SLUGS:-0}" == 1 ]]; then
+# on by default (CODEO_LINKS_OLD_SLUGS=0 turns it off): README.md keeps each old "##" slug, as a heading or an <a id> shim.
+if [[ "${CODEO_LINKS_OLD_SLUGS:-1}" == 1 ]]; then
     for slug in contents start-here requirements installing setting-a-project-up your-first-workflow \
         configuration troubleshooting updating uninstalling more-documentation; do
         has_anchor README.md "$slug" || fail old_readme_slugs "README.md has no heading or <a id> $slug"
