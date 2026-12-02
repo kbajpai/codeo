@@ -411,7 +411,7 @@ doctor_reports_a_drifted_container_script() {
     grep -q "^ok containers" <<<"$doc" || fail "clean project not ok"
     echo "# x" >>"$d/.devcontainer/codeo"
     doc=$(cd "$d" && bash "$plugin_root/scripts/doctor.sh" 2>/dev/null || true)
-    grep -q "^fail containers: differ.*[.]devcontainer/codeo" <<<"$doc" || fail "drift not reported"
+    grep -q "^fail containers: locally edited: .*[.]devcontainer/codeo" <<<"$doc" || fail "drift not reported"
     local p="$work/nocontainers"; git init -q "$p"; mkdir "$p/.codeo"; echo '{"schema":1,"repo":{"owner":"o","name":"r"},"baseBranch":"main"}' >"$p/.codeo/config.json"
     doc=$(cd "$p" && bash "$plugin_root/scripts/doctor.sh" 2>/dev/null || true)
     ! grep -q containers <<<"$doc" || fail "doctor checked containers in a project without them"

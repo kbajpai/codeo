@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -380,32 +380,49 @@ else
     report ok superpowers "cannot verify"
 fi
 
-# containers: only for a project that has them. The managed scripts must still match the plugin's templates
-# (scripts/containers.sh --check); the files a project edits (Dockerfile, devcontainer.json) are its own.
+# containers: only for a project that has them. Each managed script is classed by scripts/containers.sh --check
+# (ok, older, newer, edited, missing); older, edited and missing fail, a file newer than the plugin is an ok line
+# that says to update the plugin, and the --force refresh is named only when no file is newer (it would be refused).
+# The files a project edits (Dockerfile, devcontainer.json) are its own.
 if [[ -e $CODEO_PROJECT_ROOT/.devcontainer/codeo-container.sh || -e $CODEO_PROJECT_ROOT/.sbx/codeo-sandbox.sh ]]; then
     # Without plugin.repo and plugin.ref the container cannot install codeo (plugins.sh, devcontainer-start.sh).
     cont_msg=""
     if [[ $config_ok -eq 0 ]]; then
         report fail containers "skipped: config is unusable"
     else
-        if cont_out=$(bash "$CODEO_PLUGIN_ROOT/scripts/containers.sh" --check 2>&1); then
-            :
-        else
-            cont_bad=$(sed -n 's/^containers: \(older\|edited\|missing\) //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
-            if [[ -n $cont_bad ]]; then
-                cont_msg="differ from the templates: $cont_bad; refresh with: bash $CODEO_PLUGIN_ROOT/scripts/containers.sh --force"
-            else
-                cont_msg=$(head -n 1 <<<"$cont_out")
-            fi
+        cont_rc=0
+        cont_out=$(bash "$CODEO_PLUGIN_ROOT/scripts/containers.sh" --check 2>&1) || cont_rc=$?
+        cont_old=$(sed -n 's/^containers: \(older\|missing\) //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
+        cont_edited=$(sed -n 's/^containers: edited //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
+        cont_newer=$(sed -n 's/^containers: newer //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
+        if [[ -n $cont_old ]]; then
+            cont_msg="older than the plugin's templates or missing: $cont_old"
+        fi
+        if [[ -n $cont_edited ]]; then
+            cont_msg="${cont_msg:+$cont_msg; }locally edited: $cont_edited"
+        fi
+        if [[ -n $cont_newer ]]; then
+            cont_newer_msg="newer than this plugin's templates: $cont_newer; the plugin is behind the project, so set plugin.ref in .codeo/config.json to a release that carries them and update the plugin"
+            cont_msg="${cont_msg:+$cont_msg; }$cont_newer_msg"
+        elif [[ -n $cont_old || -n $cont_edited ]]; then
+            # A refresh is refused while a file is newer, so the command is named only when none is.
+            cont_msg="$cont_msg; refresh with: bash $CODEO_PLUGIN_ROOT/scripts/containers.sh --force (it overwrites a locally edited file, so review its diff first)"
+        fi
+        cont_fail=0; [[ $cont_rc -ne 0 ]] && cont_fail=1
+        if [[ $cont_rc -ne 0 && -z $cont_msg ]]; then
+            cont_msg=$(head -n 1 <<<"$cont_out")
         fi
         pin_gap=$(codeo_pin_missing "$CODEO_STATE_DIR/config.json")
         if [[ -n $pin_gap ]]; then
             pin_gap=${pin_gap//repo/plugin.repo}; pin_gap=${pin_gap//ref/plugin.ref}; pin_gap=${pin_gap// / and }
             pin_them=them; [[ $pin_gap == *" and "* ]] || pin_them=it
+            cont_fail=1
             cont_msg="${cont_msg:+$cont_msg; }the container scripts are present but .codeo/config.json has no $pin_gap, so the container cannot install codeo; set $pin_them (see docs/container-templates.md in the codeo plugin ($CODEO_PLUGIN_ROOT/docs/container-templates.md))"
         fi
-        if [[ -n $cont_msg ]]; then
+        if [[ $cont_fail -eq 1 ]]; then
             report fail containers "$cont_msg"
+        elif [[ -n $cont_msg ]]; then
+            report ok containers "$cont_msg"
         else
             report ok containers "managed scripts match the templates"
         fi

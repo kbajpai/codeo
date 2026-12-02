@@ -388,8 +388,55 @@ doctor_fails_containers_without_the_plugin_pin() {
     echo "# x" >> .devcontainer/codeo
     jq 'del(.plugin)' .codeo/config.json > .codeo/config.json.new && mv .codeo/config.json.new .codeo/config.json
     run
-    grep -q '^fail containers: differ from the templates: .*; the container scripts are present but' <<<"$out" || fail "both problems not reported"
+    grep -q '^fail containers: locally edited: .*; the container scripts are present but' <<<"$out" || fail "both problems not reported"
     grep -qF "refresh with: bash $plugin_root/scripts/containers.sh --force" <<<"$out" || fail "refresh path: $out"
+    rm -rf .devcontainer .sbx .codeo/overlays
+}
+
+containers_project_with_pin() {
+    jq '.codename = "widgets" | .plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    bash "$plugin_root/scripts/containers.sh" >/dev/null || fail "render failed"
+}
+
+doctor_containers_newer_only_is_ok_and_names_no_force() {
+    containers_project_with_pin
+    sed -i '2s/.*/# codeo-template: 9/' .devcontainer/codeo-host.sh
+    run
+    grep -q '^ok containers' <<<"$out" || fail "newer only not ok: $out"
+    grep -qF '.devcontainer/codeo-host.sh' <<<"$out" || fail "newer file not named: $out"
+    grep -qF 'plugin.ref' <<<"$out" || fail "plugin.ref not named: $out"
+    ! grep -qF -- '--force' <<<"$out" || fail "--force printed with a newer file: $out"
+    rm -rf .devcontainer .sbx .codeo/overlays
+}
+
+doctor_containers_older_names_the_refresh() {
+    containers_project_with_pin
+    sed -i 2d .devcontainer/codeo-track.sh
+    run
+    grep -q '^fail containers' <<<"$out" || fail "older not a failure: $out"
+    grep -qF "older than the plugin's templates or missing: .devcontainer/codeo-track.sh" <<<"$out" || fail "older clause: $out"
+    grep -qF "refresh with: bash $plugin_root/scripts/containers.sh --force" <<<"$out" || fail "refresh path: $out"
+    rm -rf .devcontainer .sbx .codeo/overlays
+}
+
+doctor_containers_edited_is_named() {
+    containers_project_with_pin
+    echo "# x" >> .devcontainer/codeo-container.sh
+    run
+    grep -q '^fail containers' <<<"$out" || fail "edited not a failure: $out"
+    grep -qF "locally edited: .devcontainer/codeo-container.sh" <<<"$out" || fail "edited clause: $out"
+    rm -rf .devcontainer .sbx .codeo/overlays
+}
+
+doctor_containers_newer_and_older_names_no_force() {
+    containers_project_with_pin
+    sed -i '2s/.*/# codeo-template: 9/' .devcontainer/codeo-host.sh
+    sed -i 2d .devcontainer/codeo-track.sh
+    run
+    grep -q '^fail containers' <<<"$out" || fail "mixed not a failure: $out"
+    grep -qF "older than the plugin's templates or missing: .devcontainer/codeo-track.sh" <<<"$out" || fail "older clause: $out"
+    grep -qF "newer than this plugin's templates: .devcontainer/codeo-host.sh" <<<"$out" || fail "newer clause: $out"
+    ! grep -qF -- '--force' <<<"$out" || fail "--force printed with a newer file: $out"
     rm -rf .devcontainer .sbx .codeo/overlays
 }
 
@@ -679,7 +726,7 @@ for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_confi
     doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
     doctor_skill_runs_the_script_with_the_flag \
     doctor_without_a_base_branch_key_says_config_is_unusable \
-    doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels doctor_fails_containers_without_the_plugin_pin doctor_overlays_ok_with_trailing_whitespace_and_crlf doctor_overlays_fail_on_a_duplicate_section \
+    doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels doctor_fails_containers_without_the_plugin_pin doctor_containers_newer_only_is_ok_and_names_no_force doctor_containers_older_names_the_refresh doctor_containers_edited_is_named doctor_containers_newer_and_older_names_no_force doctor_overlays_ok_with_trailing_whitespace_and_crlf doctor_overlays_fail_on_a_duplicate_section \
     doctor_overlays_hint_at_a_double_space_heading doctor_superpowers_json_without_plugins_key_is_not_a_fail \
     doctor_overlays_ok_when_none doctor_overlays_ok_counts_sections \
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
