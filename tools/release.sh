@@ -8,7 +8,8 @@
 #       origin, plugin.json, plugin.ref and the template CODEO_VERSION/.TH lines agree, and vX.Y.Z is
 #       higher than the current version. Writes nothing when it refuses.
 #   release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]
-#       From a clean clone of origin at the merged release commit (or --commit, an ancestor of origin/<base>):
+#       From a clean clone of origin at its tip, which must be the release commit (or --commit, an ancestor of
+#       origin/<base>; publish refuses naming --commit when other commits have merged after the release commit):
 #       checks agreement, SHA256SUMS and the suite; then tags, pushes, creates the GitHub Release and verifies
 #       the published files. --dry-run runs every check and prints what it would run. Never moves the tag.
 #   release.sh -h | --help
@@ -78,7 +79,10 @@ read_config() {
 # rendered_script_ver (CODEO_VERSION of the template and rendered codeo), man_ver and rendered_man_ver
 # (the .TH versions of the template and rendered codeo.1). All are without a v; an unreadable one is empty.
 read_versions() {
-    local dir=${1:-.}
+    local dir=${1:-.} f
+    for f in "$tpl_script" "$rendered_script" "$tpl_man" "$rendered_man"; do
+        [[ -r $dir/$f ]] || die "cannot read $dir/$f"
+    done
     plugin_ver=$(jq -r '.version // ""' "$dir/.claude-plugin/plugin.json") ||
         die "cannot read $dir/.claude-plugin/plugin.json"
     pin_ver=$(jq -r '.plugin.ref // ""' "$dir/$config") || die "cannot read $dir/$config"
@@ -207,6 +211,21 @@ publish_notes() {
         }' "$2"
 }
 
+# plugin_version_at <commit>   prints the plugin.json version at a commit, empty when it has none.
+plugin_version_at() { git show "$1:.claude-plugin/plugin.json" 2>/dev/null | jq -r '.version // ""' 2>/dev/null || true; }
+
+# release_commit <tag-version> <tip>   prints the oldest commit on the first-parent history of <tip> whose
+# plugin.json version is <tag-version>, walking back while the version stays equal; prints <tip> when its own
+# version differs.
+release_commit() {
+    local ver=$1 cur=$2 prev
+    [[ $(plugin_version_at "$cur") == "$ver" ]] || { echo "$cur"; return; }
+    while prev=$(git rev-parse --verify -q "$cur^1^{commit}") && [[ $(plugin_version_at "$prev") == "$ver" ]]; do
+        cur=$prev
+    done
+    echo "$cur"
+}
+
 # publish <tag> <commit-or-empty> <dry-run 0|1>
 cmd_publish() {
     local tag=$1 commit=$2 dry_run=$3 sha clone notes dl
@@ -228,6 +247,10 @@ cmd_publish() {
         git merge-base --is-ancestor "$sha" "$tip" || die "--commit $commit is not an ancestor of origin/$base_branch"
     else
         sha=$tip
+        local rel
+        rel=$(release_commit "${tag#v}" "$tip")
+        [[ $rel == "$tip" ]] ||
+            die "origin/$base_branch is at ${tip:0:7}, past the release commit ${rel:0:7}; pass --commit $rel to tag the release commit"
     fi
     check_tag_absent "$tag"
 

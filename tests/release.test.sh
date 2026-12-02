@@ -253,6 +253,16 @@ got=$(cd "$repo" && git status --porcelain | LC_ALL=C sort)
 want=$(printf '%s\n?? SHA256SUMS\n' "$want" | LC_ALL=C sort)
 assert_eq "status" "$want" "$got"
 
+case_desc=prepare_refuses_a_missing_template
+repo=$(new_release_repo)
+(cd "$repo" && git rm -q templates/containers/.devcontainer/codeo.1 && git commit -q -m "drop the template man page")
+before=$(cd "$repo" && git status --porcelain)
+rr prepare v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "names the file" "codeo.1" "$err"
+assert_contains "release line" "release:" "$err"
+assert_eq "tree unchanged" "$before" "$(cd "$repo" && git status --porcelain)"
+
 case_desc=prepare_assembles_the_changelog
 repo=$(new_release_repo)
 prev=$(cd "$repo" && grep -m1 '^## ' CHANGELOG.md)
@@ -398,7 +408,7 @@ if ((verify_rc == 0)); then
 fi
 
 case_desc=covered_equals_codeo_updates_downloads
-from_update=$(sed -n '/^cmd_update()/,/^}/p' "$plugin_root/.devcontainer/codeo" | grep -m1 '^[[:space:]]*for f in .*; do$' |
+from_update=$(awk '/^cmd_update\(\)/ { on = 1 } on && /^[[:space:]]*for f in .*; do$/ { print; exit } on && /^}/ { exit }' "$plugin_root/.devcontainer/codeo" |
     sed -E 's/^[[:space:]]*for f in (.*); do$/\1/' | tr ' ' '\n')
 from_script=$(sed -n '/^COVERED=(/,/)/p' "$plugin_root/tools/release.sh" | tr '\n' ' ' |
     sed -E 's/^COVERED=\((.*)\) *$/\1/' | tr -s ' ' '\n' | sed '/^$/d')
@@ -502,7 +512,8 @@ assert_clean
 
 case_desc=publish_notes_are_the_changelog_section
 new_published_repo
-prev=$(cd "$repo" && grep -m1 '^## v1' CHANGELOG.md)
+prev=$(awk '/^## / { n++; if (n == 2) { print; exit } }' "$repo/CHANGELOG.md")
+if [[ -z $prev ]]; then echo "FAIL: $case_desc — no previous heading in CHANGELOG.md"; failures=$((failures + 1)); fi
 rr publish v99.0.0
 assert_eq "rc" 0 "$rc"
 assert_eq "first line" "Config schema:" "$(head -n 1 "$gh_dir/notes" | cut -c1-14)"
@@ -514,7 +525,7 @@ case_desc=publish_refuses_pin_disagreement
 new_published_repo
 sed -i 's/"ref": "v99.0.0"/"ref": "v99.0.1"/' "$repo/.codeo/config.json"
 push_main "skew the pin"
-rr publish v99.0.0
+rr publish v99.0.0 --commit "$(cd "$repo" && git rev-parse HEAD)"
 assert_eq "rc" 1 "$rc"
 assert_contains "names the pin" "99.0.1" "$err"
 assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
@@ -524,7 +535,7 @@ case_desc=publish_refuses_stale_sums
 new_published_repo
 printf 'x' >> "$repo/.devcontainer/codeo-track.sh"
 push_main "change a covered file"
-rr publish v99.0.0
+rr publish v99.0.0 --commit "$(cd "$repo" && git rev-parse HEAD)"
 assert_eq "rc" 1 "$rc"
 assert_contains "names SHA256SUMS" "SHA256SUMS" "$err"
 assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
@@ -534,7 +545,7 @@ case_desc=publish_refuses_a_sums_list_missing_a_path
 new_published_repo
 sed -i '/  install.sh$/d' "$repo/SHA256SUMS"
 push_main "drop install.sh from the sums"
-rr publish v99.0.0
+rr publish v99.0.0 --commit "$(cd "$repo" && git rev-parse HEAD)"
 assert_eq "rc" 1 "$rc"
 assert_contains "names SHA256SUMS" "SHA256SUMS" "$err"
 assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
@@ -543,7 +554,7 @@ case_desc=publish_refuses_a_sums_list_with_an_extra_path
 new_published_repo
 (cd "$repo" && sha256sum tools/release.sh >> SHA256SUMS)
 push_main "add an extra path to the sums"
-rr publish v99.0.0
+rr publish v99.0.0 --commit "$(cd "$repo" && git rev-parse HEAD)"
 assert_eq "rc" 1 "$rc"
 assert_contains "names SHA256SUMS" "SHA256SUMS" "$err"
 assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
@@ -554,6 +565,20 @@ printf 'x' >> "$repo/.devcontainer/codeo-track.sh"
 push_main "later change to a covered file"
 rr publish v99.0.0 --commit "$rel_sha"
 assert_eq "rc" 0 "$rc"
+assert_contains "tag at the release commit" "$rel_sha	refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
+
+case_desc=publish_refuses_a_tip_past_the_release_commit
+new_published_repo
+printf "later\n" > "$repo/notes.txt"
+push_main "add a note"
+rr publish v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "names --commit" "--commit" "$err"
+assert_contains "names the release sha" "${rel_sha:0:7}" "$err"
+assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
+assert_not_contains "no gh create" "release create" "$(gh_calls)"
+rr publish v99.0.0 --commit "$rel_sha"
+assert_eq "rc with --commit" 0 "$rc"
 assert_contains "tag at the release commit" "$rel_sha	refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
 
 case_desc=publish_refuses_a_commit_not_on_the_base

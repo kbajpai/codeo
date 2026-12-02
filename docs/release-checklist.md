@@ -142,8 +142,9 @@ constrain other people and accidents, not the owner.
    bash tools/release.sh publish vX.Y.Z
    ```
 
-   `publish` clones `origin` at the merged release commit (`--commit <sha>` names another commit,
-   which must be an ancestor of `origin/main`), and refuses with exit 1, before any tag exists,
+   `publish` clones `origin` at its tip, which must be the release commit, and refuses
+   naming `--commit <sha>` when other commits have merged after it (`--commit` names the release
+   commit, an ancestor of `origin/main`). It also refuses with exit 1, before any tag exists,
    when the plugin's version, `plugin.ref` or the template versions disagree or differ from
    `vX.Y.Z`, when `SHA256SUMS` does not list exactly the covered files or does not match them, when
    the tag already exists locally or on `origin`, when `CHANGELOG.md` has no `vX.Y.Z` section opening
