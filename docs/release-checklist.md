@@ -168,6 +168,16 @@ constrain other people and accidents, not the owner.
    clean clone. `--dry-run` runs every one of those checks and prints
    what it would run, creating nothing.
 
+   When the release pull request merges on top of a `main` that changed a covered file, the merged
+   `SHA256SUMS` no longer matches that file and `publish` refuses before any tag exists. Land a
+   follow-up pull request that regenerates it: from a branch off `origin/main`, run
+   `sha256sum` over the covered files, sorted in the `C` locale, into `SHA256SUMS` at the repository
+   root (the command `prepare` runs is
+   `printf '%s\n' <covered files> | LC_ALL=C sort | xargs sha256sum > SHA256SUMS`), then run
+   `bash tools/release.sh publish vX.Y.Z --commit <that tip>`, where the tip is the follow-up's
+   merge commit on `origin/main` (`--commit` takes any ancestor of `origin/main`; `publish` checks
+   out that commit and tags it).
+
    Then it tags the commit (a lightweight tag), pushes the tag and checks that `origin` lists it.
 
 8. The same run creates the GitHub Release from the changelog section only (the lines between the
