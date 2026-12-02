@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4, done (the send-back from `qc.md` round 3). F16 and F17 are fixed (the release tests and the checklist follow #259's template stamps), with F18 and F21 folded in (`de4784a`); F7, F8, F15, F19, F20 are deferred. The configured `shell` build is `true` and exits 0, and `bash tests/run.sh` ends `all cases passed`. Nothing is open. Next: `/codeo:qc`, a full pass.
+Round 5, done (the send-back from `qc.md` round 4). F22 is fixed (the release fixture seeds a schema-naming fragment whenever no fragment names one, with a case that holds the schema-less state), with F23 and F24 folded in as checklist wording (`5230064`, `c8b5fd8`, `82502da`); F7, F8, F15, F19, F20 are deferred. The configured `shell` build is `true` and exits 0. Nothing is open. Next: `/codeo:qc`, a full pass.
 
 ## Questions
 
@@ -133,9 +133,31 @@ Base sync: `sync-main.sh` — the branch already contained `origin/main` (the me
 
 **Deferred minor findings:** those of rounds 1-3, plus F7, F8, F15, F19, F20.
 
+### Round 5
+2026-12-02
+(send-back from qc.md round 4)
+
+Base sync: `sync-main.sh` — the branch already contained `origin/main`; `overlap.sh 265` printed nothing. F22 was checked against `tools/changelog.sh` (lines 124-131: a schema comes from a fragment, else from a numeric newest section) and `new_release_repo` before any change; F23 and F24 against the checklist and `write_sums`. One implementer on sonnet; the controller read the checklist diff, and the implementer's red check (the new case fails under the old condition with two failures) is its own report. No separate scoped review was dispatched.
+
+**Built**
+- F22 (blocking, `5230064`): `new_release_repo` adds its `changelog.d/9000.md` whenever no fragment in the copy has a `Config schema:` line, not only when `changelog.d` is empty; an optional `seed_hook` lets a case seed the copy. New case `prepare_survives_a_schema_less_fragment_over_a_none_section` (a lone schema-less fragment over a `Config schema: none` section; `prepare` exits 0).
+- F23 (`c8b5fd8`): checklist step 6 gives the `git add -A` / commit / push block and says why `SHA256SUMS` needs it on the first release.
+- F24 (`82502da`): checklist step 7 says what to do when the release pull request merges over a changed covered file: a follow-up pull request regenerating `SHA256SUMS` with the command `write_sums` runs, then `publish --commit <that tip>`.
+
+**Documentation pages changed:** `docs/release-checklist.md` only.
+
+**Build:** suite `shell`: `true` exits 0. The implementer's run of `bash tests/release.test.sh` ended `all cases passed`; the whole suite is `/codeo:qc`'s.
+
+**Deviations from the plan, and why:** none.
+
+**Found, not fixed (out of scope):** `changelog.d/256.md` and `259.md` say `Config schema: none` (other issues' fragments; recorded under `qc.md` Notes for `/codeo:triage`).
+
+**Deferred minor findings:** those of rounds 1-4 (F7, F8, F15, F19, F20).
+
 ## Log
 
 - 2026-12-02 — implemented: 6 tasks, 8 commits `9b5aac2`..`704fb2c` · cost: codeo 1.0.14 · 40m · sonnet-5-5 792k in + 18.5M cached / 149k out
 - 2026-12-02 — implemented round 2 (send-back from qc.md round 1): F1, F2 fixed, F3-F6, F9, F10 folded in; commit e4755f3 · cost: codeo 1.0.14 · 23m · sonnet-5-5 176k in + 6.4M cached / 38k out
 - 2026-12-02 — implemented round 3 (send-back from qc.md round 2): F11 fixed, F12-F14 folded in; commits d692e4a..c430ca9 · cost: codeo 1.0.14 · 16m · sonnet-5-5 163k in + 6M cached / 33k out
 - 2026-12-02 — implemented round 4 (send-back from qc.md round 3): F16, F17 fixed, F18, F21 folded in; commit de4784a · cost: codeo 1.0.14 · 11m · sonnet-5-5 77k in + 2.2M cached / 8k out
+- 2026-12-02 — implemented round 5 (send-back from qc.md round 4): F22 fixed, F23, F24 folded in; commits 5230064..82502da · cost: codeo 1.0.14 · 8m · sonnet-5-5 152k in + 1.5M cached / 11k out
