@@ -528,6 +528,16 @@ assert_eq "rc" 1 "$rc"
 assert_contains "names SHA256SUMS" "SHA256SUMS" "$err"
 assert_contains "tag stays on origin" "refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
 
+case_desc=release_docs_name_the_script
+checklist=$(cat "$plugin_root/docs/release-checklist.md")
+assert_contains "checklist prepare" "bash tools/release.sh prepare" "$checklist"
+assert_contains "checklist publish" "bash tools/release.sh publish" "$checklist"
+assert_contains "checklist dry run" "--dry-run" "$checklist"
+assert_contains "checklist CODEO_VERSION" "CODEO_VERSION" "$checklist"
+assert_not_contains "checklist old move list" "move to the release before it" "$checklist"
+assert_contains "contributing heading" "## Cutting a release" "$(cat "$plugin_root/CONTRIBUTING.md")"
+assert_not_contains "install test ordering stub" "v1.0.15" "$(cat "$plugin_root/tests/install.test.sh")"
+
 if ((failures > 0)); then
     echo "$failures failure(s)"
     exit 1
