@@ -1,8 +1,8 @@
-# Issue (new) — issue
+# Issue #271 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/271 |
 | Updated | 2026-12-02 |
 
 ## Where this stands
