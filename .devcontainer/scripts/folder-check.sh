@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# codeo-template: 1
 # Whether a container's clone folder says what its workflow lock does, for devcontainer-start.sh.
 # The folder is the container's Docker name (.devcontainer/devcontainer.json runArgs --name), and
 # container-name.sh --docker is what the name should be.

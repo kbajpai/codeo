@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# codeo-template: 1
 # A Claude Code hook that titles a session after its container: "<window title> · <NN>-<first eight characters
 # of the session id>", where the window title is window-title.sh --print's ("codeo [home]" or
 # "codeo [#<N>]") and <NN> is the session's number in this container, two upper-case hex digits (00 to FF, then
