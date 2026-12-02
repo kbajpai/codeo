@@ -93,6 +93,15 @@ Calls I am making unless you say otherwise (each follows from the issue or from 
 
 - 2026-12-01 — to file with `/codeo:issue`: `/codeo:doctor` should check that `python3` is installed in the dev container (the engineer, on finding this container lacked it after #249 added it to the Dockerfile; the image had not been rebuilt). Collected by `/codeo:triage`.
 
+### Footprint
+
+```
+files:      scripts/containers.sh, scripts/doctor.sh, lib/container-stamp.sh, templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.sbx/codeo-sandbox.sh, .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/codeo-track.sh, .devcontainer/codeo.1, .devcontainer/scripts/*.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, tests/container-stamp.test.sh, tests/template-manifest.test.sh, tests/containers.test.sh, tests/doctor.test.sh, .github/workflows/ci.yml, docs/container-templates.md, docs/skills.md, docs/updating.md, README.md, CONTRIBUTING.md, changelog.d/259.md, docs/plans/2026-12-01-container-template-stamps-259.md, docs/plans/2026-12-02-container-template-stamps-259-round-2.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 | | |
@@ -111,15 +120,6 @@ Calls I am making unless you say otherwise (each follows from the issue or from 
 **Overlap.** `overlap.sh 259` printed nothing. #261 (README rewrite) and #265 (release script) were at `init`/questions with no footprint when checked; the plan's README task is a minimal edit that rebases onto #261, and a release script that bumps `CODEO_VERSION` in the two `codeo` copies touches the same files as the stamp lines, which `/codeo:implement` should re-check at its start with `overlap.sh`.
 
 **Filed for triage.** `/codeo:doctor` should check that `python3` is installed in the dev container (a loose end in `## Notes`, no issue number).
-
-### Footprint
-
-```
-files:      scripts/containers.sh, scripts/doctor.sh, lib/container-stamp.sh, templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.sbx/codeo-sandbox.sh, .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/codeo-track.sh, .devcontainer/codeo.1, .devcontainer/scripts/*.sh, .sbx/codeo-sandbox.sh, tests/container-stamp.test.sh, tests/template-manifest.test.sh, tests/containers.test.sh, tests/doctor.test.sh, .github/workflows/ci.yml, docs/container-templates.md, docs/skills.md, docs/updating.md, README.md, CONTRIBUTING.md, changelog.d/259.md, docs/plans/2026-12-01-container-template-stamps-259.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
 
 ## Log
 
