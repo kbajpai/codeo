@@ -68,6 +68,7 @@ rendered_man=.devcontainer/codeo.1
 # Sets owner, repo_name and base_branch from .codeo/config.json in the current directory.
 read_config() {
     [[ -f $config ]] || die "no $config here"
+    jq -e . "$config" >/dev/null 2>&1 || die "cannot read $config"
     owner=$(jq -er '.repo.owner' "$config") || die "$config has no repo.owner"
     repo_name=$(jq -er '.repo.name' "$config") || die "$config has no repo.name"
     base_branch=$(jq -er '.baseBranch' "$config") || die "$config has no baseBranch"
@@ -78,8 +79,9 @@ read_config() {
 # (the .TH versions of the template and rendered codeo.1). All are without a v; an unreadable one is empty.
 read_versions() {
     local dir=${1:-.}
-    plugin_ver=$(jq -r '.version // ""' "$dir/.claude-plugin/plugin.json")
-    pin_ver=$(jq -r '.plugin.ref // ""' "$dir/$config")
+    plugin_ver=$(jq -r '.version // ""' "$dir/.claude-plugin/plugin.json") ||
+        die "cannot read $dir/.claude-plugin/plugin.json"
+    pin_ver=$(jq -r '.plugin.ref // ""' "$dir/$config") || die "cannot read $dir/$config"
     pin_ver=${pin_ver#v}
     script_ver=$(sed -n 's/^CODEO_VERSION=//p' "$dir/$tpl_script" | head -n 1)
     rendered_script_ver=$(sed -n 's/^CODEO_VERSION=//p' "$dir/$rendered_script" | head -n 1)
@@ -154,10 +156,12 @@ check_tag_absent() {
     esac
 }
 
-# restore_tree   puts the tree back at its starting commit and removes SHA256SUMS.
+# restore_tree   puts the tree back at its starting commit: the clean-tree preflight guarantees no untracked file
+# existed before the first write, so removing every untracked file is exact.
 restore_tree() {
-    git reset -q --hard HEAD
     rm -f SHA256SUMS
+    git reset -q --hard HEAD || true
+    git clean -fdq || true
 }
 
 # prepare <tag> <date>
@@ -208,6 +212,12 @@ cmd_publish() {
     local tag=$1 commit=$2 dry_run=$3 sha clone notes dl
     tmp='' keep=0 # global: the EXIT trap reads them
     cd "$root"
+    local missing= t
+    for t in gh curl jq sha256sum; do
+        command -v "$t" >/dev/null 2>&1 || missing+=" $t"
+    done
+    [[ -z $missing ]] || die "publish needs these tools, missing:$missing"
+    gh auth status >/dev/null 2>&1 || die "gh is not logged in (gh auth status fails)"
     read_config
     git fetch -q origin "$base_branch" --tags || die "cannot fetch $base_branch from origin"
     local tip

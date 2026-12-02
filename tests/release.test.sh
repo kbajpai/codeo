@@ -297,6 +297,31 @@ assert_eq "rc" 1 "$rc"
 assert_contains "names check" "containers check is not green" "$err"
 assert_clean
 
+case_desc=failed_prepare_removes_a_file_the_containers_script_wrote
+repo=$(new_release_repo)
+{
+    echo '#!/usr/bin/env bash'
+    echo 'echo junk > stray-file.txt'
+    echo 'exit 1'
+} > "$repo/scripts/containers.sh"
+commit_all "stub writing a stray file"
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 1 "$rc"
+assert_clean
+assert_eq "stray file gone" "no" "$([[ -e $repo/stray-file.txt ]] && echo yes || echo no)"
+
+case_desc=refuses_an_unreadable_plugin_json_or_config
+for f in .claude-plugin/plugin.json .codeo/config.json; do
+    repo=$(new_release_repo)
+    (cd "$repo" && git rm -q "$f")
+    commit_all "remove $f"
+    rr prepare v99.0.0
+    assert_eq "rc $f" 1 "$rc"
+    assert_contains "names $f" "$f" "$err"
+    assert_contains "release line $f" "release:" "$err"
+    assert_clean
+done
+
 covered_paths=".devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh"
 sum_paths() { sed 's/^[0-9a-f]*  //' "$1/SHA256SUMS"; }
 
@@ -351,7 +376,8 @@ assert_eq "covered count" 7 "$(printf '%s\n' "$from_script" | wc -l | tr -d ' ')
 # ---- publish ----------------------------------------------------------------------------------------
 
 # A stub gh first on PATH. It records each call to $gh_dir/calls; "release create" saves the notes file it is
-# given to $gh_dir/notes and exits 0 (1 while $gh_dir/fail_create exists); "release download" copies
+# given to $gh_dir/notes and exits 0 (1 while $gh_dir/fail_create exists); "auth status" exits 0 (1 while
+# $gh_dir/fail_auth exists); "release download" copies
 # $gh_dir/sums into --dir.
 gh_dir="$scratch_root/gh"
 mkdir -p "$gh_dir/bin"
@@ -365,6 +391,9 @@ for a in "$@"; do
     prev=$a
 done
 case "${1:-} ${2:-}" in
+"auth status")
+    if [[ -e $GH_STUB_DIR/fail_auth ]]; then echo "stub gh: not logged in" >&2; exit 1; fi
+    ;;
 "release create")
     if [[ -e $GH_STUB_DIR/fail_create ]]; then echo "stub gh: create failed" >&2; exit 1; fi
     ;;
@@ -387,7 +416,7 @@ new_published_repo() {
     commit_all "release v99.0.0"
     (cd "$repo" && git push -q origin HEAD:main)
     rel_sha=$(cd "$repo" && git rev-parse HEAD)
-    rm -rf "$gh_dir/calls" "$gh_dir/notes" "$gh_dir/fail_create" "$scratch_root/raw"
+    rm -rf "$gh_dir/calls" "$gh_dir/notes" "$gh_dir/fail_create" "$gh_dir/fail_auth" "$scratch_root/raw"
     cp "$repo/SHA256SUMS" "$gh_dir/sums"
     local f
     for f in $covered_paths; do
@@ -503,6 +532,49 @@ CODEO_RELEASE_TEST_CMD=false rr publish v99.0.0
 assert_eq "rc" 1 "$rc"
 assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
 assert_not_contains "no gh create" "release create" "$(gh_calls)"
+
+case_desc=publish_refuses_a_missing_tool
+new_published_repo
+nogh="$scratch_root/nogh"
+if [[ ! -d $nogh ]]; then
+    mkdir -p "$nogh"
+    for d in /usr/bin /bin; do
+        for f in "$d"/*; do
+            [[ -x $f && ${f##*/} != gh && ! -e $nogh/${f##*/} ]] && ln -s "$f" "$nogh/${f##*/}"
+        done
+    done
+fi
+for flags in "" "--dry-run"; do
+    rc=0
+    # shellcheck disable=SC2086
+    out=$(cd "$repo" && PATH="$nogh" bash tools/release.sh publish v99.0.0 $flags 2>"$scratch_root/err") || rc=$?
+    err=$(cat "$scratch_root/err")
+    assert_eq "rc [$flags]" 1 "$rc"
+    assert_contains "names gh [$flags]" "gh" "$err"
+    assert_contains "release line [$flags]" "release:" "$err"
+    assert_eq "no origin tag [$flags]" "" "$(origin_tag v99.0.0)"
+done
+
+case_desc=publish_refuses_when_gh_is_not_logged_in
+new_published_repo
+: > "$gh_dir/fail_auth"
+for flags in "" "--dry-run"; do
+    # shellcheck disable=SC2086
+    rr publish v99.0.0 $flags
+    assert_eq "rc [$flags]" 1 "$rc"
+    assert_contains "names auth [$flags]" "gh auth status" "$err"
+    assert_eq "no origin tag [$flags]" "" "$(origin_tag v99.0.0)"
+    assert_not_contains "no gh create [$flags]" "release create" "$(gh_calls)"
+done
+rm -f "$gh_dir/fail_auth"
+
+case_desc=publish_refuses_a_version_that_is_not_the_commits
+new_published_repo
+rr publish v99.0.1
+assert_eq "rc" 1 "$rc"
+assert_contains "names the commit's version" "99.0.0" "$err"
+assert_contains "names the tag's version" "99.0.1" "$err"
+assert_eq "no origin tag" "" "$(origin_tag v99.0.1)"
 
 case_desc=publish_keeps_the_tag_when_the_release_fails
 new_published_repo

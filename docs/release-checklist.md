@@ -102,6 +102,16 @@ constrain other people and accidents, not the owner.
    `docs/updating.md` or `tests/`: the example versions on those pages and in
    `tests/install.test.sh` do not follow releases.
 
+   When a project keeps a golden directory of finished dossiers, replay it in the release worktree
+   after `prepare` and before the pull request is opened (the replay reads dossiers and needs no
+   tag, so nothing waits on it after the merge):
+
+   ```bash
+   CODEO_GOLDEN_DIR=<the project's golden directory> bash tests/replay.test.sh
+   ```
+
+   It must end `all as expected`.
+
    Read the `Shared state:` line the changelog gets against the dossier conventions below, and the
    `Config schema:` line (the newest section's number with `(unchanged)` when no fragment names
    one) against the release's actual schema. A leftover `## Unreleased` heading in `CHANGELOG.md`
@@ -120,15 +130,6 @@ constrain other people and accidents, not the owner.
    The changelog's `Shared state:` line must name every dossier convention a script or a skill
    reads back, today `qc round at review: <k>`, `### Round <n> — stashed|abandoned` and the forms
    the dossier checker reads, since a project mid-workflow carries dossiers written to them.
-
-   When a project keeps a golden directory of finished dossiers, replay it once the release pull
-   request has merged and before step 7:
-
-   ```bash
-   CODEO_GOLDEN_DIR=<the project's golden directory> bash tests/replay.test.sh
-   ```
-
-   It must end `all as expected`.
 
 7. After the release pull request merges, run `publish` right away. Between the merge and the tag
    push `main`'s `plugin.ref` names a tag that does not exist: `plugins.sh` keeps the installed
@@ -167,6 +168,11 @@ constrain other people and accidents, not the owner.
    ```bash
    gh release edit vX.Y.Z --notes-file <the section>
    ```
+
+   When `gh release create` fails, or the Release's `SHA256SUMS` differs from the committed one, the
+   tag stays (a pushed tag is never moved) and `publish` prints the repair command: the
+   `gh release create` line above, or for a differing asset
+   `cd <the clone> && gh release upload vX.Y.Z SHA256SUMS --clobber`.
 
 A pushed tag is never moved. A fix ships as the next version. The tag ruleset's admin bypass would
 let the owner move one by mistake, so this rule is a convention that GitHub does not enforce.
