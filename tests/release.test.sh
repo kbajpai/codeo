@@ -69,9 +69,11 @@ new_release_repo() {
         mkdir -p "$repo/$(dirname "$f")"
         cp -p "$plugin_root/$f" "$repo/$f"
     done < <(cd "$plugin_root" && git ls-files --cached --others --exclude-standard -- "${seed_paths[@]}")
-    # Right after a release changelog.d holds no fragment and the section above may not name a schema number: the
-    # fixture then carries a fragment of its own, so prepare has something to assemble.
-    if ! ls "$repo"/changelog.d/[0-9]*.md >/dev/null 2>&1; then
+    # Tests seed state through the optional seed_hook (a string of shell run with cwd at the scratch copy).
+    [[ -z ${seed_hook:-} ]] || (cd "$repo" && eval "$seed_hook")
+    # The tree may hold no fragment, or only fragments that name no schema, while the newest CHANGELOG.md section
+    # says none: the fixture then carries a fragment of its own that names one, so prepare has a schema to assemble.
+    if ! grep -qs '^Config schema: ' "$repo"/changelog.d/[0-9]*.md; then
         mkdir -p "$repo/changelog.d"
         printf 'Config schema: 1 (unchanged)\nShared state: none\nSafe to bump mid-workflow: yes\n\n- A fixture change.\n' > "$repo/changelog.d/9000.md"
     fi
@@ -177,6 +179,16 @@ commit_all "fragment for v99.0.1"
 rr prepare v99.0.1 --date 2026-12-03
 assert_eq "rc second" 0 "$rc"
 assert_eq "plugin version" 99.0.1 "$(cd "$repo" && jq -r .version .claude-plugin/plugin.json)"
+
+case_desc=prepare_survives_a_schema_less_fragment_over_a_none_section
+seed_hook='rm -f changelog.d/[0-9]*.md
+    printf "Shared state: none\nSafe to bump mid-workflow: yes\n\n- An ordinary change.\n" > changelog.d/300.md
+    awk '"'"'!d && /^## v/ { h = 1 } h && !d && /^Config schema: / { print "Config schema: none"; d = 1; next } { print }'"'"' CHANGELOG.md > CHANGELOG.new && mv CHANGELOG.new CHANGELOG.md'
+repo=$(new_release_repo)
+unset seed_hook
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 0 "$rc"
+assert_contains "schema from the fixture fragment" "Config schema: 1" "$(grep -m1 '^Config schema: ' "$repo/CHANGELOG.md")"
 
 case_desc=refuses_wrong_branch
 repo=$(new_release_repo)
