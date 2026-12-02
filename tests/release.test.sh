@@ -167,6 +167,14 @@ rr prepare v99.0.0
 assert_eq "rc origin tag" 1 "$rc"
 assert_clean
 
+case_desc=refuses_when_origin_unreachable
+repo=$(new_release_repo)
+(cd "$repo" && git remote set-url origin "$scratch_root/no-such-origin.git")
+rr prepare v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "names origin" "origin" "$err"
+assert_clean
+
 if ((failures > 0)); then
     echo "$failures failure(s)"
     exit 1

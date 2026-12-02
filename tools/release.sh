@@ -114,9 +114,13 @@ cmd_prepare() {
     if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
         die "tag $tag already exists locally"
     fi
-    if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
-        die "tag $tag already exists on origin"
-    fi
+    local ls_rc=0
+    git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1 || ls_rc=$?
+    case $ls_rc in
+    0) die "tag $tag already exists on origin" ;;
+    2) ;;
+    *) die "cannot reach origin to check for tag $tag" ;;
+    esac
     check_agreement .
     current=$plugin_ver
     [[ $(codeo_version_cmp "${tag#v}" "$current") == 1 ]] || die "$tag is not higher than the current version $current"
