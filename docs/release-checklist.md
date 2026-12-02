@@ -113,12 +113,22 @@ constrain other people and accidents, not the owner.
    sorted in the `C` locale, and it covers `.devcontainer/codeo`, `.devcontainer/codeo-container.sh`,
    `.devcontainer/codeo-host.sh`, `.devcontainer/codeo-track.sh`, `.devcontainer/codeo.1`,
    `.sbx/codeo-sandbox.sh` and `install.sh`. `sha256sum -c SHA256SUMS` run at the root of a checkout
-   verifies it. It is written by `prepare` into the release pull request, not kept on `main` between
-   releases, and attached to the GitHub Release.
+   verifies it. Each `prepare` rewrites it and the release pull request commits it, so it is on `main`
+   after every release; between releases it can lag the files, and `publish` refuses a commit where it
+   does not match them. It is attached to the GitHub Release.
 
    The changelog's `Shared state:` line must name every dossier convention a script or a skill
    reads back, today `qc round at review: <k>`, `### Round <n> — stashed|abandoned` and the forms
    the dossier checker reads, since a project mid-workflow carries dossiers written to them.
+
+   When a project keeps a golden directory of finished dossiers, replay it once the release pull
+   request has merged and before step 7:
+
+   ```bash
+   CODEO_GOLDEN_DIR=<the project's golden directory> bash tests/replay.test.sh
+   ```
+
+   It must end `all as expected`.
 
 7. After the release pull request merges, run `publish` right away. Between the merge and the tag
    push `main`'s `plugin.ref` names a tag that does not exist: `plugins.sh` keeps the installed
@@ -157,14 +167,6 @@ constrain other people and accidents, not the owner.
    ```bash
    gh release edit vX.Y.Z --notes-file <the section>
    ```
-
-   When a project keeps a golden directory of finished dossiers, replay it too, before step 7:
-
-   ```bash
-   CODEO_GOLDEN_DIR=<the project's golden directory> bash tests/replay.test.sh
-   ```
-
-   It must end `all as expected`.
 
 A pushed tag is never moved. A fix ships as the next version. The tag ruleset's admin bypass would
 let the owner move one by mistake, so this rule is a convention that GitHub does not enforce.
