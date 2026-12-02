@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written and the verdict is back to `/codeo:plan`. The build and the full suite pass, five of the six acceptance criteria are met, and the sixth is not: a rendered copy in this repository that carries a higher stamp than its template passes `containers.sh --check`, so CI and the own-files test let it through (F1). The independent review also found a GNU-only `sed` pattern that would bring the downgrade back on a macOS host (F2). Both trace to the plan's design and code listing, and the plan's footprint also lacks `.devcontainer/README.md` (F7). A second plan round settles them, then `/codeo:implement` fixes them.
+Round 2 is written and the verdict is clear. The build and the full suite pass and all six acceptance criteria are met: round 1's two blocking findings (a differing, higher-stamped copy passed this repository's own check; a GNU-only `sed` pattern) are fixed and re-exercised. Three non-blocking findings remain (F8-F10). Next is `/codeo:close`.
 
 ## Questions
 
@@ -111,7 +111,77 @@ Where it goes: `/codeo:plan`. F1 and the footprint (F7) are the plan's to settle
 
 **Verdict: back to `/codeo:plan`.**
 
+
+### Round 2 — 2026-12-02
+
+(send-back from round 1 answered by `plan.md` round 2 and `implement.md` round 2)
+
+Graded base: 91240f96ec673f35331f3c3a67d016e929b3f1b7
+
+**Sync and overlap.** `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0, so no `Behind:` line). `overlap.sh 259` printed nothing (exit 0); `overlap.sh --outside 259` printed nothing (exit 0), so every changed path is inside round 2's footprint. `inflight.sh` shows #261 sequenced after #259 and #265 beside it, both answered in earlier rounds (Q1, Q2, Q6).
+
+**Scope.** `scope.sh origin/main HEAD`: `suite.shell=true`, "suite shell needed for unclassified paths" (`.codeo/259/*`, `.github/workflows/ci.yml`, `CONTRIBUTING.md`, `README.md`, `changelog.d/259.md`, `templates/containers.manifest`, `templates/containers/...`). `git diff origin/main...HEAD --stat`: 43 files changed, 1434 insertions(+), 61 deletions(-). No environment is configured, so there is no `#### Environment` block and nothing about a lease.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0.
+
+**Tests.** `bash tests/run.sh` (80 test files, run whole because the diff changes the code every criterion rests on): exit 0, output `all cases passed`.
+
+**Round 1's findings, re-checked against the new head.**
+
+- F1 (blocking in round 1) — fixed by `28d573d`. In a scratch clone of this head, the same injection that passed before (stamp 2 on `.devcontainer/codeo-track.sh` plus `echo injected`) now gives `containers: newer .devcontainer/codeo-track.sh`, the stderr line `containers: a newer copy here is drift: the templates in this checkout are the source; run containers.sh --stamp if you changed a template, or containers.sh --force --allow-downgrade to restore the copy`, and `--check` exit 1. `--force` exits 1; `--force --allow-downgrade` wrote 14 files and `--check` then exits 0. A clean clone's `--check` exits 0. The same newer file in a project that is not the plugin's checkout still exits 0 (`project_newer_rc=0`). `check_fails_on_a_newer_copy_in_the_plugins_own_checkout` in `tests/containers.test.sh` holds it.
+- F2 (blocking in round 1) — fixed by `f471b9a`. `lib/container-stamp.sh:8` and the `cont_old=` line of `scripts/doctor.sh` use `sed -En`. `grep -rnE '\bsed\b' scripts lib hooks .devcontainer/scripts templates/containers | grep -F '\|' | grep -vE 'sed( +-[a-zA-Z]+)* +-[a-zA-Z]*[Er]'` prints nothing, and the new guard case in `tests/container-stamp.test.sh` holds it. BSD `sed` itself cannot be run here; `-E` with plain `(a|b)` is POSIX ERE.
+- F3 fixed by `e045f56`: `changelog.d/259.md:3` reads `Safe to bump mid-workflow: yes, with steps: run containers.sh --force to refresh the managed container files (existing projects' files have no stamp and class older until then)`.
+- F4 fixed by `ff1f59f`: a project with one newer and one missing file gives `fail containers: older than the plugin's templates or missing: .sbx/codeo-sandbox.sh; newer than this plugin's templates: .devcontainer/codeo-host.sh; … to restore the missing files without touching the newer ones, run: bash <plugin>/scripts/containers.sh (it writes only absent files)`, with no `--force` (`doctor_containers_newer_and_missing_names_the_plain_run`).
+- F5 fixed by `e045f56`: `docs/container-templates.md:126` says a stamp of ten or more digits, or any other malformed stamp, counts as no stamp, so the file is `older` and `--force` overwrites it.
+- F6 is still the loose end `plan.md` Q5 left.
+- F7 fixed: `plan.md` round 2's footprint lists `.devcontainer/README.md`.
+
+**Criteria, exercised against a scratch project** (the clone's scripts rendered into a fresh git repo, then each state made by hand; real output):
+
+```
+newer only (stamp 9 on codeo-host.sh):
+  ok containers: newer than this plugin's templates: .devcontainer/codeo-host.sh; the plugin is behind the project, so set plugin.ref in .codeo/config.json to a release that carries them and update the plugin
+  occurrences of --force in doctor's output: 0
+--force with that newer file: exit 1; sha256 of every file before and after: identical
+--force --allow-downgrade: 14 files written
+older only (stamp line deleted), doctor:
+  fail containers: older than the plugin's templates or missing: .devcontainer/codeo-track.sh; refresh with: bash <plugin>/scripts/containers.sh --force (it overwrites a locally edited file, so review its diff first)
+edited (a line appended, stamp equal):
+  containers: edited .devcontainer/codeo-container.sh
+  fail containers: locally edited: .devcontainer/codeo-container.sh; refresh with: bash <plugin>/scripts/containers.sh --force (it overwrites ...)
+```
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | With files stamped newer than the plugin's templates, doctor's containers check does not print a --force command and names plugin.ref as the fix. | `doctor_containers_newer_only_is_ok_and_names_no_force`, `doctor_containers_newer_and_older_names_no_force`, `doctor_containers_newer_and_missing_names_the_plain_run` in `tests/doctor.test.sh`; the scratch run (0 occurrences of `--force`, `plugin.ref` named on the `ok containers` line) | met |
+| 2 | With files older, it prints the --force refresh command. | `doctor_containers_older_names_the_refresh`; the scratch run (older only) | met |
+| 3 | A byte difference under an equal stamp is reported as locally edited. | `doctor_containers_edited_is_named`, `check_classifies_older_newer_edited_missing`, `check_reports_a_drifted_script`; the scratch run (edited) | met |
+| 4 | `containers.sh --force` exits non-zero and writes nothing over a newer-stamped file; with `--allow-downgrade` it writes. | `force_refuses_to_downgrade` (whole-tree hash before and after), `allow_downgrade_writes`, `allow_downgrade_alone_is_a_usage_error`; the scratch run (exit 1, tree identical; then 14 files written) | met |
+| 5 | CI fails when a rendered copy in this repo differs from the HEAD template. | `.github/workflows/ci.yml:22-23` (`bash scripts/containers.sh --check`) and `codeos_own_files_match_their_templates` (`tests/containers.test.sh`), both of which now fail on a higher-stamped differing copy: the scratch clone with stamp 2 plus `echo injected` exits 1; `check_fails_on_a_newer_copy_in_the_plugins_own_checkout` pins it | met (not met in round 1, F1) |
+| 6 | Tests cover the three classifications and the refusal. | `check_classifies_older_newer_edited_missing`, `force_refuses_to_downgrade`, `tests/container-stamp.test.sh`, `stamp_bumps_only_what_changed`, the doctor cases above | met |
+
+**Documentation.** `docs/container-templates.md` (the own-checkout exit rule with its stderr text copied from `scripts/containers.sh`, the ten-digit stamp rule, doctor's per-class wording including the missing-beside-newer clause, the classification flowchart with its new own-checkout branch), `.devcontainer/README.md:303`, `README.md`, `docs/skills.md`, `docs/updating.md`, `CONTRIBUTING.md` and `changelog.d/259.md` match the code line by line against `scripts/containers.sh` and the `containers` block of `scripts/doctor.sh`. No page narrates the issue (`grep` for "now", "no longer" and issue numbers in `docs/container-templates.md` finds none). The plan's claim that the other pages need no change holds: the lines that mention `--check` and `newer` elsewhere describe doctor or `--force`, not `--check`'s exit. The Mermaid block was read, not rendered: no render tool runs here and the project's overlay sets no render rule; its quotes and brackets balance, every node id is unique and every edge target is defined.
+
+**Invariants and overlay rules.** None configured: `.invariants` is unset and `overlay.sh qc invariants-extra` exits 3.
+
+**Independent review** (opus, `QC review:`, given the criteria and the diff only): no Critical and no Important findings; two Minor; it ran `containers.sh --check` against this repository's rendered copies with the stamp raised, lowered, removed, a 10-digit stamp, `01`, an extra line, and the file deleted, and each exits 1 (a clean head exits 0). Its verdict in its words: "Ready to merge: Yes".
+
+**Findings.**
+
+- **F8 — non-blocking — plan's.** In codeo's own checkout, doctor's `containers` line for a `newer` copy says "the plugin is behind the project, so set plugin.ref …", advice that cannot fix drift there; the correct stderr line from `containers.sh` is dropped because doctor reads only the `containers: <class>` lines. Only a maintainer running doctor in this repository sees it, and it fails, so the drift is not hidden. The code does what the plan says (round 2's plan left doctor's own-checkout wording out), so the wording is the plan's. Already listed as a deferred minor in `implement.md` round 2. Evidence: `scripts/doctor.sh` containers block, the reviewer's reproduction.
+- **F9 — non-blocking — implement's, the same loose end as F6.** `codeo_template_stamp_set` inserts a second stamp line over a template stamp of ten or more digits (`lib/container-stamp.sh:69-75`); `tests/template-manifest.test.sh` fails it ("has 2 stamp lines"), so it cannot ship. A maintainer-only path, left as a loose end by `plan.md` Q5.
+- **F10 — non-blocking — implement's.** `.devcontainer/README.md:308` lists only older, edited and missing as the causes of `--check` exit 1 while the own-checkout exception sits in the bullet at `:303`; the two do not contradict. Carried from the final review in `implement.md` round 2.
+
+Deferred minors from `implement.md` round 2 (the own-checkout test's `! grep -qv` passing on empty output, the sed guard's per-line scope) stay non-blocking and unchanged. The loose end for `/codeo:triage` carried from `plan.md` still stands: `/codeo:doctor` should check that `python3` is installed in the dev container; the same list gains F8 (doctor's own-checkout wording) and F9 (`--stamp` over a ten-digit template stamp).
+
+No `/codeo:issue` was filed in this pass.
+
+Where it goes: forward to `/codeo:close`. Every acceptance criterion is met, the build and the full suite pass, and no finding blocks the merge.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-02 — Q1-Q2 raised (overlaps with #261 and #265 at step 2) · cost: codeo 1.0.14 · 0m · opus-5-5 281k in + 632k cached / 1k out
 - 2026-12-02 — Q1-Q2 answered; round 1: build and suite pass, five of six criteria met, F1 and F2 blocking, back to `/codeo:plan` · cost: codeo 1.0.14 · 29m · opus-5-5 387k in + 2.4M cached / 20k out · sonnet-5-5 52k in + 4.5M cached / 15k out
+- 2026-12-02 — round 2: build and suite pass, all six criteria met, round 1's F1-F5 and F7 fixed, F8-F10 non-blocking, verdict clear — forward to `/codeo:close` · cost: codeo 1.0.14 · 10m · opus-5-5 306k in + 2.8M cached / 17k out · sonnet-5-5 236k in + 28k cached / 5k out
