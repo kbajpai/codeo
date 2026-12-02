@@ -393,6 +393,7 @@ if [[ -e $CODEO_PROJECT_ROOT/.devcontainer/codeo-container.sh || -e $CODEO_PROJE
         cont_rc=0
         cont_out=$(bash "$CODEO_PLUGIN_ROOT/scripts/containers.sh" --check 2>&1) || cont_rc=$?
         cont_old=$(sed -En 's/^containers: (older|missing) //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
+        cont_missing=$(sed -En 's/^containers: missing //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
         cont_edited=$(sed -n 's/^containers: edited //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
         cont_newer=$(sed -n 's/^containers: newer //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
         if [[ -n $cont_old ]]; then
@@ -403,6 +404,9 @@ if [[ -e $CODEO_PROJECT_ROOT/.devcontainer/codeo-container.sh || -e $CODEO_PROJE
         fi
         if [[ -n $cont_newer ]]; then
             cont_newer_msg="newer than this plugin's templates: $cont_newer; the plugin is behind the project, so set plugin.ref in .codeo/config.json to a release that carries them and update the plugin"
+            if [[ -n $cont_missing ]]; then
+                cont_newer_msg="$cont_newer_msg; to restore the missing files without touching the newer ones, run: bash $CODEO_PLUGIN_ROOT/scripts/containers.sh (it writes only absent files)"
+            fi
             cont_msg="${cont_msg:+$cont_msg; }$cont_newer_msg"
         elif [[ -n $cont_old || -n $cont_edited ]]; then
             # A refresh is refused while a file is newer, so the command is named only when none is.

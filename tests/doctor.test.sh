@@ -446,6 +446,19 @@ doctor_containers_newer_and_older_names_no_force() {
     rm -rf .devcontainer .sbx .codeo/overlays
 }
 
+doctor_containers_newer_and_missing_names_the_plain_run() {
+    containers_project_with_pin
+    sed -i '2s/.*/# codeo-template: 9/' .devcontainer/codeo-host.sh
+    rm .sbx/codeo-sandbox.sh
+    run
+    line=$(grep '^fail containers' <<<"$out") || fail "not a failure: $out"
+    grep -qF "missing: .sbx/codeo-sandbox.sh" <<<"$line" || fail "missing clause: $line"
+    grep -qF "newer than this plugin's templates: .devcontainer/codeo-host.sh" <<<"$line" || fail "newer clause: $line"
+    grep -qF "run: bash $plugin_root/scripts/containers.sh (it writes only absent files)" <<<"$line" || fail "plain run not named: $line"
+    ! grep -qF -- '--force' <<<"$out" || fail "--force printed with a newer file: $out"
+    rm -rf .devcontainer .sbx .codeo/overlays
+}
+
 plugin_version=$(jq -r .version "$plugin_root/.claude-plugin/plugin.json")
 
 doctor_plugin_pin_ok_when_the_pin_is_this_plugin() {
@@ -732,7 +745,7 @@ for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_confi
     doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
     doctor_skill_runs_the_script_with_the_flag \
     doctor_without_a_base_branch_key_says_config_is_unusable \
-    doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels doctor_fails_containers_without_the_plugin_pin doctor_containers_newer_only_is_ok_and_names_no_force doctor_containers_older_names_the_refresh doctor_containers_edited_is_named doctor_containers_newer_and_older_names_no_force doctor_overlays_ok_with_trailing_whitespace_and_crlf doctor_overlays_fail_on_a_duplicate_section \
+    doctor_with_a_todo_config_reports_schema_ok_and_no_priority_labels doctor_fails_containers_without_the_plugin_pin doctor_containers_newer_only_is_ok_and_names_no_force doctor_containers_older_names_the_refresh doctor_containers_edited_is_named doctor_containers_newer_and_older_names_no_force doctor_containers_newer_and_missing_names_the_plain_run doctor_overlays_ok_with_trailing_whitespace_and_crlf doctor_overlays_fail_on_a_duplicate_section \
     doctor_overlays_hint_at_a_double_space_heading doctor_superpowers_json_without_plugins_key_is_not_a_fail \
     doctor_overlays_ok_when_none doctor_overlays_ok_counts_sections \
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
