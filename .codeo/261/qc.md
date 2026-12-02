@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written. It found two blocking findings and sent the change back to `/codeo:implement`. Nothing is open for the engineer.
+Round 2 stopped at step 2. Syncing with `main` conflicted in `docs/release-checklist.md` after #265 merged, so the change goes back to `/codeo:implement` to merge and resolve. Nothing is open for the engineer.
 
 ## Questions
 
@@ -69,6 +69,31 @@ No issue was filed for this pass.
 
 What must change: fix F1 (name where each latest-version example now lives in `docs/release-checklist.md`) and F2 (add the four moved pages to the `pages` list in `tests/readme.test.sh`, and show the checks still pass). F3-F7 are non-blocking: fix F3 and F4 while you are there, and leave F5-F7 to `/codeo:triage` if you prefer.
 
+### Round 2 — 2026-12-02
+
+This round grades `8891927`, round 2 of `/codeo:implement`, which fixes F1-F4.
+
+`sync-main.sh --abort-on-conflict` printed `sync-main: conflict: docs/release-checklist.md` and exited 2. The merge was aborted, and `git status --short` prints nothing. `origin/main` gained `67e429a feat: add a release script that bumps the versions and plugin.ref and publishes SHA256SUMS (#265) (#274)`, which rewrites `docs/release-checklist.md` (138 lines changed). The pass stops here, by rule, so this round has no `Graded base:` line. `tools/release.sh` and `tests/release.test.sh` from #265 do not mention `README.md`, so the plan's retargeting of them has nothing to do.
+
+#### Criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| The README is under about 200 lines | not yet checkable — pass stopped at step 2 | — |
+| Every link and anchor the repo and its docs use still resolves, checked by a link check | not yet checkable — pass stopped at step 2 | — |
+| The diagram renders on GitHub | not yet checkable — pass stopped at step 2 | — |
+| The moved sections are complete under `docs/` | not yet checkable — pass stopped at step 2 | — |
+
+#### Findings
+
+- **F8 — blocking — `/codeo:implement`'s.** The branch conflicts with `origin/main` in `docs/release-checklist.md`. Merge `origin/main` (no rebase), and keep #265's rewrite of the checklist. Where it still names the README for a version example or the `--version` example, apply this branch's retargeting to the new pages, including F1's fix (`docs/installing.md`, `docs/troubleshooting.md`, `docs/setting-up.md`, `docs/updating.md`). Then re-run the suite. #265 also changed `tests/install.test.sh`, which this branch edits too; it merged cleanly, but it should be re-checked.
+- F1 (blocking in round 1) — addressed by 8891927, not yet graded, because the pass stopped before grading.
+- F2 (blocking in round 1) — addressed by 8891927, not yet graded, for the same reason.
+- F3-F7 — non-blocking, as in round 1.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-02 — round 1: build and suite pass, 3 of 4 criteria settled, 2 blocking findings, back to implement · cost: codeo 1.0.14 · 32m · opus-5-5 268k in + 6.3M cached / 31k out · sonnet-5-5 101k in + 152k cached / 1k out
+- 2026-12-02 — round 2: sync conflict in docs/release-checklist.md after #265 merged, back to implement · cost: codeo 1.0.14 · 3m · opus-5-5 151k in + 547k cached / 3k out
