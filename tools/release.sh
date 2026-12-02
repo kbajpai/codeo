@@ -10,11 +10,11 @@
 #   release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]
 #       From a clean clone of origin at its tip, which must be the release commit (or --commit, an ancestor of
 #       origin/<base>; publish refuses naming --commit when other commits have merged after the release commit):
+#       checks agreement, SHA256SUMS and the suite; then tags, pushes, creates the GitHub Release and verifies
+#       the published files. --dry-run runs every check and prints what it would run. Never moves the tag.
 #       The release pull request reaches origin/<base> as one commit (a squash merge or a merge commit): publish takes
 #       the first commit of the release version as the release commit, so a rebase merge that lands several commits
 #       needs --commit <the last of them>.
-#       checks agreement, SHA256SUMS and the suite; then tags, pushes, creates the GitHub Release and verifies
-#       the published files. --dry-run runs every check and prints what it would run. Never moves the tag.
 #   release.sh -h | --help
 #       Prints this text.
 #
