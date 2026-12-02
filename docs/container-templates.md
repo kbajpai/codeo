@@ -77,7 +77,7 @@ bash <plugin>/scripts/containers.sh [--check] [--force [--allow-downgrade]]
 - `--check` writes nothing and classifies each managed file (see [How a managed file is classified](#how-a-managed-file-is-classified)). It skips the seed files. `--check` and `--force` do not go together.
 - `--stamp` numbers codeo's own templates (see the same section); it is for editing the plugin, not a project, and goes with no other flag.
 
-Each file gets one output line: `containers: wrote <path>` or `containers: skip <path>` (it exists and was left alone) without `--check`, and `containers: ok|older|newer|edited|missing <path>` with it. The exit status is 0 on success, 1 when `--check` finds an `older`, `edited` or `missing` file, when `--force` refuses a `newer` one, or when the config is unusable (a missing key or a name that fails the rules below), and 2 on a usage error. A `--check` whose only non-`ok` files are `newer` exits 0.
+Each file gets one output line: `containers: wrote <path>` or `containers: skip <path>` (it exists and was left alone) without `--check`, and `containers: ok|older|newer|edited|missing <path>` with it. The exit status is 0 on success, 1 when `--check` finds an `older`, `edited` or `missing` file, when `--force` refuses a `newer` one, or when the config is unusable (a missing key or a name that fails the rules below), and 2 on a usage error. A `--check` whose only non-`ok` files are `newer` exits 0, except in codeo's own checkout, where the templates are the source: there a `newer` file is drift and `--check` exits 1 too, with one line on stderr, `containers: a newer copy here is drift: the templates in this checkout are the source; run containers.sh --stamp if you changed a template, or containers.sh --force --allow-downgrade to restore the copy`.
 
 Running it twice writes nothing the second time, and a seed you edited stays as you left it.
 
@@ -110,6 +110,9 @@ flowchart TD
     ED --> A2["doctor: fail, locally edited, review the diff first"]
     N --> A3["doctor: ok with a note naming plugin.ref, no --force command"]
     N --> A4["--force: refuses all, writes nothing, exit 1; --allow-downgrade overrides"]
+    N --> A5{"--check: the project is codeo's own checkout?"}
+    A5 -- no --> A6["exit 0 when nothing else differs"]
+    A5 -- yes --> A7["exit 1, drift: the templates here are the source"]
 ```
 
 - `ok`: the file equals the template.
@@ -120,11 +123,13 @@ flowchart TD
 
 A file that is both newer-stamped and hand-edited is reported only as `newer`: the plugin does not have the later template, so it cannot tell an edit from that template's own content, and reporting `edited` would send you to `--force`, which would downgrade the file.
 
+A stamp of ten or more digits, or any other malformed stamp, counts as no stamp: such a file is `older`, and `--force` overwrites it.
+
 `/codeo:doctor` reports each class in its `containers` line:
 
 - `older` and `missing` files fail the check, listed under `older than the plugin's templates or missing:`, with the refresh command `bash <plugin>/scripts/containers.sh --force`.
 - `edited` files fail the check, listed under `locally edited:`; the refresh command carries a reminder that it overwrites them, so review the diff first.
-- `newer` files do not fail the check. The line stays `ok` and carries a note, `newer than this plugin's templates: <files>; the plugin is behind the project, so set plugin.ref in .codeo/config.json to a release that carries them and update the plugin`. When a newer file is present the line names no `--force` command, because `--force` would refuse it.
+- `newer` files do not fail the check. The line stays `ok` and carries a note, `newer than this plugin's templates: <files>; the plugin is behind the project, so set plugin.ref in .codeo/config.json to a release that carries them and update the plugin`. When a newer file is present the line names no `--force` command, because `--force` would refuse it. When another file is also `missing`, the line adds `to restore the missing files without touching the newer ones, run: bash <plugin>/scripts/containers.sh (it writes only absent files)`: the plain run, with no flag, writes only the absent files and leaves the newer one alone.
 
 ## Where each name comes from
 
