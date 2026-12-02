@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1. All six tasks of `docs/plans/2026-12-01-container-template-stamps-259.md` are built, reviewed and committed; the build (`true`, the `shell` suite's `build`) passes. Next is `/codeo:qc`. One plan gap needs `/codeo:plan` before the pull request: `.devcontainer/README.md` is changed but is not in `plan.md`'s footprint.
+Round 2. The four tasks of `docs/plans/2026-12-02-container-template-stamps-259-round-2.md` (the answer to `qc.md` round 1: the own-checkout `--check` rule, `sed -E`, doctor's missing-beside-newer clause, the docs) are built, reviewed and committed; the build (`true`) passes. Round 1's plan gap (`.devcontainer/README.md` outside the footprint) is closed by `plan.md` round 2. Next is `/codeo:qc`, from step 0.
 
 ## Questions
 
@@ -46,6 +46,33 @@ None.
 
 **Not run here.** The configured suite's tests are `/codeo:qc`'s. The implementers and reviewers ran `bash tests/run.sh` and reported it passing at each task and after the fix wave.
 
+
+### Round 2 — 2026-12-02
+(after plan.md round 2)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-02-container-template-stamps-259-round-2.md` |
+| Build | `true` (the `shell` suite's `build`): exit 0 |
+| Environment | none configured: no lease, no deploy |
+| Base | `sync-main.sh`: the branch already contained `origin/main`; `overlap.sh 259` printed nothing; `overlap.sh --outside 259` printed nothing |
+
+**Built.** Tasks 1-4, each with a task review that came back clean, and a whole-round review (Ready, no Critical or Important findings). Commits in order:
+
+- Task 1 `f471b9a`: `lib/container-stamp.sh:8` and the `cont_old=` line of `scripts/doctor.sh` read with `sed -En` and plain `(a|b)` alternation; `tests/container-stamp.test.sh` gains a case that names any shipped `sed` using `\|` without `-E` (F2).
+- Task 2 `28d573d`: `containers.sh --check` exits 1 for a `newer` file when `CODEO_PROJECT_ROOT` and `CODEO_PLUGIN_ROOT` resolve (`pwd -P`) to the same directory, with one stderr line that names `--stamp` and `--force --allow-downgrade`; `tests/containers.test.sh` builds a scratch plugin checkout and covers the exit, the hint, the `--force` refusal and `--allow-downgrade` (F1).
+- Task 3 `ff1f59f`: doctor's containers line adds the plain `containers.sh` run (no `--force`) when a file is newer and another is missing; one new doctor case (F4).
+- Task 4 `e045f56`: `docs/container-templates.md` (the own-checkout exit rule and its hint, the ten-digit stamp rule, doctor's missing-beside-newer clause, the flowchart's `--check` outcome), `changelog.d/259.md` (`Safe to bump mid-workflow: yes, with steps: …`, one new bullet) and `.devcontainer/README.md` (one clause) (F3, F5).
+
+**Documentation pages changed.** `docs/container-templates.md`, `changelog.d/259.md`, `.devcontainer/README.md`. Task 4's grep of `README.md`, `docs/skills.md`, `docs/updating.md` and `CONTRIBUTING.md` found no page that says `--check` always exits 0 for `newer`, so none changed.
+
+**Deviations from the plan.** None. `.devcontainer/README.md` is in round 2's footprint, so the round-1 gap is closed.
+
+**Deferred minors (not fixed, for `/codeo:qc` to weigh).** In the plugin's own checkout doctor reports a newer-only copy as `fail containers` with the generic "the plugin is behind the project, set plugin.ref" note, which does not fit there (only a maintainer sees it); `.devcontainer/README.md:308` lists only older, edited and missing as the causes of exit 1 while the own-checkout exception sits in the bullet at `:303`; the new own-checkout test's step 1 `! grep -qv` passes on empty output; the sed guard works per line, so a `\|` on a line that mentions `sed` for another reason is a false positive. F6 (`--stamp` over a ten-digit template stamp) stays the loose end Q5 left.
+
+**Not run here.** The full suite is `/codeo:qc`'s. The implementers ran the focused suites at each task, and Task 4 ran `bash tests/run.sh` (exit 0) and `bash scripts/containers.sh --check` (exit 0).
+
 ## Log
 
 - 2026-12-02 — implemented docs/plans/2026-12-01-container-template-stamps-259.md: Tasks 1-6, 8 commits (`f394aad`..`cbb411b`), build `true` exit 0; plan gap: `.devcontainer/README.md` outside the footprint · cost: codeo 1.0.14 · 66m · sonnet-5-5 866k in + 21.5M cached / 135k out
+- 2026-12-02 — implemented round 2 of docs/plans/2026-12-02-container-template-stamps-259-round-2.md: Tasks 1-4, 4 commits (`f471b9a`..`e045f56`), build `true` exit 0; no plan deviations · cost: codeo 1.0.14 · 11m · sonnet-5-5 376k in + 10.1M cached / 45k out
