@@ -4,11 +4,11 @@
 |---|---|
 | Issue | https://github.com/kbajpai/codeo/issues/259 |
 | Branch | `fix/259-doctor-s-containers-check-cannot` |
-| Updated | 2026-12-01 |
+| Updated | 2026-12-02 |
 
 ## Where this stands
 
-Round 1. The code is read (`scripts/containers.sh`, the `containers` block of `scripts/doctor.sh`, the templates, `tests/containers.test.sh`, `tests/doctor.test.sh`, `.github/workflows/ci.yml`, `docs/container-templates.md`). Q1-Q3 are answered (all the recommended options). The plan is drafted in `.codeo/259/plan-draft.md` and awaits the engineer's approval.
+Round 2, after `qc.md` round 1 sent the change back (F1: a copy stamped newer than its template passes this repository's own check; F2: a GNU-only `sed` pattern; F7: `.devcontainer/README.md` outside the footprint). Round 1's plan is built and stays as written. Q4 and Q5 are open; the round-2 plan is drafted once they are answered.
 
 ## Questions
 
@@ -49,6 +49,30 @@ A. Keep the existing case and add a named step to the `tests` job. (Engineer, 20
 
 **Answer:**
 A. All or nothing: any newer file without `--allow-downgrade` refuses the whole `--force`. (Engineer, 2026-12-01: "Go with your picks", the recommended option; recorded by the skill.)
+
+### Q4 — How does this repository's own check treat a copy stamped newer than its template?
+
+**Why it matters:** `qc.md` round 1, F1 (blocking). `containers.sh --check` exits 0 when the only differing files are `newer`, which is right for a project ahead of its pinned plugin. In this repository the templates at HEAD are the newest there are, so a `newer` copy here is always drift, and both the CI step and `codeos_own_files_match_their_templates` let it through (stamp 2 plus an injected line: exit 0). The fifth acceptance criterion is not met until one of these closes it.
+
+**Options:**
+
+- **A. `--check` fails on `newer` when the project it checks is the plugin's own checkout (my recommendation).** `containers.sh` compares `CODEO_PROJECT_ROOT` with `CODEO_PLUGIN_ROOT`; when they are the same directory, a `newer` file counts as a difference (exit 1) and one stderr line says why: the templates here are the source, so run `containers.sh --stamp` if the template changed, or `containers.sh --force --allow-downgrade` to restore the copy. The CI step and the own-files test stay as they are and start failing on the case; nothing can forget to pass a flag. `--force` in this checkout is unchanged (it already refuses a newer file). A new test builds a scratch plugin checkout (a copy of the scripts, `lib/` and templates in a git repository with a config), bumps one copy's stamp, and expects exit 1; the existing project-ahead-of-plugin test still expects exit 0.
+- **B. A `--strict` flag on `--check`**, passed by the CI step and the own-files test. Explicit, but it is a second spelling to keep in step in two places, and a contributor running the plain `--check` locally still sees exit 0 on drift.
+- **C. No change to `containers.sh`; the CI step and the test fail on any output line that is not `containers: ok`.** Smallest code change, but the rule lives in two shell snippets instead of the script, and `--check` itself keeps exiting 0 on drift in this repository.
+
+**Answer:**
+
+### Q5 — Which of round 1's non-blocking findings go into this round's plan?
+
+**Why it matters:** the round exists for F1, F2 and the footprint (F7). F3-F6 do not block the merge; each one folded in is a small task now, and each one left out is a loose end for `/codeo:triage`.
+
+**Options:**
+
+- **A. Fold in F3, F4 and F5; leave F6 (my recommendation).** F3: `changelog.d/259.md` says `Safe to bump mid-workflow: yes, with steps: run containers.sh --force to refresh the managed container files` (existing projects' unstamped files class `older` after the bump). F4: when a file is newer and another is missing, doctor's line also says that a plain `containers.sh` (no flag) writes the missing files without touching the newer one. F5: one sentence in `docs/container-templates.md` that a stamp of ten or more digits counts as no stamp, so the file classes `older`. F6 (`--stamp` inserting a second stamp line over a hand-written 10-digit template stamp) is a maintainer-only path that `tests/template-manifest.test.sh` already catches; it stays a recorded loose end.
+- **B. Fold in all four**, F6 included (bound `--stamp`'s replacement to the same nine digits as the reader, with a test).
+- **C. Only F3**, which `qc.md` asked this round to carry; F4-F6 go to `/codeo:triage`.
+
+**Answer:**
 
 ## Notes
 
@@ -99,3 +123,4 @@ sequenced:  none
 
 - 2026-12-01 — Q1-Q3 raised · cost: codeo 1.0.14 · 2m · fable-5-2 69k in + 450k cached / 8k out
 - 2026-12-01 — planned: docs/plans/2026-12-01-container-template-stamps-259.md · cost: codeo 1.0.14 · 23m · fable-5-2 88k in + 763k cached / 13k out · sonnet-5-5 116k in + 1.2M cached / 25k out
+- 2026-12-02 — round 2 (send-back from qc.md round 1): Q4-Q5 raised · cost: codeo 1.0.14 · 1m · fable-5-2 100k in + 240k cached / 3k out
