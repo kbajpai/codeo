@@ -392,7 +392,7 @@ if [[ -e $CODEO_PROJECT_ROOT/.devcontainer/codeo-container.sh || -e $CODEO_PROJE
     else
         cont_rc=0
         cont_out=$(bash "$CODEO_PLUGIN_ROOT/scripts/containers.sh" --check 2>&1) || cont_rc=$?
-        cont_old=$(sed -n 's/^containers: \(older\|missing\) //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
+        cont_old=$(sed -En 's/^containers: (older|missing) //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
         cont_edited=$(sed -n 's/^containers: edited //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
         cont_newer=$(sed -n 's/^containers: newer //p' <<<"$cont_out" | tr '\n' ' ' | sed 's/ $//')
         if [[ -n $cont_old ]]; then

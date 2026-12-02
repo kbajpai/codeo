@@ -61,6 +61,11 @@ check "hash keeps an overlong stamp line" "no" "$([[ $(h "$(f o1 $'FROM x\n# cod
 check "class 20-digit dest is older" "older" "$(cls "$t2" "$(f d_20 $'FROM x\n# codeo-template: 99999999999999999999\nRUN y\n')")"
 check "class 20-digit template is edited" "edited" "$(cls "$(f t_20 $'FROM x\n# codeo-template: 99999999999999999999\nRUN y\n')" "$(f d_o $'FROM x\n# codeo-template: 1\nRUN y\n')")"
 
+# no shipped sed uses \| (GNU-only basic-regex alternation) without -E or -r: BSD sed reads it literally
+bre_alt=$(cd "$plugin_root" && { grep -rnE '\bsed\b' scripts lib hooks .devcontainer/scripts 2>/dev/null || true; } \
+    | { grep -F '\|' || true; } | { grep -vE 'sed( +-[a-zA-Z]+)* +-[a-zA-Z]*[Er]' || true; } | cut -d: -f1,2)
+check "no sed basic-regex alternation" "" "$bre_alt"
+
 if ((${#failures[@]})); then
     printf 'FAIL %s\n' "${failures[@]}" >&2
     exit 1

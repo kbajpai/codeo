@@ -5,7 +5,7 @@
 # three lines; nothing and exit 1 when there is none or it is not a whole number of at most nine digits.
 codeo_template_stamp() {
     local n
-    n=$(head -n 3 "$1" 2>/dev/null | tr -d '\r' | sed -n 's/^\(# \|\.\\" \)codeo-template: \([0-9]\{1,9\}\)$/\2/p' | head -n 1)
+    n=$(head -n 3 "$1" 2>/dev/null | tr -d '\r' | sed -En 's/^(# |\.\\" )codeo-template: ([0-9]{1,9})$/\2/p' | head -n 1)
     [[ -n $n ]] || return 1
     printf '%s\n' "$n"
 }
