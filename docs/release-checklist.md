@@ -82,6 +82,17 @@ constrain other people and accidents, not the owner.
    git diff
    ```
 
+   Then commit everything, push the branch and open the pull request:
+
+   ```bash
+   git add -A
+   git commit -m "release vX.Y.Z"
+   git push -u origin release/vX.Y.Z
+   ```
+
+   `SHA256SUMS` is a new untracked file on the first release, so `git diff` does not list it and
+   `git commit -a` would leave it out; `publish` refuses a release commit without it.
+
    `--date YYYY-MM-DD` sets the changelog date; it defaults to today's UTC date, which is the day
    the release pull request opens only when it is opened the same UTC day (pass `--date` otherwise;
    `gh pr view --json createdAt` shows the opening time) and can differ by a day from the engineer's
