@@ -18,7 +18,7 @@
 #   seed     the files a project edits (the Dockerfile and its toolchain section, devcontainer.json,
 #            the sbx image pin, the skill overlays under .codeo/overlays/): written only when absent, never classified, never overwritten.
 # Without --force an existing file is left alone and reported as skipped. --check writes nothing and prints "containers: <class> <path>"
-# for each managed file; it exits 1 when any is older, edited or missing (newer alone exits 0).
+# for each managed file; it exits 1 when any is older, edited or missing (newer alone exits 0, except in the plugin's own checkout, where a newer copy is drift and exits 1).
 # --force refuses the whole run when any managed file is newer: it prints "containers: newer <path>" for each, writes nothing and
 # exits 1, unless --allow-downgrade is also given (valid only with --force). Otherwise output is one
 # "containers: wrote|skip <path>" line per file. Exit 0 on success, 1 when --check finds a difference, --force refuses
@@ -85,6 +85,8 @@ render() {
 # nothing) when any file is newer than this plugin's template, unless --allow-downgrade was given.
 differs=0
 newer=()
+own=0 saw_newer=0
+[[ $(cd "$CODEO_PROJECT_ROOT" && pwd -P) == "$(cd "$CODEO_PLUGIN_ROOT" && pwd -P)" ]] && own=1
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 if ((check || force)); then
@@ -96,12 +98,19 @@ if ((check || force)); then
         if ((check)); then
             echo "containers: $class $rel"
             [[ $class == ok || $class == newer ]] || differs=1
+            if [[ $class == newer ]]; then
+                saw_newer=1
+                ((own == 0)) || differs=1
+            fi
         elif [[ $class == newer ]]; then
             newer+=("$rel")
         fi
     done < <(codeo_template_managed "$CODEO_PLUGIN_ROOT")
 fi
 if ((check)); then
+    if ((own && saw_newer)); then
+        echo "containers: a newer copy here is drift: the templates in this checkout are the source; run containers.sh --stamp if you changed a template, or containers.sh --force --allow-downgrade to restore the copy" >&2
+    fi
     exit "$differs"
 fi
 if ((${#newer[@]} > 0 && allow_downgrade == 0)); then

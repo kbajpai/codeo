@@ -629,10 +629,34 @@ stamp_bumps_only_what_changed() {
     rm -rf "$r"
 }
 
+check_fails_on_a_newer_copy_in_the_plugins_own_checkout() {
+    local r="$work/ownco" out="$work/out" err="$work/err" rc=0 h
+    rm -rf "$r"; mkdir -p "$r/.codeo" "$r/.devcontainer"
+    git init -q "$r"
+    cp -R "$plugin_root/scripts" "$plugin_root/lib" "$plugin_root/templates" "$r/"
+    cp -R "$plugin_root/.devcontainer/scripts" "$r/.devcontainer/scripts"
+    printf '%s\n' "$acme" >"$r/.codeo/config.json"
+    (cd "$r" && bash scripts/containers.sh >/dev/null) || fail "render failed"
+    (cd "$r" && bash scripts/containers.sh --check >"$out" 2>"$err") || fail "a clean own checkout failed --check: $(cat "$out" "$err")"
+    ! grep -qv '^containers: ok ' "$out" || fail "a clean own checkout printed a non-ok line: $(cat "$out")"
+    sed -i '2s/.*/# codeo-template: 9/' "$r/.devcontainer/codeo-host.sh"
+    echo 'echo injected' >>"$r/.devcontainer/codeo-host.sh"
+    (cd "$r" && bash scripts/containers.sh --check >"$out" 2>"$err") && rc=0 || rc=$?
+    [[ $rc == 1 ]] || fail "--check exited $rc on a newer copy in the plugin's own checkout, want 1"
+    grep -qx 'containers: newer .devcontainer/codeo-host.sh' "$out" || fail "no newer line: $(cat "$out")"
+    grep -q -- '--stamp' "$err" || fail "no hint on stderr: $(cat "$err")"
+    h=$(cksum <"$r/.devcontainer/codeo-host.sh")
+    (cd "$r" && bash scripts/containers.sh --force >/dev/null 2>&1) && rc=0 || rc=$?
+    [[ $rc == 1 && $(cksum <"$r/.devcontainer/codeo-host.sh") == "$h" ]] || fail "--force did not refuse (exit $rc)"
+    (cd "$r" && bash scripts/containers.sh --force --allow-downgrade >/dev/null) || fail "restore failed"
+    (cd "$r" && bash scripts/containers.sh --check >"$out" 2>"$err") || fail "--check failed after the restore: $(cat "$out" "$err")"
+    rm -rf "$r"
+}
+
 for c in stamp_bumps_only_what_changed codeos_dockerfile_equals_the_template_outside_the_toolchain_section codeos_toolchain_installs_python3_and_the_template_names_no_python codeos_devcontainer_json_equals_the_template_but_the_extensions overlays_are_written_with_the_projects_names codeos_own_overlays_equal_the_render a_seed_overlay_is_never_overwritten doctor_passes_overlays_in_the_rendered_project \
     setup_writes_codename_and_containers_in_one_go doctor_reports_a_drifted_container_script codeos_own_files_match_their_templates another_project_gets_its_own_names \
     no_shipped_file_names_codeo_where_the_project_belongs the_toolchain_section_is_the_one_place_to_extend \
-    a_second_run_skips_and_never_overwrites_seeds check_reports_a_drifted_script check_classifies_older_newer_edited_missing force_refuses_to_downgrade allow_downgrade_writes allow_downgrade_alone_is_a_usage_error \
+    a_second_run_skips_and_never_overwrites_seeds check_reports_a_drifted_script check_classifies_older_newer_edited_missing check_fails_on_a_newer_copy_in_the_plugins_own_checkout force_refuses_to_downgrade allow_downgrade_writes allow_downgrade_alone_is_a_usage_error \
     the_codename_is_required a_todo_marker_is_refused a_bad_codename_is_refused \
     setup_containers_writes_the_normalised_codename setup_containers_alone_adds_the_codename_to_an_existing_config \
     setup_codename_with_containers_writes_it_into_a_codenameless_config setup_refuses_another_codename_on_a_config_that_has_one setup_refuses_a_todo_repository_before_deriving_a_codename setup_says_where_the_home_checkout_lives \
