@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# codeo-template: 1
 # What this clone's dev container is called, for the VS Code window (window-title.sh) and every
 # Claude session in it (session-title.sh): "<codename> [#<N>]" while .codeo/active holds issue N (the
 # digits after the first "issue:" line, with or without spaces, tabs or "#"), else "<codename> [home]".
