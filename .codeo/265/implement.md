@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, done (the send-back from `qc.md` round 1). F1 and F2 are fixed, with F3-F6, F9 and F10 folded in (`e4755f3`); F7 and F8 are deferred. The configured `shell` build is `true` and exits 0, and `bash tests/run.sh` ends `all cases passed`. Nothing is open. Next: `/codeo:qc`, a full pass.
+Round 3, done (the send-back from `qc.md` round 2). F11 is fixed (`publish` refuses a tip past the release commit, naming `--commit`), with F12-F14 folded in (`d692e4a`, `43ef8f7`, `c430ca9`); F15 and F7, F8 are deferred. The configured `shell` build is `true` and exits 0, and `bash tests/run.sh` ends `all cases passed`. Nothing is open. Next: `/codeo:qc`, a full pass.
 
 ## Questions
 
@@ -78,7 +78,36 @@ Base sync: `sync-main.sh` — the branch already contained `origin/main`; `overl
 
 **Deferred minor findings:** those of round 1, plus F7 and F8; and from this round's review: the absence of the `CODEO_RELEASE_TEST_CMD` warning when it is unset is untested (the default runs the whole suite), one over-long line in the checklist's `SHA256SUMS` paragraph, and the `CODEO_RELEASE_RAW_BASE` warning prints after the suite has run, so a suite failure never shows it.
 
+### Round 3
+
+2026-12-02
+(send-back from qc.md round 2)
+
+Base sync: `sync-main.sh` — the branch already contained `origin/main`; `overlap.sh 265` printed nothing. F11 and F12 were checked against the code before any change (`publish` sets `sha=$tip` with no check; the `sed | grep -m1` pipeline sits under `pipefail`); F13 and F14 by reading the code. One implementer and one scoped reviewer, both on sonnet.
+
+**Built** (commits `d692e4a`, `43ef8f7`, `c430ca9`)
+- F11 (blocking): `publish` without `--commit` finds the release commit, the oldest commit of the newest run of first-parent commits whose `plugin.json` version is the tag's, and refuses before any tag, naming `--commit <release sha>`, when the tip of `origin/<base>` is past it. The tip may be past it with the same version or with a later one. With `--commit` nothing changes. The script header and `docs/release-checklist.md` say so, and say the release pull request must reach the base as one commit (a squash or a merge commit); a rebase merge of several commits needs `--commit <the last of them>`. New cases `publish_refuses_a_tip_past_the_release_commit` and `publish_refuses_a_tip_with_a_later_version`; the four cases that push a later commit and test a different refusal now pass `--commit <that tip>`.
+- F12: the `cmd_update` extraction in `tests/release.test.sh` is one `awk`, no `sed | grep -m1` pipe.
+- F13: `publish_notes_are_the_changelog_section` takes the second `## ` heading and records a FAIL when there is none.
+- F14: `read_versions` dies `release: cannot read <file>` (exit 1) for a missing or unreadable template or rendered file; new case `prepare_refuses_a_missing_template`.
+
+**Documentation pages changed:** `docs/release-checklist.md` only.
+
+**Build:** suite `shell`: `true` exits 0. `bash tests/run.sh` ends `all cases passed` (rc 0).
+
+**Deviations from the plan, and why:** none beyond round 2's.
+
+**Rulings** (cost if wrong)
+1. Fold F12-F14 in with F11 — one more diff to review.
+2. Defer F15 (`prepare` does not check that `release/vX.Y.Z` was cut from `origin/<base>`): it adds a new refusal and a fetch to `prepare`, not a defect in what exists; the checklist already says where to cut the branch. A later round or issue.
+3. The scoped review found a later-version tip slipping past the refusal (Important) and the rebase-merge limit (Minor); both fixed in `43ef8f7` (the walk, bounded to 500 first-parent commits, and the documented limit).
+
+**Found, not fixed (out of scope):** `changelog.d/256.md` says `Config schema: none` (see rounds 1 and 2).
+
+**Deferred minor findings:** those of rounds 1 and 2, plus F7, F8, F15; the new missing-file test covers only the template man page, not the other three files `read_versions` checks.
+
 ## Log
 
 - 2026-12-02 — implemented: 6 tasks, 8 commits `9b5aac2`..`704fb2c` · cost: codeo 1.0.14 · 40m · sonnet-5-5 792k in + 18.5M cached / 149k out
 - 2026-12-02 — implemented round 2 (send-back from qc.md round 1): F1, F2 fixed, F3-F6, F9, F10 folded in; commit e4755f3 · cost: codeo 1.0.14 · 23m · sonnet-5-5 176k in + 6.4M cached / 38k out
+- 2026-12-02 — implemented round 3 (send-back from qc.md round 2): F11 fixed, F12-F14 folded in; commits d692e4a..c430ca9 · cost: codeo 1.0.14 · 16m · sonnet-5-5 163k in + 6M cached / 33k out
