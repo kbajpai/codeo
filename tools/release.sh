@@ -241,6 +241,8 @@ cmd_publish() {
     [[ $plugin_ver == "${tag#v}" ]] || die "$sha has version $plugin_ver, not ${tag#v}"
     check_sums "$clone"
     local suite_log=$tmp/suite.log
+    [[ -z ${CODEO_RELEASE_TEST_CMD:-} ]] ||
+        echo "release: warning: CODEO_RELEASE_TEST_CMD is set ($CODEO_RELEASE_TEST_CMD); it replaces bash tests/run.sh as the suite command" >&2
     (cd "$clone" && bash -c "${CODEO_RELEASE_TEST_CMD:-bash tests/run.sh}") >"$suite_log" 2>&1 ||
         die "the test suite failed in the clean clone of $sha: $(tail -n 5 "$suite_log" | tr '\n' ' ')"
     notes=$tmp/notes.md
@@ -248,6 +250,8 @@ cmd_publish() {
     [[ $(head -n 1 "$notes") == "Config schema:"* ]] ||
         die "CHANGELOG.md has no $tag section opening with \"Config schema:\""
 
+    [[ -z ${CODEO_RELEASE_RAW_BASE:-} ]] ||
+        echo "release: warning: CODEO_RELEASE_RAW_BASE is set ($CODEO_RELEASE_RAW_BASE); it replaces https://raw.githubusercontent.com/$owner/$repo_name as the place the published files are fetched from" >&2
     local base=${CODEO_RELEASE_RAW_BASE:-https://raw.githubusercontent.com/$owner/$repo_name}
     local create_cmd="gh release create $tag --verify-tag --title $tag --notes-file $notes SHA256SUMS"
     if ((dry_run)); then
@@ -270,19 +274,20 @@ cmd_publish() {
     keep=1
     local repair="cd $clone && $create_cmd"
     (cd "$clone" && gh release create "$tag" --verify-tag --title "$tag" --notes-file "$notes" SHA256SUMS) ||
-        die "gh release create failed; the tag $tag stays on origin. Repair with: $repair"
+        die "gh release create failed; the tag $tag stays on origin and the clone is kept at $clone. Repair with: $repair"
     echo "release: created the GitHub release $tag"
 
     dl=$tmp/download
     mkdir -p "$dl"
-    local after="the tag $tag and its release stay"
+    local after="the tag $tag and its release stay; the clone is kept at $clone"
     (cd "$clone" && gh release download "$tag" --pattern SHA256SUMS --dir "$dl") ||
         die "cannot download SHA256SUMS from the release; $after. Check: gh release view $tag"
     cmp -s "$dl/SHA256SUMS" "$clone/SHA256SUMS" ||
         die "the release's SHA256SUMS differs from the committed one; $after. Repair with: cd $clone && gh release upload $tag SHA256SUMS --clobber"
-    local hash path got
+    local hash path got body=$tmp/fetched
     while read -r hash path; do
-        got=$(curl -fsSL "$base/$tag/$path" | sha256sum | cut -d' ' -f1) || got=
+        curl -fsSL "$base/$tag/$path" -o "$body" || die "cannot fetch $base/$tag/$path; $after"
+        got=$(sha256sum < "$body" | cut -d' ' -f1)
         [[ $got == "$hash" ]] ||
             die "$path as published at $base/$tag/$path does not match SHA256SUMS; $after"
     done < <(sed 's/^\([0-9a-f]*\)  \(.*\)$/\1 \2/' "$clone/SHA256SUMS")

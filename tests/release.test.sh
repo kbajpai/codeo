@@ -41,6 +41,19 @@ assert_not_contains() {
     fi
 }
 
+# The current version of the checkout under test, and one that is always lower than it: the patch number minus one,
+# or the previous minor (patch 0) or major (minor and patch 0). Cases that depend on the current version use these,
+# never a literal released version.
+current_version=$(jq -r .version "$plugin_root/.claude-plugin/plugin.json")
+lower_version() {
+    local maj min pat
+    IFS=. read -r maj min pat <<<"$1"
+    if ((pat > 0)); then echo "$maj.$min.$((pat - 1))"
+    elif ((min > 0)); then echo "$maj.$((min - 1)).0"
+    else echo "$((maj - 1)).0.0"; fi
+}
+lower_current=$(lower_version "$current_version")
+
 # Tracked paths of the real checkout that the scratch repository copies. If containers.sh --force
 # later writes a file the copy does not track, the copy lacks a seed file: add it here.
 seed_paths=(.claude-plugin .codeo/config.json .codeo/overlays .devcontainer .sbx templates scripts lib tools
@@ -56,6 +69,12 @@ new_release_repo() {
         mkdir -p "$repo/$(dirname "$f")"
         cp -p "$plugin_root/$f" "$repo/$f"
     done < <(cd "$plugin_root" && git ls-files --cached --others --exclude-standard -- "${seed_paths[@]}")
+    # Right after a release changelog.d holds no fragment and the section above may not name a schema number: the
+    # fixture then carries a fragment of its own, so prepare has something to assemble.
+    if ! ls "$repo"/changelog.d/[0-9]*.md >/dev/null 2>&1; then
+        mkdir -p "$repo/changelog.d"
+        printf 'Config schema: 1 (unchanged)\nShared state: none\nSafe to bump mid-workflow: yes\n\n- A fixture change.\n' > "$repo/changelog.d/9000.md"
+    fi
     (
         cd "$repo"
         git init -q -b main
@@ -105,12 +124,12 @@ done
 
 case_desc=refuses_pin_disagreeing_with_version
 repo=$(new_release_repo)
-sed -i 's/"ref": "v1.0.14"/"ref": "v1.0.13"/' "$repo/.codeo/config.json"
+sed -i "s/\"ref\": \"v$current_version\"/\"ref\": \"v$lower_current\"/" "$repo/.codeo/config.json"
 commit_all "skew the pin"
 rr prepare v99.0.0
 assert_eq "rc" 1 "$rc"
-assert_contains "names pin" "1.0.13" "$err"
-assert_contains "names version" "1.0.14" "$err"
+assert_contains "names pin" "$lower_current" "$err"
+assert_contains "names version" "$current_version" "$err"
 assert_clean
 
 case_desc=accepts_pin_agreeing_with_version
@@ -120,18 +139,18 @@ assert_not_contains "no disagreement" "disagree" "$err"
 assert_eq "rc" 0 "$rc"
 
 case_desc=refuses_version_not_higher
-repo=$(new_release_repo v1.0.14)
-rr prepare v1.0.14
+repo=$(new_release_repo "v$current_version")
+rr prepare "v$current_version"
 assert_eq "rc equal" 1 "$rc"
 assert_clean
-repo=$(new_release_repo v1.0.13)
-rr prepare v1.0.13
+repo=$(new_release_repo "v$lower_current")
+rr prepare "v$lower_current"
 assert_eq "rc lower" 1 "$rc"
 assert_clean
 
 case_desc=refuses_codeo_version_mismatch
 repo=$(new_release_repo)
-sed -i 's/^CODEO_VERSION=.*/CODEO_VERSION=1.0.13/' "$repo/templates/containers/.devcontainer/codeo"
+sed -i "s/^CODEO_VERSION=.*/CODEO_VERSION=$lower_current/" "$repo/templates/containers/.devcontainer/codeo"
 commit_all "skew CODEO_VERSION"
 rr prepare v99.0.0
 assert_eq "rc" 1 "$rc"
@@ -144,6 +163,20 @@ echo "# touched" >> "$repo/install.sh"
 rr prepare v99.0.0
 assert_eq "rc" 1 "$rc"
 assert_contains "says dirty" "not clean" "$err"
+assert_eq "tree left as found" " M install.sh" "$(cd "$repo" && git status --porcelain)"
+
+case_desc=prepare_can_cut_the_next_release
+repo=$(new_release_repo)
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc first" 0 "$rc"
+commit_all "release v99.0.0"
+(cd "$repo" && git push -q origin HEAD:main && git checkout -q -b release/v99.0.1)
+# a real next release carries its own fragment; it names the schema because the newest section may say none
+(cd "$repo" && mkdir -p changelog.d && printf 'Config schema: 1 (unchanged)\nShared state: none\nSafe to bump mid-workflow: yes\n\n- A change after v99.0.0.\n' > changelog.d/999.md)
+commit_all "fragment for v99.0.1"
+rr prepare v99.0.1 --date 2026-12-03
+assert_eq "rc second" 0 "$rc"
+assert_eq "plugin version" 99.0.1 "$(cd "$repo" && jq -r .version .claude-plugin/plugin.json)"
 
 case_desc=refuses_wrong_branch
 repo=$(new_release_repo)
@@ -373,6 +406,23 @@ want=$(printf '%s\n' "$from_update" .devcontainer/codeo.1 install.sh | LC_ALL=C 
 assert_eq "covered" "$want" "$(printf '%s\n' "$from_script" | LC_ALL=C sort)"
 assert_eq "covered count" 7 "$(printf '%s\n' "$from_script" | wc -l | tr -d ' ')"
 
+# The nested run takes about a minute; it is skipped inside itself. It runs this file at a repository that has
+# just been prepared as a release, which is what the release pull request's CI runs.
+case_desc=release_tests_survive_a_release
+if [[ -z ${CODEO_RELEASE_TEST_NESTED:-} ]]; then
+    # v98.0.0, not v99.0.0: the nested file cuts v99.0.0 itself and needs a lower current version
+    repo=$(new_release_repo v98.0.0)
+    rr prepare v98.0.0 --date 2026-12-02
+    assert_eq "fixture prepare rc" 0 "$rc"
+    (cd "$plugin_root" && cp -R tests docs CONTRIBUTING.md "$repo/")
+    commit_all "release v98.0.0"
+    nested_rc=0
+    nested_out=$(cd "$repo" && env -u CODEO_RELEASE_TEST_CMD -u CODEO_RELEASE_RAW_BASE CODEO_RELEASE_TEST_NESTED=1 \
+        bash tests/release.test.sh 2>&1) || nested_rc=$?
+    assert_eq "nested rc" 0 "$nested_rc"
+    assert_eq "nested last line" "all cases passed" "$(printf '%s\n' "$nested_out" | tail -n 1)"
+fi
+
 # ---- publish ----------------------------------------------------------------------------------------
 
 # A stub gh first on PATH. It records each call to $gh_dir/calls; "release create" saves the notes file it is
@@ -599,6 +649,48 @@ rr publish v99.0.0
 assert_eq "rc" 1 "$rc"
 assert_contains "names SHA256SUMS" "SHA256SUMS" "$err"
 assert_contains "tag stays on origin" "refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
+
+case_desc=publish_reports_a_fetch_failure_as_one
+new_published_repo
+rm -f "$scratch_root/raw/v99.0.0/install.sh"
+rr publish v99.0.0
+assert_eq "rc" 1 "$rc"
+assert_contains "says cannot fetch" "cannot fetch" "$err"
+assert_contains "names the path" "v99.0.0/install.sh" "$err"
+assert_not_contains "not a mismatch" "does not match" "$err"
+assert_contains "says where the clone is" "the clone is kept at" "$err"
+assert_contains "tag stays on origin" "refs/tags/v99.0.0" "$(origin_tag v99.0.0)"
+
+case_desc=publish_post_tag_failures_say_where_the_clone_is
+new_published_repo
+printf 'x' >> "$scratch_root/raw/v99.0.0/install.sh"
+rr publish v99.0.0
+assert_contains "mismatch says where" "the clone is kept at" "$err"
+new_published_repo
+echo "deadbeef  install.sh" > "$gh_dir/sums"
+rr publish v99.0.0
+assert_contains "asset differs says where" "the clone is kept at" "$err"
+new_published_repo
+: > "$gh_dir/fail_create"
+rr publish v99.0.0
+assert_contains "create failure says where" "the clone is kept at" "$err"
+
+case_desc=publish_warns_when_a_test_override_is_set
+new_published_repo
+for flags in "--dry-run" ""; do
+    # shellcheck disable=SC2086
+    rr publish v99.0.0 $flags
+    assert_eq "rc set [$flags]" 0 "$rc"
+    assert_contains "test cmd warning [$flags]" "release: warning: CODEO_RELEASE_TEST_CMD is set (true);" "$err"
+    assert_contains "raw base warning [$flags]" "release: warning: CODEO_RELEASE_RAW_BASE is set (file://$scratch_root/raw);" "$err"
+done
+new_published_repo
+rc=0
+out=$(cd "$repo" && env -u CODEO_RELEASE_RAW_BASE bash tools/release.sh publish v99.0.0 --dry-run \
+    2>"$scratch_root/err") || rc=$?
+err=$(cat "$scratch_root/err")
+assert_eq "rc unset" 0 "$rc"
+assert_not_contains "no raw base warning when unset" "CODEO_RELEASE_RAW_BASE" "$err"
 
 case_desc=release_docs_name_the_script
 checklist=$(cat "$plugin_root/docs/release-checklist.md")

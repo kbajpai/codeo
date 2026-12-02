@@ -82,14 +82,15 @@ constrain other people and accidents, not the owner.
    git diff
    ```
 
-   `--date YYYY-MM-DD` sets the changelog date; it defaults to today's UTC date, which is the date
-   the release pull request opens (`gh pr view --json createdAt`) and can differ by a day from the
-   engineer's local date. The branch carries no dossier.
+   `--date YYYY-MM-DD` sets the changelog date; it defaults to today's UTC date, which is the day
+   the release pull request opens only when it is opened the same UTC day (pass `--date` otherwise;
+   `gh pr view --json createdAt` shows the opening time) and can differ by a day from the engineer's
+   local date. The branch carries no dossier.
 
    `prepare` changes only these, and restores the tree to its starting commit when any step fails:
    - `.claude-plugin/plugin.json`'s `version` and `plugin.ref` in `.codeo/config.json`;
-   - `CODEO_VERSION` and the `.TH` line (version and date) of `templates/containers/.devcontainer/codeo`
-     and of `templates/containers/.devcontainer/codeo.1`;
+   - `CODEO_VERSION` in `templates/containers/.devcontainer/codeo` and the `.TH` line (version and date)
+     of `templates/containers/.devcontainer/codeo.1`;
    - `CHANGELOG.md` and the deleted `changelog.d/*.md`, through `bash tools/changelog.sh assemble`;
    - the rendered copies that `scripts/containers.sh --force` rewrites, which it then requires
      `--check` to find green;
@@ -118,8 +119,8 @@ constrain other people and accidents, not the owner.
    is folded into a fragment (`changelog.d/<N>.md`, its header lines first) before `prepare` runs,
    and a changed schema is said in a fragment.
 
-   `SHA256SUMS` is the interface `codeo update` verifies the files it downloads against. It is
-   `sha256sum`'s own format, `<hash>  <path>` per line with paths relative to the repository root,
+   `SHA256SUMS` is published with each release so the downloaded files can be verified against it
+   with `sha256sum -c`. It is in `sha256sum`'s own format, `<hash>  <path>` per line with paths relative to the repository root,
    sorted in the `C` locale, and it covers `.devcontainer/codeo`, `.devcontainer/codeo-container.sh`,
    `.devcontainer/codeo-host.sh`, `.devcontainer/codeo-track.sh`, `.devcontainer/codeo.1`,
    `.sbx/codeo-sandbox.sh` and `install.sh`. `sha256sum -c SHA256SUMS` run at the root of a checkout
@@ -146,8 +147,8 @@ constrain other people and accidents, not the owner.
    when the plugin's version, `plugin.ref` or the template versions disagree or differ from
    `vX.Y.Z`, when `SHA256SUMS` does not list exactly the covered files or does not match them, when
    the tag already exists locally or on `origin`, when `CHANGELOG.md` has no `vX.Y.Z` section opening
-   with `Config schema:`, or when the whole suite (`bash tests/run.sh`) does not end
-   `all cases passed` in that clean clone. `--dry-run` runs every one of those checks and prints
+   with `Config schema:`, or when the whole suite (`bash tests/run.sh`) fails in that
+   clean clone. `--dry-run` runs every one of those checks and prints
    what it would run, creating nothing.
 
    Then it tags the commit (a lightweight tag), pushes the tag and checks that `origin` lists it.
