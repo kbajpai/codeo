@@ -34,6 +34,8 @@ install: done - codeo v1.0.13, user scope, superpowers 7.0.2
 install: restart any Claude Code sessions already open to load the plugins
 ```
 
+superpowers is left alone by the installer when it is already installed. Update it with `claude plugin update superpowers@superpowers-marketplace`, then restart any Claude Code sessions already open.
+
 ## What a replace drops
 
 One machine holds one codeo version, so a replace does not keep the other scopes' copies: removing the marketplace uninstalls codeo from every project and every local install on the machine, not only the one you ran the command in. The installer prints one line for each project install and each local install it dropped, with the command that restores it, and it leaves every project's `.claude/settings.json` and `.claude/settings.local.json` as they were, so `git status` stays clean. The project the command runs in is named too, when you ran a plain run inside it. A plain update run from your home folder, with codeo installed for two projects and locally for a third:
@@ -134,6 +136,10 @@ Checking for updates for plugin "superpowers@superpowers-marketplace"…
 ```
 
 Afterwards, restart every open Claude Code session, so it loads the updated plugin.
+
+## Updating the codeo host command
+
+A project with containers also runs `codeo update` on the host after a plugin update. It downloads the five host scripts (`codeo` itself, `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh` and `codeo-track.sh`) and then its man page `codeo.1`, printing `downloading <name>` and `downloaded <name>` for each script. A script that fails to download or is not a script changes nothing. The man page is the one part that cannot fail the update: a man page that cannot be downloaded or is not a man page, a `HOME` that is not set, or an install into `~/.local/share/man/man1` that fails prints one `codeo: note: <what>; the man page was not updated` line on stderr and the update goes on. When the man page was installed, its own four lines (`downloading codeo.1`, `downloaded codeo.1`, `installing codeo.1` and `installed codeo.1`) are printed after `codeo-track.sh`, and the last line is `updated codeo, its four scripts and its man page`. When it was not, those four lines are not printed and the last line is `updated codeo and its four scripts`. See [.devcontainer/README.md](../.devcontainer/README.md). An installed `codeo` that predates the man page does not fetch it, so run `codeo update` a second time to install the page.
 
 ## Moving a project's pin
 

@@ -17,6 +17,13 @@ flowchart LR
     close -. after a merge .-> cleanup
 ```
 
+The six pipeline skills run in order inside one workflow. Each one other than `issue` owns one dossier file under `.codeo/<issue>/`; `issue` keeps its dossier on the intake branch as `.codeo/intake/<N>/issue.md` until `/codeo:init` adopts it; `triage` and `cleanup` run outside the workflow lock, between workflows, and a project's role guard (see [`.devcontainer/README.md`](../.devcontainer/README.md#roles-and-the-guard)) keeps each skill in the checkout it belongs in; `setup` and `doctor` set a project up and check it; `meta` is standalone and lock-free like `doctor`, and shows the host record. `triage` and `cleanup` each keep a run in `.codeo/intake/triage/<YYYY-MM-DD>.<login>.md` and `.codeo/intake/cleanup/<YYYY-MM-DD>.<login>.md`, a second run the same day in `<YYYY-MM-DD>.<login>.2.md`. `/codeo:triage` resumes only your own unfinished run, from any day, and never rewrites an older run file named `<YYYY-MM-DD>.md`, which belongs to nobody. Committing a triage or cleanup run pushes only your own run files, plus the triage ledger and the cleanup removal records. [`docs/skills.md`](skills.md) describes each one: what it does, what it reads and writes, what it hands off to and never does, and its extension points.
+
+A project shapes a skill without editing it through overlay files, `.codeo/overlays/<skill>.md`.
+Each skill's extension points are listed in `docs/skills.md` and documented in
+`docs/extension-points.md`, which also gives the file format. The dossier and hand-off protocols are
+in `docs/dossier.md` and `docs/handoff.md`.
+
 ## issue
 
 ### Purpose and triggers

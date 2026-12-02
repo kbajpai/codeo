@@ -374,9 +374,9 @@ grep -qF '`/codeo:setup --containers` writes `.devcontainer/scripts/role.sh`' <<
 # updating: the superpowers update says to restart.
 grep -qF restart <(section docs/updating.md "Updating superpowers") ||
     fail updating "docs/updating.md's Updating superpowers section does not say restart"
-sup=$(section "$readme" Updating | grep -F 'superpowers is left alone' || true)
+sup=$(section docs/updating.md Updating | grep -F 'superpowers is left alone' || true)
 [[ $sup == *restart* ]] ||
-    fail updating "README.md's Updating superpowers sentence does not say restart"
+    fail updating "docs/updating.md's Updating superpowers sentence does not say restart"
 
 # skill-count: the page ledes say six.
 grep -q '^Six pipeline skills' docs/handoff.md ||
