@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Plan committed. Q1 answered: proceed and coordinate with #259. Building.
+Round 1. Plan committed. Q1 answered (proceed and coordinate), but the plan's own Task 0 requires #259 and #265 merged first, and neither is. Nothing is built. Waiting on the engineer to confirm building ahead of them, or on both merges.
 
 ## Questions
 
