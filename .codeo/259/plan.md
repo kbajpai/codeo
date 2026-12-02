@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after `qc.md` round 1 sent the change back. Q4-Q5 are answered and the round-2 plan (`docs/plans/2026-12-02-container-template-stamps-259-round-2.md`, approved, unstaged) is written. The footprint is committed; `overlap.sh` then raised Q6 (#261 on `.devcontainer/README.md`), so `## Outcome` stays pending for round 2 until it is answered.
+Round 2, after `qc.md` round 1 sent the change back. Q4-Q6 are answered and the round-2 plan (`docs/plans/2026-12-02-container-template-stamps-259-round-2.md`, approved) is written; the footprint covers the branch. Next is `/codeo:implement`, which builds its four tasks; commit the plan file first.
 
 ## Questions
 
@@ -101,15 +101,6 @@ Calls I am making unless you say otherwise (each follows from the issue or from 
 
 - 2026-12-01 — to file with `/codeo:issue`: `/codeo:doctor` should check that `python3` is installed in the dev container (the engineer, on finding this container lacked it after #249 added it to the Dockerfile; the image had not been rebuilt). Collected by `/codeo:triage`.
 
-### Footprint
-
-```
-files:      scripts/containers.sh, scripts/doctor.sh, lib/container-stamp.sh, templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.sbx/codeo-sandbox.sh, .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/codeo-track.sh, .devcontainer/codeo.1, .devcontainer/scripts/*.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, tests/container-stamp.test.sh, tests/template-manifest.test.sh, tests/containers.test.sh, tests/doctor.test.sh, .github/workflows/ci.yml, docs/container-templates.md, docs/skills.md, docs/updating.md, README.md, CONTRIBUTING.md, changelog.d/259.md, docs/plans/2026-12-01-container-template-stamps-259.md, docs/plans/2026-12-02-container-template-stamps-259-round-2.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #261 — .devcontainer/README.md (Q6)
-```
-
 ## Outcome
 
 | | |
@@ -129,9 +120,38 @@ sequenced:  beside #261 — .devcontainer/README.md (Q6)
 
 **Filed for triage.** `/codeo:doctor` should check that `python3` is installed in the dev container (a loose end in `## Notes`, no issue number).
 
+### Round 2 — 2026-12-02
+(send-back from qc.md round 1)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-02-container-template-stamps-259-round-2.md` (approved; the file is left for the engineer to commit) |
+| Shape | an executable plan under `docs/plans/` on top of round 1's built plan; four tasks, no reference doc |
+
+**Decisions.** Q4: `containers.sh --check` exits 1 for a `newer` file when the project being checked is the plugin's own checkout (`CODEO_PROJECT_ROOT` and `CODEO_PLUGIN_ROOT` the same directory), so the CI step and `codeos_own_files_match_their_templates` fail on a hand-bumped stamp; a project ahead of its pinned plugin still exits 0 (F1). Q5: F3 (changelog says "yes, with steps"), F4 (doctor names the plain `containers.sh` run when a file is newer and another missing) and F5 (the ten-digit stamp rule in the docs) are folded in; F6 stays a loose end. F2: both GNU-only `sed` patterns (`lib/container-stamp.sh:8`, the `cont_old=` line in `scripts/doctor.sh`) move to `sed -En`, with a test that no shipped `sed` uses `\|` without `-E`. Q6: proceed and coordinate with #261 on `.devcontainer/README.md`; this branch merges first.
+
+**Rejected.** A `--strict` flag on `--check`; failing the CI step and the test on any non-`ok` line; rewriting the readers in `awk`; folding in F6 or only F3.
+
+**Documentation moved.** `docs/container-templates.md` (the exit rule, the ten-digit stamp, doctor's new clause, the flowchart) and `changelog.d/259.md`. No wiki module. The other pages round 1 moved are checked in Task 4 and change only if they state the old exit rule.
+
+**Intake questions resolved.** None.
+
+**Overlap.** `overlap.sh 259` printed `glob:.devcontainer/README.md` for #261, answered by Q6 (beside #261); it prints nothing now, and `overlap.sh --outside 259` prints nothing, so `qc-verdict` finds the footprint complete.
+
+### Footprint
+
+```
+files:      scripts/containers.sh, scripts/doctor.sh, lib/container-stamp.sh, templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-host.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.sbx/codeo-sandbox.sh, .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo-host.sh, .devcontainer/codeo-track.sh, .devcontainer/codeo.1, .devcontainer/scripts/*.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, tests/container-stamp.test.sh, tests/template-manifest.test.sh, tests/containers.test.sh, tests/doctor.test.sh, .github/workflows/ci.yml, docs/container-templates.md, docs/skills.md, docs/updating.md, README.md, CONTRIBUTING.md, changelog.d/259.md, docs/plans/2026-12-01-container-template-stamps-259.md, docs/plans/2026-12-02-container-template-stamps-259-round-2.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #261 — .devcontainer/README.md (Q6)
+```
+
+
 ## Log
 
 - 2026-12-01 — Q1-Q3 raised · cost: codeo 1.0.14 · 2m · fable-5-2 69k in + 450k cached / 8k out
 - 2026-12-01 — planned: docs/plans/2026-12-01-container-template-stamps-259.md · cost: codeo 1.0.14 · 23m · fable-5-2 88k in + 763k cached / 13k out · sonnet-5-5 116k in + 1.2M cached / 25k out
 - 2026-12-02 — round 2 (send-back from qc.md round 1): Q4-Q5 raised · cost: codeo 1.0.14 · 1m · fable-5-2 100k in + 240k cached / 3k out
 - 2026-12-02 — round 2 plan approved; footprint committed; Q6 raised (#261 on .devcontainer/README.md) · cost: codeo 1.0.14 · 20m · fable-5-2 104k in + 620k cached / 5k out · sonnet-5-5 127k in + 1.5M cached / 14k out
+- 2026-12-02 — planned (round 2): docs/plans/2026-12-02-container-template-stamps-259-round-2.md · cost: codeo 1.0.14 · 21m · fable-5-2 104k in + 620k cached / 5k out · sonnet-5-5 131k in + 2.1M cached / 18k out
