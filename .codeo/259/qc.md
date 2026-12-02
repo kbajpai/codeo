@@ -20,6 +20,7 @@ This branch changes all six pages (small edits: the `containers.` troubleshootin
 **Options:** proceed and coordinate: this branch merges first, as #261 already planned, and nothing here changes (my recommendation) · sequence after #261: this branch waits for the README rewrite and re-applies its doc edits onto the new pages, which inverts the order #261 chose · re-scope: drop this branch's doc edits and leave them to #261, which would ship a behaviour change with stale docs.
 
 **Answer:**
+Proceed and coordinate: this branch merges first, as #261 already planned. (Engineer, 2026-12-02: "Go with your picks", the recommended option; recorded by the skill.)
 
 ### Q2 — #265 overlaps this branch on `CONTRIBUTING.md`: proceed, sequence after #265, or re-scope?
 
@@ -29,6 +30,7 @@ This branch adds an "Editing a container template" section to `CONTRIBUTING.md`;
 **Options:** proceed and coordinate: whichever merges second takes the other's `CONTRIBUTING.md` section (my recommendation, and #265's own answer) · sequence after #265 · re-scope: drop the `CONTRIBUTING.md` section, leaving no instructions for running `--stamp` after editing a template.
 
 **Answer:**
+Proceed and coordinate: whichever merges second takes the other's `CONTRIBUTING.md` section. (Engineer, 2026-12-02: "Go with your picks", the recommended option; recorded by the skill.)
 
 ## Notes
 
