@@ -404,7 +404,9 @@ doctor_containers_newer_only_is_ok_and_names_no_force() {
     run
     grep -q '^ok containers' <<<"$out" || fail "newer only not ok: $out"
     grep -qF '.devcontainer/codeo-host.sh' <<<"$out" || fail "newer file not named: $out"
-    grep -qF 'plugin.ref' <<<"$out" || fail "plugin.ref not named: $out"
+    line=$(grep '^ok containers' <<<"$out")
+    grep -qF 'plugin.ref' <<<"$line" || fail "containers line does not name plugin.ref: $out"
+    ! grep -qF -- '--force' <<<"$line" || fail "--force on the containers line: $line"
     ! grep -qF -- '--force' <<<"$out" || fail "--force printed with a newer file: $out"
     rm -rf .devcontainer .sbx .codeo/overlays
 }
@@ -425,6 +427,8 @@ doctor_containers_edited_is_named() {
     run
     grep -q '^fail containers' <<<"$out" || fail "edited not a failure: $out"
     grep -qF "locally edited: .devcontainer/codeo-container.sh" <<<"$out" || fail "edited clause: $out"
+    line=$(grep '^fail containers' <<<"$out")
+    grep -qF "refresh with: bash $plugin_root/scripts/containers.sh --force" <<<"$line" || fail "edited refresh command: $out"
     rm -rf .devcontainer .sbx .codeo/overlays
 }
 
@@ -436,6 +440,8 @@ doctor_containers_newer_and_older_names_no_force() {
     grep -q '^fail containers' <<<"$out" || fail "mixed not a failure: $out"
     grep -qF "older than the plugin's templates or missing: .devcontainer/codeo-track.sh" <<<"$out" || fail "older clause: $out"
     grep -qF "newer than this plugin's templates: .devcontainer/codeo-host.sh" <<<"$out" || fail "newer clause: $out"
+    line=$(grep '^fail containers' <<<"$out")
+    ! grep -qF -- '--force' <<<"$line" || fail "--force on the containers line: $line"
     ! grep -qF -- '--force' <<<"$out" || fail "--force printed with a newer file: $out"
     rm -rf .devcontainer .sbx .codeo/overlays
 }

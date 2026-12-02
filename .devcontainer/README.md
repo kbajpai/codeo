@@ -300,10 +300,10 @@ Everything above names codeo's own containers (`codeo-home`, `codeo-<N>`, `kbajp
 **Checking and refreshing.** Run `bash <plugin>/scripts/containers.sh` from inside the project, where `<plugin>` is the installed plugin's directory. `bash .devcontainer/scripts/codeo-root.sh` run inside a project that has the container scripts prints it and exits 0, or exits 1 with one `codeo-root:` line when it finds no installed codeo (`CODEO_ROOT` overrides the lookup; one set to a directory without `scripts/lock.sh` fails). Otherwise it is the `installPath` recorded for `codeo@codeo` in the plugin registry, `~/.claude/plugins/installed_plugins.json` (an entry for another project is skipped; `CLAUDE_CONFIG_DIR` replaces `~/.claude`), a directory under `~/.claude/plugins/cache/` in a default install, and the command fails when that directory has no `scripts/lock.sh`. The command:
 
 - With no flag, it writes each file that is absent and leaves a file that exists alone.
-- `--check` writes nothing and exits 1 when a managed file differs from its template or is missing. `/codeo:doctor` runs it.
-- `--force` rewrites the managed files from the templates; the seeds stay. `--check` and `--force` do not go together.
+- `--check` writes nothing and classifies each managed file, exiting 1 when one is older than its template, edited or missing, and 0 when the only files that are not `ok` are `newer`. `/codeo:doctor` runs it.
+- `--force` rewrites the managed files from the templates; the seeds stay. It refuses, exiting 1 and writing nothing, when a managed file is newer than its template, unless `--allow-downgrade` is given. `--check` and `--force` do not go together.
 
-Each file gets one line, `containers: wrote <path>`, `containers: skip <path>`, `containers: ok <path>` (with `--check`, equal to the template) or `containers: differs <path>` (with `--check`, different or missing). The status is 0 on success, 1 when `--check` finds a difference or the config is unusable, and 2 on a usage error.
+Each file gets one line, `containers: wrote <path>`, `containers: skip <path>` or `containers: <class> <path>` (with `--check`, the class is `ok`, `older`, `newer`, `edited` or `missing`). The status is 0 on success, 1 when `--check` finds a file that is older, edited or missing, when `--force` refuses over a newer file, or when the config is unusable, and 2 on a usage error.
 
 **Your toolchain.** The Dockerfile has no language runtime. Add your compilers and SDKs only between its two toolchain marker comments, so a later comparison with a newer template stays a small diff.
 

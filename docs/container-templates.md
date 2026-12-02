@@ -118,6 +118,8 @@ flowchart TD
 - `newer`: the file's stamp is higher than the template's; the project holds a later revision than the plugin's templates, which means the plugin in use is behind the project.
 - `missing`: the file does not exist.
 
+A file that is both newer-stamped and hand-edited is reported only as `newer`: the plugin does not have the later template, so it cannot tell an edit from that template's own content, and reporting `edited` would send you to `--force`, which would downgrade the file.
+
 `/codeo:doctor` reports each class in its `containers` line:
 
 - `older` and `missing` files fail the check, listed under `older than the plugin's templates or missing:`, with the refresh command `bash <plugin>/scripts/containers.sh --force`.
