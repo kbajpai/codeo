@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 stopped at step 2. Syncing with `main` conflicted in `docs/release-checklist.md` after #265 merged, so the change goes back to `/codeo:implement` to merge and resolve. Nothing is open for the engineer.
+Round 3 is written and the verdict is clear. F1, F2 and F8 are fixed and verified. The non-blocking findings F3-F7 and F9-F12 are recorded for `/codeo:triage`. Nothing is open for the engineer.
 
 ## Questions
 
@@ -93,7 +93,57 @@ This round grades `8891927`, round 2 of `/codeo:implement`, which fixes F1-F4.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-02
+
+Graded base: 67e429a7da40c2e552a09f9083c1d43de2cbbaec
+
+This round grades `bbfb9ea`, which merges `origin/main` (#265, `67e429a`) into the branch. `sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main` and exited 0, so there is no `Behind:` line. `overlap.sh 261` and `overlap.sh --outside 261` printed nothing and exited 0.
+
+**Scope.** `scope.sh origin/main HEAD` printed `scope: suite shell needed for unclassified paths:` (`.codeo/261/*`, `CONTRIBUTING.md`, `README.md`, `changelog.d/261.md`) and `suite.shell=true`. No `deploy=` line, and no environment is configured, so step 9 does not apply. `git diff origin/main...HEAD --stat`: 30 files changed, 1721 insertions, 855 deletions.
+
+**Build.** Suite `shell`, build `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` exited 0 and printed `all cases passed`. `bash tests/run.sh links` printed `all cases passed`. `wc -l < README.md` printed 76.
+
+**Completeness.** My line-by-line comparison of the old README against `docs/` again printed `missing: 32`, the same 32 lines as round 1 (contents list, intro, the host-command quick-start blurb, the "More documentation" list, the three Updating paragraphs and the long `/codeo:doctor` sentence), each with equivalent text elsewhere. The reviewer ran its own comparison and counted five non-matching lines in the moved sections, all covered by equivalent text. All 44 Configuration rows, 26 Troubleshooting entries and the six walkthrough steps are present.
+
+**Mermaid.** The `docs/first-workflow.md` diagram is byte-identical to the old README's. The README diagram uses the same constructs. The GitHub markdown API turned both pages' blocks into `highlight-source-mermaid` blocks in round 1. No renderer runs here, so the render itself is for the engineer to confirm on GitHub.
+
+#### Criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| The README is under about 200 lines | met | `wc -l < README.md` printed 76 |
+| Every link and anchor the repo and its docs use still resolves, checked by a link check | met | `tests/links.test.sh`; `bash tests/run.sh links` printed `all cases passed`, and every old `##` slug is an `<a id>` shim or a real heading |
+| The diagram renders on GitHub | not yet checkable — the Mermaid syntax was accepted by the markdown API and matches constructs that already render; the render itself needs GitHub | the two Mermaid blocks above |
+| The moved sections are complete under `docs/` | met | the line-by-line comparison above, and the reviewer's count of every table row and entry |
+
+#### Documentation check
+
+The plan named eleven pages and the diff touches all of them. `docs/release-checklist.md` now carries #265's step 6, and its README mention names the four pages that hold example versions; the reviewer counted versions on each (`docs/installing.md` 15, `docs/setting-up.md` 2, `docs/troubleshooting.md` 4, `docs/updating.md` 24) and found none in the README. The `<summary>` labels match their blocks. No page speaks of the issue.
+
+#### Independent review
+
+The reviewer was `QC review: issue #261 round 3`, on opus, handed the acceptance criteria and the diff only. Its assessment: With fixes, all minor. No Critical or Important finding.
+
+#### Findings
+
+- F1 (blocking in round 1) — fixed by 8891927; then superseded: #265's step 6 replaced the version list, and `bbfb9ea` repointed the one README mention that remained. Verified by the reviewer's version counts above.
+- F2 (blocking in round 1) — fixed by 8891927: `tests/readme.test.sh` `pages` now includes `docs/installing.md`, `docs/uninstalling.md`, `docs/first-workflow.md` and `docs/troubleshooting.md`; `bash tests/run.sh` exited 0.
+- F8 (blocking in round 2) — fixed by `bbfb9ea`: `origin/main` merged, `docs/release-checklist.md` resolved; this round's sync printed `the branch already contains origin/main`.
+- F3 (non-blocking in round 1) — fixed by 8891927 (22-line summary). F4 — fixed by 8891927 (summary relabelled).
+- F5-F7 — non-blocking, still open from round 1: two plain-text "see Troubleshooting" references in `docs/first-workflow.md`; the `tests/links.test.sh` blind spots; the skipped heading level in `docs/setting-up.md`.
+- **F9 — non-blocking — `/codeo:implement`'s.** `tests/install.test.sh:1703-1705` (`t_readme_names_the_restore_command`): the absence check for `install.sh --scope project there` still covers only `README.md` and `docs/updating.md`. The Installing and Uninstalling prose it once covered now lives in `docs/installing.md` and `docs/uninstalling.md`. Neither page holds the string, so this is lost regression coverage, not a defect. The plan's rule widens absence checks and never narrows them, and this one was left as it was.
+- **F10 — non-blocking — `/codeo:implement`'s.** `changelog.d/261.md:5` says the old README section anchors still resolve. Only the `##` slugs do; old `###` anchors such as `#options` and `#running-on-the-host` no longer resolve. Nothing in the repo links to them.
+- **F11 — non-blocking — owned by #265's fragment.** `changelog.d/265.md:7` (merged from `main`) says the README carries example versions, which this change makes untrue. It ships in the same release notes.
+- **F12 — non-blocking — `/codeo:implement`'s.** `docs/skills.md:20` calls itself another page ("[`docs/skills.md`](skills.md) describes each one"); and `README.md#start-here` lands on the Documentation table, not the Start here steps, which are on `docs/first-workflow.md`. Both resolve and read true.
+
+No issue was filed for this pass. The non-blocking findings are for `/codeo:triage`.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-02 — round 1: build and suite pass, 3 of 4 criteria settled, 2 blocking findings, back to implement · cost: codeo 1.0.14 · 32m · opus-5-5 268k in + 6.3M cached / 31k out · sonnet-5-5 101k in + 152k cached / 1k out
 - 2026-12-02 — round 2: sync conflict in docs/release-checklist.md after #265 merged, back to implement · cost: codeo 1.0.14 · 3m · opus-5-5 151k in + 547k cached / 3k out
+- 2026-12-02 — round 3: build and suite pass, 3 of 4 criteria met, render needs GitHub, no blocking finding, clear · cost: codeo 1.0.14 · 11m · opus-5-5 318k in + 3.2M cached / 19k out · sonnet-5-5 23k in + 408k cached / 4k out
