@@ -278,7 +278,7 @@
 | `issue:243` | Show /codeo:meta host record as a Markdown table with a Likely stale column; filed 2026-11-29, no branch, board Status `Backlog` | ready | 2026-11-29 |
 | `issue:246` | Move CI actions/checkout off Node.js 20; filed 2026-11-29, no branch, board Status `Backlog` | ready | 2026-11-29 |
 | `issue:249` | Add Python to this repo's dev container as tooling, and document that codeo stays plain bash; filed 2026-11-29, no branch, board Status `Backlog` | ready | 2026-11-29 |
-| `issue:244` | Clock codeo runs in time buckets, end every skill with a performance table, and compare a benchmark issue across machines; moved back from Ready, board Status `Backlog` | backlog | 2026-11-29 |
+| `issue:244` | Clock codeo runs in time buckets, end every skill with a performance table, and compare a benchmark issue across machines; board Status `Backlog`, engineer asked why the performance table was not appearing | ready | 2026-12-02 |
 | `issue:251` | Release v1.0.14 from main, check the README, and pin codeo to it; filed 2026-11-30, no branch, board Status `Backlog` | ready | 2026-11-30 |
 | `qc:239:F3` | `fact_lan` labels every WSL2 `lan_ip` as the VM's, even under mirrored networking | filed #256 | 2026-11-30 |
 | `qc:243:F5` | `/codeo:meta` late record: heading and `Captured after creation` line adjacent, merge into one paragraph | filed #256 | 2026-11-30 |
