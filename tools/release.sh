@@ -1,0 +1,181 @@
+#!/usr/bin/env bash
+# Cuts a release of this repository: prepares the release commit, then publishes the tag.
+# This repository only, not part of the shipped plugin scripts. Run it from any directory; it works at
+# the repository root. The owner, repository and base branch come from .codeo/config.json.
+#
+#   release.sh prepare vX.Y.Z [--date YYYY-MM-DD]
+#       On branch release/vX.Y.Z, refuses unless the tree is clean, the tag is absent locally and on
+#       origin, plugin.json, plugin.ref and the template CODEO_VERSION/.TH lines agree, and vX.Y.Z is
+#       higher than the current version. Writes nothing when it refuses.
+#   release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]
+#       Tags and publishes the merged release. Not implemented yet.
+#   release.sh -h | --help
+#       Prints this text.
+#
+# Exit codes: 0 done, 1 a refusal (nothing changed), 2 a usage error. Results go to stdout, refusals
+# and errors to stderr, one "release:" line each.
+#
+# Environment (for the tests):
+#   CODEO_RELEASE_TEST_CMD   the suite command publish runs in the clean clone (default: bash tests/run.sh)
+#   CODEO_RELEASE_RAW_BASE   where publish fetches the tag's files from (default:
+#                            https://raw.githubusercontent.com/<owner>/<repo>)
+set -euo pipefail
+
+script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$script_dir/.." && pwd)
+# shellcheck source=../lib/version.sh
+source "$root/lib/version.sh"
+
+usage_text() {
+    cat <<'USAGE'
+usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD]
+       release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]
+       release.sh -h | --help
+
+  prepare   on branch release/vX.Y.Z, check the refusals and prepare the release commit
+  publish   tag and publish the merged release (--dry-run proves it without pushing)
+
+Environment:
+  CODEO_RELEASE_TEST_CMD   suite command publish runs in the clean clone (default: bash tests/run.sh)
+  CODEO_RELEASE_RAW_BASE   where publish fetches the tag's files from
+                           (default: https://raw.githubusercontent.com/<owner>/<repo>)
+
+Exit codes: 0 done, 1 a refusal (nothing changed), 2 a usage error.
+USAGE
+}
+
+usage() { usage_text; }
+
+die() { echo "release: $*" >&2; exit 1; }
+
+usage_error() {
+    echo "release: $*" >&2
+    echo "usage: release.sh prepare vX.Y.Z [--date YYYY-MM-DD] | release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]" >&2
+    exit 2
+}
+
+version_re='^v[0-9]+\.[0-9]+\.[0-9]+$'
+date_re='^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+
+config=.codeo/config.json
+tpl_script=templates/containers/.devcontainer/codeo
+tpl_man=templates/containers/.devcontainer/codeo.1
+rendered_script=.devcontainer/codeo
+rendered_man=.devcontainer/codeo.1
+
+# Sets owner, repo_name and base_branch from .codeo/config.json in the current directory.
+read_config() {
+    [[ -f $config ]] || die "no $config here"
+    owner=$(jq -er '.repo.owner' "$config") || die "$config has no repo.owner"
+    repo_name=$(jq -er '.repo.name' "$config") || die "$config has no repo.name"
+    base_branch=$(jq -er '.baseBranch' "$config") || die "$config has no baseBranch"
+}
+
+# read_versions [dir]   sets plugin_ver, pin_ver (plugin.ref without its v), script_ver and
+# rendered_script_ver (CODEO_VERSION of the template and rendered codeo), man_ver and rendered_man_ver
+# (the .TH versions of the template and rendered codeo.1). All are without a v; an unreadable one is empty.
+read_versions() {
+    local dir=${1:-.}
+    plugin_ver=$(jq -r '.version // ""' "$dir/.claude-plugin/plugin.json")
+    pin_ver=$(jq -r '.plugin.ref // ""' "$dir/$config")
+    pin_ver=${pin_ver#v}
+    script_ver=$(sed -n 's/^CODEO_VERSION=//p' "$dir/$tpl_script" | head -n 1)
+    rendered_script_ver=$(sed -n 's/^CODEO_VERSION=//p' "$dir/$rendered_script" | head -n 1)
+    man_ver=$(sed -n 's/^\.TH [^"]*"[^"]*" "codeo \([^"]*\)".*/\1/p' "$dir/$tpl_man" | head -n 1)
+    rendered_man_ver=$(sed -n 's/^\.TH [^"]*"[^"]*" "codeo \([^"]*\)".*/\1/p' "$dir/$rendered_man" | head -n 1)
+}
+
+# check_agreement [dir]   refuses (exit 1) unless plugin.json, plugin.ref and the CODEO_VERSION and .TH
+# versions all name the same version.
+check_agreement() {
+    local dir=${1:-.}
+    read_versions "$dir"
+    if [[ $plugin_ver != "$pin_ver" ]]; then
+        die "plugin.json version $plugin_ver and $config plugin.ref $pin_ver disagree"
+    fi
+    local pair file ver
+    for pair in "$tpl_script:$script_ver" "$rendered_script:$rendered_script_ver" \
+        "$tpl_man:$man_ver" "$rendered_man:$rendered_man_ver"; do
+        file=${pair%%:*} ver=${pair#*:}
+        if [[ $ver != "$plugin_ver" ]]; then
+            die "$file names version [$ver] but plugin.json says $plugin_ver"
+        fi
+    done
+}
+
+# prepare <tag> <date>
+cmd_prepare() {
+    local tag=$1 date=$2 current
+    : "$date"
+    cd "$root"
+    read_config
+    [[ -z $(git status --porcelain) ]] || die "the working tree is not clean"
+    [[ $(git rev-parse --abbrev-ref HEAD) == "release/$tag" ]] || die "not on branch release/$tag"
+    if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+        die "tag $tag already exists locally"
+    fi
+    if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
+        die "tag $tag already exists on origin"
+    fi
+    check_agreement .
+    current=$plugin_ver
+    [[ $(codeo_version_cmp "${tag#v}" "$current") == 1 ]] || die "$tag is not higher than the current version $current"
+    echo "release: ready to prepare $tag (nothing written yet)"
+}
+
+cmd_publish() {
+    echo "release: publish is not implemented" >&2
+    exit 2
+}
+
+main() {
+    local cmd=${1:-}
+    case $cmd in
+    -h | --help)
+        usage_text
+        exit 0
+        ;;
+    prepare | publish) shift ;;
+    '') usage_error "missing subcommand" ;;
+    *) usage_error "unknown subcommand: $cmd" ;;
+    esac
+
+    local tag=${1:-}
+    [[ -n $tag ]] || usage_error "$cmd needs a version"
+    shift
+    [[ $tag =~ $version_re ]] || usage_error "version must look like vX.Y.Z, got: $tag"
+
+    local date commit= dry_run=0
+    date=$(date -u +%F)
+    while (($# > 0)); do
+        case $1 in
+        --date)
+            [[ $cmd == prepare ]] || usage_error "--date is for prepare"
+            (($# >= 2)) || usage_error "--date needs a value"
+            [[ $2 =~ $date_re ]] || usage_error "--date must be YYYY-MM-DD, got: $2"
+            date=$2
+            shift 2
+            ;;
+        --commit)
+            [[ $cmd == publish ]] || usage_error "--commit is for publish"
+            (($# >= 2)) || usage_error "--commit needs a value"
+            commit=$2
+            shift 2
+            ;;
+        --dry-run)
+            [[ $cmd == publish ]] || usage_error "--dry-run is for publish"
+            dry_run=1
+            shift
+            ;;
+        *) usage_error "unexpected argument: $1" ;;
+        esac
+    done
+    : "$commit" "$dry_run"
+
+    case $cmd in
+    prepare) cmd_prepare "$tag" "$date" ;;
+    publish) cmd_publish ;;
+    esac
+}
+
+main "$@"
