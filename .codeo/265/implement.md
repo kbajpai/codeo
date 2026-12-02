@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, done. All six tasks of `docs/plans/2026-12-01-release-script-265.md` are built and committed (`9b5aac2` to `704fb2c`), each reviewed, and the whole branch reviewed once; its findings were fixed in one wave and re-reviewed. The configured `shell` build is `true` and exits 0, and `bash tests/run.sh` ends `all cases passed`. Nothing is open. Next: `/codeo:qc`.
+Round 2, done (the send-back from `qc.md` round 1). F1 and F2 are fixed, with F3-F6, F9 and F10 folded in (`e4755f3`); F7 and F8 are deferred. The configured `shell` build is `true` and exits 0, and `bash tests/run.sh` ends `all cases passed`. Nothing is open. Next: `/codeo:qc`, a full pass.
 
 ## Questions
 
@@ -50,6 +50,35 @@ None.
 
 **Coordination:** #259's `--stamp` is called only when `scripts/containers.sh` supports it, and the `.TH` line is found by its text; #259 and #261 had not merged when this round ran.
 
+### Round 2
+
+2026-12-02
+(send-back from qc.md round 1)
+
+Base sync: `sync-main.sh` — the branch already contained `origin/main`; `overlap.sh 265` printed nothing. Both blocking findings were checked against the code before any change: F1 by `qc.md`'s reproduction (a scratch copy after `prepare v1.0.15` fails `bash tests/release.test.sh`) and by `grep` of the literals; F2 by reading `cmd_update`, which never reads `SHA256SUMS`. One implementer and one scoped reviewer, both on sonnet; the reviewer approved with no Critical or Important finding.
+
+**Built** (commit `e4755f3`)
+- F1 (blocking): every version in `tests/release.test.sh` that stands for "the current version" is read from the scratch repository's `plugin.json` (`current_version`, `lower_version`); two cases prove the next release can be cut, `prepare_can_cut_the_next_release` (`prepare v99.0.0`, commit, push, then `prepare v99.0.1`) and `release_tests_survive_a_release` (the test file run inside a scratch copy after `prepare v98.0.0`, guarded against recursion by `CODEO_RELEASE_TEST_NESTED`). The file now takes about 1m49s on its own.
+- F2 (blocking): `docs/release-checklist.md` says only that `SHA256SUMS` is published with each release so the downloaded files can be checked with `sha256sum -c`; nothing about `codeo update` verifying it.
+- F3: a real `publish`, and `--dry-run`, print a `release: warning:` line when `CODEO_RELEASE_TEST_CMD` or `CODEO_RELEASE_RAW_BASE` is set. F4, F5, F9: the checklist says the suite "fails", attributes `CODEO_VERSION` and `.TH` each to its own file, and says the default date is the UTC day `prepare` runs. F6: a failed fetch of a covered file reads `cannot fetch <url>`, and every post-tag failure names the kept clone. F10: `refuses_dirty_tree` asserts the tree holds only the injected edit.
+
+**Documentation pages changed:** `docs/release-checklist.md` only.
+
+**Build:** suite `shell`: `true` exits 0. `bash tests/run.sh` ends `all cases passed` (about 4 minutes).
+
+**Deviations from the plan, and why**
+- `new_release_repo` adds a fixture fragment `changelog.d/9000.md` when `changelog.d` holds none: after a release the directory is empty and every `prepare` case would fail with "no fragments".
+- `prepare_can_cut_the_next_release` supplies its own fragment with a `Config schema:` line, because `changelog.d/256.md` (another issue's) says `Config schema: none`, which `tools/changelog.sh` takes verbatim and cannot read back for the release after that. The nested case prepares `v98.0.0` because the nested file cuts `v99.0.0` itself.
+
+**Rulings** (cost if wrong)
+1. Fold the cheap non-blocking findings (F3-F6, F9, F10) into this round rather than open a third pass for them — one more diff to review.
+2. Defer F7 (`grep -- '--stamp'` matches the string anywhere in `scripts/containers.sh`; speculative until #259 lands) and F8 (the `sed` edits match the key at any depth; one match each today) — a later round touches them.
+
+**Found, not fixed (out of scope):** `changelog.d/256.md` says `Config schema: none`; the release after the next needs a fragment that names the schema (the error says so). Worth filing with `/codeo:issue`; `qc.md` already carries the line for `/codeo:triage`.
+
+**Deferred minor findings:** those of round 1, plus F7 and F8; and from this round's review: the absence of the `CODEO_RELEASE_TEST_CMD` warning when it is unset is untested (the default runs the whole suite), one over-long line in the checklist's `SHA256SUMS` paragraph, and the `CODEO_RELEASE_RAW_BASE` warning prints after the suite has run, so a suite failure never shows it.
+
 ## Log
 
 - 2026-12-02 — implemented: 6 tasks, 8 commits `9b5aac2`..`704fb2c` · cost: codeo 1.0.14 · 40m · sonnet-5-5 792k in + 18.5M cached / 149k out
+- 2026-12-02 — implemented round 2 (send-back from qc.md round 1): F1, F2 fixed, F3-F6, F9, F10 folded in; commit e4755f3 · cost: codeo 1.0.14 · 23m · sonnet-5-5 176k in + 6.4M cached / 38k out
