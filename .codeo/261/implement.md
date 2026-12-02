@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The plan (`docs/plans/2026-12-01-readme-landing-page-261.md`) was confirmed final by the engineer and committed. `sync-main.sh` found nothing to merge. `overlap.sh 261` printed one overlap not yet raised in this issue's dossiers (Q1). Nothing is built. #259 is at `/codeo:qc`; #265 is at `/codeo:plan`, so neither has merged.
+Round 1. Plan committed. Q1 answered: proceed and coordinate with #259. Building.
 
 ## Questions
 
@@ -19,6 +19,7 @@ Round 1. The plan (`docs/plans/2026-12-01-readme-landing-page-261.md`) was confi
 **Options:** proceed and coordinate · sequence after #259 · re-scope.
 
 **Answer:**
+Proceed and coordinate (my pick, on the engineer's "Go with your picks"). The plan edits only link targets in `.devcontainer/README.md`, so a later merge with #259 is a small conflict; resolve it when whichever branch lands second syncs the base.
 
 ## Notes
 
