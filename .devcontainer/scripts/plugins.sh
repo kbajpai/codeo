@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# codeo-template: 1
 # Installs the two Claude Code plugins the project's issue containers need: superpowers, and codeo at the
 # version pinned in .codeo/config.json (plugin.repo and plugin.ref). Safe to re-run: what is already
 # installed at the pin is left alone, and a changed pin (repo or ref) replaces the installed codeo. Claude loads

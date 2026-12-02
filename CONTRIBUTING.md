@@ -4,6 +4,10 @@
 
 The home container and the per-issue containers, how to open each and the folder names Docker accepts: [`.devcontainer/README.md`](.devcontainer/README.md).
 
+## Editing a container template
+
+The managed container files under `templates/containers/` and `.devcontainer/scripts/` carry a revision stamp and are listed in `templates/containers.manifest`. After editing one, run `bash scripts/containers.sh --stamp` to give it its next revision and rewrite the manifest, then `bash scripts/containers.sh --force` to refresh this repository's own copies. The suite fails otherwise: `tests/template-manifest.test.sh` fails a template changed without a new revision, and the own-files case in `tests/containers.test.sh` fails a copy that differs from its template. CI runs `scripts/containers.sh --check` before the suite.
+
 ## Committed code stays plain bash
 
 Every script this repository commits, its tests included, is plain bash and does not require Python, because a project that adopts codeo may not have it. This repository's dev container has `python3` as a tool for a session, such as for a bulk edit: a session may use it, but no committed file may require it.

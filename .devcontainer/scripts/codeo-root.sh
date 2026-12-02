@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# codeo-template: 1
 # Prints the root of the installed codeo plugin, the directory that holds scripts/lock.sh.
 #
 #   .devcontainer/scripts/codeo-root.sh

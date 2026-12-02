@@ -6,6 +6,7 @@ This page is the reference for the dev container and sbx sandbox files codeo wri
 
 - [What is codeo's and what is yours](#what-is-codeos-and-what-is-yours)
 - [Managed and seed files](#managed-and-seed-files)
+- [How a managed file is classified](#how-a-managed-file-is-classified)
 - [Where each name comes from](#where-each-name-comes-from)
 - [Adding your toolchain](#adding-your-toolchain)
 - [The C# + Angular example](#the-c--angular-example)
@@ -44,7 +45,7 @@ A project that is not codeo therefore carries its own name, its repository and i
 
 `scripts/containers.sh` writes two kinds of file.
 
-**Managed** files are rewritten from the template by `--force` and held equal to it by `--check`; `/codeo:doctor` runs the same check in its `containers` line and fails with the differing files named:
+**Managed** files are rewritten from the template by `--force` and classified against it by `--check`; `/codeo:doctor` runs the same check in its `containers` line ([how doctor reports each class](#how-a-managed-file-is-classified)):
 
 - `.devcontainer/codeo`
 - `.devcontainer/codeo-container.sh`
@@ -68,14 +69,15 @@ The seeds `.devcontainer/devcontainer.json` and the overlays `init.md`, `cleanup
 Run it from inside the project, where `<plugin>` is the installed plugin's directory (the script is in the plugin, not in the project). `bash .devcontainer/scripts/codeo-root.sh` run inside a project that has the container scripts prints it and exits 0, or exits 1 with one `codeo-root:` line when it finds no installed codeo (`CODEO_ROOT` overrides the lookup; one set to a directory without `scripts/lock.sh` fails). Otherwise it is the `installPath` recorded for `codeo@codeo` in the plugin registry, `~/.claude/plugins/installed_plugins.json` (an entry for another project is skipped; `CLAUDE_CONFIG_DIR` replaces `~/.claude`), a directory under `~/.claude/plugins/cache/` in a default install, and the command fails when that directory has no `scripts/lock.sh`. The command:
 
 ```bash
-bash <plugin>/scripts/containers.sh [--check] [--force]
+bash <plugin>/scripts/containers.sh [--check] [--force [--allow-downgrade]]
 ```
 
 - Without a flag, a file that is absent is written and a file that exists is left alone.
-- `--force` rewrites the managed files; the seed files still stay.
-- `--check` writes nothing and fails when a managed file differs from its template or is missing. It skips the seed files. `--check` and `--force` do not go together.
+- `--force` rewrites the managed files; the seed files still stay. It refuses the whole run when any managed file is `newer` than its template: it prints `containers: newer <path>` for each such file, writes nothing and exits 1, so a project is never left with half its scripts downgraded. `--allow-downgrade` (valid only with `--force`) overrides the refusal and rewrites every managed file from the template; the better fix is a newer plugin, set through `plugin.ref`.
+- `--check` writes nothing and classifies each managed file (see [How a managed file is classified](#how-a-managed-file-is-classified)). It skips the seed files. `--check` and `--force` do not go together.
+- `--stamp` numbers codeo's own templates (see the same section); it is for editing the plugin, not a project, and goes with no other flag.
 
-Each file gets one output line, `containers: wrote <path>`, `containers: skip <path>` (it exists and was left alone), `containers: ok <path>` (`--check`, equal to the template) or `containers: differs <path>` (`--check`, different or missing). The exit status is 0 on success, 1 when `--check` finds a difference or the config is unusable (a missing key or a name that fails the rules below), and 2 on a usage error.
+Each file gets one output line: `containers: wrote <path>` or `containers: skip <path>` (it exists and was left alone) without `--check`, and `containers: ok|older|newer|edited|missing <path>` with it. The exit status is 0 on success, 1 when `--check` finds an `older`, `edited` or `missing` file, when `--force` refuses a `newer` one, or when the config is unusable (a missing key or a name that fails the rules below), and 2 on a usage error. A `--check` whose only non-`ok` files are `newer` exits 0, except in codeo's own checkout, where the templates are the source: there a `newer` file is drift and `--check` exits 1 too, with one line on stderr, `containers: a newer copy here is drift: the templates in this checkout are the source; run containers.sh --stamp if you changed a template, or containers.sh --force --allow-downgrade to restore the copy`.
 
 Running it twice writes nothing the second time, and a seed you edited stays as you left it.
 
@@ -84,6 +86,50 @@ Running it twice writes nothing the second time, and a seed you edited stays as 
 - In `.devcontainer/Dockerfile`: the `dev` user with UID 1000 (`codeo-container.sh` runs `docker exec -u root` to `chown dev:dev /workspaces` and mounts the volumes under `/home/dev/.config/gh` and `/home/dev/.config/git`), `gh`, and Claude Code (`claude`).
 - In `.devcontainer/devcontainer.json`: `"runArgs": ["--name=${containerWorkspaceFolderBasename}", ...]`, which names the container after its folder (`<codename>-home`, `<codename>-<N>`), and the two `mounts` volumes `<codename>-gh` and `<codename>-git` at `/home/dev/.config/gh` and `/home/dev/.config/git`.
 - In each `.codeo/overlays/*.md`: the `## role-guard` section, which the skills fetch by name to run the role check (without it the guard does not run), and, in `init.md` and `close.md`, the `## host-workflow` section; `cleanup.md` also keeps its `## removal-command` section.
+
+## How a managed file is classified
+
+Each managed file carries a revision stamp, `# codeo-template: N`, on its second line (the first stays the shebang); `.devcontainer/codeo.1` carries `.\" codeo-template: N` on its first line. `N` is the revision of that file's template: it rises whenever the template's content changes, one number per file, and rendering never touches the line. A project file with no stamp is one written before stamps existed, and counts as older. The seed files are not stamped and not classified.
+
+`templates/containers.manifest` lists every managed template with its revision and the SHA-256 of its content, one line per file. The suite compares it with the templates, so a template edited without a new revision fails the test. `bash scripts/containers.sh --stamp` is for editing codeo's own templates: it gives each changed template the next revision and rewrites the manifest. It takes no other flag and needs no project config.
+
+`--check` compares each managed file in the project with the rendered template and puts it in one class:
+
+```mermaid
+flowchart TD
+    F[managed file in the project] --> E{exists?}
+    E -- no --> M[missing]
+    E -- yes --> B{bytes equal to the rendered template?}
+    B -- yes --> OK[ok]
+    B -- no --> S{stamp in the file vs stamp in the template}
+    S -- file has no stamp, or lower --> O[older]
+    S -- file higher --> N[newer]
+    S -- equal --> ED[edited]
+    O --> A1["doctor: fail, prints the --force refresh command"]
+    M --> A1
+    ED --> A2["doctor: fail, locally edited, review the diff first"]
+    N --> A3["doctor: ok with a note naming plugin.ref, no --force command"]
+    N --> A4["--force: refuses all, writes nothing, exit 1; --allow-downgrade overrides"]
+    N --> A5{"--check: the project is codeo's own checkout?"}
+    A5 -- no --> A6["exit 0 when nothing else differs"]
+    A5 -- yes --> A7["exit 1, drift: the templates here are the source"]
+```
+
+- `ok`: the file equals the template.
+- `older`: the file's stamp is lower than the template's, or it has none; the plugin has moved on and `--force` brings the file up to date.
+- `edited`: the same stamp but other content; someone changed the file in the project.
+- `newer`: the file's stamp is higher than the template's; the project holds a later revision than the plugin's templates, which means the plugin in use is behind the project.
+- `missing`: the file does not exist.
+
+A file that is both newer-stamped and hand-edited is reported only as `newer`: the plugin does not have the later template, so it cannot tell an edit from that template's own content, and reporting `edited` would send you to `--force`, which would downgrade the file.
+
+A stamp of ten or more digits, or any other malformed stamp, counts as no stamp: such a file is `older`, and `--force` overwrites it.
+
+`/codeo:doctor` reports each class in its `containers` line:
+
+- `older` and `missing` files fail the check, listed under `older than the plugin's templates or missing:`, with the refresh command `bash <plugin>/scripts/containers.sh --force`.
+- `edited` files fail the check, listed under `locally edited:`; the refresh command carries a reminder that it overwrites them, so review the diff first.
+- `newer` files do not fail the check. The line stays `ok` and carries a note, `newer than this plugin's templates: <files>; the plugin is behind the project, so set plugin.ref in .codeo/config.json to a release that carries them and update the plugin`. When a newer file is present the line names no `--force` command, because `--force` would refuse it. When another file is also `missing`, the line adds `to restore the missing files without touching the newer ones, run: bash <plugin>/scripts/containers.sh (it writes only absent files)`: the plain run, with no flag, writes only the absent files and leaves the newer one alone.
 
 ## Where each name comes from
 

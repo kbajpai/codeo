@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# codeo-template: 1
 # Names the VS Code window after the clone's state: "<codename> [home]" when no workflow holds the
 # clone, "<codename> [#<N>]" while .codeo/active holds issue N. The name comes from container-name.sh
 # (the codename is .codeo/config.json's, else the clone directory's name).
