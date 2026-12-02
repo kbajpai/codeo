@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3, done: back to `/codeo:implement`. Round 2's F11 and F12-F14 are fixed. But `main` moved: #259's template revision stamps merged in at the start of this round, and `prepare` now runs `containers.sh --stamp`, which also changes the two templates' stamp lines and `templates/containers.manifest`. `tests/release.test.sh` does not expect that: the build passes, the whole `shell` suite fails (4 failures, all in `release.test.sh`), and so `publish`, which runs the suite in its clean clone, would refuse every release (F16). The checklist's list of what `prepare` changes is untrue for the same reason (F17). Nothing is open as a question.
+Round 4, done: back to `/codeo:implement`. Round 3's F16 and F17 are fixed: the build passes and the whole `shell` suite passes, also on a copy right after `prepare v1.0.15`. One new blocking finding: the test fixture only adds its own schema-naming changelog fragment when `changelog.d` is empty, so after the first release any later pull request with an ordinary fragment leaves `release.test.sh` and the suite `publish` runs red on `main` (reproduced, F22). Nothing is open as a question.
 
 ## Questions
 
@@ -164,8 +164,53 @@ Deferred minor findings from `implement.md` are recorded there and not repeated.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-02
+
+Graded base: 3e451395ce59c30d20e7c98c7c4b0f4f1211d7cc
+
+Graded head: `b8b9a22` (round 4 of `implement.md`, fix in `de4784a`).
+
+**What ran**
+- Role check `bash .devcontainer/scripts/role.sh --check qc`: exit 0. `lock.sh verify`: `lock: verified #265 as kbajpai`.
+- `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0); no `also changed on` lines, no `Behind:`.
+- `overlap.sh 265`: nothing, exit 0. `overlap.sh --outside 265`: nothing, exit 0.
+- `git diff origin/main...HEAD --stat`: 12 files, 1900 insertions, 37 deletions; code and docs: `tools/release.sh` (+372), `tests/release.test.sh` (+752), `docs/release-checklist.md`, `CONTRIBUTING.md`, `changelog.d/265.md`, `tests/install.test.sh` (2 lines).
+- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: `.codeo/265/*`, `CONTRIBUTING.md`, `changelog.d/265.md`, `tools/release.sh`); no `deploy=` line (no shared environment configured).
+- Build, suite `shell`: `true`, exit 0.
+- Test, suite `shell`: `bash tests/run.sh` (the whole suite) ended `all cases passed`, `suite rc=0`.
+- Reproduction in a scratch copy of the tracked files at `HEAD` (a throwaway repository with a bare local `origin`; nothing on GitHub touched): `bash tools/release.sh prepare v1.0.15` exited 0 (`release: prepared v1.0.15`); `git status` listed the plugin version, `plugin.ref`, both templates and their rendered copies, `CHANGELOG.md`, the deleted fragments, `templates/containers.manifest` and the new `SHA256SUMS`; `sha256sum -c SHA256SUMS`: `OK` for all seven covered files; the whole suite on that released copy: `all cases passed`, `suite rc=0` (round 3's four failures are gone).
+- Reproduction of the next release cycle, same kind of scratch copy: after `prepare v1.0.15` (the new `CHANGELOG.md` section opens `Config schema: none`, taken from `changelog.d/256.md` and `259.md`), the release merged to the scratch `main`, then a later change adding an ordinary fragment `changelog.d/300.md` (`Shared state:` and `Safe to bump mid-workflow:` lines and a bullet, no `Config schema:` line, the form `changelog.d/265.md` has), `bash tools/release.sh prepare v1.1.0` exited 1 with `changelog: cannot read Config schema from CHANGELOG.md; say it in a fragment`. `tests/release.test.sh` copies the real `changelog.d` and `CHANGELOG.md` into every scratch repository (`new_release_repo`, `tests/release.test.sh:60-80`) and adds its own schema-naming fragment only when `changelog.d` holds none; with `300.md` present it adds nothing, so every `prepare` case there runs `assemble` against a section that says `none` and fails (the reviewer reproduced the file failing: `accepts_pin_agreeing_with_version — rc: want [0] got [1]`, `prepare_can_cut_the_next_release — rc first: want [0] got [1]`).
+- No invariants file, no overlay rules (`overlay.sh qc invariants-extra` and `wiki-rules`: exit 3), no wiki module, no environment (`$ENV_RESOURCE` empty), so no `#### Environment` block.
+
+**Acceptance criteria**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A release run produces the tag, `SHA256SUMS` and the `plugin.ref` bump in one PR. | met — `prepare` writes `SHA256SUMS` and the `plugin.ref` bump into the release PR, `publish` tags the merged release commit and refuses a tip past it, and the suite `publish` runs passes on the tree `prepare` leaves (round 3's F16 is fixed). The tag cannot sit inside a pull request, which plan.md Q1 settled with the engineer. See F22 for what the tests do one pull request later | `tests/release.test.sh` cases `prepare_moves_the_versions`, `prepare_touches_only_its_files`, `prepare_writes_verifiable_sums`, `publish_tags_and_releases`, `publish_refuses_a_tip_past_the_release_commit`, `prepare_can_cut_the_next_release`, `release_tests_survive_a_release` (all passed in the whole-suite run); the v1.0.15 reproduction above |
+| `SHA256SUMS` verifies against the released files. | met | `sha256sum -c SHA256SUMS` in the reproduction (seven `OK`); `tests/release.test.sh` cases `prepare_writes_verifiable_sums`, `publish_refuses_stale_sums`, `publish_detects_a_published_file_that_differs`, `publish_detects_a_release_asset_that_differs` |
+| It refuses when the version and `plugin.ref` disagree. | met | `tests/release.test.sh` cases `refuses_pin_disagreement` (prepare) and `publish_refuses_pin_disagreement` (publish); `check_agreement` in `tools/release.sh` |
+
+**Documentation check.** `docs/release-checklist.md` step 6 now lists the stamp lines and `templates/containers.manifest` that `prepare` changes (round 3's F17), and its `publish` paragraph, the script header and the refusal message agree on which commit is tagged (round 3's F18); I read each against `tools/release.sh` and the reproduction. `CONTRIBUTING.md`'s "Cutting a release" holds and main's "Editing a container template" section is consistent with it. `README.md` and `docs/updating.md` are untouched (plan.md Q7). The round's added documentation lines contain no "now", "no longer" or issue numbers. One wording gap remains (F23).
+
+**Independent review** (opus, given the acceptance criteria and the diff only; base `3e45139`). Its verdict, in plain text: ready to merge with fixes; no Critical, one Important, seven Minor findings. It confirmed the release works with the template stamps (a copy cut v1.1.0, `--stamp` raised both stamps and the manifest, `--check` was green, the sums verified). I reproduced its Important finding myself (above).
+
+**Findings**
+- F16, F17 (blocking in round 3) — fixed by `de4784a`; F18, F21 (non-blocking in round 3) — fixed by `de4784a`; re-verified above (whole suite passes, also on the released copy).
+- F22 — blocking — `/codeo:implement`'s. `tests/release.test.sh:72-77` (`new_release_repo`): the fixture adds its schema-naming fragment `changelog.d/9000.md` only when `changelog.d` holds no numbered fragment. The first release cut from this tree writes `Config schema: none` into `CHANGELOG.md` (`changelog.d/256.md` and `259.md` say `none`, which `tools/changelog.sh` takes verbatim), and any later pull request that adds a fragment without a `Config schema:` line then leaves every `prepare` case failing, so `bash tests/run.sh` and `publish`'s clean-clone suite stay red on `main` until a schema is written into a fragment. Root cause (Phase 1): the fixture's condition keys on "no fragment exists", but what `assemble` needs is "some fragment names a schema, or the section above names a readable one"; round 2's fix covered only the state right after a release, which is the state `release_tests_survive_a_release` tests. It breaks the plan's own goal that nothing in the tests follows releases (round 1's F1). Needed: add the fixture's fragment whenever no fragment in the copy names a `Config schema:`, and a case that holds the state (a fragment without a schema line over a section that says `none`).
+- F23 — non-blocking — `docs/release-checklist.md` step 6 says to run `git diff`, commit, push and open the pull request, but `SHA256SUMS` is a new untracked file on the first release (this branch does not commit it): `git diff` does not show it and `git commit -a` leaves it out, so `publish` refuses ("no SHA256SUMS") and the release costs a merge round. Say to add it (`git add -A`, with the new file named).
+- F24 — non-blocking — the checklist does not say what to do when the release pull request merges on top of a `main` that changed a covered file, which leaves the merged `SHA256SUMS` stale and `publish` refusing (no tag exists): a follow-up pull request, then `publish --commit <that tip>`.
+- F19, F20 (carried, non-blocking): exit codes and `release:` lines after the push and in `write_sums`, `git tag`, `git clone` failures (the reviewer adds that `prepare` passes about 30 `containers:` lines through to stdout against the header's "one `release:` line each"); `--commit` accepts any ancestor with the version, against "`--commit` names the release commit".
+- F7, F8, F15 (carried, non-blocking).
+
+Deferred minor findings from `implement.md` are recorded there and not repeated.
+
+**Routing.** One blocking finding, the implementer's: the fixture was fixed for the state right after a release, not for the next pull request; the code does what the plan says and no design change is needed. F23 and F24 are doc wording that can ride the same round. The `changelog.d/256.md` and `259.md` `Config schema: none` values (other issues' fragments, already on `main`) are what trigger F22; they stay recorded under `## Notes` for `/codeo:triage`, and no `/codeo:issue` was filed in this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-02 — graded round 1: build and suite pass; back to implement (F1, F2) · cost: codeo 1.0.14 · 7m · opus-5-5 384k in + 2.9M cached / 15k out · sonnet-5-5 302k in + 1.6M cached / 5k out
 - 2026-12-02 — graded round 2: build and suite pass; back to implement (F11) · cost: codeo 1.0.14 · 13m · opus-5-5 209k in + 3.6M cached / 21k out · sonnet-5-5 107k in + 406k cached / 2k out
 - 2026-12-02 — graded round 3: build passes, suite fails (release.test.sh, 4 failures after #259 merged); back to implement (F16, F17) · cost: codeo 1.0.14 · 12m · opus-5-5 299k in + 3.3M cached / 24k out · sonnet-5-5 198k in + 1.5M cached / 3k out
+- 2026-12-02 — graded round 4: build and suite pass; back to implement (F22) · cost: codeo 1.0.14 · 10m · opus-5-5 376k in + 3.6M cached / 27k out · sonnet-5-5 29k in + 819k cached / 4k out
