@@ -83,6 +83,16 @@ A. Proceed and coordinate: one function (`upd_completions`) called from one line
 - 2026-12-03 — `init.md` asked how #260 relates: it is the rewrite of `cmd_update` this change adds a step to, and it lists shell completions as out of its scope. Q4 asks how to order the two.
 - 2026-12-03 — no `engineering:*` skill is installed here; their structure is applied directly where the plan needs it.
 
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/completion.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/manpage.test.sh, tests/quickstart.test.sh, docs/quickstart.md, docs/setting-up.md, docs/updating.md, docs/container-templates.md, docs/plans/2026-12-03-shell-completions-263.md, changelog.d/263.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
