@@ -936,6 +936,13 @@ doctor_config_keys_ok_for_a_healthy_config() {
     [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "wrong line: $out"
 }
 
+doctor_config_keys_accepts_tools() {
+    jq '.tools = ["jq"]' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "wrong line: $out"
+}
+
 doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key() {
     local line
     jq '.enviroment = {}' <<<"$healthy" > .codeo/config.json
@@ -1038,7 +1045,93 @@ doctor_skill_runs_the_script_with_the_flag() {
     grep -qF 'Report its output verbatim' "$f" || fail "skill lost the verbatim sentence"
 }
 
-for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
+# Runs doctor as if in a dev container (a file stands in for /.dockerenv), outside a sandbox.
+tools_run() {
+    : > "$work/fake-dockerenv"
+    CODEO_DOCKERENV="$work/fake-dockerenv" CODEO_CONTAINERENV="$work/absent-containerenv" CODEO_SANDBOX_MARK="$work/absent-mark" run "$@"
+}
+tools_config() { jq --argjson t "$1" '.tools = $t' <<<"$healthy" > .codeo/config.json; }
+
+doctor_tools_fails_naming_every_missing_tool() {
+    tools_config '["nosuchtool-a","jq","nosuchtool-b"]'
+    tools_run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    [[ $(grep -c '^fail tools: ' <<<"$out") -eq 1 ]] || fail "expected one tools failure: $out"
+    grep -qxF 'fail tools: not installed in this container: nosuchtool-a, nosuchtool-b; add each to the Project toolchain section of .devcontainer/Dockerfile and rebuild the container, or remove it from tools in .codeo/config.json' <<<"$out" || fail "wrong text: $out"
+}
+
+doctor_tools_is_ok_when_all_resolve() {
+    tools_config '["jq","git"]'
+    tools_run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    grep -qxF 'ok tools: 2 declared, all resolve' <<<"$out" || fail "no ok row: $out"
+}
+
+doctor_tools_prints_no_row_without_a_list() {
+    echo "$healthy" > .codeo/config.json
+    tools_run
+    ! grep -q '^[a-z]* tools:' <<<"$out" || fail "row for absent key: $out"
+    tools_config '[]'
+    tools_run
+    ! grep -q '^[a-z]* tools:' <<<"$out" || fail "row for empty list: $out"
+}
+
+doctor_tools_prints_no_row_on_a_host() {
+    tools_config '["nosuchtool-a"]'
+    CODEO_DOCKERENV="$work/absent-a" CODEO_CONTAINERENV="$work/absent-b" CODEO_SANDBOX_MARK="$work/absent-mark" run
+    ! grep -q '^[a-z]* tools:' <<<"$out" || fail "row on a host: $out"
+}
+
+doctor_tools_prints_no_row_in_a_sandbox() {
+    tools_config '["nosuchtool-a"]'
+    : > "$work/fake-dockerenv"; : > "$work/mark"
+    CODEO_DOCKERENV="$work/fake-dockerenv" CODEO_CONTAINERENV="$work/absent-b" CODEO_SANDBOX_MARK="$work/mark" run
+    ! grep -q '^[a-z]* tools:' <<<"$out" || fail "row in a sandbox: $out"
+}
+
+doctor_tools_fails_a_value_that_is_not_a_list() {
+    tools_config '"jq"'
+    tools_run
+    grep -qxF 'fail tools: tools must be a list of command names, found string' <<<"$out" || fail "wrong text: $out"
+}
+
+doctor_tools_fails_an_entry_that_is_not_a_command_name() {
+    local t want
+    for t in '[""]' '["a b"]' '["a/b"]' '["jq",5]'; do
+        tools_config "$t"
+        tools_run
+        [[ $rc -ne 0 ]] || fail "expected non-zero for $t"
+        case $t in
+            '[""]') want='fail tools: tools must be a list of command names; not a command name: ' ;;
+            '["a b"]') want='fail tools: tools must be a list of command names; not a command name: a b' ;;
+            '["a/b"]') want='fail tools: tools must be a list of command names; not a command name: a/b' ;;
+            *) want='fail tools: tools must be a list of command names; not a command name: 5' ;;
+        esac
+        grep -qxF "$want" <<<"$out" || fail "wrong text for $t: $out"
+    done
+}
+
+doctor_tools_prints_no_row_when_the_config_is_unusable() {
+    echo '{ not json' > .codeo/config.json
+    tools_run
+    ! grep -q '^[a-z]* tools:' <<<"$out" || fail "row for broken config: $out"
+    tools_config '["nosuchtool-a"]'
+    jq '.schema = 9' .codeo/config.json > .codeo/c.tmp && mv .codeo/c.tmp .codeo/config.json
+    tools_run
+    ! grep -q '^[a-z]* tools:' <<<"$out" || fail "row for schema 9: $out"
+}
+
+doctor_tools_row_appears_in_the_markdown_table() {
+    tools_config '["jq"]'
+    tools_run --markdown
+    grep -q '^| tools | ✅ | 1 declared, all resolve |' <<<"$out" || fail "no ok row: $out"
+    tools_config '["nosuchtool-a"]'
+    tools_run --markdown
+    grep -q '^| tools | ❌ | not installed in this container: nosuchtool-a' <<<"$out" || fail "no failing row: $out"
+}
+
+for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_all_resolve doctor_tools_prints_no_row_without_a_list doctor_tools_prints_no_row_on_a_host doctor_tools_prints_no_row_in_a_sandbox doctor_tools_fails_a_value_that_is_not_a_list doctor_tools_fails_an_entry_that_is_not_a_command_name doctor_tools_prints_no_row_when_the_config_is_unusable doctor_tools_row_appears_in_the_markdown_table \
+    doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_accepts_tools doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
     doctor_config_keys_reaches_into_arrays_of_objects doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away \
     doctor_config_keys_lets_the_free_maps_name_anything doctor_config_keys_names_every_unknown_key_on_one_line \
     config_keys_table_lists_plugin_allow_and_sha \

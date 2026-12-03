@@ -164,6 +164,8 @@ The Dockerfile is stack-neutral: Ubuntu with `git`, `jq`, `gh` and Claude Code, 
 
 Put every `RUN` for your compilers, SDKs and CLIs inside it and nowhere else, so that comparing the file with a newer template stays a small diff. The section runs as root, before the `dev` user takes over. The Dockerfile is a seed, so the script never rewrites what you put there.
 
+A tool the project needs is installed in the Dockerfile's toolchain section and named in `tools` in `.codeo/config.json`, so adding a package means updating two places. `tools` holds command names (`shellcheck`, not the package that provides it), and no versions. When the two disagree, container start prints a TODO naming the missing command and `/codeo:doctor` fails its `tools` check.
+
 A runtime you want only as a tool in the container, such as `python3` for bulk edits and JSON transforms in a session, belongs in the same section, as `RUN apt-get update && apt-get install -y --no-install-recommends python3 && rm -rf /var/lib/apt/lists/*`. codeo's own container installs `python3` in its toolchain section and still commits only plain bash.
 
 Then tell codeo how to build and test, in `suites` in `.codeo/config.json`: each suite has a `name`, the `paths` that make it run, a `build` command and a `test` command, and optionally `filter` and `parallel`. The fields are in [Configuration](configuration.md), and `/codeo:doctor` checks that each suite's commands are found.

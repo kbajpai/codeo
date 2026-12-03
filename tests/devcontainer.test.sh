@@ -1812,6 +1812,69 @@ start_in_a_sandbox_skips_the_folder_check() {
     n=$(ds_todos "docker ps"); ((n == 0)) || fail "inside a sandbox, the folder TODO was listed: $ds_err"
 }
 
+
+# ds_tools_run <config json>: a ready run whose scratch clone holds this config.
+ds_tools_run() { printf '%s\n' "$1" > "$ds_dir/codeo-home/.codeo/config.json"; ds_ready_run; }
+
+start_lists_a_todo_for_each_missing_tool_naming_it() {
+    local n t
+    ds_setup toolsmiss || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    ds_tools_run '{"codename":"codeo","tools":["no-such-tool-a","no-such-tool-b"]}'
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
+    for t in no-such-tool-a no-such-tool-b; do
+        n=$(ds_todos "$t is listed in .codeo/config.json's tools but is not installed in this container: add it to the Project toolchain section of .devcontainer/Dockerfile and rebuild the container, or remove it from tools")
+        ((n == 1)) || fail "wanted one TODO for $t, got $n: $ds_err"
+    done
+    n=$(ds_todos "is listed in .codeo/config.json's tools"); ((n == 2)) || fail "wanted two tool TODOs, got $n: $ds_err"
+}
+
+start_says_nothing_when_every_tool_resolves() {
+    local n
+    ds_setup toolsok || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    ds_tools_run '{"codename":"codeo","tools":["bash","jq"]}'
+    n=$(ds_todos "tools but is not installed"); ((n == 0)) || fail "a tool TODO for tools that resolve: $ds_err"
+    [[ $(tail -n1 <<<"$ds_out") == 'devcontainer-start: ready' ]] || fail "stdout does not end with ready: $ds_out"
+}
+
+start_says_nothing_without_a_tools_list() {
+    local n
+    ds_setup toolsnone || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    ds_tools_run '{"codename":"codeo"}'
+    n=$(ds_todos "tools but is not installed"); ((n == 0)) || fail "a tool TODO with no tools key: $ds_err"
+    ds_tools_run '{"codename":"codeo","tools":[]}'
+    n=$(ds_todos "tools but is not installed"); ((n == 0)) || fail "a tool TODO with an empty tools list: $ds_err"
+}
+
+start_skips_the_tools_check_in_a_sandbox() {
+    local n
+    ds_setup toolssbx || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    : > "$ds_dir/sandbox-mark"
+    DS_SET="CODEO_SANDBOX_MARK=$ds_dir/sandbox-mark" ds_tools_run '{"codename":"codeo","tools":["no-such-tool-a"]}'
+    n=$(ds_todos "tools but is not installed"); ((n == 0)) || fail "inside a sandbox, a tool TODO was listed: $ds_err"
+}
+
+start_skips_an_entry_that_is_not_a_command_name() {
+    local n
+    ds_setup toolsbad || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    ds_tools_run '{"codename":"codeo","tools":["","a b",5,"x/y","no-such-tool-a"]}'
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
+    n=$(ds_todos "tools but is not installed"); ((n == 1)) || fail "wanted exactly one tool TODO, got $n: $ds_err"
+    n=$(ds_todos "no-such-tool-a is listed"); ((n == 1)) || fail "the one TODO does not name no-such-tool-a: $ds_err"
+}
+
+start_ignores_a_tools_value_that_is_not_a_list() {
+    local n
+    ds_setup toolsstr || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    ds_tools_run '{"codename":"codeo","tools":"shellcheck"}'
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
+    n=$(ds_todos "tools but is not installed"); ((n == 0)) || fail "a tool TODO for a non-list tools: $ds_err"
+}
 # ds_run sets HOME to a scratch folder; a marker in the caller's HOME must not count.
 start_without_the_marker_ignores_the_callers_home_marker() {
     local n
@@ -3251,6 +3314,12 @@ cases=(
     start_leaves_no_temp_file_when_mv_fails
     start_trusts_the_clone_in_claude
     start_in_a_sandbox_skips_the_folder_check
+    start_lists_a_todo_for_each_missing_tool_naming_it
+    start_says_nothing_when_every_tool_resolves
+    start_says_nothing_without_a_tools_list
+    start_skips_the_tools_check_in_a_sandbox
+    start_skips_an_entry_that_is_not_a_command_name
+    start_ignores_a_tools_value_that_is_not_a_list
     start_without_the_marker_ignores_the_callers_home_marker
     start_in_a_sandbox_passes_the_sandbox_to_the_lock
     start_with_an_empty_marker_names_the_sandbox_from_the_folder

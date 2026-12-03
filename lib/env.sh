@@ -42,6 +42,7 @@
 #                           test's name (e.g. pytest -k {}); absent means the suite has no
 #                           single-test form and its whole test command is the proof
 #   skipGlobs[]             paths that never trigger a suite
+#   tools[]                 optional; command names the dev container must provide (checked by the container start and by /codeo:doctor)
 #   resources[]{name,paths[],parameterised}           exclusive resources (locks) and their footprints
 #   environment{resource,hooks{activate,revoke,preflight,start,deployed,deploy}}   optional shared environment
 #                           deployed prints one line per workload, four tab-separated columns: name,
