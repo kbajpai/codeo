@@ -156,12 +156,51 @@ rulesets_files_are_valid_gh_bodies() {
     [[ $(ls "$plugin_root"/.github/rulesets/*.json | wc -l) -eq 4 ]] || fail "expected four ruleset files"
 }
 
+qc_wf="$plugin_root/.github/workflows/qc-verdict.yml"
+
+qc_workflow_triggers_on_pull_request_target() {
+    [[ -f "$qc_wf" ]] || fail "$qc_wf is missing"
+    grep -q '^  pull_request_target:' "$qc_wf" || fail "not triggered by pull_request_target"
+    grep -Eq 'types: \[opened, synchronize, reopened\]' "$qc_wf" || fail "trigger types are not opened, synchronize, reopened"
+    ! grep -Eq '^  pull_request:' "$qc_wf" || fail "also triggered by pull_request"
+    grep -Eq '^  contents: read$' "$qc_wf" || fail "permissions are not contents: read"
+}
+
+qc_workflow_never_checks_out_the_head() {
+    [[ -f "$qc_wf" ]] || fail "$qc_wf is missing"
+    ! grep -Eq '^[[:space:]]+ref:' "$qc_wf" || fail "checkout names a ref"
+    ! grep -q 'head_ref' "$qc_wf" || fail "workflow reads head_ref"
+    ! grep -q 'head\.ref' "$qc_wf" || fail "workflow reads head.ref"
+    grep -q 'persist-credentials: false' "$qc_wf" || fail "credentials persist"
+}
+
+qc_workflow_passes_untrusted_values_through_env() {
+    [[ -f "$qc_wf" ]] || fail "$qc_wf is missing"
+    local hits
+    hits=$(awk '
+        /^[[:space:]]*(- )?run:/ { match($0, /^[[:space:]]*/); ind = RLENGTH; inrun = 1; if ($0 ~ /\$\{\{/) print; next }
+        inrun { match($0, /^[[:space:]]*/); if ($0 !~ /^[[:space:]]*$/ && RLENGTH <= ind) inrun = 0; else if ($0 ~ /\$\{\{/) print }
+    ' "$qc_wf")
+    [[ -z "$hits" ]] || fail "expression inside a run block: $hits"
+    grep -q 'BASE_REF: \${{ github.base_ref }}' "$qc_wf" || fail "BASE_REF not passed through env"
+    grep -q 'HEAD_SHA: \${{ github.event.pull_request.head.sha }}' "$qc_wf" || fail "HEAD_SHA not passed through env"
+}
+
+qc_workflow_job_is_named_qc_verdict() {
+    [[ -f "$qc_wf" ]] || fail "$qc_wf is missing"
+    grep -q '^name: qc-verdict$' "$qc_wf" || fail "workflow is not named qc-verdict"
+    grep -q '^  qc-verdict:$' "$qc_wf" || fail "job is not named qc-verdict"
+    [[ $(grep -c '^  [a-z-]*:$' <<<"$(sed -n '/^jobs:/,$p' "$qc_wf")") -eq 1 ]] || fail "expected exactly one job"
+}
+
 for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_ruleset \
     rulesets_check_fails_when_the_bypass_differs rulesets_check_fails_when_a_rule_differs \
     rulesets_check_fails_when_codeowners_lacks_a_path \
     rulesets_apply_posts_a_missing_ruleset_and_puts_an_existing_one rulesets_apply_names_the_failing_ruleset \
     rulesets_usage_errors_exit_two rulesets_files_keep_main_checks_free_of_a_review_rule \
-    rulesets_files_are_valid_gh_bodies; do
+    rulesets_files_are_valid_gh_bodies qc_workflow_triggers_on_pull_request_target \
+    qc_workflow_never_checks_out_the_head qc_workflow_passes_untrusted_values_through_env \
+    qc_workflow_job_is_named_qc_verdict; do
     "$c"
 done
 echo "all cases passed"
