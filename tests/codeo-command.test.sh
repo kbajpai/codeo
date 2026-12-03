@@ -1455,8 +1455,8 @@ t_rm_container_detected() {
     expect_no_script
 }
 
-# update_repo: print a bare repository (built once) with the tags v1.0.9 (the lowest, though it sorts last as text), v1.0.12, v1.0.13, v1.0.14, v1.0.14-rc1 and
-# v2, the releases codeo update chooses from.
+# update_repo: print a bare repository (built once) with the tags v1.0.9 (lowest, though it sorts last as
+# text), v1.0.12, v1.0.13, v1.0.14, v1.0.14-rc1 and v2, the releases codeo update chooses from.
 update_repo() {
     local r="$scratch/releases.git" w="$scratch/releases.work" t
     if [[ ! -d "$r" ]]; then
@@ -1523,9 +1523,10 @@ STUB
     chmod +x "$cm_dir/bin/curl" "$cm_dir/bin/mv"
 }
 
-# update_snapshot: print a checksum of the three installed files.
+# update_snapshot: print every file under the home directory, the installed codeo and the man directory,
+# each with its checksum, so a file added, removed or changed shows.
 update_snapshot() {
-    cksum "$cm_home/codeo-container.sh" "$cm_home/codeo-sandbox.sh" "$cm_dir/inst/codeo"
+    find "$cm_home" "$cm_dir/inst" "$cm_dir/h" -type f | sort | while IFS= read -r f; do cksum "$f"; done
 }
 
 # expect_update_untouched <before-snapshot> <file-named-in-error>: update failed with one codeo: line
