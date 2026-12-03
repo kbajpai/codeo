@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 answers QC round 1 and waits for `/codeo:qc`: F1 and F2 are fixed, the build passes and the whole suite passes.
+Implement round 2 answers QC round 2 (Tasks 10-16) and waits for `/codeo:qc`. The build passes and the whole suite passes.
 
 ## Questions
 
@@ -81,7 +81,43 @@ None.
 
 **Review.** The fixes were made by one sonnet subagent and checked by a scoped sonnet re-review (fixes sound, no Critical or Important). Rulings: F3, F4 and the F7 remainder were parked rather than fixed, cost if wrong: a later issue.
 
+
+### Round 2 — 2026-12-03
+
+(send-back from qc.md round 2)
+
+**Plan.** `docs/plans/2026-12-03-server-side-backstop-201.md`, Round 2 block, Tasks 10-16, run through `superpowers:subagent-driven-development` (every dispatch on `sonnet`). No shared environment is configured, so nothing was deployed. `skill:doctor` is leased to #201 from `/codeo:plan`.
+
+**What was built.**
+- Task 10 (2f83d70): the three unlisted `plugins_*` tests are listed in `tests/devcontainer.test.sh`, and a case `every_plugins_test_is_listed` fails any unlisted one (qc F2).
+- Task 11 (ace0fe8): `plugin.ref` is a `vN.N.N` tag only in `plugins.sh` and `doctor`; `tests/plugin-allow.tsv` holds the commit-ref refusals; the existence check before `marketplace remove` runs for every pin; template stamp 5 (qc F4, F5).
+- Task 12 (1d2998e): `doctor` resolves the tag with `codeo_pin_sha` and fails a `plugin.sha` that does not match (`ok … cannot verify` when the lookup fails); `tools/release.sh prepare` removes `plugin.sha`; `docs/updating.md`, the `plugin-pin` message and the other pages say it moves with the ref (qc F3).
+- Task 13 (3cc6a6f, 59a1c96): `issue-branches.json` covers `chore/**`; `doctor`'s `ruleset-branches` requires `chore` plus each `labelTypes` value (the defaults for an absent or empty map), matched by exact string (qc F1).
+- Task 14 (f97a2e1): a `ruleset-tags` row and a CODEOWNERS-file check in `ruleset-review`; `doctor` prints nineteen rows (qc F6).
+- Task 15 (70788d0): every owner merge is a recorded bypass while there is one collaborator; `docs/configuration.md` lists the new checks (qc F9).
+- Whole-round review fixes (7dd27b3): the schema comment in `lib/env.sh` says a tag only, and `release prepare` dies when `plugin.sha` cannot be removed.
+
+**Documentation pages changed.** `docs/updating.md`, `docs/configuration.md`, `docs/troubleshooting.md`, `docs/skills.md`, `docs/handoff.md`, `docs/release-checklist.md`, `docs/setting-up.md`, `docs/container-templates.md`, `skills/doctor/SKILL.md`, `skills/close/SKILL.md`, `changelog.d/201.md`.
+
+**Build result.** The shell suite's build is `true`: exit 0. `bash tests/run.sh` exits 0 ("all cases passed") on the tree at 70788d0; the two later edits (a comment and a `|| die`) were checked with `bash tests/run.sh env`, `release` and `readme`, each `all cases passed`, and `bash scripts/containers.sh --check` exits 0. Task 16's proof: both of those passed.
+
+**Deviations from the plan, and why.**
+- Task 12 changed one of the two `plugin-pin` messages, not both: only the "pin is behind" message tells the engineer to set `plugin.ref`; the other is an install command that moves no pin.
+- Task 14 needed no change to `examples/csharp-angular/scripts/host-run.sh`'s pattern (`ruleset(-[a-z]+)?` already accepts `ruleset-tags`); only its comments and `tests/example.test.sh` changed. `docs/skills-inventory.md` and its fixture hash did not change.
+- The plan said Task 11 deletes `plugins_refuses_a_commit_ref_that_is_not_plugin_sha`; it did, and added `plugins_refuses_a_commit_ref`.
+- A `labelTypes` map with no string values falls back to the defaults in `doctor`, as `branch-name.sh` does (found by Task 13's review).
+
+**Rulings I made.**
+- The one stale clause in `docs/skills.md` after Task 11 was folded into Task 12's brief rather than a separate fix round. Cost if wrong: one stale clause between two commits.
+- Task 13's scoped re-review was the controller reading the 20-line fix diff, not a new dispatch. Cost if wrong: a missed edge in one jq filter, which the next QC pass would catch.
+- The final review's two small findings were fixed directly (7dd27b3) rather than through a fix wave. Cost if wrong: none.
+
+**Parked Minors, none blocking:** `doctor` has no test for a tag ruleset whose `enforcement` is not `active` or for a CODEOWNERS read that fails with something other than 404; an include of `refs/tags/*` does not satisfy `ruleset-tags`; an empty `plugin.sha` is read differently by `doctor` and `plugins.sh`; `doctor` reads a possibly stale `origin/<base>`; `ruleset-bypass` ignores `exempt` and wildcard includes. Round 1's parked list still stands.
+
+**Also changed on origin/main.** None: `sync-main.sh` printed `the branch already contains origin/main`.
+
 ## Log
 
 - 2026-12-03 — implemented: Tasks 1-8 of docs/plans/2026-12-03-server-side-backstop-201.md · cost: codeo 1.0.14 · 164m · sonnet-5-5 1.2M in + 45.4M cached / 261k out
 - 2026-12-03 — implemented round 2: QC round 1's F1, F2, F5, F6 and part of F7 fixed (7c7853c..) · cost: codeo 1.0.14 · 23m · sonnet-5-5 148k in + 4.3M cached / 29k out
+- 2026-12-03 — implemented round 2: Tasks 10-16 of docs/plans/2026-12-03-server-side-backstop-201.md (answers qc.md round 2) · cost: codeo 1.0.14 · 81m · sonnet-5-5 679k in + 25M cached / 110k out
