@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 stopped at step 2. `overlap.sh 257` printed new overlaps with #262, #263 and #264: each has planned since #257's plan and lists files #257 edits. Q1-Q3 ask how to handle them. No build, suite, criterion check or review has run yet. Once Q1-Q3 are answered, QC resumes from step 2.
+Round 1 done: the verdict is clear, with three non-blocking wording findings. Q1-Q3 (overlaps with #262, #263, #264) were answered *proceed and coordinate*. Next: `/codeo:close`.
 
 ## Questions
 
@@ -58,8 +58,49 @@ Proceed and coordinate. (Engineer, 2026-12-03: "Proceed & Coordinate"; recorded 
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1 — 2026-12-03
+
+Graded base: c702cea74f783454b72fefe5ecc55337cfe9b1bc
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0), so no `Behind:` line. `overlap.sh 257` first printed overlaps with #262, #263 and #264; the engineer answered Q1-Q3 *proceed and coordinate* ("Proceed & Coordinate", 2026-12-03), and the re-run prints nothing (exit 0). `overlap.sh --outside 257` printed nothing (exit 0): no file outside the footprint.
+
+**Scope.** `scope.sh origin/main HEAD` (exit 0): `scope: suite shell needed for unclassified paths:` `.codeo/257/*.md`, `CONTRIBUTING.md`, `changelog.d/257.md`; `suite.shell=true`. No `deploy=` line: no environment is configured, and step 9 does not apply.
+
+**Build.** `shell` build is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (the `shell` suite, whole, no filter): exit 0, last line `all cases passed`.
+
+**Criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| `README.md`, `docs/container-templates.md` and `.devcontainer/README.md` describe `/codeo:doctor` as rows or checks, not lines, and say the meta output marks the engine, LAN IP, Wi-Fi name and OS version through its ⚠️ column | met | `docs/troubleshooting.md:7` ("covers each check"), `docs/container-templates.md:48` and `:128` ("its `containers` check"), the `newer` bullet at `:132`, and `.devcontainer/README.md:256` (a `Likely stale` column whose ⚠️ marks the `Engine`, `LAN IP`, `Wi-Fi` and `Host OS` rows; `scripts/meta.sh:87,95-101`). `README.md` is not in the diff: it says "check" at `:34`, `:52`, `:72` and no longer mentions the meta output, so it meets the criterion as it stands (plan Global Constraints) |
+| `.devcontainer/README.md:308` says the shipped template's Dockerfile has no language runtime, and that this repository's own image adds `python3` as a tool | met | `.devcontainer/README.md:308`; `.devcontainer/Dockerfile:39-43` installs `python3`, `templates/containers/.devcontainer/Dockerfile:2` says no language runtimes |
+| `CONTRIBUTING.md`'s plain-bash rule says what it covers (codeo's scripts, hooks and tests) and that the example projects are out of it | met | `CONTRIBUTING.md:13` |
+| `scripts/intake.sh` and `docs/dossier.md` name which commands add every file in a directory and which add only the caller's run files | met | `scripts/intake.sh:173-178` and `docs/dossier.md:143-148` against `commit()` (`paths=("$base/$dir")`, and `run_paths` for `triage` and `cleanup`) |
+| `scripts/inflight.sh` and `docs/handoff.md` say the `/codeo:close` wait ends when `close` writes the pull request record | met | `scripts/inflight.sh:19-22`, `:276-277` and `docs/handoff.md:280-282` against `skills/close/SKILL.md` steps 5-6 (`pr create` at 295, the record at 301-311) |
+| `bash tests/run.sh` ends `all cases passed` | met | the suite run above |
+
+**Diff against the rules.** No invariants file and no overlay rules (`invariants-extra`: exit 3). `git diff -U0 origin/main..HEAD -- scripts` has 0 changed lines that are not comments, and `bash -n` passes on both scripts. The diff touches no test.
+
+**Documentation.** The plan's documentation tasks are the change. Every page it names is edited: `docs/troubleshooting.md`, `docs/container-templates.md`, `.devcontainer/README.md`, `CONTRIBUTING.md`, `docs/dossier.md`, `docs/handoff.md`. The edited sentences are present tense and carry no issue number or "now". The reviewer found no copy of the old wording elsewhere that contradicts the diff: the remaining "lines" are `doctor.sh`'s plain output (`docs/setting-up.md:108,112`), which really is lines.
+
+**Independent review** (opus, `QC review:`, given the criteria and the diff, not the implementer's account). Its summary, quoted: "The acceptance criteria are met, and none of the findings blocks the change." No Critical or Important finding.
+
+**Findings.**
+- F1 non-blocking, `/codeo:implement`'s — `scripts/intake.sh:176-178` ends "so neither puts back another engineer's file", broader than `commit cleanup` does: `run_paths` adds the whole `cleanup/removed/` directory from the local clone, and any engineer can write `removed/<N>.md`. `docs/dossier.md` says the exact version ("another engineer's run file"). Saying "run file" in the comment would make the two match.
+- F2 non-blocking, `/codeo:implement`'s — `CONTRIBUTING.md:13` says "everything under" `templates/`, `.devcontainer/` and `.sbx/` is plain bash, but those directories also hold JSON, a Dockerfile, a man page and markdown. The sentence's subject ("scripts, hooks and tests") makes the intent clear and nothing there needs Python; "the scripts under …" would be exact.
+- F3 non-blocking, `/codeo:implement`'s — `scripts/inflight.sh:20` and `docs/handoff.md:280` say the wait ends when `close` "writes" the record; `inflight.sh` reads the pushed branch, so it ends when the record is pushed. `docs/handoff.md` says right beside it that the line is read from the pushed branch, and the acceptance criterion says "writes".
+
+No finding is blocking, and none was filed as an issue; the three are polish that a later wording pass can take.
+
+Other workflows: #262, #263 and #264 share `.devcontainer/README.md`, and each of #262 and #263 `docs/container-templates.md` and #264 `CONTRIBUTING.md`, in other paragraphs; the engineer chose *proceed and coordinate* for all three (Q1-Q3), so whichever merges second rebases. #257's own `plan.md` footprint says `sequenced: none`; `/codeo:qc` does not edit another skill's dossier, so the overlap is recorded here.
+
+No shared environment is configured: nothing to release.
+
+**Verdict: clear — forward to `/codeo:close`.**
 
 ## Log
 
 - 2026-12-03 — Q1-Q3 raised (overlaps with #262, #263, #264) · cost: codeo 1.0.14 · 0m · opus-5-5 148k in + 194k cached / 697 out
+- 2026-12-03 — qc round 1: clear, 3 non-blocking findings · cost: codeo 1.0.14 · 17m · opus-5-5 223k in + 1.6M cached / 9k out · sonnet-5-5 82k in + 1.6M cached / 5k out
