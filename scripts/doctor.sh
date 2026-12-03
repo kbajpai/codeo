@@ -404,8 +404,8 @@ else
         # Each prefix codeo cuts must be covered by an active ruleset that blocks both deletion and
         # force-push: chore (an issue with no mapped label) plus each distinct labelTypes value (feat, fix
         # and docs when the key is absent). A type is matched by exact string, never as a glob or regex.
-        mapfile -t want_types < <(cfg '(if (.labelTypes | type) == "object" then [.labelTypes[] | select(type == "string")]
-            else ["feat","fix","docs"] end + ["chore"]) | unique | .[]' | LC_ALL=C sort -u)
+        mapfile -t want_types < <(cfg '((if (.labelTypes | type) == "object" then [.labelTypes[] | select(type == "string")] else [] end
+            | if length > 0 then . else ["feat","fix","docs"] end) + ["chore"]) | unique | .[]' | LC_ALL=C sort -u)
         want=()
         uncovered=()
         for t in "${want_types[@]}"; do
