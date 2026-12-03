@@ -124,7 +124,7 @@ move_versions() {
     sed -i -E "s/^([[:space:]]*\"version\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"/\1\"$ver\"/" .claude-plugin/plugin.json
     sed -i -E "s/^([[:space:]]*\"ref\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"/\1\"v$ver\"/" "$config"
     if [[ $(jq ".plugin | objects | has(\"sha\")" "$config") == true ]]; then
-        jq "del(.plugin.sha)" "$config" > "$config.new" && mv "$config.new" "$config"
+        jq "del(.plugin.sha)" "$config" > "$config.new" && mv "$config.new" "$config" || die "could not remove plugin.sha from $config"
     fi
     sed -i -E "s/^CODEO_VERSION=.*/CODEO_VERSION=$ver/" "$tpl_script"
     sed -i -E "s/^(\.TH CODEO [^ ]+ )\"[^\"]*\" \"codeo [^\"]*\"/\1\"$date\" \"codeo $ver\"/" "$tpl_man"
