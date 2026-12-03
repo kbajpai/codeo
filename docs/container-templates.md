@@ -53,7 +53,7 @@ A project that is not codeo therefore carries its own name, its repository and i
 - `.devcontainer/codeo-track.sh`
 - `.sbx/codeo-sandbox.sh`
 - `.devcontainer/codeo.1`
-- every file under `.devcontainer/scripts/` (`codeo-root.sh`, `container-name.sh`, `devcontainer-start.sh`, `folder-check.sh`, `plugins.sh`, `role.sh`, `session-title.sh`, `window-title.sh`), copied as they are, with no placeholder filled
+- every file under `.devcontainer/scripts/` (`codeo-root.sh`, `container-name.sh`, `devcontainer-start.sh`, `folder-check.sh`, `image-check.sh`, `plugins.sh`, `role.sh`, `session-title.sh`, `window-title.sh`), copied as they are, with no placeholder filled
 
 `.devcontainer/codeo.1` is the manual page `codeo update` downloads beside the command, into `~/.local/share/man/man1/codeo.1`; its `.TH` line carries the codeo version, and `codeo` and the install path stay codeo's own, like the command name. A project that has not re-rendered its files has no `.devcontainer/codeo.1` on its base branch: `codeo update` then prints a note, `codeo: note: ...; the man page was not updated`, on stderr, updates the command and its four scripts, and does not fail.
 
@@ -65,6 +65,8 @@ A project that is not codeo therefore carries its own name, its repository and i
 - `.codeo/overlays/issue.md`, `init.md`, `triage.md`, `cleanup.md`, `plan.md`, `implement.md`, `qc.md` and `close.md`
 
 The seeds `.devcontainer/devcontainer.json` and the overlays `init.md`, `cleanup.md` and `close.md` carry the codename. After a change of codename, `--force` rewrites the managed files only: delete those seeds, then run `--force` again to write them with the new name (or edit the old name in them by hand). `/codeo:doctor` cannot tell an old name in a seed from a deliberate one, so it does not check them. Rename the home clone's folder to `<newname>-home` too: under the old folder name the role check reads a host clone with no lock as `stray` and refuses the home skills there. Existing `<old>-N` containers and volumes keep the old name.
+
+The Dockerfile is the project's own, so `image-check.sh` is how a project learns that its image is behind it. The launcher records the SHA-256 of the Dockerfile an image was built from, and the check compares it with the Dockerfile in the clone: `match` and `other-route` (an image VS Code built) and `no-dockerfile` report nothing wrong, `unverifiable` (an image with no record) asks for a rebuild, and `mismatch` fails `/codeo:doctor` and names the rebuild command. The [dev container README](../.devcontainer/README.md#what-the-image-records) has the labels, the variables and the full verdict table.
 
 Run it from inside the project, where `<plugin>` is the installed plugin's directory (the script is in the plugin, not in the project). `bash .devcontainer/scripts/codeo-root.sh` run inside a project that has the container scripts prints it and exits 0, or exits 1 with one `codeo-root:` line when it finds no installed codeo (`CODEO_ROOT` overrides the lookup; one set to a directory without `scripts/lock.sh` fails). Otherwise it is the `installPath` recorded for `codeo@codeo` in the plugin registry, `~/.claude/plugins/installed_plugins.json` (an entry for another project is skipped; `CLAUDE_CONFIG_DIR` replaces `~/.claude`), a directory under `~/.claude/plugins/cache/` in a default install, and the command fails when that directory has no `scripts/lock.sh`. The command:
 

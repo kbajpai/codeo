@@ -86,7 +86,7 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 `/codeo:doctor` shows a table with one row per check (✅ or ❌) and reports every failure; `doctor.sh` prints plain `ok` or `fail` lines without `--markdown`. Each entry below is one check and the fix its own message gives. Paths in the messages below are your project's own.
 
 <details>
-<summary>Checks from /codeo:doctor (15 entries)</summary>
+<summary>Checks from /codeo:doctor (16 entries)</summary>
 
 **config.** `config.json not found at …/.codeo/config.json` means the project has no codeo state: run `/codeo:setup`. An `invalid JSON` message means the file does not parse; fix the file with `jq . .codeo/config.json`, which points at the error. A `schema … is newer than this plugin supports (1); update the plugin` message means the project was set up by a newer codeo: run the install command to get the latest release. A `config.json: missing <key>` message (`.schema`, `.repo.owner`, `.repo.name` or `.baseBranch`) means a required key is absent, and `config.json: repo.owner is still TODO-set-me` (or `repo.name`, or `baseBranch`) means `/codeo:setup` could not read it and wrote the marker: set the value in `.codeo/config.json`. Until you do, `plugin-pin`, `codename`, `config-keys`, `gh-scopes`, `board`, `suites` and, in a project with container scripts, `containers` also fail and report `skipped: config is unusable`, and so does `ruleset`, which reports `skipped: baseBranch is not set` instead only when `baseBranch` is itself `TODO-set-me` (a `baseBranch` key that is missing is `config is unusable`); `priority-labels` prints nothing, `schema` can still say `ok`, and `gh-auth`, `deps`, `overlays` and `superpowers` do not read the config.
 
@@ -168,6 +168,12 @@ fail superpowers: not installed; install it with: claude plugin install superpow
 
 ```
 fail containers: older than the plugin's templates or missing: .devcontainer/codeo-container.sh; refresh with: bash /home/you/.claude/plugins/codeo/scripts/containers.sh --force (it overwrites a locally edited file, so review its diff first)
+```
+
+**image.** Printed only inside a dev container (not a sandbox) whose clone has `.devcontainer/scripts/image-check.sh`; it compares the Dockerfile the container's image was built from with the Dockerfile in the clone. `ok image: the Dockerfile matches the image's (<hash>, built from <commit>)` means they are the same. `fail image: the image was built from a different Dockerfile than this clone's (image <hash>, built from <commit>; clone <hash>): rebuild it with …` means the Dockerfile changed after the image was built, or the image was built from another one (a stale remote branch, for example): run the command the message names, `codeo home --rebuild` in the home container or `codeo issue <N> --rebuild` in an issue container, on the host; the rebuild builds from the Dockerfile the clone holds. `ok image: cannot verify, the image records no Dockerfile hash …` means a launcher built the image before it recorded one, or the fetch of a remote build failed: nothing is wrong that the check can see, and a rebuild adds the record. `ok image: cannot verify, this image was not built by codeo-container.sh …` means VS Code built the image (or this is a sandbox), so there is no record to compare: after a Dockerfile change, run **Dev Containers: Rebuild Container**. The container's start script lists the same mismatch and unverifiable messages as a TODO. See [what the image records](../.devcontainer/README.md#what-the-image-records).
+
+```
+fail image: the image was built from a different Dockerfile than this clone's (image 9be1a7c04d52, built from 3f9c2ab41d07; clone 41d0e7a2c5b8): rebuild it with codeo home --rebuild
 ```
 
 </details>
