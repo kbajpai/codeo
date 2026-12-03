@@ -642,6 +642,13 @@ doctor_config_keys_ok_for_a_healthy_config() {
     [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "wrong line: $out"
 }
 
+doctor_config_keys_accepts_tools() {
+    jq '.tools = ["jq"]' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "wrong line: $out"
+}
+
 doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key() {
     local line
     jq '.enviroment = {}' <<<"$healthy" > .codeo/config.json
@@ -732,7 +739,7 @@ doctor_skill_runs_the_script_with_the_flag() {
     grep -qF 'Report its output verbatim' "$f" || fail "skill lost the verbatim sentence"
 }
 
-for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
+for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_accepts_tools doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
     doctor_config_keys_reaches_into_arrays_of_objects doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away \
     doctor_config_keys_lets_the_free_maps_name_anything doctor_config_keys_names_every_unknown_key_on_one_line \
     doctor_config_keys_is_skipped_when_the_config_is_unusable doctor_config_keys_passes_every_config_the_project_ships \
