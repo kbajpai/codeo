@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2, after the send-back in qc.md round 2: Q11-Q14 are answered and the amendment is drafted in `plan-draft.md` for approval; the footprint is being checked against the other workflows.
+Round 2 (send-back from qc.md round 2) is planned: Tasks 10-16 are in the plan file, unstaged for your review; `skill:doctor` is leased to #201. Commit the plan file, then run `/codeo:implement`.
 
 ## Questions
 
@@ -287,14 +287,9 @@ Calls I have made and will write into the plan unless an answer above changes th
 - 2026-12-03 — my calls on top of Q2 and Q4: `/codeo:cleanup` does not print issue-branch deletions, so only `/codeo:close` changes; with no `plugin.allow` on the base branch the allow-list is the base config's own `plugin.repo`, which keeps forks working and still refuses a branch that changes the repository.
 
 
-### Footprint
 
-```
-files:      .github/CODEOWNERS, .github/rulesets/**, .github/workflows/qc-verdict.yml, tools/rulesets.sh, tools/release.sh, scripts/doctor.sh, scripts/setup.sh, lib/codename.sh, lib/config-keys.tsv, lib/env.sh, .devcontainer/scripts/plugins.sh, templates/containers.manifest, skills/close/SKILL.md, skills/doctor/SKILL.md, tests/rulesets.test.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, tests/setup.test.sh, tests/close-skill.test.sh, tests/containers.test.sh, tests/env.test.sh, tests/example.test.sh, tests/init.test.sh, tests/readme.test.sh, tests/release.test.sh, tests/plugin-allow.tsv, docs/configuration.md, docs/release-checklist.md, docs/handoff.md, docs/troubleshooting.md, docs/setting-up.md, docs/container-templates.md, docs/skills.md, docs/updating.md, docs/skills-inventory.md, tests/fixtures/skills-inventory.rules.sha256, examples/csharp-angular/scripts/host-run.sh, changelog.d/201.md, docs/plans/2026-12-03-server-side-backstop-201.md
-wiki:       none
-exclusive:  skill:close, skill:doctor
-sequenced:  beside #262 — templates/containers.manifest, docs/setting-up.md and docs/container-templates.md, different lines (Q9); beside #263 — the same three paths (Q10); beside #262 — docs/updating.md, different sections (Q15); beside #271 — scripts/doctor.sh, the doctor and devcontainer tests, the manifest and two docs pages, row counts merged by whichever lands second (Q16)
-```
+- 2026-12-03 — later work, not in this plan and not yet an issue: `doctor` and `tools/rulesets.sh check` precision from QC round 2 (F7): `exempt` and wildcard bypass includes, `ref_name.exclude`, pagination past 30 rulesets, jq `contains` matching by substring, `plugin.sha: ""` and non-string values read differently by `doctor` and `plugins.sh`, `doctor` reading a possibly stale `origin/<base>`.
+- 2026-12-03 — later work, not in this plan and not yet an issue: `ci.requiredChecks` entries from a provider other than GitHub Actions can no longer pass `doctor`'s `ruleset` row (F8); `scripts/codeo-init.sh` writes a pin without `plugin.sha`; the `qc-verdict` workflow's trigger omits `edited` (F10).
 
 ## Outcome
 
@@ -316,9 +311,40 @@ sequenced:  beside #262 — templates/containers.manifest, docs/setting-up.md an
 **Intake question resolved:** the single-owner review rule (Q1). D12 stays open and is not in this plan (Notes).
 
 
+
+### Round 2 — 2026-12-03
+
+(send-back from qc.md round 2)
+
+**Plan.** `docs/plans/2026-12-03-server-side-backstop-201.md`, amended in place: a "Round 2" block after Task 9 holds the decisions, the added constraints and file structure, Tasks 10-16 and the round's review focus (unstaged, awaiting the engineer's review; Tasks 1-9 are unchanged). Shape: the same single plan.
+
+**Decisions** (Q11-Q16):
+- Q11: the issue-branch ruleset covers `chore/**` as well, and `doctor`'s `ruleset-branches` derives its prefixes (`chore` plus each `labelTypes` value, default `feat`, `fix`, `docs`) from the config.
+- Q12: `plugin.ref` is a `vN.N.N` tag only; `plugins.sh` and `doctor` refuse a 40-hex ref (replaces Q5's "tag or commit"), which removes QC's F4 and F5.
+- Q13: `plugin.sha` moves with `plugin.ref`: `doctor` resolves the tag and fails a mismatch, `tools/release.sh prepare` removes `plugin.sha`, and `docs/updating.md` and the `plugin-pin` message say so.
+- Q14: `doctor` gains a `ruleset-tags` row (nineteen checks) and `ruleset-review` fails when the base branch has no CODEOWNERS file.
+- Q15, Q16: proceed and coordinate with #262 (`docs/updating.md`) and #271 (`doctor` and its tests: the second to merge adds the row counts together and re-stamps the manifest).
+- Without a question: the three unlisted tests are listed and a case fails any unlisted `plugins_*` test (F2); the bypass wording and `docs/configuration.md:7` are corrected (F9); the six test paths and `tools/release.sh` join the footprint (F11).
+
+**Rejected:** a fixed list of five prefixes; `refs/heads/**` (lease, live-signal and release branches must stay deletable); constraining a commit pin to the default branch; keeping commits as an accepted risk; documentation-only handling of `plugin.sha`; no longer writing `plugin.sha`; a bypass-actor check on the issue-branch ruleset.
+
+**Documentation moved:** `docs/updating.md`, `docs/configuration.md`, `docs/troubleshooting.md`, `docs/skills.md`, `docs/handoff.md`, `docs/release-checklist.md`, `docs/setting-up.md`, `docs/container-templates.md`, `skills/doctor/SKILL.md`, `skills/close/SKILL.md`, `changelog.d/201.md`.
+
+**Not in this plan:** QC's F7 (`exempt` and wildcard handling, pagination, substring matching, the `plugin.sha: ""` and non-string differences, `doctor` reading a stale `origin/<base>`), F8 (`ci.requiredChecks` from non-Actions providers) and F10 (the `ci.yml` duplicate, the workflow's `edited` trigger, `codeo-init.sh` writing no `plugin.sha`) are recorded under `## Notes`.
+
+### Footprint
+
+```
+files:      .github/CODEOWNERS, .github/rulesets/**, .github/workflows/qc-verdict.yml, tools/rulesets.sh, tools/release.sh, scripts/doctor.sh, scripts/setup.sh, lib/codename.sh, lib/config-keys.tsv, lib/env.sh, .devcontainer/scripts/plugins.sh, templates/containers.manifest, skills/close/SKILL.md, skills/doctor/SKILL.md, tests/rulesets.test.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, tests/setup.test.sh, tests/close-skill.test.sh, tests/containers.test.sh, tests/env.test.sh, tests/example.test.sh, tests/init.test.sh, tests/readme.test.sh, tests/release.test.sh, tests/plugin-allow.tsv, docs/configuration.md, docs/release-checklist.md, docs/handoff.md, docs/troubleshooting.md, docs/setting-up.md, docs/container-templates.md, docs/skills.md, docs/updating.md, docs/skills-inventory.md, tests/fixtures/skills-inventory.rules.sha256, examples/csharp-angular/scripts/host-run.sh, changelog.d/201.md, docs/plans/2026-12-03-server-side-backstop-201.md
+wiki:       none
+exclusive:  skill:close, skill:doctor
+sequenced:  beside #262 — templates/containers.manifest, docs/setting-up.md and docs/container-templates.md, different lines (Q9); beside #263 — the same three paths (Q10); beside #262 — docs/updating.md, different sections (Q15); beside #271 — scripts/doctor.sh, the doctor and devcontainer tests, the manifest and two docs pages, row counts merged by whichever lands second (Q16)
+```
+
 ## Log
 
 - 2026-12-03 — Q1-Q8 raised · cost: codeo 1.0.14 · 2m · fable-5-2 108k in + 668k cached / 11k out
 - 2026-12-03 — planned: docs/plans/2026-12-03-server-side-backstop-201.md · cost: codeo 1.0.14 · 13m · fable-5-2 119k in + 937k cached / 17k out · sonnet-5-5 163k in + 2.1M cached / 35k out · skill:close lease taken; engineering skills not needed
 - 2026-12-03 — plan round 2: Q11-Q14 raised (send-back from qc.md round 2) · cost: codeo 1.0.14 · 1m · fable-5-2 216k in + 499k cached / 5k out
 - 2026-12-03 — plan round 2: Q11-Q14 answered, amendment drafted, Q15-Q16 raised (overlaps with #262 and #271) · cost: codeo 1.0.14 · 3m · fable-5-2 31k in + 1.5M cached / 15k out
+- 2026-12-03 — planned round 2: docs/plans/2026-12-03-server-side-backstop-201.md (Tasks 10-16) · lease skill:doctor taken · cost: codeo 1.0.14 · 6m · fable-5-2 33k in + 1.8M cached / 16k out · sonnet-5-5 256k in + 849k cached / 5k out
