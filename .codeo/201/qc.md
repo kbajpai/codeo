@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 is written: back to `/codeo:implement` for F1 and F2 (docs overclaim the qc-verdict backstop; plugins.sh refuses annotated-tag pins with plugin.sha). Everything else passes.
+Round 2 is written: back to `/codeo:plan` (the ruleset prefixes miss `chore/**`; the pin-move advice ignores `plugin.sha`); `/codeo:implement` then registers three unrun tests. Round 1 is recapped as fixed.
 
 ## Questions
 
@@ -84,7 +84,53 @@ No issue was filed this pass.
 
 **Verdict: back to `/codeo:implement`.** Fix F1 and F2; F3 to F7 are cheap and may ride along.
 
+
+### Round 2 — 2026-12-03
+
+Graded base: 1b72fd4b084c99f6b4b18f7c7474e10499c22386
+
+**Commands run and output.**
+- `sync-main.sh --abort-on-conflict`: exit 0, `the branch already contains origin/main` (no `Behind:` line). `overlap.sh 201`: no output, exit 0.
+- `scope.sh origin/main HEAD`: `suite.shell=true`. `overlap.sh --outside 201`: the same six test paths as round 1 (`tests/containers.test.sh`, `tests/env.test.sh`, `tests/example.test.sh`, `tests/init.test.sh`, `tests/plugin-allow.tsv`, `tests/readme.test.sh`), exit 0.
+- Build: the shell suite's `build` is `true`, exit 0. `bash scripts/containers.sh --check`: exit 0. `bash tests/run.sh`: `all cases passed`, exit 0, at HEAD 421fbef.
+- Independent review (opus, criteria and diff only, range 1b72fd4..421fbef): "Ready to merge: no". Each Important item was checked against the code by this pass; the three that settle the verdict are shown below.
+- `grep -c` of the three new plugins.sh tests in `tests/devcontainer.test.sh`: each is defined once and named nowhere else, so none is in `cases=(…)` (line 3134).
+- `scripts/branch-name.sh:32-36`: `type=chore` is the default when no label maps; the config's `labelTypes` replaces the label map whole.
+- `docs/plans/2026-12-03-server-side-backstop-201.md:65` and `plan.md:41` fix the ruleset's prefixes as `feat/**`, `fix/**`, `docs/**` and `issue/**`, "the prefixes `branch-name.sh` derives".
+
+**Criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Force-push and deletion of an issue branch by a non-owner is rejected by GitHub | not met — an issue with no mapped label is cut as `chore/<N>-…`, and `chore/**` is in no ruleset (F1) | `.github/rulesets/issue-branches.json`, `scripts/branch-name.sh:32` |
+| 2 | A PR that edits a gating script or `.codeo/config.json` needs the CODEOWNERS review | met | `.github/CODEOWNERS` now includes the gate's whole chain; `default-branch.json` `require_code_owner_review: true`; `rulesets_check_fails_when_codeowners_lacks_a_path` |
+| 3 | `plugins.sh` refuses a repo or ref not on the allow-list | met — the repo against the default branch's list, the ref by form and `plugin.sha`; see F4 | `tests/plugin-allow.tsv` (both suites), `plugins_refuses_a_repo_the_branch_added_to_its_own_allow_list`, `plugins_refuses_a_ref_that_is_not_a_tag_or_a_sha` |
+| 4 | `doctor` fails on each missing rule and passes on the full set | met for the rows the plan defines; `ruleset-branches` shares F1's four prefixes (F6) | `tests/doctor.test.sh` ruleset and plugin-allow cases |
+| 5 | The release checklist lists all rulesets | met | `docs/release-checklist.md` step 4 |
+
+**Documentation.** The qc-verdict wording (round 1's F1) is now true, and the new refusal reasons and the commit-pin rule are on their pages. Two statements are untrue or incomplete: the pin-move advice (F3), and `docs/configuration.md:7`, whose list of what `doctor` checks omits `plugin-allow` (F9).
+
+**Findings.**
+- F1 (blocking in round 1) — fixed by e4438c5: the qc-verdict docs claim.
+- F2 (blocking in round 1) — fixed by 7c7853c: annotated-tag pins with `plugin.sha`. The reviewer confirmed against real git that the peeled line appears only when asked for, and that the stub now behaves the same.
+- **F1 — blocking, `/codeo:plan`'s.** `chore/**` branches are unprotected. `branch-name.sh` names any issue without a mapped label `chore/<N>-…`, and a project's `labelTypes` can produce other prefixes. Such a branch can be force-pushed and deleted by anyone with push access, and `ruleset-branches` still passes because it hard-codes the four prefixes. The code does what the plan says; the plan took `issue/**` (which `branch-name.sh` never produces) and missed `chore/**`. Needs: the prefix set decided in the plan (include `chore/**`, and say what a project with other `labelTypes` does), then the ruleset file, `doctor`'s `ruleset-branches`, `tools/rulesets.sh`, `docs/handoff.md`, `skills/close/SKILL.md` and the release checklist follow.
+- **F2 — blocking, `/codeo:implement`'s.** Three new tests are never run: `plugins_pins_an_annotated_tag_by_its_commit`, `plugins_says_so_when_the_tag_cannot_be_looked_up` and `plugins_refuses_a_commit_ref_that_is_not_plugin_sha` (`tests/devcontainer.test.sh:515, 528, 534`) are not in `cases=(…)`. The suite therefore says "all cases passed" without exercising the tag-object refusal, the lookup-failure message or the hex/sha mismatch in `plugins.sh`. Cause: the functions were written but not listed.
+- **F3 — blocking, `/codeo:plan`'s.** `/codeo:setup --containers` now writes `plugin.sha` beside `plugin.ref`, but the documented ways to move a pin (`docs/updating.md` "Moving a project's pin", `doctor`'s `plugin-pin` message at `scripts/doctor.sh:82`) say to change `plugin.ref` only. A stale `plugin.sha` then makes `plugins.sh` refuse ("the tag … does not resolve to plugin.sha") while `doctor`'s `plugin-allow` stays `ok`, since it checks only the format. `docs/updating.md` is not among the plan's documentation tasks. Needs: the plan to name that page and decide whether `doctor` or the message must say `plugin.sha` moves with `plugin.ref`.
+- **F4 — non-blocking, `/codeo:plan`'s.** The allow-list restricts the repository only. The ref comes from the checkout's own config, so a branch can pin any 40-hex commit of an allowed repository (including an unmerged pull request's head, which GitHub serves by SHA), and a tag is protected only by the `release tags` ruleset. The plan accepted commit refs; if the engineer wants refs allow-listed too, that is a plan decision.
+- **F5 — non-blocking, `/codeo:implement`'s.** For a 40-hex `plugin.ref`, `plugins.sh` skips the existence check and removes the installed codeo before `marketplace add`, so a failed add leaves no codeo. It contradicts the comment above it ("only replaced once the pin is known to exist"). Whether `marketplace add owner/repo@<40-hex>` accepts a commit at all is unverified.
+- **F6 — non-blocking, `/codeo:plan`'s.** `doctor` has no row for the `release tags` ruleset, does not check the issue-branch ruleset's bypass actors (an `always` bypass for another role passes), and `ruleset-review` passes with no CODEOWNERS file. Carried from round 1's F4.
+- **F7 — non-blocking.** `ruleset-bypass` ignores `exempt` and wildcard includes; `ruleset-branches` ignores `ref_name.exclude`; neither paginates past 30 rulesets; `tools/rulesets.sh check` matches by jq `contains` (substring); `plugins.sh` and `doctor` still differ on `"plugin.sha": ""`, on a non-string repo or ref, and in reading a possibly stale `origin/<base>` (round 1's F3 and F7).
+- **F8 — non-blocking, `/codeo:plan`'s.** `doctor`'s `ruleset` row requires every `ci.requiredChecks` entry to come from GitHub Actions, so a project whose required checks come from another provider can no longer pass, while `docs/configuration.md` describes the key generally.
+- **F9 — non-blocking, `/codeo:implement`'s.** `docs/handoff.md` and `docs/release-checklist.md:7-11` say only a code-owner path's merge is a bypass; with `required_approving_review_count: 1` and a single owner, every owner merge is. `docs/configuration.md:7` omits `plugin-allow` from the checks `doctor` runs.
+- **F10 — non-blocking.** `ci.yml`'s head-run `qc-verdict` job stays with no issue tracking its removal; the workflow's trigger omits `edited` and it fetches `refs/pull/N/head` rather than the event's SHA; it is unproven on a live pull request; `scripts/codeo-init.sh` writes a pin without `plugin.sha`.
+- **F11 — non-blocking this round, blocking once a second plan round exists, `/codeo:plan`'s.** The six test paths above are outside `plan.md`'s footprint; the next plan round must add them to `files:`.
+
+No issue was filed this pass.
+
+**Verdict: back to `/codeo:plan`.** The plan fixed the ruleset's prefixes without `chore/**` (F1) and left out the pin-move page (F3); the next plan round also amends the footprint (F11) and decides F4 and F6, and `/codeo:implement` then fixes F2 and the rest.
+
 ## Log
 
 - 2026-12-03 — qc round 1 stopped at step 2: Q1 raised (overlap with #273) · cost: codeo 1.0.14 · 1m · opus-5-5 107k in + 531k cached / 3k out
 - 2026-12-03 — qc round 1: back to implement (F1, F2 blocking) · cost: codeo 1.0.14 · 10m · opus-5-5 109k in + 1.1M cached / 21k out · sonnet-5-5 125k in + 1.5M cached / 9k out
+- 2026-12-03 — qc round 2: back to plan (F1 chore prefixes, F3 pin-move docs; F2 unregistered tests for implement) · cost: codeo 1.0.14 · 16m · opus-5-5 339k in + 4.8M cached / 34k out · sonnet-5-5 27k in + 615k cached / 7k out
