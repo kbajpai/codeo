@@ -136,8 +136,46 @@ Routing: both blocking findings are the plan's. A plan round 3 corrects the READ
 
 **Verdict: back to `/codeo:plan`.**
 
+
+### Round 3 — 2026-12-03
+
+`sync-main.sh --abort-on-conflict` exited 2. `origin/main` gained one commit since the branch's last merge, `f65b07f` (#201, the server-side backstop: issue-branch rules, CODEOWNERS, plugin allow-list and a full doctor ruleset check), and its merge conflicts with this branch in seven files, as the script printed:
+
+- `sync-main: conflict: docs/setting-up.md`
+- `sync-main: conflict: docs/skills.md`
+- `sync-main: conflict: docs/troubleshooting.md`
+- `sync-main: conflict: scripts/doctor.sh`
+- `sync-main: conflict: templates/containers.manifest`
+- `sync-main: conflict: tests/doctor.test.sh`
+- `sync-main: conflict: tests/readme.test.sh`
+
+The merge was aborted and the tree is as it was (clean, at the pushed head). Every file is one the footprint names, and every overlap with #201 is answered *proceed and coordinate* (Q5, Q7, Q9, Q11, Q14 in `plan.md`; Q1-Q2 here): the second to merge, now this branch, combines both sides, recounts the doctor checks and their entries, and re-runs `containers.sh --stamp`. `overlap.sh 271` printed nothing.
+
+No build, suite, criterion check or review ran: a graded tree that a merge must still replace would grade the wrong thing.
+
+#### Acceptance criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| An image built by `codeo-container.sh` carries labels `codeo.dockerfile.sha256` and `codeo.ref` | not yet checkable — pass stopped at step 2 | — |
+| The build prints a line `built from <commit>, Dockerfile <hash>` | not yet checkable — pass stopped at step 2 | — |
+| `devcontainer-start.sh` prints a TODO line when the image's Dockerfile hash differs from the checkout's, naming `codeo home --rebuild` (or the issue form) | not yet checkable — pass stopped at step 2 | — |
+| `/codeo:doctor` reports the same mismatch as a failure with the same fix | not yet checkable — pass stopped at step 2 | — |
+| With matching hashes, neither reports anything | not yet checkable — pass stopped at step 2 | — |
+| An image with no labels is reported as unverifiable, and the report says a rebuild adds them | not yet checkable — pass stopped at step 2 | — |
+| A Dockerfile edited after the image was built is reported as a mismatch, whatever the build source was | not yet checkable — pass stopped at step 2 | — |
+
+#### Findings
+
+Round 2, recapped: F1 (blocking in round 2) and F2 (blocking in round 2) are answered by plan round 3 and implement round 3 (`d30f8a1`); they are graded in the next round, on the merged tree. F3-F8 stay recorded as in round 2.
+
+- **F1 — blocking, `/codeo:implement`'s.** The merge of `origin/main` (#201) conflicts in the seven files above. Resolve each keeping both sides. In particular: `scripts/doctor.sh` keeps #201's `plugin-allow` and `ruleset-*` checks and this branch's `image` block (and `tools`, from #272); `tests/readme.test.sh` and `tests/doctor.test.sh` combine both check lists and recount; the troubleshooting doctor group's `(N entries)` count and the readme test's count word follow the combined list; `docs/setting-up.md` line 11's "checks that read the config" sentence keeps #201's additions and this branch's `image`, and the conditional-checks paragraph stays at four (`priority-labels`, `containers`, `tools`, `image`) unless #201 added another conditional check; `docs/skills.md`'s doctor counts ("runs N checks … plus four") are recounted against the merged `doctor.sh`; the manifest is regenerated with `bash scripts/containers.sh --stamp`. Then the full suite.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-03 — round 1 stopped at step 2: Q1-Q2 raised (overlaps with #201 on tests/readme.test.sh and tests/containers.test.sh) · cost: codeo 1.0.14 · 1m · opus-5-5 272k in + 610k cached / 3k out
 - 2026-12-03 — round 1: Q1-Q2 answered; build and suite pass, 7/7 criteria met, independent review ready-with-fixes; verdict back to /codeo:plan (F2 docs/skills.md, F3 footprint) · cost: codeo 1.0.14 · 9m · opus-5-5 359k in + 2M cached / 21k out · sonnet-5-5 40k in + 4M cached / 10k out
 - 2026-12-03 — qc round 2: build and suite pass, 7 of 7 criteria met, two blocking findings (README advice, setting-up.md); back to /codeo:plan · cost: codeo 1.0.14 · 7m · opus-5-5 266k in + 2.2M cached / 20k out · sonnet-5-5 179k in + 1.2M cached / 6k out
+- 2026-12-03 — qc round 3 stopped at step 2: the merge of origin/main (#201, f65b07f) conflicts in seven files; back to /codeo:implement · cost: codeo 1.0.14 · 0m · opus-5-5 179k in + 426k cached / 3k out
