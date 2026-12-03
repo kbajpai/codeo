@@ -5,8 +5,8 @@ exactly these steps.
 
 Rulesets come after the first push: a pull-request rule on the default branch would otherwise block
 the very push that creates it. The default-branch ruleset lets a repository admin (role id 5) bypass
-it in `pull_request` mode only, so the owner's own change still goes through a pull request, and the
-owner's merge of a code-owner path is a recorded bypass. `main-checks` has no bypass actor. The
+it in `pull_request` mode only, so the owner's own change still goes through a pull request. With one collaborator the owner cannot
+approve their own pull request, so every merge by the owner is a recorded bypass of the review rule. `main-checks` has no bypass actor. The
 issue-branch and tag rulesets let the admin bypass them always, so they constrain other people and
 accidents, not the owner.
 
