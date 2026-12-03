@@ -173,9 +173,57 @@ Round 2, recapped: F1 (blocking in round 2) and F2 (blocking in round 2) are ans
 
 **Verdict: back to `/codeo:implement`.**
 
+
+### Round 4 — 2026-12-03
+
+Graded base: f65b07fa88f804dbb7f3a17e2067ab21f1a88a89
+
+`sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main`, so no `Behind:` line and no `also changed on origin/main:` lines (#201's merge was made by `/codeo:implement` round 4, `f37f9ef`, and is part of the graded tree). `overlap.sh 271` printed nothing.
+
+#### Commands and output
+
+- `scope.sh origin/main HEAD`: `suite.shell=true` (paths needing the suite: `.codeo/271/*.md`, `changelog.d/271.md`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo-container.sh`).
+- Build: the `shell` suite's `build` is `true`; it exits 0.
+- Suite `shell`: `bash tests/run.sh` printed `all cases passed`, exit 0, no `FAIL` line (the whole suite, at head `679224a`).
+- `overlap.sh --outside 271`: nothing printed, exit 0. `bash scripts/containers.sh --check` exits 0.
+- Overlays: `invariants-extra` and `wiki-rules` exit 3, so there are no further rules; no invariants file is configured.
+- Page counts, read against `scripts/doctor.sh`: it reports 23 check names (19 always on, plus `priority-labels`, `containers`, `tools`, `image`); `docs/troubleshooting.md` has 23 entries under *Checks from /codeo:doctor* and its heading says `(23 entries)`; `docs/skills.md` lists the nineteen always-on checks and says "plus four"; `docs/setting-up.md:81` says "Four more checks print only in some places" and names the same four.
+- Independent review (opus, handed the acceptance criteria and the diff only): no Critical or Important findings, "ready to merge with fixes", five Minor items, F9-F11 and the two recurrences below. It ran the image-check, cmd-mode, devcontainer, doctor, containers and readme test files: all passed.
+
+#### Acceptance criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| An image built by `codeo-container.sh` carries labels `codeo.dockerfile.sha256` and `codeo.ref` | met | `docker build … --label` in `ensure_container`; `build_labels_the_image_with_the_dockerfile_hash_and_ref`, `remote_ref_runs_git_with_prompts_off` in `tests/cmd-mode.test.sh` |
+| The build prints a line `built from <commit>, Dockerfile <hash>` | met | `short_record` and the `codeo-container: built from …` line; `build_prints_built_from_commit_and_hash` |
+| `devcontainer-start.sh` prints a TODO line when the image's Dockerfile hash differs from the checkout's, naming `codeo home --rebuild` (or the issue form) | met | `devcontainer-start.sh` step 3a'' and `image-check.sh`; `start_reports_a_dockerfile_mismatch_as_a_todo_with_the_fix`, `mismatch_names_both_hashes_and_the_home_fix`, `mismatch_in_an_issue_folder_names_the_issue_form` |
+| `/codeo:doctor` reports the same mismatch as a failure with the same fix | met | the `image` block in `scripts/doctor.sh` (`fail image` with the script's own text); `doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix` |
+| With matching hashes, neither reports anything | met | `start_says_nothing_when_the_hashes_match`; doctor prints its usual `ok image:` row, read as no problem (`doctor_image_is_ok_when_the_hashes_match`) |
+| An image with no labels is reported as unverifiable, and the report says a rebuild adds them | met | `image-check.sh` `unverifiable` text; `start_reports_an_unrecorded_image_in_cmd_mode`, `doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it` |
+| A Dockerfile edited after the image was built is reported as a mismatch, whatever the build source was | met | the check hashes the clone's Dockerfile on every run against the recorded hash of what was built; `match_ignores_line_endings`, `mismatch_names_both_hashes_and_the_home_fix`. Limited where Docker cannot export a remote (F5) |
+
+#### Documentation check
+
+- Round 2's two untrue pages are fixed. `.devcontainer/README.md` (the paragraph after the image-check table) says a rebuild clears the mismatch only when its build source holds the clone's Dockerfile, says committing host edits changes `codeo.ref` and not the hash (checked: `record_of` hashes the working-tree file), limits the other-branch case to `codeo home` (checked: `choose_context`, `fresh_only` 1 for `issue`), and names `CODEO_CONTEXT`. `docs/setting-up.md` counts four conditional checks and lists the checks that do not read the config with `image`.
+- `docs/skills.md`, `docs/troubleshooting.md` and `.devcontainer/README.md` match the code's texts, state names and variables. No page talks about the issue ("now", "no longer", an issue number) outside the changelog bullet.
+- `docs/setting-up.md` says `tools` prints "in a dev container" without excluding a sandbox: that comes from #272's change on `main`, not this diff.
+
+#### Findings
+
+Round 2, recapped: F1 (blocking in round 2) — fixed by `d30f8a1` (README paragraph rewritten); F2 (blocking in round 2) — fixed by `d30f8a1` and `f37f9ef` (`docs/setting-up.md`, `docs/skills.md`, `docs/troubleshooting.md` count and list `image`, with `tools` and #201's checks). F3-F8 stay recorded and unchanged: F3 (no trap removes the export directory), F4 (`core.sshCommand` and `GIT_SSH`), F5 (no hash where Docker cannot export a remote), F6 (a `.dockerignore` that excludes `Dockerfile`), F7 (worktree folder name), F8 (first round's deferred minors).
+
+- **F9 — non-blocking.** The issue-form fix text, `codeo issue <N> --rebuild` (`.devcontainer/scripts/image-check.sh:39`), is refused when the engineer's saved default kind is a sandbox (`cmd_issue`, `.devcontainer/codeo:1076`: `--rebuild applies only to a container, and the kind here is a sandbox`). Checked against the code: true, and only for that default. The acceptance criterion names the issue form as written, so the text meets it; adding `--container` would work whatever the default. Routed to `/codeo:triage`.
+- **F10 — non-blocking.** The reviewer's remark that the mismatch text only says "rebuild it with …" while a rebuild from a source behind the clone reproduces the mismatch is already covered by the README and troubleshooting entries, which now say so correctly. No action.
+- **F5, F6, F3 recur in the review** (BuildKit-less hosts, `.dockerignore`, export-directory trap), all recorded above; the reviewer rates the `.dockerignore` case a regression for the few projects that list `Dockerfile` there. Non-blocking: rare, and the failure is loud (`docker build` says the Dockerfile is not found). Routed to `/codeo:triage`.
+
+Task 8 of the first round (the real BuildKit export, `codeo home --rebuild` on the engineer's host) is still owed by the engineer; it is not a finding on this diff.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-03 — round 1 stopped at step 2: Q1-Q2 raised (overlaps with #201 on tests/readme.test.sh and tests/containers.test.sh) · cost: codeo 1.0.14 · 1m · opus-5-5 272k in + 610k cached / 3k out
 - 2026-12-03 — round 1: Q1-Q2 answered; build and suite pass, 7/7 criteria met, independent review ready-with-fixes; verdict back to /codeo:plan (F2 docs/skills.md, F3 footprint) · cost: codeo 1.0.14 · 9m · opus-5-5 359k in + 2M cached / 21k out · sonnet-5-5 40k in + 4M cached / 10k out
 - 2026-12-03 — qc round 2: build and suite pass, 7 of 7 criteria met, two blocking findings (README advice, setting-up.md); back to /codeo:plan · cost: codeo 1.0.14 · 7m · opus-5-5 266k in + 2.2M cached / 20k out · sonnet-5-5 179k in + 1.2M cached / 6k out
 - 2026-12-03 — qc round 3 stopped at step 2: the merge of origin/main (#201, f65b07f) conflicts in seven files; back to /codeo:implement · cost: codeo 1.0.14 · 0m · opus-5-5 179k in + 426k cached / 3k out
+- 2026-12-03 — qc round 4: build and suite pass, 7 of 7 criteria met, no blocking finding (F9 non-blocking); clear — forward to /codeo:close · cost: codeo 1.0.14 · 6m · opus-5-5 329k in + 3.1M cached / 22k out · sonnet-5-5 234k in + 286k cached / 4k out
