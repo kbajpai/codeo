@@ -10,6 +10,8 @@
 
 Round 4, stopped at step 2a: Q2 is open (a new footprint overlap with #273). QC round 3's F5 is checked against the code and holds, but no code is touched until Q2 is answered. Q1 is answered.
 
+## Questions
+
 ### Q1 — May this round edit `docs/home-checkout.md`, a page the plan does not name?
 
 **Why it matters:** `/codeo:qc`'s finding F2(b) asks for it: line 19 reads "The `codeo` command, its scripts and its man page: `codeo update`" and `codeo update` also refreshes the completions. `/codeo:implement` never edits a documentation page the plan does not name, and this plan's documentation list (Global Constraints) leaves it out, so a one-clause edit is either authorised here or it is a plan gap. Without it, `qc` flags the same line again next round.
