@@ -1,6 +1,6 @@
 ---
 name: doctor
-description: Check that codeo is ready in this project — config, the plugin pin, the config keys, GitHub login and scopes, board, branch ruleset, suite commands and dependencies — and report every failure. Trigger on "check codeo", "codeo doctor", "doctor", "is codeo set up", "why does codeo fail".
+description: Check that codeo is ready in this project — config, the plugin pin and its allow-list (`plugin-allow`), the config keys, GitHub login and scopes, board, the branch ruleset (`ruleset`, `ruleset-base`, `ruleset-review`, `ruleset-bypass`, `ruleset-branches`), suite commands and dependencies — and report every failure. Trigger on "check codeo", "codeo doctor", "doctor", "is codeo set up", "why does codeo fail".
 model: sonnet
 ---
 

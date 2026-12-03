@@ -561,8 +561,12 @@ is the container the message names.
       comment. On a yes, delete the remote branch only if it still exists, since the repository may
       delete merged branches itself: `git ls-remote --exit-code --heads origin <branch>`, and on
       exit 0 `git push origin --delete <branch>`; exit 2 means it is already gone, and the report
-      says so. Never the base branch, and never a force-push. A deletion that fails is reported
-      with what git printed, and step 16 keeps the lock. The local branch stays in this checkout;
+      says so. Never the base branch, and never a force-push. A refusal by a repository rule — git's
+      stderr names `Repository rule violations`, `GH013` or `protected branch` — is not a failed deletion:
+      origin's ruleset protects issue branches from everyone but a repository admin, so the refusal is
+      expected. Report that origin's ruleset keeps <branch>; a repository admin deletes it with `git push origin --delete <branch>`
+      — print that exact command with the branch filled in — record it in step 15's comment, and carry on: step 16 releases the lock.
+      Any other failure is reported with what git printed, and step 16 keeps the lock. The local branch stays in this checkout;
       step 17 says what is left of it.
 
     Declined, the branch is kept and the rest still runs; say so.
@@ -574,7 +578,7 @@ is the container the message names.
     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" pr comment <PR> <body-file>`, the body a
     `mktemp` file outside the working tree. It carries the merge commit and time, each check from
     steps 12 and 13 with its result, the board line, what was released (`release-all`'s output),
-    what was deleted and what kept — with the engineer's answer at step 14 — and one line ending
+    what was deleted and what kept — with the engineer's answer at step 14, and a ruleset refusal with the admin's delete command — and one line ending
     ` · cost: ` with what `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints. A comment
     that fails to post is reported loudly, with its body in the report, so the engineer can post it
     by hand. A re-run after step 16 kept the lock asks step 14's question again and posts a new
@@ -598,7 +602,7 @@ is the container the message names.
     prints `released` or `has no claim`; a claim naming another branch is left in place and the close goes on; in a hosted web session it deletes nothing and prints
     `claim: a hosted session cannot delete branches — delete codeo-claim/<N> on origin by hand`.
     A failed `--release` (exit 1) prints git's message and the lock still goes, as with `clear` and
-    `sweep`: say what failed; step 17 names the claim branch as a leftover. When a release, a branch deletion or a
+    `sweep`: say what failed; step 17 names the claim branch as a leftover. A ruleset refusal of the branch deletion does not keep it: the admin command is reported and the lock goes. When a release, any other failed branch deletion or a
     push failed above, keep it: say what failed, and that running `/codeo:close` again in this
     checkout finishes the close.
 
@@ -796,7 +800,7 @@ deleting an unmerged branch deletes the only copy of its dossier, `close.md` and
 included — with the same `git ls-remote` check, never the base branch, and never a force-push.
 Work that never merged is kept unless someone says otherwise. Then the lock is deleted last,
 as a stash does, as step 16 does, with the signal cleared and its web branches swept, and the claim released
-(`bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> . <branch>`, in the one command step 16 gives), so the issue can be started afresh; a deletion that failed keeps it, as
+(`bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --release <N> . <branch>`, in the one command step 16 gives), so the issue can be started afresh; a deletion that failed keeps it (a ruleset refusal, reported with the admin command as in step 14, does not), as
 close-10 does on the merge path, and running
 `/codeo:close` again finishes the abandon. The claim release is handled as step 16's is: a failed one prints git's message and the lock still goes.
 

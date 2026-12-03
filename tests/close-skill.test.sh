@@ -586,6 +586,17 @@ step_contains "step 3's conflict resume treats an archive.sh refusal as a stop" 
 section_contains "the stash treats an archive.sh refusal as a stop" "Stash, and closed unmerged" 'A refusal from `archive.sh` is a stop'
 step_order "step 11 un-archives before it records the round" 11 'Un-archive first, so a refusal writes no round' '- Add `### Round <n> — review feedback`'
 
+# #201: origin's ruleset may refuse the branch deletion; that is expected, not a failed deletion.
+must_contain "close_names_the_admin_delete_command_when_a_ruleset_refuses" 'origin'\''s ruleset keeps <branch>; a repository admin deletes it with `git push origin --delete <branch>`'
+must_contain "close_names_the_admin_delete_command_when_a_ruleset_refuses (stderr markers)" '`Repository rule violations`, `GH013` or `protected branch`'
+must_contain "close_names_the_admin_delete_command_when_a_ruleset_refuses (recorded in the comment)" 'a ruleset refusal'
+must_contain "close_releases_the_lock_after_a_ruleset_refusal" 'not a failed deletion'
+must_contain "close_releases_the_lock_after_a_ruleset_refusal (step 16)" 'ruleset refusal of the branch deletion does not keep it'
+must_contain "close_keeps_the_lock_after_any_other_deletion_failure" 'Any other failure is reported with what git printed, and step 16 keeps the lock'
+must_contain "close_keeps_the_lock_after_any_other_deletion_failure (step 16)" 'any other failed branch deletion'
+must_contain "close_never_force_pushes" 'never a force-push'
+must_lack "close_never_force_pushes (no forced delete)" 'push --force'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
