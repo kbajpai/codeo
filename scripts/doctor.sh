@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -300,6 +300,34 @@ else
         report ok suites "$count suite(s), every build and test command resolves"
     else
         report fail suites "not installed or unset: ${missing[*]}"
+    fi
+fi
+
+# tools: command names the project needs in its dev container. Only in a container (not a sandbox,
+# where the Dockerfile fix does not apply), and only when the config lists tools.
+if [[ $config_ok -eq 1 && ( -e "${CODEO_DOCKERENV:-/.dockerenv}" || -e "${CODEO_CONTAINERENV:-/run/.containerenv}" ) && ! -e "${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox}" ]]; then
+    tools_type=$(cfg '.tools | type')
+    if [[ $tools_type == array && $(cfg '.tools | length') -gt 0 ]]; then
+        tools_bad=$(jq -r '[.tools[] | select((type == "string" and length > 0 and (test("[\\s/]") | not)) | not)] | first | if type == "string" then . else tojson end' "$CODEO_STATE_DIR/config.json")
+        tools_bad_n=$(cfg '[.tools[] | select((type == "string" and length > 0 and (test("[\\s/]") | not)) | not)] | length')
+        if [[ $tools_bad_n -gt 0 ]]; then
+            report fail tools "tools must be a list of command names; not a command name: $tools_bad"
+        else
+            missing=()
+            tools_count=0
+            while IFS= read -r tool; do
+                tools_count=$((tools_count + 1))
+                command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
+            done < <(cfg '.tools[]')
+            if [[ ${#missing[@]} -eq 0 ]]; then
+                report ok tools "$tools_count declared, all resolve"
+            else
+                tools_list=$(printf '%s, ' "${missing[@]}")
+                report fail tools "not installed in this container: ${tools_list%, }; add each to the Project toolchain section of .devcontainer/Dockerfile and rebuild the container, or remove it from tools in .codeo/config.json"
+            fi
+        fi
+    elif [[ $tools_type != array && $tools_type != null ]]; then
+        report fail tools "tools must be a list of command names, found $tools_type"
     fi
 fi
 
