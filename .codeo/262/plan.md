@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q4 are answered (Q1: #260 folded in and closed; Q2-Q4: the recommendations). The plan is drafted in `.codeo/262/plan-draft.md` and waits for the engineer's approval; nothing is written under `docs/plans/` yet.
+Q1-Q4 are answered and the plan is approved and written (`docs/plans/2026-12-03-update-release-tags-and-check-262.md`, unstaged). `overlap.sh` found shared files with #257 and #263: Q5 and Q6 are open, and `## Outcome` stays pending until they are answered.
 
 ## Questions
 
@@ -83,6 +83,22 @@ $ echo $?
 **Answer:**
 As sketched; `--dry-run` and `--check` are exact synonyms. With #260 folded in, the listing uses #260's `Get`/`Hit` lines and summary, and `--check` says `Would get` in place of `Get` (the plan spells it out). (Engineer, 2026-12-03: "Go with your recommendations"; recorded by the skill.)
 
+### Q5 — #257 plans edits to two pages this plan also edits (`glob:.devcontainer/README.md`, `glob:docs/container-templates.md`). How do you want to handle it?
+
+**Why it matters:** #257 (branch `docs/257-correct-wording-leftovers-239-243`, assignee kbajpai, step `plan`, waiting on `/codeo:implement`) corrects wording in the same two pages; its changed files so far are only its plan. Both edits are small, localised sentences (mine: the `codeo update` paragraph and the `CODEO_RAW_URL` sentences), so a clean merge is likely, but whichever merges second may need a textual rebase.
+**Overlaps:** `glob:.devcontainer/README.md`, `glob:docs/container-templates.md` with #257.
+**Options:** proceed and coordinate (my recommendation: the edits touch different paragraphs) · sequence after #257 · re-scope.
+
+**Answer:**
+
+### Q6 — #263 (shell completions) plans edits to the same command, man page, manifest, tests and docs as this plan. How do you want to handle it?
+
+**Why it matters:** #263 (branch `feat/263-ship-bash-zsh-completions-codeo`, assignee kbajpai, step `init`, waiting on `/codeo:plan`) plans edits to 11 of the files this plan edits: `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:templates/containers.manifest`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:.devcontainer/README.md`, `glob:tests/codeo-command.test.sh`, `glob:tests/manpage.test.sh`, `glob:docs/updating.md`, `glob:docs/setting-up.md`, `glob:docs/container-templates.md`. Mine rewrites `cmd_update` and its help; completions will most likely add a `completion` command and complete `update`'s new flags, so the two meet at the `update` help text and flag list, and both bump the manifest's revisions (a certain conflict on `templates/containers.manifest`, resolved by re-running `containers.sh --stamp`). #263 has no changed files yet. Completing `update`'s flags depends on this plan's flags, which favours this plan going first.
+**Overlaps:** the eleven globs above, with #263.
+**Options:** sequence after #263 · proceed and coordinate (my recommendation: this plan merges first; #263 completes `--check`, `--dry-run`, `--version`, `-q`, `--color` once they exist, and both re-run `containers.sh --stamp` on rebase) · re-scope.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-03 — #260 is open with no branch and no pull request (checked with `gh issue view 260`); see Q1.
@@ -107,3 +123,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-03 — Q1-Q4 raised · cost: codeo 1.0.14 · 1m · fable-5-2 71k in + 527k cached / 6k out
+- 2026-12-03 — Q5-Q6 raised (overlap with #257, #263); plan approved · cost: codeo 1.0.14 · 14m · fable-5-2 74k in + 622k cached / 6k out · sonnet-5-5 135k in + 2.1M cached / 31k out
