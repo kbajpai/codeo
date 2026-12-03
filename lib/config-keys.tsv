@@ -60,6 +60,9 @@ modules.[]
 plugin
 plugin.repo
 plugin.ref
+plugin.sha
+plugin.allow
+plugin.allow.[]
 stacks
 stacks.[]
 ci

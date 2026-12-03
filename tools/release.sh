@@ -116,13 +116,16 @@ check_agreement() {
     done
 }
 
-# move_versions <version-without-v> <date>   rewrites the plugin version, plugin.ref and, in the two templates,
+# move_versions <version-without-v> <date>   rewrites the plugin version, plugin.ref (removing plugin.sha, which named the old tag) and, in the two templates,
 # the CODEO_VERSION line and the .TH line (date and version), each by an anchored sed on that one line, then
 # reads them back. The rendered copies follow from containers.sh --force.
 move_versions() {
     local ver=$1 date=$2 f
     sed -i -E "s/^([[:space:]]*\"version\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"/\1\"$ver\"/" .claude-plugin/plugin.json
     sed -i -E "s/^([[:space:]]*\"ref\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"/\1\"v$ver\"/" "$config"
+    if [[ $(jq ".plugin | objects | has(\"sha\")" "$config") == true ]]; then
+        jq "del(.plugin.sha)" "$config" > "$config.new" && mv "$config.new" "$config" || die "could not remove plugin.sha from $config"
+    fi
     sed -i -E "s/^CODEO_VERSION=.*/CODEO_VERSION=$ver/" "$tpl_script"
     sed -i -E "s/^(\.TH CODEO [^ ]+ )\"[^\"]*\" \"codeo [^\"]*\"/\1\"$date\" \"codeo $ver\"/" "$tpl_man"
     read_versions .

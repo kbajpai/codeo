@@ -148,7 +148,7 @@ The script checks each value before it writes anything, and stops with exit stat
 - `baseBranch`: starts with a letter or digit and holds letters, digits, dots, underscores, slashes and hyphens.
 - `baseBranch`, `repo.owner` and `repo.name` may not be `TODO-set-me`, the marker `/codeo:setup` writes for a value it could not read.
 
-The container also needs `plugin.repo` and `plugin.ref` in the config to install codeo; `/codeo:setup --containers` writes them from the newest release, and `/codeo:doctor` fails the `containers` check while they are absent.
+The container also needs `plugin.repo` and `plugin.ref` in the config to install codeo; `/codeo:setup --containers` writes them from the newest release, and `/codeo:doctor` fails the `containers` check while they are absent. `/codeo:setup --containers` also writes `plugin.sha` (the commit the tag resolves to, when it can be resolved) beside `plugin.ref` when it writes the ref. The container installs codeo only from a repository named in the default branch's `plugin.allow` (by default its own `plugin.repo`), at a `vN.N.N` tag; otherwise it prints `plugins: refusing <repo>@<ref>: <reason>` and installs nothing (see [Troubleshooting](troubleshooting.md#checks-from-codeodoctor)). A fresh repository's `/codeo:doctor` shows the `ruleset`, `ruleset-base`, `ruleset-review`, `ruleset-bypass` and `ruleset-branches` rows as ❌ until its rulesets exist, and `plugin-allow` as ❌ until the config that pins the plugin is on the default branch.
 
 A codename that is a prefix of another name, for example `shop` beside the repository `shop-api`, does not change the longer name: only the placeholder is replaced.
 

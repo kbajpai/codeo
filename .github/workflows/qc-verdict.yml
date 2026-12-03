@@ -1,0 +1,34 @@
+name: qc-verdict
+
+# Runs from the base branch, never from the pull request: pull_request_target checks out the base by
+# default, so a pull request cannot edit the script that judges it. The head is fetched as data and
+# only read by git; nothing from it executes.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  # The required check `qc-verdict`: reads the archived dossier's qc verdict and fails closed on a
+  # live dossier.
+  qc-verdict:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the pull request head as data
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          fetch --no-tags origin "refs/pull/${PR_NUMBER}/head"
+      - name: Read the qc verdict
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/qc-verdict.sh "origin/$BASE_REF" "$HEAD_SHA"

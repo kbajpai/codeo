@@ -275,10 +275,35 @@ case "$1 $2 ${3:-}" in
     *) echo "stub claude: unexpected: $*" >&2; exit 1 ;;
 esac
 STUB
+    # Default base config: the checkout's own plugin (so the configured pin is allowed). A case replaces
+    # $pl_dir/stub/base_config (or removes it: unreadable), writes $pl_dir/stub/tags (ls-remote tag lines)
+    # and sets STUB_NO_ORIGIN_HEAD=1 to make symbolic-ref fail so the ls-remote --symref answer is used.
+    cp "$pl_dir/repo/.codeo/config.json" "$pl_dir/stub/base_config"
+    : > "$pl_dir/stub/tags"
     cat > "$pl_dir/bin/git" <<STUB
 #!/usr/bin/env bash
-if [[ \${1:-} == ls-remote ]]; then exit "\${STUB_LS_REMOTE_RC:-0}"; fi
-exec "$real_git" "\$@"
+orig=("\$@"); [[ \${1:-} != -C ]] || shift 2
+case "\${1:-}" in
+    symbolic-ref)
+        [[ -z \${STUB_NO_ORIGIN_HEAD:-} ]] || exit 1
+        echo "refs/remotes/origin/\${STUB_BASE:-main}"; exit 0 ;;
+    fetch) echo "\$*" >> "\$STUB_DIR/fetches"; exit "\${STUB_FETCH_RC:-0}" ;;
+    show)
+        [[ \$2 == "origin/\${STUB_BASE:-main}:.codeo/config.json" && -f \$STUB_DIR/base_config ]] || exit 128
+        cat "\$STUB_DIR/base_config"; exit 0 ;;
+    ls-remote)
+        if [[ \${2:-} == --symref ]]; then
+            printf 'ref: refs/heads/%s\tHEAD\n0000000000000000000000000000000000000001\tHEAD\n' "\${STUB_BASE:-main}"; exit 0
+        fi
+        [[ \${STUB_LS_REMOTE_RC:-0} == 0 ]] || exit "\$STUB_LS_REMOTE_RC"
+        # Like real git: only the refs whose name is one of the patterns given (the peeled ^{} line only when asked for).
+        [[ -f \$STUB_DIR/tags ]] || exit 0
+        while IFS=$'\\t' read -r tsha tref; do
+            for pat in "\${@:3}"; do [[ \$tref == "\$pat" ]] && printf '%s\\t%s\\n' "\$tsha" "\$tref"; done
+        done < "\$STUB_DIR/tags"
+        exit 0 ;;
+esac
+exec "$real_git" "\${orig[@]}"
 STUB
     chmod +x "$pl_dir/bin/claude" "$pl_dir/bin/git"
 }
@@ -428,6 +453,158 @@ plugins_large_plugin_list_does_not_break_the_pipe() {
     if grep -q 'marketplace add' "$pl_dir/stub/calls"; then
         fail 'a plugin that was in the list was installed again'
     fi
+}
+
+pl_sha_a=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+pl_sha_b=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+
+# pl_refused <repo@ref> <reason-fragment>: the run exited 1 with the refusal line, codeo was not touched and
+# superpowers was installed.
+pl_refused() {
+    ((pl_rc == 1)) || fail "exit $pl_rc, wanted 1, stderr: $pl_err"
+    grep -qF "plugins: refusing $1: " <<<"$pl_err" || fail "no refusal line for $1: $pl_err"
+    grep -qF -- "$2" <<<"$pl_err" || fail "refusal does not say '$2': $pl_err"
+    ! pl_calls_have 'plugin install codeo@codeo --scope user' || fail 'codeo was installed'
+    ! grep -q 'marketplace remove' "$pl_dir/stub/calls" || fail 'codeo was removed'
+}
+
+plugins_refuses_a_repo_the_base_does_not_allow() {
+    pl_setup notallowed '{"repo":"evil/codeo","ref":"v1.0.3"}' || return 0
+    echo '{"plugin":{"repo":"kbajpai/codeo","ref":"v1.0.3"}}' > "$pl_dir/stub/base_config"
+    pl_run
+    pl_refused 'evil/codeo@v1.0.3' 'plugin.allow'
+}
+
+plugins_refuses_a_repo_the_branch_added_to_its_own_allow_list() {
+    pl_setup selfallow '{"repo":"evil/codeo","ref":"v1.0.3","allow":["evil/codeo"]}' || return 0
+    echo '{"plugin":{"repo":"kbajpai/codeo","allow":["kbajpai/codeo"]}}' > "$pl_dir/stub/base_config"
+    pl_run
+    pl_refused 'evil/codeo@v1.0.3' 'plugin.allow'
+}
+
+plugins_refuses_a_ref_that_is_not_a_tag() {
+    local r
+    for r in main v1.0 v1.0.3-rc1 abc123 "${pl_sha_a:0:39}" "${pl_sha_a}a"; do
+        pl_setup badref "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$r\"}" || return 0
+        pl_run
+        pl_refused "kbajpai/codeo@$r" 'plugin.ref must be a vN.N.N tag'
+    done
+}
+
+plugins_refuses_when_the_base_config_is_unreadable() {
+    pl_setup unreadable "$pl_pin" || return 0
+    rm "$pl_dir/stub/base_config"
+    pl_run
+    pl_refused 'kbajpai/codeo@v1.0.3' 'could not be read'
+    pl_setup badjson "$pl_pin" || return 0
+    echo 'not json' > "$pl_dir/stub/base_config"
+    pl_run
+    pl_refused 'kbajpai/codeo@v1.0.3' 'could not be read'
+}
+
+plugins_refuses_a_tag_that_moved_off_plugin_sha() {
+    pl_setup moved "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    printf '%s\trefs/tags/v1.0.3\n' "$pl_sha_b" > "$pl_dir/stub/tags"
+    pl_run
+    pl_refused 'kbajpai/codeo@v1.0.3' 'plugin.sha'
+    pl_setup untagged "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    pl_run
+    pl_refused 'kbajpai/codeo@v1.0.3' 'plugin.sha'
+}
+
+plugins_pins_an_annotated_tag_by_its_commit() {
+    # Annotated tag: refs/tags/v1.0.3 is the tag object (sha_b), the peeled line is the commit (sha_a).
+    pl_setup annotated "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    printf '%s\trefs/tags/v1.0.3\n%s\trefs/tags/v1.0.3^{}\n' "$pl_sha_b" "$pl_sha_a" > "$pl_dir/stub/tags"
+    pl_run
+    ((pl_rc == 0)) || fail "annotated tag, commit sha: exit $pl_rc, stderr: $pl_err"
+    pl_calls_have 'plugin install codeo@codeo --scope user' || fail 'codeo was not installed'
+    pl_setup tagobject "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_b\"}" || return 0
+    printf '%s\trefs/tags/v1.0.3\n%s\trefs/tags/v1.0.3^{}\n' "$pl_sha_b" "$pl_sha_a" > "$pl_dir/stub/tags"
+    pl_run
+    pl_refused 'kbajpai/codeo@v1.0.3' 'does not resolve to plugin.sha'
+}
+
+plugins_says_so_when_the_tag_cannot_be_looked_up() {
+    pl_setup offline "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    STUB_LS_REMOTE_RC=2 pl_run
+    pl_refused 'kbajpai/codeo@v1.0.3' 'could not be looked up'
+}
+
+plugins_refuses_a_commit_ref() {
+    pl_setup hexref "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$pl_sha_a\"}" || return 0
+    echo '{"plugin":{"repo":"other/x","allow":["kbajpai/codeo"]}}' > "$pl_dir/stub/base_config"
+    echo 'superpowers@superpowers-marketplace' >> "$pl_dir/stub/installed"
+    pl_installed_codeo_at v1.0.2
+    STUB_LS_REMOTE_RC=2 pl_run
+    pl_refused "kbajpai/codeo@$pl_sha_a" 'plugin.ref must be a vN.N.N tag'
+    ! grep -q marketplace "$pl_dir/stub/calls" || fail "a commit pin reached marketplace: $(cat "$pl_dir/stub/calls")"
+}
+
+plugins_accepts_the_allowed_pin_and_a_matching_sha() {
+    pl_setup matching "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    printf '%s\trefs/tags/v1.0.3\n' "$pl_sha_a" > "$pl_dir/stub/tags"
+    STUB_NO_ORIGIN_HEAD=1 STUB_BASE=trunk pl_run
+    ((pl_rc == 0)) || fail "exit $pl_rc, stderr: $pl_err"
+    pl_calls_have 'plugin install codeo@codeo --scope user' || fail 'codeo was not installed'
+    grep -qxF 'fetch -q origin trunk' "$pl_dir/stub/fetches" || fail "base branch not fetched: $(cat "$pl_dir/stub/fetches")"
+    # An annotated tag lists the tag object, then the commit as ^{}.
+    pl_setup peeled "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    printf '%s\trefs/tags/v1.0.3\n%s\trefs/tags/v1.0.3^{}\n' "$pl_sha_b" "$pl_sha_a" > "$pl_dir/stub/tags"
+    pl_run
+    ((pl_rc == 0)) || fail "peeled: exit $pl_rc, stderr: $pl_err"
+}
+
+# The rule plugins.sh applies is written a second time in scripts/doctor.sh (plugin-allow); tests/doctor.test.sh runs
+# every row of this same table against doctor, so the two cannot drift.
+plugins_gives_the_verdicts_in_the_shared_table() {
+    local prepo ref base verdict n=0
+    while IFS=$'\t' read -r prepo ref base verdict rsha; do
+        [[ -n $prepo && $prepo != '#'* ]] || continue
+        n=$((n + 1))
+        pl_setup "row$n" "$(jq -nc --arg r "$prepo" --arg f "$ref" --arg s "${rsha:-}" '{repo: $r, ref: $f} + (if $s == "" then {} else {sha: $s} end)')" || return 0
+        printf '%s\n' "$base" > "$pl_dir/stub/base_config"
+        pl_run
+        if [[ $verdict == ok ]]; then
+            ((pl_rc == 0)) || fail "row '$prepo $ref $base' should install: exit $pl_rc, $pl_err"
+        else
+            ((pl_rc == 1)) || fail "row '$prepo $ref $base' should be refused: exit $pl_rc"
+            ! pl_calls_have 'plugin install codeo@codeo --scope user' || fail "row '$prepo $ref $base' installed codeo"
+        fi
+    done < "$repo/tests/plugin-allow.tsv"
+    ((n >= 20)) || fail "the table has only $n rows"
+}
+
+plugins_refuses_a_repo_with_an_embedded_newline() {
+    pl_setup newline '{"repo":"a/b\nc/d","ref":"v1.0.3"}' || return 0
+    echo '{"plugin":{"repo":"a/b","allow":["a/b","c/d"]}}' > "$pl_dir/stub/base_config"
+    pl_run
+    pl_refused 'a/b?c/d@v1.0.3' 'plugin.repo must be owner/name'
+}
+
+plugins_refuses_a_repo_that_is_not_owner_slash_name() {
+    local r
+    for r in 'kbajpai' 'a/b/c' 'a b/c' '../x' 'a/b;x'; do
+        pl_setup badrepo "{\"repo\":\"$r\",\"ref\":\"v1.0.3\"}" || return 0
+        echo "{\"plugin\":{\"repo\":\"$r\"}}" > "$pl_dir/stub/base_config"
+        pl_run
+        pl_refused "$r@v1.0.3" 'plugin.repo must be owner/name'
+    done
+}
+
+plugins_refuses_when_the_fetch_fails() {
+    pl_setup fetchfails "$pl_pin" || return 0
+    STUB_FETCH_RC=1 pl_run
+    pl_refused 'kbajpai/codeo@v1.0.3' 'the default branch could not be fetched'
+}
+
+
+plugins_still_installs_superpowers_when_codeo_is_refused() {
+    pl_setup superrefused '{"repo":"evil/codeo","ref":"v1.0.3"}' || return 0
+    echo '{"plugin":{"repo":"kbajpai/codeo"}}' > "$pl_dir/stub/base_config"
+    pl_run
+    pl_refused 'evil/codeo@v1.0.3' 'plugin.allow'
+    grep -qxF 'superpowers@superpowers-marketplace' "$pl_dir/stub/installed" || fail 'superpowers was not installed'
 }
 
 # ds_setup <name>: a scratch git repo holding devcontainer-start.sh and a stub plugins.sh, with stub gh,
@@ -3069,6 +3246,15 @@ docs_changelog_names_the_replay_sed_and_the_folder_limit() {
     grep -q 'my project' "$log" || fail 'CHANGELOG.md does not state the folder-name limit (my project)'
 }
 
+every_plugins_test_is_listed() {
+    local src name listed
+    src=$(<"$repo/tests/devcontainer.test.sh")
+    listed=" ${cases[*]} "
+    while IFS= read -r name; do
+        [[ "$listed" == *" $name "* ]] || fail "$name is defined but not listed in cases=( ... )"
+    done < <(grep -oE '^plugins_[A-Za-z0-9_]+\(\)' <<<"$src" | tr -d '()')
+}
+
 cases=(
     config_has_codename_pin_and_suite_path
     devcontainer_json_is_valid_and_runs_as_dev
@@ -3096,6 +3282,20 @@ cases=(
     plugins_offline_keeps_codeo
     plugins_no_pin_fails
     plugins_large_plugin_list_does_not_break_the_pipe
+    plugins_refuses_a_repo_the_base_does_not_allow
+    plugins_refuses_a_repo_the_branch_added_to_its_own_allow_list
+    plugins_refuses_a_ref_that_is_not_a_tag
+    plugins_refuses_when_the_base_config_is_unreadable
+    plugins_refuses_a_tag_that_moved_off_plugin_sha
+    plugins_pins_an_annotated_tag_by_its_commit
+    plugins_says_so_when_the_tag_cannot_be_looked_up
+    plugins_refuses_a_commit_ref
+    plugins_accepts_the_allowed_pin_and_a_matching_sha
+    plugins_gives_the_verdicts_in_the_shared_table
+    plugins_refuses_a_repo_with_an_embedded_newline
+    plugins_refuses_a_repo_that_is_not_owner_slash_name
+    plugins_refuses_when_the_fetch_fails
+    plugins_still_installs_superpowers_when_codeo_is_refused
     start_takes_the_lock_on_an_issue_branch
     start_takes_no_lock_on_the_base_branch
     start_rerun_with_a_lock_does_not_take_another
@@ -3280,6 +3480,7 @@ cases=(
     docs_changelog_names_the_replay_sed_and_the_folder_limit
     docs_readme_describes_folder_trust
     docs_changelog_names_folder_trust
+    every_plugins_test_is_listed
 )
 
 for current in "${cases[@]}"; do

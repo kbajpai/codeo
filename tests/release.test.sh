@@ -244,6 +244,16 @@ check_rc=0
 assert_eq "containers --check" 0 "$check_rc"
 assert_contains "ends prepared" "release: prepared v99.0.0" "$out"
 
+case_desc=release_prepare_removes_plugin_sha
+seed_hook='jq ".plugin.sha = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"" .codeo/config.json > c.new && mv c.new .codeo/config.json'
+repo=$(new_release_repo)
+unset seed_hook
+assert_eq "seeded sha" aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa "$(cd "$repo" && jq -r .plugin.sha .codeo/config.json)"
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 0 "$rc"
+assert_eq "plugin.ref" v99.0.0 "$(cd "$repo" && jq -r .plugin.ref .codeo/config.json)"
+assert_eq "plugin.sha removed" false "$(cd "$repo" && jq '.plugin | has("sha")' .codeo/config.json)"
+
 case_desc=prepare_embeds_the_new_th_line
 repo=$(new_release_repo)
 rr prepare v99.0.0 --date 2026-12-02

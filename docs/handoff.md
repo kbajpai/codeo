@@ -67,7 +67,7 @@ By default `/codeo:init` takes the lock itself: after it cuts and checks out the
 writes and pushes its `init.md`, it runs `lock.sh take local`, and `plan` follows in the same
 session. A project with an `init/host-workflow` overlay section takes the lock as that section
 says, in whatever checkout it runs the issue's later steps. `/codeo:close` removes it —
-once the pull request has merged and the branch is cleaned up (deleted on the engineer's yes, or kept on their no), or on a stash or an abandon; a release or deletion that failed keeps it, and so does a stash's or an abandon's push that failed, and running `/codeo:close` again finishes the job. Nothing
+once the pull request has merged and the branch is cleaned up (deleted on the engineer's yes, or kept on their no), or on a stash or an abandon; a release or deletion that failed keeps it (a branch deletion that a ruleset refuses is not a failure and does not), and so does a stash's or an abandon's push that failed, and running `/codeo:close` again finishes the job. Nothing
 else ever writes it. **A workflow whose pull request is open is still running**: review can send it
 back, and until the merge the issue is what the pipeline is working on.
 
@@ -575,8 +575,25 @@ What is enforced is what the project's ruleset on the base branch requires — o
 - **The live-dossier rule.** A send-back moves the dossier back to `.codeo/<N>/`, and the
   `qc-verdict` check fails closed on a live dossier the head still carries, so the open PR stays
   unmergeable until `/codeo:close` archives it to `done/` again.
-- **No bypass.** The ruleset should require the checks and refuse every direct push to the base
-  branch, repository admins included. The checks bind only as far as it does.
+- **Admin bypass only through a pull request.** The default-branch ruleset lets the admin role
+  bypass in `pull_request` mode; `main-checks` has no bypass actor. `/codeo:doctor`'s
+  `ruleset-bypass` check fails any `always` bypass on the base branch.
+- **Review and code-owner rule.** The base branch requires a pull request with an approving review
+  and code-owner review; `.github/CODEOWNERS` names the owner for the paths that decide what ships
+  (`ruleset-review`). With one collaborator the owner cannot approve their own pull request, so every merge by the owner
+  is a recorded bypass of the review rule, not only a merge that touches a code-owner path.
+- **No force-push, no deletion** of the base branch (`ruleset-base`), and none of an issue branch
+  (`chore/**` and one per `labelTypes` value: `feat/**`, `fix/**` and `docs/**` by default) for anyone but an admin (`ruleset-branches`), so
+  `/codeo:close` treats a refusal of its branch deletion as expected and names the admin's command.
+- **`qc-verdict` from the base branch.** The `qc-verdict` workflow runs on `pull_request_target`
+  and executes the base branch's script, so a pull request cannot change what that workflow runs. The older
+  head-run job of the same name in `ci.yml` stays until a follow-up removes it; once it is gone, a pull
+  request cannot change the check that grades it. The ruleset requires the check from GitHub Actions.
+- **The plugin allow-list.** The dev container installs codeo only from a repository in the default
+  branch's `plugin.allow`, at a `vN.N.N` tag, checked against `plugin.sha` when set
+  (`plugin-allow`).
+
+The checks bind only as far as the rulesets do.
 
 ## A call is not a hand-off
 

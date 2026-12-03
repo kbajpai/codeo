@@ -586,6 +586,28 @@ step_contains "step 3's conflict resume treats an archive.sh refusal as a stop" 
 section_contains "the stash treats an archive.sh refusal as a stop" "Stash, and closed unmerged" 'A refusal from `archive.sh` is a stop'
 step_order "step 11 un-archives before it records the round" 11 'Un-archive first, so a refusal writes no round' '- Add `### Round <n> — review feedback`'
 
+# #201: origin's ruleset may refuse the branch deletion; that is expected, not a failed deletion.
+must_contain "close_names_the_admin_delete_command_when_a_ruleset_refuses" 'origin'\''s ruleset keeps <branch>; a repository admin deletes it with `git push origin --delete <branch>`'
+must_contain "close_names_the_admin_delete_command_when_a_ruleset_refuses (stderr markers)" '`Repository rule violations`, `GH013` or `protected branch`'
+must_contain "close_names_the_admin_delete_command_when_a_ruleset_refuses (recorded in the comment)" 'a ruleset refusal'
+must_contain "close_releases_the_lock_after_a_ruleset_refusal" 'not a failed deletion'
+must_contain "close_releases_the_lock_after_a_ruleset_refusal (step 16)" 'ruleset refusal of the branch deletion does not keep it'
+must_contain "close_keeps_the_lock_after_any_other_deletion_failure" 'Any other failure is reported with what git printed, and step 16 keeps the lock'
+must_contain "close_keeps_the_lock_after_any_other_deletion_failure (step 16)" 'any other failed branch deletion'
+must_contain "close_never_force_pushes" 'never a force-push'
+must_lack "close_never_force_pushes (no forced delete)" 'push --force'
+
+
+# #201 fix round: the closing blocks, the report and the abandon path carry the ruleset-refusal exception.
+must_contain "close_closing_block_lock_kept_qualifies_the_deletion" 'the release, a deletion that failed other than by a ruleset refusal (step 14) or the push'
+must_contain "close_abandon_interrupted_qualifies_the_deletion" 'because the branch deletion (other than a ruleset refusal, step 14), the'
+must_contain "close_abandon_path_carries_the_ruleset_exception" 'a ruleset refusal, reported with the admin command as in step 14, does not'
+must_contain "close_report_names_the_branch_left_on_origin_after_a_ruleset_refusal" 'After a ruleset refusal at step 14 the branch stays on `origin`, and its admin delete command is part of what the engineer is told to run'
+doctor_skill="$plugin_root/skills/doctor/SKILL.md"
+for row in ruleset-base ruleset-review ruleset-bypass ruleset-branches plugin-allow; do
+    grep -qF -- "$row" "$doctor_skill" || fail "doctor_skill_names_$row"
+done
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
