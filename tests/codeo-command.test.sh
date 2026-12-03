@@ -322,7 +322,7 @@ t_help_lists_commands() {
     cm_run help
     [[ "$cm_status" -eq 0 ]] || fail "help exit $cm_status, want 0"
     local c
-    for c in home issue shell open list rm default update help; do
+    for c in home issue shell open list rm default update completion help; do
         grep -qw "$c" <<<"$cm_out" || fail "help does not name $c"
     done
     grep -q 'export PATH="$HOME/.local/bin:$PATH"' <<<"$cm_out" || fail "help lacks the PATH line"
@@ -1470,6 +1470,14 @@ update_repo() {
     printf '%s\n' "$r"
 }
 
+# update_codeo_body [version]: a served codeo that answers completion bash and completion zsh with a stub.
+update_codeo_body() {
+    printf '#!/bin/bash\n'
+    [[ -z "${1:-}" ]] || printf 'CODEO_VERSION=%s\n' "$1"
+    printf '# new codeo\n%s\n' 'case "$1" in completion) printf "%s\n" "${CODEO_NO_MAN_PAGE:-unset}" >>"$HOME/nomanenv" ;; esac'
+    printf '%s\n' 'case "$*" in "completion bash") echo "# bash completion stub" ;; "completion zsh") echo "#compdef codeo" ;; esac'
+}
+
 # update_setup <name>: cm_setup plus an installed copy of codeo in $cm_dir/inst (cm_script), installed
 # scripts with known "old" bodies, a curl stub that serves $cm_dir/body_<file> (a #! script by
 # default) and fails for a file named in $cm_dir/fail, and an mv stub that logs to calls.
@@ -1482,6 +1490,7 @@ update_setup() {
     cm_repo=$(update_repo)
     printf '#!/bin/bash\necho "git $*" >>"%s/calls"\nexec %s "$@"\n' "$cm_dir" "$(command -v git)" >"$cm_dir/bin/git"
     chmod +x "$cm_dir/bin/git"
+    update_codeo_body >"$cm_dir/default_codeo"
     printf '#!/bin/bash\n# old container\n' >"$cm_home/codeo-container.sh"
     printf '#!/bin/bash\n# old sandbox\n' >"$cm_home/codeo-sandbox.sh"
     cat >"$cm_dir/bin/curl" <<'STUB'
@@ -1498,7 +1507,7 @@ done
 f=${url##*/}
 if grep -qxF "$f" "$d/fail" 2>/dev/null; then exit 22; fi
 if [[ "$f" == SHA256SUMS && ! -e "$d/body_SHA256SUMS" ]]; then bash "$d/mksums.sh" >"$out"; exit; fi
-if [[ -e "$d/body_$f" ]]; then cp "$d/body_$f" "$out"; elif [[ "$f" == codeo.1 ]]; then printf '.TH TEST 1\n' >"$out"; else printf '#!/bin/bash\n# new %s\n' "$f" >"$out"; fi
+if [[ -e "$d/body_$f" ]]; then cp "$d/body_$f" "$out"; elif [[ "$f" == codeo.1 ]]; then printf '.TH TEST 1\n' >"$out"; elif [[ "$f" == codeo ]]; then cp "$d/default_codeo" "$out"; else printf '#!/bin/bash\n# new %s\n' "$f" >"$out"; fi
 STUB
     cat >"$cm_dir/bin/mv" <<'STUB'
 #!/bin/bash
@@ -1517,6 +1526,7 @@ d=${0%/*}
 body() {
     if [[ -e "$d/body_$1" ]]; then cat "$d/body_$1"
     elif [[ "$1" == codeo.1 ]]; then printf '.TH TEST 1\n'
+    elif [[ "$1" == codeo ]]; then cat "$d/default_codeo"
     else printf '#!/bin/bash\n# new %s\n' "$1"; fi
 }
 for key in .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
@@ -1564,7 +1574,7 @@ t_update_replaces_three() {
     [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 7 ]] || fail "want seven curl -fsSL calls (SHA256SUMS and six files): $(cat "$cm_dir/calls")"
     local mvs
     mvs=$(grep '^mv ' "$cm_dir/calls")
-    [[ "$(tail -n 1 <<<"$mvs")" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last mv is not onto codeo: $mvs"
+    [[ "$(grep -v "completion" <<<"$mvs" | tail -n 1)" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last script mv is not onto codeo: $mvs"
     [[ "$(grep -c " $cm_dir/inst/codeo\$" <<<"$mvs")" -eq 1 ]] || fail "codeo moved more than once: $mvs"
     [[ "$mvs" == *" $cm_home/codeo-container.sh"* && "$mvs" == *" $cm_home/codeo-sandbox.sh"* ]] ||
         fail "scripts not moved into home: $mvs"
@@ -1601,7 +1611,7 @@ t_update_prints_get_and_hit_lines() {
     update_same_everything
     local old new=9.9.9 f out want n=0 size total=0
     old=$(update_old_version)
-    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    update_codeo_body "$new" >"$cm_dir/body_codeo"
     rm -f "$cm_dir/body_codeo-container.sh" "$cm_dir/body_codeo-sandbox.sh" "$cm_dir/body_codeo.1"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
@@ -1620,7 +1630,7 @@ t_update_prints_get_and_hit_lines() {
                 ;;
         esac
     done
-    out=$(sed -E 's/^(Fetched 4 files \('"$total"' B\) in )[0-9]+s$/\1Ns/' <<<"$cm_out")
+    out=$(sed -E 's/^(Fetched 4 files \('"$total"' B\) in )[0-9]+s$/\1Ns/' < <(grep -v " completion\$" <<<"$cm_out"))
     want+="Fetched 4 files ($total B) in Ns"$'\n'"codeo v$old → v$new"
     [[ "$out" == "$want" ]] || fail "stdout: $cm_out"$'\n'"want: $want"
     [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
@@ -1655,7 +1665,7 @@ t_update_same_version_files_differ() {
     printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo v$old (files refreshed)" ]] || fail "stdout: $cm_out"
+    [[ "$(grep -v " completion\$" <<<"$cm_out" | tail -n 1)" == "codeo v$old (files refreshed)" ]] || fail "stdout: $cm_out"
     grep -qE '^Fetched 1 files \(' <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q '^Hit:2 codeo-sandbox.sh$' <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q 'changed container' "$cm_home/codeo-container.sh" || fail "container not replaced"
@@ -1767,7 +1777,7 @@ skew_project() {
 t_check_skew_line_is_last() {
     local new=9.9.9
     update_setup "$current"
-    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    update_codeo_body "$new" >"$cm_dir/body_codeo"
     skew_project 1.0.13 v1.0.13
     cm_run update --check
     [[ "$cm_status" -eq 100 ]] || fail "exit $cm_status: $cm_err"
@@ -1778,7 +1788,7 @@ t_check_skew_line_is_last() {
 t_update_skew_line() {
     local new=9.9.9 want
     update_setup "$current"
-    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    update_codeo_body "$new" >"$cm_dir/body_codeo"
     skew_project 1.0.13 v1.0.13
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
@@ -1787,25 +1797,25 @@ t_update_skew_line() {
     # Only one source: only its clause.
     rm "$cm_dir/proj/.codeo/config.json"
     update_setup "$current"
-    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    update_codeo_body "$new" >"$cm_dir/body_codeo"
     skew_project 1.0.13 v1.0.13
     rm "$cm_dir/proj/.codeo/config.json"
     cm_run update
     [[ "$(tail -n 1 <<<"$cm_out")" == "codeo: this host command is v$new and the installed plugin is v1.0.13; see docs/updating.md" ]] || fail "one source: $cm_out"
     # Everything equal to the new version: no line.
     update_setup "$current"
-    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    update_codeo_body "$new" >"$cm_dir/body_codeo"
     skew_project "$new" "v$new"
     cm_run update
     ! grep -q '^codeo: ' <<<"$cm_out" || fail "line though equal: $cm_out"
     # No project: no line.
     update_setup "$current"
-    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    update_codeo_body "$new" >"$cm_dir/body_codeo"
     cm_run update
     ! grep -q '^codeo: ' <<<"$cm_out" || fail "line without a project: $cm_out"
     # jq hidden: no line, no error.
     update_setup "$current"
-    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    update_codeo_body "$new" >"$cm_dir/body_codeo"
     skew_project 1.0.13 v1.0.13
     rm -f "$cm_dir/sys/jq" "$cm_dir/bin/jq"
     cm_run update
@@ -1813,7 +1823,7 @@ t_update_skew_line() {
     ! grep -q '^codeo: ' <<<"$cm_out" || fail "line without jq: $cm_out"
     # -q silences it.
     update_setup "$current"
-    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    update_codeo_body "$new" >"$cm_dir/body_codeo"
     skew_project 1.0.13 v1.0.13
     cm_run update -q
     [[ -z "$cm_out" && -z "$cm_err" ]] || fail "-q: $cm_out / $cm_err"
@@ -1873,7 +1883,7 @@ t_check_lists_files_and_exits_100_when_behind() {
         printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
         printf '#!/bin/bash\n# changed sandbox\n' >"$cm_dir/body_codeo-sandbox.sh"
         printf '#!/bin/bash\n# changed track\n' >"$cm_dir/body_codeo-track.sh"
-        printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+        update_codeo_body "$new" >"$cm_dir/body_codeo"
         echo codeo.1 >"$cm_dir/fail"
         size_c=$(upd_bytes '#!/bin/bash\n# changed container\n')
         size_s=$(upd_bytes '#!/bin/bash\n# changed sandbox\n')
@@ -1898,7 +1908,7 @@ t_check_changes_nothing() {
             case "$variant" in
                 newer)
                     printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
-                    printf '#!/bin/bash\nCODEO_VERSION=9.9.9\n# new codeo\n' >"$cm_dir/body_codeo"
+                    update_codeo_body 9.9.9 >"$cm_dir/body_codeo"
                     ;;
                 same_script) printf '#!/bin/bash\n# changed track\n' >"$cm_dir/body_codeo-track.sh" ;;
                 man_only) printf '.TH CODEO 1\n.SH NAME\nchanged\n' >"$cm_dir/body_codeo.1" ;;
@@ -2001,7 +2011,7 @@ t_update_old_download_says_unknown() {
     update_setup "$current"
     local old
     old=$(update_old_version)
-    printf '#!/bin/bash\n# new codeo\n' >"$cm_dir/body_codeo"
+    update_codeo_body >"$cm_dir/body_codeo"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -qxF "codeo v$old → vunknown" <<<"$cm_out" || fail "stdout: $cm_out"
@@ -2054,7 +2064,7 @@ update_man() { printf '%s\n' "$cm_dir/h/.local/share/man/man1/codeo.1"; }
 expect_man_note() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     [[ "$cm_err" == "codeo: note: $1; the man page was not updated" ]] || fail "stderr: $cm_err"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo v"* ]] || fail "stdout: $cm_out"
+    [[ "$(grep -v " completion\$" <<<"$cm_out" | tail -n 1)" == "codeo v"* ]] || fail "stdout: $cm_out"
     ! grep -q 'codeo\.1' <<<"$cm_out" || fail "stdout names codeo.1: $cm_out"
     grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
@@ -2122,6 +2132,23 @@ t_bootstrap_is_skipped_by_update() {
     [[ "$(cat "$(bootstrap_page)")" == '.TH TEST 1' ]] || fail "page is not the downloaded one"
 }
 
+t_bootstrap_is_skipped_for_the_update_completion_run() {
+    cm_setup "$current"
+    env -i HOME="$cm_dir/h" CODEO_NO_MAN_PAGE=1 PATH="$cm_dir/bin:$cm_dir/sys" "$bash_abs" "$script" completion bash >"$cm_dir/out" 2>"$cm_dir/err" ||
+        fail "exit $?: $(cat "$cm_dir/err")"
+    [[ ! -e "$(bootstrap_page)" ]] || fail "wrote the page with CODEO_NO_MAN_PAGE set"
+    env -i HOME="$cm_dir/h" PATH="$cm_dir/bin:$cm_dir/sys" "$bash_abs" "$script" completion bash >"$cm_dir/out" 2>"$cm_dir/err" ||
+        fail "exit $?: $(cat "$cm_dir/err")"
+    [[ -e "$(bootstrap_page)" ]] || fail "the run without CODEO_NO_MAN_PAGE did not write the page"
+}
+
+t_update_completion_run_is_told_not_to_write_the_man_page() {
+    update_setup "$current"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(cat "$cm_dir/h/nomanenv")" == $'1\n1' ]] || fail "env seen by the completion runs: $(cat "$cm_dir/h/nomanenv" 2>&1)"
+}
+
 t_one_update_from_a_codeo_without_the_man_page_installs_it() {
     update_setup "$current"
     [[ $(grep -c 'codeo\.1' "$repo/tests/fixtures/codeo-1.0.12") == 0 ]] || fail "the fixture mentions codeo.1"
@@ -2148,7 +2175,7 @@ t_update_installs_the_man_page() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     cmp -s "$cm_dir/body_codeo.1" "$(update_man)" || fail "page missing or different"
     [[ "$(stat -c %a "$(update_man)")" == 644 ]] || fail "mode is not 644"
-    [[ "$(grep '^mv ' "$cm_dir/calls" | tail -n 1)" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last mv is not onto codeo"
+    [[ "$(grep '^mv ' "$cm_dir/calls" | grep -v completion | tail -n 1)" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last mv is not onto codeo"
     [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
 }
 
@@ -2191,7 +2218,7 @@ t_update_man_page_mv_failure_is_a_note() {
 # expect_update_without_man_note: update went on to the end with the scripts and codeo installed.
 expect_update_without_man_note() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo v"* ]] || fail "stdout: $cm_out"
+    [[ "$(grep -v " completion\$" <<<"$cm_out" | tail -n 1)" == "codeo v"* ]] || fail "stdout: $cm_out"
     grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
 }
@@ -2218,7 +2245,7 @@ t_update_man_page_without_home_is_a_note() {
         chmod +x "$cm_dir/wrap"
         cm_script="$cm_dir/wrap"
         cm_run update
-        [[ "$cm_err" == "codeo: note: HOME is not set; the man page was not updated" ]] || fail "$mode: stderr: $cm_err"
+        [[ "$cm_err" == "codeo: note: HOME is not set; the man page was not updated"$'\n'"codeo: note: HOME is not set; the bash and zsh completions were not updated" ]] || fail "$mode: stderr: $cm_err"
         expect_update_without_man_note
     done
 }
@@ -2240,6 +2267,113 @@ t_update_installs_codeo_host() {
     grep -q "^Get:3 codeo-host.sh" <<<"$cm_out" || fail "no Get line for codeo-host.sh: $cm_out"
     grep -q 'new codeo-host.sh' "$cm_home/codeo-host.sh" || fail "codeo-host.sh not replaced"
     [[ -x "$cm_home/codeo-host.sh" ]] || fail "codeo-host.sh not executable"
+}
+
+# update_comp_bash, update_comp_zsh: where update installs the completions.
+update_comp_bash() { printf '%s\n' "$cm_dir/h/.local/share/bash-completion/completions/codeo"; }
+update_comp_zsh() { printf '%s\n' "$cm_dir/h/.local/share/zsh/site-functions/_codeo"; }
+
+# update_serve_codeo <body>: serve a codeo whose body is the given shell text.
+update_serve_codeo() {
+    printf '#!/bin/bash\n# new codeo\n%s\n' "$1" >"$cm_dir/body_codeo"
+}
+
+# expect_update_whole: the scripts and codeo are installed, the update ended on the full success line.
+expect_update_whole() {
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q "^codeo v" <<<"$cm_out" || fail "stdout lacks the version line: $cm_out"
+    grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
+    [[ -z "$(find "$cm_home" -name '.update.*')" ]] || fail "temp directory left"
+}
+
+t_update_installs_completions() {
+    update_setup "$current"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(cat "$(update_comp_bash)")" == "# bash completion stub" ]] || fail "bash file: $(cat "$(update_comp_bash)" 2>&1)"
+    [[ "$(cat "$(update_comp_zsh)")" == "#compdef codeo" ]] || fail "zsh file: $(cat "$(update_comp_zsh)" 2>&1)"
+    [[ "$(stat -c %a "$(update_comp_bash)" "$(update_comp_zsh)" | sort -u)" == 644 ]] || fail "modes are not 644"
+    [[ "$(grep -A4 "^codeo v" <<<"$cm_out" | tail -n +2)" == $'installing bash completion\ninstalled bash completion\ninstalling zsh completion\ninstalled zsh completion' ]] ||
+        fail "stdout: $cm_out"
+    [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
+}
+
+t_update_check_writes_no_completion() {
+    local a
+    for a in --check --dry-run; do
+        update_setup "$current-$a"
+        cm_run update "$a"
+        [[ "$cm_status" -eq 100 ]] || fail "$a: exit $cm_status: $cm_err"
+        [[ ! -e "$(update_comp_bash)" && ! -e "$(update_comp_zsh)" ]] || fail "$a: a completion was written"
+        ! grep -q completion <<<"$cm_out" || fail "$a: stdout names a completion: $cm_out"
+        ! grep -q completion "$cm_dir/calls" || fail "$a: completion call: $(cat "$cm_dir/calls")"
+    done
+}
+
+t_update_quiet_silences_completion_lines() {
+    update_setup "$current"
+    cm_run update -q
+    [[ "$cm_status" -eq 0 && -z "$cm_out" && -z "$cm_err" ]] || fail "-q: $cm_status $cm_out / $cm_err"
+    [[ -s "$(update_comp_bash)" && -s "$(update_comp_zsh)" ]] || fail "-q: completions not written"
+}
+
+t_update_completion_failure_keeps_the_update_successful() {
+    update_setup "$current"
+    update_serve_codeo 'case "$1" in completion) exit 1 ;; esac'
+    mkdir -p "$(dirname "$(update_comp_bash)")" "$(dirname "$(update_comp_zsh)")"
+    printf '# old bash\n' >"$(update_comp_bash)"
+    printf '#compdef old\n' >"$(update_comp_zsh)"
+    cm_run update
+    expect_update_whole
+    [[ "$(grep -c '^codeo: note: ' "$cm_dir/err")" -eq 2 && "$(wc -l <"$cm_dir/err")" -eq 2 ]] || fail "stderr: $cm_err"
+    grep -qx 'codeo: note: .*; the bash completion was not updated' "$cm_dir/err" || fail "no bash note: $cm_err"
+    grep -qx 'codeo: note: .*; the zsh completion was not updated' "$cm_dir/err" || fail "no zsh note: $cm_err"
+    [[ "$(cat "$(update_comp_bash)")" == "# old bash" ]] || fail "bash file changed"
+    [[ "$(cat "$(update_comp_zsh)")" == "#compdef old" ]] || fail "zsh file changed"
+}
+
+t_update_completion_empty_output_is_refused() {
+    update_setup "$current"
+    update_serve_codeo 'case "$*" in "completion bash") echo "# bash completion stub" ;; esac'
+    cm_run update
+    expect_update_whole
+    [[ "$(cat "$(update_comp_bash)")" == "# bash completion stub" ]] || fail "bash file missing"
+    [[ ! -e "$(update_comp_zsh)" ]] || fail "zsh file written"
+    [[ "$cm_err" == "codeo: note: "*"; the zsh completion was not updated" && "$(wc -l <"$cm_dir/err")" -eq 1 ]] || fail "stderr: $cm_err"
+}
+
+t_update_completion_not_a_comment_is_refused() {
+    update_setup "$current"
+    update_serve_codeo 'case "$1" in completion) echo "oops" ;; esac'
+    cm_run update
+    expect_update_whole
+    [[ ! -e "$(update_comp_bash)" && ! -e "$(update_comp_zsh)" ]] || fail "a completion was written"
+    [[ "$(grep -c '^codeo: note: ' "$cm_dir/err")" -eq 2 ]] || fail "stderr: $cm_err"
+}
+
+t_update_completion_unwritable_directory() {
+    update_setup "$current"
+    mkdir -p "$cm_dir/h/.local/share"
+    : >"$cm_dir/h/.local/share/bash-completion"
+    cm_run update
+    expect_update_whole
+    [[ "$(cat "$(update_comp_zsh)")" == "#compdef codeo" ]] || fail "zsh file missing"
+    [[ "$(wc -l <"$cm_dir/err")" -eq 1 && "$cm_err" == "codeo: note: "*"$cm_dir/h/.local/share/bash-completion/completions"*"; the bash completion was not updated" ]] ||
+        fail "stderr: $cm_err"
+}
+
+t_update_completion_home_unset() {
+    update_setup "$current"
+    printf '#!/bin/bash\nunset HOME\nexec "%s" "%s/inst/codeo" "$@"\n' "$bash_abs" "$cm_dir" >"$cm_dir/wrap"
+    chmod +x "$cm_dir/wrap"
+    cm_script="$cm_dir/wrap"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(grep -c "the bash and zsh completions were not updated" "$cm_dir/err")" -eq 1 && "$(grep -c "^codeo: note: " "$cm_dir/err")" -eq 2 ]] || fail "stderr: $cm_err"
+    grep -q "^codeo: note: HOME is not set; the man page was not updated\$" "$cm_dir/err" || fail "no man note: $cm_err"
+    grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
 }
 
 t_first_use_downloads_codeo_host() {
@@ -3907,12 +4041,22 @@ cases=(
     t_update_without_scripts
     t_update_usage_extra_args
     t_update_installs_codeo_host
+    t_update_installs_completions
+    t_update_check_writes_no_completion
+    t_update_quiet_silences_completion_lines
+    t_update_completion_failure_keeps_the_update_successful
+    t_update_completion_empty_output_is_refused
+    t_update_completion_not_a_comment_is_refused
+    t_update_completion_unwritable_directory
+    t_update_completion_home_unset
     t_update_installs_the_man_page
     t_bootstrap_installs_a_missing_man_page
     t_bootstrap_leaves_an_existing_page
     t_bootstrap_without_home_is_silent
     t_bootstrap_unwritable_is_silent
     t_bootstrap_is_skipped_by_update
+    t_bootstrap_is_skipped_for_the_update_completion_run
+    t_update_completion_run_is_told_not_to_write_the_man_page
     t_one_update_from_a_codeo_without_the_man_page_installs_it
     t_update_man_page_download_failure_is_a_note
     t_update_man_page_not_roff_is_a_note
