@@ -108,6 +108,7 @@ Proceed and coordinate. (Engineer, 2026-12-03: "Q6 - Proceed & Coordinate"; reco
 **Options:** proceed and coordinate (my recommendation, and what #264 already recorded: this plan merges first, since #264's embedding has to sit on the verified, staged man-page path it creates) · sequence after #264 · re-scope.
 
 **Answer:**
+Proceed and coordinate. (Engineer, 2026-12-03: "Proceed & Coordinate"; recorded by the skill.)
 
 ## Notes
 
@@ -123,7 +124,7 @@ Proceed and coordinate. (Engineer, 2026-12-03: "Q6 - Proceed & Coordinate"; reco
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command.test.sh, tests/manpage.test.sh, docs/updating.md, docs/setting-up.md, docs/container-templates.md, changelog.d/262.md, docs/plans/2026-12-03-update-release-tags-and-check-262.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6)
+sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6); beside #264 — both rewrite the man-page handling in cmd_update and edit the template, man page, manifest, tests and docs; this plan merges first and #264 embeds the man page on top of the verified, staged path (Q7)
 ```
 
 ## Outcome
