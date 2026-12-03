@@ -3131,6 +3131,15 @@ docs_changelog_names_the_replay_sed_and_the_folder_limit() {
     grep -q 'my project' "$log" || fail 'CHANGELOG.md does not state the folder-name limit (my project)'
 }
 
+every_plugins_test_is_listed() {
+    local src name listed
+    src=$(<"$repo/tests/devcontainer.test.sh")
+    listed=" ${cases[*]} "
+    while IFS= read -r name; do
+        [[ "$listed" == *" $name "* ]] || fail "$name is defined but not listed in cases=( ... )"
+    done < <(grep -oE '^plugins_[A-Za-z0-9_]+\(\)' <<<"$src" | tr -d '()')
+}
+
 cases=(
     config_has_codename_pin_and_suite_path
     devcontainer_json_is_valid_and_runs_as_dev
@@ -3163,6 +3172,9 @@ cases=(
     plugins_refuses_a_ref_that_is_not_a_tag_or_a_sha
     plugins_refuses_when_the_base_config_is_unreadable
     plugins_refuses_a_tag_that_moved_off_plugin_sha
+    plugins_pins_an_annotated_tag_by_its_commit
+    plugins_says_so_when_the_tag_cannot_be_looked_up
+    plugins_refuses_a_commit_ref_that_is_not_plugin_sha
     plugins_accepts_the_allowed_pin_and_a_matching_sha
     plugins_gives_the_verdicts_in_the_shared_table
     plugins_refuses_a_repo_with_an_embedded_newline
@@ -3341,6 +3353,7 @@ cases=(
     docs_changelog_names_the_replay_sed_and_the_folder_limit
     docs_readme_describes_folder_trust
     docs_changelog_names_folder_trust
+    every_plugins_test_is_listed
 )
 
 for current in "${cases[@]}"; do
