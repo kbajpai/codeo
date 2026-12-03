@@ -401,9 +401,17 @@ else
             report ok ruleset-bypass "no actor bypasses $base always"
         fi
 
-        # Each prefix must be covered by an active ruleset that blocks both deletion and force-push.
+        # Each prefix codeo cuts must be covered by an active ruleset that blocks both deletion and
+        # force-push: chore (an issue with no mapped label) plus each distinct labelTypes value (feat, fix
+        # and docs when the key is absent). A type is matched by exact string, never as a glob or regex.
+        mapfile -t want_types < <(cfg '(if (.labelTypes | type) == "object" then [.labelTypes[] | select(type == "string")]
+            else ["feat","fix","docs"] end + ["chore"]) | unique | .[]' | LC_ALL=C sort -u)
+        want=()
         uncovered=()
-        for p in 'feat/**' 'fix/**' 'docs/**' 'issue/**'; do
+        for t in "${want_types[@]}"; do
+            [[ -n $t ]] || continue
+            p="$t/**"
+            want+=("$p")
             if [[ $(jq --arg p "refs/heads/$p" '[.[] | select(.target == "branch" and .enforcement == "active"
                 and ((.conditions.ref_name.include // []) | any(. == $p or . == "refs/heads/**" or . == "~ALL"))
                 and ([.rules[]?.type] | (index("deletion") != null and index("non_fast_forward") != null)))] | length' <<<"$rs_all") -eq 0 ]]; then
@@ -411,7 +419,9 @@ else
             fi
         done
         if [[ ${#uncovered[@]} -eq 0 ]]; then
-            report ok ruleset-branches "feat/**, fix/**, docs/** and issue/** block deletion and force-push"
+            if [[ ${#want[@]} -eq 1 ]]; then list="${want[0]} blocks"
+            else list=$(printf '%s, ' "${want[@]:0:${#want[@]}-1}"); list="${list%, } and ${want[-1]} block"; fi
+            report ok ruleset-branches "$list deletion and force-push"
         else
             report fail ruleset-branches "no active ruleset blocks deletion and force-push on: ${uncovered[*]}"
         fi

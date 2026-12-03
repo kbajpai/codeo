@@ -172,10 +172,10 @@ fail ruleset-review: main requires 0 approving review(s), code-owner review off
 fail ruleset-bypass: default branch: PR only, no force-push, no delete lets RepositoryRole 5 bypass always: set bypass_mode to pull_request
 ```
 
-**ruleset-branches.** `no active ruleset blocks deletion and force-push on: <prefixes>` means an issue-branch prefix (`feat/**`, `fix/**`, `docs/**`, `issue/**`) is not covered by an active ruleset with both the `deletion` and `non_fast_forward` rules, so anyone with push access can rewrite or delete an issue branch. For this repository run `bash tools/rulesets.sh apply`; elsewhere add a branch ruleset for those four prefixes.
+**ruleset-branches.** `no active ruleset blocks deletion and force-push on: <prefixes>` means a branch prefix codeo cuts (`chore/**` and one per `labelTypes` value: `feat/**`, `fix/**` and `docs/**` by default) is not covered by an active ruleset with both the `deletion` and `non_fast_forward` rules, so anyone with push access can rewrite or delete an issue branch. For this repository run `bash tools/rulesets.sh apply`; elsewhere add a branch ruleset for those prefixes.
 
 ```
-fail ruleset-branches: no active ruleset blocks deletion and force-push on: feat/** fix/** docs/** issue/**
+fail ruleset-branches: no active ruleset blocks deletion and force-push on: chore/** docs/** feat/** fix/**
 ```
 
 **suites.** `not installed or unset: <suite>:<command>` means a suite's `build` or `test` command does not resolve on this machine: install the tool, or correct the command in `.codeo/config.json`.

@@ -65,7 +65,7 @@ It checks that everything the workflow needs is in place and reports every failu
 | ruleset-base | ✅ | main has pull_request, non_fast_forward and deletion |
 | ruleset-review | ✅ | main requires 1 approving review(s), code-owner review on |
 | ruleset-bypass | ✅ | no actor bypasses main always |
-| ruleset-branches | ✅ | feat/**, fix/**, docs/** and issue/** block deletion and force-push |
+| ruleset-branches | ✅ | chore/**, docs/**, feat/** and fix/** block deletion and force-push |
 | suites | ✅ | 0 suite(s), every build and test command resolves |
 | deps | ✅ | jq, git, bash 5.3.9(1)-release |
 | overlays | ✅ | none |
@@ -75,7 +75,7 @@ It checks that everything the workflow needs is in place and reports every failu
 
 `bash scripts/doctor.sh` prints the same checks as plain `ok` and `fail` lines, and `bash scripts/doctor.sh --markdown` prints the table above, which is what `/codeo:doctor` passes. Both forms exit 1 when any check failed and 0 when none did. Any other argument prints `usage: doctor.sh [--markdown]` on stderr and exits 2.
 
-That is what a project sees when its base branch has the rulesets. A new repository has none yet, so the `ruleset` row shows ❌ (`main does not require: tests qc-verdict`, or `could not read rules`) until the base branch requires the checks `tests` and `qc-verdict`, or you list your own under `ci.requiredChecks` (see [Configuration](configuration.md)), and the four rows after it, `ruleset-base`, `ruleset-review`, `ruleset-bypass` and `ruleset-branches`, show ❌ until the base branch requires a reviewed pull request, refuses force-push and deletion, has no `always` bypass, and the issue-branch prefixes are protected too. In this repository `bash tools/rulesets.sh apply` creates all of them; see **ruleset.** and the rows after it in [Checks from /codeo:doctor](troubleshooting.md#checks-from-codeodoctor). The `plugin-allow` row is ❌ in a project that pins the plugin until the default branch carries the config that does (`cannot read origin/main:.codeo/config.json`); it is ✅ `not pinned` otherwise.
+That is what a project sees when its base branch has the rulesets. A new repository has none yet, so the `ruleset` row shows ❌ (`main does not require: tests qc-verdict`, or `could not read rules`) until the base branch requires the checks `tests` and `qc-verdict`, or you list your own under `ci.requiredChecks` (see [Configuration](configuration.md)), and the four rows after it, `ruleset-base`, `ruleset-review`, `ruleset-bypass` and `ruleset-branches`, show ❌ until the base branch requires a reviewed pull request, refuses force-push and deletion, has no `always` bypass, and the branch prefixes codeo cuts are protected too. In this repository `bash tools/rulesets.sh apply` creates all of them; see **ruleset.** and the rows after it in [Checks from /codeo:doctor](troubleshooting.md#checks-from-codeodoctor). The `plugin-allow` row is ❌ in a project that pins the plugin until the default branch carries the config that does (`cannot read origin/main:.codeo/config.json`); it is ✅ `not pinned` otherwise.
 
 Two more checks print only in some projects: `priority-labels` when `issue.priority` is `true`, and `containers` when the project has container scripts (`.devcontainer/codeo-container.sh` or `.sbx/codeo-sandbox.sh`); see **priority-labels.** and **containers.** in [Checks from /codeo:doctor](troubleshooting.md#checks-from-codeodoctor).
 
@@ -141,7 +141,7 @@ fail ruleset: main does not require: tests qc-verdict
 fail ruleset-base: main lacks: pull_request, non_fast_forward, deletion
 fail ruleset-review: main requires 0 approving review(s), code-owner review off
 fail ruleset-bypass: no active ruleset targets main
-fail ruleset-branches: no active ruleset blocks deletion and force-push on: feat/** fix/** docs/** issue/**
+fail ruleset-branches: no active ruleset blocks deletion and force-push on: chore/** docs/** feat/** fix/**
 ok suites: 3 suite(s), every build and test command resolves
 ok deps: jq, git, bash 5.3.9(1)-release
 ok overlays: 11 section(s) in 8 file(s)

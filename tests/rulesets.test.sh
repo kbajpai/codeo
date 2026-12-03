@@ -149,6 +149,13 @@ rulesets_files_keep_main_checks_free_of_a_review_rule() {
     [[ $(jq -c '.bypass_actors' "$f") == '[]' ]] || fail "main-checks has bypass actors"
 }
 
+rulesets_issue_branches_file_covers_every_prefix_codeo_cuts() {
+    local f="$plugin_root/.github/rulesets/issue-branches.json" p
+    for p in feat fix docs chore issue; do
+        jq -e --arg p "refs/heads/$p/**" '.conditions.ref_name.include | index($p) != null' "$f" >/dev/null || fail "issue-branches.json does not include refs/heads/$p/**"
+    done
+}
+
 rulesets_files_are_valid_gh_bodies() {
     local f
     for f in "$plugin_root"/.github/rulesets/*.json; do
@@ -206,7 +213,7 @@ for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_
     rulesets_check_fails_when_codeowners_lacks_a_path \
     rulesets_apply_posts_a_missing_ruleset_and_puts_an_existing_one rulesets_apply_names_the_failing_ruleset \
     rulesets_usage_errors_exit_two rulesets_files_keep_main_checks_free_of_a_review_rule \
-    rulesets_files_are_valid_gh_bodies qc_workflow_triggers_on_pull_request_target \
+    rulesets_issue_branches_file_covers_every_prefix_codeo_cuts rulesets_files_are_valid_gh_bodies qc_workflow_triggers_on_pull_request_target \
     qc_workflow_never_checks_out_the_head qc_workflow_passes_untrusted_values_through_env \
     qc_workflow_job_is_named_qc_verdict qc_workflow_fetch_step_gets_its_token_through_env; do
     "$c"

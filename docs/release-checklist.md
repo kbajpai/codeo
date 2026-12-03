@@ -47,7 +47,7 @@ accidents, not the owner.
    - `main-checks` (`main-checks.json`): the default branch requires `tests` and `qc-verdict` from
      GitHub Actions, no force-push, no deletion; nobody bypasses it.
    - `issue branches: no force-push, no delete` (`issue-branches.json`): `feat/**`, `fix/**`,
-     `docs/**` and `issue/**`; the admin role bypasses it always.
+     `docs/**`, `chore/**` and `issue/**`; the admin role bypasses it always.
    - `release tags: owner only` (`release-tags.json`): step 5.
 
 5. The tag ruleset, so only an admin can create, move or delete `v*` tags, is applied by step 4

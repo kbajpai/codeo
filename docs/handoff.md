@@ -582,7 +582,7 @@ What is enforced is what the project's ruleset on the base branch requires — o
   and code-owner review; `.github/CODEOWNERS` names the owner for the paths that decide what ships
   (`ruleset-review`). The owner's own merge of such a path is a recorded bypass.
 - **No force-push, no deletion** of the base branch (`ruleset-base`), and none of an issue branch
-  (`feat/**`, `fix/**`, `docs/**`, `issue/**`) for anyone but an admin (`ruleset-branches`), so
+  (`chore/**` and one per `labelTypes` value: `feat/**`, `fix/**` and `docs/**` by default) for anyone but an admin (`ruleset-branches`), so
   `/codeo:close` treats a refusal of its branch deletion as expected and names the admin's command.
 - **`qc-verdict` from the base branch.** The `qc-verdict` workflow runs on `pull_request_target`
   and executes the base branch's script, so a pull request cannot change what that workflow runs. The older

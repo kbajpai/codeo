@@ -2,7 +2,7 @@
   "name": "issue branches: no force-push, no delete",
   "target": "branch",
   "enforcement": "active",
-  "conditions": {"ref_name": {"include": ["refs/heads/feat/**", "refs/heads/fix/**", "refs/heads/docs/**", "refs/heads/issue/**"], "exclude": []}},
+  "conditions": {"ref_name": {"include": ["refs/heads/feat/**", "refs/heads/fix/**", "refs/heads/docs/**", "refs/heads/chore/**", "refs/heads/issue/**"], "exclude": []}},
   "rules": [{"type": "deletion"}, {"type": "non_fast_forward"}],
   "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
 }
