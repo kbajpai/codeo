@@ -38,12 +38,13 @@ ic_setup() {
     [[ $content == - ]] || printf '%s\n' "$content" >"$ic_dir/.devcontainer/Dockerfile"
 }
 
-# ic_run [VAR=value ...]: runs the script on the clone with only the given variables set.
+# ic_run [VAR=value ...]: runs the script on the clone with only the given variables set. The sandbox
+# marker defaults to a path that does not exist, so the real $HOME/.codeo-sandbox never leaks in.
 # Sets ic_rc and ic_out.
 ic_run() {
     ic_rc=0
-    ic_out=$(env -u CODEO_CMD_MODE -u CODEO_IMAGE_DOCKERFILE_SHA256 -u CODEO_IMAGE_REF -u CODEO_SANDBOX_MARK \
-        "$@" bash "$script" "$ic_dir" 2>&1) || ic_rc=$?
+    ic_out=$(env -u CODEO_CMD_MODE -u CODEO_IMAGE_DOCKERFILE_SHA256 -u CODEO_IMAGE_REF \
+        CODEO_SANDBOX_MARK="$root/no-such-mark" "$@" bash "$script" "$ic_dir" 2>&1) || ic_rc=$?
 }
 
 # one_line <state>: exit 0, one line, starting "<state>: ".
