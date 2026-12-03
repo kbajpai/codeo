@@ -90,7 +90,7 @@ The table runs in five groups, in this order: required keys, project and suites,
 |---|---|---|---|
 | `models.subagent` | no | `sonnet` | The model every subagent of a workflow runs on; a hook refuses any other while a workflow is active. |
 | `models.reviewer` | no | `opus` | The model of the `/codeo:qc` code reviewer, the one subagent allowed to differ. |
-| `ci.requiredChecks` | no | `tests` and `qc-verdict` | The status checks the base branch's ruleset must require; `/codeo:doctor` checks them, and also that the base branch requires a pull request with an approving review and code-owner review, refuses force-push and deletion, and has no admin bypass `always`, and that the issue-branch prefixes refuse force-push and deletion. |
+| `ci.requiredChecks` | no | `tests` and `qc-verdict` | The status checks the base branch's ruleset must require; `/codeo:doctor` checks them, and also that the base branch requires a pull request with an approving review and code-owner review, refuses force-push and deletion, and has no admin bypass `always`, and that the issue-branch prefixes refuse force-push and deletion. With a single collaborator the owner cannot approve their own pull request, so give the repository admin role a `pull_request`-mode bypass on the pull-request rule, as `.github/rulesets/default-branch.json` does, or the owner is locked out. |
 
 </details>
 
