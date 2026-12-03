@@ -277,8 +277,9 @@ it.
   `/codeo:close` once `close` has archived the dossier and
   the archive is not on the base branch yet, until `done/<N>/close.md` holds a `— pull request opened` round with its `#<number> <url>`
   line, and `review — dossier archived` after it (the line is read from the pushed branch, with no
-  GitHub lookup: in the window between `close`'s archive push and `pr create` the workflow waits for
-  `/codeo:close` to open the pull request, not for review), then the step the workflow
+  GitHub lookup: from `close`'s archive push until `close` writes the pull request record, after
+  `pr create`, the workflow waits for `/codeo:close`, not for review; a close interrupted between
+  `pr create` and the record shows `/codeo:close` with the pull request already open), then the step the workflow
   owes next, read from the rounds' send-back markers, qc's verdict and the last finished step
   and stepping past any `close` outcome no earlier rule took, and `nothing known` when none applies. The `touched:`,
   `waits:` and `verdict:` lines are read from the
