@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored `cmd_update` in `.devcontainer/codeo` as it is now and as it was before the man page shipped (the parent of 1f6053d, #233), its tests, `install.sh`, and the docs. Nothing is drafted. The first acceptance criterion cannot be met as literally written (Q1 says why), so Q1 decides what gets built; Q2 and Q3 follow from it.
+Q1-Q3 answered (A, only when missing, proceed and coordinate). The plan is drafted at `.codeo/264/plan-draft.md` and waits for the engineer's approval; nothing is open. After approval: write `docs/plans/2026-12-03-man-page-bootstrap-264.md`, commit the footprint, check overlaps, write the outcome.
 
 ## Questions
 
@@ -25,6 +25,7 @@ Explored `cmd_update` in `.devcontainer/codeo` as it is now and as it was before
 Under A or B the first criterion would be tested as: run the update of a pre-#233 `codeo` once, then run one `codeo` command, and the page is there. Say so if that reading is not acceptable.
 
 **Answer:**
+A. The new `codeo` carries the man page and writes it when it is missing. Chosen by the engineer: "Go with your recommendations" (2026-12-03).
 
 ### Q2 — Under Q1 A or B: write the page only when it is missing, or whenever it differs from this `codeo`'s copy?
 
@@ -33,6 +34,7 @@ Under A or B the first criterion would be tested as: run the update of a pre-#23
 **Options:** only when missing (my recommendation) · whenever it differs · no preference, you pick.
 
 **Answer:**
+Only when missing. Chosen by the engineer: "Go with your recommendations".
 
 ### Q3 — #262 will change the same function. Proceed alongside it, or sequence?
 
@@ -41,6 +43,7 @@ Under A or B the first criterion would be tested as: run the update of a pre-#23
 **Options:** proceed and coordinate (my recommendation: this is the smaller change and can merge first) · sequence after #262 · re-scope.
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer: "Go with your recommendations".
 
 ## Notes
 
@@ -48,6 +51,7 @@ Under A or B the first criterion would be tested as: run the update of a pre-#23
 - 2026-12-03 — `.devcontainer/codeo` has a template copy and a checksum in `templates/containers.manifest` (#259); a change to it moves both.
 - 2026-12-03 — #257 and #263 are at `init` with no footprint and no changed files. #263 (completions) may touch `install.sh` and `cmd_update`; nothing to compare yet.
 - 2026-12-03 — `superpowers:brainstorming` ran before these questions; its questions are asked here, not in the conversation.
+- 2026-12-03 — the draft adds three calls of mine for the engineer to check: the embedded page omits the stamp line; the end-to-end test uses a frozen v1.0.12 `codeo` fixture; `update` skips the bootstrap. Also new in the plan: `tools/man-embed.sh` and a `release.sh prepare` step, so the embedded copy cannot drift.
 
 ## Outcome
 
@@ -56,3 +60,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-03 — Q1-Q3 raised · cost: codeo 1.0.14 · 2m · fable-5-2 65k in + 446k cached / 6k out
+- 2026-12-03 — Q1-Q3 answered; plan drafted to .codeo/264/plan-draft.md, awaiting review · cost: codeo 1.0.14 · 8m · fable-5-2 83k in + 637k cached / 10k out · sonnet-5-5 126k in + 1.1M cached / 25k out
