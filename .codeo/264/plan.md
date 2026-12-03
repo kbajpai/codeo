@@ -52,6 +52,7 @@ Proceed and coordinate. Chosen by the engineer: "Go with your recommendations".
 **Options:** *proceed and coordinate* (my recommendation: whoever merges second rebases; no code is shared) · *sequence after #257* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer: "Proceed & Coordinate" (2026-12-03).
 
 ### Q5 — #262 (`feat/262-add-codeo-update-dry-run`, kbajpai, step init, waiting on its own Q5-Q6) shares eight paths. How do we proceed?
 
@@ -60,6 +61,7 @@ Proceed and coordinate. Chosen by the engineer: "Go with your recommendations".
 **Options:** *proceed and coordinate* (my recommendation: this is the smaller change and can merge first; #262 then rebases, runs `bash tools/man-embed.sh`, `--stamp` and `--force`) · *sequence after #262* (then this plan is redone against its `codeo.1`) · *re-scope*.
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer: "Proceed & Coordinate" (2026-12-03).
 
 ### Q6 — #263 (`feat/263-ship-bash-zsh-completions-codeo`, kbajpai, step init, waiting on `/codeo:plan`) shares ten paths. How do we proceed?
 
@@ -68,12 +70,13 @@ Proceed and coordinate. Chosen by the engineer: "Go with your recommendations".
 **Options:** *proceed and coordinate* (my recommendation, as Q5) · *sequence after #263* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer: "Proceed & Coordinate" (2026-12-03).
 
 ## Notes
 
 - 2026-12-03 — the "run it a second time" sentence is no longer in `README.md` (#261 moved it). It is in `docs/updating.md`, `docs/quickstart.md` and `.devcontainer/README.md`; the plan removes it from all three. The CHANGELOG entry for #233 that mentions running update twice is history and stays.
 - 2026-12-03 — `.devcontainer/codeo` has a template copy and a checksum in `templates/containers.manifest` (#259); a change to it moves both.
-- 2026-12-03 — #257 and #263 are at `init` with no footprint and no changed files. #263 (completions) may touch `install.sh` and `cmd_update`; nothing to compare yet.
+- 2026-12-03 — at the first pass #257 and #263 had no footprint; by the footprint check all three (#257, #262, #263) had one, and the overlaps became Q4-Q6.
 - 2026-12-03 — `superpowers:brainstorming` ran before these questions; its questions are asked here, not in the conversation.
 - 2026-12-03 — the draft adds three calls of mine for the engineer to check: the embedded page omits the stamp line; the end-to-end test uses a frozen v1.0.12 `codeo` fixture; `update` skips the bootstrap. Also new in the plan: `tools/man-embed.sh` and a `release.sh prepare` step, so the embedded copy cannot drift.
 
