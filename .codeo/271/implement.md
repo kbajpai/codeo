@@ -41,6 +41,28 @@ None.
 
 **Plan gap for /codeo:qc:** the footprint in `plan.md` lacks `tests/containers.test.sh` and `tests/readme.test.sh`.
 
-## Log
+### Round 2
+
+2026-12-03
+(after plan.md round 2, the answer to qc.md round 1)
+
+**Start of round:** `sync-main.sh` merged `origin/main`, which now holds #262. The one conflict was `templates/containers.manifest`; it was resolved by taking main's file and re-running `containers.sh --stamp`, and the merge is `db2ebcb`. Rechecked against #262's work: `containers.sh --check`, the cmd-mode, containers and readme suites all pass on the merged tree. `overlap.sh` printed nothing.
+
+**Built** (plan `docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md`, Tasks 1-4):
+1. `remote_ref` in both launcher copies runs `git ls-remote` with `GIT_TERMINAL_PROMPT=0` and `-oBatchMode=yes` appended to any `GIT_SSH_COMMAND` (F4); stamp 4 to 5; two cases in `tests/cmd-mode.test.sh` (`1292395`).
+2. `templates/containers.manifest` restamped, 15 files (`7467d6b`).
+3. Pages (`d2ccff5`): `.devcontainer/README.md` and `docs/troubleshooting.md` say a rebuild builds from the host's source, never the container's clone, and the README names the two cases it does not clear (F1); the README states the `codeo.ref` read-then-fetch limit (F5); `docs/skills.md` lists doctor's `image` check (F2); `changelog.d/271.md` has the bullet for the prompt guard.
+4. Whole suite: `bash tests/run.sh` exits 0, no `FAIL` line.
+
+**Build result:** the shell suite's `build` command is `true`; it exits 0. No deployment: no shared environment is configured.
+
+**Reviews:** Tasks 1-2 were reviewed by a sonnet reviewer: approved, no Critical or Important findings. Task 3 was checked by the controller against `choose_context`, `image-check.sh` and the `image` block of `doctor.sh`.
+
+**Deferred minor:** an engineer who sets `core.sshCommand` in git config and no `GIT_SSH_COMMAND` loses it for `remote_ref`'s one call, because the environment variable takes precedence; the call then gives `unknown` and the build goes on. Left for `/codeo:triage`.
+
+**Deviations from the plan:** none. Task 2 was run by the controller, as one stamping command.
+
+**Not run here:** the first round's Task 8 (`Runs on: the engineer's host`) is still owed, unchanged.## Log
 
 - 2026-12-03 — built Tasks 1-7 of docs/plans/2026-12-03-image-dockerfile-drift-271.md (one fix round each on Tasks 1 and 6); final whole-branch review: ready to merge · cost: codeo 1.0.14 · 35m · sonnet-5-5 730k in + 18.9M cached / 132k out
+- 2026-12-03 — round 2: merged origin/main (#262), built Tasks 1-4 of docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md; whole suite passes · cost: codeo 1.0.14 · 11m · sonnet-5-5 159k in + 3.7M cached / 23k out
