@@ -19,6 +19,7 @@ Round 1 stopped at step 2 (scope). The branch already contains `origin/main`. `o
 **Options:** proceed and coordinate (recommended: the second to merge combines both check lists and recounts, as for the other three conflicting files) · sequence after #201 (rebase onto #201 once it merges, then raise the count) · re-scope (drop the troubleshooting `image` entry, which leaves the doctor check undocumented there).
 
 **Answer:**
+Proceed and coordinate (engineer, in conversation: "Proceed & Coordinate").
 
 ### Q2 — #201 also changes `tests/containers.test.sh`: proceed, sequence or re-scope?
 
@@ -27,6 +28,7 @@ Round 1 stopped at step 2 (scope). The branch already contains `origin/main`. `o
 **Options:** proceed and coordinate (recommended: the second to merge re-runs `containers.sh --stamp` and sets the count to the manifest's lines) · sequence after #201 · re-scope.
 
 **Answer:**
+Proceed and coordinate (engineer, in conversation: "Proceed & Coordinate").
 
 ## Notes
 
