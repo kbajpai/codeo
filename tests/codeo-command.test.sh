@@ -1639,6 +1639,12 @@ t_update_already_newest() {
     ! grep -q '^mv ' "$cm_dir/calls" || fail "mv ran"
 }
 
+# expect_no_temp_copy: the install directory holds only codeo and nothing hidden is left in the home directory.
+expect_no_temp_copy() {
+    [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo: $(ls -A "$cm_dir/inst")"
+    [[ -z "$(find "$cm_home" -mindepth 1 \( -name '.codeo.*' -o -name '.update.*' \))" ]] || fail "temp file left in home"
+}
+
 t_update_same_version_files_differ() {
     update_same_everything
     local old
@@ -1650,6 +1656,12 @@ t_update_same_version_files_differ() {
     grep -qE '^Fetched 1 files \(' <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q '^Hit:2 codeo-sandbox.sh$' <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q 'changed container' "$cm_home/codeo-container.sh" || fail "container not replaced"
+    expect_no_temp_copy
+    update_same_everything
+    printf '.TH CODEO 1\n.SH NAME\nchanged\n' >"$cm_dir/body_codeo.1"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "man only: exit $cm_status: $cm_err"
+    expect_no_temp_copy
 }
 
 t_update_without_cmp_refused() {

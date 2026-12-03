@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 7
+# codeo-template: 8
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1609,9 +1609,12 @@ cmd_update() {
         upd_plugin_line "$new_ver"
         return 0
     fi
-    upd_new=$(mktemp "$self_dir/.codeo.XXXXXX") || die "could not write beside $self; nothing changed"
-    cp "$upd_tmp/codeo" "$upd_new" || die "could not write beside $self; nothing changed"
-    chmod 755 "$upd_tmp/codeo-container.sh" "$upd_tmp/codeo-sandbox.sh" "$upd_tmp/codeo-host.sh" "$upd_tmp/codeo-track.sh" "$upd_new"
+    if [[ -z "${upd_hit[codeo]-}" ]]; then
+        upd_new=$(mktemp "$self_dir/.codeo.XXXXXX") || die "could not write beside $self; nothing changed"
+        cp "$upd_tmp/codeo" "$upd_new" || die "could not write beside $self; nothing changed"
+        chmod 755 "$upd_new"
+    fi
+    chmod 755 "$upd_tmp/codeo-container.sh" "$upd_tmp/codeo-sandbox.sh" "$upd_tmp/codeo-host.sh" "$upd_tmp/codeo-track.sh"
     upd_swap "$dir" "$self"
     upd_new=""
     if [[ -n "$man_size" && -z "$upd_man_ok" ]]; then
