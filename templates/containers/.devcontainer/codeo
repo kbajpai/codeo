@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 9
+# codeo-template: 10
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -538,8 +538,8 @@ DESCRIPTION
   download from that tag, never from main. Download codeo and its four scripts, check each is a non-empty script, and only then move them
   into place, codeo last. It also downloads the man page and installs it as
   $HOME/.local/share/man/man1/codeo.1; a problem with the page is one note on stderr and the update
-  continues. A failed download or check changes nothing installed; a failed install names which
-  files are new and which are still old.
+  continues; a man page whose checksum does not match is refused. A failed download, check or
+  install changes nothing installed: a move that fails puts the files already moved back.
 
 OPTIONS
   --version <tag>     update to this release (v1.0.13 or 1.0.13) instead of the highest one;
@@ -555,7 +555,8 @@ OPTIONS
 EXIT STATUS
   0    success
   1    a failed download or check (nothing changed), an unknown release or releases that cannot be
-       read, or a failed install, which names the files that are new and those still old
+       read, or a failed install (the files already moved are put back; if one cannot be, the
+       message names the files that are new and those still old)
   2    usage error
   100  --check found an update available: a newer version, or the same version with a differing
        file (nothing is installed); 0 with --check means nothing differs
