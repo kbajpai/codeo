@@ -305,7 +305,7 @@ Everything above names codeo's own containers (`codeo-home`, `codeo-<N>`, `kbajp
 
 Each file gets one line, `containers: wrote <path>`, `containers: skip <path>` or `containers: <class> <path>` (with `--check`, the class is `ok`, `older`, `newer`, `edited` or `missing`). The status is 0 on success, 1 when `--check` finds a file that is older, edited or missing, when `--force` refuses over a newer file, or when the config is unusable, and 2 on a usage error.
 
-**Your toolchain.** The Dockerfile has no language runtime. Add your compilers and SDKs only between its two toolchain marker comments, so a later comparison with a newer template stays a small diff.
+**Your toolchain.** The shipped template's Dockerfile has no language runtime. Add your compilers and SDKs only between its two toolchain marker comments, so a later comparison with a newer template stays a small diff. This repository's own image adds `python3` there, as a tool for a session; no committed file requires it.
 
 **Names.** With the config's `codename`, the project's containers are named:
 
