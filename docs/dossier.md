@@ -140,9 +140,11 @@ preflight.
   present, because a present file may hold answers that have not been committed yet.
 - **Several engineers push here at once.** A push that loses the race is rebuilt on origin's new
   tip and retried, which is safe because `commit` only adds and updates files and deletes only what
-  `--drop` names, so a retry cannot delete a file another writer added. Like any commit it puts this
-  clone's copy of every file in the directory on the branch, so a clone holding an older copy of a file
-  that another clone has since changed puts the older copy back.
+  `--drop` names, so a retry cannot delete a file another writer added. A commit of an issue's or a
+  draft's directory (`commit <N>`, `commit new-<slug>.<login>`) puts this clone's copy of every file in
+  the directory on the branch, so a clone holding an older copy of a file that another clone has since
+  changed puts the older copy back. `commit triage` and `commit cleanup` add only the caller's own run
+  files and the shared records, so they never put back another engineer's run file.
   The one shared file, `triage/ledger.md`, is merged rather than overwritten: rows are unioned by
   fingerprint; a decision starting `deferred` or `fix named` is weak and never replaces any other
   decision, a firm row replaces a weak one, and within a tier the later date wins and a tie keeps
