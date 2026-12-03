@@ -30,6 +30,7 @@ Round 3, stopped at step 2: Q1 is open (a new footprint overlap with #201). The 
 **Options:** *proceed and coordinate* (my recommendation: as with #257, #262 and #264 before it; this branch is graded and close to a pull request, #201 has not begun its code; whichever merges second re-stamps the manifest and resolves the two pages) · *sequence after #201* (this branch waits until #201 merges, then re-syncs and is graded again) · *re-scope* (drop this branch's edits to the two pages; the install line there would then omit the completions).
 
 **Answer:**
+Proceed and coordinate, as recommended. You said: "Go with your picks".
 
 ## Notes
 
