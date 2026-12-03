@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q10 answered (the overlap questions Q9-Q10 with #262 and #263 included). The plan is drafted at `.codeo/201/plan-draft.md` and waits for the engineer's approval.
+Round 1, done. The plan is written (docs/plans/2026-12-03-server-side-backstop-201.md, unstaged) and the skill:close lease is held. Next is /codeo:implement.
 
 ## Questions
 
@@ -215,6 +215,27 @@ Calls I have made and will write into the plan unless an answer above changes th
 - 2026-12-03 — later work, not in this plan and not yet an issue: remove the head-run `qc-verdict` job from `ci.yml` once the base-run workflow is on `main` (the new workflow cannot report on the pull request that adds it, so both run until then; see Q3).
 - 2026-12-03 — my calls on top of Q2 and Q4: `/codeo:cleanup` does not print issue-branch deletions, so only `/codeo:close` changes; with no `plugin.allow` on the base branch the allow-list is the base config's own `plugin.repo`, which keeps forks working and still refuses a branch that changes the repository.
 
+
+## Outcome
+
+**Plan:** `docs/plans/2026-12-03-server-side-backstop-201.md` (unstaged, awaiting the engineer's review). Shape: a plan under `docs/plans/` only; no reference doc, the rules are documented in the release checklist, `docs/handoff.md` and `docs/troubleshooting.md`. Nine tasks in one pull request; the last (applying the rulesets) is the engineer's own, after the merge.
+
+**Decisions** (Q1-Q10, all answered "go with your picks"):
+- Review is enforced now: default-branch ruleset requires one approving review and code-owner review, admin bypass changes from `always` to `pull_request`; `main-checks` never carries a review rule (it has no bypass).
+- Issue branches (`feat/`, `fix/`, `docs/`, `issue/`) get a ruleset blocking deletion and force-push for all but admins; `/codeo:close` expects the refusal and prints the admin's delete command. `/codeo:cleanup` is unchanged.
+- `qc-verdict` runs the base branch's script from a `pull_request_target` workflow; `tests` stays on the head behind CODEOWNERS.
+- `plugins.sh` reads `plugin.allow` from origin's default branch (default: the base config's own `plugin.repo`), accepts only `vX.Y.Z` or a 40-hex ref, and verifies an optional `plugin.sha`.
+- `doctor` asserts the full set in every project, as `ruleset-base`, `ruleset-review`, `ruleset-bypass`, `ruleset-branches` and `plugin-allow` rows, plus the integration id inside `ruleset`.
+- Rulesets are JSON files applied by `tools/rulesets.sh`; acceptance criterion 1 is graded on configuration evidence.
+- Overlaps with #262 and #263 on the manifest and two docs pages: proceed and coordinate.
+
+**Rejected:** waiting for a second collaborator; deletion left open; `tests` from the base via `pull_request_target`; an allow-list in the checkout or hard-coded; a required `plugin.sha`; an opt-in `doctor` ruleset check.
+
+**Documentation moved:** `docs/configuration.md`, `docs/release-checklist.md`, `docs/handoff.md`, `docs/troubleshooting.md`, `docs/setting-up.md`, `docs/container-templates.md`, `docs/skills.md`, `docs/skills-inventory.md`. No wiki.
+
+**Intake question resolved:** the single-owner review rule (Q1). D12 stays open and is not in this plan (Notes).
+
+
 ### Footprint
 
 ```
@@ -224,10 +245,7 @@ exclusive:  skill:close
 sequenced:  beside #262 — templates/containers.manifest, docs/setting-up.md and docs/container-templates.md, different lines (Q9); beside #263 — the same three paths (Q10)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-03 — Q1-Q8 raised · cost: codeo 1.0.14 · 2m · fable-5-2 108k in + 668k cached / 11k out
+- 2026-12-03 — planned: docs/plans/2026-12-03-server-side-backstop-201.md · cost: codeo 1.0.14 · 13m · fable-5-2 119k in + 937k cached / 17k out · sonnet-5-5 163k in + 2.1M cached / 35k out · skill:close lease taken; engineering skills not needed
