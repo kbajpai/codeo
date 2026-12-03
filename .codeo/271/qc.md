@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written and goes back to `/codeo:plan`. The build and the whole suite pass and all seven acceptance criteria are met by the code. Two pages the change makes untrue are blocking: one is the plan's (`docs/skills.md` describes doctor's checks and is in neither the plan's tasks nor its footprint), one is implement's (the README and troubleshooting pages say a rebuild builds from the container clone's Dockerfile). Q1 and Q2 are answered.
+Round 2 is written and goes back to `/codeo:plan`. Build and suite pass and all seven criteria are met. Two pages are untrue and both are the plan's: the README's advice for a mismatch that survives a rebuild (`.devcontainer/README.md:170`), and `docs/setting-up.md:75`, which counts two conditional doctor checks. Round 1's findings are cleared. No question is open.
 
 ## Questions
 
@@ -84,7 +84,60 @@ Routing: the plan owes `docs/skills.md` a documentation task (F2) and a footprin
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-03
+
+Graded base: 0d9a668f919dd079c7f3620aada28e933012029a
+
+`sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main`, so no `Behind:` line and no `also changed on origin/main:` lines (the merge of #262 was made by `/codeo:implement` round 2, commit `db2ebcb`, and is part of the graded tree). `overlap.sh 271` printed nothing; Q1 and Q2 stand answered.
+
+#### Commands and output
+
+- `scope.sh origin/main HEAD`: `suite.shell=true` (paths needing the suite: `.codeo/271/*.md`, `changelog.d/271.md`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo-container.sh`).
+- Build: the `shell` suite's `build` is `true`; it exits 0.
+- Suite `shell`: `bash tests/run.sh` printed `all cases passed`, exit 0, no `FAIL` line (the whole suite, in the background, at head `7b1fccb`).
+- `overlap.sh --outside 271`: nothing printed, exit 0. The footprint now covers every changed path.
+- Overlays: `invariants-extra` and `wiki-rules` exit 3, so there are no further rules; no invariants file is configured.
+- Independent review (opus, handed the acceptance criteria and the diff only): ready to merge with fixes; its findings are F1-F8 below, each checked against the code by this pass.
+
+#### Acceptance criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| An image built by `codeo-container.sh` carries labels `codeo.dockerfile.sha256` and `codeo.ref` | met | `docker build … --label` in `ensure_container`; `build_labels_the_image_with_the_dockerfile_hash_and_ref`, and `remote_ref_runs_git_with_prompts_off` (the ref label from the remote) in `tests/cmd-mode.test.sh` |
+| The build prints a line `built from <commit>, Dockerfile <hash>` | met | `short_record` and the `codeo-container: built from …` line; `build_prints_built_from_commit_and_hash` |
+| `devcontainer-start.sh` prints a TODO line when the image's Dockerfile hash differs from the checkout's, naming `codeo home --rebuild` (or the issue form) | met | `devcontainer-start.sh` step 3a'' and `image-check.sh`; `start_reports_a_dockerfile_mismatch_as_a_todo_with_the_fix`, `mismatch_names_both_hashes_and_the_home_fix`, `mismatch_in_an_issue_folder_names_the_issue_form` |
+| `/codeo:doctor` reports the same mismatch as a failure with the same fix | met | the `image` block in `scripts/doctor.sh` (`fail image` with the script's own text); `doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix` |
+| With matching hashes, neither reports anything | met | `start_says_nothing_when_the_hashes_match`; doctor prints its usual `ok image:` row, read as no problem (`doctor_image_is_ok_when_the_hashes_match`) |
+| An image with no labels is reported as unverifiable, and the report says a rebuild adds them | met | `image-check.sh` `unverifiable` text; `start_reports_an_unrecorded_image_in_cmd_mode`, `doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it` |
+| A Dockerfile edited after the image was built is reported as a mismatch, whatever the build source was | met | the check hashes the clone's Dockerfile on every run against the recorded hash of what was built (local, `CODEO_CONTEXT`, and a remote exported and built from the copy); `match_ignores_line_endings`, `mismatch_names_both_hashes_and_the_home_fix`. Limited where Docker cannot export a remote (F5) |
+
+#### Documentation check
+
+- `docs/skills.md` now lists the `image` check ("plus three"), in the list and in *Reads*; the opening sentence names it. Round 1's F2 is cleared.
+- `.devcontainer/README.md`, `docs/troubleshooting.md` and `changelog.d/271.md` match the code's texts, state names and variables, except the two defects below (F1, F2).
+- No page talks about the issue ("now", "no longer", an issue number) outside the changelog bullet.
+
+#### Findings
+
+Round 1, recapped: F1 (blocking in round 1) — the "builds from the clone" wording is replaced on both pages, but the replacement README advice is wrong in two places (new F1 below); F2 (blocking in round 1) — fixed by `d2ccff5`; F3 — fixed, the footprint now names `docs/skills.md` and both test files; F4 — fixed by `1292395`; F5-F8 stay recorded and unchanged (F6, the export-directory trap, recurs as F3 below).
+
+- **F1 — blocking, `/codeo:plan`'s.** `.devcontainer/README.md:170` ends: "When the host checkout is on another branch than the container's clone, or has uncommitted Dockerfile edits, the build source differs from the clone: put the host checkout on the branch the clone is on, or commit the edits there, then rebuild." Two parts are untrue. (a) "Commit the edits there" clears nothing: `record_of` hashes `$build_context/Dockerfile`, the working-tree file (`.devcontainer/codeo-container.sh:276`), so committing changes only `codeo.ref` (the `-dirty` suffix goes) and the hash still differs from the clone's; discarding the edits, or pushing them and pulling them into the container's clone, clears it. (b) "Another branch" matters only for `home`: for `issue` (`fresh_only` 1, `choose_context` lines 192-205) a host checkout on another branch is not used and the image is built from the remote branch. A reader who follows the advice rebuilds and sees the same `fail image`. The code does what the plan's Task 3 text says; the plan's text was wrong, so the fix is a plan round.
+- **F2 — blocking, `/codeo:plan`'s.** `docs/setting-up.md:75` says "Two more checks print only in some projects: `priority-labels` … and `containers` …". `image` is a third conditional check, so the page is untrue (and `docs/skills.md:320` now says three). The plan's Global Constraints said `docs/setting-up.md` moves nothing; the claim was wrong, and the page is in no task and not in the footprint. The same page's list of checks that do not read the config (line 11) and the matching `config` entry in `docs/troubleshooting.md` do not mention `image`; that is incomplete rather than untrue, and goes with the fix.
+- **F3 — non-blocking.** No `trap` removes the export directory between `mktemp -d` (`codeo-container.sh:259`) and the `rm -rf` after the build (`:338`); Ctrl-C leaves a copy of `.devcontainer` in `$TMPDIR`. Recurs from round 1's F6.
+- **F4 — non-blocking.** `GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -oBatchMode=yes"` (`:245`) takes precedence over `core.sshCommand` and `GIT_SSH`, so a remote that needs either gives `codeo.ref=unknown`. Only the commit label is affected. Already recorded as a deferred minor in `implement.md` round 2.
+- **F5 — non-blocking.** Where Docker cannot export a remote context (the legacy builder, an engine without `-o type=local`), the build goes on from the remote with no hash, so a later Dockerfile edit reads `unverifiable`, not `mismatch`. The README documents the fetch failure; it is the stated trade-off of the plan's Q-decisions.
+- **F6 — non-blocking.** A `.dockerignore` that excludes `Dockerfile` makes `COPY . /` leave it out of the export, and the build from the exported directory fails where the build from the remote worked (`:261-266`). Unlikely; a fallback to the remote when `$export_dir/Dockerfile` is missing would close it.
+- **F7 — non-blocking.** Run from a git worktree inside the container, `image-check.sh` takes the worktree's folder name, which ends in neither `-home` nor `-<N>`, and names both rebuild commands. A less specific message, not a wrong one.
+- **F8 — non-blocking.** The first round's deferred minors (`implement.md`) and its Task 8 stand: the real BuildKit export is proven only on the engineer's host.
+
+`/codeo:doctor` in this container still reports `fail containers: differ from the templates`, because the installed plugin (1.0.14) predates this branch's templates; not a finding on this diff.
+
+Routing: both blocking findings are the plan's. A plan round 3 corrects the README sentence's advice and adds a task for `docs/setting-up.md` (and the config-list line there and in the troubleshooting page), with `docs/setting-up.md` added to the footprint; `/codeo:implement` then makes the two page edits. F3 and F6 may ride along in that implement round if the engineer wants them; neither blocks.
+
+**Verdict: back to `/codeo:plan`.**
+
 ## Log
 
 - 2026-12-03 — round 1 stopped at step 2: Q1-Q2 raised (overlaps with #201 on tests/readme.test.sh and tests/containers.test.sh) · cost: codeo 1.0.14 · 1m · opus-5-5 272k in + 610k cached / 3k out
 - 2026-12-03 — round 1: Q1-Q2 answered; build and suite pass, 7/7 criteria met, independent review ready-with-fixes; verdict back to /codeo:plan (F2 docs/skills.md, F3 footprint) · cost: codeo 1.0.14 · 9m · opus-5-5 359k in + 2M cached / 21k out · sonnet-5-5 40k in + 4M cached / 10k out
+- 2026-12-03 — qc round 2: build and suite pass, 7 of 7 criteria met, two blocking findings (README advice, setting-up.md); back to /codeo:plan · cost: codeo 1.0.14 · 7m · opus-5-5 266k in + 2.2M cached / 20k out · sonnet-5-5 179k in + 1.2M cached / 6k out
