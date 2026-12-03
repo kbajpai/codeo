@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
 # (the GitHub and Claude logins, a git identity (filled from the host ~/.gitconfig or GIT_AUTHOR_* when the volume lacks it), credentials that block Remote Control). Safe to re-run: each step checks before it acts.
+# It also runs image-check.sh and lists a TODO when the image was built from a Dockerfile other than the clone's, or records none to check (a rebuild fixes both).
 # With CODEO_CMD_MODE set (a container started from a host command line, no VS Code) it skips the window title and the wait for the host ~/.gitconfig.
 # It always exits 0, so it never fails the container's creation; what is undone is reported instead.
 # The home container (on the base branch) takes no workflow lock; an issue container takes it with codeo's lock.sh from the init.md
@@ -273,6 +274,20 @@ elif folder_out=$(bash .devcontainer/scripts/folder-check.sh "$(basename "$clone
     done <<<"$folder_out"
 else
     add_todo "the folder check failed: ${folder_out//$'\n'/ / } — fix it and re-run this script"
+fi
+
+# 3a''. Whether the image was built from this clone's Dockerfile: image-check.sh prints one "<state>: <text>" line. Captured like the folder check, so a check that
+# fails (or is missing, or prints something unknown) is one TODO and never a stray error. mismatch and unverifiable become TODOs; the other states say nothing.
+if [[ ! -f .devcontainer/scripts/image-check.sh ]]; then
+    add_todo "the image check could not run: .devcontainer/scripts/image-check.sh is missing — run containers.sh --force from the codeo plugin"
+elif image_out=$(bash .devcontainer/scripts/image-check.sh 2>&1); then
+    case $image_out in
+        mismatch:\ *|unverifiable:\ *) add_todo "${image_out#*: }" ;;
+        match:*|other-route:*|no-dockerfile:*) ;;
+        *) add_todo "the image check failed: ${image_out//$'\n'/ / } — fix it and re-run this script" ;;
+    esac
+else
+    add_todo "the image check failed: ${image_out//$'\n'/ / } — fix it and re-run this script"
 fi
 
 # 3b. Window title: write this clone's title into .vscode/settings.json. Cmd mode (CODEO_CMD_MODE set) skips it: there is no VS Code to name.

@@ -453,6 +453,8 @@ ds_setup() {
     echo '{"codename":"codeo","baseBranch":"main"}' > "$ds_dir/codeo-home/.codeo/config.json"
     cp "$repo/.devcontainer/scripts/folder-check.sh" "$ds_dir/codeo-home/.devcontainer/scripts/folder-check.sh" \
         || { fail 'folder-check.sh is missing'; return 1; }
+    cp "$repo/.devcontainer/scripts/image-check.sh" "$ds_dir/codeo-home/.devcontainer/scripts/image-check.sh" \
+        || { fail 'image-check.sh is missing'; return 1; }
     cp "$repo/.devcontainer/scripts/codeo-root.sh" "$ds_dir/codeo-home/.devcontainer/scripts/codeo-root.sh" \
         || { fail 'codeo-root.sh is missing'; return 1; }
     cat > "$ds_dir/codeo-home/.devcontainer/scripts/plugins.sh" <<'STUB'
@@ -510,9 +512,10 @@ ds_identity() { git config --file "$ds_dir/gitconfig" user.name Dev && git confi
 # ds_run: run the scratch start script (through $DS_REPO when set, else the repo itself); sets ds_rc, ds_out and ds_err.
 ds_run() {
     ds_rc=0
-    env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u CODEO_ROOT -u CODEO_CMD_MODE -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL \
+    env -u CLAUDE_CODE_OAUTH_TOKEN -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u CODEO_ROOT -u CODEO_IMAGE_DOCKERFILE_SHA256 -u CODEO_IMAGE_REF -u CODEO_CMD_MODE -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL \
         ${DS_CODEO_ROOT:+CODEO_ROOT="$DS_CODEO_ROOT"} \
         CODEO_SANDBOX_MARK="$ds_dir/no-such-mark" ${DS_SET:+"$DS_SET"} ${DS_CMD_MODE:+CODEO_CMD_MODE=1} \
+        ${DS_IMAGE_SHA:+CODEO_IMAGE_DOCKERFILE_SHA256="$DS_IMAGE_SHA"} ${DS_IMAGE_SHA:+CODEO_IMAGE_REF=abc1234} \
         ${DS_AUTHOR_NAME:+GIT_AUTHOR_NAME="$DS_AUTHOR_NAME"} ${DS_AUTHOR_EMAIL:+GIT_AUTHOR_EMAIL="$DS_AUTHOR_EMAIL"} \
         CODEO_GITCONFIG_WAIT="${DS_GITCONFIG_WAIT:-0}" \
         PATH="$ds_dir/bin:$PATH" HOME="$ds_dir/home" CLAUDE_CONFIG_DIR="$ds_dir/claude" GIT_CONFIG_GLOBAL="${DS_GITCONFIG:-$ds_dir/gitconfig}" GIT_CONFIG_NOSYSTEM=1 \
@@ -961,6 +964,63 @@ start_reports_a_wrong_folder() {
     DS_REPO="$ds_dir/scratch" ds_lock_ready
     ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
     n=$(ds_todos 'the folder check failed'); ((n == 1)) || fail "wanted one failed-check TODO, got $n: $ds_err"
+}
+
+# ds_image_case <name> [sha]: a ready scratch clone with a Dockerfile, run in cmd mode with the given recorded hash (none when omitted).
+ds_image_case() {
+    ds_setup "$1" || return 1
+    printf 'FROM scratch\n' > "$ds_dir/codeo-home/.devcontainer/Dockerfile"
+    DS_CMD_MODE=1 DS_IMAGE_SHA="${2:-}" ds_lock_ready
+}
+start_reports_a_dockerfile_mismatch_as_a_todo_with_the_fix() {
+    local n
+    ds_image_case imgmis "$(printf x | sha256sum | cut -d" " -f1)" || return 0
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    n=$(ds_todos "different Dockerfile.*codeo home --rebuild"); ((n == 1)) || fail "wanted one mismatch TODO with the fix, got $n: $ds_err"
+}
+start_reports_an_unrecorded_image_in_cmd_mode() {
+    local n
+    ds_image_case imgunrec || return 0
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    n=$(ds_todos "records no Dockerfile hash"); ((n == 1)) || fail "wanted one unrecorded TODO, got $n: $ds_err"
+}
+start_says_nothing_when_the_hashes_match() {
+    local sha
+    ds_setup imgmatch || return 0
+    printf 'FROM scratch\n' > "$ds_dir/codeo-home/.devcontainer/Dockerfile"
+    sha=$(sha256sum < "$ds_dir/codeo-home/.devcontainer/Dockerfile" | cut -d" " -f1)
+    DS_CMD_MODE=1 DS_IMAGE_SHA=$sha ds_lock_ready
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    [[ -z $ds_err ]] || fail "stderr is not empty: $ds_err"
+    [[ $ds_out == *'devcontainer-start: ready' ]] || fail "output does not end ready: $ds_out"
+}
+start_says_nothing_outside_cmd_mode() {
+    ds_setup imgvsc || return 0
+    printf 'FROM scratch\n' > "$ds_dir/codeo-home/.devcontainer/Dockerfile"
+    DS_IMAGE_SHA=deadbeef ds_lock_ready
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    [[ -z $ds_err ]] || fail "stderr is not empty: $ds_err"
+}
+start_says_nothing_in_a_sandbox() {
+    local n
+    ds_setup imgsbx || return 0
+    printf 'FROM scratch\n' > "$ds_dir/codeo-home/.devcontainer/Dockerfile"
+    : > "$ds_dir/sandbox-mark"
+    DS_SET="CODEO_SANDBOX_MARK=$ds_dir/sandbox-mark" DS_CMD_MODE=1 DS_IMAGE_SHA=deadbeef ds_lock_ready
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    n=$(ds_todos "Dockerfile"); ((n == 0)) || fail "an image TODO was listed in a sandbox: $ds_err"
+}
+start_reports_a_failing_image_check_as_one_todo() {
+    local n
+    ds_setup imgfail || return 0
+    printf '#!/usr/bin/env bash\necho "image-check: nope"\nexit 1\n' > "$ds_dir/codeo-home/.devcontainer/scripts/image-check.sh"
+    ds_lock_ready
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    n=$(ds_todos "the image check failed: image-check: nope"); ((n == 1)) || fail "wanted one failed-check TODO, got $n: $ds_err"
+    rm "$ds_dir/codeo-home/.devcontainer/scripts/image-check.sh"
+    ds_lock_ready
+    ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
+    n=$(ds_todos "the image check could not run"); ((n == 1)) || fail "wanted one could-not-run TODO, got $n: $ds_err"
 }
 
 start_todo_when_nothing_is_set_up() {
@@ -3003,6 +3063,12 @@ cases=(
     start_uses_this_projects_lock_sh
     start_ignores_another_projects_codeo
     start_reports_a_wrong_folder
+    start_reports_a_dockerfile_mismatch_as_a_todo_with_the_fix
+    start_reports_an_unrecorded_image_in_cmd_mode
+    start_says_nothing_when_the_hashes_match
+    start_says_nothing_outside_cmd_mode
+    start_says_nothing_in_a_sandbox
+    start_reports_a_failing_image_check_as_one_todo
     start_todo_when_nothing_is_set_up
     start_ready_when_everything_is_set_up
     start_project_scope_missing_is_a_todo
