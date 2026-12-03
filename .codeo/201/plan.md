@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2, after the send-back in qc.md round 2: Q11-Q14 are open. No plan change is drafted until they are answered. Without a question, the round will also register the three unrun tests (F2), correct the bypass wording and `docs/configuration.md:7` (F9), and add the six test paths to the footprint (F11).
+Round 2, after the send-back in qc.md round 2: Q11-Q14 are answered and the amendment is drafted in `plan-draft.md` for approval; the footprint is being checked against the other workflows.
 
 ## Questions
 
@@ -198,6 +198,7 @@ QC round 2's F1: `scripts/branch-name.sh` cuts an issue with no mapped label as 
 - *Fixed five*: add `chore/**` to the hard-coded list in the ruleset file and in `doctor`. Simpler, but a project with other `labelTypes` still passes `doctor` unprotected.
 
 **Answer:**
+Derive the set: `doctor` requires `chore/**` plus one prefix per `labelTypes` value; this repository's ruleset file gains `chore/**` and keeps `issue/**`. (Engineer, 2026-12-03, chose the recommended option in the session's question dialog; recorded by the skill.)
 
 ### Q12 — Should a 40-character commit stay a valid `plugin.ref`?
 
@@ -210,6 +211,7 @@ QC round 2's F4 and F5: the allow-list restricts the repository only. `plugin.re
 - *Keep as is*: record F4 as an accepted risk and only fix F5's ordering.
 
 **Answer:**
+Tags only: `plugin.ref` must be `vN.N.N`; `plugins.sh` and `doctor` refuse a 40-hex ref. (Engineer, 2026-12-03, chose the recommended option in the session's question dialog; recorded by the skill.)
 
 ### Q13 — When a pin moves, who keeps `plugin.sha` in step with `plugin.ref`?
 
@@ -222,6 +224,7 @@ QC round 2's F3: `/codeo:setup --containers` writes `plugin.sha`, but `docs/upda
 - *Stop writing it*: `setup` no longer writes `plugin.sha`; it becomes opt-in. Smallest change, weakest pin.
 
 **Answer:**
+Docs and doctor both. (Engineer, 2026-12-03, chose the recommended option in the session's question dialog; recorded by the skill.)
 
 ### Q14 — Does `doctor` grow rows for the rest of the rule set?
 
@@ -234,6 +237,7 @@ QC round 2's F6: `doctor` has no row for the `release tags` ruleset, `ruleset-re
 - *None*: leave it to `tools/rulesets.sh check` and say so in the docs.
 
 **Answer:**
+Two additions: a `ruleset-tags` row, and `ruleset-review` fails when the base branch has no CODEOWNERS file. (Engineer, 2026-12-03, chose the recommended option in the session's question dialog; recorded by the skill.)
 
 ## Notes
 
@@ -263,6 +267,15 @@ Calls I have made and will write into the plan unless an answer above changes th
 - 2026-12-03 — my calls on top of Q2 and Q4: `/codeo:cleanup` does not print issue-branch deletions, so only `/codeo:close` changes; with no `plugin.allow` on the base branch the allow-list is the base config's own `plugin.repo`, which keeps forks working and still refuses a branch that changes the repository.
 
 
+### Footprint
+
+```
+files:      .github/CODEOWNERS, .github/rulesets/**, .github/workflows/qc-verdict.yml, tools/rulesets.sh, tools/release.sh, scripts/doctor.sh, scripts/setup.sh, lib/codename.sh, lib/config-keys.tsv, lib/env.sh, .devcontainer/scripts/plugins.sh, templates/containers.manifest, skills/close/SKILL.md, skills/doctor/SKILL.md, tests/rulesets.test.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, tests/setup.test.sh, tests/close-skill.test.sh, tests/containers.test.sh, tests/env.test.sh, tests/example.test.sh, tests/init.test.sh, tests/readme.test.sh, tests/release.test.sh, tests/plugin-allow.tsv, docs/configuration.md, docs/release-checklist.md, docs/handoff.md, docs/troubleshooting.md, docs/setting-up.md, docs/container-templates.md, docs/skills.md, docs/updating.md, docs/skills-inventory.md, tests/fixtures/skills-inventory.rules.sha256, examples/csharp-angular/scripts/host-run.sh, changelog.d/201.md, docs/plans/2026-12-03-server-side-backstop-201.md
+wiki:       none
+exclusive:  skill:close, skill:doctor
+sequenced:  beside #262 — templates/containers.manifest, docs/setting-up.md and docs/container-templates.md, different lines (Q9); beside #263 — the same three paths (Q10)
+```
+
 ## Outcome
 
 **Plan:** `docs/plans/2026-12-03-server-side-backstop-201.md` (unstaged, awaiting the engineer's review). Shape: a plan under `docs/plans/` only; no reference doc, the rules are documented in the release checklist, `docs/handoff.md` and `docs/troubleshooting.md`. Nine tasks in one pull request; the last (applying the rulesets) is the engineer's own, after the merge.
@@ -282,15 +295,6 @@ Calls I have made and will write into the plan unless an answer above changes th
 
 **Intake question resolved:** the single-owner review rule (Q1). D12 stays open and is not in this plan (Notes).
 
-
-### Footprint
-
-```
-files:      .github/CODEOWNERS, .github/rulesets/**, .github/workflows/qc-verdict.yml, tools/rulesets.sh, scripts/doctor.sh, scripts/setup.sh, lib/codename.sh, lib/config-keys.tsv, lib/env.sh, .devcontainer/scripts/plugins.sh, templates/containers.manifest, skills/close/SKILL.md, skills/doctor/SKILL.md, tests/rulesets.test.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, tests/setup.test.sh, tests/close-skill.test.sh, docs/configuration.md, docs/release-checklist.md, docs/handoff.md, docs/troubleshooting.md, docs/setting-up.md, docs/container-templates.md, docs/skills.md, docs/skills-inventory.md, tests/fixtures/skills-inventory.rules.sha256, examples/csharp-angular/scripts/host-run.sh, changelog.d/201.md, docs/plans/2026-12-03-server-side-backstop-201.md
-wiki:       none
-exclusive:  skill:close
-sequenced:  beside #262 — templates/containers.manifest, docs/setting-up.md and docs/container-templates.md, different lines (Q9); beside #263 — the same three paths (Q10)
-```
 
 ## Log
 
