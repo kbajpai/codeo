@@ -7,6 +7,8 @@
 #       On branch release/vX.Y.Z, refuses unless the tree is clean, the tag is absent locally and on
 #       origin, plugin.json, plugin.ref and the template CODEO_VERSION/.TH lines agree, and vX.Y.Z is
 #       higher than the current version. Writes nothing when it refuses.
+#       Otherwise bumps the versions, assembles the changelog, refreshes the man page embedded in the template
+#       codeo (tools/man-embed.sh), then stamps and regenerates the container files and SHA256SUMS.
 #   release.sh publish vX.Y.Z [--commit <sha>] [--dry-run]
 #       From a clean clone of origin at its tip, which must be the release commit (or --commit, an ancestor of
 #       origin/<base>; publish refuses naming --commit when other commits have merged after the release commit):
@@ -187,6 +189,8 @@ cmd_prepare() {
     trap 'rc=$?; if ((rc != 0)); then restore_tree; fi' EXIT
     move_versions "${tag#v}" "$date"
     bash tools/changelog.sh assemble "$tag" "$date"
+    # The embedded man page carries the .TH line move_versions just bumped; the stamp hashes the result.
+    bash tools/man-embed.sh >/dev/null || die "could not refresh the man page embedded in the codeo template"
     if grep -q -- '--stamp' scripts/containers.sh; then
         bash scripts/containers.sh --stamp
     fi
