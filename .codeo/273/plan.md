@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-The code, tests and docs are read. Q1-Q3 decide what the change does; Q4-Q6 are the overlaps with #201, #262 and #263 that are already certain. Nothing is drafted until they are answered.
-
-What the code does today (`.devcontainer/codeo-container.sh:187-190`): the image is built only when it is missing or `--rebuild` is given, from `CODEO_CONTEXT` when set, else from `<repo_url>#<ref>:.devcontainer`. `<ref>` is `main` for `home` and the issue's branch for `issue`. Nothing is printed about the source.
+Q1-Q6 answered, the plan is approved and written (unstaged) at `docs/plans/2026-12-03-local-build-context-273.md`, and the footprint is committed. `overlap.sh` found paths Q4-Q6 do not name, so Q7-Q9 are open; the outcome waits for them.
 
 ## Questions
 
@@ -79,6 +77,31 @@ Proceed and coordinate. Chosen by the engineer: "Go with your picks".
 **Answer:**
 Proceed and coordinate. Chosen by the engineer: "Go with your picks".
 
+### Q7 — #201 (`feat/201-add-server-side-backstop-issue`, kbajpai, step init) shares `glob:docs/container-templates.md` and `glob:docs/setting-up.md`. How do we proceed?
+
+**Why it matters:** Q4 covered only the manifest. This plan changes one sentence in each page (the image is built from the clone's own `.devcontainer` when there is one, else the Git URL: `docs/setting-up.md:93`, `docs/container-templates.md:216`). #201 edits both pages for the backstop. Different sentences, so a textual conflict at worst.
+
+**Options:** *proceed and coordinate* (my recommendation) · *sequence after #201* · *re-scope* (drop the two sentences and leave them wrong).
+
+**Answer:**
+
+### Q8 — #262 (`feat/262-add-codeo-update-dry-run`, kbajpai, step plan, waiting on /codeo:implement) shares `glob:docs/container-templates.md`, `glob:docs/setting-up.md` and `glob:templates/containers/.devcontainer/codeo.1`. How do we proceed?
+
+**Why it matters:** Q5 covered the manifest and the README. The two pages are as in Q7. For `codeo.1` this plan changes the `CODEO_CONTEXT` entry (Task 4) and #262 adds the `update` flags; separate entries, but the template copy is embedded in `codeo`, so whoever merges second reruns `bash tools/man-embed.sh` and `bash scripts/containers.sh --stamp`.
+
+**Options:** *proceed and coordinate* (my recommendation) · *sequence after #262* · *re-scope*.
+
+**Answer:**
+
+### Q9 — #263 (`feat/263-ship-bash-zsh-completions-codeo`, kbajpai, step qc, round 2 back to /codeo:implement) shares `docs/container-templates.md`, `docs/setting-up.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:docs/container-templates.md`, `glob:docs/setting-up.md`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:tests/codeo-command.test.sh`, `templates/containers/.devcontainer/codeo` and `templates/containers/.devcontainer/codeo.1`. How do we proceed?
+
+**Why it matters:** Q6 covered the manifest and the README. #263 has already changed all of these on its branch. This plan's edits are in `cmd_home`, `cmd_issue` and a new `local_checkout` in `codeo`, the `CODEO_CONTEXT` help lines and man entry, and new cases in `tests/codeo-command.test.sh`; #263 adds completions. #263 is furthest along and will likely merge first; this branch would rebase on it and rerun `man-embed.sh` and `--stamp`.
+
+**Options:** *proceed and coordinate* (my recommendation) · *sequence after #263* · *re-scope*.
+
+**Answer:**
+
+
 ## Notes
 
 - 2026-12-03 — my calls, to be stated in the plan unless you object: (1) the local context is the working tree, uncommitted edits included, which is what the first criterion asks for; (2) the source is announced in one line before `docker build`, on stderr like the script's other notes, in the form `codeo-container: building <image> from <source> (<why>)`, where `<why>` is `CODEO_CONTEXT`, `the local checkout` or `the remote: no local checkout`; (3) the order is `CODEO_CONTEXT`, then the local checkout, then the remote, and `--help`, the script header, both README tables and `codeo.1` say so; (4) an image that already exists is still reused without `--rebuild`, as today.
@@ -101,3 +124,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-03 — Q1-Q6 raised · cost: codeo 1.0.14 · 2m · fable-5-2 98k in + 823k cached / 13k out
+- 2026-12-03 — plan approved and written; footprint committed; Q7-Q9 raised from overlap.sh · cost: codeo 1.0.14 · 9m · fable-5-2 104k in + 944k cached / 14k out · sonnet-5-5 123k in + 972k cached / 20k out
