@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 3 is written: clear, forward to `/codeo:close`. The build and the whole suite pass; five non-blocking findings are recorded and the two Important review items are already-decided plan matters. After the merge the engineer applies the rulesets (plan Task 9).
+Round 4 is written: clear on the tree merged with main (#281), forward to `/codeo:close`. The build and the whole suite pass; F6-F13 are non-blocking and recorded for follow-up.
 
 ## Questions
 
@@ -94,6 +94,7 @@ Proceed and coordinate (engineer, 2026-12-03): new blocks on both sides. Whichev
 - 2026-12-03 — step 2: `sync-main.sh --abort-on-conflict` printed `sync-main: merged origin/main (1 commit(s))` and `also changed on main: docs/container-templates.md`, `docs/setting-up.md`, `templates/containers.manifest`. These are files to re-check against this branch once Q1 is answered.
 - 2026-12-03 — round 3, step 2: `sync-main.sh --abort-on-conflict` printed `sync-main: merged origin/main (1 commit(s))` and `also changed on main:` `docs/container-templates.md`, `docs/setting-up.md`, `docs/updating.md`, `templates/containers.manifest`. Re-check these against this branch once Q2 and Q3 are answered. `git merge-base HEAD origin/main` is 0d9a668f919dd079c7f3620aada28e933012029a.
 - 2026-12-03 — qc round 3 later work, no issue number (the role check refuses `/codeo:issue` in this container; file it in the checkout it allows): remove the head-run `qc-verdict` job from `.github/workflows/ci.yml` once `.github/workflows/qc-verdict.yml` is on `main`, and give the workflow an `edited` trigger; consider making the default branch's `plugin.sha` binding on a checkout's pin; fix the `skipped:` row list in `docs/setting-up.md` and the comment at `scripts/doctor.sh:321`.
+- 2026-12-03 — qc round 4 later work, no issue number (the role check refuses `/codeo:issue` in this container; file it in the checkout it allows): fix the doc and message findings F6-F9 and F13 (`labelTypes` claim, `ruleset-tags` in the skipped lists, the 27-line count, the `plugin-pin` message, the `plugin.sha` lookup refusal), decide F10 (`ruleset-tags` in consumer projects) and F11-F12 (non-Actions required checks; bypass actors and `exempt`), and name `tools` in `docs/skills.md` and `skills/doctor/SKILL.md`.
 
 ## Outcome
 
@@ -223,6 +224,48 @@ No issue was filed this pass.
 **Verdict: clear — forward to `/codeo:close`.**
 
 
+### Round 4 — 2026-12-03
+
+(after implement.md round 4, the send-back from close.md round 2: conflicts with main)
+
+Graded base: 86cb1646272271097adc47c54f679fcee87915cc
+
+**Commands run and output.**
+- `sync-main.sh --abort-on-conflict`: exit 0, `sync-main: the branch already contains origin/main` (implement round 4 merged it in a0bbd15).
+- `overlap.sh 201`: nothing printed, exit 0. `overlap.sh --outside 201`: nothing printed, exit 0.
+- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the dossier files, `.github/**`, `changelog.d/201.md`, `examples/csharp-angular/scripts/host-run.sh`, `templates/containers.manifest`, `tools/release.sh`, `tools/rulesets.sh`), exit 0. No environment is configured, so no `deploy=` line.
+- Build: the shell suite's `build` is `true`, exit 0. `bash tests/run.sh` at HEAD ab1dd8a: `all cases passed`, `exit=0`.
+- `overlay.sh qc invariants-extra` and `qc wiki-rules`: exit 3 (none); no invariants file is configured.
+- Independent review (opus, criteria and diff only, range 86cb164..ab1dd8a): no Critical, two Important, eight Minor. It ran `readme`, `rulesets`, `doctor`, `devcontainer` and `close-skill` tests, all exit 0. On the merge it says: "`doctor.sh` emits ... suites, tools, deps, overlays, superpowers, containers"; `tests/readme.test.sh` lists 22 checks and says twenty-two; troubleshooting has a bold entry for every check.
+
+**The merge with #281 (#272).** The four conflicted files were read: `docs/configuration.md:7` names `plugin-allow`, `ruleset-tags` and `tools`; `docs/troubleshooting.md:89` says 22 entries and the doctor group holds 22 bold leads; `scripts/doctor.sh:10` lists `tools` after `suites`, as the code runs it; `tests/readme.test.sh` `known_keys` and `doctor_checks` carry `tools` and the wording is twenty-two. `docs/skills.md:320` and `skills/doctor/SKILL.md` do not name `tools`; neither did `main`, so that gap is #281's, not this diff's.
+
+**Criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Force-push to and deletion of an issue branch by a non-owner is rejected by GitHub | met — by configuration; the server rejects only once Task 9 applies it | `.github/rulesets/issue-branches.json` (`feat/**`, `fix/**`, `docs/**`, `chore/**`, `issue/**`; `deletion`, `non_fast_forward`); `tests/rulesets.test.sh` |
+| 2 | A PR that edits a gating script or `.codeo/config.json` needs the CODEOWNERS review | met — by configuration, same condition | `.github/CODEOWNERS`, `default-branch.json` (`require_code_owner_review`); `doctor` `ruleset-review` |
+| 3 | `plugins.sh` refuses a repo or ref not on the allow-list | met | `.devcontainer/scripts/plugins.sh` `refusal()`; `tests/devcontainer.test.sh` plugins cases and `tests/plugin-allow.tsv` |
+| 4 | `doctor` fails on each missing rule and passes on the full set | met | `scripts/doctor.sh` rows `ruleset`, `-base`, `-review`, `-bypass`, `-branches`, `-tags`; `tests/doctor.test.sh`, passing in this run |
+| 5 | The release checklist lists all rulesets | met | `docs/release-checklist.md:35-65` lists all four |
+
+**Documentation.** The merged pages say what the merged code does (above). The reviewer's doc findings are below.
+
+**Findings.** Round 3's F1-F5 stand as recorded there (non-blocking). New or newly evidenced this round:
+- **F6 — non-blocking, `/codeo:implement`'s.** `docs/configuration.md:7` says doctor does not check `labelTypes`; `ruleset-branches` (`scripts/doctor.sh:453`) derives its prefixes from it.
+- **F7 — non-blocking, `/codeo:implement`'s.** `docs/troubleshooting.md:91` omits `ruleset-tags` from the rows that report `skipped: …`, as `docs/setting-up.md:11` does (round 3 F3).
+- **F8 — non-blocking, `/codeo:implement`'s.** `docs/setting-up.md`'s summary says "The 27-line output of a codeo-init.sh run"; the block holds 28 lines.
+- **F9 — non-blocking, `/codeo:implement`'s.** The `plugin-pin` "behind" message (`scripts/doctor.sh:259`) can be read as setting `plugin.sha` to the tag; `docs/updating.md:214` gives the right instruction (the commit).
+- **F10 — non-blocking, `/codeo:plan`'s.** `ruleset-tags` fails in every project, and `docs/troubleshooting.md:181` justifies it by the release pin, which in a consumer project points at codeo's tags, not the project's. The plan required the row everywhere (round 2); whether consumer projects need it is a plan question.
+- **F11 — non-blocking, `/codeo:plan`'s.** The `ruleset` row fails a required check not provided by GitHub Actions (integration id 15368), and neither `docs/troubleshooting.md` nor `docs/configuration.md` describes that message (parked in round 3 as the non-Actions `ci.requiredChecks` false failure).
+- **F12 — non-blocking, `/codeo:plan`'s.** `ruleset-branches`/`ruleset-tags` do not inspect bypass actors or `exclude`, and `ruleset-bypass` flags only `always`, not `exempt` (parked in round 3).
+- **F13 — non-blocking, `/codeo:implement`'s.** `docs/configuration.md:32` says `plugins.sh` refuses only when the tag points elsewhere; it also refuses when the tag cannot be looked up, where `doctor` says `ok` with "cannot verify".
+
+None of these stops the merge: the acceptance criteria are met, the suite passes, and the merge with #281 is consistent in code, tests and docs. They are recorded for follow-up. No issue was filed this pass: the role check refuses `/codeo:issue` in this checkout (Notes).
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-03 — qc round 1 stopped at step 2: Q1 raised (overlap with #273) · cost: codeo 1.0.14 · 1m · opus-5-5 107k in + 531k cached / 3k out
@@ -230,3 +273,4 @@ No issue was filed this pass.
 - 2026-12-03 — qc round 2: back to plan (F1 chore prefixes, F3 pin-move docs; F2 unregistered tests for implement) · cost: codeo 1.0.14 · 16m · opus-5-5 339k in + 4.8M cached / 34k out · sonnet-5-5 27k in + 615k cached / 7k out
 - 2026-12-03 — qc round 3 stopped at step 2: Q2 (#271) and Q3 (#272) raised · cost: codeo 1.0.14 · 1m · opus-5-5 132k in + 781k cached / 4k out
 - 2026-12-03 — qc round 3: clear, forward to close (F1-F5 non-blocking) · cost: codeo 1.0.14 · 25m · opus-5-5 287k in + 6.4M cached / 35k out · sonnet-5-5 156k in + 1.1M cached / 6k out
+- 2026-12-03 — qc round 4: clear on the merged tree, forward to close (F6-F13 non-blocking) · cost: codeo 1.0.14 · 7m · opus-5-5 281k in + 4.4M cached / 24k out
