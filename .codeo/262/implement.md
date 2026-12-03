@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 (after `plan.md` round 3): `origin/main` (#273) is merged and Task 7 is built and committed (aa0e3a4), with the full suite passing. Q5 is open: `overlap.sh` now reports #271 on three shared files. The scoped re-review and the round 3 outcome wait for the answer.
+Round 3 (after `plan.md` round 3) is built: `origin/main` (#273) merged, Task 7 built and re-reviewed (F10-F13 addressed). Nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -53,7 +53,7 @@ Send it back to `/codeo:plan` for a footprint-only round that adds `tests/codeo-
 - `271	.devcontainer/README.md`
 - `271	docs/container-templates.md`
 - `271	templates/containers.manifest`
-(and the same three as `glob:` lines). #271's pushed plan footprint already says `beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6)`: it plans new blocks in those files and rebases and re-runs `containers.sh --stamp` if this branch merges first. This round's changes there are the `codeo update` paragraph and table row in the README, the two `@BASE_BRANCH@`/public-repository rows in `docs/container-templates.md`, and the manifest stamps.
+- `glob:.devcontainer/README.md`, `glob:docs/container-templates.md`, `glob:templates/containers.manifest` (the same three, as `overlap.sh` prints them as globs) #271's pushed plan footprint already says `beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6)`: it plans new blocks in those files and rebases and re-runs `containers.sh --stamp` if this branch merges first. This round's changes there are the `codeo update` paragraph and table row in the README, the two `@BASE_BRANCH@`/public-repository rows in `docs/container-templates.md`, and the manifest stamps.
 **Options:** proceed and coordinate (my recommendation: different paragraphs, and #271 has already recorded the same rule) · sequence after #271 · re-scope.
 
 **Answer:**
@@ -73,6 +73,8 @@ Proceed and coordinate. (Engineer, 2026-12-03: "proceed and coordinate")
 
 - 2026-12-03 — round 2 deferred Minors from the scoped re-review, none blocking: a real Ctrl-C reaches the whole foreground process group, so if it lands inside a running `mv` that `mv` is killed and the failed-move branch reports `update failed: <file> could not be installed; nothing was changed` with status 1 instead of the interrupted message and 130 (the install is still rolled back); the man-page-only swap and the part-way-plus-signal paths have no test of their own.
 - 2026-12-03 — qc.md round 1 findings F2, F3, F8 and F9 were not fixed here: F2 (`CODEO_RAW_URL` pointed at a branch refuses after the next release because the committed `SHA256SUMS` goes stale), F3 (a failed `SHA256SUMS` fetch of any kind installs unverified), F8 (`curl` has no connect or total timeout while `git` is capped at 20 s) and F9 (`upd_plugin_line` runs `.devcontainer/scripts/codeo-root.sh` from the current directory). Later work, no issue number yet: bound `curl` with `--connect-timeout` and `--max-time` in `codeo update`; refuse, or say so loudly, when a `CODEO_RAW_URL` that is a branch has a stale `SHA256SUMS`; run `upd_plugin_line` without executing a script from the current directory.
+
+- 2026-12-03 — round 3 deferred observations from the scoped re-review, none blocking: the help EXIT STATUS text, `docs/updating.md` and the man page's `-v/--version` line describe "a host ahead of the latest release, which update moves back" and "--version tag picks the release" as if every project had releases, which is over-general for an adopted project (no release exists there); and a project that adopts codeo with the codename `codeo` is read as codeo's own repository (Task 7's call, listed under the plan's Global Constraints). Later work, no issue yet.
 
 ## Outcome
 
@@ -125,9 +127,36 @@ Also changed on `main` and re-checked against this branch's work: `docs/home-che
 
 **Deviations from the plan.** None changing what it builds. The `comp_options` change is outside the plan's task text but inside its footprint (the `codeo` template) and was forced by #263; this round did not run the sub-skill's ledger and review-package machinery for the one fix task (a brief, one implementer and one scoped re-review were used instead).
 
+
+### Round 3
+
+2026-12-03
+(after plan.md round 3)
+
+**Answered.** `plan.md` round 3 answered `qc.md` round 2's F10 with Q9 A and added Task 7 to the plan file. Q5 here (overlap with #271 on `.devcontainer/README.md`, `docs/container-templates.md` and `templates/containers.manifest`) was answered *proceed and coordinate*; #271's own footprint already records the same rule.
+
+**Base moved: #273 merged first.** `sync-main.sh` conflicted in nine files (`185d558`): `templates/containers/.devcontainer/codeo` (header stamp and the embedded man page), `templates/containers/.devcontainer/codeo.1` (the `CODEO_REPO_URL` entry now says both that it is the repository codeo clones and records removals against and that `codeo update` reads release tags from it, plus #273's sentence about the image being built from the remote), `tests/codeo-command.test.sh` (our `cm_run` kept, with #273's `CODEO_CHECKOUT` passed through), `.devcontainer/README.md`, `docs/container-templates.md` and `docs/setting-up.md` (both "The repository is public." texts merged: #273's description of the local build and our statements about `codeo update`), and the rendered `.devcontainer/codeo`, `.devcontainer/codeo.1` and `templates/containers.manifest` (taken from our side and regenerated with `bash tools/man-embed.sh && bash scripts/containers.sh --stamp && bash scripts/containers.sh --force`). A whole-suite run on the merged tree ended `all cases passed`. Also changed on `main`: `.codeo/done/273/*`, `changelog.d/273.md`, `docs/plans/2026-12-03-local-build-context-273.md`, `tests/cmd-mode.test.sh`, `codeo-container.sh` (template and rendered); none touches what this branch does.
+
+**Built (Task 7, `aa0e3a4`).**
+- F10: `upd_codename=@CODENAME@` and `upd_mode`: `releases` when the rendered codename is `codeo`, else `branch`. In `branch` mode `upd_resolve` uses `https://raw.githubusercontent.com/@REPO_SLUG@/@BASE_BRANCH@`, runs no `git`, `update --version` is a usage error (exit 2: `this project does not publish codeo releases; --version is for codeo's own command`), the "no SHA256SUMS" note is not printed, and a served `SHA256SUMS` is still enforced; `CODEO_RAW_URL` still replaces the base whole.
+- F11: `upd_completions` writes a completion only when missing or different (`cmp -s`) and runs on the already-newest path of a real update (after the version line, before the plugin line); `--check` never writes one.
+- F12: the README command table row for `codeo update` carries `codeo completion bash|zsh` again.
+- F13: the help text, man page, README, `docs/updating.md`, `docs/setting-up.md`, `docs/container-templates.md` and `changelog.d/262.md` describe both modes and the completion lines.
+- `55191be`: a man-page sentence that read "changes nothing. (a completion ... is still written)." now reads "changes no script or man page; a completion that is missing or differs is still written."
+- Tests: seven new cases (`t_update_adopted_project_follows_its_base_branch`, `_ignores_its_own_tags`, `_version_flag_refused`, `_without_sums_is_silent`, `t_check_adopted_project`, `t_update_current_host_installs_missing_completions`, `t_update_rewrites_a_stale_completion`); they failed before the change (13 FAIL lines) and pass after; `t_update_already_newest` installs the completions first so it still expects one line.
+
+**Documentation changed.** `.devcontainer/README.md`, `docs/updating.md`, `docs/setting-up.md`, `docs/container-templates.md`, the man page and help text, `changelog.d/262.md`. No page the plan did not name was written.
+
+**Build result.** The configured `shell` suite's build is `true`: exit 0, nothing to run. (Not graded here. A whole-suite run ended `all cases passed` after `aa0e3a4`; after `55191be`, a man-page sentence, only `manpage`, `codeo-help`, `codeo-command` and `template-manifest` were re-run, all `all cases passed`, with `man-embed.sh --check` and `containers.sh --check` exit 0. `/codeo:qc` runs the whole suite.) `overlap.sh 262` and `overlap.sh --outside 262` print nothing.
+
+**Review of this round.** A scoped re-review (sonnet) found F10, F11, F12 and F13 ADDRESSED, with a rendered adopted command exercised under `--check` and with curl and git shims, and no Critical or Important new breakage; one Minor (the man-page sentence), fixed in `55191be`. Deferred observations are under Notes.
+
+**Deviations from the plan.** None changing what it builds. This round used one implementer per piece (the merge, Task 7, one wording fix) and one scoped re-review rather than the sub-skill's full ledger and review packages, as in round 2.
+
 ## Log
 
 - 2026-12-03 — Q1-Q4 raised after building Tasks 1-6 (commits 01b1f7f..e188457, merge 699a7a8) · cost: codeo 1.0.14 · 117m · sonnet-5-5 1.1M in + 36.7M cached / 227k out
 - 2026-12-03 — Q1-Q4 answered; implemented and handed off (round 1) · cost: codeo 1.0.14 · 1m · sonnet-5-5 4k in + 1.6M cached / 5k out
 - 2026-12-03 — round 2: send-back from qc round 1 answered (F1, F4-F7), origin/main merged (#263), handed off · cost: codeo 1.0.14 · 47m · sonnet-5-5 224k in + 14.8M cached / 58k out
 - 2026-12-03 — round 3 (after plan.md round 3): merged origin/main (#273) and built Task 7 (aa0e3a4); Q5 raised (overlap with #271); review and outcome wait for the answer · cost: codeo 1.0.14 · 38m · sonnet-5-5 222k in + 12.9M cached / 52k out
+- 2026-12-03 — round 3 (after plan.md round 3): merged origin/main (#273, nine conflicts), built Task 7 (adopted projects follow their base branch; completions on a current host), scoped re-review clean, Q5 answered proceed and coordinate · cost: codeo 1.0.14 · 46m · sonnet-5-5 439k in + 16.8M cached / 68k out
