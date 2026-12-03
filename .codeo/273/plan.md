@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q6 answered, the plan is approved and written (unstaged) at `docs/plans/2026-12-03-local-build-context-273.md`, and the footprint is committed. `overlap.sh` found paths Q4-Q6 do not name, so Q7-Q9 are open; the outcome waits for them.
+Q1-Q9 answered. The plan is approved and written (unstaged) at `docs/plans/2026-12-03-local-build-context-273.md`; the footprint is committed and `overlap.sh` finds nothing new. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -111,6 +111,24 @@ Proceed and coordinate. Chosen by the engineer: "Proceed & Coordinate" (2026-12-
 - 2026-12-03 — `tests/cmd-mode.test.sh` runs the script from this repository's `.devcontainer/`, which has a `Dockerfile` beside it, so every existing case that expects the remote build line would change. The plan will run those cases from a copy of the script in the scratch directory and add cases that put a `Dockerfile` beside the copy.
 - 2026-12-03 — no invariants document, no shared environment and no `wiki` module are configured. The one suite is `shell` (`bash tests/run.sh`, no single-test filter).
 
+## Outcome
+
+Plan: `docs/plans/2026-12-03-local-build-context-273.md`, a scoped executable plan with six tasks (the script, its template, `codeo`, help and man page, documentation, the whole suite). No separate reference doc: the decision is in the plan's *Decision* section.
+
+**Decisions (Q1-Q3, the engineer's picks).**
+- The order is `CODEO_CONTEXT`, then the local checkout's `.devcontainer`, then the remote. The line `codeo-container: building <image> from <source> (<reason>)` goes to stderr when a build happens.
+- The local checkout is the script's own directory, plus the clone `codeo` was started in, passed as `CODEO_CHECKOUT` when its `origin` is this repository.
+- `home` builds locally whatever branch the clone is on; `issue` only when the checkout is on the issue's branch.
+- An explicit `CODEO_REPO_URL` means the remote unless `CODEO_CONTEXT` is set.
+
+**Rejected.** Script-directory only (`codeo home --rebuild` would still build from the remote). Local for every `issue` (a home clone on `main` would rebuild a branch's changed Dockerfile from `main`'s). `CODEO_HOME_CLONE` as a source.
+
+**Documentation the plan changes.** `.devcontainer/README.md`, `docs/setting-up.md`, `docs/container-templates.md`, the script's header and `--help`, `codeo`'s help lines, the man page, and `changelog.d/273.md`. `docs/quickstart.md:173` stays true and is not changed.
+
+**Overlaps (Q4-Q9, all proceed and coordinate).** #201, #262 and #263 share the manifest, the README or docs pages; #262 and #263 also share `codeo`, `codeo.1` and `tests/codeo-command.test.sh`. Whoever merges second rebases, runs `bash tools/man-embed.sh` and `bash scripts/containers.sh --stamp`. No exclusive resource and no lease.
+
+**Intake questions resolved.** None; intake left none open.
+
 ### Footprint
 
 ```
@@ -120,11 +138,10 @@ exclusive:  none
 sequenced:  beside #201 — templates/containers.manifest (Q4), docs/setting-up.md and docs/container-templates.md, different sentences (Q7); beside #262 — the manifest and README (Q5), the two docs pages and codeo.1 (Q8); beside #263 — the manifest and README (Q6), the codeo files, the two docs pages and tests/codeo-command.test.sh (Q9)
 ```
 
-## Outcome
 
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-03 — Q1-Q6 raised · cost: codeo 1.0.14 · 2m · fable-5-2 98k in + 823k cached / 13k out
 - 2026-12-03 — plan approved and written; footprint committed; Q7-Q9 raised from overlap.sh · cost: codeo 1.0.14 · 9m · fable-5-2 104k in + 944k cached / 14k out · sonnet-5-5 123k in + 972k cached / 20k out
+- 2026-12-03 — planned: docs/plans/2026-12-03-local-build-context-273.md · cost: codeo 1.0.14 · 11m · fable-5-2 104k in + 944k cached / 14k out · sonnet-5-5 127k in + 1.4M cached / 23k out
