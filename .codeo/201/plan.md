@@ -247,6 +247,7 @@ Two additions: a `ruleset-tags` row, and `ruleset-review` fails when the base br
 **Options:** proceed and coordinate (my recommendation: different sections; whichever merges second merges the other in) · sequence after #262 · re-scope (leave the page out, which leaves QC's F3 half fixed).
 
 **Answer:**
+Proceed and coordinate. (Engineer, 2026-12-03, recommended option chosen in the session's question dialog; recorded by the skill.)
 
 ### Q16 — #271 (`feat/271-detect-when-dev-container-s`, kbajpai, at implement) also edits `scripts/doctor.sh`, `tests/doctor.test.sh`, `tests/devcontainer.test.sh`, `tests/containers.test.sh`, `tests/readme.test.sh`, `templates/containers.manifest`, `docs/container-templates.md` and `docs/troubleshooting.md`; how do the two plans coexist?
 
@@ -256,6 +257,7 @@ Two additions: a `ruleset-tags` row, and `ruleset-review` fails when the base br
 **Options:** proceed and coordinate (my recommendation: #201 is nearer its pull request; #271 then merges `main` and adjusts its count) · sequence after #271 (this plan waits and takes #271's count as its base) · re-scope (drop the `ruleset-tags` row, against Q14's answer).
 
 **Answer:**
+Proceed and coordinate. (Engineer, 2026-12-03, recommended option chosen in the session's question dialog; recorded by the skill.)
 
 ## Notes
 
@@ -291,7 +293,7 @@ Calls I have made and will write into the plan unless an answer above changes th
 files:      .github/CODEOWNERS, .github/rulesets/**, .github/workflows/qc-verdict.yml, tools/rulesets.sh, tools/release.sh, scripts/doctor.sh, scripts/setup.sh, lib/codename.sh, lib/config-keys.tsv, lib/env.sh, .devcontainer/scripts/plugins.sh, templates/containers.manifest, skills/close/SKILL.md, skills/doctor/SKILL.md, tests/rulesets.test.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, tests/setup.test.sh, tests/close-skill.test.sh, tests/containers.test.sh, tests/env.test.sh, tests/example.test.sh, tests/init.test.sh, tests/readme.test.sh, tests/release.test.sh, tests/plugin-allow.tsv, docs/configuration.md, docs/release-checklist.md, docs/handoff.md, docs/troubleshooting.md, docs/setting-up.md, docs/container-templates.md, docs/skills.md, docs/updating.md, docs/skills-inventory.md, tests/fixtures/skills-inventory.rules.sha256, examples/csharp-angular/scripts/host-run.sh, changelog.d/201.md, docs/plans/2026-12-03-server-side-backstop-201.md
 wiki:       none
 exclusive:  skill:close, skill:doctor
-sequenced:  beside #262 — templates/containers.manifest, docs/setting-up.md and docs/container-templates.md, different lines (Q9); beside #263 — the same three paths (Q10)
+sequenced:  beside #262 — templates/containers.manifest, docs/setting-up.md and docs/container-templates.md, different lines (Q9); beside #263 — the same three paths (Q10); beside #262 — docs/updating.md, different sections (Q15); beside #271 — scripts/doctor.sh, the doctor and devcontainer tests, the manifest and two docs pages, row counts merged by whichever lands second (Q16)
 ```
 
 ## Outcome
