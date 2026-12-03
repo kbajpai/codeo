@@ -117,6 +117,13 @@ Include it (engineer, through the question tool, 2026-12-03).
 
 ## Notes
 
+### Footprint
+
+files: .devcontainer/scripts/image-check.sh, .devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-container.sh, .devcontainer/scripts/devcontainer-start.sh, scripts/doctor.sh, templates/containers.manifest, tests/image-check.test.sh, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, .devcontainer/README.md, docs/container-templates.md, docs/troubleshooting.md, changelog.d/271.md, docs/plans/2026-12-03-image-dockerfile-drift-271.md, docs/skills.md, tests/containers.test.sh, tests/readme.test.sh, docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md
+wiki: none
+exclusive: none
+sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, templates/containers.manifest, docs/container-templates.md, docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q5, Q7); beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6, Q8); beside #201 — docs/skills.md, line 320, both rewrite the doctor check list; the second to merge combines both and recounts (Q9); beside #201 — tests/containers.test.sh and tests/readme.test.sh, the manifest count and the check list (qc.md Q1, Q2)
+
 Calls I intend to make in the draft unless an answer says otherwise; each will be listed for checking at the review gate.
 
 - **One check, two callers.** A new managed script, `.devcontainer/scripts/image-check.sh`, compares the recorded hash with the checkout's and prints one verdict line. `devcontainer-start.sh` turns it into a TODO and `doctor.sh` into an `image` check row, so both give the same words and the same fix, as `folder-check.sh` does for the folder name.
@@ -142,13 +149,6 @@ Plan: `docs/plans/2026-12-03-image-dockerfile-drift-271.md`, a scoped, executabl
 **Overlaps** (Q5-Q8): #201 and #262, answered proceed and coordinate; whoever merges second rebases and re-runs `containers.sh --stamp`.
 
 **Documentation moved:** `.devcontainer/README.md`, `docs/container-templates.md`, `docs/troubleshooting.md`; `docs/setting-up.md` moves nothing. No intake question was resolved here; no issue was filed; the optional `engineering` skills were not used.
-
-### Footprint
-
-files: .devcontainer/scripts/image-check.sh, .devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-container.sh, .devcontainer/scripts/devcontainer-start.sh, scripts/doctor.sh, templates/containers.manifest, tests/image-check.test.sh, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, .devcontainer/README.md, docs/container-templates.md, docs/troubleshooting.md, changelog.d/271.md, docs/plans/2026-12-03-image-dockerfile-drift-271.md
-wiki: none
-exclusive: none
-sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, templates/containers.manifest, docs/container-templates.md, docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q5, Q7); beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6, Q8)
 
 ## Log
 
