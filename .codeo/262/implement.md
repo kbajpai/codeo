@@ -15,10 +15,11 @@ All six tasks of `docs/plans/2026-12-03-update-release-tags-and-check-262.md` ar
 ### Q1 — #201 plans edits to three paths this branch also edits. How do you want to handle it?
 
 **Why it matters:** #201 (branch `feat/201-add-server-side-backstop-issue`, assignee kbajpai, step `plan`, waiting on `/codeo:implement`) lists `templates/containers.manifest`, `docs/setting-up.md` and `docs/container-templates.md` in its footprint; this branch changes all three (the manifest's revisions for `codeo` and `codeo.1`, and one `CODEO_RAW_URL` sentence in each page). #201's own footprint already records `beside #262 — ... different lines (Q9)`. The manifest is the one certain conflict: whichever branch merges second resolves it by re-running `containers.sh --stamp`.
-**Overlaps:** `templates/containers.manifest`, `docs/setting-up.md`, `docs/container-templates.md` with #201.
+**Overlaps:** `templates/containers.manifest`, `docs/setting-up.md`, `docs/container-templates.md` (as `glob:templates/containers.manifest`, `glob:docs/setting-up.md`, `glob:docs/container-templates.md`) with #201.
 **Options:** proceed and coordinate (my recommendation: different lines, and #201 recorded the same) · sequence after #201 · re-scope.
 
 **Answer:**
+Proceed and coordinate. (Engineer, 2026-12-03: "Go with your picks"; recorded by the skill.)
 
 ### Q2 — #263 (shell completions) is at `qc` and shares `tests/codeo-help.test.sh` with this branch. How do you want to handle it?
 
@@ -27,14 +28,16 @@ All six tasks of `docs/plans/2026-12-03-update-release-tags-and-check-262.md` ar
 **Options:** proceed and coordinate (my recommendation, as Q6 settled: whoever merges second merges `main`, re-stamps and re-embeds) · sequence after #263 · re-scope.
 
 **Answer:**
+Proceed and coordinate. (Engineer, 2026-12-03: "Go with your picks"; recorded by the skill.)
 
 ### Q3 — #273 (local build context) plans edits to 12 paths this branch also edits. How do you want to handle it?
 
 **Why it matters:** #273 (branch `feat/273-build-dev-container-image-local`, assignee kbajpai, step `plan`, waiting on `/codeo:implement`) lists `.devcontainer/codeo`, `.devcontainer/codeo.1`, `templates/containers/.devcontainer/codeo`, `templates/containers/.devcontainer/codeo.1`, `templates/containers.manifest`, `.devcontainer/README.md`, `tests/codeo-command.test.sh`, `docs/setting-up.md` and `docs/container-templates.md`; this branch changes every one of them. #273's footprint already records `beside #262` (Q5, Q8). The conflicts to expect are the template stamps, the manifest and the embedded man page (each resolved by `containers.sh --stamp` and `tools/man-embed.sh`); #273 changes the container launcher, not `cmd_update`.
-**Overlaps:** the nine paths above with #273.
+**Overlaps:** the nine paths above (as `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:templates/containers.manifest`, `glob:.devcontainer/README.md`, `glob:tests/codeo-command.test.sh`, `glob:docs/setting-up.md`, `glob:docs/container-templates.md`) with #273.
 **Options:** proceed and coordinate (my recommendation, and what #273 recorded) · sequence after #273 · re-scope.
 
 **Answer:**
+Proceed and coordinate. (Engineer, 2026-12-03: "Go with your picks"; recorded by the skill.)
 
 ### Q4 — This branch changed `tests/codeo-help.test.sh`, which the plan's footprint does not list. How should the footprint be corrected?
 
@@ -42,6 +45,7 @@ All six tasks of `docs/plans/2026-12-03-update-release-tags-and-check-262.md` ar
 **Options:** send it back to `/codeo:plan` for a footprint-only round that adds `tests/codeo-help.test.sh` to `files:` (my recommendation: it is one line and keeps `qc-verdict` honest) · you edit the footprint yourself and say so here · drop the test change (not possible: the help-versus-test comparison would fail).
 
 **Answer:**
+Send it back to `/codeo:plan` for a footprint-only round that adds `tests/codeo-help.test.sh` to `files:`. (Engineer, 2026-12-03: "Go with your picks"; recorded by the skill.)
 
 ## Notes
 
