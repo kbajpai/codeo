@@ -87,6 +87,26 @@ What overlaps (as `overlap.sh` printed it): `glob:.devcontainer/README.md` and `
 **Answer:**
 A. Proceed and coordinate. You said: "Proceed & Coordincate".
 
+### Q6 — #262 now plans edits to the same files as this plan: proceed, sequence, or re-scope?
+
+**Why it matters:** both plans edit `cmd_update`, its help page and man entry, and the same tests and docs, so whichever merges second resolves conflicts in them; sequencing decides who writes against whose text.
+
+What overlaps (printed by `overlap.sh`, quoted verbatim): `glob:.devcontainer/README.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:docs/container-templates.md`, `glob:docs/setting-up.md`, `glob:docs/updating.md`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:tests/codeo-command.test.sh`, `glob:tests/manpage.test.sh`. Workflow #262 (`feat/262-add-codeo-update-dry-run`, assignee kbajpai, step `init` with its plan written: `docs/plans/2026-12-03-update-release-tags-and-check-262.md`, waiting on its own Q5-Q6). It adds `--check`/release-tag behaviour to `codeo update`; this plan adds one call and one function to it (Q4) and a new command `completion`. Nothing on either side pins the other's text, but both re-stamp the same two templates and the manifest.
+
+**Options:** *proceed and coordinate* (my recommendation; whoever merges second re-runs `bash scripts/containers.sh --stamp` and `--force` and resolves the textual conflicts) · *sequence after #262* · *re-scope* (not offered by me: this change cannot shrink further without dropping a criterion).
+
+**Answer:**
+
+### Q7 — #264 now plans edits to the same files as this plan: proceed, sequence, or re-scope?
+
+**Why it matters:** #264 makes the man page reach an older `codeo` in one update, which is the same problem this plan documents as "run `codeo update` a second time" for completions (Q4). If #264 changes how `codeo` carries its man page, Task 2's note and Task 3's prose may change.
+
+What overlaps (verbatim): `glob:.devcontainer/README.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:docs/quickstart.md`, `glob:docs/updating.md`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:tests/codeo-command.test.sh`, `glob:tests/quickstart.test.sh`. Workflow #264 (`fix/264-one-codeo-update-should-install`, assignee kbajpai, step `init` with its plan written: `docs/plans/2026-12-03-man-page-bootstrap-264.md`, waiting on its own Q4-Q6). Its footprint adds `tools/man-embed.sh` and `tests/man-embed.test.sh`, which suggests the man page is embedded in `codeo` and `codeo.1`'s template is generated: if so, my man-page edit in Tasks 1 and 2 moves to wherever the source of the page ends up.
+
+**Options:** *proceed and coordinate* (my recommendation: Tasks 1-3 are written against today's files and the second to merge carries the man-page change across; the completion code itself is independent of how the page is carried) · *sequence after #264* (write Tasks 1-2's man page edits against its result; the cost is waiting for it) · *re-scope* (leave the man page entry for `completion` and the `update` sentence to a follow-up; the manual would then lack `completion` until it lands).
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-03 — `init.md` asked how #260 relates: it is the rewrite of `cmd_update` this change adds a step to, and it lists shell completions as out of its scope. Q4 asks how to order the two.
@@ -111,3 +131,4 @@ _Pending — written at the hand-off._
 - 2026-12-03 — Q1-Q4 raised · cost: codeo 1.0.14 · 2m · fable-5-2 95k in + 852k cached / 10k out
 - 2026-12-03 — Q1-Q4 answered ("Go with your recommendations"); draft written, awaiting approval · cost: codeo 1.0.14 · 8m · fable-5-2 99k in + 1.1M cached / 11k out · sonnet-5-5 141k in + 978k cached / 21k out
 - 2026-12-03 — plan approved and written; Q5 raised (overlap with #257) · cost: codeo 1.0.14 · 11m · fable-5-2 99k in + 1.1M cached / 11k out · sonnet-5-5 145k in + 1.6M cached / 24k out
+- 2026-12-03 — Q5 answered; Q6-Q7 raised (overlap with #262, #264) · cost: codeo 1.0.14 · 13m · fable-5-2 99k in + 1.1M cached / 11k out · sonnet-5-5 149k in + 2.3M cached / 28k out
