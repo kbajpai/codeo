@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code is read; nothing is drafted. Six questions are open: Q1-Q4 decide the design, Q5-Q6 are the overlaps with #201 and #262. The plan is drafted once all six are answered.
+Round 1, resumed. Q1-Q6 are answered (the engineer, in conversation: "GO with your picks" — every recommended option). The draft plan is at `.codeo/271/plan-draft.md`, awaiting the engineer's approval at the review gate; `## Outcome` stays pending until then.
 
 What the code says today, in short:
 
@@ -29,6 +29,7 @@ What the code says today, in short:
 - **(c) the Dockerfile copies itself into the image** (`COPY Dockerfile /usr/local/share/codeo/Dockerfile`) and the check hashes that copy. It works on every route with no help from the host, but it also needs the seed-file edit in every existing project, and the labels the issue asks for would be a second mechanism beside it.
 
 **Answer:**
+Go with the recommended option (engineer, in conversation: "GO with your picks").
 
 ### Q2 — What is said in a container that VS Code built?
 
@@ -39,6 +40,7 @@ What the code says today, in short:
 - **cover VS Code too**, which means Q1 (c).
 
 **Answer:**
+Go with the recommended option (engineer, in conversation: "GO with your picks").
 
 ### Q3 — How loud is "unverifiable" for an image the launcher built before this change?
 
@@ -49,6 +51,7 @@ What the code says today, in short:
 - **a plain note** in the start script (not a TODO) and `ok` in doctor.
 
 **Answer:**
+Go with the recommended option (engineer, in conversation: "GO with your picks").
 
 ### Q4 — For a build from the remote, where does the Dockerfile hash come from?
 
@@ -59,6 +62,7 @@ What the code says today, in short:
 - **(c) record no hash for a remote build.** Such images are always unverifiable, which leaves the issue's own failure (a remote build from a stale ref) undetected.
 
 **Answer:**
+Go with the recommended option (engineer, in conversation: "GO with your picks").
 
 ### Q5 — #201 edits five files this plan will edit: proceed, sequence or re-scope?
 
@@ -66,6 +70,7 @@ What the code says today, in short:
 **Options:** proceed and coordinate (recommended: whoever merges second rebases and re-runs `containers.sh --stamp`) · sequence after #201 · re-scope.
 
 **Answer:**
+Go with the recommended option (engineer, in conversation: "GO with your picks").
 
 ### Q6 — #262 edits three files this plan will edit: proceed, sequence or re-scope?
 
@@ -73,6 +78,7 @@ What the code says today, in short:
 **Options:** proceed and coordinate (recommended, on the same rebase-and-restamp rule) · sequence after #262 · re-scope.
 
 **Answer:**
+Go with the recommended option (engineer, in conversation: "GO with your picks").
 
 ## Notes
 
@@ -93,3 +99,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-03 — Q1-Q6 raised · cost: codeo 1.0.14 · 2m · fable-5-2 92k in + 568k cached / 9k out
+- 2026-12-03 — Q1-Q6 answered in conversation; draft written to .codeo/271/plan-draft.md, awaiting approval · cost: codeo 1.0.14 · 25m · fable-5-2 103k in + 927k cached / 15k out · sonnet-5-5 121k in + 531k cached / 20k out
