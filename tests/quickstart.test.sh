@@ -97,6 +97,8 @@ case_install_line_matches_the_man_page_path() {
     grep -qF -- 'codeo completion zsh > ~/.local/share/zsh/site-functions/_codeo' <<<"$line" || fail "the install line does not write the zsh completion"
     [[ $line == *codeo.1*"codeo completion bash"*"codeo completion zsh"* ]] || fail "the install line writes the completions before the page or out of order"
     grep -qF -- 'mkdir -p ~/.local/bin ~/.local/share/man/man1 ~/.local/share/bash-completion/completions ~/.local/share/zsh/site-functions && ' <<<"$line" || fail "the install line does not make the completion directories"
+    grep -qF -- 'autoload -U compinit && compinit' "$guide" || fail "the quick start does not show the compinit line for zsh"
+    grep -qF -- 'source ~/.local/share/bash-completion/completions/codeo' "$guide" || fail "the quick start does not give the bash source fallback"
 }
 
 case_go_and_done_name_their_home_clone() {

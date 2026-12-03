@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 6
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -574,12 +574,13 @@ SYNOPSIS
 
 DESCRIPTION
   Print a completion script for the shell named, built from codeo's own help texts: Tab completes
-  the commands, each command's options and, for codeo default and codeo help, their values. It
+  the commands, each command's options and, for codeo default, codeo help and codeo completion, their values. It
   offers nothing after a --, and it never runs codeo, docker, sbx or git. The install line and
   codeo update write the script to these files:
     bash  ~/.local/share/bash-completion/completions/codeo
     zsh   ~/.local/share/zsh/site-functions/_codeo
-  zsh finds the second only when this line is in ~/.zshrc before compinit runs:
+  zsh finds the second only when this line is in ~/.zshrc before compinit runs, and
+  compinit must run after it:
     fpath=(~/.local/share/zsh/site-functions $fpath)
 
 OPTIONS
