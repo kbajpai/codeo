@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 3 stopped at step 2: Q2 (#271, glob forms of paths plan.md Q16 settled) and Q3 (#272, new) are open. The sync merged `origin/main` (#262 via #280) and `containers.sh --check` exits 0 on the merged tree.
+Round 3 is written: clear, forward to `/codeo:close`. The build and the whole suite pass; five non-blocking findings are recorded and the two Important review items are already-decided plan matters. After the merge the engineer applies the rulesets (plan Task 9).
 
 ## Questions
 
@@ -58,10 +58,23 @@ These are the glob forms of paths plan.md Q16 already settled as *proceed and co
 - *Re-scope*: not real, because the counts must move with the new row.
 
 **Answer:**
+Proceed and coordinate (engineer, 2026-12-03): the same answer as plan.md Q16. Whichever merges second combines the doctor check lists and recounts.
 
 ### Q3 — #272 (`feat/272-check-tools-project-declares-present`, kbajpai, at implement) also edits `scripts/doctor.sh`, `tests/doctor.test.sh`, `tests/devcontainer.test.sh`, `tests/readme.test.sh`, `lib/env.sh`, `lib/config-keys.tsv`, `templates/containers.manifest`, `docs/configuration.md`, `docs/container-templates.md` and `docs/troubleshooting.md` (and their glob forms); proceed and coordinate, sequence after #272, or re-scope?
 
 `overlap.sh 201` printed those ten paths and their `glob:` forms for #272. Nothing in this issue's dossiers raised #272 before.
+
+```
+272	glob:docs/configuration.md
+272	glob:docs/container-templates.md
+272	glob:docs/troubleshooting.md
+272	glob:lib/config-keys.tsv
+272	glob:lib/env.sh
+272	glob:scripts/doctor.sh
+272	glob:templates/containers.manifest
+272	glob:tests/devcontainer.test.sh
+272	glob:tests/doctor.test.sh
+```
 
 **Why it matters:**
 - #272's footprint records `beside #201 — doctor.sh, lib/config-keys.tsv, lib/env.sh, the manifest, both test files and three docs, new lines and blocks; the second to merge rebases and re-runs containers.sh --stamp (Q4, Q7)`.
@@ -74,11 +87,13 @@ These are the glob forms of paths plan.md Q16 already settled as *proceed and co
 - *Re-scope*: not real, because the overlapping files carry this issue's own rows.
 
 **Answer:**
+Proceed and coordinate (engineer, 2026-12-03): new blocks on both sides. Whichever merges second re-runs `containers.sh --stamp` and recounts.
 
 ## Notes
 
 - 2026-12-03 — step 2: `sync-main.sh --abort-on-conflict` printed `sync-main: merged origin/main (1 commit(s))` and `also changed on main: docs/container-templates.md`, `docs/setting-up.md`, `templates/containers.manifest`. These are files to re-check against this branch once Q1 is answered.
 - 2026-12-03 — round 3, step 2: `sync-main.sh --abort-on-conflict` printed `sync-main: merged origin/main (1 commit(s))` and `also changed on main:` `docs/container-templates.md`, `docs/setting-up.md`, `docs/updating.md`, `templates/containers.manifest`. Re-check these against this branch once Q2 and Q3 are answered. `git merge-base HEAD origin/main` is 0d9a668f919dd079c7f3620aada28e933012029a.
+- 2026-12-03 — qc round 3 later work, no issue number (the role check refuses `/codeo:issue` in this container; file it in the checkout it allows): remove the head-run `qc-verdict` job from `.github/workflows/ci.yml` once `.github/workflows/qc-verdict.yml` is on `main`, and give the workflow an `edited` trigger; consider making the default branch's `plugin.sha` binding on a checkout's pin; fix the `skipped:` row list in `docs/setting-up.md` and the comment at `scripts/doctor.sh:321`.
 
 ## Outcome
 
@@ -167,9 +182,51 @@ No issue was filed this pass.
 
 **Verdict: back to `/codeo:plan`.** The plan fixed the ruleset's prefixes without `chore/**` (F1) and left out the pin-move page (F3); the next plan round also amends the footprint (F11) and decides F4 and F6, and `/codeo:implement` then fixes F2 and the rest.
 
+### Round 3 — 2026-12-03
+
+Graded base: 0d9a668f919dd079c7f3620aada28e933012029a
+
+Behind: merged 1 commit(s) from origin/main before grading
+
+**Commands run and output.**
+- `sync-main.sh --abort-on-conflict`: exit 0, `sync-main: merged origin/main (1 commit(s))`. `also changed on main:` `docs/container-templates.md`, `docs/setting-up.md`, `docs/updating.md`, `templates/containers.manifest`. Each was re-checked: `bash scripts/containers.sh --check` exits 0 on the merged tree, and the pages' changes sit in other paragraphs from this branch's.
+- `overlap.sh 201`: raised Q2 (#271) and Q3 (#272); both answered *proceed and coordinate*, after which it prints only #272's `glob:` lines, exit 0. `overlap.sh --outside 201`: no output, exit 0 (the round-2 footprint amendment holds).
+- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the dossier files, `.github/**`, `changelog.d/201.md`, `examples/csharp-angular/scripts/host-run.sh`, `templates/containers.manifest`, `tools/release.sh`, `tools/rulesets.sh`).
+- Build: the shell suite's `build` is `true`, exit 0. `bash tests/run.sh` at HEAD 9ea3112: `all cases passed`, `suite-exit=0`.
+- `overlay.sh qc invariants-extra` and `qc wiki-rules`: exit 3 (none); no invariants file is configured.
+- Independent review (opus, criteria and diff only, range 0d9a668..9ea3112): "Ready to merge: With fixes", no Critical item, two Important. Each was checked against the code; the verdict below explains why neither blocks.
+- Ruleset JSON read directly: `issue-branches.json` includes `feat/**`, `fix/**`, `docs/**`, `chore/**`, `issue/**` with `deletion` and `non_fast_forward`, admin bypass `always`; `default-branch.json` has 1 approval and `require_code_owner_review: true`, admin bypass `pull_request`; `main-checks.json` has a 0-approval pull-request rule and no bypass actor; `release-tags.json` has `creation`, `update`, `deletion` on `refs/tags/v*`.
+
+**Criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Force-push to and deletion of an issue branch by a non-owner is rejected by GitHub | met — by configuration; the server rejects only once Task 9 applies it | `.github/rulesets/issue-branches.json`; `rulesets_issue_branches_file_covers_every_prefix_codeo_cuts` |
+| 2 | A PR that edits a gating script or `.codeo/config.json` needs the CODEOWNERS review | met — by configuration, same condition | `.github/CODEOWNERS`, `default-branch.json` (`require_code_owner_review: true`); `rulesets_check_fails_when_codeowners_lacks_a_path` |
+| 3 | `plugins.sh` refuses a repo or ref not on the allow-list | met — a repo not in the default branch's allow-list, and a ref that is not a `vN.N.N` tag | `.devcontainer/scripts/plugins.sh:67-72`; the rows of `tests/plugin-allow.tsv` in both suites |
+| 4 | `doctor` fails on each missing rule and passes on the full set | met | `scripts/doctor.sh` rows `ruleset`, `-base`, `-review`, `-bypass`, `-branches`, `-tags`; `tests/doctor.test.sh` (a failing case per row, nineteen rows on the healthy set) |
+| 5 | The release checklist lists all rulesets | met | `docs/release-checklist.md:35-65` lists all four with this repo's five globs |
+
+**Round 2's findings, recapped.** F1 (blocking in round 2) — fixed by 3cc6a6f and 59a1c96 (`chore/**`; `doctor` derives the prefixes from `labelTypes`). F3 (blocking in round 2) — fixed by 1d2998e and 7dd27b3 (`plugin.sha` is checked against the tag and removed by `release prepare`; docs say it moves with the ref). F2 — fixed by 2f83d70 (the three tests are listed and a case fails any unlisted one). F5 — fixed by ace0fe8 (tag-only refs; the existence check runs for every pin). F6, F9 and F11 — fixed by f97a2e1, 70788d0 and the plan's round-2 footprint amendment.
+
+**Documentation.** The pages the diff changes say what the code does: `docs/updating.md:214` (pin moves with `plugin.sha`), `docs/configuration.md:30-32` (`plugin.ref` tag only; `plugin.sha` checked against the tag), `docs/release-checklist.md` (four rulesets, five globs, `prepare` removes `plugin.sha`), `docs/handoff.md` and `docs/release-checklist.md:7-11` (every owner merge is a recorded bypass), `docs/skills.md:320` and `skills/doctor/SKILL.md` (nineteen rows). One page is incomplete — F3 below.
+
+**Findings.**
+- **F1 — non-blocking, `/codeo:plan`'s, already decided.** `.github/workflows/ci.yml`'s head-run `qc-verdict` job still reports a check named `qc-verdict`, so while it exists a pull request that edits `scripts/qc-verdict.sh` can satisfy the required check through that run, and the base-run workflow's guarantee is not complete. The plan and `changelog.d/201.md` say so openly and defer the removal until the new workflow is on `main`, since removing it first would leave the required check with no reporter. What stands between the two is the code-owner review on `/scripts/qc-verdict.sh`. It needs its own change after this merges; the lines promising it are under `## Notes`, with no issue number because the role check refuses `/codeo:issue` in this container.
+- **F2 — non-blocking, `/codeo:plan`'s, already decided (plan.md Q12 and Q13).** `plugin.sha` is optional and read from the checkout's config, so a branch can pick an older `vN.N.N` tag of an allowed repo and omit `plugin.sha`. The allow-list constrains the repo, not the tag, and the pin is the project's own, changed only by a code-owned `.codeo/config.json`. The docs say `plugin.sha` guards a tag that moved, and none claims it guards against a branch. A later plan could make the default branch's `plugin.sha` binding.
+- **F3 — non-blocking, `/codeo:implement`'s.** `docs/setting-up.md:11` lists the rows that report `skipped: …` as `ruleset`, `ruleset-base`, `ruleset-review`, `ruleset-bypass` and `ruleset-branches`; `scripts/doctor.sh:293` also skips `ruleset-tags`.
+- **F4 — non-blocking, `/codeo:implement`'s.** The comment at `scripts/doctor.sh:321` says "A check pinned to another integration id can be satisfied by anyone's status"; the code fails any id that is not Actions', so the comment misstates the rule.
+- **F5 — non-blocking, `/codeo:plan`'s.** `doctor` reads `origin/HEAD` without the `ls-remote` fallback `plugins.sh` has, so a repository whose `origin/HEAD` is unset fails `plugin-allow` until `git remote set-head` is run (`docs/troubleshooting.md` names the fix); a project whose required checks come from another CI app fails `ruleset` permanently; the ruleset matching ignores `exclude`, `exempt` and wildcard includes, and `tools/rulesets.sh check` compares by substring. These are the precision items round 2 parked, none worse than recorded.
+
+No issue was filed this pass.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
+
 ## Log
 
 - 2026-12-03 — qc round 1 stopped at step 2: Q1 raised (overlap with #273) · cost: codeo 1.0.14 · 1m · opus-5-5 107k in + 531k cached / 3k out
 - 2026-12-03 — qc round 1: back to implement (F1, F2 blocking) · cost: codeo 1.0.14 · 10m · opus-5-5 109k in + 1.1M cached / 21k out · sonnet-5-5 125k in + 1.5M cached / 9k out
 - 2026-12-03 — qc round 2: back to plan (F1 chore prefixes, F3 pin-move docs; F2 unregistered tests for implement) · cost: codeo 1.0.14 · 16m · opus-5-5 339k in + 4.8M cached / 34k out · sonnet-5-5 27k in + 615k cached / 7k out
 - 2026-12-03 — qc round 3 stopped at step 2: Q2 (#271) and Q3 (#272) raised · cost: codeo 1.0.14 · 1m · opus-5-5 132k in + 781k cached / 4k out
+- 2026-12-03 — qc round 3: clear, forward to close (F1-F5 non-blocking) · cost: codeo 1.0.14 · 25m · opus-5-5 287k in + 6.4M cached / 35k out · sonnet-5-5 156k in + 1.1M cached / 6k out
