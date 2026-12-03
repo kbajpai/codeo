@@ -73,6 +73,8 @@ esac
 STUB
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH"
+# No case reaches the network: a tag lookup goes to a repository that does not exist unless a case points it elsewhere.
+export CODEO_PLUGIN_URL="$work/no-such-release.git"
 
 fail() { echo "FAIL: $1" >&2; echo "$out" >&2; exit 1; }
 
@@ -701,7 +703,37 @@ doctor_plugin_allow_is_ok_for_an_allowed_pin() {
     grep -qx 'ok plugin-allow: o/codeo@v1.0.0' <<<"$out" || fail "plain pin: $out"
     jq '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
     run
-    grep -qx 'ok plugin-allow: o/codeo@v1.0.0, plugin.sha set' <<<"$out" || fail "with sha: $out"
+    grep -qx 'ok plugin-allow: o/codeo@v1.0.0, cannot verify plugin.sha (the tag could not be looked up)' <<<"$out" || fail "with sha: $out"
+}
+
+# A scratch repository with an annotated tag v1.0.0; sets tag_sha to the commit the tag peels to.
+make_tag_repo() {
+    rm -rf "$work/tagged"
+    git init -q "$work/tagged"
+    git -C "$work/tagged" -c user.name=t -c user.email=t@t commit -q --allow-empty -m seed
+    git -C "$work/tagged" -c user.name=t -c user.email=t@t tag -a v1.0.0 -m release
+    tag_sha=$(git -C "$work/tagged" rev-parse 'v1.0.0^{commit}')
+}
+
+doctor_plugin_allow_fails_a_sha_the_tag_does_not_resolve_to() {
+    make_tag_repo
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
+    CODEO_PLUGIN_URL="$work/tagged" run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    grep -qxF "fail plugin-allow: plugin.sha does not match the tag v1.0.0 (it resolves to $tag_sha); set plugin.sha to it or remove plugin.sha" <<<"$out" || fail "mismatch: $(plugin_allow_row)"
+    jq --arg s "$tag_sha" '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: $s}' <<<"$healthy" > .codeo/config.json
+    CODEO_PLUGIN_URL="$work/tagged" run
+    grep -qxF 'ok plugin-allow: o/codeo@v1.0.0, plugin.sha set' <<<"$out" || fail "matching sha: $(plugin_allow_row)"
+}
+
+doctor_plugin_allow_cannot_verify_the_sha_when_the_tag_cannot_be_looked_up() {
+    make_tag_repo
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
+    CODEO_PLUGIN_URL="$work/no-such-release.git" run
+    grep -qxF 'ok plugin-allow: o/codeo@v1.0.0, cannot verify plugin.sha (the tag could not be looked up)' <<<"$out" || fail "unreachable: $(plugin_allow_row)"
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.1", sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
+    CODEO_PLUGIN_URL="$work/tagged" run
+    grep -qxF 'ok plugin-allow: o/codeo@v1.0.1, cannot verify plugin.sha (the tag could not be looked up)' <<<"$out" || fail "missing tag: $(plugin_allow_row)"
 }
 
 doctor_plugin_allow_fails_a_repo_off_the_base_allow_list() {
@@ -940,6 +972,7 @@ for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_confi
     doctor_markdown_has_a_plugin_pin_row \
     doctor_plugin_allow_is_ok_when_not_pinned doctor_plugin_allow_is_ok_for_an_allowed_pin doctor_plugin_allow_fails_a_repo_off_the_base_allow_list \
     doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
+    doctor_plugin_allow_fails_a_sha_the_tag_does_not_resolve_to doctor_plugin_allow_cannot_verify_the_sha_when_the_tag_cannot_be_looked_up \
     doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
     doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
     doctor_skill_runs_the_script_with_the_flag \

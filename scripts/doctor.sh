@@ -79,7 +79,7 @@ else
         report ok plugin-pin "this plugin is $running, as plugin.ref pins"
     else
         if [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 1 ]]; then
-            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running and commit (see docs/updating.md, Moving a project's pin)"
+            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref, and plugin.sha when it is set, in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running and commit (see docs/updating.md, Moving a project's pin)"
         else
             pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
             report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/${pin_repo:-kbajpai/codeo}/main/install.sh | bash -s -- --version $pin_ref (see docs/updating.md, Moving a project's pin)"
@@ -92,7 +92,8 @@ fi
 # cannot source this one; tests/plugin-allow.tsv holds the rows both must agree on). The base copy of
 # .codeo/config.json is origin's default branch (from origin/HEAD, never this checkout's baseBranch): plugin.repo
 # must be owner/name (no . or .. part) and exactly in that copy's plugin.allow (default: its own plugin.repo),
-# plugin.ref a vN.N.N tag, plugin.sha (when set) 40 lower-case hex. An unreadable base fails.
+# plugin.ref a vN.N.N tag, plugin.sha (when set) 40 lower-case hex and the commit the tag resolves to (not
+# checked when the tag cannot be looked up). An unreadable base fails.
 if [[ $config_ok -eq 0 ]]; then
     report fail plugin-allow "skipped: config is unusable"
 else
@@ -114,6 +115,10 @@ else
         report fail plugin-allow "plugin.ref $allow_ref is not a vN.N.N tag"
     elif [[ $allow_has_sha == true && ! $allow_sha =~ ^[0-9a-f]{40}$ ]]; then
         report fail plugin-allow "plugin.sha is not 40 hex characters"
+    elif [[ $allow_has_sha == true ]] && ! tag_sha=$(codeo_pin_sha "$allow_repo" "$allow_ref"); then
+        report ok plugin-allow "$allow_repo@$allow_ref, cannot verify plugin.sha (the tag could not be looked up)"
+    elif [[ $allow_has_sha == true && $allow_sha != "$tag_sha" ]]; then
+        report fail plugin-allow "plugin.sha does not match the tag $allow_ref (it resolves to $tag_sha); set plugin.sha to it or remove plugin.sha"
     elif [[ $allow_has_sha == true ]]; then
         report ok plugin-allow "$allow_repo@$allow_ref, plugin.sha set"
     else

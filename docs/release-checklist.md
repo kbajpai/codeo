@@ -92,7 +92,7 @@ accidents, not the owner.
    local date. The branch carries no dossier.
 
    `prepare` changes only these, and restores the tree to its starting commit when any step fails:
-   - `.claude-plugin/plugin.json`'s `version` and `plugin.ref` in `.codeo/config.json`;
+   - `.claude-plugin/plugin.json`'s `version` and `plugin.ref` in `.codeo/config.json`, and removes `plugin.sha` from it when set, because it names the commit of the previous tag;
    - `CODEO_VERSION` in `templates/containers/.devcontainer/codeo` and the `.TH` line (version and date)
      of `templates/containers/.devcontainer/codeo.1`;
    - `CHANGELOG.md` and the deleted `changelog.d/*.md`, through `bash tools/changelog.sh assemble`;
@@ -174,6 +174,7 @@ accidents, not the owner.
    out that commit and tags it).
 
    Then it tags the commit (a lightweight tag), pushes the tag and checks that `origin` lists it.
+   `plugin.sha` is optional: to pin the commit as well, add it in a later pull request, set to the commit `publish` tagged.
 
 8. The same run creates the GitHub Release from the changelog section only (the lines between the
    `## vX.Y.Z` heading and the next version's heading, without the heading), with `SHA256SUMS`
