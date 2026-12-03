@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Plan approved and written to `docs/plans/2026-12-03-man-page-bootstrap-264.md` (unstaged); footprint committed. `overlap.sh` found overlaps with #257, #262 and #263, which have footprints now: Q4-Q6 are open. The outcome waits for them.
+Q1-Q6 answered; the plan is approved and written (unstaged); the footprint is committed and the outcome is written. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -77,6 +77,25 @@ Proceed and coordinate. Chosen by the engineer: "Go with your recommendations".
 - 2026-12-03 — `superpowers:brainstorming` ran before these questions; its questions are asked here, not in the conversation.
 - 2026-12-03 — the draft adds three calls of mine for the engineer to check: the embedded page omits the stamp line; the end-to-end test uses a frozen v1.0.12 `codeo` fixture; `update` skips the bootstrap. Also new in the plan: `tools/man-embed.sh` and a `release.sh prepare` step, so the embedded copy cannot drift.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-03-man-page-bootstrap-264.md` (unstaged; the engineer commits it) |
+| Shape | an executable plan under `docs/plans/`, with the architecture decision folded in as *Decision*; no separate reference doc (`engineering:architecture` is not installed, so its structure was applied by hand) |
+
+**Decided.** An old `codeo` (v1.0.12 and older) runs its own `cmd_update` to the end and never executes what it downloads, so it cannot fetch the page in that run. Q1 A: the new `codeo` carries a copy of the page and writes it to `~/.local/share/man/man1/codeo.1` on its first command other than `update`, when nothing is there. Q2: only when missing. Q3-Q6: proceed and coordinate with #262, #257 and #263.
+
+**Rejected.** Q1 B (download when missing: a network call on ordinary commands, a release-tag question after #260) and Q1 C (docs only: leaves the criterion unmet). Q2 "whenever it differs" (overwrites hand edits).
+
+**Plan's own calls.** The embedded copy omits the `codeo-template:` stamp line; `update` skips the bootstrap; the end-to-end test uses a frozen v1.0.12 `codeo` fixture; `tools/man-embed.sh` and a `release.sh prepare` step keep the copy equal to `codeo.1`.
+
+**Tasks.** 1 `tools/man-embed.sh`; 2 the bootstrap in the template `codeo` (stamp, render); 3 the end-to-end test from v1.0.12; 4 `release.sh prepare`; 5 documentation; 6 the changelog entry and the full suite.
+
+**Documentation pages the plan changes.** `docs/updating.md`, `docs/quickstart.md`, `.devcontainer/README.md` (two places), `CONTRIBUTING.md`, `docs/release-checklist.md`, and the man page itself. The README no longer carries the "second time" line (#261 moved it). No wiki module.
+
+**Intake question resolved.** #260 was open at intake: it rewrites `cmd_update` and lists this fix as out of scope, so the two are independent; nothing in this plan touches `cmd_update`.
+
 ### Footprint
 
 ```
@@ -86,12 +105,10 @@ exclusive:  none
 sequenced:  beside #262 — both edit codeo.1, tests/codeo-command.test.sh and docs/updating.md alongside cmd_update (Q3, Q5); beside #257 — both edit .devcontainer/README.md and CONTRIBUTING.md (Q4); beside #263 — both edit codeo.1, docs/quickstart.md and tests/quickstart.test.sh (Q6)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-03 — Q1-Q3 raised · cost: codeo 1.0.14 · 2m · fable-5-2 65k in + 446k cached / 6k out
 - 2026-12-03 — Q1-Q3 answered; plan drafted to .codeo/264/plan-draft.md, awaiting review · cost: codeo 1.0.14 · 8m · fable-5-2 83k in + 637k cached / 10k out · sonnet-5-5 126k in + 1.1M cached / 25k out
 - 2026-12-03 — plan approved and written; footprint committed; overlaps with #257, #262, #263 raised as Q4-Q6 · cost: codeo 1.0.14 · 11m · fable-5-2 83k in + 637k cached / 10k out · sonnet-5-5 132k in + 1.7M cached / 29k out
+- 2026-12-03 — planned: docs/plans/2026-12-03-man-page-bootstrap-264.md; Q4-Q6 answered, no issue filed; engineering:architecture unavailable · cost: codeo 1.0.14 · 12m · fable-5-2 83k in + 637k cached / 10k out · sonnet-5-5 139k in + 2.3M cached / 34k out
