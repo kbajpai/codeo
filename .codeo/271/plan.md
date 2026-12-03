@@ -1,0 +1,95 @@
+# Issue #271 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/271 |
+| Branch | `feat/271-detect-when-dev-container-s` |
+| Updated | 2026-12-03 |
+
+## Where this stands
+
+Round 1. The code is read; nothing is drafted. Six questions are open: Q1-Q4 decide the design, Q5-Q6 are the overlaps with #201 and #262. The plan is drafted once all six are answered.
+
+What the code says today, in short:
+
+- `codeo-container.sh` builds with `docker build -t codeo-dev:<name> <context>` and records nothing. Since #273 the context is `CODEO_CONTEXT`, else the local checkout, else the remote Git URL. `codeo issue <N>` from a home clone on `main` still builds from the remote, because the clone is not on the issue's branch.
+- `devcontainer-start.sh` and `doctor.sh` both run inside the container, where there is no Docker, so neither can read an image's labels. That is Q1.
+- A container opened in VS Code is built by VS Code from `devcontainer.json`, not by `codeo-container.sh`. That is Q2.
+- `.devcontainer/Dockerfile` is a seed file: `containers.sh` writes it once and never updates it. The launcher and the scripts under `.devcontainer/scripts/` are managed and reach existing projects through `containers.sh --force`.
+- The sbx sandbox builds no image from the Dockerfile, so it is out of this change.
+
+## Questions
+
+### Q1 — How does the container learn what its image recorded?
+
+**Why it matters:** a label is readable only from the host. The check runs in the container, so the two values must also reach it some other way, and the choice decides which files change.
+**Options:**
+- **(a) the launcher passes them in (recommended).** `codeo-container.sh` builds with `--label`, then at `docker run` reads the two labels back from the image and passes them as `-e CODEO_IMAGE_DOCKERFILE_SHA256=…` and `-e CODEO_IMAGE_REF=…`. The Dockerfile is untouched, so every existing project gets this with the managed script. An image built by VS Code carries nothing (Q2).
+- **(b) the Dockerfile records them.** `ARG` plus `LABEL` plus a file written into the image. It would cover VS Code builds too if something passed the build arguments, but nothing on the VS Code route can compute a hash, and the Dockerfile is a seed file that existing projects never receive.
+- **(c) the Dockerfile copies itself into the image** (`COPY Dockerfile /usr/local/share/codeo/Dockerfile`) and the check hashes that copy. It works on every route with no help from the host, but it also needs the seed-file edit in every existing project, and the labels the issue asks for would be a second mechanism beside it.
+
+**Answer:**
+
+### Q2 — What is said in a container that VS Code built?
+
+**Why it matters:** with Q1 (a) such an image never carries the record, and "a rebuild adds them" is false there: Rebuild Container in VS Code adds nothing. The answer sets the message, and whether VS Code users see a line on every start.
+**Options:**
+- **say nothing in the start script; doctor reports `cannot verify` and names the reason (recommended).** The start script already knows the route (`CODEO_CMD_MODE` is set only by the launcher). VS Code offers a rebuild itself when the Dockerfile changes.
+- **report unverifiable on both**, with a text of its own: the image was built by VS Code, and only `codeo home` / `codeo issue <N>` record what they build from.
+- **cover VS Code too**, which means Q1 (c).
+
+**Answer:**
+
+### Q3 — How loud is "unverifiable" for an image the launcher built before this change?
+
+**Why it matters:** every container that exists today is in this state until it is rebuilt. It decides whether each of them shows a TODO on every start and whether `/codeo:doctor` exits non-zero for them.
+**Options:**
+- **start script: a TODO line; doctor: `ok`, detail `cannot verify, … rebuild adds the record` (recommended).** It follows the `plugin-pin` check, where "cannot verify" is never a failure, and keeps a mismatch the only failure.
+- **TODO and a doctor failure**, so nobody stays on an unrecorded image.
+- **a plain note** in the start script (not a TODO) and `ok` in doctor.
+
+**Answer:**
+
+### Q4 — For a build from the remote, where does the Dockerfile hash come from?
+
+**Why it matters:** the host has no copy of the file in that case, and it is the usual case for `codeo issue <N>`. The launcher promises to need only Docker, and Git may be unusable on a Mac.
+**Options:**
+- **(a) fetch the context with Docker, then build from the fetched copy (recommended).** One `docker build` with a two-line Dockerfile on stdin exports the remote `.devcontainer` to a temporary directory; the launcher hashes its `Dockerfile` and builds the image from that directory. One fetch, so the hash is of exactly what was built, and it needs only Docker (BuildKit). The commit comes from `git ls-remote` when Git is usable; otherwise `codeo.ref` holds the branch name and the build line says the commit is unknown. If the export fails, the image is built from the remote as today and carries `codeo.ref` only, so it reads as unverifiable.
+- **(b) shallow-clone with Git on the host** and build from the clone. Simpler, but a host without usable Git gets no record.
+- **(c) record no hash for a remote build.** Such images are always unverifiable, which leaves the issue's own failure (a remote build from a stale ref) undetected.
+
+**Answer:**
+
+### Q5 — #201 edits five files this plan will edit: proceed, sequence or re-scope?
+
+**Why it matters:** #201 (branch `feat/201-add-server-side-backstop-issue`, assignee kbajpai, at qc round 1, sent back to `/codeo:implement`) lists `scripts/doctor.sh`, `tests/doctor.test.sh`, `tests/devcontainer.test.sh`, `templates/containers.manifest`, `docs/container-templates.md` and `docs/troubleshooting.md` in its footprint. This plan adds an `image` check to `scripts/doctor.sh` and its test, a case to `tests/devcontainer.test.sh`, restamps `templates/containers.manifest` and adds an entry to each of the two pages. The additions are new blocks, so a clash is likely only in the manifest and in the doctor header comment that lists the checks.
+**Options:** proceed and coordinate (recommended: whoever merges second rebases and re-runs `containers.sh --stamp`) · sequence after #201 · re-scope.
+
+**Answer:**
+
+### Q6 — #262 edits three files this plan will edit: proceed, sequence or re-scope?
+
+**Why it matters:** #262 (branch `feat/262-add-codeo-update-dry-run`, assignee kbajpai, at qc round 2, sent back to `/codeo:plan`) lists `templates/containers.manifest`, `.devcontainer/README.md` and `docs/container-templates.md` in its footprint. This plan restamps the manifest and adds a section on the image record to the two pages. #262 does not touch `codeo-container.sh` or the start script.
+**Options:** proceed and coordinate (recommended, on the same rebase-and-restamp rule) · sequence after #262 · re-scope.
+
+**Answer:**
+
+## Notes
+
+Calls I intend to make in the draft unless an answer says otherwise; each will be listed for checking at the review gate.
+
+- **One check, two callers.** A new managed script, `.devcontainer/scripts/image-check.sh`, compares the recorded hash with the checkout's and prints one verdict line. `devcontainer-start.sh` turns it into a TODO and `doctor.sh` into an `image` check row, so both give the same words and the same fix, as `folder-check.sh` does for the folder name.
+- **The hash ignores line endings.** It is the SHA-256 of the Dockerfile with carriage returns removed, so an image built from a Windows checkout does not read as a mismatch in a container whose clone has LF endings.
+- **`codeo.ref`** is the commit of the checkout the context came from, with `-dirty` appended when `.devcontainer` has uncommitted changes, and `unknown` when the context is not in a Git checkout (a bare `CODEO_CONTEXT` directory) or Git is unusable.
+- **The fix named** is `codeo home --rebuild` in the home container and `codeo issue <N> --rebuild` in an issue container; the name is taken from the container's own name.
+- **doctor's `image` check** prints nothing outside a container and nothing in a sandbox.
+- **No task runs on the engineer's host.** The launcher is tested against the stub `docker` that `tests/cmd-mode.test.sh` and `tests/host-launch.test.sh` already use.
+- The issue lists "defaulting the build context to the local checkout" as a follow-up; #273 has since merged it. Nothing here depends on it.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-03 — Q1-Q6 raised · cost: codeo 1.0.14 · 2m · fable-5-2 92k in + 568k cached / 9k out
