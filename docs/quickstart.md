@@ -94,7 +94,7 @@ When `man` does not find the page, add its directory. Put this line in the same 
 export MANPATH="$HOME/.local/share/man:$(manpath 2>/dev/null)"
 ```
 
-The install line also writes the completions. bash-completion 2.x loads `~/.local/share/bash-completion/completions/codeo` by itself when `XDG_DATA_HOME` is unset or is `~/.local/share`; for any other setup (Homebrew's bash-completion 1.x, a custom `XDG_DATA_HOME`), add `source ~/.local/share/bash-completion/completions/codeo` to `~/.bashrc`. zsh needs the directory on `fpath`: add the first line to `~/.zshrc`, and when `~/.zshrc` does not already run `compinit`, add the second line after it:
+The install line also writes the completions. bash-completion 2.x loads `~/.local/share/bash-completion/completions/codeo` by itself when `XDG_DATA_HOME` is unset or is `~/.local/share`; for any other setup (Homebrew's bash-completion 1.x, a custom `XDG_DATA_HOME`), add `source ~/.local/share/bash-completion/completions/codeo` to `~/.bashrc`. zsh needs the directory on `fpath`: add the first line to `~/.zshrc` before any `compinit` already in it, and when `~/.zshrc` has none, add the second line after the first:
 
 ```bash
 fpath=(~/.local/share/zsh/site-functions $fpath)
