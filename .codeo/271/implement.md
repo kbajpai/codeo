@@ -44,7 +44,7 @@ None.
 ### Round 2
 
 2026-12-03
-(after plan.md round 2, the answer to qc.md round 1)
+(after plan.md round 2)
 
 **Start of round:** `sync-main.sh` merged `origin/main`, which now holds #262. The one conflict was `templates/containers.manifest`; it was resolved by taking main's file and re-running `containers.sh --stamp`, and the merge is `db2ebcb`. Rechecked against #262's work: `containers.sh --check`, the cmd-mode, containers and readme suites all pass on the merged tree. `overlap.sh` printed nothing.
 
@@ -63,6 +63,8 @@ None.
 **Deviations from the plan:** none. Task 2 was run by the controller, as one stamping command.
 
 **Not run here:** the first round's Task 8 (`Runs on: the engineer's host`) is still owed, unchanged.## Log
+
+## Log
 
 - 2026-12-03 — built Tasks 1-7 of docs/plans/2026-12-03-image-dockerfile-drift-271.md (one fix round each on Tasks 1 and 6); final whole-branch review: ready to merge · cost: codeo 1.0.14 · 35m · sonnet-5-5 730k in + 18.9M cached / 132k out
 - 2026-12-03 — round 2: merged origin/main (#262), built Tasks 1-4 of docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md; whole suite passes · cost: codeo 1.0.14 · 11m · sonnet-5-5 159k in + 3.7M cached / 23k out
