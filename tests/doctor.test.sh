@@ -77,13 +77,30 @@ export PATH="$work/bin:$PATH"
 fail() { echo "FAIL: $1" >&2; echo "$out" >&2; exit 1; }
 
 healthy='{"schema":1,"repo":{"owner":"acme","name":"widgets"},"baseBranch":"main","board":{"owner":"acme","projects":[2]},"suites":[{"name":"s","paths":["a"],"build":"git status","test":"jq --version"}]}'
-run() { out=$(bash "$script" "$@" 2>&1) && rc=0 || rc=$?; }
+# origin/main for the scratch repo: base_json (default: the checkout's own .codeo/config.json, so a pin names an
+# allowed repo) committed without touching the work tree; base_json=NONE leaves no origin/main at all.
+base_json=""
+sync_origin() {
+    local src blob tree commit
+    git update-ref -d refs/remotes/origin/main 2>/dev/null || true
+    git symbolic-ref --delete refs/remotes/origin/HEAD 2>/dev/null || true
+    [[ $base_json != NONE ]] || return 0
+    if [[ -n $base_json ]]; then src=$work/base.json; printf '%s\n' "$base_json" > "$src"; else src=.codeo/config.json; fi
+    [[ -f $src ]] || return 0
+    blob=$(git hash-object -w "$src")
+    tree=$(printf '100644 blob %s\t%s\n' "$blob" config.json | git mktree)
+    tree=$(printf '040000 tree %s\t%s\n' "$tree" .codeo | git mktree)
+    commit=$(git -c user.name=t -c user.email=t@t commit-tree "$tree" -m base)
+    git update-ref refs/remotes/origin/main "$commit"
+    git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+}
+run() { sync_origin; out=$(bash "$script" "$@" 2>&1) && rc=0 || rc=$?; }
 
 doctor_passes_a_healthy_project() {
     echo "$healthy" > .codeo/config.json
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 17 ]] || fail "expected seventeen ok lines"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 18 ]] || fail "expected eighteen ok lines"
 }
 
 doctor_fails_when_the_board_scope_is_missing() {
@@ -176,7 +193,7 @@ doctor_reports_every_new_row_on_a_repository_with_no_rulesets() {
     done
     grep -qxF 'fail ruleset-base: main lacks: pull_request, non_fast_forward, deletion' <<<"$out" || fail "base lacks wrong: $out"
     ! grep -Eqi 'unbound|syntax error|line [0-9]+:' <<<"$out" || fail "crash leaked: $out"
-    [[ $(wc -l <<<"$out") -eq 17 ]] || fail "expected one line per check: $out"
+    [[ $(wc -l <<<"$out") -eq 18 ]] || fail "expected one line per check: $out"
 }
 
 doctor_reports_every_failure_not_only_the_first() {
@@ -186,14 +203,14 @@ doctor_reports_every_failure_not_only_the_first() {
     for c in gh-scopes board ruleset suites; do
         grep -q "^fail $c: " <<<"$out" || fail "missing failure for $c"
     done
-    [[ $(wc -l <<<"$out") -eq 17 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 18 ]] || fail "expected one line per check"
 }
 
 doctor_survives_an_unusable_config() {
     echo '{"schema":9,"repo":{"owner":"a","name":"b"},"baseBranch":"main"}' > .codeo/config.json
     run
     grep -q '^fail config: ' <<<"$out" && grep -q '^fail schema: ' <<<"$out" || fail "config/schema failures"
-    [[ $(wc -l <<<"$out") -eq 17 ]] || fail "later checks did not run"
+    [[ $(wc -l <<<"$out") -eq 18 ]] || fail "later checks did not run"
 }
 
 doctor_reports_a_todo_marker_as_a_config_failure_and_skips_the_ruleset() {
@@ -226,14 +243,14 @@ doctor_reports_an_unauthenticated_gh_without_hanging() {
     out=$(GH_AUTH_FAIL=1 timeout 20 bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -ne 0 && $rc -ne 124 ]] || fail "expected a prompt non-zero exit, got $rc"
     grep -q '^fail gh-auth: ' <<<"$out" || fail "no gh-auth failure"
-    [[ $(wc -l <<<"$out") -eq 17 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 18 ]] || fail "expected one line per check"
 }
 
-doctor_outside_a_repository_prints_seventeen_lines_and_fails_cleanly() {
+doctor_outside_a_repository_prints_eighteen_lines_and_fails_cleanly() {
     local outside; outside=$(mktemp -d "$work/outside.XXXXXX")
     out=$(cd "$outside" && bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -ne 0 ]] || fail "expected non-zero"
-    [[ $(wc -l <<<"$out") -eq 17 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 18 ]] || fail "expected one line per check"
     ! grep -Eqi 'unbound|traceback|syntax error|line [0-9]+:' <<<"$out" || fail "stack trace leaked"
 }
 
@@ -305,7 +322,7 @@ doctor_overlays_fail_names_file_section_and_known_points() {
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -q '^fail overlays: .*plan.md: ## plan-shpae is not an extension point of plan (known: plan-shape, wiki-rules)' <<<"$out" || fail "no section failure: $out"
     grep -q 'nosuch.md: no extension points for skill nosuch' <<<"$out" || fail "no unknown-skill failure: $out"
-    [[ $(wc -l <<<"$out") -eq 17 ]] || fail "overlays must stay one line: $out"
+    [[ $(wc -l <<<"$out") -eq 18 ]] || fail "overlays must stay one line: $out"
 }
 
 doctor_superpowers_fail_with_install_command() {
@@ -348,7 +365,7 @@ doctor_overlays_fail_on_a_duplicate_section() {
     CODEO_EXTENSION_POINTS="$reg" run
     rm -rf .codeo/overlays
     grep -q '^fail overlays: plan.md: duplicate section ## plan-shape' <<<"$out" || fail "no duplicate failure: $out"
-    [[ $(wc -l <<<"$out") -eq 17 ]] || fail "overlays must stay one line: $out"
+    [[ $(wc -l <<<"$out") -eq 18 ]] || fail "overlays must stay one line: $out"
 }
 
 doctor_overlays_hint_at_a_double_space_heading() {
@@ -414,7 +431,7 @@ doctor_priority_labels_ok_when_all_four_exist() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     grep -q '^ok priority-labels: all four exist' <<<"$out" || fail "no priority-labels line: $out"
-    [[ $(wc -l <<<"$out") -eq 18 ]] || fail "expected eighteen lines: $out"
+    [[ $(wc -l <<<"$out") -eq 19 ]] || fail "expected nineteen lines: $out"
 }
 
 doctor_priority_labels_fail_names_the_missing_one() {
@@ -440,7 +457,7 @@ doctor_priority_labels_say_nothing_when_off() {
         GH_LABELS_FAIL=1 run
         [[ $rc -eq 0 ]] || fail "expected exit 0 for '$v', got $rc: $out"
         ! grep -q 'priority-labels' <<<"$out" || fail "line printed for '$v': $out"
-        [[ $(wc -l <<<"$out") -eq 17 ]] || fail "expected seventeen lines for '$v': $out"
+        [[ $(wc -l <<<"$out") -eq 18 ]] || fail "expected eighteen lines for '$v': $out"
     done
 }
 
@@ -582,7 +599,7 @@ doctor_plugin_pin_fails_on_an_older_or_newer_pin() {
             [[ $line == *"move"*plugin.ref*".claude/settings.json"*"v$plugin_version"* ]] || fail "no move-the-pin advice for $ref: $line"
             [[ $line != *curl* && $line != *"install the pinned release"* ]] || fail "newer plugin told to downgrade: $line"
         fi
-        [[ $(wc -l <<<"$out") -eq 17 ]] || fail "other checks did not print: $out"
+        [[ $(wc -l <<<"$out") -eq 18 ]] || fail "other checks did not print: $out"
         grep -q '^ok config: ' <<<"$out" || fail "config line missing: $out"
     done
 }
@@ -629,7 +646,6 @@ doctor_plugin_pin_cannot_verify_a_ref_that_is_not_a_tag() {
     for ref in main 3f2a9c1 v1.0 v1.0.0-rc1; do
         jq --arg r "$ref" '.plugin = {repo: "o/codeo", ref: $r}' <<<"$healthy" > .codeo/config.json
         run
-        [[ $rc -eq 0 ]] || fail "expected exit 0 for $ref: $out"
         grep -qxF "ok plugin-pin: cannot verify, plugin.ref \"$ref\" is not a vX.Y.Z tag" <<<"$out" || fail "no cannot-verify for $ref: $out"
     done
 }
@@ -668,6 +684,76 @@ doctor_plugin_pin_cannot_verify_a_development_plugin_version() {
     grep -qxF "ok plugin-pin: cannot verify, this plugin's version (1.0.14-dev) is not a release version" <<<"$out" || fail "development version: $out"
 }
 
+plugin_allow_row() { grep '^[a-z]* plugin-allow: ' <<<"$out" || true; }
+
+doctor_plugin_allow_is_ok_when_not_pinned() {
+    echo "$healthy" > .codeo/config.json
+    run
+    grep -qx 'ok plugin-allow: not pinned' <<<"$out" || fail "not pinned: $out"
+    echo '{ not json' > .codeo/config.json
+    run
+    grep -qx 'fail plugin-allow: skipped: config is unusable' <<<"$out" || fail "unusable config: $out"
+}
+
+doctor_plugin_allow_is_ok_for_an_allowed_pin() {
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -qx 'ok plugin-allow: o/codeo@v1.0.0' <<<"$out" || fail "plain pin: $out"
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -qx 'ok plugin-allow: o/codeo@v1.0.0, plugin.sha set' <<<"$out" || fail "with sha: $out"
+}
+
+doctor_plugin_allow_fails_a_repo_off_the_base_allow_list() {
+    jq '.plugin = {repo: "evil/codeo", ref: "v1.0.0", allow: ["evil/codeo"]}' <<<"$healthy" > .codeo/config.json
+    base_json='{"plugin":{"repo":"o/codeo","allow":["o/codeo"]}}' run
+    base_json=""
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    grep -qx 'fail plugin-allow: plugin.repo evil/codeo is not in the allow-list on origin/main' <<<"$out" || fail "off the list: $(plugin_allow_row)"
+    jq '.plugin = {repo: "o/codeo", ref: "main"}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -qx 'fail plugin-allow: plugin.ref main is neither vX.Y.Z nor a 40-character SHA' <<<"$out" || fail "bad ref: $(plugin_allow_row)"
+    jq '.plugin = {repo: "../x", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -qx 'fail plugin-allow: plugin.repo ../x is not owner/name' <<<"$out" || fail "bad repo: $(plugin_allow_row)"
+}
+
+doctor_plugin_allow_fails_when_the_base_config_is_unreadable() {
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    base_json=NONE run
+    grep -qx 'fail plugin-allow: cannot read origin/HEAD:.codeo/config.json' <<<"$out" || fail "no origin: $(plugin_allow_row)"
+    base_json='not json' run
+    grep -qx 'fail plugin-allow: cannot read origin/main:.codeo/config.json' <<<"$out" || fail "bad json: $(plugin_allow_row)"
+    base_json=""
+}
+
+doctor_plugin_allow_fails_a_malformed_plugin_sha() {
+    local s
+    for s in short AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; do
+        jq --arg s "$s" '.plugin = {repo: "o/codeo", ref: "v1.0.0", sha: $s}' <<<"$healthy" > .codeo/config.json
+        run
+        grep -qx 'fail plugin-allow: plugin.sha is not 40 hex characters' <<<"$out" || fail "sha '$s': $(plugin_allow_row)"
+    done
+}
+
+# One table (tests/plugin-allow.tsv) pins this rule and plugins.sh's: tests/devcontainer.test.sh runs the same rows.
+doctor_plugin_allow_gives_the_verdicts_in_the_shared_table() {
+    local repo ref base verdict n=0
+    while IFS=$'\t' read -r repo ref base verdict; do
+        [[ -n $repo && $repo != '#'* ]] || continue
+        n=$((n + 1))
+        jq -n --argjson h "$healthy" --arg r "$repo" --arg f "$ref" '$h + {plugin: {repo: $r, ref: $f}}' > .codeo/config.json
+        base_json=$base run
+        base_json=""
+        if [[ $verdict == ok ]]; then
+            grep -q '^ok plugin-allow: ' <<<"$out" || fail "row '$repo $ref $base' should pass: $(plugin_allow_row)"
+        else
+            grep -q '^fail plugin-allow: ' <<<"$out" || fail "row '$repo $ref $base' should fail: $(plugin_allow_row)"
+        fi
+    done < "$plugin_root/tests/plugin-allow.tsv"
+    [[ $n -ge 20 ]] || fail "the table has only $n rows"
+}
+
 doctor_markdown_has_a_plugin_pin_row() {
     jq --arg r "v$plugin_version" '.plugin = {repo: "o/codeo", ref: $r}' <<<"$healthy" > .codeo/config.json
     run --markdown
@@ -683,10 +769,10 @@ doctor_markdown_prints_one_row_per_check() {
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     [[ $(sed -n 1p <<<"$out") == '| Check | Status | Detail |' ]] || fail "no header: $out"
     [[ $(sed -n 2p <<<"$out") == '|---|---|---|' ]] || fail "no separator: $out"
-    [[ $(grep -c '^| .* | ✅ |' <<<"$out") -eq 17 ]] || fail "expected seventeen ok rows: $out"
+    [[ $(grep -c '^| .* | ✅ |' <<<"$out") -eq 18 ]] || fail "expected eighteen ok rows: $out"
     [[ $(grep -c '^ok ' <<<"$out") -eq 0 ]] || fail "plain lines leaked: $out"
     local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
-    [[ $order == config,schema,plugin-pin,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
+    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
 }
 
 doctor_markdown_marks_a_failing_check() {
@@ -697,7 +783,7 @@ doctor_markdown_marks_a_failing_check() {
     out=$md_out
     grep -qxF '| ruleset | ❌ | main does not require: qc-verdict |' <<<"$md_out" || fail "no failing row"
     [[ $(grep -c '^| .* | ❌ |' <<<"$md_out") -eq 1 ]] || fail "expected exactly one failing row"
-    [[ $(grep -c '^| .* | ✅ |' <<<"$md_out") -eq 16 ]] || fail "other rows not ok"
+    [[ $(grep -c '^| .* | ✅ |' <<<"$md_out") -eq 17 ]] || fail "other rows not ok"
     GH_CHECKS="tests" run
     [[ $rc -eq $md_rc ]] || fail "plain exit $rc differs from markdown exit $md_rc"
 }
@@ -717,7 +803,7 @@ doctor_without_the_flag_is_unchanged() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     ! grep -q '^|' <<<"$out" || fail "a table line in plain output"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 17 ]] || fail "expected seventeen ok lines"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 18 ]] || fail "expected eighteen ok lines"
 }
 
 doctor_rejects_an_unknown_argument() {
@@ -755,7 +841,7 @@ doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key() {
     run
     line=$(keys_line)
     [[ $line == 'fail config-keys: unknown key environment.hooks.preflght (misspelt, or written for a newer codeo); did you mean environment.hooks.preflight?' ]] || fail "hooks: $line"
-    [[ $(wc -l <<<"$out") -eq 17 ]] || fail "other checks did not print: $out"
+    [[ $(wc -l <<<"$out") -eq 18 ]] || fail "other checks did not print: $out"
 }
 
 doctor_config_keys_reaches_into_arrays_of_objects() {
@@ -852,6 +938,8 @@ for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_confi
     doctor_plugin_pin_cannot_verify_a_ref_that_is_not_a_tag doctor_plugin_pin_ok_when_not_pinned \
     doctor_plugin_pin_is_skipped_when_the_config_is_unusable doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version doctor_plugin_pin_cannot_verify_a_development_plugin_version \
     doctor_markdown_has_a_plugin_pin_row \
+    doctor_plugin_allow_is_ok_when_not_pinned doctor_plugin_allow_is_ok_for_an_allowed_pin doctor_plugin_allow_fails_a_repo_off_the_base_allow_list \
+    doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
     doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
     doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
     doctor_skill_runs_the_script_with_the_flag \
@@ -862,7 +950,7 @@ for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_confi
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
     doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
     doctor_reports_an_unauthenticated_gh_without_hanging \
-    doctor_outside_a_repository_prints_seventeen_lines_and_fails_cleanly \
+    doctor_outside_a_repository_prints_eighteen_lines_and_fails_cleanly \
     doctor_does_not_call_an_unusable_config_no_board doctor_accepts_a_token_that_sends_no_scopes_header \
     doctor_names_the_right_command_when_build_is_empty doctor_encodes_a_slash_in_the_base_branch \
     doctor_requires_bash_4_3 doctor_codename_ok_when_valid doctor_codename_ok_when_not_set \

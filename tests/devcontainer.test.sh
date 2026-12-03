@@ -529,6 +529,26 @@ plugins_accepts_the_allowed_pin_and_a_matching_sha() {
     pl_calls_have "plugin marketplace add kbajpai/codeo@$pl_sha_a" || fail 'a commit pin was not installed'
 }
 
+# The rule plugins.sh applies is written a second time in scripts/doctor.sh (plugin-allow); tests/doctor.test.sh runs
+# every row of this same table against doctor, so the two cannot drift.
+plugins_gives_the_verdicts_in_the_shared_table() {
+    local prepo ref base verdict n=0
+    while IFS=$'\t' read -r prepo ref base verdict; do
+        [[ -n $prepo && $prepo != '#'* ]] || continue
+        n=$((n + 1))
+        pl_setup "row$n" "$(jq -nc --arg r "$prepo" --arg f "$ref" '{repo: $r, ref: $f}')" || return 0
+        printf '%s\n' "$base" > "$pl_dir/stub/base_config"
+        pl_run
+        if [[ $verdict == ok ]]; then
+            ((pl_rc == 0)) || fail "row '$prepo $ref $base' should install: exit $pl_rc, $pl_err"
+        else
+            ((pl_rc == 1)) || fail "row '$prepo $ref $base' should be refused: exit $pl_rc"
+            ! pl_calls_have 'plugin install codeo@codeo --scope user' || fail "row '$prepo $ref $base' installed codeo"
+        fi
+    done < "$repo/tests/plugin-allow.tsv"
+    ((n >= 20)) || fail "the table has only $n rows"
+}
+
 plugins_refuses_a_repo_with_an_embedded_newline() {
     pl_setup newline '{"repo":"a/b\nc/d","ref":"v1.0.3"}' || return 0
     echo '{"plugin":{"repo":"a/b","allow":["a/b","c/d"]}}' > "$pl_dir/stub/base_config"
@@ -3110,6 +3130,7 @@ cases=(
     plugins_refuses_when_the_base_config_is_unreadable
     plugins_refuses_a_tag_that_moved_off_plugin_sha
     plugins_accepts_the_allowed_pin_and_a_matching_sha
+    plugins_gives_the_verdicts_in_the_shared_table
     plugins_refuses_a_repo_with_an_embedded_newline
     plugins_refuses_a_repo_that_is_not_owner_slash_name
     plugins_refuses_when_the_fetch_fails

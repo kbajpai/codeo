@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -84,6 +84,40 @@ else
             pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
             report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/${pin_repo:-kbajpai/codeo}/main/install.sh | bash -s -- --version $pin_ref (see docs/updating.md, Moving a project's pin)"
         fi
+    fi
+fi
+
+# plugin-allow: the pin must be one the project's default branch allows, the rule .devcontainer/scripts/plugins.sh
+# applies before it installs codeo (written twice because plugins.sh runs before any plugin is installed, so it
+# cannot source this one; tests/plugin-allow.tsv holds the rows both must agree on). The base copy of
+# .codeo/config.json is origin's default branch (from origin/HEAD, never this checkout's baseBranch): plugin.repo
+# must be owner/name (no . or .. part) and exactly in that copy's plugin.allow (default: its own plugin.repo),
+# plugin.ref a vN.N.N tag or 40 lower-case hex, plugin.sha (when set) 40 lower-case hex. An unreadable base fails.
+if [[ $config_ok -eq 0 ]]; then
+    report fail plugin-allow "skipped: config is unusable"
+else
+    allow_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
+    allow_ref=$(cfg '.plugin.ref // empty | select(type == "string")')
+    allow_sha=$(cfg '.plugin.sha // empty')
+    allow_has_sha=$(cfg '.plugin | objects | has("sha")')
+    allow_base=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
+    allow_base=${allow_base#refs/remotes/origin/}
+    if [[ -z $allow_repo || -z $allow_ref ]]; then
+        report ok plugin-allow "not pinned"
+    elif [[ ! $allow_repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ || $allow_repo == ./* || $allow_repo == ../* || $allow_repo == */. || $allow_repo == */.. ]]; then
+        report fail plugin-allow "plugin.repo $allow_repo is not owner/name"
+    elif ! allow_cfg=$(git show "origin/${allow_base:-HEAD}:.codeo/config.json" 2>/dev/null) || ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$allow_cfg"; then
+        report fail plugin-allow "cannot read origin/${allow_base:-HEAD}:.codeo/config.json"
+    elif ! jq -e --arg r "$allow_repo" '(.plugin.allow // [.plugin.repo]) | arrays | index($r)' >/dev/null 2>&1 <<<"$allow_cfg"; then
+        report fail plugin-allow "plugin.repo $allow_repo is not in the allow-list on origin/$allow_base"
+    elif [[ ! $allow_ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && ! $allow_ref =~ ^[0-9a-f]{40}$ ]]; then
+        report fail plugin-allow "plugin.ref $allow_ref is neither vX.Y.Z nor a 40-character SHA"
+    elif [[ $allow_has_sha == true && ! $allow_sha =~ ^[0-9a-f]{40}$ ]]; then
+        report fail plugin-allow "plugin.sha is not 40 hex characters"
+    elif [[ $allow_has_sha == true ]]; then
+        report ok plugin-allow "$allow_repo@$allow_ref, plugin.sha set"
+    else
+        report ok plugin-allow "$allow_repo@$allow_ref"
     fi
 fi
 

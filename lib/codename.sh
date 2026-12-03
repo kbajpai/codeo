@@ -8,9 +8,10 @@
 #   codeo_latest_release <git-url>      prints the newest vX.Y.Z release tag of the repository; nothing (exit 1) when none.
 #   codeo_home_lines <codename> <root>  prints where the home checkout lives (and, when the folder is named otherwise, how to rename it).
 #   codeo_pin_missing <config>          prints which of plugin.repo, plugin.ref the config lacks ("repo", "ref", "repo ref"), or nothing.
-#   codeo_pin_fill <config> <repo> <ref>  writes only the absent or empty pin keys, atomically; exit 1 (config untouched) on failure.
+#   codeo_pin_fill <config> <repo> <ref> [<sha>]  writes only the absent or empty pin keys, atomically; <sha> only with the ref it writes; exit 1 (config untouched) on failure.
 #   codeo_pin_url <config>              prints the git URL to look the newest release up in (CODEO_PLUGIN_URL, the config's plugin.repo,
 #                                       CODEO_PLUGIN_REPO; CODEO_PLUGIN_BASE stands in for https://github.com).
+#   codeo_pin_sha <repo> <tag>          prints the commit the release tag points at (peeled when annotated); nothing (exit 1) when unresolvable.
 #   codeo_pin_repo_error <config>       prints a line and exits 1 when plugin.repo is set but not owner/name.
 #   codeo_config_is_object <config>     succeeds when the config parses and is a JSON object.
 #   codeo_config_shape_error <config>   prints "is not valid JSON" or "is not a JSON object" (exit 1) when it is not one.
@@ -50,17 +51,17 @@ codeo_pin_missing() {
             (if ((.plugin | objects | .ref) // "") == "" then "ref" else empty end)] | join(" ")' "$1" 2>/dev/null
 }
 
-# codeo_pin_fill <config> <repo> <ref>: writes the non-empty <repo> and <ref> into .plugin, only where that key is
+# codeo_pin_fill <config> <repo> <ref> [<sha>]: writes the non-empty <repo> and <ref> into .plugin, only where that key is
 # absent or empty, keeping every other key. Atomic (temp file, then mv); on failure the temp file is removed and the
-# config is untouched (exit 1).
+# config is untouched (exit 1). The optional <sha> goes to plugin.sha only when this call writes plugin.ref and no sha is set.
 codeo_pin_fill() {
     local cfg=$1
     jq -e '(has("plugin") | not) or .plugin == null or (.plugin | type) == "object"' "$cfg" >/dev/null 2>&1 ||
         echo "codeo: .codeo/config.json plugin was not an object; replaced" >&2
-    if jq --arg r "$2" --arg f "$3" '
+    if jq --arg r "$2" --arg f "$3" --arg s "${4:-}" '
         .plugin = ((.plugin | objects) // {})
         | if $r != "" and ((.plugin.repo // "") == "") then .plugin.repo = $r else . end
-        | if $f != "" and ((.plugin.ref // "") == "") then .plugin.ref = $f else . end' "$cfg" >"$cfg.new" &&
+        | if $f != "" and ((.plugin.ref // "") == "") then .plugin.ref = $f | (if $s != "" and ((.plugin.sha // "") == "") then .plugin.sha = $s else . end) else . end' "$cfg" >"$cfg.new" &&
         mv "$cfg.new" "$cfg"; then
         return 0
     fi
@@ -89,6 +90,24 @@ codeo_pin_url() {
     repo=$(jq -r '(.plugin | objects | .repo) // ""' "$1" 2>/dev/null || true)
     [[ -n $repo ]] || repo=${CODEO_PLUGIN_REPO:-kbajpai/codeo}
     printf '%s/%s.git\n' "${CODEO_PLUGIN_BASE:-https://github.com}" "$repo"
+}
+
+# codeo_pin_sha <repo> <tag>: the commit the release tag points at, from the same place codeo_pin_url looks releases up
+# (CODEO_PLUGIN_URL, else CODEO_PLUGIN_BASE/<repo>.git). An annotated tag lists its own object first and the commit as
+# <tag>^{}; that peeled line wins. Prints nothing (exit 1) when the tag cannot be resolved to 40 hex characters.
+codeo_pin_sha() {
+    local url out line sha="" peeled=""
+    url=${CODEO_PLUGIN_URL:-${CODEO_PLUGIN_BASE:-https://github.com}/$1.git}
+    out=$(GIT_TERMINAL_PROMPT=0 git ls-remote "$url" "refs/tags/$2" "refs/tags/$2^{}" 2>/dev/null) || return 1
+    while IFS= read -r line; do
+        case ${line#*[[:space:]]} in
+            "refs/tags/$2^{}") peeled=${line%%[[:space:]]*} ;;
+            "refs/tags/$2") sha=${line%%[[:space:]]*} ;;
+        esac
+    done <<<"$out"
+    sha=${peeled:-$sha}
+    [[ $sha =~ ^[0-9a-f]{40}$ ]] || return 1
+    printf '%s\n' "$sha"
 }
 
 # codeo_config_is_object <config>: the config parses and is a JSON object.

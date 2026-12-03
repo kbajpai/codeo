@@ -1,0 +1,28 @@
+# repo<TAB>ref<TAB>origin's default-branch .codeo/config.json<TAB>verdict (ok | refuse)
+# One rule, written twice: .devcontainer/scripts/plugins.sh (refusal) and scripts/doctor.sh (plugin-allow).
+# tests/devcontainer.test.sh and tests/doctor.test.sh both run every row, so the two cannot drift.
+kbajpai/codeo	v1.0.3	{"plugin":{"repo":"kbajpai/codeo"}}	ok
+kbajpai/codeo	v1.0.3	{"plugin":{"repo":"x/y","allow":["kbajpai/codeo"]}}	ok
+kbajpai/codeo	v1.0.3	{"plugin":{"repo":"x/y","allow":["a/b","kbajpai/codeo"]}}	ok
+kbajpai/codeo	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	{"plugin":{"repo":"kbajpai/codeo"}}	ok
+my.org-1/co_deo.x	v10.20.30	{"plugin":{"repo":"my.org-1/co_deo.x"}}	ok
+evil/codeo	v1.0.3	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
+evil/codeo	v1.0.3	{"plugin":{"repo":"kbajpai/codeo","allow":["kbajpai/codeo"]}}	refuse
+kbajpai/codeo	v1.0.3	{"plugin":{"repo":"kbajpai/codeo","allow":[]}}	refuse
+kbajpai/codeo	v1.0.3	{"plugin":{"repo":"kbajpai/codeo","allow":"kbajpai/codeo"}}	refuse
+kbajpai/codeo	v1.0.3	{"plugin":{"allow":["kbajpai/codeo-fork"]}}	refuse
+Kbajpai/codeo	v1.0.3	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
+kbajpai/codeo	v1.0.3	{}	refuse
+kbajpai/codeo	v1.0.3	[]	refuse
+../codeo	v1.0.3	{"plugin":{"repo":"../codeo"}}	refuse
+./codeo	v1.0.3	{"plugin":{"repo":"./codeo"}}	refuse
+kbajpai/..	v1.0.3	{"plugin":{"repo":"kbajpai/.."}}	refuse
+kbajpai/.	v1.0.3	{"plugin":{"repo":"kbajpai/."}}	refuse
+kbajpai/codeo/extra	v1.0.3	{"plugin":{"repo":"kbajpai/codeo/extra"}}	refuse
+kbajpai	v1.0.3	{"plugin":{"repo":"kbajpai"}}	refuse
+kbajpai/co deo	v1.0.3	{"plugin":{"repo":"kbajpai/co deo"}}	refuse
+kbajpai/codeo	main	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
+kbajpai/codeo	v1.0	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
+kbajpai/codeo	v1.0.0-rc1	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
+kbajpai/codeo	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
+kbajpai/codeo	AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA	{"plugin":{"repo":"kbajpai/codeo"}}	refuse

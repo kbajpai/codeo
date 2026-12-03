@@ -265,17 +265,51 @@ run_setup() { (cd "$work/$1" && bash "$plugin_root/scripts/setup.sh" --container
 plugin_of() { jq -c .plugin "$work/$1/.codeo/config.json"; }
 
 setup_fills_only_the_missing_plugin_key() {
+    local seedsha; seedsha=$(git -C "$work/rel/seed" rev-parse 'v9.9.9^{commit}')
     pin_project pinref '{"ref":"v1.0.0"}'; run_setup pinref || fail "setup failed"
     [[ $(plugin_of pinref) == '{"ref":"v1.0.0","repo":"kbajpai/codeo"}' ]] || fail "ref-only: $(plugin_of pinref)"
     pin_project pinrepo '{"repo":"fork/codeo"}'; run_setup pinrepo || fail "setup failed"
-    [[ $(plugin_of pinrepo) == '{"repo":"fork/codeo","ref":"v9.9.9"}' ]] || fail "repo-only: $(plugin_of pinrepo)"
+    [[ $(plugin_of pinrepo) == "{\"repo\":\"fork/codeo\",\"ref\":\"v9.9.9\",\"sha\":\"$seedsha\"}" ]] || fail "repo-only: $(plugin_of pinrepo)"
     pin_project pinfull '{"repo":"fork/codeo","ref":"v1.2.3"}'; run_setup pinfull || fail "setup failed"
     [[ $(plugin_of pinfull) == '{"repo":"fork/codeo","ref":"v1.2.3"}' ]] || fail "complete pin changed"
     ! grep -q 'pinned the plugin\|wrote plugin.repo' "$work/out" || fail "a pin line for a complete pin: $(cat "$work/out")"
     pin_project pinempty '{"repo":"","ref":""}'; run_setup pinempty || fail "setup failed"
-    [[ $(plugin_of pinempty) == '{"repo":"kbajpai/codeo","ref":"v9.9.9"}' ]] || fail "empty strings: $(plugin_of pinempty)"
+    [[ $(plugin_of pinempty) == "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v9.9.9\",\"sha\":\"$seedsha\"}" ]] || fail "empty strings: $(plugin_of pinempty)"
     local doc; doc=$(cd "$work/pinempty" && bash "$plugin_root/scripts/doctor.sh" 2>/dev/null || true)
     grep -q '^ok containers' <<<"$doc" || fail "doctor disagrees: $doc"
+}
+
+setup_writes_plugin_sha_with_the_ref_it_writes() {
+    local want; want=$(git -C "$work/rel/seed" rev-parse 'v9.9.9^{commit}')
+    pin_project shaboth '{}'; run_setup shaboth || fail "setup failed"
+    [[ $(plugin_of shaboth) == "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v9.9.9\",\"sha\":\"$want\"}" ]] || fail "sha not written beside the ref: $(plugin_of shaboth)"
+    # An annotated tag lists the tag object first; the sha is the commit it peels to.
+    local b="$work/annbase"; mkdir -p "$b/ann"
+    git init -q --bare "$b/ann/codeo.git"
+    git -C "$work/rel/seed" -c user.name=t -c user.email=t@t tag -a -m rel v7.7.7
+    git -C "$work/rel/seed" push -q "$b/ann/codeo.git" v7.7.7
+    git -C "$work/rel/seed" tag -d v7.7.7 >/dev/null
+    [[ $(git --git-dir="$b/ann/codeo.git" rev-parse v7.7.7) != "$want" ]] || fail "the annotated tag is not an object of its own"
+    pin_project shaann '{"repo":"ann/codeo"}'
+    (cd "$work/shaann" && env -u CODEO_PLUGIN_URL CODEO_PLUGIN_BASE="$b" bash "$plugin_root/scripts/setup.sh" --containers >"$work/out" 2>&1) || fail "setup failed: $(cat "$work/out")"
+    [[ $(jq -r .plugin.sha "$work/shaann/.codeo/config.json") == "$want" ]] || fail "annotated tag not peeled: $(plugin_of shaann)"
+    # The sha cannot be resolved: the ref is written alone and one line says so.
+    mkdir -p "$work/nosha-bin"
+    printf '#!/bin/sh\nfor a in "$@"; do case "$a" in refs/tags/*) exit 2;; esac; done\nexec %s "$@"\n' "$(command -v git)" >"$work/nosha-bin/git"
+    chmod +x "$work/nosha-bin/git"
+    pin_project nosha '{}'
+    (cd "$work/nosha" && PATH="$work/nosha-bin:$PATH" bash "$plugin_root/scripts/setup.sh" --containers >"$work/out" 2>&1) || fail "setup failed without a sha: $(cat "$work/out")"
+    [[ $(plugin_of nosha) == '{"repo":"kbajpai/codeo","ref":"v9.9.9"}' ]] || fail "ref not written alone: $(plugin_of nosha)"
+    [[ $(grep -c 'plugin.sha' "$work/out") == 1 ]] || fail "no one-line note about the sha: $(cat "$work/out")"
+}
+
+setup_leaves_an_existing_plugin_ref_and_sha_alone() {
+    pin_project keepref '{"repo":"fork/codeo","ref":"v1.2.3"}'; run_setup keepref || fail "setup failed"
+    [[ $(plugin_of keepref) == '{"repo":"fork/codeo","ref":"v1.2.3"}' ]] || fail "sha written for a ref setup did not write: $(plugin_of keepref)"
+    pin_project keepboth '{"repo":"fork/codeo","ref":"v1.2.3","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}'; run_setup keepboth || fail "setup failed"
+    [[ $(plugin_of keepboth) == '{"repo":"fork/codeo","ref":"v1.2.3","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}' ]] || fail "pin changed: $(plugin_of keepboth)"
+    pin_project keepsha '{"repo":"fork/codeo","sha":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}'; run_setup keepsha || fail "setup failed"
+    [[ $(jq -r .plugin.sha "$work/keepsha/.codeo/config.json") == bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb ]] || fail "an existing sha was replaced: $(plugin_of keepsha)"
 }
 
 setup_reports_a_failed_pin_write() {
@@ -310,10 +344,10 @@ the_ref_comes_from_the_repository_the_config_names() {
     done
     pin_project forkref '{"repo":"fork/codeo"}'
     (cd "$work/forkref" && env -u CODEO_PLUGIN_URL CODEO_PLUGIN_BASE="$b" bash "$plugin_root/scripts/setup.sh" --containers >"$work/out" 2>&1) || fail "setup failed: $(cat "$work/out")"
-    [[ $(plugin_of forkref) == '{"repo":"fork/codeo","ref":"v2.0.0"}' ]] || fail "ref not from the fork: $(plugin_of forkref)"
+    [[ $(jq -c "del(.sha)" <<<"$(plugin_of forkref)") == '{"repo":"fork/codeo","ref":"v2.0.0"}' ]] || fail "ref not from the fork: $(plugin_of forkref)"
     pin_project noforkref '{}'
     (cd "$work/noforkref" && env -u CODEO_PLUGIN_URL CODEO_PLUGIN_BASE="$b" bash "$plugin_root/scripts/setup.sh" --containers >"$work/out" 2>&1) || fail "setup failed"
-    [[ $(plugin_of noforkref) == '{"repo":"kbajpai/codeo","ref":"v9.0.0"}' ]] || fail "default lookup: $(plugin_of noforkref)"
+    [[ $(jq -c "del(.sha)" <<<"$(plugin_of noforkref)") == '{"repo":"kbajpai/codeo","ref":"v9.0.0"}' ]] || fail "default lookup: $(plugin_of noforkref)"
     git -C "$work/rel/seed" tag -d v2.0.0 v9.0.0 >/dev/null
 }
 
@@ -662,7 +696,7 @@ for c in stamp_bumps_only_what_changed codeos_dockerfile_equals_the_template_out
     setup_codename_with_containers_writes_it_into_a_codenameless_config setup_refuses_another_codename_on_a_config_that_has_one setup_refuses_a_todo_repository_before_deriving_a_codename setup_says_where_the_home_checkout_lives \
     an_underivable_repo_name_fails_before_any_write setup_containers_writes_the_plugin_pin the_plugin_pin_fails_soft_without_a_release \
     a_base_branch_other_than_main_is_followed overlays_name_the_base_branch a_bad_base_branch_is_refused a_prefix_codename_does_not_leak dots_in_owner_and_repo_survive \
-    setup_fills_only_the_missing_plugin_key setup_reports_a_failed_pin_write setup_notes_kept_seeds_once the_ref_comes_from_the_repository_the_config_names setup_refuses_an_invalid_config_before_the_pin setup_refuses_a_plugin_repo_that_is_not_an_owner_and_name setup_refuses_a_todo_base_branch_before_any_write setup_refuses_a_bad_base_branch_before_any_write setup_follows_a_slash_base_branch_and_defaults_an_absent_one pin_fill_says_when_it_replaces_a_plugin_that_is_not_an_object \
+    setup_fills_only_the_missing_plugin_key setup_writes_plugin_sha_with_the_ref_it_writes setup_leaves_an_existing_plugin_ref_and_sha_alone setup_reports_a_failed_pin_write setup_notes_kept_seeds_once the_ref_comes_from_the_repository_the_config_names setup_refuses_an_invalid_config_before_the_pin setup_refuses_a_plugin_repo_that_is_not_an_owner_and_name setup_refuses_a_todo_base_branch_before_any_write setup_refuses_a_bad_base_branch_before_any_write setup_follows_a_slash_base_branch_and_defaults_an_absent_one pin_fill_says_when_it_replaces_a_plugin_that_is_not_an_object \
     setup_refuses_a_bad_codename_before_the_pin_is_written setup_refuses_a_non_object_repo_before_any_write setup_without_origin_head_writes_nothing_with_containers force_does_not_write_through_a_symlink containers_render_needs_no_perl; do
     "$c"
 done

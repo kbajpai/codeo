@@ -58,7 +58,7 @@ run_containers() {
 # the rendered files agree and the container can install codeo. Only the missing key is written: a fork's plugin.repo
 # stays. The ref fails soft: no release, no pin, files still written.
 write_pin() {
-    local cfg="$CODEO_STATE_DIR/config.json" missing pin="" repo=${CODEO_PLUGIN_REPO:-kbajpai/codeo} r=""
+    local cfg="$CODEO_STATE_DIR/config.json" missing pin="" repo=${CODEO_PLUGIN_REPO:-kbajpai/codeo} r="" sha="" have_repo
     msg=$(codeo_config_shape_error "$cfg") || codeo_die "config.json $msg"
     msg=$(codeo_pin_repo_error "$cfg") || codeo_die "$msg"
     missing=$(codeo_pin_missing "$cfg")
@@ -70,7 +70,13 @@ write_pin() {
         fi
     fi
     [[ $missing == *repo* ]] && r=$repo
-    codeo_pin_fill "$cfg" "$r" "$pin" || codeo_die "cannot write the plugin pin into .codeo/config.json"
+    # plugin.sha is recorded beside the plugin.ref setup writes (and only then), from the repo the pin names.
+    if [[ -n $pin ]]; then
+        have_repo=$(jq -r '(.plugin | objects | .repo) // ""' "$cfg" 2>/dev/null || true)
+        sha=$(codeo_pin_sha "${have_repo:-$repo}" "$pin") ||
+            echo "codeo: could not resolve plugin.sha for $pin, so plugin.ref is written alone; add plugin.sha to .codeo/config.json to pin the commit"
+    fi
+    codeo_pin_fill "$cfg" "$r" "$pin" "$sha" || codeo_die "cannot write the plugin pin into .codeo/config.json"
     if [[ -n $pin ]]; then
         echo "codeo: pinned the plugin to $pin in .codeo/config.json"
     else
