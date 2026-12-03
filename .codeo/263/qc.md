@@ -10,6 +10,8 @@
 
 Round 3, stopped at step 2: Q1 is open (a new footprint overlap with #201). The sync found the branch already contains `origin/main` (graded base would be 59b4c8e); the build passes. Nothing else is run until Q1 is answered.
 
+## Questions
+
 ### Q1 — #201 overlaps this branch: proceed and coordinate, sequence after #201, or re-scope?
 
 **Why it matters:** `overlap.sh 263` (round 3, exit 0) printed overlaps with #201 that no dossier of this issue has raised:
