@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q4 are answered (all the recommended option). The plan is drafted in `.codeo/263/plan-draft.md` (four tasks) and waits for the engineer's approval; nothing under `docs/plans/` is written yet.
-
-## Questions
+Round 1. Q1-Q4 answered; the draft is approved and written (`docs/plans/2026-12-03-shell-completions-263.md`, unstaged). `overlap.sh` found #257 on `.devcontainer/README.md` and `docs/container-templates.md`: Q5 is open and the outcome waits for it.
 
 ### Q1 — Do the completions ship as two more downloaded files, or does `codeo` print them itself?
 
@@ -78,6 +76,16 @@ One consequence under any option, the same as the man page has today: a `codeo` 
 **Answer:**
 A. Proceed and coordinate: one function (`upd_completions`) called from one line in `cmd_update`. The two-run consequence for an older `codeo` stays documented here and is not folded into #264. You said: "Go with your recommendations".
 
+### Q5 — #257 also edits `.devcontainer/README.md` and `docs/container-templates.md`: proceed, sequence, or re-scope?
+
+**Why it matters:** two branches editing the same documentation files merge cleanly only if their edits do not touch the same lines; where they do, the later one resolves a conflict.
+
+What overlaps (as `overlap.sh` printed it): `glob:.devcontainer/README.md` and `glob:docs/container-templates.md`. The other workflow is #257, branch `docs/257-correct-wording-leftovers-239-243`, assignee kbajpai, step `plan` finished (its plan, `docs/plans/2026-12-03-correct-wording-leftovers-257.md`, is the only file it has changed so far; it waits on `/codeo:implement`). Its footprint is wording corrections in those two pages and `docs/troubleshooting.md`, `CONTRIBUTING.md`, `scripts/intake.sh`, `docs/dossier.md`, `scripts/inflight.sh`, `docs/handoff.md`. This plan edits the install-line code blocks, the `codeo update` paragraph and one table row in them (Task 3), not wording elsewhere in them.
+
+**Options:** *proceed and coordinate* (my recommendation: the edits are to different lines, and whichever merges second rebases; neither plan's tests pin the other's text) · *sequence after #257* (wait for it to merge, then write Task 3 against its wording) · *re-scope* (move the documentation task into a later issue; leaves the install line unchanged here, so the second acceptance criterion is not met by the install line).
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-03 — `init.md` asked how #260 relates: it is the rewrite of `cmd_update` this change adds a step to, and it lists shell completions as out of its scope. Q4 asks how to order the two.
@@ -101,3 +109,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-03 — Q1-Q4 raised · cost: codeo 1.0.14 · 2m · fable-5-2 95k in + 852k cached / 10k out
 - 2026-12-03 — Q1-Q4 answered ("Go with your recommendations"); draft written, awaiting approval · cost: codeo 1.0.14 · 8m · fable-5-2 99k in + 1.1M cached / 11k out · sonnet-5-5 141k in + 978k cached / 21k out
+- 2026-12-03 — plan approved and written; Q5 raised (overlap with #257) · cost: codeo 1.0.14 · 11m · fable-5-2 99k in + 1.1M cached / 11k out · sonnet-5-5 145k in + 1.6M cached / 24k out
