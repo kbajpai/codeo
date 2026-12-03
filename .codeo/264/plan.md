@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 answered (A, only when missing, proceed and coordinate). The plan is drafted at `.codeo/264/plan-draft.md` and waits for the engineer's approval; nothing is open. After approval: write `docs/plans/2026-12-03-man-page-bootstrap-264.md`, commit the footprint, check overlaps, write the outcome.
+Plan approved and written to `docs/plans/2026-12-03-man-page-bootstrap-264.md` (unstaged); footprint committed. `overlap.sh` found overlaps with #257, #262 and #263, which have footprints now: Q4-Q6 are open. The outcome waits for them.
 
 ## Questions
 
@@ -45,6 +45,30 @@ Only when missing. Chosen by the engineer: "Go with your recommendations".
 **Answer:**
 Proceed and coordinate. Chosen by the engineer: "Go with your recommendations".
 
+### Q4 — #257 (`docs/257-correct-wording-leftovers-239-243`, kbajpai, step plan) shares `glob:.devcontainer/README.md` and `glob:CONTRIBUTING.md`. How do we proceed?
+
+**Why it matters:** #257 corrects wording in docs. This plan edits `.devcontainer/README.md` at the `codeo update` paragraph (line ~116) and the `man codeo` paragraph (~184), and adds two sentences to `CONTRIBUTING.md`'s *Editing a container template*. Both are small text edits in places #257 may or may not touch; a conflict would be textual and resolved by hand. Nothing else overlaps.
+
+**Options:** *proceed and coordinate* (my recommendation: whoever merges second rebases; no code is shared) · *sequence after #257* · *re-scope*.
+
+**Answer:**
+
+### Q5 — #262 (`feat/262-add-codeo-update-dry-run`, kbajpai, step init, waiting on its own Q5-Q6) shares eight paths. How do we proceed?
+
+**Why it matters:** shared: `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:templates/containers.manifest`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:.devcontainer/README.md`, `glob:docs/updating.md`, `glob:tests/codeo-command.test.sh`. The rendered copies and the manifest are regenerated (`containers.sh --stamp`, `--force`), so those conflicts are mechanical. The real coupling is this plan's: from this change on, the template `codeo` holds a copy of `codeo.1`, so whichever branch edits `codeo.1` must run `bash tools/man-embed.sh` too. #262's branch does not have that tool until this merges; after it does, its rebase must run it (`tests/man-embed.test.sh` fails otherwise and says so). Nothing in this plan touches `cmd_update`.
+
+**Options:** *proceed and coordinate* (my recommendation: this is the smaller change and can merge first; #262 then rebases, runs `bash tools/man-embed.sh`, `--stamp` and `--force`) · *sequence after #262* (then this plan is redone against its `codeo.1`) · *re-scope*.
+
+**Answer:**
+
+### Q6 — #263 (`feat/263-ship-bash-zsh-completions-codeo`, kbajpai, step init, waiting on `/codeo:plan`) shares ten paths. How do we proceed?
+
+**Why it matters:** shared: `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:templates/containers.manifest`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:.devcontainer/README.md`, `glob:docs/quickstart.md`, `glob:docs/updating.md`, `glob:tests/codeo-command.test.sh`, `glob:tests/quickstart.test.sh`. Same coupling as Q5: completions will extend `codeo.1`, so that branch must run `bash tools/man-embed.sh` after this merges. It also edits `docs/quickstart.md` and `tests/quickstart.test.sh`, where this plan removes the "second time" sentence and adds one case; those hunks are separate.
+
+**Options:** *proceed and coordinate* (my recommendation, as Q5) · *sequence after #263* · *re-scope*.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-03 — the "run it a second time" sentence is no longer in `README.md` (#261 moved it). It is in `docs/updating.md`, `docs/quickstart.md` and `.devcontainer/README.md`; the plan removes it from all three. The CHANGELOG entry for #233 that mentions running update twice is history and stays.
@@ -70,3 +94,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-03 — Q1-Q3 raised · cost: codeo 1.0.14 · 2m · fable-5-2 65k in + 446k cached / 6k out
 - 2026-12-03 — Q1-Q3 answered; plan drafted to .codeo/264/plan-draft.md, awaiting review · cost: codeo 1.0.14 · 8m · fable-5-2 83k in + 637k cached / 10k out · sonnet-5-5 126k in + 1.1M cached / 25k out
+- 2026-12-03 — plan approved and written; footprint committed; overlaps with #257, #262, #263 raised as Q4-Q6 · cost: codeo 1.0.14 · 11m · fable-5-2 83k in + 637k cached / 10k out · sonnet-5-5 132k in + 1.7M cached / 29k out
