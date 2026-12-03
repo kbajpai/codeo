@@ -96,6 +96,7 @@ What overlaps (printed by `overlap.sh`, quoted verbatim): `glob:.devcontainer/RE
 **Options:** *proceed and coordinate* (my recommendation; whoever merges second re-runs `bash scripts/containers.sh --stamp` and `--force` and resolves the textual conflicts) · *sequence after #262* · *re-scope* (not offered by me: this change cannot shrink further without dropping a criterion).
 
 **Answer:**
+A. Proceed and coordinate. You said: "Proceed & Coordinate".
 
 ### Q7 — #264 now plans edits to the same files as this plan: proceed, sequence, or re-scope?
 
@@ -106,6 +107,7 @@ What overlaps (verbatim): `glob:.devcontainer/README.md`, `glob:.devcontainer/co
 **Options:** *proceed and coordinate* (my recommendation: Tasks 1-3 are written against today's files and the second to merge carries the man-page change across; the completion code itself is independent of how the page is carried) · *sequence after #264* (write Tasks 1-2's man page edits against its result; the cost is waiting for it) · *re-scope* (leave the man page entry for `completion` and the `update` sentence to a follow-up; the manual would then lack `completion` until it lands).
 
 **Answer:**
+A. Proceed and coordinate. You said: "Proceed & Coordinate".
 
 ## Notes
 
@@ -119,7 +121,7 @@ What overlaps (verbatim): `glob:.devcontainer/README.md`, `glob:.devcontainer/co
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/completion.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/manpage.test.sh, tests/quickstart.test.sh, docs/quickstart.md, docs/setting-up.md, docs/updating.md, docs/container-templates.md, docs/plans/2026-12-03-shell-completions-263.md, changelog.d/263.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #257 — .devcontainer/README.md and docs/container-templates.md, different lines (Q5)
+sequenced:  beside #257 — .devcontainer/README.md and docs/container-templates.md, different lines (Q5); beside #262 — cmd_update, templates, manifest, tests and docs (Q6); beside #264 — cmd_update, codeo.1 and its template, tests and docs (Q7)
 ```
 
 ## Outcome
