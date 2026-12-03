@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 3
+# codeo-template: 7
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -126,17 +126,18 @@ DESCRIPTION
   help; after a --, an argument that begins with - is a usage error.
 
   Commands:
-    home      start the home dev container
-    issue     start work on issue N
-    shell     open a shell in the home or issue environment
-    open      open the issue's sandbox in VS Code
-    list      list issue containers and sandboxes
-    rm        remove the issue's container or sandbox
-    go        start the issue and open its container
-    done      prove the issue finished and remove its container or sandbox
-    default   show or set the default kind for issue
-    update    update codeo and its scripts
-    help      show help for codeo or one of its commands
+    home        start the home dev container
+    issue       start work on issue N
+    shell       open a shell in the home or issue environment
+    open        open the issue's sandbox in VS Code
+    list        list issue containers and sandboxes
+    rm          remove the issue's container or sandbox
+    go          start the issue and open its container
+    done        prove the issue finished and remove its container or sandbox
+    default     show or set the default kind for issue
+    update      update codeo and its scripts
+    completion  print the bash or zsh completion script
+    help        show help for codeo or one of its commands
 
 OPTIONS
   -h, --help     print this help and exit
@@ -534,9 +535,11 @@ SYNOPSIS
 DESCRIPTION
   Download codeo and its four scripts, check each is a non-empty script, and only then move them
   into place, codeo last. It also downloads the man page and installs it as
-  $HOME/.local/share/man/man1/codeo.1; a problem with the page is one note on stderr and the update
-  continues. A failed download or check changes nothing installed; a failed install names which
-  files are new and which are still old.
+  $HOME/.local/share/man/man1/codeo.1, and writes the bash and zsh completions with the new codeo to
+  $HOME/.local/share/bash-completion/completions/codeo and
+  $HOME/.local/share/zsh/site-functions/_codeo; a problem with the page or with a completion is one
+  note on stderr and the update continues. A failed download or check changes nothing installed; a
+  failed install names which files are new and which are still old.
 
 OPTIONS
   -h, --help  print this help and exit
@@ -553,13 +556,200 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_HOME     the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL  the base URL the scripts are downloaded from
-  HOME           where the man page is installed ($HOME/.local/share/man/man1)
+  HOME           where the man page ($HOME/.local/share/man/man1) and the completions
+                 ($HOME/.local/share/bash-completion/completions,
+                 $HOME/.local/share/zsh/site-functions) are installed
 
 EXAMPLES
   codeo update
 HELP
             ;;
+        completion)
+            cat <<'HELP'
+NAME
+  codeo completion - print the bash or zsh completion script
+
+SYNOPSIS
+  codeo completion bash|zsh
+
+DESCRIPTION
+  Print a completion script for the shell named, built from codeo's own help texts: Tab completes
+  the commands, each command's options and, for codeo default, codeo help and codeo completion, their
+  values. It offers nothing after a --, and it never runs codeo, docker, sbx or git. The install line
+  and codeo update write the script to these files:
+    bash  ~/.local/share/bash-completion/completions/codeo
+    zsh   ~/.local/share/zsh/site-functions/_codeo
+  zsh finds the second when this directory is on fpath before compinit runs, which
+  this line in ~/.zshrc does (compinit must run after it):
+    fpath=(~/.local/share/zsh/site-functions $fpath)
+
+OPTIONS
+  bash        print the script for bash 3.2 or later
+  zsh         print the script for zsh
+  -h, --help  print this help and exit
+  --          end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  success
+  2  usage error
+
+ENVIRONMENT
+  none
+
+EXAMPLES
+  codeo completion bash
+  codeo completion bash > ~/.local/share/bash-completion/completions/codeo
+  codeo completion zsh > ~/.local/share/zsh/site-functions/_codeo
+HELP
+            ;;
         *) return 1 ;;
+    esac
+}
+
+# comp_section <page> <heading>: the lines of one section of a help page.
+comp_section() {
+    help_text "$1" | awk -v t="$2" '/^[A-Z][A-Z ]*$/{on=($0==t); next} on'
+}
+
+# comp_commands: print "name<TAB>description" for each command of the overview's Commands: list.
+comp_commands() {
+    comp_section overview DESCRIPTION | awk '/^    [a-z]/ {n=$1; sub(/^    [a-z]+ +/, ""); print n "\t" $0}'
+}
+
+# comp_options <page>: print "flag<TAB>description" for each flag of the page's OPTIONS rows that begin with -,
+# except --; a row of several flags ("-h, --help") gives one line per flag.
+comp_options() {
+    local line col desc f
+    local re='^  (-[^ ]*(, -[^ ]*)*)  +(.*)$'
+    while IFS= read -r line; do
+        [[ "$line" =~ $re ]] || continue
+        col=${BASH_REMATCH[1]}
+        desc=${BASH_REMATCH[3]}
+        for f in ${col//,/ }; do
+            [[ "$f" == -- ]] || printf '%s\t%s\n' "$f" "$desc"
+        done
+    done < <(comp_section "$1" OPTIONS)
+}
+
+# comp_values <page>: print "value<TAB>description" for each OPTIONS row of the page that begins with neither - nor <.
+comp_values() {
+    local line
+    local re='^  ([^-< ][^ ]*)  +(.*)$'
+    while IFS= read -r line; do
+        [[ "$line" =~ $re ]] || continue
+        printf '%s\t%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"
+    done < <(comp_section "$1" OPTIONS)
+}
+
+# comp_words: read "word<TAB>description" lines; print the words on one line, separated by spaces.
+comp_words() {
+    cut -f1 | tr '\n' ' ' | sed 's/ $//'
+}
+
+# comp_bash: print the bash completion script. One function, a case on the command word and a compgen per branch:
+# only complete, compgen, COMP_WORDS, COMP_CWORD and COMPREPLY, so it loads in bash 3.2 without bash-completion.
+comp_bash() {
+    local name _d words values
+    cat <<'HEAD'
+# bash completion for codeo
+# Generated by `codeo completion bash` from the help texts of codeo; see `codeo completion --help`.
+_codeo() {
+    local cur=${COMP_WORDS[COMP_CWORD]} i
+    COMPREPLY=()
+HEAD
+    printf '    if [ "$COMP_CWORD" -eq 1 ]; then\n        COMPREPLY=($(compgen -W "%s %s" -- "$cur"))\n        return 0\n    fi\n' \
+        "$(comp_commands | comp_words)" "$(comp_options overview | comp_words)"
+    cat <<'MID'
+    i=1
+    while [ "$i" -lt "$COMP_CWORD" ]; do
+        [ "${COMP_WORDS[i]}" = -- ] && return 0
+        i=$((i + 1))
+    done
+    case "${COMP_WORDS[1]}" in
+MID
+    while IFS=$'\t' read -r name _d; do
+        words=$(comp_options "$name" | comp_words)
+        if [[ "$name" == help ]]; then values=$(comp_commands | comp_words); else values=$(comp_values "$name" | comp_words); fi
+        printf '        %s)\n            if [ "${cur#-}" != "$cur" ]; then\n                COMPREPLY=($(compgen -W "%s" -- "$cur"))\n            else\n                COMPREPLY=($(compgen -W "%s" -- "$cur"))\n            fi\n            ;;\n' \
+            "$name" "$words" "$values"
+    done < <(comp_commands)
+    cat <<'TAIL'
+    esac
+    return 0
+}
+complete -F _codeo codeo
+TAIL
+}
+
+# comp_quote <text>: print the text as one zsh single-quoted word.
+comp_quote() {
+    local t=${1//\'/\'\\\'\'}
+    printf "'%s'" "$t"
+}
+
+# comp_zsh_array <name> <word-list-command...>: print "    name=(" with one 'word:description' line per row of
+# the command's output and ")". A ":" in a word is escaped; a "'" in a description is closed, escaped and reopened.
+comp_zsh_array() {
+    local arr=$1 w d
+    shift
+    printf '            %s=(\n' "$arr"
+    while IFS=$'\t' read -r w d; do
+        w=${w//:/\\:}
+        printf '                %s\n' "$(comp_quote "$w:$d")"
+    done < <("$@")
+    printf '            )\n'
+}
+
+# comp_zsh: print the zsh completion script: a #compdef file whose _codeo describes the commands, flags and values.
+comp_zsh() {
+    local name _d
+    printf '%s\n' '#compdef codeo' \
+        "# Generated by \`codeo completion zsh\` from the help texts of codeo; see \`codeo completion --help\`." \
+        '_codeo() {' \
+        '    local -a cmds opts vals' \
+        '    local w' \
+        '    if (( CURRENT == 2 )); then' \
+        '        cmds=('
+    while IFS=$'\t' read -r name _d; do
+        printf '            %s\n' "$(comp_quote "${name//:/\\:}:$_d")"
+    done < <(comp_commands)
+    printf '%s\n' '        )' '        opts=('
+    while IFS=$'\t' read -r name _d; do
+        printf '            %s\n' "$(comp_quote "${name//:/\\:}:$_d")"
+    done < <(comp_options overview)
+    printf '%s\n' '        )' \
+        "        _describe -t commands 'command' cmds" \
+        "        _describe -o 'option' opts" \
+        '        return' \
+        '    fi' \
+        '    for w in "${(@)words[2,CURRENT-1]}"; do' \
+        '        [ "$w" = -- ] && return 1' \
+        '    done' \
+        '    opts=() vals=()' \
+        '    case "$words[2]" in'
+    while IFS=$'\t' read -r name _d; do
+        printf '        %s)\n' "$name"
+        comp_zsh_array opts comp_options "$name"
+        if [[ "$name" == help ]]; then comp_zsh_array vals comp_commands; else comp_zsh_array vals comp_values "$name"; fi
+        printf '            ;;\n'
+    done < <(comp_commands)
+    printf '%s\n' '    esac' \
+        '    if [[ "$words[CURRENT]" == -* ]]; then' \
+        "        _describe -o 'option' opts" \
+        '    else' \
+        "        _describe 'value' vals" \
+        '    fi' \
+        '}' \
+        'if [ "$funcstack[1]" = "_codeo" ]; then _codeo "$@"; else compdef _codeo codeo; fi'
+}
+
+# cmd_completion <bash|zsh>: print the completion script of that shell on stdout.
+cmd_completion() {
+    [[ $# -eq 1 ]] || short_usage
+    case "$1" in
+        bash) comp_bash ;;
+        zsh) comp_zsh ;;
+        *) short_usage ;;
     esac
 }
 
@@ -1249,6 +1439,54 @@ upd_man_note() {
     echo "codeo: note: $1; the man page was not updated" >&2 || true
 }
 
+# upd_comp_note <shell> <what>: one stderr note that a shell's completion was not updated. A failed write is
+# harmless: a completion problem must never fail the update.
+upd_comp_note() {
+    echo "codeo: note: $2; the $1 completion was not updated" >&2 || true
+}
+
+# upd_completions <codeo-path>: install the bash and zsh completions, each generated by the newly installed
+# codeo through a file in $upd_tmp and accepted only when non-empty and starting with "#". The two shells are
+# independent; a problem with one is a note on stderr and the other goes on. Always returns 0 and every step
+# is guarded, so nothing here can fail the update under set -e. An existing file changes only by the final mv.
+upd_completions() {
+    local codeo_path=$1 sh tmp target dir first
+    if [[ -z "${HOME:-}" ]]; then
+        echo "codeo: note: HOME is not set; the bash and zsh completions were not updated" >&2 || true
+        return 0
+    fi
+    for sh in bash zsh; do
+        tmp=$upd_tmp/completion.$sh
+        if [[ "$sh" == bash ]]; then
+            target=$HOME/.local/share/bash-completion/completions/codeo
+        else
+            target=$HOME/.local/share/zsh/site-functions/_codeo
+        fi
+        dir=${target%/*}
+        if ! CODEO_NO_MAN_PAGE=1 "$codeo_path" completion "$sh" >"$tmp" 2>/dev/null </dev/null; then
+            upd_comp_note "$sh" "could not generate it with $codeo_path completion $sh"
+            continue
+        fi
+        first=""
+        first=$(head -n 1 "$tmp" 2>/dev/null) || first=""
+        if [[ ! -s "$tmp" || "$first" != "#"* ]]; then
+            upd_comp_note "$sh" "$codeo_path completion $sh printed no completion script"
+            continue
+        fi
+        if mkdir -p "$dir" 2>/dev/null && chmod 644 "$tmp" 2>/dev/null; then
+            echo "installing $sh completion" 2>/dev/null || true
+            if mv -f "$tmp" "$target" 2>/dev/null; then
+                echo "installed $sh completion" 2>/dev/null || true
+            else
+                upd_comp_note "$sh" "could not install the completion into $dir"
+            fi
+        else
+            upd_comp_note "$sh" "could not install the completion into $dir"
+        fi
+    done
+    return 0
+}
+
 # cmd_update: replace codeo and its four scripts, and the man page, with the latest from the raw URL; a
 # failed script download changes nothing. All five scripts are downloaded into a fresh directory in the home
 # directory, each non-empty and starting with "#!", then the man page (non-empty, starting with "."); only
@@ -1348,6 +1586,7 @@ cmd_update() {
         die "update failed part-way: all four scripts${man_ok:+ and the man page} are new, codeo is still old; run codeo update again to finish"
     echo "installed codeo" 2>/dev/null || true
     upd_new=""
+    upd_completions "$self"
     if [[ -n "$man_ok" ]]; then
         echo "updated codeo, its four scripts and its man page" 2>/dev/null || true
     else
@@ -1643,8 +1882,15 @@ With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo g
 .TP
 \fBcodeo update\fR
 Download codeo and its four scripts, check each is a non-empty script, and only then move them into place, codeo last.
-It also downloads this man page and installs it as \fB$HOME/.local/share/man/man1/codeo.1\fR; a problem with the page is one note on stderr and the update continues.
+It also downloads this man page and installs it as \fB$HOME/.local/share/man/man1/codeo.1\fR.
+It then writes the bash and zsh completions, generated by the new codeo, to \fB$HOME/.local/share/bash\-completion/completions/codeo\fR and \fB$HOME/.local/share/zsh/site\-functions/_codeo\fR; a problem with the page or with a completion is one note on stderr and the update continues.
 A failed download or check changes nothing installed; a failed install names which files are new and which are still old.
+.TP
+\fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
+Print the completion script of that shell, built from the help texts.
+Tab then completes the commands, each command's options and the values of \fBcodeo default\fR, \fBcodeo help\fR and \fBcodeo completion\fR, and offers nothing after a \fB\-\-\fR.
+It never runs \fBcodeo\fR, \fBdocker\fR, \fBsbx\fR or \fBgit\fR.
+zsh finds its file when the directory is on \fBfpath\fR before \fBcompinit\fR runs, which \fBfpath=(~/.local/share/zsh/site\-functions $fpath)\fR in \fB~/.zshrc\fR does; \fBcompinit\fR must run after it.
 .TP
 \fBcodeo help\fR [\fIcommand\fR]
 With no argument, print the overview of codeo and its commands.
@@ -1722,8 +1968,8 @@ The home checkout \fBcodeo go\fR and \fBcodeo done\fR work in.
 The VS Code program \fBcodeo open\fR starts.
 .TP
 .B HOME
-Where \fBcodeo update\fR installs this page: \fB$HOME/.local/share/man/man1\fR.
-Any other \fBcodeo\fR command installs it there when it is missing.
+Where \fBcodeo update\fR installs this page (\fB$HOME/.local/share/man/man1\fR) and the completions (\fB$HOME/.local/share/bash\-completion/completions\fR, \fB$HOME/.local/share/zsh/site\-functions\fR).
+Any other \fBcodeo\fR command installs the page there when it is missing.
 .SH FILES
 .TP
 .B ~/.local/bin/codeo
@@ -1738,6 +1984,12 @@ The saved default kind, written by \fBcodeo default\fR.
 .TP
 .B ~/.local/share/man/man1/codeo.1
 This page.
+.TP
+.B ~/.local/share/bash\-completion/completions/codeo
+The bash completion, printed by \fBcodeo completion bash\fR; the install line and \fBcodeo update\fR write it.
+.TP
+.B ~/.local/share/zsh/site\-functions/_codeo
+The zsh completion, printed by \fBcodeo completion zsh\fR; the install line and \fBcodeo update\fR write it.
 .SH EXAMPLES
 .nf
 codeo issue 42
@@ -1757,7 +2009,7 @@ CODEO_MAN_PAGE
 
 # Writes the man page from the copy embedded above when none is installed. An older codeo cannot fetch the page during
 # its own update (#264), so the new one installs it on its first command. Never prints and never fails: any problem
-# leaves the page missing and the command goes on.
+# leaves the page missing and the command goes on. It is skipped for the update's own completion run.
 ensure_man_page() {
     local man_dir page tmp
     [[ -n "${HOME:-}" ]] || return 0
@@ -1781,7 +2033,7 @@ main() {
     local cmd=$1
     shift
     cur_cmd=$cmd
-    [[ "$cmd" == update ]] || ensure_man_page
+    [[ "$cmd" == update || -n "${CODEO_NO_MAN_PAGE:-}" ]] || ensure_man_page
     case "$cmd" in
         help | -h | --help | --version | -v) ;;
         *)
@@ -1804,6 +2056,7 @@ main() {
         done) cmd_done ${ARGS[@]+"${ARGS[@]}"} ;;
         default) cmd_default ${ARGS[@]+"${ARGS[@]}"} ;;
         update) cmd_update ${ARGS[@]+"${ARGS[@]}"} ;;
+        completion) cmd_completion ${ARGS[@]+"${ARGS[@]}"} ;;
         help) cmd_help "$@" ;;
         -h | --help)
             [[ $# -eq 0 ]] || short_usage
