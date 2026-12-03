@@ -63,7 +63,7 @@
 #                           about an in-flight workflow (default 7; more than this is parked)
 #   models{subagent,reviewer}
 #   modules[]               optional modules the project enables
-#   plugin{repo,ref}        optional; the codeo plugin this project pins: repo (owner/name) and ref (a tag or branch); read by the dev container's plugins.sh
+#   plugin{repo,ref,sha,allow[]}  optional; the codeo plugin this project pins: repo (owner/name), ref (a vN.N.N tag or a 40-hex commit), sha (40 hex: the commit the tag must resolve to) and allow[] (repos the default branch permits, default just its own plugin.repo); read by the dev container's plugins.sh
 #   stacks[]                optional; names recorded by setup.sh --stack (informational only)
 #   ci{requiredChecks[]}    optional; checks the project's CI requires before a merge
 

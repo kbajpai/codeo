@@ -135,7 +135,7 @@ docs_and_plans_dirs_default_and_override() {
 }
 
 env_key_reference_lists_plugin() {
-    grep -qE '^#   plugin\{repo,ref\} ' "$plugin_root/lib/env.sh" || fail 'lib/env.sh does not document the plugin key'
+    grep -qE '^#   plugin\{repo,ref,sha,allow\[\]\} ' "$plugin_root/lib/env.sh" || fail 'lib/env.sh does not document the plugin key'
 }
 
 for c in env_key_reference_lists_plugin docs_and_plans_dirs_default_and_override todo_marker_is_refused_for_each_required_key setup_then_validate_refuses_a_repo_without_origin failures_print_exactly_one_line resolves_project_root_from_a_subdirectory missing_config_names_the_file \

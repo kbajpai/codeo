@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # Installs the two Claude Code plugins the project's issue containers need: superpowers, and codeo at the
 # version pinned in .codeo/config.json (plugin.repo and plugin.ref). Safe to re-run: what is already
 # installed at the pin is left alone, and a changed pin (repo or ref) replaces the installed codeo. Claude loads
 # plugins when a session starts, so a session already open will not see a change until it restarts.
+# codeo is installed only from a repo the project's default branch allows (plugin.allow in the default
+# branch's copy of .codeo/config.json, else that copy's own plugin.repo; never the checkout's copy, which a
+# branch controls), at a vN.N.N tag or a 40-hex commit, and, when plugin.sha is set, only when the tag
+# resolves to that commit. A refusal leaves codeo uninstalled and superpowers installed.
 # Prints "plugins: ..." lines on stdout; exits 1 with the reason on stderr when either plugin is
 # not installed at the end.
 #
@@ -34,15 +38,57 @@ has_plugin 'superpowers@superpowers-marketplace' || {
 }
 
 repo=$(jq -r '.plugin.repo // empty' "$root/.codeo/config.json" 2>/dev/null || true)
+sha=$(jq -r '.plugin.sha // empty' "$root/.codeo/config.json" 2>/dev/null || true)
 ref=$(jq -r '.plugin.ref // empty' "$root/.codeo/config.json" 2>/dev/null || true)
 have_ref=$(jq -r '.codeo.source.ref // empty' "$config_dir/plugins/known_marketplaces.json" 2>/dev/null || true)
 have_repo=$(jq -r '.codeo.source.repo // empty' "$config_dir/plugins/known_marketplaces.json" 2>/dev/null || true)
+
+# base_config: origin's default-branch copy of .codeo/config.json on stdout; fails when it cannot be read.
+# The default branch comes from origin/HEAD, else from asking origin; never from the checkout's config.
+base_config() {
+    local base out line
+    base=$(git -C "$root" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
+    base=${base#refs/remotes/origin/}
+    if [[ -z $base ]]; then
+        out=$(GIT_TERMINAL_PROMPT=0 timeout 20 git -C "$root" ls-remote --symref origin HEAD 2>/dev/null || true)
+        while IFS= read -r line; do
+            if [[ $line == 'ref: refs/heads/'*$'\t'HEAD ]]; then line=${line#ref: refs/heads/}; base=${line%$'\t'HEAD}; break; fi
+        done <<<"$out"
+    fi
+    [[ -n $base && $base != -* ]] || return 1
+    GIT_TERMINAL_PROMPT=0 timeout 20 git -C "$root" fetch -q origin "$base" >/dev/null 2>&1 || true
+    git -C "$root" show "origin/$base:.codeo/config.json" 2>/dev/null
+}
+
+# refusal <repo> <ref>: prints the reason codeo may not be installed from the pin; nothing when it may.
+refusal() {
+    local base allowed out line unreadable="the default branch's .codeo/config.json could not be read"
+    base=$(base_config) || { echo "$unreadable"; return 0; }
+    allowed=$(jq -r '(.plugin.allow // [.plugin.repo])[]? | strings' <<<"$base" 2>/dev/null) || { echo "$unreadable"; return 0; }
+    [[ -n $allowed && $'\n'$allowed$'\n' == *$'\n'"$1"$'\n'* ]] \
+        || { echo "$1 is not in plugin.allow on the default branch"; return 0; }
+    [[ $2 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || $2 =~ ^[0-9a-f]{40}$ ]] \
+        || { echo "plugin.ref must be a vN.N.N tag or a 40-character commit"; return 0; }
+    if [[ -n $sha ]]; then
+        out=$(GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote "https://github.com/$1" "refs/tags/$2" 2>/dev/null || true)
+        while IFS= read -r line; do
+            [[ ${line%%[[:space:]]*} == "$sha" ]] && return 0
+        done <<<"$out"
+        echo "the tag $2 does not resolve to plugin.sha"
+    fi
+    return 0
+}
+
 if [[ -z $repo || -z $ref ]]; then
     ok=; echo "plugins: .codeo/config.json has no plugin.repo and plugin.ref, so codeo is not installed" >&2
 elif [[ $have_ref != "$ref" || (-n $have_repo && $have_repo != "$repo") ]] || ! has_plugin 'codeo@codeo'; then
+    reason=$(refusal "$repo" "$ref")
+    if [[ -n $reason ]]; then
+        ok=; echo "plugins: refusing $repo@$ref: $reason" >&2
     # An installed codeo is only replaced once the pin is known to exist: `marketplace remove`
-    # also uninstalls it, so an add that then fails offline would leave no codeo at all.
-    if has_plugin 'codeo@codeo' &&
+    # also uninstalls it, so an add that then fails offline would leave no codeo at all. A commit
+    # has no ref for ls-remote to find, so its existence is left to the marketplace add.
+    elif has_plugin 'codeo@codeo' && [[ ! $ref =~ ^[0-9a-f]{40}$ ]] &&
         ! GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote --exit-code -q "https://github.com/$repo" "$ref" >/dev/null 2>&1; then
         stays=${have_ref:-its current version}
         [[ -z $have_repo || $have_repo == "$repo" ]] || stays="$have_repo $stays"

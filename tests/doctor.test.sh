@@ -815,6 +815,18 @@ doctor_config_keys_passes_every_config_the_project_ships() {
     grep -qxF 'ok config-keys: every key is known' <<<"$out" || fail "setup.sh --stack config: $(grep 'config-keys' <<<"$out")"
 }
 
+config_keys_table_lists_plugin_allow_and_sha() {
+    local k header
+    header=$(awk 'NR>1 && !/^#/{exit} {print}' "$plugin_root/lib/env.sh")
+    for k in plugin.allow plugin.allow.[] plugin.sha; do
+        grep -qxF "$k" "$plugin_root/lib/config-keys.tsv" || fail "$k is not in lib/config-keys.tsv"
+    done
+    grep -q 'plugin{repo,ref,sha,allow\[\]}' <<<"$header" || fail 'lib/env.sh header does not list plugin sha and allow'
+    echo '{"plugin":{"repo":"a/b","ref":"v1.0.0","sha":"x","allow":["a/b"]}}' | jq --argjson h "$healthy" '. as $p | $h + $p' > .codeo/config.json
+    run
+    [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "doctor does not know the keys: $out"
+}
+
 doctor_markdown_has_a_config_keys_row() {
     echo "$healthy" > .codeo/config.json
     run --markdown
@@ -833,6 +845,7 @@ doctor_skill_runs_the_script_with_the_flag() {
 for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
     doctor_config_keys_reaches_into_arrays_of_objects doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away \
     doctor_config_keys_lets_the_free_maps_name_anything doctor_config_keys_names_every_unknown_key_on_one_line \
+    config_keys_table_lists_plugin_allow_and_sha \
     doctor_config_keys_is_skipped_when_the_config_is_unusable doctor_config_keys_passes_every_config_the_project_ships \
     doctor_markdown_has_a_config_keys_row \
     doctor_plugin_pin_ok_when_the_pin_is_this_plugin doctor_plugin_pin_fails_on_an_older_or_newer_pin \
