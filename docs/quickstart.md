@@ -72,7 +72,7 @@ It installs the codeo and superpowers plugins for you. Claude Code sessions that
 ## 4. Install the codeo command
 
 ```bash
-mkdir -p ~/.local/bin ~/.local/share/man/man1 && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo && chmod +x ~/.local/bin/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1
+mkdir -p ~/.local/bin ~/.local/share/man/man1 ~/.local/share/bash-completion/completions ~/.local/share/zsh/site-functions && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo && chmod +x ~/.local/bin/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1; ~/.local/bin/codeo completion bash > ~/.local/share/bash-completion/completions/codeo && ~/.local/bin/codeo completion zsh > ~/.local/share/zsh/site-functions/_codeo
 ```
 
 Put `~/.local/bin` on `PATH`. In zsh, add this line to `~/.zshrc`; in bash, add it to `~/.bashrc`, or to `~/.bash_profile` on macOS:
@@ -94,7 +94,16 @@ When `man` does not find the page, add its directory. Put this line in the same 
 export MANPATH="$HOME/.local/share/man:$(manpath 2>/dev/null)"
 ```
 
-`codeo help` lists the commands and `codeo help <command>` explains one. `codeo update` brings the command, its scripts and the man page up to date. An installed `codeo` that predates the man page does not fetch it during that update; the new `codeo` it leaves behind carries a copy of the page, and the first `codeo` command you run afterwards (any command except `update`) writes it to `~/.local/share/man/man1/codeo.1` when nothing is there, without a message and without touching a page that exists. So one `codeo update` is enough. See [*Installing the `codeo` command*](../.devcontainer/README.md#installing-the-codeo-command).
+The install line also writes the completions. bash-completion 2.8 or later loads `~/.local/share/bash-completion/completions/codeo` by itself when `BASH_COMPLETION_USER_DIR` is unset and `XDG_DATA_HOME` is unset or `~/.local/share`; for any other setup (bash-completion before 2.8, Homebrew's 1.x, a custom `XDG_DATA_HOME` or `BASH_COMPLETION_USER_DIR`), add `source ~/.local/share/bash-completion/completions/codeo` to `~/.bashrc`. zsh needs the directory on `fpath`: add the first line to `~/.zshrc` before any `compinit` already in it, and when `~/.zshrc` has none, add the second line after the first:
+
+```bash
+fpath=(~/.local/share/zsh/site-functions $fpath)
+autoload -U compinit && compinit
+```
+
+Open a new terminal, and `codeo <Tab>` completes the commands. `codeo` never edits a shell profile.
+
+`codeo help` lists the commands and `codeo help <command>` explains one. `codeo update` brings the command, its scripts, the man page and the completions up to date. An installed `codeo` that predates the man page does not fetch it during that update; the new `codeo` it leaves behind carries a copy of the page, and the first `codeo` command you run afterwards (any command except `update`) writes it to `~/.local/share/man/man1/codeo.1` when nothing is there, without a message and without touching a page that exists. One that predates the completions does not write them either, so run `codeo update` again to install them. See [*Installing the `codeo` command*](../.devcontainer/README.md#installing-the-codeo-command).
 
 ## 5. Start the home container
 
