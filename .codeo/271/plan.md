@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after the send-back from `qc.md` round 1 (F2 and F3 are the plan's; F1 and F4 are implement's and ride along). Q9 and Q10 are answered. The round-2 draft is at `.codeo/271/plan-draft.md`, awaiting approval; no new outcome round is written yet.
+Round 2, after the send-back from `qc.md` round 1. The plan is approved and written to `docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md` (unstaged) and the new footprint is committed. `overlap.sh` then printed overlaps this dossier has not raised: #201 on two test files (the `glob:` form of `qc.md` Q1-Q2) and #272, a workflow that started planning after round 1, on eight files. Q11 and Q12 are open; no outcome round is written until they are answered.
 
 What the code says today, in short:
 
@@ -115,6 +115,22 @@ Proceed and coordinate (engineer, through the question tool, 2026-12-03).
 **Answer:**
 Include it (engineer, through the question tool, 2026-12-03).
 
+### Q11 — #201 overlaps this plan at `glob:tests/containers.test.sh` and `glob:tests/readme.test.sh`: proceed, sequence or re-scope?
+
+**Why it matters:** round 2's footprint now names both files, which the built round already edited (the manifest has 15 files; `image` joins the doctor check list). `qc.md` Q1 and Q2 raised the same two files for #201 in plain-path form, and `overlap.sh` reads a question as raised only when it quotes the printed `glob:` token; if the answer stands, nothing in the plan changes. #201 rewrites the same lines (its check list and its count), so the second to merge combines both.
+**The other workflow:** #201, branch `feat/201-add-server-side-backstop-issue`, assignee kbajpai, step qc (round 2, back to `/codeo:plan`).
+**Options:** proceed and coordinate (recommended, as answered in `qc.md` Q1-Q2) · sequence after #201 · re-scope.
+
+**Answer:**
+
+### Q12 — #272 overlaps this plan at `.devcontainer/README.md`, `.devcontainer/scripts/devcontainer-start.sh`, `docs/container-templates.md`, `docs/troubleshooting.md`, `scripts/doctor.sh`, `templates/containers.manifest`, `tests/devcontainer.test.sh`, `tests/doctor.test.sh` and their `glob:` forms (`glob:.devcontainer/README.md`, `glob:.devcontainer/scripts/devcontainer-start.sh`, `glob:docs/container-templates.md`, `glob:docs/troubleshooting.md`, `glob:scripts/doctor.sh`, `glob:templates/containers.manifest`, `glob:tests/devcontainer.test.sh`, `glob:tests/doctor.test.sh`): proceed, sequence or re-scope?
+
+**Why it matters:** #272 started planning after this plan's first round and lists these files in its own footprint, with a `sequenced:` line already saying *beside #271* ("new blocks; the second to merge rebases and re-runs containers.sh --stamp"). This workflow has not yet answered for #272. The overlap is real, because both add a check to `doctor.sh`, a step to `devcontainer-start.sh` and an entry to the troubleshooting page; if either sequences, the other waits.
+**The other workflow:** #272, branch `feat/272-check-tools-project-declares-present`, assignee kbajpai, step plan (working).
+**Options:** proceed and coordinate (recommended, matching #272's own record: the second to merge rebases and re-runs `containers.sh --stamp`) · sequence after #272 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 ### Footprint
@@ -157,3 +173,4 @@ Plan: `docs/plans/2026-12-03-image-dockerfile-drift-271.md`, a scoped, executabl
 - 2026-12-03 — draft approved, plan file written; footprint committed; Q7-Q8 raised (overlap.sh glob form of Q5-Q6) · cost: codeo 1.0.14 · 28m · fable-5-2 103k in + 927k cached / 15k out · sonnet-5-5 132k in + 830k cached / 22k out
 - 2026-12-03 — planned: docs/plans/2026-12-03-image-dockerfile-drift-271.md; Q7-Q8 answered by the engineer's go-ahead · cost: codeo 1.0.14 · 31m · fable-5-2 103k in + 927k cached / 15k out · sonnet-5-5 138k in + 1.5M cached / 27k out
 - 2026-12-03 — round 2 opened after qc.md round 1; Q9-Q10 raised and answered through the question tool; draft written, awaiting approval · cost: codeo 1.0.14 · 1m · fable-5-2 330k in + 1.4M cached / 5k out
+- 2026-12-03 — round 2 plan approved and written; footprint committed; Q11-Q12 raised (overlap.sh: #201 globs, new #272) · cost: codeo 1.0.14 · 3m · fable-5-2 338k in + 2.1M cached / 11k out · sonnet-5-5 329k in + 1.1M cached / 4k out
