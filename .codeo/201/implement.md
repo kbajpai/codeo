@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Implement round 2 answers QC round 2 (Tasks 10-16) and waits for `/codeo:qc`. The build passes and the whole suite passes.
+Implement round 3 answers QC round 2 (Tasks 10-16) and waits for `/codeo:qc`. The build passes and the whole suite passes.
 
 ## Questions
 
@@ -82,7 +82,7 @@ None.
 **Review.** The fixes were made by one sonnet subagent and checked by a scoped sonnet re-review (fixes sound, no Critical or Important). Rulings: F3, F4 and the F7 remainder were parked rather than fixed, cost if wrong: a later issue.
 
 
-### Round 2 — 2026-12-03
+### Round 3 — 2026-12-03
 
 (send-back from qc.md round 2)
 
@@ -120,4 +120,4 @@ None.
 
 - 2026-12-03 — implemented: Tasks 1-8 of docs/plans/2026-12-03-server-side-backstop-201.md · cost: codeo 1.0.14 · 164m · sonnet-5-5 1.2M in + 45.4M cached / 261k out
 - 2026-12-03 — implemented round 2: QC round 1's F1, F2, F5, F6 and part of F7 fixed (7c7853c..) · cost: codeo 1.0.14 · 23m · sonnet-5-5 148k in + 4.3M cached / 29k out
-- 2026-12-03 — implemented round 2: Tasks 10-16 of docs/plans/2026-12-03-server-side-backstop-201.md (answers qc.md round 2) · cost: codeo 1.0.14 · 81m · sonnet-5-5 679k in + 25M cached / 110k out
+- 2026-12-03 — implemented round 3: Tasks 10-16 of docs/plans/2026-12-03-server-side-backstop-201.md (answers qc.md round 2) · cost: codeo 1.0.14 · 81m · sonnet-5-5 679k in + 25M cached / 110k out
