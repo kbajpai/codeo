@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 7
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1332,10 +1332,82 @@ upd_resolve() {
     upd_base="https://raw.githubusercontent.com/@REPO_SLUG@/$upd_tag"
 }
 
-# upd_note <text>: one "codeo: note:" line on stderr. A failed write is harmless: a note must never fail the
-# update.
+# upd_note <text>: one "codeo: note:" line on stderr, none under -q. A failed write is harmless: a note must
+# never fail the update.
 upd_note() {
+    [[ -z "$upd_quiet" ]] || return 0
     echo "codeo: note: $1" >&2 || true
+}
+
+# upd_say <text>: one line on stdout, none under -q. A closed stdout or a broken pipe never fails the update.
+upd_say() {
+    [[ -z "$upd_quiet" ]] || return 0
+    printf '%s\n' "$1" 2>/dev/null || true
+}
+
+# upd_size <bytes>: "N B" below 1000, else decimal "N.N kB" or (from 1,000,000) "N.N MB".
+upd_size() {
+    local b=$(($1)) t
+    if ((b < 1000)); then
+        printf '%d B' "$b"
+    elif ((b < 1000000)); then
+        t=$(((b + 50) / 100))
+        printf '%d.%d kB' $((t / 10)) $((t % 10))
+    else
+        t=$(((b + 50000) / 100000))
+        printf '%d.%d MB' $((t / 10)) $((t % 10))
+    fi
+}
+
+# upd_color_resolve: turn --color=auto into always (stdout a terminal and NO_COLOR empty or unset) or never. It
+# is called once, because upd_paint runs inside $(...), where stdout is no terminal.
+upd_color_resolve() {
+    [[ "$upd_color" == auto ]] || return 0
+    if [ -t 1 ] && [[ -z "${NO_COLOR:-}" ]]; then upd_color=always; else upd_color=never; fi
+}
+
+# upd_paint <get|hit|bold> <text>: the text in colour when upd_color is always (see upd_color_resolve); else
+# the text as it is.
+upd_paint() {
+    local code
+    case "$upd_color" in
+        always) ;;
+        *) printf '%s' "$2"; return 0 ;;
+    esac
+    case "$1" in
+        get) code=32 ;;
+        hit) code=34 ;;
+        *) code=1 ;;
+    esac
+    printf '\033[%sm%s\033[0m' "$code" "$2"
+}
+
+# upd_plugin_line <new-version>: one "codeo:" line on stdout when the installed plugin's version (the root that
+# .devcontainer/scripts/codeo-root.sh prints in $PWD, its .claude-plugin/plugin.json) or plugin.ref (in
+# .codeo/config.json) differs from v<new-version>. Nothing when a source or jq is missing.
+upd_plugin_line() {
+    local new=${1#v} root p="" r="" msg
+    command -v jq >/dev/null 2>&1 || return 0
+    if [[ -f .devcontainer/scripts/codeo-root.sh ]]; then
+        root=$(bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || root=""
+        if [[ -n "$root" && -f "$root/.claude-plugin/plugin.json" ]]; then
+            p=$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json" 2>/dev/null) || p=""
+        fi
+    fi
+    if [[ -f .codeo/config.json ]]; then
+        r=$(jq -r '.plugin.ref // empty' .codeo/config.json 2>/dev/null) || r=""
+    fi
+    p=${p#v} r=${r#v}
+    [[ ( -z "$p" || "$p" == "$new" ) && ( -z "$r" || "$r" == "$new" ) ]] && return 0
+    msg="codeo: this host command is v$new"
+    if [[ -n "$p" && -n "$r" ]]; then
+        msg+=", the installed plugin is v$p and plugin.ref is v$r"
+    elif [[ -n "$p" ]]; then
+        msg+=" and the installed plugin is v$p"
+    else
+        msg+=" and plugin.ref is v$r"
+    fi
+    upd_say "$msg; see docs/updating.md"
 }
 
 # upd_fetch <repo-path> <dest>: download $upd_base/<repo-path> into <dest>; non-zero, and silent, on failure.
@@ -1394,6 +1466,8 @@ upd_join() {
 
 # upd_man_ok: "1" while the downloaded man page is still to be installed.
 upd_man_ok=""
+# upd_hit: the files (by name) whose download equals the installed copy; upd_swap leaves them alone.
+declare -A upd_hit=()
 
 # upd_swap <dir> <self>: install the verified files from $upd_tmp (and $upd_new, the new codeo) all or nothing:
 # every installed file about to be replaced is first copied into $upd_tmp/old, then the scripts, the man page
@@ -1406,9 +1480,10 @@ upd_swap() {
     local -a names=() srcs=() dests=() moved=() stuck=() still=()
     mkdir -p "$upd_tmp/old" || die "could not create a temporary directory in $dir"
     for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+        [[ -z "${upd_hit[$name]-}" ]] || continue
         names+=("$name") srcs+=("$upd_tmp/$name") dests+=("$dir/$name")
     done
-    if [[ -n "$upd_man_ok" ]]; then
+    if [[ -n "$upd_man_ok" && -z "${upd_hit[codeo.1]-}" ]]; then
         man_dir=${HOME:-}/.local/share/man/man1
         if [[ -z "${HOME:-}" ]]; then
             upd_man_ok=""
@@ -1420,7 +1495,7 @@ upd_swap() {
             upd_man_note "could not install the man page into $man_dir"
         fi
     fi
-    names+=(codeo) srcs+=("$upd_new") dests+=("$self")
+    [[ -n "${upd_hit[codeo]-}" ]] || { names+=(codeo) srcs+=("$upd_new") dests+=("$self"); }
     for i in "${!names[@]}"; do
         [[ -e "${dests[i]}" ]] || continue
         if ! cp -p "${dests[i]}" "$upd_tmp/old/${names[i]}" 2>/dev/null; then
@@ -1435,15 +1510,8 @@ upd_swap() {
     done
     for i in "${!names[@]}"; do
         name=${names[i]}
-        [[ "$name" == codeo.1 ]] || echo "installing $name" 2>/dev/null || true
         if mv -f "${srcs[i]}" "${dests[i]}" 2>/dev/null; then
             moved+=("$i")
-            if [[ "$name" == codeo.1 ]]; then
-                echo "downloading codeo.1" 2>/dev/null || true
-                echo "downloaded codeo.1" 2>/dev/null || true
-                echo "installing codeo.1" 2>/dev/null || true
-            fi
-            echo "installed $name" 2>/dev/null || true
         elif [[ "$name" == codeo.1 ]]; then
             upd_man_ok=""
             upd_man_note "could not install the man page into $man_dir"
@@ -1473,9 +1541,13 @@ upd_swap() {
 # stderr; one that fails its checksum is a refusal. Needs no script to be present beforehand.
 cmd_update() {
     upd_parse_args "$@"
-    local dir self self_dir f name new_ver same
+    local dir self self_dir f name new_ver
     dir=$(home_dir)
+    SECONDS=0
+    upd_color_resolve
     upd_resolve
+    command -v cmp >/dev/null 2>&1 ||
+        die "cmp is needed to compare the downloads with the installed files; nothing changed"
     self=$(readlink -f "${BASH_SOURCE[0]}")
     self_dir=${self%/*}
     mkdir -p "$dir" 2>/dev/null || die "could not create $dir"
@@ -1491,12 +1563,10 @@ cmd_update() {
     fi
     for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo; do
         name=${f##*/}
-        echo "downloading $name" 2>/dev/null || true
         upd_fetch "$f" "$upd_tmp/$name" || die "could not download $upd_base/$f; nothing changed"
         upd_verify "$f" "$upd_tmp/$name"
         [[ -s "$upd_tmp/$name" ]] || die "$upd_base/$f is empty; nothing changed"
         [[ "$(head -c2 "$upd_tmp/$name")" == "#!" ]] || die "$upd_base/$f is not a script; nothing changed"
-        echo "downloaded $name" 2>/dev/null || true
     done
     upd_man_ok=""
     if ! upd_fetch .devcontainer/codeo.1 "$upd_tmp/codeo.1"; then
@@ -1511,38 +1581,55 @@ cmd_update() {
     fi
     new_ver=$(sed -n 's/^CODEO_VERSION=//p' "$upd_tmp/codeo" | head -n 1)
     [[ -n "$new_ver" ]] || new_ver=unknown
-    if [[ "$new_ver" == "$CODEO_VERSION" ]]; then
-        same=""
-        if command -v cmp >/dev/null 2>&1; then
-            same=identical
-            for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
-                cmp -s "$upd_tmp/$name" "$dir/$name" 2>/dev/null || same=differ
-            done
-            cmp -s "$upd_tmp/codeo" "$self" 2>/dev/null || same=differ
-            if [[ -n "$upd_man_ok" && -n "${HOME:-}" ]]; then
-                cmp -s "$upd_tmp/codeo.1" "$HOME/.local/share/man/man1/codeo.1" 2>/dev/null || same=differ
-            elif [[ "$same" == identical ]]; then
-                same=""
-            fi
-        fi
-        case "$same" in
-            differ) echo "version: $CODEO_VERSION (same version; the files differ from the installed ones)" 2>/dev/null || true ;;
-            identical) echo "version: $CODEO_VERSION (same version; the files are identical to the installed ones)" 2>/dev/null || true ;;
-            *) echo "version: $CODEO_VERSION (same version)" 2>/dev/null || true ;;
+    upd_hit=()
+    local i=0 gets=0 bytes=0 inst size man_size=""
+    local -a labels=() rests=() kinds=()
+    for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo codeo.1; do
+        i=$((i + 1))
+        case "$name" in
+            codeo) inst=$self ;;
+            codeo.1)
+                [[ -n "$upd_man_ok" && -n "${HOME:-}" ]] || continue
+                inst=$HOME/.local/share/man/man1/codeo.1
+                ;;
+            *) inst=$dir/$name ;;
         esac
-    else
-        echo "version: $CODEO_VERSION -> $new_ver" 2>/dev/null || true
+        if cmp -s "$upd_tmp/$name" "$inst" 2>/dev/null; then
+            upd_hit[$name]=1
+            kinds+=(hit) labels+=("Hit:$i") rests+=("$name")
+        else
+            size=$(($(wc -c <"$upd_tmp/$name")))
+            gets=$((gets + 1)) bytes=$((bytes + size))
+            [[ "$name" != codeo.1 ]] || man_size=$size
+            kinds+=(get) labels+=("Get:$i") rests+=("$name [$(upd_size "$size")]")
+        fi
+    done
+    if [[ "$gets" -eq 0 ]]; then
+        upd_say "codeo is already the newest version (v$new_ver)."
+        upd_plugin_line "$new_ver"
+        return 0
     fi
     upd_new=$(mktemp "$self_dir/.codeo.XXXXXX") || die "could not write beside $self; nothing changed"
     cp "$upd_tmp/codeo" "$upd_new" || die "could not write beside $self; nothing changed"
     chmod 755 "$upd_tmp/codeo-container.sh" "$upd_tmp/codeo-sandbox.sh" "$upd_tmp/codeo-host.sh" "$upd_tmp/codeo-track.sh" "$upd_new"
     upd_swap "$dir" "$self"
     upd_new=""
-    if [[ -n "$upd_man_ok" ]]; then
-        echo "updated codeo, its four scripts and its man page" 2>/dev/null || true
-    else
-        echo "updated codeo and its four scripts" 2>/dev/null || true
+    if [[ -n "$man_size" && -z "$upd_man_ok" ]]; then
+        # The man page could not be installed (a note): it is neither a Get nor counted.
+        i=$((${#kinds[@]} - 1))
+        unset "kinds[$i]" "labels[$i]" "rests[$i]"
+        gets=$((gets - 1)) bytes=$((bytes - man_size))
     fi
+    for i in "${!kinds[@]}"; do
+        upd_say "$(upd_paint "${kinds[i]}" "${labels[i]}") ${rests[i]}"
+    done
+    upd_say "Fetched $gets files ($(upd_size "$bytes")) in ${SECONDS}s"
+    if [[ "$new_ver" == "$CODEO_VERSION" ]]; then
+        upd_say "$(upd_paint bold "codeo v$new_ver (files refreshed)")"
+    else
+        upd_say "$(upd_paint bold "codeo v$CODEO_VERSION → v$new_ver")"
+    fi
+    upd_plugin_line "$new_ver"
 }
 
 # keychain_check: on macOS, stop when the login keychain is locked, because claude and docker read it. Any

@@ -50,6 +50,7 @@ cm_setup() {
     cm_dir="$scratch/$1"
     cm_home="$cm_dir/home"
     cm_script=""
+    cm_cwd=""
     cm_repo=""
     mkdir -p "$cm_dir/bin" "$cm_home" "$cm_dir/h"
     : >"$cm_dir/calls"
@@ -145,12 +146,12 @@ cm_run() {
     local repo_url=${CODEO_REPO_URL:-$cm_repo}
     local -a home_arg=(CODEO_HOME="$cm_home")
     [[ -z "${cm_nohome:-}" ]] || home_arg=()
-    env -i HOME="$cm_dir/h" "${home_arg[@]}" PATH="$cm_dir/bin:$cm_dir/sys" \
+    (cd "${cm_cwd:-.}" && env -i HOME="$cm_dir/h" "${home_arg[@]}" PATH="$cm_dir/bin:$cm_dir/sys" \
         ${repo_url:+CODEO_REPO_URL="$repo_url"} ${CODEO_RAW_URL:+CODEO_RAW_URL="$CODEO_RAW_URL"} ${CODEO_SBX:+CODEO_SBX="$CODEO_SBX"} \
         ${CODEO_CONTEXT:+CODEO_CONTEXT="$CODEO_CONTEXT"} ${CODEO_SBX_IMAGE:+CODEO_SBX_IMAGE="$CODEO_SBX_IMAGE"} \
         ${CODEO_HOME_CLONE:+CODEO_HOME_CLONE="$CODEO_HOME_CLONE"} \
         ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} \
-        "$bash_abs" "${cm_script:-$script}" "$@" >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
+        "$bash_abs" "${cm_script:-$script}" "$@") >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
     cm_out=$(cat "$cm_dir/out")
     cm_err=$(cat "$cm_dir/err")
 }
@@ -1476,6 +1477,7 @@ update_setup() {
     mkdir -p "$cm_dir/inst"
     cp "$script" "$cm_dir/inst/codeo"
     cm_script="$cm_dir/inst/codeo"
+    cm_cwd="$cm_dir/h"
     cm_repo=$(update_repo)
     printf '#!/bin/bash\necho "git $*" >>"%s/calls"\nexec %s "$@"\n' "$cm_dir" "$(command -v git)" >"$cm_dir/bin/git"
     chmod +x "$cm_dir/bin/git"
@@ -1547,7 +1549,7 @@ t_update_replaces_three() {
     update_setup "$current"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo, its four scripts and its man page" ]] || fail "stdout: $cm_out"
+    grep -q "^Fetched 6 files" <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
     grep -q 'new codeo-sandbox.sh' "$cm_home/codeo-sandbox.sh" || fail "sandbox script not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
@@ -1571,38 +1573,6 @@ update_old_version() {
     sed -n 's/^CODEO_VERSION=//p' "$script" | head -n 1
 }
 
-t_update_prints_versions_and_each_file() {
-    update_setup "$current"
-    local old new=9.9.9 f want
-    old=$(update_old_version)
-    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
-    cm_run update
-    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo; do
-        want+="downloading $f"$'\n'"downloaded $f"$'\n'
-    done
-    want+="version: $old -> $new"$'\n'
-    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo.1 codeo; do
-        [[ "$f" != codeo.1 ]] || want+="downloading codeo.1"$'\n'"downloaded codeo.1"$'\n'
-        want+="installing $f"$'\n'"installed $f"$'\n'
-    done
-    want+="updated codeo, its four scripts and its man page"
-    [[ "$cm_out" == "$want" ]] || fail "stdout: $cm_out"
-}
-
-t_update_same_version_says_so() {
-    update_setup "$current"
-    local old
-    old=$(update_old_version)
-    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$old" >"$cm_dir/body_codeo"
-    cm_run update
-    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -qxF "version: $old (same version; the files differ from the installed ones)" <<<"$cm_out" || fail "stdout: $cm_out"
-    ! grep -q 'already the newest' <<<"$cm_out" || fail "stdout: $cm_out"
-    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not installed"
-    grep -qx 'installed codeo' <<<"$cm_out" || fail "stdout: $cm_out"
-}
-
 # update_same_everything: the same version, every downloaded script equal to its installed one, a man page installed and served alike.
 update_same_everything() {
     local f
@@ -1618,56 +1588,217 @@ update_same_everything() {
     cp "$(update_man)" "$cm_dir/body_codeo.1"
 }
 
-t_update_same_version_identical_files_says_so() {
-    local old
-    update_same_everything
-    old=$(update_old_version)
-    cm_run update
-    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -qxF "version: $old (same version; the files are identical to the installed ones)" <<<"$cm_out" || fail "stdout: $cm_out"
-    ! grep -q 'already the newest' <<<"$cm_out" || fail "stdout: $cm_out"
+# upd_bytes <text>: the size in bytes of a printf format.
+upd_bytes() {
+    # shellcheck disable=SC2059
+    printf "$1" | wc -c | tr -d ' '
 }
 
-t_update_same_version_man_page_only_differs() {
-    local old
+t_update_prints_get_and_hit_lines() {
     update_same_everything
+    local old new=9.9.9 f out want n=0 size total=0
     old=$(update_old_version)
-    printf '.TH CODEO 1\n.SH NAME\nchanged\n' >"$cm_dir/body_codeo.1"
+    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    rm -f "$cm_dir/body_codeo-container.sh" "$cm_dir/body_codeo-sandbox.sh" "$cm_dir/body_codeo.1"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -qxF "version: $old (same version; the files differ from the installed ones)" <<<"$cm_out" || fail "stdout: $cm_out"
+    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo codeo.1; do
+        n=$((n + 1))
+        case "$f" in
+            codeo-host.sh | codeo-track.sh) want+="Hit:$n $f"$'\n' ;;
+            *)
+                case "$f" in
+                    codeo) size=$(wc -c <"$cm_dir/body_codeo" | tr -d ' ') ;;
+                    codeo.1) size=$(upd_bytes '.TH TEST 1\n') ;;
+                    *) size=$(upd_bytes "#!/bin/bash\n# new $f\n") ;;
+                esac
+                total=$((total + size))
+                want+="Get:$n $f [$size B]"$'\n'
+                ;;
+        esac
+    done
+    out=$(sed -E 's/^(Fetched 4 files \('"$total"' B\) in )[0-9]+s$/\1Ns/' <<<"$cm_out")
+    want+="Fetched 4 files ($total B) in Ns"$'\n'"codeo v$old → v$new"
+    [[ "$out" == "$want" ]] || fail "stdout: $cm_out"$'\n'"want: $want"
+    [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
 }
 
-t_update_same_version_man_page_not_installed_differs() {
-    local old
+t_update_already_newest() {
     update_same_everything
+    local old f before after
     old=$(update_old_version)
-    rm -f "$(update_man)"
+    snap() { for f in "$cm_home"/*.sh "$cm_dir/inst/codeo" "$(update_man)"; do stat -c '%n %Y %i' "$f"; done; }
+    before=$(snap)
+    sleep 1.1
+    cm_run update
+    after=$(snap)
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_out" == "codeo is already the newest version (v$old)." ]] || fail "stdout: $cm_out"
+    [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
+    [[ "$before" == "$after" ]] || fail "a file was written: $before / $after"
+    ! grep -q '^mv ' "$cm_dir/calls" || fail "mv ran"
+}
+
+t_update_same_version_files_differ() {
+    update_same_everything
+    local old
+    old=$(update_old_version)
+    printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -qxF "version: $old (same version; the files differ from the installed ones)" <<<"$cm_out" || fail "stdout: $cm_out"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo v$old (files refreshed)" ]] || fail "stdout: $cm_out"
+    grep -qE '^Fetched 1 files \(' <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q '^Hit:2 codeo-sandbox.sh$' <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q 'changed container' "$cm_home/codeo-container.sh" || fail "container not replaced"
 }
 
-t_update_same_version_man_page_not_downloaded_claims_nothing() {
-    local old
-    update_same_everything
-    old=$(update_old_version)
-    printf '#!/bin/bash\n' >"$cm_dir/body_codeo.1"
-    cm_run update
-    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -qxF "version: $old (same version)" <<<"$cm_out" || fail "stdout: $cm_out"
-}
-
-t_update_same_version_without_cmp_claims_nothing() {
+t_update_without_cmp_refused() {
     update_setup "$current"
-    local old
-    old=$(update_old_version)
-    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$old" >"$cm_dir/body_codeo"
+    local before
+    before=$(update_snapshot)
     rm -f "$cm_dir/sys/cmp" "$cm_dir/bin/cmp"
     cm_run update
+    expect_update_untouched "$before" "cmp is needed"
+    [[ "$cm_err" == "codeo: cmp is needed to compare the downloads with the installed files; nothing changed" ]] || fail "stderr: $cm_err"
+}
+
+t_update_quiet() {
+    local a
+    for a in -q --quiet; do
+        update_setup "$current-$a"
+        printf '#!/bin/bash\n' >"$cm_dir/body_codeo.1"
+        cm_run update "$a"
+        [[ "$cm_status" -eq 0 ]] || fail "$a: exit $cm_status: $cm_err"
+        [[ -z "$cm_out" && -z "$cm_err" ]] || fail "$a: output: $cm_out / $cm_err"
+        grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "$a: codeo not replaced"
+        update_setup "$current-nosums-$a"
+        echo SHA256SUMS >"$cm_dir/fail"
+        cm_run update "$a"
+        [[ "$cm_status" -eq 0 && -z "$cm_out" && -z "$cm_err" ]] || fail "$a no sums: $cm_status $cm_out / $cm_err"
+    done
+    update_setup "$current-bad"
+    printf '%s  .devcontainer/codeo\n' 0000000000000000000000000000000000000000000000000000000000000000 >"$cm_dir/body_SHA256SUMS"
+    cm_run update -q
+    [[ "$cm_status" -eq 1 && -z "$cm_out" ]] || fail "checksum under -q: $cm_status $cm_out"
+    [[ "$cm_err" == codeo:* ]] || fail "no codeo: line on stderr: $cm_err"
+}
+
+t_update_colour() {
+    local g=$'\033[32mGet:' h=$'\033[34mHit:' b=$'\033[1mcodeo v'
+    update_same_everything
+    printf '#!/bin/bash\n# changed\n' >"$cm_dir/body_codeo-container.sh"
+    cm_run update
+    ! grep -q $'\033' "$cm_dir/out" || fail "escape bytes in piped output"
+    update_same_everything
+    printf '#!/bin/bash\n# changed\n' >"$cm_dir/body_codeo-container.sh"
+    cm_run update --color=always
+    grep -qF "$g" "$cm_dir/out" || fail "no green Get: $(cat -v "$cm_dir/out")"
+    grep -qF "$h" "$cm_dir/out" || fail "no blue Hit: $(cat -v "$cm_dir/out")"
+    grep -qF "$b" "$cm_dir/out" || fail "no bold summary: $(cat -v "$cm_dir/out")"
+    grep -qF $'\033[0m' "$cm_dir/out" || fail "no reset"
+    update_same_everything
+    printf '#!/bin/bash\n# changed\n' >"$cm_dir/body_codeo-container.sh"
+    NO_COLOR=1 cm_nocolor_run update --color=always
+    grep -qF "$g" "$cm_dir/out" || fail "NO_COLOR beat --color=always"
+    update_same_everything
+    printf '#!/bin/bash\n# changed\n' >"$cm_dir/body_codeo-container.sh"
+    cm_run update --color=never
+    ! grep -q $'\033' "$cm_dir/out" || fail "escape bytes with --color=never"
+    # A pseudo-terminal: --color=auto colours, unless NO_COLOR is set.
+    if ! command -v script >/dev/null 2>&1; then
+        echo "skip $current: tty sub-case (no script(1) on this host)"
+        return 0
+    fi
+    update_same_everything
+    printf '#!/bin/bash\n# changed\n' >"$cm_dir/body_codeo-container.sh"
+    cm_tty update --color=auto
+    grep -qF "$g" "$cm_dir/tty" || fail "no colour on a tty: $(cat -v "$cm_dir/tty")"
+    update_same_everything
+    printf '#!/bin/bash\n# changed\n' >"$cm_dir/body_codeo-container.sh"
+    NO_COLOR=1 cm_tty update --color=auto
+    grep -q 'Get:1' "$cm_dir/tty" || fail "tty run printed no Get line: $(cat -v "$cm_dir/tty")"
+    ! grep -q $'\033' "$cm_dir/tty" || fail "NO_COLOR ignored on a tty: $(cat -v "$cm_dir/tty")"
+}
+
+# cm_nocolor_run <args...>: cm_run with NO_COLOR=1 in codeo's environment.
+cm_nocolor_run() {
+    local s=${cm_script:-$script}
+    printf '#!/bin/bash\nexport NO_COLOR=1\nexec "%s" "%s" "$@"\n' "$bash_abs" "$s" >"$cm_dir/nocolor"
+    chmod +x "$cm_dir/nocolor"
+    cm_script="$cm_dir/nocolor" cm_run "$@"
+}
+
+# cm_tty <args...>: codeo run under script(1), so stdout is a terminal; the transcript is $cm_dir/tty.
+cm_tty() {
+    local s=${cm_script:-$script} nc=""
+    [[ -z "${NO_COLOR:-}" ]] || nc="NO_COLOR=${NO_COLOR}"
+    printf '#!/bin/bash\n%s\nexec "%s" "%s" "$@"\n' "${nc:+export $nc}" "$bash_abs" "$s" >"$cm_dir/ttyrun"
+    chmod +x "$cm_dir/ttyrun"
+    (cd "${cm_cwd:-.}" && env -i HOME="$cm_dir/h" CODEO_HOME="$cm_home" PATH="$cm_dir/bin:$cm_dir/sys:/usr/bin" \
+        CODEO_REPO_URL="$cm_repo" script -qc "$cm_dir/ttyrun $*" "$cm_dir/tty" >/dev/null 2>&1) || true
+}
+
+# skew_project <plugin-version> <ref>: a scratch project in $cm_dir/proj with a codeo-root.sh stub naming a
+# plugin of that version and a config with that plugin.ref; update then runs from it.
+skew_project() {
+    mkdir -p "$cm_dir/proj/.devcontainer/scripts" "$cm_dir/proj/.codeo" "$cm_dir/plug/.claude-plugin"
+    printf '#!/bin/bash\necho "%s"\n' "$cm_dir/plug" >"$cm_dir/proj/.devcontainer/scripts/codeo-root.sh"
+    printf '{"version":"%s"}\n' "$1" >"$cm_dir/plug/.claude-plugin/plugin.json"
+    printf '{"plugin":{"ref":"%s"}}\n' "$2" >"$cm_dir/proj/.codeo/config.json"
+    rm -f "$cm_dir/bin/jq"
+    cm_cwd="$cm_dir/proj"
+}
+
+t_update_skew_line() {
+    local new=9.9.9 want
+    update_setup "$current"
+    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    skew_project 1.0.13 v1.0.13
+    cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -qxF "version: $old (same version)" <<<"$cm_out" || fail "stdout: $cm_out"
-    grep -qx 'installed codeo' <<<"$cm_out" || fail "stdout: $cm_out"
+    want="codeo: this host command is v$new, the installed plugin is v1.0.13 and plugin.ref is v1.0.13; see docs/updating.md"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "$want" ]] || fail "stdout: $cm_out"
+    # Only one source: only its clause.
+    rm "$cm_dir/proj/.codeo/config.json"
+    update_setup "$current"
+    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    skew_project 1.0.13 v1.0.13
+    rm "$cm_dir/proj/.codeo/config.json"
+    cm_run update
+    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo: this host command is v$new and the installed plugin is v1.0.13; see docs/updating.md" ]] || fail "one source: $cm_out"
+    # Everything equal to the new version: no line.
+    update_setup "$current"
+    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    skew_project "$new" "v$new"
+    cm_run update
+    ! grep -q '^codeo: ' <<<"$cm_out" || fail "line though equal: $cm_out"
+    # No project: no line.
+    update_setup "$current"
+    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    cm_run update
+    ! grep -q '^codeo: ' <<<"$cm_out" || fail "line without a project: $cm_out"
+    # jq hidden: no line, no error.
+    update_setup "$current"
+    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    skew_project 1.0.13 v1.0.13
+    rm -f "$cm_dir/sys/jq" "$cm_dir/bin/jq"
+    cm_run update
+    [[ "$cm_status" -eq 0 && -z "$cm_err" ]] || fail "jq hidden: $cm_status $cm_err"
+    ! grep -q '^codeo: ' <<<"$cm_out" || fail "line without jq: $cm_out"
+    # -q silences it.
+    update_setup "$current"
+    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    skew_project 1.0.13 v1.0.13
+    cm_run update -q
+    [[ -z "$cm_out" && -z "$cm_err" ]] || fail "-q: $cm_out / $cm_err"
+}
+
+t_update_size_format() {
+    # shellcheck disable=SC1090
+    eval "$(sed -n '/^upd_size() {/,/^}/p' "$script")"
+    [[ "$(upd_size 0)" == "0 B" && "$(upd_size 999)" == "999 B" ]] || fail "bytes: $(upd_size 999)"
+    [[ "$(upd_size 1000)" == "1.0 kB" && "$(upd_size 1234)" == "1.2 kB" && "$(upd_size 999949)" == "999.9 kB" ]] || fail "kB: $(upd_size 1234)"
+    [[ "$(upd_size 2500000)" == "2.5 MB" && "$(upd_size 1000000)" == "1.0 MB" ]] || fail "MB: $(upd_size 2500000)"
 }
 
 t_update_old_download_says_unknown() {
@@ -1677,8 +1808,8 @@ t_update_old_download_says_unknown() {
     printf '#!/bin/bash\n# new codeo\n' >"$cm_dir/body_codeo"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -qxF "version: $old -> unknown" <<<"$cm_out" || fail "stdout: $cm_out"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo, its four scripts and its man page" ]] || fail "stdout: $cm_out"
+    grep -qxF "codeo v$old → vunknown" <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q "^Fetched 6 files" <<<"$cm_out" || fail "stdout: $cm_out"
 }
 
 t_update_failed_download_changes_nothing() {
@@ -1727,8 +1858,8 @@ update_man() { printf '%s\n' "$cm_dir/h/.local/share/man/man1/codeo.1"; }
 expect_man_note() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     [[ "$cm_err" == "codeo: note: $1; the man page was not updated" ]] || fail "stderr: $cm_err"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its four scripts" ]] || fail "stdout: $cm_out"
-    ! grep -q '^install.* codeo\.1$' <<<"$cm_out" || fail "stdout has an install line for codeo.1: $cm_out"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo v"* ]] || fail "stdout: $cm_out"
+    ! grep -q 'codeo\.1' <<<"$cm_out" || fail "stdout names codeo.1: $cm_out"
     grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
     [[ ! -e "$(update_man)" ]] || fail "a man page was installed"
@@ -1785,7 +1916,7 @@ t_update_man_page_mv_failure_is_a_note() {
 # expect_update_without_man_note: update went on to the end with the scripts and codeo installed.
 expect_update_without_man_note() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    [[ "$(tail -n 1 <<<"$cm_out")" == "updated codeo and its four scripts" ]] || fail "stdout: $cm_out"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo v"* ]] || fail "stdout: $cm_out"
     grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
 }
@@ -1831,10 +1962,7 @@ t_update_installs_codeo_host() {
     update_setup "$current"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    local a b
-    a=$(grep -nxF "installing codeo-host.sh" <<<"$cm_out" | cut -d: -f1)
-    b=$(grep -nxF "installed codeo-host.sh" <<<"$cm_out" | cut -d: -f1)
-    [[ -n "$a" && -n "$b" && "$a" -lt "$b" ]] || fail "installing/installed codeo-host.sh missing or out of order: $cm_out"
+    grep -q "^Get:3 codeo-host.sh" <<<"$cm_out" || fail "no Get line for codeo-host.sh: $cm_out"
     grep -q 'new codeo-host.sh' "$cm_home/codeo-host.sh" || fail "codeo-host.sh not replaced"
     [[ -x "$cm_home/codeo-host.sh" ]] || fail "codeo-host.sh not executable"
 }
@@ -3455,13 +3583,14 @@ cases=(
     t_rm_stopped_container_started_first
     t_rm_container_detected
     t_update_replaces_three
-    t_update_prints_versions_and_each_file
-    t_update_same_version_says_so
-    t_update_same_version_identical_files_says_so
-    t_update_same_version_man_page_only_differs
-    t_update_same_version_man_page_not_installed_differs
-    t_update_same_version_man_page_not_downloaded_claims_nothing
-    t_update_same_version_without_cmp_claims_nothing
+    t_update_prints_get_and_hit_lines
+    t_update_already_newest
+    t_update_same_version_files_differ
+    t_update_without_cmp_refused
+    t_update_quiet
+    t_update_colour
+    t_update_skew_line
+    t_update_size_format
     t_update_old_download_says_unknown
     t_update_failed_download_changes_nothing
     t_update_empty_file_refused
