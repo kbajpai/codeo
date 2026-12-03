@@ -117,6 +117,14 @@ Proceed and coordinate. (Engineer, 2026-12-03: "Proceed & Coordinate"; recorded 
 - 2026-12-03 — later work, no issue yet: `ensure_home` and the other `raw_base` callers still download a missing script from `main`, while `codeo update` now follows release tags; the same skew family as #259. File with `/codeo:issue` once this plan ships.
 - 2026-12-03 — #260 was closed as done with a comment that it is folded into #262 (Q1); close of #262 should reference both.
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/updating.md, docs/setting-up.md, docs/container-templates.md, changelog.d/262.md, docs/plans/2026-12-03-update-release-tags-and-check-262.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6); beside #264 — both rewrite the man-page handling in cmd_update and edit the template, man page, manifest, tests and docs; this plan merges first and #264 embeds the man page on top of the verified, staged path (Q7)
+```
 
 ## Outcome
 
@@ -139,15 +147,6 @@ Proceed and coordinate. (Engineer, 2026-12-03: "Proceed & Coordinate"; recorded 
 **Intake questions resolved.** `init.md` left open whether #260 had landed: it had not, and Q1 folded it in.
 
 **Later work.** `ensure_home` and the other `raw_base` callers still download from `main`; recorded under `## Notes` for `/codeo:triage`, to be filed with `/codeo:issue`.
-
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command.test.sh, tests/manpage.test.sh, docs/updating.md, docs/setting-up.md, docs/container-templates.md, changelog.d/262.md, docs/plans/2026-12-03-update-release-tags-and-check-262.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6); beside #264 — both rewrite the man-page handling in cmd_update and edit the template, man page, manifest, tests and docs; this plan merges first and #264 embeds the man page on top of the verified, staged path (Q7)
-```
 
 ## Log
 
