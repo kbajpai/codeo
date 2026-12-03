@@ -99,7 +99,8 @@ rulesets_check_fails_when_a_rule_differs() {
 rulesets_check_fails_when_codeowners_lacks_a_path() {
     local p
     for p in /.codeo/config.json /.codeo/overlays/ /.github/ /scripts/qc-verdict.sh /scripts/overlap.sh \
-             /lib/env.sh /tests/ /.devcontainer/ /templates/containers/ /tools/; do
+             /lib/env.sh /tests/ /.devcontainer/ /templates/containers/ /tools/ \
+             /lib/version.sh /scripts/inflight.sh /hooks/ /.claude/settings.json /.claude-plugin/ /install.sh; do
         live_matches
         cp "$plugin_root/.github/CODEOWNERS" "$work/root/.github/CODEOWNERS"
         grep -vxF -e "$p @kbajpai" "$work/root/.github/CODEOWNERS" > "$work/co.tmp" || true

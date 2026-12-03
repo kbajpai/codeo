@@ -23,7 +23,8 @@ usage_text() { sed -n '2,/^set -euo/{/^set -euo/d;s/^# \{0,1\}//;p;}' "${BASH_SO
 usage_error() { echo "rulesets: $*" >&2; usage_text >&2; exit 2; }
 
 required_paths=(/.codeo/config.json /.codeo/overlays/ /.github/ /scripts/qc-verdict.sh /scripts/overlap.sh
-    /lib/env.sh /tests/ /.devcontainer/ /templates/containers/ /tools/)
+    /lib/env.sh /tests/ /.devcontainer/ /templates/containers/ /tools/
+    /lib/version.sh /scripts/inflight.sh /hooks/ /.claude/settings.json /.claude-plugin/ /install.sh)
 
 cmd=""
 repo=""

@@ -9,3 +9,9 @@
 /.devcontainer/ @kbajpai
 /templates/containers/ @kbajpai
 /tools/ @kbajpai
+/lib/version.sh @kbajpai
+/scripts/inflight.sh @kbajpai
+/hooks/ @kbajpai
+/.claude/settings.json @kbajpai
+/.claude-plugin/ @kbajpai
+/install.sh @kbajpai
