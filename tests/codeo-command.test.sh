@@ -62,7 +62,7 @@ cm_setup() {
 #!/bin/bash
 d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
-echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} sbx=${CODEO_SBX-}" >"$d/env"
+echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
 cat "$d/${0##*/}_out" 2>/dev/null || true
 exit 0
 STUB
@@ -74,10 +74,12 @@ STUB
 #!/bin/bash
 d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
-echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} sbx=${CODEO_SBX-}" >"$d/env"
+echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
 for a in "$@"; do
     case "$a" in
         clone) [[ ! -e "$d/slow" ]] || sleep 0.3; mkdir -p "${@: -1}"; exit 0 ;;
+        --show-toplevel) cat "$d/toplevel" 2>/dev/null || exit 1; exit 0 ;;
+        get-url) cat "$d/origin" 2>/dev/null || exit 1; exit 0 ;;
         for-each-ref) [[ ! -e "$d/foreach_fail" ]] || exit 1; cat "$d/branches" 2>/dev/null || true; exit 0 ;;
         *:.codeo/*/init.md) b=${a%%:*}; b=${b#refs/heads/}; grep -qxF "$b" "$d/has" 2>/dev/null && exit 0 || exit 1 ;;
     esac
@@ -89,7 +91,7 @@ STUB
 #!/bin/bash
 d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
-echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} sbx=${CODEO_SBX-}" >"$d/env"
+echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
 [[ ! -e "$d/curl_fail" ]] || exit 22
 while [[ $# -gt 0 ]]; do
     if [[ "$1" == -o ]]; then
@@ -123,7 +125,7 @@ STUB
 #!/bin/bash
 d=${0%/home/*}
 echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
-echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} sbx=${CODEO_SBX-}" >"$d/env"
+echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
 [[ ! -e "$d/stdout_text" ]] || cat "$d/stdout_text"
 [[ ! -e "$d/stderr_text" ]] || cat "$d/stderr_text" >&2
 [[ ! -e "$d/sigint_parent" ]] || kill -INT "$PPID"
@@ -149,7 +151,7 @@ cm_run() {
     [[ -z "${cm_nohome:-}" ]] || home_arg=()
     (cd "${cm_cwd:-.}" && env -i HOME="$cm_dir/h" "${home_arg[@]}" PATH="$cm_dir/bin:$cm_dir/sys" \
         ${repo_url:+CODEO_REPO_URL="$repo_url"} ${CODEO_RAW_URL:+CODEO_RAW_URL="$CODEO_RAW_URL"} ${CODEO_SBX:+CODEO_SBX="$CODEO_SBX"} \
-        ${CODEO_CONTEXT:+CODEO_CONTEXT="$CODEO_CONTEXT"} ${CODEO_SBX_IMAGE:+CODEO_SBX_IMAGE="$CODEO_SBX_IMAGE"} \
+        ${CODEO_CHECKOUT:+CODEO_CHECKOUT="$CODEO_CHECKOUT"} ${CODEO_CONTEXT:+CODEO_CONTEXT="$CODEO_CONTEXT"} ${CODEO_SBX_IMAGE:+CODEO_SBX_IMAGE="$CODEO_SBX_IMAGE"} \
         ${CODEO_HOME_CLONE:+CODEO_HOME_CLONE="$CODEO_HOME_CLONE"} \
         ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${cm_tmp:+TMPDIR="$cm_tmp"} \
         "$bash_abs" "${cm_script:-$script}" "$@") >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
@@ -220,7 +222,7 @@ t_issue_with_branch() {
     cm_run issue 5 fix/x
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status"
     expect_call "codeo-container.sh issue 5 fix/x pwd=$cm_home"
-    ! grep -q '^git ' "$cm_dir/calls" || fail "git called with a branch given"
+    ! grep -qE '^git .*(clone|for-each-ref|fetch)' "$cm_dir/calls" || fail "branch lookup run with a branch given"
 }
 
 t_issue_accepts_valid_branch() {
@@ -585,7 +587,7 @@ list_stubs() {
 #!/bin/bash
 d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
-echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} sbx=${CODEO_SBX-}" >"$d/env"
+echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
 if [[ -e "$d/docker_fail" ]]; then cat "$d/docker_err" >&2 2>/dev/null; exit 1; fi
 case "$1" in
     ps) cat "$d/docker_out" 2>/dev/null || true ;;
@@ -3925,7 +3927,89 @@ t_live_claude_lists_the_init_command() {
     msg=$(check_init_command "$out") || fail "$msg (stderr: $(head -c 300 "$dir/stderr"))"
 }
 
+# cm_fakeclone <origin> [nodockerfile]: a fake clone in $cm_dir/clone that the git stub reports as the work tree
+# root, with the given origin and, unless the second argument is given, a .devcontainer/Dockerfile.
+cm_fakeclone() {
+    mkdir -p "$cm_dir/clone/.devcontainer"
+    [[ -n "${2:-}" ]] || : >"$cm_dir/clone/.devcontainer/Dockerfile"
+    printf '%s\n' "$cm_dir/clone" >"$cm_dir/toplevel"
+    printf '%s\n' "$1" >"$cm_dir/origin"
+}
+
+# cm_checkout: the checkout= field the last script stub recorded.
+cm_checkout() {
+    local e
+    e=$(cat "$cm_dir/env" 2>/dev/null || true)
+    e=${e#* checkout=}
+    printf '%s\n' "${e% sbx=*}"
+}
+
+t_home_passes_the_clone_it_was_started_in() {
+    cm_setup "$current"
+    cm_fakeclone git@github.com:kbajpai/codeo.git
+    cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(cm_checkout)" == "$cm_dir/clone" ]] || fail "checkout is '$(cm_checkout)'"
+}
+
+t_home_passes_the_clone_whatever_the_case_of_its_origin() {
+    cm_setup "$current"
+    cm_fakeclone git@github.com:KBajpai/Codeo.git
+    cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(cm_checkout)" == "$cm_dir/clone" ]] || fail "checkout is '$(cm_checkout)'"
+}
+
+t_home_passes_nothing_from_another_repository() {
+    cm_setup "$current"
+    cm_fakeclone git@github.com:someone/other.git
+    cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ -z "$(cm_checkout)" ]] || fail "checkout is '$(cm_checkout)'"
+}
+
+t_home_passes_nothing_without_a_dockerfile() {
+    cm_setup "$current"
+    cm_fakeclone https://github.com/kbajpai/codeo/ nodockerfile
+    cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ -z "$(cm_checkout)" ]] || fail "checkout is '$(cm_checkout)'"
+}
+
+t_home_passes_nothing_when_repo_url_is_set() {
+    cm_setup "$current"
+    cm_fakeclone https://github.com/kbajpai/codeo.git
+    CODEO_REPO_URL=https://github.com/kbajpai/codeo.git cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ -z "$(cm_checkout)" ]] || fail "checkout is '$(cm_checkout)'"
+}
+
+t_issue_passes_the_clone_for_a_container_not_a_sandbox() {
+    cm_setup "$current"
+    cm_fakeclone https://github.com/kbajpai/codeo.git
+    cm_run issue 5 fix/x --container
+    [[ "$cm_status" -eq 0 ]] || fail "container: exit $cm_status, err: $cm_err"
+    [[ "$(cm_checkout)" == "$cm_dir/clone" ]] || fail "container: checkout is '$(cm_checkout)'"
+    cm_run issue 5 fix/x --sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "sandbox: exit $cm_status, err: $cm_err"
+    [[ -z "$(cm_checkout)" ]] || fail "sandbox: checkout is '$(cm_checkout)'"
+}
+
+t_an_inherited_codeo_checkout_is_dropped() {
+    cm_setup "$current"
+    CODEO_CHECKOUT=/some/where cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ -z "$(cm_checkout)" ]] || fail "checkout is '$(cm_checkout)'"
+}
+
 cases=(
+    t_home_passes_the_clone_it_was_started_in
+    t_home_passes_the_clone_whatever_the_case_of_its_origin
+    t_home_passes_nothing_from_another_repository
+    t_home_passes_nothing_without_a_dockerfile
+    t_home_passes_nothing_when_repo_url_is_set
+    t_issue_passes_the_clone_for_a_container_not_a_sandbox
+    t_an_inherited_codeo_checkout_is_dropped
     t_no_args_usage
     t_unknown_command_usage
     t_bad_number_usage
