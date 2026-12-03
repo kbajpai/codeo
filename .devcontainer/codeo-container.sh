@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 4
+# codeo-template: 5
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs only Docker: it builds the image from the repository's .devcontainer/, runs the
 # container with the same name, volumes, memory cap and git config as the VS Code route, clones the
@@ -238,10 +238,11 @@ local_ref() {
     fi
 }
 
-# remote_ref <ref>: print the commit the remote branch <ref> is at; unknown when git is not usable or does not say.
+# remote_ref <ref>: print the commit the remote branch <ref> is at; unknown when git is not usable, does not say, or the
+# remote would ask for a credential or a passphrase (git runs with prompts off).
 remote_ref() {
     local out=''
-    if git_is_usable; then out=$(git ls-remote "$repo_url" "refs/heads/$1" 2>/dev/null) || out=''; fi
+    if git_is_usable; then out=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -oBatchMode=yes" git ls-remote "$repo_url" "refs/heads/$1" 2>/dev/null) || out=''; fi
     out=${out%%[[:space:]]*}
     echo "${out:-unknown}"
 }

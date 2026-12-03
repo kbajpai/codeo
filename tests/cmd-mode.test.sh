@@ -133,7 +133,7 @@ cm_run() {
     # The script runs from a copy in s/, so no Dockerfile sits beside it unless a case creates one there.
     mkdir -p "$cm_dir/s"
     cp "$script" "$cm_dir/s/codeo-container.sh"
-    env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} \
+    env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} \
         CODEO_TRACK="${CM_TRACK-$cm_dir/track.sh}" PATH="$cm_dir/bin${cm_git_bin:+:$cm_git_bin}" HOME="$cm_dir" GIT_CONFIG_GLOBAL="$cm_dir/gitconfig" \
         ${CM_GIT_NAME:+GIT_AUTHOR_NAME="$CM_GIT_NAME"} ${CM_GIT_EMAIL:+GIT_AUTHOR_EMAIL="$CM_GIT_EMAIL"} \
         ${CM_CONTEXT:+CODEO_CONTEXT="$CM_CONTEXT"} ${CM_CHECKOUT:+CODEO_CHECKOUT="$CM_CHECKOUT"} \
@@ -1047,6 +1047,40 @@ docker_run_passes_empty_env_for_an_unlabelled_image() {
 }
 
 
+# cm_stub_ls_remote: a git on the stub PATH whose ls-remote records the prompt settings in $cm_dir/git-env and answers a
+# fixed commit; every other subcommand exits 0.
+cm_stub_ls_remote() {
+    mkdir -p "$cm_dir/gitbin"
+    cat >"$cm_dir/gitbin/git" <<'STUB'
+#!/bin/bash
+d=${0%/gitbin/git}
+if [[ "$1" == ls-remote ]]; then
+    echo "${GIT_TERMINAL_PROMPT-unset}|${GIT_SSH_COMMAND-unset}" >"$d/git-env"
+    printf '0123456789abcdef0123456789abcdef01234567\trefs/heads/main\n'
+fi
+exit 0
+STUB
+    chmod +x "$cm_dir/gitbin/git"
+    cm_git_bin="$cm_dir/gitbin"
+}
+
+remote_ref_runs_git_with_prompts_off() {
+    cm_setup refprompt
+    cm_stub_ls_remote
+    CM_REPO=https://example.com/r.git cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(<"$cm_dir/git-env")" == "0|ssh -oBatchMode=yes" ]] || fail "git-env was: $(<"$cm_dir/git-env")"
+    [[ "$(cm_calls | grep '^build -t ')" == *"--label codeo.ref=0123456789abcdef0123456789abcdef01234567"* ]] || fail "calls were: $(cm_calls)"
+}
+
+remote_ref_keeps_the_engineers_ssh_command() {
+    cm_setup refssh
+    cm_stub_ls_remote
+    CM_SSH='ssh -i /k' CM_REPO=https://example.com/r.git cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(<"$cm_dir/git-env")" == "0|ssh -i /k -oBatchMode=yes" ]] || fail "git-env was: $(<"$cm_dir/git-env")"
+}
+
 cases=(
     shell_opens_bash_in_the_clone
     shell_starts_a_stopped_container_first
@@ -1075,6 +1109,8 @@ cases=(
     crlf_dockerfile_hashes_like_lf
     remote_build_exports_then_builds_from_the_export
     failed_export_builds_from_the_remote_with_the_ref_label_only
+    remote_ref_runs_git_with_prompts_off
+    remote_ref_keeps_the_engineers_ssh_command
     codeo_context_directory_outside_git_records_ref_unknown
     docker_run_passes_the_labels_as_env
     docker_run_passes_empty_env_for_an_unlabelled_image
