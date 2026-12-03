@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 6
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -151,7 +151,7 @@ ENVIRONMENT
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
   CODEO_TRACK       the tracker script codeo rm marks removals with
-  CODEO_CONTEXT     the build context of the dev container image
+  CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
@@ -216,7 +216,9 @@ ENVIRONMENT
   CODEO_RAW_URL   the base URL the scripts are downloaded from
   CODEO_REPO_URL  the repository codeo clones and records removals against
   CODEO_TRACK     the tracker script codeo rm marks removals with
-  CODEO_CONTEXT   the build context of the dev container image
+  CODEO_CONTEXT   the build context of the dev container image; it overrides the local checkout and the remote
+                  the image is built from the local checkout when codeo runs in a clone of this repository
+                  that has .devcontainer/Dockerfile, else from the remote
 
 EXAMPLES
   codeo home
@@ -256,7 +258,9 @@ ENVIRONMENT
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo clones and records removals against
   CODEO_TRACK      the tracker script codeo rm marks removals with
-  CODEO_CONTEXT    the build context of the dev container image
+  CODEO_CONTEXT    the build context of the dev container image; it overrides the local checkout and the remote
+                   the image is built from the local checkout when codeo runs in a clone of this repository
+                   that has .devcontainer/Dockerfile and is on the issue's branch, else from the remote
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
 
@@ -295,7 +299,7 @@ ENVIRONMENT
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo clones and records removals against
   CODEO_TRACK      the tracker script codeo rm marks removals with
-  CODEO_CONTEXT    the build context of the dev container image
+  CODEO_CONTEXT    the build context of the dev container image; it overrides the local checkout and the remote
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
 
@@ -445,7 +449,7 @@ ENVIRONMENT
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
   CODEO_TRACK       the tracker script codeo rm marks removals with
-  CODEO_CONTEXT     the build context of the dev container image
+  CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
 
@@ -1725,6 +1729,9 @@ Interrupted by SIGTERM (\fBrm\fR, \fBupdate\fR).
 .PP
 Otherwise, the status of the script that ran.
 .SH ENVIRONMENT
+The dev container image is built from the first of these that applies: \fBCODEO_CONTEXT\fR; then the local checkout, when \fBcodeo\fR runs in a clone of this repository that has \fB.devcontainer/Dockerfile\fR (for \fBcodeo issue\fR, a clone on the issue's branch); then the remote.
+The build says which source it used.
+.PP
 .TP
 .B CODEO_HOME
 The directory holding the scripts and sandbox clones (default \fB~/codeo\fR).
@@ -1740,6 +1747,7 @@ The tracker script \fBcodeo rm\fR marks removals with.
 .TP
 .B CODEO_CONTEXT
 The build context of the dev container image.
+It overrides the local checkout and the remote.
 .TP
 .B CODEO_SBX
 The sbx program to run.
