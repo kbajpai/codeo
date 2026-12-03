@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, done: back to `/codeo:implement`. The code meets all three criteria and the whole suite passes; two documentation findings (F1, F2) say something untrue and block. Nothing is open.
+Round 2, done: back to `/codeo:implement`. The suite passes and all three criteria are met; one documentation statement (F4, which lines `codeo update` prints when a completion fails to install) is untrue and blocks. Nothing is open.
 
 ## Questions
 
@@ -59,6 +59,47 @@ Reviewer's verdict, in plain text: "Ready to merge? With fixes". It found no Cri
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-03
+
+Graded base: c1c2808eb54595f921d775bc6a61a6c0dd4fba57
+
+**Commands run and their output.**
+- `bash scripts/sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (no `also changed on` lines).
+- `bash scripts/overlap.sh 263`: nothing printed, exit 0.
+- `bash scripts/overlap.sh --outside 263`: printed `docs/home-checkout.md`, exit 0. The path is outside the plan's footprint; implement's round 2 added it with the engineer's answer to Q1 (`implement.md`, "edit it here"). The plan's `### Round` count is 1, so by rule this is not blocking; one clause, recorded as F3 below.
+- `bash scripts/scope.sh origin/main HEAD`: `scope: suite shell needed for unclassified paths:` (.codeo/263/*.md, changelog.d/263.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1), `suite.shell=true`.
+- Build: the `shell` suite's build is `true`; exit 0.
+- Test: `bash tests/run.sh`, exit 0, last output line `all cases passed`.
+- Overlays: `invariants-extra` and `wiki-rules` both exit 3 (none); no invariants file, no shared environment, no `wiki` module.
+
+**Criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Tab completes the commands and each command's flags. | met for bash; the zsh script is generated and read but not executed (no zsh in this environment, and none could be fetched) | `tests/completion.test.sh` (`case_bash_behaviour`, `case_every_flag_of_every_command_is_completed`), in the full suite; the reviewer drove the bash script by hand |
+| They are installed and refreshed by `update`. | met | `t_update_installs_completions` in `tests/codeo-command.test.sh`; the install-line assertions in `tests/quickstart.test.sh`; the reviewer's end-to-end run of `codeo update` from the base revision's `codeo` (first run writes nothing, second writes both files, mode 644) |
+| A failure to install them leaves the update successful. | met | `t_update_completion_failure_keeps_the_update_successful`, `…_empty_output_is_refused`, `…_not_a_comment_is_refused`, `…_unwritable_directory`, `…_home_unset`; the reviewer's run with an unwritable zsh directory: exit 0 |
+
+**Documentation check.** The round 1 findings F1 and F2 are fixed (below). The changed doc lines carry no issue number, "now" or "no longer" (the hits are in the plan file). `docs/home-checkout.md:19`, `docs/installing.md` and the root `README.md` say nothing that is now untrue. One statement is untrue, F4.
+
+**Findings.**
+- F1 (blocking in round 1) — fixed by `1fd0a66` and `40c7988`: the activation prose now says both zsh lines, bash-completion 2.x with its `XDG_DATA_HOME` condition, and the `source` fallback.
+- F2 (blocking in round 1) — fixed by `1fd0a66` and `40c7988`: the update-output listings, `docs/home-checkout.md:19`, and the `completion` help and `codeo.1` wording.
+- **F3 — non-blocking — plan's.** `docs/home-checkout.md` is outside the footprint and the plan's page list; the engineer approved the edit at Q1. Nothing to change.
+- **F4 — blocking — implement's.** `.devcontainer/README.md:116` and `docs/updating.md` (the `codeo update` paragraph) say each `installing … completion` / `installed … completion` pair is printed "for a completion that was installed". The code prints `installing <shell> completion` before the `mv` (`templates/containers/.devcontainer/codeo:1477`) and `installed` only after it succeeds. When the `mv` fails, `installing` is printed and the `codeo: note:` line follows with no `installed` line. I read the code and the reviewer ran it with an unwritable directory (a `mkdir` failure prints neither, a failing `mv` prints the first line only). Either print both lines after the `mv` succeeds, as the man-page code does, or reword the two paragraphs to say `installing` is printed before each attempt; if the code changes, add a test for a failing `mv`, since `t_update_completion_unwritable_directory` covers only a failing `mkdir`. The cause is the plan's Task 2 text, which the implementer followed.
+- **N5 — non-blocking — implement's.** The activation sentence says bash-completion 2.x loads the file by itself; the user directory was added in 2.8 (the reviewer's memory, not checked here), so 2.1-2.7 (Ubuntu 16.04, RHEL/CentOS 7) do not, and `BASH_COMPLETION_USER_DIR` replaces it. Say "2.8 or later". Best folded into the F4 round.
+- **N2 — non-blocking — plan's (as round 1, now also the reviewer's #2).** A renamed command's `update` still writes the fixed `completions/codeo` and `_codeo`, though the docs say those files belong to the command named `codeo`; `upd_completions` could skip when `${self##*/}` is not `codeo`.
+- **N1 — non-blocking — plan's (as round 1).** The zsh script is never executed in a test; the reviewer too could only read it, and could not confirm that zsh accepts the unquoted `done)` case label.
+- **N3 — non-blocking — implement's (as round 1).** Values are offered again after one is given (`codeo default container <Tab>`, `codeo completion bash <Tab>`, `codeo help help <Tab>`).
+- **N6 — non-blocking — implement's.** (a) "zsh finds the second only when this line is in ~/.zshrc" (`codeo completion --help`, `codeo.1:87`) is too strong: any other way of putting the directory on `fpath` works, and neither says how bash picks the file up. (b) `changelog.d/263.md:5` says one note per shell; with `HOME` unset it is one note for both. (c) The "second `codeo update`" sentence in `docs/quickstart.md` and `docs/updating.md` reads as covering only a `codeo` older than both the man page and the completions; a `codeo` with the man page but no completions needs it too. (d) The install line's `> file` leaves an empty file if `codeo completion` fails. (e) `codeo.1` lines 80 and 165 leave the hyphen in `bash-completion` and `site-functions` unescaped where lines 181 and 184 write `\-`.
+
+Reviewer's verdict, in plain text: "Ready to merge? With fixes"; no Critical issue; its Important #1 is F4 and its Important #2 is N2.
+
+**Routing.** F4 is a one-sentence wording fix (or a two-line code move with one test), implement's; N5 and N6(a)-(c) are the same documentation sentences and can ride the same round. N1-N3, N6(d)-(e) go to `/codeo:triage` once the dossier is archived.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-03 — qc round 1: back to implement (F1, F2 blocking; N1-N4 non-blocking) · cost: codeo 1.0.14 · 7m · opus-5-5 394k in + 4.8M cached / 26k out · sonnet-5-5 290k in + 1.9M cached / 8k out
+- 2026-12-03 — qc round 2: back to implement (F4 blocking; N1-N3, N5, N6 non-blocking) · cost: codeo 1.0.14 · 9m · opus-5-5 237k in + 2.5M cached / 22k out · sonnet-5-5 146k in + 357k cached / 5k out
