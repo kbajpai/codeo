@@ -6,7 +6,7 @@ The home container and the per-issue containers, how to open each and the folder
 
 ## Editing a container template
 
-The managed container files under `templates/containers/` and `.devcontainer/scripts/` carry a revision stamp and are listed in `templates/containers.manifest`. After editing one, run `bash scripts/containers.sh --stamp` to give it its next revision and rewrite the manifest, then `bash scripts/containers.sh --force` to refresh this repository's own copies. The suite fails otherwise: `tests/template-manifest.test.sh` fails a template changed without a new revision, and the own-files case in `tests/containers.test.sh` fails a copy that differs from its template. CI runs `scripts/containers.sh --check` before the suite.
+The managed container files under `templates/containers/` and `.devcontainer/scripts/` carry a revision stamp and are listed in `templates/containers.manifest`. After editing one, run `bash tools/man-embed.sh` and then `bash scripts/containers.sh --stamp` to give it its next revision and rewrite the manifest, then `bash scripts/containers.sh --force` to refresh this repository's own copies. The suite fails otherwise: `tests/template-manifest.test.sh` fails a template changed without a new revision, and the own-files case in `tests/containers.test.sh` fails a copy that differs from its template. CI runs `scripts/containers.sh --check` before the suite. The template `codeo` carries a copy of the man page, so editing `codeo.1` means running `bash tools/man-embed.sh`; `tests/man-embed.test.sh` fails otherwise.
 
 ## Committed code stays plain bash
 
