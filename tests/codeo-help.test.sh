@@ -12,7 +12,7 @@ script="$repo/.devcontainer/codeo"
 # shellcheck source=fixtures/help-harness.sh
 source "$repo/tests/fixtures/help-harness.sh"
 
-commands="home issue shell open list rm go done default update help"
+commands="home issue shell open list rm go done default update completion help"
 seven=$'NAME\nSYNOPSIS\nDESCRIPTION\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nEXAMPLES'
 case_name=""
 
@@ -127,7 +127,7 @@ page_section() {
     awk -v h="$2" '$0 == h { on = 1; next } /^[A-Z][A-Z ]*$/ { on = 0 } on && NF' <<<"$1"
 }
 
-tencommands="home issue shell open list rm go done default update"
+tencommands="home issue shell open list rm go done default update completion"
 
 case_every_command_three_ways() {
     h_setup
@@ -207,6 +207,7 @@ case_examples_are_accepted() {
         [[ -n "$ex" ]] || fail "$c: no EXAMPLES"
         while read -r line; do
             [[ "$line" == "codeo "* ]] || fail "$c: example '$line' does not start with codeo"
+            line=${line%% >*} # an install redirect is the shell's, not an argument
             # shellcheck disable=SC2086
             h_run "$script" ${line#codeo }
             [[ "$h_status" -ne 2 ]] || fail "$c: example '$line' is a usage error: $h_err"
@@ -230,11 +231,12 @@ case_every_variable_is_in_some_page() {
             done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_SBX" ;;
             default) want="CODEO_HOME" ;;
             update) want="CODEO_HOME CODEO_RAW_URL" ;;
+            completion) want="" ;;
         esac
         h_run "$script" "$c" --help
         env_section=$(page_section "$h_out" ENVIRONMENT)
-        got=$(grep -oE '^  CODEO_[A-Z_]+' <<<"$env_section" | tr -d ' ' | sort | tr '\n' ' ')
-        want=$(printf '%s\n' $want | sort | tr '\n' ' ')
+        got=$(grep -oE '^  CODEO_[A-Z_]+' <<<"$env_section" | tr -d ' ' | sort | tr '\n' ' ' || true)
+        want=$(printf '%s\n' $want | sed '/^$/d' | sort | tr '\n' ' ')
         [[ "$got" == "$want" ]] || fail "$c: ENVIRONMENT lists '$got', the command reads '$want'"
         if [[ "$c" == open ]]; then
             grep -qw CODEO_CODE <<<"$h_out" || fail "open: the page does not name CODEO_CODE"

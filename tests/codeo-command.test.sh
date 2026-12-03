@@ -318,7 +318,7 @@ t_help_lists_commands() {
     cm_run help
     [[ "$cm_status" -eq 0 ]] || fail "help exit $cm_status, want 0"
     local c
-    for c in home issue shell open list rm default update help; do
+    for c in home issue shell open list rm default update completion help; do
         grep -qw "$c" <<<"$cm_out" || fail "help does not name $c"
     done
     grep -q 'export PATH="$HOME/.local/bin:$PATH"' <<<"$cm_out" || fail "help lacks the PATH line"
