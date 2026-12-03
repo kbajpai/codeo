@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 4
+# codeo-template: 5
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1256,7 +1256,7 @@ upd_cleanup() {
 # upd_man_note <what>: one stderr note that the man page was not updated. A failed write is harmless: a man
 # page problem must never fail the update.
 upd_man_note() {
-    echo "codeo: note: $1; the man page was not updated" >&2 || true
+    upd_note "$1; the man page was not updated"
 }
 
 # upd_version upd_quiet upd_color upd_check: the options of codeo update (set by upd_parse_args).
@@ -1332,19 +1332,150 @@ upd_resolve() {
     upd_base="https://raw.githubusercontent.com/kbajpai/codeo/$upd_tag"
 }
 
-# cmd_update: replace codeo and its four scripts, and the man page, with the latest from the raw URL; a
-# failed script download changes nothing. All five scripts are downloaded into a fresh directory in the home
-# directory, each non-empty and starting with "#!", then the man page (non-empty, starting with "."); only
-# then are the scripts moved into place, then the man page into $HOME/.local/share/man/man1, and codeo itself
-# last, through a temporary file beside the installed codeo so the running copy is replaced atomically,
-# never truncated. Any script failure removes what was made and changes nothing installed. A man page
-# problem is only a note on stderr and never fails the update. Needs no script to be present beforehand.
+# upd_note <text>: one "codeo: note:" line on stderr. A failed write is harmless: a note must never fail the
+# update.
+upd_note() {
+    echo "codeo: note: $1" >&2 || true
+}
+
+# upd_fetch <repo-path> <dest>: download $upd_base/<repo-path> into <dest>; non-zero, and silent, on failure.
+upd_fetch() {
+    curl -fsSL -o "$2" "$upd_base/$1" 2>/dev/null
+}
+
+# upd_hash <file>: print the sha256 of <file>, by sha256sum or else shasum -a 256; 1 with neither (or on error).
+upd_hash() {
+    local out
+    if command -v sha256sum >/dev/null 2>&1; then
+        out=$(sha256sum "$1" 2>/dev/null) || return 1
+    elif command -v shasum >/dev/null 2>&1; then
+        out=$(shasum -a 256 "$1" 2>/dev/null) || return 1
+    else
+        return 1
+    fi
+    printf '%s\n' "${out%% *}"
+}
+
+# upd_sums upd_have_sums: the release's SHA256SUMS, path -> hash, and "1" once it was loaded.
+declare -A upd_sums=()
+upd_have_sums=""
+
+# upd_sums_load: read $upd_tmp/SHA256SUMS into upd_sums. Accepts "hash  path", "hash *path" and CRLF endings.
+# With no hash tool installed the sums cannot be checked, which is a failure (nothing is changed yet).
+upd_sums_load() {
+    local line re='^([0-9A-Fa-f]{64})[[:space:]]+\*?(.+)$'
+    command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 ||
+        die "cannot verify SHA256SUMS: neither sha256sum nor shasum is installed; nothing changed"
+    upd_sums=()
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line=${line%$'\r'}
+        [[ "$line" =~ $re ]] || continue
+        upd_sums[${BASH_REMATCH[2]}]=${BASH_REMATCH[1],,}
+    done <"$upd_tmp/SHA256SUMS"
+    upd_have_sums=1
+}
+
+# upd_verify <repo-path> <file>: with a SHA256SUMS loaded, die unless it lists <repo-path> with <file>'s hash.
+upd_verify() {
+    local want got
+    [[ -n "$upd_have_sums" ]] || return 0
+    want=${upd_sums[$1]-}
+    [[ -n "$want" ]] || die "$1 is not listed in SHA256SUMS; nothing changed"
+    got=$(upd_hash "$2") || die "cannot verify SHA256SUMS: could not hash $1; nothing changed"
+    [[ "$got" == "$want" ]] || die "$1 does not match SHA256SUMS; nothing changed"
+}
+
+# upd_join <words...>: the words as a comma list ("a, b, c").
+upd_join() {
+    local IFS=,
+    local s="$*"
+    printf '%s' "${s//,/, }"
+}
+
+# upd_man_ok: "1" while the downloaded man page is still to be installed.
+upd_man_ok=""
+
+# upd_swap <dir> <self>: install the verified files from $upd_tmp (and $upd_new, the new codeo) all or nothing:
+# every installed file about to be replaced is first copied into $upd_tmp/old, then the scripts, the man page
+# and codeo (last) are moved in. When a move fails the files already moved are put back from the backup
+# (a file that did not exist is removed) and the update dies with nothing changed; only when putting one back
+# fails does it name which files are new and which old. The man page is a note on failure, not a refusal, and
+# is left out of the swap then.
+upd_swap() {
+    local dir=$1 self=$2 man_dir i j n name
+    local -a names=() srcs=() dests=() moved=() stuck=() still=()
+    mkdir -p "$upd_tmp/old" || die "could not create a temporary directory in $dir"
+    for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+        names+=("$name") srcs+=("$upd_tmp/$name") dests+=("$dir/$name")
+    done
+    if [[ -n "$upd_man_ok" ]]; then
+        man_dir=${HOME:-}/.local/share/man/man1
+        if [[ -z "${HOME:-}" ]]; then
+            upd_man_ok=""
+            upd_man_note "HOME is not set"
+        elif mkdir -p "$man_dir" 2>/dev/null && chmod 644 "$upd_tmp/codeo.1" 2>/dev/null; then
+            names+=(codeo.1) srcs+=("$upd_tmp/codeo.1") dests+=("$man_dir/codeo.1")
+        else
+            upd_man_ok=""
+            upd_man_note "could not install the man page into $man_dir"
+        fi
+    fi
+    names+=(codeo) srcs+=("$upd_new") dests+=("$self")
+    for i in "${!names[@]}"; do
+        [[ -e "${dests[i]}" ]] || continue
+        if ! cp -p "${dests[i]}" "$upd_tmp/old/${names[i]}" 2>/dev/null; then
+            if [[ "${names[i]}" == codeo.1 ]]; then
+                upd_man_ok=""
+                upd_man_note "could not install the man page into $man_dir"
+                unset 'names[i]' 'srcs[i]' 'dests[i]'
+                continue
+            fi
+            die "could not back up ${dests[i]}; nothing changed"
+        fi
+    done
+    for i in "${!names[@]}"; do
+        name=${names[i]}
+        [[ "$name" == codeo.1 ]] || echo "installing $name" 2>/dev/null || true
+        if mv -f "${srcs[i]}" "${dests[i]}" 2>/dev/null; then
+            moved+=("$i")
+            if [[ "$name" == codeo.1 ]]; then
+                echo "downloading codeo.1" 2>/dev/null || true
+                echo "downloaded codeo.1" 2>/dev/null || true
+                echo "installing codeo.1" 2>/dev/null || true
+            fi
+            echo "installed $name" 2>/dev/null || true
+        elif [[ "$name" == codeo.1 ]]; then
+            upd_man_ok=""
+            upd_man_note "could not install the man page into $man_dir"
+        else
+            for ((j = ${#moved[@]} - 1; j >= 0; j--)); do
+                n=${moved[j]}
+                if [[ -e "$upd_tmp/old/${names[n]}" ]]; then
+                    mv -f "$upd_tmp/old/${names[n]}" "${dests[n]}" 2>/dev/null || stuck+=("${names[n]}")
+                else
+                    rm -f "${dests[n]}" 2>/dev/null || stuck+=("${names[n]}")
+                fi
+            done
+            [[ ${#stuck[@]} -gt 0 ]] || die "update failed: $name could not be installed; nothing was changed"
+            for n in "${names[@]}"; do
+                [[ " ${stuck[*]} " == *" $n "* ]] || still+=("$n")
+            done
+            die "update failed part-way: $(upd_join "${stuck[@]}") are new, $(upd_join "${still[@]}") are still old; run codeo update again to finish"
+        fi
+    done
+}
+
+# cmd_update: replace codeo and its four scripts, and the man page, with the release's files. The release's
+# SHA256SUMS is fetched first (one note when it has none). All five scripts are downloaded into a fresh
+# directory in the home directory, each verified against the sums, non-empty and starting with "#!", then the
+# man page (verified, non-empty, starting with "."); only then is anything installed, by upd_swap, which puts
+# everything back when a move fails. A man page that cannot be downloaded or installed is only a note on
+# stderr; one that fails its checksum is a refusal. Needs no script to be present beforehand.
 cmd_update() {
     upd_parse_args "$@"
-    local dir base self self_dir f name new_ver same man_dir man_ok=""
+    local dir self self_dir f name new_ver same
     dir=$(home_dir)
     upd_resolve
-    base=$upd_base
     self=$(readlink -f "${BASH_SOURCE[0]}")
     self_dir=${self%/*}
     mkdir -p "$dir" 2>/dev/null || die "could not create $dir"
@@ -1353,20 +1484,30 @@ cmd_update() {
     trap 'exit 143' TERM
     trap '' PIPE
     upd_tmp=$(mktemp -d "$dir/.update.XXXXXX") || die "could not create a temporary directory in $dir"
+    if upd_fetch SHA256SUMS "$upd_tmp/SHA256SUMS"; then
+        upd_sums_load
+    else
+        upd_note "this release publishes no SHA256SUMS; the downloads were not verified"
+    fi
     for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo; do
         name=${f##*/}
         echo "downloading $name" 2>/dev/null || true
-        curl -fsSL -o "$upd_tmp/$name" "$base/$f" 2>/dev/null || die "could not download $base/$f; nothing changed"
-        [[ -s "$upd_tmp/$name" ]] || die "$base/$f is empty; nothing changed"
-        [[ "$(head -c2 "$upd_tmp/$name")" == "#!" ]] || die "$base/$f is not a script; nothing changed"
+        upd_fetch "$f" "$upd_tmp/$name" || die "could not download $upd_base/$f; nothing changed"
+        upd_verify "$f" "$upd_tmp/$name"
+        [[ -s "$upd_tmp/$name" ]] || die "$upd_base/$f is empty; nothing changed"
+        [[ "$(head -c2 "$upd_tmp/$name")" == "#!" ]] || die "$upd_base/$f is not a script; nothing changed"
         echo "downloaded $name" 2>/dev/null || true
     done
-    if ! curl -fsSL -o "$upd_tmp/codeo.1" "$base/.devcontainer/codeo.1" 2>/dev/null; then
-        upd_man_note "could not download $base/.devcontainer/codeo.1"
-    elif [[ ! -s "$upd_tmp/codeo.1" || "$(head -c1 "$upd_tmp/codeo.1")" != "." ]]; then
-        upd_man_note "$base/.devcontainer/codeo.1 is not a man page"
+    upd_man_ok=""
+    if ! upd_fetch .devcontainer/codeo.1 "$upd_tmp/codeo.1"; then
+        upd_man_note "could not download $upd_base/.devcontainer/codeo.1"
     else
-        man_ok=1
+        upd_verify .devcontainer/codeo.1 "$upd_tmp/codeo.1"
+        if [[ ! -s "$upd_tmp/codeo.1" || "$(head -c1 "$upd_tmp/codeo.1")" != "." ]]; then
+            upd_man_note "$upd_base/.devcontainer/codeo.1 is not a man page"
+        else
+            upd_man_ok=1
+        fi
     fi
     new_ver=$(sed -n 's/^CODEO_VERSION=//p' "$upd_tmp/codeo" | head -n 1)
     [[ -n "$new_ver" ]] || new_ver=unknown
@@ -1378,7 +1519,7 @@ cmd_update() {
                 cmp -s "$upd_tmp/$name" "$dir/$name" 2>/dev/null || same=differ
             done
             cmp -s "$upd_tmp/codeo" "$self" 2>/dev/null || same=differ
-            if [[ -n "$man_ok" && -n "${HOME:-}" ]]; then
+            if [[ -n "$upd_man_ok" && -n "${HOME:-}" ]]; then
                 cmp -s "$upd_tmp/codeo.1" "$HOME/.local/share/man/man1/codeo.1" 2>/dev/null || same=differ
             elif [[ "$same" == identical ]]; then
                 same=""
@@ -1395,44 +1536,9 @@ cmd_update() {
     upd_new=$(mktemp "$self_dir/.codeo.XXXXXX") || die "could not write beside $self; nothing changed"
     cp "$upd_tmp/codeo" "$upd_new" || die "could not write beside $self; nothing changed"
     chmod 755 "$upd_tmp/codeo-container.sh" "$upd_tmp/codeo-sandbox.sh" "$upd_tmp/codeo-host.sh" "$upd_tmp/codeo-track.sh" "$upd_new"
-    echo "installing codeo-container.sh" 2>/dev/null || true
-    mv -f "$upd_tmp/codeo-container.sh" "$dir/codeo-container.sh" ||
-        die "update failed part-way: nothing installed was changed; run codeo update again"
-    echo "installed codeo-container.sh" 2>/dev/null || true
-    echo "installing codeo-sandbox.sh" 2>/dev/null || true
-    mv -f "$upd_tmp/codeo-sandbox.sh" "$dir/codeo-sandbox.sh" ||
-        die "update failed part-way: codeo-container.sh is new, codeo-sandbox.sh, codeo-host.sh, codeo-track.sh and codeo are still old; run codeo update again to finish"
-    echo "installed codeo-sandbox.sh" 2>/dev/null || true
-    echo "installing codeo-host.sh" 2>/dev/null || true
-    mv -f "$upd_tmp/codeo-host.sh" "$dir/codeo-host.sh" ||
-        die "update failed part-way: codeo-container.sh and codeo-sandbox.sh are new, codeo-host.sh, codeo-track.sh and codeo are still old; run codeo update again to finish"
-    echo "installed codeo-host.sh" 2>/dev/null || true
-    echo "installing codeo-track.sh" 2>/dev/null || true
-    mv -f "$upd_tmp/codeo-track.sh" "$dir/codeo-track.sh" ||
-        die "update failed part-way: codeo-container.sh, codeo-sandbox.sh and codeo-host.sh are new, codeo-track.sh and codeo are still old; run codeo update again to finish"
-    echo "installed codeo-track.sh" 2>/dev/null || true
-    if [[ -n "$man_ok" ]]; then
-        man_dir=${HOME:-}/.local/share/man/man1
-        if [[ -z "${HOME:-}" ]]; then
-            man_ok=""
-            upd_man_note "HOME is not set"
-        elif mkdir -p "$man_dir" 2>/dev/null && chmod 644 "$upd_tmp/codeo.1" 2>/dev/null &&
-            mv -f "$upd_tmp/codeo.1" "$man_dir/codeo.1" 2>/dev/null; then
-            echo "downloading codeo.1" 2>/dev/null || true
-            echo "downloaded codeo.1" 2>/dev/null || true
-            echo "installing codeo.1" 2>/dev/null || true
-            echo "installed codeo.1" 2>/dev/null || true
-        else
-            man_ok=""
-            upd_man_note "could not install the man page into $man_dir"
-        fi
-    fi
-    echo "installing codeo" 2>/dev/null || true
-    mv -f "$upd_new" "$self" ||
-        die "update failed part-way: all four scripts${man_ok:+ and the man page} are new, codeo is still old; run codeo update again to finish"
-    echo "installed codeo" 2>/dev/null || true
+    upd_swap "$dir" "$self"
     upd_new=""
-    if [[ -n "$man_ok" ]]; then
+    if [[ -n "$upd_man_ok" ]]; then
         echo "updated codeo, its four scripts and its man page" 2>/dev/null || true
     else
         echo "updated codeo and its four scripts" 2>/dev/null || true

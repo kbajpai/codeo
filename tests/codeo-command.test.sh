@@ -37,7 +37,7 @@ cm_sys() {
     local t p
     mkdir -p "$cm_dir/sys"
     for t in bash env cat grep sed sort cut head tail tr wc mkdir mv cp rm chmod mktemp readlink \
-        dirname basename ls sleep date find id flock cmp jq; do
+        dirname basename ls sleep date find id flock cmp jq sha256sum; do
         p=$(PATH=/usr/bin:/bin command -v "$t" 2>/dev/null) || continue
         ln -sf "$p" "$cm_dir/sys/$t"
     done
@@ -1455,14 +1455,14 @@ t_rm_container_detected() {
     expect_no_script
 }
 
-# update_repo: print a bare repository (built once) with the tags v1.0.12, v1.0.13, v1.0.14, v1.0.14-rc1 and
+# update_repo: print a bare repository (built once) with the tags v1.0.9 (the lowest, though it sorts last as text), v1.0.12, v1.0.13, v1.0.14, v1.0.14-rc1 and
 # v2, the releases codeo update chooses from.
 update_repo() {
     local r="$scratch/releases.git" w="$scratch/releases.work" t
     if [[ ! -d "$r" ]]; then
         git init -q "$w" && git init -q --bare "$r"
         git -C "$w" -c user.name=t -c user.email=t@example.test commit -q --allow-empty -m release
-        for t in v1.0.12 v1.0.13 v1.0.14 v1.0.14-rc1 v2; do git -C "$w" tag "$t"; done
+        for t in v1.0.9 v1.0.12 v1.0.13 v1.0.14 v1.0.14-rc1 v2; do git -C "$w" tag "$t"; done
         git -C "$w" push -q "$r" --tags
     fi
     printf '%s\n' "$r"
@@ -1494,14 +1494,31 @@ while [[ $# -gt 0 ]]; do
 done
 f=${url##*/}
 if grep -qxF "$f" "$d/fail" 2>/dev/null; then exit 22; fi
+if [[ "$f" == SHA256SUMS && ! -e "$d/body_SHA256SUMS" ]]; then bash "$d/mksums.sh" >"$out"; exit; fi
 if [[ -e "$d/body_$f" ]]; then cp "$d/body_$f" "$out"; elif [[ "$f" == codeo.1 ]]; then printf '.TH TEST 1\n' >"$out"; else printf '#!/bin/bash\n# new %s\n' "$f" >"$out"; fi
 STUB
     cat >"$cm_dir/bin/mv" <<'STUB'
 #!/bin/bash
 d=${0%/bin/*}
 echo "mv $*" >>"$d/calls"
-[[ "$(grep -c "^mv " "$d/calls")" == "$(cat "$d/mv_fail_at" 2>/dev/null)" ]] && exit 1
+n=$(grep -c "^mv " "$d/calls")
+for k in $(cat "$d/mv_fail_at" 2>/dev/null); do [[ "$n" == "$k" ]] && exit 1; done
 exec /bin/mv "$@"
+STUB
+    # mksums.sh: print the SHA256SUMS of the six bodies the curl stub would serve (a body_<file> or the default).
+    cat >"$cm_dir/mksums.sh" <<'STUB'
+#!/bin/bash
+d=${0%/*}
+body() {
+    if [[ -e "$d/body_$1" ]]; then cat "$d/body_$1"
+    elif [[ "$1" == codeo.1 ]]; then printf '.TH TEST 1\n'
+    else printf '#!/bin/bash\n# new %s\n' "$1"; fi
+}
+for key in .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
+    .devcontainer/codeo-track.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh; do
+    h=$(body "${key##*/}" | sha256sum)
+    echo "${h%% *}  $key"
+done
 STUB
     chmod +x "$cm_dir/bin/curl" "$cm_dir/bin/mv"
 }
@@ -1538,7 +1555,7 @@ t_update_replaces_three() {
     [[ -x "$cm_home/codeo-container.sh" && -x "$cm_home/codeo-sandbox.sh" && -x "$cm_dir/inst/codeo" ]] ||
         fail "an installed file is not executable"
     [[ "$(stat -c %a "$cm_home/codeo-container.sh" "$cm_home/codeo-sandbox.sh" "$cm_dir/inst/codeo" | sort -u)" == 755 ]] || fail "installed files are not all mode 755"
-    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 6 ]] || fail "want six curl -fsSL calls: $(cat "$cm_dir/calls")"
+    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 7 ]] || fail "want seven curl -fsSL calls (SHA256SUMS and six files): $(cat "$cm_dir/calls")"
     local mvs
     mvs=$(grep '^mv ' "$cm_dir/calls")
     [[ "$(tail -n 1 <<<"$mvs")" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last mv is not onto codeo: $mvs"
@@ -1701,25 +1718,6 @@ t_update_without_scripts() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     [[ -s "$cm_home/codeo-container.sh" && -s "$cm_home/codeo-sandbox.sh" ]] || fail "scripts not installed"
 }
-
-# expect_update_partial <fail-at> <new-files-text>: the <fail-at>th mv fails; one codeo: line says
-# the update is partial and what is new, and the temporary directory and file are gone.
-expect_update_partial() {
-    update_setup "$current"
-    echo "$1" >"$cm_dir/mv_fail_at"
-    cm_run update
-    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$(wc -l <"$cm_dir/err")" -eq 1 ]] || fail "stderr is not one line: $cm_err"
-    [[ "$cm_err" == "codeo: update failed part-way: "*"$2"* ]] || fail "stderr: $cm_err"
-    [[ -z "$(find "$cm_home" -name '.update.*')" ]] || fail "temp directory left"
-    [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo: $(ls -A "$cm_dir/inst")"
-}
-
-t_update_partial_second_mv() { expect_update_partial 2 "codeo-container.sh is new, codeo-sandbox.sh, codeo-host.sh, codeo-track.sh and codeo are still old"; }
-t_update_partial_third_mv() { expect_update_partial 3 "codeo-container.sh and codeo-sandbox.sh are new, codeo-host.sh, codeo-track.sh and codeo are still old"; }
-t_update_partial_fourth_mv() { expect_update_partial 4 "codeo-container.sh, codeo-sandbox.sh and codeo-host.sh are new, codeo-track.sh and codeo are still old"; }
-t_update_partial_final_mv() { expect_update_partial 6 "all four scripts and the man page are new, codeo is still old"; }
-t_update_part_way_message_names_codeo_host() { expect_update_partial 3 "codeo-container.sh and codeo-sandbox.sh are new, codeo-host.sh, codeo-track.sh and codeo are still old"; }
 
 # update_man: the installed man page.
 update_man() { printf '%s\n' "$cm_dir/h/.local/share/man/man1/codeo.1"; }
@@ -1932,6 +1930,132 @@ t_update_usage_errors() {
     update_setup "$current-ok"
     cm_run update --dry-run --check -q --color=never
     [[ "$cm_status" -eq 0 ]] || fail "accepted options: exit $cm_status: $cm_err"
+}
+
+# update_keys: the six repo paths codeo update fetches.
+update_keys() {
+    printf '%s\n' .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
+        .devcontainer/codeo-track.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh
+}
+
+# update_sums: serve a SHA256SUMS listing the right hash of each of the six bodies (hashed on the host).
+update_sums() {
+    bash "$cm_dir/mksums.sh" >"$cm_dir/body_SHA256SUMS"
+}
+
+# expect_update_ok: update exited 0 with nothing on stderr.
+expect_update_ok() {
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
+}
+
+t_update_verifies_every_download() {
+    update_setup "$current"
+    update_sums
+    cm_run update
+    expect_update_ok
+    [[ "$(grep -m1 '^curl ' "$cm_dir/calls")" == *"/v1.0.14/SHA256SUMS" ]] || fail "SHA256SUMS not fetched first: $(cat "$cm_dir/calls")"
+    [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 7 ]] || fail "want seven curl calls"
+}
+
+t_update_checksum_mismatch_changes_nothing() {
+    local key before
+    while IFS= read -r key; do
+        update_setup "$current-${key//\//_}"
+        update_sums
+        sed -i "/  ${key//\//\\/}\$/ s/^[0-9a-f]\{64\}/$(printf 'e%.0s' {1..64})/" "$cm_dir/body_SHA256SUMS"
+        before=$(update_snapshot)
+        cm_run update
+        expect_update_untouched "$before" "$key"
+        [[ "$cm_err" == *"does not match SHA256SUMS; nothing changed" ]] || fail "$key: stderr: $cm_err"
+    done < <(update_keys)
+}
+
+t_update_sums_missing_a_file_refused() {
+    local key before
+    for key in .devcontainer/codeo.1 .devcontainer/codeo-track.sh; do
+        update_setup "$current-${key//\//_}"
+        update_sums
+        grep -v "  $key\$" "$cm_dir/body_SHA256SUMS" >"$cm_dir/s" && mv "$cm_dir/s" "$cm_dir/body_SHA256SUMS"
+        before=$(update_snapshot)
+        cm_run update
+        expect_update_untouched "$before" "$key"
+        [[ "$cm_err" == *"is not listed in SHA256SUMS; nothing changed" ]] || fail "$key: stderr: $cm_err"
+    done
+}
+
+t_update_no_sums_is_one_note() {
+    update_setup "$current"
+    echo SHA256SUMS >"$cm_dir/fail"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" == "codeo: note: this release publishes no SHA256SUMS; the downloads were not verified" ]] || fail "stderr: $cm_err"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
+    grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
+    [[ -e "$(update_man)" ]] || fail "man page not installed"
+}
+
+t_update_sums_formats() {
+    update_setup "$current-binary"
+    update_sums
+    sed -i 's/  / */' "$cm_dir/body_SHA256SUMS"
+    grep -q ' \*\.' "$cm_dir/body_SHA256SUMS" || fail "fixture has no binary markers"
+    cm_run update
+    expect_update_ok
+    update_setup "$current-crlf"
+    update_sums
+    sed -i 's/$/\r/' "$cm_dir/body_SHA256SUMS"
+    cm_run update
+    expect_update_ok
+}
+
+t_update_shasum_fallback() {
+    local before
+    update_setup "$current-shasum"
+    update_sums
+    rm -f "$cm_dir/sys/sha256sum"
+    printf '#!/bin/bash\necho "shasum $*" >>"%s/calls"\nshift 2\nexec "%s" "$@"\n' "$cm_dir" "$(command -v sha256sum)" >"$cm_dir/bin/shasum"
+    chmod +x "$cm_dir/bin/shasum"
+    cm_run update
+    expect_update_ok
+    grep -q '^shasum -a 256 ' "$cm_dir/calls" || fail "shasum was not used"
+    update_setup "$current-neither"
+    update_sums
+    rm -f "$cm_dir/sys/sha256sum"
+    before=$(update_snapshot)
+    cm_run update
+    expect_update_untouched "$before" "neither sha256sum nor shasum"
+    update_setup "$current-neither-nosums"
+    echo SHA256SUMS >"$cm_dir/fail"
+    rm -f "$cm_dir/sys/sha256sum"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "no sums, no hash tool: exit $cm_status: $cm_err"
+    [[ "$cm_err" == "codeo: note: this release publishes no SHA256SUMS; the downloads were not verified" ]] || fail "stderr: $cm_err"
+}
+
+t_update_failure_at_any_mv_changes_nothing() {
+    local n before
+    for n in 1 2 3 4 6; do
+        update_setup "$current-$n"
+        echo "$n" >"$cm_dir/mv_fail_at"
+        before=$(update_snapshot)
+        cm_run update
+        expect_update_untouched "$before" "could not be installed; nothing was changed"
+        [[ "$cm_err" == "codeo: update failed: "* ]] || fail "mv $n: stderr: $cm_err"
+    done
+}
+
+t_update_rollback_failure_names_files() {
+    update_setup "$current"
+    echo "3 4" >"$cm_dir/mv_fail_at"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == "codeo: update failed part-way: codeo-sandbox.sh are new, codeo-container.sh, codeo-host.sh, codeo-track.sh, codeo.1, codeo are still old; run codeo update again to finish" ]] ||
+        fail "stderr: $cm_err"
+    [[ "$(wc -l <"$cm_dir/err")" -eq 1 ]] || fail "stderr is not one line"
+    [[ -z "$(find "$cm_home" -name '.update.*')" ]] || fail "temp directory left"
+    [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo"
 }
 
 t_relative_overrides_made_absolute() {
@@ -3343,9 +3467,6 @@ cases=(
     t_update_not_a_script_refused
     t_update_without_scripts
     t_update_usage_extra_args
-    t_update_partial_second_mv
-    t_update_partial_fourth_mv
-    t_update_part_way_message_names_codeo_host
     t_update_installs_codeo_host
     t_update_installs_the_man_page
     t_update_man_page_download_failure_is_a_note
@@ -3356,8 +3477,6 @@ cases=(
     t_update_man_note_with_stderr_closed
     t_update_man_page_without_home_is_a_note
     t_first_use_downloads_codeo_host
-    t_update_partial_third_mv
-    t_update_partial_final_mv
     t_update_through_symlink
     t_relative_codeo_home
     t_relative_codeo_home_rm
@@ -3458,6 +3577,14 @@ cases=(
     t_update_unreadable_releases_refused
     t_update_raw_url_is_the_whole_base
     t_update_usage_errors
+    t_update_verifies_every_download
+    t_update_checksum_mismatch_changes_nothing
+    t_update_sums_missing_a_file_refused
+    t_update_no_sums_is_one_note
+    t_update_sums_formats
+    t_update_shasum_fallback
+    t_update_failure_at_any_mv_changes_nothing
+    t_update_rollback_failure_names_files
     t_keychain_missing_file_goes_on
     t_init_check_finds_codeo_init_past_noise
     t_init_check_names_slash_commands_seen
