@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 2
+# codeo-template: 3
 # Installs the two Claude Code plugins the project's issue containers need: superpowers, and codeo at the
 # version pinned in .codeo/config.json (plugin.repo and plugin.ref). Safe to re-run: what is already
 # installed at the pin is left alone, and a changed pin (repo or ref) replaces the installed codeo. Claude loads
@@ -56,16 +56,17 @@ base_config() {
         done <<<"$out"
     fi
     [[ -n $base && $base != -* ]] || return 1
-    GIT_TERMINAL_PROMPT=0 timeout 20 git -C "$root" fetch -q origin "$base" >/dev/null 2>&1 || true
+    GIT_TERMINAL_PROMPT=0 timeout 20 git -C "$root" fetch -q origin "$base" >/dev/null 2>&1 || return 2
     git -C "$root" show "origin/$base:.codeo/config.json" 2>/dev/null
 }
 
 # refusal <repo> <ref>: prints the reason codeo may not be installed from the pin; nothing when it may.
 refusal() {
-    local base allowed out line unreadable="the default branch's .codeo/config.json could not be read"
-    base=$(base_config) || { echo "$unreadable"; return 0; }
-    allowed=$(jq -r '(.plugin.allow // [.plugin.repo])[]? | strings' <<<"$base" 2>/dev/null) || { echo "$unreadable"; return 0; }
-    [[ -n $allowed && $'\n'$allowed$'\n' == *$'\n'"$1"$'\n'* ]] \
+    local base out line unreadable="the default branch's .codeo/config.json could not be read"
+    [[ $1 =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ && $1 != ./* && $1 != ../* && $1 != */. && $1 != */.. ]] || { echo "plugin.repo must be owner/name"; return 0; }
+    base=$(base_config) || { [[ $? -eq 2 ]] && echo "the default branch could not be fetched" || echo "$unreadable"; return 0; }
+    jq -e 'type == "object"' <<<"$base" >/dev/null 2>&1 || { echo "$unreadable"; return 0; }
+    jq -e --arg r "$1" '(.plugin.allow // [.plugin.repo]) | arrays | index($r)' <<<"$base" >/dev/null 2>&1 \
         || { echo "$1 is not in plugin.allow on the default branch"; return 0; }
     [[ $2 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || $2 =~ ^[0-9a-f]{40}$ ]] \
         || { echo "plugin.ref must be a vN.N.N tag or a 40-character commit"; return 0; }
@@ -84,7 +85,7 @@ if [[ -z $repo || -z $ref ]]; then
 elif [[ $have_ref != "$ref" || (-n $have_repo && $have_repo != "$repo") ]] || ! has_plugin 'codeo@codeo'; then
     reason=$(refusal "$repo" "$ref")
     if [[ -n $reason ]]; then
-        ok=; echo "plugins: refusing $repo@$ref: $reason" >&2
+        ok=; echo "plugins: refusing ${repo//[[:cntrl:]]/?}@${ref//[[:cntrl:]]/?}: $reason" >&2
     # An installed codeo is only replaced once the pin is known to exist: `marketplace remove`
     # also uninstalls it, so an add that then fails offline would leave no codeo at all. A commit
     # has no ref for ls-remote to find, so its existence is left to the marketplace add.

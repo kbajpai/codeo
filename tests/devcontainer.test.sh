@@ -529,6 +529,30 @@ plugins_accepts_the_allowed_pin_and_a_matching_sha() {
     pl_calls_have "plugin marketplace add kbajpai/codeo@$pl_sha_a" || fail 'a commit pin was not installed'
 }
 
+plugins_refuses_a_repo_with_an_embedded_newline() {
+    pl_setup newline '{"repo":"a/b\nc/d","ref":"v1.0.3"}' || return 0
+    echo '{"plugin":{"repo":"a/b","allow":["a/b","c/d"]}}' > "$pl_dir/stub/base_config"
+    pl_run
+    pl_refused 'a/b?c/d@v1.0.3' 'plugin.repo must be owner/name'
+}
+
+plugins_refuses_a_repo_that_is_not_owner_slash_name() {
+    local r
+    for r in 'kbajpai' 'a/b/c' 'a b/c' '../x' 'a/b;x'; do
+        pl_setup badrepo "{\"repo\":\"$r\",\"ref\":\"v1.0.3\"}" || return 0
+        echo "{\"plugin\":{\"repo\":\"$r\"}}" > "$pl_dir/stub/base_config"
+        pl_run
+        pl_refused "$r@v1.0.3" 'plugin.repo must be owner/name'
+    done
+}
+
+plugins_refuses_when_the_fetch_fails() {
+    pl_setup fetchfails "$pl_pin" || return 0
+    STUB_FETCH_RC=1 pl_run
+    pl_refused 'kbajpai/codeo@v1.0.3' 'the default branch could not be fetched'
+}
+
+
 plugins_still_installs_superpowers_when_codeo_is_refused() {
     pl_setup superrefused '{"repo":"evil/codeo","ref":"v1.0.3"}' || return 0
     echo '{"plugin":{"repo":"kbajpai/codeo"}}' > "$pl_dir/stub/base_config"
@@ -3086,6 +3110,9 @@ cases=(
     plugins_refuses_when_the_base_config_is_unreadable
     plugins_refuses_a_tag_that_moved_off_plugin_sha
     plugins_accepts_the_allowed_pin_and_a_matching_sha
+    plugins_refuses_a_repo_with_an_embedded_newline
+    plugins_refuses_a_repo_that_is_not_owner_slash_name
+    plugins_refuses_when_the_fetch_fails
     plugins_still_installs_superpowers_when_codeo_is_refused
     start_takes_the_lock_on_an_issue_branch
     start_takes_no_lock_on_the_base_branch
