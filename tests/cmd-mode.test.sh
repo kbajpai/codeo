@@ -740,8 +740,17 @@ docs_readme_says_issue_refuses_an_existing_container() {
 }
 
 docs_readme_describes_codeo_context_as_the_devcontainer_directory() {
-    grep -qF '`.devcontainer` directory of a local clone, used only to build the image; the repository is still cloned from `CODEO_REPO_URL`' \
-        "$repo/.devcontainer/README.md" || fail "the CODEO_CONTEXT row does not say it is the .devcontainer directory"
+    grep -qF '`.devcontainer` directory to build the image from. It overrides the local checkout and the remote' \
+        "$repo/.devcontainer/README.md" || fail "the CODEO_CONTEXT row does not say it is the .devcontainer directory that overrides the other sources"
+    grep -qF 'the repository is still cloned from `CODEO_REPO_URL`' "$repo/.devcontainer/README.md" \
+        || fail "the CODEO_CONTEXT row does not say the repository is still cloned from CODEO_REPO_URL"
+}
+
+docs_readme_states_the_order_of_the_three_sources() {
+    grep -qF 'reads its context from the first of these that applies' "$repo/.devcontainer/README.md" \
+        || fail "the README does not state the order of the three sources"
+    grep -qF '| `CODEO_CHECKOUT` |' "$repo/.devcontainer/README.md" \
+        || fail "the README has no CODEO_CHECKOUT row"
 }
 
 docs_readme_lists_init_among_the_differences() {
@@ -914,6 +923,7 @@ cases=(
     docs_readme_describes_the_logins_as_todo_lines
     docs_readme_says_issue_refuses_an_existing_container
     docs_readme_describes_codeo_context_as_the_devcontainer_directory
+    docs_readme_states_the_order_of_the_three_sources
     docs_readme_lists_init_among_the_differences
     docs_changelog_names_cmd_mode
 )
