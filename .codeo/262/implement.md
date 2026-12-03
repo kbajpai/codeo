@@ -47,6 +47,17 @@ Proceed and coordinate. (Engineer, 2026-12-03: "Go with your picks"; recorded by
 **Answer:**
 Send it back to `/codeo:plan` for a footprint-only round that adds `tests/codeo-help.test.sh` to `files:`. (Engineer, 2026-12-03: "Go with your picks"; recorded by the skill.)
 
+### Q5 — #271 plans edits to three paths this branch also edits. How do you want to handle it?
+
+**Why it matters:** `overlap.sh 262` printed, for #271 (branch `feat/271-detect-when-dev-container-s`, assignee kbajpai, step `init` (working)):
+- `271	.devcontainer/README.md`
+- `271	docs/container-templates.md`
+- `271	templates/containers.manifest`
+(and the same three as `glob:` lines). #271's pushed plan footprint already says `beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6)`: it plans new blocks in those files and rebases and re-runs `containers.sh --stamp` if this branch merges first. This round's changes there are the `codeo update` paragraph and table row in the README, the two `@BASE_BRANCH@`/public-repository rows in `docs/container-templates.md`, and the manifest stamps.
+**Options:** proceed and coordinate (my recommendation: different paragraphs, and #271 has already recorded the same rule) · sequence after #271 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-03 — round 1 started from `origin/main` already merged; by the end of the round `main` had moved (#257 and #264 merged). `sync-main.sh` at the end reported conflicts in seven files; resolved against both changes' intent and committed as 699a7a8:
@@ -119,3 +130,4 @@ Also changed on `main` and re-checked against this branch's work: `docs/home-che
 - 2026-12-03 — Q1-Q4 raised after building Tasks 1-6 (commits 01b1f7f..e188457, merge 699a7a8) · cost: codeo 1.0.14 · 117m · sonnet-5-5 1.1M in + 36.7M cached / 227k out
 - 2026-12-03 — Q1-Q4 answered; implemented and handed off (round 1) · cost: codeo 1.0.14 · 1m · sonnet-5-5 4k in + 1.6M cached / 5k out
 - 2026-12-03 — round 2: send-back from qc round 1 answered (F1, F4-F7), origin/main merged (#263), handed off · cost: codeo 1.0.14 · 47m · sonnet-5-5 224k in + 14.8M cached / 58k out
+- 2026-12-03 — round 3 (after plan.md round 3): merged origin/main (#273) and built Task 7 (aa0e3a4); Q5 raised (overlap with #271); review and outcome wait for the answer · cost: codeo 1.0.14 · 38m · sonnet-5-5 222k in + 12.9M cached / 52k out
