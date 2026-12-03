@@ -10,6 +10,8 @@
 
 Phase 2, waiting: pull request #278 is open and the dossier is archived under `.codeo/done/263/`. Merging is the engineer's. Q1 is answered.
 
+## Questions
+
 ### Q1 — #262's footprint now includes `tests/codeo-help.test.sh`: proceed and coordinate, sequence after #262, or re-scope?
 
 **Why it matters:** `overlap.sh 263` printed these lines, not raised in any dossier of this issue:
