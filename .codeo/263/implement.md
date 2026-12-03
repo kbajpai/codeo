@@ -42,6 +42,7 @@ Edit it here, as recommended. You said: "Go with your recommendations".
 **Options:** *proceed and coordinate* (my recommendation: as with #257, #262 and #264 before it; #273 has not begun its code, and this is the last send-back's fix; whichever merges second re-stamps and resolves) · *sequence after #273* (this branch waits for #273, then syncs, and QC grades it again) · *re-scope* (not workable here: the fix is in the shared `codeo` template).
 
 **Answer:**
+Proceed and coordinate, as recommended. You said: "Proceed & Coordinate then /codeo:implement".
 
 ## Notes
 
