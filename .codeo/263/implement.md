@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, done: QC round 1's F1 and F2 are fixed (Q1 answered: `docs/home-checkout.md` edited). The build passes and the covering tests pass. Next: `/codeo:qc`.
+Round 3, done: QC round 2's F4 is fixed and the merge of #264 is resolved. The build passes and the covering tests pass. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -64,8 +64,26 @@ Base: `sync-main.sh` reported the branch already contains `origin/main` (no `als
 
 **Deviations:** `docs/home-checkout.md` is outside the plan's list of pages (approved at Q1). Commits: `1fd0a66`, `40c7988`; one scoped re-review found one wording ambiguity in `docs/updating.md` (fixed in `40c7988`). QC's N1-N4 are not addressed here: they are non-blocking and routed to `/codeo:triage`.
 
+### Round 3
+
+2026-12-03
+(send-back from qc.md round 2)
+
+Base: `sync-main.sh` merged `origin/main` with a conflict in eight files, because #264 (`59b4c8e`, the man page embedded in `codeo` and written by the first command after an update) landed. Resolved in merge commit `5fcfcaa`: the two template stamps and the manifest were re-stamped (`containers.sh --stamp`, `--force`), the man page was re-embedded (`tools/man-embed.sh`), and in the three prose conflicts (`docs/quickstart.md`, `docs/updating.md`, `.devcontainer/README.md`) and the `codeo.1` FILES entry both sides were kept: the completions text and #264's text on the lazily installed man page. #264's guard `case_docs_do_not_ask_for_a_second_update` forbids "a second time to install", so the completions sentence now reads "One that predates the completions does not write them either, so run `codeo update` again to install them" (an older `codeo` still needs a second update for the completions; #264 does not cover them). Also changed by #264 and re-checked against this branch: `CONTRIBUTING.md`, `docs/release-checklist.md`, `tools/release.sh`, the new `tests/man-embed.test.sh`. `overlap.sh` printed nothing.
+
+**F4 (the `installing`/`installed` statement) — fixed by rewording.** `.devcontainer/README.md` and `docs/updating.md` now say each `installing` line is followed by its `installed` line once the file is written, and that a completion that cannot be installed prints `installing` or nothing, and then its note on stderr. The code is unchanged (it prints `installing` before the `mv`), so no new test.
+
+**Folded in, non-blocking from QC round 2:** N5, bash-completion 2.8 or later and `BASH_COMPLETION_USER_DIR` unset, with the `source` fallback otherwise (`docs/quickstart.md`, `.devcontainer/README.md`); N6(a) the zsh sentence in `codeo completion --help` and `codeo.1` now says "finds its file when the directory is on `fpath` before `compinit` runs"; N6(b) `changelog.d/263.md` says one note per shell, or one for both when `HOME` is not set, and that an older `codeo` does not write the files; N6(c) the second-update sentence names the completions alone; N6(e) the hyphens in two `codeo.1` lines (a few path lines still carry an unescaped hyphen). Left for `/codeo:triage`: N1, N2, N3, N6(d).
+
+**Documentation pages changed this round:** `docs/quickstart.md`, `.devcontainer/README.md`, `docs/updating.md`, `.devcontainer/codeo.1` and the `codeo` help text through their templates, `changelog.d/263.md`.
+
+**Build:** the `shell` suite's build, `true`, exits 0. Covering tests run on the merged tree through `bash tests/run.sh <name>`, all `all cases passed`: quickstart, readme, links, codeo-help, manpage, completion, man-embed, template-manifest, containers, release, codeo-command; and `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0. The full suite is `/codeo:qc`'s.
+
+**Deviations:** none from the plan; the merge conflict resolution is the round's added work.
+
 ## Log
 
 - 2026-12-03 — implemented: 4 tasks, 6 code commits, build passes · cost: codeo 1.0.14 · 40m · sonnet-5-5 594k in + 14.9M cached / 107k out
 - 2026-12-03 — round 2: send-back from qc.md round 1 read and verified; Q1 raised · cost: codeo 1.0.14 · 1m · sonnet-5-5 17k in + 1.3M cached / 4k out
 - 2026-12-03 — round 2: F1 and F2 fixed, Q1 answered · cost: codeo 1.0.14 · 6m · sonnet-5-5 119k in + 7M cached / 26k out
+- 2026-12-03 — round 3: F4 fixed, N5 and N6 folded in, merged origin/main (#264) · cost: codeo 1.0.14 · 6m · sonnet-5-5 28k in + 2.9M cached / 9k out
