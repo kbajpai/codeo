@@ -140,14 +140,9 @@ Proceed and coordinate (engineer: "go with your picks", 2026-12-03).
 **Options:** proceed and coordinate (recommended, the same rule as Q12: the second to merge rebases, combines the check lists, recounts and re-runs `containers.sh --stamp`) · sequence after #272 · re-scope.
 
 **Answer:**
+Proceed and coordinate (engineer: "go with your picks", 2026-12-03).
+
 ## Notes
-
-### Footprint
-
-files: .devcontainer/scripts/image-check.sh, .devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-container.sh, .devcontainer/scripts/devcontainer-start.sh, scripts/doctor.sh, templates/containers.manifest, tests/image-check.test.sh, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, .devcontainer/README.md, docs/container-templates.md, docs/troubleshooting.md, changelog.d/271.md, docs/plans/2026-12-03-image-dockerfile-drift-271.md, docs/skills.md, tests/containers.test.sh, tests/readme.test.sh, docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md
-wiki: none
-exclusive: none
-sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, templates/containers.manifest, docs/container-templates.md, docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q5, Q7); beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6, Q8); beside #201 — docs/skills.md, line 320, both rewrite the doctor check list; the second to merge combines both and recounts (Q9); beside #201 — tests/containers.test.sh and tests/readme.test.sh, the manifest count and the check list (qc.md Q1, Q2); beside #272 — .devcontainer/README.md, devcontainer-start.sh, docs/container-templates.md, docs/troubleshooting.md, doctor.sh, the manifest, tests/devcontainer.test.sh and tests/doctor.test.sh, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q12); beside #201 — the glob forms of tests/containers.test.sh and tests/readme.test.sh (Q11); beside #272 — tests/readme.test.sh, the check list and its count; the second to merge recounts (Q13)
 
 Calls I intend to make in the draft unless an answer says otherwise; each will be listed for checking at the review gate.
 
@@ -175,6 +170,28 @@ Plan: `docs/plans/2026-12-03-image-dockerfile-drift-271.md`, a scoped, executabl
 
 **Documentation moved:** `.devcontainer/README.md`, `docs/container-templates.md`, `docs/troubleshooting.md`; `docs/setting-up.md` moves nothing. No intake question was resolved here; no issue was filed; the optional `engineering` skills were not used.
 
+### Round 2
+
+2026-12-03
+(send-back from qc.md round 1)
+
+Plan: `docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md`, four tasks on top of the built first-round plan, which stands.
+
+**Decisions:** F4 is included (Q10): the launcher reads the remote commit with `GIT_TERMINAL_PROMPT=0` and `-oBatchMode=yes` added to any `GIT_SSH_COMMAND`, so a private remote gives `codeo.ref=unknown` and no hang (Tasks 1-2, stamp 4 to 5, manifest restamped). F1 and F2 are page fixes (Task 3): the README and troubleshooting entries say a rebuild builds from the host's source, never the container's clone, and name the two cases it does not clear; `docs/skills.md` lists doctor's `image` check. F5 is stated as a limit on the README; F6-F8 are left for `/codeo:triage`.
+
+**Rejected:** sequencing after #201 or #272, and re-scoping `docs/skills.md` out (the page would stay untrue).
+
+**Overlaps** (Q9, Q11, Q12, Q13): #201 on `docs/skills.md` and the two test files, #272 on eight files and `tests/readme.test.sh`; all answered proceed and coordinate. The second to merge rebases, combines the check lists, recounts and re-runs `containers.sh --stamp`.
+
+**Documentation moved:** `.devcontainer/README.md`, `docs/troubleshooting.md`, `docs/skills.md`, `changelog.d/271.md`. No intake question was resolved here; no issue was filed.
+
+### Footprint
+
+files: .devcontainer/scripts/image-check.sh, .devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-container.sh, .devcontainer/scripts/devcontainer-start.sh, scripts/doctor.sh, templates/containers.manifest, tests/image-check.test.sh, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, .devcontainer/README.md, docs/container-templates.md, docs/troubleshooting.md, changelog.d/271.md, docs/plans/2026-12-03-image-dockerfile-drift-271.md, docs/skills.md, tests/containers.test.sh, tests/readme.test.sh, docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md
+wiki: none
+exclusive: none
+sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, templates/containers.manifest, docs/container-templates.md, docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q5, Q7); beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6, Q8); beside #201 — docs/skills.md, line 320, both rewrite the doctor check list; the second to merge combines both and recounts (Q9); beside #201 — tests/containers.test.sh and tests/readme.test.sh, the manifest count and the check list (qc.md Q1, Q2); beside #272 — .devcontainer/README.md, devcontainer-start.sh, docs/container-templates.md, docs/troubleshooting.md, doctor.sh, the manifest, tests/devcontainer.test.sh and tests/doctor.test.sh, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q12); beside #201 — the glob forms of tests/containers.test.sh and tests/readme.test.sh (Q11); beside #272 — tests/readme.test.sh, the check list and its count; the second to merge recounts (Q13)## Log
+
 ## Log
 
 - 2026-12-03 — Q1-Q6 raised · cost: codeo 1.0.14 · 2m · fable-5-2 92k in + 568k cached / 9k out
@@ -184,3 +201,4 @@ Plan: `docs/plans/2026-12-03-image-dockerfile-drift-271.md`, a scoped, executabl
 - 2026-12-03 — round 2 opened after qc.md round 1; Q9-Q10 raised and answered through the question tool; draft written, awaiting approval · cost: codeo 1.0.14 · 1m · fable-5-2 330k in + 1.4M cached / 5k out
 - 2026-12-03 — round 2 plan approved and written; footprint committed; Q11-Q12 raised (overlap.sh: #201 globs, new #272) · cost: codeo 1.0.14 · 3m · fable-5-2 338k in + 2.1M cached / 11k out · sonnet-5-5 329k in + 1.1M cached / 4k out
 - 2026-12-03 — Q11-Q12 answered (go with your picks); footprint amended and committed; overlap.sh then printed #272 at tests/readme.test.sh, Q13 raised · cost: codeo 1.0.14 · 73m · fable-5-2 338k in + 2.1M cached / 11k out · sonnet-5-5 433k in + 2M cached / 7k out
+- 2026-12-03 — planned: docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md; Q13 answered by the engineer's go-ahead · cost: codeo 1.0.14 · 83m · fable-5-2 338k in + 2.1M cached / 11k out · sonnet-5-5 435k in + 2.3M cached / 9k out
