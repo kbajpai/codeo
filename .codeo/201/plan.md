@@ -239,6 +239,24 @@ QC round 2's F6: `doctor` has no row for the `release tags` ruleset, `ruleset-re
 **Answer:**
 Two additions: a `ruleset-tags` row, and `ruleset-review` fails when the base branch has no CODEOWNERS file. (Engineer, 2026-12-03, chose the recommended option in the session's question dialog; recorded by the skill.)
 
+### Q15 — #262 (`feat/262-add-codeo-update-dry-run`, kbajpai, at qc) also edits `docs/updating.md` (`glob:docs/updating.md`); how do the two plans coexist?
+
+`overlap.sh 201` printed `262	docs/updating.md` and `262	glob:docs/updating.md` once round 2 added the page to this footprint.
+
+**Why it matters:** Task 12 rewrites the "Moving a project's pin" paragraph of `docs/updating.md` to say `plugin.sha` moves with `plugin.ref`. #262 documents `codeo update --dry-run` on the same page, in its "Updating the codeo host command" section.
+**Options:** proceed and coordinate (my recommendation: different sections; whichever merges second merges the other in) · sequence after #262 · re-scope (leave the page out, which leaves QC's F3 half fixed).
+
+**Answer:**
+
+### Q16 — #271 (`feat/271-detect-when-dev-container-s`, kbajpai, at implement) also edits `scripts/doctor.sh`, `tests/doctor.test.sh`, `tests/devcontainer.test.sh`, `tests/containers.test.sh`, `tests/readme.test.sh`, `templates/containers.manifest`, `docs/container-templates.md` and `docs/troubleshooting.md`; how do the two plans coexist?
+
+`overlap.sh 201` printed, for #271: `docs/container-templates.md`, `docs/troubleshooting.md`, `glob:docs/container-templates.md`, `glob:docs/troubleshooting.md`, `glob:scripts/doctor.sh`, `glob:templates/containers.manifest`, `glob:tests/devcontainer.test.sh`, `glob:tests/doctor.test.sh`, `scripts/doctor.sh`, `templates/containers.manifest`, `tests/containers.test.sh`, `tests/devcontainer.test.sh`, `tests/doctor.test.sh` and `tests/readme.test.sh`.
+
+**Why it matters:** both branches add a row to `doctor`, so both change the row count that `tests/doctor.test.sh`, `tests/readme.test.sh` and `docs/skills.md` pin (this one to nineteen), and both re-stamp `templates/containers.manifest`. Whichever merges second must merge the other in, add the counts together and re-run `bash scripts/containers.sh --stamp`. That is real rework, not only a textual merge.
+**Options:** proceed and coordinate (my recommendation: #201 is nearer its pull request; #271 then merges `main` and adjusts its count) · sequence after #271 (this plan waits and takes #271's count as its base) · re-scope (drop the `ruleset-tags` row, against Q14's answer).
+
+**Answer:**
+
 ## Notes
 
 Calls I have made and will write into the plan unless an answer above changes them:
@@ -301,3 +319,4 @@ sequenced:  beside #262 — templates/containers.manifest, docs/setting-up.md an
 - 2026-12-03 — Q1-Q8 raised · cost: codeo 1.0.14 · 2m · fable-5-2 108k in + 668k cached / 11k out
 - 2026-12-03 — planned: docs/plans/2026-12-03-server-side-backstop-201.md · cost: codeo 1.0.14 · 13m · fable-5-2 119k in + 937k cached / 17k out · sonnet-5-5 163k in + 2.1M cached / 35k out · skill:close lease taken; engineering skills not needed
 - 2026-12-03 — plan round 2: Q11-Q14 raised (send-back from qc.md round 2) · cost: codeo 1.0.14 · 1m · fable-5-2 216k in + 499k cached / 5k out
+- 2026-12-03 — plan round 2: Q11-Q14 answered, amendment drafted, Q15-Q16 raised (overlaps with #262 and #271) · cost: codeo 1.0.14 · 3m · fable-5-2 31k in + 1.5M cached / 15k out
