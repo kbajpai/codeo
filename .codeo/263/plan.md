@@ -8,7 +8,9 @@
 
 ## Where this stands
 
-Round 1. Q1-Q4 answered; the draft is approved and written (`docs/plans/2026-12-03-shell-completions-263.md`, unstaged). `overlap.sh` found #257 on `.devcontainer/README.md` and `docs/container-templates.md`: Q5 is open and the outcome waits for it.
+Round 1, done. Q1-Q7 are answered, the plan is approved and written (`docs/plans/2026-12-03-shell-completions-263.md`, left unstaged), `overlap.sh` prints nothing and no lease is needed. Next: `/codeo:implement` on the plan, after the engineer reviews and commits it.
+
+## Questions
 
 ### Q1 — Do the completions ship as two more downloaded files, or does `codeo` print them itself?
 
