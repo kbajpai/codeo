@@ -179,6 +179,13 @@ Calls I intend to make in the draft unless an answer says otherwise; each will b
 - **One task runs on the engineer's host** (Task 8, last): a stub `docker` cannot show that BuildKit's export of a remote context works. Every other task is proved by the stubbed suite.
 - The issue lists "defaulting the build context to the local checkout" as a follow-up; #273 has since merged it. Nothing here depends on it.
 
+### Footprint
+
+files: .devcontainer/scripts/image-check.sh, .devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-container.sh, .devcontainer/scripts/devcontainer-start.sh, scripts/doctor.sh, templates/containers.manifest, tests/image-check.test.sh, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, .devcontainer/README.md, docs/container-templates.md, docs/troubleshooting.md, changelog.d/271.md, docs/plans/2026-12-03-image-dockerfile-drift-271.md, docs/skills.md, tests/containers.test.sh, tests/readme.test.sh, docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md, docs/setting-up.md, docs/plans/2026-12-03-image-dockerfile-drift-271-round-3.md
+wiki: none
+exclusive: none
+sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, templates/containers.manifest, docs/container-templates.md, docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q5, Q7); beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6, Q8); beside #201 — docs/skills.md, line 320, both rewrite the doctor check list; the second to merge combines both and recounts (Q9); beside #201 — tests/containers.test.sh and tests/readme.test.sh, the manifest count and the check list (qc.md Q1, Q2); beside #272 — .devcontainer/README.md, devcontainer-start.sh, docs/container-templates.md, docs/troubleshooting.md, doctor.sh, the manifest, tests/devcontainer.test.sh and tests/doctor.test.sh, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q12); beside #201 — the glob forms of tests/containers.test.sh and tests/readme.test.sh (Q11); beside #272 — tests/readme.test.sh, the check list and its count; the second to merge recounts (Q13)## Log; beside #201 — docs/setting-up.md, the line-11 sentence; the second to merge keeps both sides' additions (Q14)
+
 ## Outcome
 
 Plan: `docs/plans/2026-12-03-image-dockerfile-drift-271.md`, a scoped, executable plan of eight tasks (no separate reference doc: the decisions sit in the plan's *Decision* section).
@@ -209,13 +216,6 @@ Plan: `docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md`, four tasks 
 **Overlaps** (Q9, Q11, Q12, Q13): #201 on `docs/skills.md` and the two test files, #272 on eight files and `tests/readme.test.sh`; all answered proceed and coordinate. The second to merge rebases, combines the check lists, recounts and re-runs `containers.sh --stamp`.
 
 **Documentation moved:** `.devcontainer/README.md`, `docs/troubleshooting.md`, `docs/skills.md`, `changelog.d/271.md`. No intake question was resolved here; no issue was filed.
-
-### Footprint
-
-files: .devcontainer/scripts/image-check.sh, .devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-container.sh, .devcontainer/scripts/devcontainer-start.sh, scripts/doctor.sh, templates/containers.manifest, tests/image-check.test.sh, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, .devcontainer/README.md, docs/container-templates.md, docs/troubleshooting.md, changelog.d/271.md, docs/plans/2026-12-03-image-dockerfile-drift-271.md, docs/skills.md, tests/containers.test.sh, tests/readme.test.sh, docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md
-wiki: none
-exclusive: none
-sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, templates/containers.manifest, docs/container-templates.md, docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q5, Q7); beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6, Q8); beside #201 — docs/skills.md, line 320, both rewrite the doctor check list; the second to merge combines both and recounts (Q9); beside #201 — tests/containers.test.sh and tests/readme.test.sh, the manifest count and the check list (qc.md Q1, Q2); beside #272 — .devcontainer/README.md, devcontainer-start.sh, docs/container-templates.md, docs/troubleshooting.md, doctor.sh, the manifest, tests/devcontainer.test.sh and tests/doctor.test.sh, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q12); beside #201 — the glob forms of tests/containers.test.sh and tests/readme.test.sh (Q11); beside #272 — tests/readme.test.sh, the check list and its count; the second to merge recounts (Q13)## Log
 
 ## Log
 
