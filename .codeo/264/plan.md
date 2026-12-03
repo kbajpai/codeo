@@ -53,6 +53,15 @@ Proceed and coordinate. Chosen by the engineer: "Go with your recommendations".
 - 2026-12-03 — `superpowers:brainstorming` ran before these questions; its questions are asked here, not in the conversation.
 - 2026-12-03 — the draft adds three calls of mine for the engineer to check: the embedded page omits the stamp line; the end-to-end test uses a frozen v1.0.12 `codeo` fixture; `update` skips the bootstrap. Also new in the plan: `tools/man-embed.sh` and a `release.sh prepare` step, so the embedded copy cannot drift.
 
+### Footprint
+
+```
+files:      tools/man-embed.sh, tools/release.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/man-embed.test.sh, tests/codeo-command.test.sh, tests/release.test.sh, tests/quickstart.test.sh, tests/fixtures/codeo-1.0.12, docs/updating.md, docs/quickstart.md, docs/release-checklist.md, CONTRIBUTING.md, changelog.d/264.md, docs/plans/2026-12-03-man-page-bootstrap-264.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #262 — both edit codeo.1, tests/codeo-command.test.sh and docs/updating.md alongside cmd_update (Q3)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
