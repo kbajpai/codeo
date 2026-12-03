@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
 # (the GitHub and Claude logins, a git identity (filled from the host ~/.gitconfig or GIT_AUTHOR_* when the volume lacks it), credentials that block Remote Control). Safe to re-run: each step checks before it acts.
 # With CODEO_CMD_MODE set (a container started from a host command line, no VS Code) it skips the window title and the wait for the host ~/.gitconfig.
+# It also lists each command in the config's tools that is not installed (not in a sandbox).
 # It always exits 0, so it never fails the container's creation; what is undone is reported instead.
 # The home container (on the base branch) takes no workflow lock; an issue container takes it with codeo's lock.sh from the init.md
 # on its branch, and its clone folder is checked against the lock. A .codeo/active that names no issue, or cannot be read, or is empty and cannot be removed, is reported and left alone.
@@ -273,6 +274,16 @@ elif folder_out=$(bash .devcontainer/scripts/folder-check.sh "$(basename "$clone
     done <<<"$folder_out"
 else
     add_todo "the folder check failed: ${folder_out//$'\n'/ / } — fix it and re-run this script"
+fi
+
+# 3a-tools. Each command name in .codeo/config.json's tools that this container cannot find is one TODO. Skipped in an sbx sandbox
+# (the marker, as the folder check reads it): the sandbox image is not built from the Dockerfile. Silent on anything else: no
+# config, a jq that fails, a tools value that is not a list, an entry that is not a command name (empty, or with whitespace or a /).
+if [[ ! -e $mark && -f .codeo/config.json ]]; then
+    while IFS= read -r tool; do
+        [[ -n $tool && $tool != *[[:space:]/]* ]] || continue
+        command -v "$tool" >/dev/null 2>&1 || add_todo "$tool is listed in .codeo/config.json's tools but is not installed in this container: add it to the Project toolchain section of .devcontainer/Dockerfile and rebuild the container, or remove it from tools"
+    done < <(jq -r '.tools // [] | if type == "array" then .[] | strings else empty end' .codeo/config.json 2>/dev/null)
 fi
 
 # 3b. Window title: write this clone's title into .vscode/settings.json. Cmd mode (CODEO_CMD_MODE set) skips it: there is no VS Code to name.

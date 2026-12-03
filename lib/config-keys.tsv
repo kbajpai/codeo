@@ -28,6 +28,8 @@ suites.[].filter
 suites.[].parallel
 skipGlobs
 skipGlobs.[]
+tools
+tools.[]
 resources
 resources.[]
 resources.[].name

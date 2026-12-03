@@ -29,6 +29,10 @@
       "parallel": false
     }
   ],
+  "tools": [
+    "shellcheck",
+    "python3"
+  ],
   "resources": [
     {
       "name": "skill",
