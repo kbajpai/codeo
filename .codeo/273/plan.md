@@ -84,6 +84,7 @@ Proceed and coordinate. Chosen by the engineer: "Go with your picks".
 **Options:** *proceed and coordinate* (my recommendation) · *sequence after #201* · *re-scope* (drop the two sentences and leave them wrong).
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer: "Proceed & Coordinate" (2026-12-03).
 
 ### Q8 — #262 (`feat/262-add-codeo-update-dry-run`, kbajpai, step plan, waiting on /codeo:implement) shares `glob:docs/container-templates.md`, `glob:docs/setting-up.md` and `glob:templates/containers/.devcontainer/codeo.1`. How do we proceed?
 
@@ -92,6 +93,7 @@ Proceed and coordinate. Chosen by the engineer: "Go with your picks".
 **Options:** *proceed and coordinate* (my recommendation) · *sequence after #262* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer: "Proceed & Coordinate" (2026-12-03).
 
 ### Q9 — #263 (`feat/263-ship-bash-zsh-completions-codeo`, kbajpai, step qc, round 2 back to /codeo:implement) shares `docs/container-templates.md`, `docs/setting-up.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:docs/container-templates.md`, `glob:docs/setting-up.md`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:tests/codeo-command.test.sh`, `templates/containers/.devcontainer/codeo` and `templates/containers/.devcontainer/codeo.1`. How do we proceed?
 
@@ -100,6 +102,7 @@ Proceed and coordinate. Chosen by the engineer: "Go with your picks".
 **Options:** *proceed and coordinate* (my recommendation) · *sequence after #263* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer: "Proceed & Coordinate" (2026-12-03).
 
 
 ## Notes
@@ -114,7 +117,7 @@ Proceed and coordinate. Chosen by the engineer: "Go with your picks".
 files:      .devcontainer/codeo-container.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, tests/cmd-mode.test.sh, tests/codeo-command.test.sh, docs/setting-up.md, docs/container-templates.md, changelog.d/273.md, docs/plans/2026-12-03-local-build-context-273.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #201 — templates/containers.manifest (Q4); beside #262 — the manifest and README (Q5); beside #263 — the manifest and README (Q6)
+sequenced:  beside #201 — templates/containers.manifest (Q4), docs/setting-up.md and docs/container-templates.md, different sentences (Q7); beside #262 — the manifest and README (Q5), the two docs pages and codeo.1 (Q8); beside #263 — the manifest and README (Q6), the codeo files, the two docs pages and tests/codeo-command.test.sh (Q9)
 ```
 
 ## Outcome
