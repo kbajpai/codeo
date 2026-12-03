@@ -64,7 +64,26 @@ None.
 
 **Not run here:** the first round's Task 8 (`Runs on: the engineer's host`) is still owed, unchanged.## Log
 
+
+### Round 3
+
+2026-12-03
+(after plan.md round 3)
+
+**Start of round:** `sync-main.sh` exited 2 on a merge of `origin/main`, which now holds #272 (`tools`, a fourth conditional doctor check). Six conflicts, each kept on both sides: `.devcontainer/README.md` (both start-script bullets), `.devcontainer/scripts/devcontainer-start.sh` (the image step, then #272's tools step), `docs/troubleshooting.md` (the `image` and `tools` entries, group count 16 to 17), `scripts/doctor.sh` (header lists `tools` after `suites` and `image` last), `tests/readme.test.sh` (`doctor_checks` gains `tools` and keeps `image`; "sixteen" became "seventeen" in its comment and message), and `templates/containers.manifest` (taken from the merge, then `containers.sh --stamp`; `containers.sh --check` is ok). Committed as `d30f8a1`, together with the two tasks below.
+
+**Built** (plan `docs/plans/2026-12-03-image-dockerfile-drift-271-round-3.md`, Tasks 1-2):
+1. `.devcontainer/README.md`: the paragraph after the image-check table says a rebuild clears the mismatch only when its build source holds the clone's Dockerfile, sorts what stays by which side holds the change, says committing host edits changes `codeo.ref` and not the hash, limits the other-branch case to `codeo home`, and names `CODEO_CONTEXT`.
+2. `docs/setting-up.md` line 75 and `docs/skills.md` line 320 count four conditional doctor checks (`priority-labels`, `containers`, `tools`, `image`); `image` is added to the "do not read the config" sentence in `docs/setting-up.md` and in the `config` entry of `docs/troubleshooting.md`.
+
+**Build result:** the shell suite's `build` is `true`; it exits 0. The plan's grep proofs give the expected counts (0 for the old wording, 1 for each new phrase). `bash tests/run.sh` exits 0 with `all cases passed` and no `FAIL` line, after the merge was staged (a first run failed only `scripts_are_committed_executable` because the index still held unmerged entries). `overlap.sh --outside 271` and `overlap.sh 271` print nothing. No deployment: no shared environment is configured.
+
+**Deviations from the plan:** the pages were edited by the controller directly, from the exact text the plan gives, without subagent dispatch or a per-task review, because the tasks are verbatim replacements. The merge and both tasks are one commit, not two. `docs/skills.md` gained the `tools` clause myself because `main`'s page did not describe it; the clause says what the check does and is in the plan's Task 2 text. `docs/troubleshooting.md`'s doctor-group count and `tests/readme.test.sh`'s "sixteen" had to become seventeen after the merge; the plan did not name them, and both are consequences of the merge, not new scope. Both files are in the footprint.
+
+**Not run here:** the first round's Task 8 (`Runs on: the engineer's host`) is still owed, unchanged.
+
 ## Log
 
 - 2026-12-03 — built Tasks 1-7 of docs/plans/2026-12-03-image-dockerfile-drift-271.md (one fix round each on Tasks 1 and 6); final whole-branch review: ready to merge · cost: codeo 1.0.14 · 35m · sonnet-5-5 730k in + 18.9M cached / 132k out
 - 2026-12-03 — round 2: merged origin/main (#262), built Tasks 1-4 of docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md; whole suite passes · cost: codeo 1.0.14 · 11m · sonnet-5-5 159k in + 3.7M cached / 23k out
+- 2026-12-03 — round 3: merged main (#272), six conflicts resolved; plan Tasks 1-2 done; build and suite pass · cost: codeo 1.0.14 · 16m · sonnet-5-5 31k in + 4.8M cached / 12k out
