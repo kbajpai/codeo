@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4, stopped at step 2a: Q2 is open (a new footprint overlap with #273). QC round 3's F5 is checked against the code and holds, but no code is touched until Q2 is answered. Q1 is answered.
+Round 4, done: QC round 3's F5 is fixed, N7 and N8 folded in, Q1 and Q2 answered. The build passes and the covering tests pass. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -104,6 +104,25 @@ Base: `sync-main.sh` merged `origin/main` with a conflict in eight files, becaus
 
 **Deviations:** none from the plan; the merge conflict resolution is the round's added work.
 
+### Round 4
+
+2026-12-03
+(send-back from qc.md round 3)
+
+Base: `sync-main.sh` reported the branch already contains `origin/main` (no `also changed on` lines). `overlap.sh` raised #273 (the nine files `.devcontainer/README.md`, `.devcontainer/codeo`, `.devcontainer/codeo.1`, `docs/container-templates.md`, `docs/setting-up.md`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo`, `templates/containers/.devcontainer/codeo.1`, `tests/codeo-command.test.sh`) as Q2; the engineer answered "proceed and coordinate".
+
+**F5 (the update's completion run wrote the man page) — fixed in `7c8817b`.** `upd_completions` runs the new codeo as `CODEO_NO_MAN_PAGE=1 "$codeo_path" completion "$sh"`, and `main` skips `ensure_man_page` when `CODEO_NO_MAN_PAGE` is non-empty (`[[ "$cmd" == update || -n "${CODEO_NO_MAN_PAGE:-}" ]] || ensure_man_page`), so a failed page download leaves no page and the note, the last line and the pages are true. The variable is internal and undocumented as a setting; `tests/codeo-help.test.sh` skips it in the every-variable-is-documented case the way it skips `CODEO_VERSION`. Tests added in `tests/codeo-command.test.sh`: `t_bootstrap_is_skipped_for_the_update_completion_run` (the real codeo with the variable writes no page, without it writes one) and `t_update_completion_run_is_told_not_to_write_the_man_page` (the stub new codeo sees the variable on both completion runs); RED was seen first.
+
+**N7 — done.** The install line writes the completions after `;` following the man-page `curl` (a failed page fetch no longer skips them), with `&&` between the bash and zsh redirects; four copies identical (`docs/quickstart.md`, `.devcontainer/README.md` twice, `docs/setting-up.md`), `.devcontainer/README.md` says the completions are written even then, and `tests/quickstart.test.sh` pins the joiners.
+
+**N8 — done.** The two long help lines are rewrapped; the hyphens in `bash-completion` and `site-functions` are escaped in the `update` and HOME entries of `codeo.1`.
+
+**Documentation pages changed this round:** `docs/quickstart.md`, `docs/setting-up.md`, `.devcontainer/README.md`, and `.devcontainer/codeo.1` and the `codeo` help text through their templates.
+
+**Build:** the `shell` suite's build, `true`, exits 0. Covering tests the fix ran, all `all cases passed`: codeo-command, quickstart, readme, links, codeo-help, manpage, completion, man-embed, template-manifest, containers; `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0. The full suite is `/codeo:qc`'s.
+
+**Deviations:** `tests/codeo-help.test.sh` was changed beyond the plan's file list (the variable skip above). Left for `/codeo:triage`: N1, N2, N3, N6(d).
+
 ## Log
 
 - 2026-12-03 — implemented: 4 tasks, 6 code commits, build passes · cost: codeo 1.0.14 · 40m · sonnet-5-5 594k in + 14.9M cached / 107k out
@@ -111,3 +130,4 @@ Base: `sync-main.sh` merged `origin/main` with a conflict in eight files, becaus
 - 2026-12-03 — round 2: F1 and F2 fixed, Q1 answered · cost: codeo 1.0.14 · 6m · sonnet-5-5 119k in + 7M cached / 26k out
 - 2026-12-03 — round 3: F4 fixed, N5 and N6 folded in, merged origin/main (#264) · cost: codeo 1.0.14 · 6m · sonnet-5-5 28k in + 2.9M cached / 9k out
 - 2026-12-03 — round 4: QC round 3 read; Q2 raised (overlap with #273) · cost: codeo 1.0.14 · 0m · sonnet-5-5 14k in + 739k cached / 2k out
+- 2026-12-03 — round 4: F5 fixed, N7 and N8 done; Q2 answered · cost: codeo 1.0.14 · 10m · sonnet-5-5 64k in + 4M cached / 17k out
