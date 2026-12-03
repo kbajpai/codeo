@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after the send-back from `qc.md` round 1. The plan is approved and written to `docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md` (unstaged) and the new footprint is committed. `overlap.sh` then printed overlaps this dossier has not raised: #201 on two test files (the `glob:` form of `qc.md` Q1-Q2) and #272, a workflow that started planning after round 1, on eight files. Q11 and Q12 are open; no outcome round is written until they are answered.
+Round 3, after the send-back from `qc.md` round 2 (F1: the README's advice for a rebuild that leaves the mismatch is wrong; F2: `docs/setting-up.md` counts two conditional doctor checks). Q14-Q16 are answered: beside #201 on `docs/setting-up.md`, the count is four with `tools`, and F3 and F6 go to `/codeo:triage`. The draft is in `.codeo/271/plan-draft.md`, awaiting approval; no round-3 outcome is written yet. `main` has moved (#272 merged, 86cb164) and conflicts with this branch in six files, which `/codeo:implement` resolves first.
 
 What the code says today, in short:
 
@@ -142,6 +142,31 @@ Proceed and coordinate (engineer: "go with your picks", 2026-12-03).
 **Answer:**
 Proceed and coordinate (engineer: "go with your picks", 2026-12-03).
 
+### Q14 — #201 overlaps this plan at `docs/setting-up.md` and `glob:docs/setting-up.md`: proceed, sequence or re-scope?
+
+**Why it matters:** round 3 adds `docs/setting-up.md` to the footprint (`qc.md` round 2, F2). #201's branch rewrites the sentence at line 11 of that page (the checks that read the config: it adds `plugin-allow` and the `ruleset-*` rows), and round 3 adds `image` to the end of the same sentence; #201 does not touch line 75. The same holds for the `config` entry of `docs/troubleshooting.md`, already answered in Q5 and Q7. Whoever merges second merges both lists in one sentence.
+**The other workflow:** #201, branch `feat/201-add-server-side-backstop-issue`, assignee kbajpai, step close (working; `qc.md` round 3 clear).
+**Options:** proceed and coordinate (recommended: one clause in one sentence, the rule of Q5-Q13) · sequence after #201 · re-scope (fix only line 75 and leave line 11 and the `config` entry without `image`).
+
+**Answer:**
+Proceed and coordinate (engineer, through the question tool, 2026-12-03).
+
+### Q15 — With #272 merged, which count do the edited check-list sentences give?
+
+**Why it matters:** #272 merged to `main` (86cb164) with a fourth conditional doctor check, `tools`, and left `docs/setting-up.md:75` and `docs/skills.md:320` on `main` saying "two". `/codeo:implement` merges `main` before it edits, so the sentences this branch edits must then count four conditional checks (`priority-labels`, `containers`, `tools`, `image`), or they are untrue again and `/codeo:qc` sends round 3 back.
+**Options:** four, with `tools` listed and pointed at its troubleshooting entry (recommended) · drop the number and list three · three, without `tools`.
+
+**Answer:**
+Four, with `tools` (engineer, through the question tool, 2026-12-03).
+
+### Q16 — Do `qc.md` round 2's non-blocking F3 and F6 go into round 3?
+
+**Why it matters:** F3 (no trap removes the export directory on Ctrl-C) and F6 (a `.dockerignore` that excludes `Dockerfile` breaks a remote build) are launcher code: either one moves both copies of `codeo-container.sh` to stamp 6, restamps the manifest and adds a test, and widens what `/codeo:qc` round 3 grades. Without them round 3 is pages only.
+**Options:** leave both for `/codeo:triage` (recommended) · include F3 only · include both.
+
+**Answer:**
+Leave both for `/codeo:triage` (engineer, through the question tool, 2026-12-03).
+
 ## Notes
 
 Calls I intend to make in the draft unless an answer says otherwise; each will be listed for checking at the review gate.
@@ -202,3 +227,4 @@ sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcon
 - 2026-12-03 — round 2 plan approved and written; footprint committed; Q11-Q12 raised (overlap.sh: #201 globs, new #272) · cost: codeo 1.0.14 · 3m · fable-5-2 338k in + 2.1M cached / 11k out · sonnet-5-5 329k in + 1.1M cached / 4k out
 - 2026-12-03 — Q11-Q12 answered (go with your picks); footprint amended and committed; overlap.sh then printed #272 at tests/readme.test.sh, Q13 raised · cost: codeo 1.0.14 · 73m · fable-5-2 338k in + 2.1M cached / 11k out · sonnet-5-5 433k in + 2M cached / 7k out
 - 2026-12-03 — planned: docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md; Q13 answered by the engineer's go-ahead · cost: codeo 1.0.14 · 83m · fable-5-2 338k in + 2.1M cached / 11k out · sonnet-5-5 435k in + 2.3M cached / 9k out
+- 2026-12-03 — round 3 opened after qc.md round 2; Q14-Q16 raised and answered through the question tool; draft written, awaiting approval · cost: codeo 1.0.14 · 6m · fable-5-2 122k in + 1.6M cached / 18k out
