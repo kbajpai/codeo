@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Round 3, done: back to `/codeo:implement`. The suite passes and all three criteria are met; one edge case (F5, `codeo update` writing the man page while saying it did not, after #264) makes four statements untrue and blocks. Q1 is answered.
-
-## Questions
+Round 4, done: clear, forward to `/codeo:close`. The suite passes, all three criteria are met and no finding blocks. Q1 and Q2 are answered.
 
 ### Q1 — #201 overlaps this branch: proceed and coordinate, sequence after #201, or re-scope?
 
@@ -178,9 +176,46 @@ Reviewer's verdict, in plain text: "Ready to merge? With fixes"; no Critical iss
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-03
+
+Graded base: 59b4c8ef8dfa081ecb90cb476d1e6304f3b04e5d
+
+**Commands run and their output.**
+- `bash scripts/sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`.
+- `bash scripts/overlap.sh 263`: printed the `glob:` lines for #273's nine paths, raised as Q2 and answered by carrying the engineer's answer to the same overlap at `implement.md` Q2 ("Proceed & Coordinate"); a re-run after the commit printed nothing. `bash scripts/overlap.sh --outside 263`: `docs/home-checkout.md`, exit 0 (approved at implement Q1; the plan is on its first round, F3 below).
+- `bash scripts/scope.sh origin/main HEAD`: `scope: suite shell needed for unclassified paths:` (.codeo/263/*.md, changelog.d/263.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1), `suite.shell=true`.
+- Build: the `shell` suite's build is `true`; exit 0.
+- Test: `bash tests/run.sh` (7m57s), exit 0, `all cases passed`.
+- Overlays: `invariants-extra` and `wiki-rules` exit 3 (none) as in round 3; no invariants file, no shared environment, no `wiki` module.
+
+**Criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Tab completes the commands and each command's flags. | met for bash; the zsh script is generated and read but not executed (no zsh here) | `tests/completion.test.sh` (`case_bash_behaviour`, `case_every_flag_of_every_command_is_completed`) in the full suite |
+| They are installed and refreshed by `update`. | met | `t_update_installs_completions` (`tests/codeo-command.test.sh`) and the install-line assertions in `tests/quickstart.test.sh`, in the full suite; the reviewer's end-to-end `codeo update` in a temporary HOME wrote both files, and from the base revision's `codeo` wrote none until a second update |
+| A failure to install them leaves the update successful. | met | `t_update_completion_failure_keeps_the_update_successful`, `…_empty_output_is_refused`, `…_not_a_comment_is_refused`, `…_unwritable_directory`, `…_home_unset`, in the full suite |
+
+**Documentation check.** The pages changed by the diff (`docs/quickstart.md`, `.devcontainer/README.md`, `docs/setting-up.md`, `docs/updating.md`, `docs/container-templates.md`, `docs/home-checkout.md`, `codeo.1`, the `codeo` help, `changelog.d/263.md`) carry no issue number, "now" or "no longer" in prose that is not the changelog's own (#263) suffix or the plan file. The reviewer checked every statement about the install line, the update's printed lines, the last line, the `HOME`-unset note, the older-`codeo` second update, the bash-completion user-directory rule, the zsh `fpath` rule, `codeo help update`, `codeo completion --help`, `codeo.1` and the changelog against the code and found them true, including when the man page download fails.
+
+**Findings.**
+- F4 (blocking in round 2) — fixed. F5 (blocking in round 3) — fixed by `7c8817b`: the update's completion run sets `CODEO_NO_MAN_PAGE=1` on that one child run only, a failed page download leaves no page, and two tests pin it (`t_bootstrap_is_skipped_for_the_update_completion_run`, `t_update_completion_run_is_told_not_to_write_the_man_page`); the reviewer confirmed the variable never enters the parent's environment.
+- N7 and N8 (non-blocking in round 3) — done in `7c8817b`.
+- **F3 — non-blocking — plan's.** `docs/home-checkout.md` is outside the footprint; approved at implement Q1. Nothing to change.
+- **N9 — non-blocking — implement's.** The zsh `_codeo` returns the status of its last `_describe`, so `codeo h<Tab>` returns 1 although matches were added; a completer style with `_approximate` or `_correct` could then add corrections. Keep a status across the `_describe` calls. Inferred, zsh never run here.
+- **N10 — non-blocking — implement's.** For bash-completion 1.x the pages say to add the `source` line to `~/.bashrc` and then "open a new terminal"; macOS Terminal starts login shells that read `~/.bash_profile`. Say "`~/.bashrc` (`~/.bash_profile` on macOS)". Also `codeo completion --help` explains zsh activation and not bash's (an omission, not a false statement).
+- **N1, N2, N3, N6(d)** — non-blocking, as in earlier rounds, unchanged: the zsh script is never executed in a test (plan's); a renamed command's `update` writes the fixed completion paths (plan's); values are offered again after one is given (implement's); the install line's `> file` leaves an empty file if `codeo completion` fails (implement's).
+
+Reviewer's verdict, in plain text: "Ready to merge? Yes"; no Critical or Important issue.
+
+**Routing.** No blocking finding. Non-blocking N1-N3, N6(d), N9 and N10 go to `/codeo:triage` once the dossier is archived. No shared environment is configured, so there is no lease to release.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-03 — qc round 1: back to implement (F1, F2 blocking; N1-N4 non-blocking) · cost: codeo 1.0.14 · 7m · opus-5-5 394k in + 4.8M cached / 26k out · sonnet-5-5 290k in + 1.9M cached / 8k out
 - 2026-12-03 — qc round 2: back to implement (F4 blocking; N1-N3, N5, N6 non-blocking) · cost: codeo 1.0.14 · 9m · opus-5-5 237k in + 2.5M cached / 22k out · sonnet-5-5 146k in + 357k cached / 5k out
 - 2026-12-03 — qc round 3: Q1 raised (overlap with #201) · cost: codeo 1.0.14 · 1m · opus-5-5 197k in + 467k cached / 2k out
 - 2026-12-03 — qc round 3: back to implement (F5 blocking; N7, N8 non-blocking; Q1 answered) · cost: codeo 1.0.14 · 13m · opus-5-5 312k in + 2.7M cached / 19k out · sonnet-5-5 31k in + 2M cached / 7k out
+- 2026-12-03 — qc round 4: clear (N9, N10 non-blocking; Q1, Q2 answered) · cost: codeo 1.0.14 · 9m · opus-5-5 365k in + 2.7M cached / 21k out · sonnet-5-5 25k in + 563k cached / 3k out
