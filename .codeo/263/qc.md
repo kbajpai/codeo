@@ -1,0 +1,64 @@
+# Issue #263 — qc
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/263 |
+| Branch | `feat/263-ship-bash-zsh-completions-codeo` |
+| Updated | 2026-12-03 |
+
+## Where this stands
+
+Round 1, done: back to `/codeo:implement`. The code meets all three criteria and the whole suite passes; two documentation findings (F1, F2) say something untrue and block. Nothing is open.
+
+## Questions
+
+None.
+
+## Notes
+
+- The sync merged one `main` commit (#257's wording corrections). It touched the same two documentation files as this branch, on other lines; no conflict.
+- The independent reviewer (opus) said "With fixes": its Important finding (the zsh half is never executed in a test) is recorded below as N1, non-blocking, because the plan accepted a skipped `zsh -n` where zsh is absent; its documentation findings are F1 and F2.
+
+## Outcome
+
+### Round 1 — 2026-12-03
+
+Graded base: c1c2808eb54595f921d775bc6a61a6c0dd4fba57
+Behind: merged 1 commit(s) from origin/main before grading
+
+**Commands run and their output.**
+- `bash scripts/sync-main.sh --abort-on-conflict`: `sync-main: merged origin/main (1 commit(s))`, `sync-main: also changed on main: .devcontainer/README.md`, `sync-main: also changed on main: docs/container-templates.md`. Both files were re-read against this branch's edits: different lines, no conflict (the base commit changed the `--late` paragraph and a toolchain paragraph in the README, and two "line" → "check" wordings in container-templates.md).
+- `bash scripts/overlap.sh 263`: nothing printed, exit 0. `bash scripts/overlap.sh --outside 263`: nothing printed, exit 0.
+- `bash scripts/scope.sh origin/main HEAD`: `scope: suite shell needed for unclassified paths:` (.codeo/263/*.md, changelog.d/263.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1), `suite.shell=true`.
+- Build: the `shell` suite's build is `true`; exit 0.
+- Test: `bash tests/run.sh`, exit 0, last output line `all cases passed` (5m53s).
+- Overlays: `invariants-extra` and `wiki-rules` both exit 3 (none). No invariants file, no shared environment, no `wiki` module.
+
+**Criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Tab completes the commands and each command's flags. | met for bash; the zsh script is generated and read but not executed (no zsh in this environment) | `tests/completion.test.sh` `case_bash_behaviour` and `case_every_flag_of_every_command_is_completed` (passes in the full suite); the reviewer also drove `_codeo` by hand for the Review Focus cases |
+| They are installed and refreshed by `update`. | met | `t_update_installs_completions` (`tests/codeo-command.test.sh:1852`); the install-line assertions in `tests/quickstart.test.sh:237-240`; the reviewer's unstubbed run of `codeo update` with `CODEO_RAW_URL=file://…` wrote both files, mode 644, byte-identical to the install line's output |
+| A failure to install them leaves the update successful. | met | `t_update_completion_failure_keeps_the_update_successful`, `…_empty_output_is_refused`, `…_not_a_comment_is_refused`, `…_unwritable_directory`, `…_home_unset` (all in the full suite, exit 0) |
+
+**Documentation check.** Pages changed: `docs/quickstart.md`, `.devcontainer/README.md`, `docs/setting-up.md`, `docs/updating.md`, `docs/container-templates.md`, `.devcontainer/codeo.1`. The plan names each, and the changed lines carry no issue number, "now" or "no longer". The install line is identical in the four places it appears. The findings below are untrue or stale statements in those pages.
+
+**Findings.**
+- **F1 — blocking — implement's.** The activation instructions do not deliver completion in two common setups. `docs/quickstart.md` (the paragraph after the `MANPATH` block) and `.devcontainer/README.md` (the install-line prose, ~line 110): (a) they say to add the `fpath` line "before `autoload -U compinit && compinit`", but a stock macOS `~/.zshrc` has no `compinit`, so a user who adds only the `fpath` line gets no completion; say to add both lines when `compinit` is not already there. (b) They say bash-completion "loads the file by itself", which holds for bash-completion 2.x with `XDG_DATA_HOME` unset or `~/.local/share` only; Homebrew's 1.x (for the bash 3.2 this script targets) never reads the user directory, and a custom `XDG_DATA_HOME` moves it. Name 2.x and give the `source` line as the fallback for anything else. Cause: the plan's Task 3 text prescribed the `fpath`-before-`compinit` line and "bash-completion loads it", and the implementer wrote exactly that; the statements are untrue for those setups.
+- **F2 — blocking — implement's.** Statements about what `codeo update` does and what the page says are stale. (a) `.devcontainer/README.md:116` and `docs/updating.md:142` list "every" line `update` prints (each `installing`/`installed` pair, the man page's four lines, the last line) and omit the four new lines between `installed codeo` and the last line (`installing bash completion`, `installed bash completion`, `installing zsh completion`, `installed zsh completion`). (b) `docs/home-checkout.md:19` still reads "The `codeo` command, its scripts and its man page: `codeo update`"; it refreshes the completions too (`implement.md` named this gap). (c) `codeo completion --help` and the `codeo.1` entry say values are completed "for `codeo default` and `codeo help`" (`completion` also completes `bash` and `zsh`), and the `codeo.1` FILES entries say the completion files are "written by `codeo completion bash`/`zsh`" when that command prints them and the install line or `codeo update` writes them. Edit the template `codeo` and `codeo.1`, then `bash scripts/containers.sh --stamp`, `--force`, `--check`.
+- **N1 — non-blocking — plan's.** The zsh script is never executed in a test: `case_zsh_script_is_valid` checks the first and last lines and greps for flag text, and `zsh -n` is skipped when zsh is absent; `.github/workflows/ci.yml` installs no zsh (whether the runner image carries one is not checked here). The plan accepted the skip (its ruling is in `implement.md`). A CI step that installs zsh and a case that puts the file on `fpath`, runs `compinit` and checks what `_describe` is handed would give criterion 1 executed evidence for zsh; a follow-up issue, not this one.
+- **N2 — non-blocking — plan's.** A renamed command's `update` still writes the fixed `completions/codeo` and `_codeo` (the docs tell the reader to skip them on install, not on update); `upd_completions` could skip when `${self##*/}` is not `codeo`.
+- **N3 — non-blocking — implement's.** Values are offered again after one is given (`codeo default container <Tab>`, `codeo completion bash <Tab>`, `codeo help home <Tab>`), and `codeo shell <Tab>` does not offer `home`.
+- **N4 — non-blocking — implement's.** The install line's `> file` truncates the file before `codeo completion` runs, so a failing `codeo completion` leaves an empty file and skips the zsh step; `codeo update`'s `mv` is copy-then-delete across filesystems (the man page shares that). The zsh `done)` case label is unquoted (zsh untestable here), the zsh flag check in `tests/completion.test.sh` matches by substring, `case_the_script_runs_nothing` can only see stub calls (the script uses `compgen` alone), and `case_bash_behaviour` has no `rm 5 --` assertion.
+- Earlier, recorded in `implement.md` and the reviewer's report, carried here: `docs/container-templates.md:38` lacks the completion-redirect caveat for another file name.
+
+Reviewer's verdict, in plain text: "Ready to merge? With fixes". It found no Critical issue, confirmed the update path with an unstubbed end-to-end run, and judged `upd_completions` unable to fail the update.
+
+**Routing.** F1 and F2 are documentation and help-text wording only; none needs a new plan. N1-N4 go to `/codeo:triage` once the dossier is archived.
+
+**Verdict: back to `/codeo:implement`.**
+
+## Log
+
+- 2026-12-03 — qc round 1: back to implement (F1, F2 blocking; N1-N4 non-blocking) · cost: codeo 1.0.14 · 7m · opus-5-5 394k in + 4.8M cached / 26k out · sonnet-5-5 290k in + 1.9M cached / 8k out
