@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 11
+# codeo-template: 12
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -558,8 +558,9 @@ EXIT STATUS
        read, or a failed install (the files already moved are put back; if one cannot be, the
        message names the files that are new and those still old)
   2    usage error
-  100  --check found an update available: a newer version, or the same version with a differing
-       file (nothing is installed); 0 with --check means nothing differs
+  100  --check found that an update would change at least one file: a newer release, the same version
+       with a differing file, or a host ahead of the latest release, which update moves back
+       (nothing is installed); 0 with --check means nothing differs
   130  interrupted by SIGINT
   143  interrupted by SIGTERM
 
@@ -1475,6 +1476,31 @@ upd_man_ok=""
 # upd_hit: the files (by name) whose download equals the installed copy; upd_swap leaves them alone.
 declare -A upd_hit=()
 
+# upd_sig: the status (130 INT, 143 TERM) of a signal that arrived while upd_swap moves files, else "".
+upd_sig=""
+
+# upd_undo <message> <status>: upd_swap's rollback (it reads upd_swap's names, dests and moved by dynamic scope).
+# The files already moved are put back from the backup in reverse order (a file that did not exist is
+# removed), then the update dies with <message> and <status>; only when putting one back fails does it name
+# which files are new and which old instead.
+upd_undo() {
+    local j n
+    local -a stuck=() still=()
+    for ((j = ${#moved[@]} - 1; j >= 0; j--)); do
+        n=${moved[j]}
+        if [[ -e "$upd_tmp/old/${names[n]}" ]]; then
+            mv -f "$upd_tmp/old/${names[n]}" "${dests[n]}" 2>/dev/null || stuck+=("${names[n]}")
+        else
+            rm -f "${dests[n]}" 2>/dev/null || stuck+=("${names[n]}")
+        fi
+    done
+    [[ ${#stuck[@]} -gt 0 ]] || die "$1" "$2"
+    for n in "${names[@]}"; do
+        [[ " ${stuck[*]} " == *" $n "* ]] || still+=("$n")
+    done
+    die "update failed part-way: $(upd_join "${stuck[@]}") are new, $(upd_join "${still[@]}") are still old; run codeo update again to finish" "$2"
+}
+
 # upd_swap <dir> <self>: install the verified files from $upd_tmp (and $upd_new, the new codeo) all or nothing:
 # every installed file about to be replaced is first copied into $upd_tmp/old, then the scripts, the man page
 # and codeo (last) are moved in. When a move fails the files already moved are put back from the backup
@@ -1482,8 +1508,8 @@ declare -A upd_hit=()
 # fails does it name which files are new and which old. The man page is a note on failure, not a refusal, and
 # is left out of the swap then.
 upd_swap() {
-    local dir=$1 self=$2 man_dir i j n name
-    local -a names=() srcs=() dests=() moved=() stuck=() still=()
+    local dir=$1 self=$2 man_dir i name
+    local -a names=() srcs=() dests=() moved=()
     mkdir -p "$upd_tmp/old" || die "could not create a temporary directory in $dir"
     for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
         [[ -z "${upd_hit[$name]-}" ]] || continue
@@ -1514,6 +1540,11 @@ upd_swap() {
             die "could not back up ${dests[i]}; nothing changed"
         fi
     done
+    # An INT or TERM during the moves is only recorded, never acted on at once: after each move the check
+    # below rolls back what was moved and then exits with the signal's status, so no interrupt leaves a mix.
+    upd_sig=""
+    trap 'upd_sig=130' INT
+    trap 'upd_sig=143' TERM
     for i in "${!names[@]}"; do
         name=${names[i]}
         if mv -f "${srcs[i]}" "${dests[i]}" 2>/dev/null; then
@@ -1522,21 +1553,13 @@ upd_swap() {
             upd_man_ok=""
             upd_man_note "could not install the man page into $man_dir"
         else
-            for ((j = ${#moved[@]} - 1; j >= 0; j--)); do
-                n=${moved[j]}
-                if [[ -e "$upd_tmp/old/${names[n]}" ]]; then
-                    mv -f "$upd_tmp/old/${names[n]}" "${dests[n]}" 2>/dev/null || stuck+=("${names[n]}")
-                else
-                    rm -f "${dests[n]}" 2>/dev/null || stuck+=("${names[n]}")
-                fi
-            done
-            [[ ${#stuck[@]} -gt 0 ]] || die "update failed: $name could not be installed; nothing was changed"
-            for n in "${names[@]}"; do
-                [[ " ${stuck[*]} " == *" $n "* ]] || still+=("$n")
-            done
-            die "update failed part-way: $(upd_join "${stuck[@]}") are new, $(upd_join "${still[@]}") are still old; run codeo update again to finish"
+            upd_undo "update failed: $name could not be installed; nothing was changed" 1
         fi
+        [[ -z "$upd_sig" ]] || upd_undo "interrupted; nothing was changed" "$upd_sig"
     done
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    [[ -z "$upd_sig" ]] || exit "$upd_sig"
 }
 
 # cmd_update: replace codeo and its four scripts, and the man page, with the release's files. The release's
@@ -1636,12 +1659,12 @@ cmd_update() {
         else
             upd_say "$(upd_paint bold "codeo v$CODEO_VERSION → v$new_ver")"
         fi
-        upd_plugin_line "$new_ver"
         if [[ "$gets" -eq 1 ]]; then
             upd_say "1 file would change; run codeo update"
         else
             upd_say "$gets files would change; run codeo update"
         fi
+        upd_plugin_line "$new_ver"
         exit "$UPD_AVAILABLE"
     fi
     if [[ -z "${upd_hit[codeo]-}" ]]; then
@@ -1959,14 +1982,14 @@ With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo g
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR]
 Download codeo, its four scripts and this man page from the highest release tag (\fBvX.Y.Z\fR) of the codeo repository, or from the release \fB\-\-version\fR names, never from \fBmain\fR.
 Each download is checked against the release's \fBSHA256SUMS\fR: a hash that does not match, or a file the sums leave out, is refused, and a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified.
-Each script must also be non-empty; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, and only when one cannot be put back does the message name the files that are new and those still old.
+Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, and only when one cannot be put back does the message name the files that are new and those still old.
 The man page is installed as \fB$HOME/.local/share/man/man1/codeo.1\fR; a missing, invalid or unwritable page is one note on stderr and the update continues, but a page whose checksum does not match, or that \fBSHA256SUMS\fR omits, is refused like any other file.
 The output is apt-style: \fBGet:\fR\fIN\fR \fIfile\fR [\fIsize\fR] for a file that is written, \fBHit:\fR\fIN\fR \fIfile\fR for an identical one, \fBFetched\fR \fIN\fR \fBfiles\fR (\fIsize\fR) \fBin\fR \fIN\fR\fBs\fR, then \fBcodeo v\fR\fIA\fR \(-> \fBv\fR\fIB\fR.
 When every file is identical it prints \fBcodeo is already the newest version (v\fR\fIX.Y.Z\fR\fB).\fR and changes nothing.
 .br
 \fB\-q\fR, \fB\-\-quiet\fR print only errors.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output; \fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
-\fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above, list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing), write nothing, and exit 100 when an update is available and 0 when codeo is current.
+\fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above, list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing), write nothing, and exit 100 when an update would change at least one file (a newer release, the same version with a differing file, or a host ahead of the latest release, which \fBupdate\fR moves back) and 0 when every file is identical.
 .TP
 \fBcodeo help\fR [\fIcommand\fR]
 With no argument, print the overview of codeo and its commands.
@@ -2001,7 +2024,7 @@ Print only errors (\fBupdate\fR); notes are silenced too.
 Colour the output: \fBauto\fR (a terminal, unless \fBNO_COLOR\fR is set), \fBalways\fR or \fBnever\fR (\fBupdate\fR).
 .TP
 \fB\-\-dry\-run\fR, \fB\-\-check\fR
-List what \fBupdate\fR would change and write nothing; exit 100 when an update is available.
+List what \fBupdate\fR would change and write nothing; exit 100 when it would change at least one file, 0 when nothing differs.
 .TP
 \fB\-\-\fR
 End of options; an argument after it that begins with \- is a usage error.
@@ -2017,7 +2040,7 @@ A failure: a refusal, a failed download or lookup, a failed step of \fBgo\fR, a 
 A usage error.
 .TP
 .B 100
-\fBupdate \-\-check\fR found an update available: a newer version, or the same version with a differing file; nothing is installed.
+\fBupdate \-\-check\fR found that an update would change at least one file: a newer release, the same version with a differing file, or a host ahead of the latest release, which \fBupdate\fR moves back; nothing is installed.
 \fBupdate\fR \fB\-\-check\fR exits 0 when nothing differs.
 .TP
 .B 130
@@ -2034,6 +2057,7 @@ The directory holding the scripts and sandbox clones (default \fB~/codeo\fR).
 .TP
 .B CODEO_RAW_URL
 The whole base URL \fBcodeo update\fR downloads from, the scripts, the man page and \fBSHA256SUMS\fR; no release is looked up, and \fB\-\-version\fR with it is a usage error.
+The command also uses it, defaulting to the repository's main branch, to fetch a script that is missing from the home directory.
 .TP
 .B CODEO_REPO_URL
 The repository codeo clones and records removals against, and the one \fBcodeo update\fR reads the release tags from.

@@ -1506,7 +1506,9 @@ d=${0%/bin/*}
 echo "mv $*" >>"$d/calls"
 n=$(grep -c "^mv " "$d/calls")
 for k in $(cat "$d/mv_fail_at" 2>/dev/null); do [[ "$n" == "$k" ]] && exit 1; done
-exec /bin/mv "$@"
+/bin/mv "$@" || exit $?
+# mv_sig_at "<n> <signal>": after the real move of call n, signal the codeo process (this script's parent).
+if read -r sk sg <"$d/mv_sig_at" 2>/dev/null && [[ "$n" == "$sk" ]]; then kill -"$sg" "$PPID"; fi
 STUB
     # mksums.sh: print the SHA256SUMS of the six bodies the curl stub would serve (a body_<file> or the default).
     cat >"$cm_dir/mksums.sh" <<'STUB'
@@ -1760,6 +1762,17 @@ skew_project() {
     printf '{"plugin":{"ref":"%s"}}\n' "$2" >"$cm_dir/proj/.codeo/config.json"
     rm -f "$cm_dir/bin/jq"
     cm_cwd="$cm_dir/proj"
+}
+
+t_check_skew_line_is_last() {
+    local new=9.9.9
+    update_setup "$current"
+    printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+    skew_project 1.0.13 v1.0.13
+    cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo: this host command is v$new, the installed plugin is v1.0.13 and plugin.ref is v1.0.13; see docs/updating.md" ]] || fail "skew line not last: $cm_out"
+    [[ "$(tail -n 2 <<<"$cm_out" | head -n 1)" == *" files would change; run codeo update" ]] || fail "would-change line not before it: $cm_out"
 }
 
 t_update_skew_line() {
@@ -2435,6 +2448,31 @@ t_update_failure_at_any_mv_changes_nothing() {
         expect_update_untouched "$before" "could not be installed; nothing was changed"
         [[ "$cm_err" == "codeo: update failed: "* ]] || fail "mv $n: stderr: $cm_err"
     done
+}
+
+# An INT (or TERM) arriving right after the Nth move must roll the install back, exit 130 (143) with one
+# "interrupted" line, and leave every installed file as it was.
+t_update_signal_during_swap_changes_nothing() {
+    local n before
+    for n in 1 2 3 4 5 6; do
+        update_setup "$current-$n"
+        echo "$n INT" >"$cm_dir/mv_sig_at"
+        before=$(update_snapshot)
+        cm_run update
+        [[ "$cm_status" -eq 130 ]] || fail "INT after mv $n: exit $cm_status, want 130: $cm_err"
+        [[ "$cm_err" == "codeo: interrupted; nothing was changed" ]] || fail "INT after mv $n: stderr: $cm_err"
+        [[ "$(wc -l <"$cm_dir/err")" -eq 1 ]] || fail "INT after mv $n: stderr is not one line"
+        [[ "$(update_snapshot)" == "$before" ]] || fail "INT after mv $n: installed files changed"
+        [[ -z "$(find "$cm_home" -mindepth 1 \( -name '.update.*' -o -name '*.part' \))" ]] || fail "INT after mv $n: leftovers"
+        [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "INT after mv $n: inst holds more than codeo"
+    done
+    update_setup "$current-term"
+    echo "3 TERM" >"$cm_dir/mv_sig_at"
+    before=$(update_snapshot)
+    cm_run update
+    [[ "$cm_status" -eq 143 ]] || fail "TERM: exit $cm_status, want 143: $cm_err"
+    [[ "$cm_err" == "codeo: interrupted; nothing was changed" ]] || fail "TERM: stderr: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "TERM: installed files changed"
 }
 
 t_update_rollback_failure_names_files() {
@@ -3857,6 +3895,7 @@ cases=(
     t_check_lists_files_and_exits_100_when_behind
     t_check_changes_nothing
     t_check_same_version_differing_files_is_behind
+    t_check_skew_line_is_last
     t_check_without_codeo_home
     t_check_failures_are_1_not_100
     t_check_man_page_problem_is_a_note
@@ -3990,6 +4029,7 @@ cases=(
     t_update_sums_formats
     t_update_shasum_fallback
     t_update_failure_at_any_mv_changes_nothing
+    t_update_signal_during_swap_changes_nothing
     t_update_rollback_failure_names_files
     t_keychain_missing_file_goes_on
     t_init_check_finds_codeo_init_past_noise

@@ -1,4 +1,4 @@
-.\" codeo-template: 4
+.\" codeo-template: 5
 .TH CODEO 1 "2026-11-30" "codeo 1.0.14" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -77,14 +77,14 @@ With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo g
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR]
 Download codeo, its four scripts and this man page from the highest release tag (\fBvX.Y.Z\fR) of the codeo repository, or from the release \fB\-\-version\fR names, never from \fBmain\fR.
 Each download is checked against the release's \fBSHA256SUMS\fR: a hash that does not match, or a file the sums leave out, is refused, and a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified.
-Each script must also be non-empty; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, and only when one cannot be put back does the message name the files that are new and those still old.
+Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, and only when one cannot be put back does the message name the files that are new and those still old.
 The man page is installed as \fB$HOME/.local/share/man/man1/codeo.1\fR; a missing, invalid or unwritable page is one note on stderr and the update continues, but a page whose checksum does not match, or that \fBSHA256SUMS\fR omits, is refused like any other file.
 The output is apt-style: \fBGet:\fR\fIN\fR \fIfile\fR [\fIsize\fR] for a file that is written, \fBHit:\fR\fIN\fR \fIfile\fR for an identical one, \fBFetched\fR \fIN\fR \fBfiles\fR (\fIsize\fR) \fBin\fR \fIN\fR\fBs\fR, then \fBcodeo v\fR\fIA\fR \(-> \fBv\fR\fIB\fR.
 When every file is identical it prints \fBcodeo is already the newest version (v\fR\fIX.Y.Z\fR\fB).\fR and changes nothing.
 .br
 \fB\-q\fR, \fB\-\-quiet\fR print only errors.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output; \fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
-\fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above, list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing), write nothing, and exit 100 when an update is available and 0 when codeo is current.
+\fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above, list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing), write nothing, and exit 100 when an update would change at least one file (a newer release, the same version with a differing file, or a host ahead of the latest release, which \fBupdate\fR moves back) and 0 when every file is identical.
 .TP
 \fBcodeo help\fR [\fIcommand\fR]
 With no argument, print the overview of codeo and its commands.
@@ -119,7 +119,7 @@ Print only errors (\fBupdate\fR); notes are silenced too.
 Colour the output: \fBauto\fR (a terminal, unless \fBNO_COLOR\fR is set), \fBalways\fR or \fBnever\fR (\fBupdate\fR).
 .TP
 \fB\-\-dry\-run\fR, \fB\-\-check\fR
-List what \fBupdate\fR would change and write nothing; exit 100 when an update is available.
+List what \fBupdate\fR would change and write nothing; exit 100 when it would change at least one file, 0 when nothing differs.
 .TP
 \fB\-\-\fR
 End of options; an argument after it that begins with \- is a usage error.
@@ -135,7 +135,7 @@ A failure: a refusal, a failed download or lookup, a failed step of \fBgo\fR, a 
 A usage error.
 .TP
 .B 100
-\fBupdate \-\-check\fR found an update available: a newer version, or the same version with a differing file; nothing is installed.
+\fBupdate \-\-check\fR found that an update would change at least one file: a newer release, the same version with a differing file, or a host ahead of the latest release, which \fBupdate\fR moves back; nothing is installed.
 \fBupdate\fR \fB\-\-check\fR exits 0 when nothing differs.
 .TP
 .B 130
@@ -152,6 +152,7 @@ The directory holding the scripts and sandbox clones (default \fB~/codeo\fR).
 .TP
 .B CODEO_RAW_URL
 The whole base URL \fBcodeo update\fR downloads from, the scripts, the man page and \fBSHA256SUMS\fR; no release is looked up, and \fB\-\-version\fR with it is a usage error.
+The command also uses it, defaulting to the repository's main branch, to fetch a script that is missing from the home directory.
 .TP
 .B CODEO_REPO_URL
 The repository codeo clones and records removals against, and the one \fBcodeo update\fR reads the release tags from.
