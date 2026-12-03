@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q6 are answered; the plan is approved and written (`docs/plans/2026-12-03-update-release-tags-and-check-262.md`, unstaged). #264 has since published a footprint that overlaps: Q7 is open, and `## Outcome` stays pending until it is answered.
+All questions (Q1-Q7) are answered and the plan is approved and written: `docs/plans/2026-12-03-update-release-tags-and-check-262.md`, unstaged. Next: commit the plan file, then `/codeo:implement`.
 
 ## Questions
 
@@ -118,6 +118,28 @@ Proceed and coordinate. (Engineer, 2026-12-03: "Proceed & Coordinate"; recorded 
 - 2026-12-03 — #260 was closed as done with a comment that it is folded into #262 (Q1); close of #262 should reference both.
 
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-03-update-release-tags-and-check-262.md` (unstaged; commit it before `/codeo:implement`) |
+| Shape | an executable plan under `docs/plans/`, six checkbox tasks, each with its own proof (`bash tests/run.sh <pattern>` ends `all cases passed`); no separate reference doc |
+
+**Decisions.**
+- Q1: #260 is folded into this issue and was closed as done with a comment saying so. The plan builds both: release-tag downloads, `--version`, `SHA256SUMS` verification, all-or-nothing install with rollback, apt-style output, `-q`, colour, and `--check`/`--dry-run`.
+- Q2: exit 100 means an update is available; a failed check is 1.
+- Q3: "behind" means any file would change, whatever the versions say; a host with no `cmp` is an error.
+- Q4: `--dry-run` and `--check` are exact synonyms; listing is `Would get`/`Hit` lines, a `Would fetch` summary, `codeo vA → vB`, then `N files would change; run codeo update`.
+- Q5-Q7: proceed and coordinate with #257, #263 and #264. This plan merges first; #263 completes the new flags afterwards and #264 embeds the man page on the verified path; each rebase re-runs `containers.sh --stamp`.
+
+**Rejected.** Building on today's `main`-based `update` and leaving #260 apart (Q1 A); waiting for #260 (Q1 B); exit 1 for "behind" (Q2 B); version-only "behind" (Q3 B). Eight calls of the plan's own are listed under its Global Constraints for the engineer to check, among them `--version` with `CODEO_RAW_URL` being a usage error, `-q` silencing notes, and a host ahead of the latest release being moved back to it.
+
+**Documentation the plan changes.** `.devcontainer/README.md`, `docs/updating.md`, `docs/setting-up.md`, `docs/container-templates.md`, the man page template, the command's own help, and a `changelog.d/262.md` fragment. The root `README.md` is not changed (its row stays accurate). The "run `codeo update` a second time" sentence stays for #264 to remove.
+
+**Intake questions resolved.** `init.md` left open whether #260 had landed: it had not, and Q1 folded it in.
+
+**Later work.** `ensure_home` and the other `raw_base` callers still download from `main`; recorded under `## Notes` for `/codeo:triage`, to be filed with `/codeo:issue`.
+
 ### Footprint
 
 ```
@@ -127,12 +149,9 @@ exclusive:  none
 sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6); beside #264 — both rewrite the man-page handling in cmd_update and edit the template, man page, manifest, tests and docs; this plan merges first and #264 embeds the man page on top of the verified, staged path (Q7)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-03 — Q1-Q4 raised · cost: codeo 1.0.14 · 1m · fable-5-2 71k in + 527k cached / 6k out
 - 2026-12-03 — Q5-Q6 raised (overlap with #257, #263); plan approved · cost: codeo 1.0.14 · 14m · fable-5-2 74k in + 622k cached / 6k out · sonnet-5-5 135k in + 2.1M cached / 31k out
 - 2026-12-03 — Q5-Q6 answered; Q7 raised (overlap with #264) · cost: codeo 1.0.14 · 16m · fable-5-2 74k in + 622k cached / 6k out · sonnet-5-5 141k in + 3M cached / 36k out
+- 2026-12-03 — planned: docs/plans/2026-12-03-update-release-tags-and-check-262.md · cost: codeo 1.0.14 · 17m · fable-5-2 74k in + 622k cached / 6k out · sonnet-5-5 144k in + 3.5M cached / 37k out
