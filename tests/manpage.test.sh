@@ -132,6 +132,18 @@ case_renders_when_a_renderer_exists() {
     fi
 }
 
+case_update_entry_describes_release_tags_and_check() {
+    local f entry exit_text w
+    for f in "$page" "$tpl"; do
+        entry=$(section "$f" COMMANDS | awk '/^codeo update/{on=1; next} /^codeo help/{on=0} on')
+        exit_text=$(section "$f" "EXIT STATUS")
+        for w in --check --dry-run --version --quiet --color SHA256SUMS NO_COLOR; do
+            grep -qF -- "$w" <<<"$entry" || fail "$f: the update entry does not name $w"
+        done
+        grep -qE '(^|[^0-9])100([^0-9]|$)' <<<"$exit_text" || fail "$f: EXIT STATUS does not list 100"
+    done
+}
+
 cases=(
     case_page_exists_and_is_not_executable
     case_th_names_the_version
@@ -140,6 +152,7 @@ cases=(
     case_every_flag_is_described
     case_every_variable_is_described
     case_exit_codes_are_described
+    case_update_entry_describes_release_tags_and_check
     case_template_matches_the_live_page
     case_no_placeholder_survives_a_render
     case_renders_when_a_renderer_exists
