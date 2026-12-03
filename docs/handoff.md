@@ -585,8 +585,9 @@ What is enforced is what the project's ruleset on the base branch requires — o
   (`feat/**`, `fix/**`, `docs/**`, `issue/**`) for anyone but an admin (`ruleset-branches`), so
   `/codeo:close` expects the ruleset to refuse its branch deletion and names the admin's command.
 - **`qc-verdict` from the base branch.** The `qc-verdict` workflow runs on `pull_request_target`
-  and executes the base branch's script, so a pull request cannot change the check that grades it;
-  the ruleset requires the check from GitHub Actions.
+  and executes the base branch's script, so a pull request cannot change what that workflow runs. The older
+  head-run job of the same name in `ci.yml` stays until a follow-up removes it; once it is gone, a pull
+  request cannot change the check that grades it. The ruleset requires the check from GitHub Actions.
 - **The plugin allow-list.** The dev container installs codeo only from a repository in the default
   branch's `plugin.allow`, at a `vN.N.N` tag or a commit, checked against `plugin.sha` when set
   (`plugin-allow`).
