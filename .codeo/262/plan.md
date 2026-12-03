@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored `cmd_update` in `.devcontainer/codeo`, its tests in `tests/codeo-command.test.sh`, its help text, `codeo.1`, the README and `docs/updating.md`. Nothing is drafted: Q1-Q4 are open, and Q1 decides what the plan is built on. #260, which the issue depends on, is still open and has no branch.
+Q1-Q4 are answered (Q1: #260 folded in and closed; Q2-Q4: the recommendations). The plan is drafted in `.codeo/262/plan-draft.md` and waits for the engineer's approval; nothing is written under `docs/plans/` yet.
 
 ## Questions
 
@@ -23,6 +23,7 @@ Explored `cmd_update` in `.devcontainer/codeo`, its tests in `tests/codeo-comman
 - **C. Fold this into #260.** Abandon this workflow and add the three criteria to #260. One change to `cmd_update` instead of two; #260 gets bigger, and its issue lists `--dry-run`/`--check` as out of scope, so its text would need editing.
 
 **Answer:**
+C. Fold #260 into this issue. #260's requirements and acceptance criteria are planned and built here, together with `--dry-run`/`--check`, and #260 was closed as done with a comment saying so. (Engineer, 2026-12-03: "Fold #260 into this mark #260 done with the comment"; recorded by the skill.)
 
 ### Q2 — Which exit code means "an update is available"?
 
@@ -35,6 +36,7 @@ Explored `cmd_update` in `.devcontainer/codeo`, its tests in `tests/codeo-comman
 - **C. Another number you prefer** (say 10).
 
 **Answer:**
+A. Exit 100 means an update is available; a failed check stays 1. (Engineer, 2026-12-03: "Go with your recommendations"; recorded by the skill.)
 
 ### Q3 — What counts as "behind": a different version only, or any file that differs?
 
@@ -46,6 +48,7 @@ Explored `cmd_update` in `.devcontainer/codeo`, its tests in `tests/codeo-comman
 - **B. Version only.** Non-zero only when `CODEO_VERSION` differs; same version with differing files exits 0 and says so in a line. Matches "the version change" in the issue most literally, but exit 0 would then not mean "nothing would change".
 
 **Answer:**
+A. Any file that would change, whatever the versions say; no `cmp` on the host is an error (exit 1). (Engineer, 2026-12-03: "Go with your recommendations"; recorded by the skill.)
 
 ### Q4 — Is this the output you want, and are the two flags exact synonyms?
 
@@ -78,11 +81,14 @@ $ echo $?
 **Options:** as sketched · as sketched with changes you name · list every file, with `unchanged` for the ones that would not change.
 
 **Answer:**
+As sketched; `--dry-run` and `--check` are exact synonyms. With #260 folded in, the listing uses #260's `Get`/`Hit` lines and summary, and `--check` says `Would get` in place of `Get` (the plan spells it out). (Engineer, 2026-12-03: "Go with your recommendations"; recorded by the skill.)
 
 ## Notes
 
 - 2026-12-03 — #260 is open with no branch and no pull request (checked with `gh issue view 260`); see Q1.
 - 2026-12-03 — the other workflows in flight (#257, #263, #264) are all at `init` with no changed files, so none has a footprint to compare yet. #264 ("one `codeo update` should install the man page") and #263 (completions) are likely to touch `.devcontainer/codeo` too; the overlap check runs once this plan has a footprint.
+- 2026-12-03 — later work, no issue yet: `ensure_home` and the other `raw_base` callers still download a missing script from `main`, while `codeo update` now follows release tags; the same skew family as #259. File with `/codeo:issue` once this plan ships.
+- 2026-12-03 — #260 was closed as done with a comment that it is folded into #262 (Q1); close of #262 should reference both.
 
 ## Outcome
 
