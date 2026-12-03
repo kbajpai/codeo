@@ -17,7 +17,9 @@
 #       when both apply); once close has archived the dossier and
 #       the archive is not on the base branch yet: `/codeo:close` while done/<N>/close.md has no
 #       `### Round <n> — pull request opened` round with its `#<number> <url>` line (the window from close's
-#       archive push to `pr create`; the `(PR open)` label means only that the archive is not on the base
+#       archive push until close writes that record, which it does after `pr create`: a close interrupted
+#       between the two shows `/codeo:close` with the pull request already open; the `(PR open)` label means
+#       only that the archive is not on the base
 #       branch yet), `review — dossier archived` once it has; the step a close send-back
 #       (review feedback, a conflict with the base, a moved base) leaves owing (`/codeo:implement`, then `/codeo:qc` until qc
 #       grades a later round); the step qc's last verdict leaves owing, read from the `(send-back from …)` and
@@ -273,7 +275,8 @@ waits_of() {
     if [[ -n $parts ]]; then lead+="${lead:+; }engineer — $parts"; fi
     if [[ -n $lead ]]; then echo "$lead"; return 0; fi
     if [[ $state_token == pr-open ]]; then
-        # close.md carries no `#<N> <url>` line until close has run `pr create`: no line, no pull request yet.
+        # close.md carries no `#<N> <url>` line until close has written the pull request record, after `pr create`:
+        # no line, the record is still owed (the pull request may already be open).
         pr=$({ git show "$sha:$dir/close.md" 2>/dev/null || true; } | tr -d '\r' |
             awk '/^### Round [0-9]+ — pull request opened/ { r = 1; next } /^#+ / { r = 0 }
                 r && /^#[0-9]+ https?:\/\// { print $1; exit }') || true

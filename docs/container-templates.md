@@ -45,7 +45,7 @@ A project that is not codeo therefore carries its own name, its repository and i
 
 `scripts/containers.sh` writes two kinds of file.
 
-**Managed** files are rewritten from the template by `--force` and classified against it by `--check`; `/codeo:doctor` runs the same check in its `containers` line ([how doctor reports each class](#how-a-managed-file-is-classified)):
+**Managed** files are rewritten from the template by `--force` and classified against it by `--check`; `/codeo:doctor` runs the same check as its `containers` check ([how doctor reports each class](#how-a-managed-file-is-classified)):
 
 - `.devcontainer/codeo`
 - `.devcontainer/codeo-container.sh`
@@ -125,11 +125,11 @@ A file that is both newer-stamped and hand-edited is reported only as `newer`: t
 
 A stamp of ten or more digits, or any other malformed stamp, counts as no stamp: such a file is `older`, and `--force` overwrites it.
 
-`/codeo:doctor` reports each class in its `containers` line:
+`/codeo:doctor` reports each class in its `containers` check:
 
 - `older` and `missing` files fail the check, listed under `older than the plugin's templates or missing:`, with the refresh command `bash <plugin>/scripts/containers.sh --force`.
 - `edited` files fail the check, listed under `locally edited:`; the refresh command carries a reminder that it overwrites them, so review the diff first.
-- `newer` files do not fail the check. The line stays `ok` and carries a note, `newer than this plugin's templates: <files>; the plugin is behind the project, so set plugin.ref in .codeo/config.json to a release that carries them and update the plugin`. When a newer file is present the line names no `--force` command, because `--force` would refuse it. When another file is also `missing`, the line adds `to restore the missing files without touching the newer ones, run: bash <plugin>/scripts/containers.sh (it writes only absent files)`: the plain run, with no flag, writes only the absent files and leaves the newer one alone.
+- `newer` files do not fail the check. The check stays `ok` and its message carries a note, `newer than this plugin's templates: <files>; the plugin is behind the project, so set plugin.ref in .codeo/config.json to a release that carries them and update the plugin`. When a newer file is present the message names no `--force` command, because `--force` would refuse it. When another file is also `missing`, the message adds `to restore the missing files without touching the newer ones, run: bash <plugin>/scripts/containers.sh (it writes only absent files)`: the plain run, with no flag, writes only the absent files and leaves the newer one alone.
 
 ## Where each name comes from
 

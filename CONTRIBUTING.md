@@ -10,7 +10,7 @@ The managed container files under `templates/containers/` and `.devcontainer/scr
 
 ## Committed code stays plain bash
 
-Every script this repository commits, its tests included, is plain bash and does not require Python, because a project that adopts codeo may not have it. This repository's dev container has `python3` as a tool for a session, such as for a bulk edit: a session may use it, but no committed file may require it.
+codeo's own scripts, hooks and tests (everything under `scripts/`, `lib/`, `hooks/`, `tools/`, `tests/`, `templates/`, `.devcontainer/` and `.sbx/`, and `install.sh`) are plain bash and do not require Python, because a project that adopts codeo may not have it. The example projects under `examples/` are outside this rule: each is written in the languages of the stack it shows. This repository's dev container has `python3` as a tool for a session, such as for a bulk edit: a session may use it, but no committed file may require it.
 
 ## Hosted sessions
 
