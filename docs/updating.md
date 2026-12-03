@@ -178,7 +178,7 @@ codeo is already the newest version (v1.0.14).
 
 When the version is the same but a file differs, the last line is `codeo v1.0.14 (files refreshed)`. A host that was installed from `main` and is ahead of the highest release is moved back to that release, as `--version` would.
 
-`codeo update --check` (`--dry-run` is the same option) downloads and verifies the same way, lists what would change, and writes nothing: no installed file, no `~/codeo` and no man directory is created or touched. It exits 100 when an update is available, whether the version is newer or only a file differs, and 0 when nothing differs, so a script can test for it:
+`codeo update --check` (`--dry-run` is the same option) downloads and verifies the same way, lists what would change, and writes nothing: no installed file, no `~/codeo` and no man directory is created or touched. It exits 100 when an update would change at least one file (a newer release, the same version with a differing file, or a host ahead of the latest release, which update moves back) and 0 when every file is identical, so a script can test for it:
 
 ```
 $ codeo update --check
