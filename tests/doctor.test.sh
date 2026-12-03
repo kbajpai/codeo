@@ -40,6 +40,8 @@ esac
 STUB
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH"
+# Neutral by default: not in a container, so the image check prints no row unless a case opts in.
+export CODEO_DOCKERENV="$work/no-dockerenv" CODEO_CONTAINERENV="$work/no-containerenv" CODEO_SANDBOX_MARK="$work/no-sandbox-mark"
 
 fail() { echo "FAIL: $1" >&2; echo "$out" >&2; exit 1; }
 
@@ -391,6 +393,73 @@ doctor_fails_containers_without_the_plugin_pin() {
     grep -q '^fail containers: locally edited: .*; the container scripts are present but' <<<"$out" || fail "both problems not reported"
     grep -qF "refresh with: bash $plugin_root/scripts/containers.sh --force" <<<"$out" || fail "refresh path: $out"
     rm -rf .devcontainer .sbx .codeo/overlays
+}
+
+image_project() { # opts in to a container; image-check.sh copied in, Dockerfile present
+    echo "$healthy" > .codeo/config.json
+    mkdir -p .devcontainer/scripts
+    cp "$plugin_root/.devcontainer/scripts/image-check.sh" .devcontainer/scripts/
+    printf "FROM x\n" > .devcontainer/Dockerfile
+    : > "$work/in-container"
+    export CODEO_DOCKERENV="$work/in-container" CODEO_CMD_MODE=issue
+    unset CODEO_IMAGE_DOCKERFILE_SHA256 CODEO_IMAGE_REF
+}
+image_cleanup() {
+    rm -rf .devcontainer
+    export CODEO_DOCKERENV="$work/no-dockerenv"
+    unset CODEO_CMD_MODE CODEO_IMAGE_DOCKERFILE_SHA256 CODEO_IMAGE_REF
+}
+
+doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix() {
+    image_project
+    CODEO_IMAGE_DOCKERFILE_SHA256=$(printf "other" | sha256sum | cut -d" " -f1) CODEO_IMAGE_REF=abc1234 run
+    grep -q "^fail image: the image was built from a different Dockerfile.*rebuild it with codeo " <<<"$out" || fail "no image failure: $out"
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    image_cleanup
+}
+
+doctor_image_is_ok_when_the_hashes_match() {
+    image_project
+    CODEO_IMAGE_DOCKERFILE_SHA256=$(sha256sum .devcontainer/Dockerfile | cut -d" " -f1) CODEO_IMAGE_REF=abc1234 run
+    grep -q "^ok image: the Dockerfile matches the image" <<<"$out" || fail "no ok image: $out"
+    image_cleanup
+}
+
+doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it() {
+    image_project
+    run
+    grep -q "^ok image: cannot verify, .*a rebuild adds the record" <<<"$out" || fail "unrecorded: $out"
+    image_cleanup
+}
+
+doctor_image_other_route_is_ok_and_says_why() {
+    image_project
+    CODEO_CMD_MODE= run
+    grep -q "^ok image: cannot verify, this image was not built by codeo-container.sh" <<<"$out" || fail "other route: $out"
+    image_cleanup
+}
+
+doctor_prints_no_image_row_outside_a_container() {
+    image_project
+    CODEO_DOCKERENV="$work/absent" CODEO_CONTAINERENV="$work/absent2" CODEO_IMAGE_DOCKERFILE_SHA256=deadbeef run
+    ! grep -q " image:" <<<"$out" || fail "row outside a container: $out"
+    image_cleanup
+}
+
+doctor_prints_no_image_row_in_a_sandbox() {
+    image_project
+    : > "$work/mark"
+    CODEO_SANDBOX_MARK="$work/mark" CODEO_IMAGE_DOCKERFILE_SHA256=deadbeef run
+    ! grep -q " image:" <<<"$out" || fail "row in a sandbox: $out"
+    image_cleanup
+}
+
+doctor_prints_no_image_row_without_the_script() {
+    image_project
+    rm .devcontainer/scripts/image-check.sh
+    CODEO_IMAGE_DOCKERFILE_SHA256=deadbeef run
+    ! grep -q " image:" <<<"$out" || fail "row without the script: $out"
+    image_cleanup
 }
 
 containers_project_with_pin() {
@@ -763,6 +832,7 @@ for c in doctor_plugin_pin_install_command_uses_the_configured_repo doctor_confi
     doctor_priority_labels_ok_when_all_four_exist doctor_priority_labels_fail_names_the_missing_one \
     doctor_priority_labels_fail_when_labels_cannot_be_read doctor_priority_labels_say_nothing_when_off \
     doctor_priority_labels_say_nothing_when_the_config_is_unusable \
+    doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix doctor_image_is_ok_when_the_hashes_match doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it doctor_image_other_route_is_ok_and_says_why doctor_prints_no_image_row_outside_a_container doctor_prints_no_image_row_in_a_sandbox doctor_prints_no_image_row_without_the_script \
     doctor_priority_create_command_works_with_a_space_in_the_plugin_path; do
     "$c"
 done
