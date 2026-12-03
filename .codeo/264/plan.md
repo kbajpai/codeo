@@ -83,7 +83,7 @@ Proceed and coordinate. Chosen by the engineer: "Go with your recommendations".
 files:      tools/man-embed.sh, tools/release.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/man-embed.test.sh, tests/codeo-command.test.sh, tests/release.test.sh, tests/quickstart.test.sh, tests/fixtures/codeo-1.0.12, docs/updating.md, docs/quickstart.md, docs/release-checklist.md, CONTRIBUTING.md, changelog.d/264.md, docs/plans/2026-12-03-man-page-bootstrap-264.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #262 — both edit codeo.1, tests/codeo-command.test.sh and docs/updating.md alongside cmd_update (Q3)
+sequenced:  beside #262 — both edit codeo.1, tests/codeo-command.test.sh and docs/updating.md alongside cmd_update (Q3, Q5); beside #257 — both edit .devcontainer/README.md and CONTRIBUTING.md (Q4); beside #263 — both edit codeo.1, docs/quickstart.md and tests/quickstart.test.sh (Q6)
 ```
 
 ## Outcome
