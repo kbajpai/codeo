@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 (the send-back from `qc.md` round 1) is built: the interrupt-during-swap fix (F1) and the smaller findings F4-F7, with `origin/main` (#263) merged in. Nothing is open. Next: `/codeo:qc`.
+Round 3 (after `plan.md` round 3): `origin/main` (#273) is merged and Task 7 is built and committed (aa0e3a4), with the full suite passing. Q5 is open: `overlap.sh` now reports #271 on three shared files. The scoped re-review and the round 3 outcome wait for the answer.
 
 ## Questions
 
