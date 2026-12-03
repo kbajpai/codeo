@@ -37,10 +37,17 @@ A new overlap appeared after Q1 was answered. `overlap.sh 262` printed `272	.dev
 
 ## Outcome
 
-_Pending_
+### Round 1 — pull request opened
+
+2026-12-03
+
+#280 https://github.com/kbajpai/codeo/pull/280
+
+Went out on `qc.md` round 3: **Verdict: clear — forward to `/codeo:close`.** Q1 (#201) and Q2 (#272) answered A, proceed and coordinate. No override.
 
 ## Log
 
 - 2026-12-03 — close: QC round 3 clear, no pull request; overlap with #201 on `docs/updating.md` raised as Q1, nothing archived · cost: codeo 1.0.14 · 1m · sonnet-5-5 30k in + 624k cached / 2k out
 - 2026-12-03 — close: Q1 answered A; a new overlap with #272 raised as Q2, nothing archived · cost: codeo 1.0.14 · 7m · sonnet-5-5 33k in + 1.3M cached / 5k out
 - 2026-12-03 — close: Q2 answered A; dossier archived, pull request opening · cost: codeo 1.0.14 · 0m · sonnet-5-5 1k in + 522k cached / 1k out
+- 2026-12-03 — close: pull request #280 opened · board: board.sh: #262 In progress → In review on #3 Codeo · cost: codeo 1.0.14 · 1m · sonnet-5-5 3k in + 873k cached / 3k out
