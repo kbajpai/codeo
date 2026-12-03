@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Round 3, done: QC round 2's F4 is fixed and the merge of #264 is resolved. The build passes and the covering tests pass. Next: `/codeo:qc`.
-
-## Questions
+Round 4, stopped at step 2a: Q2 is open (a new footprint overlap with #273). QC round 3's F5 is checked against the code and holds, but no code is touched until Q2 is answered. Q1 is answered.
 
 ### Q1 — May this round edit `docs/home-checkout.md`, a page the plan does not name?
 
@@ -20,6 +18,28 @@ Round 3, done: QC round 2's F4 is fixed and the merge of #264 is resolved. The b
 
 **Answer:**
 Edit it here, as recommended. You said: "Go with your recommendations".
+
+### Q2 — #273 overlaps this branch: proceed and coordinate, sequence after #273, or re-scope?
+
+**Why it matters:** `overlap.sh 263` (round 4, exit 0) printed overlaps with #273 that no dossier of this issue has raised:
+
+```
+273	.devcontainer/README.md
+273	.devcontainer/codeo
+273	.devcontainer/codeo.1
+273	docs/container-templates.md
+273	docs/setting-up.md
+273	templates/containers.manifest
+273	templates/containers/.devcontainer/codeo
+273	templates/containers/.devcontainer/codeo.1
+273	tests/codeo-command.test.sh
+```
+
+(plus the same paths as `glob:` lines). #273, "Build the dev container image from the local checkout's .devcontainer by default", is on `feat/273-build-dev-container-image-local`, assignee kbajpai, step plan (working), with only its plan file changed so far. This round edits `templates/containers/.devcontainer/codeo` (the `update` code, to stop the completion run from writing the man page) and the pages above, and re-stamps the manifest. Whichever merges second conflicts on the stamps and the manifest (regenerated, not merged by hand) and possibly on `codeo` and the two pages.
+
+**Options:** *proceed and coordinate* (my recommendation: as with #257, #262 and #264 before it; #273 has not begun its code, and this is the last send-back's fix; whichever merges second re-stamps and resolves) · *sequence after #273* (this branch waits for #273, then syncs, and QC grades it again) · *re-scope* (not workable here: the fix is in the shared `codeo` template).
+
+**Answer:**
 
 ## Notes
 
@@ -87,3 +107,4 @@ Base: `sync-main.sh` merged `origin/main` with a conflict in eight files, becaus
 - 2026-12-03 — round 2: send-back from qc.md round 1 read and verified; Q1 raised · cost: codeo 1.0.14 · 1m · sonnet-5-5 17k in + 1.3M cached / 4k out
 - 2026-12-03 — round 2: F1 and F2 fixed, Q1 answered · cost: codeo 1.0.14 · 6m · sonnet-5-5 119k in + 7M cached / 26k out
 - 2026-12-03 — round 3: F4 fixed, N5 and N6 folded in, merged origin/main (#264) · cost: codeo 1.0.14 · 6m · sonnet-5-5 28k in + 2.9M cached / 9k out
+- 2026-12-03 — round 4: QC round 3 read; Q2 raised (overlap with #273) · cost: codeo 1.0.14 · 0m · sonnet-5-5 14k in + 739k cached / 2k out
