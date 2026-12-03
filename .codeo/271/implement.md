@@ -82,8 +82,33 @@ None.
 
 **Not run here:** the first round's Task 8 (`Runs on: the engineer's host`) is still owed, unchanged.
 
+
+### Round 4
+
+2026-12-03
+(send-back from qc.md round 3)
+
+**Start of round:** `sync-main.sh` exited 2 on a merge of `origin/main`, which now holds #201 (`f65b07f`: `plugin-allow` and the `ruleset-*` doctor checks, CODEOWNERS and rulesets). The seven conflicting files are the ones `qc.md` round 3 named. Each was resolved by taking main's side and re-applying this branch's additions, except `tests/doctor.test.sh`, where both blocks are kept:
+- `docs/setting-up.md` line 11: main's list (`plugin-allow`, the `ruleset-*` rows) with `image` added to the checks that do not read the config; the conditional-checks paragraph (four) did not conflict and stands.
+- `docs/skills.md`: main's "nineteen checks" with "plus four that print only in some places" (`priority-labels`, `containers`, `tools`, `image`), and the opening sentence naming the image's Dockerfile.
+- `docs/troubleshooting.md`: main's `(22 entries)` became `(23 entries)`, and the `config` entry's "do not read the config" sentence names `image`.
+- `scripts/doctor.sh`: main's header comment plus `image` last; the `image` block itself merged cleanly.
+- `tests/readme.test.sh`: main's list and count word (twenty-three) with `image` appended to `doctor_checks`.
+- `tests/doctor.test.sh`: both neutral-environment blocks kept (the image check's three variables and main's `CODEO_PLUGIN_URL`).
+- `templates/containers.manifest`: main's file, then `containers.sh --stamp`; `containers.sh --check` is ok.
+Committed as `f37f9ef`. No also-changed lines beyond #201's merge.
+
+**Built:** nothing beyond the merge; round 3's two tasks stand. F3-F8 stay for `/codeo:triage`.
+
+**Build result:** the shell suite's `build` is `true`; it exits 0. `bash tests/run.sh` exits 0 with `all cases passed` and no `FAIL` line, on the merged tree. `overlap.sh --outside 271` and `overlap.sh 271` print nothing. No deployment: no shared environment is configured.
+
+**Deviations from the plan:** none beyond round 3's (direct edits, no subagent dispatch: a conflict resolution needs both sides' intent in one head).
+
+**Not run here:** the first round's Task 8 (`Runs on: the engineer's host`) is still owed, unchanged.
+
 ## Log
 
 - 2026-12-03 — built Tasks 1-7 of docs/plans/2026-12-03-image-dockerfile-drift-271.md (one fix round each on Tasks 1 and 6); final whole-branch review: ready to merge · cost: codeo 1.0.14 · 35m · sonnet-5-5 730k in + 18.9M cached / 132k out
 - 2026-12-03 — round 2: merged origin/main (#262), built Tasks 1-4 of docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md; whole suite passes · cost: codeo 1.0.14 · 11m · sonnet-5-5 159k in + 3.7M cached / 23k out
 - 2026-12-03 — round 3: merged main (#272), six conflicts resolved; plan Tasks 1-2 done; build and suite pass · cost: codeo 1.0.14 · 16m · sonnet-5-5 31k in + 4.8M cached / 12k out
+- 2026-12-03 — round 4: merged main (#201), seven conflicts resolved; build and suite pass · cost: codeo 1.0.14 · 6m · sonnet-5-5 44k in + 2.4M cached / 7k out
