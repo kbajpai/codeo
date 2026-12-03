@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 7
+# codeo-template: 8
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -152,7 +152,10 @@ ENVIRONMENT
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
   CODEO_TRACK       the tracker script codeo rm marks removals with
-  CODEO_CONTEXT     the build context of the dev container image
+  CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
+                    otherwise the image is built from the local checkout when codeo runs in a clone of this repository
+                    that has .devcontainer/Dockerfile (for issue, on the issue's branch) and CODEO_REPO_URL is not set,
+                    else from the remote
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
@@ -217,7 +220,10 @@ ENVIRONMENT
   CODEO_RAW_URL   the base URL the scripts are downloaded from
   CODEO_REPO_URL  the repository codeo clones and records removals against
   CODEO_TRACK     the tracker script codeo rm marks removals with
-  CODEO_CONTEXT   the build context of the dev container image
+  CODEO_CONTEXT   the build context of the dev container image; it overrides the local checkout and the remote
+                  the image is built from the local checkout when codeo runs in a clone of this repository
+                  that has .devcontainer/Dockerfile
+                  and CODEO_REPO_URL is not set, else from the remote
 
 EXAMPLES
   codeo home
@@ -257,7 +263,10 @@ ENVIRONMENT
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo clones and records removals against
   CODEO_TRACK      the tracker script codeo rm marks removals with
-  CODEO_CONTEXT    the build context of the dev container image
+  CODEO_CONTEXT    the build context of the dev container image; it overrides the local checkout and the remote
+                   the image is built from the local checkout when codeo runs in a clone of this repository
+                   that has .devcontainer/Dockerfile and is on the issue's branch,
+                   and CODEO_REPO_URL is not set, else from the remote
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
 
@@ -296,7 +305,7 @@ ENVIRONMENT
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo clones and records removals against
   CODEO_TRACK      the tracker script codeo rm marks removals with
-  CODEO_CONTEXT    the build context of the dev container image
+  CODEO_CONTEXT    the build context of the dev container image; it overrides the local checkout and the remote
   CODEO_SBX        the sbx program to run
   CODEO_SBX_IMAGE  a file holding the one-line image pin a sandbox starts from
 
@@ -446,7 +455,7 @@ ENVIRONMENT
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
   CODEO_TRACK       the tracker script codeo rm marks removals with
-  CODEO_CONTEXT     the build context of the dev container image
+  CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
 
@@ -870,6 +879,29 @@ find_branch() {
     esac
 }
 
+# repo_slug <url>: print owner/repo, the last two parts of a repository URL without a trailing / or .git.
+repo_slug() {
+    local u=${1%/}
+    u=${u,,}
+    u=${u%.git}
+    u=${u%/}
+    u=${u//:/\/}
+    printf '%s/%s\n' "$(basename "$(dirname "$u")")" "$(basename "$u")"
+}
+
+# local_checkout: print the root of the git work tree holding the current directory when it is a clone of
+# this project (a .devcontainer/Dockerfile and an origin naming the project's repository) and CODEO_REPO_URL
+# is not set; print nothing otherwise. Call it before run_script changes directory.
+local_checkout() {
+    local top origin
+    [[ -z "${CODEO_REPO_URL:-}" ]] || return 0
+    top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+    [[ -n "$top" && -f "$top/.devcontainer/Dockerfile" ]] || return 0
+    origin=$(git remote get-url origin 2>/dev/null) || return 0
+    [[ "$(repo_slug "$origin")" == "$(repo_slug "https://github.com/@REPO_SLUG@.git")" ]] || return 0
+    printf '%s\n' "$top"
+}
+
 # run_script <script> <args...>: run a script from the home directory; its exit status is ours.
 run_script() {
     local script
@@ -887,6 +919,9 @@ cmd_home() {
         [[ "$a" == --rebuild ]] || short_usage
     done
     ensure_home
+    local checkout
+    checkout=$(local_checkout)
+    if [[ -n "$checkout" ]]; then export CODEO_CHECKOUT="$checkout"; else unset CODEO_CHECKOUT; fi
     run_script codeo-container.sh home "$@"
 }
 
@@ -1023,6 +1058,13 @@ cmd_issue() {
         branch=$(find_branch "$n")
         valid_branch "$branch" ||
             die "branch $branch found on origin is not a name codeo accepts; pass a branch: codeo issue $n <branch>"
+    fi
+    if [[ "$kind" == container ]]; then
+        local checkout
+        checkout=$(local_checkout)
+        if [[ -n "$checkout" ]]; then export CODEO_CHECKOUT="$checkout"; else unset CODEO_CHECKOUT; fi
+    else
+        unset CODEO_CHECKOUT
     fi
     run_script "codeo-$kind.sh" issue "$n" "$branch" ${rebuild:+"$rebuild"} ${yes:+"$yes"}
 }
@@ -1939,6 +1981,9 @@ Interrupted by SIGTERM (\fBrm\fR, \fBupdate\fR).
 .PP
 Otherwise, the status of the script that ran.
 .SH ENVIRONMENT
+The dev container image is built from the first of these that applies: \fBCODEO_CONTEXT\fR; then the local checkout, when \fBcodeo\fR runs in a clone of this repository that has \fB.devcontainer/Dockerfile\fR (for \fBcodeo issue\fR, a clone on the issue's branch) and \fBCODEO_REPO_URL\fR is not set; then the remote.
+The build says which source it used.
+.PP
 .TP
 .B CODEO_HOME
 The directory holding the scripts and sandbox clones (default \fB~/@CODENAME@\fR).
@@ -1948,12 +1993,14 @@ The base URL the scripts are downloaded from.
 .TP
 .B CODEO_REPO_URL
 The repository codeo clones and records removals against.
+When set, the image is built from the remote unless \fBCODEO_CONTEXT\fR is set.
 .TP
 .B CODEO_TRACK
 The tracker script \fBcodeo rm\fR marks removals with.
 .TP
 .B CODEO_CONTEXT
 The build context of the dev container image.
+It overrides the local checkout and the remote.
 .TP
 .B CODEO_SBX
 The sbx program to run.
