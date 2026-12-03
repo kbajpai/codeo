@@ -91,16 +91,20 @@ case_bash_behaviour() {
 
 case_every_flag_of_every_command_is_completed() {
     local c out flags f got
+    local zsh_file
     gen zsh
+    zsh_file=$h_scratch/zsh.$$
+    cp "$h_dir/comp.zsh" "$zsh_file"
     gen bash
     for c in $(command_names); do
         h_run "$script" "$c" --help
         out=$h_out
-        flags=$(in_section "$out" OPTIONS | grep -E '^  -' | sed 's/  .*//;s/^ *//' | grep -oE -- '--?[a-zA-Z][a-zA-Z-]*' | sort -u || true)
+        flags=$(in_section "$out" OPTIONS | grep -E '^  -' | sed 's/^ *//;s/  .*//' | grep -oE -- '--?[a-zA-Z][a-zA-Z-]*' | sort -u || true)
+        [[ -n "$flags" ]] || fail "codeo $c: no flags found in OPTIONS"
         got=$(complete_with codeo "$c" -)
         for f in $flags; do
             grep -qxF -- "$f" <<<"$got" || fail "codeo $c -<TAB> lacks $f"
-            grep -qF -- "$f" "$h_dir/comp.zsh" || fail "the zsh script lacks $f"
+            grep -qF -- "$f" "$zsh_file" || fail "codeo $c: the zsh script lacks $f"
         done
     done
 }
