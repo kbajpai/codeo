@@ -35,6 +35,7 @@ Calls I will make unless an answer says otherwise:
 - **(c) in a dev container and in a sandbox, not on a host.** A sandbox then reports every tool Docker's pinned image lacks on every start, with nothing the project can change but the list.
 
 **Answer:**
+Go with the recommended option (engineer, in conversation: "Go with your picks").
 
 ### Q2 — With a list and every tool present, does doctor print an `ok tools` row?
 
@@ -44,6 +45,7 @@ Calls I will make unless an answer says otherwise:
 - **no row unless a tool is missing.**
 
 **Answer:**
+Go with the recommended option (engineer, in conversation: "Go with your picks").
 
 ### Q3 — #271 overlaps on eight paths. Proceed beside it, sequence after it, or re-scope?
 
@@ -54,6 +56,7 @@ Calls I will make unless an answer says otherwise:
 - **re-scope.** Nothing here can be dropped without dropping a criterion.
 
 **Answer:**
+Go with the recommended option (engineer, in conversation: "Go with your picks").
 
 ### Q4 — #201 overlaps on nine paths. Proceed beside it, sequence after it, or re-scope?
 
@@ -64,6 +67,7 @@ Calls I will make unless an answer says otherwise:
 - **re-scope.** As in Q3, nothing can be dropped.
 
 **Answer:**
+Go with the recommended option (engineer, in conversation: "Go with your picks").
 
 ### Q5 — #262 overlaps on three paths. Proceed beside it, sequence after it, or re-scope?
 
@@ -74,6 +78,7 @@ Calls I will make unless an answer says otherwise:
 - **re-scope.**
 
 **Answer:**
+Go with the recommended option (engineer, in conversation: "Go with your picks").
 
 ## Notes
 
