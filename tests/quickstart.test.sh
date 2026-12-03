@@ -93,6 +93,10 @@ case_install_line_matches_the_man_page_path() {
     # chmod follows the codeo download and precedes the page download, so a page that cannot be fetched leaves codeo executable.
     grep -qF -- '/.devcontainer/codeo && chmod +x ~/.local/bin/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 ' <<<"$line" || fail "the install line does not chmod codeo before it fetches the page"
     if [[ $line == *codeo.1*"chmod +x"* ]]; then fail "the install line has chmod after the page download"; fi
+    grep -qF -- 'codeo completion bash > ~/.local/share/bash-completion/completions/codeo' <<<"$line" || fail "the install line does not write the bash completion"
+    grep -qF -- 'codeo completion zsh > ~/.local/share/zsh/site-functions/_codeo' <<<"$line" || fail "the install line does not write the zsh completion"
+    [[ $line == *codeo.1*"codeo completion bash"*"codeo completion zsh"* ]] || fail "the install line writes the completions before the page or out of order"
+    grep -qF -- 'mkdir -p ~/.local/bin ~/.local/share/man/man1 ~/.local/share/bash-completion/completions ~/.local/share/zsh/site-functions && ' <<<"$line" || fail "the install line does not make the completion directories"
 }
 
 case_go_and_done_name_their_home_clone() {

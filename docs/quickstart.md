@@ -72,7 +72,7 @@ It installs the codeo and superpowers plugins for you. Claude Code sessions that
 ## 4. Install the codeo command
 
 ```bash
-mkdir -p ~/.local/bin ~/.local/share/man/man1 && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo && chmod +x ~/.local/bin/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1
+mkdir -p ~/.local/bin ~/.local/share/man/man1 ~/.local/share/bash-completion/completions ~/.local/share/zsh/site-functions && curl -fsSL -o ~/.local/bin/codeo https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo && chmod +x ~/.local/bin/codeo && curl -fsSL -o ~/.local/share/man/man1/codeo.1 https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1 && ~/.local/bin/codeo completion bash > ~/.local/share/bash-completion/completions/codeo && ~/.local/bin/codeo completion zsh > ~/.local/share/zsh/site-functions/_codeo
 ```
 
 Put `~/.local/bin` on `PATH`. In zsh, add this line to `~/.zshrc`; in bash, add it to `~/.bashrc`, or to `~/.bash_profile` on macOS:
@@ -94,7 +94,15 @@ When `man` does not find the page, add its directory. Put this line in the same 
 export MANPATH="$HOME/.local/share/man:$(manpath 2>/dev/null)"
 ```
 
-`codeo help` lists the commands and `codeo help <command>` explains one. `codeo update` brings the command, its scripts and the man page up to date. An installed `codeo` that predates the man page does not fetch it, so run `codeo update` a second time to install the page. See [*Installing the `codeo` command*](../.devcontainer/README.md#installing-the-codeo-command).
+The install line also writes the completions. bash loads `~/.local/share/bash-completion/completions/codeo` by itself when the bash-completion package is installed; without it, add `source ~/.local/share/bash-completion/completions/codeo` to `~/.bashrc`. zsh needs the directory on `fpath`: add this line to `~/.zshrc` before `autoload -U compinit && compinit`:
+
+```bash
+fpath=(~/.local/share/zsh/site-functions $fpath)
+```
+
+Open a new terminal, and `codeo <Tab>` completes the commands. `codeo` never edits a shell profile.
+
+`codeo help` lists the commands and `codeo help <command>` explains one. `codeo update` brings the command, its scripts, the man page and the completions up to date. An installed `codeo` that predates the man page and the completions does not fetch them, so run `codeo update` a second time to install them. See [*Installing the `codeo` command*](../.devcontainer/README.md#installing-the-codeo-command).
 
 ## 5. Start the home container
 
