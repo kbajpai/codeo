@@ -229,7 +229,7 @@ case_every_variable_is_in_some_page() {
             go) want="$all" ;;
             done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_SBX" ;;
             default) want="CODEO_HOME" ;;
-            update) want="CODEO_HOME CODEO_RAW_URL" ;;
+            update) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL" ;;
         esac
         h_run "$script" "$c" --help
         env_section=$(page_section "$h_out" ENVIRONMENT)

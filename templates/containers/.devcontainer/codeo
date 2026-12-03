@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 4
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -529,34 +529,44 @@ NAME
   codeo update - update codeo and its scripts
 
 SYNOPSIS
-  codeo update
+  codeo update [--version <tag>] [-q|--quiet] [--color=auto|always|never] [--dry-run|--check]
 
 DESCRIPTION
-  Download codeo and its four scripts, check each is a non-empty script, and only then move them
+  Find the highest release tag (vX.Y.Z) of the codeo repository, or the one --version names, and
+  download from that tag, never from main. Download codeo and its four scripts, check each is a non-empty script, and only then move them
   into place, codeo last. It also downloads the man page and installs it as
   $HOME/.local/share/man/man1/codeo.1; a problem with the page is one note on stderr and the update
   continues. A failed download or check changes nothing installed; a failed install names which
   files are new and which are still old.
 
 OPTIONS
-  -h, --help  print this help and exit
-  --          end of options; an argument after it that begins with - is a usage error
+  --version <tag>     update to this release (v1.0.13 or 1.0.13) instead of the highest one;
+                      not with CODEO_RAW_URL
+  -q, --quiet         print only errors
+  --color=WHEN        colour the output: auto (a terminal, unless NO_COLOR is set), always or never
+  --dry-run, --check  only look, write nothing (the same option under two names)
+  -h, --help          print this help and exit
+  --                  end of options; an argument after it that begins with - is a usage error
 
 EXIT STATUS
   0    success
-  1    a failed download or check (nothing changed), or a failed install, which names the files
-       that are new and those still old
+  1    a failed download or check (nothing changed), an unknown release or releases that cannot be
+       read, or a failed install, which names the files that are new and those still old
   2    usage error
+  100  --check found an update available
   130  interrupted by SIGINT
   143  interrupted by SIGTERM
 
 ENVIRONMENT
-  CODEO_HOME     the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
-  CODEO_RAW_URL  the base URL the scripts are downloaded from
-  HOME           where the man page is installed ($HOME/.local/share/man/man1)
+  CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_RAW_URL   the whole base URL the scripts are downloaded from; no release is looked up
+  CODEO_REPO_URL  the git repository the release tags are read from
+                  (default https://github.com/@REPO_SLUG@.git)
+  HOME            where the man page is installed ($HOME/.local/share/man/man1)
 
 EXAMPLES
   codeo update
+  codeo update --version v1.0.13
 HELP
             ;;
         *) return 1 ;;
@@ -1249,6 +1259,79 @@ upd_man_note() {
     echo "codeo: note: $1; the man page was not updated" >&2 || true
 }
 
+# upd_version upd_quiet upd_color upd_check: the options of codeo update (set by upd_parse_args).
+upd_version=""
+upd_quiet=""
+upd_color=auto
+upd_check=""
+# upd_tag upd_base: the release being fetched and the URL its files are under (set by upd_resolve).
+upd_tag=""
+upd_base=""
+
+# upd_parse_args <args...>: set upd_version (vX.Y.Z or empty), upd_quiet, upd_color and upd_check from the
+# arguments of codeo update; anything else is a usage error, before anything is fetched. --dry-run and
+# --check are synonyms. CODEO_RAW_URL names the whole source, so --version with it is a usage error.
+upd_parse_args() {
+    upd_version="" upd_quiet="" upd_color=auto upd_check=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --version)
+                [[ $# -ge 2 ]] || short_usage "--version needs a release"
+                [[ "$2" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || short_usage "--version $2 is not a release like v1.0.14"
+                upd_version="v${2#v}"
+                shift
+                ;;
+            -q | --quiet) upd_quiet=1 ;;
+            --color=auto | --color=always | --color=never) upd_color=${1#--color=} ;;
+            --dry-run | --check) upd_check=1 ;;
+            *) short_usage ;;
+        esac
+        shift
+    done
+    [[ -z "$upd_version" || -z "${CODEO_RAW_URL:-}" ]] ||
+        short_usage "--version cannot be used with CODEO_RAW_URL, which already names the source"
+}
+
+# upd_git <args...>: git against the network, never prompting, never reading from stdin, giving up after 20 s.
+upd_git() {
+    if command -v timeout >/dev/null 2>&1; then
+        GIT_TERMINAL_PROMPT=0 timeout 20 git "$@" </dev/null
+    else
+        GIT_TERMINAL_PROMPT=0 git "$@" </dev/null
+    fi
+}
+
+# upd_resolve: set upd_tag and upd_base. With CODEO_RAW_URL the URL (trailing slashes dropped) is the whole
+# base and no tag is looked up. Otherwise the tag is --version, checked on the remote, or the highest tag that
+# is exactly vX.Y.Z (as install.sh does), and the base is the raw URL of that tag. Dies with exit 1 on failure.
+upd_resolve() {
+    local url=${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git} out rc=0
+    upd_tag=""
+    if [[ -n "${CODEO_RAW_URL:-}" ]]; then
+        upd_base=$CODEO_RAW_URL
+        while [[ "$upd_base" == */ ]]; do upd_base=${upd_base%/}; done
+        return 0
+    fi
+    command -v git >/dev/null 2>&1 || die "git is needed to find the release; install git, or set CODEO_RAW_URL"
+    if [[ -n "$upd_version" ]]; then
+        upd_tag=$upd_version
+        upd_git ls-remote --exit-code --tags "$url" "refs/tags/$upd_tag" >/dev/null 2>&1 || rc=$?
+        case $rc in
+            0) ;;
+            2) die "release $upd_tag not found in @REPO_SLUG@" ;;
+            *) die "cannot read the releases: check the network and try again" ;;
+        esac
+    else
+        out=$(upd_git ls-remote --tags --refs "$url" 'v*' 2>/dev/null) ||
+            die "cannot read the releases: check the network and try again"
+        upd_tag=$(printf '%s\n' "$out" |
+            sed -n 's|^[0-9a-f]*[[:space:]]refs/tags/\(v[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$|\1|p' |
+            sort -t. -k1.2,1n -k2,2n -k3,3n | tail -n 1)
+        [[ -n "$upd_tag" ]] || die "cannot read the releases: no release tag found"
+    fi
+    upd_base="https://raw.githubusercontent.com/@REPO_SLUG@/$upd_tag"
+}
+
 # cmd_update: replace codeo and its four scripts, and the man page, with the latest from the raw URL; a
 # failed script download changes nothing. All five scripts are downloaded into a fresh directory in the home
 # directory, each non-empty and starting with "#!", then the man page (non-empty, starting with "."); only
@@ -1257,10 +1340,11 @@ upd_man_note() {
 # never truncated. Any script failure removes what was made and changes nothing installed. A man page
 # problem is only a note on stderr and never fails the update. Needs no script to be present beforehand.
 cmd_update() {
-    [[ $# -eq 0 ]] || short_usage
+    upd_parse_args "$@"
     local dir base self self_dir f name new_ver same man_dir man_ok=""
     dir=$(home_dir)
-    base=$(raw_base)
+    upd_resolve
+    base=$upd_base
     self=$(readlink -f "${BASH_SOURCE[0]}")
     self_dir=${self%/*}
     mkdir -p "$dir" 2>/dev/null || die "could not create $dir"

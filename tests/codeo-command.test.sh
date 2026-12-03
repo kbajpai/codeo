@@ -50,6 +50,7 @@ cm_setup() {
     cm_dir="$scratch/$1"
     cm_home="$cm_dir/home"
     cm_script=""
+    cm_repo=""
     mkdir -p "$cm_dir/bin" "$cm_home" "$cm_dir/h"
     : >"$cm_dir/calls"
     cm_sys
@@ -141,10 +142,11 @@ STUB
 # cm_run <args...>: run codeo with a clean environment; set cm_status, cm_out and cm_err.
 cm_run() {
     cm_status=0
+    local repo_url=${CODEO_REPO_URL:-$cm_repo}
     local -a home_arg=(CODEO_HOME="$cm_home")
     [[ -z "${cm_nohome:-}" ]] || home_arg=()
     env -i HOME="$cm_dir/h" "${home_arg[@]}" PATH="$cm_dir/bin:$cm_dir/sys" \
-        ${CODEO_REPO_URL:+CODEO_REPO_URL="$CODEO_REPO_URL"} ${CODEO_SBX:+CODEO_SBX="$CODEO_SBX"} \
+        ${repo_url:+CODEO_REPO_URL="$repo_url"} ${CODEO_RAW_URL:+CODEO_RAW_URL="$CODEO_RAW_URL"} ${CODEO_SBX:+CODEO_SBX="$CODEO_SBX"} \
         ${CODEO_CONTEXT:+CODEO_CONTEXT="$CODEO_CONTEXT"} ${CODEO_SBX_IMAGE:+CODEO_SBX_IMAGE="$CODEO_SBX_IMAGE"} \
         ${CODEO_HOME_CLONE:+CODEO_HOME_CLONE="$CODEO_HOME_CLONE"} \
         ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} \
@@ -1453,6 +1455,19 @@ t_rm_container_detected() {
     expect_no_script
 }
 
+# update_repo: print a bare repository (built once) with the tags v1.0.12, v1.0.13, v1.0.14, v1.0.14-rc1 and
+# v2, the releases codeo update chooses from.
+update_repo() {
+    local r="$scratch/releases.git" w="$scratch/releases.work" t
+    if [[ ! -d "$r" ]]; then
+        git init -q "$w" && git init -q --bare "$r"
+        git -C "$w" -c user.name=t -c user.email=t@example.test commit -q --allow-empty -m release
+        for t in v1.0.12 v1.0.13 v1.0.14 v1.0.14-rc1 v2; do git -C "$w" tag "$t"; done
+        git -C "$w" push -q "$r" --tags
+    fi
+    printf '%s\n' "$r"
+}
+
 # update_setup <name>: cm_setup plus an installed copy of codeo in $cm_dir/inst (cm_script), installed
 # scripts with known "old" bodies, a curl stub that serves $cm_dir/body_<file> (a #! script by
 # default) and fails for a file named in $cm_dir/fail, and an mv stub that logs to calls.
@@ -1461,6 +1476,9 @@ update_setup() {
     mkdir -p "$cm_dir/inst"
     cp "$script" "$cm_dir/inst/codeo"
     cm_script="$cm_dir/inst/codeo"
+    cm_repo=$(update_repo)
+    printf '#!/bin/bash\necho "git $*" >>"%s/calls"\nexec %s "$@"\n' "$cm_dir" "$(command -v git)" >"$cm_dir/bin/git"
+    chmod +x "$cm_dir/bin/git"
     printf '#!/bin/bash\n# old container\n' >"$cm_home/codeo-container.sh"
     printf '#!/bin/bash\n# old sandbox\n' >"$cm_home/codeo-sandbox.sh"
     cat >"$cm_dir/bin/curl" <<'STUB'
@@ -1733,7 +1751,7 @@ t_update_man_page_download_failure_is_a_note() {
     update_setup "$current"
     echo codeo.1 >"$cm_dir/fail"
     cm_run update
-    expect_man_note "could not download https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1"
+    expect_man_note "could not download https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/.devcontainer/codeo.1"
     ! grep -q 'codeo\.1' <<<"$cm_out" || fail "stdout names codeo.1: $cm_out"
 }
 
@@ -1741,12 +1759,12 @@ t_update_man_page_not_roff_is_a_note() {
     update_setup "$current"
     printf '#!/bin/bash\n' >"$cm_dir/body_codeo.1"
     cm_run update
-    expect_man_note "https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1 is not a man page"
+    expect_man_note "https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/.devcontainer/codeo.1 is not a man page"
     ! grep -q 'codeo\.1' <<<"$cm_out" || fail "stdout names codeo.1: $cm_out"
     update_setup "$current-2"
     : >"$cm_dir/body_codeo.1"
     cm_run update
-    expect_man_note "https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo.1 is not a man page"
+    expect_man_note "https://raw.githubusercontent.com/kbajpai/codeo/v1.0.14/.devcontainer/codeo.1 is not a man page"
 }
 
 t_update_man_dir_unwritable_is_a_note() {
@@ -1831,6 +1849,90 @@ t_first_use_downloads_codeo_host() {
 }
 
 t_update_usage_extra_args() { expect_usage update now; }
+
+# expect_curl_urls <fragment>: every curl call names a URL holding <fragment> and none names /main/.
+expect_curl_urls() {
+    local calls
+    calls=$(grep '^curl ' "$cm_dir/calls" || true)
+    [[ -n "$calls" ]] || fail "no curl call"
+    [[ "$(grep -vc "$1" <<<"$calls")" -eq 0 ]] || fail "a curl URL lacks $1: $calls"
+    ! grep -q '/main/' <<<"$calls" || fail "a curl URL names main: $calls"
+}
+
+t_update_downloads_the_highest_release_tag() {
+    update_setup "$current"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    expect_curl_urls "/v1.0.14/"
+}
+
+t_update_version_flag_picks_a_release() {
+    local v
+    for v in v1.0.13 1.0.13; do
+        update_setup "$current-$v"
+        cm_run update --version "$v"
+        [[ "$cm_status" -eq 0 ]] || fail "$v: exit $cm_status: $cm_err"
+        expect_curl_urls "/v1.0.13/"
+    done
+}
+
+t_update_unknown_release_refused() {
+    update_setup "$current"
+    local before
+    before=$(update_snapshot)
+    cm_run update --version v9.9.9
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$(wc -l <"$cm_dir/err")" -eq 1 && "$cm_err" == codeo:*v9.9.9* ]] || fail "stderr: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "installed files changed"
+    ! grep -q '^curl ' "$cm_dir/calls" || fail "something was fetched"
+}
+
+t_update_unreadable_releases_refused() {
+    update_setup "$current"
+    local before
+    before=$(update_snapshot)
+    CODEO_REPO_URL="$cm_dir/missing.git" cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == codeo:*"cannot read the releases"* ]] || fail "stderr: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "installed files changed"
+    update_setup "$current-nogit"
+    rm -f "$cm_dir/bin/git"
+    before=$(update_snapshot)
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "no git: exit $cm_status, want 1"
+    [[ "$cm_err" == codeo:*git*needed* ]] || fail "no git: stderr: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "no git: installed files changed"
+}
+
+t_update_raw_url_is_the_whole_base() {
+    update_setup "$current"
+    CODEO_RAW_URL=https://example.test/x/ cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q ' https://example.test/x/.devcontainer/codeo$' "$cm_dir/calls" || fail "calls: $(cat "$cm_dir/calls")"
+    ! grep -q '^curl .*example.test/x//' "$cm_dir/calls" || fail "double slash in a URL"
+    ! grep -q '^git ' "$cm_dir/calls" || fail "git was run"
+    update_setup "$current-version"
+    CODEO_RAW_URL=https://example.test/x/ cm_run update --version v1.0.13
+    [[ "$cm_status" -eq 2 ]] || fail "--version with CODEO_RAW_URL: exit $cm_status, want 2"
+    [[ ! -s "$cm_dir/calls" ]] || fail "calls: $(cat "$cm_dir/calls")"
+}
+
+t_update_usage_errors() {
+    local a before
+    for a in "now" "--color=pink" "--version" "--version vx" "--version 1.0" "-x"; do
+        update_setup "$current"
+        before=$(update_snapshot)
+        # shellcheck disable=SC2086
+        cm_run update $a
+        [[ "$cm_status" -eq 2 ]] || fail "'$a': exit $cm_status, want 2"
+        grep -q '^usage: codeo update ' "$cm_dir/err" || fail "'$a': no usage line: $cm_err"
+        [[ ! -s "$cm_dir/calls" ]] || fail "'$a': made calls: $(cat "$cm_dir/calls")"
+        [[ "$(update_snapshot)" == "$before" ]] || fail "'$a': installed files changed"
+    done
+    update_setup "$current-ok"
+    cm_run update --dry-run --check -q --color=never
+    [[ "$cm_status" -eq 0 ]] || fail "accepted options: exit $cm_status: $cm_err"
+}
 
 t_relative_overrides_made_absolute() {
     cm_setup "$current"
@@ -3350,6 +3452,12 @@ cases=(
     t_go_board_stderr_is_not_the_status
     t_go_names_a_sandbox_by_kind
     t_update_finishes_with_stdout_closed
+    t_update_downloads_the_highest_release_tag
+    t_update_version_flag_picks_a_release
+    t_update_unknown_release_refused
+    t_update_unreadable_releases_refused
+    t_update_raw_url_is_the_whole_base
+    t_update_usage_errors
     t_keychain_missing_file_goes_on
     t_init_check_finds_codeo_init_past_noise
     t_init_check_names_slash_commands_seen
