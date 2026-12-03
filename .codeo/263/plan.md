@@ -113,7 +113,15 @@ A. Proceed and coordinate. You said: "Proceed & Coordinate".
 
 - 2026-12-03 — `init.md` asked how #260 relates: it is the rewrite of `cmd_update` this change adds a step to, and it lists shell completions as out of its scope. Q4 asks how to order the two.
 - 2026-12-03 — no `engineering:*` skill is installed here; their structure is applied directly where the plan needs it.
+## Outcome
 
+Plan: `docs/plans/2026-12-03-shell-completions-263.md` (an executable plan under `docs/plans/`; no reference doc, as no standing decision is made beyond the command itself). Four tasks: `codeo completion bash|zsh`; `codeo update` writes the completions; install lines and docs; changelog and the whole suite.
+
+**Decisions (Q1-Q7).** Completions are printed by `codeo completion bash|zsh`, generated from `help_text` (rejected: two downloaded static files; both). Installed at `~/.local/share/bash-completion/completions/codeo` and `~/.local/share/zsh/site-functions/_codeo`; no profile is ever edited, the zsh `fpath` line is documented (rejected: appending it to `~/.zshrc`). Static words only, no issue numbers (rejected: `codeo list` at Tab time). `cmd_update` gains one function called from one line; the update never fails on the completions. A `codeo` older than this change needs a second `codeo update` and the docs say so. Proceed and coordinate with #257 (docs), #262 and #264 (`cmd_update`, templates, man page).
+
+**Documentation the plan changes:** `docs/quickstart.md`, `.devcontainer/README.md`, `docs/setting-up.md`, `docs/updating.md`, `docs/container-templates.md`, and `.devcontainer/codeo.1` through its template.
+
+**Intake questions resolved here:** the Reference to #260 (open at intake) is the rewrite of `cmd_update` this change adds one call to; it names shell completions out of its scope.
 
 ### Footprint
 
@@ -124,9 +132,6 @@ exclusive:  none
 sequenced:  beside #257 — .devcontainer/README.md and docs/container-templates.md, different lines (Q5); beside #262 — cmd_update, templates, manifest, tests and docs (Q6); beside #264 — cmd_update, codeo.1 and its template, tests and docs (Q7)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
@@ -134,3 +139,4 @@ _Pending — written at the hand-off._
 - 2026-12-03 — Q1-Q4 answered ("Go with your recommendations"); draft written, awaiting approval · cost: codeo 1.0.14 · 8m · fable-5-2 99k in + 1.1M cached / 11k out · sonnet-5-5 141k in + 978k cached / 21k out
 - 2026-12-03 — plan approved and written; Q5 raised (overlap with #257) · cost: codeo 1.0.14 · 11m · fable-5-2 99k in + 1.1M cached / 11k out · sonnet-5-5 145k in + 1.6M cached / 24k out
 - 2026-12-03 — Q5 answered; Q6-Q7 raised (overlap with #262, #264) · cost: codeo 1.0.14 · 13m · fable-5-2 99k in + 1.1M cached / 11k out · sonnet-5-5 149k in + 2.3M cached / 28k out
+- 2026-12-03 — planned: docs/plans/2026-12-03-shell-completions-263.md · cost: codeo 1.0.14 · 14m · fable-5-2 99k in + 1.1M cached / 11k out · sonnet-5-5 152k in + 2.7M cached / 29k out
