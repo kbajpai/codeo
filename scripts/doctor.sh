@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags, suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -79,11 +79,50 @@ else
         report ok plugin-pin "this plugin is $running, as plugin.ref pins"
     else
         if [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 1 ]]; then
-            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running and commit (see docs/updating.md, Moving a project's pin)"
+            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref, and plugin.sha when it is set, in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running and commit (see docs/updating.md, Moving a project's pin)"
         else
             pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
             report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/${pin_repo:-kbajpai/codeo}/main/install.sh | bash -s -- --version $pin_ref (see docs/updating.md, Moving a project's pin)"
         fi
+    fi
+fi
+
+# plugin-allow: the pin must be one the project's default branch allows, the rule .devcontainer/scripts/plugins.sh
+# applies before it installs codeo (written twice because plugins.sh runs before any plugin is installed, so it
+# cannot source this one; tests/plugin-allow.tsv holds the rows both must agree on). The base copy of
+# .codeo/config.json is origin's default branch (from origin/HEAD, never this checkout's baseBranch): plugin.repo
+# must be owner/name (no . or .. part) and exactly in that copy's plugin.allow (default: its own plugin.repo),
+# plugin.ref a vN.N.N tag, plugin.sha (when set) 40 lower-case hex and the commit the tag resolves to (not
+# checked when the tag cannot be looked up). An unreadable base fails.
+if [[ $config_ok -eq 0 ]]; then
+    report fail plugin-allow "skipped: config is unusable"
+else
+    allow_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
+    allow_ref=$(cfg '.plugin.ref // empty | select(type == "string")')
+    allow_sha=$(cfg '.plugin.sha // empty')
+    allow_has_sha=$(cfg '.plugin | objects | has("sha")')
+    allow_base=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
+    allow_base=${allow_base#refs/remotes/origin/}
+    if [[ -z $allow_repo || -z $allow_ref ]]; then
+        report ok plugin-allow "not pinned"
+    elif [[ ! $allow_repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ || $allow_repo == ./* || $allow_repo == ../* || $allow_repo == */. || $allow_repo == */.. ]]; then
+        report fail plugin-allow "plugin.repo $allow_repo is not owner/name"
+    elif ! allow_cfg=$(git show "origin/${allow_base:-HEAD}:.codeo/config.json" 2>/dev/null) || ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$allow_cfg"; then
+        report fail plugin-allow "cannot read origin/${allow_base:-HEAD}:.codeo/config.json"
+    elif ! jq -e --arg r "$allow_repo" '(.plugin.allow // [.plugin.repo]) | arrays | index($r)' >/dev/null 2>&1 <<<"$allow_cfg"; then
+        report fail plugin-allow "plugin.repo $allow_repo is not in the allow-list on origin/$allow_base"
+    elif [[ ! $allow_ref =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        report fail plugin-allow "plugin.ref $allow_ref is not a vN.N.N tag"
+    elif [[ $allow_has_sha == true && ! $allow_sha =~ ^[0-9a-f]{40}$ ]]; then
+        report fail plugin-allow "plugin.sha is not 40 hex characters"
+    elif [[ $allow_has_sha == true ]] && ! tag_sha=$(codeo_pin_sha "$allow_repo" "$allow_ref"); then
+        report ok plugin-allow "$allow_repo@$allow_ref, cannot verify plugin.sha (the tag could not be looked up)"
+    elif [[ $allow_has_sha == true && $allow_sha != "$tag_sha" ]]; then
+        report fail plugin-allow "plugin.sha does not match the tag $allow_ref (it resolves to $tag_sha); set plugin.sha to it or remove plugin.sha"
+    elif [[ $allow_has_sha == true ]]; then
+        report ok plugin-allow "$allow_repo@$allow_ref, plugin.sha set"
+    else
+        report ok plugin-allow "$allow_repo@$allow_ref"
     fi
 fi
 
@@ -248,12 +287,24 @@ if [[ $config_ok -eq 1 && $(cfg '.issue.priority == true') == true ]]; then
     fi
 fi
 
+# The ruleset rows share one read of the effective rules (and, for bypass and branches, one read of each
+# ruleset). A row that cannot read what it needs fails; nothing here passes on an unreadable answer.
+actions_app_id=15368
+ruleset_rows=(ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags)
+ruleset_skip() { # reason: every ruleset row fails with it, keeping one line per check
+    local r
+    for r in "${ruleset_rows[@]}"; do report fail "$r" "$1"; done
+}
+
 if [[ $config_ok -eq 0 && "$(cfg .baseBranch)" == TODO-set-me ]]; then
     report fail ruleset "skipped: baseBranch is not set"
+    ruleset_skip "skipped: baseBranch is not set"
 elif [[ $config_ok -eq 0 ]]; then
     report fail ruleset "skipped: config is unusable"
+    ruleset_skip "skipped: config is unusable"
 elif ! command -v gh >/dev/null 2>&1; then
     report fail ruleset "gh is not installed"
+    ruleset_skip "gh is not installed"
 else
     repo="$(cfg .repo.owner)/$(cfg .repo.name)"
     base=$(cfg .baseBranch)
@@ -261,19 +312,144 @@ else
     [[ -n "$required" ]] || required=$'tests\nqc-verdict'
     # A base branch such as release/1.x holds a "/" that would split the URL path.
     base_enc=$(jq -rn --arg b "$base" '$b | @uri')
-    if rules=$(gh api "repos/$repo/rules/branches/$base_enc" 2>&1); then
-        have=$(printf '%s' "$rules" | jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' 2>/dev/null || true)
-        missing=()
+    if rules=$(gh api "repos/$repo/rules/branches/$base_enc" 2>&1) && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$rules"; then
+        have=$(jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' <<<"$rules")
+        missing=() wrongid=()
         while IFS= read -r c; do
             grep -Fxq -- "$c" <<<"$have" || missing+=("$c")
         done <<<"$required"
-        if [[ ${#missing[@]} -eq 0 ]]; then
-            report ok ruleset "$base requires: $(tr '\n' ' ' <<<"$required" | sed 's/ $//')"
+        # A check pinned to another integration id can be satisfied by anyone's status; an absent id counts.
+        while IFS= read -r c; do
+            [[ -n "$c" ]] || continue
+            wrongid+=("${c%%$'\t'*} has integration id ${c#*$'\t'}, not $actions_app_id (GitHub Actions)")
+        done < <(jq -r --argjson want "$actions_app_id" --arg req "$required" '
+            [.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]]
+            | map(select(.context as $c | ($req | split("\n") | index($c)) != null and (.integration_id // null) != $want))
+            | .[] | [.context, (.integration_id // "none" | tostring)] | join("\t")' <<<"$rules")
+        detail=""
+        [[ ${#missing[@]} -eq 0 ]] || detail="$base does not require: ${missing[*]}"
+        if [[ ${#wrongid[@]} -gt 0 ]]; then
+            detail+="${detail:+; }$(printf '%s; ' "${wrongid[@]}" | sed 's/; $//')"
+        fi
+        if [[ -z "$detail" ]]; then
+            report ok ruleset "$base requires: $(tr '\n' ' ' <<<"$required" | sed 's/ $//') from GitHub Actions"
         else
-            report fail ruleset "$base does not require: ${missing[*]}"
+            report fail ruleset "$detail"
+        fi
+
+        lacks=()
+        for t in pull_request non_fast_forward deletion; do
+            [[ $(jq --arg t "$t" '[.[] | select(.type == $t)] | length' <<<"$rules") -gt 0 ]] || lacks+=("$t")
+        done
+        if [[ ${#lacks[@]} -eq 0 ]]; then
+            report ok ruleset-base "$base has pull_request, non_fast_forward and deletion"
+        else
+            report fail ruleset-base "$base lacks: $(printf '%s, ' "${lacks[@]}" | sed 's/, $//')"
+        fi
+
+        approvals=$(jq '[.[] | select(.type == "pull_request") | .parameters.required_approving_review_count // 0] | max // 0' <<<"$rules")
+        if [[ $(jq '[.[] | select(.type == "pull_request" and .parameters.require_code_owner_review == true)] | length' <<<"$rules") -gt 0 ]]; then
+            owner=on
+        else
+            owner=off
+        fi
+        if [[ $approvals -ge 1 && $owner == on ]]; then
+            # Code-owner review needs a CODEOWNERS file on the base branch; GitHub reads the first of these.
+            codeowners=none cerr=""
+            for cpath in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
+                if cout=$(gh api "repos/$repo/contents/$cpath?ref=$base_enc" 2>&1); then
+                    codeowners=$cpath; break
+                elif ! grep -Eqi '404|not found' <<<"$cout"; then
+                    cerr="could not read $cpath of $repo@$base: $(printf '%s' "$cout" | head -n 1)"; break
+                fi
+            done
+            if [[ -n $cerr ]]; then
+                report fail ruleset-review "$cerr"
+            elif [[ $codeowners == none ]]; then
+                report fail ruleset-review "$base requires code-owner review but has no CODEOWNERS file"
+            else
+                report ok ruleset-review "$base requires $approvals approving review(s), code-owner review on"
+            fi
+        else
+            report fail ruleset-review "$base requires $approvals approving review(s), code-owner review $owner"
         fi
     else
-        report fail ruleset "could not read rules for $repo@$base: $(printf '%s' "$rules" | head -n 1)"
+        msg="could not read rules for $repo@$base: $(printf '%s' "$rules" | head -n 1)"
+        report fail ruleset "$msg"
+        report fail ruleset-base "$msg"
+        report fail ruleset-review "$msg"
+    fi
+
+    # The rulesets themselves: the list carries no conditions or bypass actors, so each one is read by id.
+    # Bypass actors are visible to repository admins only; a ruleset without the key was read by a non-admin.
+    rs_err=""
+    rs_all='[]'
+    if rs_list=$(gh api "repos/$repo/rulesets" 2>&1) && ids=$(jq -r '.[].id' <<<"$rs_list" 2>/dev/null); then
+        while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            if one=$(gh api "repos/$repo/rulesets/$id" 2>&1) && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$one"; then
+                rs_all=$(jq --argjson o "$one" '. + [$o]' <<<"$rs_all")
+            else
+                rs_err="could not read ruleset $id of $repo: $(printf '%s' "$one" | head -n 1)"
+                break
+            fi
+        done <<<"$ids"
+    else
+        rs_err="could not read rulesets of $repo: $(printf '%s' "$rs_list" | head -n 1)"
+    fi
+    if [[ -n "$rs_err" ]]; then
+        report fail ruleset-bypass "$rs_err"
+        report fail ruleset-branches "$rs_err"
+        report fail ruleset-tags "$rs_err"
+    else
+        # Rulesets that are active branch rulesets aimed at the base branch.
+        on_base=$(jq -c --arg b "refs/heads/$base" '[.[] | select(.target == "branch" and .enforcement == "active"
+            and ((.conditions.ref_name.include // []) | any(. == "~DEFAULT_BRANCH" or . == "~ALL" or . == $b)))]' <<<"$rs_all")
+        bad=$(jq -r '.[] | .name as $n | (.bypass_actors // [])[] | select(.bypass_mode == "always")
+            | "\($n) lets \(.actor_type) \(.actor_id) bypass always: set bypass_mode to pull_request"' <<<"$on_base")
+        if [[ -n "$bad" ]]; then
+            report fail ruleset-bypass "$(tr '\n' ';' <<<"$bad" | sed 's/;$//; s/;/; /g')"
+        elif [[ $(jq length <<<"$on_base") -eq 0 ]]; then
+            report fail ruleset-bypass "no active ruleset targets $base"
+        elif [[ $(jq '[.[] | select(has("bypass_actors") | not)] | length' <<<"$on_base") -gt 0 ]]; then
+            report ok ruleset-bypass "cannot verify, bypass actors are visible to repository admins only"
+        else
+            report ok ruleset-bypass "no actor bypasses $base always"
+        fi
+
+        # Each prefix codeo cuts must be covered by an active ruleset that blocks both deletion and
+        # force-push: chore (an issue with no mapped label) plus each distinct labelTypes value (feat, fix
+        # and docs when the key is absent). A type is matched by exact string, never as a glob or regex.
+        mapfile -t want_types < <(cfg '((if (.labelTypes | type) == "object" then [.labelTypes[] | select(type == "string")] else [] end
+            | if length > 0 then . else ["feat","fix","docs"] end) + ["chore"]) | unique | .[]' | LC_ALL=C sort -u)
+        want=()
+        uncovered=()
+        for t in "${want_types[@]}"; do
+            [[ -n $t ]] || continue
+            p="$t/**"
+            want+=("$p")
+            if [[ $(jq --arg p "refs/heads/$p" '[.[] | select(.target == "branch" and .enforcement == "active"
+                and ((.conditions.ref_name.include // []) | any(. == $p or . == "refs/heads/**" or . == "~ALL"))
+                and ([.rules[]?.type] | (index("deletion") != null and index("non_fast_forward") != null)))] | length' <<<"$rs_all") -eq 0 ]]; then
+                uncovered+=("$p")
+            fi
+        done
+        if [[ ${#uncovered[@]} -eq 0 ]]; then
+            if [[ ${#want[@]} -eq 1 ]]; then list="${want[0]} blocks"
+            else list=$(printf '%s, ' "${want[@]:0:${#want[@]}-1}"); list="${list%, } and ${want[-1]} block"; fi
+            report ok ruleset-branches "$list deletion and force-push"
+        else
+            report fail ruleset-branches "no active ruleset blocks deletion and force-push on: ${uncovered[*]}"
+        fi
+
+        # Release tags: an active tag ruleset on v* (or every tag) that restricts creation, update and deletion.
+        if [[ $(jq '[.[] | select(.target == "tag" and .enforcement == "active"
+            and ((.conditions.ref_name.include // []) | any(. == "refs/tags/v*" or . == "~ALL"))
+            and ([.rules[]?.type] | (index("creation") != null and index("update") != null and index("deletion") != null)))] | length' <<<"$rs_all") -gt 0 ]]; then
+            report ok ruleset-tags "v* tags restrict creation, update and deletion"
+        else
+            report fail ruleset-tags "no active tag ruleset restricts creation, update and deletion of v* tags"
+        fi
     fi
 fi
 

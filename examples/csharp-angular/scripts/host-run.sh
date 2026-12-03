@@ -17,9 +17,10 @@
 #   - This script itself runs under bash 3.2, but doctor (which the wizard runs here) needs bash 4.3 for its deps check,
 #     so a bash 3.2 host sees "fail deps", which this script accepts and prints. For a clean doctor run it with a newer
 #     bash, e.g. Homebrew's: /opt/homebrew/bin/bash examples/...
-#   - Doctor runs on THIS host, and these of its failures are accepted as expected: ruleset (a fresh repository has
-#     no branch ruleset), suites "not installed or unset" (dotnet, npm or kubectl not on this host; the container
-#     run proves them), deps and superpowers (not installed on this host). Any other fail stops the run; the ones
+#   - Doctor runs on THIS host, and these of its failures are accepted as expected: the ruleset rows (ruleset, ruleset-base, ruleset-review,
+#     ruleset-bypass, ruleset-branches, ruleset-tags: a fresh repository has no branch ruleset), suites "not installed or unset" (dotnet, npm or kubectl not on this host; the container
+#     run proves them), deps and superpowers (not installed on this host), and plugin-allow "cannot read origin/<base>:.codeo/config.json"
+#     (a fresh repository's base has no config until the first push; the final doctor shows the real result). Any other fail stops the run; the ones
 #     that occurred are printed as "host-run: note: expected doctor failures: ...".
 #   - A re-run needs a fresh empty repository, and the container shopdemo-1 removed first (the removal commands this
 #     script prints at the end), because codeo-container.sh refuses an existing container.
@@ -149,14 +150,16 @@ log=$work/wizard.log
 rc=0
 bash "$root/scripts/codeo-init.sh" "$@" >"$log" 2>&1 || rc=$?
 cat "$log"
-# Doctor runs on THIS host, so these doctor fails are host-dependent and expected on a fresh adoption: ruleset (a
+# Doctor runs on THIS host, so these doctor fails are host-dependent and expected on a fresh adoption: the ruleset rows (a
 # new repository has none), suites "not installed or unset" naming commands (no dotnet, npm or kubectl here; an
 # entry ending ":(no command)" is a real fault and is not accepted), deps (bash older than 4.3) and superpowers
-# (not installed on this host). Every other fail, and any "init: fail", stops the run.
+# (not installed on this host). Also plugin-allow when it says only that origin/<base>:.codeo/config.json cannot be read: a
+# fresh repository's base has no config until step 5 pushes it, and the final doctor of step 7 runs after that push and
+# shows the real result; any other plugin-allow fail stops the run. Every other fail, and any "init: fail", stops the run.
 fails=$(grep -E '^(init: )?fail' "$log" || true)
-others=$(printf '%s\n' "$fails" | grep -Ev '^$|^fail (ruleset|deps|superpowers)(:|$)|^fail suites: not installed or unset: ([^ ():]+:[^ ():]+ ?)+$' || true)
+others=$(printf '%s\n' "$fails" | grep -Ev '^$|^fail (ruleset(-[a-z]+)?|deps|superpowers)(:|$)|^fail plugin-allow: cannot read origin/[^ ]+:\.codeo/config\.json$|^fail suites: not installed or unset: ([^ ():]+:[^ ():]+ ?)+$' || true)
 if [[ -n $others ]]; then
-    echo 'host-run: note: only these doctor failures are accepted here: ruleset, suites (not installed or unset), deps, superpowers'
+    echo 'host-run: note: only these doctor failures are accepted here: ruleset and ruleset-* rows (ruleset-tags included), plugin-allow (only an unreadable base config), suites (not installed or unset), deps, superpowers'
     fail 'wizard'
 fi
 case $rc in

@@ -1,0 +1,17 @@
+# Paths that decide what ships or what is trusted need the owner's review (default-branch ruleset).
+/.codeo/config.json @kbajpai
+/.codeo/overlays/ @kbajpai
+/.github/ @kbajpai
+/scripts/qc-verdict.sh @kbajpai
+/scripts/overlap.sh @kbajpai
+/lib/env.sh @kbajpai
+/tests/ @kbajpai
+/.devcontainer/ @kbajpai
+/templates/containers/ @kbajpai
+/tools/ @kbajpai
+/lib/version.sh @kbajpai
+/scripts/inflight.sh @kbajpai
+/hooks/ @kbajpai
+/.claude/settings.json @kbajpai
+/.claude-plugin/ @kbajpai
+/install.sh @kbajpai

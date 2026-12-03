@@ -4,8 +4,11 @@ The engineer's own actions, in order. Nothing here is done by an agent. The firs
 exactly these steps.
 
 Rulesets come after the first push: a pull-request rule on the default branch would otherwise block
-the very push that creates it. Both rulesets let a repository admin (role id 5) bypass them, so they
-constrain other people and accidents, not the owner.
+the very push that creates it. The default-branch ruleset lets a repository admin (role id 5) bypass
+it in `pull_request` mode only, so the owner's own change still goes through a pull request. With one collaborator the owner cannot
+approve their own pull request, so every merge by the owner is a recorded bypass of the review rule. `main-checks` has no bypass actor. The
+issue-branch and tag rulesets let the admin bypass them always, so they constrain other people and
+accidents, not the owner.
 
 1. Create the public repository, empty:
 
@@ -29,47 +32,37 @@ constrain other people and accidents, not the owner.
    git push -u origin main
    ```
 
-4. Add the default-branch ruleset: pull request required, no force-push, no deletion.
+4. Apply the rulesets. `.github/CODEOWNERS` must be on `main` first, because the default-branch
+   ruleset requires code-owner review and a path no file owns is not reviewed. The four rulesets are
+   the JSON files under `.github/rulesets/`; the script creates each one that is missing and updates
+   each one that exists:
 
    ```bash
-   gh api -X POST repos/kbajpai/codeo/rulesets --input - <<'JSON'
-   {
-     "name": "default branch: PR only, no force-push, no delete",
-     "target": "branch",
-     "enforcement": "active",
-     "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
-     "rules": [
-       {"type": "pull_request", "parameters": {
-         "required_approving_review_count": 0,
-         "dismiss_stale_reviews_on_push": false,
-         "require_code_owner_review": false,
-         "require_last_push_approval": false,
-         "required_review_thread_resolution": false}},
-       {"type": "non_fast_forward"},
-       {"type": "deletion"}
-     ],
-     "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
-   }
-   JSON
+   bash tools/rulesets.sh apply
    ```
 
-5. Add the tag ruleset, so only an admin can create, move or delete `v*` tags:
+   - `default branch: PR only, no force-push, no delete` (`default-branch.json`): a pull request with
+     an approving review and code-owner review, no force-push, no deletion; the admin role bypasses it
+     in `pull_request` mode only.
+   - `main-checks` (`main-checks.json`): the default branch requires `tests` and `qc-verdict` from
+     GitHub Actions, no force-push, no deletion; nobody bypasses it.
+   - `issue branches: no force-push, no delete` (`issue-branches.json`): `feat/**`, `fix/**`,
+     `docs/**`, `chore/**` and `issue/**`; the admin role bypasses it always.
+   - `release tags: owner only` (`release-tags.json`): step 5.
+
+5. The tag ruleset, so only an admin can create, move or delete `v*` tags, is applied by step 4
+   from `.github/rulesets/release-tags.json`. Check the result:
 
    ```bash
-   gh api -X POST repos/kbajpai/codeo/rulesets --input - <<'JSON'
-   {
-     "name": "release tags: owner only",
-     "target": "tag",
-     "enforcement": "active",
-     "conditions": {"ref_name": {"include": ["refs/tags/v*"], "exclude": []}},
-     "rules": [{"type": "creation"}, {"type": "update"}, {"type": "deletion"}],
-     "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
-   }
-   JSON
    gh ruleset list -R kbajpai/codeo
+   bash tools/rulesets.sh check
+   bash scripts/doctor.sh
    ```
 
-   The list must show both rulesets as `active` before the next step.
+   The list must show all four rulesets as `active`, and `bash tools/rulesets.sh check` and
+   `bash scripts/doctor.sh` must both exit 0 before the next step. Once a second collaborator
+   exists, that account force-pushes to and deletes a throwaway `feat/` branch; both must be
+   refused.
 
 6. Prepare the release in a pull request. From a worktree cut off `origin/main` on the branch
    `release/vX.Y.Z`, run the script, read what it changed, commit, push and open the pull request:
@@ -99,7 +92,7 @@ constrain other people and accidents, not the owner.
    local date. The branch carries no dossier.
 
    `prepare` changes only these, and restores the tree to its starting commit when any step fails:
-   - `.claude-plugin/plugin.json`'s `version` and `plugin.ref` in `.codeo/config.json`;
+   - `.claude-plugin/plugin.json`'s `version` and `plugin.ref` in `.codeo/config.json`, and removes `plugin.sha` from it when set, because it names the commit of the previous tag;
    - `CODEO_VERSION` in `templates/containers/.devcontainer/codeo` and the `.TH` line (version and date)
      of `templates/containers/.devcontainer/codeo.1`;
    - `CHANGELOG.md` and the deleted `changelog.d/*.md`, through `bash tools/changelog.sh assemble`;
@@ -181,6 +174,7 @@ constrain other people and accidents, not the owner.
    out that commit and tags it).
 
    Then it tags the commit (a lightweight tag), pushes the tag and checks that `origin` lists it.
+   `plugin.sha` is optional: to pin the commit as well, add it in a later pull request, set to the commit `publish` tagged.
 
 8. The same run creates the GitHub Release from the changelog section only (the lines between the
    `## vX.Y.Z` heading and the next version's heading, without the heading), with `SHA256SUMS`

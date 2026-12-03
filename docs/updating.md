@@ -211,4 +211,4 @@ Move the plugin and the pin with the install command and [Moving a project's pin
 
 ## Moving a project's pin
 
-A project's pin lives in its `.claude/settings.json`: edit `ref` under `extraKnownMarketplaces.codeo.source` to the new tag, commit it, and a teammate who trusts the folder gets the new release. To move your own copy to the same release, run the install command with `--version` and that tag, then restart every open Claude Code session.
+A project's pin is `plugin.ref` in `.codeo/config.json` and `ref` under `extraKnownMarketplaces.codeo.source` in `.claude/settings.json`: edit both to the new tag, commit them, and a teammate who trusts the folder gets the new release. `plugin.sha`, when set, moves with `plugin.ref`: change it to the commit the new tag resolves to (`git ls-remote https://github.com/<repo> refs/tags/<tag>`, and the peeled `<tag>^{}` line when the tag is annotated), or remove it. To move your own copy to the same release, run the install command with `--version` and that tag, then restart every open Claude Code session.
