@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 stopped at step 2 (scope). The branch already contains `origin/main`. `overlap.sh 271` printed two overlaps with #201 that no dossier has raised yet: `tests/containers.test.sh` and `tests/readme.test.sh`. Implement edited both test files, which are outside the plan's footprint. Q1 and Q2 are open; no build, suite, criteria or review has run yet, and no verdict is written.
+Round 1 is written and goes back to `/codeo:plan`. The build and the whole suite pass and all seven acceptance criteria are met by the code. Two pages the change makes untrue are blocking: one is the plan's (`docs/skills.md` describes doctor's checks and is in neither the plan's tasks nor its footprint), one is implement's (the README and troubleshooting pages say a rebuild builds from the container clone's Dockerfile). Q1 and Q2 are answered.
 
 ## Questions
 
@@ -32,19 +32,59 @@ Proceed and coordinate (engineer, in conversation: "Proceed & Coordinate").
 
 ## Notes
 
-Commands run so far in round 1:
-
-- `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`. Graded base (when graded): `1b72fd4b084c99f6b4b18f7c7474e10499c22386`.
-- `overlap.sh 271`: `201	tests/containers.test.sh`, `201	tests/readme.test.sh`.
-- `overlap.sh --outside 271`: `tests/containers.test.sh`, `tests/readme.test.sh`. Both are outside the footprint, which is a step-6 finding once the pass resumes. This is a first-round plan, so the finding is not blocking by rule. Implement's outcome names both as a plan gap.
-- `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the dossiers, `changelog.d/271.md`, `templates/containers.manifest`, the launcher template).
-- Overlays: `invariants-extra` and `wiki-rules` exit 3, so there are none. No invariants file, shared environment or `wiki` module is configured.
-- `git merge-tree --write-tree origin/feat/201-add-server-side-backstop-issue HEAD`: conflicts in `docs/troubleshooting.md`, `scripts/doctor.sh`, `templates/containers.manifest`, `tests/readme.test.sh`.
+None beyond round 1.
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1 — 2026-12-03
+
+Graded base: 1b72fd4b084c99f6b4b18f7c7474e10499c22386
+
+`sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main`, so no `Behind:` line and no `also changed on origin/main:` lines. Q1 and Q2 (overlaps with #201 on `tests/readme.test.sh` and `tests/containers.test.sh`) were answered *proceed and coordinate* by the engineer. After that `overlap.sh 271` printed nothing.
+
+#### Commands and output
+
+- `scope.sh origin/main HEAD`: `suite.shell=true` (paths needing the suite: `.codeo/271/*.md`, `changelog.d/271.md`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo-container.sh`). The only configured suite is `shell`; it has no `deploy=` line and no shared environment is configured, so there is no `#### Environment` block.
+- Build: `config.sh get '.suites[]? | select(.name=="shell") | .build'` printed `true`; running it exits 0.
+- Suite `shell`: `bash tests/run.sh` printed `all cases passed` and `suite rc=0` (the whole suite, in the background, at this head).
+- `overlap.sh --outside 271`: `tests/containers.test.sh`, `tests/readme.test.sh` (see F3).
+- Overlays: `invariants-extra` and `wiki-rules` exit 3, so there are no further rules; no invariants file is configured.
+- Independent review (opus): ready to merge *with fixes*; quoted below as findings F1, F2 and F4-F7.
+
+#### Acceptance criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| An image built by `codeo-container.sh` carries labels `codeo.dockerfile.sha256` and `codeo.ref` | met | `.devcontainer/codeo-container.sh` `docker build … --label` in `ensure_container`; `tests/cmd-mode.test.sh` `build_labels_the_image_with_the_dockerfile_hash_and_ref` |
+| The build prints a line `built from <commit>, Dockerfile <hash>` | met | `short_record` and the `codeo-container: built from …` line after the build; `build_prints_built_from_commit_and_hash` |
+| `devcontainer-start.sh` prints a TODO line when the image's Dockerfile hash differs from the checkout's, naming `codeo home --rebuild` (or the issue form) | met | `devcontainer-start.sh` step 3a'' and `image-check.sh`; `start_reports_a_dockerfile_mismatch_as_a_todo_with_the_fix`, `mismatch_in_an_issue_folder_names_the_issue_form` |
+| `/codeo:doctor` reports the same mismatch as a failure with the same fix | met | `scripts/doctor.sh` `image` block (`report fail image` with the script's own text); `doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix` |
+| With matching hashes, neither reports anything | met | `start_says_nothing_when_the_hashes_match`; doctor prints its usual `ok image:` row, which the plan reads as "no problem reported" (a call the plan lists) |
+| An image with no labels is reported as unverifiable, and the report says a rebuild adds them | met | `image-check.sh` `unverifiable` text; `start_reports_an_unrecorded_image_in_cmd_mode`, `doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it` |
+| A Dockerfile edited after the image was built is reported as a mismatch, whatever the build source was | met | the check hashes the clone's Dockerfile on every run against the hash of what was built (local, `CODEO_CONTEXT` and remote export alike); `mismatch_names_both_hashes_and_the_home_fix`, `remote_build_exports_then_builds_from_the_export` |
+
+#### Documentation check
+
+The README subsection, the container-templates paragraph and list entry, the troubleshooting entry (count 16) and the changelog fragment match the code's texts, state names and variables (the independent review and this pass checked the verdict texts, labels and variables against `image-check.sh` and the launcher). Two statements are untrue (F1, F2).
+
+#### Findings
+
+- **F1 — blocking, `/codeo:implement`'s.** `.devcontainer/README.md:163` and `docs/troubleshooting.md:173` say "the rebuild builds from the Dockerfile the clone holds". `codeo home --rebuild` and `codeo issue <N> --rebuild` run on the host and build from `CODEO_CONTEXT`, the host checkout's working tree or the remote branch (`choose_context`), never from the container's clone. A Dockerfile edited in the container and not pushed, or a host checkout on another branch, keeps the mismatch after the named rebuild. Verified by reading both lines. The pages should point at *Which Dockerfile a build uses* and name those cases (push or commit the change; put the host checkout on the branch).
+- **F2 — blocking, `/codeo:plan`'s.** `docs/skills.md:320` says doctor runs thirteen checks "plus two that print only in some projects" (`priority-labels`, `containers`), and its *Reads* list (line 324) does not mention the new `image` check or `image-check.sh`. The new `image` row is a third conditional check, so the page is now untrue. The plan named no page for this behaviour and its footprint lacks `docs/skills.md`; the work needs the file, so only a new plan round can add it.
+- **F3 — non-blocking, `/codeo:plan`'s.** The footprint lacks `tests/containers.test.sh` (the manifest now lists 15 files) and `tests/readme.test.sh` (the doctor check list gains `image`). Both edits are minimal and forced by the new managed script and the new troubleshooting entry (`overlap.sh --outside 271`). A first-round plan, so not blocking by rule; the new plan round adds both to the footprint, and #201 edits both files too (answered in Q1, Q2).
+- **F4 — non-blocking, `/codeo:implement`'s.** `remote_ref` runs `git ls-remote "$repo_url"` on the host, a network call that can prompt for a credential or ssh passphrase on a private remote (`.devcontainer/codeo-container.sh:244`). `GIT_TERMINAL_PROMPT=0` and `GIT_SSH_COMMAND='ssh -oBatchMode=yes'` would avoid it; both launcher copies and the manifest stamp would change.
+- **F5 — non-blocking.** `codeo.ref` and the exported tree come from two reads, so a branch that moves between them labels a different commit than the one built; only the ref label is affected.
+- **F6 — non-blocking.** No trap removes the export directory on Ctrl-C between `mktemp -d` and the `rm -rf` after the build.
+- **F7 — non-blocking.** The macOS hash path (`shasum -a 256`) is not exercised: the tests symlink the host's `sha256sum`. A failed export also prints docker's own error before the script's note.
+- **F8 — non-blocking.** The deferred minors in `implement.md` (no test for a failed final build, duplicated TODO text in the start script, two weak assertions, the `cannot verify, ` prefix) stand as recorded there.
+
+`/codeo:doctor` run in this container reports `fail containers: differ from the templates: …`; the installed plugin (1.0.14) predates this branch's templates, so it is not a finding on this diff.
+
+Routing: the plan owes `docs/skills.md` a documentation task (F2) and a footprint that names it and the two test files (F3); F1 and F4 follow in the next `/codeo:implement` round.
+
+**Verdict: back to `/codeo:plan`.**
 
 ## Log
 
 - 2026-12-03 — round 1 stopped at step 2: Q1-Q2 raised (overlaps with #201 on tests/readme.test.sh and tests/containers.test.sh) · cost: codeo 1.0.14 · 1m · opus-5-5 272k in + 610k cached / 3k out
+- 2026-12-03 — round 1: Q1-Q2 answered; build and suite pass, 7/7 criteria met, independent review ready-with-fixes; verdict back to /codeo:plan (F2 docs/skills.md, F3 footprint) · cost: codeo 1.0.14 · 9m · opus-5-5 359k in + 2M cached / 21k out · sonnet-5-5 40k in + 4M cached / 10k out
