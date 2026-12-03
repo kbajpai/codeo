@@ -564,7 +564,7 @@ is the container the message names.
       says so. Never the base branch, and never a force-push. A refusal by a repository rule — git's
       stderr names `Repository rule violations`, `GH013` or `protected branch` — is not a failed deletion:
       origin's ruleset protects issue branches from everyone but a repository admin, so the refusal is
-      expected. Report that origin's ruleset keeps <branch>; a repository admin deletes it with `git push origin --delete <branch>`
+      expected unless the closer is an admin: an admin's `always` bypass lets the deletion succeed, and then there is no refusal to report. Report that origin's ruleset keeps <branch>; a repository admin deletes it with `git push origin --delete <branch>`
       — print that exact command with the branch filled in — record it in step 15's comment, and carry on: step 16 releases the lock.
       Any other failure is reported with what git printed, and step 16 keeps the lock. The local branch stays in this checkout;
       step 17 says what is left of it.
