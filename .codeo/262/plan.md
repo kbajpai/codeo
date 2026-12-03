@@ -128,8 +128,19 @@ Proceed and coordinate, as already answered for this same path and workflow in `
 - **C — adopted projects must publish `vX.Y.Z` tags.** Keeps one code path, but every existing adopter's `codeo update` fails until it tags, and codeo's version numbers and the project's own collide in one tag namespace. Not recommended.
 
 **Answer:**
+Option A, as recommended (Engineer, 2026-12-03: "Go with (a) & then /codeo:implement"): base branch for adopted projects, release tags for codeo itself.
 
 ## Notes
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/updating.md, docs/setting-up.md, docs/container-templates.md, changelog.d/262.md, docs/plans/2026-12-03-update-release-tags-and-check-262.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6); beside #264 — both rewrite the man-page handling in cmd_update and edit the template, man page, manifest, tests and docs; this plan merges first and #264 embeds the man page on top of the verified, staged path (Q7); beside #263 — tests/codeo-help.test.sh, one line each side (Q8)
+```
+
 
 - 2026-12-03 — #260 is open with no branch and no pull request (checked with `gh issue view 260`); see Q1.
 - 2026-12-03 — the other workflows in flight (#257, #263, #264) are all at `init` with no changed files, so none has a footprint to compare yet. #264 ("one `codeo update` should install the man page") and #263 (completions) are likely to touch `.devcontainer/codeo` too; the overlap check runs once this plan has a footprint.
@@ -164,15 +175,6 @@ Proceed and coordinate, as already answered for this same path and workflow in `
 (send-back from implement.md round 1)
 
 A footprint-only round: `implement.md` Q4 found that the branch changes `tests/codeo-help.test.sh` (one line: the `update` entry's expected ENVIRONMENT list gains `CODEO_REPO_URL`), which round 1's footprint did not list. `files:` now carries it, and `overlap.sh --outside 262` prints nothing. The plan file, `docs/plans/2026-12-03-update-release-tags-and-check-262.md`, is unchanged: no task, decision or documentation page moved. The one overlap the added path produces, `glob:tests/codeo-help.test.sh` with #263, was already answered (`implement.md` Q2) and is on record here as Q8. Overlaps with #201 and #273 are answered in `implement.md` Q1 and Q3. No exclusive resource, no lease.
-
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/updating.md, docs/setting-up.md, docs/container-templates.md, changelog.d/262.md, docs/plans/2026-12-03-update-release-tags-and-check-262.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6); beside #264 — both rewrite the man-page handling in cmd_update and edit the template, man page, manifest, tests and docs; this plan merges first and #264 embeds the man page on top of the verified, staged path (Q7); beside #263 — tests/codeo-help.test.sh, one line each side (Q8)
-```
 
 ## Log
 
