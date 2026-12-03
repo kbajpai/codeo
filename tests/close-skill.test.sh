@@ -597,6 +597,17 @@ must_contain "close_keeps_the_lock_after_any_other_deletion_failure (step 16)" '
 must_contain "close_never_force_pushes" 'never a force-push'
 must_lack "close_never_force_pushes (no forced delete)" 'push --force'
 
+
+# #201 fix round: the closing blocks, the report and the abandon path carry the ruleset-refusal exception.
+must_contain "close_closing_block_lock_kept_qualifies_the_deletion" 'the release, a deletion that failed other than by a ruleset refusal (step 14) or the push'
+must_contain "close_abandon_interrupted_qualifies_the_deletion" 'because the branch deletion (other than a ruleset refusal, step 14), the'
+must_contain "close_abandon_path_carries_the_ruleset_exception" 'a ruleset refusal, reported with the admin command as in step 14, does not'
+must_contain "close_report_names_the_branch_left_on_origin_after_a_ruleset_refusal" 'After a ruleset refusal at step 14 the branch stays on `origin`, and its admin delete command is part of what the engineer is told to run'
+doctor_skill="$plugin_root/skills/doctor/SKILL.md"
+for row in ruleset-base ruleset-review ruleset-bypass ruleset-branches plugin-allow; do
+    grep -qF -- "$row" "$doctor_skill" || fail "doctor_skill_names_$row"
+done
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

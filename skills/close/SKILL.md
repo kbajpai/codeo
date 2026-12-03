@@ -611,7 +611,7 @@ is the container the message names.
     project's host workflow, relay it, then the nothing-is-lost sentence and the `/codeo:triage`
     suggestion below. When it kept the lock, skip that fetch and say nothing of the checkout or
     of `/codeo:triage`: the checkout still holds the lock, and the first step is `/codeo:close`
-    again.
+    again. After a ruleset refusal at step 14 the branch stays on `origin`, and its admin delete command is part of what the engineer is told to run: the close is not reported as leaving nothing behind.
     <!-- point: close/host-workflow -->
     Fetch the project's host workflow with
     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow`: on exit 0, relay the
@@ -665,7 +665,7 @@ is the container the message names.
 
     **Closing block — lock kept:** when step 16 kept `.codeo/active`. The goal is a finished close;
     the first step is `/codeo:close` again, in this checkout, because it holds the lock that run
-    needs; the later steps name what failed — the release, the deletion or the push — and what
+    needs; the later steps name what failed — the release, a deletion that failed other than by a ruleset refusal (step 14) or the push — and what
     the engineer does about it before or after that run.
 
 ## Stash, and closed unmerged
@@ -819,7 +819,7 @@ deleted: the checkout is then
 the last copy, the engineer's to keep or to remove knowingly. Name no command that
 resumes or stashes this work: an abandoned workflow is not resumed.
 
-**Closing block — abandon interrupted:** `.codeo/active` is kept, because the branch deletion, the
+**Closing block — abandon interrupted:** `.codeo/active` is kept, because the branch deletion (other than a ruleset refusal, step 14), the
 release or a push failed. The goal is a finished abandon; the first step is `/codeo:close`, run
 again in this checkout. Say what failed. Name no other command: the lock is still held, so anything
 else would stop at it.
