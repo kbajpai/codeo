@@ -103,6 +103,8 @@ constrain other people and accidents, not the owner.
    - `CODEO_VERSION` in `templates/containers/.devcontainer/codeo` and the `.TH` line (version and date)
      of `templates/containers/.devcontainer/codeo.1`;
    - `CHANGELOG.md` and the deleted `changelog.d/*.md`, through `bash tools/changelog.sh assemble`;
+   - the copy of the man page inside the template `codeo`, through `bash tools/man-embed.sh`, run after
+     the `.TH` line moves and before the stamp;
    - the `codeo-template:` revision stamp line of those two templates and `templates/containers.manifest`,
      through `bash scripts/containers.sh --stamp` when that script supports it;
    - the rendered copies that `scripts/containers.sh --force` rewrites, which it then requires

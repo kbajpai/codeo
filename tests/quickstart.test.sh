@@ -183,6 +183,16 @@ case_docs_do_not_describe_the_old_update() {
     done
 }
 
+case_docs_do_not_ask_for_a_second_update() {
+    local f
+    for f in docs/updating.md docs/quickstart.md .devcontainer/README.md; do
+        if grep -qF -- 'a second time to install' "$f"; then fail "$f still asks for a second update ('a second time to install')"; fi
+    done
+    for f in docs/updating.md .devcontainer/README.md; do
+        grep -qF -- 'man page' "$f" && grep -qF -- 'first `codeo` command' "$f" || fail "$f does not say the first codeo command installs the man page"
+    done
+}
+
 cases=(
     case_the_guide_exists_with_its_sections
     case_every_codeo_command_is_accepted
@@ -197,6 +207,7 @@ cases=(
     case_release_checklist_moves_the_man_page_version
     case_changelog_fragment_exists
     case_docs_do_not_describe_the_old_update
+    case_docs_do_not_ask_for_a_second_update
 )
 for case_name in "${cases[@]}"; do "$case_name"; done
 h_finish
