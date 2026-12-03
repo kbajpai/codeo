@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code is read: `codeo` is one bash script (`.devcontainer/codeo`, rendered from `templates/containers/.devcontainer/codeo`), with eleven commands and a fixed set of flags per command, all named in its `help_text`. The man page is installed by the install line (`docs/quickstart.md`, `.devcontainer/README.md` twice, `docs/setting-up.md`) and refreshed by `cmd_update`, where a man-page problem is one stderr note. Nothing is drafted yet: Q1-Q4 decide the shape of the plan.
+Round 1. Q1-Q4 are answered (all the recommended option). The plan is drafted in `.codeo/263/plan-draft.md` (four tasks) and waits for the engineer's approval; nothing under `docs/plans/` is written yet.
 
 ## Questions
 
@@ -25,6 +25,7 @@ Round 1. The code is read: `codeo` is one bash script (`.devcontainer/codeo`, re
 Under any option the completions are checked by a test against `help_text`, so a command or flag added later without its completion fails the suite.
 
 **Answer:**
+A. `codeo completion bash|zsh` prints the script; the install line and `codeo update` write the files from it. You said: "Go with your recommendations".
 
 ### Q2 — Where are the files installed, and does anything ever edit a shell profile?
 
@@ -39,6 +40,7 @@ Under any option the completions are checked by a test against `help_text`, so a
 Honouring `XDG_DATA_HOME` is not planned under A: the man page path does not honour it either, and the two should stay side by side.
 
 **Answer:**
+A. Standard per-user paths (`~/.local/share/bash-completion/completions/codeo`, `~/.local/share/zsh/site-functions/_codeo`); codeo never edits a shell profile; the zsh `fpath` line is documented. You said: "Go with your recommendations".
 
 ### Q3 — How much is completed beyond the criterion's "the commands and each command's flags"?
 
@@ -53,6 +55,7 @@ Honouring `XDG_DATA_HOME` is not planned under A: the man page path does not hon
 My calls under any option, unless you say otherwise: the bash script uses only `complete`, `compgen` and `COMP_WORDS`, so it works in macOS's bash 3.2 and without bash-completion's helper functions; neither script calls `codeo`.
 
 **Answer:**
+A. Static words only, no issue numbers; bash 3.2-compatible, no calls to `codeo` at Tab time. You said: "Go with your recommendations".
 
 ### Q4 — This change and #260, #262 and #264 all edit `cmd_update` in `.devcontainer/codeo`: proceed now, or wait?
 
@@ -73,6 +76,7 @@ What overlaps: `.devcontainer/codeo` and `templates/containers/.devcontainer/cod
 One consequence under any option, the same as the man page has today: a `codeo` installed before this change does not know about completions, so its first `codeo update` installs the new `codeo` and the *second* writes the completions. #264 is the issue about that for the man page; under A here the docs would say "run it a second time" for completions too, unless you want #264's fix to cover both (then say so, and I will note it for #264's plan and leave it out of this one).
 
 **Answer:**
+A. Proceed and coordinate: one function (`upd_completions`) called from one line in `cmd_update`. The two-run consequence for an older `codeo` stays documented here and is not folded into #264. You said: "Go with your recommendations".
 
 ## Notes
 
@@ -86,3 +90,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-03 — Q1-Q4 raised · cost: codeo 1.0.14 · 2m · fable-5-2 95k in + 852k cached / 10k out
+- 2026-12-03 — Q1-Q4 answered ("Go with your recommendations"); draft written, awaiting approval · cost: codeo 1.0.14 · 8m · fable-5-2 99k in + 1.1M cached / 11k out · sonnet-5-5 141k in + 978k cached / 21k out
