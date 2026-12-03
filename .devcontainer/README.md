@@ -136,7 +136,7 @@ Every image `codeo-container.sh` builds carries two labels, so a container can t
 | Label | Value |
 |---|---|
 | `codeo.dockerfile.sha256` | The SHA-256 of the Dockerfile the image was built from, with carriage returns removed, so a CRLF and an LF checkout give the same hash. The label is left off when the build context's Dockerfile could not be read (a failed fetch of the remote, a `CODEO_CONTEXT` that is not a directory). |
-| `codeo.ref` | The commit the build context came from. For a local checkout or `CODEO_CONTEXT` in a Git work tree it is `git rev-parse HEAD`, with `-dirty` appended when that directory has uncommitted changes. For the remote it is the commit `git ls-remote` reports for the branch. It is `unknown` when Git is not usable or the context is in no Git work tree. |
+| `codeo.ref` | The commit the build context came from. For a local checkout or `CODEO_CONTEXT` in a Git work tree it is `git rev-parse HEAD`, with `-dirty` appended when that directory has uncommitted changes. For the remote it is the commit `git ls-remote` reports for the branch, read just before the fetch, so a branch that moves in between is labelled with a commit other than the one built; the Dockerfile hash is always of what was built. It is `unknown` when Git is not usable, the context is in no Git work tree, or the remote would ask for a credential. |
 
 The hash is of the Dockerfile that went into the image, whichever of the three sources the build used. For a local checkout or `CODEO_CONTEXT` the script hashes the Dockerfile in that directory. For the remote it fetches first: Docker exports the remote `.devcontainer` into a temporary directory, the script hashes the Dockerfile there and builds from that directory, so the hash is of exactly what was built. When the fetch fails, the script prints `codeo-container: note: could not fetch <remote>; building from the remote, the image will carry no Dockerfile hash`, builds from the remote as it would without the fetch, and the image carries `codeo.ref` only.
 
@@ -160,12 +160,14 @@ Just before `docker run` the script reads the two labels back from the image and
 | State | When | Start script | `/codeo:doctor` | What to do |
 |---|---|---|---|---|
 | `match` | The two hashes are equal. | Says nothing. | `ok image: the Dockerfile matches the image's (<hash12>, built from <ref>)` | Nothing. |
-| `mismatch` | Both are known and differ. | Lists a TODO naming both hashes and the rebuild command. | `fail image: …`, the same text. | Rebuild the container with the command named: `codeo home --rebuild` when the clone folder ends in `-home`, `codeo issue <N> --rebuild` when it ends in `-<N>`, and both forms otherwise. The rebuild builds from the Dockerfile the clone holds (see *Which Dockerfile a build uses*) and replaces the record. |
+| `mismatch` | Both are known and differ. | Lists a TODO naming both hashes and the rebuild command. | `fail image: …`, the same text. | Rebuild the container with the command named: `codeo home --rebuild` when the clone folder ends in `-home`, `codeo issue <N> --rebuild` when it ends in `-<N>`, and both forms otherwise. The rebuild runs on the host and builds from the source *Which Dockerfile a build uses* gives (`CODEO_CONTEXT`, the host checkout's working tree, or the remote branch), never from the container's clone. It replaces the record, and clears the mismatch only when that source holds the same Dockerfile as the clone (see below the table). |
 | `unverifiable` | A launcher built the image but it records no Dockerfile hash: a container whose image carries no record, or a build whose fetch failed. | Lists a TODO saying the image cannot be checked and that a rebuild adds the record. | `ok image: cannot verify, …`, the same text. | Rebuild when you want the check; the check sees nothing wrong. |
 | `other-route` | `CODEO_CMD_MODE` is empty (VS Code built the image) or the sandbox marker is present. | Says nothing. | `ok image: cannot verify, this image was not built by codeo-container.sh, so it cannot be checked against this clone's Dockerfile` (not in a sandbox, which gets no row) | Nothing: the image carries no record. In VS Code, run **Dev Containers: Rebuild Container** after a Dockerfile change. |
 | `no-dockerfile` | The clone has no `.devcontainer/Dockerfile`. | Says nothing. | No row. | Nothing. |
 
 Only a mismatch fails the doctor check. A container keeps the record it was created with, and a rebuild replaces it.
+
+A rebuild leaves the mismatch in two cases. When the Dockerfile was edited in the container, the build source does not hold the edit: commit and push it, and pull it into the host checkout when the build uses one, then rebuild. When the host checkout is on another branch than the container's clone, or has uncommitted Dockerfile edits, the build source differs from the clone: put the host checkout on the branch the clone is on, or commit the edits there, then rebuild.
 
 ```mermaid
 sequenceDiagram
