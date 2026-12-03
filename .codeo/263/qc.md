@@ -32,6 +32,29 @@ Round 3, done: back to `/codeo:implement`. The suite passes and all three criter
 **Answer:**
 Proceed and coordinate, as recommended. You said: "Go with your picks".
 
+### Q2 — #273's `glob:` overlap lines: the same overlap as implement Q2?
+
+**Why it matters:** `overlap.sh 263` (round 4, exit 0) printed these lines, not raised verbatim in any dossier of this issue:
+
+```
+273	glob:.devcontainer/README.md
+273	glob:.devcontainer/codeo
+273	glob:.devcontainer/codeo.1
+273	glob:docs/container-templates.md
+273	glob:docs/setting-up.md
+273	glob:templates/containers.manifest
+273	glob:templates/containers/.devcontainer/codeo
+273	glob:templates/containers/.devcontainer/codeo.1
+273	glob:tests/codeo-command.test.sh
+```
+
+They are the `glob:` form of the nine paths `implement.md` Q2 raised for #273 (`feat/273-build-dev-container-image-local`, kbajpai, step plan), which quoted the plain paths and said "plus the same paths as `glob:` lines" without listing them.
+
+**Options:** *proceed and coordinate* (the engineer's answer to the same overlap at implement Q2) · *sequence after #273* · *re-scope*.
+
+**Answer:**
+Proceed and coordinate, carried from `implement.md` Q2 on the same nine paths, where the engineer said: "Proceed & Coordinate then /codeo:implement".
+
 ## Notes
 
 - The sync merged one `main` commit (#257's wording corrections). It touched the same two documentation files as this branch, on other lines; no conflict.
