@@ -85,6 +85,15 @@ Proceed and coordinate. Chosen by the engineer: "Go with your picks".
 - 2026-12-03 — `tests/cmd-mode.test.sh` runs the script from this repository's `.devcontainer/`, which has a `Dockerfile` beside it, so every existing case that expects the remote build line would change. The plan will run those cases from a copy of the script in the scratch directory and add cases that put a `Dockerfile` beside the copy.
 - 2026-12-03 — no invariants document, no shared environment and no `wiki` module are configured. The one suite is `shell` (`bash tests/run.sh`, no single-test filter).
 
+### Footprint
+
+```
+files:      .devcontainer/codeo-container.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, tests/cmd-mode.test.sh, tests/codeo-command.test.sh, docs/setting-up.md, docs/container-templates.md, changelog.d/273.md, docs/plans/2026-12-03-local-build-context-273.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #201 — templates/containers.manifest (Q4); beside #262 — the manifest and README (Q5); beside #263 — the manifest and README (Q6)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
