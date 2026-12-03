@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. No question was raised: every sentence the issue names was found and what each must say follows from the code. The draft is at `.codeo/257/plan-draft.md`, waiting for the engineer to approve, change or reject it. Nothing is saved under `docs/plans/` yet.
+Round 1. The engineer approved the plan on 2026-12-03 and it is saved at `docs/plans/2026-12-03-correct-wording-leftovers-257.md`, unstaged. No question was raised. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -28,6 +28,15 @@ Calls I made without asking. Say so at the review if any is wrong.
 - **`.devcontainer/README.md` is not a managed template** (not in `templates/containers.manifest`), so no revision stamp moves.
 - **Shape:** one plan under `docs/plans/`, no reference doc. `plan-shape`, `proof-of-done` and `wiki-rules` have no overlay (exit 3). The `engineering` plugin's skills were not needed: no component, data flow or technology choice.
 - **Other workflows:** #262, #263 and #264 are in flight (kbajpai, each at `init`, no footprint yet, nothing changed). Nothing to compare until they plan. No exclusive resource: nothing under `skills/**` or `tests/*-skill.test.sh` is touched.
+
+### Footprint
+
+```
+files:      docs/troubleshooting.md, docs/container-templates.md, .devcontainer/README.md, CONTRIBUTING.md, scripts/intake.sh, docs/dossier.md, scripts/inflight.sh, docs/handoff.md, changelog.d/257.md, docs/plans/2026-12-03-correct-wording-leftovers-257.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
