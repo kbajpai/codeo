@@ -18,6 +18,7 @@ Round 1, stopped at step 2 before grading. The sync merged `origin/main` cleanly
 **Options:** *proceed and coordinate* (recommended: whichever merges second resolves by keeping both additions and taking the higher count, "sixteen" or "seventeen") · *sequence after #201* · *re-scope* (no part of the change can be dropped: the plan's own Task 5 proof, `bash tests/run.sh readme`, fails without the edit).
 
 **Answer:**
+Proceed and coordinate (engineer, in conversation: "Proceed & coordinate both").
 
 ### Q2 — #271 overlaps on `tests/readme.test.sh`. Proceed, sequence, or re-scope?
 
@@ -25,6 +26,7 @@ Round 1, stopped at step 2 before grading. The sync merged `origin/main` cleanly
 **Options:** *proceed and coordinate* (recommended, same rule as Q1) · *sequence after #271* · *re-scope* (as Q1, nothing can be dropped).
 
 **Answer:**
+Proceed and coordinate (engineer, in conversation: "Proceed & coordinate both").
 
 ## Notes
 
