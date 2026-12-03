@@ -25,6 +25,20 @@ The pull request is open and waits for the engineer's review and merge. Run `/co
 
 It went out on `qc.md` round 3, `**Verdict: clear — forward to /codeo:close.**` No override. The dossier was archived and pushed before the pull request opened. After the merge the owner runs `bash tools/rulesets.sh apply`, then `check` and `doctor`.
 
+### Round 2 — conflicts with main
+
+2026-12-03
+
+PR #282 reports `CONFLICTING` against `main`. Conflicting files, with the changes on `main` that touched them:
+
+- `docs/configuration.md` — 86cb164 feat: check the tools a project declares are present in its dev container (#272) (#281)
+- `docs/troubleshooting.md` — 86cb164 feat: check the tools a project declares are present in its dev container (#272) (#281)
+- `scripts/doctor.sh` — 86cb164 feat: check the tools a project declares are present in its dev container (#272) (#281)
+- `tests/readme.test.sh` — 86cb164 feat: check the tools a project declares are present in its dev container (#272) (#281)
+
+qc round at review: 3
+
 ## Log
 
 - 2026-12-03 — opened #282 after archiving the dossier · board: In review on #201 · cost: codeo 1.0.14 · 1m · sonnet-5-5 194k in + 1.3M cached / 4k out
+- 2026-12-03 — conflicts with main (#281): un-archived, sent back to /codeo:implement · board: In progress on #201 · cost: codeo 1.0.14 · 0m · sonnet-5-5 28k in + 335k cached / 1k out
