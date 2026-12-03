@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q4 are answered and the plan is approved and written (`docs/plans/2026-12-03-update-release-tags-and-check-262.md`, unstaged). `overlap.sh` found shared files with #257 and #263: Q5 and Q6 are open, and `## Outcome` stays pending until they are answered.
+Q1-Q6 are answered; the plan is approved and written (`docs/plans/2026-12-03-update-release-tags-and-check-262.md`, unstaged). #264 has since published a footprint that overlaps: Q7 is open, and `## Outcome` stays pending until it is answered.
 
 ## Questions
 
@@ -101,6 +101,14 @@ Proceed and coordinate. (Engineer, 2026-12-03: "Q5 - Proceed & Coordinate"; reco
 **Answer:**
 Proceed and coordinate. (Engineer, 2026-12-03: "Q6 - Proceed & Coordinate"; recorded by the skill.)
 
+### Q7 — #264 (man page on the first update) now has a plan footprint that overlaps this one. How do you want to handle it?
+
+**Why it matters:** #264 (branch `fix/264-one-codeo-update-should-install`, assignee kbajpai, step `init`, waiting on its own plan.md Q4-Q6) plans to edit `glob:.devcontainer/README.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:docs/updating.md`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1` and `glob:tests/codeo-command.test.sh`, and adds `tools/man-embed.sh` and edits `tools/release.sh`, so the man page is carried in the script itself. That is the same `cmd_update` this plan rewrites, and the man-page download, checksum and install steps in Tasks 2-3 are exactly what its embedding changes. Its footprint already records `beside #262`. Whichever merges second rebases `cmd_update`'s man-page handling by hand; `templates/containers.manifest` conflicts are resolved by re-running `containers.sh --stamp`. The README sentence "run `codeo update` a second time" stays for #264 to remove, as this plan's Global Constraints say.
+**Overlaps:** the eight globs above, with #264.
+**Options:** proceed and coordinate (my recommendation, and what #264 already recorded: this plan merges first, since #264's embedding has to sit on the verified, staged man-page path it creates) · sequence after #264 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-03 — #260 is open with no branch and no pull request (checked with `gh issue view 260`); see Q1.
@@ -126,3 +134,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-03 — Q1-Q4 raised · cost: codeo 1.0.14 · 1m · fable-5-2 71k in + 527k cached / 6k out
 - 2026-12-03 — Q5-Q6 raised (overlap with #257, #263); plan approved · cost: codeo 1.0.14 · 14m · fable-5-2 74k in + 622k cached / 6k out · sonnet-5-5 135k in + 2.1M cached / 31k out
+- 2026-12-03 — Q5-Q6 answered; Q7 raised (overlap with #264) · cost: codeo 1.0.14 · 16m · fable-5-2 74k in + 622k cached / 6k out · sonnet-5-5 141k in + 3M cached / 36k out
