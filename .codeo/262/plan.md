@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, a footprint-only round after `implement.md` Q4: `files:` now lists `tests/codeo-help.test.sh`, and nothing else changed. All questions (Q1-Q8) are answered. The plan file is unchanged and already committed; the build is done (`implement.md`). Next is `/codeo:qc`.
+Round 3, a send-back from `qc.md` round 2 (F10: an adopted project's `codeo update` reads its own repository's tags). Q9 is open and nothing is drafted past it. Once it is answered this round amends the plan file with the fix task, and with the three small findings QC routed to `/codeo:implement` alongside it (F11 missing completions on a current host, F12 the README table row, F13 the completion lines in the documented output).
 
 ## Questions
 
@@ -119,6 +119,16 @@ Proceed and coordinate. (Engineer, 2026-12-03: "Proceed & Coordinate"; recorded 
 **Answer:**
 Proceed and coordinate, as already answered for this same path and workflow in `implement.md` Q2 (Engineer, 2026-12-03: "Go with your picks", the recommended option there; recorded by the skill, not asked again).
 
+### Q9 — What should `codeo update` follow in a project that adopted codeo: its base branch as before, its own release tags, or something else?
+
+**Why it matters:** `qc.md` round 2 sent the change back on F10. The command is a template rendered per project (`scripts/containers.sh` fills `@REPO_SLUG@` with the adopting project's `owner/repo`), and Task 1 made `codeo update` read the highest `vX.Y.Z` tag of `@REPO_SLUG@`. In codeo's own repository that is the codeo release, as intended. In an adopted project it is that project's repository: one with no `vX.Y.Z` tag now fails with `cannot read the releases: no release tag found`, where before this branch it downloaded its rendered files from its base branch; one that tags its own application `vX.Y.Z` installs whatever `.devcontainer/codeo` that tag holds, and "v3.2.0" of the application is printed as the codeo version line's source. The plan never decided this. An adopted project's files must come from its own repository either way: codeo's own copies carry codeo's codename and repository, so "always codeo's tags" is not an option.
+**Options:**
+- **A (recommended) — base branch for adopted projects, release tags for codeo itself.** The render decides: in codeo's own repository the command follows release tags (everything built so far); anywhere else it downloads from `@BASE_BRANCH@` as it did before this branch, with `--check`, the staged all-or-nothing install, the apt-style output and `-q`/`--color` all working the same. `--version <tag>` is a usage error there ("this project does not publish codeo releases"). An adopted project has no `SHA256SUMS` unless it commits one, so the "no SHA256SUMS" note is not printed in base-branch mode (it would print on every update); a `SHA256SUMS` that is present is still enforced. Cost: one more render-time switch in the template, two more test cases, and the docs say which mode a project is in. No adopter breaks.
+- **B — tags when the project has any, base branch when it has none.** Looks automatic, but a project that tags its application `vX.Y.Z` silently gets that tag's (usually stale) command, which is the worse half of F10. Not recommended.
+- **C — adopted projects must publish `vX.Y.Z` tags.** Keeps one code path, but every existing adopter's `codeo update` fails until it tags, and codeo's version numbers and the project's own collide in one tag namespace. Not recommended.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-03 — #260 is open with no branch and no pull request (checked with `gh issue view 260`); see Q1.
@@ -171,3 +181,4 @@ sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container
 - 2026-12-03 — Q5-Q6 answered; Q7 raised (overlap with #264) · cost: codeo 1.0.14 · 16m · fable-5-2 74k in + 622k cached / 6k out · sonnet-5-5 141k in + 3M cached / 36k out
 - 2026-12-03 — planned: docs/plans/2026-12-03-update-release-tags-and-check-262.md · cost: codeo 1.0.14 · 17m · fable-5-2 74k in + 622k cached / 6k out · sonnet-5-5 144k in + 3.5M cached / 37k out
 - 2026-12-03 — planned: docs/plans/2026-12-03-update-release-tags-and-check-262.md (round 2, footprint only; brainstorming and writing-plans not run: no design or task changed) · cost: codeo 1.0.14 · 1m · fable-5-2 327k in + 1.4M cached / 5k out
+- 2026-12-03 — round 3 (send-back from qc.md round 2): Q9 raised (what an adopted project's update follows) · cost: codeo 1.0.14 · 1m · fable-5-2 151k in + 530k cached / 3k out
