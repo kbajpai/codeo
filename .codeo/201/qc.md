@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 is written: back to `/codeo:plan` (the ruleset prefixes miss `chore/**`; the pin-move advice ignores `plugin.sha`); `/codeo:implement` then registers three unrun tests. Round 1 is recapped as fixed.
+Round 3 stopped at step 2: Q2 (#271, glob forms of paths plan.md Q16 settled) and Q3 (#272, new) are open. The sync merged `origin/main` (#262 via #280) and `containers.sh --check` exits 0 on the merged tree.
 
 ## Questions
 
@@ -38,9 +38,47 @@ Round 2 is written: back to `/codeo:plan` (the ruleset prefixes miss `chore/**`;
 **Answer:**
 Proceed and coordinate: #273 merged first (engineer, 2026-12-03: "I just merged #273"); this branch merged it at round 1 and `containers.sh --check` stays green.
 
+### Q2 — #271 (`feat/271-detect-when-dev-container-s`, kbajpai, at qc) also edits `glob:docs/skills.md`, `glob:tests/containers.test.sh` and `glob:tests/readme.test.sh`; proceed and coordinate, sequence after #271, or re-scope?
+
+`overlap.sh 201` printed:
+
+```
+271	glob:docs/skills.md
+271	glob:tests/containers.test.sh
+271	glob:tests/readme.test.sh
+```
+
+These are the glob forms of paths plan.md Q16 already settled as *proceed and coordinate*. #271's footprint records `beside #201 — docs/skills.md, line 320, both rewrite the doctor check list; the second to merge combines both and recounts (Q9)` and the same for the two test files.
+
+**Why it matters:** both branches add a `doctor` row. The check list in `docs/skills.md`, the row counts in `tests/readme.test.sh` and the manifest count in `tests/containers.test.sh` conflict for whichever merges second. That branch combines both lists and recounts: nineteen here plus #271's row makes twenty.
+
+**Options:**
+- *Proceed and coordinate* (recommended): the same answer as plan.md Q16, and #271 already agreed to it.
+- *Sequence after #271*: wait for #271 to merge, then grade the merged tree.
+- *Re-scope*: not real, because the counts must move with the new row.
+
+**Answer:**
+
+### Q3 — #272 (`feat/272-check-tools-project-declares-present`, kbajpai, at implement) also edits `scripts/doctor.sh`, `tests/doctor.test.sh`, `tests/devcontainer.test.sh`, `tests/readme.test.sh`, `lib/env.sh`, `lib/config-keys.tsv`, `templates/containers.manifest`, `docs/configuration.md`, `docs/container-templates.md` and `docs/troubleshooting.md` (and their glob forms); proceed and coordinate, sequence after #272, or re-scope?
+
+`overlap.sh 201` printed those ten paths and their `glob:` forms for #272. Nothing in this issue's dossiers raised #272 before.
+
+**Why it matters:**
+- #272's footprint records `beside #201 — doctor.sh, lib/config-keys.tsv, lib/env.sh, the manifest, both test files and three docs, new lines and blocks; the second to merge rebases and re-runs containers.sh --stamp (Q4, Q7)`.
+- This branch's change to `lib/env.sh` is one schema-comment line. Its `doctor.sh` changes are blocks in the ruleset and plugin rows, and it re-stamps the `plugins.sh` line of the manifest.
+- If #272 adds a `doctor` row, the counts here (nineteen) move for whichever branch merges second.
+
+**Options:**
+- *Proceed and coordinate* (recommended): new blocks and lines on both sides, and #272 already agreed to sit beside #201. The second to merge combines both, re-runs `containers.sh --stamp` and recounts.
+- *Sequence after #272*: wait for #272, which is still at implement.
+- *Re-scope*: not real, because the overlapping files carry this issue's own rows.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-03 — step 2: `sync-main.sh --abort-on-conflict` printed `sync-main: merged origin/main (1 commit(s))` and `also changed on main: docs/container-templates.md`, `docs/setting-up.md`, `templates/containers.manifest`. These are files to re-check against this branch once Q1 is answered.
+- 2026-12-03 — round 3, step 2: `sync-main.sh --abort-on-conflict` printed `sync-main: merged origin/main (1 commit(s))` and `also changed on main:` `docs/container-templates.md`, `docs/setting-up.md`, `docs/updating.md`, `templates/containers.manifest`. Re-check these against this branch once Q2 and Q3 are answered. `git merge-base HEAD origin/main` is 0d9a668f919dd079c7f3620aada28e933012029a.
 
 ## Outcome
 
@@ -134,3 +172,4 @@ No issue was filed this pass.
 - 2026-12-03 — qc round 1 stopped at step 2: Q1 raised (overlap with #273) · cost: codeo 1.0.14 · 1m · opus-5-5 107k in + 531k cached / 3k out
 - 2026-12-03 — qc round 1: back to implement (F1, F2 blocking) · cost: codeo 1.0.14 · 10m · opus-5-5 109k in + 1.1M cached / 21k out · sonnet-5-5 125k in + 1.5M cached / 9k out
 - 2026-12-03 — qc round 2: back to plan (F1 chore prefixes, F3 pin-move docs; F2 unregistered tests for implement) · cost: codeo 1.0.14 · 16m · opus-5-5 339k in + 4.8M cached / 34k out · sonnet-5-5 27k in + 615k cached / 7k out
+- 2026-12-03 — qc round 3 stopped at step 2: Q2 (#271) and Q3 (#272) raised · cost: codeo 1.0.14 · 1m · opus-5-5 132k in + 781k cached / 4k out
