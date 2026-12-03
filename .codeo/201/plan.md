@@ -218,7 +218,7 @@ Calls I have made and will write into the plan unless an answer above changes th
 ### Footprint
 
 ```
-files:      .github/CODEOWNERS, .github/rulesets/**, .github/workflows/qc-verdict.yml, tools/rulesets.sh, scripts/doctor.sh, scripts/setup.sh, lib/codename.sh, lib/config-keys.tsv, lib/env.sh, .devcontainer/scripts/plugins.sh, templates/containers.manifest, skills/close/SKILL.md, skills/doctor/SKILL.md, tests/rulesets.test.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, tests/setup.test.sh, tests/close-skill.test.sh, docs/configuration.md, docs/release-checklist.md, docs/handoff.md, docs/troubleshooting.md, docs/setting-up.md, docs/container-templates.md, docs/skills.md, docs/skills-inventory.md, changelog.d/201.md, docs/plans/2026-12-03-server-side-backstop-201.md
+files:      .github/CODEOWNERS, .github/rulesets/**, .github/workflows/qc-verdict.yml, tools/rulesets.sh, scripts/doctor.sh, scripts/setup.sh, lib/codename.sh, lib/config-keys.tsv, lib/env.sh, .devcontainer/scripts/plugins.sh, templates/containers.manifest, skills/close/SKILL.md, skills/doctor/SKILL.md, tests/rulesets.test.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, tests/setup.test.sh, tests/close-skill.test.sh, docs/configuration.md, docs/release-checklist.md, docs/handoff.md, docs/troubleshooting.md, docs/setting-up.md, docs/container-templates.md, docs/skills.md, docs/skills-inventory.md, tests/fixtures/skills-inventory.rules.sha256, examples/csharp-angular/scripts/host-run.sh, changelog.d/201.md, docs/plans/2026-12-03-server-side-backstop-201.md
 wiki:       none
 exclusive:  skill:close
 sequenced:  beside #262 — templates/containers.manifest, docs/setting-up.md and docs/container-templates.md, different lines (Q9); beside #263 — the same three paths (Q10)
