@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, complete. All eight questions are answered, the plan is written to `docs/plans/2026-12-03-image-dockerfile-drift-271.md` and committed, and the outcome is below. Next: `/codeo:implement`.
+Round 2, after the send-back from `qc.md` round 1 (F2 and F3 are the plan's; F1 and F4 are implement's and ride along). Q9 and Q10 are answered. The round-2 draft is at `.codeo/271/plan-draft.md`, awaiting approval; no new outcome round is written yet.
 
 What the code says today, in short:
 
@@ -98,6 +98,23 @@ Proceed and coordinate, the recommended option, as for Q5 (engineer, in conversa
 **Answer:**
 Proceed and coordinate, the recommended option, as for Q6 (engineer, in conversation, same words).
 
+### Q9 — #201 overlaps this plan at `glob:docs/skills.md` (`docs/skills.md`): proceed, sequence or re-scope?
+
+**Why it matters:** round 2 must add the `image` check to the doctor section of `docs/skills.md` (qc.md round 1, F2). #201 rewrites the same line 320 ("thirteen checks" becomes "eighteen"), so the two branches conflict there. Proceeding means the second to merge combines both lists and recounts; sequencing means this round waits for #201; re-scoping leaves the page untrue.
+**The other workflow:** #201, branch `feat/201-add-server-side-backstop-issue`, assignee kbajpai, step qc (round 2, back to `/codeo:plan`).
+**Options:** proceed and coordinate (recommended) · sequence after #201 · re-scope.
+
+**Answer:**
+Proceed and coordinate (engineer, through the question tool, 2026-12-03).
+
+### Q10 — Does round 2 include the non-blocking F4, the `git ls-remote` call that can stop at a prompt?
+
+**Why it matters:** including it edits both copies of `codeo-container.sh` again (stamp 4 to 5) and restamps the manifest; leaving it out keeps round 2 to the two pages and the footprint, and F4 goes to `/codeo:triage`.
+**Options:** include it (recommended: a hang in `codeo home` costs more than the edit) · leave it out.
+
+**Answer:**
+Include it (engineer, through the question tool, 2026-12-03).
+
 ## Notes
 
 Calls I intend to make in the draft unless an answer says otherwise; each will be listed for checking at the review gate.
@@ -139,3 +156,4 @@ sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcon
 - 2026-12-03 — Q1-Q6 answered in conversation; draft written to .codeo/271/plan-draft.md, awaiting approval · cost: codeo 1.0.14 · 25m · fable-5-2 103k in + 927k cached / 15k out · sonnet-5-5 121k in + 531k cached / 20k out
 - 2026-12-03 — draft approved, plan file written; footprint committed; Q7-Q8 raised (overlap.sh glob form of Q5-Q6) · cost: codeo 1.0.14 · 28m · fable-5-2 103k in + 927k cached / 15k out · sonnet-5-5 132k in + 830k cached / 22k out
 - 2026-12-03 — planned: docs/plans/2026-12-03-image-dockerfile-drift-271.md; Q7-Q8 answered by the engineer's go-ahead · cost: codeo 1.0.14 · 31m · fable-5-2 103k in + 927k cached / 15k out · sonnet-5-5 138k in + 1.5M cached / 27k out
+- 2026-12-03 — round 2 opened after qc.md round 1; Q9-Q10 raised and answered through the question tool; draft written, awaiting approval · cost: codeo 1.0.14 · 1m · fable-5-2 330k in + 1.4M cached / 5k out
