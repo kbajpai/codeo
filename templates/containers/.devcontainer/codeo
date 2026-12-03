@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 8
+# codeo-template: 9
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -12,6 +12,8 @@
 # label.
 set -euo pipefail
 CODEO_VERSION=1.0.14
+# UPD_AVAILABLE: the exit status of codeo update --check when an update is available.
+readonly UPD_AVAILABLE=100
 
 # die <message> [code]: print "codeo: <message>" on stderr and exit with code (default 1).
 die() {
@@ -544,7 +546,9 @@ OPTIONS
                       not with CODEO_RAW_URL
   -q, --quiet         print only errors
   --color=WHEN        colour the output: auto (a terminal, unless NO_COLOR is set), always or never
-  --dry-run, --check  only look, write nothing (the same option under two names)
+  --dry-run, --check  download and verify as update does, list what would change (Would get:N for a
+                      file that differs or is missing, Hit:N for an identical one), write nothing
+                      and install nothing; the same option under two names
   -h, --help          print this help and exit
   --                  end of options; an argument after it that begins with - is a usage error
 
@@ -553,7 +557,8 @@ EXIT STATUS
   1    a failed download or check (nothing changed), an unknown release or releases that cannot be
        read, or a failed install, which names the files that are new and those still old
   2    usage error
-  100  --check found an update available
+  100  --check found an update available: a newer version, or the same version with a differing
+       file (nothing is installed); 0 with --check means nothing differs
   130  interrupted by SIGINT
   143  interrupted by SIGTERM
 
@@ -1550,12 +1555,18 @@ cmd_update() {
         die "cmp is needed to compare the downloads with the installed files; nothing changed"
     self=$(readlink -f "${BASH_SOURCE[0]}")
     self_dir=${self%/*}
-    mkdir -p "$dir" 2>/dev/null || die "could not create $dir"
+    [[ -n "$upd_check" ]] || mkdir -p "$dir" 2>/dev/null || die "could not create $dir"
     trap upd_cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
     trap '' PIPE
-    upd_tmp=$(mktemp -d "$dir/.update.XXXXXX") || die "could not create a temporary directory in $dir"
+    if [[ -n "$upd_check" ]]; then
+        # --check writes nothing: its staging directory is under TMPDIR, never in the home directory.
+        upd_tmp=$(mktemp -d "${TMPDIR:-/tmp}/codeo-check.XXXXXX") ||
+            die "could not create a temporary directory in ${TMPDIR:-/tmp}"
+    else
+        upd_tmp=$(mktemp -d "$dir/.update.XXXXXX") || die "could not create a temporary directory in $dir"
+    fi
     if upd_fetch SHA256SUMS "$upd_tmp/SHA256SUMS"; then
         upd_sums_load
     else
@@ -1608,6 +1619,29 @@ cmd_update() {
         upd_say "codeo is already the newest version (v$new_ver)."
         upd_plugin_line "$new_ver"
         return 0
+    fi
+    if [[ -n "$upd_check" ]]; then
+        # --check stops here: list what update would do, change nothing, and exit UPD_AVAILABLE.
+        for i in "${!kinds[@]}"; do
+            if [[ "${kinds[i]}" == get ]]; then
+                upd_say "$(upd_paint get "Would ${labels[i],}") ${rests[i]}"
+            else
+                upd_say "$(upd_paint hit "${labels[i]}") ${rests[i]}"
+            fi
+        done
+        upd_say "Would fetch $gets files ($(upd_size "$bytes"))"
+        if [[ "$new_ver" == "$CODEO_VERSION" ]]; then
+            upd_say "$(upd_paint bold "codeo v$new_ver (files refreshed)")"
+        else
+            upd_say "$(upd_paint bold "codeo v$CODEO_VERSION → v$new_ver")"
+        fi
+        upd_plugin_line "$new_ver"
+        if [[ "$gets" -eq 1 ]]; then
+            upd_say "1 file would change; run codeo update"
+        else
+            upd_say "$gets files would change; run codeo update"
+        fi
+        exit "$UPD_AVAILABLE"
     fi
     if [[ -z "${upd_hit[codeo]-}" ]]; then
         upd_new=$(mktemp "$self_dir/.codeo.XXXXXX") || die "could not write beside $self; nothing changed"

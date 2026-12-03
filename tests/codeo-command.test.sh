@@ -51,6 +51,7 @@ cm_setup() {
     cm_home="$cm_dir/home"
     cm_script=""
     cm_cwd=""
+    cm_tmp=""
     cm_repo=""
     mkdir -p "$cm_dir/bin" "$cm_home" "$cm_dir/h"
     : >"$cm_dir/calls"
@@ -150,7 +151,7 @@ cm_run() {
         ${repo_url:+CODEO_REPO_URL="$repo_url"} ${CODEO_RAW_URL:+CODEO_RAW_URL="$CODEO_RAW_URL"} ${CODEO_SBX:+CODEO_SBX="$CODEO_SBX"} \
         ${CODEO_CONTEXT:+CODEO_CONTEXT="$CODEO_CONTEXT"} ${CODEO_SBX_IMAGE:+CODEO_SBX_IMAGE="$CODEO_SBX_IMAGE"} \
         ${CODEO_HOME_CLONE:+CODEO_HOME_CLONE="$CODEO_HOME_CLONE"} \
-        ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} \
+        ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${cm_tmp:+TMPDIR="$cm_tmp"} \
         "$bash_abs" "${cm_script:-$script}" "$@") >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
     cm_out=$(cat "$cm_dir/out")
     cm_err=$(cat "$cm_dir/err")
@@ -1813,6 +1814,176 @@ t_update_size_format() {
     [[ "$(upd_size 2500000)" == "2.5 MB" && "$(upd_size 1000000)" == "1.0 MB" ]] || fail "MB: $(upd_size 2500000)"
 }
 
+# --- codeo update --check / --dry-run ---
+
+# check_setup: update_same_everything plus a TMPDIR of its own (cm_tmp) to hold the staging directory.
+check_setup() {
+    update_same_everything
+    cm_tmp="$cm_dir/tmp"
+    mkdir -p "$cm_tmp"
+}
+
+# check_listing: every file and directory under the home dir, the install dir and the man dir with its
+# mtime, inode and checksum.
+check_listing() {
+    find "$cm_home" "$cm_dir/inst" "$cm_dir/h" -printf '%p %y %T@ %i\n' | sort
+    update_snapshot
+}
+
+# expect_check_clean: the staging directory is gone and no curl call wrote outside it.
+expect_check_clean() {
+    [[ -z "$(ls -A "$cm_tmp")" ]] || fail "staging left in TMPDIR: $(ls -A "$cm_tmp")"
+    local o
+    while IFS= read -r o; do
+        [[ "$o" == "$cm_tmp/codeo-check."*/* ]] || fail "curl wrote outside the staging directory: $o"
+    done < <(grep '^curl ' "$cm_dir/calls" | sed -n 's/.* -o \([^ ]*\) .*/\1/p')
+}
+
+t_check_exits_0_when_current() {
+    local a old
+    for a in --check --dry-run; do
+        check_setup
+        old=$(update_old_version)
+        cm_run update "$a"
+        [[ "$cm_status" -eq 0 ]] || fail "$a: exit $cm_status: $cm_err"
+        [[ "$cm_out" == "codeo is already the newest version (v$old)." ]] || fail "$a: stdout: $cm_out"
+        [[ -z "$cm_err" ]] || fail "$a: stderr: $cm_err"
+        expect_check_clean
+    done
+}
+
+t_check_lists_files_and_exits_100_when_behind() {
+    local a old new=9.9.9 want size_c size_s size_t size_x
+    for a in --check --dry-run; do
+        check_setup
+        old=$(update_old_version)
+        printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
+        printf '#!/bin/bash\n# changed sandbox\n' >"$cm_dir/body_codeo-sandbox.sh"
+        printf '#!/bin/bash\n# changed track\n' >"$cm_dir/body_codeo-track.sh"
+        printf '#!/bin/bash\nCODEO_VERSION=%s\n# new codeo\n' "$new" >"$cm_dir/body_codeo"
+        echo codeo.1 >"$cm_dir/fail"
+        size_c=$(upd_bytes '#!/bin/bash\n# changed container\n')
+        size_s=$(upd_bytes '#!/bin/bash\n# changed sandbox\n')
+        size_t=$(upd_bytes '#!/bin/bash\n# changed track\n')
+        size_x=$(wc -c <"$cm_dir/body_codeo" | tr -d ' ')
+        want="Would get:1 codeo-container.sh [$size_c B]"$'\n'"Would get:2 codeo-sandbox.sh [$size_s B]"$'\n'"Hit:3 codeo-host.sh"$'\n'
+        want+="Would get:4 codeo-track.sh [$size_t B]"$'\n'"Would get:5 codeo [$size_x B]"$'\n'
+        want+="Would fetch 4 files ($((size_c + size_s + size_t + size_x)) B)"$'\n'"codeo v$old → v$new"$'\n'"4 files would change; run codeo update"
+        cm_run update "$a"
+        [[ "$cm_status" -eq 100 ]] || fail "$a: exit $cm_status: $cm_err"
+        [[ "$cm_out" == "$want" ]] || fail "$a: stdout: $cm_out"$'\n'"want: $want"
+        [[ "$(wc -l <"$cm_dir/err")" -eq 1 && "$cm_err" == "codeo: note: could not download "* ]] || fail "$a: stderr: $cm_err"
+        expect_check_clean
+    done
+}
+
+t_check_changes_nothing() {
+    local a variant before after
+    for a in --check --dry-run; do
+        for variant in newer same_script man_only missing_script; do
+            check_setup
+            case "$variant" in
+                newer)
+                    printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
+                    printf '#!/bin/bash\nCODEO_VERSION=9.9.9\n# new codeo\n' >"$cm_dir/body_codeo"
+                    ;;
+                same_script) printf '#!/bin/bash\n# changed track\n' >"$cm_dir/body_codeo-track.sh" ;;
+                man_only) printf '.TH CODEO 1\n.SH NAME\nchanged\n' >"$cm_dir/body_codeo.1" ;;
+                missing_script) rm -f "$cm_home/codeo-host.sh" ;;
+            esac
+            before=$(check_listing)
+            : >"$cm_dir/calls"
+            cm_run update "$a"
+            after=$(check_listing)
+            [[ "$cm_status" -eq 100 ]] || fail "$a $variant: exit $cm_status: $cm_err"
+            [[ "$before" == "$after" ]] || fail "$a $variant: installed state changed"$'\n'"$(diff <(echo "$before") <(echo "$after"))"
+            ! grep -q '^mv ' "$cm_dir/calls" || fail "$a $variant: mv ran: $(grep '^mv ' "$cm_dir/calls")"
+            expect_check_clean
+            [[ -n "$(grep -c '^curl ' "$cm_dir/calls")" ]] || fail "$a $variant: no download"
+        done
+    done
+}
+
+t_check_same_version_differing_files_is_behind() {
+    local old
+    check_setup
+    old=$(update_old_version)
+    printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
+    cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "exit $cm_status: $cm_err"
+    grep -qE '^Would get:1 codeo-container.sh \[' <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q '^Hit:2 codeo-sandbox.sh$' <<<"$cm_out" || fail "stdout: $cm_out"
+    [[ "$(tail -n 2 <<<"$cm_out")" == "codeo v$old (files refreshed)"$'\n'"1 file would change; run codeo update" ]] || fail "stdout: $cm_out"
+    [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
+}
+
+t_check_without_codeo_home() {
+    local a n
+    for a in --check --dry-run; do
+        update_setup "$current-$a"
+        cm_tmp="$cm_dir/tmp"
+        mkdir -p "$cm_tmp"
+        rm -rf "$cm_home"
+        cm_run update "$a"
+        [[ "$cm_status" -eq 100 ]] || fail "$a: exit $cm_status: $cm_err"
+        n=$(grep -c '^Would get:' <<<"$cm_out" || true)
+        [[ "$n" -eq 6 ]] || fail "$a: $n Would get lines: $cm_out"
+        grep -q '^Would fetch 6 files' <<<"$cm_out" || fail "$a: stdout: $cm_out"
+        [[ ! -e "$cm_home" ]] || fail "$a: CODEO_HOME was created"
+        expect_check_clean
+    done
+}
+
+t_check_failures_are_1_not_100() {
+    local c
+    for c in download checksum version nocmp nosha; do
+        check_setup
+        case "$c" in
+            download) echo codeo-track.sh >"$cm_dir/fail" ;;
+            checksum) printf '%s  .devcontainer/codeo\n' 0000000000000000000000000000000000000000000000000000000000000000 >"$cm_dir/body_SHA256SUMS" ;;
+            version) ;;
+            nocmp) rm -f "$cm_dir/sys/cmp" "$cm_dir/bin/cmp" ;;
+            nosha) rm -f "$cm_dir/sys/sha256sum" "$cm_dir/bin/sha256sum" ;;
+        esac
+        printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
+        if [[ "$c" == version ]]; then cm_run update --check --version v9.9.9; else cm_run update --check; fi
+        [[ "$cm_status" -eq 1 ]] || fail "$c: exit $cm_status, want 1: $cm_out / $cm_err"
+        [[ "$cm_err" == codeo:* ]] || fail "$c: no codeo: line: $cm_err"
+        ! grep -qiE 'would|Get:|Hit:' <<<"$cm_out" || fail "$c: an update was listed: $cm_out"
+        expect_check_clean
+    done
+}
+
+t_check_man_page_problem_is_a_note() {
+    check_setup
+    echo codeo.1 >"$cm_dir/fail"
+    cm_run update --check
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(wc -l <"$cm_dir/err")" -eq 1 && "$cm_err" == "codeo: note: could not download "*"codeo.1; the man page was not updated" ]] || fail "stderr: $cm_err"
+    [[ "$cm_out" == "codeo is already the newest version ("* ]] || fail "stdout: $cm_out"
+    ! grep -q 'codeo.1' <<<"$cm_out" || fail "man page listed: $cm_out"
+    printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
+    cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "differing: exit $cm_status: $cm_err"
+    ! grep -q 'codeo.1' <<<"$cm_out" || fail "man page listed: $cm_out"
+    grep -q '^1 file would change' <<<"$cm_out" || fail "stdout: $cm_out"
+    expect_check_clean
+}
+
+t_check_quiet_is_exit_code_only() {
+    local a
+    for a in -q --quiet; do
+        check_setup
+        cm_run update --check "$a"
+        [[ "$cm_status" -eq 0 && -z "$cm_out" && -z "$cm_err" ]] || fail "$a current: $cm_status $cm_out / $cm_err"
+        printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
+        echo codeo.1 >"$cm_dir/fail"
+        cm_run update --dry-run "$a"
+        [[ "$cm_status" -eq 100 && -z "$cm_out" && -z "$cm_err" ]] || fail "$a behind: $cm_status $cm_out / $cm_err"
+        expect_check_clean
+    done
+}
+
 t_update_old_download_says_unknown() {
     update_setup "$current"
     local old
@@ -2070,7 +2241,7 @@ t_update_usage_errors() {
     done
     update_setup "$current-ok"
     cm_run update --dry-run --check -q --color=never
-    [[ "$cm_status" -eq 0 ]] || fail "accepted options: exit $cm_status: $cm_err"
+    [[ "$cm_status" -eq 100 ]] || fail "accepted options: exit $cm_status: $cm_err"
 }
 
 # update_keys: the six repo paths codeo update fetches.
@@ -3603,6 +3774,14 @@ cases=(
     t_update_colour
     t_update_skew_line
     t_update_size_format
+    t_check_exits_0_when_current
+    t_check_lists_files_and_exits_100_when_behind
+    t_check_changes_nothing
+    t_check_same_version_differing_files_is_behind
+    t_check_without_codeo_home
+    t_check_failures_are_1_not_100
+    t_check_man_page_problem_is_a_note
+    t_check_quiet_is_exit_code_only
     t_update_old_download_says_unknown
     t_update_failed_download_changes_nothing
     t_update_empty_file_refused
