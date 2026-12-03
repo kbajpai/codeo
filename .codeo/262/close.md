@@ -8,14 +8,26 @@
 
 ## Where this stands
 
-QC round 3 is clear. Before the pull request opens, one overlap needs an answer (Q1). The dossier is still live under `.codeo/262/`; nothing is archived and no pull request exists.
+QC round 3 is clear. Q1 (#201) is answered A; Q2 (#272, a new overlap) is open. The dossier is still live under `.codeo/262/`; nothing is archived and no pull request exists.
 
 ## Questions
 
-1. `overlap.sh 262` printed `201	docs/updating.md` and `201	glob:docs/updating.md`: #201 (branch `feat/201-add-server-side-backstop-issue`, assignee kbajpai, step qc, working, last verdict "round 2 — back to /codeo:plan") lists `glob:docs/updating.md` in its footprint, and this branch changes the page heavily (the "Updating the codeo host command" section). #201's own `sequenced:` line says "beside #262 — docs/updating.md, different sections (Q15)". How should this pull request go?
+### Q1
+
+`overlap.sh 262` printed `201	docs/updating.md` and `201	glob:docs/updating.md` (tokens: `docs/updating.md`, `glob:docs/updating.md`): #201 (branch `feat/201-add-server-side-backstop-issue`, assignee kbajpai, step qc, working, last verdict "round 2 — back to /codeo:plan") lists `glob:docs/updating.md` in its footprint, and this branch changes the page heavily (the "Updating the codeo host command" section). #201's own `sequenced:` line says "beside #262 — docs/updating.md, different sections (Q15)". How should this pull request go?
    - **A. Proceed and coordinate** (recommended): the two edit different sections, #201 already recorded that, and the second to merge resolves any textual conflict; `close` re-checks for a conflict with `main` on each pass.
    - **B. Sequence after #201**: hold this pull request until #201 merges.
    - **C. Re-scope**: move this branch's `docs/updating.md` changes out.
+
+   Answer: A — proceed and coordinate (the engineer: "Proceed & Coordinate").
+
+
+### Q2
+
+A new overlap appeared after Q1 was answered. `overlap.sh 262` printed `272	.devcontainer/README.md`, `272	docs/container-templates.md`, `272	templates/containers.manifest` and their `glob:` forms (`glob:.devcontainer/README.md`, `glob:docs/container-templates.md`, `glob:templates/containers.manifest`): #272 (branch `feat/272-check-tools-project-declares-present`, assignee kbajpai, step plan, working, waits `/codeo:implement`) lists all three in its footprint, and this branch changes them. #272's `sequenced:` line says "beside #262 — the manifest, .devcontainer/README.md and docs/container-templates.md, different lines; same rule (Q5, Q8)": the second to merge rebases and re-runs `containers.sh --stamp`. How should this pull request go?
+   - **A. Proceed and coordinate** (recommended): #272 has already agreed to the rebase-and-restamp rule, and it has no code yet.
+   - **B. Sequence after #272**: hold this pull request until #272 merges.
+   - **C. Re-scope**: move these three files' changes out.
 
    Answer: _pending_
 
@@ -30,3 +42,4 @@ _Pending_
 ## Log
 
 - 2026-12-03 — close: QC round 3 clear, no pull request; overlap with #201 on `docs/updating.md` raised as Q1, nothing archived · cost: codeo 1.0.14 · 1m · sonnet-5-5 30k in + 624k cached / 2k out
+- 2026-12-03 — close: Q1 answered A; a new overlap with #272 raised as Q2, nothing archived · cost: codeo 1.0.14 · 7m · sonnet-5-5 33k in + 1.3M cached / 5k out
