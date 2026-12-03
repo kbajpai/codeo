@@ -90,6 +90,7 @@ As sketched; `--dry-run` and `--check` are exact synonyms. With #260 folded in, 
 **Options:** proceed and coordinate (my recommendation: the edits touch different paragraphs) · sequence after #257 · re-scope.
 
 **Answer:**
+Proceed and coordinate. (Engineer, 2026-12-03: "Q5 - Proceed & Coordinate"; recorded by the skill.)
 
 ### Q6 — #263 (shell completions) plans edits to the same command, man page, manifest, tests and docs as this plan. How do you want to handle it?
 
@@ -98,6 +99,7 @@ As sketched; `--dry-run` and `--check` are exact synonyms. With #260 folded in, 
 **Options:** sequence after #263 · proceed and coordinate (my recommendation: this plan merges first; #263 completes `--check`, `--dry-run`, `--version`, `-q`, `--color` once they exist, and both re-run `containers.sh --stamp` on rebase) · re-scope.
 
 **Answer:**
+Proceed and coordinate. (Engineer, 2026-12-03: "Q6 - Proceed & Coordinate"; recorded by the skill.)
 
 ## Notes
 
@@ -113,7 +115,7 @@ As sketched; `--dry-run` and `--check` are exact synonyms. With #260 folded in, 
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command.test.sh, tests/manpage.test.sh, docs/updating.md, docs/setting-up.md, docs/container-templates.md, changelog.d/262.md, docs/plans/2026-12-03-update-release-tags-and-check-262.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6)
 ```
 
 ## Outcome
