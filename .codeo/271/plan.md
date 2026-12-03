@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, resumed. The draft plan was approved and written to `docs/plans/2026-12-03-image-dockerfile-drift-271.md` (unstaged). The footprint is committed. `overlap.sh` then printed nine overlaps with #201 and #262 in the `glob:` form, which Q5 and Q6 did not quote, so Q7 and Q8 restate them. Both are open; `## Outcome` stays pending until they are answered.
+Round 1, complete. All eight questions are answered, the plan is written to `docs/plans/2026-12-03-image-dockerfile-drift-271.md` and committed, and the outcome is below. Next: `/codeo:implement`.
 
 What the code says today, in short:
 
@@ -87,6 +87,7 @@ Go with the recommended option (engineer, in conversation: "GO with your picks")
 **Options:** proceed and coordinate (recommended: new blocks only; whoever merges second rebases and re-runs `containers.sh --stamp`) · sequence after #201 · re-scope.
 
 **Answer:**
+Proceed and coordinate, the recommended option, as for Q5 (engineer, in conversation: "Commit, Push & then /codeo:implement" while Q7 and Q8 were open).
 
 ### Q8 — #262 overlaps this plan at `glob:.devcontainer/README.md`, `glob:docs/container-templates.md` and `glob:templates/containers.manifest`: proceed, sequence or re-scope?
 
@@ -95,6 +96,7 @@ Go with the recommended option (engineer, in conversation: "GO with your picks")
 **Options:** proceed and coordinate (recommended, on the same rebase-and-restamp rule) · sequence after #262 · re-scope.
 
 **Answer:**
+Proceed and coordinate, the recommended option, as for Q6 (engineer, in conversation, same words).
 
 ## Notes
 
@@ -105,22 +107,35 @@ Calls I intend to make in the draft unless an answer says otherwise; each will b
 - **`codeo.ref`** is the commit of the checkout the context came from, with `-dirty` appended when `.devcontainer` has uncommitted changes, and `unknown` when the context is not in a Git checkout (a bare `CODEO_CONTEXT` directory) or Git is unusable.
 - **The fix named** is `codeo home --rebuild` in the home container and `codeo issue <N> --rebuild` in an issue container; the name is taken from the container's own name.
 - **doctor's `image` check** prints nothing outside a container and nothing in a sandbox.
-- **No task runs on the engineer's host.** The launcher is tested against the stub `docker` that `tests/cmd-mode.test.sh` and `tests/host-launch.test.sh` already use.
+- **One task runs on the engineer's host** (Task 8, last): a stub `docker` cannot show that BuildKit's export of a remote context works. Every other task is proved by the stubbed suite.
 - The issue lists "defaulting the build context to the local checkout" as a follow-up; #273 has since merged it. Nothing here depends on it.
+
+## Outcome
+
+Plan: `docs/plans/2026-12-03-image-dockerfile-drift-271.md`, a scoped, executable plan of eight tasks (no separate reference doc: the decisions sit in the plan's *Decision* section).
+
+**Decisions** (Q1-Q4, the engineer: go with the recommended option each time):
+- The launcher labels the image (`codeo.dockerfile.sha256`, `codeo.ref`), prints `built from <commit>, Dockerfile <hash>` and passes the two values into the container as environment variables at `docker run`; a new managed script `.devcontainer/scripts/image-check.sh` compares them with the clone's Dockerfile, and `devcontainer-start.sh` and `doctor.sh` both report its verdict.
+- A VS Code-built image: silent at start, `ok … cannot verify` in doctor. A launcher-built image with no record: a TODO at start, `ok … cannot verify` in doctor. Only a mismatch fails doctor.
+- A remote build is fetched with Docker and built from the fetched copy, so the hash is of what was built.
+- The hash ignores line endings.
+
+**Rejected:** `ARG`/`LABEL` in the Dockerfile; the Dockerfile copying itself into the image; a host `git clone` for remote builds; recording no hash for remote builds.
+
+**Overlaps** (Q5-Q8): #201 and #262, answered proceed and coordinate; whoever merges second rebases and re-runs `containers.sh --stamp`.
+
+**Documentation moved:** `.devcontainer/README.md`, `docs/container-templates.md`, `docs/troubleshooting.md`; `docs/setting-up.md` moves nothing. No intake question was resolved here; no issue was filed; the optional `engineering` skills were not used.
 
 ### Footprint
 
 files: .devcontainer/scripts/image-check.sh, .devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-container.sh, .devcontainer/scripts/devcontainer-start.sh, scripts/doctor.sh, templates/containers.manifest, tests/image-check.test.sh, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, .devcontainer/README.md, docs/container-templates.md, docs/troubleshooting.md, changelog.d/271.md, docs/plans/2026-12-03-image-dockerfile-drift-271.md
 wiki: none
 exclusive: none
-sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, templates/containers.manifest, docs/container-templates.md, docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q5); beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6)
-
-## Outcome
-
-_Pending — written at the hand-off._
+sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, templates/containers.manifest, docs/container-templates.md, docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q5, Q7); beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6, Q8)
 
 ## Log
 
 - 2026-12-03 — Q1-Q6 raised · cost: codeo 1.0.14 · 2m · fable-5-2 92k in + 568k cached / 9k out
 - 2026-12-03 — Q1-Q6 answered in conversation; draft written to .codeo/271/plan-draft.md, awaiting approval · cost: codeo 1.0.14 · 25m · fable-5-2 103k in + 927k cached / 15k out · sonnet-5-5 121k in + 531k cached / 20k out
 - 2026-12-03 — draft approved, plan file written; footprint committed; Q7-Q8 raised (overlap.sh glob form of Q5-Q6) · cost: codeo 1.0.14 · 28m · fable-5-2 103k in + 927k cached / 15k out · sonnet-5-5 132k in + 830k cached / 22k out
+- 2026-12-03 — planned: docs/plans/2026-12-03-image-dockerfile-drift-271.md; Q7-Q8 answered by the engineer's go-ahead · cost: codeo 1.0.14 · 31m · fable-5-2 103k in + 927k cached / 15k out · sonnet-5-5 138k in + 1.5M cached / 27k out
