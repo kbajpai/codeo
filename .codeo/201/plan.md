@@ -9,9 +9,7 @@
 
 ## Where this stands
 
-Round 1. The issue, the live rulesets of `kbajpai/codeo`, `plugins.sh`, `doctor.sh`, `ci.yml`,
-`qc-verdict.sh` and the release checklist are read. Q1-Q8 are raised and nothing is drafted yet:
-each of them changes which files the plan touches. Blocked on Q1-Q8.
+Round 1. Q1-Q10 answered (the overlap questions Q9-Q10 with #262 and #263 included). The plan is drafted at `.codeo/201/plan-draft.md` and waits for the engineer's approval.
 
 ## Questions
 
@@ -34,6 +32,7 @@ criterion as written and closes D6 at the same time) · wait for a second collab
 stays 0 behind a config key · you name another.
 
 **Answer:**
+Enforce now: one approving review and code-owner review required on the default branch, admin bypass changed from `always` to `pull_request`. (Engineer, 2026-12-03: "Go with your picks & proceed", the recommended option; recorded by the skill.)
 
 ### Q2 — On issue branches, who may still delete and force-push?
 
@@ -52,6 +51,7 @@ as above (my recommendation) · block force-push only and leave deletion open, w
 acceptance criterion 1 · block both with no bypass at all, so merged branches are never deleted.
 
 **Answer:**
+Block deletion and force-push on `feat/**`, `fix/**`, `docs/**` and `issue/**` for everyone but admins. `/codeo:close` is adjusted to expect a refused deletion and print the command for an admin; `/codeo:cleanup` is not changed (it does not print issue-branch deletions). (Engineer, 2026-12-03: "Go with your picks & proceed", the recommended option; recorded by the skill.)
 
 ### Q3 — Which gating checks must run the base branch's copy, and how?
 
@@ -72,6 +72,7 @@ CODEOWNERS (my recommendation) · both from the base: the base's `tests/run.sh` 
 tree in a job with no token and no secrets, accepting the risk · neither moves, CODEOWNERS alone.
 
 **Answer:**
+`qc-verdict` runs the base branch's script from a `pull_request_target` workflow; `tests` stays on the head, behind the CODEOWNERS review of `tests/**` and `.github/**`. (Engineer, 2026-12-03: "Go with your picks & proceed", the recommended option; recorded by the skill.)
 
 ### Q4 — Where does the plugin allow-list live?
 
@@ -92,6 +93,7 @@ by the code-owner review at merge time, after the container has already installe
 key read from the checkout · hard-coded in `plugins.sh`.
 
 **Answer:**
+`plugin.allow`, read from the default branch on `origin`; when the base config has none, the allow-list is the base config's own `plugin.repo`. (Engineer, 2026-12-03: "Go with your picks & proceed", the recommended option; recorded by the skill.)
 
 ### Q5 — What does "a pinned SHA" mean for a release tag, given this repository pins itself?
 
@@ -113,6 +115,7 @@ requirement's "pinned SHA" is not met.
 follow-up pull request after each release · tag only.
 
 **Answer:**
+Optional `plugin.sha`, verified when present; codeo's own config leaves it out. (Engineer, 2026-12-03: "Go with your picks & proceed", the recommended option; recorded by the skill.)
 
 ### Q6 — Does `doctor` demand the full rule set from every project that uses codeo?
 
@@ -133,6 +136,7 @@ optional is not one, and the fix is one script, see Notes) · assert it only whe
 per-rule opt-out list in the config.
 
 **Answer:**
+Always assert the full set, in every project, as separate `doctor` rows. (Engineer, 2026-12-03: "Go with your picks & proceed", the recommended option; recorded by the skill.)
 
 ### Q7 — What is D12, and does it belong in this plan?
 
@@ -148,6 +152,7 @@ the dossier checker and their tests to a plan that otherwise stays in GitHub set
 asked for (my recommendation) · in this plan: tell me which field and where · drop it.
 
 **Answer:**
+Out of this plan. Recorded under `## Notes` as later work, to be filed with `/codeo:issue` once D12 is described. (Engineer, 2026-12-03: "Go with your picks & proceed", the recommended option; recorded by the skill.)
 
 ### Q8 — How is acceptance criterion 1 proved, with one collaborator?
 
@@ -165,6 +170,23 @@ release checklist for when a second collaborator joins) · a live test with a se
 both.
 
 **Answer:**
+Configuration evidence; the live test with a second account is a line in the release checklist. (Engineer, 2026-12-03: "Go with your picks & proceed", the recommended option; recorded by the skill.)
+
+### Q9 — #262 (`feat/262-add-codeo-update-dry-run`, kbajpai, at plan) also edits `glob:templates/containers.manifest`, `glob:docs/setting-up.md` and `glob:docs/container-templates.md`; how do the two plans coexist?
+
+**Why it matters:** this plan changes `plugins.sh`, a managed template, so its line in `templates/containers.manifest` is re-stamped and three docs pages change; #262 changes the `codeo` template and its man page, so it re-stamps other lines of the same manifest and edits other paragraphs of the same pages. A merge conflict in the manifest is resolved by re-running `bash scripts/containers.sh --stamp`, not by hand.
+**Options:** proceed and coordinate (my recommendation: different lines and paragraphs; whichever merges second re-stamps) · sequence after #262 · re-scope.
+
+**Answer:**
+Proceed and coordinate. (Engineer, 2026-12-03: "Go with your picks & proceed", the recommended option; recorded by the skill.)
+
+### Q10 — #263 (`feat/263-ship-bash-zsh-completions-codeo`, kbajpai, at qc) also edits `glob:templates/containers.manifest`, `glob:docs/setting-up.md` and `glob:docs/container-templates.md`; how do the two plans coexist?
+
+**Why it matters:** the same overlap as Q9, with a plan that is further along and will probably merge first; this plan then rebases and re-runs `bash scripts/containers.sh --stamp`.
+**Options:** proceed and coordinate (my recommendation) · sequence after #263 · re-scope.
+
+**Answer:**
+Proceed and coordinate. (Engineer, 2026-12-03: "Go with your picks & proceed", the recommended option; recorded by the skill.)
 
 ## Notes
 
@@ -188,6 +210,19 @@ Calls I have made and will write into the plan unless an answer above changes th
 - `plugins.sh` is a managed container template, so a change to it also moves
   `templates/containers.manifest`, which #262 and #263 both edit. That overlap is raised as its
   own question once the footprint is drafted.
+
+- 2026-12-03 — later work, not in this plan and not yet an issue: the assignee and override policy as a structured field (D12), once the engineer says what D12 asked for (Q7).
+- 2026-12-03 — later work, not in this plan and not yet an issue: remove the head-run `qc-verdict` job from `ci.yml` once the base-run workflow is on `main` (the new workflow cannot report on the pull request that adds it, so both run until then; see Q3).
+- 2026-12-03 — my calls on top of Q2 and Q4: `/codeo:cleanup` does not print issue-branch deletions, so only `/codeo:close` changes; with no `plugin.allow` on the base branch the allow-list is the base config's own `plugin.repo`, which keeps forks working and still refuses a branch that changes the repository.
+
+### Footprint
+
+```
+files:      .github/CODEOWNERS, .github/rulesets/**, .github/workflows/qc-verdict.yml, tools/rulesets.sh, scripts/doctor.sh, scripts/setup.sh, lib/codename.sh, lib/config-keys.tsv, lib/env.sh, .devcontainer/scripts/plugins.sh, templates/containers.manifest, skills/close/SKILL.md, skills/doctor/SKILL.md, tests/rulesets.test.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, tests/setup.test.sh, tests/close-skill.test.sh, docs/configuration.md, docs/release-checklist.md, docs/handoff.md, docs/troubleshooting.md, docs/setting-up.md, docs/container-templates.md, docs/skills.md, docs/skills-inventory.md, changelog.d/201.md, docs/plans/2026-12-03-server-side-backstop-201.md
+wiki:       none
+exclusive:  skill:close
+sequenced:  beside #262 — templates/containers.manifest, docs/setting-up.md and docs/container-templates.md, different lines (Q9); beside #263 — the same three paths (Q10)
+```
 
 ## Outcome
 
