@@ -139,7 +139,75 @@ Afterwards, restart every open Claude Code session, so it loads the updated plug
 
 ## Updating the codeo host command
 
-A project with containers also runs `codeo update` on the host after a plugin update. It downloads the five host scripts (`codeo` itself, `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh` and `codeo-track.sh`) and then its man page `codeo.1`, printing `downloading <name>` and `downloaded <name>` for each script. A script that fails to download or is not a script changes nothing. The man page and the completions cannot fail the update: a man page that cannot be downloaded or is not a man page, a `HOME` that is not set, or an install into `~/.local/share/man/man1` that fails prints one `codeo: note: <what>; the man page was not updated` line on stderr and the update goes on. After the man page, `codeo update` also writes the two completion files, `~/.local/share/bash-completion/completions/codeo` and `~/.local/share/zsh/site-functions/_codeo`, by running the newly installed `codeo` (`codeo completion bash` and `codeo completion zsh`); a problem with one is one note on stderr and the update goes on. When the man page was installed, its own four lines (`downloading codeo.1`, `downloaded codeo.1`, `installing codeo.1` and `installed codeo.1`) are printed after `codeo-track.sh`, and the last line is `updated codeo, its four scripts and its man page`. Between `installed codeo` and the last line, `codeo update` prints `installing bash completion` and `installed bash completion`, then `installing zsh completion` and `installed zsh completion`, each `installing` line followed by its `installed` line once the file is written (a completion that cannot be installed prints `installing` or nothing, and then its note on stderr). When the man page was not installed, those four `codeo.1` lines are not printed and the last line is `updated codeo and its four scripts`. See [.devcontainer/README.md](../.devcontainer/README.md). An installed `codeo` that predates the man page does not fetch it during that update; the new `codeo` it leaves behind carries a copy of the page, and the first `codeo` command you run afterwards (any command except `update`) writes it to `~/.local/share/man/man1/codeo.1` when nothing is there, without a message and without touching a page that exists. One that predates the completions does not write them either, so run `codeo update` again to install them.
+A project with containers also runs `codeo update` on the host after a plugin update. In codeo's own repository it downloads the highest release tag (`vX.Y.Z`, never `main`), or the release `--version <tag>` names (`v1.0.13` or `1.0.13`); the command of any other project downloads from that project's base branch, looks up no tag and refuses `--version` (exit 2). Either way it installs `codeo`, its four scripts (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh` and `codeo-track.sh`) and its man page `codeo.1` the files it downloaded. See [.devcontainer/README.md](../.devcontainer/README.md) for the full reference.
+
+```mermaid
+flowchart TD
+    A[codeo update] --> B[find the release tag, or use the base branch]
+    B --> C[download the six files and SHA256SUMS]
+    C --> D{every hash matches?}
+    D -- no --> X[refuse, change nothing, exit 1]
+    D -- yes --> E{any file differs from the installed one?}
+    E -- no --> F[already the newest version, exit 0]
+    E -- yes --> G{--check?}
+    G -- yes --> H[list Would get lines, write nothing, exit 100]
+    G -- no --> I[swap all the files in, codeo last]
+    I --> J[Fetched N files, codeo vA to vB]
+```
+
+Run it with no arguments and it prints one line per file, in the order `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`, `codeo` and `codeo.1`: `Get:<N>` for a file it writes, with its size, and `Hit:<N>` for one that is already identical, which it does not write again. Then `Fetched` counts the `Get` files, and the last line is the version change:
+
+```
+$ codeo update
+Get:1 codeo-container.sh [41.2 kB]
+Get:2 codeo-sandbox.sh [18.7 kB]
+Hit:3 codeo-host.sh
+Get:4 codeo-track.sh [9.4 kB]
+Get:5 codeo [96.3 kB]
+Get:6 codeo.1 [11.8 kB]
+Fetched 5 files (177.4 kB) in 2s
+codeo v1.0.13 → v1.0.14
+```
+
+When every file is already identical it prints one line and exits 0:
+
+```
+$ codeo update
+codeo is already the newest version (v1.0.14).
+```
+
+When the version is the same but a file differs, the last line is `codeo v1.0.14 (files refreshed)`. A completion file that is missing or differs from what the new `codeo` prints is written even then, with `installing bash completion` and `installed bash completion` lines (zsh likewise) after the version line and before the plugin line; an identical one is left alone and not named. A host that was installed from `main` and is ahead of the highest release is moved back to that release, as `--version` would.
+
+`codeo update --check` (`--dry-run` is the same option) downloads and verifies the same way, lists what would change, and writes nothing: no installed file, no `~/codeo` and no man directory is created or touched. It exits 100 when an update would change at least one file (a newer release, the same version with a differing file, or a host ahead of the latest release, which update moves back) and 0 when every file is identical, so a script can test for it:
+
+```
+$ codeo update --check
+Would get:1 codeo-container.sh [41.2 kB]
+Would get:2 codeo-sandbox.sh [18.7 kB]
+Hit:3 codeo-host.sh
+Would get:4 codeo-track.sh [9.4 kB]
+Would get:5 codeo [96.3 kB]
+Would get:6 codeo.1 [11.8 kB]
+Would fetch 5 files (177.4 kB)
+codeo v1.0.13 → v1.0.14
+5 files would change; run codeo update
+$ echo $?
+100
+```
+
+`-q` (`--quiet`) prints only errors; notes are silenced too, so a successful run prints nothing. `--color=auto|always|never` colours the `Get`, `Hit` and version lines: `auto`, the default, colours a terminal and not a pipe, and `NO_COLOR` set to anything turns `auto` off. The progress is plain lines even on a terminal.
+
+Every release publishes a `SHA256SUMS` beside its files, and `update` checks each download against it. A hash that does not match, or a file the sums do not list, is refused with one `codeo:` line and exit 1, and nothing is installed. A release from before `SHA256SUMS` was published has none: `update` prints one `codeo: note: this release publishes no SHA256SUMS; the downloads were not verified` line on stderr and carries on. A project that downloads from its base branch has no release to publish one, so it prints no note, and a `SHA256SUMS` it does serve is enforced the same way.
+
+The install is all or nothing. The files are downloaded and checked into a temporary directory first, and a failed download, check or verification removes it and changes nothing. Only then are the files moved over the installed ones, `codeo` last; a move that fails puts the files already moved back, so nothing changes, and only when a file cannot be put back does the error name which files are new and which are still old (running `codeo update` again then finishes the job). The man page is the one part whose own problems do not fail the update: a page that cannot be downloaded, is not a man page, a `HOME` that is not set, or an install into `~/.local/share/man/man1` that fails prints one `codeo: note: <what>; the man page was not updated` line on stderr and the update goes on, but a page whose hash does not match `SHA256SUMS`, or that the sums omit, is refused like any other file. `codeo update` also writes the two completion files, `~/.local/share/bash-completion/completions/codeo` and `~/.local/share/zsh/site-functions/_codeo`, by running the newly installed `codeo` (`codeo completion bash` and `codeo completion zsh`), when a file is missing or differs from what it prints, and each one it writes is announced by `installing <shell> completion` and `installed <shell> completion` lines on stdout (none under `-q`); a problem with one is one `codeo: note: ...; the <shell> completion was not updated` line on stderr and the update goes on, and `--check` writes neither. A missing completion is restored by running `codeo update` again. An installed `codeo` that predates the man page does not fetch it during that update; the new `codeo` it leaves behind carries a copy of the page, and the first `codeo` command you run afterwards (any command except `update`) writes it to `~/.local/share/man/man1/codeo.1` when nothing is there, without a message and without touching a page that exists. So one `codeo update` is enough.
+
+`update` moves the host command only; `install.sh` moves the plugin, so the two can disagree. When the installed plugin's version or the project's `plugin.ref` differs from the host command's new version, `update` ends with one line when it runs from a project, and `--check` prints it too:
+
+```
+codeo: this host command is v1.0.14, the installed plugin is v1.0.13 and plugin.ref is v1.0.13; see docs/updating.md
+```
+
+Move the plugin and the pin with the install command and [Moving a project's pin](#moving-a-projects-pin). `CODEO_RAW_URL` names the whole base the six files and `SHA256SUMS` are fetched from, so no release is looked up, and `--version` with it is a usage error; `CODEO_REPO_URL` names the repository the release tags are read from.
 
 ## Moving a project's pin
 
