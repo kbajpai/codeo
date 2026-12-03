@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code is read and five questions are open (Q1-Q5); nothing is drafted until they are answered.
+Round 1. All five questions are answered, the plan is written to `docs/plans/2026-12-03-declared-tools-272.md` and awaits commit; the footprint is recorded under Notes and the overlap check is next.
 
 What the code says today, in short:
 
@@ -81,6 +81,15 @@ Go with the recommended option (engineer, in conversation: "Go with your picks")
 Go with the recommended option (engineer, in conversation: "Go with your picks").
 
 ## Notes
+
+### Footprint
+
+```
+files:      lib/config-keys.tsv, lib/env.sh, .devcontainer/scripts/devcontainer-start.sh, scripts/doctor.sh, .codeo/config.json, templates/containers.manifest, tests/devcontainer.test.sh, tests/doctor.test.sh, docs/configuration.md, docs/troubleshooting.md, docs/container-templates.md, .devcontainer/README.md, changelog.d/272.md, docs/plans/2026-12-03-declared-tools-272.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #271 — devcontainer-start.sh, doctor.sh, the manifest, both test files, .devcontainer/README.md, docs/container-templates.md and docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q3); beside #201 — doctor.sh, lib/config-keys.tsv, lib/env.sh, the manifest, both test files and three docs, new lines and blocks; same rule (Q4); beside #262 — the manifest, .devcontainer/README.md and docs/container-templates.md, different lines; same rule (Q5)
+```
 
 ## Outcome
 
