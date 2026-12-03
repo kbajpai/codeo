@@ -10,6 +10,8 @@
 
 Round 4, done: clear, forward to `/codeo:close`. The suite passes, all three criteria are met and no finding blocks. Q1 and Q2 are answered.
 
+## Questions
+
 ### Q1 — #201 overlaps this branch: proceed and coordinate, sequence after #201, or re-scope?
 
 **Why it matters:** `overlap.sh 263` (round 3, exit 0) printed overlaps with #201 that no dossier of this issue has raised:
