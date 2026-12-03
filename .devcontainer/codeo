@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 3
+# codeo-template: 5
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -680,6 +680,28 @@ find_branch() {
     esac
 }
 
+# repo_slug <url>: print owner/repo, the last two parts of a repository URL without a trailing / or .git.
+repo_slug() {
+    local u=${1%/}
+    u=${u%.git}
+    u=${u%/}
+    u=${u//:/\/}
+    printf '%s/%s\n' "$(basename "$(dirname "$u")")" "$(basename "$u")"
+}
+
+# local_checkout: print the root of the git work tree holding the current directory when it is a clone of
+# this project (a .devcontainer/Dockerfile and an origin naming the project's repository) and CODEO_REPO_URL
+# is not set; print nothing otherwise. Call it before run_script changes directory.
+local_checkout() {
+    local top origin
+    [[ -z "${CODEO_REPO_URL:-}" ]] || return 0
+    top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+    [[ -n "$top" && -f "$top/.devcontainer/Dockerfile" ]] || return 0
+    origin=$(git remote get-url origin 2>/dev/null) || return 0
+    [[ "$(repo_slug "$origin")" == "$(repo_slug "https://github.com/kbajpai/codeo.git")" ]] || return 0
+    printf '%s\n' "$top"
+}
+
 # run_script <script> <args...>: run a script from the home directory; its exit status is ours.
 run_script() {
     local script
@@ -697,6 +719,9 @@ cmd_home() {
         [[ "$a" == --rebuild ]] || short_usage
     done
     ensure_home
+    local checkout
+    checkout=$(local_checkout)
+    if [[ -n "$checkout" ]]; then export CODEO_CHECKOUT="$checkout"; else unset CODEO_CHECKOUT; fi
     run_script codeo-container.sh home "$@"
 }
 
@@ -833,6 +858,13 @@ cmd_issue() {
         branch=$(find_branch "$n")
         valid_branch "$branch" ||
             die "branch $branch found on origin is not a name codeo accepts; pass a branch: codeo issue $n <branch>"
+    fi
+    if [[ "$kind" == container ]]; then
+        local checkout
+        checkout=$(local_checkout)
+        if [[ -n "$checkout" ]]; then export CODEO_CHECKOUT="$checkout"; else unset CODEO_CHECKOUT; fi
+    else
+        unset CODEO_CHECKOUT
     fi
     run_script "codeo-$kind.sh" issue "$n" "$branch" ${rebuild:+"$rebuild"} ${yes:+"$yes"}
 }
