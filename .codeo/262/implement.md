@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q4 are answered (Q1-Q3 proceed and coordinate; Q4 send the footprint back to `/codeo:plan`). All six tasks are built, reviewed and committed and the suite passes. Next: a footprint-only round of `/codeo:plan` adds `tests/codeo-help.test.sh` to the `files:` of `plan.md`'s footprint (Q4), then `/codeo:qc`. The build is `true`, which has nothing to run.
+Round 2 (the send-back from `qc.md` round 1) is built: the interrupt-during-swap fix (F1) and the smaller findings F4-F7, with `origin/main` (#263) merged in. Nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -60,6 +60,9 @@ Send it back to `/codeo:plan` for a footprint-only round that adds `tests/codeo-
 - 2026-12-03 — one deferred Minor from Task 5 proved load-bearing and was fixed in e188457: `changelog.d/262.md` said `Config schema: unchanged` where its siblings say `none`, and `tools/changelog.sh` refuses fragments that disagree (two `tests/release.test.sh` cases failed).
 - 2026-12-03 — deviations from the plan, none changing what it builds: `tests/codeo-help.test.sh` changed (Q4); the `update` help text in the `codeo` template was corrected in Task 5's fix round (it carried the same wrong rollback wording as the pages); `cm_run` in `tests/codeo-command.test.sh` runs from a scratch directory and sets `TMPDIR` for the check tests.
 
+- 2026-12-03 — round 2 deferred Minors from the scoped re-review, none blocking: a real Ctrl-C reaches the whole foreground process group, so if it lands inside a running `mv` that `mv` is killed and the failed-move branch reports `update failed: <file> could not be installed; nothing was changed` with status 1 instead of the interrupted message and 130 (the install is still rolled back); the man-page-only swap and the part-way-plus-signal paths have no test of their own.
+- 2026-12-03 — qc.md round 1 findings F2, F3, F8 and F9 were not fixed here: F2 (`CODEO_RAW_URL` pointed at a branch refuses after the next release because the committed `SHA256SUMS` goes stale), F3 (a failed `SHA256SUMS` fetch of any kind installs unverified), F8 (`curl` has no connect or total timeout while `git` is capped at 20 s) and F9 (`upd_plugin_line` runs `.devcontainer/scripts/codeo-root.sh` from the current directory). Later work, no issue number yet: bound `curl` with `--connect-timeout` and `--max-time` in `codeo update`; refuse, or say so loudly, when a `CODEO_RAW_URL` that is a branch has a stale `SHA256SUMS`; run `upd_plugin_line` without executing a script from the current directory.
+
 ## Outcome
 
 **Built.** All six tasks of `docs/plans/2026-12-03-update-release-tags-and-check-262.md`, as commits `01b1f7f`..`e188457` on this branch (a task's fixes are separate commits):
@@ -81,7 +84,38 @@ Then `699a7a8` merges `origin/main` (#257 and #264 had merged): stamps, manifest
 
 **Whole-branch review.** Ready to merge; its Minors are listed under Notes.
 
+### Round 2
+
+2026-12-03
+(send-back from qc.md round 1)
+
+**Answered.** `qc.md` round 1 sent the change back for F1 (blocking, the code's). Each finding was checked against the code and the plan before any change: F1 was confirmed by reading `upd_swap` and `cmd_update` (`trap 'exit 130' INT` / `trap 'exit 143' TERM` stay armed while the moves run, and `upd_cleanup` removes `$upd_tmp/old`, the backups) and by the reviewer's reproduction. F4-F7 were non-blocking; QC called fixing them cheap and they were taken in this round. F2, F3, F8 and F9 were not touched (see Notes).
+
+**Built.**
+- `59531c9` — F1: `upd_swap` records an INT or TERM that arrives while the files are moved (it does not exit), and after every move rolls back what was moved through the new `upd_undo` (the old rollback, now shared with the failed-`mv` branch) and exits 130 or 143 with `codeo: interrupted; nothing was changed`; only when a restore fails does the part-way message appear, still with the signal's status. A signal that lands after the last move also rolls back, so an interrupt never leaves a completed-but-interrupted install. New `t_update_signal_during_swap_changes_nothing` interrupts after each of the six moves (INT) and after the third (TERM) with the snapshot, exit status and stderr asserted; it failed on the old code at every position (files changed, empty stderr). F4: in `--check` the plugin/pin line now prints after `N files would change; run codeo update`, as a real update ends with it (`t_check_skew_line_is_last`). F5, F6 and F7: the help text and the man page now say exit 100 means update would change at least one file (a newer release, the same version with a differing file, or a host ahead of the latest release, which update moves back), that each script must be non-empty and start with `#!`, and that `CODEO_RAW_URL` is also used, defaulting to the repository's main branch, to fetch a script missing from the home directory.
+- `5d6a6f5` — the same exit-100 wording in `.devcontainer/README.md` (the `codeo update` paragraph and the exit-status table) and `docs/updating.md` (the `--check` paragraph).
+- `2103bb1` — merge of `origin/main` (below).
+
+**Base moved: #263 merged first.** `sync-main.sh` merged `origin/main` (one commit, 0082fb8, "ship bash and zsh completions") with conflicts in nine files; as agreed in `plan.md` Q6 and `Q2` above (proceed and coordinate, whoever merges second merges `main` and re-stamps), this branch resolved them. How:
+- `templates/containers/.devcontainer/codeo` and `.devcontainer/codeo` (six hunks): kept our `cmd_update` and everything it uses; took #263's `upd_comp_note` and `upd_completions` and call `upd_completions "$self"` at the end of a real update, after the `codeo vA → vB` line and before the plugin-skew line. Its two progress lines (`installing <sh> completion`, `installed <sh> completion`) now go through `upd_say`, so `-q` silences them; notes stay on stderr. `--check` and the already-newest path write no completions, and the completions are generated by the new codeo on the host, so `SHA256SUMS` does not cover them. Help text and ENVIRONMENT merged both sides (the update entry names the completion files; `HOME` names the man and completion directories). Our version of #263's old `cmd_update` comment was dropped.
+- `templates/containers/.devcontainer/codeo.1` and `.devcontainer/codeo.1`: our `update` entry kept, with #263's sentence about the completions added.
+- `.devcontainer/README.md` and `docs/updating.md`: our rewritten `codeo update` text kept, #263's completions sentence added; #263's old progress-output description (`downloading <name>`, `version: ...`) was dropped because it describes output this branch replaced.
+- `templates/containers.manifest` and the two stamps: re-generated (`bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp`, `--force`; `--check` and `man-embed.sh --check` both exit 0).
+- `tests/codeo-help.test.sh`: both sides (our `CODEO_REPO_URL` on the `update` line and #263's `completion` line).
+- `tests/codeo-command.test.sh` (five hunks): kept every one of our `t_update_*`/`t_check_*` cases and #263's `update_codeo_body` helper and completion cases; #263's two cases that assert the old `downloading`/`version:` wording were dropped, and its remaining cases adapted to our output. Every served `codeo` body now answers `completion bash|zsh`. New: `t_update_check_writes_no_completion`, `t_update_quiet_silences_completion_lines`.
+- One source change the merge needed: `comp_options` in the template (#263's completion generator) skipped `--version <tag>` and printed `--color=WHEN` with its argument, so `codeo update -<TAB>` lacked both of this branch's new options; its pattern now accepts an optional ` <arg>` and strips `=...` from the flag (`tests/completion.test.sh` failed before it).
+Also changed on `main` and re-checked against this branch's work: `docs/home-checkout.md`, `docs/quickstart.md`, `docs/setting-up.md`, `docs/container-templates.md`, `tests/quickstart.test.sh`, `tests/manpage.test.sh`, `changelog.d/263.md` — wording about completions only, no overlap with `cmd_update`; they merged cleanly.
+
+**Documentation changed.** `.devcontainer/README.md`, `docs/updating.md` and the man page (with the help text) as above. No page the plan did not name was written.
+
+**Build result.** The configured `shell` suite's build is `true`: exit 0, nothing to run. (Not graded here: `bash tests/run.sh` was run on the merged tree after the last commit and ended `all cases passed`; `/codeo:qc` grades.)
+
+**Review of this round.** A scoped re-review (sonnet) found F1, F4, F5, F6 and F7 ADDRESSED and no Critical or Important new breakage; two Minors, both recorded under Notes.
+
+**Deviations from the plan.** None changing what it builds. The `comp_options` change is outside the plan's task text but inside its footprint (the `codeo` template) and was forced by #263; this round did not run the sub-skill's ledger and review-package machinery for the one fix task (a brief, one implementer and one scoped re-review were used instead).
+
 ## Log
 
 - 2026-12-03 — Q1-Q4 raised after building Tasks 1-6 (commits 01b1f7f..e188457, merge 699a7a8) · cost: codeo 1.0.14 · 117m · sonnet-5-5 1.1M in + 36.7M cached / 227k out
 - 2026-12-03 — Q1-Q4 answered; implemented and handed off (round 1) · cost: codeo 1.0.14 · 1m · sonnet-5-5 4k in + 1.6M cached / 5k out
+- 2026-12-03 — round 2: send-back from qc round 1 answered (F1, F4-F7), origin/main merged (#263), handed off · cost: codeo 1.0.14 · 47m · sonnet-5-5 224k in + 14.8M cached / 58k out
