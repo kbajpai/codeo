@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# codeo-template: 3
+# codeo-template: 4
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs only Docker: it builds the image from the repository's .devcontainer/, runs the
 # container with the same name, volumes, memory cap and git config as the VS Code route, clones the
 # repository into it and runs the container's start script in cmd mode (CODEO_CMD_MODE=1).
+# It records what the image was built from (the SHA-256 of its Dockerfile and the commit) as two image labels and passes both
+# into the container, whose start script compares the Dockerfile with the clone's.
 #
 #   codeo-container.sh home [--rebuild]
 #   codeo-container.sh issue <N> <branch> [--rebuild] [--yes]
@@ -57,6 +59,9 @@ DESCRIPTION
   Build the dev container image from the repository's .devcontainer/, run the container with the
   same name, volumes, memory cap and git config as the VS Code route, clone the repository into it
   and run the container's start script. It needs only bash 3.2 or later and Docker.
+
+  The image is labelled with the SHA-256 of the Dockerfile it was built from and with the commit, and
+  both are passed into the container, whose start script compares that Dockerfile with the clone's.
 
   Commands:
     home    start the home container, codeo-home, on the base branch
@@ -208,11 +213,93 @@ choose_context() {
     echo "codeo-container: building $image from $build_context ($why)" >&2
 }
 
+# sha256_of <file>: print the SHA-256 of the file with carriage returns removed (so a CRLF and an LF checkout agree).
+sha256_of() {
+    local sum
+    if command -v sha256sum >/dev/null 2>&1; then
+        sum=$(tr -d '\r' <"$1" | sha256sum) || return 1
+    elif command -v shasum >/dev/null 2>&1; then
+        sum=$(tr -d '\r' <"$1" | shasum -a 256) || return 1
+    else
+        return 1
+    fi
+    echo "${sum%% *}"
+}
+
+# local_ref <dir>: print the commit <dir> is in, with -dirty added when <dir> has uncommitted changes; unknown when
+# git is not usable, <dir> is not a directory or is in no git work tree.
+local_ref() {
+    local head
+    if [[ -d "$1" ]] && git_is_usable && head=$(git -C "$1" rev-parse HEAD 2>/dev/null); then
+        if [[ -n "$(git -C "$1" status --porcelain -- . 2>/dev/null)" ]]; then head="$head-dirty"; fi
+        echo "$head"
+    else
+        echo unknown
+    fi
+}
+
+# remote_ref <ref>: print the commit the remote branch <ref> is at; unknown when git is not usable or does not say.
+remote_ref() {
+    local out=''
+    if git_is_usable; then out=$(git ls-remote "$repo_url" "refs/heads/$1" 2>/dev/null) || out=''; fi
+    out=${out%%[[:space:]]*}
+    echo "${out:-unknown}"
+}
+
+# record_of <ref> <remote>: set label_sha (the Dockerfile's hash, empty when unknown) and label_ref (the commit, or
+# unknown) for build_context. A remote context is fetched with Docker first: Docker exports the remote .devcontainer
+# into a temporary directory (export_dir), the hash is of its Dockerfile and build_context becomes that directory, so
+# the hash is of exactly what is built. When the export fails, build_context stays the remote and the hash stays empty.
+record_of() {
+    local ref=$1 remote=$2
+    label_sha=''
+    if [[ "$build_context" == "$remote" ]]; then
+        label_ref=$(remote_ref "$ref")
+        export_dir=$(mktemp -d 2>/dev/null) || export_dir=''
+        # The Dockerfile on stdin copies the whole context to the output, which docker writes to export_dir.
+        if [[ -n "$export_dir" ]] && docker build -f- -o "type=local,dest=$export_dir" "$remote" <<'DOCKERFILE'
+FROM scratch
+COPY . /
+DOCKERFILE
+        then
+            build_context=$export_dir
+        else
+            if [[ -n "$export_dir" ]]; then rm -rf "$export_dir"; fi
+            export_dir=''
+            echo "codeo-container: note: could not fetch $remote; building from the remote, the image will carry no Dockerfile hash" >&2
+            return 0
+        fi
+    else
+        label_ref=$(local_ref "$build_context")
+    fi
+    if [[ -f "$build_context/Dockerfile" ]]; then label_sha=$(sha256_of "$build_context/Dockerfile") || label_sha=''; fi
+}
+
+# image_label <image> <label>: print the value of the image's label; empty when the label or the image is missing.
+image_label() {
+    local value
+    value=$(docker image inspect --format "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null) || value=''
+    value=${value//$'\r'/}
+    value=${value//$'\n'/}
+    if [[ "$value" == '<no value>' ]]; then value=''; fi
+    echo "$value"
+}
+
+# short_record <ref> <sha>: print "built from <ref, 12 characters of the commit>, Dockerfile <hash, 12 characters or unknown>".
+short_record() {
+    local ref=$1 sha=$2 tail=''
+    if [[ "$ref" == *-dirty ]]; then
+        ref=${ref%-dirty}
+        tail=-dirty
+    fi
+    echo "built from ${ref:0:12}$tail, Dockerfile ${sha:0:12}"
+}
+
 # ensure_container <name> <ref> <rebuild:0|1> <fresh_only:0|1> <yes:0|1>: leave the container running, creating it
 # (and its image) when missing. --rebuild removes it first; the volumes are never touched. With fresh_only
 # (issue) a container that exists and is not being rebuilt is refused rather than reused.
 ensure_container() {
-    local name=$1 ref=$2 rebuild=$3 fresh_only=$4 yes=${5:-0} state build_context n="" tracked=0 built=0
+    local name=$1 ref=$2 rebuild=$3 fresh_only=$4 yes=${5:-0} state build_context n="" tracked=0 built=0 export_dir='' label_sha='' label_ref='' rc=0 image_sha image_ref
     case "$name" in codeo-[0-9]*) tracked=1; n=${name#codeo-} ;; esac
     state=$(container_state "$name")
     if [[ "$fresh_only" == 1 && "$rebuild" == 0 && "$state" != missing ]]; then
@@ -241,13 +328,23 @@ ensure_container() {
     esac
     if [[ "$rebuild" == 1 ]] || ! docker image inspect "codeo-dev:$name" >/dev/null 2>&1; then
         choose_context "$ref" "$fresh_only" "codeo-dev:$name"
-        docker build -t "codeo-dev:$name" "$build_context"
+        record_of "$ref" "$repo_url#$ref:.devcontainer"
+        if [[ -n "$label_sha" ]]; then
+            docker build -t "codeo-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" "$build_context" || rc=$?
+        else
+            docker build -t "codeo-dev:$name" --label "codeo.ref=$label_ref" "$build_context" || rc=$?
+        fi
+        if [[ -n "$export_dir" ]]; then rm -rf "$export_dir"; fi
+        if [[ "$rc" -ne 0 ]]; then exit "$rc"; fi
+        echo "codeo-container: $(short_record "$label_ref" "${label_sha:-unknown}")" >&2
         built=1
     fi
+    image_sha=$(image_label "codeo-dev:$name" codeo.dockerfile.sha256)
+    image_ref=$(image_label "codeo-dev:$name" codeo.ref)
     docker run -d --init --name "$name" --hostname "$name" --memory=4g \
         -v "$name:/workspaces" -v codeo-gh:/home/dev/.config/gh -v codeo-git:/home/dev/.config/git \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
-        -e CODEO_CMD_MODE=1 "codeo-dev:$name" sleep infinity
+        -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "codeo-dev:$name" sleep infinity
     created_now=1
     docker exec -u root "$name" chown dev:dev /workspaces
     if [[ "$tracked" == 1 ]]; then

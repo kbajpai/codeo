@@ -63,8 +63,33 @@ case "$1" in
             *) echo false ;;
         esac
         ;;
-    image) [[ -e "$d/image" || "${STUB_IMAGE:-}" == present ]] || exit 1 ;;
-    build) : >"$d/image" ;;
+    image)
+        case "$*" in
+            *" --format "*)
+                case "$*" in
+                    *codeo.dockerfile.sha256*) echo "${STUB_LABEL_SHA:-}" ;;
+                    *codeo.ref*) echo "${STUB_LABEL_REF:-}" ;;
+                esac
+                exit 0 ;;
+        esac
+        [[ -e "$d/image" || "${STUB_IMAGE:-}" == present ]] || exit 1 ;;
+    build)
+        case "$*" in
+            *" -o type=local,dest="*)
+                # The export of a remote context: it reads the Dockerfile on stdin and fills dest from remote-dockerfile.
+                IFS= read -r -d "" stdin_text || true
+                printf "%s" "$stdin_text" >"$d/export-stdin"
+                [[ -z "${STUB_EXPORT_RC:-}" ]] || exit "$STUB_EXPORT_RC"
+                all=$*
+                dest=${all##*dest=}
+                dest=${dest%% *}
+                if [[ -e "$d/remote-dockerfile" ]]; then
+                    IFS= read -r -d "" body <"$d/remote-dockerfile" || true
+                    printf "%s" "$body" >"$dest/Dockerfile"
+                fi
+                exit 0 ;;
+        esac
+        : >"$d/image" ;;
     run | start) echo running >"$d/state" ;;
     rm) echo missing >"$d/state" ;;
     exec)
@@ -86,6 +111,10 @@ esac
 exit 0
 STUB
     chmod +x "$cm_dir/bin/docker"
+    # The script itself calls these (the record is hashed, the export made in a scratch directory); the stub docker stays builtins only.
+    local tool
+    for tool in mktemp tr sha256sum rm; do ln -sf "$(command -v "$tool")" "$cm_dir/bin/$tool"; done
+    mkdir -p "$cm_dir/tmp"
     cat >"$cm_dir/track.sh" <<'TRK'
 d=${0%/track.sh}
 echo "$*" >>"$d/track"
@@ -104,7 +133,7 @@ cm_run() {
     # The script runs from a copy in s/, so no Dockerfile sits beside it unless a case creates one there.
     mkdir -p "$cm_dir/s"
     cp "$script" "$cm_dir/s/codeo-container.sh"
-    env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} \
+    env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} \
         CODEO_TRACK="${CM_TRACK-$cm_dir/track.sh}" PATH="$cm_dir/bin${cm_git_bin:+:$cm_git_bin}" HOME="$cm_dir" GIT_CONFIG_GLOBAL="$cm_dir/gitconfig" \
         ${CM_GIT_NAME:+GIT_AUTHOR_NAME="$CM_GIT_NAME"} ${CM_GIT_EMAIL:+GIT_AUTHOR_EMAIL="$CM_GIT_EMAIL"} \
         ${CM_CONTEXT:+CODEO_CONTEXT="$CM_CONTEXT"} ${CM_CHECKOUT:+CODEO_CHECKOUT="$CM_CHECKOUT"} \
@@ -121,14 +150,23 @@ cm_with_git() {
 }
 
 # cm_calls: the docker calls the stub logged, one per line.
-cm_calls() { cat "$cm_dir/calls"; }
+cm_calls() { sed "s#$cm_dir/tmp/[A-Za-z0-9._]*#TMPDIR#g" "$cm_dir/calls"; }
+
+# cm_sha <file>: the SHA-256 of the file with CRs removed, as the record holds it.
+cm_sha() { tr -d "\r" <"$1" | sha256sum | cut -d" " -f1; }
+
+# cm_labels <Dockerfile> <ref>: the --label arguments docker build is expected to get.
+cm_labels() { echo "--label codeo.dockerfile.sha256=$(cm_sha "$1") --label codeo.ref=$2"; }
 
 url=https://github.com/kbajpai/codeo.git
 l_info='info'
 l_inspect='inspect --format {{.State.Running}} codeo-home'
 l_image="image inspect codeo-dev:codeo-home"
-l_build="build -t codeo-dev:codeo-home $url#main:.devcontainer"
-l_run='run -d --init --name codeo-home --hostname codeo-home --memory=4g -v codeo-home:/workspaces -v codeo-gh:/home/dev/.config/gh -v codeo-git:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 codeo-dev:codeo-home sleep infinity'
+l_export="build -f- -o type=local,dest=TMPDIR $url#main:.devcontainer"
+l_build="build -t codeo-dev:codeo-home --label codeo.ref=unknown TMPDIR"
+l_lsha='image inspect --format {{index .Config.Labels "codeo.dockerfile.sha256"}} codeo-dev:codeo-home'
+l_lref='image inspect --format {{index .Config.Labels "codeo.ref"}} codeo-dev:codeo-home'
+l_run='run -d --init --name codeo-home --hostname codeo-home --memory=4g -v codeo-home:/workspaces -v codeo-gh:/home/dev/.config/gh -v codeo-git:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-home sleep infinity'
 l_chown='exec -u root codeo-home chown dev:dev /workspaces'
 l_test='exec codeo-home test -d /workspaces/codeo-home/.git'
 l_clone="exec codeo-home git clone --branch main $url /workspaces/codeo-home"
@@ -162,7 +200,7 @@ home_creates_builds_clones_and_starts() {
     cm_setup fresh
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_image" "$l_build" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_image" "$l_export" "$l_build" "$l_lsha" "$l_lref" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$cm_out" == *"devcontainer-start: ready"* ]] || fail "start script output missing: $cm_out"
 }
@@ -226,7 +264,7 @@ home_builds_from_a_local_context_when_codeo_context_is_set() {
     cm_setup context
     CM_CONTEXT=/x cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_image" 'build -t codeo-dev:codeo-home /x' "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_image" "build -t codeo-dev:codeo-home --label codeo.ref=unknown /x" "$l_lsha" "$l_lref" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
 }
 
@@ -240,7 +278,7 @@ identity_is_passed_to_the_start_script_only() {
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     local want="exec -e GIT_AUTHOR_NAME=Ada O'Neil -e GIT_AUTHOR_EMAIL=ada@example.com $l_start_id"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_image" "$l_build" "$l_run" "$l_chown" "$l_test" "$l_clone" "$want")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_image" "$l_export" "$l_build" "$l_lsha" "$l_lref" "$l_run" "$l_chown" "$l_test" "$l_clone" "$want")" ]] \
         || fail "calls were: $(cm_calls)"
     if grep -q GIT_AUTHOR <(cm_calls | grep '^run '); then fail "run carries the identity"; fi
 }
@@ -283,8 +321,9 @@ issue_uses_the_numbered_name_and_the_branch() {
     STUB_BRANCH=$b cm_run issue 113 "$b"
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     want=$(lines "$l_info" 'inspect --format {{.State.Running}} codeo-113' 'image inspect codeo-dev:codeo-113' \
-        "build -t codeo-dev:codeo-113 $url#$b:.devcontainer" \
-        'run -d --init --name codeo-113 --hostname codeo-113 --memory=4g -v codeo-113:/workspaces -v codeo-gh:/home/dev/.config/gh -v codeo-git:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 codeo-dev:codeo-113 sleep infinity' \
+        "build -f- -o type=local,dest=TMPDIR $url#$b:.devcontainer" "build -t codeo-dev:codeo-113 --label codeo.ref=unknown TMPDIR" \
+        "image inspect --format {{index .Config.Labels \"codeo.dockerfile.sha256\"}} codeo-dev:codeo-113" "image inspect --format {{index .Config.Labels \"codeo.ref\"}} codeo-dev:codeo-113" \
+        'run -d --init --name codeo-113 --hostname codeo-113 --memory=4g -v codeo-113:/workspaces -v codeo-gh:/home/dev/.config/gh -v codeo-git:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-113 sleep infinity' \
         'exec -u root codeo-113 chown dev:dev /workspaces' 'exec codeo-113 test -d /workspaces/codeo-113/.git' \
         "exec codeo-113 git clone --branch $b $url /workspaces/codeo-113" \
         'exec -w /workspaces/codeo-113 codeo-113 bash .devcontainer/scripts/devcontainer-start.sh')
@@ -318,7 +357,7 @@ issue_rebuild_and_rerun_follow_home() {
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     local calls
     calls=$(cm_calls)
-    [[ "$calls" == *$'\nrm -f codeo-113\n'* && "$calls" == *"build -t codeo-dev:codeo-113 $url#b:.devcontainer"* ]] \
+    [[ "$calls" == *$'\nrm -f codeo-113\n'* && "$calls" == *"build -t codeo-dev:codeo-113 --label codeo.ref=unknown TMPDIR"* ]] \
         || fail "no rm and build: $calls"
     cm_setup issuererun
     echo running >"$cm_dir/state"
@@ -372,7 +411,7 @@ issue_rebuild_on_another_branch_is_refused() {
     echo running >"$cm_dir/state"
     STUB_IMAGE=present STUB_CLONE=present STUB_BRANCH=feat/old cm_run issue 5 feat/x --rebuild
     ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
-    [[ "$cm_err" == *"(the remote: no local checkout)"$'\n'"$(issue_mismatch_line 5 feat/old feat/x)" ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"(the remote: no local checkout)"$'\n'"codeo-container: built from unknown, Dockerfile unknown"$'\n'"$(issue_mismatch_line 5 feat/old feat/x)" ]] || fail "stderr: $cm_err"
     if grep -q 'devcontainer-start.sh' <(cm_calls); then fail "the start script ran: $(cm_calls)"; fi
 }
 
@@ -523,7 +562,7 @@ issue_records_the_rows_after_the_container_is_made() {
         'track add 152 container codeo-152' 'track add 152 volume codeo-152')" ]] || fail "tracker calls: $all"
     local c_at b_at r_at x_at a_at
     c_at=$(printf '%s\n' "$all" | grep -n '^track confirm' | cut -d: -f1)
-    b_at=$(printf '%s\n' "$all" | grep -n '^build ' | cut -d: -f1)
+    b_at=$(printf '%s\n' "$all" | grep -n '^build -t ' | cut -d: -f1)
     r_at=$(printf '%s\n' "$all" | grep -n '^run ' | cut -d: -f1)
     x_at=$(printf '%s\n' "$all" | grep -n '^exec -u root' | cut -d: -f1)
     a_at=$(printf '%s\n' "$all" | grep -n '^track add 152 image' | cut -d: -f1)
@@ -575,7 +614,7 @@ rebuild_own_container_does_not_prompt() {
     local all rm_at b_at
     all=$(cm_all)
     rm_at=$(printf '%s\n' "$all" | grep -n '^rm -f codeo-152' | cut -d: -f1)
-    b_at=$(printf '%s\n' "$all" | grep -n '^build ' | cut -d: -f1)
+    b_at=$(printf '%s\n' "$all" | grep -n '^build -t ' | cut -d: -f1)
     if [[ -z "$rm_at" || -z "$b_at" ]] || ((rm_at > b_at)); then fail "no rm -f then build: $all"; fi
 }
 
@@ -788,7 +827,7 @@ home_says_the_remote_when_there_is_no_local_checkout() {
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$cm_err" == *"codeo-container: building codeo-dev:codeo-home from $url#main:.devcontainer (the remote: no local checkout)"* ]] \
         || fail "stderr was: $cm_err"
-    [[ "$(cm_calls | grep '^build ')" == "$l_build" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t ')" == "$l_build" ]] || fail "calls were: $(cm_calls)"
 }
 
 home_builds_from_the_dockerfile_beside_the_script() {
@@ -797,13 +836,13 @@ home_builds_from_the_dockerfile_beside_the_script() {
     echo 'FROM scratch' >"$cm_dir/s/Dockerfile"
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-home $cm_dir/s" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-home $(cm_labels "$cm_dir/s/Dockerfile" unknown) $cm_dir/s" ]] || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"codeo-container: building codeo-dev:codeo-home from $cm_dir/s (the local checkout)"* ]] || fail "stderr was: $cm_err"
     printf 'FROM scratch\nRUN true\n' >"$cm_dir/s/Dockerfile"
     : >"$cm_dir/calls"
     cm_run home --rebuild
     ((cm_rc == 0)) || fail "rebuild exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-home $cm_dir/s" ]] || fail "rebuild calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-home $(cm_labels "$cm_dir/s/Dockerfile" unknown) $cm_dir/s" ]] || fail "rebuild calls were: $(cm_calls)"
 }
 
 codeo_checkout_names_the_clone() {
@@ -812,7 +851,7 @@ codeo_checkout_names_the_clone() {
     echo 'FROM scratch' >"$cm_dir/checkout/.devcontainer/Dockerfile"
     CM_CHECKOUT="$cm_dir/checkout" cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-home $cm_dir/checkout/.devcontainer" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-home $(cm_labels "$cm_dir/checkout/.devcontainer/Dockerfile" unknown) $cm_dir/checkout/.devcontainer" ]] || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"(the local checkout)"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -823,7 +862,7 @@ codeo_context_wins_over_a_local_checkout() {
     echo 'FROM scratch' >"$cm_dir/s/Dockerfile"
     CM_CONTEXT=/x CM_CHECKOUT="$cm_dir/checkout" cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-home /x" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-home --label codeo.ref=unknown /x" ]] || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"building codeo-dev:codeo-home from /x (CODEO_CONTEXT)"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -833,7 +872,7 @@ an_explicit_repo_url_skips_the_local_checkout() {
     echo 'FROM scratch' >"$cm_dir/s/Dockerfile"
     CM_REPO=https://example.com/r.git cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-home https://example.com/r.git#main:.devcontainer" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-home --label codeo.ref=unknown TMPDIR" ]] || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"(the remote: CODEO_REPO_URL is set)"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -843,14 +882,14 @@ issue_builds_locally_only_on_the_checkouts_branch() {
     cm_local_clone feat/1
     CM_CHECKOUT="$cm_dir/checkout" cm_run issue 1 feat/1
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-1 $cm_dir/checkout/.devcontainer" ]] || fail "same branch calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-1 $(cm_labels "$cm_dir/checkout/.devcontainer/Dockerfile" unknown) $cm_dir/checkout/.devcontainer" ]] || fail "same branch calls were: $(cm_calls)"
     [[ "$cm_err" == *"(the local checkout)"* ]] || fail "same branch stderr was: $cm_err"
     cm_setup issuebranch2
     cm_with_git
     cm_local_clone feat/1
     CM_CHECKOUT="$cm_dir/checkout" cm_run issue 1 feat/2
     ((cm_rc == 0)) || fail "other exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-1 $url#feat/2:.devcontainer" ]] || fail "other branch calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-1 --label codeo.ref=unknown TMPDIR" ]] || fail "other branch calls were: $(cm_calls)"
     [[ "$cm_err" == *"from $url#feat/2:.devcontainer (the remote branch feat/2: the local checkout is on feat/1)"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -860,6 +899,153 @@ no_build_line_when_the_image_exists() {
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$cm_err" != *building* ]] || fail "stderr was: $cm_err"
 }
+
+# cm_git_repo <dir> <dockerfile text>: a git repository in <dir> on main with .devcontainer/Dockerfile committed. The host's
+# git configuration is not used: the identity is given on the command line.
+cm_git_repo() {
+    mkdir -p "$1/.devcontainer"
+    printf '%b' "$2" >"$1/.devcontainer/Dockerfile"
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$1" init -q -b main
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$1" add .devcontainer/Dockerfile
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 git -C "$1" -c user.name=t -c user.email=t@example.com commit -q -m init
+}
+
+# cm_head <dir>: the commit <dir> is on.
+cm_head() { GIT_CONFIG_GLOBAL=/dev/null git -C "$1" rev-parse HEAD; }
+
+build_labels_the_image_with_the_dockerfile_hash_and_ref() {
+    cm_setup labels
+    cm_with_git
+    cm_git_repo "$cm_dir/checkout" 'FROM scratch\nRUN true\n'
+    CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    local sha head
+    sha=$(cm_sha "$cm_dir/checkout/.devcontainer/Dockerfile")
+    head=$(cm_head "$cm_dir/checkout")
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-home --label codeo.dockerfile.sha256=$sha --label codeo.ref=$head $cm_dir/checkout/.devcontainer" ]] \
+        || fail "calls were: $(cm_calls)"
+    [[ "$sha" =~ ^[0-9a-f]{64}$ ]] || fail "the hash is not 64 hex: $sha"
+}
+
+build_prints_built_from_commit_and_hash() {
+    cm_setup builtfrom
+    cm_with_git
+    cm_git_repo "$cm_dir/checkout" 'FROM scratch\nRUN true\n'
+    CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    local sha head
+    sha=$(cm_sha "$cm_dir/checkout/.devcontainer/Dockerfile")
+    head=$(cm_head "$cm_dir/checkout")
+    [[ "$cm_err" == *"codeo-container: built from ${head:0:12}, Dockerfile ${sha:0:12}"$'\n'* || "$cm_err" == *"codeo-container: built from ${head:0:12}, Dockerfile ${sha:0:12}" ]] \
+        || fail "stderr was: $cm_err"
+    [[ "$cm_err" == *"codeo-container: building codeo-dev:codeo-home from "*"(the local checkout)"* ]] || fail "the building line is gone: $cm_err"
+}
+
+dirty_checkout_appends_dirty() {
+    cm_setup dirty
+    cm_with_git
+    cm_git_repo "$cm_dir/checkout" 'FROM scratch\n'
+    printf 'RUN true\n' >>"$cm_dir/checkout/.devcontainer/Dockerfile"
+    CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    local head sha
+    head=$(cm_head "$cm_dir/checkout")
+    sha=$(cm_sha "$cm_dir/checkout/.devcontainer/Dockerfile")
+    [[ "$(cm_calls | grep '^build -t ')" == *"--label codeo.ref=$head-dirty "* ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t ')" == *"--label codeo.dockerfile.sha256=$sha "* ]] || fail "the hash is not of the edited file: $(cm_calls)"
+    [[ "$cm_err" == *"built from ${head:0:12}-dirty, Dockerfile ${sha:0:12}"* ]] || fail "stderr was: $cm_err"
+}
+
+crlf_dockerfile_hashes_like_lf() {
+    local lf crlf
+    cm_setup crlf_lf
+    cm_with_git
+    cm_git_repo "$cm_dir/checkout" 'FROM scratch\nRUN true\n'
+    CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    lf=$(cm_calls | grep '^build -t ' | sed 's/.*codeo.dockerfile.sha256=\([0-9a-f]*\) .*/\1/')
+    cm_setup crlf_crlf
+    cm_with_git
+    cm_git_repo "$cm_dir/checkout" 'FROM scratch\r\nRUN true\r\n'
+    CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    crlf=$(cm_calls | grep '^build -t ' | sed 's/.*codeo.dockerfile.sha256=\([0-9a-f]*\) .*/\1/')
+    [[ "$lf" =~ ^[0-9a-f]{64}$ ]] || fail "no hash for the LF file: $lf"
+    [[ "$lf" == "$crlf" ]] || fail "LF hashes to $lf, CRLF to $crlf"
+}
+
+# cm_remote_repo: a repository in $cm_dir/remote on main (the remote), its URL in cm_remote_url, and a Dockerfile for
+# the stub's export in $cm_dir/remote-dockerfile.
+cm_remote_repo() {
+    cm_git_repo "$cm_dir/remote" 'FROM scratch\n'
+    cm_remote_url="file://$cm_dir/remote"
+    printf 'FROM scratch\nRUN echo remote\n' >"$cm_dir/remote-dockerfile"
+}
+
+remote_build_exports_then_builds_from_the_export() {
+    cm_setup remoteexport
+    cm_with_git
+    cm_remote_repo
+    CM_REPO=$cm_remote_url cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    local sha head
+    sha=$(cm_sha "$cm_dir/remote-dockerfile")
+    head=$(cm_head "$cm_dir/remote")
+    [[ "$(cm_calls | grep '^build ')" == "$(lines "build -f- -o type=local,dest=TMPDIR $cm_remote_url#main:.devcontainer" \
+        "build -t codeo-dev:codeo-home --label codeo.dockerfile.sha256=$sha --label codeo.ref=$head TMPDIR")" ]] \
+        || fail "calls were: $(cm_calls)"
+    [[ "$(<"$cm_dir/export-stdin")" == $'FROM scratch\nCOPY . /' ]] || fail "the export Dockerfile was: $(<"$cm_dir/export-stdin")"
+    [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+    [[ "$cm_err" == *"built from ${head:0:12}, Dockerfile ${sha:0:12}"* ]] || fail "stderr was: $cm_err"
+}
+
+failed_export_builds_from_the_remote_with_the_ref_label_only() {
+    cm_setup remotefail
+    cm_with_git
+    cm_remote_repo
+    STUB_EXPORT_RC=1 CM_REPO=$cm_remote_url cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    local head
+    head=$(cm_head "$cm_dir/remote")
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-home --label codeo.ref=$head $cm_remote_url#main:.devcontainer" ]] \
+        || fail "calls were: $(cm_calls)"
+    [[ "$cm_err" == *"codeo-container: note: could not fetch $cm_remote_url#main:.devcontainer"*"building from the remote, the image will carry no Dockerfile hash"* ]] \
+        || fail "no note: $cm_err"
+    [[ "$cm_err" == *"built from ${head:0:12}, Dockerfile unknown"* ]] || fail "stderr was: $cm_err"
+    [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+}
+
+codeo_context_directory_outside_git_records_ref_unknown() {
+    cm_setup ctxoutside
+    cm_with_git
+    mkdir -p "$cm_dir/ctx"
+    printf 'FROM scratch\n' >"$cm_dir/ctx/Dockerfile"
+    CM_CONTEXT="$cm_dir/ctx" cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-home $(cm_labels "$cm_dir/ctx/Dockerfile" unknown) $cm_dir/ctx" ]] \
+        || fail "calls were: $(cm_calls)"
+    [[ "$cm_err" == *"built from unknown, Dockerfile $(cm_sha "$cm_dir/ctx/Dockerfile" | cut -c1-12)"* ]] || fail "stderr was: $cm_err"
+}
+
+docker_run_passes_the_labels_as_env() {
+    cm_setup runenv
+    STUB_IMAGE=present STUB_LABEL_SHA=aaa111 STUB_LABEL_REF=bbb222 cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_image" "$l_lsha" "$l_lref" \
+        "${l_run/-e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF=/-e CODEO_IMAGE_DOCKERFILE_SHA256=aaa111 -e CODEO_IMAGE_REF=bbb222}" \
+        "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] || fail "calls were: $(cm_calls)"
+}
+
+docker_run_passes_empty_env_for_an_unlabelled_image() {
+    cm_setup runempty
+    STUB_IMAGE=present cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_image" "$l_lsha" "$l_lref" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
+        || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls)" == *"-e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-home sleep"* ]] || fail "no empty env: $(cm_calls)"
+    cm_setup runnovalue
+    STUB_IMAGE=present STUB_LABEL_SHA='<no value>' STUB_LABEL_REF='<no value>' cm_run home
+    [[ "$(cm_calls)" == *"-e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-home sleep"* ]] || fail "<no value> was passed on: $(cm_calls)"
+}
+
 
 cases=(
     shell_opens_bash_in_the_clone
@@ -883,6 +1069,15 @@ cases=(
     an_explicit_repo_url_skips_the_local_checkout
     issue_builds_locally_only_on_the_checkouts_branch
     no_build_line_when_the_image_exists
+    build_labels_the_image_with_the_dockerfile_hash_and_ref
+    build_prints_built_from_commit_and_hash
+    dirty_checkout_appends_dirty
+    crlf_dockerfile_hashes_like_lf
+    remote_build_exports_then_builds_from_the_export
+    failed_export_builds_from_the_remote_with_the_ref_label_only
+    codeo_context_directory_outside_git_records_ref_unknown
+    docker_run_passes_the_labels_as_env
+    docker_run_passes_empty_env_for_an_unlabelled_image
     identity_is_passed_to_the_start_script_only
     identity_falls_back_to_the_host_environment_then_to_nothing
     a_host_with_only_a_name_passes_only_the_name
