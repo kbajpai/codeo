@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3, stopped at step 2: Q1 is open (a new footprint overlap with #201). The sync found the branch already contains `origin/main` (graded base would be 59b4c8e); the build passes. Nothing else is run until Q1 is answered.
+Round 3, done: back to `/codeo:implement`. The suite passes and all three criteria are met; one edge case (F5, `codeo update` writing the man page while saying it did not, after #264) makes four statements untrue and blocks. Q1 is answered.
 
 ## Questions
 
@@ -117,8 +117,47 @@ Reviewer's verdict, in plain text: "Ready to merge? With fixes"; no Critical iss
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-03
+
+Graded base: 59b4c8ef8dfa081ecb90cb476d1e6304f3b04e5d
+
+(`Behind:` not written: the branch contained `origin/main` when graded; the earlier merge of #264 was made by `/codeo:implement` round 3.)
+
+**Commands run and their output.**
+- `bash scripts/sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`.
+- `bash scripts/overlap.sh 263`: raised #201 (`docs/container-templates.md`, `docs/setting-up.md`, `templates/containers.manifest`) as Q1; answered "proceed and coordinate" (engineer: "Go with your picks"). `bash scripts/overlap.sh --outside 263`: `docs/home-checkout.md`, exit 0 (approved at implement Q1; the plan is on its first round, so not blocking).
+- `bash scripts/scope.sh origin/main HEAD`: `scope: suite shell needed for unclassified paths:` (.codeo/263/*.md, changelog.d/263.md, templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1), `suite.shell=true`.
+- Build: the `shell` suite's build is `true`; exit 0.
+- Test: `bash tests/run.sh` (10m08s), exit 0, `all cases passed`.
+- Overlays: `invariants-extra` and `wiki-rules` exit 3 (none); no invariants file, no shared environment, no `wiki` module.
+
+**Criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Tab completes the commands and each command's flags. | met for bash; the zsh script is generated and read but not executed (no zsh here) | `tests/completion.test.sh` in the full suite; the reviewer drove the bash script (commands, `issue 5 --c`, `default c`, `completion <Tab>`, nothing after `--`) |
+| They are installed and refreshed by `update`. | met | `t_update_installs_completions` (`tests/codeo-command.test.sh`), `tests/quickstart.test.sh` install-line assertions, both in the full suite |
+| A failure to install them leaves the update successful. | met | `t_update_completion_failure_keeps_the_update_successful`, `…_empty_output_is_refused`, `…_not_a_comment_is_refused`, `…_unwritable_directory`, `…_home_unset`, in the full suite |
+
+**Documentation check.** F4 and the folded-in wording are fixed; the merged prose from #264 has no stale "one `codeo update` is enough". The changed doc lines carry no issue number, "now" or "no longer" (hits only in the plan file). One statement is untrue in an edge case, F5.
+
+**Findings.**
+- F4 (blocking in round 2) — fixed by `1fd0a66`..`5fcfcaa`.
+- **F5 — blocking — implement's.** `upd_completions` runs the new codeo as `codeo completion <shell>` (`templates/containers/.devcontainer/codeo:1463`), which is a command other than `update`, so #264's `[[ "$cmd" == update ]] || ensure_man_page` (line 2036) runs inside the update and writes the embedded man page. When the man page download fails or is not a man page, `codeo update` still prints `codeo: note: …; the man page was not updated` and ends with `updated codeo and its four scripts`, yet `~/.local/share/man/man1/codeo.1` is written. The reviewer reproduced it in a temporary `HOME` with a curl stub and no `codeo.1` served; I read lines 1463 and 2036 and they combine as described. Four statements become untrue: `.devcontainer/README.md:116`, `docs/quickstart.md:106` and `docs/updating.md:142` ("any command except `update` writes it"; the page "was not installed" when the last line is `updated codeo and its four scripts`) and the HOME entry of `codeo.1`. Cause: the plan's Task 2 (written before #264) has the update run `codeo completion`, and #264 landed after. Fix either by keeping `ensure_man_page` from running in that call (an environment variable or flag the update sets), with a test that a failed page download leaves no page, or by accepting the behaviour and making the last line and the pages say the page was installed from the embedded copy.
+- **N7 — non-blocking — implement's.** The install line chains the two `completion` redirects after the man-page `curl` with `&&`, so a failed page fetch also skips the completions; the README says a failed page fetch does not stop `codeo` being installed and is silent on the completions (`docs/quickstart.md:75`, `.devcontainer/README.md:107` and `:322`, `docs/setting-up.md:155`). Use `;` before the redirects, or say so in one clause.
+- **N8 — non-blocking — implement's.** The `completion` DESCRIPTION line and the `update` ENVIRONMENT line in the `codeo` help run past the other pages' column width; and in `codeo.1` the hyphens of `bash-completion` and `site-functions` stay unescaped in the `update` and HOME entries (the rest of the earlier N6(e)).
+- **N1, N2, N3, N6(d)** — non-blocking, as in rounds 1 and 2, unchanged: the zsh script is never executed in a test (plan's); a renamed command's `update` writes the fixed completion paths (plan's); values are offered again after one is given (implement's); the install line's `> file` leaves an empty file if `codeo completion` fails (implement's).
+- **F3 — non-blocking — plan's** (as in round 2): `docs/home-checkout.md` is outside the footprint, approved at implement Q1.
+
+Reviewer's verdict, in plain text: "Ready to merge? With fixes"; no Critical issue; its one Important finding is F5.
+
+**Routing.** F5 is the one blocking finding and is implement's; N7 and N8 are cheap to fold into the same round. The rest go to `/codeo:triage` once the dossier is archived.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-03 — qc round 1: back to implement (F1, F2 blocking; N1-N4 non-blocking) · cost: codeo 1.0.14 · 7m · opus-5-5 394k in + 4.8M cached / 26k out · sonnet-5-5 290k in + 1.9M cached / 8k out
 - 2026-12-03 — qc round 2: back to implement (F4 blocking; N1-N3, N5, N6 non-blocking) · cost: codeo 1.0.14 · 9m · opus-5-5 237k in + 2.5M cached / 22k out · sonnet-5-5 146k in + 357k cached / 5k out
 - 2026-12-03 — qc round 3: Q1 raised (overlap with #201) · cost: codeo 1.0.14 · 1m · opus-5-5 197k in + 467k cached / 2k out
+- 2026-12-03 — qc round 3: back to implement (F5 blocking; N7, N8 non-blocking; Q1 answered) · cost: codeo 1.0.14 · 13m · opus-5-5 312k in + 2.7M cached / 19k out · sonnet-5-5 31k in + 2M cached / 7k out
