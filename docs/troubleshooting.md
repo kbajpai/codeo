@@ -86,9 +86,9 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 `/codeo:doctor` shows a table with one row per check (✅ or ❌) and reports every failure; `doctor.sh` prints plain `ok` or `fail` lines without `--markdown`. Each entry below is one check and the fix its own message gives. Paths in the messages below are your project's own.
 
 <details>
-<summary>Checks from /codeo:doctor (16 entries)</summary>
+<summary>Checks from /codeo:doctor (17 entries)</summary>
 
-**config.** `config.json not found at …/.codeo/config.json` means the project has no codeo state: run `/codeo:setup`. An `invalid JSON` message means the file does not parse; fix the file with `jq . .codeo/config.json`, which points at the error. A `schema … is newer than this plugin supports (1); update the plugin` message means the project was set up by a newer codeo: run the install command to get the latest release. A `config.json: missing <key>` message (`.schema`, `.repo.owner`, `.repo.name` or `.baseBranch`) means a required key is absent, and `config.json: repo.owner is still TODO-set-me` (or `repo.name`, or `baseBranch`) means `/codeo:setup` could not read it and wrote the marker: set the value in `.codeo/config.json`. Until you do, `plugin-pin`, `codename`, `config-keys`, `gh-scopes`, `board`, `suites` and, in a project with container scripts, `containers` also fail and report `skipped: config is unusable`, and so does `ruleset`, which reports `skipped: baseBranch is not set` instead only when `baseBranch` is itself `TODO-set-me` (a `baseBranch` key that is missing is `config is unusable`); `priority-labels` prints nothing, `schema` can still say `ok`, and `gh-auth`, `deps`, `overlays` and `superpowers` do not read the config.
+**config.** `config.json not found at …/.codeo/config.json` means the project has no codeo state: run `/codeo:setup`. An `invalid JSON` message means the file does not parse; fix the file with `jq . .codeo/config.json`, which points at the error. A `schema … is newer than this plugin supports (1); update the plugin` message means the project was set up by a newer codeo: run the install command to get the latest release. A `config.json: missing <key>` message (`.schema`, `.repo.owner`, `.repo.name` or `.baseBranch`) means a required key is absent, and `config.json: repo.owner is still TODO-set-me` (or `repo.name`, or `baseBranch`) means `/codeo:setup` could not read it and wrote the marker: set the value in `.codeo/config.json`. Until you do, `plugin-pin`, `codename`, `config-keys`, `gh-scopes`, `board`, `suites` and, in a project with container scripts, `containers` also fail and report `skipped: config is unusable`, and so does `ruleset`, which reports `skipped: baseBranch is not set` instead only when `baseBranch` is itself `TODO-set-me` (a `baseBranch` key that is missing is `config is unusable`); `priority-labels` prints nothing, `schema` can still say `ok`, and `gh-auth`, `deps`, `overlays`, `superpowers` and, in a dev container, `image` do not read the config.
 
 ```
 fail config: config.json not found at /home/you/app/.codeo/config.json
@@ -174,6 +174,12 @@ fail containers: older than the plugin's templates or missing: .devcontainer/cod
 
 ```
 fail image: the image was built from a different Dockerfile than this clone's (image 9be1a7c04d52, built from 3f9c2ab41d07; clone 41d0e7a2c5b8): rebuild it with codeo home --rebuild
+```
+
+**tools.** Printed only in a dev container, and only when `.codeo/config.json` lists `tools`; on a host, in an sbx sandbox, with no list or an empty one, or with an unusable config it prints nothing. It checks that each command name resolves with `command -v`, and does not check versions. `not installed in this container: <names>; add each to the Project toolchain section of .devcontainer/Dockerfile and rebuild the container, or remove it from tools in .codeo/config.json` means the project lists a command the container lacks: install it in the Project toolchain section of `.devcontainer/Dockerfile` and rebuild the container, or remove the name from `tools` if the project does not need it. `tools must be a list of command names, found <type>` means `tools` is not a list, and `tools must be a list of command names; not a command name: <entry>` means an entry is empty, is not a string, or holds whitespace or a `/`: write each as a bare command name such as `shellcheck`. When every name resolves the line is `ok tools: <N> declared, all resolve`. The start script reports the same gap as a TODO when the container starts.
+
+```
+fail tools: not installed in this container: shellcheck; add each to the Project toolchain section of .devcontainer/Dockerfile and rebuild the container, or remove it from tools in .codeo/config.json
 ```
 
 </details>
