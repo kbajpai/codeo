@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 is built and waits for `/codeo:qc`: Tasks 1-8 of the plan are done and reviewed. The build passes (`true`, exit 0) and the whole suite passes (`bash tests/run.sh` exit 0, `bash scripts/containers.sh --check` exit 0). Task 9 is the engineer's own step after the merge and is not part of this branch.
+Round 2 answers QC round 1 and waits for `/codeo:qc`: F1 and F2 are fixed, the build passes and the whole suite passes.
 
 ## Questions
 
@@ -54,6 +54,34 @@ None.
 
 **Parked Minors, none blocking** (the final review triaged each as "leave"): `tools/rulesets.sh check` matches context names by substring and does not check the CODEOWNERS owner; `ruleset-branches` needs deletion and non-fast-forward in one ruleset and an exact glob, and does not paginate past 30 rulesets; `doctor` is stricter than `plugins.sh` on a null or empty `plugin.sha` and on non-string repo or ref; a half pin prints `ok plugin-allow: not pinned` (the `containers` row flags it); the `plugin-allow` message reads `origin/HEAD` when it is unset, with no `git remote set-head origin -a` hint. New, from the final review: `/lib/version.sh` and `/scripts/inflight.sh` are sourced or called by `overlap.sh`, which the base's `qc-verdict.sh` runs, but are not in `.github/CODEOWNERS` or `tools/rulesets.sh`'s required paths; add both before relying on the backstop (cheap, not merge-blocking).
 
+
+### Round 2 — 2026-12-03
+
+(send-back from qc.md round 1)
+
+**What the round answers.** QC round 1 sent the change back for F1 and F2 (both blocking); each was checked against the code first, and both held.
+
+**Fixed.**
+- F1 (e4438c5): `docs/handoff.md` and `changelog.d/201.md` now say the new `pull_request_target` workflow runs the base branch's script and that `ci.yml`'s head-run `qc-verdict` job stays until a follow-up removes it, so the guarantee holds once it is gone.
+- F2 (7c7853c): `plugins.sh` asks for `refs/tags/<ref>` and `refs/tags/<ref>^{}` and prefers the peeled commit, as `codeo_pin_sha` does; a 40-hex `plugin.ref` must equal `plugin.sha` with no lookup; an offline lookup says `the tag <ref> could not be looked up`. `doctor`'s `plugin-allow` applies the same rule; `tests/plugin-allow.tsv` gained a fifth `plugin.sha` column and two rows; the stub `git ls-remote` in `tests/devcontainer.test.sh` now matches exact refnames as real git does, with an annotated-tag case accepted on the commit and refused on the tag object (checked against a real annotated tag in a scratch repo). The template stamp is 4 and `templates/containers.manifest` is re-stamped.
+- F5 (7006c48, 68ec42f): the single-collaborator lockout sentence is in `docs/configuration.md` and `docs/troubleshooting.md`.
+- F6 (6c9b2aa): `.github/CODEOWNERS` and `tools/rulesets.sh`'s `required_paths` gain `/lib/version.sh`, `/scripts/inflight.sh`, `/hooks/`, `/.claude/settings.json`, `/.claude-plugin/` and `/install.sh`.
+- F7, partly (7c7853c, 30e3d51): `plugins.sh`'s header no longer says a refusal uninstalls codeo, and `skills/close/SKILL.md` step 14 says the deletion refusal is expected only for a non-admin closer.
+- Stale pages the scoped re-review found: `docs/troubleshooting.md`, `docs/skills.md`, `docs/configuration.md` and `docs/handoff.md` name the commit-pin rule, the two new refusal reasons and the conditional close wording.
+
+**Documentation pages changed.** `docs/handoff.md`, `docs/configuration.md`, `docs/troubleshooting.md`, `docs/skills.md`, `skills/close/SKILL.md`, `changelog.d/201.md`.
+
+**Build result.** The shell suite's build is `true`: exit 0. After the last commit `bash tests/run.sh` exits 0 ("all cases passed") and `bash scripts/containers.sh --check` exits 0.
+
+**Not done, and why.**
+- F3 (`doctor` resolves the base config from `origin/HEAD` without fetching; `plugins.sh` also fetches and asks origin): left. It needs a decision on whether `doctor` may fetch, and no acceptance criterion depends on it.
+- F4 (no `doctor` row for the `release tags` ruleset or for CODEOWNERS existence): the plan chose these rows; `/codeo:plan`'s.
+- F7's remainder: `"plugin.sha": ""` still fails in `doctor` and is treated as unset by `plugins.sh` (fail-safe); `ruleset-bypass` ignores `exempt`; `ruleset-branches` ignores `ref_name.exclude`; `rulesets.sh check` matches contexts by substring; the workflow's trigger omits `edited`.
+- F8: the six test paths remain outside `plan.md`'s footprint; `/codeo:plan` amends `files:`.
+
+**Review.** The fixes were made by one sonnet subagent and checked by a scoped sonnet re-review (fixes sound, no Critical or Important). Rulings: F3, F4 and the F7 remainder were parked rather than fixed, cost if wrong: a later issue.
+
 ## Log
 
 - 2026-12-03 — implemented: Tasks 1-8 of docs/plans/2026-12-03-server-side-backstop-201.md · cost: codeo 1.0.14 · 164m · sonnet-5-5 1.2M in + 45.4M cached / 261k out
+- 2026-12-03 — implemented round 2: QC round 1's F1, F2, F5, F6 and part of F7 fixed (7c7853c..) · cost: codeo 1.0.14 · 23m · sonnet-5-5 148k in + 4.3M cached / 29k out
