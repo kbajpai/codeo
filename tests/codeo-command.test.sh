@@ -3242,6 +3242,14 @@ t_home_passes_the_clone_it_was_started_in() {
     [[ "$(cm_checkout)" == "$cm_dir/clone" ]] || fail "checkout is '$(cm_checkout)'"
 }
 
+t_home_passes_the_clone_whatever_the_case_of_its_origin() {
+    cm_setup "$current"
+    cm_fakeclone git@github.com:KBajpai/Codeo.git
+    cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(cm_checkout)" == "$cm_dir/clone" ]] || fail "checkout is '$(cm_checkout)'"
+}
+
 t_home_passes_nothing_from_another_repository() {
     cm_setup "$current"
     cm_fakeclone git@github.com:someone/other.git
@@ -3286,6 +3294,7 @@ t_an_inherited_codeo_checkout_is_dropped() {
 
 cases=(
     t_home_passes_the_clone_it_was_started_in
+    t_home_passes_the_clone_whatever_the_case_of_its_origin
     t_home_passes_nothing_from_another_repository
     t_home_passes_nothing_without_a_dockerfile
     t_home_passes_nothing_when_repo_url_is_set

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 2
+# codeo-template: 3
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs only Docker: it builds the image from the repository's .devcontainer/, runs the
 # container with the same name, volumes, memory cap and git config as the VS Code route, clones the
@@ -10,9 +10,10 @@
 #   codeo-container.sh shell home|<N>
 #
 # The image is built from one of three sources, the first that applies: CODEO_CONTEXT, then the local checkout, then the remote.
+# An explicit CODEO_REPO_URL means the remote, unless CODEO_CONTEXT is set.
 #
 # CODEO_CONTEXT   the .devcontainer directory to build the image from (the repository is still cloned from CODEO_REPO_URL)
-# CODEO_CHECKOUT  the root of a codeo clone whose .devcontainer is the local checkout (default: the directory this script is
+# CODEO_CHECKOUT  the root of a codeo clone whose .devcontainer is the local checkout (default: the clone this script sits
 #                 in); it counts when it holds a Dockerfile, and for an issue only when it is on the issue's branch. codeo sets it
 # CODEO_REPO_URL  the repository to clone, and to build from instead of the local checkout when set (default https://github.com/@REPO_SLUG@.git)
 # CODEO_TRACK     the tracker (default: codeo-track.sh beside this script). An issue container, its image and volume are
@@ -80,11 +81,12 @@ EXIT STATUS
 
 ENVIRONMENT
   The image is built from one of three sources, the first that applies: CODEO_CONTEXT, then the
-  local checkout, then the remote.
+  local checkout, then the remote; an explicit CODEO_REPO_URL means the remote, unless CODEO_CONTEXT
+  is set.
   CODEO_CONTEXT   the .devcontainer directory to build the image from (the repository is still
                   cloned from CODEO_REPO_URL)
-  CODEO_CHECKOUT  the root of a codeo clone whose .devcontainer is the local checkout (default: the
-                  directory this script is in); it counts when it holds a Dockerfile, and for an
+  CODEO_CHECKOUT  the root of a codeo clone whose .devcontainer is the local checkout (default: the clone
+                  this script sits in); it counts when it holds a Dockerfile, and for an
                   issue only when it is on the issue's branch; codeo sets it
   CODEO_REPO_URL  the repository to clone, and to build from instead of the local checkout when set
                   (default https://github.com/@REPO_SLUG@.git)

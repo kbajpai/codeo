@@ -844,6 +844,7 @@ issue_builds_locally_only_on_the_checkouts_branch() {
     CM_CHECKOUT="$cm_dir/checkout" cm_run issue 1 feat/1
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-1 $cm_dir/checkout/.devcontainer" ]] || fail "same branch calls were: $(cm_calls)"
+    [[ "$cm_err" == *"(the local checkout)"* ]] || fail "same branch stderr was: $cm_err"
     cm_setup issuebranch2
     cm_with_git
     cm_local_clone feat/1
