@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 15
+# codeo-template: 17
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -544,19 +544,22 @@ SYNOPSIS
   codeo update [--version <tag>] [-q|--quiet] [--color=auto|always|never] [--dry-run|--check]
 
 DESCRIPTION
-  Find the highest release tag (vX.Y.Z) of the codeo repository, or the one --version names, and
-  download from that tag, never from main. Download codeo and its four scripts, check each is a non-empty script, and only then move them
+  In codeo's own repository, find the highest release tag (vX.Y.Z), or the one --version names, and
+  download from that tag, never from main; in any other project download from its base branch
+  (@BASE_BRANCH@), where --version is a usage error. Download codeo and its four scripts, check each is a non-empty script, and only then move them
   into place, codeo last. It also downloads the man page and installs it as
   $HOME/.local/share/man/man1/codeo.1, and writes the bash and zsh completions with the new codeo to
   $HOME/.local/share/bash-completion/completions/codeo and
   $HOME/.local/share/zsh/site-functions/_codeo; a problem with the page or with a completion is one
-  note on stderr and the update continues; a man page whose checksum does not match is refused. A
+  note on stderr and the update continues; a completion that is missing or differs is written and an
+  identical one is left alone (each written one prints installing and installed lines, after the
+  version line and before the plugin line); a man page whose checksum does not match is refused. A
   failed download, check or install changes nothing installed: a move that fails puts the files
   already moved back.
 
 OPTIONS
   --version <tag>     update to this release (v1.0.13 or 1.0.13) instead of the highest one;
-                      not with CODEO_RAW_URL
+                      not with CODEO_RAW_URL, nor in a project that is not codeo's own repository
   -q, --quiet         print only errors
   --color=WHEN        colour the output: auto (a terminal, unless NO_COLOR is set), always or never
   --dry-run, --check  download and verify as update does, list what would change (Would get:N for a
@@ -580,7 +583,7 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
   CODEO_RAW_URL   the whole base URL the scripts are downloaded from; no release is looked up
-  CODEO_REPO_URL  the git repository the release tags are read from
+  CODEO_REPO_URL  the git repository codeo's own repository reads the release tags from
                   (default https://github.com/@REPO_SLUG@.git)
   HOME            where the man page ($HOME/.local/share/man/man1) and the completions
                   ($HOME/.local/share/bash-completion/completions,
@@ -1504,6 +1507,14 @@ upd_version=""
 upd_quiet=""
 upd_color=auto
 upd_check=""
+# upd_codename: the codename this command was rendered for. codeo's own repository (codename codeo) follows its
+# release tags; any other project downloads from its base branch.
+upd_codename=@CODENAME@
+# upd_mode: "releases" for codeo's own repository, else "branch".
+upd_mode() {
+    if [[ "$upd_codename" == codeo ]]; then echo releases; else echo branch; fi
+}
+
 # upd_tag upd_base: the release being fetched and the URL its files are under (set by upd_resolve).
 upd_tag=""
 upd_base=""
@@ -1530,6 +1541,8 @@ upd_parse_args() {
     done
     [[ -z "$upd_version" || -z "${CODEO_RAW_URL:-}" ]] ||
         short_usage "--version cannot be used with CODEO_RAW_URL, which already names the source"
+    [[ -z "$upd_version" || "$(upd_mode)" == releases ]] ||
+        short_usage "this project does not publish codeo releases; --version is for codeo's own command"
 }
 
 # upd_git <args...>: git against the network, never prompting, never reading from stdin, giving up after 20 s.
@@ -1542,14 +1555,20 @@ upd_git() {
 }
 
 # upd_resolve: set upd_tag and upd_base. With CODEO_RAW_URL the URL (trailing slashes dropped) is the whole
-# base and no tag is looked up. Otherwise the tag is --version, checked on the remote, or the highest tag that
-# is exactly vX.Y.Z (as install.sh does), and the base is the raw URL of that tag. Dies with exit 1 on failure.
+# base and no tag is looked up. In an adopted project (upd_mode branch) the base is the raw URL of its base branch
+# (@BASE_BRANCH@) and no tag is looked up. In codeo's own repository the tag is --version, checked on the remote, or
+# the highest tag that is exactly vX.Y.Z (as install.sh does), and the base is the raw URL of that tag. Dies with
+# exit 1 on failure.
 upd_resolve() {
     local url=${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git} out rc=0
     upd_tag=""
     if [[ -n "${CODEO_RAW_URL:-}" ]]; then
         upd_base=$CODEO_RAW_URL
         while [[ "$upd_base" == */ ]]; do upd_base=${upd_base%/}; done
+        return 0
+    fi
+    if [[ "$(upd_mode)" == branch ]]; then
+        upd_base="https://raw.githubusercontent.com/@REPO_SLUG@/@BASE_BRANCH@"
         return 0
     fi
     command -v git >/dev/null 2>&1 || die "git is needed to find the release; install git, or set CODEO_RAW_URL"
@@ -1804,7 +1823,9 @@ upd_comp_note() {
 # upd_completions <codeo-path>: install the bash and zsh completions, each generated by the newly installed
 # codeo through a file in $upd_tmp and accepted only when non-empty and starting with "#". The two shells are
 # independent; a problem with one is a note on stderr and the other goes on. Always returns 0 and every step
-# is guarded, so nothing here can fail the update under set -e. An existing file changes only by the final mv.
+# is guarded, so nothing here can fail the update under set -e. A completion that is already identical (cmp -s)
+# is left alone and not named; only a missing or different one is written, and an existing file changes only by
+# the final mv.
 upd_completions() {
     local codeo_path=$1 sh tmp target dir first
     if [[ -z "${HOME:-}" ]]; then
@@ -1827,6 +1848,9 @@ upd_completions() {
         first=$(head -n 1 "$tmp" 2>/dev/null) || first=""
         if [[ ! -s "$tmp" || "$first" != "#"* ]]; then
             upd_comp_note "$sh" "$codeo_path completion $sh printed no completion script"
+            continue
+        fi
+        if cmp -s "$tmp" "$target" 2>/dev/null; then
             continue
         fi
         if mkdir -p "$dir" 2>/dev/null && chmod 644 "$tmp" 2>/dev/null; then
@@ -1875,7 +1899,7 @@ cmd_update() {
     if upd_fetch SHA256SUMS "$upd_tmp/SHA256SUMS"; then
         upd_sums_load
     else
-        upd_note "this release publishes no SHA256SUMS; the downloads were not verified"
+        [[ "$(upd_mode)" == branch ]] || upd_note "this release publishes no SHA256SUMS; the downloads were not verified"
     fi
     for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo; do
         name=${f##*/}
@@ -1922,6 +1946,7 @@ cmd_update() {
     done
     if [[ "$gets" -eq 0 ]]; then
         upd_say "codeo is already the newest version (v$new_ver)."
+        [[ -n "$upd_check" ]] || upd_completions "$self"
         upd_plugin_line "$new_ver"
         return 0
     fi
@@ -2262,13 +2287,15 @@ With no argument, print the saved default kind, container until one is saved.
 With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo go\fR start that kind unless told otherwise.
 .TP
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR]
-Download codeo, its four scripts and this man page from the highest release tag (\fBvX.Y.Z\fR) of the codeo repository, or from the release \fB\-\-version\fR names, never from \fBmain\fR.
-Each download is checked against the release's \fBSHA256SUMS\fR: a hash that does not match, or a file the sums leave out, is refused, and a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified.
+Download codeo, its four scripts and this man page.
+In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR), or from the release \fB\-\-version\fR names, never from \fBmain\fR; in any other project they come from its base branch (\fB@BASE_BRANCH@\fR) and \fB\-\-version\fR is a usage error.
+Each download is checked against the release's \fBSHA256SUMS\fR: a hash that does not match, or a file the sums leave out, is refused, and a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified (a project that downloads from its base branch prints no note).
 Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, and only when one cannot be put back does the message name the files that are new and those still old.
 The man page is installed as \fB$HOME/.local/share/man/man1/codeo.1\fR; a missing, invalid or unwritable page is one note on stderr and the update continues, but a page whose checksum does not match, or that \fBSHA256SUMS\fR omits, is refused like any other file.
-It then writes the bash and zsh completions, generated by the new codeo, to \fB$HOME/.local/share/bash\-completion/completions/codeo\fR and \fB$HOME/.local/share/zsh/site\-functions/_codeo\fR; a problem with the page or with a completion is one note on stderr and the update continues.
+It then writes the bash and zsh completions, generated by the new codeo, to \fB$HOME/.local/share/bash\-completion/completions/codeo\fR and \fB$HOME/.local/share/zsh/site\-functions/_codeo\fR; a completion that is missing or differs is written and an identical one is left alone, and a problem with the page or with a completion is one note on stderr and the update continues.
 The output is apt-style: \fBGet:\fR\fIN\fR \fIfile\fR [\fIsize\fR] for a file that is written, \fBHit:\fR\fIN\fR \fIfile\fR for an identical one, \fBFetched\fR \fIN\fR \fBfiles\fR (\fIsize\fR) \fBin\fR \fIN\fR\fBs\fR, then \fBcodeo v\fR\fIA\fR \(-> \fBv\fR\fIB\fR.
-When every file is identical it prints \fBcodeo is already the newest version (v\fR\fIX.Y.Z\fR\fB).\fR and changes nothing.
+When every file is identical it prints \fBcodeo is already the newest version (v\fR\fIX.Y.Z\fR\fB).\fR and changes nothing. (a completion that is missing or differs is still written).
+A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR and \fBinstalled\fR \fIshell\fR \fBcompletion\fR lines after the version line, before the plugin line; \fB\-\-check\fR never writes one.
 .br
 \fB\-q\fR, \fB\-\-quiet\fR print only errors.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output; \fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
@@ -2352,7 +2379,7 @@ The whole base URL \fBcodeo update\fR downloads from, the scripts, the man page 
 The command also uses it, defaulting to the repository's main branch, to fetch a script that is missing from the home directory.
 .TP
 .B CODEO_REPO_URL
-The repository codeo clones and records removals against, and the one \fBcodeo update\fR reads the release tags from.
+The repository codeo clones and records removals against, and the one \fBcodeo update\fR reads the release tags from in codeo's own repository.
 When set, the image is built from the remote unless \fBCODEO_CONTEXT\fR is set.
 .TP
 .B CODEO_TRACK

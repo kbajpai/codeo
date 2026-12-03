@@ -1642,6 +1642,9 @@ t_update_already_newest() {
     update_same_everything
     local old f before after
     old=$(update_old_version)
+    cm_run update
+    [[ -s "$(update_comp_bash)" && -s "$(update_comp_zsh)" ]] || fail "completions not written"
+    : >"$cm_dir/calls"
     snap() { for f in "$cm_home"/*.sh "$cm_dir/inst/codeo" "$(update_man)"; do stat -c '%n %Y %i' "$f"; done; }
     before=$(snap)
     sleep 1.1
@@ -2453,6 +2456,144 @@ t_update_raw_url_is_the_whole_base() {
     CODEO_RAW_URL=https://example.test/x/ cm_run update --version v1.0.13
     [[ "$cm_status" -eq 2 ]] || fail "--version with CODEO_RAW_URL: exit $cm_status, want 2"
     [[ ! -s "$cm_dir/calls" ]] || fail "calls: $(cat "$cm_dir/calls")"
+}
+
+# adopt_command: turn the installed copy of codeo (cm_dir/inst/codeo) into the command an adopting project
+# renders: another codename and repository slug, the base branch unchanged (main).
+adopt_command() {
+    sed -e 's|kbajpai/codeo|acme/widgets|g' -e 's|^upd_codename=codeo$|upd_codename=acme|' "$cm_dir/inst/codeo" >"$cm_dir/inst/codeo.adopted"
+    mv "$cm_dir/inst/codeo.adopted" "$cm_dir/inst/codeo"
+    chmod 755 "$cm_dir/inst/codeo"
+    grep -q '^upd_codename=acme$' "$cm_dir/inst/codeo" || fail "the adopted command is not rendered for another project"
+}
+
+# adopted_setup <name>: update_setup with an adopted command and a repository with no tag at all.
+adopted_setup() {
+    update_setup "$1"
+    adopt_command
+    git init -q --bare "$cm_dir/notags.git"
+    cm_repo="$cm_dir/notags.git"
+}
+
+# expect_branch_urls: every curl call names a URL under the adopted project's base branch.
+expect_branch_urls() {
+    local calls
+    calls=$(grep '^curl ' "$cm_dir/calls" || true)
+    [[ -n "$calls" ]] || fail "no curl call"
+    [[ "$(grep -vc ' https://raw.githubusercontent.com/acme/widgets/main/' <<<"$calls")" -eq 0 ]] ||
+        fail "a curl URL is not under acme/widgets/main: $calls"
+    ! grep -q '^git ls-remote' "$cm_dir/calls" || fail "git ls-remote ran: $(grep '^git ' "$cm_dir/calls")"
+}
+
+t_update_adopted_project_follows_its_base_branch() {
+    adopted_setup "$current"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    expect_branch_urls
+    grep -q '^Fetched 6 files' <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
+    [[ -e "$(update_man)" ]] || fail "man page not installed"
+}
+
+t_update_adopted_project_ignores_its_own_tags() {
+    adopted_setup "$current"
+    cm_repo="$cm_dir/tagged.git"
+    git init -q "$cm_dir/tagged.work" && git init -q --bare "$cm_repo"
+    git -C "$cm_dir/tagged.work" -c user.name=t -c user.email=t@example.test commit -q --allow-empty -m release
+    git -C "$cm_dir/tagged.work" tag v3.2.0
+    git -C "$cm_dir/tagged.work" tag v3.3.0
+    git -C "$cm_dir/tagged.work" push -q "$cm_repo" --tags
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    expect_branch_urls
+    ! grep -q '^curl .*/v3\.' "$cm_dir/calls" || fail "a curl URL names a tag: $(cat "$cm_dir/calls")"
+}
+
+t_update_adopted_project_version_flag_refused() {
+    adopted_setup "$current"
+    local before
+    before=$(update_snapshot)
+    cm_run update --version v1.0.13
+    [[ "$cm_status" -eq 2 ]] || fail "exit $cm_status, want 2"
+    grep -qx "codeo: this project does not publish codeo releases; --version is for codeo's own command" "$cm_dir/err" ||
+        fail "stderr: $cm_err"
+    [[ ! -s "$cm_dir/calls" ]] || fail "calls: $(cat "$cm_dir/calls")"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "installed files changed"
+}
+
+t_update_adopted_project_without_sums_is_silent() {
+    local before
+    adopted_setup "$current"
+    echo SHA256SUMS >"$cm_dir/fail"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
+    adopted_setup "$current-wrong"
+    update_sums
+    sed -i "/  .devcontainer\/codeo-track.sh\$/ s/^[0-9a-f]\{64\}/$(printf 'e%.0s' {1..64})/" "$cm_dir/body_SHA256SUMS"
+    before=$(update_snapshot)
+    cm_run update
+    expect_update_untouched "$before" .devcontainer/codeo-track.sh
+    [[ "$cm_err" == *"does not match SHA256SUMS; nothing changed" ]] || fail "stderr: $cm_err"
+}
+
+t_check_adopted_project() {
+    local before after
+    check_setup
+    adopt_command
+    cp "$cm_dir/inst/codeo" "$cm_dir/body_codeo"
+    cm_repo="$cm_dir/notags.git"
+    git init -q --bare "$cm_repo"
+    cm_run update --check
+    [[ "$cm_status" -eq 0 ]] || fail "identical: exit $cm_status: $cm_err"
+    expect_check_clean
+    printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
+    before=$(check_listing)
+    : >"$cm_dir/calls"
+    cm_run update --check
+    after=$(check_listing)
+    [[ "$cm_status" -eq 100 ]] || fail "differs: exit $cm_status: $cm_err"
+    [[ "$before" == "$after" ]] || fail "installed state changed"
+    expect_check_clean
+    expect_branch_urls
+    ! grep -q '^mv ' "$cm_dir/calls" || fail "mv ran"
+}
+
+t_update_current_host_installs_missing_completions() {
+    local old
+    update_same_everything
+    old=$(update_old_version)
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_out" == "codeo is already the newest version (v$old)."$'\ninstalling bash completion\ninstalled bash completion\ninstalling zsh completion\ninstalled zsh completion' ]] ||
+        fail "stdout: $cm_out"
+    rm -f "$(update_comp_bash)"
+    cm_run update
+    [[ "$cm_out" == "codeo is already the newest version (v$old)."$'\ninstalling bash completion\ninstalled bash completion' ]] ||
+        fail "bash missing: stdout: $cm_out"
+    [[ -s "$(update_comp_bash)" ]] || fail "bash completion not restored"
+    cm_run update
+    [[ "$cm_out" == "codeo is already the newest version (v$old)." && -z "$cm_err" ]] || fail "identical: $cm_out / $cm_err"
+    rm -f "$(update_comp_bash)"
+    cm_run update --check
+    [[ "$cm_status" -eq 0 && "$cm_out" == "codeo is already the newest version (v$old)." ]] || fail "--check: $cm_status $cm_out"
+    [[ ! -e "$(update_comp_bash)" ]] || fail "--check wrote a completion"
+}
+
+t_update_rewrites_a_stale_completion() {
+    local good
+    update_same_everything
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "first update: exit $cm_status: $cm_err"
+    good=$(cat "$(update_comp_bash)")
+    printf '# stale bash completion\n' >"$(update_comp_bash)"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_out" == *"codeo is already the newest version"*$'\ninstalling bash completion\ninstalled bash completion' ]] || fail "stdout: $cm_out"
+    ! grep -q zsh <<<"$cm_out" || fail "an identical zsh completion was named: $cm_out"
+    [[ "$(cat "$(update_comp_bash)")" == "$good" ]] || fail "bash completion not replaced"
 }
 
 t_update_usage_errors() {
@@ -4249,6 +4390,13 @@ cases=(
     t_update_unknown_release_refused
     t_update_unreadable_releases_refused
     t_update_raw_url_is_the_whole_base
+    t_update_adopted_project_follows_its_base_branch
+    t_update_adopted_project_ignores_its_own_tags
+    t_update_adopted_project_version_flag_refused
+    t_update_adopted_project_without_sums_is_silent
+    t_check_adopted_project
+    t_update_current_host_installs_missing_completions
+    t_update_rewrites_a_stale_completion
     t_update_usage_errors
     t_update_verifies_every_download
     t_update_checksum_mismatch_changes_nothing
