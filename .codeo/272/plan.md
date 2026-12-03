@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q5 are answered and the plan is written to `docs/plans/2026-12-03-declared-tools-272.md` (unstaged, awaiting your commit). The overlap check found the same three overlaps as Q3-Q5 in the form it matches on; Q6-Q8 restate them and are open. The outcome waits for them.
+Round 1, complete. All eight questions are answered, the plan is written to `docs/plans/2026-12-03-declared-tools-272.md` (unstaged, awaiting your commit) and the outcome is below. Next: commit the plan, then `/codeo:implement`.
 
 What the code says today, in short:
 
@@ -86,6 +86,7 @@ Go with the recommended option (engineer, in conversation: "Go with your picks")
 **Options:** *proceed and coordinate* (recommended; new blocks on each side, the second to merge rebases and re-runs `containers.sh --stamp`) · *sequence after #271* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate (engineer, in conversation: "Proceed & Coordinate").
 
 ### Q7 — #201 overlaps on `glob:docs/configuration.md`, `glob:docs/container-templates.md`, `glob:docs/troubleshooting.md`, `glob:lib/config-keys.tsv`, `glob:lib/env.sh`, `glob:scripts/doctor.sh`, `glob:templates/containers.manifest`, `glob:tests/devcontainer.test.sh` and `glob:tests/doctor.test.sh`. Proceed, sequence, or re-scope?
 
@@ -93,6 +94,7 @@ Go with the recommended option (engineer, in conversation: "Go with your picks")
 **Options:** *proceed and coordinate* (recommended; the second to merge rebases, re-runs `--stamp` and corrects the doctor entry count in `docs/troubleshooting.md`) · *sequence after #201* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate (engineer, in conversation: "Proceed & Coordinate").
 
 ### Q8 — #262 overlaps on `glob:.devcontainer/README.md`, `glob:docs/container-templates.md` and `glob:templates/containers.manifest`. Proceed, sequence, or re-scope?
 
@@ -100,8 +102,28 @@ Go with the recommended option (engineer, in conversation: "Go with your picks")
 **Options:** *proceed and coordinate* (recommended; the second to merge re-runs `--stamp`) · *sequence after #262* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate (engineer, in conversation: "Proceed & Coordinate").
 
 ## Notes
+
+None.
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-03-declared-tools-272.md` |
+| Shape | an executable plan under `docs/plans/`, six tasks; no separate reference doc |
+
+**Decisions** (all the engineer's, "go with your picks"; the overlap answers "Proceed & Coordinate"):
+
+- **Where checked (Q1):** only in a dev container. The start script skips a sandbox (marker present); doctor prints no `tools` row on a host or in a sandbox. *Rejected:* everywhere the scripts run; container plus sandbox.
+- **Doctor row (Q2):** `ok tools: <n> declared, all resolve` when a list exists and all resolve; no row with no list or an empty one. *Rejected:* no row unless a tool is missing.
+- **Overlaps (Q3-Q8):** proceed and coordinate with #271, #201 and #262; the second to merge rebases and re-runs `containers.sh --stamp`. *Rejected:* sequencing after any of them; re-scoping.
+- **Built as:** the check inline in `devcontainer-start.sh` and `doctor.sh`, not a shared script. *Rejected:* a managed `tools-check.sh`, since doctor must work with no `.devcontainer/` and the start script runs before the plugin is installed.
+- **Intake questions resolved here:** none; `init.md` left none open.
+
+**Documentation the plan changes:** `docs/configuration.md` (the `tools` row and doctor's check list), `docs/troubleshooting.md` (the `tools` check, entry count 15 → 16), `docs/container-templates.md` (the list is a second place to update), `.devcontainer/README.md` (the start script's new TODO), plus `changelog.d/272.md`.
 
 ### Footprint
 
@@ -109,14 +131,11 @@ Go with the recommended option (engineer, in conversation: "Go with your picks")
 files:      lib/config-keys.tsv, lib/env.sh, .devcontainer/scripts/devcontainer-start.sh, scripts/doctor.sh, .codeo/config.json, templates/containers.manifest, tests/devcontainer.test.sh, tests/doctor.test.sh, docs/configuration.md, docs/troubleshooting.md, docs/container-templates.md, .devcontainer/README.md, changelog.d/272.md, docs/plans/2026-12-03-declared-tools-272.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #271 — devcontainer-start.sh, doctor.sh, the manifest, both test files, .devcontainer/README.md, docs/container-templates.md and docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q3); beside #201 — doctor.sh, lib/config-keys.tsv, lib/env.sh, the manifest, both test files and three docs, new lines and blocks; same rule (Q4); beside #262 — the manifest, .devcontainer/README.md and docs/container-templates.md, different lines; same rule (Q5)
+sequenced:  beside #271 — devcontainer-start.sh, doctor.sh, the manifest, both test files, .devcontainer/README.md, docs/container-templates.md and docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q3, Q6); beside #201 — doctor.sh, lib/config-keys.tsv, lib/env.sh, the manifest, both test files and three docs, new lines and blocks; same rule (Q4, Q7); beside #262 — the manifest, .devcontainer/README.md and docs/container-templates.md, different lines; same rule (Q5, Q8)
 ```
-
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-03 — Q1-Q5 raised · cost: codeo 1.0.14 · 2m · fable-5-2 92k in + 735k cached / 7k out
 - 2026-12-03 — approved at the review gate; plan written; Q6-Q8 raised (overlap.sh tokens) · cost: codeo 1.0.14 · 6m · sonnet-5-5 127k in + 1M cached / 13k out
+- 2026-12-03 — planned: docs/plans/2026-12-03-declared-tools-272.md · cost: codeo 1.0.14 · 7m · sonnet-5-5 132k in + 1.5M cached / 16k out
