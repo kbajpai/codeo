@@ -1,4 +1,4 @@
-# repo<TAB>ref<TAB>origin's default-branch .codeo/config.json<TAB>verdict (ok | refuse)
+# repo<TAB>ref<TAB>origin's default-branch .codeo/config.json<TAB>verdict (ok | refuse)<TAB>plugin.sha (optional; only rows whose verdict needs no tag lookup)
 # One rule, written twice: .devcontainer/scripts/plugins.sh (refusal) and scripts/doctor.sh (plugin-allow).
 # tests/devcontainer.test.sh and tests/doctor.test.sh both run every row, so the two cannot drift.
 kbajpai/codeo	v1.0.3	{"plugin":{"repo":"kbajpai/codeo"}}	ok
@@ -26,3 +26,5 @@ kbajpai/codeo	v1.0	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
 kbajpai/codeo	v1.0.0-rc1	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
 kbajpai/codeo	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
 kbajpai/codeo	AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
+kbajpai/codeo	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	{"plugin":{"repo":"kbajpai/codeo"}}	ok	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+kbajpai/codeo	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	{"plugin":{"repo":"kbajpai/codeo"}}	refuse	bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb

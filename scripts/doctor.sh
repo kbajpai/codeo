@@ -92,7 +92,7 @@ fi
 # cannot source this one; tests/plugin-allow.tsv holds the rows both must agree on). The base copy of
 # .codeo/config.json is origin's default branch (from origin/HEAD, never this checkout's baseBranch): plugin.repo
 # must be owner/name (no . or .. part) and exactly in that copy's plugin.allow (default: its own plugin.repo),
-# plugin.ref a vN.N.N tag or 40 lower-case hex, plugin.sha (when set) 40 lower-case hex. An unreadable base fails.
+# plugin.ref a vN.N.N tag or 40 lower-case hex, plugin.sha (when set) 40 lower-case hex and, when plugin.ref is 40 hex, equal to it. An unreadable base fails.
 if [[ $config_ok -eq 0 ]]; then
     report fail plugin-allow "skipped: config is unusable"
 else
@@ -114,6 +114,8 @@ else
         report fail plugin-allow "plugin.ref $allow_ref is neither vX.Y.Z nor a 40-character SHA"
     elif [[ $allow_has_sha == true && ! $allow_sha =~ ^[0-9a-f]{40}$ ]]; then
         report fail plugin-allow "plugin.sha is not 40 hex characters"
+    elif [[ $allow_has_sha == true && $allow_ref =~ ^[0-9a-f]{40}$ && $allow_sha != "$allow_ref" ]]; then
+        report fail plugin-allow "plugin.sha does not match plugin.ref"
     elif [[ $allow_has_sha == true ]]; then
         report ok plugin-allow "$allow_repo@$allow_ref, plugin.sha set"
     else

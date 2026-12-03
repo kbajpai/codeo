@@ -295,8 +295,13 @@ case "\${1:-}" in
         if [[ \${2:-} == --symref ]]; then
             printf 'ref: refs/heads/%s\tHEAD\n0000000000000000000000000000000000000001\tHEAD\n' "\${STUB_BASE:-main}"; exit 0
         fi
-        cat "\$STUB_DIR/tags"
-        exit "\${STUB_LS_REMOTE_RC:-0}" ;;
+        [[ \${STUB_LS_REMOTE_RC:-0} == 0 ]] || exit "\$STUB_LS_REMOTE_RC"
+        # Like real git: only the refs whose name is one of the patterns given (the peeled ^{} line only when asked for).
+        [[ -f \$STUB_DIR/tags ]] || exit 0
+        while IFS=$'\\t' read -r tsha tref; do
+            for pat in "\${@:3}"; do [[ \$tref == "\$pat" ]] && printf '%s\\t%s\\n' "\$tsha" "\$tref"; done
+        done < "\$STUB_DIR/tags"
+        exit 0 ;;
 esac
 exec "$real_git" "\${orig[@]}"
 STUB
@@ -507,6 +512,31 @@ plugins_refuses_a_tag_that_moved_off_plugin_sha() {
     pl_refused 'kbajpai/codeo@v1.0.3' 'plugin.sha'
 }
 
+plugins_pins_an_annotated_tag_by_its_commit() {
+    # Annotated tag: refs/tags/v1.0.3 is the tag object (sha_b), the peeled line is the commit (sha_a).
+    pl_setup annotated "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    printf '%s\trefs/tags/v1.0.3\n%s\trefs/tags/v1.0.3^{}\n' "$pl_sha_b" "$pl_sha_a" > "$pl_dir/stub/tags"
+    pl_run
+    ((pl_rc == 0)) || fail "annotated tag, commit sha: exit $pl_rc, stderr: $pl_err"
+    pl_calls_have 'plugin install codeo@codeo --scope user' || fail 'codeo was not installed'
+    pl_setup tagobject "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_b\"}" || return 0
+    printf '%s\trefs/tags/v1.0.3\n%s\trefs/tags/v1.0.3^{}\n' "$pl_sha_b" "$pl_sha_a" > "$pl_dir/stub/tags"
+    pl_run
+    pl_refused 'kbajpai/codeo@v1.0.3' 'does not resolve to plugin.sha'
+}
+
+plugins_says_so_when_the_tag_cannot_be_looked_up() {
+    pl_setup offline "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
+    STUB_LS_REMOTE_RC=2 pl_run
+    pl_refused 'kbajpai/codeo@v1.0.3' 'could not be looked up'
+}
+
+plugins_refuses_a_commit_ref_that_is_not_plugin_sha() {
+    pl_setup hexmismatch "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$pl_sha_a\",\"sha\":\"$pl_sha_b\"}" || return 0
+    pl_run
+    pl_refused "kbajpai/codeo@$pl_sha_a" 'plugin.sha does not match plugin.ref'
+}
+
 plugins_accepts_the_allowed_pin_and_a_matching_sha() {
     pl_setup matching "{\"repo\":\"kbajpai/codeo\",\"ref\":\"v1.0.3\",\"sha\":\"$pl_sha_a\"}" || return 0
     printf '%s\trefs/tags/v1.0.3\n' "$pl_sha_a" > "$pl_dir/stub/tags"
@@ -519,6 +549,10 @@ plugins_accepts_the_allowed_pin_and_a_matching_sha() {
     printf '%s\trefs/tags/v1.0.3\n%s\trefs/tags/v1.0.3^{}\n' "$pl_sha_b" "$pl_sha_a" > "$pl_dir/stub/tags"
     pl_run
     ((pl_rc == 0)) || fail "peeled: exit $pl_rc, stderr: $pl_err"
+    # A 40-hex ref with the same plugin.sha is accepted without looking any tag up.
+    pl_setup hexsha "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$pl_sha_a\",\"sha\":\"$pl_sha_a\"}" || return 0
+    STUB_LS_REMOTE_RC=2 pl_run
+    ((pl_rc == 0)) || fail "hex ref with its own sha: exit $pl_rc, stderr: $pl_err"
     # A 40-hex ref, an allow list naming the repo, and an installed codeo that is replaced.
     pl_setup hexref "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$pl_sha_a\"}" || return 0
     echo '{"plugin":{"repo":"other/x","allow":["kbajpai/codeo"]}}' > "$pl_dir/stub/base_config"
@@ -533,10 +567,10 @@ plugins_accepts_the_allowed_pin_and_a_matching_sha() {
 # every row of this same table against doctor, so the two cannot drift.
 plugins_gives_the_verdicts_in_the_shared_table() {
     local prepo ref base verdict n=0
-    while IFS=$'\t' read -r prepo ref base verdict; do
+    while IFS=$'\t' read -r prepo ref base verdict rsha; do
         [[ -n $prepo && $prepo != '#'* ]] || continue
         n=$((n + 1))
-        pl_setup "row$n" "$(jq -nc --arg r "$prepo" --arg f "$ref" '{repo: $r, ref: $f}')" || return 0
+        pl_setup "row$n" "$(jq -nc --arg r "$prepo" --arg f "$ref" --arg s "${rsha:-}" '{repo: $r, ref: $f} + (if $s == "" then {} else {sha: $s} end)')" || return 0
         printf '%s\n' "$base" > "$pl_dir/stub/base_config"
         pl_run
         if [[ $verdict == ok ]]; then

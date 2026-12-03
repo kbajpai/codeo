@@ -739,10 +739,10 @@ doctor_plugin_allow_fails_a_malformed_plugin_sha() {
 # One table (tests/plugin-allow.tsv) pins this rule and plugins.sh's: tests/devcontainer.test.sh runs the same rows.
 doctor_plugin_allow_gives_the_verdicts_in_the_shared_table() {
     local repo ref base verdict n=0
-    while IFS=$'\t' read -r repo ref base verdict; do
+    while IFS=$'\t' read -r repo ref base verdict rsha; do
         [[ -n $repo && $repo != '#'* ]] || continue
         n=$((n + 1))
-        jq -n --argjson h "$healthy" --arg r "$repo" --arg f "$ref" '$h + {plugin: {repo: $r, ref: $f}}' > .codeo/config.json
+        jq -n --argjson h "$healthy" --arg r "$repo" --arg f "$ref" --arg s "${rsha:-}" '$h + {plugin: ({repo: $r, ref: $f} + (if $s == "" then {} else {sha: $s} end))}' > .codeo/config.json
         base_json=$base run
         base_json=""
         if [[ $verdict == ok ]]; then
