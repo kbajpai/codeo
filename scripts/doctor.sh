@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -248,12 +248,24 @@ if [[ $config_ok -eq 1 && $(cfg '.issue.priority == true') == true ]]; then
     fi
 fi
 
+# The ruleset rows share one read of the effective rules (and, for bypass and branches, one read of each
+# ruleset). A row that cannot read what it needs fails; nothing here passes on an unreadable answer.
+actions_app_id=15368
+ruleset_rows=(ruleset-base ruleset-review ruleset-bypass ruleset-branches)
+ruleset_skip() { # reason: every ruleset row fails with it, keeping one line per check
+    local r
+    for r in "${ruleset_rows[@]}"; do report fail "$r" "$1"; done
+}
+
 if [[ $config_ok -eq 0 && "$(cfg .baseBranch)" == TODO-set-me ]]; then
     report fail ruleset "skipped: baseBranch is not set"
+    ruleset_skip "skipped: baseBranch is not set"
 elif [[ $config_ok -eq 0 ]]; then
     report fail ruleset "skipped: config is unusable"
+    ruleset_skip "skipped: config is unusable"
 elif ! command -v gh >/dev/null 2>&1; then
     report fail ruleset "gh is not installed"
+    ruleset_skip "gh is not installed"
 else
     repo="$(cfg .repo.owner)/$(cfg .repo.name)"
     base=$(cfg .baseBranch)
@@ -261,19 +273,109 @@ else
     [[ -n "$required" ]] || required=$'tests\nqc-verdict'
     # A base branch such as release/1.x holds a "/" that would split the URL path.
     base_enc=$(jq -rn --arg b "$base" '$b | @uri')
-    if rules=$(gh api "repos/$repo/rules/branches/$base_enc" 2>&1); then
-        have=$(printf '%s' "$rules" | jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' 2>/dev/null || true)
-        missing=()
+    if rules=$(gh api "repos/$repo/rules/branches/$base_enc" 2>&1) && jq -e 'type == "array"' >/dev/null 2>&1 <<<"$rules"; then
+        have=$(jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' <<<"$rules")
+        missing=() wrongid=()
         while IFS= read -r c; do
             grep -Fxq -- "$c" <<<"$have" || missing+=("$c")
         done <<<"$required"
-        if [[ ${#missing[@]} -eq 0 ]]; then
-            report ok ruleset "$base requires: $(tr '\n' ' ' <<<"$required" | sed 's/ $//')"
+        # A check pinned to another integration id can be satisfied by anyone's status; an absent id counts.
+        while IFS= read -r c; do
+            [[ -n "$c" ]] || continue
+            wrongid+=("${c%%$'\t'*} has integration id ${c#*$'\t'}, not $actions_app_id (GitHub Actions)")
+        done < <(jq -r --argjson want "$actions_app_id" --arg req "$required" '
+            [.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]]
+            | map(select(.context as $c | ($req | split("\n") | index($c)) != null and (.integration_id // null) != $want))
+            | .[] | [.context, (.integration_id // "none" | tostring)] | join("\t")' <<<"$rules")
+        detail=""
+        [[ ${#missing[@]} -eq 0 ]] || detail="$base does not require: ${missing[*]}"
+        if [[ ${#wrongid[@]} -gt 0 ]]; then
+            detail+="${detail:+; }$(printf '%s; ' "${wrongid[@]}" | sed 's/; $//')"
+        fi
+        if [[ -z "$detail" ]]; then
+            report ok ruleset "$base requires: $(tr '\n' ' ' <<<"$required" | sed 's/ $//') from GitHub Actions"
         else
-            report fail ruleset "$base does not require: ${missing[*]}"
+            report fail ruleset "$detail"
+        fi
+
+        lacks=()
+        for t in pull_request non_fast_forward deletion; do
+            [[ $(jq --arg t "$t" '[.[] | select(.type == $t)] | length' <<<"$rules") -gt 0 ]] || lacks+=("$t")
+        done
+        if [[ ${#lacks[@]} -eq 0 ]]; then
+            report ok ruleset-base "$base has pull_request, non_fast_forward and deletion"
+        else
+            report fail ruleset-base "$base lacks: $(printf '%s, ' "${lacks[@]}" | sed 's/, $//')"
+        fi
+
+        approvals=$(jq '[.[] | select(.type == "pull_request") | .parameters.required_approving_review_count // 0] | max // 0' <<<"$rules")
+        if [[ $(jq '[.[] | select(.type == "pull_request" and .parameters.require_code_owner_review == true)] | length' <<<"$rules") -gt 0 ]]; then
+            owner=on
+        else
+            owner=off
+        fi
+        if [[ $approvals -ge 1 && $owner == on ]]; then
+            report ok ruleset-review "$base requires $approvals approving review(s), code-owner review on"
+        else
+            report fail ruleset-review "$base requires $approvals approving review(s), code-owner review $owner"
         fi
     else
-        report fail ruleset "could not read rules for $repo@$base: $(printf '%s' "$rules" | head -n 1)"
+        msg="could not read rules for $repo@$base: $(printf '%s' "$rules" | head -n 1)"
+        report fail ruleset "$msg"
+        report fail ruleset-base "$msg"
+        report fail ruleset-review "$msg"
+    fi
+
+    # The rulesets themselves: the list carries no conditions or bypass actors, so each one is read by id.
+    # Bypass actors are visible to repository admins only; a ruleset without the key was read by a non-admin.
+    rs_err=""
+    rs_all='[]'
+    if rs_list=$(gh api "repos/$repo/rulesets" 2>&1) && ids=$(jq -r '.[].id' <<<"$rs_list" 2>/dev/null); then
+        while IFS= read -r id; do
+            [[ -n "$id" ]] || continue
+            if one=$(gh api "repos/$repo/rulesets/$id" 2>&1) && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$one"; then
+                rs_all=$(jq --argjson o "$one" '. + [$o]' <<<"$rs_all")
+            else
+                rs_err="could not read ruleset $id of $repo: $(printf '%s' "$one" | head -n 1)"
+                break
+            fi
+        done <<<"$ids"
+    else
+        rs_err="could not read rulesets of $repo: $(printf '%s' "$rs_list" | head -n 1)"
+    fi
+    if [[ -n "$rs_err" ]]; then
+        report fail ruleset-bypass "$rs_err"
+        report fail ruleset-branches "$rs_err"
+    else
+        # Rulesets that are active branch rulesets aimed at the base branch.
+        on_base=$(jq -c --arg b "refs/heads/$base" '[.[] | select(.target == "branch" and .enforcement == "active"
+            and ((.conditions.ref_name.include // []) | any(. == "~DEFAULT_BRANCH" or . == "~ALL" or . == $b)))]' <<<"$rs_all")
+        bad=$(jq -r '.[] | .name as $n | (.bypass_actors // [])[] | select(.bypass_mode == "always")
+            | "\($n) lets \(.actor_type) \(.actor_id) bypass always: set bypass_mode to pull_request"' <<<"$on_base")
+        if [[ -n "$bad" ]]; then
+            report fail ruleset-bypass "$(tr '\n' ';' <<<"$bad" | sed 's/;$//; s/;/; /g')"
+        elif [[ $(jq length <<<"$on_base") -eq 0 ]]; then
+            report fail ruleset-bypass "no active ruleset targets $base"
+        elif [[ $(jq '[.[] | select(has("bypass_actors") | not)] | length' <<<"$on_base") -gt 0 ]]; then
+            report ok ruleset-bypass "cannot verify, bypass actors are visible to repository admins only"
+        else
+            report ok ruleset-bypass "no actor bypasses $base always"
+        fi
+
+        # Each prefix must be covered by an active ruleset that blocks both deletion and force-push.
+        uncovered=()
+        for p in 'feat/**' 'fix/**' 'docs/**' 'issue/**'; do
+            if [[ $(jq --arg p "refs/heads/$p" '[.[] | select(.target == "branch" and .enforcement == "active"
+                and ((.conditions.ref_name.include // []) | any(. == $p or . == "refs/heads/**" or . == "~ALL"))
+                and ([.rules[]?.type] | (index("deletion") != null and index("non_fast_forward") != null)))] | length' <<<"$rs_all") -eq 0 ]]; then
+                uncovered+=("$p")
+            fi
+        done
+        if [[ ${#uncovered[@]} -eq 0 ]]; then
+            report ok ruleset-branches "feat/**, fix/**, docs/** and issue/** block deletion and force-push"
+        else
+            report fail ruleset-branches "no active ruleset blocks deletion and force-push on: ${uncovered[*]}"
+        fi
     fi
 fi
 
