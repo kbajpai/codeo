@@ -8,16 +8,23 @@
 
 ## Where this stands
 
-Round 1, done. All four tasks of `docs/plans/2026-12-03-shell-completions-263.md` are built and reviewed; the whole-branch review says ready to merge. The build (`true`, the `shell` suite's build) passes. Next: `/codeo:qc`.
+Round 2, after a send-back from `/codeo:qc` round 1 (F1, F2 blocking; both verified against the code and they hold). Q1 is open: one of F2's four fixes (`docs/home-checkout.md:19`) is a page the plan does not name. Nothing is dispatched; the other fixes (the activation prose in `docs/quickstart.md` and `.devcontainer/README.md`, the two `codeo update` output listings, the `completion` help text and the `codeo.1` entries) are all in files the plan names and wait on nothing but this turn's re-invocation.
 
 ## Questions
 
-None.
+### Q1 — May this round edit `docs/home-checkout.md`, a page the plan does not name?
+
+**Why it matters:** `/codeo:qc`'s finding F2(b) asks for it: line 19 reads "The `codeo` command, its scripts and its man page: `codeo update`" and `codeo update` also refreshes the completions. `/codeo:implement` never edits a documentation page the plan does not name, and this plan's documentation list (Global Constraints) leaves it out, so a one-clause edit is either authorised here or it is a plan gap. Without it, `qc` flags the same line again next round.
+
+**Options:** *edit it here* (my recommendation: one clause, "its scripts, its man page and its completions", on the line `qc` named; the plan's text is not changed and the round's outcome records the page as added at `qc`'s request) · *send it to `/codeo:plan`* (the plan gains a task for it; costs a plan round for one clause) · *leave it* (F2(b) stays open, so the round's verdict will not be clear).
+
+**Answer:**
 
 ## Notes
 
 - No shared environment is configured, so no lease was taken and nothing was deployed.
 - Minors left for `/codeo:qc` to see (none blocks): the zsh case label `done)` is unquoted in the generated zsh script, which could not be run here (no zsh); `docs/home-checkout.md:19` still reads "its scripts and its man page: `codeo update`" and does not name the completions (no task of the plan names that page); `docs/container-templates.md:38` and the `updating.md` sentence order lack the completion caveat; a renamed command's `update` still rewrites the two fixed completion files; the zsh flag check in `tests/completion.test.sh` matches by substring.
+- 2026-12-03 — F1 and F2 checked against the code before acting: `docs/quickstart.md:97` and `.devcontainer/README.md:110` make the two activation claims; `docs/updating.md:142` and `.devcontainer/README.md:116` list the lines `codeo update` prints and omit `installing/installed bash|zsh completion` (`templates/containers/.devcontainer/codeo` prints them between `installed codeo` and the last line); the `completion` help and `codeo.1:85` say values are completed only for `default` and `help`; `codeo.1:182,185` say the files are "written by `codeo completion …`".
 
 ## Outcome
 
@@ -42,3 +49,4 @@ Reviews: Task 1 one fix round (drift guard), Task 2 clean, Task 3 one fix round 
 ## Log
 
 - 2026-12-03 — implemented: 4 tasks, 6 code commits, build passes · cost: codeo 1.0.14 · 40m · sonnet-5-5 594k in + 14.9M cached / 107k out
+- 2026-12-03 — round 2: send-back from qc.md round 1 read and verified; Q1 raised · cost: codeo 1.0.14 · 1m · sonnet-5-5 17k in + 1.3M cached / 4k out
