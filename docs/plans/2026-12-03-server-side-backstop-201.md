@@ -189,6 +189,122 @@ Not an agent's action, and not part of the pull request. It cannot run before th
 - [ ] **Step 1:** `bash tools/rulesets.sh apply`. Expected: one `rulesets: applied <name>` line per file, exit 0.
 - [ ] **Step 2: Proof.** `bash tools/rulesets.sh check` exits 0, then `bash scripts/doctor.sh` exits 0 with all of `ruleset`, `ruleset-base`, `ruleset-review`, `ruleset-bypass`, `ruleset-branches` and `plugin-allow` reading `ok`. `/codeo:qc` grades acceptance criterion 1 on this evidence (Q8).
 
+## Round 2: decisions
+
+| Finding | Decision | Rejected |
+|---|---|---|
+| F1 `chore/**` unprotected | `doctor` derives the prefixes: `chore` plus every value of `labelTypes` (default `feat`, `fix`, `docs`). This repository's ruleset file gains `refs/heads/chore/**` and keeps `issue/**`. (Q11) | A fixed list of five: a project with its own `labelTypes` would pass unprotected. `refs/heads/**`: lease, live-signal and release branches must stay deletable. |
+| F4, F5 commit pins | `plugin.ref` is a `vN.N.N` tag only. A 40-hex ref is refused by `plugins.sh` and failed by `doctor`. (Q12, replaces Q5's "tag or commit") | Constraining a commit to the default branch: not checkable for a foreign repository without cloning it. Keeping commits: nothing constrains them. |
+| F3 stale `plugin.sha` | `doctor` resolves the tag and fails a mismatch; the docs and the `plugin-pin` message say the sha moves with the ref; `tools/release.sh prepare` removes `plugin.sha` when it moves `plugin.ref`. (Q13) | Docs only: `doctor` would stay green on a container that refuses codeo. Not writing the sha: weakest pin. |
+| F6 missing rows | A `ruleset-tags` row; `ruleset-review` also fails when the base branch has no CODEOWNERS file. (Q14) | Checking who bypasses the issue-branch ruleset: a project's own choice. |
+| F2, F9 | Fixed without a decision (Tasks 10 and 15). | |
+| F7, F8, F10 | Not in this plan. Recorded as later-work notes in `plan.md`. | |
+
+## Round 2: global constraints (additions)
+
+- `doctor` runs nineteen checks after this round (`ruleset-tags` is new); every count in docs and tests moves from eighteen to nineteen.
+- `plugins.sh` is a managed template: after any edit run `bash scripts/containers.sh --stamp`, then `--check` must exit 0.
+- The rule `plugins.sh` and `doctor` share stays pinned by `tests/plugin-allow.tsv`; every rule change in this round changes that table first.
+- Documentation moved by this round: `docs/updating.md`, `docs/configuration.md`, `docs/troubleshooting.md`, `docs/skills.md`, `docs/handoff.md`, `docs/release-checklist.md`, `docs/setting-up.md`, `docs/container-templates.md`, `skills/doctor/SKILL.md`, `skills/close/SKILL.md`, `changelog.d/201.md`. Pages describe the system in the present tense, with no issue numbers.
+
+## Round 2: file structure (additions to the plan's list)
+
+- Modify: `tools/release.sh`, `tests/release.test.sh` (Task 12), `docs/updating.md` (Task 12).
+- Already changed in round 1 and now named: `tests/containers.test.sh`, `tests/env.test.sh`, `tests/example.test.sh`, `tests/init.test.sh`, `tests/readme.test.sh`, `tests/plugin-allow.tsv`.
+
+### Task 10: Run the three unlisted `plugins.sh` tests, and keep a test from going unlisted
+
+**Files:** `tests/devcontainer.test.sh`
+
+- [ ] **Step 1:** Add the case `every_plugins_test_is_listed`: it reads this file, collects every function named `plugins_*`, and fails naming each one that is not in `cases=(…)`. Run `bash tests/run.sh devcontainer`. Expected: FAIL naming `plugins_pins_an_annotated_tag_by_its_commit`, `plugins_says_so_when_the_tag_cannot_be_looked_up` and `plugins_refuses_a_commit_ref_that_is_not_plugin_sha`.
+- [ ] **Step 2:** List the three in `cases=(…)` beside the other `plugins_*` cases.
+- [ ] **Step 3:** Run `bash tests/run.sh devcontainer`. Expected: `all cases passed`.
+- [ ] **Step 4:** Commit: `test: run the three unlisted plugins.sh cases and fail an unlisted one (#201)`.
+
+### Task 11: `plugin.ref` is a release tag only
+
+**Files:** `.devcontainer/scripts/plugins.sh`, `templates/containers.manifest`, `scripts/doctor.sh`, `tests/plugin-allow.tsv`, `tests/devcontainer.test.sh`, `tests/doctor.test.sh`, `docs/configuration.md`, `docs/troubleshooting.md`, `docs/skills.md`, `docs/container-templates.md`, `changelog.d/201.md`
+
+**Interfaces — produces:**
+- `plugins.sh` `refusal`: a ref that is not `^v[0-9]+\.[0-9]+\.[0-9]+$` gives `plugin.ref must be a vN.N.N tag`. The reason `plugin.sha does not match plugin.ref` no longer exists. The existence check before `marketplace remove` runs for every pin (the 40-hex exemption and its comment are removed).
+- `doctor` `plugin-allow`: `fail plugin-allow: plugin.ref <ref> is not a vN.N.N tag`.
+
+- [ ] **Step 1:** In `tests/plugin-allow.tsv`, change every row whose ref is 40 hex to the refused verdict (keep the rows; they are the regression). In `tests/devcontainer.test.sh` replace the `hexref` block of `plugins_accepts_the_allowed_pin_and_a_matching_sha` with a case `plugins_refuses_a_commit_ref` (stderr `plugins: refusing kbajpai/codeo@<sha>: plugin.ref must be a vN.N.N tag`, no `marketplace` call), and delete `plugins_refuses_a_commit_ref_that_is_not_plugin_sha` from the file and from `cases`. Run `bash tests/run.sh devcontainer` and `bash tests/run.sh doctor`. Expected: both FAIL on the hex rows.
+- [ ] **Step 2:** Change `refusal()` in `plugins.sh` and the `plugin-allow` block in `doctor.sh` as the Interfaces say. Update the header comments of both.
+- [ ] **Step 3:** `bash scripts/containers.sh --stamp`, then `bash scripts/containers.sh --check`. Expected: exit 0.
+- [ ] **Step 4:** Docs: `docs/configuration.md` (`plugin.ref`, `plugin.sha` rows: a tag only), `docs/troubleshooting.md` (the `plugin-allow` paragraph and the `plugins: refusing` reasons: the new ref reason, the removed sha/ref reason), `docs/skills.md:320`, `docs/container-templates.md` (the "tag or a 40-character commit" sentence), `changelog.d/201.md`.
+- [ ] **Step 5:** Run `bash tests/run.sh devcontainer`, `bash tests/run.sh doctor`, `bash tests/run.sh readme`. Expected: `all cases passed` each.
+- [ ] **Step 6:** Commit: `fix: plugin.ref is a release tag only in plugins.sh and doctor (#201)`.
+
+### Task 12: `plugin.sha` moves with `plugin.ref`
+
+**Files:** `scripts/doctor.sh`, `tests/doctor.test.sh`, `tools/release.sh`, `tests/release.test.sh`, `docs/updating.md`, `docs/release-checklist.md`, `docs/troubleshooting.md`, `docs/skills.md`
+
+**Interfaces:**
+- Consumes: `codeo_pin_sha <repo> <tag>` from `lib/codename.sh` (prints the commit a tag resolves to, peeled; exit 1 when it cannot; honours `CODEO_PLUGIN_URL` and `CODEO_PLUGIN_BASE`, which the tests use).
+- Produces, in `doctor` `plugin-allow`, when `plugin.sha` is set and well formed: `fail plugin-allow: plugin.sha does not match the tag <ref> (it resolves to <sha>); set plugin.sha to it or remove plugin.sha`; when the tag cannot be resolved: `ok plugin-allow: <repo>@<ref>, cannot verify plugin.sha (the tag could not be looked up)`.
+- Produces, in `doctor` `plugin-pin`: both pin-moving messages end `set plugin.ref, and plugin.sha when it is set, in .codeo/config.json`.
+- Produces, in `tools/release.sh` `move_versions`: `plugin.sha` is deleted from `.codeo/config.json` when `plugin.ref` is rewritten.
+
+- [ ] **Step 1:** Write the failing cases `doctor_plugin_allow_fails_a_sha_the_tag_does_not_resolve_to`, `doctor_plugin_allow_cannot_verify_the_sha_when_the_tag_cannot_be_looked_up` (in `tests/doctor.test.sh`, with a scratch repository carrying an annotated tag as `CODEO_PLUGIN_URL`) and `release_prepare_removes_plugin_sha` (in `tests/release.test.sh`: a config with `plugin.sha` loses it after `prepare`, and `plugin.ref` is the new tag). Run `bash tests/run.sh doctor` and `bash tests/run.sh release`. Expected: the three new cases FAIL.
+- [ ] **Step 2:** Implement the three Interfaces.
+- [ ] **Step 3:** Docs: `docs/updating.md` "Moving a project's pin" (the pin is `plugin.ref` in `.codeo/config.json` and `ref` in `.claude/settings.json`; `plugin.sha`, when set, is changed to the commit the new tag resolves to, `git ls-remote https://github.com/<repo> refs/tags/<tag>`, or removed); `docs/release-checklist.md` step 6's list of what `prepare` changes (it removes `plugin.sha`) and one sentence after step 7 (`plugin.sha` is optional; add it in a later pull request with the commit `publish` tagged); `docs/troubleshooting.md` and `docs/skills.md` `plugin-allow` text (it also checks the tag resolves to `plugin.sha`).
+- [ ] **Step 4:** Run `bash tests/run.sh doctor`, `bash tests/run.sh release`, `bash tests/run.sh readme`. Expected: `all cases passed` each.
+- [ ] **Step 5:** Commit: `fix: doctor checks plugin.sha against the tag and release prepare removes it (#201)`.
+
+### Task 13: The issue-branch ruleset covers every prefix codeo cuts
+
+**Files:** `.github/rulesets/issue-branches.json`, `scripts/doctor.sh`, `tests/doctor.test.sh`, `tests/rulesets.test.sh`, `docs/handoff.md`, `docs/troubleshooting.md`, `docs/release-checklist.md`, `docs/skills.md`, `skills/close/SKILL.md`, `tests/close-skill.test.sh`
+
+**Interfaces — produces:**
+- `issue-branches.json` `conditions.ref_name.include`: `refs/heads/feat/**`, `refs/heads/fix/**`, `refs/heads/docs/**`, `refs/heads/chore/**`, `refs/heads/issue/**`.
+- `doctor` `ruleset-branches`: the required prefixes are `chore` plus each distinct value of the config's `labelTypes` (when the key is absent: `feat`, `fix`, `docs`), sorted. `ok ruleset-branches: chore/**, docs/**, feat/** and fix/** block deletion and force-push`; `fail ruleset-branches: no active ruleset blocks deletion and force-push on: <the missing globs>`.
+
+- [ ] **Step 1:** Write the failing cases `doctor_fails_ruleset_branches_without_chore` (the four old prefixes present, `chore/**` absent) and `doctor_ruleset_branches_follows_label_types` (config `labelTypes: {"bug":"hotfix"}`; a ruleset on `hotfix/**` and `chore/**` passes, one without `hotfix/**` fails naming it); extend the `rulesets` file test to require `refs/heads/chore/**`. Run `bash tests/run.sh doctor` and `bash tests/run.sh rulesets`. Expected: the new cases FAIL.
+- [ ] **Step 2:** Implement the two Interfaces; update the `GH_RULESETS` fixtures of the existing passing cases to include `chore/**`.
+- [ ] **Step 3:** Docs: every place that lists the four prefixes says instead "the branch prefixes codeo cuts: `chore/**` and one per `labelTypes` value (`feat/**`, `fix/**` and `docs/**` by default)": `docs/handoff.md`, `docs/troubleshooting.md` (`ruleset-branches`), `docs/release-checklist.md` step 4's bullet (this repository's five globs), `docs/skills.md`, `skills/close/SKILL.md` step 14.
+- [ ] **Step 4:** Run `bash tests/run.sh doctor`, `bash tests/run.sh rulesets`, `bash tests/run.sh close-skill`, `bash tests/run.sh readme`. Expected: `all cases passed` each.
+- [ ] **Step 5:** Commit: `fix: protect chore and every labelTypes branch prefix (#201)`.
+
+### Task 14: `doctor` checks the tag ruleset and the CODEOWNERS file
+
+**Files:** `scripts/doctor.sh`, `tests/doctor.test.sh`, `tests/init.test.sh`, `tests/readme.test.sh`, `tests/example.test.sh`, `examples/csharp-angular/scripts/host-run.sh`, `skills/doctor/SKILL.md`, `docs/skills.md`, `docs/skills-inventory.md` and `tests/fixtures/skills-inventory.rules.sha256` (only if the inventory test asks), `docs/troubleshooting.md`, `docs/setting-up.md`, `changelog.d/201.md`
+
+**Interfaces — produces:**
+- A row `ruleset-tags`, printed after `ruleset-branches`, from the same ruleset list: `ok ruleset-tags: v* tags restrict creation, update and deletion` when an active ruleset with `target: tag` whose `ref_name.include` holds `refs/tags/v*` or `~ALL` has the rules `creation`, `update` and `deletion`; else `fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags`. It is skipped and failed with the other ruleset rows (`skipped: …`, unreadable list).
+- `ruleset-review` reads the base branch's CODEOWNERS through the same GitHub read the block uses (`contents/.github/CODEOWNERS`, then `CODEOWNERS`, then `docs/CODEOWNERS`, at `ref=<base>`). With one approval and code-owner review on but no file: `fail ruleset-review: <base> requires code-owner review but has no CODEOWNERS file`.
+- `doctor` prints nineteen rows.
+
+- [ ] **Step 1:** Write the failing cases `doctor_fails_ruleset_tags_without_a_tag_ruleset`, `doctor_fails_ruleset_tags_when_a_rule_is_missing` (no `update`), `doctor_fails_ruleset_review_without_a_codeowners_file`; change the row counts in `tests/doctor.test.sh` from 18 to 19 (and rename `…_prints_eighteen_lines…` to nineteen). Run `bash tests/run.sh doctor`. Expected: FAIL on the new cases and the counts.
+- [ ] **Step 2:** Implement the Interfaces; add `ruleset-tags` to `ruleset_rows` and to the header's check list.
+- [ ] **Step 3:** Follow the row through its readers: `tests/init.test.sh` and `tests/readme.test.sh` (check lists and counts), `examples/csharp-angular/scripts/host-run.sh` (its accepted-failure pattern for a fresh repository gains `ruleset-tags`) with `tests/example.test.sh`, `skills/doctor/SKILL.md`, `docs/skills.md` ("nineteen", the row described), `docs/troubleshooting.md` (a `ruleset-tags` entry; the `ruleset-review` entry names the missing-file message), `docs/setting-up.md` (the expected-failure list), `changelog.d/201.md` ("nineteen").
+- [ ] **Step 4:** Run `bash tests/run.sh doctor`, `bash tests/run.sh init`, `bash tests/run.sh readme`, `bash tests/run.sh example`, `bash tests/run.sh doctor-skill`. Expected: `all cases passed` each.
+- [ ] **Step 5:** Commit: `feat: doctor checks the tag ruleset and that CODEOWNERS exists (#201)`.
+
+### Task 15: Two documentation corrections
+
+**Files:** `docs/handoff.md`, `docs/release-checklist.md`, `docs/configuration.md`
+
+- [ ] **Step 1:** `docs/handoff.md` (the code-owner bullet) and `docs/release-checklist.md` lines 7-11: with one collaborator, every merge by the owner is a recorded bypass of the review rule, not only a merge touching a code-owner path.
+- [ ] **Step 2:** `docs/configuration.md:7`: the list of what `doctor` checks includes `plugin-allow` and `ruleset-tags`.
+- [ ] **Step 3:** Run `bash tests/run.sh readme`. Expected: `all cases passed`.
+- [ ] **Step 4:** Commit: `docs: every owner merge is a bypass while there is one collaborator (#201)`.
+
+### Task 16: The whole suite
+
+- [ ] **Step 1:** Run `bash scripts/containers.sh --check`. Expected: exit 0.
+- [ ] **Step 2:** Run `bash tests/run.sh`. Expected: `all cases passed`, exit 0.
+
+Task 9 (the engineer applies the rulesets after the merge) is unchanged and still last: `bash tools/rulesets.sh apply` now also creates the `chore/**` rule.
+
+## Round 2: review focus
+
+- A project with `labelTypes` values that are not plain words (a `/` or a glob character): `ruleset-branches` must quote them literally, never treat them as patterns.
+- `doctor` offline: `plugin-allow` must stay `ok … cannot verify`, never fail, when the tag lookup fails.
+- A lightweight tag and an annotated tag both resolve to the commit in `doctor`, as in `plugins.sh`.
+- A repository with CODEOWNERS in the root or `docs/` passes `ruleset-review`.
+- `release prepare` on a config with no `plugin.sha` leaves the file otherwise unchanged.
+
 ## Self-review
 
 - **Spec coverage:** issue branches (Task 1, proved live in Task 9); CODEOWNERS and the review on its paths (Tasks 1, 9); base-branch gating (Task 2, partial by decision for `tests`); `plugins.sh` allow-list and pin (Tasks 4, 5); `doctor` asserting all of it (Tasks 3, 5); release checklist (Task 7). D12 is out by decision.
