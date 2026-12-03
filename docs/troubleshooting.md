@@ -86,9 +86,9 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 `/codeo:doctor` shows a table with one row per check (✅ or ❌) and reports every failure; `doctor.sh` prints plain `ok` or `fail` lines without `--markdown`. Each entry below is one check and the fix its own message gives. Paths in the messages below are your project's own.
 
 <details>
-<summary>Checks from /codeo:doctor (15 entries)</summary>
+<summary>Checks from /codeo:doctor (20 entries)</summary>
 
-**config.** `config.json not found at …/.codeo/config.json` means the project has no codeo state: run `/codeo:setup`. An `invalid JSON` message means the file does not parse; fix the file with `jq . .codeo/config.json`, which points at the error. A `schema … is newer than this plugin supports (1); update the plugin` message means the project was set up by a newer codeo: run the install command to get the latest release. A `config.json: missing <key>` message (`.schema`, `.repo.owner`, `.repo.name` or `.baseBranch`) means a required key is absent, and `config.json: repo.owner is still TODO-set-me` (or `repo.name`, or `baseBranch`) means `/codeo:setup` could not read it and wrote the marker: set the value in `.codeo/config.json`. Until you do, `plugin-pin`, `codename`, `config-keys`, `gh-scopes`, `board`, `suites` and, in a project with container scripts, `containers` also fail and report `skipped: config is unusable`, and so does `ruleset`, which reports `skipped: baseBranch is not set` instead only when `baseBranch` is itself `TODO-set-me` (a `baseBranch` key that is missing is `config is unusable`); `priority-labels` prints nothing, `schema` can still say `ok`, and `gh-auth`, `deps`, `overlays` and `superpowers` do not read the config.
+**config.** `config.json not found at …/.codeo/config.json` means the project has no codeo state: run `/codeo:setup`. An `invalid JSON` message means the file does not parse; fix the file with `jq . .codeo/config.json`, which points at the error. A `schema … is newer than this plugin supports (1); update the plugin` message means the project was set up by a newer codeo: run the install command to get the latest release. A `config.json: missing <key>` message (`.schema`, `.repo.owner`, `.repo.name` or `.baseBranch`) means a required key is absent, and `config.json: repo.owner is still TODO-set-me` (or `repo.name`, or `baseBranch`) means `/codeo:setup` could not read it and wrote the marker: set the value in `.codeo/config.json`. Until you do, `plugin-pin`, `plugin-allow`, `codename`, `config-keys`, `gh-scopes`, `board`, `suites` and, in a project with container scripts, `containers` also fail and report `skipped: config is unusable`, and so do `ruleset`, `ruleset-base`, `ruleset-review`, `ruleset-bypass` and `ruleset-branches`, which report `skipped: baseBranch is not set` instead only when `baseBranch` is itself `TODO-set-me` (a `baseBranch` key that is missing is `config is unusable`); `priority-labels` prints nothing, `schema` can still say `ok`, and `gh-auth`, `deps`, `overlays` and `superpowers` do not read the config.
 
 ```
 fail config: config.json not found at /home/you/app/.codeo/config.json
@@ -112,6 +112,12 @@ A plugin newer than the pin says to move the pin instead:
 
 ```
 fail plugin-pin: this plugin is 1.0.14 but plugin.ref pins 1.0.13; the pin is behind, so move it forward instead of downgrading: set plugin.ref in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v1.0.14 and commit (see docs/updating.md, Moving a project's pin)
+```
+
+**plugin-allow.** The pin must be one the dev container may install: the same rule `plugins.sh` applies before it installs codeo. `plugin.repo` must be `owner/name` and listed in `plugin.allow` on `origin`'s default branch (by default that branch's own `plugin.repo`), `plugin.ref` a `vN.N.N` tag or a 40-character commit, and `plugin.sha`, when set, 40 hexadecimal characters. A project with no pin is `ok` with `not pinned`. `plugin.repo … is not in the allow-list on origin/<branch>` means the repository is not named there: add it to `plugin.allow` in `.codeo/config.json` and merge that change to the default branch, since a copy on a feature branch does not count. `cannot read origin/<branch>:.codeo/config.json` means the default branch has no config yet (a new repository before its first merge of `.codeo/`), or `origin/HEAD` is not set: commit and push the config, then run `git remote set-head origin <base>`. `plugin.ref … is neither vX.Y.Z nor a 40-character SHA` means a branch name is pinned: pin a release tag or a commit. `plugin.sha is not 40 hex characters`: correct it or remove the key. With an unusable config the line is `skipped: config is unusable`; fix the config first.
+
+```
+fail plugin-allow: plugin.repo evil/codeo is not in the allow-list on origin/main
 ```
 
 **codename.** The optional `codename` must be lower-case letters, digits and single hyphens between them, starting with a letter, 2 to 30 characters. Change it in `.codeo/config.json`, or remove it.
@@ -148,6 +154,30 @@ fail board: not readable: 9999
 fail ruleset: main does not require: lint
 ```
 
+**ruleset-base.** `<branch> lacks: <rules>` means the base branch's effective rules miss `pull_request`, `non_fast_forward` (force-push) or `deletion`. For this repository run `bash tools/rulesets.sh apply`, which creates or updates the four rulesets in `.github/rulesets/`; elsewhere add the same three rules to a ruleset that targets the base branch. A line that starts `could not read rules` has the cause given under **ruleset.**
+
+```
+fail ruleset-base: main lacks: pull_request, non_fast_forward, deletion
+```
+
+**ruleset-review.** `<branch> requires <n> approving review(s), code-owner review <on|off>` fails when the number is 0 or code-owner review is off. The base branch must require at least one approving review and code-owner review, and `.github/CODEOWNERS` must name the paths that decide what ships. For this repository run `bash tools/rulesets.sh apply` (with `.github/CODEOWNERS` already on the default branch) and `bash tools/rulesets.sh check`; elsewhere set both options on the base branch's pull-request rule.
+
+```
+fail ruleset-review: main requires 0 approving review(s), code-owner review off
+```
+
+**ruleset-bypass.** `<ruleset> lets <actor type> <id> bypass always: set bypass_mode to pull_request` means an actor may skip the base branch's rules without a pull request: change the bypass mode of that actor to `pull_request`, or remove it (`bash tools/rulesets.sh apply` does it for this repository). `no active ruleset targets <branch>` means no active branch ruleset covers the base branch: apply the rulesets. The line is `ok` with `cannot verify, bypass actors are visible to repository admins only` when the token is not an admin's, and then the check proves nothing: run doctor as an admin. A line that starts `could not read` means `gh` could not read the repository's rulesets: check your access.
+
+```
+fail ruleset-bypass: default branch: PR only, no force-push, no delete lets RepositoryRole 5 bypass always: set bypass_mode to pull_request
+```
+
+**ruleset-branches.** `no active ruleset blocks deletion and force-push on: <prefixes>` means an issue-branch prefix (`feat/**`, `fix/**`, `docs/**`, `issue/**`) is not covered by an active ruleset with both the `deletion` and `non_fast_forward` rules, so anyone with push access can rewrite or delete an issue branch. For this repository run `bash tools/rulesets.sh apply`; elsewhere add a branch ruleset for those four prefixes.
+
+```
+fail ruleset-branches: no active ruleset blocks deletion and force-push on: feat/** fix/** docs/** issue/**
+```
+
 **suites.** `not installed or unset: <suite>:<command>` means a suite's `build` or `test` command does not resolve on this machine: install the tool, or correct the command in `.codeo/config.json`.
 
 ```
@@ -175,7 +205,7 @@ fail containers: older than the plugin's templates or missing: .devcontainer/cod
 ## Installing and the pin
 
 <details>
-<summary>Installing and the pin (2 entries)</summary>
+<summary>Installing and the pin (3 entries)</summary>
 
 **`its source doesn't match its extraKnownMarketplaces entry`.** Adding the codeo marketplace at a second tag by hand fails, because the marketplace is already added at the first:
 
@@ -187,5 +217,7 @@ Adding marketplace…✘ Failed to add marketplace: Cannot add marketplace "code
 Run the install command instead, which removes the marketplace and adds it at the tag you ask for (the latest, or the one after `--version`).
 
 **A hand-edited `ref` does not take effect.** After you edit `ref` under `extraKnownMarketplaces.codeo.source` in a project's `.claude/settings.json`, `install.sh --scope project` still installs what the machine's codeo marketplace holds: the installer reads the machine's pin, not the project's file. Run `claude plugin marketplace remove codeo` first (from outside any project, to leave every project's settings file alone; it drops codeo from every project on the machine, so restore each as in [Restoring a project or local install](updating.md#restoring-a-project-or-local-install)), then `install.sh --scope project` in the project. The install rewrites `ref` to the latest release; to keep an older one, run `install.sh --scope project --version <tag>` instead.
+
+**`plugins: refusing <repo>@<ref>: <reason>`.** The dev container installs codeo only from the pin the default branch allows, and prints this line and installs nothing otherwise. The reason is one of: `plugin.repo must be owner/name`; `<repo> is not in plugin.allow on the default branch` (add it there and merge, as under **plugin-allow.**); `plugin.ref must be a vN.N.N tag or a 40-character commit`; `the tag <ref> does not resolve to plugin.sha` (the tag moved or `plugin.sha` is wrong: check the release and correct `plugin.sha`); `the default branch could not be fetched` (network or `origin` is wrong: fix it and run the script again); `the default branch's .codeo/config.json could not be read` (the default branch has no config yet). A codeo that is already installed stays.
 
 </details>
