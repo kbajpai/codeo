@@ -1457,7 +1457,8 @@ t_rm_container_detected() {
 update_codeo_body() {
     printf '#!/bin/bash\n'
     [[ -z "${1:-}" ]] || printf 'CODEO_VERSION=%s\n' "$1"
-    printf '# new codeo\n%s\n' 'case "$*" in "completion bash") echo "# bash completion stub" ;; "completion zsh") echo "#compdef codeo" ;; esac'
+    printf '# new codeo\n%s\n' 'case "$1" in completion) printf "%s\n" "${CODEO_NO_MAN_PAGE:-unset}" >>"$HOME/nomanenv" ;; esac'
+    printf '%s\n' 'case "$*" in "completion bash") echo "# bash completion stub" ;; "completion zsh") echo "#compdef codeo" ;; esac'
 }
 
 # update_setup <name>: cm_setup plus an installed copy of codeo in $cm_dir/inst (cm_script), installed
@@ -1785,6 +1786,23 @@ t_bootstrap_is_skipped_by_update() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     [[ "$(cat "$(bootstrap_page)")" == '.TH TEST 1' ]] || fail "page is not the downloaded one"
+}
+
+t_bootstrap_is_skipped_for_the_update_completion_run() {
+    cm_setup "$current"
+    env -i HOME="$cm_dir/h" CODEO_NO_MAN_PAGE=1 PATH="$cm_dir/bin:$cm_dir/sys" "$bash_abs" "$script" completion bash >"$cm_dir/out" 2>"$cm_dir/err" ||
+        fail "exit $?: $(cat "$cm_dir/err")"
+    [[ ! -e "$(bootstrap_page)" ]] || fail "wrote the page with CODEO_NO_MAN_PAGE set"
+    env -i HOME="$cm_dir/h" PATH="$cm_dir/bin:$cm_dir/sys" "$bash_abs" "$script" completion bash >"$cm_dir/out" 2>"$cm_dir/err" ||
+        fail "exit $?: $(cat "$cm_dir/err")"
+    [[ -e "$(bootstrap_page)" ]] || fail "the run without CODEO_NO_MAN_PAGE did not write the page"
+}
+
+t_update_completion_run_is_told_not_to_write_the_man_page() {
+    update_setup "$current"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(cat "$cm_dir/h/nomanenv")" == $'1\n1' ]] || fail "env seen by the completion runs: $(cat "$cm_dir/h/nomanenv" 2>&1)"
 }
 
 t_one_update_from_a_codeo_without_the_man_page_installs_it() {
@@ -3433,6 +3451,8 @@ cases=(
     t_bootstrap_without_home_is_silent
     t_bootstrap_unwritable_is_silent
     t_bootstrap_is_skipped_by_update
+    t_bootstrap_is_skipped_for_the_update_completion_run
+    t_update_completion_run_is_told_not_to_write_the_man_page
     t_one_update_from_a_codeo_without_the_man_page_installs_it
     t_update_man_page_download_failure_is_a_note
     t_update_man_page_not_roff_is_a_note

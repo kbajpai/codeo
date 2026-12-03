@@ -104,7 +104,7 @@ case_every_variable_is_documented() {
     local v env_section
     env_section=$(sed -n '/^ENVIRONMENT$/,/^EXAMPLES$/p' <<<"$h_out")
     while read -r v; do
-        [[ "$v" == CODEO_VERSION ]] && continue
+        [[ "$v" == CODEO_VERSION || "$v" == CODEO_NO_MAN_PAGE ]] && continue # internal, not settings
         grep -qw "$v" <<<"$env_section" || fail "$v is read but not in the overview's ENVIRONMENT"
     done < <(grep -oE '\$\{?CODEO_[A-Z_]+' "$script" | tr -d '${' | sort -u)
 }
