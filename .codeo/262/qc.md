@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written: the build and the whole suite pass and the three acceptance criteria are met, but one blocking finding goes back to `/codeo:implement` (an interrupt during the install swap leaves a mixed install and deletes the backups). No question is open.
+Round 3 is written: the build and the whole suite pass, the three acceptance criteria are met, F10–F13 are fixed and no blocking finding is open. The verdict is clear: next `/codeo:close`. No question is open.
 
 ## Questions
 
@@ -17,6 +17,7 @@ None open.
 ## Notes
 
 - Non-blocking findings from the independent review, none sending the change back on its own: see F2-F9 in Round 1. F3 (a failed `SHA256SUMS` fetch of any kind installs unverified) is already recorded in `implement.md` Notes as later work, with no issue number yet.
+- Later work, no issue number yet: F2, F3, F8, F9, F14–F16 (rounds 1–2), F17 (a leftover fragment in `docs/updating.md` and `codeo --check` in `changelog.d/262.md`), F18 (`--check` ignores a missing completion while the docs say "would change at least one file"), F19 (the man-page note under `--check` says "was not updated"), and the over-general release wording for adopted projects. File with `/codeo:triage`.
 
 ## Outcome
 
@@ -105,7 +106,48 @@ Set aside by the reviewer, not findings: exit 100 and the `--check`/`--dry-run` 
 
 **Verdict: back to `/codeo:plan`.**
 
+
+### Round 3 — 2026-12-03
+
+Graded base: 1b72fd4b084c99f6b4b18f7c7474e10499c22386
+
+`sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main` (exit 0); no `also changed on main` lines, no `Behind:` line.
+
+**Overlap.** `overlap.sh 262` printed nothing (exit 0); `overlap.sh --outside 262` printed nothing (exit 0).
+
+**Scope.** `scope.sh origin/main HEAD` printed `suite.shell=true` (unclassified paths: the `.codeo/262/` dossiers, `changelog.d/262.md`, `templates/containers.manifest`, the two template files). No `deploy=` line: no shared environment.
+
+**Build.** Suite `shell`, build `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (whole): `all cases passed`, exit 0. `bash tools/man-embed.sh --check` exit 0; `bash scripts/containers.sh --check` exit 0 (every rendered file `ok`). The reviewer also ran `tests/codeo-command.test.sh`, `tests/template-manifest.test.sh` and `tests/manpage.test.sh`: all passed.
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | It exits 0 when current. | met | `t_check_exits_0_when_current` (`--check` and `--dry-run`: exit 0, `codeo is already the newest version`); `t_check_adopted_project` for an adopted project |
+| 2 | It exits non-zero and lists files when behind. | met | `t_check_lists_files_and_exits_100_when_behind` (exit 100, `Would get:` / `Hit:` lines, files-would-change line) |
+| 3 | It makes no change to any installed file. | met | `t_check_changes_nothing` (four variants, state identical, no `mv`), `t_update_check_writes_no_completion` |
+
+**Earlier rounds, recapped.** F1 (blocking in round 1) — fixed by `59531c9`. F10 (blocking in round 2) — fixed by `aa0e3a4` (plan round 3, Q9 A): an adopted project's `codeo update` downloads from its base branch, looks up no tag, refuses `--version`, prints no SHA256SUMS note; `t_update_adopted_project_follows_its_base_branch`, `_ignores_its_own_tags`, `_version_flag_refused`, `_without_sums_is_silent` pass. F11 (completions written when missing or different, also on the already-newest path, never by `--check`) — fixed, `t_update_current_host_installs_missing_completions` and `t_update_rewrites_a_stale_completion` pass. F12 (README table row) and F13 (completion lines documented) — fixed in `aa0e3a4`.
+
+**Further rules.** `overlay.sh qc invariants-extra` exit 3; no invariants file. `overlay.sh qc wiki-rules` exit 3. The Mermaid flowchart in `docs/updating.md` was not rendered (no `mmdc`).
+
+**Documentation.** `docs/updating.md`, `docs/setting-up.md`, `docs/container-templates.md`, `.devcontainer/README.md`, the man page and `changelog.d/262.md` describe both modes, `--check`, the checksums, rollback and the completion lines. No page prose talks about the issue (the changelog's `(#262)` tags follow that directory's convention). Defects in the wording are F17 and F18 below.
+
+**Independent review** (opus, criteria and diff only): "Ready to merge? With fixes", no Critical, no Important. Report: `qc3-review.md` in the session scratchpad. Findings, each checked against the code or page by this pass:
+
+- **F17 — non-blocking, `/codeo:implement`'s.** `docs/updating.md:142`: "…and its man page `codeo.1` the files it downloaded." is a leftover fragment; drop it. `changelog.d/262.md:10` says "`codeo --check` never writes one"; it should read `codeo update --check`.
+- **F18 — non-blocking, `/codeo:implement`'s.** `--check` exits 0 and says the host is the newest version when every downloaded file is identical, though a completion file is missing or stale, which a following `codeo update` would write (pinned on purpose by a test). The help, man page, README and `docs/updating.md` say "exit 100 when an update would change at least one file"; word them as the six downloaded files, or say completions are not counted.
+- **F19 — non-blocking.** Under `--check` a man page that cannot be downloaded prints "…; the man page was not updated"; "would not be updated" is accurate (`t_check_man_page_problem_is_a_note` pins the current text). Cosmetic.
+- Carried, non-blocking, unchanged: F2, F3, F8, F9, F14, F15, F16, the help/man/`docs/updating.md` wording that is over-general about releases for adopted projects, and an adopter whose codename is `codeo` read as codeo's own repository. None is filed; see Notes.
+
+Set aside by the reviewer: whether the release-tag, checksum, rollback and apt-style work belongs in this issue (the plan's call, folded in with #260); the "Fetched 0 files" report when only the man page differs and its install fails; `upd_plugin_line` running `codeo-root.sh` from `$PWD` (F14).
+
+**Routing.** No blocking finding. All three criteria are met, the build and the whole suite pass, and F10–F13 are fixed. F17–F19 are documentation or cosmetic and, on their own, send nothing back.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-03 — round 1: build and suite pass, three criteria met, one blocking finding (F1), back to implement · cost: codeo 1.0.14 · 8m · opus-5-5 221k in + 4.1M cached / 25k out · sonnet-5-5 139k in + 830k cached / 6k out
 - 2026-12-03 — round 2: build and suite pass, three criteria met, round 1 fixes confirmed, one blocking finding (F10, adopted projects' update source), back to plan · cost: codeo 1.0.14 · 6m · opus-5-5 232k in + 3.3M cached / 27k out · sonnet-5-5 125k in + 606k cached / 5k out
+- 2026-12-03 — round 3: build and suite pass, three criteria met, F10–F13 confirmed fixed, no blocking finding (F17–F19 non-blocking), clear to close · cost: codeo 1.0.14 · 7m · opus-5-5 190k in + 2.4M cached / 15k out · sonnet-5-5 105k in + 403k cached / 1k out
