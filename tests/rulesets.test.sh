@@ -186,6 +186,13 @@ qc_workflow_passes_untrusted_values_through_env() {
     grep -q 'HEAD_SHA: \${{ github.event.pull_request.head.sha }}' "$qc_wf" || fail "HEAD_SHA not passed through env"
 }
 
+qc_workflow_fetch_step_gets_its_token_through_env() {
+    [[ -f "$qc_wf" ]] || fail "$qc_wf is missing"
+    grep -q '^          GH_TOKEN: \${{ github.token }}$' "$qc_wf" || fail "GH_TOKEN not bound in an env block"
+    grep -q 'fetch --no-tags origin "refs/pull/\${PR_NUMBER}/head"' "$qc_wf" || fail "head fetch missing"
+    grep -q 'extraheader=AUTHORIZATION: basic .*\$GH_TOKEN' "$qc_wf" || fail "fetch does not authenticate with GH_TOKEN"
+}
+
 qc_workflow_job_is_named_qc_verdict() {
     [[ -f "$qc_wf" ]] || fail "$qc_wf is missing"
     grep -q '^name: qc-verdict$' "$qc_wf" || fail "workflow is not named qc-verdict"
@@ -200,7 +207,7 @@ for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_
     rulesets_usage_errors_exit_two rulesets_files_keep_main_checks_free_of_a_review_rule \
     rulesets_files_are_valid_gh_bodies qc_workflow_triggers_on_pull_request_target \
     qc_workflow_never_checks_out_the_head qc_workflow_passes_untrusted_values_through_env \
-    qc_workflow_job_is_named_qc_verdict; do
+    qc_workflow_job_is_named_qc_verdict qc_workflow_fetch_step_gets_its_token_through_env; do
     "$c"
 done
 echo "all cases passed"
