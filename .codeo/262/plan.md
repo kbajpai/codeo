@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3, a send-back from `qc.md` round 2 (F10: an adopted project's `codeo update` reads its own repository's tags). Q9 is open and nothing is drafted past it. Once it is answered this round amends the plan file with the fix task, and with the three small findings QC routed to `/codeo:implement` alongside it (F11 missing completions on a current host, F12 the README table row, F13 the completion lines in the documented output).
+Round 3, a send-back from `qc.md` round 2 (F10), answered by Q9 A and written as Task 7 of the plan file. All questions (Q1-Q9) are answered. Next is `/codeo:implement`.
 
 ## Questions
 
@@ -132,15 +132,6 @@ Option A, as recommended (Engineer, 2026-12-03: "Go with (a) & then /codeo:imple
 
 ## Notes
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/updating.md, docs/setting-up.md, docs/container-templates.md, changelog.d/262.md, docs/plans/2026-12-03-update-release-tags-and-check-262.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6); beside #264 — both rewrite the man-page handling in cmd_update and edit the template, man page, manifest, tests and docs; this plan merges first and #264 embeds the man page on top of the verified, staged path (Q7); beside #263 — tests/codeo-help.test.sh, one line each side (Q8)
-```
-
 
 - 2026-12-03 — #260 is open with no branch and no pull request (checked with `gh issue view 260`); see Q1.
 - 2026-12-03 — the other workflows in flight (#257, #263, #264) are all at `init` with no changed files, so none has a footprint to compare yet. #264 ("one `codeo update` should install the man page") and #263 (completions) are likely to touch `.devcontainer/codeo` too; the overlap check runs once this plan has a footprint.
@@ -176,6 +167,30 @@ sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container
 
 A footprint-only round: `implement.md` Q4 found that the branch changes `tests/codeo-help.test.sh` (one line: the `update` entry's expected ENVIRONMENT list gains `CODEO_REPO_URL`), which round 1's footprint did not list. `files:` now carries it, and `overlap.sh --outside 262` prints nothing. The plan file, `docs/plans/2026-12-03-update-release-tags-and-check-262.md`, is unchanged: no task, decision or documentation page moved. The one overlap the added path produces, `glob:tests/codeo-help.test.sh` with #263, was already answered (`implement.md` Q2) and is on record here as Q8. Overlaps with #201 and #273 are answered in `implement.md` Q1 and Q3. No exclusive resource, no lease.
 
+
+### Round 3
+
+2026-12-03
+(send-back from qc.md round 2)
+
+`qc.md` round 2 found F10: `upd_resolve` reads the highest `vX.Y.Z` tag of `@REPO_SLUG@`, and the template is rendered per project, so an adopted project's `codeo update` looked for release tags in its own repository. This round adds Task 7 to the plan file (nothing in Tasks 1-6 changed) and decides what an adopted project follows.
+
+- Q9 A: codeo's own repository follows release tags; an adopted project downloads from its base branch as before this plan, with `--check`, the staged install, the apt-style output, `-q` and `--color` the same, `--version` refused (exit 2), and no "no SHA256SUMS" note (a `SHA256SUMS` that is served is still enforced). Rejected: B (tags when the project has any, which installs a stale command for a project that tags its own app) and C (every adopter must tag).
+- Task 7 also carries the three small findings QC routed to `/codeo:implement`: F11 (completions are written on a current host when missing or different, and only then), F12 (the README command table row regains `codeo completion bash|zsh`), F13 (the documented output and `changelog.d/262.md` say what a real update prints for completions).
+- My calls, listed under the plan's Global Constraints for the engineer to check: the mode is read from the rendered `@CODENAME@` (the template may not carry a literal owner or repository name); no SHA256SUMS note in branch mode; a current host prints nothing about completions that are already identical.
+- F14-F16 stay non-blocking later work for `/codeo:triage`.
+
+**Documentation the round changes:** `.devcontainer/README.md`, `docs/updating.md`, `docs/container-templates.md`, the man page template, the help text and `changelog.d/262.md`, all already in the footprint.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/updating.md, docs/setting-up.md, docs/container-templates.md, changelog.d/262.md, docs/plans/2026-12-03-update-release-tags-and-check-262.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6); beside #264 — both rewrite the man-page handling in cmd_update and edit the template, man page, manifest, tests and docs; this plan merges first and #264 embeds the man page on top of the verified, staged path (Q7); beside #263 — tests/codeo-help.test.sh, one line each side (Q8)
+```
+
 ## Log
 
 - 2026-12-03 — Q1-Q4 raised · cost: codeo 1.0.14 · 1m · fable-5-2 71k in + 527k cached / 6k out
@@ -184,3 +199,4 @@ A footprint-only round: `implement.md` Q4 found that the branch changes `tests/c
 - 2026-12-03 — planned: docs/plans/2026-12-03-update-release-tags-and-check-262.md · cost: codeo 1.0.14 · 17m · fable-5-2 74k in + 622k cached / 6k out · sonnet-5-5 144k in + 3.5M cached / 37k out
 - 2026-12-03 — planned: docs/plans/2026-12-03-update-release-tags-and-check-262.md (round 2, footprint only; brainstorming and writing-plans not run: no design or task changed) · cost: codeo 1.0.14 · 1m · fable-5-2 327k in + 1.4M cached / 5k out
 - 2026-12-03 — round 3 (send-back from qc.md round 2): Q9 raised (what an adopted project's update follows) · cost: codeo 1.0.14 · 1m · fable-5-2 151k in + 530k cached / 3k out
+- 2026-12-03 — Q9 answered A; planned: docs/plans/2026-12-03-update-release-tags-and-check-262.md (round 3: Task 7 added; brainstorming's questions were Q9) · cost: codeo 1.0.14 · 7m · fable-5-2 153k in + 704k cached / 4k out · sonnet-5-5 168k in + 1.5M cached / 9k out
