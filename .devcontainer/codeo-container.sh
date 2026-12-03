@@ -9,11 +9,14 @@
 #   codeo-container.sh issue <N> <branch> [--rebuild] [--yes]
 #   codeo-container.sh shell home|<N>
 #
-# CODEO_REPO_URL  the repository to build from and clone (default https://github.com/kbajpai/codeo.git)
+# The image is built from one of three sources, the first that applies: CODEO_CONTEXT, then the local checkout, then the remote.
+#
+# CODEO_CONTEXT   the .devcontainer directory to build the image from (the repository is still cloned from CODEO_REPO_URL)
+# CODEO_CHECKOUT  the root of a codeo clone whose .devcontainer is the local checkout (default: the directory this script is
+#                 in); it counts when it holds a Dockerfile, and for an issue only when it is on the issue's branch. codeo sets it
+# CODEO_REPO_URL  the repository to clone, and to build from instead of the local checkout when set (default https://github.com/kbajpai/codeo.git)
 # CODEO_TRACK     the tracker (default: codeo-track.sh beside this script). An issue container, its image and volume are
 #                 recorded on the issue, and a duplicate on another host is asked about first (--yes answers it)
-# CODEO_CONTEXT   the .devcontainer directory of a local clone, to build the image from instead of the Git URL (the
-#                 repository is still cloned from CODEO_REPO_URL)
 # CODEO_HOST      the host-record script (default: codeo-host.sh beside this script)
 set -euo pipefail
 
@@ -76,12 +79,18 @@ EXIT STATUS
   for shell, the status of the shell in the container
 
 ENVIRONMENT
-  CODEO_REPO_URL  the repository to build from and clone (default https://github.com/kbajpai/codeo.git)
+  The image is built from one of three sources, the first that applies: CODEO_CONTEXT, then the
+  local checkout, then the remote.
+  CODEO_CONTEXT   the .devcontainer directory to build the image from (the repository is still
+                  cloned from CODEO_REPO_URL)
+  CODEO_CHECKOUT  the root of a codeo clone whose .devcontainer is the local checkout (default: the
+                  directory this script is in); it counts when it holds a Dockerfile, and for an
+                  issue only when it is on the issue's branch; codeo sets it
+  CODEO_REPO_URL  the repository to clone, and to build from instead of the local checkout when set
+                  (default https://github.com/kbajpai/codeo.git)
   CODEO_TRACK     the tracker script (default: codeo-track.sh beside this script); an issue container,
                   its image and volume are recorded on the issue, and a duplicate on another host is
                   asked about first
-  CODEO_CONTEXT   the .devcontainer directory of a local clone, to build the image from instead of
-                  the Git URL (the repository is still cloned from CODEO_REPO_URL)
   CODEO_HOST      the host-record script (default: codeo-host.sh beside this script)
 
 EXAMPLES
@@ -153,6 +162,50 @@ container_state() {
     fi
 }
 
+# choose_context <ref> <fresh_only:0|1> <image>: set build_context, the place the image is built from, and say on
+# stderr what it is and why. Order, first match wins: CODEO_CONTEXT; the remote when CODEO_REPO_URL is set; the local
+# checkout (its .devcontainer, which must hold a Dockerfile) -- for an issue only when the checkout is on the issue's
+# branch; else the remote.
+choose_context() {
+    local ref=$1 fresh_only=$2 image=$3 remote dir root branch why
+    remote="$repo_url#$ref:.devcontainer"
+    if [[ -n "$context" ]]; then
+        build_context=$context
+        why=CODEO_CONTEXT
+    elif [[ -n "${CODEO_REPO_URL:-}" ]]; then
+        build_context=$remote
+        why='the remote: CODEO_REPO_URL is set'
+    else
+        dir=${CODEO_CHECKOUT:+$CODEO_CHECKOUT/.devcontainer}
+        : "${dir:=$script_dir}"
+        dir=$(cd "$dir" 2>/dev/null && pwd) || dir=''
+        if [[ -z "$dir" || ! -f "$dir/Dockerfile" ]]; then
+            build_context=$remote
+            why='the remote: no local checkout'
+        elif [[ "$fresh_only" == 1 ]]; then
+            root=${dir%/*}
+            branch=''
+            if git_is_usable; then
+                branch=$(git -C "$root" branch --show-current 2>/dev/null) || branch=''
+                [[ -n "$branch" ]] || branch='(no branch)'
+            else
+                branch='git is not usable'
+            fi
+            if [[ "$branch" == "$ref" ]]; then
+                build_context=$dir
+                why='the local checkout'
+            else
+                build_context=$remote
+                why="the remote branch $ref: the local checkout is on $branch"
+            fi
+        else
+            build_context=$dir
+            why='the local checkout'
+        fi
+    fi
+    echo "codeo-container: building $image from $build_context ($why)" >&2
+}
+
 # ensure_container <name> <ref> <rebuild:0|1> <fresh_only:0|1> <yes:0|1>: leave the container running, creating it
 # (and its image) when missing. --rebuild removes it first; the volumes are never touched. With fresh_only
 # (issue) a container that exists and is not being rebuilt is refused rather than reused.
@@ -185,7 +238,7 @@ ensure_container() {
             ;;
     esac
     if [[ "$rebuild" == 1 ]] || ! docker image inspect "codeo-dev:$name" >/dev/null 2>&1; then
-        build_context=${context:-$repo_url#$ref:.devcontainer}
+        choose_context "$ref" "$fresh_only" "codeo-dev:$name"
         docker build -t "codeo-dev:$name" "$build_context"
         built=1
     fi

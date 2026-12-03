@@ -101,11 +101,14 @@ cm_run() {
     # Per-case settings: cm_git_bin (a directory with git, put on PATH after bin/), CM_GIT_NAME and
     # CM_GIT_EMAIL (the host's GIT_AUTHOR_*), CM_CONTEXT (the host's CODEO_CONTEXT).
     [[ -e "$cm_dir/gitconfig" ]] || : >"$cm_dir/gitconfig"
-    env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_REPO_URL GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} \
+    # The script runs from a copy in s/, so no Dockerfile sits beside it unless a case creates one there.
+    mkdir -p "$cm_dir/s"
+    cp "$script" "$cm_dir/s/codeo-container.sh"
+    env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} \
         CODEO_TRACK="${CM_TRACK-$cm_dir/track.sh}" PATH="$cm_dir/bin${cm_git_bin:+:$cm_git_bin}" HOME="$cm_dir" GIT_CONFIG_GLOBAL="$cm_dir/gitconfig" \
         ${CM_GIT_NAME:+GIT_AUTHOR_NAME="$CM_GIT_NAME"} ${CM_GIT_EMAIL:+GIT_AUTHOR_EMAIL="$CM_GIT_EMAIL"} \
-        ${CM_CONTEXT:+CODEO_CONTEXT="$CM_CONTEXT"} \
-        "$bash_abs" "$script" "$@" >"$cm_dir/out" 2>"$cm_dir/err" || cm_rc=$?
+        ${CM_CONTEXT:+CODEO_CONTEXT="$CM_CONTEXT"} ${CM_CHECKOUT:+CODEO_CHECKOUT="$CM_CHECKOUT"} \
+        "$bash_abs" "$cm_dir/s/codeo-container.sh" "$@" >"$cm_dir/out" 2>"$cm_dir/err" || cm_rc=$?
     cm_out=$(<"$cm_dir/out")
     cm_err=$(<"$cm_dir/err")
 }
@@ -201,7 +204,8 @@ home_reports_a_failed_clone_as_one_line() {
     cm_setup badclone
     STUB_CLONE_RC=1 cm_run home
     ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
-    [[ "$cm_err" != *$'\n'* && -n "$cm_err" ]] || fail "stderr is not one line: $cm_err"
+    local tail_err=${cm_err##*$'\n'}
+    [[ "$cm_err" == "codeo-container: building "*$'\n'* && "$tail_err" == "codeo-container: could not clone"* ]] || fail "stderr is not the building line then one failure line: $cm_err"
     [[ "$cm_err" == *main* && "$cm_err" == *"$url"* && "$cm_err" == *codeo-home* ]] \
         || fail "stderr misses the branch, URL or name: $cm_err"
     if grep -q 'devcontainer-start.sh' <(cm_calls); then fail "the start script ran after a failed clone"; fi
@@ -368,7 +372,7 @@ issue_rebuild_on_another_branch_is_refused() {
     echo running >"$cm_dir/state"
     STUB_IMAGE=present STUB_CLONE=present STUB_BRANCH=feat/old cm_run issue 5 feat/x --rebuild
     ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
-    [[ "$cm_err" == "$(issue_mismatch_line 5 feat/old feat/x)" ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"(the remote: no local checkout)"$'\n'"$(issue_mismatch_line 5 feat/old feat/x)" ]] || fail "stderr: $cm_err"
     if grep -q 'devcontainer-start.sh' <(cm_calls); then fail "the start script ran: $(cm_calls)"; fi
 }
 
@@ -762,6 +766,91 @@ docker_failure_shows_dockers_own_reason() {
         || fail "stderr is not the one line with Docker's reason: $cm_err"
 }
 
+# cm_local_clone <branch>: a git repo in $cm_dir/checkout on <branch> with a Dockerfile in its .devcontainer.
+cm_local_clone() {
+    mkdir -p "$cm_dir/checkout/.devcontainer"
+    echo 'FROM scratch' >"$cm_dir/checkout/.devcontainer/Dockerfile"
+    git -C "$cm_dir/checkout" init -q -b "$1"
+}
+
+home_says_the_remote_when_there_is_no_local_checkout() {
+    cm_setup noloc
+    cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"codeo-container: building codeo-dev:codeo-home from $url#main:.devcontainer (the remote: no local checkout)"* ]] \
+        || fail "stderr was: $cm_err"
+    [[ "$(cm_calls | grep '^build ')" == "$l_build" ]] || fail "calls were: $(cm_calls)"
+}
+
+home_builds_from_the_dockerfile_beside_the_script() {
+    cm_setup beside
+    mkdir -p "$cm_dir/s"
+    echo 'FROM scratch' >"$cm_dir/s/Dockerfile"
+    cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-home $cm_dir/s" ]] || fail "calls were: $(cm_calls)"
+    [[ "$cm_err" == *"codeo-container: building codeo-dev:codeo-home from $cm_dir/s (the local checkout)"* ]] || fail "stderr was: $cm_err"
+    printf 'FROM scratch\nRUN true\n' >"$cm_dir/s/Dockerfile"
+    : >"$cm_dir/calls"
+    cm_run home --rebuild
+    ((cm_rc == 0)) || fail "rebuild exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-home $cm_dir/s" ]] || fail "rebuild calls were: $(cm_calls)"
+}
+
+codeo_checkout_names_the_clone() {
+    cm_setup clonedir
+    mkdir -p "$cm_dir/checkout/.devcontainer"
+    echo 'FROM scratch' >"$cm_dir/checkout/.devcontainer/Dockerfile"
+    CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-home $cm_dir/checkout/.devcontainer" ]] || fail "calls were: $(cm_calls)"
+    [[ "$cm_err" == *"(the local checkout)"* ]] || fail "stderr was: $cm_err"
+}
+
+codeo_context_wins_over_a_local_checkout() {
+    cm_setup ctxwins
+    mkdir -p "$cm_dir/checkout/.devcontainer" "$cm_dir/s"
+    echo 'FROM scratch' >"$cm_dir/checkout/.devcontainer/Dockerfile"
+    echo 'FROM scratch' >"$cm_dir/s/Dockerfile"
+    CM_CONTEXT=/x CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-home /x" ]] || fail "calls were: $(cm_calls)"
+    [[ "$cm_err" == *"building codeo-dev:codeo-home from /x (CODEO_CONTEXT)"* ]] || fail "stderr was: $cm_err"
+}
+
+an_explicit_repo_url_skips_the_local_checkout() {
+    cm_setup reposet
+    mkdir -p "$cm_dir/s"
+    echo 'FROM scratch' >"$cm_dir/s/Dockerfile"
+    CM_REPO=https://example.com/r.git cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-home https://example.com/r.git#main:.devcontainer" ]] || fail "calls were: $(cm_calls)"
+    [[ "$cm_err" == *"(the remote: CODEO_REPO_URL is set)"* ]] || fail "stderr was: $cm_err"
+}
+
+issue_builds_locally_only_on_the_checkouts_branch() {
+    cm_setup issuebranch
+    cm_with_git
+    cm_local_clone feat/1
+    CM_CHECKOUT="$cm_dir/checkout" cm_run issue 1 feat/1
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-1 $cm_dir/checkout/.devcontainer" ]] || fail "same branch calls were: $(cm_calls)"
+    cm_setup issuebranch2
+    cm_with_git
+    cm_local_clone feat/1
+    CM_CHECKOUT="$cm_dir/checkout" cm_run issue 1 feat/2
+    ((cm_rc == 0)) || fail "other exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | grep '^build ')" == "build -t codeo-dev:codeo-1 $url#feat/2:.devcontainer" ]] || fail "other branch calls were: $(cm_calls)"
+    [[ "$cm_err" == *"from $url#feat/2:.devcontainer (the remote branch feat/2: the local checkout is on feat/1)"* ]] || fail "stderr was: $cm_err"
+}
+
+no_build_line_when_the_image_exists() {
+    cm_setup noline
+    STUB_IMAGE=present cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$cm_err" != *building* ]] || fail "stderr was: $cm_err"
+}
+
 cases=(
     shell_opens_bash_in_the_clone
     shell_starts_a_stopped_container_first
@@ -777,6 +866,13 @@ cases=(
     home_reports_a_failed_clone_as_one_line
     the_script_is_committed_executable_with_a_bash_shebang
     home_builds_from_a_local_context_when_codeo_context_is_set
+    home_says_the_remote_when_there_is_no_local_checkout
+    home_builds_from_the_dockerfile_beside_the_script
+    codeo_checkout_names_the_clone
+    codeo_context_wins_over_a_local_checkout
+    an_explicit_repo_url_skips_the_local_checkout
+    issue_builds_locally_only_on_the_checkouts_branch
+    no_build_line_when_the_image_exists
     identity_is_passed_to_the_start_script_only
     identity_falls_back_to_the_host_environment_then_to_nothing
     a_host_with_only_a_name_passes_only_the_name
