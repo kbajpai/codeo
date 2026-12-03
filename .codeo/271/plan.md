@@ -92,6 +92,13 @@ Calls I intend to make in the draft unless an answer says otherwise; each will b
 - **No task runs on the engineer's host.** The launcher is tested against the stub `docker` that `tests/cmd-mode.test.sh` and `tests/host-launch.test.sh` already use.
 - The issue lists "defaulting the build context to the local checkout" as a follow-up; #273 has since merged it. Nothing here depends on it.
 
+### Footprint
+
+files: .devcontainer/scripts/image-check.sh, .devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-container.sh, .devcontainer/scripts/devcontainer-start.sh, scripts/doctor.sh, templates/containers.manifest, tests/image-check.test.sh, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, .devcontainer/README.md, docs/container-templates.md, docs/troubleshooting.md, changelog.d/271.md, docs/plans/2026-12-03-image-dockerfile-drift-271.md
+wiki: none
+exclusive: none
+sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, templates/containers.manifest, docs/container-templates.md, docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q5); beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6)
+
 ## Outcome
 
 _Pending — written at the hand-off._
