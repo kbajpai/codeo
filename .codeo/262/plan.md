@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-All questions (Q1-Q7) are answered and the plan is approved and written: `docs/plans/2026-12-03-update-release-tags-and-check-262.md`, unstaged. Next: commit the plan file, then `/codeo:implement`.
+Round 2, a footprint-only round after `implement.md` Q4: `files:` now lists `tests/codeo-help.test.sh`, and nothing else changed. All questions (Q1-Q8) are answered. The plan file is unchanged and already committed; the build is done (`implement.md`). Next is `/codeo:qc`.
 
 ## Questions
 
@@ -126,15 +126,6 @@ Proceed and coordinate, as already answered for this same path and workflow in `
 - 2026-12-03 — later work, no issue yet: `ensure_home` and the other `raw_base` callers still download a missing script from `main`, while `codeo update` now follows release tags; the same skew family as #259. File with `/codeo:issue` once this plan ships.
 - 2026-12-03 — #260 was closed as done with a comment that it is folded into #262 (Q1); close of #262 should reference both.
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/updating.md, docs/setting-up.md, docs/container-templates.md, changelog.d/262.md, docs/plans/2026-12-03-update-release-tags-and-check-262.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6); beside #264 — both rewrite the man-page handling in cmd_update and edit the template, man page, manifest, tests and docs; this plan merges first and #264 embeds the man page on top of the verified, staged path (Q7); beside #263 — tests/codeo-help.test.sh, one line each side (Q8)
-```
-
 ## Outcome
 
 | | |
@@ -157,9 +148,26 @@ sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container
 
 **Later work.** `ensure_home` and the other `raw_base` callers still download from `main`; recorded under `## Notes` for `/codeo:triage`, to be filed with `/codeo:issue`.
 
+### Round 2
+
+2026-12-03
+(send-back from implement.md round 1)
+
+A footprint-only round: `implement.md` Q4 found that the branch changes `tests/codeo-help.test.sh` (one line: the `update` entry's expected ENVIRONMENT list gains `CODEO_REPO_URL`), which round 1's footprint did not list. `files:` now carries it, and `overlap.sh --outside 262` prints nothing. The plan file, `docs/plans/2026-12-03-update-release-tags-and-check-262.md`, is unchanged: no task, decision or documentation page moved. The one overlap the added path produces, `glob:tests/codeo-help.test.sh` with #263, was already answered (`implement.md` Q2) and is on record here as Q8. Overlaps with #201 and #273 are answered in `implement.md` Q1 and Q3. No exclusive resource, no lease.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/updating.md, docs/setting-up.md, docs/container-templates.md, changelog.d/262.md, docs/plans/2026-12-03-update-release-tags-and-check-262.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6); beside #264 — both rewrite the man-page handling in cmd_update and edit the template, man page, manifest, tests and docs; this plan merges first and #264 embeds the man page on top of the verified, staged path (Q7); beside #263 — tests/codeo-help.test.sh, one line each side (Q8)
+```
+
 ## Log
 
 - 2026-12-03 — Q1-Q4 raised · cost: codeo 1.0.14 · 1m · fable-5-2 71k in + 527k cached / 6k out
 - 2026-12-03 — Q5-Q6 raised (overlap with #257, #263); plan approved · cost: codeo 1.0.14 · 14m · fable-5-2 74k in + 622k cached / 6k out · sonnet-5-5 135k in + 2.1M cached / 31k out
 - 2026-12-03 — Q5-Q6 answered; Q7 raised (overlap with #264) · cost: codeo 1.0.14 · 16m · fable-5-2 74k in + 622k cached / 6k out · sonnet-5-5 141k in + 3M cached / 36k out
 - 2026-12-03 — planned: docs/plans/2026-12-03-update-release-tags-and-check-262.md · cost: codeo 1.0.14 · 17m · fable-5-2 74k in + 622k cached / 6k out · sonnet-5-5 144k in + 3.5M cached / 37k out
+- 2026-12-03 — planned: docs/plans/2026-12-03-update-release-tags-and-check-262.md (round 2, footprint only; brainstorming and writing-plans not run: no design or task changed) · cost: codeo 1.0.14 · 1m · fable-5-2 327k in + 1.4M cached / 5k out
