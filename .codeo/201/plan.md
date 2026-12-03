@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1, done. The plan is written (docs/plans/2026-12-03-server-side-backstop-201.md, unstaged) and the skill:close lease is held. Next is /codeo:implement.
+Round 2, after the send-back in qc.md round 2: Q11-Q14 are open. No plan change is drafted until they are answered. Without a question, the round will also register the three unrun tests (F2), correct the bypass wording and `docs/configuration.md:7` (F9), and add the six test paths to the footprint (F11).
 
 ## Questions
 
@@ -188,6 +188,53 @@ Proceed and coordinate. (Engineer, 2026-12-03: "Go with your picks & proceed", t
 **Answer:**
 Proceed and coordinate. (Engineer, 2026-12-03: "Go with your picks & proceed", the recommended option; recorded by the skill.)
 
+### Q11 — Which branch prefixes does the issue-branch ruleset protect, and how does `doctor` know them?
+
+QC round 2's F1: `scripts/branch-name.sh` cuts an issue with no mapped label as `chore/<N>-…`, and a project's `labelTypes` can produce other prefixes. The plan named `feat/**`, `fix/**`, `docs/**` and `issue/**`, so `chore/**` branches are unprotected and `doctor` still passes. `branch-name.sh` never produces `issue/**`; the issue text asked for it.
+
+**Why it matters:** acceptance criterion 1 is "not met" until every prefix codeo cuts is covered. The lease and live-signal branches (`codeo/…`, `codeo-live/…`) and `release/…` must stay deletable, so a catch-all `refs/heads/**` is not an option.
+**Options:**
+- *Derive the set* (my recommendation): `doctor`'s `ruleset-branches` requires `chore/**` plus one `<type>/**` per value of `labelTypes` (default `feat`, `fix`, `docs`), read from the config, so a project with its own types is checked against its own prefixes. This repository's `issue-branches.json` lists `feat/**`, `fix/**`, `docs/**`, `chore/**` and keeps `issue/**`.
+- *Fixed five*: add `chore/**` to the hard-coded list in the ruleset file and in `doctor`. Simpler, but a project with other `labelTypes` still passes `doctor` unprotected.
+
+**Answer:**
+
+### Q12 — Should a 40-character commit stay a valid `plugin.ref`?
+
+QC round 2's F4 and F5: the allow-list restricts the repository only. `plugin.ref` comes from the checkout's own config, so a branch can pin any commit GitHub serves from an allowed repository, including an unmerged pull request's head. For a commit pin `plugins.sh` also removes the installed codeo before it knows the new one installs, and nothing has verified that `claude plugin marketplace add owner/repo@<40-hex>` accepts a commit at all. Q5's answer allowed a tag or a commit.
+
+**Why it matters:** criterion 3 says "refuses a repo or ref not on the allow-list". A tag is created only by an admin (the `release tags` ruleset); a commit is not constrained by anything.
+**Options:**
+- *Tags only* (my recommendation): `plugin.ref` must be `vN.N.N`; `plugins.sh` and `doctor` refuse a 40-hex ref. `plugin.sha` stays as the check that the tag has not moved. This removes F4, F5 and the unverified install path. Cost: nobody can pin an unreleased commit, which `setup` never writes anyway.
+- *Keep commits, constrained*: a 40-hex ref must be an ancestor of the allowed repository's default branch. `plugins.sh` cannot check that for a foreign repository without cloning it, so this is expensive.
+- *Keep as is*: record F4 as an accepted risk and only fix F5's ordering.
+
+**Answer:**
+
+### Q13 — When a pin moves, who keeps `plugin.sha` in step with `plugin.ref`?
+
+QC round 2's F3: `/codeo:setup --containers` writes `plugin.sha`, but `docs/updating.md` ("Moving a project's pin") and `doctor`'s `plugin-pin` message tell the engineer to change `plugin.ref` only. A stale `plugin.sha` then makes `plugins.sh` refuse the install while `doctor`'s `plugin-allow` stays `ok`, because it checks the sha's form only. `tools/release.sh prepare` also moves `plugin.ref` in this repository at every release.
+
+**Why it matters:** the first release after this merges would leave this repository's own containers refusing codeo, with `doctor` green.
+**Options:**
+- *Docs and doctor both* (my recommendation): `docs/updating.md` and the `plugin-pin` message say `plugin.sha` moves with `plugin.ref` (or is removed); `doctor`'s `plugin-allow` resolves the tag with the same lookup `plugins.sh` uses and fails `plugin.sha does not match the tag`, reporting `ok … cannot verify` when the lookup fails; `tools/release.sh prepare` removes `plugin.sha` when it moves `plugin.ref`, since the new tag does not exist yet, and the release checklist says to run `/codeo:setup --containers` (or set it by hand) after `publish`.
+- *Docs only*: fix the two texts; `doctor` stays format-only, and the release flow is a checklist line.
+- *Stop writing it*: `setup` no longer writes `plugin.sha`; it becomes opt-in. Smallest change, weakest pin.
+
+**Answer:**
+
+### Q14 — Does `doctor` grow rows for the rest of the rule set?
+
+QC round 2's F6: `doctor` has no row for the `release tags` ruleset, `ruleset-review` passes when no CODEOWNERS file exists (code-owner review then requires nothing), and `ruleset-branches` does not look at who bypasses the issue-branch ruleset. `tools/rulesets.sh check` covers all three, for this repository only.
+
+**Why it matters:** criterion 4 is "`doctor` fails on each missing rule". Q6's answer was that every project gets the full check.
+**Options:**
+- *Two additions* (my recommendation): a `ruleset-tags` row (an active tag ruleset on `refs/tags/v*` restricting creation, update and deletion), and `ruleset-review` fails when the base branch has no CODEOWNERS file in `.github/`, the root or `docs/`. The issue-branch bypass check is left out: any non-`always` actor list is a project's own choice.
+- *All three*: also fail `ruleset-branches` when an actor other than the admin role bypasses the issue-branch ruleset `always`.
+- *None*: leave it to `tools/rulesets.sh check` and say so in the docs.
+
+**Answer:**
+
 ## Notes
 
 Calls I have made and will write into the plan unless an answer above changes them:
@@ -249,3 +296,4 @@ sequenced:  beside #262 — templates/containers.manifest, docs/setting-up.md an
 
 - 2026-12-03 — Q1-Q8 raised · cost: codeo 1.0.14 · 2m · fable-5-2 108k in + 668k cached / 11k out
 - 2026-12-03 — planned: docs/plans/2026-12-03-server-side-backstop-201.md · cost: codeo 1.0.14 · 13m · fable-5-2 119k in + 937k cached / 17k out · sonnet-5-5 163k in + 2.1M cached / 35k out · skill:close lease taken; engineering skills not needed
+- 2026-12-03 — plan round 2: Q11-Q14 raised (send-back from qc.md round 2) · cost: codeo 1.0.14 · 1m · fable-5-2 216k in + 499k cached / 5k out
