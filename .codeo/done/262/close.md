@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-QC round 3 is clear. Q1 (#201) is answered A; Q2 (#272, a new overlap) is open. The dossier is still live under `.codeo/262/`; nothing is archived and no pull request exists.
+QC round 3 is clear and both overlap questions are answered A (proceed and coordinate). The dossier is archived and the pull request opens next.
 
 ## Questions
 
@@ -29,7 +29,7 @@ A new overlap appeared after Q1 was answered. `overlap.sh 262` printed `272	.dev
    - **B. Sequence after #272**: hold this pull request until #272 merges.
    - **C. Re-scope**: move these three files' changes out.
 
-   Answer: _pending_
+   Answer: A — proceed and coordinate (the engineer: "A").
 
 ## Notes
 
@@ -43,3 +43,4 @@ _Pending_
 
 - 2026-12-03 — close: QC round 3 clear, no pull request; overlap with #201 on `docs/updating.md` raised as Q1, nothing archived · cost: codeo 1.0.14 · 1m · sonnet-5-5 30k in + 624k cached / 2k out
 - 2026-12-03 — close: Q1 answered A; a new overlap with #272 raised as Q2, nothing archived · cost: codeo 1.0.14 · 7m · sonnet-5-5 33k in + 1.3M cached / 5k out
+- 2026-12-03 — close: Q2 answered A; dossier archived, pull request opening · cost: codeo 1.0.14 · 0m · sonnet-5-5 1k in + 522k cached / 1k out
