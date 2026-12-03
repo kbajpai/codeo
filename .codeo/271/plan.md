@@ -133,6 +133,13 @@ Proceed and coordinate (engineer: "go with your picks", 2026-12-03).
 **Answer:**
 Proceed and coordinate (engineer: "go with your picks", 2026-12-03).
 
+### Q13 — #272 overlaps this plan at `tests/readme.test.sh`: proceed, sequence or re-scope?
+
+**Why it matters:** the footprint names `tests/readme.test.sh` (the built round edited its check list and its count, lines 26, 333 and 338), and #272's branch has now changed the same file although its footprint does not list it, most likely for its own new doctor check. Both add to one list and one count, so whoever merges second recounts.
+**The other workflow:** #272, branch `feat/272-check-tools-project-declares-present`, assignee kbajpai, step implement (working).
+**Options:** proceed and coordinate (recommended, the same rule as Q12: the second to merge rebases, combines the check lists, recounts and re-runs `containers.sh --stamp`) · sequence after #272 · re-scope.
+
+**Answer:**
 ## Notes
 
 ### Footprint
@@ -176,3 +183,4 @@ Plan: `docs/plans/2026-12-03-image-dockerfile-drift-271.md`, a scoped, executabl
 - 2026-12-03 — planned: docs/plans/2026-12-03-image-dockerfile-drift-271.md; Q7-Q8 answered by the engineer's go-ahead · cost: codeo 1.0.14 · 31m · fable-5-2 103k in + 927k cached / 15k out · sonnet-5-5 138k in + 1.5M cached / 27k out
 - 2026-12-03 — round 2 opened after qc.md round 1; Q9-Q10 raised and answered through the question tool; draft written, awaiting approval · cost: codeo 1.0.14 · 1m · fable-5-2 330k in + 1.4M cached / 5k out
 - 2026-12-03 — round 2 plan approved and written; footprint committed; Q11-Q12 raised (overlap.sh: #201 globs, new #272) · cost: codeo 1.0.14 · 3m · fable-5-2 338k in + 2.1M cached / 11k out · sonnet-5-5 329k in + 1.1M cached / 4k out
+- 2026-12-03 — Q11-Q12 answered (go with your picks); footprint amended and committed; overlap.sh then printed #272 at tests/readme.test.sh, Q13 raised · cost: codeo 1.0.14 · 73m · fable-5-2 338k in + 2.1M cached / 11k out · sonnet-5-5 433k in + 2M cached / 7k out
