@@ -160,7 +160,7 @@ fail ruleset: main does not require: lint
 fail ruleset-base: main lacks: pull_request, non_fast_forward, deletion
 ```
 
-**ruleset-review.** `<branch> requires <n> approving review(s), code-owner review <on|off>` fails when the number is 0 or code-owner review is off. The base branch must require at least one approving review and code-owner review, and `.github/CODEOWNERS` must name the paths that decide what ships. For this repository run `bash tools/rulesets.sh apply` (with `.github/CODEOWNERS` already on the default branch) and `bash tools/rulesets.sh check`; elsewhere set both options on the base branch's pull-request rule.
+**ruleset-review.** `<branch> requires <n> approving review(s), code-owner review <on|off>` fails when the number is 0 or code-owner review is off. The base branch must require at least one approving review and code-owner review, and `.github/CODEOWNERS` must name the paths that decide what ships. For this repository run `bash tools/rulesets.sh apply` (with `.github/CODEOWNERS` already on the default branch) and `bash tools/rulesets.sh check`; elsewhere set both options on the base branch's pull-request rule. With a single collaborator the owner cannot approve their own pull request, so give the repository admin role a `pull_request`-mode bypass on that rule, as `.github/rulesets/default-branch.json` does, or the owner is locked out.
 
 ```
 fail ruleset-review: main requires 0 approving review(s), code-owner review off
