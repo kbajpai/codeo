@@ -28,6 +28,7 @@ What the code does today (`.devcontainer/codeo-container.sh:187-190`): the image
 - **C. B, and `CODEO_HOME_CLONE` too.** When `CODEO_HOME_CLONE` is set, that clone is used ahead of the current directory, as `codeo go` and `codeo done` already read it.
 
 **Answer:**
+B. `codeo` passes on the clone it was started in, when its `origin` is this repository. Chosen by the engineer: "Go with your picks" (2026-12-03).
 
 ### Q2 — Does an issue container build from the local checkout too?
 
@@ -40,6 +41,7 @@ What the code does today (`.devcontainer/codeo-container.sh:187-190`): the image
 - **C. Local for `home`; for `issue` only when the checkout is on that branch (my recommendation).** The script asks `git branch --show-current` in the clone, where git is usable (it already has that test, `git_is_usable`). On the same branch: local. On another branch, or with no usable git: the remote branch, and the output line says why. `examples/csharp-angular/scripts/host-run.sh` keeps working as it is, because its work clone stays on `main` while the issue runs on `host-run/1`.
 
 **Answer:**
+C. Local for `home`; for `issue` only when the checkout is on that branch. Chosen by the engineer: "Go with your picks".
 
 ### Q3 — When `CODEO_REPO_URL` is set, does a clone beside the script still win?
 
@@ -48,6 +50,7 @@ What the code does today (`.devcontainer/codeo-container.sh:187-190`): the image
 **Options:** an explicit `CODEO_REPO_URL` means the remote, unless `CODEO_CONTEXT` is set (my recommendation; the output line says so) · the local clone still wins · no preference, you pick.
 
 **Answer:**
+An explicit `CODEO_REPO_URL` means the remote, unless `CODEO_CONTEXT` is set. Chosen by the engineer: "Go with your picks".
 
 ### Q4 — #201 (`feat/201-add-server-side-backstop-issue`, kbajpai, step init, waiting on /codeo:plan) shares `glob:templates/containers.manifest`. How do we proceed?
 
@@ -56,6 +59,7 @@ What the code does today (`.devcontainer/codeo-container.sh:187-190`): the image
 **Options:** *proceed and coordinate* (my recommendation) · *sequence after #201* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer: "Go with your picks".
 
 ### Q5 — #262 (`feat/262-add-codeo-update-dry-run`, kbajpai, step plan, waiting on /codeo:implement) shares `glob:templates/containers.manifest` and `glob:.devcontainer/README.md`. How do we proceed?
 
@@ -64,6 +68,7 @@ What the code does today (`.devcontainer/codeo-container.sh:187-190`): the image
 **Options:** *proceed and coordinate* (my recommendation: this change is small; whoever merges second rebases and restamps) · *sequence after #262* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer: "Go with your picks".
 
 ### Q6 — #263 (`feat/263-ship-bash-zsh-completions-codeo`, kbajpai, step qc, round 2 sent back to /codeo:implement) shares `glob:templates/containers.manifest` and `glob:.devcontainer/README.md`. How do we proceed?
 
@@ -72,6 +77,7 @@ What the code does today (`.devcontainer/codeo-container.sh:187-190`): the image
 **Options:** *proceed and coordinate* (my recommendation) · *sequence after #263* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer: "Go with your picks".
 
 ## Notes
 
