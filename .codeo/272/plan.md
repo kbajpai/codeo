@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. All five questions are answered, the plan is written to `docs/plans/2026-12-03-declared-tools-272.md` and awaits commit; the footprint is recorded under Notes and the overlap check is next.
+Round 1. Q1-Q5 are answered and the plan is written to `docs/plans/2026-12-03-declared-tools-272.md` (unstaged, awaiting your commit). The overlap check found the same three overlaps as Q3-Q5 in the form it matches on; Q6-Q8 restate them and are open. The outcome waits for them.
 
 What the code says today, in short:
 
@@ -80,6 +80,27 @@ Go with the recommended option (engineer, in conversation: "Go with your picks")
 **Answer:**
 Go with the recommended option (engineer, in conversation: "Go with your picks").
 
+### Q6 — #271 overlaps on `glob:.devcontainer/README.md`, `glob:.devcontainer/scripts/devcontainer-start.sh`, `glob:docs/container-templates.md`, `glob:docs/troubleshooting.md`, `glob:scripts/doctor.sh`, `glob:templates/containers.manifest`, `glob:tests/devcontainer.test.sh` and `glob:tests/doctor.test.sh`. Proceed, sequence, or re-scope?
+
+**Why it matters:** #271 is on `feat/271-detect-when-dev-container-s`, assignee kbajpai, step plan (finished, waits for `/codeo:implement`). It adds its own blocks to the same eight files and raises `devcontainer-start.sh`'s stamp too. This is the same overlap Q3 settled, restated in the form `overlap.sh` matches; the answer fixes the `sequenced:` clause.
+**Options:** *proceed and coordinate* (recommended; new blocks on each side, the second to merge rebases and re-runs `containers.sh --stamp`) · *sequence after #271* · *re-scope*.
+
+**Answer:**
+
+### Q7 — #201 overlaps on `glob:docs/configuration.md`, `glob:docs/container-templates.md`, `glob:docs/troubleshooting.md`, `glob:lib/config-keys.tsv`, `glob:lib/env.sh`, `glob:scripts/doctor.sh`, `glob:templates/containers.manifest`, `glob:tests/devcontainer.test.sh` and `glob:tests/doctor.test.sh`. Proceed, sequence, or re-scope?
+
+**Why it matters:** #201 is on `feat/201-add-server-side-backstop-issue`, assignee kbajpai, step qc (round 1 sent back to `/codeo:implement`). It also adds a config key and a doctor check, so the key table and doctor's check list get lines from both. Same overlap as Q4; the answer fixes the `sequenced:` clause.
+**Options:** *proceed and coordinate* (recommended; the second to merge rebases, re-runs `--stamp` and corrects the doctor entry count in `docs/troubleshooting.md`) · *sequence after #201* · *re-scope*.
+
+**Answer:**
+
+### Q8 — #262 overlaps on `glob:.devcontainer/README.md`, `glob:docs/container-templates.md` and `glob:templates/containers.manifest`. Proceed, sequence, or re-scope?
+
+**Why it matters:** #262 is on `feat/262-add-codeo-update-dry-run`, assignee kbajpai, step qc (round 2 sent back to `/codeo:plan`). The three files are touched on different lines. Same overlap as Q5; the answer fixes the `sequenced:` clause.
+**Options:** *proceed and coordinate* (recommended; the second to merge re-runs `--stamp`) · *sequence after #262* · *re-scope*.
+
+**Answer:**
+
 ## Notes
 
 ### Footprint
@@ -98,3 +119,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-03 — Q1-Q5 raised · cost: codeo 1.0.14 · 2m · fable-5-2 92k in + 735k cached / 7k out
+- 2026-12-03 — approved at the review gate; plan written; Q6-Q8 raised (overlap.sh tokens) · cost: codeo 1.0.14 · 6m · sonnet-5-5 127k in + 1M cached / 13k out
