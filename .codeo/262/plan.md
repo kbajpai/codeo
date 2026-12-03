@@ -90,6 +90,16 @@ As sketched; `--dry-run` and `--check` are exact synonyms. With #260 folded in, 
 - 2026-12-03 — later work, no issue yet: `ensure_home` and the other `raw_base` callers still download a missing script from `main`, while `codeo update` now follows release tags; the same skew family as #259. File with `/codeo:issue` once this plan ships.
 - 2026-12-03 — #260 was closed as done with a comment that it is folded into #262 (Q1); close of #262 should reference both.
 
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command.test.sh, tests/manpage.test.sh, docs/updating.md, docs/setting-up.md, docs/container-templates.md, changelog.d/262.md, docs/plans/2026-12-03-update-release-tags-and-check-262.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
