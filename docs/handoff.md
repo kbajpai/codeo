@@ -589,7 +589,7 @@ What is enforced is what the project's ruleset on the base branch requires — o
   head-run job of the same name in `ci.yml` stays until a follow-up removes it; once it is gone, a pull
   request cannot change the check that grades it. The ruleset requires the check from GitHub Actions.
 - **The plugin allow-list.** The dev container installs codeo only from a repository in the default
-  branch's `plugin.allow`, at a `vN.N.N` tag or a commit, checked against `plugin.sha` when set
+  branch's `plugin.allow`, at a `vN.N.N` tag, checked against `plugin.sha` when set
   (`plugin-allow`).
 
 The checks bind only as far as the rulesets do.

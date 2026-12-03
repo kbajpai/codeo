@@ -712,7 +712,7 @@ doctor_plugin_allow_fails_a_repo_off_the_base_allow_list() {
     grep -qx 'fail plugin-allow: plugin.repo evil/codeo is not in the allow-list on origin/main' <<<"$out" || fail "off the list: $(plugin_allow_row)"
     jq '.plugin = {repo: "o/codeo", ref: "main"}' <<<"$healthy" > .codeo/config.json
     run
-    grep -qx 'fail plugin-allow: plugin.ref main is neither vX.Y.Z nor a 40-character SHA' <<<"$out" || fail "bad ref: $(plugin_allow_row)"
+    grep -qx 'fail plugin-allow: plugin.ref main is not a vN.N.N tag' <<<"$out" || fail "bad ref: $(plugin_allow_row)"
     jq '.plugin = {repo: "../x", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
     run
     grep -qx 'fail plugin-allow: plugin.repo ../x is not owner/name' <<<"$out" || fail "bad repo: $(plugin_allow_row)"

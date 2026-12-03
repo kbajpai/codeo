@@ -482,12 +482,12 @@ plugins_refuses_a_repo_the_branch_added_to_its_own_allow_list() {
     pl_refused 'evil/codeo@v1.0.3' 'plugin.allow'
 }
 
-plugins_refuses_a_ref_that_is_not_a_tag_or_a_sha() {
+plugins_refuses_a_ref_that_is_not_a_tag() {
     local r
     for r in main v1.0 v1.0.3-rc1 abc123 "${pl_sha_a:0:39}" "${pl_sha_a}a"; do
         pl_setup badref "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$r\"}" || return 0
         pl_run
-        pl_refused "kbajpai/codeo@$r" 'vN.N.N tag or a 40-character commit'
+        pl_refused "kbajpai/codeo@$r" 'plugin.ref must be a vN.N.N tag'
     done
 }
 
@@ -531,10 +531,14 @@ plugins_says_so_when_the_tag_cannot_be_looked_up() {
     pl_refused 'kbajpai/codeo@v1.0.3' 'could not be looked up'
 }
 
-plugins_refuses_a_commit_ref_that_is_not_plugin_sha() {
-    pl_setup hexmismatch "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$pl_sha_a\",\"sha\":\"$pl_sha_b\"}" || return 0
-    pl_run
-    pl_refused "kbajpai/codeo@$pl_sha_a" 'plugin.sha does not match plugin.ref'
+plugins_refuses_a_commit_ref() {
+    pl_setup hexref "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$pl_sha_a\"}" || return 0
+    echo '{"plugin":{"repo":"other/x","allow":["kbajpai/codeo"]}}' > "$pl_dir/stub/base_config"
+    echo 'superpowers@superpowers-marketplace' >> "$pl_dir/stub/installed"
+    pl_installed_codeo_at v1.0.2
+    STUB_LS_REMOTE_RC=2 pl_run
+    pl_refused "kbajpai/codeo@$pl_sha_a" 'plugin.ref must be a vN.N.N tag'
+    ! grep -q marketplace "$pl_dir/stub/calls" || fail "a commit pin reached marketplace: $(cat "$pl_dir/stub/calls")"
 }
 
 plugins_accepts_the_allowed_pin_and_a_matching_sha() {
@@ -549,18 +553,6 @@ plugins_accepts_the_allowed_pin_and_a_matching_sha() {
     printf '%s\trefs/tags/v1.0.3\n%s\trefs/tags/v1.0.3^{}\n' "$pl_sha_b" "$pl_sha_a" > "$pl_dir/stub/tags"
     pl_run
     ((pl_rc == 0)) || fail "peeled: exit $pl_rc, stderr: $pl_err"
-    # A 40-hex ref with the same plugin.sha is accepted without looking any tag up.
-    pl_setup hexsha "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$pl_sha_a\",\"sha\":\"$pl_sha_a\"}" || return 0
-    STUB_LS_REMOTE_RC=2 pl_run
-    ((pl_rc == 0)) || fail "hex ref with its own sha: exit $pl_rc, stderr: $pl_err"
-    # A 40-hex ref, an allow list naming the repo, and an installed codeo that is replaced.
-    pl_setup hexref "{\"repo\":\"kbajpai/codeo\",\"ref\":\"$pl_sha_a\"}" || return 0
-    echo '{"plugin":{"repo":"other/x","allow":["kbajpai/codeo"]}}' > "$pl_dir/stub/base_config"
-    echo 'superpowers@superpowers-marketplace' >> "$pl_dir/stub/installed"
-    pl_installed_codeo_at v1.0.2
-    STUB_LS_REMOTE_RC=2 pl_run
-    ((pl_rc == 0)) || fail "hex ref: exit $pl_rc, stderr: $pl_err"
-    pl_calls_have "plugin marketplace add kbajpai/codeo@$pl_sha_a" || fail 'a commit pin was not installed'
 }
 
 # The rule plugins.sh applies is written a second time in scripts/doctor.sh (plugin-allow); tests/doctor.test.sh runs
@@ -3169,12 +3161,12 @@ cases=(
     plugins_large_plugin_list_does_not_break_the_pipe
     plugins_refuses_a_repo_the_base_does_not_allow
     plugins_refuses_a_repo_the_branch_added_to_its_own_allow_list
-    plugins_refuses_a_ref_that_is_not_a_tag_or_a_sha
+    plugins_refuses_a_ref_that_is_not_a_tag
     plugins_refuses_when_the_base_config_is_unreadable
     plugins_refuses_a_tag_that_moved_off_plugin_sha
     plugins_pins_an_annotated_tag_by_its_commit
     plugins_says_so_when_the_tag_cannot_be_looked_up
-    plugins_refuses_a_commit_ref_that_is_not_plugin_sha
+    plugins_refuses_a_commit_ref
     plugins_accepts_the_allowed_pin_and_a_matching_sha
     plugins_gives_the_verdicts_in_the_shared_table
     plugins_refuses_a_repo_with_an_embedded_newline

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# codeo-template: 4
+# codeo-template: 5
 # Installs the two Claude Code plugins the project's issue containers need: superpowers, and codeo at the
 # version pinned in .codeo/config.json (plugin.repo and plugin.ref). Safe to re-run: what is already
 # installed at the pin is left alone, and a changed pin (repo or ref) replaces the installed codeo. Claude loads
 # plugins when a session starts, so a session already open will not see a change until it restarts.
 # codeo is installed only from a repo the project's default branch allows (plugin.allow in the default
 # branch's copy of .codeo/config.json, else that copy's own plugin.repo; never the checkout's copy, which a
-# branch controls), at a vN.N.N tag or a 40-hex commit, and, when plugin.sha is set, only when the tag
-# resolves to that commit (an annotated tag by the commit it peels to; a 40-hex plugin.ref must equal plugin.sha).
+# branch controls), at a vN.N.N tag, and, when plugin.sha is set, only when the tag resolves to that commit
+# (an annotated tag by the commit it peels to).
 # A refusal installs and removes nothing: an installed codeo stays as it is, and superpowers is still installed.
 # Prints "plugins: ..." lines on stdout; exits 1 with the reason on stderr when either plugin is
 # not installed at the end.
@@ -69,13 +69,8 @@ refusal() {
     jq -e 'type == "object"' <<<"$base" >/dev/null 2>&1 || { echo "$unreadable"; return 0; }
     jq -e --arg r "$1" '(.plugin.allow // [.plugin.repo]) | arrays | index($r)' <<<"$base" >/dev/null 2>&1 \
         || { echo "$1 is not in plugin.allow on the default branch"; return 0; }
-    [[ $2 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ || $2 =~ ^[0-9a-f]{40}$ ]] \
-        || { echo "plugin.ref must be a vN.N.N tag or a 40-character commit"; return 0; }
+    [[ $2 =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "plugin.ref must be a vN.N.N tag"; return 0; }
     if [[ -n $sha ]]; then
-        if [[ $2 =~ ^[0-9a-f]{40}$ ]]; then
-            [[ $sha == "$2" ]] || echo "plugin.sha does not match plugin.ref"
-            return 0
-        fi
         # An annotated tag lists its own object for refs/tags/<tag> and the commit as refs/tags/<tag>^{}, which is
         # listed only when asked for; the peeled line wins, as in lib/codename.sh codeo_pin_sha.
         out=$(GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote "https://github.com/$1" "refs/tags/$2" "refs/tags/$2^{}" 2>/dev/null) \
@@ -98,9 +93,8 @@ elif [[ $have_ref != "$ref" || (-n $have_repo && $have_repo != "$repo") ]] || ! 
     if [[ -n $reason ]]; then
         ok=; echo "plugins: refusing ${repo//[[:cntrl:]]/?}@${ref//[[:cntrl:]]/?}: $reason" >&2
     # An installed codeo is only replaced once the pin is known to exist: `marketplace remove`
-    # also uninstalls it, so an add that then fails offline would leave no codeo at all. A commit
-    # has no ref for ls-remote to find, so its existence is left to the marketplace add.
-    elif has_plugin 'codeo@codeo' && [[ ! $ref =~ ^[0-9a-f]{40}$ ]] &&
+    # also uninstalls it, so an add that then fails offline would leave no codeo at all.
+    elif has_plugin 'codeo@codeo' &&
         ! GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote --exit-code -q "https://github.com/$repo" "$ref" >/dev/null 2>&1; then
         stays=${have_ref:-its current version}
         [[ -z $have_repo || $have_repo == "$repo" ]] || stays="$have_repo $stays"

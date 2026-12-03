@@ -4,7 +4,7 @@
 kbajpai/codeo	v1.0.3	{"plugin":{"repo":"kbajpai/codeo"}}	ok
 kbajpai/codeo	v1.0.3	{"plugin":{"repo":"x/y","allow":["kbajpai/codeo"]}}	ok
 kbajpai/codeo	v1.0.3	{"plugin":{"repo":"x/y","allow":["a/b","kbajpai/codeo"]}}	ok
-kbajpai/codeo	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	{"plugin":{"repo":"kbajpai/codeo"}}	ok
+kbajpai/codeo	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
 my.org-1/co_deo.x	v10.20.30	{"plugin":{"repo":"my.org-1/co_deo.x"}}	ok
 evil/codeo	v1.0.3	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
 evil/codeo	v1.0.3	{"plugin":{"repo":"kbajpai/codeo","allow":["kbajpai/codeo"]}}	refuse
@@ -26,5 +26,5 @@ kbajpai/codeo	v1.0	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
 kbajpai/codeo	v1.0.0-rc1	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
 kbajpai/codeo	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
 kbajpai/codeo	AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA	{"plugin":{"repo":"kbajpai/codeo"}}	refuse
-kbajpai/codeo	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	{"plugin":{"repo":"kbajpai/codeo"}}	ok	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+kbajpai/codeo	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	{"plugin":{"repo":"kbajpai/codeo"}}	refuse	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 kbajpai/codeo	aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa	{"plugin":{"repo":"kbajpai/codeo"}}	refuse	bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
