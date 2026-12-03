@@ -1778,6 +1778,25 @@ t_bootstrap_is_skipped_by_update() {
     [[ "$(cat "$(bootstrap_page)")" == '.TH TEST 1' ]] || fail "page is not the downloaded one"
 }
 
+t_one_update_from_a_codeo_without_the_man_page_installs_it() {
+    update_setup "$current"
+    [[ $(grep -c 'codeo\.1' "$repo/tests/fixtures/codeo-1.0.12") == 0 ]] || fail "the fixture mentions codeo.1"
+    cp "$repo/tests/fixtures/codeo-1.0.12" "$cm_dir/inst/codeo"
+    cp "$script" "$cm_dir/body_codeo"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "update: exit $cm_status: $cm_err"
+    [[ ! -e "$(bootstrap_page)" ]] || fail "the old command installed a page"
+    cmp -s "$script" "$cm_dir/inst/codeo" || fail "codeo was not replaced by the current one"
+    cm_run help
+    [[ "$cm_status" -eq 0 ]] || fail "help: exit $cm_status: $cm_err"
+    repo_page_body >"$cm_dir/expected"
+    cmp -s "$cm_dir/expected" "$(bootstrap_page)" || fail "page missing or different after the next command"
+    cksum <"$(bootstrap_page)" >"$cm_dir/sum"
+    cm_run help
+    [[ "$cm_status" -eq 0 ]] || fail "second help: exit $cm_status: $cm_err"
+    [[ "$(cksum <"$(bootstrap_page)")" == "$(cat "$cm_dir/sum")" ]] || fail "page changed on the second command"
+}
+
 t_update_installs_the_man_page() {
     update_setup "$current"
     printf '.TH CODEO 1\n.SH NAME\ncodeo\n' >"$cm_dir/body_codeo.1"
@@ -3311,6 +3330,7 @@ cases=(
     t_bootstrap_without_home_is_silent
     t_bootstrap_unwritable_is_silent
     t_bootstrap_is_skipped_by_update
+    t_one_update_from_a_codeo_without_the_man_page_installs_it
     t_update_man_page_download_failure_is_a_note
     t_update_man_page_not_roff_is_a_note
     t_update_man_dir_unwritable_is_a_note
