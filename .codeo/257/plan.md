@@ -29,6 +29,24 @@ Calls I made without asking. Say so at the review if any is wrong.
 - **Shape:** one plan under `docs/plans/`, no reference doc. `plan-shape`, `proof-of-done` and `wiki-rules` have no overlay (exit 3). The `engineering` plugin's skills were not needed: no component, data flow or technology choice.
 - **Other workflows:** #262, #263 and #264 are in flight (kbajpai, each at `init`, no footprint yet, nothing changed). Nothing to compare until they plan. No exclusive resource: nothing under `skills/**` or `tests/*-skill.test.sh` is touched.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-03-correct-wording-leftovers-257.md`, approved by the engineer 2026-12-03, left unstaged. Shape: one plan under `docs/plans/`, no reference doc (five wording corrections in five tasks, the last the changelog fragment and the full suite).
+
+**Decisions.**
+- No question was needed: the code settles what each sentence must say.
+- The doctor sentence is corrected at `docs/troubleshooting.md:7`, where #261 moved it; `README.md` already says "check" and is not edited.
+- `docs/container-templates.md` changes at three places (lines 48, 128, 132); `doctor.sh`'s plain `ok`/`fail` "lines" stay.
+- `scripts/inflight.sh:276` is corrected with the header comment, for the same reason.
+- The plain-bash rule in `CONTRIBUTING.md` names the directories it covers and puts `examples/` outside it.
+- Rejected: editing `README.md` (nothing wrong there), and any test change (no test pins a changed phrase).
+
+**Documentation moved:** `docs/troubleshooting.md`, `docs/container-templates.md`, `.devcontainer/README.md`, `CONTRIBUTING.md`, `docs/dossier.md`, `docs/handoff.md`, `changelog.d/257.md`. No wiki module, no diagram.
+
+**Intake questions resolved:** none; init left none open.
+
+**Overlap:** `overlap.sh 257` printed nothing; #262, #263 and #264 are at `init` with no footprint. No exclusive resource, no lease taken.
+
 ### Footprint
 
 ```
@@ -38,10 +56,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-03 — no question raised, draft written to plan-draft.md for review · cost: codeo 1.0.14 · 3m · fable-5-2 89k in + 1M cached / 16k out
+- 2026-12-03 — planned: docs/plans/2026-12-03-correct-wording-leftovers-257.md · cost: codeo 1.0.14 · 9m · fable-5-2 98k in + 1.4M cached / 18k out · sonnet-5-5 97k in + 261k cached / 2k out
