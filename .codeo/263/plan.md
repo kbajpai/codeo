@@ -85,6 +85,7 @@ What overlaps (as `overlap.sh` printed it): `glob:.devcontainer/README.md` and `
 **Options:** *proceed and coordinate* (my recommendation: the edits are to different lines, and whichever merges second rebases; neither plan's tests pin the other's text) · *sequence after #257* (wait for it to merge, then write Task 3 against its wording) · *re-scope* (move the documentation task into a later issue; leaves the install line unchanged here, so the second acceptance criterion is not met by the install line).
 
 **Answer:**
+A. Proceed and coordinate. You said: "Proceed & Coordincate".
 
 ## Notes
 
@@ -98,7 +99,7 @@ What overlaps (as `overlap.sh` printed it): `glob:.devcontainer/README.md` and `
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/completion.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/manpage.test.sh, tests/quickstart.test.sh, docs/quickstart.md, docs/setting-up.md, docs/updating.md, docs/container-templates.md, docs/plans/2026-12-03-shell-completions-263.md, changelog.d/263.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #257 — .devcontainer/README.md and docs/container-templates.md, different lines (Q5)
 ```
 
 ## Outcome
