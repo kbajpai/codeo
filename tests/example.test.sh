@@ -243,6 +243,17 @@ host_run_checks_the_toolchain_before_the_suites() {
     [[ $c -lt $i && $i -lt $f && $f -lt $x && $x -lt $s ]] || fail "the toolchain check is out of order ($c $i $f $x $s)"
 }
 
+host_run_accepts_only_the_unreadable_base_config_of_plugin_allow() {
+    local script="$ex/scripts/host-run.sh" re ok bad
+    re=$(sed -n "s/^others=.*grep -Ev '\\(.*\\)' || true)\$/\\1/p" "$script")
+    [[ -n $re ]] || fail "the accepted-failure pattern was not found in $script"
+    ok=$(printf '%s\n' 'fail plugin-allow: cannot read origin/main:.codeo/config.json' 'fail ruleset-base: main lacks: deletion' | grep -Ev "$re" || true)
+    [[ -z $ok ]] || fail "an accepted failure is not accepted: $ok"
+    for bad in 'fail plugin-allow: plugin.repo evil/codeo is not in the allow-list on origin/main' 'fail plugin-allow' 'fail plugin-allow: plugin.sha is not 40 hex characters'; do
+        [[ -n $(printf '%s\n' "$bad" | grep -Ev "$re" || true) ]] || fail "accepted a plugin-allow failure that must stop the run: $bad"
+    done
+}
+
 the_web_suite_installs_its_dependencies_before_it_builds() {
     local build
     build=$(jq -r '.[] | select(.name == "web") | .build' "$ex/codeo-suites.json")
@@ -255,7 +266,7 @@ for c in suites_merge_into_a_config_and_doctor_resolves_them the_dockerfile_exte
     run_suites_does_not_let_a_suite_swallow_the_rest run_suites_fails_when_a_test_phase_fails run_suites_passes_arguments_through_bash_c \
     run_suites_fails_on_invalid_config the_manifests_name_no_codeo_project \
     generate_web_names_a_pinned_cli_and_refuses_an_existing_app the_dockerfile_points_chrome_bin_at_a_no_sandbox_wrapper \
-    host_run_refuses_without_docker_and_arguments host_run_ignores_codeo_overrides host_run_checks_the_toolchain_before_the_suites the_web_suite_installs_its_dependencies_before_it_builds; do
+    host_run_refuses_without_docker_and_arguments host_run_ignores_codeo_overrides host_run_checks_the_toolchain_before_the_suites host_run_accepts_only_the_unreadable_base_config_of_plugin_allow the_web_suite_installs_its_dependencies_before_it_builds; do
     "$c"
 done
 echo "all cases passed"
