@@ -122,6 +122,7 @@ Include it (engineer, through the question tool, 2026-12-03).
 **Options:** proceed and coordinate (recommended, as answered in `qc.md` Q1-Q2) · sequence after #201 · re-scope.
 
 **Answer:**
+Proceed and coordinate (engineer: "go with your picks", 2026-12-03).
 
 ### Q12 — #272 overlaps this plan at `.devcontainer/README.md`, `.devcontainer/scripts/devcontainer-start.sh`, `docs/container-templates.md`, `docs/troubleshooting.md`, `scripts/doctor.sh`, `templates/containers.manifest`, `tests/devcontainer.test.sh`, `tests/doctor.test.sh` and their `glob:` forms (`glob:.devcontainer/README.md`, `glob:.devcontainer/scripts/devcontainer-start.sh`, `glob:docs/container-templates.md`, `glob:docs/troubleshooting.md`, `glob:scripts/doctor.sh`, `glob:templates/containers.manifest`, `glob:tests/devcontainer.test.sh`, `glob:tests/doctor.test.sh`): proceed, sequence or re-scope?
 
@@ -130,6 +131,7 @@ Include it (engineer, through the question tool, 2026-12-03).
 **Options:** proceed and coordinate (recommended, matching #272's own record: the second to merge rebases and re-runs `containers.sh --stamp`) · sequence after #272 · re-scope.
 
 **Answer:**
+Proceed and coordinate (engineer: "go with your picks", 2026-12-03).
 
 ## Notes
 
@@ -138,7 +140,7 @@ Include it (engineer, through the question tool, 2026-12-03).
 files: .devcontainer/scripts/image-check.sh, .devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-container.sh, .devcontainer/scripts/devcontainer-start.sh, scripts/doctor.sh, templates/containers.manifest, tests/image-check.test.sh, tests/cmd-mode.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, .devcontainer/README.md, docs/container-templates.md, docs/troubleshooting.md, changelog.d/271.md, docs/plans/2026-12-03-image-dockerfile-drift-271.md, docs/skills.md, tests/containers.test.sh, tests/readme.test.sh, docs/plans/2026-12-03-image-dockerfile-drift-271-round-2.md
 wiki: none
 exclusive: none
-sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, templates/containers.manifest, docs/container-templates.md, docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q5, Q7); beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6, Q8); beside #201 — docs/skills.md, line 320, both rewrite the doctor check list; the second to merge combines both and recounts (Q9); beside #201 — tests/containers.test.sh and tests/readme.test.sh, the manifest count and the check list (qc.md Q1, Q2)
+sequenced: beside #201 — scripts/doctor.sh, tests/doctor.test.sh, tests/devcontainer.test.sh, templates/containers.manifest, docs/container-templates.md, docs/troubleshooting.md, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q5, Q7); beside #262 — templates/containers.manifest, .devcontainer/README.md, docs/container-templates.md, same rule (Q6, Q8); beside #201 — docs/skills.md, line 320, both rewrite the doctor check list; the second to merge combines both and recounts (Q9); beside #201 — tests/containers.test.sh and tests/readme.test.sh, the manifest count and the check list (qc.md Q1, Q2); beside #272 — .devcontainer/README.md, devcontainer-start.sh, docs/container-templates.md, docs/troubleshooting.md, doctor.sh, the manifest, tests/devcontainer.test.sh and tests/doctor.test.sh, new blocks; the second to merge rebases and re-runs containers.sh --stamp (Q12); beside #201 — the glob forms of tests/containers.test.sh and tests/readme.test.sh (Q11)
 
 Calls I intend to make in the draft unless an answer says otherwise; each will be listed for checking at the review gate.
 
