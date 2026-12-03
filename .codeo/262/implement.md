@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-All six tasks of `docs/plans/2026-12-03-update-release-tags-and-check-262.md` are built, reviewed and committed, the whole-branch review is clean (Ready to merge, no Critical or Important findings), and `bash tests/run.sh` ends `all cases passed` on the tree after merging `origin/main` (commit 699a7a8). The build (`true`) has nothing to run. What is open: Q1-Q4 below. Q1-Q3 are overlaps `overlap.sh` found with workflows that started after the plan was approved or since changed; Q4 is a path outside the plan's footprint. `## Outcome` stays pending until they are answered, and this step does not hand off to `/codeo:qc` before then.
+Q1-Q4 are answered (Q1-Q3 proceed and coordinate; Q4 send the footprint back to `/codeo:plan`). All six tasks are built, reviewed and committed and the suite passes. Next: a footprint-only round of `/codeo:plan` adds `tests/codeo-help.test.sh` to the `files:` of `plan.md`'s footprint (Q4), then `/codeo:qc`. The build is `true`, which has nothing to run.
 
 ## Questions
 
@@ -62,8 +62,26 @@ Send it back to `/codeo:plan` for a footprint-only round that adds `tests/codeo-
 
 ## Outcome
 
-_Pending — written at the hand-off._
+**Built.** All six tasks of `docs/plans/2026-12-03-update-release-tags-and-check-262.md`, as commits `01b1f7f`..`e188457` on this branch (a task's fixes are separate commits):
+1. `01b1f7f` — `codeo update` resolves the highest `vX.Y.Z` release tag (`git ls-remote`, as `install.sh` does) and takes `--version`, `-q`, `--color=`, `--dry-run`/`--check`; `CODEO_RAW_URL` is the whole base and refuses `--version`.
+2. `bf35181`, `bc48948` — every download is checked against the release's `SHA256SUMS` (a mismatch or an omission is refused; none published is one note), and the swap backs up, installs and rolls back, so a failure at any point changes nothing; the four part-way messages are gone.
+3. `29aa338`, `73ddffa` — apt-style `Get:N`/`Hit:N`/`Fetched` output and `codeo vA → vB`, `codeo is already the newest version (vX.Y.Z).`, `-q`, colour (`auto`/`always`/`never`, `NO_COLOR`), and the closing line when the installed plugin or `plugin.ref` differs from the host command.
+4. `a51ca34` — `codeo update --check` (`--dry-run`): the same resolve, fetch, verify and compare steps, `Would get`/`Hit` lines, a `Would fetch` summary, `K files would change; run codeo update`, exit 100 when an update is available and 0 when current, nothing written (staging under `$TMPDIR`).
+5. `fba6c1e`, `930441b` — documentation (below) and a changelog fragment.
+6. `e188457` — the whole-suite check found `changelog.d/262.md`'s `Config schema` header disagreeing with its siblings; fixed.
+Then `699a7a8` merges `origin/main` (#257 and #264 had merged): stamps, manifest and two paragraphs resolved, the man page embedded in the `codeo` template regenerated (Notes above).
+
+**Documentation changed.** `.devcontainer/README.md` (the `codeo update` paragraph, the command row, the exit-code table, the `CODEO_RAW_URL` sentences), `docs/updating.md` (*Updating the codeo host command*, with transcripts and a Mermaid flowchart), `docs/setting-up.md` and `docs/container-templates.md` (one `CODEO_RAW_URL` sentence each), the man page template `codeo.1` and the command's own `update` help text, plus `changelog.d/262.md`. The root `README.md` is unchanged as the plan said. #264's "one `codeo update` is enough" sentence is in place of the old second-run sentence.
+
+**Build result.** The configured `shell` suite's build is `true`: nothing to run. (Not graded here: `bash tests/run.sh` was run after the last commit for the task 6 proof and again after the merge, and ends `all cases passed`; `/codeo:qc` grades.)
+
+**Deviations from the plan.** `tests/codeo-help.test.sh` changed (one line: `CODEO_REPO_URL` in the `update` ENVIRONMENT expectation), which the plan's footprint does not list: per Q4 the footprint goes back to `/codeo:plan` for a one-path round before `/codeo:qc`, since `qc-verdict` fails a changed path the footprint lacks. The `update` help text in the template was corrected in Task 5's fix round; `cm_run` in `tests/codeo-command.test.sh` runs from a scratch directory and sets `TMPDIR` for the check tests.
+
+**Overlaps.** Proceed and coordinate with #201 (Q1), #263 (Q2, with `plan.md` Q6) and #273 (Q3): whoever merges second merges `main`, then re-runs `bash scripts/containers.sh --stamp` and `--force` and `bash tools/man-embed.sh`; `main` had not moved since the merge at 699a7a8 when this was written.
+
+**Whole-branch review.** Ready to merge; its Minors are listed under Notes.
 
 ## Log
 
 - 2026-12-03 — Q1-Q4 raised after building Tasks 1-6 (commits 01b1f7f..e188457, merge 699a7a8) · cost: codeo 1.0.14 · 117m · sonnet-5-5 1.1M in + 36.7M cached / 227k out
+- 2026-12-03 — Q1-Q4 answered; implemented and handed off (round 1) · cost: codeo 1.0.14 · 1m · sonnet-5-5 4k in + 1.6M cached / 5k out
