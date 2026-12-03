@@ -110,6 +110,15 @@ Proceed and coordinate. (Engineer, 2026-12-03: "Q6 - Proceed & Coordinate"; reco
 **Answer:**
 Proceed and coordinate. (Engineer, 2026-12-03: "Proceed & Coordinate"; recorded by the skill.)
 
+### Q8 — The corrected footprint now lists `tests/codeo-help.test.sh`, which #263 also changes (`glob:tests/codeo-help.test.sh`). How do you want to handle it?
+
+**Why it matters:** round 2 adds `tests/codeo-help.test.sh` to `files:` (the branch changes one line of it), and `overlap.sh` then prints `glob:tests/codeo-help.test.sh` against #263 (branch `feat/263-ship-bash-zsh-completions-codeo`, assignee kbajpai, step `qc`). This is the same pair `implement.md` Q2 already put to the engineer by path; it is repeated here only so the footprint's token is on record in this dossier.
+**Overlaps:** `glob:tests/codeo-help.test.sh` with #263.
+**Options:** proceed and coordinate · sequence after #263 · re-scope.
+
+**Answer:**
+Proceed and coordinate, as already answered for this same path and workflow in `implement.md` Q2 (Engineer, 2026-12-03: "Go with your picks", the recommended option there; recorded by the skill, not asked again).
+
 ## Notes
 
 - 2026-12-03 — #260 is open with no branch and no pull request (checked with `gh issue view 260`); see Q1.
@@ -123,7 +132,7 @@ Proceed and coordinate. (Engineer, 2026-12-03: "Proceed & Coordinate"; recorded 
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/codeo-command.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/updating.md, docs/setting-up.md, docs/container-templates.md, changelog.d/262.md, docs/plans/2026-12-03-update-release-tags-and-check-262.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6); beside #264 — both rewrite the man-page handling in cmd_update and edit the template, man page, manifest, tests and docs; this plan merges first and #264 embeds the man page on top of the verified, staged path (Q7)
+sequenced:  beside #257 — both edit .devcontainer/README.md and docs/container-templates.md, in different paragraphs (Q5); beside #263 — both edit the codeo template, its man page, the manifest, the tests and the docs; this plan merges first and #263 completes the new update flags and re-runs containers.sh --stamp on rebase (Q6); beside #264 — both rewrite the man-page handling in cmd_update and edit the template, man page, manifest, tests and docs; this plan merges first and #264 embeds the man page on top of the verified, staged path (Q7); beside #263 — tests/codeo-help.test.sh, one line each side (Q8)
 ```
 
 ## Outcome
