@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Implement round 3 answers QC round 2 (Tasks 10-16) and waits for `/codeo:qc`. The build passes and the whole suite passes.
+Implement round 4 answers the conflict with `main` (#281); the merge is committed and the build passes. Waiting for `/codeo:qc`.
 
 ## Questions
 
@@ -116,8 +116,26 @@ None.
 
 **Also changed on origin/main.** None: `sync-main.sh` printed `the branch already contains origin/main`.
 
+### Round 4 — 2026-12-03
+
+(send-back from close.md round 2)
+
+PR #282 conflicted with `main` after #281 (#272, the `tools` check) merged. `sync-main.sh` exited 2 on four files; each was resolved by keeping this branch's text and adding #281's `tools` check, commit a0bbd15:
+
+- `docs/configuration.md`: the doctor-checks sentence keeps the `plugin-allow` and `ruleset-tags` names and adds `tools` (printed only in a dev container, and only when the config lists tools).
+- `docs/troubleshooting.md`: the checks summary now reads 22 entries; the config entry keeps this branch's `plugin-allow` and `ruleset-*` skip list.
+- `scripts/doctor.sh`: the header `# Checks:` line lists `tools` after `suites`.
+- `tests/readme.test.sh`: `known_keys` gains `tools`, `doctor_checks` gains `tools`, and the count wording is twenty-two.
+
+Also changed on `main` and merged cleanly: `.devcontainer/README.md`, `.devcontainer/scripts/devcontainer-start.sh`, `docs/container-templates.md`, `lib/config-keys.tsv`, `lib/env.sh`, `templates/containers.manifest`, `tests/devcontainer.test.sh`, `tests/doctor.test.sh`. None touches this branch's logic beyond the `tools` row.
+
+Build: the `shell` suite's build (`true`) passes. `tests/readme.test.sh`, `tests/doctor.test.sh` and `tests/devcontainer.test.sh` pass after the merge; the full suite is `/codeo:qc`'s. `scripts/doctor.sh` here shows `fail tools: not installed in this container: python3` (#281's check, this container) and the ruleset failures that remain until the owner applies the rulesets.
+
+Deviations: none.
+
 ## Log
 
 - 2026-12-03 — implemented: Tasks 1-8 of docs/plans/2026-12-03-server-side-backstop-201.md · cost: codeo 1.0.14 · 164m · sonnet-5-5 1.2M in + 45.4M cached / 261k out
 - 2026-12-03 — implemented round 2: QC round 1's F1, F2, F5, F6 and part of F7 fixed (7c7853c..) · cost: codeo 1.0.14 · 23m · sonnet-5-5 148k in + 4.3M cached / 29k out
 - 2026-12-03 — implemented round 3: Tasks 10-16 of docs/plans/2026-12-03-server-side-backstop-201.md (answers qc.md round 2) · cost: codeo 1.0.14 · 81m · sonnet-5-5 679k in + 25M cached / 110k out
+- 2026-12-03 — implemented round 4: merged origin/main (#281), resolved four conflicts (answers close.md round 2) · cost: codeo 1.0.14 · 3m · sonnet-5-5 22k in + 1.3M cached / 5k out
