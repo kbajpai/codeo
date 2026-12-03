@@ -89,6 +89,12 @@ case_usage_errors() {
     [[ $rc == 2 ]] || fail "two roots: exit $rc, want 2"
 }
 
+case_repo_is_in_sync() {
+    local out rc=0
+    out=$(bash "$tool" --check 2>&1) || rc=$?
+    [[ $rc == 0 ]] || fail "exit $rc: $out"
+}
+
 for case_name in $(declare -F | awk '$3 ~ /^case_/ {print $3}'); do
     "$case_name"
 done

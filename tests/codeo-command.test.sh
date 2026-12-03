@@ -1718,6 +1718,66 @@ expect_man_note() {
     [[ -z "$(find "$cm_home" -name '.update.*')" ]] || fail "temp directory left"
 }
 
+# bootstrap_page: where codeo writes its own man page when it is missing (#264).
+bootstrap_page() { printf '%s\n' "$cm_dir/h/.local/share/man/man1/codeo.1"; }
+
+# repo_page_body: the repository's codeo.1 without its codeo-template stamp line, the text codeo embeds.
+repo_page_body() {
+    if [[ "$(head -n 1 "$repo/.devcontainer/codeo.1")" == '.\" codeo-template:'* ]]; then
+        tail -n +2 "$repo/.devcontainer/codeo.1"
+    else
+        cat "$repo/.devcontainer/codeo.1"
+    fi
+}
+
+t_bootstrap_installs_a_missing_man_page() {
+    cm_setup "$current"
+    cm_run help
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
+    repo_page_body >"$cm_dir/expected"
+    cmp -s "$cm_dir/expected" "$(bootstrap_page)" || fail "page missing or different"
+    [[ "$(stat -c %a "$(bootstrap_page)")" == 644 ]] || fail "mode is not 644"
+    [[ -z "$(find "$cm_dir/h/.local/share/man/man1" -name '.codeo*')" ]] || fail "temporary file left"
+}
+
+t_bootstrap_leaves_an_existing_page() {
+    cm_setup "$current"
+    mkdir -p "$cm_dir/h/.local/share/man/man1"
+    printf 'mine\n' >"$(bootstrap_page)"
+    cm_run list
+    [[ "$(cat "$(bootstrap_page)")" == mine ]] || fail "page changed"
+}
+
+t_bootstrap_without_home_is_silent() {
+    cm_setup "$current"
+    cm_run help
+    local status=$cm_status out=$cm_out err=$cm_err
+    rm -rf "$cm_dir/h/.local"
+    printf '#!/bin/bash\nHOME=\nexport HOME\nexec "%s" "%s" "$@"\n' "$bash_abs" "$script" >"$cm_dir/wrap"
+    chmod +x "$cm_dir/wrap"
+    cm_script="$cm_dir/wrap"
+    cm_run help
+    [[ "$cm_status" == "$status" && "$cm_out" == "$out" && "$cm_err" == "$err" ]] || fail "differs from the run with HOME set: $cm_err"
+    [[ ! -e "$(bootstrap_page)" ]] || fail "wrote a page"
+}
+
+t_bootstrap_unwritable_is_silent() {
+    cm_setup "$current"
+    : >"$cm_dir/h/.local"
+    cm_run help
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
+    [[ -z "$(find "$cm_dir/h" -name '.codeo*')" ]] || fail "temporary file left"
+}
+
+t_bootstrap_is_skipped_by_update() {
+    update_setup "$current"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$(cat "$(bootstrap_page)")" == '.TH TEST 1' ]] || fail "page is not the downloaded one"
+}
+
 t_update_installs_the_man_page() {
     update_setup "$current"
     printf '.TH CODEO 1\n.SH NAME\ncodeo\n' >"$cm_dir/body_codeo.1"
@@ -3246,6 +3306,11 @@ cases=(
     t_update_part_way_message_names_codeo_host
     t_update_installs_codeo_host
     t_update_installs_the_man_page
+    t_bootstrap_installs_a_missing_man_page
+    t_bootstrap_leaves_an_existing_page
+    t_bootstrap_without_home_is_silent
+    t_bootstrap_unwritable_is_silent
+    t_bootstrap_is_skipped_by_update
     t_update_man_page_download_failure_is_a_note
     t_update_man_page_not_roff_is_a_note
     t_update_man_dir_unwritable_is_a_note
