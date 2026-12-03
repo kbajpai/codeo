@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` round 1 (F1, F2 blocking; both verified against the code and they hold). Q1 is open: one of F2's four fixes (`docs/home-checkout.md:19`) is a page the plan does not name. Nothing is dispatched; the other fixes (the activation prose in `docs/quickstart.md` and `.devcontainer/README.md`, the two `codeo update` output listings, the `completion` help text and the `codeo.1` entries) are all in files the plan names and wait on nothing but this turn's re-invocation.
+Round 2, done: QC round 1's F1 and F2 are fixed (Q1 answered: `docs/home-checkout.md` edited). The build passes and the covering tests pass. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -19,6 +19,7 @@ Round 2, after a send-back from `/codeo:qc` round 1 (F1, F2 blocking; both verif
 **Options:** *edit it here* (my recommendation: one clause, "its scripts, its man page and its completions", on the line `qc` named; the plan's text is not changed and the round's outcome records the page as added at `qc`'s request) · *send it to `/codeo:plan`* (the plan gains a task for it; costs a plan round for one clause) · *leave it* (F2(b) stays open, so the round's verdict will not be clear).
 
 **Answer:**
+Edit it here, as recommended. You said: "Go with your recommendations".
 
 ## Notes
 
@@ -46,7 +47,25 @@ Round 2, after a send-back from `/codeo:qc` round 1 (F1, F2 blocking; both verif
 
 Reviews: Task 1 one fix round (drift guard), Task 2 clean, Task 3 one fix round (renamed command), Task 4 folded into the final review, final review ready to merge.
 
+### Round 2
+
+2026-12-03
+(send-back from qc.md round 1)
+
+Base: `sync-main.sh` reported the branch already contains `origin/main` (no `also changed on` lines); `overlap.sh` printed nothing.
+
+**F1 (activation instructions) — fixed.** `docs/quickstart.md` and `.devcontainer/README.md` now say: bash-completion 2.x loads the bash file by itself when `XDG_DATA_HOME` is unset or `~/.local/share`, and for any other setup (Homebrew's 1.x, a custom `XDG_DATA_HOME`) the reader adds `source ~/.local/share/bash-completion/completions/codeo` to `~/.bashrc`; for zsh, the `fpath` line goes before any `compinit` already in `~/.zshrc`, and `autoload -U compinit && compinit` follows it only when `~/.zshrc` has none (both lines are shown in the quick start). `tests/quickstart.test.sh` asserts the `compinit` line and the `source` fallback.
+
+**F2 (stale statements) — fixed.** (a) The `codeo update` paragraphs of `.devcontainer/README.md` and `docs/updating.md` list `installing`/`installed bash completion` and `installing`/`installed zsh completion` between `installed codeo` and the last line, printed for each completion that was installed; the man-page sentence now says "those four `codeo.1` lines". (b) `docs/home-checkout.md:19` reads "its scripts, its man page and its completions" (Q1: the page is not named by the plan; the engineer approved the one clause). (c) The `completion` help page and the `codeo.1` entry say values are completed for `codeo default`, `codeo help` and `codeo completion` (driving the generated bash script confirmed `codeo completion <Tab>` offers `bash zsh`), and the `codeo.1` FILES entries say the files are printed by `codeo completion …` and written by the install line and `codeo update`. The templates were edited and re-rendered (`--stamp`, `--force`); `.devcontainer/codeo` and `.devcontainer/codeo.1` are the rendered copies.
+
+**Documentation pages changed this round:** `docs/quickstart.md`, `.devcontainer/README.md`, `docs/updating.md`, `docs/home-checkout.md`, and `.devcontainer/codeo.1` through its template.
+
+**Build:** the `shell` suite's build, `true`, exits 0. Covering tests the fix ran: `quickstart`, `readme`, `links`, `codeo-help`, `manpage`, `completion`, `template-manifest` and `containers` through `bash tests/run.sh <name>`, all `all cases passed`, and `bash scripts/containers.sh --check` exits 0. The full suite is `/codeo:qc`'s.
+
+**Deviations:** `docs/home-checkout.md` is outside the plan's list of pages (approved at Q1). Commits: `1fd0a66`, `40c7988`; one scoped re-review found one wording ambiguity in `docs/updating.md` (fixed in `40c7988`). QC's N1-N4 are not addressed here: they are non-blocking and routed to `/codeo:triage`.
+
 ## Log
 
 - 2026-12-03 — implemented: 4 tasks, 6 code commits, build passes · cost: codeo 1.0.14 · 40m · sonnet-5-5 594k in + 14.9M cached / 107k out
 - 2026-12-03 — round 2: send-back from qc.md round 1 read and verified; Q1 raised · cost: codeo 1.0.14 · 1m · sonnet-5-5 17k in + 1.3M cached / 4k out
+- 2026-12-03 — round 2: F1 and F2 fixed, Q1 answered · cost: codeo 1.0.14 · 6m · sonnet-5-5 119k in + 7M cached / 26k out
