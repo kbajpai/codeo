@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, resumed. Q1-Q6 are answered (the engineer, in conversation: "GO with your picks" — every recommended option). The draft plan is at `.codeo/271/plan-draft.md`, awaiting the engineer's approval at the review gate; `## Outcome` stays pending until then.
+Round 1, resumed. The draft plan was approved and written to `docs/plans/2026-12-03-image-dockerfile-drift-271.md` (unstaged). The footprint is committed. `overlap.sh` then printed nine overlaps with #201 and #262 in the `glob:` form, which Q5 and Q6 did not quote, so Q7 and Q8 restate them. Both are open; `## Outcome` stays pending until they are answered.
 
 What the code says today, in short:
 
@@ -80,6 +80,22 @@ Go with the recommended option (engineer, in conversation: "GO with your picks")
 **Answer:**
 Go with the recommended option (engineer, in conversation: "GO with your picks").
 
+### Q7 — #201 overlaps this plan at `glob:docs/container-templates.md`, `glob:docs/troubleshooting.md`, `glob:scripts/doctor.sh`, `glob:templates/containers.manifest`, `glob:tests/devcontainer.test.sh` and `glob:tests/doctor.test.sh`: proceed, sequence or re-scope?
+
+**Why it matters:** this restates Q5, which you answered with the recommended option, in the form `overlap.sh` recognises: it reads a question as raised only when it quotes the printed `glob:` token. If the answer stands, the footprint's `sequenced:` line already records it and nothing in the plan changes; if it does not, the plan waits for #201 or drops its doctor and troubleshooting tasks.
+**The other workflow:** #201, branch `feat/201-add-server-side-backstop-issue`, assignee kbajpai, step qc (round 1, back to `/codeo:implement`).
+**Options:** proceed and coordinate (recommended: new blocks only; whoever merges second rebases and re-runs `containers.sh --stamp`) · sequence after #201 · re-scope.
+
+**Answer:**
+
+### Q8 — #262 overlaps this plan at `glob:.devcontainer/README.md`, `glob:docs/container-templates.md` and `glob:templates/containers.manifest`: proceed, sequence or re-scope?
+
+**Why it matters:** this restates Q6, answered with the recommended option, in the printed `glob:` form. If the answer stands nothing changes; otherwise the README and container-templates tasks wait for #262.
+**The other workflow:** #262, branch `feat/262-add-codeo-update-dry-run`, assignee kbajpai, step qc (round 2, back to `/codeo:plan`).
+**Options:** proceed and coordinate (recommended, on the same rebase-and-restamp rule) · sequence after #262 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 Calls I intend to make in the draft unless an answer says otherwise; each will be listed for checking at the review gate.
@@ -107,3 +123,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-03 — Q1-Q6 raised · cost: codeo 1.0.14 · 2m · fable-5-2 92k in + 568k cached / 9k out
 - 2026-12-03 — Q1-Q6 answered in conversation; draft written to .codeo/271/plan-draft.md, awaiting approval · cost: codeo 1.0.14 · 25m · fable-5-2 103k in + 927k cached / 15k out · sonnet-5-5 121k in + 531k cached / 20k out
+- 2026-12-03 — draft approved, plan file written; footprint committed; Q7-Q8 raised (overlap.sh glob form of Q5-Q6) · cost: codeo 1.0.14 · 28m · fable-5-2 103k in + 927k cached / 15k out · sonnet-5-5 132k in + 830k cached / 22k out
