@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Phase 1, stopped at step 3: Q1 is open (a new footprint overlap with #262). QC round 4 is clear; the tree is clean and pushed; the branch merges cleanly with `origin/main`. No pull request is open and the dossier is not archived yet.
-
-## Questions
+Phase 2, waiting: pull request #278 is open and the dossier is archived under `.codeo/done/263/`. Merging is the engineer's. Q1 is answered.
 
 ### Q1 — #262's footprint now includes `tests/codeo-help.test.sh`: proceed and coordinate, sequence after #262, or re-scope?
 
@@ -26,6 +24,7 @@ Phase 1, stopped at step 3: Q1 is open (a new footprint overlap with #262). QC r
 **Options:** *proceed and coordinate* (my recommendation: as for the other files of #262; whichever merges second resolves the file) · *sequence after #262* (this branch waits for #262 to merge, then syncs and QC grades it again) · *re-scope* (not workable: the edits are tests for this change).
 
 **Answer:**
+Proceed and coordinate. You said: "Proceed & Coordinate".
 
 ## Notes
 
@@ -33,8 +32,15 @@ Phase 1, stopped at step 3: Q1 is open (a new footprint overlap with #262). QC r
 
 ## Outcome
 
-_Pending — written when the pull request opens._
+### Round 1 — pull request opened
+
+2026-12-03
+
+#278 https://github.com/kbajpai/codeo/pull/278
+
+Opened on qc.md round 4, verdict: clear — forward to `/codeo:close`. No override.
 
 ## Log
 
 - 2026-12-03 — close: stopped at step 3, Q1 raised (overlap with #262); board: In review on #263 · cost: codeo 1.0.14 · 1m · sonnet-5-5 29k in + 1.3M cached / 3k out
+- 2026-12-03 — close: answered Q1, archived, opened pull request #278; board: In review on #263 (moved earlier) · cost: codeo 1.0.14 · 2m · sonnet-5-5 34k in + 2.9M cached / 6k out
