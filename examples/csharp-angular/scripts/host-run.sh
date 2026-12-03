@@ -18,7 +18,7 @@
 #     so a bash 3.2 host sees "fail deps", which this script accepts and prints. For a clean doctor run it with a newer
 #     bash, e.g. Homebrew's: /opt/homebrew/bin/bash examples/...
 #   - Doctor runs on THIS host, and these of its failures are accepted as expected: the ruleset rows (ruleset, ruleset-base, ruleset-review,
-#     ruleset-bypass, ruleset-branches: a fresh repository has no branch ruleset), suites "not installed or unset" (dotnet, npm or kubectl not on this host; the container
+#     ruleset-bypass, ruleset-branches, ruleset-tags: a fresh repository has no branch ruleset), suites "not installed or unset" (dotnet, npm or kubectl not on this host; the container
 #     run proves them), deps and superpowers (not installed on this host), and plugin-allow "cannot read origin/<base>:.codeo/config.json"
 #     (a fresh repository's base has no config until the first push; the final doctor shows the real result). Any other fail stops the run; the ones
 #     that occurred are printed as "host-run: note: expected doctor failures: ...".
@@ -159,7 +159,7 @@ cat "$log"
 fails=$(grep -E '^(init: )?fail' "$log" || true)
 others=$(printf '%s\n' "$fails" | grep -Ev '^$|^fail (ruleset(-[a-z]+)?|deps|superpowers)(:|$)|^fail plugin-allow: cannot read origin/[^ ]+:\.codeo/config\.json$|^fail suites: not installed or unset: ([^ ():]+:[^ ():]+ ?)+$' || true)
 if [[ -n $others ]]; then
-    echo 'host-run: note: only these doctor failures are accepted here: ruleset and ruleset-* rows, plugin-allow (only an unreadable base config), suites (not installed or unset), deps, superpowers'
+    echo 'host-run: note: only these doctor failures are accepted here: ruleset and ruleset-* rows (ruleset-tags included), plugin-allow (only an unreadable base config), suites (not installed or unset), deps, superpowers'
     fail 'wizard'
 fi
 case $rc in

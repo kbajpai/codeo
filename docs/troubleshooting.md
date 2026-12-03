@@ -160,7 +160,7 @@ fail ruleset: main does not require: lint
 fail ruleset-base: main lacks: pull_request, non_fast_forward, deletion
 ```
 
-**ruleset-review.** `<branch> requires <n> approving review(s), code-owner review <on|off>` fails when the number is 0 or code-owner review is off. The base branch must require at least one approving review and code-owner review, and `.github/CODEOWNERS` must name the paths that decide what ships. For this repository run `bash tools/rulesets.sh apply` (with `.github/CODEOWNERS` already on the default branch) and `bash tools/rulesets.sh check`; elsewhere set both options on the base branch's pull-request rule. With a single collaborator the owner cannot approve their own pull request, so give the repository admin role a `pull_request`-mode bypass on that rule, as `.github/rulesets/default-branch.json` does, or the owner is locked out.
+**ruleset-review.** `<branch> requires <n> approving review(s), code-owner review <on|off>` fails when the number is 0 or code-owner review is off. `<branch> requires code-owner review but has no CODEOWNERS file` means the base branch has no `CODEOWNERS` file in `.github`, the repository root or `docs`, so no one can be asked for the review: commit one to the base branch. The base branch must require at least one approving review and code-owner review, and `.github/CODEOWNERS` must name the paths that decide what ships. For this repository run `bash tools/rulesets.sh apply` (with `.github/CODEOWNERS` already on the default branch) and `bash tools/rulesets.sh check`; elsewhere set both options on the base branch's pull-request rule. With a single collaborator the owner cannot approve their own pull request, so give the repository admin role a `pull_request`-mode bypass on that rule, as `.github/rulesets/default-branch.json` does, or the owner is locked out.
 
 ```
 fail ruleset-review: main requires 0 approving review(s), code-owner review off
@@ -176,6 +176,12 @@ fail ruleset-bypass: default branch: PR only, no force-push, no delete lets Repo
 
 ```
 fail ruleset-branches: no active ruleset blocks deletion and force-push on: chore/** docs/** feat/** fix/**
+```
+
+**ruleset-tags.** `no active tag ruleset restricts creation, update and deletion of v* tags` means no active tag ruleset names `refs/tags/v*` (or `~ALL`) with the `creation`, `update` and `deletion` rules, so anyone with push access can create, move or delete a release tag, and the release pin (`plugin.ref`, `plugin.sha`) can be made to point at other code. For this repository run `bash tools/rulesets.sh apply`; elsewhere add a tag ruleset on `v*` with those three rules.
+
+```
+fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags
 ```
 
 **suites.** `not installed or unset: <suite>:<command>` means a suite's `build` or `test` command does not resolve on this machine: install the tool, or correct the command in `.codeo/config.json`.

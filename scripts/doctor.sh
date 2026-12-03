@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags, suites, deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -290,7 +290,7 @@ fi
 # The ruleset rows share one read of the effective rules (and, for bypass and branches, one read of each
 # ruleset). A row that cannot read what it needs fails; nothing here passes on an unreadable answer.
 actions_app_id=15368
-ruleset_rows=(ruleset-base ruleset-review ruleset-bypass ruleset-branches)
+ruleset_rows=(ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags)
 ruleset_skip() { # reason: every ruleset row fails with it, keeping one line per check
     local r
     for r in "${ruleset_rows[@]}"; do report fail "$r" "$1"; done
@@ -354,7 +354,22 @@ else
             owner=off
         fi
         if [[ $approvals -ge 1 && $owner == on ]]; then
-            report ok ruleset-review "$base requires $approvals approving review(s), code-owner review on"
+            # Code-owner review needs a CODEOWNERS file on the base branch; GitHub reads the first of these.
+            codeowners=none cerr=""
+            for cpath in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
+                if cout=$(gh api "repos/$repo/contents/$cpath?ref=$base_enc" 2>&1); then
+                    codeowners=$cpath; break
+                elif ! grep -Eqi '404|not found' <<<"$cout"; then
+                    cerr="could not read $cpath of $repo@$base: $(printf '%s' "$cout" | head -n 1)"; break
+                fi
+            done
+            if [[ -n $cerr ]]; then
+                report fail ruleset-review "$cerr"
+            elif [[ $codeowners == none ]]; then
+                report fail ruleset-review "$base requires code-owner review but has no CODEOWNERS file"
+            else
+                report ok ruleset-review "$base requires $approvals approving review(s), code-owner review on"
+            fi
         else
             report fail ruleset-review "$base requires $approvals approving review(s), code-owner review $owner"
         fi
@@ -385,6 +400,7 @@ else
     if [[ -n "$rs_err" ]]; then
         report fail ruleset-bypass "$rs_err"
         report fail ruleset-branches "$rs_err"
+        report fail ruleset-tags "$rs_err"
     else
         # Rulesets that are active branch rulesets aimed at the base branch.
         on_base=$(jq -c --arg b "refs/heads/$base" '[.[] | select(.target == "branch" and .enforcement == "active"
@@ -424,6 +440,15 @@ else
             report ok ruleset-branches "$list deletion and force-push"
         else
             report fail ruleset-branches "no active ruleset blocks deletion and force-push on: ${uncovered[*]}"
+        fi
+
+        # Release tags: an active tag ruleset on v* (or every tag) that restricts creation, update and deletion.
+        if [[ $(jq '[.[] | select(.target == "tag" and .enforcement == "active"
+            and ((.conditions.ref_name.include // []) | any(. == "refs/tags/v*" or . == "~ALL"))
+            and ([.rules[]?.type] | (index("creation") != null and index("update") != null and index("deletion") != null)))] | length' <<<"$rs_all") -gt 0 ]]; then
+            report ok ruleset-tags "v* tags restrict creation, update and deletion"
+        else
+            report fail ruleset-tags "no active tag ruleset restricts creation, update and deletion of v* tags"
         fi
     fi
 fi

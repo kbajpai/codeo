@@ -247,7 +247,7 @@ host_run_accepts_only_the_unreadable_base_config_of_plugin_allow() {
     local script="$ex/scripts/host-run.sh" re ok bad
     re=$(sed -n "s/^others=.*grep -Ev '\\(.*\\)' || true)\$/\\1/p" "$script")
     [[ -n $re ]] || fail "the accepted-failure pattern was not found in $script"
-    ok=$(printf '%s\n' 'fail plugin-allow: cannot read origin/main:.codeo/config.json' 'fail ruleset-base: main lacks: deletion' | grep -Ev "$re" || true)
+    ok=$(printf '%s\n' 'fail plugin-allow: cannot read origin/main:.codeo/config.json' 'fail ruleset-base: main lacks: deletion' 'fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags' | grep -Ev "$re" || true)
     [[ -z $ok ]] || fail "an accepted failure is not accepted: $ok"
     for bad in 'fail plugin-allow: plugin.repo evil/codeo is not in the allow-list on origin/main' 'fail plugin-allow' 'fail plugin-allow: plugin.sha is not 40 hex characters'; do
         [[ -n $(printf '%s\n' "$bad" | grep -Ev "$re" || true) ]] || fail "accepted a plugin-allow failure that must stop the run: $bad"
