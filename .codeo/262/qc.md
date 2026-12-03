@@ -64,6 +64,48 @@ Also set aside by the reviewer, not findings: concurrent `codeo update` runs, sa
 
 **Verdict: back to `/codeo:implement`.**
 
+
+### Round 2 — 2026-12-03
+
+Graded base: 0082fb8747e79451db5a9e7341181fd74022d345
+
+`sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main` (exit 0); no `also changed on main` lines, no `Behind:` line.
+
+**Overlap.** `overlap.sh 262` printed nothing (exit 0); `overlap.sh --outside 262` printed nothing (exit 0).
+
+**Scope.** `scope.sh origin/main HEAD` printed `suite.shell=true` (unclassified paths: the `.codeo/262/` dossiers, `changelog.d/262.md`, `templates/containers.manifest`, the two template files). No `deploy=` line: no shared environment.
+
+**Build.** Suite `shell`, build `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (whole): `all cases passed`, exit 0, 5m01s. `bash tools/man-embed.sh --check` exit 0; `bash scripts/containers.sh --check` exit 0 (every rendered file `ok`).
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | It exits 0 when current. | met | `t_check_exits_0_when_current` (`--check` and `--dry-run`: exit 0, `codeo is already the newest version`); the reviewer also ran it in a scratch HOME |
+| 2 | It exits non-zero and lists files when behind. | met | `t_check_lists_files_and_exits_100_when_behind` (exit 100, `Would get:` / `Hit:` lines, `4 files would change; run codeo update`) |
+| 3 | It makes no change to any installed file. | met | `t_check_changes_nothing` (four variants, state identical, no `mv`), `t_update_check_writes_no_completion`; the reviewer confirmed no `~/codeo`, man directory or completion is written |
+
+**Round 1 recap.** F1 (blocking in round 1) — fixed by `59531c9`: `t_update_signal_during_swap_changes_nothing` (INT after each of six `mv`s, TERM after the third) passes and the reviewer found the swap rolls back and exits 130/143. F4, F5, F6, F7 fixed by `59531c9` and `5d6a6f5`. F2, F3, F8 and F9 stay non-blocking later work.
+
+**Further rules.** `overlay.sh qc invariants-extra` exit 3; no invariants file. `overlay.sh qc wiki-rules` exit 3. The Mermaid flowchart in `docs/updating.md` was not re-rendered (no `mmdc`).
+
+**Independent review** (opus, criteria and diff only): "Ready to merge? With fixes." Report: `qc2-review.md` in the session scratchpad. Findings, each checked against the code by this pass:
+
+- **F10 — blocking, `/codeo:plan`'s.** `templates/containers/.devcontainer/codeo:1505-1531` (`upd_resolve`) reads release tags from `https://github.com/@REPO_SLUG@.git` and downloads from `raw.githubusercontent.com/@REPO_SLUG@/<tag>`. The template is rendered per adopting project (`scripts/containers.sh:81` fills `@REPO_SLUG@` with that project's `owner/repo`), so an adopted project's `codeo update` now looks for `vX.Y.Z` tags in its own repository. A project with none fails with `cannot read the releases: no release tag found` (exit 1) where before it downloaded from its base branch (`@BASE_BRANCH@`, `0082fb8:...codeo:775`); a project that tags its own app `vX.Y.Z` installs that tag's files, checked against no `SHA256SUMS`. `docs/container-templates.md:24` and `:140` still say the command downloads from `@BASE_BRANCH@`, while the help, man page and README say "the codeo repository", so the docs disagree with each other for adopters. The code does what plan Task 1 says (it names `@REPO_SLUG@` in `upd_resolve`); the plan never decides what an adopted project's update follows, so only a new plan round can settle it: adopters keep updating from `@BASE_BRANCH@` (tags only for codeo's own repository), or adopters need their own release tags, or the tag source is codeo's repository whatever the project. The engineer's call.
+- **F11 — non-blocking, `/codeo:implement`'s.** `...codeo:1880-1884`: when every file is a `Hit` the update returns before `upd_completions`, so a host that lacks the completion files (a failed earlier write, or a deleted file) never gets them from `codeo update`, and the sentence that said to run it again was removed from `docs/updating.md`.
+- **F12 — non-blocking, `/codeo:implement`'s.** `.devcontainer/README.md:129`: the command table row lost `codeo completion bash|zsh` in the #263 merge (origin/main has it), while the paragraph above says the commands are in that table.
+- **F13 — non-blocking, `/codeo:implement`'s.** The documented output (`.devcontainer/README.md:116`, `docs/updating.md`) does not mention the `installing/installed <shell> completion` lines a real update prints, and `changelog.d/262.md` says the `installing`/`installed` messages are gone.
+- **F14 — non-blocking.** `upd_plugin_line` (`...codeo:1586`) runs `.devcontainer/scripts/codeo-root.sh` from the current directory, `--check` included (F9 from round 1, same cause).
+- **F15 — non-blocking.** A real Ctrl-C landing in `mv` itself reports exit 1 and "could not be installed" instead of 130 (round 1's Minor, same cause).
+- **F16 — non-blocking.** `SHA256SUMS` fetch failure is treated as "none published" (F3 again); `-q` does not silence the completion notes; the rollback message says "codeo-sandbox.sh are new" for one file; `CODEO_REPO_URL` picks the tag but the files come from `@REPO_SLUG@`; a mode-644 script with identical content counts as `Hit`.
+
+Set aside by the reviewer, not findings: exit 100 and the `--check`/`--dry-run` synonym (settled in the plan), the move from `main` to release tags for codeo itself, the apt-style wording, the cross-filesystem man-page move, symlinked installed scripts, concurrent `codeo update` runs, `tools/release.sh`.
+
+**Routing.** F10 blocks and is the plan's: Task 1 does what it says, and the plan left open what an adopted project's update follows. Round 3 of `/codeo:plan` should settle that with the engineer, then `/codeo:implement` fixes it together with F11-F13 (cheap, and they keep the docs true); F14-F16 can go to `/codeo:triage`.
+
+**Verdict: back to `/codeo:plan`.**
+
 ## Log
 
 - 2026-12-03 — round 1: build and suite pass, three criteria met, one blocking finding (F1), back to implement · cost: codeo 1.0.14 · 8m · opus-5-5 221k in + 4.1M cached / 25k out · sonnet-5-5 139k in + 830k cached / 6k out
+- 2026-12-03 — round 2: build and suite pass, three criteria met, round 1 fixes confirmed, one blocking finding (F10, adopted projects' update source), back to plan · cost: codeo 1.0.14 · 6m · opus-5-5 232k in + 3.3M cached / 27k out · sonnet-5-5 125k in + 606k cached / 5k out
