@@ -236,13 +236,31 @@ for f in "$tpl_dir/codeo.1" .devcontainer/codeo.1; do
 done
 assert_eq "numstat" "1	1	.claude-plugin/plugin.json
 1	1	.codeo/config.json
-2	2	$tpl_dir/codeo
+3	3	$tpl_dir/codeo
 2	2	$tpl_dir/codeo.1" "$(cd "$repo" && git diff --numstat -- .claude-plugin/plugin.json .codeo/config.json "$tpl_dir")"
 assert_contains "manifest changed" " templates/containers.manifest" "$(cd "$repo" && git diff --stat -- templates/containers.manifest)"
 check_rc=0
 (cd "$repo" && bash scripts/containers.sh --check >/dev/null 2>&1) || check_rc=$?
 assert_eq "containers --check" 0 "$check_rc"
 assert_contains "ends prepared" "release: prepared v99.0.0" "$out"
+
+case_desc=prepare_embeds_the_new_th_line
+repo=$(new_release_repo)
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 0 "$rc"
+embed_rc=0
+(cd "$repo" && bash tools/man-embed.sh --check >/dev/null 2>&1) || embed_rc=$?
+assert_eq "man-embed --check" 0 "$embed_rc"
+assert_contains "embedded .TH" '.TH CODEO 1 "2026-12-02" "codeo 99.0.0" "codeo manual"' "$(cat "$repo/$tpl_dir/codeo")"
+
+case_desc=failed_man_embed_restores_the_tree
+repo=$(new_release_repo)
+printf '#!/usr/bin/env bash\necho "stub: embed failed" >&2\nexit 1\n' > "$repo/tools/man-embed.sh"
+commit_all "stub failing man-embed"
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 1 "$rc"
+assert_contains "names the embed" "man page" "$err"
+assert_clean
 
 case_desc=prepare_moves_th_line_that_is_not_first
 repo=$(new_release_repo)

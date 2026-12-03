@@ -84,7 +84,7 @@ A failed download or check changes nothing installed; a failed install names whi
 Print the completion script of that shell, built from the help texts.
 Tab then completes the commands, each command's options and the values of \fBcodeo default\fR, \fBcodeo help\fR and \fBcodeo completion\fR, and offers nothing after a \fB\-\-\fR.
 It never runs \fBcodeo\fR, \fBdocker\fR, \fBsbx\fR or \fBgit\fR.
-zsh finds its file only when \fBfpath=(~/.local/share/zsh/site\-functions $fpath)\fR is in \fB~/.zshrc\fR before \fBcompinit\fR runs, and \fBcompinit\fR must run after it.
+zsh finds its file when the directory is on \fBfpath\fR before \fBcompinit\fR runs, which \fBfpath=(~/.local/share/zsh/site\-functions $fpath)\fR in \fB~/.zshrc\fR does; \fBcompinit\fR must run after it.
 .TP
 \fBcodeo help\fR [\fIcommand\fR]
 With no argument, print the overview of codeo and its commands.
@@ -162,7 +162,8 @@ The home checkout \fBcodeo go\fR and \fBcodeo done\fR work in.
 The VS Code program \fBcodeo open\fR starts.
 .TP
 .B HOME
-Where \fBcodeo update\fR installs this page (\fB$HOME/.local/share/man/man1\fR) and the completions (\fB$HOME/.local/share/bash-completion/completions\fR, \fB$HOME/.local/share/zsh/site-functions\fR).
+Where \fBcodeo update\fR installs this page (\fB$HOME/.local/share/man/man1\fR) and the completions (\fB$HOME/.local/share/bash\-completion/completions\fR, \fB$HOME/.local/share/zsh/site-functions\fR).
+Any other \fBcodeo\fR command installs the page there when it is missing.
 .SH FILES
 .TP
 .B ~/.local/bin/codeo
