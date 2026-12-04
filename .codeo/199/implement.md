@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Done: tasks 1-8 and 10's checks are built, reviewed (task review, fix rounds, final whole-branch review and one fix wave) and committed. Task 9 (file C9, C10, C14) is not done: the project's role check refuses `/codeo:issue` in this checkout. Round 2 answered `qc.md` round 1's four blocking findings (F1, F2, F3, F7) and is reviewed and committed. Next: `/codeo:qc`, which runs the whole suite. Everything is pushed.
+Done: tasks 1-8 and 10's checks are built, reviewed (task review, fix rounds, final whole-branch review and one fix wave) and committed. Task 9 (file C9, C10, C14) is not done: the project's role check refuses `/codeo:issue` in this checkout. Round 2 answered `qc.md` round 1's four blocking findings (F1, F2, F3, F7) and round 3 answered round 2's three (F18, F19, F20); both are reviewed and committed. Next: `/codeo:qc`, which runs the whole suite. Everything is pushed.
 
 ## Questions
 
@@ -81,7 +81,28 @@ Step 2a: `sync-main.sh` printed `the branch already contains origin/main`; `over
 
 **Deviations:** none from the plan. F1's fail-closed check uses a pure-bash match against the listing, because the launcher's tests run with a stub `docker` on `PATH` and no `grep`.
 
+### Round 3 — 2026-12-04
+
+(send-back from qc.md round 2)
+
+Step 2a: `sync-main.sh` printed `the branch already contains origin/main`; `overlap.sh 199` printed nothing new.
+
+**Built** (the three blocking findings of `qc.md` round 2, each checked against the code before work began; commit `e931e82`):
+- F18: the sandbox script lists `CODEO_OWNER` in its header comment and its `--help` ENVIRONMENT section, which is what `script-help.test.sh` `case_every_variable_is_documented` requires. Round 2 had added the owner helper to that script without documenting the variable.
+- F19: the help and pages name the owner form where they named the bare container. `codeo issue --help` and `codeo go --help` name `<codename>-<owner>-<N>` (or the legacy name for a container made before owners); `codeo rm --help` lists the ownership refusal under exit status 1. `.devcontainer/README.md` names `codeo-git-<owner>` on the command-line route (`codeo-git` on the VS Code route) and the owner-named container on the host. `.sbx/README.md` names the owner-named and legacy containers the host CLI looks up, and quotes the sandbox refusal as the code prints it (`does not hold github.com/<owner>/<name> (its origin is <origin>): ...`), with `CODEO_REPO_URL` replacing the project's repository in the comparison.
+- F20: the cleanup fallback stops on "a non-zero exit" only (fetch's progress lines on stderr are normal output), says a leading or trailing `-` of the slug is dropped and only ASCII `a-z` and `0-9` count, and checks that `/workspaces` is the volume `NAME` before it vouches for `docker volume rm NAME`. `tests/close-removal.test.sh` pins each in both overlay files and before `docker rm -f`.
+- Templates restamped: `codeo` 21 to 24 (three stamps, because a comment the edit introduced ran past 120 columns and `codeo-command` flagged it) and `codeo-sandbox.sh` 3 to 4.
+
+**Documentation moved:** `.devcontainer/README.md`, `.sbx/README.md` (and the help text inside `codeo` and the sandbox script).
+
+**Build:** the `shell` suite's build is `true`: exit 0. `bash scripts/containers.sh --check`: every file `ok`. The whole suite is `/codeo:qc`'s.
+
+**Not taken:** F17 is the plan's decision and F21-F26 are non-blocking; they stay in `qc.md` for `/codeo:triage`. The task review's one Minor (the fallback's "stop and remove nothing else if /workspaces is another volume" can be read as leaving the container removal allowed; `codeo rm` keeps the volume and still removes the container, while the fallback refuses everything, which is the safe direction) is recorded here and not changed.
+
+**Deviations:** none from the plan.
+
 ## Log
 
 - 2026-12-04 — implemented: 15 commits (4f8b35a..4ff0512) · Task 9 not done (role check) · cost: codeo 1.0.14 · 105m · sonnet-5-5 2M in + 63.2M cached / 336k out
 - 2026-12-04 — round 2 (send-back from qc round 1): F1, F2, F3, F7 fixed, 1 commit (3c81839) · cost: 8m · sonnet-5-5 231k in + 7.6M cached / 44k out
+- 2026-12-04 — round 3 (send-back from qc round 2): F18, F19, F20 fixed, 1 commit (e931e82) · cost: 18m · sonnet-5-5 138k in + 5.6M cached / 26k out
