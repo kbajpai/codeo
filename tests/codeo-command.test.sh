@@ -896,7 +896,7 @@ t_host_kinds_exact_name() {
 # "codeo-alice-5 $(dstate)" (running when absent), other docker ps prints "codeo-alice-5"; docker exec ... git -C
 # <dir> <sub> prints $d/g_<sub> (g_branch defaults to main) and fails for fetch when fetch_fail
 # exists, or for the git subcommand named in exec_fail; docker ps lists nothing once docker rm ran when gone_after_rm exists; docker start fails too when gone exists; docker start, rm, volume rm and rmi fail when start_fail, rm_fail, vol_fail, rmi_fail exist;
-# docker inspect prints $d/mounts (default "volume codeo-alice-5") and fails when inspect_fail exists; docker volume inspect
+# docker inspect prints $d/mounts (default "volume codeo-alice-5") and fails when inspect_fail exists (label reads fail when label_fail exists); docker volume inspect
 # and rm fail when vol_gone exists; docker restart fails when restart_fail exists; docker stop fails when stop_fail exists; once docker restart is in the calls file, $d/g2_<sub> (when it
 # exists) replaces $d/g_<sub> as the output of docker exec ... git -C <dir> <sub>.
 rm_stubs() {
@@ -910,7 +910,8 @@ case "$1" in
         if [[ -e "$d/gone" ]]; then :
         elif [[ -e "$d/gone_after_rm" ]] && grep -q "^docker rm" "$d/calls"; then :
         elif [[ "$*" == *State* ]]; then while read -r pn; do echo "$pn $(cat "$d/dstate" 2>/dev/null || echo running)"; done < <(cat "$d/psnames" 2>/dev/null || echo codeo-alice-5); else cat "$d/psnames" 2>/dev/null || echo codeo-alice-5; fi ;;
-    start) [[ ! -e "$d/start_fail" && ! -e "$d/gone" ]] || exit 1 ;;
+    start) [[ ! -e "$d/start_fail" && ! -e "$d/gone" ]] || exit 1
+        [[ ! -e "$d/psnames" ]] || grep -qxF "$2" "$d/psnames" || exit 1 ;;
     restart) [[ ! -e "$d/restart_fail" ]] || exit 1 ;;
     stop) [[ ! -e "$d/stop_fail" ]] || exit 1 ;;
     rm) [[ ! -e "$d/rm_fail" ]] || exit 1 ;;
@@ -918,11 +919,10 @@ case "$1" in
         [[ "$2" != inspect && "$2" != rm || ! -e "$d/vol_gone" ]] || exit 1
         [[ "$2" != rm || ! -e "$d/vol_fail" ]] || exit 1 ;;
     inspect)
-        [[ ! -e "$d/inspect_fail" ]] || exit 1
         case "$*" in
-            *codeo.owner*) cat "$d/owner" 2>/dev/null || true ;;
-            *codeo.repo*) cat "$d/repo_label" 2>/dev/null || true ;;
-            *) cat "$d/mounts" 2>/dev/null || echo "volume codeo-alice-5" ;;
+            *codeo.owner*) [[ ! -e "$d/label_fail" ]] || exit 1; cat "$d/owner" 2>/dev/null || true ;;
+            *codeo.repo*) [[ ! -e "$d/label_fail" ]] || exit 1; cat "$d/repo_label" 2>/dev/null || true ;;
+            *) [[ ! -e "$d/inspect_fail" ]] || exit 1; cat "$d/mounts" 2>/dev/null || echo "volume codeo-alice-5" ;;
         esac ;;
     rmi) [[ ! -e "$d/rmi_fail" ]] || exit 1 ;;
     exec)
@@ -3039,7 +3039,7 @@ t_rm_force_listing_fails() {
     touch "$cm_dir/ps_fail" "$cm_dir/start_fail" "$cm_dir/inspect_fail" "$cm_dir/rm_fail" "$cm_dir/vol_gone" "$cm_dir/rmi_fail"
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
-    [[ "$(tail -n 1 <<<"$cm_err")" == "codeo: could not remove container codeo-alice-5" ]] || fail "stderr: $cm_err" # a failed label read counts as no label: a note first
+    [[ "$cm_err" == "codeo: could not remove container codeo-alice-5" ]] || fail "stderr: $cm_err"
     ! grep -q 'nothing named' <<<"$cm_out$cm_err" || fail "says nothing named: $cm_out $cm_err"
     ! grep -q 'removed container' <<<"$cm_out$cm_err" || fail "says removed container: $cm_out $cm_err"
 }
@@ -3156,7 +3156,7 @@ t_rm_reports_a_failed_stop() {
     printf 'abc1234\n' >"$cm_dir/g_rev-list"
     cm_run rm 5
     expect_refused 'holds work that exists only there'
-    grep -qxF "$line" <<<"$cm_err" || fail "dirty: no stop line: $cm_err"
+    [[ $(head -n 1 <<<"$cm_err") == "$line" ]] || fail "dirty: first stderr line: $cm_err"
     # the stop succeeds: no line
     cm_setup "$current-3"
     rm_stubs
@@ -3485,6 +3485,36 @@ t_rm_refuses_even_with_force() {
     expect_no_docker_change
 }
 
+t_rm_refuses_when_the_owner_cannot_be_read() {
+    local force
+    for force in "" --force; do
+        cm_setup "$current$force"
+        rm_stubs
+        touch "$cm_dir/label_fail"
+        cm_run rm 5 $force
+        [[ "$cm_status" -eq 1 ]] || fail "$force: exit $cm_status, want 1"
+        [[ "$cm_err" == *"could not read the owner of codeo-alice-5; nothing was touched"* ]] || fail "$force: stderr: $cm_err"
+        expect_no_docker_change
+    done
+    # the listing fails too: nothing proves the container is not there
+    cm_setup "$current-nolist"
+    rm_stubs
+    touch "$cm_dir/label_fail" "$cm_dir/ps_fail"
+    cm_run rm 5 --container --force
+    [[ "$cm_status" -eq 1 ]] || fail "no listing: exit $cm_status, want 1"
+    [[ "$cm_err" == *"could not read the owner of codeo-alice-5; nothing was touched"* ]] || fail "no listing: stderr: $cm_err"
+    expect_no_docker_change
+    # a legacy container whose owner cannot be read is not adopted
+    cm_setup "$current-legacy"
+    rm_stubs
+    echo codeo-5 >"$cm_dir/psnames"
+    touch "$cm_dir/label_fail"
+    cm_run rm 5
+    [[ "$cm_status" -eq 1 ]] || fail "legacy: exit $cm_status, want 1"
+    [[ "$cm_err" == *"could not read the owner of codeo-5; nothing was touched"* ]] || fail "legacy: stderr: $cm_err"
+    expect_no_docker_change
+}
+
 t_rm_finds_own_container() {
     cm_setup "$current"
     rm_stubs
@@ -3516,7 +3546,8 @@ t_rm_finds_legacy_container() {
     echo codeo-5 >"$cm_dir/psnames"
     echo bob >"$cm_dir/owner"
     cm_run rm 5
-    ! grep -qE '^docker (rm|rmi|volume rm) .*codeo-5$' "$cm_dir/calls" || fail "bob's legacy container was touched: $(tr '\n' '|' <"$cm_dir/calls")"
+    [[ "$cm_status" -eq 1 ]] || fail "bob's legacy: exit $cm_status, want 1"
+    ! grep -qE '^docker (start|restart|stop|exec|rm|rmi|volume rm) .*codeo-5( |$)' "$cm_dir/calls" || fail "bob's legacy container was touched: $(tr '\n' "|" <"$cm_dir/calls")"
 }
 
 t_list_shows_only_own_and_legacy() {
@@ -4444,6 +4475,7 @@ cases=(
     t_rm_tracker_failure_is_ignored
     t_rm_refuses_another_owners_container
     t_rm_refuses_even_with_force
+    t_rm_refuses_when_the_owner_cannot_be_read
     t_rm_finds_own_container
     t_rm_finds_legacy_container
     t_list_shows_only_own_and_legacy

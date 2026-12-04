@@ -228,7 +228,7 @@ resolve_name() {
         legacy=$(legacy_name "$1")
         legacy_state=$(container_state "$legacy")
         legacy_owner=''
-        if [[ "$legacy_state" != missing ]]; then legacy_owner=$(container_label "$legacy" codeo.owner); fi
+        if [[ "$legacy_state" != missing ]]; then legacy_owner=$(container_label "$legacy" codeo.owner) || die "could not read the owner of $legacy; nothing was touched"; fi
         if [[ "$legacy_state" != missing && ( -z "$legacy_owner" || "$legacy_owner" == "$(owner_raw)" ) ]]; then
             echo "codeo-container: note: using $legacy, made before containers had an owner" >&2
             resolved_name=$legacy
@@ -238,10 +238,10 @@ resolve_name() {
     fi
 }
 
-# container_label <name> <label>: print the container's label; empty when it has none.
+# container_label <name> <label>: print the container's label (empty when it has none); fail when docker cannot say.
 container_label() {
     local value
-    value=$(docker inspect --format "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null) || value=''
+    value=$(docker inspect --format "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null) || return 1
     value=${value//$'\r'/}
     value=${value//$'\n'/}
     if [[ "$value" == '<no value>' ]]; then value=''; fi
@@ -252,14 +252,14 @@ container_label() {
 # before anything is touched. No owner label is a legacy container, the caller's own.
 owner_gate() {
     local name=$1 owner repo mine
-    owner=$(container_label "$name" codeo.owner)
+    owner=$(container_label "$name" codeo.owner) || die "could not read the owner of $name; nothing was touched"
     if [[ -z "$owner" ]]; then
         if [[ "$legacy_noted" == 0 ]]; then echo "codeo-container: note: $name has no owner label, so it is treated as yours" >&2; fi
         return 0
     fi
     mine=$(owner_raw) || exit 1
     [[ "$owner" == "$mine" ]] || die "$name belongs to $owner; nothing was touched (run it as that user, or set CODEO_OWNER=$owner)"
-    repo=$(container_label "$name" codeo.repo)
+    repo=$(container_label "$name" codeo.repo) || die "could not read the repo of $name; nothing was touched"
     if [[ -n "$repo" && "$repo" != "$(repo_id)" ]]; then
         die "$name belongs to repo $repo, not $(repo_id); nothing was touched"
     fi

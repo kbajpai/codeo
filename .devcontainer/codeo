@@ -945,10 +945,10 @@ legacy_name() { echo "codeo-$1"; }
 # repo_id: print the lowercase owner/name of the repository this command belongs to.
 repo_id() { echo "kbajpai/codeo" | tr '[:upper:]' '[:lower:]'; }
 
-# container_label <name> <label>: print the container's label; empty when it has none or docker cannot say.
+# container_label <name> <label>: print the container's label (empty when it has none); fail when docker cannot say.
 container_label() {
     local value
-    value=$(docker inspect --format "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null) || value=''
+    value=$(docker inspect --format "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null) || return 1
     value=${value//$'\r'/}
     value=${value//$'\n'/}
     if [[ "$value" == '<no value>' ]]; then value=''; fi
@@ -973,7 +973,7 @@ resolve_name() {
     legacy=$(legacy_name "$1")
     resolved_missing=$listed
     grep -qxF "$legacy" <<<"$listing" || return 0
-    legacy_owner=$(container_label "$legacy" codeo.owner)
+    legacy_owner=$(container_label "$legacy" codeo.owner) || die "could not read the owner of $legacy; nothing was touched"
     if [[ -z "$legacy_owner" || "$legacy_owner" == "$(owner_raw)" ]]; then
         echo "codeo: note: using $legacy, made before containers had an owner" >&2
         resolved_name=$legacy
@@ -992,14 +992,14 @@ find_container() {
 # anything is touched. No owner label is a legacy container, the caller's own.
 owner_gate() {
     local name=$1 owner repo mine
-    owner=$(container_label "$name" codeo.owner)
+    owner=$(container_label "$name" codeo.owner) || die "could not read the owner of $name; nothing was touched"
     if [[ -z "$owner" ]]; then
         if [[ "$legacy_noted" == 0 ]]; then echo "codeo: note: $name has no owner label, so it is treated as yours" >&2; fi
         return 0
     fi
     mine=$(owner_raw) || exit 1
     [[ "$owner" == "$mine" ]] || die "$name belongs to $owner; nothing was touched (run it as that user, or set CODEO_OWNER=$owner)"
-    repo=$(container_label "$name" codeo.repo)
+    repo=$(container_label "$name" codeo.repo) || die "could not read the repo of $name; nothing was touched"
     if [[ -n "$repo" && "$repo" != "$(repo_id)" ]]; then
         die "$name belongs to repo $repo, not $(repo_id); nothing was touched"
     fi
@@ -2161,7 +2161,7 @@ go_branches() {
 # (and, for init and verify, the run's result text) and the later steps do not run.
 # Prints "container: codeo-<N>" ("sandbox:" for a sandbox) and "branch: <branch>".
 cmd_go() {
-    local n="" arg yes="" clone root dir out rc status ready backlog result branch errf berr kind
+    local n="" arg yes="" clone root dir out rc status ready backlog result branch errf berr kind name
     local -a found=() issue_args=()
     kind_flag=""
     for arg in "$@"; do
@@ -2267,7 +2267,7 @@ cmd_go() {
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container
-    if [[ "$kind" == container ]]; then name=$(find_container "$n"); else name=codeo-$n; fi
+    if [[ "$kind" == container ]]; then name=$(find_container "$n") || exit 1; else name=codeo-$n; fi
     printf '%s: %s\nbranch: %s\n' "$kind" "$name" "$branch"
 }
 

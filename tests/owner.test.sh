@@ -60,8 +60,8 @@ case "$1" in
         [[ ! -e "$d/state.$last" ]] || state=$(<"$d/state.$last")
         case "$*" in *Destination*) if [[ -e "$d/mount.$last" ]]; then read -r v <"$d/mount.$last"; echo "$v"; fi; exit 0 ;; esac
         case "$*" in
-            *codeo.owner*) if [[ -e "$d/owner.$last" ]]; then read -r v <"$d/owner.$last"; echo "$v"; else echo "${STUB_OWNER:-}"; fi ;;
-            *codeo.repo*) if [[ -e "$d/repo.$last" ]]; then read -r v <"$d/repo.$last"; echo "$v"; else echo "${STUB_REPO:-}"; fi ;;
+            *codeo.owner*) [[ ! -e "$d/labelfail" ]] || exit 1; if [[ -e "$d/owner.$last" ]]; then read -r v <"$d/owner.$last"; echo "$v"; else echo "${STUB_OWNER:-}"; fi ;;
+            *codeo.repo*) [[ ! -e "$d/labelfail" ]] || exit 1; if [[ -e "$d/repo.$last" ]]; then read -r v <"$d/repo.$last"; echo "$v"; else echo "${STUB_REPO:-}"; fi ;;
             *)
                 case "$state" in
                     missing) exit 1 ;;
@@ -397,7 +397,28 @@ helper_parity() {
     done
 }
 
-cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity)
+failed_owner_read_is_refused() {
+    ow_setup failedowner
+    echo running >"$ow_dir/state"
+    : >"$ow_dir/labelfail"
+    ow_run alice shell 12
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *"could not read the owner of codeo-alice-12; nothing was touched"* ]] || fail "stderr was: $ow_err"
+    ow_only_reads || fail "more than info and inspect ran: $(<"$ow_dir/calls")"
+}
+
+failed_legacy_owner_read_is_not_adopted() {
+    ow_setup failedlegacy
+    echo missing >"$ow_dir/state.codeo-alice-12"
+    echo running >"$ow_dir/state.codeo-12"
+    : >"$ow_dir/labelfail"
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *"could not read the owner of codeo-12; nothing was touched"* ]] || fail "stderr was: $ow_err"
+    if grep -q '^run \|^start \|^rm ' "$ow_dir/calls"; then fail "something ran: $(<"$ow_dir/calls")"; fi
+}
+
+cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted)
 for current in "${cases[@]}"; do
     "$current"
 done
