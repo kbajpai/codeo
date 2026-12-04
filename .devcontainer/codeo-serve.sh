@@ -8,6 +8,7 @@
 # rule and then used only as a quoted argument.
 #
 #   codeo-serve.sh request
+#   codeo-serve.sh install | uninstall | check
 set -euo pipefail
 export LC_ALL=C
 
@@ -26,7 +27,7 @@ refuse() {
 # usage: print the usage on stderr and exit 2.
 usage() {
     {
-        echo 'usage: codeo-serve.sh request'
+        echo 'usage: codeo-serve.sh request|install|uninstall|check'
         echo "Try 'codeo-serve.sh --help' for more information."
     } >&2
     exit 2
@@ -40,6 +41,9 @@ NAME
 
 SYNOPSIS
   codeo-serve.sh request
+  codeo-serve.sh install
+  codeo-serve.sh uninstall
+  codeo-serve.sh check
 
 DESCRIPTION
   Answer one request from the home container. The request is read from SSH_ORIGINAL_COMMAND, which
@@ -53,6 +57,12 @@ DESCRIPTION
   unknown word or an extra word is refused: one "serve: refused: <reason>" line on stderr, exit
   status 2, and no docker or git command is run.
 
+  install    (on the Linux host, as the engineer) generate a key pair, add one forced-command line to
+             authorized_keys, write serve.conf, and put the private key, known_hosts and client.conf on
+             the docker volume codeo-serve; a second run changes nothing
+  uninstall  remove that authorized_keys line and the volume; nothing else is touched
+  check      print whether the line, serve.conf and the volume are present; exit 1 if any is missing
+
 OPTIONS
   -h, --help  print this help and exit
 
@@ -63,6 +73,11 @@ EXIT STATUS
 
 ENVIRONMENT
   SSH_ORIGINAL_COMMAND  the request, set by sshd for a forced command
+  CODEO_SERVE_HOME      where serve.conf lives (default $CODEO_HOME, else ~/codeo)
+  CODEO_SSH_DIR         the directory of authorized_keys (default ~/.ssh)
+  CODEO_SSHD_KEY        the host public key (default /etc/ssh/ssh_host_ed25519_key.pub)
+  CODEO_SERVE_PORT      the sshd port the home container connects to (default 22)
+  CODEO_REPO_URL        the repository written to serve.conf (default https://github.com/kbajpai/codeo.git)
 
 EXAMPLES
   SSH_ORIGINAL_COMMAND='ping' codeo-serve.sh request
@@ -202,6 +217,142 @@ request() {
     esac
 }
 
+serve_volume=codeo-serve
+home_image=codeo-dev:codeo-home
+self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$(basename -- "${BASH_SOURCE[0]}")"
+
+# The fixed script the volume writer runs. A constant: key material and paths reach it only on stdin.
+# stdin holds three lines (user, port, host key as "type blob") and then the private key.
+# shellcheck disable=SC2016 # the dollar signs are for the container's shell
+volume_script='set -e; umask 077; IFS= read -r user; IFS= read -r port; IFS= read -r hostkey
+printf "host.docker.internal %s\n" "$hostkey" >/d/known_hosts
+printf "user=%s\nhost=host.docker.internal\nport=%s\n" "$user" "$port" >/d/client.conf
+cat >/d/id_ed25519
+chmod 600 /d/id_ed25519 /d/known_hosts /d/client.conf
+chown 1000:1000 /d /d/id_ed25519 /d/known_hosts /d/client.conf'
+
+# ssh_dir, serve_home: where authorized_keys and serve.conf live.
+ssh_dir() { echo "${CODEO_SSH_DIR:-$HOME/.ssh}"; }
+serve_home() { echo "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}"; }
+
+# our_line <line>: succeed when the authorized_keys line is the one install writes: it ends in the
+# codeo-serve comment and holds a forced command that runs this service's request.
+our_line() {
+    [[ "$1" == *' codeo-serve' && "$1" == *'command="bash '*' request"'* ]]
+}
+
+# has_line: succeed when authorized_keys holds our line.
+has_line() {
+    local f line
+    f="$(ssh_dir)/authorized_keys"
+    [[ -r "$f" ]] || return 1
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        ! our_line "$line" || return 0
+    done <"$f"
+    return 1
+}
+
+# has_volume: succeed when the volume codeo-serve exists.
+has_volume() {
+    docker volume inspect "$serve_volume" >/dev/null 2>&1
+}
+
+# drop_line: remove our line from authorized_keys and leave every other line and the mode as they are.
+drop_line() {
+    local f line
+    f="$(ssh_dir)/authorized_keys"
+    [[ -f "$f" ]] || return 0
+    tmp_dir=$(mktemp -d)
+    trap cleanup_tmp EXIT
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        our_line "$line" || printf '%s\n' "$line" >>"$tmp_dir/keys"
+    done <"$f"
+    if [[ -f "$tmp_dir/keys" ]]; then cat "$tmp_dir/keys" >"$f"; else : >"$f"; fi
+    cleanup_tmp
+    tmp_dir=""
+}
+
+# need_linux: refuse, writing nothing, unless this is a Linux host.
+need_linux() {
+    [[ "$(uname -s)" == Linux ]] || die "Linux only: the host service runs on a Linux host (macOS, Windows and WSL are not supported yet)"
+}
+
+# cmd_install: put the key, the forced command, serve.conf and the volume in place; a second run changes nothing.
+cmd_install() {
+    need_linux
+    command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
+    command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
+    local hostkey_file=${CODEO_SSHD_KEY:-/etc/ssh/ssh_host_ed25519_key.pub} hk_type hk_blob _rest
+    [[ -r "$hostkey_file" && -f "$hostkey_file" ]] || die "the host key $hostkey_file is not readable; is sshd installed and has it run once?"
+    read -r hk_type hk_blob _rest <"$hostkey_file" || true
+    [[ "$hk_type" =~ ^[a-z0-9@.-]+$ && "$hk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "the host key $hostkey_file is not a public key"
+    docker image inspect "$home_image" >/dev/null 2>&1 || die "the image $home_image is missing; run codeo home first"
+    local container_script user port repo_url
+    container_script="$(dirname -- "$self")/codeo-container.sh"
+    [[ -f "$container_script" ]] || die "codeo-container.sh is missing beside this script"
+    [[ "$self" =~ ^[A-Za-z0-9._/+-]+$ ]] || die "the path of this script has characters that cannot go in a forced command"
+    user=$(id -un)
+    [[ "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || die "the user name $user is not usable"
+    port=${CODEO_SERVE_PORT:-22}
+    [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || die "CODEO_SERVE_PORT must be a port number"
+    repo_url=${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}
+    [[ "$repo_url" != *[[:cntrl:]]* && "$repo_url" != -* ]] || die "CODEO_REPO_URL is not usable"
+
+    local ssh_d home_d ak
+    ssh_d=$(ssh_dir)
+    home_d=$(serve_home)
+    ak="$ssh_d/authorized_keys"
+    if has_line && has_volume; then
+        echo "serve: already installed"
+    else
+        # A line without its volume cannot be completed (the private key is gone): start over.
+        drop_line
+        tmp_dir=$(mktemp -d)
+        trap cleanup_tmp EXIT
+        ssh-keygen -q -t ed25519 -N '' -C codeo-serve -f "$tmp_dir/id_ed25519" >/dev/null || die "ssh-keygen failed"
+        local pub_type pub_blob
+        read -r pub_type pub_blob _rest <"$tmp_dir/id_ed25519.pub" || true
+        [[ -n "$pub_type" && -n "$pub_blob" ]] || die "ssh-keygen wrote no public key"
+        if ! {
+            printf '%s\n' "$user" "$port" "$hk_type $hk_blob"
+            cat "$tmp_dir/id_ed25519"
+        } | docker run --rm -i -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$volume_script" >/dev/null; then
+            die "could not write the key to the volume $serve_volume"
+        fi
+        (umask 077 && mkdir -p "$ssh_d")
+        chmod 700 "$ssh_d"
+        if [[ -s "$ak" && -n "$(tail -c 1 "$ak")" ]]; then echo >>"$ak"; fi
+        (umask 077 && printf 'restrict,command="bash %s request" %s %s codeo-serve\n' "$self" "$pub_type" "$pub_blob" >>"$ak")
+        chmod 600 "$ak"
+        cleanup_tmp
+        tmp_dir=""
+        echo "serve: installed"
+    fi
+    mkdir -p "$home_d"
+    printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\n' "$repo_url" "$container_script" "$user" "$port" >"$home_d/serve.conf"
+}
+
+# cmd_uninstall: remove our authorized_keys line and the volume; touch nothing else.
+cmd_uninstall() {
+    need_linux
+    drop_line
+    if command -v docker >/dev/null 2>&1 && has_volume; then
+        docker volume rm "$serve_volume" >/dev/null || die "could not remove the volume $serve_volume"
+    fi
+    echo "serve: uninstalled"
+}
+
+# cmd_check: print one line per part and succeed only when all are present.
+cmd_check() {
+    need_linux
+    local ok=0 conf
+    conf="$(serve_home)/serve.conf"
+    if has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
+    if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi
+    if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume codeo-serve: present"; else echo "volume codeo-serve: missing"; ok=1; fi
+    return "$ok"
+}
+
 # wants_help <args...>: succeed when -h or --help appears before any --.
 wants_help() {
     local a
@@ -224,6 +375,10 @@ main() {
         request)
             [[ $# -eq 1 ]] || usage
             request
+            ;;
+        install | uninstall | check)
+            [[ $# -eq 1 ]] || usage
+            "cmd_$1"
             ;;
         *) usage ;;
     esac
