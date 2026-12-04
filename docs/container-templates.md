@@ -50,10 +50,11 @@ A project that is not codeo therefore carries its own name, its repository and i
 - `.devcontainer/codeo`
 - `.devcontainer/codeo-container.sh`
 - `.devcontainer/codeo-host.sh`
+- `.devcontainer/codeo-serve.sh`
 - `.devcontainer/codeo-track.sh`
 - `.sbx/codeo-sandbox.sh`
 - `.devcontainer/codeo.1`
-- every file under `.devcontainer/scripts/` (`codeo-root.sh`, `container-name.sh`, `devcontainer-start.sh`, `folder-check.sh`, `image-check.sh`, `plugins.sh`, `role.sh`, `session-title.sh`, `window-title.sh`), copied as they are, with no placeholder filled
+- every file under `.devcontainer/scripts/` (`codeo-root.sh`, `container-name.sh`, `devcontainer-start.sh`, `folder-check.sh`, `home-launch.sh`, `image-check.sh`, `plugins.sh`, `role.sh`, `session-title.sh`, `window-title.sh`), copied as they are, with no placeholder filled
 
 `.devcontainer/codeo.1` is the manual page `codeo update` downloads beside the command, into `~/.local/share/man/man1/codeo.1`; its `.TH` line carries the codeo version, and `codeo` and the install path stay codeo's own, like the command name. A project that has not re-rendered its files has no `.devcontainer/codeo.1` on its base branch: `codeo update` then prints a note, `codeo: note: ...; the man page was not updated`, on stderr, updates the command and its five scripts, and does not fail.
 

@@ -1,0 +1,388 @@
+#!/usr/bin/env bash
+# codeo-template: 1
+# The host service that starts an issue's dev container on request from the home container. The home
+# container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
+# of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
+# request is one of three fixed phrases; anything else is refused with one line, and a refusal runs
+# no docker or git command. No word of the request reaches a shell: each is checked against a strict
+# rule and then used only as a quoted argument.
+#
+#   codeo-serve.sh request
+#   codeo-serve.sh install | uninstall | check
+set -euo pipefail
+export LC_ALL=C
+
+# die <message> [exit-code]: print the message as one line on stderr and exit (1 by default).
+die() {
+    echo "serve: $1" >&2
+    exit "${2:-1}"
+}
+
+# refuse <reason>: print the one refusal line on stderr and exit 2.
+refuse() {
+    echo "serve: refused: $1" >&2
+    exit 2
+}
+
+# usage: print the usage on stderr and exit 2.
+usage() {
+    {
+        echo 'usage: codeo-serve.sh request|install|uninstall|check'
+        echo "Try 'codeo-serve.sh --help' for more information."
+    } >&2
+    exit 2
+}
+
+# help_text: print the help of the script on stdout.
+help_text() {
+    cat <<'HELP'
+NAME
+  codeo-serve.sh - the host service that starts an issue's dev container on request
+
+SYNOPSIS
+  codeo-serve.sh request
+  codeo-serve.sh install
+  codeo-serve.sh uninstall
+  codeo-serve.sh check
+
+DESCRIPTION
+  Answer one request from the home container. The request is read from SSH_ORIGINAL_COMMAND, which
+  sshd sets when this script is the forced command of a key, and never from the arguments. It is
+  split on spaces only and must be one of:
+    start <N> <branch>   start the dev container of issue N on <branch>
+    status <N>           report the dev container of issue N
+    ping                 answer "serve: ok"
+  <N> is a positive integer without a leading zero; <branch> starts with a letter or digit, holds
+  only A-Z a-z 0-9 . _ / - and has no "..". A control character, a missing or empty request, an
+  unknown word or an extra word is refused: one "serve: refused: <reason>" line on stderr, exit
+  status 2, and no docker or git command is run.
+
+  install    (on the Linux host, as the engineer) generate a key pair, add one forced-command line to
+             authorized_keys, write serve.conf, and put the private key, known_hosts and client.conf on
+             the docker volume @CODENAME@-serve; a second run changes nothing
+  uninstall  remove that authorized_keys line and the volume; nothing else is touched
+  check      print whether the line, serve.conf and the volume are present; exit 1 if any is missing
+
+OPTIONS
+  -h, --help  print this help and exit
+
+EXIT STATUS
+  0  the request was served
+  1  the request was valid but could not be served, with one serve: line on stderr
+  2  a refused request or a usage error
+
+ENVIRONMENT
+  SSH_ORIGINAL_COMMAND  the request, set by sshd for a forced command
+  CODEO_SERVE_HOME      where serve.conf lives (default $CODEO_HOME, else ~/codeo)
+  CODEO_SSH_DIR         the directory of authorized_keys (default ~/.ssh)
+  CODEO_SSHD_KEY        the host public key (default /etc/ssh/ssh_host_ed25519_key.pub)
+  CODEO_SERVE_PORT      the sshd port the home container connects to (default 22)
+  CODEO_REPO_URL        the repository written to serve.conf (default https://github.com/@REPO_SLUG@.git)
+
+EXAMPLES
+  SSH_ORIGINAL_COMMAND='ping' codeo-serve.sh request
+  SSH_ORIGINAL_COMMAND='start 42 feat/42-help' codeo-serve.sh request
+HELP
+}
+
+# valid_number <N>: a positive integer without a leading zero. Keep in step with .devcontainer/codeo.
+valid_number() {
+    [[ "$1" =~ ^[1-9][0-9]*$ ]]
+}
+
+# valid_branch <branch>: starts with a letter or digit, holds only A-Za-z0-9._/- and has no "..". Keep in step with .devcontainer/codeo.
+valid_branch() {
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$1" != *..* ]]
+}
+
+# serve_name <N>: the name of the dev container of issue N. The only place in this script that knows it.
+serve_name() {
+    echo "@CODENAME@-$1"
+}
+
+conf_repo_url=""
+conf_container_script=""
+
+# read_conf: read repo_url and container_script from serve.conf with a line loop (never sourced), or refuse.
+read_conf() {
+    local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}/serve.conf" key value
+    [[ -r "$conf" && -f "$conf" ]] || refuse "the service is not installed (no serve.conf)"
+    while IFS='=' read -r key value || [[ -n "$key" ]]; do
+        case "$key" in
+            repo_url) conf_repo_url=$value ;;
+            container_script) conf_container_script=$value ;;
+        esac
+    done <"$conf"
+    [[ -n "$conf_repo_url" && "$conf_repo_url" != -* ]] || refuse "serve.conf has no usable repo_url"
+    [[ -n "$conf_container_script" && -f "$conf_container_script" ]] || refuse "serve.conf has no usable container_script"
+}
+
+tmp_dir=""
+cleanup_tmp() {
+    [[ -z "$tmp_dir" ]] || rm -rf "$tmp_dir"
+}
+
+# origin_has_branch <N> <branch>: refuse unless the branch is on origin and holds .codeo/<N>/init.md.
+# Read-only: ls-remote, then a blob-less depth-1 fetch into a throwaway bare repository.
+origin_has_branch() {
+    local n=$1 branch=$2
+    git ls-remote --exit-code --heads -- "$conf_repo_url" "refs/heads/$branch" >/dev/null 2>&1 || refuse "branch is not on origin"
+    tmp_dir=$(mktemp -d)
+    trap cleanup_tmp EXIT
+    {
+        git init --bare -q "$tmp_dir" &&
+            git -C "$tmp_dir" remote add origin "$conf_repo_url" &&
+            git -C "$tmp_dir" fetch -q --depth 1 --filter=blob:none origin "refs/heads/$branch"
+    } >/dev/null 2>&1 || refuse "branch is not on origin"
+    git -C "$tmp_dir" cat-file -e "FETCH_HEAD:.codeo/$n/init.md" >/dev/null 2>&1 || refuse "the branch holds no .codeo/$n/init.md"
+    cleanup_tmp
+    tmp_dir=""
+}
+
+# lock_taken <name>: succeed when the container's workflow lock file is non-empty.
+lock_taken() {
+    docker exec "$1" test -s "/workspaces/$1/.codeo/active" >/dev/null 2>&1
+}
+
+# do_start <N> <branch>: start the dev container of issue N on branch.
+do_start() {
+    local n=$1 branch=$2 name log rc=0 tries sleep_for i
+    name=$(serve_name "$n")
+    read_conf
+    origin_has_branch "$n" "$branch"
+    log=$(mktemp)
+    tmp_dir=$log
+    trap cleanup_tmp EXIT
+    set +e
+    bash "$conf_container_script" issue "$n" "$branch" </dev/null 2>&1 | tee "$log"
+    rc=${PIPESTATUS[0]}
+    set -e
+    if ((rc != 0)); then
+        local last
+        last=$(tail -n 1 "$log")
+        die "failed: ${last:-the container script exited $rc}"
+    fi
+    tries=${CODEO_SERVE_LOCK_TRIES:-30}
+    sleep_for=${CODEO_SERVE_LOCK_SLEEP:-2}
+    for ((i = 0; i < tries; i++)); do
+        if lock_taken "$name"; then
+            echo "serve: started $name"
+            return 0
+        fi
+        sleep "$sleep_for"
+    done
+    die "failed: the container started but its lock was not taken"
+}
+
+# do_status <N>: report the dev container of issue N: missing, stopped or running (with its lock).
+do_status() {
+    local name running
+    name=$(serve_name "$1")
+    if ! running=$(docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null); then
+        echo "serve: $name missing"
+    elif [[ "$running" != true ]]; then
+        echo "serve: $name stopped"
+    elif lock_taken "$name"; then
+        echo "serve: $name running lock taken"
+    else
+        echo "serve: $name running lock not taken"
+    fi
+}
+
+# request: read the request from SSH_ORIGINAL_COMMAND, validate it and run the one fixed operation it names.
+request() {
+    local cmd=${SSH_ORIGINAL_COMMAND:-}
+    [[ -n "$cmd" ]] || refuse "no request (an interactive login is not served)"
+    [[ ! "$cmd" =~ [[:cntrl:]] ]] || refuse "control character in the request"
+    local -a words=()
+    IFS=' ' read -ra words <<<"$cmd"
+    ((${#words[@]} > 0)) || refuse "empty request"
+    case "${words[0]}" in
+        ping)
+            ((${#words[@]} == 1)) || refuse "ping takes no argument"
+            echo "serve: ok"
+            ;;
+        status)
+            ((${#words[@]} == 2)) || refuse "usage: status <N>"
+            valid_number "${words[1]}" || refuse "bad issue number"
+            do_status "${words[1]}"
+            ;;
+        start)
+            ((${#words[@]} == 3)) || refuse "usage: start <N> <branch>"
+            valid_number "${words[1]}" || refuse "bad issue number"
+            valid_branch "${words[2]}" || refuse "bad branch name"
+            do_start "${words[1]}" "${words[2]}"
+            ;;
+        *) refuse "unknown request" ;;
+    esac
+}
+
+serve_volume=@CODENAME@-serve
+home_image=@CODENAME@-dev:@CODENAME@-home
+self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$(basename -- "${BASH_SOURCE[0]}")"
+
+# The fixed script the volume writer runs. A constant: key material and paths reach it only on stdin.
+# stdin holds four lines (user, port, known_hosts host spec, host key as "type blob") and then the private key.
+# shellcheck disable=SC2016 # the dollar signs are for the container's shell
+volume_script='set -e; umask 077; IFS= read -r user; IFS= read -r port; IFS= read -r hostspec; IFS= read -r hostkey
+printf "%s %s\n" "$hostspec" "$hostkey" >/d/known_hosts
+printf "user=%s\nhost=host.docker.internal\nport=%s\n" "$user" "$port" >/d/client.conf
+cat >/d/id_ed25519
+chmod 600 /d/id_ed25519 /d/known_hosts /d/client.conf
+chown 1000:1000 /d /d/id_ed25519 /d/known_hosts /d/client.conf'
+
+# ssh_dir, serve_home: where authorized_keys and serve.conf live.
+ssh_dir() { echo "${CODEO_SSH_DIR:-$HOME/.ssh}"; }
+serve_home() { echo "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}"; }
+
+# our_line <line>: succeed when the authorized_keys line is the one install writes: it ends in the
+# codeo-serve comment and holds a forced command that runs this service's request.
+our_line() {
+    [[ "$1" == *' codeo-serve' && "$1" == *'command="bash '*'codeo-serve.sh request"'* ]]
+}
+
+# has_line: succeed when authorized_keys holds our line.
+has_line() {
+    local f line
+    f="$(ssh_dir)/authorized_keys"
+    [[ -r "$f" ]] || return 1
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        ! our_line "$line" || return 0
+    done <"$f"
+    return 1
+}
+
+# has_volume: succeed when the volume @CODENAME@-serve exists.
+has_volume() {
+    docker volume inspect "$serve_volume" >/dev/null 2>&1
+}
+
+# drop_line: remove our line from authorized_keys and leave every other line and the mode as they are.
+drop_line() {
+    local f line
+    f="$(ssh_dir)/authorized_keys"
+    [[ -f "$f" ]] || return 0
+    tmp_dir=$(mktemp -d)
+    trap cleanup_tmp EXIT
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        our_line "$line" || printf '%s\n' "$line" >>"$tmp_dir/keys"
+    done <"$f"
+    if [[ -f "$tmp_dir/keys" ]]; then cat "$tmp_dir/keys" >"$f"; else : >"$f"; fi
+    cleanup_tmp
+    tmp_dir=""
+}
+
+# need_linux: refuse, writing nothing, unless this is a Linux host.
+need_linux() {
+    [[ "$(uname -s)" == Linux ]] || die "Linux only: the host service runs on a Linux host (macOS, Windows and WSL are not supported yet)"
+}
+
+# cmd_install: put the key, the forced command, serve.conf and the volume in place; a second run changes nothing.
+cmd_install() {
+    need_linux
+    command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
+    command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
+    local hostkey_file=${CODEO_SSHD_KEY:-/etc/ssh/ssh_host_ed25519_key.pub} hk_type hk_blob _rest
+    [[ -r "$hostkey_file" && -f "$hostkey_file" ]] || die "the host key $hostkey_file is not readable; is sshd installed and has it run once?"
+    read -r hk_type hk_blob _rest <"$hostkey_file" || true
+    [[ "$hk_type" =~ ^[a-z0-9@.-]+$ && "$hk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "the host key $hostkey_file is not a public key"
+    docker image inspect "$home_image" >/dev/null 2>&1 || die "the image $home_image is missing; run codeo home first"
+    local container_script user port repo_url
+    container_script="$(dirname -- "$self")/codeo-container.sh"
+    [[ -f "$container_script" ]] || die "codeo-container.sh is missing beside this script"
+    [[ "$self" =~ ^[A-Za-z0-9._/+-]+$ ]] || die "the path of this script has characters that cannot go in a forced command"
+    user=$(id -un)
+    [[ "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || die "the user name $user is not usable"
+    port=${CODEO_SERVE_PORT:-22}
+    [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || die "CODEO_SERVE_PORT must be a port number"
+    repo_url=${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git}
+    [[ "$repo_url" != *[[:cntrl:]]* && "$repo_url" != -* ]] || die "CODEO_REPO_URL is not usable"
+
+    local ssh_d home_d ak hostspec=host.docker.internal
+    [[ "$port" == 22 ]] || hostspec="[host.docker.internal]:$port"
+    ssh_d=$(ssh_dir)
+    home_d=$(serve_home)
+    ak="$ssh_d/authorized_keys"
+    if has_line && has_volume; then
+        echo "serve: already installed"
+    else
+        # A line without its volume cannot be completed (the private key is gone): start over.
+        drop_line
+        tmp_dir=$(mktemp -d)
+        trap cleanup_tmp EXIT
+        ssh-keygen -q -t ed25519 -N '' -C codeo-serve -f "$tmp_dir/id_ed25519" >/dev/null || die "ssh-keygen failed"
+        local pub_type pub_blob
+        read -r pub_type pub_blob _rest <"$tmp_dir/id_ed25519.pub" || true
+        [[ -n "$pub_type" && -n "$pub_blob" ]] || die "ssh-keygen wrote no public key"
+        if ! {
+            printf '%s\n' "$user" "$port" "$hostspec" "$hk_type $hk_blob"
+            cat "$tmp_dir/id_ed25519"
+        } | docker run --rm -i -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$volume_script" >/dev/null; then
+            die "could not write the key to the volume $serve_volume"
+        fi
+        (umask 077 && mkdir -p "$ssh_d")
+        chmod 700 "$ssh_d"
+        if [[ -s "$ak" && -n "$(tail -c 1 "$ak")" ]]; then echo >>"$ak"; fi
+        (umask 077 && printf 'restrict,command="bash %s request" %s %s codeo-serve\n' "$self" "$pub_type" "$pub_blob" >>"$ak")
+        chmod 600 "$ak"
+        cleanup_tmp
+        tmp_dir=""
+        echo "serve: installed"
+    fi
+    mkdir -p "$home_d"
+    printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\n' "$repo_url" "$container_script" "$user" "$port" >"$home_d/serve.conf"
+}
+
+# cmd_uninstall: remove our authorized_keys line and the volume; touch nothing else.
+cmd_uninstall() {
+    need_linux
+    drop_line
+    if command -v docker >/dev/null 2>&1 && has_volume; then
+        docker volume rm "$serve_volume" >/dev/null || die "could not remove the volume $serve_volume"
+    fi
+    echo "serve: uninstalled"
+}
+
+# cmd_check: print one line per part and succeed only when all are present.
+cmd_check() {
+    need_linux
+    local ok=0 conf
+    conf="$(serve_home)/serve.conf"
+    if has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
+    if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi
+    if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume @CODENAME@-serve: present"; else echo "volume @CODENAME@-serve: missing"; ok=1; fi
+    return "$ok"
+}
+
+# wants_help <args...>: succeed when -h or --help appears before any --.
+wants_help() {
+    local a
+    for a in "$@"; do
+        case "$a" in
+            --) return 1 ;;
+            -h | --help) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+main() {
+    if wants_help "$@"; then
+        help_text
+        exit 0
+    fi
+    [[ $# -ge 1 ]] || usage
+    case "$1" in
+        request)
+            [[ $# -eq 1 ]] || usage
+            request
+            ;;
+        install | uninstall | check)
+            [[ $# -eq 1 ]] || usage
+            "cmd_$1"
+            ;;
+        *) usage ;;
+    esac
+}
+
+main "$@"

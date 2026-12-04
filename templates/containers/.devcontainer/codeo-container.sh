@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 6
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs only Docker: it builds the image from the repository's .devcontainer/, runs the
 # container with the same name, volumes, memory cap and git config as the VS Code route, clones the
@@ -342,7 +342,14 @@ ensure_container() {
     fi
     image_sha=$(image_label "@CODENAME@-dev:$name" codeo.dockerfile.sha256)
     image_ref=$(image_label "@CODENAME@-dev:$name" codeo.ref)
-    docker run -d --init --name "$name" --hostname "$name" --memory=4g \
+    # Indexed assignments, not extra=(...): the bash 3.2 check forbids the array literal.
+    local -a extra
+    if [[ $name == @CODENAME@-home ]]; then
+        extra[0]=-v
+        extra[1]=@CODENAME@-serve:/home/dev/.config/codeo-serve:ro
+        extra[2]=--add-host=host.docker.internal:host-gateway
+    fi
+    docker run -d --init --name "$name" --hostname "$name" --memory=4g ${extra[@]+"${extra[@]}"} \
         -v "$name:/workspaces" -v @CODENAME@-gh:/home/dev/.config/gh -v @CODENAME@-git:/home/dev/.config/git \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
         -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "@CODENAME@-dev:$name" sleep infinity
