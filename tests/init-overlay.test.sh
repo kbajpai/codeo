@@ -27,10 +27,12 @@ for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; d
     ! grep -qF 'whatever its exit status' "$f" || fail "$f still says whatever its exit status"
 done
 for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
-    for needle in 'bash .devcontainer/scripts/home-launch.sh start <N> <branch>' 'exit 0' 'exit 1' 'exit 3' 'claude auth login' 'Attach to Running Container' "Starting an issue's container from the home container" 'print no manual command' '(600000 ms)' 'home-launch.sh status <N>' 'running lock taken' 'the reason line'; do
+    for needle in 'bash .devcontainer/scripts/home-launch.sh start <N> <branch>' 'exit 0' 'exit 1' 'exit 3' 'claude auth login' 'Attach to Running Container' 'print no manual command' '(600000 ms)' 'home-launch.sh status <N>' 'running lock taken' 'the reason line'; do
         grep -qF -- "$needle" "$f" || fail "$f lacks the service paragraph needle: $needle"
     done
 done
+grep -qF "Starting an issue's container from the home container" .codeo/overlays/init.md || fail "codeo's overlay lacks the README pointer"
+! grep -qF "Starting an issue's container" templates/containers/.codeo/overlays/init.md || fail "the template points a project at a README section it lacks"
 for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
     grep -qF -- '-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains.' "$f" || fail "$f lacks the existing-container wording"
     ! grep -qF -- 'is refused this way' "$f" || fail "$f still says refused this way"

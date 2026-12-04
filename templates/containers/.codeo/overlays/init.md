@@ -28,8 +28,7 @@ the tracking row, run `bash .devcontainer/scripts/home-launch.sh start <N> <bran
 - *exit 0:* the container `@CODENAME@-<owner>-<N>` is running on the host with its lock taken (the service has printed
   `lock: took the lock for #<N> on <branch>`). Say so and print no manual command. Print the two steps left:
   attach VS Code to it (Dev Containers: Attach to Running Container…, `@CODENAME@-<owner>-<N>`, folder
-  `/workspaces/@CODENAME@-<N>`; see "Starting an issue's container from the home container" in
-  `.devcontainer/README.md`), and run `claude auth login` once in its terminal (the new container starts
+  `/workspaces/@CODENAME@-<N>`), and run `claude auth login` once in its terminal (the new container starts
   signed out), then `/codeo:plan` there.
 - *exit 3* (no service configured or reachable; it printed a `home-launch:` line): print the three ways below, unchanged.
 - *exit 1* (the service refused or failed; it printed the reason line, `serve:` or `home-launch:`): print that reason line, then the three ways below. A `@CODENAME@-<owner>-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains.
