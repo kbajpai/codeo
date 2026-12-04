@@ -1,0 +1,186 @@
+#!/usr/bin/env bash
+# Guards the owner in .devcontainer/codeo-container.sh: container, volume, hostname, image and credential
+# volume names carry the owner (CODEO_OWNER, else the login name, lowercased and sanitised), the clone folder
+# does not, `docker run` labels the container with the raw owner, the repo and the kind, no owner means no
+# docker call, and a container made before owners (<codename>-<N>) is still found. The script runs with PATH
+# holding only a stub docker and tr, so it can use nothing but shell builtins, docker and tr.
+#
+#   bash tests/owner.test.sh
+#
+# Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>" line per
+# problem and exits 1 otherwise.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+script="$repo/.devcontainer/codeo-container.sh"
+bash_abs=$(command -v bash)
+
+failures=0
+current=""
+
+# fail <message>: record one failure against the running case.
+fail() {
+    printf 'FAIL %s: %s\n' "$current" "$1"
+    failures=$((failures + 1))
+}
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+
+# ow_setup <name>: a scratch directory ow_dir with a stub docker that logs each call to calls. A container's
+# state is the file state.<name> when there is one, else state (missing at first). STUB_OWNER and STUB_REPO
+# answer the label queries.
+ow_setup() {
+    ow_dir="$scratch/$1"
+    mkdir -p "$ow_dir/bin" "$ow_dir/s" "$ow_dir/tmp"
+    : >"$ow_dir/calls"
+    echo missing >"$ow_dir/state"
+    cat >"$ow_dir/bin/docker" <<'STUB'
+#!/bin/bash
+d=${0%/bin/docker}
+case "$*" in *"test -s"*) exit 0 ;; esac
+echo "$*" >>"$d/calls"
+state=$(<"$d/state")
+case "$1" in
+    info) exit 0 ;;
+    inspect)
+        last=${!#}
+        [[ ! -e "$d/state.$last" ]] || state=$(<"$d/state.$last")
+        case "$*" in
+            *codeo.owner*) echo "${STUB_OWNER:-}" ;;
+            *codeo.repo*) echo "${STUB_REPO:-}" ;;
+            *)
+                case "$state" in
+                    missing) exit 1 ;;
+                    running) echo true ;;
+                    *) echo false ;;
+                esac
+                ;;
+        esac
+        ;;
+    image)
+        case "$*" in *" --format "*) exit 0 ;; esac
+        [[ -e "$d/image" ]] || exit 1 ;;
+    build) : >"$d/image" ;;
+    run | start) echo running >"$d/state" ;;
+    exec)
+        case "$*" in
+            *" test -d "*) [[ -e "$d/clone" ]] || exit 1 ;;
+            *" git clone "*) : >"$d/clone" ;;
+        esac
+        ;;
+esac
+exit 0
+STUB
+    chmod +x "$ow_dir/bin/docker"
+    ln -sf "$(command -v tr)" "$ow_dir/bin/tr"
+    for tool in mktemp sha256sum rm; do ln -sf "$(command -v "$tool")" "$ow_dir/bin/$tool"; done
+    : >"$ow_dir/gitconfig"
+    cp "$script" "$ow_dir/s/codeo-container.sh"
+}
+
+# ow_run <owner> <args...>: run the script as <owner> (CODEO_OWNER, which may be empty) with only the stub on
+# PATH; sets ow_rc, ow_out, ow_err.
+ow_run() {
+    local owner=$1
+    shift
+    ow_rc=0
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL \
+        TMPDIR="$ow_dir/tmp" CODEO_OWNER="$owner" CODEO_TRACK=/nonexistent CODEO_CONTEXT=/x \
+        PATH="$ow_dir/bin" HOME="$ow_dir" GIT_CONFIG_GLOBAL="$ow_dir/gitconfig" \
+        "$bash_abs" "$ow_dir/s/codeo-container.sh" "$@" >"$ow_dir/out" 2>"$ow_dir/err" || ow_rc=$?
+    ow_out=$(<"$ow_dir/out")
+    ow_err=$(<"$ow_dir/err")
+}
+
+# ow_run_line: the docker run call of the last run.
+ow_run_line() { grep '^run ' "$ow_dir/calls" || true; }
+
+names_carry_the_owner() {
+    ow_setup names
+    ow_run alice home
+    ((ow_rc == 0)) || fail "home exited $ow_rc: $ow_err"
+    local line
+    line=$(ow_run_line)
+    [[ "$line" == *"--name codeo-alice-home --hostname codeo-alice-home "* ]] || fail "name or hostname: $line"
+    [[ "$line" == *"-v codeo-alice-home:/workspaces -v codeo-gh-alice:/home/dev/.config/gh -v codeo-git-alice:/home/dev/.config/git "* ]] || fail "volumes: $line"
+    [[ "$line" == *" codeo-dev:codeo-alice-home sleep infinity" ]] || fail "image: $line"
+    grep -qx 'exec codeo-alice-home git clone --branch main https://github.com/kbajpai/codeo.git /workspaces/codeo-home' "$ow_dir/calls" || fail "home clone: $(<"$ow_dir/calls")"
+    grep -qx 'exec -w /workspaces/codeo-home codeo-alice-home bash .devcontainer/scripts/devcontainer-start.sh' "$ow_dir/calls" || fail "home start: $(<"$ow_dir/calls")"
+    ow_setup names_issue
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 0)) || fail "issue exited $ow_rc: $ow_err"
+    line=$(ow_run_line)
+    [[ "$line" == *"--name codeo-alice-12 --hostname codeo-alice-12 "* && "$line" == *"-v codeo-alice-12:/workspaces "* ]] || fail "issue run: $line"
+    grep -qx 'exec codeo-alice-12 git clone --branch feat/x https://github.com/kbajpai/codeo.git /workspaces/codeo-12' "$ow_dir/calls" || fail "issue clone: $(<"$ow_dir/calls")"
+    grep -qx 'exec -w /workspaces/codeo-12 codeo-alice-12 bash .devcontainer/scripts/devcontainer-start.sh' "$ow_dir/calls" || fail "issue start: $(<"$ow_dir/calls")"
+}
+
+two_users_two_names() {
+    local a b
+    ow_setup alice
+    ow_run alice issue 12 feat/x
+    a=$(ow_run_line)
+    ow_setup bob
+    ow_run bob issue 12 feat/x
+    b=$(ow_run_line)
+    [[ -n "$a" && -n "$b" && "$a" != "$b" ]] || fail "the run lines are empty or equal: $a | $b"
+    [[ "$a" == *codeo-alice-12* && "$a" != *codeo-bob* && "$b" == *codeo-bob-12* && "$b" != *codeo-alice* ]] || fail "names leak: $a | $b"
+    [[ "$a" == *codeo-gh-alice* && "$b" == *codeo-gh-bob* && "$b" == *codeo-git-bob* ]] || fail "credential volumes: $a | $b"
+}
+
+owner_is_sanitised() {
+    ow_setup sanitised
+    ow_run 'Bob.Smith' home
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    local line
+    line=$(ow_run_line)
+    [[ "$line" == *"--name codeo-bob-smith-home "* ]] || fail "name: $line"
+    [[ "$line" == *"--label codeo.owner=Bob.Smith "* ]] || fail "label: $line"
+    ow_setup long
+    ow_run '--A very long owner NAME, more than twenty-four--' home
+    line=$(ow_run_line)
+    [[ "$line" == *"--name codeo-a-very-long-owner-name-m-home "* ]] || fail "long name: $line"
+    ow_setup nothing
+    ow_run '...' home
+    ((ow_rc == 1)) || fail "an owner with nothing to name exited $ow_rc, not 1"
+    [[ "$ow_err" == *CODEO_OWNER* ]] || fail "stderr was: $ow_err"
+}
+
+labels_on_run() {
+    ow_setup labels
+    ow_run alice home
+    [[ "$(ow_run_line)" == *"--label codeo.owner=alice --label codeo.repo=kbajpai/codeo --label codeo.kind=home "* ]] || fail "home: $(ow_run_line)"
+    ow_setup labels_issue
+    ow_run alice issue 12 feat/x
+    [[ "$(ow_run_line)" == *"--label codeo.owner=alice --label codeo.repo=kbajpai/codeo --label codeo.kind=issue "* ]] || fail "issue: $(ow_run_line)"
+}
+
+no_owner_dies() {
+    ow_setup noowner
+    ow_run '' home
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *CODEO_OWNER* ]] || fail "stderr was: $ow_err"
+    [[ "$(<"$ow_dir/calls")" == info ]] || fail "docker calls were: $(<"$ow_dir/calls")"
+}
+
+legacy_is_found() {
+    ow_setup legacy
+    echo missing >"$ow_dir/state.codeo-alice-12"
+    echo running >"$ow_dir/state.codeo-12"
+    ow_run alice shell 12
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    grep -q '^exec -i -w /workspaces/codeo-12 codeo-12 bash -l$' "$ow_dir/calls" || fail "no exec into codeo-12: $(<"$ow_dir/calls")"
+    [[ "$ow_err" == *"codeo-container: note: using codeo-12, made before containers had an owner"* ]] || fail "no note: $ow_err"
+    if grep -q '^run ' "$ow_dir/calls"; then fail "docker run was called"; fi
+}
+
+cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found)
+for current in "${cases[@]}"; do
+    "$current"
+done
+
+if ((failures > 0)); then
+    exit 1
+fi
+echo "all cases passed"

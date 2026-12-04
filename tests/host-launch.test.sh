@@ -53,6 +53,10 @@ case "$1" in
             if [[ -f "$d/inspect_out" ]]; then printf "%s\n" "$(<"$d/inspect_out")"; else echo "codeo-dev:$4"; fi
             exit "$(<"$d/inspect_rc")"
         fi
+        case "$*" in
+            *codeo.owner*) echo tester; exit 0 ;;
+            *codeo.repo*) echo kbajpai/codeo; exit 0 ;;
+        esac
         case "$state" in
             missing) exit 1 ;;
             running) echo true ;;
@@ -81,6 +85,7 @@ esac
 exit 0
 STUB
     chmod +x "$hl_dir/bin/docker"
+    ln -sf "$(command -v tr)" "$hl_dir/bin/tr"
     # A track script that does nothing, so the tracker never touches the network.
     printf '%s\n' 'exit 0' >"$hl_dir/track.sh"
 }
@@ -91,7 +96,7 @@ hl_run() {
     hl_rc=0
     : >"$hl_dir/gitconfig"
     env -i PATH="$hl_dir/bin" HOME="$hl_dir" GIT_CONFIG_GLOBAL="$hl_dir/gitconfig" \
-        CODEO_TRACK="$hl_dir/track.sh" CODEO_HOST="${HL_HOST-$host_script}" \
+        CODEO_OWNER=tester CODEO_TRACK="$hl_dir/track.sh" CODEO_HOST="${HL_HOST-$host_script}" \
         "$bash_abs" "$container_script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
     hl_err=$(<"$hl_dir/err")
 }
@@ -109,8 +114,8 @@ t_home_creation_writes_the_record_once() {
     [[ "$first" == '# codeo host record'* ]] || fail "the record starts with: $first"
     grep -q '^source=host-command$' "$hl_dir/rec_stdin" || fail 'the record lacks source=host-command'
     ! grep -q 'after_creation' "$hl_dir/rec_stdin" || fail 'a fresh creation has after_creation'
-    grep -q '^container=codeo-home$' "$hl_dir/rec_stdin" || fail 'the record lacks container=codeo-home'
-    grep -q '^image=codeo-dev:codeo-home$' "$hl_dir/rec_stdin" || fail 'the record lacks the image'
+    grep -q '^container=codeo-tester-home$' "$hl_dir/rec_stdin" || fail 'the record lacks container=codeo-tester-home'
+    grep -q '^image=codeo-dev:codeo-tester-home$' "$hl_dir/rec_stdin" || fail 'the record lacks the image'
 }
 
 t_second_run_does_not_rewrite() {
@@ -161,7 +166,7 @@ t_creation_record_never_inspects_the_image() {
     hl_run home
     [[ "$hl_rc" == 0 ]] || fail "home exited $hl_rc: $hl_err"
     ! grep -q 'Config.Image' "$hl_dir/calls" || fail "inspect read the image: $(<"$hl_dir/calls")"
-    grep -qx 'image=codeo-dev:codeo-home' "$hl_dir/rec_stdin" || fail 'the creation record lost the image argument'
+    grep -qx 'image=codeo-dev:codeo-tester-home' "$hl_dir/rec_stdin" || fail 'the creation record lost the image argument'
 }
 
 t_rebuilt_container_gets_a_normal_record() {
@@ -170,7 +175,7 @@ t_rebuilt_container_gets_a_normal_record() {
     [[ "$hl_rc" == 0 ]] || fail "home --rebuild exited $hl_rc: $hl_err"
     local calls
     calls=$(<"$hl_dir/calls")
-    [[ "$calls" == *'rm -f codeo-home'* ]] || fail "no docker rm -f: $calls"
+    [[ "$calls" == *'rm -f codeo-tester-home'* ]] || fail "no docker rm -f: $calls"
     [[ "$(hl_record_writes)" == 1 ]] || fail "expected one record write: $calls"
     ! grep -q 'after_creation' "$hl_dir/rec_stdin" || fail 'a rebuilt container record is marked late'
     grep -q '^source=host-command$' "$hl_dir/rec_stdin" || fail 'the rebuilt record lacks source=host-command'
@@ -181,7 +186,7 @@ t_shell_on_a_stopped_container_starts_it_then_records() {
     hl_run shell home
     [[ "$hl_rc" == 0 ]] || fail "shell exited $hl_rc: $hl_err"
     local start_line write_line
-    start_line=$(grep -n '^start codeo-home' "$hl_dir/calls" | head -n 1 | cut -d: -f1 || true)
+    start_line=$(grep -n '^start codeo-tester-home' "$hl_dir/calls" | head -n 1 | cut -d: -f1 || true)
     write_line=$(grep -n '^exec -i .* cat > ' "$hl_dir/calls" | head -n 1 | cut -d: -f1 || true)
     [[ -n "$start_line" && -n "$write_line" ]] || fail "no start or no write: $(<"$hl_dir/calls")"
     [[ -z "$start_line" || -z "$write_line" ]] || ((start_line < write_line)) || fail 'the record was written before the start'

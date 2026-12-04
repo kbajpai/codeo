@@ -21,6 +21,7 @@
 # CODEO_TRACK     the tracker (default: codeo-track.sh beside this script). An issue container, its image and volume are
 #                 recorded on the issue, and a duplicate on another host is asked about first (--yes answers it)
 # CODEO_HOST      the host-record script (default: codeo-host.sh beside this script)
+# CODEO_OWNER     who the containers belong to (default: id -un); names carry it lowercased, the label holds it as given
 set -euo pipefail
 
 repo_url=${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}
@@ -64,9 +65,9 @@ DESCRIPTION
   both are passed into the container, whose start script compares that Dockerfile with the clone's.
 
   Commands:
-    home    start the home container, codeo-home, on the base branch
-    issue   start the container codeo-<N> for issue N on <branch>; refuses one that exists
-    shell   open a login shell in the home container or in codeo-<N>, starting it when stopped
+    home    start your home container, codeo-<owner>-home, on the base branch
+    issue   start your container codeo-<owner>-<N> for issue N on <branch>; refuses one that exists
+    shell   open a login shell in your home container or in codeo-<owner>-<N>, starting it when stopped
 
   -h or --help among a command's arguments, before any --, prints this help; after a --, an
   argument that begins with - is a usage error. A bad or missing argument, or an unknown command,
@@ -99,6 +100,8 @@ ENVIRONMENT
                   its image and volume are recorded on the issue, and a duplicate on another host is
                   asked about first
   CODEO_HOST      the host-record script (default: codeo-host.sh beside this script)
+  CODEO_OWNER     who the containers belong to (default: the login name); names carry it lowercased, the
+                  label holds it as given
 
 EXAMPLES
   codeo-container.sh home
@@ -167,6 +170,97 @@ container_state() {
     else
         echo stopped
     fi
+}
+
+# owner_raw: print who the caller is, CODEO_OWNER first, else the login name; die when neither says.
+owner_raw() {
+    local o=${CODEO_OWNER:-}
+    if [[ -z "$o" ]]; then o=$(id -un 2>/dev/null) || o=''; fi
+    [[ -n "$o" ]] || die 'cannot tell who you are: set CODEO_OWNER'
+    printf '%s\n' "$o"
+}
+
+# owner_slug <raw>: print the owner as a name part: lowercase, each run of anything but a-z and 0-9 one -, no leading
+# or trailing -, at most 24 characters; die when nothing is left.
+owner_slug() {
+    local s
+    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-') || s=''
+    s=${s#-}
+    s=${s%-}
+    s=${s:0:24}
+    s=${s%-}
+    [[ -n "$s" ]] || die "the owner '$1' has no letters or digits to name a container with: set CODEO_OWNER"
+    printf '%s\n' "$s"
+}
+
+# repo_id: print the lowercase owner/name of the repository ($repo_url without its host, .git and trailing /).
+repo_id() {
+    local r=$repo_url
+    r=${r#https://github.com/}
+    r=${r#git@github.com:}
+    r=${r%/}
+    r=${r%.git}
+    r=${r%/}
+    printf '%s\n' "$r" | tr '[:upper:]' '[:lower:]'
+}
+
+# container_name <suffix>: print codeo-<owner>-<suffix>; legacy_name <suffix>: print codeo-<suffix>, the name
+# containers had before they had an owner.
+container_name() {
+    local slug
+    slug=$(owner_slug "$(owner_raw)") || exit 1
+    echo "codeo-$slug-$1"
+}
+legacy_name() { echo "codeo-$1"; }
+
+legacy_noted=0
+
+# resolve_name <suffix>: set resolved_name and resolved_state to the container for <suffix>: the one named for the owner,
+# unless it is missing and the legacy name exists (then that, with a note).
+resolve_name() {
+    local legacy
+    resolved_name=$(container_name "$1") || exit 1
+    resolved_state=$(container_state "$resolved_name")
+    legacy_noted=0
+    if [[ "$resolved_state" == missing ]]; then
+        legacy=$(legacy_name "$1")
+        local legacy_state
+        legacy_state=$(container_state "$legacy")
+        if [[ "$legacy_state" != missing ]]; then
+            echo "codeo-container: note: using $legacy, made before containers had an owner" >&2
+            resolved_name=$legacy
+            resolved_state=$legacy_state
+            legacy_noted=1
+        fi
+    fi
+}
+
+# container_label <name> <label>: print the container's label; empty when it has none.
+container_label() {
+    local value
+    value=$(docker inspect --format "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null) || value=''
+    value=${value//$'\r'/}
+    value=${value//$'\n'/}
+    if [[ "$value" == '<no value>' ]]; then value=''; fi
+    echo "$value"
+}
+
+# owner_gate <name>: succeed when the caller may start, replace or enter the existing container <name>; otherwise die
+# before anything is touched. No owner label is a legacy container, the caller's own.
+owner_gate() {
+    local name=$1 owner repo mine
+    owner=$(container_label "$name" codeo.owner)
+    if [[ -z "$owner" ]]; then
+        if [[ "$legacy_noted" == 0 ]]; then echo "codeo-container: note: $name has no owner label, so it is treated as yours" >&2; fi
+        return 0
+    fi
+    mine=$(owner_raw) || exit 1
+    [[ "$owner" == "$mine" ]] || die "$name belongs to $owner; nothing was touched (run it as that user, or set CODEO_OWNER=$owner)"
+    repo=$(container_label "$name" codeo.repo)
+    if [[ -n "$repo" && "$repo" != "$(repo_id)" ]]; then
+        die "$name belongs to repo $repo, not $(repo_id); nothing was touched"
+    fi
+    return 0
 }
 
 # choose_context <ref> <fresh_only:0|1> <image>: set build_context, the place the image is built from, and say on
@@ -296,15 +390,18 @@ short_record() {
     echo "built from ${ref:0:12}$tail, Dockerfile ${sha:0:12}"
 }
 
-# ensure_container <name> <ref> <rebuild:0|1> <fresh_only:0|1> <yes:0|1>: leave the container running, creating it
+# ensure_container <name> <suffix> <ref> <rebuild:0|1> <fresh_only:0|1> <yes:0|1> <state>: leave the container <name>
+# (found by resolve_name for <suffix>, home or an issue number; <state> is what it found) running, creating it
 # (and its image) when missing. --rebuild removes it first; the volumes are never touched. With fresh_only
 # (issue) a container that exists and is not being rebuilt is refused rather than reused.
 ensure_container() {
-    local name=$1 ref=$2 rebuild=$3 fresh_only=$4 yes=${5:-0} state build_context n="" tracked=0 built=0 export_dir='' label_sha='' label_ref='' rc=0 image_sha image_ref
-    case "$name" in codeo-[0-9]*) tracked=1; n=${name#codeo-} ;; esac
-    state=$(container_state "$name")
+    local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 export_dir='' label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug
+    case "$suffix" in [0-9]*) tracked=1; n=$suffix; kind=issue ;; esac
+    if [[ "$state" != missing ]]; then owner_gate "$name"; fi
+    owner=$(owner_raw) || exit 1
+    slug=$(owner_slug "$owner") || exit 1
     if [[ "$fresh_only" == 1 && "$rebuild" == 0 && "$state" != missing ]]; then
-        n=${name#codeo-}
+        n=$suffix
         if [[ "$tracked" == 1 ]]; then echo "codeo-container: warning: $name already exists on this host ($state)" >&2; fi
         die "$name already exists: enter it with 'bash codeo-container.sh shell $n', rebuild it with 'bash codeo-container.sh issue $n $ref --rebuild', or remove it (docker rm -f $name; docker volume rm $name, once git status in it shows nothing unpushed) to start from a fresh clone"
     fi
@@ -343,7 +440,8 @@ ensure_container() {
     image_sha=$(image_label "codeo-dev:$name" codeo.dockerfile.sha256)
     image_ref=$(image_label "codeo-dev:$name" codeo.ref)
     docker run -d --init --name "$name" --hostname "$name" --memory=4g \
-        -v "$name:/workspaces" -v codeo-gh:/home/dev/.config/gh -v codeo-git:/home/dev/.config/git \
+        --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
+        -v "$name:/workspaces" -v "codeo-gh-$slug:/home/dev/.config/gh" -v "codeo-git-$slug:/home/dev/.config/git" \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
         -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "codeo-dev:$name" sleep infinity
     created_now=1
@@ -355,15 +453,15 @@ ensure_container() {
     fi
 }
 
-# ensure_clone <name> <ref> <check_branch:0|1>: clone the repository at <ref> into /workspaces/<name> unless
-# it is there. With check_branch (issue) a clone already there must be on <ref>.
+# ensure_clone <name> <folder> <ref> <check_branch:0|1>: in container <name>, clone the repository at <ref> into
+# /workspaces/<folder> unless it is there. With check_branch (issue) a clone already there must be on <ref>.
 ensure_clone() {
-    local name=$1 ref=$2 check_branch=$3 current
-    if ! docker exec "$name" test -d "/workspaces/$name/.git"; then
-        docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$name" \
+    local name=$1 folder=$2 ref=$3 check_branch=$4 current
+    if ! docker exec "$name" test -d "/workspaces/$folder/.git"; then
+        docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" \
             || die "could not clone branch $ref of $repo_url into $name"
     elif [[ "$check_branch" == 1 ]]; then
-        current=$(docker exec "$name" git -C "/workspaces/$name" branch --show-current) || current=''
+        current=$(docker exec "$name" git -C "/workspaces/$folder" branch --show-current) || current=''
         [[ "$current" == "$ref" ]] && return 0
         if [[ -n "$current" ]]; then current="'$current'"; else current='(no branch)'; fi
         die "the clone in $name is on $current, not '$ref': remove it (docker rm -f $name; docker volume rm $name, once git status in it shows nothing unpushed) or give the branch it is on"
@@ -380,11 +478,11 @@ git_is_usable() {
     return 0
 }
 
-# run_start <name>: run the container's start script in its clone, carrying the host's git identity
+# run_start <name> <folder>: run the container's start script in its clone, carrying the host's git identity
 # (git config --global user.name/user.email when git is usable, else GIT_AUTHOR_NAME/GIT_AUTHOR_EMAIL; each
 # key on its own, and a missing value is left out). Only this exec gets it, never docker run.
 run_start() {
-    local name=$1 git_name='' git_email=''
+    local name=$1 folder=$2 git_name='' git_email=''
     if git_is_usable; then
         git_name=$(git config --global user.name 2>/dev/null) || git_name=''
         git_email=$(git config --global user.email 2>/dev/null) || git_email=''
@@ -394,7 +492,7 @@ run_start() {
     set -- exec
     if [[ -n "$git_name" ]]; then set -- "$@" -e "GIT_AUTHOR_NAME=$git_name"; fi
     if [[ -n "$git_email" ]]; then set -- "$@" -e "GIT_AUTHOR_EMAIL=$git_email"; fi
-    set -- "$@" -w "/workspaces/$name" "$name" bash .devcontainer/scripts/devcontainer-start.sh
+    set -- "$@" -w "/workspaces/$folder" "$name" bash .devcontainer/scripts/devcontainer-start.sh
     docker "$@"
 }
 
@@ -424,13 +522,15 @@ ensure_record() {
     return 0
 }
 
-# bring_up <name> <ref> <rebuild:0|1> <fresh_only:0|1> [yes:0|1]: the whole route for one container, shared by home
-# and issue (fresh_only is 1 for issue: it refuses an existing container and a clone on another branch).
+# bring_up <suffix> <ref> <rebuild:0|1> <fresh_only:0|1> [yes:0|1]: the whole route for the container of <suffix> (home or an
+# issue number), shared by home and issue (fresh_only is 1 for issue: it refuses an existing container and a clone on another branch).
 bring_up() {
-    ensure_container "$1" "$2" "$3" "$4" "${5:-0}"
-    ensure_record "$1" "codeo-dev:$1" "$created_now"
-    ensure_clone "$1" "$2" "$4"
-    run_start "$1"
+    local folder=codeo-$1
+    resolve_name "$1"
+    ensure_container "$resolved_name" "$1" "$2" "$3" "$4" "${5:-0}" "$resolved_state"
+    ensure_record "$resolved_name" "codeo-dev:$resolved_name" "$created_now"
+    ensure_clone "$resolved_name" "$folder" "$2" "$4"
+    run_start "$resolved_name" "$folder"
 }
 
 # require_docker: exit 1 with one line unless the Docker daemon answers; the line carries the first line of
@@ -454,7 +554,7 @@ cmd_home() {
         *) usage ;;
     esac
     require_docker
-    bring_up codeo-home "$base_ref" "$rebuild" 0
+    bring_up home "$base_ref" "$rebuild" 0
 }
 
 # cmd_issue <args...>: issue <N> <branch> [--rebuild] [--yes], the flags in either order. N is a positive integer without a leading zero;
@@ -474,38 +574,38 @@ cmd_issue() {
     case "$num" in '' | 0* | *[!0-9]*) usage ;; esac
     case "$branch" in '' | *..* | [!A-Za-z0-9]* | *[!A-Za-z0-9._/-]*) usage ;; esac
     require_docker
-    bring_up "codeo-$num" "$branch" "$rebuild" 1 "$yes"
+    bring_up "$num" "$branch" "$rebuild" 1 "$yes"
 }
 
 # cmd_shell <args...>: shell home|<N>. Opens a login bash in the container's clone, starting the container
 # first when it is stopped. N is as for issue. The container's shell status becomes the script's.
 cmd_shell() {
-    local name title create flags=''
+    local name title create flags='' suffix=${1:-} folder
     [[ $# -eq 1 ]] || usage
     case "$1" in
         home)
-            name=codeo-home
             title='codeo [home]'
             create="bash codeo-container.sh home"
             ;;
         '' | 0* | *[!0-9]*) usage ;;
         *)
-            name="codeo-$1"
             title="codeo [#$1]"
             create="bash codeo-container.sh issue $1 <branch>"
             ;;
     esac
     require_docker
-    case "$(container_state "$name")" in
-        missing) die "no container $name: create it with '$create'" ;;
-        stopped) docker start "$name" ;;
-    esac
+    resolve_name "$suffix"
+    name=$resolved_name
+    folder=codeo-$suffix
+    [[ "$resolved_state" != missing ]] || die "no container $name: create it with '$create'"
+    owner_gate "$name"
+    if [[ "$resolved_state" == stopped ]]; then docker start "$name"; fi
     ensure_record "$name" "codeo-dev:$name" 0
     if [ -t 1 ]; then printf '\033]0;%s\007' "$title"; fi
     flags=-i
     if [ -t 0 ] && [ -t 1 ]; then flags=-it; fi
     # shellcheck disable=SC2086
-    exec docker exec $flags -w "/workspaces/$name" "$name" bash -l
+    exec docker exec $flags -w "/workspaces/$folder" "$name" bash -l
 }
 
 main() {
