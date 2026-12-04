@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -73,7 +73,7 @@ EXIT STATUS
 
 ENVIRONMENT
   SSH_ORIGINAL_COMMAND  the request, set by sshd for a forced command
-  CODEO_SERVE_HOME      where serve.conf lives (default $CODEO_HOME, else ~/codeo)
+  CODEO_SERVE_HOME      where serve.conf lives (default $CODEO_HOME, else ~/@CODENAME@)
   CODEO_SSH_DIR         the directory of authorized_keys (default ~/.ssh)
   CODEO_SSHD_KEY        the host public key (default /etc/ssh/ssh_host_ed25519_key.pub)
   CODEO_SERVE_PORT      the sshd port the home container connects to (default 22)
@@ -105,7 +105,7 @@ conf_container_script=""
 
 # read_conf: read repo_url and container_script from serve.conf with a line loop (never sourced), or refuse.
 read_conf() {
-    local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}/serve.conf" key value
+    local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}/serve.conf" key value
     [[ -r "$conf" && -f "$conf" ]] || refuse "the service is not installed (no serve.conf)"
     while IFS='=' read -r key value || [[ -n "$key" ]]; do
         case "$key" in
@@ -233,7 +233,7 @@ chown 1000:1000 /d /d/id_ed25519 /d/known_hosts /d/client.conf'
 
 # ssh_dir, serve_home: where authorized_keys and serve.conf live.
 ssh_dir() { echo "${CODEO_SSH_DIR:-$HOME/.ssh}"; }
-serve_home() { echo "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}"; }
+serve_home() { echo "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}"; }
 
 # our_line <line>: succeed when the authorized_keys line is the one install writes: it ends in the
 # codeo-serve comment and holds a forced command that runs this service's request.

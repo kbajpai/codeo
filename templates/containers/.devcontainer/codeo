@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 19
+# codeo-template: 20
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -246,7 +246,7 @@ DESCRIPTION
   container: it needs sshd, adds one restricted key line to ~/.ssh/authorized_keys, and fills the
   codeo-serve volume the home container mounts read-only; run codeo home first. check reports
   whether the service is installed and working, and changes nothing. uninstall removes what install
-  added. The scripts come from $CODEO_HOME (default ~/codeo), downloaded when missing. No request
+  added. The scripts come from $CODEO_HOME (default ~/@CODENAME@), downloaded when missing. No request
   words are accepted from the command line: the service answers requests from the home container only.
 
 OPTIONS
@@ -263,7 +263,7 @@ EXIT STATUS
   otherwise the status of the script that ran
 
 ENVIRONMENT
-  CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/codeo)
+  CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
   CODEO_RAW_URL   the base URL the scripts are downloaded from
 
 EXAMPLES
