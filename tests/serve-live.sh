@@ -16,6 +16,11 @@
 #   CODEO_LIVE_BRANCH } must be on origin and hold .codeo/<issue>/init.md). Unset: that check is skipped.
 #   CODEO_LIVE_KEEP   1: do not run `serve uninstall` at the end
 #
+# An install the engineer already had is never removed: when `serve install` answers "already
+# installed", the run leaves it alone (no uninstall, no post-uninstall check). Only when this run did
+# the install is it uninstalled at the end, on every exit path (an early exit, a failed docker run,
+# Ctrl-C or SIGTERM included), unless CODEO_LIVE_KEEP=1.
+#
 # The real-start check leaves codeo-<issue> running; remove it yourself with `codeo rm <issue>`.
 #
 # Exit status: 0 every check passed (skips are not failures); 1 a check failed or a precondition is missing.
@@ -33,7 +38,9 @@ branch=${CODEO_LIVE_BRANCH:-}
 fails=0
 passes=0
 skips=0
-started_issue=""
+attempted_issue=""
+installed_by_us=0
+cleaned=0
 out=""
 rc=0
 
@@ -80,15 +87,31 @@ check_run() {
     fi
 }
 
-cleanup() {
+rm_container() {
     docker rm -f "$cname" >/dev/null 2>&1 || true
 }
+
+# shellcheck disable=SC2329  # called from the traps
+# cleanup: runs once on any exit path. Removes the throwaway container first, then uninstalls the
+# service when this run installed it (not with CODEO_LIVE_KEEP=1). Never changes the exit status.
+cleanup() {
+    ((cleaned == 0)) || return 0
+    cleaned=1
+    rm_container
+    if ((installed_by_us == 1)) && [[ "${CODEO_LIVE_KEEP:-}" != 1 ]]; then
+        installed_by_us=0
+        serve_cmd uninstall >/dev/null 2>&1 || echo "note: could not run 'serve uninstall' in cleanup; run it yourself" >&2
+    fi
+    return 0
+}
 trap cleanup EXIT
+trap 'cleanup; exit 130' INT
+trap 'cleanup; exit 143' TERM
 
 summary() {
     echo "summary: $passes ok, $fails FAIL, $skips skip"
-    if [[ -n "$started_issue" ]]; then
-        echo "note: codeo-$started_issue was started by this run and is left running; remove it with: codeo rm $started_issue"
+    if [[ -n "$attempted_issue" ]]; then
+        echo "note: if codeo-$attempted_issue exists, remove it with: codeo rm $attempted_issue"
     fi
     if ((fails > 0)); then exit 1; fi
     exit 0
@@ -109,6 +132,7 @@ pass "preconditions"
 
 # 2. install, then check.
 check_run "serve install" 0 '^serve: (installed|already installed)' serve_cmd install
+if ! grep -q 'already installed' <<<"$out"; then installed_by_us=1; fi
 check_run "serve check after install" 0 'volume codeo-serve: present' serve_cmd check
 
 # 3. the throwaway home container, and ping through it.
@@ -158,9 +182,9 @@ if [[ -n "$issue" && -n "$branch" ]]; then
     if [[ ! "$issue" =~ ^[1-9][0-9]*$ ]]; then
         fail "real start" "CODEO_LIVE_ISSUE must be a positive integer, got: $issue"
     else
+        attempted_issue=$issue
         launch_in_home start "$issue" "$branch"
         if ((rc == 0)) && grep -q '^serve: started ' <<<"$out"; then
-            started_issue=$issue
             pass "start $issue $branch reports serve: started"
             run docker ps --filter "name=^codeo-$issue\$" --filter status=running --format '{{.Names}}'
             if [[ "$out" == "codeo-$issue" ]]; then
@@ -229,7 +253,7 @@ else
 fi
 
 # 8. cleanup: the throwaway container goes now; the service goes unless asked to stay.
-cleanup
+rm_container
 if docker ps -a --format '{{.Names}}' | grep -qx "$cname"; then
     fail "throwaway container removed" "$cname is still there"
 else
@@ -237,7 +261,10 @@ else
 fi
 if [[ "${CODEO_LIVE_KEEP:-}" == 1 ]]; then
     skip "serve uninstall" "CODEO_LIVE_KEEP=1"
+elif ((installed_by_us == 0)); then
+    skip "uninstall" "the service was installed before this run, leaving it"
 else
+    installed_by_us=0
     check_run "serve uninstall" 0 '^serve: uninstalled' serve_cmd uninstall
     run serve_cmd check
     if ((rc != 0)); then
