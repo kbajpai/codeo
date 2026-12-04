@@ -462,7 +462,7 @@ overlays_are_written_with_the_projects_names() {
     grep -q 'acme-home' "$d/.codeo/overlays/init.md" || fail "init.md lacks acme-home"
     grep -q 'name: acme-{N}' "$d/.codeo/overlays/cleanup.md" || fail "cleanup.md name"
     grep -qF 'pattern: ^acme-[0-9]+$' "$d/.codeo/overlays/cleanup.md" || fail "cleanup.md pattern"
-    grep -q 'acme-dev:{name}' "$d/.codeo/overlays/cleanup.md" || fail "cleanup.md image"
+    grep -q 'acme-dev:NAME' "$d/.codeo/overlays/cleanup.md" || fail "cleanup.md image"
 }
 
 codeos_own_overlays_equal_the_render() {

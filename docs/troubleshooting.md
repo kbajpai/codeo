@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (9 entries)</summary>
+<summary>During a workflow (11 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -28,6 +28,18 @@ The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks
 - **Symptom.** `codeo done <N>` prints `done: #<N> is not finished: <proof> failed; nothing removed`.
 - **Cause.** The command proves the issue finished before it removes anything, and `<proof>` names the first proof that failed: `issue` (the issue is not closed), `pull-request` (no merged pull request, or no `.codeo/done/<N>` on the base branch), `branch` (the branch is still on origin), `dossier` (a dossier is still on a branch) or `lease` (the issue still holds a lease).
 - **Fix.** Finish what the proof names (merge the pull request, delete the branch, release the lease) and run `codeo done <N>` again. `/codeo:cleanup` lists the same proofs for every finished issue; it stops with `the overlay's <key>: keeps a placeholder the script does not expand: {word}` when the overlay's `command:` or `fallback:` uses a `{word}` placeholder the script cannot fill, and the fix is the overlay.
+
+**A container that `codeo` will not touch because it belongs to someone else.** This applies to a project with containers.
+
+- **Symptom.** `codeo rm`, `codeo shell`, `codeo home` or `codeo issue` (also with `--rebuild`) prints `codeo-<owner>-<N> belongs to <other>; nothing was touched (run it as that user, or set CODEO_OWNER=<other>)`, or `codeo-<owner>-<N> belongs to repo <repo>, not <this repo>; nothing was touched`, and exits 1. A label that cannot be read is refused the same way: `could not read the owner of <name>; nothing was touched`.
+- **Cause.** The container carries the `codeo.owner` and `codeo.repo` labels it was made with. `codeo` reads them with `docker inspect` before it starts, restarts, stops or removes anything, and acts only on a container of the caller (`CODEO_OWNER`, else the login name) and of this repository. `codeo rm --force` does not lift the refusal (`shell`, `home` and `issue` have no `--force`: they exit 1 and start nothing). The repository is `CODEO_REPO_URL` when set, else this project's own, as for `codeo-container.sh`, so a container made against a fork is refused unless `CODEO_REPO_URL` names the same fork. With no container listed, `codeo rm <N> --force` reads the volume's labels the same way and refuses a volume of another owner or repository (`volume <name> belongs to <other>; nothing was touched`) or one it cannot read; an unlabelled volume is removed. Two owners whose names make the same container name are told apart, for the container and its `/workspaces` volume, by the raw label, and the second is refused; the `gh` and `git` credential volumes carry no label and are shared by owners with the same slug. A container made before owners has no label and is treated as the caller's own, with a `note:` line.
+- **Fix.** Let the other user run the command, or set `CODEO_OWNER=<other>` (the owner the line names) to act on that owner's container on purpose. For a repository mismatch, run the command from the project the container belongs to. For an unreadable label, fix what `docker inspect <name>` reports and run the command again.
+
+**A volume that is not reused.** This applies to a project with containers.
+
+- **Symptom.** `codeo home` or `codeo issue` prints `volume <name> belongs to <owner> (repo <repo>, branch <branch>); not reused: docker volume rm <name> once nothing in it is needed`, or `volume <name> has no owner record and no container of yours uses it; not reused: docker volume rm <name> once nothing in it is needed`, or `could not read the labels of volume <name>; not reused`, and exits 1 with the old container, if any, as it was.
+- **Cause.** A volume is created with the labels `codeo.owner`, `codeo.repo` and `codeo.branch`, and an existing one is reused only when all three match the caller, the project and the branch. A volume with no `codeo.owner` label is reused only when the container being rebuilt mounted it. Otherwise it is refused, because its clone may hold another owner's or another branch's work.
+- **Fix.** Check that nothing in the volume is needed (`git status` in its clone), then run the `docker volume rm <name>` command the line prints and the command again; it creates the volume with labels. A reused unlabeled volume stays unlabeled until it is removed and created again.
 
 **A codeo older than the one that last worked the issue.**
 
