@@ -357,17 +357,36 @@ run_start() {
     "$sbx" exec "$name" "$@" bash .devcontainer/scripts/devcontainer-start.sh
 }
 
-# check_name <name>: print one todo line when the clone's lock names another sandbox.
+# repo_matches <name>: succeed when the clone's origin in the sandbox is this project's repository
+# (@REPO_SLUG@, either the https or the git@ form, case and a trailing .git or / ignored). An origin that
+# cannot be read does not match. It leaves the origin it read in repo_origin, for the refusal to name.
+repo_matches() {
+    local url
+    repo_origin=$("$sbx" exec "$1" git config --get remote.origin.url 2>/dev/null) || return 1
+    url=$repo_origin
+    url=$(printf '%s' "$url" | tr -d '\r' | tr '[:upper:]' '[:lower:]')
+    url=${url%/}
+    url=${url%.git}
+    url=${url%/}
+    [[ "$url" == "https://github.com/$(printf '%s' '@REPO_SLUG@' | tr '[:upper:]' '[:lower:]')" ||
+        "$url" == "git@github.com:$(printf '%s' '@REPO_SLUG@' | tr '[:upper:]' '[:lower:]')" ]]
+}
+
+# check_name <name>: refuse (exit 1) unless the clone's lock names this sandbox and its origin is this
+# project's repository.
 check_name() {
     local name=$1 lock
-    lock=$("$sbx" exec "$name" bash .devcontainer/scripts/container-name.sh --docker) || return 0
+    lock=$("$sbx" exec "$name" bash .devcontainer/scripts/container-name.sh --docker 2>/dev/null) ||
+        die "could not read the sandbox's lock in $name: run $sbx exec $name bash .devcontainer/scripts/container-name.sh --docker to see why, then run issue ${name#@CODENAME@-} <branch> again"
     lock=${lock//$'\r'/}
-    [[ "$lock" == "$name" ]] && return 0
-    if [[ "$lock" != @CODENAME@-[1-9]* ]]; then
-        echo "todo: the sandbox is $name but its clone holds no workflow lock: run /codeo:init #${name#@CODENAME@-} on its branch, then issue ${name#@CODENAME@-} <branch> again"
-        return 0
+    if [[ "$lock" != "$name" ]]; then
+        if [[ "$lock" != @CODENAME@-[1-9]* ]]; then
+            die "the sandbox is $name but its clone holds no workflow lock: run /codeo:init #${name#@CODENAME@-} on its branch, then issue ${name#@CODENAME@-} <branch> again"
+        fi
+        die "the sandbox is $name but its lock is for $lock: end it and run issue ${lock#@CODENAME@-} <branch>"
     fi
-    echo "todo: the sandbox is $name but its lock is for $lock: end it and run issue ${lock#@CODENAME@-} <branch>"
+    repo_matches "$name" ||
+        die "the sandbox $name does not hold @REPO_SLUG@ (its origin is ${repo_origin:-unreadable}): end it with codeo-sandbox.sh end ${name#@CODENAME@-}, then run issue ${name#@CODENAME@-} <branch> again"
 }
 
 # ensure_detached <name> [state]: unless the state (read with sandbox_state when not given) is detached,

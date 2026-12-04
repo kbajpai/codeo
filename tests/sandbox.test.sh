@@ -50,7 +50,6 @@ sb_setup() {
     : >"$sb_dir/sandboxes"
     mkdir -p "$sb_dir/work"
     echo 'fix/x' >"$sb_dir/branch"
-    echo 'codeo-113' >"$sb_dir/lockname"
     : >"$sb_dir/trusted"
     cp "$(dirname "$script")/claude-image" "$sb_dir/default_pin"
     cat >"$sb_dir/track.sh" <<'TRK'
@@ -71,7 +70,10 @@ case "${0##*/} $1" in
     "sbx run" | "sbx.exe run") [[ ! -e "$d/runfail" ]] || exit 1 ;;
     "sbx exec" | "sbx.exe exec")
         case "$*" in
-            *container-name.sh*) cat "$d/lockname" ;;
+            *container-name.sh*) [[ ! -e "$d/lockfail" ]] || exit 1; if [[ -f "$d/lockname" ]]; then cat "$d/lockname"; else echo "$2"; fi ;;
+            *"git config --get remote.origin.url")
+                [[ ! -e "$d/originfail" ]] || exit 1
+                if [[ -f "$d/origin" ]]; then cat "$d/origin"; else echo "https://github.com/kbajpai/codeo.git"; fi ;;
             *devcontainer-start.sh*)
                 echo "start-output"
                 [[ ! -e "$d/startfail" ]] || exit 1 ;;
@@ -605,13 +607,73 @@ issue_rerun_needs_no_pin() {
     [[ "$(sb_calls)" != *"sbx create"* ]] || fail "create: $(sb_calls)"
 }
 
-issue_name_that_disagrees_with_the_lock_is_one_todo() {
+issue_name_that_disagrees_with_the_lock_is_refused() {
     sb_setup lock
     echo codeo-98 >"$sb_dir/lockname"
     sb_run issue 113 fix/x
-    local want='todo: the sandbox is codeo-113 but its lock is for codeo-98: end it and run issue 98 <branch>'
-    [[ "$sb_out" == *"$want"* ]] || fail "stdout was: $sb_out"
-    [[ "$(grep -c '^todo:' <<<"$sb_out")" == 1 ]] || fail "not exactly one todo: $sb_out"
+    local want='codeo-sandbox: the sandbox is codeo-113 but its lock is for codeo-98: end it and run issue 98 <branch>'
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == "$want" ]] || fail "stderr was: $sb_err"
+    [[ "$sb_out" != *todo:* ]] || fail "stdout was: $sb_out"
+}
+
+check_name_refuses_a_lock_for_another_issue() {
+    sb_setup cnlock
+    echo codeo-9 >"$sb_dir/lockname"
+    sb_run issue 12 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *codeo-12* && "$sb_err" == *codeo-9* ]] || fail "stderr was: $sb_err"
+    [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "ensure_detached ran: $(sb_calls)"
+}
+
+check_name_refuses_no_lock() {
+    sb_setup cnnolock
+    echo codeo-home >"$sb_dir/lockname"
+    sb_run issue 113 fix/x
+    local want='codeo-sandbox: the sandbox is codeo-113 but its clone holds no workflow lock: run /codeo:init #113 on its branch, then issue 113 <branch> again'
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == "$want" ]] || fail "stderr was: $sb_err"
+    [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "ensure_detached ran: $(sb_calls)"
+}
+
+check_name_refuses_when_the_lock_cannot_be_read() {
+    sb_setup cnunread
+    : >"$sb_dir/lockfail"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *"could not read the sandbox's lock"* && "$sb_err" == *codeo-113* ]] || fail "stderr was: $sb_err"
+    [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "ensure_detached ran: $(sb_calls)"
+}
+
+check_name_refuses_another_repo() {
+    sb_setup cnrepo
+    echo https://github.com/other/thing.git >"$sb_dir/origin"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *other/thing* && "$sb_err" == *kbajpai/codeo* && "$sb_err" == *codeo-113* ]] || fail "stderr was: $sb_err"
+    [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "ensure_detached ran: $(sb_calls)"
+}
+
+check_name_refuses_an_unreadable_origin() {
+    sb_setup cnorigin
+    local how
+    for how in fail empty; do
+        rm -f "$sb_dir/originfail" "$sb_dir/origin"
+        if [[ "$how" == fail ]]; then : >"$sb_dir/originfail"; else : >"$sb_dir/origin"; fi
+        sb_run issue 113 fix/x
+        ((sb_rc == 1)) || fail "$how: exited $sb_rc: $sb_err"
+        [[ "$sb_err" == *"codeo-113"*"origin"* ]] || fail "$how: stderr was: $sb_err"
+    done
+}
+
+check_name_passes_a_matching_lock_and_repo() {
+    sb_setup cnok
+    local url
+    for url in https://github.com/kbajpai/codeo.git git@github.com:KBajpai/Codeo.git https://github.com/kbajpai/codeo/; do
+        echo "$url" >"$sb_dir/origin"
+        sb_run issue 113 fix/x
+        ((sb_rc == 0)) || fail "$url: exited $sb_rc: $sb_err"
+    done
 }
 
 sandbox_path_prints_the_working_folder() {
@@ -1093,15 +1155,6 @@ open_percent_encodes_the_folder_path() {
     [[ "$(sb_calls)" == *$'\ncode --folder-uri vscode-remote://ssh-remote+codeo-113.sbx/wsl.localhost/U/home/a%20b/codeo-113' ]] || fail "calls: $(sb_calls)"
 }
 
-issue_with_no_lock_says_to_start_the_workflow() {
-    sb_setup nolock
-    echo codeo-home >"$sb_dir/lockname"
-    sb_run issue 113 fix/x
-    local want='todo: the sandbox is codeo-113 but its clone holds no workflow lock: run /codeo:init #113 on its branch, then issue 113 <branch> again'
-    [[ "$sb_out" == *"$want"* ]] || fail "stdout was: $sb_out"
-    [[ "$(grep -c '^todo:' <<<"$sb_out")" == 1 ]] || fail "not exactly one todo: $sb_out"
-}
-
 issue_takes_the_identity_from_the_host_gitconfig() {
     sb_setup gitcfg
     mkdir -p "$sb_dir/home" "$sb_dir/work/codeo-113/.git"
@@ -1534,7 +1587,12 @@ cases=(
     issue_writes_the_sandbox_marker
     issue_names_the_next_step_when_the_start_script_fails
     issue_rerun_needs_no_pin
-    issue_name_that_disagrees_with_the_lock_is_one_todo
+    issue_name_that_disagrees_with_the_lock_is_refused
+    check_name_refuses_a_lock_for_another_issue
+    check_name_refuses_when_the_lock_cannot_be_read
+    check_name_refuses_another_repo
+    check_name_refuses_an_unreadable_origin
+    check_name_passes_a_matching_lock_and_repo
     sandbox_path_prints_the_working_folder
     open_writes_the_title_and_opens_the_clone_folder
     open_starts_a_stopped_sandbox_detached
@@ -1546,7 +1604,7 @@ cases=(
     open_with_sbx_exe_launches_through_cmd_exe
     open_checks_ssh_without_prompting
     open_percent_encodes_the_folder_path
-    issue_with_no_lock_says_to_start_the_workflow
+    check_name_refuses_no_lock
     issue_takes_the_identity_from_the_host_gitconfig
     issue_on_macos_without_command_line_tools_takes_the_identity_from_the_environment
     issue_on_macos_with_command_line_tools_takes_the_identity_from_gitconfig
