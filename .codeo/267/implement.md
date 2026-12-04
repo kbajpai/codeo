@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is finished: the three blocking findings from qc.md round 1 are fixed, the build passes and the whole suite passes. Next: `/codeo:qc`.
+Round 3 is finished: the blocking findings from qc.md round 2 are fixed, the build passes and the whole suite passes. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -90,6 +90,34 @@ Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). The secon
 
 **Deviations and notes:** `tests/serve-live.sh` is unchanged: it uninstalls only an install it made itself, and it never starts the home container, so the in-use volume path is covered by the stubbed tests and is the engineer's to see on the host. `docs/plans/2026-12-04-host-launch-service-267.md` lines 108 and 110 still say uninstall "removes the line and `docker volume rm`"; the plan is not edited here. The footprint gap noted in round 1 stands (F5), and Task 10 Step 2 (`bash tests/serve-live.sh` on a Linux host, then a real `/codeo:init` and a VS Code attach) is still the engineer's.
 
+### Round 3
+
+(send-back from qc.md round 2)
+
+**Findings checked against the code, all held:** F11 (`request` read `serve.conf` from `${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}`, and `sshd` runs the forced command without `CODEO_HOME`), F12 (`our_line` compared only the ending of the command, not the script path), F13 (`scripts/containers.sh` lists the Dockerfile as a seed, written only when absent, so the changelog's "gains `openssh-client`" is untrue for an existing project) and F14 (`do_start` piped the container script through `tee` to the client, so a lost client could end the start). F4, F6, F9, F15 and F16 were non-blocking and cheap, so they were fixed in the same round. F5 (the plan's footprint) stays with `/codeo:plan`.
+
+**Fixed (commit `18c986a`):**
+- F11: install bakes the serve home into the forced command (`command="CODEO_SERVE_HOME=<dir> bash <script> request"`, the directory validated like the script path), so a non-default `CODEO_HOME` works under `sshd`.
+- F12: `our_line` matches the exact forced command of this script and this serve home in `has_line`, `drop_line` and the install branch, so two projects on one host keep each other's lines.
+- F13: the changelog, the README setup steps and `docs/troubleshooting.md` say a project that already has its Dockerfile adds `openssh-client` to its apt line and commits it before `codeo home --rebuild`.
+- F14: `do_start` writes the container script's output to its log only and relays it with `tail -f --pid`, ignores HUP and PIPE, takes the status from the container script and keeps polling the lock, so a lost client does not stop the start. The init overlay (project and template) says to run `home-launch.sh start` with the longest tool timeout and, after a cut-off, to run `status <N>` and treat `running lock taken` as started.
+- F4: the README's stolen-key paragraph says the key line has no source-address restriction.
+- F6: the emptied-volume message and the README say to run `docker volume rm codeo-serve` after removing the home container.
+- F9: the overlay says exit 1 printed "the reason line" (`serve:` or `home-launch:`); the README's usage sentence is corrected.
+- F15: `check` and the install shortcut treat a volume without `client.conf` and the key as missing.
+- F16: `drop_line` writes a temporary file beside `authorized_keys` and moves it over, keeping mode 600; `uninstall` says when `docker` is not found.
+- New tests in `tests/serve.test.sh` and `tests/init-overlay.test.sh`; each of F11, F12 and F14 failed before its fix and passes after.
+
+**Documentation changed:** `.devcontainer/README.md`, `changelog.d/267.md`, `docs/troubleshooting.md`, `.codeo/overlays/init.md` and its template.
+
+**Build:** `bash scripts/containers.sh --check` exits 0 and the `shell` suite's `build` (`true`) exits 0. The fix agent's whole suite after the change ended `all cases passed`, exit 0, and a scoped review found every fix addressed with no blocking breakage.
+
+**Deviations and notes:**
+- An `authorized_keys` line written by an earlier build of install no longer matches `our_line`: install adds a new line and uninstall leaves the old one. The branch is unreleased, so this matters only on a host that already ran the old install, where the old line is deleted by hand.
+- Two clones of the same project on one host share the volume `codeo-serve`, and a second install regenerates the key on it, so the first clone's line stops working. Different projects have separate volumes. Not changed here.
+- The README names no command that refreshes the Dockerfile, because the managed-files refresh never rewrites it.
+- `tests/serve-live.sh` is unchanged. The footprint gap (F5) and Task 10 Step 2 (`bash tests/serve-live.sh` on a Linux host, then a real `/codeo:init` and a VS Code attach) remain open for the engineer.
+
 ## Log
 
 - 2026-12-04 — Q1 raised (overlap with #199) · cost: codeo 1.0.14 · 0m · sonnet-5-5 152k in + 527k cached / 3k out
@@ -97,3 +125,4 @@ Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). The secon
 - 2026-12-04 — Q2 answered, Q3 raised (three more overlaps with #199) · cost: codeo 1.0.14 · 1m · sonnet-5-5 98k in + 708k cached / 4k out
 - 2026-12-04 — Q3 answered; round 1 finished, handed to qc · cost: codeo 1.0.14 · 62m · sonnet-5-5 104k in + 2.1M cached / 8k out
 - 2026-12-04 — round 2 (send-back from qc.md round 1): F1-F3, F6, F10 fixed, handed to qc · cost: codeo 1.0.14 · 10m · sonnet-5-5 152k in + 4.6M cached / 28k out
+- 2026-12-04 — round 3 (send-back from qc.md round 2): F11-F14 and F4, F6, F9, F15, F16 fixed, handed to qc · cost: codeo 1.0.14 · 13m · sonnet-5-5 190k in + 6.1M cached / 43k out
