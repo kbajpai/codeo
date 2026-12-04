@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 3
+# codeo-template: 4
 # Starts, opens and ends one Docker Sandboxes (sbx) sandbox per GitHub issue. It runs on a Linux, macOS
 # or WSL2 host under bash 4.3 or later, and drives sbx, or sbx.exe from WSL2.
 #
@@ -9,6 +9,7 @@
 #   codeo-sandbox.sh end <N> [--force]
 #
 # CODEO_SBX  the sbx program to run, instead of sbx or sbx.exe found on PATH
+# CODEO_OWNER  who your containers and sandboxes belong to (default your login name); it names the owner in container names and in the duplicate-container check
 # CODEO_REPO_URL  the repository issue clones (default https://github.com/kbajpai/codeo.git)
 # CODEO_TRACK  the tracker (default: codeo-track.sh beside this script); issue records the sandbox on the issue, end marks it removed
 # CODEO_HOST  the host-record script (default: codeo-host.sh beside this script); the sandbox gets a record of the host in ~/.codeo-host
@@ -145,6 +146,8 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_SBX        the sbx program to run, instead of sbx or sbx.exe found on PATH
+  CODEO_OWNER      who your containers and sandboxes belong to (default your login name); it names the owner in container
+                   names and in the duplicate-container check
   CODEO_REPO_URL   the repository issue clones (default https://github.com/kbajpai/codeo.git)
   CODEO_TRACK      the tracker script (default: codeo-track.sh beside this script); issue records the
                    sandbox on the issue, end marks it removed

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 21
+# codeo-template: 24
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -242,7 +242,7 @@ SYNOPSIS
   codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]
 
 DESCRIPTION
-  Start a dev container (codeo-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
+  Start a dev container (codeo-<owner>-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
   codeo looks the branch up on origin. Without --container or --sandbox it uses the kind saved by
   codeo default, container until one is saved.
 
@@ -408,7 +408,7 @@ OPTIONS
 
 EXIT STATUS
   0    removed, or nothing to remove
-  1    a refusal: unsaved work, or nothing found
+  1    a refusal: unsaved work, nothing found, or a container of another owner or repository
   2    usage error
   130  interrupted by SIGINT
   143  interrupted by SIGTERM
@@ -438,7 +438,8 @@ DESCRIPTION
   From the codeo-home clone, take issue N through its steps: keychain, home, branch, board, init,
   verify, container. A failed step prints codeo: go: <step>: <reason> (an init or verify failure
   adds the run's result text, indented) and the later steps do not run. It ends by printing the
-  kind and name (container: codeo-<N>) and the branch.
+  kind and name (container: codeo-<owner>-<N>, or codeo-<N> for a container made before
+  owners) and the branch.
 
 OPTIONS
   --container  start a dev container
@@ -2204,7 +2205,7 @@ go_branches() {
 # cmd_go <N> [--container|--sandbox] [--yes]: start issue N and open its container from the home clone, in
 # steps (keychain, home, branch, board, init, verify, container); a failed step prints "go: <step>: <reason>"
 # (and, for init and verify, the run's result text) and the later steps do not run.
-# Prints "container: codeo-<N>" ("sandbox:" for a sandbox) and "branch: <branch>".
+# Prints "container: <name>" ("sandbox:" for a sandbox) and "branch: <branch>"; the name is the one codeo found.
 cmd_go() {
     local n="" arg yes="" clone root dir out rc status ready backlog result branch errf berr kind name
     local -a found=() issue_args=()
