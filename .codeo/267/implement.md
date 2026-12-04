@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is finished: the blocking findings from qc.md round 2 are fixed, the build passes and the whole suite passes. Next: `/codeo:qc`.
+Round 4 is finished: the merge of main (#199) is resolved, the build passes and the whole suite passes. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -118,6 +118,37 @@ Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). The secon
 - The README names no command that refreshes the Dockerfile, because the managed-files refresh never rewrites it.
 - `tests/serve-live.sh` is unchanged. The footprint gap (F5) and Task 10 Step 2 (`bash tests/serve-live.sh` on a Linux host, then a real `/codeo:init` and a VS Code attach) remain open for the engineer.
 
+### Round 4
+
+(send-back from qc.md round 3)
+
+**Finding checked:** F17 held. `sync-main.sh` exited 2 with conflicts in eight files after #199 merged to `main` (`bc6709b`), the workflow this branch agreed to proceed beside (Q1 to Q3).
+
+**Merge (commit `e190038`)**, each file resolved against both changes:
+- `.devcontainer/codeo-container.sh` and its template: took #199's body and re-added the home-only serve volume mount (`:ro`) and `--add-host`, keyed on the home container kind, because the old check on the name `codeo-home` no longer matches the owner-based home name.
+- `.devcontainer/codeo` and its template: only the stamp line conflicted; took main's, and `--stamp` renumbered it.
+- `templates/containers.manifest`: took main's side and regenerated it with `bash scripts/containers.sh --stamp`, `--force` and `--check`.
+- `.devcontainer/README.md`: kept #199's removal text for `codeo-<owner>-<N>` and the "removal needs the host" sentence; the serve section uses the owner names.
+- `docs/troubleshooting.md`: both sides' entries kept (the group count follows).
+- `tests/cmd-mode.test.sh`: took #199's expected docker calls and added the serve volume and add-host flags to the home `run` line.
+- `also changed on main` (#199): `.codeo/done/199/*`, `.codeo/overlays/cleanup.md`, `.devcontainer/codeo.1`, `.sbx/README.md`, `.sbx/codeo-sandbox.sh`, `changelog.d/199.md`, `docs/plans/2026-12-04-container-owners-199.md` and the templates; this branch's work was rechecked against them.
+
+**Naming follows #199, as Q1 agreed:**
+- `serve_name` in `codeo-serve.sh` is `codeo-<owner-slug>-<N>`, mirroring #199's `owner_raw` and `owner_slug` with "keep in step" comments (no sourcing, no eval). The owner is `CODEO_OWNER`, else `owner=` in `serve.conf`, else `id -un`; `install` writes `owner=`, and `do_start` passes `CODEO_OWNER` to the container script, so both sides name the same container.
+- The serve volume is `codeo-serve-<slug>` and the home image `codeo-dev:codeo-<slug>-home`, for install, uninstall and check.
+- `lock_taken` reads the lock under the clone folder `codeo-<N>`, which #199 keeps.
+- The init overlay and its template, `changelog.d/267.md`, the serve, host-launch and cmd-mode tests and `tests/serve-live.sh` use the owner names; `serve.test.sh` gained owner cases. A scoped review found `serve_name` byte-for-byte consistent with the container script and no naming mismatch.
+- The `codeo serve` help and man page name the volume `codeo-serve-<owner>` (commit `78eb9d6`); the live check uses the owner names (commit `b2c38a1`).
+
+**Documentation changed:** `.devcontainer/README.md`, `docs/troubleshooting.md`, `changelog.d/267.md`, `.devcontainer/codeo` (help and embedded man page), `.devcontainer/codeo.1`, the init overlay and its template.
+
+**Build:** `bash scripts/containers.sh --check` exits 0 and the `shell` suite's `build` (`true`) exits 0. As in earlier rounds the whole suite was also run on the merged tree (`bash tests/run.sh`, `all cases passed`, exit 0); `/codeo:qc` still grades it.
+
+**Deviations and notes:**
+- An existing install made before the merge has an old `codeo-serve` volume and no `owner=` in `serve.conf`; `codeo serve install` is run again, and the old volume is removed by hand. A home container opened through VS Code has no owner and no serve volume, so it is started with `codeo home`. A pre-owner container `codeo-<N>` is reported "missing" by `status`.
+- `docs/quickstart.md` and `docs/dev-environment-sbx-evaluation.md` still say `codeo-home` and `codeo-<N>`; #199 left them so, and so does this branch.
+- Open for the engineer: the plan's footprint gap (QC F5), and Task 10 Step 2 (`bash tests/serve-live.sh` on a Linux host, then a real `/codeo:init` and a VS Code attach).
+
 ## Log
 
 - 2026-12-04 — Q1 raised (overlap with #199) · cost: codeo 1.0.14 · 0m · sonnet-5-5 152k in + 527k cached / 3k out
@@ -126,3 +157,4 @@ Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). The secon
 - 2026-12-04 — Q3 answered; round 1 finished, handed to qc · cost: codeo 1.0.14 · 62m · sonnet-5-5 104k in + 2.1M cached / 8k out
 - 2026-12-04 — round 2 (send-back from qc.md round 1): F1-F3, F6, F10 fixed, handed to qc · cost: codeo 1.0.14 · 10m · sonnet-5-5 152k in + 4.6M cached / 28k out
 - 2026-12-04 — round 3 (send-back from qc.md round 2): F11-F14 and F4, F6, F9, F15, F16 fixed, handed to qc · cost: codeo 1.0.14 · 13m · sonnet-5-5 190k in + 6.1M cached / 43k out
+- 2026-12-04 — round 4 (send-back from qc.md round 3): merged main (#199), serve names follow the owner scheme, handed to qc · cost: codeo 1.0.14 · 28m · sonnet-5-5 341k in + 11.7M cached / 51k out
