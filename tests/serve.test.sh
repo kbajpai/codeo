@@ -258,7 +258,7 @@ t_start_container_gets_the_service_repo_and_a_clean_env() {
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
     grep -qx 'env REPO=https://example.invalid/codeo.git CONTEXT= CHECKOUT= TRACK= HOST=' "$calls" || fail "container script env: $(grep '^env ' "$calls")"
     grep -q '^git_env ' "$calls" || fail "no git call"
-    ! grep '^git_env ' "$calls" | grep -qv 'GIT_TERMINAL_PROMPT=0' || fail "git ran without GIT_TERMINAL_PROMPT=0"
+    ! grep -qv -e GIT_TERMINAL_PROMPT=0 <(grep "^git_env " "$calls") || fail "git ran without GIT_TERMINAL_PROMPT=0"
 }
 
 t_start_existing_container_refused_like_issue() {
