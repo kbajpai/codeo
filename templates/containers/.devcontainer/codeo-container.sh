@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 8
+# codeo-template: 9
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs only Docker: it builds the image from the repository's .devcontainer/, runs the
 # container with the same name, volumes, memory cap and git config as the VS Code route, clones the
@@ -507,7 +507,7 @@ ensure_container() {
     local -a extra
     if [[ $kind == home ]]; then
         extra[0]=-v
-        extra[1]=codeo-serve-$slug:/home/dev/.config/codeo-serve:ro
+        extra[1]=@CODENAME@-serve-$slug:/home/dev/.config/codeo-serve:ro
         extra[2]=--add-host=host.docker.internal:host-gateway
     fi
     docker run -d --init --name "$name" --hostname "$name" --memory=4g ${extra[@]+"${extra[@]}"} \

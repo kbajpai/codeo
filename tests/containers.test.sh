@@ -62,7 +62,7 @@ no_shipped_file_names_codeo_where_the_project_belongs() {
     # is the repository, the container, volume and sandbox names, a ~/codeo home directory and the window titles.
     # One allowed exception: the header comment of .devcontainer/scripts/session-title.sh, a script codeo ships as it is,
     # quotes the window titles of codeo's own window-title.sh. It is a comment, not a name the project sees run.
-    hits=$(grep -rInE 'kbajpai|codeo-(home|gh|git|dev|live|[0-9]|<N>)|codeo-\$(\{?[1nN]|num|target)|~/codeo([^-.a-zA-Z]|$)|codeo \[(home|#)' "$d" --exclude-dir=.git --exclude=config.json || true)
+    hits=$(grep -rInE 'kbajpai|codeo-(home|gh|git|dev|live|serve-|[0-9]|<N>)|codeo-\$(\{?[1nN]|num|target)|~/codeo([^-.a-zA-Z]|$)|codeo \[(home|#)' "$d" --exclude-dir=.git --exclude=config.json || true)
     hits=$(grep -v "/[.]devcontainer/scripts/session-title[.]sh:[0-9]*:#" <<<"$hits" || true)
     [[ -z $hits ]] || fail "codeo's names remain: $hits"
 }
