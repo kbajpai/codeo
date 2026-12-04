@@ -69,7 +69,9 @@ while (($#)); do
     shift
 done
 printf -- '-----BEGIN OPENSSH PRIVATE KEY-----\nFAKEKEY\n-----END OPENSSH PRIVATE KEY-----\n' >"$f"
-echo "ssh-ed25519 AAAAFAKEPUB generated" >"$f.pub"
+n=$(($(cat "$SERVE_CTL/keyn" 2>/dev/null || echo 0) + 1))
+echo "$n" >"$SERVE_CTL/keyn"
+echo "ssh-ed25519 AAAAFAKEPUB$n generated" >"$f.pub"
 STUB
 cat >"$scratch/bin/git" <<'STUB'
 #!/bin/bash
@@ -333,7 +335,7 @@ t_install_writes_one_restricted_line() {
     local ak="$scratch/ssh/authorized_keys" n want conf="$scratch/ihome/serve.conf"
     n=$(grep -c 'codeo-serve$' "$ak" || true)
     [[ "$n" == 1 ]] || fail "want one line, got $n"
-    want="restrict,command=\"bash $serve request\" ssh-ed25519 AAAAFAKEPUB codeo-serve"
+    want="restrict,command=\"bash $serve request\" ssh-ed25519 AAAAFAKEPUB1 codeo-serve"
     [[ "$(<"$ak")" == "$want" ]] || fail "line is: $(<"$ak")"
     [[ "$(stat -c %a "$ak")" == 600 && "$(stat -c %a "$scratch/ssh")" == 700 ]] || fail "modes: $(stat -c %a "$ak") $(stat -c %a "$scratch/ssh")"
     grep -qx 'repo_url=https://example.invalid/codeo.git' "$conf" || fail "no repo_url: $(<"$conf")"
@@ -383,11 +385,11 @@ t_install_needs_host_key() {
 t_uninstall_removes_only_its_line() {
     inst_reset
     mkdir -p "$scratch/ssh"
-    printf 'ssh-rsa AAAAOTHER me@laptop\nrestrict,command="bash /x/other.sh" ssh-ed25519 AAAAZ other-tool\n' >"$scratch/ssh/authorized_keys"
+    printf 'ssh-rsa AAAAOTHER me@laptop\nrestrict,command="bash /x/other.sh" ssh-ed25519 AAAAZ other-tool\ncommand="echo hi" ssh-ed25519 AAAA other codeo-serve\n' >"$scratch/ssh/authorized_keys"
     inst install
     inst uninstall
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    [[ "$(<"$scratch/ssh/authorized_keys")" == $'ssh-rsa AAAAOTHER me@laptop\nrestrict,command="bash /x/other.sh" ssh-ed25519 AAAAZ other-tool' ]] || fail "authorized_keys: $(<"$scratch/ssh/authorized_keys")"
+    [[ "$(<"$scratch/ssh/authorized_keys")" == $'ssh-rsa AAAAOTHER me@laptop\nrestrict,command="bash /x/other.sh" ssh-ed25519 AAAAZ other-tool\ncommand="echo hi" ssh-ed25519 AAAA other codeo-serve' ]] || fail "authorized_keys: $(<"$scratch/ssh/authorized_keys")"
     grep -q '^docker volume rm codeo-serve$' "$calls" || fail "no volume rm: $(<"$calls")"
 }
 
@@ -414,6 +416,35 @@ t_request_accepts_the_installed_conf() {
     req "start 5 feat/5-x"
     serve_home=$saved
     [[ "$rc" == 2 && "$err" == "serve: refused: branch is not on origin" ]] || fail "rc=$rc err=$err"
+}
+
+t_install_known_hosts_plain_for_22() {
+    inst_reset
+    inst install
+    [[ "$(sed -n 3,4p "$SERVE_CTL/run_stdin")" == $'host.docker.internal\nssh-ed25519 AAAAHOSTKEY' ]] || fail "stdin: $(head -n 4 "$SERVE_CTL/run_stdin")"
+}
+
+t_install_known_hosts_bracketed_for_other_port() {
+    inst_reset
+    CODEO_SERVE_PORT=2222 inst install
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(sed -n 2,4p "$SERVE_CTL/run_stdin")" == $'2222\n[host.docker.internal]:2222\nssh-ed25519 AAAAHOSTKEY' ]] || fail "stdin: $(head -n 4 "$SERVE_CTL/run_stdin")"
+    grep -qx 'port=2222' "$scratch/ihome/serve.conf" || fail "serve.conf port"
+}
+
+t_install_line_present_volume_gone_regenerates_once() {
+    inst_reset
+    inst install
+    local ak="$scratch/ssh/authorized_keys" old new
+    old=$(<"$ak")
+    rm "$SERVE_CTL/volume"
+    rm -f "$SERVE_CTL/run_stdin"
+    inst install
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    new=$(<"$ak")
+    [[ "$(grep -c 'codeo-serve$' "$ak")" == 1 ]] || fail "not exactly one line: $new"
+    [[ "$new" != "$old" && "$new" == *AAAAFAKEPUB2* ]] || fail "key blob not renewed: $new"
+    [[ -f "$SERVE_CTL/volume" && -s "$SERVE_CTL/run_stdin" ]] || fail "volume not written again"
 }
 
 cases=(
@@ -448,6 +479,9 @@ cases=(
     t_uninstall_removes_only_its_line
     t_check_reports_missing_parts
     t_request_accepts_the_installed_conf
+    t_install_known_hosts_plain_for_22
+    t_install_known_hosts_bracketed_for_other_port
+    t_install_line_present_volume_gone_regenerates_once
 )
 
 for current in "${cases[@]}"; do

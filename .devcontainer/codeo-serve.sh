@@ -222,10 +222,10 @@ home_image=codeo-dev:codeo-home
 self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$(basename -- "${BASH_SOURCE[0]}")"
 
 # The fixed script the volume writer runs. A constant: key material and paths reach it only on stdin.
-# stdin holds three lines (user, port, host key as "type blob") and then the private key.
+# stdin holds four lines (user, port, known_hosts host spec, host key as "type blob") and then the private key.
 # shellcheck disable=SC2016 # the dollar signs are for the container's shell
-volume_script='set -e; umask 077; IFS= read -r user; IFS= read -r port; IFS= read -r hostkey
-printf "host.docker.internal %s\n" "$hostkey" >/d/known_hosts
+volume_script='set -e; umask 077; IFS= read -r user; IFS= read -r port; IFS= read -r hostspec; IFS= read -r hostkey
+printf "%s %s\n" "$hostspec" "$hostkey" >/d/known_hosts
 printf "user=%s\nhost=host.docker.internal\nport=%s\n" "$user" "$port" >/d/client.conf
 cat >/d/id_ed25519
 chmod 600 /d/id_ed25519 /d/known_hosts /d/client.conf
@@ -238,7 +238,7 @@ serve_home() { echo "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}"; }
 # our_line <line>: succeed when the authorized_keys line is the one install writes: it ends in the
 # codeo-serve comment and holds a forced command that runs this service's request.
 our_line() {
-    [[ "$1" == *' codeo-serve' && "$1" == *'command="bash '*' request"'* ]]
+    [[ "$1" == *' codeo-serve' && "$1" == *'command="bash '*'codeo-serve.sh request"'* ]]
 }
 
 # has_line: succeed when authorized_keys holds our line.
@@ -298,7 +298,8 @@ cmd_install() {
     repo_url=${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}
     [[ "$repo_url" != *[[:cntrl:]]* && "$repo_url" != -* ]] || die "CODEO_REPO_URL is not usable"
 
-    local ssh_d home_d ak
+    local ssh_d home_d ak hostspec=host.docker.internal
+    [[ "$port" == 22 ]] || hostspec="[host.docker.internal]:$port"
     ssh_d=$(ssh_dir)
     home_d=$(serve_home)
     ak="$ssh_d/authorized_keys"
@@ -314,7 +315,7 @@ cmd_install() {
         read -r pub_type pub_blob _rest <"$tmp_dir/id_ed25519.pub" || true
         [[ -n "$pub_type" && -n "$pub_blob" ]] || die "ssh-keygen wrote no public key"
         if ! {
-            printf '%s\n' "$user" "$port" "$hk_type $hk_blob"
+            printf '%s\n' "$user" "$port" "$hostspec" "$hk_type $hk_blob"
             cat "$tmp_dir/id_ed25519"
         } | docker run --rm -i -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$volume_script" >/dev/null; then
             die "could not write the key to the volume $serve_volume"
