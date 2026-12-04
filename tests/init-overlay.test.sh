@@ -31,8 +31,9 @@ for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; d
         grep -qF -- "$needle" "$f" || fail "$f lacks the service paragraph needle: $needle"
     done
 done
-grep -qF "Starting an issue's container from the home container" .codeo/overlays/init.md || fail "codeo's overlay lacks the README pointer"
-! grep -qF "Starting an issue's container" templates/containers/.codeo/overlays/init.md || fail "the template points a project at a README section it lacks"
+for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
+    ! grep -qF "Starting an issue's container" "$f" || fail "$f points at a README section a project lacks"
+done
 for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
     grep -qF -- '-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains.' "$f" || fail "$f lacks the existing-container wording"
     ! grep -qF -- 'is refused this way' "$f" || fail "$f still says refused this way"
