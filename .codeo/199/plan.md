@@ -84,6 +84,15 @@ Calls made without asking, to be checked at the draft:
 - Repo identity is compared through a `codeo.repo` label (`<owner>/<name>`).
 - No other workflow is in flight (`inflight.sh --except 199` printed none), so there is no footprint overlap to raise yet.
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/**, templates/containers/.sbx/**, templates/containers/.codeo/overlays/cleanup.md, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/README.md, .sbx/codeo-sandbox.sh, .sbx/README.md, .codeo/overlays/cleanup.md, tests/owner.test.sh, tests/cmd-mode.test.sh, tests/codeo-command.test.sh, tests/sandbox.test.sh, tests/close-removal.test.sh, docs/troubleshooting.md, docs/plans/2026-12-04-container-owners-199.md, changelog.d/199.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
