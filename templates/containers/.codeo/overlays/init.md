@@ -31,7 +31,7 @@ the tracking row, run `bash .devcontainer/scripts/home-launch.sh start <N> <bran
   `/workspaces/@CODENAME@-<N>`), and run `claude auth login` once in its terminal (the new container starts
   signed out), then `/codeo:plan` there.
 - *exit 3* (no service configured or reachable; it printed a `home-launch:` line): print the three ways below, unchanged.
-- *exit 1* (the service refused or failed; it printed the reason line, `serve:` or `home-launch:`): print that reason line, then the three ways below. A `@CODENAME@-<owner>-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains.
+- *exit 1* (the service refused or failed; it printed the reason line, `serve:` or `home-launch:`): print that reason line, then the three ways below. A `@CODENAME@-<owner>-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains. The reason `serve: failed: the container started but its lock was not taken` is the exception: the container exists and is running, so the manual commands would stop at "already exists". Do not print them; say to attach to the container (`codeo shell <N>`, or Dev Containers: Attach to Running Container…), read the TODO that `bash .devcontainer/scripts/devcontainer-start.sh` lists there, fix what it names, and run that script again, which retakes the lock.
 - *any other exit status, or the script missing:* treat it as exit 3 and say what was printed.
 
 Whenever the service did not start the container, `plan` run here still stops, so

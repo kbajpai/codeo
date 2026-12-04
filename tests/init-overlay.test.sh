@@ -27,7 +27,7 @@ for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; d
     ! grep -qF 'whatever its exit status' "$f" || fail "$f still says whatever its exit status"
 done
 for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
-    for needle in 'bash .devcontainer/scripts/home-launch.sh start <N> <branch>' 'exit 0' 'exit 1' 'exit 3' 'claude auth login' 'Attach to Running Container' 'print no manual command' '(600000 ms)' 'home-launch.sh status <N>' 'running lock taken' 'the reason line'; do
+    for needle in 'bash .devcontainer/scripts/home-launch.sh start <N> <branch>' 'exit 0' 'exit 1' 'exit 3' 'claude auth login' 'Attach to Running Container' 'print no manual command' '(600000 ms)' 'home-launch.sh status <N>' 'running lock taken' 'the reason line' 'its lock was not taken' 'Do not print them' 'retakes the lock'; do
         grep -qF -- "$needle" "$f" || fail "$f lacks the service paragraph needle: $needle"
     done
 done
