@@ -80,14 +80,98 @@ valid_branch() {
     [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$1" != *..* ]]
 }
 
-# do_start <N> <branch>: start the dev container of issue N on branch (Task 2).
-do_start() {
-    die "not implemented yet"
+# serve_name <N>: the name of the dev container of issue N. The only place in this script that knows it.
+serve_name() {
+    echo "codeo-$1"
 }
 
-# do_status <N>: report the dev container of issue N (Task 2).
+conf_repo_url=""
+conf_container_script=""
+
+# read_conf: read repo_url and container_script from serve.conf with a line loop (never sourced), or refuse.
+read_conf() {
+    local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}/serve.conf" key value
+    [[ -r "$conf" && -f "$conf" ]] || refuse "the service is not installed (no serve.conf)"
+    while IFS='=' read -r key value || [[ -n "$key" ]]; do
+        case "$key" in
+            repo_url) conf_repo_url=$value ;;
+            container_script) conf_container_script=$value ;;
+        esac
+    done <"$conf"
+    [[ -n "$conf_repo_url" && "$conf_repo_url" != -* ]] || refuse "serve.conf has no usable repo_url"
+    [[ -n "$conf_container_script" && -f "$conf_container_script" ]] || refuse "serve.conf has no usable container_script"
+}
+
+tmp_dir=""
+cleanup_tmp() {
+    [[ -z "$tmp_dir" ]] || rm -rf "$tmp_dir"
+}
+
+# origin_has_branch <N> <branch>: refuse unless the branch is on origin and holds .codeo/<N>/init.md.
+# Read-only: ls-remote, then a blob-less depth-1 fetch into a throwaway bare repository.
+origin_has_branch() {
+    local n=$1 branch=$2
+    git ls-remote --exit-code --heads -- "$conf_repo_url" "refs/heads/$branch" >/dev/null 2>&1 || refuse "branch is not on origin"
+    tmp_dir=$(mktemp -d)
+    trap cleanup_tmp EXIT
+    {
+        git init --bare -q "$tmp_dir" &&
+            git -C "$tmp_dir" remote add origin "$conf_repo_url" &&
+            git -C "$tmp_dir" fetch -q --depth 1 --filter=blob:none origin "refs/heads/$branch"
+    } >/dev/null 2>&1 || refuse "branch is not on origin"
+    git -C "$tmp_dir" cat-file -e "FETCH_HEAD:.codeo/$n/init.md" >/dev/null 2>&1 || refuse "the branch holds no .codeo/$n/init.md"
+    cleanup_tmp
+    tmp_dir=""
+}
+
+# lock_taken <name>: succeed when the container's workflow lock file is non-empty.
+lock_taken() {
+    docker exec "$1" test -s "/workspaces/$1/.codeo/active" >/dev/null 2>&1
+}
+
+# do_start <N> <branch>: start the dev container of issue N on branch.
+do_start() {
+    local n=$1 branch=$2 name log rc=0 tries sleep_for i
+    name=$(serve_name "$n")
+    read_conf
+    origin_has_branch "$n" "$branch"
+    log=$(mktemp)
+    tmp_dir=$log
+    trap cleanup_tmp EXIT
+    set +e
+    bash "$conf_container_script" issue "$n" "$branch" </dev/null 2>&1 | tee "$log"
+    rc=${PIPESTATUS[0]}
+    set -e
+    if ((rc != 0)); then
+        local last
+        last=$(tail -n 1 "$log")
+        die "failed: ${last:-the container script exited $rc}"
+    fi
+    tries=${CODEO_SERVE_LOCK_TRIES:-30}
+    sleep_for=${CODEO_SERVE_LOCK_SLEEP:-2}
+    for ((i = 0; i < tries; i++)); do
+        if lock_taken "$name"; then
+            echo "serve: started $name"
+            return 0
+        fi
+        sleep "$sleep_for"
+    done
+    die "failed: the container started but its lock was not taken"
+}
+
+# do_status <N>: report the dev container of issue N: missing, stopped or running (with its lock).
 do_status() {
-    die "not implemented yet"
+    local name running
+    name=$(serve_name "$1")
+    if ! running=$(docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null); then
+        echo "serve: $name missing"
+    elif [[ "$running" != true ]]; then
+        echo "serve: $name stopped"
+    elif lock_taken "$name"; then
+        echo "serve: $name running lock taken"
+    else
+        echo "serve: $name running lock not taken"
+    fi
 }
 
 # request: read the request from SSH_ORIGINAL_COMMAND, validate it and run the one fixed operation it names.

@@ -27,21 +27,51 @@ fail() {
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
-mkdir -p "$scratch/bin"
+mkdir -p "$scratch/bin" "$scratch/home" "$scratch/ctl"
 calls="$scratch/calls"
-for tool in docker git; do
-    cat >"$scratch/bin/$tool" <<STUB
+export SERVE_CALLS="$calls" SERVE_CTL="$scratch/ctl"
+serve_home="$scratch/home"
+# The stubs log every call and take their behaviour from files in $SERVE_CTL: state (what docker inspect
+# prints; absent means no such container), lock (present means the lock file exists), lsremote_rc and
+# catfile_rc (exit codes of git ls-remote and git cat-file), container_rc and container_out (the stub
+# container script's exit code and output).
+cat >"$scratch/bin/docker" <<'STUB'
 #!/bin/bash
-echo "$tool \$*" >>"$calls"
+echo "docker $*" >>"$SERVE_CALLS"
+case "$1" in
+    inspect)
+        [[ -f "$SERVE_CTL/state" ]] || exit 1
+        cat "$SERVE_CTL/state"
+        ;;
+    exec) [[ -f "$SERVE_CTL/lock" ]] ;;
+esac
 STUB
-    chmod +x "$scratch/bin/$tool"
+cat >"$scratch/bin/git" <<'STUB'
+#!/bin/bash
+echo "git $*" >>"$SERVE_CALLS"
+for a in "$@"; do
+    case "$a" in
+        ls-remote) exit "$(cat "$SERVE_CTL/lsremote_rc" 2>/dev/null || echo 0)" ;;
+        cat-file) exit "$(cat "$SERVE_CTL/catfile_rc" 2>/dev/null || echo 0)" ;;
+    esac
 done
+STUB
+cat >"$scratch/home/codeo-container.sh" <<'STUB'
+#!/bin/bash
+echo "codeo-container.sh $*" >>"$SERVE_CALLS"
+if read -r _; then echo "stdin=data" >>"$SERVE_CALLS"; else echo "stdin=eof" >>"$SERVE_CALLS"; fi
+cat "$SERVE_CTL/container_out" 2>/dev/null || true
+exit "$(cat "$SERVE_CTL/container_rc" 2>/dev/null || echo 0)"
+STUB
+chmod +x "$scratch/bin/docker" "$scratch/bin/git" "$scratch/home/codeo-container.sh"
+printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
 
 # req <command>: run `request` with SSH_ORIGINAL_COMMAND set to the command; sets rc, out and err.
 req() {
     : >"$calls"
     rc=0
-    SSH_ORIGINAL_COMMAND=$1 PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    SSH_ORIGINAL_COMMAND=$1 CODEO_SERVE_HOME="$serve_home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     out=$(<"$scratch/out")
     err=$(<"$scratch/err")
 }
@@ -143,6 +173,105 @@ t_unknown_subcommand_is_usage() {
     [[ "$rc" == 0 && -s "$scratch/out" ]] || fail "--help: rc=$rc"
 }
 
+t_stubs_log_calls() {
+    : >"$calls"
+    PATH="$scratch/bin:$PATH" docker inspect x >/dev/null 2>&1 || true
+    PATH="$scratch/bin:$PATH" git ls-remote x >/dev/null 2>&1 || true
+    [[ -s "$calls" ]] || fail "the stubs logged nothing, so the 'ran nothing' checks prove nothing"
+}
+
+t_start_without_config_refused() {
+    local saved=$serve_home
+    serve_home="$scratch/empty"
+    mkdir -p "$serve_home"
+    req "start 5 feat/5-x"
+    serve_home=$saved
+    [[ "$rc" == 2 && "$err" == "serve: refused: the service is not installed (no serve.conf)" ]] || fail "rc=$rc err=$err"
+    [[ ! -s "$calls" ]] || fail "ran a command: $(<"$calls")"
+}
+
+t_start_branch_not_on_origin_refused() {
+    echo 2 >"$SERVE_CTL/lsremote_rc"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 2 && "$err" == "serve: refused: branch is not on origin" ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$calls")" != *codeo-container* ]] || fail "started the container: $(<"$calls")"
+}
+
+t_start_branch_without_init_refused() {
+    echo 128 >"$SERVE_CTL/catfile_rc"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 2 && "$err" == "serve: refused: the branch holds no .codeo/5/init.md" ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$calls")" != *codeo-container* ]] || fail "started the container: $(<"$calls")"
+}
+
+t_start_runs_only_container_issue() {
+    : >"$SERVE_CTL/lock"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    local n
+    n=$(grep -c '^codeo-container.sh ' "$calls" || true)
+    [[ "$n" == 1 ]] || fail "container script ran $n times"
+    grep -qx 'codeo-container.sh issue 5 feat/5-x' "$calls" || fail "wrong container call: $(<"$calls")"
+    if grep -v -e '^codeo-container.sh issue 5 feat/5-x$' -e '^stdin=' -e '^git ' -e '^docker inspect ' -e '^docker exec codeo-5 test ' "$calls"; then
+        fail "an unexpected command ran"
+    fi
+    grep -q 'ls-remote' "$calls" || fail "no ls-remote"
+    grep -q 'https://example.invalid/codeo.git' "$calls" || fail "the repo url from serve.conf was not used"
+}
+
+t_start_existing_container_refused_like_issue() {
+    echo "codeo-5 already exists" >"$SERVE_CTL/container_out"
+    echo 1 >"$SERVE_CTL/container_rc"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 ]] || fail "rc=$rc"
+    [[ "$err" == "serve: failed: codeo-5 already exists" ]] || fail "err=$err"
+    [[ "$out" == "codeo-5 already exists" ]] || fail "progress not passed through: $out"
+}
+
+t_start_reports_started_when_lock_taken() {
+    : >"$SERVE_CTL/lock"
+    echo "lock: took the lock for #5 on feat/5-x" >"$SERVE_CTL/container_out"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$out" == *"lock: took the lock for #5 on feat/5-x"* ]] || fail "progress missing: $out"
+    [[ "$out" == *$'\n'"serve: started codeo-5" ]] || fail "no started line: $out"
+    grep -q '^docker exec codeo-5 test -s /workspaces/codeo-5/.codeo/active$' "$calls" || fail "no lock check: $(<"$calls")"
+}
+
+t_start_without_lock_fails() {
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 && "$err" == "serve: failed: the container started but its lock was not taken" ]] || fail "rc=$rc err=$err"
+}
+
+t_start_stdin_is_closed() {
+    : >"$SERVE_CTL/lock"
+    : >"$calls"
+    echo "data" | SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$serve_home" CODEO_SERVE_LOCK_TRIES=1 \
+        CODEO_SERVE_LOCK_SLEEP=0 PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >/dev/null 2>&1 || true
+    grep -qx 'stdin=eof' "$calls" || fail "the container script's stdin was not closed: $(<"$calls")"
+}
+
+t_status_reports_each_state() {
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-5 missing" ]] || fail "missing: rc=$rc out=$out"
+    echo false >"$SERVE_CTL/state"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-5 stopped" ]] || fail "stopped: rc=$rc out=$out"
+    echo true >"$SERVE_CTL/state"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-5 running lock not taken" ]] || fail "running: rc=$rc out=$out"
+    : >"$SERVE_CTL/lock"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-5 running lock taken" ]] || fail "locked: rc=$rc out=$out"
+    grep -q '^docker ' "$calls" || fail "no docker call"
+    if grep -q '^git ' "$calls"; then fail "status ran git"; fi
+}
+
+t_repo_url_comes_from_config_not_request() {
+    expect_refused "start 5 https://x/y.git"
+    expect_refused "start 5 git@x:y.git"
+}
+
 cases=(
     t_ping_answers_ok
     t_start_rejects_bad_number
@@ -155,9 +284,21 @@ cases=(
     t_refusal_runs_nothing
     t_newline_and_control_chars_refused
     t_unknown_subcommand_is_usage
+    t_stubs_log_calls
+    t_start_without_config_refused
+    t_start_branch_not_on_origin_refused
+    t_start_branch_without_init_refused
+    t_start_runs_only_container_issue
+    t_start_existing_container_refused_like_issue
+    t_start_reports_started_when_lock_taken
+    t_start_without_lock_fails
+    t_start_stdin_is_closed
+    t_status_reports_each_state
+    t_repo_url_comes_from_config_not_request
 )
 
 for current in "${cases[@]}"; do
+    rm -f "$SERVE_CTL"/*
     "$current"
 done
 
