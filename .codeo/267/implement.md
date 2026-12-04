@@ -46,4 +46,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-04 — Q1 raised (overlap with #199) · cost: codeo 1.0.14 · 0m · sonnet-5-5 152k in + 527k cached / 3k out
 - 2026-12-04 — Q1 answered; tasks 1-10 built, Q2 raised (more overlap with #199) · cost: codeo 1.0.14 · 89m · sonnet-5-5 1.6M in + 44M cached / 266k out
-- 2026-12-04 — Q2 answered, Q3 raised (three more overlaps with #199) · cost: pending
+- 2026-12-04 — Q2 answered, Q3 raised (three more overlaps with #199) · cost: codeo 1.0.14 · 1m · sonnet-5-5 98k in + 708k cached / 4k out
