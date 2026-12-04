@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is finished. Verdict: back to `/codeo:implement` with four blocking findings (F11-F14). Next: `/codeo:implement`.
+Round 3 stopped at step 2: the branch conflicts with `origin/main` after #199 merged. Verdict: back to `/codeo:implement` to merge it. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -126,7 +126,45 @@ Already deferred in `implement.md` and not re-raised: tab refused as a control c
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-04
+
+Graded head: `b976c07`. The pass stopped at step 2: `sync-main.sh --abort-on-conflict` exited 2 and aborted the merge, leaving the tree as it was. `origin/main` gained `bc6709b feat: give containers, sandboxes and volumes an owner and close the low-severity container gaps (#199) (#284)`, the workflow this branch agreed to proceed beside (implement Q1-Q3). The script printed:
+
+```
+sync-main: conflict: .devcontainer/README.md
+sync-main: conflict: .devcontainer/codeo
+sync-main: conflict: .devcontainer/codeo-container.sh
+sync-main: conflict: docs/troubleshooting.md
+sync-main: conflict: templates/containers.manifest
+sync-main: conflict: templates/containers/.devcontainer/codeo
+sync-main: conflict: templates/containers/.devcontainer/codeo-container.sh
+sync-main: conflict: tests/cmd-mode.test.sh
+```
+
+No build, suite, review or criterion check ran on this tree, since the merge would replace what they would judge.
+
+**Acceptance criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | With the service running, `/codeo:init #<N>` in the home container ends with `codeo-<N>` running on the host and its lock taken, with no host terminal | — | not yet checkable — pass stopped at step 2 |
+| 2 | Without the service, init behaves as it does today and prints the manual commands | — | not yet checkable — pass stopped at step 2 |
+| 3 | The service refuses an unknown or malformed request and runs no other container command | — | not yet checkable — pass stopped at step 2 |
+| 4 | A caller that is not the home container is refused | — | not yet checkable — pass stopped at step 2 |
+| 5 | The home container still has no container engine and no Docker socket | — | not yet checkable — pass stopped at step 2 |
+| 6 | VS Code can attach to the started container (documented steps) | — | not yet checkable — pass stopped at step 2 |
+| 7 | The service and its docs state the Linux-only scope | — | not yet checkable — pass stopped at step 2 |
+| 8 | Tests cover the request validation, the refusal cases and the no-service fallback | — | not yet checkable — pass stopped at step 2 |
+
+**Findings**
+
+- **F17 — blocking — `/codeo:implement`'s.** The branch conflicts with `origin/main` after #199 merged, in the eight files above. What must change: merge `origin/main`, resolving each file against both changes' intent, and, as Q1 of `implement.md` agreed, follow #199's naming in `serve_name` and the home `docker run` line (container, volume and image names now carry the owner), re-run `bash scripts/containers.sh --stamp` for the manifest rather than hand-merging it, and recheck the README, help and man page against the merged names (the `codeo-serve` volume, `codeo-<N>`, `codeo-dev:codeo-home`).
+- Round 2's blocking findings F11-F14 are fixed by `18c986a` according to `implement.md`; this round could not verify them and the next round rechecks them.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-04 — round 1: three blocking findings (uninstall fails with the home container's volume, `check` is not a health check, init overlay wording), back to implement · cost: codeo 1.0.14 · 9m · opus-5-5 230k in + 2.6M cached / 19k out · sonnet-5-5 153k in + 865k cached / 6k out
 - 2026-12-04 — round 2: four blocking findings (non-default CODEO_HOME, two projects on one host, openssh-client for existing Dockerfiles, first start outlives the init call), back to implement · cost: codeo 1.0.14 · 6m · opus-5-5 347k in + 3.8M cached / 32k out · sonnet-5-5 29k in + 677k cached / 6k out
+- 2026-12-04 — round 3: stopped at step 2, conflict with origin/main after #199 merged (8 files), back to implement · cost: codeo 1.0.14 · 0m · opus-5-5 268k in + 897k cached / 3k out
