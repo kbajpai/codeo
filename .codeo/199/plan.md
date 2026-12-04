@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Exploration is done: names are built inline in about a dozen places (`codeo-container.sh`, `codeo`, `codeo-sandbox.sh`), nothing labels a container or volume, and the clone folder, container, volume, hostname and VS Code route name are all the same string `codeo-<N>`. Six questions below change the shape of the plan; no draft is written until they are answered.
+Round 1, plan approved by the engineer (2026-12-04) and written to `docs/plans/2026-12-04-container-owners-199.md` (unstaged, awaiting commit). Q1-Q6 answered. The footprint is committed; `overlap.sh` then found #267 sharing eight paths, raised as Q7. No `## Outcome` is written while Q7 is open.
 
 ## Questions
 
@@ -75,6 +75,14 @@ OS user (id -un), sanitised; CODEO_OWNER override doubles as the way to act on a
 **Answer:**
 One pull request, ordered tasks. ("go with your picks", 2026-12-04)
 
+### Q7 — #267 overlaps this plan's files: proceed beside it, wait for it, or narrow this plan?
+
+**Why it matters:** `/codeo:plan` found that #267 (`feat/267-host-service-that-starts-issue`, assignee kbajpai, step plan, working, live now) shares eight paths with this plan's footprint: `glob:.devcontainer/README.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo-container.sh`, `glob:.devcontainer/codeo.1`, `glob:docs/troubleshooting.md`, `glob:templates/containers.manifest`, `glob:templates/containers/**`, `glob:tests/codeo-command.test.sh`. It has no exclusive resource and its plan already says `beside #199` (it limits itself to the home `docker run` line and a serve dispatcher). This plan rewrites the `docker run` line, `ensure_container` and `cmd_rm` in the same two scripts, so whichever merges second rebases the templates and re-runs `bash scripts/containers.sh --stamp`. Waiting for #267 would hold this issue for a plan that is still being written; narrowing would drop Task 4 or Task 7.
+**Options:** proceed and coordinate · sequence after #267 · re-scope.
+**Recommendation:** proceed and coordinate. The overlap is textual (the same lines of two managed scripts and the manifest) and a rebase plus a restamp resolves it; neither workflow holds an exclusive resource.
+
+**Answer:**
+
 ## Notes
 
 Calls made without asking, to be checked at the draft:
@@ -82,7 +90,7 @@ Calls made without asking, to be checked at the draft:
 - The shared `gh`/`git` volumes become per user; a new volume starts empty, so each engineer runs `gh auth login` once. Nothing is copied from the old shared volumes, since that would copy someone's token.
 - `codeo rm` reads ownership from the label before any `docker start` or `docker restart`; a refusal leaves the container in the state it was found.
 - Repo identity is compared through a `codeo.repo` label (`<owner>/<name>`).
-- No other workflow is in flight (`inflight.sh --except 199` printed none), so there is no footprint overlap to raise yet.
+- When the plan was drafted `inflight.sh --except 199` printed no other workflow; #267 appeared afterwards and is Q7.
 
 ### Footprint
 
@@ -100,3 +108,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-04 — Q1-Q6 raised · cost: codeo 1.0.14 · 5m · fable-5-2 64k in + 512k cached / 5k out · sonnet-5-5 172k in + 3.3M cached / 27k out
+- 2026-12-04 — plan approved, footprint committed, Q7 raised (overlap with #267) · engineering skills unavailable, structure applied directly · cost: codeo 1.0.14 · 84m · sonnet-5-5 232k in + 2.6M cached / 35k out
