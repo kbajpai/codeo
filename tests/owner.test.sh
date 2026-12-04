@@ -48,9 +48,9 @@ case "$1" in
             inspect)
                 [[ -e "$d/vol.${!#}" ]] || exit 1
                 case "$*" in
-                    *codeo.owner*) { read -r v; echo "$v"; } <"$d/vol.${!#}" ;;
-                    *codeo.repo*) { read -r v; read -r v; echo "$v"; } <"$d/vol.${!#}" ;;
-                    *codeo.branch*) { read -r v; read -r v; read -r v; echo "$v"; } <"$d/vol.${!#}" ;;
+                    *--format*)
+                        if [[ -e "$d/volfail" ]]; then exit 1; fi
+                        { read -r a; read -r b; read -r c; printf "%s\001%s\001%s\n" "$a" "$b" "$c"; } <"$d/vol.${!#}" ;;
                 esac
                 ;;
         esac
@@ -236,6 +236,8 @@ own_volume_is_reused() {
     ow_vol codeo-alice-home alice kbajpai/codeo develop
     ow_run alice home
     ((ow_rc == 1)) || fail "a home volume of another branch exited $ow_rc, not 1"
+    [[ "$ow_err" == *"volume codeo-alice-home belongs to alice (repo kbajpai/codeo, branch develop); not reused: docker volume rm codeo-alice-home"* ]] || fail "home stderr was: $ow_err"
+    if grep -q "^run \|^rm \|^volume create" "$ow_dir/calls"; then fail "something ran for a home volume of another branch: $(<"$ow_dir/calls")"; fi
 }
 
 unlabeled_volume_refused_unless_rebuilding_its_container() {
@@ -258,9 +260,41 @@ unlabeled_volume_refused_unless_rebuilding_its_container() {
     echo somethingelse >"$ow_dir/mount.codeo-alice-12"
     ow_run alice issue 12 feat/x --rebuild
     ((ow_rc == 1)) || fail "rebuild of a container on another volume exited $ow_rc, not 1"
+    [[ "$ow_err" == *"volume codeo-alice-12 has no owner record"*"docker volume rm codeo-alice-12"* ]] || fail "rebuild stderr was: $ow_err"
+    if grep -q "^run " "$ow_dir/calls"; then fail "run happened on a rebuild of a container on another volume"; fi
 }
 
-cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container)
+
+no_value_owner_is_no_owner() {
+    ow_setup novalue
+    printf '<no value>\r\n\r\n\r\n' >"$ow_dir/vol.codeo-alice-12"
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *"volume codeo-alice-12 has no owner record"* ]] || fail "stderr was: $ow_err"
+    if grep -q '^run ' "$ow_dir/calls"; then fail "run happened"; fi
+}
+
+failed_label_read_is_refused() {
+    local state
+    for state in 0 1; do
+        ow_setup "failedread$state"
+        ow_vol codeo-alice-12 alice kbajpai/codeo feat/x
+        : >"$ow_dir/volfail"
+        if ((state == 1)); then
+            ow_vol codeo-alice-12 '' '' ''
+            echo running >"$ow_dir/state"
+            echo codeo-alice-12 >"$ow_dir/mount.codeo-alice-12"
+            ow_run alice issue 12 feat/x --rebuild
+        else
+            ow_run alice issue 12 feat/x
+        fi
+        ((ow_rc == 1)) || fail "exited $ow_rc, not 1 (rebuild=$state)"
+        [[ "$ow_err" == *"could not read the labels of volume codeo-alice-12"* ]] || fail "stderr was: $ow_err"
+        if grep -q '^run \|^volume create\|^volume rm' "$ow_dir/calls"; then fail "something ran after a failed read (rebuild=$state): $(<"$ow_dir/calls")"; fi
+    done
+}
+
+cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused)
 for current in "${cases[@]}"; do
     "$current"
 done

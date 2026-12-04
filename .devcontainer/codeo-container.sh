@@ -390,14 +390,22 @@ short_record() {
     echo "built from ${ref:0:12}$tail, Dockerfile ${sha:0:12}"
 }
 
-# volume_label <volume> <key>: print the label <key> of the existing volume <volume>, empty when it has none.
-volume_label() {
-    local value
-    value=$(docker volume inspect --format "{{index .Labels \"$2\"}}" "$1" 2>/dev/null) || value=''
-    value=${value//$'\r'/}
-    value=${value//$'\n'/}
-    if [[ "$value" == '<no value>' ]]; then value=''; fi
-    echo "$value"
+# volume_labels <volume>: set v_owner, v_repo and v_branch from the labels of the existing volume <volume>, read in one
+# docker call (the labels joined by the control character $'\001', which no label can hold; '<no value>' and CRs removed).
+# A failed read dies: a volume whose owner cannot be read is never reused.
+volume_labels() {
+    local out sep=$'\001'
+    out=$(docker volume inspect --format "{{index .Labels \"codeo.owner\"}}$sep{{index .Labels \"codeo.repo\"}}$sep{{index .Labels \"codeo.branch\"}}" "$1" 2>/dev/null) \
+        || die "could not read the labels of volume $1; not reused"
+    out=${out//$'\r'/}
+    out=${out//$'\n'/}
+    v_owner=${out%%"$sep"*}
+    out=${out#*"$sep"}
+    v_repo=${out%%"$sep"*}
+    v_branch=${out#*"$sep"}
+    if [[ "$v_owner" == '<no value>' ]]; then v_owner=''; fi
+    if [[ "$v_repo" == '<no value>' ]]; then v_repo=''; fi
+    if [[ "$v_branch" == '<no value>' ]]; then v_branch=''; fi
 }
 
 # ensure_volume <name> <branch> <replaced:0|1>: leave the volume <name> ready for docker run. A missing one is created
@@ -405,20 +413,18 @@ volume_label() {
 # when all three match; one with no codeo.owner is reused only when <replaced> is 1 (the container being rebuilt mounted
 # it); any other is refused, and nothing is removed.
 ensure_volume() {
-    local name=$1 branch=$2 replaced=$3 mine repo v_owner v_repo v_branch
+    local name=$1 branch=$2 replaced=$3 mine repo v_owner='' v_repo='' v_branch=''
     mine=$(owner_raw) || exit 1
     repo=$(repo_id)
     if ! docker volume inspect "$name" >/dev/null 2>&1; then
         docker volume create --label "codeo.owner=$mine" --label "codeo.repo=$repo" --label "codeo.branch=$branch" "$name" >/dev/null
         return 0
     fi
-    v_owner=$(volume_label "$name" codeo.owner)
+    volume_labels "$name"
     if [[ -z "$v_owner" ]]; then
         if [[ "$replaced" == 1 ]]; then return 0; fi
         die "volume $name has no owner record and no container of yours uses it; not reused: docker volume rm $name once nothing in it is needed"
     fi
-    v_repo=$(volume_label "$name" codeo.repo)
-    v_branch=$(volume_label "$name" codeo.branch)
     if [[ "$v_owner" != "$mine" || "$v_repo" != "$repo" || "$v_branch" != "$branch" ]]; then
         die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: docker volume rm $name once nothing in it is needed"
     fi
