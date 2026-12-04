@@ -97,6 +97,14 @@ sequenceDiagram
 
 The marker holds the sandbox's name, `codeo-<N>`. The start script reads it and takes the lock with `sandbox: codeo-<N>` and no volume line. A sandbox made before the marker held the name keeps `volume: unknown` in its lock, and `end <N>` ends it all the same. When the start script fails, `issue` ends with one `codeo-sandbox:` line that names the next step: fix the cause and run `issue <N> <branch>` again, or run `shell <N>` to look inside.
 
+A sandbox is named `codeo-<N>` whoever owns it; its name carries no owner. After the start script has run, `issue` checks that the sandbox is the issue's and the project's, and refuses, exiting 1, in these cases (each message names the sandbox and the next step):
+
+- the clone's lock is for another issue (`the sandbox is codeo-<N> but its lock is for codeo-<M>: end it and run issue <M> <branch>`);
+- the clone holds no workflow lock (run `/codeo:init #<N>` on its branch, then `issue <N> <branch>` again), or the lock cannot be read;
+- the clone's `origin` is not the project's repository, `github.com/<owner>/<name>` (`the sandbox codeo-<N> does not hold <owner>/<name> (its origin is <origin>): end it with codeo-sandbox.sh end <N>, then run issue <N> <branch> again`).
+
+The origin is compared as host and path: case, the scheme, `user:password@`, a leading `www.`, a trailing `/` or `.git` and an scp-style `host:path` colon do not count, so credentials in the URL are ignored and never printed. An origin that cannot be read is a refusal, and the message says `unreadable`.
+
 With `sbx.exe` from WSL2, the sandbox's working folder is `/wsl.localhost/$WSL_DISTRO_NAME<the clone's path on the host>`, and only Windows Git can fetch from the sandbox. `issue` adds a `safe.directory` entry to Windows Git's global config once, or prints the `git.exe config` line as a `todo:` when `git.exe` is missing; `end` fetches with `git.exe`. The entry is written `%(prefix)///wsl.localhost/<distro><the clone's path on the host>`, which is the clone's path as Windows Git sees it.
 
 The start script turns on `remoteControlAtStartup` in the sandbox, as it does in a dev container. That is untried in a sandbox, and so is Remote Control from one.

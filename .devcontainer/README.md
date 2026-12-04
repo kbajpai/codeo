@@ -7,11 +7,13 @@ An issue can also run in a Docker Sandboxes (sbx) sandbox instead of an issue co
 | | Home container | Issue container |
 |---|---|---|
 | Clone of | `main` | the branch `/codeo:init` pushed |
-| Clone folder and volume | `codeo-home` | `codeo-<N>` |
-| Docker name (`docker ps`) | `codeo-home` | `codeo-<N>` |
-| VS Code window title, and the terminal title in cmd mode (`shell` sets it once; the prompt `dev@codeo-<N>` names the terminal after that) | `codeo [home]` | `codeo [#<N>]` |
+| Clone folder | `codeo-home` | `codeo-<N>` |
+| Volume, Docker name (`docker ps`) and hostname | `codeo-<owner>-home` | `codeo-<owner>-<N>` |
+| VS Code window title, and the terminal title in cmd mode (`shell` sets it once; the prompt `dev@codeo-<owner>-<N>` names the terminal after that) | `codeo [home]` | `codeo [#<N>]` |
 | Workflow lock | none | taken at start |
 | Where these run | `/codeo:issue`, `/codeo:init`, `/codeo:triage`, `/codeo:cleanup` | `/codeo:plan` through `/codeo:close` |
+
+`<owner>` is `CODEO_OWNER`, else the login name (`id -un`). The container carries the raw value in its `codeo.owner` label; the names carry a slug of it: lowercase, each run of anything but `a-z` and `0-9` one `-`, at most 24 characters. The clone folder carries no owner. The table is the command-line route's; a container opened through VS Code is named by its folder alone (see *Opening a container*).
 
 `/codeo:doctor`, `/codeo:meta` and `/codeo:setup` run in either.
 
@@ -23,6 +25,8 @@ In VS Code, run **Dev Containers: Clone Repository in Named Container Volume…*
 
 - Home container: repository URL `https://github.com/kbajpai/codeo`, volume `codeo-home`, folder `codeo-home`.
 - Issue container: repository URL `https://github.com/kbajpai/codeo/tree/<branch>`, volume `codeo-<N>`, folder `codeo-<N>`. `/codeo:init` prints these with the branch and number filled in.
+
+A container opened this way keeps the bare name of its folder (`codeo-home`, `codeo-<N>`) and mounts the shared `codeo-gh` and `codeo-git` volumes: its `devcontainer.json` is a seed file with no owner in it, and the container has no `codeo.owner` label, so `codeo` treats it as the caller's own (see *Containers made before owners*). Every user of one Docker daemon shares those two credential volumes. On a shared daemon use the command-line route (`codeo home`, `codeo issue <N>`), which gives each owner their own.
 
 ## Opening a container from the command line
 
@@ -56,38 +60,40 @@ The `codeo` command runs the same script for you; see *Installing the `codeo` co
 
 | Command | `codeo` form | What it does |
 |---|---|---|
-| `bash codeo-container.sh home` | `codeo home` | Opens the home container `codeo-home`, a clone of `main`. |
-| `bash codeo-container.sh issue <N> <branch>` | `codeo issue <N> [<branch>]` | Opens the issue container `codeo-<N>`, a clone of `<branch>`. `/codeo:init` prints the number and the branch. `codeo issue <N> --container` forces a container when the saved default is a sandbox. |
+| `bash codeo-container.sh home` | `codeo home` | Opens the home container `codeo-<owner>-home`, a clone of `main`. |
+| `bash codeo-container.sh issue <N> <branch>` | `codeo issue <N> [<branch>]` | Opens the issue container `codeo-<owner>-<N>`, a clone of `<branch>`. `/codeo:init` prints the number and the branch. `codeo issue <N> --container` forces a container when the saved default is a sandbox. |
 | `bash codeo-container.sh shell home` or `shell <N>` | `codeo shell home` or `codeo shell <N> [--container\|--sandbox]` | Opens a shell in an existing container, in its clone folder. |
 
-`home` and `issue` build the image the first time, run the container, clone the repository into it and run the start script. They print what `docker` prints, then the start script's lines: for an issue container `lock: took the lock for #<N> on <branch>`, and for both `devcontainer-start: ready`, or `devcontainer-start: TODO` lines for what is left. The first run usually lists the logins (GitHub, then Claude Code) as TODO lines: open `bash codeo-container.sh shell <home|N>` and run what each TODO says (for example `claude auth login`). Run `home` again on a running container and it creates nothing: it runs the start script again; on a stopped container it starts it first. `issue` on an existing `codeo-<N>` refuses with `codeo-<N> already exists`, and names the three ways on: `bash codeo-container.sh shell <N>` to enter it, `issue <N> <branch> --rebuild` to rebuild it, or removal (`docker rm -f codeo-<N>; docker volume rm codeo-<N>`, once `git status` in it shows nothing unpushed) to start from a fresh clone. It also refuses a clone that is on another branch than `<branch>`. To see the TODO list again, open `shell <N>` and run `bash .devcontainer/scripts/devcontainer-start.sh`.
+`home` and `issue` build the image the first time, run the container, clone the repository into it and run the start script. They print what `docker` prints, then the start script's lines: for an issue container `lock: took the lock for #<N> on <branch>`, and for both `devcontainer-start: ready`, or `devcontainer-start: TODO` lines for what is left. The first run usually lists the logins (GitHub, then Claude Code) as TODO lines: open `bash codeo-container.sh shell <home|N>` and run what each TODO says (for example `claude auth login`). Run `home` again on a running container and it creates nothing: it runs the start script again; on a stopped container it starts it first. `issue` on an existing `codeo-<owner>-<N>` refuses with `codeo-<owner>-<N> already exists`, and names the three ways on: `bash codeo-container.sh shell <N>` to enter it, `issue <N> <branch> --rebuild` to rebuild it, or removal (`docker rm -f codeo-<owner>-<N>; docker volume rm codeo-<owner>-<N>`, once `git status` in it shows nothing unpushed) to start from a fresh clone. It also refuses a clone that is on another branch than `<branch>`. To see the TODO list again, open `shell <N>` and run `bash .devcontainer/scripts/devcontainer-start.sh`.
 
-`shell` starts a stopped container, sets the terminal's title once to `codeo [home]` or `codeo [#<N>]`, and opens a login `bash` in `/workspaces/codeo-home` or `/workspaces/codeo-<N>`. Start `claude` there. With no such container it prints `codeo-container: no container codeo-<N>: create it with '...'` and exits 1. A bad argument prints the usage and exits 2.
+`shell` starts a stopped container, sets the terminal's title once to `codeo [home]` or `codeo [#<N>]`, and opens a login `bash` in `/workspaces/codeo-home` or `/workspaces/codeo-<N>`. Start `claude` there. With no such container it prints `codeo-container: no container codeo-<owner>-<N>: create it with '...'` and exits 1. A bad argument prints the usage and exits 2.
 
 ```mermaid
 sequenceDiagram
     participant H as Host script
     participant D as Docker
     participant C as Container
-    H->>D: docker build codeo-dev:codeo-N from the chosen build context
-    H->>D: docker run codeo-N with CODEO_CMD_MODE=1
-    D->>C: create, volume codeo-N on /workspaces
+    H->>D: docker build codeo-dev:codeo-OWNER-N from the chosen build context
+    H->>D: docker run codeo-OWNER-N with CODEO_CMD_MODE=1
+    D->>C: create, volume codeo-OWNER-N on /workspaces
     H->>C: chown dev /workspaces, as root
-    H->>C: git clone --branch branch into /workspaces/codeo-N
+    H->>C: git clone --branch branch into /workspaces/codeo-N, the clone folder
     H->>C: run devcontainer-start.sh with GIT_AUTHOR_NAME and GIT_AUTHOR_EMAIL
     C-->>H: lock: took the lock for #N on branch
     C-->>H: devcontainer-start: ready, or its TODO lines
     H->>C: shell N: docker exec a login bash in /workspaces/codeo-N
 ```
 
-The container is the same as the VS Code route's: the same name, 4 GB memory cap, and the `codeo-gh` and `codeo-git` volumes. These differ:
+The container is the VS Code route's, with a 4 GB memory cap, and these differ:
 
-- The hostname is the container's name, so the prompt reads `dev@codeo-<N>`. The VS Code route sets none.
+- The name, the volume and the credential volumes carry the owner: the container and its `/workspaces` volume are `codeo-<owner>-<N>`, the image is `codeo-dev:codeo-<owner>-<N>`, and the credentials live in `codeo-gh-<owner>` and `codeo-git-<owner>`, one pair per owner. The VS Code route's container is named by its folder and uses the shared `codeo-gh` and `codeo-git` volumes (see *Opening a container*).
+
+- The hostname is the container's name, so the prompt reads `dev@codeo-<owner>-<N>`. The VS Code route sets none.
 - The container runs with `--init`, which the VS Code route does not set.
 - The script sets `CODEO_CMD_MODE`. The start script then writes no `.vscode/settings.json`, because no VS Code is there to name, and does not wait for a host `~/.gitconfig`, because none is copied in.
 - The git identity comes from the host's `git config --global user.name` and `--global user.email` (read only where git is usable: on a Mac, once `xcode-select -p` succeeds, so the Command Line Tools install dialog never opens; a repository's own setting is never used), else from `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` in the host's environment, each on its own. They are passed to the start script's run only, as `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`, so the start script's seeding applies: it fills a key the `codeo-git` volume lacks and never overwrites one it has.
-- Claude Code's login and sessions live on the container's own volume, at `/workspaces/.claude` (`CLAUDE_CONFIG_DIR`). A rebuild keeps them. `docker volume rm codeo-<N>` removes them.
-- The terminal's title is set once by `shell`, and the prompt `dev@codeo-<N>` names the terminal after that. The session title is set by the same hook as in VS Code: `<window title> · <NN>-<id8>` (`<id8>` is the first eight characters of the session id), for example `codeo [home] · 1A-2cb71525`. `<NN>` is a two-digit hex count per container that goes up by one for each new session id (a fresh start, `/clear`, a fork); a resume keeps its number, and after `FF` it is `00`. The count lives in the clone's git directory (`codeo/session-seq`), so it survives a restart, starts at `00` in a fresh clone, and is not shared between `codeo-home` and `codeo-<N>`. A `/rename`d title is left alone, an old `<window title> · <id8>` title is moved to the new shape, and when the counter cannot be used a session with no number of its own (an inherited one from another session does not count) gets the old shape, `<window title> · <id8>`, while one that already carries its own number keeps it.
+- Claude Code's login and sessions live on the container's own volume, at `/workspaces/.claude` (`CLAUDE_CONFIG_DIR`). A rebuild keeps them. `docker volume rm codeo-<owner>-<N>` removes them.
+- The terminal's title is set once by `shell`, and the prompt `dev@codeo-<owner>-<N>` names the terminal after that. The session title is set by the same hook as in VS Code: `<window title> · <NN>-<id8>` (`<id8>` is the first eight characters of the session id), for example `codeo [home] · 1A-2cb71525`. `<NN>` is a two-digit hex count per container that goes up by one for each new session id (a fresh start, `/clear`, a fork); a resume keeps its number, and after `FF` it is `00`. The count lives in the clone's git directory (`codeo/session-seq`), so it survives a restart, starts at `00` in a fresh clone, and is not shared between the home container and an issue container. A `/rename`d title is left alone, an old `<window title> · <id8>` title is moved to the new shape, and when the counter cannot be used a session with no number of its own (an inherited one from another session does not count) gets the old shape, `<window title> · <id8>`, while one that already carries its own number keeps it.
 
 Three variables change where the script reads from, and `CODEO_SBX` picks the sbx program:
 
@@ -213,19 +219,19 @@ Ask `codeo` for help three ways: `codeo --help` (or `codeo -h`) prints the overv
 | Command | Long form | What it does |
 |---|---|---|
 | `codeo home [--rebuild]` | `bash codeo-container.sh home [--rebuild]` | Opens the home container. |
-| `codeo issue <N> [<branch>] [--rebuild] [--container\|--sandbox] [--yes]` | `bash codeo-container.sh issue <N> <branch> [--rebuild] [--yes]` | Opens the issue container `codeo-<N>`, or the issue's sandbox with `--sandbox` or when the saved default is a sandbox. |
+| `codeo issue <N> [<branch>] [--rebuild] [--container\|--sandbox] [--yes]` | `bash codeo-container.sh issue <N> <branch> [--rebuild] [--yes]` | Opens the issue container `codeo-<owner>-<N>`, or the issue's sandbox with `--sandbox` or when the saved default is a sandbox. |
 | `codeo shell home` or `codeo shell <N> [--container\|--sandbox]` | `bash codeo-container.sh shell home` or `shell <N>` | Opens a shell in the home container, or in the issue's container or sandbox. |
 | `codeo open <N> [--container\|--sandbox]` | `bash codeo-sandbox.sh open <N>` | Opens the issue's sandbox in VS Code; sandbox only. |
-| `codeo list` | none | Lists the issue containers and sandboxes. |
-| `codeo rm <N> [--force] [--container\|--sandbox]` | `docker rm -f codeo-<N>; docker volume rm codeo-<N>` | Removes the issue's container after a safe check (see *Removing a finished container*). |
-| `codeo go <N> [--container\|--sandbox] [--yes]` | none | Starts issue N from the home clone and opens its container (see *Starting and finishing an issue with one command*). |
+| `codeo list` | none | Lists your issue containers, those made before owners, and the sandboxes; not another owner's containers. |
+| `codeo rm <N> [--force] [--container\|--sandbox]` | `docker rm -f codeo-<owner>-<N>; docker volume rm codeo-<owner>-<N>` | Removes the issue's container after an ownership check and a safe check (see *Removing a finished container*). |
+| `codeo go <N> [--container\|--sandbox] [--yes]` | none | Starts issue N from the home clone, prints the container name it resolved, and opens its container (see *Starting and finishing an issue with one command*). |
 | `codeo done <N> [--container\|--sandbox]` | none | Proves issue N finished, then removes its container with the safe `codeo rm`. |
 | `codeo default [container\|sandbox]` | none | Shows the saved default kind for `codeo issue`, or saves one. |
 | `codeo update`, `codeo help [<command>]`, `codeo --version`, `codeo completion bash|zsh` | none | Update the command, the scripts, the man page and the completions from the newest release (codeo's own repository) or the base branch (any other project) (`--version <tag>`, `-q`, `--color=when`, `--check` to list what would change and exit 100 without writing); print the help; print the command's version. |
 
 With no `<branch>`, `codeo issue <N>` looks for the branch that holds `.codeo/<N>/init.md` on origin: it fetches `.lookup.git` on every lookup and tests each origin branch. One match is the branch. With none, or with several, it prints one line naming what it found, asks for `codeo issue <N> <branch>` and starts nothing. `issue` starts a container or a sandbox: the flag `[--container|--sandbox]` says which, else the saved default in `~/codeo/default` (`codeo default container` or `codeo default sandbox` saves it, `codeo default` shows it, and a container is the default when none is saved; when `codeo default <kind>` cannot create the directory it keeps the file in, it prints one line, `codeo: could not create <dir>`, and exits 1). `--rebuild` is a usage error when the kind is a sandbox, whether by flag or by the saved default; the usage message says why. `shell`, `open` and `rm` look at the host instead: a Docker container `codeo-<N>` and an sbx sandbox `codeo-<N>`. When only one exists it is used. When `docker` or `sbx` fails to list, `codeo` warns on stderr and, unless `--container` or `--sandbox` names the kind, stops with one line asking for the flag, because the other kind may hold `codeo-<N>`; nothing runs. With neither, `codeo` prints one line naming `codeo issue <N>` and exits 1; with both, it prints one line and `--container` or `--sandbox` picks. `.sbx/README.md` describes the sandbox side.
 
-`codeo list` prints one row per issue container or sandbox, containers first, each kind by number: `#<N>  <kind>  <state>  <branch>`. The state of a container is `running`, `paused`, `restarting` or `stopped`, and of a sandbox `running`, `detached` or `stopped`. The branch is read from the running container or from the sandbox's clone in `~/codeo`, and is `-` for a stopped container or a sandbox with no clone. `list` starts nothing. When an installed program fails to list, `codeo list` prints a warning on stderr, still prints what the other program shows, withholds `no issue containers or sandboxes` and exits 1. With nothing to list it prints `no issue containers or sandboxes`; with neither `docker` nor `sbx` installed it says so and exits 1.
+`codeo list` prints one row per issue container (yours, and those made before owners) or sandbox, containers first, each kind by number: `#<N>  <kind>  <state>  <branch>`. The state of a container is `running`, `paused`, `restarting` or `stopped`, and of a sandbox `running`, `detached` or `stopped`. The branch is read from the running container or from the sandbox's clone in `~/codeo`, and is `-` for a stopped container or a sandbox with no clone. `list` starts nothing. When an installed program fails to list, `codeo list` prints a warning on stderr, still prints what the other program shows, withholds `no issue containers or sandboxes` and exits 1. With nothing to list it prints `no issue containers or sandboxes`; with neither `docker` nor `sbx` installed it says so and exits 1.
 
 A bad or missing argument, or an unknown command, prints the short usage on stderr, followed by a `Try 'codeo <command> --help'` line naming the command's own help (`Try 'codeo --help'` when the command has no help page of its own: an unknown command, none, or `--version`, which is not a command, or `help` followed by extra words), and exits 2 without running `docker`, `sbx`, `git`, `curl` or a script. Otherwise, for the commands that run a script (`home`, `issue`, `shell`, `open`, and `rm` of a sandbox), the exit status is the called script's. `--help` exits 0 and runs nothing; see *Help, exit codes and the manual* below.
 
@@ -389,7 +395,7 @@ A container whose clone lacks the role script and the guard overlays, such as on
 
 ## Using this in another project
 
-Everything above names codeo's own containers (`codeo-home`, `codeo-<N>`, `kbajpai/codeo`). Another project gets its own copy of these files, rendered from the plugin's `templates/containers/` with the project's names.
+Everything above names codeo's own containers (`codeo-<owner>-home`, `codeo-<owner>-<N>`, `kbajpai/codeo`). Another project gets its own copy of these files, rendered from the plugin's `templates/containers/` with the project's names.
 
 **Where the files come from.** `/codeo:setup --containers`, or `scripts/codeo-init.sh --env containers` from outside Claude Code, writes `.codeo/config.json` and then the container files into the project. [Adopting codeo with containers](../docs/setting-up.md#adopting-codeo-with-containers) describes both ways, and [docs/container-templates.md](../docs/container-templates.md) is the reference for the files, the names and the placeholders.
 
@@ -409,10 +415,13 @@ Each file gets one line, `containers: wrote <path>`, `containers: skip <path>` o
 
 | What | Name |
 |---|---|
-| Home container, its clone and its volume | `<codename>-home` |
-| Issue container, its clone and its volume | `<codename>-<N>` |
-| Volumes shared by every container | `<codename>-gh` and `<codename>-git` |
-| Image of an issue container | `<codename>-dev:<codename>-<N>` |
+| Home container, its hostname and its volume | `<codename>-<owner>-home` |
+| Issue container, its hostname and its volume | `<codename>-<owner>-<N>` |
+| Clone folder of the home container, of an issue container | `<codename>-home`, `<codename>-<N>` |
+| Credential volumes, one pair per owner | `<codename>-gh-<owner>` and `<codename>-git-<owner>` |
+| Image of an issue container | `<codename>-dev:<codename>-<owner>-<N>` |
+
+`<owner>` is `CODEO_OWNER`, else `id -un`; the names carry its slug (lowercase `[a-z0-9-]`, at most 24 characters) and the labels carry the raw value. A container is labelled `codeo.owner`, `codeo.repo` (`<owner>/<name>`, lowercase) and `codeo.kind` (`home` or `issue`); its `/workspaces` volume is labelled `codeo.owner`, `codeo.repo` and `codeo.branch`. A container opened through VS Code keeps the bare name `<codename>-home` or `<codename>-<N>` and the shared `<codename>-gh` and `<codename>-git` volumes.
 
 **Where the `codeo` command downloads from.** The `codeo` command, and the scripts it downloads, come from the project's own repository on its base branch: `https://raw.githubusercontent.com/<owner>/<repo>/<base>`, where `<base>` is `baseBranch` in the config (default `main`). Commit `.devcontainer/`, `.sbx/` and `.codeo/` to that branch first, then install the command from the project's own copy:
 
@@ -438,11 +447,13 @@ Nothing inside a container removes a container. After a finished close, `/codeo:
 
 After `/codeo:close` finishes, the container holds no lock and is `stale`, so `/codeo:triage` and `/codeo:cleanup` run in a home checkout (the host clone named `codeo-home`, or the `codeo-home` container), and the finished close's closing block names it. The removal command is printed only for a workflow hosted in a container or an sbx sandbox. For a sandbox (a lock with `sandbox:`) `/codeo:close` prints the same `codeo rm <N>`, which runs `bash codeo-sandbox.sh end <N>`; `.sbx/README.md` describes that route.
 
-After a stash `/codeo:close` prints no removal command. The resume, `/codeo:init #<N>` in a home checkout, opens a new `codeo-<N>` container, and two containers cannot share a name (Docker reports `name already in use`), so remove the old one first, on the host, with `codeo rm <N>`, once `git status` in it shows nothing unpushed (by hand: `docker rm -f codeo-<N>; docker volume rm codeo-<N>`). The command-line route needs the same removal before `bash codeo-container.sh issue <N> <branch>` opens the resumed workflow; without it `issue` refuses the existing container.
+After a stash `/codeo:close` prints no removal command. The resume, `/codeo:init #<N>` in a home checkout, opens a new `codeo-<owner>-<N>` container, and two containers cannot share a name (Docker reports `name already in use`), so remove the old one first, on the host, with `codeo rm <N>`, once `git status` in it shows nothing unpushed (by hand: `docker rm -f codeo-<owner>-<N>; docker volume rm codeo-<owner>-<N>`). The command-line route needs the same removal before `bash codeo-container.sh issue <N> <branch>` opens the resumed workflow; without it `issue` refuses the existing container.
 
 After an abandon it prints none either. With the branch kept, the container holds nothing the branch lacks and may be removed on the host with `codeo rm <N>` (by hand, the same `docker rm -f` and `docker volume rm` commands). With the branch deleted, the container holds the only copy of the work: do not remove it. `/codeo:triage` runs in a home checkout in both cases.
 
 `/codeo:cleanup` lists finished issues only, those with a `.codeo/done/<N>` entry on the base branch, so it never lists a stashed or abandoned one.
+
+**The ownership gate.** A container belongs to the owner in its `codeo.owner` label and to the repository in its `codeo.repo` label (`<owner>/<name>`, lowercase). `codeo rm`, `codeo shell`, and `codeo home` and `codeo issue` (`--rebuild` included) read both with `docker inspect`, which changes nothing, before they start, restart, stop or remove anything. A container of another owner, or of another repository, is refused with exit 1 and nothing touched: `codeo-<owner>-<N> belongs to <other>; nothing was touched (run it as that user, or set CODEO_OWNER=<other>)`. A label `docker inspect` cannot read is refused too (`could not read the owner of <name>; nothing was touched`). `--force` lifts the check for unpushed work, not this refusal. `CODEO_OWNER=<other>` makes the command act on the container of that owner, whose name it then finds. Two owners whose names make the same slug are told apart by the raw label, and the second is refused.
 
 `codeo rm <N>` removes a container from the host, so the commands below need not be typed. It starts a stopped container, runs `git fetch --prune origin` in `/workspaces/codeo-<N>` through `docker exec` (so a branch deleted on origin is not still counted as pushed), then looks for work that exists only in the container and refuses when it finds any of these, listing up to 10 lines of each:
 
@@ -453,15 +464,17 @@ After an abandon it prints none either. With the branch kept, the container hold
 
 A container `codeo` does not know it started (one that was running, or any container when `docker ps -a` failed, because `codeo` then cannot tell) is read a second time, except when `docker inspect` failed and `--force` was not given (see below). When the first read finds nothing, `codeo` runs `docker restart` on it, which ends any shell or agent attached to the container, and reads it again without fetching; a change found then refuses the removal and the container is left running. A container `codeo` knows it started is read once. The restart narrows the window in which a write lands between the check and the removal; it does not close it, because a `docker exec` started in the second after the restart can still slip through. A restart that fails is a check that could not run, and the container may then be left stopped.
 
-A refusal removes nothing and names `codeo rm <N> --force`. When the check cannot run (the container will not start, either fetch fails, the restart fails, or an `exec` fails) it also removes nothing, and says how to remove the container by hand. In both cases a container `codeo` knows it started is stopped again first, and when that `docker stop` fails `codeo` prints `codeo: could not stop codeo-<N> again; it is left running`. `--force` skips the refusal, prints what it did not keep, and removes also when the check cannot run, saying so. `--force` prints no stop-failure line: the container is removed, and when `docker rm -f` fails and the container is still listed (or the listing fails) that failure is the removal's own error, `could not remove container codeo-<N>`. A clean container is removed without it.
+A refusal removes nothing and names `codeo rm <N> --force`. When the check cannot run (the container will not start, either fetch fails, the restart fails, or an `exec` fails) it also removes nothing, and says how to remove the container by hand. In both cases a container `codeo` knows it started is stopped again first, and when that `docker stop` fails `codeo` prints `codeo: could not stop codeo-<owner>-<N> again; it is left running`. `--force` skips the refusal, prints what it did not keep, and removes also when the check cannot run, saying so. `--force` prints no stop-failure line: the container is removed, and when `docker rm -f` fails and the container is still listed (or the listing fails) that failure is the removal's own error, `could not remove container codeo-<owner>-<N>`. A clean container is removed without it.
 
-Before the check above reads or restarts anything, `codeo` asks `docker inspect` what is mounted at `/workspaces` in the container (it works on a stopped container), then reads the repository. When `docker inspect` fails and `--force` is not given, the container is read once, not restarted, and nothing is removed, so no shell or agent is ended for a refusal. A container `codeo` knows it started for that read is stopped again, so the refusal leaves it as it found it; when that `docker stop` fails, `codeo` prints `codeo: could not stop codeo-<N> again; it is left running` and the refusal is otherwise unchanged (if `docker ps -a` itself fails, `codeo` cannot tell, and a stopped container it started is left running). A refusal after the restart can still come from the second read, a failed restart, a failed `docker rm` or a failed `docker volume rm`. The check above speaks for the volume only when that is the named volume `codeo-<N>`. When `/workspaces` is anything else (a bind mount, another volume, none), the container and the image are removed, the volume `codeo-<N>` stays, and one line says so and names `docker volume rm codeo-<N>`; with `--force` the volume is removed too, and a line says that what `/workspaces` mounts was not checked as the volume. When `docker inspect` fails, `codeo` removes nothing and says how to remove the container by hand; with `--force` the container is restarted and read twice as usual, and it says it could not check what `/workspaces` mounts and removes the volume anyway.
+Before the check above reads or restarts anything, `codeo` asks `docker inspect` what is mounted at `/workspaces` in the container (it works on a stopped container), then reads the repository. When `docker inspect` fails and `--force` is not given, the container is read once, not restarted, and nothing is removed, so no shell or agent is ended for a refusal. A container `codeo` knows it started for that read is stopped again, so the refusal leaves it as it found it; when that `docker stop` fails, `codeo` prints `codeo: could not stop codeo-<owner>-<N> again; it is left running` and the refusal is otherwise unchanged (if `docker ps -a` itself fails, `codeo` cannot tell, and a stopped container it started is left running). A refusal after the restart can still come from the second read, a failed restart, a failed `docker rm` or a failed `docker volume rm`. The check above speaks for the volume only when that is the named volume `codeo-<owner>-<N>`. When `/workspaces` is anything else (a bind mount, another volume, none), the container and the image are removed, the volume `codeo-<owner>-<N>` stays, and one line says so and names `docker volume rm codeo-<owner>-<N>`; with `--force` the volume is removed too, and a line says that what `/workspaces` mounts was not checked as the volume. When `docker inspect` fails, `codeo` removes nothing and says how to remove the container by hand; with `--force` the container is restarted and read twice as usual, and it says it could not check what `/workspaces` mounts and removes the volume anyway.
 
-The removal is `docker rm -f codeo-<N>`, `docker volume rm codeo-<N>` and `docker rmi codeo-dev:codeo-<N>`. A failed container or volume removal stops with an error (a volume failure says the container is already removed), and a failed image removal is only a warning, `codeo: warning: could not remove image codeo-dev:codeo-<N>`, given when the container or the volume was removed. With `--force`, a container that is already gone is not an error: its volume and image are still removed. The last line reports only what was removed. When the container and the volume both went it is `removed codeo-<N> (the Claude Code login on its volume is gone with it)`; otherwise it lists what did go, for example `removed container codeo-<N>, image codeo-dev:codeo-<N>`. When none of the three existed it is the error `nothing named codeo-<N> to remove`.
+The removal is `docker rm -f codeo-<owner>-<N>`, `docker volume rm codeo-<owner>-<N>` and `docker rmi codeo-dev:codeo-<owner>-<N>`. A failed container or volume removal stops with an error (a volume failure says the container is already removed), and a failed image removal is only a warning, `codeo: warning: could not remove image codeo-dev:codeo-<owner>-<N>`, given when the container or the volume was removed. With `--force`, a container that is already gone is not an error: its volume and image are still removed. The last line reports only what was removed. When the container and the volume both went it is `removed codeo-<owner>-<N> (the Claude Code login on its volume is gone with it)`; otherwise it lists what did go, for example `removed container codeo-<owner>-<N>, image codeo-dev:codeo-<owner>-<N>`. When none of the three existed it is the error `nothing named codeo-<owner>-<N> to remove`.
 
 ```mermaid
 flowchart TD
-    A["codeo rm N, container"] --> M["docker inspect: what is mounted at /workspaces"]
+    A["codeo rm N, container"] --> O{"ownership gate: docker inspect reads the labels owner and repo"}
+    O -- "another owner or repository, or a label that cannot be read, --force or not" --> Q0["refuse: nothing started, stopped or removed"]
+    O -- "yours, or no owner label (a note: line)" --> M["docker inspect: what is mounted at /workspaces"]
     M --> B["start if stopped; fetch --prune origin; fetch pull-request heads"]
     B -- "no such container, no --force" --> Q["refuse: nothing removed (a container codeo knows it started for the read is stopped again, or reported as left running when the stop fails)"]
     B -- "no such container, --force" --> G
@@ -479,14 +492,14 @@ flowchart TD
     X -- "--force" --> F
     R -- "no --force" --> Q
     X -- "no --force" --> Q
-    F -- "volume codeo-N" --> G["docker rm -f, volume rm, docker rmi"]
+    F -- "volume codeo-OWNER-N" --> G["docker rm -f, volume rm, docker rmi"]
     F -- "anything else, --force" --> G
     F -- "anything else, no --force" --> H["remove container and image, keep the volume (and say so when it exists)"]
     F -- "inspect failed, --force" --> G
     F -- "inspect failed, no --force" --> Q
-    G -- "docker rm -f failed (with --force, only when the follow-up docker ps -a listing fails or still lists the container), or volume rm failed and the volume still exists" --> Y["error: could not remove container or volume codeo-N"]
+    G -- "docker rm -f failed (with --force, only when the follow-up docker ps -a listing fails or still lists the container), or volume rm failed and the volume still exists" --> Y["error: could not remove container or volume codeo-OWNER-N"]
     H -- "docker rm -f failed" --> Y
-    G --> Z["last line: what was removed; or nothing named codeo-N to remove"]
+    G --> Z["last line: what was removed; or nothing named codeo-OWNER-N to remove"]
     H --> Z
 ```
 
@@ -494,7 +507,7 @@ For a sandbox `codeo rm <N> [--force]` runs `bash codeo-sandbox.sh end <N> [--fo
 `end <N> --force` when the fetch left no branches, after which `codeo` adds `codeo: codeo rm <N> --force removes it anyway`, because `end <N> --force` is not a command a `codeo` user can type).
 The refusals for a sandbox that does not exist (`no sandbox codeo-<N>`), a failed `sbx ls` (`could not list sandboxes with <sbx>`), a missing clone, a failed `git fetch origin`, the pull-request heads, reading the refs of the clone (`could not read the refs of <dir>, nothing removed`), listing the commits, checking for uncommitted work or the final `sbx rm` (`could not remove codeo-<N>`) name no command. Fixing what failed and running it again is the remedy, except for the first and the third. After `no sandbox codeo-<N>` nothing is left to remove. For a missing clone, running it again fails the same way, because the script refuses at the missing clone with or without `--force`, and the way out is `sbx rm --force codeo-<N>` (it discards whatever the sandbox holds); `codeo rm <N> --force` prints that command after the script's line when `sbx ls` still lists the sandbox. With `--force` it is `to remove it anyway, discarding whatever it holds: sbx rm --force codeo-<N>`, added only when `sbx ls` still lists `codeo-<N>` (or cannot list, or no `sbx` program is installed) and the script's own message does not already name `sbx rm --force codeo-<N>`; after `no sandbox codeo-<N>` or `removed codeo-<N>, but could not … its refs` it adds nothing.
 
-The two `/codeo:` commands above only print, and what they print is `codeo rm <N>`. That command serves a container opened from the command line too; removing its volume also removes its Claude Code login. Without the `codeo` command the same removal, by hand, is `docker rm -f codeo-<N>; docker volume rm codeo-<N>; docker image rm codeo-dev:codeo-<N>`. Run the commands in a shell on the host, and run `git status` in that clone first: unpushed work is lost with the volume. The home container has no container engine on purpose and no Docker socket is mounted into it, so it cannot run the commands for you.
+The two `/codeo:` commands above only print, and what they print is `codeo rm <N>`. That command serves a container opened from the command line too; removing its volume also removes its Claude Code login. Without the `codeo` command the same removal, by hand, is `docker rm -f codeo-<owner>-<N>; docker volume rm codeo-<owner>-<N>; docker image rm codeo-dev:codeo-<owner>-<N>`. Run the commands in a shell on the host, and run `git status` in that clone first: unpushed work is lost with the volume. The home container has no container engine on purpose and no Docker socket is mounted into it, so it cannot run the commands for you.
 
 ## The tracking comment
 
@@ -529,11 +542,11 @@ sequenceDiagram
 
 ## The folder rule
 
-The clone folder is the container's Docker name (`runArgs` `--name=${containerWorkspaceFolderBasename}`). Docker accepts names that match `[a-zA-Z0-9][a-zA-Z0-9_.-]+` and refuses anything else before any script runs, so a container cannot start with another folder and the start script never gets to report it. Use the folders above; if you typed another, remove the container and clone again with the right folder.
+The clone folder is the Docker name of a container opened through VS Code (`runArgs` `--name=${containerWorkspaceFolderBasename}`). Docker accepts names that match `[a-zA-Z0-9][a-zA-Z0-9_.-]+` and refuses anything else before any script runs, so a container cannot start with another folder and the start script never gets to report it. Use the folders above; if you typed another, remove the container and clone again with the right folder.
 
-A container opened from the command line is named by the script, not by a folder, so this rule cannot be broken there.
+A container opened from the command line is named by the script, from its owner and its number, not by a folder, so this rule cannot be broken there.
 
-The Docker name is the folder's name, so two containers whose folders share a name cannot both exist, also while the first is stopped. This happens when a host folder is opened with **Reopen in Container** from two paths with the same last name (`~/a/codeo` and `~/b/codeo`): Docker reports `name already in use`. Give one of them another folder name, or use the named-volume flow above, whose folders `codeo-home` and `codeo-<N>` never clash.
+The Docker name of a container opened through VS Code is the folder's name, so two containers whose folders share a name cannot both exist, also while the first is stopped. This happens when a host folder is opened with **Reopen in Container** from two paths with the same last name (`~/a/codeo` and `~/b/codeo`): Docker reports `name already in use`. Give one of them another folder name, or use the named-volume flow above, whose folders `codeo-home` and `codeo-<N>` never clash.
 
 ## Rebuilding
 
@@ -541,6 +554,12 @@ A container created before the name was the clone folder alone has a different D
 
 A container created before the move to Ubuntu 26.04 is still on the older image. Rebuild it once (**Dev Containers: Rebuild Container**) to get the new one. The clone and the `codeo-gh` and `codeo-git` volumes are kept. Expect all of `~/.claude` to be lost on a rebuild (the Claude Code login, past sessions and user settings), because it is not on a volume: run `claude auth login` again, and the start script reinstalls the plugins.
 
-A container opened from the command line is rebuilt with `bash codeo-container.sh home --rebuild` or `bash codeo-container.sh issue <N> <branch> --rebuild`; with the `codeo` command, `codeo home --rebuild` or `codeo issue <N> [<branch>] --rebuild`. It removes the container, builds the image again and starts a new container. The volumes are kept: the clone, `/workspaces/.claude` (the Claude Code login and sessions), `codeo-gh` and `codeo-git`. The command-line route also needs the old container and volume removed before `issue` opens a resumed workflow of the same number: `docker rm -f codeo-<N>; docker volume rm codeo-<N>`.
+A container opened from the command line is rebuilt with `bash codeo-container.sh home --rebuild` or `bash codeo-container.sh issue <N> <branch> --rebuild`; with the `codeo` command, `codeo home --rebuild` or `codeo issue <N> [<branch>] --rebuild`. A rebuild runs in this order: the ownership check, the image build, the volume check, the removal of the old container, the creation of the volume when it is missing, and the new container. The image is built before the old container is removed, so a failed build, or a volume the check refuses, leaves the old container as it was. The volumes are kept: the clone, `/workspaces/.claude` (the Claude Code login and sessions), `codeo-gh-<owner>` and `codeo-git-<owner>`. A volume is created with the labels `codeo.owner`, `codeo.repo` and `codeo.branch`, and an existing one is reused only when all three match the caller, the project and the branch; a volume that belongs to another owner, repository or branch is refused with `volume <name> belongs to <owner> (repo <repo>, branch <branch>); not reused: docker volume rm <name> once nothing in it is needed`. The command-line route also needs the old container and volume removed before `issue` opens a resumed workflow of the same number: `docker rm -f codeo-<owner>-<N>; docker volume rm codeo-<owner>-<N>`.
 
 A container whose Dockerfile differs from the clone's, or that records none, is reported at start and by `/codeo:doctor`; a command-line rebuild is the fix, and it records what it built from (see *What the image records*).
+
+### Containers made before owners
+
+A container made before containers had an owner is named `codeo-<N>` or `codeo-home` and has no `codeo.owner` label. `codeo` finds it by that name when no container named for the caller exists, prints `codeo: note: using codeo-<N>, made before containers had an owner`, and treats it as the caller's own: the ownership gate lets it through with a `note:` line. A legacy-named container labelled for another owner is not adopted. `--rebuild` re-creates it under the same name, carrying the `codeo.owner`, `codeo.repo` and `codeo.kind` labels.
+
+A volume with no `codeo.owner` label is reused only when the container being rebuilt mounted it; any other unlabeled volume is refused with `volume <name> has no owner record and no container of yours uses it; not reused: docker volume rm <name> once nothing in it is needed`. A reused unlabeled volume stays unlabeled until it is removed and created again.
