@@ -897,7 +897,7 @@ t_host_kinds_exact_name() {
 # <dir> <sub> prints $d/g_<sub> (g_branch defaults to main) and fails for fetch when fetch_fail
 # exists, or for the git subcommand named in exec_fail; docker ps lists nothing once docker rm ran when gone_after_rm exists; docker start fails too when gone exists; docker start, rm, volume rm and rmi fail when start_fail, rm_fail, vol_fail, rmi_fail exist;
 # docker inspect prints $d/mounts (default "volume codeo-alice-5") and fails when inspect_fail exists (label reads fail when label_fail exists); docker volume inspect
-# and rm fail when vol_gone exists; docker restart fails when restart_fail exists; docker stop fails when stop_fail exists; once docker restart is in the calls file, $d/g2_<sub> (when it
+# and rm fail when vol_gone exists (volume inspect prints the codeo.owner and codeo.repo labels from $d/vol_owner and $d/vol_repo, and fails for them when vol_label_fail exists; volume ls lists codeo-alice-5 unless vol_gone exists); docker restart fails when restart_fail exists; docker stop fails when stop_fail exists; once docker restart is in the calls file, $d/g2_<sub> (when it
 # exists) replaces $d/g_<sub> as the output of docker exec ... git -C <dir> <sub>.
 rm_stubs() {
     cat >"$cm_dir/bin/docker" <<'STUB'
@@ -917,7 +917,15 @@ case "$1" in
     rm) [[ ! -e "$d/rm_fail" ]] || exit 1 ;;
     volume)
         [[ "$2" != inspect && "$2" != rm || ! -e "$d/vol_gone" ]] || exit 1
-        [[ "$2" != rm || ! -e "$d/vol_fail" ]] || exit 1 ;;
+        [[ "$2" != rm || ! -e "$d/vol_fail" ]] || exit 1
+        if [[ "$2" == inspect && "$*" == *Labels* ]]; then
+            [[ ! -e "$d/vol_label_fail" ]] || exit 1
+            case "$*" in
+                *codeo.owner*) cat "$d/vol_owner" 2>/dev/null || true ;;
+                *codeo.repo*) cat "$d/vol_repo" 2>/dev/null || true ;;
+            esac
+        fi
+        if [[ "$2" == ls ]]; then [[ -e "$d/vol_gone" ]] || echo codeo-alice-5; fi ;;
     inspect)
         case "$*" in
             *codeo.owner*) [[ ! -e "$d/label_fail" ]] || exit 1; cat "$d/owner" 2>/dev/null || true ;;
@@ -1149,7 +1157,7 @@ t_rm_container_clean() {
     cm_run rm 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     local want
-    want=$'docker ps -a --format {{.Names}}\nsbx ls\ndocker ps -a --format {{.Names}}\ndocker inspect --format {{index .Config.Labels "codeo.owner"}} codeo-alice-5\ndocker inspect --format {{index .Config.Labels "codeo.repo"}} codeo-alice-5\ndocker inspect -f {{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Type}} {{.Name}}{{end}}{{end}} codeo-alice-5\ndocker ps -a --format {{.Names}} {{.State}}\ndocker exec codeo-alice-5 git -C /workspaces/codeo-alice-5 fetch --prune origin\ndocker exec codeo-alice-5 git -C /workspaces/codeo-alice-5 fetch origin +refs/pull/*/head:refs/remotes/origin/pr/*\ndocker exec codeo-alice-5 git -C /workspaces/codeo-alice-5 status --porcelain --untracked-files=normal\ndocker exec codeo-alice-5 git -C /workspaces/codeo-alice-5 stash list\ndocker exec codeo-alice-5 git -C /workspaces/codeo-alice-5 branch --show-current\ndocker exec codeo-alice-5 git -C /workspaces/codeo-alice-5 rev-list --branches --not --remotes=origin\ndocker restart codeo-alice-5\ndocker exec codeo-alice-5 git -C /workspaces/codeo-alice-5 status --porcelain --untracked-files=normal\ndocker exec codeo-alice-5 git -C /workspaces/codeo-alice-5 stash list\ndocker exec codeo-alice-5 git -C /workspaces/codeo-alice-5 branch --show-current\ndocker exec codeo-alice-5 git -C /workspaces/codeo-alice-5 rev-list --branches --not --remotes=origin\ndocker rm -f codeo-alice-5\ndocker volume rm codeo-alice-5\ndocker rmi codeo-dev:codeo-alice-5'
+    want=$'docker ps -a --format {{.Names}}\nsbx ls\ndocker ps -a --format {{.Names}}\ndocker inspect --format {{index .Config.Labels "codeo.owner"}} codeo-alice-5\ndocker inspect --format {{index .Config.Labels "codeo.repo"}} codeo-alice-5\ndocker inspect -f {{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Type}} {{.Name}}{{end}}{{end}} codeo-alice-5\ndocker ps -a --format {{.Names}} {{.State}}\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 fetch --prune origin\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 fetch origin +refs/pull/*/head:refs/remotes/origin/pr/*\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 status --porcelain --untracked-files=normal\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 stash list\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 branch --show-current\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 rev-list --branches --not --remotes=origin\ndocker restart codeo-alice-5\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 status --porcelain --untracked-files=normal\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 stash list\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 branch --show-current\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 rev-list --branches --not --remotes=origin\ndocker rm -f codeo-alice-5\ndocker volume rm codeo-alice-5\ndocker rmi codeo-dev:codeo-alice-5'
     [[ "$(cat "$cm_dir/calls")" == "$want" ]] || fail "calls: $(tr '\n' '|' <"$cm_dir/calls")"
     [[ "$cm_out" == "removed codeo-alice-5"* ]] || fail "stdout: $cm_out"
     grep -qi 'login' <<<"$cm_out" || fail "no login note: $cm_out"
@@ -1214,7 +1222,7 @@ t_rm_check_prunes_and_sees_untracked() {
     rm_stubs
     cm_run rm 5 --container
     local pr_line prune_line
-    prune_line=$(grep -nF 'docker exec codeo-alice-5 git -C /workspaces/codeo-alice-5 fetch --prune origin' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
+    prune_line=$(grep -nF 'docker exec codeo-alice-5 git -C /workspaces/codeo-5 fetch --prune origin' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
     [[ -n "$prune_line" ]] || fail "no fetch --prune"
     pr_line=$(grep -nF 'refs/pull/*/head' "$cm_dir/calls" | head -1 | cut -d: -f1 || true)
     [[ -n "$pr_line" && "$prune_line" -lt "$pr_line" ]] || fail "prune not before pull-request fetch"
@@ -3527,6 +3535,24 @@ t_rm_finds_own_container() {
     [[ "$cm_out" == "removed codeo-alice-5 "* ]] || fail "stdout: $cm_out"
 }
 
+# The repository a container must belong to follows CODEO_REPO_URL, as the launcher's does.
+t_rm_repo_follows_codeo_repo_url() {
+    cm_setup "$current"
+    rm_stubs
+    echo someone/fork >"$cm_dir/repo_label"
+    CODEO_REPO_URL=https://github.com/Someone/Fork.git cm_run rm 5
+    [[ "$cm_status" -eq 0 ]] || fail "fork: exit $cm_status, err: $cm_err"
+    expect_call "docker rm -f codeo-alice-5"
+    # without it the container of a fork is another repository's
+    cm_setup "$current"
+    rm_stubs
+    echo someone/fork >"$cm_dir/repo_label"
+    cm_run rm 5
+    [[ "$cm_status" -eq 1 ]] || fail "no url: exit $cm_status, want 1"
+    expect_nothing_removed
+    grep -qF 'belongs to repo someone/fork' <<<"$cm_err" || fail "stderr: $cm_err"
+}
+
 t_rm_finds_legacy_container() {
     cm_setup "$current"
     rm_stubs
@@ -3548,6 +3574,85 @@ t_rm_finds_legacy_container() {
     cm_run rm 5
     [[ "$cm_status" -eq 1 ]] || fail "bob's legacy: exit $cm_status, want 1"
     ! grep -qE '^docker (start|restart|stop|exec|rm|rmi|volume rm) .*codeo-5( |$)' "$cm_dir/calls" || fail "bob's legacy container was touched: $(tr '\n' "|" <"$cm_dir/calls")"
+}
+
+# The clone folder is named for the issue (codeo-5), not for the container (codeo-alice-5).
+t_rm_reads_the_clone_folder_named_for_the_issue() {
+    cm_setup "$current"
+    rm_stubs
+    cm_run rm 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "docker exec codeo-alice-5 git -C /workspaces/codeo-5 fetch --prune origin"
+    ! grep -q 'git -C /workspaces/codeo-alice-' "$cm_dir/calls" || fail "read the owner-named folder: $(tr '\n' '|' <"$cm_dir/calls")"
+}
+
+t_rm_home_container_reads_the_home_folder() {
+    cm_setup "$current"
+    rm_stubs
+    echo codeo-alice-home >"$cm_dir/psnames"
+    local rc=0
+    ( # shellcheck disable=SC1090
+        cd "$cm_dir" && PATH="$cm_dir/bin:$PATH" bash -c '
+            source <(sed -n "/^container_read()/,/^}/p" "$1" | sed "s|@CODENAME@|codeo|g")
+            container_read codeo-alice-home' _ "$script" >/dev/null 2>&1
+    ) || rc=$?
+    grep -qF 'git -C /workspaces/codeo-home status' "$cm_dir/calls" || fail "home folder not read: $(tr '\n' '|' <"$cm_dir/calls")"
+}
+
+t_list_reads_the_branch_of_a_running_owner_container() {
+    cm_setup "$current"
+    list_stubs
+    rm -f "$cm_home"/*.sh
+    printf 'codeo-alice-5 running\n' >"$cm_dir/docker_out"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    echo feat/5-x >"$cm_dir/dbranch_codeo-alice-5"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == '#5  container  running  feat/5-x' ]] || fail "output: $cm_out"
+    expect_call "docker exec codeo-alice-5 git -C /workspaces/codeo-5 branch --show-current"
+    ! grep -q 'git -C /workspaces/codeo-alice-' "$cm_dir/calls" || fail "owner-named folder: $(cat "$cm_dir/calls")"
+}
+
+# With no container listed, --force still reads the volume: another owner's or repository's is never removed.
+t_rm_force_without_container_refuses_a_foreign_volume() {
+    local what
+    for what in owner repo; do
+        cm_setup "$current"
+        rm_stubs
+        touch "$cm_dir/gone"
+        if [[ "$what" == owner ]]; then echo bob >"$cm_dir/vol_owner"; else echo alice >"$cm_dir/vol_owner"; echo other/repo >"$cm_dir/vol_repo"; fi
+        cm_run rm 5 --container --force
+        [[ "$cm_status" -eq 1 ]] || fail "$what: exit $cm_status, want 1"
+        ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "removed something: $(tr '\n' '|' <"$cm_dir/calls")"
+        if [[ "$what" == owner ]]; then
+            grep -qF 'volume codeo-alice-5 belongs to bob; nothing was touched' <<<"$cm_err" || fail "$what: stderr: $cm_err"
+        else
+            grep -qF 'volume codeo-alice-5 belongs to repo other/repo' <<<"$cm_err" || fail "$what: stderr: $cm_err"
+        fi
+    done
+}
+
+t_rm_force_without_container_removes_an_own_or_unlabeled_volume() {
+    local what
+    for what in own unlabeled; do
+        cm_setup "$current"
+        rm_stubs
+        touch "$cm_dir/gone"
+        if [[ "$what" == own ]]; then echo alice >"$cm_dir/vol_owner"; echo kbajpai/codeo >"$cm_dir/vol_repo"; fi
+        cm_run rm 5 --container --force
+        [[ "$cm_status" -eq 0 ]] || fail "$what: exit $cm_status, err: $cm_err"
+        expect_call "docker volume rm codeo-alice-5"
+    done
+}
+
+t_rm_force_without_container_refuses_an_unreadable_volume() {
+    cm_setup "$current"
+    rm_stubs
+    touch "$cm_dir/gone" "$cm_dir/vol_label_fail"
+    cm_run rm 5 --container --force
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "removed something: $(tr '\n' '|' <"$cm_dir/calls")"
+    grep -qF 'could not read the owner of volume codeo-alice-5; nothing was touched' <<<"$cm_err" || fail "stderr: $cm_err"
 }
 
 t_list_shows_only_own_and_legacy() {
@@ -3621,6 +3726,7 @@ t_rm_passes_a_set_repository_to_the_tracker_unchanged() {
     cm_setup "$current"
     rm_stubs_152
     rm_repo_tracker
+    echo https://example.com/other >"$cm_dir/repo_label" # what the launcher labels a container made against that URL
     local saved=${CODEO_REPO_URL-} was_set=${CODEO_REPO_URL+1}
     CODEO_REPO_URL=https://example.com/other.git
     rm_in_fork_checkout
@@ -4479,6 +4585,13 @@ cases=(
     t_rm_finds_own_container
     t_rm_finds_legacy_container
     t_list_shows_only_own_and_legacy
+    t_rm_reads_the_clone_folder_named_for_the_issue
+    t_rm_repo_follows_codeo_repo_url
+    t_rm_home_container_reads_the_home_folder
+    t_list_reads_the_branch_of_a_running_owner_container
+    t_rm_force_without_container_refuses_a_foreign_volume
+    t_rm_force_without_container_removes_an_own_or_unlabeled_volume
+    t_rm_force_without_container_refuses_an_unreadable_volume
     t_go_prints_the_resolved_name
     t_rm_marks_against_the_default_repository_from_a_fork_checkout
     t_rm_passes_a_set_repository_to_the_tracker_unchanged

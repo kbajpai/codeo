@@ -148,6 +148,11 @@ fallback_checks_unpushed_work() {
             [[ "$pre" == *"$needle"* ]] || fail "$f fallback lacks, before docker rm -f: $needle"
         done
         [[ "${pre#*fetch --prune origin}" == *'status --porcelain'*'stash list'*'rev-list --branches'* ]] || fail "$f fallback reads out of order"
+        # the owner is read before anything is started, and a foreign owner or a failed read stops the removal
+        for needle in 'docker inspect NAME' 'codeo.owner' 'an owner other than you or the read fails' 'an empty label'; do
+            [[ "$pre" == *"$needle"* ]] || fail "$f fallback lacks, before docker rm -f: $needle"
+        done
+        [[ "${pre%%'docker start NAME'*}" == *'codeo.owner'* ]] || fail "$f fallback starts NAME before reading its owner"
         for needle in 'codeo-<you>-{N}' 'codeo-{N}'; do
             [[ "$line" == *"$needle"* ]] || fail "$f fallback does not name $needle"
         done

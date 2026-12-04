@@ -774,7 +774,7 @@ docs_readme_states_the_hostname_difference() {
 }
 
 docs_readme_says_removal_leaves_the_image() {
-    grep -qF 'docker image rm codeo-dev:codeo-<N>' "$repo/.devcontainer/README.md" \
+    grep -qF 'docker image rm codeo-dev:codeo-<owner>-<N>' "$repo/.devcontainer/README.md" \
         || fail "the README does not say how to remove the image"
 }
 
@@ -786,7 +786,7 @@ docs_readme_describes_the_logins_as_todo_lines() {
 
 docs_readme_says_issue_refuses_an_existing_container() {
     local readme=$repo/.devcontainer/README.md needle
-    for needle in 'already exists' '--rebuild' 'shell <N>' 'docker volume rm codeo-<N>'; do
+    for needle in 'already exists' '--rebuild' 'shell <N>' 'docker volume rm codeo-<owner>-<N>'; do
         grep -qF -- "$needle" "$readme" || { fail "the README lacks '$needle'"; return; }
     done
 }

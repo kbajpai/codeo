@@ -103,6 +103,7 @@ ow_run() {
         TMPDIR="$ow_dir/tmp" CODEO_OWNER="$owner" CODEO_TRACK=/nonexistent CODEO_CONTEXT=/x \
         PATH="$ow_dir/bin" HOME="$ow_dir" GIT_CONFIG_GLOBAL="$ow_dir/gitconfig" \
         "$bash_abs" "$ow_dir/s/codeo-container.sh" "$@" >"$ow_dir/out" 2>"$ow_dir/err" || ow_rc=$?
+    # shellcheck disable=SC2034 # a documented output variable of ow_run, read by the callers that need stdout
     ow_out=$(<"$ow_dir/out")
     ow_err=$(<"$ow_dir/err")
 }
