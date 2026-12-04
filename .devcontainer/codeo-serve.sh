@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 10
+# codeo-template: 11
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -96,12 +96,14 @@ valid_branch() {
     [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$1" != *..* ]]
 }
 
-# owner_raw: who the containers belong to. Keep in step with .devcontainer/codeo-container.sh: CODEO_OWNER, else the owner
+# owner_raw: who the containers belong to. Keep in step with .devcontainer/codeo-container.sh: CODEO_OWNER (not in request mode), else the owner
 # serve.conf recorded when the service was installed (sshd runs this script without the engineer's environment), else the
 # login name (install ignores the record: it is what writes it).
+owner_from_env=1 # request sets 0: the service takes the owner from serve.conf only, never from what sshd or the client passes in
 owner_from_conf=1 # install sets 0: it records the owner, so an older record must not decide it
 owner_raw() {
-    local o=${CODEO_OWNER:-}
+    local o=""
+    if [[ "$owner_from_env" == 1 ]]; then o=${CODEO_OWNER:-}; fi
     if [[ -z "$o" && "$owner_from_conf" == 1 ]]; then o=$(conf_value owner); fi
     if [[ -z "$o" ]]; then o=$(id -un 2>/dev/null) || o=""; fi
     [[ -n "$o" && "$o" != *[[:cntrl:]]* ]] || die "cannot tell who the containers belong to: set CODEO_OWNER"
@@ -222,8 +224,12 @@ do_start() {
         last=$(tail -n 1 "$log")
         die "failed: ${last:-the container script exited $rc}"
     fi
+    # Both land in bash arithmetic: only plain digits are taken, anything else falls back to the default.
     tries=${CODEO_SERVE_LOCK_TRIES:-30}
     sleep_for=${CODEO_SERVE_LOCK_SLEEP:-2}
+    [[ "$tries" =~ ^[0-9]+$ ]] || tries=30
+    [[ "$sleep_for" =~ ^[0-9]+$ ]] || sleep_for=2
+    tries=$((10#$tries)) sleep_for=$((10#$sleep_for)) # "08" is not an octal number
     for ((i = 0; i < tries; i++)); do
         if lock_taken "$name" "$n"; then
             echo "serve: started $name" || true
@@ -477,6 +483,7 @@ main() {
     case "$1" in
         request)
             [[ $# -eq 1 ]] || usage
+            owner_from_env=0
             request
             ;;
         install | uninstall | check)

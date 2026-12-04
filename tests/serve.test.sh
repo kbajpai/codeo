@@ -106,7 +106,7 @@ echo done >"$SERVE_CTL/finished"
 exit "$(cat "$SERVE_CTL/container_rc" 2>/dev/null || echo 0)"
 STUB
 chmod +x "$scratch/bin/docker" "$scratch/bin/git" "$scratch/bin/uname" "$scratch/bin/ssh-keygen" "$scratch/home/codeo-container.sh"
-printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
 
 # req <command>: run `request` with SSH_ORIGINAL_COMMAND set to the command; sets rc, out and err.
 req() {
@@ -669,6 +669,34 @@ t_owner_comes_from_serve_conf() {
     grep -qx 'docker exec codeo-ann-lee-example-5 test -s /workspaces/codeo-5/.codeo/active' "$calls" || fail "lock check: $(<"$calls")"
 }
 
+t_lock_tries_that_is_not_a_number_runs_nothing() {
+    rm -f "$scratch/PWNED"
+    : >"$SERVE_CTL/lock"
+    : >"$calls"
+    rc=0
+    (cd "$scratch" && SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$scratch/home" CODEO_SERVE_LOCK_SLEEP=0 \
+        CODEO_SERVE_LOCK_TRIES='a[$(touch PWNED)]' PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err") || rc=$?
+    [[ ! -e "$scratch/PWNED" ]] || fail "the lock tries were evaluated"
+    [[ "$rc" == 0 && "$(tail -n 1 "$scratch/out")" == "serve: started codeo-tester-5" ]] || fail "no fallback: rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
+    : >"$calls"
+    rc=0
+    SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$scratch/home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP='x$(touch "$scratch/PWNED")' \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ ! -e "$scratch/PWNED" ]] || fail "the lock sleep was evaluated"
+    [[ "$rc" == 0 ]] || fail "sleep fallback: rc=$rc err=$(<"$scratch/err")"
+}
+
+t_owner_in_the_environment_does_not_reach_a_request() {
+    : >"$SERVE_CTL/lock"
+    : >"$calls"
+    rc=0
+    CODEO_OWNER=mallory SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$scratch/home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 && "$(tail -n 1 "$scratch/out")" == "serve: started codeo-tester-5" ]] || fail "rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
+    grep -q ' OWNER=tester$' "$calls" || fail "the container script got another owner: $(<"$calls")"
+    ! grep -q mallory "$calls" || fail "the environment owner reached the container script: $(<"$calls")"
+}
+
 t_install_records_the_owner() {
     inst_reset
     inst install
@@ -733,6 +761,8 @@ cases=(
     t_start_prints_output_then_started_and_failure_line
     t_check_and_install_see_an_emptied_volume
     t_owner_comes_from_serve_conf
+    t_lock_tries_that_is_not_a_number_runs_nothing
+    t_owner_in_the_environment_does_not_reach_a_request
     t_install_records_the_owner
     t_install_ignores_an_older_owner_record
     t_drop_line_keeps_mode_and_other_lines
