@@ -83,6 +83,8 @@ case_bash_behaviour() {
     [[ "$got" == "$want" ]] || fail "codeo help <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo default "")
     [[ "$got" == $'container\nsandbox' ]] || fail "codeo default <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    got=$(complete_with codeo serve "")
+    [[ "$got" == $'check\ninstall\nuninstall' ]] || fail "codeo serve <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo rm -- "")
     [[ -z "$got" ]] || fail "codeo rm -- <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo nosuch --)

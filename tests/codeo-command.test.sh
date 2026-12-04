@@ -120,7 +120,7 @@ exit 0
 STUB
     done
     chmod +x "$cm_dir/bin/uname" "$cm_dir/bin/security" "$cm_dir/bin/jq" "$cm_dir/bin/claude"
-    for n in codeo-container.sh codeo-sandbox.sh; do
+    for n in codeo-container.sh codeo-sandbox.sh codeo-serve.sh; do
         cat >"$cm_home/$n" <<'STUB'
 #!/bin/bash
 d=${0%/home/*}
@@ -207,6 +207,39 @@ t_home_runs_script() {
     cd "$repo"
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status"
     expect_call "codeo-container.sh home --rebuild pwd=$cm_home"
+}
+
+t_serve_runs_script() {
+    local sub
+    for sub in install uninstall check; do
+        cm_setup "$current-$sub"
+        cd "$cm_dir/h"
+        cm_run serve "$sub"
+        cd "$repo"
+        [[ "$cm_status" -eq 0 ]] || fail "$sub: exit $cm_status"
+        expect_call "codeo-serve.sh $sub pwd=$cm_home"
+    done
+}
+
+t_serve_bad_arguments_are_usage_errors() {
+    local a
+    for a in "" "install extra" "start 5 x" "request" "check --bogus" "Install"; do
+        cm_setup "$current"
+        # shellcheck disable=SC2086
+        cm_run serve $a
+        [[ "$cm_status" -eq 2 ]] || fail "serve $a: exit $cm_status, want 2"
+        [[ "$cm_err" == "usage: "* ]] || fail "serve $a: stderr: $cm_err"
+        expect_no_script
+    done
+}
+
+t_serve_downloads_missing_script() {
+    cm_setup "$current"
+    rm -f "$cm_home/codeo-serve.sh"
+    cm_run serve check
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q "^curl -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-serve.sh\$" "$cm_dir/calls" || fail "no download"
+    [[ -x "$cm_home/codeo-serve.sh" ]] || fail "not installed executable"
 }
 
 t_runs_from_any_directory() {
@@ -296,7 +329,7 @@ t_first_use_downloads() {
     cm_run home
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     local f
-    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh; do
+    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-serve.sh; do
         grep -q "^curl -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/$f\$" "$cm_dir/calls" || fail "no download of $f"
     done
     [[ -f "$cm_home/codeo-container.sh" && -f "$cm_home/codeo-sandbox.sh" ]] || fail "scripts not installed"
@@ -1532,7 +1565,7 @@ body() {
     else printf '#!/bin/bash\n# new %s\n' "$1"; fi
 }
 for key in .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
-    .devcontainer/codeo-track.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh; do
+    .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh; do
     h=$(body "${key##*/}" | sha256sum)
     echo "${h%% *}  $key"
 done
@@ -1564,7 +1597,7 @@ t_update_replaces_three() {
     update_setup "$current"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -q "^Fetched 6 files" <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q "^Fetched 7 files" <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
     grep -q 'new codeo-sandbox.sh' "$cm_home/codeo-sandbox.sh" || fail "sandbox script not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
@@ -1573,7 +1606,7 @@ t_update_replaces_three() {
     [[ -x "$cm_home/codeo-container.sh" && -x "$cm_home/codeo-sandbox.sh" && -x "$cm_dir/inst/codeo" ]] ||
         fail "an installed file is not executable"
     [[ "$(stat -c %a "$cm_home/codeo-container.sh" "$cm_home/codeo-sandbox.sh" "$cm_dir/inst/codeo" | sort -u)" == 755 ]] || fail "installed files are not all mode 755"
-    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 7 ]] || fail "want seven curl -fsSL calls (SHA256SUMS and six files): $(cat "$cm_dir/calls")"
+    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 8 ]] || fail "want eight curl -fsSL calls (SHA256SUMS and seven files): $(cat "$cm_dir/calls")"
     local mvs
     mvs=$(grep '^mv ' "$cm_dir/calls")
     [[ "$(grep -v "completion" <<<"$mvs" | tail -n 1)" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last script mv is not onto codeo: $mvs"
@@ -1594,7 +1627,8 @@ update_same_everything() {
     update_setup "$current"
     printf '#!/bin/bash\n# old host\n' >"$cm_home/codeo-host.sh"
     printf '#!/bin/bash\n# old track\n' >"$cm_home/codeo-track.sh"
-    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+    printf '#!/bin/bash\n# old serve\n' >"$cm_home/codeo-serve.sh"
+    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh; do
         cp "$cm_home/$f" "$cm_dir/body_$f"
     done
     cp "$cm_dir/inst/codeo" "$cm_dir/body_codeo"
@@ -1617,10 +1651,10 @@ t_update_prints_get_and_hit_lines() {
     rm -f "$cm_dir/body_codeo-container.sh" "$cm_dir/body_codeo-sandbox.sh" "$cm_dir/body_codeo.1"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo codeo.1; do
+    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo codeo.1; do
         n=$((n + 1))
         case "$f" in
-            codeo-host.sh | codeo-track.sh) want+="Hit:$n $f"$'\n' ;;
+            codeo-host.sh | codeo-track.sh | codeo-serve.sh) want+="Hit:$n $f"$'\n' ;;
             *)
                 case "$f" in
                     codeo) size=$(wc -c <"$cm_dir/body_codeo" | tr -d ' ') ;;
@@ -1895,7 +1929,7 @@ t_check_lists_files_and_exits_100_when_behind() {
         size_t=$(upd_bytes '#!/bin/bash\n# changed track\n')
         size_x=$(wc -c <"$cm_dir/body_codeo" | tr -d ' ')
         want="Would get:1 codeo-container.sh [$size_c B]"$'\n'"Would get:2 codeo-sandbox.sh [$size_s B]"$'\n'"Hit:3 codeo-host.sh"$'\n'
-        want+="Would get:4 codeo-track.sh [$size_t B]"$'\n'"Would get:5 codeo [$size_x B]"$'\n'
+        want+="Would get:4 codeo-track.sh [$size_t B]"$'\n'"Hit:5 codeo-serve.sh"$'\n'"Would get:6 codeo [$size_x B]"$'\n'
         want+="Would fetch 4 files ($((size_c + size_s + size_t + size_x)) B)"$'\n'"codeo v$old → v$new"$'\n'"4 files would change; run codeo update"
         cm_run update "$a"
         [[ "$cm_status" -eq 100 ]] || fail "$a: exit $cm_status: $cm_err"
@@ -1955,8 +1989,8 @@ t_check_without_codeo_home() {
         cm_run update "$a"
         [[ "$cm_status" -eq 100 ]] || fail "$a: exit $cm_status: $cm_err"
         n=$(grep -c '^Would get:' <<<"$cm_out" || true)
-        [[ "$n" -eq 6 ]] || fail "$a: $n Would get lines: $cm_out"
-        grep -q '^Would fetch 6 files' <<<"$cm_out" || fail "$a: stdout: $cm_out"
+        [[ "$n" -eq 7 ]] || fail "$a: $n Would get lines: $cm_out"
+        grep -q '^Would fetch 7 files' <<<"$cm_out" || fail "$a: stdout: $cm_out"
         [[ ! -e "$cm_home" ]] || fail "$a: CODEO_HOME was created"
         expect_check_clean
     done
@@ -2020,7 +2054,7 @@ t_update_old_download_says_unknown() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -qxF "codeo v$old → vunknown" <<<"$cm_out" || fail "stdout: $cm_out"
-    grep -q "^Fetched 6 files" <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q "^Fetched 7 files" <<<"$cm_out" || fail "stdout: $cm_out"
 }
 
 t_update_failed_download_changes_nothing() {
@@ -2215,7 +2249,7 @@ t_update_man_dir_unwritable_is_a_note() {
 
 t_update_man_page_mv_failure_is_a_note() {
     update_setup "$current"
-    echo 5 >"$cm_dir/mv_fail_at"
+    echo 6 >"$cm_dir/mv_fail_at"
     cm_run update
     expect_man_note "could not install the man page into $cm_dir/h/.local/share/man/man1"
 }
@@ -2490,7 +2524,7 @@ t_update_adopted_project_follows_its_base_branch() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     expect_branch_urls
-    grep -q '^Fetched 6 files' <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q '^Fetched 7 files' <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
     [[ -e "$(update_man)" ]] || fail "man page not installed"
@@ -2616,7 +2650,7 @@ t_update_usage_errors() {
 # update_keys: the six repo paths codeo update fetches.
 update_keys() {
     printf '%s\n' .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
-        .devcontainer/codeo-track.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh
+        .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh
 }
 
 # update_sums: serve a SHA256SUMS listing the right hash of each of the six bodies (hashed on the host).
@@ -2637,7 +2671,7 @@ t_update_verifies_every_download() {
     cm_run update
     expect_update_ok
     [[ "$(grep -m1 '^curl ' "$cm_dir/calls")" == *"/v1.0.14/SHA256SUMS" ]] || fail "SHA256SUMS not fetched first: $(cat "$cm_dir/calls")"
-    [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 7 ]] || fail "want seven curl calls"
+    [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 8 ]] || fail "want eight curl calls"
 }
 
 t_update_checksum_mismatch_changes_nothing() {
@@ -2717,7 +2751,7 @@ t_update_shasum_fallback() {
 
 t_update_failure_at_any_mv_changes_nothing() {
     local n before
-    for n in 1 2 3 4 6; do
+    for n in 1 2 3 4 5 7; do
         update_setup "$current-$n"
         echo "$n" >"$cm_dir/mv_fail_at"
         before=$(update_snapshot)
@@ -2731,7 +2765,7 @@ t_update_failure_at_any_mv_changes_nothing() {
 # "interrupted" line, and leave every installed file as it was.
 t_update_signal_during_swap_changes_nothing() {
     local n before
-    for n in 1 2 3 4 5 6; do
+    for n in 1 2 3 4 5 6 7; do
         update_setup "$current-$n"
         echo "$n INT" >"$cm_dir/mv_sig_at"
         before=$(update_snapshot)
@@ -2757,7 +2791,7 @@ t_update_rollback_failure_names_files() {
     echo "3 4" >"$cm_dir/mv_fail_at"
     cm_run update
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == "codeo: update failed part-way: codeo-sandbox.sh are new, codeo-container.sh, codeo-host.sh, codeo-track.sh, codeo.1, codeo are still old; run codeo update again to finish" ]] ||
+    [[ "$cm_err" == "codeo: update failed part-way: codeo-sandbox.sh are new, codeo-container.sh, codeo-host.sh, codeo-track.sh, codeo-serve.sh, codeo.1, codeo are still old; run codeo update again to finish" ]] ||
         fail "stderr: $cm_err"
     [[ "$(wc -l <"$cm_dir/err")" -eq 1 ]] || fail "stderr is not one line"
     [[ -z "$(find "$cm_home" -name '.update.*')" ]] || fail "temp directory left"
@@ -4157,6 +4191,9 @@ cases=(
     t_bad_branch_usage
     t_missing_arg_usage
     t_home_runs_script
+    t_serve_runs_script
+    t_serve_bad_arguments_are_usage_errors
+    t_serve_downloads_missing_script
     t_runs_from_any_directory
     t_issue_with_branch
     t_issue_accepts_valid_branch

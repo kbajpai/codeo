@@ -138,6 +138,7 @@ DESCRIPTION
     done        prove the issue finished and remove its container or sandbox
     default     show or set the default kind for issue
     update      update codeo and its scripts
+    serve       let the home container start issue containers (Linux host)
     completion  print the bash or zsh completion script
     help        show help for codeo or one of its commands
 
@@ -230,6 +231,45 @@ ENVIRONMENT
 EXAMPLES
   codeo home
   codeo home --rebuild
+HELP
+            ;;
+        serve)
+            cat <<'HELP'
+NAME
+  codeo serve - let the home container start issue containers on this host
+
+SYNOPSIS
+  codeo serve install|uninstall|check
+
+DESCRIPTION
+  Linux host only. install sets up the host service the home container asks to start an issue's
+  container: it needs sshd, adds one restricted key line to ~/.ssh/authorized_keys, and fills the
+  codeo-serve volume the home container mounts read-only; run codeo home first. check reports
+  whether the service is installed and working, and changes nothing. uninstall removes what install
+  added. The scripts come from $CODEO_HOME (default ~/codeo), downloaded when missing. No request
+  words are accepted from the command line: the service answers requests from the home container only.
+
+OPTIONS
+  install    install the service
+  uninstall  remove the service
+  check      report whether the service is installed and working
+  -h, --help  print this help and exit
+  --          end of options; an argument after it that begins with - is a usage error
+
+EXIT STATUS
+  0  success
+  1  a refusal or a failed download or lookup, as one codeo: line
+  2  usage error
+  otherwise the status of the script that ran
+
+ENVIRONMENT
+  CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/codeo)
+  CODEO_RAW_URL   the base URL the scripts are downloaded from
+
+EXAMPLES
+  codeo serve install
+  codeo serve check
+  codeo serve uninstall
 HELP
             ;;
         issue)
@@ -546,7 +586,7 @@ SYNOPSIS
 DESCRIPTION
   In codeo's own repository, find the highest release tag (vX.Y.Z), or the one --version names, and
   download from that tag, never from main; in any other project download from its base branch
-  (@BASE_BRANCH@), where --version is a usage error. Download codeo and its four scripts, check each is a non-empty script, and only then move them
+  (@BASE_BRANCH@), where --version is a usage error. Download codeo and its five scripts, check each is a non-empty script, and only then move them
   into place, codeo last. It also downloads the man page and installs it as
   $HOME/.local/share/man/man1/codeo.1, and writes the bash and zsh completions with the new codeo to
   $HOME/.local/share/bash-completion/completions/codeo and
@@ -812,7 +852,7 @@ ensure_home() {
     dir=$(home_dir)
     base=$(raw_base)
     mkdir -p "$dir" 2>/dev/null || die "could not create $dir"
-    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh; do
+    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh; do
         name=${f##*/}
         [[ -s "$dir/$name" ]] && continue
         tmp=$(mktemp "$dir/.$name.XXXXXX") || die "could not create a temporary file in $dir"
@@ -944,6 +984,18 @@ cmd_home() {
     checkout=$(local_checkout)
     if [[ -n "$checkout" ]]; then export CODEO_CHECKOUT="$checkout"; else unset CODEO_CHECKOUT; fi
     run_script codeo-container.sh home "$@"
+}
+
+# cmd_serve install|uninstall|check: run codeo-serve.sh with that one word, from the home directory. The
+# request word is the forced command's alone and is never accepted here.
+cmd_serve() {
+    [[ $# -eq 1 ]] || short_usage
+    case "$1" in
+        install | uninstall | check) ;;
+        *) short_usage ;;
+    esac
+    ensure_home
+    run_script codeo-serve.sh "$1"
 }
 
 # saved_default: print the saved default kind, container when the file is absent or holds anything
@@ -1763,7 +1815,7 @@ upd_swap() {
     local dir=$1 self=$2 man_dir i name
     local -a names=() srcs=() dests=() moved=()
     mkdir -p "$upd_tmp/old" || die "could not create a temporary directory in $dir"
-    for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh; do
+    for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh; do
         [[ -z "${upd_hit[$name]-}" ]] || continue
         names+=("$name") srcs+=("$upd_tmp/$name") dests+=("$dir/$name")
     done
@@ -1867,7 +1919,7 @@ upd_completions() {
     return 0
 }
 
-# cmd_update: replace codeo and its four scripts, and the man page, with the release's files. The release's
+# cmd_update: replace codeo and its five scripts, and the man page, with the release's files. The release's
 # SHA256SUMS is fetched first (one note when it has none). All five scripts are downloaded into a fresh
 # directory in the home directory, each verified against the sums, non-empty and starting with "#!", then the
 # man page (verified, non-empty, starting with "."); only then is anything installed, by upd_swap, which puts
@@ -1901,7 +1953,7 @@ cmd_update() {
     else
         [[ "$(upd_mode)" == branch ]] || upd_note "this release publishes no SHA256SUMS; the downloads were not verified"
     fi
-    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo; do
+    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo; do
         name=${f##*/}
         upd_fetch "$f" "$upd_tmp/$name" || die "could not download $upd_base/$f; nothing changed"
         upd_verify "$f" "$upd_tmp/$name"
@@ -1924,7 +1976,7 @@ cmd_update() {
     upd_hit=()
     local i=0 gets=0 bytes=0 inst size man_size=""
     local -a labels=() rests=() kinds=()
-    for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo codeo.1; do
+    for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo codeo.1; do
         i=$((i + 1))
         case "$name" in
             codeo) inst=$self ;;
@@ -1978,7 +2030,7 @@ cmd_update() {
         cp "$upd_tmp/codeo" "$upd_new" || die "could not write beside $self; nothing changed"
         chmod 755 "$upd_new"
     fi
-    chmod 755 "$upd_tmp/codeo-container.sh" "$upd_tmp/codeo-sandbox.sh" "$upd_tmp/codeo-host.sh" "$upd_tmp/codeo-track.sh"
+    chmod 755 "$upd_tmp/codeo-container.sh" "$upd_tmp/codeo-sandbox.sh" "$upd_tmp/codeo-host.sh" "$upd_tmp/codeo-track.sh" "$upd_tmp/codeo-serve.sh"
     upd_swap "$dir" "$self"
     upd_new=""
     if [[ -n "$man_size" && -z "$upd_man_ok" ]]; then
@@ -2287,7 +2339,7 @@ With no argument, print the saved default kind, container until one is saved.
 With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo go\fR start that kind unless told otherwise.
 .TP
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR]
-Download codeo, its four scripts and this man page.
+Download codeo, its five scripts and this man page.
 In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR), or from the release \fB\-\-version\fR names, never from \fBmain\fR; in any other project they come from its base branch (\fB@BASE_BRANCH@\fR) and \fB\-\-version\fR is a usage error.
 Each download is checked against the release's \fBSHA256SUMS\fR: a hash that does not match, or a file the sums leave out, is refused, and a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified (a project that downloads from its base branch prints no note).
 Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, and only when one cannot be put back does the message name the files that are new and those still old.
@@ -2300,6 +2352,14 @@ A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR 
 \fB\-q\fR, \fB\-\-quiet\fR print only errors.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output; \fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
 \fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above, list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing), write nothing, and exit 100 when an update would change at least one file (a newer release, the same version with a differing file, or a host ahead of the latest release, which \fBupdate\fR moves back) and 0 when every file is identical.
+.TP
+\fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR
+Let the home container start issue containers on this host.
+Linux host only.
+\fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fBcodeo\-serve\fR volume the home container mounts read-only; run \fBcodeo home\fR first.
+\fBcheck\fR reports whether the service is installed and working and changes nothing.
+\fBuninstall\fR removes what \fBinstall\fR added.
+No request words are accepted from the command line; the service answers requests from the home container only.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
@@ -2411,7 +2471,7 @@ The command.
 .TP
 .B $CODEO_HOME
 Default \fB~/@CODENAME@\fR.
-Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR and \fBcodeo-sandbox.sh\fR, and the sandbox clones.
+Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR, \fBcodeo-serve.sh\fR and \fBcodeo-sandbox.sh\fR, and the sandbox clones.
 .TP
 .B $CODEO_HOME/default
 The saved default kind, written by \fBcodeo default\fR.
@@ -2480,6 +2540,7 @@ main() {
             ;;
     esac
     case "$cmd" in
+        serve) cmd_serve ${ARGS[@]+"${ARGS[@]}"} ;;
         home) cmd_home ${ARGS[@]+"${ARGS[@]}"} ;;
         issue) cmd_issue ${ARGS[@]+"${ARGS[@]}"} ;;
         shell) cmd_shell ${ARGS[@]+"${ARGS[@]}"} ;;

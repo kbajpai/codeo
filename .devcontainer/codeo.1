@@ -75,7 +75,7 @@ With no argument, print the saved default kind, container until one is saved.
 With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo go\fR start that kind unless told otherwise.
 .TP
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR]
-Download codeo, its four scripts and this man page.
+Download codeo, its five scripts and this man page.
 In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR), or from the release \fB\-\-version\fR names, never from \fBmain\fR; in any other project they come from its base branch (\fBmain\fR) and \fB\-\-version\fR is a usage error.
 Each download is checked against the release's \fBSHA256SUMS\fR: a hash that does not match, or a file the sums leave out, is refused, and a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified (a project that downloads from its base branch prints no note).
 Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, and only when one cannot be put back does the message name the files that are new and those still old.
@@ -88,6 +88,14 @@ A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR 
 \fB\-q\fR, \fB\-\-quiet\fR print only errors.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output; \fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
 \fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above, list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing), write nothing, and exit 100 when an update would change at least one file (a newer release, the same version with a differing file, or a host ahead of the latest release, which \fBupdate\fR moves back) and 0 when every file is identical.
+.TP
+\fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR
+Let the home container start issue containers on this host.
+Linux host only.
+\fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fBcodeo\-serve\fR volume the home container mounts read-only; run \fBcodeo home\fR first.
+\fBcheck\fR reports whether the service is installed and working and changes nothing.
+\fBuninstall\fR removes what \fBinstall\fR added.
+No request words are accepted from the command line; the service answers requests from the home container only.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
@@ -199,7 +207,7 @@ The command.
 .TP
 .B $CODEO_HOME
 Default \fB~/codeo\fR.
-Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR and \fBcodeo-sandbox.sh\fR, and the sandbox clones.
+Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR, \fBcodeo-serve.sh\fR and \fBcodeo-sandbox.sh\fR, and the sandbox clones.
 .TP
 .B $CODEO_HOME/default
 The saved default kind, written by \fBcodeo default\fR.
