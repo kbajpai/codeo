@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 6
+# codeo-template: 7
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs only Docker: it builds the image from the repository's .devcontainer/, runs the
 # container with the same name, volumes, memory cap and git config as the VS Code route, clones the
@@ -160,11 +160,16 @@ track_confirm() {
     fi
 }
 
-# container_state <name>: print missing, stopped or running.
+# container_state <name>: print missing, stopped or running. A failed inspect is "missing" only when a container
+# listing that works does not have the exact name; any other failure dies, so no check is skipped on a docker error.
 container_state() {
-    local running
+    local running listing
     if ! running=$(docker inspect --format '{{.State.Running}}' "$1" 2>/dev/null); then
-        echo missing
+        if listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null) && [[ $'\n'"$listing"$'\n' != *$'\n'"$1"$'\n'* ]]; then
+            echo missing
+            return 0
+        fi
+        die "could not read the state of $1; nothing was touched"
     elif [[ "$running" == true ]]; then
         echo running
     else
@@ -222,11 +227,11 @@ legacy_noted=0
 resolve_name() {
     local legacy legacy_state legacy_owner
     resolved_name=$(container_name "$1") || exit 1
-    resolved_state=$(container_state "$resolved_name")
+    resolved_state=$(container_state "$resolved_name") || exit 1
     legacy_noted=0
     if [[ "$resolved_state" == missing ]]; then
         legacy=$(legacy_name "$1")
-        legacy_state=$(container_state "$legacy")
+        legacy_state=$(container_state "$legacy") || exit 1
         legacy_owner=''
         if [[ "$legacy_state" != missing ]]; then legacy_owner=$(container_label "$legacy" codeo.owner) || die "could not read the owner of $legacy; nothing was touched"; fi
         if [[ "$legacy_state" != missing && ( -z "$legacy_owner" || "$legacy_owner" == "$(owner_raw)" ) ]]; then
@@ -416,13 +421,17 @@ volume_labels() {
 # reused only when its labels codeo.owner, codeo.repo and codeo.branch match the caller, the project and <branch>; one with no
 # codeo.owner is reused only when <replaced> is 1 (the container being rebuilt mounted it); any other is refused (die).
 check_volume() {
-    local name=$1 branch=$2 replaced=$3 mine repo v_owner='' v_repo='' v_branch=''
+    local name=$1 branch=$2 replaced=$3 mine repo listing v_owner='' v_repo='' v_branch=''
     mine=$(owner_raw) || exit 1
     repo=$(repo_id)
     volume_missing=0
     if ! docker volume inspect "$name" >/dev/null 2>&1; then
-        volume_missing=1
-        return 0
+        # A failed inspect is "no such volume" only when a listing that works does not have it.
+        if listing=$(docker volume ls --format '{{.Name}}' 2>/dev/null) && [[ $'\n'"$listing"$'\n' != *$'\n'"$name"$'\n'* ]]; then
+            volume_missing=1
+            return 0
+        fi
+        die "could not read volume $name; nothing was touched"
     fi
     volume_labels "$name"
     if [[ -z "$v_owner" ]]; then

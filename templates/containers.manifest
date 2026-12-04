@@ -1,5 +1,5 @@
 21 1d967d3315731f8c1f3e797939a17002b25227bf5518bbbf68477c8993faee5f .devcontainer/codeo
-6 8d922ba8b30175a18dc3f7e3a63a25ae2c2f1cb1bf6638f62bcbbcac9b026e68 .devcontainer/codeo-container.sh
+7 642664d3410adf4ba7d602fb49ef87ba2d5d1b232cdacf8778cc2388ebd0f9be .devcontainer/codeo-container.sh
 1 6b023e9fccd976bbdb47cf705216856a11d3840f15eba1d0d49b2a052f1f594e .devcontainer/codeo-host.sh
 1 2a28f1d5d5cf468ce0c6a5e291a838a7e0486e56b3d33aa9e75c034c8451c7b7 .devcontainer/codeo-track.sh
 11 8d3ab5981717fc028fd6007a760f6bf6adc9ef30e6ed70fb0853768201387bf0 .devcontainer/codeo.1
@@ -12,4 +12,4 @@
 1 9f9416a5f1208b1fce0bda00e2e96b2417f6db79d8ba629ad04506f0a2ab45a4 .devcontainer/scripts/role.sh
 1 d60302c6565885363bd9fbb9541a5a416a25f070ec39d41a611459eab6533a35 .devcontainer/scripts/session-title.sh
 1 2f07f62ea22bc4d9b952e0549400b42b58cad7880a3dbf8d64d6d98d63af093f .devcontainer/scripts/window-title.sh
-2 69b77eee6328a9d2d5218d5e81832c8a3e35bd353264460fbde2330196afc79a .sbx/codeo-sandbox.sh
+3 841fa15121737e29da887c17c07b7d359c439be48aa83f9e225bf038fc1ad18d .sbx/codeo-sandbox.sh

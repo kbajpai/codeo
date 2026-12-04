@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 2
+# codeo-template: 3
 # Starts, opens and ends one Docker Sandboxes (sbx) sandbox per GitHub issue. It runs on a Linux, macOS
 # or WSL2 host under bash 4.3 or later, and drives sbx, or sbx.exe from WSL2.
 #
@@ -45,15 +45,43 @@ track() {
     return 0
 }
 
-# track_confirm <N> <yes:0|1>: ask the tracker whether to go on (naming a local container @CODENAME@-N when docker
-# lists one); exit 1 when it says stop.
+# owner_raw: print who the caller is, CODEO_OWNER first, else the login name; die when neither says.
+owner_raw() {
+    local o=${CODEO_OWNER:-}
+    if [[ -z "$o" ]]; then o=$(id -un 2>/dev/null) || o=''; fi
+    [[ -n "$o" ]] || die 'cannot tell who you are: set CODEO_OWNER'
+    printf '%s\n' "$o"
+}
+
+# owner_slug <raw>: print the owner as a name part: lowercase, each run of anything but a-z and 0-9 one -, no leading
+# or trailing -, at most 24 characters; die when nothing is left.
+owner_slug() {
+    local s
+    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=${s#-}
+    s=${s%-}
+    s=${s:0:24}
+    s=${s%-}
+    [[ -n "$s" ]] || die "the owner '$1' has no letters or digits to name a container with: set CODEO_OWNER"
+    printf '%s\n' "$s"
+}
+
+# track_confirm <N> <yes:0|1>: ask the tracker whether to go on (naming a local container @CODENAME@-<owner>-N or the
+# older @CODENAME@-N when docker lists one); exit 1 when it says stop.
 track_confirm() {
     track_present || return 0
-    local args=(confirm "$1") names
+    local args=(confirm "$1") names raw slug found=()
     if [[ "$2" == 1 ]]; then args+=(--yes); fi
     if command -v docker >/dev/null 2>&1; then
         names=$(docker ps -a --format '{{.Names}}' 2>/dev/null) || names=''
-        if grep -Fxq "@CODENAME@-$1" <<<"$names"; then args+=(--local "a container @CODENAME@-$1 exists on this host"); fi
+        if raw=$(owner_raw 2>/dev/null) && slug=$(owner_slug "$raw" 2>/dev/null); then
+            if grep -Fxq "@CODENAME@-$slug-$1" <<<"$names"; then found+=("@CODENAME@-$slug-$1"); fi
+        fi
+        if grep -Fxq "@CODENAME@-$1" <<<"$names"; then found+=("@CODENAME@-$1"); fi
+        case ${#found[@]} in
+            1) args+=(--local "a container ${found[0]} exists on this host") ;;
+            2) args+=(--local "containers ${found[0]} and ${found[1]} exist on this host") ;;
+        esac
     fi
     CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git}" "$BASH" "$tracker" "${args[@]}" || exit 1
 }
@@ -357,17 +385,11 @@ run_start() {
     "$sbx" exec "$name" "$@" bash .devcontainer/scripts/devcontainer-start.sh
 }
 
-# repo_matches <name>: succeed when the clone's origin in the sandbox is this project's repository
-# (@REPO_SLUG@ on github.com). The origin is normalised to host/path first: lowercased, without the
-# scheme, user[:password]@, a leading www., a trailing / or .git, and with an scp-style host:path colon
-# read as a slash. An origin that cannot be read does not match. The normalised origin (never the user
-# info) is left in repo_origin, for the refusal to name.
-repo_matches() {
-    local url auth slug
-    repo_origin=''
-    url=$("$sbx" exec "$1" git config --get remote.origin.url 2>/dev/null) || return 1
-    slug=$(printf '%s' '@REPO_SLUG@' | tr '[:upper:]' '[:lower:]')
-    url=$(printf '%s' "$url" | tr -d '\r' | tr '[:upper:]' '[:lower:]')
+# repo_norm <url>: print the url as host/path: lowercased, without the scheme, user[:password]@, a leading www.,
+# a trailing / or .git, and with an scp-style host:path colon read as a slash.
+repo_norm() {
+    local url auth
+    url=$(printf '%s' "$1" | tr -d '\r' | tr '[:upper:]' '[:lower:]')
     url=${url#*://}
     auth=${url%%/*}
     if [[ "$auth" == *@* ]]; then url=${url#"${auth%@*}@"}; fi
@@ -376,8 +398,20 @@ repo_matches() {
     url=${url%/}
     url=${url%.git}
     url=${url%/}
-    repo_origin=$url
-    [[ "$url" == "github.com/$slug" ]]
+    printf '%s\n' "$url"
+}
+
+# repo_matches <name>: succeed when the clone's origin in the sandbox is the repository the clone was made from:
+# CODEO_REPO_URL when it is set, else @REPO_SLUG@ on github.com. Both are normalised by repo_norm. An origin that
+# cannot be read does not match. The normalised origin (never the user info) is left in repo_origin, and the
+# normalised repository in repo_wanted, for the refusal to name.
+repo_matches() {
+    local url
+    repo_origin=''
+    repo_wanted=$(repo_norm "${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git}")
+    url=$("$sbx" exec "$1" git config --get remote.origin.url 2>/dev/null) || return 1
+    repo_origin=$(repo_norm "$url")
+    [[ "$repo_origin" == "$repo_wanted" ]]
 }
 
 # check_name <name>: refuse (exit 1) unless the clone's lock names this sandbox and its origin is this
@@ -394,7 +428,7 @@ check_name() {
         die "the sandbox is $name but its lock is for $lock: end it and run issue ${lock#@CODENAME@-} <branch>"
     fi
     repo_matches "$name" ||
-        die "the sandbox $name does not hold @REPO_SLUG@ (its origin is ${repo_origin:-unreadable}): end it with codeo-sandbox.sh end ${name#@CODENAME@-}, then run issue ${name#@CODENAME@-} <branch> again"
+        die "the sandbox $name does not hold ${repo_wanted} (its origin is ${repo_origin:-unreadable}): end it with codeo-sandbox.sh end ${name#@CODENAME@-}, then run issue ${name#@CODENAME@-} <branch> again"
 }
 
 # ensure_detached <name> [state]: unless the state (read with sandbox_state when not given) is detached,

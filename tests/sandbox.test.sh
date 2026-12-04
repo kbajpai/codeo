@@ -1458,6 +1458,56 @@ STUB
     [[ "$(sb_calls)" == *$'\ntrack confirm 152\n'* ]] || fail "failing docker calls: $(sb_calls)"
 }
 
+issue_warns_about_a_local_container_named_for_the_owner() {
+    sb_setup trk_owner
+    cat >"$sb_dir/bin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"${0%/bin/docker}/calls"
+printf 'other\ncodeo-alice-152\n'
+STUB
+    chmod +x "$sb_dir/bin/docker"
+    CODEO_OWNER=Alice sb_run issue 152 fix/x
+    ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
+    [[ "$(sb_calls)" == *$'\ntrack confirm 152 --local a container codeo-alice-152 exists on this host\n'* ]] || fail "owner form calls: $(sb_calls)"
+    sb_setup trk_other_owner
+    printf '#!/bin/bash\nprintf "other\\ncodeo-alice-152\\n"\n' >"$sb_dir/bin/docker"
+    chmod +x "$sb_dir/bin/docker"
+    CODEO_OWNER=bob sb_run issue 152 fix/x
+    [[ "$(sb_calls)" == *$'\ntrack confirm 152\n'* ]] || fail "another owner's container named: $(sb_calls)"
+    sb_setup trk_both
+    printf '#!/bin/bash\nprintf "codeo-152\\ncodeo-alice-152\\n"\n' >"$sb_dir/bin/docker"
+    chmod +x "$sb_dir/bin/docker"
+    CODEO_OWNER=alice sb_run issue 152 fix/x
+    [[ "$(sb_calls)" == *$'\ntrack confirm 152 --local containers codeo-alice-152 and codeo-152 exist on this host\n'* ]] || fail "both calls: $(sb_calls)"
+}
+
+check_name_follows_codeo_repo_url() {
+    sb_setup cnurl
+    echo git@example.com:Fork/Repo.git >"$sb_dir/origin"
+    CODEO_REPO_URL=https://example.com/fork/repo.git sb_run issue 113 fix/x
+    ((sb_rc == 0)) || fail "matching fork: exited $sb_rc: $sb_err"
+    [[ "$(sb_calls)" == *"sbx run -d"* ]] || fail "matching fork: start path did not run: $(sb_calls)"
+    sb_setup cnurl_other
+    echo https://example.com/fork/other.git >"$sb_dir/origin"
+    CODEO_REPO_URL=https://example.com/fork/repo.git sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "other origin: exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *"does not hold example.com/fork/repo"*"example.com/fork/other"* ]] || fail "other origin stderr: $sb_err"
+    sb_setup cnurl_github
+    echo https://github.com/kbajpai/codeo.git >"$sb_dir/origin"
+    CODEO_REPO_URL=https://example.com/fork/repo.git sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "github origin under an override: exited $sb_rc: $sb_err"
+    sb_setup cnurl_unset
+    echo https://example.com/fork/repo.git >"$sb_dir/origin"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "unset: a non-github origin: exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *"does not hold github.com/kbajpai/codeo"* ]] || fail "unset stderr: $sb_err"
+    sb_setup cnurl_cred
+    echo https://example.com/fork/other.git >"$sb_dir/origin"
+    CODEO_REPO_URL=https://user:SECRET@example.com/fork/repo.git sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "credentials: exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *example.com/fork/repo* && "$sb_err" != *SECRET* && "$sb_out" != *SECRET* ]] || fail "credentials leaked: $sb_err"
+}
+
 a_confirm_stop_creates_nothing() {
     sb_setup trk_stop
     STUB_CONFIRM_RC=1 sb_run issue 152 fix/x
@@ -1503,6 +1553,7 @@ the_tracker_runs_with_the_default_repository_when_none_is_set() {
 the_tracker_runs_with_a_set_repository_unchanged() {
     sb_setup trk_repo_set
     sb_repo_tracker
+    echo https://example.com/fork.git >"$sb_dir/origin"
     CODEO_REPO_URL=https://example.com/fork.git sb_run issue 152 fix/x
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
     [[ -s "$sb_dir/repo" ]] || fail "tracker not called"
@@ -1615,6 +1666,7 @@ cases=(
     check_name_refuses_an_unreadable_origin
     check_name_refuses_another_host
     check_name_never_prints_credentials_of_the_origin
+    check_name_follows_codeo_repo_url
     check_name_passes_a_matching_lock_and_repo
     sandbox_path_prints_the_working_folder
     open_writes_the_title_and_opens_the_clone_folder
@@ -1692,6 +1744,7 @@ cases=(
     issue_passes_yes_to_confirm
     refusal_leaves_no_clone
     issue_warns_about_a_local_container_with_the_same_name
+    issue_warns_about_a_local_container_named_for_the_owner
     a_confirm_stop_creates_nothing
     issue_on_an_existing_sandbox_neither_confirms_nor_adds
     a_failing_tracker_does_not_fail_the_creation
