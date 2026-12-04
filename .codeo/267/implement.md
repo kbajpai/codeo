@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1 is answered (proceed and coordinate); the tasks of the plan are being dispatched.
+Round 1. All ten tasks are built and reviewed, the whole suite passes (`bash tests/run.sh`, exit 0), and the final whole-branch review is clean after one fix wave. Q2 (six more paths shared with #199) is open: the outcome is written once it is answered.
 
 ## Questions
 
@@ -21,6 +21,14 @@ Round 1. Q1 is answered (proceed and coordinate); the tasks of the plan are bein
 **Answer:**
 Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). Whichever branch merges second rebases, re-runs `bash scripts/containers.sh --stamp`, and follows #199's naming in `serve_name`.
 
+### Q2 — Six more paths now overlap #199: proceed and coordinate, sequence after it, or re-scope?
+
+**Why it matters:** Q1 settled the ten paths known when this step started. Building the plan turned up work the plan did not list, and `overlap.sh` now also prints six paths that #199 (branch `feat/199-give-containers-sandboxes-volumes-owner`, assignee kbajpai, step `plan`) declares: `glob:templates/containers/.devcontainer/Dockerfile`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo-container.sh`, `glob:templates/containers/.devcontainer/codeo-serve.sh`, `glob:templates/containers/.devcontainer/codeo.1` and `glob:tests/cmd-mode.test.sh`. The cause is that every change to a managed container file also has to be made in its template, and `tests/cmd-mode.test.sh` compares the exact home `docker run` line. #199 renames containers and volumes in the same files, so the second branch to merge rebases these files and re-runs `bash scripts/containers.sh --stamp`. No exclusive resource is involved. This branch has finished all ten tasks; nothing else is blocked on the answer.
+
+**Options:** *proceed and coordinate* (recommended, as for Q1) · *sequence after #199* · *re-scope*.
+
+**Answer:**
+
 ## Outcome
 
 _Pending — written at the hand-off._
@@ -28,3 +36,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-04 — Q1 raised (overlap with #199) · cost: codeo 1.0.14 · 0m · sonnet-5-5 152k in + 527k cached / 3k out
+- 2026-12-04 — Q1 answered; tasks 1-10 built, Q2 raised (more overlap with #199) · cost: codeo 1.0.14 · 89m · sonnet-5-5 1.6M in + 44M cached / 266k out
