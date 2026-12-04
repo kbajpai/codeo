@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 2
+# codeo-template: 3
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -122,17 +122,23 @@ cleanup_tmp() {
     [[ -z "$tmp_dir" ]] || rm -rf "$tmp_dir"
 }
 
+# git_t <git args>: git, bounded by timeout 60 when timeout exists; never asks for credentials.
+git_t() {
+    if command -v timeout >/dev/null 2>&1; then timeout 60 git "$@"; else git "$@"; fi
+}
+
 # origin_has_branch <N> <branch>: refuse unless the branch is on origin and holds .codeo/<N>/init.md.
 # Read-only: ls-remote, then a blob-less depth-1 fetch into a throwaway bare repository.
 origin_has_branch() {
     local n=$1 branch=$2
-    git ls-remote --exit-code --heads -- "$conf_repo_url" "refs/heads/$branch" >/dev/null 2>&1 || refuse "branch is not on origin"
+    export GIT_TERMINAL_PROMPT=0
+    git_t ls-remote --exit-code --heads -- "$conf_repo_url" "refs/heads/$branch" >/dev/null 2>&1 || refuse "branch is not on origin"
     tmp_dir=$(mktemp -d)
     trap cleanup_tmp EXIT
     {
         git init --bare -q "$tmp_dir" &&
             git -C "$tmp_dir" remote add origin "$conf_repo_url" &&
-            git -C "$tmp_dir" fetch -q --depth 1 --filter=blob:none origin "refs/heads/$branch"
+            git_t -C "$tmp_dir" fetch -q --depth 1 --filter=blob:none origin "refs/heads/$branch"
     } >/dev/null 2>&1 || refuse "branch is not on origin"
     git -C "$tmp_dir" cat-file -e "FETCH_HEAD:.codeo/$n/init.md" >/dev/null 2>&1 || refuse "the branch holds no .codeo/$n/init.md"
     cleanup_tmp
@@ -154,7 +160,10 @@ do_start() {
     tmp_dir=$log
     trap cleanup_tmp EXIT
     set +e
-    bash "$conf_container_script" issue "$n" "$branch" </dev/null 2>&1 | tee "$log"
+    # The repository is the one serve.conf names (the one the branch was checked against); anything inherited that could
+    # redirect the build or the tracking is dropped.
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST CODEO_REPO_URL="$conf_repo_url" \
+        bash "$conf_container_script" issue "$n" "$branch" </dev/null 2>&1 | tee "$log"
     rc=${PIPESTATUS[0]}
     set -e
     if ((rc != 0)); then

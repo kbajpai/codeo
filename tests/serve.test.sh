@@ -76,6 +76,7 @@ STUB
 cat >"$scratch/bin/git" <<'STUB'
 #!/bin/bash
 echo "git $*" >>"$SERVE_CALLS"
+echo "git_env GIT_TERMINAL_PROMPT=${GIT_TERMINAL_PROMPT-unset}" >>"$SERVE_CALLS"
 for a in "$@"; do
     case "$a" in
         ls-remote) exit "$(cat "$SERVE_CTL/lsremote_rc" 2>/dev/null || echo 0)" ;;
@@ -86,6 +87,7 @@ STUB
 cat >"$scratch/home/codeo-container.sh" <<'STUB'
 #!/bin/bash
 echo "codeo-container.sh $*" >>"$SERVE_CALLS"
+echo "env REPO=${CODEO_REPO_URL-unset} CONTEXT=${CODEO_CONTEXT-} CHECKOUT=${CODEO_CHECKOUT-} TRACK=${CODEO_TRACK-} HOST=${CODEO_HOST-}" >>"$SERVE_CALLS"
 if read -r _; then echo "stdin=data" >>"$SERVE_CALLS"; else echo "stdin=eof" >>"$SERVE_CALLS"; fi
 cat "$SERVE_CTL/container_out" 2>/dev/null || true
 exit "$(cat "$SERVE_CTL/container_rc" 2>/dev/null || echo 0)"
@@ -239,11 +241,24 @@ t_start_runs_only_container_issue() {
     n=$(grep -c '^codeo-container.sh ' "$calls" || true)
     [[ "$n" == 1 ]] || fail "container script ran $n times"
     grep -qx 'codeo-container.sh issue 5 feat/5-x' "$calls" || fail "wrong container call: $(<"$calls")"
-    if grep -v -e '^codeo-container.sh issue 5 feat/5-x$' -e '^stdin=' -e '^git ' -e '^docker inspect ' -e '^docker exec codeo-5 test ' "$calls"; then
+    if grep -v -e '^codeo-container.sh issue 5 feat/5-x$' -e '^stdin=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker inspect ' -e '^docker exec codeo-5 test ' "$calls"; then
         fail "an unexpected command ran"
     fi
     grep -q 'ls-remote' "$calls" || fail "no ls-remote"
     grep -q 'https://example.invalid/codeo.git' "$calls" || fail "the repo url from serve.conf was not used"
+}
+
+t_start_container_gets_the_service_repo_and_a_clean_env() {
+    : >"$SERVE_CTL/lock"
+    : >"$calls"
+    rc=0
+    CODEO_CONTEXT=/evil CODEO_CHECKOUT=/evil CODEO_TRACK=/evil CODEO_HOST=/evil CODEO_REPO_URL=https://evil.invalid/x.git \
+        SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$serve_home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    grep -qx 'env REPO=https://example.invalid/codeo.git CONTEXT= CHECKOUT= TRACK= HOST=' "$calls" || fail "container script env: $(grep '^env ' "$calls")"
+    grep -q '^git_env ' "$calls" || fail "no git call"
+    ! grep '^git_env ' "$calls" | grep -qv 'GIT_TERMINAL_PROMPT=0' || fail "git ran without GIT_TERMINAL_PROMPT=0"
 }
 
 t_start_existing_container_refused_like_issue() {
@@ -464,6 +479,7 @@ cases=(
     t_start_branch_not_on_origin_refused
     t_start_branch_without_init_refused
     t_start_runs_only_container_issue
+    t_start_container_gets_the_service_repo_and_a_clean_env
     t_start_existing_container_refused_like_issue
     t_start_reports_started_when_lock_taken
     t_start_without_lock_fails
