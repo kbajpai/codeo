@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags, suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags, suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -634,6 +634,25 @@ if [[ -e $CODEO_PROJECT_ROOT/.devcontainer/codeo-container.sh || -e $CODEO_PROJE
         else
             report ok containers "managed scripts match the templates"
         fi
+    fi
+fi
+
+# image: only inside a container (not a sandbox) whose clone ships image-check.sh. The script's own
+# text is the row, so doctor and the start script give the same fix.
+img_script="$CODEO_PROJECT_ROOT/.devcontainer/scripts/image-check.sh"
+if [[ -e ${CODEO_DOCKERENV:-/.dockerenv} || -e ${CODEO_CONTAINERENV:-/run/.containerenv} ]] \
+    && [[ ! -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} && -f $img_script ]]; then
+    if img_out=$(bash "$img_script" "$CODEO_PROJECT_ROOT" 2>&1); then
+        img_line=${img_out%%$'\n'*}
+        case $img_line in
+            mismatch:\ *) report fail image "${img_line#mismatch: }" ;;
+            match:\ *) report ok image "${img_line#match: }" ;;
+            unverifiable:\ * | other-route:\ *) report ok image "cannot verify, ${img_line#*: }" ;;
+            no-dockerfile:*) ;;
+            *) report fail image "the image check failed: ${img_out//$'\n'/ / }" ;;
+        esac
+    else
+        report fail image "the image check failed: ${img_out//$'\n'/ / }"
     fi
 fi
 

@@ -129,6 +129,69 @@ codeo-container: building codeo-dev:codeo-home from /home/me/codeo/.devcontainer
 
 The reason is `CODEO_CONTEXT`, `the local checkout`, `the remote: CODEO_REPO_URL is set`, `the remote: no local checkout`, or `the remote branch <ref>: the local checkout is on <branch>`.
 
+### What the image records
+
+Every image `codeo-container.sh` builds carries two labels, so a container can tell whether its Dockerfile is the one in its clone:
+
+| Label | Value |
+|---|---|
+| `codeo.dockerfile.sha256` | The SHA-256 of the Dockerfile the image was built from, with carriage returns removed, so a CRLF and an LF checkout give the same hash. The label is left off when the build context's Dockerfile could not be read (a failed fetch of the remote, a `CODEO_CONTEXT` that is not a directory). |
+| `codeo.ref` | The commit the build context came from. For a local checkout or `CODEO_CONTEXT` in a Git work tree it is `git rev-parse HEAD`, with `-dirty` appended when that directory has uncommitted changes. For the remote it is the commit `git ls-remote` reports for the branch, read just before the fetch, so a branch that moves in between is labelled with a commit other than the one built; the Dockerfile hash is always of what was built. It is `unknown` when Git is not usable, the context is in no Git work tree, or the remote would ask for a credential. |
+
+The hash is of the Dockerfile that went into the image, whichever of the three sources the build used. For a local checkout or `CODEO_CONTEXT` the script hashes the Dockerfile in that directory. For the remote it fetches first: Docker exports the remote `.devcontainer` into a temporary directory, the script hashes the Dockerfile there and builds from that directory, so the hash is of exactly what was built. When the fetch fails, the script prints `codeo-container: note: could not fetch <remote>; building from the remote, the image will carry no Dockerfile hash`, builds from the remote as it would without the fetch, and the image carries `codeo.ref` only.
+
+After a build the script prints one line on stderr with the first 12 characters of each value (`unknown` when there is no hash):
+
+```text
+codeo-container: built from 3f9c2ab41d07, Dockerfile 9be1a7c04d52
+```
+
+A dirty commit keeps its suffix (`built from 3f9c2ab41d07-dirty, …`). An image that already exists is reused without a build and without the line.
+
+Just before `docker run` the script reads the two labels back from the image and starts the container with them as environment variables, empty for a label the image lacks. The environment is fixed when the container is created, as the image is, so the two cannot drift apart:
+
+| Variable | Value |
+|---|---|
+| `CODEO_IMAGE_DOCKERFILE_SHA256` | The image's `codeo.dockerfile.sha256`, all 64 characters. |
+| `CODEO_IMAGE_REF` | The image's `codeo.ref`. |
+
+`image-check.sh` compares the recorded hash with the hash of `.devcontainer/Dockerfile` in the clone, with carriage returns removed. The start script runs it when the container is created (see *What the start script does*), and `/codeo:doctor` runs it as its `image` check, only inside a container and outside a sandbox. The script prints one line, `<state>: <text>`, and exits 0:
+
+| State | When | Start script | `/codeo:doctor` | What to do |
+|---|---|---|---|---|
+| `match` | The two hashes are equal. | Says nothing. | `ok image: the Dockerfile matches the image's (<hash12>, built from <ref>)` | Nothing. |
+| `mismatch` | Both are known and differ. | Lists a TODO naming both hashes and the rebuild command. | `fail image: …`, the same text. | Rebuild the container with the command named: `codeo home --rebuild` when the clone folder ends in `-home`, `codeo issue <N> --rebuild` when it ends in `-<N>`, and both forms otherwise. The rebuild runs on the host and builds from the source *Which Dockerfile a build uses* gives (`CODEO_CONTEXT`, the host checkout's working tree, or the remote branch), never from the container's clone. It replaces the record, and clears the mismatch only when that source holds the same Dockerfile as the clone (see below the table). |
+| `unverifiable` | A launcher built the image but it records no Dockerfile hash: a container whose image carries no record, or a build whose fetch failed. | Lists a TODO saying the image cannot be checked and that a rebuild adds the record. | `ok image: cannot verify, …`, the same text. | Rebuild when you want the check; the check sees nothing wrong. |
+| `other-route` | `CODEO_CMD_MODE` is empty (VS Code built the image) or the sandbox marker is present. | Says nothing. | `ok image: cannot verify, this image was not built by codeo-container.sh, so it cannot be checked against this clone's Dockerfile` (not in a sandbox, which gets no row) | Nothing: the image carries no record. In VS Code, run **Dev Containers: Rebuild Container** after a Dockerfile change. |
+| `no-dockerfile` | The clone has no `.devcontainer/Dockerfile`. | Says nothing. | No row. | Nothing. |
+
+Only a mismatch fails the doctor check. A container keeps the record it was created with, and a rebuild replaces it.
+
+A rebuild clears the mismatch only when its build source holds the same Dockerfile as the clone. When the mismatch stays, one side holds a Dockerfile change the other does not:
+
+- **The clone holds a change the build source does not** (an edit made in the container, or a commit that is not pushed). Commit and push it, pull it into the host checkout when the build uses one, then rebuild. Or discard the change in the clone, which clears the mismatch with no rebuild.
+- **The build source holds a change the clone does not.** Three sources can:
+  - *Uncommitted Dockerfile edits in the host checkout.* The build reads the working tree as it is, so committing them on the host changes the `codeo.ref` label and not the hash. Discard them and rebuild; or commit and push them and pull them into the clone, which clears the mismatch with no rebuild.
+  - *A host checkout on another branch than the clone*, for `codeo home` only, which builds from the host checkout whatever branch it is on. Put the host checkout on the clone's branch and rebuild. `codeo issue <N>` does not use a host checkout that is on another branch: it builds from the issue's branch on the remote.
+  - *A remote branch ahead of the clone*, when the build reads the remote. Pull in the clone, which clears the mismatch with no rebuild.
+
+With `CODEO_CONTEXT` set, the build source is that directory alone: point it at a `.devcontainer` that holds the clone's Dockerfile, or unset it, then rebuild.
+
+```mermaid
+sequenceDiagram
+    participant H as codeo-container.sh (host)
+    participant D as Docker
+    participant C as container
+    H->>D: remote only: export .devcontainer, hash its Dockerfile
+    H->>D: docker build --label codeo.dockerfile.sha256 --label codeo.ref
+    H-->>H: print "built from <commit>, Dockerfile <hash>"
+    H->>D: docker image inspect (read the two labels)
+    H->>D: docker run -e CODEO_IMAGE_DOCKERFILE_SHA256 -e CODEO_IMAGE_REF
+    C->>C: image-check.sh hashes .devcontainer/Dockerfile and compares
+    C-->>C: devcontainer-start.sh: TODO on mismatch or unverifiable
+    C-->>C: doctor.sh: image row
+```
+
 ## Installing the `codeo` command
 
 `codeo` is a host command that wraps `codeo-container.sh` and `codeo-sandbox.sh`, so `codeo issue 133` replaces `bash codeo-container.sh issue 133 <branch>` and finds the branch itself. It is one bash script, `.devcontainer/codeo`. The host is Linux or macOS with bash 4.3 or later, `curl`, `git` and `flock` (util-linux on Linux, `brew install flock` on macOS); a sandbox needs Linux, macOS or WSL2 (`.sbx/README.md`). `docker` and `sbx` are each optional, and a missing one counts as none of that kind.
@@ -298,6 +361,7 @@ sequenceDiagram
 - A `.codeo/active` that is empty but cannot be removed, or has content the script cannot read, is one TODO each (the second says the file may hold a lock) and takes no lock; a non-empty file it cannot read is never reported as naming no issue.
 - When `core.fileMode` is false and the clone is on a Docker volume, the script restores the tracked files to the index's modes, turns `core.fileMode` on for this clone, and names the tracked files that are executable on disk but recorded `100644` and left as they are; when the `false` came from a wider scope than the clone's own config, it says which scope the clone's `true` overrides. When the `false` comes from a scope that outranks the clone's config (the `GIT_CONFIG_COUNT` or `GIT_CONFIG_PARAMETERS` variables, or a worktree config), the local `true` changes nothing, so it lists one TODO naming the scope instead and does not print `ready`. A mode listing that fails puts its reason in the TODO, and an interrupted run leaves no temporary `modes.*` file.
 - It checks the clone folder against what the lock says. A folder that does not match is reported as a `todo:` line naming the folder to open the container with, and the container is left running.
+- It runs `image-check.sh` and lists a TODO when the image was built from a Dockerfile other than the clone's, or records none to check; a rebuild fixes both. A matching image, an image VS Code built and a sandbox print nothing (see *What the image records*).
 - It lists one TODO for each command in `.codeo/config.json`'s `tools` that `command -v` cannot find, naming the Dockerfile's Project toolchain section as the fix. An sbx sandbox is skipped, as is a missing or unusable config or list.
 - It fills a `user.name` or `user.email` that the `codeo-git` volume's git config lacks, each on its own, from the `~/.gitconfig` VS Code copies in from the host, else from `GIT_AUTHOR_NAME` / `GIT_AUTHOR_EMAIL`, and prints which key it set and from where (never the value). Only values written directly in ~/.gitconfig count: an identity kept in a file it [include]s or [includeIf]s is not followed, because VS Code copies only ~/.gitconfig into the container. It never changes a value already in the volume and copies nothing else from the host file. VS Code's copy can arrive after the script starts, so when a value is missing the script waits for the file to be there, not empty, and to stop growing (size and modification time unchanged over 0.2 seconds) for up to 10 seconds (`CODEO_GITCONFIG_WAIT`, where a value that is not a whole number counts as 10); a container whose volume already has the identity never waits. When no source has a value, it lists a TODO that names the sources it tried.
 - It records the clone folder, and only that folder, as trusted in Claude Code: it sets `projects["<clone>"].hasTrustDialogAccepted` to `true` in `$CLAUDE_CONFIG_DIR/.claude.json` (else `~/.claude.json`), so the "Trust this folder in Claude Code?" dialog does not appear and the folder's `.claude/settings.json` is in effect in the first session. It keeps every other key, and creates a missing file with mode 600. A file that is not valid JSON or not an object, or whose `projects` is not an object, is left alone and listed as a TODO. It runs on every create and rebuild because `~/.claude` is not on a volume.
@@ -478,3 +542,5 @@ A container created before the name was the clone folder alone has a different D
 A container created before the move to Ubuntu 26.04 is still on the older image. Rebuild it once (**Dev Containers: Rebuild Container**) to get the new one. The clone and the `codeo-gh` and `codeo-git` volumes are kept. Expect all of `~/.claude` to be lost on a rebuild (the Claude Code login, past sessions and user settings), because it is not on a volume: run `claude auth login` again, and the start script reinstalls the plugins.
 
 A container opened from the command line is rebuilt with `bash codeo-container.sh home --rebuild` or `bash codeo-container.sh issue <N> <branch> --rebuild`; with the `codeo` command, `codeo home --rebuild` or `codeo issue <N> [<branch>] --rebuild`. It removes the container, builds the image again and starts a new container. The volumes are kept: the clone, `/workspaces/.claude` (the Claude Code login and sessions), `codeo-gh` and `codeo-git`. The command-line route also needs the old container and volume removed before `issue` opens a resumed workflow of the same number: `docker rm -f codeo-<N>; docker volume rm codeo-<N>`.
+
+A container whose Dockerfile differs from the clone's, or that records none, is reported at start and by `/codeo:doctor`; a command-line rebuild is the fix, and it records what it built from (see *What the image records*).
