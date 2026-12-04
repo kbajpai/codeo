@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, plan approved by the engineer (2026-12-04) and written to `docs/plans/2026-12-04-container-owners-199.md` (unstaged, awaiting commit). Q1-Q6 answered. The footprint is committed; `overlap.sh` then found #267 sharing eight paths, raised as Q7. No `## Outcome` is written while Q7 is open.
+Done: Q1-Q7 answered, the plan is approved and written to `docs/plans/2026-12-04-container-owners-199.md` (unstaged), the footprint is committed and `## Outcome` is written. Next: review and commit the plan, then `/codeo:implement`.
 
 ## Questions
 
@@ -93,6 +93,31 @@ Calls made without asking, to be checked at the draft:
 - Repo identity is compared through a `codeo.repo` label (`<owner>/<name>`).
 - When the plan was drafted `inflight.sh --except 199` printed no other workflow; #267 appeared afterwards and is Q7.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-04-container-owners-199.md` (unstaged; the engineer commits it) |
+| Shape | an executable plan under `docs/plans/` with a *Decision* section and a sequence diagram; no separate reference doc |
+| Tasks | 10: launcher names and labels · labeled volumes and the leftover-volume refusal · `--rebuild` builds before it removes and refuses another owner's container · host CLI `rm`/`list`/`go`/kind detection · sandbox `check_name` refuses and compares `origin` · cleanup fallback checks unpushed work · man page, restamp, manifest · docs and changelog · file C9/C10/C14 · whole suite |
+
+**Decisions** (Q1-Q7, each "go with the recommended option" except Q7, answered "Proceed & Coordinate"):
+- Scope: acceptance criteria plus C11, C12, C13; C9, C10 and C14 are filed as their own issues (Task 9). Rejected: acceptance criteria only; everything but C9.
+- Names: the Docker container, volume, hostname and image carry the owner (`<codename>-<owner>-<N>`, `-home`), as do the credential volumes (`<codename>-gh-<owner>`, `<codename>-git-<owner>`); the clone folder stays `<codename>-<N>`. Rejected: the owner in the folder name too (rewrites the role guard, folder rule and VS Code route).
+- Owner: `CODEO_OWNER`, else `id -un`; raw in the `codeo.owner` label, sanitised in names. `CODEO_OWNER=<other>` is the way to act on another's container; `--force` never lifts an ownership refusal. Rejected: the GitHub login (needs `gh` on a host that has only Docker and bash).
+- Existing objects: unlabeled containers are the caller's own, found by their old name; volumes are created with labels and reused only on a matching owner, repo and branch, or when the container being rebuilt mounted an unlabeled one. Rejected: refusing everything unlabeled.
+- Sandboxes: names unchanged; `check_name` refuses and compares the clone's `origin`.
+- One pull request.
+- Q7: proceed beside #267, which shares eight paths of the footprint; whoever merges second rebases and re-runs `bash scripts/containers.sh --stamp`.
+
+**Documentation moved:** `.devcontainer/README.md`, `.devcontainer/codeo.1` (and its embedded copy), `.sbx/README.md`, `docs/troubleshooting.md`, `changelog.d/199.md`. No wiki module.
+
+**Intake questions resolved:** the intake note asked which of C9-C14 this plan takes: C11, C12, C13 (Q1).
+
+**Filed:** none yet; Task 9 files C9, C10 and C14 during implementation.
+
+**Open for the engineer:** the plan file is unstaged. The VS Code route keeps the bare name and the shared `codeo-gh`/`codeo-git` volumes (documented, not flagged by `folder-check.sh`).
+
 ### Footprint
 
 ```
@@ -102,11 +127,8 @@ exclusive:  none
 sequenced:  beside #267 — both edit .devcontainer/codeo-container.sh, .devcontainer/codeo, templates/containers/**, templates/containers.manifest, .devcontainer/codeo.1, .devcontainer/README.md, docs/troubleshooting.md and tests/codeo-command.test.sh; whoever merges second rebases and re-runs scripts/containers.sh --stamp (Q7)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-04 — Q1-Q6 raised · cost: codeo 1.0.14 · 5m · fable-5-2 64k in + 512k cached / 5k out · sonnet-5-5 172k in + 3.3M cached / 27k out
 - 2026-12-04 — plan approved, footprint committed, Q7 raised (overlap with #267) · engineering skills unavailable, structure applied directly · cost: codeo 1.0.14 · 84m · sonnet-5-5 232k in + 2.6M cached / 35k out
+- 2026-12-04 — planned: docs/plans/2026-12-04-container-owners-199.md · engineering skills unavailable, structure applied directly · cost: codeo 1.0.14 · 86m · sonnet-5-5 235k in + 3.4M cached / 37k out
