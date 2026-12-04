@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is finished: all ten tasks are built and reviewed, the build passes and the whole suite passes. Next: `/codeo:qc`.
+Round 2 is finished: the three blocking findings from qc.md round 1 are fixed, the build passes and the whole suite passes. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -70,9 +70,30 @@ Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). The secon
 
 **Deferred minors, not fixed:** a tab is refused as a control character; the port regex admits values above 65535; `drop_line` is not atomic; `serve.conf` is rewritten on every install; the overlay says exit 1 always prints a `serve:` line though a malformed `client.conf` prints `home-launch: refused:`; the overlay tests assert substrings only; `docs/setting-up.md` says "five scripts" where `docs/updating.md` lists seven files.
 
+### Round 2
+
+(send-back from qc.md round 1)
+
+**Findings checked against the code, all held:** F1, F2, F3, F6 and F10 were read in the code before any change (`cmd_uninstall` really runs `docker volume rm` while `codeo-home` mounts the volume; `cmd_check` really tests only three files; both overlay copies really said "refused" and "resume"). F4 (no `from=` restriction) is not a defect: the code does what the approved plan chose (the key authenticates the caller), so it is left for the engineer as a hardening question. F5 is the plan's footprint gap, which this step cannot edit. F7, F8 and F9 are non-blocking and were left, as QC allowed.
+
+**Fixed (commit `e52193d`):**
+- F1: `codeo serve uninstall` no longer fails when the home container still uses the volume. It drops the key line, removes `serve.conf`, tries `docker volume rm`, and when that is refused empties the volume with a constant `rm -f` of `id_ed25519`, `known_hosts` and `client.conf` run by the same kind of fixed `docker run` that install uses (no request or environment words in it), then prints that the volume is removed with the home container. If emptying fails too it stops and says the key may remain. Three new cases in `tests/serve.test.sh`: refused and emptied, removed when unused, both fail. The first and third failed before the fix (`rc=1 err=serve: could not remove the volume codeo-serve`, no emptying run, `serve.conf` still present).
+- F2: `check` is described as reporting what is installed and not contacting `sshd`, in the `codeo serve` help, the man page, its embedded copy and the README setup step.
+- F3: both init overlay copies now say an existing container fails the start and is removed with `codeo rm <N>` or entered, and `tests/init-overlay.test.sh` asserts the wording.
+- F6: the help, man page and README say exactly what `uninstall` removes.
+- F10: the `codeo-serve.sh` header comment limits the "runs no git" claim to a malformed request.
+- The templates for `codeo-serve.sh`, `codeo`, `codeo.1` and the overlay carry the same changes; stamps and the manifest were regenerated with `scripts/containers.sh`.
+
+**Documentation changed:** `.devcontainer/README.md`, `.devcontainer/codeo` (help and embedded man page), `.devcontainer/codeo.1`, `.codeo/overlays/init.md` and its template.
+
+**Build:** `bash scripts/containers.sh --check` exits 0 and the `shell` suite's `build` (`true`) exits 0. The fix agent's whole suite after the change ended `all cases passed`, exit 0; a scoped review of the fix diff found all five fixes addressed and nothing broken.
+
+**Deviations and notes:** `tests/serve-live.sh` is unchanged: it uninstalls only an install it made itself, and it never starts the home container, so the in-use volume path is covered by the stubbed tests and is the engineer's to see on the host. `docs/plans/2026-12-04-host-launch-service-267.md` lines 108 and 110 still say uninstall "removes the line and `docker volume rm`"; the plan is not edited here. The footprint gap noted in round 1 stands (F5), and Task 10 Step 2 (`bash tests/serve-live.sh` on a Linux host, then a real `/codeo:init` and a VS Code attach) is still the engineer's.
+
 ## Log
 
 - 2026-12-04 — Q1 raised (overlap with #199) · cost: codeo 1.0.14 · 0m · sonnet-5-5 152k in + 527k cached / 3k out
 - 2026-12-04 — Q1 answered; tasks 1-10 built, Q2 raised (more overlap with #199) · cost: codeo 1.0.14 · 89m · sonnet-5-5 1.6M in + 44M cached / 266k out
 - 2026-12-04 — Q2 answered, Q3 raised (three more overlaps with #199) · cost: codeo 1.0.14 · 1m · sonnet-5-5 98k in + 708k cached / 4k out
 - 2026-12-04 — Q3 answered; round 1 finished, handed to qc · cost: codeo 1.0.14 · 62m · sonnet-5-5 104k in + 2.1M cached / 8k out
+- 2026-12-04 — round 2 (send-back from qc.md round 1): F1-F3, F6, F10 fixed, handed to qc · cost: codeo 1.0.14 · 10m · sonnet-5-5 152k in + 4.6M cached / 28k out
