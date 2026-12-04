@@ -20,8 +20,23 @@ takes its lock from the `init.md` on it (`bash .devcontainer/scripts/devcontaine
 every skill commits its dossier onto it as it goes.
 
 **Hand off** to `/codeo:plan` — **in the issue's container.** This session is in a home
-checkout, where no lock exists, so `plan` run here stops. Print the ways to open it, with the
-number and branch filled in:
+checkout, where no lock exists, so `plan` run here stops.
+
+**Try the host service first.** From the project root, in the home container, after the claim push and
+the tracking row, run `bash .devcontainer/scripts/home-launch.sh start <N> <branch>` and act on its exit status:
+
+- *exit 0:* the container `@CODENAME@-<N>` is running on the host with its lock taken (the service has printed
+  `lock: took the lock for #<N> on <branch>`). Say so and print no manual command. Print the two steps left:
+  attach VS Code to it (Dev Containers: Attach to Running Container…, `@CODENAME@-<N>`, folder
+  `/workspaces/@CODENAME@-<N>`; see "Starting an issue's container from the home container" in
+  `.devcontainer/README.md`), and run `claude auth login` once in its terminal (the new container starts
+  signed out), then `/codeo:plan` there.
+- *exit 3* (no service configured or reachable; it printed a `home-launch:` line): print the three ways below, unchanged.
+- *exit 1* (the service refused or failed; it printed a `serve:` line): print that `serve:` line, then the three ways below. A `@CODENAME@-<N>` that already exists is refused this way; resume it with `codeo rm <N>` first, as the second way explains.
+- *any other exit status, or the script missing:* treat it as exit 3 and say what was printed.
+
+Whenever the service did not start the container, `plan` run here still stops, so
+print the ways to open it, with the number and branch filled in:
 
 - *In VS Code:* run Dev Containers: Clone Repository in Named Container Volume… (the
   unnamed variant never asks for a name), then give the repository URL with the branch in it,

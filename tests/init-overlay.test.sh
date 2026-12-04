@@ -26,6 +26,14 @@ for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; d
     grep -qF 'in the closing message as `Tracking: not recorded — <the track: line>; add the row by hand`, then carry on' "$f" || fail "$f lacks the tracking relay sentence"
     ! grep -qF 'whatever its exit status' "$f" || fail "$f still says whatever its exit status"
 done
+for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
+    for needle in 'bash .devcontainer/scripts/home-launch.sh start <N> <branch>' 'exit 0' 'exit 1' 'exit 3' 'claude auth login' 'Attach to Running Container' "Starting an issue's container from the home container" '`serve:` line' 'print no manual command'; do
+        grep -qF -- "$needle" "$f" || fail "$f lacks the service paragraph needle: $needle"
+    done
+done
+for needle in 'home-launch.sh start <N> <branch>' 'exit 3' 'claude auth login' 'Attach to Running Container'; do
+    [[ "$out" == *"$needle"* ]] || fail "overlay output lacks: $needle"
+done
 [[ "$out" != *'docker volume rm'* ]] || fail "overlay output still names docker volume rm"
 [[ "$out" != *'claude --cloud'* ]] || fail "overlay output mentions claude --cloud"
 
