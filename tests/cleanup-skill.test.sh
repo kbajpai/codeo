@@ -123,7 +123,7 @@ tout=$(run "${tbody//@CODENAME@/codeo}")
 [[ $out == $'70\tproven\tcodeo rm 70\t'* ]] || check_fail "the overlay does not accept codeo-70: $out"
 fb=${out#$'70\tproven\tcodeo rm 70\t'}
 [[ $fb == *'docker rm -f NAME'* && $fb == *'docker volume rm NAME'* && $fb == *'codeo-track.sh mark 70 container NAME removed'* && $fb == *'unpushed'* && $fb != *'{'* ]] || check_fail "the overlay's fallback does not expand: $fb"
-for needle in 'docker rmi codeo-dev:NAME' 'codeo-<you>-70' 'codeo-70' 'docker exec NAME git -C /workspaces/codeo-70 fetch --prune origin' 'codeo-sandbox.sh end 70' 'docker rm does not end a sandbox' 'on the host that created the container' 'not inside a container' 'mark 70 image codeo-dev:NAME removed'; do
+for needle in 'docker rmi codeo-dev:NAME' 'codeo-<you>-70' 'docker start NAME' 'docker exec NAME git -C /workspaces/codeo-70 fetch --prune origin' 'codeo-sandbox.sh end 70' 'docker rm does not end a sandbox' 'on the host that created the container' 'not inside a container' 'mark 70 image codeo-dev:NAME removed'; do
     [[ $fb == *"$needle"* ]] || check_fail "the overlay's fallback lacks: $needle"
 done
 

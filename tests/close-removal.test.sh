@@ -136,17 +136,18 @@ if grep -qi 'docker' "$skill"; then
     fail "$skill names a container engine: $(grep -i 'docker' "$skill" | head -1)"
 fi
 
-
 # The cleanup overlay's fallback checks for unpushed work inside the container, before any removal.
 fallback_checks_unpushed_work() {
     local f line pre needle
     for f in .codeo/overlays/cleanup.md templates/containers/.codeo/overlays/cleanup.md; do
-        line=$(grep '^fallback:' "$f" | sed 's/@CODENAME@/codeo/g') || fail "$f has no fallback: line"
+        line=$(grep '^fallback:' "$f") || fail "$f has no fallback: line"
+        line=${line//@CODENAME@/codeo}
         [[ "$line" == *'docker rm -f'* ]] || fail "$f fallback lacks docker rm -f"
         pre=${line%%'docker rm -f'*}
-        for needle in 'docker exec' 'status --porcelain' 'stash list' 'fetch --prune origin' 'rev-list --branches --not --remotes=origin'; do
+        for needle in 'docker start NAME' '--untracked-files=normal' 'a failure is not an empty result' 'docker exec' 'status --porcelain' 'stash list' 'fetch --prune origin' 'rev-list --branches --not --remotes=origin'; do
             [[ "$pre" == *"$needle"* ]] || fail "$f fallback lacks, before docker rm -f: $needle"
         done
+        [[ "${pre#*fetch --prune origin}" == *'status --porcelain'*'stash list'*'rev-list --branches'* ]] || fail "$f fallback reads out of order"
         for needle in 'codeo-<you>-{N}' 'codeo-{N}'; do
             [[ "$line" == *"$needle"* ]] || fail "$f fallback does not name $needle"
         done
