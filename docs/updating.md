@@ -139,7 +139,7 @@ Afterwards, restart every open Claude Code session, so it loads the updated plug
 
 ## Updating the codeo host command
 
-A project with containers also runs `codeo update` on the host after a plugin update. In codeo's own repository it downloads the highest release tag (`vX.Y.Z`, never `main`), or the release `--version <tag>` names (`v1.0.13` or `1.0.13`); the command of any other project downloads from that project's base branch, looks up no tag and refuses `--version` (exit 2). Either way it installs `codeo`, its five scripts (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh` and `codeo-serve.sh`) and its man page `codeo.1` the files it downloaded. See [.devcontainer/README.md](../.devcontainer/README.md) for the full reference.
+A project with containers also runs `codeo update` on the host after a plugin update. In codeo's own repository it downloads the highest release tag (`vX.Y.Z`, never `main`), or the release `--version <tag>` names (`v1.0.13` or `1.0.13`); the command of any other project downloads from that project's base branch, looks up no tag and refuses `--version` (exit 2). Either way it installs `codeo`, its five scripts (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh` and `codeo-serve.sh`) and its man page `codeo.1` the files it downloaded. See [.devcontainer/README.md](../.devcontainer/README.md) for the full reference. `codeo update --version <tag>` for a release that predates `codeo-serve.sh` fails, because that file is missing from the release.
 
 ```mermaid
 flowchart TD
