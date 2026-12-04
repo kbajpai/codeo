@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 5 is finished: the template volume name (QC F18) and F19, F21, F24 are fixed, the build passes and the whole suite passes. Next: `/codeo:qc`.
+Round 6 is finished: install and check find a legacy home image (QC F26), the seed overlay and the gh storage advice are documented truthfully (F27, F28), the build passes and the whole suite passes. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -169,6 +169,28 @@ Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). The secon
 - F20 (`drop_line` mode and symlink), F22 (network failure reported as "not on origin"), F23 (ssh exit 255 hides its cause) and F25 (two installs sharing a volume) are left for a later change; each is recorded in `qc.md` round 4 as non-blocking.
 - Still open for the engineer: the plan's footprint gap (QC F5), and `bash tests/serve-live.sh` on a Linux host, then a real `/codeo:init` and a VS Code attach.
 
+### Round 6
+
+(send-back from qc.md round 5)
+
+**Findings checked against the code:** F26 held (`init_names` in `codeo-serve.sh` only ever set the owner-named image, while `resolve_name` in `codeo-container.sh` keeps a legacy `codeo-home` and its image). F27 held (the init overlay is a seed, so `--force` leaves an adopted project's copy alone). F28 held (`gh auth login --help` lists `--insecure-storage` for plain-text storage). F30, F32, F33 and F29 held.
+
+**Fixed:**
+- F26 (`5687716`): `choose_image` in `codeo-serve.sh` and its template picks the owner-named home image, else the one a legacy `codeo-home` runs from (`codeo-dev:codeo-home`); `install`, `check` and `uninstall`'s emptying call it, and the failure message names both images. `t_install_and_check_use_the_legacy_home_image` failed before the fix (`serve: the image codeo-dev:codeo-tester-home is missing; run codeo home first`) and passes after; `t_install_needs_home_image` still covers neither image present. The README setup steps say a legacy `codeo-home` was created without the serve mount and gets it through `codeo home --rebuild`, which keeps the name and the volumes.
+- F27 (`e5add39`): the README (a new setup step), `changelog.d/267.md`, `docs/container-templates.md` and `docs/first-workflow.md` say the init overlay is a seed that an existing project updates by deleting it and re-rendering, or by copying the "Try the host service first" paragraph; without it `/codeo:init` prints the manual commands as before.
+- F28 (`405d828`): the README and `docs/troubleshooting.md` say `gh auth login --insecure-storage`, why, and what it costs.
+- F30 (`5b87e6f`): the init overlay (template and codeo's own copy, still equal) singles out `serve: failed: the container started but its lock was not taken`: attach, fix what the TODO lists and re-run the start script that retakes the lock; `tests/init-overlay.test.sh` checks it.
+- F32, F33, F29 (`9cfce10`, `5fbb8e2`, `8884a4e`): the README lists the `git ls-remote`, `git init --bare` and depth-1 `git fetch` of the branch check and says to uninstall then install after a port or host-key change; `docs/updating.md` says `codeo update --version` fails for a release that predates `codeo-serve.sh`.
+
+**Documentation changed:** `.devcontainer/README.md`, `docs/troubleshooting.md`, `changelog.d/267.md`, `docs/container-templates.md`, `docs/first-workflow.md`, `docs/updating.md`, the init overlay and its template.
+
+**Build:** `bash scripts/containers.sh --check` exits 0 and the `shell` suite's `build` (`true`) exits 0. The whole suite also passed on this tree (`all cases passed`; log `/tmp/claude-1000/s/116096297269/scratchpad/r6-suite.log`); `/codeo:qc` grades it. `sync-main.sh` reported the branch already contains `origin/main`; `overlap.sh 267` printed nothing.
+
+**Deviations and notes:**
+- F20 (`drop_line` mode and symlink), F31 (concurrent starts for one issue) and the earlier F22, F23, F25 are left for a later change; each is recorded in `qc.md` as non-blocking.
+- F34 (no automated test for a caller without the key) stays: it rests on sshd and `tests/serve-live.sh`.
+- Still open for the engineer: the plan's footprint gap (QC F5), and `bash tests/serve-live.sh` on a Linux host, then a real `/codeo:init` and a VS Code attach.
+
 ## Log
 
 - 2026-12-04 — Q1 raised (overlap with #199) · cost: codeo 1.0.14 · 0m · sonnet-5-5 152k in + 527k cached / 3k out
@@ -179,3 +201,4 @@ Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). The secon
 - 2026-12-04 — round 3 (send-back from qc.md round 2): F11-F14 and F4, F6, F9, F15, F16 fixed, handed to qc · cost: codeo 1.0.14 · 13m · sonnet-5-5 190k in + 6.1M cached / 43k out
 - 2026-12-04 — round 4 (send-back from qc.md round 3): merged main (#199), serve names follow the owner scheme, handed to qc · cost: codeo 1.0.14 · 28m · sonnet-5-5 341k in + 11.7M cached / 51k out
 - 2026-12-04 — round 5 (send-back from qc.md round 4): template names the serve volume with the codename, F19 F21 F24 fixed, handed to qc · cost: codeo 1.0.14 · 15m · sonnet-5-5 198k in + 2.6M cached / 17k out
+- 2026-12-04 — round 6 (send-back from qc.md round 5): legacy home image, seed overlay docs, gh advice fixed, handed to qc · cost: codeo 1.0.14 · 9m · sonnet-5-5 112k in + 4M cached / 23k out
