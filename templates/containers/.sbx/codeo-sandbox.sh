@@ -358,18 +358,26 @@ run_start() {
 }
 
 # repo_matches <name>: succeed when the clone's origin in the sandbox is this project's repository
-# (@REPO_SLUG@, either the https or the git@ form, case and a trailing .git or / ignored). An origin that
-# cannot be read does not match. It leaves the origin it read in repo_origin, for the refusal to name.
+# (@REPO_SLUG@ on github.com). The origin is normalised to host/path first: lowercased, without the
+# scheme, user[:password]@, a leading www., a trailing / or .git, and with an scp-style host:path colon
+# read as a slash. An origin that cannot be read does not match. The normalised origin (never the user
+# info) is left in repo_origin, for the refusal to name.
 repo_matches() {
-    local url
-    repo_origin=$("$sbx" exec "$1" git config --get remote.origin.url 2>/dev/null) || return 1
-    url=$repo_origin
+    local url auth slug
+    repo_origin=''
+    url=$("$sbx" exec "$1" git config --get remote.origin.url 2>/dev/null) || return 1
+    slug=$(printf '%s' '@REPO_SLUG@' | tr '[:upper:]' '[:lower:]')
     url=$(printf '%s' "$url" | tr -d '\r' | tr '[:upper:]' '[:lower:]')
+    url=${url#*://}
+    auth=${url%%/*}
+    if [[ "$auth" == *@* ]]; then url=${url#"${auth%@*}@"}; fi
+    url=${url/://}
+    url=${url#www.}
     url=${url%/}
     url=${url%.git}
     url=${url%/}
-    [[ "$url" == "https://github.com/$(printf '%s' '@REPO_SLUG@' | tr '[:upper:]' '[:lower:]')" ||
-        "$url" == "git@github.com:$(printf '%s' '@REPO_SLUG@' | tr '[:upper:]' '[:lower:]')" ]]
+    repo_origin=$url
+    [[ "$url" == "github.com/$slug" ]]
 }
 
 # check_name <name>: refuse (exit 1) unless the clone's lock names this sandbox and its origin is this

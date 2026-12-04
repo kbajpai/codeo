@@ -662,18 +662,39 @@ check_name_refuses_an_unreadable_origin() {
         if [[ "$how" == fail ]]; then : >"$sb_dir/originfail"; else : >"$sb_dir/origin"; fi
         sb_run issue 113 fix/x
         ((sb_rc == 1)) || fail "$how: exited $sb_rc: $sb_err"
-        [[ "$sb_err" == *"codeo-113"*"origin"* ]] || fail "$how: stderr was: $sb_err"
+        [[ "$sb_err" == *"codeo-113"*"origin is unreadable"* ]] || fail "$how: stderr was: $sb_err"
+        [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "$how: ensure_detached ran: $(sb_calls)"
     done
 }
 
 check_name_passes_a_matching_lock_and_repo() {
     sb_setup cnok
     local url
-    for url in https://github.com/kbajpai/codeo.git git@github.com:KBajpai/Codeo.git https://github.com/kbajpai/codeo/; do
+    for url in https://github.com/kbajpai/codeo.git git@github.com:KBajpai/Codeo.git https://github.com/kbajpai/codeo/ \
+        https://user@github.com/kbajpai/codeo.git https://user:tok@github.com/kbajpai/codeo \
+        ssh://git@github.com/kbajpai/codeo.git http://www.github.com/kbajpai/codeo/; do
         echo "$url" >"$sb_dir/origin"
         sb_run issue 113 fix/x
         ((sb_rc == 0)) || fail "$url: exited $sb_rc: $sb_err"
+        [[ "$(sb_calls)" == *"sbx run -d"* ]] || fail "$url: start path did not run: $(sb_calls)"
     done
+}
+
+check_name_refuses_another_host() {
+    sb_setup cnhost
+    echo https://gitlab.com/kbajpai/codeo >"$sb_dir/origin"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *gitlab.com/kbajpai/codeo* ]] || fail "stderr was: $sb_err"
+}
+
+check_name_never_prints_credentials_of_the_origin() {
+    sb_setup cncred
+    echo https://user:SECRET@github.com/other/thing.git >"$sb_dir/origin"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *github.com/other/thing* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" != *SECRET* && "$sb_out" != *SECRET* ]] || fail "credentials leaked: $sb_err"
 }
 
 sandbox_path_prints_the_working_folder() {
@@ -1592,6 +1613,8 @@ cases=(
     check_name_refuses_when_the_lock_cannot_be_read
     check_name_refuses_another_repo
     check_name_refuses_an_unreadable_origin
+    check_name_refuses_another_host
+    check_name_never_prints_credentials_of_the_origin
     check_name_passes_a_matching_lock_and_repo
     sandbox_path_prints_the_working_folder
     open_writes_the_title_and_opens_the_clone_folder
