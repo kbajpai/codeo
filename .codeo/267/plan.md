@@ -64,6 +64,16 @@ Go with the recommendation: proceed and coordinate; new files, and `codeo-contai
 
 ## Notes
 
+
+### Footprint
+
+```
+files:      .devcontainer/codeo-serve.sh, .devcontainer/scripts/home-launch.sh, .devcontainer/codeo-container.sh, .devcontainer/Dockerfile, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, .codeo/overlays/init.md, templates/containers/**, templates/containers.manifest, tests/serve.test.sh, tests/home-launch.test.sh, tests/serve-live.sh, tests/host-launch.test.sh, tests/init-overlay.test.sh, tests/codeo-command.test.sh, tests/completion.test.sh, tests/codeo-help.test.sh, docs/first-workflow.md, docs/troubleshooting.md, docs/plans/2026-12-04-host-launch-service-267.md, changelog.d/267.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #199 — both edit .devcontainer/codeo-container.sh and .devcontainer/codeo; this plan keeps its edits to the home docker run line and a serve dispatcher (Q4)
+```
+
 **Calls I made, each open to correction in an answer:**
 
 - The home container and the service are on the same Linux machine in this issue. The request names no host, so #268 can add the choice of host without changing the request.
