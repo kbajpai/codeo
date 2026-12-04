@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 10
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -59,7 +59,7 @@ DESCRIPTION
 
   install    (on the Linux host, as the engineer) generate a key pair, add one forced-command line to
              authorized_keys, write serve.conf, and put the private key, known_hosts and client.conf on
-             the docker volume codeo-serve; a second run changes nothing
+             the docker volume codeo-serve-<owner>; a second run changes nothing
   uninstall  remove that authorized_keys line, serve.conf and the volume (or, when a container still
              uses the volume, the key files on it); nothing else is touched
   check      print whether the line, serve.conf and the volume are present; exit 1 if any is missing
@@ -96,9 +96,50 @@ valid_branch() {
     [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$1" != *..* ]]
 }
 
-# serve_name <N>: the name of the dev container of issue N. The only place in this script that knows it.
+# owner_raw: who the containers belong to. Keep in step with .devcontainer/codeo-container.sh: CODEO_OWNER, else the owner
+# serve.conf recorded when the service was installed (sshd runs this script without the engineer's environment), else the
+# login name (install ignores the record: it is what writes it).
+owner_from_conf=1 # install sets 0: it records the owner, so an older record must not decide it
+owner_raw() {
+    local o=${CODEO_OWNER:-}
+    if [[ -z "$o" && "$owner_from_conf" == 1 ]]; then o=$(conf_value owner); fi
+    if [[ -z "$o" ]]; then o=$(id -un 2>/dev/null) || o=""; fi
+    [[ -n "$o" && "$o" != *[[:cntrl:]]* ]] || die "cannot tell who the containers belong to: set CODEO_OWNER"
+    printf '%s\n' "$o"
+}
+
+# owner_slug <raw>: the owner as a name part. Keep in step with .devcontainer/codeo-container.sh: lowercase, each run of
+# anything but a-z and 0-9 one -, no leading or trailing -, at most 24 characters.
+owner_slug() {
+    local s
+    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=""
+    s=${s#-}
+    s=${s%-}
+    s=${s:0:24}
+    s=${s%-}
+    [[ -n "$s" ]] || die "the owner has no letters or digits to name a container with: set CODEO_OWNER"
+    printf '%s\n' "$s"
+}
+
+# conf_value <key>: the value of <key> in serve.conf read with a line loop (never sourced); empty when there is none.
+conf_value() {
+    local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}/serve.conf" key value
+    [[ -r "$conf" && -f "$conf" ]] || return 0
+    while IFS='=' read -r key value || [[ -n "$key" ]]; do
+        if [[ "$key" == "$1" ]]; then
+            printf '%s\n' "$value"
+            return 0
+        fi
+    done <"$conf"
+}
+
+# serve_name <N>: the name of the dev container of issue N: codeo-<owner slug>-<N>. Keep in step with container_name in
+# .devcontainer/codeo-container.sh, which cannot be sourced here. The only place in this script that knows it.
 serve_name() {
-    echo "codeo-$1"
+    local raw slug
+    raw=$(owner_raw) || exit 1
+    slug=$(owner_slug "$raw") || exit 1
+    echo "codeo-$slug-$1"
 }
 
 conf_repo_url=""
@@ -146,9 +187,10 @@ origin_has_branch() {
     tmp_dir=""
 }
 
-# lock_taken <name>: succeed when the container's workflow lock file is non-empty.
+# lock_taken <name> <N>: succeed when the container's workflow lock file is non-empty. The clone folder is codeo-<N>,
+# not the container's name (which carries the owner).
 lock_taken() {
-    docker exec "$1" test -s "/workspaces/$1/.codeo/active" >/dev/null 2>&1
+    docker exec "$1" test -s "/workspaces/codeo-$2/.codeo/active" >/dev/null 2>&1
 }
 
 # do_start <N> <branch>: start the dev container of issue N on branch.
@@ -166,7 +208,7 @@ do_start() {
     set +e
     # The repository is the one serve.conf names (the one the branch was checked against); anything inherited that could
     # redirect the build or the tracking is dropped.
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST CODEO_REPO_URL="$conf_repo_url" \
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST CODEO_REPO_URL="$conf_repo_url" CODEO_OWNER="$(owner_raw)" \
         bash "$conf_container_script" issue "$n" "$branch" </dev/null >"$log" 2>&1 &
     local pid=$! tail_pid
     tail -n +1 -f "$log" --pid="$pid" 2>/dev/null &
@@ -183,7 +225,7 @@ do_start() {
     tries=${CODEO_SERVE_LOCK_TRIES:-30}
     sleep_for=${CODEO_SERVE_LOCK_SLEEP:-2}
     for ((i = 0; i < tries; i++)); do
-        if lock_taken "$name"; then
+        if lock_taken "$name" "$n"; then
             echo "serve: started $name" || true
             return 0
         fi
@@ -200,7 +242,7 @@ do_status() {
         echo "serve: $name missing"
     elif [[ "$running" != true ]]; then
         echo "serve: $name stopped"
-    elif lock_taken "$name"; then
+    elif lock_taken "$name" "$1"; then
         echo "serve: $name running lock taken"
     else
         echo "serve: $name running lock not taken"
@@ -235,8 +277,16 @@ request() {
     esac
 }
 
-serve_volume=codeo-serve
-home_image=codeo-dev:codeo-home
+# serve_volume, home_image: the volume the home container mounts and the image it runs from, named for the owner as
+# container_name and the credential volumes are in .devcontainer/codeo-container.sh (set by init_names).
+serve_volume=""
+home_image=""
+init_names() {
+    local slug
+    slug=$(owner_slug "$(owner_raw)") || exit 1
+    serve_volume="codeo-serve-$slug"
+    home_image="codeo-dev:codeo-$slug-home"
+}
 self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$(basename -- "${BASH_SOURCE[0]}")"
 
 # The fixed script the volume writer runs. A constant: key material and paths reach it only on stdin.
@@ -277,7 +327,7 @@ has_line() {
     return 1
 }
 
-# volume_exists: succeed when the volume codeo-serve exists.
+# volume_exists: succeed when the owner's serve volume (codeo-serve-<owner>) exists.
 volume_exists() {
     docker volume inspect "$serve_volume" >/dev/null 2>&1
 }
@@ -285,7 +335,7 @@ volume_exists() {
 # The fixed read-only check that the volume holds the files the home container needs. A constant.
 files_script='test -s /d/client.conf && test -s /d/id_ed25519'
 
-# has_volume: succeed when the volume codeo-serve exists and still holds client.conf and the private key.
+# has_volume: succeed when the serve volume exists and still holds client.conf and the private key.
 has_volume() {
     volume_exists && docker run --rm -v "$serve_volume":/d:ro --entrypoint bash "$home_image" -c "$files_script" </dev/null >/dev/null 2>&1
 }
@@ -315,6 +365,8 @@ need_linux() {
 # cmd_install: put the key, the forced command, serve.conf and the volume in place; a second run changes nothing.
 cmd_install() {
     need_linux
+    owner_from_conf=0
+    init_names
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
     command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
     local hostkey_file=${CODEO_SSHD_KEY:-/etc/ssh/ssh_host_ed25519_key.pub} hk_type hk_blob _rest
@@ -366,7 +418,7 @@ cmd_install() {
         echo "serve: installed"
     fi
     mkdir -p "$home_d"
-    printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\n' "$repo_url" "$container_script" "$user" "$port" >"$home_d/serve.conf"
+    printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\n' "$repo_url" "$container_script" "$user" "$port" "$(owner_raw)" >"$home_d/serve.conf"
 }
 
 # The fixed script that empties the volume when a container still uses it. A constant: nothing from the
@@ -377,15 +429,16 @@ empty_script='rm -f /d/id_ed25519 /d/known_hosts /d/client.conf'
 # uses the volume, the key files on it); touch nothing else. No private key is left behind.
 cmd_uninstall() {
     need_linux
+    init_names
     drop_line
     rm -f "$(serve_home)/serve.conf"
     if ! command -v docker >/dev/null 2>&1; then
-        echo "serve: docker not found; the volume codeo-serve was not checked"
+        echo "serve: docker not found; the volume $serve_volume was not checked"
     elif volume_exists; then
         if ! docker volume rm "$serve_volume" >/dev/null 2>&1; then
             docker run --rm -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$empty_script" </dev/null >/dev/null 2>&1 \
                 || die "could not remove or empty the volume $serve_volume; the private key may still be on the volume"
-            echo "serve: the volume $serve_volume is still used by a container and has been emptied; remove it with 'docker volume rm codeo-serve' after removing the home container"
+            echo "serve: the volume $serve_volume is still used by a container and has been emptied; remove it with 'docker volume rm $serve_volume' after removing the home container"
         fi
     fi
     echo "serve: uninstalled"
@@ -394,11 +447,12 @@ cmd_uninstall() {
 # cmd_check: print one line per part and succeed only when all are present.
 cmd_check() {
     need_linux
+    init_names
     local ok=0 conf
     conf="$(serve_home)/serve.conf"
     if has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
     if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi
-    if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume codeo-serve: present"; else echo "volume codeo-serve: missing"; ok=1; fi
+    if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi
     return "$ok"
 }
 

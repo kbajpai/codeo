@@ -1,4 +1,4 @@
-.\" codeo-template: 11
+.\" codeo-template: 12
 .TH CODEO 1 "2026-11-30" "codeo 1.0.14" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -39,13 +39,18 @@ Start the home dev container from the scripts in \fB$CODEO_HOME\fR, downloading 
 It is the container \fBcodeo shell home\fR opens a shell in.
 .TP
 \fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
-Start a dev container (\fB@CODENAME@\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
+Start a dev container (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
+The owner is \fBCODEO_OWNER\fR, else the OS user name; the volume has the container's name, the image is \fB@CODENAME@\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fB@CODENAME@\-\fIN\fR.
+Containers made before owners (\fB@CODENAME@\-\fIN\fR) are still found and treated as the caller's own.
+\fB\-\-rebuild\fR builds the new image before it removes the old container.
 Without \fIbranch\fR codeo looks the branch up on origin.
 Without \fB\-\-container\fR or \fB\-\-sandbox\fR it uses the kind saved by \fBcodeo default\fR, container until one is saved.
 .TP
 \fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Open a shell in the home dev container, or in the container or sandbox of issue \fIN\fR.
 When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
+It refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fBCODEO_OWNER=\fIother\fR acts on that owner's container.
+The home container is \fB@CODENAME@\-\fIowner\fB\-home\fR, and \fBcodeo home\fR refuses another owner's in the same way.
 .TP
 \fBcodeo open\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Open the sbx sandbox of issue \fIN\fR in VS Code.
@@ -60,6 +65,7 @@ A program that fails to list is reported on stderr and what the other shows is s
 \fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Remove the container or sandbox of issue \fIN\fR and record the removal on the issue.
 A container is checked for unsaved work first and kept when it holds some.
+It refuses (exit 1, nothing removed) a container that belongs to another owner or another repository, with or without \fB\-\-force\fR, and with no container listed it refuses in the same way a volume of another owner or repository, or one it cannot read; \fBCODEO_OWNER=\fIother\fR acts on that owner's container.
 .TP
 \fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
 From the @CODENAME@-home clone, take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
@@ -169,6 +175,10 @@ The build says which source it used.
 .TP
 .B CODEO_HOME
 The directory holding the scripts and sandbox clones (default \fB~/@CODENAME@\fR).
+.TP
+.B CODEO_OWNER
+Who your dev containers belong to (default the OS user name).
+It names the containers (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR and \fBgit\fR credential volumes (\fB@CODENAME@\-gh\-\fIowner\fR, \fB@CODENAME@\-git\-\fIowner\fR).
 .TP
 .B CODEO_RAW_URL
 The whole base URL \fBcodeo update\fR downloads from, the scripts, the man page and \fBSHA256SUMS\fR; no release is looked up, and \fB\-\-version\fR with it is a usage error.

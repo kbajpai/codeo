@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 21
+# codeo-template: 25
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -152,6 +152,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
+  CODEO_OWNER       who your dev containers belong to (default your login name); codeo rm refuses another owner's
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
   CODEO_TRACK       the tracker script codeo rm marks removals with
@@ -281,7 +282,7 @@ SYNOPSIS
   codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]
 
 DESCRIPTION
-  Start a dev container (@CODENAME@-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
+  Start a dev container (@CODENAME@-<owner>-<N>) or an sbx sandbox for issue N on its branch. Without <branch>
   codeo looks the branch up on origin. Without --container or --sandbox it uses the kind saved by
   codeo default, container until one is saved.
 
@@ -447,7 +448,7 @@ OPTIONS
 
 EXIT STATUS
   0    removed, or nothing to remove
-  1    a refusal: unsaved work, or nothing found
+  1    a refusal: unsaved work, nothing found, or a container of another owner or repository
   2    usage error
   130  interrupted by SIGINT
   143  interrupted by SIGTERM
@@ -477,7 +478,8 @@ DESCRIPTION
   From the @CODENAME@-home clone, take issue N through its steps: keychain, home, branch, board, init,
   verify, container. A failed step prints codeo: go: <step>: <reason> (an init or verify failure
   adds the run's result text, indented) and the later steps do not run. It ends by printing the
-  kind and name (container: @CODENAME@-<N>) and the branch.
+  kind and name (container: @CODENAME@-<owner>-<N>, or @CODENAME@-<N> for a container made before
+  owners) and the branch.
 
 OPTIONS
   --container  start a dev container
@@ -950,6 +952,144 @@ repo_slug() {
     printf '%s/%s\n' "$(basename "$(dirname "$u")")" "$(basename "$u")"
 }
 
+# owner_raw: print who the caller is, CODEO_OWNER first, else the login name; die when neither says.
+owner_raw() {
+    local o=${CODEO_OWNER:-}
+    if [[ -z "$o" ]]; then o=$(id -un 2>/dev/null) || o=''; fi
+    [[ -n "$o" ]] || die 'cannot tell who you are: set CODEO_OWNER'
+    printf '%s\n' "$o"
+}
+
+# owner_slug <raw>: print the owner as a name part: lowercase, each run of anything but a-z and 0-9 one -, no leading
+# or trailing -, at most 24 characters; die when nothing is left.
+owner_slug() {
+    local s
+    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=${s#-}
+    s=${s%-}
+    s=${s:0:24}
+    s=${s%-}
+    [[ -n "$s" ]] || die "the owner '$1' has no letters or digits to name a container with: set CODEO_OWNER"
+    printf '%s\n' "$s"
+}
+
+# container_name <suffix>: print @CODENAME@-<owner>-<suffix>; legacy_name <suffix>: print @CODENAME@-<suffix>, the name
+# containers had before they had an owner.
+container_name() {
+    local raw slug
+    raw=$(owner_raw) || exit 1
+    slug=$(owner_slug "$raw") || exit 1
+    echo "@CODENAME@-$slug-$1"
+}
+legacy_name() { echo "@CODENAME@-$1"; }
+
+# repo_id: print the lowercase owner/name of the repository this command belongs to: CODEO_REPO_URL (else the project's
+# own) without its host, .git and trailing /, the same rule as the launcher's.
+repo_id() {
+    local r=${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git}
+    r=${r#https://github.com/}
+    r=${r#git@github.com:}
+    r=${r%/}
+    r=${r%.git}
+    r=${r%/}
+    printf '%s
+' "$r" | tr '[:upper:]' '[:lower:]'
+}
+
+# container_label <name> <label>: print the container's label (empty when it has none); fail when docker cannot say.
+container_label() {
+    local value
+    value=$(docker inspect --format "{{index .Config.Labels \"$2\"}}" "$1" 2>/dev/null) || return 1
+    value=${value//$'\r'/}
+    value=${value//$'\n'/}
+    if [[ "$value" == '<no value>' ]]; then value=''; fi
+    echo "$value"
+}
+
+# resolved_missing: 1 when resolve_name saw a listing with neither name in it. legacy_noted: 1 when resolve_name chose a
+# legacy-named container and said so, so owner_gate need not say it again.
+legacy_noted=0
+resolved_missing=0
+
+# resolve_name <N>: set resolved_name to the container for issue N: the one named for the owner, unless it is not
+# listed and the legacy name is listed and is the caller's (it has no owner label, or the caller's own); then that,
+# with a note. A legacy-named container labelled for someone else is left alone.
+resolve_name() {
+    local listing legacy legacy_owner listed=1
+    resolved_name=$(container_name "$1") || exit 1
+    legacy_noted=0
+    listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || { listing=""; listed=0; }
+    resolved_missing=0
+    grep -qxF "$resolved_name" <<<"$listing" && return 0
+    legacy=$(legacy_name "$1")
+    resolved_missing=$listed
+    grep -qxF "$legacy" <<<"$listing" || return 0
+    legacy_owner=$(container_label "$legacy" codeo.owner) || die "could not read the owner of $legacy; nothing was touched"
+    if [[ -z "$legacy_owner" || "$legacy_owner" == "$(owner_raw)" ]]; then
+        echo "codeo: note: using $legacy, made before containers had an owner" >&2
+        resolved_name=$legacy
+        legacy_noted=1
+        resolved_missing=0
+    fi
+}
+
+# find_container <N>: print the name of the caller's container for issue N.
+find_container() {
+    resolve_name "$1"
+    echo "$resolved_name"
+}
+
+# owner_gate <name>: succeed when the caller may remove the existing container <name>; otherwise die before
+# anything is touched. No owner label is a legacy container, the caller's own.
+owner_gate() {
+    local name=$1 owner repo mine
+    owner=$(container_label "$name" codeo.owner) || die "could not read the owner of $name; nothing was touched"
+    if [[ -z "$owner" ]]; then
+        if [[ "$legacy_noted" == 0 ]]; then echo "codeo: note: $name has no owner label, so it is treated as yours" >&2; fi
+        return 0
+    fi
+    mine=$(owner_raw) || exit 1
+    [[ "$owner" == "$mine" ]] || die "$name belongs to $owner; nothing was touched (run it as that user, or set CODEO_OWNER=$owner)"
+    repo=$(container_label "$name" codeo.repo) || die "could not read the repo of $name; nothing was touched"
+    if [[ -n "$repo" && "$repo" != "$(repo_id)" ]]; then
+        die "$name belongs to repo $repo, not $(repo_id); nothing was touched"
+    fi
+    return 0
+}
+
+# volume_label <name> <label>: print the volume's label (empty when it has none); fail when docker cannot say.
+volume_label() {
+    local value
+    value=$(docker volume inspect --format "{{index .Labels \"$2\"}}" "$1" 2>/dev/null </dev/null) || return 1
+    value=${value//$'\r'/}
+    value=${value//$'\n'/}
+    if [[ "$value" == '<no value>' ]]; then value=''; fi
+    echo "$value"
+}
+
+# volume_gate <name>: for a removal where no container of the name exists, succeed when the volume <name> is the
+# caller's (labelled for the caller and this repository, or not labelled at all: a legacy volume) or does not exist;
+# otherwise die before anything is touched. A volume that cannot be read is refused. --force never lifts this.
+volume_gate() {
+    local name=$1 owner repo mine listing
+    if ! owner=$(volume_label "$name" codeo.owner); then
+        # An inspect that fails is "no such volume" only when a listing that works does not have it.
+        if listing=$(docker volume ls --format '{{.Name}}' 2>/dev/null </dev/null) && ! grep -qxF "$name" <<<"$listing"; then
+            return 0
+        fi
+        die "could not read the owner of volume $name; nothing was touched"
+    fi
+    if [[ -n "$owner" ]]; then
+        mine=$(owner_raw) || exit 1
+        [[ "$owner" == "$mine" ]] || die "volume $name belongs to $owner; nothing was touched (run it as that user, or set CODEO_OWNER=$owner)"
+    fi
+    repo=$(volume_label "$name" codeo.repo) || die "could not read the repo of volume $name; nothing was touched"
+    if [[ -n "$repo" && "$repo" != "$(repo_id)" ]]; then
+        die "volume $name belongs to repo $repo, not $(repo_id); nothing was touched"
+    fi
+    return 0
+}
+
 # local_checkout: print the root of the git work tree holding the current directory when it is a clone of
 # this project (a .devcontainer/Dockerfile and an origin naming the project's repository) and CODEO_REPO_URL
 # is not set; print nothing otherwise. Call it before run_script changes directory.
@@ -1043,15 +1183,18 @@ sbx_has() {
     return 1
 }
 
-# host_kinds <N>: print container and/or sandbox, one per line, for each that holds @CODENAME@-<N> on this
-# host, and return 3 when an installed program could not list (it says so on stderr; the other kind
-# still counts). A missing docker or sbx program is skipped silently. A sandbox counts only when the
-# first column of a row of sbx ls is exactly @CODENAME@-<N>.
+# host_kinds <N>: print container and/or sandbox, one per line, for each that holds issue N on this host, and
+# return 3 when an installed program could not list (it says so on stderr; the other kind still counts). A
+# missing docker or sbx program is skipped silently. A container counts when it is named for the caller
+# (@CODENAME@-<owner>-<N>) or with the legacy name (@CODENAME@-<N>); a sandbox only when the first column of a
+# row of sbx ls is exactly @CODENAME@-<N>.
 host_kinds() {
-    local name="@CODENAME@-$1" listing failed=0 sbx
+    local name="@CODENAME@-$1" cname lname listing failed=0 sbx
+    cname=$(container_name "$1") || exit 1
+    lname=$(legacy_name "$1")
     if command -v docker >/dev/null 2>&1; then
         if listing=$(docker ps -a --format '{{.Names}}' 2>&1); then
-            if grep -qxF "$name" <<<"$listing"; then echo container; fi
+            if grep -qxF -e "$cname" -e "$lname" <<<"$listing"; then echo container; fi
         else
             warn_listing "docker containers" "$listing"
             failed=1
@@ -1073,22 +1216,23 @@ host_kinds() {
 # when given, else the one kind found on the host; die when none or both exist, or when none was
 # found and a listing failed.
 detect_kind() {
-    local n=$1 flag=$2 kinds failed=0
+    local n=$1 flag=$2 kinds failed=0 cname
     if [[ -n "$flag" ]]; then
         echo "$flag"
         return 0
     fi
+    cname=$(container_name "$n") || exit 1
     kinds=$(host_kinds "$n") || failed=1
     case "$kinds" in
         container | sandbox)
-            ((failed == 0)) || die "could not ask docker or sbx whether @CODENAME@-$n exists as the other kind; pick one with --container or --sandbox"
+            ((failed == 0)) || die "could not ask docker or sbx whether $cname exists as the other kind; pick one with --container or --sandbox"
             echo "$kinds"
             ;;
         "")
-            ((failed == 0)) || die "could not ask docker or sbx whether @CODENAME@-$n exists; fix that, or pick one with --container or --sandbox"
-            die "no container or sandbox @CODENAME@-$n found; start one with: codeo issue $n"
+            ((failed == 0)) || die "could not ask docker or sbx whether $cname exists; fix that, or pick one with --container or --sandbox"
+            die "no container $cname or sandbox @CODENAME@-$n found; start one with: codeo issue $n"
             ;;
-        *) die "both a container and a sandbox @CODENAME@-$n exist; add --container or --sandbox to pick one" ;;
+        *) die "both a container ($cname) and a sandbox (@CODENAME@-$n) exist; add --container or --sandbox to pick one" ;;
     esac
 }
 
@@ -1201,7 +1345,7 @@ print_sorted() {
 cmd_list() {
     [[ $# -eq 0 ]] || short_usage
     home_dir >/dev/null # a refused home directory ends the command before anything is listed
-    local listing name state branch dir agent status n rows shown=0 failed=0 sbx
+    local listing name state branch dir agent status n rows shown=0 failed=0 sbx slug
     command -v docker >/dev/null 2>&1 || sbx_prog >/dev/null ||
         die "neither docker nor sbx is installed: nothing to list"
     rows=""
@@ -1211,12 +1355,13 @@ cmd_list() {
         warn_listing "docker containers" "$listing"
         failed=1
     else
+        slug=$(owner_slug "$(owner_raw)") || exit 1
         while read -r name state _; do
-            [[ "$name" =~ ^@CODENAME@-([0-9]+)$ ]] || continue
-            n=${BASH_REMATCH[1]}
+            [[ "$name" =~ ^@CODENAME@-($slug-)?([0-9]+)$ ]] || continue
+            n=${BASH_REMATCH[2]}
             branch=""
             if [[ "$state" == running ]]; then
-                branch=$(docker exec "$name" git -C "/workspaces/$name" branch --show-current 2>/dev/null </dev/null) || branch=""
+                branch=$(docker exec "$name" git -C "/workspaces/@CODENAME@-$n" branch --show-current 2>/dev/null </dev/null) || branch=""
             else
                 case "$state" in paused | restarting) ;; *) state=stopped ;; esac
             fi
@@ -1284,19 +1429,19 @@ stop_started() {
 # per kind found (up to 10 lines each) and returns 0 when clean, 1 when something would be lost, 2 when a docker exec
 # failed. Does not fetch, start or stop anything.
 container_read() {
-    local name="$1" dirty=0 out kind
+    local name="$1" dirty=0 out kind folder="/workspaces/@CODENAME@-${1##*-}" # the clone folder is named for the suffix, not the owner
     local -A found=()
     local -a kinds=(status stash branch revs)
-    found[status]=$(docker exec "$name" git -C "/workspaces/$name" status --porcelain --untracked-files=normal 2>/dev/null </dev/null) || return 2
-    found[stash]=$(docker exec "$name" git -C "/workspaces/$name" stash list 2>/dev/null </dev/null) || return 2
-    out=$(docker exec "$name" git -C "/workspaces/$name" branch --show-current 2>/dev/null </dev/null) || return 2
+    found[status]=$(docker exec "$name" git -C "$folder" status --porcelain --untracked-files=normal 2>/dev/null </dev/null) || return 2
+    found[stash]=$(docker exec "$name" git -C "$folder" stash list 2>/dev/null </dev/null) || return 2
+    out=$(docker exec "$name" git -C "$folder" branch --show-current 2>/dev/null </dev/null) || return 2
     found[branch]=""
     if [[ -z "$out" ]]; then
         # A detached HEAD is unsaved work only when no origin branch contains it.
-        out=$(docker exec "$name" git -C "/workspaces/$name" branch -r --contains HEAD 2>/dev/null </dev/null) || return 2
+        out=$(docker exec "$name" git -C "$folder" branch -r --contains HEAD 2>/dev/null </dev/null) || return 2
         [[ -n "$out" ]] || found[branch]="HEAD is detached"
     fi
-    found[revs]=$(docker exec "$name" git -C "/workspaces/$name" rev-list --branches --not --remotes=origin 2>/dev/null </dev/null) || return 2
+    found[revs]=$(docker exec "$name" git -C "$folder" rev-list --branches --not --remotes=origin 2>/dev/null </dev/null) || return 2
     for kind in "${kinds[@]}"; do
         [[ -n "${found[$kind]}" ]] || continue
         dirty=1
@@ -1311,7 +1456,7 @@ container_read() {
     return "$dirty"
 }
 
-# container_check <N> [--no-restart] [--quiet-stop]: check the issue container's repository for work that exists only
+# container_check <name> [--no-restart] [--quiet-stop]: check the issue container's repository for work that exists only
 # there. Starts a stopped container first, fetches, reads it (container_read), and when the container was
 # already running restarts it and reads again, so a write that landed between the first read and the removal is
 # caught. Prints one heading per kind found (up to 10 lines each) and returns 0 when clean, 1 when something
@@ -1321,7 +1466,7 @@ container_read() {
 # With --no-restart the container is read once and never restarted. With --no-restart the caller is about to
 # refuse whatever the read finds, so a container it started is stopped again on a clean read too.
 container_check() {
-    local name="@CODENAME@-$1" listing state="" row rest started=0 listed=0 rc=0 quiet=""
+    local name=$1 listing state="" row rest started=0 listed=0 rc=0 quiet="" folder="/workspaces/@CODENAME@-${1##*-}"
     [[ "${3:-}" == --quiet-stop ]] && quiet=1
     if listing=$(docker ps -a --format '{{.Names}} {{.State}}' 2>/dev/null); then
         listed=1
@@ -1338,10 +1483,10 @@ container_check() {
         # Only a container listed as not running was started by us; with no listing it may have been running.
         [[ "$listed" -eq 0 ]] || started=1
     fi
-    docker exec "$name" git -C "/workspaces/$name" fetch --prune origin >/dev/null 2>&1 </dev/null || { stop_started "$name" $started "$quiet"; return 2; }
+    docker exec "$name" git -C "$folder" fetch --prune origin >/dev/null 2>&1 </dev/null || { stop_started "$name" $started "$quiet"; return 2; }
     # Commits under a pull-request head count as delivered: /codeo:close deletes the branch on origin after a
     # squash merge, so the pull-request heads are what still hold them. Failing to fetch them proves nothing.
-    docker exec "$name" git -C "/workspaces/$name" fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*' >/dev/null 2>&1 </dev/null || { stop_started "$name" $started "$quiet"; return 2; }
+    docker exec "$name" git -C "$folder" fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*' >/dev/null 2>&1 </dev/null || { stop_started "$name" $started "$quiet"; return 2; }
     container_read "$name" || rc=$?
     if [[ "$rc" -eq 0 && "$started" -eq 0 && "${2:-}" != --no-restart ]]; then
         # A running container may have had a writer between the read and the removal; restarting it ends any such
@@ -1437,13 +1582,17 @@ cmd_rm() {
         rm -f "$errf"
         exit "$rc"
     fi
-    name="@CODENAME@-$n"
+    resolve_name "$n"
+    name=$resolved_name
+    # Whose it is is read before anything else touches the container (with none listed, its volume);
+    # --force never lifts the refusal.
+    if [[ "$resolved_missing" == 1 ]]; then volume_gate "$name"; else owner_gate "$name"; fi
     # Ask what /workspaces mounts before the check restarts anything: a refusal over a failed inspect must not
     # have ended a shell or agent first. The case below uses the result.
     mount=$(workspace_mount "$name") || mount=""
     no_restart=""
     [[ -n "$mount" || -n "$force" ]] || no_restart=--no-restart
-    report=$(container_check "$n" "$no_restart" ${force:+--quiet-stop}) || rc=$?
+    report=$(container_check "$name" "$no_restart" ${force:+--quiet-stop}) || rc=$?
     case "$rc" in
         0) ;;
         1)
@@ -1456,6 +1605,7 @@ cmd_rm() {
             ;;
         3)
             [[ -n "$force" ]] || die "no container $name found; nothing removed"
+            volume_gate "$name"
             echo "--force: no container $name found; removing its volume and image anyway"
             ;;
         *)
@@ -2107,9 +2257,9 @@ go_branches() {
 # cmd_go <N> [--container|--sandbox] [--yes]: start issue N and open its container from the home clone, in
 # steps (keychain, home, branch, board, init, verify, container); a failed step prints "go: <step>: <reason>"
 # (and, for init and verify, the run's result text) and the later steps do not run.
-# Prints "container: @CODENAME@-<N>" ("sandbox:" for a sandbox) and "branch: <branch>".
+# Prints "container: <name>" ("sandbox:" for a sandbox) and "branch: <branch>"; the name is the one codeo found.
 cmd_go() {
-    local n="" arg yes="" clone root dir out rc status ready backlog result branch errf berr kind
+    local n="" arg yes="" clone root dir out rc status ready backlog result branch errf berr kind name
     local -a found=() issue_args=()
     kind_flag=""
     for arg in "$@"; do
@@ -2215,7 +2365,8 @@ cmd_go() {
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container
-    printf '%s: @CODENAME@-%s\nbranch: %s\n' "$kind" "$n" "$branch"
+    if [[ "$kind" == container ]]; then name=$(find_container "$n") || exit 1; else name=@CODENAME@-$n; fi
+    printf '%s: %s\nbranch: %s\n' "$kind" "$name" "$branch"
 }
 
 # cmd_done <N> [--container|--sandbox]: remove a finished issue's container from the home clone. Every
@@ -2303,13 +2454,18 @@ Start the home dev container from the scripts in \fB$CODEO_HOME\fR, downloading 
 It is the container \fBcodeo shell home\fR opens a shell in.
 .TP
 \fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
-Start a dev container (\fB@CODENAME@\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
+Start a dev container (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
+The owner is \fBCODEO_OWNER\fR, else the OS user name; the volume has the container's name, the image is \fB@CODENAME@\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fB@CODENAME@\-\fIN\fR.
+Containers made before owners (\fB@CODENAME@\-\fIN\fR) are still found and treated as the caller's own.
+\fB\-\-rebuild\fR builds the new image before it removes the old container.
 Without \fIbranch\fR codeo looks the branch up on origin.
 Without \fB\-\-container\fR or \fB\-\-sandbox\fR it uses the kind saved by \fBcodeo default\fR, container until one is saved.
 .TP
 \fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Open a shell in the home dev container, or in the container or sandbox of issue \fIN\fR.
 When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
+It refuses (exit 1), starting nothing, a container that belongs to another owner or another repository; \fBCODEO_OWNER=\fIother\fR acts on that owner's container.
+The home container is \fB@CODENAME@\-\fIowner\fB\-home\fR, and \fBcodeo home\fR refuses another owner's in the same way.
 .TP
 \fBcodeo open\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Open the sbx sandbox of issue \fIN\fR in VS Code.
@@ -2324,6 +2480,7 @@ A program that fails to list is reported on stderr and what the other shows is s
 \fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Remove the container or sandbox of issue \fIN\fR and record the removal on the issue.
 A container is checked for unsaved work first and kept when it holds some.
+It refuses (exit 1, nothing removed) a container that belongs to another owner or another repository, with or without \fB\-\-force\fR, and with no container listed it refuses in the same way a volume of another owner or repository, or one it cannot read; \fBCODEO_OWNER=\fIother\fR acts on that owner's container.
 .TP
 \fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
 From the @CODENAME@-home clone, take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
@@ -2433,6 +2590,10 @@ The build says which source it used.
 .TP
 .B CODEO_HOME
 The directory holding the scripts and sandbox clones (default \fB~/@CODENAME@\fR).
+.TP
+.B CODEO_OWNER
+Who your dev containers belong to (default the OS user name).
+It names the containers (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR and \fBgit\fR credential volumes (\fB@CODENAME@\-gh\-\fIowner\fR, \fB@CODENAME@\-git\-\fIowner\fR).
 .TP
 .B CODEO_RAW_URL
 The whole base URL \fBcodeo update\fR downloads from, the scripts, the man page and \fBSHA256SUMS\fR; no release is looked up, and \fB\-\-version\fR with it is a usage error.

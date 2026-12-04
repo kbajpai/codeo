@@ -25,14 +25,14 @@ checkout, where no lock exists, so `plan` run here stops.
 **Try the host service first.** From the project root, in the home container, after the claim push and
 the tracking row, run `bash .devcontainer/scripts/home-launch.sh start <N> <branch>` with the longest tool timeout available (600000 ms) and act on its exit status. A first start builds an image and can take minutes; it keeps going on the host when the call times out or is cut off. In that case run `bash .devcontainer/scripts/home-launch.sh status <N>` and treat `running lock taken` as started (the exit 0 case below) before printing the manual commands:
 
-- *exit 0:* the container `codeo-<N>` is running on the host with its lock taken (the service has printed
+- *exit 0:* the container `codeo-<owner>-<N>` is running on the host with its lock taken (the service has printed
   `lock: took the lock for #<N> on <branch>`). Say so and print no manual command. Print the two steps left:
-  attach VS Code to it (Dev Containers: Attach to Running Container…, `codeo-<N>`, folder
+  attach VS Code to it (Dev Containers: Attach to Running Container…, `codeo-<owner>-<N>`, folder
   `/workspaces/codeo-<N>`; see "Starting an issue's container from the home container" in
   `.devcontainer/README.md`), and run `claude auth login` once in its terminal (the new container starts
   signed out), then `/codeo:plan` there.
 - *exit 3* (no service configured or reachable; it printed a `home-launch:` line): print the three ways below, unchanged.
-- *exit 1* (the service refused or failed; it printed the reason line, `serve:` or `home-launch:`): print that reason line, then the three ways below. A `codeo-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains.
+- *exit 1* (the service refused or failed; it printed the reason line, `serve:` or `home-launch:`): print that reason line, then the three ways below. A `codeo-<owner>-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains.
 - *any other exit status, or the script missing:* treat it as exit 3 and say what was printed.
 
 Whenever the service did not start the container, `plan` run here still stops, so
@@ -44,8 +44,8 @@ print the ways to open it, with the number and branch filled in:
   `codeo-<N>` (the folder names the container). This route records the branch row only; the
   container, image and volume are not recorded.
 - *From a command line:* on the host, not inside this container, in a terminal, run
-  `codeo issue <N> <branch> --container` (the `codeo` command keeps `codeo-container.sh` in its own home directory, so no clone of the project is needed on the host, and the script needs only Docker). From a host clone of the project, `bash .devcontainer/codeo-container.sh issue <N> <branch>` does the same. If `codeo-<N>` exists (a stash being resumed), remove it first with `codeo rm <N>`, once `git status` in it shows nothing unpushed, or the command refuses. Then
-  `codeo shell <N>` (from a host clone, `bash .devcontainer/codeo-container.sh shell <N>`) opens a shell in `codeo-<N>`; start `claude` there.
+  `codeo issue <N> <branch> --container` (the `codeo` command keeps `codeo-container.sh` in its own home directory, so no clone of the project is needed on the host, and the script needs only Docker). From a host clone of the project, `bash .devcontainer/codeo-container.sh issue <N> <branch>` does the same. If `codeo-<owner>-<N>` exists (a stash being resumed), remove it first with `codeo rm <N>`, once `git status` in it shows nothing unpushed, or the command refuses. Then
+  `codeo shell <N>` (from a host clone, `bash .devcontainer/codeo-container.sh shell <N>`) opens a shell in `codeo-<owner>-<N>`; start `claude` there.
 - *In a Docker Sandboxes sandbox:* on the host, the simplest is `codeo issue <N> <branch> --sandbox`, then `codeo open <N>` (VS Code) or `codeo shell <N>`: the `codeo` command keeps `codeo-sandbox.sh` (downloaded from `.sbx/codeo-sandbox.sh` on `main`) and the `codeo-<N>` clone in its home directory. Without it, put `codeo-sandbox.sh` in a folder outside the project clone, because the script makes the `codeo-<N>` clone in the folder it runs from, and run `bash codeo-sandbox.sh issue <N> <branch>`, then `bash codeo-sandbox.sh open <N>` or `bash codeo-sandbox.sh shell <N>` there. A sandbox is ended with `codeo rm <N>` (which runs `bash codeo-sandbox.sh end <N>` in that folder), not with `docker rm`.
 
 Whichever route, when the container has started its start script prints

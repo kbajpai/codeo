@@ -50,7 +50,6 @@ sb_setup() {
     : >"$sb_dir/sandboxes"
     mkdir -p "$sb_dir/work"
     echo 'fix/x' >"$sb_dir/branch"
-    echo 'codeo-113' >"$sb_dir/lockname"
     : >"$sb_dir/trusted"
     cp "$(dirname "$script")/claude-image" "$sb_dir/default_pin"
     cat >"$sb_dir/track.sh" <<'TRK'
@@ -71,7 +70,10 @@ case "${0##*/} $1" in
     "sbx run" | "sbx.exe run") [[ ! -e "$d/runfail" ]] || exit 1 ;;
     "sbx exec" | "sbx.exe exec")
         case "$*" in
-            *container-name.sh*) cat "$d/lockname" ;;
+            *container-name.sh*) [[ ! -e "$d/lockfail" ]] || exit 1; if [[ -f "$d/lockname" ]]; then cat "$d/lockname"; else echo "$2"; fi ;;
+            *"git config --get remote.origin.url")
+                [[ ! -e "$d/originfail" ]] || exit 1
+                if [[ -f "$d/origin" ]]; then cat "$d/origin"; else echo "https://github.com/kbajpai/codeo.git"; fi ;;
             *devcontainer-start.sh*)
                 echo "start-output"
                 [[ ! -e "$d/startfail" ]] || exit 1 ;;
@@ -605,13 +607,94 @@ issue_rerun_needs_no_pin() {
     [[ "$(sb_calls)" != *"sbx create"* ]] || fail "create: $(sb_calls)"
 }
 
-issue_name_that_disagrees_with_the_lock_is_one_todo() {
+issue_name_that_disagrees_with_the_lock_is_refused() {
     sb_setup lock
     echo codeo-98 >"$sb_dir/lockname"
     sb_run issue 113 fix/x
-    local want='todo: the sandbox is codeo-113 but its lock is for codeo-98: end it and run issue 98 <branch>'
-    [[ "$sb_out" == *"$want"* ]] || fail "stdout was: $sb_out"
-    [[ "$(grep -c '^todo:' <<<"$sb_out")" == 1 ]] || fail "not exactly one todo: $sb_out"
+    local want='codeo-sandbox: the sandbox is codeo-113 but its lock is for codeo-98: end it and run issue 98 <branch>'
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == "$want" ]] || fail "stderr was: $sb_err"
+    [[ "$sb_out" != *todo:* ]] || fail "stdout was: $sb_out"
+}
+
+check_name_refuses_a_lock_for_another_issue() {
+    sb_setup cnlock
+    echo codeo-9 >"$sb_dir/lockname"
+    sb_run issue 12 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *codeo-12* && "$sb_err" == *codeo-9* ]] || fail "stderr was: $sb_err"
+    [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "ensure_detached ran: $(sb_calls)"
+}
+
+check_name_refuses_no_lock() {
+    sb_setup cnnolock
+    echo codeo-home >"$sb_dir/lockname"
+    sb_run issue 113 fix/x
+    local want='codeo-sandbox: the sandbox is codeo-113 but its clone holds no workflow lock: run /codeo:init #113 on its branch, then issue 113 <branch> again'
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == "$want" ]] || fail "stderr was: $sb_err"
+    [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "ensure_detached ran: $(sb_calls)"
+}
+
+check_name_refuses_when_the_lock_cannot_be_read() {
+    sb_setup cnunread
+    : >"$sb_dir/lockfail"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *"could not read the sandbox's lock"* && "$sb_err" == *codeo-113* ]] || fail "stderr was: $sb_err"
+    [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "ensure_detached ran: $(sb_calls)"
+}
+
+check_name_refuses_another_repo() {
+    sb_setup cnrepo
+    echo https://github.com/other/thing.git >"$sb_dir/origin"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *other/thing* && "$sb_err" == *kbajpai/codeo* && "$sb_err" == *codeo-113* ]] || fail "stderr was: $sb_err"
+    [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "ensure_detached ran: $(sb_calls)"
+}
+
+check_name_refuses_an_unreadable_origin() {
+    sb_setup cnorigin
+    local how
+    for how in fail empty; do
+        rm -f "$sb_dir/originfail" "$sb_dir/origin"
+        if [[ "$how" == fail ]]; then : >"$sb_dir/originfail"; else : >"$sb_dir/origin"; fi
+        sb_run issue 113 fix/x
+        ((sb_rc == 1)) || fail "$how: exited $sb_rc: $sb_err"
+        [[ "$sb_err" == *"codeo-113"*"origin is unreadable"* ]] || fail "$how: stderr was: $sb_err"
+        [[ "$(sb_calls)" != *"sbx run -d"* ]] || fail "$how: ensure_detached ran: $(sb_calls)"
+    done
+}
+
+check_name_passes_a_matching_lock_and_repo() {
+    sb_setup cnok
+    local url
+    for url in https://github.com/kbajpai/codeo.git git@github.com:KBajpai/Codeo.git https://github.com/kbajpai/codeo/ \
+        https://user@github.com/kbajpai/codeo.git https://user:tok@github.com/kbajpai/codeo \
+        ssh://git@github.com/kbajpai/codeo.git http://www.github.com/kbajpai/codeo/; do
+        echo "$url" >"$sb_dir/origin"
+        sb_run issue 113 fix/x
+        ((sb_rc == 0)) || fail "$url: exited $sb_rc: $sb_err"
+        [[ "$(sb_calls)" == *"sbx run -d"* ]] || fail "$url: start path did not run: $(sb_calls)"
+    done
+}
+
+check_name_refuses_another_host() {
+    sb_setup cnhost
+    echo https://gitlab.com/kbajpai/codeo >"$sb_dir/origin"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *gitlab.com/kbajpai/codeo* ]] || fail "stderr was: $sb_err"
+}
+
+check_name_never_prints_credentials_of_the_origin() {
+    sb_setup cncred
+    echo https://user:SECRET@github.com/other/thing.git >"$sb_dir/origin"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *github.com/other/thing* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" != *SECRET* && "$sb_out" != *SECRET* ]] || fail "credentials leaked: $sb_err"
 }
 
 sandbox_path_prints_the_working_folder() {
@@ -1093,15 +1176,6 @@ open_percent_encodes_the_folder_path() {
     [[ "$(sb_calls)" == *$'\ncode --folder-uri vscode-remote://ssh-remote+codeo-113.sbx/wsl.localhost/U/home/a%20b/codeo-113' ]] || fail "calls: $(sb_calls)"
 }
 
-issue_with_no_lock_says_to_start_the_workflow() {
-    sb_setup nolock
-    echo codeo-home >"$sb_dir/lockname"
-    sb_run issue 113 fix/x
-    local want='todo: the sandbox is codeo-113 but its clone holds no workflow lock: run /codeo:init #113 on its branch, then issue 113 <branch> again'
-    [[ "$sb_out" == *"$want"* ]] || fail "stdout was: $sb_out"
-    [[ "$(grep -c '^todo:' <<<"$sb_out")" == 1 ]] || fail "not exactly one todo: $sb_out"
-}
-
 issue_takes_the_identity_from_the_host_gitconfig() {
     sb_setup gitcfg
     mkdir -p "$sb_dir/home" "$sb_dir/work/codeo-113/.git"
@@ -1384,6 +1458,56 @@ STUB
     [[ "$(sb_calls)" == *$'\ntrack confirm 152\n'* ]] || fail "failing docker calls: $(sb_calls)"
 }
 
+issue_warns_about_a_local_container_named_for_the_owner() {
+    sb_setup trk_owner
+    cat >"$sb_dir/bin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"${0%/bin/docker}/calls"
+printf 'other\ncodeo-alice-152\n'
+STUB
+    chmod +x "$sb_dir/bin/docker"
+    CODEO_OWNER=Alice sb_run issue 152 fix/x
+    ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
+    [[ "$(sb_calls)" == *$'\ntrack confirm 152 --local a container codeo-alice-152 exists on this host\n'* ]] || fail "owner form calls: $(sb_calls)"
+    sb_setup trk_other_owner
+    printf '#!/bin/bash\nprintf "other\\ncodeo-alice-152\\n"\n' >"$sb_dir/bin/docker"
+    chmod +x "$sb_dir/bin/docker"
+    CODEO_OWNER=bob sb_run issue 152 fix/x
+    [[ "$(sb_calls)" == *$'\ntrack confirm 152\n'* ]] || fail "another owner's container named: $(sb_calls)"
+    sb_setup trk_both
+    printf '#!/bin/bash\nprintf "codeo-152\\ncodeo-alice-152\\n"\n' >"$sb_dir/bin/docker"
+    chmod +x "$sb_dir/bin/docker"
+    CODEO_OWNER=alice sb_run issue 152 fix/x
+    [[ "$(sb_calls)" == *$'\ntrack confirm 152 --local containers codeo-alice-152 and codeo-152 exist on this host\n'* ]] || fail "both calls: $(sb_calls)"
+}
+
+check_name_follows_codeo_repo_url() {
+    sb_setup cnurl
+    echo git@example.com:Fork/Repo.git >"$sb_dir/origin"
+    CODEO_REPO_URL=https://example.com/fork/repo.git sb_run issue 113 fix/x
+    ((sb_rc == 0)) || fail "matching fork: exited $sb_rc: $sb_err"
+    [[ "$(sb_calls)" == *"sbx run -d"* ]] || fail "matching fork: start path did not run: $(sb_calls)"
+    sb_setup cnurl_other
+    echo https://example.com/fork/other.git >"$sb_dir/origin"
+    CODEO_REPO_URL=https://example.com/fork/repo.git sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "other origin: exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *"does not hold example.com/fork/repo"*"example.com/fork/other"* ]] || fail "other origin stderr: $sb_err"
+    sb_setup cnurl_github
+    echo https://github.com/kbajpai/codeo.git >"$sb_dir/origin"
+    CODEO_REPO_URL=https://example.com/fork/repo.git sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "github origin under an override: exited $sb_rc: $sb_err"
+    sb_setup cnurl_unset
+    echo https://example.com/fork/repo.git >"$sb_dir/origin"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "unset: a non-github origin: exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *"does not hold github.com/kbajpai/codeo"* ]] || fail "unset stderr: $sb_err"
+    sb_setup cnurl_cred
+    echo https://example.com/fork/other.git >"$sb_dir/origin"
+    CODEO_REPO_URL=https://user:SECRET@example.com/fork/repo.git sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "credentials: exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *example.com/fork/repo* && "$sb_err" != *SECRET* && "$sb_out" != *SECRET* ]] || fail "credentials leaked: $sb_err"
+}
+
 a_confirm_stop_creates_nothing() {
     sb_setup trk_stop
     STUB_CONFIRM_RC=1 sb_run issue 152 fix/x
@@ -1429,6 +1553,7 @@ the_tracker_runs_with_the_default_repository_when_none_is_set() {
 the_tracker_runs_with_a_set_repository_unchanged() {
     sb_setup trk_repo_set
     sb_repo_tracker
+    echo https://example.com/fork.git >"$sb_dir/origin"
     CODEO_REPO_URL=https://example.com/fork.git sb_run issue 152 fix/x
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
     [[ -s "$sb_dir/repo" ]] || fail "tracker not called"
@@ -1534,7 +1659,15 @@ cases=(
     issue_writes_the_sandbox_marker
     issue_names_the_next_step_when_the_start_script_fails
     issue_rerun_needs_no_pin
-    issue_name_that_disagrees_with_the_lock_is_one_todo
+    issue_name_that_disagrees_with_the_lock_is_refused
+    check_name_refuses_a_lock_for_another_issue
+    check_name_refuses_when_the_lock_cannot_be_read
+    check_name_refuses_another_repo
+    check_name_refuses_an_unreadable_origin
+    check_name_refuses_another_host
+    check_name_never_prints_credentials_of_the_origin
+    check_name_follows_codeo_repo_url
+    check_name_passes_a_matching_lock_and_repo
     sandbox_path_prints_the_working_folder
     open_writes_the_title_and_opens_the_clone_folder
     open_starts_a_stopped_sandbox_detached
@@ -1546,7 +1679,7 @@ cases=(
     open_with_sbx_exe_launches_through_cmd_exe
     open_checks_ssh_without_prompting
     open_percent_encodes_the_folder_path
-    issue_with_no_lock_says_to_start_the_workflow
+    check_name_refuses_no_lock
     issue_takes_the_identity_from_the_host_gitconfig
     issue_on_macos_without_command_line_tools_takes_the_identity_from_the_environment
     issue_on_macos_with_command_line_tools_takes_the_identity_from_gitconfig
@@ -1611,6 +1744,7 @@ cases=(
     issue_passes_yes_to_confirm
     refusal_leaves_no_clone
     issue_warns_about_a_local_container_with_the_same_name
+    issue_warns_about_a_local_container_named_for_the_owner
     a_confirm_stop_creates_nothing
     issue_on_an_existing_sandbox_neither_confirms_nor_adds
     a_failing_tracker_does_not_fail_the_creation

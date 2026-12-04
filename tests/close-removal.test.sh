@@ -136,4 +136,43 @@ if grep -qi 'docker' "$skill"; then
     fail "$skill names a container engine: $(grep -i 'docker' "$skill" | head -1)"
 fi
 
+# The cleanup overlay's fallback checks for unpushed work inside the container, before any removal.
+fallback_checks_unpushed_work() {
+    local f line pre needle
+    for f in .codeo/overlays/cleanup.md templates/containers/.codeo/overlays/cleanup.md; do
+        line=$(grep '^fallback:' "$f") || fail "$f has no fallback: line"
+        line=${line//@CODENAME@/codeo}
+        [[ "$line" == *'docker rm -f'* ]] || fail "$f fallback lacks docker rm -f"
+        pre=${line%%'docker rm -f'*}
+        for needle in 'docker start NAME' '--untracked-files=normal' 'a failure is not an empty result' 'docker exec' 'status --porcelain' 'stash list' 'fetch --prune origin' 'rev-list --branches --not --remotes=origin'; do
+            [[ "$pre" == *"$needle"* ]] || fail "$f fallback lacks, before docker rm -f: $needle"
+        done
+        [[ "${pre#*fetch --prune origin}" == *'status --porcelain'*'stash list'*'rev-list --branches'* ]] || fail "$f fallback reads out of order"
+        # the owner is read before anything is started, and a foreign owner or a failed read stops the removal
+        for needle in 'docker inspect NAME' 'codeo.owner' 'an owner other than you or the read fails' 'an empty label'; do
+            [[ "$pre" == *"$needle"* ]] || fail "$f fallback lacks, before docker rm -f: $needle"
+        done
+        [[ "${pre%%'docker start NAME'*}" == *'codeo.owner'* ]] || fail "$f fallback starts NAME before reading its owner"
+        # the pull-request heads are fetched before the commits not on origin are listed (a squash merge leaves them nowhere else)
+        for needle in "fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*'" 'branch --show-current' 'branch -r --contains HEAD' 'docker stop NAME' 'codeo.repo' 'the lowercase slug of your login or of CODEO_OWNER' 'at most 24 characters'; do
+            [[ "$pre" == *"$needle"* ]] || fail "$f fallback lacks, before docker rm -f: $needle"
+        done
+        [[ "${pre#*fetch --prune origin}" == *"refs/pull/*/head"*'rev-list --branches'* ]] || fail "$f fallback does not fetch the pull-request heads before rev-list"
+        [[ "${pre#*'branch --show-current'}" == *'branch -r --contains HEAD'* && "${pre#*'branch -r --contains HEAD'}" == *'docker stop NAME'* ]] || fail "$f fallback has the detached-HEAD rule or the docker stop out of order"
+        [[ "${pre%%'docker start NAME'*}" == *'codeo.repo'* ]] || fail "$f fallback starts NAME before reading codeo.repo"
+        # a failure is a non-zero exit only: fetch writes its ref-update lines to stderr on every run
+        [[ "$pre" != *'error on stderr'* ]] || fail "$f fallback stops on an error on stderr"
+        for needle in 'a non-zero exit' 'progress lines on stderr are normal output' 'leading or trailing -' 'only ASCII a-z and 0-9' \
+            'docker inspect NAME shows the mount named NAME at /workspaces' 'stop and remove nothing else if /workspaces is another volume'; do
+            [[ "$pre" == *"$needle"* ]] || fail "$f fallback lacks, before docker rm -f: $needle"
+        done
+        for needle in 'codeo-<you>-{N}' 'codeo-{N}'; do
+            [[ "$line" == *"$needle"* ]] || fail "$f fallback does not name $needle"
+        done
+        grep -q '^command: codeo rm {N}$' "$f" || fail "$f command: line changed"
+        grep -Eq '^name: [a-z@A-Z]+-\{N\}$' "$f" || fail "$f name: line changed"
+        grep -Eq '^pattern: \^[a-z@A-Z]+-\[0-9\]\+\$$' "$f" || fail "$f pattern: line changed"
+    done
+}
+fallback_checks_unpushed_work
 echo "all cases passed"
