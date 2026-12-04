@@ -56,8 +56,13 @@ case "$1" in
         ;;
     run)
         [[ ! -f "$SERVE_CTL/run_fails" ]] || exit 1
+        # The read-only check of the files on the volume succeeds only while the volume holds them.
+        case "$*" in
+            *":/d:ro"*) [[ -s "$SERVE_CTL/volume" ]]; exit ;;
+            *"rm -f /d/id_ed25519"*) : >"$SERVE_CTL/volume"; exit 0 ;;
+        esac
         cat >"$SERVE_CTL/run_stdin"
-        : >"$SERVE_CTL/volume"
+        echo files >"$SERVE_CTL/volume"
         ;;
 esac
 STUB
@@ -94,6 +99,8 @@ echo "codeo-container.sh $*" >>"$SERVE_CALLS"
 echo "env REPO=${CODEO_REPO_URL-unset} CONTEXT=${CODEO_CONTEXT-} CHECKOUT=${CODEO_CHECKOUT-} TRACK=${CODEO_TRACK-} HOST=${CODEO_HOST-}" >>"$SERVE_CALLS"
 if read -r _; then echo "stdin=data" >>"$SERVE_CALLS"; else echo "stdin=eof" >>"$SERVE_CALLS"; fi
 cat "$SERVE_CTL/container_out" 2>/dev/null || true
+if [[ -f "$SERVE_CTL/slow" ]]; then for _ in 1 2 3; do sleep 0.5; echo "late line"; done; fi
+echo done >"$SERVE_CTL/finished"
 exit "$(cat "$SERVE_CTL/container_rc" 2>/dev/null || echo 0)"
 STUB
 chmod +x "$scratch/bin/docker" "$scratch/bin/git" "$scratch/bin/uname" "$scratch/bin/ssh-keygen" "$scratch/home/codeo-container.sh"
@@ -354,7 +361,7 @@ t_install_writes_one_restricted_line() {
     local ak="$scratch/ssh/authorized_keys" n want conf="$scratch/ihome/serve.conf"
     n=$(grep -c 'codeo-serve$' "$ak" || true)
     [[ "$n" == 1 ]] || fail "want one line, got $n"
-    want="restrict,command=\"bash $serve request\" ssh-ed25519 AAAAFAKEPUB1 codeo-serve"
+    want="restrict,command=\"CODEO_SERVE_HOME=$scratch/ihome bash $serve request\" ssh-ed25519 AAAAFAKEPUB1 codeo-serve"
     [[ "$(<"$ak")" == "$want" ]] || fail "line is: $(<"$ak")"
     [[ "$(stat -c %a "$ak")" == 600 && "$(stat -c %a "$scratch/ssh")" == 700 ]] || fail "modes: $(stat -c %a "$ak") $(stat -c %a "$scratch/ssh")"
     grep -qx 'repo_url=https://example.invalid/codeo.git' "$conf" || fail "no repo_url: $(<"$conf")"
@@ -422,7 +429,7 @@ t_uninstall_empties_a_volume_that_is_in_use() {
     inst uninstall
     rm -f "$SERVE_CTL/rm_refused"
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    [[ "$out" == *"serve: the volume codeo-serve is still used by a container and has been emptied; it is removed with the home container"* ]] || fail "no emptied line: $out"
+    [[ "$out" == *"serve: the volume codeo-serve is still used by a container and has been emptied; remove it with 'docker volume rm codeo-serve' after removing the home container"* ]] || fail "no emptied line: $out"
     [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf is still there"
     [[ ! -s "$scratch/ssh/authorized_keys" ]] || fail "the line is still there: $(<"$scratch/ssh/authorized_keys")"
     local run_line
@@ -508,6 +515,142 @@ t_install_line_present_volume_gone_regenerates_once() {
     [[ -f "$SERVE_CTL/volume" && -s "$SERVE_CTL/run_stdin" ]] || fail "volume not written again"
 }
 
+
+# installed_command <authorized_keys>: the forced command of the installed line, with the baked variable.
+installed_command() {
+    sed -n 's/^restrict,command="\([^"]*\)" .*/\1/p' "$1" | head -n 1
+}
+
+t_request_finds_conf_through_the_baked_home() {
+    inst_reset
+    local home="$scratch/other-home"
+    mkdir -p "$home"
+    rc=0
+    env -u CODEO_SERVE_HOME CODEO_HOME="$home" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" install >/dev/null 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 && -f "$home/serve.conf" ]] || fail "install: rc=$rc $(<"$scratch/err")"
+    local cmd var c
+    cmd=$(installed_command "$scratch/ssh/authorized_keys")
+    [[ "$cmd" == "CODEO_SERVE_HOME=$home bash $serve request" ]] || fail "command: $cmd"
+    var=${cmd%% *}
+    sed -i "s#^container_script=.*#container_script=$scratch/home/codeo-container.sh#" "$home/serve.conf"
+    : >"$SERVE_CTL/lock"
+    for c in ping "status 5" "start 5 feat/5-x"; do
+        : >"$calls"
+        rc=0
+        env -i "$var" SSH_ORIGINAL_COMMAND="$c" SERVE_CALLS="$calls" SERVE_CTL="$SERVE_CTL" PATH="$scratch/bin:/usr/bin:/bin" CODEO_SERVE_LOCK_TRIES=2 CODEO_SERVE_LOCK_SLEEP=0 \
+            "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+        [[ "$rc" == 0 ]] || fail "'$c' under env -i: rc=$rc err=$(<"$scratch/err")"
+    done
+    grep -q '^codeo-container.sh issue 5 feat/5-x$' "$calls" || fail "start did not reach the container script: $(<"$calls")"
+}
+
+t_install_rejects_a_serve_home_that_cannot_go_in_a_command() {
+    inst_reset
+    rc=0
+    CODEO_SERVE_HOME='/tmp/a b"c' CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" != 0 && ! -e "$scratch/ssh/authorized_keys" ]] || fail "rc=$rc: wrote a line for an unusable home"
+}
+
+# inst_as <home> <script> <subcommand>: run a copy of the service at another path with another serve home.
+inst_as() {
+    rc=0
+    CODEO_SERVE_HOME="$1" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$2" "$3" >"$scratch/out" 2>"$scratch/err" || rc=$?
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+}
+
+t_two_projects_do_not_break_each_other() {
+    inst_reset
+    local d2="$scratch/proj2/.devcontainer" ak="$scratch/ssh/authorized_keys" first
+    mkdir -p "$d2" "$scratch/home2"
+    cp "$serve" "$d2/codeo-serve.sh"
+    cp "$scratch/home/codeo-container.sh" "$d2/codeo-container.sh"
+    inst install
+    first=$(<"$ak")
+    rm -f "$SERVE_CTL/volume"
+    inst_as "$scratch/home2" "$d2/codeo-serve.sh" install
+    [[ "$rc" == 0 && "$out" == "serve: installed" ]] || fail "second install: rc=$rc out=$out err=$err"
+    [[ "$(grep -c 'codeo-serve$' "$ak")" == 2 ]] || fail "want two lines: $(<"$ak")"
+    [[ "$(head -n 1 "$ak")" == "$first" ]] || fail "first line changed: $(<"$ak")"
+    inst_as "$scratch/home2" "$d2/codeo-serve.sh" uninstall
+    [[ "$rc" == 0 && "$(<"$ak")" == "$first" ]] || fail "second uninstall touched the first line: rc=$rc $(<"$ak")"
+    inst_as "$scratch/home2" "$d2/codeo-serve.sh" check
+    [[ "$out" == "authorized_keys line: missing"* ]] || fail "second check: $out"
+    inst check
+    [[ "$out" == "authorized_keys line: present"* ]] || fail "first check: $out"
+}
+
+t_start_survives_a_lost_client() {
+    : >"$SERVE_CTL/lock"
+    : >"$SERVE_CTL/slow"
+    echo "first line" >"$SERVE_CTL/container_out"
+    : >"$calls"
+    SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$serve_home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request 2>/dev/null | head -n 1 >"$scratch/out" || true
+    [[ "$(<"$scratch/out")" == "first line" ]] || fail "first line not relayed: $(<"$scratch/out")"
+    [[ -f "$SERVE_CTL/finished" ]] || fail "the container script did not run to completion after the client left"
+}
+
+t_start_prints_output_then_started_and_failure_line() {
+    : >"$SERVE_CTL/lock"
+    echo "progress" >"$SERVE_CTL/container_out"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 0 && "$out" == $'progress\nserve: started codeo-5' ]] || fail "rc=$rc out=$out"
+    printf 'one\ntwo\n' >"$SERVE_CTL/container_out"
+    echo 3 >"$SERVE_CTL/container_rc"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 && "$out" == $'one\ntwo' && "$err" == "serve: failed: two" ]] || fail "rc=$rc out=$out err=$err"
+}
+
+t_check_and_install_see_an_emptied_volume() {
+    inst_reset
+    inst install
+    : >"$SERVE_CTL/volume"
+    inst check
+    [[ "$rc" == 1 && "$out" == *"volume codeo-serve: missing" ]] || fail "emptied volume: rc=$rc out=$out"
+    rm -f "$SERVE_CTL/run_stdin"
+    inst install
+    [[ "$out" == "serve: installed" && -s "$SERVE_CTL/run_stdin" ]] || fail "install did not refill: out=$out"
+    grep -q '^docker run --rm -v codeo-serve:/d:ro --entrypoint bash codeo-dev:codeo-home -c test -s /d/client.conf && test -s /d/id_ed25519$' "$calls" || fail "no read-only check: $(<"$calls")"
+}
+
+t_drop_line_keeps_mode_and_other_lines() {
+    inst_reset
+    mkdir -p "$scratch/ssh"
+    printf 'ssh-rsa AAAAOTHER me@laptop\n' >"$scratch/ssh/authorized_keys"
+    chmod 600 "$scratch/ssh/authorized_keys"
+    inst install
+    local ino
+    ino=$(stat -c %i "$scratch/ssh/authorized_keys")
+    inst uninstall
+    [[ "$(stat -c %a "$scratch/ssh/authorized_keys")" == 600 ]] || fail "mode: $(stat -c %a "$scratch/ssh/authorized_keys")"
+    [[ "$(<"$scratch/ssh/authorized_keys")" == "ssh-rsa AAAAOTHER me@laptop" ]] || fail "content"
+    [[ "$(stat -c %i "$scratch/ssh/authorized_keys")" != "$ino" ]] || fail "rewritten in place, not replaced"
+    [[ "$(ls "$scratch/ssh")" == authorized_keys ]] || fail "temporary file left: $(ls "$scratch/ssh")"
+}
+
+t_uninstall_without_docker_says_so() {
+    inst_reset
+    inst install
+    local nodocker="$scratch/nodocker" t
+    rm -rf "$nodocker"
+    mkdir -p "$nodocker"
+    for t in bash dirname basename mktemp rm cat tail mv chmod id env sleep; do
+        ln -s "$(command -v "$t")" "$nodocker/$t"
+    done
+    ln -s "$scratch/bin/uname" "$nodocker/uname"
+    rc=0
+    CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" PATH="$nodocker" "$bash_abs" "$serve" uninstall >"$scratch/out" 2>"$scratch/err" || rc=$?
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+    [[ "$rc" == 0 && "$out" == $'serve: docker not found; the volume codeo-serve was not checked\nserve: uninstalled' ]] || fail "rc=$rc out=$out err=$err"
+}
+
 cases=(
     t_ping_answers_ok
     t_start_rejects_bad_number
@@ -547,6 +690,14 @@ cases=(
     t_install_known_hosts_plain_for_22
     t_install_known_hosts_bracketed_for_other_port
     t_install_line_present_volume_gone_regenerates_once
+    t_request_finds_conf_through_the_baked_home
+    t_install_rejects_a_serve_home_that_cannot_go_in_a_command
+    t_two_projects_do_not_break_each_other
+    t_start_survives_a_lost_client
+    t_start_prints_output_then_started_and_failure_line
+    t_check_and_install_see_an_emptied_volume
+    t_drop_line_keeps_mode_and_other_lines
+    t_uninstall_without_docker_says_so
 )
 
 for current in "${cases[@]}"; do

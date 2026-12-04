@@ -23,7 +23,7 @@ every skill commits its dossier onto it as it goes.
 checkout, where no lock exists, so `plan` run here stops.
 
 **Try the host service first.** From the project root, in the home container, after the claim push and
-the tracking row, run `bash .devcontainer/scripts/home-launch.sh start <N> <branch>` and act on its exit status:
+the tracking row, run `bash .devcontainer/scripts/home-launch.sh start <N> <branch>` with the longest tool timeout available (600000 ms) and act on its exit status. A first start builds an image and can take minutes; it keeps going on the host when the call times out or is cut off. In that case run `bash .devcontainer/scripts/home-launch.sh status <N>` and treat `running lock taken` as started (the exit 0 case below) before printing the manual commands:
 
 - *exit 0:* the container `@CODENAME@-<N>` is running on the host with its lock taken (the service has printed
   `lock: took the lock for #<N> on <branch>`). Say so and print no manual command. Print the two steps left:
@@ -32,7 +32,7 @@ the tracking row, run `bash .devcontainer/scripts/home-launch.sh start <N> <bran
   `.devcontainer/README.md`), and run `claude auth login` once in its terminal (the new container starts
   signed out), then `/codeo:plan` there.
 - *exit 3* (no service configured or reachable; it printed a `home-launch:` line): print the three ways below, unchanged.
-- *exit 1* (the service refused or failed; it printed a `serve:` line): print that `serve:` line, then the three ways below. A `@CODENAME@-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains.
+- *exit 1* (the service refused or failed; it printed the reason line, `serve:` or `home-launch:`): print that reason line, then the three ways below. A `@CODENAME@-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains.
 - *any other exit status, or the script missing:* treat it as exit 3 and say what was printed.
 
 Whenever the service did not start the container, `plan` run here still stops, so

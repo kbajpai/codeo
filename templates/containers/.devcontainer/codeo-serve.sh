@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 4
+# codeo-template: 5
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -160,12 +160,20 @@ do_start() {
     log=$(mktemp)
     tmp_dir=$log
     trap cleanup_tmp EXIT
+    # A lost client (the ssh connection cut off, a tool call that timed out) must not stop the start: the
+    # container script writes to the log file only, so no closed pipe can reach it, and HUP and PIPE are ignored.
+    trap '' HUP PIPE
     set +e
     # The repository is the one serve.conf names (the one the branch was checked against); anything inherited that could
     # redirect the build or the tracking is dropped.
     env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST CODEO_REPO_URL="$conf_repo_url" \
-        bash "$conf_container_script" issue "$n" "$branch" </dev/null 2>&1 | tee "$log"
-    rc=${PIPESTATUS[0]}
+        bash "$conf_container_script" issue "$n" "$branch" </dev/null >"$log" 2>&1 &
+    local pid=$! tail_pid
+    tail -n +1 -f "$log" --pid="$pid" 2>/dev/null &
+    tail_pid=$!
+    wait "$pid"
+    rc=$?
+    wait "$tail_pid" 2>/dev/null
     set -e
     if ((rc != 0)); then
         local last
@@ -176,7 +184,7 @@ do_start() {
     sleep_for=${CODEO_SERVE_LOCK_SLEEP:-2}
     for ((i = 0; i < tries; i++)); do
         if lock_taken "$name"; then
-            echo "serve: started $name"
+            echo "serve: started $name" || true
             return 0
         fi
         sleep "$sleep_for"
@@ -245,10 +253,17 @@ chown 1000:1000 /d /d/id_ed25519 /d/known_hosts /d/client.conf'
 ssh_dir() { echo "${CODEO_SSH_DIR:-$HOME/.ssh}"; }
 serve_home() { echo "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}"; }
 
-# our_line <line>: succeed when the authorized_keys line is the one install writes: it ends in the
-# codeo-serve comment and holds a forced command that runs this service's request.
+# forced_command: the exact forced command install writes for this script and this serve home. sshd runs it without
+# the engineer's environment, so the serve home travels in the command.
+forced_command() {
+    echo "CODEO_SERVE_HOME=$(serve_home) bash $self request"
+}
+
+# our_line <line>: succeed when the authorized_keys line is the one install writes for this script and this serve
+# home: it ends in the codeo-serve comment and holds exactly this forced command. A line of another project
+# (another script path or serve home) is not ours.
 our_line() {
-    [[ "$1" == *' codeo-serve' && "$1" == *'command="bash '*'codeo-serve.sh request"'* ]]
+    [[ "$1" == *' codeo-serve' && "$1" == *"command=\"$(forced_command)\""* ]]
 }
 
 # has_line: succeed when authorized_keys holds our line.
@@ -262,23 +277,33 @@ has_line() {
     return 1
 }
 
-# has_volume: succeed when the volume @CODENAME@-serve exists.
-has_volume() {
+# volume_exists: succeed when the volume @CODENAME@-serve exists.
+volume_exists() {
     docker volume inspect "$serve_volume" >/dev/null 2>&1
+}
+
+# The fixed read-only check that the volume holds the files the home container needs. A constant.
+files_script='test -s /d/client.conf && test -s /d/id_ed25519'
+
+# has_volume: succeed when the volume codeo-serve exists and still holds client.conf and the private key.
+has_volume() {
+    volume_exists && docker run --rm -v "$serve_volume":/d:ro --entrypoint bash "$home_image" -c "$files_script" </dev/null >/dev/null 2>&1
 }
 
 # drop_line: remove our line from authorized_keys and leave every other line and the mode as they are.
 drop_line() {
-    local f line
+    local f line new
     f="$(ssh_dir)/authorized_keys"
     [[ -f "$f" ]] || return 0
-    tmp_dir=$(mktemp -d)
+    # A temporary file in the same directory, moved over the original: a crash leaves the old file whole.
+    new=$(mktemp "$f.XXXXXX")
+    tmp_dir=$new
     trap cleanup_tmp EXIT
     while IFS= read -r line || [[ -n "$line" ]]; do
-        our_line "$line" || printf '%s\n' "$line" >>"$tmp_dir/keys"
+        our_line "$line" || printf '%s\n' "$line" >>"$new"
     done <"$f"
-    if [[ -f "$tmp_dir/keys" ]]; then cat "$tmp_dir/keys" >"$f"; else : >"$f"; fi
-    cleanup_tmp
+    chmod 600 "$new"
+    mv -f "$new" "$f"
     tmp_dir=""
 }
 
@@ -301,6 +326,7 @@ cmd_install() {
     container_script="$(dirname -- "$self")/codeo-container.sh"
     [[ -f "$container_script" ]] || die "codeo-container.sh is missing beside this script"
     [[ "$self" =~ ^[A-Za-z0-9._/+-]+$ ]] || die "the path of this script has characters that cannot go in a forced command"
+    [[ "$(serve_home)" =~ ^/[A-Za-z0-9._/+-]*$ ]] || die "the serve home $(serve_home) must be an absolute path of A-Z a-z 0-9 . _ / + - to go in a forced command"
     user=$(id -un)
     [[ "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || die "the user name $user is not usable"
     port=${CODEO_SERVE_PORT:-22}
@@ -333,7 +359,7 @@ cmd_install() {
         (umask 077 && mkdir -p "$ssh_d")
         chmod 700 "$ssh_d"
         if [[ -s "$ak" && -n "$(tail -c 1 "$ak")" ]]; then echo >>"$ak"; fi
-        (umask 077 && printf 'restrict,command="bash %s request" %s %s codeo-serve\n' "$self" "$pub_type" "$pub_blob" >>"$ak")
+        (umask 077 && printf 'restrict,command="%s" %s %s codeo-serve\n' "$(forced_command)" "$pub_type" "$pub_blob" >>"$ak")
         chmod 600 "$ak"
         cleanup_tmp
         tmp_dir=""
@@ -353,11 +379,13 @@ cmd_uninstall() {
     need_linux
     drop_line
     rm -f "$(serve_home)/serve.conf"
-    if command -v docker >/dev/null 2>&1 && has_volume; then
+    if ! command -v docker >/dev/null 2>&1; then
+        echo "serve: docker not found; the volume @CODENAME@-serve was not checked"
+    elif volume_exists; then
         if ! docker volume rm "$serve_volume" >/dev/null 2>&1; then
             docker run --rm -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$empty_script" </dev/null >/dev/null 2>&1 \
                 || die "could not remove or empty the volume $serve_volume; the private key may still be on the volume"
-            echo "serve: the volume $serve_volume is still used by a container and has been emptied; it is removed with the home container"
+            echo "serve: the volume $serve_volume is still used by a container and has been emptied; remove it with 'docker volume rm @CODENAME@-serve' after removing the home container"
         fi
     fi
     echo "serve: uninstalled"
