@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Done: tasks 1-8 and 10's checks are built, reviewed (task review, fix rounds, final whole-branch review and one fix wave) and committed. Task 9 (file C9, C10, C14) is not done: the project's role check refuses `/codeo:issue` in this checkout. Next: `/codeo:qc`, which runs the whole suite. Everything is pushed.
+Done: tasks 1-8 and 10's checks are built, reviewed (task review, fix rounds, final whole-branch review and one fix wave) and committed. Task 9 (file C9, C10, C14) is not done: the project's role check refuses `/codeo:issue` in this checkout. Round 2 answered `qc.md` round 1's four blocking findings (F1, F2, F3, F7) and is reviewed and committed. Next: `/codeo:qc`, which runs the whole suite. Everything is pushed.
 
 ## Questions
 
@@ -59,6 +59,29 @@ Answered at the plan step ("Proceed & Coordinate", 2026-12-04): this branch proc
 
 **Open for the engineer:** file C9, C10 and C14 from the home checkout; #267 overlap: whoever merges second rebases and re-runs `--stamp`.
 
+### Round 2 — 2026-12-04
+
+(send-back from qc.md round 1)
+
+Step 2a: `sync-main.sh` printed `the branch already contains origin/main`; `overlap.sh 199` printed nothing new (Q1 of `qc.md` answered *proceed and coordinate*).
+
+**Built** (the four blocking findings of `qc.md` round 1, each checked against the code before work began; commit `3c81839`):
+- F1: the launcher's `container_state` answers "missing" only when `docker inspect` fails and a succeeding `docker ps -a` lacks the exact name, and `check_volume` only when `docker volume inspect` fails and a succeeding `docker volume ls` lacks the exact name; any other failure dies with `could not read ...; nothing was touched`. Tests in `tests/owner.test.sh` for a failing inspect, with the listing working and failing, assert exit 1 and no run, rm, start or volume create.
+- F2: the sandbox's `track_confirm` matches both `codeo-<owner>-<N>` and `codeo-<N>`; the owner helpers are the launcher's, pinned byte-identical by `helper_parity`.
+- F3 and F12: the cleanup fallback reads `codeo.owner` and `codeo.repo` before `docker start`, fetches the pull-request heads after `fetch --prune`, applies the detached-HEAD rule, stops the container again when it stops after starting it, and says `<you>` is the lowercase slug of the login or `CODEO_OWNER`.
+- F7: the sandbox's `repo_matches` compares the clone's origin with `CODEO_REPO_URL` normalised by the same rule when it is set, else `github.com/<slug>`; the refusal prints only normalised host and path.
+- Taken with them: F6 (the README, troubleshooting and changelog limit the "told apart by the raw label" claim to the container and `/workspaces` volume; the credential volumes are shared by owners with the same slug) and F13 (a legacy container re-created with `--rebuild` moves to the per-owner credential volumes).
+- Templates restamped once: `codeo-container.sh` 6 to 7, `codeo-sandbox.sh` 2 to 3. `tests/cmd-mode.test.sh` call lists follow the two extra read calls.
+
+**Documentation moved:** `.devcontainer/README.md`, `.sbx/README.md`, `docs/troubleshooting.md`, `changelog.d/199.md`.
+
+**Build:** the `shell` suite's build is `true`: exit 0. `bash scripts/containers.sh --check`: every file `ok`. The whole suite is `/codeo:qc`'s.
+
+**Not taken (routed by `qc.md`, recorded under Notes or left to `/codeo:triage`):** F4, F5 and F15 are the plan's decisions; F8-F11 and F14 are non-blocking and deferred.
+
+**Deviations:** none from the plan. F1's fail-closed check uses a pure-bash match against the listing, because the launcher's tests run with a stub `docker` on `PATH` and no `grep`.
+
 ## Log
 
 - 2026-12-04 — implemented: 15 commits (4f8b35a..4ff0512) · Task 9 not done (role check) · cost: codeo 1.0.14 · 105m · sonnet-5-5 2M in + 63.2M cached / 336k out
+- 2026-12-04 — round 2 (send-back from qc round 1): F1, F2, F3, F7 fixed, 1 commit (3c81839) · cost: 8m · sonnet-5-5 231k in + 7.6M cached / 44k out
