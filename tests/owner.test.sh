@@ -382,7 +382,22 @@ labelled_legacy_of_another_owner_is_not_picked_up() {
     [[ "$ow_err" != *"belongs to"* && "$ow_err" != *"using codeo-12"* ]] || fail "stderr was: $ow_err"
 }
 
-cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up)
+# fn_body <name> <file>: the lines of function <name>, up to its closing } (its own line for a one-line function).
+fn_body() { awk -v n="$1" '$0 ~ "^" n "\\(\\) \\{" { on = 1; first = 1 } on { print } on && (/^}/ || (first && /\}$/)) { exit } { first = 0 }' "$2"; }
+
+# helper_parity: the helpers the launcher and the host command share have byte-identical bodies. repo_id is
+# not one of them: the launcher reads $repo_url, the command its @REPO_SLUG@.
+helper_parity() {
+    local fn a b cli="$repo/.devcontainer/codeo"
+    for fn in owner_raw owner_slug container_name legacy_name; do
+        a=$(fn_body "$fn" "$script")
+        b=$(fn_body "$fn" "$cli")
+        [[ -n "$a" ]] || { fail "$fn is not in the launcher"; continue; }
+        [[ "$a" == "$b" ]] || fail "$fn differs between the launcher and codeo"
+    done
+}
+
+cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity)
 for current in "${cases[@]}"; do
     "$current"
 done
