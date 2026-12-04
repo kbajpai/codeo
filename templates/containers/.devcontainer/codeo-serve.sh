@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# codeo-template: 3
+# codeo-template: 4
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
-# request is one of three fixed phrases; anything else is refused with one line, and a refusal runs
-# no docker or git command. No word of the request reaches a shell: each is checked against a strict
-# rule and then used only as a quoted argument.
+# request is one of three fixed phrases; anything else is refused with one line. A malformed request runs no docker or git command, and
+# a refusal for a branch not on origin runs only the read-only git checks. No word of the request
+# reaches a shell: each is checked against a strict rule and then used only as a quoted argument.
 #
 #   codeo-serve.sh request
 #   codeo-serve.sh install | uninstall | check
@@ -55,12 +55,13 @@ DESCRIPTION
   <N> is a positive integer without a leading zero; <branch> starts with a letter or digit, holds
   only A-Z a-z 0-9 . _ / - and has no "..". A control character, a missing or empty request, an
   unknown word or an extra word is refused: one "serve: refused: <reason>" line on stderr, exit
-  status 2, and no docker or git command is run.
+  status 2. A malformed request runs no docker or git command.
 
   install    (on the Linux host, as the engineer) generate a key pair, add one forced-command line to
              authorized_keys, write serve.conf, and put the private key, known_hosts and client.conf on
              the docker volume @CODENAME@-serve; a second run changes nothing
-  uninstall  remove that authorized_keys line and the volume; nothing else is touched
+  uninstall  remove that authorized_keys line, serve.conf and the volume (or, when a container still
+             uses the volume, the key files on it); nothing else is touched
   check      print whether the line, serve.conf and the volume are present; exit 1 if any is missing
 
 OPTIONS
@@ -342,12 +343,22 @@ cmd_install() {
     printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\n' "$repo_url" "$container_script" "$user" "$port" >"$home_d/serve.conf"
 }
 
-# cmd_uninstall: remove our authorized_keys line and the volume; touch nothing else.
+# The fixed script that empties the volume when a container still uses it. A constant: nothing from the
+# environment or a request reaches it.
+empty_script='rm -f /d/id_ed25519 /d/known_hosts /d/client.conf'
+
+# cmd_uninstall: remove our authorized_keys line, serve.conf and the volume (or, when a container still
+# uses the volume, the key files on it); touch nothing else. No private key is left behind.
 cmd_uninstall() {
     need_linux
     drop_line
+    rm -f "$(serve_home)/serve.conf"
     if command -v docker >/dev/null 2>&1 && has_volume; then
-        docker volume rm "$serve_volume" >/dev/null || die "could not remove the volume $serve_volume"
+        if ! docker volume rm "$serve_volume" >/dev/null 2>&1; then
+            docker run --rm -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$empty_script" </dev/null >/dev/null 2>&1 \
+                || die "could not remove or empty the volume $serve_volume; the private key may still be on the volume"
+            echo "serve: the volume $serve_volume is still used by a container and has been emptied; it is removed with the home container"
+        fi
     fi
     echo "serve: uninstalled"
 }

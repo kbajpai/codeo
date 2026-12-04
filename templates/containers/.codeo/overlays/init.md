@@ -32,7 +32,7 @@ the tracking row, run `bash .devcontainer/scripts/home-launch.sh start <N> <bran
   `.devcontainer/README.md`), and run `claude auth login` once in its terminal (the new container starts
   signed out), then `/codeo:plan` there.
 - *exit 3* (no service configured or reachable; it printed a `home-launch:` line): print the three ways below, unchanged.
-- *exit 1* (the service refused or failed; it printed a `serve:` line): print that `serve:` line, then the three ways below. A `@CODENAME@-<N>` that already exists is refused this way; resume it with `codeo rm <N>` first, as the second way explains.
+- *exit 1* (the service refused or failed; it printed a `serve:` line): print that `serve:` line, then the three ways below. A `@CODENAME@-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains.
 - *any other exit status, or the script missing:* treat it as exit 3 and say what was printed.
 
 Whenever the service did not start the container, `plan` run here still stops, so

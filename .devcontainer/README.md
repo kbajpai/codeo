@@ -352,9 +352,9 @@ sequenceDiagram
 **Setup**, in this order, on the Linux host:
 
 1. Run `codeo home` first: `codeo serve install` needs the image `codeo-dev:codeo-home`.
-2. Run `codeo serve install`. It needs `ssh-keygen`, `docker` and the host key of `sshd` (`/etc/ssh/ssh_host_ed25519_key.pub`). It writes the `authorized_keys` line, `serve.conf` in `~/codeo` (the repository, the container script, the user and the port) and fills the volume `codeo-serve`; a second run changes nothing. `codeo serve uninstall` removes the line and the volume.
+2. Run `codeo serve install`. It needs `ssh-keygen`, `docker` and the host key of `sshd` (`/etc/ssh/ssh_host_ed25519_key.pub`). It writes the `authorized_keys` line, `serve.conf` in `~/codeo` (the repository, the container script, the user and the port) and fills the volume `codeo-serve`; a second run changes nothing. `codeo serve uninstall` removes the line, `serve.conf` and the volume; when a container (the home container) still uses the volume, Docker refuses to remove it, so uninstall empties it instead (the private key, `known_hosts` and `client.conf` are deleted) and the volume goes with the home container.
 3. `sshd` must be running and reachable from containers at the Docker gateway address (`host.docker.internal` resolves to it). A host firewall can block it; `CODEO_SERVE_PORT` names a port other than 22.
-4. Run `codeo serve check`. It prints whether the line, `serve.conf` and the volume are present and exits 1 when one is missing.
+4. Run `codeo serve check`. It prints whether the line, `serve.conf` and the volume are present and exits 1 when one is missing. It reports whether the service is installed; it does not contact `sshd`, so use `home-launch.sh ping` from the home container to see that the service answers.
 5. A home container without the volume mount needs `codeo home --rebuild` once.
 
 **The protocol.** `home-launch.sh` sends one request and the host answers with `serve:` lines.

@@ -48,10 +48,14 @@ case "$1" in
     volume)
         case "$2" in
             inspect) [[ -f "$SERVE_CTL/volume" ]] ;;
-            rm) rm -f "$SERVE_CTL/volume" ;;
+            rm)
+                [[ ! -f "$SERVE_CTL/rm_refused" ]] || exit 1
+                rm -f "$SERVE_CTL/volume"
+                ;;
         esac
         ;;
     run)
+        [[ ! -f "$SERVE_CTL/run_fails" ]] || exit 1
         cat >"$SERVE_CTL/run_stdin"
         : >"$SERVE_CTL/volume"
         ;;
@@ -408,6 +412,48 @@ t_uninstall_removes_only_its_line() {
     grep -q '^docker volume rm codeo-serve$' "$calls" || fail "no volume rm: $(<"$calls")"
 }
 
+# The refused-volume cases: a container (the home container) still uses the volume, so `docker volume rm`
+# is refused (rm_refused). Uninstall must still leave no private key: it empties the volume.
+t_uninstall_empties_a_volume_that_is_in_use() {
+    inst_reset
+    rm -f "$SERVE_CTL/rm_refused" "$SERVE_CTL/run_fails"
+    inst install
+    : >"$SERVE_CTL/rm_refused"
+    inst uninstall
+    rm -f "$SERVE_CTL/rm_refused"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$out" == *"serve: the volume codeo-serve is still used by a container and has been emptied; it is removed with the home container"* ]] || fail "no emptied line: $out"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf is still there"
+    [[ ! -s "$scratch/ssh/authorized_keys" ]] || fail "the line is still there: $(<"$scratch/ssh/authorized_keys")"
+    local run_line
+    run_line=$(grep '^docker run' "$calls" || true)
+    [[ -n "$run_line" ]] || fail "the volume was not emptied: $(<"$calls")"
+    [[ "$run_line" == *id_ed25519* && "$run_line" == *known_hosts* && "$run_line" == *client.conf* ]] || fail "the writer does not name the three files: $run_line"
+    [[ "$run_line" != *PRIVATE* && "$run_line" != *"start "* && "$run_line" != *SSH_ORIGINAL_COMMAND* && "$run_line" != *"$scratch"* && "$run_line" != *example.invalid* ]] || fail "request or key material in the arguments: $run_line"
+}
+
+t_uninstall_removes_the_volume_when_unused() {
+    inst_reset
+    rm -f "$SERVE_CTL/rm_refused" "$SERVE_CTL/run_fails"
+    inst install
+    inst uninstall
+    [[ "$rc" == 0 && "$out" == "serve: uninstalled" ]] || fail "rc=$rc out=$out err=$err"
+    [[ ! -e "$SERVE_CTL/volume" ]] || fail "volume still there"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf is still there"
+    ! grep -q '^docker run' "$calls" || fail "emptied a volume that was removed: $(<"$calls")"
+}
+
+t_uninstall_warns_when_the_key_may_remain() {
+    inst_reset
+    rm -f "$SERVE_CTL/rm_refused" "$SERVE_CTL/run_fails"
+    inst install
+    : >"$SERVE_CTL/rm_refused"
+    : >"$SERVE_CTL/run_fails"
+    inst uninstall
+    rm -f "$SERVE_CTL/rm_refused" "$SERVE_CTL/run_fails"
+    [[ "$rc" != 0 && "$err" == "serve: "*"key may still be on the volume"* ]] || fail "rc=$rc err=$err"
+}
+
 t_check_reports_missing_parts() {
     inst_reset
     inst check
@@ -493,6 +539,9 @@ cases=(
     t_install_needs_home_image
     t_install_needs_host_key
     t_uninstall_removes_only_its_line
+    t_uninstall_empties_a_volume_that_is_in_use
+    t_uninstall_removes_the_volume_when_unused
+    t_uninstall_warns_when_the_key_may_remain
     t_check_reports_missing_parts
     t_request_accepts_the_installed_conf
     t_install_known_hosts_plain_for_22
