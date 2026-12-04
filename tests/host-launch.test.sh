@@ -265,6 +265,7 @@ case "$1" in
                 if ((rc == 0)); then mkdir -p "$d/home"; cp "$d/rec_stdin" "$d/home/.codeo-host"; echo 0 >"$d/rec_rc"; fi
                 exit "$rc" ;;
             *container-name.sh*) echo codeo-7 ;;
+            *"git config --get remote.origin.url") echo https://github.com/kbajpai/codeo.git ;;
         esac ;;
 esac
 exit 0

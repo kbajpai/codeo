@@ -136,4 +136,24 @@ if grep -qi 'docker' "$skill"; then
     fail "$skill names a container engine: $(grep -i 'docker' "$skill" | head -1)"
 fi
 
+
+# The cleanup overlay's fallback checks for unpushed work inside the container, before any removal.
+fallback_checks_unpushed_work() {
+    local f line pre needle
+    for f in .codeo/overlays/cleanup.md templates/containers/.codeo/overlays/cleanup.md; do
+        line=$(grep '^fallback:' "$f" | sed 's/@CODENAME@/codeo/g') || fail "$f has no fallback: line"
+        [[ "$line" == *'docker rm -f'* ]] || fail "$f fallback lacks docker rm -f"
+        pre=${line%%'docker rm -f'*}
+        for needle in 'docker exec' 'status --porcelain' 'stash list' 'fetch --prune origin' 'rev-list --branches --not --remotes=origin'; do
+            [[ "$pre" == *"$needle"* ]] || fail "$f fallback lacks, before docker rm -f: $needle"
+        done
+        for needle in 'codeo-<you>-{N}' 'codeo-{N}'; do
+            [[ "$line" == *"$needle"* ]] || fail "$f fallback does not name $needle"
+        done
+        grep -q '^command: codeo rm {N}$' "$f" || fail "$f command: line changed"
+        grep -Eq '^name: [a-z@A-Z]+-\{N\}$' "$f" || fail "$f name: line changed"
+        grep -Eq '^pattern: \^[a-z@A-Z]+-\[0-9\]\+\$$' "$f" || fail "$f pattern: line changed"
+    done
+}
+fallback_checks_unpushed_work
 echo "all cases passed"
