@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 11
+# codeo-template: 12
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -287,11 +287,20 @@ request() {
 # container_name and the credential volumes are in .devcontainer/codeo-container.sh (set by init_names).
 serve_volume=""
 home_image=""
+legacy_home_image="codeo-dev:codeo-home"
 init_names() {
     local slug
     slug=$(owner_slug "$(owner_raw)") || exit 1
     serve_volume="codeo-serve-$slug"
     home_image="codeo-dev:codeo-$slug-home"
+}
+
+# choose_image: set home_image to the owner-named home image, or to the one a legacy codeo-home container runs from (made
+# before containers had an owner) when only that exists; fail when neither does. The image only runs bash against the volume.
+choose_image() {
+    docker image inspect "$home_image" >/dev/null 2>&1 && return 0
+    if docker image inspect "$legacy_home_image" >/dev/null 2>&1; then home_image=$legacy_home_image; return 0; fi
+    return 1
 }
 self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$(basename -- "${BASH_SOURCE[0]}")"
 
@@ -343,7 +352,7 @@ files_script='test -s /d/client.conf && test -s /d/id_ed25519'
 
 # has_volume: succeed when the serve volume exists and still holds client.conf and the private key.
 has_volume() {
-    volume_exists && docker run --rm -v "$serve_volume":/d:ro --entrypoint bash "$home_image" -c "$files_script" </dev/null >/dev/null 2>&1
+    volume_exists && choose_image && docker run --rm -v "$serve_volume":/d:ro --entrypoint bash "$home_image" -c "$files_script" </dev/null >/dev/null 2>&1
 }
 
 # drop_line: remove our line from authorized_keys and leave every other line and the mode as they are.
@@ -379,7 +388,7 @@ cmd_install() {
     [[ -r "$hostkey_file" && -f "$hostkey_file" ]] || die "the host key $hostkey_file is not readable; is sshd installed and has it run once?"
     read -r hk_type hk_blob _rest <"$hostkey_file" || true
     [[ "$hk_type" =~ ^[a-z0-9@.-]+$ && "$hk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "the host key $hostkey_file is not a public key"
-    docker image inspect "$home_image" >/dev/null 2>&1 || die "the image $home_image is missing; run codeo home first"
+    choose_image || die "the image $home_image (or the older $legacy_home_image) is missing; run codeo home first"
     local container_script user port repo_url
     container_script="$(dirname -- "$self")/codeo-container.sh"
     [[ -f "$container_script" ]] || die "codeo-container.sh is missing beside this script"
@@ -442,7 +451,7 @@ cmd_uninstall() {
         echo "serve: docker not found; the volume $serve_volume was not checked"
     elif volume_exists; then
         if ! docker volume rm "$serve_volume" >/dev/null 2>&1; then
-            docker run --rm -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$empty_script" </dev/null >/dev/null 2>&1 \
+            choose_image && docker run --rm -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$empty_script" </dev/null >/dev/null 2>&1 \
                 || die "could not remove or empty the volume $serve_volume; the private key may still be on the volume"
             echo "serve: the volume $serve_volume is still used by a container and has been emptied; remove it with 'docker volume rm $serve_volume' after removing the home container"
         fi

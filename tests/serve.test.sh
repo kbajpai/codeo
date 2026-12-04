@@ -46,7 +46,7 @@ case "$1" in
         cat "$SERVE_CTL/state"
         ;;
     exec) [[ -f "$SERVE_CTL/lock" ]] ;;
-    image) [[ -f "$SERVE_CTL/image" ]] ;;
+    image) if [[ "$3" == codeo-dev:codeo-home ]]; then [[ -f "$SERVE_CTL/legacy_image" ]]; else [[ -f "$SERVE_CTL/image" ]]; fi ;;
     volume)
         case "$2" in
             inspect) [[ -f "$SERVE_CTL/volume" ]] ;;
@@ -345,6 +345,7 @@ inst_reset() {
     mkdir -p "$scratch/ihome"
     echo "ssh-ed25519 AAAAHOSTKEY root@host" >"$scratch/hostkey.pub"
     : >"$SERVE_CTL/image"
+    rm -f "$SERVE_CTL/legacy_image"
 }
 
 t_install_refuses_off_linux() {
@@ -394,11 +395,22 @@ t_install_key_not_in_arguments() {
     if grep -q 'BEGIN OPENSSH\|FAKEKEY' "$scratch/out" "$scratch/err"; then fail "key in the output"; fi
 }
 
+t_install_and_check_use_the_legacy_home_image() {
+    inst_reset
+    rm -f "$SERVE_CTL/image"
+    : >"$SERVE_CTL/legacy_image"
+    inst install
+    [[ "$rc" == 0 && "$out" == "serve: installed" ]] || fail "install: rc=$rc out=$out err=$err"
+    grep -q "codeo-dev:codeo-home" "$calls" || fail "the legacy image was not used: $(<"$calls")"
+    inst check
+    [[ "$rc" == 0 ]] || fail "check: rc=$rc out=$out err=$err"
+}
+
 t_install_needs_home_image() {
     inst_reset
     rm -f "$SERVE_CTL/image"
     inst install
-    [[ "$rc" != 0 && "$err" == "serve: the image codeo-dev:codeo-tester-home is missing; run codeo home first" ]] || fail "rc=$rc err=$err"
+    [[ "$rc" != 0 && "$err" == "serve: the image codeo-dev:codeo-tester-home (or the older codeo-dev:codeo-home) is missing; run codeo home first" ]] || fail "rc=$rc err=$err"
     [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "wrote something"
 }
 
@@ -743,6 +755,7 @@ cases=(
     t_install_writes_one_restricted_line
     t_install_is_idempotent
     t_install_key_not_in_arguments
+    t_install_and_check_use_the_legacy_home_image
     t_install_needs_home_image
     t_install_needs_host_key
     t_uninstall_removes_only_its_line
