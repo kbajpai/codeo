@@ -355,7 +355,7 @@ sequenceDiagram
 2. Run `codeo serve install`. It needs `ssh-keygen`, `docker` and the host key of `sshd` (`/etc/ssh/ssh_host_ed25519_key.pub`). It writes the `authorized_keys` line, `serve.conf` in `~/codeo` (the repository, the container script, the user and the port) and fills the volume `codeo-serve`; a second run changes nothing. `codeo serve uninstall` removes the line and the volume.
 3. `sshd` must be running and reachable from containers at the Docker gateway address (`host.docker.internal` resolves to it). A host firewall can block it; `CODEO_SERVE_PORT` names a port other than 22.
 4. Run `codeo serve check`. It prints whether the line, `serve.conf` and the volume are present and exits 1 when one is missing.
-5. A home container created before it mounted the volume and carried the host entry and the SSH client needs `codeo home --rebuild` once. A new one has them.
+5. A home container without the volume mount needs `codeo home --rebuild` once.
 
 **The protocol.** `home-launch.sh` sends one request and the host answers with `serve:` lines.
 
@@ -373,13 +373,13 @@ A refused request prints `serve: refused: <reason>` and exits 2; a valid one tha
 - a branch name that does not start with a letter or digit, holds anything but `A-Z a-z 0-9 . _ / -` or contains `..`;
 - extra words, an unknown word, an empty request or a control character.
 
-It also refuses `start` for a branch that is not on origin or does not hold `.codeo/<N>/init.md` there, and for an existing container `codeo-<N>`. A caller without the key is refused by `sshd` before the script runs.
+It also refuses `start` for a branch that is not on origin or does not hold `.codeo/<N>/init.md` there. An existing container `codeo-<N>` is not a refusal: `codeo-container.sh` stops with "already exists" and the host answers `serve: failed: <reason>` (exit 1); remove the old container with `codeo rm <N>` first. A caller without the key is refused by `sshd` before the script runs.
 
 **The fallback.** With no service (not installed, `sshd` unreachable, a home container without the volume), `home-launch.sh` exits 3 and `/codeo:init` prints the manual commands, `codeo issue <N> <branch>` and the rest, to run in a host shell. A refusal or a failure (exit 1) prints its reason and then the same commands.
 
 **Attach to the new container.** In VS Code on the host, run *Dev Containers: Attach to Running Container…*, choose `codeo-<N>` and open the folder `/workspaces/codeo-<N>`. When the host is another machine, connect to it with Remote-SSH first, then attach. A new container starts signed out: run `claude auth login` once in its terminal, then `/codeo:plan`.
 
-**Why the home container still has no engine.** The home container holds no container engine and no Docker socket. The key it holds can run only `codeo-serve.sh request` (`restrict` turns off forwarding, a terminal and every other command), and that script accepts the three requests above and runs only `codeo-container.sh issue <N> <branch>` or a read-only `docker inspect`.
+**Why the home container still has no engine.** The home container holds no container engine and no Docker socket. The key it holds can run only `codeo-serve.sh request` (`restrict` turns off forwarding, a terminal and every other command), and that script accepts the three requests above and runs only `codeo-container.sh issue <N> <branch>` or a read-only `docker inspect` and `docker exec ... test`.
 
 ## The host record
 
@@ -453,7 +453,7 @@ Everything above names codeo's own containers (`codeo-home`, `codeo-<N>`, `kbajp
 
 **Where the files come from.** `/codeo:setup --containers`, or `scripts/codeo-init.sh --env containers` from outside Claude Code, writes `.codeo/config.json` and then the container files into the project. [Adopting codeo with containers](../docs/setting-up.md#adopting-codeo-with-containers) describes both ways, and [docs/container-templates.md](../docs/container-templates.md) is the reference for the files, the names and the placeholders.
 
-**Managed and seed files.** The scripts (`.devcontainer/codeo`, `codeo-container.sh`, `codeo-host.sh`, `codeo-track.sh`, `codeo-serve.sh`, `.sbx/codeo-sandbox.sh` and `.devcontainer/scripts/`) are managed: codeo rewrites them on request and checks them. The Dockerfile, `devcontainer.json`, `.sbx/claude-image` and the `.codeo/overlays/` files are seeds: written once, never overwritten, yours to edit. [docs/container-templates.md](../docs/container-templates.md#managed-and-seed-files) lists each.
+**Managed and seed files.** The scripts (`.devcontainer/codeo`, `codeo-container.sh`, `codeo-host.sh`, `codeo-track.sh`, `.sbx/codeo-sandbox.sh` and `.devcontainer/scripts/`) are managed: codeo rewrites them on request and checks them. The Dockerfile, `devcontainer.json`, `.sbx/claude-image` and the `.codeo/overlays/` files are seeds: written once, never overwritten, yours to edit. [docs/container-templates.md](../docs/container-templates.md#managed-and-seed-files) lists each.
 
 **Checking and refreshing.** Run `bash <plugin>/scripts/containers.sh` from inside the project, where `<plugin>` is the installed plugin's directory. `bash .devcontainer/scripts/codeo-root.sh` run inside a project that has the container scripts prints it and exits 0, or exits 1 with one `codeo-root:` line when it finds no installed codeo (`CODEO_ROOT` overrides the lookup; one set to a directory without `scripts/lock.sh` fails). Otherwise it is the `installPath` recorded for `codeo@codeo` in the plugin registry, `~/.claude/plugins/installed_plugins.json` (an entry for another project is skipped; `CLAUDE_CONFIG_DIR` replaces `~/.claude`), a directory under `~/.claude/plugins/cache/` in a default install, and the command fails when that directory has no `scripts/lock.sh`. The command:
 
