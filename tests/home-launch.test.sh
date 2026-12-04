@@ -37,6 +37,7 @@ hl_setup() {
 #!/bin/bash
 d=${0%/bin/*}
 echo "$*" >>"$d/calls"
+cat >"$d/ssh_stdin"
 cat "$d/ssh_out"
 cat "$d/ssh_err" >&2
 exit "$(cat "$d/ssh_rc")"
@@ -133,6 +134,40 @@ t_status_and_ping_use_the_contract() {
     expect_rc 3
 }
 
+t_status_and_ping_call_lines() {
+    hl_setup lines
+    echo "serve: ok" >"$hl_dir/ssh_out"
+    hl_run status 5
+    [[ "$(cat "$hl_dir/calls")" == *" -p 2222 eng@host.docker.internal status 5" ]] || fail "status call: $(cat "$hl_dir/calls")"
+    : >"$hl_dir/calls"
+    hl_run ping
+    [[ "$(cat "$hl_dir/calls")" == *" -p 2222 eng@host.docker.internal ping" ]] || fail "ping call: $(cat "$hl_dir/calls")"
+}
+
+t_ssh_stdin_is_closed() {
+    hl_setup stdin
+    echo "serve: ok" >"$hl_dir/ssh_out"
+    printf 'leaked\n' | env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:/usr/bin:/bin" CODEO_SERVE_DIR="$hl_dir/serve" \
+        "$bash_abs" "$script" ping >/dev/null 2>&1 || true
+    [[ -s "$hl_dir/calls" ]] || fail "ssh was not called"
+    [[ ! -s "$hl_dir/ssh_stdin" ]] || fail "ssh read stdin: $(cat "$hl_dir/ssh_stdin")"
+}
+
+t_ssh_ok_without_started_line_exits_1() {
+    hl_setup nostart
+    echo "something else" >"$hl_dir/ssh_out"
+    hl_run start 5 feat/5-x
+    expect_rc 1
+}
+
+t_ssh_failed_with_started_line_exits_1() {
+    hl_setup failstart
+    echo "serve: started codeo-5" >"$hl_dir/ssh_out"
+    echo 1 >"$hl_dir/ssh_rc"
+    hl_run start 5 feat/5-x
+    expect_rc 1
+}
+
 t_bad_number_never_calls_ssh() {
     hl_setup badn
     local n
@@ -195,6 +230,10 @@ cases=(
     t_started_exits_0
     t_refused_relays_the_reason_and_exits_1
     t_status_and_ping_use_the_contract
+    t_status_and_ping_call_lines
+    t_ssh_stdin_is_closed
+    t_ssh_ok_without_started_line_exits_1
+    t_ssh_failed_with_started_line_exits_1
     t_bad_number_never_calls_ssh
     t_bad_branch_never_calls_ssh
     t_malicious_conf_is_refused

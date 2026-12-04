@@ -25,14 +25,16 @@ DESCRIPTION
   and has no "..". An invalid word is refused here, with no ssh call. The connection settings are read
   from client.conf (user, host, port) in the serve directory, next to id_ed25519 and known_hosts; the
   host key must match known_hosts. When there is no serve directory, no client.conf or no key, or the
-  host does not answer, the caller falls back to the manual way (exit status 3).
+  host does not answer, the caller falls back to the manual way (exit status 3). A client.conf with an
+  invalid user, host or port is refused (exit status 1), not a fallback.
 
 OPTIONS
   -h, --help  print this help and exit
 
 EXIT STATUS
   0  the service answered: serve: started (start), or a serve: line (status, ping)
-  1  the request was refused here or by the service, or the service failed; the reason is on stderr
+  1  the request was refused here (a malformed client.conf included) or by the service, or the service
+     failed; the reason is on stderr
   2  a usage error
   3  no service: nothing is configured, ssh is not installed, or the host did not answer
 
@@ -123,16 +125,16 @@ valid_name "$user" || refuse "client.conf has an invalid user"
 valid_name "$host" || refuse "client.conf has an invalid host"
 [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || refuse "client.conf has an invalid port"
 
-err=$(mktemp)
-trap 'rm -f "$err"' EXIT
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+err="$tmp/err"
 set +e
 ssh -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
     -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known" -p "$port" "$user@$host" \
-    "${words[@]}" 2>"$err" | tee "${err}.out"
+    "${words[@]}" </dev/null 2>"$err" | tee "$tmp/out"
 rc=${PIPESTATUS[0]}
 set -e
-out=$(cat "${err}.out")
-rm -f "${err}.out"
+out=$(cat "$tmp/out")
 if ((rc == 255)); then
     echo "home-launch: the host service did not answer" >&2
     exit 3
