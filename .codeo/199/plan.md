@@ -22,6 +22,7 @@ Round 1. Exploration is done: names are built inline in about a dozen places (`c
 **Recommendation:** (b). The `rm` restart is inside the "refused without restarting it" criterion anyway, and C11/C13 edit the lines this change rewrites. C10 (documenting the role overrides) and C14 (fail-open hooks) touch other files and read as their own change.
 
 **Answer:**
+(b). Take C11, C12 and C13; file C9, C10 and C14 separately. ("go with your picks", 2026-12-04)
 
 ### Q2 — What shape does the owner-prefixed name take, and what happens to the VS Code route?
 
@@ -32,6 +33,7 @@ Round 1. Exploration is done: names are built inline in about a dozen places (`c
 **Recommendation:** (a). It contains the change to the launcher, host CLI and sandbox script; (b) rewrites the role guard for a naming nicety inside a volume nobody else can see.
 
 **Answer:**
+(a). Docker names, volumes and image get the owner; the clone folder stays <codename>-<N>; the VS Code route keeps the bare name and folder-check flags it. ("go with your picks", 2026-12-04)
 
 ### Q3 — Where does the owner come from, and how does a caller act on someone else's container?
 
@@ -41,6 +43,7 @@ Round 1. Exploration is done: names are built inline in about a dozen places (`c
 **Recommendation:** OS user, sanitised to a Docker-name component, with `CODEO_OWNER` as an override that also serves as the way to act on another's container (`--force` never lifts an ownership refusal). No network, no `gh`, stable across runs. The label `codeo.owner` records it; the GitHub login stays what the lock records.
 
 **Answer:**
+OS user (id -un), sanitised; CODEO_OWNER override doubles as the way to act on another owner (--owner flag as its spelling); --force never lifts an ownership refusal. ("go with your picks", 2026-12-04)
 
 ### Q4 — What happens to containers and volumes that already exist, with no label?
 
@@ -52,6 +55,7 @@ Round 1. Exploration is done: names are built inline in about a dozen places (`c
 **Recommendation:** (c). It keeps `--rebuild` and `codeo rm` working on what people have today, and it still stops a fresh `docker run` from picking up a stranger's leftover volume, which is the criterion. Volumes become explicit (`docker volume create --label codeo.owner=… --label codeo.repo=… --label codeo.branch=…`) so reuse can be checked.
 
 **Answer:**
+(c). Volumes created explicitly with labels; an unlabeled volume is reused only when the container being replaced mounted it; unlabeled containers treated as the caller own, with a note. ("go with your picks", 2026-12-04)
 
 ### Q5 — Do sandboxes (`sbx`) get the owner component too?
 
@@ -60,6 +64,7 @@ Round 1. Exploration is done: names are built inline in about a dozen places (`c
 **Recommendation:** (b), unless Q1 is answered (a): no shared namespace to disambiguate, so the rename would cost a migration for no collision it prevents.
 
 **Answer:**
+(b). Sandbox names unchanged; check_name refuses and compares repo identity. ("go with your picks", 2026-12-04)
 
 ### Q6 — One pull request, or split?
 
@@ -68,6 +73,7 @@ Round 1. Exploration is done: names are built inline in about a dozen places (`c
 **Recommendation:** one PR; the tasks are ordered so each is provable alone.
 
 **Answer:**
+One pull request, ordered tasks. ("go with your picks", 2026-12-04)
 
 ## Notes
 
