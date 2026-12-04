@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. All ten tasks are built and reviewed, the whole suite passes (`bash tests/run.sh`, exit 0), and the final whole-branch review is clean after one fix wave. Q1 and Q2 are answered; Q3 (three more paths shared with #199) is open, and the outcome is written once it is answered.
+Round 1 is finished: all ten tasks are built and reviewed, the build passes and the whole suite passes. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -37,13 +37,42 @@ Proceed and coordinate (engineer, 2026-12-04: "Go with your picks"). Same rebase
 **Options:** *proceed and coordinate* (recommended) · *sequence after #199* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). The second branch to merge rebases and re-runs `bash scripts/containers.sh --stamp`.
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1
+
+**Plan:** `docs/plans/2026-12-04-host-launch-service-267.md`. All ten tasks are done and each passed its review. The final whole-branch review found one bug, fixed in a single wave and re-reviewed clean.
+
+**Built:**
+- `.devcontainer/codeo-serve.sh`: the forced-command request handler (`start <N> <branch>`, `status <N>`, `ping`) and `install`, `uninstall`, `check`. Linux only.
+- `.devcontainer/scripts/home-launch.sh`: the home-container client (exit 0 started, 1 refused or failed, 3 no service).
+- `codeo home` mounts the read-only `codeo-serve` volume and `host.docker.internal` for the home container only; the image gains `openssh-client`; `devcontainer.json` is unchanged.
+- `codeo serve install|uninstall|check` with help, completions and man page.
+- The init overlay tries the service first and falls back to the manual commands.
+- `tests/serve.test.sh`, `tests/home-launch.test.sh`, extensions to the host-launch, overlay, command, completion, help and man-page tests, and `tests/serve-live.sh` for the engineer's host.
+- Final-review fix: the container script now runs with the service's own `CODEO_REPO_URL` and a scrubbed `CODEO_*` environment, git runs with `GIT_TERMINAL_PROMPT=0` and a 60-second timeout, and a test covers each.
+
+**Documentation changed:** `.devcontainer/README.md` (new section "Starting an issue's container from the home container", including the Linux-only scope, VS Code attach steps, what a stolen key can do and the PATH note), `docs/first-workflow.md`, `docs/troubleshooting.md`, `docs/updating.md`, `docs/setting-up.md`, `docs/container-templates.md`, `docs/release-checklist.md`, `changelog.d/267.md`, and the man page.
+
+**Build:** `bash scripts/containers.sh --check` exits 0 and the `shell` suite's `build` (`true`) exits 0. As a deviation from this step's build-only rule, the whole suite was also run (`bash tests/run.sh`, exit 0, after the final fix wave) because the final review depended on it. `/codeo:qc` still grades it.
+
+**Overlap with #199:** Q1, Q2 and Q3 are answered "proceed and coordinate". Whichever branch merges second rebases, re-runs `bash scripts/containers.sh --stamp`, and follows #199's naming in `serve_name`.
+
+**Deviations from the plan, and why:**
+- The plan's footprint predates the work. These paths are changed but not listed: `docs/updating.md`, `docs/setting-up.md`, `docs/container-templates.md`, `docs/release-checklist.md`, `scripts/containers.sh`, `tools/release.sh`, `tests/release.test.sh`, `tests/containers.test.sh`, `tests/cmd-mode.test.sh`, `tests/manpage.test.sh`, `examples/csharp-angular/.devcontainer/Dockerfile`. `overlap.sh --outside 267` printed nothing, but the plan's footprint should be amended before `/codeo:qc`.
+- `codeo-serve.sh` and `home-launch.sh` are managed, templated files under `templates/containers/**`, stamped in `templates/containers.manifest`; `codeo-serve.sh` is covered by the release checksums. Every change to a managed file is also made in its template.
+- `tests/cmd-mode.test.sh` has the expected home `docker run` line updated, and the home-only extra arguments avoid the literal `=(` that cmd-mode forbids.
+- Stale script lists and a wrong "refused" wording in the docs were corrected in the same pass.
+
+**Not done here:** Task 10 Step 2 is the engineer's: `bash tests/serve-live.sh` on a Linux host with Docker and `sshd`, then a real `/codeo:init` and a VS Code attach.
+
+**Deferred minors, not fixed:** a tab is refused as a control character; the port regex admits values above 65535; `drop_line` is not atomic; `serve.conf` is rewritten on every install; the overlay says exit 1 always prints a `serve:` line though a malformed `client.conf` prints `home-launch: refused:`; the overlay tests assert substrings only; `docs/setting-up.md` says "five scripts" where `docs/updating.md` lists seven files.
 
 ## Log
 
 - 2026-12-04 — Q1 raised (overlap with #199) · cost: codeo 1.0.14 · 0m · sonnet-5-5 152k in + 527k cached / 3k out
 - 2026-12-04 — Q1 answered; tasks 1-10 built, Q2 raised (more overlap with #199) · cost: codeo 1.0.14 · 89m · sonnet-5-5 1.6M in + 44M cached / 266k out
 - 2026-12-04 — Q2 answered, Q3 raised (three more overlaps with #199) · cost: codeo 1.0.14 · 1m · sonnet-5-5 98k in + 708k cached / 4k out
+- 2026-12-04 — Q3 answered; round 1 finished, handed to qc · cost: codeo 1.0.14 · 62m · sonnet-5-5 104k in + 2.1M cached / 8k out
