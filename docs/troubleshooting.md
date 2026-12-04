@@ -37,7 +37,7 @@ The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks
 
 **A volume that is not reused.** This applies to a project with containers.
 
-- **Symptom.** `codeo home` or `codeo issue` prints `volume <name> belongs to <owner> (repo <repo>, branch <branch>); not reused: docker volume rm <name> once nothing in it is needed`, or `volume <name> has no owner record and no container of yours uses it; not reused: docker volume rm <name> once nothing in it is needed`, and exits 1 with the old container, if any, as it was.
+- **Symptom.** `codeo home` or `codeo issue` prints `volume <name> belongs to <owner> (repo <repo>, branch <branch>); not reused: docker volume rm <name> once nothing in it is needed`, or `volume <name> has no owner record and no container of yours uses it; not reused: docker volume rm <name> once nothing in it is needed`, or `could not read the labels of volume <name>; not reused`, and exits 1 with the old container, if any, as it was.
 - **Cause.** A volume is created with the labels `codeo.owner`, `codeo.repo` and `codeo.branch`, and an existing one is reused only when all three match the caller, the project and the branch. A volume with no `codeo.owner` label is reused only when the container being rebuilt mounted it. Otherwise it is refused, because its clone may hold another owner's or another branch's work.
 - **Fix.** Check that nothing in the volume is needed (`git status` in its clone), then run the `docker volume rm <name>` command the line prints and the command again; it creates the volume with labels. A reused unlabeled volume stays unlabeled until it is removed and created again.
 
