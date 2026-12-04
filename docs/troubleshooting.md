@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (9 entries)</summary>
+<summary>During a workflow (10 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -22,6 +22,12 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ```
 
 The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks/hooks.json`), which acts in the session's project (and its worktrees) when that project has `.devcontainer/scripts/role.sh`, and allows the call when it cannot find out the role. In a checkout whose role is `home`, `stale:?` or `stray`, Edit, Write, NotebookEdit and git writes through Bash are refused with one line, among them `commit`, `push`, `merge`, `rebase`, `cherry-pick`, `revert`, `am`, `apply`, `reset`, `stash`, `tag`, `add`, `rm`, `mv`, `restore`, `checkout -b`, `-B` or `--orphan`, and `switch -c`, `-C`, `--create`, `--force-create` or `--orphan` (the full list is in [The edit guard](home-checkout.md#the-edit-guard)). The way out is `/codeo:issue`, then `codeo issue <N>`, then the work in that issue's checkout. The `.codeo/` exemption covers Edit, Write and NotebookEdit of a path under `.codeo/`, `git add`, `rm`, `mv` and `restore` when every pathspec is `.codeo` or under it, and `git commit` without `--amend`, `--only`, `--include` or `--` when everything it would commit is under `.codeo/`; any other path or git write is refused. Starting Claude Code with `CODEO_HOME_EDITS=allow` in the environment switches the guard off for that session (only the exact value `allow` counts); see [The edit guard](home-checkout.md#the-edit-guard).
+
+**`/codeo:init` printed the manual commands instead of starting the container.** This applies to a Linux host that runs the host service.
+
+- **Symptom.** `/codeo:init` run in the home container ends by printing `codeo issue <N> <branch>` and the rest for you to run on the host, or prints a `serve: refused:` or `serve: failed:` line first.
+- **Cause.** The container could not be started from the home container: the service is not installed on the host; `sshd` is not running, or a firewall blocks the Docker gateway address; the home container was created before it mounted the `codeo-serve` volume; or a container `codeo-<N>` already exists.
+- **Fix.** On the host, run `codeo serve check`, and `codeo serve install` when it reports something missing. Start `sshd` and let containers reach its port. For a home container without the volume, run `codeo home --rebuild`. For an existing container, attach to it, or remove it with `codeo rm <N>` once `git status` there shows nothing unpushed. In the home container, `bash .devcontainer/scripts/home-launch.sh ping` prints `serve: ok` when the service answers and says why when it does not. See [Starting an issue's container from the home container](../.devcontainer/README.md#starting-an-issues-container-from-the-home-container).
 
 **A finished issue that `codeo done` will not remove.** This applies to a project with containers.
 
