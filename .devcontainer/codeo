@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 18
+# codeo-template: 19
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2356,13 +2356,18 @@ Start the home dev container from the scripts in \fB$CODEO_HOME\fR, downloading 
 It is the container \fBcodeo shell home\fR opens a shell in.
 .TP
 \fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
-Start a dev container (\fBcodeo\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
+Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
+The owner is \fBCODEO_OWNER\fR, else the OS user name; the volume has the container's name, the image is \fBcodeo\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fBcodeo\-\fIN\fR.
+Containers made before owners (\fBcodeo\-\fIN\fR) are still found and treated as the caller's own.
+\fB\-\-rebuild\fR builds the new image before it removes the old container.
 Without \fIbranch\fR codeo looks the branch up on origin.
 Without \fB\-\-container\fR or \fB\-\-sandbox\fR it uses the kind saved by \fBcodeo default\fR, container until one is saved.
 .TP
 \fBcodeo shell\fR \fBhome\fR|\fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Open a shell in the home dev container, or in the container or sandbox of issue \fIN\fR.
 When both kinds exist for \fIN\fR, say which with \fB\-\-container\fR or \fB\-\-sandbox\fR.
+It refuses, starting nothing, a container that belongs to another owner or another repository; \fB\-\-force\fR does not lift that, \fBCODEO_OWNER=\fIother\fR does.
+The home container is \fBcodeo\-\fIowner\fB\-home\fR, and \fBcodeo home\fR refuses another owner's in the same way.
 .TP
 \fBcodeo open\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Open the sbx sandbox of issue \fIN\fR in VS Code.
@@ -2377,6 +2382,7 @@ A program that fails to list is reported on stderr and what the other shows is s
 \fBcodeo rm\fR \fIN\fR [\fB\-\-force\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR]
 Remove the container or sandbox of issue \fIN\fR and record the removal on the issue.
 A container is checked for unsaved work first and kept when it holds some.
+It refuses (exit 1, nothing removed) a container that belongs to another owner or another repository, with or without \fB\-\-force\fR; \fBCODEO_OWNER=\fIother\fR acts on that owner's container.
 .TP
 \fBcodeo go\fR \fIN\fR [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR]
 From the codeo-home clone, take issue \fIN\fR through its steps: keychain, home, branch, board, init, verify, container.
@@ -2475,6 +2481,10 @@ Otherwise, the status of the script that ran.
 The dev container image is built from the first of these that applies: \fBCODEO_CONTEXT\fR; then the local checkout, when \fBcodeo\fR runs in a clone of this repository that has \fB.devcontainer/Dockerfile\fR (for \fBcodeo issue\fR, a clone on the issue's branch) and \fBCODEO_REPO_URL\fR is not set; then the remote.
 The build says which source it used.
 .PP
+.TP
+.B CODEO_OWNER
+Who your dev containers belong to (default the OS user name).
+It names the containers (\fBcodeo\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR and \fBgit\fR credential volumes (\fBcodeo\-gh\-\fIowner\fR, \fBcodeo\-git\-\fIowner\fR).
 .TP
 .B CODEO_HOME
 The directory holding the scripts and sandbox clones (default \fB~/codeo\fR).
