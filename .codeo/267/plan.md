@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q4 are answered (all four recommendations, 2026-12-04). The plan is drafted at `.codeo/267/plan-draft.md` (ten tasks, one pull request) and waits for the engineer to approve it, request changes or reject it. Nothing is written under `docs/plans/` until then.
+Round 1, finished. Q1-Q4 are answered, the plan is approved and written at `docs/plans/2026-12-04-host-launch-service-267.md` (unstaged for the engineer to commit). Next: `/codeo:implement`.
 
 ## Questions
 
@@ -65,14 +65,6 @@ Go with the recommendation: proceed and coordinate; new files, and `codeo-contai
 ## Notes
 
 
-### Footprint
-
-```
-files:      .devcontainer/codeo-serve.sh, .devcontainer/scripts/home-launch.sh, .devcontainer/codeo-container.sh, .devcontainer/Dockerfile, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, .codeo/overlays/init.md, templates/containers/**, templates/containers.manifest, tests/serve.test.sh, tests/home-launch.test.sh, tests/serve-live.sh, tests/host-launch.test.sh, tests/init-overlay.test.sh, tests/codeo-command.test.sh, tests/completion.test.sh, tests/codeo-help.test.sh, docs/first-workflow.md, docs/troubleshooting.md, docs/plans/2026-12-04-host-launch-service-267.md, changelog.d/267.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #199 — both edit .devcontainer/codeo-container.sh and .devcontainer/codeo; this plan keeps its edits to the home docker run line and a serve dispatcher (Q4)
-```
 
 **Calls I made, each open to correction in an answer:**
 
@@ -86,9 +78,27 @@ sequenced:  beside #199 — both edit .devcontainer/codeo-container.sh and .devc
 
 ## Outcome
 
-_Pending — written at the hand-off._
+**Plan:** `docs/plans/2026-12-04-host-launch-service-267.md` — a plan under `docs/plans/` (ten tasks, one pull request); the protocol and setup are documented in `.devcontainer/README.md`, so no separate reference doc. Approved by the engineer on 2026-12-04, left unstaged.
+
+**Decisions (Q1-Q4, all the recommendations):** the host's `sshd` is the service, with a forced command and `restrict` key whose private half lives on a `codeo-serve` volume mounted read-only into `codeo-home` only; fixed requests `start <N> <branch>`, `status <N>`, `ping`; only a home container started by `codeo home` gets the mount (`devcontainer.json` unchanged); the new container's Claude login is a documented `claude auth login` step; proceed beside #199, with new code in new files.
+
+**Rejected:** a Unix socket in a mounted directory (needs a kept-running listener, cannot reach a second host for #268), a host port with a shared token, a request through the repository, and relaxing "no engine in the home container".
+
+**Documentation the plan changes:** `.devcontainer/README.md`, `.devcontainer/codeo.1` and `codeo help serve`, `docs/first-workflow.md`, `docs/troubleshooting.md`, the init overlay and its template, `changelog.d/267.md`. Task 10 runs on the engineer's host. No task needs a lease and no invariants document is configured.
+
+**Intake questions resolved:** how the home container reaches the service and authenticates (SSH key, Q1); the Claude login (documented step, Q3). The overlap check against #199 printed nothing.
+
+### Footprint
+
+```
+files:      .devcontainer/codeo-serve.sh, .devcontainer/scripts/home-launch.sh, .devcontainer/codeo-container.sh, .devcontainer/Dockerfile, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, .codeo/overlays/init.md, templates/containers/**, templates/containers.manifest, tests/serve.test.sh, tests/home-launch.test.sh, tests/serve-live.sh, tests/host-launch.test.sh, tests/init-overlay.test.sh, tests/codeo-command.test.sh, tests/completion.test.sh, tests/codeo-help.test.sh, docs/first-workflow.md, docs/troubleshooting.md, docs/plans/2026-12-04-host-launch-service-267.md, changelog.d/267.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #199 — both edit .devcontainer/codeo-container.sh and .devcontainer/codeo; this plan keeps its edits to the home docker run line and a serve dispatcher (Q4)
+```
 
 ## Log
 
 - 2026-12-04 — Q1-Q4 raised · cost: codeo 1.0.14 · 2m · fable-5-2 83k in + 613k cached / 9k out
 - 2026-12-04 — Q1-Q4 answered, plan drafted at .codeo/267/plan-draft.md, awaiting approval · cost: codeo 1.0.14 · 2m · sonnet-5-5 119k in + 622k cached / 19k out
+- 2026-12-04 — planned: docs/plans/2026-12-04-host-launch-service-267.md · cost: codeo 1.0.14 · 82m · sonnet-5-5 266k in + 1.1M cached / 22k out
