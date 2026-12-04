@@ -130,7 +130,7 @@ accidents, not the owner.
    `SHA256SUMS` is published with each release so the downloaded files can be verified against it
    with `sha256sum -c`. It is in `sha256sum`'s own format, `<hash>  <path>` per line with paths relative to the repository root,
    sorted in the `C` locale, and it covers `.devcontainer/codeo`, `.devcontainer/codeo-container.sh`,
-   `.devcontainer/codeo-host.sh`, `.devcontainer/codeo-track.sh`, `.devcontainer/codeo.1`,
+   `.devcontainer/codeo-host.sh`, `.devcontainer/codeo-serve.sh`, `.devcontainer/codeo-track.sh`, `.devcontainer/codeo.1`,
    `.sbx/codeo-sandbox.sh` and `install.sh`. `sha256sum -c SHA256SUMS` run at the root of a checkout
    verifies it. Each `prepare` rewrites it and the release pull request commits it, so it is on `main`
    after every release; between releases it can lag the files, and `publish` refuses a commit where it

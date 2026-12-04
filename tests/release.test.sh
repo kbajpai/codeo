@@ -409,7 +409,7 @@ for f in .claude-plugin/plugin.json .codeo/config.json; do
     assert_clean
 done
 
-covered_paths=".devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh"
+covered_paths=".devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-track.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh"
 sum_paths() { sed 's/^[0-9a-f]*  //' "$1/SHA256SUMS"; }
 
 case_desc=prepare_writes_verifiable_sums

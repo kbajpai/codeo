@@ -133,9 +133,9 @@ move_versions() {
         die "the version edits did not stick (plugin $plugin_ver, ref $pin_ver, $tpl_script $script_ver, $tpl_man $man_ver)"
 }
 
-# The files SHA256SUMS covers: the six that codeo update downloads (a test keeps this equal to its list)
+# The files SHA256SUMS covers: the seven that codeo update downloads (a test keeps this equal to its list)
 # plus install.sh.
-COVERED=(.devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh
+COVERED=(.devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-track.sh
     .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh)
 
 # write_sums   writes SHA256SUMS in the current directory from COVERED, LC_ALL=C sorted, in sha256sum's format.
