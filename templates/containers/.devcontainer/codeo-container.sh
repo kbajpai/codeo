@@ -390,12 +390,46 @@ short_record() {
     echo "built from ${ref:0:12}$tail, Dockerfile ${sha:0:12}"
 }
 
+# volume_label <volume> <key>: print the label <key> of the existing volume <volume>, empty when it has none.
+volume_label() {
+    local value
+    value=$(docker volume inspect --format "{{index .Labels \"$2\"}}" "$1" 2>/dev/null) || value=''
+    value=${value//$'\r'/}
+    value=${value//$'\n'/}
+    if [[ "$value" == '<no value>' ]]; then value=''; fi
+    echo "$value"
+}
+
+# ensure_volume <name> <branch> <replaced:0|1>: leave the volume <name> ready for docker run. A missing one is created
+# labeled with the caller (codeo.owner), the project (codeo.repo) and <branch> (codeo.branch). An existing one is reused only
+# when all three match; one with no codeo.owner is reused only when <replaced> is 1 (the container being rebuilt mounted
+# it); any other is refused, and nothing is removed.
+ensure_volume() {
+    local name=$1 branch=$2 replaced=$3 mine repo v_owner v_repo v_branch
+    mine=$(owner_raw) || exit 1
+    repo=$(repo_id)
+    if ! docker volume inspect "$name" >/dev/null 2>&1; then
+        docker volume create --label "codeo.owner=$mine" --label "codeo.repo=$repo" --label "codeo.branch=$branch" "$name" >/dev/null
+        return 0
+    fi
+    v_owner=$(volume_label "$name" codeo.owner)
+    if [[ -z "$v_owner" ]]; then
+        if [[ "$replaced" == 1 ]]; then return 0; fi
+        die "volume $name has no owner record and no container of yours uses it; not reused: docker volume rm $name once nothing in it is needed"
+    fi
+    v_repo=$(volume_label "$name" codeo.repo)
+    v_branch=$(volume_label "$name" codeo.branch)
+    if [[ "$v_owner" != "$mine" || "$v_repo" != "$repo" || "$v_branch" != "$branch" ]]; then
+        die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: docker volume rm $name once nothing in it is needed"
+    fi
+}
+
 # ensure_container <name> <suffix> <ref> <rebuild:0|1> <fresh_only:0|1> <yes:0|1> <state>: leave the container <name>
 # (found by resolve_name for <suffix>, home or an issue number; <state> is what it found) running, creating it
 # (and its image) when missing. --rebuild removes it first; the volumes are never touched. With fresh_only
 # (issue) a container that exists and is not being rebuilt is refused rather than reused.
 ensure_container() {
-    local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 export_dir='' label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug
+    local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 export_dir='' label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug replaced=0 mounted
     case "$suffix" in [0-9]*) tracked=1; n=$suffix; kind=issue ;; esac
     if [[ "$state" != missing ]]; then owner_gate "$name"; fi
     owner=$(owner_raw) || exit 1
@@ -410,6 +444,8 @@ ensure_container() {
         track_confirm "$n" "$yes"
     fi
     if [[ "$rebuild" == 1 && "$state" != missing ]]; then
+        mounted=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Name}}{{end}}{{end}}' "$name" 2>/dev/null) || mounted=''
+        if [[ "$mounted" == "$name" ]]; then replaced=1; fi
         docker rm -f "$name"
         state=missing
         if [[ "$tracked" == 1 ]]; then
@@ -439,6 +475,7 @@ ensure_container() {
     fi
     image_sha=$(image_label "@CODENAME@-dev:$name" codeo.dockerfile.sha256)
     image_ref=$(image_label "@CODENAME@-dev:$name" codeo.ref)
+    ensure_volume "$name" "$ref" "$replaced"
     docker run -d --init --name "$name" --hostname "$name" --memory=4g \
         --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
         -v "$name:/workspaces" -v "@CODENAME@-gh-$slug:/home/dev/.config/gh" -v "@CODENAME@-git-$slug:/home/dev/.config/git" \

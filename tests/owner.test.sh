@@ -43,9 +43,22 @@ echo "$*" >>"$d/calls"
 state=$(<"$d/state")
 case "$1" in
     info) exit 0 ;;
+    volume)
+        case "$2" in
+            inspect)
+                [[ -e "$d/vol.${!#}" ]] || exit 1
+                case "$*" in
+                    *codeo.owner*) { read -r v; echo "$v"; } <"$d/vol.${!#}" ;;
+                    *codeo.repo*) { read -r v; read -r v; echo "$v"; } <"$d/vol.${!#}" ;;
+                    *codeo.branch*) { read -r v; read -r v; read -r v; echo "$v"; } <"$d/vol.${!#}" ;;
+                esac
+                ;;
+        esac
+        ;;
     inspect)
         last=${!#}
         [[ ! -e "$d/state.$last" ]] || state=$(<"$d/state.$last")
+        case "$*" in *Destination*) if [[ -e "$d/mount.$last" ]]; then read -r v <"$d/mount.$last"; echo "$v"; fi; exit 0 ;; esac
         case "$*" in
             *codeo.owner*) echo "${STUB_OWNER:-}" ;;
             *codeo.repo*) echo "${STUB_REPO:-}" ;;
@@ -63,6 +76,7 @@ case "$1" in
         [[ -e "$d/image" ]] || exit 1 ;;
     build) : >"$d/image" ;;
     run | start) echo running >"$d/state" ;;
+    rm) echo missing >"$d/state" ;;
     exec)
         case "$*" in
             *" test -d "*) [[ -e "$d/clone" ]] || exit 1 ;;
@@ -175,7 +189,78 @@ legacy_is_found() {
     if grep -q '^run ' "$ow_dir/calls"; then fail "docker run was called"; fi
 }
 
-cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found)
+
+# ow_vol <name> <owner> <repo> <branch>: the volume <name> exists with these label values (an empty owner is no label).
+ow_vol() { printf '%s\n%s\n%s\n' "$2" "$3" "$4" >"$ow_dir/vol.$1"; }
+
+fresh_volume_is_created_labeled() {
+    ow_setup freshvol
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    local want='volume create --label codeo.owner=alice --label codeo.repo=kbajpai/codeo --label codeo.branch=feat/x codeo-alice-12'
+    grep -qx 'volume inspect codeo-alice-12' "$ow_dir/calls" || fail "no volume inspect: $(<"$ow_dir/calls")"
+    [[ "$(grep -B1 '^run ' "$ow_dir/calls" | head -n 1)" == "$want" ]] || fail "volume create is not right before run: $(<"$ow_dir/calls")"
+    ow_setup freshhome
+    ow_run alice home
+    grep -qx 'volume create --label codeo.owner=alice --label codeo.repo=kbajpai/codeo --label codeo.branch=main codeo-alice-home' "$ow_dir/calls" \
+        || fail "home volume: $(<"$ow_dir/calls")"
+}
+
+# refused_volume <case> <owner> <repo> <branch>: an issue 12 run on feat/x against an existing volume with these labels is refused.
+refused_volume() {
+    ow_setup "$1"
+    ow_vol codeo-alice-12 "$2" "$3" "$4"
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *"volume codeo-alice-12 belongs to $2 (repo $3, branch $4); not reused: docker volume rm codeo-alice-12"* ]] || fail "stderr was: $ow_err"
+    if grep -q '^run \|^rm \|^volume rm\|^volume create' "$ow_dir/calls"; then fail "something ran: $(<"$ow_dir/calls")"; fi
+}
+
+foreign_volume_is_not_reused() { refused_volume foreignvol bob kbajpai/codeo feat/x; }
+other_repo_volume_is_not_reused() { refused_volume otherrepo alice someone/else feat/x; }
+other_branch_volume_is_not_reused() { refused_volume otherbranch alice kbajpai/codeo feat/y; }
+
+own_volume_is_reused() {
+    ow_setup ownvol
+    ow_vol codeo-alice-12 alice kbajpai/codeo feat/x
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    [[ -n "$(ow_run_line)" ]] || fail "no run: $(<"$ow_dir/calls")"
+    if grep -q '^volume create' "$ow_dir/calls"; then fail "a volume was created: $(<"$ow_dir/calls")"; fi
+    ow_setup ownhome
+    ow_vol codeo-alice-home alice kbajpai/codeo main
+    ow_run alice home
+    ((ow_rc == 0)) || fail "home exited $ow_rc: $ow_err"
+    [[ -n "$(ow_run_line)" ]] || fail "no home run: $(<"$ow_dir/calls")"
+    ow_setup ownhome2
+    ow_vol codeo-alice-home alice kbajpai/codeo develop
+    ow_run alice home
+    ((ow_rc == 1)) || fail "a home volume of another branch exited $ow_rc, not 1"
+}
+
+unlabeled_volume_refused_unless_rebuilding_its_container() {
+    ow_setup unlabeled
+    ow_vol codeo-alice-12 '' '' ''
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *"volume codeo-alice-12 has no owner record"*"docker volume rm codeo-alice-12"* ]] || fail "stderr was: $ow_err"
+    if grep -q '^run ' "$ow_dir/calls"; then fail "run happened"; fi
+    ow_setup rebuilt
+    ow_vol codeo-alice-12 '' '' ''
+    echo running >"$ow_dir/state"
+    echo codeo-alice-12 >"$ow_dir/mount.codeo-alice-12"
+    ow_run alice issue 12 feat/x --rebuild
+    ((ow_rc == 0)) || fail "rebuild exited $ow_rc: $ow_err"
+    [[ -n "$(ow_run_line)" ]] || fail "no run on rebuild: $(<"$ow_dir/calls")"
+    ow_setup rebuilt_other
+    ow_vol codeo-alice-12 '' '' ''
+    echo running >"$ow_dir/state"
+    echo somethingelse >"$ow_dir/mount.codeo-alice-12"
+    ow_run alice issue 12 feat/x --rebuild
+    ((ow_rc == 1)) || fail "rebuild of a container on another volume exited $ow_rc, not 1"
+}
+
+cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container)
 for current in "${cases[@]}"; do
     "$current"
 done

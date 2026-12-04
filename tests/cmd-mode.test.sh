@@ -94,6 +94,7 @@ case "$1" in
                 exit 0 ;;
         esac
         : >"$d/image" ;;
+    volume) case "$2" in inspect) exit 1 ;; esac ;;
     run | start) echo running >"$d/state" ;;
     rm) echo missing >"$d/state" ;;
     exec)
@@ -174,6 +175,8 @@ l_export="build -f- -o type=local,dest=TMPDIR $url#main:.devcontainer"
 l_build="build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown TMPDIR"
 l_lsha='image inspect --format {{index .Config.Labels "codeo.dockerfile.sha256"}} codeo-dev:codeo-tester-home'
 l_lref='image inspect --format {{index .Config.Labels "codeo.ref"}} codeo-dev:codeo-tester-home'
+l_vol='volume inspect codeo-tester-home
+volume create --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.branch=main codeo-tester-home'
 l_run='run -d --init --name codeo-tester-home --hostname codeo-tester-home --memory=4g --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.kind=home -v codeo-tester-home:/workspaces -v codeo-gh-tester:/home/dev/.config/gh -v codeo-git-tester:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-home sleep infinity'
 l_chown='exec -u root codeo-tester-home chown dev:dev /workspaces'
 l_test='exec codeo-tester-home test -d /workspaces/codeo-home/.git'
@@ -208,7 +211,7 @@ home_creates_builds_clones_and_starts() {
     cm_setup fresh
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_legacy" "$l_image" "$l_export" "$l_build" "$l_lsha" "$l_lref" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_legacy" "$l_image" "$l_export" "$l_build" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$cm_out" == *"devcontainer-start: ready"* ]] || fail "start script output missing: $cm_out"
 }
@@ -243,7 +246,7 @@ rebuild_removes_the_container_and_keeps_the_volumes() {
     if [[ -z "$rm_at" || -z "$build_at" || -z "$run_at" ]] || ((rm_at > build_at || build_at > run_at)); then
         fail "expected rm, then build, then run; calls were: $calls"
     fi
-    if grep -q '^volume' <<<"$calls"; then fail "a volume was touched: $calls"; fi
+    if grep -q "^volume rm" <<<"$calls"; then fail "a volume was removed: $calls"; fi
 }
 
 home_reports_a_failed_clone_as_one_line() {
@@ -272,7 +275,7 @@ home_builds_from_a_local_context_when_codeo_context_is_set() {
     cm_setup context
     CM_CONTEXT=/x cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_legacy" "$l_image" "build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown /x" "$l_lsha" "$l_lref" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_legacy" "$l_image" "build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown /x" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
 }
 
@@ -286,7 +289,7 @@ identity_is_passed_to_the_start_script_only() {
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     local want="exec -e GIT_AUTHOR_NAME=Ada O'Neil -e GIT_AUTHOR_EMAIL=ada@example.com $l_start_id"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_legacy" "$l_image" "$l_export" "$l_build" "$l_lsha" "$l_lref" "$l_run" "$l_chown" "$l_test" "$l_clone" "$want")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_legacy" "$l_image" "$l_export" "$l_build" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$want")" ]] \
         || fail "calls were: $(cm_calls)"
     if grep -q GIT_AUTHOR <(cm_calls | grep '^run '); then fail "run carries the identity"; fi
 }
@@ -331,6 +334,7 @@ issue_uses_the_numbered_name_and_the_branch() {
     want=$(lines "$l_info" 'inspect --format {{.State.Running}} codeo-tester-113' 'inspect --format {{.State.Running}} codeo-113' 'image inspect codeo-dev:codeo-tester-113' \
         "build -f- -o type=local,dest=TMPDIR $url#$b:.devcontainer" "build -t codeo-dev:codeo-tester-113 --label codeo.ref=unknown TMPDIR" \
         "image inspect --format {{index .Config.Labels \"codeo.dockerfile.sha256\"}} codeo-dev:codeo-tester-113" "image inspect --format {{index .Config.Labels \"codeo.ref\"}} codeo-dev:codeo-tester-113" \
+        'volume inspect codeo-tester-113' "volume create --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.branch=$b codeo-tester-113" \
         'run -d --init --name codeo-tester-113 --hostname codeo-tester-113 --memory=4g --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.kind=issue -v codeo-tester-113:/workspaces -v codeo-gh-tester:/home/dev/.config/gh -v codeo-git-tester:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-113 sleep infinity' \
         'exec -u root codeo-tester-113 chown dev:dev /workspaces' 'exec codeo-tester-113 test -d /workspaces/codeo-113/.git' \
         "exec codeo-tester-113 git clone --branch $b $url /workspaces/codeo-113" \
@@ -1039,7 +1043,7 @@ docker_run_passes_the_labels_as_env() {
     STUB_IMAGE=present STUB_LABEL_SHA=aaa111 STUB_LABEL_REF=bbb222 cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_legacy" "$l_image" "$l_lsha" "$l_lref" \
-        "${l_run/-e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF=/-e CODEO_IMAGE_DOCKERFILE_SHA256=aaa111 -e CODEO_IMAGE_REF=bbb222}" \
+        "$l_vol" "${l_run/-e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF=/-e CODEO_IMAGE_DOCKERFILE_SHA256=aaa111 -e CODEO_IMAGE_REF=bbb222}" \
         "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] || fail "calls were: $(cm_calls)"
 }
 
@@ -1047,7 +1051,7 @@ docker_run_passes_empty_env_for_an_unlabelled_image() {
     cm_setup runempty
     STUB_IMAGE=present cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_legacy" "$l_image" "$l_lsha" "$l_lref" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
+    [[ "$(cm_calls)" == "$(lines "$l_info" "$l_inspect" "$l_legacy" "$l_image" "$l_lsha" "$l_lref" "$l_vol" "$l_run" "$l_chown" "$l_test" "$l_clone" "$l_start")" ]] \
         || fail "calls were: $(cm_calls)"
     [[ "$(cm_calls)" == *"-e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-home sleep"* ]] || fail "no empty env: $(cm_calls)"
     cm_setup runnovalue

@@ -64,6 +64,7 @@ case "$1" in
         esac
         ;;
     image) exit 0 ;;
+    volume) case "$2" in inspect) exit 1 ;; esac ;;
     run | start) echo running >"$d/state" ;;
     rm) echo missing >"$d/state" ;;
     exec)
