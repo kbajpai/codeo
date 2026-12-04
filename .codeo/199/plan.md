@@ -82,6 +82,7 @@ One pull request, ordered tasks. ("go with your picks", 2026-12-04)
 **Recommendation:** proceed and coordinate. The overlap is textual (the same lines of two managed scripts and the manifest) and a rebase plus a restamp resolves it; neither workflow holds an exclusive resource.
 
 **Answer:**
+Proceed and coordinate. ("Proceed & Coordinate", 2026-12-04)
 
 ## Notes
 
@@ -98,7 +99,7 @@ Calls made without asking, to be checked at the draft:
 files:      templates/containers/.devcontainer/**, templates/containers/.sbx/**, templates/containers/.codeo/overlays/cleanup.md, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo-container.sh, .devcontainer/codeo.1, .devcontainer/README.md, .sbx/codeo-sandbox.sh, .sbx/README.md, .codeo/overlays/cleanup.md, tests/owner.test.sh, tests/cmd-mode.test.sh, tests/codeo-command.test.sh, tests/sandbox.test.sh, tests/close-removal.test.sh, docs/troubleshooting.md, docs/plans/2026-12-04-container-owners-199.md, changelog.d/199.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #267 — both edit .devcontainer/codeo-container.sh, .devcontainer/codeo, templates/containers/**, templates/containers.manifest, .devcontainer/codeo.1, .devcontainer/README.md, docs/troubleshooting.md and tests/codeo-command.test.sh; whoever merges second rebases and re-runs scripts/containers.sh --stamp (Q7)
 ```
 
 ## Outcome
