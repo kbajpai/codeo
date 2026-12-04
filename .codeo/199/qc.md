@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Done: round 2 — the build passes, the whole suite fails on one test (`script-help`), the criteria and the documentation are checked and the independent review is in. Round 1's four blocking findings are fixed. Verdict: back to `/codeo:implement` for F18, F19 and F20. Next: `/codeo:implement`, then `/codeo:qc` again.
+Done: round 3 — the build and the whole suite pass, all five acceptance criteria are met, the documentation is checked and the independent review is in. Rounds 1 and 2's blocking findings are fixed. Verdict: clear. Next: `/codeo:close`.
 
 ## Questions
 
@@ -154,8 +154,56 @@ Round 1 recap: F1 (blocking in round 1) — fixed by 3c81839; F2 (blocking in ro
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-04
+
+Graded base: 160e4b74cf4e15eaf83a171f21091b5f7e2b9b9f
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0). No `Behind:` line. `overlap.sh 199` printed nothing; Q1 stands answered. `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths). `overlap.sh --outside 199` prints `tests/cleanup-skill.test.sh`, `tests/containers.test.sh` and `tests/host-launch.test.sh`; `plan.md` has no `### Round 2`, so the gap is not a blocking one by rule (F16 of round 1, unchanged: the edits follow the new wording and behaviour).
+
+**Build.** The `shell` suite's `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (the `shell` suite's `test`, whole): `all cases passed`, exit 0. Round 2's failure (`script-help.test.sh`) is gone.
+
+**Acceptance criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| Two users and two repos on one host get distinct names and volumes. | `tests/owner.test.sh` (`two_users_two_names`, credential volume names, sanitising, `another_repos_container_is_refused`); `container_name` in `codeo-container.sh` and the CLI, equal by `helper_parity` | met for two users and for two repos with different codenames. Two repositories whose names give the same codename are refused, not given distinct names; the README states this (F4 of round 1, non-blocking, the plan's). |
+| `rm` of another user's container is refused without restarting it. | `tests/codeo-command.test.sh` (`rm_refuses_another_owners_container`, `rm_refuses_even_with_force`, the unreadable-label cases: no start, restart, stop, exec, rm); `owner_gate` runs before `workspace_mount` in `cmd_rm` | met for a labelled container. An unlabelled `codeo-<N>` (made before owners, or opened through VS Code) is treated as the caller's own, as the README states (F17, non-blocking, the plan's). |
+| A leftover volume of a different owner or repo is not reused. | `tests/owner.test.sh` (`foreign_volume_is_not_reused`, `other_repo_volume_is_not_reused`, `other_branch_volume_is_not_reused`, `unreadable_volume_is_refused`, `unreadable_container_is_refused`); `volume_gate` tests in `tests/codeo-command.test.sh` | met. |
+| The fallback removal in cleanup checks for unpushed work. | `tests/close-removal.test.sh` (`fallback_checks_unpushed_work`: the pull-request-heads fetch before `rev-list`, the detached-HEAD rule, `docker stop`, the `codeo.repo` read, a non-zero-exit stop rule, the `/workspaces` volume rule); `cleanup.md:12` | met. A reader following the text literally can pass the check for a finished, squash-merged issue and stops on any failed command. |
+| Tests cover each case. | `tests/owner.test.sh` (new), `tests/codeo-command.test.sh`, `tests/sandbox.test.sh`, `tests/close-removal.test.sh`, `tests/script-help.test.sh` | met: the whole suite passes. |
+
+**Documentation check.** The changed pages and the help text carry no issue number and no "now" or "no longer" about this change. Round 2's stale help and page text is corrected. What is left is polish, listed below (F31, F32, F33).
+
+**Independent review** (opus, `QC review:`, given the criteria and the diff only). Its assessment: *Ready to merge with fixes*; no Critical, every acceptance criterion met and tested, the gates fail closed, templates and rendered copies agree, nothing in the launcher needs bash 4.
+
+Round 1 recap: F1 (blocking in round 1) — fixed by 3c81839; F2 (blocking in round 1) — fixed by 3c81839; F3 (blocking in round 1) — fixed by 3c81839; F7 (blocking in round 1) — fixed by 3c81839. Round 2 recap: F18 (blocking in round 2) — fixed by e931e82; F19 (blocking in round 2) — fixed by e931e82; F20 (blocking in round 2) — fixed by e931e82.
+
+**Findings** (every one non-blocking; each is the same kind of thing the plan or an earlier round already named as a limit, or polish; none lets another owner's container or volume be started, restarted, stopped, removed or reused)
+
+- **F22 — non-blocking — `/codeo:implement`'s (raised in round 2, now with a second symptom).** `codeo list` (`templates/containers/.devcontainer/codeo:1306-1312`) and `host_kinds` (~1145) count a legacy-named `codeo-<N>` even when it carries another owner's label (a legacy `--rebuild` by that owner creates exactly that). `list` then shows it and runs `docker exec ... git branch` in it (read-only), contradicting the README's "not another owner's containers", and a caller with a sandbox `codeo-5` gets "both a container (codeo-<you>-5) and a sandbox exist" from `shell`, `rm` and `open`, naming a container that does not exist. Count a legacy-named container only when its `codeo.owner` is empty or the caller's, the rule `resolve_name` already applies.
+- **F23 — non-blocking — `/codeo:implement`'s (round 2, restated).** `owner_slug` runs `tr` in the caller's locale in the launcher, the CLI and the sandbox script; under a UTF-8 locale BSD `tr` on macOS keeps `ünal`, which Docker then rejects at `docker build -t` or `docker run`, while GNU `tr` gives `-`. The docs promise ASCII `a-z` and `0-9`. Run both `tr` calls under `LC_ALL=C` in all three copies; `helper_parity` keeps them equal. It fails loudly and touches nothing of another owner's.
+- **F24 — non-blocking — `/codeo:implement`'s (round 1's F8, round 2's F24).** The sandbox's repository check runs after the sandbox is created and its start script has run (`templates/containers/.sbx/codeo-sandbox.sh:463-468`); an existing `./codeo-<N>` of another repository with the same codename gets a running sandbox and a lock before the refusal. Compare `remote.origin.url` with `repo_norm` in `ensure_host_clone` first.
+- **F27 — non-blocking — `/codeo:plan`'s.** The image `codeo-dev:codeo-<owner>-<N>` carries no owner or repo label and is not checked when the container is missing (`codeo-container.sh:480`), so a leftover image of a fork with the same codename, or of a same-slug owner, is reused; the volume check catches most of these cases but not one whose volume was already removed. Label the image and rebuild on a mismatch, or state the limit.
+- **F28 — non-blocking — `/codeo:implement`'s.** The refusal for another owner's volume (`codeo-container.sh:442`) ends "docker volume rm X once nothing in it is needed", which invites deleting someone else's data, and says "belongs to <you>" when only the branch differs. Recommend the removal only when owner and repo match; otherwise say to ask the owner.
+- **F29 — non-blocking — `/codeo:implement`'s.** The cleanup fallback's "stop and remove nothing else if /workspaces is another volume" (`cleanup.md:12`) leaves a bind mount or no mount unsaid and is ambiguous ("nothing else"); `codeo rm` keeps the volume in those cases. Say "if /workspaces is anything but the volume NAME (another volume, a bind mount, or none), do not run docker volume rm NAME". The fallback refuses everything in that case, the safe direction.
+- **F30 — non-blocking — `/codeo:implement`'s.** `codeo rm --force` with `/workspaces` mounted from another volume or an unreadable mount removes the volume `NAME` without `volume_gate` (`codeo:1580-1590`); two same-slug owners could race on `docker volume create` after `check_volume` (`codeo-container.sh:503-504`), which keeps the other volume's labels. Low impact.
+- **F31 — non-blocking — `/codeo:implement`'s.** `CODEO_OWNER` help is partly untrue or missing: `codeo-container.sh:24` and `:103-104` say names carry it "lowercased" (they carry a slug, cut to 24 characters); `codeo-sandbox.sh:12` and its help say "who your containers and sandboxes belong to" (sandboxes carry no owner); the per-command help of `home`, `issue`, `shell`, `list`, `rm` and `go` in `codeo` omits it though each reads it; the `rm` help describes `CODEO_REPO_URL` only as what codeo clones and records removals against, though it also decides the repository gate.
+- **F32 — non-blocking — `/codeo:implement`'s.** `list`'s description (`codeo:378`) and the man page (`codeo.1:61`) still say "one row per issue container" where it shows the caller's and pre-owner ones; the man page (`codeo.1:44`) says containers made before owners are "treated as the caller's own", though one labelled for another owner is not adopted.
+- **F33 — non-blocking — `/codeo:implement`'s.** The docs never say that every newly created container starts with empty `codeo-gh-<owner>` and `codeo-git-<owner>` volumes, so the `gh` login and git identity are set up again; the README says it only for a legacy container rebuilt. One line in `changelog.d/199.md` and the README.
+- **F34 — non-blocking — `/codeo:implement`'s.** `codeo go` can exit 1 after the container was started, when `find_container` dies on a failed legacy label read (`codeo:2316`); the stray line break inside `printf '%s` in the CLI's `repo_id` (`codeo:~950`).
+- **F17, F21, F25, F26 — non-blocking, carried from round 2 (F17 the plan's, the rest `/codeo:implement`'s).** A container opened through VS Code is adopted by anyone on a shared daemon (documented, accepted by the plan; the engineer decides whether to file a fix such as a `codeo.owner` label in `runArgs`); credentials in `CODEO_REPO_URL` reach labels and messages through `repo_id`; `codeo rm --force` removes a volume without `volume_gate` in an edge case (see F30); the `$'\001'` delimiter in `volume_labels` is untested under a real bash 3.2.
+
+The review's list of known design limits (unlabelled pre-owner containers are the caller's, same-slug owners share the credential volumes, same-codename repositories are refused, a reused unlabelled volume stays unlabelled, sandboxes carry no owner) is the README's stated design and not a finding.
+
+**Routing.** No finding stops the change: the build and the whole suite pass, all five criteria are met with a test each, and the findings above are polish or limits the plan accepted. They are recorded here for `/codeo:triage`; F17 is the one the engineer may want decided before merging.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-04 — Q1 raised (overlap with #267) · cost: codeo 1.0.14 · 1m · opus-5-5 174k in + 790k cached / 4k out
 - 2026-12-04 — round 1: back to /codeo:implement (4 blocking: F1, F2, F3, F7) · suite passed, independent review in · cost: 9m · opus-5-5 129k in + 2.5M cached / 23k out · sonnet-5-5 204k in + 4.2M cached / 13k out
 - 2026-12-04 — round 2: back to /codeo:implement (3 blocking: F18 script-help, F19 stale help and pages, F20 cleanup fallback wording) · suite failed 1 test, independent review in · cost: 10m · opus-5-5 407k in + 4.2M cached / 35k out · sonnet-5-5 38k in + 2.6M cached / 10k out
+- 2026-12-04 — round 3: clear, forward to /codeo:close (no blocking finding; build and whole suite pass) · cost: 7m · opus-5-5 470k in + 4.5M cached / 34k out · sonnet-5-5 33k in + 2.5M cached / 7k out
