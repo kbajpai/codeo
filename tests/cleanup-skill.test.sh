@@ -68,7 +68,7 @@ grep -qF 'records that so the next run' "$repo/docs/troubleshooting.md" || check
 body=$(awk '/^## removal-command$/{f=1; next} /^## /{f=0} f && NF' "$repo/.codeo/overlays/cleanup.md")
 [[ -n $body ]] || check_fail "the overlay has no removal-command body"
 grep -qxF 'command: codeo rm {N}' <<<"$body" || check_fail "the overlay's command line is not: codeo rm {N}"
-grep -qE '^fallback: .*docker rm -f \{name\}' "$repo/.codeo/overlays/cleanup.md" || check_fail "the cleanup overlay has no docker fallback line"
+grep -qE '^fallback: .*docker rm -f NAME' "$repo/.codeo/overlays/cleanup.md" || check_fail "the cleanup overlay has no docker fallback line"
 ! grep -qi powershell "$repo/.codeo/overlays/cleanup.md" || check_fail "the cleanup overlay names PowerShell"
 grep -qF '`fallback:`' "$skill" || check_fail "the skill text does not name the fallback line"
 
@@ -122,11 +122,11 @@ tout=$(run "${tbody//@CODENAME@/codeo}")
 [[ $tout != *'{'* && $tout != *'}'* ]] || check_fail "the template overlay's printed line holds a brace"
 [[ $out == $'70\tproven\tcodeo rm 70\t'* ]] || check_fail "the overlay does not accept codeo-70: $out"
 fb=${out#$'70\tproven\tcodeo rm 70\t'}
-[[ $fb == *'docker rm -f codeo-70'* && $fb == *'docker volume rm codeo-70'* && $fb == *'codeo-track.sh mark 70 container codeo-70 removed'* && $fb == *'unpushed'* && $fb != *'{'* ]] || check_fail "the overlay's fallback does not expand: $fb"
+[[ $fb == *'docker rm -f NAME'* && $fb == *'docker volume rm NAME'* && $fb == *'codeo-track.sh mark 70 container NAME removed'* && $fb == *'unpushed'* && $fb != *'{'* ]] || check_fail "the overlay's fallback does not expand: $fb"
 for needle in 'docker rmi codeo-dev:NAME' 'codeo-<you>-70' 'codeo-70' 'docker exec NAME git -C /workspaces/codeo-70 fetch --prune origin' 'codeo-sandbox.sh end 70' 'docker rm does not end a sandbox' 'on the host that created the container' 'not inside a container' 'mark 70 image codeo-dev:NAME removed'; do
     [[ $fb == *"$needle"* ]] || check_fail "the overlay's fallback lacks: $needle"
 done
-[[ $fb == *'docker rm -f NAME'* && $fb == *'docker volume rm NAME'* && $fb == *'codeo-track.sh mark 70 container NAME removed'* && $fb == *'unpushed'* && $fb != *'{'* ]] || check_fail "the overlay's fallback does not expand: $fb"
+
 # The by-hand fallback: git status before any docker command, the sandbox script's own marking, marks after removal.
 fbline=$(grep -E '^fallback: ' "$repo/.codeo/overlays/cleanup.md")
 [[ ${fbline%%docker rm -f*} == *'status --porcelain'* ]] || check_fail "the overlay's fallback does not put the status --porcelain check before the first docker rm -f"
