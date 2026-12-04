@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 stopped at step 2: the branch conflicts with `origin/main` after #199 merged. Verdict: back to `/codeo:implement` to merge it. Next: `/codeo:implement`.
+Round 4 is finished. Verdict: back to `/codeo:implement` with one blocking finding (F18, the template names the serve volume wrongly). Next: `/codeo:implement`.
 
 ## Questions
 
@@ -163,8 +163,57 @@ No build, suite, review or criterion check ran on this tree, since the merge wou
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-04
+
+Graded base: bc6709b4600e8afa57b1ca2ab05ebcfd08fa49da
+
+`sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main`, so no `Behind:` line. Graded head: `5c9f57c`. Round 3's finding F17 (blocking in round 3) is fixed by the merge `e190038`, and round 2's F11-F14 (blocking in round 2) by `18c986a`; both were rechecked in this tree (`bash tests/run.sh serve` covers the non-default home, two projects and lost-client cases and passes).
+
+**Commands and output**
+
+- `overlap.sh 267`: exit 0, nothing printed.
+- `scope.sh origin/main HEAD`: `suite.shell=true`.
+- Build: the `shell` suite's `build` is `true`; exit 0.
+- Test: `bash tests/run.sh` printed `all cases passed`, exit 0 (log `/tmp/claude-1000/s/116096297269/scratchpad/qc4-suite.log`).
+- `overlap.sh --outside 267`: exit 0, printed the same eleven paths as before (F5).
+- Independent review (opus, read-only, ran the serve, home-launch, init-overlay and containers tests, all passing): assessment "With fixes", one Critical, no Important, eight Minor. The ones below were checked against the code; the Critical was confirmed by reading `templates/containers/.devcontainer/codeo-container.sh:510`.
+
+**Acceptance criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | With the service running, `/codeo:init #<N>` in the home container ends with `codeo-<N>` running on the host and its lock taken, with no host terminal | stubbed tests in `tests/serve.test.sh`, `tests/home-launch.test.sh`, `tests/host-launch.test.sh` pass for codeo's own files; the real start needs the engineer's host (`tests/serve-live.sh`, not run); in a project rendered from the templates the home container mounts a different volume from the one `install` fills (F18) | not met — F18 breaks it in every project except codeo itself; for codeo's own repository it is untestable here, the real start needing the engineer's host |
+| 2 | Without the service, init behaves as it does today and prints the manual commands | `tests/home-launch.test.sh` `t_no_config_falls_back`, `t_unreachable_falls_back`; `tests/init-overlay.test.sh` | met |
+| 3 | The service refuses an unknown or malformed request and runs no other container command | `tests/serve.test.sh` `t_start_rejects_bad_number`, `t_start_rejects_bad_branch`, `t_start_rejects_extra_words`, `t_unknown_verb_refused`, `t_refusal_runs_nothing`, `t_start_runs_only_container_issue` | met |
+| 4 | A caller that is not the home container is refused | the forced-command key (`restrict,command=...`); no `from=` restriction, and no automated test of a caller without the key (F4, F25) | met — as "no key, no access", the plan's choice; the weaker points are non-blocking |
+| 5 | The home container still has no container engine and no Docker socket | `tests/host-launch.test.sh` `t_home_run_mounts_serve_volume_read_only` and the owner-name cases; `tests/home-launch.test.sh` `t_home_has_no_engine_calls` | met |
+| 6 | VS Code can attach to the started container (documented steps) | `.devcontainer/README.md` "Attach to the new container" (owner name and folder `/workspaces/codeo-<N>`) | met |
+| 7 | The service and its docs state the Linux-only scope | `need_linux` in `.devcontainer/codeo-serve.sh`; README first sentence; `codeo.1` | met |
+| 8 | Tests cover the request validation, the refusal cases and the no-service fallback | the serve and home-launch tests above; the template leak scan does not cover the serve volume name (F18) | met |
+
+**Documentation check.** The README section, the help and the man page match the code for codeo's own repository, including the owner names. In a project rendered from the templates, the init overlay points to the README section "Starting an issue's container from the home container" in `.devcontainer/README.md`, which rendered projects do not have (F19). No page names an issue number.
+
+**Findings**
+
+- **F18 — blocking — `/codeo:implement`'s.** `templates/containers/.devcontainer/codeo-container.sh:510` hard-codes `codeo-serve-$slug` for the home container's serve volume, while the template's `codeo-serve.sh` (`@CODENAME@-serve-$slug`) and `codeo` help use the codename. Rendered for a project with codename `shop`, `codeo serve install` fills `shop-serve-<owner>` and `codeo home` mounts `codeo-serve-<owner>`, which Docker creates empty: `home-launch.sh` always exits 3 and the service never works there while `codeo serve check` reports everything present; on a host that also runs codeo's own service the home container would pick up codeo's key and talk to the wrong service. Root cause (Phase 1): the line was resolved to the project copy's literal name in the merge instead of the placeholder, and the leak scan in `tests/containers.test.sh:63` does not look for `codeo-serve`, so nothing failed. What must change: use `@CODENAME@-serve-$slug` in the template (and the matching mount path text), add `serve` (and `<owner>`) to the scan's pattern so a hard-coded name fails, then re-run `bash scripts/containers.sh --stamp`, `--force` and `--check`.
+- **F19 (non-blocking)** — `/codeo:implement`'s: `templates/containers/.codeo/overlays/init.md:31-32` points to a README section that rendered projects do not have; say where the steps are (for example `codeo serve --help`) or carry the attach steps into the overlay.
+- **F20 (non-blocking)** — `/codeo:implement`'s: `drop_line` (`.devcontainer/codeo-serve.sh`) says it keeps the file mode but sets 600, and it replaces a symlinked `authorized_keys` (common with dotfile managers) by a regular file; it runs on every fresh install. Write through the existing file or resolve the link, and correct the comment.
+- **F21 (non-blocking)** — `/codeo:implement`'s: `CODEO_SERVE_LOCK_TRIES` and `CODEO_SERVE_LOCK_SLEEP` are read from the environment on the request path and used in bash arithmetic, and `CODEO_OWNER` overrides the recorded owner. Not reachable with default `sshd` (`AcceptEnv LANG LC_*`), but a broader `AcceptEnv` would let the key holder reach beyond the forced command. Validate the two numbers as integers and ignore `CODEO_OWNER` in `request` mode.
+- **F22 (non-blocking)** — `/codeo:implement`'s: a network or credential failure of `git ls-remote` or the fetch is reported as `serve: refused: branch is not on origin` (exit 2); `serve: failed:` (exit 1) would be accurate (carried over from round 1 F7).
+- **F23 (non-blocking)** — `/codeo:implement`'s: every ssh exit 255 prints "the host service did not answer" and exits 3, including a host-key mismatch or an auth failure, so init silently falls back; print the last line of ssh's own error.
+- **F24 (non-blocking)** — `/codeo:implement`'s: the README's "When `docker` is not found" paragraph does not say that the tracker's confirm step needs `gh` authentication under `sshd` (a locked keyring or a `GH_TOKEN` set only in a shell profile makes every start fail with `serve: failed: track: …` and init falls back).
+- **F25 (non-blocking)** — `/codeo:implement`'s: two installs with the same codename and owner but different `CODEO_HOME`s share one volume; the second overwrites the first's key while the first's `check` still reports present. Either uninstall says so, or `check` verifies the key on the volume matches the installed line; the README sentence "install, uninstall and check leave it alone" holds only when the codenames differ. There is no automated test that a caller without the key is refused (it rests on `sshd`).
+- **F5 (non-blocking)** — `/codeo:plan`'s: the footprint omits the eleven paths printed above; still a first-round plan.
+
+Already deferred in `implement.md` and not re-raised: tab refused as a control character, the port regex above 65535, serve.conf rewritten on install, F8 to F10 from round 1, a pre-owner container reported "missing". No issue was filed for this pass.
+
+**Routing.** F18 is the only blocking finding: the code does what the plan says in codeo's own repository, but the templates it ships do not, so the feature fails in every other project. Fix it with the test that would have caught it, and fix F19 in the same edit; F20 to F25 may be done in the same round or left. Then `/codeo:qc` runs the whole pass again.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-04 — round 1: three blocking findings (uninstall fails with the home container's volume, `check` is not a health check, init overlay wording), back to implement · cost: codeo 1.0.14 · 9m · opus-5-5 230k in + 2.6M cached / 19k out · sonnet-5-5 153k in + 865k cached / 6k out
 - 2026-12-04 — round 2: four blocking findings (non-default CODEO_HOME, two projects on one host, openssh-client for existing Dockerfiles, first start outlives the init call), back to implement · cost: codeo 1.0.14 · 6m · opus-5-5 347k in + 3.8M cached / 32k out · sonnet-5-5 29k in + 677k cached / 6k out
 - 2026-12-04 — round 3: stopped at step 2, conflict with origin/main after #199 merged (8 files), back to implement · cost: codeo 1.0.14 · 0m · opus-5-5 268k in + 897k cached / 3k out
+- 2026-12-04 — round 4: one blocking finding (template names the serve volume with a hard-coded codeo, so the feature fails in every other project), back to implement · cost: codeo 1.0.14 · 7m · opus-5-5 454k in + 4.2M cached / 35k out · sonnet-5-5 24k in + 675k cached / 5k out
