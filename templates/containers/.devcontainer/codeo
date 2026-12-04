@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 25
+# codeo-template: 26
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -245,7 +245,7 @@ SYNOPSIS
 DESCRIPTION
   Linux host only. install sets up the host service the home container asks to start an issue's
   container: it needs sshd, adds one restricted key line to ~/.ssh/authorized_keys, and fills the
-  codeo-serve volume the home container mounts read-only; run codeo home first. check reports
+  @CODENAME@-serve-<owner> volume the home container mounts read-only; run codeo home first. check reports
   whether the service is installed (the authorized_keys line, serve.conf and the volume are present; it does not contact sshd), and changes nothing. uninstall removes the authorized_keys line, serve.conf and the volume (or, when a container still uses the volume, the key files on it);
   nothing else is touched. The scripts come from $CODEO_HOME (default ~/@CODENAME@), downloaded when missing. No request
   words are accepted from the command line: the service answers requests from the home container only.
@@ -2513,7 +2513,7 @@ A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR 
 \fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR
 Let the home container start issue containers on this host.
 Linux host only.
-\fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fBcodeo\-serve\fR volume the home container mounts read-only; run \fBcodeo home\fR first.
+\fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fB@CODENAME@\-serve\-<owner>\fR volume the home container mounts read-only; run \fBcodeo home\fR first.
 \fBcheck\fR reports whether the service is installed (the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume are present), does not contact \fBsshd\fR, and changes nothing.
 \fBuninstall\fR removes the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume, or, when a container still uses the volume, the key files on it; nothing else is touched.
 No request words are accepted from the command line; the service answers requests from the home container only.

@@ -1,4 +1,4 @@
-.\" codeo-template: 12
+.\" codeo-template: 13
 .TH CODEO 1 "2026-11-30" "codeo 1.0.14" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -98,7 +98,7 @@ A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR 
 \fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR
 Let the home container start issue containers on this host.
 Linux host only.
-\fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fBcodeo\-serve\fR volume the home container mounts read-only; run \fBcodeo home\fR first.
+\fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fBcodeo\-serve\-<owner>\fR volume the home container mounts read-only; run \fBcodeo home\fR first.
 \fBcheck\fR reports whether the service is installed (the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume are present), does not contact \fBsshd\fR, and changes nothing.
 \fBuninstall\fR removes the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume, or, when a container still uses the volume, the key files on it; nothing else is touched.
 No request words are accepted from the command line; the service answers requests from the home container only.
