@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is finished: the merge of main (#199) is resolved, the build passes and the whole suite passes. Next: `/codeo:qc`.
+Round 5 is finished: the template volume name (QC F18) and F19, F21, F24 are fixed, the build passes and the whole suite passes. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -158,3 +158,4 @@ Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). The secon
 - 2026-12-04 — round 2 (send-back from qc.md round 1): F1-F3, F6, F10 fixed, handed to qc · cost: codeo 1.0.14 · 10m · sonnet-5-5 152k in + 4.6M cached / 28k out
 - 2026-12-04 — round 3 (send-back from qc.md round 2): F11-F14 and F4, F6, F9, F15, F16 fixed, handed to qc · cost: codeo 1.0.14 · 13m · sonnet-5-5 190k in + 6.1M cached / 43k out
 - 2026-12-04 — round 4 (send-back from qc.md round 3): merged main (#199), serve names follow the owner scheme, handed to qc · cost: codeo 1.0.14 · 28m · sonnet-5-5 341k in + 11.7M cached / 51k out
+- 2026-12-04 — round 5 (send-back from qc.md round 4): template names the serve volume with the codename, F19 F21 F24 fixed, handed to qc · cost: codeo 1.0.14 · 15m · sonnet-5-5 198k in + 2.6M cached / 17k out
