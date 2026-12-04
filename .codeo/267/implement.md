@@ -149,6 +149,26 @@ Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). The secon
 - `docs/quickstart.md` and `docs/dev-environment-sbx-evaluation.md` still say `codeo-home` and `codeo-<N>`; #199 left them so, and so does this branch.
 - Open for the engineer: the plan's footprint gap (QC F5), and Task 10 Step 2 (`bash tests/serve-live.sh` on a Linux host, then a real `/codeo:init` and a VS Code attach).
 
+### Round 5
+
+(send-back from qc.md round 4)
+
+**Findings checked against the code:** F18 held (`templates/containers/.devcontainer/codeo-container.sh:510` named the volume `codeo-serve-$slug` while the template's `codeo-serve.sh` and help use the codename). F19, F21 and F24 held. F20, F22, F23 and F25 are non-blocking and are not done here.
+
+**Fixed:**
+- F18 (`3c80b40`): the template mounts `@CODENAME@-serve-$slug`; the project copy renders to the same `codeo-serve-` name. The leak scan in `tests/containers.test.sh` now flags `serve-` names, and it failed on the old template (`codeo's names remain: .../leakscan/.devcontainer/codeo-container.sh:510`) before the fix.
+- F19 (`562b779`, `e23af40`): the init overlay no longer cites a README section that rendered projects lack; the attach steps are in the overlay text itself, in the template and in codeo's own copy (the two must stay equal), and `tests/init-overlay.test.sh` follows.
+- F21 (`07f7a2b`): `CODEO_SERVE_LOCK_TRIES` and `CODEO_SERVE_LOCK_SLEEP` must match `^[0-9]+$` (read base 10) or fall back to 30 and 2; a request takes its owner from `owner=` in `serve.conf` only, not from the environment. New tests cover a command-bearing value and an exported `CODEO_OWNER`; the serve suite fails against the old script.
+- F24 (`a5cb460`): the README and the troubleshooting entry say the start needs `gh` authentication under `sshd`.
+
+**Documentation changed:** `.devcontainer/README.md`, `docs/troubleshooting.md`, the init overlay and its template.
+
+**Build:** `bash scripts/containers.sh --check` exits 0 and the `shell` suite's `build` (`true`) exits 0. The whole suite also passed on this tree (`all cases passed`; log `/tmp/claude-1000/s/116096297269/scratchpad/r5-suite.log`); `/codeo:qc` grades it. `sync-main.sh` reported the branch already contains `origin/main`; `overlap.sh 267` printed nothing.
+
+**Deviations and notes:**
+- F20 (`drop_line` mode and symlink), F22 (network failure reported as "not on origin"), F23 (ssh exit 255 hides its cause) and F25 (two installs sharing a volume) are left for a later change; each is recorded in `qc.md` round 4 as non-blocking.
+- Still open for the engineer: the plan's footprint gap (QC F5), and `bash tests/serve-live.sh` on a Linux host, then a real `/codeo:init` and a VS Code attach.
+
 ## Log
 
 - 2026-12-04 — Q1 raised (overlap with #199) · cost: codeo 1.0.14 · 0m · sonnet-5-5 152k in + 527k cached / 3k out
