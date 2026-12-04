@@ -243,8 +243,8 @@ rebuild_removes_the_container_and_keeps_the_volumes() {
     rm_at=$(printf '%s\n' "$calls" | grep -n '^rm -f codeo-tester-home$' | head -n 1 | cut -d: -f1) || true
     build_at=$(printf '%s\n' "$calls" | grep -n '^build ' | head -n 1 | cut -d: -f1) || true
     run_at=$(printf '%s\n' "$calls" | grep -n '^run ' | head -n 1 | cut -d: -f1) || true
-    if [[ -z "$rm_at" || -z "$build_at" || -z "$run_at" ]] || ((rm_at > build_at || build_at > run_at)); then
-        fail "expected rm, then build, then run; calls were: $calls"
+    if [[ -z "$rm_at" || -z "$build_at" || -z "$run_at" ]] || ((build_at > rm_at || rm_at > run_at)); then
+        fail "expected build, then rm, then run; calls were: $calls"
     fi
     if grep -q "^volume rm" <<<"$calls"; then fail "a volume was removed: $calls"; fi
 }
@@ -628,7 +628,7 @@ rebuild_own_container_does_not_prompt() {
     all=$(cm_all)
     rm_at=$(printf '%s\n' "$all" | grep -n '^rm -f codeo-tester-152' | cut -d: -f1)
     b_at=$(printf '%s\n' "$all" | grep -n '^build -t ' | cut -d: -f1)
-    if [[ -z "$rm_at" || -z "$b_at" ]] || ((rm_at > b_at)); then fail "no rm -f then build: $all"; fi
+    if [[ -z "$rm_at" || -z "$b_at" ]] || ((b_at > rm_at)); then fail "no build then rm -f: $all"; fi
 }
 
 rebuild_leaves_the_image_row() {

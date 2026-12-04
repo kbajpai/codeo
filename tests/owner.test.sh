@@ -60,8 +60,8 @@ case "$1" in
         [[ ! -e "$d/state.$last" ]] || state=$(<"$d/state.$last")
         case "$*" in *Destination*) if [[ -e "$d/mount.$last" ]]; then read -r v <"$d/mount.$last"; echo "$v"; fi; exit 0 ;; esac
         case "$*" in
-            *codeo.owner*) echo "${STUB_OWNER:-}" ;;
-            *codeo.repo*) echo "${STUB_REPO:-}" ;;
+            *codeo.owner*) if [[ -e "$d/owner.$last" ]]; then read -r v <"$d/owner.$last"; echo "$v"; else echo "${STUB_OWNER:-}"; fi ;;
+            *codeo.repo*) if [[ -e "$d/repo.$last" ]]; then read -r v <"$d/repo.$last"; echo "$v"; else echo "${STUB_REPO:-}"; fi ;;
             *)
                 case "$state" in
                     missing) exit 1 ;;
@@ -74,7 +74,7 @@ case "$1" in
     image)
         case "$*" in *" --format "*) exit 0 ;; esac
         [[ -e "$d/image" ]] || exit 1 ;;
-    build) : >"$d/image" ;;
+    build) if [[ -e "$d/buildfail" ]]; then exit 1; fi; : >"$d/image" ;;
     run | start) echo running >"$d/state" ;;
     rm) echo missing >"$d/state" ;;
     exec)
@@ -294,7 +294,95 @@ failed_label_read_is_refused() {
     done
 }
 
-cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused)
+# ow_only_reads: succeed when the log holds only info and inspect calls.
+ow_only_reads() { ! grep -qv '^info\|^inspect ' "$ow_dir/calls"; }
+
+rebuild_builds_before_it_removes() {
+    ow_setup rebuildorder
+    echo running >"$ow_dir/state"
+    ow_run alice issue 12 feat/x --rebuild
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    local ins build vol rm run
+    ins=$(grep -n '^inspect .*codeo.owner' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
+    build=$(grep -n '^build ' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
+    vol=$(grep -n '^volume inspect codeo-alice-12$' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
+    rm=$(grep -n '^rm -f codeo-alice-12$' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
+    run=$(grep -n '^run ' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
+    [[ -n "$ins" && -n "$build" && -n "$vol" && -n "$rm" && -n "$run" ]] || { fail "a call is missing: $(<"$ow_dir/calls")"; return 0; }
+    ((ins < build && build < vol && vol < rm && rm < run)) || fail "order is not labels, build, volume check, rm, run: $(<"$ow_dir/calls")"
+}
+
+failed_build_keeps_the_container() {
+    ow_setup failbuild
+    echo running >"$ow_dir/state"
+    : >"$ow_dir/buildfail"
+    ow_run alice issue 12 feat/x --rebuild
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    if grep -q '^rm \|^run ' "$ow_dir/calls"; then fail "the container was touched: $(<"$ow_dir/calls")"; fi
+}
+
+refused_volume_keeps_the_container_on_rebuild() {
+    ow_setup refusedvolrebuild
+    echo running >"$ow_dir/state"
+    ow_vol codeo-alice-12 bob kbajpai/codeo feat/x
+    ow_run alice issue 12 feat/x --rebuild
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *"volume codeo-alice-12 belongs to bob"* ]] || fail "stderr was: $ow_err"
+    if grep -q '^rm \|^run ' "$ow_dir/calls"; then fail "the container was touched: $(<"$ow_dir/calls")"; fi
+}
+
+rebuild_of_another_owners_container_is_refused() {
+    ow_setup rebuildforeign
+    echo running >"$ow_dir/state"
+    echo bob >"$ow_dir/owner.codeo-alice-12"
+    ow_run alice issue 12 feat/x --rebuild
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *"codeo-alice-12 belongs to bob; nothing was touched (run it as that user, or set CODEO_OWNER=bob)"* ]] || fail "stderr was: $ow_err"
+    ow_only_reads || fail "more than info and inspect ran: $(<"$ow_dir/calls")"
+}
+
+shell_of_another_owners_container_is_refused() {
+    ow_setup shellforeign
+    echo running >"$ow_dir/state"
+    echo bob >"$ow_dir/owner.codeo-alice-12"
+    ow_run alice shell 12
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *"codeo-alice-12 belongs to bob; nothing was touched"* ]] || fail "stderr was: $ow_err"
+    ow_only_reads || fail "more than info and inspect ran: $(<"$ow_dir/calls")"
+}
+
+another_repos_container_is_refused() {
+    ow_setup repoforeign
+    echo running >"$ow_dir/state"
+    echo alice >"$ow_dir/owner.codeo-alice-12"
+    echo someone/else >"$ow_dir/repo.codeo-alice-12"
+    ow_run alice shell 12
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *"codeo-alice-12 belongs to repo someone/else, not kbajpai/codeo; nothing was touched"* ]] || fail "stderr was: $ow_err"
+    ow_only_reads || fail "more than info and inspect ran: $(<"$ow_dir/calls")"
+}
+
+unlabeled_container_is_treated_as_yours() {
+    ow_setup unlabeledcontainer
+    echo running >"$ow_dir/state"
+    ow_run alice shell 12
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    [[ "$ow_err" == *"codeo-container: note: codeo-alice-12 has no owner label, so it is treated as yours"* ]] || fail "no note: $ow_err"
+    [[ "$(grep -c 'treated as yours' <<<"$ow_err")" == 1 ]] || fail "not exactly one note: $ow_err"
+}
+
+labelled_legacy_of_another_owner_is_not_picked_up() {
+    ow_setup legacyforeign
+    echo missing >"$ow_dir/state.codeo-alice-12"
+    echo running >"$ow_dir/state.codeo-12"
+    echo bob >"$ow_dir/owner.codeo-12"
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    [[ "$(ow_run_line)" == *"--name codeo-alice-12 "* ]] || fail "no run of codeo-alice-12: $(<"$ow_dir/calls")"
+    [[ "$ow_err" != *"belongs to"* && "$ow_err" != *"using codeo-12"* ]] || fail "stderr was: $ow_err"
+}
+
+cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up)
 for current in "${cases[@]}"; do
     "$current"
 done

@@ -184,7 +184,7 @@ owner_raw() {
 # or trailing -, at most 24 characters; die when nothing is left.
 owner_slug() {
     local s
-    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-') || s=''
+    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
@@ -207,8 +207,9 @@ repo_id() {
 # container_name <suffix>: print @CODENAME@-<owner>-<suffix>; legacy_name <suffix>: print @CODENAME@-<suffix>, the name
 # containers had before they had an owner.
 container_name() {
-    local slug
-    slug=$(owner_slug "$(owner_raw)") || exit 1
+    local raw slug
+    raw=$(owner_raw) || exit 1
+    slug=$(owner_slug "$raw") || exit 1
     echo "@CODENAME@-$slug-$1"
 }
 legacy_name() { echo "@CODENAME@-$1"; }
@@ -216,17 +217,19 @@ legacy_name() { echo "@CODENAME@-$1"; }
 legacy_noted=0
 
 # resolve_name <suffix>: set resolved_name and resolved_state to the container for <suffix>: the one named for the owner,
-# unless it is missing and the legacy name exists (then that, with a note).
+# unless it is missing and the legacy name exists and is the caller's (it has no owner label, or the caller's own); then
+# that, with a note. A legacy-named container labelled for someone else is left alone.
 resolve_name() {
-    local legacy
+    local legacy legacy_state legacy_owner
     resolved_name=$(container_name "$1") || exit 1
     resolved_state=$(container_state "$resolved_name")
     legacy_noted=0
     if [[ "$resolved_state" == missing ]]; then
         legacy=$(legacy_name "$1")
-        local legacy_state
         legacy_state=$(container_state "$legacy")
-        if [[ "$legacy_state" != missing ]]; then
+        legacy_owner=''
+        if [[ "$legacy_state" != missing ]]; then legacy_owner=$(container_label "$legacy" codeo.owner); fi
+        if [[ "$legacy_state" != missing && ( -z "$legacy_owner" || "$legacy_owner" == "$(owner_raw)" ) ]]; then
             echo "codeo-container: note: using $legacy, made before containers had an owner" >&2
             resolved_name=$legacy
             resolved_state=$legacy_state
@@ -408,16 +411,17 @@ volume_labels() {
     if [[ "$v_branch" == '<no value>' ]]; then v_branch=''; fi
 }
 
-# ensure_volume <name> <branch> <replaced:0|1>: leave the volume <name> ready for docker run. A missing one is created
-# labeled with the caller (codeo.owner), the project (codeo.repo) and <branch> (codeo.branch). An existing one is reused only
-# when all three match; one with no codeo.owner is reused only when <replaced> is 1 (the container being rebuilt mounted
-# it); any other is refused, and nothing is removed.
-ensure_volume() {
+# check_volume <name> <branch> <replaced:0|1>: decide whether the volume <name> may be used for docker run, touching
+# nothing. volume_missing is set to 1 when there is no such volume (ensure_container creates it), else 0. An existing one is
+# reused only when its labels codeo.owner, codeo.repo and codeo.branch match the caller, the project and <branch>; one with no
+# codeo.owner is reused only when <replaced> is 1 (the container being rebuilt mounted it); any other is refused (die).
+check_volume() {
     local name=$1 branch=$2 replaced=$3 mine repo v_owner='' v_repo='' v_branch=''
     mine=$(owner_raw) || exit 1
     repo=$(repo_id)
+    volume_missing=0
     if ! docker volume inspect "$name" >/dev/null 2>&1; then
-        docker volume create --label "codeo.owner=$mine" --label "codeo.repo=$repo" --label "codeo.branch=$branch" "$name" >/dev/null
+        volume_missing=1
         return 0
     fi
     volume_labels "$name"
@@ -432,7 +436,8 @@ ensure_volume() {
 
 # ensure_container <name> <suffix> <ref> <rebuild:0|1> <fresh_only:0|1> <yes:0|1> <state>: leave the container <name>
 # (found by resolve_name for <suffix>, home or an issue number; <state> is what it found) running, creating it
-# (and its image) when missing. --rebuild removes it first; the volumes are never touched. With fresh_only
+# (and its image) when missing. --rebuild builds the new image and checks the volume first, then removes the old
+# container, and the volumes are never removed. With fresh_only
 # (issue) a container that exists and is not being rebuilt is refused rather than reused.
 ensure_container() {
     local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 export_dir='' label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug replaced=0 mounted
@@ -452,20 +457,17 @@ ensure_container() {
     if [[ "$rebuild" == 1 && "$state" != missing ]]; then
         mounted=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Name}}{{end}}{{end}}' "$name" 2>/dev/null) || mounted=''
         if [[ "$mounted" == "$name" ]]; then replaced=1; fi
-        docker rm -f "$name"
-        state=missing
-        if [[ "$tracked" == 1 ]]; then
-            track mark "$n" container "$name" removed
-        fi
     fi
     created_now=0
-    case "$state" in
-        running) return 0 ;;
-        stopped)
-            docker start "$name"
-            return 0
-            ;;
-    esac
+    if [[ "$rebuild" == 0 ]]; then
+        case "$state" in
+            running) return 0 ;;
+            stopped)
+                docker start "$name"
+                return 0
+                ;;
+        esac
+    fi
     if [[ "$rebuild" == 1 ]] || ! docker image inspect "@CODENAME@-dev:$name" >/dev/null 2>&1; then
         choose_context "$ref" "$fresh_only" "@CODENAME@-dev:$name"
         record_of "$ref" "$repo_url#$ref:.devcontainer"
@@ -481,7 +483,17 @@ ensure_container() {
     fi
     image_sha=$(image_label "@CODENAME@-dev:$name" codeo.dockerfile.sha256)
     image_ref=$(image_label "@CODENAME@-dev:$name" codeo.ref)
-    ensure_volume "$name" "$ref" "$replaced"
+    check_volume "$name" "$ref" "$replaced"
+    # Last: the old container goes only once the image is built and the volume is known usable.
+    if [[ "$rebuild" == 1 && "$state" != missing ]]; then
+        docker rm -f "$name"
+        if [[ "$tracked" == 1 ]]; then
+            track mark "$n" container "$name" removed
+        fi
+    fi
+    if [[ "$volume_missing" == 1 ]]; then
+        docker volume create --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.branch=$ref" "$name" >/dev/null
+    fi
     docker run -d --init --name "$name" --hostname "$name" --memory=4g \
         --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
         -v "$name:/workspaces" -v "@CODENAME@-gh-$slug:/home/dev/.config/gh" -v "@CODENAME@-git-$slug:/home/dev/.config/git" \
