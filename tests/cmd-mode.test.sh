@@ -166,7 +166,7 @@ l_export="build -f- -o type=local,dest=TMPDIR $url#main:.devcontainer"
 l_build="build -t codeo-dev:codeo-home --label codeo.ref=unknown TMPDIR"
 l_lsha='image inspect --format {{index .Config.Labels "codeo.dockerfile.sha256"}} codeo-dev:codeo-home'
 l_lref='image inspect --format {{index .Config.Labels "codeo.ref"}} codeo-dev:codeo-home'
-l_run='run -d --init --name codeo-home --hostname codeo-home --memory=4g -v codeo-home:/workspaces -v codeo-gh:/home/dev/.config/gh -v codeo-git:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-home sleep infinity'
+l_run='run -d --init --name codeo-home --hostname codeo-home --memory=4g -v codeo-serve:/home/dev/.config/codeo-serve:ro --add-host=host.docker.internal:host-gateway -v codeo-home:/workspaces -v codeo-gh:/home/dev/.config/gh -v codeo-git:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-home sleep infinity'
 l_chown='exec -u root codeo-home chown dev:dev /workspaces'
 l_test='exec codeo-home test -d /workspaces/codeo-home/.git'
 l_clone="exec codeo-home git clone --branch main $url /workspaces/codeo-home"

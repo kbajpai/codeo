@@ -342,7 +342,14 @@ ensure_container() {
     fi
     image_sha=$(image_label "codeo-dev:$name" codeo.dockerfile.sha256)
     image_ref=$(image_label "codeo-dev:$name" codeo.ref)
-    docker run -d --init --name "$name" --hostname "$name" --memory=4g \
+    # Indexed assignments, not extra=(...): the bash 3.2 check forbids the array literal.
+    local -a extra
+    if [[ $name == codeo-home ]]; then
+        extra[0]=-v
+        extra[1]=codeo-serve:/home/dev/.config/codeo-serve:ro
+        extra[2]=--add-host=host.docker.internal:host-gateway
+    fi
+    docker run -d --init --name "$name" --hostname "$name" --memory=4g ${extra[@]+"${extra[@]}"} \
         -v "$name:/workspaces" -v codeo-gh:/home/dev/.config/gh -v codeo-git:/home/dev/.config/git \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \
         -e CODEO_CMD_MODE=1 -e "CODEO_IMAGE_DOCKERFILE_SHA256=$image_sha" -e "CODEO_IMAGE_REF=$image_ref" "codeo-dev:$name" sleep infinity

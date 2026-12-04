@@ -437,6 +437,44 @@ t_new_sandbox_image_is_the_pin() {
     grep -qx 'image=docker.io/sbx/claude@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef' "$sx_dir/rec_stdin" || fail "image: $(grep '^image=' "$sx_dir/rec_stdin" || true)"
 }
 
+# hl_run_call <name>: the logged docker run call for that container.
+hl_run_call() { grep "^run .* --name $1 " "$hl_dir/calls" || true; }
+
+t_home_run_mounts_serve_volume_read_only() {
+    hl_setup serve
+    hl_run home
+    local call
+    call=$(hl_run_call codeo-home)
+    [[ "$call" == *' -v codeo-serve:/home/dev/.config/codeo-serve:ro '* ]] || fail "no read-only serve volume: $call"
+    [[ "$call" == *' --add-host=host.docker.internal:host-gateway '* ]] || fail "no host entry: $call"
+}
+
+t_issue_run_has_neither() {
+    hl_setup issue
+    hl_run issue 7 feat/x
+    local call
+    call=$(hl_run_call codeo-7)
+    [[ -n "$call" ]] || fail "no run call for codeo-7: $(<"$hl_dir/calls")"
+    [[ "$call" != *codeo-serve* ]] || fail "issue run holds the serve volume: $call"
+    [[ "$call" != *host.docker.internal* ]] || fail "issue run holds the host entry: $call"
+}
+
+t_home_run_has_no_socket() {
+    hl_setup nosock
+    hl_run home
+    local call bad
+    call=$(hl_run_call codeo-home)
+    [[ -n "$call" ]] || fail 'no run call for codeo-home'
+    for bad in docker.sock --privileged --pid=host; do
+        [[ "$call" != *"$bad"* ]] || fail "home run holds $bad: $call"
+    done
+}
+
+t_dockerfile_installs_openssh_client() {
+    grep -qE '^[[:space:]]+[a-z0-9. -]*[[:space:]]openssh-client([[:space:]]|\\|$)' "$repo/.devcontainer/Dockerfile" \
+        || fail 'the Dockerfile does not install openssh-client'
+}
+
 cases=(
     t_home_creation_writes_the_record_once
     t_second_run_does_not_rewrite
@@ -460,6 +498,10 @@ cases=(
     t_sandbox_placeholder_is_replaced
     t_late_sandbox_image_is_an_honest_unknown
     t_new_sandbox_image_is_the_pin
+    t_home_run_mounts_serve_volume_read_only
+    t_issue_run_has_neither
+    t_home_run_has_no_socket
+    t_dockerfile_installs_openssh_client
 )
 
 for current in "${cases[@]}"; do
