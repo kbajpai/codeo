@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, before any task. The plan is committed (`docs/plans/2026-12-04-host-launch-service-267.md`, dae44e6), the branch already contains `origin/main`, and the lock and role checks pass. `overlap.sh` now prints ten overlaps with #199, which has since finished planning; Q1 asks how to handle them. No task is dispatched until it is answered.
+Round 1. Q1 is answered (proceed and coordinate); the tasks of the plan are being dispatched.
 
 ## Questions
 
@@ -19,6 +19,7 @@ Round 1, before any task. The plan is committed (`docs/plans/2026-12-04-host-lau
 **Options:** *proceed and coordinate* (recommended) · *sequence after #199* · *re-scope*.
 
 **Answer:**
+Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). Whichever branch merges second rebases, re-runs `bash scripts/containers.sh --stamp`, and follows #199's naming in `serve_name`.
 
 ## Outcome
 
