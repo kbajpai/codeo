@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Read `init.md`, `issue.md`, the launcher (`.devcontainer/codeo`, `codeo-container.sh`), the start script, the init overlay and #133, #152, #199 and #268. Four questions decide what gets built: how the home container reaches the host (Q1), which home containers it must work from (Q2), the Claude login (Q3) and the order against #199 (Q4). Nothing is drafted until they are answered. The calls I made myself are under Notes; correct any of them in an answer.
+Round 1. Q1-Q4 are answered (all four recommendations, 2026-12-04). The plan is drafted at `.codeo/267/plan-draft.md` (ten tasks, one pull request) and waits for the engineer to approve it, request changes or reject it. Nothing is written under `docs/plans/` until then.
 
 ## Questions
 
@@ -25,6 +25,7 @@ Round 1. Read `init.md`, `issue.md`, the launcher (`.devcontainer/codeo`, `codeo
 I recommend A: it is the least code of ours that faces a caller, the authentication is `sshd`'s and not something we write, and it is the only one of the four #268 can take as it is. B is the simplest if this never leaves one machine.
 
 **Answer:**
+Go with the recommendation: A, SSH with a forced command (engineer, 2026-12-04: "Go with your picks").
 
 ### Q2 — Must this work from a home container opened in VS Code, or only one started with `codeo home`?
 
@@ -36,6 +37,7 @@ I recommend A: it is the least code of ours that faces a caller, the authenticat
 - *Home on the host too:* a host clone named `codeo-home` (the #152 home role) has Docker already; init there could call `codeo issue` directly with no service. I would file that as its own issue and leave it out of this one; say so if you want it in.
 
 **Answer:**
+Go with the recommendation: `codeo home` only; `devcontainer.json` is unchanged (engineer, 2026-12-04: "Go with your picks").
 
 ### Q3 — The Claude login in the new container: a documented step, or done for you?
 
@@ -46,6 +48,7 @@ I recommend A: it is the least code of ours that faces a caller, the authenticat
 - *Copy the home container's login:* the host script copies the credential file from the home container's volume into the new one. No login step, but the service then reads and writes credentials, every issue container shares one session, and it breaks whenever Claude Code changes where the file lives.
 
 **Answer:**
+Go with the recommendation: a documented `claude auth login` step; the service never touches a credential (engineer, 2026-12-04: "Go with your picks").
 
 ### Q4 — #199 will change the same files: plan beside it, or after it?
 
@@ -57,6 +60,7 @@ I recommend A: it is the least code of ours that faces a caller, the authenticat
 - *Re-scope:* make no edit to `codeo-container.sh` at all; setup prints the extra `docker run` arguments for the engineer to add. Weakens "no host terminal" only at setup time.
 
 **Answer:**
+Go with the recommendation: proceed and coordinate; new files, and `codeo-container.sh` edited only on the home container's `docker run` line (engineer, 2026-12-04: "Go with your picks").
 
 ## Notes
 
@@ -77,3 +81,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-04 — Q1-Q4 raised · cost: codeo 1.0.14 · 2m · fable-5-2 83k in + 613k cached / 9k out
+- 2026-12-04 — Q1-Q4 answered, plan drafted at .codeo/267/plan-draft.md, awaiting approval · cost: codeo 1.0.14 · 2m · sonnet-5-5 119k in + 622k cached / 19k out
