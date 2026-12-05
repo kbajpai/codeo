@@ -8,11 +8,13 @@
 
 ## Where this stands
 
-Round 2: sent back to `/codeo:implement` because CI's `tests` check fails on #287 (three tests in `tests/serve.test.sh`). Next: `/codeo:implement`, `/codeo:qc`, then `/codeo:close`.
+Round 3: pull request #287 updated after the CI fix and a clear QC round 7; waiting for the engineer to review and merge.
 
 ## Questions
 
 ## Notes
+
+- Later work, no issue yet: run the live check of the host pool on a real Mac and in WSL2 (`bash tests/serve-live.sh --pool … --issue A --branch X --issue2 B --branch2 Y`, two issues) to settle acceptance criterion 4, which no test here can; fix whatever it finds. Also the non-blocking findings F2-F44 listed in `qc.md`.
 
 ## Outcome
 
