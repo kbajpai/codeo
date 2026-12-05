@@ -26,6 +26,21 @@ for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; d
     grep -qF 'in the closing message as `Tracking: not recorded — <the track: line>; add the row by hand`, then carry on' "$f" || fail "$f lacks the tracking relay sentence"
     ! grep -qF 'whatever its exit status' "$f" || fail "$f still says whatever its exit status"
 done
+for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
+    for needle in 'bash .devcontainer/scripts/home-launch.sh start <N> <branch>' 'exit 0' 'exit 1' 'exit 3' 'claude auth login' 'Attach to Running Container' 'print no manual command' '(600000 ms)' 'home-launch.sh status <N>' 'running lock taken' 'the reason line' 'its lock was not taken' 'Do not print them' 'retakes the lock'; do
+        grep -qF -- "$needle" "$f" || fail "$f lacks the service paragraph needle: $needle"
+    done
+done
+for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
+    ! grep -qF "Starting an issue's container" "$f" || fail "$f points at a README section a project lacks"
+done
+for f in .codeo/overlays/init.md templates/containers/.codeo/overlays/init.md; do
+    grep -qF -- '-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains.' "$f" || fail "$f lacks the existing-container wording"
+    ! grep -qF -- 'is refused this way' "$f" || fail "$f still says refused this way"
+done
+for needle in 'home-launch.sh start <N> <branch>' 'exit 3' 'claude auth login' 'Attach to Running Container'; do
+    [[ "$out" == *"$needle"* ]] || fail "overlay output lacks: $needle"
+done
 [[ "$out" != *'docker volume rm'* ]] || fail "overlay output still names docker volume rm"
 [[ "$out" != *'claude --cloud'* ]] || fail "overlay output mentions claude --cloud"
 

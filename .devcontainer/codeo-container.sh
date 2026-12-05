@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 7
+# codeo-template: 9
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs only Docker: it builds the image from the repository's .devcontainer/, runs the
 # container with the same name, volumes, memory cap and git config as the VS Code route, clones the
@@ -503,7 +503,14 @@ ensure_container() {
     if [[ "$volume_missing" == 1 ]]; then
         docker volume create --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.branch=$ref" "$name" >/dev/null
     fi
-    docker run -d --init --name "$name" --hostname "$name" --memory=4g \
+    # Indexed assignments, not extra=(...): the bash 3.2 check forbids the array literal.
+    local -a extra
+    if [[ $kind == home ]]; then
+        extra[0]=-v
+        extra[1]=codeo-serve-$slug:/home/dev/.config/codeo-serve:ro
+        extra[2]=--add-host=host.docker.internal:host-gateway
+    fi
+    docker run -d --init --name "$name" --hostname "$name" --memory=4g ${extra[@]+"${extra[@]}"} \
         --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" --label "codeo.kind=$kind" \
         -v "$name:/workspaces" -v "codeo-gh-$slug:/home/dev/.config/gh" -v "codeo-git-$slug:/home/dev/.config/git" \
         -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude \

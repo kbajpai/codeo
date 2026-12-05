@@ -10,7 +10,7 @@
 # repo.owner/repo.name give the repository URL, and baseBranch (default main) is the branch the raw URL and the clones follow. Nothing defaults to codeo's own values.
 #
 # Two kinds of file:
-#   managed  the scripts (.devcontainer/scripts/*, copied as they are, and codeo, codeo-container.sh, codeo-host.sh, codeo-track.sh, codeo-sandbox.sh) and the man page codeo.1: rewritten from
+#   managed  the scripts (.devcontainer/scripts/*, copied as they are, and codeo, codeo-container.sh, codeo-host.sh, codeo-serve.sh, codeo-track.sh, codeo-sandbox.sh) and the man page codeo.1: rewritten from
 #            the template whenever --force is given. Each carries a revision stamp (codeo-template: N) and each project copy is
 #            classified against its template: ok (identical), older (a lower stamp or none: the plugin has moved on), newer
 #            (a higher stamp: the project holds a later revision than this plugin's), edited (the same stamp, other content:

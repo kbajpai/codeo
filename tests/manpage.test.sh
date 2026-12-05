@@ -15,7 +15,7 @@ tpl="$repo/templates/containers/.devcontainer/codeo.1"
 # shellcheck source=fixtures/help-harness.sh
 source "$repo/tests/fixtures/help-harness.sh"
 
-commands="home issue shell open list rm go done default update completion help"
+commands="home issue shell open list rm go done default update serve completion help"
 sections=$'NAME\nSYNOPSIS\nDESCRIPTION\nCOMMANDS\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nFILES\nEXAMPLES\nSEE ALSO'
 case_name=""
 

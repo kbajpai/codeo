@@ -62,7 +62,7 @@ no_shipped_file_names_codeo_where_the_project_belongs() {
     # is the repository, the container, volume and sandbox names, a ~/codeo home directory and the window titles.
     # One allowed exception: the header comment of .devcontainer/scripts/session-title.sh, a script codeo ships as it is,
     # quotes the window titles of codeo's own window-title.sh. It is a comment, not a name the project sees run.
-    hits=$(grep -rInE 'kbajpai|codeo-(home|gh|git|dev|live|[0-9]|<N>)|codeo-\$(\{?[1nN]|num|target)|~/codeo([^-.a-zA-Z]|$)|codeo \[(home|#)' "$d" --exclude-dir=.git --exclude=config.json || true)
+    hits=$(grep -rInE 'kbajpai|codeo-(home|gh|git|dev|live|serve-|[0-9]|<N>)|codeo-\$(\{?[1nN]|num|target)|~/codeo([^-.a-zA-Z]|$)|codeo \[(home|#)' "$d" --exclude-dir=.git --exclude=config.json || true)
     hits=$(grep -v "/[.]devcontainer/scripts/session-title[.]sh:[0-9]*:#" <<<"$hits" || true)
     [[ -z $hits ]] || fail "codeo's names remain: $hits"
 }
@@ -629,7 +629,7 @@ stamp_bumps_only_what_changed() {
     done
     mrev() { awk -v p="$1" '$3 == p { print $1 }' "$r/templates/containers.manifest"; }
     (cd "$work" && bash "$r/scripts/containers.sh" --stamp >"$work/out" 2>&1) || { cat "$work/out" >&2; fail "first --stamp failed"; }
-    [[ $(wc -l <"$r/templates/containers.manifest") == 15 ]] || fail "the manifest does not list 15 files"
+    [[ $(wc -l <"$r/templates/containers.manifest") == 17 ]] || fail "the manifest does not list 17 files"
     [[ $(sed -n 2p "$r/$t") == "# codeo-template: 1" ]] || fail "the stamp is not on line 2"
     [[ $(head -n 1 "$r/templates/containers/.devcontainer/codeo.1") == '.\" codeo-template: 1' ]] || fail "the man page stamp is not on line 1"
     while read -r rev _ f; do [[ $rev == 1 ]] || fail "$f starts at revision $rev"; done <"$r/templates/containers.manifest"

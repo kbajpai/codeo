@@ -409,7 +409,7 @@ for f in .claude-plugin/plugin.json .codeo/config.json; do
     assert_clean
 done
 
-covered_paths=".devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh"
+covered_paths=".devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-track.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh"
 sum_paths() { sed 's/^[0-9a-f]*  //' "$1/SHA256SUMS"; }
 
 case_desc=prepare_writes_verifiable_sums
@@ -419,7 +419,7 @@ assert_eq "rc" 0 "$rc"
 verify_rc=0
 (cd "$repo" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1) || verify_rc=$?
 assert_eq "sha256sum -c" 0 "$verify_rc"
-assert_eq "line count" 7 "$(wc -l < "$repo/SHA256SUMS" | tr -d ' ')"
+assert_eq "line count" 8 "$(wc -l < "$repo/SHA256SUMS" | tr -d ' ')"
 sort_rc=0
 sum_paths "$repo" | LC_ALL=C sort -c 2>/dev/null || sort_rc=$?
 assert_eq "sorted" 0 "$sort_rc"
@@ -458,7 +458,7 @@ from_script=$(sed -n '/^COVERED=(/,/)/p' "$plugin_root/tools/release.sh" | tr '\
     sed -E 's/^COVERED=\((.*)\) *$/\1/' | tr -s ' ' '\n' | sed '/^$/d')
 want=$(printf '%s\n' "$from_update" .devcontainer/codeo.1 install.sh | LC_ALL=C sort)
 assert_eq "covered" "$want" "$(printf '%s\n' "$from_script" | LC_ALL=C sort)"
-assert_eq "covered count" 7 "$(printf '%s\n' "$from_script" | wc -l | tr -d ' ')"
+assert_eq "covered count" 8 "$(printf '%s\n' "$from_script" | wc -l | tr -d ' ')"
 
 # The nested run takes about a minute; it is skipped inside itself. It runs this file at a repository that has
 # just been prepared as a release, which is what the release pull request's CI runs.

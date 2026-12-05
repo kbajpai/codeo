@@ -179,7 +179,7 @@ l_lref='image inspect --format {{index .Config.Labels "codeo.ref"}} codeo-dev:co
 l_vol='volume inspect codeo-tester-home
 volume ls --format {{.Name}}
 volume create --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.branch=main codeo-tester-home'
-l_run='run -d --init --name codeo-tester-home --hostname codeo-tester-home --memory=4g --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.kind=home -v codeo-tester-home:/workspaces -v codeo-gh-tester:/home/dev/.config/gh -v codeo-git-tester:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-home sleep infinity'
+l_run='run -d --init --name codeo-tester-home --hostname codeo-tester-home --memory=4g -v codeo-serve-tester:/home/dev/.config/codeo-serve:ro --add-host=host.docker.internal:host-gateway --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.kind=home -v codeo-tester-home:/workspaces -v codeo-gh-tester:/home/dev/.config/gh -v codeo-git-tester:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-home sleep infinity'
 l_chown='exec -u root codeo-tester-home chown dev:dev /workspaces'
 l_test='exec codeo-tester-home test -d /workspaces/codeo-home/.git'
 l_clone="exec codeo-tester-home git clone --branch main $url /workspaces/codeo-home"

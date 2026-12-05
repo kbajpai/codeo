@@ -12,7 +12,7 @@ script="$repo/.devcontainer/codeo"
 # shellcheck source=fixtures/help-harness.sh
 source "$repo/tests/fixtures/help-harness.sh"
 
-commands="home issue shell open list rm go done default update completion help"
+commands="home issue shell open list rm go done default update serve completion help"
 seven=$'NAME\nSYNOPSIS\nDESCRIPTION\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nEXAMPLES'
 case_name=""
 
@@ -127,7 +127,7 @@ page_section() {
     awk -v h="$2" '$0 == h { on = 1; next } /^[A-Z][A-Z ]*$/ { on = 0 } on && NF' <<<"$1"
 }
 
-tencommands="home issue shell open list rm go done default update completion"
+tencommands="home issue shell open list rm go done default update serve completion"
 
 case_every_command_three_ways() {
     h_setup
@@ -231,6 +231,7 @@ case_every_variable_is_in_some_page() {
             done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_SBX" ;;
             default) want="CODEO_HOME" ;;
             update) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL" ;;
+            serve) want="CODEO_HOME CODEO_RAW_URL" ;;
             completion) want="" ;;
         esac
         h_run "$script" "$c" --help
