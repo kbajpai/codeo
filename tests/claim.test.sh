@@ -105,16 +105,16 @@ a_wt=$(worktree_for "$a" feat/x 42 "Engineer A" a@example.com)
 b_wt=$(worktree_for "$b" feat/x 42 "Engineer B" b@example.com)
 
 case_desc="first push claims"
-run_claim 42 feat/x "$a_wt"
+run_claim 42 feat/x "$a_wt" alice
 assert_eq "exit" 0 "$status"
 assert_contains "claimed" "claim: #42 claimed feat/x" "$out"
 a_tip=$(git -C "$o" rev-parse feat/x)
 assert_eq "origin has A's tip" "$(git -C "$a_wt" rev-parse HEAD)" "$a_tip"
 
 case_desc="second push on the same name is refused and names the first pusher"
-run_claim 42 feat/x "$b_wt"
+run_claim 42 feat/x "$b_wt" alice
 assert_eq "exit" 2 "$status"
-assert_contains "names the claim" "claim: #42 is already claimed by unknown on feat/x, since " "$err"
+assert_contains "names the claim" "claim: #42 is already claimed by alice on feat/x, since " "$err"
 assert_eq "origin unchanged" "$a_tip" "$(git -C "$o" rev-parse feat/x)"
 assert_eq "one stderr line is the refusal" 1 "$(grep -c 'already claimed' <<<"$err")"
 
@@ -123,7 +123,7 @@ git -C "$b_wt" reset -q --hard "$a_tip"
 echo more > "$b_wt/more.txt"
 git -C "$b_wt" add more.txt
 git -C "$b_wt" commit -q -m "one more"
-run_claim 42 feat/x "$b_wt"
+run_claim 42 feat/x "$b_wt" alice
 assert_eq "exit" 2 "$status"
 assert_eq "origin unchanged" "$a_tip" "$(git -C "$o" rev-parse feat/x)"
 
@@ -132,9 +132,9 @@ o2=$(fresh_origin)
 c1=$(clone_of "$o2"); c2=$(clone_of "$o2")
 c1_wt=$(worktree_for "$c1" feat/y 43 "Engineer C" c@example.com)
 c2_wt=$(worktree_for "$c2" feat/y 42 "Engineer B" b@example.com)
-run_claim 43 feat/y "$c1_wt"
+run_claim 43 feat/y "$c1_wt" alice
 assert_eq "first exit" 0 "$status"
-run_claim 42 feat/y "$c2_wt"
+run_claim 42 feat/y "$c2_wt" alice
 assert_eq "exit" 2 "$status"
 assert_contains "names the other issue" "it carries #43's dossier" "$err"
 assert_not_contains "not a resume" "init.md" "$err"
@@ -144,7 +144,7 @@ o3=$(fresh_origin)
 d1=$(clone_of "$o3"); d2=$(clone_of "$o3")
 git -C "$d1" push -q origin HEAD:refs/heads/feat/z
 d2_wt=$(worktree_for "$d2" feat/z 42 "Engineer B" b@example.com)
-run_claim 42 feat/z "$d2_wt"
+run_claim 42 feat/z "$d2_wt" alice
 assert_eq "exit" 2 "$status"
 assert_contains "says so" "it carries no dossier" "$err"
 
@@ -153,7 +153,7 @@ o4=$(fresh_origin)
 e=$(clone_of "$o4")
 e_wt=$(worktree_for "$e" feat/n 42 "Engineer A" a@example.com)
 git -C "$e_wt" remote set-url origin "$scratch_root/does-not-exist"
-run_claim 42 feat/n "$e_wt"
+run_claim 42 feat/n "$e_wt" alice
 assert_eq "exit" 1 "$status"
 assert_not_contains "not a refusal" "already exists" "$err"
 
@@ -212,13 +212,13 @@ run_claim --stash-live 42 feat/s "$a"; assert_eq "exit" 0 "$status"
 assert_contains "says live" "claim: #42's stash is live" "$out"
 
 case_desc="first resume claims against the tip it saw"
-run_claim --resume 42 feat/s "$a_wt" "$seen"; assert_eq "exit" 0 "$status"
+run_claim --resume 42 feat/s "$a_wt" "$seen" alice; assert_eq "exit" 0 "$status"
 assert_contains "resumed" "claim: #42 resumed feat/s" "$out"
 assert_eq "origin has A's resume" "$(git -C "$a_wt" rev-parse HEAD)" "$(git -C "$ro" rev-parse feat/s)"
 a_tip=$(git -C "$ro" rev-parse feat/s)
 
 case_desc="a simultaneous second resume is refused and names the first"
-run_claim --resume 42 feat/s "$b_wt" "$seen"; assert_eq "exit" 2 "$status"
+run_claim --resume 42 feat/s "$b_wt" "$seen" alice; assert_eq "exit" 2 "$status"
 assert_contains "says resumed" "was resumed since" "$err"
 assert_contains "names the resumer" "resumed: by Engineer A" "$err"
 assert_eq "origin unchanged" "$a_tip" "$(git -C "$ro" rev-parse feat/s)"
@@ -228,7 +228,7 @@ git -C "$b_wt" reset -q --hard "$a_tip"
 echo more > "$b_wt/more.txt"
 git -C "$b_wt" add more.txt
 git -C "$b_wt" commit -q -m "one more"
-run_claim --resume 42 feat/s "$b_wt" "$seen"; assert_eq "exit" 2 "$status"
+run_claim --resume 42 feat/s "$b_wt" "$seen" alice; assert_eq "exit" 2 "$status"
 assert_contains "says resumed" "was resumed since" "$err"
 assert_contains "names the resumer" "resumed: by Engineer A" "$err"
 assert_eq "origin unchanged" "$a_tip" "$(git -C "$ro" rev-parse feat/s)"
@@ -269,14 +269,14 @@ echo plan > "$m2/.codeo/42/plan.md"
 git -C "$m2" add .codeo/42/plan.md
 GIT_AUTHOR_NAME="Engineer C" GIT_AUTHOR_EMAIL=c@example.com git -C "$m2" commit -q -m "docs: plan"
 git -C "$m2" push -q origin feat/m
-run_claim --resume 42 feat/m "$m_wt" "$m_seen"; assert_eq "exit" 2 "$status"
+run_claim --resume 42 feat/m "$m_wt" "$m_seen" alice; assert_eq "exit" 2 "$status"
 assert_contains "moved" "moved since" "$err"
 assert_contains "names pusher" "pushed by Engineer C <c@example.com>" "$err"
 assert_not_contains "not a resume" "was resumed" "$err"
 
 case_desc="a network failure on a resume is exit 1"
 git -C "$m_wt" remote set-url origin "$scratch_root/does-not-exist"
-run_claim --resume 42 feat/m "$m_wt" "$m_seen"; assert_eq "exit" 1 "$status"
+run_claim --resume 42 feat/m "$m_wt" "$m_seen" alice; assert_eq "exit" 1 "$status"
 assert_not_contains "not a refusal" "resumed by" "$err"
 
 # resume_wt_from <clone> <branch> <name> <email> <dir>: like resume_wt, but the dossier sits at
@@ -499,7 +499,7 @@ u_wt=$(resume_wt_from "$u2" feat/u "Engineer B" b@example.com "done/42")
 git -C "$u" mv .codeo/done/42 .codeo/42
 commit_all "$u" "docs: un-archive"
 git -C "$u" push -q origin feat/u
-run_claim --resume 42 feat/u "$u_wt" "$u_seen"; assert_eq "exit" 2 "$status"
+run_claim --resume 42 feat/u "$u_wt" "$u_seen" alice; assert_eq "exit" 2 "$status"
 assert_contains "moved" "moved since" "$err"
 assert_not_contains "not a resume" "resumed" "$err"
 
@@ -714,11 +714,11 @@ dev_worktree() { # <clone> <name> <email>: a worktree on feat/d off origin/devel
 d1=$(dev_worktree "$cd1" "Engineer D" d@example.com)
 d2=$(dev_worktree "$cd2" "Engineer E" e@example.com)
 sed -i 's/"baseBranch":"main"/"baseBranch":"develop"/' "$project/.codeo/config.json"
-run_claim 44 feat/d "$d1"
+run_claim 44 feat/d "$d1" alice
 assert_eq "first exit" 0 "$status"
-run_claim 44 feat/d "$d2"
+run_claim 44 feat/d "$d2" alice
 assert_eq "second exit" 2 "$status"
-assert_contains "names the claim" "claim: #44 is already claimed by unknown on feat/d, since " "$err"
+assert_contains "names the claim" "claim: #44 is already claimed by alice on feat/d, since " "$err"
 sed -i 's/"baseBranch":"develop"/"baseBranch":"main"/' "$project/.codeo/config.json"
 
 # --- the per-issue claim ref (#197) -----------------------------------------------------------
@@ -739,12 +739,17 @@ assert_eq "author" "codeo-claim <codeo-claim@invalid>" "$(git -C "$ko" log -1 --
 assert_eq "committer" "codeo-claim <codeo-claim@invalid>" "$(git -C "$ko" log -1 --format='%cn <%ce>' "$claim_sha")"
 assert_eq "dates are the tip's" "$(git -C "$k_wt" log -1 --format=%cI HEAD)|$(git -C "$k_wt" log -1 --format=%cI HEAD)" "$(git -C "$ko" log -1 --format=%aI "$claim_sha")|$(git -C "$ko" log -1 --format=%cI "$claim_sha")"
 
-case_desc="claim without a login says unknown"
+case_desc="claim_without_a_login_refuses"
 ko2=$(fresh_origin); k2=$(clone_of "$ko2")
 k2_wt=$(worktree_for "$k2" feat/8 8 "Engineer A" a@example.com)
 run_claim 8 feat/8 "$k2_wt"
-assert_eq "exit" 0 "$status"
-assert_contains "unknown" "Claimant: unknown" "$(git -C "$ko2" log -1 --format=%B refs/heads/codeo-claim/8)"
+assert_eq "exit" 1 "$status"
+assert_contains "names the login" "claim: <login> is required" "$err"
+assert_eq "one stderr line" 1 "$(wc -l <<<"$err")"
+assert_eq "nothing pushed" "" "$(git -C "$ko2" for-each-ref refs/heads/feat refs/heads/codeo-claim)"
+run_claim 8 feat/8 "$k2_wt" ""
+assert_eq "empty login exit" 1 "$status"
+assert_eq "empty login nothing pushed" "" "$(git -C "$ko2" for-each-ref refs/heads/feat refs/heads/codeo-claim)"
 
 case_desc="retitle_second_refused"
 k_b=$(clone_of "$ko")
@@ -899,11 +904,14 @@ assert_contains "resumed" "claim: #21 resumed feat/21" "$out"
 assert_eq "branch pushed" "$(git -C "$rs_wt" rev-parse HEAD)" "$(git -C "$rs_o" rev-parse refs/heads/feat/21)"
 assert_contains "claim names branch and login" $'Branch: feat/21\nClaimant: alice' "$(git -C "$rs_o" log -1 --format=%B refs/heads/codeo-claim/21)"
 
-case_desc="resume without a login says unknown"
+case_desc="resume without a login refuses"
 resume_setup 22 feat/22
+tip_before=$(git -C "$rs_o" rev-parse refs/heads/feat/22)
 run_claim --resume 22 feat/22 "$rs_wt" "$rs_seen"
-assert_eq "exit" 0 "$status"
-assert_contains "unknown" "Claimant: unknown" "$(git -C "$rs_o" log -1 --format=%B refs/heads/codeo-claim/22)"
+assert_eq "exit" 1 "$status"
+assert_contains "names the login" "claim: <login> is required" "$err"
+assert_eq "nothing pushed" "$tip_before" "$(git -C "$rs_o" rev-parse refs/heads/feat/22)"
+assert_eq "no claim ref" "" "$(git -C "$rs_o" for-each-ref refs/heads/codeo-claim/22)"
 
 case_desc="resume_claim_names_other_branch_refused"
 resume_setup 23 feat/23
@@ -989,27 +997,27 @@ assert_contains "git's message" "does-not-exist" "$err"
 case_desc="release_deletes"
 reo=$(fresh_origin); rel=$(clone_of "$reo")
 mk_claim_ref "$reo" 31 feat/31 alice
-run_claim --release 31 "$rel"
+run_claim --release 31 "$rel" feat/31
 assert_eq "exit" 0 "$status"
 assert_eq "line" "claim: #31 released" "$out"
 assert_eq "claim ref gone" 0 "$(git -C "$reo" for-each-ref 'refs/heads/codeo-claim/*' | wc -l)"
 
 case_desc="release_absent_ok"
-run_claim --release 31 "$rel"
+run_claim --release 31 "$rel" feat/31
 assert_eq "exit" 0 "$status"
 assert_eq "line" "claim: #31 has no claim" "$out"
 
 case_desc="release_web_prints_command"
 mk_claim_ref "$reo" 32 feat/32 alice
 claim_before=$(git -C "$reo" rev-parse refs/heads/codeo-claim/32)
-status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release 32 "$rel" 2>/dev/null) || status=$?
+status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release 32 "$rel" feat/32 2>/dev/null) || status=$?
 assert_eq "exit" 0 "$status"
 assert_eq "line" "claim: a hosted session cannot delete branches — delete codeo-claim/32 on origin by hand" "$out"
 assert_eq "nothing deleted" "$claim_before" "$(git -C "$reo" rev-parse refs/heads/codeo-claim/32)"
 
 case_desc="release_unreachable_exit_1"
 git -C "$rel" remote set-url origin "$scratch_root/does-not-exist"
-run_claim --release 32 "$rel"
+run_claim --release 32 "$rel" feat/32
 assert_eq "exit" 1 "$status"
 assert_contains "git's message" "does-not-exist" "$err"
 git -C "$rel" remote set-url origin "$reo"
@@ -1017,13 +1025,13 @@ git -C "$rel" remote set-url origin "$reo"
 case_desc="release: a delete that origin refuses is exit 1 with git's message, the claim ref stays"
 printf '#!/bin/sh\ncase "$1" in refs/heads/codeo-claim/*) echo "update hook: no deleting claims" >&2; exit 1;; esac\nexit 0\n' > "$reo/.git/hooks/update"
 chmod +x "$reo/.git/hooks/update"
-run_claim --release 32 "$rel"
+run_claim --release 32 "$rel" feat/32
 assert_eq "exit" 1 "$status"
 assert_contains "git's message" "update hook: no deleting claims" "$err"
 assert_eq "claim ref stays" "$claim_before" "$(git -C "$reo" rev-parse refs/heads/codeo-claim/32)"
 
 case_desc="release with CLAUDE_CODE_REMOTE and no claim ref is has-no-claim"
-status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release 99 "$rel" 2>/dev/null) || status=$?
+status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release 99 "$rel" feat/99 2>/dev/null) || status=$?
 git -C "$rel" remote set-url origin "$reo" 2>/dev/null || true
 assert_eq "exit" 0 "$status"
 assert_eq "line" "claim: #99 has no claim" "$out"
@@ -1072,15 +1080,19 @@ assert_eq "exit" 0 "$status"
 assert_eq "line" "claim: #43 released" "$out"
 assert_eq "claim gone" "" "$(git -C "$ro" for-each-ref refs/heads/codeo-claim/43)"
 
-case_desc="release_without_branch_still_deletes"
+case_desc="release_without_a_branch_refuses"
 mk_claim_ref "$ro" 44 feat/44 alice
+claim_before=$(git -C "$ro" rev-parse refs/heads/codeo-claim/44)
 run_claim --release 44 "$rc"
-assert_eq "exit" 0 "$status"
-assert_eq "line" "claim: #44 released" "$out"
-assert_eq "claim gone" "" "$(git -C "$ro" for-each-ref refs/heads/codeo-claim/44)"
+assert_eq "exit" 2 "$status"
+assert_contains "usage" "usage: claim.sh --release <issue> <repo> <branch>" "$err"
+assert_eq "claim stays" "$claim_before" "$(git -C "$ro" rev-parse refs/heads/codeo-claim/44)"
+run_claim --release 44 "$rc" ""
+assert_eq "empty branch exit" 2 "$status"
+assert_eq "empty branch claim stays" "$claim_before" "$(git -C "$ro" rev-parse refs/heads/codeo-claim/44)"
 
 case_desc="release_lease_lost_left_in_place"
-for given in "" feat/45; do
+for given in feat/45; do
     mk_claim_ref "$ro" 45 feat/45 alice
     old=$(git -C "$ro" rev-parse refs/heads/codeo-claim/45)
     mk_claim_ref "$ro" 46 feat/45-new bob
@@ -1088,7 +1100,7 @@ for given in "" feat/45; do
     git -C "$ro" update-ref -d refs/heads/codeo-claim/46
     status=0
     out=$(cd "$project" && PATH="$stub_bin:$PATH" STUB_MODE=lease-lost STUB_ORIGIN="$ro" STUB_N=45 STUB_NEW="$new" \
-        bash "$claim" --release 45 "$rc" ${given:+"$given"} 2>/dev/null) || status=$?
+        bash "$claim" --release 45 "$rc" "$given" 2>/dev/null) || status=$?
     assert_eq "[$given] exit" 0 "$status"
     assert_eq "[$given] line" "claim: #45 changed since it was read; left in place" "$out"
     assert_eq "[$given] their claim stays" "$new" "$(git -C "$ro" rev-parse refs/heads/codeo-claim/45)"
@@ -1127,12 +1139,6 @@ status=0; out=$(cd "$project" && CLAUDE_CODE_REMOTE=true bash "$claim" --release
 assert_eq "exit" 0 "$status"
 assert_eq "line" "claim: #52 is claimed on an unreadable claim, not feat/52; left in place" "$out"
 
-case_desc="release_hosted_without_branch_does_not_fetch"
-status=0
-out=$(cd "$project" && CLAUDE_CODE_REMOTE=true PATH="$stub_bin:$PATH" STUB_MODE=fetch-fails bash "$claim" --release 51 "$hc" 2>/dev/null) || status=$?
-assert_eq "exit" 0 "$status"
-assert_eq "line" "claim: a hosted session cannot delete branches — delete codeo-claim/51 on origin by hand" "$out"
-
 case_desc="read_claim_requires_the_issue_line"
 io=$(fresh_origin); ic=$(clone_of "$io")
 mk_claim_ref "$io" 99 feat/99 alice
@@ -1159,7 +1165,7 @@ mk_claim_ref "$no" 7 feat/7 alice
 n_refs_before=$(git -C "$no" for-each-ref)
 n_wt=$(worktree_for "$nl" feat/n 7 "Engineer A" a@example.com)
 for bad in '7 --all' '../x' '7x'; do
-    run_claim --release "$bad" "$nl"
+    run_claim --release "$bad" "$nl" feat/n
     assert_eq "release [$bad] exit" 1 "$status"
     assert_contains "release [$bad] message" "<issue> must be a number, got '$bad'" "$err"
     run_claim --resume "$bad" feat/n "$n_wt" "$(git -C "$n_wt" rev-parse HEAD)" alice
