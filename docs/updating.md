@@ -163,7 +163,7 @@ Get:1 codeo-container.sh [41.2 kB]
 Get:2 codeo-sandbox.sh [18.7 kB]
 Hit:3 codeo-host.sh
 Get:4 codeo-track.sh [9.4 kB]
-Get:5 codeo-serve.sh [7.1 kB]
+Get:5 codeo-serve.sh [22.3 kB]
 Get:6 codeo [96.3 kB]
 Get:7 codeo.1 [11.8 kB]
 Fetched 6 files (184.5 kB) in 2s
@@ -187,7 +187,7 @@ Would get:1 codeo-container.sh [41.2 kB]
 Would get:2 codeo-sandbox.sh [18.7 kB]
 Hit:3 codeo-host.sh
 Would get:4 codeo-track.sh [9.4 kB]
-Would get:5 codeo-serve.sh [7.1 kB]
+Would get:5 codeo-serve.sh [22.3 kB]
 Would get:6 codeo [96.3 kB]
 Would get:7 codeo.1 [11.8 kB]
 Would fetch 6 files (184.5 kB)
