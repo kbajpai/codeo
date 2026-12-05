@@ -213,7 +213,7 @@ leftover_proof() {
         names+=("$name")
     done < <(git for-each-ref --format='%(refname:strip=3)' "refs/remotes/origin/codeo-live/$n/" "refs/remotes/origin/codeo-claim/$n")
     if ((${#names[@]})); then printf '%s\tleftover\tgit push origin --delete %s\n' "$n" "${names[*]}"; fi
-    for name in "${others[@]}"; do
+    for name in ${others[@]+"${others[@]}"}; do
         label=${name#"codeo-live/$n/"}
         printf '%s\tleftover\tleft for %s: %s\n' "$n" "${label%%/*}" "$name"
     done

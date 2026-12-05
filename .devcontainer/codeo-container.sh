@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# codeo-template: 13
+# codeo-template: 14
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
-# (macOS) and needs only Docker: it builds the image from the repository's .devcontainer/, runs the
+# (macOS) and needs Docker and a signed-in gh (when codeo serve starts it, the login recorded by codeo serve install): it builds the image from the repository's .devcontainer/, runs the
 # container with the same name, volumes, memory cap and git config as the VS Code route, clones the
 # repository into it and runs the container's start script in cmd mode (CODEO_CMD_MODE=1).
 # It records what the image was built from (the SHA-256 of its Dockerfile and the commit) as two image labels and passes both

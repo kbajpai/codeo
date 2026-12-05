@@ -3592,6 +3592,17 @@ t_rm_override_records_then_removes() {
     done
 }
 
+t_override_with_old_tracker_names_update() {
+    cm_setup "$current"
+    rm_stubs
+    echo bob >"$cm_dir/owner"
+    echo 2 >"$cm_dir/track_status"
+    cm_run rm 5 --override "bob is out"
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == *"codeo-track.sh has no override verb"*"codeo update"* ]] || fail "stderr: $cm_err"
+    expect_no_docker_change
+}
+
 t_rm_without_a_login_refuses() {
     cm_setup "$current"
     rm_stubs
@@ -5067,6 +5078,7 @@ cases=(
     t_rm_refuses_even_with_force
     t_rm_override_requires_words
     t_rm_override_records_then_removes
+    t_override_with_old_tracker_names_update
     t_rm_without_a_login_refuses
     t_rm_finds_a_container_named_for_the_os_user
     t_rm_refuses_when_the_owner_cannot_be_read

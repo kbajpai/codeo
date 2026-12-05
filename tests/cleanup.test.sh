@@ -221,6 +221,10 @@ push_branch codeo-live/7/bob/desk
 assert_eq "lines" "7${tab}proven${tab}-${tab}-
 7${tab}leftover${tab}left for bob: codeo-live/7/bob/desk" "$(run_cleanup)"
 
+case_desc="no_other_login_on_bash_43_safe_loop: the loop over the other logins' branches guards an empty array"
+assert_eq "guarded loop" 1 "$(grep -cF 'for name in ${others[@]+"${others[@]}"}; do' "$script")"
+assert_eq "unguarded loop" 0 "$(grep -cF 'for name in "${others[@]}"' "$script")"
+
 case_desc="an unresolvable login prints no per-login branch and says so"
 setup_repo "7:$body"
 fixture 7 closed 41 2026-01-01T00:00:00Z feat/7

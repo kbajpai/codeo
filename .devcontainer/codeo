@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 39
+# codeo-template: 40
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1155,8 +1155,13 @@ commit_override() {
     home=$(home_dir) || exit 1
     tracker=${CODEO_TRACK:-$home/codeo-track.sh}
     [[ -f "$tracker" ]] || die "codeo-track.sh is not in $home, so the override cannot be recorded on the issue; nothing was touched (codeo update fetches it)"
-    CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$BASH" "$tracker" override "$1" "$override_owner" "$override_words" </dev/null ||
+    local rc=0
+    CODEO_REPO_URL="${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$BASH" "$tracker" override "$1" "$override_owner" "$override_words" </dev/null || rc=$?
+    if [[ "$rc" -eq 2 ]]; then
+        die "codeo-track.sh has no override verb, so the override was not recorded on issue #$1; run codeo update; nothing was touched"
+    elif [[ "$rc" -ne 0 ]]; then
         die "the override was not recorded on issue #$1; nothing was touched"
+    fi
     override_recorded=1
 }
 
