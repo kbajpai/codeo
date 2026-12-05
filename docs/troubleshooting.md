@@ -32,8 +32,8 @@ The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks
 **`serve: no login recorded: run codeo serve install`, or `serve.conf login:` on `codeo serve check`.** This applies to a host that runs the host service.
 
 - **Symptom.** A request from the home container (`start`, `status` or `holds`) is refused with `serve: no login recorded: run codeo serve install`, or `codeo serve check` exits 1 with `serve.conf login: no login recorded; run codeo serve install` or `serve.conf login: records <login> but gh says <login>; run codeo serve install`.
-- **Cause.** A request names the container for the login `codeo serve install` recorded as `owner=` in `serve.conf`, read from `gh` when `install` ran, not the login `gh` answers now; `sshd` sessions often cannot reach `gh`'s credentials. `serve.conf` has no login, or the host's `gh` login changed after `install`.
-- **Fix.** On the host, run `codeo serve install` again, then `codeo serve check`.
+- **Cause.** A request names the container for the login `codeo serve install` recorded as `owner=` in `serve.conf`, read from `gh` when `install` ran, not the login `gh` answers; `sshd` sessions often cannot reach `gh`'s credentials. `serve.conf` has no login, or the host's `gh` login changed after `install`.
+- **Fix.** On the host, run `codeo serve install` again, then `codeo serve check`. `check` itself needs `gh` signed in on the host: without it, it stops with `cannot tell who you are: sign in with gh auth login`.
 
 **A finished issue that `codeo done` will not remove.** This applies to a project with containers.
 
