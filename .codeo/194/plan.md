@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after the send-back from `qc.md` round 1 (F1-F3 blocking). Q11-Q14 are answered and the round-2 plan is approved; the footprint is being checked before the round's outcome is written.
+Round 2, after the send-back from `qc.md` round 1 (F1-F3 blocking). Q11-Q14 are answered and the round-2 plan is written (`docs/plans/2026-12-05-multi-engineer-safety-round-2-194.md`). Next: `/codeo:implement`.
 
 ## Questions
 
@@ -325,15 +325,6 @@ Findings carried to the plan, recorded here so the questions above can stay shor
 - The other workflow in flight, #268, is at `init` with no footprint and no changed files, so there
   is no overlap to raise yet. The footprint is compared once the plan's files are known.
 
-### Footprint
-
-```
-files:      scripts/qc-verdict.sh, scripts/inflight.sh, scripts/overlap.sh, scripts/intake.sh, scripts/claim.sh, scripts/github.sh, scripts/cleanup.sh, scripts/lock.sh, scripts/doctor.sh, lib/identity.sh, templates/containers/**, templates/containers.manifest, .devcontainer/**, .sbx/**, tests/**, docs/handoff.md, docs/troubleshooting.md, docs/release-checklist.md, docs/skills.md, changelog.d/194.md, docs/plans/2026-12-05-verify-multi-engineer-safety-194.md, docs/plans/2026-12-05-multi-engineer-safety-round-2-194.md
-wiki:       none
-exclusive:  none
-sequenced:  after #268 — round 1's tasks 9-11 (the container scripts) waited for it to merge; it changed the same scripts and restamped the same templates (Q9, Q10)
-```
-
 ## Outcome
 
 | | |
@@ -358,6 +349,36 @@ sequenced:  after #268 — round 1's tasks 9-11 (the container scripts) waited f
 
 **Intake questions resolved:** `init.md` Q1 stays as recorded there (verify the criteria, fix gaps, then close the tracker); nothing else was open.
 
+### Round 2 — 2026-12-05
+
+(send-back from qc.md round 1)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-05-multi-engineer-safety-round-2-194.md` (unstaged, awaiting the engineer's commit) |
+| Shape | an executable plan under `docs/plans/`, 6 tasks; no reference doc |
+
+**What it does.** Clears qc.md round 1's blocking findings F1-F3 and the non-blocking F4, F5, F7, F8 and the doc notes, so criterion 4 is met and a hosted session and a macOS pool host keep working.
+
+**Decisions** (Q11-Q14, "go with your picks"):
+- F1 (Q11): `lock.sh verify --recorded-override` passes an unverified login when `init.md`'s Notes already hold an override by the same login over `unverified`; `own_issue_or_die` uses it. It lifts nothing else and writes nothing.
+- F2 (Q12): `doctor` drops `issue/**`; this repository's own ruleset keeps it.
+- F3 (Q13): `codeo serve` requests use the login `install` recorded in `serve.conf`; `install` and `check` read `gh`, and `check` fails when they differ.
+- Q14: F4, F5, F7, F8 and the doc notes are tasks. F9 is corrected in the round-1 plan's File Structure row by this round. F10 is the footprint below. F6 joins the follow-up issues.
+
+**Rejected:** an override flag on `release-all`/`wait` (changes three skills); checking ownership only when something is held (a held lease stays stuck); `gh` with a fallback for serve (two identities); unlocking the keychain (a forced command cannot).
+
+**Documentation the plan changes:** `docs/handoff.md`, `docs/troubleshooting.md`, `docs/skills.md`, `.devcontainer/README.md`, `changelog.d/194.md`. No wiki module.
+
+### Footprint
+
+```
+files:      scripts/qc-verdict.sh, scripts/inflight.sh, scripts/overlap.sh, scripts/intake.sh, scripts/claim.sh, scripts/github.sh, scripts/cleanup.sh, scripts/lock.sh, scripts/doctor.sh, lib/identity.sh, templates/containers/**, templates/containers.manifest, .devcontainer/**, .sbx/**, tests/**, docs/handoff.md, docs/troubleshooting.md, docs/release-checklist.md, docs/skills.md, changelog.d/194.md, docs/plans/2026-12-05-verify-multi-engineer-safety-194.md, docs/plans/2026-12-05-multi-engineer-safety-round-2-194.md
+wiki:       none
+exclusive:  none
+sequenced:  after #268 — round 1's tasks 9-11 (the container scripts) waited for it to merge; it changed the same scripts and restamped the same templates (Q9, Q10)
+```
+
 ## Log
 
 - 2026-12-05 — Q1-Q7 raised · cost: codeo 1.0.14 · 6m · fable-5-2 73k in + 679k cached / 7k out · sonnet-5-5 535k in + 10.6M cached / 54k out
@@ -365,3 +386,4 @@ sequenced:  after #268 — round 1's tasks 9-11 (the container scripts) waited f
 - 2026-12-05 — Q8 answered (GitHub login), draft reworked for it · cost: codeo 1.0.14 · 6m · sonnet-5-5 166k in + 2M cached / 33k out
 - 2026-12-05 — plan approved and written; overlap with #268 raised as Q9 · cost: codeo 1.0.14 · 7m · sonnet-5-5 172k in + 2.5M cached / 35k out
 - 2026-12-05 — planned: docs/plans/2026-12-05-verify-multi-engineer-safety-194.md · cost: codeo 1.0.14 · 10m · sonnet-5-5 176k in + 3.3M cached / 40k out
+- 2026-12-05 — round 2 (send-back from qc.md round 1): Q11-Q14 raised and answered; planned: docs/plans/2026-12-05-multi-engineer-safety-round-2-194.md · cost: codeo 1.0.14 · 27m · fable-5-2 325k in + 707k cached / 5k out · opus-5-5 118k in + 2.2M cached / 15k out
