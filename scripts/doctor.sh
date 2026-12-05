@@ -149,18 +149,19 @@ fi
 # ignored; last-match-wins precedence is not modelled.
 codeowners_covers() {
     local want=$1 text=$2 line pat rest
-    local -a pats
+    local -a pats owners
     case $want in
-        /.github/) pats=(.github/ /.github/ .github/** /.github/**) ;;
-        /.codeo/config.json) pats=(.codeo/ /.codeo/ .codeo/** /.codeo/** .codeo/config.json /.codeo/config.json) ;;
+        /.github/) pats=('.github/' '/.github/' '.github/**' '/.github/**') ;;
+        /.codeo/config.json) pats=('.codeo/' '/.codeo/' '.codeo/**' '/.codeo/**' '.codeo/config.json' '/.codeo/config.json') ;;
         *) return 1 ;;
     esac
     pats+=('*' '/*' '**' '/**')
     while IFS= read -r line || [[ -n $line ]]; do
         read -r pat rest <<<"$line"
-        [[ -z $pat || $pat == \#* || $rest != *@* ]] && continue
+        [[ -z $pat || $pat == \#* ]] && continue
+        read -ra owners <<<"${rest%%#*}"
         local o have=0
-        for o in $rest; do [[ $o == \#* ]] && break; [[ $o == *@* ]] && { have=1; break; }; done
+        for o in ${owners[@]+"${owners[@]}"}; do [[ $o == *@* ]] && { have=1; break; }; done
         [[ $have -eq 1 ]] || continue
         for o in "${pats[@]}"; do [[ $pat == "$o" ]] && return 0; done
     done <<<"$text"
