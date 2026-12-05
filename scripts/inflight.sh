@@ -89,7 +89,7 @@ base=$(codeo_base_branch)
 state_rel=${CODEO_STATE_DIR#"$CODEO_PROJECT_ROOT"/}
 # An origin that cannot be read is an error, never "nothing in flight": the stale read would pass for a clean one.
 fetch_rc=0
-fetch_err=$(git fetch -q --prune origin 2>&1 >/dev/null) || fetch_rc=$?
+fetch_err=$(git fetch -q --prune origin '+refs/heads/*:refs/remotes/origin/*' 2>&1 >/dev/null) || fetch_rc=$?
 if ((fetch_rc != 0)); then
     last=$(printf '%s\n' "$fetch_err" | awk 'NF { l = $0 } END { print l }')
     echo "inflight: cannot read origin — ${last:-git fetch exited $fetch_rc}" >&2
