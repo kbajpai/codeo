@@ -253,15 +253,48 @@ elif [[ $has_board -eq 0 ]]; then
 elif ! command -v gh >/dev/null 2>&1; then
     report fail board "gh is not installed"
 else
-    bad=()
+    # The five option names the board code uses, honouring board.statuses renames (scripts/board.sh).
+    want=()
+    for pair in backlog:Backlog ready:Ready inProgress:"In progress" inReview:"In review" done:Done; do
+        name=$(cfg ".board.statuses.${pair%%:*} // empty")
+        want+=("${name:-${pair#*:}}")
+    done
+    gate=$(cfg '.board.gateProject // empty')
+    [[ -z "$gate" ]] || projects=$(printf '%s\n%s\n' "$projects" "$gate" | awk 'NF && !seen[$0]++')
+    bad=() lacking=() nostatus=() unreadfields=()
     while IFS= read -r p; do
         [[ -n "$p" ]] || continue
-        gh project view "$p" --owner "$board_owner" --format json >/dev/null 2>&1 || bad+=("$p")
+        if ! gh project view "$p" --owner "$board_owner" --format json >/dev/null 2>&1; then
+            bad+=("$p"); continue
+        fi
+        if ! fields=$(gh project field-list "$p" --owner "$board_owner" --format json 2>/dev/null) \
+            || ! jq -e . >/dev/null 2>&1 <<<"$fields"; then
+            unreadfields+=("$p"); continue
+        fi
+        if [[ $(jq -r '[.fields[]? | select(.name == "Status" and .options != null)] | length' <<<"$fields") -eq 0 ]]; then
+            nostatus+=("$p"); continue
+        fi
+        have=$(jq -r '.fields[] | select(.name == "Status") | .options[]?.name' <<<"$fields")
+        missing=()
+        for w in "${want[@]}"; do
+            grep -Fxq -- "$w" <<<"$have" || missing+=("$w")
+        done
+        if [[ ${#missing[@]} -gt 0 ]]; then
+            joined=$(printf '%s, ' "${missing[@]}")
+            lacking+=("project $p: Status lacks: ${joined%, }")
+        fi
     done <<<"$projects"
-    if [[ ${#bad[@]} -eq 0 ]]; then
-        report ok board "every configured project is readable"
+    problems=()
+    [[ ${#bad[@]} -eq 0 ]] || problems+=("not readable: ${bad[*]}")
+    [[ ${#unreadfields[@]} -eq 0 ]] || problems+=("cannot read the fields of project ${unreadfields[*]}")
+    [[ ${#nostatus[@]} -eq 0 ]] || problems+=("no Status field on project ${nostatus[*]}")
+    [[ ${#lacking[@]} -eq 0 ]] || problems+=("${lacking[@]}")
+    if [[ ${#problems[@]} -eq 0 ]]; then
+        joined=$(printf '%s, ' "${want[@]}")
+        report ok board "every configured project is readable and its Status field has ${joined%, }"
     else
-        report fail board "not readable: ${bad[*]}"
+        joined=$(printf '%s; ' "${problems[@]}")
+        report fail board "${joined%; }"
     fi
 fi
 

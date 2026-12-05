@@ -88,6 +88,11 @@ case "$1 ${2:-}" in
     "project view")
         [[ "$3" != "${GH_BAD_PROJECT:-}" ]] || { echo "not found" >&2; exit 1; }
         echo '{}' ;;
+    "project field-list")
+        [[ -z "${GH_FIELDS_FAIL:-}" ]] || { echo "boom" >&2; exit 1; }
+        [[ -z "${GH_NO_STATUS:-}" ]] || { echo '{"fields":[{"name":"Title","type":"ProjectV2Field"}],"totalCount":1}'; exit 0; }
+        jq -n --arg o "${GH_STATUS_OPTS:-Backlog,Ready,In progress,In review,Done}" \
+            '{fields:[{name:"Title",type:"ProjectV2Field"},{name:"Status",type:"ProjectV2SingleSelectField",options:($o|split(",")|map({id:.,name:.}))}],totalCount:2}' ;;
     *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 STUB
@@ -125,6 +130,28 @@ doctor_passes_a_healthy_project() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     [[ $(grep -c '^ok ' <<<"$out") -eq 20 ]] || fail "expected twenty ok lines"
+}
+
+board_status_options_are_checked() {
+    echo "$healthy" > .codeo/config.json
+    run
+    grep -q '^ok board: every configured project is readable' <<<"$out" || fail "full set should pass: $out"
+    GH_STATUS_OPTS="Backlog,Ready,In progress,Done" run
+    grep -q '^fail board: .*Status lacks: In review' <<<"$out" || fail "missing option not named: $out"
+    grep -q 'project 2: Status lacks' <<<"$out" || fail "project number missing: $out"
+    jq '.board.statuses = {inReview: "Review"}' <<<"$healthy" > .codeo/config.json
+    GH_STATUS_OPTS="Backlog,Ready,In progress,Review,Done" run
+    grep -q '^ok board:' <<<"$out" || fail "renamed status not honoured: $out"
+    GH_STATUS_OPTS="Backlog,Ready,In progress,In review,Done" run
+    grep -q '^fail board: .*Status lacks: Review' <<<"$out" || fail "renamed status not required: $out"
+    echo "$healthy" > .codeo/config.json
+    GH_FIELDS_FAIL=1 run
+    grep -q '^fail board:' <<<"$out" || fail "unreadable field list passed: $out"
+    GH_NO_STATUS=1 run
+    grep -q '^fail board: .*no Status field' <<<"$out" || fail "missing Status field passed: $out"
+    jq '.board.projects = [2,5]' <<<"$healthy" > .codeo/config.json
+    run
+    grep -q '^ok board:' <<<"$out" || fail "plural projects: $out"
 }
 
 doctor_fails_when_the_board_scope_is_missing() {
@@ -1099,7 +1126,7 @@ doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away() {
 
 doctor_config_keys_lets_the_free_maps_name_anything() {
     jq '.board.statuses = {ready: "Todo", "Any Thing": "x", deep: {a: 1}} | .labelTypes = {enhancement: "feat", "my label": "chore"}' <<<"$healthy" > .codeo/config.json
-    run
+    GH_STATUS_OPTS="Backlog,Todo,In progress,In review,Done" run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "free map: $out"
 }
@@ -1283,7 +1310,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_names_the_right_command_when_build_is_empty doctor_encodes_a_slash_in_the_base_branch \
     doctor_requires_bash_4_3 doctor_codename_ok_when_valid doctor_codename_ok_when_not_set \
     doctor_codename_fails_when_malformed doctor_codename_is_skipped_when_the_config_is_unusable \
-    doctor_reports_a_todo_marker_as_a_config_failure_and_skips_the_ruleset doctor_passes_a_healthy_project doctor_fails_when_the_board_scope_is_missing \
+    doctor_reports_a_todo_marker_as_a_config_failure_and_skips_the_ruleset doctor_passes_a_healthy_project board_status_options_are_checked doctor_fails_when_the_board_scope_is_missing \
     doctor_ignores_the_project_scope_without_a_board doctor_fails_when_a_suite_command_is_not_installed \
     doctor_fails_when_the_ruleset_lacks_a_required_check doctor_reports_every_failure_not_only_the_first \
     doctor_survives_an_unusable_config \
