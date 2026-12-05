@@ -26,6 +26,7 @@ Most of these come from #194's footprint globs (`.devcontainer/**`, `templates/c
 - *Re-scope:* move some of the shared files out of one of the two issues.
 
 **Answer:**
+Proceed and coordinate: #268 goes on to `/codeo:close` unchanged, and #194 rebases onto it, as its own plan already sequences (engineer, 2026-12-05: "Go with your picks & proceed").
 
 ## Notes
 
