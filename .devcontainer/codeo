@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 27
+# codeo-template: 28
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -138,7 +138,7 @@ DESCRIPTION
     done        prove the issue finished and remove its container or sandbox
     default     show or set the default kind for issue
     update      update codeo and its scripts
-    serve       let the home container start issue containers (Linux host)
+    serve       let the home container start issue containers (Linux, macOS or WSL2 host)
     completion  print the bash or zsh completion script
     help        show help for codeo or one of its commands
 
@@ -246,7 +246,7 @@ SYNOPSIS
   codeo serve hosts
 
 DESCRIPTION
-  Linux or macOS host. install sets up the host service the home container asks to start an issue's
+  Linux, macOS or WSL2 host. install sets up the host service the home container asks to start an issue's
   container: it needs sshd, adds one restricted key line to ~/.ssh/authorized_keys, and fills the
   codeo-serve-<owner> volume the home container mounts read-only; run codeo home first. check reports
   whether the service is installed (the authorized_keys line, serve.conf and the volume are present; it does not contact sshd), and changes nothing. uninstall removes the authorized_keys line, serve.conf and the volume (or, when a container still uses the volume, the key files on it);
@@ -254,7 +254,7 @@ DESCRIPTION
   words are accepted from the command line: the service answers requests from the home container only.
   The pool is more hosts that start issue containers too. add enrols a host over your own ssh login (no prompt: the
   login must work with BatchMode), and the home container's starts then rotate across the pool; the host needs codeo
-  installed with codeo serve install. remove takes a host out, and hosts lists the pool. The pool is the file pool.conf
+  installed and codeo update run on it (not codeo serve install). remove takes a host out, and hosts lists the pool. The pool is the file pool.conf
   in the serve home ($CODEO_HOME), one "<name> <user> <address> <port>" line per host; codeo-pool.sh keeps it. <name> is
   a lowercase letter, then lowercase letters, digits and -, at most 24 characters; local is the home machine's own name.
   codeo shell, rm and done act on the host that holds the container. authorize, deauthorize and holds are
@@ -607,7 +607,7 @@ SYNOPSIS
 DESCRIPTION
   In codeo's own repository, find the highest release tag (vX.Y.Z), or the one --version names, and
   download from that tag, never from main; in any other project download from its base branch
-  (main), where --version is a usage error. Download codeo and its five scripts, check each is a non-empty script, and only then move them
+  (main), where --version is a usage error. Download codeo and its six scripts, check each is a non-empty script, and only then move them
   into place, codeo last. It also downloads the man page and installs it as
   $HOME/.local/share/man/man1/codeo.1, and writes the bash and zsh completions with the new codeo to
   $HOME/.local/share/bash-completion/completions/codeo and
@@ -2159,8 +2159,8 @@ upd_completions() {
     return 0
 }
 
-# cmd_update: replace codeo and its five scripts, and the man page, with the release's files. The release's
-# SHA256SUMS is fetched first (one note when it has none). All five scripts are downloaded into a fresh
+# cmd_update: replace codeo and its six scripts, and the man page, with the release's files. The release's
+# SHA256SUMS is fetched first (one note when it has none). All six scripts are downloaded into a fresh
 # directory in the home directory, each verified against the sums, non-empty and starting with "#!", then the
 # man page (verified, non-empty, starting with "."); only then is anything installed, by upd_swap, which puts
 # everything back when a move fails. A man page that cannot be downloaded or installed is only a note on
@@ -2615,13 +2615,13 @@ A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR 
 .br
 \fBcodeo serve hosts\fR
 Let the home container start issue containers on this host, and on a pool of hosts.
-Linux or macOS host.
+Linux, macOS or WSL2 host.
 \fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fBcodeo\-serve\-<owner>\fR volume the home container mounts read-only; run \fBcodeo home\fR first.
 \fBcheck\fR reports whether the service is installed (the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume are present), does not contact \fBsshd\fR, and changes nothing.
 \fBuninstall\fR removes the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume, or, when a container still uses the volume, the key files on it; nothing else is touched.
 No request words are accepted from the command line; the service answers requests from the home container only.
 The pool is more hosts that start issue containers too.
-\fBadd\fR enrols a host over your own ssh login (no prompt: the login must work in BatchMode), and the home container's starts then rotate across the pool; the host needs codeo installed with \fBcodeo serve install\fR.
+\fBadd\fR enrols a host over your own ssh login (no prompt: the login must work in BatchMode), and the home container's starts then rotate across the pool; the host needs codeo installed and \fBcodeo update\fR run on it (not \fBcodeo serve install\fR).
 \fBremove\fR takes a host out and \fBhosts\fR lists the pool.
 The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR" line per host, kept by \fBcodeo\-pool.sh\fR; \fIname\fR is a lowercase letter, then lowercase letters, digits and \-, at most 24 characters, and \fBlocal\fR is the home machine's own name.
 \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.

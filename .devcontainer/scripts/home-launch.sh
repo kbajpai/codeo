@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 3
+# codeo-template: 4
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -176,7 +176,7 @@ pool_main() {
     }
 
     # Ask every host: status <N> for start and status, ping for ping.
-    local answered=0
+    local answered=0 last_err
     qwords[0]=$verb
     if [[ "$verb" != ping ]]; then qwords[0]=status qwords[1]=${words[1]}; fi
     for ((i = 0; i < n; i++)); do
@@ -184,6 +184,9 @@ pool_main() {
         pline[i]=$(serve_line "$i")
         if ((prc == 255)) || [[ -z "${pline[i]}" ]]; then
             pdown[i]=1
+            # ssh's own last word (a changed host key, a refused login) is the reason; the single-host path prints it too.
+            last_err=$(grep -v '^[[:space:]]*$' "$tmp/err.$i" 2>/dev/null | tail -n 1) || true
+            if [[ -n "$last_err" ]]; then echo "home-launch: ${pname[i]}: $last_err" >&2; fi
         else
             pdown[i]=0
             answered=$((answered + 1))

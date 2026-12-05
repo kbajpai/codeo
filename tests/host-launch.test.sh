@@ -496,6 +496,13 @@ t_serve_live_documents_pool_and_platform() {
     [[ "$rc" -eq 2 ]] || fail "an unknown flag exited $rc, expected 2"
     [[ -z "$out" ]] || fail "an unknown flag printed on stdout (a live action ran?): $out"
     grep -q '^usage:' "$err" || fail 'an unknown flag printed no usage line'
+    local spec
+    for spec in 'a b=u@h' 'a=u@h;id' '-a=u@h' 'a=-u@h' 'a=u@-h' 'a=u@' 'a==u@h' '=u@h' 'a=@h' 'a=u@h:0' 'a=u@h:65536' 'a=u@h:' 'A=u@h' 'a=u@h x' 'a=1u@h'; do
+        out=$(bash "$live" --pool "$spec" 2>"$err") && rc=0 || rc=$?
+        [[ "$rc" -eq 2 ]] || fail "--pool '$spec' exited $rc, expected 2"
+        [[ -z "$out" ]] || fail "--pool '$spec' printed on stdout: $out"
+        grep -q '^usage:' "$err" || fail "--pool '$spec' printed no usage line"
+    done
 }
 
 t_readme_documents_the_pool() {

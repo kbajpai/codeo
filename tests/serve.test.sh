@@ -994,6 +994,7 @@ t_request_refuses_authorize_deauthorize_holds() {
         [[ "$err" == "serve: refused: unknown request" ]] || fail "'$c': $err"
     done
     [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "wrote authorized_keys"
+    [[ ! -s "$calls" ]] || fail "a stub was called: $(<"$calls")"
 }
 
 t_start_exports_track_host_name() {

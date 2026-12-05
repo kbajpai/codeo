@@ -245,7 +245,10 @@ for a in "$@"; do
     case "$a" in *@*) [[ -z "$t" ]] && t=$a ;; esac
 done
 [[ -n "$t" ]] || exit 99
-if [[ -e "$d/ans/$t.down" ]]; then echo "ssh: connect to host $t: timed out" >&2; exit 255; fi
+if [[ -e "$d/ans/$t.down" ]]; then
+    if [[ -s "$d/ans/$t.down" ]]; then cat "$d/ans/$t.down" >&2; else echo "ssh: connect to host $t: timed out" >&2; fi
+    exit 255
+fi
 [[ -e "$d/ans/$t.$verb" ]] && cat "$d/ans/$t.$verb"
 [[ -e "$d/ans/$t.$verb.err" ]] && cat "$d/ans/$t.$verb.err" >&2
 if [[ -e "$d/ans/$t.$verb.rc" ]]; then exit "$(cat "$d/ans/$t.$verb.rc")"; fi
@@ -291,6 +294,19 @@ t_down_host_is_skipped_and_reported() {
         [[ "$(grep -c 'skipped b' <<<"$hl_err")" == 1 ]] || fail "skipped lines: $hl_err"
     done
     [[ "$(hp_starts)" == "ua@ha uc@hc ua@ha " ]] || fail "starts: $(hp_starts)"
+}
+
+t_down_host_shows_ssh_last_line() {
+    hp_three diag
+    printf 'Warning: noise\nHost key verification failed.\n\n' >"$hl_dir/ans/ub@hb.down"
+    hp_run start 1 feat/1-x
+    expect_rc 0
+    [[ "$hl_err" == *"home-launch: b: Host key verification failed."* ]] || fail "ssh line: $hl_err"
+    [[ "$hl_err" != *"noise"* ]] || fail "more than the last line: $hl_err"
+    [[ "$(grep -c 'skipped b: did not answer' <<<"$hl_err")" == 1 ]] || fail "skipped line: $hl_err"
+    [[ "$(hp_starts)" == "ua@ha " ]] || fail "starts: $(hp_starts)"
+    hp_run start 2 feat/2-x
+    [[ "$(hp_starts)" == "ua@ha uc@hc " ]] || fail "next healthy host: $(hp_starts)"
 }
 
 t_skipped_host_does_not_move_the_cursor_past_the_used_one() {
@@ -447,6 +463,7 @@ cases=(
     t_home_has_no_engine_calls
     t_rotates_across_three_hosts
     t_down_host_is_skipped_and_reported
+    t_down_host_shows_ssh_last_line
     t_skipped_host_does_not_move_the_cursor_past_the_used_one
     t_all_down_exits_3_and_starts_nothing
     t_held_elsewhere_refuses_before_any_start

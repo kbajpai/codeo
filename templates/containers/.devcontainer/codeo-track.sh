@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 2
+# codeo-template: 3
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
 # macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
@@ -105,7 +105,9 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_REPO_URL    the repository whose issue is edited (default: origin of the current directory,
                     else https://github.com/@REPO_SLUG@.git)
-  CODEO_TRACK_HOST  the host name written to a row, instead of hostname
+  CODEO_TRACK_HOST  the host name written to a row, instead of the name in serve.conf, else hostname
+  CODEO_SERVE_HOME  where serve.conf is read for the host name when CODEO_TRACK_HOST is unset (default $CODEO_HOME)
+  CODEO_HOME        the codeo home (default ~/@CODENAME@)
   CODEO_TRACK_NOW   the time written to a row, instead of the current UTC time
   CODEO_TRACK_TTY   set to 1, confirm reads the answer from stdin instead of requiring a terminal
 
@@ -145,7 +147,24 @@ repo_slug() {
 }
 
 now() { if [[ -n ${CODEO_TRACK_NOW:-} ]]; then printf '%s\n' "$CODEO_TRACK_NOW"; else date -u +%Y-%m-%dT%H:%M:%SZ; fi; }
-this_host() { if [[ -n ${CODEO_TRACK_HOST:-} ]]; then printf '%s\n' "$CODEO_TRACK_HOST"; else hostname 2>/dev/null || uname -n; fi; }
+machine_host() { { hostname || uname -n; } 2>/dev/null || true; }
+# The service exports CODEO_TRACK_HOST=<serve.conf name> when it starts a container, so a row it wrote names that
+# host; `rm` runs without it. With no CODEO_TRACK_HOST the name= line of serve.conf (read with a line loop, never
+# sourced, and only when it is a valid pool name) stands in; else the machine's hostname.
+conf_name() {
+    local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}/serve.conf" line v=
+    [[ -r $conf ]] || return 1
+    while IFS= read -r line || [[ -n $line ]]; do
+        case $line in name=*) v=${line#name=} ;; esac
+    done < "$conf"
+    [[ $v =~ ^[a-z][a-z0-9-]{0,23}$ ]] || return 1
+    printf '%s\n' "$v"
+}
+this_host() {
+    if [[ -n ${CODEO_TRACK_HOST:-} ]]; then printf '%s\n' "$CODEO_TRACK_HOST"
+    elif conf_name; then :
+    else machine_host; fi
+}
 
 tmp_files=()
 cleanup() { local f; for f in ${tmp_files[@]+"${tmp_files[@]}"}; do rm -f "$f"; done; }
@@ -352,14 +371,14 @@ cmd_add() {
 
 cmd_mark() {
     [[ $# -eq 4 ]] || usage
-    local n=$1 kind=$2 name=$3 status=$4 host removed r k nm h s c rm changed=0 i=0 hint note
+    local n=$1 kind=$2 name=$3 status=$4 host mhost removed r k nm h s c rm changed=0 i=0 hint note
     valid_num "$n" && valid_kind "$kind" && valid_text "$name" || usage
     case $status in
         removed) ;;
         deleted) [[ $kind == branch ]] || usage ;;
         *) usage ;;
     esac
-    host=$(this_host)
+    host=$(this_host); mhost=$(machine_host)
     removed=$(now)
     hint="set $kind \`$name\` to $status ($removed) in the tracking comment by hand"
     local attempt=0 rc
@@ -372,7 +391,7 @@ cmd_mark() {
         [[ -n $cid ]] || { printf '%s\n' "$note"; return 0; }
         for r in ${rows[@]+"${rows[@]}"}; do
             IFS='|' read -r k nm h s c rm <<< "$r"
-            if [[ $k == "$kind" && $nm == "$name" && $s == active ]] && { [[ $kind == branch ]] || [[ $h == "$host" ]]; }; then
+            if [[ $k == "$kind" && $nm == "$name" && $s == active ]] && { [[ $kind == branch ]] || [[ $h == "$host" || $h == "$mhost" ]]; }; then
                 rows[$i]="$k|$nm|$h|$status|$c|$removed"
                 changed=1
             fi

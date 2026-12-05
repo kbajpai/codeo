@@ -93,6 +93,25 @@ help_text() {
     sed -n '2,/^set -euo pipefail/p' "${BASH_SOURCE[0]}" | grep '^#' | sed 's/^# \{0,1\}//'
 }
 
+# valid_spec <spec>: name=user@address[:port] with the shapes codeo-pool.sh accepts, else return 1.
+valid_spec() {
+    local spec=$1 name user rest addr port=
+    [[ "$spec" == *=*@* ]] || return 1
+    name=${spec%%=*}
+    rest=${spec#*=}
+    user=${rest%%@*}
+    addr=${rest#*@}
+    [[ "$name" =~ ^[a-z][a-z0-9-]{0,23}$ ]] || return 1
+    [[ "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || return 1
+    if [[ "$addr" =~ ^(.+):([0-9]+)$ ]]; then
+        addr=${BASH_REMATCH[1]}
+        port=${BASH_REMATCH[2]}
+        ((10#$port >= 1 && 10#$port <= 65535)) || return 1
+    fi
+    [[ "$addr" =~ ^[A-Za-z0-9._:-]+$ && "$addr" != -* && "$addr" != *: ]] || return 1
+    return 0
+}
+
 # parse_args <args...>: fill the options before anything runs.
 parse_args() {
     local spec name
@@ -106,7 +125,7 @@ parse_args() {
                 (($# >= 2)) || usage
                 spec=$2
                 name=${spec%%=*}
-                [[ "$spec" == *=*@* && "$name" =~ ^[a-z][a-z0-9-]{0,23}$ ]] || usage
+                valid_spec "$spec" || usage
                 pool_specs="${pool_specs}${name} ${spec#*=}"$'\n'
                 pool_names="$pool_names $name"
                 shift 2
@@ -404,7 +423,11 @@ pool_start() {
             fail "$3: status $1 says missing on $n" "output: $out"
         fi
     done
-    run bash "$root/.devcontainer/codeo-pool.sh" holder "$1"
+    # stdout only: a "skipped <name>: did not answer" note goes to stderr and must not decide the comparison.
+    set +e
+    out=$(bash "$root/.devcontainer/codeo-pool.sh" holder "$1" 2>/dev/null)
+    rc=$?
+    set -e
     if ((rc == 0)) && [[ "$out" == "$started_on" ]]; then
         pass "$3: holder $1 resolves to $started_on"
     else
