@@ -244,6 +244,14 @@ remote() {
     fi
 }
 
+# restore_pool <snapshot dir> <pool.conf> <pool.known_hosts>: put the two files back as the snapshot held them (absent
+# when it holds none) and remove the snapshot.
+restore_pool() {
+    if [[ -f "$1/conf" ]]; then cp -p "$1/conf" "$2"; else rm -f "$2"; fi
+    if [[ -f "$1/known" ]]; then cp -p "$1/known" "$3"; else rm -f "$3"; fi
+    rm -rf "$1"
+}
+
 # cmd_add <name> <user>@<address>[:<port>]
 cmd_add() {
     local name=$1 target=$2 user address port=22 rest entries answer line platform="" hk_type="" hk_blob="" authorized=""
@@ -288,9 +296,23 @@ cmd_add() {
     [[ "$hk_type" =~ ^[a-z0-9@.-]+$ && "$hk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "$address did not answer with a host key"
     [[ "$authorized" == "$name" ]] || die "$address did not confirm the name $name"
     mkdir -p "$(serve_home)"
-    printf '%s %s %s %s\n' "$name" "$user" "$address" "$port" >>"$(pool_conf)"
-    printf '%s %s %s\n' "$(spec_of "$address" "$port")" "$hk_type" "$hk_blob" >>"$(pool_known_hosts)"
-    cmd_sync
+    # Snapshot both files; any failure after the append (the sync, or an interrupt) puts them back byte for byte.
+    local snap pc pk
+    pc=$(pool_conf)
+    pk=$(pool_known_hosts)
+    snap=$(mktemp -d "$(serve_home)/.pool-snap.XXXXXX")
+    [[ ! -f "$pc" ]] || cp -p "$pc" "$snap/conf"
+    [[ ! -f "$pk" ]] || cp -p "$pk" "$snap/known"
+    trap 'restore_pool "$snap" "$pc" "$pk"; exit 1' INT TERM HUP
+    printf '%s %s %s %s\n' "$name" "$user" "$address" "$port" >>"$pc"
+    printf '%s %s %s\n' "$(spec_of "$address" "$port")" "$hk_type" "$hk_blob" >>"$pk"
+    if ! (cmd_sync); then
+        restore_pool "$snap" "$pc" "$pk"
+        echo "pool: $name was not added, but its key is already authorized on $user@$address; remove it there with: codeo serve deauthorize $pk_type $pk_blob (run it through ssh on that host)" >&2
+        exit 1
+    fi
+    trap - INT TERM HUP
+    rm -rf "$snap"
     echo "pool: added $name ($platform)"
 }
 
@@ -305,7 +327,12 @@ cmd_remove() {
     [[ "$found" == 1 ]] || die "$name is not in the pool"
     need_docker
     public_key
-    if ! remote "$u" "$a" "$p" "deauthorize $pk_type $pk_blob" >/dev/null; then
+    # Another entry on the same address and port still needs the shared key there and the host key here.
+    local shared=0 n2 u2 a2 p2
+    while read -r n2 u2 a2 p2; do
+        [[ "$n2" != "$name" && "$a2" == "$a" && "$p2" == "$p" ]] && shared=1
+    done <<<"$entries"
+    if [[ "$shared" == 0 ]] && ! remote "$u" "$a" "$p" "deauthorize $pk_type $pk_blob" >/dev/null; then
         echo "pool: warning: $u@$a did not answer; the entry is removed here, so run this there: codeo serve deauthorize $pk_type $pk_blob" >&2
     fi
     spec=$(spec_of "$a" "$p")
@@ -316,7 +343,7 @@ cmd_remove() {
     done <"$(pool_conf)"
     mv -f "$new" "$(pool_conf)"
     f=$(pool_known_hosts)
-    if [[ -f "$f" ]]; then
+    if [[ "$shared" == 0 && -f "$f" ]]; then
         new=$(mktemp "$f.XXXXXX")
         while IFS= read -r line || [[ -n "$line" ]]; do
             line2=${line%% *}

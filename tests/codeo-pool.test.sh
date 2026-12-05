@@ -267,6 +267,45 @@ t_pool_conf_with_bad_fields_is_refused_on_read() {
     [[ "$rc" == 1 ]] || fail "a repeated name was accepted"
 }
 
+t_add_sync_failure_restores_the_pool_files() {
+    reset
+    answer linux a
+    run_pool add a eng@10.0.0.4
+    answer linux b
+    cp "$home/pool.conf" "$scratch/conf.before"
+    cp "$home/pool.known_hosts" "$scratch/known.before"
+    echo 1 >"$POOL_CTL/run_rc"
+    run_pool add b eng@10.0.0.5
+    [[ "$rc" == 1 ]] || fail "rc=$rc"
+    cmp -s "$home/pool.conf" "$scratch/conf.before" || fail "pool.conf changed: $(cat "$home/pool.conf")"
+    cmp -s "$home/pool.known_hosts" "$scratch/known.before" || fail "pool.known_hosts changed"
+    [[ "$err" == *"codeo serve deauthorize ssh-ed25519 $pubkey_blob"* ]] || fail "no manual deauthorize line: $err"
+    rm -f "$POOL_CTL/run_rc"
+    run_pool add b eng@10.0.0.5
+    [[ "$rc" == 0 ]] || fail "a retry was refused: rc=$rc err=$err"
+    # First add on an empty pool: the files are absent again after a failure.
+    reset
+    echo 1 >"$POOL_CTL/run_rc"
+    run_pool add b eng@10.0.0.5
+    [[ ! -e "$home/pool.conf" && ! -e "$home/pool.known_hosts" ]] || fail "files left after a failed first add"
+}
+
+t_remove_keeps_shared_host_key_and_authorization() {
+    reset
+    run_pool add b eng@10.0.0.5
+    answer linux c
+    run_pool add c eng@10.0.0.5
+    : >"$POOL_CALLS"
+    run_pool remove b
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(ssh_calls)" != *deauthorize* ]] || fail "deauthorized a host another entry uses: $(ssh_calls)"
+    [[ "$(grep -c '^10.0.0.5 ' "$home/pool.known_hosts")" == 2 ]] || fail "host key lines: $(cat "$home/pool.known_hosts")"
+    run_pool remove c
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(ssh_calls)" == *deauthorize* ]] || fail "last remove did not deauthorize"
+    [[ ! -s "$home/pool.known_hosts" ]] || fail "host key left: $(cat "$home/pool.known_hosts")"
+}
+
 t_help_and_usage() {
     reset
     run_pool --help
@@ -290,6 +329,8 @@ cases=(
     t_hosts_lists_local_and_pool
     t_sync_sends_pool_and_known_hosts_on_stdin_only
     t_pool_conf_with_bad_fields_is_refused_on_read
+    t_add_sync_failure_restores_the_pool_files
+    t_remove_keeps_shared_host_key_and_authorization
     t_help_and_usage
 )
 
