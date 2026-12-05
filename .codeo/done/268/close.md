@@ -48,7 +48,16 @@ What must change: the three tests must give the same result on a machine with do
 
 qc round at review: 6
 
+### Round 3 — pull request updated
+2026-12-05
+(send-back from close.md round 2)
+
+#287 https://github.com/kbajpai/codeo/pull/287
+
+The CI failure of round 2 is fixed in `tests/serve.test.sh` (implement round 7; no product code changed), and `/codeo:qc` round 7 cleared it: verdict clear, graded base `6d076a5337c58ec081d5de521a6c09af917e3496`, newer than `qc round at review: 6`. The dossier is archived again.
+
 ## Log
 
 - 2026-12-05 — archived the dossier, opened #287, board: In review on #268 · cost: codeo 1.0.14 · 3m · sonnet-5-5 31k in + 1.7M cached / 4k out
 - 2026-12-05 — sent back to implement: CI tests failing on #287, board: In progress on #268 · cost: codeo 1.0.14 · 16m · sonnet-5-5 38k in + 4.1M cached / 9k out
+- 2026-12-05 — returned from review: archived the dossier, recorded qc round 7 as clear, commented on #287, board: In review on #268 · cost: codeo 1.0.14 · 0m · sonnet-5-5 100k in + 380k cached / 2k out
