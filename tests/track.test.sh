@@ -23,6 +23,7 @@ mkdir -p "$stub_bin"
 # $state/race (a table row): before the stub serves a comment body for the second time it inserts that
 # row into the table and deletes the file; $state/raceall does so (a fresh row) before EVERY read from the
 # second on. $state/reads_<id> counts the body reads.
+# $state/nologin: `gh api user` fails; STUB_LOGIN is the login it answers (default alice).
 # $state/after_patch (a sed script) is applied to the written body right after a PATCH, while
 # $state/after_patch_n holds a count left (or "all"), simulating another writer's later write;
 # $state/stale_once (a body): the first body read after a PATCH serves it instead; $state/failverify:
@@ -52,6 +53,10 @@ case $method in
     GET)
         [[ -f $GH_STATE/failread ]] && exit 1
         case $path in
+            user)
+                [[ -f $GH_STATE/nologin ]] && exit 1
+                [[ $jq == .login ]] || { echo "gh-stub: user wants --jq .login" >&2; exit 1; }
+                echo "${STUB_LOGIN:-alice}"; exit 0 ;;
             repos/acme/widgets/issues/*/comments)
                 n=${path#repos/acme/widgets/issues/}; n=${n%/comments}
                 if [[ $jq != *author_association* || $jq != *startswith* ]]; then
@@ -634,6 +639,76 @@ printf 'name=-lab\n' > "$conf_home/serve.conf"
 run_nohost mark 152 container c1 removed
 assert_has ignored2 "no active container c1 row on $real_host" "$out"
 export CODEO_TRACK_NOW=2026-11-22T10:00:00Z
+
+
+case_desc=override_verb_appends_a_line
+reset; fixture 77 '| container | `c1` | box1 | active | 2026-11-01T00:00:00Z | |'
+before_table=$(grep '^|' "$state/body_77")
+run override 152 bob 'bob is out'
+assert_eq rc 0 "$rc"; assert_eq out "" "$out"
+b=$(body 77)
+assert_eq table "$before_table" "$(printf '%s\n' "$b" | grep '^|')"
+assert_has line '- 2026-11-22 — override: alice over bob: "bob is out"' "$b"
+assert_has note "My own note above the table." "$b"
+assert_has footer "footer kept" "$b"
+assert_has patch "PATCH repos/acme/widgets/issues/comments/77" "$(calls)"
+assert_not post "POST" "$(calls)"
+tbl_end=$(printf '%s\n' "$b" | grep -n '^|' | tail -n1 | cut -d: -f1)
+line_at=$(printf '%s\n' "$b" | grep -n '^- 2026-11-22 — override:' | head -n1 | cut -d: -f1)
+[[ $line_at -gt $tbl_end ]] || fail "line is not below the table ($line_at <= $tbl_end)"
+STUB_LOGIN=carol run override 152 bob 'second one'
+assert_eq rc2 0 "$rc"
+b=$(body 77)
+assert_has first '- 2026-11-22 — override: alice over bob: "bob is out"' "$b"
+assert_has second '- 2026-11-22 — override: carol over bob: "second one"' "$b"
+assert_eq table2 "$before_table" "$(printf '%s\n' "$b" | grep '^|')"
+STUB_LOGIN=carol run override 152 bob 'second one'
+assert_eq twice 2 "$(printf '%s\n' "$(body 77)" | grep -c 'carol over bob: "second one"')"
+
+case_desc=override_verb_creates_the_comment_when_there_is_none
+reset
+run override 152 bob 'bob is out'
+assert_eq rc 0 "$rc"
+assert_has line '- 2026-11-22 — override: alice over bob: "bob is out"' "$(body 99)"
+assert_has hdr "$hdr" "$(body 99)"
+
+case_desc=override_verb_fails_closed_when_the_comment_cannot_be_read
+reset; fixture 77 '| container | `c1` | box1 | active | 2026-11-01T00:00:00Z | |'
+touch "$state/failread"
+run override 152 bob 'x'
+assert_eq rc 3 "$rc"; assert_eq lines 1 "$(nlines "$out")"; assert_has track "track: " "$out"
+assert_not patch PATCH "$(calls)"
+rm -f "$state/failread"; touch "$state/failbody"
+run override 152 bob 'x'
+assert_eq rc2 3 "$rc"; assert_eq lines2 1 "$(nlines "$out")"; assert_has track2 "track: " "$out"
+assert_not patch2 PATCH "$(calls)"
+
+case_desc=override_verb_fails_closed_when_the_login_cannot_be_read
+reset; fixture 77 '| container | `c1` | box1 | active | 2026-11-01T00:00:00Z | |'
+touch "$state/nologin"
+run override 152 bob 'x'
+assert_eq rc 3 "$rc"; assert_eq lines 1 "$(nlines "$out")"; assert_has track "track: " "$out"
+assert_not patch PATCH "$(calls)"; assert_not post POST "$(calls)"
+assert_not written "override:" "$(body 77)"
+
+case_desc=override_verb_fails_closed_when_the_write_cannot_be_verified
+reset; fixture 77 '| container | `c1` | box1 | active | 2026-11-01T00:00:00Z | |'
+touch "$state/failverify"
+run override 152 bob 'x'
+assert_eq rc 3 "$rc"; assert_eq lines 1 "$(nlines "$out")"; assert_has track "track: " "$out"
+
+case_desc=override_verb_usage_errors
+reset; fixture 77 '| container | `c1` | box1 | active | 2026-11-01T00:00:00Z | |'
+run override; assert_eq rc0 2 "$rc"
+assert_has usage "usage: codeo-track.sh override <N> <owner> <words>" "$out"
+run override 152 bob; assert_eq rc1 2 "$rc"
+run override 152 bob ''; assert_eq rc2 2 "$rc"
+run override 152 '' 'x'; assert_eq rc3 2 "$rc"
+run override abc bob 'x'; assert_eq rc4 2 "$rc"
+run override 152 bob 'x' extra; assert_eq rc5 2 "$rc"
+run override 152 bob $'a\nb'; assert_eq rc6 2 "$rc"
+assert_eq nocalls "" "$(calls)"
+run --help; assert_has help "codeo-track.sh override <N> <owner> <words>" "$out"
 
 if ((failures)); then echo "$failures failure(s)"; exit 1; fi
 echo "all cases passed"
