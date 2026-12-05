@@ -113,6 +113,23 @@ None.
 
 **Deviations / left alone:** F32-F34 and the earlier non-blocking findings are deliberately not in this round. The fix was reviewed by reading the diff and re-running codeo-command, not by a separate reviewer dispatch.
 
+### Round 7 — 2026-12-05
+(send-back from close.md round 2)
+
+**Base branch:** `sync-main.sh`: the branch already contains origin/main; `overlap.sh 268` printed nothing new.
+
+**Built (fixing the CI failure on the pull request):** CI's `tests` check failed on three tests in `tests/serve.test.sh` that depend on the machine they run on; they passed in the dev container (no docker, login `dev`) and failed on the runner (a real `/usr/bin/docker`, login `runner`). The finding held against the tests.
+- `t_status_tells_a_missing_container_from_a_docker_that_cannot_answer` and `t_authorize_without_docker_refuses_before_writing` hid docker by moving the stub aside while the real `PATH` stayed appended. A new helper `mk_nodocker` builds a `PATH` of symlinks to the stubs without docker and to the real tools the service needs, and `req` and `verb` use it through `run_path`; no real docker can be found.
+- `t_install_saves_known_hosts_and_syncs_the_pool` takes the login name from `id -un` instead of the literal `dev`.
+- Only `tests/serve.test.sh` changed; no product code. A scan of the other tests found none that hides a docker stub or hard-codes a login name (the `/home/dev` and `host_user=dev` hits are image or stub constants).
+- Run under CI-like conditions, with a fake `docker` (exit 99) at the end of `PATH`, `USER=runner` and an `id` printing `runner`: `serve` passes; before the change the same conditions failed all three tests. host, host-launch, codeo-pool, home-launch, meta, serve-portable, owner and cmd-mode also pass under those conditions.
+
+**Documentation changed:** none.
+
+**Build:** suite `shell`, build command `true`: ok. `containers.sh --check` and `man-embed.sh --check` clean. The whole suite is `/codeo:qc`'s.
+
+**Deviations / left alone:** F32-F39 and the earlier non-blocking findings. The fix was reviewed by reading the diff and re-running `tests/run.sh serve` with a fake docker at the end of `PATH` and a fake `id`, not by a separate reviewer dispatch.
+
 ## Log
 
 - 2026-12-05 — implemented, plan tasks 1-11 (12 is the engineer's) · cost: codeo 1.0.14 · 119m · sonnet-5-5 2M in + 57M cached / 398k out
@@ -121,3 +138,4 @@ None.
 - 2026-12-05 — round 4, fixes for qc round 3 (F18, F19, F20) · cost: codeo 1.0.14 · 33m · sonnet-5-5 212k in + 8M cached / 42k out
 - 2026-12-05 — round 5, fixes for qc round 4 (F25, F27, F28, F29) · cost: codeo 1.0.14 · 26m · sonnet-5-5 102k in + 3.3M cached / 16k out
 - 2026-12-05 — round 6, fix for qc round 5 (F31) · cost: codeo 1.0.14 · 11m · sonnet-5-5 82k in + 2.2M cached / 11k out
+- 2026-12-05 — round 7, fix for close round 2 (CI: serve tests depended on docker and login name) · cost: codeo 1.0.14 · 6m · sonnet-5-5 83k in + 2.4M cached / 13k out
