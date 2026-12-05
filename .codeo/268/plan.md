@@ -24,6 +24,7 @@ What exists today, in short: `codeo serve install` runs on one Linux host, makes
 - *C — a file you edit by hand on the volume:* no new command, but the volume is root-owned and read-only in the home container, so every edit is a `docker run` line.
 
 **Answer:**
+Go with the recommendation: A, a per-engineer `~/codeo/pool.conf` on the home machine, written to the volume by `codeo serve add|remove|hosts`; the home machine is in the pool only when added, as `local` (engineer, 2026-12-05: "Go with your picks").
 
 ### Q2 — How does the home container authenticate to each host: one key for the whole pool, or one key per host?
 
@@ -37,6 +38,7 @@ What exists today, in short: `codeo serve install` runs on one Linux host, makes
 A and B need your own SSH login from the home machine to each host at setup time. Say so if some host allows only the restricted key.
 
 **Answer:**
+Go with the recommendation: A, one key pair for the pool, made on the home machine; `codeo serve add` installs the public half over the engineer's own SSH login (engineer, 2026-12-05: "Go with your picks").
 
 ### Q3 — How do `codeo shell`, `codeo rm` and `codeo done <N>` act on the host that holds the container?
 
@@ -50,6 +52,7 @@ A and B need your own SSH login from the home machine to each host at setup time
 **And where is the holder recorded?** I propose the issue's tracking comment, which both the home container and every host can already read and write through `gh`: its `Host` column is filled with the pool name of the host that created the container (today it holds that machine's `hostname`). When the comment is missing or names no live container, `codeo` asks each pool host `status <N>` and uses the one that answers `running` or `stopped`. The alternative is a file on the home machine, which the home container (where the start is made) cannot write. Say if you want the file instead.
 
 **Answer:**
+Go with the recommendation: A, run `codeo` on the holding host over SSH with the engineer's own login; the holder is recorded in the issue's tracking comment (its `Host` column), falling back to asking each pool host `status <N>` (engineer, 2026-12-05: "Go with your picks").
 
 ### Q4 — Which real machines can prove "runs on macOS and WSL2", and how is Docker set up on them?
 
@@ -62,6 +65,7 @@ A and B need your own SSH login from the home machine to each host at setup time
 **Options for 1:** *all three, live* · *Linux and one other, the rest stubbed and documented as unverified* · *stubs only for macOS and WSL2*.
 
 **Answer:**
+Go with my picks (engineer, 2026-12-05: "Go with your picks"); the engineer gave no machine list, so these are mine: Linux is proved live; macOS and WSL2 are proved by the stubbed tests plus `tests/serve-live.sh`, extended and run by the engineer where a machine exists, and documented as unverified until it has run there. WSL2 supported with the engine installed inside the distribution; Docker Desktop's WSL integration is documented as not supported. macOS: the service gets a Docker configuration of its own with no credential helper; Docker Desktop, OrbStack and Colima are all accepted.
 
 ### Q5 — One pull request, or two?
 
@@ -72,6 +76,7 @@ A and B need your own SSH login from the home machine to each host at setup time
 - *Two:* I file the portability half as its own issue through `/codeo:issue` and this plan keeps the pool. Smaller reviews, but #268's fourth criterion moves to the new issue and the pool cannot be tried on a Mac until it merges.
 
 **Answer:**
+Go with the recommendation: one pull request, portability tasks first (engineer, 2026-12-05: "Go with your picks").
 
 ## Notes
 
