@@ -40,6 +40,7 @@ cat >"$scratch/bin/docker" <<'STUB'
 echo "docker $*" >>"$POOL_CALLS"
 case "$1" in
     image) exit 0 ;;
+    ps) cat "$POOL_CTL/ps_out" 2>/dev/null || true; exit "$(cat "$POOL_CTL/ps_rc" 2>/dev/null || echo 0)" ;;
     run)
         case "$*" in
             *":/d:ro"*)
@@ -66,7 +67,10 @@ cat >"$scratch/bin/ssh" <<'STUB'
 case "$*" in
     *deauthorize*) [[ ! -f "$POOL_CTL/ssh_fail_deauthorize" ]] || exit 255 ;;
 esac
-cat "$POOL_CTL/ssh_out" 2>/dev/null || true
+h=""
+for a in "$@"; do case "$a" in *@*) h=${a#*@} ;; esac; done
+[[ -z "$h" || ! -f "$POOL_CTL/ssh_rc_$h" ]] || exit "$(cat "$POOL_CTL/ssh_rc_$h")"
+if [[ -n "$h" && -f "$POOL_CTL/ssh_out_$h" ]]; then cat "$POOL_CTL/ssh_out_$h"; else cat "$POOL_CTL/ssh_out" 2>/dev/null || true; fi
 exit "$(cat "$POOL_CTL/ssh_rc" 2>/dev/null || echo 0)"
 STUB
 cat >"$scratch/bin/ssh-keygen" <<'STUB'
@@ -74,7 +78,15 @@ cat >"$scratch/bin/ssh-keygen" <<'STUB'
 echo "ssh-keygen $*" >>"$POOL_CALLS"
 exit 1
 STUB
-chmod +x "$scratch/bin/docker" "$scratch/bin/ssh" "$scratch/bin/ssh-keygen"
+# tracker stub: logs its arguments; prints track_out, exits track_rc.
+cat >"$scratch/track" <<'STUB'
+#!/bin/bash
+echo "track $*" >>"$POOL_CALLS"
+cat "$POOL_CTL/track_out" 2>/dev/null || true
+exit "$(cat "$POOL_CTL/track_rc" 2>/dev/null || echo 0)"
+STUB
+export CODEO_TRACK="$scratch/track"
+chmod +x "$scratch/bin/docker" "$scratch/bin/ssh" "$scratch/bin/ssh-keygen" "$scratch/track"
 
 # reset: a fresh serve home with a serve.conf, an answer that authorizes any name, and no calls.
 reset() {
@@ -306,6 +318,128 @@ t_remove_keeps_shared_host_key_and_authorization() {
     [[ ! -s "$home/pool.known_hosts" ]] || fail "host key left: $(cat "$home/pool.known_hosts")"
 }
 
+# pool3: a pool of b, c and d (ports 22, 2222, 22), and no answer from any of them yet.
+pool3() {
+    reset
+    printf 'b eng 10.0.0.2 22\nc eng 10.0.0.3 2222\nd eng 10.0.0.4 22\n' >"$home/pool.conf"
+    : >"$POOL_CALLS"
+}
+
+t_holder_is_local_without_a_pool() {
+    reset
+    run_pool holder 5
+    [[ "$rc" == 0 && "$out" == local ]] || fail "rc=$rc out=$out err=$err"
+    [[ -z "$(ssh_calls)" && -z "$(docker_calls)" ]] || fail "asked something: $(cat "$POOL_CALLS")"
+}
+
+t_holder_is_local_when_this_docker_has_it() {
+    pool3
+    printf 'other\ncodeo-tester-5\n' >"$POOL_CTL/ps_out"
+    run_pool holder 5
+    [[ "$rc" == 0 && "$out" == local ]] || fail "rc=$rc out=$out err=$err"
+    [[ -z "$(ssh_calls)" ]] || fail "asked a host: $(ssh_calls)"
+    printf 'codeo-6\n' >"$POOL_CTL/ps_out"
+    run_pool holder 6
+    [[ "$out" == local ]] || fail "legacy name: out=$out"
+    printf 'codeo-tester-55\n' >"$POOL_CTL/ps_out"
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    run_pool holder 5
+    [[ "$rc" != 0 ]] || fail "codeo-tester-55 matched #5"
+}
+
+t_holder_from_the_tracking_comment_is_verified() {
+    pool3
+    echo c >"$POOL_CTL/track_out"
+    echo 'serve: holds codeo-tester-5' >"$POOL_CTL/ssh_out"
+    run_pool holder 5
+    [[ "$rc" == 0 && "$out" == c ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$(grep -c '^ssh ' "$POOL_CALLS")" == 1 ]] || fail "more than the one confirming ssh: $(ssh_calls)"
+    [[ "$(ssh_calls)" == *"[-p] [2222] [--] [eng@10.0.0.3] [bash -lc 'codeo serve holds 5']" ]] || fail "ssh: $(ssh_calls)"
+    grep -qx 'track holder 5' "$POOL_CALLS" || fail "tracker not asked: $(cat "$POOL_CALLS")"
+}
+
+t_holder_trusts_local_from_the_tracker_and_ignores_a_bad_name() {
+    pool3
+    echo local >"$POOL_CTL/track_out"
+    run_pool holder 5
+    [[ "$rc" == 0 && "$out" == local && -z "$(ssh_calls)" ]] || fail "local: rc=$rc out=$out"
+    printf 'x; rm -rf\n' >"$POOL_CTL/track_out"
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    run_pool holder 5
+    [[ "$rc" != 0 && "$err" == *'no pool host holds #5'* ]] || fail "bad name: rc=$rc err=$err"
+}
+
+t_holder_falls_back_to_asking_every_host() {
+    pool3
+    printf 'track: not recorded\n' >"$POOL_CTL/track_out"
+    echo 3 >"$POOL_CTL/track_rc"
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    echo 'serve: holds codeo-tester-5' >"$POOL_CTL/ssh_out_10.0.0.4"
+    run_pool holder 5
+    [[ "$rc" == 0 && "$out" == d ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$(grep -c '^ssh ' "$POOL_CALLS")" == 3 ]] || fail "not every host asked: $(ssh_calls)"
+    # A tracker naming a host that does not hold it falls back too.
+    pool3
+    echo b >"$POOL_CTL/track_out"
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    echo 'serve: holds codeo-tester-5' >"$POOL_CTL/ssh_out_10.0.0.3"
+    run_pool holder 5
+    [[ "$rc" == 0 && "$out" == c ]] || fail "stale tracker: rc=$rc out=$out err=$err"
+}
+
+t_holder_names_down_hosts_when_none_holds() {
+    pool3
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    echo 255 >"$POOL_CTL/ssh_rc_10.0.0.3"
+    run_pool holder 5
+    [[ "$rc" == 1 && -z "$out" ]] || fail "rc=$rc out=$out"
+    [[ "$err" == *'codeo: skipped c: did not answer'* ]] || fail "no skipped line: $err"
+    [[ "$err" == *'no pool host holds #5'* && "$err" == *' c'* ]] || fail "down host not named: $err"
+    pool3
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    run_pool holder 5
+    [[ "$rc" == 1 && "$err" == *'pool: no pool host holds #5' && "$err" != *skipped* ]] || fail "all answered: rc=$rc err=$err"
+}
+
+t_holder_refuses_when_two_hosts_hold_it() {
+    pool3
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    echo 'serve: holds codeo-tester-5' >"$POOL_CTL/ssh_out_10.0.0.2"
+    echo 'serve: holds codeo-tester-5' >"$POOL_CTL/ssh_out_10.0.0.4"
+    run_pool holder 5
+    [[ "$rc" == 1 && -z "$out" && "$err" == *'more than one pool host holds #5: b d'* ]] || fail "rc=$rc out=$out err=$err"
+}
+
+t_run_builds_the_remote_command_from_fixed_words() {
+    pool3
+    run_pool run c shell 7
+    [[ "$rc" == 0 ]] || fail "shell rc=$rc err=$err"
+    [[ "$(ssh_calls)" == "ssh [-t] [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [-p] [2222] [--] [eng@10.0.0.3] [bash -lc 'codeo shell 7 --container']" ]] ||
+        fail "shell: $(ssh_calls)"
+    : >"$POOL_CALLS"
+    run_pool run b rm 7 --force
+    [[ "$(ssh_calls)" == "ssh [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [--] [eng@10.0.0.2] [bash -lc 'codeo rm 7 --force --container']" ]] ||
+        fail "rm --force: $(ssh_calls)"
+    : >"$POOL_CALLS"
+    run_pool run b rm 7
+    [[ "$(ssh_calls)" == *"[bash -lc 'codeo rm 7 --container']" ]] || fail "rm: $(ssh_calls)"
+    [[ "$(ssh_calls)" != *StrictHostKeyChecking* ]] || fail "weakened host key checking"
+    echo 42 >"$POOL_CTL/ssh_rc"
+    run_pool run b rm 7
+    [[ "$rc" == 42 ]] || fail "ssh status not returned: $rc"
+}
+
+t_run_rejects_other_verbs_and_flags() {
+    pool3
+    local args
+    for args in "b ls 7" "b rm 7 --yes" "b shell 7 --force" "b rm x" "b rm 0" "b rm 7; id" "zz rm 7" "local rm 7" "B rm 7" "b rm 7 --force extra"; do
+        # shellcheck disable=SC2086
+        run_pool run $args
+        [[ "$rc" != 0 ]] || fail "accepted: run $args"
+    done
+    [[ -z "$(ssh_calls)" ]] || fail "ssh ran for a refused call: $(ssh_calls)"
+}
+
 t_help_and_usage() {
     reset
     run_pool --help
@@ -331,6 +465,15 @@ cases=(
     t_pool_conf_with_bad_fields_is_refused_on_read
     t_add_sync_failure_restores_the_pool_files
     t_remove_keeps_shared_host_key_and_authorization
+    t_holder_is_local_without_a_pool
+    t_holder_is_local_when_this_docker_has_it
+    t_holder_from_the_tracking_comment_is_verified
+    t_holder_trusts_local_from_the_tracker_and_ignores_a_bad_name
+    t_holder_falls_back_to_asking_every_host
+    t_holder_names_down_hosts_when_none_holds
+    t_holder_refuses_when_two_hosts_hold_it
+    t_run_builds_the_remote_command_from_fixed_words
+    t_run_rejects_other_verbs_and_flags
     t_help_and_usage
 )
 

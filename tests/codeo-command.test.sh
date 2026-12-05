@@ -3872,6 +3872,155 @@ t_done_names_the_failed_proof_and_removes_nothing() {
     done
 }
 
+# pool_stub: a stub codeo-pool.sh in the home that logs "codeo-pool.sh <args> pwd=<cwd>" to calls; holder prints
+# $d/holder_out (local by default) and exits holder_rc with holder_err on stderr; run exits run_rc.
+pool_stub() {
+    cat >"$cm_home/codeo-pool.sh" <<'STUB'
+#!/bin/bash
+d=${0%/home/*}
+echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
+case "$1" in
+    holder)
+        [[ ! -e "$d/holder_err" ]] || cat "$d/holder_err" >&2
+        cat "$d/holder_out" 2>/dev/null || echo local
+        exit "$(cat "$d/holder_rc" 2>/dev/null || echo 0)" ;;
+    run) exit "$(cat "$d/run_rc" 2>/dev/null || echo 0)" ;;
+esac
+STUB
+    chmod +x "$cm_home/codeo-pool.sh"
+}
+
+t_shell_uses_a_tty_and_runs_on_the_holder() {
+    cm_setup "$current"
+    cp "$repo/.devcontainer/codeo-pool.sh" "$cm_home/codeo-pool.sh"
+    printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
+    printf 'serve: holds codeo-alice-5\n' >"$cm_dir/ssh_out"
+    cat >"$cm_dir/bin/ssh" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+echo "ssh $*" >>"$d/calls"
+cat "$d/ssh_out"
+STUB
+    chmod +x "$cm_dir/bin/ssh"
+    cm_run shell 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "ssh -t -o BatchMode=yes -o ConnectTimeout=10 -- eng@10.0.0.2 bash -lc 'codeo shell 5 --container'"
+    expect_no_script
+}
+
+t_shell_runs_on_the_holder_from_the_home() {
+    cm_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    echo 7 >"$cm_dir/run_rc"
+    cm_run shell 5
+    [[ "$cm_status" -eq 7 ]] || fail "exit $cm_status, want 7"
+    expect_call "codeo-pool.sh holder 5 pwd=$cm_home"
+    expect_call "codeo-pool.sh run b shell 5 pwd=$cm_home"
+    expect_no_script_but_pool
+}
+
+# expect_no_script_but_pool: no container or sandbox script and no docker call was made.
+expect_no_script_but_pool() {
+    ! grep -qE '^(codeo-container|codeo-sandbox)\.sh |^docker ' "$cm_dir/calls" || fail "ran locally: $(cat "$cm_dir/calls")"
+}
+
+t_shell_local_holder_is_today() {
+    cm_setup "$current"
+    pool_stub
+    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
+    cm_run shell 5
+    expect_call "codeo-container.sh shell 5 pwd=$cm_home"
+    ! grep -q '^codeo-pool.sh run' "$cm_dir/calls" || fail "ran on a host"
+}
+
+t_rm_passes_force_and_runs_on_the_holder() {
+    cm_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    cm_run rm 5 --force
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "codeo-pool.sh run b rm 5 --force pwd=$cm_home"
+    expect_no_script_but_pool
+    cm_setup "$current-2"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    echo 3 >"$cm_dir/run_rc"
+    cm_run rm 5 --container
+    [[ "$cm_status" -eq 3 ]] || fail "remote status not returned: $cm_status"
+    expect_call "codeo-pool.sh run b rm 5 pwd=$cm_home"
+}
+
+t_rm_stops_when_no_host_holds_it() {
+    cm_setup "$current"
+    rm_stubs
+    pool_stub
+    echo 'pool: no pool host holds #5' >"$cm_dir/holder_err"
+    echo 1 >"$cm_dir/holder_rc"
+    : >"$cm_dir/holder_out"
+    cm_run rm 5 --container
+    [[ "$cm_status" -eq 1 && "$cm_err" == *'no pool host holds #5'* ]] || fail "exit $cm_status err=$cm_err"
+    ! grep -q '^docker rm' "$cm_dir/calls" || fail "removed something"
+}
+
+t_sandbox_flag_stays_local() {
+    cm_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    cm_run shell 5 --sandbox
+    expect_call "codeo-sandbox.sh shell 5 pwd=$cm_home"
+    ! grep -q '^codeo-pool.sh' "$cm_dir/calls" || fail "asked the pool: $(cat "$cm_dir/calls")"
+    cm_setup "$current-rm"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    cm_run rm 5 --sandbox
+    expect_call "codeo-sandbox.sh end 5 pwd=$cm_home"
+    ! grep -q '^codeo-pool.sh' "$cm_dir/calls" || fail "rm asked the pool"
+}
+
+t_done_proves_locally_removes_remotely_and_records_locally() {
+    done_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    done_run done 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local got
+    got=$(grep -E '^(cleanup|intake|codeo-pool)\.sh' "$cm_dir/calls")
+    [[ "$got" == "cleanup.sh prove 5 pwd=$cm_dir/clone"$'\n'"codeo-pool.sh holder 5 pwd=$cm_home"$'\n'"codeo-pool.sh run b rm 5 pwd=$cm_home"$'\n'"cleanup.sh record 5 pwd=$cm_dir/clone"$'\n'"intake.sh commit cleanup docs(codeo): cleanup removal recorded for #5 pwd=$cm_dir/clone" ]] ||
+        fail "order: $got"
+    expect_no_script_but_pool
+}
+
+t_done_remote_failure_records_nothing() {
+    done_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    echo 4 >"$cm_dir/run_rc"
+    done_run done 5
+    [[ "$cm_status" -eq 4 ]] || fail "exit $cm_status"
+    ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "recorded"
+}
+
+t_done_removes_nothing_when_the_proof_fails() {
+    done_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    printf '5\tfailed\tbranch\n' >"$cm_dir/prove_out"
+    done_run done 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    ! grep -q '^codeo-pool.sh' "$cm_dir/calls" || fail "asked the pool before the proof: $(cat "$cm_dir/calls")"
+    ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "recorded"
+}
+
+t_done_local_holder_removes_here() {
+    done_setup "$current"
+    pool_stub
+    done_run done 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "docker rm -f codeo-alice-5"
+    [[ "$(grep -c '^codeo-pool.sh holder' "$cm_dir/calls")" -eq 1 ]] || fail "holder asked twice: $(cat "$cm_dir/calls")"
+}
+
 t_done_unsaved_work_still_refuses() {
     done_setup "$current"
     printf 'abc1234\n' >"$cm_dir/g_rev-list"
@@ -4639,6 +4788,16 @@ cases=(
     t_done_removes_when_every_proof_passes
     t_done_names_the_failed_proof_and_removes_nothing
     t_done_unsaved_work_still_refuses
+    t_shell_uses_a_tty_and_runs_on_the_holder
+    t_shell_runs_on_the_holder_from_the_home
+    t_shell_local_holder_is_today
+    t_rm_passes_force_and_runs_on_the_holder
+    t_rm_stops_when_no_host_holds_it
+    t_sandbox_flag_stays_local
+    t_done_proves_locally_removes_remotely_and_records_locally
+    t_done_remote_failure_records_nothing
+    t_done_removes_nothing_when_the_proof_fails
+    t_done_local_holder_removes_here
     t_done_container_not_found_records_nothing
     t_done_record_failure_warns_and_exits_zero
     t_done_passes_the_kind_flag_to_rm

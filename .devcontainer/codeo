@@ -1112,6 +1112,36 @@ run_script() {
     exec bash "$script" "$@"
 }
 
+# pool_holder <N>: set holder_host to local, or to the pool host that holds issue N's container, asking
+# codeo-pool.sh holder in the home directory. Nothing is asked without that script (no pool, today's path), for a
+# sandbox, or once a caller has asked. When it cannot name a host the command stops with its message, unless no flag
+# was given and the issue is a local sandbox.
+holder_host=local
+holder_known=""
+pool_holder() {
+    local n=$1 script errf rc=0 kinds home
+    [[ -z "$holder_known" && "$kind_flag" != sandbox ]] || return 0
+    home=$(home_dir 2>/dev/null) || return 0 # a refused home directory is no pool; the local path says why
+    script="$home/codeo-pool.sh"
+    [[ -f "$script" ]] || return 0
+    errf=$(mktemp "$home/.holder-err.XXXXXX") || die "could not create a temporary file in $home"
+    holder_host=$(cd "$home" && bash "$script" holder "$n" 2>"$errf" </dev/null) || rc=$?
+    cat "$errf" >&2
+    rm -f "$errf"
+    if [[ "$rc" -ne 0 ]]; then
+        holder_host=local
+        if [[ -z "$kind_flag" ]] && kinds=$(host_kinds "$n") && [[ "$kinds" == sandbox ]]; then return 0; fi
+        exit 1
+    fi
+}
+
+# pool_run <host> shell|rm <N> [--force]: run the command on the pool host; its exit status is the result.
+pool_run() {
+    local rc=0
+    (cd "$(home_dir)" && bash "$(home_dir)/codeo-pool.sh" run "$@") || rc=$?
+    return "$rc"
+}
+
 # cmd_home [--rebuild]: start the home dev container; at most one argument.
 cmd_home() {
     [[ $# -le 1 ]] || short_usage
@@ -1313,6 +1343,8 @@ cmd_shell() {
     fi
     valid_number "$target" || short_usage
     ensure_home
+    pool_holder "$target"
+    if [[ "$holder_host" != local ]]; then pool_run "$holder_host" shell "$target"; exit $?; fi
     local kind
     kind=$(detect_kind "$target" "$kind_flag")
     run_script "codeo-$kind.sh" shell "$target"
@@ -1544,6 +1576,8 @@ cmd_rm() {
         esac
     done
     [[ -n "$n" ]] && valid_number "$n" || short_usage
+    pool_holder "$n"
+    if [[ "$holder_host" != local ]]; then pool_run "$holder_host" rm "$n" ${force:+--force}; exit $?; fi
     kind=$(detect_kind "$n" "$kind_flag")
     if [[ "$kind" == sandbox ]]; then
         ensure_home
@@ -2403,8 +2437,15 @@ cmd_done() {
         "$n"$'\t'failed$'\t'*) die "done: #$n is not finished: ${line#"$n"$'\t'failed$'\t'} failed; nothing removed" ;;
         *) die "done: could not prove #$n finished: ${out%%$'\n'*}" ;;
     esac
-    # A subshell contains the exit, cd and traps of cmd_rm (its sandbox branch always exits); set -e still applies.
-    ( cmd_rm "$n" ${rm_args[@]+"${rm_args[@]}"} )
+    # On a pool host the removal runs there (never --force); otherwise cmd_rm below finds the holder is this machine.
+    pool_holder "$n"
+    holder_known=1
+    if [[ "$holder_host" != local ]]; then
+        pool_run "$holder_host" rm "$n" || exit $?
+    else
+        # A subshell contains the exit, cd and traps of cmd_rm (its sandbox branch always exits); set -e still applies.
+        ( cmd_rm "$n" ${rm_args[@]+"${rm_args[@]}"} )
+    fi
     if ! out=$(cd "$clone" && bash "$root/scripts/cleanup.sh" record "$n" 2>&1 </dev/null &&
         bash "$root/scripts/intake.sh" commit cleanup "docs(codeo): cleanup removal recorded for #$n" 2>&1 </dev/null); then
         echo "codeo: warning: #$n was removed but the removal was not recorded: ${out%%$'\n'*}" >&2
