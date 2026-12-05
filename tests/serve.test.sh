@@ -30,6 +30,9 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
 mkdir -p "$scratch/bin" "$scratch/home" "$scratch/ctl"
+# The kernel version the platform check reads (a seam): a plain Linux one unless a case writes "microsoft" in it.
+echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
+export CODEO_PROC_VERSION="$scratch/proc_version"
 calls="$scratch/calls"
 export SERVE_CALLS="$calls" SERVE_CTL="$scratch/ctl"
 serve_home="$scratch/home"
@@ -40,12 +43,39 @@ serve_home="$scratch/home"
 cat >"$scratch/bin/docker" <<'STUB'
 #!/bin/bash
 echo "docker $*" >>"$SERVE_CALLS"
+echo "docker_env HOST=${DOCKER_HOST-unset} CONFIG=${DOCKER_CONFIG-unset} PATH=${PATH%%:*}" >>"$SERVE_CALLS"
 case "$1" in
+    context)
+        case "$2" in
+            show) cat "$SERVE_CTL/context" 2>/dev/null || echo default ;;
+            inspect) cat "$SERVE_CTL/context_host" 2>/dev/null || echo "unix:///run/user/1000/docker.sock" ;;
+        esac
+        ;;
+    info) cat "$SERVE_CTL/os" 2>/dev/null || echo "Ubuntu 24.04" ;;
     inspect)
-        [[ -f "$SERVE_CTL/state" ]] || exit 1
+        if [[ -f "$SERVE_CTL/docker_down" ]]; then
+            echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2
+            exit 1
+        fi
+        if [[ ! -f "$SERVE_CTL/state" ]]; then
+            if [[ -f "$SERVE_CTL/volume_only" && "$*" != *"--type container"* ]]; then
+                # The name is a leftover volume: docker inspects it and the container template fails on it.
+                echo 'template parsing error: template: :1:8: executing "" at <.State.Running>: map has no entry for key "State"' >&2
+                exit 1
+            fi
+            if [[ -f "$SERVE_CTL/lowercase" ]]; then echo "error: no such container: ${*: -1}" >&2; exit 1; fi
+            if [[ -f "$SERVE_CTL/volume_only" ]]; then echo "Error: No such container: ${*: -1}" >&2; exit 1; fi
+            echo "Error: No such object: ${*: -1}" >&2
+            exit 1
+        fi
+        [[ ! -f "$SERVE_CTL/warn" ]] || echo "WARNING: a docker warning on stderr" >&2
         cat "$SERVE_CTL/state"
         ;;
     exec) [[ -f "$SERVE_CTL/lock" ]] ;;
+    ps)
+        [[ ! -f "$SERVE_CTL/ps_rc" ]] || exit "$(cat "$SERVE_CTL/ps_rc")"
+        cat "$SERVE_CTL/ps" 2>/dev/null || true
+        ;;
     image) if [[ "$3" == codeo-dev:codeo-home ]]; then [[ -f "$SERVE_CTL/legacy_image" ]]; else [[ -f "$SERVE_CTL/image" ]]; fi ;;
     volume)
         case "$2" in
@@ -61,6 +91,7 @@ case "$1" in
         # The read-only check of the files on the volume succeeds only while the volume holds them.
         case "$*" in
             *":/d:ro"*) [[ -s "$SERVE_CTL/volume" ]]; exit ;;
+            *"/d/pool.conf"*) cat >"$SERVE_CTL/sync_stdin"; exit 0 ;;
             *"rm -f /d/id_ed25519"*) : >"$SERVE_CTL/volume"; exit 0 ;;
         esac
         cat >"$SERVE_CTL/run_stdin"
@@ -99,6 +130,7 @@ cat >"$scratch/home/codeo-container.sh" <<'STUB'
 #!/bin/bash
 echo "codeo-container.sh $*" >>"$SERVE_CALLS"
 echo "env REPO=${CODEO_REPO_URL-unset} CONTEXT=${CODEO_CONTEXT-} CHECKOUT=${CODEO_CHECKOUT-} TRACK=${CODEO_TRACK-} HOST=${CODEO_HOST-} OWNER=${CODEO_OWNER-unset}" >>"$SERVE_CALLS"
+echo "trackhost=${CODEO_TRACK_HOST-unset}" >>"$SERVE_CALLS"
 if read -r _; then echo "stdin=data" >>"$SERVE_CALLS"; else echo "stdin=eof" >>"$SERVE_CALLS"; fi
 cat "$SERVE_CTL/container_out" 2>/dev/null || true
 if [[ -f "$SERVE_CTL/slow" ]]; then for _ in 1 2 3; do sleep 0.5; echo "late line"; done; fi
@@ -108,12 +140,27 @@ STUB
 chmod +x "$scratch/bin/docker" "$scratch/bin/git" "$scratch/bin/uname" "$scratch/bin/ssh-keygen" "$scratch/home/codeo-container.sh"
 printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
 
+# mk_nodocker: a PATH that cannot find any docker, whatever the machine has: a directory of symlinks to the stubs
+# (without the docker stub) and to the real tools the service needs, and nothing else. Prints the directory.
+mk_nodocker() {
+    local d="$scratch/nodocker-run" t
+    rm -rf "$d"
+    mkdir -p "$d"
+    for t in "$scratch/bin"/*; do
+        [[ "${t##*/}" == docker ]] || ln -s "$t" "$d/${t##*/}"
+    done
+    for t in bash dirname basename mktemp rm cat tail head mv cp chmod id env sleep tr grep sed awk date mkdir ln touch printf cut sort wc tee readlink kill ps ls find sh hostname; do
+        if [[ ! -e "$d/$t" ]] && command -v "$t" >/dev/null 2>&1; then ln -s "$(command -v "$t")" "$d/$t"; fi
+    done
+    echo "$d"
+}
+
 # req <command>: run `request` with SSH_ORIGINAL_COMMAND set to the command; sets rc, out and err.
 req() {
     : >"$calls"
     rc=0
     SSH_ORIGINAL_COMMAND=$1 CODEO_SERVE_HOME="$serve_home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
-        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+        PATH="${run_path:-$scratch/bin:$PATH}" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     out=$(<"$scratch/out")
     err=$(<"$scratch/err")
 }
@@ -254,7 +301,7 @@ t_start_runs_only_container_issue() {
     n=$(grep -c '^codeo-container.sh ' "$calls" || true)
     [[ "$n" == 1 ]] || fail "container script ran $n times"
     grep -qx 'codeo-container.sh issue 5 feat/5-x' "$calls" || fail "wrong container call: $(<"$calls")"
-    if grep -v -e '^codeo-container.sh issue 5 feat/5-x$' -e '^stdin=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 test ' "$calls"; then
+    if grep -v -e '^codeo-container.sh issue 5 feat/5-x$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 test ' "$calls"; then
         fail "an unexpected command ran"
     fi
     grep -q 'ls-remote' "$calls" || fail "no ls-remote"
@@ -322,6 +369,43 @@ t_status_reports_each_state() {
     if grep -q '^git ' "$calls"; then fail "status ran git"; fi
 }
 
+# A warning on docker's stderr beside a successful answer is not part of the answer.
+t_status_ignores_a_docker_warning_on_stderr() {
+    : >"$SERVE_CTL/warn"
+    echo true >"$SERVE_CTL/state"
+    : >"$SERVE_CTL/lock"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 running lock taken" ]] || fail "running with a warning: rc=$rc out=$out"
+    echo false >"$SERVE_CTL/state"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 stopped" ]] || fail "stopped with a warning: rc=$rc out=$out"
+    rm -f "$SERVE_CTL/warn"
+}
+
+t_status_tells_a_missing_container_from_a_docker_that_cannot_answer() {
+    : >"$SERVE_CTL/docker_down"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 docker unavailable" ]] || fail "daemon error: rc=$rc out=$out"
+    rm -f "$SERVE_CTL/docker_down"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 missing" ]] || fail "no such object: rc=$rc out=$out"
+    # A leftover volume of the container's name is not an unavailable docker: only containers are inspected.
+    : >"$SERVE_CTL/volume_only"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 missing" ]] || fail "volume only: rc=$rc out=$out"
+    rm -f "$SERVE_CTL/volume_only"
+    # The wording is matched in any case.
+    : >"$SERVE_CTL/lowercase"
+    req "status 5"
+    rm -f "$SERVE_CTL/lowercase"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 missing" ]] || fail "lowercase: rc=$rc out=$out"
+    # docker not on PATH at all (exit 127) is not "missing" either.
+    run_path=$(mk_nodocker)
+    req "status 5"
+    run_path=
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 docker unavailable" ]] || fail "no docker: rc=$rc out=$out"
+}
+
 t_repo_url_comes_from_config_not_request() {
     expect_refused "start 5 https://x/y.git"
     expect_refused "start 5 git@x:y.git"
@@ -350,11 +434,111 @@ inst_reset() {
 
 t_install_refuses_off_linux() {
     inst_reset
-    echo Darwin >"$SERVE_CTL/uname"
+    echo FreeBSD >"$SERVE_CTL/uname"
     inst install
-    [[ "$rc" != 0 && "$err" == "serve: Linux only: the host service runs on a Linux host (macOS, Windows and WSL are not supported yet)" ]] || fail "rc=$rc err=$err"
+    [[ "$rc" != 0 && "$err" == "serve: unsupported host: the host service runs on Linux, macOS and WSL2" ]] || fail "rc=$rc err=$err"
     [[ ! -e "$scratch/ssh" && ! -e "$scratch/ihome/serve.conf" ]] || fail "wrote something"
     [[ ! -s "$calls" ]] || fail "ran a command: $(<"$calls")"
+}
+
+t_install_accepts_darwin() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    [[ "$rc" == 0 && "$out" == "serve: installed" ]] || fail "rc=$rc out=$out err=$err"
+    inst check
+    [[ "$out" == *"platform: macos"* ]] || fail "check: $out"
+}
+
+t_install_accepts_wsl2() {
+    inst_reset
+    echo "Linux version 5.15.0-microsoft-standard-WSL2 (gcc)" >"$scratch/proc_version"
+    inst install
+    [[ "$rc" == 0 && "$out" == "serve: installed" ]] || fail "rc=$rc out=$out err=$err"
+    inst check
+    [[ "$out" == *"platform: wsl2"* ]] || fail "check: $out"
+    echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
+}
+
+t_install_records_path_and_docker_host() {
+    inst_reset
+    echo desktop-linux >"$SERVE_CTL/context"
+    echo "unix:///home/u/.docker/desktop/docker.sock" >"$SERVE_CTL/context_host"
+    inst install
+    local conf="$scratch/ihome/serve.conf"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    # docker and git are both in the stub directory: it is recorded once, ahead of any other directory (gh's).
+    grep -Eqx "path=$scratch/bin(:[^:]+)?" "$conf" || fail "no path (stub directory once): $(<"$conf")"
+    grep -qx 'docker_host=unix:///home/u/.docker/desktop/docker.sock' "$conf" || fail "no docker_host: $(<"$conf")"
+    if grep -q '^docker_config=' "$conf"; then fail "docker_config off macOS: $(<"$conf")"; fi
+    rm -f "$SERVE_CTL/context"
+    inst install
+    if grep -q '^docker_host=' "$scratch/ihome/serve.conf"; then fail "docker_host recorded for the default context"; fi
+}
+
+t_install_macos_writes_a_credential_free_docker_config() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    local conf="$scratch/ihome/serve.conf"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    grep -qx "docker_config=$scratch/ihome/docker-config" "$conf" || fail "no docker_config: $(<"$conf")"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{}" ]] || fail "config.json is not {}"
+}
+
+t_install_warns_on_docker_desktop_in_wsl2() {
+    inst_reset
+    echo "Linux version 5.15.0-microsoft-standard-WSL2 (gcc)" >"$scratch/proc_version"
+    echo "Docker Desktop" >"$SERVE_CTL/os"
+    inst install
+    echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$err" == *"serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution"* ]] || fail "no warning: $err"
+    inst_reset
+    inst install
+    [[ "$err" != *warning* ]] || fail "warned on plain Linux: $err"
+}
+
+t_request_applies_recorded_path_and_docker_env() {
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\npath=/opt/x/bin:/usr/local/bin\ndocker_host=unix:///h/d.sock\ndocker_config=/h/docker-config\n' \
+        "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+    : >"$calls"
+    rc=0
+    DOCKER_HOST=tcp://evil:1 DOCKER_CONFIG=/evil SSH_ORIGINAL_COMMAND="status 5" CODEO_SERVE_HOME="$serve_home" PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    grep -q '^docker_env HOST=unix:///h/d.sock CONFIG=/h/docker-config PATH=/opt/x/bin$' "$calls" || fail "recorded env not applied: $(<"$calls")"
+    # Nothing recorded: the environment sshd passes is dropped too.
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+    : >"$calls"
+    DOCKER_HOST=tcp://evil:1 DOCKER_CONFIG=/evil SSH_ORIGINAL_COMMAND="status 5" CODEO_SERVE_HOME="$serve_home" PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || true
+    grep -q '^docker_env HOST=unset CONFIG=unset ' "$calls" || fail "environment reached docker: $(<"$calls")"
+    expect_refused "status 5 DOCKER_HOST=tcp://evil:1"
+}
+
+t_conf_values_with_bad_characters_are_refused() {
+    local bad
+    for bad in 'path=/ok;id' 'path=-x' 'path=rel/bin' 'docker_host=unix:///a b' 'docker_host=-H' 'docker_config=/a$b' 'docker_config=-x'; do
+        printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\n%s\n' "$scratch/home/codeo-container.sh" "$bad" >"$scratch/home/serve.conf"
+        req "status 5"
+        [[ "$rc" == 2 && "$err" == "serve: refused: serve.conf has a bad ${bad%%=*}" ]] || fail "$bad: rc=$rc err=$err"
+        [[ ! -s "$calls" ]] || fail "$bad: ran a command"
+    done
+    # install refuses a docker host it would have to record unchecked.
+    inst_reset
+    echo desktop-linux >"$SERVE_CTL/context"
+    echo 'unix:///a;b' >"$SERVE_CTL/context_host"
+    inst install
+    [[ "$rc" != 0 && "$err" == *"docker host"* ]] || fail "install: rc=$rc err=$err"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "install wrote serve.conf"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+}
+
+t_check_prints_platform() {
+    inst_reset
+    inst install
+    inst check
+    [[ "$out" == *"platform: linux"* ]] || fail "check: $out"
 }
 
 t_install_writes_one_restricted_line() {
@@ -479,11 +663,11 @@ t_check_reports_missing_parts() {
     inst_reset
     inst check
     [[ "$rc" == 1 ]] || fail "empty: rc=$rc"
-    [[ "$out" == $'authorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester: missing\nhome container: not found' ]] || fail "empty: $out"
+    [[ "$out" == $'platform: linux\nauthorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester: missing\nhome container: not found' ]] || fail "empty: $out"
     inst install
     inst check
     [[ "$rc" == 0 ]] || fail "installed: rc=$rc out=$out"
-    [[ "$out" == $'authorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester: present\nhome container: not found' ]] || fail "installed: $out"
+    [[ "$out" == $'platform: linux\nauthorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester: present\nhome container: not found' ]] || fail "installed: $out"
     rm "$SERVE_CTL/volume"
     inst check
     [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester: missing"$'\n'"home container: not found" ]] || fail "no volume: rc=$rc out=$out"
@@ -596,6 +780,7 @@ t_two_projects_do_not_break_each_other() {
     local d2="$scratch/proj2/.devcontainer" ak="$scratch/ssh/authorized_keys" first
     mkdir -p "$d2" "$scratch/home2"
     cp "$serve" "$d2/codeo-serve.sh"
+    cp "$repo/.devcontainer/codeo-pool.sh" "$d2/codeo-pool.sh"
     cp "$scratch/home/codeo-container.sh" "$d2/codeo-container.sh"
     inst install
     first=$(<"$ak")
@@ -607,9 +792,27 @@ t_two_projects_do_not_break_each_other() {
     inst_as "$scratch/home2" "$d2/codeo-serve.sh" uninstall
     [[ "$rc" == 0 && "$(<"$ak")" == "$first" ]] || fail "second uninstall touched the first line: rc=$rc $(<"$ak")"
     inst_as "$scratch/home2" "$d2/codeo-serve.sh" check
-    [[ "$out" == "authorized_keys line: missing"* ]] || fail "second check: $out"
+    [[ "$out" == "platform: linux"$'\n'"authorized_keys line: missing"* ]] || fail "second check: $out"
     inst check
-    [[ "$out" == "authorized_keys line: present"* ]] || fail "first check: $out"
+    [[ "$out" == "platform: linux"$'\n'"authorized_keys line: present"* ]] || fail "first check: $out"
+}
+
+t_install_needs_the_pool_script_before_any_change() {
+    inst_reset
+    local d2="$scratch/nopool/.devcontainer"
+    mkdir -p "$d2"
+    cp "$serve" "$d2/codeo-serve.sh"
+    inst_as "$scratch/home2" "$d2/codeo-serve.sh" install
+    [[ "$rc" != 0 && "$err" == *"codeo-pool.sh is missing beside this script"* ]] || fail "rc=$rc err=$err"
+    [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/home2/serve.conf" && ! -e "$SERVE_CTL/volume" ]] || fail "install changed something before it refused"
+}
+
+t_install_saves_known_hosts_and_syncs_the_pool() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$scratch/ihome/serve.known_hosts")" == "host.docker.internal ssh-ed25519 AAAAHOSTKEY" ]] || fail "serve.known_hosts: $(cat "$scratch/ihome/serve.known_hosts" 2>&1)"
+    [[ "$(<"$SERVE_CTL/sync_stdin")" == $'1\nlocal '"$(id -un)"$' host.docker.internal 22\nhost.docker.internal ssh-ed25519 AAAAHOSTKEY' ]] || fail "sync stdin: $(cat "$SERVE_CTL/sync_stdin" 2>&1)"
 }
 
 t_start_survives_a_lost_client() {
@@ -740,7 +943,178 @@ t_install_ignores_an_older_owner_record() {
     grep -qx "owner=$(id -un)" "$scratch/ihome/serve.conf" || fail "kept the old owner: $(<"$scratch/ihome/serve.conf")"
 }
 
+# verb <args...>: run a host verb (authorize, deauthorize, holds) against the scratch home, ssh directory and host key
+# with the stubs on PATH; sets rc, out and err.
+verb() {
+    : >"$calls"
+    rc=0
+    CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="${run_path:-$scratch/bin:$PATH}" \
+        "$bash_abs" "$serve" "$@" >"$scratch/out" 2>"$scratch/err" || rc=$?
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+}
+
+t_authorize_adds_one_restricted_line() {
+    inst_reset
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    local ak="$scratch/ssh/authorized_keys" want
+    want="restrict,command=\"CODEO_SERVE_HOME=$scratch/ihome bash $serve request\" ssh-ed25519 AAAAPOOLKEY1 codeo-serve"
+    [[ "$(<"$ak")" == "$want" ]] || fail "line is: $(<"$ak")"
+    [[ "$(<"$ak")" == 'restrict,command="'* ]] || fail "not restricted"
+    [[ "$(stat -c %a "$ak")" == 600 ]] || fail "mode $(stat -c %a "$ak")"
+    ! grep -q '^docker volume\|^docker run\|^docker image' "$calls" || fail "touched a volume or image: $(<"$calls")"
+}
+
+t_authorize_is_idempotent() {
+    inst_reset
+    mkdir -p "$scratch/ssh"
+    printf 'ssh-rsa AAAAOTHER me@laptop' >"$scratch/ssh/authorized_keys"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    local before after
+    before=$(cat "$scratch/ssh/authorized_keys" "$scratch/ihome/serve.conf")
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    after=$(cat "$scratch/ssh/authorized_keys" "$scratch/ihome/serve.conf")
+    [[ "$rc" == 0 && "$before" == "$after" ]] || fail "second authorize changed things (rc=$rc): $after"
+    [[ "$(grep -c AAAAPOOLKEY1 "$scratch/ssh/authorized_keys")" == 1 ]] || fail "line added twice"
+    [[ "$(head -n 1 "$scratch/ssh/authorized_keys")" == 'ssh-rsa AAAAOTHER me@laptop' ]] || fail "other line touched"
+}
+
+t_authorize_prints_hostkey_platform_and_name() {
+    inst_reset
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    [[ "$out" == $'serve: platform linux\nserve: hostkey ssh-ed25519 AAAAHOSTKEY\nserve: authorized box1' ]] || fail "out: $out"
+}
+
+t_authorize_without_docker_refuses_before_writing() {
+    inst_reset
+    run_path=$(mk_nodocker)
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    run_path=
+    [[ "$rc" == 1 ]] || fail "rc=$rc err=$err"
+    [[ "$err" == "serve: docker was not found on the recorded PATH" ]] || fail "err: $err"
+    [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "wrote something before refusing"
+}
+
+t_authorize_rejects_bad_key_words_and_names() {
+    inst_reset
+    local a
+    for a in "ssh_ed25519 AAAA box1" "SSH-ED25519 AAAA box1" "ssh-ed25519 AA;AA box1" "ssh-ed25519 AA\$(x) box1" \
+        "ssh-ed25519 AAAA Box1" "ssh-ed25519 AAAA 1box" "ssh-ed25519 AAAA box_1" "ssh-ed25519 AAAA abcdefghijklmnopqrstuvwxy" \
+        "ssh-ed25519 AAAA" "ssh-ed25519 AAAA box1 extra"; do
+        # shellcheck disable=SC2086 # the words are split on purpose
+        verb authorize $a
+        [[ "$rc" != 0 ]] || fail "'$a' was accepted"
+    done
+    [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "a bad authorize wrote something"
+}
+
+t_authorize_writes_name_to_serve_conf() {
+    inst_reset
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "no name: $(<"$scratch/ihome/serve.conf")"
+    grep -qx 'repo_url=https://example.invalid/codeo.git' "$scratch/ihome/serve.conf" || fail "no repo_url"
+    inst_reset
+    inst install
+    grep -qx 'name=local' "$scratch/ihome/serve.conf" || fail "install: no name=local: $(<"$scratch/ihome/serve.conf")"
+}
+
+t_deauthorize_removes_only_that_key() {
+    inst_reset
+    mkdir -p "$scratch/ssh"
+    printf 'ssh-rsa AAAAPOOLKEY1 me@laptop\n' >"$scratch/ssh/authorized_keys"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    verb authorize ssh-ed25519 AAAAPOOLKEY2 box2
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    local ak="$scratch/ssh/authorized_keys"
+    grep -q 'ssh-ed25519 AAAAPOOLKEY1 codeo-serve' "$ak" && fail "the key is still there"
+    grep -q 'AAAAPOOLKEY2 codeo-serve' "$ak" || fail "the other key is gone: $(<"$ak")"
+    grep -qx 'ssh-rsa AAAAPOOLKEY1 me@laptop' "$ak" || fail "a foreign line with the same blob was removed: $(<"$ak")"
+    [[ "$(stat -c %a "$ak")" == 600 ]] || fail "mode"
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    [[ "$rc" == 0 ]] || fail "deauthorize of an absent key: rc=$rc"
+}
+
+t_holds_reports_present_and_absent() {
+    inst_reset
+    echo codeo-tester-7 >"$SERVE_CTL/ps"
+    verb holds 7
+    [[ "$rc" == 0 && "$out" == "serve: holds codeo-tester-7" ]] || fail "present: rc=$rc out=$out err=$err"
+    grep -q '^docker ps -a' "$calls" || fail "no docker ps -a: $(<"$calls")"
+    grep -q 'codeo-tester-7' "$calls" || fail "name not asked for"
+    : >"$SERVE_CTL/ps"
+    verb holds 7
+    [[ "$rc" == 0 && "$out" == "serve: none" ]] || fail "absent: rc=$rc out=$out"
+    echo 3 >"$SERVE_CTL/ps_rc"
+    verb holds 7
+    [[ "$rc" == 1 ]] || fail "docker cannot answer: rc=$rc"
+}
+
+t_holds_rejects_bad_number() {
+    inst_reset
+    local a
+    for a in 0 07 -1 x 1.5 ""; do
+        verb holds "$a"
+        [[ "$rc" != 0 ]] || fail "'$a' accepted"
+    done
+    verb holds
+    [[ "$rc" != 0 ]] || fail "no number accepted"
+    ! grep -q '^docker' "$calls" || fail "ran docker"
+}
+
+t_request_refuses_authorize_deauthorize_holds() {
+    local c
+    for c in 'authorize ssh-ed25519 AAAA box1' 'deauthorize ssh-ed25519 AAAA' 'holds 5' 'holds'; do
+        expect_refused "$c"
+        [[ "$err" == "serve: refused: unknown request" ]] || fail "'$c': $err"
+    done
+    [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "wrote authorized_keys"
+    [[ ! -s "$calls" ]] || fail "a stub was called: $(<"$calls")"
+}
+
+t_start_exports_track_host_name() {
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\nname=box1\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+    : >"$SERVE_CTL/lock"
+    req 'start 9 feat/9-x'
+    grep -qx 'trackhost=box1' "$calls" || fail "name not exported: $(<"$calls")"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+    CODEO_TRACK_HOST=evil req 'start 9 feat/9-x'
+    grep -qx 'trackhost=unset' "$calls" || fail "absent name left it set: $(<"$calls")"
+}
+
+t_start_under_the_name_local_exports_the_machine_hostname() {
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\nname=local\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+    : >"$SERVE_CTL/lock"
+    req 'start 9 feat/9-x'
+    local want
+    want=$({ hostname || uname -n; } 2>/dev/null)
+    [[ -n "$want" && "$want" != local ]] || want=thishost
+    grep -qx "trackhost=$want" "$calls" || fail "hostname not exported: $(<"$calls")"
+    if grep -qx 'trackhost=local' "$calls"; then fail "local was exported"; fi
+}
+
+# A stub hostname answers from $SERVE_CTL/hostname; the dotted, mixed-case name is exported as is, an unusable one is dropped.
+t_start_under_local_exports_a_dotted_mixed_case_hostname() {
+    printf '#!/bin/bash\ncat "$SERVE_CTL/hostname"\n' >"$scratch/bin/hostname"
+    chmod +x "$scratch/bin/hostname"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\nname=local\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+    : >"$SERVE_CTL/lock"
+    echo Kunals-MacBook-Pro.local >"$SERVE_CTL/hostname"
+    req 'start 9 feat/9-x'
+    grep -qx 'trackhost=Kunals-MacBook-Pro.local' "$calls" || fail "hostname not exported: $(<"$calls")"
+    local bad
+    for bad in 'my host' 'a|b' 'a*b' 'a;b'; do
+        printf '%s\n' "$bad" >"$SERVE_CTL/hostname"
+        req 'start 9 feat/9-x'
+        grep -qx 'trackhost=unset' "$calls" || fail "'$bad' was exported: $(<"$calls")"
+    done
+    rm -f "$scratch/bin/hostname"
+}
+
 cases=(
+    t_start_under_local_exports_a_dotted_mixed_case_hostname
     t_ping_answers_ok
     t_start_rejects_bad_number
     t_start_rejects_bad_branch
@@ -765,6 +1139,14 @@ cases=(
     t_status_reports_each_state
     t_repo_url_comes_from_config_not_request
     t_install_refuses_off_linux
+    t_install_accepts_darwin
+    t_install_accepts_wsl2
+    t_install_records_path_and_docker_host
+    t_install_macos_writes_a_credential_free_docker_config
+    t_install_warns_on_docker_desktop_in_wsl2
+    t_request_applies_recorded_path_and_docker_env
+    t_conf_values_with_bad_characters_are_refused
+    t_check_prints_platform
     t_install_writes_one_restricted_line
     t_install_is_idempotent
     t_install_key_not_in_arguments
@@ -784,6 +1166,8 @@ cases=(
     t_request_finds_conf_through_the_baked_home
     t_install_rejects_a_serve_home_that_cannot_go_in_a_command
     t_two_projects_do_not_break_each_other
+    t_install_needs_the_pool_script_before_any_change
+    t_install_saves_known_hosts_and_syncs_the_pool
     t_start_survives_a_lost_client
     t_start_prints_output_then_started_and_failure_line
     t_check_and_install_see_an_emptied_volume
@@ -794,6 +1178,20 @@ cases=(
     t_install_ignores_an_older_owner_record
     t_drop_line_keeps_mode_and_other_lines
     t_uninstall_without_docker_says_so
+    t_authorize_adds_one_restricted_line
+    t_authorize_is_idempotent
+    t_authorize_prints_hostkey_platform_and_name
+    t_authorize_rejects_bad_key_words_and_names
+    t_authorize_writes_name_to_serve_conf
+    t_deauthorize_removes_only_that_key
+    t_holds_reports_present_and_absent
+    t_holds_rejects_bad_number
+    t_request_refuses_authorize_deauthorize_holds
+    t_start_exports_track_host_name
+    t_start_under_the_name_local_exports_the_machine_hostname
+    t_status_ignores_a_docker_warning_on_stderr
+    t_status_tells_a_missing_container_from_a_docker_that_cannot_answer
+    t_authorize_without_docker_refuses_before_writing
 )
 
 for current in "${cases[@]}"; do

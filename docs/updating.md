@@ -139,12 +139,14 @@ Afterwards, restart every open Claude Code session, so it loads the updated plug
 
 ## Updating the codeo host command
 
-A project with containers also runs `codeo update` on the host after a plugin update. In codeo's own repository it downloads the highest release tag (`vX.Y.Z`, never `main`), or the release `--version <tag>` names (`v1.0.13` or `1.0.13`); the command of any other project downloads from that project's base branch, looks up no tag and refuses `--version` (exit 2). Either way it installs `codeo`, its five scripts (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh` and `codeo-serve.sh`) and its man page `codeo.1` the files it downloaded. See [.devcontainer/README.md](../.devcontainer/README.md) for the full reference. `codeo update --version <tag>` for a release that predates `codeo-serve.sh` fails, because that file is missing from the release.
+A project with containers also runs `codeo update` on the host after a plugin update. In codeo's own repository it downloads the highest release tag (`vX.Y.Z`, never `main`), or the release `--version <tag>` names (`v1.0.13` or `1.0.13`); the command of any other project downloads from that project's base branch, looks up no tag and refuses `--version` (exit 2). Either way it installs `codeo`, its six scripts (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`, `codeo-serve.sh` and `codeo-pool.sh`) and its man page `codeo.1` the files it downloaded. See [.devcontainer/README.md](../.devcontainer/README.md) for the full reference. `codeo update --version <tag>` for a release that predates `codeo-serve.sh` fails, because that file is missing from the release; the same holds for `codeo-pool.sh`.
+
+A host in the pool of hosts that starts issue containers ([A pool of hosts](../.devcontainer/README.md#a-pool-of-hosts)) runs `codeo update` before `codeo serve add` enrols it: `add` asks the host's own `codeo` to authorize the key, and a `codeo` that predates the pool does not know that verb.
 
 ```mermaid
 flowchart TD
     A[codeo update] --> B[find the release tag, or use the base branch]
-    B --> C[download the seven files and SHA256SUMS]
+    B --> C[download the eight files and SHA256SUMS]
     C --> D{every hash matches?}
     D -- no --> X[refuse, change nothing, exit 1]
     D -- yes --> E{any file differs from the installed one?}
@@ -155,7 +157,7 @@ flowchart TD
     I --> J[Fetched N files, codeo vA to vB]
 ```
 
-Run it with no arguments and it prints one line per file, in the order `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`, `codeo-serve.sh`, `codeo` and `codeo.1`: `Get:<N>` for a file it writes, with its size, and `Hit:<N>` for one that is already identical, which it does not write again. Then `Fetched` counts the `Get` files, and the last line is the version change:
+Run it with no arguments and it prints one line per file, in the order `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`, `codeo-serve.sh`, `codeo-pool.sh`, `codeo` and `codeo.1`: `Get:<N>` for a file it writes, with its size, and `Hit:<N>` for one that is already identical, which it does not write again. Then `Fetched` counts the `Get` files, and the last line is the version change:
 
 ```
 $ codeo update
@@ -164,9 +166,10 @@ Get:2 codeo-sandbox.sh [18.7 kB]
 Hit:3 codeo-host.sh
 Get:4 codeo-track.sh [9.4 kB]
 Get:5 codeo-serve.sh [22.3 kB]
-Get:6 codeo [96.3 kB]
-Get:7 codeo.1 [11.8 kB]
-Fetched 6 files (184.5 kB) in 2s
+Get:6 codeo-pool.sh [14.1 kB]
+Get:7 codeo [96.3 kB]
+Get:8 codeo.1 [11.8 kB]
+Fetched 7 files (198.6 kB) in 2s
 codeo v1.0.13 → v1.0.14
 ```
 
@@ -188,11 +191,12 @@ Would get:2 codeo-sandbox.sh [18.7 kB]
 Hit:3 codeo-host.sh
 Would get:4 codeo-track.sh [9.4 kB]
 Would get:5 codeo-serve.sh [22.3 kB]
-Would get:6 codeo [96.3 kB]
-Would get:7 codeo.1 [11.8 kB]
-Would fetch 6 files (184.5 kB)
+Would get:6 codeo-pool.sh [14.1 kB]
+Would get:7 codeo [96.3 kB]
+Would get:8 codeo.1 [11.8 kB]
+Would fetch 7 files (198.6 kB)
 codeo v1.0.13 → v1.0.14
-6 files would change; run codeo update
+7 files would change; run codeo update
 $ echo $?
 100
 ```
@@ -209,7 +213,7 @@ The install is all or nothing. The files are downloaded and checked into a tempo
 codeo: this host command is v1.0.14, the installed plugin is v1.0.13 and plugin.ref is v1.0.13; see docs/updating.md
 ```
 
-Move the plugin and the pin with the install command and [Moving a project's pin](#moving-a-projects-pin). `CODEO_RAW_URL` names the whole base the seven files and `SHA256SUMS` are fetched from, so no release is looked up, and `--version` with it is a usage error; `CODEO_REPO_URL` names the repository the release tags are read from.
+Move the plugin and the pin with the install command and [Moving a project's pin](#moving-a-projects-pin). `CODEO_RAW_URL` names the whole base the eight files and `SHA256SUMS` are fetched from, so no release is looked up, and `--version` with it is a usage error; `CODEO_REPO_URL` names the repository the release tags are read from.
 
 ## Moving a project's pin
 
