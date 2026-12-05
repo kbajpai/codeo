@@ -183,6 +183,7 @@ t_add_refuses_when_authorize_answers_otherwise() {
         run_pool add b eng@10.0.0.5
         [[ "$rc" == 1 ]] || fail "answer '$bad': rc=$rc"
         [[ ! -e "$home/pool.conf" ]] || fail "answer '$bad': an entry was written"
+        [[ "$err" == *"codeo serve deauthorize ssh-ed25519 $pubkey_blob"* ]] || fail "answer '$bad': no manual deauthorize line: $err"
     done
 }
 
@@ -360,9 +361,19 @@ t_holder_from_the_tracking_comment_is_verified() {
 
 t_holder_trusts_local_from_the_tracker_and_ignores_a_bad_name() {
     pool3
+    # A tracked local is believed only when this machine's docker says so; it did not, so the pool is asked.
     echo local >"$POOL_CTL/track_out"
+    printf 'serve: holds codeo-tester-5\n' >"$POOL_CTL/ssh_out_10.0.0.3"
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
     run_pool holder 5
-    [[ "$rc" == 0 && "$out" == local && -z "$(ssh_calls)" ]] || fail "local: rc=$rc out=$out"
+    [[ "$rc" == 0 && "$out" == c ]] || fail "tracked local, not held here: rc=$rc out=$out err=$err"
+    [[ -n "$(ssh_calls)" ]] || fail "the pool was not asked"
+    rm -f "$POOL_CTL/ssh_out_10.0.0.3"
+    echo codeo-tester-5 >"$POOL_CTL/ps_out"
+    : >"$POOL_CALLS"
+    run_pool holder 5
+    [[ "$rc" == 0 && "$out" == local && -z "$(ssh_calls)" ]] || fail "held here: rc=$rc out=$out"
+    rm -f "$POOL_CTL/ps_out"
     printf 'x; rm -rf\n' >"$POOL_CTL/track_out"
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
     run_pool holder 5

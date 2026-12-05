@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 16
+# codeo-template: 17
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -248,6 +248,10 @@ do_start() {
     apply_host_env
     track_host=$(conf_value name)
     if [[ -n "$track_host" ]]; then valid_pool_name "$track_host" || refuse "serve.conf has a bad name"; fi
+    # `install` names a machine local, which would make every installed machine one host in the shared tracking comment:
+    # a machine called local tracks under its own hostname, as the tracker computes it with no CODEO_TRACK_HOST.
+    if [[ "$track_host" == local ]]; then track_host=$({ hostname || uname -n; } 2>/dev/null || true); fi
+    if [[ -n "$track_host" ]]; then valid_pool_name "$track_host" || track_host=; fi
     origin_has_branch "$n" "$branch"
     log=$(mktemp)
     tmp_dir=$log
@@ -293,13 +297,19 @@ do_start() {
     die "failed: the container started but its lock was not taken"
 }
 
-# do_status <N>: report the dev container of issue N: missing, stopped or running (with its lock).
+# do_status <N>: report the dev container of issue N: missing, stopped or running (with its lock), or docker
+# unavailable when docker cannot answer (a stopped daemon, no docker on the PATH): that is not "missing".
 do_status() {
-    local name running
+    local name running rc=0
     name=$(serve_name "$1")
     apply_host_env
-    if ! running=$(docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null); then
-        echo "serve: $name missing"
+    running=$(docker inspect --format '{{.State.Running}}' "$name" 2>&1) || rc=$?
+    if ((rc != 0)); then
+        if ((rc == 1)) && [[ "$running" == *"No such object"* || "$running" == *"No such container"* ]]; then
+            echo "serve: $name missing"
+        else
+            echo "serve: $name docker unavailable"
+        fi
     elif [[ "$running" != true ]]; then
         echo "serve: $name stopped"
     elif lock_taken "$name" "$1"; then
@@ -588,6 +598,8 @@ cmd_authorize() {
     need_platform
     read_hostkey
     conf_inputs
+    # docker is judged as the service will see it (serve.conf's PATH), in a subshell so nothing of that environment stays.
+    (apply_host_env && command -v docker >/dev/null 2>&1) || die "docker was not found on the recorded PATH"
     if ! has_key_line "$ktype" "$kblob"; then add_key_line "$ktype" "$kblob"; fi
     write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name"
     echo "serve: platform $host_platform"

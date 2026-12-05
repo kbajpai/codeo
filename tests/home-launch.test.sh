@@ -221,7 +221,8 @@ t_ssh_options_pin_the_key_and_host() {
 
 t_home_has_no_engine_calls() {
     current=t_home_has_no_engine_calls
-    if grep -qi docker "$script"; then fail "the script names docker"; fi
+    # The script may repeat the host's words about docker ("docker unavailable"), but never runs the engine.
+    if grep -Eqi '(^|[;&|(`]|[$][(])[[:space:]]*docker([[:space:]]|$)|command -v docker|[[:space:]]docker (ps|run|exec|inspect|info|context|volume|image)' "$script"; then fail "the script runs docker"; fi
 }
 
 # hp_setup <name> <entries...>: a pool: serve dir with pool.conf (one entry per argument "<name> <user> <address> <port>")
@@ -362,7 +363,49 @@ t_start_failure_is_not_retried_on_the_next_host() {
     expect_rc 1
     [[ "$hl_err" == *"serve: refused: no such branch on origin"* ]] || fail "stderr: $hl_err"
     [[ "$(hp_starts)" == "ua@ha " ]] || fail "starts: $(hp_starts)"
-    [[ ! -e "$hl_dir/state" ]] || fail "the cursor was written after a failure"
+    [[ "$(cat "$hl_dir/state")" == a ]] || fail "the cursor did not move past the failing host: $(cat "$hl_dir/state" 2>&1)"
+    # The next start goes to the next host, so one failing host does not pin every start.
+    hp_run start 2 feat/2-x
+    expect_rc 0
+    [[ "$(hp_starts)" == "ua@ha ub@hb " ]] || fail "next start: $(hp_starts)"
+    [[ "$(cat "$hl_dir/state")" == b ]] || fail "cursor after the next start: $(cat "$hl_dir/state")"
+}
+
+t_docker_unavailable_host_is_skipped_and_reported() {
+    hp_three dockerdown
+    hp_answer ub@hb status "serve: codeo-N docker unavailable"
+    local n
+    for n in 1 2 3; do
+        hp_run start "$n" "feat/$n-x"
+        expect_rc 0
+        [[ "$hl_err" == *"home-launch: skipped b: docker did not answer"* ]] || fail "stderr: $hl_err"
+        [[ "$hl_err" != *"skipped b: did not answer"* ]] || fail "reported as a down host: $hl_err"
+    done
+    [[ "$(hp_starts)" == "ua@ha uc@hc ua@ha " ]] || fail "starts: $(hp_starts)"
+}
+
+t_all_docker_unavailable_exits_3_and_starts_nothing() {
+    hp_three alldockerdown
+    hp_answer ua@ha status "serve: codeo-N docker unavailable"
+    hp_answer ub@hb status "serve: codeo-N docker unavailable"
+    hp_answer uc@hc status "serve: codeo-N docker unavailable"
+    hp_run start 1 feat/1-x
+    expect_rc 3
+    [[ "$hl_err" == *"home-launch: no host answered"* ]] || fail "stderr: $hl_err"
+    [[ -z "$(hp_starts)" ]] || fail "a start was sent"
+    [[ ! -e "$hl_dir/state" ]] || fail "the cursor was written"
+    # One down and two docker-unavailable is the same: nobody can start it.
+    : >"$hl_dir/ans/ua@ha.down"
+    hp_run start 1 feat/1-x
+    expect_rc 3
+}
+
+t_single_host_docker_unavailable_is_a_clear_refusal() {
+    hl_setup singledocker
+    echo "serve: codeo-tester-5 docker unavailable" >"$hl_dir/ssh_out"
+    hl_run status 5
+    expect_rc 1
+    [[ "$hl_err" == *"home-launch: refused: codeo-tester-5 docker is unavailable on the host"* ]] || fail "stderr: $hl_err"
 }
 
 t_cursor_is_read_and_written_in_the_state_directory() {
@@ -468,6 +511,9 @@ cases=(
     t_all_down_exits_3_and_starts_nothing
     t_held_elsewhere_refuses_before_any_start
     t_start_failure_is_not_retried_on_the_next_host
+    t_docker_unavailable_host_is_skipped_and_reported
+    t_all_docker_unavailable_exits_3_and_starts_nothing
+    t_single_host_docker_unavailable_is_a_clear_refusal
     t_cursor_is_read_and_written_in_the_state_directory
     t_unwritable_cursor_is_a_warning_not_a_failure
     t_no_pool_file_behaves_as_before

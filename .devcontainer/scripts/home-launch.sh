@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 4
+# codeo-template: 5
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -34,7 +34,8 @@ DESCRIPTION
   host: a host that already holds the issue's container (any state but missing) refuses the request
   (exit status 1); when no host answers there is no service (exit status 3); otherwise the host after
   the one used last, in file order, among those that answered gets the start, and only that host is
-  asked (a failure there is not retried elsewhere). Hosts that did not answer are reported as skipped.
+  asked (a failure there is not retried elsewhere; the name is recorded before the start, so the next
+  start goes to the next host). Hosts that did not answer, or whose docker did not, are reported as skipped.
   status and ping ask every host and print "<name>: <serve line>" for each; a host that did not answer
   prints "<name>: did not answer" on stderr. They exit 0 when any host answered and 3 when none did.
 
@@ -176,7 +177,7 @@ pool_main() {
     }
 
     # Ask every host: status <N> for start and status, ping for ping.
-    local answered=0 last_err
+    local answered=0 last_err usable=0
     qwords[0]=$verb
     if [[ "$verb" != ping ]]; then qwords[0]=status qwords[1]=${words[1]}; fi
     for ((i = 0; i < n; i++)); do
@@ -190,6 +191,9 @@ pool_main() {
         else
             pdown[i]=0
             answered=$((answered + 1))
+            # A host whose docker cannot answer is up but cannot start anything: it is not a candidate (2), and the
+            # status and ping listings show its line as it came.
+            if [[ "${pline[i]}" == "serve: "*" docker unavailable" ]]; then pdown[i]=2; else usable=$((usable + 1)); fi
         fi
     done
 
@@ -208,7 +212,7 @@ pool_main() {
     # start: a host holding the issue (or giving an answer of another shape) ends the request.
     local rest state container
     for ((i = 0; i < n; i++)); do
-        [[ "${pdown[i]}" == 0 ]] || continue
+        [[ "${pdown[i]}" == 0 ]] || continue # (a host that did not answer, or whose docker did not, says nothing)
         rest=${pline[i]#serve: }
         container=${rest%% *}
         rest=${rest#"$container"}
@@ -225,7 +229,7 @@ pool_main() {
                 ;;
         esac
     done
-    if ((answered == 0)); then
+    if ((usable == 0)); then
         echo "home-launch: no host answered" >&2
         exit 3
     fi
@@ -245,7 +249,14 @@ pool_main() {
     done
     for ((i = 0; i < n; i++)); do
         if [[ "${pdown[i]}" == 1 ]]; then echo "home-launch: skipped ${pname[i]}: did not answer" >&2; fi
+        if [[ "${pdown[i]}" == 2 ]]; then echo "home-launch: skipped ${pname[i]}: docker did not answer" >&2; fi
     done
+
+    # The cursor moves to the chosen host before the start: a host whose start fails must not be chosen again by every
+    # later start (the request is still not retried on another host).
+    if ! { printf '%s\n' "${pname[chosen]}" >"$state_file"; } 2>/dev/null; then
+        echo "home-launch: warning: could not record ${pname[chosen]} in $state_file" >&2
+    fi
 
     set +e
     ssh -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
@@ -261,9 +272,6 @@ pool_main() {
     cat "$tmp/err.start" >&2
     if ((prc != 0)); then exit 1; fi
     grep -q '^serve: started ' "$tmp/out.start" || { echo "home-launch: the host service did not report a start" >&2; exit 1; }
-    if ! { printf '%s\n' "${pname[chosen]}" >"$state_file"; } 2>/dev/null; then
-        echo "home-launch: warning: could not record ${pname[chosen]} in $state_file" >&2
-    fi
     echo "home-launch: started on ${pname[chosen]}"
     exit 0
 }
@@ -303,5 +311,10 @@ if [[ "$verb" == start ]]; then
     grep -q '^serve: started ' <<<"$out" || { echo "home-launch: the host service did not report a start" >&2; exit 1; }
 else
     grep -q '^serve: ' <<<"$out" || { echo "home-launch: the host service gave no answer" >&2; exit 1; }
+    if [[ "$verb" == status ]] && dline=$(grep -m 1 '^serve: .* docker unavailable$' <<<"$out"); then
+        dline=${dline#serve: }
+        echo "home-launch: refused: ${dline%% *} docker is unavailable on the host" >&2
+        exit 1
+    fi
 fi
 exit 0

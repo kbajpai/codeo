@@ -53,7 +53,14 @@ case "$1" in
         ;;
     info) cat "$SERVE_CTL/os" 2>/dev/null || echo "Ubuntu 24.04" ;;
     inspect)
-        [[ -f "$SERVE_CTL/state" ]] || exit 1
+        if [[ -f "$SERVE_CTL/docker_down" ]]; then
+            echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2
+            exit 1
+        fi
+        if [[ ! -f "$SERVE_CTL/state" ]]; then
+            echo "Error: No such object: ${*: -1}" >&2
+            exit 1
+        fi
         cat "$SERVE_CTL/state"
         ;;
     exec) [[ -f "$SERVE_CTL/lock" ]] ;;
@@ -337,6 +344,20 @@ t_status_reports_each_state() {
     [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 running lock taken" ]] || fail "locked: rc=$rc out=$out"
     grep -q '^docker ' "$calls" || fail "no docker call"
     if grep -q '^git ' "$calls"; then fail "status ran git"; fi
+}
+
+t_status_tells_a_missing_container_from_a_docker_that_cannot_answer() {
+    : >"$SERVE_CTL/docker_down"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 docker unavailable" ]] || fail "daemon error: rc=$rc out=$out"
+    rm -f "$SERVE_CTL/docker_down"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 missing" ]] || fail "no such object: rc=$rc out=$out"
+    # docker not on PATH at all (exit 127) is not "missing" either.
+    mv "$scratch/bin/docker" "$scratch/bin/docker.off"
+    req "status 5"
+    mv "$scratch/bin/docker.off" "$scratch/bin/docker"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 docker unavailable" ]] || fail "no docker: rc=$rc out=$out"
 }
 
 t_repo_url_comes_from_config_not_request() {
@@ -920,6 +941,16 @@ t_authorize_prints_hostkey_platform_and_name() {
     [[ "$out" == $'serve: platform linux\nserve: hostkey ssh-ed25519 AAAAHOSTKEY\nserve: authorized box1' ]] || fail "out: $out"
 }
 
+t_authorize_without_docker_refuses_before_writing() {
+    inst_reset
+    mv "$scratch/bin/docker" "$scratch/bin/docker.off"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    mv "$scratch/bin/docker.off" "$scratch/bin/docker"
+    [[ "$rc" == 1 ]] || fail "rc=$rc err=$err"
+    [[ "$err" == "serve: docker was not found on the recorded PATH" ]] || fail "err: $err"
+    [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "wrote something before refusing"
+}
+
 t_authorize_rejects_bad_key_words_and_names() {
     inst_reset
     local a
@@ -1007,6 +1038,17 @@ t_start_exports_track_host_name() {
     grep -qx 'trackhost=unset' "$calls" || fail "absent name left it set: $(<"$calls")"
 }
 
+t_start_under_the_name_local_exports_the_machine_hostname() {
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\nname=local\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+    : >"$SERVE_CTL/lock"
+    req 'start 9 feat/9-x'
+    local want
+    want=$({ hostname || uname -n; } 2>/dev/null)
+    [[ -n "$want" && "$want" != local ]] || want=thishost
+    grep -qx "trackhost=$want" "$calls" || fail "hostname not exported: $(<"$calls")"
+    if grep -qx 'trackhost=local' "$calls"; then fail "local was exported"; fi
+}
+
 cases=(
     t_ping_answers_ok
     t_start_rejects_bad_number
@@ -1081,6 +1123,9 @@ cases=(
     t_holds_rejects_bad_number
     t_request_refuses_authorize_deauthorize_holds
     t_start_exports_track_host_name
+    t_start_under_the_name_local_exports_the_machine_hostname
+    t_status_tells_a_missing_container_from_a_docker_that_cannot_answer
+    t_authorize_without_docker_refuses_before_writing
 )
 
 for current in "${cases[@]}"; do

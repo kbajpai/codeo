@@ -1,4 +1,4 @@
-.\" codeo-template: 15
+.\" codeo-template: 16
 .TH CODEO 1 "2026-11-30" "codeo 1.0.14" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -113,7 +113,9 @@ The pool is more hosts that start issue containers too.
 \fBremove\fR takes a host out and \fBhosts\fR lists the pool.
 The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR" line per host, kept by \fBcodeo\-pool.sh\fR; \fIname\fR is a lowercase letter, then lowercase letters, digits and \-, at most 24 characters, and \fBlocal\fR is the home machine's own name.
 \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
-\fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR, \fBdeauthorize\fR \fItype\fR \fIblob\fR and \fBholds\fR \fIN\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host; they are not run by hand.
+\fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
+\fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR asks each host.
+None of them is run by hand.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.

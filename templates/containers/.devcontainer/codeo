@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 28
+# codeo-template: 29
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -257,8 +257,9 @@ DESCRIPTION
   installed and codeo update run on it (not codeo serve install). remove takes a host out, and hosts lists the pool. The pool is the file pool.conf
   in the serve home ($CODEO_HOME), one "<name> <user> <address> <port>" line per host; codeo-pool.sh keeps it. <name> is
   a lowercase letter, then lowercase letters, digits and -, at most 24 characters; local is the home machine's own name.
-  codeo shell, rm and done act on the host that holds the container. authorize, deauthorize and holds are
-  the verbs add and remove use over SSH on the host being enrolled or removed; you do not run them yourself.
+  codeo shell, rm and done act on the host that holds the container. authorize and deauthorize are the verbs
+  add and remove use over SSH on the host being enrolled or removed; holds is what the holder lookup of
+  codeo shell, rm and done asks each host; you do not run them yourself.
 
 OPTIONS
   install      install the service
@@ -2625,7 +2626,9 @@ The pool is more hosts that start issue containers too.
 \fBremove\fR takes a host out and \fBhosts\fR lists the pool.
 The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR" line per host, kept by \fBcodeo\-pool.sh\fR; \fIname\fR is a lowercase letter, then lowercase letters, digits and \-, at most 24 characters, and \fBlocal\fR is the home machine's own name.
 \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
-\fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR, \fBdeauthorize\fR \fItype\fR \fIblob\fR and \fBholds\fR \fIN\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host; they are not run by hand.
+\fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
+\fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR asks each host.
+None of them is run by hand.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 2
+# codeo-template: 3
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -301,9 +301,11 @@ cmd_add() {
             'serve: authorized '*) authorized=${line#serve: authorized } ;;
         esac
     done <<<"$answer"
-    case "$platform" in linux | macos | wsl2) ;; *) die "$address did not answer with a platform" ;; esac
-    [[ "$hk_type" =~ ^[a-z0-9@.-]+$ && "$hk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "$address did not answer with a host key"
-    [[ "$authorized" == "$name" ]] || die "$address did not confirm the name $name"
+    # The key is authorized on the host by now: a check that fails from here on leaves it there, so say how to take it off.
+    local manual="the key stays authorized on $user@$address; remove it there with: codeo serve deauthorize $pk_type $pk_blob (run it through ssh on that host)"
+    case "$platform" in linux | macos | wsl2) ;; *) die "$address did not answer with a platform ($manual)" ;; esac
+    [[ "$hk_type" =~ ^[a-z0-9@.-]+$ && "$hk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "$address did not answer with a host key ($manual)"
+    [[ "$authorized" == "$name" ]] || die "$address did not confirm the name $name ($manual)"
     mkdir -p "$(serve_home)"
     # Snapshot both files; any failure after the append (the sync, or an interrupt) puts them back byte for byte.
     local snap pc pk
@@ -412,7 +414,8 @@ cmd_holder() {
     [[ -n "$entries" ]] || { echo local; return 0; }
     if local_has "$n"; then echo local; return 0; fi
     tracked=$(tracked_holder "$n")
-    if [[ "$tracked" == local ]]; then echo local; return 0; fi
+    # A tracked local is not believed here: local_has said no above, and every installed machine can be recorded as local.
+    if [[ "$tracked" == local ]]; then tracked=""; fi
     if [[ -n "$tracked" ]]; then
         while read -r name user address port; do
             [[ "$name" == "$tracked" ]] || continue
