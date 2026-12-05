@@ -730,6 +730,16 @@ t_two_projects_do_not_break_each_other() {
     [[ "$out" == "platform: linux"$'\n'"authorized_keys line: present"* ]] || fail "first check: $out"
 }
 
+t_install_needs_the_pool_script_before_any_change() {
+    inst_reset
+    local d2="$scratch/nopool/.devcontainer"
+    mkdir -p "$d2"
+    cp "$serve" "$d2/codeo-serve.sh"
+    inst_as "$scratch/home2" "$d2/codeo-serve.sh" install
+    [[ "$rc" != 0 && "$err" == *"codeo-pool.sh is missing beside this script"* ]] || fail "rc=$rc err=$err"
+    [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/home2/serve.conf" && ! -e "$SERVE_CTL/volume" ]] || fail "install changed something before it refused"
+}
+
 t_install_saves_known_hosts_and_syncs_the_pool() {
     inst_reset
     inst install
@@ -1048,6 +1058,7 @@ cases=(
     t_request_finds_conf_through_the_baked_home
     t_install_rejects_a_serve_home_that_cannot_go_in_a_command
     t_two_projects_do_not_break_each_other
+    t_install_needs_the_pool_script_before_any_change
     t_install_saves_known_hosts_and_syncs_the_pool
     t_start_survives_a_lost_client
     t_start_prints_output_then_started_and_failure_line

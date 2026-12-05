@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -72,6 +72,8 @@ ENVIRONMENT
   CODEO_SERVE_HOME  where serve.conf, pool.conf and the known_hosts files live (default $CODEO_HOME, else ~/codeo)
   CODEO_HOME        the codeo home when CODEO_SERVE_HOME is not set
   CODEO_OWNER       who the containers belong to (default: serve.conf's owner, else the login name)
+  CODEO_TRACK       the codeo-track.sh holder reads the tracking comment with (default: the one beside this script)
+  CODEO_REPO_URL    the repository whose issue comments holder reads (default https://github.com/kbajpai/codeo.git)
 
 EXAMPLES
   codeo-pool.sh add b eng@192.0.2.10

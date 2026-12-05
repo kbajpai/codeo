@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 13
+# codeo-template: 16
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -44,6 +44,9 @@ SYNOPSIS
   codeo-serve.sh install
   codeo-serve.sh uninstall
   codeo-serve.sh check
+  codeo-serve.sh authorize <key-type> <key-blob> <name>
+  codeo-serve.sh deauthorize <key-type> <key-blob>
+  codeo-serve.sh holds <N>
 
 DESCRIPTION
   Answer one request from the home container. The request is read from SSH_ORIGINAL_COMMAND, which
@@ -63,6 +66,11 @@ DESCRIPTION
   uninstall  remove that authorized_keys line, serve.conf and the volume (or, when a container still
              uses the volume, the key files on it); nothing else is touched
   check      print whether the line, serve.conf and the volume are present; exit 1 if any is missing
+  authorize    (used over SSH by "codeo serve add") add the forced-command line for a pool key, record <name> in
+               serve.conf and print the platform and host key; a second run changes nothing
+  deauthorize  (used over SSH by "codeo serve remove") remove the line of that key and no other
+  holds        (used over SSH by the pool) print "serve: holds <container>" when this host's docker lists issue N's
+               container, else "serve: none"; exit 1 when docker cannot answer
 
 OPTIONS
   -h, --help  print this help and exit
@@ -527,6 +535,7 @@ conf_inputs() {
 # cmd_install: put the key, the forced command, serve.conf and the volume in place; a second run changes nothing.
 cmd_install() {
     need_platform
+    [[ -f "$(dirname -- "$self")/codeo-pool.sh" ]] || die "codeo-pool.sh is missing beside this script"
     owner_from_conf=0
     init_names
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
@@ -566,7 +575,6 @@ cmd_install() {
     # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
     # pool's own, so a second install or a later pool change keeps both.
     printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
-    [[ -f "$(dirname -- "$self")/codeo-pool.sh" ]] || die "codeo-pool.sh is missing beside this script"
     bash "$(dirname -- "$self")/codeo-pool.sh" sync || die "could not write the pool to the volume $serve_volume"
 }
 
