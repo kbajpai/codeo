@@ -91,6 +91,15 @@ Go with the recommendation: one pull request, portability tasks first (engineer,
 - **Other workflows in flight.** `inflight.sh` lists one: #194 (`feat/194-make-codeo-safe-several-engineers`, kbajpai, step `init`). It has no footprint and no changed files yet, so there is nothing to compare; that is not the same as no overlap. `overlap.sh` runs again when this plan's footprint is written down.
 - **Configuration:** no invariants document, no shared environment, no `wiki` module. Suite `shell` (`bash tests/run.sh [pattern]`). No plan overlays for shape, proof or documentation rules.
 
+### Footprint
+
+```
+files:      .devcontainer/codeo-serve.sh, .devcontainer/scripts/home-launch.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo-track.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, .codeo/overlays/init.md, templates/containers/**, templates/containers.manifest, scripts/containers.sh, tools/release.sh, tests/serve-portable.test.sh, tests/codeo-pool.test.sh, tests/track-holder.test.sh, tests/serve.test.sh, tests/home-launch.test.sh, tests/host-launch.test.sh, tests/codeo-command.test.sh, tests/completion.test.sh, tests/codeo-help.test.sh, tests/containers.test.sh, tests/release.test.sh, tests/init-overlay.test.sh, tests/serve-live.sh, docs/first-workflow.md, docs/troubleshooting.md, docs/updating.md, docs/container-templates.md, docs/plans/2026-12-05-host-pool-268.md, changelog.d/268.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
