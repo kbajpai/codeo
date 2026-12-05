@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 17
+# codeo-template: 18
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -251,7 +251,11 @@ do_start() {
     # `install` names a machine local, which would make every installed machine one host in the shared tracking comment:
     # a machine called local tracks under its own hostname, as the tracker computes it with no CODEO_TRACK_HOST.
     if [[ "$track_host" == local ]]; then track_host=$({ hostname || uname -n; } 2>/dev/null || true); fi
-    if [[ -n "$track_host" ]]; then valid_pool_name "$track_host" || track_host=; fi
+    # The hostname is exported as the tracker computes it (not held to the pool-name pattern: Kunals-MacBook-Pro.local is
+    # a fine host); only a value that could break the shell or the comment table (a space, |, a glob) is dropped.
+    if [[ "$track_host" != "$(conf_value name)" ]]; then
+        [[ "$track_host" =~ ^[A-Za-z0-9._-]{1,255}$ ]] || track_host=
+    fi
     origin_has_branch "$n" "$branch"
     log=$(mktemp)
     tmp_dir=$log

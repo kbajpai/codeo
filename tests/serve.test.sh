@@ -1049,7 +1049,26 @@ t_start_under_the_name_local_exports_the_machine_hostname() {
     if grep -qx 'trackhost=local' "$calls"; then fail "local was exported"; fi
 }
 
+# A stub hostname answers from $SERVE_CTL/hostname; the dotted, mixed-case name is exported as is, an unusable one is dropped.
+t_start_under_local_exports_a_dotted_mixed_case_hostname() {
+    printf '#!/bin/bash\ncat "$SERVE_CTL/hostname"\n' >"$scratch/bin/hostname"
+    chmod +x "$scratch/bin/hostname"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\nname=local\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+    : >"$SERVE_CTL/lock"
+    echo Kunals-MacBook-Pro.local >"$SERVE_CTL/hostname"
+    req 'start 9 feat/9-x'
+    grep -qx 'trackhost=Kunals-MacBook-Pro.local' "$calls" || fail "hostname not exported: $(<"$calls")"
+    local bad
+    for bad in 'my host' 'a|b' 'a*b' 'a;b'; do
+        printf '%s\n' "$bad" >"$SERVE_CTL/hostname"
+        req 'start 9 feat/9-x'
+        grep -qx 'trackhost=unset' "$calls" || fail "'$bad' was exported: $(<"$calls")"
+    done
+    rm -f "$scratch/bin/hostname"
+}
+
 cases=(
+    t_start_under_local_exports_a_dotted_mixed_case_hostname
     t_ping_answers_ok
     t_start_rejects_bad_number
     t_start_rejects_bad_branch
