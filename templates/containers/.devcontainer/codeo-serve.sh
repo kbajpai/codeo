@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 13
+# codeo-template: 16
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -44,6 +44,9 @@ SYNOPSIS
   codeo-serve.sh install
   codeo-serve.sh uninstall
   codeo-serve.sh check
+  codeo-serve.sh authorize <key-type> <key-blob> <name>
+  codeo-serve.sh deauthorize <key-type> <key-blob>
+  codeo-serve.sh holds <N>
 
 DESCRIPTION
   Answer one request from the home container. The request is read from SSH_ORIGINAL_COMMAND, which
@@ -57,12 +60,17 @@ DESCRIPTION
   unknown word or an extra word is refused: one "serve: refused: <reason>" line on stderr, exit
   status 2. A malformed request runs no docker or git command.
 
-  install    (on the Linux host, as the engineer) generate a key pair, add one forced-command line to
+  install    (on the Linux, macOS or WSL2 host, as the engineer) generate a key pair, add one forced-command line to
              authorized_keys, write serve.conf, and put the private key, known_hosts and client.conf on
              the docker volume @CODENAME@-serve-<owner>; a second run changes nothing
   uninstall  remove that authorized_keys line, serve.conf and the volume (or, when a container still
              uses the volume, the key files on it); nothing else is touched
   check      print whether the line, serve.conf and the volume are present; exit 1 if any is missing
+  authorize    (used over SSH by "codeo serve add") add the forced-command line for a pool key, record <name> in
+               serve.conf and print the platform and host key; a second run changes nothing
+  deauthorize  (used over SSH by "codeo serve remove") remove the line of that key and no other
+  holds        (used over SSH by the pool) print "serve: holds <container>" when this host's docker lists issue N's
+               container, else "serve: none"; exit 1 when docker cannot answer
 
 OPTIONS
   -h, --help  print this help and exit
@@ -94,6 +102,11 @@ valid_number() {
 # valid_branch <branch>: starts with a letter or digit, holds only A-Za-z0-9._/- and has no "..". Keep in step with .devcontainer/codeo.
 valid_branch() {
     [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ && "$1" != *..* ]]
+}
+
+# valid_pool_name <name>: a host's name in the pool: a lowercase letter, then lowercase letters, digits and -, at most 24 characters.
+valid_pool_name() {
+    [[ "$1" =~ ^[a-z][a-z0-9-]{0,23}$ ]]
 }
 
 # owner_raw: who the containers belong to. Keep in step with .devcontainer/codeo-container.sh: CODEO_OWNER (not in request mode), else the owner
@@ -161,6 +174,38 @@ read_conf() {
     [[ -n "$conf_container_script" && -f "$conf_container_script" ]] || refuse "serve.conf has no usable container_script"
 }
 
+# valid_conf_path <value>: a non-empty, colon-separated list of absolute paths of A-Za-z0-9._/+- (no leading dash).
+valid_conf_path() {
+    [[ "$1" =~ ^/[A-Za-z0-9._/+:-]*$ && "$1" != *::* && "$1" != *:- && "$1" != *:/ && "$1" != *:-* ]] || return 1
+}
+
+# valid_conf_setting <value>: a docker host or directory: A-Za-z0-9._/+:- only, so no control character and no leading dash.
+valid_conf_setting() {
+    [[ "$1" =~ ^[A-Za-z0-9._/+:][A-Za-z0-9._/+:-]*$ ]]
+}
+
+# apply_host_env: set PATH, DOCKER_HOST and DOCKER_CONFIG from serve.conf only (sshd runs this without the engineer's
+# environment, and nothing the client or sshd passes may decide them): what serve.conf does not hold is dropped.
+apply_host_env() {
+    local v
+    v=$(conf_value path)
+    if [[ -n "$v" ]]; then
+        valid_conf_path "$v" || refuse "serve.conf has a bad path"
+        PATH="$v:$PATH"
+    fi
+    unset DOCKER_HOST DOCKER_CONFIG
+    v=$(conf_value docker_host)
+    if [[ -n "$v" ]]; then
+        valid_conf_setting "$v" || refuse "serve.conf has a bad docker_host"
+        export DOCKER_HOST=$v
+    fi
+    v=$(conf_value docker_config)
+    if [[ -n "$v" ]]; then
+        valid_conf_setting "$v" || refuse "serve.conf has a bad docker_config"
+        export DOCKER_CONFIG=$v
+    fi
+}
+
 tmp_dir=""
 cleanup_tmp() {
     [[ -z "$tmp_dir" ]] || rm -rf "$tmp_dir"
@@ -197,9 +242,12 @@ lock_taken() {
 
 # do_start <N> <branch>: start the dev container of issue N on branch.
 do_start() {
-    local n=$1 branch=$2 name log rc=0 tries sleep_for i
+    local n=$1 branch=$2 name log rc=0 tries sleep_for i track_host
     name=$(serve_name "$n")
     read_conf
+    apply_host_env
+    track_host=$(conf_value name)
+    if [[ -n "$track_host" ]]; then valid_pool_name "$track_host" || refuse "serve.conf has a bad name"; fi
     origin_has_branch "$n" "$branch"
     log=$(mktemp)
     tmp_dir=$log
@@ -210,13 +258,18 @@ do_start() {
     set +e
     # The repository is the one serve.conf names (the one the branch was checked against); anything inherited that could
     # redirect the build or the tracking is dropped.
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST CODEO_REPO_URL="$conf_repo_url" CODEO_OWNER="$(owner_raw)" \
+    # CODEO_TRACK_HOST is the name serve.conf gives this host (validated: no space or glob), and unset when it has none.
+    # shellcheck disable=SC2086 # the optional word is one validated word
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST ${track_host:+CODEO_TRACK_HOST=$track_host} CODEO_REPO_URL="$conf_repo_url" CODEO_OWNER="$(owner_raw)" \
         bash "$conf_container_script" issue "$n" "$branch" </dev/null >"$log" 2>&1 &
     local pid=$! tail_pid
-    tail -n +1 -f "$log" --pid="$pid" 2>/dev/null &
+    tail -n +1 -f "$log" 2>/dev/null &
     tail_pid=$!
     wait "$pid"
     rc=$?
+    # BSD tail has no --pid: give the tail a second to print what is left, then stop it.
+    sleep 1
+    kill "$tail_pid" 2>/dev/null
     wait "$tail_pid" 2>/dev/null
     set -e
     if ((rc != 0)); then
@@ -244,6 +297,7 @@ do_start() {
 do_status() {
     local name running
     name=$(serve_name "$1")
+    apply_host_env
     if ! running=$(docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null); then
         echo "serve: $name missing"
     elif [[ "$running" != true ]]; then
@@ -260,7 +314,7 @@ request() {
     local cmd=${SSH_ORIGINAL_COMMAND:-}
     [[ -n "$cmd" ]] || refuse "no request (an interactive login is not served)"
     [[ ! "$cmd" =~ [[:cntrl:]] ]] || refuse "control character in the request"
-    local -a words=()
+    local words
     IFS=' ' read -ra words <<<"$cmd"
     ((${#words[@]} > 0)) || refuse "empty request"
     case "${words[0]}" in
@@ -342,6 +396,29 @@ has_line() {
     return 1
 }
 
+# has_key_line <key-type> <key-blob>: succeed when authorized_keys holds our line for that key.
+has_key_line() {
+    local f line
+    f="$(ssh_dir)/authorized_keys"
+    [[ -r "$f" ]] || return 1
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        if our_line "$line" && [[ "$line" == *" $1 $2 codeo-serve" ]]; then return 0; fi
+    done <"$f"
+    return 1
+}
+
+# add_key_line <key-type> <key-blob>: append the forced-command line for that key to authorized_keys (mode 600, directory 700).
+add_key_line() {
+    local ssh_d ak
+    ssh_d=$(ssh_dir)
+    ak="$ssh_d/authorized_keys"
+    (umask 077 && mkdir -p "$ssh_d")
+    chmod 700 "$ssh_d"
+    if [[ -s "$ak" && -n "$(tail -c 1 "$ak")" ]]; then echo >>"$ak"; fi
+    (umask 077 && printf 'restrict,command="%s" %s %s codeo-serve\n' "$(forced_command)" "$1" "$2" >>"$ak")
+    chmod 600 "$ak"
+}
+
 # volume_exists: succeed when the owner's serve volume (@CODENAME@-serve-<owner>) exists.
 volume_exists() {
     docker volume inspect "$serve_volume" >/dev/null 2>&1
@@ -355,9 +432,11 @@ has_volume() {
     volume_exists && choose_image && docker run --rm -v "$serve_volume":/d:ro --entrypoint bash "$home_image" -c "$files_script" </dev/null >/dev/null 2>&1
 }
 
-# drop_line: remove our line from authorized_keys and leave every other line and the mode as they are.
+# drop_line [<key-type> <key-blob>]: remove our line from authorized_keys (only the one that holds that key, when given) and
+# leave every other line and the mode as they are.
 drop_line() {
-    local f line new
+    local f line new key=""
+    [[ $# -ne 2 ]] || key=" $1 $2 codeo-serve"
     f="$(ssh_dir)/authorized_keys"
     [[ -f "$f" ]] || return 0
     # A temporary file in the same directory, moved over the original: a crash leaves the old file whole.
@@ -365,31 +444,82 @@ drop_line() {
     tmp_dir=$new
     trap cleanup_tmp EXIT
     while IFS= read -r line || [[ -n "$line" ]]; do
-        our_line "$line" || printf '%s\n' "$line" >>"$new"
+        if our_line "$line" && [[ -z "$key" || "$line" == *"$key" ]]; then continue; fi
+        printf '%s\n' "$line" >>"$new"
     done <"$f"
     chmod 600 "$new"
     mv -f "$new" "$f"
     tmp_dir=""
 }
 
-# need_linux: refuse, writing nothing, unless this is a Linux host.
-need_linux() {
-    [[ "$(uname -s)" == Linux ]] || die "Linux only: the host service runs on a Linux host (macOS, Windows and WSL are not supported yet)"
+# platform: print linux, wsl2 or macos for this host; fail on anything else. CODEO_PROC_VERSION is the file read for
+# "microsoft" (default /proc/version).
+platform() {
+    case "$(uname -s)" in
+        Darwin) echo macos ;;
+        Linux)
+            if grep -qi microsoft "${CODEO_PROC_VERSION:-/proc/version}" 2>/dev/null; then echo wsl2; else echo linux; fi
+            ;;
+        *) return 1 ;;
+    esac
 }
 
-# cmd_install: put the key, the forced command, serve.conf and the volume in place; a second run changes nothing.
-cmd_install() {
-    need_linux
-    owner_from_conf=0
-    init_names
-    command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
-    command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
-    local hostkey_file=${CODEO_SSHD_KEY:-/etc/ssh/ssh_host_ed25519_key.pub} hk_type hk_blob _rest
+# need_platform: set host_platform, or refuse (writing nothing) unless this is Linux, macOS or WSL2.
+host_platform=""
+need_platform() {
+    host_platform=$(platform) || die "unsupported host: the host service runs on Linux, macOS and WSL2"
+}
+
+# tool_dirs: the directories of docker, git and gh as found now, de-duplicated, colon-separated.
+tool_dirs() {
+    local t p d acc=""
+    for t in docker git gh; do
+        p=$(command -v "$t" 2>/dev/null) || continue
+        [[ "$p" == /* ]] || continue
+        d=$(dirname -- "$p")
+        case ":$acc:" in *":$d:"*) ;; *) acc="${acc:+$acc:}$d" ;; esac
+    done
+    printf '%s\n' "$acc"
+}
+
+# write_conf <home> <repo_url> <container_script> <user> <port> <name>: write serve.conf in the serve home. Everything recorded is validated here and again when read.
+write_conf() {
+    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 tools dhost="" dcfg="" ctx
+    tools=$(tool_dirs)
+    if [[ -n "$tools" ]]; then valid_conf_path "$tools" || die "the directories of docker, git and gh ($tools) have characters that cannot be recorded; use A-Z a-z 0-9 . _ / + - only"; fi
+    ctx=$(docker context show 2>/dev/null) || ctx=default
+    if [[ -n "$ctx" && "$ctx" != default ]]; then
+        dhost=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null) || dhost=""
+        [[ -z "$dhost" ]] || valid_conf_setting "$dhost" || die "the docker host of the context $ctx has characters that cannot be recorded"
+    fi
+    if [[ "$host_platform" == macos ]]; then
+        # An empty config (no credential helper): a build under sshd must not need the locked keychain.
+        dcfg="$home_d/docker-config"
+        valid_conf_setting "$dcfg" || die "the docker config directory $dcfg has characters that cannot be recorded"
+        mkdir -p "$dcfg"
+        printf '{}\n' >"$dcfg/config.json"
+    fi
+    mkdir -p "$home_d"
+    {
+        printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\nname=%s\n' "$repo_url" "$container_script" "$user" "$port" "$(owner_raw)" "$name"
+        [[ -z "$tools" ]] || printf 'path=%s\n' "$tools"
+        [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
+        [[ -z "$dcfg" ]] || printf 'docker_config=%s\n' "$dcfg"
+    } >"$home_d/serve.conf"
+}
+
+# read_hostkey: set hk_type and hk_blob from the host's public key file (CODEO_SSHD_KEY), or die.
+hk_type="" hk_blob=""
+read_hostkey() {
+    local hostkey_file=${CODEO_SSHD_KEY:-/etc/ssh/ssh_host_ed25519_key.pub} _rest
     [[ -r "$hostkey_file" && -f "$hostkey_file" ]] || die "the host key $hostkey_file is not readable; is sshd installed and has it run once?"
     read -r hk_type hk_blob _rest <"$hostkey_file" || true
     [[ "$hk_type" =~ ^[a-z0-9@.-]+$ && "$hk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "the host key $hostkey_file is not a public key"
-    choose_image || die "the image $home_image (or the older $legacy_home_image) is missing; run codeo home --rebuild first"
-    local container_script user port repo_url
+}
+
+# conf_inputs: set container_script, user, port and repo_url (what serve.conf records) from this script and the environment, or die.
+container_script="" user="" port="" repo_url=""
+conf_inputs() {
     container_script="$(dirname -- "$self")/codeo-container.sh"
     [[ -f "$container_script" ]] || die "codeo-container.sh is missing beside this script"
     [[ "$self" =~ ^[A-Za-z0-9._/+-]+$ ]] || die "the path of this script has characters that cannot go in a forced command"
@@ -400,12 +530,22 @@ cmd_install() {
     [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] || die "CODEO_SERVE_PORT must be a port number"
     repo_url=${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git}
     [[ "$repo_url" != *[[:cntrl:]]* && "$repo_url" != -* ]] || die "CODEO_REPO_URL is not usable"
+}
 
-    local ssh_d home_d ak hostspec=host.docker.internal
+# cmd_install: put the key, the forced command, serve.conf and the volume in place; a second run changes nothing.
+cmd_install() {
+    need_platform
+    [[ -f "$(dirname -- "$self")/codeo-pool.sh" ]] || die "codeo-pool.sh is missing beside this script"
+    owner_from_conf=0
+    init_names
+    command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
+    command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
+    read_hostkey
+    choose_image || die "the image $home_image (or the older $legacy_home_image) is missing; run codeo home --rebuild first"
+    conf_inputs
+    local home_d hostspec=host.docker.internal
     [[ "$port" == 22 ]] || hostspec="[host.docker.internal]:$port"
-    ssh_d=$(ssh_dir)
     home_d=$(serve_home)
-    ak="$ssh_d/authorized_keys"
     if has_line && has_volume; then
         echo "serve: already installed"
     else
@@ -423,17 +563,54 @@ cmd_install() {
         } | docker run --rm -i -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$volume_script" >/dev/null; then
             die "could not write the key to the volume $serve_volume"
         fi
-        (umask 077 && mkdir -p "$ssh_d")
-        chmod 700 "$ssh_d"
-        if [[ -s "$ak" && -n "$(tail -c 1 "$ak")" ]]; then echo >>"$ak"; fi
-        (umask 077 && printf 'restrict,command="%s" %s %s codeo-serve\n' "$(forced_command)" "$pub_type" "$pub_blob" >>"$ak")
-        chmod 600 "$ak"
+        add_key_line "$pub_type" "$pub_blob"
         cleanup_tmp
         tmp_dir=""
         echo "serve: installed"
     fi
-    mkdir -p "$home_d"
-    printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\n' "$repo_url" "$container_script" "$user" "$port" "$(owner_raw)" >"$home_d/serve.conf"
+    if [[ "$host_platform" == wsl2 ]] && [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == *"Docker Desktop"* ]]; then
+        echo "serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution" >&2
+    fi
+    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local
+    # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
+    # pool's own, so a second install or a later pool change keeps both.
+    printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
+    bash "$(dirname -- "$self")/codeo-pool.sh" sync || die "could not write the pool to the volume $serve_volume"
+}
+
+# cmd_authorize <key-type> <key-blob> <name>: add the forced-command line for a pool key (once), record the host's name in
+# serve.conf and print what the engineer's client needs. Needs no volume and no home image.
+cmd_authorize() {
+    local ktype=$1 kblob=$2 name=$3
+    [[ "$ktype" =~ ^[a-z0-9@.-]+$ ]] || die "bad key type"
+    [[ "$kblob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "bad key"
+    valid_pool_name "$name" || die "bad name: a lowercase letter, then lowercase letters, digits and -, at most 24 characters"
+    need_platform
+    read_hostkey
+    conf_inputs
+    if ! has_key_line "$ktype" "$kblob"; then add_key_line "$ktype" "$kblob"; fi
+    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name"
+    echo "serve: platform $host_platform"
+    echo "serve: hostkey $hk_type $hk_blob"
+    echo "serve: authorized $name"
+}
+
+# cmd_deauthorize <key-type> <key-blob>: remove the line of that key, and no other.
+cmd_deauthorize() {
+    [[ "$1" =~ ^[a-z0-9@.-]+$ ]] || die "bad key type"
+    [[ "$2" =~ ^[A-Za-z0-9+/=]+$ ]] || die "bad key"
+    drop_line "$1" "$2"
+    echo "serve: deauthorized"
+}
+
+# cmd_holds <N>: print the container of issue N on this host, or none; fail when docker cannot answer.
+cmd_holds() {
+    valid_number "$1" || die "bad issue number"
+    local name found
+    name=$(serve_name "$1")
+    apply_host_env
+    found=$(docker ps -a --filter "name=^/$name\$" --format '{{.Names}}' 2>/dev/null) || die "docker cannot answer"
+    if [[ -n "$found" ]]; then echo "serve: holds $name"; else echo "serve: none"; fi
 }
 
 # The fixed script that empties the volume when a container still uses it. A constant: nothing from the
@@ -443,10 +620,11 @@ empty_script='rm -f /d/id_ed25519 /d/known_hosts /d/client.conf'
 # cmd_uninstall: remove our authorized_keys line, serve.conf and the volume (or, when a container still
 # uses the volume, the key files on it); touch nothing else. No private key is left behind.
 cmd_uninstall() {
-    need_linux
+    need_platform
     init_names
     drop_line
-    rm -f "$(serve_home)/serve.conf"
+    rm -f "$(serve_home)/serve.conf" "$(serve_home)/docker-config/config.json"
+    rmdir "$(serve_home)/docker-config" 2>/dev/null || true
     if ! command -v docker >/dev/null 2>&1; then
         echo "serve: docker not found; the volume $serve_volume was not checked"
     elif volume_exists; then
@@ -461,10 +639,11 @@ cmd_uninstall() {
 
 # cmd_check: print one line per part and succeed only when all are present.
 cmd_check() {
-    need_linux
+    need_platform
     init_names
     local ok=0 conf
     conf="$(serve_home)/serve.conf"
+    echo "platform: $host_platform"
     if has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
     if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi
     if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi
@@ -512,6 +691,18 @@ main() {
         install | uninstall | check)
             [[ $# -eq 1 ]] || usage
             "cmd_$1"
+            ;;
+        authorize)
+            [[ $# -eq 4 ]] || usage
+            cmd_authorize "$2" "$3" "$4"
+            ;;
+        deauthorize)
+            [[ $# -eq 3 ]] || usage
+            cmd_deauthorize "$2" "$3"
+            ;;
+        holds)
+            [[ $# -eq 2 ]] || usage
+            cmd_holds "$2"
             ;;
         *) usage ;;
     esac

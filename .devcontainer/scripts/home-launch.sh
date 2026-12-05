@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 2
+# codeo-template: 3
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh

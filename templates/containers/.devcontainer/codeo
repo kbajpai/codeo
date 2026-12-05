@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 26
+# codeo-template: 27
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -237,23 +237,39 @@ HELP
         serve)
             cat <<'HELP'
 NAME
-  codeo serve - let the home container start issue containers on this host
+  codeo serve - let the home container start issue containers on this host, and on a pool of hosts
 
 SYNOPSIS
   codeo serve install|uninstall|check
+  codeo serve add <name> <user>@<address>[:<port>]
+  codeo serve remove <name>
+  codeo serve hosts
 
 DESCRIPTION
-  Linux host only. install sets up the host service the home container asks to start an issue's
+  Linux or macOS host. install sets up the host service the home container asks to start an issue's
   container: it needs sshd, adds one restricted key line to ~/.ssh/authorized_keys, and fills the
   @CODENAME@-serve-<owner> volume the home container mounts read-only; run codeo home first. check reports
   whether the service is installed (the authorized_keys line, serve.conf and the volume are present; it does not contact sshd), and changes nothing. uninstall removes the authorized_keys line, serve.conf and the volume (or, when a container still uses the volume, the key files on it);
   nothing else is touched. The scripts come from $CODEO_HOME (default ~/@CODENAME@), downloaded when missing. No request
   words are accepted from the command line: the service answers requests from the home container only.
+  The pool is more hosts that start issue containers too. add enrols a host over your own ssh login (no prompt: the
+  login must work with BatchMode), and the home container's starts then rotate across the pool; the host needs codeo
+  installed with codeo serve install. remove takes a host out, and hosts lists the pool. The pool is the file pool.conf
+  in the serve home ($CODEO_HOME), one "<name> <user> <address> <port>" line per host; codeo-pool.sh keeps it. <name> is
+  a lowercase letter, then lowercase letters, digits and -, at most 24 characters; local is the home machine's own name.
+  codeo shell, rm and done act on the host that holds the container. authorize, deauthorize and holds are
+  the verbs add and remove use over SSH on the host being enrolled or removed; you do not run them yourself.
 
 OPTIONS
-  install    install the service
-  uninstall  remove the service
-  check      report whether the service is installed (does not contact sshd)
+  install      install the service
+  uninstall    remove the service
+  check        report whether the service is installed (does not contact sshd)
+  add          enrol the host <name> (<user>@<address>[:<port>], port 22 by default) in the pool
+  remove       take the host <name> out of the pool
+  hosts        list the pool, one "<name> <user>@<address>:<port>" per host
+  authorize    <type> <blob> <name>: authorize a pool key on this host (used over SSH by add)
+  deauthorize  <type> <blob>: remove a pool key from this host (used over SSH by remove)
+  holds        <N>: report whether this host holds issue N's container (used over SSH)
   -h, --help  print this help and exit
   --          end of options; an argument after it that begins with - is a usage error
 
@@ -271,6 +287,9 @@ EXAMPLES
   codeo serve install
   codeo serve check
   codeo serve uninstall
+  codeo serve add buildbox me@buildbox.example:2222
+  codeo serve hosts
+  codeo serve remove buildbox
 HELP
             ;;
         issue)
@@ -854,7 +873,7 @@ ensure_home() {
     dir=$(home_dir)
     base=$(raw_base)
     mkdir -p "$dir" 2>/dev/null || die "could not create $dir"
-    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh; do
+    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh; do
         name=${f##*/}
         [[ -s "$dir/$name" ]] && continue
         tmp=$(mktemp "$dir/.$name.XXXXXX") || die "could not create a temporary file in $dir"
@@ -1112,6 +1131,36 @@ run_script() {
     exec bash "$script" "$@"
 }
 
+# pool_holder <N>: set holder_host to local, or to the pool host that holds issue N's container, asking
+# codeo-pool.sh holder in the home directory. Nothing is asked without that script (no pool, today's path), for a
+# sandbox, or once a caller has asked. When it cannot name a host the command stops with its message, unless no flag
+# was given and the issue is a local sandbox.
+holder_host=local
+holder_known=""
+pool_holder() {
+    local n=$1 script errf rc=0 kinds home
+    [[ -z "$holder_known" && "$kind_flag" != sandbox ]] || return 0
+    home=$(home_dir 2>/dev/null) || return 0 # a refused home directory is no pool; the local path says why
+    script="$home/codeo-pool.sh"
+    [[ -f "$script" ]] || return 0
+    errf=$(mktemp "$home/.holder-err.XXXXXX") || die "could not create a temporary file in $home"
+    holder_host=$(cd "$home" && bash "$script" holder "$n" 2>"$errf" </dev/null) || rc=$?
+    cat "$errf" >&2
+    rm -f "$errf"
+    if [[ "$rc" -ne 0 ]]; then
+        holder_host=local
+        if [[ -z "$kind_flag" ]] && kinds=$(host_kinds "$n") && [[ "$kinds" == sandbox ]]; then return 0; fi
+        exit 1
+    fi
+}
+
+# pool_run <host> shell|rm <N> [--force]: run the command on the pool host; its exit status is the result.
+pool_run() {
+    local rc=0
+    (cd "$(home_dir)" && bash "$(home_dir)/codeo-pool.sh" run "$@") || rc=$?
+    return "$rc"
+}
+
 # cmd_home [--rebuild]: start the home dev container; at most one argument.
 cmd_home() {
     [[ $# -le 1 ]] || short_usage
@@ -1126,16 +1175,53 @@ cmd_home() {
     run_script codeo-container.sh home "$@"
 }
 
-# cmd_serve install|uninstall|check: run codeo-serve.sh with that one word, from the home directory. The
-# request word is the forced command's alone and is never accepted here.
+# serve_valid_name <name>: a pool host's name. Keep in step with codeo-pool.sh and codeo-serve.sh.
+serve_valid_name() {
+    [[ "$1" =~ ^[a-z][a-z0-9-]{0,23}$ ]]
+}
+
+# serve_valid_target <user>@<address>[:<port>]: the shape codeo-pool.sh add takes. Keep in step with codeo-pool.sh.
+serve_valid_target() {
+    local user=${1%%@*} rest=${1#*@} port
+    [[ "$1" == *@* ]] || return 1
+    [[ "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || return 1
+    [[ "$rest" =~ ^[A-Za-z0-9._:-]+$ && "$rest" != -* ]] || return 1
+    # a port follows the only colon of the address; an address with more colons is a bare IPv6 one
+    if [[ "$rest" == *:* && "${rest#*:}" != *:* ]]; then
+        port=${rest#*:}
+        [[ "$port" =~ ^[1-9][0-9]{0,4}$ ]] && ((port <= 65535)) || return 1
+    fi
+    return 0
+}
+
+# cmd_serve install|uninstall|check, or add|remove|hosts, or authorize|deauthorize|holds: run codeo-serve.sh (the
+# first group and the last) or codeo-pool.sh (add, remove, hosts) with the verb and its checked arguments, from the
+# home directory. The request word is the forced command's alone and is never accepted here.
 cmd_serve() {
-    [[ $# -eq 1 ]] || short_usage
+    [[ $# -ge 1 ]] || short_usage
+    local script=codeo-serve.sh
     case "$1" in
-        install | uninstall | check) ;;
+        install | uninstall | check | hosts) [[ $# -eq 1 ]] || short_usage ;;
+        add)
+            [[ $# -eq 3 ]] && serve_valid_name "$2" && serve_valid_target "$3" || short_usage
+            ;;
+        remove)
+            [[ $# -eq 2 ]] && serve_valid_name "$2" || short_usage
+            ;;
+        authorize)
+            [[ $# -eq 4 && "$2" =~ ^[a-z0-9@.-]+$ && "$3" =~ ^[A-Za-z0-9+/=]+$ ]] && serve_valid_name "$4" || short_usage
+            ;;
+        deauthorize)
+            [[ $# -eq 3 && "$2" =~ ^[a-z0-9@.-]+$ && "$3" =~ ^[A-Za-z0-9+/=]+$ ]] || short_usage
+            ;;
+        holds)
+            [[ $# -eq 2 && "$2" =~ ^[1-9][0-9]*$ ]] || short_usage
+            ;;
         *) short_usage ;;
     esac
+    case "$1" in add | remove | hosts) script=codeo-pool.sh ;; esac
     ensure_home
-    run_script codeo-serve.sh "$1"
+    run_script "$script" "$@"
 }
 
 # saved_default: print the saved default kind, container when the file is absent or holds anything
@@ -1313,6 +1399,8 @@ cmd_shell() {
     fi
     valid_number "$target" || short_usage
     ensure_home
+    pool_holder "$target"
+    if [[ "$holder_host" != local ]]; then pool_run "$holder_host" shell "$target"; exit $?; fi
     local kind
     kind=$(detect_kind "$target" "$kind_flag")
     run_script "codeo-$kind.sh" shell "$target"
@@ -1544,6 +1632,8 @@ cmd_rm() {
         esac
     done
     [[ -n "$n" ]] && valid_number "$n" || short_usage
+    pool_holder "$n"
+    if [[ "$holder_host" != local ]]; then pool_run "$holder_host" rm "$n" ${force:+--force}; exit $?; fi
     kind=$(detect_kind "$n" "$kind_flag")
     if [[ "$kind" == sandbox ]]; then
         ensure_home
@@ -1965,7 +2055,7 @@ upd_swap() {
     local dir=$1 self=$2 man_dir i name
     local -a names=() srcs=() dests=() moved=()
     mkdir -p "$upd_tmp/old" || die "could not create a temporary directory in $dir"
-    for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh; do
+    for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh; do
         [[ -z "${upd_hit[$name]-}" ]] || continue
         names+=("$name") srcs+=("$upd_tmp/$name") dests+=("$dir/$name")
     done
@@ -2103,7 +2193,7 @@ cmd_update() {
     else
         [[ "$(upd_mode)" == branch ]] || upd_note "this release publishes no SHA256SUMS; the downloads were not verified"
     fi
-    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo; do
+    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo; do
         name=${f##*/}
         upd_fetch "$f" "$upd_tmp/$name" || die "could not download $upd_base/$f; nothing changed"
         upd_verify "$f" "$upd_tmp/$name"
@@ -2126,7 +2216,7 @@ cmd_update() {
     upd_hit=()
     local i=0 gets=0 bytes=0 inst size man_size=""
     local -a labels=() rests=() kinds=()
-    for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo codeo.1; do
+    for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh codeo codeo.1; do
         i=$((i + 1))
         case "$name" in
             codeo) inst=$self ;;
@@ -2180,7 +2270,7 @@ cmd_update() {
         cp "$upd_tmp/codeo" "$upd_new" || die "could not write beside $self; nothing changed"
         chmod 755 "$upd_new"
     fi
-    chmod 755 "$upd_tmp/codeo-container.sh" "$upd_tmp/codeo-sandbox.sh" "$upd_tmp/codeo-host.sh" "$upd_tmp/codeo-track.sh" "$upd_tmp/codeo-serve.sh"
+    chmod 755 "$upd_tmp/codeo-container.sh" "$upd_tmp/codeo-sandbox.sh" "$upd_tmp/codeo-host.sh" "$upd_tmp/codeo-track.sh" "$upd_tmp/codeo-serve.sh" "$upd_tmp/codeo-pool.sh"
     upd_swap "$dir" "$self"
     upd_new=""
     if [[ -n "$man_size" && -z "$upd_man_ok" ]]; then
@@ -2403,8 +2493,15 @@ cmd_done() {
         "$n"$'\t'failed$'\t'*) die "done: #$n is not finished: ${line#"$n"$'\t'failed$'\t'} failed; nothing removed" ;;
         *) die "done: could not prove #$n finished: ${out%%$'\n'*}" ;;
     esac
-    # A subshell contains the exit, cd and traps of cmd_rm (its sandbox branch always exits); set -e still applies.
-    ( cmd_rm "$n" ${rm_args[@]+"${rm_args[@]}"} )
+    # On a pool host the removal runs there (never --force); otherwise cmd_rm below finds the holder is this machine.
+    pool_holder "$n"
+    holder_known=1
+    if [[ "$holder_host" != local ]]; then
+        pool_run "$holder_host" rm "$n" || exit $?
+    else
+        # A subshell contains the exit, cd and traps of cmd_rm (its sandbox branch always exits); set -e still applies.
+        ( cmd_rm "$n" ${rm_args[@]+"${rm_args[@]}"} )
+    fi
     if ! out=$(cd "$clone" && bash "$root/scripts/cleanup.sh" record "$n" 2>&1 </dev/null &&
         bash "$root/scripts/intake.sh" commit cleanup "docs(codeo): cleanup removal recorded for #$n" 2>&1 </dev/null); then
         echo "codeo: warning: #$n was removed but the removal was not recorded: ${out%%$'\n'*}" >&2
@@ -2496,7 +2593,7 @@ With no argument, print the saved default kind, container until one is saved.
 With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo go\fR start that kind unless told otherwise.
 .TP
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR]
-Download codeo, its five scripts and this man page.
+Download codeo, its six scripts and this man page.
 In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR), or from the release \fB\-\-version\fR names, never from \fBmain\fR; in any other project they come from its base branch (\fB@BASE_BRANCH@\fR) and \fB\-\-version\fR is a usage error.
 Each download is checked against the release's \fBSHA256SUMS\fR: a hash that does not match, or a file the sums leave out, is refused, and a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified (a project that downloads from its base branch prints no note).
 Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, and only when one cannot be put back does the message name the files that are new and those still old.
@@ -2511,12 +2608,24 @@ A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR 
 \fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above, list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing), write nothing, and exit 100 when an update would change at least one file (a newer release, the same version with a differing file, or a host ahead of the latest release, which \fBupdate\fR moves back) and 0 when every file is identical.
 .TP
 \fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR
-Let the home container start issue containers on this host.
-Linux host only.
+.br
+\fBcodeo serve add\fR \fIname\fR \fIuser\fR@\fIaddress\fR[:\fIport\fR]
+.br
+\fBcodeo serve remove\fR \fIname\fR
+.br
+\fBcodeo serve hosts\fR
+Let the home container start issue containers on this host, and on a pool of hosts.
+Linux or macOS host.
 \fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fB@CODENAME@\-serve\-<owner>\fR volume the home container mounts read-only; run \fBcodeo home\fR first.
 \fBcheck\fR reports whether the service is installed (the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume are present), does not contact \fBsshd\fR, and changes nothing.
 \fBuninstall\fR removes the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume, or, when a container still uses the volume, the key files on it; nothing else is touched.
 No request words are accepted from the command line; the service answers requests from the home container only.
+The pool is more hosts that start issue containers too.
+\fBadd\fR enrols a host over your own ssh login (no prompt: the login must work in BatchMode), and the home container's starts then rotate across the pool; the host needs codeo installed with \fBcodeo serve install\fR.
+\fBremove\fR takes a host out and \fBhosts\fR lists the pool.
+The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR" line per host, kept by \fBcodeo\-pool.sh\fR; \fIname\fR is a lowercase letter, then lowercase letters, digits and \-, at most 24 characters, and \fBlocal\fR is the home machine's own name.
+\fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
+\fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR, \fBdeauthorize\fR \fItype\fR \fIblob\fR and \fBholds\fR \fIN\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host; they are not run by hand.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
 Print the completion script of that shell, built from the help texts.
@@ -2632,7 +2741,7 @@ The command.
 .TP
 .B $CODEO_HOME
 Default \fB~/@CODENAME@\fR.
-Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR, \fBcodeo-serve.sh\fR and \fBcodeo-sandbox.sh\fR, and the sandbox clones.
+Holds \fBcodeo-container.sh\fR, \fBcodeo-host.sh\fR, \fBcodeo-track.sh\fR, \fBcodeo-serve.sh\fR, \fBcodeo-pool.sh\fR and \fBcodeo-sandbox.sh\fR, the file \fBpool.conf\fR, and the sandbox clones.
 .TP
 .B $CODEO_HOME/default
 The saved default kind, written by \fBcodeo default\fR.
