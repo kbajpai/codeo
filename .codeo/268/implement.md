@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, finished (send-back from `qc.md` round 1). F1 (blocking) and F3, F5, F6, F7 are fixed and reviewed. Task 12 (the live runs on a Mac and in WSL2) is the engineer's. Next: `/codeo:qc`.
+Round 3, finished (send-back from `qc.md` round 2). F11 and F12 (blocking) and F13, F14, F15, F17 are fixed and reviewed. Task 12 (the live runs on a Mac and in WSL2) is the engineer's. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -49,7 +49,26 @@ None.
 
 **Deviations / left alone:** F2, F4, F8, F9, F10 were recorded by QC as non-blocking and are deliberately not in this round. Pool `status`/`ping` listings still count a docker-unavailable host as answered and `ping` prints `ok` for it (the service is reachable; only `start` skips it) — a minor, not changed. `t_home_has_no_engine_calls` was loosened from "never says docker" to "never runs docker" because the client now repeats the host's `docker unavailable` words; it still fails on any engine call. A comment in `do_start` is imprecise about the tracker's name lookup (behaviour is correct).
 
+### Round 3 — 2026-12-05
+(send-back from qc.md round 2)
+
+**Base branch:** `sync-main.sh`: the branch already contains origin/main; `overlap.sh 268` printed nothing new.
+
+**Built (fixing QC round 2):**
+- **F11 (blocking).** `do_status` inspects with `docker inspect --type container`, so a container that is gone while a same-named volume is left behind reads `missing`, not `docker unavailable`; the "no such object/container" test is case-insensitive (F17).
+- **F12 (blocking).** The tracker ignores the serve name `local` when it names the machine (`conf_name`), so a hand-started row records the machine's hostname and `codeo rm` on one machine closes only its own row; a pool-authorized host still records its pool name, and `mark` still matches the serve name or the hostname. The comments in `do_start` and `codeo-track.sh` say what the code does.
+- **F13.** `codeo serve add`, `remove` and `sync` refuse with one line naming `codeo serve install` when `serve.conf` exists but `serve.known_hosts` does not, before anything is written.
+- **F14.** `home-launch.sh` prints the `skipped <name>: …` lines before `home-launch: no host answered`; the init overlay (template and the repo's copy), the README, `docs/first-workflow.md`, `docs/troubleshooting.md` and `changelog.d/268.md` say no host could take a start (down, or its Docker not answering).
+- **F15, F17.** The README holder flowchart and text (a tracked `local` is not believed), the `serve.conf` key list, the install-key sentences and the changelog wording are corrected.
+
+**Documentation changed:** `.devcontainer/README.md`, `docs/first-workflow.md`, `docs/troubleshooting.md`, `changelog.d/268.md`, the init overlay.
+
+**Build:** suite `shell`, build command `true`: ok. Covering tests per item passed (serve, codeo-pool, home-launch, track, track-holder, codeo-command, codeo-help, completion, manpage, host-launch, serve-portable, script-help, containers, template-manifest, container-stamp, cmd-mode, init-overlay, readme, links); `containers.sh --check` and `man-embed.sh --check` clean. The whole suite is `/codeo:qc`'s.
+
+**Deviations / left alone:** F16 (the "one issue never has two containers" wording, the one-misconfigured-host refusal) and the earlier non-blocking F2, F4, F8, F9, F10 are deliberately not in this round. A tracking row recorded as `local` by an earlier commit of this branch is never closed by `codeo rm` (closing it would bring back the cross-machine collision); the existing test `mark_finds_the_row_the_service_wrote` was rewritten to use a pool name because the service now exports the hostname under `name=local`. `cmd_check` still inspects its home-container candidate without `--type container` (a same-named volume only makes it try the next candidate).
+
 ## Log
 
 - 2026-12-05 — implemented, plan tasks 1-11 (12 is the engineer's) · cost: codeo 1.0.14 · 119m · sonnet-5-5 2M in + 57M cached / 398k out
 - 2026-12-05 — round 2, fixes for qc round 1 (F1, F3, F5-F7) · cost: codeo 1.0.14 · 14m · sonnet-5-5 254k in + 9.1M cached / 48k out
+- 2026-12-05 — round 3, fixes for qc round 2 (F11, F12, F13, F14, F15, F17) · cost: codeo 1.0.14 · 9m · sonnet-5-5 200k in + 7.2M cached / 35k out
