@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3, finished (send-back from `qc.md` round 2). F11 and F12 (blocking) and F13, F14, F15, F17 are fixed and reviewed. Task 12 (the live runs on a Mac and in WSL2) is the engineer's. Next: `/codeo:qc`.
+Round 4, finished (send-back from `qc.md` round 3). F18 (blocking) and F19, F20 are fixed and reviewed. Task 12 (the live runs on a Mac and in WSL2) is the engineer's. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -67,8 +67,25 @@ None.
 
 **Deviations / left alone:** F16 (the "one issue never has two containers" wording, the one-misconfigured-host refusal) and the earlier non-blocking F2, F4, F8, F9, F10 are deliberately not in this round. A tracking row recorded as `local` by an earlier commit of this branch is never closed by `codeo rm` (closing it would bring back the cross-machine collision); the existing test `mark_finds_the_row_the_service_wrote` was rewritten to use a pool name because the service now exports the hostname under `name=local`. `cmd_check` still inspects its home-container candidate without `--type container` (a same-named volume only makes it try the next candidate).
 
+### Round 4 — 2026-12-05
+(send-back from qc.md round 3)
+
+**Base branch:** `sync-main.sh`: the branch already contains origin/main; `overlap.sh 268` printed nothing new.
+
+**Built (fixing QC round 3):**
+- **F18 (blocking).** `codeo-pool.sh holder` exits 3 when every host answered and none holds the container, 4 when this machine's Docker did not answer, 5 when no answering host holds it but a host did not answer (the tracked host being down included), and 1 for several holders or any other failure. `pool_holder` in `codeo` falls through to the local path on 3 or 4 when `--force` was given to `rm` or the kind is `container`, so `codeo rm <N> --force` cleans up a leftover volume or image on a machine with a pool exactly as without one; it always stops on 5 (a container may be alive on the host that did not answer, so nothing is removed locally) and on 1, printing the lookup's message with its `skipped <name>: did not answer` lines. `codeo shell <N>` with this machine's Docker down names Docker instead of "no pool host holds".
+- **F19.** `do_status` reads Docker's stderr from a temporary file, so a warning on a successful `docker inspect` no longer turns a running container into `stopped`; the file is removed on every path.
+- **F20.** The init overlay and its template relay both `skipped <name>: did not answer` and `skipped <name>: docker did not answer`, and the "already on" bullet says to run `codeo shell <N>` on the home machine, which opens the container on the host that holds it.
+
+**Documentation changed:** `.devcontainer/README.md` (holder paragraph and flowchart), `codeo-pool.sh` help and exit-status text, the init overlay.
+
+**Build:** suite `shell`, build command `true`: ok. Covering tests passed (codeo-command, codeo-pool, serve, home-launch, track-holder, codeo-help, completion, manpage, host-launch, serve-portable, script-help, containers, template-manifest, container-stamp, cmd-mode, init-overlay, readme, links); `containers.sh --check` and `man-embed.sh --check` clean. The whole suite is `/codeo:qc`'s.
+
+**Deviations / left alone:** F21-F24 and the earlier non-blocking findings (F2, F4, F8, F9, F10, F16 and the round-2 minors) are deliberately not in this round. The re-review noted two minor test gaps: no dedicated test for the tracked-host-down case (it shares the scan path) and none for exit 5 taking precedence over 4 (5 wins, the safe choice).
+
 ## Log
 
 - 2026-12-05 — implemented, plan tasks 1-11 (12 is the engineer's) · cost: codeo 1.0.14 · 119m · sonnet-5-5 2M in + 57M cached / 398k out
 - 2026-12-05 — round 2, fixes for qc round 1 (F1, F3, F5-F7) · cost: codeo 1.0.14 · 14m · sonnet-5-5 254k in + 9.1M cached / 48k out
 - 2026-12-05 — round 3, fixes for qc round 2 (F11, F12, F13, F14, F15, F17) · cost: codeo 1.0.14 · 9m · sonnet-5-5 200k in + 7.2M cached / 35k out
+- 2026-12-05 — round 4, fixes for qc round 3 (F18, F19, F20) · cost: codeo 1.0.14 · 33m · sonnet-5-5 212k in + 8M cached / 42k out
