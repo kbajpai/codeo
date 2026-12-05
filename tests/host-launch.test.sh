@@ -482,6 +482,22 @@ t_dockerfile_installs_openssh_client() {
         || fail 'the Dockerfile does not install openssh-client'
 }
 
+t_serve_live_documents_pool_and_platform() {
+    local live="$repo/tests/serve-live.sh" out rc err
+    bash -n "$live" || fail 'bash -n tests/serve-live.sh fails'
+    out=$(bash "$live" --help 2>&1) && rc=0 || rc=$?
+    [[ "$rc" -eq 0 ]] || fail "serve-live.sh --help exited $rc"
+    local word
+    for word in --pool --issue --branch platform; do
+        grep -q -- "$word" <<<"$out" || fail "serve-live.sh --help does not mention $word"
+    done
+    err="$scratch/live.err"
+    out=$(bash "$live" --no-such-flag 2>"$err") && rc=0 || rc=$?
+    [[ "$rc" -eq 2 ]] || fail "an unknown flag exited $rc, expected 2"
+    [[ -z "$out" ]] || fail "an unknown flag printed on stdout (a live action ran?): $out"
+    grep -q '^usage:' "$err" || fail 'an unknown flag printed no usage line'
+}
+
 cases=(
     t_home_creation_writes_the_record_once
     t_second_run_does_not_rewrite
@@ -509,6 +525,7 @@ cases=(
     t_issue_run_has_neither
     t_home_run_has_no_socket
     t_dockerfile_installs_openssh_client
+    t_serve_live_documents_pool_and_platform
 )
 
 for current in "${cases[@]}"; do
