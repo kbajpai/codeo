@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is graded: back to `/codeo:plan`. Three blocking findings (F1-F3) come from decisions the plan made: a hosted session cannot finish `/codeo:close`, `doctor` requires a branch prefix codeo never cuts, and `codeo serve` reads the GitHub login where macOS cannot unlock it. The fix for F4, and the non-blocking findings, go to `/codeo:implement` after the plan round.
+Round 2 is graded: clear — forward to `/codeo:close`. Round 1's blocking findings F1-F3 are fixed. The review's findings this round are all non-blocking; those worth later work are promised under Notes, to file from the home checkout.
 
 ## Questions
 
@@ -18,6 +18,12 @@ None open.
 
 - A correction to `implement.md`'s Notes, which this skill does not edit. The claim that `codeo`'s `local -A found=()` "breaks macOS bash 3.2" is wrong. The `codeo` command needs bash 4.3 or later (docs/home-checkout.md:22); only the role guard and `codeo-container.sh` run on 3.2. That promised work should be dropped rather than filed.
 - The reviewer's "declined to judge" list is in the round, for the engineer to rule on.
+- Round 2 promised work, to file with `/codeo:issue` in the home checkout (the role check here refuses it), alongside `implement.md`'s Notes:
+  - `codeo rm`/`shell`/`done` for a container on a pool host run `codeo … --container` there over the engineer's non-interactive ssh, which asks `gh` for the login; on a macOS host without `gh auth login --insecure-storage` that refuses with `cannot tell who you are`, which points at the wrong fix. Use the login `serve.conf` records on that path, or document it beside the tracker's same requirement.
+  - `doctor`'s board row fails when a synced project other than the gate project lacks a Status option, though `board.sh set` skips such a project with a note.
+  - `doctor`'s CODEOWNERS check does not model GitHub's last-match rule or an ownerless line that removes ownership.
+  - Hosted sessions' `lease release`, `take` and `steal` still trust `CODEO_GITHUB_LOGIN` without `verify`; only `release-all` and `wait` are gated.
+  - Remove the OS-user label fallback with the other legacy fallbacks after v1.1.0 (already promised under `implement.md` Notes (a); this adds it to that list).
 
 ## Outcome
 
@@ -98,6 +104,60 @@ The reviewer set these aside as outside the criteria, for the engineer to rule o
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-05
+
+Graded base: 4f12e58e2b1f753c46f2c2e8c172e2ed311bb236
+
+Commands run, with their output:
+- `sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main` and exited 0.
+- `overlap.sh 194` printed nothing and exited 0.
+- `scope.sh origin/main HEAD` printed `suite.shell=true`, listing `.codeo/194/*`, `changelog.d/194.md`, `templates/containers.manifest` and the `templates/containers/**` scripts as unclassified paths that need the suite. No `deploy=` line: no environment is configured.
+- `overlap.sh --outside 194` printed nothing and exited 0 (the round-2 footprint, `plan.md` round 2, covers the branch).
+- `overlay.sh qc invariants-extra` and `overlay.sh qc wiki-rules` exited 3; no `invariants` file is configured.
+- Build (`true`, the `shell` suite's build): exit 0.
+- `bash scripts/containers.sh --check`: every rendered copy `ok`, exit 0.
+- Suite (`bash tests/run.sh`, the `shell` suite's test, whole): `all cases passed`, exit 0, 92 test files.
+- `gh issue view` for #195-#201: all `CLOSED`.
+- `grep -n 'issue/\*\*' docs/troubleshooting.md docs/skills.md`: nothing; `scripts/doctor.sh` has no `"issue"` in its wanted prefixes.
+- Added lines of the changed doc pages (docs/, both container READMEs, the man page) grepped for `now`, `no longer` and issue numbers: hits only in `docs/plans/*`, which name the issue by convention.
+- Independent review: opus, against the acceptance criteria only, over 4f12e58..073fc61. It ran 13 test files itself (all exit 0) and found no bash-4 syntax in the bash-3.2 templates.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Every child issue is closed. | met | `gh issue view` 195-201: all `CLOSED` |
+| A second engineer cannot release, take over, close, stash, abandon, delete or overwrite another engineer's in-flight workflow, lease, signal, branch or container without an explicit, recorded override. | met | tests: `lock-verify` (recorded override only for the same login, never over an owner, lock-user or version refusal), `intake-lease` (hosted `release-all`/`wait` with and without the override), `owner`, `codeo-command`, `track`, `claim`, `github`, `cleanup`, `serve` (start and authorize keep the recorded login); the legacy fallbacks are recorded decisions (Q2/Q8), documented in docs/handoff.md → Legacy fallbacks |
+| A failed or unreadable check refuses the action instead of reading as "all clear". | met | tests: `qc-verdict` git shim, unreadable lease record on every verb, unreadable `init.md` refuses `--recorded-override`, unreadable owner label and login, no recorded serve login refuses with nothing run, doctor's unreadable ruleset/CODEOWNERS/board reads |
+| The repository settings the guards rely on are documented, checked by `codeo doctor`, and listed in the release checklist. | met | `doctor.test.sh`: `ruleset-branches` wants only the prefixes codeo cuts (`doctor_ruleset_branches_wants_only_cut_prefixes`), `ruleset-review` accepts covering CODEOWNERS forms (`doctor_ruleset_review_accepts_covering_codeowners`, `…_patterns_are_not_glob_expanded`); docs/troubleshooting.md, docs/skills.md and docs/release-checklist.md list the same rows |
+
+Round 1's findings:
+- F1 (blocking in round 1) — fixed by 5393d6b and d7efcd4 (`verify --recorded-override`, used by `own_issue_or_die`).
+- F2 (blocking in round 1) — fixed by 3fd609d; docs by 824c7fb.
+- F3 (blocking in round 1) — fixed by 4e7829d and 2e6f021 (request path, `start` via `--login-from-serve`, `authorize` keeps the recorded login).
+- F4 fixed by bb9f005; F5 by 567d055 and ce67612; F7 by bb9f005 and 679c276; F8 by 824c7fb; F9 by `plan.md` round 2; F10 by the round-2 footprint; F6 deferred to the follow-up issue (`plan.md` Q14).
+
+Findings (the review's, classified):
+
+- **G1 — non-blocking — `/codeo:plan`'s.** `codeo rm`, `shell` and `done` for a container on a pool host run `codeo … --container` on that host over the engineer's non-interactive ssh (`codeo-pool.sh run`), and the remote command asks `gh` for the login (`need_login`). On a macOS host whose `gh` token sits in the locked keychain this refuses with `cannot tell who you are: sign in with gh auth login`. It fails closed. Why non-blocking: a container `codeo serve` started on that host already needed `gh` to work under `sshd` (the tracker's confirm step; `.devcontainer/README.md`, *When docker is not found*: `gh auth login --insecure-storage`), so the setup that makes the host usable makes these verbs work too; the misleading message is the cost. Why the plan's: Q13 sent only the forced command's path to the recorded login and kept `gh` for verbs "in the engineer's terminal", and this one runs on the host over ssh. Promised under Notes.
+- **G2 — non-blocking — `/codeo:plan`'s.** A container labelled with the caller's OS user counts as the caller's own (`owner_is_mine`), so engineers sharing one generic OS user can act on each other's older containers with nothing recorded. This is a recorded legacy fallback (Q2/Q8), disclosed in `.devcontainer/README.md` and docs/handoff.md → Legacy fallbacks; engineers sharing one OS user also share its `gh` login unless each sets a token. Its removal joins the promised legacy-fallback work.
+- **G3 — non-blocking — `/codeo:plan`'s.** In a hosted session, `lease release`, `take` and `steal` trust `CODEO_GITHUB_LOGIN` without `verify`; only `release-all` and `wait` are gated. It needs deliberate impersonation (round 1 set the same case aside), and docs/troubleshooting.md states the asymmetry. Promised under Notes.
+- **G4 — non-blocking — `/codeo:plan`'s.** `doctor`'s board row fails when a synced project other than the gate project lacks a Status option, though `board.sh set` skips such a project with a note. It fails only multi-board projects missing an option. Promised under Notes.
+- **G5 — non-blocking — `/codeo:plan`'s.** `ruleset-claims` ignores `exclude`, misses wildcard includes and does not read `required_signatures` — round 1's F6, deferred by Q14.
+- **G6 — non-blocking — `/codeo:plan`'s.** `codeowners_covers` does not model last-match-wins or an ownerless line that removes ownership — as the plan's Task 3 states. Promised under Notes.
+- **G7 — non-blocking — `/codeo:implement`'s.** `codeo-container.sh --login-from-serve` is accepted from any local caller, who can point `CODEO_SERVE_HOME` at a crafted `serve.conf` and so choose the login. A local caller can do the same with a fake `gh` on `PATH`, so it adds no new power; it is the engineer-approved Task 4 deviation.
+- Not findings (pre-existing or recorded): `github.sh ref delete` accepting the two-segment legacy form (a documented legacy fallback); `holder()` reading any `git cat-file -e` failure as "no file" (pre-existing, already in `implement.md`'s deferred minors).
+
+Documentation check:
+- Every behaviour round 2 changes has a page: docs/handoff.md (the recorded override and its flowchart edge, three `Legacy fallbacks` rows), docs/troubleshooting.md (`ruleset-branches`, `ruleset-review` forms, hosted `release-all`/`wait`, the serve login entries), docs/skills.md, docs/release-checklist.md, `.devcontainer/README.md` (the serve login, `check`), changelog.d/194.md.
+- False statements: none found; the reviewer sampled the claims against the code and they match. Round 1's F2 lines and the changelog's `Safe to bump mid-workflow` for hosted sessions are corrected.
+- No page talks about the issue instead of the system.
+
+The reviewer set these aside as outside the criteria, for the engineer to rule on: sandboxes have no owner check (recorded ruling); shared `codeo-gh-<slug>` volumes for two logins with the same 24-character slug (documented); an overridden rebuild mounting the owner's credential volumes (recorded design); `lock.sh take` accepting an unverified login (`verify` still gates the actions); admins bypassing the issue-branch ruleset; a hosted `cleanup` reading `CODEO_GITHUB_LOGIN` (it only prints commands).
+
+No issue was filed by this pass: the role check refuses `/codeo:issue` in this checkout; the follow-ups are promised under Notes.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-05 — round 1: back to plan (F1-F3 blocking, plan's) · cost: codeo 1.0.14 · 7m · opus-5-5 226k in + 9M cached / 33k out
+- 2026-12-05 — round 2: clear (F1-F3 fixed; G1-G7 non-blocking) · cost: codeo 1.0.14 · 12m · opus-5-5 196k in + 8.7M cached / 32k out
