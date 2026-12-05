@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q5 are answered (all picks, 2026-12-05). The draft is at `.codeo/268/plan-draft.md` (uncommitted working file) and awaits the engineer's approval; on approval it is written to `docs/plans/2026-12-05-host-pool-268.md`, then the footprint is committed and `overlap.sh` run. Next: approve or request changes, then re-run `/codeo:plan`.
+Round 1, finished. Q1-Q5 answered, the plan is approved and written at `docs/plans/2026-12-05-host-pool-268.md` (unstaged for the engineer to commit). Next: `/codeo:implement`.
 
 ## Questions
 
@@ -91,6 +91,20 @@ Go with the recommendation: one pull request, portability tasks first (engineer,
 - **Other workflows in flight.** `inflight.sh` lists one: #194 (`feat/194-make-codeo-safe-several-engineers`, kbajpai, step `init`). It has no footprint and no changed files yet, so there is nothing to compare; that is not the same as no overlap. `overlap.sh` runs again when this plan's footprint is written down.
 - **Configuration:** no invariants document, no shared environment, no `wiki` module. Suite `shell` (`bash tests/run.sh [pattern]`). No plan overlays for shape, proof or documentation rules.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-05-host-pool-268.md` — a plan under `docs/plans/` (twelve tasks, one pull request, portability tasks first); the protocol, pool and per-platform setup are documented in `.devcontainer/README.md`, so no separate reference doc. Approved by the engineer on 2026-12-05, left unstaged.
+
+**Decisions (Q1-Q5, all the recommendations or my picks):** the pool is `~/codeo/pool.conf` on the home machine, written to the `codeo-serve-<owner>` volume by `codeo serve add|remove|hosts`; one key pair for the pool, its public half installed on each host over the engineer's own SSH login; #267's request grammar and restricted key unchanged; `home-launch.sh` asks every host `status <N>`, refuses when one holds the issue, starts on the next healthy host after a cursor and reports skipped hosts; the holder is recorded in the tracking comment's `Host` column and `codeo shell/rm/done` run `codeo` on it over the engineer's own login; Linux proved live, macOS and WSL2 by stubs plus `tests/serve-live.sh` run by the engineer (documented as unverified until run); WSL2 means an engine inside the distribution.
+
+**Rejected:** the pool in the repository's config, a hand-edited volume, a key per host, hand-carried keys, `DOCKER_HOST=ssh://`, a `rm` request on the restricted key, retrying a failed start on the next host, splitting into two issues.
+
+**Documentation the plan changes:** `.devcontainer/README.md`, `.devcontainer/codeo.1` and `codeo help serve`, `docs/first-workflow.md`, `docs/troubleshooting.md`, `docs/updating.md`, `docs/container-templates.md`, the init overlay and its template, `changelog.d/268.md`. Task 12 runs on the engineer's host and is last. No task needs a lease; no invariants document is configured.
+
+**Intake questions resolved:** how the home container authenticates to each host (Q2).
+
+**Overlap:** #194 is at `init` with no footprint; `overlap.sh` printed nothing. No exclusive resource is named, so no lock was taken.
+
 ### Footprint
 
 ```
@@ -100,11 +114,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-05 — Q1-Q5 raised · cost: codeo 1.0.14 · 2m · fable-5-2 115k in + 1M cached / 6k out
 - 2026-12-05 — Q1-Q5 answered, plan drafted at .codeo/268/plan-draft.md, awaiting approval · cost: codeo 1.0.14 · 73m · fable-5-2 130k in + 1.4M cached / 14k out · sonnet-5-5 144k in + 653k cached / 30k out
+- 2026-12-05 — planned: docs/plans/2026-12-05-host-pool-268.md · cost: codeo 1.0.14 · 74m · fable-5-2 130k in + 1.4M cached / 14k out · sonnet-5-5 167k in + 1.4M cached / 33k out
