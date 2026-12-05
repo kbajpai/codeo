@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 6 is finished. Verdict: back to `/codeo:implement` with two blocking findings (F35 the README setup order dead-ends for a VS Code-made legacy home, F36 the setup never says to refresh the host scripts). Next: `/codeo:implement`.
+Round 7 is finished. Verdict: clear, forward to `/codeo:close`. No blocking finding; F46 to F50 are non-blocking documentation items. The engineer still owes `bash tests/serve-live.sh` on a Linux host and the plan footprint (F5).
 
 ## Questions
 
@@ -313,6 +313,53 @@ No issue was filed for this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 7 — 2026-12-05
+
+Graded base: bc6709b4600e8afa57b1ca2ab05ebcfd08fa49da
+
+`sync-main.sh --abort-on-conflict` printed `sync-main: the branch already contains origin/main`, so no `Behind:` line. Graded head: `0af7ef9`. Round 6's F35 and F36 (blocking in round 6) are fixed by `14a6692` and `4bf8921`; F37 to F40 by `00593b5`, `a2490c7`, `9e5f58f` and `43d62d1`; F43 (the mount line in `check`) by `14a6692`.
+
+**Commands and output**
+
+- `overlap.sh 267`: exit 0, nothing printed.
+- `scope.sh origin/main HEAD`: `suite.shell=true`.
+- Build: the `shell` suite's `build` is `true`; exit 0.
+- Test: `bash tests/run.sh` printed `all cases passed`, exit 0 (log `/tmp/claude-1000/s/116096297269/scratchpad/qc7-suite.log`).
+- `scripts/containers.sh --check`: exit 0, every file ok (the reviewer ran it too).
+- `overlap.sh --outside 267`: printed the same eleven paths as before (F5).
+- Independent review (opus, read-only; ran the serve, home-launch, init-overlay, codeo-command and host-launch tests, all passing; followed the README setup in order for a fresh host, an upgrader with an owner-named home and a VS Code-made legacy `codeo-home`, and found all three work): assessment "ready", no Critical findings, nothing in the forced-command path that breaks security. I checked its findings 2 and 5 against `.devcontainer/codeo-container.sh:480-486` and `.devcontainer/codeo:248` and they hold; the total in `docs/updating.md` (F48) I found myself.
+
+**Acceptance criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | With the service running, `/codeo:init #<N>` in the home container ends with `codeo-<N>` running on the host and its lock taken, with no host terminal | stubbed tests in `tests/serve.test.sh`, `tests/home-launch.test.sh`, `tests/host-launch.test.sh`; the real start needs the engineer's host (`tests/serve-live.sh`, not run) | untestable here — met in code; the README setup now works in order for the three cases above |
+| 2 | Without the service, init behaves as it does today and prints the manual commands | `tests/home-launch.test.sh` `t_no_config_falls_back`, `t_unreachable_falls_back`; `tests/init-overlay.test.sh` | met |
+| 3 | The service refuses an unknown or malformed request and runs no other container command | `tests/serve.test.sh` `t_start_rejects_bad_number`, `t_start_rejects_bad_branch`, `t_start_rejects_extra_words`, `t_unknown_verb_refused`, `t_refusal_runs_nothing`, `t_start_runs_only_container_issue` | met |
+| 4 | A caller that is not the home container is refused | the forced-command key (`restrict,command=...`); sshd's key check, shown only by the manual `tests/serve-live.sh` (not run) | met — as "no key, no access"; no automated test (F34) |
+| 5 | The home container still has no container engine and no Docker socket | `tests/host-launch.test.sh` `t_home_run_mounts_serve_volume_read_only`; `tests/home-launch.test.sh` `t_home_has_no_engine_calls` | met |
+| 6 | VS Code can attach to the started container (documented steps) | `.devcontainer/README.md` "Attach to the new container"; the init overlay carries the same steps | met |
+| 7 | The service and its docs state the Linux-only scope | `need_linux` in `.devcontainer/codeo-serve.sh`; README first sentence; `codeo.1` (WSL is not refused, F41) | met |
+| 8 | Tests cover the request validation, the refusal cases and the no-service fallback | the serve and home-launch tests above, `t_check_reports_the_home_container_mount`, `t_unreachable_falls_back` (now checks ssh's own line first) | met |
+
+**Documentation check.** The README setup (now `codeo update`, Dockerfile, `codeo home --rebuild`, `codeo serve install`, `sshd`, `check`, overlay), the troubleshooting entry and the changelog match the code, with the exceptions F46 to F49 below, all non-blocking.
+
+**Findings**
+
+- **F46 (non-blocking)** — `.devcontainer/README.md:362` (setup step 3): says the rebuild of a legacy `codeo-home` builds the owner-named image `codeo-dev:codeo-<owner>-home`. The image is named after the resolved container (`codeo-dev:$name`, `.devcontainer/codeo-container.sh:480-486`), so a legacy `codeo-home` gets `codeo-dev:codeo-home`. `install` still works because `choose_image` accepts it; only the sentence is untrue.
+- **F47 (non-blocking)** — `.devcontainer/codeo:248` (the `codeo serve` help) and the man page text built from it say "run codeo home first"; for a home container that lacks the mount, plain `codeo home` reuses it and `codeo home --rebuild` is the command (the README and the install error say so).
+- **F48 (non-blocking)** — `docs/updating.md:169,193`: the size example was corrected to `22.3 kB` but the totals still read `184.5 kB`; the six files add up to 199.7 kB.
+- **F49 (non-blocking)** — the README setup never tells the engineer that `gh` must work under `sshd` before the first start; the advice (`gh auth login --insecure-storage`) sits later in the section and in troubleshooting, so a desktop Linux host with `gh`'s default keyring storage gets a working `ping` and every `start` falling back (carries F28).
+- **F50 (non-blocking)** — `.devcontainer/codeo-serve.sh:179-187`: the branch check reports "not on origin" for a private repository whose credentials do not work under `sshd`, and the blob fetch of the `init.md` check may sit outside the `git_t` timeout (the reviewer reasoned this, did not run it); carries F22.
+- **F34 stands, not re-raised, and the reviewer rated it Important** — no automated test refuses a caller without the key. It rests on `sshd` and `tests/serve-live.sh`; I keep it non-blocking as in rounds 4 to 6.
+- **F20, F22, F23, F25, F31, F41, F42, F44, F45 and F5** stand as recorded and are not re-raised.
+
+No issue was filed for this pass.
+
+**Routing.** No finding blocks the merge. The round 6 blockers are fixed and the README setup now works in order for a fresh host, an upgrader and a VS Code-made legacy home. What stays with the engineer: `bash tests/serve-live.sh` on a Linux host, then a real `/codeo:init` and a VS Code attach, which no round has run; and the plan's footprint gap (F5).
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-04 — round 1: three blocking findings (uninstall fails with the home container's volume, `check` is not a health check, init overlay wording), back to implement · cost: codeo 1.0.14 · 9m · opus-5-5 230k in + 2.6M cached / 19k out · sonnet-5-5 153k in + 865k cached / 6k out
@@ -321,3 +368,4 @@ No issue was filed for this pass.
 - 2026-12-04 — round 4: one blocking finding (template names the serve volume with a hard-coded codeo, so the feature fails in every other project), back to implement · cost: codeo 1.0.14 · 7m · opus-5-5 454k in + 4.2M cached / 35k out · sonnet-5-5 24k in + 675k cached / 5k out
 - 2026-12-04 — round 5: three blocking findings (install fails for a legacy home, adopted projects keep the old init overlay, wrong gh advice), back to implement · cost: codeo 1.0.14 · 9m · opus-5-5 293k in + 4.3M cached / 34k out · sonnet-5-5 25k in + 322k cached / 5k out
 - 2026-12-04 — round 6: two blocking findings (setup order dead-ends for a legacy home, host scripts never refreshed), back to implement · cost: codeo 1.0.14 · 9m · opus-5-5 345k in + 3.8M cached / 35k out · sonnet-5-5 124k in + 759k cached / 7k out
+- 2026-12-05 — round 7: no blocking findings (five minor documentation items, F46-F50), clear to close · cost: codeo 1.0.14 · 7m · opus-5-5 255k in + 2.7M cached / 26k out · sonnet-5-5 141k in + 658k cached / 4k out
