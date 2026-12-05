@@ -875,6 +875,38 @@ run_case "$dir" "$base" "$head"
 assert_eq "exit code" 0 "$rc"
 assert_lacks "no omission" "omits" "$out"
 
+case_desc="a_failing_ls_tree_is_a_failure"
+dir=$(new_repo)
+mkdir -p "$dir/.codeo/done/7"
+printf '%s\n' '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main"}' > "$dir/.codeo/config.json"
+echo a > "$dir/a.txt"
+git -C "$dir" add -A
+git -C "$dir" commit -q -m base
+base=$(git -C "$dir" rev-parse HEAD)
+qc_md '### Round 1 — 2026-09-01
+
+**Verdict: clear.**' > "$dir/.codeo/done/7/qc.md"
+git -C "$dir" add -A
+git -C "$dir" commit -q -m head
+head=$(git -C "$dir" rev-parse HEAD)
+real_git=$(command -v git)
+shimdir=$(mktemp -d -p "$scratch")
+cat > "$shimdir/git" <<SHIM
+#!/usr/bin/env bash
+for a in "\$@"; do
+    if [[ \$a == ls-tree ]] || [[ \$a == diff ]]; then
+        echo "fatal: simulated git failure" >&2
+        exit 1
+    fi
+done
+exec "$real_git" "\$@"
+SHIM
+chmod +x "$shimdir/git"
+out=$(cd "$dir" && PATH="$shimdir:$PATH" bash "$script" "$base" "$head" 2>&1) && rc=0 || rc=$?
+assert_eq "exit code" 1 "$rc"
+assert_contains "names the failed read" "qc-verdict: cannot read" "$out"
+assert_lacks "no false all-clear" "no archived dossier in this PR" "$out"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
