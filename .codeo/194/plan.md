@@ -8,8 +8,7 @@
 
 ## Where this stands
 
-Q1-Q8 are answered. The plan is drafted (`.codeo/194/plan-draft.md`, 16 tasks) with the container
-owner on the GitHub login (Q8), and waits for the engineer's approval at the review gate.
+Plan approved and written to `docs/plans/2026-12-05-verify-multi-engineer-safety-194.md` (unstaged). The footprint is committed; the overlap check is next.
 
 ## Questions
 
@@ -184,6 +183,15 @@ Findings carried to the plan, recorded here so the questions above can stay shor
   you say otherwise; an explicit choice here, not a default.
 - The other workflow in flight, #268, is at `init` with no footprint and no changed files, so there
   is no overlap to raise yet. The footprint is compared once the plan's files are known.
+
+### Footprint
+
+```
+files:      scripts/qc-verdict.sh, scripts/inflight.sh, scripts/overlap.sh, scripts/intake.sh, scripts/claim.sh, scripts/github.sh, scripts/cleanup.sh, scripts/lock.sh, scripts/doctor.sh, templates/containers/**, templates/containers.manifest, .devcontainer/**, .sbx/**, tests/**, docs/handoff.md, docs/troubleshooting.md, docs/release-checklist.md, changelog.d/194.md, docs/plans/2026-12-05-verify-multi-engineer-safety-194.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
