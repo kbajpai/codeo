@@ -262,39 +262,39 @@ doctor_fails_ruleset_branches_when_a_prefix_is_missing() {
     echo "$healthy" > .codeo/config.json
     GH_PREFIXES="refs/heads/feat/** refs/heads/fix/**" run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
-    grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: chore/** docs/** issue/**' <<<"$out" || fail "no branches failure: $out"
+    grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: chore/** docs/**' <<<"$out" || fail "no branches failure: $out"
 }
 
 doctor_fails_ruleset_branches_without_chore() {
     echo "$healthy" > .codeo/config.json
-    GH_PREFIXES="refs/heads/feat/** refs/heads/fix/** refs/heads/docs/** refs/heads/issue/**" run
+    GH_PREFIXES="refs/heads/feat/** refs/heads/fix/** refs/heads/docs/**" run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: chore/**' <<<"$out" || fail "no chore failure: $out"
 }
 
 doctor_ruleset_branches_follows_label_types() {
     echo "${healthy%\}},\"labelTypes\":{\"bug\":\"hotfix\"}}" > .codeo/config.json
-    GH_PREFIXES="refs/heads/hotfix/** refs/heads/chore/** refs/heads/issue/**" run
+    GH_PREFIXES="refs/heads/hotfix/** refs/heads/chore/**" run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
-    grep -qxF 'ok ruleset-branches: chore/**, hotfix/** and issue/** block deletion and force-push' <<<"$out" || fail "no ok line: $out"
-    GH_PREFIXES="refs/heads/feat/** refs/heads/chore/** refs/heads/issue/**" run
+    grep -qxF 'ok ruleset-branches: chore/** and hotfix/** block deletion and force-push' <<<"$out" || fail "no ok line: $out"
+    GH_PREFIXES="refs/heads/feat/** refs/heads/chore/**" run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: hotfix/**' <<<"$out" || fail "no hotfix failure: $out"
 }
 
 doctor_ruleset_branches_never_globs_a_label_type() {
     echo "${healthy%\}},\"labelTypes\":{\"bug\":\"a*\"}}" > .codeo/config.json
-    GH_PREFIXES="refs/heads/abc/** refs/heads/chore/** refs/heads/issue/**" run
+    GH_PREFIXES="refs/heads/abc/** refs/heads/chore/**" run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: a*/**' <<<"$out" || fail "type treated as a glob: $out"
 }
 
 doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults() {
     echo "${healthy%\}},\"labelTypes\":{}}" > .codeo/config.json
-    GH_PREFIXES="refs/heads/chore/** refs/heads/issue/**" run
+    GH_PREFIXES="refs/heads/chore/**" run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: docs/** feat/** fix/**' <<<"$out" || fail "empty labelTypes not defaulted: $out"
-    GH_PREFIXES="refs/heads/chore/** refs/heads/feat/** refs/heads/fix/** refs/heads/docs/** refs/heads/issue/**" run
+    GH_PREFIXES="refs/heads/chore/** refs/heads/feat/** refs/heads/fix/** refs/heads/docs/**" run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
 }
 
@@ -311,11 +311,11 @@ doctor_reports_every_new_row_on_a_repository_with_no_rulesets() {
     [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check: $out"
 }
 
-doctor_ruleset_branches_requires_issue_prefix() {
+doctor_ruleset_branches_wants_only_cut_prefixes() {
     echo "$healthy" > .codeo/config.json
     GH_PREFIXES="refs/heads/feat/** refs/heads/fix/** refs/heads/docs/** refs/heads/chore/**" run
-    [[ $rc -ne 0 ]] || fail "expected non-zero"
-    grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: issue/**' <<<"$out" || fail "no issue/** failure: $out"
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    grep -qxF 'ok ruleset-branches: chore/**, docs/**, feat/** and fix/** block deletion and force-push' <<<"$out" || fail "issue/** still required: $out"
 }
 
 doctor_ruleset_review_requires_codeowners_paths() {
@@ -1314,7 +1314,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_ignores_the_project_scope_without_a_board doctor_fails_when_a_suite_command_is_not_installed \
     doctor_fails_when_the_ruleset_lacks_a_required_check doctor_reports_every_failure_not_only_the_first \
     doctor_survives_an_unusable_config \
-    doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_requires_issue_prefix doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read \
+    doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_wants_only_cut_prefixes doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read \
     doctor_priority_labels_ok_when_all_four_exist doctor_priority_labels_fail_names_the_missing_one \
     doctor_priority_labels_fail_when_labels_cannot_be_read doctor_priority_labels_say_nothing_when_off \
     doctor_priority_labels_say_nothing_when_the_config_is_unusable \
