@@ -187,6 +187,7 @@ coordinate: both go ahead and whichever merges second rebases and restamps · re
 plan and file the container owner gate as its own issue, leaving criterion 2 open for G1.
 
 **Answer:**
+Sequence after #268: tasks 9-11 wait until it merges; the rest go ahead now. (Engineer, 2026-12-05: "Go with your picks", the recommended option; recorded by the skill.)
 
 ## Notes
 
@@ -211,7 +212,7 @@ Findings carried to the plan, recorded here so the questions above can stay shor
 files:      scripts/qc-verdict.sh, scripts/inflight.sh, scripts/overlap.sh, scripts/intake.sh, scripts/claim.sh, scripts/github.sh, scripts/cleanup.sh, scripts/lock.sh, scripts/doctor.sh, templates/containers/**, templates/containers.manifest, .devcontainer/**, .sbx/**, tests/**, docs/handoff.md, docs/troubleshooting.md, docs/release-checklist.md, changelog.d/194.md, docs/plans/2026-12-05-verify-multi-engineer-safety-194.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  after #268 — tasks 9-11 (the container scripts) wait for it to merge; it changes the same scripts and restamps the same templates (Q9)
 ```
 
 ## Outcome
