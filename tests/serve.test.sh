@@ -140,12 +140,27 @@ STUB
 chmod +x "$scratch/bin/docker" "$scratch/bin/git" "$scratch/bin/uname" "$scratch/bin/ssh-keygen" "$scratch/home/codeo-container.sh"
 printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
 
+# mk_nodocker: a PATH that cannot find any docker, whatever the machine has: a directory of symlinks to the stubs
+# (without the docker stub) and to the real tools the service needs, and nothing else. Prints the directory.
+mk_nodocker() {
+    local d="$scratch/nodocker-run" t
+    rm -rf "$d"
+    mkdir -p "$d"
+    for t in "$scratch/bin"/*; do
+        [[ "${t##*/}" == docker ]] || ln -s "$t" "$d/${t##*/}"
+    done
+    for t in bash dirname basename mktemp rm cat tail head mv cp chmod id env sleep tr grep sed awk date mkdir ln touch printf cut sort wc tee readlink kill ps ls find sh hostname; do
+        if [[ ! -e "$d/$t" ]] && command -v "$t" >/dev/null 2>&1; then ln -s "$(command -v "$t")" "$d/$t"; fi
+    done
+    echo "$d"
+}
+
 # req <command>: run `request` with SSH_ORIGINAL_COMMAND set to the command; sets rc, out and err.
 req() {
     : >"$calls"
     rc=0
     SSH_ORIGINAL_COMMAND=$1 CODEO_SERVE_HOME="$serve_home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
-        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+        PATH="${run_path:-$scratch/bin:$PATH}" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     out=$(<"$scratch/out")
     err=$(<"$scratch/err")
 }
@@ -385,9 +400,9 @@ t_status_tells_a_missing_container_from_a_docker_that_cannot_answer() {
     rm -f "$SERVE_CTL/lowercase"
     [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 missing" ]] || fail "lowercase: rc=$rc out=$out"
     # docker not on PATH at all (exit 127) is not "missing" either.
-    mv "$scratch/bin/docker" "$scratch/bin/docker.off"
+    run_path=$(mk_nodocker)
     req "status 5"
-    mv "$scratch/bin/docker.off" "$scratch/bin/docker"
+    run_path=
     [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 docker unavailable" ]] || fail "no docker: rc=$rc out=$out"
 }
 
@@ -797,7 +812,7 @@ t_install_saves_known_hosts_and_syncs_the_pool() {
     inst install
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     [[ "$(<"$scratch/ihome/serve.known_hosts")" == "host.docker.internal ssh-ed25519 AAAAHOSTKEY" ]] || fail "serve.known_hosts: $(cat "$scratch/ihome/serve.known_hosts" 2>&1)"
-    [[ "$(<"$SERVE_CTL/sync_stdin")" == $'1\nlocal dev host.docker.internal 22\nhost.docker.internal ssh-ed25519 AAAAHOSTKEY' ]] || fail "sync stdin: $(cat "$SERVE_CTL/sync_stdin" 2>&1)"
+    [[ "$(<"$SERVE_CTL/sync_stdin")" == $'1\nlocal '"$(id -un)"$' host.docker.internal 22\nhost.docker.internal ssh-ed25519 AAAAHOSTKEY' ]] || fail "sync stdin: $(cat "$SERVE_CTL/sync_stdin" 2>&1)"
 }
 
 t_start_survives_a_lost_client() {
@@ -934,7 +949,7 @@ verb() {
     : >"$calls"
     rc=0
     CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
-        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="${run_path:-$scratch/bin:$PATH}" \
         "$bash_abs" "$serve" "$@" >"$scratch/out" 2>"$scratch/err" || rc=$?
     out=$(<"$scratch/out")
     err=$(<"$scratch/err")
@@ -974,9 +989,9 @@ t_authorize_prints_hostkey_platform_and_name() {
 
 t_authorize_without_docker_refuses_before_writing() {
     inst_reset
-    mv "$scratch/bin/docker" "$scratch/bin/docker.off"
+    run_path=$(mk_nodocker)
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
-    mv "$scratch/bin/docker.off" "$scratch/bin/docker"
+    run_path=
     [[ "$rc" == 1 ]] || fail "rc=$rc err=$err"
     [[ "$err" == "serve: docker was not found on the recorded PATH" ]] || fail "err: $err"
     [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "wrote something before refusing"
