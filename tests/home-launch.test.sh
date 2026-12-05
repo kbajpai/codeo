@@ -92,6 +92,7 @@ t_unreachable_falls_back() {
     hl_run start 5 feat/5-x
     expect_rc 3
     [[ "$hl_err" == *"home-launch: the host service did not answer"* ]] || fail "stderr: $hl_err"
+    [[ "$hl_err" == "ssh: connect to host: refused"$'\n'"home-launch: the host service did not answer" ]] || fail "ssh line first: $hl_err"
 }
 
 t_started_exits_0() {

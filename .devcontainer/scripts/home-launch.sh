@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -136,6 +136,7 @@ rc=${PIPESTATUS[0]}
 set -e
 out=$(cat "$tmp/out")
 if ((rc == 255)); then
+    grep -v '^[[:space:]]*$' "$err" | tail -n 1 >&2 || true
     echo "home-launch: the host service did not answer" >&2
     exit 3
 fi
