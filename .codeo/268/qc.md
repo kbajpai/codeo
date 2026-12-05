@@ -38,6 +38,7 @@ Proceed and coordinate: #268 goes on to `/codeo:close` unchanged, and #194 rebas
 - *Re-scope:* move the help-text test change out of this issue.
 
 **Answer:**
+Proceed and coordinate, as in Q1: #194 rebases onto this change (engineer, 2026-12-05: "go with your picks & proceed").
 
 ## Notes
 
