@@ -85,16 +85,16 @@ case "$verb" in
         [[ $# -eq 3 ]] || usage
         valid_number "$2" || refuse "the issue number must be a positive integer"
         valid_branch "$3" || refuse "the branch name is not valid"
-        words=("$verb" "$2" "$3")
+        words[0]=$verb words[1]=$2 words[2]=$3
         ;;
     status)
         [[ $# -eq 2 ]] || usage
         valid_number "$2" || refuse "the issue number must be a positive integer"
-        words=("$verb" "$2")
+        words[0]=$verb words[1]=$2
         ;;
     ping)
         [[ $# -eq 1 ]] || usage
-        words=("$verb")
+        words[0]=$verb
         ;;
     *) usage ;;
 esac

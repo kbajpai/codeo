@@ -213,10 +213,13 @@ do_start() {
     env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST CODEO_REPO_URL="$conf_repo_url" CODEO_OWNER="$(owner_raw)" \
         bash "$conf_container_script" issue "$n" "$branch" </dev/null >"$log" 2>&1 &
     local pid=$! tail_pid
-    tail -n +1 -f "$log" --pid="$pid" 2>/dev/null &
+    tail -n +1 -f "$log" 2>/dev/null &
     tail_pid=$!
     wait "$pid"
     rc=$?
+    # BSD tail has no --pid: give the tail a second to print what is left, then stop it.
+    sleep 1
+    kill "$tail_pid" 2>/dev/null
     wait "$tail_pid" 2>/dev/null
     set -e
     if ((rc != 0)); then
@@ -260,7 +263,7 @@ request() {
     local cmd=${SSH_ORIGINAL_COMMAND:-}
     [[ -n "$cmd" ]] || refuse "no request (an interactive login is not served)"
     [[ ! "$cmd" =~ [[:cntrl:]] ]] || refuse "control character in the request"
-    local -a words=()
+    local words
     IFS=' ' read -ra words <<<"$cmd"
     ((${#words[@]} > 0)) || refuse "empty request"
     case "${words[0]}" in
