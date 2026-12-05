@@ -808,6 +808,20 @@ GH_STUB_USER='{"login":"bob","type":"User"}' LIVE_STUB_ROWS='carol\tm9\tlocal\t5
 assert_eq "exit" 3 "$rc"
 assert_eq "dossier unchanged" "$before" "$(cat "$repo/.codeo/38/init.md")"
 
+case_desc="recorded_override_under_another_heading_does_not_count"
+setup alice "$(printf '\n## Log\n\n'; rec_line alice)"; write_lock alice
+hosted alice
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "is not verified (hosted web session)" "$err"
+
+case_desc="recorded_override_does_not_lift_a_version_refusal"
+setup alice "$(printf '\n## Notes\n\n'; rec_line alice)"; write_stamped_lock 99.0.0
+hosted alice
+assert_eq "exit" 1 "$rc"
+assert_contains "stamp" "codeo 99.0.0" "$err"
+assert_contains "this" "this is codeo $plugin_version" "$err"
+assert_not_contains "no pass" "recorded override" "$out"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
