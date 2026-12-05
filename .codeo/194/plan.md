@@ -8,8 +8,8 @@
 
 ## Where this stands
 
-Q1-Q7 are answered. The plan is drafted (`.codeo/194/plan-draft.md`, 16 tasks) but one of its
-decisions departs from Q2's wording, so Q8 is open and the draft is not approved yet.
+Q1-Q8 are answered. The plan is drafted (`.codeo/194/plan-draft.md`, 16 tasks) with the container
+owner on the GitHub login (Q8), and waits for the engineer's approval at the review gate.
 
 ## Questions
 
@@ -166,6 +166,7 @@ what the draft's Task 10 does) · GitHub login as Q2 said, with a migration step
 and `gh` required on every host that runs a codeo command.
 
 **Answer:**
+GitHub login. (Engineer, 2026-12-05: "GitHub login", the second option; recorded by the skill.)
 
 ## Notes
 
@@ -192,3 +193,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-05 — Q1-Q7 raised · cost: codeo 1.0.14 · 6m · fable-5-2 73k in + 679k cached / 7k out · sonnet-5-5 535k in + 10.6M cached / 54k out
 - 2026-12-05 — Q1-Q7 answered ("Go with your picks"), plan drafted, Q8 raised · cost: codeo 1.0.14 · codeo 1.0.14 · 3m · sonnet-5-5 148k in + 1.2M cached / 27k out
+- 2026-12-05 — Q8 answered (GitHub login), draft reworked for it · cost: codeo 1.0.14 · 6m · sonnet-5-5 166k in + 2M cached / 33k out
