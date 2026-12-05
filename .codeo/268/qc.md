@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 6, finished: no blocking finding. Next: `/codeo:close`. The macOS and WSL2 criterion still needs the engineer's live runs (plan Task 12).
+Round 7, finished: no blocking finding. Next: `/codeo:close`. The macOS and WSL2 criterion still needs the engineer's live runs (plan Task 12).
 
 ## Questions
 
@@ -289,6 +289,49 @@ No blocking finding. F35–F39 are recorded for `/codeo:triage`.
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 7 — 2026-12-05
+
+Graded base: 6d076a5337c58ec081d5de521a6c09af917e3496
+
+**Earlier blocking findings.** The CI failure sent back by `close.md` round 2 (three tests in `tests/serve.test.sh` that depended on the machine's docker and login name) — fixed by 3269659 (`mk_nodocker` builds a `PATH` with no docker; the pool-line test takes the user from `id -un`). F31 (blocking in round 5) — fixed by 079164c. F25 and F18 stay fixed. `close.md`'s `qc round at review: 6`: this round is 7, newer.
+
+**Scope.** `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`. `overlap.sh 268` printed nothing new. `scope.sh origin/main HEAD`: `suite.shell=true` (48 files changed, 5683 insertions, 264 deletions). `overlap.sh --outside 268`: the same five files as before (non-blocking while `plan.md` has no `### Round 2`).
+
+**Build.** Suite `shell`, build command `true`: ok.
+
+**Suite.** `bash tests/run.sh` (the `shell` suite's `test` command, whole), run twice:
+- normally in this container (no docker on `PATH`, login `dev`): `all cases passed`, `exit=0`;
+- under runner-like conditions, as `close.md` asked: a fake `docker` (exit 99) at the end of `PATH`, `USER` and `LOGNAME` set to `runner`, and an `id` that prints `runner` in front: `all cases passed`, `exit=0`.
+
+`bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` ran clean in round 6 and this round's diff against it is tests and dossiers only. GitHub CI on #287 for head d5d91c8, read with `gh pr view 287 --json statusCheckRollup`: `tests` COMPLETED SUCCESS; `qc-verdict` FAILURE, which is expected while the dossier is live under `.codeo/268/` after the send-back, and `/codeo:close` archives it again.
+
+**Criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Successive starts rotate across the healthy hosts | met | `.devcontainer/scripts/home-launch.sh` `pool_main` (cursor written before the start, first healthy host after it); rotation, cursor and no-retry cases in `tests/home-launch.test.sh` |
+| A down host is skipped and reported | met | `skipped <name>: did not answer` / `docker did not answer` before the start and before `no host answered`; `t_down_host_shows_ssh_last_line`, `t_docker_unavailable_host_is_skipped_and_reported`, `t_all_docker_unavailable_exits_3_and_starts_nothing` in `tests/home-launch.test.sh` |
+| `codeo shell/rm/done <N>` act on the host that holds the container | met | `pool_holder` in `.devcontainer/codeo`, `cmd_holder` exit codes 3/4/5/1 in `.devcontainer/codeo-pool.sh`; `tests/codeo-command.test.sh`, `tests/codeo-pool.test.sh`; the reviewer again found no cell that acts on the wrong machine or the wrong kind of environment |
+| The service runs on macOS and WSL2 hosts as well as Linux | not yet checkable on a real host | code and stubs only (`platform()`, the bash 3.2 scan in `tests/serve-portable.test.sh`, the `serve.conf` path and Docker settings); `bash tests/serve-live.sh` on a Mac and in WSL2 (plan Task 12, the engineer's) is the proof. The docs say "not verified" |
+
+**Documentation.** Unchanged since round 6 apart from the dossiers; the README sentences of F36–F38 are still open (below).
+
+**Independent review** (`opus`, given the acceptance criteria and the diff, and asked above all to look for machine-dependent tests and at `shell|rm|done`). It found no Critical or Important issue. It ran the 14 changed test files as they are and again with a logging fake `docker` on `PATH`, `id -un` returning `runner` and another `hostname`: every file passed and the fake docker was never called. It found that `codeo-command.test.sh` runs under `env -i` with a docker-free `sys/` directory, `serve.test.sh`'s `mk_nodocker` has no system `PATH`, and WSL2 detection reads a seam, not the runner's kernel.
+
+**Findings.** All non-blocking.
+
+- **F40 — non-blocking — the implementer's.** `tests/serve.test.sh:1087-1093` (`t_start_under_the_name_local_exports_the_machine_hostname`) computes its expectation with the real `hostname` or `uname -n`, but the service runs with a `uname` stub that ignores `-n`; on a machine without `hostname` (Fedora, Alpine minimal images) it fails. The GitHub Ubuntu runner has `hostname`, so CI passes. Stub `hostname` in the case, as the next case does.
+- **F41 — non-blocking — the implementer's.** `tests/serve-portable.test.sh:90` passes without checking anything when `pgrep` is absent; `tests/serve.test.sh` (~451, 520 and older cases) uses GNU `stat -c`, which fails on a Mac checkout; `tests/codeo-pool.test.sh:393`'s name says "trusts local" and asserts the opposite.
+- **F42 — non-blocking — the implementer's.** `codeo shell|rm|done` with a local sandbox and a pool host that did not answer stop with "no pool host holds #N (it may be on a host that did not answer: …)" and name no `--sandbox` way forward (F39's hint); `.devcontainer/codeo` has no trap for the `.holder-err.XXXXXX` temp file.
+- **F43 — non-blocking — the plan's.** On a pool host `holds` applies `serve.conf`'s `path`, `docker_host` and `docker_config`, but `codeo-pool.sh run` starts `bash -lc 'codeo shell|rm N --container'` with the login shell's `PATH` alone; a docker directory set only in `~/.zprofile` (OrbStack, Colima) makes `holds` find the container and the remote `codeo rm` fail. The README names `codeo`'s `PATH` for `bash -l` and not docker's. The init overlay's exit-0 bullet names the container `codeo-<owner>-<N>`, but on a pool host the owner part is that host's.
+- **F44 — non-blocking — the plan's.** `codeo update --version <older tag>` stops with `could not download …; nothing changed` for a release that has no `codeo-pool.sh` (the same finding as F10); the README still says `--version` picks another release.
+- Carried over, still open and non-blocking: F2, F4, F8, F9, F10, F16, F21–F24, F26, F30, F32–F39.
+- The criterion-4 gap (macOS and WSL2 on real hosts) is not a finding against the code: it is plan Task 12, which the engineer runs.
+
+No blocking finding. The rest is recorded for `/codeo:triage`.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-05 — Q1 raised (overlap with #194) · cost: codeo 1.0.14 · 0m · opus-5-5 145k in + 512k cached / 3k out
@@ -299,3 +342,4 @@ No blocking finding. F35–F39 are recorded for `/codeo:triage`.
 - 2026-12-05 — round 4: graded, back to implement (F25) · cost: codeo 1.0.14 · 8m · opus-5-5 270k in + 3.4M cached / 31k out · sonnet-5-5 125k in + 440k cached / 1k out
 - 2026-12-05 — round 5: graded, back to implement (F31) · cost: codeo 1.0.14 · 7m · opus-5-5 346k in + 3.7M cached / 26k out · sonnet-5-5 25k in + 791k cached / 1k out
 - 2026-12-05 — round 6: graded, clear (F35-F39 non-blocking) · cost: codeo 1.0.14 · 6m · opus-5-5 391k in + 3.1M cached / 28k out · sonnet-5-5 28k in + 995k cached / 2k out
+- 2026-12-05 — round 7: graded, clear (F40-F44 non-blocking) · cost: codeo 1.0.14 · 15m · opus-5-5 576k in + 9M cached / 49k out · sonnet-5-5 25k in + 1.7M cached / 4k out
