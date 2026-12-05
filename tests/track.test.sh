@@ -559,12 +559,12 @@ run_nohost() { out=$(env -u CODEO_TRACK_HOST CODEO_SERVE_HOME="$conf_home" PATH=
 real_host=$(hostname 2>/dev/null || uname -n)
 
 case_desc=mark_finds_the_row_the_service_wrote
-reset; rm -rf "$conf_home"; mkdir -p "$conf_home"; printf 'name=local\nport=2222\n' > "$conf_home/serve.conf"
-CODEO_TRACK_HOST=local run add 152 container codeo-152
+reset; rm -rf "$conf_home"; mkdir -p "$conf_home"; printf 'name=lab\nport=2222\n' > "$conf_home/serve.conf"
+CODEO_TRACK_HOST=lab run add 152 container codeo-152
 export CODEO_TRACK_NOW=2026-11-22T11:00:00Z
 run_nohost mark 152 container codeo-152 removed
 assert_eq rc 0 "$rc"; assert_eq out "" "$out"
-assert_has removed '| container | `codeo-152` | local | removed | 2026-11-22T10:00:00Z | 2026-11-22T11:00:00Z |' "$(body 99)"
+assert_has removed '| container | `codeo-152` | lab | removed | 2026-11-22T10:00:00Z | 2026-11-22T11:00:00Z |' "$(body 99)"
 
 case_desc=mark_without_serve_conf_uses_hostname
 reset; rm -rf "$conf_home"; mkdir -p "$conf_home"
@@ -585,6 +585,45 @@ run_nohost mark 152 container c1 removed; assert_eq rc 0 "$rc"
 run_nohost mark 152 container c2 removed
 assert_has hostrow "| container | \`c1\` | $real_host | removed |" "$(body 77)"
 assert_has otherrow '| container | `c2` | other | active |' "$(body 77)"
+
+# A machine's serve.conf names it local (every `install` does): its own rows carry the hostname, so two installed machines
+# are two hosts and `rm` on one never closes the other's row. hostname is stubbed per machine through $stub_hostname.
+host_bin=$work/hostbin; mkdir -p "$host_bin"
+printf '#!/bin/bash\necho "$STUB_HOSTNAME"\n' > "$host_bin/hostname"; chmod +x "$host_bin/hostname"
+run_on() { local m=$1 home=$2; shift 2; out=$(env -u CODEO_TRACK_HOST STUB_HOSTNAME="$m" CODEO_SERVE_HOME="$home" PATH="$host_bin:$stub_bin:$PATH" bash "$script" "$@" 2>&1 < /dev/null); rc=$?; }
+
+case_desc=a_machine_named_local_records_its_hostname
+reset; rm -rf "$conf_home"; mkdir -p "$conf_home"; printf 'name=local\nport=2222\n' > "$conf_home/serve.conf"
+run_on Kunals-MacBook-Pro.local "$conf_home" add 152 container c1
+assert_eq rc 0 "$rc"
+assert_has hostname '| container | `c1` | Kunals-MacBook-Pro.local | active |' "$(body 99)"
+assert_not local '| local |' "$(body 99)"
+
+case_desc=a_pool_named_machine_records_the_pool_name
+reset; rm -rf "$conf_home"; mkdir -p "$conf_home"; printf 'name=lab\n' > "$conf_home/serve.conf"
+run_on some-box "$conf_home" add 152 container c1
+assert_has poolname '| container | `c1` | lab | active |' "$(body 99)"
+
+case_desc=mark_on_one_installed_machine_closes_only_its_own_row
+reset
+home_a=$work/home_a; home_b=$work/home_b; mkdir -p "$home_a" "$home_b"
+printf 'name=local\n' > "$home_a/serve.conf"; printf 'name=local\n' > "$home_b/serve.conf"
+run_on mac-a "$home_a" add 152 container codeo-152
+run_on mac-b "$home_b" add 152 container codeo-152
+export CODEO_TRACK_NOW=2026-11-22T11:00:00Z
+run_on mac-a "$home_a" mark 152 container codeo-152 removed
+assert_eq rc 0 "$rc"
+assert_has a-closed '| container | `codeo-152` | mac-a | removed |' "$(body 99)"
+assert_has b-live '| container | `codeo-152` | mac-b | active |' "$(body 99)"
+export CODEO_TRACK_NOW=2026-11-22T10:00:00Z
+
+case_desc=mark_closes_a_row_the_service_wrote_under_a_pool_name
+reset; rm -rf "$conf_home"; mkdir -p "$conf_home"; printf 'name=lab\n' > "$conf_home/serve.conf"
+CODEO_TRACK_HOST=lab run add 152 container c1
+export CODEO_TRACK_NOW=2026-11-22T11:00:00Z
+run_on some-box "$conf_home" mark 152 container c1 removed
+assert_has closed '| container | `c1` | lab | removed |' "$(body 99)"
+export CODEO_TRACK_NOW=2026-11-22T10:00:00Z
 
 case_desc=serve_conf_with_a_bad_name_is_ignored
 reset; rm -rf "$conf_home"; mkdir -p "$conf_home"; printf 'name=Bad Name;x\n' > "$conf_home/serve.conf"

@@ -385,6 +385,7 @@ t_docker_unavailable_host_is_skipped_and_reported() {
 }
 
 t_all_docker_unavailable_exits_3_and_starts_nothing() {
+    local h
     hp_three alldockerdown
     hp_answer ua@ha status "serve: codeo-N docker unavailable"
     hp_answer ub@hb status "serve: codeo-N docker unavailable"
@@ -392,6 +393,11 @@ t_all_docker_unavailable_exits_3_and_starts_nothing() {
     hp_run start 1 feat/1-x
     expect_rc 3
     [[ "$hl_err" == *"home-launch: no host answered"* ]] || fail "stderr: $hl_err"
+    # Every host is named first, so the line never reads as "all were down" when they were up with docker not answering.
+    for h in a b c; do
+        [[ "$hl_err" == *"home-launch: skipped $h: docker did not answer"* ]] || fail "no skipped line for $h: $hl_err"
+    done
+    [[ "$hl_err" == *"skipped c: docker did not answer"*"home-launch: no host answered"* ]] || fail "skipped lines after the verdict: $hl_err"
     [[ -z "$(hp_starts)" ]] || fail "a start was sent"
     [[ ! -e "$hl_dir/state" ]] || fail "the cursor was written"
     # One down and two docker-unavailable is the same: nobody can start it.

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 3
+# codeo-template: 4
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -201,10 +201,19 @@ spec_of() {
     if [[ "$2" == 22 ]]; then printf '%s\n' "$1"; else printf '[%s]:%s\n' "$1" "$2"; fi
 }
 
+# need_local_key: a machine with serve.conf is a pool member named local, and the volume's known_hosts is rewritten
+# from serve.known_hosts and pool.known_hosts: without the former every request to local fails host-key verification.
+# An install made before the pool has serve.conf and no serve.known_hosts: refuse until `install` records the key.
+need_local_key() {
+    [[ -f "$(serve_home)/serve.conf" && ! -f "$(serve_known_hosts)" ]] || return 0
+    die "this machine's host key is not recorded (no serve.known_hosts): run codeo serve install here once, then try again"
+}
+
 # cmd_sync: write the pool and known_hosts to the volume on stdin.
 cmd_sync() {
     local entries lines="" count=0 line name user address port lu lp kh hosts_text="" hk
     entries=$(pool_lines) || exit 1
+    need_local_key
     need_docker
     lu=$(local_entry) || exit 1
     if [[ -n "$lu" ]]; then
@@ -285,6 +294,7 @@ cmd_add() {
     valid_address "$address" || die "bad address"
     valid_port "$port" || die "bad port"
     entries=$(pool_lines) || exit 1
+    need_local_key
     while read -r line; do
         [[ "${line%% *}" != "$name" ]] || die "the name $name is already in the pool"
     done <<<"$entries"
@@ -336,6 +346,7 @@ cmd_remove() {
         [[ "$n" == "$name" ]] && { found=1; break; }
     done <<<"$entries"
     [[ "$found" == 1 ]] || die "$name is not in the pool"
+    need_local_key
     need_docker
     public_key
     # Another entry on the same address and port still needs the shared key there and the host key here.

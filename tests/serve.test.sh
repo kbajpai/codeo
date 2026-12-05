@@ -58,6 +58,13 @@ case "$1" in
             exit 1
         fi
         if [[ ! -f "$SERVE_CTL/state" ]]; then
+            if [[ -f "$SERVE_CTL/volume_only" && "$*" != *"--type container"* ]]; then
+                # The name is a leftover volume: docker inspects it and the container template fails on it.
+                echo 'template parsing error: template: :1:8: executing "" at <.State.Running>: map has no entry for key "State"' >&2
+                exit 1
+            fi
+            if [[ -f "$SERVE_CTL/lowercase" ]]; then echo "error: no such container: ${*: -1}" >&2; exit 1; fi
+            if [[ -f "$SERVE_CTL/volume_only" ]]; then echo "Error: No such container: ${*: -1}" >&2; exit 1; fi
             echo "Error: No such object: ${*: -1}" >&2
             exit 1
         fi
@@ -353,6 +360,16 @@ t_status_tells_a_missing_container_from_a_docker_that_cannot_answer() {
     rm -f "$SERVE_CTL/docker_down"
     req "status 5"
     [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 missing" ]] || fail "no such object: rc=$rc out=$out"
+    # A leftover volume of the container's name is not an unavailable docker: only containers are inspected.
+    : >"$SERVE_CTL/volume_only"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 missing" ]] || fail "volume only: rc=$rc out=$out"
+    rm -f "$SERVE_CTL/volume_only"
+    # The wording is matched in any case.
+    : >"$SERVE_CTL/lowercase"
+    req "status 5"
+    rm -f "$SERVE_CTL/lowercase"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 missing" ]] || fail "lowercase: rc=$rc out=$out"
     # docker not on PATH at all (exit 127) is not "missing" either.
     mv "$scratch/bin/docker" "$scratch/bin/docker.off"
     req "status 5"

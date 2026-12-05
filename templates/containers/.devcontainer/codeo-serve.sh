@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 18
+# codeo-template: 19
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -249,7 +249,7 @@ do_start() {
     track_host=$(conf_value name)
     if [[ -n "$track_host" ]]; then valid_pool_name "$track_host" || refuse "serve.conf has a bad name"; fi
     # `install` names a machine local, which would make every installed machine one host in the shared tracking comment:
-    # a machine called local tracks under its own hostname, as the tracker computes it with no CODEO_TRACK_HOST.
+    # a machine called local tracks under its own hostname (the same one the tracker falls back to).
     if [[ "$track_host" == local ]]; then track_host=$({ hostname || uname -n; } 2>/dev/null || true); fi
     # The hostname is exported as the tracker computes it (not held to the pool-name pattern: Kunals-MacBook-Pro.local is
     # a fine host); only a value that could break the shell or the comment table (a space, |, a glob) is dropped.
@@ -266,7 +266,8 @@ do_start() {
     set +e
     # The repository is the one serve.conf names (the one the branch was checked against); anything inherited that could
     # redirect the build or the tracking is dropped.
-    # CODEO_TRACK_HOST is the name serve.conf gives this host (validated: no space or glob), and unset when it has none.
+    # CODEO_TRACK_HOST is the pool name serve.conf gives this host, or the hostname when that is local (validated: no space
+    # or glob); unset when there is none, and the tracker then names the host by its serve.conf pool name, else its hostname.
     # shellcheck disable=SC2086 # the optional word is one validated word
     env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST ${track_host:+CODEO_TRACK_HOST=$track_host} CODEO_REPO_URL="$conf_repo_url" CODEO_OWNER="$(owner_raw)" \
         bash "$conf_container_script" issue "$n" "$branch" </dev/null >"$log" 2>&1 &
@@ -304,12 +305,14 @@ do_start() {
 # do_status <N>: report the dev container of issue N: missing, stopped or running (with its lock), or docker
 # unavailable when docker cannot answer (a stopped daemon, no docker on the PATH): that is not "missing".
 do_status() {
-    local name running rc=0
+    local name running rc=0 lowered
     name=$(serve_name "$1")
     apply_host_env
-    running=$(docker inspect --format '{{.State.Running}}' "$name" 2>&1) || rc=$?
+    # --type container: the issue's volume carries the container's name, and a leftover one is not an answer.
+    running=$(docker inspect --type container --format '{{.State.Running}}' "$name" 2>&1) || rc=$?
     if ((rc != 0)); then
-        if ((rc == 1)) && [[ "$running" == *"No such object"* || "$running" == *"No such container"* ]]; then
+        lowered=$(printf '%s' "$running" | tr '[:upper:]' '[:lower:]')
+        if ((rc == 1)) && [[ "$lowered" == *"no such object"* || "$lowered" == *"no such container"* ]]; then
             echo "serve: $name missing"
         else
             echo "serve: $name docker unavailable"

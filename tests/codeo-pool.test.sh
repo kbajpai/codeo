@@ -187,6 +187,26 @@ t_add_refuses_when_authorize_answers_otherwise() {
     done
 }
 
+t_an_upgraded_install_without_a_recorded_host_key_is_refused() {
+    reset
+    run_pool add b eng@10.0.0.5
+    run_pool add c eng@10.0.0.6 # a pool of b and c, then the key file goes missing as on an install from before the pool
+    rm -f "$home/serve.known_hosts"
+    local conf_before
+    conf_before=$(<"$home/pool.conf")
+    : >"$POOL_CALLS"
+    rm -f "$POOL_CTL/runs"
+    local cmd
+    for cmd in 'add d eng@10.0.0.7' 'sync' 'remove b'; do
+        # shellcheck disable=SC2086
+        run_pool $cmd
+        [[ "$rc" == 1 ]] || fail "$cmd: rc=$rc"
+        [[ "$err" == *"codeo serve install"* && "$(printf '%s\n' "$err" | wc -l | tr -d ' ')" == 1 ]] || fail "$cmd: not one line naming install: $err"
+        [[ "$(<"$home/pool.conf")" == "$conf_before" ]] || fail "$cmd: pool.conf changed"
+        [[ -z "$(ssh_calls)" && ! -e "$POOL_CTL/runs" ]] || fail "$cmd: ssh or the volume was touched: $(<"$POOL_CALLS")"
+    done
+}
+
 t_add_failure_changes_nothing() {
     reset
     echo 255 >"$POOL_CTL/ssh_rc"
@@ -468,6 +488,7 @@ cases=(
     t_add_with_port_writes_bracketed_known_hosts_spec
     t_add_refuses_taken_name_local_and_bad_words
     t_add_refuses_when_authorize_answers_otherwise
+    t_an_upgraded_install_without_a_recorded_host_key_is_refused
     t_add_failure_changes_nothing
     t_remove_deauthorizes_and_drops
     t_remove_unreachable_host_warns_and_still_removes

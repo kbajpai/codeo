@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 3
+# codeo-template: 4
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
 # macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
@@ -105,7 +105,7 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_REPO_URL    the repository whose issue is edited (default: origin of the current directory,
                     else https://github.com/kbajpai/codeo.git)
-  CODEO_TRACK_HOST  the host name written to a row, instead of the name in serve.conf, else hostname
+  CODEO_TRACK_HOST  the host name written to a row, instead of the pool name in serve.conf (not local), else hostname
   CODEO_SERVE_HOME  where serve.conf is read for the host name when CODEO_TRACK_HOST is unset (default $CODEO_HOME)
   CODEO_HOME        the codeo home (default ~/codeo)
   CODEO_TRACK_NOW   the time written to a row, instead of the current UTC time
@@ -148,16 +148,17 @@ repo_slug() {
 
 now() { if [[ -n ${CODEO_TRACK_NOW:-} ]]; then printf '%s\n' "$CODEO_TRACK_NOW"; else date -u +%Y-%m-%dT%H:%M:%SZ; fi; }
 machine_host() { { hostname || uname -n; } 2>/dev/null || true; }
-# The service exports CODEO_TRACK_HOST=<serve.conf name> when it starts a container, so a row it wrote names that
-# host; `rm` runs without it. With no CODEO_TRACK_HOST the name= line of serve.conf (read with a line loop, never
-# sourced, and only when it is a valid pool name) stands in; else the machine's hostname.
+# The service exports CODEO_TRACK_HOST when it starts a container (the pool name serve.conf gives the host, or the
+# machine's hostname when that name is local), so a row it wrote names that host; `rm` runs without it. With no
+# CODEO_TRACK_HOST the name= line of serve.conf (read with a line loop, never sourced, and only when it is a valid pool
+# name other than local: `install` writes local on every machine, so it names none) stands in; else the machine's hostname.
 conf_name() {
     local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}/serve.conf" line v=
     [[ -r $conf ]] || return 1
     while IFS= read -r line || [[ -n $line ]]; do
         case $line in name=*) v=${line#name=} ;; esac
     done < "$conf"
-    [[ $v =~ ^[a-z][a-z0-9-]{0,23}$ ]] || return 1
+    [[ $v =~ ^[a-z][a-z0-9-]{0,23}$ && $v != local ]] || return 1
     printf '%s\n' "$v"
 }
 this_host() {

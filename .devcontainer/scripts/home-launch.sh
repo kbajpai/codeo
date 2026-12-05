@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 6
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -229,6 +229,12 @@ pool_main() {
                 ;;
         esac
     done
+    # Every host that cannot take the start is named first, so the verdict below never reads as "all were down" when some
+    # were up with docker not answering.
+    for ((i = 0; i < n; i++)); do
+        if [[ "${pdown[i]}" == 1 ]]; then echo "home-launch: skipped ${pname[i]}: did not answer" >&2; fi
+        if [[ "${pdown[i]}" == 2 ]]; then echo "home-launch: skipped ${pname[i]}: docker did not answer" >&2; fi
+    done
     if ((usable == 0)); then
         echo "home-launch: no host answered" >&2
         exit 3
@@ -247,11 +253,6 @@ pool_main() {
             break
         fi
     done
-    for ((i = 0; i < n; i++)); do
-        if [[ "${pdown[i]}" == 1 ]]; then echo "home-launch: skipped ${pname[i]}: did not answer" >&2; fi
-        if [[ "${pdown[i]}" == 2 ]]; then echo "home-launch: skipped ${pname[i]}: docker did not answer" >&2; fi
-    done
-
     # The cursor moves to the chosen host before the start: a host whose start fails must not be chosen again by every
     # later start (the request is still not retried on another host).
     if ! { printf '%s\n' "${pname[chosen]}" >"$state_file"; } 2>/dev/null; then
