@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Round 1. I have read #267's service (`.devcontainer/codeo-serve.sh`), its client (`.devcontainer/scripts/home-launch.sh`), the `codeo` host command (`shell`, `rm`, `done`, `go`, `issue`), the tracker, the init overlay and the service's section of `.devcontainer/README.md`. Q1-Q5 below decide the design; nothing is drafted until they are answered. The calls I made without asking are under `## Notes`, each open to correction in an answer.
-
-What exists today, in short: `codeo serve install` runs on one Linux host, makes a key there, and puts the key, that host's key and a `client.conf` (`user`, `host=host.docker.internal`, `port`) on a volume the home container mounts read-only. The home container can therefore reach exactly one host, the machine it runs on. `codeo shell`, `codeo rm` and `codeo done` run on a host and talk only to that machine's Docker.
+Round 1. Q1-Q5 are answered (all picks, 2026-12-05). The draft is at `.codeo/268/plan-draft.md` (uncommitted working file) and awaits the engineer's approval; on approval it is written to `docs/plans/2026-12-05-host-pool-268.md`, then the footprint is committed and `overlap.sh` run. Next: approve or request changes, then re-run `/codeo:plan`.
 
 ## Questions
 
@@ -100,3 +98,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-05 — Q1-Q5 raised · cost: codeo 1.0.14 · 2m · fable-5-2 115k in + 1M cached / 6k out
+- 2026-12-05 — Q1-Q5 answered, plan drafted at .codeo/268/plan-draft.md, awaiting approval · cost: codeo 1.0.14 · 73m · fable-5-2 130k in + 1.4M cached / 14k out · sonnet-5-5 144k in + 653k cached / 30k out
