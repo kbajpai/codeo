@@ -498,6 +498,21 @@ t_serve_live_documents_pool_and_platform() {
     grep -q '^usage:' "$err" || fail 'an unknown flag printed no usage line'
 }
 
+t_readme_documents_the_pool() {
+    local readme="$repo/.devcontainer/README.md" sec word f
+    for word in 'A pool of hosts' 'pool.conf' 'codeo serve add' 'skipped' 'is already on' 'Remote Login' 'not verified'; do
+        grep -qF -- "$word" "$readme" || fail "the README lacks: $word"
+    done
+    if grep -qF 'This is **Linux only**' "$readme"; then fail 'the README still says Linux only'; fi
+    sec=$(awk '/^## A pool of hosts/{on=1;next} /^## /{on=0} on' "$readme")
+    [[ "$(grep -c '^```mermaid' <<<"$sec")" -ge 2 ]] || fail 'the pool section holds fewer than two mermaid blocks'
+    [[ -f "$repo/changelog.d/268.md" ]] || fail 'changelog.d/268.md is missing'
+    grep -qF '#268' "$repo/changelog.d/268.md" 2>/dev/null || fail 'changelog.d/268.md does not name #268'
+    for f in first-workflow troubleshooting updating; do
+        grep -qE 'codeo-pool\.sh|pool' "$repo/docs/$f.md" || fail "docs/$f.md does not mention the pool"
+    done
+}
+
 cases=(
     t_home_creation_writes_the_record_once
     t_second_run_does_not_rewrite
@@ -526,6 +541,7 @@ cases=(
     t_home_run_has_no_socket
     t_dockerfile_installs_openssh_client
     t_serve_live_documents_pool_and_platform
+    t_readme_documents_the_pool
 )
 
 for current in "${cases[@]}"; do
