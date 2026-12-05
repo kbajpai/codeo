@@ -265,11 +265,35 @@ run_verify
 assert_eq "exit" 1 "$rc"
 assert_contains "msg" "locked by" "$err"
 
-case_desc="web, variable only, lock user equal"
+case_desc="unverified_login_is_refused_without_override"
 setup carol; write_lock carol
 GH_STUB_USER=FAIL CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=carol run_verify
+assert_eq "exit" 1 "$rc"
+assert_eq "one line" "codeo: carol is not verified (hosted web session) — pass --override with the engineer's words to act as them" "$err"
+assert_not_contains "no pass" "verified #38" "$out"
+
+case_desc="unverified_login_passes_with_override"
+setup carol; write_lock carol
+GH_STUB_USER=FAIL CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=carol run_verify --override "alice says go"
 assert_eq "exit" 0 "$rc"
-assert_contains "note" "not independently verified" "$out"
+want="- $(date -u +%Y-%m-%d) — override: carol over unverified: \"alice says go\""
+assert_eq "one recorded line" 1 "$(grep -cF -- "$want" "$repo/.codeo/38/init.md")"
+notes_at=$(grep -n '^## Notes' "$repo/.codeo/38/init.md" | head -n1 | cut -d: -f1)
+line_at=$(grep -nF -- "$want" "$repo/.codeo/38/init.md" | head -n1 | cut -d: -f1)
+[[ -n $notes_at && -n $line_at && $line_at -gt $notes_at ]] || { echo "FAIL: $case_desc — line not under ## Notes"; failures=$((failures + 1)); }
+
+case_desc="unverified_login_is_not_lifted_when_unreadable"
+setup carol; write_lock carol
+GH_STUB_USER=FAIL CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=carol GH_STUB_ASSIGNEES=FAIL run_verify --override "alice says go"
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "could not check" "$err"
+assert_eq "nothing recorded" 0 "$(grep -c 'override:' "$repo/.codeo/38/init.md")"
+
+case_desc="verified User login still passes"
+setup carol; write_lock carol
+GH_STUB_USER='{"login":"carol","type":"User"}' run_verify
+assert_eq "exit" 0 "$rc"
+assert_not_contains "no note" "not independently verified" "$out"
 
 case_desc="web, variable only, lock user differs"
 setup carol; write_lock dave
@@ -293,8 +317,8 @@ assert_contains "msg" "is assigned to" "$err"
 case_desc="web, owner and assignee match"
 setup carol; write_lock carol
 GH_STUB_USER=FAIL CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=carol GH_STUB_ASSIGNEES='["carol"]' run_verify
-assert_eq "exit" 0 "$rc"
-assert_contains "note" "not independently verified" "$out"
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "carol is not verified (hosted web session)" "$err"
 
 case_desc="web, mismatch with --override"
 setup alice; write_lock mallory

@@ -21,8 +21,10 @@
 #       on a `user:` line after that.
 #
 #   lock.sh verify [--override "<words>"] [--confirm-live "<words>"] [--no-live]
-#       Exit 0 and "lock: verified #<N> as <login>" when the acting login (verified, or a web
-#       session's unverified one, which passes with a note) owns the locked issue;
+#       Exit 0 and "lock: verified #<N> as <login>" when the acting login owns the locked issue and is verified
+#       (a web session's unverified $CODEO_GITHUB_LOGIN never is: it is refused with "codeo: <login> is
+#       not verified (hosted web session) ..." and passes only with --override, recorded as
+#       "override: <login> over unverified"; a could-not-check refusal is not lifted by it);
 #       exit 1 and one "codeo:" line on stderr otherwise. Once ownership passes it also refuses, with
 #       one "codeo: #<N> was last written by codeo <X>, this is codeo <Y>; update this codeo ..." line,
 #       when the newest version stamp (the lock's `codeo:` line, the `cost: codeo <v>` of every Log
@@ -123,7 +125,8 @@ verify_conflict() {
 # not be checked (no override applies). $note collects what a pass should say. Every login type is
 # compared the same way, with the owner and then the assignees; an unverified login (a hosted web
 # session's $CODEO_GITHUB_LOGIN) that passes carries the note "not independently verified: hosted
-# web session". The pushed dossier is read from the private ref refs/codeo/verify/<branch>, which
+# web session" here, but verify() never lets it satisfy `verify` without --override (take still
+# accepts it, to hold the lock). The pushed dossier is read from the private ref refs/codeo/verify/<branch>, which
 # the fetch of <branch> writes (never from FETCH_HEAD, which another fetch can overwrite); no such
 # branch on origin, or no origin remote at all, means the local dossier; a branch on origin without
 # a dossier, or any other failure to reach origin, fails closed.
@@ -309,6 +312,13 @@ verify() {
         elif ! same_login "$locked_user" "$login"; then
             refused_owner=$locked_user
             refusal="codeo: this checkout was locked by $locked_user, you are $login — ask them, or take it over with /codeo:init #$n"
+        fi
+        # A login nobody verified (a hosted web session's $CODEO_GITHUB_LOGIN) names the actor but
+        # never satisfies verify: only --override with the engineer's words lifts it, and the
+        # override line records "over unverified".
+        if [[ -z $refusal && $type == unverified ]]; then
+            refused_owner=unverified
+            refusal="codeo: $login is not verified (hosted web session) — pass --override with the engineer's words to act as them"
         fi
     fi
 
