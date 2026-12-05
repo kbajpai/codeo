@@ -57,6 +57,10 @@ case "$1" in
         cat "$SERVE_CTL/state"
         ;;
     exec) [[ -f "$SERVE_CTL/lock" ]] ;;
+    ps)
+        [[ ! -f "$SERVE_CTL/ps_rc" ]] || exit "$(cat "$SERVE_CTL/ps_rc")"
+        cat "$SERVE_CTL/ps" 2>/dev/null || true
+        ;;
     image) if [[ "$3" == codeo-dev:codeo-home ]]; then [[ -f "$SERVE_CTL/legacy_image" ]]; else [[ -f "$SERVE_CTL/image" ]]; fi ;;
     volume)
         case "$2" in
@@ -110,6 +114,7 @@ cat >"$scratch/home/codeo-container.sh" <<'STUB'
 #!/bin/bash
 echo "codeo-container.sh $*" >>"$SERVE_CALLS"
 echo "env REPO=${CODEO_REPO_URL-unset} CONTEXT=${CODEO_CONTEXT-} CHECKOUT=${CODEO_CHECKOUT-} TRACK=${CODEO_TRACK-} HOST=${CODEO_HOST-} OWNER=${CODEO_OWNER-unset}" >>"$SERVE_CALLS"
+echo "trackhost=${CODEO_TRACK_HOST-unset}" >>"$SERVE_CALLS"
 if read -r _; then echo "stdin=data" >>"$SERVE_CALLS"; else echo "stdin=eof" >>"$SERVE_CALLS"; fi
 cat "$SERVE_CTL/container_out" 2>/dev/null || true
 if [[ -f "$SERVE_CTL/slow" ]]; then for _ in 1 2 3; do sleep 0.5; echo "late line"; done; fi
@@ -265,7 +270,7 @@ t_start_runs_only_container_issue() {
     n=$(grep -c '^codeo-container.sh ' "$calls" || true)
     [[ "$n" == 1 ]] || fail "container script ran $n times"
     grep -qx 'codeo-container.sh issue 5 feat/5-x' "$calls" || fail "wrong container call: $(<"$calls")"
-    if grep -v -e '^codeo-container.sh issue 5 feat/5-x$' -e '^stdin=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 test ' "$calls"; then
+    if grep -v -e '^codeo-container.sh issue 5 feat/5-x$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 test ' "$calls"; then
         fail "an unexpected command ran"
     fi
     grep -q 'ls-remote' "$calls" || fail "no ls-remote"
@@ -851,6 +856,136 @@ t_install_ignores_an_older_owner_record() {
     grep -qx "owner=$(id -un)" "$scratch/ihome/serve.conf" || fail "kept the old owner: $(<"$scratch/ihome/serve.conf")"
 }
 
+# verb <args...>: run a host verb (authorize, deauthorize, holds) against the scratch home, ssh directory and host key
+# with the stubs on PATH; sets rc, out and err.
+verb() {
+    : >"$calls"
+    rc=0
+    CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" "$@" >"$scratch/out" 2>"$scratch/err" || rc=$?
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+}
+
+t_authorize_adds_one_restricted_line() {
+    inst_reset
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    local ak="$scratch/ssh/authorized_keys" want
+    want="restrict,command=\"CODEO_SERVE_HOME=$scratch/ihome bash $serve request\" ssh-ed25519 AAAAPOOLKEY1 codeo-serve"
+    [[ "$(<"$ak")" == "$want" ]] || fail "line is: $(<"$ak")"
+    [[ "$(<"$ak")" == 'restrict,command="'* ]] || fail "not restricted"
+    [[ "$(stat -c %a "$ak")" == 600 ]] || fail "mode $(stat -c %a "$ak")"
+    ! grep -q '^docker volume\|^docker run\|^docker image' "$calls" || fail "touched a volume or image: $(<"$calls")"
+}
+
+t_authorize_is_idempotent() {
+    inst_reset
+    mkdir -p "$scratch/ssh"
+    printf 'ssh-rsa AAAAOTHER me@laptop' >"$scratch/ssh/authorized_keys"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    local before after
+    before=$(cat "$scratch/ssh/authorized_keys" "$scratch/ihome/serve.conf")
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    after=$(cat "$scratch/ssh/authorized_keys" "$scratch/ihome/serve.conf")
+    [[ "$rc" == 0 && "$before" == "$after" ]] || fail "second authorize changed things (rc=$rc): $after"
+    [[ "$(grep -c AAAAPOOLKEY1 "$scratch/ssh/authorized_keys")" == 1 ]] || fail "line added twice"
+    [[ "$(head -n 1 "$scratch/ssh/authorized_keys")" == 'ssh-rsa AAAAOTHER me@laptop' ]] || fail "other line touched"
+}
+
+t_authorize_prints_hostkey_platform_and_name() {
+    inst_reset
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    [[ "$out" == $'serve: platform linux\nserve: hostkey ssh-ed25519 AAAAHOSTKEY\nserve: authorized box1' ]] || fail "out: $out"
+}
+
+t_authorize_rejects_bad_key_words_and_names() {
+    inst_reset
+    local a
+    for a in "ssh_ed25519 AAAA box1" "SSH-ED25519 AAAA box1" "ssh-ed25519 AA;AA box1" "ssh-ed25519 AA\$(x) box1" \
+        "ssh-ed25519 AAAA Box1" "ssh-ed25519 AAAA 1box" "ssh-ed25519 AAAA box_1" "ssh-ed25519 AAAA abcdefghijklmnopqrstuvwxy" \
+        "ssh-ed25519 AAAA" "ssh-ed25519 AAAA box1 extra"; do
+        # shellcheck disable=SC2086 # the words are split on purpose
+        verb authorize $a
+        [[ "$rc" != 0 ]] || fail "'$a' was accepted"
+    done
+    [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "a bad authorize wrote something"
+}
+
+t_authorize_writes_name_to_serve_conf() {
+    inst_reset
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "no name: $(<"$scratch/ihome/serve.conf")"
+    grep -qx 'repo_url=https://example.invalid/codeo.git' "$scratch/ihome/serve.conf" || fail "no repo_url"
+    inst_reset
+    inst install
+    grep -qx 'name=local' "$scratch/ihome/serve.conf" || fail "install: no name=local: $(<"$scratch/ihome/serve.conf")"
+}
+
+t_deauthorize_removes_only_that_key() {
+    inst_reset
+    mkdir -p "$scratch/ssh"
+    printf 'ssh-rsa AAAAPOOLKEY1 me@laptop\n' >"$scratch/ssh/authorized_keys"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    verb authorize ssh-ed25519 AAAAPOOLKEY2 box2
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    local ak="$scratch/ssh/authorized_keys"
+    grep -q 'ssh-ed25519 AAAAPOOLKEY1 codeo-serve' "$ak" && fail "the key is still there"
+    grep -q 'AAAAPOOLKEY2 codeo-serve' "$ak" || fail "the other key is gone: $(<"$ak")"
+    grep -qx 'ssh-rsa AAAAPOOLKEY1 me@laptop' "$ak" || fail "a foreign line with the same blob was removed: $(<"$ak")"
+    [[ "$(stat -c %a "$ak")" == 600 ]] || fail "mode"
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    [[ "$rc" == 0 ]] || fail "deauthorize of an absent key: rc=$rc"
+}
+
+t_holds_reports_present_and_absent() {
+    inst_reset
+    echo codeo-tester-7 >"$SERVE_CTL/ps"
+    verb holds 7
+    [[ "$rc" == 0 && "$out" == "serve: holds codeo-tester-7" ]] || fail "present: rc=$rc out=$out err=$err"
+    grep -q '^docker ps -a' "$calls" || fail "no docker ps -a: $(<"$calls")"
+    grep -q 'codeo-tester-7' "$calls" || fail "name not asked for"
+    : >"$SERVE_CTL/ps"
+    verb holds 7
+    [[ "$rc" == 0 && "$out" == "serve: none" ]] || fail "absent: rc=$rc out=$out"
+    echo 3 >"$SERVE_CTL/ps_rc"
+    verb holds 7
+    [[ "$rc" == 1 ]] || fail "docker cannot answer: rc=$rc"
+}
+
+t_holds_rejects_bad_number() {
+    inst_reset
+    local a
+    for a in 0 07 -1 x 1.5 ""; do
+        verb holds "$a"
+        [[ "$rc" != 0 ]] || fail "'$a' accepted"
+    done
+    verb holds
+    [[ "$rc" != 0 ]] || fail "no number accepted"
+    ! grep -q '^docker' "$calls" || fail "ran docker"
+}
+
+t_request_refuses_authorize_deauthorize_holds() {
+    local c
+    for c in 'authorize ssh-ed25519 AAAA box1' 'deauthorize ssh-ed25519 AAAA' 'holds 5' 'holds'; do
+        expect_refused "$c"
+        [[ "$err" == "serve: refused: unknown request" ]] || fail "'$c': $err"
+    done
+    [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "wrote authorized_keys"
+}
+
+t_start_exports_track_host_name() {
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\nname=box1\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+    : >"$SERVE_CTL/lock"
+    req 'start 9 feat/9-x'
+    grep -qx 'trackhost=box1' "$calls" || fail "name not exported: $(<"$calls")"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+    CODEO_TRACK_HOST=evil req 'start 9 feat/9-x'
+    grep -qx 'trackhost=unset' "$calls" || fail "absent name left it set: $(<"$calls")"
+}
+
 cases=(
     t_ping_answers_ok
     t_start_rejects_bad_number
@@ -913,6 +1048,16 @@ cases=(
     t_install_ignores_an_older_owner_record
     t_drop_line_keeps_mode_and_other_lines
     t_uninstall_without_docker_says_so
+    t_authorize_adds_one_restricted_line
+    t_authorize_is_idempotent
+    t_authorize_prints_hostkey_platform_and_name
+    t_authorize_rejects_bad_key_words_and_names
+    t_authorize_writes_name_to_serve_conf
+    t_deauthorize_removes_only_that_key
+    t_holds_reports_present_and_absent
+    t_holds_rejects_bad_number
+    t_request_refuses_authorize_deauthorize_holds
+    t_start_exports_track_host_name
 )
 
 for current in "${cases[@]}"; do
