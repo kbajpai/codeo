@@ -99,6 +99,20 @@ None.
 
 **Deviations / left alone:** F26 and F30 and the earlier non-blocking findings are deliberately not in this round. F25 asks `sbx ls` directly instead of `host_kinds`, because `host_kinds` also lists Docker containers and an existing test asserts no Docker call on a remote holder. The fix was reviewed by reading the diff and re-running codeo-command and codeo-pool, not by a separate reviewer dispatch.
 
+### Round 6 — 2026-12-05
+(send-back from qc.md round 5)
+
+**Base branch:** `sync-main.sh`: the branch already contains origin/main; `overlap.sh 268` printed nothing new.
+
+**Built (fixing QC round 5):**
+- **F31 (blocking).** `pool_holder` in `codeo` takes the local-sandbox shortcut only when the holder lookup exits 3 (every host answered, none holds the container) or 4 (this machine's Docker did not answer, no host holds it). When a host did not answer (exit 5) or several hosts hold the container (exit 1), `codeo shell|rm|done <N>` print the lookup's message and stop even when a local sandbox of the issue exists; `--sandbox` picks the sandbox. The new test covers `rm`, `rm --force`, `shell` and `done` at both exit codes and checks that nothing runs, plus exit 3 still reaching the sandbox.
+
+**Documentation changed:** none. The README holder paragraph and flowchart, `codeo help` and the man page already said that a host that did not answer and several holders always stop the command.
+
+**Build:** suite `shell`, build command `true`: ok. Covering tests passed (codeo-command, codeo-pool, serve, home-launch, track-holder, codeo-help, completion, manpage, host-launch, serve-portable, script-help, containers, template-manifest, container-stamp, cmd-mode, init-overlay, readme, links); `containers.sh --check` and `man-embed.sh --check` clean. The whole suite is `/codeo:qc`'s.
+
+**Deviations / left alone:** F32-F34 and the earlier non-blocking findings are deliberately not in this round. The fix was reviewed by reading the diff and re-running codeo-command, not by a separate reviewer dispatch.
+
 ## Log
 
 - 2026-12-05 — implemented, plan tasks 1-11 (12 is the engineer's) · cost: codeo 1.0.14 · 119m · sonnet-5-5 2M in + 57M cached / 398k out
@@ -106,3 +120,4 @@ None.
 - 2026-12-05 — round 3, fixes for qc round 2 (F11, F12, F13, F14, F15, F17) · cost: codeo 1.0.14 · 9m · sonnet-5-5 200k in + 7.2M cached / 35k out
 - 2026-12-05 — round 4, fixes for qc round 3 (F18, F19, F20) · cost: codeo 1.0.14 · 33m · sonnet-5-5 212k in + 8M cached / 42k out
 - 2026-12-05 — round 5, fixes for qc round 4 (F25, F27, F28, F29) · cost: codeo 1.0.14 · 26m · sonnet-5-5 102k in + 3.3M cached / 16k out
+- 2026-12-05 — round 6, fix for qc round 5 (F31) · cost: codeo 1.0.14 · 11m · sonnet-5-5 82k in + 2.2M cached / 11k out
