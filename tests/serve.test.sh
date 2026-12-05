@@ -303,8 +303,8 @@ t_start_runs_only_container_issue() {
     local n
     n=$(grep -c '^codeo-container.sh ' "$calls" || true)
     [[ "$n" == 1 ]] || fail "container script ran $n times"
-    grep -qx 'codeo-container.sh issue 5 feat/5-x' "$calls" || fail "wrong container call: $(<"$calls")"
-    if grep -v -e '^codeo-container.sh issue 5 feat/5-x$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 test ' "$calls"; then
+    grep -qx 'codeo-container.sh issue 5 feat/5-x --login-from-serve' "$calls" || fail "wrong container call: $(<"$calls")"
+    if grep -v -e '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 test ' "$calls"; then
         fail "an unexpected command ran"
     fi
     grep -q 'ls-remote' "$calls" || fail "no ls-remote"
@@ -757,7 +757,7 @@ t_request_finds_conf_through_the_baked_home() {
             "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
         [[ "$rc" == 0 ]] || fail "'$c' under env -i: rc=$rc err=$(<"$scratch/err")"
     done
-    grep -q '^codeo-container.sh issue 5 feat/5-x$' "$calls" || fail "start did not reach the container script: $(<"$calls")"
+    grep -q '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' "$calls" || fail "start did not reach the container script: $(<"$calls")"
 }
 
 t_install_rejects_a_serve_home_that_cannot_go_in_a_command() {
@@ -956,6 +956,21 @@ t_request_without_recorded_login_refuses() {
     done
 }
 
+# The launcher is run with --login-from-serve (no login value on the command line), so under sshd it never asks gh.
+t_start_reaches_the_launcher_with_the_recorded_login() {
+    local h="$scratch/recordedhome2"
+    mkdir -p "$h"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=alice\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
+    : >"$SERVE_CTL/lock"
+    : >"$calls"
+    rc=0
+    env -u STUB_LOGIN SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$h" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    grep -qx 'codeo-container.sh issue 5 feat/5-x --login-from-serve' "$calls" || fail "launcher call: $(<"$calls")"
+    ! grep -q -e 'issue.*alice' -e 'OWNER=alice' "$calls" || fail "the login was passed on the command line or environment: $(<"$calls")"
+}
+
 # check_fails_when_login_changed: serve.conf records alice and gh answers bob: check names both and fails.
 t_check_fails_when_login_changed() {
     inst_reset
@@ -967,6 +982,27 @@ t_check_fails_when_login_changed() {
     sed -i '/^owner=/d' "$scratch/ihome/serve.conf"
     inst check
     [[ "$rc" != 0 && "$out" == *"no login recorded"* ]] || fail "no record: rc=$rc out=$out"
+}
+
+# authorize_keeps_the_recorded_login: gh fails over the ssh login, serve.conf keeps owner=alice and authorize succeeds; with no
+# recorded login it refuses and writes nothing.
+t_authorize_keeps_the_recorded_login() {
+    inst_reset
+    printf 'owner=alice\nname=local\n' >"$scratch/ihome/serve.conf"
+    rc=0
+    env -u STUB_LOGIN CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" authorize ssh-ed25519 AAAAPOOLKEY1 box1 >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    grep -qx 'owner=alice' "$scratch/ihome/serve.conf" || fail "owner lost: $(<"$scratch/ihome/serve.conf")"
+    grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "name not recorded: $(<"$scratch/ihome/serve.conf")"
+    inst_reset
+    printf 'name=local\n' >"$scratch/ihome/serve.conf"
+    rc=0
+    CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" authorize ssh-ed25519 AAAAPOOLKEY1 box1 >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 1 && "$(<"$scratch/err")" == "serve: no login recorded: run codeo serve install" ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    [[ "$(<"$scratch/ihome/serve.conf")" == "name=local" ]] || fail "serve.conf changed"
+    [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "a key line was added"
 }
 
 # install_still_needs_gh: install asks gh, however serve.conf reads.
@@ -1049,6 +1085,7 @@ verb() {
 
 t_authorize_adds_one_restricted_line() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     local ak="$scratch/ssh/authorized_keys" want
@@ -1061,6 +1098,7 @@ t_authorize_adds_one_restricted_line() {
 
 t_authorize_is_idempotent() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     mkdir -p "$scratch/ssh"
     printf 'ssh-rsa AAAAOTHER me@laptop' >"$scratch/ssh/authorized_keys"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
@@ -1075,22 +1113,25 @@ t_authorize_is_idempotent() {
 
 t_authorize_prints_hostkey_platform_and_name() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
     [[ "$out" == $'serve: platform linux\nserve: hostkey ssh-ed25519 AAAAHOSTKEY\nserve: authorized box1' ]] || fail "out: $out"
 }
 
 t_authorize_without_docker_refuses_before_writing() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     run_path=$(mk_nodocker)
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
     run_path=
     [[ "$rc" == 1 ]] || fail "rc=$rc err=$err"
     [[ "$err" == "serve: docker was not found on the recorded PATH" ]] || fail "err: $err"
-    [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "wrote something before refusing"
+    [[ ! -e "$scratch/ssh/authorized_keys" && "$(<"$scratch/ihome/serve.conf")" == "owner=tester" ]] || fail "wrote something before refusing"
 }
 
 t_authorize_rejects_bad_key_words_and_names() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     local a
     for a in "ssh_ed25519 AAAA box1" "SSH-ED25519 AAAA box1" "ssh-ed25519 AA;AA box1" "ssh-ed25519 AA\$(x) box1" \
         "ssh-ed25519 AAAA Box1" "ssh-ed25519 AAAA 1box" "ssh-ed25519 AAAA box_1" "ssh-ed25519 AAAA abcdefghijklmnopqrstuvwxy" \
@@ -1099,11 +1140,12 @@ t_authorize_rejects_bad_key_words_and_names() {
         verb authorize $a
         [[ "$rc" != 0 ]] || fail "'$a' was accepted"
     done
-    [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "a bad authorize wrote something"
+    [[ ! -e "$scratch/ssh/authorized_keys" && "$(<"$scratch/ihome/serve.conf")" == "owner=tester" ]] || fail "a bad authorize wrote something"
 }
 
 t_authorize_writes_name_to_serve_conf() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
     grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "no name: $(<"$scratch/ihome/serve.conf")"
     grep -qx 'repo_url=https://example.invalid/codeo.git' "$scratch/ihome/serve.conf" || fail "no repo_url"
@@ -1114,6 +1156,7 @@ t_authorize_writes_name_to_serve_conf() {
 
 t_deauthorize_removes_only_that_key() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     mkdir -p "$scratch/ssh"
     printf 'ssh-rsa AAAAPOOLKEY1 me@laptop\n' >"$scratch/ssh/authorized_keys"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
@@ -1272,6 +1315,8 @@ cases=(
     t_request_without_recorded_login_refuses
     t_check_fails_when_login_changed
     t_install_still_needs_gh
+    t_authorize_keeps_the_recorded_login
+    t_start_reaches_the_launcher_with_the_recorded_login
     t_install_records_the_owner
     t_install_ignores_an_older_owner_record
     t_drop_line_keeps_mode_and_other_lines

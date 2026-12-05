@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 11
+# codeo-template: 13
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs only Docker: it builds the image from the repository's .devcontainer/, runs the
 # container with the same name, volumes, memory cap and git config as the VS Code route, clones the
@@ -101,6 +101,9 @@ ENVIRONMENT
                   issue only when it is on the issue's branch; codeo sets it
   CODEO_REPO_URL  the repository to clone, and to build from instead of the local checkout when set
                   (default https://github.com/@REPO_SLUG@.git)
+  CODEO_SERVE_HOME  where serve.conf lives (default $CODEO_HOME, else ~/@CODENAME@); read only for the option
+                  codeo serve passes, which takes the login serve.conf records in place of gh's
+  CODEO_HOME      the home of codeo's files (see CODEO_SERVE_HOME)
   CODEO_TRACK     the tracker script (default: codeo-track.sh beside this script); an issue container,
                   its image and volume are recorded on the issue, and a duplicate on another host is
                   asked about first
@@ -198,6 +201,30 @@ owner_raw() {
     if [[ -z "$o" ]]; then o=$(gh api user -q .login 2>/dev/null </dev/null) || o=''; fi
     o=${o//$'\r'/}
     [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: sign in with gh auth login'
+    printf '%s\n' "$o"
+}
+
+# conf_value <key>: the value of <key> in serve.conf read with a line loop (never sourced); empty when there is none.
+conf_value() {
+    local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}/serve.conf" key value
+    [[ -r "$conf" && -f "$conf" ]] || return 0
+    while IFS='=' read -r key value || [[ -n "$key" ]]; do
+        if [[ "$key" == "$1" ]]; then
+            printf '%s\n' "$value"
+            return 0
+        fi
+    done <"$conf"
+}
+
+# request_login: print the GitHub login `install` recorded in serve.conf's owner=, read with conf_value; die when there is
+# none or it is not a usable login. A request runs under sshd's forced command, where gh cannot read a macOS keychain, so it
+# never asks gh: only install, check and the terminal verbs do (owner_raw).
+request_login() {
+    local o
+    o=$(conf_value owner)
+    o=${o//$'\r'/}
+    [[ -n "$o" ]] || die 'no login recorded: run codeo serve install'
+    [[ "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'the login recorded in serve.conf is not usable: run codeo serve install'
     printf '%s\n' "$o"
 }
 
@@ -730,7 +757,7 @@ take_override() {
 # positive integer without a leading zero; the branch starts with a letter or digit and holds only letters, digits, . _ / -
 # and no "..".
 cmd_issue() {
-    local rebuild=0 yes=0 num branch
+    local rebuild=0 yes=0 num branch from_serve=0
     [[ $# -ge 2 ]] || usage
     num=$1 branch=$2
     shift 2
@@ -738,6 +765,7 @@ cmd_issue() {
         case "$1" in
             --rebuild) rebuild=1 ;;
             --yes) yes=1 ;;
+            --login-from-serve) from_serve=1 ;; # internal: codeo serve passes it, gh cannot answer under sshd
             --override)
                 [[ $# -ge 2 ]] || usage
                 take_override "$2"
@@ -749,8 +777,11 @@ cmd_issue() {
     done
     case "$num" in '' | 0* | *[!0-9]*) usage ;; esac
     case "$branch" in '' | *..* | [!A-Za-z0-9]* | *[!A-Za-z0-9._/-]*) usage ;; esac
+    # --login-from-serve carries no login: it only says to take the one `codeo serve install` recorded in serve.conf, and
+    # refuses, before docker or git, when there is none.
+    if ((from_serve)); then caller_login=$(request_login) || exit 1; fi
     require_docker
-    caller_login=$(owner_raw) || exit 1
+    if ((!from_serve)); then caller_login=$(owner_raw) || exit 1; fi
     bring_up "$num" "$branch" "$rebuild" 1 "$yes"
 }
 

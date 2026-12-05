@@ -424,6 +424,10 @@ helper_parity() {
         b=$(fn_body "$fn" "$sbx")
         [[ "$a" == "$b" ]] || fail "$fn differs between the launcher and the sandbox script"
     done
+    for fn in conf_value request_login; do
+        a=$(fn_body "$fn" "$script")
+        [[ -n "$a" && "$a" == "$(fn_body "$fn" "$repo/.devcontainer/codeo-serve.sh")" ]] || fail "$fn differs between the launcher and codeo-serve.sh"
+    done
     for fn in owner_raw owner_slug os_user; do
         a=$(fn_body "$fn" "$script")
         for b in "$repo/.devcontainer/codeo-serve.sh" "$repo/.devcontainer/codeo-pool.sh"; do
@@ -598,6 +602,34 @@ container_made_before_this_change_is_found() {
     ow_nothing_changed
 }
 
+# login_from_serve: the option codeo serve passes takes the login from serve.conf, never from gh; without it gh is asked; with
+# it and no recorded login the launcher refuses before docker.
+login_from_serve() {
+    ow_setup fromserve
+    mkdir -p "$ow_dir/codeo"
+    printf 'repo_url=x\nowner=alice\n' >"$ow_dir/codeo/serve.conf"
+    ow_run '' issue 12 feat/x --login-from-serve
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    [[ "$(ow_run_line)" == *"--name codeo-alice-12 "* ]] || fail "no run of codeo-alice-12: $(<"$ow_dir/calls")"
+    ow_setup fromserve_gh
+    mkdir -p "$ow_dir/codeo"
+    printf 'owner=alice\n' >"$ow_dir/codeo/serve.conf"
+    ow_run bob issue 12 feat/x
+    ((ow_rc == 0)) || fail "without the option: exited $ow_rc: $ow_err"
+    [[ "$(ow_run_line)" == *"--name codeo-bob-12 "* ]] || fail "without the option gh is not used: $(<"$ow_dir/calls")"
+    ow_setup fromserve_none
+    ow_run bob issue 12 feat/x --login-from-serve
+    ((ow_rc == 1)) || fail "no record: exited $ow_rc, not 1"
+    [[ "$ow_err" == *"no login recorded: run codeo serve install"* ]] || fail "no record stderr: $ow_err"
+    [[ ! -s "$ow_dir/calls" ]] || fail "no record: docker was used: $(<"$ow_dir/calls")"
+    ow_setup fromserve_bad
+    mkdir -p "$ow_dir/codeo"
+    printf 'owner=a b\n' >"$ow_dir/codeo/serve.conf"
+    ow_run bob issue 12 feat/x --login-from-serve
+    ((ow_rc == 1)) || fail "bad record: exited $ow_rc, not 1"
+    [[ ! -s "$ow_dir/calls" ]] || fail "bad record: docker was used: $(<"$ow_dir/calls")"
+}
+
 home_has_no_override() {
     ow_setup homenoov
     ow_run bob home --override "x"
@@ -607,7 +639,7 @@ home_has_no_override() {
     ow_only_reads || fail "docker was used: $(<"$ow_dir/calls")"
 }
 
-cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found home_has_no_override)
+cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found login_from_serve home_has_no_override)
 for current in "${cases[@]}"; do
     "$current"
 done

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 25
+# codeo-template: 26
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -287,8 +287,8 @@ do_start() {
     # CODEO_TRACK_HOST is the pool name serve.conf gives this host, or the hostname when that is local (validated: no space
     # or glob); unset when there is none, and the tracker then names the host by its serve.conf pool name, else its hostname.
     # shellcheck disable=SC2086 # the optional word is one validated word
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER ${track_host:+CODEO_TRACK_HOST=$track_host} CODEO_REPO_URL="$conf_repo_url" \
-        bash "$conf_container_script" issue "$n" "$branch" </dev/null >"$log" 2>&1 &
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER ${track_host:+CODEO_TRACK_HOST=$track_host} CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}" \
+        bash "$conf_container_script" issue "$n" "$branch" --login-from-serve </dev/null >"$log" 2>&1 &
     local pid=$! tail_pid
     tail -n +1 -f "$log" 2>/dev/null &
     tail_pid=$!
@@ -521,9 +521,10 @@ tool_dirs() {
     printf '%s\n' "$acc"
 }
 
-# write_conf <home> <repo_url> <container_script> <user> <port> <name>: write serve.conf in the serve home. Everything recorded is validated here and again when read.
+# write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner>: write serve.conf in the serve home. Everything recorded is validated here and again when read.
 write_conf() {
-    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 tools dhost="" dcfg="" ctx
+    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 tools dhost="" dcfg="" ctx
+    [[ -n "$owner" && "$owner" != *[[:space:]]* && "$owner" != *[[:cntrl:]]* ]] || die "no login to record: run codeo serve install"
     tools=$(tool_dirs)
     if [[ -n "$tools" ]]; then valid_conf_path "$tools" || die "the directories of docker, git and gh ($tools) have characters that cannot be recorded; use A-Z a-z 0-9 . _ / + - only"; fi
     ctx=$(docker context show 2>/dev/null) || ctx=default
@@ -540,7 +541,7 @@ write_conf() {
     fi
     mkdir -p "$home_d"
     {
-        printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\nname=%s\n' "$repo_url" "$container_script" "$user" "$port" "$(owner_raw)" "$name"
+        printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\nname=%s\n' "$repo_url" "$container_script" "$user" "$port" "$owner" "$name"
         [[ -z "$tools" ]] || printf 'path=%s\n' "$tools"
         [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
         [[ -z "$dcfg" ]] || printf 'docker_config=%s\n' "$dcfg"
@@ -609,7 +610,7 @@ cmd_install() {
     if [[ "$host_platform" == wsl2 ]] && [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == *"Docker Desktop"* ]]; then
         echo "serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution" >&2
     fi
-    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local
+    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)"
     # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
     # pool's own, so a second install or a later pool change keeps both.
     printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
@@ -624,12 +625,16 @@ cmd_authorize() {
     [[ "$kblob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "bad key"
     valid_pool_name "$name" || die "bad name: a lowercase letter, then lowercase letters, digits and -, at most 24 characters"
     need_platform
+    # Only install writes owner= (from gh); authorize runs over a non-interactive ssh login where gh may not answer, so it
+    # keeps the recorded login and refuses, writing nothing, when there is none.
+    local recorded
+    recorded=$(request_login) || exit 1
     read_hostkey
     conf_inputs
     # docker is judged as the service will see it (serve.conf's PATH), in a subshell so nothing of that environment stays.
     (apply_host_env && command -v docker >/dev/null 2>&1) || die "docker was not found on the recorded PATH"
     if ! has_key_line "$ktype" "$kblob"; then add_key_line "$ktype" "$kblob"; fi
-    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name"
+    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name" "$recorded"
     echo "serve: platform $host_platform"
     echo "serve: hostkey $hk_type $hk_blob"
     echo "serve: authorized $name"
@@ -685,6 +690,7 @@ cmd_uninstall() {
 # cmd_check: print one line per part and succeed only when all are present.
 cmd_check() {
     need_platform
+    caller_login=$(owner_raw) || exit 1
     init_names
     local ok=0 conf
     conf="$(serve_home)/serve.conf"
@@ -694,7 +700,7 @@ cmd_check() {
     if [[ -f "$conf" ]]; then
         local recorded gh_login
         recorded=$(conf_value owner)
-        gh_login=$(owner_raw)
+        gh_login=$caller_login
         if [[ -z "$recorded" ]]; then
             echo "serve.conf login: no login recorded; run codeo serve install"
             ok=1
@@ -706,7 +712,7 @@ cmd_check() {
     if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi
     if command -v docker >/dev/null 2>&1; then
         local hname="" cand mounts
-        for cand in "@CODENAME@-$(owner_slug "$(owner_raw)")-home" "@CODENAME@-home"; do
+        for cand in "@CODENAME@-$(owner_slug "$caller_login")-home" "@CODENAME@-home"; do
             if mounts=$(docker inspect --format '{{range .Mounts}}{{.Name}} {{end}}' "$cand" 2>/dev/null); then hname=$cand; break; fi
         done
         if [[ -z "$hname" ]]; then
