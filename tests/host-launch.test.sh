@@ -482,6 +482,45 @@ t_dockerfile_installs_openssh_client() {
         || fail 'the Dockerfile does not install openssh-client'
 }
 
+t_serve_live_documents_pool_and_platform() {
+    local live="$repo/tests/serve-live.sh" out rc err
+    bash -n "$live" || fail 'bash -n tests/serve-live.sh fails'
+    out=$(bash "$live" --help 2>&1) && rc=0 || rc=$?
+    [[ "$rc" -eq 0 ]] || fail "serve-live.sh --help exited $rc"
+    local word
+    for word in --pool --issue --branch platform; do
+        grep -q -- "$word" <<<"$out" || fail "serve-live.sh --help does not mention $word"
+    done
+    err="$scratch/live.err"
+    out=$(bash "$live" --no-such-flag 2>"$err") && rc=0 || rc=$?
+    [[ "$rc" -eq 2 ]] || fail "an unknown flag exited $rc, expected 2"
+    [[ -z "$out" ]] || fail "an unknown flag printed on stdout (a live action ran?): $out"
+    grep -q '^usage:' "$err" || fail 'an unknown flag printed no usage line'
+    local spec
+    for spec in 'a b=u@h' 'a=u@h;id' '-a=u@h' 'a=-u@h' 'a=u@-h' 'a=u@' 'a==u@h' '=u@h' 'a=@h' 'a=u@h:0' 'a=u@h:65536' 'a=u@h:' 'A=u@h' 'a=u@h x' 'a=1u@h'; do
+        out=$(bash "$live" --pool "$spec" 2>"$err") && rc=0 || rc=$?
+        [[ "$rc" -eq 2 ]] || fail "--pool '$spec' exited $rc, expected 2"
+        [[ -z "$out" ]] || fail "--pool '$spec' printed on stdout: $out"
+        grep -q '^usage:' "$err" || fail "--pool '$spec' printed no usage line"
+    done
+}
+
+t_readme_documents_the_pool() {
+    local readme="$repo/.devcontainer/README.md" sec word f
+    for word in 'A pool of hosts' 'pool.conf' 'codeo serve add' 'skipped' 'is already on' 'Remote Login' 'not verified' 'command -v codeo' 'hosts tried in turn'; do
+        grep -qF -- "$word" "$readme" || fail "the README lacks: $word"
+    done
+    if grep -qF 'This is **Linux only**' "$readme"; then fail 'the README still says Linux only'; fi
+    if grep -qF 'the seven files' "$readme" "$repo/docs/updating.md"; then fail 'a page still says the seven files'; fi
+    sec=$(awk '/^## A pool of hosts/{on=1;next} /^## /{on=0} on' "$readme")
+    [[ "$(grep -c '^```mermaid' <<<"$sec")" -ge 2 ]] || fail 'the pool section holds fewer than two mermaid blocks'
+    [[ -f "$repo/changelog.d/268.md" ]] || fail 'changelog.d/268.md is missing'
+    grep -qF '#268' "$repo/changelog.d/268.md" 2>/dev/null || fail 'changelog.d/268.md does not name #268'
+    for f in first-workflow troubleshooting updating; do
+        grep -qE 'codeo-pool\.sh|pool' "$repo/docs/$f.md" || fail "docs/$f.md does not mention the pool"
+    done
+}
+
 cases=(
     t_home_creation_writes_the_record_once
     t_second_run_does_not_rewrite
@@ -509,6 +548,8 @@ cases=(
     t_issue_run_has_neither
     t_home_run_has_no_socket
     t_dockerfile_installs_openssh_client
+    t_serve_live_documents_pool_and_platform
+    t_readme_documents_the_pool
 )
 
 for current in "${cases[@]}"; do

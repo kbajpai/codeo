@@ -629,7 +629,7 @@ stamp_bumps_only_what_changed() {
     done
     mrev() { awk -v p="$1" '$3 == p { print $1 }' "$r/templates/containers.manifest"; }
     (cd "$work" && bash "$r/scripts/containers.sh" --stamp >"$work/out" 2>&1) || { cat "$work/out" >&2; fail "first --stamp failed"; }
-    [[ $(wc -l <"$r/templates/containers.manifest") == 17 ]] || fail "the manifest does not list 17 files"
+    [[ $(wc -l <"$r/templates/containers.manifest") == 18 ]] || fail "the manifest does not list 18 files"
     [[ $(sed -n 2p "$r/$t") == "# codeo-template: 1" ]] || fail "the stamp is not on line 2"
     [[ $(head -n 1 "$r/templates/containers/.devcontainer/codeo.1") == '.\" codeo-template: 1' ]] || fail "the man page stamp is not on line 1"
     while read -r rev _ f; do [[ $rev == 1 ]] || fail "$f starts at revision $rev"; done <"$r/templates/containers.manifest"

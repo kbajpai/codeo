@@ -1,32 +1,66 @@
 #!/usr/bin/env bash
-# Live end-to-end check of the host launch service (.devcontainer/codeo-serve.sh and
-# .devcontainer/scripts/home-launch.sh) on a real Linux host. Not part of tests/run.sh (the name is
+# Live end-to-end check of the host launch service and its host pool (.devcontainer/codeo-serve.sh, codeo-pool.sh and
+# .devcontainer/scripts/home-launch.sh) on a real Linux, macOS or WSL2 host. Not part of tests/run.sh (the name is
 # not *.test.sh). It installs the service, starts a throwaway container from the home image, and
 # exercises ping, refusals, the missing engine and the key that refuses a shell.
 #
-# Needs: Linux; docker; ssh-keygen; a running sshd the containers can reach at host.docker.internal;
+# Needs: Linux, macOS or WSL2; docker; ssh-keygen; a running sshd the containers can reach at host.docker.internal;
 # `codeo` on PATH (or CODEO_BIN); the home image codeo-dev:codeo-<owner>-home (run `codeo home` once).
 # <owner> is the owner slug (CODEO_OWNER, else owner= in serve.conf, else `id -un`, lowercased, runs of
 # anything but a-z and 0-9 one -, trimmed, at most 24 characters). The service volume is codeo-serve-<owner>
 # and an issue container is codeo-<owner>-<issue>.
 #
-#   bash tests/serve-live.sh
+#   bash tests/serve-live.sh [--pool <name>=<user>@<address>[:<port>]]... [--issue <N> --branch <branch>]
+#                            [--issue2 <N> --branch2 <branch>]
 #       Prints "ok <what>", "FAIL <what>: <detail>" or "skip <what>: <why>" per check, then a summary.
+#       The first line is "platform: <p>", the platform line of `codeo serve check` (linux, macos or wsl2;
+#       derived from uname when check cannot run), so a run on a Mac or in WSL2 says what it proved.
+#
+# Options (every one has a long form only; an unknown option exits 2 with a usage line, nothing run):
+#   --pool <name>=<user>@<address>[:<port>]  a pool host to add with `codeo serve add` (repeatable)
+#   --issue <N>, --branch <branch>           as CODEO_LIVE_ISSUE and CODEO_LIVE_BRANCH (an option wins)
+#   --issue2 <N>, --branch2 <branch>         a second issue for the pool rotation check (below)
+#   -h, --help                               print this help and exit 0
 #
 # Environment (all optional):
 #   CODEO_BIN         the codeo command (default: codeo from PATH, else the clone's codeo-serve.sh)
 #   CODEO_LIVE_ISSUE  } both set: also start this issue's real container on this branch (the branch
 #   CODEO_LIVE_BRANCH } must be on origin and hold .codeo/<issue>/init.md). Unset: that check is skipped.
-#   CODEO_LIVE_KEEP   1: do not run `serve uninstall` at the end
+#   CODEO_LIVE_KEEP   1: do not run `serve uninstall` or `serve remove` at the end
+#
+# Cases without --pool (the host service alone):
+#   preconditions; serve install; serve check; a throwaway home container; ping answers "serve: ok";
+#   a malformed number and a malformed branch refused by the client; an unknown branch refused by the
+#   service with no container created; with an issue and a branch, the real start (docker ps, status,
+#   a second start refused, the container not rebuilt); no docker command and no docker socket in the
+#   home container; the forced-command key refuses a shell; cleanup.
+#
+# Cases with --pool (after the install, before the throwaway container):
+#   1. `codeo serve add <name> <user>@<address>[:<port>]` for each host; a host whose name is already
+#      in the pool is skipped and never removed by this run.
+#   2. `codeo serve hosts` lists each host.
+#   3. `home-launch.sh ping` from the throwaway container answers "<name>: serve: ok" for every host.
+#   4. With two or more hosts, an issue and a branch: the first start answers "home-launch: started on
+#      <name>", `status <N>` run from the container says running on that host and missing on the others,
+#      and `codeo-pool.sh holder <N>` resolves to that host.
+#   5. With --issue2 and --branch2 as well: the second start lands on a different host than the first
+#      (the rotation moves on; one issue cannot be started twice, so a second issue is needed), its
+#      status says running there, and its holder is that host.
+#   6. At the end `codeo serve remove <name>` for each host this run added, and `serve hosts` no longer
+#      lists it. With CODEO_LIVE_KEEP=1 the hosts stay.
+#   With one host the rotation checks (4 and 5) are skipped. In pool mode the single-host real-start
+#   case is replaced by 4 and 5, because a pool answers per host.
 #
 # An install the engineer already had is never removed: when `serve install` answers "already
 # installed", the run leaves it alone (no uninstall, no post-uninstall check). Only when this run did
 # the install is it uninstalled at the end, on every exit path (an early exit, a failed docker run,
-# Ctrl-C or SIGTERM included), unless CODEO_LIVE_KEEP=1.
+# Ctrl-C or SIGTERM included), unless CODEO_LIVE_KEEP=1. The same holds for the pool: only the hosts this
+# run added are removed.
 #
-# The real-start check leaves codeo-<owner>-<issue> running; remove it yourself with `codeo rm <issue>`.
+# The real-start checks leave codeo-<owner>-<issue> running; remove it yourself with `codeo rm <issue>`.
 #
-# Exit status: 0 every check passed (skips are not failures); 1 a check failed or a precondition is missing.
+# Exit status: 0 every check passed (skips are not failures); 1 a check failed or a precondition is missing;
+# 2 a usage error.
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -39,11 +73,79 @@ cname="codeo-serve-live-$$"
 serve_dir=/home/dev/.config/codeo-serve
 issue=${CODEO_LIVE_ISSUE:-}
 branch=${CODEO_LIVE_BRANCH:-}
+issue2=""
+branch2=""
+pool_specs=""    # newline-separated "<name> <user>@<address>[:<port>]" from --pool
+pool_added=""    # space-separated names this run added (only those are removed)
+pool_names=""    # space-separated names of every --pool host
+pool_state=/tmp/codeo-pool-state-live
+
+usage() {
+    {
+        echo 'usage: serve-live.sh [--pool <name>=<user>@<address>[:<port>]]... [--issue <N> --branch <branch>] [--issue2 <N> --branch2 <branch>]'
+        echo "Try 'serve-live.sh --help' for more information."
+    } >&2
+    exit 2
+}
+
+# help_text: print the header comment (everything up to `set -euo pipefail`) without the leading "# ".
+help_text() {
+    sed -n '2,/^set -euo pipefail/p' "${BASH_SOURCE[0]}" | grep '^#' | sed 's/^# \{0,1\}//'
+}
+
+# valid_spec <spec>: name=user@address[:port] with the shapes codeo-pool.sh accepts, else return 1.
+valid_spec() {
+    local spec=$1 name user rest addr port=
+    [[ "$spec" == *=*@* ]] || return 1
+    name=${spec%%=*}
+    rest=${spec#*=}
+    user=${rest%%@*}
+    addr=${rest#*@}
+    [[ "$name" =~ ^[a-z][a-z0-9-]{0,23}$ ]] || return 1
+    [[ "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || return 1
+    if [[ "$addr" =~ ^(.+):([0-9]+)$ ]]; then
+        addr=${BASH_REMATCH[1]}
+        port=${BASH_REMATCH[2]}
+        ((10#$port >= 1 && 10#$port <= 65535)) || return 1
+    fi
+    [[ "$addr" =~ ^[A-Za-z0-9._:-]+$ && "$addr" != -* && "$addr" != *: ]] || return 1
+    return 0
+}
+
+# parse_args <args...>: fill the options before anything runs.
+parse_args() {
+    local spec name
+    while (($# > 0)); do
+        case "$1" in
+            -h | --help)
+                help_text
+                exit 0
+                ;;
+            --pool)
+                (($# >= 2)) || usage
+                spec=$2
+                name=${spec%%=*}
+                valid_spec "$spec" || usage
+                pool_specs="${pool_specs}${name} ${spec#*=}"$'\n'
+                pool_names="$pool_names $name"
+                shift 2
+                ;;
+            --issue) (($# >= 2)) || usage; issue=$2; shift 2 ;;
+            --branch) (($# >= 2)) || usage; branch=$2; shift 2 ;;
+            --issue2) (($# >= 2)) || usage; issue2=$2; shift 2 ;;
+            --branch2) (($# >= 2)) || usage; branch2=$2; shift 2 ;;
+            *) usage ;;
+        esac
+    done
+}
+parse_args "$@"
 
 fails=0
 passes=0
 skips=0
 attempted_issue=""
+second_issue_started=""
+started_on=""
 installed_by_us=0
 cleaned=0
 out=""
@@ -75,7 +177,7 @@ run() {
 
 # launch_in_home <args...>: run the clone's home-launch.sh in the throwaway container as dev.
 launch_in_home() {
-    run docker exec -i -u dev "$cname" bash -s -- "$@" <"$launch"
+    run docker exec -i -u dev -e "CODEO_POOL_STATE=$pool_state" "$cname" bash -s -- "$@" <"$launch"
 }
 
 # check_run <what> <expected-rc> <expected-pattern> <command...>: run, then check status and output.
@@ -96,6 +198,18 @@ rm_container() {
     docker rm -f "$cname" >/dev/null 2>&1 || true
 }
 
+# shellcheck disable=SC2329  # called through cleanup
+# pool_remove_added: `serve remove` each host this run added (not with CODEO_LIVE_KEEP=1); returns 0 always.
+pool_remove_added() {
+    local n
+    [[ "${CODEO_LIVE_KEEP:-}" != 1 ]] || return 0
+    for n in $pool_added; do
+        serve_cmd remove "$n" >/dev/null 2>&1 || echo "note: could not run 'serve remove $n' in cleanup; run it yourself" >&2
+    done
+    pool_added=""
+    return 0
+}
+
 # shellcheck disable=SC2329  # called from the traps
 # cleanup: runs once on any exit path. Removes the throwaway container first, then uninstalls the
 # service when this run installed it (not with CODEO_LIVE_KEEP=1). Never changes the exit status.
@@ -103,6 +217,7 @@ cleanup() {
     ((cleaned == 0)) || return 0
     cleaned=1
     rm_container
+    pool_remove_added
     if ((installed_by_us == 1)) && [[ "${CODEO_LIVE_KEEP:-}" != 1 ]]; then
         installed_by_us=0
         serve_cmd uninstall >/dev/null 2>&1 || echo "note: could not run 'serve uninstall' in cleanup; run it yourself" >&2
@@ -154,16 +269,41 @@ summary() {
     if [[ -n "$attempted_issue" ]]; then
         echo "note: if codeo-$owner-$attempted_issue exists, remove it with: codeo rm $attempted_issue"
     fi
+    if [[ -n "$second_issue_started" && "$second_issue_started" != "$attempted_issue" ]]; then
+        echo "note: if codeo-$owner-$second_issue_started exists, remove it with: codeo rm $second_issue_started"
+    fi
     if ((fails > 0)); then exit 1; fi
     exit 0
 }
+
+# 0. the platform, first: what `codeo serve check` says, else derived from uname.
+print_platform() {
+    local line
+    run serve_cmd check
+    line=$(grep -m1 '^platform:' <<<"$out" || true)
+    if [[ -z "$line" ]]; then
+        case "$(uname -s)" in
+            Darwin) line="platform: macos" ;;
+            Linux)
+                if grep -qi microsoft /proc/version 2>/dev/null; then line="platform: wsl2"; else line="platform: linux"; fi
+                ;;
+            *) line="platform: $(uname -s | tr '[:upper:]' '[:lower:]')" ;;
+        esac
+        line="$line (derived from uname; serve check gave none)"
+    fi
+    echo "$line"
+}
+print_platform
 
 # 1. preconditions: one clear FAIL and stop.
 need() {
     fail "precondition" "$1"
     summary
 }
-[[ "$(uname -s)" == Linux ]] || need "this must run on a Linux host"
+case "$(uname -s)" in
+    Linux | Darwin) ;;
+    *) need "this must run on a Linux, macOS or WSL2 host" ;;
+esac
 init_names || need "cannot tell who the containers belong to: set CODEO_OWNER"
 command -v docker >/dev/null 2>&1 || need "docker is not installed"
 docker info >/dev/null 2>&1 || need "docker does not answer (docker info failed)"
@@ -177,6 +317,33 @@ check_run "serve install" 0 '^serve: (installed|already installed)' serve_cmd in
 if ! grep -q 'already installed' <<<"$out"; then installed_by_us=1; fi
 check_run "serve check after install" 0 "volume $serve_volume: present" serve_cmd check
 
+# 2b. the pool: add each host, check `serve hosts` lists it. Only hosts this run added are remembered for removal.
+pool_add() {
+    local name spec
+    while IFS=' ' read -r name spec; do
+        [[ -n "$name" ]] || continue
+        run serve_cmd add "$name" "$spec"
+        if ((rc == 0)); then
+            pool_added="$pool_added $name"
+            pass "serve add $name"
+        elif grep -q 'already in the pool' <<<"$out"; then
+            skip "serve add $name" "already in the pool; this run leaves it alone and will not remove it"
+        else
+            fail "serve add $name" "exit $rc: $out"
+        fi
+    done <<<"$pool_specs"
+    run serve_cmd hosts
+    local n
+    for n in $pool_names; do
+        if ((rc == 0)) && grep -Eq "(^|[[:space:]])$n([[:space:]]|\$)" <<<"$out"; then
+            pass "serve hosts lists $n"
+        else
+            fail "serve hosts lists $n" "exit $rc, output: $out"
+        fi
+    done
+}
+if [[ -n "$pool_names" ]]; then pool_add; fi
+
 # 3. the throwaway home container, and ping through it.
 run docker run -d --rm --name "$cname" -v "$serve_volume:$serve_dir:ro" \
     --add-host=host.docker.internal:host-gateway "$image" sleep infinity
@@ -186,7 +353,15 @@ if ((rc != 0)); then
 fi
 pass "start throwaway container $cname"
 launch_in_home ping
-if ((rc == 0)) && grep -q '^serve: ok' <<<"$out"; then
+if [[ -n "$pool_names" ]]; then
+    for n in $pool_names; do
+        if ((rc == 0)) && grep -q "^$n: serve: ok" <<<"$out"; then
+            pass "ping answers $n: serve: ok"
+        else
+            fail "ping answers $n: serve: ok" "exit $rc, output: $out"
+        fi
+    done
+elif ((rc == 0)) && grep -q '^serve: ok' <<<"$out"; then
     pass "ping answers serve: ok"
 else
     fail "ping answers serve: ok" "exit $rc, output: $out (is sshd running and reachable from containers?)"
@@ -219,8 +394,85 @@ else
     fail "no codeo-$owner-999999 container was created" "docker ps -a said: $out"
 fi
 
-# 5. the real start, only when asked.
-if [[ -n "$issue" && -n "$branch" ]]; then
+# 4b. the pool rotation: two starts on different hosts, status on each, the holder.
+pool_host_count=$(wc -w <<<"$pool_names" | tr -d ' ')
+# pool_start <issue> <branch> <label>: start through the pool, set started_on to the host's name.
+pool_start() {
+    started_on=""
+    attempted_issue=$1
+    launch_in_home start "$1" "$2"
+    if ((rc == 0)) && grep -q '^home-launch: started on ' <<<"$out"; then
+        started_on=$(sed -n 's/^home-launch: started on //p' <<<"$out" | head -n 1)
+        pass "$3: start $1 $2 reports started on $started_on"
+    else
+        fail "$3: start $1 $2 reports started on <name>" "exit $rc, output: $out"
+        return 1
+    fi
+    launch_in_home status "$1"
+    if grep -q "^$started_on: serve: .*running" <<<"$out"; then
+        pass "$3: status $1 says running on $started_on"
+    else
+        fail "$3: status $1 says running on $started_on" "exit $rc, output: $out"
+    fi
+    local n
+    for n in $pool_names; do
+        [[ "$n" != "$started_on" ]] || continue
+        if grep -q "^$n: serve: .*missing" <<<"$out"; then
+            pass "$3: status $1 says missing on $n"
+        else
+            fail "$3: status $1 says missing on $n" "output: $out"
+        fi
+    done
+    # stdout only: a "skipped <name>: did not answer" note goes to stderr and must not decide the comparison.
+    set +e
+    out=$(bash "$root/.devcontainer/codeo-pool.sh" holder "$1" 2>/dev/null)
+    rc=$?
+    set -e
+    if ((rc == 0)) && [[ "$out" == "$started_on" ]]; then
+        pass "$3: holder $1 resolves to $started_on"
+    else
+        fail "$3: holder $1 resolves to $started_on" "exit $rc, output: $out"
+    fi
+}
+pool_rotation() {
+    local first
+    if ((pool_host_count < 2)); then
+        skip "pool rotation" "fewer than two --pool hosts"
+        return 0
+    fi
+    if [[ -z "$issue" || -z "$branch" ]]; then
+        skip "pool rotation" "no --issue and --branch (or CODEO_LIVE_ISSUE and CODEO_LIVE_BRANCH)"
+        return 0
+    fi
+    if [[ ! "$issue" =~ ^[1-9][0-9]*$ ]]; then
+        fail "pool rotation" "the issue must be a positive integer, got: $issue"
+        return 0
+    fi
+    started_on=""
+    pool_start "$issue" "$branch" "first" || return 0
+    first=$started_on
+    if [[ -z "$issue2" || -z "$branch2" ]]; then
+        skip "pool rotation, second start" "no --issue2 and --branch2 (one issue cannot be started twice)"
+        return 0
+    fi
+    if [[ ! "$issue2" =~ ^[1-9][0-9]*$ ]]; then
+        fail "pool rotation, second start" "--issue2 must be a positive integer, got: $issue2"
+        return 0
+    fi
+    pool_start "$issue2" "$branch2" "second" || return 0
+    if [[ "$started_on" != "$first" ]]; then
+        pass "the two starts landed on different hosts ($first, $started_on)"
+    else
+        fail "the two starts landed on different hosts" "both landed on $first"
+    fi
+    second_issue_started=$issue2
+}
+if [[ -n "$pool_names" ]]; then pool_rotation; fi
+
+# 5. the real start, only when asked (a pool replaces it with the rotation checks above).
+if [[ -n "$pool_names" ]]; then
+    skip "real start" "--pool given: the rotation checks cover the start"
+elif [[ -n "$issue" && -n "$branch" ]]; then
     if [[ ! "$issue" =~ ^[1-9][0-9]*$ ]]; then
         fail "real start" "CODEO_LIVE_ISSUE must be a positive integer, got: $issue"
     else
@@ -300,6 +552,18 @@ if docker ps -a --format '{{.Names}}' | grep -qx "$cname"; then
     fail "throwaway container removed" "$cname is still there"
 else
     pass "throwaway container removed"
+fi
+if [[ -n "$pool_added" && "${CODEO_LIVE_KEEP:-}" != 1 ]]; then
+    for n in $pool_added; do
+        check_run "serve remove $n" 0 "$n" serve_cmd remove "$n"
+    done
+    pool_added=""
+    run serve_cmd hosts
+    for n in $pool_names; do
+        if grep -Eq "(^|[[:space:]])$n([[:space:]]|\$)" <<<"$out"; then
+            fail "serve hosts no longer lists $n" "still listed: $out"
+        fi
+    done
 fi
 if [[ "${CODEO_LIVE_KEEP:-}" == 1 ]]; then
     skip "serve uninstall" "CODEO_LIVE_KEEP=1"

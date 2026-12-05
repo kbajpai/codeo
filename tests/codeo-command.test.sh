@@ -95,7 +95,7 @@ echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} 
 [[ ! -e "$d/curl_fail" ]] || exit 22
 while [[ $# -gt 0 ]]; do
     if [[ "$1" == -o ]]; then
-        if [[ -e "$d/curl_body" ]]; then cp "$d/curl_body" "$2"; else printf '#!/bin/bash\nexit 0\n' >"$2"; fi
+        if [[ -e "$d/curl_body" ]]; then cp "$d/curl_body" "$2"; else printf '#!/bin/bash\n[[ "${1-}" != holder ]] || echo local\nexit 0\n' >"$2"; fi
         [[ ! -e "$d/slow" ]] || sleep 0.3
     fi
     shift
@@ -219,6 +219,51 @@ t_serve_runs_script() {
         [[ "$cm_status" -eq 0 ]] || fail "$sub: exit $cm_status"
         expect_call "codeo-serve.sh $sub pwd=$cm_home"
     done
+}
+
+# cm_pool_stub: a logging codeo-pool.sh in the home directory, like the other script stubs.
+cm_pool_stub() {
+    cp "$cm_home/codeo-serve.sh" "$cm_home/codeo-pool.sh"
+}
+
+t_serve_pool_verbs_run_scripts() {
+    local line which
+    for line in "pool:add a me@h:2222" "pool:add a me@h" "pool:remove a" "pool:hosts" \
+        "serve:authorize ssh-ed25519 AAAAC3Nz+/= a" "serve:deauthorize ssh-ed25519 AAAAC3Nz+/=" "serve:holds 5"; do
+        which=${line%%:*}
+        cm_setup "$current-${line//[^a-z0-9]/_}"
+        cm_pool_stub
+        cd "$cm_dir/h"
+        # shellcheck disable=SC2086
+        cm_run serve ${line#*:}
+        cd "$repo"
+        [[ "$cm_status" -eq 0 ]] || fail "$line: exit $cm_status, err: $cm_err"
+        expect_call "codeo-$which.sh ${line#*:} pwd=$cm_home"
+    done
+}
+
+t_serve_pool_bad_arguments_are_usage_errors() {
+    local a
+    for a in "add" "add a" "add a me@h x" "add A me@h" "add a me" "add a @h" "add a me@" "add a me@h:0" "add a me@h:123456" "add a me@-h" "add a -u@h" \
+        "add 1a me@h" "add aaaaaaaaaaaaaaaaaaaaaaaaa me@h" "remove" "remove a b" "remove A" "hosts x" \
+        "authorize" "authorize ssh-ed25519 AAAA" "authorize ssh-ed25519 AA!A a" "authorize ssh-ed25519 AAAA A" "authorize ssh-ed25519 AAAA a b" \
+        "deauthorize ssh-ed25519" "deauthorize ssh-ed25519 AA!A" "holds" "holds 0" "holds 05" "holds x" "holds 5 6" "sync" "holder 5" "run a shell 5"; do
+        cm_setup "$current"
+        # shellcheck disable=SC2086
+        cm_run serve $a
+        [[ "$cm_status" -eq 2 ]] || fail "serve $a: exit $cm_status, want 2"
+        [[ "$cm_err" == "usage: "* ]] || fail "serve $a: stderr: $cm_err"
+        expect_no_script
+    done
+}
+
+t_serve_downloads_missing_pool_script() {
+    cm_setup "$current"
+    rm -f "$cm_home/codeo-pool.sh"
+    cm_run serve hosts
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q "^curl -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-pool.sh\$" "$cm_dir/calls" || fail "no download"
+    [[ -x "$cm_home/codeo-pool.sh" ]] || fail "not installed executable"
 }
 
 t_serve_bad_arguments_are_usage_errors() {
@@ -1569,7 +1614,7 @@ for k in $(cat "$d/mv_fail_at" 2>/dev/null); do [[ "$n" == "$k" ]] && exit 1; do
 # mv_sig_at "<n> <signal>": after the real move of call n, signal the codeo process (this script's parent).
 if read -r sk sg <"$d/mv_sig_at" 2>/dev/null && [[ "$n" == "$sk" ]]; then kill -"$sg" "$PPID"; fi
 STUB
-    # mksums.sh: print the SHA256SUMS of the six bodies the curl stub would serve (a body_<file> or the default).
+    # mksums.sh: print the SHA256SUMS of the eight bodies the curl stub would serve (a body_<file> or the default).
     cat >"$cm_dir/mksums.sh" <<'STUB'
 #!/bin/bash
 d=${0%/*}
@@ -1580,7 +1625,7 @@ body() {
     else printf '#!/bin/bash\n# new %s\n' "$1"; fi
 }
 for key in .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
-    .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh; do
+    .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh; do
     h=$(body "${key##*/}" | sha256sum)
     echo "${h%% *}  $key"
 done
@@ -1612,7 +1657,7 @@ t_update_replaces_three() {
     update_setup "$current"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    grep -q "^Fetched 7 files" <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q "^Fetched 8 files" <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
     grep -q 'new codeo-sandbox.sh' "$cm_home/codeo-sandbox.sh" || fail "sandbox script not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
@@ -1621,7 +1666,7 @@ t_update_replaces_three() {
     [[ -x "$cm_home/codeo-container.sh" && -x "$cm_home/codeo-sandbox.sh" && -x "$cm_dir/inst/codeo" ]] ||
         fail "an installed file is not executable"
     [[ "$(stat -c %a "$cm_home/codeo-container.sh" "$cm_home/codeo-sandbox.sh" "$cm_dir/inst/codeo" | sort -u)" == 755 ]] || fail "installed files are not all mode 755"
-    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 8 ]] || fail "want eight curl -fsSL calls (SHA256SUMS and seven files): $(cat "$cm_dir/calls")"
+    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 9 ]] || fail "want nine curl -fsSL calls (SHA256SUMS and eight files): $(cat "$cm_dir/calls")"
     local mvs
     mvs=$(grep '^mv ' "$cm_dir/calls")
     [[ "$(grep -v "completion" <<<"$mvs" | tail -n 1)" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last script mv is not onto codeo: $mvs"
@@ -1643,7 +1688,8 @@ update_same_everything() {
     printf '#!/bin/bash\n# old host\n' >"$cm_home/codeo-host.sh"
     printf '#!/bin/bash\n# old track\n' >"$cm_home/codeo-track.sh"
     printf '#!/bin/bash\n# old serve\n' >"$cm_home/codeo-serve.sh"
-    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh; do
+    printf '#!/bin/bash\n# old pool\n' >"$cm_home/codeo-pool.sh"
+    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh; do
         cp "$cm_home/$f" "$cm_dir/body_$f"
     done
     cp "$cm_dir/inst/codeo" "$cm_dir/body_codeo"
@@ -1666,10 +1712,10 @@ t_update_prints_get_and_hit_lines() {
     rm -f "$cm_dir/body_codeo-container.sh" "$cm_dir/body_codeo-sandbox.sh" "$cm_dir/body_codeo.1"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo codeo.1; do
+    for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh codeo codeo.1; do
         n=$((n + 1))
         case "$f" in
-            codeo-host.sh | codeo-track.sh | codeo-serve.sh) want+="Hit:$n $f"$'\n' ;;
+            codeo-host.sh | codeo-track.sh | codeo-serve.sh | codeo-pool.sh) want+="Hit:$n $f"$'\n' ;;
             *)
                 case "$f" in
                     codeo) size=$(wc -c <"$cm_dir/body_codeo" | tr -d ' ') ;;
@@ -1944,7 +1990,7 @@ t_check_lists_files_and_exits_100_when_behind() {
         size_t=$(upd_bytes '#!/bin/bash\n# changed track\n')
         size_x=$(wc -c <"$cm_dir/body_codeo" | tr -d ' ')
         want="Would get:1 codeo-container.sh [$size_c B]"$'\n'"Would get:2 codeo-sandbox.sh [$size_s B]"$'\n'"Hit:3 codeo-host.sh"$'\n'
-        want+="Would get:4 codeo-track.sh [$size_t B]"$'\n'"Hit:5 codeo-serve.sh"$'\n'"Would get:6 codeo [$size_x B]"$'\n'
+        want+="Would get:4 codeo-track.sh [$size_t B]"$'\n'"Hit:5 codeo-serve.sh"$'\n'"Hit:6 codeo-pool.sh"$'\n'"Would get:7 codeo [$size_x B]"$'\n'
         want+="Would fetch 4 files ($((size_c + size_s + size_t + size_x)) B)"$'\n'"codeo v$old → v$new"$'\n'"4 files would change; run codeo update"
         cm_run update "$a"
         [[ "$cm_status" -eq 100 ]] || fail "$a: exit $cm_status: $cm_err"
@@ -2004,8 +2050,8 @@ t_check_without_codeo_home() {
         cm_run update "$a"
         [[ "$cm_status" -eq 100 ]] || fail "$a: exit $cm_status: $cm_err"
         n=$(grep -c '^Would get:' <<<"$cm_out" || true)
-        [[ "$n" -eq 7 ]] || fail "$a: $n Would get lines: $cm_out"
-        grep -q '^Would fetch 7 files' <<<"$cm_out" || fail "$a: stdout: $cm_out"
+        [[ "$n" -eq 8 ]] || fail "$a: $n Would get lines: $cm_out"
+        grep -q '^Would fetch 8 files' <<<"$cm_out" || fail "$a: stdout: $cm_out"
         [[ ! -e "$cm_home" ]] || fail "$a: CODEO_HOME was created"
         expect_check_clean
     done
@@ -2069,7 +2115,7 @@ t_update_old_download_says_unknown() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     grep -qxF "codeo v$old → vunknown" <<<"$cm_out" || fail "stdout: $cm_out"
-    grep -q "^Fetched 7 files" <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q "^Fetched 8 files" <<<"$cm_out" || fail "stdout: $cm_out"
 }
 
 t_update_failed_download_changes_nothing() {
@@ -2264,7 +2310,7 @@ t_update_man_dir_unwritable_is_a_note() {
 
 t_update_man_page_mv_failure_is_a_note() {
     update_setup "$current"
-    echo 6 >"$cm_dir/mv_fail_at"
+    echo 7 >"$cm_dir/mv_fail_at"
     cm_run update
     expect_man_note "could not install the man page into $cm_dir/h/.local/share/man/man1"
 }
@@ -2539,7 +2585,7 @@ t_update_adopted_project_follows_its_base_branch() {
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     expect_branch_urls
-    grep -q '^Fetched 7 files' <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q '^Fetched 8 files' <<<"$cm_out" || fail "stdout: $cm_out"
     grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
     [[ -e "$(update_man)" ]] || fail "man page not installed"
@@ -2662,13 +2708,13 @@ t_update_usage_errors() {
     [[ "$cm_status" -eq 100 ]] || fail "accepted options: exit $cm_status: $cm_err"
 }
 
-# update_keys: the six repo paths codeo update fetches.
+# update_keys: the eight repo paths codeo update fetches.
 update_keys() {
     printf '%s\n' .devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh \
-        .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh
+        .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo.1 .sbx/codeo-sandbox.sh
 }
 
-# update_sums: serve a SHA256SUMS listing the right hash of each of the six bodies (hashed on the host).
+# update_sums: serve a SHA256SUMS listing the right hash of each of the eight bodies (hashed on the host).
 update_sums() {
     bash "$cm_dir/mksums.sh" >"$cm_dir/body_SHA256SUMS"
 }
@@ -2686,7 +2732,7 @@ t_update_verifies_every_download() {
     cm_run update
     expect_update_ok
     [[ "$(grep -m1 '^curl ' "$cm_dir/calls")" == *"/v1.0.14/SHA256SUMS" ]] || fail "SHA256SUMS not fetched first: $(cat "$cm_dir/calls")"
-    [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 8 ]] || fail "want eight curl calls"
+    [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 9 ]] || fail "want nine curl calls"
 }
 
 t_update_checksum_mismatch_changes_nothing() {
@@ -2766,7 +2812,7 @@ t_update_shasum_fallback() {
 
 t_update_failure_at_any_mv_changes_nothing() {
     local n before
-    for n in 1 2 3 4 5 7; do
+    for n in 1 2 3 4 5 6 8; do
         update_setup "$current-$n"
         echo "$n" >"$cm_dir/mv_fail_at"
         before=$(update_snapshot)
@@ -2780,7 +2826,7 @@ t_update_failure_at_any_mv_changes_nothing() {
 # "interrupted" line, and leave every installed file as it was.
 t_update_signal_during_swap_changes_nothing() {
     local n before
-    for n in 1 2 3 4 5 6 7; do
+    for n in 1 2 3 4 5 6 7 8; do
         update_setup "$current-$n"
         echo "$n INT" >"$cm_dir/mv_sig_at"
         before=$(update_snapshot)
@@ -2806,7 +2852,7 @@ t_update_rollback_failure_names_files() {
     echo "3 4" >"$cm_dir/mv_fail_at"
     cm_run update
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == "codeo: update failed part-way: codeo-sandbox.sh are new, codeo-container.sh, codeo-host.sh, codeo-track.sh, codeo-serve.sh, codeo.1, codeo are still old; run codeo update again to finish" ]] ||
+    [[ "$cm_err" == "codeo: update failed part-way: codeo-sandbox.sh are new, codeo-container.sh, codeo-host.sh, codeo-track.sh, codeo-serve.sh, codeo-pool.sh, codeo.1, codeo are still old; run codeo update again to finish" ]] ||
         fail "stderr: $cm_err"
     [[ "$(wc -l <"$cm_dir/err")" -eq 1 ]] || fail "stderr is not one line"
     [[ -z "$(find "$cm_home" -name '.update.*')" ]] || fail "temp directory left"
@@ -3872,6 +3918,339 @@ t_done_names_the_failed_proof_and_removes_nothing() {
     done
 }
 
+# pool_stub: a stub codeo-pool.sh in the home that logs "codeo-pool.sh <args> pwd=<cwd>" to calls; holder prints
+# $d/holder_out (local by default) and exits holder_rc with holder_err on stderr; run exits run_rc.
+pool_stub() {
+    cat >"$cm_home/codeo-pool.sh" <<'STUB'
+#!/bin/bash
+d=${0%/home/*}
+echo "${0##*/} $* pwd=$(pwd)" >>"$d/calls"
+case "$1" in
+    holder)
+        [[ ! -e "$d/holder_err" ]] || cat "$d/holder_err" >&2
+        cat "$d/holder_out" 2>/dev/null || echo local
+        exit "$(cat "$d/holder_rc" 2>/dev/null || echo 0)" ;;
+    run) exit "$(cat "$d/run_rc" 2>/dev/null || echo 0)" ;;
+esac
+STUB
+    chmod +x "$cm_home/codeo-pool.sh"
+}
+
+t_shell_uses_a_tty_and_runs_on_the_holder() {
+    cm_setup "$current"
+    cp "$repo/.devcontainer/codeo-pool.sh" "$cm_home/codeo-pool.sh"
+    printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
+    printf 'serve: holds codeo-alice-5\n' >"$cm_dir/ssh_out"
+    cat >"$cm_dir/bin/ssh" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+echo "ssh $*" >>"$d/calls"
+cat "$d/ssh_out"
+STUB
+    chmod +x "$cm_dir/bin/ssh"
+    cm_run shell 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "ssh -t -o BatchMode=yes -o ConnectTimeout=10 -- eng@10.0.0.2 bash -lc 'codeo shell 5 --container'"
+    expect_no_script
+}
+
+t_shell_runs_on_the_holder_from_the_home() {
+    cm_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    echo 7 >"$cm_dir/run_rc"
+    cm_run shell 5
+    [[ "$cm_status" -eq 7 ]] || fail "exit $cm_status, want 7"
+    expect_call "codeo-pool.sh holder 5 pwd=$cm_home"
+    expect_call "codeo-pool.sh run b shell 5 pwd=$cm_home"
+    expect_no_script_but_pool
+}
+
+# expect_no_script_but_pool: no container or sandbox script and no docker call was made.
+expect_no_script_but_pool() {
+    ! grep -qE '^(codeo-container|codeo-sandbox)\.sh |^docker ' "$cm_dir/calls" || fail "ran locally: $(cat "$cm_dir/calls")"
+}
+
+t_shell_local_holder_is_today() {
+    cm_setup "$current"
+    pool_stub
+    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
+    cm_run shell 5
+    expect_call "codeo-container.sh shell 5 pwd=$cm_home"
+    ! grep -q '^codeo-pool.sh run' "$cm_dir/calls" || fail "ran on a host"
+}
+
+t_rm_passes_force_and_runs_on_the_holder() {
+    cm_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    cm_run rm 5 --force
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "codeo-pool.sh run b rm 5 --force pwd=$cm_home"
+    expect_no_script_but_pool
+    cm_setup "$current-2"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    echo 3 >"$cm_dir/run_rc"
+    cm_run rm 5 --container
+    [[ "$cm_status" -eq 3 ]] || fail "remote status not returned: $cm_status"
+    expect_call "codeo-pool.sh run b rm 5 pwd=$cm_home"
+}
+
+t_rm_stops_when_no_host_holds_it() {
+    cm_setup "$current"
+    rm_stubs
+    pool_stub
+    echo 'pool: no pool host holds #5' >"$cm_dir/holder_err"
+    echo 3 >"$cm_dir/holder_rc"
+    : >"$cm_dir/holder_out"
+    cm_run rm 5
+    [[ "$cm_status" -eq 1 && "$cm_err" == *'no pool host holds #5'* ]] || fail "exit $cm_status err=$cm_err"
+    ! grep -q '^docker rm' "$cm_dir/calls" || fail "removed something"
+}
+
+# A host that did not answer may hold it: the lookup exits 5 and nothing is removed here, whatever the flags.
+t_rm_stops_when_a_host_did_not_answer_even_with_force() {
+    local flags
+    for flags in "--force" "--container --force"; do
+        cm_setup "$current"
+        rm_stubs
+        pool_stub
+        touch "$cm_dir/gone"
+        echo alice >"$cm_dir/vol_owner"
+        printf 'codeo: skipped c: did not answer\npool: no pool host holds #5 (it may be on a host that did not answer: c)\n' >"$cm_dir/holder_err"
+        echo 5 >"$cm_dir/holder_rc"
+        : >"$cm_dir/holder_out"
+        # shellcheck disable=SC2086
+        cm_run rm 5 $flags
+        [[ "$cm_status" -eq 1 && "$cm_err" == *'skipped c: did not answer'* && "$cm_err" == *'did not answer: c)'* ]] || fail "$flags: exit $cm_status err=$cm_err"
+        ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "$flags: removed something: $(cat "$cm_dir/calls")"
+    done
+}
+
+t_rm_stops_when_two_hosts_hold_it_even_with_force() {
+    cm_setup "$current"
+    rm_stubs
+    pool_stub
+    echo 'pool: more than one pool host holds #5: b c; remove it from all but one' >"$cm_dir/holder_err"
+    echo 1 >"$cm_dir/holder_rc"
+    : >"$cm_dir/holder_out"
+    cm_run rm 5 --container --force
+    [[ "$cm_status" -eq 1 && "$cm_err" == *'more than one pool host holds #5'* ]] || fail "exit $cm_status err=$cm_err"
+    ! grep -q '^docker ' "$cm_dir/calls" || fail "went local: $(cat "$cm_dir/calls")"
+}
+
+# No host holds it and the container is gone: --force removes the leftover volume here, as without a pool.
+t_rm_force_cleans_a_leftover_when_no_host_holds_it() {
+    local flags
+    # Without a kind flag the local path needs a container or sandbox to name the kind, as without a pool.
+    cm_setup "$current-plain"
+    rm_stubs
+    pool_stub
+    touch "$cm_dir/gone"
+    echo 'pool: no pool host holds #5' >"$cm_dir/holder_err"
+    echo 3 >"$cm_dir/holder_rc"
+    : >"$cm_dir/holder_out"
+    cm_run rm 5 --force
+    [[ "$cm_err" == *"codeo: no container codeo-alice-5 or sandbox codeo-5 found"* ]] || fail "plain --force: not the local message: $cm_err"
+    for flags in "--container --force"; do
+        cm_setup "$current"
+        rm_stubs
+        pool_stub
+        touch "$cm_dir/gone"
+        echo alice >"$cm_dir/vol_owner"
+        echo 'pool: no pool host holds #5' >"$cm_dir/holder_err"
+        echo 3 >"$cm_dir/holder_rc"
+        : >"$cm_dir/holder_out"
+        # shellcheck disable=SC2086
+        cm_run rm 5 $flags
+        [[ "$cm_status" -eq 0 ]] || fail "$flags: exit $cm_status, err: $cm_err"
+        [[ "$cm_out" == *'--force: no container codeo-alice-5 found; removing its volume and image anyway'* ]] || fail "$flags: out: $cm_out"
+        expect_call "docker volume rm codeo-alice-5"
+        [[ "$cm_err" == *'no pool host holds #5'* ]] || fail "$flags: lookup message not shown: $cm_err"
+    done
+}
+
+# --container without --force: the local path says its own message.
+t_rm_container_without_a_holder_reports_the_local_message() {
+    cm_setup "$current"
+    rm_stubs
+    pool_stub
+    touch "$cm_dir/gone"
+    echo 'pool: no pool host holds #5' >"$cm_dir/holder_err"
+    echo 3 >"$cm_dir/holder_rc"
+    : >"$cm_dir/holder_out"
+    cm_run rm 5 --container
+    [[ "$cm_status" -eq 1 && "$cm_err" == *"codeo: no container codeo-alice-5 found; nothing removed" ]] || fail "exit $cm_status err=$cm_err"
+}
+
+t_shell_names_docker_when_this_docker_did_not_answer() {
+    cm_setup "$current"
+    pool_stub
+    echo "pool: this machine's docker did not answer" >"$cm_dir/holder_err"
+    echo 4 >"$cm_dir/holder_rc"
+    : >"$cm_dir/holder_out"
+    cm_run shell 5
+    [[ "$cm_status" -eq 1 && "$cm_err" == *"this machine's docker did not answer"* ]] || fail "exit $cm_status err=$cm_err"
+    ! grep -q '^codeo-container.sh' "$cm_dir/calls" || fail "went local"
+    cm_setup "$current-2"
+    pool_stub
+    echo "pool: this machine's docker did not answer" >"$cm_dir/holder_err"
+    echo 4 >"$cm_dir/holder_rc"
+    : >"$cm_dir/holder_out"
+    cm_run shell 5 --container
+    expect_call "codeo-container.sh shell 5 pwd=$cm_home"
+}
+
+t_sandbox_flag_stays_local() {
+    cm_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    cm_run shell 5 --sandbox
+    expect_call "codeo-sandbox.sh shell 5 pwd=$cm_home"
+    ! grep -q '^codeo-pool.sh' "$cm_dir/calls" || fail "asked the pool: $(cat "$cm_dir/calls")"
+    cm_setup "$current-rm"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    cm_run rm 5 --sandbox
+    expect_call "codeo-sandbox.sh end 5 pwd=$cm_home"
+    ! grep -q '^codeo-pool.sh' "$cm_dir/calls" || fail "rm asked the pool"
+}
+
+t_remote_holder_does_not_win_over_a_local_sandbox() {
+    local verb
+    for verb in "shell 5" "rm 5 --force"; do
+        cm_setup "$current-${verb%% *}"
+        pool_stub
+        echo b >"$cm_dir/holder_out"
+        printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+        # shellcheck disable=SC2086
+        cm_run $verb
+        [[ "$cm_status" -eq 1 ]] || fail "$verb: exit $cm_status, want 1"
+        [[ "$cm_err" == *"both a container (on b) and a sandbox (codeo-5) exist; add --container or --sandbox to pick one"* ]] || fail "$verb: text: $cm_err"
+        ! grep -q '^codeo-pool.sh run' "$cm_dir/calls" || fail "$verb: ran on the host: $(cat "$cm_dir/calls")"
+        expect_no_script_but_pool
+    done
+    done_setup "$current-done"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+    done_run done 5
+    [[ "$cm_status" -eq 1 ]] || fail "done: exit $cm_status, want 1"
+    [[ "$cm_err" == *"both a container (on b) and a sandbox (codeo-5) exist"* ]] || fail "done: text: $cm_err"
+    ! grep -q '^codeo-pool.sh run' "$cm_dir/calls" || fail "done: ran on the host"
+    ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "done: recorded"
+}
+
+# A host that did not answer (5) or several holders (1) stop the command even when a local sandbox of the issue
+# exists: the container may be alive on a pool host. Only "no host holds it" (3, 4) goes on to the sandbox.
+t_failed_lookup_with_a_local_sandbox_stops_for_an_unanswered_or_ambiguous_holder() {
+    local rc verb msg
+    for rc in 5 1; do
+        if [[ "$rc" -eq 5 ]]; then msg='skipped c: did not answer'; else msg='more than one pool host holds #5'; fi
+        for verb in "rm 5" "rm 5 --force" "shell 5"; do
+            cm_setup "$current-$rc-${verb// /_}"
+            pool_stub
+            echo "$msg" >"$cm_dir/holder_err"
+            echo "$rc" >"$cm_dir/holder_rc"
+            : >"$cm_dir/holder_out"
+            printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+            # shellcheck disable=SC2086
+            cm_run $verb
+            [[ "$cm_status" -eq 1 && "$cm_err" == *"$msg"* ]] || fail "rc $rc $verb: exit $cm_status err=$cm_err"
+            ! grep -qE '^codeo-(sandbox|container)\.sh ' "$cm_dir/calls" || fail "rc $rc $verb: ran: $(cat "$cm_dir/calls")"
+        done
+        done_setup "$current-$rc-done"
+        pool_stub
+        echo "$msg" >"$cm_dir/holder_err"
+        echo "$rc" >"$cm_dir/holder_rc"
+        : >"$cm_dir/holder_out"
+        printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+        done_run done 5
+        [[ "$cm_status" -eq 1 && "$cm_err" == *"$msg"* ]] || fail "rc $rc done: exit $cm_status err=$cm_err"
+        ! grep -qE '^codeo-(sandbox|container)\.sh |cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "rc $rc done: ran: $(cat "$cm_dir/calls")"
+    done
+    cm_setup "$current-3"
+    pool_stub
+    echo 'pool: no pool host holds #5' >"$cm_dir/holder_err"
+    echo 3 >"$cm_dir/holder_rc"
+    : >"$cm_dir/holder_out"
+    printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+    cm_run shell 5
+    expect_call "codeo-sandbox.sh shell 5 pwd=$cm_home"
+}
+
+t_remote_holder_with_container_flag_or_no_sandbox_runs_remotely() {
+    cm_setup "$current-flag"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+    cm_run shell 5 --container
+    expect_call "codeo-pool.sh run b shell 5 pwd=$cm_home"
+    cm_setup "$current-rmflag"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+    cm_run rm 5 --container --force
+    expect_call "codeo-pool.sh run b rm 5 --force pwd=$cm_home"
+    cm_setup "$current-none"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    printf 'NAME AGENT STATUS\ncodeo-6 claude running\n' >"$cm_dir/sbx_out"
+    cm_run shell 5
+    expect_call "codeo-pool.sh run b shell 5 pwd=$cm_home"
+    cm_setup "$current-down"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    sbx_down_stub
+    printf 'daemon not running\n' >"$cm_dir/sbx_err"
+    cm_run shell 5
+    expect_call "codeo-pool.sh run b shell 5 pwd=$cm_home"
+}
+
+t_done_proves_locally_removes_remotely_and_records_locally() {
+    done_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    done_run done 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local got
+    got=$(grep -E '^(cleanup|intake|codeo-pool)\.sh' "$cm_dir/calls")
+    [[ "$got" == "cleanup.sh prove 5 pwd=$cm_dir/clone"$'\n'"codeo-pool.sh holder 5 pwd=$cm_home"$'\n'"codeo-pool.sh run b rm 5 pwd=$cm_home"$'\n'"cleanup.sh record 5 pwd=$cm_dir/clone"$'\n'"intake.sh commit cleanup docs(codeo): cleanup removal recorded for #5 pwd=$cm_dir/clone" ]] ||
+        fail "order: $got"
+    expect_no_script_but_pool
+}
+
+t_done_remote_failure_records_nothing() {
+    done_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    echo 4 >"$cm_dir/run_rc"
+    done_run done 5
+    [[ "$cm_status" -eq 4 ]] || fail "exit $cm_status"
+    ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "recorded"
+}
+
+t_done_removes_nothing_when_the_proof_fails() {
+    done_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    printf '5\tfailed\tbranch\n' >"$cm_dir/prove_out"
+    done_run done 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    ! grep -q '^codeo-pool.sh' "$cm_dir/calls" || fail "asked the pool before the proof: $(cat "$cm_dir/calls")"
+    ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "recorded"
+}
+
+t_done_local_holder_removes_here() {
+    done_setup "$current"
+    pool_stub
+    done_run done 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "docker rm -f codeo-alice-5"
+    [[ "$(grep -c '^codeo-pool.sh holder' "$cm_dir/calls")" -eq 1 ]] || fail "holder asked twice: $(cat "$cm_dir/calls")"
+}
+
 t_done_unsaved_work_still_refuses() {
     done_setup "$current"
     printf 'abc1234\n' >"$cm_dir/g_rev-list"
@@ -4427,6 +4806,9 @@ cases=(
     t_home_runs_script
     t_serve_runs_script
     t_serve_bad_arguments_are_usage_errors
+    t_serve_pool_verbs_run_scripts
+    t_serve_pool_bad_arguments_are_usage_errors
+    t_serve_downloads_missing_pool_script
     t_serve_downloads_missing_script
     t_runs_from_any_directory
     t_issue_with_branch
@@ -4639,6 +5021,24 @@ cases=(
     t_done_removes_when_every_proof_passes
     t_done_names_the_failed_proof_and_removes_nothing
     t_done_unsaved_work_still_refuses
+    t_shell_uses_a_tty_and_runs_on_the_holder
+    t_shell_runs_on_the_holder_from_the_home
+    t_shell_local_holder_is_today
+    t_remote_holder_does_not_win_over_a_local_sandbox
+    t_failed_lookup_with_a_local_sandbox_stops_for_an_unanswered_or_ambiguous_holder
+    t_remote_holder_with_container_flag_or_no_sandbox_runs_remotely
+    t_rm_passes_force_and_runs_on_the_holder
+    t_rm_stops_when_no_host_holds_it
+    t_rm_stops_when_two_hosts_hold_it_even_with_force
+    t_rm_stops_when_a_host_did_not_answer_even_with_force
+    t_rm_force_cleans_a_leftover_when_no_host_holds_it
+    t_rm_container_without_a_holder_reports_the_local_message
+    t_shell_names_docker_when_this_docker_did_not_answer
+    t_sandbox_flag_stays_local
+    t_done_proves_locally_removes_remotely_and_records_locally
+    t_done_remote_failure_records_nothing
+    t_done_removes_nothing_when_the_proof_fails
+    t_done_local_holder_removes_here
     t_done_container_not_found_records_nothing
     t_done_record_failure_warns_and_exits_zero
     t_done_passes_the_kind_flag_to_rm

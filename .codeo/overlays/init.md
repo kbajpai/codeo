@@ -29,9 +29,13 @@ the tracking row, run `bash .devcontainer/scripts/home-launch.sh start <N> <bran
   `lock: took the lock for #<N> on <branch>`). Say so and print no manual command. Print the two steps left:
   attach VS Code to it (Dev Containers: Attach to Running Container…, `codeo-<owner>-<N>`, folder
   `/workspaces/codeo-<N>`), and run `claude auth login` once in its terminal (the new container starts
-  signed out), then `/codeo:plan` there.
-- *exit 3* (no service configured or reachable; it printed a `home-launch:` line): print the three ways below, unchanged.
+  signed out), then `/codeo:plan` there. The host that holds the container is the one named in the
+  `home-launch: started on <name>` line; relay that line, and relay each `home-launch: skipped <name>: did not answer` or
+  `home-launch: skipped <name>: docker did not answer` line that came before it. When that host is not the machine the home container runs on, the VS Code step
+  starts by connecting to that host first (Remote-SSH).
+- *exit 3* (no service configured or reachable; it printed a `home-launch:` line): print the three ways below, unchanged. The line `home-launch: no host answered` means no pool host could take the start (each was down, or up with its docker not answering; a `skipped` line names which); say to run `bash .devcontainer/scripts/home-launch.sh ping` to see which.
 - *exit 1* (the service refused or failed; it printed the reason line, `serve:` or `home-launch:`): print that reason line, then the three ways below. A `codeo-<owner>-<N>` that already exists fails this way; remove it with codeo rm <N> first, or enter it as the second way explains. The reason `serve: failed: the container started but its lock was not taken` is the exception: the container exists and is running, so the manual commands would stop at "already exists". Do not print them; say to attach to the container (`codeo shell <N>`, or Dev Containers: Attach to Running Container…), read the TODO that `bash .devcontainer/scripts/devcontainer-start.sh` lists there, fix what it names, and run that script again, which retakes the lock.
+- *exit 1 with `home-launch: refused: #<N> is already on <name>`* (the issue's container is already on a pool host): print that line and no manual command; say to run `codeo shell <N>` here, on the home machine; it opens the container on the host that holds it.
 - *any other exit status, or the script missing:* treat it as exit 3 and say what was printed.
 
 Whenever the service did not start the container, `plan` run here still stops, so

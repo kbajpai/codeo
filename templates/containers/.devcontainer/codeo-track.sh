@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 4
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
 # macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
@@ -8,11 +8,13 @@
 #   codeo-track.sh add <N> <kind> <name>
 #   codeo-track.sh mark <N> <kind> <name> removed|deleted
 #   codeo-track.sh confirm <N> [--yes] [--local <text>]
+#   codeo-track.sh holder <N>
 #
 # -h or --help prints the help on stdout (exit 0).
 # kinds: branch container image volume sandbox.   Exit: add/mark 0 recorded or nothing to do,
 # 3 not recorded (one `track:` line printed), 2 usage. confirm: 0 go on, 1 refused (also when the
-# tracking comment cannot be read).
+# tracking comment cannot be read). holder: read-only; prints the Host of the issue's newest container row
+# that is not removed, exit 0, or one `track:` line and exit 3 when there is none or the comment cannot be read.
 # A failed record must never fail a creation: callers ignore the status.
 # Seams: CODEO_REPO_URL, CODEO_TRACK_HOST, CODEO_TRACK_NOW, CODEO_TRACK_TTY=1 (read the answer
 # of `confirm` from stdin instead of requiring a terminal).
@@ -34,10 +36,12 @@ usage() {
             add) echo 'usage: codeo-track.sh add <N> <kind> <name>' ;;
             mark) echo 'usage: codeo-track.sh mark <N> <kind> <name> removed|deleted' ;;
             confirm) echo 'usage: codeo-track.sh confirm <N> [--yes] [--local <text>]' ;;
+            holder) echo 'usage: codeo-track.sh holder <N>' ;;
             *)
                 echo 'usage: codeo-track.sh add <N> <kind> <name>'
                 echo '       codeo-track.sh mark <N> <kind> <name> removed|deleted'
                 echo '       codeo-track.sh confirm <N> [--yes] [--local <text>]'
+                echo '       codeo-track.sh holder <N>'
                 ;;
         esac
         case $cur_cmd in add | mark | '') echo 'kinds: branch container image volume sandbox' ;; esac
@@ -56,6 +60,7 @@ SYNOPSIS
   codeo-track.sh add <N> <kind> <name>
   codeo-track.sh mark <N> <kind> <name> removed|deleted
   codeo-track.sh confirm <N> [--yes] [--local <text>]
+  codeo-track.sh holder <N>
 
 DESCRIPTION
   Keep one comment on GitHub issue <N>, found by its hidden marker at the start of a comment by the
@@ -71,6 +76,8 @@ DESCRIPTION
     confirm  list the active containers and sandboxes on record for the issue and ask whether to
              create another; --yes goes on without asking
              and refuse (status 1) when the comment cannot be read; an issue with no comment is fine
+    holder   print the host of the issue's container row that is not removed (the most recently
+             created one when there are several); read-only, writes nothing
 
   kinds: branch, container, image, volume, sandbox
 
@@ -92,12 +99,15 @@ EXIT STATUS
   1  confirm: refused, not a terminal and no --yes, or the tracking comment cannot be read (no gh,
      a failed read, no recognisable table or a malformed row), whatever --yes and --local say
   2  usage error
-  3  add, mark: not recorded, with one track: line on stdout
+  3  add, mark: not recorded, with one track: line on stdout; holder: no container row that is not
+     removed, or the comment cannot be read, with one track: line on stdout
 
 ENVIRONMENT
   CODEO_REPO_URL    the repository whose issue is edited (default: origin of the current directory,
                     else https://github.com/@REPO_SLUG@.git)
-  CODEO_TRACK_HOST  the host name written to a row, instead of hostname
+  CODEO_TRACK_HOST  the host name written to a row, instead of the pool name in serve.conf (not local), else hostname
+  CODEO_SERVE_HOME  where serve.conf is read for the host name when CODEO_TRACK_HOST is unset (default $CODEO_HOME)
+  CODEO_HOME        the codeo home (default ~/@CODENAME@)
   CODEO_TRACK_NOW   the time written to a row, instead of the current UTC time
   CODEO_TRACK_TTY   set to 1, confirm reads the answer from stdin instead of requiring a terminal
 
@@ -105,6 +115,7 @@ EXAMPLES
   codeo-track.sh add 42 container @CODENAME@-42
   codeo-track.sh mark 42 container @CODENAME@-42 removed
   codeo-track.sh confirm 42 --yes
+  codeo-track.sh holder 42
 HELP
 }
 
@@ -136,7 +147,25 @@ repo_slug() {
 }
 
 now() { if [[ -n ${CODEO_TRACK_NOW:-} ]]; then printf '%s\n' "$CODEO_TRACK_NOW"; else date -u +%Y-%m-%dT%H:%M:%SZ; fi; }
-this_host() { if [[ -n ${CODEO_TRACK_HOST:-} ]]; then printf '%s\n' "$CODEO_TRACK_HOST"; else hostname 2>/dev/null || uname -n; fi; }
+machine_host() { { hostname || uname -n; } 2>/dev/null || true; }
+# The service exports CODEO_TRACK_HOST when it starts a container (the pool name serve.conf gives the host, or the
+# machine's hostname when that name is local), so a row it wrote names that host; `rm` runs without it. With no
+# CODEO_TRACK_HOST the name= line of serve.conf (read with a line loop, never sourced, and only when it is a valid pool
+# name other than local: `install` writes local on every machine, so it names none) stands in; else the machine's hostname.
+conf_name() {
+    local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}/serve.conf" line v=
+    [[ -r $conf ]] || return 1
+    while IFS= read -r line || [[ -n $line ]]; do
+        case $line in name=*) v=${line#name=} ;; esac
+    done < "$conf"
+    [[ $v =~ ^[a-z][a-z0-9-]{0,23}$ && $v != local ]] || return 1
+    printf '%s\n' "$v"
+}
+this_host() {
+    if [[ -n ${CODEO_TRACK_HOST:-} ]]; then printf '%s\n' "$CODEO_TRACK_HOST"
+    elif conf_name; then :
+    else machine_host; fi
+}
 
 tmp_files=()
 cleanup() { local f; for f in ${tmp_files[@]+"${tmp_files[@]}"}; do rm -f "$f"; done; }
@@ -343,14 +372,14 @@ cmd_add() {
 
 cmd_mark() {
     [[ $# -eq 4 ]] || usage
-    local n=$1 kind=$2 name=$3 status=$4 host removed r k nm h s c rm changed=0 i=0 hint note
+    local n=$1 kind=$2 name=$3 status=$4 host mhost removed r k nm h s c rm changed=0 i=0 hint note
     valid_num "$n" && valid_kind "$kind" && valid_text "$name" || usage
     case $status in
         removed) ;;
         deleted) [[ $kind == branch ]] || usage ;;
         *) usage ;;
     esac
-    host=$(this_host)
+    host=$(this_host); mhost=$(machine_host)
     removed=$(now)
     hint="set $kind \`$name\` to $status ($removed) in the tracking comment by hand"
     local attempt=0 rc
@@ -363,7 +392,7 @@ cmd_mark() {
         [[ -n $cid ]] || { printf '%s\n' "$note"; return 0; }
         for r in ${rows[@]+"${rows[@]}"}; do
             IFS='|' read -r k nm h s c rm <<< "$r"
-            if [[ $k == "$kind" && $nm == "$name" && $s == active ]] && { [[ $kind == branch ]] || [[ $h == "$host" ]]; }; then
+            if [[ $k == "$kind" && $nm == "$name" && $s == active ]] && { [[ $kind == branch ]] || [[ $h == "$host" || $h == "$mhost" ]]; }; then
                 rows[$i]="$k|$nm|$h|$status|$c|$removed"
                 changed=1
             fi
@@ -417,6 +446,23 @@ cmd_confirm() {
     return 1
 }
 
+# cmd_holder <N>: print the Host of the issue's container row whose status is not removed (deleted is
+# a branch-only status); the newest Created (UTC) wins when several are live, the later row on a tie.
+# Read-only: it only calls load, which only reads.
+cmd_holder() {
+    [[ $# -eq 1 ]] || usage
+    valid_num "$1" || usage
+    local r k nm h s c rm best= best_c=
+    load "$1" "see the tracking comment of #$1 by hand"
+    for r in ${rows[@]+"${rows[@]}"}; do
+        IFS='|' read -r k nm h s c rm <<< "$r"
+        [[ $k == container && $s == active ]] || continue
+        if [[ -z $best_c || ! $c < $best_c ]]; then best=$h; best_c=$c; fi
+    done
+    [[ -n $best ]] || fail_record "no container of #$1 that is not removed is on record"
+    printf '%s\n' "$best"
+}
+
 main() {
     [[ $# -ge 1 ]] || usage
     local cmd=$1
@@ -427,7 +473,7 @@ main() {
             help_text
             exit 0
             ;;
-        add | mark | confirm) cur_cmd=$cmd ;;
+        add | mark | confirm | holder) cur_cmd=$cmd ;;
         *) usage ;;
     esac
     if wants_help "$@"; then
@@ -453,6 +499,7 @@ main() {
         add) cmd_add "$@" ;;
         mark) cmd_mark "$@" ;;
         confirm) cmd_confirm "$@" ;;
+        holder) cmd_holder "$@" ;;
     esac
 }
 

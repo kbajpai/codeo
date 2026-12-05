@@ -329,7 +329,20 @@ case_command_help_needs_nothing() {
     done
 }
 
+case_serve_names_who_runs_the_pool_verbs() {
+    h_setup
+    h_run "$script" help serve
+    [[ "$h_status" -eq 0 ]] || fail "status $h_status"
+    local flat
+    flat=$(tr '\n' ' ' <<<"$h_out" | tr -s ' ')
+    [[ "$flat" == *"authorize and deauthorize are the verbs add and remove use over SSH"* ]] || fail "no authorize/deauthorize sentence: $flat"
+    [[ "$flat" == *"holds is what the holder lookup of codeo shell, rm and done asks each host"* ]] || fail "no holds sentence"
+    [[ "$flat" != *"authorize, deauthorize and holds are"* ]] || fail "holds is still tied to add and remove"
+    [[ "$(<"$repo/.devcontainer/codeo.1")" == *"holds"*"\\fIN\\fR is what the holder lookup"* ]] || fail "man page lacks the holds sentence"
+}
+
 cases=(
+    case_serve_names_who_runs_the_pool_verbs
     case_overview_forms_agree
     case_overview_has_the_path_hint_only_when_off_path
     case_help_about_help
