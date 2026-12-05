@@ -44,6 +44,7 @@ case "$1 ${2:-}" in
             | map(select(.type as $t | ($omit|split(" ")|index($t)) == null))' ;;
     "api repos/"*"/rulesets")
         # The list carries no conditions or bypass actors, as on GitHub. GH_RULESETS_NONE: empty list.
+        [[ -z "${GH_RULESET_LIST_FAIL:-}" ]] || { echo "HTTP 403" >&2; exit 1; }
         [[ -z "${GH_RULESETS_NONE:-}" ]] || { echo '[]'; exit 0; }
         # GH_NO_TAG_RULESET leaves the tag ruleset (id 3) out of the list.
         if [[ -n "${GH_NO_TAG_RULESET:-}" ]]; then
@@ -55,7 +56,10 @@ case "$1 ${2:-}" in
         # CODEOWNERS is at GH_CODEOWNERS_AT (default .github/CODEOWNERS); GH_NO_CODEOWNERS has none.
         path=${2#repos/*/contents/}; path=${path%%\?*}
         [[ -z "${GH_NO_CODEOWNERS:-}" && "$path" == "${GH_CODEOWNERS_AT:-.github/CODEOWNERS}" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
-        echo '{"type":"file","name":"CODEOWNERS"}' ;;
+        # GH_CODEOWNERS_BODY is the file's text; GH_CODEOWNERS_NOBODY answers a file with no readable content.
+        if [[ -n "${GH_CODEOWNERS_NOBODY:-}" ]]; then echo '{"type":"file","name":"CODEOWNERS"}'; exit 0; fi
+        body=${GH_CODEOWNERS_BODY-$'/.github/ @me\n/.codeo/config.json @me\n'}
+        jq -n --arg b "$body" '{type:"file",name:"CODEOWNERS",encoding:"base64",content:($b|@base64)}' ;;
     "api repos/"*"/rulesets/"*)
         [[ -z "${GH_RULESET_FAIL:-}" ]] || { echo "HTTP 403" >&2; exit 1; }
         id=${2##*/}
@@ -72,10 +76,11 @@ case "$1 ${2:-}" in
                  bypass_actors:[{actor_id:5,actor_type:"RepositoryRole",bypass_mode:$mode}]}
                 | if $hidden != "" then del(.bypass_actors) else . end'
         else
-            jq -n --arg inc "${GH_PREFIXES:-refs/heads/feat/** refs/heads/fix/** refs/heads/docs/** refs/heads/chore/** refs/heads/issue/**}" '
+            jq -n --arg inc "${GH_PREFIXES:-refs/heads/feat/** refs/heads/fix/** refs/heads/docs/** refs/heads/chore/** refs/heads/issue/**}" \
+                --arg r "${GH_ISSUE_RULES:-deletion non_fast_forward}" '
                 {id:2,name:"issue branches",target:"branch",enforcement:"active",
                  conditions:{ref_name:{include:($inc|split(" ")),exclude:[]}},
-                 rules:[{type:"deletion"},{type:"non_fast_forward"}],
+                 rules:($r|split(" ")|map({type:.})),
                  bypass_actors:[{actor_id:5,actor_type:"RepositoryRole",bypass_mode:"always"}]}'
         fi ;;
     "api repos/"*)
@@ -83,6 +88,11 @@ case "$1 ${2:-}" in
     "project view")
         [[ "$3" != "${GH_BAD_PROJECT:-}" ]] || { echo "not found" >&2; exit 1; }
         echo '{}' ;;
+    "project field-list")
+        [[ -z "${GH_FIELDS_FAIL:-}" ]] || { echo "boom" >&2; exit 1; }
+        [[ -z "${GH_NO_STATUS:-}" ]] || { echo '{"fields":[{"name":"Title","type":"ProjectV2Field"}],"totalCount":1}'; exit 0; }
+        jq -n --arg o "${GH_STATUS_OPTS:-Backlog,Ready,In progress,In review,Done}" \
+            '{fields:[{name:"Title",type:"ProjectV2Field"},{name:"Status",type:"ProjectV2SingleSelectField",options:($o|split(",")|map({id:.,name:.}))}],totalCount:2}' ;;
     *) echo "unexpected gh $*" >&2; exit 1 ;;
 esac
 STUB
@@ -119,7 +129,29 @@ doctor_passes_a_healthy_project() {
     echo "$healthy" > .codeo/config.json
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 19 ]] || fail "expected nineteen ok lines"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 20 ]] || fail "expected twenty ok lines"
+}
+
+board_status_options_are_checked() {
+    echo "$healthy" > .codeo/config.json
+    run
+    grep -q '^ok board: every configured project is readable' <<<"$out" || fail "full set should pass: $out"
+    GH_STATUS_OPTS="Backlog,Ready,In progress,Done" run
+    grep -q '^fail board: .*Status lacks: In review' <<<"$out" || fail "missing option not named: $out"
+    grep -q 'project 2: Status lacks' <<<"$out" || fail "project number missing: $out"
+    jq '.board.statuses = {inReview: "Review"}' <<<"$healthy" > .codeo/config.json
+    GH_STATUS_OPTS="Backlog,Ready,In progress,Review,Done" run
+    grep -q '^ok board:' <<<"$out" || fail "renamed status not honoured: $out"
+    GH_STATUS_OPTS="Backlog,Ready,In progress,In review,Done" run
+    grep -q '^fail board: .*Status lacks: Review' <<<"$out" || fail "renamed status not required: $out"
+    echo "$healthy" > .codeo/config.json
+    GH_FIELDS_FAIL=1 run
+    grep -q '^fail board:' <<<"$out" || fail "unreadable field list passed: $out"
+    GH_NO_STATUS=1 run
+    grep -q '^fail board: .*no Status field' <<<"$out" || fail "missing Status field passed: $out"
+    jq '.board.projects = [2,5]' <<<"$healthy" > .codeo/config.json
+    run
+    grep -q '^ok board:' <<<"$out" || fail "plural projects: $out"
 }
 
 doctor_fails_when_the_board_scope_is_missing() {
@@ -235,7 +267,7 @@ doctor_fails_ruleset_branches_when_a_prefix_is_missing() {
 
 doctor_fails_ruleset_branches_without_chore() {
     echo "$healthy" > .codeo/config.json
-    GH_PREFIXES="refs/heads/feat/** refs/heads/fix/** refs/heads/docs/** refs/heads/issue/**" run
+    GH_PREFIXES="refs/heads/feat/** refs/heads/fix/** refs/heads/docs/**" run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: chore/**' <<<"$out" || fail "no chore failure: $out"
 }
@@ -273,9 +305,83 @@ doctor_reports_every_new_row_on_a_repository_with_no_rulesets() {
     for c in ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags; do
         grep -q "^fail $c: " <<<"$out" || fail "missing failure for $c: $out"
     done
+    grep -q '^ok ruleset-claims: ' <<<"$out" || fail "claims row missing when no ruleset exists: $out"
     grep -qxF 'fail ruleset-base: main lacks: pull_request, non_fast_forward, deletion' <<<"$out" || fail "base lacks wrong: $out"
     ! grep -Eqi 'unbound|syntax error|line [0-9]+:' <<<"$out" || fail "crash leaked: $out"
-    [[ $(wc -l <<<"$out") -eq 19 ]] || fail "expected one line per check: $out"
+    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check: $out"
+}
+
+doctor_ruleset_branches_wants_only_cut_prefixes() {
+    echo "$healthy" > .codeo/config.json
+    GH_PREFIXES="refs/heads/feat/** refs/heads/fix/** refs/heads/docs/** refs/heads/chore/**" run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    grep -qxF 'ok ruleset-branches: chore/**, docs/**, feat/** and fix/** block deletion and force-push' <<<"$out" || fail "issue/** still required: $out"
+}
+
+doctor_ruleset_review_requires_codeowners_paths() {
+    echo "$healthy" > .codeo/config.json
+    GH_CODEOWNERS_BODY=$'/.github/ @me\n' run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    grep -qxF 'fail ruleset-review: CODEOWNERS lacks an entry for /.codeo/config.json' <<<"$out" || fail "no config.json failure: $out"
+    GH_CODEOWNERS_BODY=$'/.codeo/config.json @me\n' run
+    grep -qxF 'fail ruleset-review: CODEOWNERS lacks an entry for /.github/' <<<"$out" || fail "no .github failure: $out"
+    GH_CODEOWNERS_BODY=$'# /.github/ @me\n/.github/x @me\n/.codeo/config.json\n' run
+    grep -qxF 'fail ruleset-review: CODEOWNERS lacks an entry for /.github/, /.codeo/config.json' <<<"$out" || fail "comment or ownerless line accepted: $out"
+    GH_CODEOWNERS_NOBODY=1 run
+    grep -q '^fail ruleset-review: .*cannot read' <<<"$out" || fail "an unreadable body passed: $out"
+    run
+    [[ $rc -eq 0 ]] || fail "both paths present should pass: $out"
+    grep -q '^ok ruleset-review: ' <<<"$out" || fail "no ok line: $out"
+}
+
+doctor_ruleset_review_accepts_covering_codeowners() {
+    echo "$healthy" > .codeo/config.json
+    local body
+    for body in $'* @team\n' $'/** @team\n' $'.github/ @a\n.codeo/ @a\n' $'/.github/** @a\n/.codeo/** @a\n' \
+        $'.github/** a@b.co\n.codeo/config.json @a\n' $'**\t@team\n'; do
+        GH_CODEOWNERS_BODY=$body run
+        grep -q '^ok ruleset-review: ' <<<"$out" || fail "covering CODEOWNERS refused ($body): $out"
+    done
+    GH_CODEOWNERS_BODY=$'/docs/ @a\n' run
+    grep -qxF 'fail ruleset-review: CODEOWNERS lacks an entry for /.github/, /.codeo/config.json' <<<"$out" || fail "uncovering file accepted: $out"
+    GH_CODEOWNERS_BODY=$'* \n# * @a\n' run
+    grep -q '^fail ruleset-review: CODEOWNERS lacks' <<<"$out" || fail "ownerless star accepted: $out"
+}
+
+doctor_ruleset_review_patterns_are_not_glob_expanded() {
+    echo "$healthy" > .codeo/config.json
+    mkdir -p .github; : > .github/x
+    GH_CODEOWNERS_BODY=$'.github/** @a\n.codeo/** @a\n' run
+    rm -f .github/x; rmdir .github 2>/dev/null || true
+    grep -q '^ok ruleset-review: ' <<<"$out" || fail "a glob pattern was expanded against the cwd: $out"
+    GH_CODEOWNERS_BODY=$'/docs/ *\n' run
+    grep -q '^fail ruleset-review: CODEOWNERS lacks' <<<"$out" || fail "a star owner accepted: $out"
+}
+
+doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs() {
+    echo "$healthy" > .codeo/config.json
+    run
+    grep -qxF 'ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/**' <<<"$out" || fail "shipped shape did not pass: $out"
+    GH_PREFIXES="refs/heads/**" run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    grep -qxF 'fail ruleset-claims: issue branches blocks codeo-claim/** and codeo-live/**: it covers them with creation, update, deletion or non_fast_forward' <<<"$out" || fail "no claims failure: $out"
+    GH_PREFIXES="~ALL" GH_ISSUE_RULES="creation" run
+    grep -q '^fail ruleset-claims: issue branches blocks codeo-claim/\*\* and codeo-live/\*\*' <<<"$out" || fail "~ALL passed: $out"
+    GH_PREFIXES="refs/heads/codeo-live/**" run
+    grep -q '^fail ruleset-claims: issue branches blocks codeo-live/\*\*:' <<<"$out" || fail "explicit live pattern passed: $out"
+    GH_PREFIXES="refs/heads/codeo-claim/**" run
+    grep -q '^fail ruleset-claims: issue branches blocks codeo-claim/\*\*:' <<<"$out" || fail "explicit claim pattern passed: $out"
+    GH_PREFIXES="~ALL" GH_ISSUE_RULES="pull_request" run
+    grep -q '^ok ruleset-claims: ' <<<"$out" || fail "a rule that blocks nothing failed: $out"
+}
+
+doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read() {
+    echo "$healthy" > .codeo/config.json
+    GH_RULESET_FAIL=1 run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    grep -q '^fail ruleset-claims: could not read' <<<"$out" || fail "unreadable ruleset passed: $out"
+    GH_RULESET_LIST_FAIL=1 run
+    grep -q '^fail ruleset-claims: could not read' <<<"$out" || fail "an unreadable list passed: $out"
 }
 
 doctor_reports_every_failure_not_only_the_first() {
@@ -285,14 +391,14 @@ doctor_reports_every_failure_not_only_the_first() {
     for c in gh-scopes board ruleset suites; do
         grep -q "^fail $c: " <<<"$out" || fail "missing failure for $c"
     done
-    [[ $(wc -l <<<"$out") -eq 19 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check"
 }
 
 doctor_survives_an_unusable_config() {
     echo '{"schema":9,"repo":{"owner":"a","name":"b"},"baseBranch":"main"}' > .codeo/config.json
     run
     grep -q '^fail config: ' <<<"$out" && grep -q '^fail schema: ' <<<"$out" || fail "config/schema failures"
-    [[ $(wc -l <<<"$out") -eq 19 ]] || fail "later checks did not run"
+    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "later checks did not run"
 }
 
 doctor_reports_a_todo_marker_as_a_config_failure_and_skips_the_ruleset() {
@@ -325,14 +431,14 @@ doctor_reports_an_unauthenticated_gh_without_hanging() {
     out=$(GH_AUTH_FAIL=1 timeout 20 bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -ne 0 && $rc -ne 124 ]] || fail "expected a prompt non-zero exit, got $rc"
     grep -q '^fail gh-auth: ' <<<"$out" || fail "no gh-auth failure"
-    [[ $(wc -l <<<"$out") -eq 19 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check"
 }
 
-doctor_outside_a_repository_prints_nineteen_lines_and_fails_cleanly() {
+doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly() {
     local outside; outside=$(mktemp -d "$work/outside.XXXXXX")
     out=$(cd "$outside" && bash "$script" 2>&1) && rc=0 || rc=$?
     [[ $rc -ne 0 ]] || fail "expected non-zero"
-    [[ $(wc -l <<<"$out") -eq 19 ]] || fail "expected one line per check"
+    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected one line per check"
     ! grep -Eqi 'unbound|traceback|syntax error|line [0-9]+:' <<<"$out" || fail "stack trace leaked"
 }
 
@@ -404,7 +510,7 @@ doctor_overlays_fail_names_file_section_and_known_points() {
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -q '^fail overlays: .*plan.md: ## plan-shpae is not an extension point of plan (known: plan-shape, wiki-rules)' <<<"$out" || fail "no section failure: $out"
     grep -q 'nosuch.md: no extension points for skill nosuch' <<<"$out" || fail "no unknown-skill failure: $out"
-    [[ $(wc -l <<<"$out") -eq 19 ]] || fail "overlays must stay one line: $out"
+    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "overlays must stay one line: $out"
 }
 
 doctor_superpowers_fail_with_install_command() {
@@ -447,7 +553,7 @@ doctor_overlays_fail_on_a_duplicate_section() {
     CODEO_EXTENSION_POINTS="$reg" run
     rm -rf .codeo/overlays
     grep -q '^fail overlays: plan.md: duplicate section ## plan-shape' <<<"$out" || fail "no duplicate failure: $out"
-    [[ $(wc -l <<<"$out") -eq 19 ]] || fail "overlays must stay one line: $out"
+    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "overlays must stay one line: $out"
 }
 
 doctor_overlays_hint_at_a_double_space_heading() {
@@ -513,7 +619,7 @@ doctor_priority_labels_ok_when_all_four_exist() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     grep -q '^ok priority-labels: all four exist' <<<"$out" || fail "no priority-labels line: $out"
-    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected twenty lines: $out"
+    [[ $(wc -l <<<"$out") -eq 21 ]] || fail "expected twenty-one lines: $out"
 }
 
 doctor_priority_labels_fail_names_the_missing_one() {
@@ -539,7 +645,7 @@ doctor_priority_labels_say_nothing_when_off() {
         GH_LABELS_FAIL=1 run
         [[ $rc -eq 0 ]] || fail "expected exit 0 for '$v', got $rc: $out"
         ! grep -q 'priority-labels' <<<"$out" || fail "line printed for '$v': $out"
-        [[ $(wc -l <<<"$out") -eq 19 ]] || fail "expected nineteen lines for '$v': $out"
+        [[ $(wc -l <<<"$out") -eq 20 ]] || fail "expected twenty lines for '$v': $out"
     done
 }
 
@@ -748,7 +854,7 @@ doctor_plugin_pin_fails_on_an_older_or_newer_pin() {
             [[ $line == *"move"*plugin.ref*".claude/settings.json"*"v$plugin_version"* ]] || fail "no move-the-pin advice for $ref: $line"
             [[ $line != *curl* && $line != *"install the pinned release"* ]] || fail "newer plugin told to downgrade: $line"
         fi
-        [[ $(wc -l <<<"$out") -eq 19 ]] || fail "other checks did not print: $out"
+        [[ $(wc -l <<<"$out") -eq 20 ]] || fail "other checks did not print: $out"
         grep -q '^ok config: ' <<<"$out" || fail "config line missing: $out"
     done
 }
@@ -948,10 +1054,10 @@ doctor_markdown_prints_one_row_per_check() {
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     [[ $(sed -n 1p <<<"$out") == '| Check | Status | Detail |' ]] || fail "no header: $out"
     [[ $(sed -n 2p <<<"$out") == '|---|---|---|' ]] || fail "no separator: $out"
-    [[ $(grep -c '^| .* | ✅ |' <<<"$out") -eq 19 ]] || fail "expected nineteen ok rows: $out"
+    [[ $(grep -c '^| .* | ✅ |' <<<"$out") -eq 20 ]] || fail "expected twenty ok rows: $out"
     [[ $(grep -c '^ok ' <<<"$out") -eq 0 ]] || fail "plain lines leaked: $out"
     local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
-    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
+    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
 }
 
 doctor_markdown_marks_a_failing_check() {
@@ -962,7 +1068,7 @@ doctor_markdown_marks_a_failing_check() {
     out=$md_out
     grep -qxF '| ruleset | ❌ | main does not require: qc-verdict |' <<<"$md_out" || fail "no failing row"
     [[ $(grep -c '^| .* | ❌ |' <<<"$md_out") -eq 1 ]] || fail "expected exactly one failing row"
-    [[ $(grep -c '^| .* | ✅ |' <<<"$md_out") -eq 18 ]] || fail "other rows not ok"
+    [[ $(grep -c '^| .* | ✅ |' <<<"$md_out") -eq 19 ]] || fail "other rows not ok"
     GH_CHECKS="tests" run
     [[ $rc -eq $md_rc ]] || fail "plain exit $rc differs from markdown exit $md_rc"
 }
@@ -982,7 +1088,7 @@ doctor_without_the_flag_is_unchanged() {
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc"
     ! grep -q '^|' <<<"$out" || fail "a table line in plain output"
-    [[ $(grep -c '^ok ' <<<"$out") -eq 19 ]] || fail "expected nineteen ok lines"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 20 ]] || fail "expected twenty ok lines"
 }
 
 doctor_rejects_an_unknown_argument() {
@@ -1027,7 +1133,7 @@ doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key() {
     run
     line=$(keys_line)
     [[ $line == 'fail config-keys: unknown key environment.hooks.preflght (misspelt, or written for a newer codeo); did you mean environment.hooks.preflight?' ]] || fail "hooks: $line"
-    [[ $(wc -l <<<"$out") -eq 19 ]] || fail "other checks did not print: $out"
+    [[ $(wc -l <<<"$out") -eq 20 ]] || fail "other checks did not print: $out"
 }
 
 doctor_config_keys_reaches_into_arrays_of_objects() {
@@ -1044,7 +1150,7 @@ doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away() {
 
 doctor_config_keys_lets_the_free_maps_name_anything() {
     jq '.board.statuses = {ready: "Todo", "Any Thing": "x", deep: {a: 1}} | .labelTypes = {enhancement: "feat", "my label": "chore"}' <<<"$healthy" > .codeo/config.json
-    run
+    GH_STATUS_OPTS="Backlog,Todo,In progress,In review,Done" run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "free map: $out"
 }
@@ -1223,16 +1329,16 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
     doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
     doctor_reports_an_unauthenticated_gh_without_hanging \
-    doctor_outside_a_repository_prints_nineteen_lines_and_fails_cleanly \
+    doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly \
     doctor_does_not_call_an_unusable_config_no_board doctor_accepts_a_token_that_sends_no_scopes_header \
     doctor_names_the_right_command_when_build_is_empty doctor_encodes_a_slash_in_the_base_branch \
     doctor_requires_bash_4_3 doctor_codename_ok_when_valid doctor_codename_ok_when_not_set \
     doctor_codename_fails_when_malformed doctor_codename_is_skipped_when_the_config_is_unusable \
-    doctor_reports_a_todo_marker_as_a_config_failure_and_skips_the_ruleset doctor_passes_a_healthy_project doctor_fails_when_the_board_scope_is_missing \
+    doctor_reports_a_todo_marker_as_a_config_failure_and_skips_the_ruleset doctor_passes_a_healthy_project board_status_options_are_checked doctor_fails_when_the_board_scope_is_missing \
     doctor_ignores_the_project_scope_without_a_board doctor_fails_when_a_suite_command_is_not_installed \
     doctor_fails_when_the_ruleset_lacks_a_required_check doctor_reports_every_failure_not_only_the_first \
     doctor_survives_an_unusable_config \
-    doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets \
+    doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_wants_only_cut_prefixes doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_review_accepts_covering_codeowners doctor_ruleset_review_patterns_are_not_glob_expanded doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read \
     doctor_priority_labels_ok_when_all_four_exist doctor_priority_labels_fail_names_the_missing_one \
     doctor_priority_labels_fail_when_labels_cannot_be_read doctor_priority_labels_say_nothing_when_off \
     doctor_priority_labels_say_nothing_when_the_config_is_unusable \

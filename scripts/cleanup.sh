@@ -15,6 +15,11 @@
 #                                           which a hosted session cannot delete); <command> is one `git push origin --delete` naming
 #                                           each such branch of any login whose name segments are only letters, digits, `.`, `_` and `-` (the claim: exactly
 #                                           codeo-claim/<N>). Read from the refs the fetch pruned; none, no line.
+#                                           Only the caller's own per-login branches (label matched case-insensitively against the
+#                                           login from `github.sh user login`) and the one-segment names go in the command. Another login's branch
+#                                           is a separate row, `<N> TAB leftover TAB left for <login>: <branch>`, which is a note and no command.
+#                                           When the caller's login cannot be read, no per-login branch goes in a command and one row says so:
+#                                           `<N> TAB leftover TAB your GitHub login could not be read, so no per-login live branch is listed: <branches>`.
 #       An issue that passes every proof but has a removal record on origin's codeo/intake (see `record`) is not listed
 #       (its leftover line still is), and stderr says `cleanup: note: <k> issue(s) with a recorded removal are not listed`.
 #       A record never hides a failed proof: an issue that fails one is listed as failed, recorded or not.
@@ -52,6 +57,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/machine.sh"
 die() { echo "cleanup: $*" >&2; exit 1; }
 
 mode=list
@@ -190,13 +196,30 @@ name_proof() {
 # ls-remote prints nothing and would read as "none"). Only names that are exactly codeo-live/<N>/<segment> or codeo-live/<N>/<segment>/<segment> (a segment is letters, digits, . _ -, so the older one-segment and the per-login layouts both go in, every login's) or codeo-claim/<N>
 # go in (the five proofs that the issue is finished passed, so its branches are deletable whatever the container name): anyone with push access can name a branch with shell metacharacters, and the engineer runs what is printed.
 leftover_proof() {
-    local n=$1 name names=()
+    local n=$1 name label names=() others=() unknown=() me= my_label= resolved=0
     while IFS= read -r name; do
         [[ $name =~ ^codeo-live/$n/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ || $name == "codeo-claim/$n" ]] || continue
+        if [[ $name =~ ^codeo-live/$n/([A-Za-z0-9._-]+)/[A-Za-z0-9._-]+$ ]]; then
+            # Another login's signal is theirs to delete: a note row, never a command. The caller is resolved once, only when needed.
+            if ((! resolved)); then
+                me=$(bash "$github" user login </dev/null 2>/dev/null) || me=
+                [[ -z $me ]] || my_label=$(codeo_ref_label "$me")
+                resolved=1
+            fi
+            if [[ -z $my_label ]]; then unknown+=("$name"); continue; fi
+            label=${BASH_REMATCH[1]}
+            if [[ ${label,,} != "${my_label,,}" ]]; then others+=("$name"); continue; fi
+        fi
         names+=("$name")
     done < <(git for-each-ref --format='%(refname:strip=3)' "refs/remotes/origin/codeo-live/$n/" "refs/remotes/origin/codeo-claim/$n")
-    ((${#names[@]})) || return 0
-    printf '%s\tleftover\tgit push origin --delete %s\n' "$n" "${names[*]}"
+    if ((${#names[@]})); then printf '%s\tleftover\tgit push origin --delete %s\n' "$n" "${names[*]}"; fi
+    for name in ${others[@]+"${others[@]}"}; do
+        label=${name#"codeo-live/$n/"}
+        printf '%s\tleftover\tleft for %s: %s\n' "$n" "${label%%/*}" "$name"
+    done
+    if ((${#unknown[@]})); then
+        printf '%s\tleftover\tyour GitHub login could not be read, so no per-login live branch is listed: %s\n' "$n" "${unknown[*]}"
+    fi
 }
 
 hidden=0

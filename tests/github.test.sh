@@ -771,6 +771,10 @@ assert_eq "stdout empty" "" "$out"
 assert_contains "stderr names the failure" "label create priority: high" "$(cat "$err_file")"
 
 printf 'live: 104 m\n' > "$scratch_dir/live-msg.txt"
+own_login() { write_fixture GET user <<'JSON'
+{"login":"alice"}
+JSON
+}
 ref_fixtures() {
     write_fixture GET "repos/$repo/git/ref/heads/main" <<'JSON'
 {"object":{"sha":"b1"}}
@@ -786,17 +790,18 @@ JSON
 case_desc="ref_put_creates_a_parentless_commit_and_moves_the_ref"
 reset_case
 ref_fixtures
-write_fixture PATCH "repos/$repo/git/refs/codeo/live/104/m" <<'JSON'
+own_login
+write_fixture PATCH "repos/$repo/git/refs/codeo/live/104/alice/m" <<'JSON'
 {}
 JSON
-if out=$(bash "$script" ref put refs/codeo/live/104/m "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
+if out=$(bash "$script" ref put refs/codeo/live/104/alice/m "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
 assert_eq "exit code" 0 "$rc"
 assert_eq "stdout is the new sha" "c1" "$out"
 log=$(cat "$calls_log")
 assert_contains "commit POST" "METHOD=POST PATH=repos/$repo/git/commits" "$log"
 assert_contains "commit tree" "FIELD=tree=t1" "$log"
 assert_eq "no parents field" 0 "$(grep -c 'parents' <<<"$log" || true)"
-assert_contains "ref PATCH" "METHOD=PATCH PATH=repos/$repo/git/refs/codeo/live/104/m" "$log"
+assert_contains "ref PATCH" "METHOD=PATCH PATH=repos/$repo/git/refs/codeo/live/104/alice/m" "$log"
 assert_contains "ref sha" "FIELD=sha=c1" "$log"
 assert_contains "ref force" "FIELD=force=true" "$log"
 assert_contains "author name" "FIELD=author[name]=codeo-live" "$log"
@@ -807,20 +812,22 @@ assert_contains "committer email" "FIELD=committer[email]=codeo-live@invalid" "$
 case_desc="ref_put_creates_the_ref_when_it_does_not_exist"
 reset_case
 ref_fixtures
-mark_fail PATCH "repos/$repo/git/refs/codeo/live/104/m"
+own_login
+mark_fail PATCH "repos/$repo/git/refs/codeo/live/104/alice/m"
 write_fixture POST "repos/$repo/git/refs" <<'JSON'
 {}
 JSON
-if out=$(bash "$script" ref put refs/codeo/live/104/m "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
+if out=$(bash "$script" ref put refs/codeo/live/104/alice/m "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
 assert_eq "exit code" 0 "$rc"
 assert_eq "stdout is the new sha" "c1" "$out"
 log=$(cat "$calls_log")
 assert_contains "ref POST" "METHOD=POST PATH=repos/$repo/git/refs" "$log"
-assert_contains "ref name" "FIELD=ref=refs/codeo/live/104/m" "$log"
+assert_contains "ref name" "FIELD=ref=refs/codeo/live/104/alice/m" "$log"
 
-case_desc="ref_put_accepts_login_segment"
+case_desc="ref_put_own_login_still_works"
 reset_case
 ref_fixtures
+own_login
 write_fixture PATCH "repos/$repo/git/refs/codeo/live/104/alice/m" <<'JSON'
 {}
 JSON
@@ -881,7 +888,68 @@ for bad in refs/codeo/live/104 refs/codeo/live/x/m refs/codeo/live/104/a/b/c; do
     assert_eq "no gh call for $bad" "" "$(cat "$calls_log")"
 done
 
-case_desc="ref_delete_removes_the_ref"
+case_desc="ref_put_refuses_another_login"
+reset_case
+ref_fixtures
+own_login
+if out=$(bash "$script" ref put refs/codeo/live/12/bob/laptop "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_contains "stderr" "ref put: refs/codeo/live/12/bob/laptop belongs to bob, you are alice" "$(cat "$err_file")"
+assert_eq "no write call" 0 "$(grep -cE 'METHOD=(POST|PATCH|DELETE)' "$calls_log" || true)"
+
+case_desc="ref_delete_refuses_another_login"
+reset_case
+own_login
+if out=$(bash "$script" ref delete refs/codeo/live/12/bob/laptop 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_contains "stderr" "ref delete: refs/codeo/live/12/bob/laptop belongs to bob, you are alice" "$(cat "$err_file")"
+assert_eq "no write call" 0 "$(grep -cE 'METHOD=(POST|PATCH|DELETE)' "$calls_log" || true)"
+
+case_desc="ref_put_login_match_is_case_insensitive"
+reset_case
+ref_fixtures
+own_login
+write_fixture PATCH "repos/$repo/git/refs/codeo/live/104/Alice/m" <<'JSON'
+{}
+JSON
+if out=$(bash "$script" ref put refs/codeo/live/104/Alice/m "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+
+case_desc="ref_delete_own_login_works"
+reset_case
+own_login
+write_fixture DELETE "repos/$repo/git/refs/codeo/live/104/alice/m" <<'JSON'
+{}
+JSON
+if out=$(bash "$script" ref delete refs/codeo/live/104/alice/m 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_contains "call" "METHOD=DELETE PATH=repos/$repo/git/refs/codeo/live/104/alice/m" "$(cat "$calls_log")"
+
+case_desc="ref_put_legacy_two_segment_refuses"
+reset_case
+ref_fixtures
+own_login
+if out=$(bash "$script" ref put refs/codeo/live/104/m "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_contains "stderr" "ref put: refs/codeo/live/104/m has no login segment" "$(cat "$err_file")"
+assert_eq "no write call" 0 "$(grep -cE 'METHOD=(POST|PATCH|DELETE)' "$calls_log" || true)"
+
+case_desc="ref_put_refuses_when_the_login_cannot_be_resolved"
+reset_case
+ref_fixtures
+mark_fail GET user
+if out=$(env -u CLAUDE_CODE_REMOTE -u CODEO_GITHUB_LOGIN bash "$script" ref put refs/codeo/live/104/alice/m "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "no write call" 0 "$(grep -cE 'METHOD=(POST|PATCH|DELETE)' "$calls_log" || true)"
+
+case_desc="ref_delete_with_login_refuses_when_the_login_cannot_be_resolved"
+reset_case
+mark_fail GET user
+if out=$(env -u CLAUDE_CODE_REMOTE -u CODEO_GITHUB_LOGIN bash "$script" ref delete refs/codeo/live/104/alice/m 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "no write call" 0 "$(grep -cE 'METHOD=(POST|PATCH|DELETE)' "$calls_log" || true)"
+
+case_desc="ref_delete_legacy_two_segment_still_works"
 reset_case
 write_fixture DELETE "repos/$repo/git/refs/codeo/live/104/m" <<'JSON'
 {}

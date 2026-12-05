@@ -10,6 +10,10 @@ approve their own pull request, so every merge by the owner is a recorded bypass
 issue-branch and tag rulesets let the admin bypass them always, so they constrain other people and
 accidents, not the owner.
 
+The token the commands below use needs the `repo` and `project` scopes. Run `gh auth refresh -s project`
+once if `gh auth status` does not list `project`; `bash scripts/doctor.sh` checks it in its `gh-scopes`
+row.
+
 1. Create the public repository, empty:
 
    ```bash
@@ -58,6 +62,13 @@ accidents, not the owner.
    bash tools/rulesets.sh check
    bash scripts/doctor.sh
    ```
+
+   `doctor` includes the ruleset checks: `ruleset-branches` wants `chore/**` and the label
+   prefixes, `ruleset-review` wants CODEOWNERS entries for `/.github/` and `/.codeo/config.json`, and
+   `ruleset-claims` fails when an active branch ruleset that covers all branches, or names
+   `codeo-claim/**` or `codeo-live/**` directly, restricts creation, update, deletion or force-push on
+   them. Its `board` row also checks that the project's Status field has the five column
+   names.
 
    The list must show all four rulesets as `active`, and `bash tools/rulesets.sh check` and
    `bash scripts/doctor.sh` must both exit 0 before the next step. Once a second collaborator

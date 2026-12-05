@@ -119,6 +119,10 @@ STUB
     # The script itself calls these (the record is hashed, the export made in a scratch directory); the stub docker stays builtins only.
     local tool
     for tool in mktemp tr sha256sum rm; do ln -sf "$(command -v "$tool")" "$cm_dir/bin/$tool"; done
+    # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login); id -un answers STUB_OSUSER.
+    printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$cm_dir/bin/gh"
+    printf '#!/bin/bash\necho "${STUB_OSUSER:-tester}"\n' >"$cm_dir/bin/id"
+    chmod +x "$cm_dir/bin/gh" "$cm_dir/bin/id"
     mkdir -p "$cm_dir/tmp"
     cat >"$cm_dir/track.sh" <<'TRK'
 d=${0%/track.sh}
@@ -132,7 +136,7 @@ TRK
 # cm_run <args...>: run the script with only the stub on PATH; sets cm_rc, cm_out, cm_err.
 cm_run() {
     cm_rc=0
-    export CODEO_OWNER=tester
+    export STUB_LOGIN=tester
     # Per-case settings: cm_git_bin (a directory with git, put on PATH after bin/), CM_GIT_NAME and
     # CM_GIT_EMAIL (the host's GIT_AUTHOR_*), CM_CONTEXT (the host's CODEO_CONTEXT).
     [[ -e "$cm_dir/gitconfig" ]] || : >"$cm_dir/gitconfig"

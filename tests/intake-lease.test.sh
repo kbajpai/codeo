@@ -122,6 +122,34 @@ default_config=$(config_with "$(jq -n --argjson hooks "$env_hooks_json" '{resour
 no_env_config=$(config_with null)
 no_resource_config=$(config_with "$(jq -n --argjson hooks "$env_hooks_json" '{hooks: $hooks}')")
 
+# A copy of the plugin whose lock.sh verify answers $LOCK_VERIFY_RC (default 1) and whose live.sh
+# fetch fails under LIVE_FETCH_FAILS=1; every other live.sh verb is the real one.
+stub_plugin="$scratch_root/stub-plugin"
+mkdir -p "$stub_plugin/.claude-plugin"
+cp -R "$plugin_root/scripts" "$plugin_root/lib" "$stub_plugin/"
+cp "$plugin_root/.claude-plugin/plugin.json" "$stub_plugin/.claude-plugin/plugin.json"
+mv "$stub_plugin/scripts/live.sh" "$stub_plugin/scripts/live-real.sh"
+cat > "$stub_plugin/scripts/live.sh" <<'STUB'
+#!/usr/bin/env bash
+if [[ ${1:-} == fetch && ${LIVE_FETCH_FAILS:-} == 1 ]]; then echo "live: could not fetch — origin said no" >&2; exit 1; fi
+exec bash "$(dirname "${BASH_SOURCE[0]}")/live-real.sh" "$@"
+STUB
+mv "$stub_plugin/scripts/lock.sh" "$stub_plugin/scripts/lock-real.sh"
+cat > "$stub_plugin/scripts/lock.sh" <<'STUB'
+#!/usr/bin/env bash
+[[ ${1:-} == verify ]] || exit 1
+if [[ ${LOCK_VERIFY_HOSTED:-} == 1 ]]; then
+    # A hosted session: passes only with --recorded-override and a matching line in the dossier.
+    if [[ " $* " == *" --recorded-override "* ]] && grep -qE '^- [0-9-]+ — override: [^ ]+ over unverified: "' .codeo/7/init.md 2>/dev/null; then exit 0; fi
+    echo "codeo: alice is not verified (hosted web session)" >&2
+    exit 1
+fi
+[[ ${LOCK_VERIFY_RC:-1} == 0 ]] || echo "lock: the verified login is not this issue's owner" >&2
+exit "${LOCK_VERIFY_RC:-1}"
+STUB
+real_intake=$intake
+stub_intake="$stub_plugin/scripts/intake.sh"
+
 failures=0
 case_desc=
 assert_eq() {
@@ -201,8 +229,27 @@ run_full() {
     : > "$HOOK_LOG"
     : > "$CHANGE_LOG"
     err_file=$scratch_root/stderr
-    out=$(cd "$clone" && CODEO_MACHINE=${CHECKOUT:-box-a} PATH="$stub_bin:$PATH" bash "$intake" "$@" 2>"$err_file") || status=$?
+    # wait and release-all need the issue's verified owner: unless a case says otherwise, this checkout's
+    # lock names the issue and the stubbed lock.sh verify passes (LOCK_VERIFY_RC=1 refuses it).
+    local bin=$intake rc= saved=
+    if [[ ${1:-} == lease && $bin == "$real_intake" ]]; then
+        local n=
+        case ${2:-} in wait) n=${4:-} ;; release-all) n=${3:-} ;; esac
+        if [[ -n $n && -z ${NO_LOCK:-} ]]; then
+            # The case's own lock file, if any, comes back afterwards.
+            saved=$scratch_root/active.saved
+            rm -f "$saved"
+            if [[ -f $clone/.codeo/active ]]; then cp "$clone/.codeo/active" "$saved"; else saved=none; fi
+            mkdir -p "$clone/.codeo"
+            printf 'issue: %s\n' "$n" > "$clone/.codeo/active"
+        fi
+        case ${2:-} in wait | release-all) bin=$stub_intake rc=${LOCK_VERIFY_RC:-0} ;; esac
+    fi
+    out=$(cd "$clone" && CODEO_MACHINE=${CHECKOUT:-box-a} PATH="$stub_bin:$PATH" env ${rc:+LOCK_VERIFY_RC=$rc} bash "$bin" "$@" 2>"$err_file") || status=$?
     err=$(cat "$err_file")
+    if [[ -n $saved ]]; then
+        if [[ $saved == none ]]; then rm -f "$clone/.codeo/active"; else cp "$saved" "$clone/.codeo/active"; fi
+    fi
 }
 changes() { grep -c '^change' "$CHANGE_LOG" || true; }
 hooks_run() { cut -d' ' -f1 "$HOOK_LOG" | paste -sd' ' -; }
@@ -1483,26 +1530,6 @@ assert_contains "the earlier-recorded wait is first" "#5's turn" "$err"
 
 # --- lease steal -------------------------------------------------------------------------------
 
-# A copy of the plugin whose lock.sh verify answers $LOCK_VERIFY_RC (default 1) and whose live.sh
-# fetch fails under LIVE_FETCH_FAILS=1; every other live.sh verb is the real one.
-stub_plugin="$scratch_root/stub-plugin"
-mkdir -p "$stub_plugin/.claude-plugin"
-cp -R "$plugin_root/scripts" "$plugin_root/lib" "$stub_plugin/"
-cp "$plugin_root/.claude-plugin/plugin.json" "$stub_plugin/.claude-plugin/plugin.json"
-mv "$stub_plugin/scripts/live.sh" "$stub_plugin/scripts/live-real.sh"
-cat > "$stub_plugin/scripts/live.sh" <<'STUB'
-#!/usr/bin/env bash
-if [[ ${1:-} == fetch && ${LIVE_FETCH_FAILS:-} == 1 ]]; then echo "live: could not fetch — origin said no" >&2; exit 1; fi
-exec bash "$(dirname "${BASH_SOURCE[0]}")/live-real.sh" "$@"
-STUB
-mv "$stub_plugin/scripts/lock.sh" "$stub_plugin/scripts/lock-real.sh"
-cat > "$stub_plugin/scripts/lock.sh" <<'STUB'
-#!/usr/bin/env bash
-[[ ${1:-} == verify ]] || exit 1
-exit "${LOCK_VERIFY_RC:-1}"
-STUB
-real_intake=$intake
-stub_intake="$stub_plugin/scripts/intake.sh"
 
 # A clone on a branch origin does not have, so the holder's branch counts for nothing.
 steal_world() { # <resource> [holder issue]
@@ -2039,6 +2066,137 @@ assert_not_contains "no false race line" "concurrent steal" "$(cat "$race_dir/e"
 assert_eq "hooks ran once" "start preflight activate" "$(hooks_run)"
 assert_eq "one stolen record" 1 "$(stolen_files | grep -c . || true)"
 assert_contains "caller holds" "checkout: box-b" "$(lease_on dev)"
+
+# --- F2 (#194): a lease record with no readable issue line is unreadable, not free -------------------
+
+# Publishes a dev lease with by: and checkout: but no issue: line, as another engineer's checkout.
+unreadable_world() {
+    fresh_env
+    t=$(mktemp -d "$scratch_root/unreadable.XXXXXX")
+    git clone -q -b codeo/intake "$o" "$t"
+    mkdir -p "$t/.codeo/intake/leases"
+    printf 'by:      carol\ncheckout: box-z\nsince:   2030-01-01T00:00:00Z\n' > "$t/.codeo/intake/leases/dev.md"
+    git -C "$t" add -f .codeo/intake/leases/dev.md
+    git -C "$t" commit -qm "a lease with no issue line"
+    git -C "$t" push -q origin codeo/intake
+    rm -rf "$t"
+    before=$(git -C "$o" rev-parse codeo/intake)
+}
+
+for verb in take check release; do
+    case_desc="a_lease_without_an_issue_line_is_not_free ($verb)"
+    unreadable_world
+    case $verb in
+        take) run_full "$c" lease take dev 9 x ;;
+        check) run_full "$c" lease check dev 9 ;;
+        release) run_full "$c" lease release dev 9 ;;
+    esac
+    assert_eq "exit" 2 "$status"
+    assert_contains "says unreadable" "dev's lease record is unreadable — nothing was changed" "$err"
+    assert_eq "origin unchanged" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+    assert_eq "no hooks" "" "$(cat "$HOOK_LOG")"
+    assert_eq "no change hook" 0 "$(changes)"
+done
+
+# unreadable_world's record is also unreadable to the other callers of holder: steal, release-all,
+# wait and the lease list. Each refuses (or shows the record as unreadable) and changes nothing.
+for verb in steal wait release-all; do
+    case_desc="an_unreadable_lease_is_refused_not_skipped ($verb)"
+    unreadable_world
+    case $verb in
+        steal) LEASE_LOGIN=alice run_full "$c" lease steal dev 9 "box died" ;;
+        wait) run_full "$c" lease wait dev 9 ;;
+        release-all) run_full "$c" lease release-all 9 ;;
+    esac
+    assert_eq "exit" 2 "$status"
+    assert_contains "says unreadable" "dev's lease record is unreadable — nothing was changed" "$err"
+    assert_eq "origin unchanged" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+    assert_eq "no hooks" "" "$(cat "$HOOK_LOG")"
+    assert_eq "no change hook" 0 "$(changes)"
+done
+
+case_desc="release_all_changes_nothing_when_a_later_lease_is_unreadable"
+unreadable_world
+run_full "$c" lease take terraform 9 x
+before=$(git -C "$o" rev-parse codeo/intake)
+run_full "$c" lease release-all 9
+assert_eq "exit" 2 "$status"
+assert_contains "names the resource" "dev's lease record is unreadable" "$err"
+assert_eq "the readable lease stays too" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+
+case_desc="list_shows_an_unreadable_record_rather_than_skipping_it"
+unreadable_world
+run_full "$c" lease list --tsv
+assert_eq "exit" 0 "$status"
+assert_eq "tsv row" "held${tab}dev${tab}unreadable" "$(cut -f1-3 <<<"$out")"
+run_full "$c" lease list
+assert_eq "exit" 0 "$status"
+assert_contains "human header" "== dev — held (lease record unreadable)" "$out"
+
+# --- G7 (#194): release-all and wait need the issue's verified owner ------------------------------
+
+case_desc="release_all_refused_for_another_engineers_issue"
+o=$(origin_with)
+c=$(clone_of "$o")
+LEASE_LOGIN=alice run_full "$c" lease take terraform 7 x
+LEASE_LOGIN=alice run_full "$c" lease wait dev 7
+before=$(git -C "$o" rev-parse codeo/intake)
+LEASE_LOGIN=bob LOCK_VERIFY_RC=1 run_full "$c" lease release-all 7
+assert_eq "exit" 1 "$status"
+assert_contains "line" "intake: #7 is not yours to change — lock: the verified login is not this issue's owner" "$err"
+assert_eq "origin unchanged" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+assert_contains "wait file stays" "waiting/dev-7.md" "$(leases_on "$o")"
+assert_contains "lease stays" "terraform.md" "$(leases_on "$o")"
+case_desc="release_all_refused_when_the_lock_names_another_issue"
+printf 'issue: 8\n' > "$c/.codeo/active"
+NO_LOCK=1 LOCK_VERIFY_RC=0 run_full "$c" lease release-all 7
+assert_eq "exit" 1 "$status"
+assert_contains "line" "intake: #7 is not yours to change" "$err"
+rm -f "$c/.codeo/active"
+NO_LOCK=1 LOCK_VERIFY_RC=0 run_full "$c" lease release-all 7
+assert_eq "no lock exit" 1 "$status"
+assert_contains "no lock line" "intake: #7 is not yours to change" "$err"
+assert_eq "origin unchanged" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+
+case_desc="wait_refused_for_another_engineers_issue"
+o=$(origin_with)
+c=$(clone_of "$o")
+LEASE_LOGIN=alice run_full "$c" lease wait dev 9
+before=$(git -C "$o" rev-parse codeo/intake)
+LEASE_LOGIN=bob LOCK_VERIFY_RC=1 run_full "$c" lease wait dev 9
+assert_eq "exit" 1 "$status"
+assert_contains "line" "intake: #9 is not yours to change — " "$err"
+assert_eq "origin unchanged" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+assert_contains "wait stays" "waiting/dev-9.md" "$(leases_on "$o")"
+assert_eq "no change hook" 0 "$(changes)"
+
+for verb in release-all wait; do
+    case_desc="hosted_${verb//-/_}_after_override_passes"
+    o=$(origin_with); c=$(clone_of "$o")
+    mkdir -p "$c/.codeo/7"
+    printf '# Init\n\n## Notes\n\n- 2026-12-05 — override: alice over unverified: "x"\n' > "$c/.codeo/7/init.md"
+    if [[ $verb == wait ]]; then args=(lease wait dev 7); else args=(lease release-all 7); fi
+    LOCK_VERIFY_HOSTED=1 run_full "$c" "${args[@]}"
+    assert_eq "exit" 0 "$status"
+
+    case_desc="hosted_${verb//-/_}_without_override_refuses"
+    o=$(origin_with); c=$(clone_of "$o")
+    mkdir -p "$c/.codeo/7"
+    printf '# Init\n\n## Notes\n\n' > "$c/.codeo/7/init.md"
+    LOCK_VERIFY_HOSTED=1 run_full "$c" "${args[@]}"
+    assert_eq "exit" 1 "$status"
+    assert_contains "line" "is not yours to change" "$err"
+done
+
+case_desc="release_all_by_the_owner_still_works"
+o=$(origin_with)
+c=$(clone_of "$o")
+run_full "$c" lease take terraform 7 x
+run_full "$c" lease wait dev 7
+assert_eq "wait exit" 0 "$status"
+LOCK_VERIFY_RC=0 run_full "$c" lease release-all 7
+assert_eq "exit" 0 "$status"
+assert_eq "all gone" "" "$(leases_on "$o")"
 
 if ((failures)); then
     echo "$failures case(s) failed"

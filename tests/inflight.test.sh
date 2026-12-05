@@ -1208,6 +1208,18 @@ f_rc=0
 (cd "$f_clone" && PATH="$stub_bin:$PATH" bash "$plugin/scripts/inflight.sh" --live >"$scratch_root/f.out" 2>"$scratch_root/f.err") || f_rc=$?
 assert_eq "no inflight: cannot read origin" "" "$(grep 'inflight: cannot read origin' "$scratch_root/f.err" || true)"
 
+case_desc="single_branch_clone_still_sees_other_workflows"
+s_origin=$(fresh_repo)
+s_clone=$(mktemp -d "$scratch_root/clone.XXXXXX")
+git clone -q --single-branch --branch main "$s_origin" "$s_clone"
+mkdir -p "$s_clone/.codeo"
+printf '{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main"}\n' > "$s_clone/.codeo/config.json"
+git -C "$s_origin" checkout -q -b feat/solo
+write_dossier "$s_origin" 7 init "Started."
+git -C "$s_origin" checkout -q main
+s_out=$(run_inflight "$s_clone" --tsv --except 99)
+assert_contains "names the second branch" "feat/solo" "$s_out"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

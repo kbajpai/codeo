@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 20
+# codeo-template: 26
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -109,30 +109,35 @@ valid_pool_name() {
     [[ "$1" =~ ^[a-z][a-z0-9-]{0,23}$ ]]
 }
 
-# owner_raw: who the containers belong to. Keep in step with .devcontainer/codeo-container.sh: CODEO_OWNER (not in request mode), else the owner
-# serve.conf recorded when the service was installed (sshd runs this script without the engineer's environment), else the
-# login name (install ignores the record: it is what writes it).
-owner_from_env=1 # request sets 0: the service takes the owner from serve.conf only, never from what sshd or the client passes in
-owner_from_conf=1 # install sets 0: it records the owner, so an older record must not decide it
+# caller_login: the login owner_raw has already read, so the commands ask gh once (set by a command's first
+# `caller_login=$(owner_raw)`, never taken from the environment).
+caller_login=''
+
+# owner_raw: print who the caller is: the GitHub login that gh api user answers; die when it cannot say. CODEO_OWNER is
+# not read, so no one can name another owner by setting it.
 owner_raw() {
-    local o=""
-    if [[ "$owner_from_env" == 1 ]]; then o=${CODEO_OWNER:-}; fi
-    if [[ -z "$o" && "$owner_from_conf" == 1 ]]; then o=$(conf_value owner); fi
-    if [[ -z "$o" ]]; then o=$(id -un 2>/dev/null) || o=""; fi
-    [[ -n "$o" && "$o" != *[[:cntrl:]]* ]] || die "cannot tell who the containers belong to: set CODEO_OWNER"
+    local o=$caller_login
+    if [[ -z "$o" ]]; then o=$(gh api user -q .login 2>/dev/null </dev/null) || o=''; fi
+    o=${o//$'\r'/}
+    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: sign in with gh auth login'
     printf '%s\n' "$o"
 }
 
+# os_user: print the OS user name (nothing when it cannot be read): the owner containers were named for before they were
+# named for the GitHub login.
+os_user() { id -un 2>/dev/null || true; }
+
 # owner_slug <raw>: the owner as a name part. Keep in step with .devcontainer/codeo-container.sh: lowercase, each run of
-# anything but a-z and 0-9 one -, no leading or trailing -, at most 24 characters.
+# anything but a-z and 0-9 one -, no leading or trailing -, at most 24 characters. The owner is the GitHub login, as
+# owner_raw reads it (keep in step too); a request reads the login serve.conf records instead (request_login).
 owner_slug() {
     local s
-    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=""
+    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
     s=${s%-}
-    [[ -n "$s" ]] || die "the owner has no letters or digits to name a container with: set CODEO_OWNER"
+    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
     printf '%s\n' "$s"
 }
 
@@ -148,11 +153,24 @@ conf_value() {
     done <"$conf"
 }
 
-# serve_name <N>: the name of the dev container of issue N: codeo-<owner slug>-<N>. Keep in step with container_name in
-# .devcontainer/codeo-container.sh, which cannot be sourced here. The only place in this script that knows it.
+# request_login: print the GitHub login `install` recorded in serve.conf's owner=, read with conf_value; die when there is
+# none or it is not a usable login. A request runs under sshd's forced command, where gh cannot read a macOS keychain, so it
+# never asks gh: only install, check and the terminal verbs do (owner_raw).
+request_login() {
+    local o
+    o=$(conf_value owner)
+    o=${o//$'\r'/}
+    [[ -n "$o" ]] || die 'no login recorded: run codeo serve install'
+    [[ "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'the login recorded in serve.conf is not usable: run codeo serve install'
+    printf '%s\n' "$o"
+}
+
+# serve_name <N>: the name of the dev container of issue N: codeo-<owner slug>-<N>, the owner being the login serve.conf
+# records. Keep in step with container_name in .devcontainer/codeo-container.sh, which cannot be sourced here. The only
+# place in this script that knows it.
 serve_name() {
     local raw slug
-    raw=$(owner_raw) || exit 1
+    raw=$(request_login) || exit 1
     slug=$(owner_slug "$raw") || exit 1
     echo "codeo-$slug-$1"
 }
@@ -243,9 +261,9 @@ lock_taken() {
 # do_start <N> <branch>: start the dev container of issue N on branch.
 do_start() {
     local n=$1 branch=$2 name log rc=0 tries sleep_for i track_host
-    name=$(serve_name "$n")
     read_conf
     apply_host_env
+    name=$(serve_name "$n") # no recorded login refuses, touching nothing
     track_host=$(conf_value name)
     if [[ -n "$track_host" ]]; then valid_pool_name "$track_host" || refuse "serve.conf has a bad name"; fi
     # `install` names a machine local, which would make every installed machine one host in the shared tracking comment:
@@ -269,8 +287,8 @@ do_start() {
     # CODEO_TRACK_HOST is the pool name serve.conf gives this host, or the hostname when that is local (validated: no space
     # or glob); unset when there is none, and the tracker then names the host by its serve.conf pool name, else its hostname.
     # shellcheck disable=SC2086 # the optional word is one validated word
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST ${track_host:+CODEO_TRACK_HOST=$track_host} CODEO_REPO_URL="$conf_repo_url" CODEO_OWNER="$(owner_raw)" \
-        bash "$conf_container_script" issue "$n" "$branch" </dev/null >"$log" 2>&1 &
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_TRACK -u CODEO_HOST -u CODEO_TRACK_HOST -u CODEO_OWNER ${track_host:+CODEO_TRACK_HOST=$track_host} CODEO_REPO_URL="$conf_repo_url" CODEO_SERVE_HOME="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}" \
+        bash "$conf_container_script" issue "$n" "$branch" --login-from-serve </dev/null >"$log" 2>&1 &
     local pid=$! tail_pid
     tail -n +1 -f "$log" 2>/dev/null &
     tail_pid=$!
@@ -306,8 +324,8 @@ do_start() {
 # unavailable when docker cannot answer (a stopped daemon, no docker on the PATH): that is not "missing".
 do_status() {
     local name running errf rc=0 lowered
-    name=$(serve_name "$1")
     apply_host_env
+    name=$(serve_name "$1")
     errf=$(mktemp) || die "failed: could not create a temporary file"
     # --type container: the issue's volume carries the container's name, and a leftover one is not an answer.
     # stderr goes to a file: a warning beside a successful answer is not part of the answer.
@@ -363,8 +381,9 @@ serve_volume=""
 home_image=""
 legacy_home_image="codeo-dev:codeo-home"
 init_names() {
-    local slug
-    slug=$(owner_slug "$(owner_raw)") || exit 1
+    local slug raw
+    raw=$(owner_raw) || exit 1
+    slug=$(owner_slug "$raw") || exit 1
     serve_volume="codeo-serve-$slug"
     home_image="codeo-dev:codeo-$slug-home"
 }
@@ -502,9 +521,10 @@ tool_dirs() {
     printf '%s\n' "$acc"
 }
 
-# write_conf <home> <repo_url> <container_script> <user> <port> <name>: write serve.conf in the serve home. Everything recorded is validated here and again when read.
+# write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner>: write serve.conf in the serve home. Everything recorded is validated here and again when read.
 write_conf() {
-    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 tools dhost="" dcfg="" ctx
+    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 tools dhost="" dcfg="" ctx
+    [[ -n "$owner" && "$owner" != *[[:space:]]* && "$owner" != *[[:cntrl:]]* ]] || die "no login to record: run codeo serve install"
     tools=$(tool_dirs)
     if [[ -n "$tools" ]]; then valid_conf_path "$tools" || die "the directories of docker, git and gh ($tools) have characters that cannot be recorded; use A-Z a-z 0-9 . _ / + - only"; fi
     ctx=$(docker context show 2>/dev/null) || ctx=default
@@ -521,7 +541,7 @@ write_conf() {
     fi
     mkdir -p "$home_d"
     {
-        printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\nname=%s\n' "$repo_url" "$container_script" "$user" "$port" "$(owner_raw)" "$name"
+        printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\nname=%s\n' "$repo_url" "$container_script" "$user" "$port" "$owner" "$name"
         [[ -z "$tools" ]] || printf 'path=%s\n' "$tools"
         [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
         [[ -z "$dcfg" ]] || printf 'docker_config=%s\n' "$dcfg"
@@ -556,7 +576,6 @@ conf_inputs() {
 cmd_install() {
     need_platform
     [[ -f "$(dirname -- "$self")/codeo-pool.sh" ]] || die "codeo-pool.sh is missing beside this script"
-    owner_from_conf=0
     init_names
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
     command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
@@ -591,7 +610,7 @@ cmd_install() {
     if [[ "$host_platform" == wsl2 ]] && [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == *"Docker Desktop"* ]]; then
         echo "serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution" >&2
     fi
-    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local
+    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)"
     # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
     # pool's own, so a second install or a later pool change keeps both.
     printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
@@ -606,12 +625,16 @@ cmd_authorize() {
     [[ "$kblob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "bad key"
     valid_pool_name "$name" || die "bad name: a lowercase letter, then lowercase letters, digits and -, at most 24 characters"
     need_platform
+    # Only install writes owner= (from gh); authorize runs over a non-interactive ssh login where gh may not answer, so it
+    # keeps the recorded login and refuses, writing nothing, when there is none.
+    local recorded
+    recorded=$(request_login) || exit 1
     read_hostkey
     conf_inputs
     # docker is judged as the service will see it (serve.conf's PATH), in a subshell so nothing of that environment stays.
     (apply_host_env && command -v docker >/dev/null 2>&1) || die "docker was not found on the recorded PATH"
     if ! has_key_line "$ktype" "$kblob"; then add_key_line "$ktype" "$kblob"; fi
-    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name"
+    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name" "$recorded"
     echo "serve: platform $host_platform"
     echo "serve: hostkey $hk_type $hk_blob"
     echo "serve: authorized $name"
@@ -629,9 +652,14 @@ cmd_deauthorize() {
 cmd_holds() {
     valid_number "$1" || die "bad issue number"
     local name found
-    name=$(serve_name "$1")
     apply_host_env
+    name=$(serve_name "$1")
     found=$(docker ps -a --filter "name=^/$name\$" --format '{{.Names}}' 2>/dev/null) || die "docker cannot answer"
+    # a container named for the OS user, from before containers were named for the login, still counts
+    if [[ -z "$found" && -n "$(os_user)" ]]; then
+        found=$(docker ps -a --filter "name=^/codeo-$(owner_slug "$(os_user)" 2>/dev/null || echo x)-$1\$" --format '{{.Names}}' 2>/dev/null) || die "docker cannot answer"
+        name=$found
+    fi
     if [[ -n "$found" ]]; then echo "serve: holds $name"; else echo "serve: none"; fi
 }
 
@@ -643,10 +671,10 @@ empty_script='rm -f /d/id_ed25519 /d/known_hosts /d/client.conf'
 # uses the volume, the key files on it); touch nothing else. No private key is left behind.
 cmd_uninstall() {
     need_platform
-    init_names
     drop_line
     rm -f "$(serve_home)/serve.conf" "$(serve_home)/docker-config/config.json"
     rmdir "$(serve_home)/docker-config" 2>/dev/null || true
+    init_names # the key and serve.conf are gone before this asks gh: no login leaves only the volume
     if ! command -v docker >/dev/null 2>&1; then
         echo "serve: docker not found; the volume $serve_volume was not checked"
     elif volume_exists; then
@@ -662,16 +690,29 @@ cmd_uninstall() {
 # cmd_check: print one line per part and succeed only when all are present.
 cmd_check() {
     need_platform
+    caller_login=$(owner_raw) || exit 1
     init_names
     local ok=0 conf
     conf="$(serve_home)/serve.conf"
     echo "platform: $host_platform"
     if has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
     if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi
+    if [[ -f "$conf" ]]; then
+        local recorded gh_login
+        recorded=$(conf_value owner)
+        gh_login=$caller_login
+        if [[ -z "$recorded" ]]; then
+            echo "serve.conf login: no login recorded; run codeo serve install"
+            ok=1
+        elif [[ "$recorded" != "$gh_login" ]]; then
+            echo "serve.conf login: records $recorded but gh says $gh_login; run codeo serve install"
+            ok=1
+        fi
+    fi
     if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi
     if command -v docker >/dev/null 2>&1; then
         local hname="" cand mounts
-        for cand in "$(serve_name home)" "codeo-home"; do
+        for cand in "codeo-$(owner_slug "$caller_login")-home" "codeo-home"; do
             if mounts=$(docker inspect --format '{{range .Mounts}}{{.Name}} {{end}}' "$cand" 2>/dev/null); then hname=$cand; break; fi
         done
         if [[ -z "$hname" ]]; then
@@ -707,7 +748,6 @@ main() {
     case "$1" in
         request)
             [[ $# -eq 1 ]] || usage
-            owner_from_env=0
             request
             ;;
         install | uninstall | check)

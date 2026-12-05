@@ -49,17 +49,26 @@ fail() {
 # A live dossier means close has not archived it yet, or a review send-back moved it
 # back out of done/ — the base branch never carries one, so its mere presence on the head fails closed,
 # whether or not anything inside it changed in this diff.
+# A git read that fails is a failure, never an empty list: "no match" from grep is empty only after
+# git itself succeeded.
+if ! tree=$(git ls-tree -d --name-only "$head_ref" "$state_rel/" 2>&1); then
+    fail "cannot read the dossiers at $head_ref: ${tree##*$'\n'}"
+    tree=
+fi
 while IFS= read -r path; do
     [[ -n $path ]] || continue
     fail "live dossier $path: close has not archived it, or review rework is in flight"
-done < <(git ls-tree -d --name-only "$head_ref" "$state_rel/" 2>/dev/null | grep -E "^$state_re/[0-9]+\$" || true)
+done < <(grep -E "^$state_re/[0-9]+\$" <<<"$tree" || true)
 
 # Only dossiers this diff adds or changes are judged: an archive already on the base is history,
 # and some predate the round-heading convention entirely.
 # ':(glob)' stops '*' at '/' — git's default pathspec would also match done/50/sub/qc.md — and
 # the grep keeps the numeric rule the live-dossier check above applies.
-judged=$(git diff --name-only --diff-filter=AMR "$base" "$head_ref" -- ":(glob)$state_rel/done/*/qc.md" \
-    | grep -E "^$state_re/done/[0-9]+/qc\.md\$" || true)
+if ! changed=$(git diff --name-only --diff-filter=AMR "$base" "$head_ref" -- ":(glob)$state_rel/done/*/qc.md" 2>&1); then
+    fail "cannot read the diff of $base..$head_ref: ${changed##*$'\n'}"
+    changed=
+fi
+judged=$(grep -E "^$state_re/done/[0-9]+/qc\.md\$" <<<"$changed" || true)
 
 while IFS= read -r path; do
     [[ -n $path ]] || continue
@@ -120,11 +129,17 @@ done <<<"$judged"
 # dossier" for it read as if nothing were touched at all. Not failing
 # here is by design. Of these, only the archives the PR delivers (`delivered`, below) are
 # footprint-checked.
-touched=$(git diff --name-only --diff-filter=AMR "$base" "$head_ref" -- "$state_rel/done/" \
-    | sed -nE "s#^$state_re/done/([0-9]+)/.*#\\1#p" | sort -un)
+if ! changed=$(git diff --name-only --diff-filter=AMR "$base" "$head_ref" -- "$state_rel/done/" 2>&1); then
+    fail "cannot read the diff of $base..$head_ref: ${changed##*$'\n'}"
+    changed=
+fi
+touched=$(sed -nE "s#^$state_re/done/([0-9]+)/.*#\\1#p" <<<"$changed" | sort -un)
 # Only archives whose plan.md the diff adds or renames into place (delivered) are footprint-checked.
-delivered=$(git diff --name-only --diff-filter=AR "$base" "$head_ref" -- ":(glob)$state_rel/done/*/plan.md" \
-    | sed -nE "s#^$state_re/done/([0-9]+)/plan\\.md\$#\\1#p" | sort -un)
+if ! changed=$(git diff --name-only --diff-filter=AR "$base" "$head_ref" -- ":(glob)$state_rel/done/*/plan.md" 2>&1); then
+    fail "cannot read the diff of $base..$head_ref: ${changed##*$'\n'}"
+    changed=
+fi
+delivered=$(sed -nE "s#^$state_re/done/([0-9]+)/plan\\.md\$#\\1#p" <<<"$changed" | sort -un)
 for n in $touched; do
     # A re-planned archive (its plan.md's '## Outcome' has a '### Round <k>' heading, k >= 2) must
     # have a footprint that still covers every path the branch changes: a later round's block is

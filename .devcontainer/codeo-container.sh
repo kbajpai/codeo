@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-# codeo-template: 10
+# codeo-template: 15
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
-# (macOS) and needs only Docker: it builds the image from the repository's .devcontainer/, runs the
+# (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
+# codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
 # container with the same name, volumes, memory cap and git config as the VS Code route, clones the
 # repository into it and runs the container's start script in cmd mode (CODEO_CMD_MODE=1).
 # It records what the image was built from (the SHA-256 of its Dockerfile and the commit) as two image labels and passes both
 # into the container, whose start script compares the Dockerfile with the clone's.
 #
 #   codeo-container.sh home [--rebuild]
-#   codeo-container.sh issue <N> <branch> [--rebuild] [--yes]
-#   codeo-container.sh shell home|<N>
+#   codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--override <words>]
+#   codeo-container.sh shell home|<N> [--override <words>]
 #
 # The image is built from one of three sources, the first that applies: CODEO_CONTEXT, then the local checkout, then the remote.
 # An explicit CODEO_REPO_URL means the remote, unless CODEO_CONTEXT is set.
@@ -21,7 +22,8 @@
 # CODEO_TRACK     the tracker (default: codeo-track.sh beside this script). An issue container, its image and volume are
 #                 recorded on the issue, and a duplicate on another host is asked about first (--yes answers it)
 # CODEO_HOST      the host-record script (default: codeo-host.sh beside this script)
-# CODEO_OWNER     who the containers belong to (default: id -un); names carry it lowercased, the label holds it as given
+# The caller is the GitHub login `gh api user` answers (CODEO_OWNER is not read): names carry it lowercased, the label
+# holds it as given. A container of another owner is touched only with --override "<words>", which is recorded on the issue first.
 set -euo pipefail
 
 repo_url=${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}
@@ -38,8 +40,8 @@ die() {
 usage() {
     {
         echo 'usage: codeo-container.sh home [--rebuild]'
-        echo '       codeo-container.sh issue <N> <branch> [--rebuild] [--yes]'
-        echo '       codeo-container.sh shell home|<N>'
+        echo '       codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--override <words>]'
+        echo '       codeo-container.sh shell home|<N> [--override <words>]'
         echo "Try 'codeo-container.sh --help' for more information."
     } >&2
     exit 2
@@ -53,8 +55,8 @@ NAME
 
 SYNOPSIS
   codeo-container.sh home [--rebuild]
-  codeo-container.sh issue <N> <branch> [--rebuild] [--yes]
-  codeo-container.sh shell home|<N>
+  codeo-container.sh issue <N> <branch> [--rebuild] [--yes] [--override <words>]
+  codeo-container.sh shell home|<N> [--override <words>]
 
 DESCRIPTION
   Build the dev container image from the repository's .devcontainer/, run the container with the
@@ -76,6 +78,10 @@ DESCRIPTION
 OPTIONS
   --rebuild   (home, issue) remove the container and build its image again; volumes are kept
   --yes       (issue) answer yes to the question about a duplicate on another host
+  --override <words>
+              (issue, shell) act on the container of another owner anyway: the override and the
+              words, which may not be empty, are recorded on the issue first, and when that fails
+              nothing is touched; home takes none. --force never lifts a refusal
   --          end of options; an argument after it that begins with - is a usage error
   -h, --help  print this help and exit
 
@@ -96,12 +102,15 @@ ENVIRONMENT
                   issue only when it is on the issue's branch; codeo sets it
   CODEO_REPO_URL  the repository to clone, and to build from instead of the local checkout when set
                   (default https://github.com/kbajpai/codeo.git)
+  CODEO_SERVE_HOME  where serve.conf lives (default $CODEO_HOME, else ~/codeo); read only for the option
+                  codeo serve passes, which takes the login serve.conf records in place of gh's
+  CODEO_HOME      the home of codeo's files (see CODEO_SERVE_HOME)
   CODEO_TRACK     the tracker script (default: codeo-track.sh beside this script); an issue container,
                   its image and volume are recorded on the issue, and a duplicate on another host is
                   asked about first
   CODEO_HOST      the host-record script (default: codeo-host.sh beside this script)
-  CODEO_OWNER     who the containers belong to (default: the login name); names carry it lowercased, the
-                  label holds it as given
+  Who you are is your GitHub login, as gh api user answers it (gh auth login); CODEO_OWNER is
+  not read. Names carry the login lowercased, the label holds it as given.
 
 EXAMPLES
   codeo-container.sh home
@@ -112,10 +121,15 @@ HELP
 
 # wants_help <args...>: succeed when -h or --help appears before any --.
 wants_help() {
-    local a
+    local a skip=0
     for a in "$@"; do
+        if [[ "$skip" == 1 ]]; then
+            skip=0
+            continue
+        fi
         case "$a" in
             --) return 1 ;;
+            --override) skip=1 ;;
             -h | --help) return 0 ;;
         esac
     done
@@ -177,12 +191,57 @@ container_state() {
     fi
 }
 
-# owner_raw: print who the caller is, CODEO_OWNER first, else the login name; die when neither says.
+# caller_login: the login owner_raw has already read, so the commands ask gh once (set by a command's first
+# `caller_login=$(owner_raw)`, never taken from the environment).
+caller_login=''
+
+# owner_raw: print who the caller is: the GitHub login that gh api user answers; die when it cannot say. CODEO_OWNER is
+# not read, so no one can name another owner by setting it.
 owner_raw() {
-    local o=${CODEO_OWNER:-}
-    if [[ -z "$o" ]]; then o=$(id -un 2>/dev/null) || o=''; fi
-    [[ -n "$o" ]] || die 'cannot tell who you are: set CODEO_OWNER'
+    local o=$caller_login
+    if [[ -z "$o" ]]; then o=$(gh api user -q .login 2>/dev/null </dev/null) || o=''; fi
+    o=${o//$'\r'/}
+    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: sign in with gh auth login'
     printf '%s\n' "$o"
+}
+
+# conf_value <key>: the value of <key> in serve.conf read with a line loop (never sourced); empty when there is none.
+conf_value() {
+    local conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}/serve.conf" key value
+    [[ -r "$conf" && -f "$conf" ]] || return 0
+    while IFS='=' read -r key value || [[ -n "$key" ]]; do
+        if [[ "$key" == "$1" ]]; then
+            printf '%s\n' "$value"
+            return 0
+        fi
+    done <"$conf"
+}
+
+# request_login: print the GitHub login `install` recorded in serve.conf's owner=, read with conf_value; die when there is
+# none or it is not a usable login. A request runs under sshd's forced command, where gh cannot read a macOS keychain, so it
+# never asks gh: only install, check and the terminal verbs do (owner_raw).
+request_login() {
+    local o
+    o=$(conf_value owner)
+    o=${o//$'\r'/}
+    [[ -n "$o" ]] || die 'no login recorded: run codeo serve install'
+    [[ "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'the login recorded in serve.conf is not usable: run codeo serve install'
+    printf '%s\n' "$o"
+}
+
+# os_user: print the OS user name (nothing when it cannot be read): the owner containers were named for before they were
+# named for the GitHub login.
+os_user() { id -un 2>/dev/null || true; }
+
+# owner_is_mine <label>: succeed when an owner label names the caller: their GitHub login (in any case) or their OS user.
+owner_is_mine() {
+    local a b os
+    b=$(owner_raw) || exit 1
+    a=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    b=$(printf '%s' "$b" | tr '[:upper:]' '[:lower:]')
+    [[ "$a" != "$b" ]] || return 0
+    os=$(os_user)
+    [[ -n "$os" && "$1" == "$os" ]]
 }
 
 # owner_slug <raw>: print the owner as a name part: lowercase, each run of anything but a-z and 0-9 one -, no leading
@@ -194,7 +253,7 @@ owner_slug() {
     s=${s%-}
     s=${s:0:24}
     s=${s%-}
-    [[ -n "$s" ]] || die "the owner '$1' has no letters or digits to name a container with: set CODEO_OWNER"
+    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
     printf '%s\n' "$s"
 }
 
@@ -219,22 +278,51 @@ container_name() {
 }
 legacy_name() { echo "codeo-$1"; }
 
-legacy_noted=0
+# os_name <suffix>: print codeo-<OS user>-<suffix>, the name a container had when it was named for the OS user; nothing
+# when there is no OS user.
+os_name() {
+    local os slug
+    os=$(os_user)
+    [[ -n "$os" ]] || return 0
+    slug=$(owner_slug "$os" 2>/dev/null) || return 0
+    echo "codeo-$slug-$1"
+}
 
-# resolve_name <suffix>: set resolved_name and resolved_state to the container for <suffix>: the one named for the owner,
-# unless it is missing and the legacy name exists and is the caller's (it has no owner label, or the caller's own); then
-# that, with a note. A legacy-named container labelled for someone else is left alone.
+legacy_noted=0
+override_words=''
+override_owner=''
+override_recorded=0
+
+# resolve_name <suffix>: set resolved_name and resolved_state to the container for <suffix>: the one named for the GitHub
+# login; else, when that is missing, the one named for the OS user (how containers were named before the login did), with
+# a note when it is the caller's (a foreign label is left for owner_gate to refuse); else the bare legacy name when it is
+# the caller's (it has no owner label, or the caller's own), with a note. A legacy-named container labelled for someone
+# else is left alone.
 resolve_name() {
-    local legacy legacy_state legacy_owner
+    local legacy legacy_state legacy_owner alt alt_state alt_owner
     resolved_name=$(container_name "$1") || exit 1
     resolved_state=$(container_state "$resolved_name") || exit 1
     legacy_noted=0
     if [[ "$resolved_state" == missing ]]; then
+        alt=$(os_name "$1")
+        if [[ -n "$alt" && "$alt" != "$resolved_name" ]]; then
+            alt_state=$(container_state "$alt") || exit 1
+            if [[ "$alt_state" != missing ]]; then
+                alt_owner=$(container_label "$alt" codeo.owner) || die "could not read the owner of $alt; nothing was touched"
+                if [[ -z "$alt_owner" ]] || owner_is_mine "$alt_owner"; then
+                    echo "codeo-container: note: using $alt, made before containers were named for your GitHub login" >&2
+                    legacy_noted=1
+                fi
+                resolved_name=$alt
+                resolved_state=$alt_state
+                return 0
+            fi
+        fi
         legacy=$(legacy_name "$1")
         legacy_state=$(container_state "$legacy") || exit 1
         legacy_owner=''
         if [[ "$legacy_state" != missing ]]; then legacy_owner=$(container_label "$legacy" codeo.owner) || die "could not read the owner of $legacy; nothing was touched"; fi
-        if [[ "$legacy_state" != missing && ( -z "$legacy_owner" || "$legacy_owner" == "$(owner_raw)" ) ]]; then
+        if [[ "$legacy_state" != missing ]] && { [[ -z "$legacy_owner" ]] || owner_is_mine "$legacy_owner"; }; then
             echo "codeo-container: note: using $legacy, made before containers had an owner" >&2
             resolved_name=$legacy
             resolved_state=$legacy_state
@@ -254,21 +342,44 @@ container_label() {
 }
 
 # owner_gate <name>: succeed when the caller may start, replace or enter the existing container <name>; otherwise die
-# before anything is touched. No owner label is a legacy container, the caller's own.
+# before anything is touched. No owner label is a legacy container, the caller's own. A label that is neither the caller's
+# GitHub login nor their OS user refuses, unless --override <words> was given for an issue's container: then override_owner
+# holds the label, and commit_override records it before anything is touched. --force never lifts it.
 owner_gate() {
-    local name=$1 owner repo mine
+    local name=$1 owner repo
+    override_owner=''
     owner=$(container_label "$name" codeo.owner) || die "could not read the owner of $name; nothing was touched"
     if [[ -z "$owner" ]]; then
         if [[ "$legacy_noted" == 0 ]]; then echo "codeo-container: note: $name has no owner label, so it is treated as yours" >&2; fi
         return 0
     fi
-    mine=$(owner_raw) || exit 1
-    [[ "$owner" == "$mine" ]] || die "$name belongs to $owner; nothing was touched (run it as that user, or set CODEO_OWNER=$owner)"
+    if ! owner_is_mine "$owner"; then
+        if [[ -n "$override_words" && "${name##*-}" =~ ^[0-9]+$ ]]; then
+            override_owner=$owner
+        else
+            if [[ -n "${CODEO_OWNER:-}" ]]; then echo "codeo-container: note: CODEO_OWNER is ignored; you act as your GitHub login, $(owner_raw)" >&2; fi
+            if [[ "${name##*-}" =~ ^[0-9]+$ ]]; then
+                die "$name belongs to $owner; nothing was touched (pass --override \"<words>\" to act on it anyway)"
+            fi
+            die "$name belongs to $owner; nothing was touched"
+        fi
+    fi
     repo=$(container_label "$name" codeo.repo) || die "could not read the repo of $name; nothing was touched"
     if [[ -n "$repo" && "$repo" != "$(repo_id)" ]]; then
         die "$name belongs to repo $repo, not $(repo_id); nothing was touched"
     fi
     return 0
+}
+
+# commit_override <N>: when owner_gate let the caller through with --override, record it on issue <N> with the tracker
+# (the same way the other records are made) and succeed only once it is on the issue; a tracker that is missing, or a
+# record that fails, dies with nothing touched. Does nothing when no override is pending, and records once.
+commit_override() {
+    [[ -n "$override_owner" && "$override_recorded" == 0 ]] || return 0
+    [[ -f "$tracker" ]] || die "codeo-track.sh is not beside this script, so the override cannot be recorded on the issue; nothing was touched (codeo update fetches it)"
+    CODEO_REPO_URL="$repo_url" "$BASH" "$tracker" override "$1" "$override_owner" "$override_words" </dev/null ||
+        die "the override was not recorded on issue #$1; nothing was touched"
+    override_recorded=1
 }
 
 # choose_context <ref> <fresh_only:0|1> <image>: set build_context, the place the image is built from, and say on
@@ -418,11 +529,10 @@ volume_labels() {
 
 # check_volume <name> <branch> <replaced:0|1>: decide whether the volume <name> may be used for docker run, touching
 # nothing. volume_missing is set to 1 when there is no such volume (ensure_container creates it), else 0. An existing one is
-# reused only when its labels codeo.owner, codeo.repo and codeo.branch match the caller, the project and <branch>; one with no
+# reused only when its labels codeo.owner, codeo.repo and codeo.branch match the caller (or the owner overridden), the project and <branch>; one with no
 # codeo.owner is reused only when <replaced> is 1 (the container being rebuilt mounted it); any other is refused (die).
 check_volume() {
-    local name=$1 branch=$2 replaced=$3 mine repo listing v_owner='' v_repo='' v_branch=''
-    mine=$(owner_raw) || exit 1
+    local name=$1 branch=$2 replaced=$3 repo listing v_owner='' v_repo='' v_branch='' owned=0
     repo=$(repo_id)
     volume_missing=0
     if ! docker volume inspect "$name" >/dev/null 2>&1; then
@@ -438,7 +548,9 @@ check_volume() {
         if [[ "$replaced" == 1 ]]; then return 0; fi
         die "volume $name has no owner record and no container of yours uses it; not reused: docker volume rm $name once nothing in it is needed"
     fi
-    if [[ "$v_owner" != "$mine" || "$v_repo" != "$repo" || "$v_branch" != "$branch" ]]; then
+    # The owner label is the caller's (login or OS user), or the one this run was let through on with --override.
+    if owner_is_mine "$v_owner" || [[ -n "$override_owner" && "$v_owner" == "$override_owner" ]]; then owned=1; fi
+    if [[ "$owned" == 0 || "$v_repo" != "$repo" || "$v_branch" != "$branch" ]]; then
         die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: docker volume rm $name once nothing in it is needed"
     fi
 }
@@ -451,14 +563,19 @@ check_volume() {
 ensure_container() {
     local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 export_dir='' label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug replaced=0 mounted
     case "$suffix" in [0-9]*) tracked=1; n=$suffix; kind=issue ;; esac
+    override_owner=''
     if [[ "$state" != missing ]]; then owner_gate "$name"; fi
     owner=$(owner_raw) || exit 1
+    # A container let through with --override keeps its owner's label and credential volumes.
+    if [[ -n "$override_owner" ]]; then owner=$override_owner; fi
     slug=$(owner_slug "$owner") || exit 1
     if [[ "$fresh_only" == 1 && "$rebuild" == 0 && "$state" != missing ]]; then
         n=$suffix
         if [[ "$tracked" == 1 ]]; then echo "codeo-container: warning: $name already exists on this host ($state)" >&2; fi
         die "$name already exists: enter it with 'bash codeo-container.sh shell $n', rebuild it with 'bash codeo-container.sh issue $n $ref --rebuild', or remove it (docker rm -f $name; docker volume rm $name, once git status in it shows nothing unpushed) to start from a fresh clone"
     fi
+    # Before the first change: an override is on the issue, or nothing is touched.
+    if [[ "$tracked" == 1 ]]; then commit_override "$n"; fi
     # A rebuild replaces a container rather than duplicating one, so only a missing container asks.
     if [[ "$tracked" == 1 && "$state" == missing ]]; then
         track_confirm "$n" "$yes"
@@ -625,26 +742,47 @@ cmd_home() {
         *) usage ;;
     esac
     require_docker
+    caller_login=$(owner_raw) || exit 1
     bring_up home "$base_ref" "$rebuild" 0
 }
 
-# cmd_issue <args...>: issue <N> <branch> [--rebuild] [--yes], the flags in either order. N is a positive integer without a leading zero;
-# the branch starts with a letter or digit and holds only letters, digits, . _ / - and no "..".
+# take_override <words>: set override_words from the word after --override; usage unless it holds a character that is not
+# white space and no control character.
+take_override() {
+    [[ -z "$override_words" ]] || usage
+    [[ "$1" =~ [^[:space:]] && "$1" != *[[:cntrl:]]* ]] || usage
+    override_words=$1
+}
+
+# cmd_issue <args...>: issue <N> <branch> [--rebuild] [--yes] [--override <words>], the flags in either order. N is a
+# positive integer without a leading zero; the branch starts with a letter or digit and holds only letters, digits, . _ / -
+# and no "..".
 cmd_issue() {
-    local rebuild=0 yes=0 arg num branch
+    local rebuild=0 yes=0 num branch from_serve=0
     [[ $# -ge 2 ]] || usage
     num=$1 branch=$2
     shift 2
-    for arg in "$@"; do
-        case "$arg" in
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
             --rebuild) rebuild=1 ;;
             --yes) yes=1 ;;
+            --login-from-serve) from_serve=1 ;; # internal: codeo serve passes it, gh cannot answer under sshd
+            --override)
+                [[ $# -ge 2 ]] || usage
+                take_override "$2"
+                shift
+                ;;
             *) usage ;;
         esac
+        shift
     done
     case "$num" in '' | 0* | *[!0-9]*) usage ;; esac
     case "$branch" in '' | *..* | [!A-Za-z0-9]* | *[!A-Za-z0-9._/-]*) usage ;; esac
+    # --login-from-serve carries no login: it only says to take the one `codeo serve install` recorded in serve.conf, and
+    # refuses, before docker or git, when there is none.
+    if ((from_serve)); then caller_login=$(request_login) || exit 1; fi
     require_docker
+    if ((!from_serve)); then caller_login=$(owner_raw) || exit 1; fi
     bring_up "$num" "$branch" "$rebuild" 1 "$yes"
 }
 
@@ -652,7 +790,11 @@ cmd_issue() {
 # first when it is stopped. N is as for issue. The container's shell status becomes the script's.
 cmd_shell() {
     local name title create flags='' suffix=${1:-} folder
-    [[ $# -eq 1 ]] || usage
+    [[ $# -ge 1 ]] || usage
+    if [[ $# -gt 1 ]]; then
+        [[ $# -eq 3 && "$2" == --override && "$1" != home ]] || usage
+        take_override "$3"
+    fi
     case "$1" in
         home)
             title='codeo [home]'
@@ -665,11 +807,13 @@ cmd_shell() {
             ;;
     esac
     require_docker
+    caller_login=$(owner_raw) || exit 1
     resolve_name "$suffix"
     name=$resolved_name
     folder=codeo-$suffix
     [[ "$resolved_state" != missing ]] || die "no container $name: create it with '$create'"
     owner_gate "$name"
+    commit_override "$suffix"
     if [[ "$resolved_state" == stopped ]]; then docker start "$name"; fi
     ensure_record "$name" "codeo-dev:$name" 0
     if [ -t 1 ]; then printf '\033]0;%s\007' "$title"; fi

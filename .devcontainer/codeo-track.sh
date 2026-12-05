@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 4
+# codeo-template: 6
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
 # macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
@@ -9,12 +9,16 @@
 #   codeo-track.sh mark <N> <kind> <name> removed|deleted
 #   codeo-track.sh confirm <N> [--yes] [--local <text>]
 #   codeo-track.sh holder <N>
+#   codeo-track.sh override <N> <owner> <words>
 #
 # -h or --help prints the help on stdout (exit 0).
 # kinds: branch container image volume sandbox.   Exit: add/mark 0 recorded or nothing to do,
 # 3 not recorded (one `track:` line printed), 2 usage. confirm: 0 go on, 1 refused (also when the
 # tracking comment cannot be read). holder: read-only; prints the Host of the issue's newest container row
 # that is not removed, exit 0, or one `track:` line and exit 3 when there is none or the comment cannot be read.
+# override: appends `- <date> — override: <login> over <owner>: "<words>"` below the table (the text outside it is kept);
+# the login is `gh api user`'s. Exit 0 recorded, 3 not recorded (login or comment unreadable, write unverified; one `track:`
+# line, nothing written), 2 usage: a caller that acts only after it exits 0 must stop on any other status.
 # A failed record must never fail a creation: callers ignore the status.
 # Seams: CODEO_REPO_URL, CODEO_TRACK_HOST, CODEO_TRACK_NOW, CODEO_TRACK_TTY=1 (read the answer
 # of `confirm` from stdin instead of requiring a terminal).
@@ -37,11 +41,13 @@ usage() {
             mark) echo 'usage: codeo-track.sh mark <N> <kind> <name> removed|deleted' ;;
             confirm) echo 'usage: codeo-track.sh confirm <N> [--yes] [--local <text>]' ;;
             holder) echo 'usage: codeo-track.sh holder <N>' ;;
+            override) echo 'usage: codeo-track.sh override <N> <owner> <words>' ;;
             *)
                 echo 'usage: codeo-track.sh add <N> <kind> <name>'
                 echo '       codeo-track.sh mark <N> <kind> <name> removed|deleted'
                 echo '       codeo-track.sh confirm <N> [--yes] [--local <text>]'
                 echo '       codeo-track.sh holder <N>'
+                echo '       codeo-track.sh override <N> <owner> <words>'
                 ;;
         esac
         case $cur_cmd in add | mark | '') echo 'kinds: branch container image volume sandbox' ;; esac
@@ -61,6 +67,7 @@ SYNOPSIS
   codeo-track.sh mark <N> <kind> <name> removed|deleted
   codeo-track.sh confirm <N> [--yes] [--local <text>]
   codeo-track.sh holder <N>
+  codeo-track.sh override <N> <owner> <words>
 
 DESCRIPTION
   Keep one comment on GitHub issue <N>, found by its hidden marker at the start of a comment by the
@@ -78,6 +85,9 @@ DESCRIPTION
              and refuse (status 1) when the comment cannot be read; an issue with no comment is fine
     holder   print the host of the issue's container row that is not removed (the most recently
              created one when there are several); read-only, writes nothing
+    override append one line below the table, `- <date> — override: <login> over <owner>: "<words>"`, where
+             <login> is the GitHub login `gh api user` answers; the rows and the other text are kept; each call
+             adds a line
 
   kinds: branch, container, image, volume, sandbox
 
@@ -99,7 +109,8 @@ EXIT STATUS
   1  confirm: refused, not a terminal and no --yes, or the tracking comment cannot be read (no gh,
      a failed read, no recognisable table or a malformed row), whatever --yes and --local say
   2  usage error
-  3  add, mark: not recorded, with one track: line on stdout; holder: no container row that is not
+  3  add, mark, override: not recorded, with one track: line on stdout (override: also when the GitHub login
+     cannot be read or the write cannot be verified, and then nothing is written); holder: no container row that is not
      removed, or the comment cannot be read, with one track: line on stdout
 
 ENVIRONMENT
@@ -116,6 +127,7 @@ EXAMPLES
   codeo-track.sh mark 42 container codeo-42 removed
   codeo-track.sh confirm 42 --yes
   codeo-track.sh holder 42
+  codeo-track.sh override 42 alice "alice is out until Monday"
 HELP
 }
 
@@ -258,14 +270,21 @@ load() {
 }
 
 # The effect the caller wants written: eff_cmd (add|mark), eff_kind, eff_name, eff_host and, for mark,
-# eff_status. `effect_present` reads the rows[] just parsed and succeeds when it is there: for add an active
+# eff_status (for override: eff_line, the line to append, and eff_before, how many such lines the text outside
+# the table held before it). `effect_present` reads the rows[] just parsed and succeeds when it is there: for add an active
 # row of that kind, name and host; for mark no active row of that kind and name (on this host unless a
 # branch) is left. It is a check of the effect, not of the bytes, so a later writer that merged our row
 # keeps it true. `wrote` is 1 once this run has written the comment.
 eff_cmd=; eff_kind=; eff_name=; eff_host=; eff_status=
+eff_line=; eff_before=0
 wrote=0
 effect_present() {
-    local r k nm h s c rm found=0
+    local r k nm h s c rm found=0 l n=0
+    if [[ $eff_cmd == override ]]; then
+        while IFS= read -r l || [[ -n $l ]]; do [[ ${l%$'\r'} == "$eff_line" ]] && n=$((n + 1)); done <<< "$tail_text"
+        [[ $n -gt $eff_before ]]
+        return
+    fi
     for r in ${rows[@]+"${rows[@]}"}; do
         IFS='|' read -r k nm h s c rm <<< "$r"
         [[ $k == "$eff_kind" && $nm == "$eff_name" ]] || continue
@@ -463,6 +482,36 @@ cmd_holder() {
     printf '%s\n' "$best"
 }
 
+# cmd_override <N> <owner> <words>: append `- <date> — override: <login> over <owner>: "<words>"` to the text below
+# the table, so the engineer's override is on the issue for good. The login is `gh api user`'s; when it cannot be
+# read nothing is written. Fails closed (exit 3) when the comment or the login cannot be read or the write is not seen
+# again: the caller (the container owner gate) touches nothing on any non-zero status.
+cmd_override() {
+    [[ $# -eq 3 ]] || usage
+    local n=$1 owner=$2 words=$3 login day line hint attempt=0 rc l c=0
+    valid_num "$n" || usage
+    [[ -n $owner && -n $words && $owner != *$'\n'* && $words != *$'\n'* && $owner != *$'\r'* && $words != *$'\r'* ]] || usage
+    command -v gh >/dev/null 2>&1 || fail_record "could not read your GitHub login (gh is not installed); the override was not recorded on #$n"
+    login=$(gh api user --jq .login 2>/dev/null) || login=
+    login=$(trim "${login%%$'\n'*}")
+    [[ -n $login && $login != *' '* ]] || fail_record "could not read your GitHub login (gh api user failed); the override was not recorded on #$n"
+    day=$(now); day=${day%%T*}
+    line="- $day — override: $login over $owner: \"$words\""
+    hint="add this line below the table of the tracking comment by hand: $line"
+    eff_cmd=override; eff_line=$line
+    while [[ $attempt -lt $max_attempts ]]; do
+        attempt=$((attempt + 1))
+        load "$n" "$hint"
+        c=0
+        while IFS= read -r l || [[ -n $l ]]; do [[ ${l%$'\r'} == "$line" ]] && c=$((c + 1)); done <<< "$tail_text"
+        eff_before=$c
+        tail_text="$tail_text$line$nl"
+        save "$n" "$hint"; rc=$?
+        [[ $rc -eq 10 ]] || return $rc
+    done
+    fail_record "tracking comment $cid on #$n kept changing; not recorded; $hint"
+}
+
 main() {
     [[ $# -ge 1 ]] || usage
     local cmd=$1
@@ -473,10 +522,14 @@ main() {
             help_text
             exit 0
             ;;
-        add | mark | confirm | holder) cur_cmd=$cmd ;;
+        add | mark | confirm | holder | override) cur_cmd=$cmd ;;
         *) usage ;;
     esac
-    if wants_help "$@"; then
+    # override takes free text (an owner, the engineer's words) that may be -h: its help request is only a
+    # first argument, so a value is always recorded and never taken for a request to print the help.
+    if [[ $cmd == override ]]; then
+        case ${1:-} in -h | --help) help_text; exit 0 ;; esac
+    elif wants_help "$@"; then
         help_text
         exit 0
     fi
@@ -500,6 +553,7 @@ main() {
         mark) cmd_mark "$@" ;;
         confirm) cmd_confirm "$@" ;;
         holder) cmd_holder "$@" ;;
+        override) cmd_override "$@" ;;
     esac
 }
 

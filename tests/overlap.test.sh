@@ -606,6 +606,14 @@ rc=$(skew_run "$clone" "$scratch_root/s.out" "$scratch_root/s.err")
 assert_eq "exit" 0 "$rc"
 assert_eq "stderr lines" 1 "$(wc -l < "$scratch_root/s.err" | tr -d ' ')"
 
+case_desc="single_branch_clone_still_sees_other_workflows"
+clone=$(scenario 'Clips/Endpoints/**')
+git -C "$clone" config remote.origin.fetch '+refs/heads/main:refs/remotes/origin/main'
+git -C "$clone" for-each-ref --format='%(refname)' refs/remotes/origin | grep -v '/main$' | xargs -r -n1 git -C "$clone" update-ref -d
+want="9${tab}Clips/Endpoints/Health.cs
+9${tab}exclusive:terraform"
+assert_eq "lines" "$want" "$(run "$clone" 7)"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

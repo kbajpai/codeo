@@ -18,11 +18,13 @@
 #   workflow file and the caller needs `actions: write`), label list | label create <name>
 #   (prints nothing on success; an existing label fails),
 #   ref put <ref> <message-file> (prints the new root commit's sha) | ref delete <ref> (prints
-#   nothing, also when the ref is already gone); both only for refs/codeo/live/<issue>/<machine> or refs/codeo/live/<issue>/<login>/<machine>.
+#   nothing, also when the ref is already gone); both only for refs/codeo/live/<issue>/<login>/<machine> where <login> is the caller's own
+#   (a delete also takes the legacy refs/codeo/live/<issue>/<machine>; a put does not).
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/identity.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/machine.sh"
 # Read inside $(...), where codeo_cfg_required's exit ends only the subshell; the || exit then
 # ends the script, for an unusable config and for a key that is merely absent alike.
 owner=$(codeo_cfg_required .repo.owner) || exit 1
@@ -265,8 +267,20 @@ case $group in
         # Only the live-session signal's namespace may be written through this verb.
         # The whole shape is checked: a glob would let `*` match `/` and `..` and walk out of it.
         [[ ${1:-} =~ ^refs/codeo/live/[0-9]+/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ && ${1:-} != *..* ]] \
-            || die "ref $sub: only refs/codeo/live/<issue>/<machine> or refs/codeo/live/<issue>/<login>/<machine> may be written, got ${1:-nothing}"
+            || die "ref $sub: only refs/codeo/live/<issue>/<login>/<machine> (or, for delete, refs/codeo/live/<issue>/<machine>) may be written, got ${1:-nothing}"
         ref=$1; api_ref=${ref#refs/}
+        # A signal is written only under the caller's own login: the segment after the issue, when the
+        # ref has three, must be the login (case-insensitively; a ref label is the login made a valid
+        # ref component). The legacy <issue>/<machine> form has no owner, so it may only be deleted.
+        if [[ $ref =~ ^refs/codeo/live/[0-9]+/([A-Za-z0-9._-]+)/[A-Za-z0-9._-]+$ ]]; then
+            owner_seg=${BASH_REMATCH[1]}
+            me=$(user_login) || die "ref $sub: cannot tell who you are, so $ref is not written"
+            [[ -n $me ]] || die "ref $sub: cannot tell who you are, so $ref is not written"
+            my_label=$(codeo_ref_label "$me")
+            [[ ${owner_seg,,} == "${my_label,,}" ]] || die "ref $sub: $ref belongs to $owner_seg, you are $me"
+        elif [[ $sub == put ]]; then
+            die "ref put: $ref has no login segment; a signal is written as refs/codeo/live/<issue>/<login>/<machine>"
+        fi
         case $sub in
             put)
                 msg_file=${2:?message file}

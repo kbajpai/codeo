@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 7
+# codeo-template: 10
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -76,7 +76,7 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_SERVE_HOME  where serve.conf, pool.conf and the known_hosts files live (default $CODEO_HOME, else ~/codeo)
   CODEO_HOME        the codeo home when CODEO_SERVE_HOME is not set
-  CODEO_OWNER       who the containers belong to (default: serve.conf's owner, else the login name)
+  Who the containers belong to is your GitHub login, as gh api user answers it; CODEO_OWNER is not read.
   CODEO_TRACK       the codeo-track.sh holder reads the tracking comment with (default: the one beside this script)
   CODEO_REPO_URL    the repository whose issue comments holder reads (default https://github.com/kbajpai/codeo.git)
 
@@ -116,29 +116,41 @@ conf_value() {
 
 # owner_raw, owner_slug, init_names, choose_image: the owner, the volume codeo-serve-<owner> and the home image. Keep in
 # step with codeo-serve.sh.
+# caller_login: the login owner_raw has already read, so the commands ask gh once (set by a command's first
+# `caller_login=$(owner_raw)`, never taken from the environment).
+caller_login=''
+
+# owner_raw: print who the caller is: the GitHub login that gh api user answers; die when it cannot say. CODEO_OWNER is
+# not read, so no one can name another owner by setting it.
 owner_raw() {
-    local o=${CODEO_OWNER:-}
-    if [[ -z "$o" ]]; then o=$(conf_value owner); fi
-    if [[ -z "$o" ]]; then o=$(id -un 2>/dev/null) || o=""; fi
-    [[ -n "$o" && "$o" != *[[:cntrl:]]* ]] || die "cannot tell who the containers belong to: set CODEO_OWNER"
+    local o=$caller_login
+    if [[ -z "$o" ]]; then o=$(gh api user -q .login 2>/dev/null </dev/null) || o=''; fi
+    o=${o//$'\r'/}
+    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: sign in with gh auth login'
     printf '%s\n' "$o"
 }
+
+# os_user: print the OS user name (nothing when it cannot be read): the owner containers were named for before they were
+# named for the GitHub login.
+os_user() { id -un 2>/dev/null || true; }
+
 owner_slug() {
     local s
-    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=""
+    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
     s=${s%-}
-    [[ -n "$s" ]] || die "the owner has no letters or digits to name a container with: set CODEO_OWNER"
+    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
     printf '%s\n' "$s"
 }
 serve_volume=""
 home_image=""
 legacy_home_image="codeo-dev:codeo-home"
 init_names() {
-    local slug
-    slug=$(owner_slug "$(owner_raw)") || exit 1
+    local slug raw
+    raw=$(owner_raw) || exit 1
+    slug=$(owner_slug "$raw") || exit 1
     serve_volume="codeo-serve-$slug"
     home_image="codeo-dev:codeo-$slug-home"
 }
@@ -397,11 +409,15 @@ cmd_hosts() {
 # local_has <N>: succeed when this machine's docker lists the issue's container, named for the owner or the legacy
 # codeo-<N>. A machine with no docker has none (1); a docker that does not answer is 2.
 local_has() {
-    local listing slug
+    local listing slug os oname raw
     command -v docker >/dev/null 2>&1 || return 1
-    slug=$(owner_slug "$(owner_raw)") || exit 1
+    raw=$(owner_raw) || exit 1
+    slug=$(owner_slug "$raw") || exit 1
+    oname="codeo-$slug-$1"
+    os=$(os_user)
+    if [[ -n "$os" ]]; then oname=$(owner_slug "$os" 2>/dev/null) && oname="codeo-$oname-$1" || oname="codeo-$slug-$1"; fi
     listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || return 2
-    grep -qxF -e "codeo-$slug-$1" -e "codeo-$1" <<<"$listing"
+    grep -qxF -e "codeo-$slug-$1" -e "$oname" -e "codeo-$1" <<<"$listing"
 }
 
 # tracked_holder <N>: print the Host the tracking comment records for the issue's container, or nothing. The tracker is

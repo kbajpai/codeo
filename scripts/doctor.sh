@@ -144,6 +144,30 @@ else
     fi
 fi
 
+# codeowners_covers <path> <text>: succeeds when a CODEOWNERS line with at least one owner (an @name or an
+# email) has a pattern that covers <path> (/.github/ or /.codeo/config.json). Comments and blank lines are
+# ignored; last-match-wins precedence is not modelled.
+codeowners_covers() {
+    local want=$1 text=$2 line pat rest
+    local -a pats owners
+    case $want in
+        /.github/) pats=('.github/' '/.github/' '.github/**' '/.github/**') ;;
+        /.codeo/config.json) pats=('.codeo/' '/.codeo/' '.codeo/**' '/.codeo/**' '.codeo/config.json' '/.codeo/config.json') ;;
+        *) return 1 ;;
+    esac
+    pats+=('*' '/*' '**' '/**')
+    while IFS= read -r line || [[ -n $line ]]; do
+        read -r pat rest <<<"$line"
+        [[ -z $pat || $pat == \#* ]] && continue
+        read -ra owners <<<"${rest%%#*}"
+        local o have=0
+        for o in ${owners[@]+"${owners[@]}"}; do [[ $o == *@* ]] && { have=1; break; }; done
+        [[ $have -eq 1 ]] || continue
+        for o in "${pats[@]}"; do [[ $pat == "$o" ]] && return 0; done
+    done <<<"$text"
+    return 1
+}
+
 # config-keys: every key the config holds, at every level, must be in lib/config-keys.tsv, else it is a typo
 # or was written for a newer codeo and no codeo reads it. One line names every unknown key; one known key
 # at the same level a single edit away is offered as the likely intent. A trailing .* in the table marks a
@@ -253,15 +277,48 @@ elif [[ $has_board -eq 0 ]]; then
 elif ! command -v gh >/dev/null 2>&1; then
     report fail board "gh is not installed"
 else
-    bad=()
+    # The five option names the board code uses, honouring board.statuses renames (scripts/board.sh).
+    want=()
+    for pair in backlog:Backlog ready:Ready inProgress:"In progress" inReview:"In review" done:Done; do
+        name=$(cfg ".board.statuses.${pair%%:*} // empty")
+        want+=("${name:-${pair#*:}}")
+    done
+    gate=$(cfg '.board.gateProject // empty')
+    [[ -z "$gate" ]] || projects=$(printf '%s\n%s\n' "$projects" "$gate" | awk 'NF && !seen[$0]++')
+    bad=() lacking=() nostatus=() unreadfields=()
     while IFS= read -r p; do
         [[ -n "$p" ]] || continue
-        gh project view "$p" --owner "$board_owner" --format json >/dev/null 2>&1 || bad+=("$p")
+        if ! gh project view "$p" --owner "$board_owner" --format json >/dev/null 2>&1; then
+            bad+=("$p"); continue
+        fi
+        if ! fields=$(gh project field-list "$p" --owner "$board_owner" --format json 2>/dev/null) \
+            || ! jq -e . >/dev/null 2>&1 <<<"$fields"; then
+            unreadfields+=("$p"); continue
+        fi
+        if [[ $(jq -r '[.fields[]? | select(.name == "Status" and .options != null)] | length' <<<"$fields") -eq 0 ]]; then
+            nostatus+=("$p"); continue
+        fi
+        have=$(jq -r '.fields[] | select(.name == "Status") | .options[]?.name' <<<"$fields")
+        missing=()
+        for w in "${want[@]}"; do
+            grep -Fxq -- "$w" <<<"$have" || missing+=("$w")
+        done
+        if [[ ${#missing[@]} -gt 0 ]]; then
+            joined=$(printf '%s, ' "${missing[@]}")
+            lacking+=("project $p: Status lacks: ${joined%, }")
+        fi
     done <<<"$projects"
-    if [[ ${#bad[@]} -eq 0 ]]; then
-        report ok board "every configured project is readable"
+    problems=()
+    [[ ${#bad[@]} -eq 0 ]] || problems+=("not readable: ${bad[*]}")
+    [[ ${#unreadfields[@]} -eq 0 ]] || problems+=("cannot read the fields of project ${unreadfields[*]}")
+    [[ ${#nostatus[@]} -eq 0 ]] || problems+=("no Status field on project ${nostatus[*]}")
+    [[ ${#lacking[@]} -eq 0 ]] || problems+=("${lacking[@]}")
+    if [[ ${#problems[@]} -eq 0 ]]; then
+        joined=$(printf '%s, ' "${want[@]}")
+        report ok board "every configured project is readable and its Status field has ${joined%, }"
     else
-        report fail board "not readable: ${bad[*]}"
+        joined=$(printf '%s; ' "${problems[@]}")
+        report fail board "${joined%; }"
     fi
 fi
 
@@ -290,7 +347,7 @@ fi
 # The ruleset rows share one read of the effective rules (and, for bypass and branches, one read of each
 # ruleset). A row that cannot read what it needs fails; nothing here passes on an unreadable answer.
 actions_app_id=15368
-ruleset_rows=(ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags)
+ruleset_rows=(ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims)
 ruleset_skip() { # reason: every ruleset row fails with it, keeping one line per check
     local r
     for r in "${ruleset_rows[@]}"; do report fail "$r" "$1"; done
@@ -355,10 +412,10 @@ else
         fi
         if [[ $approvals -ge 1 && $owner == on ]]; then
             # Code-owner review needs a CODEOWNERS file on the base branch; GitHub reads the first of these.
-            codeowners=none cerr=""
+            codeowners=none cerr="" cbody=""
             for cpath in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
                 if cout=$(gh api "repos/$repo/contents/$cpath?ref=$base_enc" 2>&1); then
-                    codeowners=$cpath; break
+                    codeowners=$cpath; cbody=$cout; break
                 elif ! grep -Eqi '404|not found' <<<"$cout"; then
                     cerr="could not read $cpath of $repo@$base: $(printf '%s' "$cout" | head -n 1)"; break
                 fi
@@ -367,8 +424,19 @@ else
                 report fail ruleset-review "$cerr"
             elif [[ $codeowners == none ]]; then
                 report fail ruleset-review "$base requires code-owner review but has no CODEOWNERS file"
+            elif ! text=$(jq -er 'select(.encoding == "base64") | .content | gsub("\\n"; "") | @base64d' <<<"$cbody" 2>/dev/null); then
+                report fail ruleset-review "cannot read the content of $codeowners of $repo@$base"
             else
-                report ok ruleset-review "$base requires $approvals approving review(s), code-owner review on"
+                # The minimum every project using the config pin needs; tools/rulesets.sh check keeps the longer list.
+                lackp=()
+                for cp in /.github/ /.codeo/config.json; do
+                    codeowners_covers "$cp" "$text" || lackp+=("$cp")
+                done
+                if [[ ${#lackp[@]} -gt 0 ]]; then
+                    report fail ruleset-review "CODEOWNERS lacks an entry for $(printf '%s, ' "${lackp[@]}" | sed 's/, $//')"
+                else
+                    report ok ruleset-review "$base requires $approvals approving review(s), code-owner review on"
+                fi
             fi
         else
             report fail ruleset-review "$base requires $approvals approving review(s), code-owner review $owner"
@@ -401,6 +469,7 @@ else
         report fail ruleset-bypass "$rs_err"
         report fail ruleset-branches "$rs_err"
         report fail ruleset-tags "$rs_err"
+        report fail ruleset-claims "$rs_err"
     else
         # Rulesets that are active branch rulesets aimed at the base branch.
         on_base=$(jq -c --arg b "refs/heads/$base" '[.[] | select(.target == "branch" and .enforcement == "active"
@@ -449,6 +518,22 @@ else
             report ok ruleset-tags "v* tags restrict creation, update and deletion"
         else
             report fail ruleset-tags "no active tag ruleset restricts creation, update and deletion of v* tags"
+        fi
+
+        # codeo creates codeo-claim/<N> (a create-only push) and force-pushes and deletes codeo-live/* itself. An active
+        # branch ruleset that covers them and restricts creation, update, deletion or force-push stops it; bypass is not
+        # judged (the caller cannot be determined), so a match fails.
+        blocked=$(jq -r '[.[] | select(.target == "branch" and .enforcement == "active"
+            and ([.rules[]?.type] | any(. == "creation" or . == "update" or . == "deletion" or . == "non_fast_forward")))
+            | .name as $n | (.conditions.ref_name.include // []) as $inc
+            | [(if ($inc | any(. == "~ALL" or . == "refs/heads/**" or . == "refs/heads/codeo-claim/**")) then "codeo-claim/**" else empty end),
+               (if ($inc | any(. == "~ALL" or . == "refs/heads/**" or . == "refs/heads/codeo-live/**")) then "codeo-live/**" else empty end)]
+            | select(length > 0) | "\($n) blocks \(join(" and ")): it covers them with creation, update, deletion or non_fast_forward"]
+            | join("; ")' <<<"$rs_all")
+        if [[ -z "$blocked" ]]; then
+            report ok ruleset-claims "no active branch ruleset blocks codeo-claim/** or codeo-live/**"
+        else
+            report fail ruleset-claims "$blocked"
         fi
     fi
 fi

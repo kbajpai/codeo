@@ -97,7 +97,7 @@ sequenceDiagram
 
 The marker holds the sandbox's name, `codeo-<N>`. The start script reads it and takes the lock with `sandbox: codeo-<N>` and no volume line. A sandbox made before the marker held the name keeps `volume: unknown` in its lock, and `end <N>` ends it all the same. When the start script fails, `issue` ends with one `codeo-sandbox:` line that names the next step: fix the cause and run `issue <N> <branch>` again, or run `shell <N>` to look inside.
 
-A sandbox is named `codeo-<N>` whoever owns it; its name carries no owner. After the start script has run, `issue` checks that the sandbox is the issue's and the project's, and refuses, exiting 1, in these cases (each message names the sandbox and the next step):
+A sandbox is named `codeo-<N>` whoever owns it; its name carries no owner, so there is no ownership gate and `--override` is a usage error with `--sandbox`. After the start script has run, `issue` checks that the sandbox is the issue's and the project's, and refuses, exiting 1, in these cases (each message names the sandbox and the next step):
 
 - the clone's lock is for another issue (`the sandbox is codeo-<N> but its lock is for codeo-<M>: end it and run issue <M> <branch>`);
 - the clone holds no workflow lock (run `/codeo:init #<N>` on its branch, then `issue <N> <branch>` again), or the lock cannot be read;

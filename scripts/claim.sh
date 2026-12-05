@@ -3,7 +3,7 @@
 # exactly one succeeds. "<base>" below is the config's baseBranch, and ".codeo" the state
 # directory as git sees it (the dossiers live in the repo, so the path is relative).
 #
-#   claim.sh <issue> <branch> <worktree> [<login>]
+#   claim.sh <issue> <branch> <worktree> <login>
 #       One atomic push (--atomic) of <branch> from <worktree> and the per-issue claim ref
 #       refs/heads/codeo-claim/<issue> (a heads ref: a hosted web session's proxy refuses
 #       refs/codeo/*), each with an empty --force-with-lease expected value, so origin refuses the
@@ -11,8 +11,8 @@
 #       would fast-forward. The claim ref points at an empty-tree commit made by claim_commit:
 #       author and committer "codeo-claim <codeo-claim@invalid>", both dates the branch tip's
 #       committer date, subject "codeo-claim #N [skip ci]" (push-triggered CI skips it, as it does a live signal), a blank line, then "Issue: N", "Branch: <branch>"
-#       and "Claimant: <login>" (<login> is the optional 4th argument; "unknown" when absent or
-#       empty). A claim ref written by an earlier version has the subject without " [skip ci]";
+#       and "Claimant: <login>" (<login> is the 4th argument, required: an absent or empty one is refused,
+#       exit 1, "claim: <login> is required ...", before anything is pushed). A claim ref written by an earlier version has the subject without " [skip ci]";
 #       read_claim reads both. The same inputs give the same commit. This is what stops two inits on one issue
 #       under DIFFERENT branch names (a retitle): the claim ref is one name for the issue.
 #         0  pushed: "claim: #N claimed <branch>"
@@ -96,14 +96,14 @@
 #         0  printed
 #         1  the branch or ref is missing
 #
-#   claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]
+#   claim.sh --resume <issue> <branch> <worktree> <seen-sha> <login>
 #       Pushes <branch> from <worktree> with --force-with-lease=refs/heads/<branch>:<seen-sha>, so
 #       origin refuses the push unless the tip is still the commit this resume read, and makes sure
 #       origin has the per-issue claim ref. It first asks origin (git ls-remote) for
 #       refs/heads/codeo-claim/<issue>. Absent (a branch from before claim refs, or one whose claim
 #       was released): ONE atomic push of the branch (that lease) and the claim ref (create-only),
-#       the claim commit built by claim_commit as for a fresh claim (<login> is the optional 5th
-#       argument; "unknown" when absent or empty). Present and naming <branch>: the single-ref push
+#       the claim commit built by claim_commit as for a fresh claim (<login> is the 5th
+#       argument, required: an absent or empty one is refused, exit 1, nothing pushed). Present and naming <branch>: the single-ref push
 #       above, the claim ref untouched. Present and naming ANOTHER branch (or one whose message does
 #       not parse): refused with the fresh claim's stderr line, nothing pushed.
 #         0  pushed: "claim: #N resumed <branch>"
@@ -114,17 +114,17 @@
 #            before the push or it appeared during it
 #         1  any other failure, with git's own stderr (ls-remote included)
 #
-#   claim.sh --release <issue> <repo> [<branch>]
+#   claim.sh --release <issue> <repo> <branch>
 #       Deletes origin's per-issue claim ref (git push --delete refs/heads/codeo-claim/<issue>
 #       from <repo>) once the issue's work is finished. The delete is leased on the sha the
 #       ls-remote line showed (--force-with-lease=<ref>:<sha>), so a claim that changed since it
-#       was read is never deleted. With <branch>, the claim ref is fetched and read first, and a
+#       was read is never deleted. <branch> is required (without it: exit 2, the usage line, nothing deleted). The claim ref is fetched and read first, and a
 #       claim naming another branch (or one that does not parse) is left in place — in a hosted
 #       session too, since fetching works there. With CLAUDE_CODE_REMOTE=true (a hosted web session
 #       cannot delete branches) it deletes nothing and prints the command to run by hand, once the
-#       claim is known to name <branch>; without <branch> it does so with no fetch.
+#       claim is known to name <branch>.
 #         0  "claim: #N released"; "claim: #N has no claim" when origin has no claim ref; in a
-#            hosted session with a claim ref present (naming <branch>, when given), "claim: a hosted session cannot delete
+#            hosted session with a claim ref present (naming <branch>), "claim: a hosted session cannot delete
 #            branches — delete codeo-claim/N on origin by hand"; with <branch>, "claim: #N is
 #            claimed on <other-branch>, not <branch>; left in place" (<other-branch> is "an
 #            unreadable claim" when the message does not parse); or, when the lease was lost,
@@ -240,7 +240,7 @@ bare_branch() {
 # committer date, so the same inputs make the same commit.
 claim_commit() {
     local wt=$1 issue=$2 br=$3 who=${4:-} tree date msg
-    [[ -n $who ]] || who=unknown
+    [[ -n $who ]] || return 1
     tree=$(git -C "$wt" hash-object -w -t tree /dev/null)
     date=$(git -C "$wt" log -1 --format=%cI "refs/heads/$br") || return 1
     msg=$(printf 'codeo-claim #%s [skip ci]\n\nIssue: %s\nBranch: %s\nClaimant: %s' "$issue" "$issue" "$br" "$who")
@@ -359,10 +359,12 @@ if [[ $mode == resume-line ]]; then
 fi
 
 if [[ $mode == release ]]; then
-    usage='usage: claim.sh --release <issue> <repo> [<branch>]'
-    n=${1:?$usage}
-    repo=${2:?$usage}
-    rbranch=${3:-}
+    usage='usage: claim.sh --release <issue> <repo> <branch>'
+    n=${1:-} repo=${2:-} rbranch=${3:-}
+    if [[ -z $n || -z $repo || -z $rbranch ]]; then
+        echo "$usage" >&2
+        exit 2
+    fi
     need_number "$n"
     claim_ref="refs/heads/codeo-claim/$n"
     errfile=$(mktemp)
@@ -372,19 +374,17 @@ if [[ $mode == release ]]; then
         echo "claim: #$n has no claim"
         exit 0
     fi
-    # With <branch>, the claim is fetched and read first (fetching works in a hosted session), so a claim
+    # The claim is fetched and read first (fetching works in a hosted session), so a claim
     # naming another branch is left in place there too.
-    if [[ -n $rbranch ]]; then
-        tracking="refs/remotes/origin/codeo-claim/$n"
-        git -C "$repo" fetch -q origin "+$claim_ref:$tracking" 2>"$errfile" || { cat "$errfile" >&2; exit 1; }
-        if ! read_claim "$repo" "$tracking"; then
-            echo "claim: #$n is claimed on an unreadable claim, not $rbranch; left in place"
-            exit 0
-        fi
-        if [[ $claim_branch != "$rbranch" ]]; then
-            echo "claim: #$n is claimed on $claim_branch, not $rbranch; left in place"
-            exit 0
-        fi
+    tracking="refs/remotes/origin/codeo-claim/$n"
+    git -C "$repo" fetch -q origin "+$claim_ref:$tracking" 2>"$errfile" || { cat "$errfile" >&2; exit 1; }
+    if ! read_claim "$repo" "$tracking"; then
+        echo "claim: #$n is claimed on an unreadable claim, not $rbranch; left in place"
+        exit 0
+    fi
+    if [[ $claim_branch != "$rbranch" ]]; then
+        echo "claim: #$n is claimed on $claim_branch, not $rbranch; left in place"
+        exit 0
     fi
     if [[ ${CLAUDE_CODE_REMOTE:-} == true ]]; then
         echo "claim: a hosted session cannot delete branches — delete codeo-claim/$n on origin by hand"
@@ -406,17 +406,19 @@ if [[ $mode == release ]]; then
 fi
 
 if [[ $mode == resume ]]; then
-    n=${1:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]}
-    branch=${2:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]}
-    worktree=${3:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]}
-    seen=${4:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> [<login>]}
+    n=${1:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> <login>}
+    branch=${2:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> <login>}
+    worktree=${3:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> <login>}
+    seen=${4:?usage: claim.sh --resume <issue> <branch> <worktree> <seen-sha> <login>}
     login=${5:-}
+    [[ -n $login ]] || die '<login> is required for --resume (a claim never says "unknown")'
     expect=$seen
 else
-    n=${1:?usage: claim.sh <issue> <branch> <worktree> [<login>]}
-    branch=${2:?usage: claim.sh <issue> <branch> <worktree> [<login>]}
-    worktree=${3:?usage: claim.sh <issue> <branch> <worktree> [<login>]}
+    n=${1:?usage: claim.sh <issue> <branch> <worktree> <login>}
+    branch=${2:?usage: claim.sh <issue> <branch> <worktree> <login>}
+    worktree=${3:?usage: claim.sh <issue> <branch> <worktree> <login>}
     login=${4:-}
+    [[ -n $login ]] || die '<login> is required (a claim never says "unknown")'
     expect=
 fi
 

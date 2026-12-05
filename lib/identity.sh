@@ -5,7 +5,9 @@
 #   codeo_is_web_session   exit 0 in a Claude Code on the web session (CLAUDE_CODE_REMOTE=true)
 #   codeo_whoami           stdout "<login><TAB><type>" and exit 0 when GET /user answers with type
 #                          User, or, in a web session only, when GET /user is refused and
-#                          $CODEO_GITHUB_LOGIN is set (type "unverified"). Otherwise stdout is
+#                          $CODEO_GITHUB_LOGIN is set (type "unverified": it names the actor for display and for the
+#                          owner comparison, but lock.sh verify never accepts it without --override).
+#                          Otherwise stdout is
 #                          empty, one "codeo:" line goes to stderr, and the exit is 1.
 #   codeo_owner_of_init F  prints the owner login recorded in dossier file F (last resume line, else Owner row)
 #   codeo_owner_date_of_init F  prints the date of the last accepted resume line in F, else nothing

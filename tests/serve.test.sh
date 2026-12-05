@@ -15,7 +15,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 serve="$repo/.devcontainer/codeo-serve.sh"
 bash_abs=$(command -v bash)
 # The containers belong to this owner: their names, the serve volume and the home image carry it.
-export CODEO_OWNER=tester
+export STUB_LOGIN=tester
 
 failures=0
 current=""
@@ -30,6 +30,9 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
 mkdir -p "$scratch/bin" "$scratch/home" "$scratch/ctl"
+# gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login).
+printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$scratch/bin/gh"
+chmod +x "$scratch/bin/gh"
 # The kernel version the platform check reads (a seam): a plain Linux one unless a case writes "microsoft" in it.
 echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
 export CODEO_PROC_VERSION="$scratch/proc_version"
@@ -300,8 +303,8 @@ t_start_runs_only_container_issue() {
     local n
     n=$(grep -c '^codeo-container.sh ' "$calls" || true)
     [[ "$n" == 1 ]] || fail "container script ran $n times"
-    grep -qx 'codeo-container.sh issue 5 feat/5-x' "$calls" || fail "wrong container call: $(<"$calls")"
-    if grep -v -e '^codeo-container.sh issue 5 feat/5-x$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 test ' "$calls"; then
+    grep -qx 'codeo-container.sh issue 5 feat/5-x --login-from-serve' "$calls" || fail "wrong container call: $(<"$calls")"
+    if grep -v -e '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 test ' "$calls"; then
         fail "an unexpected command ran"
     fi
     grep -q 'ls-remote' "$calls" || fail "no ls-remote"
@@ -316,7 +319,7 @@ t_start_container_gets_the_service_repo_and_a_clean_env() {
         SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$serve_home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
         PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
-    grep -qx 'env REPO=https://example.invalid/codeo.git CONTEXT= CHECKOUT= TRACK= HOST= OWNER=tester' "$calls" || fail "container script env: $(grep '^env ' "$calls")"
+    grep -qx 'env REPO=https://example.invalid/codeo.git CONTEXT= CHECKOUT= TRACK= HOST= OWNER=unset' "$calls" || fail "container script env: $(grep '^env ' "$calls")"
     grep -q '^git_env ' "$calls" || fail "no git call"
     ! grep -qv -e GIT_TERMINAL_PROMPT=0 <(grep "^git_env " "$calls") || fail "git ran without GIT_TERMINAL_PROMPT=0"
 }
@@ -750,11 +753,11 @@ t_request_finds_conf_through_the_baked_home() {
     for c in ping "status 5" "start 5 feat/5-x"; do
         : >"$calls"
         rc=0
-        env -i "$var" SSH_ORIGINAL_COMMAND="$c" SERVE_CALLS="$calls" SERVE_CTL="$SERVE_CTL" PATH="$scratch/bin:/usr/bin:/bin" CODEO_SERVE_LOCK_TRIES=2 CODEO_SERVE_LOCK_SLEEP=0 \
+        env -i "$var" STUB_LOGIN=tester SSH_ORIGINAL_COMMAND="$c" SERVE_CALLS="$calls" SERVE_CTL="$SERVE_CTL" PATH="$scratch/bin:/usr/bin:/bin" CODEO_SERVE_LOCK_TRIES=2 CODEO_SERVE_LOCK_SLEEP=0 \
             "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
         [[ "$rc" == 0 ]] || fail "'$c' under env -i: rc=$rc err=$(<"$scratch/err")"
     done
-    grep -q '^codeo-container.sh issue 5 feat/5-x$' "$calls" || fail "start did not reach the container script: $(<"$calls")"
+    grep -q '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' "$calls" || fail "start did not reach the container script: $(<"$calls")"
 }
 
 t_install_rejects_a_serve_home_that_cannot_go_in_a_command() {
@@ -874,6 +877,7 @@ t_uninstall_without_docker_says_so() {
         ln -s "$(command -v "$t")" "$nodocker/$t"
     done
     ln -s "$scratch/bin/uname" "$nodocker/uname"
+    ln -s "$scratch/bin/gh" "$nodocker/gh"
     rc=0
     CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" PATH="$nodocker" "$bash_abs" "$serve" uninstall >"$scratch/out" 2>"$scratch/err" || rc=$?
     out=$(<"$scratch/out")
@@ -881,20 +885,144 @@ t_uninstall_without_docker_says_so() {
     [[ "$rc" == 0 && "$out" == $'serve: docker not found; the volume codeo-serve-tester was not checked\nserve: uninstalled' ]] || fail "rc=$rc out=$out err=$err"
 }
 
-# The service runs under sshd without the engineer's environment: the owner comes from serve.conf, is slugged for the
-# container's name and travels to the container script as it was written.
-t_owner_comes_from_serve_conf() {
+# The service runs under sshd without the engineer's environment, where gh cannot read a macOS keychain: a request names the
+# container for the login `install` recorded in serve.conf (slugged), never for what gh answers, and the container script is
+# not given an owner.
+t_owner_is_the_recorded_login() {
     local h="$scratch/ownerhome"
     mkdir -p "$h"
     printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=Ann.Lee@Example\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
     : >"$SERVE_CTL/lock"
     : >"$calls"
     rc=0
-    env -u CODEO_OWNER SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$h" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
+    STUB_LOGIN=someone-else SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$h" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
         PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 && "$(tail -n 1 "$scratch/out")" == "serve: started codeo-ann-lee-example-5" ]] || fail "rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
-    grep -q ' OWNER=Ann.Lee@Example$' "$calls" || fail "the container script was not given the owner: $(<"$calls")"
+    grep -q ' OWNER=unset$' "$calls" || fail "the container script was given an owner: $(<"$calls")"
     grep -qx 'docker exec codeo-ann-lee-example-5 test -s /workspaces/codeo-5/.codeo/active' "$calls" || fail "lock check: $(<"$calls")"
+}
+
+# request_uses_recorded_login: gh fails, serve.conf records alice: start, status and holds all name codeo-alice-<N>.
+t_request_uses_recorded_login() {
+    local h="$scratch/recordedhome"
+    mkdir -p "$h"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=alice\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
+    : >"$SERVE_CTL/lock"
+    echo true >"$SERVE_CTL/state"
+    : >"$calls"
+    rc=0
+    env -u STUB_LOGIN SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$h" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 && "$(tail -n 1 "$scratch/out")" == "serve: started codeo-alice-5" ]] || fail "start: rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
+    : >"$calls"
+    rc=0
+    env -u STUB_LOGIN SSH_ORIGINAL_COMMAND="status 5" CODEO_SERVE_HOME="$h" PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 && "$(<"$scratch/out")" == "serve: codeo-alice-5 running lock taken" ]] || fail "status: rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
+    echo codeo-alice-7 >"$SERVE_CTL/ps"
+    : >"$calls"
+    rc=0
+    env -u STUB_LOGIN CODEO_SERVE_HOME="$h" PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" holds 7 >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 && "$(<"$scratch/out")" == "serve: holds codeo-alice-7" ]] || fail "holds: rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
+    grep -q 'codeo-alice-7' "$calls" || fail "holds asked for another name: $(<"$calls")"
+}
+
+# request_without_recorded_login_refuses: no owner= line (or an unusable one) refuses with one line and touches nothing,
+# whatever gh would answer.
+t_request_without_recorded_login_refuses() {
+    local h="$scratch/nologinhome" c bad
+    mkdir -p "$h"
+    for bad in none "owner=" "owner=has space"; do
+        if [[ "$bad" == none ]]; then
+            printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
+        else
+            printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\n%s\n' "$scratch/home/codeo-container.sh" "$bad" >"$h/serve.conf"
+        fi
+        for c in "start 5 feat/5-x" "status 5" "holds 5"; do
+            : >"$calls"
+            rc=0
+            if [[ "$c" == holds* ]]; then
+                CODEO_SERVE_HOME="$h" PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" $c >"$scratch/out" 2>"$scratch/err" || rc=$?
+            else
+                SSH_ORIGINAL_COMMAND="$c" CODEO_SERVE_HOME="$h" PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+            fi
+            [[ "$rc" == 1 ]] || fail "'$bad' '$c': rc=$rc"
+            if [[ "$bad" == "owner=has space" ]]; then
+                [[ "$(<"$scratch/err")" == "serve: "*"run codeo serve install"* ]] || fail "'$bad' '$c': err=$(<"$scratch/err")"
+            else
+                [[ "$(<"$scratch/err")" == "serve: no login recorded: run codeo serve install" ]] || fail "'$bad' '$c': err=$(<"$scratch/err")"
+            fi
+            ! grep -q . "$calls" || fail "'$bad' '$c': something ran: $(<"$calls")"
+        done
+    done
+}
+
+# The launcher is run with --login-from-serve (no login value on the command line), so under sshd it never asks gh.
+t_start_reaches_the_launcher_with_the_recorded_login() {
+    local h="$scratch/recordedhome2"
+    mkdir -p "$h"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=alice\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
+    : >"$SERVE_CTL/lock"
+    : >"$calls"
+    rc=0
+    env -u STUB_LOGIN SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$h" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    grep -qx 'codeo-container.sh issue 5 feat/5-x --login-from-serve' "$calls" || fail "launcher call: $(<"$calls")"
+    ! grep -q -e 'issue.*alice' -e 'OWNER=alice' "$calls" || fail "the login was passed on the command line or environment: $(<"$calls")"
+}
+
+# check_fails_when_login_changed: serve.conf records alice and gh answers bob: check names both and fails.
+t_check_fails_when_login_changed() {
+    inst_reset
+    inst install
+    sed -i 's/^owner=.*/owner=alice/' "$scratch/ihome/serve.conf"
+    inst check
+    [[ "$rc" != 0 ]] || fail "check passed: $out"
+    [[ "$out" == *alice* && "$out" == *tester* ]] || fail "check did not name both logins: $out"
+    sed -i '/^owner=/d' "$scratch/ihome/serve.conf"
+    inst check
+    [[ "$rc" != 0 && "$out" == *"no login recorded"* ]] || fail "no record: rc=$rc out=$out"
+}
+
+# authorize_keeps_the_recorded_login: gh fails over the ssh login, serve.conf keeps owner=alice and authorize succeeds; with no
+# recorded login it refuses and writes nothing.
+t_authorize_keeps_the_recorded_login() {
+    inst_reset
+    printf 'owner=alice\nname=local\n' >"$scratch/ihome/serve.conf"
+    rc=0
+    env -u STUB_LOGIN CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" authorize ssh-ed25519 AAAAPOOLKEY1 box1 >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    grep -qx 'owner=alice' "$scratch/ihome/serve.conf" || fail "owner lost: $(<"$scratch/ihome/serve.conf")"
+    grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "name not recorded: $(<"$scratch/ihome/serve.conf")"
+    inst_reset
+    printf 'name=local\n' >"$scratch/ihome/serve.conf"
+    rc=0
+    CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" authorize ssh-ed25519 AAAAPOOLKEY1 box1 >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 1 && "$(<"$scratch/err")" == "serve: no login recorded: run codeo serve install" ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    [[ "$(<"$scratch/ihome/serve.conf")" == "name=local" ]] || fail "serve.conf changed"
+    [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "a key line was added"
+}
+
+# install_still_needs_gh: install asks gh, however serve.conf reads.
+t_install_still_needs_gh() {
+    inst_reset
+    printf 'owner=alice\n' >"$scratch/ihome/serve.conf"
+    rc=0
+    env -u STUB_LOGIN CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 1 && "$(<"$scratch/err")" == *"sign in with gh auth login"* ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "install changed something"
+}
+
+t_install_needs_a_login() {
+    inst_reset
+    rc=0
+    env -u STUB_LOGIN CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 1 && "$(<"$scratch/err")" == *"sign in with gh auth login"* ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "install changed something"
 }
 
 t_lock_tries_that_is_not_a_number_runs_nothing() {
@@ -921,7 +1049,7 @@ t_owner_in_the_environment_does_not_reach_a_request() {
     CODEO_OWNER=mallory SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$scratch/home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
         PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 && "$(tail -n 1 "$scratch/out")" == "serve: started codeo-tester-5" ]] || fail "rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
-    grep -q ' OWNER=tester$' "$calls" || fail "the container script got another owner: $(<"$calls")"
+    grep -q ' OWNER=unset$' "$calls" || fail "the container script was given an owner: $(<"$calls")"
     ! grep -q mallory "$calls" || fail "the environment owner reached the container script: $(<"$calls")"
 }
 
@@ -940,7 +1068,7 @@ t_install_ignores_an_older_owner_record() {
         CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
         "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
-    grep -qx "owner=$(id -un)" "$scratch/ihome/serve.conf" || fail "kept the old owner: $(<"$scratch/ihome/serve.conf")"
+    grep -qx "owner=tester" "$scratch/ihome/serve.conf" || fail "kept the old owner: $(<"$scratch/ihome/serve.conf")"
 }
 
 # verb <args...>: run a host verb (authorize, deauthorize, holds) against the scratch home, ssh directory and host key
@@ -957,6 +1085,7 @@ verb() {
 
 t_authorize_adds_one_restricted_line() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     local ak="$scratch/ssh/authorized_keys" want
@@ -969,6 +1098,7 @@ t_authorize_adds_one_restricted_line() {
 
 t_authorize_is_idempotent() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     mkdir -p "$scratch/ssh"
     printf 'ssh-rsa AAAAOTHER me@laptop' >"$scratch/ssh/authorized_keys"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
@@ -983,22 +1113,25 @@ t_authorize_is_idempotent() {
 
 t_authorize_prints_hostkey_platform_and_name() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
     [[ "$out" == $'serve: platform linux\nserve: hostkey ssh-ed25519 AAAAHOSTKEY\nserve: authorized box1' ]] || fail "out: $out"
 }
 
 t_authorize_without_docker_refuses_before_writing() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     run_path=$(mk_nodocker)
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
     run_path=
     [[ "$rc" == 1 ]] || fail "rc=$rc err=$err"
     [[ "$err" == "serve: docker was not found on the recorded PATH" ]] || fail "err: $err"
-    [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "wrote something before refusing"
+    [[ ! -e "$scratch/ssh/authorized_keys" && "$(<"$scratch/ihome/serve.conf")" == "owner=tester" ]] || fail "wrote something before refusing"
 }
 
 t_authorize_rejects_bad_key_words_and_names() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     local a
     for a in "ssh_ed25519 AAAA box1" "SSH-ED25519 AAAA box1" "ssh-ed25519 AA;AA box1" "ssh-ed25519 AA\$(x) box1" \
         "ssh-ed25519 AAAA Box1" "ssh-ed25519 AAAA 1box" "ssh-ed25519 AAAA box_1" "ssh-ed25519 AAAA abcdefghijklmnopqrstuvwxy" \
@@ -1007,11 +1140,12 @@ t_authorize_rejects_bad_key_words_and_names() {
         verb authorize $a
         [[ "$rc" != 0 ]] || fail "'$a' was accepted"
     done
-    [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "a bad authorize wrote something"
+    [[ ! -e "$scratch/ssh/authorized_keys" && "$(<"$scratch/ihome/serve.conf")" == "owner=tester" ]] || fail "a bad authorize wrote something"
 }
 
 t_authorize_writes_name_to_serve_conf() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
     grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "no name: $(<"$scratch/ihome/serve.conf")"
     grep -qx 'repo_url=https://example.invalid/codeo.git' "$scratch/ihome/serve.conf" || fail "no repo_url"
@@ -1022,6 +1156,7 @@ t_authorize_writes_name_to_serve_conf() {
 
 t_deauthorize_removes_only_that_key() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     mkdir -p "$scratch/ssh"
     printf 'ssh-rsa AAAAPOOLKEY1 me@laptop\n' >"$scratch/ssh/authorized_keys"
     verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
@@ -1039,6 +1174,7 @@ t_deauthorize_removes_only_that_key() {
 
 t_holds_reports_present_and_absent() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     echo codeo-tester-7 >"$SERVE_CTL/ps"
     verb holds 7
     [[ "$rc" == 0 && "$out" == "serve: holds codeo-tester-7" ]] || fail "present: rc=$rc out=$out err=$err"
@@ -1171,9 +1307,16 @@ cases=(
     t_start_survives_a_lost_client
     t_start_prints_output_then_started_and_failure_line
     t_check_and_install_see_an_emptied_volume
-    t_owner_comes_from_serve_conf
+    t_owner_is_the_recorded_login
     t_lock_tries_that_is_not_a_number_runs_nothing
     t_owner_in_the_environment_does_not_reach_a_request
+    t_install_needs_a_login
+    t_request_uses_recorded_login
+    t_request_without_recorded_login_refuses
+    t_check_fails_when_login_changed
+    t_install_still_needs_gh
+    t_authorize_keeps_the_recorded_login
+    t_start_reaches_the_launcher_with_the_recorded_login
     t_install_records_the_owner
     t_install_ignores_an_older_owner_record
     t_drop_line_keeps_mode_and_other_lines
