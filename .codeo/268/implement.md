@@ -83,9 +83,26 @@ None.
 
 **Deviations / left alone:** F21-F24 and the earlier non-blocking findings (F2, F4, F8, F9, F10, F16 and the round-2 minors) are deliberately not in this round. The re-review noted two minor test gaps: no dedicated test for the tracked-host-down case (it shares the scan path) and none for exit 5 taking precedence over 4 (5 wins, the safe choice).
 
+### Round 5 — 2026-12-05
+(send-back from qc.md round 4)
+
+**Base branch:** `sync-main.sh`: the branch already contains origin/main; `overlap.sh 268` printed nothing new.
+
+**Built (fixing QC round 4):**
+- **F25 (blocking).** With no `--container` or `--sandbox`, `pool_holder` in `codeo` checks this machine's sandboxes when the holder lookup names a pool host. A local sandbox of the same issue stops `codeo shell|rm|done <N>` with `both a container (on <host>) and a sandbox (codeo-<N>) exist; add --container or --sandbox to pick one`, as without a pool, before anything runs on the host. Only `sbx ls` is asked: a missing or failing sbx is no sandbox and never blocks reaching the remote holder, and a Docker that does not answer on the home machine does not either. `--container` still runs on the host.
+- **F27, F28.** The README Rotation bullet says the held check covers the hosts that answer and that the tracker's confirmation is the second line; the holder paragraph says that with this machine's Docker not answering the command prints the Docker message and goes on locally under `--force` or `--container`.
+- **F29.** `codeo-pool.sh remove` trims leading whitespace before comparing the name, so a hand-edited indented `pool.conf` entry is removed.
+
+**Documentation changed:** `.devcontainer/README.md` (Rotation bullet, holder paragraph).
+
+**Build:** suite `shell`, build command `true`: ok. Covering tests passed (codeo-command, codeo-pool, serve, home-launch, track-holder, codeo-help, completion, manpage, host-launch, serve-portable, script-help, containers, template-manifest, container-stamp, cmd-mode, init-overlay, readme, links); `containers.sh --check` and `man-embed.sh --check` clean. The whole suite is `/codeo:qc`'s.
+
+**Deviations / left alone:** F26 and F30 and the earlier non-blocking findings are deliberately not in this round. F25 asks `sbx ls` directly instead of `host_kinds`, because `host_kinds` also lists Docker containers and an existing test asserts no Docker call on a remote holder. The fix was reviewed by reading the diff and re-running codeo-command and codeo-pool, not by a separate reviewer dispatch.
+
 ## Log
 
 - 2026-12-05 — implemented, plan tasks 1-11 (12 is the engineer's) · cost: codeo 1.0.14 · 119m · sonnet-5-5 2M in + 57M cached / 398k out
 - 2026-12-05 — round 2, fixes for qc round 1 (F1, F3, F5-F7) · cost: codeo 1.0.14 · 14m · sonnet-5-5 254k in + 9.1M cached / 48k out
 - 2026-12-05 — round 3, fixes for qc round 2 (F11, F12, F13, F14, F15, F17) · cost: codeo 1.0.14 · 9m · sonnet-5-5 200k in + 7.2M cached / 35k out
 - 2026-12-05 — round 4, fixes for qc round 3 (F18, F19, F20) · cost: codeo 1.0.14 · 33m · sonnet-5-5 212k in + 8M cached / 42k out
+- 2026-12-05 — round 5, fixes for qc round 4 (F25, F27, F28, F29) · cost: codeo 1.0.14 · 26m · sonnet-5-5 102k in + 3.3M cached / 16k out
