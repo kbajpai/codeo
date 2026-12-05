@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 6
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -57,7 +57,8 @@ DESCRIPTION
   holder   print "local", or the name of the pool host that holds issue <N>'s container: "local" with
            no pool or when this machine's docker lists it, else the host the tracking comment names (asked
            to confirm), else the one host that answers "codeo serve holds <N>". None or several is an error:
-           exit 3 when no host holds it, 4 when none does and this machine's docker did not answer.
+           exit 3 when every host answered and none holds it, 4 when none does and this machine's docker
+           did not answer, 5 when a host did not answer and none of the others holds it.
   run      run "codeo shell|rm <N> [--force] --container" on a pool host over the engineer's own ssh login
            and exit with ssh's status (shell gets a terminal).
 
@@ -67,8 +68,9 @@ OPTIONS
 EXIT STATUS
   0  done
   1  failed, with one pool: line on stderr; nothing was changed unless said
-  3  holder only: no host holds the issue's container
+  3  holder only: every host answered and none holds the issue's container
   4  holder only: no host holds it and this machine's docker did not answer
+  5  holder only: no host answered that it holds the container, but a host did not answer
   2  a usage error
 
 ENVIRONMENT
@@ -420,7 +422,8 @@ holds_on() {
 }
 
 # cmd_holder <N>: print local or the pool name of the host that holds the issue's container. Exit 3 when no host holds
-# it, 4 when none does and this machine's docker did not answer, 1 for several holders or any other failure.
+# it (every host answered), 4 when none does and this machine's docker did not answer, 5 when none answered yes but a
+# host did not answer (it may hold it), 1 for several holders or any other failure.
 cmd_holder() {
     local n=$1 entries tracked name user address port rc held="" down="" count=0 lrc=0
     valid_issue "$n" || die "bad issue number"
@@ -455,8 +458,8 @@ cmd_holder() {
     case "$count" in
         1) echo "${held# }" ;;
         0)
+            if [[ -n "$down" ]]; then die "no pool host holds #$n (it may be on a host that did not answer:$down)" 5; fi
             if [[ "$lrc" == 2 ]]; then die "this machine's docker did not answer" 4; fi
-            if [[ -n "$down" ]]; then die "no pool host holds #$n (it may be on a host that did not answer:$down)" 3; fi
             die "no pool host holds #$n" 3
             ;;
         *) die "more than one pool host holds #$n:$held; remove it from all but one" ;;

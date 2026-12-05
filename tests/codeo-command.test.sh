@@ -4009,6 +4009,25 @@ t_rm_stops_when_no_host_holds_it() {
     ! grep -q '^docker rm' "$cm_dir/calls" || fail "removed something"
 }
 
+# A host that did not answer may hold it: the lookup exits 5 and nothing is removed here, whatever the flags.
+t_rm_stops_when_a_host_did_not_answer_even_with_force() {
+    local flags
+    for flags in "--force" "--container --force"; do
+        cm_setup "$current"
+        rm_stubs
+        pool_stub
+        touch "$cm_dir/gone"
+        echo alice >"$cm_dir/vol_owner"
+        printf 'codeo: skipped c: did not answer\npool: no pool host holds #5 (it may be on a host that did not answer: c)\n' >"$cm_dir/holder_err"
+        echo 5 >"$cm_dir/holder_rc"
+        : >"$cm_dir/holder_out"
+        # shellcheck disable=SC2086
+        cm_run rm 5 $flags
+        [[ "$cm_status" -eq 1 && "$cm_err" == *'skipped c: did not answer'* && "$cm_err" == *'did not answer: c)'* ]] || fail "$flags: exit $cm_status err=$cm_err"
+        ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "$flags: removed something: $(cat "$cm_dir/calls")"
+    done
+}
+
 t_rm_stops_when_two_hosts_hold_it_even_with_force() {
     cm_setup "$current"
     rm_stubs
@@ -4033,7 +4052,7 @@ t_rm_force_cleans_a_leftover_when_no_host_holds_it() {
     echo 3 >"$cm_dir/holder_rc"
     : >"$cm_dir/holder_out"
     cm_run rm 5 --force
-    [[ "$cm_err" == "codeo: no container codeo-alice-5 or sandbox codeo-5 found"* ]] || fail "plain --force: not the local message: $cm_err"
+    [[ "$cm_err" == *"codeo: no container codeo-alice-5 or sandbox codeo-5 found"* ]] || fail "plain --force: not the local message: $cm_err"
     for flags in "--container --force"; do
         cm_setup "$current"
         rm_stubs
@@ -4048,7 +4067,7 @@ t_rm_force_cleans_a_leftover_when_no_host_holds_it() {
         [[ "$cm_status" -eq 0 ]] || fail "$flags: exit $cm_status, err: $cm_err"
         [[ "$cm_out" == *'--force: no container codeo-alice-5 found; removing its volume and image anyway'* ]] || fail "$flags: out: $cm_out"
         expect_call "docker volume rm codeo-alice-5"
-        [[ "$cm_err" != *'no pool host holds'* ]] || fail "$flags: pool message shown: $cm_err"
+        [[ "$cm_err" == *'no pool host holds #5'* ]] || fail "$flags: lookup message not shown: $cm_err"
     done
 }
 
@@ -4062,7 +4081,7 @@ t_rm_container_without_a_holder_reports_the_local_message() {
     echo 3 >"$cm_dir/holder_rc"
     : >"$cm_dir/holder_out"
     cm_run rm 5 --container
-    [[ "$cm_status" -eq 1 && "$cm_err" == "codeo: no container codeo-alice-5 found; nothing removed" ]] || fail "exit $cm_status err=$cm_err"
+    [[ "$cm_status" -eq 1 && "$cm_err" == *"codeo: no container codeo-alice-5 found; nothing removed" ]] || fail "exit $cm_status err=$cm_err"
 }
 
 t_shell_names_docker_when_this_docker_did_not_answer() {
@@ -4917,6 +4936,7 @@ cases=(
     t_rm_passes_force_and_runs_on_the_holder
     t_rm_stops_when_no_host_holds_it
     t_rm_stops_when_two_hosts_hold_it_even_with_force
+    t_rm_stops_when_a_host_did_not_answer_even_with_force
     t_rm_force_cleans_a_leftover_when_no_host_holds_it
     t_rm_container_without_a_holder_reports_the_local_message
     t_shell_names_docker_when_this_docker_did_not_answer

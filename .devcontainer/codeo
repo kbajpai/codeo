@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 30
+# codeo-template: 32
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1134,10 +1134,11 @@ run_script() {
 
 # pool_holder <N> [force]: set holder_host to local, or to the pool host that holds issue N's container, asking
 # codeo-pool.sh holder in the home directory. Nothing is asked without that script (no pool, today's path), for a
-# sandbox, or once a caller has asked. When no host holds it (exit 3), or none does and this machine's docker did not
-# answer (exit 4), the command goes on locally when `force` is given or --container was, so its own path reports
-# what is left or what docker says; otherwise it stops with the lookup's message, as it does when several hosts
-# hold it or the lookup fails. A local sandbox with no flag goes on in every case.
+# sandbox, or once a caller has asked. When every host answered and none holds it (exit 3), or none does and this
+# machine's docker did not answer (exit 4), the command goes on locally when `force` is given or --container was,
+# after the lookup's message, so its own path reports what is left or what docker says. Otherwise it stops with
+# the message, as it always does when a host did not answer (exit 5), several hosts hold it or the lookup fails.
+# A local sandbox with no flag goes on in every case.
 holder_host=local
 holder_known=""
 pool_holder() {
@@ -1156,6 +1157,7 @@ pool_holder() {
             return 0
         fi
         if [[ "$rc" -eq 3 || "$rc" -eq 4 ]] && [[ -n "$force" || "$kind_flag" == container ]]; then
+            cat "$errf" >&2
             rm -f "$errf"
             return 0
         fi

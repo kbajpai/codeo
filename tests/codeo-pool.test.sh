@@ -423,7 +423,7 @@ t_holder_names_down_hosts_when_none_holds() {
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
     echo 255 >"$POOL_CTL/ssh_rc_10.0.0.3"
     run_pool holder 5
-    [[ "$rc" == 3 && -z "$out" ]] || fail "rc=$rc out=$out"
+    [[ "$rc" == 5 && -z "$out" ]] || fail "rc=$rc out=$out"
     [[ "$err" == *'codeo: skipped c: did not answer'* ]] || fail "no skipped line: $err"
     [[ "$err" == *'no pool host holds #5'* && "$err" == *' c'* ]] || fail "down host not named: $err"
     pool3
