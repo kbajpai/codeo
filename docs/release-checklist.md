@@ -63,7 +63,7 @@ row.
    bash scripts/doctor.sh
    ```
 
-   `doctor` includes the ruleset checks: `ruleset-branches` wants `issue/**` as well as the label
+   `doctor` includes the ruleset checks: `ruleset-branches` wants `chore/**` and the label
    prefixes, `ruleset-review` wants CODEOWNERS entries for `/.github/` and `/.codeo/config.json`, and
    `ruleset-claims` fails when an active branch ruleset that covers all branches, or names
    `codeo-claim/**` or `codeo-live/**` directly, restricts creation, update, deletion or force-push on

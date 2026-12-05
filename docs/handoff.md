@@ -157,6 +157,7 @@ flowchart TD
     X5 -- "--override" --> OV
     X6 -- "--override" --> OV
     X7 -- "--override" --> OV
+    X7 -- "--recorded-override and a recorded line for this login" --> OK2["pass, writes nothing (lease verbs)"]
 ```
 
 A lock with no `user:` line is legacy (see [Legacy fallbacks](#legacy-fallbacks)): `verify` falls back to the assignees and the pushed dossier
@@ -167,8 +168,12 @@ when it matches. `verify` refuses it with `codeo: <login> is not verified (hoste
 with the engineer's words to act as them`, and it passes only with `--override "<words>"`, which records
 `- <date> — override: <login> over unverified: "<words>"` under `## Notes` of the local `init.md` and
 lets that one run through. A refusal that says ownership could not be checked is not lifted by it. The
-lease verbs `release-all` and `wait` call `verify --no-live` without an override, so a hosted
-session's are refused (`intake: #<N> is not yours to change — <the verify line>`); every other
+lease verbs `release-all` and `wait` call `verify --no-live --recorded-override`, which passes an unverified
+login only when the issue's local `init.md` already holds an `override: <login> over unverified:` line, as
+`verify --override` wrote it, for the same login (compared without regard to case); it prints
+`lock: verified #<N> as <login> (by recorded override)` and writes nothing. It lifts the unverified refusal
+and nothing else: an owner, lock-user or version refusal still refuses. A hosted session whose override is
+not recorded is refused (`intake: #<N> is not yours to change — <the verify line>`), and every other
 identity, a verified login, passes them for the issue the checkout's lock names.
 
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lock.sh" owner [<N>]` prints the recorded owner from the
@@ -189,6 +194,9 @@ begun on an earlier release finishes under this one, and may be removed after v1
 | `codeo.owner` label on a container | the caller's own, with a `note:` line; its volume with no label is reused only while that container is being rebuilt, any other unlabelled volume is refused | a container made before owners (its name has none) | may be removed after v1.1.0 |
 | login in a lease's `by:` (it holds the committer's email) | held by the caller whose `git config user.email` matches it | a lease taken by codeo 1.0.14 or earlier | may be removed after v1.1.0 |
 | dot in an issue draft's `new-*` name | the caller's own draft | a draft named before drafts carried their owner | may be removed after v1.1.0 |
+| container label naming the caller's OS user, not their GitHub login | the caller's own, with a `note:` line | a container made when the owner was the OS user | may be removed after v1.1.0 |
+| `refs/codeo/live/<N>/<machine>` (two segments, no login) | `github.sh ref delete` accepts it; `ref put` does not write it | a live signal written before signals carried a login | may be removed after v1.1.0 |
+| `codeo-live/<N>/<machine>` branch (one segment, no login) | `cleanup` deletes it | a live-session branch written before branches carried a login | may be removed after v1.1.0 |
 
 Because the lock names the issue, **a bare invocation of `plan`, `implement`, `qc` or `close` in the
 bound checkout is not ambiguous.** The engineer named the issue when they ran `init`; reading the
