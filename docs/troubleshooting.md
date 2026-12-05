@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (12 entries)</summary>
+<summary>During a workflow (17 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -97,6 +97,35 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 - **Cause.** `/codeo:init` starts only an issue whose card is in the Ready column of the board named by `board.gateProject`. `none` means the issue is not on the board; `unset` means it has no status; an earlier column means nobody has said it is workable yet.
 - **Fix.** Run `/codeo:triage` and choose *mark Ready* for the issue, or move the card to Ready by hand, then run `/codeo:init #<N>` again. If the script fails because the token is refused, run `gh auth refresh -s project`. If the board has no column called Ready, set `board.statuses.ready` to the column you use. In a hosted session the check prints `unavailable`; `/codeo:init` then stops and asks you to confirm that the card is Ready, and goes on only with your words, which it records in `init.md`. In a hosted session the move to In progress is not made: `board.sh` cannot reach the board there, so check the card and move it to In progress by hand.
 
+**A `ref` write that is refused as another login's.** The `ref` verb of `github.sh` writes only a live-session signal under the caller's own login.
+
+- **Symptom.** `ref put` or `ref delete` prints `ref <put|delete>: refs/codeo/live/<N>/<segment>/<machine> belongs to <segment>, you are <login>`, or `ref put: <ref> has no login segment; a signal is written as refs/codeo/live/<issue>/<login>/<machine>`, or `ref <put|delete>: cannot tell who you are, so <ref> is not written`, and exits 1 with nothing written.
+- **Cause.** A signal sits at `refs/codeo/live/<issue>/<login>/<machine>`, and the login segment must be the caller's own, matched without regard to case. The older two-segment form `refs/codeo/live/<issue>/<machine>` has no owner, so it can be deleted but not written. A login that cannot be read is a refusal, not a guess.
+- **Fix.** Write the signal as yourself: run the step as the engineer whose signal it is, with `gh auth status` showing that login. A leftover two-segment ref is removed with `ref delete`, or with the `git push origin --delete` command `/codeo:cleanup` prints. Another login's signal is that engineer's to delete.
+
+**A release that needs a branch, or a claim that needs a login.**
+
+- **Symptom.** `claim.sh --release <issue> <repo>` prints `usage: claim.sh --release <issue> <repo> <branch>` and exits 1, or a claim stops with `<login> is required (a claim never says "unknown")`.
+- **Cause.** A claim is released only for the branch that holds it, so the branch is required: a release that names none could remove another engineer's claim. A claim records the login that made it, and an empty login is refused rather than recorded as `unknown`.
+- **Fix.** Pass the branch (`claim.sh --release <issue> <repo> <branch>`); `/codeo:close` and `/codeo:init` do. When the login is empty, run `gh auth login`, or in a hosted session set `CODEO_GITHUB_LOGIN`.
+
+**A lease verb refused as not yours.**
+
+- **Symptom.** `intake.sh lease release-all` or `lease wait` prints `intake: #<N> is not yours to change — <reason>` and exits 1 with nothing changed. The reason is `this checkout's lock does not name #<N>` or the line `lock.sh verify` printed, such as `codeo: #<N> belongs to <owner> (claimed) — you are <login>; …`.
+- **Cause.** These two verbs write an issue's whole set of lease rows, so they run only for the issue this checkout's lock names and that `lock.sh verify --no-live` passes for. In a hosted web session `verify` refuses the unverified login whenever the verb runs, so these two verbs are refused there; the other lease verbs are not.
+- **Fix.** Run the verb in the checkout of the issue's own workflow, as its owner. To release another engineer's leases, that engineer runs `release-all`. In a hosted session release the leases from a checkout where `gh` is logged in.
+
+**A lease record that is unreadable.**
+
+- **Symptom.** A lease verb prints `intake: <resource>'s lease record is unreadable — nothing was changed` and exits 2, or `lease list` shows `(lease record unreadable)` beside the lease, or `unreadable` in the issue column of its table.
+- **Cause.** The lease file on `codeo/intake` exists but has no `issue:` line, so codeo cannot tell whether it is held and does not treat it as free. A verb that would change leases, or a `release-all` that has to read every lease, stops until it can read them all.
+- **Fix.** Look at the file with `intake.sh lease list`, then repair or remove the record on the `codeo/intake` branch by hand, with whoever pushed it, and run the verb again.
+
+**An unverified login that `lock.sh verify` refuses.** This applies in a hosted web session.
+
+- **Symptom.** A step stops with `codeo: <login> is not verified (hosted web session) — pass --override with the engineer's words to act as them`.
+- **Cause.** `GET /user` is refused in a hosted session, so the login is only the `CODEO_GITHUB_LOGIN` the host set: it names the actor, but nothing proves it. `verify` never lets it satisfy the ownership check on its own.
+- **Fix.** Ask the engineer, and run the step again with `--override "<their words>"`. The words go under `## Notes` of the issue's `init.md` as `- <date> — override: <login> over unverified: "<words>"`, and the pass counts once. A refusal that says ownership could not be checked is not lifted by it.
 </details>
 
 ## Checks from /codeo:doctor
@@ -104,7 +133,7 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 `/codeo:doctor` shows a table with one row per check (✅ or ❌) and reports every failure; `doctor.sh` prints plain `ok` or `fail` lines without `--markdown`. Each entry below is one check and the fix its own message gives. Paths in the messages below are your project's own.
 
 <details>
-<summary>Checks from /codeo:doctor (23 entries)</summary>
+<summary>Checks from /codeo:doctor (24 entries)</summary>
 
 **config.** `config.json not found at …/.codeo/config.json` means the project has no codeo state: run `/codeo:setup`. An `invalid JSON` message means the file does not parse; fix the file with `jq . .codeo/config.json`, which points at the error. A `schema … is newer than this plugin supports (1); update the plugin` message means the project was set up by a newer codeo: run the install command to get the latest release. A `config.json: missing <key>` message (`.schema`, `.repo.owner`, `.repo.name` or `.baseBranch`) means a required key is absent, and `config.json: repo.owner is still TODO-set-me` (or `repo.name`, or `baseBranch`) means `/codeo:setup` could not read it and wrote the marker: set the value in `.codeo/config.json`. Until you do, `plugin-pin`, `plugin-allow`, `codename`, `config-keys`, `gh-scopes`, `board`, `suites` and, in a project with container scripts, `containers` also fail and report `skipped: config is unusable`, and so do `ruleset`, `ruleset-base`, `ruleset-review`, `ruleset-bypass` and `ruleset-branches`, which report `skipped: baseBranch is not set` instead only when `baseBranch` is itself `TODO-set-me` (a `baseBranch` key that is missing is `config is unusable`); `priority-labels` prints nothing, `schema` can still say `ok`, and `gh-auth`, `deps`, `overlays`, `superpowers` and, in a dev container, `image` do not read the config.
 
@@ -158,7 +187,7 @@ fail gh-auth: gh api user failed: HTTP/2.0 401 Unauthorized
 
 **gh-scopes.** Checked only when the config has a board. `the token lacks the project scope; run 'gh auth refresh -s project'`: run that command.
 
-**board.** `not readable: <numbers>` lists the board projects in `.codeo/config.json` (`board.projects`) that `gh project view` cannot open. Correct the number or the `board.owner`, and check `gh auth status` shows the `project` scope.
+**board.** `not readable: <numbers>` lists the board projects in `.codeo/config.json` (`board.projects`, and `board.gateProject` when set) that `gh project view` cannot open. Correct the number or the `board.owner`, and check `gh auth status` shows the `project` scope. `project <number>: Status lacks: <names>` means the project's Status field has no option of that name: codeo moves cards between the five names `Backlog`, `Ready`, `In progress`, `In review` and `Done` (or the names under `board.statuses`), so add the option in the project's settings or set `board.statuses.<key>` to the name the project uses. `no Status field on project <number>` and `cannot read the fields of project <number>` mean the project has no Status single-select field, or `gh project field-list` failed: add the field, or check the token's `project` scope.
 
 ```
 fail board: not readable: 9999
@@ -178,7 +207,7 @@ fail ruleset: main does not require: lint
 fail ruleset-base: main lacks: pull_request, non_fast_forward, deletion
 ```
 
-**ruleset-review.** `<branch> requires <n> approving review(s), code-owner review <on|off>` fails when the number is 0 or code-owner review is off. `<branch> requires code-owner review but has no CODEOWNERS file` means the base branch has no `CODEOWNERS` file in `.github`, the repository root or `docs`, so no one can be asked for the review: commit one to the base branch. The base branch must require at least one approving review and code-owner review, and `.github/CODEOWNERS` must name the paths that decide what ships. For this repository run `bash tools/rulesets.sh apply` (with `.github/CODEOWNERS` already on the default branch) and `bash tools/rulesets.sh check`; elsewhere set both options on the base branch's pull-request rule. With a single collaborator the owner cannot approve their own pull request, so give the repository admin role a `pull_request`-mode bypass on that rule, as `.github/rulesets/default-branch.json` does, or the owner is locked out.
+**ruleset-review.** `<branch> requires <n> approving review(s), code-owner review <on|off>` fails when the number is 0 or code-owner review is off. `<branch> requires code-owner review but has no CODEOWNERS file` means the base branch has no `CODEOWNERS` file in `.github`, the repository root or `docs`, so no one can be asked for the review: commit one to the base branch. `CODEOWNERS lacks an entry for <paths>` means the file has no line owning `/.github/` or `/.codeo/config.json`: without them a pull request can change the rulesets, the workflows or the plugin pin with no code owner asked, so add a line `/.github/ @<owner>` and `/.codeo/config.json @<owner>`. `cannot read the content of <file>` means the API answered with something that is not the file's text. The base branch must require at least one approving review and code-owner review, and `.github/CODEOWNERS` must name the paths that decide what ships. For this repository run `bash tools/rulesets.sh apply` (with `.github/CODEOWNERS` already on the default branch) and `bash tools/rulesets.sh check`; elsewhere set both options on the base branch's pull-request rule. With a single collaborator the owner cannot approve their own pull request, so give the repository admin role a `pull_request`-mode bypass on that rule, as `.github/rulesets/default-branch.json` does, or the owner is locked out.
 
 ```
 fail ruleset-review: main requires 0 approving review(s), code-owner review off
@@ -190,16 +219,22 @@ fail ruleset-review: main requires 0 approving review(s), code-owner review off
 fail ruleset-bypass: default branch: PR only, no force-push, no delete lets RepositoryRole 5 bypass always: set bypass_mode to pull_request
 ```
 
-**ruleset-branches.** `no active ruleset blocks deletion and force-push on: <prefixes>` means a branch prefix codeo cuts (`chore/**` and one per `labelTypes` value: `feat/**`, `fix/**` and `docs/**` by default) is not covered by an active ruleset with both the `deletion` and `non_fast_forward` rules, so anyone with push access can rewrite or delete an issue branch. For this repository run `bash tools/rulesets.sh apply`; elsewhere add a branch ruleset for those prefixes.
+**ruleset-branches.** `no active ruleset blocks deletion and force-push on: <prefixes>` means a branch prefix codeo cuts (`chore/**`, `issue/**` and one per `labelTypes` value: `feat/**`, `fix/**` and `docs/**` by default) is not covered by an active ruleset with both the `deletion` and `non_fast_forward` rules, so anyone with push access can rewrite or delete an issue branch. For this repository run `bash tools/rulesets.sh apply`; elsewhere add a branch ruleset for those prefixes.
 
 ```
-fail ruleset-branches: no active ruleset blocks deletion and force-push on: chore/** docs/** feat/** fix/**
+fail ruleset-branches: no active ruleset blocks deletion and force-push on: chore/** docs/** feat/** fix/** issue/**
 ```
 
 **ruleset-tags.** `no active tag ruleset restricts creation, update and deletion of v* tags` means no active tag ruleset names `refs/tags/v*` (or `~ALL`) with the `creation`, `update` and `deletion` rules, so anyone with push access can create, move or delete a release tag, and the release pin (`plugin.ref`, `plugin.sha`) can be made to point at other code. For this repository run `bash tools/rulesets.sh apply`; elsewhere add a tag ruleset on `v*` with those three rules.
 
 ```
 fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags
+```
+
+**ruleset-claims.** `<ruleset> blocks codeo-claim/** and codeo-live/**: it covers them with creation, update, deletion or non_fast_forward` means an active branch ruleset applies to the branches codeo writes itself, so its claim (`codeo-claim/<N>`, a create-only push) or its live-session signal (`codeo-live/<N>/…`, which it force-pushes and deletes) is refused, and a second engineer can start the same issue or a finished session's signal is left behind. A ruleset counts when it is active, has one of those four rules and names `~ALL`, `refs/heads/**`, `refs/heads/codeo-claim/**` or `refs/heads/codeo-live/**`; its bypass actors are not judged, so a match fails even if you can bypass it. Narrow the ruleset's `include` to the prefixes it is meant for (`feat/**`, `fix/**` and the like), or add `codeo-claim/**` and `codeo-live/**` to its `exclude`. A line that starts `could not read` has the cause given under **ruleset-bypass.**
+
+```
+fail ruleset-claims: protect-all blocks codeo-claim/** and codeo-live/**: it covers them with creation, update, deletion or non_fast_forward
 ```
 
 **suites.** `not installed or unset: <suite>:<command>` means a suite's `build` or `test` command does not resolve on this machine: install the tool, or correct the command in `.codeo/config.json`.

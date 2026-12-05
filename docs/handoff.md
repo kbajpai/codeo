@@ -150,21 +150,43 @@ flowchart TD
     H -- "assignees unreadable" --> X3
     H -- yes --> I{equals the lock's user, when it has one?}
     I -- no --> X6["refuse: locked by USER"]
-    I -- yes --> OK["pass; notes: not independently verified (unverified), legacy lock"]
+    I -- yes --> J{login verified by GET /user?}
+    J -- no --> X7["refuse: LOGIN is not verified (hosted web session)"]
+    J -- yes --> OK["pass; notes: legacy lock"]
     X4 -- "--override" --> OV[record the override line, pass once]
     X5 -- "--override" --> OV
     X6 -- "--override" --> OV
+    X7 -- "--override" --> OV
 ```
 
-A lock with no `user:` line is legacy: `verify` falls back to the assignees and the pushed dossier
+A lock with no `user:` line is legacy (see [Legacy fallbacks](#legacy-fallbacks)): `verify` falls back to the assignees and the pushed dossier
 and says so. A web session's `unverified` login (`CODEO_GITHUB_LOGIN`, when `GET /user` is refused)
-is compared like any other: with the owner, the assignees and the lock's `user:` line. The variable
-can only refuse, never vouch: a match passes with the note "not independently verified: hosted web
-session". `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lock.sh" owner [<N>]` prints the recorded owner from the
+is compared like any other: with the owner, the assignees and the lock's `user:` line, so it names
+the actor and can refuse them. It does not vouch: a login nobody verified is refused by `verify`, even
+when it matches. `verify` refuses it with `codeo: <login> is not verified (hosted web session) — pass --override
+with the engineer's words to act as them`, and it passes only with `--override "<words>"`, which records
+`- <date> — override: <login> over unverified: "<words>"` under `## Notes` of the local `init.md` and
+lets that one run through. A refusal that says ownership could not be checked is not lifted by it. The
+lease verbs `release-all` and `wait` call `verify --no-live` without an override, so a hosted
+session's are refused (`intake: #<N> is not yours to change — <the verify line>`); every other
+identity, a verified login, passes them for the issue the checkout's lock names. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lock.sh" owner [<N>]` prints the recorded owner from the
 **local** dossier: a display helper (`close` uses it to name the assignee a stash removes). Decisions
 use `verify`, which reads the pushed copy from a private ref, `refs/codeo/verify/<branch>`, that its
 fetch of the branch writes (never from `FETCH_HEAD`, which another fetch can overwrite). A branch not
 on origin, or no origin remote, means the local dossier, said in a note.
+
+## Legacy fallbacks
+
+Work begun before the owner checks keeps going: where a record has no owner field of the newer kind, the
+check falls back to the older reading instead of refusing. Each fallback below is kept so a workflow
+begun on an earlier release finishes under this one, and may be removed after v1.1.0.
+
+| A record that has no ... | Is read as | Kept for | Removal |
+|---|---|---|---|
+| owner in `init.md` and no assignee on the issue | not refused: `lock.sh verify` passes it (the lock's `user:` line is still compared) | a workflow begun before owners were recorded | may be removed after v1.1.0 |
+| `codeo.owner` label on a container or its volume | the caller's own, with a `note:` line | a container or volume made before owners (its name has none) | may be removed after v1.1.0 |
+| login in a lease's `by:` (it holds the committer's email) | held by the caller whose `git config user.email` matches it | a lease taken by codeo 1.0.14 or earlier | may be removed after v1.1.0 |
+| dot in an issue draft's `new-*` name | the caller's own draft | a draft named before drafts carried their owner | may be removed after v1.1.0 |
 
 Because the lock names the issue, **a bare invocation of `plan`, `implement`, `qc` or `close` in the
 bound checkout is not ambiguous.** The engineer named the issue when they ran `init`; reading the
