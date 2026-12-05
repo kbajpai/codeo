@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3, finished: sent back to `/codeo:implement` for one blocking finding (F18). Next: `/codeo:implement`, then `/codeo:qc` again.
+Round 4, finished: sent back to `/codeo:implement` for one blocking finding (F25). Next: `/codeo:implement`, then `/codeo:qc` again.
 
 ## Questions
 
@@ -172,6 +172,46 @@ Blocking: F18. F19 and F20 are small and worth taking in the same round; the res
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-05
+
+Graded base: 6d076a5337c58ec081d5de521a6c09af917e3496
+
+**Earlier blocking findings.** F18 (blocking in round 3) — fixed by 82aa8b6 and 0dab1f6 (`pool_holder` goes on locally for exit 3 or 4 only with `--force` or `--container`; a host that did not answer is exit 5 and always stops). F19 and F20 fixed by 82aa8b6. F1 (blocking in round 1) and F11, F12 (blocking in round 2) stay fixed.
+
+**Scope.** `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`. `overlap.sh 268` printed nothing new. `scope.sh origin/main HEAD`: `suite.shell=true` (47 files changed, 5315 insertions, 263 deletions). `overlap.sh --outside 268`: the same five files as before (non-blocking while `plan.md` has no `### Round 2`).
+
+**Build.** Suite `shell`, build command `true`: ok.
+
+**Suite.** `bash tests/run.sh` (the `shell` suite's `test` command, whole): `all cases passed`, `exit=0`. `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` both exit 0.
+
+**Criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Successive starts rotate across the healthy hosts | met | `.devcontainer/scripts/home-launch.sh` `pool_main` (cursor written before the start, first healthy host after it); rotation, cursor and no-retry cases in `tests/home-launch.test.sh` |
+| A down host is skipped and reported | met | `skipped <name>: did not answer` / `docker did not answer` before the start and before `no host answered`; `t_down_host_shows_ssh_last_line`, `t_docker_unavailable_host_is_skipped_and_reported`, `t_all_docker_unavailable_exits_3_and_starts_nothing` in `tests/home-launch.test.sh` |
+| `codeo shell/rm/done <N>` act on the host that holds the container | met, with F25 | `pool_holder` in `.devcontainer/codeo`, `cmd_holder` exit codes 3/4/5/1 in `.devcontainer/codeo-pool.sh`, the new cases in `tests/codeo-command.test.sh` and `tests/codeo-pool.test.sh`; but with no kind flag, a pool-host holder wins over a local sandbox of the same issue (F25) |
+| The service runs on macOS and WSL2 hosts as well as Linux | not yet checkable on a real host | code and stubs only (`platform()`, the bash 3.2 scan in `tests/serve-portable.test.sh`, the `serve.conf` path and Docker settings); `bash tests/serve-live.sh` on a Mac and in WSL2 (plan Task 12, the engineer's) is the proof. The docs say "not verified" |
+
+**Documentation.** The pool section and flowchart, the per-platform setup, the touched `docs/*.md` pages, `changelog.d/268.md`, the init overlay, `codeo help serve` and the man page describe the change. Inaccuracies are F27 and F28 below.
+
+**Independent review** (`opus`, given the acceptance criteria and the diff only). It found no Critical defect: no path where a removal acts on a machine that does not hold the container or deletes a volume a live container elsewhere uses. It confirmed the holder exit codes are conservative (a host that did not answer always stops the lookup), `do_status` tells missing from unavailable and ignores stderr warnings, remote `rm` keeps its guards, and the macOS work handles BSD tools and bash 3.2. I checked its Important claim against `pool_holder` (`.devcontainer/codeo:1144-1170`, which only calls `host_kinds` on the failure path), `detect_kind` (`:1319-1338`, which refuses "both a container and a sandbox exist" without a pool) and the three callers (`cmd_shell` `:1417`, `cmd_rm` `:1650`, `cmd_done` `:2512`).
+
+**Findings.**
+
+- **F25 — blocking — `/codeo:implement`'s.** On a machine with a pool, `codeo rm|shell|done <N>` with no `--container` or `--sandbox` runs straight on a pool host's container whenever the lookup names one, without asking whether a local sandbox of the same issue also exists. Without a pool the same command refuses ("both a container … and a sandbox … exist; add --container or --sandbox"). Scenario: sandbox `codeo-N` on the home machine and a container for N on pool host `b`; `codeo rm N --force`, meant for the sandbox, removes `b`'s container and any unpushed work in it; `codeo shell N` silently opens `b`. No test covers this combination. Needed: on a successful lookup with a remote holder and no kind flag, check `host_kinds` for a local sandbox and refuse as `detect_kind` does; tests for rm, shell and done.
+- **F26 — non-blocking — the implementer's.** `local_has` (`.devcontainer/codeo-pool.sh:398-404`) takes the owner from `CODEO_OWNER`, then `serve.conf`'s `owner=`, then the login name; `codeo` (`:976-981`) uses `CODEO_OWNER`, then the login name. When they differ the lookup looks for another name than the command, and `codeo rm N` stops with "no pool host holds #N" for a container that is here. Nothing destructive.
+- **F27 — non-blocking — the implementer's.** `.devcontainer/README.md`, the Rotation bullet: "Nothing is started, so one issue never has two containers" overstates; a holder that is down or whose docker does not answer is skipped, and only the tracker's `confirm` stops a duplicate (same family as F16).
+- **F28 — non-blocking — the implementer's.** The holder paragraph after the flowchart says that with this machine's Docker not answering "the command stops with `pool: this machine's docker did not answer`"; with `--force` or `--container` it goes on locally (`pool_holder`, exit 4).
+- **F29 — non-blocking — the implementer's.** `codeo-pool.sh remove` (`:367-370`) matches the name with `${line%%[[:space:]]*}`, but `pool_lines` accepts a hand-edited indented line; `remove b` then deauthorizes the key and prints `pool: removed b` while the line stays (the indented-entry case of F9). `remove` also has no snapshot and restore when `cmd_sync` fails (`:371-381`), as `add` has.
+- **F30 — non-blocking — the plan's.** `local_has` treats any legacy `codeo-N` as held here, even one of another owner; a tracked host that is down is asked twice (about 20 s before exit 5). WSL1 reports as `wsl2` (F9).
+- Carried over, still open and non-blocking: F2, F4, F8, F9, F10, F16, F21–F24.
+- The criterion-4 gap (macOS and WSL2 on real hosts) is not a finding against the code: it is plan Task 12, which the engineer runs.
+
+Blocking: F25. F26–F30 are recorded; F27 and F28 are one-line corrections worth taking with F25.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-05 — Q1 raised (overlap with #194) · cost: codeo 1.0.14 · 0m · opus-5-5 145k in + 512k cached / 3k out
@@ -179,3 +219,4 @@ Blocking: F18. F19 and F20 are small and worth taking in the same round; the res
 - 2026-12-05 — round 2: Q2 raised (overlap with #194 on tests/codeo-help.test.sh) · cost: codeo 1.0.14 · 0m · opus-5-5 221k in + 269k cached / 2k out
 - 2026-12-05 — round 2: Q2 answered, graded, back to implement (F11, F12) · cost: codeo 1.0.14 · 8m · opus-5-5 395k in + 3.9M cached / 37k out · sonnet-5-5 29k in + 1.7M cached / 8k out
 - 2026-12-05 — round 3: graded, back to implement (F18) · cost: codeo 1.0.14 · 9m · opus-5-5 455k in + 4.1M cached / 49k out · sonnet-5-5 27k in + 1.2M cached / 5k out
+- 2026-12-05 — round 4: graded, back to implement (F25) · cost: codeo 1.0.14 · 8m · opus-5-5 270k in + 3.4M cached / 31k out · sonnet-5-5 125k in + 440k cached / 1k out
