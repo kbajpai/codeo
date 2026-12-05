@@ -1,0 +1,393 @@
+#!/usr/bin/env bash
+# codeo-template: 1
+# The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
+# "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
+# container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
+# `sync` writes the pool and the known_hosts it is checked against to the volume the home container mounts. Key
+# material and host data reach docker only on stdin, to a constant script; nothing from pool.conf reaches a shell
+# unquoted (each field is checked against a strict rule on every read).
+#
+#   codeo-pool.sh add <name> <user>@<address>[:<port>] | remove <name> | hosts | sync
+set -euo pipefail
+export LC_ALL=C
+
+# die <message> [exit-code]: print the message as one line on stderr and exit (1 by default).
+die() {
+    echo "pool: $1" >&2
+    exit "${2:-1}"
+}
+
+# usage: print the usage on stderr and exit 2.
+usage() {
+    {
+        echo 'usage: codeo-pool.sh add <name> <user>@<address>[:<port>] | remove <name> | hosts | sync'
+        echo "Try 'codeo-pool.sh --help' for more information."
+    } >&2
+    exit 2
+}
+
+# help_text: print the help of the script on stdout.
+help_text() {
+    cat <<'HELP'
+NAME
+  codeo-pool.sh - the pool of hosts that start an issue's dev container
+
+SYNOPSIS
+  codeo-pool.sh add <name> <user>@<address>[:<port>]
+  codeo-pool.sh remove <name>
+  codeo-pool.sh hosts
+  codeo-pool.sh sync
+
+DESCRIPTION
+  The pool is pool.conf in the serve home, one "<name> <user> <address> <port>" line per host; blank
+  lines and lines starting with # are ignored. <name> is a lowercase letter, then lowercase letters,
+  digits and -, at most 24 characters; "local" is reserved for this machine.
+
+  add      authorize the home container's key on the host over the engineer's own ssh login
+           (BatchMode, so the login must work without a prompt), record the host and its host key,
+           and sync. The host must have codeo installed and answer "codeo serve authorize".
+  remove   remove the key from the host (a host that does not answer is a warning with the line to
+           run there), drop the entry and its host key, and sync.
+  hosts    print "<name> <user>@<address>:<port>" per host, "local" first when this machine has
+           serve.conf.
+  sync     write the pool and known_hosts to the volume codeo-serve-<owner>, which the home
+           container mounts read-only. "codeo-serve.sh install" runs it last.
+
+OPTIONS
+  -h, --help  print this help and exit
+
+EXIT STATUS
+  0  done
+  1  failed, with one pool: line on stderr; nothing was changed unless said
+  2  a usage error
+
+ENVIRONMENT
+  CODEO_SERVE_HOME  where serve.conf, pool.conf and the known_hosts files live (default $CODEO_HOME, else ~/codeo)
+  CODEO_HOME        the codeo home when CODEO_SERVE_HOME is not set
+  CODEO_OWNER       who the containers belong to (default: serve.conf's owner, else the login name)
+
+EXAMPLES
+  codeo-pool.sh add b eng@192.0.2.10
+  codeo-pool.sh add mac eng@mac.example:2222
+  codeo-pool.sh remove b
+HELP
+}
+
+# valid_pool_name <name>: a host's name in the pool. Keep in step with codeo-serve.sh.
+valid_pool_name() {
+    [[ "$1" =~ ^[a-z][a-z0-9-]{0,23}$ ]]
+}
+
+# valid_user, valid_address, valid_port: the rules for the other fields of a pool entry.
+valid_user() { [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]]; }
+valid_address() { [[ "$1" =~ ^[A-Za-z0-9._:-]+$ && "$1" != -* ]]; }
+valid_port() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && (($1 <= 65535)); }
+
+# serve_home: where serve.conf and the pool files live. Keep in step with codeo-serve.sh.
+serve_home() { echo "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}"; }
+
+# conf_value <key>: the value of <key> in serve.conf read with a line loop (never sourced); empty when there is none.
+# Keep in step with codeo-serve.sh.
+conf_value() {
+    local conf key value
+    conf="$(serve_home)/serve.conf"
+    [[ -r "$conf" && -f "$conf" ]] || return 0
+    while IFS='=' read -r key value || [[ -n "$key" ]]; do
+        if [[ "$key" == "$1" ]]; then
+            printf '%s\n' "$value"
+            return 0
+        fi
+    done <"$conf"
+}
+
+# owner_raw, owner_slug, init_names, choose_image: the owner, the volume codeo-serve-<owner> and the home image. Keep in
+# step with codeo-serve.sh.
+owner_raw() {
+    local o=${CODEO_OWNER:-}
+    if [[ -z "$o" ]]; then o=$(conf_value owner); fi
+    if [[ -z "$o" ]]; then o=$(id -un 2>/dev/null) || o=""; fi
+    [[ -n "$o" && "$o" != *[[:cntrl:]]* ]] || die "cannot tell who the containers belong to: set CODEO_OWNER"
+    printf '%s\n' "$o"
+}
+owner_slug() {
+    local s
+    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=""
+    s=${s#-}
+    s=${s%-}
+    s=${s:0:24}
+    s=${s%-}
+    [[ -n "$s" ]] || die "the owner has no letters or digits to name a container with: set CODEO_OWNER"
+    printf '%s\n' "$s"
+}
+serve_volume=""
+home_image=""
+legacy_home_image="codeo-dev:codeo-home"
+init_names() {
+    local slug
+    slug=$(owner_slug "$(owner_raw)") || exit 1
+    serve_volume="codeo-serve-$slug"
+    home_image="codeo-dev:codeo-$slug-home"
+}
+choose_image() {
+    docker image inspect "$home_image" >/dev/null 2>&1 && return 0
+    if docker image inspect "$legacy_home_image" >/dev/null 2>&1; then home_image=$legacy_home_image; return 0; fi
+    return 1
+}
+
+# need_docker: set the volume and image names, or die when docker or the home image is missing.
+need_docker() {
+    command -v docker >/dev/null 2>&1 || die "docker is missing; install it first"
+    init_names
+    choose_image || die "the image $home_image (or the older $legacy_home_image) is missing; run codeo home --rebuild first"
+}
+
+# The fixed script that writes the pool to the volume. A constant: the pool and the host keys reach it only on stdin.
+# stdin holds the number of pool.conf lines, those lines, and then known_hosts to the end.
+# shellcheck disable=SC2016 # the dollar signs are for the container's shell
+sync_script='set -e; umask 077; IFS= read -r n; : >/d/pool.conf
+while [ "$n" -gt 0 ]; do IFS= read -r l; printf "%s\n" "$l" >>/d/pool.conf; n=$((n - 1)); done
+cat >/d/known_hosts
+chmod 600 /d/pool.conf /d/known_hosts
+chown 1000:1000 /d /d/pool.conf /d/known_hosts'
+
+pool_conf() { echo "$(serve_home)/pool.conf"; }
+pool_known_hosts() { echo "$(serve_home)/pool.known_hosts"; }
+serve_known_hosts() { echo "$(serve_home)/serve.known_hosts"; }
+
+# pool_lines: print the entries of pool.conf ("<name> <user> <address> <port>"), each field checked, or die. Comments
+# and blank lines are skipped; a name repeated or "local" is refused.
+pool_lines() {
+    local f line name user address port extra seen=" "
+    f=$(pool_conf)
+    [[ -f "$f" ]] || return 0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] || continue
+        name="" user="" address="" port="" extra=""
+        # shellcheck disable=SC2162 # a backslash in a line is data, and is refused below
+        read name user address port extra <<<"$line" || true
+        [[ -z "$extra" && -n "$port" ]] || die "pool.conf: a line does not have four fields: $line"
+        valid_pool_name "$name" || die "pool.conf: bad name '$name'"
+        [[ "$name" != local ]] || die "pool.conf: the name local is reserved for this machine"
+        valid_user "$user" || die "pool.conf: bad user for $name"
+        valid_address "$address" || die "pool.conf: bad address for $name"
+        valid_port "$port" || die "pool.conf: bad port for $name"
+        case "$seen" in *" $name "*) die "pool.conf: the name $name is listed twice" ;; esac
+        seen="$seen$name "
+        printf '%s %s %s %s\n' "$name" "$user" "$address" "$port"
+    done <"$f"
+}
+
+# local_entry: print "<user> <port>" of this machine's service, or nothing when it has no serve.conf.
+local_entry() {
+    local u p
+    [[ -f "$(serve_home)/serve.conf" ]] || return 0
+    u=$(conf_value user)
+    p=$(conf_value port)
+    valid_user "$u" && valid_port "$p" || die "serve.conf has no usable user and port"
+    printf '%s %s\n' "$u" "$p"
+}
+
+# spec_of <address> <port>: the host spec known_hosts uses for the host.
+spec_of() {
+    if [[ "$2" == 22 ]]; then printf '%s\n' "$1"; else printf '[%s]:%s\n' "$1" "$2"; fi
+}
+
+# cmd_sync: write the pool and known_hosts to the volume on stdin.
+cmd_sync() {
+    local entries lines="" count=0 line name user address port lu lp kh hosts_text="" hk
+    entries=$(pool_lines) || exit 1
+    need_docker
+    lu=$(local_entry) || exit 1
+    if [[ -n "$lu" ]]; then
+        lp=${lu#* }
+        lu=${lu% *}
+        lines="local $lu host.docker.internal $lp"$'\n'
+        count=1
+    fi
+    if [[ -n "$entries" ]]; then
+        lines="$lines$entries"$'\n'
+        count=$((count + $(printf '%s\n' "$entries" | wc -l)))
+    fi
+    for kh in "$(serve_known_hosts)" "$(pool_known_hosts)"; do
+        [[ -f "$kh" ]] || continue
+        while IFS= read -r hk || [[ -n "$hk" ]]; do
+            [[ -n "$hk" ]] && hosts_text="$hosts_text$hk"$'\n'
+        done <"$kh"
+    done
+    if ! {
+        printf '%s\n' "$count"
+        printf '%s' "$lines"
+        printf '%s' "$hosts_text"
+    } | docker run --rm -i -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$sync_script" >/dev/null; then
+        die "could not write the pool to the volume $serve_volume"
+    fi
+}
+
+# public_key: set pk_type and pk_blob to the public key of the volume's private key, derived inside a container; the
+# private key never leaves the volume.
+pk_type="" pk_blob=""
+public_key() {
+    local out _rest
+    out=$(docker run --rm -v "$serve_volume":/d:ro --entrypoint ssh-keygen "$home_image" -y -f /d/id_ed25519 </dev/null 2>/dev/null) ||
+        die "cannot read the key on the volume $serve_volume; run codeo-serve.sh install first"
+    read -r pk_type pk_blob _rest <<<"$out" || true
+    [[ "$pk_type" =~ ^[a-z0-9@.-]+$ && "$pk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "the volume's key is not a public key"
+}
+
+# remote <user> <address> <port> <words>: run `bash -lc 'codeo serve <words>'` on the host with the engineer's own
+# login, no prompt and a ten second limit. The words are validated by the caller.
+remote() {
+    if [[ "$3" == 22 ]]; then
+        ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$1@$2" "bash -lc 'codeo serve $4'" </dev/null
+    else
+        ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$3" -- "$1@$2" "bash -lc 'codeo serve $4'" </dev/null
+    fi
+}
+
+# cmd_add <name> <user>@<address>[:<port>]
+cmd_add() {
+    local name=$1 target=$2 user address port=22 rest entries answer line platform="" hk_type="" hk_blob="" authorized=""
+    valid_pool_name "$name" || die "bad name: a lowercase letter, then lowercase letters, digits and -, at most 24 characters"
+    [[ "$name" != local ]] || die "the name local is reserved for this machine"
+    [[ "$target" == *@* ]] || die "the host is <user>@<address>[:<port>]"
+    user=${target%%@*}
+    rest=${target#*@}
+    valid_user "$user" || die "bad user"
+    # A port follows the last colon of an address that has only one colon; an address with more is a bare IPv6 one.
+    case "$rest" in
+        *:*:*)
+            [[ "$rest" =~ ^[0-9A-Fa-f:]+$ ]] || die "bad address"
+            address=$rest
+            ;;
+        *:*)
+            address=${rest%%:*}
+            port=${rest#*:}
+            ;;
+        *) address=$rest ;;
+    esac
+    valid_address "$address" || die "bad address"
+    valid_port "$port" || die "bad port"
+    entries=$(pool_lines) || exit 1
+    while read -r line; do
+        [[ "${line%% *}" != "$name" ]] || die "the name $name is already in the pool"
+    done <<<"$entries"
+    need_docker
+    public_key
+    answer=$(remote "$user" "$address" "$port" "authorize $pk_type $pk_blob $name") ||
+        die "could not authorize the key on $user@$address (the engineer's ssh login must work without a prompt, and codeo must be installed there)"
+    while IFS= read -r line; do
+        case "$line" in
+            'serve: platform '*) platform=${line#serve: platform } ;;
+            'serve: hostkey '*)
+                read -r hk_type hk_blob _rest <<<"${line#serve: hostkey }" || true
+                ;;
+            'serve: authorized '*) authorized=${line#serve: authorized } ;;
+        esac
+    done <<<"$answer"
+    case "$platform" in linux | macos | wsl2) ;; *) die "$address did not answer with a platform" ;; esac
+    [[ "$hk_type" =~ ^[a-z0-9@.-]+$ && "$hk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "$address did not answer with a host key"
+    [[ "$authorized" == "$name" ]] || die "$address did not confirm the name $name"
+    mkdir -p "$(serve_home)"
+    printf '%s %s %s %s\n' "$name" "$user" "$address" "$port" >>"$(pool_conf)"
+    printf '%s %s %s\n' "$(spec_of "$address" "$port")" "$hk_type" "$hk_blob" >>"$(pool_known_hosts)"
+    cmd_sync
+    echo "pool: added $name ($platform)"
+}
+
+# cmd_remove <name>
+cmd_remove() {
+    local name=$1 entries line n u a p="" found=0 spec new line2 f
+    valid_pool_name "$name" || die "bad name"
+    entries=$(pool_lines) || exit 1
+    while read -r n u a p; do
+        [[ "$n" == "$name" ]] && { found=1; break; }
+    done <<<"$entries"
+    [[ "$found" == 1 ]] || die "$name is not in the pool"
+    need_docker
+    public_key
+    if ! remote "$u" "$a" "$p" "deauthorize $pk_type $pk_blob" >/dev/null; then
+        echo "pool: warning: $u@$a did not answer; the entry is removed here, so run this there: codeo serve deauthorize $pk_type $pk_blob" >&2
+    fi
+    spec=$(spec_of "$a" "$p")
+    new=$(mktemp "$(pool_conf).XXXXXX")
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line2=${line%%[[:space:]]*}
+        [[ "$line2" != "$name" ]] && printf '%s\n' "$line" >>"$new"
+    done <"$(pool_conf)"
+    mv -f "$new" "$(pool_conf)"
+    f=$(pool_known_hosts)
+    if [[ -f "$f" ]]; then
+        new=$(mktemp "$f.XXXXXX")
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            line2=${line%% *}
+            [[ "$line2" != "$spec" ]] && printf '%s\n' "$line" >>"$new"
+        done <"$f"
+        mv -f "$new" "$f"
+    fi
+    cmd_sync
+    echo "pool: removed $name"
+}
+
+# cmd_hosts: print "<name> <user>@<address>:<port>" per host, this machine first when it has serve.conf.
+cmd_hosts() {
+    local entries lu n u a p
+    entries=$(pool_lines) || exit 1
+    lu=$(local_entry) || exit 1
+    if [[ -n "$lu" ]]; then echo "local ${lu% *}@host.docker.internal:${lu#* }"; fi
+    while read -r n u a p; do
+        [[ -z "$n" ]] || echo "$n $u@$a:$p"
+    done <<<"$entries"
+}
+
+# wants_help <args...>: succeed when -h or --help appears before any --.
+wants_help() {
+    local a
+    for a in "$@"; do
+        case "$a" in
+            --) return 1 ;;
+            -h | --help) return 0 ;;
+        esac
+    done
+    return 1
+}
+
+main() {
+    [[ $# -ge 1 ]] || usage
+    case "$1" in
+        -h | --help)
+            [[ $# -eq 1 ]] || usage
+            help_text
+            exit 0
+            ;;
+        add | remove | hosts | sync) ;;
+        *) usage ;;
+    esac
+    local verb=$1 a seen=0
+    shift
+    if wants_help "$@"; then
+        help_text
+        exit 0
+    fi
+    # After --, no word may look like an option.
+    for a in "$@"; do
+        if [[ "$seen" == 1 && "$a" == -* ]]; then usage; fi
+        [[ "$a" != -- ]] || seen=1
+    done
+    [[ "${1:-}" != -- ]] || shift
+    case "$verb" in
+        add)
+            [[ $# -eq 2 ]] || usage
+            cmd_add "$1" "$2"
+            ;;
+        remove)
+            [[ $# -eq 1 ]] || usage
+            cmd_remove "$1"
+            ;;
+        hosts | sync)
+            [[ $# -eq 0 ]] || usage
+            "cmd_$verb"
+            ;;
+    esac
+}
+
+main "$@"

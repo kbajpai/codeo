@@ -30,6 +30,7 @@ trap 'rm -rf "$scratch"' EXIT
 # The scripts that run on the macOS host.
 scripts=(
     "$repo/.devcontainer/codeo-serve.sh"
+    "$repo/.devcontainer/codeo-pool.sh"
     "$repo/.devcontainer/scripts/home-launch.sh"
 )
 

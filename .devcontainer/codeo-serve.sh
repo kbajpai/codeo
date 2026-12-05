@@ -563,6 +563,11 @@ cmd_install() {
         echo "serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution" >&2
     fi
     write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local
+    # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
+    # pool's own, so a second install or a later pool change keeps both.
+    printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
+    [[ -f "$(dirname -- "$self")/codeo-pool.sh" ]] || die "codeo-pool.sh is missing beside this script"
+    bash "$(dirname -- "$self")/codeo-pool.sh" sync || die "could not write the pool to the volume $serve_volume"
 }
 
 # cmd_authorize <key-type> <key-blob> <name>: add the forced-command line for a pool key (once), record the host's name in

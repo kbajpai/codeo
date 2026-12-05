@@ -12,7 +12,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # shellcheck source=fixtures/help-harness.sh
 source "$repo/tests/fixtures/help-harness.sh"
 
-tools=(.devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh install.sh)
+tools=(.devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-pool.sh install.sh)
 
 seven=$'NAME\nSYNOPSIS\nDESCRIPTION\nOPTIONS\nEXIT STATUS\nENVIRONMENT\nEXAMPLES'
 case_name=""
@@ -26,6 +26,7 @@ tool_bad() { # invocations that are usage errors
         .sbx/codeo-sandbox.sh) printf '%s\n' - frob '-h x' open 'open 5 x' ;;
         .devcontainer/codeo-host.sh) printf '%s\n' - frob '-h x' capture ;;
         .devcontainer/codeo-track.sh) printf '%s\n' - frob '-h x' add 'add 5 branch' ;;
+        .devcontainer/codeo-pool.sh) printf '%s\n' - frob '-h x' add 'add b' 'hosts x' ;;
         install.sh) printf '%s\n' --frob stray ;;
     esac
 }
@@ -35,6 +36,7 @@ tool_help_ok() { # invocations, besides --help and -h, that print the help and e
         .sbx/codeo-sandbox.sh) printf '%s\n' 'issue x --help' 'open 5 -h' 'shell --help' 'end 5 --force --help' ;;
         .devcontainer/codeo-host.sh) printf '%s\n' 'capture --name x --help' 'capture --bogus -h' ;;
         .devcontainer/codeo-track.sh) printf '%s\n' 'add 5 --help' 'mark -h' 'confirm 5 --yes --help' ;;
+        .devcontainer/codeo-pool.sh) printf '%s\n' 'add b --help' 'hosts -h' 'remove --help' ;;
         install.sh) printf '%s\n' 'x --help' '--version v1.0.0 -h' '--frob -h' '-h x' ;;
     esac
 }
@@ -44,6 +46,7 @@ tool_help_bad() { # invocations with --help that are still usage errors
         .sbx/codeo-sandbox.sh) printf '%s\n' 'frob --help' 'open 5 -- --help' ;;
         .devcontainer/codeo-host.sh) printf '%s\n' 'frob --help' 'capture -- --help' ;;
         .devcontainer/codeo-track.sh) printf '%s\n' 'frob --help' 'add 5 -- --help' ;;
+        .devcontainer/codeo-pool.sh) printf '%s\n' 'frob --help' 'add b -- --help' ;;
         install.sh) printf '%s\n' '-- --help' '--scope user -- -h' ;;
     esac
 }
@@ -53,6 +56,7 @@ tool_dashdash_ok() { # invocations with a lone -- that are not a usage error
         .sbx/codeo-sandbox.sh) printf '%s\n' 'open -- 5' ;;
         .devcontainer/codeo-host.sh) printf '%s\n' 'capture --name n --image i --source sandbox --' ;;
         .devcontainer/codeo-track.sh) printf '%s\n' 'add -- 5 branch b' ;;
+        .devcontainer/codeo-pool.sh) printf '%s\n' 'hosts --' ;;
         install.sh) printf '%s\n' '--' ;;
     esac
 }
@@ -62,6 +66,7 @@ tool_dashdash_bad() { # invocations with an option-like argument after -- (usage
         .sbx/codeo-sandbox.sh) printf '%s\n' 'issue 5 b -- --yes' 'end 5 -- --force' ;;
         .devcontainer/codeo-host.sh) printf '%s\n' 'capture --name n --image i --source sandbox -- --late' ;;
         .devcontainer/codeo-track.sh) printf '%s\n' 'confirm 5 -- --yes' ;;
+        .devcontainer/codeo-pool.sh) printf '%s\n' 'remove -- --x' ;;
         install.sh) printf '%s\n' '-- --version' '--scope user -- --x' ;;
     esac
 }
@@ -71,6 +76,7 @@ tool_variables() { # the CODEO_* names the tool documents
         .sbx/codeo-sandbox.sh) printf '%s\n' CODEO_SBX CODEO_REPO_URL CODEO_TRACK CODEO_HOST CODEO_SBX_IMAGE CODEO_CODE ;;
         .devcontainer/codeo-host.sh) printf '%s\n' CODEO_OS_RELEASE CODEO_MEMINFO ;;
         .devcontainer/codeo-track.sh) printf '%s\n' CODEO_REPO_URL CODEO_TRACK_HOST CODEO_TRACK_NOW CODEO_TRACK_TTY ;;
+        .devcontainer/codeo-pool.sh) printf '%s\n' CODEO_SERVE_HOME CODEO_HOME CODEO_OWNER ;;
         install.sh) printf '%s\n' CLAUDE_CONFIG_DIR ;;
     esac
 }

@@ -76,6 +76,7 @@ case "$1" in
         # The read-only check of the files on the volume succeeds only while the volume holds them.
         case "$*" in
             *":/d:ro"*) [[ -s "$SERVE_CTL/volume" ]]; exit ;;
+            *"/d/pool.conf"*) cat >"$SERVE_CTL/sync_stdin"; exit 0 ;;
             *"rm -f /d/id_ed25519"*) : >"$SERVE_CTL/volume"; exit 0 ;;
         esac
         cat >"$SERVE_CTL/run_stdin"
@@ -712,6 +713,7 @@ t_two_projects_do_not_break_each_other() {
     local d2="$scratch/proj2/.devcontainer" ak="$scratch/ssh/authorized_keys" first
     mkdir -p "$d2" "$scratch/home2"
     cp "$serve" "$d2/codeo-serve.sh"
+    cp "$repo/.devcontainer/codeo-pool.sh" "$d2/codeo-pool.sh"
     cp "$scratch/home/codeo-container.sh" "$d2/codeo-container.sh"
     inst install
     first=$(<"$ak")
@@ -726,6 +728,14 @@ t_two_projects_do_not_break_each_other() {
     [[ "$out" == "platform: linux"$'\n'"authorized_keys line: missing"* ]] || fail "second check: $out"
     inst check
     [[ "$out" == "platform: linux"$'\n'"authorized_keys line: present"* ]] || fail "first check: $out"
+}
+
+t_install_saves_known_hosts_and_syncs_the_pool() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$scratch/ihome/serve.known_hosts")" == "host.docker.internal ssh-ed25519 AAAAHOSTKEY" ]] || fail "serve.known_hosts: $(cat "$scratch/ihome/serve.known_hosts" 2>&1)"
+    [[ "$(<"$SERVE_CTL/sync_stdin")" == $'1\nlocal dev host.docker.internal 22\nhost.docker.internal ssh-ed25519 AAAAHOSTKEY' ]] || fail "sync stdin: $(cat "$SERVE_CTL/sync_stdin" 2>&1)"
 }
 
 t_start_survives_a_lost_client() {
@@ -1038,6 +1048,7 @@ cases=(
     t_request_finds_conf_through_the_baked_home
     t_install_rejects_a_serve_home_that_cannot_go_in_a_command
     t_two_projects_do_not_break_each_other
+    t_install_saves_known_hosts_and_syncs_the_pool
     t_start_survives_a_lost_client
     t_start_prints_output_then_started_and_failure_line
     t_check_and_install_see_an_emptied_volume

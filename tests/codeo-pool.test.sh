@@ -1,0 +1,303 @@
+#!/usr/bin/env bash
+# Guards .devcontainer/codeo-pool.sh: `add` enrols a host (the public key derived inside a container from the volume,
+# authorized over the engineer's own ssh login, the host key read from the answer), `remove` takes it back, `hosts`
+# lists the pool and `sync` writes pool.conf and known_hosts to the volume on stdin only. Each case is a function named
+# in the final cases=( ... ) array; add a case by writing a function and listing it. docker, ssh and ssh-keygen are
+# stubs on PATH that log every call to calls and answer from files in $POOL_CTL.
+#
+#   bash tests/codeo-pool.test.sh
+#
+# Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
+# line per problem and exits 1 otherwise.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+pool="$repo/.devcontainer/codeo-pool.sh"
+bash_abs=$(command -v bash)
+export CODEO_OWNER=tester
+
+failures=0
+current=""
+
+# fail <message>: record one failure against the running case.
+fail() {
+    printf 'FAIL %s: %s\n' "$current" "$1"
+    failures=$((failures + 1))
+}
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+mkdir -p "$scratch/bin" "$scratch/ctl"
+export POOL_CALLS="$scratch/calls" POOL_CTL="$scratch/ctl"
+home="$scratch/home"
+
+pubkey_blob=AAAAC3NzaC1lZDI1NTE5AAAAIPUBKEYBLOB
+hostkey_blob=AAAAC3NzaC1lZDI1NTE5AAAAIHOSTKEYBLOB
+# docker: image inspect succeeds; a run that reads the volume read-only (:/d:ro) runs ssh-keygen and prints $POOL_CTL/pub
+# (rc from pub_rc); any other run keeps its stdin in run_stdin (rc from run_rc).
+cat >"$scratch/bin/docker" <<'STUB'
+#!/bin/bash
+echo "docker $*" >>"$POOL_CALLS"
+case "$1" in
+    image) exit 0 ;;
+    run)
+        case "$*" in
+            *":/d:ro"*)
+                [[ ! -f "$POOL_CTL/pub_rc" ]] || exit "$(cat "$POOL_CTL/pub_rc")"
+                cat "$POOL_CTL/pub"
+                ;;
+            *)
+                cat >"$POOL_CTL/run_stdin"
+                echo x >>"$POOL_CTL/runs"
+                exit "$(cat "$POOL_CTL/run_rc" 2>/dev/null || echo 0)"
+                ;;
+        esac
+        ;;
+esac
+STUB
+# ssh: logs its arguments one per line; answers from ssh_out (rc from ssh_rc); a file ssh_fail_<verb> makes that verb fail.
+cat >"$scratch/bin/ssh" <<'STUB'
+#!/bin/bash
+{
+    printf 'ssh'
+    for a in "$@"; do printf ' [%s]' "$a"; done
+    echo
+} >>"$POOL_CALLS"
+case "$*" in
+    *deauthorize*) [[ ! -f "$POOL_CTL/ssh_fail_deauthorize" ]] || exit 255 ;;
+esac
+cat "$POOL_CTL/ssh_out" 2>/dev/null || true
+exit "$(cat "$POOL_CTL/ssh_rc" 2>/dev/null || echo 0)"
+STUB
+cat >"$scratch/bin/ssh-keygen" <<'STUB'
+#!/bin/bash
+echo "ssh-keygen $*" >>"$POOL_CALLS"
+exit 1
+STUB
+chmod +x "$scratch/bin/docker" "$scratch/bin/ssh" "$scratch/bin/ssh-keygen"
+
+# reset: a fresh serve home with a serve.conf, an answer that authorizes any name, and no calls.
+reset() {
+    rm -rf "$home" "$POOL_CTL"
+    mkdir -p "$home" "$POOL_CTL"
+    printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nname=local\n' >"$home/serve.conf"
+    printf 'host.docker.internal ssh-ed25519 LOCALHOSTKEY\n' >"$home/serve.known_hosts"
+    printf 'ssh-ed25519 %s codeo-serve\n' "$pubkey_blob" >"$POOL_CTL/pub"
+    answer linux b
+    : >"$POOL_CALLS"
+}
+
+# answer <platform> <name> [<hostkey blob>]: what the stub ssh prints for authorize.
+answer() {
+    printf 'serve: platform %s\nserve: hostkey ssh-ed25519 %s\nserve: authorized %s\n' "$1" "${3:-$hostkey_blob}" "$2" >"$POOL_CTL/ssh_out"
+}
+
+# run_pool <args...>: run the script; sets rc, out and err.
+run_pool() {
+    rc=0
+    CODEO_SERVE_HOME="$home" PATH="$scratch/bin:$PATH" "$bash_abs" "$pool" "$@" >"$scratch/out" 2>"$scratch/err" || rc=$?
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+}
+
+# ssh_calls, docker_calls: the logged calls of that command.
+ssh_calls() { grep '^ssh ' "$POOL_CALLS" || true; }
+docker_calls() { grep '^docker ' "$POOL_CALLS" || true; }
+
+t_add_derives_the_public_key_from_the_volume_only() {
+    reset
+    run_pool add b eng@10.0.0.5
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    grep -qF 'docker run --rm -v codeo-serve-tester:/d:ro --entrypoint ssh-keygen codeo-dev:codeo-tester-home -y -f /d/id_ed25519' "$POOL_CALLS" ||
+        fail "no derivation from the volume: $(docker_calls)"
+    if grep -q '^ssh-keygen ' "$POOL_CALLS"; then fail "ssh-keygen ran on the host"; fi
+}
+
+t_add_runs_authorize_with_the_engineers_login() {
+    reset
+    run_pool add b eng@10.0.0.5
+    local calls
+    calls=$(ssh_calls)
+    [[ "$calls" == *'[-o] [BatchMode=yes]'* ]] || fail "no BatchMode=yes: $calls"
+    [[ "$calls" == *'[ConnectTimeout=10]'* ]] || fail "no ConnectTimeout: $calls"
+    [[ "$calls" == *"[--] [eng@10.0.0.5] [bash -lc 'codeo serve authorize ssh-ed25519 $pubkey_blob b']" ]] ||
+        fail "the remote command is not exactly the key words and the name: $calls"
+    [[ "$(grep -c '^ssh ' "$POOL_CALLS")" == 1 ]] || fail "more than one ssh call: $calls"
+    [[ "$out" == "pool: added b (linux)" ]] || fail "out=$out"
+}
+
+t_add_records_entry_and_host_key() {
+    reset
+    run_pool add b eng@10.0.0.5
+    [[ "$(<"$home/pool.conf")" == "b eng 10.0.0.5 22" ]] || fail "pool.conf: $(cat "$home/pool.conf" 2>&1)"
+    [[ "$(<"$home/pool.known_hosts")" == "10.0.0.5 ssh-ed25519 $hostkey_blob" ]] || fail "pool.known_hosts: $(cat "$home/pool.known_hosts" 2>&1)"
+}
+
+t_add_with_port_writes_bracketed_known_hosts_spec() {
+    reset
+    run_pool add b eng@host.example:2222
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$home/pool.conf")" == "b eng host.example 2222" ]] || fail "pool.conf: $(cat "$home/pool.conf" 2>&1)"
+    [[ "$(<"$home/pool.known_hosts")" == "[host.example]:2222 ssh-ed25519 $hostkey_blob" ]] || fail "pool.known_hosts: $(cat "$home/pool.known_hosts" 2>&1)"
+    [[ "$(ssh_calls)" == *'[-p] [2222]'* ]] || fail "ssh was not given the port: $(ssh_calls)"
+}
+
+t_add_refuses_taken_name_local_and_bad_words() {
+    reset
+    run_pool add b eng@10.0.0.5
+    : >"$POOL_CALLS"
+    local a
+    for a in 'b eng@10.0.0.6' 'local eng@10.0.0.6' 'B eng@10.0.0.6' '-x eng@10.0.0.6' 'c eng@-h' 'c -o@h' 'c eng@h:0' 'c eng@h:70000' 'c eng@h:22:x' 'c eng' 'c eng@' 'c e;g@h' 'c eng@h;x' 'c eng@h:80x'; do
+        # shellcheck disable=SC2086
+        run_pool add $a
+        [[ "$rc" != 0 ]] || fail "add $a was accepted"
+    done
+    run_pool add c
+    [[ "$rc" == 2 ]] || fail "add with one argument: rc=$rc"
+    [[ -z "$(ssh_calls)" ]] || fail "ssh ran for a refused add: $(ssh_calls)"
+    [[ "$(<"$home/pool.conf")" == "b eng 10.0.0.5 22" ]] || fail "pool.conf changed"
+}
+
+t_add_refuses_when_authorize_answers_otherwise() {
+    reset
+    local bad
+    for bad in 'serve: platform linux\nserve: hostkey ssh-ed25519 AAAA\nserve: authorized other' \
+        'serve: platform plan9\nserve: hostkey ssh-ed25519 AAAA\nserve: authorized b' \
+        'serve: platform linux\nserve: authorized b' \
+        'serve: platform linux\nserve: hostkey ssh-ed25519 A;A\nserve: authorized b' \
+        'serve: platform linux\nserve: hostkey ssh-ed25519 AAAA' \
+        'something else'; do
+        printf "$bad\n" >"$POOL_CTL/ssh_out"
+        run_pool add b eng@10.0.0.5
+        [[ "$rc" == 1 ]] || fail "answer '$bad': rc=$rc"
+        [[ ! -e "$home/pool.conf" ]] || fail "answer '$bad': an entry was written"
+    done
+}
+
+t_add_failure_changes_nothing() {
+    reset
+    echo 255 >"$POOL_CTL/ssh_rc"
+    run_pool add b eng@10.0.0.5
+    [[ "$rc" == 1 ]] || fail "ssh failure: rc=$rc"
+    [[ ! -e "$home/pool.conf" && ! -e "$home/pool.known_hosts" ]] || fail "a pool file was written"
+    [[ ! -e "$POOL_CTL/runs" ]] || fail "the volume was written"
+    reset
+    echo 1 >"$POOL_CTL/pub_rc"
+    run_pool add b eng@10.0.0.5
+    [[ "$rc" == 1 ]] || fail "no key: rc=$rc"
+    [[ -z "$(ssh_calls)" && ! -e "$home/pool.conf" ]] || fail "something ran without a key"
+}
+
+t_remove_deauthorizes_and_drops() {
+    reset
+    run_pool add b eng@10.0.0.5
+    answer macos c
+    run_pool add c eng@10.0.0.6
+    : >"$POOL_CALLS"
+    rm -f "$POOL_CTL/runs"
+    run_pool remove b
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(ssh_calls)" == *"[--] [eng@10.0.0.5] [bash -lc 'codeo serve deauthorize ssh-ed25519 $pubkey_blob']" ]] || fail "ssh: $(ssh_calls)"
+    [[ "$(<"$home/pool.conf")" == "c eng 10.0.0.6 22" ]] || fail "pool.conf: $(cat "$home/pool.conf")"
+    [[ "$(<"$home/pool.known_hosts")" == "10.0.0.6 ssh-ed25519 $hostkey_blob" ]] || fail "pool.known_hosts: $(cat "$home/pool.known_hosts")"
+    [[ -e "$POOL_CTL/runs" ]] || fail "the volume was not synced"
+    [[ "$out" == "pool: removed b" ]] || fail "out=$out"
+    run_pool remove b
+    [[ "$rc" == 1 ]] || fail "removing an unknown name: rc=$rc"
+}
+
+t_remove_unreachable_host_warns_and_still_removes() {
+    reset
+    run_pool add b eng@10.0.0.5
+    touch "$POOL_CTL/ssh_fail_deauthorize"
+    run_pool remove b
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$err" == *"warning"* && "$err" == *"codeo serve deauthorize ssh-ed25519 $pubkey_blob"* ]] || fail "no warning with the manual line: $err"
+    [[ ! -s "$home/pool.conf" ]] || fail "the entry is still there: $(cat "$home/pool.conf")"
+}
+
+t_hosts_lists_local_and_pool() {
+    reset
+    run_pool add b eng@10.0.0.5
+    answer linux c
+    run_pool add c eng@h.example:2200
+    run_pool hosts
+    [[ "$out" == $'local eng@host.docker.internal:22\nb eng@10.0.0.5:22\nc eng@h.example:2200' ]] || fail "out=$out"
+    rm -f "$home/serve.conf"
+    run_pool hosts
+    [[ "$out" == $'b eng@10.0.0.5:22\nc eng@h.example:2200' ]] || fail "without serve.conf: out=$out"
+}
+
+t_sync_sends_pool_and_known_hosts_on_stdin_only() {
+    reset
+    run_pool add b eng@10.0.0.5
+    : >"$POOL_CALLS"
+    run_pool sync
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    local stdin d
+    stdin=$(<"$POOL_CTL/run_stdin")
+    [[ "$stdin" == $'2\nlocal eng host.docker.internal 22\nb eng 10.0.0.5 22\nhost.docker.internal ssh-ed25519 LOCALHOSTKEY\n10.0.0.5 ssh-ed25519 '"$hostkey_blob" ]] || fail "stdin: $stdin"
+    d=$(docker_calls)
+    [[ "$d" == *'run --rm -i -u 0 -v codeo-serve-tester:/d --entrypoint bash codeo-dev:codeo-tester-home -c '* ]] || fail "docker call: $d"
+    [[ "$d" != *10.0.0.5* && "$d" != *LOCALHOSTKEY* && "$d" != *"$hostkey_blob"* && "$d" != *eng* ]] || fail "data in a docker argument: $d"
+    grep -qF 'chown 1000:1000' "$POOL_CALLS" || fail "no chown in the script"
+    # Run twice: the same stdin, and without serve.conf there is no local entry.
+    rm -f "$home/serve.conf" "$home/serve.known_hosts"
+    run_pool sync
+    [[ "$(<"$POOL_CTL/run_stdin")" == $'1\nb eng 10.0.0.5 22\n10.0.0.5 ssh-ed25519 '"$hostkey_blob" ]] || fail "stdin without local: $(cat "$POOL_CTL/run_stdin")"
+}
+
+t_pool_conf_with_bad_fields_is_refused_on_read() {
+    reset
+    local line
+    for line in 'b eng 10.0.0.5' 'b eng 10.0.0.5 22 extra' 'B eng 10.0.0.5 22' 'local eng 10.0.0.5 22' 'b e;g 10.0.0.5 22' \
+        'b eng -h 22' 'b eng a$b 22' 'b eng 10.0.0.5 0' 'b eng 10.0.0.5 022' 'b eng 10.0.0.5 99999x'; do
+        printf '# a comment\n\n%s\n' "$line" >"$home/pool.conf"
+        : >"$POOL_CALLS"
+        rm -f "$POOL_CTL/runs"
+        local verb
+        for verb in hosts sync; do
+            run_pool "$verb"
+            [[ "$rc" == 1 ]] || fail "$verb accepted '$line': rc=$rc"
+        done
+        [[ ! -e "$POOL_CTL/runs" ]] || fail "'$line' reached the volume"
+    done
+    printf '# a comment\n\nb eng 10.0.0.5 22\nb eng 10.0.0.6 22\n' >"$home/pool.conf"
+    run_pool hosts
+    [[ "$rc" == 1 ]] || fail "a repeated name was accepted"
+}
+
+t_help_and_usage() {
+    reset
+    run_pool --help
+    [[ "$rc" == 0 && "$out" == *SYNOPSIS* ]] || fail "help: rc=$rc"
+    run_pool frob
+    [[ "$rc" == 2 && "$err" == *'usage: codeo-pool.sh'* ]] || fail "usage: rc=$rc err=$err"
+    run_pool hosts extra
+    [[ "$rc" == 2 ]] || fail "extra argument: rc=$rc"
+}
+
+cases=(
+    t_add_derives_the_public_key_from_the_volume_only
+    t_add_runs_authorize_with_the_engineers_login
+    t_add_records_entry_and_host_key
+    t_add_with_port_writes_bracketed_known_hosts_spec
+    t_add_refuses_taken_name_local_and_bad_words
+    t_add_refuses_when_authorize_answers_otherwise
+    t_add_failure_changes_nothing
+    t_remove_deauthorizes_and_drops
+    t_remove_unreachable_host_warns_and_still_removes
+    t_hosts_lists_local_and_pool
+    t_sync_sends_pool_and_known_hosts_on_stdin_only
+    t_pool_conf_with_bad_fields_is_refused_on_read
+    t_help_and_usage
+)
+
+for current in "${cases[@]}"; do
+    "$current"
+done
+
+if ((failures > 0)); then
+    exit 1
+fi
+echo "all cases passed"
