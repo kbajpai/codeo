@@ -28,6 +28,16 @@ DESCRIPTION
   host does not answer, the caller falls back to the manual way (exit status 3). A client.conf with an
   invalid user, host or port is refused (exit status 1), not a fallback.
 
+  When the serve directory holds pool.conf ("<name> <user> <address> <port>" per host, written by the
+  host's codeo-pool.sh) the request goes to a pool of hosts instead and client.conf is not used. Each
+  field is checked on read; a bad pool.conf is refused (exit status 1). start runs status <N> on every
+  host: a host that already holds the issue's container (any state but missing) refuses the request
+  (exit status 1); when no host answers there is no service (exit status 3); otherwise the host after
+  the one used last, in file order, among those that answered gets the start, and only that host is
+  asked (a failure there is not retried elsewhere). Hosts that did not answer are reported as skipped.
+  status and ping ask every host and print "<name>: <serve line>" for each; a host that did not answer
+  prints "<name>: did not answer" on stderr. They exit 0 when any host answered and 3 when none did.
+
 OPTIONS
   -h, --help  print this help and exit
 
@@ -39,7 +49,10 @@ EXIT STATUS
   3  no service: nothing is configured, ssh is not installed, or the host did not answer
 
 ENVIRONMENT
-  CODEO_SERVE_DIR  the directory holding client.conf, id_ed25519 and known_hosts (default ~/.config/codeo-serve)
+  CODEO_SERVE_DIR  the directory holding client.conf or pool.conf, id_ed25519 and known_hosts
+                   (default ~/.config/codeo-serve)
+  CODEO_POOL_STATE the file holding the name of the pool host used last (default /workspaces/.codeo-pool);
+                   an unreadable file or unknown name starts from the first host, a failed write is a warning
 
 EXAMPLES
   home-launch.sh ping
@@ -103,7 +116,13 @@ dir=${CODEO_SERVE_DIR:-$HOME/.config/codeo-serve}
 key="$dir/id_ed25519"
 known="$dir/known_hosts"
 conf="$dir/client.conf"
-if [[ ! -d "$dir" || ! -f "$conf" || ! -f "$key" || ! -f "$known" ]]; then
+poolconf="$dir/pool.conf"
+if [[ -f "$poolconf" ]]; then
+    if [[ ! -d "$dir" || ! -f "$key" || ! -f "$known" ]]; then
+        echo "home-launch: no host service configured" >&2
+        exit 3
+    fi
+elif [[ ! -d "$dir" || ! -f "$conf" || ! -f "$key" || ! -f "$known" ]]; then
     echo "home-launch: no host service configured" >&2
     exit 3
 fi
@@ -111,6 +130,141 @@ if ! command -v ssh >/dev/null 2>&1; then
     echo "home-launch: ssh is not installed" >&2
     exit 3
 fi
+
+# pool_main: the pool path, used when pool.conf exists. Never returns.
+pool_main() {
+    local line name user address port extra n=0 i seen=" "
+    local pname puser paddr pport pdown pline qwords
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ -n "${line//[[:space:]]/}" && "$line" != '#'* ]] || continue
+        name="" user="" address="" port="" extra=""
+        # shellcheck disable=SC2162 # a backslash in a line is data, and is refused below
+        read name user address port extra <<<"$line" || true
+        [[ "$name" =~ ^[a-z][a-z0-9-]{0,23}$ && "$seen" != *" $name "* ]] || refuse "pool.conf has an invalid name"
+        [[ "$user" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]] || refuse "pool.conf has an invalid user"
+        [[ "$address" =~ ^[A-Za-z0-9._:-]+$ && "$address" != -* ]] || refuse "pool.conf has an invalid address"
+        [[ "$port" =~ ^[1-9][0-9]{0,4}$ && -z "$extra" ]] || refuse "pool.conf has an invalid port"
+        seen="$seen$name "
+        pname[n]=$name puser[n]=$user paddr[n]=$address pport[n]=$port
+        n=$((n + 1))
+    done <"$poolconf"
+    if ((n == 0)); then
+        echo "home-launch: no host service configured" >&2
+        exit 3
+    fi
+
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+
+    # pool_ssh <index> <words...>: one ssh call to host <index>; stdout in $tmp/out.<index>, stderr in
+    # $tmp/err.<index>; sets prc. The words are the validated verb and arguments only.
+    pool_ssh() {
+        local h=$1
+        shift
+        set +e
+        ssh -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
+            -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known" -p "${pport[h]}" "${puser[h]}@${paddr[h]}" \
+            "$@" </dev/null >"$tmp/out.$h" 2>"$tmp/err.$h"
+        prc=$?
+        set -e
+    }
+    # serve_line <index>: the first "serve: " line the host printed (stdout, else stderr), or nothing.
+    serve_line() {
+        local l
+        l=$(grep -h '^serve: ' "$tmp/out.$1" "$tmp/err.$1" 2>/dev/null | head -n 1) || true
+        printf '%s' "$l"
+    }
+
+    # Ask every host: status <N> for start and status, ping for ping.
+    local answered=0
+    qwords[0]=$verb
+    if [[ "$verb" != ping ]]; then qwords[0]=status qwords[1]=${words[1]}; fi
+    for ((i = 0; i < n; i++)); do
+        pool_ssh "$i" "${qwords[@]}"
+        pline[i]=$(serve_line "$i")
+        if ((prc == 255)) || [[ -z "${pline[i]}" ]]; then
+            pdown[i]=1
+        else
+            pdown[i]=0
+            answered=$((answered + 1))
+        fi
+    done
+
+    if [[ "$verb" != start ]]; then
+        for ((i = 0; i < n; i++)); do
+            if [[ "${pdown[i]}" == 1 ]]; then
+                echo "${pname[i]}: did not answer" >&2
+            else
+                echo "${pname[i]}: ${pline[i]}"
+            fi
+        done
+        ((answered > 0)) || exit 3
+        exit 0
+    fi
+
+    # start: a host holding the issue (or giving an answer of another shape) ends the request.
+    local rest state container
+    for ((i = 0; i < n; i++)); do
+        [[ "${pdown[i]}" == 0 ]] || continue
+        rest=${pline[i]#serve: }
+        container=${rest%% *}
+        rest=${rest#"$container"}
+        rest=${rest# }
+        state=${rest%% *}
+        case "$state" in
+            missing) ;;
+            stopped | running)
+                refuse "#${words[1]} is already on ${pname[i]} ($container $state)"
+                ;;
+            *)
+                echo "${pline[i]}" >&2
+                refuse "${pname[i]} gave an answer that is not a container state"
+                ;;
+        esac
+    done
+    if ((answered == 0)); then
+        echo "home-launch: no host answered" >&2
+        exit 3
+    fi
+
+    # The cursor holds the name used last; the first healthy host after it in file order gets the start.
+    local state_file=${CODEO_POOL_STATE:-/workspaces/.codeo-pool} last="" first=0 chosen=-1 k
+    if [[ -r "$state_file" ]]; then IFS= read -r last <"$state_file" || true; fi
+    for ((i = 0; i < n; i++)); do
+        if [[ "${pname[i]}" == "$last" ]]; then first=$((i + 1)); fi
+    done
+    for ((k = 0; k < n; k++)); do
+        i=$(((first + k) % n))
+        if [[ "${pdown[i]}" == 0 ]]; then
+            chosen=$i
+            break
+        fi
+    done
+    for ((i = 0; i < n; i++)); do
+        if [[ "${pdown[i]}" == 1 ]]; then echo "home-launch: skipped ${pname[i]}: did not answer" >&2; fi
+    done
+
+    set +e
+    ssh -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
+        -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known" -p "${pport[chosen]}" "${puser[chosen]}@${paddr[chosen]}" \
+        "${words[@]}" </dev/null 2>"$tmp/err.start" | tee "$tmp/out.start"
+    prc=${PIPESTATUS[0]}
+    set -e
+    if ((prc == 255)); then
+        grep -v '^[[:space:]]*$' "$tmp/err.start" | tail -n 1 >&2 || true
+        echo "home-launch: ${pname[chosen]} did not answer" >&2
+        exit 3
+    fi
+    cat "$tmp/err.start" >&2
+    if ((prc != 0)); then exit 1; fi
+    grep -q '^serve: started ' "$tmp/out.start" || { echo "home-launch: the host service did not report a start" >&2; exit 1; }
+    if ! { printf '%s\n' "${pname[chosen]}" >"$state_file"; } 2>/dev/null; then
+        echo "home-launch: warning: could not record ${pname[chosen]} in $state_file" >&2
+    fi
+    echo "home-launch: started on ${pname[chosen]}"
+    exit 0
+}
+if [[ -f "$poolconf" ]]; then pool_main; fi
 
 # client.conf is read with a line loop, never sourced.
 user="" host="" port=""

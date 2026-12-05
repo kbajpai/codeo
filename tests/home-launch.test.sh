@@ -224,6 +224,211 @@ t_home_has_no_engine_calls() {
     if grep -qi docker "$script"; then fail "the script names docker"; fi
 }
 
+# hp_setup <name> <entries...>: a pool: serve dir with pool.conf (one entry per argument "<name> <user> <address> <port>")
+# and a stub ssh that answers from ans/<user@host>.<verb> (stdout), .<verb>.err, .<verb>.rc; ans/<user@host>.down makes
+# it exit 255. Every call is logged in calls. The cursor lives in state (CODEO_POOL_STATE).
+hp_setup() {
+    hl_setup "$1"
+    shift
+    rm -f "$hl_dir/serve/client.conf"
+    mkdir -p "$hl_dir/ans"
+    : >"$hl_dir/serve/pool.conf"
+    local e
+    for e in "$@"; do echo "$e" >>"$hl_dir/serve/pool.conf"; done
+    cat >"$hl_dir/bin/ssh" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+echo "$*" >>"$d/calls"
+t="" verb=""
+for a in "$@"; do
+    if [[ -n "$t" && -z "$verb" ]]; then verb=$a; fi
+    case "$a" in *@*) [[ -z "$t" ]] && t=$a ;; esac
+done
+[[ -n "$t" ]] || exit 99
+if [[ -e "$d/ans/$t.down" ]]; then echo "ssh: connect to host $t: timed out" >&2; exit 255; fi
+[[ -e "$d/ans/$t.$verb" ]] && cat "$d/ans/$t.$verb"
+[[ -e "$d/ans/$t.$verb.err" ]] && cat "$d/ans/$t.$verb.err" >&2
+if [[ -e "$d/ans/$t.$verb.rc" ]]; then exit "$(cat "$d/ans/$t.$verb.rc")"; fi
+exit 0
+STUB
+    chmod +x "$hl_dir/bin/ssh"
+}
+# hp_three: the usual pool of a, b, c; every host answers status with missing and start with started.
+hp_three() {
+    hp_setup "$1" "a ua ha 2201" "b ub hb 2202" "c uc hc 2203"
+    local h
+    for h in ua@ha ub@hb uc@hc; do hp_answer "$h" status "serve: codeo-N missing"; hp_answer "$h" start "serve: started codeo-N"; done
+}
+hp_answer() { printf '%s\n' "$3" >"$hl_dir/ans/$1.$2"; }
+# hp_run <args...>: hl_run with the cursor file in state.
+hp_run() {
+    hl_rc=0
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:/usr/bin:/bin" CODEO_SERVE_DIR="$hl_dir/serve" \
+        CODEO_POOL_STATE="${hp_state:-$hl_dir/state}" "$bash_abs" "$script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
+    hl_out=$(cat "$hl_dir/out")
+    hl_err=$(cat "$hl_dir/err")
+}
+# hp_starts: the user@host of every logged start call, space separated.
+hp_starts() { grep ' start ' "$hl_dir/calls" | sed 's/.* -p [0-9]* \([^ ]*\) start .*/\1/' | tr '\n' ' '; }
+
+t_rotates_across_three_hosts() {
+    hp_three rot
+    local n
+    for n in 1 2 3 4; do hp_run start "$n" "feat/$n-x"; expect_rc 0; done
+    [[ "$(hp_starts)" == "ua@ha ub@hb uc@hc ua@ha " ]] || fail "starts: $(hp_starts)"
+    [[ "$hl_out" == *"home-launch: started on a" ]] || fail "stdout: $hl_out"
+    [[ "$hl_out" == *"serve: started"*$'\n'"home-launch: started on a" ]] || fail "order: $hl_out"
+}
+
+t_down_host_is_skipped_and_reported() {
+    hp_three skip
+    : >"$hl_dir/ans/ub@hb.down"
+    local n
+    for n in 1 2 3; do
+        hp_run start "$n" "feat/$n-x"
+        expect_rc 0
+        [[ "$hl_err" == *"home-launch: skipped b: did not answer"* ]] || fail "stderr: $hl_err"
+        [[ "$(grep -c 'skipped b' <<<"$hl_err")" == 1 ]] || fail "skipped lines: $hl_err"
+    done
+    [[ "$(hp_starts)" == "ua@ha uc@hc ua@ha " ]] || fail "starts: $(hp_starts)"
+}
+
+t_skipped_host_does_not_move_the_cursor_past_the_used_one() {
+    hp_three cur
+    echo a >"$hl_dir/state"
+    : >"$hl_dir/ans/ub@hb.down"
+    hp_run start 1 feat/1-x
+    expect_rc 0
+    [[ "$(cat "$hl_dir/state")" == c ]] || fail "cursor: $(cat "$hl_dir/state")"
+    rm "$hl_dir/ans/ub@hb.down"
+    : >"$hl_dir/ans/uc@hc.down"
+    hp_run start 2 feat/2-x
+    expect_rc 0
+    [[ "$(cat "$hl_dir/state")" == a ]] || fail "cursor after c down: $(cat "$hl_dir/state")"
+}
+
+t_all_down_exits_3_and_starts_nothing() {
+    hp_three alld
+    : >"$hl_dir/ans/ua@ha.down"
+    : >"$hl_dir/ans/ub@hb.down"
+    : >"$hl_dir/ans/uc@hc.down"
+    hp_run start 1 feat/1-x
+    expect_rc 3
+    [[ "$hl_err" == *"home-launch: no host answered"* ]] || fail "stderr: $hl_err"
+    [[ -z "$(hp_starts)" ]] || fail "a start was sent"
+    [[ ! -e "$hl_dir/state" ]] || fail "the cursor was written"
+}
+
+t_held_elsewhere_refuses_before_any_start() {
+    hp_three held
+    hp_answer ub@hb status "serve: codeo-7 stopped"
+    hp_run start 7 feat/7-x
+    expect_rc 1
+    [[ "$hl_err" == *"home-launch: refused: #7 is already on b (codeo-7 stopped)"* ]] || fail "stderr: $hl_err"
+    if grep -q ' start ' "$hl_dir/calls"; then fail "a start was sent: $(cat "$hl_dir/calls")"; fi
+    hp_answer ub@hb status "serve: codeo-7 running lock not taken"
+    hp_run start 7 feat/7-x
+    expect_rc 1
+    [[ "$hl_err" == *"#7 is already on b (codeo-7 running)"* ]] || fail "running: $hl_err"
+    hp_answer ub@hb status "serve: surprise"
+    hp_run start 7 feat/7-x
+    expect_rc 1
+    [[ "$hl_err" == *"serve: surprise"* ]] || fail "odd answer not printed: $hl_err"
+    if grep -q ' start ' "$hl_dir/calls"; then fail "a start was sent after an odd answer"; fi
+}
+
+t_start_failure_is_not_retried_on_the_next_host() {
+    hp_three fail
+    echo "serve: refused: no such branch on origin" >"$hl_dir/ans/ua@ha.start.err"
+    : >"$hl_dir/ans/ua@ha.start"
+    echo 2 >"$hl_dir/ans/ua@ha.start.rc"
+    hp_run start 1 feat/1-x
+    expect_rc 1
+    [[ "$hl_err" == *"serve: refused: no such branch on origin"* ]] || fail "stderr: $hl_err"
+    [[ "$(hp_starts)" == "ua@ha " ]] || fail "starts: $(hp_starts)"
+    [[ ! -e "$hl_dir/state" ]] || fail "the cursor was written after a failure"
+}
+
+t_cursor_is_read_and_written_in_the_state_directory() {
+    hp_three state
+    hp_state="$hl_dir/st/pool"
+    mkdir -p "$hl_dir/st"
+    echo b >"$hp_state"
+    hp_run start 1 feat/1-x
+    expect_rc 0
+    [[ "$(hp_starts)" == "uc@hc " ]] || fail "starts: $(hp_starts)"
+    [[ "$(cat "$hp_state")" == c ]] || fail "cursor: $(cat "$hp_state")"
+    echo nosuch >"$hp_state"
+    : >"$hl_dir/calls"
+    hp_run start 2 feat/2-x
+    [[ "$(hp_starts)" == "ua@ha " ]] || fail "unknown name did not start at the first: $(hp_starts)"
+    hp_state=""
+}
+
+t_unwritable_cursor_is_a_warning_not_a_failure() {
+    hp_three nowrite
+    hp_state="$hl_dir/no/such/dir/pool"
+    hp_run start 1 feat/1-x
+    expect_rc 0
+    [[ "$hl_err" == *"home-launch: warning"* ]] || fail "no warning: $hl_err"
+    [[ "$hl_out" == *"home-launch: started on a" ]] || fail "stdout: $hl_out"
+    hp_state=""
+}
+
+t_no_pool_file_behaves_as_before() {
+    hl_setup nopool
+    echo "serve: started codeo-5" >"$hl_dir/ssh_out"
+    hl_run start 5 feat/5-x
+    expect_rc 0
+    [[ "$hl_out" == "serve: started codeo-5" ]] || fail "stdout: $hl_out"
+    [[ "$(cat "$hl_dir/calls")" == *" -p 2222 eng@host.docker.internal start 5 feat/5-x" ]] || fail "call: $(cat "$hl_dir/calls")"
+    [[ "$(wc -l <"$hl_dir/calls" | tr -d ' ')" == 1 ]] || fail "more than one call"
+}
+
+t_status_and_ping_cover_every_host() {
+    hp_three cover
+    hp_answer ua@ha status "serve: codeo-5 missing"
+    hp_answer ub@hb status "serve: codeo-5 running lock taken"
+    : >"$hl_dir/ans/uc@hc.down"
+    hp_run status 5
+    expect_rc 0
+    [[ "$hl_out" == "a: serve: codeo-5 missing"$'\n'"b: serve: codeo-5 running lock taken" ]] || fail "stdout: $hl_out"
+    [[ "$hl_err" == *"c: did not answer"* ]] || fail "stderr: $hl_err"
+    for h in ua@ha ub@hb uc@hc; do hp_answer "$h" ping "serve: ok"; done
+    hp_run ping
+    expect_rc 0
+    [[ "$hl_out" == "a: serve: ok"$'\n'"b: serve: ok" ]] || fail "ping stdout: $hl_out"
+    : >"$hl_dir/ans/ua@ha.down"
+    : >"$hl_dir/ans/ub@hb.down"
+    hp_run ping
+    expect_rc 3
+    hp_run status 5
+    expect_rc 3
+}
+
+t_pool_fields_are_validated_on_read() {
+    local bad field i=0
+    for bad in "A ua ha 22|name" "a -x ha 22|user" "a u;x ha 22|user" "a ua -ha 22|address" "a ua h\$a 22|address" "a ua ha 0|port" "a ua ha 99999x|port" "a ua ha 022|port"; do
+        i=$((i + 1))
+        field=${bad##*|}
+        hp_setup "val$i" "${bad%|*}"
+        hp_run ping
+        expect_rc 1
+        [[ "$hl_err" == *"home-launch: refused: pool.conf has an invalid $field"* ]] || fail "'$bad' stderr: $hl_err"
+        no_calls
+    done
+}
+
+t_ssh_options_are_unchanged_per_host() {
+    hp_setup opts2 "a ua ha 2201" "local eng host.docker.internal 2222"
+    hp_answer ua@ha status "serve: codeo-5 missing"
+    hp_answer eng@host.docker.internal status "serve: codeo-5 missing"
+    hp_run status 5
+    local pre="-i $hl_dir/serve/id_ed25519 -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$hl_dir/serve/known_hosts"
+    local want="$pre -p 2201 ua@ha status 5"$'\n'"$pre -p 2222 eng@host.docker.internal status 5"
+    [[ "$(cat "$hl_dir/calls")" == "$want" ]] || fail "calls: $(cat "$hl_dir/calls")"
+}
+
 cases=(
     t_stub_logs_a_call
     t_no_config_falls_back
@@ -240,6 +445,18 @@ cases=(
     t_malicious_conf_is_refused
     t_ssh_options_pin_the_key_and_host
     t_home_has_no_engine_calls
+    t_rotates_across_three_hosts
+    t_down_host_is_skipped_and_reported
+    t_skipped_host_does_not_move_the_cursor_past_the_used_one
+    t_all_down_exits_3_and_starts_nothing
+    t_held_elsewhere_refuses_before_any_start
+    t_start_failure_is_not_retried_on_the_next_host
+    t_cursor_is_read_and_written_in_the_state_directory
+    t_unwritable_cursor_is_a_warning_not_a_failure
+    t_no_pool_file_behaves_as_before
+    t_status_and_ping_cover_every_host
+    t_pool_fields_are_validated_on_read
+    t_ssh_options_are_unchanged_per_host
 )
 for current in "${cases[@]}"; do
     "$current"
