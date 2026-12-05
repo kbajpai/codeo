@@ -300,3 +300,4 @@
 | `issue:265` | Filed 2026-11-30, no branch, board Status `Backlog` | ready | 2026-12-01 |
 | `issue:261` | Filed 2026-11-30, no branch, board Status `Backlog` | ready | 2026-12-01 |
 | `issue:267` | Filed 2026-12-01, no branch, board Status `Backlog`; shares skills/init/SKILL.md with in-flight #196 (round 5) | backlog | 2026-12-01 |
+| `issue:286` | Release v1.1.0 once #194, #267 and #268 are closed; filed, no branch, board Status `Backlog`; #194 still open and in flight | ready | 2026-12-05 |
