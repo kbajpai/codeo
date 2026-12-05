@@ -885,34 +885,99 @@ t_uninstall_without_docker_says_so() {
     [[ "$rc" == 0 && "$out" == $'serve: docker not found; the volume codeo-serve-tester was not checked\nserve: uninstalled' ]] || fail "rc=$rc out=$out err=$err"
 }
 
-# The service runs under sshd without the engineer's environment: the owner is the GitHub login gh answers when the request runs,
-# slugged for the container's name; serve.conf's owner= is for display only and the container script is not given an owner.
-t_owner_is_the_login_gh_answers() {
+# The service runs under sshd without the engineer's environment, where gh cannot read a macOS keychain: a request names the
+# container for the login `install` recorded in serve.conf (slugged), never for what gh answers, and the container script is
+# not given an owner.
+t_owner_is_the_recorded_login() {
     local h="$scratch/ownerhome"
     mkdir -p "$h"
-    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=someone-else\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=Ann.Lee@Example\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
     : >"$SERVE_CTL/lock"
     : >"$calls"
     rc=0
-    STUB_LOGIN=Ann.Lee@Example SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$h" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
+    STUB_LOGIN=someone-else SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$h" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
         PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 && "$(tail -n 1 "$scratch/out")" == "serve: started codeo-ann-lee-example-5" ]] || fail "rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
     grep -q ' OWNER=unset$' "$calls" || fail "the container script was given an owner: $(<"$calls")"
     grep -qx 'docker exec codeo-ann-lee-example-5 test -s /workspaces/codeo-5/.codeo/active' "$calls" || fail "lock check: $(<"$calls")"
 }
 
-# No login at request time: refused with one serve: line, and no docker, git or container script ran.
-t_request_without_a_login_touches_nothing() {
-    local h="$scratch/nologinhome" c
+# request_uses_recorded_login: gh fails, serve.conf records alice: start, status and holds all name codeo-alice-<N>.
+t_request_uses_recorded_login() {
+    local h="$scratch/recordedhome"
     mkdir -p "$h"
-    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
-    for c in "start 5 feat/5-x" "status 5"; do
-        : >"$calls"
-        rc=0
-        env -u STUB_LOGIN SSH_ORIGINAL_COMMAND="$c" CODEO_SERVE_HOME="$h" PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
-        [[ "$rc" == 1 && "$(<"$scratch/err")" == *"cannot tell who you are: sign in with gh auth login"* ]] || fail "'$c': rc=$rc err=$(<"$scratch/err")"
-        ! grep -q . "$calls" || fail "'$c': something ran: $(<"$calls")"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=alice\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
+    : >"$SERVE_CTL/lock"
+    echo true >"$SERVE_CTL/state"
+    : >"$calls"
+    rc=0
+    env -u STUB_LOGIN SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$h" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 && "$(tail -n 1 "$scratch/out")" == "serve: started codeo-alice-5" ]] || fail "start: rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
+    : >"$calls"
+    rc=0
+    env -u STUB_LOGIN SSH_ORIGINAL_COMMAND="status 5" CODEO_SERVE_HOME="$h" PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 && "$(<"$scratch/out")" == "serve: codeo-alice-5 running lock taken" ]] || fail "status: rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
+    echo codeo-alice-7 >"$SERVE_CTL/ps"
+    : >"$calls"
+    rc=0
+    env -u STUB_LOGIN CODEO_SERVE_HOME="$h" PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" holds 7 >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 && "$(<"$scratch/out")" == "serve: holds codeo-alice-7" ]] || fail "holds: rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
+    grep -q 'codeo-alice-7' "$calls" || fail "holds asked for another name: $(<"$calls")"
+}
+
+# request_without_recorded_login_refuses: no owner= line (or an unusable one) refuses with one line and touches nothing,
+# whatever gh would answer.
+t_request_without_recorded_login_refuses() {
+    local h="$scratch/nologinhome" c bad
+    mkdir -p "$h"
+    for bad in none "owner=" "owner=has space"; do
+        if [[ "$bad" == none ]]; then
+            printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
+        else
+            printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\n%s\n' "$scratch/home/codeo-container.sh" "$bad" >"$h/serve.conf"
+        fi
+        for c in "start 5 feat/5-x" "status 5" "holds 5"; do
+            : >"$calls"
+            rc=0
+            if [[ "$c" == holds* ]]; then
+                CODEO_SERVE_HOME="$h" PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" $c >"$scratch/out" 2>"$scratch/err" || rc=$?
+            else
+                SSH_ORIGINAL_COMMAND="$c" CODEO_SERVE_HOME="$h" PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+            fi
+            [[ "$rc" == 1 ]] || fail "'$bad' '$c': rc=$rc"
+            if [[ "$bad" == "owner=has space" ]]; then
+                [[ "$(<"$scratch/err")" == "serve: "*"run codeo serve install"* ]] || fail "'$bad' '$c': err=$(<"$scratch/err")"
+            else
+                [[ "$(<"$scratch/err")" == "serve: no login recorded: run codeo serve install" ]] || fail "'$bad' '$c': err=$(<"$scratch/err")"
+            fi
+            ! grep -q . "$calls" || fail "'$bad' '$c': something ran: $(<"$calls")"
+        done
     done
+}
+
+# check_fails_when_login_changed: serve.conf records alice and gh answers bob: check names both and fails.
+t_check_fails_when_login_changed() {
+    inst_reset
+    inst install
+    sed -i 's/^owner=.*/owner=alice/' "$scratch/ihome/serve.conf"
+    inst check
+    [[ "$rc" != 0 ]] || fail "check passed: $out"
+    [[ "$out" == *alice* && "$out" == *tester* ]] || fail "check did not name both logins: $out"
+    sed -i '/^owner=/d' "$scratch/ihome/serve.conf"
+    inst check
+    [[ "$rc" != 0 && "$out" == *"no login recorded"* ]] || fail "no record: rc=$rc out=$out"
+}
+
+# install_still_needs_gh: install asks gh, however serve.conf reads.
+t_install_still_needs_gh() {
+    inst_reset
+    printf 'owner=alice\n' >"$scratch/ihome/serve.conf"
+    rc=0
+    env -u STUB_LOGIN CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 1 && "$(<"$scratch/err")" == *"sign in with gh auth login"* ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "install changed something"
 }
 
 t_install_needs_a_login() {
@@ -1066,6 +1131,7 @@ t_deauthorize_removes_only_that_key() {
 
 t_holds_reports_present_and_absent() {
     inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     echo codeo-tester-7 >"$SERVE_CTL/ps"
     verb holds 7
     [[ "$rc" == 0 && "$out" == "serve: holds codeo-tester-7" ]] || fail "present: rc=$rc out=$out err=$err"
@@ -1198,11 +1264,14 @@ cases=(
     t_start_survives_a_lost_client
     t_start_prints_output_then_started_and_failure_line
     t_check_and_install_see_an_emptied_volume
-    t_owner_is_the_login_gh_answers
+    t_owner_is_the_recorded_login
     t_lock_tries_that_is_not_a_number_runs_nothing
     t_owner_in_the_environment_does_not_reach_a_request
-    t_request_without_a_login_touches_nothing
     t_install_needs_a_login
+    t_request_uses_recorded_login
+    t_request_without_recorded_login_refuses
+    t_check_fails_when_login_changed
+    t_install_still_needs_gh
     t_install_records_the_owner
     t_install_ignores_an_older_owner_record
     t_drop_line_keeps_mode_and_other_lines

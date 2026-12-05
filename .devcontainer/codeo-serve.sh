@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 23
+# codeo-template: 25
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -129,7 +129,7 @@ os_user() { id -un 2>/dev/null || true; }
 
 # owner_slug <raw>: the owner as a name part. Keep in step with .devcontainer/codeo-container.sh: lowercase, each run of
 # anything but a-z and 0-9 one -, no leading or trailing -, at most 24 characters. The owner is the GitHub login, as
-# owner_raw reads it (keep in step too); serve.conf's owner= is for display only.
+# owner_raw reads it (keep in step too); a request reads the login serve.conf records instead (request_login).
 owner_slug() {
     local s
     s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
@@ -153,11 +153,24 @@ conf_value() {
     done <"$conf"
 }
 
-# serve_name <N>: the name of the dev container of issue N: codeo-<owner slug>-<N>. Keep in step with container_name in
-# .devcontainer/codeo-container.sh, which cannot be sourced here. The only place in this script that knows it.
+# request_login: print the GitHub login `install` recorded in serve.conf's owner=, read with conf_value; die when there is
+# none or it is not a usable login. A request runs under sshd's forced command, where gh cannot read a macOS keychain, so it
+# never asks gh: only install, check and the terminal verbs do (owner_raw).
+request_login() {
+    local o
+    o=$(conf_value owner)
+    o=${o//$'\r'/}
+    [[ -n "$o" ]] || die 'no login recorded: run codeo serve install'
+    [[ "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'the login recorded in serve.conf is not usable: run codeo serve install'
+    printf '%s\n' "$o"
+}
+
+# serve_name <N>: the name of the dev container of issue N: codeo-<owner slug>-<N>, the owner being the login serve.conf
+# records. Keep in step with container_name in .devcontainer/codeo-container.sh, which cannot be sourced here. The only
+# place in this script that knows it.
 serve_name() {
     local raw slug
-    raw=$(owner_raw) || exit 1
+    raw=$(request_login) || exit 1
     slug=$(owner_slug "$raw") || exit 1
     echo "codeo-$slug-$1"
 }
@@ -250,7 +263,7 @@ do_start() {
     local n=$1 branch=$2 name log rc=0 tries sleep_for i track_host
     read_conf
     apply_host_env
-    name=$(serve_name "$n") # after apply_host_env: gh is found on the recorded PATH; no login refuses, touching nothing
+    name=$(serve_name "$n") # no recorded login refuses, touching nothing
     track_host=$(conf_value name)
     if [[ -n "$track_host" ]]; then valid_pool_name "$track_host" || refuse "serve.conf has a bad name"; fi
     # `install` names a machine local, which would make every installed machine one host in the shared tracking comment:
@@ -678,10 +691,22 @@ cmd_check() {
     echo "platform: $host_platform"
     if has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
     if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi
+    if [[ -f "$conf" ]]; then
+        local recorded gh_login
+        recorded=$(conf_value owner)
+        gh_login=$(owner_raw)
+        if [[ -z "$recorded" ]]; then
+            echo "serve.conf login: no login recorded; run codeo serve install"
+            ok=1
+        elif [[ "$recorded" != "$gh_login" ]]; then
+            echo "serve.conf login: records $recorded but gh says $gh_login; run codeo serve install"
+            ok=1
+        fi
+    fi
     if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi
     if command -v docker >/dev/null 2>&1; then
         local hname="" cand mounts
-        for cand in "$(serve_name home)" "codeo-home"; do
+        for cand in "codeo-$(owner_slug "$(owner_raw)")-home" "codeo-home"; do
             if mounts=$(docker inspect --format '{{range .Mounts}}{{.Name}} {{end}}' "$cand" 2>/dev/null); then hname=$cand; break; fi
         done
         if [[ -z "$hname" ]]; then
