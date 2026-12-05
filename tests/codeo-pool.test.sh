@@ -239,6 +239,17 @@ t_remove_deauthorizes_and_drops() {
     [[ "$rc" == 1 ]] || fail "removing an unknown name: rc=$rc"
 }
 
+t_remove_drops_an_indented_entry() {
+    reset
+    run_pool add b eng@10.0.0.5
+    answer macos c
+    run_pool add c eng@10.0.0.6
+    printf '  b eng 10.0.0.5 22\nc eng 10.0.0.6 22\n' >"$home/pool.conf"
+    run_pool remove b
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$home/pool.conf")" == "c eng 10.0.0.6 22" ]] || fail "pool.conf: $(cat "$home/pool.conf")"
+}
+
 t_remove_unreachable_host_warns_and_still_removes() {
     reset
     run_pool add b eng@10.0.0.5
@@ -504,6 +515,7 @@ cases=(
     t_an_upgraded_install_without_a_recorded_host_key_is_refused
     t_add_failure_changes_nothing
     t_remove_deauthorizes_and_drops
+    t_remove_drops_an_indented_entry
     t_remove_unreachable_host_warns_and_still_removes
     t_hosts_lists_local_and_pool
     t_sync_sends_pool_and_known_hosts_on_stdin_only

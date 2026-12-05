@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 32
+# codeo-template: 35
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1167,6 +1167,16 @@ pool_holder() {
     fi
     cat "$errf" >&2
     rm -f "$errf"
+    # A local sandbox of the same issue with no flag is ambiguous, as it is with no pool. Only sbx is asked: a
+    # listing that fails or a missing sbx is no sandbox, and never blocks the remote holder.
+    if [[ "$holder_host" != local && -z "$kind_flag" ]]; then
+        local sbx listing
+        if sbx=$(sbx_prog) && listing=$("$sbx" ls 2>/dev/null) && sbx_has "codeo-$n" "$listing"; then
+            local remote=$holder_host
+            holder_host=local
+            die "both a container (on $remote) and a sandbox (codeo-$n) exist; add --container or --sandbox to pick one"
+        fi
+    fi
 }
 
 # pool_run <host> shell|rm <N> [--force]: run the command on the pool host; its exit status is the result.

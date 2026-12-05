@@ -4117,6 +4117,59 @@ t_sandbox_flag_stays_local() {
     ! grep -q '^codeo-pool.sh' "$cm_dir/calls" || fail "rm asked the pool"
 }
 
+t_remote_holder_does_not_win_over_a_local_sandbox() {
+    local verb
+    for verb in "shell 5" "rm 5 --force"; do
+        cm_setup "$current-${verb%% *}"
+        pool_stub
+        echo b >"$cm_dir/holder_out"
+        printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+        # shellcheck disable=SC2086
+        cm_run $verb
+        [[ "$cm_status" -eq 1 ]] || fail "$verb: exit $cm_status, want 1"
+        [[ "$cm_err" == *"both a container (on b) and a sandbox (codeo-5) exist; add --container or --sandbox to pick one"* ]] || fail "$verb: text: $cm_err"
+        ! grep -q '^codeo-pool.sh run' "$cm_dir/calls" || fail "$verb: ran on the host: $(cat "$cm_dir/calls")"
+        expect_no_script_but_pool
+    done
+    done_setup "$current-done"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+    done_run done 5
+    [[ "$cm_status" -eq 1 ]] || fail "done: exit $cm_status, want 1"
+    [[ "$cm_err" == *"both a container (on b) and a sandbox (codeo-5) exist"* ]] || fail "done: text: $cm_err"
+    ! grep -q '^codeo-pool.sh run' "$cm_dir/calls" || fail "done: ran on the host"
+    ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "done: recorded"
+}
+
+t_remote_holder_with_container_flag_or_no_sandbox_runs_remotely() {
+    cm_setup "$current-flag"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+    cm_run shell 5 --container
+    expect_call "codeo-pool.sh run b shell 5 pwd=$cm_home"
+    cm_setup "$current-rmflag"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+    cm_run rm 5 --container --force
+    expect_call "codeo-pool.sh run b rm 5 --force pwd=$cm_home"
+    cm_setup "$current-none"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    printf 'NAME AGENT STATUS\ncodeo-6 claude running\n' >"$cm_dir/sbx_out"
+    cm_run shell 5
+    expect_call "codeo-pool.sh run b shell 5 pwd=$cm_home"
+    cm_setup "$current-down"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    sbx_down_stub
+    printf 'daemon not running\n' >"$cm_dir/sbx_err"
+    cm_run shell 5
+    expect_call "codeo-pool.sh run b shell 5 pwd=$cm_home"
+}
+
 t_done_proves_locally_removes_remotely_and_records_locally() {
     done_setup "$current"
     pool_stub
@@ -4933,6 +4986,8 @@ cases=(
     t_shell_uses_a_tty_and_runs_on_the_holder
     t_shell_runs_on_the_holder_from_the_home
     t_shell_local_holder_is_today
+    t_remote_holder_does_not_win_over_a_local_sandbox
+    t_remote_holder_with_container_flag_or_no_sandbox_runs_remotely
     t_rm_passes_force_and_runs_on_the_holder
     t_rm_stops_when_no_host_holds_it
     t_rm_stops_when_two_hosts_hold_it_even_with_force

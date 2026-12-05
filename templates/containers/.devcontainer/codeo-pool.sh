@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 6
+# codeo-template: 7
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -365,7 +365,8 @@ cmd_remove() {
     spec=$(spec_of "$a" "$p")
     new=$(mktemp "$(pool_conf).XXXXXX")
     while IFS= read -r line || [[ -n "$line" ]]; do
-        line2=${line%%[[:space:]]*}
+        line2=${line#"${line%%[![:space:]]*}"}
+        line2=${line2%%[[:space:]]*}
         [[ "$line2" != "$name" ]] && printf '%s\n' "$line" >>"$new"
     done <"$(pool_conf)"
     mv -f "$new" "$(pool_conf)"
