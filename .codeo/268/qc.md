@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, finished: sent back to `/codeo:implement` for one blocking finding (F1). Q1 (overlap with #194) is answered. Next: `/codeo:implement`, then `/codeo:qc` again.
+Round 2, stopped at step 2. `sync-main` found the branch already contains origin/main (merge base 6d076a5). `overlap.sh 268` printed one overlap with #194 that Q1 did not name (Q2). The pass resumes from step 2 once Q2 is answered.
 
 ## Questions
 
@@ -27,6 +27,17 @@ Most of these come from #194's footprint globs (`.devcontainer/**`, `templates/c
 
 **Answer:**
 Proceed and coordinate: #268 goes on to `/codeo:close` unchanged, and #194 rebases onto it, as its own plan already sequences (engineer, 2026-12-05: "Go with your picks & proceed").
+
+### Q2 — #194 also changes `tests/codeo-help.test.sh`: go ahead as in Q1?
+
+**Why it matters:** round 2 of `/codeo:implement` changed `tests/codeo-help.test.sh`, the help-text check for the `holds` sentence. `bash overlap.sh 268` now prints `194	tests/codeo-help.test.sh`. #194 is on branch `feat/194-make-codeo-safe-several-engineers`, assigned to kbajpai and at plan. The overlap comes from its footprint glob `tests/**`, and its branch has not changed that file. It is the same workflow and the same kind of overlap Q1 settled. #194's footprint already puts its container-script tasks after this issue's merge.
+
+**Options:**
+- *Proceed and coordinate* (recommended): the same answer as Q1. #194 rebases onto this change.
+- *Sequence after #194:* #194 waits for this issue, so the two would wait on each other.
+- *Re-scope:* move the help-text test change out of this issue.
+
+**Answer:**
 
 ## Notes
 
@@ -82,3 +93,4 @@ Blocking: F1. Everything else is recorded and routed; F3, F5, F6 and F7 are chea
 
 - 2026-12-05 — Q1 raised (overlap with #194) · cost: codeo 1.0.14 · 0m · opus-5-5 145k in + 512k cached / 3k out
 - 2026-12-05 — round 1: Q1 answered, graded, back to implement (F1) · cost: codeo 1.0.14 · 8m · opus-5-5 295k in + 3.2M cached / 37k out · sonnet-5-5 166k in + 1.8M cached / 10k out
+- 2026-12-05 — round 2: Q2 raised (overlap with #194 on tests/codeo-help.test.sh) · cost: codeo 1.0.14 · 0m · opus-5-5 221k in + 269k cached / 2k out
