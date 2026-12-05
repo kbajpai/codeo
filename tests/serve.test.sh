@@ -410,7 +410,7 @@ t_install_needs_home_image() {
     inst_reset
     rm -f "$SERVE_CTL/image"
     inst install
-    [[ "$rc" != 0 && "$err" == "serve: the image codeo-dev:codeo-tester-home (or the older codeo-dev:codeo-home) is missing; run codeo home first" ]] || fail "rc=$rc err=$err"
+    [[ "$rc" != 0 && "$err" == "serve: the image codeo-dev:codeo-tester-home (or the older codeo-dev:codeo-home) is missing; run codeo home --rebuild first" ]] || fail "rc=$rc err=$err"
     [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "wrote something"
 }
 
@@ -479,14 +479,27 @@ t_check_reports_missing_parts() {
     inst_reset
     inst check
     [[ "$rc" == 1 ]] || fail "empty: rc=$rc"
-    [[ "$out" == $'authorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester: missing' ]] || fail "empty: $out"
+    [[ "$out" == $'authorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester: missing\nhome container: not found' ]] || fail "empty: $out"
     inst install
     inst check
     [[ "$rc" == 0 ]] || fail "installed: rc=$rc out=$out"
-    [[ "$out" == $'authorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester: present' ]] || fail "installed: $out"
+    [[ "$out" == $'authorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester: present\nhome container: not found' ]] || fail "installed: $out"
     rm "$SERVE_CTL/volume"
     inst check
-    [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester: missing" ]] || fail "no volume: rc=$rc out=$out"
+    [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester: missing"$'\n'"home container: not found" ]] || fail "no volume: rc=$rc out=$out"
+}
+
+t_check_reports_the_home_container_mount() {
+    inst_reset
+    inst install
+    echo "codeo-gh-tester codeo-serve-tester " >"$SERVE_CTL/state"
+    inst check
+    [[ "$rc" == 0 && "$out" == *$'\n'"home container codeo-tester-home: mounts codeo-serve-tester" ]] || fail "mounted: rc=$rc out=$out"
+    grep -q "^docker inspect --format {{range .Mounts}}{{.Name}} {{end}} codeo-tester-home\$" "$calls" || fail "no mounts inspect: $(<"$calls")"
+    echo "codeo-gh-tester " >"$SERVE_CTL/state"
+    inst check
+    [[ "$rc" == 1 && "$out" == *$'\n'"home container codeo-tester-home: does not mount codeo-serve-tester; run codeo home --rebuild" ]] || fail "unmounted: rc=$rc out=$out"
+    rm -f "$SERVE_CTL/state"
 }
 
 t_request_accepts_the_installed_conf() {
@@ -626,7 +639,7 @@ t_check_and_install_see_an_emptied_volume() {
     inst install
     : >"$SERVE_CTL/volume"
     inst check
-    [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester: missing" ]] || fail "emptied volume: rc=$rc out=$out"
+    [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester: missing"$'\n'"home container: not found" ]] || fail "emptied volume: rc=$rc out=$out"
     rm -f "$SERVE_CTL/run_stdin"
     inst install
     [[ "$out" == "serve: installed" && -s "$SERVE_CTL/run_stdin" ]] || fail "install did not refill: out=$out"
@@ -763,6 +776,7 @@ cases=(
     t_uninstall_removes_the_volume_when_unused
     t_uninstall_warns_when_the_key_may_remain
     t_check_reports_missing_parts
+    t_check_reports_the_home_container_mount
     t_request_accepts_the_installed_conf
     t_install_known_hosts_plain_for_22
     t_install_known_hosts_bracketed_for_other_port

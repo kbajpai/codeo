@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 12
+# codeo-template: 13
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -388,7 +388,7 @@ cmd_install() {
     [[ -r "$hostkey_file" && -f "$hostkey_file" ]] || die "the host key $hostkey_file is not readable; is sshd installed and has it run once?"
     read -r hk_type hk_blob _rest <"$hostkey_file" || true
     [[ "$hk_type" =~ ^[a-z0-9@.-]+$ && "$hk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "the host key $hostkey_file is not a public key"
-    choose_image || die "the image $home_image (or the older $legacy_home_image) is missing; run codeo home first"
+    choose_image || die "the image $home_image (or the older $legacy_home_image) is missing; run codeo home --rebuild first"
     local container_script user port repo_url
     container_script="$(dirname -- "$self")/codeo-container.sh"
     [[ -f "$container_script" ]] || die "codeo-container.sh is missing beside this script"
@@ -468,6 +468,20 @@ cmd_check() {
     if has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
     if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi
     if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi
+    if command -v docker >/dev/null 2>&1; then
+        local hname="" cand mounts
+        for cand in "$(serve_name home)" "codeo-home"; do
+            if mounts=$(docker inspect --format '{{range .Mounts}}{{.Name}} {{end}}' "$cand" 2>/dev/null); then hname=$cand; break; fi
+        done
+        if [[ -z "$hname" ]]; then
+            echo "home container: not found"
+        elif [[ " $mounts" == *" $serve_volume "* ]]; then
+            echo "home container $hname: mounts $serve_volume"
+        else
+            echo "home container $hname: does not mount $serve_volume; run codeo home --rebuild"
+            ok=1
+        fi
+    fi
     return "$ok"
 }
 
