@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after the send-back from `qc.md` round 1 (F1-F3 blocking). Q11-Q14 are open; the plan changes nothing until they are answered. Re-run `/codeo:plan` once they are.
+Round 2, after the send-back from `qc.md` round 1 (F1-F3 blocking). Q11-Q14 are answered and the round-2 plan is approved; the footprint is being checked before the round's outcome is written.
 
 ## Questions
 
@@ -247,7 +247,7 @@ Task 5 assumed the earlier override would carry over; it does not.
 - **C — check ownership only when the issue holds or waits on something.** Fixes the no-lease
   close, but a hosted session that does hold a lease still cannot release it.
 
-**Answer:** _open_
+**Answer:** A — a recorded override carries for the same login ("go with your picks").
 
 ### Q12 — Should `doctor` require an `issue/**` ruleset? (qc F2)
 
@@ -262,7 +262,7 @@ every project using codeo would fail the check, and two doc pages say codeo cuts
 - **B — keep it, as a requirement only when the project's `labelTypes` maps a label to `issue`.**
   That is what option A already does through `labelTypes`, so it adds nothing.
 
-**Answer:** _open_
+**Answer:** A — drop it from `doctor`; this repository's own ruleset keeps `issue/**` ("go with your picks").
 
 ### Q13 — Where does `codeo serve` get the caller's login when a request arrives over SSH? (qc F3)
 
@@ -285,7 +285,7 @@ tests stub `gh`.
   broken until someone unlocks the keychain in each SSH session, which a forced command cannot do.
 - **D — you test on a Mac pool host first.** Settles the "most likely"; costs a round trip.
 
-**Answer:** _open_
+**Answer:** A — request mode reads the login `codeo serve install` recorded; `install` and `check` read `gh` and `check` fails on a difference ("go with your picks").
 
 ### Q14 — Which non-blocking findings does this round fix?
 
@@ -306,7 +306,7 @@ the final branch review left.
 
 **Options:** *as recommended* · *fix F6 too* · *only F4 and the blocking three*.
 
-**Answer:** _open_
+**Answer:** As recommended: fix F4, F5, F7-F10 and the doc notes; F6 goes to the follow-up issue ("go with your picks").
 
 ## Notes
 
@@ -324,6 +324,15 @@ Findings carried to the plan, recorded here so the questions above can stay shor
   you say otherwise; an explicit choice here, not a default.
 - The other workflow in flight, #268, is at `init` with no footprint and no changed files, so there
   is no overlap to raise yet. The footprint is compared once the plan's files are known.
+
+### Footprint
+
+```
+files:      scripts/qc-verdict.sh, scripts/inflight.sh, scripts/overlap.sh, scripts/intake.sh, scripts/claim.sh, scripts/github.sh, scripts/cleanup.sh, scripts/lock.sh, scripts/doctor.sh, lib/identity.sh, templates/containers/**, templates/containers.manifest, .devcontainer/**, .sbx/**, tests/**, docs/handoff.md, docs/troubleshooting.md, docs/release-checklist.md, docs/skills.md, changelog.d/194.md, docs/plans/2026-12-05-verify-multi-engineer-safety-194.md, docs/plans/2026-12-05-multi-engineer-safety-round-2-194.md
+wiki:       none
+exclusive:  none
+sequenced:  after #268 — round 1's tasks 9-11 (the container scripts) waited for it to merge; it changed the same scripts and restamped the same templates (Q9, Q10)
+```
 
 ## Outcome
 
@@ -348,15 +357,6 @@ Findings carried to the plan, recorded here so the questions above can stay shor
 **Documentation the plan changes:** `docs/handoff.md`, `docs/troubleshooting.md`, `docs/release-checklist.md`, `.devcontainer/README.md`, `.devcontainer/codeo.1`, `.sbx/README.md`, and `changelog.d/194.md`. No wiki module.
 
 **Intake questions resolved:** `init.md` Q1 stays as recorded there (verify the criteria, fix gaps, then close the tracker); nothing else was open.
-
-### Footprint
-
-```
-files:      scripts/qc-verdict.sh, scripts/inflight.sh, scripts/overlap.sh, scripts/intake.sh, scripts/claim.sh, scripts/github.sh, scripts/cleanup.sh, scripts/lock.sh, scripts/doctor.sh, templates/containers/**, templates/containers.manifest, .devcontainer/**, .sbx/**, tests/**, docs/handoff.md, docs/troubleshooting.md, docs/release-checklist.md, changelog.d/194.md, docs/plans/2026-12-05-verify-multi-engineer-safety-194.md
-wiki:       none
-exclusive:  none
-sequenced:  after #268 — tasks 9-11 (the container scripts) wait for it to merge; it changes the same scripts and restamps the same templates (Q9, Q10)
-```
 
 ## Log
 
