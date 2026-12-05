@@ -423,13 +423,13 @@ t_holder_names_down_hosts_when_none_holds() {
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
     echo 255 >"$POOL_CTL/ssh_rc_10.0.0.3"
     run_pool holder 5
-    [[ "$rc" == 1 && -z "$out" ]] || fail "rc=$rc out=$out"
+    [[ "$rc" == 3 && -z "$out" ]] || fail "rc=$rc out=$out"
     [[ "$err" == *'codeo: skipped c: did not answer'* ]] || fail "no skipped line: $err"
     [[ "$err" == *'no pool host holds #5'* && "$err" == *' c'* ]] || fail "down host not named: $err"
     pool3
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
     run_pool holder 5
-    [[ "$rc" == 1 && "$err" == *'pool: no pool host holds #5' && "$err" != *skipped* ]] || fail "all answered: rc=$rc err=$err"
+    [[ "$rc" == 3 && "$err" == *'pool: no pool host holds #5' && "$err" != *skipped* ]] || fail "all answered: rc=$rc err=$err"
 }
 
 t_holder_refuses_when_two_hosts_hold_it() {
@@ -439,6 +439,19 @@ t_holder_refuses_when_two_hosts_hold_it() {
     echo 'serve: holds codeo-tester-5' >"$POOL_CTL/ssh_out_10.0.0.4"
     run_pool holder 5
     [[ "$rc" == 1 && -z "$out" && "$err" == *'more than one pool host holds #5: b d'* ]] || fail "rc=$rc out=$out err=$err"
+}
+
+# A docker that is installed but does not answer is told apart from "no host holds it": exit 4 and its own line, after
+# the hosts were asked; a host that holds it still wins.
+t_holder_names_this_docker_when_it_did_not_answer() {
+    pool3
+    echo 1 >"$POOL_CTL/ps_rc"
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    run_pool holder 5
+    [[ "$rc" == 4 && -z "$out" && "$err" == *"pool: this machine's docker did not answer"* ]] || fail "rc=$rc out=$out err=$err"
+    echo 'serve: holds codeo-tester-5' >"$POOL_CTL/ssh_out_10.0.0.2"
+    run_pool holder 5
+    [[ "$rc" == 0 && "$out" == b ]] || fail "a holding host lost to a docker error: rc=$rc out=$out err=$err"
 }
 
 t_run_builds_the_remote_command_from_fixed_words() {
@@ -504,6 +517,7 @@ cases=(
     t_holder_falls_back_to_asking_every_host
     t_holder_names_down_hosts_when_none_holds
     t_holder_refuses_when_two_hosts_hold_it
+    t_holder_names_this_docker_when_it_did_not_answer
     t_run_builds_the_remote_command_from_fixed_words
     t_run_rejects_other_verbs_and_flags
     t_help_and_usage

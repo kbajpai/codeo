@@ -475,11 +475,13 @@ flowchart TD
     V -- holds --> R
     V -- not --> Q
     Q -- exactly one --> R["ssh -t user@host codeo shell/rm N --container"]
-    Q -- none --> E1["stop: no pool host holds #N, hosts that did not answer named"]
+    Q -- none --> F{"rm --force, or --container?"}
+    F -- no --> E1["stop: no pool host holds #N, hosts that did not answer named (or: this machine's docker did not answer)"]
+    F -- yes --> L0
     Q -- several --> E2["stop: several hosts hold #N, named"]
 ```
 
-A tracked `local` names no particular machine, so the holder lookup asks every host (this machine's own Docker was checked first). A host that does not answer the question is reported as `codeo: skipped <name>: did not answer`; when no other host holds the container, the message `no pool host holds #<N>` names the hosts that were down. The tracking comment is a hint that saves asking every host, never the proof: the host it names is asked to confirm. `holds` reads only that host's own Docker.
+A tracked `local` names no particular machine, so the holder lookup asks every host (this machine's own Docker was checked first). A host that does not answer the question is reported as `codeo: skipped <name>: did not answer`; when no other host holds the container, the message `no pool host holds #<N>` names the hosts that were down. The tracking comment is a hint that saves asking every host, never the proof: the host it names is asked to confirm. `holds` reads only that host's own Docker. When no host holds the container and `--force` or `--container` was given, `codeo rm` and `codeo shell` go on with this machine's own Docker and report what it finds, so `codeo rm <N> --force` still removes a leftover volume or image; several holders always stop the command. When none does and this machine's own Docker did not answer, the command stops with `pool: this machine's docker did not answer`, naming Docker rather than a missing host.
 
 **Other things to know.**
 

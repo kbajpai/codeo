@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 29
+# codeo-template: 30
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1132,27 +1132,39 @@ run_script() {
     exec bash "$script" "$@"
 }
 
-# pool_holder <N>: set holder_host to local, or to the pool host that holds issue N's container, asking
+# pool_holder <N> [force]: set holder_host to local, or to the pool host that holds issue N's container, asking
 # codeo-pool.sh holder in the home directory. Nothing is asked without that script (no pool, today's path), for a
-# sandbox, or once a caller has asked. When it cannot name a host the command stops with its message, unless no flag
-# was given and the issue is a local sandbox.
+# sandbox, or once a caller has asked. When no host holds it (exit 3), or none does and this machine's docker did not
+# answer (exit 4), the command goes on locally when `force` is given or --container was, so its own path reports
+# what is left or what docker says; otherwise it stops with the lookup's message, as it does when several hosts
+# hold it or the lookup fails. A local sandbox with no flag goes on in every case.
 holder_host=local
 holder_known=""
 pool_holder() {
-    local n=$1 script errf rc=0 kinds home
+    local n=$1 force=${2:-} script errf rc=0 kinds home
     [[ -z "$holder_known" && "$kind_flag" != sandbox ]] || return 0
     home=$(home_dir 2>/dev/null) || return 0 # a refused home directory is no pool; the local path says why
     script="$home/codeo-pool.sh"
     [[ -f "$script" ]] || return 0
     errf=$(mktemp "$home/.holder-err.XXXXXX") || die "could not create a temporary file in $home"
     holder_host=$(cd "$home" && bash "$script" holder "$n" 2>"$errf" </dev/null) || rc=$?
-    cat "$errf" >&2
-    rm -f "$errf"
     if [[ "$rc" -ne 0 ]]; then
         holder_host=local
-        if [[ -z "$kind_flag" ]] && kinds=$(host_kinds "$n") && [[ "$kinds" == sandbox ]]; then return 0; fi
+        if [[ -z "$kind_flag" ]] && kinds=$(host_kinds "$n") && [[ "$kinds" == sandbox ]]; then
+            cat "$errf" >&2
+            rm -f "$errf"
+            return 0
+        fi
+        if [[ "$rc" -eq 3 || "$rc" -eq 4 ]] && [[ -n "$force" || "$kind_flag" == container ]]; then
+            rm -f "$errf"
+            return 0
+        fi
+        cat "$errf" >&2
+        rm -f "$errf"
         exit 1
     fi
+    cat "$errf" >&2
+    rm -f "$errf"
 }
 
 # pool_run <host> shell|rm <N> [--force]: run the command on the pool host; its exit status is the result.
@@ -1633,7 +1645,7 @@ cmd_rm() {
         esac
     done
     [[ -n "$n" ]] && valid_number "$n" || short_usage
-    pool_holder "$n"
+    pool_holder "$n" "$force"
     if [[ "$holder_host" != local ]]; then pool_run "$holder_host" rm "$n" ${force:+--force}; exit $?; fi
     kind=$(detect_kind "$n" "$kind_flag")
     if [[ "$kind" == sandbox ]]; then

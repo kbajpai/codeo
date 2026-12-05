@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 19
+# codeo-template: 20
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -305,13 +305,16 @@ do_start() {
 # do_status <N>: report the dev container of issue N: missing, stopped or running (with its lock), or docker
 # unavailable when docker cannot answer (a stopped daemon, no docker on the PATH): that is not "missing".
 do_status() {
-    local name running rc=0 lowered
+    local name running errf rc=0 lowered
     name=$(serve_name "$1")
     apply_host_env
+    errf=$(mktemp) || die "failed: could not create a temporary file"
     # --type container: the issue's volume carries the container's name, and a leftover one is not an answer.
-    running=$(docker inspect --type container --format '{{.State.Running}}' "$name" 2>&1) || rc=$?
+    # stderr goes to a file: a warning beside a successful answer is not part of the answer.
+    running=$(docker inspect --type container --format '{{.State.Running}}' "$name" 2>"$errf") || rc=$?
+    lowered=$(tr '[:upper:]' '[:lower:]' <"$errf")
+    rm -f "$errf"
     if ((rc != 0)); then
-        lowered=$(printf '%s' "$running" | tr '[:upper:]' '[:lower:]')
         if ((rc == 1)) && [[ "$lowered" == *"no such object"* || "$lowered" == *"no such container"* ]]; then
             echo "serve: $name missing"
         else

@@ -68,6 +68,7 @@ case "$1" in
             echo "Error: No such object: ${*: -1}" >&2
             exit 1
         fi
+        [[ ! -f "$SERVE_CTL/warn" ]] || echo "WARNING: a docker warning on stderr" >&2
         cat "$SERVE_CTL/state"
         ;;
     exec) [[ -f "$SERVE_CTL/lock" ]] ;;
@@ -351,6 +352,19 @@ t_status_reports_each_state() {
     [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 running lock taken" ]] || fail "locked: rc=$rc out=$out"
     grep -q '^docker ' "$calls" || fail "no docker call"
     if grep -q '^git ' "$calls"; then fail "status ran git"; fi
+}
+
+# A warning on docker's stderr beside a successful answer is not part of the answer.
+t_status_ignores_a_docker_warning_on_stderr() {
+    : >"$SERVE_CTL/warn"
+    echo true >"$SERVE_CTL/state"
+    : >"$SERVE_CTL/lock"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 running lock taken" ]] || fail "running with a warning: rc=$rc out=$out"
+    echo false >"$SERVE_CTL/state"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 stopped" ]] || fail "stopped with a warning: rc=$rc out=$out"
+    rm -f "$SERVE_CTL/warn"
 }
 
 t_status_tells_a_missing_container_from_a_docker_that_cannot_answer() {
@@ -1160,6 +1174,7 @@ cases=(
     t_request_refuses_authorize_deauthorize_holds
     t_start_exports_track_host_name
     t_start_under_the_name_local_exports_the_machine_hostname
+    t_status_ignores_a_docker_warning_on_stderr
     t_status_tells_a_missing_container_from_a_docker_that_cannot_answer
     t_authorize_without_docker_refuses_before_writing
 )

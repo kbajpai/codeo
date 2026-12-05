@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 4
+# codeo-template: 5
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -56,7 +56,8 @@ DESCRIPTION
            container mounts read-only. "codeo-serve.sh install" runs it last.
   holder   print "local", or the name of the pool host that holds issue <N>'s container: "local" with
            no pool or when this machine's docker lists it, else the host the tracking comment names (asked
-           to confirm), else the one host that answers "codeo serve holds <N>". None or several is an error.
+           to confirm), else the one host that answers "codeo serve holds <N>". None or several is an error:
+           exit 3 when no host holds it, 4 when none does and this machine's docker did not answer.
   run      run "codeo shell|rm <N> [--force] --container" on a pool host over the engineer's own ssh login
            and exit with ssh's status (shell gets a terminal).
 
@@ -66,6 +67,8 @@ OPTIONS
 EXIT STATUS
   0  done
   1  failed, with one pool: line on stderr; nothing was changed unless said
+  3  holder only: no host holds the issue's container
+  4  holder only: no host holds it and this machine's docker did not answer
   2  a usage error
 
 ENVIRONMENT
@@ -389,12 +392,12 @@ cmd_hosts() {
 }
 
 # local_has <N>: succeed when this machine's docker lists the issue's container, named for the owner or the legacy
-# @CODENAME@-<N>. A machine with no docker has none.
+# @CODENAME@-<N>. A machine with no docker has none (1); a docker that does not answer is 2.
 local_has() {
     local listing slug
     command -v docker >/dev/null 2>&1 || return 1
     slug=$(owner_slug "$(owner_raw)") || exit 1
-    listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || return 1
+    listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || return 2
     grep -qxF -e "@CODENAME@-$slug-$1" -e "@CODENAME@-$1" <<<"$listing"
 }
 
@@ -416,14 +419,16 @@ holds_on() {
     case "$ans" in *'serve: holds '*) return 0 ;; *) return 1 ;; esac
 }
 
-# cmd_holder <N>: print local or the pool name of the host that holds the issue's container.
+# cmd_holder <N>: print local or the pool name of the host that holds the issue's container. Exit 3 when no host holds
+# it, 4 when none does and this machine's docker did not answer, 1 for several holders or any other failure.
 cmd_holder() {
-    local n=$1 entries tracked name user address port rc held="" down="" count=0
+    local n=$1 entries tracked name user address port rc held="" down="" count=0 lrc=0
     valid_issue "$n" || die "bad issue number"
     [[ -f "$(pool_conf)" ]] || { echo local; return 0; }
     entries=$(pool_lines) || exit 1
     [[ -n "$entries" ]] || { echo local; return 0; }
-    if local_has "$n"; then echo local; return 0; fi
+    local_has "$n" || lrc=$?
+    if [[ "$lrc" == 0 ]]; then echo local; return 0; fi
     tracked=$(tracked_holder "$n")
     # A tracked local is not believed here: local_has said no above, and every installed machine can be recorded as local.
     if [[ "$tracked" == local ]]; then tracked=""; fi
@@ -450,8 +455,9 @@ cmd_holder() {
     case "$count" in
         1) echo "${held# }" ;;
         0)
-            if [[ -n "$down" ]]; then die "no pool host holds #$n (it may be on a host that did not answer:$down)"; fi
-            die "no pool host holds #$n"
+            if [[ "$lrc" == 2 ]]; then die "this machine's docker did not answer" 4; fi
+            if [[ -n "$down" ]]; then die "no pool host holds #$n (it may be on a host that did not answer:$down)" 3; fi
+            die "no pool host holds #$n" 3
             ;;
         *) die "more than one pool host holds #$n:$held; remove it from all but one" ;;
     esac
