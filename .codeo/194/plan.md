@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Planned: the plan is `docs/plans/2026-12-05-verify-multi-engineer-safety-194.md` (unstaged). Commit it, then run `/codeo:implement`.
+Round 2, after the send-back from `qc.md` round 1 (F1-F3 blocking). Q11-Q14 are open; the plan changes nothing until they are answered. Re-run `/codeo:plan` once they are.
 
 ## Questions
 
@@ -224,6 +224,89 @@ token above).
 
 **Answer:**
 Sequence after #268, as Q9 decided: tasks 9-11 wait until it merges. (Engineer, 2026-12-05: "Go with your picks" at Q9, the recommended option; applied here by the skill, not asked again.)
+
+### Q11 — How does a hosted web session pass `lease release-all` and `lease wait`? (qc F1)
+
+**Why it matters:** in a hosted session `lock.sh verify` refuses the unverified login unless it is
+given `--override "<words>"`, and an override counts once. `release-all` and `wait` call
+`verify --no-live` with no override (`scripts/intake.sh:773-779`), so both always refuse there, even
+when the issue holds no lease. `/codeo:close` then keeps the lock and misreports why. Round 1's
+Task 5 assumed the earlier override would carry over; it does not.
+
+**Options:**
+- **A — a recorded override carries, for the same login (recommended).** `verify --override`
+  already writes `- <date> — override: <login> over unverified: "<words>"` under `## Notes` of the
+  issue's `init.md`. `release-all` and `wait` accept an unverified login when that file carries
+  such a line for the same login. The override stays explicit and recorded (criterion 2), the
+  engineer gives the words once per workflow, at the step that already asks for them, and no skill
+  text changes. Cost: one recorded override covers every later `release-all` and `wait` of that
+  workflow by that login.
+- **B — `release-all` and `wait` take `--override "<words>"` themselves.** Strictest, but the
+  close, plan and implement skills must pass the words, so this plan would take the `skill:close`,
+  `skill:plan` and `skill:implement` leases and change three skills.
+- **C — check ownership only when the issue holds or waits on something.** Fixes the no-lease
+  close, but a hosted session that does hold a lease still cannot release it.
+
+**Answer:** _open_
+
+### Q12 — Should `doctor` require an `issue/**` ruleset? (qc F2)
+
+**Why it matters:** round 1's Task 12 added `issue/**` to the prefixes `ruleset-branches` requires.
+codeo never cuts that prefix (`scripts/branch-name.sh` makes `<labelTypes value>/` or `chore/`), so
+every project using codeo would fail the check, and two doc pages say codeo cuts it.
+
+**Options:**
+- **A — drop it from `doctor` (recommended).** `ruleset-branches` requires `chore/**` and one
+  prefix per `labelTypes` value, as before. This repository's own `issue-branches.json` keeps
+  `issue/**`, and `tools/rulesets.sh check` keeps checking it here. The two doc lines are corrected.
+- **B — keep it, as a requirement only when the project's `labelTypes` maps a label to `issue`.**
+  That is what option A already does through `labelTypes`, so it adds nothing.
+
+**Answer:** _open_
+
+### Q13 — Where does `codeo serve` get the caller's login when a request arrives over SSH? (qc F3)
+
+**Why it matters:** round 1 made the service read the login with `gh api user` on every request.
+The request runs inside sshd's forced command. On macOS `gh` keeps its token in the login
+keychain, which this repository's docs say is locked in an SSH session, so every pool request to a
+Mac host would most likely fail with `cannot tell who you are`. It was not run on a real Mac; the
+tests stub `gh`.
+
+**Options:**
+- **A — the login `codeo serve install` recorded (recommended).** `install` already requires
+  `gh api user` to answer and writes the login to `serve.conf`. Request mode (`start`, `status`,
+  `holds`) reads that recorded login; `install` and `check` read `gh` again and `check` fails when
+  the two differ. `CODEO_OWNER` stays ignored. `serve.conf` belongs to the host's own user, the
+  same user the forced command runs as, so it names nobody else. `codeo-pool.sh` follows the same
+  rule. Cost: a login changed on the host needs `codeo serve install` again.
+- **B — try `gh` first, fall back to the recorded login.** Works on both, but a request then has
+  two identities to explain when they differ.
+- **C — keep `gh` at request time and document unlocking the keychain.** Leaves Mac pool hosts
+  broken until someone unlocks the keychain in each SSH session, which a forced command cannot do.
+- **D — you test on a Mac pool host first.** Settles the "most likely"; costs a round trip.
+
+**Answer:** _open_
+
+### Q14 — Which non-blocking findings does this round fix?
+
+**Why it matters:** each is small, but each widens the round. qc's F4-F10, plus the four doc notes
+the final branch review left.
+
+**Recommended:**
+- **Fix:** F4 (`cleanup.sh` stops on bash 4.3 when no other login has a branch); F5 (`doctor`
+  accepts a CODEOWNERS file whose `*`, `.github/` or `/.github/**` line already covers the paths);
+  F7 (the `codeo-container.sh` header says it needs only Docker); F8 (three rows missing from
+  `Legacy fallbacks`); F9 (the plan's File Structure row says the OS user); F10 (add
+  `lib/identity.sh` and `docs/skills.md` to the footprint); the doc notes (`codeo home` missing
+  from the no-login lists; the changelog's legacy line; `Safe to bump mid-workflow` for hosted
+  sessions; a hint to run `codeo update` when the tracker has no `override` verb).
+- **Leave for the follow-up issue:** F6 (`ruleset-claims` misses glob forms, `exclude` and two rule
+  kinds). A ruleset it misses still fails the claim push loudly, and a full matcher is its own
+  piece of work.
+
+**Options:** *as recommended* · *fix F6 too* · *only F4 and the blocking three*.
+
+**Answer:** _open_
 
 ## Notes
 
