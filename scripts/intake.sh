@@ -132,6 +132,10 @@
 #   removes a stolen/ record: release and release-all leave leases/stolen/ alone.
 #
 # lease release and release-all:
+#   release-all and wait write an issue's rows, so they run only for the issue this checkout's lock
+#   names and `lock.sh verify --no-live` passes for; otherwise "intake: #<N> is not yours to change —
+#   <the verify line>", exit 1, nothing changed. A lease record with no issue line is unreadable
+#   everywhere (exit 2, nothing changed; `list` shows it as unreadable).
 #   A release is refused from an issue that does not hold the lease; releasing environment.resource
 #   runs the revoke hook. release-all releases everything an issue holds and waits for; it removes
 #   no leases/stolen/ record.
@@ -494,7 +498,7 @@ holder_live() {
     here=$(dirname "${BASH_SOURCE[0]}")
     by=$(field "$1" "$2" by)
     checkout=$(field "$1" "$2" checkout)
-    issue_m=$(holder "$1" "$2")
+    issue_m=$(holder "$1" "$2") || { echo "the lease record is unreadable"; return 2; }
     if ! reason=$(bash "$here/live.sh" fetch 2>&1); then
         echo "${reason##*$'\n'}"
         return 2
@@ -759,6 +763,21 @@ unreadable_lease() {
     exit 2
 }
 
+# Like holder, for the rows `lease list` prints: the word unreadable for a record with no issue line,
+# so the row is shown rather than dropped or left blank.
+holder_or_unreadable() { holder "$1" "$2" || echo unreadable; }
+
+# Ends the verb unless this checkout's lock names <issue> and lock.sh verify (no live check) passes
+# for it: release-all and wait write another issue's rows, so only that issue's verified owner
+# runs them. The engineer's override is on `lock.sh verify`, recorded by the skills, not here.
+own_issue_or_die() {
+    local line
+    [[ -f $CODEO_STATE_DIR/active && $(codeo_lock_field issue | sed 's/^#//') == "$1" ]] ||
+        die "#$1 is not yours to change — this checkout's lock does not name #$1"
+    line=$(bash "$(dirname "${BASH_SOURCE[0]}")/lock.sh" verify --no-live 2>&1) ||
+        die "#$1 is not yours to change — ${line##*$'\n'}"
+}
+
 # The value of <key>: in the lease file <path> at <commit>, or nothing.
 field() { { git show "$1:$2" 2>/dev/null || true; } | sed -n "s/^$3: *//p" | head -n 1; }
 
@@ -818,7 +837,8 @@ queue_rows() {
     now=$(date -u +%s)
     # While the lease is held no wait has right of way yet: the clock starts when it frees, so a
     # held lease counts as freeing now.
-    [[ -z $(holder "$there" "$base/leases/$(lease_file "$resource").md") ]] || freed=$now
+    # A record that cannot be read is not a free lease: it counts as held.
+    [[ -z $(holder "$there" "$base/leases/$(lease_file "$resource").md" || echo unreadable) ]] || freed=$now
     local -a rows=()
     while IFS= read -r file; do
         # Compared as strings, not a regex: a configured name may hold a regex metacharacter.
@@ -1128,7 +1148,7 @@ lease() {
             for ((attempt = 1; attempt <= attempts; attempt++)); do
                 parent=$(tip "$path" "$waiting" "$base/leases/stolen")
                 there=$(origin_tip)
-                held=$(holder "$there" "$path")
+                held=$(holder "$there" "$path") || unreadable_lease "$resource"
                 [[ -n $held ]] || die "$resource is not held — take it with: intake.sh lease take $resource $issue <purpose>"
                 now_read=$(git rev-parse -q --verify "$there:$path" 2>/dev/null || true)
                 [[ -n $first_read ]] || first_read=$now_read
@@ -1204,10 +1224,12 @@ lease() {
             # now) rather than reported as already waiting; on a held lease it is left alone, as the
             # holder's time is not time spent waiting.
             local renewed=
+            own_issue_or_die "$issue"
             for ((attempt = 1; attempt <= attempts; attempt++)); do
                 parent=$(tip "$waiting")
+                held=$(holder "$(origin_tip)" "$path") || unreadable_lease "$resource"
                 if on_origin "$waiting"; then
-                    if [[ -n $(holder "$(origin_tip)" "$path") ]] || ! own_wait_lapsed "$resource" "$issue"; then
+                    if [[ -n $held ]] || ! own_wait_lapsed "$resource" "$issue"; then
                         echo "intake: #$issue is already waiting for $resource"
                         return 0
                     fi
@@ -1262,11 +1284,17 @@ lease() {
             [[ $issue =~ ^[0-9]+$ ]] || die "issue must be a number, got $issue"
             hook_issue=$issue
             lease_who
+            own_issue_or_die "$issue"
             local kept=
             # tip's fetch is what makes origin_tip current; origin_tip never fetches.
             tip >/dev/null
             parent=$(origin_tip)
             [[ -n $parent ]] || { echo "intake: no leases"; return 0; }
+            # A record that cannot be read may be this issue's: nothing is released until all can be read.
+            for file in $(git ls-tree --name-only "$parent" -- "$base/leases/"); do
+                [[ $file == *.md ]] || continue
+                holder "$parent" "$file" >/dev/null || unreadable_lease "$(lease_name "$(basename "$file" .md)")"
+            done
             defer_notify=1
             for file in $(git ls-tree --name-only "$parent" -- "$base/leases/"); do
                 [[ $file == *.md ]] || continue
@@ -1318,17 +1346,17 @@ lease() {
                     [[ $file == *.md ]] || continue
                     found=1
                     if [[ -n $tsv ]]; then
-                        printf '%s\t%s\t%s\t%s\t%s\t%s\n' held "$(lease_name "$(basename "$file" .md)")" "$(holder "$parent" "$file")" "$(field "$parent" "$file" by)" "$(field "$parent" "$file" since)" "$(field "$parent" "$file" checkout)"
+                        printf '%s\t%s\t%s\t%s\t%s\t%s\n' held "$(lease_name "$(basename "$file" .md)")" "$(holder_or_unreadable "$parent" "$file")" "$(field "$parent" "$file" by)" "$(field "$parent" "$file" since)" "$(field "$parent" "$file" checkout)"
                         continue
                     fi
-                    echo "== $(lease_name "$(basename "$file" .md)") — held"
+                    echo "== $(lease_name "$(basename "$file" .md)") — held$(holder "$parent" "$file" >/dev/null || echo " (lease record unreadable)")"
                     git show "$parent:$file"
                 done
                 for file in $(git ls-tree --name-only "$parent" -- "$base/leases/waiting/"); do
                     found=1
                     if [[ -n $tsv ]]; then
                         resource_name=$(basename "$file" .md)
-                        printf '%s\t%s\t%s\t%s\t%s\t%s\n' waiting "$(lease_name "${resource_name%-*}")" "$(holder "$parent" "$file")" "$(field "$parent" "$file" by)" "$(field "$parent" "$file" since)" "$(field "$parent" "$file" checkout)"
+                        printf '%s\t%s\t%s\t%s\t%s\t%s\n' waiting "$(lease_name "${resource_name%-*}")" "$(holder_or_unreadable "$parent" "$file")" "$(field "$parent" "$file" by)" "$(field "$parent" "$file" since)" "$(field "$parent" "$file" checkout)"
                         continue
                     fi
                     echo "== $(lease_name "$(basename "$file" .md)") — waiting"
