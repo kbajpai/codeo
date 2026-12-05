@@ -290,7 +290,7 @@ fi
 # The ruleset rows share one read of the effective rules (and, for bypass and branches, one read of each
 # ruleset). A row that cannot read what it needs fails; nothing here passes on an unreadable answer.
 actions_app_id=15368
-ruleset_rows=(ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags)
+ruleset_rows=(ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims)
 ruleset_skip() { # reason: every ruleset row fails with it, keeping one line per check
     local r
     for r in "${ruleset_rows[@]}"; do report fail "$r" "$1"; done
@@ -355,10 +355,10 @@ else
         fi
         if [[ $approvals -ge 1 && $owner == on ]]; then
             # Code-owner review needs a CODEOWNERS file on the base branch; GitHub reads the first of these.
-            codeowners=none cerr=""
+            codeowners=none cerr="" cbody=""
             for cpath in .github/CODEOWNERS CODEOWNERS docs/CODEOWNERS; do
                 if cout=$(gh api "repos/$repo/contents/$cpath?ref=$base_enc" 2>&1); then
-                    codeowners=$cpath; break
+                    codeowners=$cpath; cbody=$cout; break
                 elif ! grep -Eqi '404|not found' <<<"$cout"; then
                     cerr="could not read $cpath of $repo@$base: $(printf '%s' "$cout" | head -n 1)"; break
                 fi
@@ -367,8 +367,19 @@ else
                 report fail ruleset-review "$cerr"
             elif [[ $codeowners == none ]]; then
                 report fail ruleset-review "$base requires code-owner review but has no CODEOWNERS file"
+            elif ! text=$(jq -er 'select(.encoding == "base64") | .content | gsub("\\n"; "") | @base64d' <<<"$cbody" 2>/dev/null); then
+                report fail ruleset-review "cannot read the content of $codeowners of $repo@$base"
             else
-                report ok ruleset-review "$base requires $approvals approving review(s), code-owner review on"
+                # The minimum every project using the config pin needs; tools/rulesets.sh check keeps the longer list.
+                lackp=()
+                for cp in /.github/ /.codeo/config.json; do
+                    grep -qE "^${cp//./\\.}[[:space:]]+@" <<<"$text" || lackp+=("$cp")
+                done
+                if [[ ${#lackp[@]} -gt 0 ]]; then
+                    report fail ruleset-review "CODEOWNERS lacks an entry for $(printf '%s, ' "${lackp[@]}" | sed 's/, $//')"
+                else
+                    report ok ruleset-review "$base requires $approvals approving review(s), code-owner review on"
+                fi
             fi
         else
             report fail ruleset-review "$base requires $approvals approving review(s), code-owner review $owner"
@@ -401,6 +412,7 @@ else
         report fail ruleset-bypass "$rs_err"
         report fail ruleset-branches "$rs_err"
         report fail ruleset-tags "$rs_err"
+        report fail ruleset-claims "$rs_err"
     else
         # Rulesets that are active branch rulesets aimed at the base branch.
         on_base=$(jq -c --arg b "refs/heads/$base" '[.[] | select(.target == "branch" and .enforcement == "active"
@@ -421,7 +433,7 @@ else
         # force-push: chore (an issue with no mapped label) plus each distinct labelTypes value (feat, fix
         # and docs when the key is absent). A type is matched by exact string, never as a glob or regex.
         mapfile -t want_types < <(cfg '((if (.labelTypes | type) == "object" then [.labelTypes[] | select(type == "string")] else [] end
-            | if length > 0 then . else ["feat","fix","docs"] end) + ["chore"]) | unique | .[]' | LC_ALL=C sort -u)
+            | if length > 0 then . else ["feat","fix","docs"] end) + ["chore","issue"]) | unique | .[]' | LC_ALL=C sort -u)
         want=()
         uncovered=()
         for t in "${want_types[@]}"; do
@@ -449,6 +461,22 @@ else
             report ok ruleset-tags "v* tags restrict creation, update and deletion"
         else
             report fail ruleset-tags "no active tag ruleset restricts creation, update and deletion of v* tags"
+        fi
+
+        # codeo creates codeo-claim/<N> (a create-only push) and force-pushes and deletes codeo-live/* itself. An active
+        # branch ruleset that covers them and restricts creation, update, deletion or force-push stops it; bypass is not
+        # judged (the caller cannot be determined), so a match fails.
+        blocked=$(jq -r '[.[] | select(.target == "branch" and .enforcement == "active"
+            and ([.rules[]?.type] | any(. == "creation" or . == "update" or . == "deletion" or . == "non_fast_forward")))
+            | .name as $n | (.conditions.ref_name.include // []) as $inc
+            | [(if ($inc | any(. == "~ALL" or . == "refs/heads/**" or . == "refs/heads/codeo-claim/**")) then "codeo-claim/**" else empty end),
+               (if ($inc | any(. == "~ALL" or . == "refs/heads/**" or . == "refs/heads/codeo-live/**")) then "codeo-live/**" else empty end)]
+            | select(length > 0) | "\($n) blocks \(join(" and ")): it covers them with creation, update, deletion or non_fast_forward"]
+            | join("; ")' <<<"$rs_all")
+        if [[ -z "$blocked" ]]; then
+            report ok ruleset-claims "no active branch ruleset blocks codeo-claim/** or codeo-live/**"
+        else
+            report fail ruleset-claims "$blocked"
         fi
     fi
 fi
