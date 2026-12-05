@@ -15,7 +15,7 @@ repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 serve="$repo/.devcontainer/codeo-serve.sh"
 bash_abs=$(command -v bash)
 # The containers belong to this owner: their names, the serve volume and the home image carry it.
-export CODEO_OWNER=tester
+export STUB_LOGIN=tester
 
 failures=0
 current=""
@@ -30,6 +30,9 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
 mkdir -p "$scratch/bin" "$scratch/home" "$scratch/ctl"
+# gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login).
+printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$scratch/bin/gh"
+chmod +x "$scratch/bin/gh"
 # The kernel version the platform check reads (a seam): a plain Linux one unless a case writes "microsoft" in it.
 echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
 export CODEO_PROC_VERSION="$scratch/proc_version"
@@ -316,7 +319,7 @@ t_start_container_gets_the_service_repo_and_a_clean_env() {
         SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$serve_home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
         PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
-    grep -qx 'env REPO=https://example.invalid/codeo.git CONTEXT= CHECKOUT= TRACK= HOST= OWNER=tester' "$calls" || fail "container script env: $(grep '^env ' "$calls")"
+    grep -qx 'env REPO=https://example.invalid/codeo.git CONTEXT= CHECKOUT= TRACK= HOST= OWNER=unset' "$calls" || fail "container script env: $(grep '^env ' "$calls")"
     grep -q '^git_env ' "$calls" || fail "no git call"
     ! grep -qv -e GIT_TERMINAL_PROMPT=0 <(grep "^git_env " "$calls") || fail "git ran without GIT_TERMINAL_PROMPT=0"
 }
@@ -750,7 +753,7 @@ t_request_finds_conf_through_the_baked_home() {
     for c in ping "status 5" "start 5 feat/5-x"; do
         : >"$calls"
         rc=0
-        env -i "$var" SSH_ORIGINAL_COMMAND="$c" SERVE_CALLS="$calls" SERVE_CTL="$SERVE_CTL" PATH="$scratch/bin:/usr/bin:/bin" CODEO_SERVE_LOCK_TRIES=2 CODEO_SERVE_LOCK_SLEEP=0 \
+        env -i "$var" STUB_LOGIN=tester SSH_ORIGINAL_COMMAND="$c" SERVE_CALLS="$calls" SERVE_CTL="$SERVE_CTL" PATH="$scratch/bin:/usr/bin:/bin" CODEO_SERVE_LOCK_TRIES=2 CODEO_SERVE_LOCK_SLEEP=0 \
             "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
         [[ "$rc" == 0 ]] || fail "'$c' under env -i: rc=$rc err=$(<"$scratch/err")"
     done
@@ -874,6 +877,7 @@ t_uninstall_without_docker_says_so() {
         ln -s "$(command -v "$t")" "$nodocker/$t"
     done
     ln -s "$scratch/bin/uname" "$nodocker/uname"
+    ln -s "$scratch/bin/gh" "$nodocker/gh"
     rc=0
     CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" PATH="$nodocker" "$bash_abs" "$serve" uninstall >"$scratch/out" 2>"$scratch/err" || rc=$?
     out=$(<"$scratch/out")
@@ -881,20 +885,43 @@ t_uninstall_without_docker_says_so() {
     [[ "$rc" == 0 && "$out" == $'serve: docker not found; the volume codeo-serve-tester was not checked\nserve: uninstalled' ]] || fail "rc=$rc out=$out err=$err"
 }
 
-# The service runs under sshd without the engineer's environment: the owner comes from serve.conf, is slugged for the
-# container's name and travels to the container script as it was written.
-t_owner_comes_from_serve_conf() {
+# The service runs under sshd without the engineer's environment: the owner is the GitHub login gh answers when the request runs,
+# slugged for the container's name; serve.conf's owner= is for display only and the container script is not given an owner.
+t_owner_is_the_login_gh_answers() {
     local h="$scratch/ownerhome"
     mkdir -p "$h"
-    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=Ann.Lee@Example\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=someone-else\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
     : >"$SERVE_CTL/lock"
     : >"$calls"
     rc=0
-    env -u CODEO_OWNER SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$h" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
+    STUB_LOGIN=Ann.Lee@Example SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$h" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
         PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 && "$(tail -n 1 "$scratch/out")" == "serve: started codeo-ann-lee-example-5" ]] || fail "rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
-    grep -q ' OWNER=Ann.Lee@Example$' "$calls" || fail "the container script was not given the owner: $(<"$calls")"
+    grep -q ' OWNER=unset$' "$calls" || fail "the container script was given an owner: $(<"$calls")"
     grep -qx 'docker exec codeo-ann-lee-example-5 test -s /workspaces/codeo-5/.codeo/active' "$calls" || fail "lock check: $(<"$calls")"
+}
+
+# No login at request time: refused with one serve: line, and no docker, git or container script ran.
+t_request_without_a_login_touches_nothing() {
+    local h="$scratch/nologinhome" c
+    mkdir -p "$h"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\n' "$scratch/home/codeo-container.sh" >"$h/serve.conf"
+    for c in "start 5 feat/5-x" "status 5"; do
+        : >"$calls"
+        rc=0
+        env -u STUB_LOGIN SSH_ORIGINAL_COMMAND="$c" CODEO_SERVE_HOME="$h" PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+        [[ "$rc" == 1 && "$(<"$scratch/err")" == *"cannot tell who you are: sign in with gh auth login"* ]] || fail "'$c': rc=$rc err=$(<"$scratch/err")"
+        ! grep -q . "$calls" || fail "'$c': something ran: $(<"$calls")"
+    done
+}
+
+t_install_needs_a_login() {
+    inst_reset
+    rc=0
+    env -u STUB_LOGIN CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 1 && "$(<"$scratch/err")" == *"sign in with gh auth login"* ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "install changed something"
 }
 
 t_lock_tries_that_is_not_a_number_runs_nothing() {
@@ -921,7 +948,7 @@ t_owner_in_the_environment_does_not_reach_a_request() {
     CODEO_OWNER=mallory SSH_ORIGINAL_COMMAND="start 5 feat/5-x" CODEO_SERVE_HOME="$scratch/home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=0 \
         PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 && "$(tail -n 1 "$scratch/out")" == "serve: started codeo-tester-5" ]] || fail "rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
-    grep -q ' OWNER=tester$' "$calls" || fail "the container script got another owner: $(<"$calls")"
+    grep -q ' OWNER=unset$' "$calls" || fail "the container script was given an owner: $(<"$calls")"
     ! grep -q mallory "$calls" || fail "the environment owner reached the container script: $(<"$calls")"
 }
 
@@ -940,7 +967,7 @@ t_install_ignores_an_older_owner_record() {
         CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
         "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
-    grep -qx "owner=$(id -un)" "$scratch/ihome/serve.conf" || fail "kept the old owner: $(<"$scratch/ihome/serve.conf")"
+    grep -qx "owner=tester" "$scratch/ihome/serve.conf" || fail "kept the old owner: $(<"$scratch/ihome/serve.conf")"
 }
 
 # verb <args...>: run a host verb (authorize, deauthorize, holds) against the scratch home, ssh directory and host key
@@ -1171,9 +1198,11 @@ cases=(
     t_start_survives_a_lost_client
     t_start_prints_output_then_started_and_failure_line
     t_check_and_install_see_an_emptied_volume
-    t_owner_comes_from_serve_conf
+    t_owner_is_the_login_gh_answers
     t_lock_tries_that_is_not_a_number_runs_nothing
     t_owner_in_the_environment_does_not_reach_a_request
+    t_request_without_a_login_touches_nothing
+    t_install_needs_a_login
     t_install_records_the_owner
     t_install_ignores_an_older_owner_record
     t_drop_line_keeps_mode_and_other_lines

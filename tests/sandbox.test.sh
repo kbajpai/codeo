@@ -58,6 +58,9 @@ echo "track $*" >>"$d/calls"
 [[ "$1" != confirm ]] || exit "${STUB_CONFIRM_RC:-0}"
 exit 0
 TRK
+    # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login) and fails when it is unset.
+    printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$sb_dir/bin/gh"
+    chmod +x "$sb_dir/bin/gh"
     local n
     for n in sbx sbx.exe git git.exe code ssh ssh.exe cmd.exe; do
         cat >"$sb_dir/bin/$n" <<'STUB'
@@ -1466,19 +1469,26 @@ echo "docker $*" >>"${0%/bin/docker}/calls"
 printf 'other\ncodeo-alice-152\n'
 STUB
     chmod +x "$sb_dir/bin/docker"
-    CODEO_OWNER=Alice sb_run issue 152 fix/x
+    STUB_LOGIN=Alice sb_run issue 152 fix/x
     ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
     [[ "$(sb_calls)" == *$'\ntrack confirm 152 --local a container codeo-alice-152 exists on this host\n'* ]] || fail "owner form calls: $(sb_calls)"
     sb_setup trk_other_owner
     printf '#!/bin/bash\nprintf "other\\ncodeo-alice-152\\n"\n' >"$sb_dir/bin/docker"
     chmod +x "$sb_dir/bin/docker"
-    CODEO_OWNER=bob sb_run issue 152 fix/x
+    STUB_LOGIN=bob sb_run issue 152 fix/x
     [[ "$(sb_calls)" == *$'\ntrack confirm 152\n'* ]] || fail "another owner's container named: $(sb_calls)"
     sb_setup trk_both
     printf '#!/bin/bash\nprintf "codeo-152\\ncodeo-alice-152\\n"\n' >"$sb_dir/bin/docker"
     chmod +x "$sb_dir/bin/docker"
-    CODEO_OWNER=alice sb_run issue 152 fix/x
+    STUB_LOGIN=alice sb_run issue 152 fix/x
     [[ "$(sb_calls)" == *$'\ntrack confirm 152 --local containers codeo-alice-152 and codeo-152 exist on this host\n'* ]] || fail "both calls: $(sb_calls)"
+    # CODEO_OWNER names no one; with no GitHub login the owner-named container is not looked for, and nothing else changes
+    sb_setup trk_nologin
+    printf '#!/bin/bash\nprintf "other\\ncodeo-alice-152\\n"\n' >"$sb_dir/bin/docker"
+    chmod +x "$sb_dir/bin/docker"
+    CODEO_OWNER=alice sb_run issue 152 fix/x
+    ((sb_rc == 0)) || fail "no login: exited $sb_rc: $sb_err"
+    [[ "$(sb_calls)" == *$'\ntrack confirm 152\n'* ]] || fail "CODEO_OWNER was read: $(sb_calls)"
 }
 
 check_name_follows_codeo_repo_url() {

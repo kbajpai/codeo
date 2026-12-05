@@ -76,7 +76,7 @@ case_bash_behaviour() {
     got=$(complete_with codeo he)
     [[ "$got" == help ]] || fail "codeo he offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo rm 5 -)
-    want=$(printf '%s\n' --container --force --sandbox -h --help | sort)
+    want=$(printf '%s\n' --container --force --override --sandbox -h --help | sort)
     [[ "$got" == "$want" ]] || fail "codeo rm 5 - offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo help "")
     want=$(printf '%s\n' $cmds | sort)

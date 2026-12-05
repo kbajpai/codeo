@@ -98,19 +98,32 @@ exit 0
 STUB
     chmod +x "$ow_dir/bin/docker"
     ln -sf "$(command -v tr)" "$ow_dir/bin/tr"
+    # gh answers `api user -q .login` from STUB_LOGIN and fails when it is unset; id -un answers STUB_OSUSER.
+    cat >"$ow_dir/bin/gh" <<'STUB'
+#!/bin/bash
+[[ -n "${STUB_LOGIN:-}" ]] || exit 1
+echo "$STUB_LOGIN"
+STUB
+    cat >"$ow_dir/bin/id" <<'STUB'
+#!/bin/bash
+echo "${STUB_OSUSER:-tester}"
+STUB
+    chmod +x "$ow_dir/bin/gh" "$ow_dir/bin/id"
+    # The tracker: logs into calls, so its place among the docker calls shows; STUB_TRACK_RC is its exit status.
+    printf '#!/bin/bash\necho "track $*" >>"%s/calls"\nexit "${STUB_TRACK_RC:-0}"\n' "$ow_dir" >"$ow_dir/track.sh"
     for tool in mktemp sha256sum rm; do ln -sf "$(command -v "$tool")" "$ow_dir/bin/$tool"; done
     : >"$ow_dir/gitconfig"
     cp "$script" "$ow_dir/s/codeo-container.sh"
 }
 
-# ow_run <owner> <args...>: run the script as <owner> (CODEO_OWNER, which may be empty) with only the stub on
-# PATH; sets ow_rc, ow_out, ow_err.
+# ow_run <login> <args...>: run the script as the GitHub login <login> (STUB_LOGIN; empty: gh fails) with only the stubs on
+# PATH; CODEO_OWNER stays unset unless the caller sets it; sets ow_rc, ow_out, ow_err.
 ow_run() {
     local owner=$1
     shift
     ow_rc=0
-    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL \
-        TMPDIR="$ow_dir/tmp" CODEO_OWNER="$owner" CODEO_TRACK=/nonexistent CODEO_CONTEXT=/x \
+    env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u STUB_LOGIN \
+        ${owner:+STUB_LOGIN="$owner"} TMPDIR="$ow_dir/tmp" CODEO_TRACK="$(if [[ -n "${OW_TRACK:-}" ]]; then echo "$ow_dir/track.sh"; else echo /nonexistent; fi)" CODEO_CONTEXT=/x \
         PATH="$ow_dir/bin" HOME="$ow_dir" GIT_CONFIG_GLOBAL="$ow_dir/gitconfig" \
         "$bash_abs" "$ow_dir/s/codeo-container.sh" "$@" >"$ow_dir/out" 2>"$ow_dir/err" || ow_rc=$?
     # shellcheck disable=SC2034 # a documented output variable of ow_run, read by the callers that need stdout
@@ -163,13 +176,13 @@ owner_is_sanitised() {
     [[ "$line" == *"--name codeo-bob-smith-home "* ]] || fail "name: $line"
     [[ "$line" == *"--label codeo.owner=Bob.Smith "* ]] || fail "label: $line"
     ow_setup long
-    ow_run '--A very long owner NAME, more than twenty-four--' home
+    ow_run '--A-very-long-owner-NAME.more-than-twenty-four--' home
     line=$(ow_run_line)
     [[ "$line" == *"--name codeo-a-very-long-owner-name-m-home "* ]] || fail "long name: $line"
     ow_setup nothing
     ow_run '...' home
     ((ow_rc == 1)) || fail "an owner with nothing to name exited $ow_rc, not 1"
-    [[ "$ow_err" == *CODEO_OWNER* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"no letters or digits"* ]] || fail "stderr was: $ow_err"
 }
 
 labels_on_run() {
@@ -185,7 +198,7 @@ no_owner_dies() {
     ow_setup noowner
     ow_run '' home
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *CODEO_OWNER* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"cannot tell who you are: sign in with gh auth login"* ]] || fail "stderr was: $ow_err"
     [[ "$(<"$ow_dir/calls")" == info ]] || fail "docker calls were: $(<"$ow_dir/calls")"
 }
 
@@ -348,7 +361,7 @@ rebuild_of_another_owners_container_is_refused() {
     echo bob >"$ow_dir/owner.codeo-alice-12"
     ow_run alice issue 12 feat/x --rebuild
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"codeo-alice-12 belongs to bob; nothing was touched (run it as that user, or set CODEO_OWNER=bob)"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"codeo-alice-12 belongs to bob; nothing was touched (pass --override \"<words>\" to act on it anyway)"* ]] || fail "stderr was: $ow_err"
     ow_only_reads || fail "more than info and inspect ran: $(<"$ow_dir/calls")"
 }
 
@@ -396,11 +409,11 @@ labelled_legacy_of_another_owner_is_not_picked_up() {
 # fn_body <name> <file>: the lines of function <name>, up to its closing } (its own line for a one-line function).
 fn_body() { awk -v n="$1" '$0 ~ "^" n "\\(\\) \\{" { on = 1; first = 1 } on { print } on && (/^}/ || (first && /\}$/)) { exit } { first = 0 }' "$2"; }
 
-# helper_parity: the helpers the launcher, the host command and (owner_raw, owner_slug) the sandbox script share have byte-identical bodies. repo_id is
+# helper_parity: the helpers the launcher, the host command and (owner_raw, owner_slug; the serve and pool scripts add os_user) the sandbox script share have byte-identical bodies. repo_id is
 # not one of them: the launcher reads $repo_url, the command its @REPO_SLUG@.
 helper_parity() {
     local fn a b cli="$repo/.devcontainer/codeo" sbx="$repo/.sbx/codeo-sandbox.sh"
-    for fn in owner_raw owner_slug container_name legacy_name; do
+    for fn in owner_raw owner_slug os_user owner_is_mine container_name legacy_name os_name; do
         a=$(fn_body "$fn" "$script")
         b=$(fn_body "$fn" "$cli")
         [[ -n "$a" ]] || { fail "$fn is not in the launcher"; continue; }
@@ -410,6 +423,12 @@ helper_parity() {
         a=$(fn_body "$fn" "$script")
         b=$(fn_body "$fn" "$sbx")
         [[ "$a" == "$b" ]] || fail "$fn differs between the launcher and the sandbox script"
+    done
+    for fn in owner_raw owner_slug os_user; do
+        a=$(fn_body "$fn" "$script")
+        for b in "$repo/.devcontainer/codeo-serve.sh" "$repo/.devcontainer/codeo-pool.sh"; do
+            [[ "$a" == "$(fn_body "$fn" "$b")" ]] || fail "$fn differs between the launcher and ${b##*/}"
+        done
     done
 }
 
@@ -476,7 +495,119 @@ unreadable_container_is_refused() {
     ow_nothing_changed
 }
 
-cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused)
+owner_is_the_github_login() {
+    ow_setup login
+    STUB_OSUSER=someoneelse ow_run Bob.Smith issue 12 feat/x
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    local line
+    line=$(ow_run_line)
+    [[ "$line" == *"--name codeo-bob-smith-12 "* ]] || fail "name: $line"
+    [[ "$line" == *"--label codeo.owner=Bob.Smith "* ]] || fail "label: $line"
+}
+
+# A container labelled alice, the caller bob: refused, whatever CODEO_OWNER says.
+owner_env_is_not_a_bypass() {
+    ow_setup envbypass
+    echo running >"$ow_dir/state"
+    echo alice >"$ow_dir/owner.codeo-bob-12"
+    CODEO_OWNER=alice ow_run bob shell 12
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *"codeo-bob-12 belongs to alice; nothing was touched (pass --override \"<words>\" to act on it anyway)"* ]] || fail "stderr was: $ow_err"
+    [[ "$(grep -c 'note: CODEO_OWNER is ignored' <<<"$ow_err")" == 1 ]] || fail "not exactly one CODEO_OWNER note: $ow_err"
+    ow_only_reads || fail "a mutating docker call ran: $(<"$ow_dir/calls")"
+}
+
+override_requires_words() {
+    ow_setup nowords
+    echo running >"$ow_dir/state"
+    echo alice >"$ow_dir/owner.codeo-bob-12"
+    ow_run bob shell 12 --override ""
+    ((ow_rc == 2)) || fail "empty words: exited $ow_rc, not 2"
+    ow_run bob shell 12 --override
+    ((ow_rc == 2)) || fail "no words: exited $ow_rc, not 2"
+    ow_run bob issue 12 feat/x --rebuild --override "   "
+    ((ow_rc == 2)) || fail "blank words: exited $ow_rc, not 2"
+    ow_only_reads || fail "docker was used: $(<"$ow_dir/calls")"
+}
+
+override_acts_and_records() {
+    ow_setup acts
+    OW_TRACK=1
+    echo running >"$ow_dir/state"
+    echo alice >"$ow_dir/owner.codeo-bob-12"
+    ow_run bob issue 12 feat/x --rebuild --override "alice is out"
+    ((ow_rc == 0)) || fail "rebuild exited $ow_rc: $ow_err"
+    [[ "$(grep -c '^track override ' "$ow_dir/calls")" == 1 ]] || fail "not one record: $(<"$ow_dir/calls")"
+    grep -qx 'track override 12 alice alice is out' "$ow_dir/calls" || fail "record: $(<"$ow_dir/calls")"
+    local rec first
+    rec=$(grep -n '^track override ' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
+    first=$(grep -n '^\(build\|rm\|run\|start\|volume create\) ' "$ow_dir/calls" | head -n 1 | cut -d: -f1)
+    ((rec < first)) || fail "the record is not before the first mutating call: $(<"$ow_dir/calls")"
+    ow_setup acts_shell
+    echo running >"$ow_dir/state"
+    echo alice >"$ow_dir/owner.codeo-bob-12"
+    ow_run bob shell 12 --override "alice is out"
+    ((ow_rc == 0)) || fail "shell exited $ow_rc: $ow_err"
+    grep -qx 'track override 12 alice alice is out' "$ow_dir/calls" || fail "shell record: $(<"$ow_dir/calls")"
+    ow_setup acts_failed
+    echo stopped >"$ow_dir/state"
+    echo alice >"$ow_dir/owner.codeo-bob-12"
+    STUB_TRACK_RC=3 ow_run bob shell 12 --override "alice is out"
+    ((ow_rc == 1)) || fail "failed record: exited $ow_rc, not 1"
+    if grep -Eq '^(run|rm|start|build|volume create) |^exec ' "$ow_dir/calls"; then fail "failed record, but docker changed something: $(<"$ow_dir/calls")"; fi
+    ow_setup acts_notracker
+    echo stopped >"$ow_dir/state"
+    echo alice >"$ow_dir/owner.codeo-bob-12"
+    OW_TRACK='' ow_run bob shell 12 --override "alice is out"
+    ((ow_rc == 1)) || fail "no tracker: exited $ow_rc, not 1"
+    if grep -Eq '^(run|rm|start|build) ' "$ow_dir/calls"; then fail "no tracker, but docker changed something"; fi
+    OW_TRACK=''
+}
+
+no_login_refuses() {
+    ow_setup nologin
+    echo running >"$ow_dir/state"
+    ow_run '' shell 12
+    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
+    [[ "$ow_err" == *"cannot tell who you are: sign in with gh auth login"* ]] || fail "stderr was: $ow_err"
+    [[ "$(<"$ow_dir/calls")" == info ]] || fail "docker calls were: $(<"$ow_dir/calls")"
+}
+
+container_made_before_this_change_is_found() {
+    ow_setup oldname
+    echo missing >"$ow_dir/state.codeo-bob-smith-12"
+    echo running >"$ow_dir/state.codeo-carol-12"
+    echo carol >"$ow_dir/owner.codeo-carol-12"
+    STUB_OSUSER=carol ow_run Bob.Smith shell 12
+    ((ow_rc == 0)) || fail "own OS-user container: exited $ow_rc: $ow_err"
+    grep -q '^exec -i -w /workspaces/codeo-12 codeo-carol-12 bash -l$' "$ow_dir/calls" || fail "no exec into codeo-carol-12: $(<"$ow_dir/calls")"
+    [[ "$(grep -c 'note: ' <<<"$ow_err")" == 1 ]] || fail "not exactly one note: $ow_err"
+    ow_setup oldname_login
+    echo missing >"$ow_dir/state.codeo-bob-smith-12"
+    echo running >"$ow_dir/state.codeo-carol-12"
+    echo bob.smith >"$ow_dir/owner.codeo-carol-12"
+    STUB_OSUSER=carol ow_run Bob.Smith shell 12
+    ((ow_rc == 0)) || fail "labelled with the login: exited $ow_rc: $ow_err"
+    ow_setup oldname_foreign
+    echo missing >"$ow_dir/state.codeo-bob-smith-12"
+    echo running >"$ow_dir/state.codeo-carol-12"
+    echo dave >"$ow_dir/owner.codeo-carol-12"
+    STUB_OSUSER=carol ow_run Bob.Smith shell 12
+    ((ow_rc == 1)) || fail "foreign label: exited $ow_rc, not 1"
+    [[ "$ow_err" == *"codeo-carol-12 belongs to dave; nothing was touched"* ]] || fail "foreign label stderr: $ow_err"
+    ow_nothing_changed
+}
+
+home_has_no_override() {
+    ow_setup homenoov
+    ow_run bob home --override "x"
+    ((ow_rc == 2)) || fail "home: exited $ow_rc, not 2"
+    ow_run bob shell home --override "x"
+    ((ow_rc == 2)) || fail "shell home: exited $ow_rc, not 2"
+    ow_only_reads || fail "docker was used: $(<"$ow_dir/calls")"
+}
+
+cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found home_has_no_override)
 for current in "${cases[@]}"; do
     "$current"
 done

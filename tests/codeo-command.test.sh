@@ -103,6 +103,10 @@ done
 exit 0
 STUB
     chmod +x "$cm_dir/bin/git" "$cm_dir/bin/curl"
+    # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login); id -un answers STUB_OSUSER.
+    printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$cm_dir/bin/gh"
+    printf '#!/bin/bash\necho "${STUB_OSUSER:-alice}"\n' >"$cm_dir/bin/id"
+    chmod +x "$cm_dir/bin/gh" "$cm_dir/bin/id"
     # uname prints the contents of $d/uname_out (Linux when absent); security exits $d/security_status;
     # jq and claude only log. uname is not logged.
     cat >"$cm_dir/bin/uname" <<'STUB'
@@ -149,7 +153,7 @@ cm_run() {
     local repo_url=${CODEO_REPO_URL:-$cm_repo}
     local -a home_arg=(CODEO_HOME="$cm_home")
     [[ -z "${cm_nohome:-}" ]] || home_arg=()
-    (cd "${cm_cwd:-.}" && env -i HOME="$cm_dir/h" CODEO_OWNER="${CODEO_OWNER-alice}" "${home_arg[@]}" PATH="$cm_dir/bin:$cm_dir/sys" \
+    (cd "${cm_cwd:-.}" && env -i HOME="$cm_dir/h" STUB_LOGIN="${STUB_LOGIN-alice}" ${STUB_OSUSER:+STUB_OSUSER="$STUB_OSUSER"} "${home_arg[@]}" PATH="$cm_dir/bin:$cm_dir/sys" \
         ${repo_url:+CODEO_REPO_URL="$repo_url"} ${CODEO_RAW_URL:+CODEO_RAW_URL="$CODEO_RAW_URL"} ${CODEO_SBX:+CODEO_SBX="$CODEO_SBX"} \
         ${CODEO_CHECKOUT:+CODEO_CHECKOUT="$CODEO_CHECKOUT"} ${CODEO_CONTEXT:+CODEO_CONTEXT="$CODEO_CONTEXT"} ${CODEO_SBX_IMAGE:+CODEO_SBX_IMAGE="$CODEO_SBX_IMAGE"} \
         ${CODEO_HOME_CLONE:+CODEO_HOME_CLONE="$CODEO_HOME_CLONE"} \
@@ -878,7 +882,7 @@ t_help_names_kind_flags() {
     cm_run frob
     expect_short_usage "$cm_err"
     cm_run rm
-    expect_short_usage "$cm_err" "codeo rm <N> [--force] [--container|--sandbox]"
+    expect_short_usage "$cm_err" "codeo rm <N> [--force] [--container|--sandbox] [--override <words>]"
 }
 
 t_rm_refusal_stops_started_container() {
@@ -3348,7 +3352,7 @@ t_usage_and_help_list_yes() {
     cm_run issue --help
     grep -qF 'issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]' <<<"$cm_out" || fail "help lacks --yes: $cm_out"
     cm_run issue
-    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes]"
+    expect_short_usage "$cm_err" "codeo issue <N> [<branch>] [--rebuild] [--container|--sandbox] [--yes] [--override <words>]"
 }
 
 t_version_flags_print_the_constant() {
@@ -3551,7 +3555,68 @@ t_rm_refuses_another_owners_container() {
     echo bob >"$cm_dir/owner"
     cm_run rm 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == *"codeo-alice-5 belongs to bob; nothing was touched (run it as that user, or set CODEO_OWNER=bob)"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"codeo-alice-5 belongs to bob; nothing was touched (pass --override \"<words>\" to act on it anyway)"* ]] || fail "stderr: $cm_err"
+    expect_no_docker_change
+}
+
+t_rm_override_requires_words() {
+    cm_setup "$current"
+    rm_stubs
+    echo bob >"$cm_dir/owner"
+    cm_run rm 5 --override ""
+    [[ "$cm_status" -eq 2 ]] || fail "empty words: exit $cm_status, want 2"
+    cm_run rm 5 --override
+    [[ "$cm_status" -eq 2 ]] || fail "no words: exit $cm_status, want 2"
+    expect_no_docker_change
+}
+
+t_rm_override_records_then_removes() {
+    cm_setup "$current"
+    rm_stubs
+    echo bob >"$cm_dir/owner"
+    cm_run rm 5 --override "bob is out"
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$(grep -c '^override ' "$cm_dir/track")" -eq 1 ]] || fail "not one record: $(cat "$cm_dir/track")"
+    grep -qx 'override 5 bob bob is out' "$cm_dir/track" || fail "record: $(cat "$cm_dir/track")"
+    expect_call "docker rm -f codeo-alice-5"
+    # a failed record touches nothing and exits 1, with or without --force
+    local force
+    for force in "" --force; do
+        cm_setup "$current-failed$force"
+        rm_stubs
+        echo bob >"$cm_dir/owner"
+        echo 3 >"$cm_dir/track_status"
+        cm_run rm 5 ${force:+"$force"} --override "bob is out"
+        [[ "$cm_status" -eq 1 ]] || fail "failed record $force: exit $cm_status, want 1"
+        expect_no_docker_change
+    done
+}
+
+t_rm_without_a_login_refuses() {
+    cm_setup "$current"
+    rm_stubs
+    STUB_LOGIN= cm_run rm 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == *"cannot tell who you are: sign in with gh auth login"* ]] || fail "stderr: $cm_err"
+    expect_no_docker_change
+}
+
+t_rm_finds_a_container_named_for_the_os_user() {
+    cm_setup "$current"
+    rm_stubs
+    echo codeo-carol-5 >"$cm_dir/psnames"
+    echo "volume codeo-carol-5" >"$cm_dir/mounts"
+    echo carol >"$cm_dir/owner"
+    STUB_OSUSER=carol cm_run rm 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "docker rm -f codeo-carol-5"
+    [[ "$(grep -c 'note: ' <<<"$cm_err")" -eq 1 ]] || fail "not one note: $cm_err"
+    cm_setup "$current-foreign"
+    rm_stubs
+    echo codeo-carol-5 >"$cm_dir/psnames"
+    echo dave >"$cm_dir/owner"
+    STUB_OSUSER=carol cm_run rm 5
+    [[ "$cm_status" -eq 1 ]] || fail "foreign: exit $cm_status, want 1"
     expect_no_docker_change
 }
 
@@ -3561,7 +3626,7 @@ t_rm_refuses_even_with_force() {
     echo bob >"$cm_dir/owner"
     cm_run rm 5 --force
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == *"belongs to bob"* && "$cm_err" == *"CODEO_OWNER=bob"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"belongs to bob"* && "$cm_err" == *"--override"* ]] || fail "stderr: $cm_err"
     expect_no_docker_change
     cm_setup "$current-repo"
     rm_stubs
@@ -3751,7 +3816,7 @@ t_go_prints_the_resolved_name() {
     go_setup "$current"
     cm_keychain
     echo Backlog >"$cm_dir/board_status"
-    CODEO_OWNER=Carol.Smith done_run go 5
+    STUB_OSUSER=nobody STUB_LOGIN=Carol.Smith done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$cm_out" == $'container: codeo-carol-smith-5\nbranch: feat/5-x' ]] || fail "stdout: $cm_out"
 }
@@ -5000,6 +5065,10 @@ cases=(
     t_rm_tracker_failure_is_ignored
     t_rm_refuses_another_owners_container
     t_rm_refuses_even_with_force
+    t_rm_override_requires_words
+    t_rm_override_records_then_removes
+    t_rm_without_a_login_refuses
+    t_rm_finds_a_container_named_for_the_os_user
     t_rm_refuses_when_the_owner_cannot_be_read
     t_rm_finds_own_container
     t_rm_finds_legacy_container

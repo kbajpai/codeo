@@ -14,7 +14,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 pool="$repo/.devcontainer/codeo-pool.sh"
 bash_abs=$(command -v bash)
-export CODEO_OWNER=tester
+export STUB_LOGIN=tester
 
 failures=0
 current=""
@@ -28,6 +28,9 @@ fail() {
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/bin" "$scratch/ctl"
+# gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login).
+printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$scratch/bin/gh"
+chmod +x "$scratch/bin/gh"
 export POOL_CALLS="$scratch/calls" POOL_CTL="$scratch/ctl"
 home="$scratch/home"
 
@@ -379,6 +382,30 @@ t_holder_is_local_when_this_docker_has_it() {
     [[ "$rc" != 0 ]] || fail "codeo-tester-55 matched #5"
 }
 
+t_holder_names_the_container_for_the_github_login() {
+    pool3
+    printf 'other\ncodeo-bob-smith-5\n' >"$POOL_CTL/ps_out"
+    STUB_LOGIN=Bob.Smith run_pool holder 5
+    [[ "$rc" == 0 && "$out" == local ]] || fail "login name: rc=$rc out=$out err=$err"
+    # CODEO_OWNER and serve.conf's owner do not name anyone
+    printf 'owner=mallory\n' >"$home/serve.conf"
+    printf 'codeo-mallory-5\n' >"$POOL_CTL/ps_out"
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    CODEO_OWNER=mallory STUB_LOGIN=Bob.Smith run_pool holder 5
+    [[ "$rc" != 0 ]] || fail "a CODEO_OWNER or serve.conf owner container was found: $out"
+    # a container named for the OS user, from before containers were named for the login, still counts
+    printf 'codeo-%s-5\n' "$(id -un)" >"$POOL_CTL/ps_out"
+    STUB_LOGIN=Bob.Smith run_pool holder 5
+    [[ "$rc" == 0 && "$out" == local ]] || fail "OS user name: rc=$rc out=$out err=$err"
+}
+
+t_pool_without_a_login_refuses() {
+    pool3
+    printf 'codeo-tester-5\n' >"$POOL_CTL/ps_out"
+    STUB_LOGIN= run_pool holder 5
+    [[ "$rc" == 1 && "$err" == *"cannot tell who you are: sign in with gh auth login"* ]] || fail "rc=$rc err=$err"
+}
+
 t_holder_from_the_tracking_comment_is_verified() {
     pool3
     echo c >"$POOL_CTL/track_out"
@@ -524,6 +551,8 @@ cases=(
     t_remove_keeps_shared_host_key_and_authorization
     t_holder_is_local_without_a_pool
     t_holder_is_local_when_this_docker_has_it
+    t_holder_names_the_container_for_the_github_login
+    t_pool_without_a_login_refuses
     t_holder_from_the_tracking_comment_is_verified
     t_holder_trusts_local_from_the_tracker_and_ignores_a_bad_name
     t_holder_falls_back_to_asking_every_host

@@ -13,7 +13,7 @@ set -euo pipefail
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 serve="$repo/.devcontainer/codeo-serve.sh"
 bash_abs=$(command -v bash)
-export CODEO_OWNER=tester
+export STUB_LOGIN=tester
 
 failures=0
 current=""
@@ -60,6 +60,9 @@ scripts_use_only_bash_3_2_and_bsd_constructs() {
 t_start_follows_the_log_without_tail_pid() {
     local home=$scratch/home ctl=$scratch/ctl tmp=$scratch/tmp out rc=0
     mkdir -p "$scratch/bin" "$home" "$ctl" "$tmp"
+    # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login).
+    printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$scratch/bin/gh"
+    chmod +x "$scratch/bin/gh"
     cat >"$scratch/bin/docker" <<'STUB'
 #!/bin/bash
 case "$1" in

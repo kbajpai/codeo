@@ -87,6 +87,10 @@ exit 0
 STUB
     chmod +x "$hl_dir/bin/docker"
     ln -sf "$(command -v tr)" "$hl_dir/bin/tr"
+    # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login); id -un answers tester.
+    printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$hl_dir/bin/gh"
+    printf '#!/bin/bash\necho tester\n' >"$hl_dir/bin/id"
+    chmod +x "$hl_dir/bin/gh" "$hl_dir/bin/id"
     # A track script that does nothing, so the tracker never touches the network.
     printf '%s\n' 'exit 0' >"$hl_dir/track.sh"
 }
@@ -97,7 +101,7 @@ hl_run() {
     hl_rc=0
     : >"$hl_dir/gitconfig"
     env -i PATH="$hl_dir/bin" HOME="$hl_dir" GIT_CONFIG_GLOBAL="$hl_dir/gitconfig" \
-        CODEO_OWNER=tester CODEO_TRACK="$hl_dir/track.sh" CODEO_HOST="${HL_HOST-$host_script}" \
+        STUB_LOGIN=tester CODEO_TRACK="$hl_dir/track.sh" CODEO_HOST="${HL_HOST-$host_script}" \
         "$bash_abs" "$container_script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
     hl_err=$(<"$hl_dir/err")
 }

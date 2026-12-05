@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 4
+# codeo-template: 5
 # Starts, opens and ends one Docker Sandboxes (sbx) sandbox per GitHub issue. It runs on a Linux, macOS
 # or WSL2 host under bash 4.3 or later, and drives sbx, or sbx.exe from WSL2.
 #
@@ -9,7 +9,7 @@
 #   codeo-sandbox.sh end <N> [--force]
 #
 # CODEO_SBX  the sbx program to run, instead of sbx or sbx.exe found on PATH
-# CODEO_OWNER  who your containers and sandboxes belong to (default your login name); it names the owner in container names and in the duplicate-container check
+# Who you are, for the duplicate-container check, is your GitHub login as gh api user answers it (CODEO_OWNER is not read)
 # CODEO_REPO_URL  the repository issue clones (default https://github.com/@REPO_SLUG@.git)
 # CODEO_TRACK  the tracker (default: codeo-track.sh beside this script); issue records the sandbox on the issue, end marks it removed
 # CODEO_HOST  the host-record script (default: codeo-host.sh beside this script); the sandbox gets a record of the host in ~/.codeo-host
@@ -46,11 +46,17 @@ track() {
     return 0
 }
 
-# owner_raw: print who the caller is, CODEO_OWNER first, else the login name; die when neither says.
+# caller_login: the login owner_raw has already read, so the commands ask gh once (set by a command's first
+# `caller_login=$(owner_raw)`, never taken from the environment).
+caller_login=''
+
+# owner_raw: print who the caller is: the GitHub login that gh api user answers; die when it cannot say. CODEO_OWNER is
+# not read, so no one can name another owner by setting it.
 owner_raw() {
-    local o=${CODEO_OWNER:-}
-    if [[ -z "$o" ]]; then o=$(id -un 2>/dev/null) || o=''; fi
-    [[ -n "$o" ]] || die 'cannot tell who you are: set CODEO_OWNER'
+    local o=$caller_login
+    if [[ -z "$o" ]]; then o=$(gh api user -q .login 2>/dev/null </dev/null) || o=''; fi
+    o=${o//$'\r'/}
+    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: sign in with gh auth login'
     printf '%s\n' "$o"
 }
 
@@ -63,7 +69,7 @@ owner_slug() {
     s=${s%-}
     s=${s:0:24}
     s=${s%-}
-    [[ -n "$s" ]] || die "the owner '$1' has no letters or digits to name a container with: set CODEO_OWNER"
+    [[ -n "$s" ]] || die "the login '$1' has no letters or digits to name a container with"
     printf '%s\n' "$s"
 }
 
@@ -146,8 +152,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_SBX        the sbx program to run, instead of sbx or sbx.exe found on PATH
-  CODEO_OWNER      who your containers and sandboxes belong to (default your login name); it names the owner in container
-                   names and in the duplicate-container check
+  The duplicate-container check names your containers by your GitHub login (gh api user); CODEO_OWNER is not read.
   CODEO_REPO_URL   the repository issue clones (default https://github.com/@REPO_SLUG@.git)
   CODEO_TRACK      the tracker script (default: codeo-track.sh beside this script); issue records the
                    sandbox on the issue, end marks it removed
