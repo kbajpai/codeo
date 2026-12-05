@@ -30,6 +30,9 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
 mkdir -p "$scratch/bin" "$scratch/home" "$scratch/ctl"
+# The kernel version the platform check reads (a seam): a plain Linux one unless a case writes "microsoft" in it.
+echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
+export CODEO_PROC_VERSION="$scratch/proc_version"
 calls="$scratch/calls"
 export SERVE_CALLS="$calls" SERVE_CTL="$scratch/ctl"
 serve_home="$scratch/home"
@@ -40,7 +43,15 @@ serve_home="$scratch/home"
 cat >"$scratch/bin/docker" <<'STUB'
 #!/bin/bash
 echo "docker $*" >>"$SERVE_CALLS"
+echo "docker_env HOST=${DOCKER_HOST-unset} CONFIG=${DOCKER_CONFIG-unset} PATH=${PATH%%:*}" >>"$SERVE_CALLS"
 case "$1" in
+    context)
+        case "$2" in
+            show) cat "$SERVE_CTL/context" 2>/dev/null || echo default ;;
+            inspect) cat "$SERVE_CTL/context_host" 2>/dev/null || echo "unix:///run/user/1000/docker.sock" ;;
+        esac
+        ;;
+    info) cat "$SERVE_CTL/os" 2>/dev/null || echo "Ubuntu 24.04" ;;
     inspect)
         [[ -f "$SERVE_CTL/state" ]] || exit 1
         cat "$SERVE_CTL/state"
@@ -254,7 +265,7 @@ t_start_runs_only_container_issue() {
     n=$(grep -c '^codeo-container.sh ' "$calls" || true)
     [[ "$n" == 1 ]] || fail "container script ran $n times"
     grep -qx 'codeo-container.sh issue 5 feat/5-x' "$calls" || fail "wrong container call: $(<"$calls")"
-    if grep -v -e '^codeo-container.sh issue 5 feat/5-x$' -e '^stdin=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 test ' "$calls"; then
+    if grep -v -e '^codeo-container.sh issue 5 feat/5-x$' -e '^stdin=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 test ' "$calls"; then
         fail "an unexpected command ran"
     fi
     grep -q 'ls-remote' "$calls" || fail "no ls-remote"
@@ -350,11 +361,111 @@ inst_reset() {
 
 t_install_refuses_off_linux() {
     inst_reset
-    echo Darwin >"$SERVE_CTL/uname"
+    echo FreeBSD >"$SERVE_CTL/uname"
     inst install
-    [[ "$rc" != 0 && "$err" == "serve: Linux only: the host service runs on a Linux host (macOS, Windows and WSL are not supported yet)" ]] || fail "rc=$rc err=$err"
+    [[ "$rc" != 0 && "$err" == "serve: unsupported host: the host service runs on Linux, macOS and WSL2" ]] || fail "rc=$rc err=$err"
     [[ ! -e "$scratch/ssh" && ! -e "$scratch/ihome/serve.conf" ]] || fail "wrote something"
     [[ ! -s "$calls" ]] || fail "ran a command: $(<"$calls")"
+}
+
+t_install_accepts_darwin() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    [[ "$rc" == 0 && "$out" == "serve: installed" ]] || fail "rc=$rc out=$out err=$err"
+    inst check
+    [[ "$out" == *"platform: macos"* ]] || fail "check: $out"
+}
+
+t_install_accepts_wsl2() {
+    inst_reset
+    echo "Linux version 5.15.0-microsoft-standard-WSL2 (gcc)" >"$scratch/proc_version"
+    inst install
+    [[ "$rc" == 0 && "$out" == "serve: installed" ]] || fail "rc=$rc out=$out err=$err"
+    inst check
+    [[ "$out" == *"platform: wsl2"* ]] || fail "check: $out"
+    echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
+}
+
+t_install_records_path_and_docker_host() {
+    inst_reset
+    echo desktop-linux >"$SERVE_CTL/context"
+    echo "unix:///home/u/.docker/desktop/docker.sock" >"$SERVE_CTL/context_host"
+    inst install
+    local conf="$scratch/ihome/serve.conf"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    # docker and git are both in the stub directory: it is recorded once, ahead of any other directory (gh's).
+    grep -Eqx "path=$scratch/bin(:[^:]+)?" "$conf" || fail "no path (stub directory once): $(<"$conf")"
+    grep -qx 'docker_host=unix:///home/u/.docker/desktop/docker.sock' "$conf" || fail "no docker_host: $(<"$conf")"
+    if grep -q '^docker_config=' "$conf"; then fail "docker_config off macOS: $(<"$conf")"; fi
+    rm -f "$SERVE_CTL/context"
+    inst install
+    if grep -q '^docker_host=' "$scratch/ihome/serve.conf"; then fail "docker_host recorded for the default context"; fi
+}
+
+t_install_macos_writes_a_credential_free_docker_config() {
+    inst_reset
+    echo Darwin >"$SERVE_CTL/uname"
+    inst install
+    local conf="$scratch/ihome/serve.conf"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    grep -qx "docker_config=$scratch/ihome/docker-config" "$conf" || fail "no docker_config: $(<"$conf")"
+    [[ "$(<"$scratch/ihome/docker-config/config.json")" == "{}" ]] || fail "config.json is not {}"
+}
+
+t_install_warns_on_docker_desktop_in_wsl2() {
+    inst_reset
+    echo "Linux version 5.15.0-microsoft-standard-WSL2 (gcc)" >"$scratch/proc_version"
+    echo "Docker Desktop" >"$SERVE_CTL/os"
+    inst install
+    echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$err" == *"serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution"* ]] || fail "no warning: $err"
+    inst_reset
+    inst install
+    [[ "$err" != *warning* ]] || fail "warned on plain Linux: $err"
+}
+
+t_request_applies_recorded_path_and_docker_env() {
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\npath=/opt/x/bin:/usr/local/bin\ndocker_host=unix:///h/d.sock\ndocker_config=/h/docker-config\n' \
+        "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+    : >"$calls"
+    rc=0
+    DOCKER_HOST=tcp://evil:1 DOCKER_CONFIG=/evil SSH_ORIGINAL_COMMAND="status 5" CODEO_SERVE_HOME="$serve_home" PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    grep -q '^docker_env HOST=unix:///h/d.sock CONFIG=/h/docker-config PATH=/opt/x/bin$' "$calls" || fail "recorded env not applied: $(<"$calls")"
+    # Nothing recorded: the environment sshd passes is dropped too.
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+    : >"$calls"
+    DOCKER_HOST=tcp://evil:1 DOCKER_CONFIG=/evil SSH_ORIGINAL_COMMAND="status 5" CODEO_SERVE_HOME="$serve_home" PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || true
+    grep -q '^docker_env HOST=unset CONFIG=unset ' "$calls" || fail "environment reached docker: $(<"$calls")"
+    expect_refused "status 5 DOCKER_HOST=tcp://evil:1"
+}
+
+t_conf_values_with_bad_characters_are_refused() {
+    local bad
+    for bad in 'path=/ok;id' 'path=-x' 'path=rel/bin' 'docker_host=unix:///a b' 'docker_host=-H' 'docker_config=/a$b' 'docker_config=-x'; do
+        printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\n%s\n' "$scratch/home/codeo-container.sh" "$bad" >"$scratch/home/serve.conf"
+        req "status 5"
+        [[ "$rc" == 2 && "$err" == "serve: refused: serve.conf has a bad ${bad%%=*}" ]] || fail "$bad: rc=$rc err=$err"
+        [[ ! -s "$calls" ]] || fail "$bad: ran a command"
+    done
+    # install refuses a docker host it would have to record unchecked.
+    inst_reset
+    echo desktop-linux >"$SERVE_CTL/context"
+    echo 'unix:///a;b' >"$SERVE_CTL/context_host"
+    inst install
+    [[ "$rc" != 0 && "$err" == *"docker host"* ]] || fail "install: rc=$rc err=$err"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "install wrote serve.conf"
+    printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
+}
+
+t_check_prints_platform() {
+    inst_reset
+    inst install
+    inst check
+    [[ "$out" == *"platform: linux"* ]] || fail "check: $out"
 }
 
 t_install_writes_one_restricted_line() {
@@ -479,11 +590,11 @@ t_check_reports_missing_parts() {
     inst_reset
     inst check
     [[ "$rc" == 1 ]] || fail "empty: rc=$rc"
-    [[ "$out" == $'authorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester: missing\nhome container: not found' ]] || fail "empty: $out"
+    [[ "$out" == $'platform: linux\nauthorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester: missing\nhome container: not found' ]] || fail "empty: $out"
     inst install
     inst check
     [[ "$rc" == 0 ]] || fail "installed: rc=$rc out=$out"
-    [[ "$out" == $'authorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester: present\nhome container: not found' ]] || fail "installed: $out"
+    [[ "$out" == $'platform: linux\nauthorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester: present\nhome container: not found' ]] || fail "installed: $out"
     rm "$SERVE_CTL/volume"
     inst check
     [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester: missing"$'\n'"home container: not found" ]] || fail "no volume: rc=$rc out=$out"
@@ -607,9 +718,9 @@ t_two_projects_do_not_break_each_other() {
     inst_as "$scratch/home2" "$d2/codeo-serve.sh" uninstall
     [[ "$rc" == 0 && "$(<"$ak")" == "$first" ]] || fail "second uninstall touched the first line: rc=$rc $(<"$ak")"
     inst_as "$scratch/home2" "$d2/codeo-serve.sh" check
-    [[ "$out" == "authorized_keys line: missing"* ]] || fail "second check: $out"
+    [[ "$out" == "platform: linux"$'\n'"authorized_keys line: missing"* ]] || fail "second check: $out"
     inst check
-    [[ "$out" == "authorized_keys line: present"* ]] || fail "first check: $out"
+    [[ "$out" == "platform: linux"$'\n'"authorized_keys line: present"* ]] || fail "first check: $out"
 }
 
 t_start_survives_a_lost_client() {
@@ -765,6 +876,14 @@ cases=(
     t_status_reports_each_state
     t_repo_url_comes_from_config_not_request
     t_install_refuses_off_linux
+    t_install_accepts_darwin
+    t_install_accepts_wsl2
+    t_install_records_path_and_docker_host
+    t_install_macos_writes_a_credential_free_docker_config
+    t_install_warns_on_docker_desktop_in_wsl2
+    t_request_applies_recorded_path_and_docker_env
+    t_conf_values_with_bad_characters_are_refused
+    t_check_prints_platform
     t_install_writes_one_restricted_line
     t_install_is_idempotent
     t_install_key_not_in_arguments

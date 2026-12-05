@@ -57,7 +57,7 @@ DESCRIPTION
   unknown word or an extra word is refused: one "serve: refused: <reason>" line on stderr, exit
   status 2. A malformed request runs no docker or git command.
 
-  install    (on the Linux host, as the engineer) generate a key pair, add one forced-command line to
+  install    (on the Linux, macOS or WSL2 host, as the engineer) generate a key pair, add one forced-command line to
              authorized_keys, write serve.conf, and put the private key, known_hosts and client.conf on
              the docker volume codeo-serve-<owner>; a second run changes nothing
   uninstall  remove that authorized_keys line, serve.conf and the volume (or, when a container still
@@ -161,6 +161,38 @@ read_conf() {
     [[ -n "$conf_container_script" && -f "$conf_container_script" ]] || refuse "serve.conf has no usable container_script"
 }
 
+# valid_conf_path <value>: a non-empty, colon-separated list of absolute paths of A-Za-z0-9._/+- (no leading dash).
+valid_conf_path() {
+    [[ "$1" =~ ^/[A-Za-z0-9._/+:-]*$ && "$1" != *::* && "$1" != *:- && "$1" != *:/ && "$1" != *:-* ]] || return 1
+}
+
+# valid_conf_setting <value>: a docker host or directory: A-Za-z0-9._/+:- only, so no control character and no leading dash.
+valid_conf_setting() {
+    [[ "$1" =~ ^[A-Za-z0-9._/+:][A-Za-z0-9._/+:-]*$ ]]
+}
+
+# apply_host_env: set PATH, DOCKER_HOST and DOCKER_CONFIG from serve.conf only (sshd runs this without the engineer's
+# environment, and nothing the client or sshd passes may decide them): what serve.conf does not hold is dropped.
+apply_host_env() {
+    local v
+    v=$(conf_value path)
+    if [[ -n "$v" ]]; then
+        valid_conf_path "$v" || refuse "serve.conf has a bad path"
+        PATH="$v:$PATH"
+    fi
+    unset DOCKER_HOST DOCKER_CONFIG
+    v=$(conf_value docker_host)
+    if [[ -n "$v" ]]; then
+        valid_conf_setting "$v" || refuse "serve.conf has a bad docker_host"
+        export DOCKER_HOST=$v
+    fi
+    v=$(conf_value docker_config)
+    if [[ -n "$v" ]]; then
+        valid_conf_setting "$v" || refuse "serve.conf has a bad docker_config"
+        export DOCKER_CONFIG=$v
+    fi
+}
+
 tmp_dir=""
 cleanup_tmp() {
     [[ -z "$tmp_dir" ]] || rm -rf "$tmp_dir"
@@ -200,6 +232,7 @@ do_start() {
     local n=$1 branch=$2 name log rc=0 tries sleep_for i
     name=$(serve_name "$n")
     read_conf
+    apply_host_env
     origin_has_branch "$n" "$branch"
     log=$(mktemp)
     tmp_dir=$log
@@ -247,6 +280,7 @@ do_start() {
 do_status() {
     local name running
     name=$(serve_name "$1")
+    apply_host_env
     if ! running=$(docker inspect --format '{{.State.Running}}' "$name" 2>/dev/null); then
         echo "serve: $name missing"
     elif [[ "$running" != true ]]; then
@@ -375,14 +409,65 @@ drop_line() {
     tmp_dir=""
 }
 
-# need_linux: refuse, writing nothing, unless this is a Linux host.
-need_linux() {
-    [[ "$(uname -s)" == Linux ]] || die "Linux only: the host service runs on a Linux host (macOS, Windows and WSL are not supported yet)"
+# platform: print linux, wsl2 or macos for this host; fail on anything else. CODEO_PROC_VERSION is the file read for
+# "microsoft" (default /proc/version).
+platform() {
+    case "$(uname -s)" in
+        Darwin) echo macos ;;
+        Linux)
+            if grep -qi microsoft "${CODEO_PROC_VERSION:-/proc/version}" 2>/dev/null; then echo wsl2; else echo linux; fi
+            ;;
+        *) return 1 ;;
+    esac
+}
+
+# need_platform: set host_platform, or refuse (writing nothing) unless this is Linux, macOS or WSL2.
+host_platform=""
+need_platform() {
+    host_platform=$(platform) || die "unsupported host: the host service runs on Linux, macOS and WSL2"
+}
+
+# tool_dirs: the directories of docker, git and gh as found now, de-duplicated, colon-separated.
+tool_dirs() {
+    local t p d acc=""
+    for t in docker git gh; do
+        p=$(command -v "$t" 2>/dev/null) || continue
+        [[ "$p" == /* ]] || continue
+        d=$(dirname -- "$p")
+        case ":$acc:" in *":$d:"*) ;; *) acc="${acc:+$acc:}$d" ;; esac
+    done
+    printf '%s\n' "$acc"
+}
+
+# write_conf <home> <repo_url> <container_script> <user> <port>: write serve.conf in the serve home. Everything recorded is validated here and again when read.
+write_conf() {
+    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 tools dhost="" dcfg="" ctx
+    tools=$(tool_dirs)
+    if [[ -n "$tools" ]]; then valid_conf_path "$tools" || die "the directories of docker, git and gh ($tools) have characters that cannot be recorded; use A-Z a-z 0-9 . _ / + - only"; fi
+    ctx=$(docker context show 2>/dev/null) || ctx=default
+    if [[ -n "$ctx" && "$ctx" != default ]]; then
+        dhost=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null) || dhost=""
+        [[ -z "$dhost" ]] || valid_conf_setting "$dhost" || die "the docker host of the context $ctx has characters that cannot be recorded"
+    fi
+    if [[ "$host_platform" == macos ]]; then
+        # An empty config (no credential helper): a build under sshd must not need the locked keychain.
+        dcfg="$home_d/docker-config"
+        valid_conf_setting "$dcfg" || die "the docker config directory $dcfg has characters that cannot be recorded"
+        mkdir -p "$dcfg"
+        printf '{}\n' >"$dcfg/config.json"
+    fi
+    mkdir -p "$home_d"
+    {
+        printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\n' "$repo_url" "$container_script" "$user" "$port" "$(owner_raw)"
+        [[ -z "$tools" ]] || printf 'path=%s\n' "$tools"
+        [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
+        [[ -z "$dcfg" ]] || printf 'docker_config=%s\n' "$dcfg"
+    } >"$home_d/serve.conf"
 }
 
 # cmd_install: put the key, the forced command, serve.conf and the volume in place; a second run changes nothing.
 cmd_install() {
-    need_linux
+    need_platform
     owner_from_conf=0
     init_names
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
@@ -435,8 +520,10 @@ cmd_install() {
         tmp_dir=""
         echo "serve: installed"
     fi
-    mkdir -p "$home_d"
-    printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\n' "$repo_url" "$container_script" "$user" "$port" "$(owner_raw)" >"$home_d/serve.conf"
+    if [[ "$host_platform" == wsl2 ]] && [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == *"Docker Desktop"* ]]; then
+        echo "serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution" >&2
+    fi
+    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port"
 }
 
 # The fixed script that empties the volume when a container still uses it. A constant: nothing from the
@@ -446,10 +533,11 @@ empty_script='rm -f /d/id_ed25519 /d/known_hosts /d/client.conf'
 # cmd_uninstall: remove our authorized_keys line, serve.conf and the volume (or, when a container still
 # uses the volume, the key files on it); touch nothing else. No private key is left behind.
 cmd_uninstall() {
-    need_linux
+    need_platform
     init_names
     drop_line
-    rm -f "$(serve_home)/serve.conf"
+    rm -f "$(serve_home)/serve.conf" "$(serve_home)/docker-config/config.json"
+    rmdir "$(serve_home)/docker-config" 2>/dev/null || true
     if ! command -v docker >/dev/null 2>&1; then
         echo "serve: docker not found; the volume $serve_volume was not checked"
     elif volume_exists; then
@@ -464,10 +552,11 @@ cmd_uninstall() {
 
 # cmd_check: print one line per part and succeed only when all are present.
 cmd_check() {
-    need_linux
+    need_platform
     init_names
     local ok=0 conf
     conf="$(serve_home)/serve.conf"
+    echo "platform: $host_platform"
     if has_line; then echo "authorized_keys line: present"; else echo "authorized_keys line: missing"; ok=1; fi
     if [[ -f "$conf" ]]; then echo "serve.conf: present"; else echo "serve.conf: missing"; ok=1; fi
     if command -v docker >/dev/null 2>&1 && has_volume; then echo "volume $serve_volume: present"; else echo "volume $serve_volume: missing"; ok=1; fi
