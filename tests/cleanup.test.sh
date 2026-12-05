@@ -194,7 +194,45 @@ push_branch codeo-live/7/web-b
 push_branch codeo-live/7/alice/web-a
 push_branch codeo-live/7/bob/web-a
 assert_eq "lines" "7${tab}proven${tab}-${tab}-
-7${tab}leftover${tab}git push origin --delete codeo-live/7/alice/web-a codeo-live/7/bob/web-a codeo-live/7/web-b" "$(run_cleanup)"
+7${tab}leftover${tab}git push origin --delete codeo-live/7/alice/web-a codeo-live/7/web-b
+7${tab}leftover${tab}left for bob: codeo-live/7/bob/web-a" "$(run_cleanup)"
+
+case_desc="another login's live branch gets a note row, not a delete"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch codeo-live/7/alice/laptop
+push_branch codeo-live/7/bob/desk
+push_branch codeo-claim/7
+assert_eq "lines" "7${tab}proven${tab}-${tab}-
+7${tab}leftover${tab}git push origin --delete codeo-claim/7 codeo-live/7/alice/laptop
+7${tab}leftover${tab}left for bob: codeo-live/7/bob/desk" "$(run_cleanup)"
+
+case_desc="the caller's login matches a branch label case-insensitively"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch codeo-live/7/Alice/laptop
+assert_eq "lines" "7${tab}proven${tab}-${tab}-
+7${tab}leftover${tab}git push origin --delete codeo-live/7/Alice/laptop" "$(run_cleanup)"
+
+case_desc="only another login's branch gives only a note row"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch codeo-live/7/bob/desk
+assert_eq "lines" "7${tab}proven${tab}-${tab}-
+7${tab}leftover${tab}left for bob: codeo-live/7/bob/desk" "$(run_cleanup)"
+
+case_desc="an unresolvable login prints no per-login branch and says so"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch codeo-live/7/alice/laptop
+push_branch codeo-live/7/bob/desk
+push_branch codeo-live/7/web-a
+push_branch codeo-claim/7
+mv "$GH_STUB_DIR/GET_user.json" "$GH_STUB_DIR/GET_user.json.off"
+assert_eq "lines" "7${tab}proven${tab}-${tab}-
+7${tab}leftover${tab}git push origin --delete codeo-claim/7 codeo-live/7/web-a
+7${tab}leftover${tab}your GitHub login could not be read, so no per-login live branch is listed: codeo-live/7/alice/laptop codeo-live/7/bob/desk" "$(run_cleanup)"
+mv "$GH_STUB_DIR/GET_user.json.off" "$GH_STUB_DIR/GET_user.json"
 
 case_desc="per-login branches with metacharacters or a third segment are not printed"
 setup_repo "7:$body"
