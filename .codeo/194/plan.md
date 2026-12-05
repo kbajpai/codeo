@@ -1,0 +1,172 @@
+# Issue #194 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/194 |
+| Branch | `feat/194-make-codeo-safe-several-engineers` |
+| Updated | 2026-12-05 |
+
+## Where this stands
+
+Exploration is done and seven questions are open (Q1-Q7). All seven child issues (#195-#201) are
+closed, so acceptance criterion 1 holds. Three read-only audits of the merged code found that
+criteria 2, 3 and 4 do not yet hold in full. The findings are below; the questions decide how much
+this workflow fixes, accepts or files. No plan draft is written until they are answered.
+
+## Questions
+
+### Q1 — Which ownership gaps does this workflow close, and which does it only record?
+
+**Why it matters:** criterion 2 says a second engineer cannot release, take over, close, stash,
+abandon, delete or overwrite another engineer's workflow, lease, signal, branch or container
+"without an explicit, recorded override". The audit found paths where they can, with nothing
+recorded. Each fix is a code change with tests, so the choice sets the plan's size.
+
+Traced in code, confirmed by reading (not run):
+- **G1** `CODEO_OWNER=alice codeo rm 12` (also `shell`, `issue --rebuild`) acts on alice's labelled
+  container and volume; the refusal text itself tells the user to set it (`.devcontainer/codeo:1052`,
+  `codeo-container.sh:266`). Nothing is recorded.
+- **G7** `intake.sh release-all <N>` deletes `waiting/*-N.md` for any login (`intake.sh:1243-1255`).
+- **G8** `claim.sh --release <N> <repo>` without a branch deletes any claim ref, no owner check
+  (`claim.sh:348-400`). The skill always passes the branch, but the branch comes from the lock.
+- **G9** `github.sh ref put|delete` accepts another login's `refs/codeo/live/<N>/<login>/...`
+  (`github.sh:259-285`). `live.sh` itself only uses the caller's own login; signals are informational.
+- **G10** `cleanup.sh:199` prints `git push origin --delete` for other logins' live-signal branches,
+  which close step 15 says never to do. It only prints, and only for proven-finished issues.
+
+**Options:** fix G1, G7, G8, G9 and G10 with tests, each refusal naming the override that lifts it
+and recording it (my recommendation: they are the cells of the criterion's own verb x object matrix)
+· fix G1 and G8 only (the destructive ones) and file G7, G9, G10 · fix none, document them as
+accepted · you name another set.
+
+**Answer:**
+
+### Q2 — What should `CODEO_OWNER` mean for containers?
+
+**Why it matters:** it is today both the owner identity and the only way past the owner gate, so any
+engineer can act as any other and nothing is written down. It is also not the GitHub login (it
+defaults to `id -un`). The fix for G1 depends on what the variable is for.
+*Identity only*: the gate compares the GitHub login (`gh api user`) with the label, and the variable
+is dropped as a bypass; a refusal names `--override "<words>"`, which appends a line to the
+issue's tracking comment (`codeo-track.sh`) so the override is recorded.
+*Keep as the documented bypass*, but record its use in the tracking comment. Smaller, but the
+variable stays a way to impersonate.
+*Leave it*: documented as a trust boundary on a shared Docker daemon, where anyone who can run
+`docker` can already `docker rm` anything.
+**Options:** identity from the GitHub login, `--override` with a recorded line (my recommendation,
+it matches how `lock.sh verify --override` works) · keep the variable, record its use · leave it
+and document the trust boundary.
+
+**Answer:**
+
+### Q3 — Web-session identity: may an unverified `CODEO_GITHUB_LOGIN` satisfy an ownership check?
+
+**Why it matters:** #195 required that the variable never satisfy an ownership check. As merged,
+`codeo_whoami` trusts `$CODEO_GITHUB_LOGIN` when `CLAUDE_CODE_REMOTE=true` and `gh api user` fails
+(`lib/identity.sh:15, 30-31`), and `lock.sh` compares it like a verified login, adding only a note
+(`lock.sh:133, 178, 190`). The same unverified login becomes a lease `by:` and a signal user. This is
+a documented exception (`docs/handoff.md` about hosted sessions), because a hosted session has no
+`gh` login to verify. On a machine with git credentials but no `gh` login, setting both variables
+passes `verify` as another user.
+**Options:** an unverified login may identify the actor for display but never satisfies `verify`;
+the hosted session passes with `--override "<words>"` and a recorded line (my recommendation; matches
+#195's text and costs a hosted-session engineer one phrase per step) · keep as is and say in
+`docs/handoff.md` that hosted sessions are outside the guarantee for criterion 2 · restrict the
+fallback to a token the session proves (not available to this script, so I do not see a way).
+
+**Answer:**
+
+### Q4 — The legacy fallbacks: close them now, or accept and document?
+
+**Why it matters:** four places treat old or missing records as "yours" or "nobody's", each so
+workflows begun before #195-#199 keep working:
+- **G4** `lock.sh verify` passes when no owner is recorded and the issue has no assignee (`lock.sh:175-199`).
+- **G2** an unlabelled `codeo-<N>` container or volume counts as the caller's (`codeo:1047-1049`,
+  `codeo-container.sh:261-263`); the credential volumes are unlabelled and ungated, and image removal is not owner-gated.
+- **G6** a lease whose `by:` is an email (codeo 1.0.14 and earlier) is matched on `git config user.email` (`intake.sh:765-767`).
+- **G11** a draft with no dot in its name (before #198) is treated as the caller's (`intake.sh:228-241`).
+Closing them breaks any project mid-workflow on an older codeo, and the version-skew check (#200)
+only warns for some of them.
+**Options:** accept all four, document each in `docs/handoff.md` as a legacy fallback with the
+release that may remove it, and file one issue to remove them after v1.1.0 (my recommendation:
+criterion 2 is about live workflows, and v1.1.0 is the clean cut) · close G4 and G6 now, accept G2
+and G11 · close all four now.
+
+**Answer:**
+
+### Q5 — Which fail-open findings are fixed here?
+
+**Why it matters:** criterion 3. The audit found these (each traced in code):
+- **F1** `inflight.sh:97-103` and `overlap.sh:219-229` fetch only the clone's configured refspec. In a
+  single-branch clone they print "no other workflow in flight" / nothing, exit 0, so a second engineer
+  sees no overlap. `init` works around it with a full fetch; `cleanup.sh:77` refuses such a clone.
+- **F2** a lease file with a missing or mangled `issue:` line reads as "not held" (`intake.sh:743-748`), so another issue's `take` overwrites it. Needs a record codeo's writers do not produce.
+- **F3** `claim.sh` accepts an empty login and records `Claimant: unknown` (`claim.sh:~253`); only the skill prose stops it.
+- **F4** `qc-verdict.sh:55, 60-62` hides `git ls-tree`/`git diff` failures with `|| true` (hard to trigger: `merge-base` already forced both refs to resolve).
+- **F5** the default repo `kbajpai/codeo` remains in `codeo-track.sh`, `codeo-container.sh` and the sandbox script, though #199's text listed removing it (C11).
+**Options:** fix F1, F2 and F3 with tests, make F4 refuse, and file F5 as its own issue because it
+touches the generated container scripts (my recommendation) · fix F1-F5 · fix F1 only and file the rest.
+
+**Answer:**
+
+### Q6 — The live repository does not have the #201 rulesets. How is that handled?
+
+**Why it matters:** criterion 4 says the settings the guards rely on are checked by `codeo doctor`.
+Running `scripts/doctor.sh` and `tools/rulesets.sh check` against `kbajpai/codeo` today gives three
+failures: the live `default branch` ruleset has 0 required approvals, no code-owner review and an
+`always` admin bypass (the file has 1, code-owner on, `pull_request` mode); and the
+`issue branches: no force-push, no delete` ruleset does not exist live. #201's plan Task 9
+("apply after merge") was never run. So today a second collaborator could force-push or delete an
+issue branch, and the release checklist step 4 has not been carried out. Applying rulesets changes
+the repository's settings, which is the engineer's action and not an agent's.
+**Options:** the plan ends with an engineer task, `bash tools/rulesets.sh apply` then
+`bash tools/rulesets.sh check` and `bash scripts/doctor.sh`, each required to exit 0, before the
+tracker closes (my recommendation) · you apply them before the plan is executed and I only add the
+verification task · leave the live repository as is and say in the tracker that criterion 4 holds
+for the files only (I would not, as the criterion is about what the guards rely on).
+
+**Answer:**
+
+### Q7 — Which of the documentation, doctor and checklist gaps in criterion 4 are filled?
+
+**Why it matters:** the audit's settings table found these reliance points missing at least one of
+documented / checked by doctor / listed in the release checklist:
+- token scope `project` (documented and checked, not in the checklist);
+- project board `Status` options Ready, In progress, In review, Done, Backlog (`board.sh:150-152`; doctor only runs `gh project view`);
+- the claim ref `codeo-claim/<N>` is create-only and `codeo-live/*` is writable: the guards assume no ruleset blocks them, and nothing checks it; `issue-branches.json` deliberately excludes both;
+- `issue/**` is in `issue-branches.json` and the checklist, but `doctor`'s `ruleset-branches` derives its prefixes from `labelTypes` plus `chore`, so a ruleset without `issue/**` passes;
+- CODEOWNERS path coverage is checked by `tools/rulesets.sh`, not by doctor (doctor checks the file exists);
+- `qc-verdict` from the base branch's `pull_request_target` workflow: doctor checks the integration id, not the source;
+- merge methods and `delete_branch_on_merge`: nothing relies on them (`close` handles squash, merge and rebase), so I read them as not guard settings.
+**Options:** add a doctor row or tighten an existing one for the Status options, `issue/**`, CODEOWNERS
+paths and the claim/live-ref assumption; add the token scope and these checks to the release checklist
+and `docs/troubleshooting.md`; leave the `qc-verdict` source and merge methods undocumented as not
+relied on (my recommendation) · the same, plus a documented stance on merge methods · documentation
+and checklist lines only, no new doctor rows · you name another set.
+
+**Answer:**
+
+## Notes
+
+Findings carried to the plan, recorded here so the questions above can stay short:
+
+- Criterion 1 holds: #195-#201 are all closed (closed 2026-11-27 to 2026-12-04).
+- Held to the audit's own limits: the ownership and fail-closed audits read code and ran nothing;
+  the settings audit ran `doctor.sh`, `tools/rulesets.sh check` and read-only `gh api` calls.
+  Not read: `hooks/*.sh` beyond a grep, and `codeo-track.sh`.
+- Findings I leave out of the questions because the archived dossiers deliberately deferred them or
+  they are not ownership or fail-closed cells: #196's F22, F25, F27, F28, F31,
+  F33, F35, F37, F38), #198 F2-F6 and #199 F4, F8-F13, C9, C10 and C14, the tracker-comment write
+  race (#197 F2, no compare-and-swap in the comment API), and `board.sh set` without `--from`
+  (a status guard, not an owner guard). The plan lists them in one `/codeo:issue` follow-up unless
+  you say otherwise; an explicit choice here, not a default.
+- The other workflow in flight, #268, is at `init` with no footprint and no changed files, so there
+  is no overlap to raise yet. The footprint is compared once the plan's files are known.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-05 — Q1-Q7 raised · cost: codeo 1.0.14 · 6m · fable-5-2 73k in + 679k cached / 7k out · sonnet-5-5 535k in + 10.6M cached / 54k out
