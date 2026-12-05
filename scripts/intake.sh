@@ -774,7 +774,7 @@ own_issue_or_die() {
     local line
     [[ -f $CODEO_STATE_DIR/active && $(codeo_lock_field issue | sed 's/^#//') == "$1" ]] ||
         die "#$1 is not yours to change — this checkout's lock does not name #$1"
-    line=$(bash "$(dirname "${BASH_SOURCE[0]}")/lock.sh" verify --no-live 2>&1) ||
+    line=$(bash "$(dirname "${BASH_SOURCE[0]}")/lock.sh" verify --no-live --recorded-override 2>&1) ||
         die "#$1 is not yours to change — ${line##*$'\n'}"
 }
 

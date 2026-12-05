@@ -289,6 +289,41 @@ assert_eq "exit" 1 "$rc"
 assert_contains "msg" "could not check" "$err"
 assert_eq "nothing recorded" 0 "$(grep -c 'override:' "$repo/.codeo/38/init.md")"
 
+hosted() { GH_STUB_USER=FAIL CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN="${1:-alice}" run_verify --no-live --recorded-override; }
+rec_line() { printf -- '- 2026-12-05 — override: %s over unverified: "x"\n' "$1"; }
+
+case_desc="recorded_override_carries_for_same_login"
+setup alice "$(printf '\n## Notes\n\n'; rec_line alice)"; write_lock alice
+before=$(cat "$repo/.codeo/38/init.md")
+hosted alice
+assert_eq "exit" 0 "$rc"
+assert_eq "line" "lock: verified #38 as alice (by recorded override)" "$out"
+assert_eq "init.md untouched" "$before" "$(cat "$repo/.codeo/38/init.md")"
+
+case_desc="recorded_override_of_another_login_does_not_carry"
+setup alice "$(printf '\n## Notes\n\n'; rec_line bob)"; write_lock alice
+hosted alice
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "is not verified (hosted web session)" "$err"
+
+case_desc="recorded_override_does_not_lift_owner_refusal"
+setup alice "$(printf '\n## Notes\n\n'; rec_line alice)"; write_lock bob
+hosted alice
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "locked by bob" "$err"
+
+case_desc="recorded_override_without_notes_refuses"
+setup alice; write_lock alice
+hosted alice
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "is not verified (hosted web session)" "$err"
+
+case_desc="recorded_override_on_unreadable_init_refuses"
+setup alice "$(printf '\n## Notes\n\n'; rec_line alice)"; write_lock alice
+rm -f "$repo/.codeo/38/init.md"
+hosted alice
+assert_eq "exit" 1 "$rc"
+
 case_desc="verified User login still passes"
 setup carol; write_lock carol
 GH_STUB_USER='{"login":"carol","type":"User"}' run_verify

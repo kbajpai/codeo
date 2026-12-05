@@ -20,7 +20,7 @@
 #       records the codeo version that took it on a `codeo: <version>` line after `host:`, and the login
 #       on a `user:` line after that.
 #
-#   lock.sh verify [--override "<words>"] [--confirm-live "<words>"] [--no-live]
+#   lock.sh verify [--override "<words>"] [--confirm-live "<words>"] [--no-live] [--recorded-override]
 #       Exit 0 and "lock: verified #<N> as <login>" when the acting login owns the locked issue and is verified
 #       (a web session's unverified $CODEO_GITHUB_LOGIN never is: it is refused with "codeo: <login> is
 #       not verified (hosted web session) ..." and passes only with --override, recorded as
@@ -31,6 +31,11 @@
 #       line in <state>/<N>/*.md, or <state>/done/<N>/*.md once archived) is newer than this codeo or not X.Y.Z; no stamp, or an equal or
 #       older one, passes. --override passes one ownership refusal (never a version refusal)
 #       and records an `override:` line under ## Notes of the local init.md.
+#       --recorded-override (used by intake.sh lease wait / release-all) lifts only the unverified
+#       refusal, and only when ## Notes of the issue's local init.md already holds
+#       `- <date> — override: <this login> over unverified: "..."`: it prints "lock: verified #<N> as
+#       <login> (by recorded override)" and writes nothing. It never lifts an owner or lock-user
+#       refusal or a version refusal (the skew check still runs); an unreadable or absent init.md refuses.
 #       After ownership and version pass, unless --no-live, it asks `live.sh others` who else is live on
 #       the issue and drops the sessions already confirmed in this checkout (<git dir>/codeo-live-confirmed,
 #       lines <N><TAB><user><TAB><machine>). Any left: exit 3 and one "codeo: #<N> is live in another
@@ -94,6 +99,23 @@ stale_local() {
 }
 
 same_login() { [[ ${1,,} == "${2,,}" ]]; }
+
+# recorded_override <file> <login>: succeeds when a line under ## Notes of <file> reads
+# `- <date> — override: <login> over unverified: "...` for this login (compared by same_login).
+# Fails closed: an unreadable file, no ## Notes or no such line is a failure. Writes nothing.
+recorded_override() {
+    local file=$1 login=$2 lines=() l in_notes= re='^- [0-9-]+ — override: ([^ ]+) over unverified: "'
+    [[ -f $file && -r $file ]] || return 1
+    mapfile -t lines < "$file" || return 1
+    for l in ${lines[@]+"${lines[@]}"}; do
+        if [[ $l == '## '* ]]; then
+            if [[ $l == '## Notes' ]]; then in_notes=1; else in_notes=; fi
+            continue
+        fi
+        if [[ -n $in_notes && $l =~ $re ]] && same_login "${BASH_REMATCH[1]}" "$login"; then return 0; fi
+    done
+    return 1
+}
 
 # The local dossier file of <issue>: live, else archived under done/. Prints nothing when absent.
 local_init() {
@@ -273,13 +295,14 @@ record_confirmed() {
 
 verify() {
     local skew override= have_override= row login type n branch locked_user rc=0 file line
-    local confirm= have_confirm= no_live= live_rows=() live_unreadable=
+    local confirm= have_confirm= no_live= live_rows=() live_unreadable= recorded=
     while (($#)); do
         case $1 in
             --override) have_override=1; override=${2:-}; shift; if (($# > 0)); then shift; fi ;;
             --confirm-live) have_confirm=1; confirm=${2:-}; shift; if (($# > 0)); then shift; fi ;;
             --no-live) no_live=1; shift ;;
-            *) echo "usage: lock.sh verify [--override \"<words>\"] [--confirm-live \"<words>\"] [--no-live]" >&2; return 1 ;;
+            --recorded-override) recorded=1; shift ;;
+            *) echo "usage: lock.sh verify [--override \"<words>\"] [--confirm-live \"<words>\"] [--no-live] [--recorded-override]" >&2; return 1 ;;
         esac
     done
     if [[ -n $have_confirm && -z ${confirm//[[:space:]]/} ]]; then
@@ -327,6 +350,20 @@ verify() {
     if [[ -z $refusal ]] && skew=$(version_skew "$n"); then
         echo "$skew" >&2
         return 1
+    fi
+
+    # --recorded-override: the unverified refusal alone is lifted by an override this login already
+    # recorded in the local init.md; it writes nothing, and a version refusal still stops here.
+    if [[ -n $recorded && -z $have_override && $refused_owner == unverified && $refusal == *"is not verified (hosted web session)"* ]]; then
+        if skew=$(version_skew "$n"); then
+            echo "$skew" >&2
+            return 1
+        fi
+        file=$(local_init "$n")
+        if [[ -n $file ]] && recorded_override "$file" "$login"; then
+            say "verified #$n as $login (by recorded override)"
+            return 0
+        fi
     fi
 
     if [[ -n $refusal ]]; then

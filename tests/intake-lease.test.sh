@@ -138,6 +138,12 @@ mv "$stub_plugin/scripts/lock.sh" "$stub_plugin/scripts/lock-real.sh"
 cat > "$stub_plugin/scripts/lock.sh" <<'STUB'
 #!/usr/bin/env bash
 [[ ${1:-} == verify ]] || exit 1
+if [[ ${LOCK_VERIFY_HOSTED:-} == 1 ]]; then
+    # A hosted session: passes only with --recorded-override and a matching line in the dossier.
+    if [[ " $* " == *" --recorded-override "* ]] && grep -qE '^- [0-9-]+ — override: [^ ]+ over unverified: "' .codeo/7/init.md 2>/dev/null; then exit 0; fi
+    echo "codeo: alice is not verified (hosted web session)" >&2
+    exit 1
+fi
 [[ ${LOCK_VERIFY_RC:-1} == 0 ]] || echo "lock: the verified login is not this issue's owner" >&2
 exit "${LOCK_VERIFY_RC:-1}"
 STUB
@@ -2163,6 +2169,24 @@ assert_contains "line" "intake: #9 is not yours to change — " "$err"
 assert_eq "origin unchanged" "$before" "$(git -C "$o" rev-parse codeo/intake)"
 assert_contains "wait stays" "waiting/dev-9.md" "$(leases_on "$o")"
 assert_eq "no change hook" 0 "$(changes)"
+
+for verb in release-all wait; do
+    case_desc="hosted_${verb//-/_}_after_override_passes"
+    o=$(origin_with); c=$(clone_of "$o")
+    mkdir -p "$c/.codeo/7"
+    printf '# Init\n\n## Notes\n\n- 2026-12-05 — override: alice over unverified: "x"\n' > "$c/.codeo/7/init.md"
+    if [[ $verb == wait ]]; then args=(lease wait dev 7); else args=(lease release-all 7); fi
+    LOCK_VERIFY_HOSTED=1 run_full "$c" "${args[@]}"
+    assert_eq "exit" 0 "$status"
+
+    case_desc="hosted_${verb//-/_}_without_override_refuses"
+    o=$(origin_with); c=$(clone_of "$o")
+    mkdir -p "$c/.codeo/7"
+    printf '# Init\n\n## Notes\n\n' > "$c/.codeo/7/init.md"
+    LOCK_VERIFY_HOSTED=1 run_full "$c" "${args[@]}"
+    assert_eq "exit" 1 "$status"
+    assert_contains "line" "is not yours to change" "$err"
+done
 
 case_desc="release_all_by_the_owner_still_works"
 o=$(origin_with)
