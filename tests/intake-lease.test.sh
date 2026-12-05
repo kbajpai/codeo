@@ -2040,6 +2040,37 @@ assert_eq "hooks ran once" "start preflight activate" "$(hooks_run)"
 assert_eq "one stolen record" 1 "$(stolen_files | grep -c . || true)"
 assert_contains "caller holds" "checkout: box-b" "$(lease_on dev)"
 
+# --- F2 (#194): a lease record with no readable issue line is unreadable, not free -------------------
+
+# Publishes a dev lease with by: and checkout: but no issue: line, as another engineer's checkout.
+unreadable_world() {
+    fresh_env
+    t=$(mktemp -d "$scratch_root/unreadable.XXXXXX")
+    git clone -q -b codeo/intake "$o" "$t"
+    mkdir -p "$t/.codeo/intake/leases"
+    printf 'by:      carol\ncheckout: box-z\nsince:   2030-01-01T00:00:00Z\n' > "$t/.codeo/intake/leases/dev.md"
+    git -C "$t" add -f .codeo/intake/leases/dev.md
+    git -C "$t" commit -qm "a lease with no issue line"
+    git -C "$t" push -q origin codeo/intake
+    rm -rf "$t"
+    before=$(git -C "$o" rev-parse codeo/intake)
+}
+
+for verb in take check release; do
+    case_desc="a_lease_without_an_issue_line_is_not_free ($verb)"
+    unreadable_world
+    case $verb in
+        take) run_full "$c" lease take dev 9 x ;;
+        check) run_full "$c" lease check dev 9 ;;
+        release) run_full "$c" lease release dev 9 ;;
+    esac
+    assert_eq "exit" 2 "$status"
+    assert_contains "says unreadable" "dev's lease record is unreadable — nothing was changed" "$err"
+    assert_eq "origin unchanged" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+    assert_eq "no hooks" "" "$(cat "$HOOK_LOG")"
+    assert_eq "no change hook" 0 "$(changes)"
+done
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

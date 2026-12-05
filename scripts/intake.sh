@@ -740,10 +740,23 @@ on_origin() {
     [[ -n $there ]] && git cat-file -e "$there:$1" 2>/dev/null
 }
 
-# The issue holding <lease path> at <commit>, or nothing.
+# The issue holding <lease path> at <commit>, or nothing when there is no such file. Status 1 (and
+# nothing on stdout) when the file is there but names no issue: a record that cannot be read is not a
+# free lease. Callers that act on the answer test the status; under set -e an unguarded assignment
+# from it ends the script.
 holder() {
     [[ -n $1 ]] || return 0
-    field "$1" "$2" issue | sed 's/^#//'
+    git cat-file -e "$1:$2" 2>/dev/null || return 0
+    local issue
+    issue=$(field "$1" "$2" issue | sed 's/^#//')
+    [[ -n $issue ]] || return 1
+    echo "$issue"
+}
+
+# Says the lease record for <resource> cannot be read, and ends the verb with exit 2 ("could not check").
+unreadable_lease() {
+    echo "intake: $1's lease record is unreadable — nothing was changed" >&2
+    exit 2
 }
 
 # The value of <key>: in the lease file <path> at <commit>, or nothing.
@@ -971,7 +984,7 @@ lease() {
                         ;;
                 esac
             else
-                held=$(holder "$(origin_tip)" "$path")
+                held=$(holder "$(origin_tip)" "$path") || unreadable_lease "$resource"
             fi
             if [[ $held == "$issue" ]]; then
                 # An old lease records no checkout: it is the issue's alone and asks for no login.
@@ -1001,7 +1014,7 @@ lease() {
             ! is_env "$resource" || env_base_check "$resource"
             for ((attempt = 1; attempt <= attempts; attempt++)); do
                 parent=$(tip "$path" "$waiting")
-                held=$(holder "$(origin_tip)" "$path")
+                held=$(holder "$(origin_tip)" "$path") || unreadable_lease "$resource"
                 if [[ $held == "$issue" ]]; then
                     held_in=$(field "$(origin_tip)" "$path" checkout)
                     same_holder "$(origin_tip)" "$path" ||
@@ -1220,7 +1233,7 @@ lease() {
         release)
             for ((attempt = 1; attempt <= attempts; attempt++)); do
                 parent=$(tip "$path")
-                held=$(holder "$(origin_tip)" "$path")
+                held=$(holder "$(origin_tip)" "$path") || unreadable_lease "$resource"
                 if [[ -z $held ]]; then
                     rm -f "$path"
                     echo "intake: $resource is not leased"
