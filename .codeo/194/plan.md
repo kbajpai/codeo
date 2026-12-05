@@ -8,7 +8,8 @@
 
 ## Where this stands
 
-Plan approved and written to `docs/plans/2026-12-05-verify-multi-engineer-safety-194.md` (unstaged). The footprint is committed; the overlap check is next.
+Plan approved and written to `docs/plans/2026-12-05-verify-multi-engineer-safety-194.md` (unstaged).
+The overlap check found #268 changing the same container scripts; Q9 is open and `## Outcome` stays pending until it is answered.
 
 ## Questions
 
@@ -167,6 +168,26 @@ and `gh` required on every host that runs a codeo command.
 **Answer:**
 GitHub login. (Engineer, 2026-12-05: "GitHub login", the second option; recorded by the skill.)
 
+### Q9 — #268 plans to change the same container scripts. How do the two workflows share them?
+
+**Why it matters:** `overlap.sh 194` found 23 overlaps with #268 (branch `feat/268-run-issue-containers-pool-macos`,
+assignee kbajpai, step `plan`, plan `docs/plans/2026-12-05-host-pool-268.md`, container `codeo-268` live
+2m ago). The ones that matter: `templates/containers/**` and `templates/containers.manifest`; the
+rendered `.devcontainer/codeo`, `codeo-serve.sh`, `codeo-track.sh`, `codeo.1`, `README.md`;
+`docs/troubleshooting.md`; and the tests `serve.test.sh`, `codeo-command.test.sh`, `completion.test.sh`,
+`host-launch.test.sh`, `containers.test.sh`. Both change `codeo-track.sh` (mine adds the `override` verb),
+`codeo` and `codeo-serve.sh` (mine moves the owner to the GitHub login). Both restamp the templates, so the
+manifest and the revision numbers will conflict whichever merges second, and #268's pool picks a host
+by owner, so the owner rule underneath it is the thing I change. Nothing here is an exclusive resource.
+**Options:** sequence after #268: my container tasks (9-11, the tracker verb, the owner gate and the
+re-render) wait until #268 merges, and tasks 1-8 and 12-16 go ahead now, since they touch none of its
+files (my recommendation: the restamp and `codeo-serve.sh` conflicts are mechanical but the owner
+rule changes what #268's pool code compares, which is better read after it lands) · proceed and
+coordinate: both go ahead and whichever merges second rebases and restamps · re-scope: drop tasks 9-11 from this
+plan and file the container owner gate as its own issue, leaving criterion 2 open for G1.
+
+**Answer:**
+
 ## Notes
 
 Findings carried to the plan, recorded here so the questions above can stay short:
@@ -202,3 +223,4 @@ _Pending — written at the hand-off._
 - 2026-12-05 — Q1-Q7 raised · cost: codeo 1.0.14 · 6m · fable-5-2 73k in + 679k cached / 7k out · sonnet-5-5 535k in + 10.6M cached / 54k out
 - 2026-12-05 — Q1-Q7 answered ("Go with your picks"), plan drafted, Q8 raised · cost: codeo 1.0.14 · codeo 1.0.14 · 3m · sonnet-5-5 148k in + 1.2M cached / 27k out
 - 2026-12-05 — Q8 answered (GitHub login), draft reworked for it · cost: codeo 1.0.14 · 6m · sonnet-5-5 166k in + 2M cached / 33k out
+- 2026-12-05 — plan approved and written; overlap with #268 raised as Q9 · cost: codeo 1.0.14 · 7m · sonnet-5-5 172k in + 2.5M cached / 35k out
