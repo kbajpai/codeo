@@ -334,6 +334,20 @@ doctor_ruleset_review_requires_codeowners_paths() {
     grep -q '^ok ruleset-review: ' <<<"$out" || fail "no ok line: $out"
 }
 
+doctor_ruleset_review_accepts_covering_codeowners() {
+    echo "$healthy" > .codeo/config.json
+    local body
+    for body in $'* @team\n' $'/** @team\n' $'.github/ @a\n.codeo/ @a\n' $'/.github/** @a\n/.codeo/** @a\n' \
+        $'.github/** a@b.co\n.codeo/config.json @a\n' $'**\t@team\n'; do
+        GH_CODEOWNERS_BODY=$body run
+        grep -q '^ok ruleset-review: ' <<<"$out" || fail "covering CODEOWNERS refused ($body): $out"
+    done
+    GH_CODEOWNERS_BODY=$'/docs/ @a\n' run
+    grep -qxF 'fail ruleset-review: CODEOWNERS lacks an entry for /.github/, /.codeo/config.json' <<<"$out" || fail "uncovering file accepted: $out"
+    GH_CODEOWNERS_BODY=$'* \n# * @a\n' run
+    grep -q '^fail ruleset-review: CODEOWNERS lacks' <<<"$out" || fail "ownerless star accepted: $out"
+}
+
 doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs() {
     echo "$healthy" > .codeo/config.json
     run
@@ -1314,7 +1328,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_ignores_the_project_scope_without_a_board doctor_fails_when_a_suite_command_is_not_installed \
     doctor_fails_when_the_ruleset_lacks_a_required_check doctor_reports_every_failure_not_only_the_first \
     doctor_survives_an_unusable_config \
-    doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_wants_only_cut_prefixes doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read \
+    doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_wants_only_cut_prefixes doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_review_accepts_covering_codeowners doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read \
     doctor_priority_labels_ok_when_all_four_exist doctor_priority_labels_fail_names_the_missing_one \
     doctor_priority_labels_fail_when_labels_cannot_be_read doctor_priority_labels_say_nothing_when_off \
     doctor_priority_labels_say_nothing_when_the_config_is_unusable \

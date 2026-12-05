@@ -144,6 +144,29 @@ else
     fi
 fi
 
+# codeowners_covers <path> <text>: succeeds when a CODEOWNERS line with at least one owner (an @name or an
+# email) has a pattern that covers <path> (/.github/ or /.codeo/config.json). Comments and blank lines are
+# ignored; last-match-wins precedence is not modelled.
+codeowners_covers() {
+    local want=$1 text=$2 line pat rest
+    local -a pats
+    case $want in
+        /.github/) pats=(.github/ /.github/ .github/** /.github/**) ;;
+        /.codeo/config.json) pats=(.codeo/ /.codeo/ .codeo/** /.codeo/** .codeo/config.json /.codeo/config.json) ;;
+        *) return 1 ;;
+    esac
+    pats+=('*' '/*' '**' '/**')
+    while IFS= read -r line || [[ -n $line ]]; do
+        read -r pat rest <<<"$line"
+        [[ -z $pat || $pat == \#* || $rest != *@* ]] && continue
+        local o have=0
+        for o in $rest; do [[ $o == \#* ]] && break; [[ $o == *@* ]] && { have=1; break; }; done
+        [[ $have -eq 1 ]] || continue
+        for o in "${pats[@]}"; do [[ $pat == "$o" ]] && return 0; done
+    done <<<"$text"
+    return 1
+}
+
 # config-keys: every key the config holds, at every level, must be in lib/config-keys.tsv, else it is a typo
 # or was written for a newer codeo and no codeo reads it. One line names every unknown key; one known key
 # at the same level a single edit away is offered as the likely intent. A trailing .* in the table marks a
@@ -406,7 +429,7 @@ else
                 # The minimum every project using the config pin needs; tools/rulesets.sh check keeps the longer list.
                 lackp=()
                 for cp in /.github/ /.codeo/config.json; do
-                    grep -qE "^${cp//./\\.}[[:space:]]+@" <<<"$text" || lackp+=("$cp")
+                    codeowners_covers "$cp" "$text" || lackp+=("$cp")
                 done
                 if [[ ${#lackp[@]} -gt 0 ]]; then
                     report fail ruleset-review "CODEOWNERS lacks an entry for $(printf '%s, ' "${lackp[@]}" | sed 's/, $//')"
