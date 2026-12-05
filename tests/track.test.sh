@@ -51,12 +51,13 @@ echo "$method $path" >> "$GH_STATE/calls"
 [[ -f $GH_STATE/fail ]] && exit 1
 case $method in
     GET)
+        if [[ $path == user ]]; then
+            [[ -f $GH_STATE/nologin ]] && exit 1
+            [[ $jq == .login ]] || { echo "gh-stub: user wants --jq .login" >&2; exit 1; }
+            echo "${STUB_LOGIN:-alice}"; exit 0
+        fi
         [[ -f $GH_STATE/failread ]] && exit 1
         case $path in
-            user)
-                [[ -f $GH_STATE/nologin ]] && exit 1
-                [[ $jq == .login ]] || { echo "gh-stub: user wants --jq .login" >&2; exit 1; }
-                echo "${STUB_LOGIN:-alice}"; exit 0 ;;
             repos/acme/widgets/issues/*/comments)
                 n=${path#repos/acme/widgets/issues/}; n=${n%/comments}
                 if [[ $jq != *author_association* || $jq != *startswith* ]]; then
@@ -709,6 +710,19 @@ run override 152 bob 'x' extra; assert_eq rc5 2 "$rc"
 run override 152 bob $'a\nb'; assert_eq rc6 2 "$rc"
 assert_eq nocalls "" "$(calls)"
 run --help; assert_has help "codeo-track.sh override <N> <owner> <words>" "$out"
+
+case_desc=override_verb_records_help_words_as_text
+reset; fixture 77 '| container | `c1` | box1 | active | 2026-11-01T00:00:00Z | |'
+run override 152 bob -h
+assert_eq rc 0 "$rc"; assert_eq out "" "$out"
+assert_has words '- 2026-11-22 — override: alice over bob: "-h"' "$(body 77)"
+run override 152 bob --help
+assert_eq rc2 0 "$rc"; assert_has words2 'over bob: "--help"' "$(body 77)"
+run override 152 -h 'x'
+assert_eq rc3 0 "$rc"; assert_has owner '- 2026-11-22 — override: alice over -h: "x"' "$(body 77)"
+run override -h
+assert_eq rc4 0 "$rc"; assert_has help "usage" "$(printf '%s' "$out" | tr 'A-Z' 'a-z')"
+assert_eq written 3 "$(body 77 | grep -c '^- 2026-11-22 — override:')"
 
 if ((failures)); then echo "$failures failure(s)"; exit 1; fi
 echo "all cases passed"

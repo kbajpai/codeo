@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 6
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
 # macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
@@ -525,7 +525,11 @@ main() {
         add | mark | confirm | holder | override) cur_cmd=$cmd ;;
         *) usage ;;
     esac
-    if wants_help "$@"; then
+    # override takes free text (an owner, the engineer's words) that may be -h: its help request is only a
+    # first argument, so a value is always recorded and never taken for a request to print the help.
+    if [[ $cmd == override ]]; then
+        case ${1:-} in -h | --help) help_text; exit 0 ;; esac
+    elif wants_help "$@"; then
         help_text
         exit 0
     fi
