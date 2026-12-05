@@ -4142,6 +4142,44 @@ t_remote_holder_does_not_win_over_a_local_sandbox() {
     ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "done: recorded"
 }
 
+# A host that did not answer (5) or several holders (1) stop the command even when a local sandbox of the issue
+# exists: the container may be alive on a pool host. Only "no host holds it" (3, 4) goes on to the sandbox.
+t_failed_lookup_with_a_local_sandbox_stops_for_an_unanswered_or_ambiguous_holder() {
+    local rc verb msg
+    for rc in 5 1; do
+        if [[ "$rc" -eq 5 ]]; then msg='skipped c: did not answer'; else msg='more than one pool host holds #5'; fi
+        for verb in "rm 5" "rm 5 --force" "shell 5"; do
+            cm_setup "$current-$rc-${verb// /_}"
+            pool_stub
+            echo "$msg" >"$cm_dir/holder_err"
+            echo "$rc" >"$cm_dir/holder_rc"
+            : >"$cm_dir/holder_out"
+            printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+            # shellcheck disable=SC2086
+            cm_run $verb
+            [[ "$cm_status" -eq 1 && "$cm_err" == *"$msg"* ]] || fail "rc $rc $verb: exit $cm_status err=$cm_err"
+            ! grep -qE '^codeo-(sandbox|container)\.sh ' "$cm_dir/calls" || fail "rc $rc $verb: ran: $(cat "$cm_dir/calls")"
+        done
+        done_setup "$current-$rc-done"
+        pool_stub
+        echo "$msg" >"$cm_dir/holder_err"
+        echo "$rc" >"$cm_dir/holder_rc"
+        : >"$cm_dir/holder_out"
+        printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+        done_run done 5
+        [[ "$cm_status" -eq 1 && "$cm_err" == *"$msg"* ]] || fail "rc $rc done: exit $cm_status err=$cm_err"
+        ! grep -qE '^codeo-(sandbox|container)\.sh |cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "rc $rc done: ran: $(cat "$cm_dir/calls")"
+    done
+    cm_setup "$current-3"
+    pool_stub
+    echo 'pool: no pool host holds #5' >"$cm_dir/holder_err"
+    echo 3 >"$cm_dir/holder_rc"
+    : >"$cm_dir/holder_out"
+    printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
+    cm_run shell 5
+    expect_call "codeo-sandbox.sh shell 5 pwd=$cm_home"
+}
+
 t_remote_holder_with_container_flag_or_no_sandbox_runs_remotely() {
     cm_setup "$current-flag"
     pool_stub
@@ -4987,6 +5025,7 @@ cases=(
     t_shell_runs_on_the_holder_from_the_home
     t_shell_local_holder_is_today
     t_remote_holder_does_not_win_over_a_local_sandbox
+    t_failed_lookup_with_a_local_sandbox_stops_for_an_unanswered_or_ambiguous_holder
     t_remote_holder_with_container_flag_or_no_sandbox_runs_remotely
     t_rm_passes_force_and_runs_on_the_holder
     t_rm_stops_when_no_host_holds_it
