@@ -3599,7 +3599,7 @@ t_override_with_old_tracker_names_update() {
     echo 2 >"$cm_dir/track_status"
     cm_run rm 5 --override "bob is out"
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == *"codeo-track.sh has no override verb"*"codeo update"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"codeo-track.sh refused the override command"*"run codeo update"* ]] || fail "stderr: $cm_err"
     expect_no_docker_change
 }
 
