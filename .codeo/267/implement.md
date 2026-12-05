@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 6 is finished: install and check find a legacy home image (QC F26), the seed overlay and the gh storage advice are documented truthfully (F27, F28), the build passes and the whole suite passes. Next: `/codeo:qc`.
+Round 7 is finished: the setup order and the host-script refresh are fixed (QC F35, F36), `codeo serve check` reports the home container's mount (F43), and F37 to F40 are fixed. The build passes and the whole suite passes. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -191,6 +191,26 @@ Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). The secon
 - F34 (no automated test for a caller without the key) stays: it rests on sshd and `tests/serve-live.sh`.
 - Still open for the engineer: the plan's footprint gap (QC F5), and `bash tests/serve-live.sh` on a Linux host, then a real `/codeo:init` and a VS Code attach.
 
+### Round 7
+
+(send-back from qc.md round 6)
+
+**Findings checked against the code:** F35 held (a VS Code-made `codeo-home` has no `codeo-dev:` image, so `codeo serve install` in step 2 died before the rebuild in step 6). F36 held (`ensure_home` downloads only missing scripts, so an upgrader keeps an old `codeo-container.sh` and the rebuilt home container has no serve mount while `check` said present). F37, F38, F39, F40 held. F43 held and is the check that proves F36's remedy took.
+
+**Fixed:**
+- F37 (`00593b5`): on ssh exit 255 `home-launch.sh` prints ssh's last non-empty stderr line before `the host service did not answer`, and still exits 3; the stamp and manifest hash moved.
+- F35 and F36, code (`14a6692`): the install error now says `run codeo home --rebuild first` (both copies of `codeo-serve.sh`); `codeo serve check` prints `home container <name>: mounts <volume>` or `does not mount <volume>; run codeo home --rebuild` (exit 1), or `home container: not found` (no failure), trying the owner-named home container and then the legacy `codeo-home`. Tests were written first and failed first; the legacy-image fallback tests are kept.
+- F35 and F36, README (`4bf8921`): the setup is now `codeo update`, the Dockerfile edit, `codeo home --rebuild`, `codeo serve install`, `sshd`, `codeo serve check`, the seed-overlay update. No other page referred to the old step numbers.
+- F38 (`a2490c7`), F39 (`9e5f58f`, `22.3 kB`, one decimal like the neighbouring lines), F40 (`43d62d1`): the line already ended with a full stop; the missing one was mid-bullet, before "Its text".
+
+**Documentation changed:** `.devcontainer/README.md`, `docs/troubleshooting.md`, `docs/updating.md`, `changelog.d/267.md`.
+
+**Build:** `bash scripts/containers.sh --check` exits 0 and the `shell` suite's `build` (`true`) exits 0. The whole suite also passed on this tree (`all cases passed`, exit 0).
+
+**Deviations and notes:**
+- F41 (WSL), F42 (timed-out start shows as missing), F44 (`status` blind to a legacy `codeo-<N>`) and F45 (`ensure_home` hard-fails without `codeo-serve.sh`) are not fixed: non-blocking, recorded in `qc.md`. F20, F22, F23, F25, F31, F34 stand as before.
+- Still open for the engineer: the plan's footprint gap (QC F5), and `bash tests/serve-live.sh` on a Linux host, then a real `/codeo:init` and a VS Code attach.
+
 ## Log
 
 - 2026-12-04 — Q1 raised (overlap with #199) · cost: codeo 1.0.14 · 0m · sonnet-5-5 152k in + 527k cached / 3k out
@@ -202,3 +222,4 @@ Proceed and coordinate (engineer, 2026-12-04: "Proceed & Coordinate"). The secon
 - 2026-12-04 — round 4 (send-back from qc.md round 3): merged main (#199), serve names follow the owner scheme, handed to qc · cost: codeo 1.0.14 · 28m · sonnet-5-5 341k in + 11.7M cached / 51k out
 - 2026-12-04 — round 5 (send-back from qc.md round 4): template names the serve volume with the codename, F19 F21 F24 fixed, handed to qc · cost: codeo 1.0.14 · 15m · sonnet-5-5 198k in + 2.6M cached / 17k out
 - 2026-12-04 — round 6 (send-back from qc.md round 5): legacy home image, seed overlay docs, gh advice fixed, handed to qc · cost: codeo 1.0.14 · 9m · sonnet-5-5 112k in + 4M cached / 23k out
+- 2026-12-05 — round 7 (send-back from qc.md round 6): setup order, host-script refresh, check mount line, F37-F40 fixed, handed to qc · cost: codeo 1.0.14 · 17m · sonnet-5-5 110k in + 2.9M cached / 14k out
