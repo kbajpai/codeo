@@ -189,6 +189,43 @@ plan and file the container owner gate as its own issue, leaving criterion 2 ope
 **Answer:**
 Sequence after #268: tasks 9-11 wait until it merges; the rest go ahead now. (Engineer, 2026-12-05: "Go with your picks", the recommended option; recorded by the skill.)
 
+### Q10 — #268 overlap, tokens as `overlap.sh` prints them (same decision as Q9)
+
+**Why it matters:** `overlap.sh` drops an overlap as already raised only when one question quotes #268
+and the printed token verbatim. Q9 named the paths without the `glob:` form, so this question lists
+every token it still prints for #268 (branch `feat/268-run-issue-containers-pool-macos`, assignee
+kbajpai, step `plan`), and nothing else is being decided:
+
+- `glob:.devcontainer/README.md`
+- `glob:.devcontainer/codeo`
+- `glob:.devcontainer/codeo-pool.sh`
+- `glob:.devcontainer/codeo-serve.sh`
+- `glob:.devcontainer/codeo-track.sh`
+- `glob:.devcontainer/codeo.1`
+- `glob:.devcontainer/scripts/home-launch.sh`
+- `glob:docs/troubleshooting.md`
+- `glob:templates/containers.manifest`
+- `glob:templates/containers/**`
+- `glob:tests/codeo-command.test.sh`
+- `glob:tests/codeo-help.test.sh`
+- `glob:tests/codeo-pool.test.sh`
+- `glob:tests/completion.test.sh`
+- `glob:tests/containers.test.sh`
+- `glob:tests/home-launch.test.sh`
+- `glob:tests/host-launch.test.sh`
+- `glob:tests/init-overlay.test.sh`
+- `glob:tests/release.test.sh`
+- `glob:tests/serve-live.sh`
+- `glob:tests/serve-portable.test.sh`
+- `glob:tests/serve.test.sh`
+- `glob:tests/track-holder.test.sh`
+
+**Options:** proceed and coordinate · sequence after #268 · re-scope (as Q9; its answer applies to every
+token above).
+
+**Answer:**
+Sequence after #268, as Q9 decided: tasks 9-11 wait until it merges. (Engineer, 2026-12-05: "Go with your picks" at Q9, the recommended option; applied here by the skill, not asked again.)
+
 ## Notes
 
 Findings carried to the plan, recorded here so the questions above can stay short:
@@ -212,7 +249,7 @@ Findings carried to the plan, recorded here so the questions above can stay shor
 files:      scripts/qc-verdict.sh, scripts/inflight.sh, scripts/overlap.sh, scripts/intake.sh, scripts/claim.sh, scripts/github.sh, scripts/cleanup.sh, scripts/lock.sh, scripts/doctor.sh, templates/containers/**, templates/containers.manifest, .devcontainer/**, .sbx/**, tests/**, docs/handoff.md, docs/troubleshooting.md, docs/release-checklist.md, changelog.d/194.md, docs/plans/2026-12-05-verify-multi-engineer-safety-194.md
 wiki:       none
 exclusive:  none
-sequenced:  after #268 — tasks 9-11 (the container scripts) wait for it to merge; it changes the same scripts and restamps the same templates (Q9)
+sequenced:  after #268 — tasks 9-11 (the container scripts) wait for it to merge; it changes the same scripts and restamps the same templates (Q9, Q10)
 ```
 
 ## Outcome
