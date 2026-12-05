@@ -8,10 +8,8 @@
 
 ## Where this stands
 
-Exploration is done and seven questions are open (Q1-Q7). All seven child issues (#195-#201) are
-closed, so acceptance criterion 1 holds. Three read-only audits of the merged code found that
-criteria 2, 3 and 4 do not yet hold in full. The findings are below; the questions decide how much
-this workflow fixes, accepts or files. No plan draft is written until they are answered.
+Q1-Q7 are answered. The plan is drafted (`.codeo/194/plan-draft.md`, 16 tasks) but one of its
+decisions departs from Q2's wording, so Q8 is open and the draft is not approved yet.
 
 ## Questions
 
@@ -40,6 +38,7 @@ and recording it (my recommendation: they are the cells of the criterion's own v
 accepted · you name another set.
 
 **Answer:**
+Fix G1, G7, G8, G9 and G10 with tests; each refusal names the override that lifts it and records it. (Engineer, 2026-12-05: "Go with your picks & the /codeo:plan", the recommended option; recorded by the skill.)
 
 ### Q2 — What should `CODEO_OWNER` mean for containers?
 
@@ -58,6 +57,7 @@ it matches how `lock.sh verify --override` works) · keep the variable, record i
 and document the trust boundary.
 
 **Answer:**
+Container identity comes from the GitHub login; `CODEO_OWNER` stops being a bypass; `--override "<words>"` lifts a refusal and appends a recorded line to the issue's tracking comment. (Engineer, 2026-12-05: "Go with your picks & the /codeo:plan", the recommended option; recorded by the skill.)
 
 ### Q3 — Web-session identity: may an unverified `CODEO_GITHUB_LOGIN` satisfy an ownership check?
 
@@ -75,6 +75,7 @@ the hosted session passes with `--override "<words>"` and a recorded line (my re
 fallback to a token the session proves (not available to this script, so I do not see a way).
 
 **Answer:**
+An unverified login may identify the actor for display but never satisfies `verify`; a hosted session passes with `--override "<words>"` and a recorded line. (Engineer, 2026-12-05: "Go with your picks & the /codeo:plan", the recommended option; recorded by the skill.)
 
 ### Q4 — The legacy fallbacks: close them now, or accept and document?
 
@@ -93,6 +94,7 @@ criterion 2 is about live workflows, and v1.1.0 is the clean cut) · close G4 an
 and G11 · close all four now.
 
 **Answer:**
+Accept all four legacy fallbacks, document each in `docs/handoff.md` with the release that may remove it, and file one issue to remove them after v1.1.0. (Engineer, 2026-12-05: "Go with your picks & the /codeo:plan", the recommended option; recorded by the skill.)
 
 ### Q5 — Which fail-open findings are fixed here?
 
@@ -108,6 +110,7 @@ and G11 · close all four now.
 touches the generated container scripts (my recommendation) · fix F1-F5 · fix F1 only and file the rest.
 
 **Answer:**
+Fix F1, F2 and F3 with tests, make F4 refuse, file F5 as its own issue. (Engineer, 2026-12-05: "Go with your picks & the /codeo:plan", the recommended option; recorded by the skill.)
 
 ### Q6 — The live repository does not have the #201 rulesets. How is that handled?
 
@@ -126,6 +129,7 @@ verification task · leave the live repository as is and say in the tracker that
 for the files only (I would not, as the criterion is about what the guards rely on).
 
 **Answer:**
+The plan ends with an engineer task: `bash tools/rulesets.sh apply`, then `bash tools/rulesets.sh check` and `bash scripts/doctor.sh`, each required to exit 0, before the tracker closes. (Engineer, 2026-12-05: "Go with your picks & the /codeo:plan", the recommended option; recorded by the skill.)
 
 ### Q7 — Which of the documentation, doctor and checklist gaps in criterion 4 are filled?
 
@@ -143,6 +147,23 @@ paths and the claim/live-ref assumption; add the token scope and these checks to
 and `docs/troubleshooting.md`; leave the `qc-verdict` source and merge methods undocumented as not
 relied on (my recommendation) · the same, plus a documented stance on merge methods · documentation
 and checklist lines only, no new doctor rows · you name another set.
+
+**Answer:**
+Add or tighten doctor rows for the Status options, `issue/**`, CODEOWNERS paths and the claim/live-ref assumption; add the token scope and these checks to the release checklist and `docs/troubleshooting.md`; leave the `qc-verdict` source and merge methods undocumented as not relied on. (Engineer, 2026-12-05: "Go with your picks & the /codeo:plan", the recommended option; recorded by the skill.)
+
+### Q8 — Container identity: the GitHub login, as Q2 said, or the OS user?
+
+**Why it matters:** Q2's pick read "identity from the GitHub login". Drafting Task 10 showed the cost:
+the launcher, the host CLI and the sandbox script are downloaded on their own and run on hosts that may
+have no GitHub login; every container, volume, image and label is named from the OS user (`id -un`), so
+labelling by the GitHub login renames every existing container (and orphans each, since the legacy
+lookup knows one old name); and `codeo serve` passes the owner from `serve.conf` because `sshd` runs it
+without your environment. The OS user cannot be set by an environment variable, so it closes G1 as
+well as the login would; the override line still records the GitHub login when `gh` can say it.
+**Options:** OS user (`id -un`) is the acting identity, `CODEO_OWNER` only accepted when it equals it,
+`--override "<words>"` for anything else, recorded in the tracking comment (my recommendation; it is
+what the draft's Task 10 does) · GitHub login as Q2 said, with a migration step for existing containers
+and `gh` required on every host that runs a codeo command.
 
 **Answer:**
 
@@ -170,3 +191,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-05 — Q1-Q7 raised · cost: codeo 1.0.14 · 6m · fable-5-2 73k in + 679k cached / 7k out · sonnet-5-5 535k in + 10.6M cached / 54k out
+- 2026-12-05 — Q1-Q7 answered ("Go with your picks"), plan drafted, Q8 raised · cost: codeo 1.0.14 · codeo 1.0.14 · 3m · sonnet-5-5 148k in + 1.2M cached / 27k out
