@@ -62,7 +62,7 @@ flowchart TD
 | `scripts/cleanup.sh`, `tests/cleanup.test.sh` | print deletes only for the caller's own live branches (G10) |
 | `scripts/lock.sh`, `tests/lock-verify.test.sh` | an unverified login needs `--override` (Q3) |
 | `templates/containers/.devcontainer/codeo-track.sh`, `tests/track.test.sh` | new `override` verb recording a line in the tracking comment (G1) |
-| `templates/containers/.devcontainer/codeo`, `codeo-container.sh`, `templates/containers/.sbx/codeo-sandbox.sh`, `codeo-serve.sh`, `tests/owner.test.sh`, `tests/cmd-mode.test.sh`, `tests/codeo-command.test.sh`, `tests/sandbox.test.sh`, `tests/serve.test.sh` | owner gate: identity is the OS user, `--override` (G1) |
+| `templates/containers/.devcontainer/codeo`, `codeo-container.sh`, `templates/containers/.sbx/codeo-sandbox.sh`, `codeo-serve.sh`, `tests/owner.test.sh`, `tests/cmd-mode.test.sh`, `tests/codeo-command.test.sh`, `tests/sandbox.test.sh`, `tests/serve.test.sh` | owner gate: identity is the GitHub login, `--override` (G1) |
 | rendered `.devcontainer/*`, `.sbx/*`, `templates/containers.manifest`, `.devcontainer/codeo.1`, `.devcontainer/README.md`, `.sbx/README.md` | rendered, stamped, documented |
 | `scripts/doctor.sh`, `tests/doctor.test.sh` | rows for `issue/**`, CODEOWNERS paths, claim/live refs and board `Status` options (Q7) |
 | `docs/handoff.md`, `docs/troubleshooting.md`, `docs/release-checklist.md`, `changelog.d/194.md` | documentation and the changelog fragment |
