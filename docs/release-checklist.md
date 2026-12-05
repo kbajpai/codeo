@@ -65,8 +65,9 @@ row.
 
    `doctor` includes the ruleset checks: `ruleset-branches` wants `issue/**` as well as the label
    prefixes, `ruleset-review` wants CODEOWNERS entries for `/.github/` and `/.codeo/config.json`, and
-   `ruleset-claims` fails when an active branch ruleset covering all branches blocks `codeo-claim/**` or
-   `codeo-live/**`. Its `board` row also checks that the project's Status field has the five column
+   `ruleset-claims` fails when an active branch ruleset that covers all branches, or names
+   `codeo-claim/**` or `codeo-live/**` directly, restricts creation, update, deletion or force-push on
+   them. Its `board` row also checks that the project's Status field has the five column
    names.
 
    The list must show all four rulesets as `active`, and `bash tools/rulesets.sh check` and

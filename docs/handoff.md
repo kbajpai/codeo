@@ -169,7 +169,9 @@ with the engineer's words to act as them`, and it passes only with `--override "
 lets that one run through. A refusal that says ownership could not be checked is not lifted by it. The
 lease verbs `release-all` and `wait` call `verify --no-live` without an override, so a hosted
 session's are refused (`intake: #<N> is not yours to change — <the verify line>`); every other
-identity, a verified login, passes them for the issue the checkout's lock names. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/lock.sh" owner [<N>]` prints the recorded owner from the
+identity, a verified login, passes them for the issue the checkout's lock names.
+
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/lock.sh" owner [<N>]` prints the recorded owner from the
 **local** dossier: a display helper (`close` uses it to name the assignee a stash removes). Decisions
 use `verify`, which reads the pushed copy from a private ref, `refs/codeo/verify/<branch>`, that its
 fetch of the branch writes (never from `FETCH_HEAD`, which another fetch can overwrite). A branch not
@@ -184,7 +186,7 @@ begun on an earlier release finishes under this one, and may be removed after v1
 | A record that has no ... | Is read as | Kept for | Removal |
 |---|---|---|---|
 | owner in `init.md` and no assignee on the issue | not refused: `lock.sh verify` passes it (the lock's `user:` line is still compared) | a workflow begun before owners were recorded | may be removed after v1.1.0 |
-| `codeo.owner` label on a container or its volume | the caller's own, with a `note:` line | a container or volume made before owners (its name has none) | may be removed after v1.1.0 |
+| `codeo.owner` label on a container | the caller's own, with a `note:` line; its volume with no label is reused only while that container is being rebuilt, any other unlabelled volume is refused | a container made before owners (its name has none) | may be removed after v1.1.0 |
 | login in a lease's `by:` (it holds the committer's email) | held by the caller whose `git config user.email` matches it | a lease taken by codeo 1.0.14 or earlier | may be removed after v1.1.0 |
 | dot in an issue draft's `new-*` name | the caller's own draft | a draft named before drafts carried their owner | may be removed after v1.1.0 |
 

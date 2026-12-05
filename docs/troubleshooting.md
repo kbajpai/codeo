@@ -105,7 +105,7 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 
 **A release that needs a branch, or a claim that needs a login.**
 
-- **Symptom.** `claim.sh --release <issue> <repo>` prints `usage: claim.sh --release <issue> <repo> <branch>` and exits 1, or a claim stops with `<login> is required (a claim never says "unknown")`.
+- **Symptom.** `claim.sh --release <issue> <repo>` prints `usage: claim.sh --release <issue> <repo> <branch>` and exits 2, or a claim stops with `<login> is required (a claim never says "unknown")`.
 - **Cause.** A claim is released only for the branch that holds it, so the branch is required: a release that names none could remove another engineer's claim. A claim records the login that made it, and an empty login is refused rather than recorded as `unknown`.
 - **Fix.** Pass the branch (`claim.sh --release <issue> <repo> <branch>`); `/codeo:close` and `/codeo:init` do. When the login is empty, run `gh auth login`, or in a hosted session set `CODEO_GITHUB_LOGIN`.
 
@@ -231,7 +231,7 @@ fail ruleset-branches: no active ruleset blocks deletion and force-push on: chor
 fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags
 ```
 
-**ruleset-claims.** `<ruleset> blocks codeo-claim/** and codeo-live/**: it covers them with creation, update, deletion or non_fast_forward` means an active branch ruleset applies to the branches codeo writes itself, so its claim (`codeo-claim/<N>`, a create-only push) or its live-session signal (`codeo-live/<N>/…`, which it force-pushes and deletes) is refused, and a second engineer can start the same issue or a finished session's signal is left behind. A ruleset counts when it is active, has one of those four rules and names `~ALL`, `refs/heads/**`, `refs/heads/codeo-claim/**` or `refs/heads/codeo-live/**`; its bypass actors are not judged, so a match fails even if you can bypass it. Narrow the ruleset's `include` to the prefixes it is meant for (`feat/**`, `fix/**` and the like), or add `codeo-claim/**` and `codeo-live/**` to its `exclude`. A line that starts `could not read` has the cause given under **ruleset-bypass.**
+**ruleset-claims.** `<ruleset> blocks <prefixes>: it covers them with creation, update, deletion or non_fast_forward` (`<prefixes>` is `codeo-claim/**`, `codeo-live/**` or both: the ones the ruleset covers) means an active branch ruleset applies to the branches codeo writes itself, so its claim (`codeo-claim/<N>`, a create-only push) or its live-session signal (`codeo-live/<N>/…`, which it force-pushes and deletes) is refused, and a second engineer can start the same issue or a finished session's signal is left behind. A ruleset counts when it is active, has one of those four rules and names `~ALL`, `refs/heads/**`, `refs/heads/codeo-claim/**` or `refs/heads/codeo-live/**`; its bypass actors are not judged, so a match fails even if you can bypass it. Narrow the ruleset's `include` to the prefixes it is meant for (`feat/**`, `fix/**` and the like), or add `codeo-claim/**` and `codeo-live/**` to its `exclude`. A line that starts `could not read` has the cause given under **ruleset-bypass.**
 
 ```
 fail ruleset-claims: protect-all blocks codeo-claim/** and codeo-live/**: it covers them with creation, update, deletion or non_fast_forward
