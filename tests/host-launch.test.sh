@@ -500,10 +500,11 @@ t_serve_live_documents_pool_and_platform() {
 
 t_readme_documents_the_pool() {
     local readme="$repo/.devcontainer/README.md" sec word f
-    for word in 'A pool of hosts' 'pool.conf' 'codeo serve add' 'skipped' 'is already on' 'Remote Login' 'not verified'; do
+    for word in 'A pool of hosts' 'pool.conf' 'codeo serve add' 'skipped' 'is already on' 'Remote Login' 'not verified' 'command -v codeo' 'hosts tried in turn'; do
         grep -qF -- "$word" "$readme" || fail "the README lacks: $word"
     done
     if grep -qF 'This is **Linux only**' "$readme"; then fail 'the README still says Linux only'; fi
+    if grep -qF 'the seven files' "$readme" "$repo/docs/updating.md"; then fail 'a page still says the seven files'; fi
     sec=$(awk '/^## A pool of hosts/{on=1;next} /^## /{on=0} on' "$readme")
     [[ "$(grep -c '^```mermaid' <<<"$sec")" -ge 2 ]] || fail 'the pool section holds fewer than two mermaid blocks'
     [[ -f "$repo/changelog.d/268.md" ]] || fail 'changelog.d/268.md is missing'

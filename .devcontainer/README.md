@@ -281,7 +281,7 @@ These variables change what the tools read or run. `codeo --help` lists them und
 | Variable | Meaning |
 |---|---|
 | `CODEO_HOME` | The directory holding the scripts and the sandbox clones. Default `~/codeo`. |
-| `CODEO_RAW_URL` | The whole base URL `codeo update` downloads the seven files and `SHA256SUMS` from; no release is looked up. |
+| `CODEO_RAW_URL` | The whole base URL `codeo update` downloads the eight files and `SHA256SUMS` from; no release is looked up. |
 | `CODEO_REPO_URL` | The repository `codeo` clones, records removals against and reads the release tags of `codeo update` from in codeo's own repository. |
 | `CODEO_TRACK` | The tracker script `codeo rm` marks removals with. Default `$CODEO_HOME/codeo-track.sh` (`~/codeo/codeo-track.sh`); `codeo-container.sh` and `codeo-sandbox.sh`, run by hand, default to the `codeo-track.sh` beside them. |
 | `CODEO_CONTEXT` | The `.devcontainer` directory of a local clone to build the image from (see the table in *Opening a container from the command line*). |
@@ -423,6 +423,8 @@ One host is enough; a pool is more hosts that start issue containers too. With a
 - Your own SSH login from the home machine to the host, without a prompt (`BatchMode`): `ssh <user>@<address>` must already work with a key or the agent. The restricted key never logs in; `add` uses your login.
 - `codeo` installed on the host, and `codeo update` run there: `add` runs `codeo serve authorize` on the host, a verb that a `codeo` from before the pool does not have. The host also needs its own `sshd` and a container engine (Docker Desktop, OrbStack or Colima on a Mac; an engine inside the distribution on WSL2).
 - The key made once on the home machine, by `codeo serve install` there (the same key as for the single host). `add` authorizes its public half on each host with the same restricted line, whose forced command is `codeo-serve.sh request`, so a pool host accepts the same three requests and nothing else.
+- On the host, `ssh <user>@<address> "bash -lc 'command -v codeo'"` must print a path: `add` and the commands that follow run `codeo` in a login shell (`bash -lc`), which reads `~/.profile` or `~/.bash_profile` and not `~/.zshrc` or `~/.bashrc`, so put `~/.local/bin` on `PATH` in one of the first two on that host, a Mac included. Without it `add` fails and `codeo` is `command not found` there.
+- On the home machine, the home image, made by `codeo home --rebuild`: `add` runs docker to derive the key's public half from the volume.
 - The host key, which `add` reads from the host over your own session and saves in the pool's `known_hosts`. The home container then checks it strictly (`StrictHostKeyChecking=yes`) and never takes a host key on first use.
 
 When the write to the volume fails, `add` puts `pool.conf` and `known_hosts` back as they were and prints the line that removes the key from the host.
@@ -435,17 +437,16 @@ sequenceDiagram
     participant B as host b
     participant C as host c
     I->>L: start N branch
-    par status N on every host (5 s limit)
+    loop status N on each host in turn (connect limit 5 s per host)
         L->>A: ssh status N
         A-->>L: serve: codeo-owner-N missing
-    and
         L->>B: ssh status N
         B--xL: no answer
-    and
         L->>C: ssh status N
         C-->>L: serve: codeo-owner-N missing
     end
-    L->>L: any host holds N? no. Skipped: b. Next after the cursor: c
+    L->>L: any host holds N? no. Next after the cursor: c
+    L-->>I: home-launch: skipped b: did not answer (stderr)
     L->>C: ssh start N branch
     C-->>L: serve: started codeo-owner-N
     L-->>I: exit 0, "home-launch: started on c", skipped b reported
@@ -453,9 +454,9 @@ sequenceDiagram
 
 **Rotation.**
 
-- `start` first sends `status <N>` to every host, as the health check. A host that does not answer within five seconds is down for this request.
+- `start` first sends `status <N>` to every host, as the health check, one host after another (hosts tried in turn). The five seconds is a connect limit per host, so each host that is down adds up to five seconds before the start. A host that does not answer is down for this request. A host that answers `status` with something that is not a container state ends the request: `home-launch: <name> gave an answer that is not a container state`, exit 1.
 - The cursor is the file `/workspaces/.codeo-pool` (`CODEO_POOL_STATE`) in the home container, which holds the name of the host used last. The start goes to the first host that answered after it, in the order of `pool.conf`, wrapping around. A missing or unreadable file, or a name no longer in the pool, starts from the first host; a write that fails is a warning.
-- Each host that did not answer is reported on stderr as `home-launch: skipped <name>: did not answer`, and `/codeo:init` shows these lines. `bash .devcontainer/scripts/home-launch.sh ping` shows which hosts answer: `<name>: serve: ok` for each that does, `<name>: did not answer` for each that does not, and exit 0 when any answered. `status <N>` asks every host the same way.
+- Each host that did not answer is reported on stderr as `home-launch: skipped <name>: did not answer`, before the start is sent, and `/codeo:init` shows these lines. `bash .devcontainer/scripts/home-launch.sh ping` shows which hosts answer: `<name>: serve: ok` for each that does, `<name>: did not answer` for each that does not, and exit 0 when any answered. `status <N>` asks every host the same way.
 - A start that fails on the chosen host is not tried on another one. The reason is printed and `/codeo:init` prints the manual commands.
 - A host that already has the issue's container, running or stopped, refuses the whole request: `home-launch: refused: #<N> is already on <name> (<container> <state>)`, exit 1. Nothing is started, so one issue never has two containers. Attach to that container, or remove it with `codeo rm <N>`.
 - When no host answers, `home-launch: no host answered` and exit 3: there is no service, and `/codeo:init` prints the manual commands, as for a single host with no service.
@@ -469,6 +470,7 @@ flowchart TD
     P -- yes --> D{container on this machine's docker?}
     D -- yes --> L0
     D -- no --> T{tracking comment's Host column names a pool host?}
+    T -- local --> L0
     T -- yes --> V["confirm: ssh host 'codeo serve holds N'"]
     T -- no --> Q["ask every host: codeo serve holds N"]
     V -- holds --> R
@@ -593,7 +595,7 @@ mkdir -p ~/.local/bin ~/.local/share/man/man1 ~/.local/share/bash-completion/com
 
 **One `codeo` command per machine.** The install line puts the command at `~/.local/bin/codeo`, the same name and path as codeo's own command and as every other adopted project's, and the command carries its project's codename and repository. Installing another project's command at that path replaces the first, and `codeo` on `PATH` is whichever project's command was installed last: `codeo issue 5` then works on that project's repository and `codeo rm 5` removes that project's `<codename>-5`. To work with two projects, install each command under its own file name, for example the same line with `-o ~/.local/bin/<codename>` and `chmod +x ~/.local/bin/<codename>`, leaving out the two `completion` redirects at the end of the line (they run `~/.local/bin/codeo` and write the fixed files `completions/codeo` and `site-functions/_codeo`, which belong to the command named `codeo`). Renaming the file is enough: the command keeps its files in `~/<codename>` (one directory per codename, unless `CODEO_HOME` says otherwise) and `codeo update` replaces the file it runs as. The command's messages and the `codeo rm <N>` that a workflow prints still say `codeo`; type the renamed command in its place.
 
-**The repository must be public.** The image is built from the clone's own `.devcontainer` when the script runs from, or `codeo` is started in, a clone with a Dockerfile (a clone is used only when `CODEO_REPO_URL` is not set), and otherwise from the Git URL. The image build (`https://github.com/<owner>/<repo>.git#<ref>:.devcontainer`), the container's clone and the downloads above fetch without credentials, so for a private repository the install line, `codeo issue <N>`, `codeo update` and the container's clone fail with no explanation. `CODEO_CONTEXT` (the `.devcontainer` directory of a local clone) builds the image without fetching it, as does the local-checkout build, but the container still clones from `CODEO_REPO_URL` with no credentials, so a private repository's container still fails at the clone. `CODEO_RAW_URL` can name a server that serves, without credentials, the base `codeo update` fetches the five scripts, `codeo` and `SHA256SUMS` from (a missing `SHA256SUMS` is one note and the downloads go unverified; the man page `.devcontainer/codeo.1` is skipped with a note when it is missing), and a script already in `CODEO_HOME` is not downloaded again. The sandbox route's clone is made by the host's own `git`. codeo does not test a private repository and has no authenticated fetch.
+**The repository must be public.** The image is built from the clone's own `.devcontainer` when the script runs from, or `codeo` is started in, a clone with a Dockerfile (a clone is used only when `CODEO_REPO_URL` is not set), and otherwise from the Git URL. The image build (`https://github.com/<owner>/<repo>.git#<ref>:.devcontainer`), the container's clone and the downloads above fetch without credentials, so for a private repository the install line, `codeo issue <N>`, `codeo update` and the container's clone fail with no explanation. `CODEO_CONTEXT` (the `.devcontainer` directory of a local clone) builds the image without fetching it, as does the local-checkout build, but the container still clones from `CODEO_REPO_URL` with no credentials, so a private repository's container still fails at the clone. `CODEO_RAW_URL` can name a server that serves, without credentials, the base `codeo update` fetches the six scripts, `codeo` and `SHA256SUMS` from (a missing `SHA256SUMS` is one note and the downloads go unverified; the man page `.devcontainer/codeo.1` is skipped with a note when it is missing), and a script already in `CODEO_HOME` is not downloaded again. The sandbox route's clone is made by the host's own `git`. codeo does not test a private repository and has no authenticated fetch.
 
 **Where the `codeo` command keeps its files.** `CODEO_HOME` defaults to `~/<codename>`, and the codename defaults to the repository's name, so a project cloned to `~/<codename>` (the repository's name made to fit the rule, unless it is set) makes `home`, `issue`, `shell`, `list`, `default`, `update`, `go` and the sandbox forms of `open`, `rm` and `done` stop with "is a git checkout; set CODEO_HOME" (`help`, `--version` and a container's `rm` and `done` do not, and a container's `open` always fails with "is a container; open works on sandboxes only"). Keep the project's clone elsewhere, or set `CODEO_HOME`.
 
