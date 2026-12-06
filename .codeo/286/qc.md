@@ -9,9 +9,7 @@
 
 ## Where this stands
 
-Round 4 is graded but not written up: it is held on Q1, a conflict between what the new host-pool docs say and what the code does, which only the engineer can settle (docs-only fix, or a code fix before the release). No verdict until it is answered. Round 3's fixes (F12 to F15) hold. Part 2 (release PR, `publish`, tag, Release, rebuild) runs after this branch merges.
-
-Round 4 evidence so far (this pass, at 49d2253): `sync-main.sh`: `the branch already contains origin/main`; `overlap.sh 286`: no output; `overlap.sh --outside 286`: `tests/readme.test.sh` (the recorded deviation, non-blocking); `scope.sh`: `suite.shell=true`; build (`true`) exit 0; `bash tests/run.sh`: `all cases passed`, `exit=0`; #194, #267, #268 CLOSED. The reviewer assembled a scratch release state (`changelog.sh assemble v1.1.0 2026-12-06`, exit 0, 18 fragments deleted) and the whole suite passed on it; `tests/host-launch.test.sh` passes in both states.
+Round 4 is written: Q1 was answered (a), so the pool-host prerequisite in the new docs is a blocking documentation finding (F17), and the change goes back to `/codeo:implement`. Part 2 (release PR, `publish`, tag, Release, rebuild) runs after this branch merges.
 
 ## Questions
 
@@ -24,13 +22,15 @@ Round 4 evidence so far (this pass, at 49d2253): `sync-main.sh`: `the branch alr
 - (c) Leave the text and ship, knowing the pages overstate it. Not recommended.
 
 **Answer:**
+(a) Docs-only fix: the docs say what a pool host really needs (a recorded login, from `codeo serve install` there); the release goes ahead as planned; the code and README gap is parked for `/codeo:triage`. (Engineer, 2026-12-06.)
 
 ## Notes
 
 - Non-blocking items from round 3 (F13 to F16) are for the same send-back round if cheap, else `/codeo:triage`; F11 (the contradictory `Safe to bump mid-workflow:` headline from `changelog.d/194.md`) is the engineer's call before `prepare`.
 - Promised later work, no issue number: the shipped man page (`templates/containers/.devcontainer/codeo:2884`) still lists `pool` among the commands that print `cannot tell who you are`; the `docs/troubleshooting.md` claim-refusal Fix line says to resume with `/codeo:init #<N>`, which in the same home checkout hits the same refusal (the text predates this branch; the claimant's checkout or container is where it resumes); `docs/setting-up.md` and `docs/quickstart.md` say "not verified on real machines yet" (temporal wording, pinned by a test).
 - Promised later work with no issue number (the implementer's own list in `implement.md` stands; the reviewer also noted `changelog.d/199.md` says the owner is `CODEO_OWNER`, else `id -un`, which `changelog.d/194.md` in the same release corrects).
-- Round 4 findings held for the write-up (all non-blocking unless Q1's answer says otherwise), each on a line this diff adds: the port-change sentence in `docs/setting-up.md` reads uninstall, install, remove, add, while `.devcontainer/README.md:493` gives remove, uninstall, install, add (after a reinstall `serve remove` derives the new key, so the old authorized line stays as debris); `docs/quickstart.md` tells a quick-start reader, whose project is codeo's own repository, to add `openssh-client` to a Dockerfile that already has it, and says "commit" where `docs/setting-up.md` says "commit it to the base branch"; `docs/setting-up.md` and `docs/uninstalling.md` give `~/codeo` for `serve.conf`, `pool.conf` and the scripts, true only for codename `codeo` (the templates use `$HOME/@CODENAME@`); `docs/setting-up.md` still lists only part of what `codeo serve check` reports; `docs/quickstart.md` has version-history phrasing ("the older names", "made before containers had owners"). Next release, not this one: `Config schema: 1 (adds …)` does not match the regex at `tools/changelog.sh:126`, so the release after v1.1.0 needs a fragment that states `Config schema:`.
+- Round 4 findings (now written into the round as F17 to F22), as first noted: the port-change sentence in `docs/setting-up.md` reads uninstall, install, remove, add, while `.devcontainer/README.md:493` gives remove, uninstall, install, add (after a reinstall `serve remove` derives the new key, so the old authorized line stays as debris); `docs/quickstart.md` tells a quick-start reader, whose project is codeo's own repository, to add `openssh-client` to a Dockerfile that already has it, and says "commit" where `docs/setting-up.md` says "commit it to the base branch"; `docs/setting-up.md` and `docs/uninstalling.md` give `~/codeo` for `serve.conf`, `pool.conf` and the scripts, true only for codename `codeo` (the templates use `$HOME/@CODENAME@`); `docs/setting-up.md` still lists only part of what `codeo serve check` reports; `docs/quickstart.md` has version-history phrasing ("the older names", "made before containers had owners"). Next release, not this one: `Config schema: 1 (adds …)` does not match the regex at `tools/changelog.sh:126`, so the release after v1.1.0 needs a fragment that states `Config schema:`.
+- Promised later work, no issue number (Q1's answer): `codeo serve authorize` refuses a pool host with no `serve.conf` login (`request_login`, `.devcontainer/codeo-serve.sh:631`, asserted by `tests/serve.test.sh:1003`), while `.devcontainer/README.md:488-490` reads as if a host with no service of its own can be enrolled and says a pool host should not also run `install`. Decide whether `authorize` should accept such a host or the README should say a login must be recorded first.
 
 ## Outcome
 
@@ -204,9 +204,64 @@ No issue was filed in this pass.
 
 Fix F12 (blocking), and F13 to F15 if cheap; F11 stays the engineer's call. Then `/codeo:qc` starts a full fourth round.
 
+### Round 4 — 2026-12-06
+
+Graded base: 8dfaa96c896dc85f28e893fcbb973db1447fa0a3
+
+Re-run after Q1 was answered (the tree is the one graded before the question, 49d2253, plus `qc.md` only: `git diff 49d2253..HEAD --stat` shows `.codeo/286/qc.md` alone). `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0). `overlap.sh 286`: no output, exit 0. `overlap.sh --outside 286`: `tests/readme.test.sh`, exit 0 (the recorded deviation; non-blocking). `scope.sh origin/main HEAD`: `suite.shell=true`.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh`, whole: `all cases passed`, exit 0.
+
+**Prerequisites.** From this round's first pass: #194, #267 and #268 CLOSED (2026-12-05T22:55:28Z, 2026-12-05T01:33:47Z, 2026-12-05T16:45:49Z); no `v1.1.0` tag; `plugin.json` and `plugin.ref` still 1.0.14.
+
+**Independent review** (`QC review:`, opus; criteria and SHA range only, at 49d2253). It ran `tools/changelog.sh assemble v1.1.0 2026-12-06` in a worktree (exit 0, the 18 fragments deleted, `## v1.1.0 — 2026-12-06` with the schema line) and the whole `bash tests/run.sh` passed there; `tests/host-launch.test.sh` passes with the fragment present and with it removed. It ran `scripts/containers.sh` in a fresh repo with a Dockerfile: 28 `wrote`, 1 `skip`. It confirmed the message texts, the `ruleset-claims` row, the uninstall order and the anchors against the code. No Critical findings.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | #194, #267 and #268 closed before the release PR opens | met | `gh issue view` this round; no release PR exists yet |
+| 2 | Release PR merged, versions, `## v1.1.0 — <date>` section, fragments removed | not yet checkable — Part 2. Groundwork holds: the reviewer's scratch `assemble` exits 0 and the suite passes on it | reviewer's scratch run |
+| 3 | The README and `docs/` match what v1.1.0 does | not met — F17 | `docs/setting-up.md:102`, `docs/quickstart.md` against `.devcontainer/codeo-serve.sh:631` and `tests/serve.test.sh:1003` |
+| 4 | `publish v1.1.0` completes | not yet checkable — the engineer's action in Part 2. The obstacle is cleared: the suite passes on an assembled release state | `tests/host-launch.test.sh` |
+| 5 | `git ls-remote --tags origin` lists `v1.1.0` | not yet checkable — Part 2 | — |
+| 6 | `gh release view v1.1.0` shows the release with `SHA256SUMS` | not yet checkable — Part 2 | — |
+| 7 | After a rebuild the plugin reports v1.1.0 | not yet checkable — Part 2 | — |
+
+#### Documentation check
+
+No issue numbers in the added lines under `docs/` and `README.md`. Two added lines carry version-history wording (F22). The rest is below.
+
+#### Findings
+
+F12 (blocking in round 3) — fixed by 213ecba, but see F18 for the order it gives. F13, F14, F15 (non-blocking in round 3) — fixed by 213ecba.
+
+F17 — **blocking**, `/codeo:implement`'s (Q1 answered (a)). `docs/setting-up.md:102` says a pool host "needs `codeo` installed and `codeo update` run on it", and `docs/quickstart.md` says more hosts join with `codeo serve add`. `codeo serve add` runs `codeo serve authorize` on the host, whose `request_login` (`.devcontainer/codeo-serve.sh:159-166`, called at `:631`) dies with `serve: no login recorded: run codeo serve install` without a `serve.conf` `owner=` line, which only `install` writes (asserted by `tests/serve.test.sh:1003`). The home machine then prints `could not authorize the key on … (… codeo must be installed there)`. Fix: say what a pool host needs before `serve add`: `codeo` installed and updated, and a login recorded there by `codeo serve install` (which needs the host's home image), and say the same in the quick start's sentence.
+
+F18 — non-blocking, `/codeo:implement`'s. `docs/setting-up.md` port-change sentence (from 213ecba) reads uninstall, install, then remove and add each pool host. After a reinstall `serve remove` derives the new key (`public_key`), so the old line stays on each host as debris (its private half is gone with the volume, so no exposure). `.devcontainer/README.md:493` gives the order: remove each host, uninstall, install, add each host. Spell that order out.
+
+F19 — non-blocking, `/codeo:implement`'s. `docs/quickstart.md` tells the quick-start reader, whose project is codeo's own repository, to add `openssh-client` to `.devcontainer/Dockerfile`, which already has it (line 13), and says "commit it" where `docs/setting-up.md` says "commit it to the base branch". Say it applies to a Dockerfile without it, or drop it from the quick start.
+
+F20 — non-blocking, `/codeo:implement`'s. `docs/setting-up.md` and `docs/uninstalling.md` give `~/codeo` for `serve.conf`, `pool.conf` and the scripts; for an adopted project the templates use `$HOME/@CODENAME@` (`templates/containers/.devcontainer/codeo-pool.sh:101`, `codeo-serve.sh:146`). Say `~/<codename>` (`~/codeo` for codeo itself).
+
+F21 — non-blocking, already parked in `implement.md`: `docs/setting-up.md` lists only part of what `codeo serve check` reports.
+
+F22 — non-blocking, `/codeo:implement`'s. `docs/quickstart.md` added lines carry version-history wording: "the bare `codeo-home` and `codeo-<N>` are the older names" and "plus any made before containers had owners". Describe them as names without an owner, which `codeo list` also shows.
+
+For the record, not this release: `Config schema: 1 (adds …)` does not match the regex at `tools/changelog.sh:126`, so the release after v1.1.0 needs a fragment that states `Config schema:`. The code and README gap behind F17 is under Notes for `/codeo:triage`. F11 stays the engineer's call before `prepare`.
+
+No issue was filed in this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
+Fix F17 (blocking), and F18 to F20 and F22 if cheap. Then `/codeo:qc` starts a full fifth round.
+
 ## Log
 
 - 2026-12-06 — round 1: suite green, review run, two blocking doc findings, back to implement · cost: codeo 1.0.14 · 6m · opus-5-5 254k in + 8.8M cached / 27k out · sonnet-5-5 100k in + 263k cached / 904 out
 - 2026-12-06 — round 2: suite green, review run, F1-F5 fixed, one new blocking doc finding (F6), back to implement · cost: codeo 1.0.14 · 11m · opus-5-5 301k in + 7.7M cached / 27k out · sonnet-5-5 33k in + 1.2M cached / 4k out
 - 2026-12-06 — round 3: suite green, review run, F6-F8 fixed, one new blocking doc finding (F12), back to implement · cost: codeo 1.0.14 · 11m · opus-5-5 349k in + 6.5M cached / 25k out · sonnet-5-5 27k in + 1.1M cached / 5k out
 - 2026-12-06 — round 4 graded, Q1 raised (pool host prerequisite: docs against code), verdict held · cost: codeo 1.0.14 · 11m · opus-5-5 417k in + 9.2M cached / 29k out · sonnet-5-5 32k in + 2.2M cached / 4k out
+- 2026-12-06 — round 4: Q1 answered (a), suite green, one blocking doc finding (F17), back to implement · cost: codeo 1.0.14 · 8m · opus-5-5 280k in + 932k cached / 5k out
