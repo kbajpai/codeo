@@ -21,6 +21,7 @@ Explored `tests/sandbox.test.sh` and `.sbx/codeo-sandbox.sh`. Nothing is drafted
 - **C — stubs that pretend to be absent.** Not possible: `pick_sbx` uses `command -v`, which finds any executable file, so a stub cannot stand for "not installed".
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-06): option A, the mirror directory.
 
 ### Q2 — Hide only `sbx` and `sbx.exe`, or every host program the script looks for?
 
@@ -30,6 +31,7 @@ Explored `tests/sandbox.test.sh` and `.sbx/codeo-sandbox.sh`. Nothing is drafted
 - **Only `sbx` and `sbx.exe`:** the smallest change that meets the four criteria; the other names stay as they are, and any that prove to leak become a follow-up issue through `/codeo:issue`.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-06): every probed or stubbed name.
 
 ### Q3 — How should the criteria about a host with a real `sbx` be proved?
 
@@ -39,6 +41,7 @@ Explored `tests/sandbox.test.sh` and `.sbx/codeo-sandbox.sh`. Nothing is drafted
 - **Also on your host.** The same, plus a final task marked `Runs on: the engineer's host`: `bash tests/sandbox.test.sh` on the machine that has the real `sbx`. That needs one more answer: which shell you type in there.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-06): in this container only.
 
 ## Notes
 
