@@ -28,7 +28,7 @@ What exploration found:
 - (b) *docs inside the release PR*: put the fixes on `release/v1.1.0` beside `prepare`'s output, as the v1.0.14 plan did for two README corrections. One fewer PR, but the release PR is larger and the fixes are not graded by `/codeo:qc`.
 - (c) *release first, docs later*: the tag would ship docs that are wrong. Rejected unless you say otherwise.
 
-**Answer:**
+**Answer:** (a) docs first: this branch's PR merges, then the release PR is cut from that `main`. (Engineer: "Go with your picks", 2026-12-06.)
 
 ### Q2 — Which audit findings go into this change?
 
@@ -56,7 +56,7 @@ What exploration found:
 **Options:** all of group A plus B-a, B-b, B-c, B-d · all of A and B · only group A · other.
 **My recommendation:** all of A plus B-a to B-d; B-e and B-f are low-value and go to a filed issue.
 
-**Answer:**
+**Answer:** All of group A plus B-a, B-b, B-c, B-d; B-e and B-f go to a filed issue. (Engineer: "Go with your picks".)
 
 ### Q3 — What should the changelog's `Config schema:` line say?
 
@@ -66,14 +66,14 @@ What exploration found:
 - (b) leave `none` as assembled.
 - (c) edit `CHANGELOG.md` by hand after `prepare` (not allowed: only `changelog.sh assemble` edits it).
 
-**Answer:**
+**Answer:** (a) fragments name `Config schema: 1 (adds the optional `tools`, `plugin.sha` and `plugin.allow` keys; a config without them is unchanged)`. (Engineer: "Go with your picks".)
 
 ### Q4 — Is a changelog fragment wanted for the documentation fixes themselves?
 
 **Why it matters:** every other change in this release has one, and the section is built from them. A docs-only fix to existing pages adds a bullet but moves no shared state.
 **Options:** add `changelog.d/286.md` with one bullet and `Safe to bump mid-workflow: yes` · no fragment (a docs correction is not a change to what v1.1.0 does). Recommended: no fragment.
 
-**Answer:**
+**Answer:** No fragment for the documentation fixes. (Engineer: "Go with your picks".)
 
 ### Q5 — `tests/host-launch.test.sh` fails on the release commit; how is it fixed?
 
@@ -85,7 +85,7 @@ What exploration found:
 
 This is a change to `tests/`, not to `tools/release.sh`, so it is inside this issue's scope.
 
-**Answer:**
+**Answer:** (a) the test looks in `CHANGELOG.md` when the fragment is gone. (Engineer: "Go with your picks".)
 
 ## Notes
 
@@ -100,3 +100,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-06 — Q1-Q4 raised · cost: codeo 1.0.14 · 6m · fable-5-2 99k in + 1.2M cached / 13k out · sonnet-5-5 516k in + 14.9M cached / 57k out
 - 2026-12-06 — Q5 raised (the dry-run suite failed on the release commit) · cost: codeo 1.0.14 · 7m · fable-5-2 99k in + 1.2M cached / 13k out · sonnet-5-5 523k in + 15.7M cached / 59k out
+- 2026-12-06 — Q1-Q5 answered ("Go with your picks"); plan drafted to .codeo/286/plan-draft.md, awaiting review · cost: codeo 1.0.14 · 11m · fable-5-2 99k in + 1.2M cached / 13k out · sonnet-5-5 536k in + 16.4M cached / 77k out
