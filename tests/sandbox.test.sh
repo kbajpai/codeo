@@ -41,6 +41,33 @@ isolate_git_config() {
 }
 isolate_git_config
 
+# sandbox_hidden: the names a case may stub or delete. A real tool of one of these names in /usr/bin or /bin
+# must not be found when a case deletes its stub, so the mirror below leaves them out.
+sandbox_hidden=(sbx sbx.exe git.exe code docker xcode-select ssh.exe cmd.exe)
+
+# sb_mirror <dest> <src-dir>...: fill <dest> (created) with a symlink to every entry of each source directory
+# whose name is not in sandbox_hidden. The first directory that has a name wins; a link that fails is skipped.
+sb_mirror() {
+    local dest=$1 dir entry name hidden skip
+    shift
+    mkdir -p "$dest"
+    for dir in "$@"; do
+        for entry in "$dir"/*; do
+            [[ -e "$entry" || -L "$entry" ]] || continue
+            name=${entry##*/}
+            skip=0
+            for hidden in "${sandbox_hidden[@]}"; do
+                if [[ "$name" == "$hidden" ]]; then skip=1; fi
+            done
+            if ((skip)); then continue; fi
+            ln -s "$entry" "$dest/$name" 2>/dev/null || true
+        done
+    done
+}
+
+mirror="$scratch/system"
+sb_mirror "$mirror" /usr/bin /bin
+
 # sb_setup <name>: a scratch directory sb_dir with stubs in bin/ that log "<name> <args>" to calls.
 # The stub sbx and sbx.exe answer `ls` with the contents of the sandboxes file.
 sb_setup() {
@@ -1629,7 +1656,32 @@ pin_setup_ignores_a_global_excludes_file_listing_sbx() {
     isolate_git_config
 }
 
+sb_mirror_leaves_out_the_hidden_names() {
+    local n m="$scratch/m" s1="$scratch/sys1" s2="$scratch/sys2"
+    rm -rf "$m" "$s1" "$s2"
+    mkdir -p "$s1" "$s2"
+    for n in "${sandbox_hidden[@]}"; do
+        printf '#!/bin/sh\n' >"$s1/$n"
+        chmod +x "$s1/$n"
+    done
+    for n in keep; do
+        printf '#!/bin/sh\n' >"$s1/$n"
+        printf '#!/bin/sh\n' >"$s2/$n"
+        chmod +x "$s1/$n" "$s2/$n"
+    done
+    printf '#!/bin/sh\n' >"$s2/only2"
+    chmod +x "$s2/only2"
+    sb_mirror "$m" "$s1" "$s2"
+    for n in "${sandbox_hidden[@]}"; do
+        [[ ! -e "$m/$n" && ! -L "$m/$n" ]] || fail "$n is in the mirror"
+    done
+    [[ -e "$m/keep" ]] || fail "keep is not in the mirror"
+    [[ -e "$m/only2" ]] || fail "only2 is not in the mirror"
+    [[ "$(readlink "$m/keep")" == "$s1/keep" ]] || fail "keep does not link to the first directory"
+}
+
 cases=(
+    sb_mirror_leaves_out_the_hidden_names
     usage_without_arguments_exits_2
     bad_numbers_and_branches_exit_2_before_any_call
     no_sbx_is_one_line
