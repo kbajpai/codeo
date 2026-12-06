@@ -36,7 +36,7 @@
 #   home-checkout    docs/home-checkout.md says what a missing jq and an existing container do
 #   host-command     Installing points at the codeo command's section of .devcontainer/README.md; home-checkout.md and
 #                    .devcontainer/README.md carry the macOS notes (flock, the keychain over SSH)
-#   quick-start      README.md links docs/quickstart.md twice and counts 28 written, 1 kept in the adoption transcript
+#   quick-start      README.md links docs/quickstart.md twice and docs/setting-up.md counts 28 written, 1 kept in the adoption transcript
 #   pipefail-safe    no code line in this file ends a pipeline in an early-exit consumer (`grep -q`, `grep -m`, `head`),
 #                    including across a line break
 # Headings and backticked tokens inside a ``` fence do not count; commands inside a fence do.
