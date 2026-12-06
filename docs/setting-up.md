@@ -93,9 +93,10 @@ On the host, `codeo go <N>` and `codeo done <N>` run from the home clone: `CODEO
 
 This is optional. With the host service, `/codeo:init` run in the home container starts the issue's container on the host itself; without it, `/codeo:init` prints the manual commands. On the host, in this order:
 
-1. Run `codeo update`, so the host has the current scripts. In codeo's own repository it downloads them from the newest release tag, never from `main`. In another project it downloads them from the project's base branch, so first run `bash <plugin>/scripts/containers.sh --force` and commit the refreshed files there.
-2. Add `openssh-client` to the `apt` line of the project's `.devcontainer/Dockerfile` when it is not there (codeo's own already has it) and commit it to the base branch, then run `codeo home --rebuild`.
+1. Run `codeo update`, so the host has the current scripts. In codeo's own repository it downloads them from the newest release tag, never from `main`. In another project it downloads them from the project's base branch, so first run `bash <plugin>/scripts/containers.sh --force` and commit and push the refreshed files there.
+2. Add `openssh-client` to the `apt` line of the project's `.devcontainer/Dockerfile` when it is not there (codeo's own already has it) and commit and push it to the base branch, then run `codeo home --rebuild`.
 3. Run `codeo serve install`, then `codeo serve check`, which reports whether the `authorized_keys` line, `serve.conf` and the `codeo-serve-<owner>` volume are present. It does not contact `sshd`.
+4. In a project that already has `.codeo/overlays/init.md`, bring that file up to date: it is a seed, so codeo never rewrites it, and `/codeo:init` keeps printing the manual commands until the file holds the "Try the host service first" paragraph. Delete the file, keeping a copy of any edits of your own, and run `bash <plugin>/scripts/containers.sh`, which writes the absent file from the template, or copy that paragraph from `<plugin>/templates/containers/.codeo/overlays/init.md` by hand.
 
 `sshd` must run and be reachable from containers. On macOS turn on Remote Login; on WSL2 run `sshd` inside the distribution and install the container engine there too, because Docker Desktop's WSL integration is not supported. macOS and WSL2 hosts are not verified on real machines yet.
 
