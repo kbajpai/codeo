@@ -91,9 +91,27 @@ Edited directly, not dispatched: four one-sentence wording changes in files alre
 
 Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
 
+### Round 5 — 2026-12-06
+(send-back from qc.md round 4)
+
+F17 was checked against the code and held (`request_login`, `.devcontainer/codeo-serve.sh:159-166`, called at `:631`, asserted by `tests/serve.test.sh:1003`); the engineer answered Q1 (a), a docs-only fix. F18 to F20 and F22 held as well. F21 was already parked.
+
+- F17: `docs/setting-up.md` says a pool host needs `codeo`, `codeo update` and a login recorded there by `codeo serve install` (which needs its home image), and names the `could not authorize the key` failure; `docs/quickstart.md` says the same in short.
+- F18: `docs/setting-up.md` gives the order remove each pool host, uninstall, install, add each host again, and says why.
+- F19: `docs/quickstart.md` adds `openssh-client` only "when it is not there (codeo's own already has it)" and says to commit it to the base branch.
+- F20: `docs/setting-up.md` and `docs/uninstalling.md` say `~/<codename>` (`~/codeo` for codeo itself) for `serve.conf`, `pool.conf` and the scripts.
+- F22: `docs/quickstart.md` describes the owner-less container names as such, without version-history wording.
+
+Left alone: F11 (the `Safe to bump mid-workflow:` headline from `changelog.d/194.md`, the engineer's call before `prepare`); the code and README gap behind Q1, which qc.md's Notes park for `/codeo:triage`.
+
+Edited directly, not dispatched: wording changes in files already in the footprint.
+
+Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
+
 ## Log
 
 - 2026-12-06 — Part 1 built (Tasks 1-8), reviewed, build green · cost: codeo 1.0.14 · 20m · sonnet-5-5 472k in + 11.5M cached / 62k out
 - 2026-12-06 — round 2: QC findings F1-F5 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 19k in + 701k cached / 2k out
 - 2026-12-06 — round 3: QC findings F6-F8 fixed, build green · cost: codeo 1.0.14 · 12m · sonnet-5-5 14k in + 584k cached / 2k out
 - 2026-12-06 — round 4: QC findings F12-F15 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 13k in + 480k cached / 1k out
+- 2026-12-06 — round 5: QC findings F17-F20 and F22 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 37k in + 1.2M cached / 3k out
