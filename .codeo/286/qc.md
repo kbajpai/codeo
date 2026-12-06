@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 9 graded the round-9 fixes of F45, F46 and F47. All three hold, the suite is green, and the independent review, told to walk each changed procedure end to end for each kind of reader, found no Critical or Important defect. The verdict is clear, forward to `/codeo:close`. The non-blocking findings (F48 to F58) are recorded for the engineer and `/codeo:triage`; the ones worth a last docs pass, if the engineer wants one before the pull request, are F48 and F50. Part 2 (release PR, `publish`, tag, Release, rebuild) runs after this branch merges.
+Round 10 graded the round-10 fixes of F48 and F50. Both hold and the suite is green, but the review found one more blocking gap in the host-service list: step 2 tells the reader to push the Dockerfile change and run `codeo home --rebuild`, and `codeo home` builds from the local checkout it is run in, with no branch or freshness check, so a stale checkout gives an image without `ssh` (F59). The verdict is back to `/codeo:implement`. F60 and F61 are small wrong statements in lines the last two rounds wrote and are cheapest fixed with F59; F62 to F68 are non-blocking.
 
 ## Questions
 
@@ -540,6 +540,66 @@ No issue was filed in this pass.
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 10 — 2026-12-06
+
+Graded base: 8dfaa96c896dc85f28e893fcbb973db1447fa0a3
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0). `overlap.sh 286`: no output, exit 0. `overlap.sh --outside 286`: `tests/readme.test.sh`, exit 0 (the recorded, justified deviation; non-blocking). `scope.sh origin/main HEAD`: `suite.shell=true`; no `deploy=` line and no environment configured.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh`, whole: `all cases passed`, `exit=0`.
+
+**Prerequisites.** `gh issue view`: #194 CLOSED 2026-12-05T22:55:28Z, #267 CLOSED 2026-12-05T01:33:47Z, #268 CLOSED 2026-12-05T16:45:49Z.
+
+**Independent review** (`QC review:`, opus; criteria and SHA range only, at 95978fe, told to walk each changed procedure for each reader, including a host whose launcher is older than the host service). In a scratch worktree it ran `tools/changelog.sh assemble v1.1.0 2026-12-06`: `tests/host-launch.test.sh` passes with the fragments present and after the assembly, and after it `readme`, `quickstart`, `changelog`, `meta-skill`, `live-signal`, `issue-skill` and `cmd-mode` pass too. It confirmed the 12 identical `Config schema:` lines and that `lib/config-keys.tsv` adds exactly `tools`, `plugin.sha` and `plugin.allow` since `v1.0.14`, the counts (29 files, 28 written, 1 kept; the 29-line block; 23 entries), the exact messages against the scripts, the uninstall order, the pool-host prerequisite and the port-change order. It found one Important defect and six Minor items. I checked the Important one against the code: `local_checkout` (`.devcontainer/codeo:1205`) only requires a `.devcontainer/Dockerfile` and a matching origin, and `choose_context` (`.devcontainer/codeo-container.sh:421`) uses that directory for `home` (`fresh_only` 0) without looking at its branch.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | #194, #267 and #268 closed before the release PR opens | met | `gh issue view` this round; no release PR exists yet |
+| 2 | Release PR merged, versions, `## v1.1.0 — <date>` section, fragments removed | not yet checkable — Part 2. Groundwork holds: the reviewer's scratch `assemble` exits 0 and the touched tests pass on it | reviewer's scratch run |
+| 3 | The README and `docs/` match what v1.1.0 does | not met — step 2 of "Running on the host" leads to an image without `ssh` when the host checkout the rebuild runs in is stale, and `codeo serve check` still passes (F59) | `.devcontainer/codeo:1205` (`local_checkout`), `.devcontainer/codeo-container.sh:421` (`choose_context`) |
+| 4 | `publish v1.1.0` completes | not yet checkable — the engineer's action in Part 2. The obstacle is cleared: the touched tests pass on an assembled release state | `tests/host-launch.test.sh` |
+| 5 | `git ls-remote --tags origin` lists `v1.1.0` | not yet checkable — Part 2 | — |
+| 6 | `gh release view v1.1.0` shows the release with `SHA256SUMS` | not yet checkable — Part 2 | — |
+| 7 | After a rebuild the plugin reports v1.1.0 | not yet checkable — Part 2 | — |
+
+#### Documentation check
+
+The lines this diff adds were read against the code and the reviewer walked each changed procedure. The history-flavoured phrases were recorded in earlier rounds (F57 of round 9).
+
+#### Findings
+
+F48 and F50 (non-blocking in round 9) — fixed by 5ea5a57: step 1 says a launcher that predates the host service learns the two scripts on its second `codeo update`, and the pull of the home container's clone is its own step 5 for every project.
+
+F59 — blocking, `/codeo:implement`'s. Step 2 of "Running on the host" in `docs/setting-up.md`, and the sentence in `docs/quickstart.md`, say to add `openssh-client` to the Dockerfile, commit and push it to the base branch, then run `codeo home --rebuild`. `codeo home` builds from the local checkout whenever it runs inside a clone of the repository that has `.devcontainer/Dockerfile`, whatever branch that clone is on and however stale: `local_checkout` checks only the Dockerfile and the origin slug, and `choose_context` uses the directory for `home` with no branch or freshness check. A project whose rulesets require a pull request on `main` cannot push directly, so the clone the engineer runs `codeo` from does not have the change until it is pulled; the rebuilt image then has no `ssh`, `codeo serve check` still passes because it does not look inside the container, and `/codeo:init` keeps printing the manual commands because `home-launch.sh` needs `ssh`. Steps 1 and 5 do not cover it: step 1's scripts come from the base branch through `codeo update`, and step 5 pulls only the home container's clone. The step needs to say to run `codeo home --rebuild` from a clone that has the change (pull it first), or from outside any clone.
+
+F60 — non-blocking, `/codeo:implement`'s; fix with F59. `docs/setting-up.md` step 1 says right after the older-launcher sentence that codeo's own `codeo update` downloads "from the newest release tag, never from `main`". The `v1.0.14` launcher's `raw_base` is the `main` branch, so that first update downloads from `main`, and `ensure_home` also fetches missing scripts from `main`. The end state is fine; the sentence is not true for the reader the previous sentence addresses. Also, the second `codeo update` is not strictly needed, since `codeo serve install` reaches `ensure_home`.
+
+F61 — non-blocking, `/codeo:implement`'s; fix with F59. `docs/quickstart.md` says "the last step of *Running on the host* says how" to refresh the `init.md` seed. Since 5ea5a57 the refresh is step 4 and the last step is step 5, the pull. The quick start also lacks the older-launcher note and the pull "in every project".
+
+F62 — non-blocking: the `sshd` requirement and `ssh-keygen` are stated after the numbered list that says "in this order", while `codeo serve install` (step 3) already stops without the host key (`codeo-serve.sh:555`). The message says what to do.
+
+F63 — non-blocking: `docs/updating.md` credits the launcher with writing the image's Dockerfile hash; the label is written by `codeo-container.sh` (`codeo-container.sh:601`), which the same update downloads and the launcher runs.
+
+F64 — non-blocking: the "What stays on the host" list in `docs/uninstalling.md` omits the containers (`codeo-<owner>-home`, `codeo-<owner>-<N>`), the `codeo-dev:*` images and the volumes (`codeo-gh-<owner>`, `codeo-git-<owner>`, each issue's volume), so a reader takes it as complete.
+
+F65 — non-blocking: the example transcript in `docs/setting-up.md` shows "28 written, 1 kept" next to `plugin pin v1.0.14` and `this plugin is 1.0.14`, which no single run produces. It is labelled an example (F42, F51).
+
+F66 — non-blocking, outside this diff, ships in v1.1.0: `.devcontainer/codeo` help text (lines 262 to 263) and the man page (line 2802) say a pool host needs `codeo update` run on it and not `codeo serve install`, which `docs/setting-up.md` now says the other way round and `cmd_authorize` agrees with. `.devcontainer/README.md` "What `add` needs" also omits the pool host's `codeo serve install`. Both are for `/codeo:triage`, or a change the engineer chooses to put in this release.
+
+F67 — non-blocking, outside this diff: the man page at `.devcontainer/codeo:2884` still lists `pool` among the commands that print the identity error.
+
+F68 — non-blocking: `Config schema: 1 (adds …)` does not match the regex at `tools/changelog.sh:126`, so the release after v1.1.0 needs a fragment that states the schema; `tests/release.test.sh:176` anticipates it.
+
+F11 and the stale owner sentence in `changelog.d/199.md` remain the engineer's call before `prepare`.
+
+No issue was filed in this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-06 — round 1: suite green, review run, two blocking doc findings, back to implement · cost: codeo 1.0.14 · 6m · opus-5-5 254k in + 8.8M cached / 27k out · sonnet-5-5 100k in + 263k cached / 904 out
@@ -552,3 +612,4 @@ No issue was filed in this pass.
 - 2026-12-06 — round 7: suite green, review run, one blocking finding (F37), back to implement · cost: codeo 1.0.14 · 7m · opus-5-5 350k in + 7.8M cached / 34k out · sonnet-5-5 27k in + 396k cached / 5k out
 - 2026-12-06 — round 8: suite green, review run, two blocking findings (F45, F46), back to implement · cost: codeo 1.0.14 · 11m · opus-5-5 389k in + 9.1M cached / 36k out · sonnet-5-5 30k in + 1.5M cached / 6k out
 - 2026-12-06 — round 9: suite green, review run, F45-F47 fixed, no blocking finding, clear · cost: codeo 1.0.14 · 7m · opus-5-5 441k in + 7.3M cached / 30k out · sonnet-5-5 25k in + 919k cached / 4k out
+- 2026-12-06 — round 10: suite green, review run, F48 and F50 fixed, one blocking finding (F59), back to implement · cost: codeo 1.0.14 · 9m · opus-5-5 522k in + 10.9M cached / 45k out · sonnet-5-5 28k in + 1.4M cached / 5k out
