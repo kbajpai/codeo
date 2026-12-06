@@ -47,6 +47,15 @@ Go with your picks (the engineer, in the session on 2026-12-06): in this contain
 
 - Not questions, stated so they can be corrected: the plan is a `docs/plans/2026-12-06-…-297.md` implementation plan with no reference doc; only `tests/sandbox.test.sh` changes among code files; `CONTRIBUTING.md`'s Tests section gains a paragraph on the mirror, and the entry is `changelog.d/297.md`, as #220 did for the git-configuration isolation; `.sbx/codeo-sandbox.sh` is not edited.
 
+### Footprint
+
+```
+files:      tests/sandbox.test.sh, CONTRIBUTING.md, changelog.d/**, docs/plans/2026-12-06-sandbox-test-hides-host-tools-297.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
