@@ -1,13 +1,13 @@
-# New issue — issue
+# Issue #297 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/297 |
 | Updated | 2026-12-06 |
 
 ## Where this stands
 
-Draft written and reproduced; waiting on approval at the review gate.
+Filed as #297 on 2026-12-06 after the engineer approved the draft (and Q1).
 
 ## Questions
 
@@ -16,6 +16,7 @@ Draft written and reproduced; waiting on approval at the review gate.
 **Why it matters:** the standing rule (2026-12-02) is to file no new issues until Backlog and In
 progress are finished. Filing it goes against that rule; leaving it unfiled keeps this draft here.
 **Options:** file now · keep as a draft.
+**Answer:** file now (approved 2026-12-06).
 
 ## Notes
 
