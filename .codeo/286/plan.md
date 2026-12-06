@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1, exploring done, four questions raised; no plan drafted yet. The gate is clear: #194, #267 and #268 are CLOSED and `inflight.sh --except 286` reports no other workflow in flight.
+Round 1, exploring done, five questions raised; no plan drafted yet. The gate is clear: #194, #267 and #268 are CLOSED and `inflight.sh --except 286` reports no other workflow in flight.
 
 What exploration found:
 
@@ -75,6 +75,18 @@ What exploration found:
 
 **Answer:**
 
+### Q5 — `tests/host-launch.test.sh` fails on the release commit; how is it fixed?
+
+**Why it matters:** the dry run of `prepare v1.1.0` followed by `bash tests/run.sh` in a scratch clone failed one case: `t_readme_documents_the_pool` requires `changelog.d/268.md` to exist and name #268 (`tests/host-launch.test.sh:521-522`), and `prepare` deletes every fragment. `publish` runs the whole suite in a clean clone of the release commit and refuses on any failure, so v1.1.0 cannot be published until this test stops reading a fragment. Every other case passed.
+**Options:**
+- (a) change the test to look for the pool entry in `CHANGELOG.md` when the fragment is gone (it must still pass before release, when the fragment exists). Ships on this branch's pull request, ahead of the release PR. Recommended.
+- (b) drop that assertion; the README check beside it stays.
+- (c) put the fix inside the release pull request (not recommended: it changes `tests/`, which `prepare` does not touch, and the checklist says the release PR changes only what `prepare` writes).
+
+This is a change to `tests/`, not to `tools/release.sh`, so it is inside this issue's scope.
+
+**Answer:**
+
 ## Notes
 
 - The `.codeo/overlays/cleanup.md` seed still says the owner slug comes from "your login or of CODEO_OWNER", which the scripts no longer read. The release checklist's `COVERED` list has nine files where one fragment says six. Neither is in scope (out of scope: changing `tools/release.sh` or the checklist); to be filed with `/codeo:issue` once Q2 is answered, not here.
@@ -87,3 +99,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-06 — Q1-Q4 raised · cost: codeo 1.0.14 · 6m · fable-5-2 99k in + 1.2M cached / 13k out · sonnet-5-5 516k in + 14.9M cached / 57k out
+- 2026-12-06 — Q5 raised (the dry-run suite failed on the release commit) · cost: codeo 1.0.14 · 7m · fable-5-2 99k in + 1.2M cached / 13k out · sonnet-5-5 523k in + 15.7M cached / 59k out
