@@ -2,8 +2,8 @@
 # Guards .sbx/codeo-sandbox.sh, the host-side script that starts, opens and ends one Docker Sandboxes
 # (sbx) sandbox per GitHub issue on a Linux, macOS or WSL2 host. Each case is a function named in the final
 # cases=( ... ) array; add a case by writing a function and listing it. The script runs with PATH
-# holding only stub sbx, sbx.exe, git, git.exe and code (plus /usr/bin and /bin), against a scratch
-# directory whose calls file logs every stub call and whose sandboxes file is what the stub `sbx ls`
+# holding only stub sbx, sbx.exe, git, git.exe and code (plus a mirror of /usr/bin and /bin without the programs the script
+# looks for), against a scratch directory whose calls file logs every stub call and whose sandboxes file is what the stub `sbx ls`
 # prints. It checks the usage errors, that a bad argument exits 2 before any call, the one-line
 # error when no sbx is installed, the choice of program (sbx, sbx.exe, CODEO_SBX), the reading of
 # `sbx ls` rows by sandbox_state, that the script is committed executable with a bash shebang, and
@@ -40,6 +40,33 @@ isolate_git_config() {
     export GIT_CONFIG_GLOBAL="$scratch/gitconfig-global" GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch/xdg"
 }
 isolate_git_config
+
+# sandbox_hidden: the names a case may stub or delete. A real tool of one of these names in /usr/bin or /bin
+# must not be found when a case deletes its stub, so the mirror below leaves them out.
+sandbox_hidden=(sbx sbx.exe git.exe code docker xcode-select ssh.exe cmd.exe)
+
+# sb_mirror <dest> <src-dir>...: fill <dest> (created) with a symlink to every entry of each source directory
+# whose name is not in sandbox_hidden. The first directory that has a name wins; a link that fails is skipped.
+sb_mirror() {
+    local dest=$1 dir entry name hidden skip
+    shift
+    mkdir -p "$dest"
+    for dir in "$@"; do
+        for entry in "$dir"/*; do
+            [[ -e "$entry" || -L "$entry" ]] || continue
+            name=${entry##*/}
+            skip=0
+            for hidden in "${sandbox_hidden[@]}"; do
+                if [[ "$name" == "$hidden" ]]; then skip=1; fi
+            done
+            if ((skip)); then continue; fi
+            ln -s "$entry" "$dest/$name" 2>/dev/null || true
+        done
+    done
+}
+
+mirror="$scratch/system"
+sb_mirror "$mirror" /usr/bin /bin
 
 # sb_setup <name>: a scratch directory sb_dir with stubs in bin/ that log "<name> <args>" to calls.
 # The stub sbx and sbx.exe answer `ls` with the contents of the sandboxes file.
@@ -121,7 +148,7 @@ export WSL_DISTRO_NAME=${WSL_DISTRO_NAME:-Ubuntu}
 sb_run() {
     sb_rc=0
     # shellcheck disable=SC2016
-    env -u CODEO_SBX ${SB_NODISTRO:+-u WSL_DISTRO_NAME} PATH="${SB_PATH-$sb_dir/bin:/usr/bin:/bin}" CODEO_TRACK="${SB_TRACK-$sb_dir/track.sh}" ${SB_SBX:+CODEO_SBX="$SB_SBX"} \
+    env -u CODEO_SBX ${SB_NODISTRO:+-u WSL_DISTRO_NAME} PATH="${SB_PATH-$sb_dir/bin:$mirror}" CODEO_TRACK="${SB_TRACK-$sb_dir/track.sh}" ${SB_SBX:+CODEO_SBX="$SB_SBX"} \
         "$bash_abs" -c 'cd "$1" && shift && exec "$@"' _ "$sb_dir/work" "$bash_abs" "$script" "$@" >"$sb_dir/out" 2>"$sb_dir/err" || sb_rc=$?
     sb_out=$(<"$sb_dir/out")
     sb_err=$(<"$sb_dir/err")
@@ -216,7 +243,7 @@ a_failing_uname_is_not_macos() {
 sb_pick() {
     # shellcheck disable=SC2016
     local probe='source "$1"; pick_sbx; echo "$sbx $windows"'
-    env -u CODEO_SBX PATH="$sb_dir/bin:/usr/bin:/bin" ${SB_SBX:+CODEO_SBX="$SB_SBX"} "$bash_abs" -c "$probe" _ "$script"
+    env -u CODEO_SBX PATH="$sb_dir/bin:$mirror" ${SB_SBX:+CODEO_SBX="$SB_SBX"} "$bash_abs" -c "$probe" _ "$script"
 }
 
 sbx_is_preferred_over_sbx_exe() {
@@ -238,7 +265,7 @@ sandbox_state_ignores_a_row_with_fewer_than_three_columns() {
     local probe='source "$1"; sbx=sbx; sandbox_state codeo-113' out
     # A row with no status column reads as stopped, the same as an empty status: it is not treated as missing.
     echo 'codeo-113 claude' >"$sb_dir/sandboxes"
-    out=$(PATH="$sb_dir/bin:/usr/bin:/bin" "$bash_abs" -c "$probe" _ "$script")
+    out=$(PATH="$sb_dir/bin:$mirror" "$bash_abs" -c "$probe" _ "$script")
     [[ "$out" == stopped ]] || fail "a two-column row read as: $out"
 }
 
@@ -253,18 +280,18 @@ sandbox_state_reads_the_ls_rows() {
   codeo-b     claude   ○ stopped                                           D:\w\codeo-b   1m
   codeo-c     claude   ● running              127.0.0.1:60031->9418/tcp4   D:\w\codeo-c   1m
 ROWS
-    out=$(PATH="$sb_dir/bin:/usr/bin:/bin" "$bash_abs" -c "$probe" _ "$script")
+    out=$(PATH="$sb_dir/bin:$mirror" "$bash_abs" -c "$probe" _ "$script")
     [[ "$out" == "$want" ]] || fail "states with markers were: $out"
-    out=$(LC_ALL=C PATH="$sb_dir/bin:/usr/bin:/bin" "$bash_abs" -c "$probe" _ "$script")
+    out=$(LC_ALL=C PATH="$sb_dir/bin:$mirror" "$bash_abs" -c "$probe" _ "$script")
     [[ "$out" == "$want" ]] || fail "states with markers under LC_ALL=C were: $out"
     cat >"$sb_dir/sandboxes" <<'ROWS'
 codeo-a claude running (detached)
 codeo-b claude stopped
 codeo-c claude running
 ROWS
-    out=$(PATH="$sb_dir/bin:/usr/bin:/bin" "$bash_abs" -c "$probe" _ "$script")
+    out=$(PATH="$sb_dir/bin:$mirror" "$bash_abs" -c "$probe" _ "$script")
     [[ "$out" == "$want" ]] || fail "states without markers were: $out"
-    out=$(LC_ALL=C PATH="$sb_dir/bin:/usr/bin:/bin" "$bash_abs" -c "$probe" _ "$script")
+    out=$(LC_ALL=C PATH="$sb_dir/bin:$mirror" "$bash_abs" -c "$probe" _ "$script")
     [[ "$out" == "$want" ]] || fail "states without markers under LC_ALL=C were: $out"
 }
 
@@ -704,7 +731,7 @@ sandbox_path_prints_the_working_folder() {
     sb_setup path
     local out
     # shellcheck disable=SC2016
-    out=$(PATH="$sb_dir/bin:/usr/bin:/bin" "$bash_abs" -c 'source "$1"; sbx=sbx; sandbox_path codeo-1' _ "$script")
+    out=$(PATH="$sb_dir/bin:$mirror" "$bash_abs" -c 'source "$1"; sbx=sbx; sandbox_path codeo-1' _ "$script")
     [[ "$out" == /sandbox/clone ]] || fail "path was: $out"
 }
 
@@ -1225,14 +1252,7 @@ open_on_macos_without_code_is_one_line() {
     echo 'codeo-113 claude running (detached)' >"$sb_dir/sandboxes"
     sb_macos
     rm "$sb_dir/bin/code"
-    # A VS Code package may install a real code in /usr/bin or /bin: run with a PATH of the stubs and
-    # links to everything else those directories hold, so no real code is found.
-    mkdir -p "$sb_dir/tools"
-    local f
-    for f in /usr/bin/* /bin/*; do
-        [[ "${f##*/}" == code ]] || ln -sf "$f" "$sb_dir/tools/${f##*/}" 2>/dev/null || true
-    done
-    SB_PATH="$sb_dir/bin:$sb_dir/tools" sb_run open 113
+    sb_run open 113
     ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
     [[ "$sb_err" == "codeo-sandbox: code is not on PATH"* && "$sb_err" != *$'\n'* ]] || fail "stderr was: $sb_err"
     [[ "$sb_err" == *"Install 'code' command in PATH"* && "$sb_err" == *CODEO_CODE* ]] || fail "stderr was: $sb_err"
@@ -1282,7 +1302,7 @@ shell_execs_bash_in_the_clone() {
     if command -v script >/dev/null 2>&1; then
         : >"$sb_dir/calls"
         echo 'codeo-113 claude running' >"$sb_dir/sandboxes"
-        script -qec "env -u CODEO_SBX PATH='$sb_dir/bin:/usr/bin:/bin' '$bash_abs' '$script' shell 113" /dev/null >/dev/null 2>&1 || true
+        script -qec "env -u CODEO_SBX PATH='$sb_dir/bin:$mirror' '$bash_abs' '$script' shell 113" /dev/null >/dev/null 2>&1 || true
         [[ "$(sb_calls | tail -n 1)" == "sbx exec -it codeo-113 bash -l" ]] || fail "tty calls: $(sb_calls)"
     fi
 }
@@ -1583,7 +1603,7 @@ the_tracker_beside_a_bare_script_name_is_found() {
     cp "$script" "$sb_dir/here/codeo-sandbox.sh"
     printf 'echo "track $*" >>"%s/calls"\n' "$sb_dir" >"$sb_dir/here/codeo-track.sh"
     sb_rc=0
-    (cd "$sb_dir/here" && env -u CODEO_TRACK -u CODEO_SBX PATH="$sb_dir/bin:/usr/bin:/bin" "$bash_abs" codeo-sandbox.sh issue 152 fix/x >"$sb_dir/out" 2>"$sb_dir/err") || sb_rc=$?
+    (cd "$sb_dir/here" && env -u CODEO_TRACK -u CODEO_SBX PATH="$sb_dir/bin:$mirror" "$bash_abs" codeo-sandbox.sh issue 152 fix/x >"$sb_dir/out" 2>"$sb_dir/err") || sb_rc=$?
     ((sb_rc == 0)) || fail "exited $sb_rc: $(<"$sb_dir/err")"
     [[ "$(<"$sb_dir/err")" != *"not beside this script"* ]] || fail "tracker not found: $(<"$sb_dir/err")"
     [[ "$(sb_calls)" == *$'track confirm 152\n'* ]] || fail "calls: $(sb_calls)"
@@ -1629,7 +1649,39 @@ pin_setup_ignores_a_global_excludes_file_listing_sbx() {
     isolate_git_config
 }
 
+sb_mirror_leaves_out_the_hidden_names() {
+    local n m="$scratch/m" s1="$scratch/sys1" s2="$scratch/sys2"
+    rm -rf "$m" "$s1" "$s2"
+    mkdir -p "$s1" "$s2"
+    for n in "${sandbox_hidden[@]}"; do
+        printf '#!/bin/sh\n' >"$s1/$n"
+        chmod +x "$s1/$n"
+    done
+    for n in keep; do
+        printf '#!/bin/sh\n' >"$s1/$n"
+        printf '#!/bin/sh\n' >"$s2/$n"
+        chmod +x "$s1/$n" "$s2/$n"
+    done
+    printf '#!/bin/sh\n' >"$s2/only2"
+    chmod +x "$s2/only2"
+    sb_mirror "$m" "$s1" "$s2"
+    for n in "${sandbox_hidden[@]}"; do
+        [[ ! -e "$m/$n" && ! -L "$m/$n" ]] || fail "$n is in the mirror"
+    done
+    [[ -e "$m/keep" ]] || fail "keep is not in the mirror"
+    [[ -e "$m/only2" ]] || fail "only2 is not in the mirror"
+    [[ "$(readlink "$m/keep")" == "$s1/keep" ]] || fail "keep does not link to the first directory"
+}
+
+# Every PATH a case builds must lead with the stubs and then the mirror, never the real system directories.
+no_path_is_built_from_the_system_directories() {
+    local pat='/usr/bin'':/bin' n
+    n=$(grep -cF -- "$pat" "${BASH_SOURCE[0]}" || true)
+    [[ "$n" == 0 ]] || fail "$n line(s) still build a PATH from the system directories"
+}
+
 cases=(
+    sb_mirror_leaves_out_the_hidden_names
     usage_without_arguments_exits_2
     bad_numbers_and_branches_exit_2_before_any_call
     no_sbx_is_one_line
@@ -1765,6 +1817,7 @@ cases=(
     end_marks_the_sandbox_removed_after_the_rm
     a_refused_end_marks_nothing
     pin_setup_ignores_a_global_excludes_file_listing_sbx
+    no_path_is_built_from_the_system_directories
 )
 
 for current in "${cases[@]}"; do
