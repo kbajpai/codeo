@@ -1,0 +1,50 @@
+# Issue #286 — implement
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/286 |
+| Branch | `chore/286-release-v1-1-0-once` |
+| Owner | kbajpai |
+| Updated | 2026-12-06 |
+
+## Where this stands
+
+Part 1 (Tasks 1-8) is built and committed; the suite passes on the branch and on a scratch `prepare v1.1.0` commit. Part 2 (Tasks 9-13: release PR, `publish`, tag, Release, rebuild) runs after `/codeo:close` has merged this branch and is the engineer's.
+
+## Questions
+
+None.
+
+## Notes
+
+Promised later work, no issue number (collected by `/codeo:triage`; not filed now because Backlog and In progress are not clear):
+
+- Document the sandbox name-check refusals (`.sbx/codeo-sandbox.sh:430-439`) in `docs/troubleshooting.md`.
+- Add rows for `codeo-serve.sh` and `codeo-pool.sh` to the placeholder table in `docs/container-templates.md`, and mention the shell completions in `docs/installing.md`.
+- `.codeo/overlays/cleanup.md` and its template seed still say the owner slug comes from `CODEO_OWNER`, which the scripts no longer read.
+- `docs/release-checklist.md` lists nine covered files; the changelog fragment for #265 says six.
+- `.devcontainer/README.md:140` shows sample output `building codeo-dev:codeo-home`, a bare name the code no longer builds.
+- `docs/setting-up.md` step 3 lists only part of what `codeo serve check` reports (platform, recorded login, whether the home container mounts the volume).
+
+## Outcome
+
+Built Tasks 1-8 of `docs/plans/2026-12-06-release-v1-1-0-286.md`, on subagents (sonnet), with a whole-branch review at the end.
+
+- `tests/host-launch.test.sh`: `t_readme_documents_the_pool` reads `CHANGELOG.md` when `changelog.d/268.md` is gone (60ee41a).
+- `changelog.d/`: twelve fragments carry one identical `Config schema: 1 (adds the optional tools, plugin.sha and plugin.allow keys; …)` line (9c1f929).
+- Documentation pages changed: README.md, docs/quickstart.md, container-templates.md, home-checkout.md, handoff.md, skills.md, setting-up.md, updating.md, troubleshooting.md (23 entries now), first-workflow.md, uninstalling.md (b944b59, 98de6a3, 41c3bba, d9d4038, 0462ba6, 864ab02).
+
+**Build result:** the shell suite's `build` is `true`; `bash tests/run.sh` ends `all cases passed` on the branch tip, and on a scratch clone after `bash tools/release.sh prepare v1.1.0` (the case that failed on 8dfaa96 now passes; the changelog heading's schema line is the corrected one and `#268` is in `CHANGELOG.md`). QC grades the full suite; this is a build-level check only.
+
+**Deviations from the plan:**
+- `tests/readme.test.sh` (lines 39, 477, 481) pinned `24 written, 1 kept`; changed to `28 written, 1 kept` (d6b4062). The plan did not list it: a plan gap, the same kind of change as Task 1.
+- `docs/skills.md` keeps the phrase "leftover `codeo-claim/<N>` and `codeo-live/<N>/<login>/<machine>` branches" that `tests/readme.test.sh:516` pins.
+- `docs/setting-up.md`: the host-service text is a bold-lead block under "Running on the host", not a subsection, because the page guard allows no `###` there. `README.md` names no `codeo serve` command, so the Task 7 grep count for it stays 0; the paragraph links to the pages that do.
+- Two stale `codeo-home` mentions in quickstart.md and home-checkout.md were fixed beyond the brief.
+- The Task 4 sample is 29 lines (the old "27-line" was already wrong), and the page says so.
+- Tasks 1 and 2, and 3 with 5, 4 with 6, were dispatched in parallel on disjoint files; Tasks 1-2 were checked by reading their diffs rather than a reviewer dispatch.
+- The whole-branch review found one Important (a pool.conf sentence) and three Minor; the Important and the `intake:` prefix are fixed (864ab02); the other two are in Notes.
+
+## Log
+
+- 2026-12-06 — Part 1 built (Tasks 1-8), reviewed, build green · cost: codeo 1.0.14 · 20m · sonnet-5-5 472k in + 11.5M cached / 62k out
