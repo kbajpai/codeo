@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 6 graded the round-5 fixes. The suite is green and the review found no Critical defect, but F31 (blocking) is a sentence the round-6 fix wrote that is false for codeo itself: `codeo update` there downloads the newest release, not the base branch. The verdict is back to `/codeo:implement` for that one sentence. The other findings (F32 to F36) are non-blocking and may ride with it or go to `/codeo:triage`.
+Round 7 graded the round-6 fix: F31 is fixed and the suite is green. The independent review found one more blocking defect, F37: the host-service steps for an already-adopted project leave out the seed `init.md` refresh, so `/codeo:init` keeps printing the manual commands. `.devcontainer/README.md` step 7 and the #268 fragment both say it; the two pages do not. The verdict is back to `/codeo:implement` for that one step, with F38 ("commit" without "push") worth fixing in the same edit. F39 to F44 are non-blocking.
 
 ## Questions
 
@@ -367,6 +367,62 @@ No issue was filed in this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 7 — 2026-12-06
+
+Graded base: 8dfaa96c896dc85f28e893fcbb973db1447fa0a3
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0). `overlap.sh 286`: no output, exit 0. `overlap.sh --outside 286`: `tests/readme.test.sh`, exit 0 (the recorded, justified deviation; non-blocking). `scope.sh origin/main HEAD`: `suite.shell=true`; no `deploy=` line and no environment configured.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh`, whole: `all cases passed`, `exit=0`.
+
+**Prerequisites.** `gh issue view`: #194 CLOSED 2026-12-05T22:55:28Z, #267 CLOSED 2026-12-05T01:33:47Z, #268 CLOSED 2026-12-05T16:45:49Z.
+
+**Independent review** (`QC review:`, opus; criteria and SHA range only, at a72a2ed). In a scratch worktree it ran `tools/changelog.sh assemble v1.1.0 2026-12-06`: `changelog.d/` ended empty, the section opens `Config schema: 1 (adds the optional …)`, and `host-launch`, `readme`, `quickstart`, `meta-skill`, `live-signal` and `issue-skill` printed `all cases passed`; with the fragments present `host-launch` and `readme` pass too. It confirmed the 12 `Config schema:` lines are byte-identical and true, the counts (28 written, 1 skipped; the 29-line block; 23 entries; `ruleset-claims`), the exact messages against `lock.sh`, `claim.sh`, `intake.sh`, `codeo-pool.sh` and `cleanup.sh`, rebuild-before-install, the two download sources of `codeo update` (`upd_mode`, `upd_resolve`), the port-change and uninstall orders, and every anchor. It found one Important defect and six Minor ones.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | #194, #267 and #268 closed before the release PR opens | met | `gh issue view` this round; no release PR exists yet |
+| 2 | Release PR merged, versions, `## v1.1.0 — <date>` section, fragments removed | not yet checkable — Part 2. Groundwork holds: the reviewer's scratch `assemble` exits 0 and the suites pass on it | reviewer's scratch run |
+| 3 | The README and `docs/` match what v1.1.0 does | not met — the host-service steps in `docs/setting-up.md` and `docs/quickstart.md` promise that `/codeo:init` starts the container on the host, which is false for an already-adopted project that has not refreshed its seed `init.md` (F37) | `templates/containers/.codeo/overlays/init.md` ("Try the host service first", 6 `home-launch` mentions; none in `v1.0.14`), `.devcontainer/README.md:369` step 7, `changelog.d/268.md:9` |
+| 4 | `publish v1.1.0` completes | not yet checkable — the engineer's action in Part 2. The obstacle is cleared: the suites pass on an assembled release state | `tests/host-launch.test.sh` |
+| 5 | `git ls-remote --tags origin` lists `v1.1.0` | not yet checkable — Part 2 | — |
+| 6 | `gh release view v1.1.0` shows the release with `SHA256SUMS` | not yet checkable — Part 2 | — |
+| 7 | After a rebuild the plugin reports v1.1.0 | not yet checkable — Part 2 | — |
+
+#### Documentation check
+
+The lines this diff adds under `README.md` and `docs/` were read against the code, and the reviewer's checks are above. The history-flavoured phrases are F43.
+
+#### Findings
+
+F31 (blocking in round 6) — fixed by 555089e: `docs/setting-up.md` step 1 now says that codeo's own `codeo update` downloads the newest release tag and another project's downloads its base branch.
+
+F37 — blocking, `/codeo:implement`'s. `docs/setting-up.md:92-98` ("On the host, in this order") and `docs/quickstart.md:168` address an already-adopted project and promise that `/codeo:init` run in the home container starts the issue's container on the host. The instruction that makes `/codeo:init` call `home-launch.sh` lives only in the seed `.codeo/overlays/init.md` (the "Try the host service first" paragraph; `templates/containers/.codeo/overlays/init.md` has six `home-launch` mentions, the `v1.0.14` template none), and `containers.sh --force` never rewrites a seed. A reader who completes the steps gets a working service while `/codeo:init` keeps printing the manual commands. `.devcontainer/README.md:369` (step 7) and `changelog.d/268.md:9` say so; neither page does. Fix: add a step to both pages for a project that already has `.codeo/overlays/init.md`: delete it and run `containers.sh` again (keeping a copy of any edits), or copy the paragraph by hand.
+
+F38 — non-blocking, `/codeo:implement`'s; fix with F37. `docs/setting-up.md:93-94` ("commit the refreshed files there", "commit it to the base branch") and `docs/quickstart.md:168` say commit and never push, while `codeo update` downloads from `raw.githubusercontent.com/<slug>/<base>`, so a local-only commit gives stale scripts or a failed download. `docs/container-templates.md` says "commit … and push" for the same idea.
+
+F39 — non-blocking: the serve volume is named `codeo-serve-<owner>` on `docs/setting-up.md` and `docs/uninstalling.md`, `<codename>-serve-<owner>` in an adopted project (`templates/containers/.devcontainer/codeo-serve.sh:387`); `docs/container-templates.md:31` omits it from the `@CODENAME@` names (F32 and F33 of round 6).
+
+F40 — non-blocking: pool-host prerequisites omit how to get the home image on a pool host (`codeo home`, with `gh auth login`) and, in the quick start, the image and login altogether (F34 of round 6). `install` dies with "run codeo home --rebuild first".
+
+F41 — non-blocking: `docs/troubleshooting.md:52` says the `pool:` prefix comes only from `codeo serve add` and `remove`; with a non-empty `pool.conf`, `codeo shell`, `rm` and `done` also reach `pool_holder` and print `pool: cannot tell who you are…` (`codeo-pool.sh:414`, `.devcontainer/codeo:1233-1250`), and `done` is missing from the symptom's command list.
+
+F42 — non-blocking: the "example" doctor output at `docs/setting-up.md:133-146` pairs `plugin pin v1.0.14` and `this plugin is 1.0.14` with 28 written files and an `ok ruleset-claims` row that no 1.0.14 run produces. It is labelled an example.
+
+F43 — non-blocking: temporal phrasing on system pages: "not verified on real machines yet" (`docs/setting-up.md:100`, `docs/quickstart.md:168`) and "are still found by `codeo`" (`docs/quickstart.md:23`) (F30).
+
+F44 — non-blocking: `docs/quickstart.md:150` says `codeo list` shows "your own … sandboxes", but `cmd_list` lists every `codeo-<N>` sandbox; sandboxes are not owner-named.
+
+For the record, none of it this release: `Config schema: 1 (adds …)` does not match the regex at `tools/changelog.sh:126`, so the release after v1.1.0 needs a fragment that states the schema. `.devcontainer/README.md:363` gives the order `codeo update` then `--force`, the reverse of `docs/setting-up.md`. F11 and the stale owner sentence in `changelog.d/199.md` remain the engineer's call before `prepare`.
+
+No issue was filed in this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-06 — round 1: suite green, review run, two blocking doc findings, back to implement · cost: codeo 1.0.14 · 6m · opus-5-5 254k in + 8.8M cached / 27k out · sonnet-5-5 100k in + 263k cached / 904 out
@@ -376,3 +432,4 @@ No issue was filed in this pass.
 - 2026-12-06 — round 4: Q1 answered (a), suite green, one blocking doc finding (F17), back to implement · cost: codeo 1.0.14 · 8m · opus-5-5 280k in + 932k cached / 5k out
 - 2026-12-06 — round 5: suite green, review run, F17-F22 fixed, no blocking finding, clear · cost: codeo 1.0.14 · 11m · opus-5-5 205k in + 8.1M cached / 29k out · sonnet-5-5 26k in + 1M cached / 4k out
 - 2026-12-06 — round 6: suite green, review run, one blocking finding (F31), back to implement · cost: codeo 1.0.14 · 9m · opus-5-5 296k in + 7.5M cached / 34k out · sonnet-5-5 27k in + 631k cached / 4k out
+- 2026-12-06 — round 7: suite green, review run, one blocking finding (F37), back to implement · cost: codeo 1.0.14 · 7m · opus-5-5 350k in + 7.8M cached / 34k out · sonnet-5-5 27k in + 396k cached / 5k out
