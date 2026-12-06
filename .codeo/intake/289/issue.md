@@ -1,4 +1,4 @@
-# Issue (draft) — Harden `codeo update`
+# Issue #289 — issue
 
 ## Where this stands
 
@@ -53,3 +53,7 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-06 — Q1–Q5 raised
+
+## Answers (2026-12-06)
+
+Engineer: "Go with your picks & file them". Q1 A, Q2 A, Q3 A (plan decides skip-with-note or tags-only), Q4 all in, Q5 `priority: medium`. Body filed as drafted in `/tmp` from these; see the issue.
