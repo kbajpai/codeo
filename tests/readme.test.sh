@@ -475,7 +475,7 @@ else
 fi
 
 # quick-start: README.md links the quick start from Quick start and from Documentation, and its adoption
-# transcript counts the 24 files written beside the one kept (the man page is the 25th file, the Dockerfile the kept one).
+# transcript counts the 28 files written beside the one kept (the Dockerfile is the kept one).
 qs_links=$({ grep -oF '](docs/quickstart.md)' "$readme" || true; } | wc -l | tr -d ' ')
 [[ $qs_links -eq 2 ]] || fail quick-start "README.md links ](docs/quickstart.md) $qs_links times, want 2"
 grep -qF '28 written, 1 kept' docs/setting-up.md || fail quick-start "docs/setting-up.md does not say 28 written, 1 kept"
