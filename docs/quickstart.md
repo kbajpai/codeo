@@ -1,6 +1,6 @@
 # Quick start: from a bare host to codeo home
 
-> **Status:** current. It covers a macOS, Linux or WSL2 host with nothing installed and ends with the `codeo-home` container running.
+> **Status:** current. It covers a macOS, Linux or WSL2 host with nothing installed and ends with your home container running.
 
 This guide takes a machine with none of codeo's tools and brings it to a running `codeo home`, then through one issue. Each step names the page that explains the part it uses.
 
@@ -20,7 +20,7 @@ This guide takes a machine with none of codeo's tools and brings it to a running
 
 ## Before you start
 
-You get one long-lived container, the home container `codeo-home`, where you file and start issues, and then one container per issue, `codeo-<N>`, where the workflow for that issue runs. Both are dev containers on your machine; the `codeo` command starts, lists and removes them.
+You get one long-lived container, the home container `codeo-<owner>-home`, where you file and start issues, and then one container per issue, `codeo-<owner>-<N>`, where the workflow for that issue runs. `<owner>` is the lowercase slug of your GitHub login, so two people on one machine keep separate containers; the names `codeo-home` and `codeo-<N>`, with no owner, are still found by `codeo`. Both are dev containers on your machine; the `codeo` command starts, lists and removes them.
 
 ```mermaid
 flowchart TD
@@ -59,7 +59,7 @@ gh auth login
 claude
 ```
 
-`gh auth login` signs the GitHub CLI in; run `claude` once, sign in, and quit.
+`gh auth login` signs the GitHub CLI in; run `claude` once, sign in, and quit. The containers are named for your GitHub login, so `codeo home`, `issue`, `shell`, `rm` and `list` stop with `cannot tell who you are: sign in with gh auth login` while `gh` is signed out on the host.
 
 ## 3. Install the plugins
 
@@ -114,7 +114,7 @@ codeo home
 codeo shell home
 ```
 
-`codeo home` builds the image and starts `codeo-home`; the first build takes a few minutes. `codeo shell home` opens a shell in it. On a Mac over SSH the build can stop on a locked keychain; see [the keychain over SSH on macOS](../.devcontainer/README.md#the-keychain-over-ssh-on-macos).
+`codeo home` builds the image and starts `codeo-<owner>-home`; the first build takes a few minutes. `codeo shell home` opens a shell in it. On a Mac over SSH the build can stop on a locked keychain; see [the keychain over SSH on macOS](../.devcontainer/README.md#the-keychain-over-ssh-on-macos).
 
 ## 6. Your first issue
 
@@ -139,13 +139,15 @@ The one-command route starts issue N from that clone, runs its init step with `c
 codeo go <N>
 ```
 
-Alternatively, when you have started the issue yourself with `/codeo:init` in the home container, start only its container:
+Alternatively, when you have started the issue yourself with `/codeo:init` in the home container and the host service is not set up, start only its container:
 
 ```bash
 codeo issue <N>
 ```
 
-`codeo list` shows the issue containers and sandboxes:
+With the host service, `/codeo:init` in the home container starts the issue's container itself, and you run no `codeo issue <N>`; if it cannot, it prints the manual commands. The service is optional and is set up once; see [*Running on the host*](setting-up.md#running-on-the-host).
+
+`codeo list` shows your own issue containers and sandboxes, plus any named without an owner:
 
 ```bash
 codeo list
@@ -162,6 +164,8 @@ When the pull request is merged, `codeo done <N>`, run from the home clone, prov
 ```bash
 codeo done <N>
 ```
+
+To let `/codeo:init` start the container from the home container, set up the host service once: run `codeo update` (in a project other than codeo itself, first run `bash <plugin>/scripts/containers.sh --force` and commit and push the result to the base branch, since `codeo update` downloads from there), add `openssh-client` to the `apt` line of the project's `.devcontainer/Dockerfile` when it is not there (codeo's own already has it) and commit and push it to the base branch, pull it in the clone you run `codeo` from, run `codeo home --rebuild` there (the image is built from that clone, whatever branch it is on), then `codeo serve install` and `codeo serve check`. A project that already has `.codeo/overlays/init.md` also refreshes that seed file, and commits, pushes and pulls it in the home container's clone, or `/codeo:init` keeps printing the manual commands; steps 4 and 5 of [*Running on the host*](setting-up.md#running-on-the-host) say how, and the pull in step 5 is for every project. The host's `sshd` must run: on macOS turn on Remote Login, and on WSL2 run `sshd` inside the distribution and install the container engine there too. macOS and WSL2 hosts are not verified on real machines yet. More hosts join with `codeo serve add <name> <user>@<address>[:<port>]`, once the host has `codeo`, `codeo update` and `codeo serve install` run on it; the steps and the variables are in [*Running on the host*](setting-up.md#running-on-the-host), and in [*Starting an issue's container from the home container*](../.devcontainer/README.md#starting-an-issues-container-from-the-home-container) and [*A pool of hosts*](../.devcontainer/README.md#a-pool-of-hosts).
 
 See [*Starting and finishing an issue with one command*](../.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command) and [Your first workflow](first-workflow.md).
 

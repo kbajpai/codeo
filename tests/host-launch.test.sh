@@ -518,8 +518,11 @@ t_readme_documents_the_pool() {
     if grep -qF 'the seven files' "$readme" "$repo/docs/updating.md"; then fail 'a page still says the seven files'; fi
     sec=$(awk '/^## A pool of hosts/{on=1;next} /^## /{on=0} on' "$readme")
     [[ "$(grep -c '^```mermaid' <<<"$sec")" -ge 2 ]] || fail 'the pool section holds fewer than two mermaid blocks'
-    [[ -f "$repo/changelog.d/268.md" ]] || fail 'changelog.d/268.md is missing'
-    grep -qF '#268' "$repo/changelog.d/268.md" 2>/dev/null || fail 'changelog.d/268.md does not name #268'
+    if [[ -f "$repo/changelog.d/268.md" ]]; then
+        grep -qF '#268' "$repo/changelog.d/268.md" || fail 'changelog.d/268.md does not name #268'
+    else
+        grep -qF '#268' "$repo/CHANGELOG.md" 2>/dev/null || fail 'neither changelog.d/268.md nor CHANGELOG.md names #268'
+    fi
     for f in first-workflow troubleshooting updating; do
         grep -qE 'codeo-pool\.sh|pool' "$repo/docs/$f.md" || fail "docs/$f.md does not mention the pool"
     done

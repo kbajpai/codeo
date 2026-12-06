@@ -36,7 +36,7 @@
 #   home-checkout    docs/home-checkout.md says what a missing jq and an existing container do
 #   host-command     Installing points at the codeo command's section of .devcontainer/README.md; home-checkout.md and
 #                    .devcontainer/README.md carry the macOS notes (flock, the keychain over SSH)
-#   quick-start      README.md links docs/quickstart.md twice and counts 24 written, 1 kept in the adoption transcript
+#   quick-start      README.md links docs/quickstart.md twice and docs/setting-up.md counts 28 written, 1 kept in the adoption transcript
 #   pipefail-safe    no code line in this file ends a pipeline in an early-exit consumer (`grep -q`, `grep -m`, `head`),
 #                    including across a line break
 # Headings and backticked tokens inside a ``` fence do not count; commands inside a fence do.
@@ -475,10 +475,10 @@ else
 fi
 
 # quick-start: README.md links the quick start from Quick start and from Documentation, and its adoption
-# transcript counts the 24 files written beside the one kept (the man page is the 25th file, the Dockerfile the kept one).
+# transcript counts the 28 files written beside the one kept (the Dockerfile is the kept one).
 qs_links=$({ grep -oF '](docs/quickstart.md)' "$readme" || true; } | wc -l | tr -d ' ')
 [[ $qs_links -eq 2 ]] || fail quick-start "README.md links ](docs/quickstart.md) $qs_links times, want 2"
-grep -qF '24 written, 1 kept' docs/setting-up.md || fail quick-start "docs/setting-up.md does not say 24 written, 1 kept"
+grep -qF '28 written, 1 kept' docs/setting-up.md || fail quick-start "docs/setting-up.md does not say 28 written, 1 kept"
 grep -qF '23 written' "$readme" docs/setting-up.md && fail quick-start "README.md or docs/setting-up.md still says 23 written"
 
 # A pipeline whose consumer is grep -q: grep exits at its first match, a producer still writing is killed
