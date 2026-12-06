@@ -181,6 +181,21 @@ Edited directly, not dispatched: wording changes in a file already in the footpr
 
 Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
 
+### Round 11 — 2026-12-06
+(send-back from qc.md round 10)
+
+All three findings were checked against the code first and hold. F59: `local_checkout` (`.devcontainer/codeo:1205`) and `choose_context` (`.devcontainer/codeo-container.sh:421`) build `codeo home` from the clone the command runs in with no branch or freshness check, so a clone that lacks the pushed Dockerfile change builds an image without `ssh`. F60: the `v1.0.14` launcher's `raw_base` is the `main` branch (`git show v1.0.14:.devcontainer/codeo`, line 583). F61: the refresh of the `init.md` seed is step 4 and the pull is step 5.
+
+- F59: step 2 of "Running on the host" in `docs/setting-up.md` says to pull the pushed Dockerfile change in the clone `codeo` is run from and to run `codeo home --rebuild` there, and says why: the image is built from that clone whatever branch it is on, and `codeo serve check` does not look inside the container. The quick start's paragraph says the same in short.
+- F60: step 1 says the older launcher's first `codeo update` replaces the launcher from `main`; from then on `codeo update` in codeo's own repository downloads from the newest release tag, never from `main`.
+- F61: `docs/quickstart.md` points at steps 4 and 5 of "Running on the host" and says the pull in step 5 is for every project.
+
+Left alone: F62 to F68, non-blocking in qc.md; F66 and F67 are outside this diff and go to `/codeo:triage` unless the engineer wants them in this release. F11 and the stale owner sentence in `changelog.d/199.md` remain the engineer's call before `prepare`.
+
+Edited directly, not dispatched: wording changes in files already in the footprint.
+
+Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
+
 ## Log
 
 - 2026-12-06 — Part 1 built (Tasks 1-8), reviewed, build green · cost: codeo 1.0.14 · 20m · sonnet-5-5 472k in + 11.5M cached / 62k out
@@ -193,3 +208,4 @@ Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests
 - 2026-12-06 — round 8: QC round 7 findings F37 and F38 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 13k in + 445k cached / 2k out
 - 2026-12-06 — round 9: QC round 8 findings F45-F47 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 17k in + 1.1M cached / 4k out
 - 2026-12-06 — round 10: QC round 9 findings F48 and F50 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 14k in + 985k cached / 3k out
+- 2026-12-06 — round 11: QC round 10 findings F59, F60 and F61 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 13k in + 432k cached / 2k out
