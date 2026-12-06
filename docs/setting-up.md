@@ -93,7 +93,7 @@ On the host, `codeo go <N>` and `codeo done <N>` run from the home clone: `CODEO
 
 This is optional. With the host service, `/codeo:init` run in the home container starts the issue's container on the host itself; without it, `/codeo:init` prints the manual commands. On the host, in this order:
 
-1. Run `codeo update`, so the host has the current scripts. It downloads them from the project's base branch, so in a project other than codeo itself, first run `bash <plugin>/scripts/containers.sh --force` and commit the refreshed files to the base branch.
+1. Run `codeo update`, so the host has the current scripts. In codeo's own repository it downloads them from the newest release tag, never from `main`. In another project it downloads them from the project's base branch, so first run `bash <plugin>/scripts/containers.sh --force` and commit the refreshed files there.
 2. Add `openssh-client` to the `apt` line of the project's `.devcontainer/Dockerfile` when it is not there (codeo's own already has it) and commit it to the base branch, then run `codeo home --rebuild`.
 3. Run `codeo serve install`, then `codeo serve check`, which reports whether the `authorized_keys` line, `serve.conf` and the `codeo-serve-<owner>` volume are present. It does not contact `sshd`.
 
