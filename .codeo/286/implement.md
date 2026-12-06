@@ -167,6 +167,20 @@ Edited directly, not dispatched: wording changes in files already in the footpri
 
 Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
 
+### Round 10 — 2026-12-06
+(send-back from qc.md round 9)
+
+QC round 9 was clear; the engineer asked for the two findings it named as worth a last docs pass before `/codeo:close`. Both were checked against the code first. F48 held: `v1.0.14`'s launcher has no mention of `codeo-serve.sh` or `codeo-pool.sh`, so its `codeo update` cannot fetch them, and `ensure_home` (`.devcontainer/codeo:880`) then downloads them from `raw_base` on first use; a second `codeo update`, run by the new launcher, fetches them with the rest of the six scripts. F50 held: the pull of the home container's clone was written inside the step for a project that has an `init.md`, so a reader whose overlay is current could skip it, while `ensure_clone` keeps a clone nothing else pulls.
+
+- F48: step 1 of "Running on the host" in `docs/setting-up.md` says that a launcher that predates the host service does not know the two scripts, so its first `codeo update` replaces the launcher and the second downloads them.
+- F50: the pull is its own step 5, "in every project", naming `home-launch.sh` and the overlay as what `/codeo:init` reads from the clone and the files pushed in steps 1, 2 and 4 as what the pull brings in. Step 4 now ends at the commit and push.
+
+Left alone: F49 and F51 to F58, which qc.md records as non-blocking for the engineer or `/codeo:triage`; F11 and the stale owner sentence in `changelog.d/199.md`, the engineer's call before `prepare`.
+
+Edited directly, not dispatched: wording changes in a file already in the footprint.
+
+Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
+
 ## Log
 
 - 2026-12-06 — Part 1 built (Tasks 1-8), reviewed, build green · cost: codeo 1.0.14 · 20m · sonnet-5-5 472k in + 11.5M cached / 62k out
@@ -178,3 +192,4 @@ Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests
 - 2026-12-06 — round 7: QC round 6 finding F31 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 12k in + 353k cached / 1k out
 - 2026-12-06 — round 8: QC round 7 findings F37 and F38 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 13k in + 445k cached / 2k out
 - 2026-12-06 — round 9: QC round 8 findings F45-F47 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 17k in + 1.1M cached / 4k out
+- 2026-12-06 — round 10: QC round 9 findings F48 and F50 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 14k in + 985k cached / 3k out
