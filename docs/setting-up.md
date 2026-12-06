@@ -89,6 +89,20 @@ The home role runs `/codeo:issue`, `/codeo:init`, `/codeo:triage` and `/codeo:cl
 
 On the host, `codeo go <N>` and `codeo done <N>` run from the home clone: `CODEO_HOME_CLONE`, else the current directory when its role is `home`; anywhere else they stop with `is not a codeo home checkout`. `codeo go` runs `/codeo:init #<N> --approved` headless through `claude -p`, so the issue starts without the review stop (see [Your first workflow](first-workflow.md)); `codeo done` proves the issue finished before it removes the container.
 
+**Starting issue containers from the home container.**
+
+This is optional. With the host service, `/codeo:init` run in the home container starts the issue's container on the host itself; without it, `/codeo:init` prints the manual commands. On the host, in this order:
+
+1. Run `codeo update`, so the host has the current scripts.
+2. Add `openssh-client` to the `apt` line of the project's `.devcontainer/Dockerfile` and commit it to the base branch, then run `codeo home --rebuild`.
+3. Run `codeo serve install`, then `codeo serve check`, which reports whether the `authorized_keys` line, `serve.conf` and the `codeo-serve-<owner>` volume are present. It does not contact `sshd`.
+
+`sshd` must run and be reachable from containers. On macOS turn on Remote Login; on WSL2 install the container engine inside the distribution, because Docker Desktop's WSL integration is not supported. macOS and WSL2 hosts are not verified on real machines yet.
+
+To start containers on more hosts, run `codeo serve add <name> <user>@<address>[:<port>]` on the home machine for each (port 22 when none is given), `codeo serve hosts` to list them and `codeo serve remove <name>` to take one out. The host needs `codeo` installed and `codeo update` run on it, and your own SSH login to it must work without a prompt. `/codeo:init` then starts each new issue's container on the next host that answers. The pool is the file `pool.conf` in `~/codeo` on the home machine, and the host used last is recorded in `/workspaces/.codeo-pool` in the home container.
+
+Three environment variables change the defaults: `CODEO_SERVE_PORT` is the `sshd` port the home container connects to (22), `CODEO_SERVE_HOME` is the directory that holds `serve.conf` and `pool.conf` (`CODEO_HOME`, else `~/codeo`), and `CODEO_POOL_STATE` is the cursor file in the home container. After changing the port, run `codeo serve uninstall` and then `codeo serve install`. The full steps are in [*Starting an issue's container from the home container*](../.devcontainer/README.md#starting-an-issues-container-from-the-home-container) and [*A pool of hosts*](../.devcontainer/README.md#a-pool-of-hosts).
+
 See [docs/home-checkout.md](home-checkout.md) for the home checkout, the guard and the tracking comment, and [.devcontainer/README.md](../.devcontainer/README.md) for the dev container.
 
 ## Adopting codeo with containers

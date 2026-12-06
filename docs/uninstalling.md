@@ -50,4 +50,10 @@ What stays in each project that used codeo, unless you ran one of the commands a
 - `docs/plans/`, the plans
 - `.claude/settings.json`, which still declares both marketplaces and plugins
 
+What stays on the host, when you ran the `codeo` command there:
+
+- `~/.local/bin/codeo`, the command; `~/codeo`, its scripts and sandbox clones; the man page `~/.local/share/man/man1/codeo.1`; and the two completion files, `~/.local/share/bash-completion/completions/codeo` and `~/.local/share/zsh/site-functions/_codeo`. Delete them when you no longer want the command.
+- The host service, when you set it up. Run `codeo serve uninstall` first: it removes the `authorized_keys` line, `serve.conf` and the `codeo-serve-<owner>` volume (or, while a container still uses the volume, empties it; remove it with `docker volume rm` after removing the home container). Without it, a forced-command key stays authorized in `~/.ssh/authorized_keys`.
+- Each pool host, when you enrolled one. Run `codeo serve remove <name>` for each, which takes the key off that host. `~/codeo/pool.conf` stays, so a later `codeo serve install` and `codeo serve add` find the pool as it was.
+
 To take codeo out of a project, delete `.codeo/` and `docs/plans/` (or keep the plans), and remove the `codeo` entries from `extraKnownMarketplaces` and `enabledPlugins` in `.claude/settings.json`, then commit.

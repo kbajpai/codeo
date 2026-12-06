@@ -139,11 +139,13 @@ The one-command route starts issue N from that clone, runs its init step with `c
 codeo go <N>
 ```
 
-Alternatively, when you have started the issue yourself with `/codeo:init` in the home container, start only its container:
+Alternatively, when you have started the issue yourself with `/codeo:init` in the home container and the host service is not set up, start only its container:
 
 ```bash
 codeo issue <N>
 ```
+
+With the host service, `/codeo:init` in the home container starts the issue's container itself, and you run no `codeo issue <N>`; if it cannot, it prints the manual commands. The service is optional and is set up once; see [*Running on the host*](setting-up.md#running-on-the-host).
 
 `codeo list` shows your own issue containers and sandboxes, plus any made before containers had owners:
 
@@ -162,6 +164,8 @@ When the pull request is merged, `codeo done <N>`, run from the home clone, prov
 ```bash
 codeo done <N>
 ```
+
+To let `/codeo:init` start the container from the home container, set up the host service once: run `codeo update`, add `openssh-client` to the `apt` line of the project's `.devcontainer/Dockerfile` and commit it, run `codeo home --rebuild`, then `codeo serve install` and `codeo serve check`. The host's `sshd` must run: on macOS turn on Remote Login, and on WSL2 install the container engine inside the distribution. macOS and WSL2 hosts are not verified on real machines yet. More hosts join with `codeo serve add <name> <user>@<address>[:<port>]`; the steps and the variables are in [*Running on the host*](setting-up.md#running-on-the-host), and in [*Starting an issue's container from the home container*](../.devcontainer/README.md#starting-an-issues-container-from-the-home-container) and [*A pool of hosts*](../.devcontainer/README.md#a-pool-of-hosts).
 
 See [*Starting and finishing an issue with one command*](../.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command) and [Your first workflow](first-workflow.md).
 

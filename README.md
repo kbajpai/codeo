@@ -24,6 +24,8 @@ flowchart LR
 
 Each step owns one file under `.codeo/<N>/`, its dossier, and ends by telling you the one command to run next. A step that was interrupted runs again and carries on from its dossier and from GitHub.
 
+Several engineers can work one repository at once. Each issue has one owner, checked at every step, and a claim on origin stops a second `/codeo:init` on an issue that is taken. The project's branch rulesets must not block `codeo-claim/**` or `codeo-live/**`, which codeo writes itself; `/codeo:doctor` checks it as `ruleset-claims`. See [Parallel workflows](docs/handoff.md#parallel-workflows) and, for a teammate on a newer codeo, [Version skew](docs/updating.md#version-skew). With a host service, `/codeo:init` in the home container can also start each issue's container on the host, or on a pool of hosts (see [setting up](docs/setting-up.md#running-on-the-host)).
+
 ## Quick start
 
 ```bash
