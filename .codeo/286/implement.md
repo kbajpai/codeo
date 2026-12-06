@@ -125,6 +125,19 @@ Edited directly, not dispatched: wording changes in files already in the footpri
 
 Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
 
+### Round 7 — 2026-12-06
+(send-back from qc.md round 6)
+
+F31 was checked against the code and held: `upd_mode` (`.devcontainer/codeo:1981`) is `releases` for codeo's own repository, `upd_resolve` (`:2029`) then fetches the highest `vX.Y.Z` tag, and the man page says "never from main" (`:619`). Round 6's sentence in `docs/setting-up.md` step 1 was true only for an adopted project.
+
+- F31: step 1 now says that in codeo's own repository `codeo update` downloads from the newest release tag, never from `main`, and that in another project it downloads from the base branch, so `containers.sh --force` and a commit there come first.
+
+Left alone: F32 (the volume is `<codename>-serve-<owner>` in an adopted project; it appears on four pages and predates this round), F33, F34, F35 and F36, which qc.md records as non-blocking for the engineer or `/codeo:triage`. F11 and the stale owner sentence in `changelog.d/199.md` remain the engineer's call before `prepare`.
+
+Edited directly, not dispatched: one sentence in a file already in the footprint.
+
+Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
+
 ## Log
 
 - 2026-12-06 — Part 1 built (Tasks 1-8), reviewed, build green · cost: codeo 1.0.14 · 20m · sonnet-5-5 472k in + 11.5M cached / 62k out
@@ -133,3 +146,4 @@ Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests
 - 2026-12-06 — round 4: QC findings F12-F15 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 13k in + 480k cached / 1k out
 - 2026-12-06 — round 5: QC findings F17-F20 and F22 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 37k in + 1.2M cached / 3k out
 - 2026-12-06 — round 6: QC round 5 findings F23-F25, F27, F28 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 125k in + 784k cached / 3k out
+- 2026-12-06 — round 7: QC round 6 finding F31 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 12k in + 353k cached / 1k out
