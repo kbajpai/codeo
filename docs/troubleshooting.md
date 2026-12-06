@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (17 entries)</summary>
+<summary>During a workflow (23 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -84,6 +84,24 @@ lock: TODO — could not read the workspace volume's name from /proc/self/mounti
 ```
 
 Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a name of letters, digits, ., _ and -: the lock records a volume instead`. The sandbox name the dev container start script passes (the first line of the sandbox marker, else the clone folder's name) is not made of letters, digits, `.`, `_` and `-`, or does not start with a letter or digit, so the lock carries a `volume:` line instead of a `sandbox:` line. Give the sandbox a name made of those characters (`/codeo:close` removes the lock when the workflow ends, and the next lock records the sandbox).
+
+**A step that says another session is live.** Every step after `/codeo:init` runs `lock.sh verify`, which also looks for a session of another login, or of the same login on another machine, that has beat on the issue in the last 15 minutes.
+
+- **Symptom.** The step stops with exit 3 and prints one line per such session: `codeo: #<N> is live in another session — <user> on <machine> (<host>), <age> ago; ask the engineer, then run verify again with --confirm-live "<their words>"`.
+- **Cause.** Someone else, or you in another checkout, is working the same issue right now, and the lock alone cannot tell the two sessions apart.
+- **Fix.** Answer the question the skill asks. On your words in so many words that you are carrying on alongside that session, the skill runs `lock.sh verify --confirm-live "<your words>"` and the step goes on. Otherwise stop the other session first. `--no-live` skips the check; a step runs it only when you say so. Details: [handoff.md](handoff.md).
+
+**A second `/codeo:init` refused by the claim.**
+
+- **Symptom.** `/codeo:init #<N>` exits 2 and prints `claim: #<N> is already claimed by <claimant> on <branch>, since <date>; resume it there, or delete <branch> and codeo-claim/<N> on origin to start over`, or, when the claim's message cannot be read, `claim: #<N> is already claimed on origin (codeo-claim/<N>), and its message does not parse; delete codeo-claim/<N> on origin to start over`.
+- **Cause.** An earlier `/codeo:init` already pushed the issue's claim ref `codeo-claim/<N>` together with its branch, so a second one is refused rather than starting a second workflow on the issue.
+- **Fix.** To go on with the work, resume on the named branch with `/codeo:init #<N>`. To start over, delete that branch and `codeo-claim/<N>` on origin, then run `/codeo:init #<N>` again.
+
+**A lease take refused, or a steal.**
+
+- **Symptom.** `intake.sh lease take` stops with `<resource> is leased to #<M> — record the wait with 'lease wait', or ask its holder` (another issue holds it), or `<resource> is #<M>'s turn — it has waited since <time> and keeps right of way until <time>; record your own wait with 'lease wait', or ask #<M>` (another issue is queued ahead). `intake.sh lease steal` stops with `<resource> is #<M>'s turn — it has waited since <time> and keeps right of way until <time>; a steal does not jump the queue`, `#<N> already holds <resource> — there is nothing to steal`, or `cannot read the live signals (<reason>) — not stealing <resource> from <holder> blind`.
+- **Cause.** A lease is exclusive. A wait recorded with `lease wait` keeps right of way for `CODEO_LEASE_GRACE_SECONDS` (default 3600) once the lease frees, and a take by any other issue is refused until then.
+- **Fix.** Record your wait with `intake.sh lease wait <resource> <N>`, or ask the holder to release. `intake.sh lease steal <resource> <N> "<reason>"` takes a lease from a holder that has gone quiet, and a step runs it only on the engineer's words. It is refused while the holder's live signal is fresh. Unless you are the lease issue's recorded owner, it is also refused until the holder's last sign of life is older than `CODEO_LEASE_STALE_SECONDS` (default 86400). The owner, running it for the same issue from another checkout, passes `lock.sh verify --no-live` and needs no wait.
 
 **An `archive:` line from `/codeo:close`.** `/codeo:close` moves the dossier with `scripts/archive.sh` before it opens the pull request, and on a send-back or a stash moves it back with `scripts/archive.sh --undo`.
 
