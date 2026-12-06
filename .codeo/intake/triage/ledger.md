@@ -300,4 +300,133 @@
 | `issue:265` | Filed 2026-11-30, no branch, board Status `Backlog` | ready | 2026-12-01 |
 | `issue:261` | Filed 2026-11-30, no branch, board Status `Backlog` | ready | 2026-12-01 |
 | `issue:267` | Filed 2026-12-01, no branch, board Status `Backlog`; shares skills/init/SKILL.md with in-flight #196 (round 5) | backlog | 2026-12-01 |
-| `issue:286` | Release v1.1.0 once #194, #267 and #268 are closed; filed, no branch, board Status `Backlog`; #194 still open and in flight | ready | 2026-12-05 |
+| `issue:286` | Release v1.1.0 gate #194, #267, #268 all closed now; #286 in progress | already in progress | 2026-12-06 |
+| `qc:262:F2` | #262 `codeo update` can install unverified or run untrusted code | filed #289 | 2026-12-06 |
+| `qc:262:F3` | #262 `codeo update` can install unverified or run untrusted code | filed #289 | 2026-12-06 |
+| `qc:262:F8` | #262 `codeo update` can install unverified or run untrusted code | filed #289 | 2026-12-06 |
+| `qc:262:F9` | #262 `codeo update` can install unverified or run untrusted code | filed #289 | 2026-12-06 |
+| `qc:262:F15` | #262 `codeo update` can install unverified or run untrusted code | filed #289 | 2026-12-06 |
+| `qc:262:F16` | #262 `codeo update` can install unverified or run untrusted code | filed #289 | 2026-12-06 |
+| `qc:262:F17` | #262 `codeo update` can install unverified or run untrusted code | filed #289 | 2026-12-06 |
+| `qc:262:F18` | #262 `codeo update` can install unverified or run untrusted code | filed #289 | 2026-12-06 |
+| `qc:262:F19` | #262 `codeo update` can install unverified or run untrusted code | filed #289 | 2026-12-06 |
+| `qc:262:wording` | #262 `codeo update` can install unverified or run untrusted code | filed #289 | 2026-12-06 |
+| `qc:194:G1` | #194 authorization gaps left from the multi-engineer work | filed #290 | 2026-12-06 |
+| `qc:194:G2` | #194 authorization gaps left from the multi-engineer work | filed #290 | 2026-12-06 |
+| `qc:194:G3` | #194 authorization gaps left from the multi-engineer work | filed #290 | 2026-12-06 |
+| `qc:194:G4` | #194 authorization gaps left from the multi-engineer work | filed #290 | 2026-12-06 |
+| `qc:194:G5` | #194 authorization gaps left from the multi-engineer work | filed #290 | 2026-12-06 |
+| `qc:194:G6` | #194 authorization gaps left from the multi-engineer work | filed #290 | 2026-12-06 |
+| `implement:194:legacy-fallbacks` | #194 authorization gaps left from the multi-engineer work | filed #290 | 2026-12-06 |
+| `implement:194:child-deferred` | #194 authorization gaps left from the multi-engineer work | filed #290 | 2026-12-06 |
+| `qc:273:F1` | #273 `codeo home --rebuild` builds from whatever branch the clone is on | filed #292 | 2026-12-06 |
+| `qc:273:F2` | #273 `codeo home --rebuild` builds from whatever branch the clone is on | filed #292 | 2026-12-06 |
+| `qc:273:F3` | #273 `codeo home --rebuild` builds from whatever branch the clone is on | filed #292 | 2026-12-06 |
+| `qc:273:F4` | #273 `codeo home --rebuild` builds from whatever branch the clone is on | filed #292 | 2026-12-06 |
+| `qc:273:F5` | #273 `codeo home --rebuild` builds from whatever branch the clone is on | filed #292 | 2026-12-06 |
+| `qc:273:F6` | #273 `codeo home --rebuild` builds from whatever branch the clone is on | filed #292 | 2026-12-06 |
+| `qc:273:F7` | #273 `codeo home --rebuild` builds from whatever branch the clone is on | filed #292 | 2026-12-06 |
+| `implement:273:not-done` | #273 `codeo home --rebuild` builds from whatever branch the clone is on | filed #292 | 2026-12-06 |
+| `qc:267:F4` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F5` | Plan footprints that missed files (#199, #201, #267, #268, #271, #272) | filed #294 | 2026-12-06 |
+| `qc:267:F20` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F22` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F25` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F31` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F34` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F41` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F42` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F44` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F45` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F46` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F47` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F48` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F49` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:F50` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:r1F8` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:267:r1F9` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `implement:267:minors` | #267 host launch service: open findings, never fixed | filed #291 | 2026-12-06 |
+| `qc:268:F2` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F4` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F8` | Plan footprints that missed files (#199, #201, #267, #268, #271, #272) | filed #294 | 2026-12-06 |
+| `qc:268:F9` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F10` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F16` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F21` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F22` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F23` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F24` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F26` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F30` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F32` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F33` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F34` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F35` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F36` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F37` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F38` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F39` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F40` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F41` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F42` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F43` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `qc:268:F44` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `implement:268:minors` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `implement:268:live-check` | #268 host pool: open findings and the live check | filed #291 | 2026-12-06 |
+| `implement:199:C9` | #199 audit findings C9, C10, C14 were never filed | filed #290 | 2026-12-06 |
+| `implement:199:C10` | #199 audit findings C9, C10, C14 were never filed | filed #290 | 2026-12-06 |
+| `implement:199:C14` | #199 audit findings C9, C10, C14 were never filed | filed #290 | 2026-12-06 |
+| `qc:199:F4` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F8` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F9` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F10` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F11` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F15` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F17` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F22` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F23` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F25` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F27` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F28` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F29` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F31` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F32` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F33` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:199:F34` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `implement:199:notes` | #199 owner/label findings from QC | filed #290 | 2026-12-06 |
+| `qc:201:r3F1` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:201:r3F2` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:201:r3F3` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:201:r3F4` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:201:r3F5` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:201:r4F6` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:201:r4F8` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:201:r4F9` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:201:r4F10` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:201:r4F11` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:201:r4F12` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:201:r4F13` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:201:skills-gap` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `implement:201:minors` | #201 doctor/ruleset findings and post-merge follow-ups | filed #293 | 2026-12-06 |
+| `qc:271:F3` | #271 image drift check: unfixed findings | filed #292 | 2026-12-06 |
+| `qc:271:F4` | #271 image drift check: unfixed findings | filed #292 | 2026-12-06 |
+| `qc:271:F5` | #271 image drift check: unfixed findings | filed #292 | 2026-12-06 |
+| `qc:271:F6` | #271 image drift check: unfixed findings | filed #292 | 2026-12-06 |
+| `qc:271:F7` | #271 image drift check: unfixed findings | filed #292 | 2026-12-06 |
+| `qc:271:F8` | #271 image drift check: unfixed findings | filed #292 | 2026-12-06 |
+| `qc:271:F9` | #271 image drift check: unfixed findings | filed #292 | 2026-12-06 |
+| `qc:271:F10` | #271 image drift check: unfixed findings | filed #292 | 2026-12-06 |
+| `implement:271:minors` | #271 image drift check: unfixed findings | filed #292 | 2026-12-06 |
+| `qc:272:F1` | #272 tools check: four small findings | filed #293 | 2026-12-06 |
+| `qc:272:F2` | #272 tools check: four small findings | filed #293 | 2026-12-06 |
+| `qc:272:F3` | #272 tools check: four small findings | filed #293 | 2026-12-06 |
+| `qc:272:F4` | #272 tools check: four small findings | filed #293 | 2026-12-06 |
+| `implement:272:minors` | #272 tools check: four small findings | filed #293 | 2026-12-06 |
+| `implement:194:task15` | Live checks and post-merge steps owed to the engineer | filed #294 | 2026-12-06 |
+| `implement:201:task9` | Live checks and post-merge steps owed to the engineer | filed #294 | 2026-12-06 |
+| `implement:267:task10` | Live checks and post-merge steps owed to the engineer | filed #294 | 2026-12-06 |
+| `implement:268:task12` | Live checks and post-merge steps owed to the engineer | filed #294 | 2026-12-06 |
+| `implement:271:task8` | Live checks and post-merge steps owed to the engineer | filed #294 | 2026-12-06 |
+| `qc:199:F16` | Plan footprints that missed files (#199, #201, #267, #268, #271, #272) | filed #294 | 2026-12-06 |
+| `qc:272:F5` | Plan footprints that missed files (#199, #201, #267, #268, #271, #272) | filed #294 | 2026-12-06 |
+| `implement:271:footprint` | Plan footprints that missed files (#199, #201, #267, #268, #271, #272) | filed #294 | 2026-12-06 |
