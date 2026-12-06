@@ -1,8 +1,8 @@
-# Issue #new — issue
+# Issue #301 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/301 |
 | Branch | none |
 | Updated | 2026-12-06 |
 
