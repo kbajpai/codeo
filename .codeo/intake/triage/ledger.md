@@ -430,3 +430,17 @@
 | `qc:199:F16` | Plan footprints that missed files (#199, #201, #267, #268, #271, #272) | filed #294 | 2026-12-06 |
 | `qc:272:F5` | Plan footprints that missed files (#199, #201, #267, #268, #271, #272) | filed #294 | 2026-12-06 |
 | `implement:271:footprint` | Plan footprints that missed files (#199, #201, #267, #268, #271, #272) | filed #294 | 2026-12-06 |
+| `qc:263:N1` | #263 shell completion follow-ups | dismissed — engineer's call, no reason given | 2026-12-06 |
+| `qc:263:N2` | #263 shell completion follow-ups | dismissed — engineer's call, no reason given | 2026-12-06 |
+| `qc:263:N3` | #263 shell completion follow-ups | dismissed — engineer's call, no reason given | 2026-12-06 |
+| `qc:263:N4` | #263 shell completion follow-ups | dismissed — engineer's call, no reason given | 2026-12-06 |
+| `qc:263:N6` | #263 shell completion follow-ups | dismissed — engineer's call, no reason given | 2026-12-06 |
+| `qc:264:F1` | #264 man-page bootstrap wording and temp-file trap | dismissed — engineer's call, no reason given | 2026-12-06 |
+| `qc:264:F2` | #264 man-page bootstrap wording and temp-file trap | dismissed — engineer's call, no reason given | 2026-12-06 |
+| `qc:264:F3` | #264 man-page bootstrap wording and temp-file trap | dismissed — engineer's call, no reason given | 2026-12-06 |
+| `qc:264:F4` | #264 man-page bootstrap wording and temp-file trap | dismissed — engineer's call, no reason given | 2026-12-06 |
+| `implement:264:minors` | #264 man-page bootstrap wording and temp-file trap | dismissed — engineer's call, no reason given | 2026-12-06 |
+| `implement:286:notes` | #286 stale docs after the README pass | filed #298 | 2026-12-06 |
+| `qc:286:docs` | #286 stale docs after the README pass | filed #298 | 2026-12-06 |
+| `qc:286:authorize` | serve authorize refuses a pool host with no login | filed #299 | 2026-12-06 |
+| `issue:297` | tests/sandbox.test.sh fails with a real sbx on PATH | ready | 2026-12-06 |
