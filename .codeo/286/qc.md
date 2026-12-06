@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 graded Part 1 (Tasks 1-8). The suite is green, but two documentation findings are blocking, so the change goes back to `/codeo:implement`. Part 2 (release PR, `publish`, tag, Release, rebuild) is not graded here: it runs after this branch merges.
+Round 2 graded the round-1 fixes: all five hold, the suite is green, and one new blocking documentation finding (F6, the host-side uninstall order) sends the change back to `/codeo:implement`. Part 2 (release PR, `publish`, tag, Release, rebuild) is not graded here: it runs after this branch merges.
 
 ## Questions
 
@@ -82,6 +82,63 @@ Outside the diff, pre-existing and already parked in `implement.md`: the `CODEO_
 
 Fix F1 and F2 (blocking), and F3 to F5 if cheap; then re-run `/codeo:qc`, which starts a full pass and a new round.
 
+### Round 2 — 2026-12-06
+
+Graded base: 8dfaa96c896dc85f28e893fcbb973db1447fa0a3
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0). `overlap.sh 286`: no output, exit 0. `overlap.sh --outside 286`: prints `tests/readme.test.sh`, exit 0. That file is outside the plan's footprint (plan round 1, so not blocking by rule); it was the implementer's recorded, justified deviation (the pin moved to 28 written, 1 kept) and is non-blocking. `scope.sh origin/main HEAD`: `suite.shell=true`, exit 0 (no `deploy=` line, no environment configured).
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh`, whole: `all cases passed`, `exit=0`.
+
+**Prerequisites.** `gh issue view`: #194 CLOSED 2026-12-05T22:55:28Z, #267 CLOSED 2026-12-05T01:33:47Z, #268 CLOSED 2026-12-05T16:45:49Z. `plugin.json` and `plugin.ref` are still 1.0.14 / v1.0.14 and no `v1.1.0` tag exists: the release is Part 2.
+
+**Independent review** (`QC review:`, opus, given the criteria and the SHA range only). It built a scratch release commit by hand (`changelog.sh assemble v1.1.0`, version bumps, man page, `containers.sh --stamp/--force/--check`) and ran `bash tests/run.sh` on it: `all cases passed`; `tests/host-launch.test.sh` passed with the fragment present and with it removed. It confirmed the assembled `Config schema:` line is true (`lib/config-keys.tsv` adds exactly `tools`, `tools.[]`, `plugin.sha`, `plugin.allow`, `plugin.allow.[]` since v1.0.14), all counts (28 written, 1 kept; 29 lines; 23 entries), message texts, exit codes, defaults and anchors against the code. No Critical findings.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | #194, #267 and #268 closed before the release PR opens | met | `gh issue view` above; no release PR exists yet |
+| 2 | Release PR merged, versions, `## v1.1.0 — <date>` section, fragments removed | not yet checkable — Part 2. Groundwork holds: the reviewer's scratch `assemble` exits 0 and passes the suite | reviewer's scratch run |
+| 3 | The README and `docs/` match what v1.1.0 does | not met — F6 | `docs/uninstalling.md:53-57` against `codeo-serve.sh` and `codeo-pool.sh` |
+| 4 | `publish v1.1.0` completes | not yet checkable — the engineer's action in Part 2. The obstacle is cleared: the suite passes on a simulated release commit | `tests/host-launch.test.sh` |
+| 5 | `git ls-remote --tags origin` lists `v1.1.0` | not yet checkable — Part 2 | — |
+| 6 | `gh release view v1.1.0` shows the release with `SHA256SUMS` | not yet checkable — Part 2 | — |
+| 7 | After a rebuild the plugin reports v1.1.0 | not yet checkable — Part 2 | — |
+
+#### Documentation check
+
+No issue numbers were added to pages under `docs/`, and no "now" / "no longer" statements about this work (grep of the added lines: two hits, both ordinary present-tense uses). The round-1 fixes read correctly against the code.
+
+#### Findings
+
+F1 (blocking in round 1) — fixed by 41e240f: `docs/updating.md` now names the seed overlays.
+
+F2 (blocking in round 1) — fixed by 41e240f: `serve hosts` is no longer listed as printing `cannot tell who you are`.
+
+F3, F4, F5 (non-blocking in round 1) — fixed by 41e240f.
+
+F6 — **blocking**, `/codeo:implement`'s. `docs/uninstalling.md:53-57` says to run `codeo serve uninstall` first and then `codeo serve remove <name>` for each pool host, "which takes the key off that host". `cmd_uninstall` removes (or empties) the `codeo-serve-<owner>` volume that holds `id_ed25519`; `cmd_remove` (`.devcontainer/codeo-pool.sh:367-368`) calls `public_key`, which runs `ssh-keygen -y` on that volume and dies with `cannot read the key on the volume …; run codeo-serve.sh install first` (`:266-267`). Followed in the written order, the pool hosts keep the forced-command key authorized, the leftover the page warns about. The plan's plan asked for the uninstall notes; the page got the order wrong, so it is the implementer's. Fix: run `codeo serve remove <name>` for each pool host first, then `codeo serve uninstall`, then delete the files.
+
+F7 — non-blocking, `/codeo:implement`'s. `docs/home-checkout.md:135`: the `serve.conf` fallback is wider than "a pool name in `serve.conf`" suggests: `this_host`/`conf_name` (`codeo-track.sh:166-179`) use the `serve.conf` name for any row written on a machine whose name is not `local`, including a hand-run `codeo issue`. The text is incomplete, not untrue.
+
+F8 — non-blocking, `/codeo:implement`'s. `tests/readme.test.sh:39`: the header comment says README.md counts "28 written, 1 kept"; the assertion (`:517`) greps `docs/setting-up.md`. The wording predates the diff, and the line was edited.
+
+F9 — non-blocking, pre-existing, not in this diff: the shipped man page (`templates/containers/.devcontainer/codeo:2884`, embedded in `codeo.1`) still lists `pool` among the commands that print `cannot tell who you are`, which the troubleshooting page now corrects. Added to the Notes for `/codeo:triage`.
+
+F10 — non-blocking, pre-existing: "not verified on real machines yet" in `docs/setting-up.md` and `docs/quickstart.md` is temporal wording, pinned by an existing test. Not raised against this diff.
+
+F11 — non-blocking, for the engineer's attention before `prepare`: the assembled `Safe to bump mid-workflow:` line starts `no — …` and then folds in the `yes — a workflow begun on 1.0.14 keeps working: …` text of `changelog.d/194.md` (line 2), so the release notes read as self-contradictory. `changelog.d/*.md` is inside the footprint; rewording that line is a call for the engineer, not a defect of this diff.
+
+No issue was filed in this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
+Fix F6 (blocking), and F7 and F8 if cheap; the engineer decides on F11. Then `/codeo:qc` starts a full third round.
+
 ## Log
 
 - 2026-12-06 — round 1: suite green, review run, two blocking doc findings, back to implement · cost: codeo 1.0.14 · 6m · opus-5-5 254k in + 8.8M cached / 27k out · sonnet-5-5 100k in + 263k cached / 904 out
+- 2026-12-06 — round 2: suite green, review run, F1-F5 fixed, one new blocking doc finding (F6), back to implement · cost: codeo 1.0.14 · 11m · opus-5-5 301k in + 7.7M cached / 27k out · sonnet-5-5 33k in + 1.2M cached / 4k out
