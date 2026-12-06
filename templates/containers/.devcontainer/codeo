@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 41
+# codeo-template: 42
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -11,7 +11,7 @@
 # that command's help. Add a command by writing `cmd_<name>`, its `help_text` entry and its dispatch
 # label.
 set -euo pipefail
-CODEO_VERSION=1.0.14
+CODEO_VERSION=1.1.0
 # UPD_AVAILABLE: the exit status of codeo update --check when an update is available.
 readonly UPD_AVAILABLE=100
 
@@ -2686,7 +2686,7 @@ cmd_done() {
 # man-page: begin (written by tools/man-embed.sh from codeo.1 without its stamp line; do not edit)
 codeo_man_page() {
     cat <<'CODEO_MAN_PAGE'
-.TH CODEO 1 "2026-11-30" "codeo 1.0.14" "codeo manual"
+.TH CODEO 1 "2026-12-06" "codeo 1.1.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
 .SH SYNOPSIS
