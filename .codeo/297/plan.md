@@ -47,6 +47,21 @@ Go with your picks (the engineer, in the session on 2026-12-06): in this contain
 
 - Not questions, stated so they can be corrected: the plan is a `docs/plans/2026-12-06-…-297.md` implementation plan with no reference doc; only `tests/sandbox.test.sh` changes among code files; `CONTRIBUTING.md`'s Tests section gains a paragraph on the mirror, and the entry is `changelog.d/297.md`, as #220 did for the git-configuration isolation; `.sbx/codeo-sandbox.sh` is not edited.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-06-sandbox-test-hides-host-tools-297.md`, approved 2026-12-06 and left unstaged. Shape: an executable plan under `docs/plans/` with no reference doc.
+
+**Decisions.**
+- `tests/sandbox.test.sh` builds one mirror directory of `/usr/bin` and `/bin` without the hidden names (`sbx sbx.exe git.exe code docker xcode-select ssh.exe cmd.exe`), and every PATH it hands the script uses it (Q1 A, Q2 every probed or stubbed name). The script and `pick_sbx` are not changed.
+- Proof is in this container: a placeholder `sbx`, then `sbx.exe`, under `/usr/bin` via `sudo`, then a fresh-clone `bash tests/run.sh` (Q3). No task runs on the engineer's host.
+- Four tasks: the helper, the PATH switch with a guard case, `CONTRIBUTING.md` and `changelog.d/297.md`, then the real-`sbx` proof.
+
+**Options rejected.** A short allow-list of tools (grows with every command the script uses); stubs that pretend to be absent (`command -v` finds any executable); hiding only `sbx` and `sbx.exe`; a task on the engineer's host.
+
+**Documentation.** `CONTRIBUTING.md` (Tests section) only; no wiki module.
+
+**Issues resolved at plan.** None from intake; none filed. Other test files with the same host leak are a follow-up if Task 4 finds any.
+
 ### Footprint
 
 ```
@@ -56,10 +71,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-06 — Q1-Q3 raised · cost: codeo 1.1.0 · 2m · fable-5-2 78k in + 764k cached / 8k out
+- 2026-12-06 — planned: docs/plans/2026-12-06-sandbox-test-hides-host-tools-297.md; Q1-Q3 answered; optional engineering skills not used (no new components or technology choice) · cost: codeo 1.1.0 · 23m · fable-5-2 81k in + 863k cached / 9k out · sonnet-5-5 95k in + 571k cached / 11k out
