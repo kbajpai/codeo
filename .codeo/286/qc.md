@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 9 graded the round-9 fixes of F45, F46 and F47. All three hold, the suite is green, and the independent review, told to walk each changed procedure end to end for each kind of reader, found no Critical or Important defect. The verdict is clear, forward to `/codeo:close`. The non-blocking findings (F48 to F58) are recorded for the engineer and `/codeo:triage`; the ones worth a last docs pass, if the engineer wants one before the pull request, are F54 and F55. Part 2 (release PR, `publish`, tag, Release, rebuild) runs after this branch merges.
+Round 9 graded the round-9 fixes of F45, F46 and F47. All three hold, the suite is green, and the independent review, told to walk each changed procedure end to end for each kind of reader, found no Critical or Important defect. The verdict is clear, forward to `/codeo:close`. The non-blocking findings (F48 to F58) are recorded for the engineer and `/codeo:triage`; the ones worth a last docs pass, if the engineer wants one before the pull request, are F48 and F50. Part 2 (release PR, `publish`, tag, Release, rebuild) runs after this branch merges.
 
 ## Questions
 
