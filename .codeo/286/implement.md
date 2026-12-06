@@ -152,6 +152,21 @@ Edited directly, not dispatched: wording changes in files already in the footpri
 
 Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
 
+### Round 9 — 2026-12-06
+(send-back from qc.md round 8)
+
+F45 and F46 were checked against the code and held: `ensure_clone` (`.devcontainer/codeo-container.sh:646`) clones only when the clone is absent and `.devcontainer/scripts/devcontainer-start.sh` has no pull, so a kept home clone never sees a pushed overlay or managed file until someone pulls it; `run_script` (`.devcontainer/codeo:1216`) runs `$(home_dir)/<script>`, the launcher copy only `codeo update` refreshes, and that script writes the `codeo.dockerfile.sha256` label (`codeo-container.sh:601`). F47 held too (`templates/containers/.devcontainer/codeo-serve.sh:387`). Beyond the named lines I walked the adopted-project procedure once in order (refresh and push, `codeo update`, Dockerfile edit and push, rebuild, install and check, seed refresh and push, pull in the home clone) and found no further missing step.
+
+- F45: step 4 of "Running on the host" in `docs/setting-up.md` ends with commit and push to the base branch and a pull in the home container's clone, says why (`/codeo:init` reads the overlay from that clone, which `codeo home --rebuild` keeps), and says the same pull brings the managed files of step 1, such as `home-launch.sh`, into an existing home container. `docs/quickstart.md` says the same in a clause.
+- F46: `docs/updating.md` gives the order `--check`, `--force`, commit and push to the base branch, `codeo update` on the host, then the rebuild, with the reason.
+- F47: `docs/setting-up.md` and `docs/uninstalling.md` name the volume `<codename>-serve-<owner>` (`codeo-serve-<owner>` for codeo itself) where they speak for any project; `docs/troubleshooting.md` keeps the codeo names it uses throughout.
+
+Left alone: F48 to F51, which qc.md records as non-blocking for the engineer or `/codeo:triage`; F11 and the stale owner sentence in `changelog.d/199.md`, the engineer's call before `prepare`.
+
+Edited directly, not dispatched: wording changes in files already in the footprint.
+
+Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
+
 ## Log
 
 - 2026-12-06 — Part 1 built (Tasks 1-8), reviewed, build green · cost: codeo 1.0.14 · 20m · sonnet-5-5 472k in + 11.5M cached / 62k out
@@ -162,3 +177,4 @@ Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests
 - 2026-12-06 — round 6: QC round 5 findings F23-F25, F27, F28 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 125k in + 784k cached / 3k out
 - 2026-12-06 — round 7: QC round 6 finding F31 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 12k in + 353k cached / 1k out
 - 2026-12-06 — round 8: QC round 7 findings F37 and F38 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 13k in + 445k cached / 2k out
+- 2026-12-06 — round 9: QC round 8 findings F45-F47 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 17k in + 1.1M cached / 4k out
