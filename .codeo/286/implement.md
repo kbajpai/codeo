@@ -60,7 +60,23 @@ Edited directly, not dispatched: five one-line wording changes in files already 
 
 Build: the `shell` suite's `build` (`true`) exit 0. For information only, `bash tests/run.sh` ended `all cases passed`.
 
+### Round 3 — 2026-12-06
+(send-back from qc.md round 2)
+
+F6 (blocking) was checked against the code and held: `cmd_remove` calls `public_key`, which reads the key from the `codeo-serve-<owner>` volume that `serve uninstall` removes. F7 and F8 held as well. F9 to F11 were not sent here to fix, and are not touched.
+
+- F6: `docs/uninstalling.md` lists the pool hosts before the host service, says to run `codeo serve remove <name>` before `codeo serve uninstall` and why, and tells the reader to delete `~/codeo` and the command only after those two steps.
+- F7: `docs/home-checkout.md` says Host is `CODEO_TRACK_HOST`, else the `serve.conf` pool name (any name but `local`) for any row written on that machine, else the machine's host name.
+- F8: the `tests/readme.test.sh:39` comment says `docs/setting-up.md` carries the count.
+
+Left for the engineer: F11, the contradictory `Safe to bump mid-workflow:` headline that `changelog.sh` builds from `changelog.d/194.md`. It is a wording call about the release notes, so I did not edit the fragment.
+
+Edited directly, not dispatched: three wording fixes in files already in the footprint.
+
+Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
+
 ## Log
 
 - 2026-12-06 — Part 1 built (Tasks 1-8), reviewed, build green · cost: codeo 1.0.14 · 20m · sonnet-5-5 472k in + 11.5M cached / 62k out
 - 2026-12-06 — round 2: QC findings F1-F5 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 19k in + 701k cached / 2k out
+- 2026-12-06 — round 3: QC findings F6-F8 fixed, build green · cost: codeo 1.0.14 · 12m · sonnet-5-5 14k in + 584k cached / 2k out
