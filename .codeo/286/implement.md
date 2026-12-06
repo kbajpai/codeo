@@ -45,6 +45,22 @@ Built Tasks 1-8 of `docs/plans/2026-12-06-release-v1-1-0-286.md`, on subagents (
 - Tasks 1 and 2, and 3 with 5, 4 with 6, were dispatched in parallel on disjoint files; Tasks 1-2 were checked by reading their diffs rather than a reviewer dispatch.
 - The whole-branch review found one Important (a pool.conf sentence) and three Minor; the Important and the `intake:` prefix are fixed (864ab02); the other two are in Notes.
 
+### Round 2 — 2026-12-06
+(send-back from qc.md round 1)
+
+All five findings checked against the code and held; none was disputed.
+
+- F1 (blocking): `docs/updating.md` now says `--force` does not refresh the overlays under `.codeo/overlays/` (`init.md`, `cleanup.md` and `close.md` are all seeds) or the `openssh-client` line of the Dockerfile.
+- F2 (blocking): `docs/troubleshooting.md` drops `hosts` from the commands that print `cannot tell who you are` with the `pool:` prefix (`cmd_hosts` never reads the login).
+- F3: the "second `/codeo:init`" entry leads with the usual `claim: #<N> is claimed by <claimant> on <branch> since <date>` line from `claim.sh --claimed`, then the race-time `already claimed` refusal with exit 2.
+- F4: the `lease steal` list reads "stops, among others, with".
+- F5: the `tests/readme.test.sh:478` comment says 28 files written, the Dockerfile the kept one.
+
+Edited directly, not dispatched: five one-line wording changes in files already in the footprint, each checked against the cited code.
+
+Build: the `shell` suite's `build` (`true`) exit 0. For information only, `bash tests/run.sh` ended `all cases passed`.
+
 ## Log
 
 - 2026-12-06 — Part 1 built (Tasks 1-8), reviewed, build green · cost: codeo 1.0.14 · 20m · sonnet-5-5 472k in + 11.5M cached / 62k out
+- 2026-12-06 — round 2: QC findings F1-F5 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 19k in + 701k cached / 2k out
