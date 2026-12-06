@@ -9,14 +9,7 @@
 
 ## Where this stands
 
-Round 1, exploring done, five questions raised; no plan drafted yet. The gate is clear: #194, #267 and #268 are CLOSED and `inflight.sh --except 286` reports no other workflow in flight.
-
-What exploration found:
-
-- **The release mechanics work.** A dry run of `bash tools/release.sh prepare v1.1.0` in a scratch clone of `main` (8dfaa96) exited 0: versions moved, 18 fragments assembled, `containers.sh --check` green, `SHA256SUMS` written. The clean-clone suite on that commit was still running when this was written.
-- **Docs audit (two read-only passes, README and `docs/*.md` against the code).** About 14 wrong or stale statements and about 10 omissions, listed in Q2. The largest cluster: container and volume names without the owner segment (`codeo-<N>` where the code now makes `codeo-<owner>-<N>`), and the host service and host pool, which only `.devcontainer/README.md` describes.
-- **The changelog section is awkward.** The assembled `Config schema:` line says `none`, where every earlier release says `1 (unchanged)`; `lib/config-keys.tsv` gained `tools`, `plugin.sha` and `plugin.allow` since v1.0.14. See Q3.
-- **Release shape.** `prepare` must run on `release/v1.1.0` cut from `origin/main`, and that branch carries no dossier (otherwise `qc-verdict` fails). So this workflow branch cannot be the release PR; it carries the documentation fixes, and `/codeo:close` opens its PR.
+Planned. All five questions answered, no overlap with any other workflow, no lock taken (no exclusive resource). Next: commit the plan file, then `/codeo:implement`.
 
 ## Questions
 
@@ -92,6 +85,21 @@ This is a change to `tests/`, not to `tools/release.sh`, so it is inside this is
 - The `.codeo/overlays/cleanup.md` seed still says the owner slug comes from "your login or of CODEO_OWNER", which the scripts no longer read. The release checklist's `COVERED` list has nine files where one fragment says six. Neither is in scope (out of scope: changing `tools/release.sh` or the checklist); to be filed with `/codeo:issue` once Q2 is answered, not here.
 - Later tasks the engineer runs on their own host (`prepare` is run by the engineer per the checklist; `publish`, the tag push and the container rebuild are the engineer's own actions) will be marked `Runs on: the engineer's host`. The lock's `host` is `container`, so whether a command can be neutral across shells is decided at drafting; if a command cannot be, a question about the shell is raised then.
 
+## Outcome
+
+Plan: `docs/plans/2026-12-06-release-v1-1-0-286.md` (unstaged, awaiting your commit). Shape: an executable plan under `docs/plans/`, no standalone reference doc (nothing here is a standing decision).
+
+**Decisions (Q1-Q5, all answered "Go with your picks" = the recommended option):**
+- Q1: docs first. This branch's PR (test fix, fragments, documentation fixes, dossier) merges, then the release PR is cut from `release/v1.1.0` off `origin/main`. Rejected: docs inside the release PR; release first. Consequence, my call: Part 2 runs after `/codeo:close`, and the PR says `Refs #286` so the issue stays open until the tag, Release and rebuild are proved.
+- Q2: all wrong or stale statements, plus the troubleshooting entries, the "refresh container files" step, the host service and pool paragraphs, the shared-repository README paragraph and the host-side uninstall notes. The rest are promises under `## Notes` of `implement.md`, not filed issues.
+- Q3: every fragment with a schema line says `Config schema: 1 (adds the optional tools, plugin.sha and plugin.allow keys; a config without them is unchanged)`.
+- Q4: no fragment for the documentation fixes.
+- Q5: `tests/host-launch.test.sh` falls back to `CHANGELOG.md` when the fragment is gone (it failed on a dry-run release commit).
+
+**Documentation pages the plan changes:** README.md, docs/handoff.md, skills.md, quickstart.md, container-templates.md, home-checkout.md, setting-up.md, updating.md, troubleshooting.md, first-workflow.md, uninstalling.md.
+
+**Intake questions resolved:** none open at intake.
+
 ### Footprint
 
 ```
@@ -101,12 +109,9 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-06 — Q1-Q4 raised · cost: codeo 1.0.14 · 6m · fable-5-2 99k in + 1.2M cached / 13k out · sonnet-5-5 516k in + 14.9M cached / 57k out
 - 2026-12-06 — Q5 raised (the dry-run suite failed on the release commit) · cost: codeo 1.0.14 · 7m · fable-5-2 99k in + 1.2M cached / 13k out · sonnet-5-5 523k in + 15.7M cached / 59k out
 - 2026-12-06 — Q1-Q5 answered ("Go with your picks"); plan drafted to .codeo/286/plan-draft.md, awaiting review · cost: codeo 1.0.14 · 11m · fable-5-2 99k in + 1.2M cached / 13k out · sonnet-5-5 536k in + 16.4M cached / 77k out
+- 2026-12-06 — planned: docs/plans/2026-12-06-release-v1-1-0-286.md · cost: codeo 1.0.14 · 12m · fable-5-2 99k in + 1.2M cached / 13k out · sonnet-5-5 550k in + 16.9M cached / 79k out
