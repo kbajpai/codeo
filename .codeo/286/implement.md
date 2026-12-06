@@ -75,8 +75,25 @@ Edited directly, not dispatched: three wording fixes in files already in the foo
 
 Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
 
+### Round 4 — 2026-12-06
+(send-back from qc.md round 3)
+
+F12 (blocking) was checked against the code and held: `uninstall` removes the key volume, `install` makes a new key, and `.devcontainer/README.md:490-493` says every pool host then authorizes the old one. F13, F14 and F15 held. F16 was already parked; the pre-existing items in qc.md's Notes are not touched.
+
+- F12: `docs/setting-up.md` says a new key after the port change needs every enrolled pool host taken out first with `codeo serve remove <name>` and put back afterwards with `codeo serve add`.
+- F13: `docs/home-checkout.md` says Host is the pool name, or the machine's host name for the local machine.
+- F14: `docs/setting-up.md` introduces the transcript as an example of the output of a run.
+- F15: `docs/uninstalling.md` adds that `serve remove` needs the home image (`codeo home --rebuild` builds it).
+
+Left for the engineer: F11, the contradictory `Safe to bump mid-workflow:` headline built from `changelog.d/194.md`.
+
+Edited directly, not dispatched: four one-sentence wording changes in files already in the footprint.
+
+Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
+
 ## Log
 
 - 2026-12-06 — Part 1 built (Tasks 1-8), reviewed, build green · cost: codeo 1.0.14 · 20m · sonnet-5-5 472k in + 11.5M cached / 62k out
 - 2026-12-06 — round 2: QC findings F1-F5 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 19k in + 701k cached / 2k out
 - 2026-12-06 — round 3: QC findings F6-F8 fixed, build green · cost: codeo 1.0.14 · 12m · sonnet-5-5 14k in + 584k cached / 2k out
+- 2026-12-06 — round 4: QC findings F12-F15 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 13k in + 480k cached / 1k out
