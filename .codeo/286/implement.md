@@ -108,6 +108,23 @@ Edited directly, not dispatched: wording changes in files already in the footpri
 
 Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
 
+### Round 6 — 2026-12-06
+(send-back from qc.md round 5)
+
+QC round 5 was clear; the engineer asked for the worth-fixing non-blocking findings before `/codeo:close`. Each was checked against the code first: F23 (`raw_base` in `templates/containers/.devcontainer/codeo` downloads from `@BASE_BRANCH@`), F25 (`request_login` at `.devcontainer/codeo-serve.sh:159-166`, called by `cmd_authorize`; the cause is no recorded login, not the image), F27 (`serve remove` takes only the pool's key off a host; the host's own line, `serve.conf` and volume are `uninstall`'s). F24 and F28 are the same kind of wording fix on the lines already open.
+
+- F23: `docs/setting-up.md` step 1 and `docs/quickstart.md` say that `codeo update` downloads from the base branch, so a project other than codeo itself first runs `containers.sh --force` and commits the result there.
+- F24: `docs/setting-up.md` step 2 adds `openssh-client` "when it is not there (codeo's own already has it)", as the quick start does.
+- F25: `docs/setting-up.md` ties `could not authorize the key` to `install` not having run, and names `serve authorize` refusing without a recorded login.
+- F27: `docs/uninstalling.md` says to run `codeo serve uninstall` on each pool host that ran `install`, and why.
+- F28: `docs/setting-up.md` and `docs/quickstart.md` say WSL2 needs `sshd` running in the distribution as well as the engine.
+
+Left alone: F26 (login-shell `PATH`, covered by the linked README section), F29 and F30 (parked or version-history wording the engineer has not asked to move), F11 and the `changelog.d/199.md` owner sentence (the engineer's call before `prepare`).
+
+Edited directly, not dispatched: wording changes in files already in the footprint.
+
+Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
+
 ## Log
 
 - 2026-12-06 — Part 1 built (Tasks 1-8), reviewed, build green · cost: codeo 1.0.14 · 20m · sonnet-5-5 472k in + 11.5M cached / 62k out
@@ -115,3 +132,4 @@ Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests
 - 2026-12-06 — round 3: QC findings F6-F8 fixed, build green · cost: codeo 1.0.14 · 12m · sonnet-5-5 14k in + 584k cached / 2k out
 - 2026-12-06 — round 4: QC findings F12-F15 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 13k in + 480k cached / 1k out
 - 2026-12-06 — round 5: QC findings F17-F20 and F22 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 37k in + 1.2M cached / 3k out
+- 2026-12-06 — round 6: QC round 5 findings F23-F25, F27, F28 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 125k in + 784k cached / 3k out
