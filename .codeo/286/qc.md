@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 graded the round-1 fixes: all five hold, the suite is green, and one new blocking documentation finding (F6, the host-side uninstall order) sends the change back to `/codeo:implement`. Part 2 (release PR, `publish`, tag, Release, rebuild) is not graded here: it runs after this branch merges.
+Round 3 graded the round-2 fixes: F6 to F8 hold and the suite is green. One new blocking finding (F12, the port-change step in `docs/setting-up.md`, which breaks an enrolled pool) sends the change back to `/codeo:implement`. Part 2 (release PR, `publish`, tag, Release, rebuild) is not graded here: it runs after this branch merges.
 
 ## Questions
 
@@ -17,7 +17,8 @@ None.
 
 ## Notes
 
-- Non-blocking, to fix in the same send-back round if cheap, else left to `/codeo:triage`: F3, F4, F5 below.
+- Non-blocking items from round 3 (F13 to F16) are for the same send-back round if cheap, else `/codeo:triage`; F11 (the contradictory `Safe to bump mid-workflow:` headline from `changelog.d/194.md`) is the engineer's call before `prepare`.
+- Promised later work, no issue number: the shipped man page (`templates/containers/.devcontainer/codeo:2884`) still lists `pool` among the commands that print `cannot tell who you are`; the `docs/troubleshooting.md` claim-refusal Fix line says to resume with `/codeo:init #<N>`, which in the same home checkout hits the same refusal (the text predates this branch; the claimant's checkout or container is where it resumes); `docs/setting-up.md` and `docs/quickstart.md` say "not verified on real machines yet" (temporal wording, pinned by a test).
 - Promised later work with no issue number (the implementer's own list in `implement.md` stands; the reviewer also noted `changelog.d/199.md` says the owner is `CODEO_OWNER`, else `id -un`, which `changelog.d/194.md` in the same release corrects).
 
 ## Outcome
@@ -138,7 +139,62 @@ No issue was filed in this pass.
 
 Fix F6 (blocking), and F7 and F8 if cheap; the engineer decides on F11. Then `/codeo:qc` starts a full third round.
 
+### Round 3 — 2026-12-06
+
+Graded base: 8dfaa96c896dc85f28e893fcbb973db1447fa0a3
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0). `overlap.sh 286`: no output, exit 0. `overlap.sh --outside 286`: prints `tests/readme.test.sh`, exit 0 (the recorded, justified deviation; non-blocking). `scope.sh origin/main HEAD`: `suite.shell=true`, exit 0, no `deploy=` line, no environment configured.
+
+**Build.** Suite `shell`, `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh`, whole: `all cases passed`, `exit=0`.
+
+**Prerequisites.** `gh issue view`: #194 CLOSED 2026-12-05T22:55:28Z, #267 CLOSED 2026-12-05T01:33:47Z, #268 CLOSED 2026-12-05T16:45:49Z. `plugin.json` and `plugin.ref` are still 1.0.14 and no `v1.1.0` tag exists: Part 2.
+
+**Independent review** (`QC review:`, opus; criteria and SHA range only). In a scratch clone it ran `bash tools/release.sh prepare v1.1.0 --date 2026-12-06` (exit 0; `containers.sh --check` green; `SHA256SUMS` written; the 18 fragments deleted), committed, and ran `bash tests/run.sh` on that commit: exit 0, no FAIL lines. `tests/host-launch.test.sh` passes with the fragment present, and with it removed and `CHANGELOG.md` assembled; it fails, as intended, with the fragment removed and no assembled changelog. It confirmed the `Config schema:` lines (13 fragments, byte-identical; the assembled line is true against `lib/config-keys.tsv`), the counts, the message texts, the uninstall order fix and the anchors against the code. No Critical findings.
+
+#### Criteria
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | #194, #267 and #268 closed before the release PR opens | met | `gh issue view` above; no release PR exists yet |
+| 2 | Release PR merged, versions, `## v1.1.0 — <date>` section, fragments removed | not yet checkable — Part 2. Groundwork holds: the reviewer's scratch `prepare` exits 0 and the suite passes on its commit | reviewer's scratch run |
+| 3 | The README and `docs/` match what v1.1.0 does | not met — F12 | `docs/setting-up.md:104` against `.devcontainer/codeo-pool.sh` and `.devcontainer/README.md:490-493` |
+| 4 | `publish v1.1.0` completes | not yet checkable — the engineer's action in Part 2. The obstacle is cleared: the suite passes on a simulated release commit | `tests/host-launch.test.sh` |
+| 5 | `git ls-remote --tags origin` lists `v1.1.0` | not yet checkable — Part 2 | — |
+| 6 | `gh release view v1.1.0` shows the release with `SHA256SUMS` | not yet checkable — Part 2 | — |
+| 7 | After a rebuild the plugin reports v1.1.0 | not yet checkable — Part 2 | — |
+
+#### Documentation check
+
+Of the lines this diff adds under `README.md` and `docs/`, two match `now` / `no longer` / an issue number in a grep: both are ordinary present-tense uses (`right now`, `no longer want the command`). No issue numbers.
+
+#### Findings
+
+F6 (blocking in round 2) — fixed by 2917591: `docs/uninstalling.md` now removes pool hosts before uninstalling the service; the reviewer re-derived the order from `cmd_remove` and `public_key` and agrees.
+
+F7 (non-blocking in round 2) — fixed by 2917591. F8 (non-blocking in round 2) — fixed by 2917591.
+
+F12 — **blocking**, `/codeo:implement`'s. `docs/setting-up.md:104` (added by this diff) says "After changing the port, run `codeo serve uninstall` and then `codeo serve install`." It sits straight after the paragraph on enrolling pool hosts. `uninstall` removes or empties the `codeo-serve-<owner>` volume, so `install` makes a new key, and every pool host still authorizes the old one, so `/codeo:init` starts on those hosts fail. `.devcontainer/README.md:490` says exactly this ("A reinstall that makes a new key leaves every pool host authorizing the old one: run `codeo serve remove` and `codeo serve add` for each host again") and `:493` gives the order. Same class as F6: a written order that ends in the state the page warns about. Fix: name the order, remove each pool host with `codeo serve remove`, then uninstall and install, then `codeo serve add` each host again, or say so for a project with no pool.
+
+F13 — non-blocking, `/codeo:implement`'s. `docs/home-checkout.md:135`: when `serve.conf`'s name is `local`, the service sets `CODEO_TRACK_HOST` to the machine's host name (`codeo-track.sh` comment at 161-163), not a pool name, so "the host's pool name when the host service started the container" is slightly narrow. Say "pool name, or the host name for the local machine".
+
+F14 — non-blocking, `/codeo:implement`'s. `docs/setting-up.md:133-162`: the transcript is introduced as the output of a run but mixes `plugin pin v1.0.14` and `this plugin is 1.0.14` with v1.1.0 facts (28 written, the `ruleset-claims` row), so no single codeo version prints it. Label it as an example, or regenerate it after the release.
+
+F15 — non-blocking, `/codeo:implement`'s. `docs/uninstalling.md:54` quotes `cannot read the key on the volume`; the full message is `pool: cannot read the key on the volume codeo-serve-<owner>; run codeo-serve.sh install first`, and `serve remove` also needs the home image (`need_docker`). Not wrong in the order written.
+
+F16 — non-blocking, already parked in `implement.md`: `docs/setting-up.md:100` lists only part of what `codeo serve check` reports.
+
+Pre-existing and not findings against this diff, recorded under Notes: the man page's `pool` mention; the claim-refusal Fix line in `docs/troubleshooting.md` (the text is unchanged from the base, count 1 there and 0 in the diff); the "yet" wording.
+
+No issue was filed in this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
+Fix F12 (blocking), and F13 to F15 if cheap; F11 stays the engineer's call. Then `/codeo:qc` starts a full fourth round.
+
 ## Log
 
 - 2026-12-06 — round 1: suite green, review run, two blocking doc findings, back to implement · cost: codeo 1.0.14 · 6m · opus-5-5 254k in + 8.8M cached / 27k out · sonnet-5-5 100k in + 263k cached / 904 out
 - 2026-12-06 — round 2: suite green, review run, F1-F5 fixed, one new blocking doc finding (F6), back to implement · cost: codeo 1.0.14 · 11m · opus-5-5 301k in + 7.7M cached / 27k out · sonnet-5-5 33k in + 1.2M cached / 4k out
+- 2026-12-06 — round 3: suite green, review run, F6-F8 fixed, one new blocking doc finding (F12), back to implement · cost: codeo 1.0.14 · 11m · opus-5-5 349k in + 6.5M cached / 25k out · sonnet-5-5 27k in + 1.1M cached / 5k out
