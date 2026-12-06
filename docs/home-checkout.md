@@ -132,7 +132,7 @@ Edited by codeo; the table is rewritten, text outside it is kept.
 Who writes which row, through `.devcontainer/codeo-track.sh`:
 
 - `/codeo:init` adds the `branch` row once the claim is pushed; running it again changes nothing.
-- `codeo-container.sh issue` adds the `container`, `image` and `volume` rows, and `codeo-sandbox.sh issue` adds the `sandbox` row. Host is the host's pool name when the host service started the container (`CODEO_TRACK_HOST`), else, for any row written on a machine whose `serve.conf` names it with a pool name other than `local`, that pool name, otherwise the machine's host name; `codeo shell`, `rm` and `done` read it to find the host that holds the container.
+- `codeo-container.sh issue` adds the `container`, `image` and `volume` rows, and `codeo-sandbox.sh issue` adds the `sandbox` row. Host is the host's pool name (the machine's host name for the local machine) when the host service started the container (`CODEO_TRACK_HOST`), else, for any row written on a machine whose `serve.conf` names it with a pool name other than `local`, that pool name, otherwise the machine's host name; `codeo shell`, `rm` and `done` read it to find the host that holds the container.
 - `codeo rm <N>` marks the container, its volume and its image `removed`, and `codeo-sandbox.sh end <N>` marks the sandbox `removed`, with the time.
 - `codeo-track.sh holder <N>` reads the Host of the issue's container row that is not removed and writes nothing; `codeo shell`, `rm` and `done` use it.
 - `/codeo:close` marks the `branch` `deleted` after it deletes the remote branch. A kept branch stays `active`.
