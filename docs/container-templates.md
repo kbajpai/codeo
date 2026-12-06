@@ -28,7 +28,7 @@ This page is the reference for the dev container and sbx sandbox files codeo wri
 | `.devcontainer/codeo-container.sh` and `.sbx/codeo-sandbox.sh`, the repository they clone; `.devcontainer/codeo-track.sh`, the slug it derives for its `gh` comment calls | the repository's slug | Placeholder: `@REPO_SLUG@` |
 | `.sbx/codeo-sandbox.sh`, the name of a sandbox for issue N | `<codename>-N` | Placeholder: `@CODENAME@` |
 | `.devcontainer/devcontainer.json`, the container name and the two volume names | `<codename>`, `<codename>-gh`, `<codename>-git` | Placeholder: `@CODENAME@` |
-| `.devcontainer/codeo` (the `~/<codename>` home directory), `.devcontainer/codeo-container.sh` (the `<codename>-home` and `<codename>-N` containers, the `<codename>-dev` images, the `<codename>-gh` and `<codename>-git` volumes) and the `.codeo/overlays/` seeds (the `<codename>-N` container pattern) | the project name | Placeholder: `@CODENAME@` |
+| `.devcontainer/codeo` (the `~/<codename>` home directory), `.devcontainer/codeo-container.sh` (the `<codename>-<owner>-home` and `<codename>-<owner>-N` containers, the `<codename>-dev` images, the `<codename>-gh-<owner>` and `<codename>-git-<owner>` volumes) and the `.codeo/overlays/` seeds (the `<codename>-N` container pattern) | the project name | Placeholder: `@CODENAME@` |
 | The file names `codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`, `codeo-serve.sh`, `codeo-pool.sh` and the `codeo-<kind>.sh` forms the `codeo` command builds from them | the plugin's own scripts | Intentionally codeo's |
 | The `codeo-sandbox:`, `codeo-container:` and `codeo-root:` prefixes of the scripts' messages | the plugin's own scripts | Intentionally codeo's |
 | `~/.codeo-sandbox` and the `CODEO_SANDBOX_MARK` variable (`.devcontainer/scripts/session-title.sh`, `.sbx/codeo-sandbox.sh`) | the marker that says a shell is inside a sandbox | Intentionally codeo's |
@@ -141,7 +141,7 @@ A stamp of ten or more digits, or any other malformed stamp, counts as no stamp:
 
 | Placeholder | Config key | Default | Example |
 |---|---|---|---|
-| `@CODENAME@` | `codename` | none: it is required, and the script stops saying how to set it (`/codeo:setup --containers` writes it from the repository name) | `shop` gives the containers `shop-home` and `shop-<N>`, the volumes `shop-gh` and `shop-git`; changing it later means `--force` and re-seeding the seeds that carry it (Managed and seed files) |
+| `@CODENAME@` | `codename` | none: it is required, and the script stops saying how to set it (`/codeo:setup --containers` writes it from the repository name) | `shop` gives the containers `shop-<owner>-home` and `shop-<owner>-<N>` (`<owner>` is the lowercase slug of your GitHub login) and the credential volumes `shop-gh-<owner>` and `shop-git-<owner>`; the `devcontainer.json` route for VS Code keeps the bare names and the shared `shop-gh` and `shop-git` volumes; changing it later means `--force` and re-seeding the seeds that carry it (Managed and seed files) |
 | `@REPO_SLUG@` | `repo.owner` and `repo.name`, joined with a slash | none: both are required, and the script stops naming the missing key | `acme-co/shop` |
 | `@BASE_BRANCH@` | `baseBranch` | `main` | `develop` makes the `codeo` command download from, and the checkouts start from, `develop` |
 

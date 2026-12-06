@@ -1,6 +1,6 @@
 # Quick start: from a bare host to codeo home
 
-> **Status:** current. It covers a macOS, Linux or WSL2 host with nothing installed and ends with the `codeo-home` container running.
+> **Status:** current. It covers a macOS, Linux or WSL2 host with nothing installed and ends with your home container running.
 
 This guide takes a machine with none of codeo's tools and brings it to a running `codeo home`, then through one issue. Each step names the page that explains the part it uses.
 
@@ -20,7 +20,7 @@ This guide takes a machine with none of codeo's tools and brings it to a running
 
 ## Before you start
 
-You get one long-lived container, the home container `codeo-home`, where you file and start issues, and then one container per issue, `codeo-<N>`, where the workflow for that issue runs. Both are dev containers on your machine; the `codeo` command starts, lists and removes them.
+You get one long-lived container, the home container `codeo-<owner>-home`, where you file and start issues, and then one container per issue, `codeo-<owner>-<N>`, where the workflow for that issue runs. `<owner>` is the lowercase slug of your GitHub login, so two people on one machine keep separate containers; the bare `codeo-home` and `codeo-<N>` are the older names, and `codeo` still finds them. Both are dev containers on your machine; the `codeo` command starts, lists and removes them.
 
 ```mermaid
 flowchart TD
@@ -59,7 +59,7 @@ gh auth login
 claude
 ```
 
-`gh auth login` signs the GitHub CLI in; run `claude` once, sign in, and quit.
+`gh auth login` signs the GitHub CLI in; run `claude` once, sign in, and quit. The containers are named for your GitHub login, so `codeo home`, `issue`, `shell`, `rm` and `list` stop with `cannot tell who you are: sign in with gh auth login` while `gh` is signed out on the host.
 
 ## 3. Install the plugins
 
@@ -114,7 +114,7 @@ codeo home
 codeo shell home
 ```
 
-`codeo home` builds the image and starts `codeo-home`; the first build takes a few minutes. `codeo shell home` opens a shell in it. On a Mac over SSH the build can stop on a locked keychain; see [the keychain over SSH on macOS](../.devcontainer/README.md#the-keychain-over-ssh-on-macos).
+`codeo home` builds the image and starts `codeo-<owner>-home`; the first build takes a few minutes. `codeo shell home` opens a shell in it. On a Mac over SSH the build can stop on a locked keychain; see [the keychain over SSH on macOS](../.devcontainer/README.md#the-keychain-over-ssh-on-macos).
 
 ## 6. Your first issue
 
@@ -145,7 +145,7 @@ Alternatively, when you have started the issue yourself with `/codeo:init` in th
 codeo issue <N>
 ```
 
-`codeo list` shows the issue containers and sandboxes:
+`codeo list` shows your own issue containers and sandboxes, plus any made before containers had owners:
 
 ```bash
 codeo list
