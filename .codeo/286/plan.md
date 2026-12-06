@@ -92,6 +92,15 @@ This is a change to `tests/`, not to `tools/release.sh`, so it is inside this is
 - The `.codeo/overlays/cleanup.md` seed still says the owner slug comes from "your login or of CODEO_OWNER", which the scripts no longer read. The release checklist's `COVERED` list has nine files where one fragment says six. Neither is in scope (out of scope: changing `tools/release.sh` or the checklist); to be filed with `/codeo:issue` once Q2 is answered, not here.
 - Later tasks the engineer runs on their own host (`prepare` is run by the engineer per the checklist; `publish`, the tag push and the container rebuild are the engineer's own actions) will be marked `Runs on: the engineer's host`. The lock's `host` is `container`, so whether a command can be neutral across shells is decided at drafting; if a command cannot be, a question about the shell is raised then.
 
+### Footprint
+
+```
+files:      README.md, docs/handoff.md, docs/skills.md, docs/quickstart.md, docs/container-templates.md, docs/home-checkout.md, docs/setting-up.md, docs/updating.md, docs/troubleshooting.md, docs/first-workflow.md, docs/uninstalling.md, docs/plans/2026-12-06-release-v1-1-0-286.md, tests/host-launch.test.sh, changelog.d/*.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
