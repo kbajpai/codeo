@@ -138,6 +138,20 @@ Edited directly, not dispatched: one sentence in a file already in the footprint
 
 Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
 
+### Round 8 — 2026-12-06
+(send-back from qc.md round 7)
+
+F37 was checked against the code and held: `templates/containers/.codeo/overlays/init.md` holds the "Try the host service first" paragraph (six `home-launch` mentions, none in the `v1.0.14` template), `containers.sh --force` never rewrites a seed, and `.devcontainer/README.md:369` (step 7) and `changelog.d/268.md:9` say so. F38 held as well: `codeo update` downloads from `raw.githubusercontent.com/<slug>/<base>`, so a commit that is not pushed gives the host stale scripts.
+
+- F37: `docs/setting-up.md` has a step 4 for a project that already has `.codeo/overlays/init.md`: delete it, keeping a copy of any edits, and run `containers.sh`, or copy the paragraph from `<plugin>/templates/containers/.codeo/overlays/init.md` by hand. `docs/quickstart.md` says the same in a sentence and links to that step.
+- F38: both pages now say "commit and push" for the refreshed container files and the Dockerfile line.
+
+Left alone: F39 to F44, which qc.md records as non-blocking for the engineer or `/codeo:triage`; F11 and the stale owner sentence in `changelog.d/199.md`, the engineer's call before `prepare`.
+
+Edited directly, not dispatched: wording changes in files already in the footprint.
+
+Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests/run.sh` ended `all cases passed`.
+
 ## Log
 
 - 2026-12-06 — Part 1 built (Tasks 1-8), reviewed, build green · cost: codeo 1.0.14 · 20m · sonnet-5-5 472k in + 11.5M cached / 62k out
@@ -147,3 +161,4 @@ Build: the `shell` suite's `build` (`true`) exit 0. For information, `bash tests
 - 2026-12-06 — round 5: QC findings F17-F20 and F22 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 37k in + 1.2M cached / 3k out
 - 2026-12-06 — round 6: QC round 5 findings F23-F25, F27, F28 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 125k in + 784k cached / 3k out
 - 2026-12-06 — round 7: QC round 6 finding F31 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 12k in + 353k cached / 1k out
+- 2026-12-06 — round 8: QC round 7 findings F37 and F38 fixed, build green · cost: codeo 1.0.14 · 6m · sonnet-5-5 13k in + 445k cached / 2k out
