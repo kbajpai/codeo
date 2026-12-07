@@ -64,7 +64,7 @@ It checks that everything the workflow needs is in place and reports every failu
 | ruleset | ✅ | main requires: tests qc-verdict from GitHub Actions |
 | ruleset-base | ✅ | main has pull_request, non_fast_forward and deletion |
 | ruleset-review | ✅ | main requires 1 approving review(s), code-owner review on |
-| ruleset-bypass | ✅ | no actor bypasses main always |
+| ruleset-bypass | ✅ | no actor bypasses main always or exempt |
 | ruleset-branches | ✅ | chore/**, docs/**, feat/** and fix/** block deletion and force-push |
 | ruleset-tags | ✅ | not checked, no plugin.repo is set |
 | ruleset-claims | ✅ | no active branch ruleset blocks codeo-claim/** or codeo-live/** |

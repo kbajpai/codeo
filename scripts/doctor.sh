@@ -106,7 +106,10 @@ else
     allow_base=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
     allow_base=${allow_base#refs/remotes/origin/}
     if [[ -z $allow_base ]]; then
-        allow_out=$(GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote --symref origin HEAD 2>/dev/null || true)
+        # Stock macOS has no timeout: the lookup then runs without one.
+        allow_bound=()
+        ! command -v timeout >/dev/null 2>&1 || allow_bound=(timeout 20)
+        allow_out=$(GIT_TERMINAL_PROMPT=0 ${allow_bound[@]+"${allow_bound[@]}"} git ls-remote --symref origin HEAD 2>/dev/null || true)
         while IFS= read -r allow_line; do
             if [[ $allow_line == 'ref: refs/heads/'*$'\t'HEAD ]]; then allow_line=${allow_line#ref: refs/heads/}; allow_base=${allow_line%$'\t'HEAD}; break; fi
         done <<<"$allow_out"
@@ -506,7 +509,7 @@ else
         elif [[ $(jq '[.[] | select(has("bypass_actors") | not)] | length' <<<"$on_base") -gt 0 ]]; then
             report ok ruleset-bypass "cannot verify, bypass actors are visible to repository admins only"
         else
-            report ok ruleset-bypass "no actor bypasses $base always"
+            report ok ruleset-bypass "no actor bypasses $base always or exempt"
         fi
 
         # Each prefix codeo cuts must be covered by an active ruleset that blocks both deletion and

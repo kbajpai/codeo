@@ -199,6 +199,12 @@ doctor_ruleset_bypass_flags_exempt() {
     grep -qxF 'fail ruleset-bypass: default branch lets RepositoryRole 5 bypass exempt: set bypass_mode to pull_request' <<<"$out" || fail "exempt not flagged: $out"
 }
 
+doctor_ruleset_bypass_ok_line_names_both_modes_it_fails() {
+    echo "$healthy" > .codeo/config.json
+    run
+    grep -qxF 'ok ruleset-bypass: no actor bypasses main always or exempt' <<<"$out" || fail "ok line: $out"
+}
+
 doctor_ruleset_bypass_ignores_an_excluded_base() {
     echo "$healthy" > .codeo/config.json
     GH_BYPASS_MODE=always GH_BASE_EXCLUDE="refs/heads/main" run
@@ -1149,6 +1155,29 @@ doctor_plugin_allow_asks_origin_when_origin_head_is_unset() {
     grep -qx 'ok plugin-allow: o/codeo@v1.0.0' <<<"$out" || fail "origin asked: $(plugin_allow_row)"
 }
 
+# Stock macOS has no `timeout`: the ls-remote fallback runs without it, as scripts/live.sh does. The PATH here holds
+# a symlink to every tool the real PATH has except timeout.
+doctor_plugin_allow_asks_origin_without_timeout() {
+    local d nobin="$work/no-timeout-bin" f
+    rm -rf "$nobin" "$work/origin.git" "$work/origin-seed"
+    mkdir -p "$nobin"
+    for d in $(tr ':' ' ' <<<"$PATH"); do
+        for f in "$d"/*; do
+            [[ -x $f && ! -d $f && ${f##*/} != timeout && ! -e $nobin/${f##*/} ]] && ln -s "$f" "$nobin/${f##*/}"
+        done
+    done
+    PATH="$nobin" command -v timeout >/dev/null 2>&1 && fail "the test PATH still has timeout"
+    git init -q -b main "$work/origin-seed"
+    git -C "$work/origin-seed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m seed
+    git clone -q --bare "$work/origin-seed" "$work/origin.git"
+    git remote add origin "$work/origin.git"
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    PATH="$nobin" origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' run
+    origin_head_unset=""; base_json=""
+    git remote remove origin
+    grep -qx 'ok plugin-allow: o/codeo@v1.0.0' <<<"$out" || fail "origin not asked without timeout: $(plugin_allow_row)"
+}
+
 doctor_plugin_allow_fails_when_origin_cannot_say() {
     jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
     git remote add origin "$work/no-such-origin.git"
@@ -1475,7 +1504,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_plugin_pin_is_skipped_when_the_config_is_unusable doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version doctor_plugin_pin_cannot_verify_a_development_plugin_version \
     doctor_markdown_has_a_plugin_pin_row \
     doctor_plugin_allow_is_ok_when_not_pinned doctor_plugin_allow_is_ok_for_an_allowed_pin doctor_plugin_allow_fails_a_repo_off_the_base_allow_list \
-    doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_asks_origin_when_origin_head_is_unset doctor_plugin_allow_fails_when_origin_cannot_say doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
+    doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_asks_origin_when_origin_head_is_unset doctor_plugin_allow_asks_origin_without_timeout doctor_plugin_allow_fails_when_origin_cannot_say doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
     doctor_plugin_allow_fails_a_sha_the_tag_does_not_resolve_to doctor_plugin_allow_cannot_verify_the_sha_when_the_tag_cannot_be_looked_up \
     doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
     doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
@@ -1496,7 +1525,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_ignores_the_project_scope_without_a_board doctor_fails_when_a_suite_command_is_not_installed \
     doctor_fails_when_the_ruleset_lacks_a_required_check doctor_reports_every_failure_not_only_the_first \
     doctor_survives_an_unusable_config \
-    doctor_ruleset_honours_exclude doctor_ruleset_accepts_wildcard_includes doctor_ruleset_tags_accepts_refs_tags_star doctor_ruleset_bypass_flags_exempt \
+    doctor_ruleset_honours_exclude doctor_ruleset_accepts_wildcard_includes doctor_ruleset_tags_accepts_refs_tags_star doctor_ruleset_bypass_flags_exempt doctor_ruleset_bypass_ok_line_names_both_modes_it_fails \
     doctor_ruleset_bypass_ignores_an_excluded_base doctor_ruleset_reads_every_page doctor_ruleset_tags_ignores_a_ruleset_that_is_not_active \
     doctor_ruleset_tags_is_not_checked_for_a_consumer_project doctor_ruleset_tags_is_not_checked_without_a_pin doctor_ruleset_tags_compares_the_repository_without_case \
     doctor_ruleset_review_fails_when_codeowners_cannot_be_read \
