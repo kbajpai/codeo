@@ -67,6 +67,7 @@ Every shared file is one where the two plans change different passages, so the c
 **Options:** *proceed and coordinate* (my recommendation: whoever merges second rebases and re-runs `--stamp`) · *sequence after #293* (it is already at `plan`, so this would hold #292 back by a full cycle) · *re-scope* (drop Task 3's start-script change, which would still leave six overlaps).
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer: "Proceed & Coordinate" (2026-12-07).
 
 ## Notes
 
@@ -92,7 +93,7 @@ Other workflows in flight (`inflight.sh --except 292`, 2026-12-07): #289, #293 a
 files:      templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo-container.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/scripts/image-check.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/Dockerfile, .devcontainer/README.md, examples/csharp-angular/scripts/host-run.sh, tests/cmd-mode.test.sh, tests/image-check.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/plans/2026-12-07-fix-open-findings-local-build-292.md, changelog.d/292.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #293 — shares the manifest, start script, two test files and three pages, on different passages; the second to merge rebases and re-runs containers.sh --stamp (Q4)
 ```
 
 ## Outcome
