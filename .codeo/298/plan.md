@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q5 answered 2026-12-07. The plan is drafted in `.codeo/298/plan-draft.md` and waits for the engineer's approval; nothing is open in this file.
+Plan approved and written to `docs/plans/2026-12-07-correct-stale-doc-statements-298.md`. Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -134,6 +134,21 @@ Conventions the plan will follow: a template edit takes `bash scripts/containers
 fragment; the proof of every task is `bash tests/run.sh` (the `shell` suite has no single-test
 filter).
 
+
+## Outcome
+
+Plan: `docs/plans/2026-12-07-correct-stale-doc-statements-298.md` (unstaged, approved by the engineer 2026-12-07).
+
+**Shape.** An executable plan under `docs/plans/`, seven tasks, no reference doc: this is a set of corrections, not a standing decision. Each task's proof is its named check plus `bash tests/run.sh` (the `shell` suite has no single-test filter).
+
+**Decisions (Q1-Q5).** Proceed beside #301, man page task last, second merger re-stamps (Q1, Q5; rejected: wait for #301, hand the man page to it). "Not verified on real machines yet" becomes "tested with stubs only; `tests/serve-live.sh` has run on a Linux host alone" (Q2; rejected: delete the sentence). The `cannot tell who you are` list is corrected in the man page, the README ownership-gate paragraph and the quick start, with a test pinning the man page (Q3; rejected: man page only). The released v1.1.0 changelog line is left as written (Q4).
+
+**Re-check of the issue's list.** Still wrong, corrected by a task: sandbox name-check refusals, serve/pool placeholder rows, installing completions, `CODEO_OWNER` in the overlay and seed, README `codeo-dev:codeo-home` sample, `serve check` coverage, the man page list, the claim-refusal Fix line, "not verified" wording. Already correct, reported: the #199 `CODEO_OWNER` wording (`CHANGELOG.md:18`), the README's own macOS/WSL2 sentences. Left as released: `CHANGELOG.md:68` "six files". The issue's `templates/overlays` path does not exist; the seed is `templates/containers/.codeo/overlays/cleanup.md`.
+
+**Documentation pages the plan changes.** `docs/troubleshooting.md`, `docs/container-templates.md`, `docs/installing.md`, `docs/setting-up.md`, `docs/quickstart.md`, `.devcontainer/README.md`, the man page; no diagram moves.
+
+**Intake questions resolved.** None; `init.md` left none open.
+
 ### Footprint
 
 ```
@@ -143,11 +158,9 @@ exclusive:  none
 sequenced:  beside #301 — both stamp templates/containers/.devcontainer/codeo.1 and codeo and rewrite templates/containers.manifest; both edit docs/setting-up.md, .devcontainer/README.md (Q1); beside #301 — both add cases to tests/manpage.test.sh's cases array (Q5)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-07 — Q1-Q4 raised · cost: codeo 1.1.0 · 3m · fable-5-2 100k in + 1.4M cached / 14k out
 - 2026-12-07 — Q1-Q4 answered, plan drafted, footprint written, Q5 raised · cost: codeo 1.1.0 · 5m · fable-5-2 104k in + 1.5M cached / 15k out · sonnet-5-5 141k in + 1.9M cached / 19k out
+- 2026-12-07 — planned: docs/plans/2026-12-07-correct-stale-doc-statements-298.md · cost: codeo 1.1.0 · 9m · fable-5-2 104k in + 1.5M cached / 15k out · sonnet-5-5 143k in + 2.3M cached / 22k out
