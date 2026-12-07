@@ -58,6 +58,20 @@ Go with your picks (the engineer, in the session on 2026-12-07): add it.
 
 - Not questions, stated so they can be corrected: the plan is a `docs/plans/2026-12-07-…-303.md` implementation plan with no reference doc; each of the two changes is written test first, in `tests/release.test.sh`; the missing-key refusal the issue's Key Requirements ask for gets a test case too, beside the second-key one; no task runs on your host and none needs a lease; `tests/release.test.sh` is not under the `skill` resource, so the footprint's `exclusive:` is `none`.
 
+
+## Outcome
+
+**Plan:** `docs/plans/2026-12-07-release-check-stamp-and-keys-303.md`, approved 2026-12-07 and left unstaged. Shape: an executable plan under `docs/plans/` with no reference doc.
+
+**Decisions.**
+- `tools/release.sh` gets `containers_supports_stamp`, which matches a `case` arm naming `--stamp` (alternatives allowed), so a comment or usage message no longer counts (Q1 A).
+- `move_versions` counts `version` in `plugin.json` and `ref` in `config.json` with `jq` at any depth, requires exactly one at `.version` / `.plugin.ref` in both files before the first write, and sets it with `jq` (Q2 A). `jq .` returns both files unchanged today, so the release diff does not move. A missing key is already refused earlier by `check_agreement`, so it has no case of its own.
+- The "same result as before" criterion is proved by running `prepare` with `main`'s and the branch's `release.sh` in two scratch clones and comparing (Q3 A); then the whole `tests/release.test.sh` and `tests/run.sh`.
+- `changelog.d/303.md` is added; no page under `docs/` moves (Q4).
+- Four tasks: stamp detection, key edits, changelog fragment, the before/after proof. None needs the engineer's host or a lease.
+
+**Options rejected.** A non-comment `grep` for `--stamp` (the usage `echo` still matches); asking `containers.sh` for its usage; a line-counting `sed` (misses keys inside one-line objects); the suite alone as proof of "same result"; no changelog entry.
+
 ### Footprint
 
 ```
@@ -67,10 +81,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-07 — Q1-Q4 raised · cost: codeo 1.1.0 · 1m · fable-5-2 85k in + 481k cached / 5k out
+- 2026-12-07 — planned: docs/plans/2026-12-07-release-check-stamp-and-keys-303.md · cost: codeo 1.1.0 · 20m · fable-5-2 91k in + 800k cached / 11k out · sonnet-5-5 103k in + 596k cached / 9k out
