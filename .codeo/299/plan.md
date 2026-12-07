@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1 and Q2 answered (option (a); refuse a differing login). The footprint is written below and overlaps three workflows in flight (#289, #292, #293): Q3-Q5 are open. The draft plan is written once they are answered.
+Q1-Q5 answered. The draft plan is `.codeo/299/plan-draft.md` (not committed), waiting for the engineer's approval; on approval it is written to `docs/plans/2026-12-07-authorize-records-the-login-299.md`, `## Outcome` is written and the hand-off to `/codeo:implement` follows. Nothing is open in this file.
 
 ## Questions
 
@@ -172,3 +172,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-07 — Q1-Q2 raised · cost: codeo 1.1.0 · 1m · fable-5-2 87k in + 541k cached / 4k out
 - 2026-12-07 — Q1-Q2 answered by the engineer in the session ("Go with your picks"); footprint written; overlap raised as Q3-Q5 (#289, #292, #293) · cost: codeo 1.1.0 · 6m · fable-5-2 + sonnet-5-5, see usage.sh
+- 2026-12-07 — Q3-Q5 answered (proceed and coordinate); draft plan written to .codeo/299/plan-draft.md for review · cost: codeo 1.1.0 · see usage.sh at the hand-off
