@@ -73,6 +73,7 @@ Go with your picks (the engineer, in the session on 2026-12-07): option A, all t
 - **C — re-scope.** Drop the `.devcontainer/README.md` paragraph edits from this plan to #292's branch or a later issue; the code files still overlap, so this removes only one of the seven.
 
 **Answer:**
+Proceed & Coordinate (the engineer, in the session on 2026-12-07): option A, proceed and coordinate.
 
 ### Q7 — Overlap with #293: `templates/containers.manifest` only
 
@@ -83,6 +84,7 @@ Go with your picks (the engineer, in the session on 2026-12-07): option A, all t
 - **C — re-scope.** Not applicable: the manifest is a consequence of editing the `codeo` templates.
 
 **Answer:**
+Proceed & Coordinate (the engineer, in the session on 2026-12-07): option A, proceed and coordinate.
 
 ## Notes
 
@@ -102,7 +104,7 @@ Go with your picks (the engineer, in the session on 2026-12-07): option A, all t
 files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, tests/codeo-command.test.sh, docs/updating.md, .devcontainer/README.md, CHANGELOG.md, changelog.d/289.md, docs/plans/2026-12-07-harden-codeo-update-289.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #292 — seven files shared: templates/containers/.devcontainer/codeo, its rendered copy, codeo.1, tests/codeo-command.test.sh, .devcontainer/README.md, templates/containers.manifest (Q6); beside #293 — templates/containers.manifest (Q7)
 ```
 
 ## Outcome
