@@ -32,8 +32,12 @@ flag_print=--print
 # The signed-out phrase agy prints (both streams) while it waits for a sign-in.
 signed_out_phrase='Authentication required'
 # The helper's own limit is review.agy.timeout plus this many seconds, so agy's --print-timeout
-# fires first. CODEO_REVIEW_TIMEOUT_GRACE overrides it for the tests only; it is not a config key.
+# fires first. CODEO_REVIEW_TIMEOUT_GRACE overrides it, for the tests only (not a config key).
 timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
+[[ "$timeout_grace" =~ ^[0-9]+$ ]] || {
+    echo "codeo: CODEO_REVIEW_TIMEOUT_GRACE must be a non-negative integer" >&2
+    exit 2
+}
 
 usage() {
     echo "usage: review.sh settings | status | run <point> <file>..." >&2
@@ -169,10 +173,16 @@ strip_dossiers() {
 # severity of blocking or non-blocking. Anything else (not JSON, no structured_output, a findings
 # string, a finding without a severity) is false, never a crash.
 valid_findings() {
-    jq -e '.structured_output | (.findings | type == "array") and (.summary | type == "string") and
+    jq -e '.status == "SUCCESS" and (.structured_output | (.findings | type == "array") and (.summary | type == "string") and
         all(.findings[]; (.title | type == "string") and (.where | type == "string") and
-            (.detail | type == "string") and (.severity == "blocking" or .severity == "non-blocking"))' \
+            (.detail | type == "string") and (.severity == "blocking" or .severity == "non-blocking")))' \
         < "$1" > /dev/null 2>&1
+}
+
+# status_error_text <stdout-file>: print .error when the output is JSON with status ERROR and an
+# error text; fail otherwise.
+status_error_text() {
+    jq -er 'select(.status == "ERROR") | .error | select(type == "string" and length > 0)' < "$1" 2> /dev/null
 }
 
 # agy_failure_cause <exit-code> <stdout-file> <stderr-file>: print the cause of a failed call, one of
@@ -188,6 +198,8 @@ agy_failure_cause() {
         echo "not installed"
     elif [[ "$rc" == 124 || "$rc" == 137 || "$rc" == 3 || "$out" == *'"finished_reason":"print_timeout"'* ]]; then
         echo "timed out"
+    elif status_error_text "$2" > /dev/null; then
+        echo "agy error"
     elif [[ "$rc" == 0 ]]; then
         echo "unusable output"
     else
@@ -204,9 +216,10 @@ agy_failure_detail() {
         "timed out") echo "no answer within the review.agy.timeout limit (exit $rc)" ;;
         "unusable output") echo "agy answered, but not with a findings document (summary and findings)" ;;
         *)
-            text=$(cat "$3" "$4")
+            text=$(status_error_text "$3" || cat "$3" "$4")
             text=${text//$'\n'/ }
             text=${text//$'\r'/ }
+            text=${text//[^[:print:]]/ }
             echo "${text:0:300}"
             ;;
     esac
@@ -310,7 +323,7 @@ run() {
     [[ -z "$model" ]] || argv+=("$flag_model" "$model")
     [[ -z "$effort" ]] || argv+=("$flag_effort" "$effort")
     argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(cat "$plugin_root/lib/review/prompt-$point.txt")")
-    (cd "$scratch" && exec "${group[@]}" timeout "$((timeout + timeout_grace))" "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
+    (cd "$scratch" && exec "${group[@]}" timeout -k 5 "$((timeout + timeout_grace))" "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
     child=$!
     wait "$child" || rc=$?
     child=

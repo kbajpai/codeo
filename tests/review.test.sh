@@ -570,6 +570,46 @@ run_passes_the_configured_flags() {
     assert_eq plan-prompt 1 "$(grep -c -e '^--print=You are a second reviewer of an implementation plan' "$log")"
 }
 
+run_status_error_is_a_failure() {
+    local repo work log out err
+    agy_repo
+    AGY_STUB_MODE=status-error run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 13 "$rc"
+    assert_eq stdout "" "$out"
+    assert_eq message "codeo: agy not run: agy error — model overloaded" "$err"
+}
+
+run_error_detail_has_no_control_characters() {
+    local repo work log out err
+    agy_repo
+    AGY_STUB_MODE=ansi-error run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 13 "$rc"
+    assert_eq controls 0 "$(printf '%s' "${err#*— }" | LC_ALL=C tr -d '[:print:]' | wc -c)"
+    [[ "$err" == *"red"* ]] || assert_eq quotes "the error text" "$err"
+}
+
+run_timed_out_when_agy_ignores_term() {
+    local repo work log out err start=$SECONDS cwd
+    agy_repo '"timeout":1'
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\ntrap "" TERM\npwd -P >> "$AGY_STUB_LOG"\nwhile :; do sleep 1; done\n' > "$work/deaf.sh"
+    chmod +x "$work/deaf.sh"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$work/deaf.sh\",\"timeout\":1}}")
+    CODEO_REVIEW_TIMEOUT_GRACE=0 AGY_STUB_LOG=$log run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 12 "$rc"
+    [[ $((SECONDS - start)) -le 10 ]] || assert_eq quick "within 10s" "$((SECONDS - start))s"
+    cwd=$(head -n1 "$log")
+    [[ ! -e "$cwd" ]] || assert_eq removed gone "$cwd"
+}
+
+run_rejects_a_bad_timeout_grace() {
+    local repo work log out err
+    agy_repo
+    CODEO_REVIEW_TIMEOUT_GRACE=abc AGY_STUB_MODE=ok run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 2 "$rc"
+    assert_eq message "codeo: CODEO_REVIEW_TIMEOUT_GRACE must be a non-negative integer" "$err"
+}
+
 usage_error_exits_2() {
     local repo
     repo=$(new_repo)
@@ -595,7 +635,7 @@ no_agy_on_the_test_path() {
     assert_eq agy "" "$(command -v agy || true)"
 }
 
-for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags; do
+for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace; do
     case_desc=$c
     "$c"
 done
