@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises scripts/review.sh settings against scratch git repos, each with its own
+# Exercises scripts/review.sh settings and status against scratch git repos, each with its own
 # .codeo/config.json, and the path_without helper that keeps a real agy off the test PATH. Calls no
 # real agy and makes no network call.
 #
@@ -79,6 +79,57 @@ settings_rejects_a_string_repoContext() {
     assert_eq message "codeo: review.agy.repoContext must be true or false" "$out"
 }
 
+# run_status <repo>: sets out (stdout) and rc.
+run_status() {
+    rc=0
+    out=$(cd "$1" && bash "$script" status 2>&1) || rc=$?
+}
+
+stub="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+
+status_reports_not_installed() {
+    local repo
+    repo=$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")
+    run_status "$repo"
+    assert_eq exit 0 "$rc"
+    assert_eq lines $'installed=no\nsign-in=unknown\nmodel=default\nclaude-model=no' "$out"
+}
+
+status_installed_with_the_stub() {
+    local repo log="$scratch/status.log"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",\"model\":\"gemini-4-neon-high\"}}")
+    : > "$log"
+    AGY_STUB_MODE=ok AGY_STUB_LOG=$log run_status "$repo"
+    assert_eq exit 0 "$rc"
+    assert_eq lines $'installed=yes\nsign-in=yes\nmodel=gemini-4-neon-high\nclaude-model=no' "$out"
+    assert_eq probe usage "$(grep -x usage "$log" | head -n1)"
+    AGY_STUB_MODE=not-signed-in AGY_STUB_LOG=$log run_status "$repo"
+    assert_eq exit 0 "$rc"
+    assert_eq signed-out $'installed=yes\nsign-in=no\nmodel=gemini-4-neon-high\nclaude-model=no' "$out"
+}
+
+status_flags_a_claude_model() {
+    local repo
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",\"model\":\"claude-opus-5-5\"}}")
+    AGY_STUB_MODE=ok AGY_STUB_LOG=/dev/null run_status "$repo"
+    assert_eq claude "claude-model=yes" "$(grep '^claude-model=' <<< "$out")"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",\"model\":\"gemini-4-neon\"}}")
+    AGY_STUB_MODE=ok AGY_STUB_LOG=/dev/null run_status "$repo"
+    assert_eq gemini "claude-model=no" "$(grep '^claude-model=' <<< "$out")"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",\"model\":\"\"}}")
+    AGY_STUB_MODE=ok AGY_STUB_LOG=/dev/null run_status "$repo"
+    assert_eq empty "claude-model=no" "$(grep '^claude-model=' <<< "$out")"
+    assert_eq empty-model "model=default" "$(grep '^model=' <<< "$out")"
+}
+
+status_never_exits_non_zero() {
+    local repo
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\"}}")
+    AGY_STUB_MODE=error AGY_STUB_EXIT_ALL=1 AGY_STUB_LOG=/dev/null run_status "$repo"
+    assert_eq exit 0 "$rc"
+    assert_eq lines $'installed=yes\nsign-in=no\nmodel=default\nclaude-model=no' "$out"
+}
+
 usage_error_exits_2() {
     local repo
     repo=$(new_repo)
@@ -104,7 +155,7 @@ no_agy_on_the_test_path() {
     assert_eq agy "" "$(command -v agy || true)"
 }
 
-for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 path_without_hides_a_stub_named_agy no_agy_on_the_test_path; do
+for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path; do
     case_desc=$c
     "$c"
 done
