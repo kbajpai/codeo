@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is done: Tasks 9 and 10 are built, committed and pushed (`4745052`, `2642e53`), and the build passes. Nothing is open. Next: `/codeo:qc`.
+Round 3 is done: `origin/main` (#299) is merged (`1787e9d`) with `docs/quickstart.md` and the manifest resolved, the build passes, and nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -69,7 +69,25 @@ None.
 
 **Rulings I made:** the pre-flight found no conflict between Tasks 9 and 10 (no shared file; Task 9 first); and the ruling above to skip the whole-branch review for this round, which costs one step's delay if a cross-task defect exists.
 
+### Round 3
+
+2026-12-07
+(send-back from qc.md round 2)
+
+**Merged `origin/main`** (`1787e9d`): #299 merged as `423f6ba`, and `sync-main.sh` reported conflicts in `docs/quickstart.md` and `templates/containers.manifest`. Nothing else was resolved by hand; the other files #299 changed merged cleanly: `.devcontainer/README.md`, `.devcontainer/codeo`, `.devcontainer/codeo.1`, `.devcontainer/codeo-pool.sh`, `.devcontainer/codeo-serve.sh`, `docs/setting-up.md`, the templates' copies of those scripts, and `tests/codeo-command.test.sh`, `tests/codeo-help.test.sh`, `tests/codeo-pool.test.sh`, `tests/serve.test.sh`.
+
+- `docs/quickstart.md:168`: kept origin's line (#299's edit to another part of the sentence) and replaced only the parenthesis, so the line reads "(the image is built from that clone when it is on the base branch; on another branch it is built from the base branch on the remote)". `git diff origin/main -- docs/quickstart.md` is that one line.
+- `templates/containers.manifest`: origin's version taken, then regenerated, not hand-merged: `bash tools/man-embed.sh` (both branches changed `codeo.1`, from which `codeo`'s embedded man page is built), `bash scripts/containers.sh --stamp`, `--force`, then `--check`, which exits 0 with `ok` for every managed file.
+- Re-check against the files #299 changed: the merged `codeo` and `codeo.1` carry both #299's `serve authorize` text and this branch's "on the base branch for `home`, on the issue's branch for `issue`" condition; `bash tests/run.sh man-embed`, `manpage`, `codeo-help` and `codeo-command` each print `all cases passed` after the merge. These four were run only to prove the resolution; grading stays `/codeo:qc`'s.
+
+**Build result:** the configured suite `shell` has build `true`; it exited 0. No task was dispatched: the round is the merge, so no subagent ran.
+
+**Deviations from the plan:** none. QC's F8 named `containers.sh --stamp`, `--force` and `--check`; `tools/man-embed.sh` was added first because `codeo.1` conflicted in substance on both sides.
+
+**Overlaps:** `overlap.sh 292` after the merge prints nothing; #293's overlap at `docs/updating.md` was answered in `qc.md` Q2 (proceed and coordinate).
+
 ## Log
 
 - 2026-12-07 — round 1: eight tasks built, build passes, three reviews approved, final review with fixes then approved; deviations and the `init.test.sh` finding recorded · cost: codeo 1.1.0 · 51m · sonnet-5-5 831k in + 24M cached / 118k out
 - 2026-12-07 — round 2: tasks 9 and 10 built (the quickstart, updating, README, troubleshooting and changelog sentences; the doctor test pattern and the SIGINT probe), build passes, two reviews approved · cost: codeo 1.1.0 · 6m · sonnet-5-5 291k in + 3.9M cached / 18k out
+- 2026-12-07 — round 3: merged origin/main (#299), resolved docs/quickstart.md and regenerated templates/containers.manifest; build passes · cost: codeo 1.1.0 · 4m · sonnet-5-5 36k in + 1.2M cached / 3k out
