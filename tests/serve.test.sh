@@ -997,10 +997,8 @@ t_authorize_keeps_the_recorded_login() {
     grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "name not recorded: $(<"$scratch/ihome/serve.conf")"
     inst_reset
     printf 'name=local\n' >"$scratch/ihome/serve.conf"
-    rc=0
-    CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
-        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" authorize ssh-ed25519 AAAAPOOLKEY1 box1 >"$scratch/out" 2>"$scratch/err" || rc=$?
-    [[ "$rc" == 1 && "$(<"$scratch/err")" == "serve: no login recorded: run codeo serve install" ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    [[ "$rc" == 1 && "$err" == "serve: no login recorded and none sent: run codeo serve add from the home machine, or codeo serve install here" ]] || fail "rc=$rc err=$err"
     [[ "$(<"$scratch/ihome/serve.conf")" == "name=local" ]] || fail "serve.conf changed"
     [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "a key line was added"
 }
@@ -1135,12 +1133,42 @@ t_authorize_rejects_bad_key_words_and_names() {
     local a
     for a in "ssh_ed25519 AAAA box1" "SSH-ED25519 AAAA box1" "ssh-ed25519 AA;AA box1" "ssh-ed25519 AA\$(x) box1" \
         "ssh-ed25519 AAAA Box1" "ssh-ed25519 AAAA 1box" "ssh-ed25519 AAAA box_1" "ssh-ed25519 AAAA abcdefghijklmnopqrstuvwxy" \
-        "ssh-ed25519 AAAA" "ssh-ed25519 AAAA box1 extra"; do
+        "ssh-ed25519 AAAA" "ssh-ed25519 AAAA box1 -alice" "ssh-ed25519 AAAA box1 a;b" "ssh-ed25519 AAAA box1 al\$(x)" \
+        "ssh-ed25519 AAAA box1 alice bob" "ssh-ed25519 AAAA box1 extra extra"; do
         # shellcheck disable=SC2086 # the words are split on purpose
         verb authorize $a
         [[ "$rc" != 0 ]] || fail "'$a' was accepted"
     done
     [[ ! -e "$scratch/ssh/authorized_keys" && "$(<"$scratch/ihome/serve.conf")" == "owner=tester" ]] || fail "a bad authorize wrote something"
+}
+
+t_authorize_records_the_sent_login() {
+    inst_reset
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1 alice
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$out" == *"serve: authorized box1" && "$out" == "serve: platform "* ]] || fail "out: $out"
+    grep -qx 'owner=alice' "$scratch/ihome/serve.conf" || fail "owner not recorded: $(<"$scratch/ihome/serve.conf")"
+    grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "name not recorded: $(<"$scratch/ihome/serve.conf")"
+    [[ "$(grep -c codeo-serve "$scratch/ssh/authorized_keys")" == 1 ]] || fail "not one key line"
+}
+
+t_authorize_accepts_the_login_it_records() {
+    inst_reset
+    printf 'owner=alice\nname=local\n' >"$scratch/ihome/serve.conf"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1 alice
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    grep -qx 'owner=alice' "$scratch/ihome/serve.conf" || fail "owner changed: $(<"$scratch/ihome/serve.conf")"
+}
+
+t_authorize_refuses_a_different_login() {
+    inst_reset
+    printf 'owner=alice\nname=local\n' >"$scratch/ihome/serve.conf"
+    local before
+    before=$(<"$scratch/ihome/serve.conf")
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1 bob
+    [[ "$rc" == 1 && "$err" == "serve: this host records the login alice but the key belongs to bob: run codeo serve install here as bob, or codeo serve uninstall first" ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$scratch/ihome/serve.conf")" == "$before" ]] || fail "serve.conf changed"
+    [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "a key line was added"
 }
 
 t_authorize_writes_name_to_serve_conf() {
@@ -1325,6 +1353,9 @@ cases=(
     t_authorize_is_idempotent
     t_authorize_prints_hostkey_platform_and_name
     t_authorize_rejects_bad_key_words_and_names
+    t_authorize_records_the_sent_login
+    t_authorize_accepts_the_login_it_records
+    t_authorize_refuses_a_different_login
     t_authorize_writes_name_to_serve_conf
     t_deauthorize_removes_only_that_key
     t_holds_reports_present_and_absent

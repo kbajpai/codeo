@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 3
+# codeo-template: 4
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -277,19 +277,22 @@ else
     add_todo "the folder check failed: ${folder_out//$'\n'/ / } — fix it and re-run this script"
 fi
 
+image_failed=
 # 3a''. Whether the image was built from this clone's Dockerfile: image-check.sh prints one "<state>: <text>" line. Captured like the folder check, so a check that
 # fails (or is missing, or prints something unknown) is one TODO and never a stray error. mismatch and unverifiable become TODOs; the other states say nothing.
 if [[ ! -f .devcontainer/scripts/image-check.sh ]]; then
     add_todo "the image check could not run: .devcontainer/scripts/image-check.sh is missing — run containers.sh --force from the codeo plugin"
 elif image_out=$(bash .devcontainer/scripts/image-check.sh 2>&1); then
     case $image_out in
-        mismatch:\ *|unverifiable:\ *) add_todo "${image_out#*: }" ;;
+        mismatch:\ *) add_todo "${image_out#*: }" ;;
+        unverifiable:\ *) add_todo "the image cannot be checked against this clone's Dockerfile: ${image_out#*: }" ;;
         match:*|other-route:*|no-dockerfile:*) ;;
-        *) add_todo "the image check failed: ${image_out//$'\n'/ / } — fix it and re-run this script" ;;
+        *) image_failed=1 ;;
     esac
 else
-    add_todo "the image check failed: ${image_out//$'\n'/ / } — fix it and re-run this script"
+    image_failed=1
 fi
+[[ -z $image_failed ]] || add_todo "the image check failed: ${image_out//$'\n'/ / } — fix it and re-run this script"
 
 # 3a-tools. Each command name in .codeo/config.json's tools that this container cannot find is one TODO. Skipped in an sbx sandbox
 # (the marker, as the folder check reads it): the sandbox image is not built from the Dockerfile. Silent on anything else: no
