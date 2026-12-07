@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 10
+# codeo-template: 11
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -94,6 +94,9 @@ valid_pool_name() {
 
 # valid_user, valid_address, valid_port: the rules for the other fields of a pool entry.
 valid_user() { [[ "$1" =~ ^[A-Za-z_][A-Za-z0-9_.-]*$ ]]; }
+# valid_login: the engineer's GitHub login as `authorize` takes it. Keep in step with codeo-serve.sh and the codeo
+# dispatcher (serve_valid_login).
+valid_login() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$ ]]; }
 valid_address() { [[ "$1" =~ ^[A-Za-z0-9._:-]+$ && "$1" != -* ]]; }
 valid_port() { [[ "$1" =~ ^[1-9][0-9]{0,4}$ ]] && (($1 <= 65535)); }
 
@@ -315,10 +318,13 @@ cmd_add() {
     while read -r line; do
         [[ "${line%% *}" != "$name" ]] || die "the name $name is already in the pool"
     done <<<"$entries"
+    local login
+    login=$(owner_raw) || exit 1
+    valid_login "$login" || die "the login $login cannot be sent to a pool host: letters, digits, . _ and - only, starting with a letter or digit"
     need_docker
     public_key
-    answer=$(remote "$user" "$address" "$port" "authorize $pk_type $pk_blob $name") ||
-        die "could not authorize the key on $user@$address (the engineer's ssh login must work without a prompt, and codeo must be installed there)"
+    answer=$(remote "$user" "$address" "$port" "authorize $pk_type $pk_blob $name $login") ||
+        die "could not authorize the key on $user@$address (the engineer's ssh login must work without a prompt, and codeo, updated with codeo update, must be installed there)"
     while IFS= read -r line; do
         case "$line" in
             'serve: platform '*) platform=${line#serve: platform } ;;
