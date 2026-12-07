@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 50
+# codeo-template: 54
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -645,7 +645,9 @@ DESCRIPTION
   written and an identical one is left alone (each written one prints installing and installed lines,
   after the version line and before the plugin line); a man page whose checksum does not match is
   refused. A failed download, check or install changes nothing installed: a move that fails puts the
-  files already moved back, and so does an interrupt at any point, even inside a move.
+  files already moved back, and so does an interrupt during the install, even inside a move
+  (it prints "interrupted; nothing was changed" and exits 130 or 143); an interrupt before it installs
+  nothing and exits the same way, and one after it keeps the new files.
   --check also reports a missing or differing completion, but only when the eight files are identical.
 
 OPTIONS
@@ -2140,8 +2142,12 @@ upd_paint() {
 
 # upd_plugin_root: prints the root of the installed codeo plugin, or nothing. The rule of
 # .devcontainer/scripts/codeo-root.sh, repeated here so that no file of the current directory is ever run (the
-# test t_plugin_root_matches_codeo_root_sh keeps the two equal): $CODEO_ROOT when set (one without scripts/lock.sh
-# yields nothing, with no fall-through to the registry), else the codeo@codeo entries of the plugin registry under
+# test t_plugin_root_matches_codeo_root_sh keeps the two equal). One difference: this compares the registry's
+# projectPath with the physical current directory (pwd -P), where codeo-root.sh uses the git toplevel. They
+# agree when the current directory is the clone root, the only place the project's
+# .devcontainer/scripts/codeo-root.sh is found, and so the only place the plugin line is printed.
+# The rule: $CODEO_ROOT when set (one without scripts/lock.sh yields nothing,
+# with no fall-through to the registry), else the codeo@codeo entries of the plugin registry under
 # ${CLAUDE_CONFIG_DIR:-$HOME/.claude}: the first whose projectPath resolves (trailing slash, symlink) to the physical
 # path of the current directory, else the first with no projectPath; an entry with no installPath never qualifies.
 # The root must hold scripts/lock.sh. Needs jq; no git is run.
@@ -2381,7 +2387,7 @@ upd_swap() {
 # upd_comp_note <shell> <what>: one stderr note that a shell's completion was not updated. A failed write is
 # harmless: a completion problem must never fail the update.
 upd_comp_note() {
-    upd_note "$2; the $1 completion was not updated"
+    if [[ -n "$upd_check" ]]; then upd_note "$2; the $1 completion would not be updated"; else upd_note "$2; the $1 completion was not updated"; fi
 }
 
 # upd_comp_target <shell>: where the shell's completion is installed (HOME must be set).
@@ -2422,7 +2428,7 @@ upd_comp_stale() {
 upd_completions() {
     local codeo_path=$1 sh tmp target dir
     if [[ -z "${HOME:-}" ]]; then
-        upd_note "HOME is not set; the bash and zsh completions were not updated"
+        if [[ -n "$upd_check" ]]; then upd_note "HOME is not set; the bash and zsh completions would not be updated"; else upd_note "HOME is not set; the bash and zsh completions were not updated"; fi
         return 0
     fi
     for sh in bash zsh; do
@@ -2528,7 +2534,7 @@ cmd_update() {
         # Every file is current, so the installed codeo is the release's: it generates the completions to compare.
         local -a stale=()
         if [[ -z "${HOME:-}" ]]; then
-            upd_note "HOME is not set; the bash and zsh completions were not updated"
+            if [[ -n "$upd_check" ]]; then upd_note "HOME is not set; the bash and zsh completions would not be updated"; else upd_note "HOME is not set; the bash and zsh completions were not updated"; fi
         else
             for name in bash zsh; do
                 ! upd_comp_stale "$name" "$self" || stale+=("$name")
@@ -2914,7 +2920,7 @@ Each download is checked against the \fBSHA256SUMS\fR published beside it: a has
 Only a 404 means that none is published: a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified (a project that downloads from its base branch prints no note); any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is refused, \fB\-\-check\fR included, with exit 1.
 With \fBCODEO_RAW_URL\fR set, \fBSHA256SUMS\fR is not fetched or checked and one note says so.
 Every download waits at most 10 seconds to connect and 60 seconds in all.
-Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, an interrupt at any point, inside a move too, does the same and exits 130 (SIGINT) or 143 (SIGTERM), and only when one cannot be put back does the message name the files that are new and those still old.
+Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, an interrupt during the install, inside a move too, does the same and exits 130 (SIGINT) or 143 (SIGTERM) (one before it installs nothing and exits the same way, one after it keeps the new files), and only when one cannot be put back does the message name the files that are new and those still old.
 The man page is installed as \fB$HOME/.local/share/man/man1/codeo.1\fR; a missing, invalid or unwritable page is one note on stderr and the update continues, but a page whose checksum does not match, or that \fBSHA256SUMS\fR omits, is refused like any other file.
 It then writes the bash and zsh completions, generated by the new codeo, to \fB$HOME/.local/share/bash\-completion/completions/codeo\fR and \fB$HOME/.local/share/zsh/site\-functions/_codeo\fR; a completion that is missing or differs is written and an identical one is left alone, and a problem with the page or with a completion is one note on stderr and the update continues.
 The output is apt-style: \fBGet:\fR\fIN\fR \fIfile\fR [\fIsize\fR] for a file that is written, \fBHit:\fR\fIN\fR \fIfile\fR for an identical one, \fBFetched\fR \fIN\fR \fBfiles\fR (\fIsize\fR) \fBin\fR \fIN\fR\fBs\fR, then \fBcodeo v\fR\fIA\fR \(-> \fBv\fR\fIB\fR.

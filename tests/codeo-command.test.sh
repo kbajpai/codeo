@@ -2677,7 +2677,7 @@ t_check_home_unset_notes_and_lists_nothing() {
     cm_script="$cm_dir/wrap"
     cm_run update --check
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    [[ "$cm_err" == "codeo: note: HOME is not set; the bash and zsh completions were not updated" ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == "codeo: note: HOME is not set; the bash and zsh completions would not be updated" ]] || fail "stderr: $cm_err"
     ! grep -qiE 'would|Get:' <<<"$cm_out" || fail "something listed: $cm_out"
 }
 
