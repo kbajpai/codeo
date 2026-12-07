@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 done: the conflict with `main` (#301) is resolved in `8f6b59f`. Nothing is open; the next step is `/codeo:qc`.
+Round 3 done: QC round 2's findings F2, F3, F5, F6 and F7 are fixed (`88175b9..2e1be01`). Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -55,7 +55,27 @@ None.
 
 **Build.** The `shell` suite's `build` is `true`: exit 0. `bash tests/run.sh` fails only `init.test.sh` (environment: ruleset reads for `acme-co/shop`, image Dockerfile hash), as on the base commit; `manpage` and `man-embed` pass. `/codeo:qc` grades the suites.
 
+### Round 3
+
+2026-12-07
+(send-back from qc.md round 2)
+
+**Answers.** F2, F3, F5, F6 and F7 held against the code (each checked by running the script with a stubbed `gh` that exits 1, or by reading `claim.sh` and `skills/init/SKILL.md`); none was declined. F4 (`init.test.sh`) is the engineer's host and pre-existing, not touched.
+
+**Built.** Four commits, `88175b9..2e1be01`:
+- `e204710` (F2, F7): the `cannot tell who you are` list is `list`, `home`, `open`, `rm`, `shell`, `issue`, `serve install`, `serve check`, `serve uninstall`, `serve add` and `serve remove`, with the note that `open`, `rm`, `shell` and `issue` ask for no login under `--sandbox` (the `open` clause as the man page words it). Changed in the man page template (re-embedded, stamps 45 and 21, re-rendered), `.devcontainer/README.md`, `docs/quickstart.md`, `changelog.d/298.md`, and the "cannot tell who you are" entry of `docs/troubleshooting.md` (the same wrong list; not named by the finding). `case_cannot_tell_list_matches_the_code` now matches whole `\fBname\fR` tokens on the raw roff, requires `open` and each serve verb and forbids `pool`; `tests/close-removal.test.sh` looks for `CODEO_OWNER` in the whole fallback line.
+- `9c3ff46` (F3): the claim-refusal entry splits its Fix by line: after a race the claimant re-runs `/codeo:init #<N>` and it resumes by dossier; for `is claimed by … on <branch>` and the unreadable claim no branch carries `.codeo/<N>/`, so the Fix is to delete the named branch (if it is on origin) and `codeo-claim/<N>`, then run `/codeo:init #<N>` again, or restore the dossier on that branch. The Symptom lists the unreadable-claim line of `claim.sh --claimed`, which exits 1.
+- `891838b` (F6): the sandbox lock message is quoted with `<sbx>`, named as `sbx`, `sbx.exe` or what `CODEO_SBX` names.
+- `2e1be01` (F5): the `docs/container-templates.md` `@REPO_SLUG@` and `@CODENAME@` rows say what `codeo-serve.sh` and `codeo-pool.sh` build from each.
+
+**Documentation pages changed.** `docs/troubleshooting.md`, `docs/container-templates.md`, `docs/quickstart.md`, `.devcontainer/README.md`, the man page.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0. `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0. `bash tests/run.sh` fails only `init.test.sh` (image Dockerfile hash, the engineer's host; the same on the base commit); every other file passes. `overlap.sh 298`: nothing. `/codeo:qc` grades the suites.
+
+**Deviations.** Task 2's Fix wording from round 1 is replaced by the F3 split (the plan's "claimant's own checkout" wording was not true of the init skill either).
+
 ## Log
 
 - 2026-12-07 — implemented: 7 tasks, e4e8f67..224721d, build ok · cost: codeo 1.1.0 · 49m · sonnet-5-5 375k in + 9.2M cached / 51k out
 - 2026-12-07 — round 2: merged origin/main (#301), resolved manifest and manpage test conflicts, re-stamped, build ok · cost: codeo 1.1.0 · 7m · sonnet-5-5 241k in + 1.8M cached / 5k out
+- 2026-12-07 — round 3: fixed QC round 2 findings F2, F3, F5, F6, F7, build ok · cost: codeo 1.1.0 · 15m · sonnet-5-5 120k in + 4.6M cached / 24k out
