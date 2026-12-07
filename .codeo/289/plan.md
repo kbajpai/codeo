@@ -21,6 +21,7 @@ Explored `cmd_update` and its helpers in `.devcontainer/codeo` (rendered from `t
 - **C — verify when it can, skip on a mismatch.** Rejected by me: a check that gives way when it fails is no check.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, `CODEO_RAW_URL` skips `SHA256SUMS` with one note.
 
 ### Q2 — How should the plugin line learn the installed plugin's version without running a file from the current directory?
 
@@ -31,6 +32,7 @@ Explored `cmd_update` and its helpers in `.devcontainer/codeo` (rendered from `t
 - **C — run a trusted copy of `codeo-root.sh`.** There is none on the host: `codeo update` installs six scripts into `~/codeo` and `codeo-root.sh` is not one of them. Adding a seventh download changes `SHA256SUMS`, `release.sh` and every older release, so I would not.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, `codeo` reads the plugin registry itself as data.
 
 ### Q3 — The `codeo --check` wording is no longer in `changelog.d/262.md`: correct it in `CHANGELOG.md`?
 
@@ -40,6 +42,7 @@ Explored `cmd_update` and its helpers in `.devcontainer/codeo` (rendered from `t
 - **B — leave the released text.** The criterion is met by the file no longer existing; `changelog.d/289.md` describes `codeo update --check` correctly and nothing else moves. The wrong command name stays in `CHANGELOG.md`.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, correct the one phrase in `CHANGELOG.md`.
 
 ### Q4 — How does `--check` learn that a completion file is missing or stale, without writing or installing anything?
 
@@ -49,6 +52,7 @@ Explored `cmd_update` and its helpers in `.devcontainer/codeo` (rendered from `t
 - **B — always compare, running the downloaded `codeo` when it differs.** The list is complete in every case, but `--check` then executes a download it has not installed (verified against `SHA256SUMS` when there is one, unverified for an adopted project or under Q1 A).
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, compare completions only when all eight files are identical.
 
 ### Q5 — The two other `curl` calls in `codeo` have no timeout either: add them here?
 
@@ -58,6 +62,7 @@ Explored `cmd_update` and its helpers in `.devcontainer/codeo` (rendered from `t
 - **B — only `upd_fetch`; the other two filed through `/codeo:issue`.**
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, all three `curl` calls get the timeouts.
 
 ## Notes
 
