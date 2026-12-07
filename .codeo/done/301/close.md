@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-`/codeo:qc` round 2 is clear. Before the pull request opens, Q1 (overlap with #298) is answered: proceed and coordinate. Next: archive the dossier and open the pull request.
+`/codeo:qc` round 2 is clear. Before the pull request opens, Pull request #304 is open. Next: review and merge it, then `/codeo:close` again.
 
 ## Questions
 
@@ -20,6 +20,17 @@
 **Answer:**
 Proceed and coordinate: open this pull request now; #298 merges `origin/main` after it lands. (engineer: "Proceed & Coordinate", 2026-12-07)
 
+## Outcome
+
+### Round 1 — pull request opened
+
+2026-12-07
+
+#304 https://github.com/kbajpai/codeo/pull/304
+
+Went out on `qc.md` round 2, "clear — forward to `/codeo:close`". No override. Q1 (overlap with #298) answered: proceed and coordinate.
+
 ## Log
 
 - 2026-12-07 — Q1 raised (overlap with #298) · cost: codeo 1.1.0 · 0m · sonnet-5-5 29k in + 234k cached / 812 out
+- 2026-12-07 — archived, opened #304, board: In review on #301 · cost: codeo 1.1.0 · 2m · sonnet-5-5 38k in + 1.2M cached / 6k out
