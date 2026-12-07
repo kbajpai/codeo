@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration is done. Q1-Q3 are open; the draft plan waits on them. Everything else in the issue has one sensible fix, listed under Notes as my calls for the draft.
+Q1-Q3 are answered (the remote base branch for `home` off the base branch; the export limit is documented; `mandoc` joins the image). The draft plan is being written for review.
 
 ## Questions
 
@@ -23,6 +23,7 @@ Exploration is done. Q1-Q3 are open; the draft plan waits on them. Everything el
 - **C. Keep building locally, name the branch.** The reason becomes `(the local checkout, on <branch>)`. Smallest change; the pull request's Dockerfile is still built, the output only says so.
 
 **Answer:**
+A. Build from the remote base branch and say why. Chosen by the engineer with the question tool: "Remote base branch (Recommended)" (2026-12-07).
 
 ### Q2 — Where Docker cannot export a remote context: fix the `unverifiable`, or document the limit?
 
@@ -34,6 +35,7 @@ Exploration is done. Q1-Q3 are open; the draft plan waits on them. Everything el
 - **B. Fix it with a second fetch.** When the export fails and git is usable, fetch the branch's `.devcontainer/Dockerfile` with `git` into a temporary directory and hash that. The hash is then of a second read, not of what was built (a branch that moves in between gives a wrong record), and it adds a network call.
 
 **Answer:**
+A. Document the limit. Chosen by the engineer with the question tool: "Document the limit (Recommended)" (2026-12-07).
 
 ### Q3 — How is "the man page is rendered once" met?
 
@@ -46,6 +48,7 @@ Exploration is done. Q1-Q3 are open; the draft plan waits on them. Everything el
 - **C. Leave it out.** The page is checked as text by `tests/manpage.test.sh`; the render stays unproven and the plan records that under Global Constraints.
 
 **Answer:**
+A. Add `mandoc` to the dev container image. Chosen by the engineer with the question tool: "Add mandoc to the image (Recommended)" (2026-12-07).
 
 ## Notes
 
