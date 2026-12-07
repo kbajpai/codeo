@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The plan `docs/plans/2026-12-07-harden-codeo-update-289.md` is committed (`fa45301`) and the branch already contains `origin/main`. No task is dispatched: `overlap.sh` found a workflow that pushed its footprint after the plan was approved, and Q1 asks how to treat it.
+The plan `docs/plans/2026-12-07-harden-codeo-update-289.md` is committed (`fa45301`) and the branch already contains `origin/main`. Q1 (the overlap with #299) is answered: proceed and coordinate. Tasks are being dispatched.
 
 ## Questions
 
@@ -21,6 +21,7 @@ The plan `docs/plans/2026-12-07-harden-codeo-update-289.md` is committed (`fa453
 - **C — re-scope.** Drop the `.devcontainer/README.md` edits from Task 7; the code files still overlap, so it removes one of seven.
 
 **Answer:**
+Proceed & Coordinate (the engineer, in the session on 2026-12-07): option A, proceed and coordinate.
 
 ## Outcome
 
