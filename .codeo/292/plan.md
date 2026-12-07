@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 are answered. The plan was approved and is written (unstaged) at `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`. Footprint committed; checking overlaps. Nothing is open.
+Q1-Q3 are answered. The plan was approved and is written (unstaged) at `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`. Footprint committed; `overlap.sh` found seven overlaps with #293, raised as Q4. The outcome waits for the answer.
 
 ## Questions
 
@@ -50,6 +50,24 @@ A. Document the limit. Chosen by the engineer with the question tool: "Document 
 **Answer:**
 A. Add `mandoc` to the dev container image. Chosen by the engineer with the question tool: "Add mandoc to the image (Recommended)" (2026-12-07).
 
+### Q4 — #293 (`fix/293-fix-open-doctor-ruleset-documentation`, kbajpai, step plan, waiting on /codeo:implement) overlaps this plan in seven places. How do we proceed?
+
+**Why it matters:** both plans edit the same files, so whichever merges second resolves conflicts, and two of them are generated: `templates/containers.manifest` is rewritten by `scripts/containers.sh --stamp`, and the pages in `docs/` carry prose both plans change. The overlaps, as `overlap.sh` printed them for #293:
+
+- `glob:.devcontainer/scripts/devcontainer-start.sh` — this plan writes the image TODO once and adds the `unverifiable` lead-in (Task 3, lines 281-292); #293's change to that script is not in its plan's prose I can see, so the lines may not collide.
+- `glob:templates/containers.manifest` — both restamp it; the second to merge re-runs `bash scripts/containers.sh --stamp` after rebasing.
+- `glob:tests/devcontainer.test.sh` — this plan edits two image-check cases (lines 1162 and 1174); #293 edits the file elsewhere.
+- `glob:tests/doctor.test.sh` — this plan tightens the four `image` cases (lines 714-740); #293's `doctor` ruleset cases are elsewhere in the file.
+- `glob:docs/troubleshooting.md` — this plan edits the `image` entry (line 306); #293 edits the doctor ruleset entries.
+- `glob:docs/setting-up.md` — this plan edits lines 97 and 116; #293's section is not those lines as far as its footprint shows.
+- `glob:docs/container-templates.md` — this plan edits line 224; #293 edits another part of the page.
+
+Every shared file is one where the two plans change different passages, so the conflicts should be mechanical: only the manifest needs a regeneration.
+
+**Options:** *proceed and coordinate* (my recommendation: whoever merges second rebases and re-runs `--stamp`) · *sequence after #293* (it is already at `plan`, so this would hold #292 back by a full cycle) · *re-scope* (drop Task 3's start-script change, which would still leave six overlaps).
+
+**Answer:**
+
 ## Notes
 
 My calls for the draft, each open to correction at the review gate:
@@ -85,3 +103,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-07 — Q1-Q3 raised · cost: codeo 1.1.0 · 2m · fable-5-2 129k in + 966k cached / 9k out
 - 2026-12-07 — Q1-Q3 answered with the question tool; draft written to `.codeo/292/plan-draft.md` for review; `engineering:system-design` and `engineering:architecture` are not installed, so the decision table was written directly · cost: codeo 1.1.0 · 8m · fable-5-2 161k in + 2.1M cached / 38k out
+- 2026-12-07 — plan approved and written to `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`; footprint committed; Q4 raised (overlap with #293)
