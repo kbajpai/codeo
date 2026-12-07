@@ -1927,6 +1927,16 @@ start_skips_an_entry_that_is_not_a_command_name() {
     n=$(ds_todos "no-such-tool-a is listed"); ((n == 1)) || fail "the one TODO does not name no-such-tool-a: $ds_err"
 }
 
+start_reads_a_tool_with_a_newline_as_one_entry() {
+    local n
+    ds_setup toolsnl || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    ds_tools_run '{"codename":"codeo","tools":["sh\nnosuchtool"]}'
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
+    n=$(ds_todos "nosuchtool"); ((n == 0)) || fail "a TODO names a half of an entry with a newline: $ds_err"
+    n=$(ds_todos "tools but is not installed"); ((n == 0)) || fail "a tool TODO for an entry that is not a command name: $ds_err"
+}
+
 start_ignores_a_tools_value_that_is_not_a_list() {
     local n
     ds_setup toolsstr || return 0
@@ -3384,6 +3394,7 @@ cases=(
     start_says_nothing_when_every_tool_resolves
     start_says_nothing_without_a_tools_list
     start_skips_the_tools_check_in_a_sandbox
+    start_reads_a_tool_with_a_newline_as_one_entry
     start_skips_an_entry_that_is_not_a_command_name
     start_ignores_a_tools_value_that_is_not_a_list
     start_without_the_marker_ignores_the_callers_home_marker

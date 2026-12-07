@@ -1415,13 +1415,25 @@ doctor_tools_fails_an_entry_that_is_not_a_command_name() {
         tools_run
         [[ $rc -ne 0 ]] || fail "expected non-zero for $t"
         case $t in
-            '[""]') want='fail tools: tools must be a list of command names; not a command name: ' ;;
-            '["a b"]') want='fail tools: tools must be a list of command names; not a command name: a b' ;;
-            '["a/b"]') want='fail tools: tools must be a list of command names; not a command name: a/b' ;;
+            '[""]') want='fail tools: tools must be a list of command names; not a command name: ""' ;;
+            '["a b"]') want='fail tools: tools must be a list of command names; not a command name: "a b"' ;;
+            '["a/b"]') want='fail tools: tools must be a list of command names; not a command name: "a/b"' ;;
             *) want='fail tools: tools must be a list of command names; not a command name: 5' ;;
         esac
         grep -qxF "$want" <<<"$out" || fail "wrong text for $t: $out"
     done
+}
+
+doctor_tools_names_an_empty_entry() {
+    tools_config '["jq",""]'
+    tools_run
+    grep -qxF 'fail tools: tools must be a list of command names; not a command name: ""' <<<"$out" || fail "wrong text: $out"
+}
+
+doctor_tools_quotes_an_entry_with_whitespace() {
+    tools_config '[" jq"]'
+    tools_run
+    grep -qxF 'fail tools: tools must be a list of command names; not a command name: " jq"' <<<"$out" || fail "wrong text: $out"
 }
 
 doctor_tools_prints_no_row_when_the_config_is_unusable() {
@@ -1443,7 +1455,7 @@ doctor_tools_row_appears_in_the_markdown_table() {
     grep -q '^| tools | ❌ | not installed in this container: nosuchtool-a' <<<"$out" || fail "no failing row: $out"
 }
 
-for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_all_resolve doctor_tools_prints_no_row_without_a_list doctor_tools_prints_no_row_on_a_host doctor_tools_prints_no_row_in_a_sandbox doctor_tools_fails_a_value_that_is_not_a_list doctor_tools_fails_an_entry_that_is_not_a_command_name doctor_tools_prints_no_row_when_the_config_is_unusable doctor_tools_row_appears_in_the_markdown_table \
+for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_all_resolve doctor_tools_prints_no_row_without_a_list doctor_tools_prints_no_row_on_a_host doctor_tools_prints_no_row_in_a_sandbox doctor_tools_fails_a_value_that_is_not_a_list doctor_tools_fails_an_entry_that_is_not_a_command_name doctor_tools_names_an_empty_entry doctor_tools_quotes_an_entry_with_whitespace doctor_tools_prints_no_row_when_the_config_is_unusable doctor_tools_row_appears_in_the_markdown_table \
     doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_accepts_tools doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
     doctor_config_keys_reaches_into_arrays_of_objects doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away \
     doctor_config_keys_lets_the_free_maps_name_anything doctor_config_keys_names_every_unknown_key_on_one_line \

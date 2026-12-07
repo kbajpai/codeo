@@ -223,7 +223,13 @@ if [[ -f .codeo/config.json ]]; then
         else
             pin_repo=
             [[ $pin_missing != *repo* ]] || pin_repo=${CODEO_PLUGIN_REPO:-kbajpai/codeo}
-            if codeo_pin_fill .codeo/config.json "$pin_repo" "$pin"; then
+            # plugin.sha is recorded beside the plugin.ref written here (and only then), from the repo the pin names.
+            pin_sha=
+            if [[ -n $pin ]]; then
+                pin_sha=$(codeo_pin_sha "${pin_repo:-$(jq -r '(.plugin | objects | .repo) // ""' .codeo/config.json 2>/dev/null || true)}" "$pin" 2>/dev/null) ||
+                    echo "init: note: could not resolve plugin.sha for $pin, so plugin.ref is written alone; add plugin.sha to .codeo/config.json to pin the commit"
+            fi
+            if codeo_pin_fill .codeo/config.json "$pin_repo" "$pin" "$pin_sha"; then
                 if [[ -n $pin ]]; then
                     say ok "config: plugin pin $pin (the container installs it)"
                 else

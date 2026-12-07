@@ -599,8 +599,8 @@ fi
 if [[ $config_ok -eq 1 && ( -e "${CODEO_DOCKERENV:-/.dockerenv}" || -e "${CODEO_CONTAINERENV:-/run/.containerenv}" ) && ! -e "${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox}" ]]; then
     tools_type=$(cfg '.tools | type')
     if [[ $tools_type == array && $(cfg '.tools | length') -gt 0 ]]; then
-        tools_bad=$(jq -r '[.tools[] | select((type == "string" and length > 0 and (test("[\\s/]") | not)) | not)] | first | if type == "string" then . else tojson end' "$CODEO_STATE_DIR/config.json")
-        tools_bad_n=$(cfg '[.tools[] | select((type == "string" and length > 0 and (test("[\\s/]") | not)) | not)] | length')
+        # One jq: the count of entries that are not command names, a tab, and the first of them as JSON (so an empty entry shows as "").
+        IFS=$'\t' read -r tools_bad_n tools_bad < <(jq -r '[.tools[] | select((type == "string" and length > 0 and (test("[\\s/]") | not)) | not)] | "\(length)\t\(first | tojson)"' "$CODEO_STATE_DIR/config.json")
         if [[ $tools_bad_n -gt 0 ]]; then
             report fail tools "tools must be a list of command names; not a command name: $tools_bad"
         else
