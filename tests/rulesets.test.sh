@@ -15,6 +15,9 @@ mkdir -p "$work/bin" "$work/root/tools" "$work/root/.github" "$work/live"
 cp "$plugin_root/tools/rulesets.sh" "$work/root/tools/rulesets.sh" 2>/dev/null || true
 cp -r "$plugin_root/.github/rulesets" "$work/root/.github/rulesets" 2>/dev/null || true
 cp "$plugin_root/.github/CODEOWNERS" "$work/root/.github/CODEOWNERS" 2>/dev/null || true
+cp -r "$plugin_root/lib" "$work/root/lib"
+mkdir -p "$work/root/.codeo"
+cp "$plugin_root/.codeo/config.json" "$work/root/.codeo/config.json"
 script="$work/root/tools/rulesets.sh"
 export GH_LIVE="$work/live" GH_LOG="$work/gh.log"
 
@@ -26,10 +29,13 @@ echo "$*" >> "$GH_LOG"
 [[ "$1" == api ]] || { echo "unexpected gh $*" >&2; exit 1; }
 shift
 method=GET
+# --paginate answers every page one array after another, as gh does; without it only the first page.
+paginate=""
+if [[ "$1" == --paginate ]]; then paginate=1; shift; fi
 if [[ "$1" == -X ]]; then method=$2; shift 2; fi
 endpoint=$1
 case "$method $endpoint" in
-    "GET repos/"*"/rulesets") cat "$GH_LIVE/list.json" ;;
+    "GET repos/"*"/rulesets") cat "$GH_LIVE/list.json"; [[ -z "$paginate" || ! -f "$GH_LIVE/list2.json" ]] || cat "$GH_LIVE/list2.json" ;;
     "GET repos/"*"/rulesets/"*) cat "$GH_LIVE/${endpoint##*/}.json" ;;
     "POST "*|"PUT "*)
         [[ -z "${GH_FAIL_ON:-}" ]] || { echo "boom" >&2; exit 1; }
@@ -112,6 +118,112 @@ rulesets_check_fails_when_codeowners_lacks_a_path() {
     cp "$plugin_root/.github/CODEOWNERS" "$work/root/.github/CODEOWNERS"
 }
 
+tags_name="release tags: owner only"
+tags_file() { local f; for f in "$work"/root/.github/rulesets/*.json; do [[ $(jq -r .name "$f") == "$tags_name" ]] && { echo "$f"; return; }; done; }
+
+# Sets the tags ruleset file's include to $1 and the live include to $2, live exclude to $3 (JSON arrays).
+set_conditions() {
+    local f id
+    f=$(tags_file)
+    cp "$plugin_root/.github/rulesets/$(basename "$f")" "$f"
+    jq --argjson i "$1" '.conditions.ref_name.include = $i' "$f" > "$work/x" && mv "$work/x" "$f"
+    live_matches
+    id=$(id_of "$tags_name")
+    jq --argjson i "$2" --argjson e "$3" '.conditions.ref_name.include = $i | .conditions.ref_name.exclude = $e' \
+        "$work/live/$id.json" > "$work/x" && mv "$work/x" "$work/live/$id.json"
+}
+
+restore_tags_file() { local f; f=$(tags_file); cp "$plugin_root/.github/rulesets/$(basename "$f")" "$f"; }
+
+rulesets_check_does_not_match_a_context_by_substring() {
+    live_matches
+    local id
+    id=$(id_of "main-checks")
+    jq '(.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.context == "tests") | .context) = "tests-extra"' \
+        "$work/live/$id.json" > "$work/x" && mv "$work/x" "$work/live/$id.json"
+    jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("tests-extra") != null' "$work/live/$id.json" >/dev/null \
+        || fail "fixture has no tests context to alter"
+    run check --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
+    grep -q '^rulesets: main-checks: rules differ' <<<"$out" || fail "substring match was accepted"
+}
+
+rulesets_check_accepts_a_live_condition_that_covers_the_file() {
+    set_conditions '["refs/tags/v*"]' '["refs/tags/*"]' '[]'
+    run check --repo acme/widgets
+    [[ $rc -eq 0 ]] || fail "wider live include rejected: $out"
+    set_conditions '["refs/tags/v*"]' '["refs/tags/v1"]' '[]'
+    run check --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "narrower live include accepted"
+    grep -q "^rulesets: $tags_name: conditions differ" <<<"$out" || fail "conditions difference not named"
+    restore_tags_file
+}
+
+rulesets_check_fails_when_an_exclude_removes_the_file_ref() {
+    set_conditions '["refs/tags/v*"]' '["refs/tags/*"]' '["refs/tags/v*"]'
+    run check --repo acme/widgets
+    restore_tags_file
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
+    grep -q "^rulesets: $tags_name: conditions differ" <<<"$out" || fail "exclude not caught"
+}
+
+rulesets_check_and_doctor_share_one_matcher() {
+    local case_ fi li le probe direct got
+    for case_ in '["refs/tags/v*"]|["refs/tags/*"]|[]|refs/tags/vx' \
+                 '["refs/tags/v*"]|["refs/tags/*"]|["refs/tags/v*"]|refs/tags/vx' \
+                 '["refs/heads/feat/**"]|["refs/heads/feat/*"]|[]|refs/heads/feat/x/y'; do
+        IFS='|' read -r fi li le probe <<<"$case_"
+        direct=$(jq -n -L "$plugin_root/lib" --argjson i "$li" --argjson e "$le" --arg p "$probe" \
+            'include "refmatch"; {conditions:{ref_name:{include:$i, exclude:$e}}} as $rs | rs_applies($rs; $p; "main")')
+        set_conditions "$fi" "$li" "$le"
+        run check --repo acme/widgets
+        restore_tags_file
+        if [[ $direct == true ]]; then got=0; else got=1; fi
+        [[ $rc -eq $got ]] || fail "check (exit $rc) and refmatch ($direct) disagree on $case_"
+    done
+}
+
+# One live fixture, judged by both scripts. This file's gh stub serves the calls both make (the paginated listing and
+# each ruleset by id), so the doctor rows are read here rather than in tests/doctor.test.sh, whose stub builds its
+# rulesets from environment variables and cannot serve check's file-for-file comparison. Doctor probes the one-segment
+# refs/heads/<type>/probe codeo cuts; check probes a ** file include as two segments (feat/x/y).
+rulesets_check_and_doctor_agree_on_one_live_fixture() {
+    local ib_name ib_id tg_id proj="$work/proj"
+    rm -rf "$proj"; mkdir -p "$proj/.codeo"
+    git init -q "$proj"
+    echo '{"schema":1,"repo":{"owner":"acme","name":"widgets"},"baseBranch":"main","plugin":{"repo":"acme/widgets"},"suites":[{"name":"s","paths":["a"],"build":"git status","test":"jq --version"}]}' > "$proj/.codeo/config.json"
+    ib_name=$(jq -r .name "$plugin_root/.github/rulesets/issue-branches.json")
+    # live: a wildcard include, an exclude that removes nothing, and refs/tags/*
+    live_matches
+    ib_id=$(id_of "$ib_name"); tg_id=$(id_of "$tags_name")
+    jq '.conditions.ref_name = {include: ["refs/heads/*/**"], exclude: ["refs/heads/codeo-claim/**"]}' "$work/live/$ib_id.json" > "$work/x" && mv "$work/x" "$work/live/$ib_id.json"
+    jq '.conditions.ref_name = {include: ["refs/tags/*"], exclude: []}' "$work/live/$tg_id.json" > "$work/x" && mv "$work/x" "$work/live/$tg_id.json"
+    run check --repo acme/widgets
+    [[ $rc -eq 0 ]] || fail "check rejected the agreeing-ok fixture: $out"
+    dout=$(cd "$proj" && bash "$plugin_root/scripts/doctor.sh" 2>&1) || true
+    grep -q '^ok ruleset-branches: ' <<<"$dout" || fail "doctor: ruleset-branches not ok on the agreeing-ok fixture: $dout"
+    grep -qxF 'ok ruleset-tags: v* tags restrict creation, update and deletion' <<<"$dout" || fail "doctor: ruleset-tags not ok on the agreeing-ok fixture: $dout"
+    # live: the exclude removes feat/** from the branches and v* from the tags
+    jq '.conditions.ref_name.exclude = ["refs/heads/feat/**"]' "$work/live/$ib_id.json" > "$work/x" && mv "$work/x" "$work/live/$ib_id.json"
+    jq '.conditions.ref_name.exclude = ["refs/tags/v*"]' "$work/live/$tg_id.json" > "$work/x" && mv "$work/x" "$work/live/$tg_id.json"
+    run check --repo acme/widgets
+    [[ $rc -eq 1 ]] || fail "check accepted the agreeing-fail fixture: $out"
+    grep -qxF "rulesets: $ib_name: conditions differ" <<<"$out" || fail "check did not name the branch ruleset: $out"
+    grep -qxF "rulesets: $tags_name: conditions differ" <<<"$out" || fail "check did not name the tag ruleset: $out"
+    dout=$(cd "$proj" && bash "$plugin_root/scripts/doctor.sh" 2>&1) || true
+    grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: feat/**' <<<"$dout" || fail "doctor: ruleset-branches did not fail on the agreeing-fail fixture: $dout"
+    grep -qxF 'fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags' <<<"$dout" || fail "doctor: ruleset-tags did not fail on the agreeing-fail fixture: $dout"
+}
+
+rulesets_check_fails_when_codeowners_names_another_owner() {
+    live_matches
+    sed -i 's|^/tools/ @kbajpai$|/tools/ @someone-else|' "$work/root/.github/CODEOWNERS"
+    run check --repo acme/widgets
+    cp "$plugin_root/.github/CODEOWNERS" "$work/root/.github/CODEOWNERS"
+    [[ $rc -eq 1 ]] || fail "expected exit 1, got $rc"
+    grep -qxF 'rulesets: .github/CODEOWNERS: /tools/ is not owned by @kbajpai' <<<"$out" || fail "other owner not named"
+}
+
 rulesets_apply_posts_a_missing_ruleset_and_puts_an_existing_one() {
     live_matches
     jq 'map(select(.name != "main-checks"))' "$work/live/list.json" > "$work/live/list.tmp"
@@ -124,6 +236,24 @@ rulesets_apply_posts_a_missing_ruleset_and_puts_an_existing_one() {
     grep -q "^api -X PUT repos/acme/widgets/rulesets/$id " "$GH_LOG" || fail "no PUT for the existing ruleset"
     [[ $(grep -c -- '-X POST' "$GH_LOG") -eq 1 ]] || fail "expected exactly one POST"
     [[ $(grep -c -- '-X PUT' "$GH_LOG") -eq 3 ]] || fail "expected three PUTs"
+}
+
+# A repository with more rulesets than one page holds: the ruleset a file names is on the second page.
+rulesets_check_and_apply_read_every_page_of_the_listing() {
+    live_matches
+    local id
+    id=$(id_of "main-checks")
+    jq '[.[] | select(.name == "main-checks")]' "$work/live/list.json" > "$work/live/list2.json"
+    jq 'map(select(.name != "main-checks"))' "$work/live/list.json" > "$work/live/list.tmp"
+    mv "$work/live/list.tmp" "$work/live/list.json"
+    run check --repo acme/widgets
+    [[ $rc -eq 0 ]] || fail "a ruleset on the second page was not found: $out"
+    : > "$GH_LOG"
+    run apply --repo acme/widgets
+    [[ $rc -eq 0 ]] || fail "apply failed: $out"
+    grep -q "^api -X PUT repos/acme/widgets/rulesets/$id " "$GH_LOG" || fail "apply did not update the ruleset on the second page"
+    ! grep -q -- '-X POST' "$GH_LOG" || fail "apply created a ruleset that exists on the second page"
+    rm -f "$work/live/list2.json"
 }
 
 rulesets_apply_names_the_failing_ruleset() {
@@ -211,7 +341,10 @@ qc_workflow_job_is_named_qc_verdict() {
 for c in rulesets_check_passes_when_live_matches rulesets_check_names_a_missing_ruleset \
     rulesets_check_fails_when_the_bypass_differs rulesets_check_fails_when_a_rule_differs \
     rulesets_check_fails_when_codeowners_lacks_a_path \
-    rulesets_apply_posts_a_missing_ruleset_and_puts_an_existing_one rulesets_apply_names_the_failing_ruleset \
+    rulesets_check_does_not_match_a_context_by_substring rulesets_check_accepts_a_live_condition_that_covers_the_file \
+    rulesets_check_fails_when_an_exclude_removes_the_file_ref rulesets_check_and_doctor_share_one_matcher rulesets_check_and_doctor_agree_on_one_live_fixture \
+    rulesets_check_fails_when_codeowners_names_another_owner \
+    rulesets_apply_posts_a_missing_ruleset_and_puts_an_existing_one rulesets_check_and_apply_read_every_page_of_the_listing rulesets_apply_names_the_failing_ruleset \
     rulesets_usage_errors_exit_two rulesets_files_keep_main_checks_free_of_a_review_rule \
     rulesets_issue_branches_file_covers_every_prefix_codeo_cuts rulesets_files_are_valid_gh_bodies qc_workflow_triggers_on_pull_request_target \
     qc_workflow_never_checks_out_the_head qc_workflow_passes_untrusted_values_through_env \

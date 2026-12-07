@@ -5,8 +5,11 @@
 #
 #   rulesets.sh check [--repo <owner/name>]
 #       Read-only. For each file, finds the live ruleset by name and compares name, target, enforcement,
-#       conditions and rules (the live value must contain the file's) and bypass_actors (must be equal).
-#       Also checks that .github/CODEOWNERS lists the required paths. Prints one
+#       conditions and rules and bypass_actors. target, enforcement and bypass_actors must be equal;
+#       conditions and rules compare by meaning: the live ref patterns must apply to a probe ref of each
+#       pattern in the file (lib/refmatch.jq, the matcher doctor uses) and no live exclude may remove one,
+#       and each file rule needs a live rule of the same type whose parameters cover the file's.
+#       Also checks that .github/CODEOWNERS lists each required path with the repository owner. Prints one
 #       "rulesets: <name>: <what differs>" line per difference; exit 1 if any, else 0.
 #   rulesets.sh apply [--repo <owner/name>]
 #       Creates each missing ruleset (POST) and updates each existing one by id (PUT).
@@ -47,11 +50,39 @@ shopt -s nullglob
 files=("$root"/.github/rulesets/*.json)
 [[ ${#files[@]} -gt 0 ]] || { echo "rulesets: no ruleset files under .github/rulesets" >&2; exit 1; }
 
-listing=$(gh api "repos/$repo/rulesets") || { echo "rulesets: cannot list rulesets of $repo" >&2; exit 1; }
+owner=$(jq -r '.repo.owner // empty' "$root/.codeo/config.json" 2>/dev/null) || owner=""
+[[ -n "$owner" ]] || owner=${repo%%/*}
+
+# --paginate prints one array per page; slurping and adding them makes one listing of every page.
+listing=$(gh api --paginate "repos/$repo/rulesets") || { echo "rulesets: cannot list rulesets of $repo" >&2; exit 1; }
+listing=$(jq -s 'add // []' <<<"$listing") || { echo "rulesets: cannot read the listing of rulesets of $repo" >&2; exit 1; }
 id_for() { jq -r --arg n "$1" '[.[] | select(.name == $n) | .id] | first // empty' <<<"$listing"; }
 
+# Meaning comparison, in jq. covers($l; $f): live value $l holds everything file value $f asks for.
+# Objects: every file key is present live and covered. Arrays: every file element is covered by some
+# live element. Anything else: equal.
+cmp_defs='
+include "refmatch";
+def covers($l; $f):
+  if ($f | type) == "object" then
+    ($l | type) == "object" and all($f | keys[]; . as $k | ($l | has($k)) and covers($l[$k]; $f[$k]))
+  elif ($f | type) == "array" then
+    ($l | type) == "array" and all($f[]; . as $e | any($l[]; covers(.; $e)))
+  else $l == $f end;
+def rules_ok($l; $f):
+  all($f[]; . as $r | any($l[]; .type == $r.type and covers(.parameters // {}; $r.parameters // {})));
+# Probe refs for one file include pattern: ** is x/y, * and ? are x. ~DEFAULT_BRANCH is probed as
+# refs/heads/main with base main, so a live include of ~DEFAULT_BRANCH, ~ALL or a pattern that matches
+# refs/heads/main satisfies it. ~ALL is probed as a branch and a tag.
+def probes: if . == "~ALL" then ["refs/heads/x", "refs/tags/x"]
+  elif . == "~DEFAULT_BRANCH" then ["refs/heads/main"]
+  else [gsub("\\*\\*"; "x/y") | gsub("[*?]"; "x")] end;
+def conditions_ok($l; $f):
+  all(($f.ref_name.include // [])[] | probes[]; . as $p | rs_applies({conditions: $l}; $p; "main"));
+'
+
 do_check() {
-    local bad=0 f name id live p
+    local bad=0 f name id live p line
     for f in "${files[@]}"; do
         name=$(jq -r .name "$f")
         id=$(id_for "$name")
@@ -62,17 +93,22 @@ do_check() {
             jq -n -e --slurpfile l <(echo "$live") --slurpfile f "$f" --arg k "$key" '$f[0][$k] == $l[0][$k]' >/dev/null \
                 || { echo "rulesets: $name: $key differs"; bad=1; }
         done
-        for key in conditions rules; do
-            jq -n -e --slurpfile l <(echo "$live") --slurpfile f "$f" --arg k "$key" '$l[0][$k] | contains($f[0][$k])' >/dev/null \
-                || { echo "rulesets: $name: $key differ"; bad=1; }
-        done
+        jq -n -e -L "$root/lib" --slurpfile l <(echo "$live") --slurpfile f "$f" "$cmp_defs"'
+            conditions_ok($l[0].conditions // {}; $f[0].conditions // {})' >/dev/null \
+            || { echo "rulesets: $name: conditions differ"; bad=1; }
+        jq -n -e -L "$root/lib" --slurpfile l <(echo "$live") --slurpfile f "$f" "$cmp_defs"'
+            rules_ok($l[0].rules // []; $f[0].rules // [])' >/dev/null \
+            || { echo "rulesets: $name: rules differ"; bad=1; }
         jq -n -e --slurpfile l <(echo "$live") --slurpfile f "$f" \
             '($l[0].bypass_actors // [] | sort) == ($f[0].bypass_actors // [] | sort)' >/dev/null \
             || { echo "rulesets: $name: bypass_actors differ"; bad=1; }
     done
     for p in "${required_paths[@]}"; do
-        if ! grep -qE "^${p//./\\.}[[:space:]]+@" "$root/.github/CODEOWNERS" 2>/dev/null; then
+        line=$(grep -E "^${p//./\\.}[[:space:]]+@" "$root/.github/CODEOWNERS" 2>/dev/null | head -n 1) || line=""
+        if [[ -z "$line" ]]; then
             echo "rulesets: .github/CODEOWNERS: lacks $p"; bad=1
+        elif ! tr -s '[:space:]' '\n' <<<"$line" | tail -n +2 | grep -qxF "@$owner"; then
+            echo "rulesets: .github/CODEOWNERS: $p is not owned by @$owner"; bad=1
         fi
     done
     return "$bad"

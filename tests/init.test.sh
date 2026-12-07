@@ -79,8 +79,12 @@ an_unattended_run_adopts_another_project() {
     grep -rIq 'kbajpai' "$d/.devcontainer" "$d/.sbx" "$d/.codeo/overlays" && fail "codeo's repository named in the project's files" || true
     grep -rIEq 'codeo-([0-9]+|<N>|home)' "$d/.devcontainer" "$d/.sbx" "$d/.codeo/overlays" && fail "codeo's container names in the project's files: $(grep -rIEn 'codeo-([0-9]+|<N>|home)' "$d/.devcontainer" "$d/.sbx" "$d/.codeo/overlays" | head -3)"
     grep -q '^init: ok containers: [0-9][0-9]* written, 0 kept$' "$work/out" || fail "containers line: $(grep '^init: .*containers' "$work/out")"
-    # The stand-in release is tagged v9.9.9, which is not the plugin running doctor, so plugin-pin fails as well; the scratch clone has no origin/main to read the allow-list from, so plugin-allow fails; the stub gh answers no rules, so the six ruleset rows fail.
-    [[ $(grep -c '^fail ' "$work/out") == 8 ]] && grep -q '^fail ruleset' "$work/out" && grep -q '^fail plugin-allow: cannot read origin' "$work/out" && grep -q '^fail plugin-pin: .*9\.9\.9' "$work/out" || fail "doctor's fail lines are not just the ruleset rows, plugin-pin and plugin-allow: $(grep '^fail ' "$work/out")"
+    # The stand-in release is tagged v9.9.9, which is not the plugin running doctor, so plugin-pin fails; the scratch clone has no origin/main to read the allow-list from, so plugin-allow fails; five ruleset rows fail (the stub gh answers no rules); ruleset-tags is 'not checked' because plugin.repo is another repository; ruleset-claims is ok because no ruleset blocks the claim branches.
+    local fails want; fails=$(grep '^fail ' "$work/out" | sed -E 's/^fail ([a-z-]+):.*/\1/' | sort)
+    want=$(printf '%s\n' plugin-pin plugin-allow ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches | sort)
+    [[ $fails == "$want" ]] || fail "doctor's fail rows are not exactly plugin-pin, plugin-allow and five ruleset rows: $(grep '^fail ' "$work/out")"
+    grep -q '^ok ruleset-tags: not checked' "$work/out" || fail "ruleset-tags is not 'not checked': $(grep '^[a-z]* ruleset-tags' "$work/out")"
+    grep -q '^ok ruleset-claims' "$work/out" || fail "ruleset-claims is not ok: $(grep '^[a-z]* ruleset-claims' "$work/out")"
     ! grep -Eq '^[a-z]+ image:' "$work/out" || fail "doctor printed an image row, so the case reads the host's container state: $(grep -E '^[a-z]+ image:' "$work/out")"
     ! grep -q '^init: fail' "$work/out" || fail "a wizard step failed: $(grep '^init: fail' "$work/out")"
     [[ $(jq -r .codename "$d/.codeo/config.json") == acme ]] || fail "the config lacks the project's codename"
@@ -297,6 +301,26 @@ the_wizard_fills_only_the_missing_plugin_key() {
     ! grep -q 'plugin pin' "$work/out" || fail "a pin line for a complete pin"
 }
 
+init_pins_plugin_sha_beside_the_ref() {
+    local d bare="$work/shapin.git" sha
+    git init -q --bare "$bare"
+    git init -q "$work/shaseed"; git -C "$work/shaseed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m s
+    git -C "$work/shaseed" tag v3.0.0; git -C "$work/shaseed" push -q "$bare" v3.0.0
+    sha=$(git -C "$work/shaseed" rev-parse v3.0.0)
+    d=$(new_clone shapin git@github.com:acme-co/shop.git)
+    mkdir "$d/.codeo"; echo '{"schema":1,"codename":"shop","repo":{"owner":"acme-co","name":"shop"},"baseBranch":"main"}' >"$d/.codeo/config.json"
+    (cd "$d" && CODEO_PLUGIN_URL="$bare" bash "$init" --yes --skip-install --env containers --version v3.0.0 >"$work/out" 2>&1) || true
+    [[ $(jq -r .plugin.ref "$d/.codeo/config.json") == v3.0.0 ]] || fail "ref: $(cat "$work/out")"
+    [[ $(jq -r .plugin.sha "$d/.codeo/config.json") == "$sha" ]] || fail "sha: $(jq -c .plugin "$d/.codeo/config.json")"
+    ! grep -q 'could not resolve plugin.sha' "$work/out" || fail "a note for a resolved sha: $(cat "$work/out")"
+    d=$(new_clone shafail git@github.com:acme-co/shop.git)
+    mkdir "$d/.codeo"; echo '{"schema":1,"codename":"shop","repo":{"owner":"acme-co","name":"shop"},"baseBranch":"main"}' >"$d/.codeo/config.json"
+    (cd "$d" && CODEO_PLUGIN_URL="$work/none.git" bash "$init" --yes --skip-install --env containers --version v3.0.0 >"$work/out" 2>&1) || true
+    [[ $(jq -r .plugin.ref "$d/.codeo/config.json") == v3.0.0 ]] || fail "ref on a failed lookup: $(cat "$work/out")"
+    [[ $(jq -r '.plugin | has("sha")' "$d/.codeo/config.json") == false ]] || fail "a sha on a failed lookup: $(jq -c .plugin "$d/.codeo/config.json")"
+    [[ $(grep -c 'could not resolve plugin.sha for v3.0.0' "$work/out") == 1 ]] || fail "note count: $(cat "$work/out")"
+}
+
 the_wizard_notes_kept_seeds_once() {
     local d; d=$(new_clone wizseed git@github.com:acme-co/shop.git)
     (cd "$d" && bash "$init" --yes --skip-install --env containers --version v9.9.9 >"$work/out" 2>&1) || true
@@ -315,7 +339,7 @@ the_wizard_takes_the_ref_from_the_forks_repository_and_refuses_invalid_json() {
     d=$(new_clone wizfork2 git@github.com:acme-co/shop.git)
     mkdir "$d/.codeo"; echo '{"schema":1,"codename":"shop","repo":{"owner":"acme-co","name":"shop"},"baseBranch":"main","plugin":{"repo":"fork/codeo"}}' >"$d/.codeo/config.json"
     (cd "$d" && env -u CODEO_PLUGIN_URL CODEO_PLUGIN_BASE="$b" bash "$init" --yes --skip-install --env containers >"$work/out" 2>&1) || true
-    [[ $(jq -c .plugin "$d/.codeo/config.json") == '{"repo":"fork/codeo","ref":"v2.0.0"}' ]] || fail "fork ref: $(jq -c .plugin "$d/.codeo/config.json")"
+    [[ $(jq -c .plugin "$d/.codeo/config.json") == '{"repo":"fork/codeo","ref":"v2.0.0","sha":"'"$(git -C "$work/wseed" rev-parse v2.0.0)"'"}' ]] || fail "fork ref: $(jq -c .plugin "$d/.codeo/config.json")"
     local bad
     for bad in 'not json' 'null' '[]' '"str"'; do
         local want='is not a JSON object'; [[ $bad != "not json" ]] || want='is not valid JSON'
@@ -437,7 +461,7 @@ for c in refuses_without_an_origin refuses_a_repository_gh_cannot_see_and_create
     a_clone_without_origin_head_does_not_say_ok_and_skips_the_containers a_mixed_case_repo_name_gets_a_derived_codename a_repo_name_that_cannot_yield_a_codename_fails_before_writing \
     an_invalid_explicit_codename_states_the_rule a_flag_without_a_value_is_a_usage_error a_setup_failure_names_its_reason \
     a_kept_config_without_a_codename_gets_the_answer_written_into_it a_kept_config_without_a_codename_and_an_underivable_name_fails_before_writing \
-    a_failed_suite_write_is_reported_and_the_next_suite_is_tried the_wizard_fills_only_the_missing_plugin_key the_wizard_notes_kept_seeds_once the_wizard_takes_the_ref_from_the_forks_repository_and_refuses_invalid_json \
+    a_failed_suite_write_is_reported_and_the_next_suite_is_tried the_wizard_fills_only_the_missing_plugin_key init_pins_plugin_sha_beside_the_ref the_wizard_notes_kept_seeds_once the_wizard_takes_the_ref_from_the_forks_repository_and_refuses_invalid_json \
     a_flag_codename_that_the_config_overrules_is_called_the_answer a_version_that_is_not_a_release_tag_is_a_usage_error a_private_repository_gets_a_note_and_the_wizard_goes_on the_wizard_stops_on_a_todo_base_branch_before_any_write the_wizard_stops_on_a_bad_base_branch_before_any_write \
     a_rerun_uses_the_kept_codename_when_the_repo_name_gives_none an_interactive_rerun_defaults_to_the_kept_codename an_invalid_flag_codename_does_not_stop_a_rerun_with_a_kept_one the_wizard_stops_on_a_bad_codename_before_any_write; do
     "$c"

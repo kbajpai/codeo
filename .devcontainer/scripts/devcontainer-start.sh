@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 4
+# codeo-template: 5
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -301,7 +301,7 @@ if [[ ! -e $mark && -f .codeo/config.json ]]; then
     while IFS= read -r tool; do
         [[ -n $tool && $tool != *[[:space:]/]* ]] || continue
         command -v "$tool" >/dev/null 2>&1 || add_todo "$tool is listed in .codeo/config.json's tools but is not installed in this container: add it to the Project toolchain section of .devcontainer/Dockerfile and rebuild the container, or remove it from tools"
-    done < <(jq -r '.tools // [] | if type == "array" then .[] | strings else empty end' .codeo/config.json 2>/dev/null)
+    done < <(jq -r '.tools // [] | if type == "array" then .[] | strings | select(length > 0 and (test("[\\s/]") | not)) else empty end' .codeo/config.json 2>/dev/null)
 fi
 
 # 3b. Window title: write this clone's title into .vscode/settings.json. Cmd mode (CODEO_CMD_MODE set) skips it: there is no VS Code to name.

@@ -562,7 +562,7 @@ plugins_gives_the_verdicts_in_the_shared_table() {
     while IFS=$'\t' read -r prepo ref base verdict rsha; do
         [[ -n $prepo && $prepo != '#'* ]] || continue
         n=$((n + 1))
-        pl_setup "row$n" "$(jq -nc --arg r "$prepo" --arg f "$ref" --arg s "${rsha:-}" '{repo: $r, ref: $f} + (if $s == "" then {} else {sha: $s} end)')" || return 0
+        pl_setup "row$n" "$(jq -nc --arg r "$prepo" --arg f "$ref" --arg s "${rsha:-}" '{repo: $r, ref: $f} + (if $s == "" then {} elif $s == "\"\"" then {sha: ""} else {sha: $s} end)')" || return 0
         printf '%s\n' "$base" > "$pl_dir/stub/base_config"
         pl_run
         if [[ $verdict == ok ]]; then
@@ -597,7 +597,6 @@ plugins_refuses_when_the_fetch_fails() {
     STUB_FETCH_RC=1 pl_run
     pl_refused 'kbajpai/codeo@v1.0.3' 'the default branch could not be fetched'
 }
-
 
 plugins_still_installs_superpowers_when_codeo_is_refused() {
     pl_setup superrefused '{"repo":"evil/codeo","ref":"v1.0.3"}' || return 0
@@ -1875,7 +1874,6 @@ start_in_a_sandbox_skips_the_folder_check() {
     n=$(ds_todos "docker ps"); ((n == 0)) || fail "inside a sandbox, the folder TODO was listed: $ds_err"
 }
 
-
 # ds_tools_run <config json>: a ready run whose scratch clone holds this config.
 ds_tools_run() { printf '%s\n' "$1" > "$ds_dir/codeo-home/.codeo/config.json"; ds_ready_run; }
 
@@ -1928,6 +1926,16 @@ start_skips_an_entry_that_is_not_a_command_name() {
     ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
     n=$(ds_todos "tools but is not installed"); ((n == 1)) || fail "wanted exactly one tool TODO, got $n: $ds_err"
     n=$(ds_todos "no-such-tool-a is listed"); ((n == 1)) || fail "the one TODO does not name no-such-tool-a: $ds_err"
+}
+
+start_reads_a_tool_with_a_newline_as_one_entry() {
+    local n
+    ds_setup toolsnl || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    ds_tools_run '{"codename":"codeo","tools":["sh\nnosuchtool"]}'
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
+    n=$(ds_todos "nosuchtool"); ((n == 0)) || fail "a TODO names a half of an entry with a newline: $ds_err"
+    n=$(ds_todos "tools but is not installed"); ((n == 0)) || fail "a tool TODO for an entry that is not a command name: $ds_err"
 }
 
 start_ignores_a_tools_value_that_is_not_a_list() {
@@ -3387,6 +3395,7 @@ cases=(
     start_says_nothing_when_every_tool_resolves
     start_says_nothing_without_a_tools_list
     start_skips_the_tools_check_in_a_sandbox
+    start_reads_a_tool_with_a_newline_as_one_entry
     start_skips_an_entry_that_is_not_a_command_name
     start_ignores_a_tools_value_that_is_not_a_list
     start_without_the_marker_ignores_the_callers_home_marker

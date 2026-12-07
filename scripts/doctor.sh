@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags, suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -79,7 +79,7 @@ else
         report ok plugin-pin "this plugin is $running, as plugin.ref pins"
     else
         if [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 1 ]]; then
-            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref, and plugin.sha when it is set, in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running and commit (see docs/updating.md, Moving a project's pin)"
+            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$running; when plugin.sha is set, set it to the commit v$running points at (not to the tag), or remove it; set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running; commit (see docs/updating.md, Moving a project's pin)"
         else
             pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
             report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/${pin_repo:-kbajpai/codeo}/main/install.sh | bash -s -- --version $pin_ref (see docs/updating.md, Moving a project's pin)"
@@ -93,16 +93,28 @@ fi
 # .codeo/config.json is origin's default branch (from origin/HEAD, never this checkout's baseBranch): plugin.repo
 # must be owner/name (no . or .. part) and exactly in that copy's plugin.allow (default: its own plugin.repo),
 # plugin.ref a vN.N.N tag, plugin.sha (when set) 40 lower-case hex and the commit the tag resolves to (not
-# checked when the tag cannot be looked up). An unreadable base fails.
+# checked when the tag cannot be looked up; an empty plugin.sha counts as unset, as in plugins.sh). The default
+# branch comes from origin/HEAD, else from asking origin (git ls-remote --symref); doctor never fetches, so the
+# copy read is the local origin/<branch>. An unreadable base fails.
 if [[ $config_ok -eq 0 ]]; then
     report fail plugin-allow "skipped: config is unusable"
 else
     allow_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
     allow_ref=$(cfg '.plugin.ref // empty | select(type == "string")')
     allow_sha=$(cfg '.plugin.sha // empty')
-    allow_has_sha=$(cfg '.plugin | objects | has("sha")')
+    allow_has_sha=$(cfg '.plugin | objects | has("sha") and .sha != null and .sha != ""')
     allow_base=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
     allow_base=${allow_base#refs/remotes/origin/}
+    if [[ -z $allow_base ]]; then
+        # Stock macOS has no timeout: the lookup then runs without one.
+        allow_bound=()
+        ! command -v timeout >/dev/null 2>&1 || allow_bound=(timeout 20)
+        allow_out=$(GIT_TERMINAL_PROMPT=0 ${allow_bound[@]+"${allow_bound[@]}"} git ls-remote --symref origin HEAD 2>/dev/null || true)
+        while IFS= read -r allow_line; do
+            if [[ $allow_line == 'ref: refs/heads/'*$'\t'HEAD ]]; then allow_line=${allow_line#ref: refs/heads/}; allow_base=${allow_line%$'\t'HEAD}; break; fi
+        done <<<"$allow_out"
+        [[ $allow_base != -* ]] || allow_base=
+    fi
     if [[ -z $allow_repo || -z $allow_ref ]]; then
         report ok plugin-allow "not pinned"
     elif [[ ! $allow_repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ || $allow_repo == ./* || $allow_repo == ../* || $allow_repo == */. || $allow_repo == */.. ]]; then
@@ -348,9 +360,26 @@ fi
 # ruleset). A row that cannot read what it needs fails; nothing here passes on an unreadable answer.
 actions_app_id=15368
 ruleset_rows=(ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims)
-ruleset_skip() { # reason: every ruleset row fails with it, keeping one line per check
-    local r
-    for r in "${ruleset_rows[@]}"; do report fail "$r" "$1"; done
+# Release tags are judged only where plugin.repo names this repository (owner/name, compared without case), the
+# project that publishes the plugin's v* tags. tags_unjudged $repo prints why the row is not judged, and fails when
+# it is. It comes before any read of the rulesets, so an unreadable answer cannot fail a row that is not judged.
+tags_pin=""
+tags_unjudged() {
+    tags_pin=$(cfg '.plugin.repo // empty | select(type == "string")')
+    if [[ -z $tags_pin ]]; then
+        echo "not checked, no plugin.repo is set"
+    elif [[ ${tags_pin,,} != "${1,,}" ]]; then
+        echo "not checked, plugin.repo $tags_pin is another repository"
+    else
+        return 1
+    fi
+}
+ruleset_skip() { # reason [repo]: every ruleset row fails with it, keeping one line per check
+    local r note
+    for r in "${ruleset_rows[@]}"; do
+        if [[ $r == ruleset-tags && -n ${2:-} ]] && note=$(tags_unjudged "$2"); then report ok "$r" "$note"
+        else report fail "$r" "$1"; fi
+    done
 }
 
 if [[ $config_ok -eq 0 && "$(cfg .baseBranch)" == TODO-set-me ]]; then
@@ -361,7 +390,7 @@ elif [[ $config_ok -eq 0 ]]; then
     ruleset_skip "skipped: config is unusable"
 elif ! command -v gh >/dev/null 2>&1; then
     report fail ruleset "gh is not installed"
-    ruleset_skip "gh is not installed"
+    ruleset_skip "gh is not installed" "$(cfg .repo.owner)/$(cfg .repo.name)"
 else
     repo="$(cfg .repo.owner)/$(cfg .repo.name)"
     base=$(cfg .baseBranch)
@@ -375,13 +404,19 @@ else
         while IFS= read -r c; do
             grep -Fxq -- "$c" <<<"$have" || missing+=("$c")
         done <<<"$required"
-        # A check pinned to another integration id can be satisfied by anyone's status; an absent id counts.
+        # qc-verdict is reported by this plugin's workflow, so it must come from GitHub Actions; any other
+        # required check must name an integration, since a check with none can be satisfied by any status.
         while IFS= read -r c; do
             [[ -n "$c" ]] || continue
-            wrongid+=("${c%%$'\t'*} has integration id ${c#*$'\t'}, not $actions_app_id (GitHub Actions)")
+            if [[ "${c%%$'\t'*}" == qc-verdict ]]; then
+                wrongid+=("qc-verdict has integration id ${c#*$'\t'}, not $actions_app_id (GitHub Actions)")
+            else
+                wrongid+=("${c%%$'\t'*} has no integration id: pin it to the app that reports it")
+            fi
         done < <(jq -r --argjson want "$actions_app_id" --arg req "$required" '
             [.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]]
-            | map(select(.context as $c | ($req | split("\n") | index($c)) != null and (.integration_id // null) != $want))
+            | map(select(.context as $c | ($req | split("\n") | index($c)) != null
+                and (if .context == "qc-verdict" then (.integration_id // null) != $want else (.integration_id // null) == null end)))
             | .[] | [.context, (.integration_id // "none" | tostring)] | join("\t")' <<<"$rules")
         detail=""
         [[ ${#missing[@]} -eq 0 ]] || detail="$base does not require: ${missing[*]}"
@@ -389,7 +424,12 @@ else
             detail+="${detail:+; }$(printf '%s; ' "${wrongid[@]}" | sed 's/; $//')"
         fi
         if [[ -z "$detail" ]]; then
-            report ok ruleset "$base requires: $(tr '\n' ' ' <<<"$required" | sed 's/ $//') from GitHub Actions"
+            list=$(tr '\n' ' ' <<<"$required" | sed 's/ $//')
+            if [[ "$(jq -r --argjson want "$actions_app_id" '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.integration_id != $want)] | length' <<<"$rules")" -eq 0 ]]; then
+                report ok ruleset "$base requires: $list from GitHub Actions"
+            else
+                report ok ruleset "$base requires: $list; qc-verdict from GitHub Actions, every other check pinned to an integration id"
+            fi
         else
             report fail ruleset "$detail"
         fi
@@ -448,11 +488,13 @@ else
         report fail ruleset-review "$msg"
     fi
 
-    # The rulesets themselves: the list carries no conditions or bypass actors, so each one is read by id.
-    # Bypass actors are visible to repository admins only; a ruleset without the key was read by a non-admin.
+    # The rulesets themselves: the list (every page of it) carries no conditions or bypass actors, so each one is
+    # read by id. Which refs a ruleset applies to is decided by lib/refmatch.jq (include minus exclude, with the
+    # ~ALL, ~DEFAULT_BRANCH, *, ** and ? patterns), the same matcher tools/rulesets.sh uses. Bypass actors are
+    # visible to repository admins only; a ruleset without the key was read by a non-admin.
     rs_err=""
     rs_all='[]'
-    if rs_list=$(gh api "repos/$repo/rulesets" 2>&1) && ids=$(jq -r '.[].id' <<<"$rs_list" 2>/dev/null); then
+    if rs_list=$(gh api --paginate "repos/$repo/rulesets" 2>&1) && ids=$(jq -r '.[].id' <<<"$rs_list" 2>/dev/null); then
         while IFS= read -r id; do
             [[ -n "$id" ]] || continue
             if one=$(gh api "repos/$repo/rulesets/$id" 2>&1) && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$one"; then
@@ -468,14 +510,15 @@ else
     if [[ -n "$rs_err" ]]; then
         report fail ruleset-bypass "$rs_err"
         report fail ruleset-branches "$rs_err"
-        report fail ruleset-tags "$rs_err"
+        if note=$(tags_unjudged "$repo"); then report ok ruleset-tags "$note"; else report fail ruleset-tags "$rs_err"; fi
         report fail ruleset-claims "$rs_err"
     else
-        # Rulesets that are active branch rulesets aimed at the base branch.
-        on_base=$(jq -c --arg b "refs/heads/$base" '[.[] | select(.target == "branch" and .enforcement == "active"
-            and ((.conditions.ref_name.include // []) | any(. == "~DEFAULT_BRANCH" or . == "~ALL" or . == $b)))]' <<<"$rs_all")
-        bad=$(jq -r '.[] | .name as $n | (.bypass_actors // [])[] | select(.bypass_mode == "always")
-            | "\($n) lets \(.actor_type) \(.actor_id) bypass always: set bypass_mode to pull_request"' <<<"$on_base")
+        rl="$CODEO_PLUGIN_ROOT/lib"
+        # Rulesets that are active branch rulesets applying to the base branch.
+        on_base=$(jq -c -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
+            and rs_applies(.; "refs/heads/" + $base; $base))]' <<<"$rs_all")
+        bad=$(jq -r '.[] | .name as $n | (.bypass_actors // [])[] | select(.bypass_mode == "always" or .bypass_mode == "exempt")
+            | "\($n) lets \(.actor_type) \(.actor_id) bypass \(.bypass_mode): set bypass_mode to pull_request"' <<<"$on_base")
         if [[ -n "$bad" ]]; then
             report fail ruleset-bypass "$(tr '\n' ';' <<<"$bad" | sed 's/;$//; s/;/; /g')"
         elif [[ $(jq length <<<"$on_base") -eq 0 ]]; then
@@ -483,7 +526,7 @@ else
         elif [[ $(jq '[.[] | select(has("bypass_actors") | not)] | length' <<<"$on_base") -gt 0 ]]; then
             report ok ruleset-bypass "cannot verify, bypass actors are visible to repository admins only"
         else
-            report ok ruleset-bypass "no actor bypasses $base always"
+            report ok ruleset-bypass "no actor bypasses $base always or exempt"
         fi
 
         # Each prefix codeo cuts must be covered by an active ruleset that blocks both deletion and
@@ -497,8 +540,8 @@ else
             [[ -n $t ]] || continue
             p="$t/**"
             want+=("$p")
-            if [[ $(jq --arg p "refs/heads/$p" '[.[] | select(.target == "branch" and .enforcement == "active"
-                and ((.conditions.ref_name.include // []) | any(. == $p or . == "refs/heads/**" or . == "~ALL"))
+            if [[ $(jq -L "$rl" --arg t "$t" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
+                and rs_applies(.; "refs/heads/" + $t + "/probe"; $base)
                 and ([.rules[]?.type] | (index("deletion") != null and index("non_fast_forward") != null)))] | length' <<<"$rs_all") -eq 0 ]]; then
                 uncovered+=("$p")
             fi
@@ -511,9 +554,12 @@ else
             report fail ruleset-branches "no active ruleset blocks deletion and force-push on: ${uncovered[*]}"
         fi
 
-        # Release tags: an active tag ruleset on v* (or every tag) that restricts creation, update and deletion.
-        if [[ $(jq '[.[] | select(.target == "tag" and .enforcement == "active"
-            and ((.conditions.ref_name.include // []) | any(. == "refs/tags/v*" or . == "~ALL"))
+        # Release tags (see tags_unjudged): where judged, an active tag ruleset must apply to v* tags (probe
+        # refs/tags/v0.0.0) and restrict creation, update and deletion.
+        if note=$(tags_unjudged "$repo"); then
+            report ok ruleset-tags "$note"
+        elif [[ $(jq -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "tag" and .enforcement == "active"
+            and rs_applies(.; "refs/tags/v0.0.0"; $base)
             and ([.rules[]?.type] | (index("creation") != null and index("update") != null and index("deletion") != null)))] | length' <<<"$rs_all") -gt 0 ]]; then
             report ok ruleset-tags "v* tags restrict creation, update and deletion"
         else
@@ -523,14 +569,15 @@ else
         # codeo creates codeo-claim/<N> (a create-only push) and force-pushes and deletes codeo-live/* itself. An active
         # branch ruleset that covers them and restricts creation, update, deletion or force-push stops it; bypass is not
         # judged (the caller cannot be determined), so a match fails.
-        blocked=$(jq -r '[.[] | select(.target == "branch" and .enforcement == "active"
+        if ! blocked=$(jq -r -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
             and ([.rules[]?.type] | any(. == "creation" or . == "update" or . == "deletion" or . == "non_fast_forward")))
-            | .name as $n | (.conditions.ref_name.include // []) as $inc
-            | [(if ($inc | any(. == "~ALL" or . == "refs/heads/**" or . == "refs/heads/codeo-claim/**")) then "codeo-claim/**" else empty end),
-               (if ($inc | any(. == "~ALL" or . == "refs/heads/**" or . == "refs/heads/codeo-live/**")) then "codeo-live/**" else empty end)]
+            | . as $rs | .name as $n
+            | [(if rs_applies($rs; "refs/heads/codeo-claim/1"; $base) then "codeo-claim/**" else empty end),
+               (if rs_applies($rs; "refs/heads/codeo-live/1/a/b"; $base) then "codeo-live/**" else empty end)]
             | select(length > 0) | "\($n) blocks \(join(" and ")): it covers them with creation, update, deletion or non_fast_forward"]
-            | join("; ")' <<<"$rs_all")
-        if [[ -z "$blocked" ]]; then
+            | join("; ")' <<<"$rs_all" 2>/dev/null); then
+            report fail ruleset-claims "could not evaluate the rulesets"
+        elif [[ -z "$blocked" ]]; then
             report ok ruleset-claims "no active branch ruleset blocks codeo-claim/** or codeo-live/**"
         else
             report fail ruleset-claims "$blocked"
@@ -569,8 +616,8 @@ fi
 if [[ $config_ok -eq 1 && ( -e "${CODEO_DOCKERENV:-/.dockerenv}" || -e "${CODEO_CONTAINERENV:-/run/.containerenv}" ) && ! -e "${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox}" ]]; then
     tools_type=$(cfg '.tools | type')
     if [[ $tools_type == array && $(cfg '.tools | length') -gt 0 ]]; then
-        tools_bad=$(jq -r '[.tools[] | select((type == "string" and length > 0 and (test("[\\s/]") | not)) | not)] | first | if type == "string" then . else tojson end' "$CODEO_STATE_DIR/config.json")
-        tools_bad_n=$(cfg '[.tools[] | select((type == "string" and length > 0 and (test("[\\s/]") | not)) | not)] | length')
+        # One jq: the count of entries that are not command names, a tab, and the first of them as JSON (so an empty entry shows as "").
+        IFS=$'\t' read -r tools_bad_n tools_bad < <(jq -r '[.tools[] | select((type == "string" and length > 0 and (test("[\\s/]") | not)) | not)] | "\(length)\t\(first | tojson)"' "$CODEO_STATE_DIR/config.json")
         if [[ $tools_bad_n -gt 0 ]]; then
             report fail tools "tools must be a list of command names; not a command name: $tools_bad"
         else

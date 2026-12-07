@@ -21,6 +21,14 @@ cd "$work/repo"
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "${GH_LOG:-/dev/null}"
+# A paginated rulesets list: GH_RULESET_PAGES answers two arrays one after another, as gh does for two pages.
+if [[ "$*" == "api --paginate repos/"*"/rulesets" ]]; then
+    [[ -z "${GH_RULESET_PAGES:-}" ]] || {
+        echo '[{"id":1,"name":"default branch","target":"branch","enforcement":"active"},{"id":2,"name":"issue branches","target":"branch","enforcement":"active"}]'
+        echo '[{"id":3,"name":"release tags","target":"tag","enforcement":"active"}]'
+        exit 0; }
+    exec "$0" api "$3"
+fi
 case "$1 ${2:-}" in
     "api -i")
         [[ -z "${GH_AUTH_FAIL:-}" ]] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
@@ -33,14 +41,16 @@ case "$1 ${2:-}" in
     "api repos/"*"/rules/branches/"*)
         # The effective rules for the base branch. GH_RULES_NONE answers an empty list; GH_RULES_OMIT
         # drops the named rule types; GH_APPROVALS and GH_CODE_OWNER set the pull_request rule;
-        # GH_CHECKS the check contexts; GH_INTEGRATION the check's integration id ("none" omits it).
+        # GH_CHECKS the check contexts; GH_INTEGRATION their integration id ("none" omits it);
+        # GH_INTEGRATIONS ("lint=1234 tests=none") sets it per check.
         [[ -z "${GH_RULES_NONE:-}" ]] || { echo '[]'; exit 0; }
         jq -n --arg c "${GH_CHECKS:-tests qc-verdict}" --arg omit "${GH_RULES_OMIT:-}" \
-            --argjson n "${GH_APPROVALS:-1}" --argjson co "${GH_CODE_OWNER:-true}" --arg i "${GH_INTEGRATION:-15368}" '
+            --argjson n "${GH_APPROVALS:-1}" --argjson co "${GH_CODE_OWNER:-true}" --arg i "${GH_INTEGRATION:-15368}" --arg per "${GH_INTEGRATIONS:-}" '
+            ($per | split(" ") | map(select(. != "") | split("=") | {key:.[0], value:.[1]}) | from_entries) as $m |
             [{type:"pull_request",parameters:{required_approving_review_count:$n,require_code_owner_review:$co}},
              {type:"non_fast_forward"},{type:"deletion"},
-             {type:"required_status_checks",parameters:{required_status_checks:($c|split(" ")|map({context:.}
-                + (if $i == "none" then {} else {integration_id:($i|tonumber)} end)))}}]
+             {type:"required_status_checks",parameters:{required_status_checks:($c|split(" ")|map(. as $k | {context:.}
+                + (($m[$k] // $i) as $id | if $id == "none" then {} else {integration_id:($id|tonumber)} end)))}}]
             | map(select(.type as $t | ($omit|split(" ")|index($t)) == null))' ;;
     "api repos/"*"/rulesets")
         # The list carries no conditions or bypass actors, as on GitHub. GH_RULESETS_NONE: empty list.
@@ -55,6 +65,7 @@ case "$1 ${2:-}" in
     "api repos/"*"/contents/"*)
         # CODEOWNERS is at GH_CODEOWNERS_AT (default .github/CODEOWNERS); GH_NO_CODEOWNERS has none.
         path=${2#repos/*/contents/}; path=${path%%\?*}
+        [[ -z "${GH_CODEOWNERS_ERR:-}" ]] || { echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1; }
         [[ -z "${GH_NO_CODEOWNERS:-}" && "$path" == "${GH_CODEOWNERS_AT:-.github/CODEOWNERS}" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
         # GH_CODEOWNERS_BODY is the file's text; GH_CODEOWNERS_NOBODY answers a file with no readable content.
         if [[ -n "${GH_CODEOWNERS_NOBODY:-}" ]]; then echo '{"type":"file","name":"CODEOWNERS"}'; exit 0; fi
@@ -64,22 +75,22 @@ case "$1 ${2:-}" in
         [[ -z "${GH_RULESET_FAIL:-}" ]] || { echo "HTTP 403" >&2; exit 1; }
         id=${2##*/}
         if [[ $id == 3 ]]; then
-            jq -n --arg r "${GH_TAG_RULES:-creation update deletion}" --arg inc "${GH_TAG_INCLUDE:-refs/tags/v*}" '
-                {id:3,name:"release tags",target:"tag",enforcement:"active",
+            jq -n --arg r "${GH_TAG_RULES:-creation update deletion}" --arg inc "${GH_TAG_INCLUDE:-refs/tags/v*}" --arg enf "${GH_TAG_ENFORCEMENT:-active}" '
+                {id:3,name:"release tags",target:"tag",enforcement:$enf,
                  conditions:{ref_name:{include:($inc|split(" ")),exclude:[]}},
                  rules:($r|split(" ")|map({type:.})),bypass_actors:[]}'
         elif [[ $id == 1 ]]; then
-            jq -n --arg mode "${GH_BYPASS_MODE:-pull_request}" --arg hidden "${GH_BYPASS_HIDDEN:-}" '
+            jq -n --arg mode "${GH_BYPASS_MODE:-pull_request}" --arg hidden "${GH_BYPASS_HIDDEN:-}" --arg exc "${GH_BASE_EXCLUDE:-}" '
                 {id:1,name:"default branch",target:"branch",enforcement:"active",
-                 conditions:{ref_name:{include:["~DEFAULT_BRANCH"],exclude:[]}},
+                 conditions:{ref_name:{include:["~DEFAULT_BRANCH"],exclude:($exc|split(" ")|map(select(. != "")))}},
                  rules:[{type:"pull_request"},{type:"non_fast_forward"},{type:"deletion"}],
                  bypass_actors:[{actor_id:5,actor_type:"RepositoryRole",bypass_mode:$mode}]}
                 | if $hidden != "" then del(.bypass_actors) else . end'
         else
             jq -n --arg inc "${GH_PREFIXES:-refs/heads/feat/** refs/heads/fix/** refs/heads/docs/** refs/heads/chore/** refs/heads/issue/**}" \
-                --arg r "${GH_ISSUE_RULES:-deletion non_fast_forward}" '
+                --arg r "${GH_ISSUE_RULES:-deletion non_fast_forward}" --arg exc "${GH_EXCLUDE:-}" --arg raw "${GH_INCLUDE_RAW:-}" '
                 {id:2,name:"issue branches",target:"branch",enforcement:"active",
-                 conditions:{ref_name:{include:($inc|split(" ")),exclude:[]}},
+                 conditions:{ref_name:{include:(if $raw != "" then ($raw|fromjson) else ($inc|split(" ")) end),exclude:($exc|split(" ")|map(select(. != "")))}},
                  rules:($r|split(" ")|map({type:.})),
                  bypass_actors:[{actor_id:5,actor_type:"RepositoryRole",bypass_mode:"always"}]}'
         fi ;;
@@ -108,7 +119,9 @@ fail() { echo "FAIL: $1" >&2; echo "$out" >&2; exit 1; }
 healthy='{"schema":1,"repo":{"owner":"acme","name":"widgets"},"baseBranch":"main","board":{"owner":"acme","projects":[2]},"suites":[{"name":"s","paths":["a"],"build":"git status","test":"jq --version"}]}'
 # origin/main for the scratch repo: base_json (default: the checkout's own .codeo/config.json, so a pin names an
 # allowed repo) committed without touching the work tree; base_json=NONE leaves no origin/main at all.
+pinned=$(jq -c '.plugin = {repo: "acme/widgets"}' <<<"$healthy")
 base_json=""
+origin_head_unset=""
 sync_origin() {
     local src blob tree commit
     git update-ref -d refs/remotes/origin/main 2>/dev/null || true
@@ -121,9 +134,121 @@ sync_origin() {
     tree=$(printf '040000 tree %s\t%s\n' "$tree" .codeo | git mktree)
     commit=$(git -c user.name=t -c user.email=t@t commit-tree "$tree" -m base)
     git update-ref refs/remotes/origin/main "$commit"
-    git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+    [[ -n ${origin_head_unset:-} ]] || git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 }
 run() { sync_origin; out=$(bash "$script" "$@" 2>&1) && rc=0 || rc=$?; }
+
+doctor_ruleset_honours_exclude() {
+    echo "$healthy" > .codeo/config.json
+    GH_PREFIXES="~ALL" GH_EXCLUDE="refs/heads/feat/**" run
+    grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: feat/**' <<<"$out" || fail "an excluded prefix counted as covered: $out"
+    GH_PREFIXES="refs/heads/**" GH_EXCLUDE="refs/heads/codeo-claim/** refs/heads/codeo-live/**" run
+    grep -q '^ok ruleset-claims: ' <<<"$out" || fail "an excluded claim prefix still failed: $out"
+    GH_PREFIXES="refs/heads/**" GH_EXCLUDE="refs/heads/codeo-claim/**" run
+    grep -q '^fail ruleset-claims: issue branches blocks codeo-live/\*\*:' <<<"$out" || fail "live prefix not judged on its own: $out"
+}
+
+doctor_ruleset_accepts_wildcard_includes() {
+    echo "$healthy" > .codeo/config.json
+    GH_PREFIXES="refs/heads/f*/** refs/heads/docs/** refs/heads/chore/**" run
+    grep -q '^ok ruleset-branches: ' <<<"$out" || fail "refs/heads/f*/** did not cover feat/** and fix/**: $out"
+}
+
+doctor_ruleset_tags_accepts_refs_tags_star() {
+    echo "$pinned" > .codeo/config.json
+    GH_TAG_INCLUDE="refs/tags/*" run
+    grep -qxF 'ok ruleset-tags: v* tags restrict creation, update and deletion' <<<"$out" || fail "refs/tags/* refused: $out"
+}
+
+doctor_ruleset_tags_ignores_a_ruleset_that_is_not_active() {
+    echo "$pinned" > .codeo/config.json
+    for e in evaluate disabled; do
+        GH_TAG_ENFORCEMENT=$e run
+        grep -q '^fail ruleset-tags: ' <<<"$out" || fail "a $e tag ruleset passed: $out"
+    done
+}
+
+doctor_ruleset_tags_is_not_checked_for_a_consumer_project() {
+    echo "$(jq -c '.plugin = {repo: "kbajpai/codeo"}' <<<"$healthy")" > .codeo/config.json
+    GH_NO_TAG_RULESET=1 run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    grep -qxF 'ok ruleset-tags: not checked, plugin.repo kbajpai/codeo is another repository' <<<"$out" || fail "no not-checked line: $out"
+    GH_RULESET_FAIL=1 run
+    grep -qxF 'ok ruleset-tags: not checked, plugin.repo kbajpai/codeo is another repository' <<<"$out" || fail "unreadable rulesets failed a row that is not judged: $out"
+}
+
+# The pin test comes before the read of the rulesets: where the row is not judged it is ok whatever the rulesets
+# say; where plugin.repo names this repository an unreadable ruleset fails it with the cause.
+doctor_ruleset_tags_not_checked_row_survives_unreadable_rulesets() {
+    local nogh
+    echo "$healthy" > .codeo/config.json
+    GH_RULESET_LIST_FAIL=1 run
+    grep -qxF 'ok ruleset-tags: not checked, no plugin.repo is set' <<<"$out" || fail "unset pin, list unreadable: $out"
+    grep -q '^fail ruleset-bypass: could not read rulesets of acme/widgets' <<<"$out" || fail "bypass row changed: $out"
+    echo "$(jq -c '.plugin = {repo: "kbajpai/codeo"}' <<<"$healthy")" > .codeo/config.json
+    GH_RULESET_LIST_FAIL=1 run
+    grep -qxF 'ok ruleset-tags: not checked, plugin.repo kbajpai/codeo is another repository' <<<"$out" || fail "other pin, list unreadable: $out"
+    echo "$pinned" > .codeo/config.json
+    GH_RULESET_LIST_FAIL=1 run
+    grep -q '^fail ruleset-tags: could not read rulesets of acme/widgets' <<<"$out" || fail "own pin, list unreadable: $out"
+    GH_RULESET_FAIL=1 run
+    grep -q '^fail ruleset-tags: could not read ruleset 1 of acme/widgets' <<<"$out" || fail "own pin, ruleset unreadable: $out"
+    nogh=$(path_without gh)
+    echo "$healthy" > .codeo/config.json
+    PATH="$nogh" run
+    grep -qxF 'ok ruleset-tags: not checked, no plugin.repo is set' <<<"$out" || fail "unset pin, no gh: $out"
+    grep -qxF 'fail ruleset-bypass: gh is not installed' <<<"$out" || fail "bypass row changed without gh: $out"
+    echo "$pinned" > .codeo/config.json
+    PATH="$nogh" run
+    grep -qxF 'fail ruleset-tags: gh is not installed' <<<"$out" || fail "own pin, no gh: $out"
+}
+
+doctor_ruleset_tags_is_not_checked_without_a_pin() {
+    echo "$healthy" > .codeo/config.json
+    GH_NO_TAG_RULESET=1 run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    grep -qxF 'ok ruleset-tags: not checked, no plugin.repo is set' <<<"$out" || fail "no not-checked line: $out"
+}
+
+doctor_ruleset_tags_compares_the_repository_without_case() {
+    echo "$(jq -c '.plugin = {repo: "ACME/Widgets"}' <<<"$healthy")" > .codeo/config.json
+    GH_NO_TAG_RULESET=1 run
+    grep -qxF 'fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags' <<<"$out" || fail "a differently cased pin was not judged: $out"
+    run
+    grep -qxF 'ok ruleset-tags: v* tags restrict creation, update and deletion' <<<"$out" || fail "no ok line: $out"
+}
+
+doctor_ruleset_bypass_flags_exempt() {
+    echo "$healthy" > .codeo/config.json
+    GH_BYPASS_MODE=exempt run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    grep -qxF 'fail ruleset-bypass: default branch lets RepositoryRole 5 bypass exempt: set bypass_mode to pull_request' <<<"$out" || fail "exempt not flagged: $out"
+}
+
+doctor_ruleset_bypass_ok_line_names_both_modes_it_fails() {
+    echo "$healthy" > .codeo/config.json
+    run
+    grep -qxF 'ok ruleset-bypass: no actor bypasses main always or exempt' <<<"$out" || fail "ok line: $out"
+}
+
+doctor_ruleset_bypass_ignores_an_excluded_base() {
+    echo "$healthy" > .codeo/config.json
+    GH_BYPASS_MODE=always GH_BASE_EXCLUDE="refs/heads/main" run
+    grep -qxF 'fail ruleset-bypass: no active ruleset targets main' <<<"$out" || fail "a ruleset excluding the base was counted: $out"
+}
+
+doctor_ruleset_reads_every_page() {
+    echo "$pinned" > .codeo/config.json
+    GH_RULESET_PAGES=1 run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    grep -qxF 'ok ruleset-tags: v* tags restrict creation, update and deletion' <<<"$out" || fail "the second page was not read: $out"
+}
+
+doctor_ruleset_review_fails_when_codeowners_cannot_be_read() {
+    echo "$healthy" > .codeo/config.json
+    GH_CODEOWNERS_ERR=1 run
+    grep -q '^fail ruleset-review: could not read .github/CODEOWNERS of acme/widgets@main: ' <<<"$out" || fail "an HTTP 500 was not reported as unreadable: $out"
+}
 
 doctor_passes_a_healthy_project() {
     echo "$healthy" > .codeo/config.json
@@ -191,6 +316,26 @@ doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id() {
     grep -q '^fail ruleset: .*not 15368' <<<"$out" || fail "an absent id passed: $out"
 }
 
+doctor_ruleset_accepts_another_app_for_a_non_qc_check() {
+    jq '.ci.requiredChecks = ["lint","qc-verdict"]' <<<"$healthy" > .codeo/config.json
+    GH_CHECKS="lint qc-verdict" GH_INTEGRATIONS="lint=1234 qc-verdict=15368" run
+    grep -q '^ok ruleset: .*lint' <<<"$out" || fail "another app was refused: $out"
+    grep -q '^ok ruleset: .*qc-verdict from GitHub Actions' <<<"$out" || fail "ok line does not say so: $out"
+}
+
+doctor_ruleset_fails_a_check_with_no_integration_id() {
+    jq '.ci.requiredChecks = ["lint","qc-verdict"]' <<<"$healthy" > .codeo/config.json
+    GH_CHECKS="lint qc-verdict" GH_INTEGRATIONS="lint=none" run
+    grep -q '^fail ruleset: .*lint has no integration id: pin it to the app that reports it' <<<"$out" || fail "no pin failure: $out"
+    ! grep -q 'qc-verdict has' <<<"$out" || fail "qc-verdict wrongly failed: $out"
+}
+
+doctor_ruleset_fails_qc_verdict_from_another_app() {
+    jq '.ci.requiredChecks = ["lint","qc-verdict"]' <<<"$healthy" > .codeo/config.json
+    GH_CHECKS="lint qc-verdict" GH_INTEGRATIONS="lint=1234 qc-verdict=1234" run
+    grep -q '^fail ruleset: .*qc-verdict has integration id 1234, not 15368 (GitHub Actions)' <<<"$out" || fail "no qc-verdict failure: $out"
+}
+
 doctor_fails_ruleset_base_without_non_fast_forward() {
     echo "$healthy" > .codeo/config.json
     GH_RULES_OMIT="non_fast_forward" run
@@ -224,7 +369,7 @@ doctor_fails_ruleset_review_without_a_codeowners_file() {
 }
 
 doctor_fails_ruleset_tags_without_a_tag_ruleset() {
-    echo "$healthy" > .codeo/config.json
+    echo "$pinned" > .codeo/config.json
     GH_NO_TAG_RULESET=1 run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -qxF 'fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags' <<<"$out" || fail "no tags failure: $out"
@@ -236,7 +381,7 @@ doctor_fails_ruleset_tags_without_a_tag_ruleset() {
 }
 
 doctor_fails_ruleset_tags_when_a_rule_is_missing() {
-    echo "$healthy" > .codeo/config.json
+    echo "$pinned" > .codeo/config.json
     GH_TAG_RULES="creation deletion" run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -qxF 'fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags' <<<"$out" || fail "no tags failure: $out"
@@ -299,7 +444,7 @@ doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults() {
 }
 
 doctor_reports_every_new_row_on_a_repository_with_no_rulesets() {
-    echo "$healthy" > .codeo/config.json
+    echo "$pinned" > .codeo/config.json
     GH_RULES_NONE=1 GH_RULESETS_NONE=1 run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     for c in ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags; do
@@ -382,6 +527,13 @@ doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read() {
     grep -q '^fail ruleset-claims: could not read' <<<"$out" || fail "unreadable ruleset passed: $out"
     GH_RULESET_LIST_FAIL=1 run
     grep -q '^fail ruleset-claims: could not read' <<<"$out" || fail "an unreadable list passed: $out"
+}
+
+doctor_ruleset_claims_fails_when_the_rulesets_cannot_be_evaluated() {
+    echo "$healthy" > .codeo/config.json
+    GH_INCLUDE_RAW='[5]' run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    grep -qxF 'fail ruleset-claims: could not evaluate the rulesets' <<<"$out" || fail "an include entry that is not a string passed: $out"
 }
 
 doctor_reports_every_failure_not_only_the_first() {
@@ -682,7 +834,8 @@ doctor_fails_containers_without_the_plugin_pin() {
     jq '.plugin = {repo: "o/codeo"}' .codeo/config.json > .codeo/config.json.new && mv .codeo/config.json.new .codeo/config.json
     run
     grep -qF "has no plugin.ref, so the container" <<<"$out" || fail "half pin (ref missing): $out"
-    ! grep -qF "plugin.repo" <<<"$out" || fail "names the present key: $out"
+    row=$(grep '^fail containers' <<<"$out")
+    [[ $row != *plugin.repo* ]] || fail "names the present key: $out"
     grep -qF "cannot install codeo; set it (see" <<<"$out" || fail "one key says set it: $out"
     jq '.plugin = {ref: "v1"}' .codeo/config.json > .codeo/config.json.new && mv .codeo/config.json.new .codeo/config.json
     run
@@ -862,6 +1015,7 @@ doctor_plugin_pin_fails_on_an_older_or_newer_pin() {
         else
             [[ $line == *"move"*plugin.ref*".claude/settings.json"*"v$plugin_version"* ]] || fail "no move-the-pin advice for $ref: $line"
             [[ $line != *curl* && $line != *"install the pinned release"* ]] || fail "newer plugin told to downgrade: $line"
+            [[ $line == *"the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$plugin_version; when plugin.sha is set, set it to the commit v$plugin_version points at (not to the tag), or remove it; set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$plugin_version; commit (see docs/updating.md, Moving a project's pin)" ]] || fail "behind message differs: $line"
         fi
         [[ $(wc -l <<<"$out") -eq 20 ]] || fail "other checks did not print: $out"
         grep -q '^ok config: ' <<<"$out" || fail "config line missing: $out"
@@ -1021,6 +1175,59 @@ doctor_plugin_allow_fails_when_the_base_config_is_unreadable() {
     base_json=""
 }
 
+# refs/remotes/origin/HEAD unset: doctor asks origin which branch is the default (as plugins.sh does), then reads the
+# local origin/<branch>; it never fetches.
+doctor_plugin_allow_asks_origin_when_origin_head_is_unset() {
+    rm -rf "$work/origin.git" "$work/origin-seed"
+    git init -q -b main "$work/origin-seed"
+    git -C "$work/origin-seed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m seed
+    git clone -q --bare "$work/origin-seed" "$work/origin.git"
+    git remote add origin "$work/origin.git"
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' run
+    origin_head_unset=""; base_json=""
+    git remote remove origin
+    grep -qx 'ok plugin-allow: o/codeo@v1.0.0' <<<"$out" || fail "origin asked: $(plugin_allow_row)"
+}
+
+# A directory of symlinks to every tool the real PATH has except $1, to run a case on a machine without it.
+path_without() {
+    local d f dir="$work/without-$1"
+    rm -rf "$dir"; mkdir -p "$dir"
+    for d in $(tr ':' ' ' <<<"$PATH"); do
+        for f in "$d"/*; do
+            [[ -x $f && ! -d $f && ${f##*/} != "$1" && ! -e $dir/${f##*/} ]] && ln -s "$f" "$dir/${f##*/}"
+        done
+    done
+    echo "$dir"
+}
+
+# Stock macOS has no `timeout`: the ls-remote fallback runs without it, as scripts/live.sh does.
+doctor_plugin_allow_asks_origin_without_timeout() {
+    local nobin
+    nobin=$(path_without timeout)
+    rm -rf "$work/origin.git" "$work/origin-seed"
+    PATH="$nobin" command -v timeout >/dev/null 2>&1 && fail "the test PATH still has timeout"
+    git init -q -b main "$work/origin-seed"
+    git -C "$work/origin-seed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m seed
+    git clone -q --bare "$work/origin-seed" "$work/origin.git"
+    git remote add origin "$work/origin.git"
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    PATH="$nobin" origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' run
+    origin_head_unset=""; base_json=""
+    git remote remove origin
+    grep -qx 'ok plugin-allow: o/codeo@v1.0.0' <<<"$out" || fail "origin not asked without timeout: $(plugin_allow_row)"
+}
+
+doctor_plugin_allow_fails_when_origin_cannot_say() {
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    git remote add origin "$work/no-such-origin.git"
+    origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' run
+    origin_head_unset=""; base_json=""
+    git remote remove origin
+    grep -qx 'fail plugin-allow: cannot read origin/HEAD:.codeo/config.json' <<<"$out" || fail "origin silent: $(plugin_allow_row)"
+}
+
 doctor_plugin_allow_fails_a_malformed_plugin_sha() {
     local s
     for s in short AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; do
@@ -1036,7 +1243,7 @@ doctor_plugin_allow_gives_the_verdicts_in_the_shared_table() {
     while IFS=$'\t' read -r repo ref base verdict rsha; do
         [[ -n $repo && $repo != '#'* ]] || continue
         n=$((n + 1))
-        jq -n --argjson h "$healthy" --arg r "$repo" --arg f "$ref" --arg s "${rsha:-}" '$h + {plugin: ({repo: $r, ref: $f} + (if $s == "" then {} else {sha: $s} end))}' > .codeo/config.json
+        jq -n --argjson h "$healthy" --arg r "$repo" --arg f "$ref" --arg s "${rsha:-}" '$h + {plugin: ({repo: $r, ref: $f} + (if $s == "" then {} elif $s == "\"\"" then {sha: ""} else {sha: $s} end))}' > .codeo/config.json
         base_json=$base run
         base_json=""
         if [[ $verdict == ok ]]; then
@@ -1286,13 +1493,25 @@ doctor_tools_fails_an_entry_that_is_not_a_command_name() {
         tools_run
         [[ $rc -ne 0 ]] || fail "expected non-zero for $t"
         case $t in
-            '[""]') want='fail tools: tools must be a list of command names; not a command name: ' ;;
-            '["a b"]') want='fail tools: tools must be a list of command names; not a command name: a b' ;;
-            '["a/b"]') want='fail tools: tools must be a list of command names; not a command name: a/b' ;;
+            '[""]') want='fail tools: tools must be a list of command names; not a command name: ""' ;;
+            '["a b"]') want='fail tools: tools must be a list of command names; not a command name: "a b"' ;;
+            '["a/b"]') want='fail tools: tools must be a list of command names; not a command name: "a/b"' ;;
             *) want='fail tools: tools must be a list of command names; not a command name: 5' ;;
         esac
         grep -qxF "$want" <<<"$out" || fail "wrong text for $t: $out"
     done
+}
+
+doctor_tools_names_an_empty_entry() {
+    tools_config '["jq",""]'
+    tools_run
+    grep -qxF 'fail tools: tools must be a list of command names; not a command name: ""' <<<"$out" || fail "wrong text: $out"
+}
+
+doctor_tools_quotes_an_entry_with_whitespace() {
+    tools_config '[" jq"]'
+    tools_run
+    grep -qxF 'fail tools: tools must be a list of command names; not a command name: " jq"' <<<"$out" || fail "wrong text: $out"
 }
 
 doctor_tools_prints_no_row_when_the_config_is_unusable() {
@@ -1314,7 +1533,7 @@ doctor_tools_row_appears_in_the_markdown_table() {
     grep -q '^| tools | ❌ | not installed in this container: nosuchtool-a' <<<"$out" || fail "no failing row: $out"
 }
 
-for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_all_resolve doctor_tools_prints_no_row_without_a_list doctor_tools_prints_no_row_on_a_host doctor_tools_prints_no_row_in_a_sandbox doctor_tools_fails_a_value_that_is_not_a_list doctor_tools_fails_an_entry_that_is_not_a_command_name doctor_tools_prints_no_row_when_the_config_is_unusable doctor_tools_row_appears_in_the_markdown_table \
+for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_all_resolve doctor_tools_prints_no_row_without_a_list doctor_tools_prints_no_row_on_a_host doctor_tools_prints_no_row_in_a_sandbox doctor_tools_fails_a_value_that_is_not_a_list doctor_tools_fails_an_entry_that_is_not_a_command_name doctor_tools_names_an_empty_entry doctor_tools_quotes_an_entry_with_whitespace doctor_tools_prints_no_row_when_the_config_is_unusable doctor_tools_row_appears_in_the_markdown_table \
     doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_accepts_tools doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
     doctor_config_keys_reaches_into_arrays_of_objects doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away \
     doctor_config_keys_lets_the_free_maps_name_anything doctor_config_keys_names_every_unknown_key_on_one_line \
@@ -1326,7 +1545,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_plugin_pin_is_skipped_when_the_config_is_unusable doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version doctor_plugin_pin_cannot_verify_a_development_plugin_version \
     doctor_markdown_has_a_plugin_pin_row \
     doctor_plugin_allow_is_ok_when_not_pinned doctor_plugin_allow_is_ok_for_an_allowed_pin doctor_plugin_allow_fails_a_repo_off_the_base_allow_list \
-    doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
+    doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_asks_origin_when_origin_head_is_unset doctor_plugin_allow_asks_origin_without_timeout doctor_plugin_allow_fails_when_origin_cannot_say doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
     doctor_plugin_allow_fails_a_sha_the_tag_does_not_resolve_to doctor_plugin_allow_cannot_verify_the_sha_when_the_tag_cannot_be_looked_up \
     doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
     doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
@@ -1347,7 +1566,11 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_ignores_the_project_scope_without_a_board doctor_fails_when_a_suite_command_is_not_installed \
     doctor_fails_when_the_ruleset_lacks_a_required_check doctor_reports_every_failure_not_only_the_first \
     doctor_survives_an_unusable_config \
-    doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_wants_only_cut_prefixes doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_review_accepts_covering_codeowners doctor_ruleset_review_patterns_are_not_glob_expanded doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read \
+    doctor_ruleset_honours_exclude doctor_ruleset_accepts_wildcard_includes doctor_ruleset_tags_accepts_refs_tags_star doctor_ruleset_bypass_flags_exempt doctor_ruleset_bypass_ok_line_names_both_modes_it_fails \
+    doctor_ruleset_bypass_ignores_an_excluded_base doctor_ruleset_reads_every_page doctor_ruleset_tags_ignores_a_ruleset_that_is_not_active \
+    doctor_ruleset_tags_is_not_checked_for_a_consumer_project doctor_ruleset_tags_not_checked_row_survives_unreadable_rulesets doctor_ruleset_tags_is_not_checked_without_a_pin doctor_ruleset_tags_compares_the_repository_without_case \
+    doctor_ruleset_review_fails_when_codeowners_cannot_be_read \
+    doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_ruleset_accepts_another_app_for_a_non_qc_check doctor_ruleset_fails_a_check_with_no_integration_id doctor_ruleset_fails_qc_verdict_from_another_app doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_wants_only_cut_prefixes doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_review_accepts_covering_codeowners doctor_ruleset_review_patterns_are_not_glob_expanded doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read doctor_ruleset_claims_fails_when_the_rulesets_cannot_be_evaluated \
     doctor_priority_labels_ok_when_all_four_exist doctor_priority_labels_fail_names_the_missing_one \
     doctor_priority_labels_fail_when_labels_cannot_be_read doctor_priority_labels_say_nothing_when_off \
     doctor_priority_labels_say_nothing_when_the_config_is_unusable \
