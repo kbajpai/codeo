@@ -5185,7 +5185,20 @@ t_update_hung_fetch_ends_within_the_timeout() {
     [[ "$(update_snapshot)" == "$before" ]] || fail "installed files changed"
 }
 
+t_update_help_scopes_releases_to_codeos_own_repository() {
+    cm_setup "$current"
+    cm_run update --help
+    [[ "$cm_status" -eq 0 ]] || fail "update --help: exit $cm_status; err: $cm_err"
+    local desc=${cm_out#*DESCRIPTION} before
+    before=${desc%%--version*}
+    [[ "$before" == *"in codeo's own repository"* ]] || fail "no 'in codeo's own repository' before --version"
+    [[ "$cm_out" == *CODEO_RAW_URL* ]] || fail "no CODEO_RAW_URL"
+    [[ "$cm_out" == *"SHA256SUMS is not checked"* ]] || fail "no 'SHA256SUMS is not checked'"
+    [[ "$cm_out" == *completion* ]] || fail "no completion"
+}
+
 cases=(
+    t_update_help_scopes_releases_to_codeos_own_repository
     t_home_passes_the_clone_it_was_started_in
     t_every_fetch_has_timeouts
     t_update_hung_fetch_ends_within_the_timeout
