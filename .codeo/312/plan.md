@@ -1,0 +1,72 @@
+# Issue #312 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/312 |
+| Branch | `feat/312-add-agy-antigravity-cli-opt` |
+| Updated | 2026-12-07 |
+
+## Where this stands
+
+Round 1. Exploration is finished (conventions for config keys, doctor checks, stubbed tests, skill lint, the rules inventory, documentation tests, and the footprints of the other workflows in flight). Five questions are open; drafting waits on them. Q2 needs output from agy on the engineer's host, which this session cannot produce: `agy` is not installed here.
+
+## Questions
+
+### Q1 — Does codeo have to provision agy inside the issue's container?
+
+**Why it matters:** this workflow's lock says `host: container`, but the spike ran agy 1.5.25 on the engineer's own host. A review run from `/codeo:qc` executes in the container, where agy is neither installed nor signed in. Provisioning means changes to the container templates (`templates/containers/**`, `templates/containers.manifest`, the rendered `.devcontainer/` copies) plus restamping, which #289 and #293 are also editing. Leaving it out keeps this plan to the helper, the four skills, doctor and the docs.
+**Options:** *out of scope: the engineer installs and signs in to agy in whatever environment runs the skill, documented in the new section and in troubleshooting, with provisioning filed as a follow-up through `/codeo:issue`* (my recommendation) · *in scope: add agy to the container templates and say how its sign-in reaches the container*.
+
+**Answer:**
+
+### Q2 — What does agy print and exit with, in the cases the failure messages must tell apart?
+
+**Why it matters:** the issue requires a distinct, named message for not installed, not signed in, timed out, agy's own error and unusable output. The spike gives exit 0 (success), 1 (invalid model, `status: ERROR`) and 3 (`--print-timeout`). The not-signed-in case is unknown, and so is how to detect a sign-in without spending a model call, which `doctor` needs. If a signed-out agy shares exit 1 with an invalid model, the helper must tell them apart from the output text. If a cheap status check does not exist, `doctor` reports "installed; sign-in is checked on first use".
+Please run these where agy is installed and paste the results:
+1. `agy --version` and `agy --help` (the flag names for model, effort, timeout and sandbox, and any `status`, `whoami` or `auth` subcommand).
+2. A signed-out call, for example `HOME=$(mktemp -d) agy --output-format json --print='hi'`, with its exit code (`echo $?`) and full output.
+3. A call with a nonexistent model name, with its exit code and full `status`, `response` and `structured_output` fields, so the invalid-model and signed-out outputs can be compared.
+4. Where agy keeps its sign-in (the directory under `~/.gemini/antigravity-cli/`, if that is it).
+
+**Answer:**
+
+### Q3 — Does `doctor` print an agy line always, or only when agy matters?
+
+**Why it matters:** `doctor.sh` has only `ok` and `fail`, and its always-printed line count (20) is pinned in `tests/doctor.test.sh` at five places, in `tests/readme.test.sh`'s check-name list, in the "twenty" and "twenty-four" statements of `docs/skills.md`, `docs/setting-up.md` and `docs/troubleshooting.md`, and #293 edits the same counts. A line that prints only when agy is on `PATH` or `review.agy.*` is set (the way `tools` and `containers` print only in some places) leaves the 20-line baseline alone, but then a project without agy sees no "not installed" line. A line that always prints reports presence in every project, at the cost of moving every count above. Either way it prints `ok`, never `fail`, and a Claude-model warning is part of its detail text.
+**Options:** *conditional: prints when agy is on `PATH` or any `review.agy.*` key is set* (my recommendation) · *always prints, "not installed (optional)" included*.
+
+**Answer:**
+
+### Q4 — #293 overlaps this plan on `skill:doctor` and on several doctor files. How do we proceed?
+
+**Why it matters:** #293 (`fix/293-fix-open-doctor-ruleset-documentation`, assignee kbajpai, step `qc`, last verdict back to `/codeo:implement`) holds the exclusive lease `exclusive:skill:doctor` and lists `skills/doctor/SKILL.md`, `scripts/doctor.sh`, `tests/doctor.test.sh`, `tests/readme.test.sh`, `docs/configuration.md`, `docs/setting-up.md`, `docs/troubleshooting.md` and `docs/skills.md` among its files. This plan needs the same files for the agy `doctor` line, the new config-key table row and `known_keys` entry, and the refusal line "agy said to a skill without a review point stops with one line", which has to reach every skill, `skills/doctor/SKILL.md` included. Two changes to one exclusive resource on parallel branches do not merge cleanly, so `exclusive:skill:doctor` cannot be shared; only the shared files can.
+**Options:** *sequence after #293: the doctor task goes last in the plan and `/codeo:plan` takes the `skill:doctor` lease only when #293 releases it* (my recommendation; the lease replaces *sequence after* for the exclusive part) · *proceed and coordinate on the shared files, with the doctor skill's refusal line dropped* (the criterion is then unmet for `doctor`, so this needs your say-so) · *re-scope: leave the refusal off `doctor`, `setup` and `meta`, the three thin skills, and file it as a follow-up*.
+
+**Answer:**
+
+### Q5 — One pull request, or the helper and `/codeo:qc` first?
+
+**Why it matters:** the work touches a new helper, the config keys, four skills for the review points, the refusal line in the other seven skills, `doctor`, and roughly a dozen documentation pages. Each skill edit takes its `skill:<name>` lease for the life of the branch, so a long branch holds `skill:plan`, `skill:issue`, `skill:triage` and `skill:qc` away from every other workflow. Splitting cuts that, but the acceptance criteria include a documentation review that is only checkable against the whole behaviour, and a split leaves a release where `/codeo:plan` says nothing about agy while the config keys exist.
+**Options:** *one plan, one pull request, with the tasks ordered so the helper and `qc` land first and the docs last* (my recommendation) · *two issues: this one narrowed to helper, config, `qc` and `doctor`, and a follow-up for `plan`, `issue`, `triage` and the refusal line*.
+
+**Answer:**
+
+## Notes
+
+Calls I am making unless you say otherwise (they decide nothing the questions above do not already cover):
+- **Helper.** One script, `scripts/review.sh`, owns the whole agy call: it builds the scratch directory outside the repository, copies in only the files the skill names, refuses any path under `.codeo/`, prints the files and byte counts before the call, runs `agy` under `timeout` with `--print='…'`, `--output-format json --json-schema`, removes the scratch directory on every exit, and prints findings JSON or one `codeo: agy: <cause>` line with a distinct exit code per cause. The skills never build an agy command line themselves.
+- **Config.** `review.agy.command` (default `agy`), `.model`, `.effort`, `.timeout`, `.repoContext` (default false), added together to `lib/config-keys.tsv`, the key list in `lib/env.sh`'s header, `docs/configuration.md`'s table and `tests/readme.test.sh`'s `known_keys`. No key turns agy on; only the engineer's words do.
+- **Repo context** applies at all four review points when on, and exports `git ls-files` content at `HEAD` without `.codeo/`.
+- **Tests** stub `agy` through `review.agy.command` pointing at a file in the test's scratch directory, so no test resolves `agy` from `PATH`. The doctor cases build their `PATH` the way `tests/sandbox.test.sh` does (a mirror without the hidden name), with `agy` added to the hidden names.
+- **Rules inventory.** New skill rules are added to `docs/skills-inventory.md`, and `bash tests/inventory.test.sh --update` regenerates the pinned fixture.
+- **Not touched:** `hooks/subagent-model.sh` (it only sees Claude `Agent` dispatches; an external CLI called from a script is outside it, which the documentation says), the man page and `--help` of `codeo` (no review wording there), `SHA256SUMS`, `CHANGELOG.md` (the change goes in `changelog.d/312.md`).
+
+Other workflows in flight when this was written: #289 (`implement`) shares no file with this change so far; #307 is at `init` with no footprint yet.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-07 — Q1-Q5 raised · cost: codeo 1.1.0 · 6m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 310k in + 4.2M cached / 35k out
