@@ -10,7 +10,7 @@
 
 Tasks 1-7, 9 and 10 of the plan are committed (`b68f4a4` through `2ad9b0c`), each through its own review, and a whole-branch review plus one fix wave came back clean. The configured build (`true`) and `bash scripts/containers.sh --check` pass, and the whole suite (`bash tests/run.sh`) ends `all cases passed`.
 
-Round 3, after `/codeo:qc` round 2 (a sync conflict with #292): the conflict on `templates/containers.manifest` is resolved and committed (the start script takes revision 5 over main's 4, the manifest is re-stamped, `containers.sh --check` exits 0, the `devcontainer` and `changelog` test patterns pass). Q2 (overlap with #312) is answered; a second new overlap, with #307 (`tests/init.test.sh`), is Q3, so the hand-off to `/codeo:qc` waits.
+Round 3, after `/codeo:qc` round 2 (a sync conflict with #292): the conflict on `templates/containers.manifest` is resolved and committed (the start script takes revision 5 over main's 4, the manifest is re-stamped, `containers.sh --check` exits 0, the `devcontainer` and `changelog` test patterns pass). Q2 (overlap with #312) and Q3 (overlap with #307) are answered "proceed and coordinate"; nothing is open. Ready for `/codeo:qc`.
 
 ## Questions
 
@@ -90,6 +90,19 @@ Step 2a: `sync-main.sh` found the branch already containing `origin/main`; `over
 
 **Deviations from the plan:** none beyond Round 1's Task 8. `tests/doctor.test.sh` now runs about 85 seconds by itself.
 
+### Round 3 — 2026-12-07
+(send-back from qc.md round 2)
+
+Step 2a: `sync-main.sh` conflicted on `templates/containers.manifest` (#292, via #313, shipped revision 4 of `.devcontainer/scripts/devcontainer-start.sh`; this branch's one-line `tools` change to the same script had also taken 4). Resolved in the merge commit: the script takes revision 5 and keeps both changes (main's content plus this branch's `tools` filter); the manifest is main's with the start script's row re-stamped by `bash scripts/containers.sh --stamp`. Files `origin/main` also changed that this branch's work was re-checked against: `docs/setting-up.md` and `templates/containers.manifest` (no overlapping passages; the sample blocks this branch edits are unaffected). A later `sync-main.sh` found the branch already containing `origin/main`.
+
+Overlaps raised and answered "proceed and coordinate": Q2 (#312, which claims `skill:doctor` and plans on top of this branch; takes revision 6 of the start script) and Q3 (#307, `tests/init.test.sh`, different passages).
+
+**Built:** no code change beyond the conflict resolution; `changelog.d/293.md` now says the `devcontainer-start.sh` template revision moved from 3 to 5.
+
+**Build:** the `shell` suite has no `build`; nothing to run. `bash scripts/containers.sh --check` exits 0, and `bash tests/run.sh devcontainer` and `changelog` end `all cases passed`. No environment, so no deploy.
+
+**Deviations from the plan:** none.
+
 ## Log
 
 - 2026-12-07 — Tasks 1-7, 9, 10 implemented and reviewed, Task 8 blocked, Q1 raised · cost: codeo 1.1.0 · 156m · sonnet-5-5 1.7M in + 38.8M cached / 200k out
@@ -97,3 +110,4 @@ Step 2a: `sync-main.sh` found the branch already containing `origin/main`; `over
 - 2026-12-07 — round 2: sent back by qc round 1, F2-F8 and F11 fixed and reviewed · cost: codeo 1.1.0 · 31m · sonnet-5-5 188k in + 6M cached / 38k out
 - 2026-12-07 — round 3: merged origin/main (conflict resolved), Q2 raised (overlap with #312) · cost: codeo 1.1.0 · 3m · sonnet-5-5 38k in + 1.5M cached / 4k out
 - 2026-12-07 — round 3: Q2 answered, Q3 raised (overlap with #307) · cost: codeo 1.1.0 · 7m · sonnet-5-5 40k in + 2.6M cached / 6k out
+- 2026-12-07 — round 3: sent back by qc round 2, conflict resolved, Q2-Q3 answered, handed off · cost: codeo 1.1.0 · 2m · sonnet-5-5 1k in + 798k cached / 2k out
