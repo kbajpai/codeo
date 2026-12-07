@@ -136,5 +136,5 @@ sequenced:  beside #293 — shares the manifest, start script, two test files an
 
 - 2026-12-07 — Q1-Q3 raised · cost: codeo 1.1.0 · 2m · fable-5-2 129k in + 966k cached / 9k out
 - 2026-12-07 — Q1-Q3 answered with the question tool; draft written to `.codeo/292/plan-draft.md` for review; `engineering:system-design` and `engineering:architecture` are not installed, so the decision table was written directly · cost: codeo 1.1.0 · 8m · fable-5-2 161k in + 2.1M cached / 38k out
-- 2026-12-07 — plan approved and written to `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`; footprint committed; Q4 raised (overlap with #293)
+- 2026-12-07 — plan approved and written to `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`; footprint committed; Q4 raised (overlap with #293) · cost: codeo 1.1.0 · included in the lines above
 - 2026-12-07 — planned: docs/plans/2026-12-07-fix-open-findings-local-build-292.md; overlaps with #293, #289 and #299 answered beside (Q4-Q6) · cost: codeo 1.1.0 · 20m · fable-5-2 182k in + 2.3M cached / 39k out · sonnet-5-5 183k in + 2.4M cached / 11k out
