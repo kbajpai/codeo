@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 49
+# codeo-template: 55
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -14,6 +14,15 @@ set -euo pipefail
 CODEO_VERSION=1.1.0
 # UPD_AVAILABLE: the exit status of codeo update --check when an update is available.
 readonly UPD_AVAILABLE=100
+# Every download waits at most fetch_connect_timeout seconds to connect and fetch_max_time in all; they are plain
+# variables, not settings, and a test shortens them with sed.
+fetch_connect_timeout=10
+fetch_max_time=60
+
+# fetch_curl <curl args...>: run curl with both timeouts. Every download goes through it.
+fetch_curl() {
+    curl --connect-timeout "$fetch_connect_timeout" --max-time "$fetch_max_time" "$@"
+}
 
 # die <message> [code]: print "codeo: <message>" on stderr and exit with code (default 1).
 die() {
@@ -171,6 +180,7 @@ ENVIRONMENT
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
   CODEO_CODE        the VS Code program codeo open runs, instead of code
+  CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
 
 EXAMPLES
   codeo issue 42
@@ -619,18 +629,26 @@ SYNOPSIS
   codeo update [--version <tag>] [-q|--quiet] [--color=auto|always|never] [--dry-run|--check]
 
 DESCRIPTION
-  In codeo's own repository, find the highest release tag (vX.Y.Z), or the one --version names, and
-  download from that tag, never from main; in any other project download from its base branch
-  (@BASE_BRANCH@), where --version is a usage error. Download codeo and its six scripts, check each is a non-empty script, and only then move them
-  into place, codeo last. It also downloads the man page and installs it as
-  $HOME/.local/share/man/man1/codeo.1, and writes the bash and zsh completions with the new codeo to
-  $HOME/.local/share/bash-completion/completions/codeo and
-  $HOME/.local/share/zsh/site-functions/_codeo; a problem with the page or with a completion is one
-  note on stderr and the update continues; a completion that is missing or differs is written and an
-  identical one is left alone (each written one prints installing and installed lines, after the
-  version line and before the plugin line); a man page whose checksum does not match is refused. A
-  failed download, check or install changes nothing installed: a move that fails puts the files
-  already moved back.
+  Download codeo and its six scripts, check each is a non-empty script, and only then move them into
+  place, codeo last. The files come, in codeo's own repository, from the highest release tag (vX.Y.Z),
+  or the one --version names, never from main; in any other project they come from its base branch
+  (@BASE_BRANCH@), which has no releases, and --version is a usage error there. Each file is checked
+  against the SHA256SUMS published beside it: a hash that does not match, or a file the sums leave out,
+  is refused. Only a 404 means none is published (one note, then the update goes on unverified; none for
+  a project that downloads from its base branch); any other status, a timeout or any other failure to
+  fetch SHA256SUMS is refused. With CODEO_RAW_URL set, SHA256SUMS is not checked (one note). Every
+  download waits at most 10 s to connect and 60 s in all.
+  It also downloads the man page and installs it as $HOME/.local/share/man/man1/codeo.1, and writes the
+  bash and zsh completions with the new codeo to $HOME/.local/share/bash-completion/completions/codeo
+  and $HOME/.local/share/zsh/site-functions/_codeo; a problem with the page or with a completion is one
+  note on stderr (none with -q) and the update continues; a completion that is missing or differs is
+  written and an identical one is left alone (each written one prints installing and installed lines,
+  after the version line and before the plugin line); a man page whose checksum does not match is
+  refused. A failed download, check or install changes nothing installed: a move that fails puts the
+  files already moved back, and so does an interrupt during the install, even inside a move
+  (it prints "interrupted; nothing was changed" and exits 130 or 143); an interrupt before it installs
+  nothing and exits 130 or 143 without a message, and one after it keeps the new files.
+  --check also reports a missing or differing completion, but only when the eight files are identical.
 
 OPTIONS
   --version <tag>     update to this release (v1.0.13 or 1.0.13) instead of the highest one;
@@ -638,28 +656,32 @@ OPTIONS
   -q, --quiet         print only errors
   --color=WHEN        colour the output: auto (a terminal, unless NO_COLOR is set), always or never
   --dry-run, --check  download and verify as update does, list what would change (Would get:N for a
-                      file that differs or is missing, Hit:N for an identical one), write nothing
-                      and install nothing; the same option under two names
+                      file that differs or is missing, Hit:N for an identical one; with the eight
+                      files identical, also Would install <shell> completion for a completion that
+                      is missing or differs), write nothing and install nothing; the same option
+                      under two names
   -h, --help          print this help and exit
   --                  end of options; an argument after it that begins with - is a usage error
 
 EXIT STATUS
   0    success
-  1    a failed download or check (nothing changed), an unknown release or releases that cannot be
-       read, or a failed install (the files already moved are put back; if one cannot be, the
-       message names the files that are new and those still old)
+  1    a failed download or check (nothing changed), a SHA256SUMS that cannot be fetched, an unknown
+       release or releases that cannot be read, or a failed install (the files already moved are put
+       back; if one cannot be, the message names the files that are new and those still old)
   2    usage error
-  100  --check found that an update would change at least one file: a newer release, the same version
-       with a differing file, or a host ahead of the latest release, which update moves back
-       (nothing is installed); 0 with --check means nothing differs
-  130  interrupted by SIGINT
-  143  interrupted by SIGTERM
+  100  --check found that an update would change something: a newer release, the same version with a
+       differing file, a missing or differing completion, or (in codeo's own repository) a host ahead
+       of the latest release, which update moves back (nothing is installed); 0 with --check means
+       nothing differs
+  130  interrupted by SIGINT (nothing was changed unless the install had finished)
+  143  interrupted by SIGTERM (nothing was changed unless the install had finished)
 
 ENVIRONMENT
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/@CODENAME@)
-  CODEO_RAW_URL   the whole base URL the scripts are downloaded from; no release is looked up
-  CODEO_REPO_URL  the git repository codeo's own repository reads the release tags from
-                  (default https://github.com/@REPO_SLUG@.git)
+  CODEO_RAW_URL   the whole base URL the scripts are downloaded from; no release is looked up and
+                  SHA256SUMS is not checked
+  CODEO_REPO_URL  the git repository the release tags are read from; the files come from
+                  @REPO_SLUG@ at that tag (default https://github.com/@REPO_SLUG@.git)
   HOME            where the man page ($HOME/.local/share/man/man1) and the completions
                   ($HOME/.local/share/bash-completion/completions,
                   $HOME/.local/share/zsh/site-functions) are installed
@@ -891,7 +913,7 @@ ensure_home() {
         name=${f##*/}
         [[ -s "$dir/$name" ]] && continue
         tmp=$(mktemp "$dir/.$name.XXXXXX") || die "could not create a temporary file in $dir"
-        if ! curl -fsSL -o "$tmp" "$base/$f" 2>/dev/null; then
+        if ! fetch_curl -fsSL -o "$tmp" "$base/$f" 2>/dev/null; then
             rm -f "$tmp"
             die "could not download $base/$f"
         fi
@@ -915,7 +937,7 @@ ensure_tracker() {
     base=$(raw_base)
     mkdir -p "$dir" 2>/dev/null || return 0
     tmp=$(mktemp "$dir/.codeo-track.sh.XXXXXX" 2>/dev/null) || return 0
-    if ! curl -fsSL -o "$tmp" "$base/.devcontainer/codeo-track.sh" 2>/dev/null ||
+    if ! fetch_curl -fsSL -o "$tmp" "$base/.devcontainer/codeo-track.sh" 2>/dev/null ||
         [[ "$(head -c2 "$tmp")" != "#!" ]]; then
         rm -f "$tmp"
         return 0
@@ -1976,7 +1998,7 @@ upd_cleanup() {
 # upd_man_note <what>: one stderr note that the man page was not updated. A failed write is harmless: a man
 # page problem must never fail the update.
 upd_man_note() {
-    upd_note "$1; the man page was not updated"
+    if [[ -n "$upd_check" ]]; then upd_note "$1; the man page would not be updated"; else upd_note "$1; the man page was not updated"; fi
 }
 
 # upd_version upd_quiet upd_color upd_check: the options of codeo update (set by upd_parse_args).
@@ -2118,14 +2140,59 @@ upd_paint() {
     printf '\033[%sm%s\033[0m' "$code" "$2"
 }
 
-# upd_plugin_line <new-version>: one "codeo:" line on stdout when the installed plugin's version (the root that
-# .devcontainer/scripts/codeo-root.sh prints in $PWD, its .claude-plugin/plugin.json) or plugin.ref (in
-# .codeo/config.json) differs from v<new-version>. Nothing when a source or jq is missing.
+# upd_plugin_root: prints the root of the installed codeo plugin, or nothing. The rule of
+# .devcontainer/scripts/codeo-root.sh, repeated here so that no file of the current directory is ever run (the
+# test t_plugin_root_matches_codeo_root_sh keeps the two equal). One difference: this compares the registry's
+# projectPath with the physical current directory (pwd -P), where codeo-root.sh uses the git toplevel. They
+# agree when the current directory is the clone root, the only place the project's
+# .devcontainer/scripts/codeo-root.sh is found, and so the only place the plugin line is printed.
+# The rule: $CODEO_ROOT when set (one without scripts/lock.sh yields nothing,
+# with no fall-through to the registry), else the codeo@codeo entries of the plugin registry under
+# ${CLAUDE_CONFIG_DIR:-$HOME/.claude}: the first whose projectPath resolves (trailing slash, symlink) to the physical
+# path of the current directory, else the first with no projectPath; an entry with no installPath never qualifies.
+# The root must hold scripts/lock.sh. Needs jq; no git is run.
+upd_plugin_root() {
+    local registry root="" here entries line pp ip resolved fallback=""
+    command -v jq >/dev/null 2>&1 || return 0
+    if [[ -n ${CODEO_ROOT:-} ]]; then
+        [[ -f $CODEO_ROOT/scripts/lock.sh ]] && printf '%s\n' "$CODEO_ROOT"
+        return 0
+    fi
+    registry="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
+    [[ -f $registry ]] || return 0
+    here=$(pwd -P) || here=""
+    entries=$(jq -r '.plugins["codeo@codeo"][]? | [((.projectPath // "") | tostring), ((.installPath // "") | tostring)] | join("\t")' \
+        "$registry" 2>/dev/null || true)
+    while IFS= read -r line; do
+        pp=${line%%$'\t'*}
+        ip=${line#*$'\t'}
+        [[ -n $ip ]] || continue
+        if [[ -z $pp ]]; then
+            [[ -n $fallback ]] || fallback=$ip
+        elif [[ -n $here ]]; then
+            resolved=$(cd "$pp" 2>/dev/null && pwd -P) || resolved=${pp%/}
+            if [[ $resolved == "$here" ]]; then
+                root=$ip
+                break
+            fi
+        fi
+    done <<<"$entries"
+    [[ -n $root ]] || root=$fallback
+    if [[ -n $root && -f $root/scripts/lock.sh ]]; then
+        printf '%s\n' "$root"
+    fi
+    return 0
+}
+
+# upd_plugin_line <new-version>: one "codeo:" line on stdout when the installed plugin's version (the root
+# upd_plugin_root finds, its .claude-plugin/plugin.json; looked for only in a codeo project, a directory holding
+# .devcontainer/scripts/codeo-root.sh, which is never run) or plugin.ref (in .codeo/config.json) differs from
+# v<new-version>. Nothing when a source or jq is missing.
 upd_plugin_line() {
     local new=${1#v} root p="" r="" msg
     command -v jq >/dev/null 2>&1 || return 0
     if [[ -f .devcontainer/scripts/codeo-root.sh ]]; then
-        root=$(bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || root=""
+        root=$(upd_plugin_root)
         if [[ -n "$root" && -f "$root/.claude-plugin/plugin.json" ]]; then
             p=$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json" 2>/dev/null) || p=""
         fi
@@ -2148,7 +2215,28 @@ upd_plugin_line() {
 
 # upd_fetch <repo-path> <dest>: download $upd_base/<repo-path> into <dest>; non-zero, and silent, on failure.
 upd_fetch() {
-    curl -fsSL -o "$2" "$upd_base/$1" 2>/dev/null
+    fetch_curl -fsSL -o "$2" "$upd_base/$1" 2>/dev/null
+}
+
+# upd_fetch_sums: download $upd_base/SHA256SUMS to $upd_tmp/SHA256SUMS. Returns 0 when it was loaded (HTTP 200) and
+# 1 when the release publishes none (HTTP 404; any body is removed). Any other status, a timeout or any other
+# curl failure is a refusal: a sums file that cannot be told from a missing one must not turn verification off.
+upd_fetch_sums() {
+    local code rc=0
+    code=$(fetch_curl -sSL -o "$upd_tmp/SHA256SUMS" -w '%{http_code}' "$upd_base/SHA256SUMS" 2>/dev/null) || rc=$?
+    if ((rc == 28)); then
+        die "could not fetch SHA256SUMS: timed out; nothing changed"
+    elif ((rc != 0)); then
+        die "could not fetch SHA256SUMS: curl exit $rc; nothing changed"
+    fi
+    case "$code" in
+        200) return 0 ;;
+        404)
+            rm -f "$upd_tmp/SHA256SUMS"
+            return 1
+            ;;
+        *) die "could not fetch SHA256SUMS: HTTP $code; nothing changed" ;;
+    esac
 }
 
 # upd_hash <file>: print the sha256 of <file>, by sha256sum or else shasum -a 256; 1 with neither (or on error).
@@ -2208,6 +2296,9 @@ declare -A upd_hit=()
 # upd_sig: the status (130 INT, 143 TERM) of a signal that arrived while upd_swap moves files, else "".
 upd_sig=""
 
+# upd_be <n>: "is" for one, else "are".
+upd_be() { [[ "$1" -eq 1 ]] && echo is || echo are; }
+
 # upd_undo <message> <status>: upd_swap's rollback (it reads upd_swap's names, dests and moved by dynamic scope).
 # The files already moved are put back from the backup in reverse order (a file that did not exist is
 # removed), then the update dies with <message> and <status>; only when putting one back fails does it name
@@ -2227,7 +2318,7 @@ upd_undo() {
     for n in "${names[@]}"; do
         [[ " ${stuck[*]} " == *" $n "* ]] || still+=("$n")
     done
-    die "update failed part-way: $(upd_join "${stuck[@]}") are new, $(upd_join "${still[@]}") are still old; run codeo update again to finish" "$2"
+    die "update failed part-way: $(upd_join "${stuck[@]}") $(upd_be "${#stuck[@]}") new, $(upd_join "${still[@]}") $(upd_be "${#still[@]}") still old; run codeo update again to finish" "$2"
 }
 
 # upd_swap <dir> <self>: install the verified files from $upd_tmp (and $upd_new, the new codeo) all or nothing:
@@ -2237,7 +2328,7 @@ upd_undo() {
 # fails does it name which files are new and which old. The man page is a note on failure, not a refusal, and
 # is left out of the swap then.
 upd_swap() {
-    local dir=$1 self=$2 man_dir i name
+    local dir=$1 self=$2 man_dir i name rc
     local -a names=() srcs=() dests=() moved=()
     mkdir -p "$upd_tmp/old" || die "could not create a temporary directory in $dir"
     for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh; do
@@ -2278,6 +2369,8 @@ upd_swap() {
         name=${names[i]}
         if mv -f "${srcs[i]}" "${dests[i]}" 2>/dev/null; then
             moved+=("$i")
+        elif rc=$?; [[ $rc -eq 130 || $rc -eq 143 ]] && upd_sig=${upd_sig:-$rc}; [[ -n "$upd_sig" ]]; then
+            moved+=("$i")
         elif [[ "$name" == codeo.1 ]]; then
             upd_man_ok=""
             upd_man_note "could not install the man page into $man_dir"
@@ -2294,42 +2387,55 @@ upd_swap() {
 # upd_comp_note <shell> <what>: one stderr note that a shell's completion was not updated. A failed write is
 # harmless: a completion problem must never fail the update.
 upd_comp_note() {
-    echo "codeo: note: $2; the $1 completion was not updated" >&2 || true
+    if [[ -n "$upd_check" ]]; then upd_note "$2; the $1 completion would not be updated"; else upd_note "$2; the $1 completion was not updated"; fi
+}
+
+# upd_comp_target <shell>: where the shell's completion is installed (HOME must be set).
+upd_comp_target() {
+    if [[ "$1" == bash ]]; then
+        echo "$HOME/.local/share/bash-completion/completions/codeo"
+    else
+        echo "$HOME/.local/share/zsh/site-functions/_codeo"
+    fi
+}
+
+# upd_comp_stale <shell> <codeo-path>: generate the shell's completion with that codeo into
+# $upd_tmp/completion.<shell>, accepted only when non-empty and starting with "#". Returns 0 when the
+# installed file is missing or differs, 1 when it is identical or the completion cannot be generated (a
+# note on stderr, once). Writes nothing outside $upd_tmp.
+upd_comp_stale() {
+    local sh=$1 codeo_path=$2 tmp first
+    tmp=$upd_tmp/completion.$sh
+    if ! CODEO_NO_MAN_PAGE=1 "$codeo_path" completion "$sh" >"$tmp" 2>/dev/null </dev/null; then
+        upd_comp_note "$sh" "could not generate it with $codeo_path completion $sh"
+        return 1
+    fi
+    first=""
+    first=$(head -n 1 "$tmp" 2>/dev/null) || first=""
+    if [[ ! -s "$tmp" || "$first" != "#"* ]]; then
+        upd_comp_note "$sh" "$codeo_path completion $sh printed no completion script"
+        return 1
+    fi
+    ! cmp -s "$tmp" "$(upd_comp_target "$sh")" 2>/dev/null
 }
 
 # upd_completions <codeo-path>: install the bash and zsh completions, each generated by the newly installed
-# codeo through a file in $upd_tmp and accepted only when non-empty and starting with "#". The two shells are
+# codeo through a file in $upd_tmp (see upd_comp_stale). The two shells are
 # independent; a problem with one is a note on stderr and the other goes on. Always returns 0 and every step
-# is guarded, so nothing here can fail the update under set -e. A completion that is already identical (cmp -s)
+# is guarded, so nothing here can fail the update under set -e. A completion that is already identical
 # is left alone and not named; only a missing or different one is written, and an existing file changes only by
 # the final mv.
 upd_completions() {
-    local codeo_path=$1 sh tmp target dir first
+    local codeo_path=$1 sh tmp target dir
     if [[ -z "${HOME:-}" ]]; then
-        echo "codeo: note: HOME is not set; the bash and zsh completions were not updated" >&2 || true
+        if [[ -n "$upd_check" ]]; then upd_note "HOME is not set; the bash and zsh completions would not be updated"; else upd_note "HOME is not set; the bash and zsh completions were not updated"; fi
         return 0
     fi
     for sh in bash zsh; do
         tmp=$upd_tmp/completion.$sh
-        if [[ "$sh" == bash ]]; then
-            target=$HOME/.local/share/bash-completion/completions/codeo
-        else
-            target=$HOME/.local/share/zsh/site-functions/_codeo
-        fi
+        target=$(upd_comp_target "$sh")
         dir=${target%/*}
-        if ! CODEO_NO_MAN_PAGE=1 "$codeo_path" completion "$sh" >"$tmp" 2>/dev/null </dev/null; then
-            upd_comp_note "$sh" "could not generate it with $codeo_path completion $sh"
-            continue
-        fi
-        first=""
-        first=$(head -n 1 "$tmp" 2>/dev/null) || first=""
-        if [[ ! -s "$tmp" || "$first" != "#"* ]]; then
-            upd_comp_note "$sh" "$codeo_path completion $sh printed no completion script"
-            continue
-        fi
-        if cmp -s "$tmp" "$target" 2>/dev/null; then
-            continue
-        fi
+        upd_comp_stale "$sh" "$codeo_path" || continue
         if mkdir -p "$dir" 2>/dev/null && chmod 644 "$tmp" 2>/dev/null; then
             upd_say "installing $sh completion"
             if mv -f "$tmp" "$target" 2>/dev/null; then
@@ -2345,7 +2451,8 @@ upd_completions() {
 }
 
 # cmd_update: replace codeo and its six scripts, and the man page, with the release's files. The release's
-# SHA256SUMS is fetched first (one note when it has none). All six scripts are downloaded into a fresh
+# SHA256SUMS is fetched first (a note when it has none or CODEO_RAW_URL is set; any other failure refuses).
+# All six scripts are downloaded into a fresh
 # directory in the home directory, each verified against the sums, non-empty and starting with "#!", then the
 # man page (verified, non-empty, starting with "."); only then is anything installed, by upd_swap, which puts
 # everything back when a move fails. A man page that cannot be downloaded or installed is only a note on
@@ -2373,7 +2480,9 @@ cmd_update() {
     else
         upd_tmp=$(mktemp -d "$dir/.update.XXXXXX") || die "could not create a temporary directory in $dir"
     fi
-    if upd_fetch SHA256SUMS "$upd_tmp/SHA256SUMS"; then
+    if [[ -n "${CODEO_RAW_URL:-}" ]]; then
+        upd_note "CODEO_RAW_URL is set; the downloads were not verified"
+    elif upd_fetch_sums; then
         upd_sums_load
     else
         [[ "$(upd_mode)" == branch ]] || upd_note "this release publishes no SHA256SUMS; the downloads were not verified"
@@ -2411,7 +2520,7 @@ cmd_update() {
                 ;;
             *) inst=$dir/$name ;;
         esac
-        if cmp -s "$upd_tmp/$name" "$inst" 2>/dev/null; then
+        if cmp -s "$upd_tmp/$name" "$inst" 2>/dev/null && { [[ $name == codeo.1 || -x $inst ]]; }; then
             upd_hit[$name]=1
             kinds+=(hit) labels+=("Hit:$i") rests+=("$name")
         else
@@ -2421,6 +2530,30 @@ cmd_update() {
             kinds+=(get) labels+=("Get:$i") rests+=("$name [$(upd_size "$size")]")
         fi
     done
+    if [[ "$gets" -eq 0 && -n "$upd_check" ]]; then
+        # Every file is current, so the installed codeo is the release's: it generates the completions to compare.
+        local -a stale=()
+        if [[ -z "${HOME:-}" ]]; then
+            if [[ -n "$upd_check" ]]; then upd_note "HOME is not set; the bash and zsh completions would not be updated"; else upd_note "HOME is not set; the bash and zsh completions were not updated"; fi
+        else
+            for name in bash zsh; do
+                ! upd_comp_stale "$name" "$self" || stale+=("$name")
+            done
+        fi
+        if [[ "${#stale[@]}" -gt 0 ]]; then
+            for name in "${stale[@]}"; do
+                upd_say "$(upd_paint get "Would install $name completion")"
+            done
+            upd_say "$(upd_paint bold "codeo v$new_ver (files refreshed)")"
+            if [[ "${#stale[@]}" -eq 1 ]]; then
+                upd_say "1 file would change; run codeo update"
+            else
+                upd_say "${#stale[@]} files would change; run codeo update"
+            fi
+            upd_plugin_line "$new_ver"
+            exit "$UPD_AVAILABLE"
+        fi
+    fi
     if [[ "$gets" -eq 0 ]]; then
         upd_say "codeo is already the newest version (v$new_ver)."
         [[ -n "$upd_check" ]] || upd_completions "$self"
@@ -2782,9 +2915,12 @@ With one, save it in \fB$CODEO_HOME/default\fR; \fBcodeo issue\fR and \fBcodeo g
 .TP
 \fBcodeo update\fR [\fB\-\-version\fR \fItag\fR] [\fB\-q\fR|\fB\-\-quiet\fR] [\fB\-\-color\fR=\fIwhen\fR] [\fB\-\-dry\-run\fR|\fB\-\-check\fR]
 Download codeo, its six scripts and this man page.
-In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR), or from the release \fB\-\-version\fR names, never from \fBmain\fR; in any other project they come from its base branch (\fB@BASE_BRANCH@\fR) and \fB\-\-version\fR is a usage error.
-Each download is checked against the release's \fBSHA256SUMS\fR: a hash that does not match, or a file the sums leave out, is refused, and a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified (a project that downloads from its base branch prints no note).
-Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, and only when one cannot be put back does the message name the files that are new and those still old.
+In codeo's own repository they come from the highest release tag (\fBvX.Y.Z\fR), or from the release \fB\-\-version\fR names, never from \fBmain\fR; in any other project (an adopted project) they come from its base branch (\fB@BASE_BRANCH@\fR), which has no releases, and \fB\-\-version\fR is a usage error.
+Each download is checked against the \fBSHA256SUMS\fR published beside it: a hash that does not match, or a file the sums leave out, is refused.
+Only a 404 means that none is published: a release that publishes no \fBSHA256SUMS\fR prints one note and goes on unverified (a project that downloads from its base branch prints no note); any other status, a timeout or any other failure to fetch \fBSHA256SUMS\fR is refused, \fB\-\-check\fR included, with exit 1.
+With \fBCODEO_RAW_URL\fR set, \fBSHA256SUMS\fR is not fetched or checked and one note says so.
+Every download waits at most 10 seconds to connect and 60 seconds in all.
+Each script must also be non-empty and start with \fB#!\fR; only then are the files moved into place, codeo last, and a failed download, check or install leaves the installed files as they were: a move that fails puts the files already moved back, an interrupt during the install, inside a move too, does the same and exits 130 (SIGINT) or 143 (SIGTERM) (one before it installs nothing and exits the same way, one after it keeps the new files), and only when one cannot be put back does the message name the files that are new and those still old.
 The man page is installed as \fB$HOME/.local/share/man/man1/codeo.1\fR; a missing, invalid or unwritable page is one note on stderr and the update continues, but a page whose checksum does not match, or that \fBSHA256SUMS\fR omits, is refused like any other file.
 It then writes the bash and zsh completions, generated by the new codeo, to \fB$HOME/.local/share/bash\-completion/completions/codeo\fR and \fB$HOME/.local/share/zsh/site\-functions/_codeo\fR; a completion that is missing or differs is written and an identical one is left alone, and a problem with the page or with a completion is one note on stderr and the update continues.
 The output is apt-style: \fBGet:\fR\fIN\fR \fIfile\fR [\fIsize\fR] for a file that is written, \fBHit:\fR\fIN\fR \fIfile\fR for an identical one, \fBFetched\fR \fIN\fR \fBfiles\fR (\fIsize\fR) \fBin\fR \fIN\fR\fBs\fR, then \fBcodeo v\fR\fIA\fR \(-> \fBv\fR\fIB\fR.
@@ -2793,7 +2929,9 @@ A completion that is written adds \fBinstalling\fR \fIshell\fR \fBcompletion\fR 
 .br
 \fB\-q\fR, \fB\-\-quiet\fR print only errors.
 \fB\-\-color\fR=\fBauto\fR|\fBalways\fR|\fBnever\fR colours the output; \fBauto\fR colours a terminal unless \fBNO_COLOR\fR is set.
-\fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above, list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing), write nothing, and exit 100 when an update would change at least one file (a newer release, the same version with a differing file, or a host ahead of the latest release, which \fBupdate\fR moves back) and 0 when every file is identical.
+\fB\-\-dry\-run\fR and \fB\-\-check\fR are one option: they download and verify as above, list what would change (\fBWould get:\fR\fIN\fR for a file that differs or is missing), write nothing, and exit 100 when an update would change something and 0 when nothing differs.
+When the eight files are identical, \fB\-\-check\fR also lists \fBWould install\fR \fIshell\fR \fBcompletion\fR for a completion that is missing or differs, and exits 100 for it; when any of the eight differs it does not look at the completions.
+It exits 100 for a newer release, the same version with a differing file, a missing or differing completion, or (in codeo's own repository) a host ahead of the latest release, which \fBupdate\fR moves back.
 .TP
 \fBcodeo serve\fR \fBinstall\fR|\fBuninstall\fR|\fBcheck\fR
 .br
@@ -2856,7 +2994,7 @@ Print only errors (\fBupdate\fR); notes are silenced too.
 Colour the output: \fBauto\fR (a terminal, unless \fBNO_COLOR\fR is set), \fBalways\fR or \fBnever\fR (\fBupdate\fR).
 .TP
 \fB\-\-dry\-run\fR, \fB\-\-check\fR
-List what \fBupdate\fR would change and write nothing; exit 100 when it would change at least one file, 0 when nothing differs.
+List what \fBupdate\fR would change, a missing or differing completion included, and write nothing; exit 100 when it would change something, 0 when nothing differs.
 .TP
 \fB\-\-\fR
 End of options; an argument after it that begins with \- is a usage error.
@@ -2866,13 +3004,13 @@ End of options; an argument after it that begins with \- is a usage error.
 Success; for \fBrm\fR, removed or nothing to remove.
 .TP
 .B 1
-A failure: a refusal, a failed download or lookup, a failed step of \fBgo\fR, a failed proof of \fBdone\fR, or docker or sbx failing to list in \fBcodeo list\fR, which still prints what it can.
+A failure: a refusal, a failed download or lookup, a \fBSHA256SUMS\fR that cannot be fetched, a failed step of \fBgo\fR, a failed proof of \fBdone\fR, or docker or sbx failing to list in \fBcodeo list\fR, which still prints what it can.
 .TP
 .B 2
 A usage error.
 .TP
 .B 100
-\fBupdate \-\-check\fR found that an update would change at least one file: a newer release, the same version with a differing file, or a host ahead of the latest release, which \fBupdate\fR moves back; nothing is installed.
+\fBupdate \-\-check\fR found that an update would change something: a newer release, the same version with a differing file, a missing or differing completion, or (in codeo's own repository) a host ahead of the latest release, which \fBupdate\fR moves back; nothing is installed.
 \fBupdate\fR \fB\-\-check\fR exits 0 when nothing differs.
 .TP
 .B 130
@@ -2895,7 +3033,7 @@ Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); wi
 The login names the containers (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR and \fBgit\fR credential volumes (\fB@CODENAME@\-gh\-\fIowner\fR, \fB@CODENAME@\-git\-\fIowner\fR).
 .TP
 .B CODEO_RAW_URL
-The whole base URL \fBcodeo update\fR downloads from, the scripts, the man page and \fBSHA256SUMS\fR; no release is looked up, and \fB\-\-version\fR with it is a usage error.
+The whole base URL \fBcodeo update\fR downloads from, the scripts and the man page; no release is looked up, \fBSHA256SUMS\fR is not checked, and \fB\-\-version\fR with it is a usage error.
 The command also uses it, defaulting to the repository's main branch, to fetch a script that is missing from the home directory.
 .TP
 .B CODEO_SERVE_HOME
@@ -2905,7 +3043,7 @@ Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else
 The sshd port the home container connects to (default 22), read by \fBcodeo serve install\fR.
 .TP
 .B CODEO_REPO_URL
-The repository codeo clones and records removals against, and the one \fBcodeo update\fR reads the release tags from in codeo's own repository.
+The repository codeo clones and records removals against, and the one \fBcodeo update\fR reads the release tags from in codeo's own repository; the files come from @REPO_SLUG@ at that tag.
 When set, the image is built from the remote unless \fBCODEO_CONTEXT\fR is set.
 .TP
 .B CODEO_TRACK
@@ -2926,6 +3064,9 @@ The home checkout \fBcodeo go\fR and \fBcodeo done\fR work in.
 .TP
 .B CODEO_CODE
 The VS Code program \fBcodeo open\fR starts.
+.TP
+.B CODEO_ROOT
+The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo update\fR reads it for the plugin version.
 .TP
 .B HOME
 Where \fBcodeo update\fR installs this page (\fB$HOME/.local/share/man/man1\fR) and the completions (\fB$HOME/.local/share/bash\-completion/completions\fR, \fB$HOME/.local/share/zsh/site\-functions\fR).
