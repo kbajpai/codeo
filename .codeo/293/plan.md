@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q6 are answered (all "go with your picks"). The plan is drafted at `.codeo/293/plan-draft.md` (ten tasks, one pull request) and waits for the engineer's approval; nothing is written under `docs/plans/` until then. The startup failure of `qc-verdict.yml` has no reason in the API, so Task 8 starts with a probe branch to find it and stops back to the engineer if the cause is not in the file. Two issue items are already correct in the tree and are reported, not edited: the "27-line output" (the page says 29 and the block holds 29) and `docs/skills.md:320` (it already counts and names `tools`).
+Complete. Q1-Q6 answered, the plan approved and written to `docs/plans/2026-12-07-open-doctor-ruleset-doc-findings-293.md` (unstaged), the footprint checked (no overlap) and the `skill:doctor` lease taken. The next step is `/codeo:implement`. One piece of later work has no issue yet: see `## Notes`.
 
 ## Questions
 
@@ -83,6 +83,27 @@ Go with your picks (the engineer, in the session on 2026-12-07): option A, one p
 
 - 2026-12-07 — `gh api repos/kbajpai/codeo/actions/workflows/qc-verdict.yml/runs`: 26 runs, all `pull_request_target`, all `startup_failure`; the first on 2026-12-04. `gh api …/commits/<head of #306>/check-runs` shows `qc-verdict` and `tests`, both from the `ci` run.
 - 2026-12-07 — `bash tools/rulesets.sh check` here reports the live rulesets differ from the files (`default branch` rules and bypass actors differ; `issue branches` not found live). Applying them is the post-merge host step the issue puts out of scope.
+- 2026-12-07 — later work, no issue number (the role check refuses `/codeo:issue` in this container; file it in the home checkout): remove the head-run `qc-verdict` job from `.github/workflows/ci.yml` once the fixed `.github/workflows/qc-verdict.yml` is on `main` and a live pull request shows it reporting `qc-verdict` as success; check it on that pull request (the first acceptance criterion of #293 is met when this merges).
+
+## Outcome
+
+**Plan file:** `docs/plans/2026-12-07-open-doctor-ruleset-doc-findings-293.md` (left unstaged for the engineer's review).
+
+**Shape:** an executable plan under `$PLANS` (ten tasks, one pull request, each task failing test first with its named pattern run and the whole suite as proof). No separate reference doc: there is no standing decision beyond the six answers, which the plan carries in a Decisions table. A Mermaid flowchart shows how a ruleset is judged to apply to a ref.
+
+**Decisions (Q1-Q6, all "go with your picks", engineer, 2026-12-07):**
+- Q1 — two pull requests: this one fixes `qc-verdict.yml` (startup failure found by a probe branch, `edited` trigger, fetch the event's SHA) and keeps `ci.yml`'s head-run job; the job's removal is later work, recorded under `## Notes` with no issue number because the role check refuses `/codeo:issue` here. Rejected: one pull request for both; a scratch-repository proof first.
+- Q2 — the default branch's `plugin.sha` is not binding; the docs say so; `codeo-init.sh` writes `plugin.sha`. Rejected: no downgrade; fully binding.
+- Q3 — `ruleset-tags` is judged only when `plugin.repo` names this repository. Rejected: keep everywhere; drop outside this repository.
+- Q4 — `qc-verdict` must come from GitHub Actions, any other required check needs some integration id. Rejected: Actions for all; a config key.
+- Q5 — `doctor` asks origin for the default branch when `origin/HEAD` is unset and never fetches. Rejected: fetch as `plugins.sh` does.
+- Q6 — one pull request. Rejected: split by area.
+
+**Found already correct, not edited:** the "29-line output" summary in `docs/setting-up.md` (the block holds 29 lines) and `docs/skills.md:320` (it names `tools`).
+
+**Documentation pages the plan changes:** `docs/troubleshooting.md`, `docs/configuration.md`, `docs/setting-up.md`, `docs/container-templates.md`, `skills/doctor/SKILL.md`. No wiki module.
+
+**Intake questions resolved here:** none. The `skill:doctor` lease is held for #293. No overlap was raised: #289, #292 and #299 were at `init` with no footprint.
 
 ### Footprint
 
@@ -93,11 +114,8 @@ exclusive:  skill:doctor
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-07 — Q1-Q6 raised · cost: codeo 1.1.0 · 4m · fable-5-2 140k in + 2.1M cached / 16k out
 - 2026-12-07 — Q1-Q6 answered; plan drafted at .codeo/293/plan-draft.md, awaiting approval · cost: codeo 1.1.0 · 12m · fable-5-2 + sonnet-5-5 (see usage.sh)
+- 2026-12-07 — planned: docs/plans/2026-12-07-open-doctor-ruleset-doc-findings-293.md · cost: codeo 1.1.0 · 4m · sonnet-5-5 189k in + 2.1M cached / 31k out
