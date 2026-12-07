@@ -100,6 +100,15 @@ Round 2, settled by this step (not asked): the corrected `CODEO_PLUGIN_URL` sent
 
 No other workflow is in flight (`inflight.sh --except 301`), so there is no overlap to raise yet.
 
+### Footprint
+
+```
+files:      tests/env-docs.test.sh, tests/env-allow.tsv, tests/codeo-help.test.sh, tests/manpage.test.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, docs/setting-up.md, .devcontainer/README.md, changelog.d/301.md, docs/plans/2026-12-07-document-codeo-variables-301.md, docs/plans/2026-12-07-document-codeo-variables-301-round-2.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 | | |
@@ -116,15 +125,6 @@ No other workflow is in flight (`inflight.sh --except 301`), so there is no over
 **Documentation pages changed.** `docs/setting-up.md` (two paragraphs), `.devcontainer/README.md` (one section). Man page and `codeo serve --help` via the templates.
 
 **Finding for the implementer.** `tests/codeo-help.test.sh:234` pins serve's exact ENVIRONMENT set and changes with Task 2.
-
-### Footprint
-
-```
-files:      tests/env-docs.test.sh, tests/env-allow.tsv, tests/codeo-help.test.sh, tests/manpage.test.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, docs/setting-up.md, .devcontainer/README.md, changelog.d/301.md, docs/plans/2026-12-07-document-codeo-variables-301.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
 
 ## Log
 
