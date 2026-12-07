@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 graded the merged tree: the build and the suite pass apart from `init.test.sh` (fails on `origin/main` too), every acceptance criterion is met, and the independent review found one documentation defect that blocks (F1) and four minors. Sent back to `/codeo:implement` for F1 and the minors that touch the same lines.
+Round 3 graded the tree with F1-F4 fixed: the build and the suite pass apart from `init.test.sh` (it fails on `origin/main` too), every acceptance criterion is met, and F1-F4 are confirmed fixed. The independent review found one more untrue sentence, in `.devcontainer/README.md` (F6, blocking), and minors. Sent back to `/codeo:implement` for F6.
 
 ## Questions
 
@@ -106,7 +106,59 @@ Declined by the reviewer as out of scope and accepted here: skipping verificatio
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-07
+
+Graded base: ecbe9ceaaac68ae6648393b578ff500240fb422a
+
+The sync printed `sync-main: the branch already contains origin/main`: no `Behind:` line.
+
+**Commands.**
+
+```
+$ bash scripts/overlap.sh 289           -> (nothing), exit 0
+$ bash scripts/overlap.sh --outside 289 -> (nothing), exit 0
+$ bash scripts/scope.sh origin/main HEAD
+scope: suite shell needed for unclassified paths: .codeo/289/*.md, CHANGELOG.md, changelog.d/289.md,
+  templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1
+suite.shell=true
+$ true                                   (the shell suite's build) -> exit 0
+$ bash tests/run.sh
+=== FAIL: init.test.sh
+failed: init.test.sh
+(exit 1)
+```
+
+Every other test file passes; `init.test.sh` fails the same way on a clean worktree of `origin/main` (environmental: it needs the network and the host image), as at round 2. The independent reviewer also ran `tests/codeo-command.test.sh` whole: all cases passed. No invariants file is configured and the overlay has no further rules.
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | 404 on `SHA256SUMS` proceeds with the note; 500 or timeout refuses with "nothing changed". | met | `upd_fetch_sums`; `t_update_sums_fetch_failure_refuses` (500, timeout, curl exit 6, update and `--check`: exit 1, exact message, installed files unchanged, one curl call), `t_update_no_sums_is_one_note` |
+| 2 | `update` and `update --check` never execute a cwd `codeo-root.sh`. | met | `upd_plugin_root` only tests existence; `t_update_never_runs_the_projects_root_script`, `t_plugin_root_matches_codeo_root_sh` (8 scenarios) |
+| 3 | A fetch that hangs ends within the timeout. | met | `fetch_curl` carries every download, `t_every_fetch_has_timeouts`; `t_update_hung_fetch_ends_within_the_timeout` (stubbed curl); the reviewer's earlier real-curl run against a local server (round 2) and this round's read of `fetch_curl` agree |
+| 4 | A signal during the last `mv` leaves every installed file unchanged and exits 130. | met | `upd_swap`; `t_update_interrupt_inside_mv_changes_nothing` (moves 1-8, TERM), `t_update_signal_during_swap_changes_nothing` |
+| 5 | `--check` exits 100 when a completion file is missing or stale. | met | `upd_comp_stale`; `t_check_missing_completion_is_a_change`, `t_check_stale_completion_is_a_change`, `t_check_completion_not_listed_when_a_file_differs` |
+| 6 | The two wording defects are gone. | met | `grep -n "the files it downloaded\|codeo --check" docs/updating.md CHANGELOG.md` finds nothing; `t_updating_docs_have_no_known_wording_defects` |
+| 7 | The documented behaviour of `CODEO_RAW_URL` matches the code for a branch. | met | `cmd_update` skips the sums with one note in both modes; help, `codeo.1`, README and `docs/updating.md` agree; `t_update_raw_url_skips_the_sums`, `t_update_raw_url_with_an_adopted_command_skips_the_sums` |
+| 8 | The suite passes. | met, bar one environmental failure | `bash tests/run.sh` above |
+
+**Round 2 findings.** F1 (blocking in round 2) — fixed by `6852ce4`: the network-failure paragraph is under `## Updating the codeo host command` and names the messages the code prints (`cannot read the releases`; `could not fetch SHA256SUMS: timed out`, `curl exit N`, `HTTP N`; `could not download <url>` for a later file). F2 (partly) — fixed in `docs/updating.md`, the help and `codeo.1`, but not in the README (F6 below). F3, F4 — fixed by `6852ce4` (the `--check` completion notes say "would not be updated"; the `upd_plugin_root` comment says what is true). F5 — left, as the implementer said it would be.
+
+**Documentation check.** `docs/updating.md`, the `update` help and `codeo.1` agree with the code, including every quoted message. `.devcontainer/README.md` does not on one sentence (F6).
+
+**Findings.**
+
+- **F6 — blocking, `/codeo:implement`'s.** `.devcontainer/README.md` line 233 (the `codeo update` paragraph) says "an interrupt at any point, inside a move too, restores everything and exits 130, or 143 for SIGTERM". That is the claim F2 asked to limit: an interrupt after the swap (while completions are written or the plugin line prints) keeps the new files, and one before it has nothing to restore and prints nothing (`trap 'exit 130' INT`, `cmd_update`). Round 3's fix changed the three other places and missed the README, which the plan's Task 7 also names, so the pages now contradict each other and the code. Fix: use the before/during/after wording of `docs/updating.md`, and run the usual `man-embed`/stamp/force only if a template changes (the README is not generated).
+- **F7 — non-blocking, `/codeo:implement`'s.** `docs/updating.md` line 217 reads as if the whole run is bounded by the 10 and 60 second limits, and that "the first failure is reading the releases". The release lookup (`upd_git`) is bounded by `timeout 20` only where `timeout` is installed, which stock macOS lacks. The lookup predates this change, so the code is outside the issue; the sentence should say the lookup gives up after 20 seconds where `timeout` exists.
+- **F8 — non-blocking, `/codeo:implement`'s.** The `else` branch at `templates/containers/.devcontainer/codeo` line 2537 (the "were not updated" text under `if [[ -n "$upd_check" ]]`) can never run: the block is already inside the `gets -eq 0 && -n upd_check` test. Harmless; the same dead branch exists in `upd_comp_note` (round 3's own note).
+- **F9 — non-blocking, `/codeo:implement`'s.** `update --help` ENVIRONMENT does not list `CODEO_ROOT` or `CLAUDE_CONFIG_DIR`, which the plugin line now depends on; both are in the overview help and `docs/updating.md`, so this is an omission, not a falsehood.
+- **F10 — non-blocking.** `t_update_hung_fetch_ends_within_the_timeout`'s name claims more than a stub can show (same as F5); a second Ctrl-C during the rollback kills a `mv` inside `upd_undo` and reports "update failed part-way" with exit 130, which is accurate. Recorded, no action.
+
+Declined by the reviewer as out of scope and accepted here: concurrent runs, signing `SHA256SUMS`, pre-release tags, symlinked scripts; `plugin_root` in `cmd_issue` and `go` (outside `codeo update`); a non-atomic cross-filesystem `mv` during rollback (earlier behaviour); the `-q` and non-executable behaviour changes (documented and tested). No issue was filed from this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-07 — round 1: stopped at step 2, merge conflict with origin/main (#292, #299) in the codeo templates, back to /codeo:implement · cost: codeo 1.1.0 · 1m · opus-5-5 322k in + 706k cached / 3k out
 - 2026-12-07 — round 2: graded the merged tree, criteria 1-8 met, F1 blocking (untrue error messages in docs/updating.md), back to /codeo:implement · cost: codeo 1.1.0 · 7m · opus-5-5 295k in + 4.5M cached / 24k out · sonnet-5-5 167k in + 1.1M cached / 5k out
+- 2026-12-07 — round 3: criteria 1-8 met, F1-F4 fixed, F6 blocking (README still says an interrupt at any point restores everything), back to /codeo:implement · cost: codeo 1.1.0 · 11m · opus-5-5 345k in + 3.2M cached / 20k out · sonnet-5-5 29k in + 1.2M cached / 5k out
