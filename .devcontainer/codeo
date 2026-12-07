@@ -1978,7 +1978,7 @@ upd_cleanup() {
 # upd_man_note <what>: one stderr note that the man page was not updated. A failed write is harmless: a man
 # page problem must never fail the update.
 upd_man_note() {
-    upd_note "$1; the man page was not updated"
+    if [[ -n "$upd_check" ]]; then upd_note "$1; the man page would not be updated"; else upd_note "$1; the man page was not updated"; fi
 }
 
 # upd_version upd_quiet upd_color upd_check: the options of codeo update (set by upd_parse_args).
@@ -2272,6 +2272,9 @@ declare -A upd_hit=()
 # upd_sig: the status (130 INT, 143 TERM) of a signal that arrived while upd_swap moves files, else "".
 upd_sig=""
 
+# upd_be <n>: "is" for one, else "are".
+upd_be() { [[ "$1" -eq 1 ]] && echo is || echo are; }
+
 # upd_undo <message> <status>: upd_swap's rollback (it reads upd_swap's names, dests and moved by dynamic scope).
 # The files already moved are put back from the backup in reverse order (a file that did not exist is
 # removed), then the update dies with <message> and <status>; only when putting one back fails does it name
@@ -2291,7 +2294,7 @@ upd_undo() {
     for n in "${names[@]}"; do
         [[ " ${stuck[*]} " == *" $n "* ]] || still+=("$n")
     done
-    die "update failed part-way: $(upd_join "${stuck[@]}") are new, $(upd_join "${still[@]}") are still old; run codeo update again to finish" "$2"
+    die "update failed part-way: $(upd_join "${stuck[@]}") $(upd_be "${#stuck[@]}") new, $(upd_join "${still[@]}") $(upd_be "${#still[@]}") still old; run codeo update again to finish" "$2"
 }
 
 # upd_swap <dir> <self>: install the verified files from $upd_tmp (and $upd_new, the new codeo) all or nothing:
@@ -2360,7 +2363,7 @@ upd_swap() {
 # upd_comp_note <shell> <what>: one stderr note that a shell's completion was not updated. A failed write is
 # harmless: a completion problem must never fail the update.
 upd_comp_note() {
-    echo "codeo: note: $2; the $1 completion was not updated" >&2 || true
+    upd_note "$2; the $1 completion was not updated"
 }
 
 # upd_comp_target <shell>: where the shell's completion is installed (HOME must be set).
@@ -2401,7 +2404,7 @@ upd_comp_stale() {
 upd_completions() {
     local codeo_path=$1 sh tmp target dir
     if [[ -z "${HOME:-}" ]]; then
-        echo "codeo: note: HOME is not set; the bash and zsh completions were not updated" >&2 || true
+        upd_note "HOME is not set; the bash and zsh completions were not updated"
         return 0
     fi
     for sh in bash zsh; do
@@ -2493,7 +2496,7 @@ cmd_update() {
                 ;;
             *) inst=$dir/$name ;;
         esac
-        if cmp -s "$upd_tmp/$name" "$inst" 2>/dev/null; then
+        if cmp -s "$upd_tmp/$name" "$inst" 2>/dev/null && { [[ $name == codeo.1 || -x $inst ]]; }; then
             upd_hit[$name]=1
             kinds+=(hit) labels+=("Hit:$i") rests+=("$name")
         else
@@ -2507,7 +2510,7 @@ cmd_update() {
         # Every file is current, so the installed codeo is the release's: it generates the completions to compare.
         local -a stale=()
         if [[ -z "${HOME:-}" ]]; then
-            echo "codeo: note: HOME is not set; the bash and zsh completions were not updated" >&2 || true
+            upd_note "HOME is not set; the bash and zsh completions were not updated"
         else
             for name in bash zsh; do
                 ! upd_comp_stale "$name" "$self" || stale+=("$name")

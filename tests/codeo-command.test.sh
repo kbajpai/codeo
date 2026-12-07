@@ -1713,6 +1713,7 @@ update_same_everything() {
     for f in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh; do
         cp "$cm_home/$f" "$cm_dir/body_$f"
     done
+    chmod +x "$cm_home"/codeo-*.sh
     cp "$cm_dir/inst/codeo" "$cm_dir/body_codeo"
     mkdir -p "$cm_dir/h/.local/share/man/man1"
     printf '.TH CODEO 1\n.SH NAME\ncodeo\n' >"$(update_man)"
@@ -2189,7 +2190,7 @@ t_check_man_page_problem_is_a_note() {
     echo codeo.1 >"$cm_dir/fail"
     cm_run update --check
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
-    [[ "$(wc -l <"$cm_dir/err")" -eq 1 && "$cm_err" == "codeo: note: could not download "*"codeo.1; the man page was not updated" ]] || fail "stderr: $cm_err"
+    [[ "$(wc -l <"$cm_dir/err")" -eq 1 && "$cm_err" == "codeo: note: could not download "*"codeo.1; the man page would not be updated" ]] || fail "stderr: $cm_err"
     [[ "$cm_out" == "codeo is already the newest version ("* ]] || fail "stdout: $cm_out"
     ! grep -q 'codeo.1' <<<"$cm_out" || fail "man page listed: $cm_out"
     printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
@@ -2646,6 +2647,47 @@ t_update_completion_home_unset() {
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
 }
 
+t_update_quiet_silences_completion_notes() {
+    update_setup "$current"
+    update_serve_codeo 'case "$1" in completion) exit 1 ;; esac'
+    cm_run update -q
+    [[ "$cm_status" -eq 0 && -z "$cm_out" && -z "$cm_err" ]] || fail "-q, completion fails: $cm_status $cm_out / $cm_err"
+    update_setup "$current-nohome"
+    printf '#!/bin/bash\nunset HOME\nexec "%s" "%s/inst/codeo" "$@"\n' "$bash_abs" "$cm_dir" >"$cm_dir/wrap"
+    chmod +x "$cm_dir/wrap"
+    cm_script="$cm_dir/wrap"
+    cm_run update -q
+    [[ "$cm_status" -eq 0 && -z "$cm_out" && -z "$cm_err" ]] || fail "-q, HOME unset: $cm_status $cm_out / $cm_err"
+}
+
+t_check_home_unset_notes_and_lists_nothing() {
+    check_setup
+    printf '#!/bin/bash\nunset HOME\nexec "%s" "%s/inst/codeo" "$@"\n' "$bash_abs" "$cm_dir" >"$cm_dir/wrap"
+    chmod +x "$cm_dir/wrap"
+    cm_script="$cm_dir/wrap"
+    cm_run update --check
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" == "codeo: note: HOME is not set; the bash and zsh completions were not updated" ]] || fail "stderr: $cm_err"
+    ! grep -qiE 'would|Get:' <<<"$cm_out" || fail "something listed: $cm_out"
+}
+
+t_update_non_executable_identical_script_is_installed() {
+    check_setup
+    chmod 644 "$cm_home/codeo-host.sh"
+    cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "--check: exit $cm_status: $cm_err"
+    grep -q '^Would get:3 codeo-host.sh ' <<<"$cm_out" || fail "--check: stdout: $cm_out"
+    grep -q '^Hit:5 codeo-serve.sh$' <<<"$cm_out" || fail "--check: serve not a hit: $cm_out"
+    grep -q '^Hit:8 codeo.1$' <<<"$cm_out" || fail "--check: man page not a hit: $cm_out"
+    [[ ! -x "$cm_home/codeo-host.sh" ]] || fail "--check changed the mode"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q '^Get:3 codeo-host.sh ' <<<"$cm_out" || fail "stdout: $cm_out"
+    grep -q '^Hit:8 codeo.1$' <<<"$cm_out" || fail "man page not a hit: $cm_out"
+    [[ -x "$cm_home/codeo-host.sh" ]] || fail "codeo-host.sh not executable after update"
+    [[ "$(stat -c %a "$cm_home/codeo-host.sh")" == 755 ]] || fail "mode is not 755"
+}
+
 t_first_use_downloads_codeo_host() {
     cm_setup "$current"
     rm -f "$cm_home"/*.sh
@@ -3087,11 +3129,23 @@ t_update_rollback_failure_names_files() {
     echo "3 4" >"$cm_dir/mv_fail_at"
     cm_run update
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == "codeo: update failed part-way: codeo-sandbox.sh are new, codeo-container.sh, codeo-host.sh, codeo-track.sh, codeo-serve.sh, codeo-pool.sh, codeo.1, codeo are still old; run codeo update again to finish" ]] ||
+    [[ "$cm_err" == "codeo: update failed part-way: codeo-sandbox.sh is new, codeo-container.sh, codeo-host.sh, codeo-track.sh, codeo-serve.sh, codeo-pool.sh, codeo.1, codeo are still old; run codeo update again to finish" ]] ||
         fail "stderr: $cm_err"
     [[ "$(wc -l <"$cm_dir/err")" -eq 1 ]] || fail "stderr is not one line"
     [[ -z "$(find "$cm_home" -name '.update.*')" ]] || fail "temp directory left"
     [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo"
+}
+
+# One file moved and one left: the lists say "is" on both sides.
+t_update_rollback_failure_one_each() {
+    update_same_everything
+    printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
+    update_codeo_body 9.9.9 >"$cm_dir/body_codeo"
+    echo "2 3" >"$cm_dir/mv_fail_at"
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    [[ "$cm_err" == "codeo: update failed part-way: codeo-container.sh is new, codeo is still old; run codeo update again to finish" ]] ||
+        fail "stderr: $cm_err"
 }
 
 t_relative_overrides_made_absolute() {
@@ -5274,6 +5328,9 @@ cases=(
     t_update_completion_not_a_comment_is_refused
     t_update_completion_unwritable_directory
     t_update_completion_home_unset
+    t_update_quiet_silences_completion_notes
+    t_check_home_unset_notes_and_lists_nothing
+    t_update_non_executable_identical_script_is_installed
     t_update_installs_the_man_page
     t_bootstrap_installs_a_missing_man_page
     t_bootstrap_leaves_an_existing_page
@@ -5449,6 +5506,7 @@ cases=(
     t_update_signal_during_swap_changes_nothing
     t_update_interrupt_inside_mv_changes_nothing
     t_update_rollback_failure_names_files
+    t_update_rollback_failure_one_each
     t_keychain_missing_file_goes_on
     t_init_check_finds_codeo_init_past_noise
     t_init_check_names_slash_commands_seen
