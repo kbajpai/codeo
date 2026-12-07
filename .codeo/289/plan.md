@@ -98,6 +98,23 @@ Proceed & Coordinate (the engineer, in the session on 2026-12-07): option A, pro
   - `home_clone` and `plugin_root` also run a script of the checkout they are pointed at (`role.sh`, `codeo-root.sh`). That is `codeo go` and `codeo home` acting on the clone the engineer names as theirs, #262's reviewer called it existing behaviour, and the issue asks only for `update`; it is left alone and not filed.
   - Shape: an implementation plan `docs/plans/2026-12-07-harden-codeo-update-289.md`, no reference doc. Code changes go into `templates/containers/.devcontainer/codeo` and are rendered to `.devcontainer/codeo`; the embedded man page follows `codeo.1`. Each change is written test first in `tests/codeo-command.test.sh`. Documentation tasks: `docs/updating.md` (with its flowchart), `.devcontainer/README.md`, `codeo.1`, the help, `changelog.d/289.md`. No task runs on your host and none needs a lease; no file falls under the `skill` resource, so `exclusive:` is `none`.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-07-harden-codeo-update-289.md`, approved 2026-12-07 and left unstaged. Shape: an executable plan under `docs/plans/` with no reference doc; eight tasks, code in the template `templates/containers/.devcontainer/codeo` rendered to `.devcontainer/codeo`.
+
+**Decisions.**
+- Q1 A: `CODEO_RAW_URL` skips the `SHA256SUMS` fetch with one note. Without it only a 404 means "none published"; any other status, a timeout or a `curl` error refuses with "nothing changed", `--check` included (intake Q1 A).
+- Q2 A: the plugin line reads the plugin registry with `jq` by the rule of `codeo-root.sh` and never runs a file from the current directory; a test keeps the two answers equal.
+- Q3 A: the one `codeo --check` phrase is corrected in `CHANGELOG.md` line 62 as an exception to "assemble only"; `changelog.d/289.md` records it.
+- Q4 A: `--check` compares the completions, by running the installed `codeo`, only when all eight files are identical; it lists `Would install <shell> completion` and exits 100.
+- Q5 A: the two other `curl` calls (`home`, `issue`, `open`) share the timeouts, through one `fetch_curl` (10 s connect, 60 s total; plain variables, no new `CODEO_*` setting).
+- Interrupt inside `mv` exits 130/143 after rollback; `-q` silences completion notes; one-file rollback wording; a non-executable identical script is a `Get`; `--check` man note says "would not be updated"; release wording scoped to codeo's own repository.
+- Q6 and Q7: proceed and coordinate with #292 (seven shared files) and #293 (`templates/containers.manifest`): the second branch to merge re-runs `man-embed.sh`, `containers.sh --stamp` and `--force`.
+- Documentation moved: `docs/updating.md` (with its flowchart), `.devcontainer/README.md`, the `update` help, `codeo.1`, `CHANGELOG.md` line 62, `changelog.d/289.md`. No wiki module.
+- Intake questions resolved here: none left open.
+
+**Options rejected.** Keeping `SHA256SUMS` verification under `CODEO_RAW_URL` with a docs-only restriction (the documented branch command would stay broken); verifying and skipping on a mismatch; dropping the installed-plugin clause; running a trusted `codeo-root.sh` (no host copy exists); leaving the released changelog text; always running the downloaded `codeo` under `--check`; filing the two other `curl` calls separately; a Python socket for the hang test (repo rule: plain bash).
+
 ### Footprint
 
 ```
@@ -107,10 +124,8 @@ exclusive:  none
 sequenced:  beside #292 — seven files shared: templates/containers/.devcontainer/codeo, its rendered copy, codeo.1, tests/codeo-command.test.sh, .devcontainer/README.md, templates/containers.manifest (Q6); beside #293 — templates/containers.manifest (Q7)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-07 — Q1-Q5 raised · cost: codeo 1.1.0 · 4m · fable-5-2 118k in + 1.2M cached / 18k out
+- 2026-12-07 — Q6-Q7 raised (overlaps with #292 and #293) · cost: codeo 1.1.0 · 2m · sonnet-5-5 20k in + 300k cached / 3k out
+- 2026-12-07 — planned: docs/plans/2026-12-07-harden-codeo-update-289.md · cost: codeo 1.1.0 · 13m · sonnet-5-5 167k in + 3M cached / 34k out
