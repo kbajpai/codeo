@@ -1625,6 +1625,12 @@ d=${0%/bin/*}
 echo "mv $*" >>"$d/calls"
 n=$(grep -c "^mv " "$d/calls")
 for k in $(cat "$d/mv_fail_at" 2>/dev/null); do [[ "$n" == "$k" ]] && exit 1; done
+# mv_int_at "<n> [signal]": on call n, signal the codeo process (this script's parent) and die as a killed mv does, without moving.
+if read -r ik ig <"$d/mv_int_at" 2>/dev/null && [[ "$n" == "$ik" ]]; then
+    kill -"${ig:-INT}" "$PPID"
+    [[ "${ig:-INT}" == TERM ]] && exit 143
+    exit 130
+fi
 /bin/mv "$@" || exit $?
 # mv_sig_at "<n> <signal>": after the real move of call n, signal the codeo process (this script's parent).
 if read -r sk sg <"$d/mv_sig_at" 2>/dev/null && [[ "$n" == "$sk" ]]; then kill -"$sg" "$PPID"; fi
@@ -2982,6 +2988,30 @@ t_update_signal_during_swap_changes_nothing() {
     [[ "$cm_status" -eq 143 ]] || fail "TERM: exit $cm_status, want 143: $cm_err"
     [[ "$cm_err" == "codeo: interrupted; nothing was changed" ]] || fail "TERM: stderr: $cm_err"
     [[ "$(update_snapshot)" == "$before" ]] || fail "TERM: installed files changed"
+}
+
+# A Ctrl-C that kills the mv itself (status 130, 143 for TERM) is an interrupt too: roll back, exit with the signal.
+t_update_interrupt_inside_mv_changes_nothing() {
+    local n before
+    for n in 1 2 3 4 5 6 7 8; do
+        update_setup "$current-$n"
+        echo "$n" >"$cm_dir/mv_int_at"
+        before=$(update_snapshot)
+        cm_run update
+        [[ "$cm_status" -eq 130 ]] || fail "INT in mv $n: exit $cm_status, want 130: $cm_err"
+        [[ "$cm_err" == "codeo: interrupted; nothing was changed" ]] || fail "INT in mv $n: stderr: $cm_err"
+        [[ "$(wc -l <"$cm_dir/err")" -eq 1 ]] || fail "INT in mv $n: stderr is not one line"
+        [[ "$(update_snapshot)" == "$before" ]] || fail "INT in mv $n: installed files changed"
+        [[ -z "$(find "$cm_home" -mindepth 1 \( -name '.update.*' -o -name '*.part' \))" ]] || fail "INT in mv $n: leftovers"
+        [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "INT in mv $n: inst holds more than codeo"
+    done
+    update_setup "$current-term"
+    echo "3 TERM" >"$cm_dir/mv_int_at"
+    before=$(update_snapshot)
+    cm_run update
+    [[ "$cm_status" -eq 143 ]] || fail "TERM in mv: exit $cm_status, want 143: $cm_err"
+    [[ "$cm_err" == "codeo: interrupted; nothing was changed" ]] || fail "TERM in mv: stderr: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "TERM in mv: installed files changed"
 }
 
 t_update_rollback_failure_names_files() {
@@ -5345,6 +5375,7 @@ cases=(
     t_update_shasum_fallback
     t_update_failure_at_any_mv_changes_nothing
     t_update_signal_during_swap_changes_nothing
+    t_update_interrupt_inside_mv_changes_nothing
     t_update_rollback_failure_names_files
     t_keychain_missing_file_goes_on
     t_init_check_finds_codeo_init_past_noise

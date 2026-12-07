@@ -2301,7 +2301,7 @@ upd_undo() {
 # fails does it name which files are new and which old. The man page is a note on failure, not a refusal, and
 # is left out of the swap then.
 upd_swap() {
-    local dir=$1 self=$2 man_dir i name
+    local dir=$1 self=$2 man_dir i name rc
     local -a names=() srcs=() dests=() moved=()
     mkdir -p "$upd_tmp/old" || die "could not create a temporary directory in $dir"
     for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh; do
@@ -2341,6 +2341,8 @@ upd_swap() {
     for i in "${!names[@]}"; do
         name=${names[i]}
         if mv -f "${srcs[i]}" "${dests[i]}" 2>/dev/null; then
+            moved+=("$i")
+        elif rc=$?; [[ $rc -eq 130 || $rc -eq 143 ]] && upd_sig=${upd_sig:-$rc}; [[ -n "$upd_sig" ]]; then
             moved+=("$i")
         elif [[ "$name" == codeo.1 ]]; then
             upd_man_ok=""
