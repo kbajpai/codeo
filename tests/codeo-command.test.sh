@@ -325,6 +325,16 @@ t_issue_rebuild_flag() {
     expect_call "codeo-container.sh issue 5 fix/x --rebuild pwd=$cm_home"
 }
 
+t_the_image_check_fix_text_is_accepted_with_a_sandbox_default() {
+    cm_setup "$current"
+    cm_run default sandbox
+    printf 'fix/x\n' >"$cm_dir/branches"
+    printf 'fix/x\n' >"$cm_dir/has"
+    cm_run issue 5 --container --rebuild
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "codeo-container.sh issue 5 fix/x --rebuild pwd=$cm_home"
+}
+
 t_home_bad_flag_usage() { expect_usage home --bogus; }
 
 t_issue_branch_lookup_one() {
@@ -4890,6 +4900,7 @@ cases=(
     t_issue_with_branch
     t_issue_accepts_valid_branch
     t_issue_rebuild_flag
+    t_the_image_check_fix_text_is_accepted_with_a_sandbox_default
     t_home_bad_flag_usage
     t_issue_branch_lookup_one
     t_issue_lookup_none

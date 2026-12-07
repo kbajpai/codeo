@@ -96,7 +96,7 @@ mismatch_in_an_issue_folder_names_the_issue_form() {
     ic_run CODEO_CMD_MODE=1 CODEO_IMAGE_DOCKERFILE_SHA256=bbbbbbbbbbbbbbbb
     one_line mismatch
     has "built from unknown;"
-    has "rebuild it with codeo issue 42 --rebuild"
+    has "rebuild it with codeo issue 42 --container --rebuild"
     lacks "codeo home"
 }
 
@@ -104,20 +104,21 @@ mismatch_in_another_folder_names_both() {
     ic_setup scratch
     ic_run CODEO_CMD_MODE=1 CODEO_IMAGE_DOCKERFILE_SHA256=bbbbbbbbbbbbbbbb
     one_line mismatch
-    has "codeo home --rebuild, or codeo issue <N> --rebuild in an issue container"
+    has "codeo home --rebuild, or codeo issue <N> --container --rebuild in an issue container"
 }
 
 unrecorded_image_in_cmd_mode_is_unverifiable_and_says_a_rebuild_adds_it() {
     ic_setup codeo-home
     ic_run CODEO_CMD_MODE=1
     one_line unverifiable
-    has "the image records no Dockerfile hash, so it cannot be checked against this clone's Dockerfile: a rebuild adds the record (codeo home --rebuild)"
+    [[ $ic_out == "unverifiable: the image records no Dockerfile hash: a rebuild adds the record (codeo home --rebuild)" ]] || fail "wrong text: '$ic_out'"
 }
 
 no_cmd_mode_is_other_route() {
     ic_setup codeo-home
     ic_run CODEO_IMAGE_DOCKERFILE_SHA256=bbbbbbbbbbbbbbbb
     one_line other-route
+    [[ $ic_out == "other-route: this image was not built by codeo-container.sh" ]] || fail "wrong text: '$ic_out'"
 }
 
 sandbox_marker_is_other_route() {
@@ -131,6 +132,37 @@ no_dockerfile_prints_no_dockerfile() {
     ic_setup codeo-home -
     ic_run CODEO_CMD_MODE=1 CODEO_IMAGE_DOCKERFILE_SHA256=bbbbbbbbbbbbbbbb
     one_line no-dockerfile
+}
+
+a_worktree_names_the_containers_own_command() {
+    ic_setup codeo-42
+    local main=$ic_dir g
+    g() {
+        GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$root/xdg" \
+            git -c user.name=t -c user.email=t@example.com "$@"
+    }
+    g -C "$main" init -q
+    g -C "$main" add .devcontainer/Dockerfile
+    g -C "$main" commit -q -m init
+    g -C "$main" worktree add -q ../side
+    ic_dir="$root/$current/side"
+    ic_run CODEO_CMD_MODE=1 CODEO_IMAGE_DOCKERFILE_SHA256=bbbbbbbbbbbbbbbb
+    one_line mismatch
+    has "rebuild it with codeo issue 42 --container --rebuild"
+    lacks "codeo home"
+}
+
+a_folder_git_cannot_read_falls_back_to_its_own_name() {
+    ic_setup codeo-7
+    local bin="$root/$current/bin"
+    mkdir -p "$bin"
+    ln -s "$(command -v bash)" "$bin/bash"
+    for t in basename cut sha256sum tr dirname cat; do
+        ln -s "$(command -v $t)" "$bin/$t"
+    done
+    ic_run CODEO_CMD_MODE=1 CODEO_IMAGE_DOCKERFILE_SHA256=bbbbbbbbbbbbbbbb PATH="$bin"
+    one_line mismatch
+    has "codeo issue 7 --container --rebuild"
 }
 
 always_exits_zero() {
@@ -153,6 +185,8 @@ cases=(
     no_cmd_mode_is_other_route
     sandbox_marker_is_other_route
     no_dockerfile_prints_no_dockerfile
+    a_worktree_names_the_containers_own_command
+    a_folder_git_cannot_read_falls_back_to_its_own_name
     always_exits_zero
 )
 
