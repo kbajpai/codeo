@@ -360,9 +360,26 @@ fi
 # ruleset). A row that cannot read what it needs fails; nothing here passes on an unreadable answer.
 actions_app_id=15368
 ruleset_rows=(ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims)
-ruleset_skip() { # reason: every ruleset row fails with it, keeping one line per check
-    local r
-    for r in "${ruleset_rows[@]}"; do report fail "$r" "$1"; done
+# Release tags are judged only where plugin.repo names this repository (owner/name, compared without case), the
+# project that publishes the plugin's v* tags. tags_unjudged $repo prints why the row is not judged, and fails when
+# it is. It comes before any read of the rulesets, so an unreadable answer cannot fail a row that is not judged.
+tags_pin=""
+tags_unjudged() {
+    tags_pin=$(cfg '.plugin.repo // empty | select(type == "string")')
+    if [[ -z $tags_pin ]]; then
+        echo "not checked, no plugin.repo is set"
+    elif [[ ${tags_pin,,} != "${1,,}" ]]; then
+        echo "not checked, plugin.repo $tags_pin is another repository"
+    else
+        return 1
+    fi
+}
+ruleset_skip() { # reason [repo]: every ruleset row fails with it, keeping one line per check
+    local r note
+    for r in "${ruleset_rows[@]}"; do
+        if [[ $r == ruleset-tags && -n ${2:-} ]] && note=$(tags_unjudged "$2"); then report ok "$r" "$note"
+        else report fail "$r" "$1"; fi
+    done
 }
 
 if [[ $config_ok -eq 0 && "$(cfg .baseBranch)" == TODO-set-me ]]; then
@@ -373,7 +390,7 @@ elif [[ $config_ok -eq 0 ]]; then
     ruleset_skip "skipped: config is unusable"
 elif ! command -v gh >/dev/null 2>&1; then
     report fail ruleset "gh is not installed"
-    ruleset_skip "gh is not installed"
+    ruleset_skip "gh is not installed" "$(cfg .repo.owner)/$(cfg .repo.name)"
 else
     repo="$(cfg .repo.owner)/$(cfg .repo.name)"
     base=$(cfg .baseBranch)
@@ -493,7 +510,7 @@ else
     if [[ -n "$rs_err" ]]; then
         report fail ruleset-bypass "$rs_err"
         report fail ruleset-branches "$rs_err"
-        report fail ruleset-tags "$rs_err"
+        if note=$(tags_unjudged "$repo"); then report ok ruleset-tags "$note"; else report fail ruleset-tags "$rs_err"; fi
         report fail ruleset-claims "$rs_err"
     else
         rl="$CODEO_PLUGIN_ROOT/lib"
@@ -537,14 +554,10 @@ else
             report fail ruleset-branches "no active ruleset blocks deletion and force-push on: ${uncovered[*]}"
         fi
 
-        # Release tags: judged only where plugin.repo names this repository (owner/name, compared without case), the
-        # project that publishes the plugin's v* tags; elsewhere the row is ok and says it was not checked. Where it is
-        # judged, an active tag ruleset must apply to v* tags (probe refs/tags/v0.0.0) and restrict creation, update and deletion.
-        tags_pin=$(cfg '.plugin.repo // empty | select(type == "string")')
-        if [[ -z $tags_pin ]]; then
-            report ok ruleset-tags "not checked, no plugin.repo is set"
-        elif [[ ${tags_pin,,} != "${repo,,}" ]]; then
-            report ok ruleset-tags "not checked, plugin.repo $tags_pin is another repository"
+        # Release tags (see tags_unjudged): where judged, an active tag ruleset must apply to v* tags (probe
+        # refs/tags/v0.0.0) and restrict creation, update and deletion.
+        if note=$(tags_unjudged "$repo"); then
+            report ok ruleset-tags "$note"
         elif [[ $(jq -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "tag" and .enforcement == "active"
             and rs_applies(.; "refs/tags/v0.0.0"; $base)
             and ([.rules[]?.type] | (index("creation") != null and index("update") != null and index("deletion") != null)))] | length' <<<"$rs_all") -gt 0 ]]; then

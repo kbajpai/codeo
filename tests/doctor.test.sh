@@ -174,7 +174,33 @@ doctor_ruleset_tags_is_not_checked_for_a_consumer_project() {
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     grep -qxF 'ok ruleset-tags: not checked, plugin.repo kbajpai/codeo is another repository' <<<"$out" || fail "no not-checked line: $out"
     GH_RULESET_FAIL=1 run
-    grep -q '^fail ruleset-tags: could not read' <<<"$out" || fail "an unreadable ruleset passed: $out"
+    grep -qxF 'ok ruleset-tags: not checked, plugin.repo kbajpai/codeo is another repository' <<<"$out" || fail "unreadable rulesets failed a row that is not judged: $out"
+}
+
+# The pin test comes before the read of the rulesets: where the row is not judged it is ok whatever the rulesets
+# say; where plugin.repo names this repository an unreadable ruleset fails it with the cause.
+doctor_ruleset_tags_not_checked_row_survives_unreadable_rulesets() {
+    local nogh
+    echo "$healthy" > .codeo/config.json
+    GH_RULESET_LIST_FAIL=1 run
+    grep -qxF 'ok ruleset-tags: not checked, no plugin.repo is set' <<<"$out" || fail "unset pin, list unreadable: $out"
+    grep -q '^fail ruleset-bypass: could not read rulesets of acme/widgets' <<<"$out" || fail "bypass row changed: $out"
+    echo "$(jq -c '.plugin = {repo: "kbajpai/codeo"}' <<<"$healthy")" > .codeo/config.json
+    GH_RULESET_LIST_FAIL=1 run
+    grep -qxF 'ok ruleset-tags: not checked, plugin.repo kbajpai/codeo is another repository' <<<"$out" || fail "other pin, list unreadable: $out"
+    echo "$pinned" > .codeo/config.json
+    GH_RULESET_LIST_FAIL=1 run
+    grep -q '^fail ruleset-tags: could not read rulesets of acme/widgets' <<<"$out" || fail "own pin, list unreadable: $out"
+    GH_RULESET_FAIL=1 run
+    grep -q '^fail ruleset-tags: could not read ruleset 1 of acme/widgets' <<<"$out" || fail "own pin, ruleset unreadable: $out"
+    nogh=$(path_without gh)
+    echo "$healthy" > .codeo/config.json
+    PATH="$nogh" run
+    grep -qxF 'ok ruleset-tags: not checked, no plugin.repo is set' <<<"$out" || fail "unset pin, no gh: $out"
+    grep -qxF 'fail ruleset-bypass: gh is not installed' <<<"$out" || fail "bypass row changed without gh: $out"
+    echo "$pinned" > .codeo/config.json
+    PATH="$nogh" run
+    grep -qxF 'fail ruleset-tags: gh is not installed' <<<"$out" || fail "own pin, no gh: $out"
 }
 
 doctor_ruleset_tags_is_not_checked_without_a_pin() {
@@ -1155,17 +1181,23 @@ doctor_plugin_allow_asks_origin_when_origin_head_is_unset() {
     grep -qx 'ok plugin-allow: o/codeo@v1.0.0' <<<"$out" || fail "origin asked: $(plugin_allow_row)"
 }
 
-# Stock macOS has no `timeout`: the ls-remote fallback runs without it, as scripts/live.sh does. The PATH here holds
-# a symlink to every tool the real PATH has except timeout.
-doctor_plugin_allow_asks_origin_without_timeout() {
-    local d nobin="$work/no-timeout-bin" f
-    rm -rf "$nobin" "$work/origin.git" "$work/origin-seed"
-    mkdir -p "$nobin"
+# A directory of symlinks to every tool the real PATH has except $1, to run a case on a machine without it.
+path_without() {
+    local d f dir="$work/without-$1"
+    rm -rf "$dir"; mkdir -p "$dir"
     for d in $(tr ':' ' ' <<<"$PATH"); do
         for f in "$d"/*; do
-            [[ -x $f && ! -d $f && ${f##*/} != timeout && ! -e $nobin/${f##*/} ]] && ln -s "$f" "$nobin/${f##*/}"
+            [[ -x $f && ! -d $f && ${f##*/} != "$1" && ! -e $dir/${f##*/} ]] && ln -s "$f" "$dir/${f##*/}"
         done
     done
+    echo "$dir"
+}
+
+# Stock macOS has no `timeout`: the ls-remote fallback runs without it, as scripts/live.sh does.
+doctor_plugin_allow_asks_origin_without_timeout() {
+    local nobin
+    nobin=$(path_without timeout)
+    rm -rf "$work/origin.git" "$work/origin-seed"
     PATH="$nobin" command -v timeout >/dev/null 2>&1 && fail "the test PATH still has timeout"
     git init -q -b main "$work/origin-seed"
     git -C "$work/origin-seed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m seed
@@ -1527,7 +1559,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_survives_an_unusable_config \
     doctor_ruleset_honours_exclude doctor_ruleset_accepts_wildcard_includes doctor_ruleset_tags_accepts_refs_tags_star doctor_ruleset_bypass_flags_exempt doctor_ruleset_bypass_ok_line_names_both_modes_it_fails \
     doctor_ruleset_bypass_ignores_an_excluded_base doctor_ruleset_reads_every_page doctor_ruleset_tags_ignores_a_ruleset_that_is_not_active \
-    doctor_ruleset_tags_is_not_checked_for_a_consumer_project doctor_ruleset_tags_is_not_checked_without_a_pin doctor_ruleset_tags_compares_the_repository_without_case \
+    doctor_ruleset_tags_is_not_checked_for_a_consumer_project doctor_ruleset_tags_not_checked_row_survives_unreadable_rulesets doctor_ruleset_tags_is_not_checked_without_a_pin doctor_ruleset_tags_compares_the_repository_without_case \
     doctor_ruleset_review_fails_when_codeowners_cannot_be_read \
     doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_ruleset_accepts_another_app_for_a_non_qc_check doctor_ruleset_fails_a_check_with_no_integration_id doctor_ruleset_fails_qc_verdict_from_another_app doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_wants_only_cut_prefixes doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_review_accepts_covering_codeowners doctor_ruleset_review_patterns_are_not_glob_expanded doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read doctor_ruleset_claims_fails_when_the_rulesets_cannot_be_evaluated \
     doctor_priority_labels_ok_when_all_four_exist doctor_priority_labels_fail_names_the_missing_one \
