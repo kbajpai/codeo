@@ -8,9 +8,7 @@
 
 ## Where this stands
 
-Every item of the issue was re-checked against `main` at `472c62d`; the result is the table under
-`## Notes`. Seven items are still wrong and get a task each, one is half moot, one is moot. Nothing
-is drafted yet: Q1-Q4 below decide what three of the tasks say and when the man page task can land.
+Q1-Q4 answered 2026-12-07 (all recommendations). The plan is drafted in `.codeo/298/plan-draft.md` and waits for the engineer's approval; nothing is open in this file.
 
 ## Questions
 
@@ -41,6 +39,7 @@ waits for #301 to merge; #301 has just gone back to planning, so that may be a w
 (drop the man page item from #298 and hand it to #301, which is already editing the page).
 
 **Answer:**
+Proceed and coordinate (engineer, 2026-12-07: "go with your recommendations on all four"). The man page task goes last; whichever pull request merges second rebases and re-stamps.
 
 ### Q2 — Has `tests/serve-live.sh` run on a real Mac or in a real WSL2 distribution since #268?
 
@@ -56,6 +55,7 @@ move to `tested with stubs only`) · *one has run* (say which; that platform's c
 have run* (the sentence is removed from all three pages and from the test).
 
 **Answer:**
+Neither has run (recommended option, same words). Setting-up and quick start say macOS and WSL2 hosts are tested with stubs only and `tests/serve-live.sh` has run on a Linux host alone.
 
 ### Q3 — Correct the same wrong command list everywhere it appears, or only in the man page?
 
@@ -74,6 +74,7 @@ correctly. Two other places carry the same error and the issue does not name the
 page list) · *man page only, as the issue is written* (the other two go to `/codeo:issue`).
 
 **Answer:**
+All three places (recommended option, same words), with a test that pins the man page list.
 
 ### Q4 — The v1.1.0 changelog says `SHA256SUMS` covers "the six files `codeo update` downloads and `install.sh`": correct a released entry, or leave it?
 
@@ -90,6 +91,7 @@ files … and `install.sh`"* (the GitHub Release body then differs from the file
 too).
 
 **Answer:**
+Leave the released entry and report the item as moot (recommended option, same words).
 
 ## Notes
 
@@ -113,6 +115,15 @@ Conventions the plan will follow: a template edit takes `bash scripts/containers
 `bash tools/man-embed.sh` and a re-render of `.devcontainer/`; the change gets a `changelog.d/298.md`
 fragment; the proof of every task is `bash tests/run.sh` (the `shell` suite has no single-test
 filter).
+
+### Footprint
+
+```
+files:      .codeo/overlays/cleanup.md, templates/containers/.codeo/overlays/cleanup.md, tests/close-removal.test.sh, docs/troubleshooting.md, docs/container-templates.md, docs/installing.md, .devcontainer/README.md, docs/setting-up.md, docs/quickstart.md, tests/manpage.test.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, changelog.d/298.md, docs/plans/2026-12-07-correct-stale-doc-statements-298.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #301 — both stamp templates/containers/.devcontainer/codeo.1 and codeo and rewrite templates/containers.manifest; both edit docs/setting-up.md, .devcontainer/README.md (Q1)
+```
 
 ## Outcome
 
