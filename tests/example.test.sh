@@ -203,7 +203,7 @@ STUB
     # Each run starts from a clean slate: the caller's own CODEO_* exports must not leak in (subshell, shell unset
     # because the scratch PATH has no env binary).
     (
-        unset CODEO_CONTEXT CODEO_REPO_URL CODEO_RAW_URL CODEO_TRACK CODEO_HOME
+        unset CODEO_CONTEXT CODEO_CHECKOUT CODEO_REPO_URL CODEO_RAW_URL CODEO_TRACK CODEO_HOME
         export CODEO_CONTEXT=/x CODEO_REPO_URL=https://example.invalid/r
         PATH="$tools" "$BASH" "$script" owner/repo >"$work/out" 2>&1
     ) || rc=$?
@@ -211,19 +211,30 @@ STUB
     [[ $(grep -c '^host-run: note: ignoring ' "$work/out") -eq 1 ]] || fail "not exactly one ignoring line: $(cat "$work/out")"
     grep -qx 'host-run: note: ignoring CODEO_CONTEXT CODEO_REPO_URL' "$work/out" || fail "the note does not list both: $(cat "$work/out")"
     [[ -f $work/docker-env ]] || fail "the stub docker never ran its build"
-    ! grep -Eq "CODEO_(CONTEXT|REPO_URL|RAW_URL|TRACK|HOME)=" "$work/docker-env" || fail "docker still sees an override: $(cat "$work/docker-env")"
+    ! grep -Eq "CODEO_(CONTEXT|CHECKOUT|REPO_URL|RAW_URL|TRACK|HOME)=" "$work/docker-env" || fail "docker still sees an override: $(cat "$work/docker-env")"
     # Only CODEO_HOME set: the note lists exactly it.
     rc=0
     (
-        unset CODEO_CONTEXT CODEO_REPO_URL CODEO_RAW_URL CODEO_TRACK CODEO_HOME
+        unset CODEO_CONTEXT CODEO_CHECKOUT CODEO_REPO_URL CODEO_RAW_URL CODEO_TRACK CODEO_HOME
         export CODEO_HOME=/h
         PATH="$tools" "$BASH" "$script" owner/repo >"$work/out" 2>&1
     ) || rc=$?
     grep -qx 'host-run: note: ignoring CODEO_HOME' "$work/out" || fail "the note is not exactly CODEO_HOME: $(cat "$work/out")"
+    # Only CODEO_CHECKOUT set: the note lists exactly it and docker never sees it.
+    rc=0
+    rm -f "$work/docker-env"
+    (
+        unset CODEO_CONTEXT CODEO_CHECKOUT CODEO_REPO_URL CODEO_RAW_URL CODEO_TRACK CODEO_HOME
+        export CODEO_CHECKOUT=/c
+        PATH="$tools" "$BASH" "$script" owner/repo >"$work/out" 2>&1
+    ) || rc=$?
+    grep -qx 'host-run: note: ignoring CODEO_CHECKOUT' "$work/out" || fail "the note is not exactly CODEO_CHECKOUT: $(cat "$work/out")"
+    [[ -f $work/docker-env ]] || fail "the stub docker never ran its build"
+    ! grep -q "CODEO_CHECKOUT=" "$work/docker-env" || fail "docker still sees CODEO_CHECKOUT: $(cat "$work/docker-env")"
     # Nothing set: no note.
     rc=0
     (
-        unset CODEO_CONTEXT CODEO_REPO_URL CODEO_RAW_URL CODEO_TRACK CODEO_HOME
+        unset CODEO_CONTEXT CODEO_CHECKOUT CODEO_REPO_URL CODEO_RAW_URL CODEO_TRACK CODEO_HOME
         PATH="$tools" "$BASH" "$script" owner/repo >"$work/out" 2>&1
     ) || rc=$?
     ! grep -q 'ignoring' "$work/out" || fail "a note was printed with nothing set: $(cat "$work/out")"
