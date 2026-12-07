@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` (`qc.md` round 1): the `CODEO_PLUGIN_URL` sentence the round-1 plan worded is untrue for a fork (F1, blocking). The corrected wording is settled (see `## Notes`). Q4 is answered (F1 plus F2, F3 and F5; F4 left). The round-2 draft is at `.codeo/301/plan-draft.md`, awaiting the engineer's approval at the review gate; it is not committed.
+Round 2 planned. Q4 is answered and the round-2 plan is approved; see `## Outcome` (`### Round 2`). Next: `/codeo:implement`.
 
 ## Questions
 
@@ -100,15 +100,6 @@ Round 2, settled by this step (not asked): the corrected `CODEO_PLUGIN_URL` sent
 
 No other workflow is in flight (`inflight.sh --except 301`), so there is no overlap to raise yet.
 
-### Footprint
-
-```
-files:      tests/env-docs.test.sh, tests/env-allow.tsv, tests/codeo-help.test.sh, tests/manpage.test.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, docs/setting-up.md, .devcontainer/README.md, changelog.d/301.md, docs/plans/2026-12-07-document-codeo-variables-301.md, docs/plans/2026-12-07-document-codeo-variables-301-round-2.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
-
 ## Outcome
 
 | | |
@@ -126,8 +117,34 @@ sequenced:  none
 
 **Finding for the implementer.** `tests/codeo-help.test.sh:234` pins serve's exact ENVIRONMENT set and changes with Task 2.
 
+### Round 2
+
+2026-12-07
+(send-back from qc.md round 1)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-07-document-codeo-variables-301-round-2.md` (unstaged, awaiting the engineer's commit) |
+| Shape | a plan under `docs/plans/`, after round 1's (precedent: the `-round-2` plans for #194 and #259) |
+
+**Decisions.** F1 (blocking, the round-1 plan's wording): the `CODEO_PLUGIN_URL` sentence is corrected to say the variable is for a mirror of the same repository, that a fork sets `CODEO_PLUGIN_REPO`, and that `/codeo:setup` and `/codeo:doctor` use the same URL for the plugin-pin lookup. Q4: F2 (the scan's limits stated in the test header, plus a case that fails when the scan finds nothing), F3 (three allowlist reasons name every reader) and F5 (the `CODEO_ASSUME_YES` row says a user's environment can set it) ride the round; F4 (`CODEO_SERVE_PORT` "read by serve install") is left, because the other reader is an internal verb and rewording means another stamp and `man-embed` cycle; F6 (the suite `paths` gap) is pre-existing and not this change's.
+
+**Rejected.** Widening the scan's pattern to bare `CODEO_X` (it would count assignments as reads); F1 alone with everything else left for `/codeo:triage`; all four with F4 reworded.
+
+**Documentation pages the plan changes.** `docs/setting-up.md`, one sentence. No help text, man page or template this round.
+
+### Footprint
+
+```
+files:      tests/env-docs.test.sh, tests/env-allow.tsv, tests/codeo-help.test.sh, tests/manpage.test.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, docs/setting-up.md, .devcontainer/README.md, changelog.d/301.md, docs/plans/2026-12-07-document-codeo-variables-301.md, docs/plans/2026-12-07-document-codeo-variables-301-round-2.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Log
 
 - 2026-12-07 — Q1-Q3 raised · cost: codeo 1.1.0 · 1m · fable-5-2 87k in + 582k cached / 6k out
 - 2026-12-07 — planned: docs/plans/2026-12-07-document-codeo-variables-301.md · cost: codeo 1.1.0 · 7m · fable-5-2 97k in + 922k cached / 11k out · sonnet-5-5 135k in + 1.5M cached / 21k out
 - 2026-12-07 — Q4 raised (round 2, send-back from qc.md round 1) · cost: codeo 1.1.0 · 0m · fable-5-2 271k in + 319k cached / 1k out
+- 2026-12-07 — planned round 2: docs/plans/2026-12-07-document-codeo-variables-301-round-2.md · cost: codeo 1.1.0 · 39m · fable-5-2 278k in + 917k cached / 4k out · sonnet-5-5 32k in + 1.2M cached / 9k out
