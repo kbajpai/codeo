@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 54
+# codeo-template: 55
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -647,7 +647,7 @@ DESCRIPTION
   refused. A failed download, check or install changes nothing installed: a move that fails puts the
   files already moved back, and so does an interrupt during the install, even inside a move
   (it prints "interrupted; nothing was changed" and exits 130 or 143); an interrupt before it installs
-  nothing and exits the same way, and one after it keeps the new files.
+  nothing and exits 130 or 143 without a message, and one after it keeps the new files.
   --check also reports a missing or differing completion, but only when the eight files are identical.
 
 OPTIONS
@@ -673,8 +673,8 @@ EXIT STATUS
        differing file, a missing or differing completion, or (in codeo's own repository) a host ahead
        of the latest release, which update moves back (nothing is installed); 0 with --check means
        nothing differs
-  130  interrupted by SIGINT (nothing was changed)
-  143  interrupted by SIGTERM (nothing was changed)
+  130  interrupted by SIGINT (nothing was changed unless the install had finished)
+  143  interrupted by SIGTERM (nothing was changed unless the install had finished)
 
 ENVIRONMENT
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/codeo)
