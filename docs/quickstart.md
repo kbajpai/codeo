@@ -59,7 +59,7 @@ gh auth login
 claude
 ```
 
-`gh auth login` signs the GitHub CLI in; run `claude` once, sign in, and quit. The containers are named for your GitHub login, so `codeo home`, `issue`, `shell`, `rm`, `list` and `serve` stop with `cannot tell who you are: sign in with gh auth login` while `gh` is signed out on the host.
+`gh auth login` signs the GitHub CLI in; run `claude` once, sign in, and quit. The containers are named for your GitHub login, so `codeo home`, `issue`, `shell`, `rm`, `list`, `open` and `serve install`, `check`, `uninstall`, `add` and `remove` stop with `cannot tell who you are: sign in with gh auth login` while `gh` is signed out on the host (`issue`, `shell`, `rm` and `open` do not ask for a sandbox).
 
 ## 3. Install the plugins
 

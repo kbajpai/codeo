@@ -55,7 +55,7 @@ The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks
 
 **`cannot tell who you are: sign in with gh auth login`.** This applies to a project with containers.
 
-- **Symptom.** `codeo list`, `rm`, `shell`, `home`, `issue` or `serve` prints `cannot tell who you are: sign in with gh auth login` (from `codeo serve`, with the `serve:` prefix; from `codeo serve add` and `remove`, with the `pool:` prefix, since there is no `codeo pool` command) and exits 1 with nothing touched.
+- **Symptom.** `codeo list`, `home`, `open`, `rm`, `shell`, `issue`, `serve install`, `serve check`, `serve uninstall`, `serve add` or `serve remove` prints `cannot tell who you are: sign in with gh auth login` (from `codeo serve`, with the `serve:` prefix; from `codeo serve add` and `remove`, with the `pool:` prefix, since there is no `codeo pool` command) and exits 1 with nothing touched.
 - **Cause.** The owner of a container is the caller's GitHub login, read with `gh api user` on the host. `gh` is missing or signed out there, or its answer holds white space. `CODEO_OWNER` is not read as an identity, and `codeo serve` reads the login each time it runs, except that a request from the home container (`start`, `status`, `holds`) uses the login `codeo serve install` recorded in `serve.conf`.
 - **Fix.** Run `gh auth login` on the host (not inside the container) and run the command again.
 

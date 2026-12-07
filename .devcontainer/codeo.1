@@ -1,4 +1,4 @@
-.\" codeo-template: 20
+.\" codeo-template: 21
 .TH CODEO 1 "2026-12-06" "codeo 1.1.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -194,7 +194,7 @@ The build says which source it used.
 The directory holding the scripts and sandbox clones (default \fB~/codeo\fR).
 .TP
 .B CODEO_OWNER
-Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR, \fBrm\fR, \fBshell\fR, \fBhome\fR, \fBissue\fR and \fBserve\fR (\fBserve add\fR and \fBserve remove\fR included) print \fBcannot tell who you are: sign in with gh auth login\fR. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
+Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR, \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: sign in with gh auth login\fR (\fBopen\fR, \fBrm\fR, \fBshell\fR and \fBissue\fR do not ask for a sandbox, and \fBopen\fR asks only when neither \fB\-\-sandbox\fR nor \fB\-\-container\fR is given). The other serve verbs (hosts, authorize, deauthorize and holds) do not ask. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
 The login names the containers (\fBcodeo\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR and \fBgit\fR credential volumes (\fBcodeo\-gh\-\fIowner\fR, \fBcodeo\-git\-\fIowner\fR).
 .TP
 .B CODEO_RAW_URL

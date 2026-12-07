@@ -157,7 +157,7 @@ fallback_checks_unpushed_work() {
         for needle in "fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*'" 'branch --show-current' 'branch -r --contains HEAD' 'docker stop NAME' 'codeo.repo' 'the lowercase slug of your login' 'at most 24 characters'; do
             [[ "$pre" == *"$needle"* ]] || fail "$f fallback lacks, before docker rm -f: $needle"
         done
-        [[ "$pre" != *CODEO_OWNER* ]] || fail "$f fallback still names CODEO_OWNER"
+        [[ "$line" != *CODEO_OWNER* ]] || fail "$f fallback still names CODEO_OWNER"
         [[ "${pre#*fetch --prune origin}" == *"refs/pull/*/head"*'rev-list --branches'* ]] || fail "$f fallback does not fetch the pull-request heads before rev-list"
         [[ "${pre#*'branch --show-current'}" == *'branch -r --contains HEAD'* && "${pre#*'branch -r --contains HEAD'}" == *'docker stop NAME'* ]] || fail "$f fallback has the detached-HEAD rule or the docker stop out of order"
         [[ "${pre%%'docker start NAME'*}" == *'codeo.repo'* ]] || fail "$f fallback starts NAME before reading codeo.repo"
