@@ -3003,7 +3003,7 @@ t_update_sums_fetch_failure_refuses() {
             [[ "$cm_status" -eq 1 ]] || fail "$a ${modes[i]}: exit $cm_status, want 1: $cm_err"
             [[ "$cm_err" == "$want" ]] || fail "$a ${modes[i]}: stderr: $cm_err"
             [[ "$(update_snapshot)" == "$before" ]] || fail "$a ${modes[i]}: installed files changed"
-            [[ -z "$(find "$cm_home" "$cm_tmp" -name '.update.*' -o -name 'codeo-check.*' 2>/dev/null)" ]] ||
+            [[ -z "$(find "$cm_home" "${cm_tmp:-$cm_home}" -name '.update.*' -o -name 'codeo-check.*' 2>/dev/null)" ]] ||
                 fail "$a ${modes[i]}: a temporary directory is left"
             [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 1 ]] || fail "$a ${modes[i]}: more than the sums fetched: $(cat "$cm_dir/calls")"
         done
@@ -5194,7 +5194,41 @@ t_update_help_scopes_releases_to_codeos_own_repository() {
     [[ "$before" == *"in codeo's own repository"* ]] || fail "no 'in codeo's own repository' before --version"
     [[ "$cm_out" == *CODEO_RAW_URL* ]] || fail "no CODEO_RAW_URL"
     [[ "$cm_out" == *"SHA256SUMS is not checked"* ]] || fail "no 'SHA256SUMS is not checked'"
-    [[ "$cm_out" == *completion* ]] || fail "no completion"
+    [[ "$cm_out" == *"missing or differing completion"* || "$cm_out" == *"Would install"* ]] || fail "no missing-or-differing completion in the help"
+}
+
+t_update_raw_url_with_an_adopted_command_skips_the_sums() {
+    adopted_setup "$current"
+    CODEO_RAW_URL=https://example.test/x/ cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    local calls bad
+    calls=$(grep '^curl ' "$cm_dir/calls" || true)
+    [[ -n "$calls" ]] || fail "no curl call"
+    bad=$(grep -v ' https://example.test/x/' <<<"$calls" || true)
+    [[ -z "$bad" ]] || fail "a curl URL is not under CODEO_RAW_URL: $bad"
+    ! grep -q 'raw.githubusercontent.com' "$cm_dir/calls" || fail "raw.githubusercontent.com used: $(cat "$cm_dir/calls")"
+    ! grep -q '^git ls-remote' "$cm_dir/calls" || fail "git ls-remote ran"
+    ! grep -q 'SHA256SUMS' "$cm_dir/calls" || fail "the sums were fetched: $(cat "$cm_dir/calls")"
+    [[ "$cm_err" == "codeo: note: CODEO_RAW_URL is set; the downloads were not verified" ]] || fail "stderr: $cm_err"
+}
+
+t_update_adopted_project_sums_500_refuses() {
+    adopted_setup "$current"
+    echo 500 >"$cm_dir/status_SHA256SUMS"
+    local before
+    before=$(update_snapshot)
+    cm_run update
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    [[ "$cm_err" == "codeo: could not fetch SHA256SUMS: HTTP 500; nothing changed" ]] || fail "stderr: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "installed files changed"
+}
+
+t_updating_docs_have_no_known_wording_defects() {
+    local f
+    ! grep -qF 'the files it downloaded' "$repo/docs/updating.md" || fail "docs/updating.md says 'the files it downloaded'"
+    for f in docs/updating.md CHANGELOG.md .devcontainer/README.md changelog.d/289.md; do
+        ! grep -qE '(^|[ `])codeo --check' "$repo/$f" || fail "$f names 'codeo --check' (the verb is 'codeo update --check')"
+    done
 }
 
 cases=(
@@ -5510,6 +5544,9 @@ cases=(
     t_update_sums_missing_a_file_refused
     t_update_no_sums_is_one_note
     t_update_sums_fetch_failure_refuses
+    t_update_raw_url_with_an_adopted_command_skips_the_sums
+    t_update_adopted_project_sums_500_refuses
+    t_updating_docs_have_no_known_wording_defects
     t_update_raw_url_skips_the_sums
     t_update_sums_formats
     t_update_never_runs_the_projects_root_script
