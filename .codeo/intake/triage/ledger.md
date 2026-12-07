@@ -444,3 +444,5 @@
 | `qc:286:docs` | #286 stale docs after the README pass | filed #298 | 2026-12-06 |
 | `qc:286:authorize` | serve authorize refuses a pool host with no login | filed #299 | 2026-12-06 |
 | `issue:297` | tests/sandbox.test.sh fails with a real sbx on PATH | ready | 2026-12-06 |
+| `issue:301` | docs: every CODEO_* variable plus a drift test | ready | 2026-12-07 |
+| `issue:302` | /codeo:issue adds a "How to start this issue" section | backlog | 2026-12-07 |
