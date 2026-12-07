@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after a send-back from `/codeo:qc` (`qc.md` round 1): the `CODEO_PLUGIN_URL` sentence the round-1 plan worded is untrue for a fork (F1, blocking). The corrected wording is settled (see `## Notes`). Q4 decides which of the non-blocking findings F2-F5 ride this round; the round-2 plan waits for it.
+Round 2, after a send-back from `/codeo:qc` (`qc.md` round 1): the `CODEO_PLUGIN_URL` sentence the round-1 plan worded is untrue for a fork (F1, blocking). The corrected wording is settled (see `## Notes`). Q4 is answered (F1 plus F2, F3 and F5; F4 left). The round-2 draft is at `.codeo/301/plan-draft.md`, awaiting the engineer's approval at the review gate; it is not committed.
 
 ## Questions
 
@@ -65,6 +65,7 @@ Fixed assertions for the two serve variables only (recommended). (engineer: "Go 
 **Options:** F1 plus F2, F3 and F5 as described, F4 left (recommended: three small files, no template cycle) · F1 only, the rest left for `/codeo:triage` · F1 plus all four, F4 reworded to "read by serve install and by the authorize step of serve add".
 
 **Answer:**
+F1 plus F2, F3 and F5 as described, F4 left (recommended option). (engineer: "Go with your picks", 2026-12-07)
 
 ## Notes
 
