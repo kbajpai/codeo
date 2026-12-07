@@ -137,7 +137,7 @@ flowchart TD
 When a build runs, the script prints one line on stderr naming the source and the reason, and an image that already exists is still reused without `--rebuild`:
 
 ```text
-codeo-container: building codeo-dev:codeo-home from /home/me/codeo/.devcontainer (the local checkout)
+codeo-container: building codeo-dev:codeo-me-home from /home/me/codeo/.devcontainer (the local checkout)
 ```
 
 The reason is `CODEO_CONTEXT`, `the local checkout`, `the remote: CODEO_REPO_URL is set`, `the remote: no local checkout`, or `the remote branch <ref>: the local checkout is on <branch>`.
