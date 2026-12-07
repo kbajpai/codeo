@@ -78,6 +78,15 @@ Proceed and coordinate. Chosen by the engineer: "Proceed & Coordinate" (2026-12-
 **Answer:**
 Proceed and coordinate. Chosen by the engineer with the question tool: "Proceed and coordinate (Recommended)" (2026-12-07).
 
+### Q6 — #299 (`fix/299-codeo-serve-authorize-refuses-pool`, kbajpai, step plan) overlaps this plan in eight places. How do we proceed?
+
+**Why it matters:** the same shape as Q4 and Q5. Shared, as `overlap.sh` printed them: `glob:.devcontainer/README.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:docs/setting-up.md`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1` and `glob:tests/codeo-command.test.sh`. This plan changes only the build-context help text, one test case and the *Which Dockerfile a build uses* passages; the conflicts are mechanical, and only `codeo`'s embedded man page and the manifest need regenerating by the second to merge.
+
+**Options:** *proceed and coordinate* (my recommendation) · *sequence after #299* · *re-scope*.
+
+**Answer:**
+Proceed and coordinate. Chosen by the engineer with the question tool: "Proceed and coordinate (Recommended)" (2026-12-07).
+
 ## Notes
 
 My calls for the draft, each open to correction at the review gate:
@@ -102,7 +111,7 @@ Other workflows in flight (`inflight.sh --except 292`, 2026-12-07): #289, #293 a
 files:      templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo-container.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/scripts/image-check.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/Dockerfile, .devcontainer/README.md, examples/csharp-angular/scripts/host-run.sh, tests/cmd-mode.test.sh, tests/image-check.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/plans/2026-12-07-fix-open-findings-local-build-292.md, changelog.d/292.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #293 — shares the manifest, start script, two test files and three pages, on different passages; the second to merge rebases and re-runs containers.sh --stamp (Q4); beside #289 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh and .devcontainer/README.md on different passages; the second to merge re-runs tools/man-embed.sh and containers.sh --stamp (Q5)
+sequenced:  beside #293 — shares the manifest, start script, two test files and three pages, on different passages; the second to merge rebases and re-runs containers.sh --stamp (Q4); beside #289 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh and .devcontainer/README.md on different passages; the second to merge re-runs tools/man-embed.sh and containers.sh --stamp (Q5); beside #299 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh, .devcontainer/README.md and docs/setting-up.md on different passages; same coordination (Q6)
 ```
 
 ## Outcome
