@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Exploration is finished (conventions for config keys, doctor checks, stubbed tests, skill lint, the rules inventory, documentation tests, and the footprints of the other workflows in flight). Q1 is answered: container provisioning is in scope, agy stays optional, and a missing sign-in is a warning that asks. Q2-Q7 are open; drafting waits on them. Q2 and Q6 need output from agy on the engineer's host, which this session cannot produce: `agy` is not installed here.
+Round 1. Q1-Q7 are answered ("go with your picks" for Q2-Q7, recorded under each). The draft is at `.codeo/312/plan-draft.md`, awaiting the engineer's approval at the review gate; the plan file under `docs/plans/` is written only after it. Once approved, the footprint is committed, its overlaps checked, and the leases taken. #293 holds `skill:doctor`, so the hand-off waits for it (Q4). Q2's host output was not supplied: Task 1 of the plan captures it.
 
 ## Questions
 
@@ -30,6 +30,7 @@ Please run these where agy is installed and paste the results:
 4. Where agy keeps its sign-in (the directory under `~/.gemini/antigravity-cli/`, if that is it).
 
 **Answer:**
+Go with your picks (said in the conversation, 2026-12-07). Not supplied from the host, so the plan goes on the spike's facts (exit 0 success, 1 invalid model, 3 print timeout, `--print='…'`, `--output-format json --json-schema`) and the public documentation (https://antigravity.google/docs/cli/install: install with `curl -fsSL https://antigravity.google/cli/install.sh | bash`, binary in `~/.local/bin/agy`, first run of `agy` starts a Google sign-in that prints a URL over SSH, credentials in the OS keyring, an API key as the headless alternative). What stays unknown is the signed-out output and exit code, any cheap status command, and the flag names for effort and sandbox: the plan's first task captures them from a real agy run and pins them in fixtures, the helper keeps its classification in one function, and until then an unrecognised failure is reported as "agy's own error" with agy's output quoted, never as another cause.
 
 ### Q3 — Does `doctor` print an agy line always, or only when agy matters?
 
@@ -37,6 +38,7 @@ Please run these where agy is installed and paste the results:
 **Options:** *conditional: prints when agy is on `PATH` or any `review.agy.*` key is set* (my recommendation) · *always prints, "not installed (optional)" included*.
 
 **Answer:**
+Go with your picks (said in the conversation, 2026-12-07). Conditional: the line prints when agy is on `PATH` or any `review.agy.*` key is set; always `ok`.
 
 ### Q4 — #293 overlaps this plan on `skill:doctor` and on several doctor files. How do we proceed?
 
@@ -44,6 +46,7 @@ Please run these where agy is installed and paste the results:
 **Options:** *sequence after #293: the doctor task goes last in the plan and `/codeo:plan` takes the `skill:doctor` lease only when #293 releases it* (my recommendation; the lease replaces *sequence after* for the exclusive part) · *proceed and coordinate on the shared files, with the doctor skill's refusal line dropped* (the criterion is then unmet for `doctor`, so this needs your say-so) · *re-scope: leave the refusal off `doctor`, `setup` and `meta`, the three thin skills, and file it as a follow-up*.
 
 **Answer:**
+Go with your picks (said in the conversation, 2026-12-07). Sequence after #293: the `skill:doctor` lease is taken when #293 releases it, and the doctor task goes last.
 
 ### Q5 — One pull request, or the helper and `/codeo:qc` first?
 
@@ -51,6 +54,7 @@ Please run these where agy is installed and paste the results:
 **Options:** *one plan, one pull request, with the tasks ordered so the helper and `qc` land first and the docs last* (my recommendation) · *two issues: this one narrowed to helper, config, `qc` and `doctor`, and a follow-up for `plan`, `issue`, `triage` and the refusal line*.
 
 **Answer:**
+Go with your picks (said in the conversation, 2026-12-07). One plan, one pull request, ordered so the helper and `qc` land first and the documentation last.
 
 ### Q6 — How is agy installed in the container, and how does the engineer sign in to it from there?
 
@@ -62,6 +66,7 @@ Also: where agy keeps its sign-in (Q2 item 4) decides whether it must be pointed
 **Options for 2:** *baked into the image like Claude, sign-in optional, with an "agy: not signed in (optional)" TODO shown only when agy is installed and not signed in* (my recommendation, subject to the size of the install) · *an opt-in build argument or `devcontainer.json` setting, so the default image does not carry agy* · *installed on demand by the first review that needs it, with the engineer's yes*.
 
 **Answer:**
+Go with your picks (said in the conversation, 2026-12-07). Baked into the image like Claude, sign-in optional, the TODO shown only when agy is installed and not signed in. Install with the documented installer, and the build fails if `agy --version` does not run. Sign-in is `agy`'s own first-run flow, typed mid-flight as `! agy`. Whether the keyring survives in a container and where agy keeps its sign-in is not known: a plan task checks it in a real container and records the result in the documentation, and a Gemini API key is not used.
 
 ### Q7 — #289 and #293 overlap the container template files this now touches. How do we proceed?
 
@@ -69,6 +74,7 @@ Also: where agy keeps its sign-in (Q2 item 4) decides whether it must be pointed
 **Options:** *proceed and coordinate: the container tasks sit last in the plan, and the manifest is restamped from a fresh rebase after #289 and #293 merge, never merged by hand* (my recommendation) · *sequence after #289 and #293: nothing is implemented until both merge* · *re-scope: leave provisioning to a follow-up issue* (this reverses Q1's answer, so it needs your say-so).
 
 **Answer:**
+Go with your picks (said in the conversation, 2026-12-07). Proceed and coordinate: the container tasks sit last, and the manifest is restamped from a fresh rebase after #289 and #293 merge.
 
 ## Notes
 
@@ -98,3 +104,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-07 — Q1-Q5 raised · cost: codeo 1.1.0 · 6m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 310k in + 4.2M cached / 35k out
 - 2026-12-07 — Q1 answered in the conversation and recorded; Q6-Q7 raised · cost: codeo 1.1.0 · 12m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 327k in + 5.1M cached / 44k out
+- 2026-12-07 — Q2-Q7 answered ("go with your picks"); draft written to plan-draft.md, awaiting the gate; engineering:system-design and engineering:architecture unavailable, their structure applied directly · cost: codeo 1.1.0 · 20m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 354k in + 6.1M cached / 94k out
