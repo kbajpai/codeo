@@ -102,6 +102,19 @@ Findings checked against the code, F11 and F12 hold:
 
 Build: `true`, exit 0. `containers.sh --check` and `man-embed.sh --check` exit 0; `tests/run.sh manpage` and `close-removal` pass. The full suite is left to `/codeo:qc`; `init.test.sh` is the known host-image failure (F4).
 
+### Round 6 — 2026-12-07
+
+(send-back from qc.md round 5)
+
+Sync: `sync-main.sh` reported the branch already contains `origin/main`; no overlap lines.
+
+Findings checked against `skills/init/SKILL.md` (step 6, `:233-238`, `:257-259`) and `scripts/claim.sh:438`:
+- F14 (blocking) holds: after a race the winner's workflow is live, and a second `/codeo:init #<N>` finds no stash and is read as a lost-checkout resume. `docs/troubleshooting.md` now says the work goes on in the checkout or container that holds the named branch, that `/codeo:init` again is for a lost checkout only, and that the losing checkout's draft `.codeo/<N>/` is the engineer's to delete. The start-over half is unchanged.
+- F15 holds: `docs/quickstart.md` now carries the `serve uninstall` exception.
+- F16 (with F13) and F17 not changed: both are non-blocking and the message prefixes depend on each script's `die` and on `pool_holder`'s swallowed failures, so a correct rewrite needs its own verification; F16's sentence predates this change. Left for a later issue, with the out-of-scope `tests/serve-live.sh` header.
+
+No man-page or template change, so no re-embed or re-stamp. Build: `true`, exit 0. `containers.sh --check` exits 0; `tests/run.sh quickstart` and `manpage` pass. The full suite is left to `/codeo:qc`; `init.test.sh` is the known host-image failure (F4).
+
 ## Log
 
 - 2026-12-07 — implemented: 7 tasks, e4e8f67..224721d, build ok · cost: codeo 1.1.0 · 49m · sonnet-5-5 375k in + 9.2M cached / 51k out
@@ -109,3 +122,4 @@ Build: `true`, exit 0. `containers.sh --check` and `man-embed.sh --check` exit 0
 - 2026-12-07 — round 3: fixed QC round 2 findings F2, F3, F5, F6, F7, build ok · cost: codeo 1.1.0 · 15m · sonnet-5-5 120k in + 4.6M cached / 24k out
 - 2026-12-07 — round 4: fixed QC round 3 findings F8, F9, F10, build ok · cost: codeo 1.1.0 · 2m · sonnet-5-5 86k in + 539k cached / 3k out
 - 2026-12-07 — round 5: fixed QC round 4 findings F11, F12, build ok · cost: codeo 1.1.0 · 0m · sonnet-5-5 14k in + 658k cached / 3k out
+- 2026-12-07 — round 6: fixed QC round 5 findings F14, F15, build ok · cost: codeo 1.1.0 · 0m · sonnet-5-5 16k in + 920k cached / 2k out
