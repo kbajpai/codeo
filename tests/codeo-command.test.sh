@@ -233,7 +233,7 @@ cm_pool_stub() {
 t_serve_pool_verbs_run_scripts() {
     local line which
     for line in "pool:add a me@h:2222" "pool:add a me@h" "pool:remove a" "pool:hosts" \
-        "serve:authorize ssh-ed25519 AAAAC3Nz+/= a" "serve:deauthorize ssh-ed25519 AAAAC3Nz+/=" "serve:holds 5"; do
+        "serve:authorize ssh-ed25519 AAAAC3Nz+/= a" "serve:authorize ssh-ed25519 AAAAC3Nz+/= a alice" "serve:deauthorize ssh-ed25519 AAAAC3Nz+/=" "serve:holds 5"; do
         which=${line%%:*}
         cm_setup "$current-${line//[^a-z0-9]/_}"
         cm_pool_stub
@@ -250,7 +250,7 @@ t_serve_pool_bad_arguments_are_usage_errors() {
     local a
     for a in "add" "add a" "add a me@h x" "add A me@h" "add a me" "add a @h" "add a me@" "add a me@h:0" "add a me@h:123456" "add a me@-h" "add a -u@h" \
         "add 1a me@h" "add aaaaaaaaaaaaaaaaaaaaaaaaa me@h" "remove" "remove a b" "remove A" "hosts x" \
-        "authorize" "authorize ssh-ed25519 AAAA" "authorize ssh-ed25519 AA!A a" "authorize ssh-ed25519 AAAA A" "authorize ssh-ed25519 AAAA a b" \
+        "authorize" "authorize ssh-ed25519 AAAA" "authorize ssh-ed25519 AA!A a" "authorize ssh-ed25519 AAAA A" "authorize ssh-ed25519 AAAA a b c" "authorize ssh-ed25519 AAAA a -b" "authorize ssh-ed25519 AAAA a a;b" \
         "deauthorize ssh-ed25519" "deauthorize ssh-ed25519 AA!A" "holds" "holds 0" "holds 05" "holds x" "holds 5 6" "sync" "holder 5" "run a shell 5"; do
         cm_setup "$current"
         # shellcheck disable=SC2086

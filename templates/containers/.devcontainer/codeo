@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 48
+# codeo-template: 49
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -261,7 +261,8 @@ DESCRIPTION
   words are accepted from the command line: the service answers requests from the home container only.
   The pool is more hosts that start issue containers too. add enrols a host over your own ssh login (no prompt: the
   login must work with BatchMode), and the home container's starts then rotate across the pool; the host needs codeo
-  installed and codeo update run on it (not codeo serve install). remove takes a host out, and hosts lists the pool. The pool is the file pool.conf
+  installed and codeo update run on it. add sends your GitHub login; authorize records it when the host has none and refuses when the host
+  records another. remove takes a host out, and hosts lists the pool. The pool is the file pool.conf
   in the serve home ($CODEO_HOME), one "<name> <user> <address> <port>" line per host; codeo-pool.sh keeps it. <name> is
   a lowercase letter, then lowercase letters, digits and -, at most 24 characters; local is the home machine's own name.
   codeo shell, rm and done act on the host that holds the container. authorize and deauthorize are the verbs
@@ -275,7 +276,7 @@ OPTIONS
   add          enrol the host <name> (<user>@<address>[:<port>], port 22 by default) in the pool
   remove       take the host <name> out of the pool
   hosts        list the pool, one "<name> <user>@<address>:<port>" per host
-  authorize    <type> <blob> <name>: authorize a pool key on this host (used over SSH by add)
+  authorize    <type> <blob> <name> [<login>]: authorize a pool key on this host (used over SSH by add)
   deauthorize  <type> <blob>: remove a pool key from this host (used over SSH by remove)
   holds        <N>: report whether this host holds issue N's container (used over SSH)
   -h, --help  print this help and exit
@@ -1297,6 +1298,11 @@ serve_valid_name() {
     [[ "$1" =~ ^[a-z][a-z0-9-]{0,23}$ ]]
 }
 
+# serve_valid_login <word>: a GitHub login. Keep in step with codeo-pool.sh and codeo-serve.sh.
+serve_valid_login() {
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$ ]]
+}
+
 # serve_valid_target <user>@<address>[:<port>]: the shape codeo-pool.sh add takes. Keep in step with codeo-pool.sh.
 serve_valid_target() {
     local user=${1%%@*} rest=${1#*@} port
@@ -1326,7 +1332,8 @@ cmd_serve() {
             [[ $# -eq 2 ]] && serve_valid_name "$2" || short_usage
             ;;
         authorize)
-            [[ $# -eq 4 && "$2" =~ ^[a-z0-9@.-]+$ && "$3" =~ ^[A-Za-z0-9+/=]+$ ]] && serve_valid_name "$4" || short_usage
+            [[ $# -eq 4 || $# -eq 5 ]] && [[ "$2" =~ ^[a-z0-9@.-]+$ && "$3" =~ ^[A-Za-z0-9+/=]+$ ]] && serve_valid_name "$4" || short_usage
+            [[ $# -eq 4 ]] || serve_valid_login "$5" || short_usage
             ;;
         deauthorize)
             [[ $# -eq 3 && "$2" =~ ^[a-z0-9@.-]+$ && "$3" =~ ^[A-Za-z0-9+/=]+$ ]] || short_usage
@@ -2802,11 +2809,11 @@ Linux, macOS or WSL2 host.
 \fBuninstall\fR removes the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume, or, when a container still uses the volume, the key files on it; nothing else is touched.
 No request words are accepted from the command line; the service answers requests from the home container only.
 The pool is more hosts that start issue containers too.
-\fBadd\fR enrols a host over your own ssh login (no prompt: the login must work in BatchMode), and the home container's starts then rotate across the pool; the host needs codeo installed and \fBcodeo update\fR run on it (not \fBcodeo serve install\fR).
+\fBadd\fR enrols a host over your own ssh login (no prompt: the login must work in BatchMode), and the home container's starts then rotate across the pool; the host needs codeo installed and \fBcodeo update\fR run on it; \fBadd\fR sends your GitHub login; \fBauthorize\fR records it when the host has none and refuses when the host records another.
 \fBremove\fR takes a host out and \fBhosts\fR lists the pool.
 The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one "\fIname\fR \fIuser\fR \fIaddress\fR \fIport\fR" line per host, kept by \fBcodeo\-pool.sh\fR; \fIname\fR is a lowercase letter, then lowercase letters, digits and \-, at most 24 characters, and \fBlocal\fR is the home machine's own name.
 \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
-\fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
+\fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR [\fIlogin\fR] and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
 \fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR asks each host.
 None of them is run by hand.
 .TP
