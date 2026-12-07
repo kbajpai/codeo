@@ -375,13 +375,19 @@ else
         while IFS= read -r c; do
             grep -Fxq -- "$c" <<<"$have" || missing+=("$c")
         done <<<"$required"
-        # A check pinned to another integration id can be satisfied by anyone's status; an absent id counts.
+        # qc-verdict is reported by this plugin's workflow, so it must come from GitHub Actions; any other
+        # required check must name an integration, since a check with none can be satisfied by any status.
         while IFS= read -r c; do
             [[ -n "$c" ]] || continue
-            wrongid+=("${c%%$'\t'*} has integration id ${c#*$'\t'}, not $actions_app_id (GitHub Actions)")
+            if [[ "${c%%$'\t'*}" == qc-verdict ]]; then
+                wrongid+=("qc-verdict has integration id ${c#*$'\t'}, not $actions_app_id (GitHub Actions)")
+            else
+                wrongid+=("${c%%$'\t'*} has no integration id: pin it to the app that reports it")
+            fi
         done < <(jq -r --argjson want "$actions_app_id" --arg req "$required" '
             [.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[]]
-            | map(select(.context as $c | ($req | split("\n") | index($c)) != null and (.integration_id // null) != $want))
+            | map(select(.context as $c | ($req | split("\n") | index($c)) != null
+                and (if .context == "qc-verdict" then (.integration_id // null) != $want else (.integration_id // null) == null end)))
             | .[] | [.context, (.integration_id // "none" | tostring)] | join("\t")' <<<"$rules")
         detail=""
         [[ ${#missing[@]} -eq 0 ]] || detail="$base does not require: ${missing[*]}"
@@ -389,7 +395,12 @@ else
             detail+="${detail:+; }$(printf '%s; ' "${wrongid[@]}" | sed 's/; $//')"
         fi
         if [[ -z "$detail" ]]; then
-            report ok ruleset "$base requires: $(tr '\n' ' ' <<<"$required" | sed 's/ $//') from GitHub Actions"
+            list=$(tr '\n' ' ' <<<"$required" | sed 's/ $//')
+            if [[ "$(jq -r --argjson want "$actions_app_id" '[.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[] | select(.integration_id != $want)] | length' <<<"$rules")" -eq 0 ]]; then
+                report ok ruleset "$base requires: $list from GitHub Actions"
+            else
+                report ok ruleset "$base requires: $list; qc-verdict from GitHub Actions, every other check pinned to an integration id"
+            fi
         else
             report fail ruleset "$detail"
         fi

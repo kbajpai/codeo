@@ -41,14 +41,16 @@ case "$1 ${2:-}" in
     "api repos/"*"/rules/branches/"*)
         # The effective rules for the base branch. GH_RULES_NONE answers an empty list; GH_RULES_OMIT
         # drops the named rule types; GH_APPROVALS and GH_CODE_OWNER set the pull_request rule;
-        # GH_CHECKS the check contexts; GH_INTEGRATION the check's integration id ("none" omits it).
+        # GH_CHECKS the check contexts; GH_INTEGRATION their integration id ("none" omits it);
+        # GH_INTEGRATIONS ("lint=1234 tests=none") sets it per check.
         [[ -z "${GH_RULES_NONE:-}" ]] || { echo '[]'; exit 0; }
         jq -n --arg c "${GH_CHECKS:-tests qc-verdict}" --arg omit "${GH_RULES_OMIT:-}" \
-            --argjson n "${GH_APPROVALS:-1}" --argjson co "${GH_CODE_OWNER:-true}" --arg i "${GH_INTEGRATION:-15368}" '
+            --argjson n "${GH_APPROVALS:-1}" --argjson co "${GH_CODE_OWNER:-true}" --arg i "${GH_INTEGRATION:-15368}" --arg per "${GH_INTEGRATIONS:-}" '
+            ($per | split(" ") | map(select(. != "") | split("=") | {key:.[0], value:.[1]}) | from_entries) as $m |
             [{type:"pull_request",parameters:{required_approving_review_count:$n,require_code_owner_review:$co}},
              {type:"non_fast_forward"},{type:"deletion"},
-             {type:"required_status_checks",parameters:{required_status_checks:($c|split(" ")|map({context:.}
-                + (if $i == "none" then {} else {integration_id:($i|tonumber)} end)))}}]
+             {type:"required_status_checks",parameters:{required_status_checks:($c|split(" ")|map(. as $k | {context:.}
+                + (($m[$k] // $i) as $id | if $id == "none" then {} else {integration_id:($id|tonumber)} end)))}}]
             | map(select(.type as $t | ($omit|split(" ")|index($t)) == null))' ;;
     "api repos/"*"/rulesets")
         # The list carries no conditions or bypass actors, as on GitHub. GH_RULESETS_NONE: empty list.
@@ -279,6 +281,26 @@ doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id() {
     grep -q '^fail ruleset: .*has integration id 999, not 15368 (GitHub Actions)' <<<"$out" || fail "no integration failure: $out"
     GH_INTEGRATION=none run
     grep -q '^fail ruleset: .*not 15368' <<<"$out" || fail "an absent id passed: $out"
+}
+
+doctor_ruleset_accepts_another_app_for_a_non_qc_check() {
+    jq '.ci.requiredChecks = ["lint","qc-verdict"]' <<<"$healthy" > .codeo/config.json
+    GH_CHECKS="lint qc-verdict" GH_INTEGRATIONS="lint=1234 qc-verdict=15368" run
+    grep -q '^ok ruleset: .*lint' <<<"$out" || fail "another app was refused: $out"
+    grep -q '^ok ruleset: .*qc-verdict from GitHub Actions' <<<"$out" || fail "ok line does not say so: $out"
+}
+
+doctor_ruleset_fails_a_check_with_no_integration_id() {
+    jq '.ci.requiredChecks = ["lint","qc-verdict"]' <<<"$healthy" > .codeo/config.json
+    GH_CHECKS="lint qc-verdict" GH_INTEGRATIONS="lint=none" run
+    grep -q '^fail ruleset: .*lint has no integration id: pin it to the app that reports it' <<<"$out" || fail "no pin failure: $out"
+    ! grep -q 'qc-verdict has' <<<"$out" || fail "qc-verdict wrongly failed: $out"
+}
+
+doctor_ruleset_fails_qc_verdict_from_another_app() {
+    jq '.ci.requiredChecks = ["lint","qc-verdict"]' <<<"$healthy" > .codeo/config.json
+    GH_CHECKS="lint qc-verdict" GH_INTEGRATIONS="lint=1234 qc-verdict=1234" run
+    grep -q '^fail ruleset: .*qc-verdict has integration id 1234, not 15368 (GitHub Actions)' <<<"$out" || fail "no qc-verdict failure: $out"
 }
 
 doctor_fails_ruleset_base_without_non_fast_forward() {
@@ -1433,7 +1455,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_ruleset_bypass_ignores_an_excluded_base doctor_ruleset_reads_every_page doctor_ruleset_tags_ignores_a_ruleset_that_is_not_active \
     doctor_ruleset_tags_is_not_checked_for_a_consumer_project doctor_ruleset_tags_is_not_checked_without_a_pin doctor_ruleset_tags_compares_the_repository_without_case \
     doctor_ruleset_review_fails_when_codeowners_cannot_be_read \
-    doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_wants_only_cut_prefixes doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_review_accepts_covering_codeowners doctor_ruleset_review_patterns_are_not_glob_expanded doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read \
+    doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_ruleset_accepts_another_app_for_a_non_qc_check doctor_ruleset_fails_a_check_with_no_integration_id doctor_ruleset_fails_qc_verdict_from_another_app doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_wants_only_cut_prefixes doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_review_accepts_covering_codeowners doctor_ruleset_review_patterns_are_not_glob_expanded doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read \
     doctor_priority_labels_ok_when_all_four_exist doctor_priority_labels_fail_names_the_missing_one \
     doctor_priority_labels_fail_when_labels_cannot_be_read doctor_priority_labels_say_nothing_when_off \
     doctor_priority_labels_say_nothing_when_the_config_is_unusable \
