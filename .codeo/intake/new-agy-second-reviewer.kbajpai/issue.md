@@ -93,6 +93,7 @@ agy was spiked on the engineer's host (agy 1.5.25), and the findings shape the r
 - **Privacy.** Before each call codeo says what is about to be sent, and sends nothing unless the engineer asked for agy.
 - **Failure is stated, never hidden.** In `qc` with "agy", a failed agy stops the round and offers "claude"; there is no silent fallback. In `qc` with both, the other reviewer's report is still delivered and the failure recorded. In `plan`, `issue` and `triage` the review is advisory: a failed agy is stated with its cause and the work goes on. The cause is specific (not installed, not signed in, timed out, agy's own error, unusable output).
 - **Other skills.** "agy" said to any skill with no review point (`init`, `implement`, `close`, `cleanup`, `doctor`, `setup`, `meta`) stops with one line and offers "claude"; it never silently runs on Claude.
+- **Documentation.** Every documentation surface is reviewed, not just the ones the change obviously touches, and updated where it is affected: the README, every page under `docs/` (configuration, handoff, skills, the skills inventory, extension points, quickstart, first workflow, troubleshooting and the rest), the `codeo` man page and `--help` text, and each affected skill's own text. A page that does not need to change is recorded as reviewed and unchanged, so the review is checkable. New text describes the system as it is, never "now" or an issue number.
 - **Configuration.** Optional settings for the agy command, model, effort, timeout and the repo-context choice, each documented and covered by the existing documentation tests. `doctor` reports whether agy is installed and signed in, as information only, and warns when the configured model is a Claude model, since that defeats the purpose.
 
 ### Acceptance Criteria
@@ -108,6 +109,8 @@ agy was spiked on the engineer's host (agy 1.5.25), and the findings shape the r
 - [ ] The new settings are documented in `docs/configuration.md`, the README key list and the config-key table, and the existing documentation tests pass.
 - [ ] `doctor` reports agy's presence and sign-in and the Claude-model warning, and never fails because of agy.
 - [ ] Tests never call a real `agy`; a host's real binary is kept out of the test run.
+- [ ] Every documentation surface above has been reviewed against the final behaviour: affected pages are updated (the cue and what it means per skill, the failure rules, the privacy note, the new settings, the agy limits and the deferred whole-skill work), and the QC record lists each page as updated or reviewed-and-unchanged.
+- [ ] No page, diagram or man-page line still describes the code review as Claude-only, or the review points as having no engine choice.
 
 ### Out of Scope
 
@@ -130,3 +133,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-07 — drafted, awaiting review gate
+- 2026-12-07 — gate: engineer asked for a full documentation review; added a requirement and two criteria, re-presented
