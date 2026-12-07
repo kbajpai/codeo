@@ -19,6 +19,10 @@ fail() { h_fail "$case_name" "$1"; }
 # reads <root>: each CODEO_* name read under <root>, sorted, unique. A read is $CODEO_X or ${CODEO_X...}; a name only
 # assigned, exported or in a comment is not one. Scans scripts lib hooks tools .devcontainer .sbx install.sh, skipping
 # *.md *.1 *.json *.tsv and Dockerfile*.
+# The pattern sees $CODEO_X and ${CODEO_X...} only. It does not see a read written without a $ (((n > CODEO_X))),
+# [[ -v CODEO_X ]] or ${!name} indirection, and it does not scan the bash embedded in skills/**/*.md. A name read only in
+# such a form is found only if it also appears with a $ somewhere in the scanned code; otherwise it has to be documented
+# or allowlisted by hand.
 reads() {
     local root=$1 p
     local -a paths=()
@@ -98,6 +102,10 @@ case_allowlist_has_no_stale_row() {
     done < <(allowed "$repo")
 }
 
+case_the_scan_sees_the_real_tree() {
+    [[ -n $(reads "$repo") ]] || fail "reads found no CODEO_* name under $repo: the scan list matches nothing"
+}
+
 case_an_undocumented_read_is_caught() {
     local root got
     h_setup
@@ -121,6 +129,7 @@ SCRIPT
 }
 
 cases=(
+    case_the_scan_sees_the_real_tree
     case_every_variable_read_is_documented_or_allowlisted
     case_allowlist_rows_are_well_formed
     case_allowlist_has_no_stale_row
