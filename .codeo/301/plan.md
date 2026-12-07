@@ -90,6 +90,15 @@ Calls I am making unless told otherwise:
 
 No other workflow is in flight (`inflight.sh --except 301`), so there is no overlap to raise yet.
 
+### Footprint
+
+```
+files:      tests/env-docs.test.sh, tests/env-allow.tsv, tests/codeo-help.test.sh, tests/manpage.test.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, docs/setting-up.md, .devcontainer/README.md, changelog.d/301.md, docs/plans/2026-12-07-document-codeo-variables-301.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
