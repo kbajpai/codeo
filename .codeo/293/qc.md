@@ -137,7 +137,7 @@ Graded base: ecbe9ceaaac68ae6648393b578ff500240fb422a
 - F15 — non-blocking. The `ruleset` ok line `qc-verdict from GitHub Actions, every other check pinned to an integration id` counts every required check in the rules, including ones not in `ci.requiredChecks` and ones with no id (`scripts/doctor.sh:219-222`).
 - F16 — non-blocking. On a jq error, `ruleset-bypass`, `ruleset-branches` and `ruleset-tags` fail with `no active ruleset …`, where only `ruleset-claims` says `could not evaluate the rulesets`. All four fail; nothing turns into `ok`.
 - F17 — non-blocking. The pages say a ruleset written with `**/` is not matched; `refs/heads/**/x` is matched, only the zero-directory case (`refs/heads/x`) is not (`docs/troubleshooting.md`, `docs/skills.md:320`). `changelog.d/293.md:8` says a `tools` entry with a newline is "read as one entry" by `devcontainer-start.sh`; the script skips it (doctor's `tools` row names it).
-- F9, F10 and F12 from round 1 stand as recorded there. F2-F8, F11 and F13 (blocking in rounds 1-2) are fixed by `cd53609`, `9259b52`, `a6580ad`, `ee669f4` and the merge commit that moved the start script to revision 5.
+- F9, F10 and F12 from round 1 stand as recorded there. F2 to F8 and F11 (blocking in round 1) — fixed by `cd53609`, `9259b52`, `a6580ad` and `ee669f4`. F13 (blocking in round 2) — fixed by the merge commit that moved the start script to revision 5.
 
 No issue was filed in this pass (the role check refuses `/codeo:issue` here).
 
