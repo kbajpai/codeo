@@ -76,6 +76,15 @@ Go with your picks (the engineer, in the session on 2026-12-07): option A, all t
   - `home_clone` and `plugin_root` also run a script of the checkout they are pointed at (`role.sh`, `codeo-root.sh`). That is `codeo go` and `codeo home` acting on the clone the engineer names as theirs, #262's reviewer called it existing behaviour, and the issue asks only for `update`; it is left alone and not filed.
   - Shape: an implementation plan `docs/plans/2026-12-07-harden-codeo-update-289.md`, no reference doc. Code changes go into `templates/containers/.devcontainer/codeo` and are rendered to `.devcontainer/codeo`; the embedded man page follows `codeo.1`. Each change is written test first in `tests/codeo-command.test.sh`. Documentation tasks: `docs/updating.md` (with its flowchart), `.devcontainer/README.md`, `codeo.1`, the help, `changelog.d/289.md`. No task runs on your host and none needs a lease; no file falls under the `skill` resource, so `exclusive:` is `none`.
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, tests/codeo-command.test.sh, docs/updating.md, .devcontainer/README.md, CHANGELOG.md, changelog.d/289.md, docs/plans/2026-12-07-harden-codeo-update-289.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
