@@ -106,7 +106,10 @@ guard_path() {
 
 # has_header <path>: true when a line (CR, LF or CRLF ended) is a dossier's header line.
 has_header() {
-    tr '\r' '\n' < "$1" | LC_ALL=C grep -aqE -- "$header_re"
+    # grep -c reads everything: an early-exit grep -q would SIGPIPE tr and fail the pipeline open.
+    local n
+    n=$(tr '\r' '\n' < "$1" | LC_ALL=C grep -acE -- "$header_re" || true)
+    [[ "${n:-0}" -gt 0 ]]
 }
 
 # guard_header <path> <label>: refuse a file that carries a dossier's header line.
@@ -211,7 +214,9 @@ run() {
     local -a group=()
     if command -v setsid > /dev/null 2>&1; then
         group=(setsid)
-        if setsid --help 2>&1 | grep -q -- --wait; then group+=(--wait); fi
+        local help
+        help=$(setsid --help 2>&1 || true)
+        [[ "$help" != *--wait* ]] || group+=(--wait)
     fi
     (cd "$scratch" && exec "${group[@]}" "$command" --print=review) > "$out_file" 2>&1 < /dev/null &
     child=$!

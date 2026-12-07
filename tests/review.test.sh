@@ -377,6 +377,29 @@ run_cleanup_is_bounded_when_agy_ignores_term() {
     fi
 }
 
+run_refuses_a_large_file_with_a_header_on_line_one() {
+    local repo work log
+    repo_with_stub false
+    { echo '# Issue #5 — qc'; seq 20000 | sed 's/^/filler line to push the file past the pipe buffer /'; } > "$work/big.txt"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/big.txt"
+    assert_eq exit 15 "$rc"
+    assert_eq log "" "$(cat "$log")"
+}
+
+run_repo_context_strips_a_large_header_file() {
+    local repo work log
+    repo_with_stub true
+    { echo '# Issue #5 — qc'; seq 20000 | sed 's/^/filler line to push the file past the pipe buffer /'; } > "$repo/big.txt"
+    echo keep > "$repo/keep.txt"
+    git -C "$repo" add -f big.txt keep.txt
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m init
+    echo c > "$work/criteria.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq big-absent 0 "$(grep -c 'big\.txt' "$log")"
+    assert_eq keep-present 1 "$(grep -c 'keep\.txt' "$log")"
+}
+
 run_repo_context_off_sends_no_repo() {
     local repo work log
     repo_with_stub false
@@ -431,7 +454,7 @@ no_agy_on_the_test_path() {
     assert_eq agy "" "$(command -v agy || true)"
 }
 
-for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames; do
+for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames; do
     case_desc=$c
     "$c"
 done
