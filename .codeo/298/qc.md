@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 graded the merged tree: two blocking findings (F2, the `cannot tell who you are` list; F3, the claim-refusal Fix line), both `/codeo:implement`'s. Sent back to `/codeo:implement`.
+Round 3 graded the merged tree: the command list is right, but the sandbox parenthetical added to it is untrue (F8, blocking, `/codeo:implement`'s), with two small wording fixes (F9, F10) to take with it. Sent back to `/codeo:implement`.
 
 ## Questions
 
@@ -89,7 +89,50 @@ Not a finding: `codeo go` and `codeo done` are left off the list; with `gh` sign
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-07
+
+Graded base: 4232d898aa146791e5b5892f04747aef69386c21
+Behind: merged 1 commit(s) from origin/main before grading
+
+**Scope.** `sync-main.sh --abort-on-conflict` exited 0 after merging `origin/main` (1 commit): `4232d89 fix: make release.sh check --stamp support and the version keys precisely (#303) (#305)`. Also changed on `main`, re-checked against this branch's work, none overlaps a path this branch changes: `tools/release.sh`, `tests/release.test.sh`, `changelog.d/303.md`, `docs/plans/2026-12-07-release-check-stamp-and-keys-303.md`, `.codeo/done/303/*`. `overlap.sh 298` and `overlap.sh --outside 298` printed nothing (exit 0). `scope.sh origin/main HEAD` exited 0: `suite.shell=true`. `git diff origin/main...HEAD --stat`: 22 files, 592 insertions, 25 deletions.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh`: exit 1, one failing file, `init.test.sh` (doctor's `image` row: the image was built from a different Dockerfile than this clone's; also `plugin-pin` and `plugin-allow` rows, whose fixtures the test expects). Every other file passed, `manpage`, `man-embed`, `close-removal` and `release` included. It fails the same way on the base commit `e4e8f67`. `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0.
+
+**Acceptance checks run this pass.**
+- `grep -rn CODEO_OWNER .codeo/overlays templates/containers/.codeo/overlays` printed nothing (exit 1); `templates/overlays` does not exist.
+- `.devcontainer/README.md:140` reads `codeo-container: building codeo-dev:codeo-me-home from …`; the only other `codeo-dev:codeo-home` is line 365, which names the legacy image as a fact.
+- The `cannot tell who you are` list, run against the real `.devcontainer/codeo` with a `gh` stub that exits 1 and a scratch HOME (no docker in this container): `open 5`, `rm 5`, `shell 5`, `serve check`, `serve install` and `serve uninstall` printed the message; `serve hosts`, `serve holds 5`, `go 5`, `done 5` and `update --check` did not; `list`, `home`, `issue 5`, `serve add` and `serve remove` stop earlier on the missing docker or branch here, so they were confirmed by the reviewer and by reading the code (`need_login` at `.devcontainer/codeo:1556`, `:1602`, `:1810`; `owner_raw` in `codeo-serve.sh` and, through `init_names`, in `codeo-pool.sh:152`, `:414`).
+- No added product line carries `now`, `no longer`, `yet`, `still` or an issue number (scan of the added lines of `docs/` except `docs/plans/`, `.devcontainer/README.md`, the man page and the overlay seed: no hits).
+
+**Independent review** (`opus`, `QC review:`, given the acceptance criteria and the diff only): 0 Critical, 1 Important, 3 Minor, assessment "not ready to merge" on the Important. I checked it against the code: `need_login` is skipped only when `kind_flag` is `sandbox` (`.devcontainer/codeo:1556` for `shell`, `:1810` for `rm`), so the note that `open`, `rm`, `shell` and `issue` "do not ask for a sandbox" says nothing true about what skips the check.
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Every item above is either corrected or reported as already correct. | not met — one corrected sentence is still untrue (F8); the other items are corrected or reported correct | review `qc-review-3.md` I1; `templates/containers/.devcontainer/codeo.1:197` |
+| 2 | `grep -rn CODEO_OWNER .codeo/overlays templates/overlays` finds no statement that the scripts read it. | met | the grep above prints nothing; `tests/close-removal.test.sh` pins it |
+| 3 | `.devcontainer/README.md` shows no `codeo-dev:codeo-home` sample output. | met | `.devcontainer/README.md:140` |
+| 4 | The man page's list of commands that print `cannot tell who you are` matches what the code does. | not met — the command list is right; its parenthetical on sandboxes is not (F8) | `.devcontainer/codeo.1:197` against `.devcontainer/codeo:1556`, `:1810` |
+| 5 | The test suite passes, including any test that pins a corrected sentence. | not met — `init.test.sh` fails; it fails on the base too (F4) | `bash tests/run.sh`: exit 1, `failed: init.test.sh`; `manpage`, `close-removal`, `man-embed` pass |
+
+**Findings.**
+
+- F1 (blocking in round 1) — fixed by `8f6b59f`.
+- F2 (blocking in round 2) — the command list: fixed by `e204710`; the list itself now matches the code.
+- F3 (blocking in round 2) — the claim-refusal Fix line: fixed by `9c3ff46`.
+- F5, F6, F7 (non-blocking in round 2) — fixed by `2e1be01`, `891838b`, `e204710`.
+- F4 — non-blocking, pre-existing, the engineer's: `init.test.sh` fails on this host (image Dockerfile hash); rebuild with `codeo home --rebuild`. Unchanged since the base commit.
+- F8 — blocking, `/codeo:implement`'s: the parenthetical added to the `CODEO_OWNER` entry says `open`, `rm`, `shell` and `issue` "do not ask for a sandbox" (and `open` "asks only when neither `--sandbox` nor `--container` is given"). That is not what the code does: `rm` and `shell` skip the login check only with `--sandbox` (`.devcontainer/codeo:1556`, `:1810`); `open` asks only when neither `--sandbox` nor `--container` is given; `issue` skips it with `--sandbox` or when `codeo default sandbox` saved the sandbox as the default kind. The reviewer ran `shell 5`, `rm 5` and `open 5` with the stub and got the refusal in each case (exit 1). The wording appears in `templates/containers/.devcontainer/codeo.1:197` (and the embedded and rendered copies, hence a new stamp and manifest line) and `docs/quickstart.md:62`; `.devcontainer/README.md:621` needs the saved-default case for `issue` too (reviewer M).
+- F9 — non-blocking, `/codeo:implement`'s, fix with F8: `docs/troubleshooting.md:106` tells the reader to delete "the named branch" for the unreadable claim, but that message (`claim: the claim ref for #<N> cannot be read or its message does not parse`) names no branch; only the claim ref `codeo-claim/<N>` is to be deleted.
+- F10 — non-blocking, `/codeo:implement`'s, fix with F8: `docs/setting-up.md:98` lists `home container: not found` among the `serve check` outputs next to the exit-1 causes without saying it exits 0 (`cmd_check` sets the failure only for a missing mount, not for `not found`).
+
+The reviewer's probe `codeo update` overwrote `.devcontainer/codeo` in the working tree; it was restored with `git checkout -- .devcontainer/codeo` and `bash scripts/containers.sh --check` and `git status --short` are clean.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-07 — round 1: stopped at step 2, conflict with origin/main (#301 merged), back to implement · cost: codeo 1.1.0 · 0m · opus-5-5 217k in + 491k cached / 2k out
 - 2026-12-07 — round 2: merged tree graded, suite fails only init.test.sh (pre-existing), review found 2 blocking, back to implement · cost: codeo 1.1.0 · 10m · opus-5-5 394k in + 5.3M cached / 26k out · sonnet-5-5 276k in + 1.5M cached / 7k out
+- 2026-12-07 — round 3: merged tree graded (main moved by #303), suite fails only init.test.sh (pre-existing), review found 1 blocking, back to implement · cost: codeo 1.1.0 · 11m · opus-5-5 452k in + 5.3M cached / 30k out · sonnet-5-5 26k in + 680k cached / 5k out
