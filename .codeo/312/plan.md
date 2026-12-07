@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q7 are answered ("go with your picks" for Q2-Q7, recorded under each). The draft is at `.codeo/312/plan-draft.md`, approved by the engineer; the plan is written to `docs/plans/2026-12-07-agy-second-reviewer-312.md` (unstaged). Once approved, the footprint is committed, its overlaps checked, and the leases taken. #293 holds `skill:doctor`, so the hand-off waits for it (Q4). Q2's host output was not supplied: Task 1 of the plan captures it.
+Round 1. Every question is answered and the plan is approved and written to `docs/plans/2026-12-07-agy-second-reviewer-312.md` (unstaged). The footprint is committed and `overlap.sh` prints nothing further. Ten of the eleven skill leases are held (`skill:qc`, `plan`, `issue`, `triage`, `init`, `implement`, `close`, `cleanup`, `setup`, `meta`). **Blocked on `skill:doctor`, leased to #293** (Q4, Q9: sequence after it); the wait is recorded. `## Outcome` stays pending and the hand-off to `/codeo:implement` waits for the lease. Re-invoke `/codeo:plan` once #293 has released it.
 
 ## Questions
 
@@ -131,3 +131,4 @@ _Pending — written at the hand-off._
 - 2026-12-07 — Q1 answered in the conversation and recorded; Q6-Q7 raised · cost: codeo 1.1.0 · 12m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 327k in + 5.1M cached / 44k out
 - 2026-12-07 — Q2-Q7 answered ("go with your picks"); draft written to plan-draft.md, awaiting the gate; engineering:system-design and engineering:architecture unavailable, their structure applied directly · cost: codeo 1.1.0 · 20m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 354k in + 6.1M cached / 94k out
 - 2026-12-07 — plan approved; written to docs/plans/2026-12-07-agy-second-reviewer-312.md; footprint committed; overlap.sh found #289 and #293 paths, Q8-Q9 raised, leases not yet taken · cost: codeo 1.1.0 · 25m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 398k in + 7.1M cached / 100k out
+- 2026-12-07 — Q8-Q9 answered ("go with your picks"); took ten skill leases; skill:doctor refused (held by #293), wait recorded; outcome pending · cost: codeo 1.1.0 · 41m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 405k in + 7.7M cached / 103k out
