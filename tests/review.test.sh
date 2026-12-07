@@ -130,6 +130,167 @@ status_never_exits_non_zero() {
     assert_eq lines $'installed=yes\nsign-in=no\nmodel=default\nclaude-model=no' "$out"
 }
 
+# run_run <repo> <args>...: sets out (both streams) and rc.
+run_run() {
+    local repo=$1
+    shift
+    rc=0
+    out=$(cd "$repo" && bash "$script" run "$@" 2>&1) || rc=$?
+}
+
+# repo_with_stub <repoContext>: a repo whose review.agy.command is the stub; sets repo and work (a
+# directory of input files outside the repo).
+repo_with_stub() {
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",\"repoContext\":$1}}")
+    work=$(mktemp -d -p "$scratch")
+    log="$work/log"
+    : > "$log"
+}
+
+run_refuses_dossier_files() {
+    local repo work log f
+    repo_with_stub false
+    mkdir -p "$repo/.codeo/312"
+    echo "# plan" > "$repo/.codeo/312/implement.md"
+    echo "notes" > "$repo/.codeo/notes.txt"
+    echo "# plan" > "$work/plan.md"
+    printf 'intro\n# Issue #312 — implement\nbody\n' > "$work/copy.txt"
+    echo "fine" > "$work/ok.txt"
+    for f in "$repo/.codeo/312/implement.md" "$repo/.codeo/notes.txt" "$work/plan.md" "$work/copy.txt"; do
+        AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/ok.txt" "$f"
+        assert_eq "exit $f" 15 "$rc"
+        [[ "$out" == "codeo: agy not run: refused input — $f: "* ]] || assert_eq "message $f" "codeo: agy not run: refused input — $f: ..." "$out"
+        assert_eq "log $f" "" "$(cat "$log")"
+    done
+}
+
+run_announces_files_and_bytes_before_calling_agy() {
+    local repo work log all a b
+    repo_with_stub false
+    printf 'one\ntwo\n' > "$work/criteria.md"
+    printf 'diff --git a b\n' > "$work/diff.patch"
+    a=$(wc -c < "$work/criteria.md")
+    b=$(wc -c < "$work/diff.patch")
+    all="$work/all"
+    (cd "$repo" && AGY_STUB_MODE=record AGY_STUB_LOG=$all bash "$script" run qc "$work/criteria.md" "$work/diff.patch" 2>> "$all") > /dev/null || assert_eq exit 0 "$?"
+    assert_eq manifest "$(printf 'review: sending to agy (qc):\nreview:   criteria.md  %s bytes\nreview:   diff.patch  %s bytes\nreview:   total %s bytes' "$a" "$b" "$((a + b))")" "$(head -n4 "$all")"
+    [[ "$(sed -n 5p "$all")" == /* ]] || assert_eq stub-after-manifest "an absolute pwd line" "$(sed -n 5p "$all")"
+}
+
+run_agy_cwd_is_outside_the_repo_and_holds_only_input() {
+    local repo work log cwd
+    repo_with_stub false
+    echo c > "$work/criteria.md"
+    echo d > "$work/diff.patch"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md" "$work/diff.patch"
+    assert_eq exit 0 "$rc"
+    cwd=$(head -n1 "$log")
+    [[ "$cwd" != "$(cd "$repo" && pwd -P)"* ]] || assert_eq cwd "outside the repo" "$cwd"
+    assert_eq listing $'./input\n./input/criteria.md\n./input/diff.patch' "$(grep '^\./' "$log")"
+}
+
+run_scratch_removed_after_success_failure_and_sigterm() {
+    local repo work log cwd pid sleeper
+    repo_with_stub false
+    echo c > "$work/criteria.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    cwd=$(head -n1 "$log")
+    assert_eq success-exit 0 "$rc"
+    [[ ! -e "$cwd" ]] || assert_eq success-removed gone "$cwd"
+    : > "$log"
+    AGY_STUB_MODE=error AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    cwd=$(head -n1 "$log")
+    assert_eq failure-exit 13 "$rc"
+    [[ ! -e "$cwd" ]] || assert_eq failure-removed gone "$cwd"
+    # A stub that records and then sleeps, the helper killed mid-run.
+    sleeper="$work/sleeper.sh"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\npwd -P >> "$AGY_STUB_LOG"\nexec sleep 30\n' > "$sleeper"
+    chmod +x "$sleeper"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$sleeper\"}}")
+    : > "$log"
+    (cd "$repo" && AGY_STUB_LOG=$log exec bash "$script" run qc "$work/criteria.md" > /dev/null 2>&1) &
+    pid=$!
+    for _ in $(seq 100); do
+        [[ -s "$log" ]] && break
+        sleep 0.1
+    done
+    cwd=$(head -n1 "$log")
+    [[ -d "$cwd" ]] || assert_eq sigterm-started dir "$cwd"
+    kill -TERM "$pid"
+    wait "$pid" 2> /dev/null || true
+    sleep 0.3
+    [[ ! -e "$cwd" ]] || assert_eq sigterm-removed gone "$cwd"
+}
+
+run_repo_context_exports_the_committed_tree_only() {
+    local repo work log
+    repo_with_stub true
+    mkdir -p "$repo/src" "$repo/.codeo/312"
+    echo committed > "$repo/src/a.txt"
+    echo tracked > "$repo/src/b.txt"
+    echo "# plan" > "$repo/.codeo/312/implement.md"
+    git -C "$repo" add -f src .codeo
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m init
+    echo untracked > "$repo/u.txt"
+    echo changed > "$repo/src/b.txt"
+    echo c > "$work/criteria.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq has-a 1 "$(grep -c '^\./repo/src/a\.txt$' "$log")"
+    assert_eq no-codeo 0 "$(grep -c '\.codeo' "$log")"
+    assert_eq no-untracked 0 "$(grep -c 'u\.txt' "$log")"
+    [[ "$out" == *"review:   repository copy: 2 files, "* ]] || assert_eq manifest "repository copy: 2 files" "$out"
+    # The modified file has its HEAD content: the stub keeps no copy, so check what git would send.
+    assert_eq head-content tracked "$(git -C "$repo" show HEAD:src/b.txt)"
+}
+
+run_repo_context_exports_head_content() {
+    local repo work log probe
+    repo_with_stub true
+    echo tracked > "$repo/b.txt"
+    git -C "$repo" add b.txt
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m init
+    echo changed > "$repo/b.txt"
+    echo c > "$work/criteria.md"
+    probe="$work/probe.sh"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\ncat repo/b.txt >> "$AGY_STUB_LOG"\n' > "$probe"
+    chmod +x "$probe"
+    repo=$(jq --arg c "$probe" '.review.agy.command = $c' "$repo/.codeo/config.json" > "$work/cfg" && cp "$work/cfg" "$(git -C "$repo" rev-parse --show-toplevel)/.codeo/config.json" && echo "$repo")
+    AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq head-content tracked "$(cat "$log")"
+}
+
+run_repo_context_off_sends_no_repo() {
+    local repo work log
+    repo_with_stub false
+    echo c > "$work/criteria.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq no-repo 0 "$(grep -c 'repo' <<< "$(grep '^\./' "$log")")"
+    [[ "$out" != *"repository copy"* ]] || assert_eq manifest "no repository line" "$out"
+}
+
+run_refuses_duplicate_basenames() {
+    local repo work log
+    repo_with_stub false
+    mkdir "$work/x" "$work/y" "$work/sp ace"
+    echo 1 > "$work/x/a.md"
+    echo 2 > "$work/y/a.md"
+    echo 3 > "$work/sp ace/b.md"
+    echo 4 > "$work/has space.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/x/a.md" "$work/y/a.md"
+    assert_eq duplicate-exit 2 "$rc"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/has space.md"
+    assert_eq space-exit 2 "$rc"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc
+    assert_eq no-files-exit 2 "$rc"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" bogus "$work/x/a.md"
+    assert_eq bad-point-exit 2 "$rc"
+    assert_eq log "" "$(cat "$log")"
+}
+
 usage_error_exits_2() {
     local repo
     repo=$(new_repo)
@@ -155,7 +316,7 @@ no_agy_on_the_test_path() {
     assert_eq agy "" "$(command -v agy || true)"
 }
 
-for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path; do
+for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames; do
     case_desc=$c
     "$c"
 done

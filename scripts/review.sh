@@ -5,12 +5,16 @@
 #                               command, model, effort, timeout, repoContext
 #   review.sh status            print installed=<yes|no>, sign-in=<yes|no|unknown>, model=<name|default>
 #                               and claude-model=<yes|no>; always exits 0
-#   review.sh run <point> <file>...   (not yet implemented)
+#   review.sh run <point> <file>...
+#                               send the files to agy for a review at <point> (qc, plan, issue or
+#                               triage); agy sees only those files, copied into a scratch directory
+#                               outside the repository, and, with repoContext, the committed tree
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
 # (true or false, default false).
-# Exit codes: 0 success; 2 a usage error or a setting that is not valid; 1 any other failure.
+# Exit codes: 0 success; 2 a usage error or a setting that is not valid; 13 agy failed (until the
+# result is checked); 15 an input refused; 1 any other failure.
 set -euo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/env.sh"
@@ -75,7 +79,106 @@ status() {
         "$installed" "$signin" "${model:-default}" "$claude"
 }
 
+# The files that are the workflow's own record, or that carry its header, never leave the machine.
+dossier_names=" init.md issue.md plan.md implement.md qc.md close.md triage.md cleanup.md "
+
+# refuse <path> <why>: exit 15 before agy is touched.
+refuse() {
+    echo "codeo: agy not run: refused input — $1: $2" >&2
+    exit 15
+}
+
+# guard_input <path>: refuse a file inside a .codeo directory, a dossier by name, or a dossier copy
+# by its header line. Anything else unusable is a usage error.
+guard_input() {
+    local path=$1 real base
+    [[ -f "$path" && -r "$path" ]] || bad_setting "not a readable file: $path"
+    real=$(realpath -- "$path")
+    base=$(basename -- "$real")
+    case "/$real/" in
+        */.codeo/*) refuse "$path" "it is inside a .codeo directory" ;;
+    esac
+    [[ "$dossier_names" != *" $base "* ]] || refuse "$path" "its name is a workflow dossier file's"
+    if LC_ALL=C grep -aqE '^# Issue #[0-9]+ — [a-z]+$' -- "$real"; then
+        refuse "$path" "it has a workflow dossier's header line"
+    fi
+}
+
+scratch=
+out_file=
+child=
+cleanup() {
+    [[ -z "$child" ]] || kill "$child" 2> /dev/null || true
+    [[ -z "$scratch" ]] || rm -rf -- "$scratch"
+    [[ -z "$out_file" ]] || rm -f -- "$out_file"
+}
+
+run() {
+    local point=${1:-} command timeout repo_context key value f base real
+    [[ $# -ge 2 ]] || usage
+    shift
+    case "$point" in
+        qc | plan | issue | triage) ;;
+        *) bad_setting "unknown review point: $point (use qc, plan, issue or triage)" ;;
+    esac
+    local -A seen=()
+    for f in "$@"; do
+        guard_input "$f"
+        base=$(basename -- "$f")
+        [[ "$base" != *[[:space:]]* ]] || bad_setting "a file name with a space is not accepted: $f"
+        [[ -z "${seen[$base]:-}" ]] || bad_setting "two inputs are named $base"
+        seen[$base]=1
+    done
+    while IFS="=" read -r key value; do
+        case "$key" in
+            command) command=$value ;;
+            timeout) timeout=$value ;;
+            repoContext) repo_context=$value ;;
+        esac
+    done < <(settings)
+
+    scratch=$(mktemp -d)
+    out_file=$(mktemp)
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    mkdir "$scratch/input"
+    local total=0 bytes repo_files=0 repo_bytes=0
+    {
+        echo "review: sending to agy ($point):"
+        for f in "$@"; do
+            real=$(realpath -- "$f")
+            base=$(basename -- "$f")
+            cp -- "$real" "$scratch/input/$base"
+            bytes=$(wc -c < "$real")
+            total=$((total + bytes))
+            echo "review:   $base  $bytes bytes"
+        done
+        if [[ "$repo_context" == true ]]; then
+            mkdir "$scratch/repo"
+            (cd "$(git rev-parse --show-toplevel)" && git archive --format=tar HEAD -- . ':(exclude).codeo' | tar -x -C "$scratch/repo")
+            repo_files=$(find "$scratch/repo" -type f | wc -l)
+            repo_bytes=$(find "$scratch/repo" -type f -printf '%s\n' | awk '{ s += $1 } END { print s + 0 }')
+            total=$((total + repo_bytes))
+            echo "review:   repository copy: $repo_files files, $repo_bytes bytes"
+        fi
+        echo "review:   total $total bytes"
+    } >&2
+
+    local rc=0
+    (cd "$scratch" && exec "$command" --print=review) > "$out_file" 2>&1 < /dev/null &
+    child=$!
+    wait "$child" || rc=$?
+    child=
+    [[ $rc -eq 0 ]] || exit 13
+    jq '.structured_output' < "$out_file" || exit 13
+}
+
 case "${1:-}" in
+    run)
+        shift
+        run "$@"
+        ;;
     status)
         [[ $# -eq 1 ]] || usage
         status
