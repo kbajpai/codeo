@@ -7,6 +7,8 @@ model: sonnet
 
 Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.
 
+**Engine cue.** This skill has no review point, so it never runs on agy. If the engineer's words ask for agy, print `codeo: /codeo:implement has no review point; say "claude" or leave the cue out` and stop, before anything else is done.
+
 # Implementing `$ARGUMENTS`
 
 This skill executes an already-approved plan. It doesn't plan, draft issues, or decide

@@ -36,6 +36,16 @@ grep -qF -- '`draft.md`' "$plugin_root/skills/issue/SKILL.md" || fail "issue —
 grep -qF -- '`request.md`' "$plugin_root/skills/issue/SKILL.md" || fail "issue — no request.md"
 grep -qF -- '`items.md`' "$plugin_root/skills/triage/SKILL.md" || fail "triage — no items.md"
 
+# Skills with no review point refuse the cue in one line; the precedence sentence stays first.
+precedence='Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.'
+for name in init implement close cleanup setup meta; do
+    file="$plugin_root/skills/$name/SKILL.md"
+    want='**Engine cue.** This skill has no review point, so it never runs on agy. If the engineer'"'"'s words ask for agy, print `codeo: /codeo:'"$name"' has no review point; say "claude" or leave the cue out` and stop, before anything else is done.'
+    grep -qxF -- "$want" "$file" || fail "$name — no no-review-point Engine cue paragraph"
+    first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
+    [[ "$first" == "$precedence" ]] || fail "$name — precedence sentence is not the first body line"
+done
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
