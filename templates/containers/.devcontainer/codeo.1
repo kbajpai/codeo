@@ -1,4 +1,4 @@
-.\" codeo-template: 19
+.\" codeo-template: 20
 .TH CODEO 1 "2026-12-06" "codeo 1.1.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -200,6 +200,12 @@ The login names the containers (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) and the per
 .B CODEO_RAW_URL
 The whole base URL \fBcodeo update\fR downloads from, the scripts, the man page and \fBSHA256SUMS\fR; no release is looked up, and \fB\-\-version\fR with it is a usage error.
 The command also uses it, defaulting to the repository's main branch, to fetch a script that is missing from the home directory.
+.TP
+.B CODEO_SERVE_HOME
+Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/@CODENAME@\fR).
+.TP
+.B CODEO_SERVE_PORT
+The sshd port the home container connects to (default 22), read by \fBcodeo serve install\fR.
 .TP
 .B CODEO_REPO_URL
 The repository codeo clones and records removals against, and the one \fBcodeo update\fR reads the release tags from in codeo's own repository.
