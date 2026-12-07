@@ -13,11 +13,27 @@
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
 # (true or false, default false).
-# Exit codes: 0 success; 2 a usage error or a setting that is not valid; 13 agy failed (until the
-# result is checked); 15 an input refused; 1 any other failure.
+# Exit codes: 0 findings on stdout; 2 a usage error or a setting that is not valid; 10 agy not
+# installed; 11 not signed in; 12 timed out; 13 agy error; 14 unusable output; 15 an input refused;
+# 1 any other failure. A failure prints `codeo: agy not run: <cause> — <detail>` on stderr.
 set -euo pipefail
 
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/env.sh"
+plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+source "$plugin_root/lib/env.sh"
+
+# agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25. The prompt is the
+# single argument --print=<prompt>.
+flag_model=--model
+flag_effort=--effort
+flag_print_timeout=--print-timeout
+flag_json_schema=--json-schema
+flag_output_format=--output-format
+flag_print=--print
+# The signed-out phrase agy prints (both streams) while it waits for a sign-in.
+signed_out_phrase='Authentication required'
+# The helper's own limit is review.agy.timeout plus this many seconds, so agy's --print-timeout
+# fires first. CODEO_REVIEW_TIMEOUT_GRACE overrides it for the tests only; it is not a config key.
+timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
 
 usage() {
     echo "usage: review.sh settings | status | run <point> <file>..." >&2
@@ -82,6 +98,11 @@ status() {
 # The files that are the workflow's own record, or that carry its header, never leave the machine.
 dossier_names=" init.md issue.md plan.md implement.md qc.md close.md triage.md cleanup.md "
 
+not_installed() {
+    echo "codeo: agy not run: not installed — $1 is not an executable command (set review.agy.command)" >&2
+    exit 10
+}
+
 # refuse <path> <why>: exit 15 before agy is touched.
 refuse() {
     echo "codeo: agy not run: refused input — $1: $2" >&2
@@ -143,8 +164,57 @@ strip_dossiers() {
     [[ -z "$(find "$dir" \( -type l -o -name .codeo \) -print -quit)" ]] || refuse "$dir" "a link or .codeo directory could not be removed from the repository copy"
 }
 
+# valid_findings <stdout-file>: true when it holds JSON with structured_output in the findings shape:
+# a summary string and a findings array whose every finding has string title, where and detail and a
+# severity of blocking or non-blocking. Anything else (not JSON, no structured_output, a findings
+# string, a finding without a severity) is false, never a crash.
+valid_findings() {
+    jq -e '.structured_output | (.findings | type == "array") and (.summary | type == "string") and
+        all(.findings[]; (.title | type == "string") and (.where | type == "string") and
+            (.detail | type == "string") and (.severity == "blocking" or .severity == "non-blocking"))' \
+        < "$1" > /dev/null 2>&1
+}
+
+# agy_failure_cause <exit-code> <stdout-file> <stderr-file>: print the cause of a failed call, one of
+# not installed, not signed in, timed out, agy error, unusable output. The signed-out phrase is
+# checked first: a killed signed-out run exits 124 from timeout, but it is not a slow review.
+agy_failure_cause() {
+    local rc=$1 out err
+    out=$(< "$2")
+    err=$(< "$3")
+    if [[ "$out$err" == *"$signed_out_phrase"* ]]; then
+        echo "not signed in"
+    elif [[ "$rc" == 127 || "$rc" == 126 ]]; then
+        echo "not installed"
+    elif [[ "$rc" == 124 || "$rc" == 137 || "$rc" == 3 || "$out" == *'"finished_reason":"print_timeout"'* ]]; then
+        echo "timed out"
+    elif [[ "$rc" == 0 ]]; then
+        echo "unusable output"
+    else
+        echo "agy error"
+    fi
+}
+
+# agy_failure_detail <cause> <exit-code> <stdout-file> <stderr-file>: the text after the dash.
+agy_failure_detail() {
+    local cause=$1 rc=$2 text
+    case "$cause" in
+        "not installed") echo "the command could not be run (exit $rc)" ;;
+        "not signed in") echo "agy asked for a sign-in; run agy once in a terminal to sign in" ;;
+        "timed out") echo "no answer within the review.agy.timeout limit (exit $rc)" ;;
+        "unusable output") echo "agy answered, but not with a findings document (summary and findings)" ;;
+        *)
+            text=$(cat "$3" "$4")
+            text=${text//$'\n'/ }
+            text=${text//$'\r'/ }
+            echo "${text:0:300}"
+            ;;
+    esac
+}
+
 scratch=
 out_file=
+err_file_global=
 child=
 cleanup() {
     if [[ -n "$child" ]]; then
@@ -159,10 +229,11 @@ cleanup() {
     fi
     [[ -z "$scratch" ]] || rm -rf -- "$scratch"
     [[ -z "$out_file" ]] || rm -f -- "$out_file"
+    [[ -z "$err_file_global" ]] || rm -f -- "$err_file_global"
 }
 
 run() {
-    local point=${1:-} command timeout repo_context key value f base bytes
+    local point=${1:-} command timeout repo_context model effort key value f base bytes
     [[ $# -ge 2 ]] || usage
     shift
     case "$point" in
@@ -180,10 +251,18 @@ run() {
     while IFS="=" read -r key value; do
         case "$key" in
             command) command=$value ;;
+            model) model=$value ;;
+            effort) effort=$value ;;
             timeout) timeout=$value ;;
             repoContext) repo_context=$value ;;
         esac
     done < <(settings)
+
+    if [[ "$command" == */* ]]; then
+        [[ -x "$command" && -f "$command" ]] || not_installed "$command"
+    else
+        command -v -- "$command" > /dev/null 2>&1 || not_installed "$command"
+    fi
 
     trap cleanup EXIT
     trap 'exit 130' INT
@@ -217,20 +296,38 @@ run() {
         echo "review:   total $total bytes"
     } >&2
 
-    local rc=0
-    local -a group=()
+    local rc=0 err_file cause detail
+    err_file=$(mktemp)
+    err_file_global=$err_file
+    local -a group=() argv=()
     if command -v setsid > /dev/null 2>&1; then
         group=(setsid)
         local help
         help=$(setsid --help 2>&1 || true)
         [[ "$help" != *--wait* ]] || group+=(--wait)
     fi
-    (cd "$scratch" && exec "${group[@]}" "$command" --print=review) > "$out_file" 2>&1 < /dev/null &
+    argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$plugin_root/lib/review/findings.schema.json")")
+    [[ -z "$model" ]] || argv+=("$flag_model" "$model")
+    [[ -z "$effort" ]] || argv+=("$flag_effort" "$effort")
+    argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(cat "$plugin_root/lib/review/prompt-$point.txt")")
+    (cd "$scratch" && exec "${group[@]}" timeout "$((timeout + timeout_grace))" "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
     child=$!
     wait "$child" || rc=$?
     child=
-    [[ $rc -eq 0 ]] || exit 13
-    jq '.structured_output' < "$out_file" || exit 13
+    if [[ $rc -eq 0 ]] && valid_findings "$out_file"; then
+        jq '.structured_output' < "$out_file"
+        return 0
+    fi
+    cause=$(agy_failure_cause "$rc" "$out_file" "$err_file")
+    detail=$(agy_failure_detail "$cause" "$rc" "$out_file" "$err_file")
+    echo "codeo: agy not run: $cause — $detail" >&2
+    case "$cause" in
+        "not installed") exit 10 ;;
+        "not signed in") exit 11 ;;
+        "timed out") exit 12 ;;
+        "unusable output") exit 14 ;;
+        *) exit 13 ;;
+    esac
 }
 
 case "${1:-}" in

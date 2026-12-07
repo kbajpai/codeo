@@ -443,6 +443,133 @@ run_refuses_duplicate_basenames() {
     assert_eq log "" "$(cat "$log")"
 }
 
+# agy_repo [<extra review.agy json>]: a repo whose command is the stub; sets repo and work.
+agy_repo() {
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\"${1:+,$1}}}")
+    work=$(mktemp -d -p "$scratch")
+    log="$work/log"
+    : > "$log"
+    echo c > "$work/criteria.md"
+}
+
+# run_split: like run_run, but stdout and stderr apart (sets out, err, rc).
+run_split() {
+    local repo=$1
+    shift
+    rc=0
+    out=$(cd "$repo" && bash "$script" run "$@" 2> "$work/err") || rc=$?
+    err=$(grep -v '^review:' "$work/err" || true)
+}
+
+run_success_prints_findings() {
+    local repo work log out err
+    agy_repo
+    AGY_STUB_MODE=ok run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq stderr "" "$err"
+    assert_eq valid true "$(jq -r '(.summary|type=="string") and (.findings|type=="array") and (.findings|length==1)' <<< "$out")"
+    assert_eq keys "findings,summary" "$(jq -r 'keys|join(",")' <<< "$out")"
+}
+
+run_not_installed() {
+    local repo work log out err
+    agy_repo
+    repo=$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")
+    run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 10 "$rc"
+    assert_eq stdout "" "$out"
+    [[ "$err" == "codeo: agy not run: not installed — "* ]] || assert_eq message "codeo: agy not run: not installed — ..." "$err"
+}
+
+run_not_signed_in() {
+    local repo work log out err
+    agy_repo
+    AGY_STUB_MODE=not-signed-in run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 11 "$rc"
+    assert_eq stdout "" "$out"
+    [[ "$err" == "codeo: agy not run: not signed in — "* ]] || assert_eq message "codeo: agy not run: not signed in — ..." "$err"
+    # A killed signed-out run: timeout's 124 with the phrase in the output is still not signed in.
+    AGY_STUB_MODE=not-signed-in AGY_STUB_SIGNED_OUT_EXIT=124 run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit-124 11 "$rc"
+}
+
+run_timed_out_by_agy() {
+    local repo work log out err
+    agy_repo
+    AGY_STUB_MODE=timeout run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 12 "$rc"
+    [[ "$err" == "codeo: agy not run: timed out — "* ]] || assert_eq message "codeo: agy not run: timed out — ..." "$err"
+}
+
+run_timed_out_by_the_helper() {
+    local repo work log out err start=$SECONDS
+    agy_repo '"timeout":1'
+    CODEO_REVIEW_TIMEOUT_GRACE=0 AGY_STUB_MODE=sleep run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 12 "$rc"
+    [[ "$err" == "codeo: agy not run: timed out — "* ]] || assert_eq message "codeo: agy not run: timed out — ..." "$err"
+    [[ $((SECONDS - start)) -le 5 ]] || assert_eq quick "within 5s" "$((SECONDS - start))s"
+}
+
+run_agy_error() {
+    local repo work log out err prefix
+    agy_repo
+    AGY_STUB_MODE=error run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 13 "$rc"
+    [[ "$err" == "codeo: agy not run: agy error — "*"invalid model selection"* ]] || assert_eq message "agy error quoting agy's text" "$err"
+    [[ "$err" != *$'\n'* ]] || assert_eq one-line "one line" "$err"
+    prefix="codeo: agy not run: agy error — "
+    [[ ${#err} -le $((${#prefix} + 300)) ]] || assert_eq bounded "at most 300 chars of detail" "${#err}"
+}
+
+run_unusable_output() {
+    local repo work log out err mode
+    agy_repo
+    for mode in garbage wrong-shape no-severity; do
+        AGY_STUB_MODE=$mode run_split "$repo" qc "$work/criteria.md"
+        assert_eq "exit $mode" 14 "$rc"
+        assert_eq "stdout $mode" "" "$out"
+        [[ "$err" == "codeo: agy not run: unusable output — "* ]] || assert_eq "message $mode" "codeo: agy not run: unusable output — ..." "$err"
+    done
+}
+
+run_failure_messages_are_distinct() {
+    local repo work log out err mode seen="" m
+    agy_repo
+    run_split "$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")" qc "$work/criteria.md"
+    seen+="$err"$'\n'
+    for mode in not-signed-in timeout error garbage; do
+        AGY_STUB_MODE=$mode run_split "$repo" qc "$work/criteria.md"
+        seen+="$err"$'\n'
+    done
+    printf 'x\n# Issue #1 — qc\n' > "$work/hdr.txt"
+    run_split "$repo" qc "$work/hdr.txt"
+    seen+="$err"$'\n'
+    assert_eq count 6 "$(sort -u <<< "${seen%$'\n'}" | wc -l)"
+    for m in "not installed" "not signed in" "timed out" "agy error" "unusable output" "refused input"; do
+        [[ "$seen" == *"$m"* ]] || assert_eq "has $m" present absent
+    done
+}
+
+run_passes_the_configured_flags() {
+    local repo work log out err prompt_line
+    agy_repo '"model":"gemini-4-neon-high","effort":"high","timeout":90'
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq model $'--model\ngemini-4-neon-high' "$(grep -x -A1 -e '--model' "$log")"
+    assert_eq effort $'--effort\nhigh' "$(grep -x -A1 -e '--effort' "$log")"
+    assert_eq print-timeout $'--print-timeout\n90s' "$(grep -x -A1 -e '--print-timeout' "$log")"
+    assert_eq format $'--output-format\njson' "$(grep -x -A1 -e '--output-format' "$log")"
+    assert_eq schema-flag 1 "$(grep -cx -e '--json-schema' "$log")"
+    prompt_line=$(grep -m1 -e '^--print=' "$log" || true)
+    [[ "$prompt_line" == "--print=You are a second reviewer of a change."* ]] || assert_eq prompt "--print=You are a second reviewer of a change." "$prompt_line"
+    # Without model and effort configured, neither flag is passed.
+    agy_repo
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_split "$repo" plan "$work/criteria.md"
+    assert_eq no-model 0 "$(grep -cx -e '--model' "$log")"
+    assert_eq no-effort 0 "$(grep -cx -e '--effort' "$log")"
+    assert_eq plan-prompt 1 "$(grep -c -e '^--print=You are a second reviewer of an implementation plan' "$log")"
+}
+
 usage_error_exits_2() {
     local repo
     repo=$(new_repo)
@@ -468,7 +595,7 @@ no_agy_on_the_test_path() {
     assert_eq agy "" "$(command -v agy || true)"
 }
 
-for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames; do
+for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags; do
     case_desc=$c
     "$c"
 done

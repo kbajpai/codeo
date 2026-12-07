@@ -1,0 +1,1 @@
+{"conversation_id":"stub","status":"SUCCESS","response":"x","structured_output":{"summary":"One issue found.","findings":[{"title":"Missing check","severity":"non-blocking","where":"input/diff.patch:3","detail":"The new branch is not covered."}]}}
