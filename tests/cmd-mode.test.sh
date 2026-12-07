@@ -833,11 +833,12 @@ docker_failure_shows_dockers_own_reason() {
         || fail "stderr is not the one line with Docker's reason: $cm_err"
 }
 
-# cm_local_clone <branch>: a git repo in $cm_dir/checkout on <branch> with a Dockerfile in its .devcontainer.
+# cm_local_clone <branch> [dir]: a git repo in <dir> (default $cm_dir/checkout) on <branch> with a Dockerfile in its .devcontainer.
 cm_local_clone() {
-    mkdir -p "$cm_dir/checkout/.devcontainer"
-    echo 'FROM scratch' >"$cm_dir/checkout/.devcontainer/Dockerfile"
-    git -C "$cm_dir/checkout" init -q -b "$1"
+    local d=${2:-$cm_dir/checkout}
+    mkdir -p "$d/.devcontainer"
+    echo 'FROM scratch' >"$d/.devcontainer/Dockerfile"
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME=/dev/null git -C "$d" init -q -b "$1"
 }
 
 home_says_the_remote_when_there_is_no_local_checkout() {
@@ -851,8 +852,10 @@ home_says_the_remote_when_there_is_no_local_checkout() {
 
 home_builds_from_the_dockerfile_beside_the_script() {
     cm_setup beside
+    cm_with_git
     mkdir -p "$cm_dir/s"
     echo 'FROM scratch' >"$cm_dir/s/Dockerfile"
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME=/dev/null git -C "$cm_dir" init -q -b main
     cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home $(cm_labels "$cm_dir/s/Dockerfile" unknown) $cm_dir/s" ]] || fail "calls were: $(cm_calls)"
@@ -866,8 +869,8 @@ home_builds_from_the_dockerfile_beside_the_script() {
 
 codeo_checkout_names_the_clone() {
     cm_setup clonedir
-    mkdir -p "$cm_dir/checkout/.devcontainer"
-    echo 'FROM scratch' >"$cm_dir/checkout/.devcontainer/Dockerfile"
+    cm_with_git
+    cm_local_clone main
     CM_CHECKOUT="$cm_dir/checkout" cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home $(cm_labels "$cm_dir/checkout/.devcontainer/Dockerfile" unknown) $cm_dir/checkout/.devcontainer" ]] || fail "calls were: $(cm_calls)"
@@ -910,6 +913,71 @@ issue_builds_locally_only_on_the_checkouts_branch() {
     ((cm_rc == 0)) || fail "other exited $cm_rc: $cm_err"
     [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-1 --label codeo.ref=unknown TMPDIR" ]] || fail "other branch calls were: $(cm_calls)"
     [[ "$cm_err" == *"from $url#feat/2:.devcontainer (the remote branch feat/2: the local checkout is on feat/1)"* ]] || fail "stderr was: $cm_err"
+}
+
+home_off_the_base_branch_builds_from_the_remote() {
+    cm_setup homeoff
+    cm_with_git
+    cm_local_clone pr-branch
+    CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"from $url#main:.devcontainer (the remote branch main: the local checkout is on pr-branch)"* ]] || fail "stderr was: $cm_err"
+    [[ "$(cm_calls | grep '^build -t ')" != *"$cm_dir/checkout"* ]] || fail "calls were: $(cm_calls)"
+    cm_setup homeoff2
+    cm_with_git
+    cm_local_clone pr-branch
+    CM_CONTEXT="$cm_dir/checkout/.devcontainer" CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    ((cm_rc == 0)) || fail "context exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | grep '^build -t ')" == *" $cm_dir/checkout/.devcontainer" ]] || fail "context calls were: $(cm_calls)"
+    [[ "$cm_err" == *"(CODEO_CONTEXT)"* ]] || fail "context stderr was: $cm_err"
+}
+
+a_detached_head_reads_no_branch() {
+    cm_setup detached
+    cm_with_git
+    cm_git_repo "$cm_dir/checkout" 'FROM scratch\n'
+    GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME=/dev/null git -C "$cm_dir/checkout" checkout -q --detach
+    CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"(the remote branch main: the local checkout is on (no branch))"* ]] || fail "stderr was: $cm_err"
+}
+
+unusable_git_gives_a_readable_reason() {
+    cm_setup nogit
+    cm_local_clone main
+    CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"(the remote branch main: git is not usable, so the local checkout's branch is unknown)"* ]] || fail "stderr was: $cm_err"
+    [[ "$cm_err" != *"is on git is not usable"* ]] || fail "stderr was: $cm_err"
+    cm_setup nogit2
+    cm_local_clone main
+    CM_CHECKOUT="$cm_dir/checkout" cm_run issue 1 feat/1
+    ((cm_rc == 0)) || fail "issue exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"the remote branch feat/1: git is not usable, so the local checkout's branch is unknown"* ]] || fail "issue stderr was: $cm_err"
+}
+
+a_checkout_path_with_a_space_builds_locally() {
+    cm_setup spacedir
+    cm_with_git
+    cm_local_clone main "$cm_dir/my clone"
+    CM_CHECKOUT="$cm_dir/my clone" cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | grep '^build -t ')" == *" $cm_dir/my clone/.devcontainer" ]] || fail "calls were: $(cm_calls)"
+    [[ "$cm_err" == *"(the local checkout)"* ]] || fail "stderr was: $cm_err"
+}
+
+an_exported_cdpath_does_not_hide_a_relative_checkout() {
+    cm_setup cdpath
+    cm_with_git
+    cm_local_clone main
+    (
+        cd "$cm_dir"
+        export CDPATH="$cm_dir"
+        CM_CHECKOUT=checkout cm_run home
+    )
+    cm_err=$(<"$cm_dir/err")
+    [[ "$cm_err" == *"(the local checkout)"* ]] || fail "stderr was: $cm_err"
+    [[ "$cm_err" != *"no local checkout"* ]] || fail "stderr was: $cm_err"
 }
 
 no_build_line_when_the_image_exists() {
@@ -1121,6 +1189,11 @@ cases=(
     codeo_context_wins_over_a_local_checkout
     an_explicit_repo_url_skips_the_local_checkout
     issue_builds_locally_only_on_the_checkouts_branch
+    home_off_the_base_branch_builds_from_the_remote
+    a_detached_head_reads_no_branch
+    unusable_git_gives_a_readable_reason
+    a_checkout_path_with_a_space_builds_locally
+    an_exported_cdpath_does_not_hide_a_relative_checkout
     no_build_line_when_the_image_exists
     build_labels_the_image_with_the_dockerfile_hash_and_ref
     build_prints_built_from_commit_and_hash

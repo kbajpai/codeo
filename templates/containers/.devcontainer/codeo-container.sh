@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 15
+# codeo-template: 16
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -17,7 +17,8 @@
 #
 # CODEO_CONTEXT   the .devcontainer directory to build the image from (the repository is still cloned from CODEO_REPO_URL)
 # CODEO_CHECKOUT  the root of a codeo clone whose .devcontainer is the local checkout (default: the clone this script sits
-#                 in); it counts when it holds a Dockerfile, and for an issue only when it is on the issue's branch. codeo sets it
+#                 in); it counts when it holds a Dockerfile and is on the branch being built: the base branch for home, the
+#                 issue's branch for issue; codeo sets it to the clone it was started in, or unsets it
 # CODEO_REPO_URL  the repository to clone, and to build from instead of the local checkout when set (default https://github.com/@REPO_SLUG@.git)
 # CODEO_TRACK     the tracker (default: codeo-track.sh beside this script). An issue container, its image and volume are
 #                 recorded on the issue, and a duplicate on another host is asked about first (--yes answers it)
@@ -98,8 +99,9 @@ ENVIRONMENT
   CODEO_CONTEXT   the .devcontainer directory to build the image from (the repository is still
                   cloned from CODEO_REPO_URL)
   CODEO_CHECKOUT  the root of a codeo clone whose .devcontainer is the local checkout (default: the clone
-                  this script sits in); it counts when it holds a Dockerfile, and for an
-                  issue only when it is on the issue's branch; codeo sets it
+                  this script sits in); it counts when it holds a Dockerfile and is on the
+                  branch being built: the base branch for home, the issue's branch for issue;
+                  codeo sets it to the clone it was started in, or unsets it
   CODEO_REPO_URL  the repository to clone, and to build from instead of the local checkout when set
                   (default https://github.com/@REPO_SLUG@.git)
   CODEO_SERVE_HOME  where serve.conf lives (default $CODEO_HOME, else ~/@CODENAME@); read only for the option
@@ -382,12 +384,12 @@ commit_override() {
     override_recorded=1
 }
 
-# choose_context <ref> <fresh_only:0|1> <image>: set build_context, the place the image is built from, and say on
-# stderr what it is and why. Order, first match wins: CODEO_CONTEXT; the remote when CODEO_REPO_URL is set; the local
-# checkout (its .devcontainer, which must hold a Dockerfile) -- for an issue only when the checkout is on the issue's
-# branch; else the remote.
+# choose_context <ref> <image>: set build_context, the place the image is built from, and say on stderr what it is and
+# why. Order, first match wins: CODEO_CONTEXT; the remote when CODEO_REPO_URL is set; the local checkout (its
+# .devcontainer, which must hold a Dockerfile) when it is on the branch being built (<ref>: the base branch for home, the
+# issue's branch for issue); else the remote.
 choose_context() {
-    local ref=$1 fresh_only=$2 image=$3 remote dir root branch why
+    local ref=$1 image=$2 remote dir root branch why
     remote="$repo_url#$ref:.devcontainer"
     if [[ -n "$context" ]]; then
         build_context=$context
@@ -398,19 +400,17 @@ choose_context() {
     else
         dir=${CODEO_CHECKOUT:+$CODEO_CHECKOUT/.devcontainer}
         : "${dir:=$script_dir}"
-        dir=$(cd "$dir" 2>/dev/null && pwd) || dir=''
+        dir=$(CDPATH= cd -- "$dir" 2>/dev/null && pwd) || dir=''
         if [[ -z "$dir" || ! -f "$dir/Dockerfile" ]]; then
             build_context=$remote
             why='the remote: no local checkout'
-        elif [[ "$fresh_only" == 1 ]]; then
+        elif ! git_is_usable; then
+            build_context=$remote
+            why="the remote branch $ref: git is not usable, so the local checkout's branch is unknown"
+        else
             root=${dir%/*}
-            branch=''
-            if git_is_usable; then
-                branch=$(git -C "$root" branch --show-current 2>/dev/null) || branch=''
-                [[ -n "$branch" ]] || branch='(no branch)'
-            else
-                branch='git is not usable'
-            fi
+            branch=$(git -C "$root" branch --show-current 2>/dev/null) || branch=''
+            [[ -n "$branch" ]] || branch='(no branch)'
             if [[ "$branch" == "$ref" ]]; then
                 build_context=$dir
                 why='the local checkout'
@@ -418,9 +418,6 @@ choose_context() {
                 build_context=$remote
                 why="the remote branch $ref: the local checkout is on $branch"
             fi
-        else
-            build_context=$dir
-            why='the local checkout'
         fi
     fi
     echo "codeo-container: building $image from $build_context ($why)" >&2
@@ -595,7 +592,7 @@ ensure_container() {
         esac
     fi
     if [[ "$rebuild" == 1 ]] || ! docker image inspect "@CODENAME@-dev:$name" >/dev/null 2>&1; then
-        choose_context "$ref" "$fresh_only" "@CODENAME@-dev:$name"
+        choose_context "$ref" "@CODENAME@-dev:$name"
         record_of "$ref" "$repo_url#$ref:.devcontainer"
         if [[ -n "$label_sha" ]]; then
             docker build -t "@CODENAME@-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" "$build_context" || rc=$?
