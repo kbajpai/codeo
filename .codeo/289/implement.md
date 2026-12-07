@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is done: F6 (blocking) and F7 of `qc.md` round 3 are fixed in `c7c08a6` and pushed. Nothing is open; the next step is `/codeo:qc`.
+Round 5 is done: F11 (blocking) and F12 of `qc.md` round 4 are fixed in `fcceda5` and pushed, and `origin/main` (#307) is merged in. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -127,6 +127,27 @@ A (the engineer, in the session on 2026-12-07): option A, proceed and coordinate
 
 **Deviations from the plan.** None. **Overlap.** `overlap.sh 289` prints nothing; #312 on `templates/containers.manifest` was answered in round 3 (Q3).
 
+### Round 5 — 2026-12-07
+(send-back from qc.md round 4)
+
+**Base merge.** `sync-main.sh` merged `origin/main` (1 commit, `efd0830`, #307: `tests/init.test.sh` made independent of the host image, with its changelog fragment, plan and dossier under `.codeo/done/307`). It touches none of this branch's files, so nothing to re-check; `overlap.sh 289` prints nothing.
+
+**Checked against the code first.** F11 held: the `update` help's EXIT STATUS said `130 interrupted by SIGINT (nothing was changed)` and the same for 143, while `cmd_update`'s trap after `upd_swap` is a plain `exit 130`/`exit 143` that keeps the new files. F12 held: the DESCRIPTION said an interrupt before the install "exits the same way", which reads as printing the message; it is silent.
+
+**Built** (`fcceda5`, `templates/containers/.devcontainer/codeo` and its generated files).
+- F11: the EXIT STATUS lines read `(nothing was changed unless the install had finished)`.
+- F12: the DESCRIPTION says an interrupt before the install "installs nothing and exits 130 or 143 without a message".
+- `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` (`codeo` 55) and `--force` run once after the edit; `man-embed.sh --check` and `containers.sh --check` exit 0.
+- Not done, as recorded by QC: F13 (descriptive slips in the flowchart, "eight files" and the changelog fragment's command list, the README environment table, `upd_plugin_root` in a non-git directory), and F8, F9, F10.
+
+**Documentation pages changed.** The `update` help (the template and its rendered copy). No page under `docs/` changed.
+
+**Build.** The `shell` suite's `build` is `true`: passes.
+
+**Proofs run.** `codeo-command`, `codeo-help`, `manpage`, `man-embed`, `containers` and `env-docs` each end `all cases passed`; the whole suite is `/codeo:qc`'s.
+
+**Deviations from the plan.** None.
+
 ## Log
 
 - 2026-12-07 — Q1 raised (overlap with #299) · cost: codeo 1.1.0 · 1m · sonnet-5-5 16k in + 1.4M cached / 3k out
@@ -136,3 +157,4 @@ A (the engineer, in the session on 2026-12-07): option A, proceed and coordinate
 - 2026-12-07 — round 3: Q3 raised (overlap with #312 on templates/containers.manifest) · cost: codeo 1.1.0 · 0m · sonnet-5-5 12k in + 611k cached / 2k out
 - 2026-12-07 — round 3: F1-F4 fixed (6852ce4), build passes · cost: codeo 1.1.0 · 31m · sonnet-5-5 202k in + 3M cached / 15k out
 - 2026-12-07 — round 4: F6 and F7 fixed (c7c08a6, docs only), build passes · cost: codeo 1.1.0 · 1m · sonnet-5-5 13k in + 1.3M cached / 3k out
+- 2026-12-07 — round 5: F11 and F12 fixed (fcceda5), merged origin/main (#307), build passes · cost: codeo 1.1.0 · 5m · sonnet-5-5 14k in + 1.9M cached / 4k out
