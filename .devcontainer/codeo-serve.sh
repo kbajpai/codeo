@@ -44,7 +44,7 @@ SYNOPSIS
   codeo-serve.sh install
   codeo-serve.sh uninstall
   codeo-serve.sh check
-  codeo-serve.sh authorize <key-type> <key-blob> <name>
+  codeo-serve.sh authorize <key-type> <key-blob> <name> [<login>]
   codeo-serve.sh deauthorize <key-type> <key-blob>
   codeo-serve.sh holds <N>
 
@@ -67,7 +67,8 @@ DESCRIPTION
              uses the volume, the key files on it); nothing else is touched
   check      print whether the line, serve.conf and the volume are present; exit 1 if any is missing
   authorize    (used over SSH by "codeo serve add") add the forced-command line for a pool key, record <name> in
-               serve.conf and print the platform and host key; a second run changes nothing
+               serve.conf and print the platform and host key; a second run changes nothing. The optional <login> is
+               recorded when this host has none, and refused when this host records another
   deauthorize  (used over SSH by "codeo serve remove") remove the line of that key and no other
   holds        (used over SSH by the pool) print "serve: holds <container>" when this host's docker lists issue N's
                container, else "serve: none"; exit 1 when docker cannot answer
@@ -107,6 +108,12 @@ valid_branch() {
 # valid_pool_name <name>: a host's name in the pool: a lowercase letter, then lowercase letters, digits and -, at most 24 characters.
 valid_pool_name() {
     [[ "$1" =~ ^[a-z][a-z0-9-]{0,23}$ ]]
+}
+
+# valid_login <word>: a GitHub login: a letter or digit, then letters, digits, . _ and -, at most 39 characters.
+# Keep in step with codeo-pool.sh and the codeo dispatcher (serve_valid_login).
+valid_login() {
+    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,38}$ ]]
 }
 
 # caller_login: the login owner_raw has already read, so the commands ask gh once (set by a command's first
@@ -617,18 +624,31 @@ cmd_install() {
     bash "$(dirname -- "$self")/codeo-pool.sh" sync || die "could not write the pool to the volume $serve_volume"
 }
 
-# cmd_authorize <key-type> <key-blob> <name>: add the forced-command line for a pool key (once), record the host's name in
+# cmd_authorize <key-type> <key-blob> <name> [<login>]: add the forced-command line for a pool key (once), record the host's name in
 # serve.conf and print what the engineer's client needs. Needs no volume and no home image.
 cmd_authorize() {
-    local ktype=$1 kblob=$2 name=$3
+    local ktype=$1 kblob=$2 name=$3 sent=${4:-}
     [[ "$ktype" =~ ^[a-z0-9@.-]+$ ]] || die "bad key type"
     [[ "$kblob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "bad key"
     valid_pool_name "$name" || die "bad name: a lowercase letter, then lowercase letters, digits and -, at most 24 characters"
+    if [[ $# -ge 4 ]]; then valid_login "$sent" || die "bad login"; fi
     need_platform
     # Only install writes owner= (from gh); authorize runs over a non-interactive ssh login where gh may not answer, so it
-    # keeps the recorded login and refuses, writing nothing, when there is none.
+    # takes the login from serve.conf, or from the one the caller sent when the host has none, and refuses, writing
+    # nothing, when the two differ or there is neither.
     local recorded
-    recorded=$(request_login) || exit 1
+    recorded=$(conf_value owner)
+    recorded=${recorded//$'\r'/}
+    if [[ -n "$recorded" ]]; then
+        [[ "$recorded" != *[[:space:]]* && "$recorded" != *[[:cntrl:]]* ]] || die 'the login recorded in serve.conf is not usable: run codeo serve install'
+        if [[ -n "$sent" && "$sent" != "$recorded" ]]; then
+            die "this host records the login $recorded but the key belongs to $sent: run codeo serve install here as $sent, or codeo serve uninstall first"
+        fi
+    elif [[ -n "$sent" ]]; then
+        recorded=$sent
+    else
+        die 'no login recorded and none sent: run codeo serve add from the home machine, or codeo serve install here'
+    fi
     read_hostkey
     conf_inputs
     # docker is judged as the service will see it (serve.conf's PATH), in a subshell so nothing of that environment stays.
@@ -755,8 +775,8 @@ main() {
             "cmd_$1"
             ;;
         authorize)
-            [[ $# -eq 4 ]] || usage
-            cmd_authorize "$2" "$3" "$4"
+            [[ $# -eq 4 || $# -eq 5 ]] || usage
+            cmd_authorize "${@:2}"
             ;;
         deauthorize)
             [[ $# -eq 3 ]] || usage
