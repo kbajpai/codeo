@@ -173,10 +173,15 @@ strip_dossiers() {
 # severity of blocking or non-blocking. Anything else (not JSON, no structured_output, a findings
 # string, a finding without a severity) is false, never a crash.
 valid_findings() {
-    jq -e '.status == "SUCCESS" and (.structured_output | (.findings | type == "array") and (.summary | type == "string") and
+    jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.findings | type == "array") and (.summary | type == "string") and
         all(.findings[]; (.title | type == "string") and (.where | type == "string") and
             (.detail | type == "string") and (.severity == "blocking" or .severity == "non-blocking")))' \
         < "$1" > /dev/null 2>&1
+}
+
+# print_timed_out <stdout-file>: true when agy's JSON says it stopped at its own print timeout.
+print_timed_out() {
+    jq -e '.finished_reason == "print_timeout"' < "$1" > /dev/null 2>&1
 }
 
 # status_error_text <stdout-file>: print .error when the output is JSON with status ERROR and an
@@ -196,7 +201,7 @@ agy_failure_cause() {
         echo "not signed in"
     elif [[ "$rc" == 127 || "$rc" == 126 ]]; then
         echo "not installed"
-    elif [[ "$rc" == 124 || "$rc" == 137 || "$rc" == 3 || "$out" == *'"finished_reason":"print_timeout"'* ]]; then
+    elif [[ "$rc" == 124 || "$rc" == 137 || "$rc" == 3 ]] || print_timed_out "$2"; then
         echo "timed out"
     elif status_error_text "$2" > /dev/null; then
         echo "agy error"
@@ -326,6 +331,8 @@ run() {
     (cd "$scratch" && exec "${group[@]}" timeout -k 5 "$((timeout + timeout_grace))" "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
     child=$!
     wait "$child" || rc=$?
+    # timeout kills only its direct child: end the whole group, so no descendant outlives the call.
+    [[ ${#group[@]} -eq 0 ]] || kill -KILL -- "-$child" 2> /dev/null || true
     child=
     if [[ $rc -eq 0 ]] && valid_findings "$out_file"; then
         jq '.structured_output' < "$out_file"
