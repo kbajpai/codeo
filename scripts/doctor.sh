@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags, suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -514,8 +514,15 @@ else
             report fail ruleset-branches "no active ruleset blocks deletion and force-push on: ${uncovered[*]}"
         fi
 
-        # Release tags: an active tag ruleset that applies to v* tags (probe refs/tags/v0.0.0) and restricts creation, update and deletion.
-        if [[ $(jq -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "tag" and .enforcement == "active"
+        # Release tags: judged only where plugin.repo names this repository (owner/name, compared without case), the
+        # project that publishes the plugin's v* tags; elsewhere the row is ok and says it was not checked. Where it is
+        # judged, an active tag ruleset must apply to v* tags (probe refs/tags/v0.0.0) and restrict creation, update and deletion.
+        tags_pin=$(cfg '.plugin.repo // empty | select(type == "string")')
+        if [[ -z $tags_pin ]]; then
+            report ok ruleset-tags "not checked, no plugin.repo is set"
+        elif [[ ${tags_pin,,} != "${repo,,}" ]]; then
+            report ok ruleset-tags "not checked, plugin.repo $tags_pin is another repository"
+        elif [[ $(jq -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "tag" and .enforcement == "active"
             and rs_applies(.; "refs/tags/v0.0.0"; $base)
             and ([.rules[]?.type] | (index("creation") != null and index("update") != null and index("deletion") != null)))] | length' <<<"$rs_all") -gt 0 ]]; then
             report ok ruleset-tags "v* tags restrict creation, update and deletion"

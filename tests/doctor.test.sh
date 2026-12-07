@@ -117,6 +117,7 @@ fail() { echo "FAIL: $1" >&2; echo "$out" >&2; exit 1; }
 healthy='{"schema":1,"repo":{"owner":"acme","name":"widgets"},"baseBranch":"main","board":{"owner":"acme","projects":[2]},"suites":[{"name":"s","paths":["a"],"build":"git status","test":"jq --version"}]}'
 # origin/main for the scratch repo: base_json (default: the checkout's own .codeo/config.json, so a pin names an
 # allowed repo) committed without touching the work tree; base_json=NONE leaves no origin/main at all.
+pinned=$(jq -c '.plugin = {repo: "acme/widgets"}' <<<"$healthy")
 base_json=""
 sync_origin() {
     local src blob tree commit
@@ -151,17 +152,41 @@ doctor_ruleset_accepts_wildcard_includes() {
 }
 
 doctor_ruleset_tags_accepts_refs_tags_star() {
-    echo "$healthy" > .codeo/config.json
+    echo "$pinned" > .codeo/config.json
     GH_TAG_INCLUDE="refs/tags/*" run
     grep -qxF 'ok ruleset-tags: v* tags restrict creation, update and deletion' <<<"$out" || fail "refs/tags/* refused: $out"
 }
 
 doctor_ruleset_tags_ignores_a_ruleset_that_is_not_active() {
-    echo "$healthy" > .codeo/config.json
+    echo "$pinned" > .codeo/config.json
     for e in evaluate disabled; do
         GH_TAG_ENFORCEMENT=$e run
         grep -q '^fail ruleset-tags: ' <<<"$out" || fail "a $e tag ruleset passed: $out"
     done
+}
+
+doctor_ruleset_tags_is_not_checked_for_a_consumer_project() {
+    echo "$(jq -c '.plugin = {repo: "kbajpai/codeo"}' <<<"$healthy")" > .codeo/config.json
+    GH_NO_TAG_RULESET=1 run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    grep -qxF 'ok ruleset-tags: not checked, plugin.repo kbajpai/codeo is another repository' <<<"$out" || fail "no not-checked line: $out"
+    GH_RULESET_FAIL=1 run
+    grep -q '^fail ruleset-tags: could not read' <<<"$out" || fail "an unreadable ruleset passed: $out"
+}
+
+doctor_ruleset_tags_is_not_checked_without_a_pin() {
+    echo "$healthy" > .codeo/config.json
+    GH_NO_TAG_RULESET=1 run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    grep -qxF 'ok ruleset-tags: not checked, no plugin.repo is set' <<<"$out" || fail "no not-checked line: $out"
+}
+
+doctor_ruleset_tags_compares_the_repository_without_case() {
+    echo "$(jq -c '.plugin = {repo: "ACME/Widgets"}' <<<"$healthy")" > .codeo/config.json
+    GH_NO_TAG_RULESET=1 run
+    grep -qxF 'fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags' <<<"$out" || fail "a differently cased pin was not judged: $out"
+    run
+    grep -qxF 'ok ruleset-tags: v* tags restrict creation, update and deletion' <<<"$out" || fail "no ok line: $out"
 }
 
 doctor_ruleset_bypass_flags_exempt() {
@@ -178,7 +203,7 @@ doctor_ruleset_bypass_ignores_an_excluded_base() {
 }
 
 doctor_ruleset_reads_every_page() {
-    echo "$healthy" > .codeo/config.json
+    echo "$pinned" > .codeo/config.json
     GH_RULESET_PAGES=1 run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     grep -qxF 'ok ruleset-tags: v* tags restrict creation, update and deletion' <<<"$out" || fail "the second page was not read: $out"
@@ -289,7 +314,7 @@ doctor_fails_ruleset_review_without_a_codeowners_file() {
 }
 
 doctor_fails_ruleset_tags_without_a_tag_ruleset() {
-    echo "$healthy" > .codeo/config.json
+    echo "$pinned" > .codeo/config.json
     GH_NO_TAG_RULESET=1 run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -qxF 'fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags' <<<"$out" || fail "no tags failure: $out"
@@ -301,7 +326,7 @@ doctor_fails_ruleset_tags_without_a_tag_ruleset() {
 }
 
 doctor_fails_ruleset_tags_when_a_rule_is_missing() {
-    echo "$healthy" > .codeo/config.json
+    echo "$pinned" > .codeo/config.json
     GH_TAG_RULES="creation deletion" run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     grep -qxF 'fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags' <<<"$out" || fail "no tags failure: $out"
@@ -364,7 +389,7 @@ doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults() {
 }
 
 doctor_reports_every_new_row_on_a_repository_with_no_rulesets() {
-    echo "$healthy" > .codeo/config.json
+    echo "$pinned" > .codeo/config.json
     GH_RULES_NONE=1 GH_RULESETS_NONE=1 run
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     for c in ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags; do
@@ -747,7 +772,8 @@ doctor_fails_containers_without_the_plugin_pin() {
     jq '.plugin = {repo: "o/codeo"}' .codeo/config.json > .codeo/config.json.new && mv .codeo/config.json.new .codeo/config.json
     run
     grep -qF "has no plugin.ref, so the container" <<<"$out" || fail "half pin (ref missing): $out"
-    ! grep -qF "plugin.repo" <<<"$out" || fail "names the present key: $out"
+    row=$(grep '^fail containers' <<<"$out")
+    [[ $row != *plugin.repo* ]] || fail "names the present key: $out"
     grep -qF "cannot install codeo; set it (see" <<<"$out" || fail "one key says set it: $out"
     jq '.plugin = {ref: "v1"}' .codeo/config.json > .codeo/config.json.new && mv .codeo/config.json.new .codeo/config.json
     run
@@ -1405,6 +1431,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_survives_an_unusable_config \
     doctor_ruleset_honours_exclude doctor_ruleset_accepts_wildcard_includes doctor_ruleset_tags_accepts_refs_tags_star doctor_ruleset_bypass_flags_exempt \
     doctor_ruleset_bypass_ignores_an_excluded_base doctor_ruleset_reads_every_page doctor_ruleset_tags_ignores_a_ruleset_that_is_not_active \
+    doctor_ruleset_tags_is_not_checked_for_a_consumer_project doctor_ruleset_tags_is_not_checked_without_a_pin doctor_ruleset_tags_compares_the_repository_without_case \
     doctor_ruleset_review_fails_when_codeowners_cannot_be_read \
     doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_wants_only_cut_prefixes doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_review_accepts_covering_codeowners doctor_ruleset_review_patterns_are_not_glob_expanded doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read \
     doctor_priority_labels_ok_when_all_four_exist doctor_priority_labels_fail_names_the_missing_one \
