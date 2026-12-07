@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 stopped at step 2: `origin/main` gained #292 (`ecbe9ce`) and #299 (`423f6ba`), and merging it into this branch conflicts in the `codeo` templates, their rendered copies and the manifest. The merge was aborted and the tree is unchanged. Sent back to `/codeo:implement` to merge `origin/main` and resolve.
+Round 2 graded the merged tree: the build and the suite pass apart from `init.test.sh` (fails on `origin/main` too), every acceptance criterion is met, and the independent review found one documentation defect that blocks (F1) and four minors. Sent back to `/codeo:implement` for F1 and the minors that touch the same lines.
 
 ## Questions
 
@@ -56,6 +56,57 @@ The merge was aborted by the script and the tree is as before. No build, suite, 
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-07
+
+Graded base: ecbe9ceaaac68ae6648393b578ff500240fb422a
+
+The sync printed `sync-main: the branch already contains origin/main`, so there is no `Behind:` line and nothing else changed on main since the round 1 conflict was resolved.
+
+**Commands.**
+
+```
+$ bash scripts/overlap.sh 289          -> (nothing), exit 0
+$ bash scripts/overlap.sh --outside 289 -> (nothing), exit 0
+$ bash scripts/scope.sh origin/main HEAD
+scope: suite shell needed for unclassified paths: .codeo/289/*.md, CHANGELOG.md, changelog.d/289.md,
+  templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1
+suite.shell=true
+$ true                                  (the shell suite's build)  -> exit 0
+$ bash tests/run.sh
+=== FAIL: init.test.sh
+FAIL: doctor's fail lines are not just the ruleset rows, plugin-pin and plugin-allow: ... fail image: the image was built from a different Dockerfile than this clone's ...
+failed: init.test.sh
+(exit 1)
+```
+
+Every other test file passes. `init.test.sh` fails identically on a clean worktree of `origin/main` (checked in `/codeo:implement` round 2 and this pass's reviewer ran `tests/codeo-command.test.sh` whole: all cases passed), so it is environmental and not this change's: it needs the network and the host image. No project invariants file is configured and the overlay has no further rules (`overlay.sh qc invariants-extra`: exit 3). The diff is 12 files outside `.codeo/` (1476 lines in all), listed by `git diff origin/main...HEAD --stat`; `overlap.sh --outside` finds no file outside the footprint.
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | 404 on `SHA256SUMS` proceeds with the note; 500 or timeout refuses with "nothing changed". | met | `upd_fetch_sums` (`templates/containers/.devcontainer/codeo`, reads `%{http_code}` and the curl exit separately); `t_update_sums_fetch_failure_refuses` (500, timeout, curl exit 6, update and `--check`), `t_update_no_sums_is_one_note`; the reviewer also ran real curl against a local server: 200 loads, 404 none, 500 refused, hang refused with "timed out", refused connection "curl exit 7" |
+| 2 | `update` and `update --check` never execute a cwd `codeo-root.sh`. | met | `upd_plugin_root` only tests the file's existence; `t_update_never_runs_the_projects_root_script` (sentinel script, `CODEO_ROOT` and registry routes, update and `--check`), `t_plugin_root_matches_codeo_root_sh` (8 registry scenarios) |
+| 3 | A fetch that hangs ends within the timeout. | met | `fetch_curl` (`--connect-timeout 10 --max-time 60`) carries every download, `t_every_fetch_has_timeouts`; `t_update_hung_fetch_ends_within_the_timeout` (stubbed curl; the real-curl hang was run by the reviewer: refused after `--max-time`) |
+| 4 | A signal during the last `mv` leaves every installed file unchanged and exits 130. | met | `upd_swap`; `t_update_interrupt_inside_mv_changes_nothing` (every move position 1-8, the last included, and TERM), `t_update_signal_during_swap_changes_nothing` |
+| 5 | `--check` exits 100 when a completion file is missing or stale. | met | `upd_comp_stale`; `t_check_missing_completion_is_a_change`, `t_check_stale_completion_is_a_change`, `t_check_completion_not_listed_when_a_file_differs`, `t_check_quiet_completion_exit_code` |
+| 6 | The two wording defects are gone. | met | `grep -n "the files it downloaded\|codeo --check" docs/updating.md CHANGELOG.md` finds nothing (`changelog.d/262.md` was compiled into `CHANGELOG.md`, line 62 now says `codeo update --check`); `t_updating_docs_have_no_known_wording_defects` |
+| 7 | The documented `CODEO_RAW_URL` behaviour matches the code for a branch. | met | code `cmd_update` skips the sums with one note; help, `codeo.1`, `.devcontainer/README.md` line 293 and `docs/updating.md` line 227 say the same; `t_update_raw_url_skips_the_sums`, `t_update_raw_url_with_an_adopted_command_skips_the_sums` |
+| 8 | The suite passes. | met, bar one environmental failure | `bash tests/run.sh` above: only `init.test.sh` fails, and it fails the same way on `origin/main` |
+
+**Documentation check.** `docs/updating.md`, `.devcontainer/README.md`, the `update` help and `codeo.1` all describe the new behaviour and agree with each other, the flowchart matches the code, and no page leads with "now"/"no longer" except as quoted output. Two defects are in them (F1, F2). The plan said the change moves `docs/updating.md`, the README and the man page, and the diff does touch all three.
+
+**Findings** (the independent review is quoted in plain text: "With fixes"; no Critical issue).
+
+- **F1 — blocking, `/codeo:implement`'s.** `docs/updating.md` line 98 says a `codeo update` that cannot reach the network "ends with `codeo: could not download <url>; nothing changed` (or `could not fetch SHA256SUMS: timed out`)". That is not what the code prints. In codeo's own repository `upd_resolve`'s `git ls-remote` fails first with `codeo: cannot read the releases: check the network and try again`; in an adopted project the `SHA256SUMS` fetch fails first with `could not fetch SHA256SUMS: curl exit 6` (DNS) or `7` (refused) or `timed out`; `could not download <url>` appears only once the sums were fetched (or skipped) and a later file fails. The paragraph also sits under `## When an update fails`, which is about `install.sh`, between two `install.sh` paragraphs, so the paragraph after it ("A plain update run from your home folder that fails at the add step…") now reads as if it were about `codeo update`. Root cause is the documentation task, which wrote the messages from the plan's description rather than from the code; the code and the plan are right. Fix: say it in the real terms (one `codeo:` error line, nothing changed, exit 1, naming each real message or none of them) and move the paragraph under `## Updating the codeo host command` where `codeo update` is described. A page that says something untrue is the thing criterion 7 and the plan's documentation task exist to prevent, so it blocks.
+- **F2 — non-blocking, `/codeo:implement`'s.** "An interrupt at any point restores everything" is stated in `docs/updating.md` (install paragraph, line 219), the `update` help (line 648) and `codeo.1` (line 2917), and `docs/updating.md` says it prints `codeo: interrupted; nothing was changed`. That message and the rollback exist only inside `upd_swap`. Before the swap the trap is a plain `exit 130` with no message (nothing was installed, so nothing is left to restore); after it, while the completions are written or the plugin line is printed, an interrupt exits 130 with the new files kept. Limit the claim to "before or during the install", in all three places, then re-run the stamp.
+- **F3 — non-blocking, `/codeo:implement`'s.** Under `--check` the completion notes still say "was not updated" (`upd_comp_note` line 2384, the `HOME is not set` notes at lines 2425 and 2531), the same wording problem the issue fixed for the man page (`upd_man_note` line 1999 already says "would not be updated"); `t_check_home_unset_notes_and_lists_nothing` locks the wrong wording in. Cause: the Task 6 `would not be updated` change covered the man-page note only.
+- **F4 — non-blocking, `/codeo:implement`'s.** `upd_plugin_root` compares the registry's `projectPath` with `pwd -P`, while `codeo-root.sh` uses the git toplevel (outside a git clone it takes only entries without a `projectPath`), yet its comment says it repeats the rule of `codeo-root.sh`. The two differ only when the directory is not the root of a git clone, which is rare because the plugin line prints only when `.devcontainer/scripts/codeo-root.sh` exists relative to the current directory; the parity test always runs at the clone root, so it cannot see the difference. Make the comment say what is true, or add the scenario.
+- **F5 — non-blocking, `/codeo:implement`'s.** `t_update_hung_fetch_ends_within_the_timeout` exercises the curl stub's `--max-time`, which proves `fetch_curl` passes the flag but not that real curl stops. The reviewer's run against a real server shows it does; a test with a real local server would close the gap. Optional.
+
+Declined by the reviewer as out of scope and accepted here: skipping verification under `CODEO_RAW_URL` even for a release tag (the issue allowed "skip with a note"); an adopted project's 404 installing unverified with no note (earlier behaviour, unchanged); the 60-second total cap on a slow link (the value is the plan's); a tampered 404 (signing is out of scope); concurrent runs and symlinked scripts (out of scope per the issue). No issue was filed from this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-07 — round 1: stopped at step 2, merge conflict with origin/main (#292, #299) in the codeo templates, back to /codeo:implement · cost: codeo 1.1.0 · 1m · opus-5-5 322k in + 706k cached / 3k out
+- 2026-12-07 — round 2: graded the merged tree, criteria 1-8 met, F1 blocking (untrue error messages in docs/updating.md), back to /codeo:implement · cost: codeo 1.1.0 · 7m · opus-5-5 295k in + 4.5M cached / 24k out · sonnet-5-5 167k in + 1.1M cached / 5k out
