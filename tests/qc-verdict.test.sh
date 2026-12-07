@@ -223,6 +223,24 @@ run_case "$dir" "$base" "$head"
 assert_eq "exit code" 1 "$rc"
 assert_contains "stderr names the file" ".codeo/done/1/qc.md" "$out"
 
+# --- case: no independent review is not clear --------------------------------------------------
+case_desc="case_no_independent_review_is_not_clear"
+dir=$(new_repo)
+git -C "$dir" commit -q --allow-empty -m base
+base=$(git -C "$dir" rev-parse HEAD)
+mkdir -p "$dir/.codeo/done/1"
+qc_md '### Round 1 — 2026-09-01
+
+No independent review: agy was the only requested reviewer and did not run (not signed in).
+
+**Verdict: not clear — no independent review; re-run `/codeo:qc`.**' > "$dir/.codeo/done/1/qc.md"
+git -C "$dir" add .codeo
+git -C "$dir" commit -q -m head
+head=$(git -C "$dir" rev-parse HEAD)
+run_case "$dir" "$base" "$head"
+assert_eq "exit code" 1 "$rc"
+assert_contains "stderr says it is not clear" "is not clear" "$out"
+
 # --- case: every not-clear archive in the diff is reported -------------------------------------
 case_desc="every not-clear archive in the diff is reported"
 dir=$(new_repo)

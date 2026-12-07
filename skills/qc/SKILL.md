@@ -1,6 +1,6 @@
 ---
 name: qc
-description: Quality-check what /codeo:implement produced — the build, the configured test suites, the issue's acceptance criteria, the project's invariants, an independent code review and, when the project has a shared environment, what it actually runs — then report findings and route the engineer forward to a pull request or back to /codeo:implement or /codeo:plan. Trigger on "qc", "quality check", "run the checks", or right after /codeo:implement finishes a plan. Never fixes what it finds; reporting and routing are the whole job.
+description: Quality-check what /codeo:implement produced — the build, the configured test suites, the issue's acceptance criteria, the project's invariants, an independent code review by Claude, agy or both and, when the project has a shared environment, what it actually runs — then report findings and route the engineer forward to a pull request or back to /codeo:implement or /codeo:plan. Trigger on "qc", "quality check", "run the checks", or right after /codeo:implement finishes a plan. Never fixes what it finds; reporting and routing are the whole job.
 argument-hint: "[optional — defaults to the locked workflow]"
 model: opus
 ---
@@ -12,6 +12,14 @@ Project overlay text adds to or narrows a step; it never overrides a rule marked
 This skill is the gate between building and merging. It runs the checks, judges the change against
 what was actually asked for, and routes: forward to a pull request when everything holds, back to
 `/codeo:implement` when the code is wrong, back to `/codeo:plan` when the plan was.
+
+<!-- rule: qc-17 -->
+**Engine cue.** The engineer's words in the invocation choose who reviews the code in step 7:
+`agy`, `agy & claude`, `agy and claude` or `both`. `qc` reads those words and nothing in the
+project's configuration does, so a project can never turn agy on for the engineer. With no such
+words, or with `claude`, the review is Claude's alone, exactly as before. With `agy` alone no
+Claude reviewer is dispatched. With `agy & claude`, `agy and claude` or `both` the Claude reviewer
+is dispatched and agy runs in the same turn, on the same input, and neither sees the other's output.
 
 <!-- rule: qc-01 -->
 **It never fixes what it finds.** A skill that both judges and repairs will quietly lower its bar
@@ -222,6 +230,40 @@ is the container the message names.
    workflow allowed off the subagent model, and the plugin's hook denies a reviewer on any other
    model or without that description (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Spinning out subagents`).
    Every other dispatch this skill makes passes `model: "$SUBAGENT_MODEL"`.
+
+   **Who reviews.** The engineer's words in the invocation decide (the *Engine cue* above). With no
+   cue, or `claude`, this step runs exactly as before. With `agy`, no Claude reviewer is dispatched
+   and the helper below runs in its place. With `agy & claude`, `agy and claude` or `both`, the
+   Claude reviewer is dispatched and the helper runs in the same turn, on the same input; neither
+   reviewer sees the other's output, and nothing is merged or de-duplicated between them — each is
+   reported under its own label in step 11.
+
+   <!-- rule: qc-18 -->
+   **The agy input.** agy sees only files handed to `review.sh`, never a dossier file. Write three
+   files to a `mktemp -d` directory outside the repository: `criteria.md`, the acceptance criteria
+   verbatim plus the `$INVARIANTS` text and the overlay rules, as below; `diff.patch`, from
+   `git diff "$(git merge-base origin/<base> HEAD)" HEAD -- . ':(exclude).codeo'`, which leaves
+   every dossier out; and `description.txt`, one line naming the issue. Then run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run qc <criteria.md> <diff.patch> <description.txt>`.
+   Before the call it prints on stderr every file it will send and its byte count: relay that list
+   to the engineer. On success it prints only the findings document on stdout, `{"summary": …,
+   "findings": [{"title", "severity", "where", "detail"}]}`, and each finding goes to step 8. The
+   helper refuses a dossier file or anything under `.codeo`, so nothing else here calls agy.
+   Remove the directory afterwards.
+
+   <!-- rule: qc-19 -->
+   **When agy did not run.** The helper exits non-zero and its stderr carries
+   `codeo: agy not run: <cause> — <detail>` (exit 10 not installed, 11 not signed in, 12 timed out,
+   13 agy error, 14 unusable output, 15 refused input). Name the cause from that line as a warning
+   and ask. For a missing sign-in the engineer can *sign in now and retry* — they type `! agy`, then
+   the helper is run again; for any other cause, *retry*. If it still does not run: with `agy` alone
+   the choices are *switch to Claude* or *stop*, never skip; with `agy & claude` they are *go on
+   with Claude's review alone*, recorded as agy's block `not run: <cause>`. Nothing falls back
+   without the engineer's answer. A round whose only requested reviewer did not run has had no
+   independent review: record the blocking finding `No independent review: agy was the only
+   requested reviewer and did not run (<cause>)` and decide ``**Verdict: not clear — no independent
+   review; re-run `/codeo:qc`.**`` — it does not pass.
+
    <!-- rule: qc-06 -->
    The reviewer judges what was *asked for*, not what was intended, so it gets the acceptance
    criteria and never the implementer's account of the change. Fill its template that way:
@@ -247,7 +289,8 @@ is the container the message names.
 
 8. **Classify every finding before reporting it.**
    <!-- rule: qc-07 -->
-   Every finding gets two answers, both required, and a cause found by debugging stops at Phase 1:
+   Every finding gets two answers, both required, and a cause found by debugging stops at Phase 1.
+   A finding from agy is classified like any other and carries `source: agy`:
    - **Blocking or not.** Blocking means the change should not merge as it stands.
    - **Whose it is.** A finding is `/codeo:implement`'s when the code doesn't do what the plan
      says; it is `/codeo:plan`'s when the code does what the plan says and the plan was wrong. That
@@ -442,6 +485,13 @@ is the container the message names.
     criterion-by-criterion result with the test or line that settles each, the documentation check,
     the `#### Environment` block when step 9 ran, every finding with its classification, the number
     of any issue `/codeo:issue` filed for this pass, and the routing decision.
+    Step 7's review is recorded under its own label: `#### Review — Claude` and, when agy was
+    asked for, `#### Review — agy`, each holding that reviewer's findings, unmerged, every finding
+    marked `source: claude` or `source: agy`. A reviewer that did not run has its block read
+    `not run: <cause>`. When the only requested reviewer did not run, the round carries the blocking
+    finding `No independent review: agy was the only requested reviewer and did not run (<cause>)`
+    and the decision span ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``,
+    which `qc-verdict` reads as not clear.
     The criterion-by-criterion result is a table with one row per acceptance criterion in
     `init.md`. Each row's verdict cell begins with `met`, `not met`, `untestable` or
     `not yet checkable` — a prefix, after which any text may follow in the cell, and further
@@ -549,6 +599,9 @@ is the container the message names.
   `$REVIEWER_MODEL` (`models.reviewer`, opus when unset) with a `description` starting
   `QC review:` — and prefers a direct `grep`/`Read` over an agent when the target is already known
   — see `${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Spinning out subagents`.
+- **Runs agy** only when the engineer's words ask for it, through
+  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run qc` and nothing else. The agy review is not a
+  subagent dispatch, and `hooks/subagent-model.sh` does not see it.
 
 ## Non-goals
 

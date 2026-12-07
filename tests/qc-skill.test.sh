@@ -71,6 +71,28 @@ while IFS= read -r line; do
     [[ $line == 'never `implement.md' ]] || fail "step 7 names implement.md other than as never given — [$line]"
 done < <(grep -oE '(never `)?implement\.md' <<<"$step7" || true)
 
+# $1 case, $2 fixed string step 7 must contain.
+in_step7() { grep -qF -- "$2" <<<"$step7" || fail "$1 — step 7 has no [$2]"; }
+
+# Step 7: the second reviewer (qc-17, qc-18, qc-19).
+must_contain 'qc-17 marker' '<!-- rule: qc-17 -->'
+must_contain 'qc-18 marker' '<!-- rule: qc-18 -->'
+must_contain 'qc-19 marker' '<!-- rule: qc-19 -->'
+in_step7 'no cue or claude runs step 7 exactly as before' 'exactly as before'
+in_step7 'agy alone dispatches no Claude reviewer' 'no Claude reviewer is dispatched'
+in_step7 'agy & claude is a cue' 'agy & claude'
+in_step7 'both is a cue' '`both`'
+in_step7 'both reviewers run in the same turn' 'in the same turn'
+in_step7 'the diff leaves out the dossiers' "':(exclude).codeo'"
+must_contain 'an agy finding is tagged' 'source: agy'
+must_contain 'the Claude block label' '#### Review — Claude'
+must_contain 'the agy block label' '#### Review — agy'
+in_step7 'no independent review is a finding' 'No independent review'
+must_contain 'no independent review is not clear' 'not clear — no independent review'
+in_step7 'agy runs only through the helper' 'scripts/review.sh" run qc'
+must_contain 'the review is not a subagent dispatch' 'hooks/subagent-model.sh'
+must_contain 'a failed agy asks to sign in and retry' 'sign in now and retry'
+
 # Step 8.
 must_follow "debugging stops at Phase 1" 'Stop at the end of' 'Phase 1'
 must_contain "the blocking axis" '**Blocking or not.**'

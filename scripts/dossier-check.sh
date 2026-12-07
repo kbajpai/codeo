@@ -42,7 +42,8 @@
 #                            decision span (qc-verdict.sh's pattern; the round's last one decides)
 #   verdict-route     FAIL   that last span names exactly one route: clear when qc-verdict.sh reads
 #                            it clear (whatever follows), else implement or plan, each counted
-#                            only right after "back to", "or", "and" or "," in the "back to" clause
+#                            only right after "back to", "or", "and" or "," in the "back to" clause;
+#                            "not clear — no independent review" names the re-run of qc and passes
 #   blocking-to-close FAIL   no qc.md round routed clear has a blocking finding: a list item or
 #                            table row labelled "blocking" (not "non-blocking", "no blocking",
 #                            "Blocking findings: none" or a recap "(blocking in round 1)"); a
@@ -443,7 +444,7 @@ is_clear_text() {
     grep -q -i -E '^clear[[:space:]]*(\.|,|;|:|—|–|$)' <<<"$1"
 }
 
-# route_of <span>: "clear", "implement" or "plan" when the span names exactly that one route,
+# route_of <span>: "clear", "implement", "plan" or "rerun" (a round with no independent review) when the span names exactly that one route,
 # "none" when it names none, "many" when it names more than one. A span qc-verdict.sh reads as
 # clear is the close route whatever follows it ("… may route back to implement first" is not a
 # second route). Otherwise the routes are read from the clause after "back to" (up to a dash, a
@@ -455,6 +456,12 @@ route_of() {
     text=$(span_text "$1")
     if is_clear_text "$text"; then
         echo clear
+        return 0
+    fi
+    # A round with no independent review (qc's step 7) is neither clear nor a send-back: it names
+    # the re-run of qc itself, and qc-verdict.sh still reads it as not clear.
+    if grep -q -i -E '^not clear[[:space:]]*(—|–)[[:space:]]*no independent review' <<<"$text"; then
+        echo rerun
         return 0
     fi
     clause=$(grep -o -i -E 'back to .*' <<<"$text" | awk 'NR == 1' | sed -E 's/(—|–|;|\(|\. |\.$).*//')

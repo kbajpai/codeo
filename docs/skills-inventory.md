@@ -149,6 +149,12 @@ in prose exist (only the script's existence is checked).
 
 - [qc-16] Each round that was graded records the base commit its tree contains, `git merge-base HEAD origin/<base>`, on a `Graded base:` line, and a round that merged base commits first says how many.
 
+- [qc-17] The engineer's words in the invocation (`agy`, `agy & claude`, `agy and claude`, `both`) choose the reviewer, never configuration; no cue or `claude` is exactly the old review, `agy` alone dispatches no Claude reviewer, both run in the same turn on the same input and neither sees the other's output.
+
+- [qc-18] agy gets input only through `review.sh run qc` from three files in a `mktemp -d` outside the repository (criteria, a diff that excludes `.codeo`, a one-line description), never a dossier file.
+
+- [qc-19] A failed agy run is named as a warning and asked about, never skipped silently; with agy alone the choices are switch to Claude or stop, and a round with no independent review records a blocking finding and a verdict that is not clear.
+
 ## close
 
 - [close-01] Work out the phase from facts, with GitHub's REST merged semantics.
