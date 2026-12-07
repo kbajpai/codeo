@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q4 answered 2026-12-07 (all recommendations). The plan is drafted in `.codeo/298/plan-draft.md` and waits for the engineer's approval; nothing is open in this file.
+Q1-Q4 answered 2026-12-07. The plan is drafted in `.codeo/298/plan-draft.md`. Q5 (the footprint's overlap with #301, now including `tests/manpage.test.sh`) is open and holds the review gate and the outcome.
 
 ## Questions
 
@@ -93,6 +93,23 @@ too).
 **Answer:**
 Leave the released entry and report the item as moot (recommended option, same words).
 
+### Q5 — Overlap with #301: confirm Q1's answer for the paths `overlap.sh` printed
+
+**Why it matters:** the footprint check printed these overlaps with #301 (branch
+`docs/301-document-every-codeo-variable-code`, assignee kbajpai, step `qc`, sent back to
+`/codeo:plan`), and Q1 named the files but not the printed tokens, plus one it missed:
+`glob:.devcontainer/README.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`,
+`glob:docs/setting-up.md`, `glob:templates/containers.manifest`,
+`glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`,
+`glob:tests/manpage.test.sh` and `tests/manpage.test.sh`. The last two are new since Q1: #301 edits
+`tests/manpage.test.sh`, and Task 7 of this plan adds a case to it. Two branches adding cases to one
+`cases=( … )` array conflict on the closing lines, which the second to merge resolves by keeping
+both. Nothing else changes from Q1: same rebase, `bash tools/man-embed.sh`,
+`bash scripts/containers.sh --stamp`, `bash scripts/containers.sh --force`.
+**Options:** *proceed and coordinate* (recommended: Q1's answer, extended to `tests/manpage.test.sh`) · *sequence after #301* · *re-scope* (drop Task 7 and hand the man page list to #301).
+
+**Answer:**
+
 ## Notes
 
 Re-check of the issue's list against `main` at `472c62d`:
@@ -132,3 +149,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-07 — Q1-Q4 raised · cost: codeo 1.1.0 · 3m · fable-5-2 100k in + 1.4M cached / 14k out
+- 2026-12-07 — Q1-Q4 answered, plan drafted, footprint written, Q5 raised · cost: codeo 1.1.0 · 5m · fable-5-2 104k in + 1.5M cached / 15k out · sonnet-5-5 141k in + 1.9M cached / 19k out
