@@ -76,6 +76,20 @@ Go with your picks (said in the conversation, 2026-12-07). Baked into the image 
 **Answer:**
 Go with your picks (said in the conversation, 2026-12-07). Proceed and coordinate: the container tasks sit last, and the manifest is restamped from a fresh rebase after #289 and #293 merge.
 
+### Q8 — #289 also changes `glob:templates/containers.manifest`. How do we proceed?
+
+**Why it matters:** `overlap.sh` found #289 (`fix/289-harden-codeo-update-refuse-any`, assignee kbajpai, step `implement`) and this plan both changing `glob:templates/containers.manifest`. Task 9 restamps that file after editing `templates/containers/.devcontainer/Dockerfile` and `.devcontainer/scripts/devcontainer-start.sh`; #289 restamps it for its own template edits. The manifest has one line per file, so the two branches conflict textually even though no template file is shared. This repeats Q7 for the exact printed token.
+**Options:** *proceed and coordinate: Task 9 restamps from a fresh rebase after #289 merges* (my recommendation, and Q7's answer) · *sequence after #289* · *re-scope: drop the container tasks*.
+
+**Answer:**
+
+### Q9 — #293 shares these paths with this plan. How do we proceed?
+
+**Why it matters:** `overlap.sh` found #293 (`fix/293-fix-open-doctor-ruleset-documentation`, assignee kbajpai, step `qc`, last verdict back to `/codeo:implement`) and this plan both changing: `glob:.devcontainer/scripts/devcontainer-start.sh`, `glob:docs/configuration.md`, `glob:docs/container-templates.md`, `glob:docs/setting-up.md`, `glob:docs/troubleshooting.md`, `glob:scripts/doctor.sh`, `glob:skills/doctor/SKILL.md`, `glob:templates/containers.manifest`, `glob:tests/devcontainer.test.sh`, `glob:tests/doctor.test.sh`, `glob:tests/readme.test.sh` and `tests/devcontainer.test.sh`. `skill:doctor` is also an exclusive lease #293 holds, which this plan needs (Q4). Q4 and Q7 settled the approach in outline; this question records it against the printed tokens. The plan already orders the work for it: Tasks 10 and 11 (every page and file above except the container ones) start from a rebase on `main` after #293 merges, and Task 11 takes the `skill:doctor` lease when #293 releases it.
+**Options:** *sequence after #293, as Q4 answered: Tasks 10 and 11 and the `skill:doctor` lease wait for it; Task 9's container edits are coordinated at the rebase (Q7)* (my recommendation) · *proceed and coordinate on the shared files, with `skill:doctor` still locked behind #293* · *re-scope: drop `doctor` and the shared pages from this issue*.
+
+**Answer:**
+
 ## Notes
 
 Q1 was answered in the conversation, so Q1's scope grew: the plan now covers the container image, the start script's sign-in reminder and the documentation for both (Q6, Q7, and a bigger bearing on Q5).
@@ -114,3 +128,4 @@ _Pending — written at the hand-off._
 - 2026-12-07 — Q1-Q5 raised · cost: codeo 1.1.0 · 6m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 310k in + 4.2M cached / 35k out
 - 2026-12-07 — Q1 answered in the conversation and recorded; Q6-Q7 raised · cost: codeo 1.1.0 · 12m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 327k in + 5.1M cached / 44k out
 - 2026-12-07 — Q2-Q7 answered ("go with your picks"); draft written to plan-draft.md, awaiting the gate; engineering:system-design and engineering:architecture unavailable, their structure applied directly · cost: codeo 1.1.0 · 20m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 354k in + 6.1M cached / 94k out
+- 2026-12-07 — plan approved; written to docs/plans/2026-12-07-agy-second-reviewer-312.md; footprint committed; overlap.sh found #289 and #293 paths, Q8-Q9 raised, leases not yet taken · cost: codeo 1.1.0 · 25m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 398k in + 7.1M cached / 100k out
