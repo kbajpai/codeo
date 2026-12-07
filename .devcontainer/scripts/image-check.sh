@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # Whether the image this container runs was built from the Dockerfile in its clone, for
 # devcontainer-start.sh and doctor.sh. codeo-container.sh records the SHA-256 of the Dockerfile it
 # built from (CRs removed) and the commit it came from, and passes them in as
@@ -11,12 +11,15 @@
 #         no-dockerfile  the clone has no .devcontainer/Dockerfile
 #         other-route    the sandbox marker exists, or CODEO_CMD_MODE is empty (the image was not
 #                        built by codeo-container.sh, so nothing was recorded)
-#         unverifiable   the launcher built the image but recorded no Dockerfile hash
+#         unverifiable   the launcher built the image but recorded no Dockerfile hash; the text
+#                        says a rebuild adds the record
 #         match          the recorded hash equals the clone's
 #         mismatch       the two differ; the text names both (12 hex chars) and the rebuild command
 #
-# The rebuild command follows the clone folder: '-home' -> codeo home --rebuild, '-<digits>' ->
-# codeo issue <digits> --rebuild, anything else names both.
+# The rebuild command follows the clone folder, which for a git worktree is the main work tree's
+# folder (read from git's common directory; a folder git cannot read falls back to its own name):
+# '-home' -> codeo home --rebuild, '-<digits>' -> codeo issue <digits> --container --rebuild (the
+# --container keeps it working when the saved default is the sandbox), anything else names both.
 set -euo pipefail
 
 dir=${1:-.}
@@ -28,22 +31,27 @@ if [[ ! -f $dockerfile ]]; then
     exit 0
 fi
 if [[ -e ${CODEO_SANDBOX_MARK:-${HOME:-}/.codeo-sandbox} || -z ${CODEO_CMD_MODE:-} ]]; then
-    echo "other-route: this image was not built by codeo-container.sh, so it cannot be checked against this clone's Dockerfile"
+    echo "other-route: this image was not built by codeo-container.sh"
     exit 0
 fi
 
-folder=$(basename "$(cd "$top" && pwd)")
+main=$top
+if common=$(git -C "$dir" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && [[ $common == */.git ]]; then
+    main=${common%/.git}
+fi
+[[ -d $main ]] || main=$top
+folder=$(basename "$(cd "$main" && pwd)")
 if [[ $folder == *-home ]]; then
     fix="codeo home --rebuild"
 elif [[ $folder =~ -([0-9]+)$ ]]; then
-    fix="codeo issue ${BASH_REMATCH[1]} --rebuild"
+    fix="codeo issue ${BASH_REMATCH[1]} --container --rebuild"
 else
-    fix="codeo home --rebuild, or codeo issue <N> --rebuild in an issue container"
+    fix="codeo home --rebuild, or codeo issue <N> --container --rebuild in an issue container"
 fi
 
 image=${CODEO_IMAGE_DOCKERFILE_SHA256:-}
 if [[ -z $image ]]; then
-    echo "unverifiable: the image records no Dockerfile hash, so it cannot be checked against this clone's Dockerfile: a rebuild adds the record ($fix)"
+    echo "unverifiable: the image records no Dockerfile hash: a rebuild adds the record ($fix)"
     exit 0
 fi
 

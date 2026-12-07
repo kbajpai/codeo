@@ -867,7 +867,16 @@ image_cleanup() {
 doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix() {
     image_project
     CODEO_IMAGE_DOCKERFILE_SHA256=$(printf "other" | sha256sum | cut -d" " -f1) CODEO_IMAGE_REF=abc1234 run
-    grep -q "^fail image: the image was built from a different Dockerfile.*rebuild it with codeo " <<<"$out" || fail "no image failure: $out"
+    local want=$(printf "other" | sha256sum | cut -c1-12) folder fix
+    folder=$(basename "$PWD")
+    if [[ $folder == *-home ]]; then
+        fix="codeo home --rebuild"
+    elif [[ $folder =~ -([0-9]+)$ ]]; then
+        fix="codeo issue ${BASH_REMATCH[1]} --container --rebuild"
+    else
+        fix="codeo home --rebuild, or codeo issue <N> --container --rebuild in an issue container"
+    fi
+    grep -q "^fail image: the image was built from a different Dockerfile.*image $want, built from abc1234; clone $(sha256sum .devcontainer/Dockerfile | cut -c1-12)): rebuild it with $fix\$" <<<"$out" || fail "no image failure: $out"
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     image_cleanup
 }
@@ -875,21 +884,21 @@ doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix() {
 doctor_image_is_ok_when_the_hashes_match() {
     image_project
     CODEO_IMAGE_DOCKERFILE_SHA256=$(sha256sum .devcontainer/Dockerfile | cut -d" " -f1) CODEO_IMAGE_REF=abc1234 run
-    grep -q "^ok image: the Dockerfile matches the image" <<<"$out" || fail "no ok image: $out"
+    grep -q "^ok image: the Dockerfile matches the image's ($(sha256sum .devcontainer/Dockerfile | cut -c1-12), built from abc1234)" <<<"$out" || fail "no ok image: $out"
     image_cleanup
 }
 
 doctor_image_unrecorded_is_ok_and_says_a_rebuild_adds_it() {
     image_project
     run
-    grep -q "^ok image: cannot verify, .*a rebuild adds the record" <<<"$out" || fail "unrecorded: $out"
+    grep -q "^ok image: cannot verify, the image records no Dockerfile hash: a rebuild adds the record (codeo .*rebuild.*)\$" <<<"$out" || fail "unrecorded: $out"
     image_cleanup
 }
 
 doctor_image_other_route_is_ok_and_says_why() {
     image_project
     CODEO_CMD_MODE= run
-    grep -q "^ok image: cannot verify, this image was not built by codeo-container.sh" <<<"$out" || fail "other route: $out"
+    grep -q "^ok image: cannot verify, this image was not built by codeo-container.sh\$" <<<"$out" || fail "other route: $out"
     image_cleanup
 }
 

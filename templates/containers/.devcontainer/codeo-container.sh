@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 15
+# codeo-template: 18
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -17,7 +17,8 @@
 #
 # CODEO_CONTEXT   the .devcontainer directory to build the image from (the repository is still cloned from CODEO_REPO_URL)
 # CODEO_CHECKOUT  the root of a codeo clone whose .devcontainer is the local checkout (default: the clone this script sits
-#                 in); it counts when it holds a Dockerfile, and for an issue only when it is on the issue's branch. codeo sets it
+#                 in); it counts when it holds a Dockerfile and is on the branch being built: the base branch for home, the
+#                 issue's branch for issue; codeo sets it to the clone it was started in, or unsets it
 # CODEO_REPO_URL  the repository to clone, and to build from instead of the local checkout when set (default https://github.com/@REPO_SLUG@.git)
 # CODEO_TRACK     the tracker (default: codeo-track.sh beside this script). An issue container, its image and volume are
 #                 recorded on the issue, and a duplicate on another host is asked about first (--yes answers it)
@@ -98,8 +99,9 @@ ENVIRONMENT
   CODEO_CONTEXT   the .devcontainer directory to build the image from (the repository is still
                   cloned from CODEO_REPO_URL)
   CODEO_CHECKOUT  the root of a codeo clone whose .devcontainer is the local checkout (default: the clone
-                  this script sits in); it counts when it holds a Dockerfile, and for an
-                  issue only when it is on the issue's branch; codeo sets it
+                  this script sits in); it counts when it holds a Dockerfile and is on the
+                  branch being built: the base branch for home, the issue's branch for issue;
+                  codeo sets it to the clone it was started in, or unsets it
   CODEO_REPO_URL  the repository to clone, and to build from instead of the local checkout when set
                   (default https://github.com/@REPO_SLUG@.git)
   CODEO_SERVE_HOME  where serve.conf lives (default $CODEO_HOME, else ~/@CODENAME@); read only for the option
@@ -144,6 +146,18 @@ tracker=${CODEO_TRACK:-$script_dir/codeo-track.sh}
 track_noted=0
 hoster=${CODEO_HOST:-$script_dir/codeo-host.sh}
 created_now=0
+# export_dir: the scratch directory holding the fetched remote context (empty when there is none), removed by
+# cleanup_export on every way out, an interrupt included.
+# Bash runs a trap only after the foreground docker build returns, so a TERM sent to the script alone takes effect once the
+# build ends; a Ctrl-C reaches docker as well.
+export_dir=''
+cleanup_export() {
+    if [[ -n "$export_dir" ]]; then rm -rf "$export_dir"; fi
+    export_dir=''
+}
+trap cleanup_export EXIT
+trap 'cleanup_export; exit 130' INT
+trap 'cleanup_export; exit 143' TERM
 
 # track_present: succeed when the tracker exists; otherwise say so once per run and fail.
 track_present() {
@@ -382,12 +396,12 @@ commit_override() {
     override_recorded=1
 }
 
-# choose_context <ref> <fresh_only:0|1> <image>: set build_context, the place the image is built from, and say on
-# stderr what it is and why. Order, first match wins: CODEO_CONTEXT; the remote when CODEO_REPO_URL is set; the local
-# checkout (its .devcontainer, which must hold a Dockerfile) -- for an issue only when the checkout is on the issue's
-# branch; else the remote.
+# choose_context <ref> <image>: set build_context, the place the image is built from, and say on stderr what it is and
+# why. Order, first match wins: CODEO_CONTEXT; the remote when CODEO_REPO_URL is set; the local checkout (its
+# .devcontainer, which must hold a Dockerfile) when it is on the branch being built (<ref>: the base branch for home, the
+# issue's branch for issue); else the remote.
 choose_context() {
-    local ref=$1 fresh_only=$2 image=$3 remote dir root branch why
+    local ref=$1 image=$2 remote dir root branch why
     remote="$repo_url#$ref:.devcontainer"
     if [[ -n "$context" ]]; then
         build_context=$context
@@ -398,19 +412,17 @@ choose_context() {
     else
         dir=${CODEO_CHECKOUT:+$CODEO_CHECKOUT/.devcontainer}
         : "${dir:=$script_dir}"
-        dir=$(cd "$dir" 2>/dev/null && pwd) || dir=''
+        dir=$(CDPATH= cd -- "$dir" 2>/dev/null && pwd) || dir=''
         if [[ -z "$dir" || ! -f "$dir/Dockerfile" ]]; then
             build_context=$remote
             why='the remote: no local checkout'
-        elif [[ "$fresh_only" == 1 ]]; then
+        elif ! git_is_usable; then
+            build_context=$remote
+            why="the remote branch $ref: git is not usable, so the local checkout's branch is unknown"
+        else
             root=${dir%/*}
-            branch=''
-            if git_is_usable; then
-                branch=$(git -C "$root" branch --show-current 2>/dev/null) || branch=''
-                [[ -n "$branch" ]] || branch='(no branch)'
-            else
-                branch='git is not usable'
-            fi
+            branch=$(git -C "$root" branch --show-current 2>/dev/null) || branch=''
+            [[ -n "$branch" ]] || branch='(no branch)'
             if [[ "$branch" == "$ref" ]]; then
                 build_context=$dir
                 why='the local checkout'
@@ -418,9 +430,6 @@ choose_context() {
                 build_context=$remote
                 why="the remote branch $ref: the local checkout is on $branch"
             fi
-        else
-            build_context=$dir
-            why='the local checkout'
         fi
     fi
     echo "codeo-container: building $image from $build_context ($why)" >&2
@@ -452,10 +461,24 @@ local_ref() {
 }
 
 # remote_ref <ref>: print the commit the remote branch <ref> is at; unknown when git is not usable, does not say, or the
-# remote would ask for a credential or a passphrase (git runs with prompts off).
+# remote would ask for a credential or a passphrase (git runs with prompts off). The ssh command is the one git would
+# use, with BatchMode added: $GIT_SSH_COMMAND, else core.sshCommand, else (when GIT_SSH is set) none, so git runs
+# GIT_SSH itself, else ssh.
 remote_ref() {
-    local out=''
-    if git_is_usable; then out=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh} -oBatchMode=yes" git ls-remote "$repo_url" "refs/heads/$1" 2>/dev/null) || out=''; fi
+    local out='' ssh_cmd=''
+    if git_is_usable; then
+        if [[ -n "${GIT_SSH_COMMAND:-}" ]]; then
+            ssh_cmd=$GIT_SSH_COMMAND
+        else
+            ssh_cmd=$(git config --get core.sshCommand 2>/dev/null) || ssh_cmd=''
+            if [[ -z "$ssh_cmd" && -z "${GIT_SSH:-}" ]]; then ssh_cmd=ssh; fi
+        fi
+        if [[ -n "$ssh_cmd" ]]; then
+            out=$(GIT_TERMINAL_PROMPT=0 GIT_SSH_COMMAND="$ssh_cmd -oBatchMode=yes" git ls-remote "$repo_url" "refs/heads/$1" 2>/dev/null) || out=''
+        else
+            out=$(GIT_TERMINAL_PROMPT=0 git ls-remote "$repo_url" "refs/heads/$1" 2>/dev/null) || out=''
+        fi
+    fi
     out=${out%%[[:space:]]*}
     echo "${out:-unknown}"
 }
@@ -463,7 +486,8 @@ remote_ref() {
 # record_of <ref> <remote>: set label_sha (the Dockerfile's hash, empty when unknown) and label_ref (the commit, or
 # unknown) for build_context. A remote context is fetched with Docker first: Docker exports the remote .devcontainer
 # into a temporary directory (export_dir), the hash is of its Dockerfile and build_context becomes that directory, so
-# the hash is of exactly what is built. When the export fails, build_context stays the remote and the hash stays empty.
+# the hash is of exactly what is built. When the export fails, or holds no Dockerfile (a .dockerignore can exclude it),
+# the export directory is removed, build_context stays the remote and the hash stays empty.
 record_of() {
     local ref=$1 remote=$2
     label_sha=''
@@ -476,10 +500,14 @@ FROM scratch
 COPY . /
 DOCKERFILE
         then
+            if [[ ! -f "$export_dir/Dockerfile" ]]; then
+                cleanup_export
+                echo "codeo-container: note: the fetched $remote holds no Dockerfile (a .dockerignore may exclude it); building from the remote, the image will carry no Dockerfile hash" >&2
+                return 0
+            fi
             build_context=$export_dir
         else
-            if [[ -n "$export_dir" ]]; then rm -rf "$export_dir"; fi
-            export_dir=''
+            cleanup_export
             echo "codeo-container: note: could not fetch $remote; building from the remote, the image will carry no Dockerfile hash" >&2
             return 0
         fi
@@ -561,7 +589,7 @@ check_volume() {
 # container, and the volumes are never removed. With fresh_only
 # (issue) a container that exists and is not being rebuilt is refused rather than reused.
 ensure_container() {
-    local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 export_dir='' label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug replaced=0 mounted
+    local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug replaced=0 mounted
     case "$suffix" in [0-9]*) tracked=1; n=$suffix; kind=issue ;; esac
     override_owner=''
     if [[ "$state" != missing ]]; then owner_gate "$name"; fi
@@ -595,14 +623,14 @@ ensure_container() {
         esac
     fi
     if [[ "$rebuild" == 1 ]] || ! docker image inspect "@CODENAME@-dev:$name" >/dev/null 2>&1; then
-        choose_context "$ref" "$fresh_only" "@CODENAME@-dev:$name"
+        choose_context "$ref" "@CODENAME@-dev:$name"
         record_of "$ref" "$repo_url#$ref:.devcontainer"
         if [[ -n "$label_sha" ]]; then
             docker build -t "@CODENAME@-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" "$build_context" || rc=$?
         else
             docker build -t "@CODENAME@-dev:$name" --label "codeo.ref=$label_ref" "$build_context" || rc=$?
         fi
-        if [[ -n "$export_dir" ]]; then rm -rf "$export_dir"; fi
+        cleanup_export
         if [[ "$rc" -ne 0 ]]; then exit "$rc"; fi
         echo "codeo-container: $(short_record "$label_ref" "${label_sha:-unknown}")" >&2
         built=1

@@ -1159,6 +1159,7 @@ start_reports_an_unrecorded_image_in_cmd_mode() {
     ds_image_case imgunrec || return 0
     ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
     n=$(ds_todos "records no Dockerfile hash"); ((n == 1)) || fail "wanted one unrecorded TODO, got $n: $ds_err"
+    n=$(ds_todos "the image cannot be checked against this clone's Dockerfile: the image records no Dockerfile hash"); ((n == 1)) || fail "wanted the lead-in on the unrecorded TODO, got $n: $ds_err"
 }
 start_says_nothing_when_the_hashes_match() {
     local sha
@@ -1171,11 +1172,13 @@ start_says_nothing_when_the_hashes_match() {
     [[ $ds_out == *'devcontainer-start: ready' ]] || fail "output does not end ready: $ds_out"
 }
 start_says_nothing_outside_cmd_mode() {
+    local n
     ds_setup imgvsc || return 0
     printf 'FROM scratch\n' > "$ds_dir/codeo-home/.devcontainer/Dockerfile"
     DS_IMAGE_SHA=deadbeef ds_lock_ready
     ((ds_rc == 0)) || fail "exit $ds_rc: $ds_err"
     [[ -z $ds_err ]] || fail "stderr is not empty: $ds_err"
+    n=$(ds_todos "Dockerfile"); ((n == 0)) || fail "an image TODO was listed outside cmd mode: $ds_err"
 }
 start_says_nothing_in_a_sandbox() {
     local n
