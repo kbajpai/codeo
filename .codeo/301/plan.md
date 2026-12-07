@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The code and the docs are read; nothing is drafted. The audit behind the issue undercounted:
+Round 1. Q1-Q3 are answered ("Go with picks": the recommended option each). The draft is at `.codeo/301/plan-draft.md`, awaiting the engineer's approval at the review gate; it is not committed. The audit behind the issue undercounted:
 the code reads 61 `CODEO_*` variables, and 24 of them (not 5) are in no documentation page, so the
 new test cannot pass on the issue's list alone. Q1-Q3 decide what the test counts as "documented",
 what happens to the 19 variables the issue does not name, and how far the test reaches. The draft
@@ -30,6 +30,7 @@ allowlist entry.
 **Options:** any one of the five places (recommended) · must be under `docs/` · any one place, and `--help` counts too.
 
 **Answer:**
+Any one of the five places (recommended). (engineer: "Go with picks", 2026-12-07)
 
 ### Q2 — 19 undocumented variables are not named in the issue. Allowlist them all here, or document the user-facing ones too?
 
@@ -43,6 +44,7 @@ scope, so documenting those two widens it slightly; allowlisting them records th
 **Options:** allowlist all 19, each with its reason (recommended; stays inside the issue's scope) · allowlist the 17, document the two lock knobs in `.devcontainer/README.md` · allowlist all 19 and file a follow-up issue to review which deserve docs.
 
 **Answer:**
+Allowlist all 19, each with its reason (recommended). (engineer: "Go with picks", 2026-12-07)
 
 ### Q3 — Should the new test also catch the bug behind the first two criteria (a variable in the docs but missing from `--help` and the man page)?
 
@@ -55,6 +57,7 @@ the scripts it runs, and would likely surface more gaps to fix in this change.
 **Options:** fixed assertions for the two serve variables only (recommended) · add the general help/man check here · fixed assertions here, general check as a follow-up issue.
 
 **Answer:**
+Fixed assertions for the two serve variables only (recommended). (engineer: "Go with picks", 2026-12-07)
 
 ## Notes
 
