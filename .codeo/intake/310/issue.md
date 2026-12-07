@@ -1,4 +1,4 @@
-# Issue (draft) — Apply the repo's rulesets so doctor's three ruleset checks pass
+# Issue #310 — issue
 
 ## Questions
 
