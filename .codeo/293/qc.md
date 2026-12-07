@@ -19,6 +19,7 @@ Round 1, stopped at step 2. `sync-main.sh` merged `origin/main` (1 commit, #299'
 **Options:** proceed and coordinate (my pick: different rows and passages; the second to merge re-stamps) · sequence after #289 · re-scope.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): proceed and coordinate.
 
 ### Q2 — #292 changes the start script, the manifest, two test files and three pages that this branch also changes. How should the two merge?
 
@@ -27,6 +28,7 @@ Round 1, stopped at step 2. `sync-main.sh` merged `origin/main` (1 commit, #299'
 **Options:** proceed and coordinate (my pick: #292 merges first; this branch then merges main, takes the next stamp and re-runs QC on the merged tree) · sequence after #292 · re-scope.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): proceed and coordinate.
 
 ## Notes
 
