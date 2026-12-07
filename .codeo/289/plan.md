@@ -64,6 +64,26 @@ Go with your picks (the engineer, in the session on 2026-12-07): option A, compa
 **Answer:**
 Go with your picks (the engineer, in the session on 2026-12-07): option A, all three `curl` calls get the timeouts.
 
+### Q6 — Overlap with #292: seven files shared, including `codeo`, `codeo.1` and the test file
+
+**Why it matters:** #292 (`fix/292-fix-open-findings-local-build`, assignee kbajpai, at `init`, waiting on its own plan.md Q4) lists in its footprint seven files this plan also changes: `glob:.devcontainer/README.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1` and `glob:tests/codeo-command.test.sh` (it has pushed no changed files yet). Neither is an exclusive resource, so nothing locks. The changes are in different places (this plan edits the `update` code and help, `docs/updating.md` and the README's update paragraphs; #292 concerns the local build context), but the rendered `.devcontainer/codeo` and `codeo.1`, the embedded man page block and `templates/containers.manifest` conflict on every merge whichever lands second, and both must bump the template stamp. The answer decides how this plan is ordered against #292.
+**Options:**
+- **A — proceed and coordinate (my pick).** Both branches edit the templates; whichever merges second rebases, re-runs `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `--force` (the generated files are never merged by hand), and re-runs the suite. The plan's Task 8 already ends that way.
+- **B — sequence after #292.** Start `/codeo:implement` only once #292 has merged; no rebase work, but this issue waits on a plan that is itself waiting on an answer.
+- **C — re-scope.** Drop the `.devcontainer/README.md` paragraph edits from this plan to #292's branch or a later issue; the code files still overlap, so this removes only one of the seven.
+
+**Answer:**
+
+### Q7 — Overlap with #293: `templates/containers.manifest` only
+
+**Why it matters:** #293 (`fix/293-fix-open-doctor-ruleset-documentation`, assignee kbajpai, at `plan`, waiting on `/codeo:implement`) lists `glob:templates/containers.manifest` in its footprint, the one file shared. Both branches rewrite it through `scripts/containers.sh --stamp`, so the second to merge gets a textual conflict in a generated file and no logic conflict.
+**Options:**
+- **A — proceed and coordinate (my pick).** The second to merge regenerates the manifest with `--stamp` after rebasing.
+- **B — sequence after #293.** Wait for it to merge; I do not recommend it for one generated file.
+- **C — re-scope.** Not applicable: the manifest is a consequence of editing the `codeo` templates.
+
+**Answer:**
+
 ## Notes
 
 - Not questions, stated so they can be corrected:
