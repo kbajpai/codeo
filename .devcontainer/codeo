@@ -14,6 +14,15 @@ set -euo pipefail
 CODEO_VERSION=1.1.0
 # UPD_AVAILABLE: the exit status of codeo update --check when an update is available.
 readonly UPD_AVAILABLE=100
+# Every download waits at most fetch_connect_timeout seconds to connect and fetch_max_time in all; they are plain
+# variables, not settings, and a test shortens them with sed.
+fetch_connect_timeout=10
+fetch_max_time=60
+
+# fetch_curl <curl args...>: run curl with both timeouts. Every download goes through it.
+fetch_curl() {
+    curl --connect-timeout "$fetch_connect_timeout" --max-time "$fetch_max_time" "$@"
+}
 
 # die <message> [code]: print "codeo: <message>" on stderr and exit with code (default 1).
 die() {
@@ -889,7 +898,7 @@ ensure_home() {
         name=${f##*/}
         [[ -s "$dir/$name" ]] && continue
         tmp=$(mktemp "$dir/.$name.XXXXXX") || die "could not create a temporary file in $dir"
-        if ! curl -fsSL -o "$tmp" "$base/$f" 2>/dev/null; then
+        if ! fetch_curl -fsSL -o "$tmp" "$base/$f" 2>/dev/null; then
             rm -f "$tmp"
             die "could not download $base/$f"
         fi
@@ -913,7 +922,7 @@ ensure_tracker() {
     base=$(raw_base)
     mkdir -p "$dir" 2>/dev/null || return 0
     tmp=$(mktemp "$dir/.codeo-track.sh.XXXXXX" 2>/dev/null) || return 0
-    if ! curl -fsSL -o "$tmp" "$base/.devcontainer/codeo-track.sh" 2>/dev/null ||
+    if ! fetch_curl -fsSL -o "$tmp" "$base/.devcontainer/codeo-track.sh" 2>/dev/null ||
         [[ "$(head -c2 "$tmp")" != "#!" ]]; then
         rm -f "$tmp"
         return 0
@@ -2140,7 +2149,7 @@ upd_plugin_line() {
 
 # upd_fetch <repo-path> <dest>: download $upd_base/<repo-path> into <dest>; non-zero, and silent, on failure.
 upd_fetch() {
-    curl -fsSL -o "$2" "$upd_base/$1" 2>/dev/null
+    fetch_curl -fsSL -o "$2" "$upd_base/$1" 2>/dev/null
 }
 
 # upd_hash <file>: print the sha256 of <file>, by sha256sum or else shasum -a 256; 1 with neither (or on error).

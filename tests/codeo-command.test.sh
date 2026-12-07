@@ -266,7 +266,7 @@ t_serve_downloads_missing_pool_script() {
     rm -f "$cm_home/codeo-pool.sh"
     cm_run serve hosts
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    grep -q "^curl -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-pool.sh\$" "$cm_dir/calls" || fail "no download"
+    grep -q "^curl --connect-timeout 10 --max-time 60 -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-pool.sh\$" "$cm_dir/calls" || fail "no download"
     [[ -x "$cm_home/codeo-pool.sh" ]] || fail "not installed executable"
 }
 
@@ -287,7 +287,7 @@ t_serve_downloads_missing_script() {
     rm -f "$cm_home/codeo-serve.sh"
     cm_run serve check
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    grep -q "^curl -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-serve.sh\$" "$cm_dir/calls" || fail "no download"
+    grep -q "^curl --connect-timeout 10 --max-time 60 -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-serve.sh\$" "$cm_dir/calls" || fail "no download"
     [[ -x "$cm_home/codeo-serve.sh" ]] || fail "not installed executable"
 }
 
@@ -379,7 +379,7 @@ t_first_use_downloads() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     local f
     for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-serve.sh; do
-        grep -q "^curl -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/$f\$" "$cm_dir/calls" || fail "no download of $f"
+        grep -q "^curl --connect-timeout 10 --max-time 60 -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/$f\$" "$cm_dir/calls" || fail "no download of $f"
     done
     [[ -f "$cm_home/codeo-container.sh" && -f "$cm_home/codeo-sandbox.sh" ]] || fail "scripts not installed"
 }
@@ -1598,12 +1598,15 @@ d=${0%/bin/*}
 echo "curl $*" >>"$d/calls"
 out=""
 url=""
+mt=300
 while [[ $# -gt 0 ]]; do
     [[ "$1" == -o ]] && { out=$2; shift; }
+    [[ "$1" == --max-time ]] && { mt=$2; shift; }
     url=$1
     shift
 done
 f=${url##*/}
+if [[ -e "$d/hang_$f" ]]; then sleep "$mt"; exit 28; fi
 if grep -qxF "$f" "$d/fail" 2>/dev/null; then exit 22; fi
 if [[ "$f" == SHA256SUMS && ! -e "$d/body_SHA256SUMS" ]]; then bash "$d/mksums.sh" >"$out"; exit; fi
 if [[ -e "$d/body_$f" ]]; then cp "$d/body_$f" "$out"; elif [[ "$f" == codeo.1 ]]; then printf '.TH TEST 1\n' >"$out"; elif [[ "$f" == codeo ]]; then cp "$d/default_codeo" "$out"; else printf '#!/bin/bash\n# new %s\n' "$f" >"$out"; fi
@@ -2484,7 +2487,7 @@ t_first_use_downloads_codeo_host() {
     cm_setup "$current"
     rm -f "$cm_home"/*.sh
     cm_run home
-    grep -q "^curl -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-host.sh\$" "$cm_dir/calls" || fail "no download of codeo-host.sh"
+    grep -q "^curl --connect-timeout 10 --max-time 60 -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-host.sh\$" "$cm_dir/calls" || fail "no download of codeo-host.sh"
     [[ -x "$cm_home/codeo-host.sh" ]] || fail "codeo-host.sh not installed executable"
 }
 
@@ -3836,7 +3839,7 @@ t_first_use_downloads_tracker() {
     cm_setup "$current"
     rm -f "$cm_home"/*.sh
     cm_run home
-    grep -q "^curl -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-track.sh\$" "$cm_dir/calls" || fail "no download of the tracker"
+    grep -q "^curl --connect-timeout 10 --max-time 60 -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-track.sh\$" "$cm_dir/calls" || fail "no download of the tracker"
     [[ -x "$cm_home/codeo-track.sh" ]] || fail "tracker not installed executable"
 }
 
@@ -4866,8 +4869,44 @@ t_an_inherited_codeo_checkout_is_dropped() {
     [[ -z "$(cm_checkout)" ]] || fail "checkout is '$(cm_checkout)'"
 }
 
+t_every_fetch_has_timeouts() {
+    update_setup "$current"
+    rm -f "$cm_home"/*.sh
+    cm_run home
+    [[ "$cm_status" -eq 0 ]] || fail "home: exit $cm_status, err: $cm_err"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "update: exit $cm_status, err: $cm_err"
+    local n=0 line
+    while IFS= read -r line; do
+        n=$((n + 1))
+        [[ "$line" == *"--connect-timeout 10"* && "$line" == *"--max-time 60"* ]] || fail "no timeouts: $line"
+    done < <(grep '^curl ' "$cm_dir/calls")
+    [[ "$n" -ge 10 ]] || fail "want the downloads of update and home, saw $n curl calls"
+}
+
+t_update_hung_fetch_ends_within_the_timeout() {
+    update_setup "$current"
+    local timeout_abs before
+    timeout_abs=$(command -v timeout)
+    sed -e 's/^fetch_connect_timeout=.*/fetch_connect_timeout=1/' -e 's/^fetch_max_time=.*/fetch_max_time=2/' "$cm_dir/inst/codeo" >"$cm_dir/inst/codeo.short"
+    mv "$cm_dir/inst/codeo.short" "$cm_dir/inst/codeo"
+    printf '#!/bin/bash\nexec "%s" 30 "%s" "%s/inst/codeo" "$@"\n' "$timeout_abs" "$bash_abs" "$cm_dir" >"$cm_dir/wrap"
+    chmod +x "$cm_dir/wrap"
+    cm_script="$cm_dir/wrap"
+    touch "$cm_dir/hang_codeo-pool.sh"
+    before=$(update_snapshot)
+    SECONDS=0
+    cm_run update
+    [[ "$SECONDS" -lt 15 ]] || fail "took $SECONDS seconds"
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1; err: $cm_err"
+    [[ "$cm_err" == "codeo: could not download "*"codeo-pool.sh; nothing changed" ]] || fail "stderr: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "installed files changed"
+}
+
 cases=(
     t_home_passes_the_clone_it_was_started_in
+    t_every_fetch_has_timeouts
+    t_update_hung_fetch_ends_within_the_timeout
     t_home_passes_the_clone_whatever_the_case_of_its_origin
     t_home_passes_nothing_from_another_repository
     t_home_passes_nothing_without_a_dockerfile
