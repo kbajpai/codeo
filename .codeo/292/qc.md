@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written: back to `/codeo:plan`. One blocking finding (F1): `docs/quickstart.md:168` says the image is built from the clone "whatever branch it is on", and the plan's footprint does not cover that page. Next: `/codeo:plan`, to add it (with `docs/updating.md`) in a Round 2.
+Round 2 stopped at step 2: the branch conflicts with `origin/main` (#299 merged) in `docs/quickstart.md` and `templates/containers.manifest`. Back to `/codeo:implement` to merge; then `/codeo:qc` round 3 runs the whole pass.
 
 ## Questions
 
@@ -17,6 +17,15 @@ Round 1 is written: back to `/codeo:plan`. One blocking finding (F1): `docs/quic
 **Why it matters:** `overlap.sh 292` printed `299	tests/codeo-help.test.sh`. Plan Q6 settled the overlap with #299 on eight other files; this path was not among them. This branch's footprint names `tests/codeo-help.test.sh` (Task 6 might have had to update a pinned help line), but the branch does not change it: `git diff --stat origin/main...HEAD -- tests/codeo-help.test.sh` prints nothing. So there is nothing to merge against; the question only records the decision.
 
 **Options:** *proceed and coordinate* (my recommendation, as for Q6: nothing on this branch touches the file) · *sequence after #299* · *re-scope*.
+
+**Answer:**
+Proceed and coordinate. Chosen by the engineer with the question tool: "Proceed and coordinate (Recommended)" (2026-12-07).
+
+### Q2 — #293 (`fix/293-fix-open-doctor-ruleset-documentation`, kbajpai, step implement) overlaps this branch at `docs/updating.md`. How do we proceed?
+
+**Why it matters:** `overlap.sh 292` printed `293	docs/updating.md`. Round 2 changed one command on line 126 of that page; plan Q4 settled the other pages shared with #293, not this one.
+
+**Options:** *proceed and coordinate* (recommended, as for plan Q4) · *sequence after #293* · *re-scope*.
 
 **Answer:**
 Proceed and coordinate. Chosen by the engineer with the question tool: "Proceed and coordinate (Recommended)" (2026-12-07).
@@ -80,5 +89,40 @@ No issue was filed in this pass.
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-07
+
+Graded tree: `1ecac02` (round 2 of `implement.md`, commits `4745052` and `2642e53`).
+
+**Commands and output**
+
+- `sync-main.sh --abort-on-conflict`: `sync-main: conflict: docs/quickstart.md`, `sync-main: conflict: templates/containers.manifest`, exit 2. The merge was aborted; `git status --short` prints nothing. `origin/main` gained `423f6ba fix: authorize records the login add sends, so a pool host needs no install (#299) (#311)`, which changes both files (`docs/quickstart.md` 1 line, `templates/containers.manifest` 4 lines). The quickstart conflict is the one plan Q7 foresaw: both branches edit line 168.
+- `overlap.sh 292`: `293	docs/updating.md`, raised as Q2 and answered *proceed and coordinate*.
+- `overlap.sh --outside 292`: nothing, exit 0.
+- `scope.sh origin/main HEAD`: `suite.shell=true`.
+
+No build, suite run or review in this round: the pass stops at step 2 because the branch does not merge with `origin/main`.
+
+**Acceptance criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| After `gh pr checkout <n>`, `codeo home --rebuild` refuses or says which branch it builds from | — | not yet checkable — pass stopped at step 2 |
+| An exported `CDPATH` with a relative checkout path no longer falls back to the remote | — | not yet checkable — pass stopped at step 2 |
+| Interrupting a build leaves no export directory in `$TMPDIR` | — | not yet checkable — pass stopped at step 2 |
+| A `.dockerignore` that excludes `Dockerfile` still builds | — | not yet checkable — pass stopped at step 2 |
+| The fix text in the issue form is accepted for a sandbox default | — | not yet checkable — pass stopped at step 2 |
+| `bash tests/run.sh` passes | — | not yet checkable — pass stopped at step 2 |
+
+**Findings**
+
+- F1 (blocking in round 1) — fixed by `4745052` (not re-graded: pass stopped at step 2).
+- F8 — blocking — implement's. The branch conflicts with `origin/main` in `docs/quickstart.md` and `templates/containers.manifest` after #299 merged (`423f6ba`). `/codeo:implement` merges `origin/main` (its step 2a): keep both edits on `docs/quickstart.md:168` (#299's text and this branch's parenthesis), and regenerate the manifest rather than hand-merge it (`bash scripts/containers.sh --stamp`, then `--force`, then `--check`), then record how each was resolved.
+- F2-F6 from round 1 were answered by round 2's tasks; F7 stays promised under Notes. None is re-graded in this round.
+
+No issue was filed in this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 - 2026-12-07 — round 1: build and suite run, review done, 1 blocking finding (docs page outside the plan's footprint), back to /codeo:plan · cost: codeo 1.1.0 · 19m · opus-5-5 455k in + 5.7M cached / 25k out · sonnet-5-5 448k in + 2.2M cached / 6k out
+- 2026-12-07 — round 2: stopped at step 2 on a merge conflict with origin/main (#299 merged); Q2 (#293, docs/updating.md) answered beside; back to /codeo:implement · cost: codeo 1.1.0 · 1m · opus-5-5 207k in + 705k cached / 3k out
