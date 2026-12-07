@@ -345,12 +345,16 @@ assert_clean
 assert_eq "fragments" "$before" "$(cd "$repo" && ls changelog.d)"
 
 # Replaces scripts/containers.sh in $repo with a stub that appends its arguments to $scratch_root/calls.
-# With "fail-check" the stub exits 1 under --check.
+# With "fail-check" the stub exits 1 under --check. An optional second argument <arm> is a line added to the stub's case.
 stub_containers() {
     {
         echo '#!/usr/bin/env bash'
         echo 'echo "$*" >> "'"$scratch_root"'/calls"'
         [[ ${1:-} == fail-check ]] && echo '[[ ${1:-} == --check ]] && { echo "stub: drift" >&2; exit 1; }'
+        echo 'case "${1:-}" in'
+        [[ -n ${2:-} ]] && echo "    $2"
+        echo '    *) ;;'
+        echo 'esac'
         echo 'exit 0'
     } > "$repo/scripts/containers.sh"
 }
@@ -365,13 +369,33 @@ assert_eq "rc plain" 0 "$rc"
 assert_eq "calls plain" "--force
 --check" "$(cat "$scratch_root/calls")"
 repo=$(new_release_repo)
-stub_containers
-echo '# supports --stamp' >> "$repo/scripts/containers.sh"
+stub_containers "" '--stamp) ;;'
 commit_all "stub with stamp"
 : > "$scratch_root/calls"
 rr prepare v99.0.0 --date 2026-12-02
 assert_eq "rc stamp" 0 "$rc"
 assert_eq "calls stamp" "--stamp
+--force
+--check" "$(cat "$scratch_root/calls")"
+repo=$(new_release_repo)
+stub_containers
+{
+    echo '# supports --stamp'
+    echo 'echo "usage: containers.sh [--check] | --stamp" >/dev/null'
+} >> "$repo/scripts/containers.sh"
+commit_all "stub mentioning stamp only in a comment"
+: > "$scratch_root/calls"
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc comment only" 0 "$rc"
+assert_eq "calls comment only" "--force
+--check" "$(cat "$scratch_root/calls")"
+repo=$(new_release_repo)
+stub_containers "" '-s | --stamp) ;;'
+commit_all "stub with alternatives arm"
+: > "$scratch_root/calls"
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc alternatives" 0 "$rc"
+assert_eq "calls alternatives" "--stamp
 --force
 --check" "$(cat "$scratch_root/calls")"
 

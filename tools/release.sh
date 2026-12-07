@@ -176,6 +176,13 @@ restore_tree() {
     git clean -fdq || true
 }
 
+# containers_supports_stamp: exit 0 when scripts/containers.sh has a `--stamp` case arm, 1 otherwise.
+# Matches a line that is only a case pattern (optionally `-x | --stamp | -y`) ending in `)`, so a
+# comment or a usage message that merely mentions --stamp does not count.
+containers_supports_stamp() {
+    grep -Eq '^[[:space:]]*(-[-[:alnum:]]+[[:space:]]*\|[[:space:]]*)*--stamp([[:space:]]*\|[[:space:]]*-[-[:alnum:]]+)*[[:space:]]*\)' scripts/containers.sh
+}
+
 # prepare <tag> <date>
 cmd_prepare() {
     local tag=$1 date=$2 current
@@ -194,7 +201,7 @@ cmd_prepare() {
     bash tools/changelog.sh assemble "$tag" "$date"
     # The embedded man page carries the .TH line move_versions just bumped; the stamp hashes the result.
     bash tools/man-embed.sh >/dev/null || die "could not refresh the man page embedded in the codeo template"
-    if grep -q -- '--stamp' scripts/containers.sh; then
+    if containers_supports_stamp; then
         bash scripts/containers.sh --stamp
     fi
     bash scripts/containers.sh --force
