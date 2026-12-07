@@ -446,3 +446,27 @@
 | `issue:297` | tests/sandbox.test.sh fails with a real sbx on PATH | ready | 2026-12-06 |
 | `issue:301` | docs: every CODEO_* variable plus a drift test | ready | 2026-12-07 |
 | `issue:302` | /codeo:issue adds a "How to start this issue" section | backlog | 2026-12-07 |
+| `qc:259:F3` | #259 container-stamp findings | deferred | 2026-12-07 |
+| `qc:259:F4` | #259 container-stamp findings | deferred | 2026-12-07 |
+| `qc:259:F5` | #259 container-stamp findings | deferred | 2026-12-07 |
+| `qc:259:F6` | #259 container-stamp findings | deferred | 2026-12-07 |
+| `qc:259:F7` | #259 container-stamp findings | deferred | 2026-12-07 |
+| `qc:261:F3` | #261 docs wording and test gaps | deferred | 2026-12-07 |
+| `qc:261:F4` | #261 docs wording and test gaps | deferred | 2026-12-07 |
+| `qc:261:F5` | #261 docs wording and test gaps | deferred | 2026-12-07 |
+| `qc:261:F6` | #261 docs wording and test gaps | deferred | 2026-12-07 |
+| `qc:261:F7` | #261 docs wording and test gaps | deferred | 2026-12-07 |
+| `qc:261:F9` | #261 docs wording and test gaps | deferred | 2026-12-07 |
+| `qc:261:F10` | #261 docs wording and test gaps | deferred | 2026-12-07 |
+| `qc:261:F11` | #261 docs wording and test gaps | deferred | 2026-12-07 |
+| `qc:261:F12` | #261 docs wording and test gaps | deferred | 2026-12-07 |
+| `qc:265:F3` | CODEO_RELEASE_TEST_CMD silently skips the suite gate | dismissed — already fixed (warning at tools/release.sh:276-277, pinned by tests/release.test.sh:767-768) | 2026-12-07 |
+| `qc:265:F4` | #265 release checklist and tooling findings | deferred | 2026-12-07 |
+| `qc:265:F5` | #265 release checklist and tooling findings | deferred | 2026-12-07 |
+| `qc:265:F6` | #265 release checklist and tooling findings | deferred | 2026-12-07 |
+| `qc:265:F9` | #265 release checklist and tooling findings | deferred | 2026-12-07 |
+| `qc:265:F10` | #265 release checklist and tooling findings | deferred | 2026-12-07 |
+| `qc:265:F7` | tools/release.sh pattern matches too loose | filed #303 | 2026-12-07 |
+| `qc:265:F8` | tools/release.sh pattern matches too loose | filed #303 | 2026-12-07 |
+| `issue:298` | stale doc statements after the #286 README pass | ready | 2026-12-07 |
+| `issue:303` | tools/release.sh F7/F8 | ready | 2026-12-07 |
