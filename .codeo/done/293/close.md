@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Sent back to `/codeo:implement` (round 2, review feedback): CI `tests` failed on #316, and the base moved under `tests/init.test.sh`. The pull request stays open; after the fix, `/codeo:qc`, then `/codeo:close` again.
+The pull request #316 is open and waiting for review. QC round 4 cleared the CI fix. Merging is the engineer's. Run `/codeo:close` again after it merges.
 
 ## Questions
 
@@ -39,7 +39,16 @@ Base moved under graded files:
 
 qc round at review: 3
 
+### Round 3 — pull request updated
+2026-12-07
+(send-back from close.md round 2)
+
+#316 https://github.com/kbajpai/codeo/pull/316
+
+Answers review round 2 (CI `tests` failed at `init.test.sh`; base moved under that file): `implement.md` round 4 merged `origin/main` and fixed the case (`a6e9d14`), and `qc.md` round 4, newer than `qc round at review: 3`, cleared it with a clear verdict. The dossier is archived again, so the `qc-verdict` check can pass. No override.
+
 ## Log
 
 - 2026-12-07 — opened the pull request #316; board: board.sh: #293 In progress → In review on #3 Codeo  · cost: codeo 1.1.0 · 1m · sonnet-5-5 32k in + 1.6M cached / 4k out
 - 2026-12-07 — review feedback from the engineer (CI `tests` failed, base moved under tests/init.test.sh): un-archived, sent back to /codeo:implement; board: board.sh: #293 In review → In progress on #3 Codeo · cost: codeo 1.1.0 · 22m · sonnet-5-5 45k in + 5.4M cached / 10k out
+- 2026-12-07 — return from review: archived again, recorded round 3 on #316; board: #293 In progress → In review · cost: codeo 1.1.0 · 1m · sonnet-5-5 31k in + 643k cached / 4k out
