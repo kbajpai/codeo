@@ -144,6 +144,18 @@ case_update_entry_describes_release_tags_and_check() {
     done
 }
 
+case_serve_variables_are_in_help_and_page() {
+    local v f env_help env_page
+    env_help=$(in_section "$(help_of serve)" ENVIRONMENT)
+    for v in CODEO_SERVE_HOME CODEO_SERVE_PORT; do
+        grep -qE "^  $v( |\$)" <<<"$env_help" || fail "serve --help: $v is not in ENVIRONMENT"
+        for f in "$page" "$tpl"; do
+            env_page=$(section "$f" ENVIRONMENT)
+            grep -qF -- "$v" <<<"$env_page" || fail "$f: $v is not in ENVIRONMENT"
+        done
+    done
+}
+
 cases=(
     case_page_exists_and_is_not_executable
     case_th_names_the_version
@@ -153,6 +165,7 @@ cases=(
     case_every_variable_is_described
     case_exit_codes_are_described
     case_update_entry_describes_release_tags_and_check
+    case_serve_variables_are_in_help_and_page
     case_template_matches_the_live_page
     case_no_placeholder_survives_a_render
     case_renders_when_a_renderer_exists
