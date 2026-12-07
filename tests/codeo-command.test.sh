@@ -53,6 +53,7 @@ cm_setup() {
     cm_cwd=""
     cm_tmp=""
     cm_repo=""
+    unset CODEO_ROOT
     mkdir -p "$cm_dir/bin" "$cm_home" "$cm_dir/h"
     : >"$cm_dir/calls"
     cm_sys
@@ -1877,15 +1878,97 @@ cm_tty() {
         CODEO_REPO_URL="$cm_repo" script -qc "$cm_dir/ttyrun $*" "$cm_dir/tty" >/dev/null 2>&1) || true
 }
 
-# skew_project <plugin-version> <ref>: a scratch project in $cm_dir/proj with a codeo-root.sh stub naming a
-# plugin of that version and a config with that plugin.ref; update then runs from it.
+# skew_project <plugin-version> <ref>: a scratch project in $cm_dir/proj whose codeo-root.sh (never run: it only
+# touches $cm_dir/ran) marks it a codeo project, a plugin root $cm_dir/plug of that version (CODEO_ROOT names it), and
+# a config with that plugin.ref; update then runs from it.
 skew_project() {
-    mkdir -p "$cm_dir/proj/.devcontainer/scripts" "$cm_dir/proj/.codeo" "$cm_dir/plug/.claude-plugin"
-    printf '#!/bin/bash\necho "%s"\n' "$cm_dir/plug" >"$cm_dir/proj/.devcontainer/scripts/codeo-root.sh"
+    mkdir -p "$cm_dir/proj/.devcontainer/scripts" "$cm_dir/proj/.codeo" "$cm_dir/plug/.claude-plugin" "$cm_dir/plug/scripts"
+    printf '#!/bin/bash\ntouch "%s/ran"\n' "$cm_dir" >"$cm_dir/proj/.devcontainer/scripts/codeo-root.sh"
+    echo '#!/bin/bash' >"$cm_dir/plug/scripts/lock.sh"
     printf '{"version":"%s"}\n' "$1" >"$cm_dir/plug/.claude-plugin/plugin.json"
     printf '{"plugin":{"ref":"%s"}}\n' "$2" >"$cm_dir/proj/.codeo/config.json"
     rm -f "$cm_dir/bin/jq"
     cm_cwd="$cm_dir/proj"
+    CODEO_ROOT="$cm_dir/plug"
+}
+
+t_update_never_runs_the_projects_root_script() {
+    local new=9.9.9
+    update_setup "$current"
+    update_codeo_body "$new" >"$cm_dir/body_codeo"
+    skew_project 1.0.13 v1.0.13
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "update: exit $cm_status: $cm_err"
+    [[ ! -e "$cm_dir/ran" ]] || fail "update ran the project's codeo-root.sh (CODEO_ROOT)"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo: this host command is v$new, the installed plugin is v1.0.13 and plugin.ref is v1.0.13; see docs/updating.md" ]] || fail "update skew line: $cm_out"
+    update_setup "$current"
+    update_codeo_body "$new" >"$cm_dir/body_codeo"
+    skew_project 1.0.13 v1.0.13
+    cm_run update --check
+    [[ ! -e "$cm_dir/ran" ]] || fail "update --check ran the project's codeo-root.sh (CODEO_ROOT)"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo: this host command is v$new, the installed plugin is v1.0.13 and plugin.ref is v1.0.13; see docs/updating.md" ]] || fail "check skew line: $cm_out"
+    # The registry route: no CODEO_ROOT, the plugin found in $HOME/.claude.
+    update_setup "$current"
+    update_codeo_body "$new" >"$cm_dir/body_codeo"
+    skew_project 1.0.13 v1.0.13
+    unset CODEO_ROOT
+    mkdir -p "$cm_dir/h/.claude/plugins"
+    printf '{"plugins":{"codeo@codeo":[{"installPath":"%s"}]}}\n' "$cm_dir/plug" >"$cm_dir/h/.claude/plugins/installed_plugins.json"
+    cm_run update --check
+    [[ ! -e "$cm_dir/ran" ]] || fail "update --check ran the project's codeo-root.sh (registry)"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo: this host command is v$new, the installed plugin is v1.0.13 and plugin.ref is v1.0.13; see docs/updating.md" ]] || fail "registry check skew line: $cm_out"
+    cm_run update
+    [[ ! -e "$cm_dir/ran" ]] || fail "update ran the project's codeo-root.sh (registry)"
+    [[ "$(tail -n 1 <<<"$cm_out")" == "codeo: this host command is v$new, the installed plugin is v1.0.13 and plugin.ref is v1.0.13; see docs/updating.md" ]] || fail "registry skew line: $cm_out"
+}
+
+# The plugin root the update line reads must be the one .devcontainer/scripts/codeo-root.sh prints, in all of
+# these registry and CODEO_ROOT states.
+t_plugin_root_matches_codeo_root_sh() {
+    local new=9.9.9 scen entries want v
+    local reg
+    for scen in a b c d e f g h; do
+        update_setup "$current"
+        update_codeo_body "$new" >"$cm_dir/body_codeo"
+        rm -f "$cm_dir/bin/jq"
+        reg="$cm_dir/h/.claude/plugins/installed_plugins.json"
+        mkdir -p "$cm_dir/h/.claude/plugins" "$cm_dir/proj/.devcontainer/scripts" "$cm_dir/proj/.codeo" "$cm_dir/elsewhere"
+        for v in 1.0.1 1.0.2 1.0.3 1.0.4; do
+            mkdir -p "$cm_dir/pl/$v/scripts" "$cm_dir/pl/$v/.claude-plugin"
+            echo '#!/bin/bash' >"$cm_dir/pl/$v/scripts/lock.sh"
+            printf '{"version":"%s"}\n' "$v" >"$cm_dir/pl/$v/.claude-plugin/plugin.json"
+        done
+        mkdir -p "$cm_dir/bad"
+        cp "$repo/.devcontainer/scripts/codeo-root.sh" "$cm_dir/proj/.devcontainer/scripts/"
+        git -C "$cm_dir/proj" init -q 2>/dev/null || fail "git init"
+        cm_cwd="$cm_dir/proj"
+        local mine="{\"projectPath\":\"$cm_dir/proj\",\"installPath\":\"$cm_dir/pl/1.0.1\"}"
+        local noproj="{\"installPath\":\"$cm_dir/pl/1.0.2\"}"
+        local foreign="{\"projectPath\":\"$cm_dir/elsewhere\",\"installPath\":\"$cm_dir/pl/1.0.3\"}"
+        local env_root=""
+        case "$scen" in
+            a) entries="$foreign,$mine,$noproj" ;;
+            b) entries="{\"projectPath\":\"$cm_dir/proj/\",\"installPath\":\"$cm_dir/pl/1.0.1\"}" ;;
+            c) entries="$foreign" ;;
+            d) entries="$foreign,$noproj" ;;
+            e) entries="$noproj,$mine" ;;
+            f) entries="{\"projectPath\":\"$cm_dir/proj\"},$noproj" ;;
+            g) entries="$mine"; env_root="$cm_dir/pl/1.0.4" ;;
+            h) entries="$mine"; env_root="$cm_dir/bad" ;;
+        esac
+        printf '{"plugins":{"codeo@codeo":[%s]}}\n' "$entries" >"$reg"
+        want=$(cd "$cm_dir/proj" && env -i HOME="$cm_dir/h" PATH=/usr/bin:/bin ${env_root:+CODEO_ROOT="$env_root"} bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || want=""
+        CODEO_ROOT="$env_root"
+        cm_run update
+        unset CODEO_ROOT
+        [[ "$cm_status" -eq 0 ]] || fail "($scen) exit $cm_status: $cm_err"
+        if [[ -n "$want" ]]; then
+            v=$(jq -r .version "$want/.claude-plugin/plugin.json")
+            [[ "$(tail -n 1 <<<"$cm_out")" == "codeo: this host command is v$new and the installed plugin is v$v; see docs/updating.md" ]] || fail "($scen) script printed $want (v$v); update said: $cm_out"
+        else
+            [[ "$cm_out" != *"installed plugin"* ]] || fail "($scen) script failed; update said: $cm_out"
+        fi
+    done
 }
 
 t_check_skew_line_is_last() {
@@ -5257,6 +5340,8 @@ cases=(
     t_update_sums_fetch_failure_refuses
     t_update_raw_url_skips_the_sums
     t_update_sums_formats
+    t_update_never_runs_the_projects_root_script
+    t_plugin_root_matches_codeo_root_sh
     t_update_shasum_fallback
     t_update_failure_at_any_mv_changes_nothing
     t_update_signal_during_swap_changes_nothing

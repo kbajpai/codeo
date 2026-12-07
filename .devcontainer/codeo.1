@@ -230,6 +230,9 @@ The home checkout \fBcodeo go\fR and \fBcodeo done\fR work in.
 .B CODEO_CODE
 The VS Code program \fBcodeo open\fR starts.
 .TP
+.B CODEO_ROOT
+The installed plugin's directory (it holds \fBscripts/lock.sh\fR); \fBcodeo update\fR reads it for the plugin version.
+.TP
 .B HOME
 Where \fBcodeo update\fR installs this page (\fB$HOME/.local/share/man/man1\fR) and the completions (\fB$HOME/.local/share/bash\-completion/completions\fR, \fB$HOME/.local/share/zsh/site\-functions\fR).
 Any other \fBcodeo\fR command installs the page there when it is missing.

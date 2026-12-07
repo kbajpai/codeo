@@ -179,6 +179,7 @@ ENVIRONMENT
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
   CODEO_CODE        the VS Code program codeo open runs, instead of code
+  CODEO_ROOT        the installed plugin's directory (it holds scripts/lock.sh); codeo update reads it for the plugin version
 
 EXAMPLES
   codeo issue 42
@@ -2119,14 +2120,55 @@ upd_paint() {
     printf '\033[%sm%s\033[0m' "$code" "$2"
 }
 
-# upd_plugin_line <new-version>: one "codeo:" line on stdout when the installed plugin's version (the root that
-# .devcontainer/scripts/codeo-root.sh prints in $PWD, its .claude-plugin/plugin.json) or plugin.ref (in
-# .codeo/config.json) differs from v<new-version>. Nothing when a source or jq is missing.
+# upd_plugin_root: prints the root of the installed codeo plugin, or nothing. The rule of
+# .devcontainer/scripts/codeo-root.sh, repeated here so that no file of the current directory is ever run (the
+# test t_plugin_root_matches_codeo_root_sh keeps the two equal): $CODEO_ROOT when set (one without scripts/lock.sh
+# yields nothing, with no fall-through to the registry), else the codeo@codeo entries of the plugin registry under
+# ${CLAUDE_CONFIG_DIR:-$HOME/.claude}: the first whose projectPath resolves (trailing slash, symlink) to the physical
+# path of the current directory, else the first with no projectPath; an entry with no installPath never qualifies.
+# The root must hold scripts/lock.sh. Needs jq; no git is run.
+upd_plugin_root() {
+    local registry root="" here entries line pp ip resolved fallback=""
+    command -v jq >/dev/null 2>&1 || return 0
+    if [[ -n ${CODEO_ROOT:-} ]]; then
+        [[ -f $CODEO_ROOT/scripts/lock.sh ]] && printf '%s\n' "$CODEO_ROOT"
+        return 0
+    fi
+    registry="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/installed_plugins.json"
+    [[ -f $registry ]] || return 0
+    here=$(pwd -P) || here=""
+    entries=$(jq -r '.plugins["codeo@codeo"][]? | [((.projectPath // "") | tostring), ((.installPath // "") | tostring)] | join("\t")' \
+        "$registry" 2>/dev/null || true)
+    while IFS= read -r line; do
+        pp=${line%%$'\t'*}
+        ip=${line#*$'\t'}
+        [[ -n $ip ]] || continue
+        if [[ -z $pp ]]; then
+            [[ -n $fallback ]] || fallback=$ip
+        elif [[ -n $here ]]; then
+            resolved=$(cd "$pp" 2>/dev/null && pwd -P) || resolved=${pp%/}
+            if [[ $resolved == "$here" ]]; then
+                root=$ip
+                break
+            fi
+        fi
+    done <<<"$entries"
+    [[ -n $root ]] || root=$fallback
+    if [[ -n $root && -f $root/scripts/lock.sh ]]; then
+        printf '%s\n' "$root"
+    fi
+    return 0
+}
+
+# upd_plugin_line <new-version>: one "codeo:" line on stdout when the installed plugin's version (the root
+# upd_plugin_root finds, its .claude-plugin/plugin.json; looked for only in a codeo project, a directory holding
+# .devcontainer/scripts/codeo-root.sh, which is never run) or plugin.ref (in .codeo/config.json) differs from
+# v<new-version>. Nothing when a source or jq is missing.
 upd_plugin_line() {
     local new=${1#v} root p="" r="" msg
     command -v jq >/dev/null 2>&1 || return 0
     if [[ -f .devcontainer/scripts/codeo-root.sh ]]; then
-        root=$(bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || root=""
+        root=$(upd_plugin_root)
         if [[ -n "$root" && -f "$root/.claude-plugin/plugin.json" ]]; then
             p=$(jq -r '.version // empty' "$root/.claude-plugin/plugin.json" 2>/dev/null) || p=""
         fi
