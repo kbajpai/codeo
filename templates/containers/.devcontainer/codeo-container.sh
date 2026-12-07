@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 17
+# codeo-template: 18
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -148,6 +148,8 @@ hoster=${CODEO_HOST:-$script_dir/codeo-host.sh}
 created_now=0
 # export_dir: the scratch directory holding the fetched remote context (empty when there is none), removed by
 # cleanup_export on every way out, an interrupt included.
+# Bash runs a trap only after the foreground docker build returns, so a TERM sent to the script alone takes effect once the
+# build ends; a Ctrl-C reaches docker as well.
 export_dir=''
 cleanup_export() {
     if [[ -n "$export_dir" ]]; then rm -rf "$export_dir"; fi

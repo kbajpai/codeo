@@ -947,6 +947,17 @@ a_detached_head_reads_no_branch() {
     [[ "$cm_err" == *"(the remote branch main: the local checkout is on (no branch))"* ]] || fail "stderr was: $cm_err"
 }
 
+a_dockerfile_outside_any_work_tree_reads_no_branch() {
+    cm_setup nowt
+    cm_with_git
+    mkdir -p "$cm_dir/checkout/.devcontainer"
+    echo 'FROM scratch' >"$cm_dir/checkout/.devcontainer/Dockerfile"
+    CM_CHECKOUT="$cm_dir/checkout" cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$cm_err" == *"(the remote branch main: the local checkout is on (no branch))"* ]] || fail "stderr was: $cm_err"
+    [[ "$(cm_calls | grep '^build -t ')" != *"$cm_dir/checkout"* ]] || fail "calls were: $(cm_calls)"
+}
+
 unusable_git_gives_a_readable_reason() {
     cm_setup nogit
     cm_local_clone main
@@ -1259,6 +1270,7 @@ cases=(
     issue_builds_locally_only_on_the_checkouts_branch
     home_off_the_base_branch_builds_from_the_remote
     a_detached_head_reads_no_branch
+    a_dockerfile_outside_any_work_tree_reads_no_branch
     unusable_git_gives_a_readable_reason
     a_checkout_path_with_a_space_builds_locally
     an_exported_cdpath_does_not_hide_a_relative_checkout
