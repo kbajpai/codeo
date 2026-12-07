@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is done: Tasks 1-8 of `docs/plans/2026-12-07-harden-codeo-update-289.md` are committed and pushed, with a final whole-branch review and one fix wave. Nothing is open; the next step is `/codeo:qc`.
+Round 2 (send-back from `qc.md` round 1) has done its first work: `origin/main` (#292, #299) is merged into the branch, the five conflicts (only the `codeo-template` and `codeo.1` stamp lines and the manifest rows) are resolved by taking main's stamps and re-running `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` (`codeo` 50, `codeo.1` 26) and `--force`, and the whole suite gives the same result as `origin/main` (only `init.test.sh` fails, on both). The round is stopped at step 2a on Q2, an overlap with #293 on `docs/updating.md` that `overlap.sh` now prints; answer it and re-invoke `/codeo:implement`.
 
 ## Questions
 
@@ -22,6 +22,16 @@ Round 1 is done: Tasks 1-8 of `docs/plans/2026-12-07-harden-codeo-update-289.md`
 
 **Answer:**
 Proceed & Coordinate (the engineer, in the session on 2026-12-07): option A, proceed and coordinate.
+
+### Q2 — Overlap with #293: `docs/updating.md`
+
+**Why it matters:** `overlap.sh 289` prints `293	docs/updating.md`. #293 (`fix/293-fix-open-doctor-ruleset-documentation`, assignee kbajpai, at `qc`, waiting on `/codeo:implement` after its round 1) now changes `docs/updating.md`, a file its footprint did not list when plan Q7 was answered (that question covered `templates/containers.manifest` only). This branch rewrites the `codeo update` sections and flowchart of the same page (Task 7). #293's change there is one line (one insertion, one deletion), so a textual conflict is unlikely unless it touches the lines this branch rewrote.
+**Options:**
+- **A — proceed and coordinate (my pick).** Whichever branch merges second merges `docs/updating.md` and reads the page once for wording that no longer matches the code; no code or generated file is involved.
+- **B — sequence after #293.** It is already at `qc` and was sent back, so the wait is not known; for one doc line it is not worth holding this round.
+- **C — re-scope.** Not possible: the page is Task 7's and the issue's criterion 6 names it.
+
+**Answer:**
 
 ## Outcome
 
@@ -56,3 +66,4 @@ Proceed & Coordinate (the engineer, in the session on 2026-12-07): option A, pro
 
 - 2026-12-07 — Q1 raised (overlap with #299) · cost: codeo 1.1.0 · 1m · sonnet-5-5 16k in + 1.4M cached / 3k out
 - 2026-12-07 — implemented: Tasks 1-8 and a final-review fix wave, build passes · cost: codeo 1.1.0 · 215m · sonnet-5-5 1.3M in + 45M cached / 197k out
+- 2026-12-07 — round 2: merged origin/main (#292, #299), resolved five stamp conflicts, Q2 raised (overlap with #293 on docs/updating.md) · cost: codeo 1.1.0 · 12m · sonnet-5-5 160k in + 3.5M cached / 6k out
