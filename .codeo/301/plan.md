@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Planned. Q1-Q3 are answered and the plan is approved; see `## Outcome`. Next: `/codeo:implement`.
+Round 2, after a send-back from `/codeo:qc` (`qc.md` round 1): the `CODEO_PLUGIN_URL` sentence the round-1 plan worded is untrue for a fork (F1, blocking). The corrected wording is settled (see `## Notes`). Q4 decides which of the non-blocking findings F2-F5 ride this round; the round-2 plan waits for it.
 
 ## Questions
 
@@ -55,6 +55,17 @@ the scripts it runs, and would likely surface more gaps to fix in this change.
 **Answer:**
 Fixed assertions for the two serve variables only (recommended). (engineer: "Go with picks", 2026-12-07)
 
+### Q4 — Which of QC's non-blocking findings (F2-F5) ride round 2 with the F1 fix?
+
+**Why it matters:** F1 alone is one sentence in `docs/setting-up.md`. Each extra item adds files to the round, and F4 alone adds the template, stamp and `man-embed` cycle again. What I would do with each:
+- F2 (the scan misses reads written without `$`, through `[[ -v … ]]` or `${!name}`): state the limits in the header comment of `tests/env-docs.test.sh` and add one assertion that the real tree yields at least one read. I would not widen the pattern: matching bare `CODEO_X` would count assignments as reads.
+- F3 (three allowlist reasons omit a reader): add `role.sh` to the `CODEO_CONTAINERENV` and `CODEO_DOCKERENV` rows and `doctor.sh` to `CODEO_EXTENSION_POINTS`.
+- F4 (`CODEO_SERVE_PORT` "read by serve install", though the internal `authorize` verb reads it too): leave as it is. `authorize` is not a verb a user runs, and changing it costs another stamp of `codeo` and `codeo.1`.
+- F5 (commit `7226fff`'s message says the `CODEO_ASSUME_YES` row mentions the user's environment; it does not): a pushed commit message is not rewritten; make the row say it instead.
+**Options:** F1 plus F2, F3 and F5 as described, F4 left (recommended: three small files, no template cycle) · F1 only, the rest left for `/codeo:triage` · F1 plus all four, F4 reworded to "read by serve install and by the authorize step of serve add".
+
+**Answer:**
+
 ## Notes
 
 Settled by this step, not asked (intake left it to `/codeo:plan`): the five leftover variables.
@@ -83,6 +94,8 @@ Calls I am making unless told otherwise:
 - A "read" is `$CODEO_X` or `${CODEO_X…}`; a name that is only assigned, or only appears in a comment or a heredoc terminator (`CODEO_MAN_PAGE`), is not.
 - The allowlist is a file, `tests/env-allow.tsv`, one `name<TAB>reason` row per variable, like `tests/plugin-allow.tsv`. The test also fails on a row with an empty reason and on a row whose variable the code no longer reads, so the list cannot rot.
 - The help and man page edits are made in `templates/containers/.devcontainer/` as well, with the template stamps and the embedded man page (`tools/man-embed.sh`) brought back in step.
+
+Round 2, settled by this step (not asked): the corrected `CODEO_PLUGIN_URL` sentence. It says the variable is the git URL the release is looked up and cloned from, for a mirror of the same repository; that a fork sets `CODEO_PLUGIN_REPO` (which is what `codeo-init.sh` writes as `plugin.repo`); and that `/codeo:setup` and `/codeo:doctor` use the same URL when they look the plugin pin up (`setup.sh:67,76`, `doctor.sh:118`).
 
 No other workflow is in flight (`inflight.sh --except 301`), so there is no overlap to raise yet.
 
@@ -116,3 +129,4 @@ sequenced:  none
 
 - 2026-12-07 — Q1-Q3 raised · cost: codeo 1.1.0 · 1m · fable-5-2 87k in + 582k cached / 6k out
 - 2026-12-07 — planned: docs/plans/2026-12-07-document-codeo-variables-301.md · cost: codeo 1.1.0 · 7m · fable-5-2 97k in + 922k cached / 11k out · sonnet-5-5 135k in + 1.5M cached / 21k out
+- 2026-12-07 — Q4 raised (round 2, send-back from qc.md round 1) · cost: codeo 1.1.0 · 0m · fable-5-2 271k in + 319k cached / 1k out
