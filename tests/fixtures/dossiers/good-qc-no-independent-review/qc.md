@@ -30,7 +30,7 @@ not run: not signed in
 
 Findings:
 
-- F1 (blocking, implement) — No independent review: agy was the only requested reviewer and did not run (not signed in)
+- F1 (blocking) — No independent review: agy was the only requested reviewer and did not run (not signed in)
 
 **Verdict: not clear — no independent review; re-run `/codeo:qc`.**
 

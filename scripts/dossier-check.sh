@@ -44,6 +44,7 @@
 #                            it clear (whatever follows), else implement or plan, each counted
 #                            only right after "back to", "or", "and" or "," in the "back to" clause;
 #                            "not clear — no independent review" names the re-run of qc and passes
+#                            when the round carries the "No independent review:" finding
 #   blocking-to-close FAIL   no qc.md round routed clear has a blocking finding: a list item or
 #                            table row labelled "blocking" (not "non-blocking", "no blocking",
 #                            "Blocking findings: none" or a recap "(blocking in round 1)"); a
@@ -444,7 +445,8 @@ is_clear_text() {
     grep -q -i -E '^clear[[:space:]]*(\.|,|;|:|—|–|$)' <<<"$1"
 }
 
-# route_of <span>: "clear", "implement", "plan" or "rerun" (a round with no independent review) when the span names exactly that one route,
+# route_of <span> [<round text>]: "clear", "implement", "plan" or "rerun" (a round with no independent
+# review: the round text must carry the "No independent review:" finding) when the span names exactly that one route,
 # "none" when it names none, "many" when it names more than one. A span qc-verdict.sh reads as
 # clear is the close route whatever follows it ("… may route back to implement first" is not a
 # second route). Otherwise the routes are read from the clause after "back to" (up to a dash, a
@@ -460,7 +462,8 @@ route_of() {
     fi
     # A round with no independent review (qc's step 7) is neither clear nor a send-back: it names
     # the re-run of qc itself, and qc-verdict.sh still reads it as not clear.
-    if grep -q -i -E '^not clear[[:space:]]*(—|–)[[:space:]]*no independent review' <<<"$text"; then
+    if grep -q -i -E '^not clear[[:space:]]*(—|–)[[:space:]]*no independent review' <<<"$text" \
+        && grep -qF 'No independent review:' <<<"${2:-}"; then
         echo rerun
         return 0
     fi
@@ -622,7 +625,7 @@ check_verdict_route() {
     while IFS=$'\t' read -r line n heading; do
         span=$(decision_of "$file" "$line")
         [[ -n $span ]] || continue
-        case $(route_of "$span") in
+        case $(route_of "$span" "$(round_body_of "$file" "$line" | cut -f2-)") in
             none) finding FAIL "$name" verdict-route "round $n's decision names no route: $span" ;;
             many) finding FAIL "$name" verdict-route "round $n's decision names more than one route: $span" ;;
         esac
@@ -774,7 +777,7 @@ check_send_back_link() {
             last=$(tail -n1 <<<"$rounds" | cut -f1)
             while IFS=$'\t' read -r line n heading; do
                 [[ -n $line && $line != "$last" ]] || continue
-                route=$(route_of "$(decision_of "$file" "$line")")
+                route=$(route_of "$(decision_of "$file" "$line")" "$(round_body_of "$file" "$line" | cut -f2-)")
                 [[ $route == implement || $route == plan ]] || continue
                 receiver=$route.md
                 path=$(sibling "$file" "$receiver") || continue

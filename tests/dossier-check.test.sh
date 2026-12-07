@@ -61,6 +61,7 @@ want[good-planned-sendback]=
 want[good-first-round-clear]=
 want[good-qc-two-reviewers]=
 want[good-qc-no-independent-review]=
+want[bad-verdict-rerun-unfounded]='FAIL qc.md [verdict-route] round 1'"'"'s decision names no route: **Verdict: not clear — no independent review; re-run `/codeo:qc`.**'
 want[bad-verdict-span]='FAIL qc.md [verdict-span] round 1 has no bold "**Verdict: …**" or "**Routing: …**" span'
 want[bad-verdict-route]='FAIL qc.md [verdict-route] round 1'"'"'s decision names no route: **Verdict:**
 FAIL qc.md [verdict-route] round 2'"'"'s decision names more than one route: **Verdict: back to `/codeo:implement` or `/codeo:plan`.**'

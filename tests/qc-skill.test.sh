@@ -91,6 +91,11 @@ in_step7 'no independent review is a finding' 'No independent review'
 must_contain 'no independent review is not clear' 'not clear — no independent review'
 in_step7 'agy runs only through the helper' 'scripts/review.sh" run qc'
 must_contain 'the review is not a subagent dispatch' 'hooks/subagent-model.sh'
+in_step7 'exit 2 and exit 1 are named' 'Exit 2 (a usage error or an invalid'
+in_step7 'a retry cannot fix a bad setting' 'a retry cannot fix a bad setting'
+in_step7 'both reviewers requested still offers stop' "with Claude's review alone* or *stop*"
+must_contain 'an ambiguous cue is asked about' 'ask which'
+in_step7 'the scratch directory goes either way' 'whether or not the helper succeeded'
 must_contain 'a failed agy asks to sign in and retry' 'sign in now and retry'
 
 # Step 8.

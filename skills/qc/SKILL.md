@@ -20,6 +20,8 @@ project's configuration does, so a project can never turn agy on for the enginee
 words, or with `claude`, the review is Claude's alone, exactly as before. With `agy` alone no
 Claude reviewer is dispatched. With `agy & claude`, `agy and claude` or `both` the Claude reviewer
 is dispatched and agy runs in the same turn, on the same input, and neither sees the other's output.
+When the words are ambiguous — `agy` appearing inside an unrelated sentence, say — ask which
+reviewer is meant instead of guessing.
 
 <!-- rule: qc-01 -->
 **It never fixes what it finds.** A skill that both judges and repairs will quietly lower its bar
@@ -249,16 +251,19 @@ is the container the message names.
    to the engineer. On success it prints only the findings document on stdout, `{"summary": …,
    "findings": [{"title", "severity", "where", "detail"}]}`, and each finding goes to step 8. The
    helper refuses a dossier file or anything under `.codeo`, so nothing else here calls agy.
-   Remove the directory afterwards.
+   Remove the directory afterwards, whether or not the helper succeeded.
 
    <!-- rule: qc-19 -->
    **When agy did not run.** The helper exits non-zero and its stderr carries
    `codeo: agy not run: <cause> — <detail>` (exit 10 not installed, 11 not signed in, 12 timed out,
    13 agy error, 14 unusable output, 15 refused input). Name the cause from that line as a warning
    and ask. For a missing sign-in the engineer can *sign in now and retry* — they type `! agy`, then
-   the helper is run again; for any other cause, *retry*. If it still does not run: with `agy` alone
+   the helper is run again; for any other cause, *retry*. Exit 2 (a usage error or an invalid
+   `review.agy.*` setting) and exit 1 print a `codeo:` line without "agy not run": report it as it
+   stands, say a retry cannot fix a bad setting, treat agy as not run, and make the offers below
+   without the retry. If it still does not run: with `agy` alone
    the choices are *switch to Claude* or *stop*, never skip; with `agy & claude` they are *go on
-   with Claude's review alone*, recorded as agy's block `not run: <cause>`. Nothing falls back
+   with Claude's review alone* or *stop*, recorded as agy's block `not run: <cause>`. Nothing falls back
    without the engineer's answer. A round whose only requested reviewer did not run has had no
    independent review: record the blocking finding `No independent review: agy was the only
    requested reviewer and did not run (<cause>)` and decide ``**Verdict: not clear — no independent
