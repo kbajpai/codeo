@@ -8,12 +8,7 @@
 
 ## Where this stands
 
-Explored and reproduced on the branch (base `ecbe9ce`). Two findings shape the plan, and Q1-Q2 wait on them; nothing is drafted yet.
-
-1. **The `image` row fails in every codeo-built container, rebuilt or not.** This container's image *was* built from the current Dockerfile (`CODEO_IMAGE_DOCKERFILE_SHA256` = `c1c0c012e039…`, the hash of `.devcontainer/Dockerfile` here), and the case still fails. Doctor runs in the test's scratch project `shop`, which `codeo-init --env containers` gave its own rendered Dockerfile (hash `84049f81bdbb`, the same value the issue quotes from `c075be9`); `image-check.sh` compares the container's recorded hash with *that* file, so they never match. A rebuild cannot make the case pass, so acceptance criterion 2 fails at base as well, not only criterion 1. Outside a container doctor prints no `image` row and the case passes.
-2. **`bash tests/run.sh` has a second failing file.** At base it ends `failed: init.test.sh manpage.test.sh` (9m17s). `manpage.test.sh` fails `case_renders_when_a_renderer_exists`: `mandoc: .devcontainer/codeo.1:191:2: WARNING: skipping paragraph macro: PP empty` — a `.PP` directly before a `.TP` in the ENVIRONMENT section, last touched by #292 (`ecbe9ce`). No open issue covers it.
-
-Checked: with `CODEO_DOCKERENV` and `CODEO_CONTAINERENV` pointed at files that do not exist, `bash tests/init.test.sh` prints `all cases passed` in this container.
+Round 1. Q1 and Q2 are answered (engineer: "go with your picks"): mask the container markers for the whole of `tests/init.test.sh`; file the `manpage.test.sh` failure as its own issue. Q3 is new: #293 also edits `tests/init.test.sh`, and the footprint check needs an answer before the plan is drafted. The draft waits on Q3.
 
 ## Questions
 
@@ -26,6 +21,7 @@ Checked: with `CODEO_DOCKERENV` and `CODEO_CONTAINERENV` pointed at files that d
 - **Mask for the one case only.** The same variables on the one `bash "$init"` call. Other cases in the file that run doctor would still see the host.
 
 **Answer:**
+Go with your picks (engineer, in the conversation, 2026-12-07: "Go with your picks then /codeo:plan"): mask the container markers for the whole file.
 
 ### Q2 — `tests/manpage.test.sh` also fails at base: fix it here, or file it?
 
@@ -33,6 +29,14 @@ Checked: with `CODEO_DOCKERENV` and `CODEO_CONTAINERENV` pointed at files that d
 **Options:**
 - **File it as its own issue (recommended)** — #307 is titled and scoped to `init.test.sh`, and the manpage fault is in a shipped file, not a test's expectation.
 - **Fix it here** — the suite goes green in one pull request; the fix looks like dropping one `.PP` line, to be confirmed against how `codeo.1` is produced.
+
+**Answer:**
+Go with your picks (engineer, in the conversation, 2026-12-07: "Go with your picks then /codeo:plan"): file the manpage failure as its own issue.
+
+### Q3 — #293 also edits `tests/init.test.sh`: proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** two branches changing one file merge cleanly only if their hunks do not touch. This plan edits `tests/init.test.sh` in two places: a masking `export` line after the `export PATH=` line (about line 29) and one assertion in `an_unattended_run_adopts_another_project` (line 79). #293 (`fix/293-fix-open-doctor-ruleset-documentation`, assignee kbajpai, at qc, waiting on `/codeo:implement` after a round-2 send-back) adds a case `init_pins_plugin_sha_beside_the_ref` near line 292, edits the fork-ref assertion near line 330, and extends the case list near line 452. Its hunks are far from both of mine, so a textual merge is clean, and `tests/init.test.sh` is the only path shared (`exclusive:` is none: no configured resource covers it). One real interaction: #293's `plugin.sha` change sits in the same doctor run my assertion constrains, so if it adds a doctor fail line to that case, the "exactly 8" count moves, whichever merges second adjusts it.
+**Options:** proceed and coordinate (recommended: the hunks do not touch; whichever merges second rebases and re-counts the fail lines) · sequence after #293 · re-scope.
 
 **Answer:**
 
@@ -47,3 +51,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-07 — Q1-Q2 raised · cost: codeo 1.1.0 · 11m · fable-5-2 65k in + 560k cached / 4k out
+- 2026-12-07 — Q1-Q2 answered; Q3 raised (overlap with #293 on tests/init.test.sh) · cost: codeo 1.1.0 · 1m · sonnet-5-5 78k in + 208k cached / 2k out
