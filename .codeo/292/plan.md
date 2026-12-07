@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 are answered. The plan was approved and is written (unstaged) at `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`. Footprint committed; `overlap.sh` found seven overlaps with #293, raised as Q4. The outcome waits for the answer.
+Q1-Q3 are answered. The plan was approved and is written (unstaged) at `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`. Footprint committed; `overlap.sh` found seven overlaps with #293, raised as Q4. Q4 is answered; #289 overlaps in seven more files, raised as Q5. The outcome waits for the answer.
 
 ## Questions
 
@@ -68,6 +68,14 @@ Every shared file is one where the two plans change different passages, so the c
 
 **Answer:**
 Proceed and coordinate. Chosen by the engineer: "Proceed & Coordinate" (2026-12-07).
+
+### Q5 — #289 (`fix/289-harden-codeo-update-refuse-any`, kbajpai, step plan, waiting on /codeo:implement) overlaps this plan in seven places. How do we proceed?
+
+**Why it matters:** #289's footprint was written after Q4 was answered and already says `beside #292` (its Q6), so it is waiting on this answer only to be consistent. The shared files, as `overlap.sh` printed them: `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:templates/containers.manifest`, `glob:tests/codeo-command.test.sh` and `glob:.devcontainer/README.md`. This plan edits only the `CODEO_CONTEXT` help entries and the ENVIRONMENT sentence of `codeo` and `codeo.1` (Task 6), one new case in `tests/codeo-command.test.sh` (Task 3) and the *Which Dockerfile a build uses* part of the README (Task 7); #289 hardens `codeo update`, a different part of the same files. The man page also carries an embedded copy inside `codeo` (`bash tools/man-embed.sh`), so the second to merge regenerates that and the manifest.
+
+**Options:** *proceed and coordinate* (my recommendation, matching #289's own `sequenced:` line: the second to merge rebases, re-runs `bash tools/man-embed.sh` and `bash scripts/containers.sh --stamp --force`) · *sequence after #289* · *re-scope* (drop Task 6, the help and man page text).
+
+**Answer:**
 
 ## Notes
 
