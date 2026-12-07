@@ -8,8 +8,7 @@
 
 ## Where this stands
 
-Explored the code, tests and pages; nothing drafted. Q1 decides whether this is a code change or a
-documentation change, and Q2 only matters when Q1 is answered (a). Waiting on Q1 and Q2.
+Q1 and Q2 answered (option (a); refuse a differing login). The footprint is written below and overlaps three workflows in flight (#289, #292, #293): Q3-Q5 are open. The draft plan is written once they are answered.
 
 ## Questions
 
@@ -52,6 +51,7 @@ test, or only the pages. What is there today:
   volume only to record a login.
 
 **Answer:**
+Go with your picks — option (a), the recommended one. (The engineer's words in the session, "Go with your picks"; recorded here by the skill.)
 
 ### Q2 — With (a): the host already records a login and `add` sends a different one. What should `authorize` do?
 
@@ -72,12 +72,19 @@ test and one sentence in the README and the man page. Skip this when Q1 is not (
   the new login from that moment.
 
 **Answer:**
+Go with your picks — refuse, naming both logins, and write nothing. (The engineer's words in the session, "Go with your picks"; recorded here by the skill.)
 
 ## Notes
 
-- The other workflows in flight (#289, #292, #293) are at `init` with no footprint and no changed
-  files, so there is nothing to compare yet; the footprint is checked again with `overlap.sh` once
-  it is written.
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/serve.test.sh, tests/codeo-pool.test.sh, tests/codeo-command.test.sh, docs/setting-up.md, docs/quickstart.md, changelog.d/299.md, docs/plans/2026-12-07-authorize-records-the-login-299.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 - #291 (open, no branch yet) lists other `authorize` and pool fixes in the same files. It is out
   of scope here, as the issue says.
 - Whichever answer Q1 gets, the plan also covers the rendered copies: the template under
