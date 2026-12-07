@@ -105,6 +105,15 @@ My calls for the draft, each open to correction at the review gate:
 
 Other workflows in flight (`inflight.sh --except 292`, 2026-12-07): #289, #293 and #299 are all at `init` with no footprint and no changed files, so there is nothing to compare yet; `overlap.sh` runs again once this footprint is written.
 
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo-container.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/scripts/image-check.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/Dockerfile, .devcontainer/README.md, examples/csharp-angular/scripts/host-run.sh, tests/cmd-mode.test.sh, tests/image-check.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/quickstart.md, docs/updating.md, docs/plans/2026-12-07-fix-open-findings-local-build-292.md, changelog.d/292.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #293 — shares the manifest, start script, two test files and three pages, on different passages; the second to merge rebases and re-runs containers.sh --stamp (Q4); beside #289 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh and .devcontainer/README.md on different passages; the second to merge re-runs tools/man-embed.sh and containers.sh --stamp (Q5); beside #299 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh, .devcontainer/README.md and docs/setting-up.md on different passages; same coordination (Q6); beside #299 — tests/codeo-help.test.sh, which this branch leaves unchanged (qc.md Q1)
+```
+
 ## Outcome
 
 | | |
@@ -122,15 +131,6 @@ Other workflows in flight (`inflight.sh --except 292`, 2026-12-07): #289, #293 a
 **Documentation the plan changes.** `.devcontainer/README.md`, `docs/setting-up.md`, `docs/container-templates.md`, `docs/troubleshooting.md`, `codeo`'s help text, `codeo.1`, `changelog.d/292.md`.
 
 **Intake questions resolved.** None.
-
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo-container.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/scripts/image-check.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/Dockerfile, .devcontainer/README.md, examples/csharp-angular/scripts/host-run.sh, tests/cmd-mode.test.sh, tests/image-check.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/plans/2026-12-07-fix-open-findings-local-build-292.md, changelog.d/292.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #293 — shares the manifest, start script, two test files and three pages, on different passages; the second to merge rebases and re-runs containers.sh --stamp (Q4); beside #289 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh and .devcontainer/README.md on different passages; the second to merge re-runs tools/man-embed.sh and containers.sh --stamp (Q5); beside #299 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh, .devcontainer/README.md and docs/setting-up.md on different passages; same coordination (Q6)
-```
 
 ## Log
 
