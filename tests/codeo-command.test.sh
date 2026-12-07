@@ -37,7 +37,7 @@ cm_sys() {
     local t p
     mkdir -p "$cm_dir/sys"
     for t in bash env cat grep sed sort cut head tail tr wc mkdir mv cp rm chmod mktemp readlink \
-        dirname basename ls sleep date find id flock cmp jq sha256sum; do
+        dirname basename ls sleep date find id flock cmp jq sha256sum awk; do
         p=$(PATH=/usr/bin:/bin command -v "$t" 2>/dev/null) || continue
         ln -sf "$p" "$cm_dir/sys/$t"
     done
@@ -1717,6 +1717,10 @@ update_same_everything() {
     mkdir -p "$cm_dir/h/.local/share/man/man1"
     printf '.TH CODEO 1\n.SH NAME\ncodeo\n' >"$(update_man)"
     cp "$(update_man)" "$cm_dir/body_codeo.1"
+    mkdir -p "$(dirname "$(update_comp_bash)")" "$(dirname "$(update_comp_zsh)")"
+    CODEO_NO_MAN_PAGE=1 HOME="$cm_dir/h" "$cm_dir/inst/codeo" completion bash >"$(update_comp_bash)"
+    CODEO_NO_MAN_PAGE=1 HOME="$cm_dir/h" "$cm_dir/inst/codeo" completion zsh >"$(update_comp_zsh)"
+    chmod 644 "$(update_comp_bash)" "$(update_comp_zsh)"
 }
 
 # upd_bytes <text>: the size in bytes of a printf format.
@@ -2208,6 +2212,69 @@ t_check_quiet_is_exit_code_only() {
         [[ "$cm_status" -eq 100 && -z "$cm_out" && -z "$cm_err" ]] || fail "$a behind: $cm_status $cm_out / $cm_err"
         expect_check_clean
     done
+}
+
+# check_expect_completions <old> <n> <shell>...: --check and --dry-run on the current fixture list exactly the
+# stale completions, then the refreshed line and the count; nothing else is written.
+check_expect_completions() {
+    local old=$1 n=$2 a want before after sh
+    shift 2
+    want=""
+    for sh in "$@"; do want+="Would install $sh completion"$'\n'; done
+    want+="codeo v$old (files refreshed)"$'\n'
+    if [[ "$n" -eq 1 ]]; then want+="1 file would change; run codeo update"; else want+="$n files would change; run codeo update"; fi
+    for a in --check --dry-run; do
+        before=$(check_listing)
+        cm_run update "$a"
+        after=$(check_listing)
+        [[ "$cm_status" -eq 100 ]] || fail "$a: exit $cm_status: $cm_err"
+        [[ "$cm_out" == "$want" ]] || fail "$a: stdout: $cm_out"$'\n'"want: $want"
+        [[ -z "$cm_err" ]] || fail "$a: stderr: $cm_err"
+        [[ "$before" == "$after" ]] || fail "$a: installed state changed"$'\n'"$(diff <(echo "$before") <(echo "$after"))"
+        expect_check_clean
+    done
+}
+
+t_check_missing_completion_is_a_change() {
+    local old
+    check_setup
+    old=$(update_old_version)
+    rm -f "$(update_comp_bash)"
+    check_expect_completions "$old" 1 bash
+}
+
+t_check_stale_completion_is_a_change() {
+    local old
+    check_setup
+    old=$(update_old_version)
+    printf '# stale\n' >"$(update_comp_zsh)"
+    check_expect_completions "$old" 1 zsh
+    printf '# stale\n' >"$(update_comp_bash)"
+    check_expect_completions "$old" 2 bash zsh
+    check_setup
+    printf '# stale\n' >"$(update_comp_bash)"
+    check_expect_completions "$old" 1 bash
+}
+
+t_check_completion_not_listed_when_a_file_differs() {
+    check_setup
+    printf '#!/bin/bash\n# changed container\n' >"$cm_dir/body_codeo-container.sh"
+    rm -f "$(update_comp_bash)"
+    : >"$cm_dir/calls"
+    cm_run update --check
+    [[ "$cm_status" -eq 100 ]] || fail "exit $cm_status: $cm_err"
+    grep -q '^1 file would change' <<<"$cm_out" || fail "stdout: $cm_out"
+    ! grep -q completion <<<"$cm_out" || fail "completion listed: $cm_out"
+    ! grep -Eq ' completion (bash|zsh)' "$cm_dir/calls" || fail "completion call: $(cat "$cm_dir/calls")"
+    expect_check_clean
+}
+
+t_check_quiet_completion_exit_code() {
+    check_setup
+    rm -f "$(update_comp_bash)"
+    cm_run update --check -q
+    [[ "$cm_status" -eq 100 && -z "$cm_out" && -z "$cm_err" ]] || fail "$cm_status $cm_out / $cm_err"
+    expect_check_clean
 }
 
 t_update_old_download_says_unknown() {
@@ -2763,6 +2830,7 @@ t_update_current_host_installs_missing_completions() {
     local old
     update_same_everything
     old=$(update_old_version)
+    rm -f "$(update_comp_bash)" "$(update_comp_zsh)"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     [[ "$cm_out" == "codeo is already the newest version (v$old)."$'\ninstalling bash completion\ninstalled bash completion\ninstalling zsh completion\ninstalled zsh completion' ]] ||
@@ -2776,7 +2844,7 @@ t_update_current_host_installs_missing_completions() {
     [[ "$cm_out" == "codeo is already the newest version (v$old)." && -z "$cm_err" ]] || fail "identical: $cm_out / $cm_err"
     rm -f "$(update_comp_bash)"
     cm_run update --check
-    [[ "$cm_status" -eq 0 && "$cm_out" == "codeo is already the newest version (v$old)." ]] || fail "--check: $cm_status $cm_out"
+    [[ "$cm_status" -eq 100 && "$cm_out" == "Would install bash completion"* ]] || fail "--check: $cm_status $cm_out"
     [[ ! -e "$(update_comp_bash)" ]] || fail "--check wrote a completion"
 }
 
@@ -5187,6 +5255,10 @@ cases=(
     t_check_failures_are_1_not_100
     t_check_man_page_problem_is_a_note
     t_check_quiet_is_exit_code_only
+    t_check_missing_completion_is_a_change
+    t_check_stale_completion_is_a_change
+    t_check_completion_not_listed_when_a_file_differs
+    t_check_quiet_completion_exit_code
     t_update_old_download_says_unknown
     t_update_failed_download_changes_nothing
     t_update_empty_file_refused
