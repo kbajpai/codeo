@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 (send-back from `qc.md` round 1) has done its first work: `origin/main` (#292, #299) is merged into the branch, the five conflicts (only the `codeo-template` and `codeo.1` stamp lines and the manifest rows) are resolved by taking main's stamps and re-running `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` (`codeo` 50, `codeo.1` 26) and `--force`, and the whole suite gives the same result as `origin/main` (only `init.test.sh` fails, on both). The round is stopped at step 2a on Q2, an overlap with #293 on `docs/updating.md` that `overlap.sh` now prints; answer it and re-invoke `/codeo:implement`.
+Round 2 is done: `origin/main` (#292, #299) is merged into the branch and the five conflicts are resolved. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -32,6 +32,7 @@ Proceed & Coordinate (the engineer, in the session on 2026-12-07): option A, pro
 - **C — re-scope.** Not possible: the page is Task 7's and the issue's criterion 6 names it.
 
 **Answer:**
+Proceed & Coordinate (the engineer, in the session on 2026-12-07): option A, proceed and coordinate.
 
 ## Outcome
 
@@ -62,8 +63,24 @@ Proceed & Coordinate (the engineer, in the session on 2026-12-07): option A, pro
 - Pre-flight: the plan's vague `one_each` rollback case was left to the implementer; cost if wrong: a missing singular-wording case (it was added).
 - No other ruling beyond the minors above; none needed a stop.
 
+### Round 2 — 2026-12-07
+(send-back from qc.md round 1)
+
+**Built.** No code change beyond the merge. QC's round 1 stopped on a conflict with `origin/main`, which gained #292 (`ecbe9ce`) and #299 (`423f6ba`).
+- Conflicts: `templates/containers/.devcontainer/codeo` and `codeo.1` (only the `codeo-template` stamp lines: this branch 48/24, main 49/25), `.devcontainer/codeo`, `.devcontainer/codeo.1` and `templates/containers.manifest`. Resolved by keeping main's stamp in the two templates, taking main's copy of the three generated files, then `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` (`codeo` 50, `codeo.1` 26) and `bash scripts/containers.sh --force`, so the generated files and the manifest come from the merged templates. No conflict marker remains in any of the five.
+- Re-check against main's changes: the two templates also changed in main (#292 `codeo home`, #299 `codeo serve authorize`) merged without textual conflict outside the stamps; `docs/updating.md` and `tests/codeo-command.test.sh` changed on both sides and merged cleanly.
+
+**Documentation pages changed.** None in this round.
+
+**Build.** The `shell` suite's `build` is `true`: passes.
+
+**Proofs run.** The whole `bash tests/run.sh` on the merged tree: every file passes except `init.test.sh`, which fails the same way on a clean worktree of `origin/main` (doctor ruleset rows and the image-drift row).
+
+**Overlap.** #293 now changes `docs/updating.md` (Q2, answered: proceed and coordinate). Whoever merges second reads that page once for wording.
+
 ## Log
 
 - 2026-12-07 — Q1 raised (overlap with #299) · cost: codeo 1.1.0 · 1m · sonnet-5-5 16k in + 1.4M cached / 3k out
 - 2026-12-07 — implemented: Tasks 1-8 and a final-review fix wave, build passes · cost: codeo 1.1.0 · 215m · sonnet-5-5 1.3M in + 45M cached / 197k out
 - 2026-12-07 — round 2: merged origin/main (#292, #299), resolved five stamp conflicts, Q2 raised (overlap with #293 on docs/updating.md) · cost: codeo 1.1.0 · 12m · sonnet-5-5 160k in + 3.5M cached / 6k out
+- 2026-12-07 — round 2: merged origin/main, resolved five stamp conflicts, build passes · cost: codeo 1.1.0 · 0m · sonnet-5-5 1k in + 283k cached / 2k out
