@@ -562,7 +562,7 @@ plugins_gives_the_verdicts_in_the_shared_table() {
     while IFS=$'\t' read -r prepo ref base verdict rsha; do
         [[ -n $prepo && $prepo != '#'* ]] || continue
         n=$((n + 1))
-        pl_setup "row$n" "$(jq -nc --arg r "$prepo" --arg f "$ref" --arg s "${rsha:-}" '{repo: $r, ref: $f} + (if $s == "" then {} else {sha: $s} end)')" || return 0
+        pl_setup "row$n" "$(jq -nc --arg r "$prepo" --arg f "$ref" --arg s "${rsha:-}" '{repo: $r, ref: $f} + (if $s == "" then {} elif $s == "\"\"" then {sha: ""} else {sha: $s} end)')" || return 0
         printf '%s\n' "$base" > "$pl_dir/stub/base_config"
         pl_run
         if [[ $verdict == ok ]]; then

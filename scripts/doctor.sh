@@ -93,16 +93,25 @@ fi
 # .codeo/config.json is origin's default branch (from origin/HEAD, never this checkout's baseBranch): plugin.repo
 # must be owner/name (no . or .. part) and exactly in that copy's plugin.allow (default: its own plugin.repo),
 # plugin.ref a vN.N.N tag, plugin.sha (when set) 40 lower-case hex and the commit the tag resolves to (not
-# checked when the tag cannot be looked up). An unreadable base fails.
+# checked when the tag cannot be looked up; an empty plugin.sha counts as unset, as in plugins.sh). The default
+# branch comes from origin/HEAD, else from asking origin (git ls-remote --symref); doctor never fetches, so the
+# copy read is the local origin/<branch>. An unreadable base fails.
 if [[ $config_ok -eq 0 ]]; then
     report fail plugin-allow "skipped: config is unusable"
 else
     allow_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
     allow_ref=$(cfg '.plugin.ref // empty | select(type == "string")')
     allow_sha=$(cfg '.plugin.sha // empty')
-    allow_has_sha=$(cfg '.plugin | objects | has("sha")')
+    allow_has_sha=$(cfg '.plugin | objects | has("sha") and .sha != null and .sha != ""')
     allow_base=$(git symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null || true)
     allow_base=${allow_base#refs/remotes/origin/}
+    if [[ -z $allow_base ]]; then
+        allow_out=$(GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote --symref origin HEAD 2>/dev/null || true)
+        while IFS= read -r allow_line; do
+            if [[ $allow_line == 'ref: refs/heads/'*$'\t'HEAD ]]; then allow_line=${allow_line#ref: refs/heads/}; allow_base=${allow_line%$'\t'HEAD}; break; fi
+        done <<<"$allow_out"
+        [[ $allow_base != -* ]] || allow_base=
+    fi
     if [[ -z $allow_repo || -z $allow_ref ]]; then
         report ok plugin-allow "not pinned"
     elif [[ ! $allow_repo =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ || $allow_repo == ./* || $allow_repo == ../* || $allow_repo == */. || $allow_repo == */.. ]]; then

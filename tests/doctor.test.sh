@@ -121,6 +121,7 @@ healthy='{"schema":1,"repo":{"owner":"acme","name":"widgets"},"baseBranch":"main
 # allowed repo) committed without touching the work tree; base_json=NONE leaves no origin/main at all.
 pinned=$(jq -c '.plugin = {repo: "acme/widgets"}' <<<"$healthy")
 base_json=""
+origin_head_unset=""
 sync_origin() {
     local src blob tree commit
     git update-ref -d refs/remotes/origin/main 2>/dev/null || true
@@ -133,7 +134,7 @@ sync_origin() {
     tree=$(printf '040000 tree %s\t%s\n' "$tree" .codeo | git mktree)
     commit=$(git -c user.name=t -c user.email=t@t commit-tree "$tree" -m base)
     git update-ref refs/remotes/origin/main "$commit"
-    git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
+    [[ -n ${origin_head_unset:-} ]] || git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 }
 run() { sync_origin; out=$(bash "$script" "$@" 2>&1) && rc=0 || rc=$?; }
 
@@ -1125,6 +1126,30 @@ doctor_plugin_allow_fails_when_the_base_config_is_unreadable() {
     base_json=""
 }
 
+# refs/remotes/origin/HEAD unset: doctor asks origin which branch is the default (as plugins.sh does), then reads the
+# local origin/<branch>; it never fetches.
+doctor_plugin_allow_asks_origin_when_origin_head_is_unset() {
+    rm -rf "$work/origin.git" "$work/origin-seed"
+    git init -q -b main "$work/origin-seed"
+    git -C "$work/origin-seed" -c user.name=t -c user.email=t@t commit -q --allow-empty -m seed
+    git clone -q --bare "$work/origin-seed" "$work/origin.git"
+    git remote add origin "$work/origin.git"
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' run
+    origin_head_unset=""; base_json=""
+    git remote remove origin
+    grep -qx 'ok plugin-allow: o/codeo@v1.0.0' <<<"$out" || fail "origin asked: $(plugin_allow_row)"
+}
+
+doctor_plugin_allow_fails_when_origin_cannot_say() {
+    jq '.plugin = {repo: "o/codeo", ref: "v1.0.0"}' <<<"$healthy" > .codeo/config.json
+    git remote add origin "$work/no-such-origin.git"
+    origin_head_unset=1 base_json='{"plugin":{"repo":"o/codeo"}}' run
+    origin_head_unset=""; base_json=""
+    git remote remove origin
+    grep -qx 'fail plugin-allow: cannot read origin/HEAD:.codeo/config.json' <<<"$out" || fail "origin silent: $(plugin_allow_row)"
+}
+
 doctor_plugin_allow_fails_a_malformed_plugin_sha() {
     local s
     for s in short AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa; do
@@ -1140,7 +1165,7 @@ doctor_plugin_allow_gives_the_verdicts_in_the_shared_table() {
     while IFS=$'\t' read -r repo ref base verdict rsha; do
         [[ -n $repo && $repo != '#'* ]] || continue
         n=$((n + 1))
-        jq -n --argjson h "$healthy" --arg r "$repo" --arg f "$ref" --arg s "${rsha:-}" '$h + {plugin: ({repo: $r, ref: $f} + (if $s == "" then {} else {sha: $s} end))}' > .codeo/config.json
+        jq -n --argjson h "$healthy" --arg r "$repo" --arg f "$ref" --arg s "${rsha:-}" '$h + {plugin: ({repo: $r, ref: $f} + (if $s == "" then {} elif $s == "\"\"" then {sha: ""} else {sha: $s} end))}' > .codeo/config.json
         base_json=$base run
         base_json=""
         if [[ $verdict == ok ]]; then
@@ -1430,7 +1455,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_plugin_pin_is_skipped_when_the_config_is_unusable doctor_plugin_pin_cannot_verify_an_unreadable_plugin_version doctor_plugin_pin_cannot_verify_a_development_plugin_version \
     doctor_markdown_has_a_plugin_pin_row \
     doctor_plugin_allow_is_ok_when_not_pinned doctor_plugin_allow_is_ok_for_an_allowed_pin doctor_plugin_allow_fails_a_repo_off_the_base_allow_list \
-    doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
+    doctor_plugin_allow_fails_when_the_base_config_is_unreadable doctor_plugin_allow_asks_origin_when_origin_head_is_unset doctor_plugin_allow_fails_when_origin_cannot_say doctor_plugin_allow_fails_a_malformed_plugin_sha doctor_plugin_allow_gives_the_verdicts_in_the_shared_table \
     doctor_plugin_allow_fails_a_sha_the_tag_does_not_resolve_to doctor_plugin_allow_cannot_verify_the_sha_when_the_tag_cannot_be_looked_up \
     doctor_markdown_prints_one_row_per_check doctor_markdown_marks_a_failing_check \
     doctor_markdown_keeps_a_pipe_in_one_cell doctor_without_the_flag_is_unchanged doctor_rejects_an_unknown_argument \
