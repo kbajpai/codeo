@@ -471,11 +471,11 @@
 | `issue:298` | stale doc statements after the #286 README pass | ready | 2026-12-07 |
 | `issue:303` | tools/release.sh F7/F8 | ready | 2026-12-07 |
 | `issue:299` | serve authorize refuses a pool host with no login | ready | 2026-12-07 |
-| `issue:294` | live checks and post-merge steps | ready | 2026-12-07 |
+| `issue:294` | live checks and post-merge steps the dossiers leave to the engineer | backlog | 2026-12-07 |
 | `issue:293` | doctor, ruleset and docs findings of #201 and #272 | ready | 2026-12-07 |
 | `issue:292` | local build context and image drift findings | ready | 2026-12-07 |
 | `issue:291` | host launch service and host pool findings | ready | 2026-12-07 |
-| `issue:290` | authorization and audit gaps from the multi-engineer work | ready | 2026-12-07 |
+| `issue:290` | authorization and audit gaps left by #194, #199 | backlog | 2026-12-07 |
 | `issue:289` | harden codeo update | ready | 2026-12-07 |
 | `qc:297:F1` | tests/init.test.sh fails on host image state | filed #307 | 2026-12-07 |
 | `implement:297:init-test` | tests/init.test.sh fails on host image state | filed #307 | 2026-12-07 |
@@ -502,6 +502,7 @@
 | `intake:new-containers-check-drift.kbajpai` | unfiled draft of 2026-11-30: containers check vs newer repo files | dismissed — engineer's pick: moot after #259 and v1.1.0 | 2026-12-07 |
 | `issue:307` | tests/init.test.sh host state | ready | 2026-12-07 |
 | `issue:308` | PATH leak in eight test files | backlog | 2026-12-07 |
-| `issue:309` | #298 wording notes | backlog | 2026-12-07 |
+| `issue:309` | #298 wording notes | ready | 2026-12-07 |
 | `issue:312` | agy as an opt-in second reviewer (qc, plan, issue, triage) | ready | 2026-12-07 |
-| `issue:314` | empty .PP in the codeo man page (manpage.test.sh) | backlog | 2026-12-07 |
+| `issue:314` | empty .PP in the codeo man page (manpage.test.sh) | ready | 2026-12-07 |
+| `issue:310` | apply the checked-in rulesets | ready | 2026-12-07 |
