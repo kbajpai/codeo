@@ -116,6 +116,22 @@ must_contain "resume checks that the issue has no assignee" 'shows no assignee'
 must_contain "a refused move names exit 4" 'exits 4'
 must_contain "a refused move is skipped, not failed" 'board: skipped — #<N> is <current>'
 
+# The agy review (rule triage-11).
+must_contain 'triage-11 marker' '<!-- rule: triage-11 -->'
+must_contain 'Claude drafts as before' 'Claude drafts as before'
+must_contain 'the agy review is advisory' 'advisory'
+must_contain 'agy never files or approves' 'never edits a draft, files an issue or approves anything'
+must_contain 'the helper copy carries no dossier header' '# Issue #<N> — <step>'
+must_contain 'a failed agy asks to sign in and retry' 'sign in now and retry'
+must_contain 'a failed agy can be gone without' 'go on without agy'
+must_contain 'the dossier records the cause' 'agy not run: <cause>'
+must_contain 'exit 2 and exit 1 offer no retry' 'a retry cannot fix a bad setting'
+must_contain 'an ambiguous cue is asked about' 'ask which'
+must_contain 'and claude means the same as agy here' 'mean the same here'
+must_contain 'triage findings are a line under each affected question' 'a line `agy: …` under each affected question'
+must_contain 'triage writes them with the run dossier' 'written with the run'\''s dossier'
+must_contain 'triage runs agy only through the helper' 'scripts/review.sh" run triage'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

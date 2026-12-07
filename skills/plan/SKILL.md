@@ -1,6 +1,6 @@
 ---
 name: plan
-description: Brainstorm, architect, and document a feature or change for this project before any code is written — explores existing conventions, asks clarifying questions in the dossier, produces Mermaid diagrams, checks the change's footprint against every other workflow in flight, and saves a reference doc or implementation plan under the project's docs or plans directory only after explicit review. Trigger on "plan out", "design", "architect", before starting non-trivial implementation work, or right after /codeo:init hands off. Never writes application code.
+description: Brainstorm, architect, and document a feature or change for this project before any code is written — explores existing conventions, asks clarifying questions in the dossier, produces Mermaid diagrams, checks the change's footprint against every other workflow in flight, and saves a reference doc or implementation plan under the project's docs or plans directory only after explicit review, with agy reviewing the draft on request. Trigger on "plan out", "design", "architect", before starting non-trivial implementation work, or right after /codeo:init hands off. Never writes application code.
 argument-hint: "[optional: which part of the locked issue to plan]"
 model: fable
 ---
@@ -46,6 +46,13 @@ bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.suites[]? | select(.name ==
 field then exits 1 with nothing printed rather than a config fault. No suites configured is an
 answer too: each task then names its own proof command in full (step 8).
 
+**Engine cue.** The engineer's words in the invocation can add a second opinion on the plan's draft:
+`agy`, `agy & claude`, `agy and claude` or `both`. Claude drafts as before whatever the words; agy
+only reviews the draft. Since Claude drafts anyway, `agy & claude`, `agy and claude` and
+`both` mean the same here as `agy`. Nothing in the project's configuration turns agy on. With no such words, or
+with `claude`, nothing changes. When the words are ambiguous — `agy` appearing inside an unrelated
+sentence, say — ask which is meant instead of guessing. The mechanics are in step 9.
+
 ## Workflow
 
 **Check the role first, before anything else.**
@@ -54,7 +61,7 @@ Fetch `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" plan role-guard`. On exit
 printed text, which runs the project's role check; when the check refuses, print its one line and
 stop — nothing else is done. On exit 3 there is no guard and the step runs as before. On exit 1, 2
 or 4 report the one `codeo:` line and carry on unguarded.
-<!-- rule: plan-09 -->
+   <!-- rule: plan-09 -->
 A refusal from the role check ends the step. The engineer's words do not lift it; the way forward
 is the container the message names.
 
@@ -288,6 +295,28 @@ is the container the message names.
      <!-- rule: plan-07 -->
      The draft file is a working artifact: it is not committed, and it is deleted once the real
      file under `$PLANS` or `$DOCS` is written after approval — which itself stays unstaged, below.
+   <!-- rule: plan-12 -->
+   **The agy review (advisory).** Only with the cue above. Claude drafts as before: the draft is
+   unchanged unless the engineer asks for a change. agy reviews the draft; it never edits a draft, files an issue or approves anything.
+   agy sees only files handed to `review.sh`, never a dossier file, so write `draft.md`, a copy of `plan-draft.md`, and `criteria.md`, the issue's acceptance criteria to a
+   `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
+   (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. Then run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run plan <draft.md> <criteria.md>`.
+   Before the call it prints on stderr every file it will send and its byte count: relay that list
+   to the engineer. On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
+   "severity", "where", "detail"}]}`. The findings are shown beside the draft at the approval gate. They are advisory: a
+   `blocking` finding is a question for the engineer, not a veto. The findings are recorded under `## Notes` as `### agy review — <date>`. Remove the directory
+   afterwards, whether or not the helper succeeded.
+
+   **When agy did not run.** The helper exits non-zero and its stderr carries
+   `codeo: agy not run: <cause> — <detail>` (exit 10 not installed, 11 not signed in, 12 timed out,
+   13 agy error, 14 unusable output, 15 refused input). Name the cause as a warning and ask. For a
+   missing sign-in the engineer can *sign in now and retry* — they type `! agy`, then the helper is
+   run again; for any other cause, *retry*; or *go on without agy*. Exit 2 and exit 1 print a `codeo:`
+   line without "agy not run": report it as it stands, say a retry cannot fix a bad setting, and
+   offer only *go on without agy*. The review is advisory, so the work goes on after the engineer's
+   answer, and the dossier records `agy not run: <cause>`. Nothing falls back without the answer.
+
    - Anything still unresolved goes back to the dossier as a new numbered question, and the gate
      waits. A draft presented over an open question asks the engineer to approve a guess.
    - Ask the engineer explicitly to approve, request changes, or reject.

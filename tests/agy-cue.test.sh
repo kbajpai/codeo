@@ -22,6 +22,9 @@ check_skill() {
 }
 
 check_skill qc qc
+check_skill plan plan
+check_skill issue issue
+check_skill triage triage
 
 if ((failures)); then
     echo "$failures case(s) failed"

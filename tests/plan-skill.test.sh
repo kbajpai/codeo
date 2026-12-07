@@ -129,6 +129,22 @@ grep -qF -- 'separated by `; `' "$skill" || fail 'plan skill does not separate s
 grep -qF -- 'separated by `; `' "$dossier" || fail 'docs/dossier.md does not separate several sequenced clauses by "; "'
 must_contain 'a path with no wildcard segment names no lease' 'names no lease and is not listed under `exclusive:`'
 
+# The agy review (rule plan-12).
+must_contain 'plan-12 marker' '<!-- rule: plan-12 -->'
+must_contain 'Claude drafts as before' 'Claude drafts as before'
+must_contain 'the agy review is advisory' 'advisory'
+must_contain 'agy never files or approves' 'never edits a draft, files an issue or approves anything'
+must_contain 'the helper copy carries no dossier header' '# Issue #<N> — <step>'
+must_contain 'a failed agy asks to sign in and retry' 'sign in now and retry'
+must_contain 'a failed agy can be gone without' 'go on without agy'
+must_contain 'the dossier records the cause' 'agy not run: <cause>'
+must_contain 'exit 2 and exit 1 offer no retry' 'a retry cannot fix a bad setting'
+must_contain 'an ambiguous cue is asked about' 'ask which'
+must_contain 'and claude means the same as agy here' 'mean the same here'
+must_contain 'plan findings sit beside the draft at the gate' 'shown beside the draft at the approval gate'
+must_contain 'plan findings are recorded under Notes' '### agy review — <date>'
+must_contain 'plan runs agy only through the helper' 'scripts/review.sh" run plan'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

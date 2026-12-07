@@ -38,6 +38,8 @@ in prose exist (only the script's existence is checked).
 
 - [issue-09] A failed Backlog move never fails the filing; report the number and quote the fix.
 
+- [issue-10] The engineer's words have agy review the issue's draft, advisory only, through `review.sh run issue` from a `mktemp -d` outside the repository; findings sit beside the draft at the gate and in the intake dossier, agy files nothing, and a failed agy is named and the work goes on after the engineer's choice.
+
 ## init
 
 - [init-01] Decide "is this a pull request" from `html_url` containing `/pull/`, not from an exit code.
@@ -89,6 +91,8 @@ in prose exist (only the script's existence is checked).
 - [plan-10] Step 0 runs `lock.sh verify`: exit 3 (another live session) is asked about and `--confirm-live` runs only on the engineer's words; exit 1 prints its line and stops; `--override` only on the engineer's explicit words.
 
 - [plan-11] An overlap question's answer is written to the footprint's `sequenced:` line before the footprint is committed: `after #M — <why> (Q<k>)` for *sequence after*, `beside #M — <what overlaps> (Q<k>)` for *proceed and coordinate*, `rescoped — <what was dropped> because of #M (Q<k>)` for *re-scope*, `locked — <resource> behind #M (Q<k>)` for an exclusive overlap the lease settles, `none` when no overlap was raised.
+
+- [plan-12] The engineer's words (`agy`, `agy & claude`, `agy and claude`, `both`) have agy review the plan's draft, advisory only: Claude drafts as before, agy gets a copy of the draft and the criteria through `review.sh run plan` from a `mktemp -d` outside the repository, findings are shown beside the draft at the gate and recorded under `## Notes`, and a failed agy is named and the work goes on after the engineer's choice.
 
 ## implement
 
@@ -214,6 +218,8 @@ in prose exist (only the script's existence is checked).
 - [triage-09] Quote the evidence; one item can have many sources.
 
 - [triage-10] A refusal from the role check ends the step; no override.
+
+- [triage-11] The engineer's words have agy review the collected items, advisory only, through `review.sh run triage` from a `mktemp -d` outside the repository; a finding is a line `agy: …` under each affected question, written with the run's dossier, and a failed agy is named and the work goes on after the engineer's choice.
 
 ## cleanup
 
