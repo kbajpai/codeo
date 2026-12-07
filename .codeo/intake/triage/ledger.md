@@ -477,3 +477,29 @@
 | `issue:291` | host launch service and host pool findings | ready | 2026-12-07 |
 | `issue:290` | authorization and audit gaps from the multi-engineer work | ready | 2026-12-07 |
 | `issue:289` | harden codeo update | ready | 2026-12-07 |
+| `qc:297:F1` | tests/init.test.sh fails on host image state | filed #307 | 2026-12-07 |
+| `implement:297:init-test` | tests/init.test.sh fails on host image state | filed #307 | 2026-12-07 |
+| `qc:298:F4` | tests/init.test.sh fails on host image state | filed #307 | 2026-12-07 |
+| `qc:297:F4` | #297 PATH leak in eight test files; test wording notes | filed #308 | 2026-12-07 |
+| `implement:297:pathleak` | #297 PATH leak in eight test files; test wording notes | filed #308 | 2026-12-07 |
+| `qc:297:F2` | #297 PATH leak in eight test files; test wording notes | filed #308 | 2026-12-07 |
+| `qc:297:F3` | #297 PATH leak in eight test files; test wording notes | filed #308 | 2026-12-07 |
+| `qc:301:F4` | #301 CODEO_* docs notes | deferred | 2026-12-07 |
+| `qc:301:F7` | #301 CODEO_* docs notes | deferred | 2026-12-07 |
+| `qc:301:F8` | #301 CODEO_* docs notes | deferred | 2026-12-07 |
+| `qc:303:F4` | #303 release-tool notes | deferred | 2026-12-07 |
+| `qc:303:F6` | #303 release-tool notes | deferred | 2026-12-07 |
+| `qc:303:F7` | #303 release-tool notes | deferred | 2026-12-07 |
+| `qc:303:F8` | #303 release-tool notes | deferred | 2026-12-07 |
+| `qc:303:F9` | #303 release-tool notes | deferred | 2026-12-07 |
+| `qc:298:F13` | #298 wording notes | filed #309 | 2026-12-07 |
+| `qc:298:F16` | #298 wording notes | filed #309 | 2026-12-07 |
+| `qc:298:F17` | #298 wording notes | filed #309 | 2026-12-07 |
+| `qc:298:F18` | #298 wording notes | filed #309 | 2026-12-07 |
+| `qc:298:F19` | #298 wording notes | filed #309 | 2026-12-07 |
+| `qc:298:F20` | #298 wording notes | filed #309 | 2026-12-07 |
+| `qc:298:F21` | #298 wording notes | filed #309 | 2026-12-07 |
+| `intake:new-containers-check-drift.kbajpai` | unfiled draft of 2026-11-30: containers check vs newer repo files | dismissed — engineer's pick: moot after #259 and v1.1.0 | 2026-12-07 |
+| `issue:307` | tests/init.test.sh host state | ready | 2026-12-07 |
+| `issue:308` | PATH leak in eight test files | backlog | 2026-12-07 |
+| `issue:309` | #298 wording notes | backlog | 2026-12-07 |
