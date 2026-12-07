@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 6
 # The dev container's postCreateCommand. Trusts the clone (and takes ownership of it when it is on a Docker volume), records the clone as trusted in Claude Code, installs the Claude Code
 # plugins, writes the window title, turns on Claude Code Remote Control (remoteControlAtStartup in the user
 # settings), restores the executable bit the index records on tracked files and turns core.fileMode back on, only on a clone on a Docker volume where the filesystem keeps the bit as set, wires git to the GitHub login, and prints what is still left for the engineer to do
@@ -373,6 +373,16 @@ if [[ -f $claude_settings ]]; then
     fi
 elif [[ -e $claude_settings ]]; then
     add_todo "$claude_settings is not a regular file and was left alone: fix it, then add \"remoteControlAtStartup\": true"
+fi
+
+# 3c'. agy, the optional second reviewer: when it is installed but not signed in, one TODO. The answer is codeo's review.sh status (the
+# plugin root is the one codeo-root.sh finds); no plugin, no review.sh or a failing one adds nothing and prints nothing.
+agy_root=$(bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || agy_root=
+if [[ -n $agy_root && -f $agy_root/scripts/review.sh ]]; then
+    agy_status=$(bash "$agy_root/scripts/review.sh" status 2>/dev/null </dev/null) || agy_status=
+    if grep -qx 'installed=yes' <<<"$agy_status" && ! grep -qx 'sign-in=yes' <<<"$agy_status"; then
+        add_todo 'agy (optional second reviewer) is installed but not signed in: run `agy` and sign in, or ignore this to review with Claude only'
+    fi
 fi
 
 # 3d. Folder trust: record the clone as trusted in Claude Code's user state file, so the "Trust this folder?" dialog never appears.

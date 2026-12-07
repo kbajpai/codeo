@@ -59,3 +59,9 @@ ENV CLAUDE_CONFIG_DIR=/home/${USERNAME}/.claude \
 RUN curl -fsSL https://claude.ai/install.sh | bash -s latest \
     && find "${CLAUDE_CONFIG_DIR}" -mindepth 1 -maxdepth 1 ! -name settings.json -exec rm -rf {} + \
     && claude --version
+
+# agy (the Antigravity CLI) is optional: it is the second reviewer /codeo:qc, plan, issue and triage can use. The image installs
+# it so an engineer can sign in later; signing in is never required, and codeo reviews with Claude alone without it. It lands in
+# dev's ~/.local/bin, on PATH above. The installer checks the download's SHA512; the final agy --version fails the build if
+# nothing was installed (a failed curl piped into bash exits 0 under /bin/sh).
+RUN curl -fsSL https://antigravity.google/cli/install.sh | bash && agy --version

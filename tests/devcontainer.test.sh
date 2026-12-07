@@ -1890,6 +1890,56 @@ start_lists_a_todo_for_each_missing_tool_naming_it() {
     n=$(ds_todos "is listed in .codeo/config.json's tools"); ((n == 2)) || fail "wanted two tool TODOs, got $n: $ds_err"
 }
 
+# ds_agy_run <usage exit code | none | no-review>: a ready run against the repo's real review.sh (the plugin root is the repo), with
+# review.agy.command set by absolute path to a stub whose `usage` exits with the code (so the machine's own agy never counts),
+# to a path that holds no command (none), or with a plugin root that has no review.sh (no-review).
+ds_agy_run() {
+    local cmd="$ds_dir/bin/agy"
+    printf '#!/usr/bin/env bash\n[[ ${1:-} == usage ]] && exit %s\nexit 1\n' "${1//[!0-9]/0}" > "$cmd"
+    chmod +x "$cmd"
+    [[ $1 != none ]] || cmd="$ds_dir/no-such-agy"
+    jq -n --arg c "$cmd" '{schema:1,repo:{owner:"o",name:"n"},baseBranch:"main",codename:"codeo",review:{agy:{command:$c}}}' > "$ds_dir/codeo-home/.codeo/config.json"
+    DS_CODEO_ROOT=$repo
+    if [[ $1 == no-review ]]; then
+        mkdir -p "$ds_dir/plugin/scripts"
+        : > "$ds_dir/plugin/scripts/lock.sh"
+        DS_CODEO_ROOT="$ds_dir/plugin"
+    fi
+    ds_ready_run
+}
+
+start_lists_the_agy_todo_when_installed_and_not_signed_in() {
+    local n
+    ds_setup agytodo || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    ds_agy_run 1
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
+    n=$(ds_todos 'agy (optional second reviewer) is installed but not signed in: run `agy` and sign in, or ignore this to review with Claude only$')
+    ((n == 1)) || fail "wanted one agy TODO, got $n: $ds_err"
+    ds_agy_run 0
+    n=$(ds_todos "agy"); ((n == 0)) || fail "an agy TODO although agy is signed in: $ds_err"
+}
+
+start_lists_no_agy_todo_without_agy() {
+    local n
+    ds_setup agynone || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    ds_agy_run none
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
+    n=$(ds_todos "agy"); ((n == 0)) || fail "an agy TODO although agy is not installed: $ds_err"
+    [[ $ds_err != *review.sh* ]] || fail "a stray review.sh message: $ds_err"
+}
+
+start_lists_no_agy_todo_and_no_error_when_review_sh_is_missing() {
+    local n
+    ds_setup agynoreview || return 0
+    ds_identity || { fail 'could not set the scratch git identity'; return 0; }
+    ds_agy_run no-review
+    ((ds_rc == 0)) || fail "exit $ds_rc, wanted 0"
+    n=$(ds_todos "agy"); ((n == 0)) || fail "an agy TODO without review.sh: $ds_err"
+    [[ $ds_err != *review* && $ds_err != *'No such file'* ]] || fail "a stray error without review.sh: $ds_err"
+}
+
 start_says_nothing_when_every_tool_resolves() {
     local n
     ds_setup toolsok || return 0
@@ -3392,6 +3442,9 @@ cases=(
     start_trusts_the_clone_in_claude
     start_in_a_sandbox_skips_the_folder_check
     start_lists_a_todo_for_each_missing_tool_naming_it
+    start_lists_the_agy_todo_when_installed_and_not_signed_in
+    start_lists_no_agy_todo_without_agy
+    start_lists_no_agy_todo_and_no_error_when_review_sh_is_missing
     start_says_nothing_when_every_tool_resolves
     start_says_nothing_without_a_tools_list
     start_skips_the_tools_check_in_a_sandbox
