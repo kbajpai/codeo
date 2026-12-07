@@ -10,7 +10,7 @@
 
 Tasks 1-7, 9 and 10 of the plan are committed (`b68f4a4` through `2ad9b0c`), each through its own review, and a whole-branch review plus one fix wave came back clean. The configured build (`true`) and `bash scripts/containers.sh --check` pass, and the whole suite (`bash tests/run.sh`) ends `all cases passed`.
 
-Round 3, after `/codeo:qc` round 2 (a sync conflict with #292): the conflict on `templates/containers.manifest` is resolved and committed (the start script takes revision 5 over main's 4, the manifest is re-stamped, `containers.sh --check` exits 0, the `devcontainer` and `changelog` test patterns pass). Stopped on Q2, a new overlap with #312, before the hand-off to `/codeo:qc`.
+Round 3, after `/codeo:qc` round 2 (a sync conflict with #292): the conflict on `templates/containers.manifest` is resolved and committed (the start script takes revision 5 over main's 4, the manifest is re-stamped, `containers.sh --check` exits 0, the `devcontainer` and `changelog` test patterns pass). Q2 (overlap with #312) is answered; a second new overlap, with #307 (`tests/init.test.sh`), is Q3, so the hand-off to `/codeo:qc` waits.
 
 ## Questions
 
@@ -31,6 +31,15 @@ Go with your picks (the engineer, in the session on 2026-12-07): option A. Merge
 **Why it matters:** `overlap.sh 293` printed, for #312: `scripts/doctor.sh`, `skills/doctor/SKILL.md`, `.devcontainer/scripts/devcontainer-start.sh`, `templates/containers.manifest`, `tests/doctor.test.sh`, `tests/devcontainer.test.sh`, `docs/configuration.md`, `docs/skills.md`, `docs/setting-up.md`, `docs/container-templates.md` and `docs/troubleshooting.md`, and `exclusive:skill:doctor`. #312 is on `feat/312-add-agy-antigravity-cli-opt`, assigned to kbajpai, at step `init (working)`; its plan has not been written, so its footprint is only the intake's. This issue is at QC, so it will probably merge first. #312 would then rebase on this branch's `doctor.sh` rewrite (the shared ref matcher, new rows' wording) and the start script's revision 5. The merge from `origin/main` that this round did (conflict on `templates/containers.manifest` with #292, resolved by taking revision 5 for the start script and re-stamping) is recorded under Round 3 below once this question is answered.
 
 **Options:** proceed and coordinate (my pick: this issue merges first; #312 plans on top of it and takes revision 6) · sequence after #312 · re-scope.
+
+**Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): proceed and coordinate.
+
+### Q3 — #307 changes `tests/init.test.sh`, which this branch also changes. How should the two proceed?
+
+**Why it matters:** `overlap.sh 293` printed `307 tests/init.test.sh`. #307 is on `fix/307-make-tests-init-test-sh`, assigned to kbajpai, at step `init (working)`; its footprint is `tests/init.test.sh`, `changelog.d/307.md` and its plan file. Its plan has not been written. This branch changed `tests/init.test.sh` for the `plugin.sha` that `scripts/codeo-init.sh` writes (the new `init: note:` line and one assertion). This issue is at QC, so it will probably merge first; #307 then rebases onto it, and the two edits are on different passages unless #307 rewrites the same cases.
+
+**Options:** proceed and coordinate (my pick: different passages; the second to merge rebases and re-runs `bash tests/run.sh init`) · sequence after #307 · re-scope.
 
 **Answer:**
 
@@ -86,3 +95,4 @@ Step 2a: `sync-main.sh` found the branch already containing `origin/main`; `over
 - 2026-12-07 — Q1 answered (option A); implemented and handed off to /codeo:qc · cost: codeo 1.1.0 · 171m · sonnet-5-5 1.8M in + 39.4M cached / 206k out
 - 2026-12-07 — round 2: sent back by qc round 1, F2-F8 and F11 fixed and reviewed · cost: codeo 1.1.0 · 31m · sonnet-5-5 188k in + 6M cached / 38k out
 - 2026-12-07 — round 3: merged origin/main (conflict resolved), Q2 raised (overlap with #312) · cost: codeo 1.1.0 · 3m · sonnet-5-5 38k in + 1.5M cached / 4k out
+- 2026-12-07 — round 3: Q2 answered, Q3 raised (overlap with #307) · cost: codeo 1.1.0 · 7m · sonnet-5-5 40k in + 2.6M cached / 6k out
