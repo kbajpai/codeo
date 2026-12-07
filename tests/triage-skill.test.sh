@@ -129,8 +129,19 @@ must_contain 'exit 2 and exit 1 offer no retry' 'a retry cannot fix a bad settin
 must_contain 'an ambiguous cue is asked about' 'ask which'
 must_contain 'and claude means the same as agy here' 'mean the same here'
 must_contain 'triage findings are a line under each affected question' 'a line `agy: …` under each affected question'
-must_contain 'triage writes them with the run dossier' 'written with the run'\''s dossier'
 must_contain 'triage runs agy only through the helper' 'scripts/review.sh" run triage'
+
+# The review-threads query keeps its full closing sequence.
+must_contain 'the review-threads query is closed' 'comments(first:1){nodes{databaseId url path body}}}}}}}}'"'"
+# What triage sends to agy.
+must_contain 'items carry only a one-line title and a short neutral quote' 'ONLY its one-line title and a short neutral quote'
+must_contain 'no implement.md prose goes to agy' 'never paste implement.md prose'
+must_contain 'no Outcome or Notes text goes to agy' "a dossier's \`## Outcome\` or \`## Notes\` text"
+must_contain 'no logins, branch names or lease lines go to agy' 'assignee logins, branch names of other workflows or lease lines'
+must_contain 'an item that cannot be quoted neutrally is left out' 'is left out of the file'
+must_contain 'the engineer sees the file list before the call' 'and can answer *go on without agy*'
+must_contain 'the failure is recorded under the run Notes' "under the run's \`## Notes\`"
+must_contain 'step 4 writes the agy lines into the run file' 'step 4 writes the `agy:` lines into the run file'
 
 if ((failures)); then
     echo "$failures case(s) failed"

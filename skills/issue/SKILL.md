@@ -42,7 +42,7 @@ Fetch `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" issue role-guard`. On exi
 printed text, which runs the project's role check; when the check refuses, print its one line and
 stop — nothing else is done. On exit 3 there is no guard and the step runs as before. On exit 1, 2
 or 4 report the one `codeo:` line and carry on unguarded.
-   <!-- rule: issue-08 -->
+<!-- rule: issue-08 -->
 A refusal from the role check ends the step. The engineer's words do not lift it; the way forward
 is the container the message names.
 

@@ -18,6 +18,11 @@ fail() {
 check_skill() {
     local file="$plugin_root/skills/$1/SKILL.md"
     grep -qF -- '**Engine cue.**' "$file" || fail "$1 — no **Engine cue.** paragraph"
+    grep -qF -- 'mktemp -d' "$file" || fail "$1 — no mktemp -d"
+    grep -qF -- 'outside the repository' "$file" || fail "$1 — no outside the repository"
+    grep -qF -- 'whether or not the helper succeeded' "$file" || fail "$1 — no cleanup on failure"
+    grep -qF -- '(exit 10 not installed, 11 not signed in, 12 timed out,' "$file" || fail "$1 — no exit-code list"
+    grep -qF -- '13 agy error, 14 unusable output, 15 refused input)' "$file" || fail "$1 — no exit-code list tail"
     grep -qF -- 'scripts/review.sh" run '"$2" "$file" || fail "$1 — no scripts/review.sh\" run $2"
 }
 
@@ -25,6 +30,11 @@ check_skill qc qc
 check_skill plan plan
 check_skill issue issue
 check_skill triage triage
+grep -qF -- '`draft.md`' "$plugin_root/skills/plan/SKILL.md" || fail "plan — no draft.md"
+grep -qF -- '`criteria.md`' "$plugin_root/skills/plan/SKILL.md" || fail "plan — no criteria.md"
+grep -qF -- '`draft.md`' "$plugin_root/skills/issue/SKILL.md" || fail "issue — no draft.md"
+grep -qF -- '`request.md`' "$plugin_root/skills/issue/SKILL.md" || fail "issue — no request.md"
+grep -qF -- '`items.md`' "$plugin_root/skills/triage/SKILL.md" || fail "triage — no items.md"
 
 if ((failures)); then
     echo "$failures case(s) failed"

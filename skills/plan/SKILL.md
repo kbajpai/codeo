@@ -61,7 +61,7 @@ Fetch `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" plan role-guard`. On exit
 printed text, which runs the project's role check; when the check refuses, print its one line and
 stop — nothing else is done. On exit 3 there is no guard and the step runs as before. On exit 1, 2
 or 4 report the one `codeo:` line and carry on unguarded.
-   <!-- rule: plan-09 -->
+<!-- rule: plan-09 -->
 A refusal from the role check ends the step. The engineer's words do not lift it; the way forward
 is the container the message names.
 
@@ -298,14 +298,14 @@ is the container the message names.
    <!-- rule: plan-12 -->
    **The agy review (advisory).** Only with the cue above. Claude drafts as before: the draft is
    unchanged unless the engineer asks for a change. agy reviews the draft; it never edits a draft, files an issue or approves anything.
-   agy sees only files handed to `review.sh`, never a dossier file, so write `draft.md`, a copy of `plan-draft.md`, and `criteria.md`, the issue's acceptance criteria to a
+   agy sees only files handed to `review.sh`, never a dossier file, so write `draft.md`, a copy of `plan-draft.md`, and `criteria.md`, the issue's acceptance criteria taken from the GitHub issue body, as `/codeo:init` stored it, never from `issue.md`, so no dossier text or header is copied, to a
    `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
    (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run plan <draft.md> <criteria.md>`.
    Before the call it prints on stderr every file it will send and its byte count: relay that list
    to the engineer. On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
    "severity", "where", "detail"}]}`. The findings are shown beside the draft at the approval gate. They are advisory: a
-   `blocking` finding is a question for the engineer, not a veto. The findings are recorded under `## Notes` as `### agy review — <date>`. Remove the directory
+   `blocking` finding is a question for the engineer, not a veto. The findings are recorded under `plan.md`'s `## Notes` as `### agy review — <date>`. Remove the directory
    afterwards, whether or not the helper succeeded.
 
    **When agy did not run.** The helper exits non-zero and its stderr carries
@@ -315,7 +315,7 @@ is the container the message names.
    run again; for any other cause, *retry*; or *go on without agy*. Exit 2 and exit 1 print a `codeo:`
    line without "agy not run": report it as it stands, say a retry cannot fix a bad setting, and
    offer only *go on without agy*. The review is advisory, so the work goes on after the engineer's
-   answer, and the dossier records `agy not run: <cause>`. Nothing falls back without the answer.
+   answer, and `plan.md`'s `## Notes` records `agy not run: <cause>`. Nothing falls back without the answer.
 
    - Anything still unresolved goes back to the dossier as a new numbered question, and the gate
      waits. A draft presented over an open question asks the engineer to approve a guess.
