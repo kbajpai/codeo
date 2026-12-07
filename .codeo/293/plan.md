@@ -84,6 +84,15 @@ Go with your picks (the engineer, in the session on 2026-12-07): option A, one p
 - 2026-12-07 — `gh api repos/kbajpai/codeo/actions/workflows/qc-verdict.yml/runs`: 26 runs, all `pull_request_target`, all `startup_failure`; the first on 2026-12-04. `gh api …/commits/<head of #306>/check-runs` shows `qc-verdict` and `tests`, both from the `ci` run.
 - 2026-12-07 — `bash tools/rulesets.sh check` here reports the live rulesets differ from the files (`default branch` rules and bypass actors differ; `issue branches` not found live). Applying them is the post-merge host step the issue puts out of scope.
 
+### Footprint
+
+```
+files:      lib/refmatch.jq, scripts/doctor.sh, scripts/codeo-init.sh, tools/rulesets.sh, .devcontainer/scripts/devcontainer-start.sh, templates/containers.manifest, .github/workflows/qc-verdict.yml, skills/doctor/SKILL.md, tests/refmatch.test.sh, tests/doctor.test.sh, tests/rulesets.test.sh, tests/devcontainer.test.sh, tests/init.test.sh, tests/plugin-allow.tsv, tests/readme.test.sh, docs/troubleshooting.md, docs/configuration.md, docs/setting-up.md, docs/container-templates.md, changelog.d/293.md
+wiki:       none
+exclusive:  skill:doctor
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
