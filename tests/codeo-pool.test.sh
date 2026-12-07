@@ -135,10 +135,23 @@ t_add_runs_authorize_with_the_engineers_login() {
     calls=$(ssh_calls)
     [[ "$calls" == *'[-o] [BatchMode=yes]'* ]] || fail "no BatchMode=yes: $calls"
     [[ "$calls" == *'[ConnectTimeout=10]'* ]] || fail "no ConnectTimeout: $calls"
-    [[ "$calls" == *"[--] [eng@10.0.0.5] [bash -lc 'codeo serve authorize ssh-ed25519 $pubkey_blob b']" ]] ||
-        fail "the remote command is not exactly the key words and the name: $calls"
+    [[ "$calls" == *"[--] [eng@10.0.0.5] [bash -lc 'codeo serve authorize ssh-ed25519 $pubkey_blob b tester']" ]] ||
+        fail "the remote command is not exactly the key words, the name and the login: $calls"
     [[ "$(grep -c '^ssh ' "$POOL_CALLS")" == 1 ]] || fail "more than one ssh call: $calls"
     [[ "$out" == "pool: added b (linux)" ]] || fail "out=$out"
+}
+
+t_add_refuses_a_login_that_cannot_be_sent() {
+    local bad before
+    for bad in 'a;b' '-ab' 'a$(x)'; do
+        reset
+        before=$(cat "$home/pool.conf" 2>&1 || true)
+        STUB_LOGIN=$bad run_pool add b eng@10.0.0.5
+        [[ "$rc" == 1 ]] || fail "login '$bad': rc=$rc err=$err"
+        [[ "$err" == *"cannot be sent to a pool host"* ]] || fail "login '$bad': err=$err"
+        [[ -z "$(ssh_calls)" ]] || fail "login '$bad': ssh ran: $(ssh_calls)"
+        [[ "$(cat "$home/pool.conf" 2>&1 || true)" == "$before" ]] || fail "login '$bad': pool.conf changed"
+    done
 }
 
 t_add_records_entry_and_host_key() {
@@ -535,6 +548,7 @@ t_help_and_usage() {
 cases=(
     t_add_derives_the_public_key_from_the_volume_only
     t_add_runs_authorize_with_the_engineers_login
+    t_add_refuses_a_login_that_cannot_be_sent
     t_add_records_entry_and_host_key
     t_add_with_port_writes_bracketed_known_hosts_spec
     t_add_refuses_taken_name_local_and_bad_words
