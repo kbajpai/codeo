@@ -2152,6 +2152,27 @@ upd_fetch() {
     fetch_curl -fsSL -o "$2" "$upd_base/$1" 2>/dev/null
 }
 
+# upd_fetch_sums: download $upd_base/SHA256SUMS to $upd_tmp/SHA256SUMS. Returns 0 when it was loaded (HTTP 200) and
+# 1 when the release publishes none (HTTP 404; any body is removed). Any other status, a timeout or any other
+# curl failure is a refusal: a sums file that cannot be told from a missing one must not turn verification off.
+upd_fetch_sums() {
+    local code rc=0
+    code=$(fetch_curl -sSL -o "$upd_tmp/SHA256SUMS" -w '%{http_code}' "$upd_base/SHA256SUMS" 2>/dev/null) || rc=$?
+    if ((rc == 28)); then
+        die "could not fetch SHA256SUMS: timed out; nothing changed"
+    elif ((rc != 0)); then
+        die "could not fetch SHA256SUMS: curl exit $rc; nothing changed"
+    fi
+    case "$code" in
+        200) return 0 ;;
+        404)
+            rm -f "$upd_tmp/SHA256SUMS"
+            return 1
+            ;;
+        *) die "could not fetch SHA256SUMS: HTTP $code; nothing changed" ;;
+    esac
+}
+
 # upd_hash <file>: print the sha256 of <file>, by sha256sum or else shasum -a 256; 1 with neither (or on error).
 upd_hash() {
     local out
@@ -2346,7 +2367,8 @@ upd_completions() {
 }
 
 # cmd_update: replace codeo and its six scripts, and the man page, with the release's files. The release's
-# SHA256SUMS is fetched first (one note when it has none). All six scripts are downloaded into a fresh
+# SHA256SUMS is fetched first (a note when it has none or CODEO_RAW_URL is set; any other failure refuses).
+# All six scripts are downloaded into a fresh
 # directory in the home directory, each verified against the sums, non-empty and starting with "#!", then the
 # man page (verified, non-empty, starting with "."); only then is anything installed, by upd_swap, which puts
 # everything back when a move fails. A man page that cannot be downloaded or installed is only a note on
@@ -2374,7 +2396,9 @@ cmd_update() {
     else
         upd_tmp=$(mktemp -d "$dir/.update.XXXXXX") || die "could not create a temporary directory in $dir"
     fi
-    if upd_fetch SHA256SUMS "$upd_tmp/SHA256SUMS"; then
+    if [[ -n "${CODEO_RAW_URL:-}" ]]; then
+        upd_note "CODEO_RAW_URL is set; the downloads were not verified"
+    elif upd_fetch_sums; then
         upd_sums_load
     else
         [[ "$(upd_mode)" == branch ]] || upd_note "this release publishes no SHA256SUMS; the downloads were not verified"

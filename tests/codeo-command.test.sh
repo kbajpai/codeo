@@ -1599,17 +1599,24 @@ echo "curl $*" >>"$d/calls"
 out=""
 url=""
 mt=300
+w=""
 while [[ $# -gt 0 ]]; do
     [[ "$1" == -o ]] && { out=$2; shift; }
     [[ "$1" == --max-time ]] && { mt=$2; shift; }
+    [[ "$1" == -w ]] && { w=$2; shift; }
     url=$1
     shift
 done
 f=${url##*/}
 if [[ -e "$d/hang_$f" ]]; then sleep "$mt"; exit 28; fi
+if [[ -e "$d/exit_$f" ]]; then exit "$(cat "$d/exit_$f")"; fi
 if grep -qxF "$f" "$d/fail" 2>/dev/null; then exit 22; fi
-if [[ "$f" == SHA256SUMS && ! -e "$d/body_SHA256SUMS" ]]; then bash "$d/mksums.sh" >"$out"; exit; fi
+st=200
+[[ -e "$d/status_$f" ]] && st=$(cat "$d/status_$f")
+if [[ "$st" != 200 ]]; then [[ -z "$w" ]] || printf %s "$st"; exit 0; fi
+if [[ "$f" == SHA256SUMS && ! -e "$d/body_SHA256SUMS" ]]; then bash "$d/mksums.sh" >"$out"; [[ -z "$w" ]] || printf 200; exit 0; fi
 if [[ -e "$d/body_$f" ]]; then cp "$d/body_$f" "$out"; elif [[ "$f" == codeo.1 ]]; then printf '.TH TEST 1\n' >"$out"; elif [[ "$f" == codeo ]]; then cp "$d/default_codeo" "$out"; else printf '#!/bin/bash\n# new %s\n' "$f" >"$out"; fi
+[[ -z "$w" ]] || printf 200
 STUB
     cat >"$cm_dir/bin/mv" <<'STUB'
 #!/bin/bash
@@ -1673,7 +1680,7 @@ t_update_replaces_three() {
     [[ -x "$cm_home/codeo-container.sh" && -x "$cm_home/codeo-sandbox.sh" && -x "$cm_dir/inst/codeo" ]] ||
         fail "an installed file is not executable"
     [[ "$(stat -c %a "$cm_home/codeo-container.sh" "$cm_home/codeo-sandbox.sh" "$cm_dir/inst/codeo" | sort -u)" == 755 ]] || fail "installed files are not all mode 755"
-    [[ "$(grep -c '^curl .*-fsSL' "$cm_dir/calls")" -eq 9 ]] || fail "want nine curl -fsSL calls (SHA256SUMS and eight files): $(cat "$cm_dir/calls")"
+    [[ "$(grep -c "^curl " "$cm_dir/calls")" -eq 9 ]] || fail "want nine curl calls (SHA256SUMS and eight files): $(cat "$cm_dir/calls")"
     local mvs
     mvs=$(grep '^mv ' "$cm_dir/calls")
     [[ "$(grep -v "completion" <<<"$mvs" | tail -n 1)" == "mv "*" $cm_dir/inst/codeo" ]] || fail "last script mv is not onto codeo: $mvs"
@@ -1804,7 +1811,7 @@ t_update_quiet() {
         [[ -z "$cm_out" && -z "$cm_err" ]] || fail "$a: output: $cm_out / $cm_err"
         grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "$a: codeo not replaced"
         update_setup "$current-nosums-$a"
-        echo SHA256SUMS >"$cm_dir/fail"
+        echo 404 >"$cm_dir/status_SHA256SUMS"
         cm_run update "$a"
         [[ "$cm_status" -eq 0 && -z "$cm_out" && -z "$cm_err" ]] || fail "$a no sums: $cm_status $cm_out / $cm_err"
     done
@@ -2627,7 +2634,7 @@ t_update_adopted_project_version_flag_refused() {
 t_update_adopted_project_without_sums_is_silent() {
     local before
     adopted_setup "$current"
-    echo SHA256SUMS >"$cm_dir/fail"
+    echo 404 >"$cm_dir/status_SHA256SUMS"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     [[ -z "$cm_err" ]] || fail "stderr: $cm_err"
@@ -2770,13 +2777,53 @@ t_update_sums_missing_a_file_refused() {
 
 t_update_no_sums_is_one_note() {
     update_setup "$current"
-    echo SHA256SUMS >"$cm_dir/fail"
+    echo 404 >"$cm_dir/status_SHA256SUMS"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
     [[ "$cm_err" == "codeo: note: this release publishes no SHA256SUMS; the downloads were not verified" ]] || fail "stderr: $cm_err"
     grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
     grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
     [[ -e "$(update_man)" ]] || fail "man page not installed"
+}
+
+t_update_sums_fetch_failure_refuses() {
+    local want a before i
+    local -a modes=(status timeout exit6) wants=("HTTP 500" "timed out" "curl exit 6")
+    for i in 0 1 2; do
+        for a in update "update --check"; do
+            update_setup "$current-$i-${a// /}"
+            case "${modes[i]}" in
+                status) echo 500 >"$cm_dir/status_SHA256SUMS" ;;
+                timeout) echo 28 >"$cm_dir/exit_SHA256SUMS" ;;
+                exit6) echo 6 >"$cm_dir/exit_SHA256SUMS" ;;
+            esac
+            before=$(update_snapshot)
+            # shellcheck disable=SC2086
+            cm_run $a
+            want="codeo: could not fetch SHA256SUMS: ${wants[i]}; nothing changed"
+            [[ "$cm_status" -eq 1 ]] || fail "$a ${modes[i]}: exit $cm_status, want 1: $cm_err"
+            [[ "$cm_err" == "$want" ]] || fail "$a ${modes[i]}: stderr: $cm_err"
+            [[ "$(update_snapshot)" == "$before" ]] || fail "$a ${modes[i]}: installed files changed"
+            [[ -z "$(find "$cm_home" "$cm_tmp" -name '.update.*' -o -name 'codeo-check.*' 2>/dev/null)" ]] ||
+                fail "$a ${modes[i]}: a temporary directory is left"
+            [[ "$(grep -c '^curl ' "$cm_dir/calls")" -eq 1 ]] || fail "$a ${modes[i]}: more than the sums fetched: $(cat "$cm_dir/calls")"
+        done
+    done
+}
+
+t_update_raw_url_skips_the_sums() {
+    local a
+    update_setup "$current"
+    printf '%s  .devcontainer/codeo\n' 0000000000000000000000000000000000000000000000000000000000000000 >"$cm_dir/body_SHA256SUMS"
+    CODEO_RAW_URL=https://example.test/x/ cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    ! grep -q 'SHA256SUMS' "$cm_dir/calls" || fail "the sums were fetched: $(cat "$cm_dir/calls")"
+    [[ "$cm_err" == "codeo: note: CODEO_RAW_URL is set; the downloads were not verified" ]] || fail "stderr: $cm_err"
+    for a in -q --quiet; do
+        update_setup "$current-$a"
+        CODEO_RAW_URL=https://example.test/x/ cm_run update "$a"
+        [[ "$cm_status" -eq 0 && -z "$cm_err" ]] || fail "$a: $cm_status: $cm_err"
+    done
 }
 
 t_update_sums_formats() {
@@ -2810,7 +2857,7 @@ t_update_shasum_fallback() {
     cm_run update
     expect_update_untouched "$before" "neither sha256sum nor shasum"
     update_setup "$current-neither-nosums"
-    echo SHA256SUMS >"$cm_dir/fail"
+    echo 404 >"$cm_dir/status_SHA256SUMS"
     rm -f "$cm_dir/sys/sha256sum"
     cm_run update
     [[ "$cm_status" -eq 0 ]] || fail "no sums, no hash tool: exit $cm_status: $cm_err"
@@ -5207,6 +5254,8 @@ cases=(
     t_update_checksum_mismatch_changes_nothing
     t_update_sums_missing_a_file_refused
     t_update_no_sums_is_one_note
+    t_update_sums_fetch_failure_refuses
+    t_update_raw_url_skips_the_sums
     t_update_sums_formats
     t_update_shasum_fallback
     t_update_failure_at_any_mv_changes_nothing
