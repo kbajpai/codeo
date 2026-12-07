@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 (send-back from qc.md round 1): the engineer approved two more tasks, appended (unstaged) to the plan file. The footprint is committed with `docs/quickstart.md` and `docs/updating.md`; `overlap.sh` then printed overlaps with #299 and #289, raised as Q7 and Q8. The outcome of round 2 waits on them.
+Round 2 (send-back from qc.md round 1) is planned: tasks 9 and 10 are appended (unstaged) to `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`. Q1-Q8 are answered, the footprint covers the branch, and `overlap.sh 292` is clean. Next: the engineer commits the plan file, then `/codeo:implement`.
 
 ## Questions
 
@@ -123,15 +123,6 @@ My calls for the draft, each open to correction at the review gate:
 
 Other workflows in flight (`inflight.sh --except 292`, 2026-12-07): #289, #293 and #299 are all at `init` with no footprint and no changed files, so there is nothing to compare yet; `overlap.sh` runs again once this footprint is written.
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo-container.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/scripts/image-check.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/Dockerfile, .devcontainer/README.md, examples/csharp-angular/scripts/host-run.sh, tests/cmd-mode.test.sh, tests/image-check.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/quickstart.md, docs/updating.md, docs/plans/2026-12-07-fix-open-findings-local-build-292.md, changelog.d/292.md
-wiki:       none
-exclusive:  none
-sequenced:  beside #293 — shares the manifest, start script, two test files and three pages, on different passages; the second to merge rebases and re-runs containers.sh --stamp (Q4); beside #289 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh and .devcontainer/README.md on different passages; the second to merge re-runs tools/man-embed.sh and containers.sh --stamp (Q5); beside #299 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh, .devcontainer/README.md and docs/setting-up.md on different passages; same coordination (Q6); beside #299 — tests/codeo-help.test.sh, which this branch leaves unchanged (qc.md Q1); beside #299 — docs/quickstart.md line 168, another part of the sentence; the second to merge keeps both edits (Q7); beside #289 — docs/updating.md, one command on line 126; the second to merge rebases (Q8)
-```
-
 ## Outcome
 
 | | |
@@ -150,9 +141,41 @@ sequenced:  beside #293 — shares the manifest, start script, two test files an
 
 **Intake questions resolved.** None.
 
+### Round 2
+
+2026-12-07
+(send-back from qc.md round 1)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`, section *Round 2* (unstaged until the engineer commits it) |
+| Shape | two more tasks (9 and 10) appended to the same plan; no reference doc |
+
+**Decisions.**
+- F1 (blocking) and F2: `docs/quickstart.md:168` states the branch rule and `docs/updating.md:126` names `codeo issue <N> --container --rebuild`; both pages join the footprint.
+- F3, F4: the two `unverifiable` cause sentences gain the no-Dockerfile export; the changelog bullet loses the origin clause, which described behaviour that already existed.
+- F5, F6: the doctor test picks its expected fix text with the script's regex; the interrupt test probes whether SIGINT can be trapped and skips its INT half with a `skip:` line when it cannot. Rejected: `setsid`, which is not on every host the suite runs on.
+- F7 is not this change's and is not planned here; `qc.md`'s Notes promise it for `/codeo:issue`.
+- Q7, Q8: proceed and coordinate beside #299 (`docs/quickstart.md`) and #289 (`docs/updating.md`). Rejected: sequencing, re-scoping.
+- No template or managed script changes in this round, so no stamp and no manifest change.
+
+**Documentation the plan changes.** `docs/quickstart.md`, `docs/updating.md`, `.devcontainer/README.md`, `docs/troubleshooting.md`, `changelog.d/292.md`.
+
+**Intake questions resolved.** None.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo-container.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/scripts/image-check.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/Dockerfile, .devcontainer/README.md, examples/csharp-angular/scripts/host-run.sh, tests/cmd-mode.test.sh, tests/image-check.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/quickstart.md, docs/updating.md, docs/plans/2026-12-07-fix-open-findings-local-build-292.md, changelog.d/292.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #293 — shares the manifest, start script, two test files and three pages, on different passages; the second to merge rebases and re-runs containers.sh --stamp (Q4); beside #289 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh and .devcontainer/README.md on different passages; the second to merge re-runs tools/man-embed.sh and containers.sh --stamp (Q5); beside #299 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh, .devcontainer/README.md and docs/setting-up.md on different passages; same coordination (Q6); beside #299 — tests/codeo-help.test.sh, which this branch leaves unchanged (qc.md Q1); beside #299 — docs/quickstart.md line 168, another part of the sentence; the second to merge keeps both edits (Q7); beside #289 — docs/updating.md, one command on line 126; the second to merge rebases (Q8)
+```
+
 ## Log
 
 - 2026-12-07 — Q1-Q3 raised · cost: codeo 1.1.0 · 2m · fable-5-2 129k in + 966k cached / 9k out
 - 2026-12-07 — Q1-Q3 answered with the question tool; draft written to `.codeo/292/plan-draft.md` for review; `engineering:system-design` and `engineering:architecture` are not installed, so the decision table was written directly · cost: codeo 1.1.0 · 8m · fable-5-2 161k in + 2.1M cached / 38k out
 - 2026-12-07 — plan approved and written to `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`; footprint committed; Q4 raised (overlap with #293) · cost: codeo 1.1.0 · included in the lines above
 - 2026-12-07 — planned: docs/plans/2026-12-07-fix-open-findings-local-build-292.md; overlaps with #293, #289 and #299 answered beside (Q4-Q6) · cost: codeo 1.1.0 · 20m · fable-5-2 182k in + 2.3M cached / 39k out · sonnet-5-5 183k in + 2.4M cached / 11k out
+- 2026-12-07 — round 2 planned (send-back from qc.md round 1): tasks 9 and 10 in docs/plans/2026-12-07-fix-open-findings-local-build-292.md; overlaps with #299 and #289 answered beside (Q7, Q8) · cost: codeo 1.1.0 · 27m · fable-5-2 144k in + 1.1M cached / 9k out
