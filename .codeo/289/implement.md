@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is done: F1-F4 of `qc.md` round 2 are fixed in `6852ce4` and pushed (F5 is left as optional). Nothing is open; the next step is `/codeo:qc`.
+Round 4 is done: F6 (blocking) and F7 of `qc.md` round 3 are fixed in `c7c08a6` and pushed. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -109,6 +109,24 @@ A (the engineer, in the session on 2026-12-07): option A, proceed and coordinate
 
 **Deviations from the plan.** None. **Overlap.** #312 on `templates/containers.manifest` (Q3, answered: proceed and coordinate); whoever merges second re-runs `man-embed.sh`, `containers.sh --stamp` and `--force`.
 
+### Round 4 — 2026-12-07
+(send-back from qc.md round 3)
+
+**Checked against the code first.** F6 held: `.devcontainer/README.md` said "an interrupt at any point … restores everything", which `cmd_update`'s traps contradict (before the install nothing is installed and nothing is printed; after it the new files are kept), and round 3's fix had changed the other three places and missed it. F7 held: `upd_git` bounds the lookup with `timeout 20` only where `timeout` exists.
+
+**Built** (`c7c08a6`, documentation only).
+- F6: the README sentence now reads "an interrupt during the install, inside a move too, restores everything and exits 130, or 143 for SIGTERM; one before the install exits the same way with nothing installed, and one after it keeps the new files", the same three cases as `docs/updating.md`, the help and `codeo.1`.
+- F7: `docs/updating.md` says the release lookup gives up after 20 seconds where `timeout` is installed.
+- Not done, as non-blocking and recorded by QC: F8 (a dead `else` text in the `--check` HOME-unset branch, harmless), F9 (`CODEO_ROOT` and `CLAUDE_CONFIG_DIR` in the `update --help` ENVIRONMENT; documented in the overview help and `docs/updating.md`), F10 (test name; a second Ctrl-C during rollback). F8 and F9 are template edits, which would mean another stamp for no behaviour change; they are open for a later issue if wanted.
+
+**Documentation pages changed.** `.devcontainer/README.md`, `docs/updating.md`. No template, man page or generated file changed, so no re-embed or stamp: `bash scripts/containers.sh --check` exits 0.
+
+**Build.** The `shell` suite's `build` is `true`: passes.
+
+**Proofs run.** `links`, `env-docs`, `containers`, `codeo-help` and `readme` each end `all cases passed`; the whole suite is `/codeo:qc`'s.
+
+**Deviations from the plan.** None. **Overlap.** `overlap.sh 289` prints nothing; #312 on `templates/containers.manifest` was answered in round 3 (Q3).
+
 ## Log
 
 - 2026-12-07 — Q1 raised (overlap with #299) · cost: codeo 1.1.0 · 1m · sonnet-5-5 16k in + 1.4M cached / 3k out
@@ -117,3 +135,4 @@ A (the engineer, in the session on 2026-12-07): option A, proceed and coordinate
 - 2026-12-07 — round 2: merged origin/main, resolved five stamp conflicts, build passes · cost: codeo 1.1.0 · 0m · sonnet-5-5 1k in + 283k cached / 2k out
 - 2026-12-07 — round 3: Q3 raised (overlap with #312 on templates/containers.manifest) · cost: codeo 1.1.0 · 0m · sonnet-5-5 12k in + 611k cached / 2k out
 - 2026-12-07 — round 3: F1-F4 fixed (6852ce4), build passes · cost: codeo 1.1.0 · 31m · sonnet-5-5 202k in + 3M cached / 15k out
+- 2026-12-07 — round 4: F6 and F7 fixed (c7c08a6, docs only), build passes · cost: codeo 1.1.0 · 1m · sonnet-5-5 13k in + 1.3M cached / 3k out
