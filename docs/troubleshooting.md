@@ -103,7 +103,7 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 - **Cause.** An earlier `/codeo:init` already pushed the issue's claim ref `codeo-claim/<N>` together with its branch, so a second one is refused rather than starting a second workflow on the issue.
 - **Fix.** It depends on the line.
   - After a race (the `is already claimed by` line, exit 2), the winner's branch with its dossier exists. The claimant, the issue's assignee, runs `/codeo:init #<N>` again: it finds the branch by its dossier and resumes it.
-  - For `is claimed by <claimant> on <branch> since <date>` and for the unreadable claim, no branch on origin carries the dossier, so a second `/codeo:init #<N>` stops at the same line, whoever runs it. Delete the named branch, if it exists on origin, and `codeo-claim/<N>` on origin, then run `/codeo:init #<N>` again; or restore `.codeo/<N>/` on that branch, which makes it a resume candidate.
+  - For `is claimed by <claimant> on <branch> since <date>` and for the unreadable claim, no branch on origin carries the dossier, so a second `/codeo:init #<N>` stops at the same line, whoever runs it. Delete the branch the line names, if it exists on origin (the unreadable claim names none), and `codeo-claim/<N>` on origin, then run `/codeo:init #<N>` again; or restore `.codeo/<N>/` on that branch, which makes it a resume candidate.
 
 **A lease take refused, or a steal.**
 
