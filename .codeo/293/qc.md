@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 done: back to `/codeo:implement` with eight blocking findings (F2-F8 and F11 below, all small) and no open question. Q1 and Q2 (overlaps with #289 and #292) were answered "proceed and coordinate". The suite passes; the reviewer found the first acceptance criterion unmet, which the engineer's Q1 answer at plan time already accepted (non-blocking, F1).
+Round 2 stopped at step 2: merging `origin/main` conflicts on `templates/containers.manifest` (#292 merged as `ecbe9ce`, bumping the same `devcontainer-start.sh` revision this branch bumps). The merge was aborted; back to `/codeo:implement` to resolve it. No build, suite or review ran in this round.
 
 ## Questions
 
@@ -83,7 +83,29 @@ No issue was filed in this pass (the role check refuses `/codeo:issue` here).
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-07
+
+**Commands run.**
+- `bash scripts/sync-main.sh --abort-on-conflict`: `sync-main: conflict: templates/containers.manifest` (exit 2; the merge was aborted and the tree is as before). `origin/main` gained `ecbe9ce` (#292, via #313), which moves the manifest rows of `.devcontainer/codeo` (49), `codeo-container.sh` (18), `codeo.1` (25), `image-check.sh` (2) and `.devcontainer/scripts/devcontainer-start.sh` to revision 4, the revision this branch also gives that script.
+- `bash scripts/overlap.sh 293` (run before reading the sync's exit): a new workflow, #312 (step `init`, kbajpai), lists `exclusive: … skill:doctor` and nine of this branch's files. Not raised as a question here because the pass stopped; `/codeo:implement`'s own overlap check raises it.
+
+**Acceptance criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A pull request that edits `scripts/qc-verdict.sh` cannot satisfy the required check through its own run | not yet checkable — pass stopped at step 2 | sync conflict |
+| `tools/rulesets.sh check` and `doctor` agree on a ruleset using `exclude`, a wildcard include, and `refs/tags/*` | not yet checkable — pass stopped at step 2 | sync conflict |
+| Every documentation and message item reads correctly against the code | not yet checkable — pass stopped at step 2 | sync conflict |
+| The suite passes | not yet checkable — pass stopped at step 2 | sync conflict |
+
+**Findings.**
+- F13 — blocking, `/codeo:implement`'s. `templates/containers.manifest` conflicts with `origin/main`. Merge `origin/main`, give `.devcontainer/scripts/devcontainer-start.sh` the next free revision (5, since main's is 4 for #292's change), keep both changes to the script, re-stamp with `bash scripts/containers.sh --stamp`, check with `--check`, and update `changelog.d/293.md`'s safe-to-bump line if it names the revision. This is the coordination plan Q2 answered.
+- F1 (non-blocking), F9, F10 and F12 from round 1 stand as recorded there. F2-F8 and F11 (blocking in round 1) are not re-graded here because the pass stopped before the build.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-07 — round 1 stopped at step 2: Q1-Q2 raised (overlaps with #289 and #292) · cost: codeo 1.1.0 · 1m · opus-5-5 143k in + 675k cached / 3k out
 - 2026-12-07 — round 1: Q1-Q2 answered, full pass run, back to /codeo:implement (F2-F8, F11 blocking) · cost: codeo 1.1.0 · 19m · opus-5-5 294k in + 4M cached / 30k out · sonnet-5-5 41k in + 1.5M cached / 10k out
+- 2026-12-07 — round 2 stopped at step 2: sync conflict on templates/containers.manifest, back to /codeo:implement · cost: codeo 1.1.0 · 1m · opus-5-5 221k in + 503k cached / 3k out
