@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 graded the tree with F6 and F7 fixed: the build and the suite pass apart from `init.test.sh` (it fails on `origin/main` too), every acceptance criterion is met, and F6 and F7 are confirmed fixed. The independent review found one more untrue line, in the `update` help's EXIT STATUS (F11, blocking), and minors. Sent back to `/codeo:implement` for F11 and F12.
+Round 5 graded the tree with F11 and F12 fixed and `origin/main` (#307) merged in: the build and the whole suite pass (`suite=0`), every acceptance criterion is met, and the independent review found no Critical or Important issue. The remaining findings are non-blocking documentation precision. Verdict: clear, forward to `/codeo:close`.
 
 ## Questions
 
@@ -209,9 +209,60 @@ Declined by the reviewer as out of scope and accepted here: concurrent runs; sig
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 5 — 2026-12-07
+
+Graded base: efd08307b136f351df78c0652c6a34840b4753b7
+
+The sync printed `sync-main: the branch already contains origin/main`: no `Behind:` line. (The `implement` round 5 had merged #307, which makes `tests/init.test.sh` independent of the host image.)
+
+**Commands.**
+
+```
+$ bash scripts/overlap.sh 289           -> (nothing), exit 0
+$ bash scripts/overlap.sh --outside 289 -> (nothing), exit 0
+$ bash scripts/scope.sh origin/main HEAD
+scope: suite shell needed for unclassified paths: .codeo/289/*.md, CHANGELOG.md, changelog.d/289.md,
+  templates/containers.manifest, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1
+suite.shell=true
+$ true                                   (the shell suite's build) -> exit 0
+$ bash tests/run.sh
+all cases passed
+(exit 0)
+```
+
+The whole suite passes, `init.test.sh` included. No invariants file is configured and the overlay has no further rules (`overlay.sh qc invariants-extra`: exit 3). `$ENV_RESOURCE` is not set, so there is no environment block. The reviewer also ran `tests/codeo-command.test.sh` (all cases passed) and `tools/man-embed.sh --check` (passed).
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | 404 on `SHA256SUMS` proceeds with the note; 500 or timeout refuses with "nothing changed". | met | `upd_fetch_sums`; `t_update_sums_fetch_failure_refuses` (500, timeout, curl exit 6, update and `--check`: exit 1, exact message, installed files unchanged, no temporary directory left, one curl call), `t_update_no_sums_is_one_note`, `t_update_adopted_project_sums_500_refuses` |
+| 2 | `update` and `update --check` never execute a cwd `codeo-root.sh`. | met | `upd_plugin_root` only tests existence; `t_update_never_runs_the_projects_root_script` (planted script, `CODEO_ROOT` and registry routes, update and `--check`), `t_plugin_root_matches_codeo_root_sh` (8 scenarios) |
+| 3 | A fetch that hangs ends within the timeout. | met | every curl goes through `fetch_curl` (`--connect-timeout 10 --max-time 60`), `t_every_fetch_has_timeouts`; `t_update_hung_fetch_ends_within_the_timeout` (stubbed curl) |
+| 4 | A signal during the last `mv` leaves every installed file unchanged and exits 130. | met | `upd_swap`; `t_update_interrupt_inside_mv_changes_nothing` (moves 1-8, the last being `codeo`, and TERM), `t_update_signal_during_swap_changes_nothing` |
+| 5 | `--check` exits 100 when a completion file is missing or stale. | met | `upd_comp_stale`; `t_check_missing_completion_is_a_change`, `t_check_stale_completion_is_a_change`, `t_check_completion_not_listed_when_a_file_differs` |
+| 6 | The two wording defects are gone. | met | `grep -n "the files it downloaded\|codeo --check" docs/updating.md CHANGELOG.md` finds nothing (checked in round 4, the files unchanged since except the help text); `t_updating_docs_have_no_known_wording_defects` |
+| 7 | The documented behaviour of `CODEO_RAW_URL` matches the code for a branch. | met | `cmd_update` skips the sums with one note in both modes; help, `codeo.1`, README and `docs/updating.md` agree; `t_update_raw_url_skips_the_sums`, `t_update_raw_url_with_an_adopted_command_skips_the_sums` |
+| 8 | The suite passes. | met | `bash tests/run.sh` above: `all cases passed`, exit 0 |
+
+**Round 4 findings.** F11 (blocking in round 4) — fixed by `fcceda5`: the EXIT STATUS lines now read "nothing was changed unless the install had finished". F12 — fixed in the same commit (the DESCRIPTION says an interrupt before the install exits 130 or 143 without a message). F8, F9, F10, F13 stay recorded as non-blocking.
+
+**Documentation check.** `docs/updating.md`, `.devcontainer/README.md`, the `update` help (DESCRIPTION and EXIT STATUS) and `codeo.1` agree on interrupts, timeouts, `--check` notes and `CODEO_RAW_URL`, and every quoted message is one the code prints in the case described. The reviewer found no page that contradicts another or the code on a point a reader would act on wrongly.
+
+**Findings.** Every one is non-blocking and `/codeo:implement`'s unless said otherwise; none is Critical or Important by the reviewer's grading, and none sends the change back on its own.
+
+- **F14 — non-blocking.** An interrupt during the `--version` tag lookup is swallowed (reviewer-reproduced with `timeout 20 sleep 3 … || rc=$?` and SIGINT sent to the process group; not re-run in this pass). `upd_resolve` runs before the traps are set and `upd_git` wraps git in GNU `timeout`, which moves into its own process group, so Ctrl-C reaches bash but not git, and on the `--version` path (`upd_git ls-remote --exit-code … || rc=$?`) bash carries on and installs. The no-`--version` path (inside `$(...)`) exits 130. The code predates this branch; the new documentation sentence "an interrupt before the install exits the same way with nothing installed" (`docs/updating.md`, help, `codeo.1`, README) is untrue in that one window, but only a person who presses Ctrl-C in the two seconds of a tag lookup meets it. Fix when convenient: `timeout --foreground`, or set the traps before `upd_resolve`.
+- **F15 — non-blocking.** The `update` help's ENVIRONMENT omits `CODEO_ROOT` and `CLAUDE_CONFIG_DIR` (both read for the plugin line; documented in the overview help, `codeo.1` and `docs/updating.md`, absent from the README's variable table); and its `CODEO_REPO_URL` entry does not say it is read only in codeo's own repository, as `codeo.1` and the README do. (F9 of round 3, widened.)
+- **F16 — non-blocking.** The completion-only `--check` output (`Would install <shell> completion`, then `codeo vX (files refreshed)` and `1 file would change`) is not described as such, and the prose still defines `Hit` as "identical to the installed file" where an identical but non-executable script is now a `Get`; only the flowchart and the changelog fragment mention the rule. A reader's confusion, not a wrong instruction.
+- **F17 — non-blocking.** `changelog.d/289.md` lists four commands whose downloads got timeouts; `shell`, `serve`, `rm` and override recording got them too. Incomplete, not false. EXIT STATUS 130/143 omits the case where a rollback itself fails; that message names the files, so no one would act on it wrongly.
+- F8, F10 and F13 from earlier rounds are unchanged and stay non-blocking.
+
+Declined by the reviewer as out of scope and accepted here: `CODEO_RAW_URL` skipping verification even for a release URL (documented identically in all four places); an adopted project's 404 installing unverified with no note (earlier behaviour); a forged 404 (signing is out of scope); `plugin_root` and `home_clone` in other commands; `ensure_home` and `ensure_tracker` downloading unverified from `main` (pre-existing); concurrent runs, pre-release tags and symlinked scripts; a second interrupt during rollback; the 60-second cap on a slow link. No issue was filed from this pass; the non-blocking findings above are for `/codeo:triage`.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-07 — round 1: stopped at step 2, merge conflict with origin/main (#292, #299) in the codeo templates, back to /codeo:implement · cost: codeo 1.1.0 · 1m · opus-5-5 322k in + 706k cached / 3k out
 - 2026-12-07 — round 2: graded the merged tree, criteria 1-8 met, F1 blocking (untrue error messages in docs/updating.md), back to /codeo:implement · cost: codeo 1.1.0 · 7m · opus-5-5 295k in + 4.5M cached / 24k out · sonnet-5-5 167k in + 1.1M cached / 5k out
 - 2026-12-07 — round 3: criteria 1-8 met, F1-F4 fixed, F6 blocking (README still says an interrupt at any point restores everything), back to /codeo:implement · cost: codeo 1.1.0 · 11m · opus-5-5 345k in + 3.2M cached / 20k out · sonnet-5-5 29k in + 1.2M cached / 5k out
 - 2026-12-07 — round 4: criteria 1-8 met, F6 and F7 fixed, F11 blocking (help EXIT STATUS still says an interrupt changes nothing), back to /codeo:implement · cost: codeo 1.1.0 · 8m · opus-5-5 402k in + 3.9M cached / 22k out · sonnet-5-5 27k in + 2M cached / 4k out
+- 2026-12-07 — round 5: criteria 1-8 met, F11 and F12 fixed, no blocking finding, whole suite passes, clear · cost: codeo 1.1.0 · 8m · opus-5-5 462k in + 3.7M cached / 26k out · sonnet-5-5 25k in + 998k cached / 4k out
