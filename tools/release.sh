@@ -116,13 +116,31 @@ check_agreement() {
     done
 }
 
-# move_versions <version-without-v> <date>   rewrites the plugin version, plugin.ref (removing plugin.sha, which named the old tag) and, in the two templates,
+# check_single_key <file> <key> <path>   refuses (exit 1) unless exactly one object in the parsed <file>, at any
+# depth, has <key> and that one sits at <path> (a jq path such as .plugin.ref) holding a string.
+check_single_key() {
+    local file=$1 key=$2 path=$3 n
+    n=$(jq --arg k "$key" '[.. | objects | select(has($k))] | length' "$file") || die "could not read $file"
+    if [[ $n != 1 ]] || ! jq -e "$path | strings" "$file" >/dev/null 2>&1; then
+        die "$file has $n \"$key\" keys, expected exactly one at $path"
+    fi
+}
+
+# set_key <file> <path> <value>   sets <path> in <file> to the string <value> with jq, through <file>.new.
+set_key() {
+    jq --arg v "$3" "$2 = \$v" "$1" > "$1.new" && mv "$1.new" "$1" || die "could not set $2 in $1"
+}
+
+# move_versions <version-without-v> <date>   after checking that each key occurs exactly once, rewrites the plugin version
+# and plugin.ref with jq (removing plugin.sha, which named the old tag) and, in the two templates,
 # the CODEO_VERSION line and the .TH line (date and version), each by an anchored sed on that one line, then
 # reads them back. The rendered copies follow from containers.sh --force.
 move_versions() {
     local ver=$1 date=$2 f
-    sed -i -E "s/^([[:space:]]*\"version\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"/\1\"$ver\"/" .claude-plugin/plugin.json
-    sed -i -E "s/^([[:space:]]*\"ref\"[[:space:]]*:[[:space:]]*)\"[^\"]*\"/\1\"v$ver\"/" "$config"
+    check_single_key .claude-plugin/plugin.json version .version
+    check_single_key "$config" ref .plugin.ref
+    set_key .claude-plugin/plugin.json .version "$ver"
+    set_key "$config" .plugin.ref "v$ver"
     if [[ $(jq ".plugin | objects | has(\"sha\")" "$config") == true ]]; then
         jq "del(.plugin.sha)" "$config" > "$config.new" && mv "$config.new" "$config" || die "could not remove plugin.sha from $config"
     fi
