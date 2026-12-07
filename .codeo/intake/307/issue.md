@@ -1,4 +1,4 @@
-# Issue draft — Make tests/init.test.sh independent of host state
+# Issue #307 — issue
 
 | | |
 |---|---|
@@ -58,4 +58,4 @@ Three QC passes (#297 F1, #297's `implement.md`, #298 F4) reported the full suit
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #307 (https://github.com/kbajpai/codeo/issues/307), approved 2026-12-07.
