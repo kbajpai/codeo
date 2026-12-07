@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q5 answered. The draft plan is `.codeo/299/plan-draft.md` (not committed), waiting for the engineer's approval; on approval it is written to `docs/plans/2026-12-07-authorize-records-the-login-299.md`, `## Outcome` is written and the hand-off to `/codeo:implement` follows. Nothing is open in this file.
+Plan approved and written to `docs/plans/2026-12-07-authorize-records-the-login-299.md` (unstaged). Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -149,6 +149,27 @@ Yes, proceed & coordinate (the engineer's words in the session, for Q3, Q4 and Q
 
 ## Notes
 
+- #291 (open, no branch yet) lists other `authorize` and pool fixes in the same files. It is out
+  of scope here, as the issue says.
+- Whichever answer Q1 gets, the plan also covers the rendered copies: the template under
+  `templates/containers/.devcontainer/`, its stamps and manifest, the embedded man page, and a
+  changelog fragment.
+
+## Outcome
+
+**Plan:** `docs/plans/2026-12-07-authorize-records-the-login-299.md`, shape: an executable plan under `docs/plans/` (six tasks, test first, no reference doc: the issue and Q1-Q5 are the design).
+
+**Decisions.**
+- Q1: `codeo serve add` sends the caller's GitHub login as an optional fifth word of `codeo serve authorize`; `authorize` records it when the host has none. A pool host then needs `codeo`, `codeo update`, `sshd` and an engine, as the README and man page said; `codeo serve install` is not needed there.
+- Q2: a host that records a different login refuses, naming both, and writes nothing.
+- Q3-Q5: proceed beside #289, #292 and #293 (shared `codeo` template, man page, manifest, README, `tests/codeo-command.test.sh`, `docs/setting-up.md`); the man page and stamp task is last and the second pull request to merge rebases and re-stamps.
+
+**Rejected.** (b) `authorize` asking `gh` on the pool host: `gh` does not answer over a non-interactive ssh login on macOS (#194). (c) Keeping the code and documenting `install` first: every pool host would build a home image and hold an unused key and volume to record a login. For Q2, letting the recorded login win silently, or letting the sent login replace it.
+
+**Documentation moved.** `.devcontainer/README.md` (*What `add` needs*, *Other things to know*), `docs/setting-up.md` (*More hosts*), `docs/quickstart.md` (host-service paragraph), the man page, the `codeo serve` help, and `changelog.d/299.md`. A test pins one shared sentence in the help, the man page and the README.
+
+**Intake question resolved.** init.md's "which outcome is right" is decided as Q1 (a); the host serves the containers of the login of the engineer whose key it authorized.
+
 ### Footprint
 
 ```
@@ -158,18 +179,9 @@ exclusive:  none
 sequenced:  beside #289 — the codeo dispatcher, man page, manifest, README and tests/codeo-command.test.sh (Q3); beside #292 — the codeo dispatcher, man page, manifest, README, tests/codeo-command.test.sh and docs/setting-up.md (Q4); beside #293 — docs/setting-up.md and the manifest (Q5)
 ```
 
-- #291 (open, no branch yet) lists other `authorize` and pool fixes in the same files. It is out
-  of scope here, as the issue says.
-- Whichever answer Q1 gets, the plan also covers the rendered copies: the template under
-  `templates/containers/.devcontainer/`, its stamps and manifest, the embedded man page, and a
-  changelog fragment.
-
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-07 — Q1-Q2 raised · cost: codeo 1.1.0 · 1m · fable-5-2 87k in + 541k cached / 4k out
 - 2026-12-07 — Q1-Q2 answered by the engineer in the session ("Go with your picks"); footprint written; overlap raised as Q3-Q5 (#289, #292, #293) · cost: codeo 1.1.0 · 6m · fable-5-2 + sonnet-5-5, see usage.sh
 - 2026-12-07 — Q3-Q5 answered (proceed and coordinate); draft plan written to .codeo/299/plan-draft.md for review · cost: codeo 1.1.0 · see usage.sh at the hand-off
+- 2026-12-07 — planned: docs/plans/2026-12-07-authorize-records-the-login-299.md · cost: codeo 1.1.0 · 10m · sonnet-5-5 174k in + 4.1M cached / 32k out
