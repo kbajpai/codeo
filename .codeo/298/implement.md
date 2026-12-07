@@ -74,8 +74,24 @@ None.
 
 **Deviations.** Task 2's Fix wording from round 1 is replaced by the F3 split (the plan's "claimant's own checkout" wording was not true of the init skill either).
 
+### Round 4 — 2026-12-07
+
+(send-back from qc.md round 3)
+
+Sync: `sync-main.sh` reported the branch already contains `origin/main`; no overlap lines.
+
+Findings checked against the code (`need_login` at `.devcontainer/codeo:1556/1602/1810`) and all three hold:
+- F8 (blocking): the "do not ask for a sandbox" parenthetical was untrue. Reworded in the man page (`templates/containers/.devcontainer/codeo.1`), `docs/quickstart.md` and the README ownership gate: `rm` and `shell` skip the login only with `--sandbox`; `open` asks only when neither `--sandbox` nor `--container` is given; `issue` skips it with `--sandbox` or when `codeo default sandbox` saved the sandbox default (added to the README). `changelog.d/298.md` and `docs/troubleshooting.md` did not repeat the parenthetical, so they are unchanged.
+- F9: `docs/troubleshooting.md` claim-refusal Fix now names the branch only where the line names one (the unreadable claim names none).
+- F10: `docs/setting-up.md` step 3 says `home container: not found` does not fail `codeo serve check`.
+
+Re-rendered with `tools/man-embed.sh`, `containers.sh --stamp` (`codeo` 46, `codeo.1` 22) and `--force`.
+
+Build: `true`, exit 0. `containers.sh --check` and `man-embed.sh --check` exit 0; `tests/run.sh manpage` and `close-removal` pass. The full suite is left to `/codeo:qc`; `init.test.sh` is the known host-image failure (F4).
+
 ## Log
 
 - 2026-12-07 — implemented: 7 tasks, e4e8f67..224721d, build ok · cost: codeo 1.1.0 · 49m · sonnet-5-5 375k in + 9.2M cached / 51k out
 - 2026-12-07 — round 2: merged origin/main (#301), resolved manifest and manpage test conflicts, re-stamped, build ok · cost: codeo 1.1.0 · 7m · sonnet-5-5 241k in + 1.8M cached / 5k out
 - 2026-12-07 — round 3: fixed QC round 2 findings F2, F3, F5, F6, F7, build ok · cost: codeo 1.1.0 · 15m · sonnet-5-5 120k in + 4.6M cached / 24k out
+- 2026-12-07 — round 4: fixed QC round 3 findings F8, F9, F10, build ok · cost: codeo 1.1.0 · 2m · sonnet-5-5 86k in + 539k cached / 3k out
