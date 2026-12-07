@@ -470,3 +470,10 @@
 | `qc:265:F8` | tools/release.sh pattern matches too loose | filed #303 | 2026-12-07 |
 | `issue:298` | stale doc statements after the #286 README pass | ready | 2026-12-07 |
 | `issue:303` | tools/release.sh F7/F8 | ready | 2026-12-07 |
+| `issue:299` | serve authorize refuses a pool host with no login | ready | 2026-12-07 |
+| `issue:294` | live checks and post-merge steps | ready | 2026-12-07 |
+| `issue:293` | doctor, ruleset and docs findings of #201 and #272 | ready | 2026-12-07 |
+| `issue:292` | local build context and image drift findings | ready | 2026-12-07 |
+| `issue:291` | host launch service and host pool findings | ready | 2026-12-07 |
+| `issue:290` | authorization and audit gaps from the multi-engineer work | ready | 2026-12-07 |
+| `issue:289` | harden codeo update | ready | 2026-12-07 |
