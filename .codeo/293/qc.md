@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 stopped at step 2: merging `origin/main` conflicts on `templates/containers.manifest` (#292 merged as `ecbe9ce`, bumping the same `devcontainer-start.sh` revision this branch bumps). The merge was aborted; back to `/codeo:implement` to resolve it. No build, suite or review ran in this round.
+Round 3 done: **clear**, forward to `/codeo:close`, with two things the engineer should read first: acceptance criterion 1 is not met (F1, the follow-up to Q1 of `implement.md`, decided by the engineer), and criterion 2 holds for the shapes the issue names but not for a *partial* `exclude` of tags such as `refs/tags/v0*` (F14, non-blocking, a limit of the one-probe-per-row design). Both go into the pull request's description and the follow-up issue, which has to be filed with `/codeo:issue` in the home checkout. No question is open.
 
 ## Questions
 
@@ -104,8 +104,48 @@ No issue was filed in this pass (the role check refuses `/codeo:issue` here).
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-07
+
+Graded base: ecbe9ceaaac68ae6648393b578ff500240fb422a
+
+**Commands run.**
+- `bash scripts/sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`.
+- `bash scripts/overlap.sh 293`: exit 0, and every overlap it lists (#312, #307) is answered in `implement.md` (Q2, Q3: proceed and coordinate); nothing new.
+- `bash scripts/scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the `.codeo/293/*` dossiers, `changelog.d/293.md`, `templates/containers.manifest`, `tools/rulesets.sh`).
+- Build: the `shell` suite has no `build`; nothing to run.
+- `bash tests/run.sh` (the `shell` suite's `test`, run whole): `all cases passed`.
+- `bash scripts/containers.sh --check`: exit 0 (`devcontainer-start.sh` at revision 5).
+- `bash scripts/overlap.sh --outside 293`: `docs/skills.md`, `docs/updating.md` (F9, recorded in round 1).
+- The independent review (opus) also ran `bash tests/run.sh refmatch`, `rulesets`, `init` and `doctor`: each `all cases passed`.
+
+**Acceptance criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A pull request that edits `scripts/qc-verdict.sh` cannot satisfy the required check through its own run | not met | `.github/workflows/ci.yml:29-40` still runs the head's `scripts/qc-verdict.sh` as the Actions check `qc-verdict`; `.github/workflows/qc-verdict.yml` has no `edited` trigger and fetches `refs/pull/<n>/head`. Deferred by the engineer's answers to plan Q1 and implement Q1 (F1) |
+| `tools/rulesets.sh check` and `doctor` agree on a ruleset using `exclude`, a wildcard include, and `refs/tags/*` | met | `rulesets_check_and_doctor_agree_on_one_live_fixture` (`tests/rulesets.test.sh`) runs both scripts on one fixture with an exclude (`codeo-claim/**`), a wildcard include (`refs/heads/*/**`), `refs/tags/*` and a full `refs/tags/v*` exclude; limits in F14 and the `refs/heads/feat/*` note in `docs/troubleshooting.md` |
+| Every documentation and message item reads correctly against the code | met | the reviewer checked more than twenty statements across `docs/troubleshooting.md`, `configuration.md`, `setting-up.md`, `skills.md`, `updating.md`, `container-templates.md`, `skills/doctor/SKILL.md`, `scripts/doctor.sh` messages and the changelog against the code; the three inaccuracies it found are minor wording (F15-F17, non-blocking) |
+| The suite passes | met | `bash tests/run.sh`: `all cases passed` |
+
+**Documentation check.** Every behaviour the diff changes has its page. Sentences the diff added carry no issue number and none of "now", "no longer", "yet", "still" (checked by grep and by the reviewer). No diagram changed.
+
+**Independent review** (opus): ready to merge: **No**, because of its Critical (F1, criterion 1, decided by the engineer) and its Important (F14). Its remaining items are Minor.
+
+**Findings.**
+- F1 — non-blocking, neither skill's (engineer-decided). Criterion 1 is unmet: the head-run `qc-verdict` job stays in `ci.yml` and `qc-verdict.yml` is unchanged (plan Q1 option A, implement Q1 option A). The follow-up issue (find the `startup_failure`'s cause, add the `edited` trigger and the event-SHA fetch, then remove the `ci.yml` job) has no number: the role check refuses `/codeo:issue` in this container, so it must be filed from the home checkout, and `/codeo:close` states the gap in the pull request.
+- F14 — non-blocking, `/codeo:plan`'s. `doctor` and `check` each judge a row with one probe ref (`refs/tags/v0.0.0` against `refs/tags/vx`, `refs/heads/<type>/probe` against a two-segment probe), so a *partial* live `exclude` such as `refs/tags/v0*` makes them disagree (doctor fails, `check` passes) and `refs/tags/v1*` passes both while v1 release tags are unprotected. The plan chose probes, and the pages say so; fixing it needs a decision (flag any live `exclude` that overlaps the protected namespace, in both scripts), which is a design change and the plan's. Left for `/codeo:triage`.
+- F15 — non-blocking. The `ruleset` ok line `qc-verdict from GitHub Actions, every other check pinned to an integration id` counts every required check in the rules, including ones not in `ci.requiredChecks` and ones with no id (`scripts/doctor.sh:219-222`).
+- F16 — non-blocking. On a jq error, `ruleset-bypass`, `ruleset-branches` and `ruleset-tags` fail with `no active ruleset …`, where only `ruleset-claims` says `could not evaluate the rulesets`. All four fail; nothing turns into `ok`.
+- F17 — non-blocking. The pages say a ruleset written with `**/` is not matched; `refs/heads/**/x` is matched, only the zero-directory case (`refs/heads/x`) is not (`docs/troubleshooting.md`, `docs/skills.md:320`). `changelog.d/293.md:8` says a `tools` entry with a newline is "read as one entry" by `devcontainer-start.sh`; the script skips it (doctor's `tools` row names it).
+- F9, F10 and F12 from round 1 stand as recorded there. F2-F8, F11 and F13 (blocking in rounds 1-2) are fixed by `cd53609`, `9259b52`, `a6580ad`, `ee669f4` and the merge commit that moved the start script to revision 5.
+
+No issue was filed in this pass (the role check refuses `/codeo:issue` here).
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-07 — round 1 stopped at step 2: Q1-Q2 raised (overlaps with #289 and #292) · cost: codeo 1.1.0 · 1m · opus-5-5 143k in + 675k cached / 3k out
 - 2026-12-07 — round 1: Q1-Q2 answered, full pass run, back to /codeo:implement (F2-F8, F11 blocking) · cost: codeo 1.1.0 · 19m · opus-5-5 294k in + 4M cached / 30k out · sonnet-5-5 41k in + 1.5M cached / 10k out
 - 2026-12-07 — round 2 stopped at step 2: sync conflict on templates/containers.manifest, back to /codeo:implement · cost: codeo 1.1.0 · 1m · opus-5-5 221k in + 503k cached / 3k out
+- 2026-12-07 — round 3: full pass run, clear (F1 unmet by decision; F14-F17 non-blocking), forward to /codeo:close · cost: codeo 1.1.0 · 17m · opus-5-5 380k in + 3.2M cached / 27k out · sonnet-5-5 29k in + 1.1M cached / 4k out
