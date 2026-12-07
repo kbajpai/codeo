@@ -90,9 +90,13 @@ case "$1" in
                 if [[ -e "$d/remote-dockerfile" ]]; then
                     IFS= read -r -d "" body <"$d/remote-dockerfile" || true
                     printf "%s" "$body" >"$dest/Dockerfile"
+                elif [[ -z "${STUB_EXPORT_NO_DOCKERFILE:-}" ]]; then
+                    printf "FROM scratch\n" >"$dest/Dockerfile"
                 fi
                 exit 0 ;;
         esac
+        [[ -z "${STUB_BUILD_KILL:-}" ]] || { kill -s "$STUB_BUILD_KILL" "$PPID"; exit 1; }
+        [[ -z "${STUB_BUILD_RC:-}" ]] || exit "$STUB_BUILD_RC"
         : >"$d/image" ;;
     volume) case "$2" in inspect) exit 1 ;; esac ;;
     run | start) echo running >"$d/state" ;;
@@ -143,7 +147,7 @@ cm_run() {
     # The script runs from a copy in s/, so no Dockerfile sits beside it unless a case creates one there.
     mkdir -p "$cm_dir/s"
     cp "$script" "$cm_dir/s/codeo-container.sh"
-    env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} \
+    env -u GIT_SSH -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u CODEO_CONTEXT -u CODEO_CHECKOUT -u CODEO_REPO_URL -u GIT_SSH_COMMAND -u GIT_TERMINAL_PROMPT TMPDIR="$cm_dir/tmp" GIT_ALLOW_PROTOCOL=file GIT_CONFIG_NOSYSTEM=1 ${CM_REPO:+CODEO_REPO_URL="$CM_REPO"} ${CM_SSH:+GIT_SSH_COMMAND="$CM_SSH"} ${CM_GIT_SSH:+GIT_SSH="$CM_GIT_SSH"} \
         CODEO_TRACK="${CM_TRACK-$cm_dir/track.sh}" PATH="$cm_dir/bin${cm_git_bin:+:$cm_git_bin}" HOME="$cm_dir" GIT_CONFIG_GLOBAL="$cm_dir/gitconfig" \
         ${CM_GIT_NAME:+GIT_AUTHOR_NAME="$CM_GIT_NAME"} ${CM_GIT_EMAIL:+GIT_AUTHOR_EMAIL="$CM_GIT_EMAIL"} \
         ${CM_CONTEXT:+CODEO_CONTEXT="$CM_CONTEXT"} ${CM_CHECKOUT:+CODEO_CHECKOUT="$CM_CHECKOUT"} \
@@ -177,7 +181,8 @@ l_gate='inspect --format {{index .Config.Labels "codeo.owner"}} codeo-tester-hom
 inspect --format {{index .Config.Labels "codeo.repo"}} codeo-tester-home'
 l_image="image inspect codeo-dev:codeo-tester-home"
 l_export="build -f- -o type=local,dest=TMPDIR $url#main:.devcontainer"
-l_build="build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown TMPDIR"
+def_sha=$(printf 'FROM scratch\n' | sha256sum | cut -d" " -f1)
+l_build="build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown TMPDIR"
 l_lsha='image inspect --format {{index .Config.Labels "codeo.dockerfile.sha256"}} codeo-dev:codeo-tester-home'
 l_lref='image inspect --format {{index .Config.Labels "codeo.ref"}} codeo-dev:codeo-tester-home'
 l_vol='volume inspect codeo-tester-home
@@ -338,7 +343,7 @@ issue_uses_the_numbered_name_and_the_branch() {
     STUB_BRANCH=$b cm_run issue 113 "$b"
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     want=$(lines "$l_info" 'inspect --format {{.State.Running}} codeo-tester-113' "$l_ps" 'inspect --format {{.State.Running}} codeo-113' "$l_ps" 'image inspect codeo-dev:codeo-tester-113' \
-        "build -f- -o type=local,dest=TMPDIR $url#$b:.devcontainer" "build -t codeo-dev:codeo-tester-113 --label codeo.ref=unknown TMPDIR" \
+        "build -f- -o type=local,dest=TMPDIR $url#$b:.devcontainer" "build -t codeo-dev:codeo-tester-113 --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown TMPDIR" \
         "image inspect --format {{index .Config.Labels \"codeo.dockerfile.sha256\"}} codeo-dev:codeo-tester-113" "image inspect --format {{index .Config.Labels \"codeo.ref\"}} codeo-dev:codeo-tester-113" \
         'volume inspect codeo-tester-113' 'volume ls --format {{.Name}}' "volume create --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.branch=$b codeo-tester-113" \
         'run -d --init --name codeo-tester-113 --hostname codeo-tester-113 --memory=4g --label codeo.owner=tester --label codeo.repo=kbajpai/codeo --label codeo.kind=issue -v codeo-tester-113:/workspaces -v codeo-gh-tester:/home/dev/.config/gh -v codeo-git-tester:/home/dev/.config/git -e GIT_CONFIG_GLOBAL=/home/dev/.config/git/config -e CLAUDE_CONFIG_DIR=/workspaces/.claude -e CODEO_CMD_MODE=1 -e CODEO_IMAGE_DOCKERFILE_SHA256= -e CODEO_IMAGE_REF= codeo-dev:codeo-tester-113 sleep infinity' \
@@ -375,7 +380,7 @@ issue_rebuild_and_rerun_follow_home() {
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
     local calls
     calls=$(cm_calls)
-    [[ "$calls" == *$'\nrm -f codeo-tester-113\n'* && "$calls" == *"build -t codeo-dev:codeo-tester-113 --label codeo.ref=unknown TMPDIR"* ]] \
+    [[ "$calls" == *$'\nrm -f codeo-tester-113\n'* && "$calls" == *"build -t codeo-dev:codeo-tester-113 --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown TMPDIR"* ]] \
         || fail "no rm and build: $calls"
     cm_setup issuererun
     echo running >"$cm_dir/state"
@@ -429,7 +434,7 @@ issue_rebuild_on_another_branch_is_refused() {
     echo running >"$cm_dir/state"
     STUB_IMAGE=present STUB_CLONE=present STUB_BRANCH=feat/old cm_run issue 5 feat/x --rebuild
     ((cm_rc == 1)) || fail "exited $cm_rc, not 1"
-    [[ "$cm_err" == *"(the remote: no local checkout)"$'\n'"codeo-container: built from unknown, Dockerfile unknown"$'\n'"$(issue_mismatch_line 5 feat/old feat/x)" ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"(the remote: no local checkout)"$'\n'"codeo-container: built from unknown, Dockerfile ${def_sha:0:12}"$'\n'"$(issue_mismatch_line 5 feat/old feat/x)" ]] || fail "stderr: $cm_err"
     if grep -q 'devcontainer-start.sh' <(cm_calls); then fail "the start script ran: $(cm_calls)"; fi
 }
 
@@ -894,7 +899,7 @@ an_explicit_repo_url_skips_the_local_checkout() {
     echo 'FROM scratch' >"$cm_dir/s/Dockerfile"
     CM_REPO=https://example.com/r.git cm_run home
     ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown TMPDIR" ]] || fail "calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown TMPDIR" ]] || fail "calls were: $(cm_calls)"
     [[ "$cm_err" == *"(the remote: CODEO_REPO_URL is set)"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -911,7 +916,7 @@ issue_builds_locally_only_on_the_checkouts_branch() {
     cm_local_clone feat/1
     CM_CHECKOUT="$cm_dir/checkout" cm_run issue 1 feat/2
     ((cm_rc == 0)) || fail "other exited $cm_rc: $cm_err"
-    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-1 --label codeo.ref=unknown TMPDIR" ]] || fail "other branch calls were: $(cm_calls)"
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-1 --label codeo.dockerfile.sha256=$def_sha --label codeo.ref=unknown TMPDIR" ]] || fail "other branch calls were: $(cm_calls)"
     [[ "$cm_err" == *"from $url#feat/2:.devcontainer (the remote branch feat/2: the local checkout is on feat/1)"* ]] || fail "stderr was: $cm_err"
 }
 
@@ -1141,6 +1146,11 @@ cm_stub_ls_remote() {
     cat >"$cm_dir/gitbin/git" <<'STUB'
 #!/bin/bash
 d=${0%/gitbin/git}
+if [[ "$1 $2 $3" == "config --get core.sshCommand" ]]; then
+    [[ -n "${STUB_SSH_CONFIG:-}" ]] || exit 1
+    echo "$STUB_SSH_CONFIG"
+    exit 0
+fi
 if [[ "$1" == ls-remote ]]; then
     echo "${GIT_TERMINAL_PROMPT-unset}|${GIT_SSH_COMMAND-unset}" >"$d/git-env"
     printf '0123456789abcdef0123456789abcdef01234567\trefs/heads/main\n'
@@ -1168,7 +1178,65 @@ remote_ref_keeps_the_engineers_ssh_command() {
     [[ "$(<"$cm_dir/git-env")" == "0|ssh -i /k -oBatchMode=yes" ]] || fail "git-env was: $(<"$cm_dir/git-env")"
 }
 
+an_interrupted_build_leaves_no_export_directory() {
+    local sig rc
+    for sig in TERM:143 INT:130; do
+        cm_setup "interrupt${sig%%:*}"
+        STUB_BUILD_KILL=${sig%%:*} cm_run home
+        rc=${sig##*:}
+        ((cm_rc == rc)) || fail "${sig%%:*}: exited $cm_rc, want $rc: $cm_err"
+        [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "${sig%%:*}: the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+        [[ "$(cm_calls)" != *$'\nrun '* ]] || fail "${sig%%:*}: a container was run: $(cm_calls)"
+    done
+}
+
+a_failed_final_build_keeps_its_status_and_cleans_up() {
+    cm_setup buildrc
+    STUB_BUILD_RC=7 cm_run home
+    ((cm_rc == 7)) || fail "exited $cm_rc, want 7: $cm_err"
+    [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+    [[ "$(cm_calls)" != *$'\nrun '* ]] || fail "a container was run: $(cm_calls)"
+}
+
+an_export_without_a_dockerfile_builds_from_the_remote() {
+    cm_setup nodockerfile
+    STUB_EXPORT_NO_DOCKERFILE=1 cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(cm_calls | grep '^build -t ')" == "build -t codeo-dev:codeo-tester-home --label codeo.ref=unknown $url#main:.devcontainer" ]] \
+        || fail "calls were: $(cm_calls)"
+    [[ "$cm_err" == *"codeo-container: note: the fetched $url#main:.devcontainer holds no Dockerfile (a .dockerignore may exclude it); building from the remote, the image will carry no Dockerfile hash"* ]] \
+        || fail "no note: $cm_err"
+    [[ -z "$(ls -A "$cm_dir/tmp")" ]] || fail "the export directory was left behind: $(ls -A "$cm_dir/tmp")"
+}
+
+remote_ref_uses_core_sshcommand() {
+    cm_setup refcore
+    cm_stub_ls_remote
+    STUB_SSH_CONFIG='ssh -i /c' CM_REPO=https://example.com/r.git cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(<"$cm_dir/git-env")" == "0|ssh -i /c -oBatchMode=yes" ]] || fail "git-env was: $(<"$cm_dir/git-env")"
+    cm_setup refcore2
+    cm_stub_ls_remote
+    STUB_SSH_CONFIG='ssh -i /c' CM_SSH='ssh -i /k' CM_REPO=https://example.com/r.git cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(<"$cm_dir/git-env")" == "0|ssh -i /k -oBatchMode=yes" ]] || fail "git-env was: $(<"$cm_dir/git-env")"
+}
+
+remote_ref_leaves_git_ssh_alone() {
+    cm_setup refgitssh
+    cm_stub_ls_remote
+    CM_GIT_SSH=/opt/myssh CM_REPO=https://example.com/r.git cm_run home
+    ((cm_rc == 0)) || fail "exited $cm_rc: $cm_err"
+    [[ "$(<"$cm_dir/git-env")" == "0|unset" ]] || fail "git-env was: $(<"$cm_dir/git-env")"
+    [[ "$(cm_calls | grep '^build -t ')" == *"--label codeo.ref=0123456789abcdef0123456789abcdef01234567"* ]] || fail "calls were: $(cm_calls)"
+}
+
 cases=(
+    an_interrupted_build_leaves_no_export_directory
+    a_failed_final_build_keeps_its_status_and_cleans_up
+    an_export_without_a_dockerfile_builds_from_the_remote
+    remote_ref_uses_core_sshcommand
+    remote_ref_leaves_git_ssh_alone
     shell_opens_bash_in_the_clone
     shell_starts_a_stopped_container_first
     shell_on_a_missing_container_names_the_command_that_creates_it
