@@ -21,6 +21,7 @@ Explored `tools/release.sh`, `tests/release.test.sh`, `scripts/containers.sh` an
 - **C — ask the script.** Run `containers.sh` with a bad argument and look for `--stamp` in the usage it prints. It reads what the script says it accepts, not its code, but it executes the script once more during `prepare`, usage text is still only text, and every test stub would have to print a usage line.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, a `case` arm that names the option.
 
 ### Q2 — How should `move_versions` count the key and make the edit?
 
@@ -30,6 +31,7 @@ Explored `tools/release.sh`, `tests/release.test.sh`, `scripts/containers.sh` an
 - **B — count lines, keep the `sed`.** Count the lines the existing `sed` pattern matches; refuse unless exactly one, then run the `sed` as now. Smallest change and it never re-lays-out a file, but it sees only keys that start a line: a second key written inside a one-line object is neither counted nor rewritten, and a file that is all on one line is reported as "0 keys".
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, count with `jq` and write with `jq`.
 
 ### Q3 — What is the "real release dry run" of the third criterion, and how is it proved?
 
@@ -40,6 +42,7 @@ Explored `tools/release.sh`, `tests/release.test.sh`, `scripts/containers.sh` an
 - **C — something else you meant** (say what).
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, `prepare` before and after in two scratch clones.
 
 ### Q4 — Should this change carry a changelog entry, `changelog.d/303.md`?
 
@@ -49,10 +52,20 @@ Explored `tools/release.sh`, `tests/release.test.sh`, `scripts/containers.sh` an
 - **No entry:** the two files only, and the plan says under Global Constraints that nothing is documented, on purpose.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): add it.
 
 ## Notes
 
 - Not questions, stated so they can be corrected: the plan is a `docs/plans/2026-12-07-…-303.md` implementation plan with no reference doc; each of the two changes is written test first, in `tests/release.test.sh`; the missing-key refusal the issue's Key Requirements ask for gets a test case too, beside the second-key one; no task runs on your host and none needs a lease; `tests/release.test.sh` is not under the `skill` resource, so the footprint's `exclusive:` is `none`.
+
+### Footprint
+
+```
+files:      tools/release.sh, tests/release.test.sh, changelog.d/303.md, docs/plans/2026-12-07-release-check-stamp-and-keys-303.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
