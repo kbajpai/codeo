@@ -1190,8 +1190,15 @@ remote_ref_keeps_the_engineers_ssh_command() {
 }
 
 an_interrupted_build_leaves_no_export_directory() {
-    local sig rc
-    for sig in TERM:143 INT:130; do
+    local sig rc sigs="TERM:143" probe=0
+    # A background bash inherits SIGINT as ignored, and a signal ignored at entry cannot be trapped.
+    bash -c 'trap "exit 42" INT; kill -INT $$; exit 0' || probe=$?
+    if ((probe == 42)); then
+        sigs="TERM:143 INT:130"
+    else
+        echo "skip: SIGINT is ignored here, the INT half cannot run"
+    fi
+    for sig in $sigs; do
         cm_setup "interrupt${sig%%:*}"
         STUB_BUILD_KILL=${sig%%:*} cm_run home
         rc=${sig##*:}

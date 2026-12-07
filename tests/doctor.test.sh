@@ -716,11 +716,13 @@ doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix() {
     CODEO_IMAGE_DOCKERFILE_SHA256=$(printf "other" | sha256sum | cut -d" " -f1) CODEO_IMAGE_REF=abc1234 run
     local want=$(printf "other" | sha256sum | cut -c1-12) folder fix
     folder=$(basename "$PWD")
-    case $folder in
-        *-home) fix="codeo home --rebuild" ;;
-        *-[0-9]*) fix="codeo issue ${folder##*-} --container --rebuild" ;;
-        *) fix="codeo home --rebuild, or codeo issue <N> --container --rebuild in an issue container" ;;
-    esac
+    if [[ $folder == *-home ]]; then
+        fix="codeo home --rebuild"
+    elif [[ $folder =~ -([0-9]+)$ ]]; then
+        fix="codeo issue ${BASH_REMATCH[1]} --container --rebuild"
+    else
+        fix="codeo home --rebuild, or codeo issue <N> --container --rebuild in an issue container"
+    fi
     grep -q "^fail image: the image was built from a different Dockerfile.*image $want, built from abc1234; clone $(sha256sum .devcontainer/Dockerfile | cut -c1-12)): rebuild it with $fix\$" <<<"$out" || fail "no image failure: $out"
     [[ $rc -ne 0 ]] || fail "expected non-zero"
     image_cleanup
