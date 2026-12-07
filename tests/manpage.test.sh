@@ -175,6 +175,15 @@ case_update_entry_describes_release_tags_and_check() {
     done
 }
 
+case_environment_gives_the_branch_condition_for_the_local_checkout() {
+    local f env_page
+    for f in "$page" "$tpl"; do
+        env_page=$(section "$f" ENVIRONMENT)
+        grep -qF -- 'on the base branch for' <<<"$env_page" || fail "$f: ENVIRONMENT lacks 'on the base branch for'"
+        grep -qF -- "on the issue's branch for" <<<"$env_page" || fail "$f: ENVIRONMENT lacks 'on the issue's branch for'"
+    done
+}
+
 case_cannot_tell_list_matches_the_code() {
     local f entry c
     for f in "$page" "$tpl"; do
@@ -212,6 +221,7 @@ cases=(
     case_every_variable_is_described
     case_exit_codes_are_described
     case_update_entry_describes_release_tags_and_check
+    case_environment_gives_the_branch_condition_for_the_local_checkout
     case_cannot_tell_list_matches_the_code
     case_serve_variables_are_in_help_and_page
     case_template_matches_the_live_page

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 47
+# codeo-template: 48
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -164,7 +164,8 @@ ENVIRONMENT
   CODEO_TRACK       the tracker script codeo rm marks removals with
   CODEO_CONTEXT     the build context of the dev container image; it overrides the local checkout and the remote
                     otherwise the image is built from the local checkout when codeo runs in a clone of this repository
-                    that has .devcontainer/Dockerfile (for issue, on the issue's branch) and CODEO_REPO_URL is not set,
+                    that has .devcontainer/Dockerfile and is on the branch being built (on the base branch for home,
+                    on the issue's branch for issue), and CODEO_REPO_URL is not set,
                     else from the remote
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
@@ -232,7 +233,7 @@ ENVIRONMENT
   CODEO_TRACK     the tracker script codeo rm marks removals with
   CODEO_CONTEXT   the build context of the dev container image; it overrides the local checkout and the remote
                   the image is built from the local checkout when codeo runs in a clone of this repository
-                  that has .devcontainer/Dockerfile
+                  that has .devcontainer/Dockerfile and is on the base branch,
                   and CODEO_REPO_URL is not set, else from the remote
 
 EXAMPLES
@@ -2875,7 +2876,7 @@ Interrupted by SIGTERM (\fBrm\fR, \fBupdate\fR).
 .PP
 Otherwise, the status of the script that ran.
 .SH ENVIRONMENT
-The dev container image is built from the first of these that applies: \fBCODEO_CONTEXT\fR; then the local checkout, when \fBcodeo\fR runs in a clone of this repository that has \fB.devcontainer/Dockerfile\fR (for \fBcodeo issue\fR, a clone on the issue's branch) and \fBCODEO_REPO_URL\fR is not set; then the remote.
+The dev container image is built from the first of these that applies: \fBCODEO_CONTEXT\fR; then the local checkout, when \fBcodeo\fR runs in a clone of this repository that has \fB.devcontainer/Dockerfile\fR and is on the branch being built (on the base branch for \fBcodeo home\fR, on the issue's branch for \fBcodeo issue\fR), and \fBCODEO_REPO_URL\fR is not set; then the remote.
 The build says which source it used.
 .PP
 .TP
