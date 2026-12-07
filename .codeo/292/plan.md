@@ -94,6 +94,7 @@ Proceed and coordinate. Chosen by the engineer with the question tool: "Proceed 
 **Options:** *proceed and coordinate* (my recommendation: the second to merge keeps both edits when it resolves the line) · *sequence after #299* · *re-scope* (leave the sentence untrue, which QC marked blocking).
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer with the question tool: "Proceed and coordinate (Recommended)" (2026-12-07).
 
 ### Q8 — #289 (`fix/289-harden-codeo-update-refuse-any`, kbajpai, step plan, waiting on /codeo:implement) overlaps round 2 of this plan at `glob:docs/updating.md`. How do we proceed?
 
@@ -102,6 +103,7 @@ Proceed and coordinate. Chosen by the engineer with the question tool: "Proceed 
 **Options:** *proceed and coordinate* (my recommendation: a one-command edit, the second to merge rebases) · *sequence after #289* · *re-scope* (drop F2, which is non-blocking).
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer with the question tool: "Proceed and coordinate (Recommended)" (2026-12-07).
 
 ## Notes
 
@@ -127,7 +129,7 @@ Other workflows in flight (`inflight.sh --except 292`, 2026-12-07): #289, #293 a
 files:      templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo-container.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/scripts/image-check.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/Dockerfile, .devcontainer/README.md, examples/csharp-angular/scripts/host-run.sh, tests/cmd-mode.test.sh, tests/image-check.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/quickstart.md, docs/updating.md, docs/plans/2026-12-07-fix-open-findings-local-build-292.md, changelog.d/292.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #293 — shares the manifest, start script, two test files and three pages, on different passages; the second to merge rebases and re-runs containers.sh --stamp (Q4); beside #289 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh and .devcontainer/README.md on different passages; the second to merge re-runs tools/man-embed.sh and containers.sh --stamp (Q5); beside #299 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh, .devcontainer/README.md and docs/setting-up.md on different passages; same coordination (Q6); beside #299 — tests/codeo-help.test.sh, which this branch leaves unchanged (qc.md Q1)
+sequenced:  beside #293 — shares the manifest, start script, two test files and three pages, on different passages; the second to merge rebases and re-runs containers.sh --stamp (Q4); beside #289 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh and .devcontainer/README.md on different passages; the second to merge re-runs tools/man-embed.sh and containers.sh --stamp (Q5); beside #299 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh, .devcontainer/README.md and docs/setting-up.md on different passages; same coordination (Q6); beside #299 — tests/codeo-help.test.sh, which this branch leaves unchanged (qc.md Q1); beside #299 — docs/quickstart.md line 168, another part of the sentence; the second to merge keeps both edits (Q7); beside #289 — docs/updating.md, one command on line 126; the second to merge rebases (Q8)
 ```
 
 ## Outcome
