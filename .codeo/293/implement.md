@@ -10,7 +10,7 @@
 
 Tasks 1-7, 9 and 10 of the plan are committed (`b68f4a4` through `2ad9b0c`), each through its own review, and a whole-branch review plus one fix wave came back clean. The configured build (`true`) and `bash scripts/containers.sh --check` pass, and the whole suite (`bash tests/run.sh`) ends `all cases passed`.
 
-Round 2 (after `/codeo:qc` round 1) is done: every blocking finding is fixed and reviewed. Task 8 (the `qc-verdict.yml` fix) stays out (Q1, option A). Ready for `/codeo:qc`.
+Round 3, after `/codeo:qc` round 2 (a sync conflict with #292): the conflict on `templates/containers.manifest` is resolved and committed (the start script takes revision 5 over main's 4, the manifest is re-stamped, `containers.sh --check` exits 0, the `devcontainer` and `changelog` test patterns pass). Stopped on Q2, a new overlap with #312, before the hand-off to `/codeo:qc`.
 
 ## Questions
 
@@ -25,6 +25,14 @@ Round 2 (after `/codeo:qc` round 1) is done: every blocking finding is fixed and
 
 **Answer:**
 Go with your picks (the engineer, in the session on 2026-12-07): option A. Merge without Task 8 and state the gap; the workflow fix and the `ci.yml` job removal go to a follow-up.
+
+### Q2 — #312 changes files this branch also changes, and takes the `skill:doctor` lease this issue holds. How should the two proceed?
+
+**Why it matters:** `overlap.sh 293` printed, for #312: `scripts/doctor.sh`, `skills/doctor/SKILL.md`, `.devcontainer/scripts/devcontainer-start.sh`, `templates/containers.manifest`, `tests/doctor.test.sh`, `tests/devcontainer.test.sh`, `docs/configuration.md`, `docs/skills.md`, `docs/setting-up.md`, `docs/container-templates.md` and `docs/troubleshooting.md`, and `exclusive:skill:doctor`. #312 is on `feat/312-add-agy-antigravity-cli-opt`, assigned to kbajpai, at step `init (working)`; its plan has not been written, so its footprint is only the intake's. This issue is at QC, so it will probably merge first. #312 would then rebase on this branch's `doctor.sh` rewrite (the shared ref matcher, new rows' wording) and the start script's revision 5. The merge from `origin/main` that this round did (conflict on `templates/containers.manifest` with #292, resolved by taking revision 5 for the start script and re-stamping) is recorded under Round 3 below once this question is answered.
+
+**Options:** proceed and coordinate (my pick: this issue merges first; #312 plans on top of it and takes revision 6) · sequence after #312 · re-scope.
+
+**Answer:**
 
 ## Notes
 
@@ -77,3 +85,4 @@ Step 2a: `sync-main.sh` found the branch already containing `origin/main`; `over
 - 2026-12-07 — Tasks 1-7, 9, 10 implemented and reviewed, Task 8 blocked, Q1 raised · cost: codeo 1.1.0 · 156m · sonnet-5-5 1.7M in + 38.8M cached / 200k out
 - 2026-12-07 — Q1 answered (option A); implemented and handed off to /codeo:qc · cost: codeo 1.1.0 · 171m · sonnet-5-5 1.8M in + 39.4M cached / 206k out
 - 2026-12-07 — round 2: sent back by qc round 1, F2-F8 and F11 fixed and reviewed · cost: codeo 1.1.0 · 31m · sonnet-5-5 188k in + 6M cached / 38k out
+- 2026-12-07 — round 3: merged origin/main (conflict resolved), Q2 raised (overlap with #312) · cost: codeo 1.1.0 · 3m · sonnet-5-5 38k in + 1.5M cached / 4k out
