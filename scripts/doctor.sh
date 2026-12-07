@@ -448,11 +448,13 @@ else
         report fail ruleset-review "$msg"
     fi
 
-    # The rulesets themselves: the list carries no conditions or bypass actors, so each one is read by id.
-    # Bypass actors are visible to repository admins only; a ruleset without the key was read by a non-admin.
+    # The rulesets themselves: the list (every page of it) carries no conditions or bypass actors, so each one is
+    # read by id. Which refs a ruleset applies to is decided by lib/refmatch.jq (include minus exclude, with the
+    # ~ALL, ~DEFAULT_BRANCH, *, ** and ? patterns), the same matcher tools/rulesets.sh uses. Bypass actors are
+    # visible to repository admins only; a ruleset without the key was read by a non-admin.
     rs_err=""
     rs_all='[]'
-    if rs_list=$(gh api "repos/$repo/rulesets" 2>&1) && ids=$(jq -r '.[].id' <<<"$rs_list" 2>/dev/null); then
+    if rs_list=$(gh api --paginate "repos/$repo/rulesets" 2>&1) && ids=$(jq -r '.[].id' <<<"$rs_list" 2>/dev/null); then
         while IFS= read -r id; do
             [[ -n "$id" ]] || continue
             if one=$(gh api "repos/$repo/rulesets/$id" 2>&1) && jq -e 'type == "object"' >/dev/null 2>&1 <<<"$one"; then
@@ -471,11 +473,12 @@ else
         report fail ruleset-tags "$rs_err"
         report fail ruleset-claims "$rs_err"
     else
-        # Rulesets that are active branch rulesets aimed at the base branch.
-        on_base=$(jq -c --arg b "refs/heads/$base" '[.[] | select(.target == "branch" and .enforcement == "active"
-            and ((.conditions.ref_name.include // []) | any(. == "~DEFAULT_BRANCH" or . == "~ALL" or . == $b)))]' <<<"$rs_all")
-        bad=$(jq -r '.[] | .name as $n | (.bypass_actors // [])[] | select(.bypass_mode == "always")
-            | "\($n) lets \(.actor_type) \(.actor_id) bypass always: set bypass_mode to pull_request"' <<<"$on_base")
+        rl="$CODEO_PLUGIN_ROOT/lib"
+        # Rulesets that are active branch rulesets applying to the base branch.
+        on_base=$(jq -c -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
+            and rs_applies(.; "refs/heads/" + $base; $base))]' <<<"$rs_all")
+        bad=$(jq -r '.[] | .name as $n | (.bypass_actors // [])[] | select(.bypass_mode == "always" or .bypass_mode == "exempt")
+            | "\($n) lets \(.actor_type) \(.actor_id) bypass \(.bypass_mode): set bypass_mode to pull_request"' <<<"$on_base")
         if [[ -n "$bad" ]]; then
             report fail ruleset-bypass "$(tr '\n' ';' <<<"$bad" | sed 's/;$//; s/;/; /g')"
         elif [[ $(jq length <<<"$on_base") -eq 0 ]]; then
@@ -497,8 +500,8 @@ else
             [[ -n $t ]] || continue
             p="$t/**"
             want+=("$p")
-            if [[ $(jq --arg p "refs/heads/$p" '[.[] | select(.target == "branch" and .enforcement == "active"
-                and ((.conditions.ref_name.include // []) | any(. == $p or . == "refs/heads/**" or . == "~ALL"))
+            if [[ $(jq -L "$rl" --arg t "$t" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
+                and rs_applies(.; "refs/heads/" + $t + "/probe"; $base)
                 and ([.rules[]?.type] | (index("deletion") != null and index("non_fast_forward") != null)))] | length' <<<"$rs_all") -eq 0 ]]; then
                 uncovered+=("$p")
             fi
@@ -511,9 +514,9 @@ else
             report fail ruleset-branches "no active ruleset blocks deletion and force-push on: ${uncovered[*]}"
         fi
 
-        # Release tags: an active tag ruleset on v* (or every tag) that restricts creation, update and deletion.
-        if [[ $(jq '[.[] | select(.target == "tag" and .enforcement == "active"
-            and ((.conditions.ref_name.include // []) | any(. == "refs/tags/v*" or . == "~ALL"))
+        # Release tags: an active tag ruleset that applies to v* tags (probe refs/tags/v0.0.0) and restricts creation, update and deletion.
+        if [[ $(jq -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "tag" and .enforcement == "active"
+            and rs_applies(.; "refs/tags/v0.0.0"; $base)
             and ([.rules[]?.type] | (index("creation") != null and index("update") != null and index("deletion") != null)))] | length' <<<"$rs_all") -gt 0 ]]; then
             report ok ruleset-tags "v* tags restrict creation, update and deletion"
         else
@@ -523,11 +526,11 @@ else
         # codeo creates codeo-claim/<N> (a create-only push) and force-pushes and deletes codeo-live/* itself. An active
         # branch ruleset that covers them and restricts creation, update, deletion or force-push stops it; bypass is not
         # judged (the caller cannot be determined), so a match fails.
-        blocked=$(jq -r '[.[] | select(.target == "branch" and .enforcement == "active"
+        blocked=$(jq -r -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
             and ([.rules[]?.type] | any(. == "creation" or . == "update" or . == "deletion" or . == "non_fast_forward")))
-            | .name as $n | (.conditions.ref_name.include // []) as $inc
-            | [(if ($inc | any(. == "~ALL" or . == "refs/heads/**" or . == "refs/heads/codeo-claim/**")) then "codeo-claim/**" else empty end),
-               (if ($inc | any(. == "~ALL" or . == "refs/heads/**" or . == "refs/heads/codeo-live/**")) then "codeo-live/**" else empty end)]
+            | . as $rs | .name as $n
+            | [(if rs_applies($rs; "refs/heads/codeo-claim/1"; $base) then "codeo-claim/**" else empty end),
+               (if rs_applies($rs; "refs/heads/codeo-live/1/a/b"; $base) then "codeo-live/**" else empty end)]
             | select(length > 0) | "\($n) blocks \(join(" and ")): it covers them with creation, update, deletion or non_fast_forward"]
             | join("; ")' <<<"$rs_all")
         if [[ -z "$blocked" ]]; then

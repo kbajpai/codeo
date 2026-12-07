@@ -21,6 +21,14 @@ cd "$work/repo"
 cat > "$work/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 echo "$*" >> "${GH_LOG:-/dev/null}"
+# A paginated rulesets list: GH_RULESET_PAGES answers two arrays one after another, as gh does for two pages.
+if [[ "$*" == "api --paginate repos/"*"/rulesets" ]]; then
+    [[ -z "${GH_RULESET_PAGES:-}" ]] || {
+        echo '[{"id":1,"name":"default branch","target":"branch","enforcement":"active"},{"id":2,"name":"issue branches","target":"branch","enforcement":"active"}]'
+        echo '[{"id":3,"name":"release tags","target":"tag","enforcement":"active"}]'
+        exit 0; }
+    exec "$0" api "$3"
+fi
 case "$1 ${2:-}" in
     "api -i")
         [[ -z "${GH_AUTH_FAIL:-}" ]] || { echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4; }
@@ -55,6 +63,7 @@ case "$1 ${2:-}" in
     "api repos/"*"/contents/"*)
         # CODEOWNERS is at GH_CODEOWNERS_AT (default .github/CODEOWNERS); GH_NO_CODEOWNERS has none.
         path=${2#repos/*/contents/}; path=${path%%\?*}
+        [[ -z "${GH_CODEOWNERS_ERR:-}" ]] || { echo "gh: Internal Server Error (HTTP 500)" >&2; exit 1; }
         [[ -z "${GH_NO_CODEOWNERS:-}" && "$path" == "${GH_CODEOWNERS_AT:-.github/CODEOWNERS}" ]] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
         # GH_CODEOWNERS_BODY is the file's text; GH_CODEOWNERS_NOBODY answers a file with no readable content.
         if [[ -n "${GH_CODEOWNERS_NOBODY:-}" ]]; then echo '{"type":"file","name":"CODEOWNERS"}'; exit 0; fi
@@ -64,22 +73,22 @@ case "$1 ${2:-}" in
         [[ -z "${GH_RULESET_FAIL:-}" ]] || { echo "HTTP 403" >&2; exit 1; }
         id=${2##*/}
         if [[ $id == 3 ]]; then
-            jq -n --arg r "${GH_TAG_RULES:-creation update deletion}" --arg inc "${GH_TAG_INCLUDE:-refs/tags/v*}" '
-                {id:3,name:"release tags",target:"tag",enforcement:"active",
+            jq -n --arg r "${GH_TAG_RULES:-creation update deletion}" --arg inc "${GH_TAG_INCLUDE:-refs/tags/v*}" --arg enf "${GH_TAG_ENFORCEMENT:-active}" '
+                {id:3,name:"release tags",target:"tag",enforcement:$enf,
                  conditions:{ref_name:{include:($inc|split(" ")),exclude:[]}},
                  rules:($r|split(" ")|map({type:.})),bypass_actors:[]}'
         elif [[ $id == 1 ]]; then
-            jq -n --arg mode "${GH_BYPASS_MODE:-pull_request}" --arg hidden "${GH_BYPASS_HIDDEN:-}" '
+            jq -n --arg mode "${GH_BYPASS_MODE:-pull_request}" --arg hidden "${GH_BYPASS_HIDDEN:-}" --arg exc "${GH_BASE_EXCLUDE:-}" '
                 {id:1,name:"default branch",target:"branch",enforcement:"active",
-                 conditions:{ref_name:{include:["~DEFAULT_BRANCH"],exclude:[]}},
+                 conditions:{ref_name:{include:["~DEFAULT_BRANCH"],exclude:($exc|split(" ")|map(select(. != "")))}},
                  rules:[{type:"pull_request"},{type:"non_fast_forward"},{type:"deletion"}],
                  bypass_actors:[{actor_id:5,actor_type:"RepositoryRole",bypass_mode:$mode}]}
                 | if $hidden != "" then del(.bypass_actors) else . end'
         else
             jq -n --arg inc "${GH_PREFIXES:-refs/heads/feat/** refs/heads/fix/** refs/heads/docs/** refs/heads/chore/** refs/heads/issue/**}" \
-                --arg r "${GH_ISSUE_RULES:-deletion non_fast_forward}" '
+                --arg r "${GH_ISSUE_RULES:-deletion non_fast_forward}" --arg exc "${GH_EXCLUDE:-}" '
                 {id:2,name:"issue branches",target:"branch",enforcement:"active",
-                 conditions:{ref_name:{include:($inc|split(" ")),exclude:[]}},
+                 conditions:{ref_name:{include:($inc|split(" ")),exclude:($exc|split(" ")|map(select(. != "")))}},
                  rules:($r|split(" ")|map({type:.})),
                  bypass_actors:[{actor_id:5,actor_type:"RepositoryRole",bypass_mode:"always"}]}'
         fi ;;
@@ -124,6 +133,62 @@ sync_origin() {
     git symbolic-ref refs/remotes/origin/HEAD refs/remotes/origin/main
 }
 run() { sync_origin; out=$(bash "$script" "$@" 2>&1) && rc=0 || rc=$?; }
+
+doctor_ruleset_honours_exclude() {
+    echo "$healthy" > .codeo/config.json
+    GH_PREFIXES="~ALL" GH_EXCLUDE="refs/heads/feat/**" run
+    grep -qxF 'fail ruleset-branches: no active ruleset blocks deletion and force-push on: feat/**' <<<"$out" || fail "an excluded prefix counted as covered: $out"
+    GH_PREFIXES="refs/heads/**" GH_EXCLUDE="refs/heads/codeo-claim/** refs/heads/codeo-live/**" run
+    grep -q '^ok ruleset-claims: ' <<<"$out" || fail "an excluded claim prefix still failed: $out"
+    GH_PREFIXES="refs/heads/**" GH_EXCLUDE="refs/heads/codeo-claim/**" run
+    grep -q '^fail ruleset-claims: issue branches blocks codeo-live/\*\*:' <<<"$out" || fail "live prefix not judged on its own: $out"
+}
+
+doctor_ruleset_accepts_wildcard_includes() {
+    echo "$healthy" > .codeo/config.json
+    GH_PREFIXES="refs/heads/f*/** refs/heads/docs/** refs/heads/chore/**" run
+    grep -q '^ok ruleset-branches: ' <<<"$out" || fail "refs/heads/f*/** did not cover feat/** and fix/**: $out"
+}
+
+doctor_ruleset_tags_accepts_refs_tags_star() {
+    echo "$healthy" > .codeo/config.json
+    GH_TAG_INCLUDE="refs/tags/*" run
+    grep -qxF 'ok ruleset-tags: v* tags restrict creation, update and deletion' <<<"$out" || fail "refs/tags/* refused: $out"
+}
+
+doctor_ruleset_tags_ignores_a_ruleset_that_is_not_active() {
+    echo "$healthy" > .codeo/config.json
+    for e in evaluate disabled; do
+        GH_TAG_ENFORCEMENT=$e run
+        grep -q '^fail ruleset-tags: ' <<<"$out" || fail "a $e tag ruleset passed: $out"
+    done
+}
+
+doctor_ruleset_bypass_flags_exempt() {
+    echo "$healthy" > .codeo/config.json
+    GH_BYPASS_MODE=exempt run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    grep -qxF 'fail ruleset-bypass: default branch lets RepositoryRole 5 bypass exempt: set bypass_mode to pull_request' <<<"$out" || fail "exempt not flagged: $out"
+}
+
+doctor_ruleset_bypass_ignores_an_excluded_base() {
+    echo "$healthy" > .codeo/config.json
+    GH_BYPASS_MODE=always GH_BASE_EXCLUDE="refs/heads/main" run
+    grep -qxF 'fail ruleset-bypass: no active ruleset targets main' <<<"$out" || fail "a ruleset excluding the base was counted: $out"
+}
+
+doctor_ruleset_reads_every_page() {
+    echo "$healthy" > .codeo/config.json
+    GH_RULESET_PAGES=1 run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    grep -qxF 'ok ruleset-tags: v* tags restrict creation, update and deletion' <<<"$out" || fail "the second page was not read: $out"
+}
+
+doctor_ruleset_review_fails_when_codeowners_cannot_be_read() {
+    echo "$healthy" > .codeo/config.json
+    GH_CODEOWNERS_ERR=1 run
+    grep -q '^fail ruleset-review: could not read .github/CODEOWNERS of acme/widgets@main: ' <<<"$out" || fail "an HTTP 500 was not reported as unreadable: $out"
+}
 
 doctor_passes_a_healthy_project() {
     echo "$healthy" > .codeo/config.json
@@ -1338,6 +1403,9 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_ignores_the_project_scope_without_a_board doctor_fails_when_a_suite_command_is_not_installed \
     doctor_fails_when_the_ruleset_lacks_a_required_check doctor_reports_every_failure_not_only_the_first \
     doctor_survives_an_unusable_config \
+    doctor_ruleset_honours_exclude doctor_ruleset_accepts_wildcard_includes doctor_ruleset_tags_accepts_refs_tags_star doctor_ruleset_bypass_flags_exempt \
+    doctor_ruleset_bypass_ignores_an_excluded_base doctor_ruleset_reads_every_page doctor_ruleset_tags_ignores_a_ruleset_that_is_not_active \
+    doctor_ruleset_review_fails_when_codeowners_cannot_be_read \
     doctor_fails_ruleset_when_a_check_has_the_wrong_integration_id doctor_fails_ruleset_base_without_non_fast_forward doctor_fails_ruleset_review_at_zero_approvals doctor_fails_ruleset_review_without_code_owner_review doctor_fails_ruleset_review_without_a_codeowners_file doctor_fails_ruleset_tags_without_a_tag_ruleset doctor_fails_ruleset_tags_when_a_rule_is_missing doctor_fails_ruleset_bypass_on_an_always_actor doctor_says_cannot_verify_when_bypass_actors_are_hidden doctor_fails_ruleset_branches_when_a_prefix_is_missing doctor_fails_ruleset_branches_without_chore doctor_ruleset_branches_follows_label_types doctor_ruleset_branches_never_globs_a_label_type doctor_ruleset_branches_treats_an_empty_label_types_as_the_defaults doctor_reports_every_new_row_on_a_repository_with_no_rulesets doctor_ruleset_branches_wants_only_cut_prefixes doctor_ruleset_review_requires_codeowners_paths doctor_ruleset_review_accepts_covering_codeowners doctor_ruleset_review_patterns_are_not_glob_expanded doctor_ruleset_claims_fails_when_a_rule_blocks_codeo_refs doctor_ruleset_claims_fails_when_a_ruleset_cannot_be_read \
     doctor_priority_labels_ok_when_all_four_exist doctor_priority_labels_fail_names_the_missing_one \
     doctor_priority_labels_fail_when_labels_cannot_be_read doctor_priority_labels_say_nothing_when_off \
