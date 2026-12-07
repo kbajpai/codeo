@@ -504,3 +504,4 @@
 | `issue:308` | PATH leak in eight test files | backlog | 2026-12-07 |
 | `issue:309` | #298 wording notes | backlog | 2026-12-07 |
 | `issue:312` | agy as an opt-in second reviewer (qc, plan, issue, triage) | ready | 2026-12-07 |
+| `issue:314` | empty .PP in the codeo man page (manpage.test.sh) | backlog | 2026-12-07 |
