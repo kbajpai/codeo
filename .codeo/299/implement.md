@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-All six tasks of `docs/plans/2026-12-07-authorize-records-the-login-299.md` are built, reviewed and committed. Nothing is open; the next step is `/codeo:qc`.
+Round 2 (send-back from `qc.md` round 1) is built and committed: F1 and F2 are fixed. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -38,6 +38,24 @@ None.
 
 **Merge note.** #289, #292 and #293 also stamp `codeo`, `codeo.1` and `templates/containers.manifest` (Q3-Q5, proceed and coordinate): whichever pull request merges second rebases, takes the other's text and runs `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `bash scripts/containers.sh --force` again.
 
+### Round 2 — 2026-12-07
+
+(send-back from qc.md round 1)
+
+`sync-main.sh` printed `sync-main: the branch already contains origin/main`; `overlap.sh 299` printed nothing.
+
+**Findings checked against the code and the plan** (`superpowers:receiving-code-review`):
+- F1 (blocking) held: `.devcontainer/README.md:366` said `authorize` keeps the recorded login and only `install` writes it; `cmd_authorize` records the login `add` sends. Fixed in `ac12ad0`: the sentence now says it keeps the recorded login, records the login `add` sends when there is none, and refuses, writing nothing, when the two differ or when there is neither.
+- F2 (non-blocking) held: a start runs the tracker's `confirm` step and `codeo shell`/`codeo rm` on the holder ask `gh`, so a pool host needs `gh` signed in and readable under `sshd`. Fixed in `ac12ad0`: one bullet under *What `add` needs* in `.devcontainer/README.md` and one sentence in the *More hosts* paragraph of `docs/setting-up.md` (both pages the plan names).
+- F3, F4, F5, F6 not acted on: F3 (`docs/uninstalling.md:56`) and F4 (`docs/troubleshooting.md:30`) are pages the plan does not name, so they stay as the promised later work already recorded in `qc.md`'s Notes; F5 (`request_login`'s message and two comments in `codeo-serve.sh` and `codeo-container.sh`) is ruled out by the plan's Global Constraints, which keep `request_login` and its message as they are; F6 is a footprint gap in the plan, `/codeo:plan`'s.
+
+**Built.** `.devcontainer/README.md` (line 366 and the new bullet) and `docs/setting-up.md` (line 104), one sonnet implementer and one sonnet reviewer (no Critical or Important finding; the word diff is only the intended changes, the link resolves, the shared sentence is in the README once).
+
+**Build result.** The configured suite `shell` has `build` = `true`; it exits 0. The suites are `/codeo:qc`'s: this round changes two pages only, and the tests that read them (`codeo-help`, `readme`, `links`, `env-docs`, `quickstart`) passed in the implementer's run.
+
+**Deviations from the plan.** None; the round fixes statements on pages the plan names.
+
 ## Log
 
 - 2026-12-07 — implemented: plan docs/plans/2026-12-07-authorize-records-the-login-299.md, 6 tasks, build ok · cost: codeo 1.1.0 · 37m · sonnet-5-5 561k in + 14.9M cached / 74k out
+- 2026-12-07 — implemented round 2 (send-back from qc.md round 1): F1, F2 fixed, build ok · cost: codeo 1.1.0 · 3m · sonnet-5-5 84k in + 3.5M cached / 11k out
