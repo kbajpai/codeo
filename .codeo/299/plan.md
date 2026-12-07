@@ -74,6 +74,76 @@ test and one sentence in the README and the man page. Skip this when Q1 is not (
 **Answer:**
 Go with your picks — refuse, naming both logins, and write nothing. (The engineer's words in the session, "Go with your picks"; recorded here by the skill.)
 
+### Q3 — #289 changes the same `codeo` dispatcher, man page, manifest, README and test file: proceed beside it, or wait for it?
+
+**Why it matters:** #289 (branch `fix/289-harden-codeo-update-refuse-any`, assignee kbajpai, step
+`init`, plan not yet written) lists in its footprint these paths, which this plan also changes:
+
+- `glob:templates/containers/.devcontainer/codeo`
+- `glob:templates/containers/.devcontainer/codeo.1`
+- `glob:templates/containers.manifest`
+- `glob:.devcontainer/codeo`
+- `glob:.devcontainer/codeo.1`
+- `glob:.devcontainer/README.md`
+- `glob:tests/codeo-command.test.sh`
+
+The sentences differ (#289 is about `codeo update`; this plan adds an optional login argument to
+`codeo serve authorize` and its help and man page entry), but both give the man page, the `codeo`
+template and the manifest their next revision stamp, so the second pull request to merge conflicts
+in the stamps, the manifest and the rendered copies whatever the text says. The fix for the second
+one is mechanical: rebase, run `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and
+`bash scripts/containers.sh --force`. Sequencing would hold this fix behind a workflow that has not
+written its plan.
+
+**Options:** *proceed and coordinate* (recommended: the `codeo` and man page task goes last in
+this plan, and whichever pull request merges second rebases and re-stamps) · *sequence after #289* ·
+*re-scope* (drop the dispatcher and man page changes, which would leave `codeo serve authorize`
+unable to take the login the host needs).
+
+**Answer:**
+
+### Q4 — #292 changes the same `codeo` dispatcher, man page, manifest, README, test file and setup page: proceed beside it, or wait for it?
+
+**Why it matters:** #292 (branch `fix/292-fix-open-findings-local-build`, assignee kbajpai, step
+`init`, plan not yet written) lists in its footprint these paths, which this plan also changes:
+
+- `glob:templates/containers/.devcontainer/codeo`
+- `glob:templates/containers/.devcontainer/codeo.1`
+- `glob:templates/containers.manifest`
+- `glob:.devcontainer/codeo`
+- `glob:.devcontainer/codeo.1`
+- `glob:.devcontainer/README.md`
+- `glob:tests/codeo-command.test.sh`
+- `glob:docs/setting-up.md`
+
+#292 is about the local build of the container; its edits to the README and `docs/setting-up.md`
+are other sections than the pool paragraph and the *More hosts* paragraph this plan edits. The
+stamp and manifest conflict is the same mechanical one as in Q3, and a rebase can now have to
+absorb two other workflows' stamps.
+
+**Options:** *proceed and coordinate* (recommended: as for Q3, with the stamping commands run
+again after each rebase) · *sequence after #292* · *re-scope* (as for Q3).
+
+**Answer:**
+
+### Q5 — #293 changes `docs/setting-up.md` and the manifest: proceed beside it, or wait for it?
+
+**Why it matters:** #293 (branch `fix/293-fix-open-doctor-ruleset-documentation`, assignee
+kbajpai, step `plan`, plan file `docs/plans/2026-12-07-open-doctor-ruleset-doc-findings-293.md`
+drafted) lists in its footprint two paths this plan also changes:
+
+- `glob:docs/setting-up.md`
+- `glob:templates/containers.manifest`
+
+#293's `docs/setting-up.md` edits are about `codeo doctor` and the rulesets, in other paragraphs
+than the one this plan rewrites (step 3 of *Running on the host* and the *More hosts* paragraph at
+line 104), so a text conflict is unlikely; the manifest line conflict is the mechanical one above.
+
+**Options:** *proceed and coordinate* (recommended) · *sequence after #293* · *re-scope* (drop the
+`docs/setting-up.md` task from this plan and let the README and quickstart carry the change).
+
+**Answer:**
+
 ## Notes
 
 ### Footprint
@@ -98,3 +168,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-07 — Q1-Q2 raised · cost: codeo 1.1.0 · 1m · fable-5-2 87k in + 541k cached / 4k out
+- 2026-12-07 — Q1-Q2 answered by the engineer in the session ("Go with your picks"); footprint written; overlap raised as Q3-Q5 (#289, #292, #293) · cost: codeo 1.1.0 · 6m · fable-5-2 + sonnet-5-5, see usage.sh
