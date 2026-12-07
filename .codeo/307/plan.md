@@ -8,15 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q3 answered; the plan is approved and written (unstaged) at `docs/plans/2026-12-07-init-test-host-state-307.md`, and the footprint is committed under `### Q4 — Overlap with #293 on `glob:tests/init.test.sh`: confirm Q3's answer
-
-**Why it matters:** `overlap.sh` lists a pair as raised only when a question names both `#293` and its printed token, `glob:tests/init.test.sh`; Q3 named the path but not the token, so the check still prints it and the outcome cannot be written. This is the overlap Q3 already decided, with the same facts: #293 (`fix/293-fix-open-doctor-ruleset-documentation`, assignee kbajpai, step qc, waiting on `/codeo:implement`) edits `tests/init.test.sh` near lines 292, 330 and 452; this plan edits near lines 29 and 79; no `exclusive` resource is involved. If your answer differs from Q3's, the plan changes accordingly.
-**Options:** proceed and coordinate (recommended, as Q3 answered) · sequence after #293 · re-scope.
-
-**Answer:**
-Q4: proceed and coordinate (engineer, in the conversation, 2026-12-07).
-
-## Notes`. `overlap.sh` then printed `293	glob:tests/init.test.sh`, the same overlap Q3 settled, in a form Q3 does not quote; Q4 re-asks it with the printed token so the pair is recorded as raised. Nothing else is open. Outcome and the manpage issue wait on Q4.
+Round 1 done. Q1-Q4 answered, the plan is written (unstaged) at `docs/plans/2026-12-07-init-test-host-state-307.md`, and `## Outcome` is written. Next: review and commit the plan, then `/codeo:implement`. The `manpage.test.sh` issue (Q2) is still to be filed through `/codeo:issue`.
 
 ## Questions
 
@@ -49,9 +41,36 @@ Go with your picks (engineer, in the conversation, 2026-12-07: "Go with your pic
 **Answer:**
 Go with your picks (engineer, in the conversation, 2026-12-07: "Go with your picks then /codeo:plan"): proceed and coordinate.
 
+### Q4 — Overlap with #293 on `glob:tests/init.test.sh`: confirm Q3's answer
+
+**Why it matters:** `overlap.sh` lists a pair as raised only when a question names both `#293` and its printed token, `glob:tests/init.test.sh`; Q3 named the path but not the token, so the check still prints it and the outcome cannot be written. This is the overlap Q3 already decided, with the same facts: #293 (`fix/293-fix-open-doctor-ruleset-documentation`, assignee kbajpai, step qc, waiting on `/codeo:implement`) edits `tests/init.test.sh` near lines 292, 330 and 452; this plan edits near lines 29 and 79; no `exclusive` resource is involved. If your answer differs from Q3's, the plan changes accordingly.
+**Options:** proceed and coordinate (recommended, as Q3 answered) · sequence after #293 · re-scope.
+
+**Answer:**
+Q4: proceed and coordinate (engineer, in the conversation, 2026-12-07).
+
 ## Notes
 
 - The issue's description says the row appears "on a host whose image was built from a different Dockerfile than the clone's". Finding 1 above is the precise cause; the fix under Q1's recommended option satisfies all four criteria as written either way.
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-07-init-test-host-state-307.md` (unstaged, awaiting the engineer's commit) |
+| Shape | plan under `docs/plans/`; no reference doc, no ADR (one small decision, recorded here) |
+
+**Cause.** Doctor prints its `image` row only inside a container, and compares the container's recorded Dockerfile hash with the Dockerfile in the clone it runs in. In `tests/init.test.sh` that clone is the scratch project, whose rendered Dockerfile never matches the container's image, so the case fails in every codeo container, rebuilt or not. Outside a container the row is absent and the case passes.
+
+**Decisions.**
+- Q1: mask `CODEO_DOCKERENV`, `CODEO_CONTAINERENV` and `CODEO_SANDBOX_MARK` for the whole file (as `tests/doctor.test.sh:101-102` does); keep the exact count of 8; add an assertion that no `image` row is printed. Rejected: tolerating a ninth `image` line (the result would still vary by host and hide an `image` regression); masking for the one case only (other doctor-running cases would still see the host).
+- Q2: `tests/manpage.test.sh` (`mandoc` warning at `.devcontainer/codeo.1:191`, an empty `.PP`) also fails at base. Filed as its own issue and listed in #307 (plan Task 3), which criterion 4 allows. Rejected: fixing it on this branch (widens #307 past `init.test.sh`).
+- Q3, Q4: overlap with #293 on `tests/init.test.sh`: proceed and coordinate. The hunks do not touch; whichever branch merges second re-counts the case's fail lines.
+- A `changelog.d/307.md` fragment is written, as every fix since #292 has.
+
+**Documentation.** No page under `docs/` moves; no wiki module. The one documentation task is the changelog fragment.
+
+**Intake questions resolved here.** None; `init.md` listed none open.
 
 ### Footprint
 
@@ -62,12 +81,9 @@ exclusive:  none
 sequenced:  beside #293 — tests/init.test.sh (Q4)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-07 — Q1-Q2 raised · cost: codeo 1.1.0 · 11m · fable-5-2 65k in + 560k cached / 4k out
 - 2026-12-07 — Q1-Q2 answered; Q3 raised (overlap with #293 on tests/init.test.sh) · cost: codeo 1.1.0 · 1m · sonnet-5-5 78k in + 208k cached / 2k out
 - 2026-12-07 — plan approved and written; Q4 raised (overlap.sh token `glob:tests/init.test.sh` for #293) · cost: codeo 1.1.0 · 12m · sonnet-5-5 95k in + 1.1M cached / 12k out
+- 2026-12-07 — planned: docs/plans/2026-12-07-init-test-host-state-307.md · cost: codeo 1.1.0 · 16m · sonnet-5-5 104k in + 2.3M cached / 18k out
