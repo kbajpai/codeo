@@ -116,19 +116,23 @@ check_agreement() {
     done
 }
 
-# check_single_key <file> <key> <path>   refuses (exit 1) unless exactly one object in the parsed <file>, at any
-# depth, has <key> and that one sits at <path> (a jq path such as .plugin.ref) holding a string.
+# check_single_key <file> <key> <path>   refuses (exit 1) unless <key> occurs exactly once in <file>, counted both in the
+# parsed JSON (any depth) and in the raw text (jq collapses a key written twice in one object), and that one sits at <path>
+# (a jq path such as .plugin.ref) holding a string.
 check_single_key() {
-    local file=$1 key=$2 path=$3 n
-    n=$(jq --arg k "$key" '[.. | objects | select(has($k))] | length' "$file") || die "could not read $file"
-    if [[ $n != 1 ]] || ! jq -e "$path | strings" "$file" >/dev/null 2>&1; then
-        die "$file has $n \"$key\" keys, expected exactly one at $path"
+    local file=$1 key=$2 path=$3 parsed raw n
+    parsed=$(jq --arg k "$key" '[.. | objects | select(has($k))] | length' "$file") || die "could not read $file"
+    raw=$({ grep -o "\"$key\"[[:space:]]*:" "$file" || true; } | wc -l | tr -d '[:space:]')
+    n=$(( raw > parsed ? raw : parsed ))
+    if [[ $n != 1 ]]; then
+        die "$file has $n \"$key\" keys, expected exactly one"
     fi
+    jq -e "$path | strings" "$file" >/dev/null 2>&1 || die "$file has \"$key\" but not as a string at $path"
 }
 
 # set_key <file> <path> <value>   sets <path> in <file> to the string <value> with jq, through <file>.new.
 set_key() {
-    jq --arg v "$3" "$2 = \$v" "$1" > "$1.new" && mv "$1.new" "$1" || die "could not set $2 in $1"
+    jq --arg v "$3" "$2 = \$v" "$1" > "$1.new" && mv "$1.new" "$1" || { rm -f "$1.new"; die "could not set $2 in $1"; }
 }
 
 # move_versions <version-without-v> <date>   after checking that each key occurs exactly once, rewrites the plugin version

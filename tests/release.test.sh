@@ -145,17 +145,26 @@ for pair in ".claude-plugin/plugin.json:version" ".codeo/config.json:ref"; do
     assert_eq "rc $key" 1 "$rc"
     assert_contains "names file $key" "$file" "$err"
     assert_contains "names key $key" "\"$key\"" "$err"
-    assert_contains "names count $key" "2" "$err"
+    assert_contains "names count $key" "has 2 \"$key\" keys" "$err"
     assert_eq "release: line $key" "release:" "${err%% *}"
     assert_clean
 done
-repo=$(new_release_repo)
-jq '.extra = {"ref": "x"}' "$repo/.codeo/config.json" > "$repo/.codeo/config.json.new"
-mv "$repo/.codeo/config.json.new" "$repo/.codeo/config.json"
-commit_all "second ref"
-rr prepare v99.0.0 --date 2026-12-02
-assert_eq "rc plugin untouched" 1 "$rc"
-assert_clean
+
+case_desc=refuses_the_same_key_written_twice_in_one_object
+for pair in ".claude-plugin/plugin.json:version" ".codeo/config.json:ref"; do
+    file=${pair%%:*} key=${pair##*:}
+    repo=$(new_release_repo)
+    # jq collapses a repeated key, so the duplicate is written into the text by hand, just before the real one.
+    sed -i -E "0,/^( *)\"$key\": *\"[^\"]*\",?\$/s//\1\"$key\": \"0.0.1\",\n&/" "$repo/$file"
+    jq empty "$repo/$file" || { echo "FAIL: fixture for $file is not JSON" >&2; exit 1; }
+    [[ $(grep -c "\"$key\" *:" "$repo/$file") == 2 ]] || { echo "FAIL: fixture for $file does not hold the key twice" >&2; exit 1; }
+    commit_all "duplicate $key"
+    rr prepare v99.0.0 --date 2026-12-02
+    assert_eq "rc dup $key" 1 "$rc"
+    assert_contains "names file dup $key" "$file" "$err"
+    assert_contains "names count dup $key" "has 2 \"$key\" keys" "$err"
+    assert_clean
+done
 
 case_desc=accepts_pin_agreeing_with_version
 repo=$(new_release_repo)
