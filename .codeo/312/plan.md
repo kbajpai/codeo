@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Exploration is finished (conventions for config keys, doctor checks, stubbed tests, skill lint, the rules inventory, documentation tests, and the footprints of the other workflows in flight). Five questions are open; drafting waits on them. Q2 needs output from agy on the engineer's host, which this session cannot produce: `agy` is not installed here.
+Round 1. Exploration is finished (conventions for config keys, doctor checks, stubbed tests, skill lint, the rules inventory, documentation tests, and the footprints of the other workflows in flight). Q1 is answered: container provisioning is in scope, agy stays optional, and a missing sign-in is a warning that asks. Q2-Q7 are open; drafting waits on them. Q2 and Q6 need output from agy on the engineer's host, which this session cannot produce: `agy` is not installed here.
 
 ## Questions
 
@@ -18,6 +18,7 @@ Round 1. Exploration is finished (conventions for config keys, doctor checks, st
 **Options:** *out of scope: the engineer installs and signs in to agy in whatever environment runs the skill, documented in the new section and in troubleshooting, with provisioning filed as a follow-up through `/codeo:issue`* (my recommendation) · *in scope: add agy to the container templates and say how its sign-in reaches the container*.
 
 **Answer:**
+In scope (answered in the conversation, 2026-12-07): "Yes, like we do for Claude, we should be able to login to agy. Also, it should be optional. If engineer choses to not do that at the begining, they can mid flight. If agy is not logged-in, skill would just give a warning & ask if agy is needed or not, and based on the answer proceed."
 
 ### Q2 — What does agy print and exit with, in the cases the failure messages must tell apart?
 
@@ -51,7 +52,33 @@ Please run these where agy is installed and paste the results:
 
 **Answer:**
 
+### Q6 — How is agy installed in the container, and how does the engineer sign in to it from there?
+
+**Why it matters:** Q1's answer puts provisioning in scope, and it should work as Claude's does. Claude is installed in `templates/containers/.devcontainer/Dockerfile` (`curl -fsSL https://claude.ai/install.sh | bash`, then `claude --version` to fail the build if nothing installed), its state lives on the issue's volume (`CLAUDE_CONFIG_DIR=/workspaces/.claude` at run time), and `.devcontainer/scripts/devcontainer-start.sh` ends by printing a TODO list that names the logins still to do. Three things decide the tasks, and only you can answer them:
+1. **The install method.** I do not know agy's installer. Is it a one-line installer URL, a package, or a download? Does its first run write state into the home directory that should not be baked into the image (as Claude's does)?
+2. **Whether the image carries it for everyone.** Baking agy into every image makes it optional only at sign-in time. The alternative is an opt-in, so an engineer who never wants agy pays nothing in image size or build time.
+3. **The sign-in itself.** What is the sign-in command, and does it work in a container with no browser (a device-code or paste-a-code flow, as `sbx login` uses), or does it need a browser on the same machine? The answer decides whether `! agy <login command>` typed in the session works, which is how a mid-flight sign-in would be done.
+Also: where agy keeps its sign-in (Q2 item 4) decides whether it must be pointed at the volume the way `CLAUDE_CONFIG_DIR` points Claude's, so a rebuilt container does not lose it.
+**Options for 2:** *baked into the image like Claude, sign-in optional, with an "agy: not signed in (optional)" TODO shown only when agy is installed and not signed in* (my recommendation, subject to the size of the install) · *an opt-in build argument or `devcontainer.json` setting, so the default image does not carry agy* · *installed on demand by the first review that needs it, with the engineer's yes*.
+
+**Answer:**
+
+### Q7 — #289 and #293 overlap the container template files this now touches. How do we proceed?
+
+**Why it matters:** with provisioning in scope the plan edits `templates/containers/.devcontainer/Dockerfile`, `.devcontainer/scripts/devcontainer-start.sh`, `docs/container-templates.md` and the stamps in `templates/containers.manifest` (every change to a template file is restamped with `scripts/containers.sh --stamp`, which rewrites that manifest). #289 (`fix/289-harden-codeo-update-refuse-any`, assignee kbajpai, step `implement`) lists `templates/containers.manifest`; #293 (`fix/293-fix-open-doctor-ruleset-documentation`, assignee kbajpai, step `qc`) lists `templates/containers.manifest`, `.devcontainer/scripts/devcontainer-start.sh` and `docs/container-templates.md`. The manifest is one line per file, so three branches each restamping it conflict textually even when no two changed the same template file. This is separate from Q4, which is about `skill:doctor`.
+**Options:** *proceed and coordinate: the container tasks sit last in the plan, and the manifest is restamped from a fresh rebase after #289 and #293 merge, never merged by hand* (my recommendation) · *sequence after #289 and #293: nothing is implemented until both merge* · *re-scope: leave provisioning to a follow-up issue* (this reverses Q1's answer, so it needs your say-so).
+
+**Answer:**
+
 ## Notes
+
+Q1 was answered in the conversation, so Q1's scope grew: the plan now covers the container image, the start script's sign-in reminder and the documentation for both (Q6, Q7, and a bigger bearing on Q5).
+
+How a missing sign-in is handled at run time, following Q1's answer (my reading; correct me): when agy is installed but not signed in, the skill says so as a warning, names the choice, and asks whether agy is wanted. The same thing happens for a missing install (named as such). The answer decides the next step, and nothing is run on agy until the engineer says yes:
+- `qc` with "agy" only: *sign in now and retry* (the engineer signs in mid-flight, e.g. `! agy <login command>`) · *switch to Claude* · *stop*. Skipping the review is not offered, because a round whose only requested reviewer is missing has had no independent review and does not pass (an acceptance criterion).
+- `qc` with "agy & claude": *sign in now and retry* · *go on with Claude's review alone*, recorded in `qc.md` as agy's block "not run: <cause>".
+- `plan`, `issue` and `triage`: *sign in now and retry* · *go on without agy*, recorded in the dossier as "agy not run: <cause>".
+The same question is asked for the other failure causes (timeout, agy's own error, unusable output), with "retry" in place of "sign in now". Nothing falls back silently.
 
 Calls I am making unless you say otherwise (they decide nothing the questions above do not already cover):
 - **Helper.** One script, `scripts/review.sh`, owns the whole agy call: it builds the scratch directory outside the repository, copies in only the files the skill names, refuses any path under `.codeo/`, prints the files and byte counts before the call, runs `agy` under `timeout` with `--print='…'`, `--output-format json --json-schema`, removes the scratch directory on every exit, and prints findings JSON or one `codeo: agy: <cause>` line with a distinct exit code per cause. The skills never build an agy command line themselves.
@@ -70,3 +97,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-07 — Q1-Q5 raised · cost: codeo 1.1.0 · 6m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 310k in + 4.2M cached / 35k out
+- 2026-12-07 — Q1 answered in the conversation and recorded; Q6-Q7 raised · cost: codeo 1.1.0 · 12m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 327k in + 5.1M cached / 44k out
