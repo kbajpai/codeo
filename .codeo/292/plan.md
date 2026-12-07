@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 are answered. The plan was approved and is written (unstaged) at `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`. Footprint committed; `overlap.sh` found seven overlaps with #293, raised as Q4. Q4 is answered; #289 overlaps in seven more files, raised as Q5. The outcome waits for the answer.
+Q1-Q3 are answered. The plan was approved and is written (unstaged) at `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`. Footprint committed; `overlap.sh` found seven overlaps with #293, raised as Q4. Q1-Q6 are answered and the outcome is written. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -105,6 +105,24 @@ My calls for the draft, each open to correction at the review gate:
 
 Other workflows in flight (`inflight.sh --except 292`, 2026-12-07): #289, #293 and #299 are all at `init` with no footprint and no changed files, so there is nothing to compare yet; `overlap.sh` runs again once this footprint is written.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-07-fix-open-findings-local-build-292.md` (unstaged until the engineer commits it) |
+| Shape | an executable plan under `docs/plans/`, eight tasks, each test first; no reference doc |
+
+**Decisions.**
+- Q1: `home` uses the local checkout only on the base branch, as `issue` does on its branch; otherwise it builds the base branch from the remote and the reason names the checkout's branch. `CODEO_CONTEXT` still wins. Rejected: refusing, and keeping local while naming the branch.
+- Q2: the export limit (no hash where Docker cannot export a remote context) is documented, not fixed. Rejected: a second fetch with git.
+- Q3: `mandoc` joins codeo's own section of `.devcontainer/Dockerfile` (not the template Dockerfile). Rejected: a host task, and leaving the render out.
+- Q4-Q6: proceed and coordinate beside #293, #289 and #299; the second to merge re-runs `tools/man-embed.sh` and `containers.sh --stamp --force`. Rejected: sequencing, re-scoping.
+- My calls, recorded under Notes: `CDPATH= cd --`, the git-unusable reason text, `changelog.d/292.md` instead of the released `changelog.d/273.md`, the `core.sshCommand` and `GIT_SSH` handling, the export trap, the worktree folder, `--container` in the fix text, the shorter `cannot verify` texts.
+
+**Documentation the plan changes.** `.devcontainer/README.md`, `docs/setting-up.md`, `docs/container-templates.md`, `docs/troubleshooting.md`, `codeo`'s help text, `codeo.1`, `changelog.d/292.md`.
+
+**Intake questions resolved.** None.
+
 ### Footprint
 
 ```
@@ -114,12 +132,9 @@ exclusive:  none
 sequenced:  beside #293 — shares the manifest, start script, two test files and three pages, on different passages; the second to merge rebases and re-runs containers.sh --stamp (Q4); beside #289 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh and .devcontainer/README.md on different passages; the second to merge re-runs tools/man-embed.sh and containers.sh --stamp (Q5); beside #299 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh, .devcontainer/README.md and docs/setting-up.md on different passages; same coordination (Q6)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-07 — Q1-Q3 raised · cost: codeo 1.1.0 · 2m · fable-5-2 129k in + 966k cached / 9k out
 - 2026-12-07 — Q1-Q3 answered with the question tool; draft written to `.codeo/292/plan-draft.md` for review; `engineering:system-design` and `engineering:architecture` are not installed, so the decision table was written directly · cost: codeo 1.1.0 · 8m · fable-5-2 161k in + 2.1M cached / 38k out
 - 2026-12-07 — plan approved and written to `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`; footprint committed; Q4 raised (overlap with #293)
+- 2026-12-07 — planned: docs/plans/2026-12-07-fix-open-findings-local-build-292.md; overlaps with #293, #289 and #299 answered beside (Q4-Q6) · cost: codeo 1.1.0 · 20m · fable-5-2 182k in + 2.3M cached / 39k out · sonnet-5-5 183k in + 2.4M cached / 11k out
