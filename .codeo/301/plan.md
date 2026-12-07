@@ -8,11 +8,7 @@
 
 ## Where this stands
 
-Planned. Q1-Q3 are answered and the plan is approved; see ## Outcome. Next: /codeo:implement.
-the code reads 61 `CODEO_*` variables, and 24 of them (not 5) are in no documentation page, so the
-new test cannot pass on the issue's list alone. Q1-Q3 decide what the test counts as "documented",
-what happens to the 19 variables the issue does not name, and how far the test reaches. The draft
-waits for all three.
+Planned. Q1-Q3 are answered and the plan is approved; see `## Outcome`. Next: `/codeo:implement`.
 
 ## Questions
 
