@@ -342,6 +342,33 @@ case_serve_names_who_runs_the_pool_verbs() {
     [[ "$(<"$repo/.devcontainer/codeo.1")" == *"holds"*"\\fIN\\fR is what the holder lookup"* ]] || fail "man page lacks the holds sentence"
 }
 
+h_norm_login() {
+    local t=$1
+    t=${t//\`/}
+    t=${t//\\fB/}
+    t=${t//\\fR/}
+    t=${t//\\fI/}
+    t=${t//\\-/-}
+    tr -s ' \t\n' ' ' <<<"$t"
+}
+
+case_serve_login_sentence_is_the_same_everywhere() {
+    h_setup
+    h_run "$script" help serve
+    [[ "$h_status" -eq 0 ]] || fail "status $h_status"
+    local sentence='add sends your GitHub login; authorize records it when the host has none and refuses when the host records another'
+    local raw_man man readme help_text
+    raw_man=$(<"$repo/templates/containers/.devcontainer/codeo.1")
+    help_text=$(h_norm_login "$h_out")
+    man=$(h_norm_login "$raw_man")
+    readme=$(h_norm_login "$(<"$repo/.devcontainer/README.md")")
+    [[ $help_text == *"$sentence"* ]] || fail "help serve lacks the sentence"
+    [[ $man == *"$sentence"* ]] || fail "man page lacks the sentence"
+    [[ $readme == *"$sentence"* ]] || fail "README lacks the sentence"
+    [[ $raw_man == *'[\fIlogin\fR]'* ]] || fail "man page lacks [\\fIlogin\\fR]"
+    [[ $raw_man != *'(not \fBcodeo serve install\fR)'* ]] || fail "man page keeps the install parenthesis"
+}
+
 cases=(
     case_serve_names_who_runs_the_pool_verbs
     case_overview_forms_agree
@@ -366,6 +393,7 @@ cases=(
     case_help_unknown_command_names_the_overview
     case_overview_and_open_pages_state_status_and_code
     case_command_help_needs_nothing
+    case_serve_login_sentence_is_the_same_everywhere
 )
 for case_name in "${cases[@]}"; do
     "$case_name"
