@@ -10,7 +10,7 @@
 
 Tasks 1-7, 9 and 10 of the plan are committed (`b68f4a4` through `2ad9b0c`), each through its own review, and a whole-branch review plus one fix wave came back clean. The configured build (`true`) and `bash scripts/containers.sh --check` pass, and the whole suite (`bash tests/run.sh`) ends `all cases passed`.
 
-Task 8 (the `qc-verdict.yml` fix) is deliberately left out (Q1, option A). Ready for `/codeo:qc`.
+Round 2 (after `/codeo:qc` round 1) is done: every blocking finding is fixed and reviewed. Task 8 (the `qc-verdict.yml` fix) stays out (Q1, option A). Ready for `/codeo:qc`.
 
 ## Questions
 
@@ -48,7 +48,32 @@ Go with your picks (the engineer, in the session on 2026-12-07): option A. Merge
 
 **Deviations from the plan:** Task 8 not built (above); Task 9 and 10 also edited `docs/updating.md`, `docs/skills.md` and `docs/setting-up.md` sample output, which were false against the code.
 
+### Round 2 — 2026-12-07
+(send-back from qc.md round 1)
+
+Step 2a: `sync-main.sh` found the branch already containing `origin/main`; `overlap.sh 293` printed nothing new (Q1 and Q2 of `qc.md` are answered).
+
+**Built** (commits `cd53609`, `9259b52`, `a6580ad`, `ee669f4`), one fix per blocking finding of QC round 1, each test first where code changed, then reviewed with no open finding:
+- F2: `tests/rulesets.test.sh` runs `doctor.sh` and `tools/rulesets.sh check` on one fixture (exclude, wildcard include, `refs/tags/*`), agreeing-ok and agreeing-fail. The probes stay as they were; the `ruleset-branches` entry says why doctor and `check` can differ on a one-segment wildcard include.
+- F3: the `ruleset-bypass` ok line, the sample in `docs/setting-up.md` and the `ci.requiredChecks` row say `always` or `exempt`.
+- F4: the pages say doctor recognises only `~ALL`, `~DEFAULT_BRANCH`, `*`, `**` and `?`, and does not match a ruleset written with `[...]` or `**/`. The matcher is unchanged.
+- F5: doctor runs `git ls-remote --symref` without `timeout` where it is missing, with a test on a PATH without it.
+- F6: `tools/rulesets.sh` lists rulesets with `--paginate`, so `check` and `apply` see every page; test on a second page.
+- F7: `ruleset-tags` is judged by `plugin.repo` before the rulesets are read: `ok … not checked` for an unset or another-repository pin even when `gh` is missing or the rulesets are unreadable; it fails with the cause only for this repository's own pin. An existing consumer-project test that expected the failure was changed to expect the `ok` row.
+- F8: `docs/setting-up.md` names the `plugin.sha` note, when it prints and where.
+- F11: `docs/skills.md` names the four rows that use the matcher and has the comma.
+- `changelog.d/293.md` has bullets for the bypass text, the `timeout` fallback and the pagination, and its `plugin-pin` bullet says what the message tells you to do.
+
+**Pages changed:** `docs/troubleshooting.md`, `docs/configuration.md`, `docs/setting-up.md`, `docs/skills.md`, `changelog.d/293.md`.
+
+**Build:** the `shell` suite has no `build`; nothing to run. `bash tests/run.sh` ends `all cases passed`; `bash scripts/containers.sh --check` exits 0 (`.devcontainer/scripts/devcontainer-start.sh` unchanged, stamp stays at 4). No environment, so no deploy.
+
+**Not changed (QC's non-blocking findings):** F1 (Task 8 and the `ci.yml` job: the follow-up, still to be filed with `/codeo:issue` in the home checkout), F9 (`docs/skills.md` and `docs/updating.md` outside the plan's footprint), F10 (`ruleset-claims` probes one `codeo-live` shape) and F12 (CODEOWNERS owner compare is case-sensitive).
+
+**Deviations from the plan:** none beyond Round 1's Task 8. `tests/doctor.test.sh` now runs about 85 seconds by itself.
+
 ## Log
 
 - 2026-12-07 — Tasks 1-7, 9, 10 implemented and reviewed, Task 8 blocked, Q1 raised · cost: codeo 1.1.0 · 156m · sonnet-5-5 1.7M in + 38.8M cached / 200k out
 - 2026-12-07 — Q1 answered (option A); implemented and handed off to /codeo:qc · cost: codeo 1.1.0 · 171m · sonnet-5-5 1.8M in + 39.4M cached / 206k out
+- 2026-12-07 — round 2: sent back by qc round 1, F2-F8 and F11 fixed and reviewed · cost: codeo 1.1.0 · 31m · sonnet-5-5 188k in + 6M cached / 38k out
