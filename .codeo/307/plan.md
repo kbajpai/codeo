@@ -14,6 +14,7 @@ Round 1. Q1-Q3 answered; the plan is approved and written (unstaged) at `docs/pl
 **Options:** proceed and coordinate (recommended, as Q3 answered) · sequence after #293 · re-scope.
 
 **Answer:**
+Q4: proceed and coordinate (engineer, in the conversation, 2026-12-07).
 
 ## Notes`. `overlap.sh` then printed `293	glob:tests/init.test.sh`, the same overlap Q3 settled, in a form Q3 does not quote; Q4 re-asks it with the printed token so the pair is recorded as raised. Nothing else is open. Outcome and the manpage issue wait on Q4.
 
@@ -58,7 +59,7 @@ Go with your picks (engineer, in the conversation, 2026-12-07: "Go with your pic
 files:      tests/init.test.sh, changelog.d/307.md, docs/plans/2026-12-07-init-test-host-state-307.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #293 — tests/init.test.sh (Q3)
+sequenced:  beside #293 — tests/init.test.sh (Q4)
 ```
 
 ## Outcome
