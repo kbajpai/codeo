@@ -1,0 +1,24 @@
+# Issue #301 — close
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/301 |
+| Branch | `docs/301-document-every-codeo-variable-code` |
+| Updated | 2026-12-07 |
+
+## Where this stands
+
+`/codeo:qc` round 2 is clear. Before the pull request opens, one overlap with another workflow needs the engineer's answer (Q1). Next: answer Q1, then `/codeo:close` again.
+
+## Questions
+
+### Q1 — #298 changes the same files as this branch. Proceed and coordinate, sequence after #298, or re-scope?
+
+**Why it matters:** `overlap.sh 301` prints, for #298: `.devcontainer/README.md`, `.devcontainer/codeo`, `.devcontainer/codeo.1`, `docs/setting-up.md`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo`, `templates/containers/.devcontainer/codeo.1`, `tests/manpage.test.sh`. #298 is `docs/298-correct-stale-doc-statements-left`, assigned to kbajpai, at the plan step (working), and `inflight.sh` says: "both stamp templates/containers/.devcontainer/codeo.1 and codeo and rewrite templates/containers.manifest; both edit docs/setting-up.md, .devcontainer/README.md (Q1); beside #301 — both add cases to tests/manpage.test.sh's cases array (Q5)". The first of the two to merge leaves the second with a conflict on the stamps, the manifest and `tests/manpage.test.sh`. This branch is through QC; #298 has not started implementing, so it is the cheaper one to move.
+**Options:** proceed and coordinate: open this pull request now and let #298 merge `origin/<base>` after it lands (recommended) · sequence after #298: hold this pull request until #298 merges, then send this back through `/codeo:implement` and `/codeo:qc` · re-scope: drop the template, stamp and manifest changes from this branch.
+
+**Answer:**
+
+## Log
+
+- 2026-12-07 — Q1 raised (overlap with #298) · cost: codeo 1.1.0 · 0m · sonnet-5-5 29k in + 234k cached / 812 out
