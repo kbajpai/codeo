@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is done: all eight plan tasks are built and committed (`431834e` to `d015085`), the configured build (`true`) passes, and nothing is open. Next: `/codeo:qc`.
+Round 2 is done: Tasks 9 and 10 are built, committed and pushed (`4745052`, `2642e53`), and the build passes. Nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -52,6 +52,24 @@ None.
 
 **Rulings I made:** the pre-flight scan found no conflict between tasks; its two rulings were that Task 2 updates every expectation of the export build line the stub changed, and that the repeated `--stamp` and `--force` regenerate the manifest each time with `--check` last. Deployed revision: none (no shared environment is configured).
 
+### Round 2
+
+2026-12-07
+(after plan.md round 2)
+
+**Built (two tasks, each reviewed by a fresh reviewer on the subagent model; both approved with no Critical or Important finding):**
+9. `4745052` — five one-line edits answering qc round 1's F1-F4: `docs/quickstart.md:168` says the image is built from the clone when it is on the base branch and from the base branch on the remote otherwise; `docs/updating.md:126` names `codeo issue <N> --container --rebuild`; the README's `unverifiable` row and `docs/troubleshooting.md`'s `image` entry name an export that held no Dockerfile as a cause; `changelog.d/292.md` drops the origin clause that described existing behaviour. Its proof (`links`, `readme`, `changelog`, `cmd-mode`, and two greps that print nothing) passed.
+10. `2642e53` — F5 and F6: the doctor mismatch case picks its expected fix text with `[[ $folder =~ -([0-9]+)$ ]]` in the order `image-check.sh` uses; `an_interrupted_build_leaves_no_export_directory` probes whether SIGINT can be trapped and prints `skip: SIGINT is ignored here, the INT half cannot run` and runs TERM only when it cannot. The reviewer ran the probe's shape under `bash -c 'bash probe.sh & wait'` and saw the skip branch taken; `doctor`, `cmd-mode` (also run asynchronously) and `pipefail-safe` passed.
+
+**Documentation pages changed:** `docs/quickstart.md`, `docs/updating.md`, `.devcontainer/README.md`, `docs/troubleshooting.md`, `changelog.d/292.md`.
+
+**Build result:** the configured suite `shell` has build `true`; it exited 0. No template or managed script changed, so no stamp and no manifest change.
+
+**Deviations from the plan:** none in the code or pages. Process: no separate whole-branch review was run for this round, because it is two small reviewed tasks and `/codeo:qc`'s independent review of the branch follows. QC F7 (`tests/init.test.sh` inside a codeo container) is not in this round, as the plan says.
+
+**Rulings I made:** the pre-flight found no conflict between Tasks 9 and 10 (no shared file; Task 9 first); and the ruling above to skip the whole-branch review for this round, which costs one step's delay if a cross-task defect exists.
+
 ## Log
 
 - 2026-12-07 — round 1: eight tasks built, build passes, three reviews approved, final review with fixes then approved; deviations and the `init.test.sh` finding recorded · cost: codeo 1.1.0 · 51m · sonnet-5-5 831k in + 24M cached / 118k out
+- 2026-12-07 — round 2: tasks 9 and 10 built (the quickstart, updating, README, troubleshooting and changelog sentences; the doctor test pattern and the SIGINT probe), build passes, two reviews approved · cost: codeo 1.1.0 · 6m · sonnet-5-5 291k in + 3.9M cached / 18k out
