@@ -8,19 +8,7 @@
 
 ## Where this stands
 
-Explored `scripts/doctor.sh`, `tools/rulesets.sh`, `.devcontainer/scripts/plugins.sh`, both workflows, the ruleset files, and the #201 and #272 dossiers the issue cites. Nothing is drafted yet: Q1-Q6 are open. Q1 comes from a finding the issue does not know about: the standalone `qc-verdict.yml` workflow has never run successfully, so removing the head-run job today would leave the required check with no reporter.
-
-Checked against the tree and found already correct, so the plan will report them and not edit them: the "27-line output" (`docs/setting-up.md:138` says 29 and the block holds 29 lines) and the count and naming of doctor's conditional checks in `docs/skills.md:320` (it names four, `tools` among them). Still open as the issue lists them: the `skipped:` row lists (they omit `ruleset-tags`, and also `ruleset-claims`, which was added since), the `labelTypes` claim, the `plugin.sha` row, the integration-id comment, the `plugin-pin` "behind" message, `skills/doctor/SKILL.md`, and every #272 item.
-
-Calls I made that need no answer unless you disagree:
-- Ruleset matching in `doctor` is done by testing sample refs (`refs/heads/<base>`, `refs/heads/feat/1-x`, `refs/tags/v1.2.3`, `refs/heads/codeo-claim/1`, …) against each ruleset: it applies when an `include` pattern matches (`~ALL`, `~DEFAULT_BRANCH`, or a glob where `*` stops at `/` and `**` does not) and no `exclude` pattern does. One matcher serves every ruleset row.
-- `tools/rulesets.sh check` compares `conditions` for equality and requires each rule in the file to exist live with the same values (GitHub's extra default fields are allowed); no string is matched by substring.
-- "Checks the CODEOWNERS owner" means each required path's line names `@<repo.owner>` from the config.
-- `ruleset-bypass` fails `exempt` as it fails `always`; ruleset lists are read with pagination.
-- An empty `plugin.sha` counts as unset in `doctor`, as in `plugins.sh`.
-- A `tools` entry with an embedded newline is read as one entry by the start script (and so skipped as not a command name; `doctor` reports it).
-
-Other workflows in flight: #289, #292 and #299 are each at `init` with no footprint and no changed files, so there is nothing to compare yet and no overlap question is raised.
+Q1-Q6 are answered (all "go with your picks"). The plan is drafted at `.codeo/293/plan-draft.md` (ten tasks, one pull request) and waits for the engineer's approval; nothing is written under `docs/plans/` until then. The startup failure of `qc-verdict.yml` has no reason in the API, so Task 8 starts with a probe branch to find it and stops back to the engineer if the cause is not in the file. Two issue items are already correct in the tree and are reported, not edited: the "27-line output" (the page says 29 and the block holds 29) and `docs/skills.md:320` (it already counts and names `tools`).
 
 ## Questions
 
@@ -36,6 +24,7 @@ The API does not give the reason for a startup failure. Please open https://gith
 - **C — prove the fix first in a scratch repository, then B.** You (on your host) push the fixed workflow to a throwaway repository and open a pull request there; once it reports success, this pull request carries both changes. Costs a manual step now, removes most of B's risk.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, two pull requests. This issue fixes the workflow and keeps the `ci.yml` job; the removal goes to a follow-up issue filed through `/codeo:issue`. The startup-failure reason was not supplied, so the plan finds it itself.
 
 ### Q2 — Should the default branch's `plugin.sha` bind a checkout's pin?
 
@@ -46,6 +35,7 @@ The API does not give the reason for a startup failure. Please open https://gith
 - **C — fully binding.** The checkout's `plugin.ref` and `plugin.sha` must equal the default branch's. A release-bump branch then cannot install its own pin until it merges.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, not binding; the docs say so.
 
 ### Q3 — Should `ruleset-tags` fail in a project that only consumes codeo?
 
@@ -56,6 +46,7 @@ The API does not give the reason for a startup failure. Please open https://gith
 - **C — drop the row outside this repository.** Nothing is printed elsewhere; the row count then varies by project.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, checked only where the pin names this repository.
 
 ### Q4 — What should the `ruleset` row do with a required check that is not from GitHub Actions?
 
@@ -66,6 +57,7 @@ The API does not give the reason for a startup failure. Please open https://gith
 - **C — a config key.** `ci.requiredChecksApp` names the integration id to expect (default 15368). One more key in `lib/config-keys.tsv` and the docs.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, Actions only for `qc-verdict`; any pinned app for the rest.
 
 ### Q5 — May `doctor` use the network to find the default branch's config?
 
@@ -75,6 +67,7 @@ The API does not give the reason for a startup failure. Please open https://gith
 - **B — the fallback and the fetch.** `doctor` does exactly what `plugins.sh` does. They always agree, but `doctor` then updates `origin/<branch>` and can take up to 40 seconds offline.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, the fallback without a fetch.
 
 ### Q6 — One pull request for everything else, or split by area?
 
@@ -84,6 +77,7 @@ The API does not give the reason for a startup failure. Please open https://gith
 - **B — split.** This issue keeps the ruleset and workflow work; I file one issue for the `tools` findings and one for the documentation corrections.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-07): option A, one pull request.
 
 ## Notes
 
@@ -97,3 +91,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-07 — Q1-Q6 raised · cost: codeo 1.1.0 · 4m · fable-5-2 140k in + 2.1M cached / 16k out
+- 2026-12-07 — Q1-Q6 answered; plan drafted at .codeo/293/plan-draft.md, awaiting approval · cost: codeo 1.1.0 · 12m · fable-5-2 + sonnet-5-5 (see usage.sh)
