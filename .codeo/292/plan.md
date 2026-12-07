@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 are answered. The plan was approved and is written (unstaged) at `docs/plans/2026-12-07-fix-open-findings-local-build-292.md`. Footprint committed; `overlap.sh` found seven overlaps with #293, raised as Q4. Q1-Q6 are answered and the outcome is written. Next: `/codeo:implement`.
+Round 2 (send-back from qc.md round 1): the engineer approved two more tasks, appended (unstaged) to the plan file. The footprint is committed with `docs/quickstart.md` and `docs/updating.md`; `overlap.sh` then printed overlaps with #299 and #289, raised as Q7 and Q8. The outcome of round 2 waits on them.
 
 ## Questions
 
@@ -86,6 +86,22 @@ Proceed and coordinate. Chosen by the engineer with the question tool: "Proceed 
 
 **Answer:**
 Proceed and coordinate. Chosen by the engineer with the question tool: "Proceed and coordinate (Recommended)" (2026-12-07).
+
+### Q7 — #299 (`fix/299-codeo-serve-authorize-refuses-pool`, kbajpai, step qc, sent back to /codeo:implement) overlaps round 2 of this plan at `docs/quickstart.md` and `glob:docs/quickstart.md`. How do we proceed?
+
+**Why it matters:** round 2 (QC F1) must change one parenthesis in `docs/quickstart.md:168`. #299's branch already changes the same line, in another part of the sentence, and keeps the words "whatever branch it is on". The line is one long paragraph, so git will report a conflict for whichever branch merges second, although the two edits do not touch the same words.
+
+**Options:** *proceed and coordinate* (my recommendation: the second to merge keeps both edits when it resolves the line) · *sequence after #299* · *re-scope* (leave the sentence untrue, which QC marked blocking).
+
+**Answer:**
+
+### Q8 — #289 (`fix/289-harden-codeo-update-refuse-any`, kbajpai, step plan, waiting on /codeo:implement) overlaps round 2 of this plan at `glob:docs/updating.md`. How do we proceed?
+
+**Why it matters:** round 2 (QC F2) changes one command in `docs/updating.md:126`. #289's footprint names the page; its branch has not changed it yet, so which passage it will edit is not known.
+
+**Options:** *proceed and coordinate* (my recommendation: a one-command edit, the second to merge rebases) · *sequence after #289* · *re-scope* (drop F2, which is non-blocking).
+
+**Answer:**
 
 ## Notes
 
