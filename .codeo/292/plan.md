@@ -1,0 +1,73 @@
+# Issue #292 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/292 |
+| Branch | `fix/292-fix-open-findings-local-build` |
+| Updated | 2026-12-07 |
+
+## Where this stands
+
+Exploration is done. Q1-Q3 are open; the draft plan waits on them. Everything else in the issue has one sensible fix, listed under Notes as my calls for the draft.
+
+## Questions
+
+### Q1 — What does `home` do when the local checkout is not on the base branch?
+
+**Why it matters:** this is the F1 decision the issue leaves to the plan. Today `choose_context` (`.devcontainer/codeo-container.sh:421-423`) builds `home` from the local checkout whatever branch it is on, so after `gh pr checkout <n>` a `codeo home --rebuild` builds that pull request's Dockerfile into the container that mounts `codeo-gh-<owner>` and `codeo-git-<owner>`. The answer decides the code in `choose_context`, the tests, and the sentence "whatever branch it is on" in `.devcontainer/README.md:122` and `docs/setting-up.md:97`.
+
+**Options:**
+
+- **A. Build from the remote base branch and say why (my recommendation).** `home` uses the local checkout only when it is on the base branch, exactly as `issue` uses it only on the issue's branch. On any other branch, on a detached HEAD, or with git unusable, it builds `<repo URL>#main:.devcontainer` and prints `(the remote branch main: the local checkout is on <branch>)`. One rule for both commands, nothing is refused, and the line names the branch, which meets the first criterion. Cost: an engineer who wants to try a Dockerfile change in the home container from a feature branch sets `CODEO_CONTEXT=<clone>/.devcontainer`, which still wins over everything.
+- **B. Refuse.** On another branch `home` (when it would build) exits 1 with one line naming the branch and the two ways on: check out the base branch, or set `CODEO_CONTEXT`. Safest against a silent surprise, but `codeo home` then fails in a clone that merely sits on a feature branch whenever no image exists yet.
+- **C. Keep building locally, name the branch.** The reason becomes `(the local checkout, on <branch>)`. Smallest change; the pull request's Dockerfile is still built, the output only says so.
+
+**Answer:**
+
+### Q2 — Where Docker cannot export a remote context: fix the `unverifiable`, or document the limit?
+
+**Why it matters:** #271's F5. With the legacy builder, or an engine without `-o type=local`, `record_of` builds from the remote and records no Dockerfile hash, so a later Dockerfile edit reads `unverifiable` (a TODO, `ok` in doctor), never `mismatch`. The issue allows either a fix or a documented limit; the answer decides whether the plan has a code task or a sentence.
+
+**Options:**
+
+- **A. Document the limit (my recommendation).** One sentence in `.devcontainer/README.md` (*What the image records*) and in the `image` entry of `docs/troubleshooting.md`: on such an engine every remote build is `unverifiable`, and a rebuild from a local checkout or `CODEO_CONTEXT` records the hash. No code. The real export on a host is the live-checks issue's, so a fix here could not be proven on a real engine anyway.
+- **B. Fix it with a second fetch.** When the export fails and git is usable, fetch the branch's `.devcontainer/Dockerfile` with `git` into a temporary directory and hash that. The hash is then of a second read, not of what was built (a branch that moves in between gives a wrong record), and it adds a network call.
+
+**Answer:**
+
+### Q3 — How is "the man page is rendered once" met?
+
+**Why it matters:** this container has `man` but neither `nroff` nor `mandoc`, and no `sudo`, so `tests/manpage.test.sh`'s `case_renders_when_a_renderer_exists` prints `skip: no man renderer` here, as it did in #273. The answer decides whether the plan changes the Dockerfile, adds a task you run yourself, or leaves the item out.
+
+**Options:**
+
+- **A. Add a renderer to the dev container image (my recommendation).** `mandoc` joins the `apt` line of `.devcontainer/Dockerfile` and its template, so the existing test case runs in every container built after it and in each later change to `codeo.1`. This container's image is not rebuilt mid-workflow, so in this workflow the case still skips until you rebuild; the plan would say so and `/codeo:qc` would grade the Dockerfile line, not a render.
+- **B. You render it once on your host.** A task marked `Runs on: the engineer's host`: `man -l .devcontainer/codeo.1`, no warning printed. If you pick this, say which shell and OS you type in (the session's shell says nothing about your machine, and Windows has no `man`).
+- **C. Leave it out.** The page is checked as text by `tests/manpage.test.sh`; the render stays unproven and the plan records that under Global Constraints.
+
+**Answer:**
+
+## Notes
+
+My calls for the draft, each open to correction at the review gate:
+
+- **CDPATH (#273 F6):** `dir=$(CDPATH= cd -- "$dir" 2>/dev/null && pwd)`.
+- **Reason text (#273 F4):** the git-unusable reason becomes `the remote branch <ref>: git is not usable, so the local checkout's branch is unknown`; `(no branch)` stays `the local checkout is on (no branch)`.
+- **`changelog.d/273.md` (#273 F2):** the fragment was assembled into `CHANGELOG.md` at v1.1.0 and no longer exists. `CHANGELOG.md` is edited only by `tools/changelog.sh assemble` (CONTRIBUTING), so the released line stays and `changelog.d/292.md` states the conditions.
+- **`core.sshCommand`, `GIT_SSH` (#271 F4):** `remote_ref` builds its ssh command from `GIT_SSH_COMMAND`, else `git config core.sshCommand`, else `ssh`, and appends `-oBatchMode=yes`; when only `GIT_SSH` is set it sets no `GIT_SSH_COMMAND` at all, so git uses `GIT_SSH` as it would without the script.
+- **Export-directory trap (#271 F3):** an `EXIT`/`INT`/`TERM` trap removes the export directory; the test interrupts the stubbed build.
+- **`.dockerignore` (#271 F6):** an export with no `Dockerfile` is removed, the build goes on from the remote with a note, and the image carries no hash.
+- **Worktree (#271 F7):** `image-check.sh` takes the folder name from the main work tree (`git rev-parse --git-common-dir`), so a worktree names the container's own rebuild command.
+- **Sandbox default (#271 F9):** the issue form becomes `codeo issue <N> --container --rebuild`, in both places `image-check.sh` prints it.
+- **`cannot verify, ` (#271 F8):** `image-check.sh`'s `unverifiable` and `other-route` texts drop their own "so it cannot be checked against this clone's Dockerfile", which doctor's `cannot verify, ` prefix already says; the start script's TODO adds that clause itself.
+- One pull request for the whole issue, on this branch.
+
+Other workflows in flight (`inflight.sh --except 292`, 2026-12-07): #289, #293 and #299 are all at `init` with no footprint and no changed files, so there is nothing to compare yet; `overlap.sh` runs again once this footprint is written.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-07 — Q1-Q3 raised · cost: codeo 1.1.0 · 2m · fable-5-2 129k in + 966k cached / 9k out
