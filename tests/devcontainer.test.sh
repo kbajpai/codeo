@@ -598,7 +598,6 @@ plugins_refuses_when_the_fetch_fails() {
     pl_refused 'kbajpai/codeo@v1.0.3' 'the default branch could not be fetched'
 }
 
-
 plugins_still_installs_superpowers_when_codeo_is_refused() {
     pl_setup superrefused '{"repo":"evil/codeo","ref":"v1.0.3"}' || return 0
     echo '{"plugin":{"repo":"kbajpai/codeo"}}' > "$pl_dir/stub/base_config"
@@ -1871,7 +1870,6 @@ start_in_a_sandbox_skips_the_folder_check() {
     DS_SET="CODEO_SANDBOX_MARK=$ds_dir/sandbox-mark" DS_REPO="$ds_dir/codeo-122" ds_ready_run
     n=$(ds_todos "docker ps"); ((n == 0)) || fail "inside a sandbox, the folder TODO was listed: $ds_err"
 }
-
 
 # ds_tools_run <config json>: a ready run whose scratch clone holds this config.
 ds_tools_run() { printf '%s\n' "$1" > "$ds_dir/codeo-home/.codeo/config.json"; ds_ready_run; }

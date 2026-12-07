@@ -37,7 +37,7 @@ The table runs in five groups, in this order: required keys, project and suites,
 | `suites[].filter` | no | none (the whole `test` command is the proof) | A command that runs one test; `{}` stands for the test's name. |
 | `suites[].parallel` | no | `false` | `true` lets the suite run at the same time as other parallel suites. |
 | `skipGlobs` | no | none | Globs of changed files to ignore when deciding which suites run. |
-| `tools` | no | none | Command names the dev container must provide, such as `["shellcheck", "python3"]`. Names only, no versions. In a dev container, `devcontainer-start.sh` lists a TODO for each name `command -v` cannot find, and `/codeo:doctor` fails the `tools` check for it; neither runs on a host or in an sbx sandbox. Add the tool to the Project toolchain section of `.devcontainer/Dockerfile` as well (see `docs/container-templates.md`). |
+| `tools` | no | none | Command names the dev container must provide, such as `["shellcheck", "python3"]`. Names only, no versions; an entry that is empty, is not a string, or holds whitespace or a `/` is not a command name, and `/codeo:doctor` shows the first one as JSON. In a dev container, `devcontainer-start.sh` lists a TODO for each listed name `command -v` cannot find, and `/codeo:doctor` fails the `tools` check for it; neither runs on a host or in an sbx sandbox. Add the tool to the Project toolchain section of `.devcontainer/Dockerfile` as well (see `docs/container-templates.md`). |
 | `docsDir` | no | `docs` | The project's documentation folder. |
 | `plansDir` | no | `docs/plans` | Where `/codeo:plan` saves plans. |
 | `invariants` | no | none | The path of the project's invariants document. `/codeo:plan` reads it and `/codeo:qc` checks the change against it. |

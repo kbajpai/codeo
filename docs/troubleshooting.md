@@ -287,6 +287,12 @@ fail ruleset-claims: protect-all blocks codeo-claim/** and codeo-live/**: it cov
 fail suites: not installed or unset: api:make api:pytest
 ```
 
+**tools.** Printed only in a dev container, and only when `.codeo/config.json` lists `tools`; on a host, in an sbx sandbox, with no list or an empty one, or with an unusable config it prints nothing. It checks that each command name resolves with `command -v`, and does not check versions. `not installed in this container: <names>; add each to the Project toolchain section of .devcontainer/Dockerfile and rebuild the container, or remove it from tools in .codeo/config.json` means the project lists a command the container lacks: install it in the Project toolchain section of `.devcontainer/Dockerfile` and rebuild the container, or remove the name from `tools` if the project does not need it. `tools must be a list of command names, found <type>` means `tools` is not a list, and `tools must be a list of command names; not a command name: <entry>` means an entry is empty, is not a string, or holds whitespace or a `/`; the first such entry is shown as JSON (`not a command name: ""` for an empty one), and a name with an embedded newline is one entry, so it is reported as not a command name rather than read as two names. Write each as a bare command name such as `shellcheck`. When every name resolves the line is `ok tools: <N> declared, all resolve`. The start script reports the same gap as a TODO when the container starts.
+
+```
+fail tools: not installed in this container: shellcheck; add each to the Project toolchain section of .devcontainer/Dockerfile and rebuild the container, or remove it from tools in .codeo/config.json
+```
+
 **deps.** `missing: …` names a tool `codeo` needs that is not installed (`jq`, `git`, or `bash>=4.3` with the version found): install it with your package manager.
 
 **overlays.** Each `## <name>` heading in `.codeo/overlays/<skill>.md` must be an extension point of that skill, spelled `## <point>` with one space after the hashes, and used once. The message names the file, the heading and the points the skill has; rename or delete the section. `docs/extension-points.md` lists them. Two more failures: `<file>: no extension points for skill <skill>` means the file is named for a skill that has none (`setup`, `doctor` and `meta` have none, as does any name that is not a skill): rename the file to a skill that has them, or delete it. `extension-point registry not readable: <path>` means the plugin's own list of extension points cannot be read at that path (the plugin's `lib/extension-points.tsv`).
@@ -307,12 +313,6 @@ fail containers: older than the plugin's templates or missing: .devcontainer/cod
 
 ```
 fail image: the image was built from a different Dockerfile than this clone's (image 9be1a7c04d52, built from 3f9c2ab41d07; clone 41d0e7a2c5b8): rebuild it with codeo home --rebuild
-```
-
-**tools.** Printed only in a dev container, and only when `.codeo/config.json` lists `tools`; on a host, in an sbx sandbox, with no list or an empty one, or with an unusable config it prints nothing. It checks that each command name resolves with `command -v`, and does not check versions. `not installed in this container: <names>; add each to the Project toolchain section of .devcontainer/Dockerfile and rebuild the container, or remove it from tools in .codeo/config.json` means the project lists a command the container lacks: install it in the Project toolchain section of `.devcontainer/Dockerfile` and rebuild the container, or remove the name from `tools` if the project does not need it. `tools must be a list of command names, found <type>` means `tools` is not a list, and `tools must be a list of command names; not a command name: <entry>` means an entry is empty, is not a string, or holds whitespace or a `/`: write each as a bare command name such as `shellcheck`. When every name resolves the line is `ok tools: <N> declared, all resolve`. The start script reports the same gap as a TODO when the container starts.
-
-```
-fail tools: not installed in this container: shellcheck; add each to the Project toolchain section of .devcontainer/Dockerfile and rebuild the container, or remove it from tools in .codeo/config.json
 ```
 
 </details>
