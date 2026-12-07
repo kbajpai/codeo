@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is done: `origin/main` (#292, #299) is merged into the branch and the five conflicts are resolved. Nothing is open; the next step is `/codeo:qc`.
+Round 3 (send-back from `qc.md` round 2: F1 blocking, F2-F5 non-blocking) has not started its work: step 2a found an overlap with #312 on `templates/containers.manifest` and stopped on Q3. Answer it and re-invoke `/codeo:implement`; the work is then F1 (`docs/updating.md` line 98), F2 (interrupt wording in the docs, help and `codeo.1`), F3 (`--check` completion notes) and F4 (the `upd_plugin_root` comment), with F5 optional.
 
 ## Questions
 
@@ -33,6 +33,16 @@ Proceed & Coordinate (the engineer, in the session on 2026-12-07): option A, pro
 
 **Answer:**
 Proceed & Coordinate (the engineer, in the session on 2026-12-07): option A, proceed and coordinate.
+
+### Q3 — Overlap with #312: `templates/containers.manifest`
+
+**Why it matters:** `overlap.sh 289` prints `312	templates/containers.manifest`. #312 (`feat/312-add-agy-antigravity-cli-opt`, assignee kbajpai, at `init`, waiting on `/codeo:plan`, no changed files yet) lists `glob:templates/containers.manifest` in its footprint, and its own dossier already records `beside #289 — templates/containers.manifest (Q8)`. This round's F2 and F3 edit the `codeo` template and `codeo.1`, so the manifest rows are rewritten again by `containers.sh --stamp`. The manifest is generated, so a merge conflict is only a stamp or hash row.
+**Options:**
+- **A — proceed and coordinate (my pick).** As for #292, #293 and #299: whichever branch merges second takes the other's rows and re-runs `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `--force`.
+- **B — sequence after #312.** #312 has not started its plan, so this would hold the round for an unknown time over one generated file.
+- **C — re-scope.** Not possible: the rows follow from the `codeo` template this issue changes.
+
+**Answer:**
 
 ## Outcome
 
@@ -84,3 +94,4 @@ Proceed & Coordinate (the engineer, in the session on 2026-12-07): option A, pro
 - 2026-12-07 — implemented: Tasks 1-8 and a final-review fix wave, build passes · cost: codeo 1.1.0 · 215m · sonnet-5-5 1.3M in + 45M cached / 197k out
 - 2026-12-07 — round 2: merged origin/main (#292, #299), resolved five stamp conflicts, Q2 raised (overlap with #293 on docs/updating.md) · cost: codeo 1.1.0 · 12m · sonnet-5-5 160k in + 3.5M cached / 6k out
 - 2026-12-07 — round 2: merged origin/main, resolved five stamp conflicts, build passes · cost: codeo 1.1.0 · 0m · sonnet-5-5 1k in + 283k cached / 2k out
+- 2026-12-07 — round 3: Q3 raised (overlap with #312 on templates/containers.manifest) · cost: codeo 1.1.0 · 0m · sonnet-5-5 12k in + 611k cached / 2k out
