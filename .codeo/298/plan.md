@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q4 answered 2026-12-07. The plan is drafted in `.codeo/298/plan-draft.md`. Q5 (the footprint's overlap with #301, now including `tests/manpage.test.sh`) is open and holds the review gate and the outcome.
+Q1-Q5 answered 2026-12-07. The plan is drafted in `.codeo/298/plan-draft.md` and waits for the engineer's approval; nothing is open in this file.
 
 ## Questions
 
@@ -109,6 +109,7 @@ both. Nothing else changes from Q1: same rebase, `bash tools/man-embed.sh`,
 **Options:** *proceed and coordinate* (recommended: Q1's answer, extended to `tests/manpage.test.sh`) · *sequence after #301* · *re-scope* (drop Task 7 and hand the man page list to #301).
 
 **Answer:**
+Proceed and coordinate (recommended option; engineer, 2026-12-07: "go with your recommendation on Q5"). Q1's answer extends to `tests/manpage.test.sh`.
 
 ## Notes
 
@@ -139,7 +140,7 @@ filter).
 files:      .codeo/overlays/cleanup.md, templates/containers/.codeo/overlays/cleanup.md, tests/close-removal.test.sh, docs/troubleshooting.md, docs/container-templates.md, docs/installing.md, .devcontainer/README.md, docs/setting-up.md, docs/quickstart.md, tests/manpage.test.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, changelog.d/298.md, docs/plans/2026-12-07-correct-stale-doc-statements-298.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #301 — both stamp templates/containers/.devcontainer/codeo.1 and codeo and rewrite templates/containers.manifest; both edit docs/setting-up.md, .devcontainer/README.md (Q1)
+sequenced:  beside #301 — both stamp templates/containers/.devcontainer/codeo.1 and codeo and rewrite templates/containers.manifest; both edit docs/setting-up.md, .devcontainer/README.md (Q1); beside #301 — both add cases to tests/manpage.test.sh's cases array (Q5)
 ```
 
 ## Outcome
