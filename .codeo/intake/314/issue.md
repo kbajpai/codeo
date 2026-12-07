@@ -1,8 +1,8 @@
-# Issue — new-manpage-empty-pp
+# Issue #314 — issue
 
 | | |
 |---|---|
-| Issue | not filed |
+| Issue | https://github.com/kbajpai/codeo/issues/314 |
 | Branch | none |
 | Updated | 2026-12-07 |
 
@@ -17,6 +17,7 @@ Request restated and reproduced as far as this container allows (no mandoc here,
 **Why it matters:** `templates/containers/.devcontainer/codeo.1` has the same empty `.PP`, but `case_renders_when_a_renderer_exists` renders only `.devcontainer/codeo.1`, so fixing the template is checked by nothing. Proposed: yes, both copies must render without a warning, and the test checks both, so the template cannot drift back.
 
 **Answer.**
+Go with your pick: yes, both copies are checked.
 
 ## Findings (Phase 1)
 
