@@ -967,6 +967,7 @@ doctor_plugin_pin_fails_on_an_older_or_newer_pin() {
         else
             [[ $line == *"move"*plugin.ref*".claude/settings.json"*"v$plugin_version"* ]] || fail "no move-the-pin advice for $ref: $line"
             [[ $line != *curl* && $line != *"install the pinned release"* ]] || fail "newer plugin told to downgrade: $line"
+            [[ $line == *"the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$plugin_version; when plugin.sha is set, set it to the commit v$plugin_version points at (not to the tag), or remove it; set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$plugin_version; commit (see docs/updating.md, Moving a project's pin)" ]] || fail "behind message differs: $line"
         fi
         [[ $(wc -l <<<"$out") -eq 20 ]] || fail "other checks did not print: $out"
         grep -q '^ok config: ' <<<"$out" || fail "config line missing: $out"

@@ -79,7 +79,7 @@ else
         report ok plugin-pin "this plugin is $running, as plugin.ref pins"
     else
         if [[ $(codeo_version_cmp "$running" "${pin_ref#v}") == 1 ]]; then
-            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref, and plugin.sha when it is set, in .codeo/config.json and ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running and commit (see docs/updating.md, Moving a project's pin)"
+            report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; the pin is behind, so move it forward instead of downgrading: set plugin.ref to v$running; when plugin.sha is set, set it to the commit v$running points at (not to the tag), or remove it; set ref under extraKnownMarketplaces.codeo.source in .claude/settings.json to v$running; commit (see docs/updating.md, Moving a project's pin)"
         else
             pin_repo=$(cfg '.plugin.repo // empty | select(type == "string")')
             report fail plugin-pin "this plugin is $running but plugin.ref pins ${pin_ref#v}; install the pinned release with: curl -fsSL https://raw.githubusercontent.com/${pin_repo:-kbajpai/codeo}/main/install.sh | bash -s -- --version $pin_ref (see docs/updating.md, Moving a project's pin)"
