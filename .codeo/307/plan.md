@@ -8,7 +8,14 @@
 
 ## Where this stands
 
-Round 1. Q1 and Q2 are answered (engineer: "go with your picks"): mask the container markers for the whole of `tests/init.test.sh`; file the `manpage.test.sh` failure as its own issue. Q3 is new: #293 also edits `tests/init.test.sh`, and the footprint check needs an answer before the plan is drafted. The draft waits on Q3.
+Round 1. Q1-Q3 answered; the plan is approved and written (unstaged) at `docs/plans/2026-12-07-init-test-host-state-307.md`, and the footprint is committed under `### Q4 — Overlap with #293 on `glob:tests/init.test.sh`: confirm Q3's answer
+
+**Why it matters:** `overlap.sh` lists a pair as raised only when a question names both `#293` and its printed token, `glob:tests/init.test.sh`; Q3 named the path but not the token, so the check still prints it and the outcome cannot be written. This is the overlap Q3 already decided, with the same facts: #293 (`fix/293-fix-open-doctor-ruleset-documentation`, assignee kbajpai, step qc, waiting on `/codeo:implement`) edits `tests/init.test.sh` near lines 292, 330 and 452; this plan edits near lines 29 and 79; no `exclusive` resource is involved. If your answer differs from Q3's, the plan changes accordingly.
+**Options:** proceed and coordinate (recommended, as Q3 answered) · sequence after #293 · re-scope.
+
+**Answer:**
+
+## Notes`. `overlap.sh` then printed `293	glob:tests/init.test.sh`, the same overlap Q3 settled, in a form Q3 does not quote; Q4 re-asks it with the printed token so the pair is recorded as raised. Nothing else is open. Outcome and the manpage issue wait on Q4.
 
 ## Questions
 
@@ -62,3 +69,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-07 — Q1-Q2 raised · cost: codeo 1.1.0 · 11m · fable-5-2 65k in + 560k cached / 4k out
 - 2026-12-07 — Q1-Q2 answered; Q3 raised (overlap with #293 on tests/init.test.sh) · cost: codeo 1.1.0 · 1m · sonnet-5-5 78k in + 208k cached / 2k out
+- 2026-12-07 — plan approved and written; Q4 raised (overlap.sh token `glob:tests/init.test.sh` for #293) · cost: codeo 1.1.0 · 12m · sonnet-5-5 95k in + 1.1M cached / 12k out
