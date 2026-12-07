@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 42
+# codeo-template: 43
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2881,7 +2881,7 @@ The build says which source it used.
 The directory holding the scripts and sandbox clones (default \fB~/@CODENAME@\fR).
 .TP
 .B CODEO_OWNER
-Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve\fR and \fBpool\fR print \fBcannot tell who you are: sign in with gh auth login\fR. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
+Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR, \fBrm\fR, \fBshell\fR, \fBhome\fR, \fBissue\fR and \fBserve\fR (\fBserve add\fR and \fBserve remove\fR included) print \fBcannot tell who you are: sign in with gh auth login\fR. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
 The login names the containers (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR and \fBgit\fR credential volumes (\fB@CODENAME@\-gh\-\fIowner\fR, \fB@CODENAME@\-git\-\fIowner\fR).
 .TP
 .B CODEO_RAW_URL

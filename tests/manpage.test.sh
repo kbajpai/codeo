@@ -144,6 +144,18 @@ case_update_entry_describes_release_tags_and_check() {
     done
 }
 
+case_cannot_tell_list_matches_the_code() {
+    local f entry c
+    for f in "$page" "$tpl"; do
+        entry=$(section "$f" ENVIRONMENT | awk '/^\.B CODEO_OWNER/{on=1; next} /^\.TP/{on=0} on')
+        [[ -n $entry ]] || fail "$f: no CODEO_OWNER entry in ENVIRONMENT"
+        for c in list rm shell home issue serve; do
+            grep -qF -- "$c" <<<"$entry" || fail "$f: the CODEO_OWNER entry does not name $c"
+        done
+        if grep -qF -- pool <<<"$entry"; then fail "$f: the CODEO_OWNER entry names pool, which is not a command"; fi
+    done
+}
+
 cases=(
     case_page_exists_and_is_not_executable
     case_th_names_the_version
@@ -153,6 +165,7 @@ cases=(
     case_every_variable_is_described
     case_exit_codes_are_described
     case_update_entry_describes_release_tags_and_check
+    case_cannot_tell_list_matches_the_code
     case_template_matches_the_live_page
     case_no_placeholder_survives_a_render
     case_renders_when_a_renderer_exists
