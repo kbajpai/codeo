@@ -1,0 +1,93 @@
+# Issue #299 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/299 |
+| Branch | `fix/299-codeo-serve-authorize-refuses-pool` |
+| Updated | 2026-12-07 |
+
+## Where this stands
+
+Explored the code, tests and pages; nothing drafted. Q1 decides whether this is a code change or a
+documentation change, and Q2 only matters when Q1 is answered (a). Waiting on Q1 and Q2.
+
+## Questions
+
+### Q1 — Should `authorize` accept a pool host with no recorded login, or should the pages say `install` comes first?
+
+**Why it matters:** it decides whether the plan changes `codeo-serve.sh`, `codeo-pool.sh` and the
+test, or only the pages. What is there today:
+
+- `cmd_authorize` (`.devcontainer/codeo-serve.sh:631`) reads the login from `serve.conf` and
+  refuses when there is none. Only `install` writes it, and `install` needs the home image on that
+  host and makes a key and a volume there that a pool host never uses.
+- The pages disagree with each other. `docs/setting-up.md:104` and `docs/quickstart.md:168` already
+  say a pool host needs `codeo serve install` first (written in #286). `.devcontainer/codeo.1:115`
+  says "(not `codeo serve install`)". `.devcontainer/README.md` *What `add` needs* does not mention
+  a login, and lines 489-490 describe "a machine that was only authorized (a pool host with no
+  service of its own)", which the code cannot produce.
+- `codeo serve add` runs on the home machine and already knows the caller's GitHub login
+  (`caller_login`, `.devcontainer/codeo-pool.sh:121`). It runs `authorize` over the engineer's own
+  SSH login, not the restricted key.
+
+**Options:**
+
+- **(a) `add` sends the login, `authorize` records it** (recommended). `add` passes the home
+  machine's login as a fourth argument, `authorize <type> <blob> <name> [<login>]`, and
+  `authorize` writes it as `owner=` when `serve.conf` has none. A pool host then needs `codeo`,
+  `codeo update`, `sshd` and an engine, as the README and the man page say now. The host serves the
+  containers of the engineer whose key it authorized, which answers "whose containers". `add`
+  refuses a login outside `A-Z a-z 0-9 . _ -` before it goes on the remote command line. The
+  argument is optional, so a typed `authorize` with three arguments behaves as today (recorded
+  login, or the refusal). `docs/setting-up.md` and `docs/quickstart.md` lose the `install`
+  prerequisite; the test at `tests/serve.test.sh:1003` is split into "no login recorded and none
+  sent refuses" and "login sent is recorded".
+- **(b) `authorize` asks `gh` on the pool host when no login is recorded.** No change to `add`.
+  Not recommended: #194 took `gh` out of `authorize` because it does not answer over a
+  non-interactive SSH login on macOS (locked keychain), so a Mac pool host would still be refused.
+- **(c) Keep the code, fix the pages.** The README's *What `add` needs* gains the prerequisite
+  (`codeo home --rebuild` and `codeo serve install` on the host, before `add`, never after), lines
+  489-490 are reworded, and the man page drops "(not `codeo serve install`)". The test already
+  matches. Smallest change, but every pool host builds a home image and holds an unused key and
+  volume only to record a login.
+
+**Answer:**
+
+### Q2 — With (a): the host already records a login and `add` sends a different one. What should `authorize` do?
+
+**Why it matters:** it is the case of a host that ran `install` as one GitHub login and is
+enrolled by an engineer signed in as another. The answer sets one branch of `cmd_authorize`, one
+test and one sentence in the README and the man page. Skip this when Q1 is not (a).
+
+**Options:**
+
+- **Refuse, naming both logins, and write nothing** (recommended): `serve: this host records
+  <recorded> but the key belongs to <sent>: run codeo serve install there as <sent>, or codeo serve
+  uninstall first`. `serve.conf` has one `owner=`, so the host can name containers for one login
+  only; a silent choice either way starts containers the other engineer's `codeo shell` and
+  `codeo rm` cannot find.
+- **The recorded login wins**, as today: `authorize` succeeds and the host goes on naming
+  containers for the recorded login.
+- **The sent login replaces the recorded one.** The host's own service then names containers for
+  the new login from that moment.
+
+**Answer:**
+
+## Notes
+
+- The other workflows in flight (#289, #292, #293) are at `init` with no footprint and no changed
+  files, so there is nothing to compare yet; the footprint is checked again with `overlap.sh` once
+  it is written.
+- #291 (open, no branch yet) lists other `authorize` and pool fixes in the same files. It is out
+  of scope here, as the issue says.
+- Whichever answer Q1 gets, the plan also covers the rendered copies: the template under
+  `templates/containers/.devcontainer/`, its stamps and manifest, the embedded man page, and a
+  changelog fragment.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-07 — Q1-Q2 raised · cost: codeo 1.1.0 · 1m · fable-5-2 87k in + 541k cached / 4k out
