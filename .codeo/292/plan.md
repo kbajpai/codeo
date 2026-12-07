@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 are answered (the remote base branch for `home` off the base branch; the export limit is documented; `mandoc` joins the image). The draft plan is being written for review.
+Q1-Q3 are answered. The draft plan is at `.codeo/292/plan-draft.md` (not committed), waiting for the engineer's approval, changes or rejection. Nothing is open.
 
 ## Questions
 
@@ -64,6 +64,7 @@ My calls for the draft, each open to correction at the review gate:
 - **Sandbox default (#271 F9):** the issue form becomes `codeo issue <N> --container --rebuild`, in both places `image-check.sh` prints it.
 - **`cannot verify, ` (#271 F8):** `image-check.sh`'s `unverifiable` and `other-route` texts drop their own "so it cannot be checked against this clone's Dockerfile", which doctor's `cannot verify, ` prefix already says; the start script's TODO adds that clause itself.
 - One pull request for the whole issue, on this branch.
+- **`mandoc` (Q3):** it goes into codeo's own section of `.devcontainer/Dockerfile` only. The question's option said "and its template"; that was wrong: the template Dockerfile is the base image of adopting projects, and `tests/containers.test.sh:108` fails a tool of codeo's that leaks into it. The container's `man` is Ubuntu's minimised stub, so the render case calls `mandoc` itself.
 
 Other workflows in flight (`inflight.sh --except 292`, 2026-12-07): #289, #293 and #299 are all at `init` with no footprint and no changed files, so there is nothing to compare yet; `overlap.sh` runs again once this footprint is written.
 
@@ -74,3 +75,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-07 — Q1-Q3 raised · cost: codeo 1.1.0 · 2m · fable-5-2 129k in + 966k cached / 9k out
+- 2026-12-07 — Q1-Q3 answered with the question tool; draft written to `.codeo/292/plan-draft.md` for review; `engineering:system-design` and `engineering:architecture` are not installed, so the decision table was written directly · cost: codeo 1.1.0 · 8m · fable-5-2 161k in + 2.1M cached / 38k out
