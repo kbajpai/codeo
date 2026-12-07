@@ -107,14 +107,21 @@ guard_path() {
 # has_header <path>: true when a line (CR, LF or CRLF ended) is a dossier's header line.
 has_header() {
     # grep -c reads everything: an early-exit grep -q would SIGPIPE tr and fail the pipeline open.
-    local n
-    n=$(tr '\r' '\n' < "$1" | LC_ALL=C grep -acE -- "$header_re" || true)
-    [[ "${n:-0}" -gt 0 ]]
+    # Anything but a clean answer (tr ok, grep 0 or 1, a number) counts as a header, so it fails closed.
+    local res n tr_rc grep_rc
+    res=$(
+        set +e
+        tr '\r' '\n' < "$1" 2> /dev/null | LC_ALL=C grep -acE -- "$header_re" 2> /dev/null
+        printf ' %s %s' "${PIPESTATUS[0]}" "${PIPESTATUS[1]}"
+    )
+    read -r n tr_rc grep_rc <<< "${res//$'\n'/}"
+    [[ "$n" =~ ^[0-9]+$ && "$tr_rc" == 0 && ( "$grep_rc" == 0 || "$grep_rc" == 1 ) ]] || return 0
+    [[ "$n" -gt 0 ]]
 }
 
 # guard_header <path> <label>: refuse a file that carries a dossier's header line.
 guard_header() {
-    ! has_header "$1" || refuse "$2" "it has a workflow dossier's header line"
+    ! has_header "$1" || refuse "$2" "it has a workflow dossier's header line, or could not be checked"
 }
 
 # strip_dossiers <dir>: remove from the repository copy everything the input guard would refuse, and
