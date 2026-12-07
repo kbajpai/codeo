@@ -101,6 +101,7 @@ this plan, and whichever pull request merges second rebases and re-stamps) · *s
 unable to take the login the host needs).
 
 **Answer:**
+Yes, proceed & coordinate (the engineer's words in the session, for Q3, Q4 and Q5; recorded here by the skill).
 
 ### Q4 — #292 changes the same `codeo` dispatcher, man page, manifest, README, test file and setup page: proceed beside it, or wait for it?
 
@@ -125,6 +126,7 @@ absorb two other workflows' stamps.
 again after each rebase) · *sequence after #292* · *re-scope* (as for Q3).
 
 **Answer:**
+Yes, proceed & coordinate (the engineer's words in the session, for Q3, Q4 and Q5; recorded here by the skill).
 
 ### Q5 — #293 changes `docs/setting-up.md` and the manifest: proceed beside it, or wait for it?
 
@@ -143,6 +145,7 @@ line 104), so a text conflict is unlikely; the manifest line conflict is the mec
 `docs/setting-up.md` task from this plan and let the README and quickstart carry the change).
 
 **Answer:**
+Yes, proceed & coordinate (the engineer's words in the session, for Q3, Q4 and Q5; recorded here by the skill).
 
 ## Notes
 
@@ -152,7 +155,7 @@ line 104), so a text conflict is unlikely; the manifest line conflict is the mec
 files:      templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/README.md, tests/serve.test.sh, tests/codeo-pool.test.sh, tests/codeo-command.test.sh, docs/setting-up.md, docs/quickstart.md, changelog.d/299.md, docs/plans/2026-12-07-authorize-records-the-login-299.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #289 — the codeo dispatcher, man page, manifest, README and tests/codeo-command.test.sh (Q3); beside #292 — the codeo dispatcher, man page, manifest, README, tests/codeo-command.test.sh and docs/setting-up.md (Q4); beside #293 — docs/setting-up.md and the manifest (Q5)
 ```
 
 - #291 (open, no branch yet) lists other `authorize` and pool fixes in the same files. It is out
