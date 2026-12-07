@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Every question is answered and the plan is approved and written to `docs/plans/2026-12-07-agy-second-reviewer-312.md` (unstaged). The footprint is committed and `overlap.sh` prints nothing further. Ten of the eleven skill leases are held (`skill:qc`, `plan`, `issue`, `triage`, `init`, `implement`, `close`, `cleanup`, `setup`, `meta`). **Blocked on `skill:doctor`, leased to #293** (Q4, Q9: sequence after it); the wait is recorded. `## Outcome` stays pending and the hand-off to `/codeo:implement` waits for the lease. Re-invoke `/codeo:plan` once #293 has released it.
+Round 1, done. Every question is answered, the plan is approved and written to `docs/plans/2026-12-07-agy-second-reviewer-312.md` (unstaged, for the engineer to review and commit), and all eleven skill leases are held (#293 merged and released `skill:doctor`). Next step: `/codeo:implement`. Task 1 stops for the engineer to sign in to agy (`! agy`, in the container).
 
 ## Questions
 
@@ -112,18 +112,28 @@ Calls I am making unless you say otherwise (they decide nothing the questions ab
 
 Other workflows in flight when this was written: #289 (`implement`) shares no file with this change so far; #307 is at `init` with no footprint yet.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-07-agy-second-reviewer-312.md` (12 tasks; unstaged, awaiting the engineer's review and commit). Its reference doc, `docs/review-engine.md`, is created in Task 10.
+
+**Shape:** one script, `scripts/review.sh` (`settings`, `status`, `run <point> <file>...`), owns every agy call. It refuses dossier files, runs agy from a scratch directory outside the repository (removed on every exit), prints a manifest of files and bytes before the call, and gives each failure a distinct exit code and a `codeo: agy not run: <cause>` line. The cue (`agy`, `agy & claude`) is read from the engineer's words in `qc`, `plan`, `issue` and `triage`; no cue means today's behaviour. A missing sign-in is a warning that asks (sign in and retry, switch to Claude, stop, or go on without agy); `qc` with agy alone never skips, and a round with no independent review fails `qc-verdict`.
+
+**Decisions (Q1-Q9):** agy is provisioned in the container and optional, with a mid-flight sign-in (Q1, Q6); `doctor` prints an agy line only when it matters, always `ok` (Q3); `doctor` is in this issue, sequenced after #293 (Q4, Q9); one pull request (Q5); the container files proceed beside #289 (Q7, Q8).
+
+**Rejected:** per-skill commands, a Claude subagent wrapper, per-engine skills, and agy running whole skills (a follow-up: the hooks do not enforce under agy).
+
+**Documentation:** `docs/review-engine.md` (new), `docs/configuration.md`, `docs/skills.md`, `docs/skills-inventory.md`, `docs/handoff.md`, `docs/dossier.md`, `docs/extension-points.md`, `docs/setting-up.md`, `docs/container-templates.md`, `docs/troubleshooting.md`, `docs/quickstart.md`, `docs/first-workflow.md`, `README.md`, `CONTRIBUTING.md`, `changelog.d/312.md`.
+
+**Hand-off:** run `/codeo:implement`. Task 9 waits for #289 to merge before it restamps `templates/containers.manifest`.
+
 ### Footprint
 
 ```
 files:      scripts/review.sh, scripts/doctor.sh, lib/review/**, lib/config-keys.tsv, lib/env.sh, skills/qc/SKILL.md, skills/plan/SKILL.md, skills/issue/SKILL.md, skills/triage/SKILL.md, skills/init/SKILL.md, skills/implement/SKILL.md, skills/close/SKILL.md, skills/cleanup/SKILL.md, skills/setup/SKILL.md, skills/meta/SKILL.md, skills/doctor/SKILL.md, templates/containers/.devcontainer/Dockerfile, templates/containers.manifest, .devcontainer/Dockerfile, .devcontainer/scripts/devcontainer-start.sh, tests/review.test.sh, tests/agy-cue.test.sh, tests/agy-image.test.sh, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/fixtures/agy/**, tests/fixtures/path-without.sh, tests/fixtures/dossiers/**, tests/fixtures/skills-inventory.rules.sha256, tests/doctor.test.sh, tests/readme.test.sh, tests/devcontainer.test.sh, tests/qc-verdict.test.sh, tests/qc-skill.test.sh, tests/plan-skill.test.sh, tests/issue-skill.test.sh, tests/triage-skill.test.sh, docs/review-engine.md, docs/configuration.md, docs/skills.md, docs/skills-inventory.md, docs/handoff.md, docs/dossier.md, docs/extension-points.md, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/quickstart.md, docs/first-workflow.md, README.md, CONTRIBUTING.md, changelog.d/312.md, docs/plans/2026-12-07-agy-second-reviewer-312.md
 wiki:       none
 exclusive:  skill:qc, skill:plan, skill:issue, skill:triage, skill:init, skill:implement, skill:close, skill:cleanup, skill:setup, skill:meta, skill:doctor
-sequenced:  locked — skill:doctor behind #293 (Q4); beside #289 — templates/containers.manifest (Q8); after #293 — scripts/doctor.sh, skills/doctor/SKILL.md, tests/doctor.test.sh, tests/readme.test.sh, docs/configuration.md, docs/setting-up.md, docs/troubleshooting.md (Q9); beside #293 — templates/containers.manifest, .devcontainer/scripts/devcontainer-start.sh, docs/container-templates.md, tests/devcontainer.test.sh (Q7, Q9)
+sequenced:  beside #289 — templates/containers.manifest (Q8): restamp from a fresh rebase once #289 (PR #317) merges; #293 merged (Q4, Q9) and its files are now on this branch
 ```
-
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
@@ -132,3 +142,4 @@ _Pending — written at the hand-off._
 - 2026-12-07 — Q2-Q7 answered ("go with your picks"); draft written to plan-draft.md, awaiting the gate; engineering:system-design and engineering:architecture unavailable, their structure applied directly · cost: codeo 1.1.0 · 20m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 354k in + 6.1M cached / 94k out
 - 2026-12-07 — plan approved; written to docs/plans/2026-12-07-agy-second-reviewer-312.md; footprint committed; overlap.sh found #289 and #293 paths, Q8-Q9 raised, leases not yet taken · cost: codeo 1.1.0 · 25m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 398k in + 7.1M cached / 100k out
 - 2026-12-07 — Q8-Q9 answered ("go with your picks"); took ten skill leases; skill:doctor refused (held by #293), wait recorded; outcome pending · cost: codeo 1.1.0 · 41m · fable-5-2 81k in + 558k cached / 5k out · sonnet-5-5 405k in + 7.7M cached / 103k out
+- 2026-12-07 — #293 merged (PR #316); took skill:doctor, all eleven leases held; overlap.sh clean, rebased on main; footprint sequenced line trimmed to #289; outcome written, handed off to /codeo:implement · cost: codeo 1.1.0 · 3m · sonnet-5-5 40k in + 600k cached / 6k out
