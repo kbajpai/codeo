@@ -88,33 +88,56 @@ refuse() {
     exit 15
 }
 
-# guard_input <path>: refuse a file inside a .codeo directory, a dossier by name, or a dossier copy
-# by its header line. Anything else unusable is a usage error.
-guard_input() {
-    local path=$1 real base
+header_re='^[[:space:]]*# Issue #[0-9]+ — [[:alnum:]_ -]+[[:space:]]*$'
+
+# guard_path <path>: refuse a file inside a .codeo directory or a dossier by name, as passed or as
+# resolved. Anything else unusable is a usage error.
+guard_path() {
+    local path=$1 real name
     [[ -f "$path" && -r "$path" ]] || bad_setting "not a readable file: $path"
     real=$(realpath -- "$path")
-    base=$(basename -- "$real")
     case "/$real/" in
         */.codeo/*) refuse "$path" "it is inside a .codeo directory" ;;
     esac
-    [[ "$dossier_names" != *" $base "* ]] || refuse "$path" "its name is a workflow dossier file's"
-    if LC_ALL=C grep -aqE '^# Issue #[0-9]+ — [a-z]+$' -- "$real"; then
-        refuse "$path" "it has a workflow dossier's header line"
+    for name in "$(basename -- "$path")" "$(basename -- "$real")"; do
+        [[ "$dossier_names" != *" $name "* ]] || refuse "$path" "its name is a workflow dossier file's"
+    done
+}
+
+# guard_header <path> <label>: refuse a file that carries a dossier's header line.
+guard_header() {
+    if LC_ALL=C grep -aqE -- "$header_re" "$1"; then
+        refuse "$2" "it has a workflow dossier's header line"
     fi
+}
+
+# strip_dossiers <dir>: remove from the repository copy everything the input guard would refuse, and
+# every symlink (which could lead out of the copy).
+strip_dossiers() {
+    local dir=$1 name
+    find "$dir" -type l -delete
+    find "$dir" -name .codeo -prune -exec rm -rf {} +
+    for name in $dossier_names; do
+        find "$dir" -type f -name "$name" -delete
+    done
+    find "$dir" -type f -exec grep -lZaE -- "$header_re" {} + 2> /dev/null | LC_ALL=C xargs -0 -r rm -f -- || true
 }
 
 scratch=
 out_file=
 child=
 cleanup() {
-    [[ -z "$child" ]] || kill "$child" 2> /dev/null || true
+    if [[ -n "$child" ]]; then
+        kill -TERM -- "-$child" 2> /dev/null || kill -TERM "$child" 2> /dev/null || true
+        wait "$child" 2> /dev/null || true
+        child=
+    fi
     [[ -z "$scratch" ]] || rm -rf -- "$scratch"
     [[ -z "$out_file" ]] || rm -f -- "$out_file"
 }
 
 run() {
-    local point=${1:-} command timeout repo_context key value f base real
+    local point=${1:-} command timeout repo_context key value f base bytes
     [[ $# -ge 2 ]] || usage
     shift
     case "$point" in
@@ -123,7 +146,7 @@ run() {
     esac
     local -A seen=()
     for f in "$@"; do
-        guard_input "$f"
+        guard_path "$f"
         base=$(basename -- "$f")
         [[ "$base" != *[[:space:]]* ]] || bad_setting "a file name with a space is not accepted: $f"
         [[ -z "${seen[$base]:-}" ]] || bad_setting "two inputs are named $base"
@@ -137,36 +160,42 @@ run() {
         esac
     done < <(settings)
 
-    scratch=$(mktemp -d)
-    out_file=$(mktemp)
     trap cleanup EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
+    scratch=$(mktemp -d)
+    out_file=$(mktemp)
     mkdir "$scratch/input"
-    local total=0 bytes repo_files=0 repo_bytes=0
+    local total=0 repo_files=0 repo_bytes=0
+    local -a lines=()
+    # Copy first, then judge and measure the copy: what was checked is what is sent.
+    for f in "$@"; do
+        base=$(basename -- "$f")
+        cp -- "$(realpath -- "$f")" "$scratch/input/$base"
+        guard_header "$scratch/input/$base" "$f"
+        bytes=$(wc -c < "$scratch/input/$base")
+        total=$((total + bytes))
+        lines+=("review:   $base  $bytes bytes")
+    done
+    if [[ "$repo_context" == true ]]; then
+        mkdir "$scratch/repo"
+        (cd "$(git rev-parse --show-toplevel)" && git archive --format=tar HEAD -- . ':(exclude).codeo' | tar -x -C "$scratch/repo")
+        strip_dossiers "$scratch/repo"
+        repo_files=$(find "$scratch/repo" -type f | wc -l)
+        repo_bytes=$(find "$scratch/repo" -type f -printf '%s\n' | awk '{ s += $1 } END { print s + 0 }')
+        total=$((total + repo_bytes))
+        lines+=("review:   repository copy: $repo_files files, $repo_bytes bytes")
+    fi
     {
         echo "review: sending to agy ($point):"
-        for f in "$@"; do
-            real=$(realpath -- "$f")
-            base=$(basename -- "$f")
-            cp -- "$real" "$scratch/input/$base"
-            bytes=$(wc -c < "$real")
-            total=$((total + bytes))
-            echo "review:   $base  $bytes bytes"
-        done
-        if [[ "$repo_context" == true ]]; then
-            mkdir "$scratch/repo"
-            (cd "$(git rev-parse --show-toplevel)" && git archive --format=tar HEAD -- . ':(exclude).codeo' | tar -x -C "$scratch/repo")
-            repo_files=$(find "$scratch/repo" -type f | wc -l)
-            repo_bytes=$(find "$scratch/repo" -type f -printf '%s\n' | awk '{ s += $1 } END { print s + 0 }')
-            total=$((total + repo_bytes))
-            echo "review:   repository copy: $repo_files files, $repo_bytes bytes"
-        fi
+        printf '%s\n' "${lines[@]}"
         echo "review:   total $total bytes"
     } >&2
 
     local rc=0
-    (cd "$scratch" && exec "$command" --print=review) > "$out_file" 2>&1 < /dev/null &
+    local -a group=()
+    ! command -v setsid > /dev/null 2>&1 || group=(setsid)
+    (cd "$scratch" && exec "${group[@]}" "$command" --print=review) > "$out_file" 2>&1 < /dev/null &
     child=$!
     wait "$child" || rc=$?
     child=

@@ -205,14 +205,14 @@ run_scratch_removed_after_success_failure_and_sigterm() {
     # A stub that records and then sleeps, the helper killed mid-run.
     sleeper="$work/sleeper.sh"
     # shellcheck disable=SC2016
-    printf '#!/usr/bin/env bash\npwd -P >> "$AGY_STUB_LOG"\nexec sleep 30\n' > "$sleeper"
+    printf '#!/usr/bin/env bash\npwd -P >> "$AGY_STUB_LOG"\necho $$ >> "$AGY_STUB_LOG"\nexec sleep 30\n' > "$sleeper"
     chmod +x "$sleeper"
     repo=$(new_repo "{\"agy\":{\"command\":\"$sleeper\"}}")
     : > "$log"
     (cd "$repo" && AGY_STUB_LOG=$log exec bash "$script" run qc "$work/criteria.md" > /dev/null 2>&1) &
     pid=$!
     for _ in $(seq 100); do
-        [[ -s "$log" ]] && break
+        [[ $(wc -l < "$log") -ge 2 ]] && break
         sleep 0.1
     done
     cwd=$(head -n1 "$log")
@@ -221,6 +221,10 @@ run_scratch_removed_after_success_failure_and_sigterm() {
     wait "$pid" 2> /dev/null || true
     sleep 0.3
     [[ ! -e "$cwd" ]] || assert_eq sigterm-removed gone "$cwd"
+    if kill -0 "$(sed -n 2p "$log")" 2> /dev/null; then
+        assert_eq sigterm-stub-dead dead alive
+        kill -KILL "$(sed -n 2p "$log")" 2> /dev/null || true
+    fi
 }
 
 run_repo_context_exports_the_committed_tree_only() {
@@ -241,8 +245,6 @@ run_repo_context_exports_the_committed_tree_only() {
     assert_eq no-codeo 0 "$(grep -c '\.codeo' "$log")"
     assert_eq no-untracked 0 "$(grep -c 'u\.txt' "$log")"
     [[ "$out" == *"review:   repository copy: 2 files, "* ]] || assert_eq manifest "repository copy: 2 files" "$out"
-    # The modified file has its HEAD content: the stub keeps no copy, so check what git would send.
-    assert_eq head-content tracked "$(git -C "$repo" show HEAD:src/b.txt)"
 }
 
 run_repo_context_exports_head_content() {
@@ -260,6 +262,61 @@ run_repo_context_exports_head_content() {
     repo=$(jq --arg c "$probe" '.review.agy.command = $c' "$repo/.codeo/config.json" > "$work/cfg" && cp "$work/cfg" "$(git -C "$repo" rev-parse --show-toplevel)/.codeo/config.json" && echo "$repo")
     AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
     assert_eq head-content tracked "$(cat "$log")"
+}
+
+run_repo_context_drops_symlinks_nested_codeo_and_dossiers() {
+    local n
+    local repo work log
+    repo_with_stub true
+    mkdir -p "$repo/pkg/.codeo" "$repo/src/sub"
+    echo keep > "$repo/src/keep.txt"
+    ln -s /etc/passwd "$repo/abs-link"
+    ln -s ../../.. "$repo/src/sub/rel-link"
+    echo secret > "$repo/pkg/.codeo/x.md"
+    echo p > "$repo/src/plan.md"
+    printf 'x\n  # Issue #5 — QC  \n' > "$repo/src/copy.txt"
+    git -C "$repo" add -f .
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m init
+    echo c > "$work/criteria.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq listing $'./input\n./input/criteria.md\n./repo\n./repo/src\n./repo/src/keep.txt' "$(grep '^\./' "$log" | grep -v '^\./repo/\(src/sub\|pkg\)$' | grep -v '^\./repo/\.')"
+    for n in abs-link rel-link '\.codeo' 'x\.md' 'plan\.md' 'copy\.txt'; do
+        assert_eq "absent $n" 0 "$(grep -c "$n" "$log")"
+    done
+    [[ "$out" == *"repository copy: 1 files, 5 bytes"* ]] || assert_eq manifest "repository copy: 1 files, 5 bytes" "$out"
+}
+
+run_refuses_header_variants_and_symlinked_names() {
+    local repo work log f
+    repo_with_stub false
+    echo ok > "$work/ok.txt"
+    printf '  # Issue #1 — qc\n' > "$work/lead.txt"
+    printf '# Issue #1 — qc  \n' > "$work/trail.txt"
+    printf '# Issue #1 — QC\n' > "$work/upper.txt"
+    printf 'a\r\n# Issue #1 — qc\r\n' > "$work/crlf.txt"
+    ln -s "$work/ok.txt" "$work/plan.md"
+    mkdir -p "$repo/.codeo/1"
+    echo n > "$repo/.codeo/1/notes.txt"
+    ln -s "$repo/.codeo/1/notes.txt" "$work/innocent.txt"
+    for f in lead trail upper crlf; do
+        AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/$f.txt"
+        assert_eq "exit $f" 15 "$rc"
+    done
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/plan.md"
+    assert_eq symlink-name 15 "$rc"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/innocent.txt"
+    assert_eq symlink-to-codeo 15 "$rc"
+    assert_eq log "" "$(cat "$log")"
+}
+
+run_does_not_refuse_a_lookalike_directory() {
+    local repo work log
+    repo_with_stub false
+    mkdir "$work/x" "$work/x/.codeo.bak"
+    echo f > "$work/x/.codeo.bak/f"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/x/.codeo.bak/f"
+    assert_eq exit 0 "$rc"
 }
 
 run_repo_context_off_sends_no_repo() {
@@ -316,7 +373,7 @@ no_agy_on_the_test_path() {
     assert_eq agy "" "$(command -v agy || true)"
 }
 
-for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames; do
+for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames; do
     case_desc=$c
     "$c"
 done
