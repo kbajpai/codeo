@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 (send-back from `qc.md` round 2: F1 blocking, F2-F5 non-blocking) has not started its work: step 2a found an overlap with #312 on `templates/containers.manifest` and stopped on Q3. Answer it and re-invoke `/codeo:implement`; the work is then F1 (`docs/updating.md` line 98), F2 (interrupt wording in the docs, help and `codeo.1`), F3 (`--check` completion notes) and F4 (the `upd_plugin_root` comment), with F5 optional.
+Round 3 is done: F1-F4 of `qc.md` round 2 are fixed in `6852ce4` and pushed (F5 is left as optional). Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -89,6 +89,26 @@ A (the engineer, in the session on 2026-12-07): option A, proceed and coordinate
 
 **Overlap.** #293 now changes `docs/updating.md` (Q2, answered: proceed and coordinate). Whoever merges second reads that page once for wording.
 
+### Round 3 — 2026-12-07
+(send-back from qc.md round 2)
+
+**Checked against the code first.** F1-F4 each held: `docs/updating.md` named `could not download <url>` as the no-network message, which only a later file's failure prints; the "interrupt at any point" claim goes beyond `upd_swap`; the `--check` HOME-unset note said "was not updated"; the `upd_plugin_root` comment said it repeats `codeo-root.sh`'s rule where it compares `pwd -P`. F5 (a hang test against real curl) is optional and the reviewer's own run against a real server already shows real curl stops; not done, no plan change.
+
+**Built** (`6852ce4`).
+- F1: the network-failure paragraph moved from `## When an update fails` (about `install.sh`) into `## Updating the codeo host command`, just before the all-or-nothing paragraph, and names the real messages: `cannot read the releases` (codeo's own repository), `could not fetch SHA256SUMS: timed out` / `curl exit N` / `HTTP N` (an adopted project), `could not download <url>; nothing changed` (a later file). Each exits 1 with nothing changed.
+- F2: "at any point" became "during the install" in `docs/updating.md`, the `update` help and `codeo.1`; an interrupt before the install exits 130/143 having installed nothing, and one after it keeps the new files.
+- F3: the `HOME is not set` completion notes say "would not be updated" under `--check` (`upd_comp_note` is called only by `upd_completions`, which never runs under `--check`, so its `--check` branch is unreachable and has no case of its own); `t_check_home_unset_notes_and_lists_nothing` expects the new wording; the `--check` sentence in `docs/updating.md` says it.
+- F4: the `upd_plugin_root` comment says it compares `projectPath` with `pwd -P`, where `codeo-root.sh` uses the git toplevel, and that the two agree at the clone root, the only place the project's script is found. No behaviour change.
+- Generated files: `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp`, `--force` run once after the edits; `man-embed.sh --check` and `containers.sh --check` exit 0.
+
+**Documentation pages changed.** `docs/updating.md`, the `update` help, `codeo.1`.
+
+**Build.** The `shell` suite's `build` is `true`: passes.
+
+**Proofs run.** `codeo-command`, `man-embed`, `manpage` and `containers` each end `all cases passed` (the implementer's run; the whole suite is `/codeo:qc`'s). A stray `…codeo-command.test.sh.failed: No such file` line after it comes from a temp-file cleanup race with the implementer's earlier killed runs, not a failure.
+
+**Deviations from the plan.** None. **Overlap.** #312 on `templates/containers.manifest` (Q3, answered: proceed and coordinate); whoever merges second re-runs `man-embed.sh`, `containers.sh --stamp` and `--force`.
+
 ## Log
 
 - 2026-12-07 — Q1 raised (overlap with #299) · cost: codeo 1.1.0 · 1m · sonnet-5-5 16k in + 1.4M cached / 3k out
@@ -96,3 +116,4 @@ A (the engineer, in the session on 2026-12-07): option A, proceed and coordinate
 - 2026-12-07 — round 2: merged origin/main (#292, #299), resolved five stamp conflicts, Q2 raised (overlap with #293 on docs/updating.md) · cost: codeo 1.1.0 · 12m · sonnet-5-5 160k in + 3.5M cached / 6k out
 - 2026-12-07 — round 2: merged origin/main, resolved five stamp conflicts, build passes · cost: codeo 1.1.0 · 0m · sonnet-5-5 1k in + 283k cached / 2k out
 - 2026-12-07 — round 3: Q3 raised (overlap with #312 on templates/containers.manifest) · cost: codeo 1.1.0 · 0m · sonnet-5-5 12k in + 611k cached / 2k out
+- 2026-12-07 — round 3: F1-F4 fixed (6852ce4), build passes · cost: codeo 1.1.0 · 31m · sonnet-5-5 202k in + 3M cached / 15k out
