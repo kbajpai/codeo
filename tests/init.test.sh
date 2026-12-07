@@ -79,8 +79,12 @@ an_unattended_run_adopts_another_project() {
     grep -rIq 'kbajpai' "$d/.devcontainer" "$d/.sbx" "$d/.codeo/overlays" && fail "codeo's repository named in the project's files" || true
     grep -rIEq 'codeo-([0-9]+|<N>|home)' "$d/.devcontainer" "$d/.sbx" "$d/.codeo/overlays" && fail "codeo's container names in the project's files: $(grep -rIEn 'codeo-([0-9]+|<N>|home)' "$d/.devcontainer" "$d/.sbx" "$d/.codeo/overlays" | head -3)"
     grep -q '^init: ok containers: [0-9][0-9]* written, 0 kept$' "$work/out" || fail "containers line: $(grep '^init: .*containers' "$work/out")"
-    # The stand-in release is tagged v9.9.9, which is not the plugin running doctor, so plugin-pin fails as well; the scratch clone has no origin/main to read the allow-list from, so plugin-allow fails; the stub gh answers no rules, so the six ruleset rows fail.
-    [[ $(grep -c '^fail ' "$work/out") == 8 ]] && grep -q '^fail ruleset' "$work/out" && grep -q '^fail plugin-allow: cannot read origin' "$work/out" && grep -q '^fail plugin-pin: .*9\.9\.9' "$work/out" || fail "doctor's fail lines are not just the ruleset rows, plugin-pin and plugin-allow: $(grep '^fail ' "$work/out")"
+    # The stand-in release is tagged v9.9.9, which is not the plugin running doctor, so plugin-pin fails; the scratch clone has no origin/main to read the allow-list from, so plugin-allow fails; five ruleset rows fail (the stub gh answers no rules); ruleset-tags is 'not checked' because plugin.repo is another repository; ruleset-claims is ok because no ruleset blocks the claim branches.
+    local fails want; fails=$(grep '^fail ' "$work/out" | sed -E 's/^fail ([a-z-]+):.*/\1/' | sort)
+    want=$(printf '%s\n' plugin-pin plugin-allow ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches | sort)
+    [[ $fails == "$want" ]] || fail "doctor's fail rows are not exactly plugin-pin, plugin-allow and five ruleset rows: $(grep '^fail ' "$work/out")"
+    grep -q '^ok ruleset-tags: not checked' "$work/out" || fail "ruleset-tags is not 'not checked': $(grep '^[a-z]* ruleset-tags' "$work/out")"
+    grep -q '^ok ruleset-claims' "$work/out" || fail "ruleset-claims is not ok: $(grep '^[a-z]* ruleset-claims' "$work/out")"
     ! grep -Eq '^[a-z]+ image:' "$work/out" || fail "doctor printed an image row, so the case reads the host's container state: $(grep -E '^[a-z]+ image:' "$work/out")"
     ! grep -q '^init: fail' "$work/out" || fail "a wizard step failed: $(grep '^init: fail' "$work/out")"
     [[ $(jq -r .codename "$d/.codeo/config.json") == acme ]] || fail "the config lacks the project's codename"
