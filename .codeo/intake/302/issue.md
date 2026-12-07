@@ -1,8 +1,8 @@
-# Issue #new — issue
+# Issue #302 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/302 |
 | Branch | none |
 | Updated | 2026-12-07 |
 
