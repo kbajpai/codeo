@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 done: back to `/codeo:implement` with nine blocking findings (F2-F8, F10, F11 below, all small) and no open question. Q1 and Q2 (overlaps with #289 and #292) were answered "proceed and coordinate". The suite passes; the reviewer found the first acceptance criterion unmet, which the engineer's Q1 answer at plan time already accepted (non-blocking, F1).
+Round 1 done: back to `/codeo:implement` with eight blocking findings (F2-F8 and F11 below, all small) and no open question. Q1 and Q2 (overlaps with #289 and #292) were answered "proceed and coordinate". The suite passes; the reviewer found the first acceptance criterion unmet, which the engineer's Q1 answer at plan time already accepted (non-blocking, F1).
 
 ## Questions
 
@@ -56,7 +56,7 @@ Behind: merged 1 commit(s) from origin/main before grading (#299's `423f6ba`; al
 |---|---|---|
 | A pull request that edits `scripts/qc-verdict.sh` cannot satisfy the required check through its own run | not met | `.github/workflows/ci.yml:29-40` keeps the head-run `qc-verdict` job and `.github/workflows/qc-verdict.yml` is unchanged; deferred by the engineer's answer to plan Q1 (option A) and implement Q1 (F1) |
 | `tools/rulesets.sh check` and `doctor` agree on a ruleset using `exclude`, a wildcard include, and `refs/tags/*` | not met as proven | both call `rs_applies` (`lib/refmatch.jq`), and the exclude and `refs/tags/*` cases agree, but `rulesets_check_and_doctor_share_one_matcher` in `tests/rulesets.test.sh` never runs `doctor.sh` (F2) |
-| Every documentation and message item reads correctly against the code | not met | F3-F8 and F10 below: statements in a message, three pages and the changelog that the code does not support |
+| Every documentation and message item reads correctly against the code | not met | F3-F8 and F11 below: statements in a message, three pages and the changelog that the code does not support |
 | The suite passes | met | `bash tests/run.sh`: `all cases passed` |
 
 **Documentation check.** Every behaviour the diff changes has its page, and the doctor check order, the 20 + 4 count and the `plugin-pin` message match the code. Sentences the diff added carry no issue number and none of "now", "no longer", "yet", "still"; the grep hits (`docs/configuration.md` intro, `docs/setting-up.md:6` and `:8`, `docs/troubleshooting.md` config entry) are old words inside lines the diff edited. No diagram changed; the plan's Mermaid flowchart lives in the plan file only.
@@ -77,7 +77,7 @@ Behind: merged 1 commit(s) from origin/main before grading (#299's `423f6ba`; al
 - **F11 — blocking, `/codeo:implement`'s.** `docs/skills.md:320` says the ruleset rows decide which refs a ruleset applies to the same way, but `ruleset`, `ruleset-base` and `ruleset-review` read GitHub's effective rules, not `lib/refmatch.jq`; name the four rows that use the matcher.
 - **F12 — non-blocking.** `tools/rulesets.sh` compares the CODEOWNERS owner case-sensitively (GitHub logins are not) and takes the owner from `.codeo/config.json` even when `--repo` names another repository. Left for `/codeo:triage`.
 
-**Numbered 1-12 above are the reviewer's eleven items plus the footprint gap; the reviewer's items 6, 7, 8, 9, 10 and 11 are F6, F7, F8, F12, F10 and F11.**
+The reviewer's items 1-5 are F1-F5, its 6-8 are F6-F8, its 9 is F12, its 10 is F10 and its 11 is F11; F9 is the footprint gap this pass found itself.
 
 No issue was filed in this pass (the role check refuses `/codeo:issue` here).
 
