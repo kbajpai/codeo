@@ -144,6 +144,22 @@ case_update_entry_describes_release_tags_and_check() {
     done
 }
 
+case_cannot_tell_list_matches_the_code() {
+    local f entry c
+    for f in "$page" "$tpl"; do
+        entry=$(awk '/^\.SH /{env=($0 ~ /ENVIRONMENT/)} env && /^\.B CODEO_OWNER/{on=1; next} /^\.TP/{on=0} on' "$f") # raw roff: the tokens are \fB..\fR
+        [[ -n $entry ]] || fail "$f: no CODEO_OWNER entry in ENVIRONMENT"
+        for c in open list rm shell home issue "serve install" "serve check" "serve uninstall" "serve add" "serve remove"; do
+            grep -qF -- "\\fB$c\\fR" <<<"$entry" || fail "$f: the CODEO_OWNER entry does not name \\fB$c\\fR"
+        done
+        # serve hosts, authorize, deauthorize and holds never ask gh, and serve is not named whole
+        for c in "serve" "serve hosts" "serve authorize" "serve deauthorize" "serve holds"; do
+            if grep -qF -- "\\fB$c\\fR" <<<"$entry"; then fail "$f: the CODEO_OWNER entry names \\fB$c\\fR, which does not ask gh"; fi
+        done
+        if grep -qF -- pool <<<"$entry"; then fail "$f: the CODEO_OWNER entry names pool, which is not a command"; fi
+    done
+}
+
 case_serve_variables_are_in_help_and_page() {
     local v f env_help env_page
     env_help=$(in_section "$(help_of serve)" ENVIRONMENT)
@@ -165,6 +181,7 @@ cases=(
     case_every_variable_is_described
     case_exit_codes_are_described
     case_update_entry_describes_release_tags_and_check
+    case_cannot_tell_list_matches_the_code
     case_serve_variables_are_in_help_and_page
     case_template_matches_the_live_page
     case_no_placeholder_survives_a_render

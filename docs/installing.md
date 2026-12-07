@@ -51,7 +51,7 @@ install: restart any Claude Code sessions already open to load the plugins
 
 </details>
 
-`install.sh` installs the two plugins and not the `codeo` host command, which opens the containers from a terminal and is installed separately, with its man page `codeo(1)`; the [quick start](quickstart.md) walks through it from a bare host, and [Installing the `codeo` command](../.devcontainer/README.md#installing-the-codeo-command) has the details.
+`install.sh` installs the two plugins and not the `codeo` host command, which opens the containers from a terminal and is installed separately, with its man page `codeo(1)`, and its bash and zsh shell completions; the [quick start](quickstart.md) walks through it from a bare host, and [Installing the `codeo` command](../.devcontainer/README.md#installing-the-codeo-command) has the details.
 
 Run it again and nothing changes:
 
