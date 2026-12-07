@@ -53,7 +53,9 @@ files=("$root"/.github/rulesets/*.json)
 owner=$(jq -r '.repo.owner // empty' "$root/.codeo/config.json" 2>/dev/null) || owner=""
 [[ -n "$owner" ]] || owner=${repo%%/*}
 
-listing=$(gh api "repos/$repo/rulesets") || { echo "rulesets: cannot list rulesets of $repo" >&2; exit 1; }
+# --paginate prints one array per page; slurping and adding them makes one listing of every page.
+listing=$(gh api --paginate "repos/$repo/rulesets") || { echo "rulesets: cannot list rulesets of $repo" >&2; exit 1; }
+listing=$(jq -s 'add // []' <<<"$listing") || { echo "rulesets: cannot read the listing of rulesets of $repo" >&2; exit 1; }
 id_for() { jq -r --arg n "$1" '[.[] | select(.name == $n) | .id] | first // empty' <<<"$listing"; }
 
 # Meaning comparison, in jq. covers($l; $f): live value $l holds everything file value $f asks for.
