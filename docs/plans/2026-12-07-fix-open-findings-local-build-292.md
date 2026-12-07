@@ -197,3 +197,37 @@ flowchart TD
 - [ ] **Step 1: Check the copies.** Run: `bash scripts/containers.sh --check`. Expected: exit 0, no `edited`, `older` or `newer` line.
 - [ ] **Step 2: Run the suite.** Run: `bash tests/run.sh`. Expected: no failing file, exit 0.
 - [ ] **Step 3: Record** in `implement.md` that the man page render case printed `skip: no man renderer` in this container, and why.
+
+---
+
+## Round 2 — the findings of QC round 1
+
+No code under `templates/` or `.devcontainer/scripts/` changes, so no stamp and no manifest change. Global Constraints of the plan still apply (tests run under `set -euo pipefail`; no statement ends in `grep -q` after a pipe; pages describe the system, never the issue).
+
+**Documentation.** The pages that move in this round are `docs/quickstart.md`, `docs/updating.md`, `.devcontainer/README.md` and `docs/troubleshooting.md`.
+
+### Task 9: Four pages and the changelog say what the code does (F1-F4)
+
+**Files:**
+- Modify: `docs/quickstart.md`, `docs/updating.md`, `.devcontainer/README.md`, `docs/troubleshooting.md`, `changelog.d/292.md`
+
+- [ ] **Step 1: `docs/quickstart.md:168`.** Replace `(the image is built from that clone, whatever branch it is on)` with `(the image is built from that clone when it is on the base branch; on another branch it is built from the base branch on the remote)`. Nothing else on the line changes (#299 edits the same line; keep the edit to this parenthesis).
+- [ ] **Step 2: `docs/updating.md:126`.** `codeo issue <N> --rebuild` becomes `codeo issue <N> --container --rebuild`.
+- [ ] **Step 3: The no-Dockerfile cause.** `.devcontainer/README.md`, the `unverifiable` row's "When" cell: `or a build whose fetch failed` becomes `or a build whose fetch failed or whose export held no Dockerfile`. `docs/troubleshooting.md`, the `image` entry: `or the fetch of a remote build failed` becomes `or the fetch of a remote build failed or its export held no Dockerfile`.
+- [ ] **Step 4: `changelog.d/292.md`, first bullet.** Drop the clause `; `codeo` passes a clone on only when its `origin` is this repository`: that check existed before. The bullet ends `…says which branch the checkout is on (#292).`
+- [ ] **Step 5: Prove it.** Run: `bash tests/run.sh links`, `bash tests/run.sh readme`, `bash tests/run.sh changelog`, `bash tests/run.sh cmd-mode`. Expected: every case passes. Then `grep -rn "whatever branch it is on" docs/quickstart.md` and `grep -n "issue <N> --rebuild" docs/updating.md`: both print nothing.
+- [ ] **Step 6: Commit** the five files with `docs: the quickstart and updating pages follow the branch rule and the rebuild command (#292)`.
+
+### Task 10: Two tests match the code and survive an ignored SIGINT (F5, F6)
+
+**Files:**
+- Modify: `tests/doctor.test.sh`, `tests/cmd-mode.test.sh`
+
+- [ ] **Step 1: `tests/doctor.test.sh`, `doctor_image_fails_on_a_dockerfile_mismatch_with_the_fix`.** Choose the expected fix text the way `image-check.sh` does: `*-home` first, then `[[ $folder =~ -([0-9]+)$ ]]` giving `codeo issue ${BASH_REMATCH[1]} --container --rebuild`, else the combined text. Apply the same to any other case in the file that uses the `*-[0-9]*` glob for this.
+- [ ] **Step 2: `tests/cmd-mode.test.sh`, `an_interrupted_build_leaves_no_export_directory`.** Before the INT half, probe: a child `bash -c` that sets `trap 'exit 42' INT`, sends itself `kill -INT $$` and then exits 0. Exit 42 means SIGINT can be trapped and the INT half runs as now; anything else prints `skip: SIGINT is ignored here, the INT half cannot run` and leaves the INT half out. The TERM half always runs.
+- [ ] **Step 3: Prove it.** Run: `bash tests/run.sh doctor` and `bash tests/run.sh cmd-mode`. Expected: every case passes. Run: `bash -c 'bash tests/run.sh cmd-mode & wait $!'`. Expected: exit 0, with the `skip:` line when the probe finds SIGINT ignored. Run: `bash tests/run.sh pipefail-safe`. Expected: passes.
+- [ ] **Step 4: Commit** the two files with `test: the doctor fix-text case uses the script's pattern; the interrupt case skips INT when it is ignored (#292)`.
+
+### Not in this round
+
+F7 (`tests/init.test.sh` fails inside any codeo container, on `main` too) is not this change's; it is promised under `qc.md`'s Notes for `/codeo:issue`.
