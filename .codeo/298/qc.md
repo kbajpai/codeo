@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 graded the merged tree: the command list is right, but the sandbox parenthetical added to it is untrue (F8, blocking, `/codeo:implement`'s), with two small wording fixes (F9, F10) to take with it. Sent back to `/codeo:implement`.
+Round 4 graded the merged tree: F8, F9 and F10 are fixed, but the same ownership-gate sentences still say `serve uninstall` touches nothing without a login, and the code removes the key line and `serve.conf` first (F11, blocking, `/codeo:implement`'s). Sent back to `/codeo:implement`.
 
 ## Questions
 
@@ -131,8 +131,46 @@ The reviewer's probe `codeo update` overwrote `.devcontainer/codeo` in the worki
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-07
+
+Graded base: 4232d898aa146791e5b5892f04747aef69386c21
+
+**Scope.** `sync-main.sh --abort-on-conflict` exited 0: the branch already contains `origin/main`, so no `Behind:` line. `overlap.sh 298` and `overlap.sh --outside 298` printed nothing (exit 0). `scope.sh origin/main HEAD` exited 0: `suite.shell=true` (unclassified paths: the dossier files, `changelog.d/298.md`, `templates/containers.manifest`, the template `codeo`, `codeo.1` and cleanup overlay). `git diff origin/main...HEAD --stat`: 22 files, 651 insertions, 25 deletions. No `invariants-extra` or `wiki-rules` overlay (exit 3); no environment configured.
+
+**Build.** The `shell` suite's `build` is `true`: exit 0.
+
+**Suite.** `bash tests/run.sh`: exit 1, one failing file, `init.test.sh` (`fail image: the image was built from a different Dockerfile than this clone's`, plus the `plugin-pin`, `plugin-allow` and ruleset rows); it fails the same way on the base commit. Every other file passed, `manpage`, `close-removal`, `man-embed` and `containers` included. `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0.
+
+**Acceptance checks run this pass.**
+- `grep -rn CODEO_OWNER .codeo/overlays templates/containers/.codeo/overlays` printed nothing (exit 1).
+- `.devcontainer/README.md:140` is the `codeo-dev:codeo-me-home` sample; the only other `codeo-dev:codeo-home` is line 365, a statement about the legacy image.
+- Round 4's fixes checked against the code: `need_login` is skipped for `rm` and `shell` only with `--sandbox` (`.devcontainer/codeo:1556`, `:1810`), and `issue` takes its kind from `saved_default` when no flag is given (`:1493`), so F8 is fixed; F9 and F10 read correctly against `claim.sh` and `cmd_check`.
+- `cmd_uninstall` (`.devcontainer/codeo-serve.sh:672-679`) runs `drop_line` and `rm -f serve.conf docker-config/config.json` before `init_names` asks `gh`; its own comment at line 677 says "the key and serve.conf are gone before this asks gh". The reviewer reproduced it with a `gh` stub that exits 1: `serve: cannot tell who you are: sign in with gh auth login`, exit 1, and both `serve.conf` and the `authorized_keys` line gone.
+
+**Independent review** (`opus`, `QC review:`, given the acceptance criteria and the diff only): 0 Critical, 1 Important, 2 Minor, assessment "with fixes". I checked the Important against the code (above) and it holds.
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | Every item above is either corrected or reported as already correct. | met — all nine items are corrected or reported correct; the `serve uninstall` sentence is a criterion 4 matter (F11) | `docs/troubleshooting.md`, `docs/container-templates.md`, `docs/installing.md`, `.devcontainer/README.md:140`, cleanup overlays |
+| 2 | `grep -rn CODEO_OWNER .codeo/overlays templates/overlays` finds no statement that the scripts read it. | met | the grep above prints nothing; `tests/close-removal.test.sh` pins it |
+| 3 | `.devcontainer/README.md` shows no `codeo-dev:codeo-home` sample output. | met | `.devcontainer/README.md:140` |
+| 4 | The man page's list of commands that print `cannot tell who you are` matches what the code does. | met for the man page, whose command list and sandbox qualifiers now match `.devcontainer/codeo:1556`, `:1810`, `:1493`; the README ownership gate (`:621`) and `docs/troubleshooting.md:56-58` still say `serve uninstall` does nothing without a login (F11) | `tests/manpage.test.sh` `case_cannot_tell_list_matches_the_code`; `.devcontainer/codeo-serve.sh:672-679` |
+| 5 | The test suite passes, including any test that pins a corrected sentence. | not met — `init.test.sh` fails; it fails on the base too (F4) | `bash tests/run.sh`: exit 1, `failed: init.test.sh` |
+
+**Findings.**
+
+- F8 (blocking in round 3) — fixed by this round's content commit; F9 and F10 (non-blocking in round 3) — fixed in it.
+- F4 — non-blocking, pre-existing, the engineer's: `init.test.sh` fails on this host (image Dockerfile hash); rebuild with `codeo home --rebuild`. Unchanged since the base commit.
+- F11 — blocking, `/codeo:implement`'s: `.devcontainer/README.md:621` ("print `cannot tell who you are: sign in with gh auth login` and do nothing") and `docs/troubleshooting.md:58` ("exits 1 with nothing touched") name `serve uninstall` among the commands that touch nothing. `codeo serve uninstall` first removes our `authorized_keys` line, `serve.conf` and `docker-config/config.json`, and only then asks `gh`, so with no login it exits 1 having removed the key and config and left the volume. A reader who signed out of `gh` and trusts "nothing touched" loses the service config. Fix: carve `serve uninstall` out of both sentences (it removes the key line and `serve.conf` first and leaves only the volume). The man page entry says only that the commands print the message, so it needs no change.
+- F12 — non-blocking, `/codeo:implement`'s, fix with F11: `list` is shown as always asking `gh`, but `cmd_list` calls `need_login` only when `docker` is installed and `docker ps` succeeds (`.devcontainer/codeo:1599-1603`); a host with only `sbx` lists its sandboxes without a login. The wording is in the man page `codeo.1:197` (and renders), `.devcontainer/README.md:621`, `docs/quickstart.md:62` and `docs/troubleshooting.md:58`. Touch it only if the F11 edit makes it cheap; it needs the usual re-embed and re-stamp when the man page changes.
+- F13 — non-blocking: `docs/troubleshooting.md:58` says the `pool:` prefix comes only from `serve add` and `remove`; `rm <N>` and `shell <N>` with a non-empty `pool.conf` and no login also print `pool: cannot tell who you are` (`codeo-pool.sh:414`). The sentence predates this change; fix with F11 if convenient.
+- Out of scope, worth a follow-up: the stale `CODEO_OWNER` owner-slug text in the `tests/serve-live.sh` header (outside the issue's list and its grep).
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-07 — round 1: stopped at step 2, conflict with origin/main (#301 merged), back to implement · cost: codeo 1.1.0 · 0m · opus-5-5 217k in + 491k cached / 2k out
 - 2026-12-07 — round 2: merged tree graded, suite fails only init.test.sh (pre-existing), review found 2 blocking, back to implement · cost: codeo 1.1.0 · 10m · opus-5-5 394k in + 5.3M cached / 26k out · sonnet-5-5 276k in + 1.5M cached / 7k out
 - 2026-12-07 — round 3: merged tree graded (main moved by #303), suite fails only init.test.sh (pre-existing), review found 1 blocking, back to implement · cost: codeo 1.1.0 · 11m · opus-5-5 452k in + 5.3M cached / 30k out · sonnet-5-5 26k in + 680k cached / 5k out
+- 2026-12-07 — round 4: merged tree graded (main unchanged), suite fails only init.test.sh (pre-existing), review found 1 blocking (serve uninstall "nothing touched"), back to implement · cost: codeo 1.1.0 · 11m · opus-5-5 251k in + 5.3M cached / 20k out · sonnet-5-5 128k in + 1M cached / 5k out
