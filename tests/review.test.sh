@@ -205,7 +205,7 @@ run_scratch_removed_after_success_failure_and_sigterm() {
     # A stub that records and then sleeps, the helper killed mid-run.
     sleeper="$work/sleeper.sh"
     # shellcheck disable=SC2016
-    printf '#!/usr/bin/env bash\npwd -P >> "$AGY_STUB_LOG"\necho $$ >> "$AGY_STUB_LOG"\nexec sleep 30\n' > "$sleeper"
+    printf '#!/usr/bin/env bash\npwd -P >> "$AGY_STUB_LOG"\necho $$ >> "$AGY_STUB_LOG"\nsleep 30 & echo $! >> "$AGY_STUB_LOG.pids"\nwait\n' > "$sleeper"
     chmod +x "$sleeper"
     repo=$(new_repo "{\"agy\":{\"command\":\"$sleeper\"}}")
     : > "$log"
@@ -224,6 +224,12 @@ run_scratch_removed_after_success_failure_and_sigterm() {
     if kill -0 "$(sed -n 2p "$log")" 2> /dev/null; then
         assert_eq sigterm-stub-dead dead alive
         kill -KILL "$(sed -n 2p "$log")" 2> /dev/null || true
+    fi
+    if command -v setsid > /dev/null 2>&1; then
+        if kill -0 "$(head -n1 "$log.pids")" 2> /dev/null; then
+            assert_eq sigterm-grandchild-dead dead alive
+            kill -KILL "$(head -n1 "$log.pids")" 2> /dev/null || true
+        fi
     fi
 }
 
@@ -319,6 +325,58 @@ run_does_not_refuse_a_lookalike_directory() {
     assert_eq exit 0 "$rc"
 }
 
+run_refuses_a_cr_only_header() {
+    local repo work log
+    repo_with_stub false
+    printf 'a\r# Issue #1 — qc\rb\r' > "$work/cr.txt"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/cr.txt"
+    assert_eq exit 15 "$rc"
+}
+
+run_repo_context_fails_closed_when_a_header_file_cannot_be_removed() {
+    local repo work log shim="$scratch/rmshim" real_rm
+    real_rm=$(command -v rm)
+    repo_with_stub true
+    printf 'x\r# Issue #5 — qc\r' > "$repo/copy.txt"
+    git -C "$repo" add -f copy.txt
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m init
+    echo c > "$work/criteria.md"
+    mkdir -p "$shim"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\nfor a in "$@"; do [[ "$a" == */repo/copy.txt ]] && exit 1; done\nexec %s "$@"\n' "$real_rm" > "$shim/rm"
+    chmod +x "$shim/rm"
+    PATH="$shim:$PATH" AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq exit 15 "$rc"
+    assert_eq log "" "$(cat "$log")"
+}
+
+run_cleanup_is_bounded_when_agy_ignores_term() {
+    local repo work log cwd pid start stubpid
+    repo_with_stub false
+    echo c > "$work/criteria.md"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\ntrap "" TERM\npwd -P >> "$AGY_STUB_LOG"\necho $$ >> "$AGY_STUB_LOG"\nsleep 30\n' > "$work/stubborn.sh"
+    chmod +x "$work/stubborn.sh"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$work/stubborn.sh\"}}")
+    (cd "$repo" && AGY_STUB_LOG=$log exec bash "$script" run qc "$work/criteria.md" > /dev/null 2>&1) &
+    pid=$!
+    for _ in $(seq 100); do
+        [[ $(wc -l < "$log") -ge 2 ]] && break
+        sleep 0.1
+    done
+    cwd=$(head -n1 "$log")
+    stubpid=$(sed -n 2p "$log")
+    start=$SECONDS
+    kill -TERM "$pid"
+    wait "$pid" 2> /dev/null || true
+    [[ $((SECONDS - start)) -le 10 ]] || assert_eq prompt "within 10s" "$((SECONDS - start))s"
+    [[ ! -e "$cwd" ]] || assert_eq removed gone "$cwd"
+    if kill -0 "$stubpid" 2> /dev/null; then
+        assert_eq stub-dead dead alive
+        kill -KILL "$stubpid" 2> /dev/null || true
+    fi
+}
+
 run_repo_context_off_sends_no_repo() {
     local repo work log
     repo_with_stub false
@@ -373,7 +431,7 @@ no_agy_on_the_test_path() {
     assert_eq agy "" "$(command -v agy || true)"
 }
 
-for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames; do
+for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames; do
     case_desc=$c
     "$c"
 done

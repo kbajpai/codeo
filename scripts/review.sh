@@ -104,23 +104,33 @@ guard_path() {
     done
 }
 
+# has_header <path>: true when a line (CR, LF or CRLF ended) is a dossier's header line.
+has_header() {
+    tr '\r' '\n' < "$1" | LC_ALL=C grep -aqE -- "$header_re"
+}
+
 # guard_header <path> <label>: refuse a file that carries a dossier's header line.
 guard_header() {
-    if LC_ALL=C grep -aqE -- "$header_re" "$1"; then
-        refuse "$2" "it has a workflow dossier's header line"
-    fi
+    ! has_header "$1" || refuse "$2" "it has a workflow dossier's header line"
 }
 
 # strip_dossiers <dir>: remove from the repository copy everything the input guard would refuse, and
-# every symlink (which could lead out of the copy).
+# every symlink (which could lead out of the copy). It fails closed: whatever could not be removed
+# is found again by a second pass, and that refuses the run.
 strip_dossiers() {
-    local dir=$1 name
+    local dir=$1 name f
     find "$dir" -type l -delete
     find "$dir" -name .codeo -prune -exec rm -rf {} +
     for name in $dossier_names; do
         find "$dir" -type f -name "$name" -delete
     done
-    find "$dir" -type f -exec grep -lZaE -- "$header_re" {} + 2> /dev/null | LC_ALL=C xargs -0 -r rm -f -- || true
+    while IFS= read -r -d '' f; do
+        ! has_header "$f" || rm -f -- "$f" || true
+    done < <(find "$dir" -type f -print0)
+    while IFS= read -r -d '' f; do
+        ! has_header "$f" || refuse "${f#"$dir"/}" "it has a workflow dossier's header line and could not be removed from the repository copy"
+    done < <(find "$dir" -type f -print0)
+    [[ -z "$(find "$dir" \( -type l -o -name .codeo \) -print -quit)" ]] || refuse "$dir" "a link or .codeo directory could not be removed from the repository copy"
 }
 
 scratch=
@@ -129,6 +139,11 @@ child=
 cleanup() {
     if [[ -n "$child" ]]; then
         kill -TERM -- "-$child" 2> /dev/null || kill -TERM "$child" 2> /dev/null || true
+        for _ in $(seq 20); do
+            kill -0 "$child" 2> /dev/null || break
+            sleep 0.1
+        done
+        kill -KILL -- "-$child" 2> /dev/null || kill -KILL "$child" 2> /dev/null || true
         wait "$child" 2> /dev/null || true
         child=
     fi
@@ -194,7 +209,10 @@ run() {
 
     local rc=0
     local -a group=()
-    ! command -v setsid > /dev/null 2>&1 || group=(setsid)
+    if command -v setsid > /dev/null 2>&1; then
+        group=(setsid)
+        if setsid --help 2>&1 | grep -q -- --wait; then group+=(--wait); fi
+    fi
     (cd "$scratch" && exec "${group[@]}" "$command" --print=review) > "$out_file" 2>&1 < /dev/null &
     child=$!
     wait "$child" || rc=$?
