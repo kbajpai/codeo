@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-All four tasks of `docs/plans/2026-12-07-document-codeo-variables-301.md` are built and committed; the build command (`true`) exits 0. Next: `/codeo:qc`.
+Round 2 is built and committed (`docs/plans/2026-12-07-document-codeo-variables-301-round-2.md`, 2 tasks); the build command (`true`) exits 0. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -37,6 +37,27 @@ None.
 
 **Parked, non-blocking (for `/codeo:qc` and `/codeo:triage`).** The scan reads only `$CODEO_X` and `${CODEO_X…}`, so a read through `[[ -v CODEO_X ]]`, `${#CODEO_X}` or `${!name}` indirection would not be seen (no such real read is missed today); a `$CODEO_X` inside a comment counts as a read; no assertion that the real tree yields at least one read; the scratch case does not prove `tests/` is excluded; two small tidy-ups in the new man-page case; one README sentence could say the directory is the volume's mount point.
 
+### Round 2
+
+2026-12-07
+(after plan.md round 2)
+
+Answers `qc.md` round 1 through `plan.md` round 2: F1 (blocking) and the non-blocking F2, F3 and F5; F4 and F6 left, as `plan.md` records.
+
+**Built, in two commits.**
+
+- Task 1 (`978ecc7`): the `CODEO_PLUGIN_URL` sentence in `docs/setting-up.md` now says the variable is the git URL the newest release tag is looked up in and cloned from, for a mirror that serves the same repository's tags; that a fork sets `CODEO_PLUGIN_REPO` to `<owner>/<name>`, the repository written as `plugin.repo`; and that `/codeo:setup` and `/codeo:doctor` look the plugin pin up at the same URL. Checked against `scripts/codeo-init.sh:28,219,225`, `scripts/setup.sh:67,76`, `scripts/doctor.sh:118` and `lib/codename.sh`.
+- Task 2 (`01f838e`): `tests/env-docs.test.sh` gains the header comment naming the read forms the scan does not see and `case_the_scan_sees_the_real_tree` (fails when `reads "$repo"` is empty; with the scan list pointed at nonexistent directories it failed with `FAIL case_the_scan_sees_the_real_tree: reads found no CODEO_* name…`, then the list was restored); `tests/env-allow.tsv` reasons for `CODEO_CONTAINERENV`, `CODEO_DOCKERENV` and `CODEO_EXTENSION_POINTS` name every reader, and the `CODEO_ASSUME_YES` reason says a user's environment can also set it.
+
+**Documentation pages changed.** `docs/setting-up.md`, one sentence. No help text, man page, template or stamp.
+
+**Build result.** `true` (suite `shell`): exit 0. The plan's own proofs: `env-docs`, `links`, `readme` and `pipefail-safe` end `all cases passed`; `shellcheck -x -P tests tests/env-docs.test.sh` exits 0. The suites are `/codeo:qc`'s; `tests/init.test.sh` still fails on this host for the stale-image reason in `## Notes`.
+
+**Deviations from the plan.** None. The two task reviews were clean; the round-wide review was folded into `/codeo:qc`.
+
+**Parked, non-blocking.** The new sentence's last clause ("at the same URL") is exact for `setup` and `doctor` only when `CODEO_PLUGIN_URL` is set; otherwise they use the config's `plugin.repo` first. The header comment's `((n > CODEO_X))` example could be set off in backticks, and arithmetic `$((CODEO_X))` is not named among the unseen forms.
+
 ## Log
 
 - 2026-12-07 — implemented: 4 tasks, build `true` exit 0 · cost: codeo 1.1.0 · 15m · sonnet-5-5 377k in + 9.1M cached / 54k out
+- 2026-12-07 — implemented round 2: 2 tasks, build `true` exit 0 · cost: codeo 1.1.0 · 3m · sonnet-5-5 193k in + 7.1M cached / 24k out
