@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q7 are answered ("go with your picks" for Q2-Q7, recorded under each). The draft is at `.codeo/312/plan-draft.md`, awaiting the engineer's approval at the review gate; the plan file under `docs/plans/` is written only after it. Once approved, the footprint is committed, its overlaps checked, and the leases taken. #293 holds `skill:doctor`, so the hand-off waits for it (Q4). Q2's host output was not supplied: Task 1 of the plan captures it.
+Round 1. Q1-Q7 are answered ("go with your picks" for Q2-Q7, recorded under each). The draft is at `.codeo/312/plan-draft.md`, approved by the engineer; the plan is written to `docs/plans/2026-12-07-agy-second-reviewer-312.md` (unstaged). Once approved, the footprint is committed, its overlaps checked, and the leases taken. #293 holds `skill:doctor`, so the hand-off waits for it (Q4). Q2's host output was not supplied: Task 1 of the plan captures it.
 
 ## Questions
 
@@ -95,6 +95,15 @@ Calls I am making unless you say otherwise (they decide nothing the questions ab
 - **Not touched:** `hooks/subagent-model.sh` (it only sees Claude `Agent` dispatches; an external CLI called from a script is outside it, which the documentation says), the man page and `--help` of `codeo` (no review wording there), `SHA256SUMS`, `CHANGELOG.md` (the change goes in `changelog.d/312.md`).
 
 Other workflows in flight when this was written: #289 (`implement`) shares no file with this change so far; #307 is at `init` with no footprint yet.
+
+### Footprint
+
+```
+files:      scripts/review.sh, scripts/doctor.sh, lib/review/**, lib/config-keys.tsv, lib/env.sh, skills/qc/SKILL.md, skills/plan/SKILL.md, skills/issue/SKILL.md, skills/triage/SKILL.md, skills/init/SKILL.md, skills/implement/SKILL.md, skills/close/SKILL.md, skills/cleanup/SKILL.md, skills/setup/SKILL.md, skills/meta/SKILL.md, skills/doctor/SKILL.md, templates/containers/.devcontainer/Dockerfile, templates/containers.manifest, .devcontainer/Dockerfile, .devcontainer/scripts/devcontainer-start.sh, tests/review.test.sh, tests/agy-cue.test.sh, tests/agy-image.test.sh, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/fixtures/agy/**, tests/fixtures/path-without.sh, tests/fixtures/dossiers/**, tests/fixtures/skills-inventory.rules.sha256, tests/doctor.test.sh, tests/readme.test.sh, tests/devcontainer.test.sh, tests/qc-verdict.test.sh, tests/qc-skill.test.sh, tests/plan-skill.test.sh, tests/issue-skill.test.sh, tests/triage-skill.test.sh, docs/review-engine.md, docs/configuration.md, docs/skills.md, docs/skills-inventory.md, docs/handoff.md, docs/dossier.md, docs/extension-points.md, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/quickstart.md, docs/first-workflow.md, README.md, CONTRIBUTING.md, changelog.d/312.md, docs/plans/2026-12-07-agy-second-reviewer-312.md
+wiki:       none
+exclusive:  skill:qc, skill:plan, skill:issue, skill:triage, skill:init, skill:implement, skill:close, skill:cleanup, skill:setup, skill:meta, skill:doctor
+sequenced:  locked — skill:doctor behind #293 (Q4); beside #289 — templates/containers.manifest (Q7); beside #293 — templates/containers.manifest, .devcontainer/scripts/devcontainer-start.sh, docs/container-templates.md (Q7)
+```
 
 ## Outcome
 
