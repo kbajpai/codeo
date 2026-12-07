@@ -82,6 +82,7 @@ Go with your picks (said in the conversation, 2026-12-07). Proceed and coordinat
 **Options:** *proceed and coordinate: Task 9 restamps from a fresh rebase after #289 merges* (my recommendation, and Q7's answer) · *sequence after #289* · *re-scope: drop the container tasks*.
 
 **Answer:**
+Go with your picks (said in the conversation, 2026-12-07). Proceed and coordinate: Task 9 restamps from a fresh rebase after #289 merges.
 
 ### Q9 — #293 shares these paths with this plan. How do we proceed?
 
@@ -89,6 +90,7 @@ Go with your picks (said in the conversation, 2026-12-07). Proceed and coordinat
 **Options:** *sequence after #293, as Q4 answered: Tasks 10 and 11 and the `skill:doctor` lease wait for it; Task 9's container edits are coordinated at the rebase (Q7)* (my recommendation) · *proceed and coordinate on the shared files, with `skill:doctor` still locked behind #293* · *re-scope: drop `doctor` and the shared pages from this issue*.
 
 **Answer:**
+Go with your picks (said in the conversation, 2026-12-07). Sequence after #293: Tasks 10 and 11 and the `skill:doctor` lease wait for it; Task 9's container edits are coordinated at the rebase.
 
 ## Notes
 
@@ -116,7 +118,7 @@ Other workflows in flight when this was written: #289 (`implement`) shares no fi
 files:      scripts/review.sh, scripts/doctor.sh, lib/review/**, lib/config-keys.tsv, lib/env.sh, skills/qc/SKILL.md, skills/plan/SKILL.md, skills/issue/SKILL.md, skills/triage/SKILL.md, skills/init/SKILL.md, skills/implement/SKILL.md, skills/close/SKILL.md, skills/cleanup/SKILL.md, skills/setup/SKILL.md, skills/meta/SKILL.md, skills/doctor/SKILL.md, templates/containers/.devcontainer/Dockerfile, templates/containers.manifest, .devcontainer/Dockerfile, .devcontainer/scripts/devcontainer-start.sh, tests/review.test.sh, tests/agy-cue.test.sh, tests/agy-image.test.sh, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/fixtures/agy/**, tests/fixtures/path-without.sh, tests/fixtures/dossiers/**, tests/fixtures/skills-inventory.rules.sha256, tests/doctor.test.sh, tests/readme.test.sh, tests/devcontainer.test.sh, tests/qc-verdict.test.sh, tests/qc-skill.test.sh, tests/plan-skill.test.sh, tests/issue-skill.test.sh, tests/triage-skill.test.sh, docs/review-engine.md, docs/configuration.md, docs/skills.md, docs/skills-inventory.md, docs/handoff.md, docs/dossier.md, docs/extension-points.md, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/quickstart.md, docs/first-workflow.md, README.md, CONTRIBUTING.md, changelog.d/312.md, docs/plans/2026-12-07-agy-second-reviewer-312.md
 wiki:       none
 exclusive:  skill:qc, skill:plan, skill:issue, skill:triage, skill:init, skill:implement, skill:close, skill:cleanup, skill:setup, skill:meta, skill:doctor
-sequenced:  locked — skill:doctor behind #293 (Q4); beside #289 — templates/containers.manifest (Q7); beside #293 — templates/containers.manifest, .devcontainer/scripts/devcontainer-start.sh, docs/container-templates.md (Q7)
+sequenced:  locked — skill:doctor behind #293 (Q4); beside #289 — templates/containers.manifest (Q8); after #293 — scripts/doctor.sh, skills/doctor/SKILL.md, tests/doctor.test.sh, tests/readme.test.sh, docs/configuration.md, docs/setting-up.md, docs/troubleshooting.md (Q9); beside #293 — templates/containers.manifest, .devcontainer/scripts/devcontainer-start.sh, docs/container-templates.md, tests/devcontainer.test.sh (Q7, Q9)
 ```
 
 ## Outcome
