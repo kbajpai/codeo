@@ -103,6 +103,19 @@ Overlaps raised and answered "proceed and coordinate": Q2 (#312, which claims `s
 
 **Deviations from the plan:** none.
 
+### Round 4 — 2026-12-07
+(send-back from close.md round 2)
+
+CI `tests` failed on #316 (`init.test.sh`, `an_unattended_run_adopts_another_project`): the case expected exactly 8 `fail` rows from doctor and CI printed 7. Checked against the code: the finding holds. `ruleset-tags` is `ok … not checked` where `plugin.repo` is another repository (this branch's Q3 decision), so the sixth ruleset row no longer fails; on a dev container a host-dependent `fail image` row had made it 8 locally.
+
+Step 2a: `sync-main.sh` merged `origin/main` (1 commit, #307 / #315). Also changed on main: `tests/init.test.sh`. Re-checked against this branch's work: #307 removed the `image` row from the count's dependence on the host, and the merge left the 8 assertion in place, which still fails with doctor's 7 rows (`bash tests/run.sh init` failed before the fix).
+
+**Built:** `tests/init.test.sh` (`a6e9d14`): the case now compares the set of failing row names to exactly `plugin-pin`, `plugin-allow` and the five ruleset rows (`ruleset`, `ruleset-base`, `ruleset-review`, `ruleset-bypass`, `ruleset-branches`), and asserts `ok ruleset-tags: not checked` and `ok ruleset-claims`. It no longer counts a total, so a host-dependent row cannot move it.
+
+**Build:** the `shell` suite has no `build`; nothing to run. `bash tests/run.sh init` and `bash tests/run.sh pipefail-safe` end `all cases passed`; `bash scripts/containers.sh --check` exits 0. No environment, so no deploy.
+
+**Deviations from the plan:** none; the test file is in the plan's footprint.
+
 ## Log
 
 - 2026-12-07 — Tasks 1-7, 9, 10 implemented and reviewed, Task 8 blocked, Q1 raised · cost: codeo 1.1.0 · 156m · sonnet-5-5 1.7M in + 38.8M cached / 200k out
@@ -111,3 +124,4 @@ Overlaps raised and answered "proceed and coordinate": Q2 (#312, which claims `s
 - 2026-12-07 — round 3: merged origin/main (conflict resolved), Q2 raised (overlap with #312) · cost: codeo 1.1.0 · 3m · sonnet-5-5 38k in + 1.5M cached / 4k out
 - 2026-12-07 — round 3: Q2 answered, Q3 raised (overlap with #307) · cost: codeo 1.1.0 · 7m · sonnet-5-5 40k in + 2.6M cached / 6k out
 - 2026-12-07 — round 3: sent back by qc round 2, conflict resolved, Q2-Q3 answered, handed off · cost: codeo 1.1.0 · 2m · sonnet-5-5 1k in + 798k cached / 2k out
+- 2026-12-07 — round 4: sent back by close.md round 2 (CI `tests` failed), merged main, init test fixed and reviewed, handed off · cost: codeo 1.1.0 · 2m · sonnet-5-5 186k in + 3.3M cached / 5k out
