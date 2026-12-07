@@ -56,7 +56,7 @@ Go with your picks (the engineer, in the session on 2026-12-07): add it.
 
 ## Notes
 
-- Not questions, stated so they can be corrected: the plan is a `docs/plans/2026-12-07-…-303.md` implementation plan with no reference doc; each of the two changes is written test first, in `tests/release.test.sh`; the missing-key refusal the issue's Key Requirements ask for gets a test case too, beside the second-key one; no task runs on your host and none needs a lease; `tests/release.test.sh` is not under the `skill` resource, so the footprint's `exclusive:` is `none`.
+- Not questions, stated so they can be corrected: the plan is a `docs/plans/2026-12-07-…-303.md` implementation plan with no reference doc; each of the two changes is written test first, in `tests/release.test.sh`; the missing-key refusal has no case of its own, because `check_agreement` refuses an empty key first; no task runs on your host and none needs a lease; `tests/release.test.sh` is not under the `skill` resource, so the footprint's `exclusive:` is `none`.
 
 
 ## Outcome
