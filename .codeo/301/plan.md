@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q3 are answered ("Go with picks": the recommended option each). The draft is at `.codeo/301/plan-draft.md`, awaiting the engineer's approval at the review gate; it is not committed. The audit behind the issue undercounted:
+Planned. Q1-Q3 are answered and the plan is approved; see ## Outcome. Next: /codeo:implement.
 the code reads 61 `CODEO_*` variables, and 24 of them (not 5) are in no documentation page, so the
 new test cannot pass on the issue's list alone. Q1-Q3 decide what the test counts as "documented",
 what happens to the 19 variables the issue does not name, and how far the test reaches. The draft
@@ -90,6 +90,23 @@ Calls I am making unless told otherwise:
 
 No other workflow is in flight (`inflight.sh --except 301`), so there is no overlap to raise yet.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-07-document-codeo-variables-301.md` (unstaged, awaiting the engineer's commit) |
+| Shape | a plan under `docs/plans/`; no reference doc, no standing decision |
+
+**Decisions.** "Documented" means a whole-word mention in `docs/*.md`, `README.md`, `.devcontainer/README.md`, `.sbx/README.md` or `codeo.1`; a script's own `--help` does not count (Q1). The 19 variables the issue did not name, plus `CODEO_RELEASE_RAW_BASE` and `CODEO_RELEASE_TEST_CMD`, are allowlisted with reasons in `tests/env-allow.tsv`, including the two serve lock knobs (Q2). The serve variables get fixed assertions in `tests/codeo-help.test.sh` and `tests/manpage.test.sh`, not a general help-versus-reads check (Q3). The test fails on stale allowlist rows, so the list cannot rot.
+
+**Intake question resolved here.** `CODEO_PLUGIN_URL` is user-facing and gets documented; `CODEO_PLUGIN_BASE`, `CODEO_ASSUME_YES`, `CODEO_NO_MAN_PAGE` and `CODEO_INIT_FETCHED` are internal and allowlisted.
+
+**Rejected.** Requiring mentions under `docs/` itself; counting `--help` as documentation; documenting the two lock knobs; a follow-up issue for a general help check.
+
+**Documentation pages changed.** `docs/setting-up.md` (two paragraphs), `.devcontainer/README.md` (one section). Man page and `codeo serve --help` via the templates.
+
+**Finding for the implementer.** `tests/codeo-help.test.sh:234` pins serve's exact ENVIRONMENT set and changes with Task 2.
+
 ### Footprint
 
 ```
@@ -99,10 +116,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-07 — Q1-Q3 raised · cost: codeo 1.1.0 · 1m · fable-5-2 87k in + 582k cached / 6k out
+- 2026-12-07 — planned: docs/plans/2026-12-07-document-codeo-variables-301.md · cost: codeo 1.1.0 · 7m · fable-5-2 97k in + 922k cached / 11k out · sonnet-5-5 135k in + 1.5M cached / 21k out
