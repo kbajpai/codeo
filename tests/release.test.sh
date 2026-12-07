@@ -134,6 +134,38 @@ assert_contains "names pin" "$lower_current" "$err"
 assert_contains "names version" "$current_version" "$err"
 assert_clean
 
+case_desc=refuses_a_second_version_or_ref_key
+for pair in ".claude-plugin/plugin.json:version" ".codeo/config.json:ref"; do
+    file=${pair%%:*} key=${pair##*:}
+    repo=$(new_release_repo)
+    jq --arg k "$key" '.extra = {($k): "x"}' "$repo/$file" > "$repo/$file.new"
+    mv "$repo/$file.new" "$repo/$file"
+    commit_all "second $key"
+    rr prepare v99.0.0 --date 2026-12-02
+    assert_eq "rc $key" 1 "$rc"
+    assert_contains "names file $key" "$file" "$err"
+    assert_contains "names key $key" "\"$key\"" "$err"
+    assert_contains "names count $key" "has 2 \"$key\" keys" "$err"
+    assert_eq "release: line $key" "release:" "${err%% *}"
+    assert_clean
+done
+
+case_desc=refuses_the_same_key_written_twice_in_one_object
+for pair in ".claude-plugin/plugin.json:version" ".codeo/config.json:ref"; do
+    file=${pair%%:*} key=${pair##*:}
+    repo=$(new_release_repo)
+    # jq collapses a repeated key, so the duplicate is written into the text by hand, just before the real one.
+    sed -i -E "0,/^( *)\"$key\": *\"[^\"]*\",?\$/s//\1\"$key\": \"0.0.1\",\n&/" "$repo/$file"
+    jq empty "$repo/$file" || { echo "FAIL: fixture for $file is not JSON" >&2; exit 1; }
+    [[ $(grep -c "\"$key\" *:" "$repo/$file") == 2 ]] || { echo "FAIL: fixture for $file does not hold the key twice" >&2; exit 1; }
+    commit_all "duplicate $key"
+    rr prepare v99.0.0 --date 2026-12-02
+    assert_eq "rc dup $key" 1 "$rc"
+    assert_contains "names file dup $key" "$file" "$err"
+    assert_contains "names count dup $key" "has 2 \"$key\" keys" "$err"
+    assert_clean
+done
+
 case_desc=accepts_pin_agreeing_with_version
 repo=$(new_release_repo)
 rr prepare v99.0.0
@@ -345,12 +377,16 @@ assert_clean
 assert_eq "fragments" "$before" "$(cd "$repo" && ls changelog.d)"
 
 # Replaces scripts/containers.sh in $repo with a stub that appends its arguments to $scratch_root/calls.
-# With "fail-check" the stub exits 1 under --check.
+# With "fail-check" the stub exits 1 under --check. An optional second argument <arm> is a line added to the stub's case.
 stub_containers() {
     {
         echo '#!/usr/bin/env bash'
         echo 'echo "$*" >> "'"$scratch_root"'/calls"'
         [[ ${1:-} == fail-check ]] && echo '[[ ${1:-} == --check ]] && { echo "stub: drift" >&2; exit 1; }'
+        echo 'case "${1:-}" in'
+        [[ -n ${2:-} ]] && echo "    $2"
+        echo '    *) ;;'
+        echo 'esac'
         echo 'exit 0'
     } > "$repo/scripts/containers.sh"
 }
@@ -365,13 +401,33 @@ assert_eq "rc plain" 0 "$rc"
 assert_eq "calls plain" "--force
 --check" "$(cat "$scratch_root/calls")"
 repo=$(new_release_repo)
-stub_containers
-echo '# supports --stamp' >> "$repo/scripts/containers.sh"
+stub_containers "" '--stamp) ;;'
 commit_all "stub with stamp"
 : > "$scratch_root/calls"
 rr prepare v99.0.0 --date 2026-12-02
 assert_eq "rc stamp" 0 "$rc"
 assert_eq "calls stamp" "--stamp
+--force
+--check" "$(cat "$scratch_root/calls")"
+repo=$(new_release_repo)
+stub_containers
+{
+    echo '# supports --stamp'
+    echo 'echo "usage: containers.sh [--check] | --stamp" >/dev/null'
+} >> "$repo/scripts/containers.sh"
+commit_all "stub mentioning stamp only in a comment"
+: > "$scratch_root/calls"
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc comment only" 0 "$rc"
+assert_eq "calls comment only" "--force
+--check" "$(cat "$scratch_root/calls")"
+repo=$(new_release_repo)
+stub_containers "" '-s | --stamp) ;;'
+commit_all "stub with alternatives arm"
+: > "$scratch_root/calls"
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc alternatives" 0 "$rc"
+assert_eq "calls alternatives" "--stamp
 --force
 --check" "$(cat "$scratch_root/calls")"
 
