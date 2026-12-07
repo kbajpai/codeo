@@ -76,6 +76,7 @@ Proceed and coordinate. Chosen by the engineer: "Proceed & Coordinate" (2026-12-
 **Options:** *proceed and coordinate* (my recommendation, matching #289's own `sequenced:` line: the second to merge rebases, re-runs `bash tools/man-embed.sh` and `bash scripts/containers.sh --stamp --force`) · *sequence after #289* · *re-scope* (drop Task 6, the help and man page text).
 
 **Answer:**
+Proceed and coordinate. Chosen by the engineer with the question tool: "Proceed and coordinate (Recommended)" (2026-12-07).
 
 ## Notes
 
@@ -101,7 +102,7 @@ Other workflows in flight (`inflight.sh --except 292`, 2026-12-07): #289, #293 a
 files:      templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers.manifest, .devcontainer/codeo-container.sh, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/scripts/image-check.sh, .devcontainer/scripts/devcontainer-start.sh, .devcontainer/Dockerfile, .devcontainer/README.md, examples/csharp-angular/scripts/host-run.sh, tests/cmd-mode.test.sh, tests/image-check.test.sh, tests/devcontainer.test.sh, tests/doctor.test.sh, tests/codeo-command.test.sh, tests/example.test.sh, tests/manpage.test.sh, tests/codeo-help.test.sh, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/plans/2026-12-07-fix-open-findings-local-build-292.md, changelog.d/292.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #293 — shares the manifest, start script, two test files and three pages, on different passages; the second to merge rebases and re-runs containers.sh --stamp (Q4)
+sequenced:  beside #293 — shares the manifest, start script, two test files and three pages, on different passages; the second to merge rebases and re-runs containers.sh --stamp (Q4); beside #289 — shares codeo, codeo.1, their templates, the manifest, tests/codeo-command.test.sh and .devcontainer/README.md on different passages; the second to merge re-runs tools/man-embed.sh and containers.sh --stamp (Q5)
 ```
 
 ## Outcome
