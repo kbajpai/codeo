@@ -1,8 +1,8 @@
-# Issue #new — issue
+# Issue #312 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/312 |
 | Branch | none |
 | Updated | 2026-12-07 |
 
@@ -128,9 +128,10 @@ agy was spiked on the engineer's host (agy 1.5.25), and the findings shape the r
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #312 with labels enhancement and priority: medium; the engineer approved the draft at the gate after adding the documentation-review requirement.
 
 ## Log
 
 - 2026-12-07 — drafted, awaiting review gate
 - 2026-12-07 — gate: engineer asked for a full documentation review; added a requirement and two criteria, re-presented
+- 2026-12-07 — approved at the gate; filed as #312
