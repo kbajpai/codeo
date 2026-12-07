@@ -143,9 +143,51 @@ No issue was filed in this pass (the role check refuses `/codeo:issue` here).
 
 **Verdict: clear — forward to `/codeo:close`.**
 
+### Round 4 — 2026-12-07
+
+Graded base: efd08307b136f351df78c0652c6a34840b4753b7
+
+(Answers `close.md` round 2: CI `tests` failed on #316 at `init.test.sh`, `an_unattended_run_adopts_another_project`. Fixed in `implement.md` round 4 by `a6e9d14`.)
+
+**Commands run.**
+- `bash scripts/sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`.
+- `bash scripts/overlap.sh 293`: exit 0, nothing new (#312, #307 answered in `implement.md` Q2, Q3).
+- `bash scripts/scope.sh origin/main HEAD`: `suite.shell=true` (unclassified paths: the `.codeo/293/*` dossiers, `changelog.d/293.md`, `templates/containers.manifest`, `tools/rulesets.sh`).
+- Build: the `shell` suite has no `build`; nothing to run.
+- `bash tests/run.sh` (the `shell` suite's `test`, run whole): `all cases passed`, exit 0, no `FAIL` line.
+- `bash scripts/overlap.sh --outside 293`: `docs/skills.md`, `docs/updating.md` (F9, recorded in round 1).
+- The independent review (opus) ran `bash tests/run.sh init`, `refmatch` and `rulesets` (each `all cases passed`) and `tests/init.test.sh` again in a clean worktree with an empty environment, as a CI runner has it: doctor fails exactly `plugin-pin`, `plugin-allow`, `ruleset`, `ruleset-base`, `ruleset-review`, `ruleset-bypass`, `ruleset-branches`; `ruleset-tags` is `ok … not checked` and `ruleset-claims` is `ok`.
+
+**Acceptance criteria.**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A pull request that edits `scripts/qc-verdict.sh` cannot satisfy the required check through its own run | not met | `.github/workflows/ci.yml` still runs the head's `scripts/qc-verdict.sh` as the Actions check `qc-verdict`; `.github/` is unchanged (plan Q1 and implement Q1, option A; F1) |
+| `tools/rulesets.sh check` and `doctor` agree on a ruleset using `exclude`, a wildcard include, and `refs/tags/*` | met | `rulesets_check_and_doctor_agree_on_one_live_fixture` (`tests/rulesets.test.sh`) runs both on one fixture; limit: F14 |
+| Every documentation and message item reads correctly against the code | met | round 3's check stands: no page changed since it, and this round's diff since round 3 is `tests/init.test.sh` and a merge of #307 |
+| The suite passes | met | `bash tests/run.sh`: `all cases passed` |
+
+**The round-2 CI failure.** The case counted a total of 8 `fail` rows; doctor prints 7 once `ruleset-tags` is `not checked` for another repository's pin. `tests/init.test.sh` now compares the set of failing row names to the seven above and asserts the `ruleset-tags` and `ruleset-claims` ok lines; the reviewer confirmed it holds in a runner-like environment and does not depend on the host image.
+
+**Documentation check.** The only change since round 3 is a test file and a merge of #307; no page moved. The pages' statements stand as round 3 recorded them.
+
+**Independent review** (opus): ready to merge as a fix that closes #293: **No**, because of its Critical (F1, criterion 1, decided by the engineer) and its Important findings (F14, and F18 below, which it rated Important). Its remaining items are Minor.
+
+**Findings.**
+- F1 — non-blocking, neither skill's (engineer-decided). Criterion 1 is unmet, as in round 3. The reviewer adds that the pull request says `Closes #293`, so merging it closes the issue with this criterion open and nothing tracking it: file the follow-up first, and either change the PR to `Refs #293` or accept that the follow-up carries it.
+- F14 — non-blocking, `/codeo:plan`'s. As in round 3: a partial live `exclude` such as `refs/tags/v0*` makes doctor fail `ruleset-tags` where `check` passes. The reviewer also names the reverse: a live include of `refs/heads/feat/*` passes doctor's `ruleset-branches` while `check` reports `conditions differ` (documented in `docs/troubleshooting.md`, the ruleset-branches entry).
+- F18 — non-blocking, `/codeo:implement`'s. `scripts/codeo-init.sh` runs `git ls-remote https://github.com/<repo>.git` whenever it writes a pin (`codeo_pin_sha`, from `f5582dc`), with no `timeout`, and `tests/init.test.sh:5` still says the file "Makes no network call (--skip-install, an explicit --version)". In the unattended case `CODEO_PLUGIN_URL` is unset, so the test reaches the network (the output carries `init: note: could not resolve plugin.sha for v9.9.9`). The assertion above comes out the same either way and a failed lookup only prints a note; the cost is a header that is untrue and a possible slow `ls-remote` on a stalled network. Left for `/codeo:triage`.
+- F15, F16, F17 — non-blocking, as in round 3. The reviewer adds Minor items: the `scripts/doctor.sh:10` header still omits `ruleset-claims` (already so before this change), and `tools/rulesets.sh` compares the CODEOWNERS owner with case and accepts no `@org/team` (F12).
+- F9, F10 and F12 from round 1 stand as recorded there. F2 to F8 and F11 (blocking in round 1) — fixed by `cd53609`, `9259b52`, `a6580ad` and `ee669f4`. F13 (blocking in round 2) — fixed by the merge commit that moved the start script to revision 5.
+
+No issue was filed in this pass (the role check refuses `/codeo:issue` here).
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-07 — round 1 stopped at step 2: Q1-Q2 raised (overlaps with #289 and #292) · cost: codeo 1.1.0 · 1m · opus-5-5 143k in + 675k cached / 3k out
 - 2026-12-07 — round 1: Q1-Q2 answered, full pass run, back to /codeo:implement (F2-F8, F11 blocking) · cost: codeo 1.1.0 · 19m · opus-5-5 294k in + 4M cached / 30k out · sonnet-5-5 41k in + 1.5M cached / 10k out
 - 2026-12-07 — round 2 stopped at step 2: sync conflict on templates/containers.manifest, back to /codeo:implement · cost: codeo 1.1.0 · 1m · opus-5-5 221k in + 503k cached / 3k out
 - 2026-12-07 — round 3: full pass run, clear (F1 unmet by decision; F14-F17 non-blocking), forward to /codeo:close · cost: codeo 1.1.0 · 17m · opus-5-5 380k in + 3.2M cached / 27k out · sonnet-5-5 29k in + 1.1M cached / 4k out
+- 2026-12-07 — round 4: full pass run, clear (F1 unmet by decision; F14-F18 non-blocking), forward to /codeo:close · cost: codeo 1.1.0 · 7m · opus-5-5 253k in + 2.2M cached / 14k out · sonnet-5-5 33k in + 1.3M cached / 4k out
