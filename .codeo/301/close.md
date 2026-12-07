@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-`/codeo:qc` round 2 is clear. Before the pull request opens, one overlap with another workflow needs the engineer's answer (Q1). Next: answer Q1, then `/codeo:close` again.
+`/codeo:qc` round 2 is clear. Before the pull request opens, Q1 (overlap with #298) is answered: proceed and coordinate. Next: archive the dossier and open the pull request.
 
 ## Questions
 
@@ -18,6 +18,7 @@
 **Options:** proceed and coordinate: open this pull request now and let #298 merge `origin/<base>` after it lands (recommended) · sequence after #298: hold this pull request until #298 merges, then send this back through `/codeo:implement` and `/codeo:qc` · re-scope: drop the template, stamp and manifest changes from this branch.
 
 **Answer:**
+Proceed and coordinate: open this pull request now; #298 merges `origin/main` after it lands. (engineer: "Proceed & Coordinate", 2026-12-07)
 
 ## Log
 
