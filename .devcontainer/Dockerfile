@@ -36,11 +36,12 @@ RUN userdel -r ubuntu \
     && chmod 0440 /etc/sudoers.d/${USERNAME}
 
 # ---- Project toolchain (yours) -------------------------------------------------------------------
-# codeo is plain bash: shellcheck is the tool its shell suites lint with. python3 is there for bulk and scripted edits in a session; nothing committed here uses it.
+# codeo is plain bash: shellcheck is the tool its shell suites lint with. python3 is there for bulk and scripted edits in a session; nothing committed here uses it. mandoc renders codeo.1 in tests/manpage.test.sh.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
         shellcheck \
         python3 \
+        mandoc \
     && rm -rf /var/lib/apt/lists/*
 # ---- End project toolchain -----------------------------------------------------------------------
 

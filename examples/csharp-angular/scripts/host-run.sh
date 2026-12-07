@@ -25,7 +25,7 @@
 #   - A re-run needs a fresh empty repository, and the container shopdemo-1 removed first (the removal commands this
 #     script prints at the end), because codeo-container.sh refuses an existing container.
 #
-# The script ignores CODEO_CONTEXT, CODEO_REPO_URL, CODEO_RAW_URL, CODEO_TRACK and CODEO_HOME: it unsets them,
+# The script ignores CODEO_CONTEXT, CODEO_CHECKOUT, CODEO_REPO_URL, CODEO_RAW_URL, CODEO_TRACK and CODEO_HOME: it unsets them,
 # printing which were set, because they would redirect the throwaway run to another repository or directory.
 #
 # Steps (each prints "host-run: ok <step>" or "host-run: FAIL <step>"; the first FAIL stops the run with exit 1)
@@ -62,7 +62,7 @@ slug=$1
 # The CODEO_* overrides would point the clone, the image build or the container at another repository or directory.
 ignored=
 # ${ignored:+ } adds the separating space only once the list is non-empty.
-for v in CODEO_CONTEXT CODEO_REPO_URL CODEO_RAW_URL CODEO_TRACK CODEO_HOME; do
+for v in CODEO_CONTEXT CODEO_CHECKOUT CODEO_REPO_URL CODEO_RAW_URL CODEO_TRACK CODEO_HOME; do
     if [[ -n ${!v+x} ]]; then ignored="$ignored${ignored:+ }$v"; fi
     unset "$v"
 done

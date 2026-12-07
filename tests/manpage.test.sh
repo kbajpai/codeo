@@ -122,14 +122,45 @@ case_no_placeholder_survives_a_render() {
     done
 }
 
-case_renders_when_a_renderer_exists() {
-    if command -v man >/dev/null && { command -v nroff >/dev/null || command -v mandoc >/dev/null; }; then
-        local err
-        err=$(man -l "$page" 2>&1 >/dev/null) || fail "man -l failed: $err"
-        ! grep -qi warning <<<"$err" || fail "man warns: $err"
+# render_page <page>: renders the page with the best renderer on PATH. Returns 0 when it renders cleanly (or prints
+# "skip: no man renderer"), 1 with the reason in render_msg. A bare man is not a renderer: Ubuntu's minimised image
+# ships a man that only prints a notice.
+render_page() {
+    local err
+    render_msg=""
+    if command -v mandoc >/dev/null; then
+        err=$(mandoc -T utf8 -W warning "$1" 2>&1 >/dev/null) || { render_msg="mandoc failed: $err"; return 1; }
+        [[ -z $err ]] || { render_msg="mandoc warns: $err"; return 1; }
+    elif command -v man >/dev/null && command -v nroff >/dev/null; then
+        err=$(man -l "$1" 2>&1 >/dev/null) || { render_msg="man -l failed: $err"; return 1; }
+        if grep -qi warning <<<"$err"; then render_msg="man warns: $err"; return 1; fi
     else
         echo "skip: no man renderer"
     fi
+}
+
+case_renders_when_a_renderer_exists() {
+    render_page "$page" || fail "$render_msg"
+}
+
+case_the_render_check_judges_mandoc_by_exit_and_stderr() {
+    local bin="$h_scratch/fakebin" saved=$PATH
+    mkdir -p "$bin"
+    printf '#!/bin/sh\nexit 0\n' >"$bin/mandoc"
+    chmod +x "$bin/mandoc"
+    PATH="$bin:$saved"
+    render_page "$page" || { PATH=$saved; fail "a silent mandoc exit 0 was judged a failure: $render_msg"; }
+    printf '#!/bin/sh\necho "mandoc: x.1:3:1: WARNING: bad" >&2\nexit 0\n' >"$bin/mandoc"
+    if render_page "$page"; then PATH=$saved; fail "a mandoc warning on stderr with exit 0 passed"; fi
+    printf '#!/bin/sh\nexit 1\n' >"$bin/mandoc"
+    if render_page "$page"; then PATH=$saved; fail "a mandoc exit 1 passed"; fi
+    PATH=$saved
+}
+
+case_the_dev_image_has_a_renderer() {
+    local dockerfile="$repo/.devcontainer/Dockerfile" tdocker="$repo/templates/containers/.devcontainer/Dockerfile"
+    grep -Eq '^[[:space:]]+(.* )?mandoc( .*)?\\$' "$dockerfile" || fail "$dockerfile: mandoc is not on an apt-get install continuation line"
+    if grep -qw mandoc "$tdocker"; then fail "$tdocker mentions mandoc"; fi
 }
 
 case_update_entry_describes_release_tags_and_check() {
@@ -141,6 +172,15 @@ case_update_entry_describes_release_tags_and_check() {
             grep -qF -- "$w" <<<"$entry" || fail "$f: the update entry does not name $w"
         done
         grep -qE '(^|[^0-9])100([^0-9]|$)' <<<"$exit_text" || fail "$f: EXIT STATUS does not list 100"
+    done
+}
+
+case_environment_gives_the_branch_condition_for_the_local_checkout() {
+    local f env_page
+    for f in "$page" "$tpl"; do
+        env_page=$(section "$f" ENVIRONMENT)
+        grep -qF -- 'on the base branch for' <<<"$env_page" || fail "$f: ENVIRONMENT lacks 'on the base branch for'"
+        grep -qF -- "on the issue's branch for" <<<"$env_page" || fail "$f: ENVIRONMENT lacks 'on the issue's branch for'"
     done
 }
 
@@ -181,11 +221,14 @@ cases=(
     case_every_variable_is_described
     case_exit_codes_are_described
     case_update_entry_describes_release_tags_and_check
+    case_environment_gives_the_branch_condition_for_the_local_checkout
     case_cannot_tell_list_matches_the_code
     case_serve_variables_are_in_help_and_page
     case_template_matches_the_live_page
     case_no_placeholder_survives_a_render
     case_renders_when_a_renderer_exists
+    case_the_render_check_judges_mandoc_by_exit_and_stderr
+    case_the_dev_image_has_a_renderer
 )
 for case_name in "${cases[@]}"; do
     "$case_name"
