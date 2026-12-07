@@ -66,7 +66,7 @@ It checks that everything the workflow needs is in place and reports every failu
 | ruleset-review | ✅ | main requires 1 approving review(s), code-owner review on |
 | ruleset-bypass | ✅ | no actor bypasses main always |
 | ruleset-branches | ✅ | chore/**, docs/**, feat/** and fix/** block deletion and force-push |
-| ruleset-tags | ✅ | v* tags restrict creation, update and deletion |
+| ruleset-tags | ✅ | not checked, no plugin.repo is set |
 | ruleset-claims | ✅ | no active branch ruleset blocks codeo-claim/** or codeo-live/** |
 | suites | ✅ | 0 suite(s), every build and test command resolves |
 | deps | ✅ | jq, git, bash 5.3.9(1)-release |
@@ -160,7 +160,7 @@ fail ruleset-base: main lacks: pull_request, non_fast_forward, deletion
 fail ruleset-review: main requires 0 approving review(s), code-owner review off
 fail ruleset-bypass: no active ruleset targets main
 fail ruleset-branches: no active ruleset blocks deletion and force-push on: chore/** docs/** feat/** fix/**
-fail ruleset-tags: no active tag ruleset restricts creation, update and deletion of v* tags
+ok ruleset-tags: not checked, plugin.repo kbajpai/codeo is another repository
 ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/**
 ok suites: 3 suite(s), every build and test command resolves
 ok deps: jq, git, bash 5.3.9(1)-release

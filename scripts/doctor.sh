@@ -553,14 +553,15 @@ else
         # codeo creates codeo-claim/<N> (a create-only push) and force-pushes and deletes codeo-live/* itself. An active
         # branch ruleset that covers them and restricts creation, update, deletion or force-push stops it; bypass is not
         # judged (the caller cannot be determined), so a match fails.
-        blocked=$(jq -r -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
+        if ! blocked=$(jq -r -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
             and ([.rules[]?.type] | any(. == "creation" or . == "update" or . == "deletion" or . == "non_fast_forward")))
             | . as $rs | .name as $n
             | [(if rs_applies($rs; "refs/heads/codeo-claim/1"; $base) then "codeo-claim/**" else empty end),
                (if rs_applies($rs; "refs/heads/codeo-live/1/a/b"; $base) then "codeo-live/**" else empty end)]
             | select(length > 0) | "\($n) blocks \(join(" and ")): it covers them with creation, update, deletion or non_fast_forward"]
-            | join("; ")' <<<"$rs_all")
-        if [[ -z "$blocked" ]]; then
+            | join("; ")' <<<"$rs_all" 2>/dev/null); then
+            report fail ruleset-claims "could not evaluate the rulesets"
+        elif [[ -z "$blocked" ]]; then
             report ok ruleset-claims "no active branch ruleset blocks codeo-claim/** or codeo-live/**"
         else
             report fail ruleset-claims "$blocked"
