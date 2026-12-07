@@ -373,6 +373,21 @@ Each is stated here once; a skill's `SKILL.md` says when it writes one.
   `Behind: merged <n> commit(s) from origin/<base> before grading`; it is optional and absent when
   the branch already contained base. The dossier checker does not check either line.
 
+- **The reviewers.** When the engineer asked for agy at `/codeo:qc`, the round records step 7's
+  review under two labels, `#### Review — Claude` and `#### Review — agy`, each holding that
+  reviewer's findings unmerged, every finding marked `source: claude` or `source: agy`. A reviewer
+  that was asked for and did not run has its block read `not run: <cause>`. When agy was the only
+  requested reviewer and did not run, the round carries the blocking finding
+  `No independent review: agy was the only requested reviewer and did not run (<cause>)`, and its
+  decision span reads ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``, which
+  `qc-verdict` reads as not clear. A round with no cue or `claude` has the Claude block alone, as
+  before.
+- **agy review notes.** When the engineer asked for agy at `/codeo:plan`, `/codeo:issue` or
+  `/codeo:triage`, its findings are recorded as `### agy review — <date>` under `## Notes` of
+  `plan.md` or of the intake dossier; at triage they are `agy: …` lines under the questions of the
+  run file. When agy did not run the note reads `agy not run: <cause>`. See
+  [the second reviewer](review-engine.md).
+
 A `qc.md` criteria table, for an imaginary shop's order export:
 
 ```markdown

@@ -718,6 +718,13 @@ ignores `model` and inherits — so use a named type.
 has to be at least as strong as what it grades, and the review is the one delegated call whose
 wrong answer ships.
 
+**The agy review is not a subagent.** When the engineer asks for agy (see
+[the second reviewer](review-engine.md)), `/codeo:qc`, `/codeo:plan`, `/codeo:issue` and
+`/codeo:triage` run `scripts/review.sh`, a script in the skill's own shell, not an `Agent`
+dispatch: the hook below does not see it and the models above do not apply to it. Its input is
+guarded by the script itself, which refuses a dossier file and anything under `.codeo`, and agy runs
+from a scratch directory outside the repository.
+
 The plugin enforces both with a `PreToolUse` hook (`hooks/subagent-model.sh`): while
 `.codeo/active` exists in the session's checkout, any other dispatch is denied with the reason —
 a fork, an omitted model, any model but those two (by name or as `claude-<name>-…`), or the

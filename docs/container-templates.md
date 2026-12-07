@@ -89,7 +89,7 @@ Running it twice writes nothing the second time, and a seed you edited stays as 
 
 **What a seed must keep.** The managed scripts rely on parts of the seeds, and a seed that is kept is not checked against the templates, so `--check` and `/codeo:doctor` do not notice when a part is gone (setup and the wizard print one note saying so). Keep:
 
-- In `.devcontainer/Dockerfile`: the `dev` user with UID 1000 (`codeo-container.sh` runs `docker exec -u root` to `chown dev:dev /workspaces` and mounts the volumes under `/home/dev/.config/gh` and `/home/dev/.config/git`), `gh`, and Claude Code (`claude`).
+- In `.devcontainer/Dockerfile`: the `dev` user with UID 1000 (`codeo-container.sh` runs `docker exec -u root` to `chown dev:dev /workspaces` and mounts the volumes under `/home/dev/.config/gh` and `/home/dev/.config/git`), `gh`, Claude Code (`claude`), and agy, the optional second reviewer. The image installs it and fails the build when `agy --version` fails; `devcontainer-start.sh` lists a sign-in to-do while it is installed and not signed in, and signing in later is `! agy` in a session ([details](review-engine.md#limits)).
 - In `.devcontainer/devcontainer.json`: `"runArgs": ["--name=${containerWorkspaceFolderBasename}", ...]`, which names the container after its folder (`<codename>-home`, `<codename>-<N>`), and the two `mounts` volumes `<codename>-gh` and `<codename>-git` at `/home/dev/.config/gh` and `/home/dev/.config/git`.
 - In each `.codeo/overlays/*.md`: the `## role-guard` section, which the skills fetch by name to run the role check (without it the guard does not run), and, in `init.md` and `close.md`, the `## host-workflow` section; `cleanup.md` also keeps its `## removal-command` section.
 
@@ -160,7 +160,7 @@ Nothing defaults to codeo's own values. The settings themselves are described in
 
 ## Adding your toolchain
 
-The Dockerfile is stack-neutral: Ubuntu with `git`, `jq`, `gh` and Claude Code, running as the non-root user `dev`, with no language runtime. Your build tools go in one place, the section between the two marker comments:
+The Dockerfile is stack-neutral: Ubuntu with `git`, `jq`, `gh`, Claude Code and agy (the optional second reviewer, see [the second reviewer](review-engine.md)), running as the non-root user `dev`, with no language runtime. Your build tools go in one place, the section between the two marker comments:
 
 ```dockerfile
 # ---- Project toolchain (yours) -----

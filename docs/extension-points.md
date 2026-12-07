@@ -351,14 +351,14 @@ the index page. A diagram's rendered image must be regenerated from its source.
 
 ### qc/invariants-extra
 
-**Where.** `/codeo:qc`, step 6, the diff check; the same text goes to the reviewer at step 7.
+**Where.** `/codeo:qc`, step 6, the diff check; the same text goes to every reviewer at step 7: the Claude reviewer, agy, or both, whichever the engineer asked for.
 
 **May rely on.** The issue's criteria, the invariants file, the diff, and the config's `modules`.
 
 **Expected back.** Further rules the reviewer must judge the diff against, as plain prose:
 conventions the invariants file does not state.
 
-**Default when absent.** None; the reviewer works from the criteria, the invariants file and the
+**Default when absent.** None; each reviewer works from the criteria, the invariants file and the
 diff.
 
 **Example.**

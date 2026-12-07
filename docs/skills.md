@@ -34,6 +34,8 @@ The skill drafts and files the issue, puts it in the board's Backlog when the pr
 
 With `issue.priority` on (only the boolean `true`; the text "true" is off, as for `/codeo:doctor`), the skill also proposes one of the labels `priority: blocker`, `priority: high`, `priority: medium` or `priority: low`, with a one-line reason, at the review gate, and files the engineer's choice as a label on the issue. With the setting off or absent it proposes no priority and adds no priority label. A priority label that does not exist in the repository never fails the filing: the issue is filed without it and the report names the `github.sh label create` command that creates it. The skill never sets Effort.
 
+With the engineer's words `agy`, `agy & claude`, `agy and claude` or `both` in the invocation, agy reviews the issue draft; Claude drafts as before, whatever the words. The review is advisory. Nothing in the project's configuration turns agy on. See [the second reviewer](review-engine.md).
+
 ### Reads and writes
 
 - Reads existing issues, the relevant code, and whatever context a calling skill passes.
@@ -42,6 +44,7 @@ With `issue.priority` on (only the boolean `true`; the text "true" is off, as fo
 - Writes the issue's priority label, under `issue.priority` only.
 - Writes the new issue's board Status, to Backlog only, through `board.sh set <N> backlog`, when a board is configured; a failed move is reported and never fails the filing. With no board it makes no `board.sh` call.
 - Writes the GitHub issue, and `.codeo/intake/<N>/issue.md`, drafted under `new-<slug>.<login>/` (named by `intake.sh draft-dir <slug>`, so two engineers never share a draft) and renamed once the number exists. The dossier is committed only to the intake branch, through `scripts/intake.sh`, which never checks that branch out. Nothing goes on the default branch or on a feature branch: no branch is cut and no commit is made where a PR could pick it up.
+- Runs `scripts/review.sh run issue` only with that cue, handing it a copy of the draft and the issue's acceptance criteria (or the engineer's own words) from a scratch directory outside the repository, never a dossier file. Writes the findings to the intake dossier's `## Notes` as `### agy review — <date>`, and `agy not run: <cause>` there when agy did not run. See [the second reviewer](review-engine.md).
 
 ### Hand-offs and non-goals
 
@@ -51,6 +54,7 @@ With `issue.priority` on (only the boolean `true`; the text "true" is off, as fo
 - Does not write code or plan docs.
 - Does not commit to the default branch or to whatever branch is checked out; its dossier goes only to the intake branch.
 - Does not cut a branch, open a dossier on a feature branch, or hand off to another skill; `/codeo:init` is a separate step the engineer runs when ready.
+- Does not let agy edit a draft, file an issue or approve anything: its findings are shown at the gate, and a `blocking` one is a question for the engineer, not a veto.
 
 ### Extension points
 
@@ -86,6 +90,7 @@ The skill turns a filed issue into a place to work: a pushed branch carrying a d
 - Does not touch the project's wiki.
 - Does not release the lock it takes, and does not stash or close someone else's: a workflow already running on this issue stops this skill rather than being overwritten by it.
 - Does not switch branches before the push; the branch exists only in a scratch worktree until it is on origin.
+- Has no review point, so it never runs on agy: given the words `agy`, `agy & claude`, `agy and claude` or `both`, it prints one line saying so and stops before doing anything else. See [the second reviewer](review-engine.md).
 
 ### Extension points
 
@@ -100,6 +105,8 @@ Brainstorms, architects, and documents a feature or change before any code is wr
 
 The skill produces a reviewed planning artifact and never edits application code; that is the later step `/codeo:implement`, which hands the plan to `superpowers:executing-plans` or `superpowers:subagent-driven-development` once the output is approved. It is the pipeline's thinking step, so it runs on the strongest model available and draws on whatever `superpowers:*` skill fits the work, `brainstorming` and `writing-plans` being the two that always apply.
 
+With the engineer's words `agy`, `agy & claude`, `agy and claude` or `both` in the invocation, agy reviews the plan draft; Claude drafts as before, whatever the words. The review is advisory. Nothing in the project's configuration turns agy on. See [the second reviewer](review-engine.md).
+
 ### Reads and writes
 
 - Runs `lock.sh verify` at step 0, after the lock checks, and stops when the person acting is not the owner. When it exits 3 because another session is live on the issue, it prints that line and asks the engineer whether to carry on alongside it; `--confirm-live` runs only on their answer in so many words, and a no stops the step.
@@ -107,6 +114,7 @@ The skill produces a reviewed planning artifact and never edits application code
 - Writes `<plansDir>/YYYY-MM-DD-<slug>.md` or `<docsDir>/<slug>.md`, and `.codeo/<N>/plan.md` (its questions, its `## Outcome`, and one `## Log` line per invocation), committed and pushed on every turn it writes it. The plan doc itself stays unstaged while it awaits the engineer's approval; the dossier does not.
 - Writes the leases on the exclusive resources its footprint names, through `intake.sh lease`, at the hand-off. A parameterised resource such as `skill` is leased per directory (`exclusive: skill:<dir>`, the suffix being the path segment the first wildcard of the matching glob stands for); a refusal names the holder and the wait is recorded. Every answered overlap question is written to the footprint's `sequenced:` line as `after #M — <why> (Q<k>)`, `beside #M — <what overlaps> (Q<k>)`, `rescoped — <what was dropped> because of #M (Q<k>)` or `locked — <resource> behind #M (Q<k>)`, and `none` only when none was raised (see [dossier.md](dossier.md#the-footprint)).
 - Marks a task the engineer runs on their own host `Runs on: the engineer's host` and writes its commands shell-neutral, or asks which shell the engineer uses (the host-task rule in `skills/plan/SKILL.md`).
+- Runs `scripts/review.sh run plan` only with that cue, handing it a copy of the draft and the issue's acceptance criteria (or the engineer's own words) from a scratch directory outside the repository, never a dossier file. Writes the findings to `plan.md`'s `## Notes` as `### agy review — <date>`, and `agy not run: <cause>` there when agy did not run. See [the second reviewer](review-engine.md).
 
 ### Hand-offs and non-goals
 
@@ -116,6 +124,7 @@ The skill produces a reviewed planning artifact and never edits application code
 - Does not author a GitHub issue itself; that is `/codeo:issue`'s purview. It may delegate an out-of-scope finding back to that skill but never writes the issue's text.
 - Does not write or edit application code, or run its own build/test/review loop; that is `/codeo:implement`'s purview once the doc is approved and committed.
 - Only creates or modifies files under the plans and docs directories, besides its own dossier and the draft files beside it.
+- Does not let agy edit a draft, file an issue or approve anything: its findings are shown at the gate, and a `blocking` one is a question for the engineer, not a veto.
 
 ### Extension points
 
@@ -150,6 +159,7 @@ The skill executes an already-approved plan; it does not plan, draft issues, or 
 - Does not invent its own task-execution loop: it delegates to the `superpowers:*` sub-skill the plan names, which owns task dispatch, checkbox tracking and per-task review.
 - Does not grade its own work: the full test suites, the acceptance criteria, the invariants and the code review are `/codeo:qc`'s purview.
 - Only touches the code the plan's File Structure names and the documentation pages its tasks name, plus optionally committing the plan file itself; it never edits the plan's content.
+- Has no review point, so it never runs on agy: given the words `agy`, `agy & claude`, `agy and claude` or `both`, it prints one line saying so and stops before doing anything else. See [the second reviewer](review-engine.md).
 
 ### Extension points
 
@@ -165,6 +175,8 @@ Quality-checks what `/codeo:implement` produced: the build, the configured test 
 
 The skill is the gate between building and merging. It never fixes what it finds: a skill that both judges and repairs would quietly lower its bar, and would be doing `/codeo:implement`'s job besides. Reporting and routing are the whole job. Findings are scoped to the diff under review; pre-existing debt the change happens to sit next to is not a finding.
 
+The code review in step 7 is Claude's, agy's or both, as the engineer's words `agy`, `agy & claude`, `agy and claude` or `both` in the invocation say; with none of those words, or with `claude`, it is Claude's alone. Nothing in the project's configuration turns agy on. See [the second reviewer](review-engine.md).
+
 ### Reads and writes
 
 - Runs `lock.sh verify` at step 0, after the lock checks, and stops when the person acting is not the owner. When it exits 3 because another session is live on the issue, it prints that line and asks the engineer whether to carry on alongside it; `--confirm-live` runs only on their answer in so many words, and a no stops the step.
@@ -172,6 +184,7 @@ The skill is the gate between building and merging. It never fixes what it finds
 - Merges `origin/<base>` into the branch before grading, and after a clean sync records in each round the base it graded (`Graded base: <sha>`, the base commit the graded tree contains, found with `git merge-base HEAD origin/<base>`) and, when the sync merged commits, `Behind: merged <n> commit(s) from origin/<base> before grading` (see [dossier.md](dossier.md#what-a-finished-dossier-looks-like)).
 - Writes `.codeo/<N>/qc.md` (its questions, its `## Outcome` rounds with the `#### Environment` block when the project has a shared environment, and one `## Log` line per invocation), committed and pushed on every turn it writes it. Nothing else.
 - Checks the lease on the shared environment resource, when one is configured, re-takes it only as its holder, and records no wait on it. A hook that fails on that re-take leaves the lease held and the criteria not yet checkable. A lease held by another checkout of this issue stops the step with the refusal's line, and `intake.sh lease steal` runs only on the engineer's words, never inferred. It releases the lease at a clear verdict and only then, through `intake.sh lease release` when this issue holds it, with the script's output appended to the round.
+- Runs `scripts/review.sh run qc` only when the engineer's words ask for agy, handing it `criteria.md`, `diff.patch` (made with `.codeo` excluded) and `description.txt` from a scratch directory outside the repository, and relays the list of files and byte counts it prints before the call. Records each reviewer in its own block of the `qc.md` round, `#### Review — Claude` and `#### Review — agy`; a reviewer that did not run reads `not run: <cause>`. See [the second reviewer](review-engine.md).
 
 ### Hand-offs and non-goals
 
@@ -184,13 +197,15 @@ The skill is the gate between building and merging. It never fixes what it finds
 - Does not deploy, build for the environment, or take the lease to change what the environment runs; it reads what is deployed and sends back what is stale.
 - Does not invent acceptance criteria. If `init.md` has none to judge against, that is itself the finding, and it routes back to whoever owed them.
 - A changed path outside the plan's footprint is a finding: non-blocking on a first-round plan, blocking once the plan has a second round, because the `qc-verdict` check fails the pull request on it.
+- Never lets a round whose only requested reviewer was agy, and which did not run, pass: it records the blocking finding `No independent review` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``. It offers to switch to Claude or stop, never to skip the review.
+- Does not merge, rank or de-duplicate what two reviewers say; each is reported under its own label.
 
 ### Extension points
 
 - `qc/role-guard` — None; the skill runs wherever it is invoked. ([detail](extension-points.md#qcrole-guard))
 - `qc/environment-evidence` — None; the evidence is the deployed hook's output and nothing more. ([detail](extension-points.md#qcenvironment-evidence))
 - `qc/wiki-rules` — Documentation checks are only the project's docsDir conventions. ([detail](extension-points.md#qcwiki-rules))
-- `qc/invariants-extra` — None; the reviewer works from the criteria, the invariants file and the diff. ([detail](extension-points.md#qcinvariants-extra))
+- `qc/invariants-extra` — None; each reviewer works from the criteria, the invariants file and the diff. ([detail](extension-points.md#qcinvariants-extra))
 
 ## close
 
@@ -223,6 +238,7 @@ The skill is the pipeline's last step. The workflow ends at the merge, not when 
 - Does not start the next workflow; releasing the lock is the invitation, and `/codeo:init` is still the engineer's to run.
 - Does not remove the checkout it runs in; it relays how, from the project's host workflow.
 - Does not dispatch a workflow or make any write an overlay's text prints: what `close/ci-publish-check` and `close/host-workflow` print is relayed and reported, never executed.
+- Has no review point, so it never runs on agy: given the words `agy`, `agy & claude`, `agy and claude` or `both`, it prints one line saying so and stops before doing anything else. See [the second reviewer](review-engine.md).
 
 ### Extension points
 
@@ -239,11 +255,14 @@ Finds the loose ends development left behind: non-blocking QC findings and imple
 
 Every step of the pipeline notices things that are real but not its job, and nothing downstream picks those up once a dossier is archived. The skill gathers them and asks the engineer, item by item. It decides nothing and changes nothing but its own ledger and, on the engineer's answer, the board. It is what makes an issue startable: `/codeo:init` starts only an issue whose Status on the project board is Ready (when a board is configured), and this skill is where the engineer says an issue is. Like `/codeo:issue`, it runs outside the workflow lock. It takes optional flags: `--docs` also scans Not-built lists in the project's docs and wiki, `--todos` scans TODO/FIXME comments, and `--all` does both.
 
+With the engineer's words `agy`, `agy & claude`, `agy and claude` or `both` in the invocation, agy reviews the items; Claude drafts them and their questions as before, whatever the words. The review is advisory. Nothing in the project's configuration turns agy on. See [the second reviewer](review-engine.md).
+
 ### Reads and writes
 
 - Reads anything: every branch's dossiers (the `codeo-claim/` branch family is ignored: a claim is an empty commit with no dossier), the intake branch, issues, pull requests and their review threads, and, with the flags, the project's docs, its wiki pages and the code; `inflight.sh` also supplies its `live:`, `touched:`, `waits:` and `verdict:` lines. The config's `triage.parkedDays` (default 7) sets when a quiet workflow is asked about as parked work. A workflow assigned to nobody is asked about whatever its date, once: dismissing that question holds across pushes. Answering *resume* names the step and stops nothing; it comes back until the workflow has an assignee. `board.sh status` is compared with the dossier and the pull request for each workflow in flight; a mismatch is named, with its `board.sh set` command (or `/codeo:close` in that issue's checkout when there is no pull request or it was closed unmerged), and never fixed by triage; a live abandon is expected at Backlog or Ready.
 - Writes `.codeo/intake/triage/` (the ledger and the run files, `<date>.<login>.md` and `<date>.<login>.2.md` for a later run the same day, named by `intake.sh run-file triage`, which resumes the caller's own unfinished run from any day), committed to `codeo/intake` through `intake.sh commit triage`, which pushes only the ledger and the caller's own run files, never to the checked-out branch.
 - Writes an issue's board Status, to Ready or Backlog only, only through `board.sh set --from <the status it classified the issue with>`, re-checking the card before the move, and only on the engineer's answer of mark Ready, resume or leave in the backlog. A new issue arrives in Backlog already, because `/codeo:issue` writes that Status when it files it; this skill moves a card to Backlog only when it is not already there.
+- Runs `scripts/review.sh run triage` only with that cue, handing it `items.md`, which holds only each item's one-line title and a short neutral quote, plus the open issues' titles, from a scratch directory outside the repository. Never sends `implement.md` prose, `## Outcome` or `## Notes` text, logins, other workflows' branch names or lease lines. A finding is written as an `agy: …` line under the question it affects in the run file, and `agy not run: <cause>` under the run's `## Notes` when agy did not run. See [the second reviewer](review-engine.md).
 
 ### Hand-offs and non-goals
 
@@ -255,6 +274,7 @@ Every step of the pipeline notices things that are real but not its job, and not
 - Does not fix anything it finds, however small.
 - Does not re-judge a finding `/codeo:qc` already classified; it asks whether the finding still deserves an issue, not whether it was right.
 - Does not decide what is noise; it ranks and says why something might not matter, and the engineer dismisses.
+- Does not let agy decide anything: its findings are advisory lines beside the items, and the engineer answers each item as before.
 
 ### Extension points
 
@@ -281,6 +301,7 @@ To record a removal, the engineer names the issues they removed and the skill ru
 - Hands off to nobody: the printed commands are the engineer's to run on the host. It ends with the closing block naming them and then the next issue.
 - Never runs a container command, never mounts or asks for the container engine's socket, and never builds a name or a command itself; it relays what the script printed.
 - Never touches the lock, any dossier, issue, board or pull request, or any branch other than `codeo/intake`.
+- Has no review point, so it never runs on agy: given the words `agy`, `agy & claude`, `agy and claude` or `both`, it prints one line saying so and stops before doing anything else. See [the second reviewer](review-engine.md).
 
 ### Extension points
 
@@ -306,6 +327,7 @@ The repository and its `origin` remote must already exist: setup never creates a
 ### Hand-offs and non-goals
 
 - Hands off to nobody. The skill reports the script's output verbatim, then ends with the closing block and adds nothing else; if the script exits non-zero, it says so and stops.
+- Has no review point, so it never runs on agy: given the words `agy`, `agy & claude`, `agy and claude` or `both`, it prints one line saying so and stops before doing anything else. See [the second reviewer](review-engine.md).
 
 ### Extension points
 
@@ -346,6 +368,7 @@ Shows the record of the host that created this container or sandbox: the machine
 ### Hand-offs and non-goals
 
 - Hands off to nobody. The skill reports the script's output verbatim, then ends with the closing block and adds nothing else. The record is a snapshot taken when it was written (at creation, or later for a late record); the skill never captures, rewrites or refreshes it, and never reads the public IP address or calls the network.
+- Has no review point, so it never runs on agy: given the words `agy`, `agy & claude`, `agy and claude` or `both`, it prints one line saying so and stops before doing anything else. See [the second reviewer](review-engine.md).
 
 ### Extension points
 

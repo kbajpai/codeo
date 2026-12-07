@@ -15,7 +15,8 @@
 # (true or false, default false).
 # Exit codes: 0 findings on stdout; 2 a usage error or a setting that is not valid; 10 agy not
 # installed; 11 not signed in; 12 timed out; 13 agy error; 14 unusable output; 15 an input refused;
-# 1 any other failure. A failure prints `codeo: agy not run: <cause> — <detail>` on stderr.
+# 1 any other failure. A failure of agy or its input prints `codeo: agy not run: <cause> — <detail>`
+# on stderr; exits 2 and 1 print a `codeo:` line without "agy not run" (a retry cannot fix a bad setting).
 set -euo pipefail
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

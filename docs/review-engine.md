@@ -1,0 +1,144 @@
+# The second reviewer
+
+agy, the Antigravity CLI, as an optional second reviewer beside Claude at four review points.
+
+[README](../README.md)
+
+> **Status:** current. It describes `scripts/review.sh` and the four skills that call it. agy only ever reviews; running whole skills on agy is not built (see [Deferred work](#deferred-work)).
+
+## Contents
+
+| Section | What it covers |
+|---|---|
+| [The flow](#the-flow) | One review, from the engineer's words to the findings |
+| [The cue](#the-cue) | The words that turn agy on, and what they mean at each skill |
+| [What agy receives](#what-agy-receives) | The input at each review point, and what agy never does |
+| [The scratch directory and repoContext](#the-scratch-directory-and-repocontext) | Where agy runs, and the opt-in copy of the committed tree |
+| [The manifest](#the-manifest) | The list of files and byte counts printed before every call |
+| [When agy does not run](#when-agy-does-not-run) | The five causes, their exit codes and the question asked for each |
+| [Privacy](#privacy) | What leaves the machine |
+| [Settings](#settings) | The five `review.agy.*` keys |
+| [Limits](#limits) | What agy is not, and where its sign-in lives |
+| [Deferred work](#deferred-work) | Whole skills on agy, and what they need first |
+
+## The flow
+
+Every agy call goes through one script, `scripts/review.sh`. A skill hands it the review input as files; it refuses dossier files, builds the scratch directory, prints the manifest, runs agy from there under a timeout, removes the directory on every exit and returns either a findings document or one named failure. A skill never builds an agy command.
+
+```mermaid
+sequenceDiagram
+    participant E as Engineer
+    participant S as Skill (qc, plan, issue, triage)
+    participant R as scripts/review.sh
+    participant A as agy (scratch directory)
+    E->>S: "/codeo:qc agy & claude"
+    S->>R: run qc criteria.md diff.patch description.txt
+    R->>R: refuse dossier files, build scratch input
+    R-->>E: review: sending criteria.md 2314 bytes, diff.patch 18802 bytes
+    R->>A: agy --print=… (cwd = scratch, nothing else visible)
+    A-->>R: JSON
+    R->>R: validate, remove scratch
+    R-->>S: findings JSON, or "agy not run: <cause>"
+    S->>E: findings (qc: classified at step 8) or the warning and the question
+```
+
+## The cue
+
+Only the engineer's words in the invocation turn agy on: `agy`, `agy & claude`, `agy and claude` or `both`. No configuration key does, so a project can never turn agy on for the engineer. With no such words, or with `claude`, a skill runs exactly what it ran without agy. When the words are ambiguous (`agy` inside an unrelated sentence, say) the skill asks which is meant.
+
+| Skill | Who drafts or reviews | What the cue means |
+|---|---|---|
+| `/codeo:qc` | Claude, agy or both review the code | `agy` alone dispatches no Claude reviewer. `agy & claude`, `agy and claude` and `both` dispatch the Claude reviewer and run agy in the same turn, on the same input; neither sees the other's output and nothing is merged or de-duplicated. Each is reported under its own label. |
+| `/codeo:plan` | Claude drafts; agy reviews the draft | All four cue forms mean the same: Claude drafts anyway, so agy reviews. The findings sit beside the draft at the approval gate. |
+| `/codeo:issue` | Claude drafts; agy reviews the draft | The same as `plan`. The findings sit beside the draft at the review gate. |
+| `/codeo:triage` | Claude drafts the items and questions; agy reviews the items | The same as `plan`. A finding is a line `agy: …` under each affected question. |
+
+`/codeo:init`, `/codeo:implement`, `/codeo:close`, `/codeo:cleanup`, `/codeo:setup` and `/codeo:meta` have no review point. Given the cue, each prints one line saying it has none and stops before it does anything else.
+
+At `plan`, `issue` and `triage` agy is advisory: a `blocking` finding is a question for the engineer, not a veto, and agy never edits a draft, files an issue or approves anything. At `qc` a finding from agy is classified at step 8 like any other, with `source: agy`, and a blocking one sends the change back.
+
+## What agy receives
+
+agy sees only the files handed to `review.sh run <point>`, copied into the scratch directory. A file is refused (exit 15) when it lies under a `.codeo` directory, is named like a dossier (`init.md`, `issue.md`, `plan.md`, `implement.md`, `qc.md`, `close.md`, `triage.md`, `cleanup.md`), or holds a dossier header line (`# Issue #<N> — <step>`). Two inputs with the same file name, or a name with a space, are refused with exit 2 rather than overwritten.
+
+| Point | Files |
+|---|---|
+| `qc` | `criteria.md`: the acceptance criteria verbatim plus the invariants text and the overlay rules. `diff.patch`: the change against the merge base, made with `.codeo` excluded so no dossier is in it. `description.txt`: one line naming the issue. |
+| `plan` | `draft.md`: a copy of the plan draft. `criteria.md`: the issue's acceptance criteria, taken from the GitHub issue body. |
+| `issue` | `draft.md`: the title and body. `request.md`: the engineer's own words. |
+| `triage` | `items.md`: per item only a one-line title and a short neutral quote of the finding or deviation, plus the titles of the open issues. Never `implement.md` prose, `## Outcome` or `## Notes` text, logins, other workflows' branch names or lease lines. An item whose evidence cannot be quoted short and neutral is left out; Claude still triages it. |
+
+agy runs outside the repository, so it has nothing to write there, and it files no issue, merges nothing and approves nothing. It answers one findings document, `{"summary": …, "findings": [{"title", "severity", "where", "detail"}]}`, with `severity` either `blocking` or `non-blocking`; an answer of any other shape is a failure, never an empty "no findings".
+
+## The scratch directory and repoContext
+
+agy runs from a directory made by `mktemp -d` outside the repository, with the input files in it. The directory is removed when the helper ends, whether it succeeded, failed, timed out or was signalled. The helper's own limit is `review.agy.timeout` plus a grace period, so agy's `--print-timeout` fires first; a run that outlives both is killed together with every process it started.
+
+With `review.agy.repoContext` set to `true`, the directory also holds a copy of the committed tree at `HEAD` (`git archive`), so agy can read the code around the diff. The copy has no `.codeo/`, no symlinks, no file named like a dossier and no file with a dossier header line. If any of those cannot be removed from the copy, the run is refused. Uncommitted files are never in it. The default is `false`, and with it agy sees only the input files.
+
+## The manifest
+
+Before every call the helper prints on stderr each file it will send with its byte count, the repository copy's file and byte count when `repoContext` is on, and the total:
+
+```text
+review: sending to agy (qc):
+review:   criteria.md  2314 bytes
+review:   diff.patch  18802 bytes
+review:   description.txt  42 bytes
+review:   total 21158 bytes
+```
+
+The skill relays the list to the engineer before the call. The manifest is measured on the copies in the scratch directory, so it lists what is sent, not what was handed over.
+
+## When agy does not run
+
+A failure is named and never hidden; nothing falls back to another reviewer without the engineer's answer. `review.sh run` exits with a code, and stderr carries `codeo: agy not run: <cause> — <detail>`.
+
+| Exit | Cause | The question asked |
+|---|---|---|
+| 0 | none: findings on stdout | none |
+| 10 | not installed | *retry* (after installing agy or fixing `review.agy.command`), or the skill's other choice below |
+| 11 | not signed in | *sign in now and retry*: the engineer types `! agy` in the session, signs in, and the helper runs again; or the other choice |
+| 12 | timed out | *retry*, or the other choice |
+| 13 | agy error | *retry*, or the other choice |
+| 14 | unusable output | *retry*, or the other choice |
+| 15 | refused input | the input holds something the guard refuses; report it and make the other choice |
+| 2 | a usage error or a `review.agy.*` setting that is not valid | no retry: a retry cannot fix a bad setting |
+| 1 | any other failure | no retry |
+
+Exits 2 and 1 print a `codeo:` line without the words "agy not run". The skill reports that line as it stands, says a retry cannot fix a bad setting, treats agy as not run, and offers only the other choice.
+
+The other choice depends on the skill:
+
+- **`plan`, `issue`, `triage`:** *go on without agy*. The review is advisory, so the work goes on after the engineer's answer, and the dossier records `agy not run: <cause>` (`plan.md`'s `## Notes`, the intake dossier's `## Notes`, the triage run's `## Notes`).
+- **`qc` with `agy & claude`:** *go on with Claude's review alone* or *stop*. The round records agy's block as `not run: <cause>`.
+- **`qc` with `agy` alone:** *switch to Claude* or *stop*, never skip. A round whose only requested reviewer did not run has had no independent review: it records the blocking finding `No independent review: agy was the only requested reviewer and did not run (<cause>)` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``. It does not pass.
+
+[Troubleshooting](troubleshooting.md#during-a-workflow) has an entry for each cause.
+
+## Privacy
+
+What agy receives goes to Google: the review input and, with `repoContext` on, the committed tree at `HEAD` without `.codeo/`, symlinks, dossier-named files and files with a dossier header. The engineer keeps control of that in three ways: nothing is sent without the cue in that invocation, the manifest names every file and byte count before the call, and `triage` sends only one-line titles and short neutral quotes, never dossier prose, `## Outcome` or `## Notes` text, logins, branch names or lease lines. At `triage` the engineer sees the manifest and can answer *go on without agy* before the call.
+
+The dossier is the workflow's own record and is never sent. The guard is the helper's, once, for every skill: a file is refused by its path, its name and its header, and the copy that is measured and judged is the copy that is sent.
+
+## Settings
+
+Five optional keys under `review.agy` in `.codeo/config.json`: `command`, `model`, `effort`, `timeout` and `repoContext`. Their defaults and values are in [Configuration](configuration.md). `review.sh settings` prints them; `review.sh status` prints whether agy is installed and signed in without a model call (the sign-in probe is `agy usage`). A setting that is not valid exits 2. None of them turns agy on: that is the engineer's words only.
+
+## Limits
+
+- **agy is not read-only.** It can write files and run commands in the directory it runs in. That is why it only ever reviews, from a scratch directory outside the repository that is removed afterwards.
+- **codeo's hooks do not enforce under agy.** The role guard, the home guard and the subagent-model hook act on Claude Code's tool calls; they do not see agy's. Nothing in the repository's guards stands between agy and a file it can reach, so what it can reach is the scratch directory and nothing else.
+- **The agy review is not a subagent dispatch,** and the subagent-model hook does not see it ([hand-off protocol](handoff.md#spinning-out-subagents)).
+- **Sign-in is the engineer's own.** agy keeps its credentials in `~/.gemini/antigravity-cli/antigravity-oauth-token`, with the rest of its state under `~/.gemini/`. The file survives a container rebuild only where the home directory does. The dev container image installs agy; the start script lists a sign-in as an optional to-do while agy is installed and not signed in.
+- **A signed-out agy waits** for a sign-in rather than failing, so every call is made under `timeout`, and the helper reports `not signed in` from agy's own phrase, not from the timeout.
+
+## Deferred work
+
+Out of scope, and not built:
+
+- **agy running whole skills.** It needs, in order: a hook adapter, so the guards enforce under agy; then a launch command; then a rule for who writes when both engines run a write-capable skill.
+- **A per-skill default engine in configuration.** The cue stays the engineer's words.
+- **Reconciling or ranking disagreements** between reviewers. They are reported side by side, each under its own label.
+- **A Claude reviewer on `plan`, `issue` and `triage`.** Claude drafts there, and agy is the review.
