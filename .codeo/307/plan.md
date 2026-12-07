@@ -45,6 +45,15 @@ Go with your picks (engineer, in the conversation, 2026-12-07: "Go with your pic
 
 - The issue's description says the row appears "on a host whose image was built from a different Dockerfile than the clone's". Finding 1 above is the precise cause; the fix under Q1's recommended option satisfies all four criteria as written either way.
 
+### Footprint
+
+```
+files:      tests/init.test.sh, changelog.d/307.md, docs/plans/2026-12-07-init-test-host-state-307.md
+wiki:       none
+exclusive:  none
+sequenced:  beside #293 — tests/init.test.sh (Q3)
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
