@@ -513,6 +513,17 @@ t_holder_falls_back_to_asking_every_host() {
     [[ "$rc" == 0 && "$out" == c ]] || fail "stale tracker: rc=$rc out=$out err=$err"
 }
 
+t_a_down_tracked_host_is_asked_once() {
+    pool3
+    echo b >"$POOL_CTL/track_out"
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    echo 255 >"$POOL_CTL/ssh_rc_10.0.0.2"
+    run_pool holder 5
+    [[ "$rc" == 5 ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$(grep -c '10\.0\.0\.2' "$POOL_CALLS")" == 1 ]] || fail "the tracked host was asked more than once: $(ssh_calls)"
+    [[ "$(grep -c '^ssh ' "$POOL_CALLS")" == 3 ]] || fail "not every host asked once: $(ssh_calls)"
+}
+
 t_holder_names_down_hosts_when_none_holds() {
     pool3
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
@@ -645,6 +656,7 @@ cases=(
     t_holder_from_the_tracking_comment_is_verified
     t_holder_trusts_local_from_the_tracker_and_ignores_a_bad_name
     t_holder_falls_back_to_asking_every_host
+    t_a_down_tracked_host_is_asked_once
     t_holder_names_down_hosts_when_none_holds
     t_holder_gives_up_on_a_hung_host_with_exit_5
     t_holder_bound_needs_no_pkill

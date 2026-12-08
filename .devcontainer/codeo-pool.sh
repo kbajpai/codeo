@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 18
+# codeo-template: 19
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -519,7 +519,7 @@ holds_on() {
 # it (every host answered), 4 when none does and this machine's docker did not answer, 5 when none answered yes but a
 # host did not answer (it may hold it), 1 for several holders or any other failure.
 cmd_holder() {
-    local n=$1 entries tracked name user address port rc held="" down="" count=0 lrc=0
+    local n=$1 entries tracked name user address port rc held="" down="" count=0 lrc=0 trc=""
     valid_issue "$n" || die "bad issue number"
     [[ -f "$(pool_conf)" ]] || { echo local; return 0; }
     entries=$(pool_lines) || exit 1
@@ -535,12 +535,17 @@ cmd_holder() {
             rc=0
             holds_on "$user" "$address" "$port" "$n" || rc=$?
             if [[ "$rc" == 0 ]]; then echo "$name"; return 0; fi
+            trc=$rc # (its answer stands: the loop below does not ask this host again)
         done <<<"$entries"
     fi
     while read -r name user address port; do
         [[ -n "$name" ]] || continue
         rc=0
-        holds_on "$user" "$address" "$port" "$n" || rc=$?
+        if [[ -n "$tracked" && "$name" == "$tracked" && -n "$trc" ]]; then
+            rc=$trc
+        else
+            holds_on "$user" "$address" "$port" "$n" || rc=$?
+        fi
         case "$rc" in
             0) held="$held $name"; count=$((count + 1)) ;;
             2)

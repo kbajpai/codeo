@@ -553,6 +553,31 @@ t_a_hung_host_in_ping_is_listed_not_waited_for() {
     no_stragglers
 }
 
+t_a_refusing_host_is_skipped_not_fatal() {
+    hp_setup refuse "a ua ha 2201" "b ub hb 2202"
+    local h
+    for h in ua@ha ub@hb; do hp_answer "$h" status "serve: codeo-N missing"; hp_answer "$h" start "serve: started codeo-N"; done
+    hp_answer ua@ha status "serve: refused: bad path"
+    hp_run start 1 feat/1-x
+    expect_rc 0
+    [[ "$hl_err" == *"home-launch: skipped a: refused: bad path"* ]] || fail "stderr: $hl_err"
+    [[ "$(hp_starts)" == "ub@hb " ]] || fail "starts: $(hp_starts)"
+    # status and ping still show the line as an answer
+    hp_run status 1
+    [[ "$hl_out" == *"a: serve: refused: bad path"* ]] || fail "status stdout: $hl_out"
+}
+
+t_only_refusing_hosts_exit_3() {
+    hp_setup refuseall "a ua ha 2201" "b ub hb 2202"
+    hp_answer ua@ha status "serve: refused: bad path"
+    hp_answer ub@hb status "serve: refused"
+    hp_run start 1 feat/1-x
+    expect_rc 3
+    [[ "$hl_err" == *"skipped a: refused: bad path"* && "$hl_err" == *"skipped b: refused"* ]] || fail "stderr: $hl_err"
+    [[ "$hl_err" == *"home-launch: no host answered"* ]] || fail "stderr: $hl_err"
+    [[ -z "$(hp_starts)" ]] || fail "a start was sent"
+}
+
 t_the_start_call_is_not_bounded() {
     hp_setup unbounded "a ua ha 2201"
     hp_answer ua@ha status "serve: codeo-N missing"
@@ -612,6 +637,8 @@ cases=(
     t_a_hung_docker_host_is_abandoned_and_the_next_host_starts
     t_every_host_hung_exits_3
     t_a_hung_host_in_ping_is_listed_not_waited_for
+    t_a_refusing_host_is_skipped_not_fatal
+    t_only_refusing_hosts_exit_3
     t_the_start_call_is_not_bounded
     t_a_bad_timeout_value_means_20
 )

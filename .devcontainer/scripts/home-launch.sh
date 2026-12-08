@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 9
+# codeo-template: 10
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -36,7 +36,9 @@ DESCRIPTION
   the one used last, in file order, among those that answered gets the start, and only that host is
   asked (a failure there is not retried elsewhere; the name is recorded before the start, so the next
   start goes to the next host). A status or ping call that has not finished within CODEO_POOL_TIMEOUT
-  seconds is abandoned and reads as "docker did not answer"; the start call itself is never bounded. Hosts that did not answer, or whose docker did not, are reported as skipped.
+  seconds is abandoned and reads as "docker did not answer"; the start call itself is never bounded. Hosts that did not
+  answer, whose docker did not, or that answered "serve: refused" (an older service, a key it does not accept) are
+  reported as skipped and do not get the start; the start goes on with the next host.
   status and ping ask every host and print "<name>: <serve line>" for each; a host that did not answer
   prints "<name>: did not answer" on stderr. They exit 0 when any host answered and 3 when none did.
 
@@ -228,7 +230,15 @@ pool_main() {
             answered=$((answered + 1))
             # A host whose docker cannot answer is up but cannot start anything: it is not a candidate (2), and the
             # status and ping listings show its line as it came.
-            if [[ "${pline[i]}" == "serve: "*" docker unavailable" ]]; then pdown[i]=2; else usable=$((usable + 1)); fi
+            # A host that refuses (an older service, a key it does not accept, a refused status or ping) is up but cannot
+            # take the start either: it is skipped (3), and the listings show its line as it came.
+            if [[ "${pline[i]}" == "serve: "*" docker unavailable" ]]; then
+                pdown[i]=2
+            elif [[ "${pline[i]}" == "serve: refused" || "${pline[i]}" == "serve: refused: "* ]]; then
+                pdown[i]=3
+            else
+                usable=$((usable + 1))
+            fi
         fi
     done
 
@@ -269,6 +279,7 @@ pool_main() {
     for ((i = 0; i < n; i++)); do
         if [[ "${pdown[i]}" == 1 ]]; then echo "home-launch: skipped ${pname[i]}: did not answer" >&2; fi
         if [[ "${pdown[i]}" == 2 ]]; then echo "home-launch: skipped ${pname[i]}: docker did not answer" >&2; fi
+        if [[ "${pdown[i]}" == 3 ]]; then echo "home-launch: skipped ${pname[i]}: ${pline[i]#serve: }" >&2; fi
     done
     if ((usable == 0)); then
         echo "home-launch: no host answered" >&2
