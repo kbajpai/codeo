@@ -120,9 +120,14 @@ is the container the message names.
 
    ### Out of Scope
 
+   <!-- start section: added in step 6, never written here -->
+
    ### Reference
    <!-- links to related code, docs, or other issues -->
    ```
+
+   The body has no start section when drafted: step 6 adds it with `issue-start.sh`, and it is never
+   written here by hand.
 
    <!-- rule: issue-05 -->
    Acceptance criteria are checkable outcomes ("returns 404 when X"), not a contract spec — if a
@@ -154,7 +159,14 @@ is the container the message names.
    Set a Priority only when `issue.priority` is on and only with the engineer's approval at the review gate, as a label; never set `Effort` or any custom field.
 
 6. **Review gate — do not skip or shortcut this:**
-   - Present the full drafted title, body, proposed Issue Type, and proposed labels in the
+   - First run
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/issue-start.sh" add <body file> > <body with section>`,
+     then present that body, so the engineer approves the section too; `<N>` shows where the
+     number goes.
+     <!-- point: issue/start-section -->
+     The script reads the `issue/start-section` point itself, so the skill relays only a `codeo:`
+     line the script printed. The agy `draft.md` stays the body before the section.
+   - Present the full drafted title, the body with the section, proposed Issue Type, and proposed labels in the
      conversation itself, and record the same draft in the dossier,
      committed to the intake branch as in step 3. With `issue.priority` on, the draft also shows
      the proposed priority and its one-line reason.
@@ -221,6 +233,15 @@ is the container the message names.
    `label list` printed it. When it did not, file the issue without it. A missing priority label never fails the filing: the report names the missing label and the command that creates it,
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" label create '<label>'`, and says the issue has no priority label.
 
+   After the create call, with the `number` from the response, edit the issue once:
+   ```bash
+   bash "${CLAUDE_PLUGIN_ROOT}/scripts/issue-start.sh" fill <N> <body with section> > <filled body>
+   gh api -X PATCH "repos/$OWNER/$NAME/issues/<N>" -F body=@<filled body>
+   ```
+
+   <!-- rule: issue-11 -->
+   A failed `fill` or `PATCH` never fails the filing: the issue exists, so its number is reported as usual, and handed back to a caller, with the line the command printed and the two commands that retry it, so the engineer can run them.
+
    This needs nothing but `gh`'s login, so it works the same on any machine; no GitHub MCP server
    is involved anywhere in this skill.
 
@@ -264,12 +285,12 @@ is the container the message names.
 lifecycle — it runs before an issue number or a branch exists, and it hands off to nobody, though it ends with a closing block naming the next step.
 
 - **Reads** existing issues, the relevant code, and whatever context a calling skill passes.
-- **Writes** the GitHub issue, and `.codeo/intake/<N>/issue.md` — drafted under
+- **Writes** the GitHub issue, and edits it once, to fill in the number of its start section, and `.codeo/intake/<N>/issue.md` — drafted under
   `new-<slug>.<login>/` and renamed once the number exists — committed only to the intake
   branch, through `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh"`, which never checks that branch
   out. Nothing on the default branch or on a feature branch: no branch cut, no commit where a PR
   could pick it up. With a board, also the new issue's card: its board Status, to Backlog only, through `board.sh`.
-- **Never touches** the project's docs, code, the branch, the lock, or another skill's dossier
+- **Never touches** any issue it did not file, the project's docs, code, the branch, the lock, or another skill's dossier
   file, or any board Status other than the Backlog it sets at filing. When another skill calls it, that caller records the new number in its own outcome and
   log line; this skill does not.
 - **Spins out subagents** on the configured subagent model (`models.subagent`, `sonnet` when unset), passed explicitly, and prefers a direct

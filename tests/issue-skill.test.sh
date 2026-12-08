@@ -130,6 +130,18 @@ must_contain 'a retry runs manifest again' 'tell the engineer which files and ho
 must_contain 'a declined send goes on without agy' 'declines the send, *go on without agy*: nothing is sent'
 must_contain 'the declined send is recorded' 'records `agy declined by the engineer`'
 
+# The start section (rule issue-11).
+must_contain 'the start-section point marker' '<!-- point: issue/start-section -->'
+must_contain 'issue-11 marker' '<!-- rule: issue-11 -->'
+must_contain 'step 6 runs add' 'scripts/issue-start.sh" add'
+must_contain 'step 7 runs fill' 'scripts/issue-start.sh" fill <N>'
+must_contain 'the number is filled by a PATCH' 'gh api -X PATCH'
+must_contain 'a failed edit never fails the filing' 'A failed `fill` or `PATCH` never fails the filing'
+must_contain 'the report names the two retry commands' 'the two commands that retry it'
+must_follow 'add runs before the engineer approves' 'scripts/issue-start.sh" add' 'approves the section too'
+must_follow 'fill runs after the create call' 'After the create call' 'scripts/issue-start.sh" fill <N>'
+doc_has 'the inventory states issue-11' docs/skills-inventory.md '[issue-11] Every issue the skill files gets the start section from issue-start.sh'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
