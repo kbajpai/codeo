@@ -21,6 +21,7 @@ Round 1. The fix is confirmed in a scratch copy and one question is open (Q1); t
 - **Install mandoc in CI.** `ci.yml` gains an `apt-get install mandoc` step, so every mandoc warning fails the required check, not only this one. Strictest, but it edits the workflow file and adds a network step to every CI run; I would file it as its own issue instead of widening this one.
 
 **Answer:**
+Go with your picks (engineer, in the conversation, 2026-12-08: "Go with your picks"): add the renderer-free text check, and extend the render case to both copies.
 
 ## Notes
 
