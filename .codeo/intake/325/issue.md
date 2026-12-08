@@ -1,4 +1,4 @@
-# Issue — agy read-only boundary (draft)
+# Issue #325 — issue
 
 ## Where this stands
 Draft 2 of 3. Depends on Q1-Q3 in `new-agy-plan-mode-hardening.<login>`.
@@ -38,3 +38,13 @@ Whether any boundary short of a container or a separate user exists for agy 1.5.
 
 ### Reference
 Spike of 2026-12-08, `docs/review-engine.md` (Limits, Deferred work), #312.
+
+## Notes
+
+### agy review — 2026-12-08
+
+agy returned 6 blocking and 2 non-blocking findings on drafts 1-3 (dependency order, scope of canaries, contradictory acceptance criteria, missing criteria, implementation detail in requirements). The engineer chose: fix the drafts and keep three issues. The drafts above were revised and filed from /tmp bodies; the revised text is the issue body.
+
+## Outcome
+
+Filed as #325 (2026-12-08).
