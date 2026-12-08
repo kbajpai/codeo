@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 24
+# codeo-template: 25
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -155,12 +155,14 @@ legacy_home_image="@CODENAME@-dev:@CODENAME@-home"
 # SHA-256 of the home's path, so installs with different homes keep separate volumes. The same text is in codeo-serve.sh,
 # codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
 serve_suffix() {
-    local sum
-    [[ "$1" != "$HOME/@CODENAME@" ]] || return 0
+    local sum home=$1
+    # Trailing slashes name the same directory (a lone / stays).
+    while [[ "$home" == ?*/ ]]; do home=${home%/}; done
+    [[ "$home" != "$HOME/@CODENAME@" ]] || return 0
     if command -v shasum >/dev/null 2>&1; then
-        sum=$(printf '%s' "$1" | shasum -a 256) || sum=''
+        sum=$(printf '%s' "$home" | shasum -a 256) || sum=''
     elif command -v sha256sum >/dev/null 2>&1; then
-        sum=$(printf '%s' "$1" | sha256sum) || sum=''
+        sum=$(printf '%s' "$home" | sha256sum) || sum=''
     else
         sum=''
     fi

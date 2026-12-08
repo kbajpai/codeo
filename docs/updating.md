@@ -170,15 +170,15 @@ Run it with no arguments and it prints one line per file, in the order `codeo-co
 
 ```
 $ codeo update
-Get:1 codeo-container.sh [43.2 kB]
+Get:1 codeo-container.sh [43.4 kB]
 Get:2 codeo-sandbox.sh [33.0 kB]
 Hit:3 codeo-host.sh
 Get:4 codeo-track.sh [26.8 kB]
-Get:5 codeo-serve.sh [47.9 kB]
-Get:6 codeo-pool.sh [32.4 kB]
-Get:7 codeo [149.1 kB]
+Get:5 codeo-serve.sh [48.1 kB]
+Get:6 codeo-pool.sh [32.9 kB]
+Get:7 codeo [149.3 kB]
 Get:8 codeo.1 [18.8 kB]
-Fetched 7 files (351.3 kB) in 2s
+Fetched 7 files (352.2 kB) in 2s
 codeo v1.0.13 → v1.0.14
 ```
 
@@ -195,20 +195,22 @@ When the version is the same but a file differs, the last line is `codeo v1.0.14
 
 ```
 $ codeo update --check
-Would get:1 codeo-container.sh [43.2 kB]
+Would get:1 codeo-container.sh [43.4 kB]
 Would get:2 codeo-sandbox.sh [33.0 kB]
 Hit:3 codeo-host.sh
 Would get:4 codeo-track.sh [26.8 kB]
-Would get:5 codeo-serve.sh [47.9 kB]
-Would get:6 codeo-pool.sh [32.4 kB]
-Would get:7 codeo [149.1 kB]
+Would get:5 codeo-serve.sh [48.1 kB]
+Would get:6 codeo-pool.sh [32.9 kB]
+Would get:7 codeo [149.3 kB]
 Would get:8 codeo.1 [18.8 kB]
-Would fetch 7 files (351.3 kB)
+Would fetch 7 files (352.2 kB)
 codeo v1.0.13 → v1.0.14
 7 files would change; run codeo update
 $ echo $?
 100
 ```
+
+If you run the host service with a `CODEO_HOME` or `CODEO_SERVE_HOME` other than the default, this release names its key volume `codeo-serve-<owner>-<8 hex>` instead of `codeo-serve-<owner>`: until you re-run `codeo serve install` and `codeo home --rebuild`, `codeo serve check` reports the volume missing and the pool sync stops with `cannot read the key on the volume; run codeo serve install first`; the old volume is left behind, and `docker volume rm codeo-serve-<owner>` removes it once no container uses it (for another project, `<codename>-serve-<owner>`). The default home keeps its volume.
 
 `codeo update --version <tag>` for a tag older than the host service or the pool, which has no `codeo-serve.sh` or `codeo-pool.sh` (a `404` for either), does not fail: it prints `codeo: <script> is not in <tag>; the installed one is kept` for each and keeps the installed copy, and the file is left out of the `Get`, `Hit` and `Fetched` counts; any other failure to download them still ends with `nothing changed`.
 

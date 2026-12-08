@@ -4386,6 +4386,15 @@ STUB
     expect_no_script
 }
 
+t_a_pool_conf_without_the_pool_script_says_so_and_goes_local() {
+    cm_setup "$current"
+    rm -f "$cm_home/codeo-pool.sh"
+    printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
+    cm_run shell 5
+    [[ "$cm_err" == *"codeo: pool.conf exists but codeo-pool.sh is not installed; run codeo serve hosts to fetch it"* ]] || fail "no note: $cm_err"
+    ! grep -q 'codeo-pool.sh' "$cm_dir/calls" || fail "the pool script was called"
+}
+
 t_shell_runs_on_the_holder_from_the_home() {
     cm_setup "$current"
     pool_stub
@@ -5581,6 +5590,7 @@ cases=(
     t_done_unsaved_work_still_refuses
     t_shell_uses_a_tty_and_runs_on_the_holder
     t_shell_runs_on_the_holder_from_the_home
+    t_a_pool_conf_without_the_pool_script_says_so_and_goes_local
     t_pool_holder_removes_its_temp_file_on_interrupt
     t_shell_local_holder_is_today
     t_remote_holder_does_not_win_over_a_local_sandbox

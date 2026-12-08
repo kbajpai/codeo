@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 61
+# codeo-template: 63
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1272,7 +1272,12 @@ pool_holder() {
     [[ -z "$holder_known" && "$kind_flag" != sandbox ]] || return 0
     home=$(home_dir 2>/dev/null) || return 0 # a refused home directory is no pool; the local path says why
     script="$home/codeo-pool.sh"
-    [[ -f "$script" ]] || return 0
+    if [[ ! -f "$script" ]]; then
+        if [[ -f "$home/pool.conf" ]]; then
+            echo "codeo: pool.conf exists but codeo-pool.sh is not installed; run codeo serve hosts to fetch it" >&2
+        fi
+        return 0
+    fi
     holder_errf=$(mktemp "$home/.holder-err.XXXXXX") || die "could not create a temporary file in $home"
     # The caller's own traps are kept in a file next to it (a subshell would not see them in bash 3.2) and put back on
     # every way out; an interrupt must not leave either file in the home directory.

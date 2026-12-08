@@ -402,7 +402,7 @@ t_start_reports_started_when_lock_taken() {
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     [[ "$out" == *"lock: took the lock for #5 on feat/5-x"* ]] || fail "progress missing: $out"
     [[ "$out" == *$'\n'"serve: started codeo-tester-5" ]] || fail "no started line: $out"
-    grep -qF "docker exec codeo-tester-5 grep -Eq ^issue: +5[[:space:]]*\$ /workspaces/codeo-5/.codeo/active" "$calls" || fail "no lock check: $(<"$calls")"
+    grep -qF "docker exec codeo-tester-5 grep -Eq ^issue: +#?5[[:space:]]*\$ /workspaces/codeo-5/.codeo/active" "$calls" || fail "no lock check: $(<"$calls")"
 }
 
 t_lock_for_another_issue_is_not_a_lock() {
@@ -413,6 +413,9 @@ t_lock_for_another_issue_is_not_a_lock() {
     printf 'branch: x\nissue:   5\n' >"$SERVE_CTL/active"
     req "start 5 feat/5-x"
     [[ "$rc" == 0 && "$out" == *"serve: started codeo-tester-5" ]] || fail "own issue: rc=$rc out=$out err=$err"
+    printf 'branch: x\nissue: #5\n' >"$SERVE_CTL/active"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 0 && "$out" == *"serve: started codeo-tester-5" ]] || fail "issue: #5: rc=$rc out=$out err=$err"
     rm -f "$SERVE_CTL/active" "$SERVE_CTL/lock"
 }
 
@@ -834,6 +837,24 @@ t_uninstall_warns_when_the_key_may_remain() {
     [[ "$rc" != 0 && "$err" == "serve: "*"key may still be on the volume"* ]] || fail "rc=$rc err=$err"
 }
 
+t_a_trailing_slash_names_the_same_volume() {
+    local d
+    inst_reset
+    inst check
+    d=$out
+    CODEO_SERVE_HOME="$scratch/ihome/" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" check >"$scratch/out" 2>/dev/null || true
+    [[ "$(<"$scratch/out")" == *"volume codeo-serve-tester$vsuf: "* ]] || fail "slash, non-default: $(<"$scratch/out")"
+    # the default home, with and without a slash, has no suffix
+    for h in "$HOME/codeo" "$HOME/codeo/" "$HOME/codeo//"; do
+        CODEO_SERVE_HOME="$h" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+            CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+            "$bash_abs" "$serve" check >"$scratch/out" 2>/dev/null || true
+        [[ "$(<"$scratch/out")" == *"volume codeo-serve-tester: "* ]] || fail "default $h: $(<"$scratch/out")"
+    done
+}
+
 t_check_reports_missing_parts() {
     inst_reset
     inst check
@@ -1107,7 +1128,7 @@ t_owner_is_the_recorded_login() {
         PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 && "$(tail -n 1 "$scratch/out")" == "serve: started codeo-ann-lee-example-5" ]] || fail "rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
     grep -q ' OWNER=unset$' "$calls" || fail "the container script was given an owner: $(<"$calls")"
-    grep -qxF 'docker exec codeo-ann-lee-example-5 grep -Eq ^issue: +5[[:space:]]*$ /workspaces/codeo-5/.codeo/active' "$calls" || fail "lock check: $(<"$calls")"
+    grep -qxF 'docker exec codeo-ann-lee-example-5 grep -Eq ^issue: +#?5[[:space:]]*$ /workspaces/codeo-5/.codeo/active' "$calls" || fail "lock check: $(<"$calls")"
 }
 
 # request_uses_recorded_login: gh fails, serve.conf records alice: start, status and holds all name codeo-alice-<N>.
@@ -1711,6 +1732,7 @@ cases=(
     t_a_legacy_container_of_another_owner_is_not_held
     t_the_key_line_is_restricted_and_has_nothing_else
     t_lock_for_another_issue_is_not_a_lock
+    t_a_trailing_slash_names_the_same_volume
     t_install_chowns_to_the_images_uid
     t_a_lock_with_no_pid_is_held_for_a_moment
     t_an_unwritable_serve_home_is_not_reported_as_running

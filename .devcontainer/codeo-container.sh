@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 20
+# codeo-template: 21
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -587,12 +587,14 @@ check_volume() {
 # SHA-256 of the home's path, so installs with different homes keep separate volumes. The same text is in codeo-serve.sh,
 # codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
 serve_suffix() {
-    local sum
-    [[ "$1" != "$HOME/codeo" ]] || return 0
+    local sum home=$1
+    # Trailing slashes name the same directory (a lone / stays).
+    while [[ "$home" == ?*/ ]]; do home=${home%/}; done
+    [[ "$home" != "$HOME/codeo" ]] || return 0
     if command -v shasum >/dev/null 2>&1; then
-        sum=$(printf '%s' "$1" | shasum -a 256) || sum=''
+        sum=$(printf '%s' "$home" | shasum -a 256) || sum=''
     elif command -v sha256sum >/dev/null 2>&1; then
-        sum=$(printf '%s' "$1" | sha256sum) || sum=''
+        sum=$(printf '%s' "$home" | sha256sum) || sum=''
     else
         sum=''
     fi
