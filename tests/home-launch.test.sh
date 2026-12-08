@@ -250,6 +250,8 @@ if [[ -e "$d/ans/$t.down" ]]; then
     if [[ -s "$d/ans/$t.down" ]]; then cat "$d/ans/$t.down" >&2; else echo "ssh: connect to host $t: timed out" >&2; fi
     exit 255
 fi
+if [[ -e "$d/ans/$t.$verb.hang" ]]; then exec sleep 59; fi # (a hung docker; exec so killing the stub ends the sleep)
+if [[ -e "$d/ans/$t.$verb.slow" ]]; then sleep "$(cat "$d/ans/$t.$verb.slow")"; fi
 [[ -e "$d/ans/$t.$verb" ]] && cat "$d/ans/$t.$verb"
 [[ -e "$d/ans/$t.$verb.err" ]] && cat "$d/ans/$t.$verb.err" >&2
 if [[ -e "$d/ans/$t.$verb.rc" ]]; then exit "$(cat "$d/ans/$t.$verb.rc")"; fi
@@ -494,6 +496,87 @@ t_ssh_options_are_unchanged_per_host() {
     [[ "$(cat "$hl_dir/calls")" == "$want" ]] || fail "calls: $(cat "$hl_dir/calls")"
 }
 
+# hp_hang <user@host> <verb>: that host's verb never finishes (the stub sleeps 59 s).
+hp_hang() { : >"$hl_dir/ans/$1.$2.hang"; }
+# hp_timed <args...>: hp_run with CODEO_POOL_TIMEOUT=1; sets hp_secs (whole seconds the call took).
+hp_timed() {
+    local t0
+    t0=$(date +%s)
+    hl_rc=0
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:/usr/bin:/bin" CODEO_SERVE_DIR="$hl_dir/serve" CODEO_POOL_TIMEOUT="${hp_to-1}" \
+        CODEO_POOL_STATE="$hl_dir/state" "$bash_abs" "$script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
+    hp_secs=$(($(date +%s) - t0))
+    hl_out=$(cat "$hl_dir/out")
+    hl_err=$(cat "$hl_dir/err")
+}
+# no_stragglers: no stub sleep (59 s) and no watchdog sleep (1 s) is left running.
+no_stragglers() {
+    local left
+    left=$(ps -eo args= | grep -cE '^sleep (59|1)$') || true
+    [[ "$left" == 0 ]] || fail "$left sleep process(es) left behind"
+}
+
+t_a_hung_docker_host_is_abandoned_and_the_next_host_starts() {
+    hp_setup hang "a ua ha 2201" "b ub hb 2202"
+    local h
+    for h in ua@ha ub@hb; do hp_answer "$h" status "serve: codeo-N missing"; hp_answer "$h" start "serve: started codeo-N"; done
+    hp_hang ua@ha status
+    hp_timed start 1 feat/1-x
+    expect_rc 0
+    [[ "$hl_err" == *"home-launch: skipped a: docker did not answer"* ]] || fail "stderr: $hl_err"
+    [[ "$(hp_starts)" == "ub@hb " ]] || fail "starts: $(hp_starts)"
+    ((hp_secs < 10)) || fail "took $hp_secs s"
+    no_stragglers
+}
+
+t_every_host_hung_exits_3() {
+    hp_setup allhang "a ua ha 2201" "b ub hb 2202"
+    hp_hang ua@ha status
+    hp_hang ub@hb status
+    hp_timed start 1 feat/1-x
+    expect_rc 3
+    [[ "$hl_err" == *"skipped a: docker did not answer"* && "$hl_err" == *"skipped b: docker did not answer"* ]] || fail "stderr: $hl_err"
+    [[ "$hl_err" == *"home-launch: no host answered"* ]] || fail "stderr: $hl_err"
+    [[ -z "$(hp_starts)" ]] || fail "a start was sent"
+    ((hp_secs < 10)) || fail "took $hp_secs s"
+    no_stragglers
+}
+
+t_a_hung_host_in_ping_is_listed_not_waited_for() {
+    hp_setup pinghang "a ua ha 2201" "b ub hb 2202"
+    hp_answer ub@hb ping "serve: ok"
+    hp_hang ua@ha ping
+    hp_timed ping
+    expect_rc 0
+    [[ "$hl_out" == *"a: serve: docker did not answer"*"b: serve: ok"* ]] || fail "stdout: $hl_out"
+    ((hp_secs < 10)) || fail "took $hp_secs s"
+    no_stragglers
+}
+
+t_the_start_call_is_not_bounded() {
+    hp_setup unbounded "a ua ha 2201"
+    hp_answer ua@ha status "serve: codeo-N missing"
+    hp_answer ua@ha start "serve: started codeo-N"
+    echo 3 >"$hl_dir/ans/ua@ha.start.slow"
+    hp_timed start 1 feat/1-x
+    expect_rc 0
+    [[ "$hl_out" == *"home-launch: started on a" ]] || fail "stdout: $hl_out"
+    ((hp_secs >= 3)) || fail "the start did not take its 3 s ($hp_secs)"
+}
+
+t_a_bad_timeout_value_means_20() {
+    local v
+    for v in x 1x -3 0 ""; do
+        hp_setup badto "a ua ha 2201"
+        hp_answer ua@ha status "serve: codeo-N missing"
+        echo 2 >"$hl_dir/ans/ua@ha.status.slow"
+        hp_to=$v hp_timed start 1 feat/1-x
+        # (a 2 s answer is inside 20 s but not inside the 1 s a bad value must not turn into)
+        [[ "$hl_err" != *"docker did not answer"* ]] || fail "value '$v' was read as a short bound: $hl_err"
+        [[ -n "$(hp_starts)" ]] || fail "value '$v': no start"
+    done
+}
+
 cases=(
     t_stub_logs_a_call
     t_no_config_falls_back
@@ -526,6 +609,11 @@ cases=(
     t_status_and_ping_cover_every_host
     t_pool_fields_are_validated_on_read
     t_ssh_options_are_unchanged_per_host
+    t_a_hung_docker_host_is_abandoned_and_the_next_host_starts
+    t_every_host_hung_exits_3
+    t_a_hung_host_in_ping_is_listed_not_waited_for
+    t_the_start_call_is_not_bounded
+    t_a_bad_timeout_value_means_20
 )
 for current in "${cases[@]}"; do
     "$current"

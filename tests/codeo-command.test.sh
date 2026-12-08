@@ -4342,6 +4342,33 @@ expect_no_script_but_pool() {
     ! grep -qE '^(codeo-container|codeo-sandbox)\.sh |^docker ' "$cm_dir/calls" || fail "ran locally: $(cat "$cm_dir/calls")"
 }
 
+# A TERM while the holder lookup runs leaves no .holder-err file in the home directory (and exits 143).
+t_pool_holder_removes_its_temp_file_on_interrupt() {
+    cm_setup "$current"
+    cat >"$cm_home/codeo-pool.sh" <<'STUB'
+#!/bin/bash
+d=${0%/home/*}
+: >"$d/holder_started"
+sleep 2
+echo local
+STUB
+    chmod +x "$cm_home/codeo-pool.sh"
+    local pid st=0 i
+    (exec env -i HOME="$cm_dir/h" STUB_LOGIN=alice CODEO_HOME="$cm_home" PATH="$cm_dir/bin:$cm_dir/sys" CODEO_REPO_URL="$cm_repo" \
+        "$bash_abs" "$script" shell 5 >"$cm_dir/out" 2>"$cm_dir/err") &
+    pid=$!
+    for i in $(seq 1 50); do
+        [[ -e "$cm_dir/holder_started" ]] && break
+        sleep 0.1
+    done
+    [[ -e "$cm_dir/holder_started" ]] || fail "the holder lookup never started: $(cat "$cm_dir/err")"
+    [[ -n "$(ls -A "$cm_home" | grep '^\.holder-err' || true)" ]] || fail "no temp file while the lookup ran"
+    kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" || st=$?
+    [[ "$st" -eq 143 ]] || fail "exit $st, want 143"
+    [[ -z "$(ls -A "$cm_home" | grep '^\.holder-err' || true)" ]] || fail "temp file left behind: $(ls -A "$cm_home")"
+}
+
 t_shell_local_holder_is_today() {
     cm_setup "$current"
     pool_stub
@@ -5490,6 +5517,7 @@ cases=(
     t_done_unsaved_work_still_refuses
     t_shell_uses_a_tty_and_runs_on_the_holder
     t_shell_runs_on_the_holder_from_the_home
+    t_pool_holder_removes_its_temp_file_on_interrupt
     t_shell_local_holder_is_today
     t_remote_holder_does_not_win_over_a_local_sandbox
     t_failed_lookup_with_a_local_sandbox_stops_for_an_unanswered_or_ambiguous_holder

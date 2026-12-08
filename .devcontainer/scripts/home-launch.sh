@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 6
+# codeo-template: 8
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -35,7 +35,8 @@ DESCRIPTION
   (exit status 1); when no host answers there is no service (exit status 3); otherwise the host after
   the one used last, in file order, among those that answered gets the start, and only that host is
   asked (a failure there is not retried elsewhere; the name is recorded before the start, so the next
-  start goes to the next host). Hosts that did not answer, or whose docker did not, are reported as skipped.
+  start goes to the next host). A status or ping call that has not finished within CODEO_POOL_TIMEOUT
+  seconds is abandoned and reads as "docker did not answer"; the start call itself is never bounded. Hosts that did not answer, or whose docker did not, are reported as skipped.
   status and ping ask every host and print "<name>: <serve line>" for each; a host that did not answer
   prints "<name>: did not answer" on stderr. They exit 0 when any host answered and 3 when none did.
 
@@ -52,6 +53,7 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_SERVE_DIR  the directory holding client.conf or pool.conf, id_ed25519 and known_hosts
                    (default ~/.config/codeo-serve)
+  CODEO_POOL_TIMEOUT seconds a pool host gets to answer status or ping (digits; default 20, anything else is 20)
   CODEO_POOL_STATE the file holding the name of the pool host used last (default /workspaces/.codeo-pool);
                    an unreadable file or unknown name starts from the first host, a failed write is a warning
 
@@ -132,6 +134,34 @@ if ! command -v ssh >/dev/null 2>&1; then
     exit 3
 fi
 
+# bounded <seconds> <command...>: run the command, and stop it after that many seconds (status 124). A background
+# watchdog does the waiting (macOS has no timeout); it is stopped, with its sleep, when the command ends first.
+bounded() {
+    local secs=$1 pid wd rc=0 wrc=0
+    shift
+    "$@" &
+    pid=$!
+    (
+        sleep "$secs" &
+        sp=$!
+        trap 'kill "$sp" 2>/dev/null; exit 1' TERM
+        wait "$sp"
+        pkill -P "$pid" 2>/dev/null # (a function's own ssh child, which would keep the output open)
+        kill "$pid" 2>/dev/null
+    ) >/dev/null 2>&1 &
+    wd=$!
+    wait "$pid" 2>/dev/null || rc=$?
+    kill "$wd" 2>/dev/null || true
+    wait "$wd" 2>/dev/null || wrc=$?
+    if [[ "$wrc" == 0 ]]; then return 124; fi
+    return "$rc"
+}
+# pool_timeout: CODEO_POOL_TIMEOUT when it is digits and not zero, else 20 (seconds).
+pool_timeout() {
+    local t=${CODEO_POOL_TIMEOUT:-20}
+    [[ "$t" =~ ^[0-9]+$ ]] && ((10#$t > 0)) || t=20
+    printf '%s' "$((10#$t))"
+}
 # pool_main: the pool path, used when pool.conf exists. Never returns.
 pool_main() {
     local line name user address port extra n=0 i seen=" "
@@ -163,7 +193,7 @@ pool_main() {
         local h=$1
         shift
         set +e
-        ssh -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
+        bounded "$(pool_timeout)" ssh -i "$key" -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=5 \
             -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$known" -p "${pport[h]}" "${puser[h]}@${paddr[h]}" \
             "$@" </dev/null >"$tmp/out.$h" 2>"$tmp/err.$h"
         prc=$?
@@ -183,7 +213,12 @@ pool_main() {
     for ((i = 0; i < n; i++)); do
         pool_ssh "$i" "${qwords[@]}"
         pline[i]=$(serve_line "$i")
-        if ((prc == 255)) || [[ -z "${pline[i]}" ]]; then
+        if ((prc == 124)); then
+            # ssh got through but the host's docker never answered within the bound: up, and no candidate.
+            pdown[i]=2
+            pline[i]="serve: docker did not answer"
+            answered=$((answered + 1))
+        elif ((prc == 255)) || [[ -z "${pline[i]}" ]]; then
             pdown[i]=1
             # ssh's own last word (a changed host key, a refused login) is the reason; the single-host path prints it too.
             last_err=$(grep -v '^[[:space:]]*$' "$tmp/err.$i" 2>/dev/null | tail -n 1) || true

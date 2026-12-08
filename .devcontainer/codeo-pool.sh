@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 15
+# codeo-template: 17
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -77,6 +77,7 @@ ENVIRONMENT
   CODEO_SERVE_HOME  where serve.conf, pool.conf and the known_hosts files live (default $CODEO_HOME, else ~/codeo)
   CODEO_HOME        the codeo home when CODEO_SERVE_HOME is not set
   Who the containers belong to is your GitHub login, as gh api user answers it; CODEO_OWNER is not read.
+  CODEO_POOL_TIMEOUT seconds a pool host gets to answer holder's lookup before it is abandoned (digits; default 20)
   CODEO_TRACK       the codeo-track.sh holder reads the tracking comment with (default: the one beside this script)
   CODEO_REPO_URL    the repository whose issue comments holder reads (default https://github.com/kbajpai/codeo.git)
 
@@ -470,10 +471,41 @@ tracked_holder() {
     if [[ "$out" == local ]] || valid_pool_name "$out"; then printf '%s\n' "$out"; fi
 }
 
-# holds_on <user> <address> <port> <N>: succeed when that host says it holds the container; 2 when it did not answer.
+# bounded <seconds> <command...>: run the command, and stop it after that many seconds (status 124). A background
+# watchdog does the waiting (macOS has no timeout); it is stopped, with its sleep, when the command ends first.
+bounded() {
+    local secs=$1 pid wd rc=0 wrc=0
+    shift
+    "$@" &
+    pid=$!
+    (
+        sleep "$secs" &
+        sp=$!
+        trap 'kill "$sp" 2>/dev/null; exit 1' TERM
+        wait "$sp"
+        pkill -P "$pid" 2>/dev/null # (a function's own ssh child, which would keep the output open)
+        kill "$pid" 2>/dev/null
+    ) >/dev/null 2>&1 &
+    wd=$!
+    wait "$pid" 2>/dev/null || rc=$?
+    kill "$wd" 2>/dev/null || true
+    wait "$wd" 2>/dev/null || wrc=$?
+    if [[ "$wrc" == 0 ]]; then return 124; fi
+    return "$rc"
+}
+# pool_timeout: CODEO_POOL_TIMEOUT when it is digits and not zero, else 20 (seconds).
+pool_timeout() {
+    local t=${CODEO_POOL_TIMEOUT:-20}
+    [[ "$t" =~ ^[0-9]+$ ]] && ((10#$t > 0)) || t=20
+    printf '%s' "$((10#$t))"
+}
+# holds_on <user> <address> <port> <N>: succeed when that host says it holds the container; 2 when it did not answer,
+# 6 when it was reached but its docker did not answer within CODEO_POOL_TIMEOUT seconds.
 holds_on() {
-    local ans
-    ans=$(remote "$1" "$2" "$3" "holds $4" 2>/dev/null) || return 2
+    local ans brc=0
+    ans=$(bounded "$(pool_timeout)" remote "$1" "$2" "$3" "holds $4" 2>/dev/null) || brc=$?
+    if [[ "$brc" == 124 ]]; then return 6; fi
+    if [[ "$brc" != 0 ]]; then return 2; fi
     case "$ans" in *'serve: holds '*) return 0 ;; *) return 1 ;; esac
 }
 
@@ -509,12 +541,16 @@ cmd_holder() {
                 echo "codeo: skipped $name: did not answer" >&2
                 down="$down $name"
                 ;;
+            6)
+                echo "codeo: skipped $name: docker did not answer" >&2
+                down="$down $name"
+                ;;
         esac
     done <<<"$entries"
     case "$count" in
         1) echo "${held# }" ;;
         0)
-            if [[ -n "$down" ]]; then die "no pool host holds #$n (it may be on a host that did not answer:$down)" 5; fi
+            if [[ -n "$down" ]]; then die "no pool host holds #$n (it may be on a host that did not answer:$down); codeo shell|rm|done $n --sandbox acts on a local sandbox" 5; fi
             if [[ "$lrc" == 2 ]]; then die "this machine's docker did not answer" 4; fi
             die "no pool host holds #$n" 3
             ;;

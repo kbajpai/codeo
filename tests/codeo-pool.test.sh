@@ -84,6 +84,7 @@ case "$*" in
 esac
 h=""
 for a in "$@"; do case "$a" in *@*) h=${a#*@} ;; esac; done
+[[ -z "$h" || ! -f "$POOL_CTL/ssh_hang_$h" ]] || exec sleep 59 # (a hung docker; exec so killing the stub ends the sleep)
 [[ -z "$h" || ! -f "$POOL_CTL/ssh_rc_$h" ]] || exit "$(cat "$POOL_CTL/ssh_rc_$h")"
 if [[ -n "$h" && -f "$POOL_CTL/ssh_out_$h" ]]; then cat "$POOL_CTL/ssh_out_$h"; else cat "$POOL_CTL/ssh_out" 2>/dev/null || true; fi
 exit "$(cat "$POOL_CTL/ssh_rc" 2>/dev/null || echo 0)"
@@ -526,6 +527,21 @@ t_holder_names_down_hosts_when_none_holds() {
     [[ "$rc" == 3 && "$err" == *'pool: no pool host holds #5' && "$err" != *skipped* ]] || fail "all answered: rc=$rc err=$err"
 }
 
+t_holder_gives_up_on_a_hung_host_with_exit_5() {
+    pool3
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    : >"$POOL_CTL/ssh_hang_10.0.0.3"
+    local t0 left
+    t0=$(date +%s)
+    CODEO_POOL_TIMEOUT=1 run_pool holder 5
+    [[ "$rc" == 5 && -z "$out" ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$err" == *'codeo: skipped c: docker did not answer'* ]] || fail "no skipped line: $err"
+    [[ "$err" == *'; codeo shell|rm|done 5 --sandbox acts on a local sandbox' ]] || fail "message: $err"
+    (($(date +%s) - t0 < 10)) || fail "took too long"
+    left=$(ps -eo args= | grep -cE '^sleep (59|1)$') || true
+    [[ "$left" == 0 ]] || fail "$left sleep process(es) left behind"
+}
+
 t_holder_refuses_when_two_hosts_hold_it() {
     pool3
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
@@ -616,6 +632,7 @@ cases=(
     t_holder_trusts_local_from_the_tracker_and_ignores_a_bad_name
     t_holder_falls_back_to_asking_every_host
     t_holder_names_down_hosts_when_none_holds
+    t_holder_gives_up_on_a_hung_host_with_exit_5
     t_holder_refuses_when_two_hosts_hold_it
     t_holder_names_this_docker_when_it_did_not_answer
     t_run_builds_the_remote_command_from_fixed_words

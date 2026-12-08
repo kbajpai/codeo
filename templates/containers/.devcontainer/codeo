@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 55
+# codeo-template: 56
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -176,6 +176,7 @@ ENVIRONMENT
                     that has .devcontainer/Dockerfile and is on the branch being built (on the base branch for home,
                     on the issue's branch for issue), and CODEO_REPO_URL is not set,
                     else from the remote
+  CODEO_POOL_TIMEOUT  seconds a pool host gets to answer a lookup before it is abandoned (digits; default 20)
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
@@ -1247,6 +1248,13 @@ run_script() {
     exec bash "$script" "$@"
 }
 
+# holder_restore: put the caller's traps back and remove pool_holder's temporary files.
+holder_errf=""
+holder_restore() {
+    trap - EXIT INT TERM
+    if [[ -s "$holder_errf.traps" ]]; then . "$holder_errf.traps"; fi
+    rm -f "$holder_errf" "$holder_errf.traps"
+}
 # pool_holder <N> [force]: set holder_host to local, or to the pool host that holds issue N's container, asking
 # codeo-pool.sh holder in the home directory. Nothing is asked without that script (no pool, today's path), for a
 # sandbox, or once a caller has asked. When every host answered and none holds it (exit 3), or none does and this
@@ -1257,31 +1265,37 @@ run_script() {
 holder_host=local
 holder_known=""
 pool_holder() {
-    local n=$1 force=${2:-} script errf rc=0 kinds home
+    local n=$1 force=${2:-} script rc=0 kinds home
     [[ -z "$holder_known" && "$kind_flag" != sandbox ]] || return 0
     home=$(home_dir 2>/dev/null) || return 0 # a refused home directory is no pool; the local path says why
     script="$home/codeo-pool.sh"
     [[ -f "$script" ]] || return 0
-    errf=$(mktemp "$home/.holder-err.XXXXXX") || die "could not create a temporary file in $home"
-    holder_host=$(cd "$home" && bash "$script" holder "$n" 2>"$errf" </dev/null) || rc=$?
+    holder_errf=$(mktemp "$home/.holder-err.XXXXXX") || die "could not create a temporary file in $home"
+    # The caller's own traps are kept in a file next to it (a subshell would not see them in bash 3.2) and put back on
+    # every way out; an interrupt must not leave either file in the home directory.
+    trap -p EXIT INT TERM >"$holder_errf.traps"
+    trap 'rm -f "$holder_errf" "$holder_errf.traps"' EXIT
+    trap 'holder_restore; exit 130' INT
+    trap 'holder_restore; exit 143' TERM
+    holder_host=$(cd "$home" && bash "$script" holder "$n" 2>"$holder_errf" </dev/null) || rc=$?
     if [[ "$rc" -ne 0 ]]; then
         holder_host=local
         if [[ "$rc" -eq 3 || "$rc" -eq 4 ]] && [[ -z "$kind_flag" ]] && kinds=$(host_kinds "$n") && [[ "$kinds" == sandbox ]]; then
-            cat "$errf" >&2
-            rm -f "$errf"
+            cat "$holder_errf" >&2
+            holder_restore
             return 0
         fi
         if [[ "$rc" -eq 3 || "$rc" -eq 4 ]] && [[ -n "$force" || "$kind_flag" == container ]]; then
-            cat "$errf" >&2
-            rm -f "$errf"
+            cat "$holder_errf" >&2
+            holder_restore
             return 0
         fi
-        cat "$errf" >&2
-        rm -f "$errf"
+        cat "$holder_errf" >&2
+        holder_restore
         exit 1
     fi
-    cat "$errf" >&2
-    rm -f "$errf"
+    cat "$holder_errf" >&2
+    holder_restore
     # A local sandbox of the same issue with no flag is ambiguous, as it is with no pool. Only sbx is asked: a
     # listing that fails or a missing sbx is no sandbox, and never blocks the remote holder.
     if [[ "$holder_host" != local && -z "$kind_flag" ]]; then
@@ -3038,6 +3052,9 @@ The command also uses it, defaulting to the repository's main branch, to fetch a
 .TP
 .B CODEO_SERVE_HOME
 Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/@CODENAME@\fR).
+.TP
+.B CODEO_POOL_TIMEOUT
+Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (digits; default 20, anything else is 20).
 .TP
 .B CODEO_SERVE_PORT
 The sshd port the home container connects to (default 22), read by \fBcodeo serve install\fR.
