@@ -197,6 +197,8 @@ case_cannot_tell_list_matches_the_code() {
             if grep -qF -- "\\fB$c\\fR" <<<"$entry"; then fail "$f: the CODEO_OWNER entry names \\fB$c\\fR, which does not ask gh"; fi
         done
         if grep -qF -- pool <<<"$entry"; then fail "$f: the CODEO_OWNER entry names pool, which is not a command"; fi
+        grep -qF -- 'and \fB\-\-container\fR is not given' <<<"$entry" || fail "$f: the CODEO_OWNER entry does not qualify the saved default with --container"
+        grep -qF -- '\fBDocker is not available\fR' <<<"$entry" || fail "$f: the CODEO_OWNER entry does not say Docker is checked first"
     done
 }
 

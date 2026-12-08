@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 55
+# codeo-template: 56
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -3029,7 +3029,7 @@ The build says which source it used.
 The directory holding the scripts and sandbox clones (default \fB~/codeo\fR).
 .TP
 .B CODEO_OWNER
-Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: sign in with gh auth login\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR asks only when neither \fB\-\-sandbox\fR nor \fB\-\-container\fR is given, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default). The other serve verbs (hosts, authorize, deauthorize and holds) do not ask. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
+Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: sign in with gh auth login\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR asks only when neither \fB\-\-sandbox\fR nor \fB\-\-container\fR is given, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default and \fB\-\-container\fR is not given). \fBhome\fR, \fBissue\fR and \fBshell home\fR print \fBDocker is not available\fR before they ask, when Docker is missing or does not answer. The other serve verbs (hosts, authorize, deauthorize and holds) do not ask. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
 The login names the containers (\fBcodeo\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR and \fBgit\fR credential volumes (\fBcodeo\-gh\-\fIowner\fR, \fBcodeo\-git\-\fIowner\fR).
 .TP
 .B CODEO_RAW_URL
