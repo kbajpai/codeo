@@ -1301,7 +1301,7 @@ t_rm_container_clean() {
     cm_run rm 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     local want
-    want=$'docker ps -a --format {{.Names}}\nsbx ls\ndocker ps -a --format {{.Names}}\ndocker inspect --format {{index .Config.Labels "codeo.owner"}} codeo-alice-5\ndocker inspect --format {{index .Config.Labels "codeo.repo"}} codeo-alice-5\ndocker inspect -f {{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Type}} {{.Name}}{{end}}{{end}} codeo-alice-5\ndocker ps -a --format {{.Names}} {{.State}}\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 fetch --prune origin\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 fetch origin +refs/pull/*/head:refs/remotes/origin/pr/*\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 status --porcelain --untracked-files=normal\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 stash list\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 branch --show-current\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 rev-list --branches --not --remotes=origin\ndocker restart codeo-alice-5\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 status --porcelain --untracked-files=normal\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 stash list\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 branch --show-current\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 rev-list --branches --not --remotes=origin\ndocker rm -f codeo-alice-5\ndocker volume inspect --format {{index .Labels "codeo.owner"}} codeo-alice-5\ndocker volume inspect --format {{index .Labels "codeo.repo"}} codeo-alice-5\ndocker volume rm codeo-alice-5\ndocker rmi codeo-dev:codeo-alice-5'
+    want=$'docker ps -a --format {{.Names}}\nsbx ls\ndocker ps -a --format {{.Names}}\ndocker inspect --format {{index .Config.Labels "codeo.owner"}} codeo-alice-5\ndocker inspect --format {{index .Config.Labels "codeo.repo"}} codeo-alice-5\ndocker inspect -f {{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Type}} {{.Name}}{{end}}{{end}} codeo-alice-5\ndocker ps -a --format {{.Names}} {{.State}}\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 fetch --prune origin\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 fetch origin +refs/pull/*/head:refs/remotes/origin/pr/*\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 status --porcelain --untracked-files=normal\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 stash list\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 branch --show-current\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 rev-list --branches --not --remotes=origin\ndocker restart codeo-alice-5\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 status --porcelain --untracked-files=normal\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 stash list\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 branch --show-current\ndocker exec codeo-alice-5 git -C /workspaces/codeo-5 rev-list --branches --not --remotes=origin\ndocker volume inspect --format {{index .Labels "codeo.owner"}} codeo-alice-5\ndocker volume inspect --format {{index .Labels "codeo.repo"}} codeo-alice-5\ndocker rm -f codeo-alice-5\ndocker volume rm codeo-alice-5\ndocker rmi codeo-dev:codeo-alice-5'
     [[ "$(cat "$cm_dir/calls")" == "$want" ]] || fail "calls: $(tr '\n' '|' <"$cm_dir/calls")"
     [[ "$cm_out" == "removed codeo-alice-5"* ]] || fail "stdout: $cm_out"
     grep -qi 'login' <<<"$cm_out" || fail "no login note: $cm_out"
@@ -1583,7 +1583,7 @@ t_rm_force_failing_rm_still_listed_dies() {
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 1 && "$(wc -l <"$cm_dir/err")" -eq 1 && "$cm_err" == "codeo: "* ]] || fail "$cm_status $cm_err"
     ! grep -q removed <<<"$cm_out" || fail "stdout says removed: $cm_out"
-    ! grep -qE '^docker (volume|rmi)' "$cm_dir/calls" || fail "went on to remove: $(tr '\n' '|' <"$cm_dir/calls")"
+    ! grep -qE '^docker (volume rm|rmi)' "$cm_dir/calls" || fail "went on to remove: $(tr '\n' '|' <"$cm_dir/calls")"
 }
 
 t_rm_stopped_container_started_first() {
@@ -4230,6 +4230,27 @@ t_rm_force_still_removes_its_own_volume_and_image() {
     expect_call "docker rmi codeo-dev:codeo-alice-5"
 }
 
+# A volume of another owner is refused before the container goes, with or without --force, and whatever /workspaces mounts.
+t_rm_refuses_a_foreign_volume_before_removing_the_container() {
+    local mount
+    for mount in "volume codeo-alice-5" "volume some-other-volume"; do
+        cm_setup "$current"
+        rm_stubs
+        echo "$mount" >"$cm_dir/mounts"
+        echo bob >"$cm_dir/vol_owner"
+        cm_run rm 5 --container
+        [[ "$cm_status" -eq 1 ]] || fail "$mount: exit $cm_status, want 1: $cm_err"
+        ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "$mount: removed something: $(tr '\n' '|' <"$cm_dir/calls")"
+        grep -qF 'volume codeo-alice-5 belongs to bob; nothing was touched' <<<"$cm_err" || fail "$mount: stderr: $cm_err"
+    done
+    cm_setup "$current"
+    rm_stubs
+    echo bob >"$cm_dir/vol_owner"
+    cm_run rm 5 --container --force
+    [[ "$cm_status" -eq 1 ]] || fail "force: exit $cm_status, want 1: $cm_err"
+    ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "force: removed something: $(tr '\n' '|' <"$cm_dir/calls")"
+}
+
 t_list_shows_only_own_and_legacy() {
     cm_setup "$current"
     list_stubs
@@ -5673,6 +5694,7 @@ cases=(
     t_rm_force_gates_a_volume_the_container_does_not_mount
     t_rm_force_gates_when_the_mount_cannot_be_read
     t_rm_force_still_removes_its_own_volume_and_image
+    t_rm_refuses_a_foreign_volume_before_removing_the_container
     t_go_prints_the_resolved_name
     t_rm_marks_against_the_default_repository_from_a_fork_checkout
     t_rm_passes_a_set_repository_to_the_tracker_unchanged
