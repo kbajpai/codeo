@@ -156,28 +156,62 @@ else
     fi
 fi
 
-# codeowners_covers <path> <text>: succeeds when a CODEOWNERS line with at least one owner (an @name or an
-# email) has a pattern that covers <path> (/.github/ or /.codeo/config.json). Comments and blank lines are
-# ignored; last-match-wins precedence is not modelled.
+# codeowners_pattern_regex <pattern>: prints an extended regex that matches a repository-relative file path
+# the way a gitignore-style CODEOWNERS pattern does: a leading or inner / anchors it, a trailing / is a
+# directory (its contents match), * stays inside a segment, ** crosses them, ? is one non-/ character, and
+# a pattern with no / matches at any depth. Every other character is literal.
+codeowners_pattern_regex() {
+    local p=$1 re='' dir=0 anchored=0 i=0 c n
+    if [[ $p == */ ]]; then dir=1; p=${p%/}; fi
+    [[ $p == */* ]] && anchored=1
+    p=${p#/}
+    n=${#p}
+    while ((i < n)); do
+        c=${p:i:1}
+        case $c in
+            '*')
+                if [[ ${p:i:2} == '**' ]]; then
+                    if [[ ${p:i+2:1} == / ]]; then re+='(.*/)?'; i=$((i + 3)); else re+='.*'; i=$((i + 2)); fi
+                    continue
+                fi
+                re+='[^/]*' ;;
+            '?') re+='[^/]' ;;
+            '.' | '[' | ']' | '(' | ')' | '{' | '}' | '+' | '^' | '$' | '|' | '\') re+="\\$c" ;;
+            *) re+=$c ;;
+        esac
+        i=$((i + 1))
+    done
+    if ((anchored)); then re="^$re"; else re="^(.*/)?$re"; fi
+    if ((dir)); then re+='/.*$'; else re+='(/.*)?$'; fi
+    printf '%s' "$re"
+}
+
+# codeowners_covers <path> <text>: succeeds when <path> (/.github/ or /.codeo/config.json, tested through the
+# representative files .github/CODEOWNERS and .codeo/config.json) is owned by CODEOWNERS <text> as GitHub reads
+# it: the last non-comment line whose pattern matches the file decides, and it must name an owner (a field
+# with an @). A last matching line with no owner leaves the file un-owned. Patterns are turned into regexes
+# and never glob-expanded.
 codeowners_covers() {
-    local want=$1 text=$2 line pat rest
-    local -a pats owners
+    local want=$1 text=$2 line pat rest file re o have verdict=1
+    local -a owners
     case $want in
-        /.github/) pats=('.github/' '/.github/' '.github/**' '/.github/**') ;;
-        /.codeo/config.json) pats=('.codeo/' '/.codeo/' '.codeo/**' '/.codeo/**' '.codeo/config.json' '/.codeo/config.json') ;;
+        /.github/) file=.github/CODEOWNERS ;;
+        /.codeo/config.json) file=.codeo/config.json ;;
         *) return 1 ;;
     esac
-    pats+=('*' '/*' '**' '/**')
+    set -f
     while IFS= read -r line || [[ -n $line ]]; do
         read -r pat rest <<<"$line"
         [[ -z $pat || $pat == \#* ]] && continue
+        re=$(codeowners_pattern_regex "$pat")
+        [[ $file =~ $re ]] || continue
         read -ra owners <<<"${rest%%#*}"
-        local o have=0
+        have=0
         for o in ${owners[@]+"${owners[@]}"}; do [[ $o == *@* ]] && { have=1; break; }; done
-        [[ $have -eq 1 ]] || continue
-        for o in "${pats[@]}"; do [[ $pat == "$o" ]] && return 0; done
+        if [[ $have -eq 1 ]]; then verdict=0; else verdict=1; fi
     done <<<"$text"
-    return 1
+    set +f
+    return $verdict
 }
 
 # config-keys: every key the config holds, at every level, must be in lib/config-keys.tsv, else it is a typo
