@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written and sent back to `/codeo:implement`: two blocking findings (the guard's regex misses common forms that `CONTRIBUTING.md` says it catches; the `tests/sandbox.test.sh` header still lists the wrong stubs) plus non-blocking polish. Q1 (the #290 overlap) is answered: proceed and coordinate. Nothing is open.
+Round 2 is written: clear, forward to `/codeo:close`. F1 and F2 from round 1 are fixed and verified; six new findings are all non-blocking wording or polish. Two things stay with the engineer: the two sleep-count failures in the suite (pre-existing, untracked) and the choice of whether to fix the non-blocking wording before the pull request. Nothing is open.
 
 ## Questions
 
@@ -101,7 +101,64 @@ The same two files fail the same way on the unchanged base `f95d321` (a scratch 
 **Verdict: back to `/codeo:implement`.**
 
 
+### Round 2 — 2026-12-08
+
+Graded base: 47cb99866015852da008f6de30b8a6372bf188d5
+
+**Scope.** `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`. `overlap.sh 308`: nothing (Q1 from round 1 stays answered: proceed and coordinate). `overlap.sh --outside 308`: nothing. `scope.sh origin/main HEAD`: `suite.shell=true`. Graded tree: `bdd4362`.
+
+**Build.** Suite `shell`: build command `true`, exit 0.
+
+**Suite `shell`** (`bash tests/run.sh`, whole): exit 1, with only these failures:
+```
+=== FAIL: codeo-pool.test.sh
+FAIL t_holder_gives_up_on_a_hung_host_with_exit_5: 2 sleep process(es) left behind
+=== FAIL: home-launch.test.sh
+FAIL t_a_hung_docker_host_is_abandoned_and_the_next_host_starts: 2 sleep process(es) left behind
+FAIL t_every_host_hung_exits_3: 2 sleep process(es) left behind
+FAIL t_a_hung_host_in_ping_is_listed_not_waited_for: 2 sleep process(es) left behind
+FAIL t_bounded_never_runs_the_callers_exit_trap: 2 sleep process(es) left behind
+failed: codeo-pool.test.sh home-launch.test.sh
+```
+These are the same five cases as in round 1, where they also failed on the unchanged base `f95d321`. Every other file passed.
+
+**With a real tool in `/usr/bin`.** Placeholder `sbx`, `docker` and `code` (each printing `HOST-TOOL-REACHED <name>` and exiting 1) were put in `/usr/bin` with `sudo` and removed afterwards (`ls` gave `No such file or directory` for all three). `bash tests/run.sh <name>`: `ok` for `sandbox`, `codeo-help`, `completion`, `env-docs`, `manpage`, `quickstart`, `script-help`, `serve`, `host-launch`, `host.test`, `meta.test`, `codeo-command` and `system-path`; `home-launch` failed only on the four sleep-count cases above. No log contained `HOST-TOOL-REACHED`.
+
+**The guard on single lines** (`system_path_hits`, run on scratch lines this pass): flagged `(PATH=/usr/bin)`, `PATH="${PATH:-/usr/bin:/bin}"`, `PATH="$a:/usr/bin/"`, `PATH=(/usr/bin)`, `PATH=/usr/bin;`, `PATH="$dir/bin:/usr/bin"` and `export PATH=/usr/local/bin:$PATH`; left alone `#!/usr/bin/env bash`, `exec /usr/bin/uname "$@"`, `PATH="$dir/bin:$mirror"`, `PATH="$scratch/bin:$PATH"`, `for d in /usr/bin /bin; do` and `PATH="$a:/usr/bin/stat"`.
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | Each of the eight files passes on a host with a real `sbx`, `docker` or `code` in `/usr/bin`, or is listed with the reason it cannot be affected | the placeholder run above; the three lookups carry a one-line reason (`tests/host.test.sh:43`, `tests/meta.test.sh:258`, `tests/codeo-command.test.sh:47`); the inherited `$PATH` lines of `tests/serve.test.sh` carry theirs (`:202-204`) | met — all eight pass with the placeholders in place; `home-launch`'s four failures are the base's sleep-count failure, not a host tool |
+| 2 | A PATH written as `"$dir/bin:/usr/bin"` in a test fails the guard | `a_system_directory_in_a_path_is_caught` in `tests/system-path.test.sh`, and the single-line run above: flagged | met |
+| 3 | The comments at `tests/sandbox.test.sh:44-45` and `:5-6` match the code | `tests/sandbox.test.sh:4-8` against `sb_setup` and the stubs cases write; `:44-45` against `system_hidden` | met — the header now lists exactly the stubs `sb_setup` writes and those cases add (`docker`, `xcode-select`, `date`, `mycode`); the mirror comment says "the names a case deletes or needs absent" |
+| 4 | `CONTRIBUTING.md`'s Tests section and the guard state the same rule | `CONTRIBUTING.md:39` against the header and `system_path_hits` of `tests/system-path.test.sh` | met — same six directories, same whole-element rule, the same one-line-at-a-time limit stated in both; the forms the regex still lets through (G2) are non-blocking |
+| 5 | `bash tests/run.sh` passes apart from failures already tracked (#307) | the whole-suite run above | not met as written — the two failing files are not #307 and fail identically on the base (round 1); pre-existing, non-blocking (F9) |
+
+**Documentation.** `CONTRIBUTING.md`'s Tests section is the one page the plan named; it now says what the code does (the guard's scope, its exemptions, its one-line limit, how a test hides another name). No other page under `docs/` describes the test PATHs. No wiki module, no diagram. The changelog fragment's first bullet is wider than the change (G1).
+
+**Independent review** (reviewer model opus, criteria and diff only): no Critical; one Important (the changelog wording, G1, which I classify below as non-blocking: the code is right and the claim is the wording's) and five Minor.
+
+**Round 1 findings, recapped.**
+- F1 (blocking in round 1) — fixed by `f35304f`: the regex now takes `(`, `-`, `+`, `{` before and `)`, `}`, `;`, a tab, a backtick or one trailing `/` after; every form named in round 1 is flagged (run above).
+- F2 (blocking in round 1) — fixed by `7a2f0a4`.
+- F3, F4, F5, F7, F8 — fixed by `7a2f0a4` and `8c4ba6e`.
+- F6 — still non-blocking, the plan's: `tests/release.test.sh:727-739` keeps its own mirror.
+- F9 — still non-blocking, pre-existing: the two sleep-count failures (see the Notes line).
+
+**New findings, all non-blocking, all `/codeo:implement`'s.**
+- G1 — `changelog.d/308.md:3` says the eight files no longer find a real `sbx`, `docker` or `code` when they build a PATH; about 30 `PATH="$scratch/bin:$PATH"` lines in `tests/serve.test.sh` (and `tests/codeo-command.test.sh:4112`, `tests/meta.test.sh:209`) still inherit the caller's, for the recorded reason that the script never calls those tools. Say the files no longer write a system directory into a PATH, and name the inherited-PATH exception.
+- G2 — the guard still lets through `PATH="${PATH:+$PATH:}/usr/bin"` (a `}` before the directory), a directory followed by `&`, `|`, `<`, `>` or `\`, and `PATH=( /usr/bin )`. Adding `}` to the leading set and those to the trailing set, with test lines, closes it; or reword `CONTRIBUTING.md`'s "alone or as one element" to the forms the header lists.
+- G3 — the comment at `tests/serve.test.sh:202-204` says "a host tool cannot change a result"; a host `hostname` and `timeout` still can (`codeo-serve.sh:292`). Say a host `sbx`, `docker` or `code`.
+- G4 — `tests/codeo-command.test.sh:1936` (`cm_tty`) appends `$mirror`, which holds a real `git` and `curl`, against the header at `:4-5` and the `cm_sys` comment; harmless (the case stubs `curl`), a one-line comment would settle it.
+- G5 — the guard's skip of `tests/fixtures/system-mirror.sh` (`tests/system-path.test.sh:93`) is not needed (the file has no `PATH` line with a directory) and hides future edits.
+- G6 — the headers at `tests/home-launch.test.sh:5` ("only a stub ssh") and `tests/serve.test.sh:6` do not mention the mirror or the inherited PATH.
+
+**Routing.** No blocking finding. G1-G6 and F6 are polish a later issue or the pull request's review can take; none sends the change back.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-08 — round 1 stopped at step 2: Q1 raised (#290 overlap) · cost: codeo 1.1.0 · 1m · opus-5-5 240k in + 534k cached / 3k out
 - 2026-12-08 — round 1: back to implement (F1, F2 blocking) · cost: codeo 1.1.0 · 20m · opus-5-5 341k in + 2.1M cached / 21k out · sonnet-5-5 41k in + 2.7M cached / 12k out
+- 2026-12-08 — round 2: clear (F1, F2 fixed; G1-G6 non-blocking) · cost: codeo 1.1.0 · 16m · opus-5-5 421k in + 2.9M cached / 27k out · sonnet-5-5 31k in + 1.3M cached / 6k out
