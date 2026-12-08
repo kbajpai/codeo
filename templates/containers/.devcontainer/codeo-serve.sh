@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 41
+# codeo-template: 42
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -292,6 +292,11 @@ git_t() {
     if command -v timeout >/dev/null 2>&1; then timeout 60 git "$@"; else git "$@"; fi
 }
 
+# redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
+redact_stream() {
+    sed 's#://[^/]*@#://#g'
+}
+
 # origin_fail <status> <stderr file>: a git status of 2 is a refusal (the branch is not on origin); any other status,
 # a timeout's 124 included, is a failure that carries the last non-empty line of git's stderr.
 origin_fail() {
@@ -302,6 +307,7 @@ origin_fail() {
             [[ -z "$line" ]] || last=$line
         done <"$f"
     fi
+    last=$(printf '%s\n' "$last" | redact_stream)
     die "failed: could not reach origin${last:+: $last}"
 }
 
@@ -378,7 +384,7 @@ do_start() {
     set -e
     if ((rc != 0)); then
         local last
-        last=$(tail -n 1 "$log")
+        last=$(tail -n 1 "$log" | redact_stream)
         die "failed: ${last:-the container script exited $rc}"
     fi
     # Both land in bash arithmetic: only plain digits are taken, anything else falls back to the default.

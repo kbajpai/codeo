@@ -117,7 +117,9 @@ case "${0##*/} $1" in
     "ssh "* | "ssh.exe "*) [[ ! -e "$d/sshfail" ]] || exit 1 ;;
     "cmd.exe "*) pwd >"$d/cmd_cwd" ;;
     "git config") [[ -z "${SB_REAL_GIT:-}" ]] || exec "$SB_REAL_GIT" "$@" ;;
-    "git clone") mkdir -p "${@: -1}/.git" ;;
+    "git clone")
+        if [[ -e "$d/clonefail" ]]; then echo "fatal: unable to access '${*: -2:1}'" >&2; exit 128; fi
+        mkdir -p "${@: -1}/.git" ;;
     "git -C")
         case "$*" in
             *"show origin/HEAD:.sbx/claude-image"*) [[ ! -f "$d/default_pin" ]] || cat "$d/default_pin" ;;
@@ -341,6 +343,15 @@ issue_clones_the_branch_on_the_host() {
     sb_setup clone2
     CODEO_REPO_URL=https://example.test/r.git sb_run issue 113 fix/x
     [[ "$(sb_calls)" == *'git clone --branch fix/x https://example.test/r.git codeo-113'* ]] || fail "override calls: $(sb_calls)"
+}
+
+issue_clone_failure_shows_no_credentials() {
+    sb_setup clonecreds
+    : >"$sb_dir/clonefail"
+    CODEO_REPO_URL=https://alice:SECRET@example.test/r.git sb_run issue 113 fix/x
+    ((sb_rc != 0)) || fail "the clone did not fail"
+    [[ "$sb_err" == *"unable to access"* ]] || fail "no clone error relayed: $sb_err"
+    [[ "$sb_out$sb_err" != *SECRET* ]] || fail "a credential reached the output: $sb_out $sb_err"
 }
 
 issue_refuses_a_host_clone_on_another_branch() {
@@ -1737,6 +1748,7 @@ no_path_is_built_from_the_system_directories() {
 }
 
 cases=(
+    issue_clone_failure_shows_no_credentials
     sb_mirror_leaves_out_the_hidden_names
     usage_without_arguments_exits_2
     bad_numbers_and_branches_exit_2_before_any_call

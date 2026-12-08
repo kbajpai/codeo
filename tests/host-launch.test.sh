@@ -37,7 +37,7 @@ trap 'rm -rf "$scratch"' EXIT
 hl_setup() {
     hl_dir="$scratch/$1"
     mkdir -p "$hl_dir/bin"
-    for hl_tool in shasum sha256sum cut; do if hl_path=$(command -v "$hl_tool"); then ln -sf "$hl_path" "$hl_dir/bin/$hl_tool"; fi; done
+    for hl_tool in shasum sha256sum cut sed; do if hl_path=$(command -v "$hl_tool"); then ln -sf "$hl_path" "$hl_dir/bin/$hl_tool"; fi; done
     : >"$hl_dir/calls"
     echo "${2:-missing}" >"$hl_dir/state"
     echo 1 >"$hl_dir/rec_rc"

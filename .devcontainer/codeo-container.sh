@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 25
+# codeo-template: 26
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -287,6 +287,11 @@ url_norm() {
     printf '%s\n' "$url"
 }
 
+# redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
+redact_stream() {
+    sed 's#://[^/]*@#://#g'
+}
+
 # redact_url <url>: print the url without the user[:password]@ of a scheme:// url; an scp-style url is unchanged.
 redact_url() {
     local rest auth
@@ -524,7 +529,7 @@ record_of() {
         label_ref=$(remote_ref "$ref")
         export_dir=$(mktemp -d 2>/dev/null) || export_dir=''
         # The Dockerfile on stdin copies the whole context to the output, which docker writes to export_dir.
-        if [[ -n "$export_dir" ]] && docker build -f- -o "type=local,dest=$export_dir" "$remote" <<'DOCKERFILE'
+        if [[ -n "$export_dir" ]] && { docker build -f- -o "type=local,dest=$export_dir" "$remote" 2>&1 1>&3 | redact_stream >&2; } 3>&1 <<'DOCKERFILE'
 FROM scratch
 COPY . /
 DOCKERFILE
@@ -678,9 +683,9 @@ ensure_container() {
         choose_context "$ref" "codeo-dev:$name"
         record_of "$ref" "$repo_url#$ref:.devcontainer"
         if [[ -n "$label_sha" ]]; then
-            docker build -t "codeo-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" "$build_context" || rc=$?
+            { docker build -t "codeo-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" "$build_context" 2>&1 1>&3 | redact_stream >&2; } 3>&1 || rc=$?
         else
-            docker build -t "codeo-dev:$name" --label "codeo.ref=$label_ref" "$build_context" || rc=$?
+            { docker build -t "codeo-dev:$name" --label "codeo.ref=$label_ref" "$build_context" 2>&1 1>&3 | redact_stream >&2; } 3>&1 || rc=$?
         fi
         cleanup_export
         if [[ "$rc" -ne 0 ]]; then exit "$rc"; fi
@@ -726,7 +731,7 @@ ensure_container() {
 ensure_clone() {
     local name=$1 folder=$2 ref=$3 check_branch=$4 current
     if ! docker exec "$name" test -d "/workspaces/$folder/.git"; then
-        docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" \
+        { docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | redact_stream >&2; } 3>&1 \
             || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
     elif [[ "$check_branch" == 1 ]]; then
         current=$(docker exec "$name" git -C "/workspaces/$folder" branch --show-current) || current=''

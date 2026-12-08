@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 8
+# codeo-template: 9
 # Starts, opens and ends one Docker Sandboxes (sbx) sandbox per GitHub issue. It runs on a Linux, macOS
 # or WSL2 host under bash 4.3 or later, and drives sbx, or sbx.exe from WSL2.
 #
@@ -266,12 +266,17 @@ sandbox_path() {
     "$sbx" exec "$1" pwd
 }
 
+# redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
+redact_stream() {
+    sed 's#://[^/]*@#://#g'
+}
+
 # ensure_host_clone <N> <branch>: make ./codeo-N a clone on <branch>, or refuse one that is not; an existing
 # clone whose sandbox is missing is fast-forwarded to origin/<branch> (refused when it cannot be).
 ensure_host_clone() {
     local dir=codeo-$1 branch=$2 current state want url got
     if [[ ! -e "$dir" ]]; then
-        git clone --branch "$branch" "${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$dir" ||
+        { git clone --branch "$branch" "${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$dir" 2>&1 1>&3 | redact_stream >&2; } 3>&1 ||
             die "git clone of $branch into $dir failed"
         return 0
     fi

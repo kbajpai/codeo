@@ -78,7 +78,7 @@ echo "${0##*/} $*" >>"$d/calls"
 echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
 for a in "$@"; do
     case "$a" in
-        clone) [[ ! -e "$d/clone_fail" ]] || exit 1; [[ ! -e "$d/slow" ]] || sleep 0.3; mkdir -p "${@: -1}"; exit 0 ;;
+        clone) [[ ! -e "$d/clone_fail" ]] || { echo "fatal: unable to access '${CODEO_REPO_URL-}'" >&2; exit 1; }; [[ ! -e "$d/slow" ]] || sleep 0.3; mkdir -p "${@: -1}"; exit 0 ;;
         --show-toplevel) cat "$d/toplevel" 2>/dev/null || exit 1; exit 0 ;;
         set-url) [[ ! -e "$d/seturl_fail" ]] || exit 1; exit 0 ;;
         fetch) [[ ! -e "$d/fetch_fail" ]] || exit 1; exit 0 ;;
@@ -916,6 +916,7 @@ t_credentials_in_the_repo_url_never_reach_a_message() {
     local url f
     for url in 'https://alice:s3cr3t@github.com/o/n.git' 'https://s3cr3t@github.com/o/n.git' 'https://alice:s3@cr3t@github.com/o/n.git'; do
         for f in clone_fail seturl_fail fetch_fail foreach_fail; do
+            rm -rf "${scratch:?}/$current"
             cm_setup "$current"
             printf 'feat/a\n' >"$cm_dir/branches"
             printf 'feat/a\n' >"$cm_dir/has"
@@ -924,6 +925,7 @@ t_credentials_in_the_repo_url_never_reach_a_message() {
             CODEO_REPO_URL=$url cm_run issue 5
             [[ "$cm_status" -ne 0 ]] || fail "$f: exit 0"
             grep -q 'could not' <<<"$cm_err" || fail "$f: no message: $cm_err"
+            [[ "$f" != clone_fail ]] || grep -q 'unable to access' <<<"$cm_err" || fail "$f: git's own error was not relayed: $cm_err"
             if grep -q 's3cr3t\|cr3t@' "$cm_dir/out" "$cm_dir/err"; then fail "$f/$url: a credential reached the output: $cm_err"; fi
         done
     done

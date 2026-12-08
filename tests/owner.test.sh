@@ -84,13 +84,13 @@ case "$1" in
     image)
         case "$*" in *" --format "*) exit 0 ;; esac
         [[ -e "$d/image" ]] || exit 1 ;;
-    build) if [[ -e "$d/buildfail" ]]; then exit 1; fi; : >"$d/image" ;;
+    build) if [[ -e "$d/buildfail" ]]; then [[ ! -e "$d/errurl" ]] || echo "ERROR: failed to fetch '$(<"$d/errurl")'" >&2; exit 1; fi; : >"$d/image" ;;
     run | start) echo running >"$d/state" ;;
     rm) echo missing >"$d/state" ;;
     exec)
         case "$*" in
             *" test -d "*) [[ -e "$d/clone" ]] || exit 1 ;;
-            *" git clone "*) [[ ! -e "$d/clonefail" ]] || exit 1; : >"$d/clone" ;;
+            *" git clone "*) if [[ -e "$d/clonefail" ]]; then [[ ! -e "$d/errurl" ]] || echo "fatal: unable to access '$(<"$d/errurl")'" >&2; exit 1; fi; : >"$d/clone" ;;
         esac
         ;;
 esac
@@ -111,7 +111,7 @@ STUB
     chmod +x "$ow_dir/bin/gh" "$ow_dir/bin/id"
     # The tracker: logs into calls, so its place among the docker calls shows; STUB_TRACK_RC is its exit status.
     printf '#!/bin/bash\necho "track $*" >>"%s/calls"\nexit "${STUB_TRACK_RC:-0}"\n' "$ow_dir" >"$ow_dir/track.sh"
-    for tool in mktemp sha256sum rm; do ln -sf "$(command -v "$tool")" "$ow_dir/bin/$tool"; done
+    for tool in mktemp sha256sum rm sed; do ln -sf "$(command -v "$tool")" "$ow_dir/bin/$tool"; done
     : >"$ow_dir/gitconfig"
     cp "$script" "$ow_dir/s/codeo-container.sh"
 }
@@ -720,12 +720,14 @@ credentials_in_the_repo_url_never_reach_a_label_or_a_message() {
             ow_setup "creds$n"
             printf '#!/bin/bash\nexit 1\n' >"$ow_dir/bin/git"
             chmod +x "$ow_dir/bin/git"
+            printf '%s\n' "$url" >"$ow_dir/errurl"
             if [[ "$stage" == build ]]; then : >"$ow_dir/buildfail"; else : >"$ow_dir/clonefail"; fi
             ow_rc=0
             env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u STUB_LOGIN STUB_LOGIN=alice CODEO_REPO_URL="$url" TMPDIR="$ow_dir/tmp" \
                 CODEO_TRACK=/nonexistent PATH="$ow_dir/bin" HOME="$ow_dir" GIT_CONFIG_GLOBAL="$ow_dir/gitconfig" \
                 "$bash_abs" "$ow_dir/s/codeo-container.sh" issue 7 feat/7-x >"$ow_dir/out" 2>"$ow_dir/err" || ow_rc=$?
             ((ow_rc != 0)) || fail "$stage/$url: the run did not fail"
+            grep -q 'unable to access\|failed to fetch' "$ow_dir/err" || fail "$stage/$url: no tool error relayed: $(cat "$ow_dir/err")"
             if grep -q 's3cr3t\|cr3t@' "$ow_dir/out" "$ow_dir/err"; then fail "$stage/$url: a credential reached the output: $(cat "$ow_dir/out" "$ow_dir/err")"; fi
             if grep -o -- '--label [^ ]*' "$ow_dir/calls" | grep -q 's3cr3t\|cr3t@'; then fail "$stage/$url: a credential reached a label"; fi
         done

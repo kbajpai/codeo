@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 73
+# codeo-template: 74
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -964,7 +964,7 @@ branches_for() {
     flock 9 || die "could not take the lookup lock in $dir"
     if [[ ! -d "$dir/.lookup.git" ]]; then
         tmp=$(mktemp -d "$dir/.lookup.XXXXXX") || die "could not create a temporary directory in $dir"
-        git clone --bare -q --filter=blob:none "$repo_url" "$tmp" >&2 || {
+        git clone --bare -q --filter=blob:none "$repo_url" "$tmp" 2>&1 | redact_stream >&2 || {
             rm -rf "$tmp"
             die "could not clone $(redact_url "$repo_url")"
         }
@@ -1088,6 +1088,11 @@ url_norm() {
     url=${url%.git}
     url=${url%/}
     printf '%s\n' "$url"
+}
+
+# redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
+redact_stream() {
+    sed 's#://[^/]*@#://#g'
 }
 
 # redact_url <url>: print the url without the user[:password]@ of a scheme:// url; an scp-style url is unchanged.

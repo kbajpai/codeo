@@ -332,6 +332,14 @@ t_lsremote_network_failure_is_a_failure_not_a_refusal() {
     [[ "$rc" == 1 && "$err" == "serve: failed: could not reach origin: fatal: unable to access" ]] || fail "rc=$rc err=$err"
 }
 
+t_lsremote_failure_message_hides_credentials() {
+    echo 128 >"$SERVE_CTL/lsremote_rc"
+    echo "fatal: unable to access 'https://alice:SECRET@github.com/o/n.git/'" >"$SERVE_CTL/git_err"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 && "$err" == *"could not reach origin: fatal: unable to access"* ]] || fail "rc=$rc err=$err"
+    [[ "$err" != *SECRET* ]] || fail "a credential reached the message: $err"
+}
+
 t_lsremote_missing_ref_is_still_refused() {
     echo 2 >"$SERVE_CTL/lsremote_rc"
     req "start 5 feat/5-x"
@@ -1727,6 +1735,7 @@ t_the_loser_of_a_stale_takeover_leaves_the_winners_lock() {
 }
 
 cases=(
+    t_lsremote_failure_message_hides_credentials
     t_status_finds_a_legacy_container_of_mine
     t_holds_finds_a_legacy_container_of_mine
     t_a_legacy_container_of_another_owner_is_not_held
