@@ -32,6 +32,17 @@ Go with your picks (engineer, in the conversation, 2026-12-08: "Go with your pic
 - 2026-12-08 — other workflows in flight (`inflight.sh --except 314`): #291, #309 and #310 are all at `init` with no footprint and `changed: none`, so there is nothing to compare yet and no overlap question to raise now. `init.md` expects #291 and perhaps #309 to edit the man page; `overlap.sh` is run again once this plan's footprint is committed.
 - 2026-12-08 — no project overlay for `plan-shape`, `proof-of-done` or `wiki-rules` (exit 3 each); no invariants document, shared environment or wiki module is configured. The `engineering` plugin's skills are not needed: there is no new component or technology choice here.
 
+- 2026-12-08 — footprint, as drafted:
+
+### Footprint
+
+```
+files:      .devcontainer/codeo.1, .devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo, templates/containers.manifest, tests/manpage.test.sh, changelog.d/314.md, docs/plans/2026-12-08-empty-pp-man-page-314.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
