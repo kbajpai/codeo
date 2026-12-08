@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is done: the two blocking findings of `qc.md` round 2 (F16, F17) and seven of its small findings are fixed in `94f5853`, `8672f64` and `5f4dfa3`, a scoped re-review found them all addressed, and the whole suite ends `all cases passed`. Nothing is open; the next step is `/codeo:qc`, which grades the whole change again from step 0.
+Round 4 is done: the five blocking findings of `qc.md` round 3 (F26 to F30) and twelve of its small findings are fixed in `aed69ac` to `72edb7e`, a scoped re-review found them all addressed, and the whole suite ends `all cases passed`. Nothing is open; the next step is `/codeo:qc`, which grades the whole change again from step 0.
 
 ## Questions
 
@@ -84,8 +84,29 @@ No open questions. `overlap.sh 312` printed nothing at the start of the round an
 
 **Not done this round** (non-blocking in `qc.md`): F25 (a plain question about agy to a skill with no review point gets the refusal line; a design choice, not a defect), F6 to F9 and F13 as before.
 
+### Round 4 — 2026-12-08
+(send-back from qc.md round 3)
+
+`sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 312` printed nothing. The five blocking findings were each checked against the code before they were fixed (F30 and F33 read in `scripts/review.sh`, F26 and F29 in the skill text); all held.
+
+**Built.**
+- F30, F33, F34, F35, F38 (`2d263b8`): `review.sh` counts the repository copy with `find -type f | wc -l` and the bytes with `find -type f -exec cat {} + | wc -c`, each with the padding stripped, so no GNU-only `find -printf` or unpadded BSD `wc` output is relied on (case `run_repo_context_counts_without_gnu_find_or_unpadded_wc`, which shims both). `settings` rejects an agy setting of the wrong type: a `false`, empty or non-string `command`, `model` or `effort`, and a `timeout` that is not a JSON number above zero, each with exit 2 (`status` still never fails). A `TMPDIR` inside the repository is refused with exit 2 (`codeo: TMPDIR is inside the repository; set it outside`). `tests/review.test.sh` isolates git configuration as `CONTRIBUTING.md` asks, and `tests/fixtures/path-without.sh` declares its loop variable local.
+- F31 (`aed69ac`): the doctor test's own one-argument helper is renamed so it no longer shadows the fixture's.
+- F26, F29, F36, F41, F42 (`1790b6b`): *stop* is defined by what happened. With `agy` alone no reviewer ran, so the round records `No independent review: no reviewer ran (<cause>)` and the verdict `not clear — no independent review; re-run /codeo:qc`; with `agy & claude`, Claude's block and findings are kept, agy's block reads `not run: <cause>`, and the verdict is the ordinary one; the finding is recorded only when no reviewer reviewed. A declined send is treated as agy not having run (qc: cause `declined by the engineer`, then the qc-19 choices; plan, issue and triage: *go on without agy*, nothing sent). The `#### Review — Claude` label and the `source:` marks appear only when agy was asked for, so a no-cue round is recorded as before. Triage's Engine cue names step 3, and plan-12 names `plan-draft.md` or the `<slug>-draft.md` reference document.
+- F27, F28, F32, F37, F39, F26 (`5790eee`): Privacy lists every `.codeo`-derived source (the qc overlay rules, the invariants file wherever it lives, the plan draft, the issue draft and request, triage's quotes and open-issue titles) and says no dossier file or whole section goes; `repoContext` is described as a copy handed over and sent to Google, not as confinement, in `docs/configuration.md` and the `lib/env.sh` header; the doctor refusal bullet is in `docs/skills.md`; `docs/first-workflow.md` lists all four qc outcomes; Limits says agy inherits the session's environment variables.
+- `72edb7e`: the `docs/configuration.md` rows state the setting types (a non-empty string; a JSON number for the timeout), which the re-review found missing.
+
+**Documentation.** Updated: `docs/review-engine.md`, `docs/dossier.md`, `docs/skills.md`, `docs/configuration.md`, `docs/first-workflow.md`, and the `lib/env.sh` header. `docs/plans/**` untouched.
+
+**Build.** The configured suite `shell` has `build` `true`; exit 0. `bash tests/run.sh`: `all cases passed`. `bash scripts/containers.sh --check`: exit 0. `shellcheck scripts/review.sh`: two SC1091 infos only.
+
+**Deviations.** `timeout` must now be a JSON number: a quoted `"90"` is refused with exit 2, stricter than before and consistent with the documented "positive integer". The fixes for F34 touch `tests/review.test.sh` only; the doctor and devcontainer tests pre-date this branch and already isolate their own state. Commits are grouped by file set, not one per finding, since the findings share files.
+
+**Not done this round** (non-blocking in `qc.md`): F40 (exit 3 read as a timeout, from the stub only), F43 and F8 (the export is slow on a very large repository), F25, F6, F7, F9, F13 as before.
+
 ## Log
 
 - 2026-12-08 — round 1: all twelve tasks built, reviewed per task and as a whole branch, one fix wave; build `true` passes, full suite passes; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 168m · sonnet-5-5 1.9M in + 61.4M cached / 379k out
 - 2026-12-08 — round 2 (send-back from qc.md round 1): F1 to F5 and five wording findings fixed in five commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 30m · sonnet-5-5 173k in + 5.2M cached / 28k out
 - 2026-12-08 — round 3 (send-back from qc.md round 2): F16 and F17 and seven small findings fixed in three commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 19m · sonnet-5-5 152k in + 5.3M cached / 26k out
+- 2026-12-08 — round 4 (send-back from qc.md round 3): F26 to F30 and twelve small findings fixed in five commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 23m · sonnet-5-5 209k in + 9M cached / 43k out
