@@ -67,6 +67,21 @@ No fragment (the recommendation). — given in the conversation, 2026-12-08: "Go
 - 2026-12-08 — Rollback is small and goes in the plan: PUT the default-branch ruleset back with count 0, code-owner off and bypass `always`, and delete the issue-branches ruleset by id.
 - 2026-12-08 — No page under `docs/` moves: they already describe the intended state.
 - 2026-12-08 — In flight: #291, #309 and #314 are all at `init` with no footprint and `changed: none`, so there is nothing to compare yet. None is known to touch rulesets.
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-08-apply-checked-in-rulesets-310.md` (unstaged, awaiting the engineer's commit) |
+| Shape | a plan under `docs/plans/`; no reference doc, no diagram |
+| Intake questions resolved | none |
+| Documentation pages changed | none; the pages already describe the intended state |
+
+**Decisions.** Apply all four checked-in files as they stand (Q1), run by `/codeo:implement` in this container (Q2). The criterion-3 proof is the API's `current_user_can_bypass` read before QC, with this branch's own merge at `/codeo:close` as the final proof and a written rollback (Q3). No changelog fragment (Q4). `main-checks.json` keeps 0 required reviews and no bypass on purpose: `tests/rulesets.test.sh` pins it and the default-branch ruleset supplies the 1 review.
+
+**Rejected.** Editing any ruleset file; a throwaway pull request merged ahead of QC; waiting on #291, #309 or #314 to merge first; a changelog fragment.
+
+**Overlap.** `overlap.sh 310` printed nothing; no exclusive resource to lease.
+
 ### Footprint
 
 files:
@@ -75,10 +90,8 @@ wiki: none
 exclusive: none
 sequenced: none
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-08 — Q1-Q4 raised · cost: codeo 1.1.0 · 2m · fable-5-2 76k in + 450k cached / 6k out
+- 2026-12-08 — planned: docs/plans/2026-12-08-apply-checked-in-rulesets-310.md · cost: codeo 1.1.0 · 11m · fable-5-2 87k in + 651k cached / 10k out · sonnet-5-5 98k in + 804k cached / 9k out
