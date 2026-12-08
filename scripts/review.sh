@@ -86,7 +86,10 @@ agy_command() {
 }
 
 settings() {
-    local command model effort timeout repo_context
+    local command model effort timeout repo_context kind
+    # A config that cannot be read, or a review.agy that is not an object, is not a bad value.
+    kind=$( (codeo_cfg '(.review.agy // {}) | type') 2> /dev/null) || kind=
+    [[ "$kind" == object ]] || bad_setting "cannot read review.agy settings from the config"
     # exit, not a bare assignment: settings runs on the left of ||, where errexit is off.
     command=$(agy_command) || exit $?
     model=$(agy_setting model "") || exit $?
@@ -151,6 +154,11 @@ guard_path() {
     local path=$1 real name
     [[ -f "$path" && -r "$path" ]] || bad_setting "not a readable file: $path"
     real=$(realpath -- "$path")
+    local given=$path
+    [[ "$given" != ./* ]] || given=${given#./}
+    case "/$given/" in
+        */.codeo/*) refuse "$path" "it is inside a .codeo directory" ;;
+    esac
     case "/$real/" in
         */.codeo/*) refuse "$path" "it is inside a .codeo directory" ;;
     esac
@@ -189,13 +197,19 @@ strip_dossiers() {
     for name in $dossier_names; do
         find "$dir" -type f -name "$name" -delete
     done
+    # Each find writes its list to a file first, so a find that fails is seen, not swallowed.
+    local list="$dir.list"
+    find "$dir" -type f -print0 > "$list" || refuse "$dir" "the repository copy could not be listed"
     while IFS= read -r -d '' f; do
         ! has_header "$f" || rm -f -- "$f" || true
-    done < <(find "$dir" -type f -print0)
+    done < "$list"
+    find "$dir" -type f -print0 > "$list" || refuse "$dir" "the repository copy could not be listed"
     while IFS= read -r -d '' f; do
         ! has_header "$f" || refuse "${f#"$dir"/}" "it has a workflow dossier's header line and could not be removed from the repository copy"
-    done < <(find "$dir" -type f -print0)
-    [[ -z "$(find "$dir" \( -type l -o -name .codeo \) -print -quit)" ]] || refuse "$dir" "a link or .codeo directory could not be removed from the repository copy"
+    done < "$list"
+    find "$dir" \( -type l -o -name .codeo \) -print > "$list" || refuse "$dir" "the repository copy could not be checked for links"
+    [[ ! -s "$list" ]] || refuse "$dir" "a link or .codeo directory could not be removed from the repository copy"
+    rm -f "$list"
 }
 
 # valid_findings <stdout-file>: true when it holds JSON with structured_output in the findings shape:
@@ -390,7 +404,7 @@ run() {
     if command -v timeout > /dev/null 2>&1; then
         bound=(timeout -k 5 "$((timeout + timeout_grace))")
     fi
-    (cd "$scratch" && exec "${group[@]}" "${bound[@]}" "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
+    (cd "$scratch" && exec ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
     child=$!
     wait "$child" || rc=$?
     # timeout kills only its direct child: end the whole group, so no descendant outlives the call.

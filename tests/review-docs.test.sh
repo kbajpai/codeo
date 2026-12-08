@@ -70,7 +70,7 @@ manifest() {
 entries() {
     grep -q '^\*\*agy did not run: refused input' docs/troubleshooting.md || fail entries "no entry for refused input"
     local want got
-    want=$(awk '/^## During a workflow/{f=1;next}/^## Checks from/{f=0}f&&/^\*\*/' docs/troubleshooting.md | wc -l)
+    want=$(awk '/^## During a workflow/{f=1;next}/^## Checks from/{f=0}f&&/^\*\*/' docs/troubleshooting.md | wc -l | tr -d ' ')
     got=$(sed -n 's/^<summary>During a workflow (\([0-9]*\) entries)<\/summary>$/\1/p' docs/troubleshooting.md)
     [[ "$want" == "$got" ]] || fail entries "During a workflow says $got entries, has $want"
 }
