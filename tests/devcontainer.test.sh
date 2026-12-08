@@ -1918,6 +1918,11 @@ start_lists_the_agy_todo_when_installed_and_not_signed_in() {
     ((n == 1)) || fail "wanted one agy TODO, got $n: $ds_err"
     ds_agy_run 0
     n=$(ds_todos "agy"); ((n == 0)) || fail "an agy TODO although agy is signed in: $ds_err"
+    # A probe that could not tell (exit 127: sign-in=unknown) is not "not signed in".
+    ds_agy_run 127
+    n=$(ds_todos 'agy (optional second reviewer) is installed but not verified as signed in: run `agy` and sign in, or ignore this to review with Claude only$')
+    ((n == 1)) || fail "wanted one not-verified agy TODO for sign-in=unknown, got $n: $ds_err"
+    n=$(ds_todos 'is installed but not signed in'); ((n == 0)) || fail "an unknown sign-in said not signed in: $ds_err"
 }
 
 start_lists_no_agy_todo_without_agy() {
