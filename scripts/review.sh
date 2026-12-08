@@ -275,6 +275,8 @@ run() {
         [[ -z "${seen[$base]:-}" ]] || bad_setting "two inputs are named $base"
         seen[$base]=1
     done
+    local s
+    s=$(settings) || exit $?
     while IFS="=" read -r key value; do
         case "$key" in
             command) command=$value ;;
@@ -283,7 +285,7 @@ run() {
             timeout) timeout=$value ;;
             repoContext) repo_context=$value ;;
         esac
-    done < <(settings)
+    done <<< "$s"
 
     if [[ "$command" == */* ]]; then
         [[ -x "$command" && -f "$command" ]] || not_installed "$command"
