@@ -176,6 +176,7 @@ is the container the message names.
    - Step 2a has already merged the base branch in. The environment is about to run this branch,
      and the take refuses one that does not contain `origin/<baseBranch>`, since it would roll
      back already-merged work; if it refuses on that, run step 2a again, then take again.
+   - In a hosted web session the lease verbs are refused until the override recorded at step 0 (lock.sh verify --override) is in init.md.
    - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease take "$ENV_RESOURCE" <N> "<task name>"`.
      The take publishes the lease first and then runs the project's environment hooks (`start`,
      `preflight`, `activate`); on a first take a hook that fails takes the lease away again, and on a

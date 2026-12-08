@@ -444,6 +444,7 @@ is the container the message names.
     which runs the project's revoke hook as well. Not held, there is nothing to release: say so,
     and leave no comment. Without `$ENV_RESOURCE` this step does nothing.
 
+    In a hosted web session the lease verbs are refused until the override recorded at step 0 (lock.sh verify --override) is in init.md.
     <!-- rule: close-06 -->
     Record the release in a PR comment, never a commit: a push after approval is noise on a
     finished review, and it runs the checks again for nothing. The comment
