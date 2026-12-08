@@ -7,6 +7,10 @@
 #   AGY_STUB_SIGNED_OUT_EXIT  the exit code of a not-signed-in print run (default 1; 124 replays a killed run)
 #   AGY_STUB_BG  when set, a print run first starts a background `sleep 30` and appends its pid to $AGY_STUB_LOG.pids
 #   AGY_STUB_EXIT_ALL  when set, exit with that code for every call (a stub that fails everything)
+#   AGY_STUB_BRAIN  a uuid: a print run creates $HOME/.gemini/antigravity-cli/brain/<uuid>/plan/implementation_plan.md
+#                   (nothing is created when it is unset) and prints that id as conversation_id
+#   AGY_STUB_BRAIN_OTHER  a uuid: a print run also creates that second brain directory (another session's)
+#   AGY_STUB_CONV_ID  the conversation_id to print instead of AGY_STUB_BRAIN (a hostile answer)
 #
 # `usage` is agy's sign-in probe: exit 0, or exit 1 in not-signed-in mode. Any other call is a
 # print run, and the mode picks what it prints.
@@ -35,9 +39,20 @@ if [[ -n "${AGY_STUB_BG:-}" ]]; then
     echo $! >> "$AGY_STUB_LOG.pids"
 fi
 
+brain_id=${AGY_STUB_BRAIN:-}
+if [[ -n "$brain_id" ]]; then
+    mkdir -p "$HOME/.gemini/antigravity-cli/brain/$brain_id/plan"
+    echo plan > "$HOME/.gemini/antigravity-cli/brain/$brain_id/plan/implementation_plan.md"
+    if [[ -n "${AGY_STUB_BRAIN_OTHER:-}" ]]; then
+        mkdir -p "$HOME/.gemini/antigravity-cli/brain/$AGY_STUB_BRAIN_OTHER/plan"
+    fi
+fi
+conv_id=${AGY_STUB_CONV_ID:-${brain_id:-stub}}
+with_id() { sed "s|\"conversation_id\":\"stub\"|\"conversation_id\":\"$conv_id\"|" "$1"; }
+
 case "$mode" in
     ok)
-        cat "$fixtures/findings-sample.json"
+        with_id "$fixtures/findings-sample.json"
         ;;
     not-signed-in)
         # The real agy waits for a sign-in; the stub prints what it printed and exits at once.
@@ -45,7 +60,7 @@ case "$mode" in
         exit "${AGY_STUB_SIGNED_OUT_EXIT:-1}"
         ;;
     timeout)
-        echo '{"status":"ERROR","response":"","error":"print timeout","finished_reason":"print_timeout"}'
+        echo '{"status":"ERROR","response":"","error":"print timeout","finished_reason":"print_timeout","conversation_id":"'"$conv_id"'"}'
         exit 3
         ;;
     sleep)
@@ -76,7 +91,7 @@ case "$mode" in
         echo '{"status":"SUCCESS","response":"x","structured_output":{"summary":"s","findings":"not-an-array"}}'
         ;;
     record)
-        cat "$fixtures/findings-sample.json"
+        with_id "$fixtures/findings-sample.json"
         ;;
 esac
 exit 0

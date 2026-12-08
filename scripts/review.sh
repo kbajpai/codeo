@@ -279,7 +279,49 @@ agy_failure_detail() {
 scratch=
 out_file=
 err_file_global=
+brain_before=
 child=
+uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+
+# list_brain: the uuid-named directories under $HOME/.gemini/antigravity-cli/brain/, sorted; nothing
+# when HOME is unset or the directory is absent.
+list_brain() {
+    local dir=${HOME:-}/.gemini/antigravity-cli/brain d name
+    [[ -n "${HOME:-}" && -d "$dir" ]] || return 0
+    for d in "$dir"/*/; do
+        [[ -d "$d" && ! -L "${d%/}" ]] || continue
+        name=$(basename -- "$d")
+        [[ "$name" =~ $uuid_re ]] && echo "$name"
+    done | LC_ALL=C sort || true
+}
+
+# remove_run_state: removes the brain directory this run made (the one agy's answer names when it is
+# new, else every new one). Never fails a run.
+remove_run_state() {
+    local before=$brain_before dir=${HOME:-}/.gemini/antigravity-cli/brain id name
+    [[ -n "$before" && -f "$before" && -n "${HOME:-}" && -d "$dir" ]] || return 0
+    local -a fresh=()
+    while IFS= read -r name; do
+        [[ -n "$name" ]] || continue
+        grep -qxF -- "$name" "$before" 2> /dev/null || fresh+=("$name")
+    done < <(list_brain || true)
+    [[ ${#fresh[@]} -gt 0 ]] || return 0
+    id=
+    [[ -z "$out_file" ]] || id=$(jq -r '.conversation_id // empty | strings' < "$out_file" 2> /dev/null || true)
+    if [[ "$id" =~ $uuid_re ]]; then
+        for name in "${fresh[@]}"; do
+            if [[ "$name" == "$id" ]]; then
+                rm -rf -- "${dir:?}/$id" 2> /dev/null || true
+                return 0
+            fi
+        done
+    fi
+    for name in "${fresh[@]}"; do
+        rm -rf -- "${dir:?}/$name" 2> /dev/null || true
+    done
+    return 0
+}
+
 cleanup() {
     if [[ -n "$child" ]]; then
         kill -TERM -- "-$child" 2> /dev/null || kill -TERM "$child" 2> /dev/null || true
@@ -291,7 +333,9 @@ cleanup() {
         wait "$child" 2> /dev/null || true
         child=
     fi
+    remove_run_state || true
     [[ -z "$scratch" ]] || rm -rf -- "$scratch"
+    [[ -z "$brain_before" ]] || rm -f -- "$brain_before"
     [[ -z "$out_file" ]] || rm -f -- "$out_file"
     [[ -z "$err_file_global" ]] || rm -f -- "$err_file_global"
 }
@@ -408,6 +452,9 @@ run() {
     if command -v timeout > /dev/null 2>&1; then
         bound=(timeout -k 5 "$((timeout + timeout_grace))")
     fi
+    # Kept outside $scratch: that is agy's working directory and holds only the input.
+    brain_before=$(mktemp)
+    list_brain > "$brain_before" 2> /dev/null || true
     (cd "$scratch" && exec ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
     child=$!
     wait "$child" || rc=$?
