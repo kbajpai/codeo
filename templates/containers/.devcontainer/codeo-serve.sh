@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 31
+# codeo-template: 32
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -238,6 +238,33 @@ cleanup_tmp() {
     [[ -z "$tmp_dir" ]] || rm -rf "$tmp_dir"
 }
 
+# A start holds $(serve_home)/.start-<N>.lock (a directory with the holder's pid in it) for its whole run, so a second
+# start for the same issue does not race it. cleanup_exit, the EXIT trap, removes it on every way out (also die and refuse).
+start_lock=""
+release_start_lock() {
+    [[ -z "$start_lock" ]] || rm -rf "$start_lock"
+    start_lock=""
+}
+cleanup_exit() {
+    cleanup_tmp
+    release_start_lock
+}
+
+# take_start_lock <n>: take the start lock of issue n, or fail when a live start holds it. A lock whose pid is gone or
+# unwritten is removed and taken; losing that second mkdir to another request is the same failure.
+take_start_lock() {
+    local lock="$(serve_home)/.start-$1.lock" holder=""
+    if ! mkdir "$lock" 2>/dev/null; then
+        [[ ! -r "$lock/pid" ]] || read -r holder <"$lock/pid" || true
+        if [[ "$holder" =~ ^[0-9]+$ ]] && kill -0 "$holder" 2>/dev/null; then die "failed: a start for #$1 is already running"; fi
+        rm -rf "$lock"
+        mkdir "$lock" 2>/dev/null || die "failed: a start for #$1 is already running"
+    fi
+    start_lock=$lock
+    trap cleanup_exit EXIT
+    echo "$$" >"$lock/pid"
+}
+
 # git_t <git args>: git, bounded by timeout 60 when timeout exists; never asks for credentials.
 git_t() {
     if command -v timeout >/dev/null 2>&1; then timeout 60 git "$@"; else git "$@"; fi
@@ -263,7 +290,7 @@ origin_has_branch() {
     local n=$1 branch=$2 st=0
     export GIT_TERMINAL_PROMPT=0
     tmp_dir=$(mktemp -d)
-    trap cleanup_tmp EXIT
+    trap cleanup_exit EXIT
     git_t ls-remote --exit-code --heads -- "$conf_repo_url" "refs/heads/$branch" >/dev/null 2>"$tmp_dir/err" || st=$?
     [[ "$st" == 0 ]] || origin_fail "$st" "$tmp_dir/err"
     mkdir "$tmp_dir/repo"
@@ -300,10 +327,11 @@ do_start() {
     if [[ "$track_host" != "$(conf_value name)" ]]; then
         [[ "$track_host" =~ ^[A-Za-z0-9._-]{1,255}$ ]] || track_host=
     fi
+    take_start_lock "$n"
     origin_has_branch "$n" "$branch"
     log=$(mktemp)
     tmp_dir=$log
-    trap cleanup_tmp EXIT
+    trap cleanup_exit EXIT
     # A lost client (the ssh connection cut off, a tool call that timed out) must not stop the start: the
     # container script writes to the log file only, so no closed pipe can reach it, and HUP and PIPE are ignored.
     trap '' HUP PIPE

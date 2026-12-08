@@ -1411,7 +1411,64 @@ t_start_under_local_exports_a_dotted_mixed_case_hostname() {
     rm -f "$scratch/bin/hostname"
 }
 
+t_a_second_start_for_the_same_issue_is_refused_while_the_first_runs() {
+    sleep 30 &
+    local holder=$!
+    mkdir "$serve_home/.start-5.lock"
+    echo "$holder" >"$serve_home/.start-5.lock/pid"
+    : >"$SERVE_CTL/lock"
+    req 'start 5 feat/5-x'
+    kill "$holder" 2>/dev/null || true
+    wait "$holder" 2>/dev/null || true
+    rm -rf "$serve_home/.start-5.lock"
+    [[ "$rc" == 1 && "$err" == "serve: failed: a start for #5 is already running" ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$calls")" != *codeo-container* ]] || fail "started the container: $(<"$calls")"
+}
+
+t_a_stale_start_lock_is_taken_over() {
+    mkdir "$serve_home/.start-5.lock"
+    echo 999999 >"$serve_home/.start-5.lock/pid"
+    : >"$SERVE_CTL/lock"
+    req 'start 5 feat/5-x'
+    [[ "$rc" == 0 && "$out" == *"serve: started"* ]] || fail "dead pid: rc=$rc out=$out err=$err"
+    mkdir "$serve_home/.start-5.lock"
+    req 'start 5 feat/5-x'
+    [[ "$rc" == 0 && "$out" == *"serve: started"* ]] || fail "no pid file: rc=$rc out=$out err=$err"
+}
+
+t_a_start_removes_its_lock_when_it_ends() {
+    : >"$SERVE_CTL/lock"
+    req 'start 5 feat/5-x'
+    [[ "$rc" == 0 ]] || fail "start: rc=$rc err=$err"
+    [[ ! -e "$serve_home/.start-5.lock" ]] || fail "the lock stayed after a start"
+    echo 1 >"$SERVE_CTL/container_rc"
+    req 'start 5 feat/5-x'
+    [[ "$rc" == 1 ]] || fail "failed start: rc=$rc err=$err"
+    [[ ! -e "$serve_home/.start-5.lock" ]] || fail "the lock stayed after a failed start"
+    echo 2 >"$SERVE_CTL/lsremote_rc"
+    req 'start 5 feat/5-x'
+    [[ "$rc" == 2 ]] || fail "refused start: rc=$rc err=$err"
+    [[ ! -e "$serve_home/.start-5.lock" ]] || fail "the lock stayed after a refused start"
+}
+
+t_starts_for_different_issues_do_not_block_each_other() {
+    sleep 30 &
+    local holder=$!
+    mkdir "$serve_home/.start-5.lock"
+    echo "$holder" >"$serve_home/.start-5.lock/pid"
+    : >"$SERVE_CTL/lock"
+    req 'start 6 feat/6-x'
+    kill "$holder" 2>/dev/null || true
+    wait "$holder" 2>/dev/null || true
+    rm -rf "$serve_home/.start-5.lock"
+    [[ "$rc" == 0 && "$out" == *"serve: started"* ]] || fail "start 6: rc=$rc out=$out err=$err"
+}
+
 cases=(
+    t_a_second_start_for_the_same_issue_is_refused_while_the_first_runs
+    t_a_stale_start_lock_is_taken_over
+    t_a_start_removes_its_lock_when_it_ends
+    t_starts_for_different_issues_do_not_block_each_other
     t_start_under_local_exports_a_dotted_mixed_case_hostname
     t_ping_answers_ok
     t_start_rejects_bad_number
