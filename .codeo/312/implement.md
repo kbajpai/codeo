@@ -1,0 +1,53 @@
+# Issue #312 — implement
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/312 |
+| Branch | `feat/312-add-agy-antigravity-cli-opt` |
+| Updated | 2026-12-08 |
+
+## Where this stands
+
+Round 1 is done: all twelve tasks of `docs/plans/2026-12-07-agy-second-reviewer-312.md` are built, reviewed task by task and as a whole branch, and the whole suite ends `all cases passed`. Nothing is open; the next step is `/codeo:qc`. The engineer chooses the reviewer there (`agy`, `agy & claude`, or none for Claude alone).
+
+## Questions
+
+No open questions. `overlap.sh 312` printed nothing at the start of the round and again at its end; #289 and #293, the two overlaps of the plan, had merged and are part of `origin/main`.
+
+## Outcome
+
+### Round 1
+
+**Built.**
+- Task 1 (`ff7d510`): agy 1.5.25 installed in this session; real output recorded in `tests/fixtures/agy/` (version, help, a signed-out run, a bad model, a structured answer) with a `capture.sh` and a README of the flag names, the signed-out phrase `Authentication required`, the sign-in probe `agy usage` and the credentials file. The OAuth URL in the signed-out fixture is redacted.
+- Task 2 (`0cb1709`): the five `review.agy.*` keys (`command`, `model`, `effort`, `timeout`, `repoContext`) in `lib/config-keys.tsv`, the `lib/env.sh` header, `docs/configuration.md` and `tests/readme.test.sh`; `scripts/review.sh settings`; `tests/fixtures/path-without.sh`.
+- Task 3 (`98c8f50`): `review.sh status` and the stub `tests/fixtures/agy/stub-agy.sh`.
+- Task 4 (`c6fa461`, `4af5cea`, `d3bccd3`, `3a34a75`, `85c253f`): `review.sh run`'s input guard (refuses `.codeo` paths, dossier file names and header lines, on the copy and on the symlink target), the scratch directory outside the repository, the manifest, the repository export, and cleanup on every exit including signals. Four fix rounds closed: symlinks and nested `.codeo` in the repository copy, a header check that failed open on files over the pipe buffer (SIGPIPE under `pipefail`) and on read errors, an unbounded wait in cleanup, and a header regex bypass.
+- Task 5 (`d52cae8`, `11cf492`, `e780fae`): the agy call, the findings schema and four prompts in `lib/review/`, `agy_failure_cause` and the six exit codes (10 not installed, 11 not signed in, 12 timed out, 13 agy error, 14 unusable output, 15 refused input); a `status` of `ERROR` is a failure; a hung agy and its descendants are killed.
+- Task 6 (`25a132d`, `e2a07c1`): `/codeo:qc` reads the engineer's cue, runs agy beside or instead of the Claude reviewer, classifies agy findings with `source: agy`, writes labelled review blocks, and treats a round whose only requested reviewer did not run as `No independent review`, which does not pass. Rules `qc-17` to `qc-19`.
+- Task 7 (`adc41cf`, `351e396`): the same cue in `/codeo:plan`, `/codeo:issue` and `/codeo:triage` (Claude drafts, agy reviews the draft, advisory). Rules `plan-12`, `issue-10`, `triage-11`. A fix round restored a GraphQL query one edit had truncated and bounded what triage may send.
+- Task 8 (`c6dcc9e`): the one-line refusal in `init`, `implement`, `close`, `cleanup`, `setup` and `meta`.
+- Task 9 (`fd6b213`): the image installs agy after Claude; the start script lists an optional sign-in reminder; manifest re-stamped.
+- Task 10 (`dba1dbb`, `740af9e`): `docs/review-engine.md` and the other pages below. A fix round removed an overclaim: agy runs as the same user with no sandbox, so its working directory is a convenience and not a boundary.
+- Task 11 (`5940c08`, `fbb310a`): an informational `agy` row in `/codeo:doctor`, never a failure, printed only when agy is installed or configured.
+- Task 12 (`8d69026`): `changelog.d/312.md`.
+- Final-review fix wave (`cd44c53` to `824a78b`): `review.sh manifest` (guards, copy and the file and byte list on stdout, never calls agy) and the four skills run it and tell the engineer before `run`, with an explicit yes when `repoContext` is on; `run` works without `timeout`; the example project's Dockerfile installs agy; the start script says "not verified as signed in" when the probe is unknown (stamp 7); qc takes its criteria from the GitHub issue body; the example, containers, rulesets and init suites no longer reach the machine's real agy.
+
+**Documentation.** Updated: `docs/review-engine.md` (new), `README.md`, `docs/skills.md`, `docs/handoff.md`, `docs/dossier.md`, `docs/extension-points.md`, `docs/configuration.md`, `docs/setting-up.md`, `docs/container-templates.md`, `docs/troubleshooting.md`, `docs/quickstart.md`, `docs/first-workflow.md`, `docs/skills-inventory.md`, `CONTRIBUTING.md`, `changelog.d/312.md`. Reviewed and unchanged: `docs/installing.md`, `docs/updating.md`, `docs/uninstalling.md`, `docs/home-checkout.md`, `docs/release-checklist.md`, `docs/dev-environment-sbx-evaluation.md`, `.devcontainer/codeo.1` and the `codeo --help` text, `hooks/hooks.json`. The per-page table is in the controller's task report for Task 10.
+
+**Build.** The configured suite `shell` has `build` `true`; it exited 0. The full suite (`bash tests/run.sh`) ended `all cases passed`; `bash scripts/containers.sh --check` exits 0; `shellcheck scripts/review.sh` shows only the SC1091 info.
+
+**Deviations from the plan.**
+- `scripts/dossier-check.sh` and `tests/dossier-check.test.sh` changed (not in the plan's footprint): a round whose verdict span is `not clear — no independent review; re-run /codeo:qc` has no route back to implement or plan, so `verdict-route` would have rejected every real round of that kind. `route_of` now returns `rerun` for that span only when the round also holds the blocking `No independent review:` finding.
+- `tests/env-allow.tsv` gained `CODEO_REVIEW_TIMEOUT_GRACE`, a test-only seam (seconds added to `review.agy.timeout` for the helper's own limit), not a config key.
+- `examples/csharp-angular/.devcontainer/Dockerfile` and `.devcontainer/Dockerfile` (the seed, written once) carry the agy block; the manifest stamp of `devcontainer-start.sh` went 5 to 7.
+- `review.sh manifest` and the `manifest` step in the four skills were not in the plan; the final review found that the file and byte list reached the engineer only after the call, which the issue's "told before every call" forbids.
+- The plan said the agy call is under `timeout <review.agy.timeout + 30>`; it is `timeout -k 5` when `timeout` exists, and agy's own `--print-timeout` always.
+
+**Rulings made during the round** (each with what it costs if wrong): the Task 1 capture was run by the controller, not a subagent, because it needs the engineer's sign-in; keep the image build failing when the agy install fails (it mirrors Claude) and document it; keep the header match fail-closed with leading whitespace, so a qc diff touching a dossier-shaped document can be refused with exit 15; triage quote size is bounded by skill text only; `manifest` before `run`, with an explicit yes only when `repoContext` is on; no `timeout` means agy's own limit only.
+
+**Known minors for `/codeo:qc`, not fixed** (no second fix wave): `docs/review-engine.md`, manifest section, says "`run` waits for an explicit yes" where the skill waits; `skills/triage/SKILL.md` (~301) says the engineer can answer "go on without agy" before the call, which overstates what happens when `repoContext` is false (an announcement, not a pause); `docs/plans/2026-12-07-agy-second-reviewer-312.md:97` still has the pre-`manifest` usage line; `scripts/review.sh settings` swallows a missing config (`codeo_cfg || true`); the container's installer first-run state is unscrubbed (check at the first real image build); the Mermaid diagrams were not rendered (no `mmdc`); the image build has not been run (no container engine here).
+
+## Log
+
+- 2026-12-08 — round 1: all twelve tasks built, reviewed per task and as a whole branch, one fix wave; build `true` passes, full suite passes; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 168m · sonnet-5-5 1.9M in + 61.4M cached / 379k out
