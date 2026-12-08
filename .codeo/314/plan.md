@@ -8,7 +8,21 @@
 
 ## Where this stands
 
-Round 1. The fix is confirmed in a scratch copy and one question is open (Q1); the plan is not drafted until it is answered. Everything else is decided by the issue or by the repository's own conventions, listed under `## Notes`.
+Round 1. Q1 is answered and the plan is approved and written (unstaged) at `docs/plans/2026-12-08-empty-pp-man-page-314.md`. `overlap.sh` found overlaps with #291 and #309 (Q2, Q3); `## Outcome` stays pending until they are answered. Everything else is decided by the issue or by the repository's own conventions, listed under `### Q2 — Overlap with #291 on the man page, the `codeo` script, the manifest and `tests/manpage.test.sh`: proceed, sequence or re-scope?
+
+**Why it matters:** #291 (`fix/291-fix-open-findings-host-launch`, assignee kbajpai, step plan) has a footprint that shares `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:tests/manpage.test.sh` with this plan. It plans the `codeo serve` help sentence in the man page and edits `tests/manpage.test.sh`'s `cases` array, where this plan also adds a case. Two branches stamping the same template and rewriting `templates/containers.manifest` both bump the same revision numbers (`codeo.1` 27 to 28, `codeo` 55 to 56), so whichever merges second must re-derive them with `tools/man-embed.sh`, `containers.sh --stamp` and `containers.sh --force`, not resolve the conflict by hand. This plan's edits are small: one deleted line in the page, a new case and a changed render case in `tests/manpage.test.sh`. No `exclusive` resource is involved.
+**Options:** proceed and coordinate (recommended: the hunks are far apart, and the second to merge re-derives the stamps and the manifest) · sequence after #291 · re-scope.
+
+**Answer:**
+
+### Q3 — Overlap with #309 on the man page, the `codeo` script, the manifest and `tests/manpage.test.sh`: proceed, sequence or re-scope?
+
+**Why it matters:** #309 (`docs/309-tighten-wording-notes-left-over`, assignee kbajpai, step init) has a footprint that shares `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1`, `glob:tests/manpage.test.sh` with this plan. It rewords documentation and the man page's wording and edits `tests/manpage.test.sh`. Two branches stamping the same template and rewriting `templates/containers.manifest` both bump the same revision numbers (`codeo.1` 27 to 28, `codeo` 55 to 56), so whichever merges second must re-derive them with `tools/man-embed.sh`, `containers.sh --stamp` and `containers.sh --force`, not resolve the conflict by hand. This plan's edits are small: one deleted line in the page, a new case and a changed render case in `tests/manpage.test.sh`. No `exclusive` resource is involved.
+**Options:** proceed and coordinate (recommended: the hunks are far apart, and the second to merge re-derives the stamps and the manifest) · sequence after #309 · re-scope.
+
+**Answer:**
+
+## Notes`.
 
 ## Questions
 
@@ -50,3 +64,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-08 — Q1 raised · cost: codeo 1.1.0 · 2m · fable-5-2 84k in + 631k cached / 7k out
+- 2026-12-08 — footprint committed, overlap with #291 and #309 raised as Q2-Q3 · cost: codeo 1.1.0 · 9m · fable-5-2 86k in + 735k cached / 8k out · sonnet-5-5 95k in + 575k cached / 9k out
