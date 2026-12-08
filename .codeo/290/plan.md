@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q8 are answered ("Go with your picks", 2026-12-08: every recommendation). The plan is drafted in `.codeo/290/plan-draft.md` (33 tasks in five parts) and waits for the engineer's approval; nothing is open. After approval: the plan file under `docs/plans/`, the footprint under `## Notes`, the overlap check, the five `skill:` leases, then the outcome.
+Q1-Q8 are answered and the plan is approved and written (`docs/plans/2026-12-08-close-authorization-audit-gaps-290.md`, unstaged). The footprint is in `## Notes`, and `overlap.sh 290` printed two pairs no dossier names: Q9 (#302, `docs/skills.md`) and Q10 (#308, five test-file tokens). The outcome stays pending until they are answered; then the footprint's `sequenced:` line gets both answers, the five `skill:` leases are taken and the outcome is written.
 
 ## Questions
 
@@ -180,6 +180,22 @@ cases.
 **Answer:**
 Proceed and coordinate. ("Go with your picks", 2026-12-08: the engineer took the recommendation)
 
+### Q9 — Overlap with #302 on `docs/skills.md`
+
+**Why it matters:** `overlap.sh 290` prints `302	docs/skills.md` and `302	glob:docs/skills.md`. #302 (`docs/302-make-codeo-issue-add-how`, assignee kbajpai, step plan (working)) puts `docs/skills.md` in its footprint for the new issue-start section. This plan changes the same page only to reword the `board`, `ruleset-claims` and `ruleset-review` doctor rows (Task 8), a different section; the two edits merge unless both touch the same lines. No `exclusive:` resource is shared (#302 holds `skill:issue`).
+**Options:** *proceed and coordinate* (whoever merges second merges the base and re-reads `docs/skills.md`) · *sequence after #302* · *re-scope* (drop the `docs/skills.md` row rewording from Task 8).
+**Recommendation:** proceed and coordinate: the edits are in different sections and #302 is still at the plan step.
+
+**Answer:**
+
+### Q10 — Overlap with #308 on five test files, as the tokens `overlap.sh` prints them
+
+**Why it matters:** Q8 settled *proceed and coordinate* with #308 (`feat/308-keep-host-tools-out-path`, assignee kbajpai, step plan (working)) for `tests/sandbox.test.sh`, `tests/codeo-command.test.sh`, `tests/host-launch.test.sh` and `tests/serve.test.sh`, but `overlap.sh 290` prints them as `glob:tests/codeo-command.test.sh`, `glob:tests/codeo-help.test.sh`, `glob:tests/host-launch.test.sh`, `glob:tests/sandbox.test.sh` and `glob:tests/serve.test.sh`, and `tests/codeo-help.test.sh` is new: this plan's Task 16 edits it for the per-command `CODEO_OWNER` help, and #308 reworks how it finds host tools. Same files, same reason as Q8; whoever merges second resolves them.
+**Options:** *proceed and coordinate* · *sequence after #308* · *re-scope* (leave `tests/codeo-help.test.sh` to a follow-up, checking the per-command help in `tests/script-help.test.sh` instead).
+**Recommendation:** proceed and coordinate, as at Q8.
+
+**Answer:**
+
 ## Notes
 
 **Role check and lock.** `role.sh --check plan` exit 0; `lock.sh verify` verified #290 as kbajpai.
@@ -242,3 +258,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-08 — Q1-Q8 raised · cost: codeo 1.1.0 · 7m · fable-5-2 102k in + 632k cached / 9k out · sonnet-5-5 585k in + 12.2M cached / 92k out
 - 2026-12-08 — Q1-Q8 answered; plan drafted for review (`.codeo/290/plan-draft.md`, uncommitted by design) · cost: codeo 1.1.0 · 6m · sonnet-5-5 61k in + 1.5M cached / 53k out
+- 2026-12-08 — plan approved and written; footprint committed; Q9-Q10 raised (overlap with #302, #308) · cost: codeo 1.1.0 · 13m · sonnet-5-5 64k in + 2.2M cached / 56k out
