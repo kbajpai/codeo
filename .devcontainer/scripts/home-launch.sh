@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 8
+# codeo-template: 9
 # The home container's client for the host service (codeo-serve.sh on the host). It asks the host over
 # ssh to start or report an issue's dev container, with the key, known_hosts and client.conf that the
 # host's `codeo-serve.sh install` put on the volume mounted at ~/.config/codeo-serve. It needs only ssh
@@ -53,7 +53,7 @@ EXIT STATUS
 ENVIRONMENT
   CODEO_SERVE_DIR  the directory holding client.conf or pool.conf, id_ed25519 and known_hosts
                    (default ~/.config/codeo-serve)
-  CODEO_POOL_TIMEOUT seconds a pool host gets to answer status or ping (digits; default 20, anything else is 20)
+  CODEO_POOL_TIMEOUT seconds a pool host gets to answer status or ping (a positive number; default 20, 0 and anything else is 20)
   CODEO_POOL_STATE the file holding the name of the pool host used last (default /workspaces/.codeo-pool);
                    an unreadable file or unknown name starts from the first host, a failed write is a warning
 
@@ -146,8 +146,8 @@ bounded() {
         sp=$!
         trap 'kill "$sp" 2>/dev/null; exit 1' TERM
         wait "$sp"
-        pkill -P "$pid" 2>/dev/null # (a function's own ssh child, which would keep the output open)
         kill "$pid" 2>/dev/null
+        exit 0 # reaching here at all is the bound passing, whether or not the command was still there to kill
     ) >/dev/null 2>&1 &
     wd=$!
     wait "$pid" 2>/dev/null || rc=$?
@@ -156,7 +156,7 @@ bounded() {
     if [[ "$wrc" == 0 ]]; then return 124; fi
     return "$rc"
 }
-# pool_timeout: CODEO_POOL_TIMEOUT when it is digits and not zero, else 20 (seconds).
+# pool_timeout: CODEO_POOL_TIMEOUT when it is a positive number, else 20 (seconds).
 pool_timeout() {
     local t=${CODEO_POOL_TIMEOUT:-20}
     [[ "$t" =~ ^[0-9]+$ ]] && ((10#$t > 0)) || t=20

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 56
+# codeo-template: 57
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -176,7 +176,7 @@ ENVIRONMENT
                     that has .devcontainer/Dockerfile and is on the branch being built (on the base branch for home,
                     on the issue's branch for issue), and CODEO_REPO_URL is not set,
                     else from the remote
-  CODEO_POOL_TIMEOUT  seconds a pool host gets to answer a lookup before it is abandoned (digits; default 20)
+  CODEO_POOL_TIMEOUT  seconds a pool host gets to answer a lookup before it is abandoned (a positive number; default 20, 0 and anything else is 20)
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
@@ -1277,6 +1277,7 @@ pool_holder() {
     trap 'rm -f "$holder_errf" "$holder_errf.traps"' EXIT
     trap 'holder_restore; exit 130' INT
     trap 'holder_restore; exit 143' TERM
+    # (bash runs a trap only once the foreground child has ended, so an interrupt is answered after the lookup returns.)
     holder_host=$(cd "$home" && bash "$script" holder "$n" 2>"$holder_errf" </dev/null) || rc=$?
     if [[ "$rc" -ne 0 ]]; then
         holder_host=local
@@ -3054,7 +3055,7 @@ The command also uses it, defaulting to the repository's main branch, to fetch a
 Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/codeo\fR).
 .TP
 .B CODEO_POOL_TIMEOUT
-Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (digits; default 20, anything else is 20).
+Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (a positive number; default 20, 0 and anything else is 20).
 .TP
 .B CODEO_SERVE_PORT
 The sshd port the home container connects to (default 22), read by \fBcodeo serve install\fR.

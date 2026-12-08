@@ -542,6 +542,20 @@ t_holder_gives_up_on_a_hung_host_with_exit_5() {
     [[ "$left" == 0 ]] || fail "$left sleep process(es) left behind"
 }
 
+t_holder_bound_needs_no_pkill() {
+    pool3
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    : >"$POOL_CTL/ssh_hang_10.0.0.3"
+    local t0 mirror
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    mirror=$(path_without "$scratch/nopkill" pkill pgrep)
+    t0=$(date +%s)
+    CODEO_POOL_TIMEOUT=1 PATH="$scratch/bin:$mirror" run_pool holder 5
+    [[ "$rc" == 5 ]] || fail "rc=$rc err=$err"
+    (($(date +%s) - t0 < 10)) || fail "took too long without pkill"
+}
+
 t_holder_refuses_when_two_hosts_hold_it() {
     pool3
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
@@ -633,6 +647,7 @@ cases=(
     t_holder_falls_back_to_asking_every_host
     t_holder_names_down_hosts_when_none_holds
     t_holder_gives_up_on_a_hung_host_with_exit_5
+    t_holder_bound_needs_no_pkill
     t_holder_refuses_when_two_hosts_hold_it
     t_holder_names_this_docker_when_it_did_not_answer
     t_run_builds_the_remote_command_from_fixed_words

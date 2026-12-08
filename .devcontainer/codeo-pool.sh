@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 17
+# codeo-template: 18
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -77,7 +77,7 @@ ENVIRONMENT
   CODEO_SERVE_HOME  where serve.conf, pool.conf and the known_hosts files live (default $CODEO_HOME, else ~/codeo)
   CODEO_HOME        the codeo home when CODEO_SERVE_HOME is not set
   Who the containers belong to is your GitHub login, as gh api user answers it; CODEO_OWNER is not read.
-  CODEO_POOL_TIMEOUT seconds a pool host gets to answer holder's lookup before it is abandoned (digits; default 20)
+  CODEO_POOL_TIMEOUT seconds a pool host gets to answer holder's lookup before it is abandoned (a positive number of seconds; default 20, 0 and anything else is 20)
   CODEO_TRACK       the codeo-track.sh holder reads the tracking comment with (default: the one beside this script)
   CODEO_REPO_URL    the repository whose issue comments holder reads (default https://github.com/kbajpai/codeo.git)
 
@@ -483,8 +483,8 @@ bounded() {
         sp=$!
         trap 'kill "$sp" 2>/dev/null; exit 1' TERM
         wait "$sp"
-        pkill -P "$pid" 2>/dev/null # (a function's own ssh child, which would keep the output open)
         kill "$pid" 2>/dev/null
+        exit 0 # reaching here at all is the bound passing, whether or not the command was still there to kill
     ) >/dev/null 2>&1 &
     wd=$!
     wait "$pid" 2>/dev/null || rc=$?
@@ -493,7 +493,7 @@ bounded() {
     if [[ "$wrc" == 0 ]]; then return 124; fi
     return "$rc"
 }
-# pool_timeout: CODEO_POOL_TIMEOUT when it is digits and not zero, else 20 (seconds).
+# pool_timeout: CODEO_POOL_TIMEOUT when it is a positive number, else 20 (seconds).
 pool_timeout() {
     local t=${CODEO_POOL_TIMEOUT:-20}
     [[ "$t" =~ ^[0-9]+$ ]] && ((10#$t > 0)) || t=20
@@ -503,7 +503,13 @@ pool_timeout() {
 # 6 when it was reached but its docker did not answer within CODEO_POOL_TIMEOUT seconds.
 holds_on() {
     local ans brc=0
-    ans=$(bounded "$(pool_timeout)" remote "$1" "$2" "$3" "holds $4" 2>/dev/null) || brc=$?
+    # ssh itself is the backgrounded command (not the remote function around it), so the bound kills it and nothing keeps
+    # the output open; no pkill is needed.
+    if [[ "$3" == 22 ]]; then
+        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$1@$2" "bash -lc 'codeo serve holds $4'" </dev/null 2>/dev/null) || brc=$?
+    else
+        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$3" -- "$1@$2" "bash -lc 'codeo serve holds $4'" </dev/null 2>/dev/null) || brc=$?
+    fi
     if [[ "$brc" == 124 ]]; then return 6; fi
     if [[ "$brc" != 0 ]]; then return 2; fi
     case "$ans" in *'serve: holds '*) return 0 ;; *) return 1 ;; esac

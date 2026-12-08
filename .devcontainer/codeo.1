@@ -1,4 +1,4 @@
-.\" codeo-template: 28
+.\" codeo-template: 29
 .TH CODEO 1 "2026-12-06" "codeo 1.1.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -210,7 +210,7 @@ The command also uses it, defaulting to the repository's main branch, to fetch a
 Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/codeo\fR).
 .TP
 .B CODEO_POOL_TIMEOUT
-Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (digits; default 20, anything else is 20).
+Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (a positive number; default 20, 0 and anything else is 20).
 .TP
 .B CODEO_SERVE_PORT
 The sshd port the home container connects to (default 22), read by \fBcodeo serve install\fR.
