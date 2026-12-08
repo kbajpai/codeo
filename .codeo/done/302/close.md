@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Phase 1, stopped at step 3. QC's latest round (round 1) is clear, the tree is clean, nothing is ahead of or behind `origin/docs/302-make-codeo-issue-add-how`, and `git merge-tree` against `origin/main` is clean. `overlap.sh 302` printed one overlap with #290, not yet raised in this issue's dossiers: Q1 is open. Nothing is archived and no pull request is opened. Next: answer Q1, then `/codeo:close` again.
+Phase 1, resumed after Q1 was answered (proceed and coordinate). QC's latest round (round 1) is clear, the tree is clean, nothing is ahead of or behind `origin/docs/302-make-codeo-issue-add-how`, and `git merge-tree` against `origin/main` is clean. `overlap.sh 302` printed one overlap with #290, not yet raised in this issue's dossiers: Q1 is open. Nothing is archived and no pull request is opened. Next: answer Q1, then `/codeo:close` again.
 
 ## Questions
 
@@ -18,7 +18,7 @@ Phase 1, stopped at step 3. QC's latest round (round 1) is clear, the tree is cl
 **Options:** proceed and coordinate (recommended: #290 already agreed to run beside this change, and the hunks are in different sections of the page) · sequence after #290 · re-scope.
 
 **Answer:**
-
+Proceed and coordinate (engineer, in the conversation, 2026-12-08: "proceed and coordinate").
 
 ## Notes
 
