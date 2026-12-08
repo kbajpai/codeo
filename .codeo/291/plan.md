@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploration is done: every finding the issue lists was re-checked against the tree at `e842499`. Most are still present. F41 (WSL message), F23 (ssh 255 text), F26 (owner derivation), F29 (indented `remove`) and the README half of F16 are already fixed, and the plan will not touch them. Seven decisions are the engineer's (Q1-Q7 below). Nothing is drafted until they are answered.
+Q1-Q8 are answered (the engineer took every recommendation). The draft plan is written to `.codeo/291/plan-draft.md` and waits for review. Exploration was done: every finding the issue lists was re-checked against the tree at `e842499`. Most are still present. F41 (WSL message), F23 (ssh 255 text), F26 (owner derivation), F29 (indented `remove`) and the README half of F16 are already fixed, and the plan will not touch them. Seven decisions are the engineer's (Q1-Q7 below). Nothing is drafted until they are answered.
 
 ## Questions
 
@@ -22,7 +22,7 @@ Exploration is done: every finding the issue lists was re-checked against the tr
 - *Split into two issues:* the second waits for the first to merge, because of the stamps.
 
 **Answer:**
-
+One plan, one branch, tasks ordered service first, then pool, docs last (engineer, 2026-12-08: "Go with your picks").
 ### Q2 — How do two same-codename installs with different `CODEO_HOME` keep separate keys? (#267 F25)
 
 **Why it matters:** this is acceptance criterion 3 and decides whether any volume is renamed. Today the volume is `codeo-serve-<owner>` for every install of a codename, so the second `install` overwrites the first's private key while its `authorized_keys` line still points at the old public key. `codeo home` mounts that same volume, so whatever name `install` picks, `codeo-container.sh` must compute the same one.
@@ -33,7 +33,7 @@ Exploration is done: every finding the issue lists was re-checked against the tr
 - *C. Name every volume with the hash:* uniform, but every existing install must uninstall and install again.
 
 **Answer:**
-
+A. Suffix the volume name with a short hash of the serve home, only when it is not the default `~/codeo`; `codeo-container.sh home` derives the same suffix (engineer, 2026-12-08: "Go with your picks").
 ### Q3 — How is a hung Docker on a pool host abandoned, and after how long? (#268 F39, acceptance criterion 1)
 
 **Why it matters:** `ssh` only bounds the connect (`ConnectTimeout`); the service's `docker inspect`, `docker exec` and `docker ps` have no bound, and stock macOS has no `timeout` command, so a `timeout 20 …` wrapper cannot be the answer on its own. `ServerAliveInterval` does not help while sshd stays alive. The answer sets the stated timeout the criterion asks for.
@@ -44,7 +44,7 @@ Exploration is done: every finding the issue lists was re-checked against the tr
 - *C. Both A and B.* Most robust, roughly twice the code and tests.
 
 **Answer:**
-
+A. Bound the client's calls with a bash 3.2 watchdog, 20 seconds by default, `CODEO_POOL_TIMEOUT` to change it; `start` stays unbounded; the exit-5 message names `--sandbox` (engineer, 2026-12-08: "Go with your picks").
 ### Q4 — How should concurrent `start` requests for one issue be serialised? (#267 F31)
 
 **Why it matters:** the service must run on macOS bash 3.2, where `flock` does not exist (`codeo` and `session-title.sh` use it, the service never has). This picks the lock mechanism and its stale-lock rule.
@@ -54,7 +54,7 @@ Exploration is done: every finding the issue lists was re-checked against the tr
 - *B. `flock` when present, none otherwise:* shorter, but the race stays open on exactly the platform the service was just extended to.
 
 **Answer:**
-
+A. A `mkdir` lock per issue under the serve home, holder's pid inside, stale lock taken over (engineer, 2026-12-08: "Go with your picks").
 ### Q5 — Should the key line get a `from=` source restriction? (#267 F4, left open at intake)
 
 **Why it matters:** `restrict,command=…` is the whole protection today, and the README already says a copied key works from any machine that reaches sshd. A `from=` would narrow that, but the home container reaches the local host through the Docker bridge (subnet differs per engine and platform) and reaches pool hosts from the home machine's address (often NAT'd), so no single pattern is right.
@@ -65,7 +65,7 @@ Exploration is done: every finding the issue lists was re-checked against the tr
 - *Always write the bridge subnet for the local host:* breaks on any engine whose bridge differs, which `check` cannot detect.
 
 **Answer:**
-
+Leave it and keep the documented caveat; no `from=` option (engineer, 2026-12-08: "Go with your picks").
 ### Q6 — What owns the volume key: the hard-coded `chown 1000:1000`, or the image's real UID? (#267 round-1 F8, left open at intake)
 
 **Why it matters:** `.devcontainer/Dockerfile` has `ARG USER_UID=1000`; an image built with another UID cannot read the key and every request silently falls back (exit 3). Nothing in the repository passes another UID today, so this only bites someone who edits the Dockerfile default or builds by hand.
@@ -75,7 +75,7 @@ Exploration is done: every finding the issue lists was re-checked against the tr
 - *B. Keep 1000 and document it* in the README and the Dockerfile's `USER_UID` comment: no code.
 
 **Answer:**
-
+A. Read the UID from the home image, pass it on stdin to the volume writer, fall back to 1000 (engineer, 2026-12-08: "Go with your picks").
 ### Q7 — Should `lock_taken` check that `.codeo/active` names issue N? (#267 round-1 F9, left open at intake)
 
 **Why it matters:** today it only checks that the file is non-empty. A container cloned on N's branch always has N's lock, so the risk is low, but a start would report "lock taken" for a stale or foreign lock.
@@ -85,7 +85,7 @@ Exploration is done: every finding the issue lists was re-checked against the tr
 - *No, keep the non-empty test* and record the decision in the code comment.
 
 **Answer:**
-
+Yes: `lock_taken` checks that `.codeo/active` names issue N (engineer, 2026-12-08: "Go with your picks").
 ### Q8 — How does "a caller without the key is refused" get an automated test? (#267 F34, acceptance criterion 2)
 
 **Why it matters:** this container has `ssh` and `ssh-keygen` but neither `sshd` nor `docker`, and the existing serve tests never touch ssh at all. A real refusal is `sshd`'s act, so only a test that runs a real `sshd` proves it.
@@ -96,7 +96,7 @@ Exploration is done: every finding the issue lists was re-checked against the tr
 - *C. Structural test only:* does not refuse anyone; it would not meet the criterion's wording.
 
 **Answer:**
-
+A. A real-`sshd` test that skips when `sshd` is absent, plus a structural test of the key line that always runs; no change to the dev image (engineer, 2026-12-08: "Go with your picks").
 ## Notes
 
 Decisions I will take without asking, each stated here so the draft can be checked against them:
