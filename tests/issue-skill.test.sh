@@ -140,6 +140,11 @@ must_contain 'a failed edit never fails the filing' 'A failed `fill` or `PATCH` 
 must_contain 'the report names the two retry commands' 'the two commands that retry it'
 must_follow 'add runs before the engineer approves' 'scripts/issue-start.sh" add' 'approves the section too'
 must_follow 'fill runs after the create call' 'After the create call' 'scripts/issue-start.sh" fill <N>'
+must_contain 'the create files the body with the section' '-F body=@<body with section>'
+must_contain 'the PATCH runs only after fill exited 0' 'PATCH runs only after `fill` exited 0'
+must_contain 'a failed fill skips the PATCH' 'when `fill` fails the PATCH is not run'
+must_contain 'the template comment is not copied' 'is not copied into the body'
+must_contain 'the report quotes the retry commands filled in' 'with `<N>` and the file paths filled in'
 doc_has 'the inventory states issue-11' docs/skills-inventory.md '[issue-11] Every issue the skill files gets the start section from issue-start.sh'
 
 if ((failures)); then

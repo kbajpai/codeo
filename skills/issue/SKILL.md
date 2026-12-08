@@ -127,7 +127,7 @@ is the container the message names.
    ```
 
    The body has no start section when drafted: step 6 adds it with `issue-start.sh`, and it is never
-   written here by hand.
+   written here by hand. The comment line in the template is a drafting note and is not copied into the body.
 
    <!-- rule: issue-05 -->
    Acceptance criteria are checkable outcomes ("returns 404 when X"), not a contract spec — if a
@@ -213,19 +213,19 @@ is the container the message names.
    Use the REST endpoint, not `gh issue create`: `gh issue create` has no flag for the Issue Type
    and the endpoint takes it, and the response's `number` and `html_url` are the issue — take them
    from it, never reconstruct them. Read the owner and name as above, write the body to a file,
-   then:
+   then (the body is the one with the section from step 6, never the body before it):
 
    ```bash
    OWNER=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .repo.owner)
    NAME=$(bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .repo.name)
-   gh api "repos/$OWNER/$NAME/issues" -f title='<title>' -F body=@<body file> \
+   gh api "repos/$OWNER/$NAME/issues" -f title='<title>' -F body=@<body with section> \
      -f type='<type from issue-types>' -f 'labels[]=<label>' -f 'labels[]=<label>'
    ```
 
    When `issue-types` printed nothing, leave `-f type=…` out of the call entirely:
 
    ```bash
-   gh api "repos/$OWNER/$NAME/issues" -f title='<title>' -F body=@<body file> \
+   gh api "repos/$OWNER/$NAME/issues" -f title='<title>' -F body=@<body with section> \
      -f 'labels[]=<label>' -f 'labels[]=<label>'
    ```
 
@@ -233,14 +233,14 @@ is the container the message names.
    `label list` printed it. When it did not, file the issue without it. A missing priority label never fails the filing: the report names the missing label and the command that creates it,
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" label create '<label>'`, and says the issue has no priority label.
 
-   After the create call, with the `number` from the response, edit the issue once:
+   After the create call, with the `number` from the response, edit the issue once. The PATCH runs only after `fill` exited 0; when `fill` fails the PATCH is not run, because its output file is empty or partial and would blank the body:
    ```bash
    bash "${CLAUDE_PLUGIN_ROOT}/scripts/issue-start.sh" fill <N> <body with section> > <filled body>
    gh api -X PATCH "repos/$OWNER/$NAME/issues/<N>" -F body=@<filled body>
    ```
 
    <!-- rule: issue-11 -->
-   A failed `fill` or `PATCH` never fails the filing: the issue exists, so its number is reported as usual, and handed back to a caller, with the line the command printed and the two commands that retry it, so the engineer can run them.
+   A failed `fill` or `PATCH` never fails the filing: the issue exists, so its number is reported as usual, and handed back to a caller, with the line the command printed and the two commands that retry it, quoted with `<N>` and the file paths filled in, so the engineer can run them. When `fill` failed, those lines are the `fill` line and the retry commands, and no PATCH ran.
 
    This needs nothing but `gh`'s login, so it works the same on any machine; no GitHub MCP server
    is involved anywhere in this skill.
