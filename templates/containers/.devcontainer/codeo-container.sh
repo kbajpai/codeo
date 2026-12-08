@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 19
+# codeo-template: 20
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -590,10 +590,14 @@ serve_suffix() {
     local sum
     [[ "$1" != "$HOME/@CODENAME@" ]] || return 0
     if command -v shasum >/dev/null 2>&1; then
-        sum=$(printf '%s' "$1" | shasum -a 256)
+        sum=$(printf '%s' "$1" | shasum -a 256) || sum=''
+    elif command -v sha256sum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$1" | sha256sum) || sum=''
     else
-        sum=$(printf '%s' "$1" | sha256sum)
+        sum=''
     fi
+    # Callers run this in a command substitution and must test its status: an empty hash would share one volume.
+    [[ -n "$sum" ]] || { echo 'need shasum or sha256sum to name the volume' >&2; return 1; }
     printf -- '-%s' "${sum:0:8}"
 }
 
@@ -603,7 +607,7 @@ serve_suffix() {
 # container, and the volumes are never removed. With fresh_only
 # (issue) a container that exists and is not being rebuilt is refused rather than reused.
 ensure_container() {
-    local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug replaced=0 mounted
+    local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug sfx replaced=0 mounted
     case "$suffix" in [0-9]*) tracked=1; n=$suffix; kind=issue ;; esac
     override_owner=''
     if [[ "$state" != missing ]]; then owner_gate "$name"; fi
@@ -611,6 +615,9 @@ ensure_container() {
     # A container let through with --override keeps its owner's label and credential volumes.
     if [[ -n "$override_owner" ]]; then owner=$override_owner; fi
     slug=$(owner_slug "$owner") || exit 1
+    # Before any change: no hash tool refuses here, rather than after the old container is removed.
+    sfx=""
+    if [[ $kind == home ]]; then sfx=$(serve_suffix "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}") || exit 1; fi
     if [[ "$fresh_only" == 1 && "$rebuild" == 0 && "$state" != missing ]]; then
         n=$suffix
         if [[ "$tracked" == 1 ]]; then echo "codeo-container: warning: $name already exists on this host ($state)" >&2; fi
@@ -666,7 +673,7 @@ ensure_container() {
     local -a extra
     if [[ $kind == home ]]; then
         extra[0]=-v
-        extra[1]=@CODENAME@-serve-$slug$(serve_suffix "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/@CODENAME@}}"):/home/dev/.config/codeo-serve:ro
+        extra[1]=@CODENAME@-serve-$slug$sfx:/home/dev/.config/codeo-serve:ro
         extra[2]=--add-host=host.docker.internal:host-gateway
     fi
     docker run -d --init --name "$name" --hostname "$name" --memory=4g ${extra[@]+"${extra[@]}"} \

@@ -645,6 +645,27 @@ t_a_second_codeo_home_gets_its_own_volume() {
     [[ "$out" == *"volume $vb: "* ]] || fail "b check: $out"
 }
 
+t_a_missing_hash_tool_refuses_a_non_default_home() {
+    inst_reset
+    local nodocker t home_before
+    nodocker="$scratch/nohash"
+    rm -rf "$nodocker"
+    mkdir -p "$nodocker"
+    for t in "$scratch/bin"/*; do ln -s "$t" "$nodocker/${t##*/}"; done
+    for t in bash dirname basename mktemp rm cat tail head mv cp chmod id env sleep tr grep sed awk date mkdir ln touch printf cut sort wc tee readlink kill ps ls find sh hostname; do
+        if [[ ! -e "$nodocker/$t" ]] && command -v "$t" >/dev/null 2>&1; then ln -s "$(command -v "$t")" "$nodocker/$t"; fi
+    done
+    rm -f "$nodocker/shasum" "$nodocker/sha256sum"
+    : >"$calls"
+    rc=0
+    env -u CODEO_SERVE_HOME CODEO_HOME="$scratch/a" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$nodocker" "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
+    err=$(<"$scratch/err")
+    [[ "$rc" != 0 ]] || fail "install went on without a hash tool"
+    [[ "$err" == *"need shasum or sha256sum to name the volume"* ]] || fail "no refusal text: $err"
+    ! grep -q '^docker run' "$calls" || fail "a volume was written: $(<"$calls")"
+}
+
 t_install_is_idempotent() {
     inst_reset
     inst install
@@ -1431,6 +1452,7 @@ cases=(
     t_install_writes_one_restricted_line
     t_default_home_keeps_the_volume_name
     t_a_second_codeo_home_gets_its_own_volume
+    t_a_missing_hash_tool_refuses_a_non_default_home
     t_install_is_idempotent
     t_install_key_not_in_arguments
     t_install_and_check_use_the_legacy_home_image

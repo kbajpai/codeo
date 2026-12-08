@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 30
+# codeo-template: 31
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -413,17 +413,22 @@ serve_suffix() {
     local sum
     [[ "$1" != "$HOME/@CODENAME@" ]] || return 0
     if command -v shasum >/dev/null 2>&1; then
-        sum=$(printf '%s' "$1" | shasum -a 256)
+        sum=$(printf '%s' "$1" | shasum -a 256) || sum=''
+    elif command -v sha256sum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$1" | sha256sum) || sum=''
     else
-        sum=$(printf '%s' "$1" | sha256sum)
+        sum=''
     fi
+    # Callers run this in a command substitution and must test its status: an empty hash would share one volume.
+    [[ -n "$sum" ]] || { echo 'need shasum or sha256sum to name the volume' >&2; return 1; }
     printf -- '-%s' "${sum:0:8}"
 }
 init_names() {
-    local slug raw
+    local slug raw sfx
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
-    serve_volume="@CODENAME@-serve-$slug$(serve_suffix "$(serve_home)")"
+    sfx=$(serve_suffix "$(serve_home)") || exit 1
+    serve_volume="@CODENAME@-serve-$slug$sfx"
     home_image="@CODENAME@-dev:@CODENAME@-$slug-home"
 }
 

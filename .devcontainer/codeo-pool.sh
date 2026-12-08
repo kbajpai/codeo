@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 12
+# codeo-template: 13
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -157,17 +157,22 @@ serve_suffix() {
     local sum
     [[ "$1" != "$HOME/codeo" ]] || return 0
     if command -v shasum >/dev/null 2>&1; then
-        sum=$(printf '%s' "$1" | shasum -a 256)
+        sum=$(printf '%s' "$1" | shasum -a 256) || sum=''
+    elif command -v sha256sum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$1" | sha256sum) || sum=''
     else
-        sum=$(printf '%s' "$1" | sha256sum)
+        sum=''
     fi
+    # Callers run this in a command substitution and must test its status: an empty hash would share one volume.
+    [[ -n "$sum" ]] || { echo 'need shasum or sha256sum to name the volume' >&2; return 1; }
     printf -- '-%s' "${sum:0:8}"
 }
 init_names() {
-    local slug raw
+    local slug raw sfx
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
-    serve_volume="codeo-serve-$slug$(serve_suffix "$(serve_home)")"
+    sfx=$(serve_suffix "$(serve_home)") || exit 1
+    serve_volume="codeo-serve-$slug$sfx"
     home_image="codeo-dev:codeo-$slug-home"
 }
 choose_image() {
