@@ -1,4 +1,5 @@
 issue	role-guard	None; the skill runs wherever it is invoked.
+issue	start-section	The default text in lib/issue-start.md: the six start paths and the Ready-first sentence.
 plan	role-guard	None; the skill runs wherever it is invoked.
 plan	plan-shape	Use the generic plan shape in the skill.
 plan	proof-of-done	The suite's filter with {} replaced by the name of the test the task writes; a suite without filter has no single-test form and its whole test command is the proof. With no suites configured, the task names its proof command in full.

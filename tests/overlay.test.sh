@@ -196,7 +196,17 @@ env_header_documents_parallel_and_deploy() {
     grep -Eq '(^|[^a-z])deploy([^a-z]|$)' <<<"$header" || fail "env.sh header lacks deploy"
 }
 
-for c in implement_points_are_registered_and_absent qc_points_are_registered_and_absent close_points_are_registered_and_absent env_header_documents_parallel_and_deploy unreadable_overlay_exits_1_one_line unreadable_registry_exits_1_one_line heading_at_eof_without_newline_is_found heading_with_extra_words_does_not_match heading_inside_a_code_fence_ends_the_section \
+issue_start_section_is_registered() {
+    local repo; repo=$(make_repo)
+    run_overlay "$repo" issue start-section
+    [[ "$rc" -eq 3 && -z "$out" ]] || fail "issue start-section absent rc=$rc out=$out err=$err"
+    write_overlay "$repo" issue '## start-section\n\nStart with `codeo go <N>`.\n'
+    run_overlay "$repo" issue start-section
+    [[ "$rc" -eq 0 ]] || fail "issue start-section present rc=$rc err=$err"
+    [[ "$out" == 'Start with `codeo go <N>`.' ]] || fail "issue start-section out=$out"
+}
+
+for c in issue_start_section_is_registered implement_points_are_registered_and_absent qc_points_are_registered_and_absent close_points_are_registered_and_absent env_header_documents_parallel_and_deploy unreadable_overlay_exits_1_one_line unreadable_registry_exits_1_one_line heading_at_eof_without_newline_is_found heading_with_extra_words_does_not_match heading_inside_a_code_fence_ends_the_section \
     present_section_is_printed_trimmed absent_file_exits_3_silently empty_section_exits_3 \
     missing_section_exits_3 unknown_pair_exits_2_one_line regex_characters_in_a_point_are_literal \
     crlf_file_is_normalised duplicate_section_exits_4_naming_lines section_ends_at_next_heading; do
