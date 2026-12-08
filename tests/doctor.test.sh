@@ -197,7 +197,7 @@ doctor_ruleset_tags_not_checked_row_survives_unreadable_rulesets() {
     grep -q '^fail ruleset-tags: could not read rulesets of acme/widgets' <<<"$out" || fail "own pin, list unreadable: $out"
     GH_RULESET_FAIL=1 run
     grep -q '^fail ruleset-tags: could not read ruleset 1 of acme/widgets' <<<"$out" || fail "own pin, ruleset unreadable: $out"
-    nogh=$(path_without gh)
+    nogh=$(path_without_names gh)
     echo "$healthy" > .codeo/config.json
     PATH="$nogh" run
     grep -qxF 'ok ruleset-tags: not checked, no plugin.repo is set' <<<"$out" || fail "unset pin, no gh: $out"
@@ -303,7 +303,7 @@ doctor_agy_never_fails_when_the_stub_errors() {
 
 doctor_agy_without_timeout_still_reports_installed() {
     jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
-    local saved=$PATH; PATH=$(path_without timeout)
+    local saved=$PATH; PATH=$(path_without_names timeout)
     ! PATH=$PATH command -v timeout >/dev/null 2>&1 || fail "the test PATH still has timeout"
     AGY_STUB_MODE=ok run
     PATH=$saved
@@ -1263,7 +1263,7 @@ doctor_plugin_allow_asks_origin_when_origin_head_is_unset() {
 }
 
 # A directory of symlinks to every tool the real PATH has except $1, to run a case on a machine without it.
-path_without() {
+path_without_names() {
     local d f dir="$work/without-$1"
     rm -rf "$dir"; mkdir -p "$dir"
     for d in $(tr ':' ' ' <<<"$PATH"); do
@@ -1277,7 +1277,7 @@ path_without() {
 # Stock macOS has no `timeout`: the ls-remote fallback runs without it, as scripts/live.sh does.
 doctor_plugin_allow_asks_origin_without_timeout() {
     local nobin
-    nobin=$(path_without timeout)
+    nobin=$(path_without_names timeout)
     rm -rf "$work/origin.git" "$work/origin-seed"
     PATH="$nobin" command -v timeout >/dev/null 2>&1 && fail "the test PATH still has timeout"
     git init -q -b main "$work/origin-seed"
