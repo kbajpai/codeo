@@ -7,7 +7,7 @@
 #       <dest-dir>. Use PATH="$stubs:$(path_without "$mirror" agy)". It reads PATH when called and
 #       writes no directory name of its own.
 path_without() {
-    local dest=$1 dir f name skip
+    local dest=$1 dir f name skip n
     shift
     mkdir -p "$dest"
     # shellcheck disable=SC2086  # PATH entries are split on purpose; a directory name with a space is not supported

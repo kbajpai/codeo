@@ -9,6 +9,9 @@ set -euo pipefail
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
+# The machine's git configuration (a signing key, a template directory) must not change a result.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch/xdg"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/review.sh"
@@ -736,7 +739,7 @@ run_works_without_timeout_and_never_calls_it_not_installed() {
 
 run_and_manifest_refuse_a_bad_setting_with_exit_2() {
     local repo work log mode extra
-    for extra in '"timeout":0' '"repoContext":"yes"'; do
+    for extra in '"timeout":0' '"timeout":false' '"timeout":""' '"model":false' '"effort":""' '"repoContext":"yes"'; do
         repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",$extra}}")
         work=$(mktemp -d -p "$scratch")
         log="$work/log"
@@ -751,6 +754,58 @@ run_and_manifest_refuse_a_bad_setting_with_exit_2() {
             assert_eq "$mode $extra log" "" "$(cat "$log")"
         done
     done
+}
+
+settings_rejects_a_false_or_empty_timeout() {
+    local repo extra
+    for extra in '"timeout":false' '"timeout":""' '"timeout":"90"' '"timeout":null'; do
+        repo=$(new_repo "{\"agy\":{$extra}}")
+        run_settings "$repo"
+        if [[ "$extra" == '"timeout":null' ]]; then
+            assert_eq "exit $extra" 0 "$rc"
+        else
+            assert_eq "exit $extra" 2 "$rc"
+            assert_eq "message $extra" "codeo: review.agy.timeout must be a positive integer" "$out"
+        fi
+    done
+}
+
+run_repo_context_counts_without_gnu_find_or_unpadded_wc() {
+    local repo work log shims real_find real_wc mout mrc=0
+    repo_with_stub true
+    shims="$scratch/shims-$RANDOM"
+    mkdir -p "$shims"
+    real_find=$(command -v find)
+    real_wc=$(command -v wc)
+    # A find that rejects -printf the way BSD find does, and a wc that pads its numbers the way BSD wc does.
+    printf '#!/bin/sh\nfor a in "$@"; do\n  if [ "$a" = -printf ]; then echo "find: -printf: unknown primary or operator" >&2; exit 1; fi\ndone\nexec %s "$@"\n' "$real_find" > "$shims/find"
+    printf '#!/bin/sh\n%s "$@" | sed '"'"'s/^\\([0-9][0-9]*\\)/        \\1/'"'"'\n' "$real_wc" > "$shims/wc"
+    chmod +x "$shims/find" "$shims/wc"
+    printf 'abcde' > "$repo/a.txt"
+    printf 'fgh' > "$repo/b.txt"
+    git -C "$repo" add a.txt b.txt
+    git -C "$repo" commit -q -m init
+    echo c > "$work/criteria.md"
+    mout=$(cd "$repo" && PATH="$shims:$PATH" bash "$script" manifest qc "$work/criteria.md" 2>&1) || mrc=$?
+    assert_eq exit 0 "$mrc"
+    [[ "$mout" == *"repository copy: 2 files, 8 bytes"* ]] || assert_eq counts "repository copy: 2 files, 8 bytes" "$mout"
+    [[ "$mout" == *"criteria.md  2 bytes"* ]] || assert_eq input-bytes "criteria.md  2 bytes" "$mout"
+    [[ "$mout" == *"total 10 bytes"* ]] || assert_eq total "total 10 bytes" "$mout"
+}
+
+run_refuses_a_tmpdir_inside_the_repository() {
+    local repo work log rc2=0 out2
+    repo_with_stub false
+    mkdir -p "$repo/tmp"
+    echo c > "$work/criteria.md"
+    out2=$(cd "$repo" && TMPDIR="$repo/tmp" AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" run qc "$work/criteria.md" 2>&1) || rc2=$?
+    assert_eq exit 2 "$rc2"
+    assert_eq message "codeo: TMPDIR is inside the repository; set it outside" "$out2"
+    assert_eq log "" "$(cat "$log")"
+    assert_eq left-behind 0 "$(find "$repo/tmp" -mindepth 1 | wc -l | tr -d ' ')"
+    rc2=0
+    out2=$(cd "$repo" && TMPDIR="$repo/tmp" bash "$script" manifest qc "$work/criteria.md" 2>&1) || rc2=$?
+    assert_eq manifest-exit 2 "$rc2"
 }
 
 usage_error_exits_2() {
@@ -778,7 +833,7 @@ no_agy_on_the_test_path() {
     assert_eq agy "" "$(command -v agy || true)"
 }
 
-for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2; do
+for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 settings_rejects_a_false_or_empty_timeout run_repo_context_counts_without_gnu_find_or_unpadded_wc run_refuses_a_tmpdir_inside_the_repository usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2; do
     case_desc=$c
     "$c"
 done

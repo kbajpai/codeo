@@ -54,12 +54,23 @@ bad_setting() {
     exit 2
 }
 
-# agy_setting <key> <default>: review.agy.<key>, or the default when absent. A boolean false is a
-# value, not an absence, so it is read with jq's own default rather than codeo_cfg's empty test.
+# agy_setting <key> <default>: review.agy.<key>, or the default when the key is absent or null. The
+# key's own text is read, because jq's // would treat a false or an empty value as absent: a string
+# key (command, model, effort) must be a non-empty string, timeout a number, and anything else is
+# refused with exit 2 rather than replaced by the default.
 agy_setting() {
-    local value
-    value=$(codeo_cfg ".review.agy.$1 // empty" || true)
-    printf '%s\n' "${value:-$2}"
+    local value kind=string
+    [[ "$1" == timeout ]] && kind=number
+    value=$(codeo_cfg ".review.agy.$1 | if . == null then \"absent\" elif type == \"$kind\" and . != \"\" then \"ok\" + tostring else \"bad\" end" || true)
+    case "$value" in
+        absent | "") printf '%s\n' "$2" ;;
+        ok*) printf '%s\n' "${value#ok}" ;;
+        *) if [[ "$kind" == number ]]; then
+            bad_setting "review.agy.$1 must be a positive integer"
+        else
+            bad_setting "review.agy.$1 must be a non-empty string"
+        fi ;;
+    esac
 }
 
 # agy_command: review.agy.command. A value with a slash is a path, resolved against the caller's
@@ -67,7 +78,7 @@ agy_setting() {
 # starts the command. A bare name is left for PATH.
 agy_command() {
     local command
-    command=$(agy_setting command agy)
+    command=$(agy_setting command agy) || exit $?
     if [[ "$command" == */* && "$command" != /* ]]; then
         command=$(realpath -m -- "$command" 2> /dev/null || echo "$PWD/$command")
     fi
@@ -76,10 +87,11 @@ agy_command() {
 
 settings() {
     local command model effort timeout repo_context
-    command=$(agy_command)
-    model=$(agy_setting model "")
-    effort=$(agy_setting effort "")
-    timeout=$(agy_setting timeout 600)
+    # exit, not a bare assignment: settings runs on the left of ||, where errexit is off.
+    command=$(agy_command) || exit $?
+    model=$(agy_setting model "") || exit $?
+    effort=$(agy_setting effort "") || exit $?
+    timeout=$(agy_setting timeout 600) || exit $?
     [[ "$timeout" =~ ^[1-9][0-9]*$ ]] || bad_setting "review.agy.timeout must be a positive integer"
     # jq's // treats false as absent, so read the key's own text.
     repo_context=$(codeo_cfg '.review.agy.repoContext | if . == null then "false" elif type == "boolean" then tostring else "bad" end' || true)
@@ -94,8 +106,9 @@ settings() {
 # timeout (124) or a probe that could not run (126, 127) is "unknown", as is an absent command.
 status() {
     local command model installed=no signin=unknown claude=no rc=0
-    command=$(agy_command)
-    model=$(agy_setting model "")
+    # status never fails: a setting that settings refuses reads as its default here.
+    command=$(agy_command 2> /dev/null) || command=agy
+    model=$(agy_setting model "" 2> /dev/null) || model=""
     if [[ "$command" == */* ]]; then
         [[ -x "$command" && -f "$command" ]] && installed=yes
     elif command -v -- "$command" > /dev/null 2>&1; then
@@ -309,6 +322,12 @@ run() {
     trap 'exit 130' INT
     trap 'exit 143' TERM
     scratch=$(mktemp -d)
+    top=$(git rev-parse --show-toplevel 2> /dev/null || true)
+    if [[ -n "$top" ]]; then
+        case "$(cd "$scratch" && pwd -P)/" in
+            "$(cd "$top" && pwd -P)"/*) bad_setting "TMPDIR is inside the repository; set it outside" ;;
+        esac
+    fi
     out_file=$(mktemp)
     mkdir "$scratch/input"
     local total=0 repo_files=0 repo_bytes=0 export_err
@@ -318,7 +337,7 @@ run() {
         base=$(basename -- "$f")
         cp -- "$(realpath -- "$f")" "$scratch/input/$base"
         guard_header "$scratch/input/$base" "$f"
-        bytes=$(wc -c < "$scratch/input/$base")
+        bytes=$(wc -c < "$scratch/input/$base" | tr -d ' ')
         total=$((total + bytes))
         lines+=("review:   $base  $bytes bytes")
     done
@@ -334,8 +353,9 @@ run() {
         }
         rm -f "$scratch/repo.tar"
         strip_dossiers "$scratch/repo"
-        repo_files=$(find "$scratch/repo" -type f | wc -l)
-        repo_bytes=$(find "$scratch/repo" -type f -printf '%s\n' | awk '{ s += $1 } END { print s + 0 }')
+        # Portable counts: no -printf (GNU only), and BSD wc pads its numbers with spaces.
+        repo_files=$(find "$scratch/repo" -type f | wc -l | tr -d ' ')
+        repo_bytes=$(find "$scratch/repo" -type f -exec cat {} + | wc -c | tr -d ' ')
         total=$((total + repo_bytes))
         lines+=("review:   repository copy: $repo_files files, $repo_bytes bytes")
     fi
