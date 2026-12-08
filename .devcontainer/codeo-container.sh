@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 18
+# codeo-template: 19
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -583,6 +583,20 @@ check_volume() {
     fi
 }
 
+# serve_suffix <serve home>: empty for the default home ($HOME/codeo), else "-" and the first 8 hex characters of the
+# SHA-256 of the home's path, so installs with different homes keep separate volumes. The same text is in codeo-serve.sh,
+# codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
+serve_suffix() {
+    local sum
+    [[ "$1" != "$HOME/codeo" ]] || return 0
+    if command -v shasum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$1" | shasum -a 256)
+    else
+        sum=$(printf '%s' "$1" | sha256sum)
+    fi
+    printf -- '-%s' "${sum:0:8}"
+}
+
 # ensure_container <name> <suffix> <ref> <rebuild:0|1> <fresh_only:0|1> <yes:0|1> <state>: leave the container <name>
 # (found by resolve_name for <suffix>, home or an issue number; <state> is what it found) running, creating it
 # (and its image) when missing. --rebuild builds the new image and checks the volume first, then removes the old
@@ -652,7 +666,7 @@ ensure_container() {
     local -a extra
     if [[ $kind == home ]]; then
         extra[0]=-v
-        extra[1]=codeo-serve-$slug:/home/dev/.config/codeo-serve:ro
+        extra[1]=codeo-serve-$slug$(serve_suffix "${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}"):/home/dev/.config/codeo-serve:ro
         extra[2]=--add-host=host.docker.internal:host-gateway
     fi
     docker run -d --init --name "$name" --hostname "$name" --memory=4g ${extra[@]+"${extra[@]}"} \

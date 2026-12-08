@@ -33,6 +33,8 @@ printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n'
 chmod +x "$scratch/bin/gh"
 export POOL_CALLS="$scratch/calls" POOL_CTL="$scratch/ctl"
 home="$scratch/home"
+# vsuf: the volume suffix of that serve home (not the default): -<first 8 hex of its SHA-256>.
+vsuf=-$(printf '%s' "$home" | sha256sum | cut -c1-8)
 
 pubkey_blob=AAAAC3NzaC1lZDI1NTE5AAAAIPUBKEYBLOB
 hostkey_blob=AAAAC3NzaC1lZDI1NTE5AAAAIHOSTKEYBLOB
@@ -123,7 +125,7 @@ t_add_derives_the_public_key_from_the_volume_only() {
     reset
     run_pool add b eng@10.0.0.5
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    grep -qF 'docker run --rm -v codeo-serve-tester:/d:ro --entrypoint ssh-keygen codeo-dev:codeo-tester-home -y -f /d/id_ed25519' "$POOL_CALLS" ||
+    grep -qF 'docker run --rm -v codeo-serve-tester'"$vsuf"':/d:ro --entrypoint ssh-keygen codeo-dev:codeo-tester-home -y -f /d/id_ed25519' "$POOL_CALLS" ||
         fail "no derivation from the volume: $(docker_calls)"
     if grep -q '^ssh-keygen ' "$POOL_CALLS"; then fail "ssh-keygen ran on the host"; fi
 }
@@ -298,7 +300,7 @@ t_sync_sends_pool_and_known_hosts_on_stdin_only() {
     stdin=$(<"$POOL_CTL/run_stdin")
     [[ "$stdin" == $'2\nlocal eng host.docker.internal 22\nb eng 10.0.0.5 22\nhost.docker.internal ssh-ed25519 LOCALHOSTKEY\n10.0.0.5 ssh-ed25519 '"$hostkey_blob" ]] || fail "stdin: $stdin"
     d=$(docker_calls)
-    [[ "$d" == *'run --rm -i -u 0 -v codeo-serve-tester:/d --entrypoint bash codeo-dev:codeo-tester-home -c '* ]] || fail "docker call: $d"
+    [[ "$d" == *'run --rm -i -u 0 -v codeo-serve-tester'"$vsuf"':/d --entrypoint bash codeo-dev:codeo-tester-home -c '* ]] || fail "docker call: $d"
     [[ "$d" != *10.0.0.5* && "$d" != *LOCALHOSTKEY* && "$d" != *"$hostkey_blob"* && "$d" != *eng* ]] || fail "data in a docker argument: $d"
     grep -qF 'chown 1000:1000' "$POOL_CALLS" || fail "no chown in the script"
     # Run twice: the same stdin, and without serve.conf there is no local entry.

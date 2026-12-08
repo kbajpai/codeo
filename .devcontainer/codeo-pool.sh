@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 11
+# codeo-template: 12
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -150,11 +150,24 @@ owner_slug() {
 serve_volume=""
 home_image=""
 legacy_home_image="codeo-dev:codeo-home"
+# serve_suffix <serve home>: empty for the default home ($HOME/codeo), else "-" and the first 8 hex characters of the
+# SHA-256 of the home's path, so installs with different homes keep separate volumes. The same text is in codeo-serve.sh,
+# codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
+serve_suffix() {
+    local sum
+    [[ "$1" != "$HOME/codeo" ]] || return 0
+    if command -v shasum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$1" | shasum -a 256)
+    else
+        sum=$(printf '%s' "$1" | sha256sum)
+    fi
+    printf -- '-%s' "${sum:0:8}"
+}
 init_names() {
     local slug raw
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
-    serve_volume="codeo-serve-$slug"
+    serve_volume="codeo-serve-$slug$(serve_suffix "$(serve_home)")"
     home_image="codeo-dev:codeo-$slug-home"
 }
 choose_image() {

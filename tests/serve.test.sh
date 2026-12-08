@@ -37,6 +37,8 @@ chmod +x "$scratch/bin/gh"
 echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
 export CODEO_PROC_VERSION="$scratch/proc_version"
 calls="$scratch/calls"
+# vsuf: the volume suffix of the scratch serve home inst uses (not the default home): -<first 8 hex of its SHA-256>.
+vsuf=-$(printf '%s' "$scratch/ihome" | sha256sum | cut -c1-8)
 export SERVE_CALLS="$calls" SERVE_CTL="$scratch/ctl"
 serve_home="$scratch/home"
 # The stubs log every call and take their behaviour from files in $SERVE_CTL: state (what docker inspect
@@ -161,7 +163,7 @@ mk_nodocker() {
     for t in "$scratch/bin"/*; do
         [[ "${t##*/}" == docker ]] || ln -s "$t" "$d/${t##*/}"
     done
-    for t in bash dirname basename mktemp rm cat tail head mv cp chmod id env sleep tr grep sed awk date mkdir ln touch printf cut sort wc tee readlink kill ps ls find sh hostname; do
+    for t in bash dirname basename mktemp rm cat tail head mv cp chmod id env sleep tr grep sed awk date mkdir ln touch printf cut sort wc tee readlink kill ps ls find sh hostname shasum sha256sum; do
         if [[ ! -e "$d/$t" ]] && command -v "$t" >/dev/null 2>&1; then ln -s "$(command -v "$t")" "$d/$t"; fi
     done
     echo "$d"
@@ -592,10 +594,55 @@ t_install_writes_one_restricted_line() {
     grep -qx 'repo_url=https://example.invalid/codeo.git' "$conf" || fail "no repo_url: $(<"$conf")"
     grep -qx "container_script=$repo/.devcontainer/codeo-container.sh" "$conf" || fail "no container_script: $(<"$conf")"
     { grep -qx "user=$(id -un)" "$conf" && grep -qx 'port=22' "$conf"; } || fail "no user or port: $(<"$conf")"
-    grep -q '^docker run --rm -i .*-v codeo-serve-tester:/d ' "$calls" || fail "no volume write: $(<"$calls")"
+    grep -q '^docker run --rm -i .*-v codeo-serve-tester'"$vsuf"':/d ' "$calls" || fail "no volume write: $(<"$calls")"
     grep -q 'BEGIN OPENSSH' "$SERVE_CTL/run_stdin" || fail "the key did not travel on stdin"
     grep -q 'AAAAHOSTKEY' "$SERVE_CTL/run_stdin" || fail "no host key on stdin"
     [[ ! -e "$scratch/ssh/id_ed25519" ]] || fail "private key left in the ssh directory"
+}
+
+t_default_home_keeps_the_volume_name() {
+    inst_reset
+    local h="$scratch/defhome"
+    mkdir -p "$h/codeo"
+    : >"$calls"
+    rc=0
+    env -u CODEO_SERVE_HOME -u CODEO_HOME HOME="$h" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    grep -q '^docker run --rm -i .* -v codeo-serve-tester:/d ' "$calls" || fail "default home renamed the volume: $(<"$calls")"
+}
+
+# inst_home <home> <subcommand>: inst with CODEO_SERVE_HOME unset and CODEO_HOME set to <home>.
+inst_home() {
+    : >"$calls"
+    rc=0
+    env -u CODEO_SERVE_HOME CODEO_HOME="$1" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" "$2" >"$scratch/out" 2>"$scratch/err" || rc=$?
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+}
+
+t_a_second_codeo_home_gets_its_own_volume() {
+    inst_reset
+    mkdir -p "$scratch/a" "$scratch/b"
+    local va vb ka
+    inst_home "$scratch/a" install
+    [[ "$rc" == 0 ]] || fail "a: rc=$rc err=$err"
+    va=$(grep '^docker run --rm -i ' "$calls" | sed -n '1s/.* -v \(codeo-serve-tester[^: ]*\):\/d .*/\1/p')
+    ka=$(<"$scratch/ssh/authorized_keys")
+    inst_home "$scratch/b" install
+    [[ "$rc" == 0 ]] || fail "b: rc=$rc err=$err"
+    vb=$(grep '^docker run --rm -i ' "$calls" | sed -n '1s/.* -v \(codeo-serve-tester[^: ]*\):\/d .*/\1/p')
+    [[ "$va" =~ ^codeo-serve-tester-[0-9a-f]{8}$ ]] || fail "a volume: $va"
+    [[ "$vb" =~ ^codeo-serve-tester-[0-9a-f]{8}$ ]] || fail "b volume: $vb"
+    [[ "$va" != "$vb" ]] || fail "both installs use $va"
+    grep -qxF "$ka" "$scratch/ssh/authorized_keys" || fail "the second install touched the first line: $(<"$scratch/ssh/authorized_keys")"
+    inst_home "$scratch/a" check
+    [[ "$out" == *"volume $va: "* ]] || fail "a check: $out"
+    inst_home "$scratch/b" check
+    [[ "$out" == *"volume $vb: "* ]] || fail "b check: $out"
 }
 
 t_install_is_idempotent() {
@@ -652,7 +699,7 @@ t_uninstall_removes_only_its_line() {
     inst uninstall
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     [[ "$(<"$scratch/ssh/authorized_keys")" == $'ssh-rsa AAAAOTHER me@laptop\nrestrict,command="bash /x/other.sh" ssh-ed25519 AAAAZ other-tool\ncommand="echo hi" ssh-ed25519 AAAA other codeo-serve' ]] || fail "authorized_keys: $(<"$scratch/ssh/authorized_keys")"
-    grep -q '^docker volume rm codeo-serve-tester$' "$calls" || fail "no volume rm: $(<"$calls")"
+    grep -q '^docker volume rm codeo-serve-tester'"$vsuf"'$' "$calls" || fail "no volume rm: $(<"$calls")"
 }
 
 # The refused-volume cases: a container (the home container) still uses the volume, so `docker volume rm`
@@ -665,7 +712,7 @@ t_uninstall_empties_a_volume_that_is_in_use() {
     inst uninstall
     rm -f "$SERVE_CTL/rm_refused"
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    [[ "$out" == *"serve: the volume codeo-serve-tester is still used by a container and has been emptied; remove it with 'docker volume rm codeo-serve-tester' after removing the home container"* ]] || fail "no emptied line: $out"
+    [[ "$out" == *"serve: the volume codeo-serve-tester$vsuf is still used by a container and has been emptied; remove it with 'docker volume rm codeo-serve-tester$vsuf' after removing the home container"* ]] || fail "no emptied line: $out"
     [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf is still there"
     [[ ! -s "$scratch/ssh/authorized_keys" ]] || fail "the line is still there: $(<"$scratch/ssh/authorized_keys")"
     local run_line
@@ -701,26 +748,26 @@ t_check_reports_missing_parts() {
     inst_reset
     inst check
     [[ "$rc" == 1 ]] || fail "empty: rc=$rc"
-    [[ "$out" == $'platform: linux\nauthorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester: missing\nhome container: not found' ]] || fail "empty: $out"
+    [[ "$out" == $'platform: linux\nauthorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester'"$vsuf"$': missing\nhome container: not found' ]] || fail "empty: $out"
     inst install
     inst check
     [[ "$rc" == 0 ]] || fail "installed: rc=$rc out=$out"
-    [[ "$out" == $'platform: linux\nauthorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester: present\nhome container: not found' ]] || fail "installed: $out"
+    [[ "$out" == $'platform: linux\nauthorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester'"$vsuf"$': present\nhome container: not found' ]] || fail "installed: $out"
     rm "$SERVE_CTL/volume"
     inst check
-    [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester: missing"$'\n'"home container: not found" ]] || fail "no volume: rc=$rc out=$out"
+    [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester$vsuf: missing"$'\n'"home container: not found" ]] || fail "no volume: rc=$rc out=$out"
 }
 
 t_check_reports_the_home_container_mount() {
     inst_reset
     inst install
-    echo "codeo-gh-tester codeo-serve-tester " >"$SERVE_CTL/state"
+    echo "codeo-gh-tester codeo-serve-tester$vsuf " >"$SERVE_CTL/state"
     inst check
-    [[ "$rc" == 0 && "$out" == *$'\n'"home container codeo-tester-home: mounts codeo-serve-tester" ]] || fail "mounted: rc=$rc out=$out"
+    [[ "$rc" == 0 && "$out" == *$'\n'"home container codeo-tester-home: mounts codeo-serve-tester$vsuf" ]] || fail "mounted: rc=$rc out=$out"
     grep -q "^docker inspect --format {{range .Mounts}}{{.Name}} {{end}} codeo-tester-home\$" "$calls" || fail "no mounts inspect: $(<"$calls")"
     echo "codeo-gh-tester " >"$SERVE_CTL/state"
     inst check
-    [[ "$rc" == 1 && "$out" == *$'\n'"home container codeo-tester-home: does not mount codeo-serve-tester; run codeo home --rebuild" ]] || fail "unmounted: rc=$rc out=$out"
+    [[ "$rc" == 1 && "$out" == *$'\n'"home container codeo-tester-home: does not mount codeo-serve-tester$vsuf; run codeo home --rebuild" ]] || fail "unmounted: rc=$rc out=$out"
     rm -f "$SERVE_CTL/state"
 }
 
@@ -880,11 +927,11 @@ t_check_and_install_see_an_emptied_volume() {
     inst install
     : >"$SERVE_CTL/volume"
     inst check
-    [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester: missing"$'\n'"home container: not found" ]] || fail "emptied volume: rc=$rc out=$out"
+    [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester$vsuf: missing"$'\n'"home container: not found" ]] || fail "emptied volume: rc=$rc out=$out"
     rm -f "$SERVE_CTL/run_stdin"
     inst install
     [[ "$out" == "serve: installed" && -s "$SERVE_CTL/run_stdin" ]] || fail "install did not refill: out=$out"
-    grep -q '^docker run --rm -v codeo-serve-tester:/d:ro --entrypoint bash codeo-dev:codeo-tester-home -c test -s /d/client.conf && test -s /d/id_ed25519$' "$calls" || fail "no read-only check: $(<"$calls")"
+    grep -q '^docker run --rm -v codeo-serve-tester'"$vsuf"':/d:ro --entrypoint bash codeo-dev:codeo-tester-home -c test -s /d/client.conf && test -s /d/id_ed25519$' "$calls" || fail "no read-only check: $(<"$calls")"
 }
 
 t_drop_line_keeps_mode_and_other_lines() {
@@ -939,8 +986,8 @@ t_uninstall_without_docker_says_so() {
     local nodocker="$scratch/nodocker" t
     rm -rf "$nodocker"
     mkdir -p "$nodocker"
-    for t in bash dirname basename mktemp rm cat tail mv chmod id env sleep tr ls readlink; do
-        ln -s "$(command -v "$t")" "$nodocker/$t"
+    for t in bash dirname basename mktemp rm cat tail mv chmod id env sleep tr ls readlink shasum sha256sum; do
+        if command -v "$t" >/dev/null 2>&1; then ln -s "$(command -v "$t")" "$nodocker/$t"; fi
     done
     ln -s "$scratch/bin/uname" "$nodocker/uname"
     ln -s "$scratch/bin/gh" "$nodocker/gh"
@@ -948,7 +995,7 @@ t_uninstall_without_docker_says_so() {
     CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" PATH="$nodocker" "$bash_abs" "$serve" uninstall >"$scratch/out" 2>"$scratch/err" || rc=$?
     out=$(<"$scratch/out")
     err=$(<"$scratch/err")
-    [[ "$rc" == 0 && "$out" == $'serve: docker not found; the volume codeo-serve-tester was not checked\nserve: uninstalled' ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$rc" == 0 && "$out" == $'serve: docker not found; the volume codeo-serve-tester'"$vsuf"$' was not checked\nserve: uninstalled' ]] || fail "rc=$rc out=$out err=$err"
 }
 
 # The service runs under sshd without the engineer's environment, where gh cannot read a macOS keychain: a request names the
@@ -1382,6 +1429,8 @@ cases=(
     t_conf_values_with_bad_characters_are_refused
     t_check_prints_platform
     t_install_writes_one_restricted_line
+    t_default_home_keeps_the_volume_name
+    t_a_second_codeo_home_gets_its_own_volume
     t_install_is_idempotent
     t_install_key_not_in_arguments
     t_install_and_check_use_the_legacy_home_image

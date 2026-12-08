@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 29
+# codeo-template: 30
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -66,7 +66,8 @@ DESCRIPTION
              the docker volume @CODENAME@-serve-<owner>; a second run changes nothing
   uninstall  remove that authorized_keys line, serve.conf and the volume (or, when a container still
              uses the volume, the key files on it); nothing else is touched
-  check      print whether the line, serve.conf and the volume are present; exit 1 if any is missing
+  check      print whether the line, serve.conf and the volume are present, and the volume it expects
+             (the volume is per owner and per serve home); exit 1 if any is missing
   authorize    (used over SSH by "codeo serve add") add the forced-command line for a pool key, record <name> in
                serve.conf and print the platform and host key; a second run changes nothing. The optional <login> is
                recorded when this host has none, and refused when this host records another
@@ -405,11 +406,24 @@ request() {
 serve_volume=""
 home_image=""
 legacy_home_image="@CODENAME@-dev:@CODENAME@-home"
+# serve_suffix <serve home>: empty for the default home ($HOME/@CODENAME@), else "-" and the first 8 hex characters of the
+# SHA-256 of the home's path, so installs with different homes keep separate volumes. The same text is in codeo-serve.sh,
+# codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
+serve_suffix() {
+    local sum
+    [[ "$1" != "$HOME/@CODENAME@" ]] || return 0
+    if command -v shasum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$1" | shasum -a 256)
+    else
+        sum=$(printf '%s' "$1" | sha256sum)
+    fi
+    printf -- '-%s' "${sum:0:8}"
+}
 init_names() {
     local slug raw
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
-    serve_volume="@CODENAME@-serve-$slug"
+    serve_volume="@CODENAME@-serve-$slug$(serve_suffix "$(serve_home)")"
     home_image="@CODENAME@-dev:@CODENAME@-$slug-home"
 }
 
@@ -483,7 +497,7 @@ add_key_line() {
     chmod 600 "$ak"
 }
 
-# volume_exists: succeed when the owner's serve volume (@CODENAME@-serve-<owner>) exists.
+# volume_exists: succeed when the owner's serve volume (@CODENAME@-serve-<owner>, plus -<h> for a home other than ~/@CODENAME@) exists.
 volume_exists() {
     docker volume inspect "$serve_volume" >/dev/null 2>&1
 }
