@@ -84,7 +84,7 @@ case_bash_behaviour() {
     got=$(complete_with codeo default "")
     [[ "$got" == $'container\nsandbox' ]] || fail "codeo default <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo serve "")
-    [[ "$got" == $'add\nauthorize\ncheck\ndeauthorize\nholds\nhosts\ninstall\nremove\nuninstall' ]] || fail "codeo serve <TAB> offers: $(tr '\n' ' ' <<<"$got")"
+    [[ "$got" == $'add\nauthorize\ncheck\ndeauthorize\nenv\nholds\nhosts\ninstall\nremove\nuninstall' ]] || fail "codeo serve <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo rm -- "")
     [[ -z "$got" ]] || fail "codeo rm -- <TAB> offers: $(tr '\n' ' ' <<<"$got")"
     got=$(complete_with codeo nosuch --)
