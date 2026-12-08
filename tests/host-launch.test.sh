@@ -530,6 +530,10 @@ t_readme_documents_the_pool() {
     done
     if grep -qF 'This is **Linux only**' "$readme"; then fail 'the README still says Linux only'; fi
     if grep -qF 'the seven files' "$readme" "$repo/docs/updating.md"; then fail 'a page still says the seven files'; fi
+    grep -qF 'CODEO_POOL_TIMEOUT' "$readme" || fail 'the README does not name CODEO_POOL_TIMEOUT'
+    awk '/^\*\*Setup\*\*/{on=1;next} /^\*\*Per platform/{on=0} on' "$readme" | grep -qF -- '--insecure-storage' || fail 'the numbered setup list does not name --insecure-storage'
+    if grep -qF 'Several holders always stop' "$readme"; then fail 'the README still says several holders always stop'; fi
+    if grep -qF 'codeo-dev:codeo-<owner>-home` when only that exists' "$readme"; then fail 'the README still names the owner image as the legacy one'; fi
     sec=$(awk '/^## A pool of hosts/{on=1;next} /^## /{on=0} on' "$readme")
     [[ "$(grep -c '^```mermaid' <<<"$sec")" -ge 2 ]] || fail 'the pool section holds fewer than two mermaid blocks'
     if [[ -f "$repo/changelog.d/268.md" ]]; then

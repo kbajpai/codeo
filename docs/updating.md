@@ -170,15 +170,15 @@ Run it with no arguments and it prints one line per file, in the order `codeo-co
 
 ```
 $ codeo update
-Get:1 codeo-container.sh [41.2 kB]
-Get:2 codeo-sandbox.sh [18.7 kB]
+Get:1 codeo-container.sh [43.2 kB]
+Get:2 codeo-sandbox.sh [33.0 kB]
 Hit:3 codeo-host.sh
-Get:4 codeo-track.sh [9.4 kB]
-Get:5 codeo-serve.sh [22.3 kB]
-Get:6 codeo-pool.sh [14.1 kB]
-Get:7 codeo [96.3 kB]
-Get:8 codeo.1 [11.8 kB]
-Fetched 7 files (198.6 kB) in 2s
+Get:4 codeo-track.sh [26.8 kB]
+Get:5 codeo-serve.sh [47.9 kB]
+Get:6 codeo-pool.sh [32.4 kB]
+Get:7 codeo [149.1 kB]
+Get:8 codeo.1 [18.8 kB]
+Fetched 7 files (351.3 kB) in 2s
 codeo v1.0.13 → v1.0.14
 ```
 
@@ -195,20 +195,22 @@ When the version is the same but a file differs, the last line is `codeo v1.0.14
 
 ```
 $ codeo update --check
-Would get:1 codeo-container.sh [41.2 kB]
-Would get:2 codeo-sandbox.sh [18.7 kB]
+Would get:1 codeo-container.sh [43.2 kB]
+Would get:2 codeo-sandbox.sh [33.0 kB]
 Hit:3 codeo-host.sh
-Would get:4 codeo-track.sh [9.4 kB]
-Would get:5 codeo-serve.sh [22.3 kB]
-Would get:6 codeo-pool.sh [14.1 kB]
-Would get:7 codeo [96.3 kB]
-Would get:8 codeo.1 [11.8 kB]
-Would fetch 7 files (198.6 kB)
+Would get:4 codeo-track.sh [26.8 kB]
+Would get:5 codeo-serve.sh [47.9 kB]
+Would get:6 codeo-pool.sh [32.4 kB]
+Would get:7 codeo [149.1 kB]
+Would get:8 codeo.1 [18.8 kB]
+Would fetch 7 files (351.3 kB)
 codeo v1.0.13 → v1.0.14
 7 files would change; run codeo update
 $ echo $?
 100
 ```
+
+`codeo update --version <tag>` for a tag older than the host service or the pool, which has no `codeo-serve.sh` or `codeo-pool.sh` (a `404` for either), does not fail: it prints `codeo: <script> is not in <tag>; the installed one is kept` for each and keeps the installed copy, and the file is left out of the `Get`, `Hit` and `Fetched` counts; any other failure to download them still ends with `nothing changed`.
 
 `-q` (`--quiet`) prints only errors. The notes are silenced too, the completion notes (`the <shell> completion was not updated`, `HOME is not set; the bash and zsh completions were not updated`) among them, so a successful run prints nothing; errors still print, and the exit status is unchanged. `--color=auto|always|never` colours the `Get`, `Hit` and version lines: `auto`, the default, colours a terminal and not a pipe, and `NO_COLOR` set to anything turns `auto` off. The progress is plain lines even on a terminal.
 

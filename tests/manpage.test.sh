@@ -212,6 +212,15 @@ case_serve_variables_are_in_help_and_page() {
     done
 }
 
+case_serve_install_names_the_rebuild_and_the_pool_timeout_is_listed() {
+    local f
+    for f in "$page" "$tpl"; do
+        grep -qF 'run \fBcodeo home \-\-rebuild\fR' "$f" || fail "$f: the serve entry does not say codeo home --rebuild"
+        ! grep -qF 'run \fBcodeo home\fR first' "$f" || fail "$f: the serve entry still says run codeo home first"
+        grep -qF 'CODEO_POOL_TIMEOUT' <<<"$(section "$f" ENVIRONMENT)" || fail "$f: CODEO_POOL_TIMEOUT is not in ENVIRONMENT"
+    done
+}
+
 cases=(
     case_page_exists_and_is_not_executable
     case_th_names_the_version
@@ -224,6 +233,7 @@ cases=(
     case_environment_gives_the_branch_condition_for_the_local_checkout
     case_cannot_tell_list_matches_the_code
     case_serve_variables_are_in_help_and_page
+    case_serve_install_names_the_rebuild_and_the_pool_timeout_is_listed
     case_template_matches_the_live_page
     case_no_placeholder_survives_a_render
     case_renders_when_a_renderer_exists

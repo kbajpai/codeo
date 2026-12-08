@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 22
+# codeo-template: 23
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -190,16 +190,20 @@ need_docker() {
 }
 
 # The fixed script that writes the pool to the volume. A constant: the pool and the host keys reach it only on stdin.
-# stdin holds the number of pool.conf lines, those lines, and then known_hosts to the end. The files go to the owner of
+# stdin holds the number of pool.conf lines, those lines, and then known_hosts to the end. With no lines, no pool.conf is
+# left on the volume (an empty one would turn the single-host path off). The files go to the owner of
 # the volume's key (what install chowned it to: the image user's id); with no key, or an owner that is not digits, 1000.
 # shellcheck disable=SC2016 # the dollar signs are for the container's shell
-sync_script='set -e; umask 077; IFS= read -r n; : >/d/pool.conf
+sync_script='set -e; umask 077; IFS= read -r n; rm -f /d/pool.conf
+if [ "$n" -gt 0 ]; then : >/d/pool.conf; fi
 while [ "$n" -gt 0 ]; do IFS= read -r l; printf "%s\n" "$l" >>/d/pool.conf; n=$((n - 1)); done
 cat >/d/known_hosts
-chmod 600 /d/pool.conf /d/known_hosts
+f=/d/known_hosts
+if [ -f /d/pool.conf ]; then f="/d/pool.conf $f"; fi
+chmod 600 $f
 u=$(ls -ln /d/id_ed25519 2>/dev/null | awk "{print \$3}")
 case "$u" in "" | *[!0-9]*) u=1000 ;; esac
-chown "$u:$u" /d /d/pool.conf /d/known_hosts'
+chown "$u:$u" /d $f'
 
 pool_conf() { echo "$(serve_home)/pool.conf"; }
 pool_known_hosts() { echo "$(serve_home)/pool.known_hosts"; }

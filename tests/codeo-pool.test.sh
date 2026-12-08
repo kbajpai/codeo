@@ -359,6 +359,8 @@ t_a_lone_install_writes_no_pool_conf() {
     run_pool sync
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     [[ "$(<"$POOL_CTL/run_stdin")" == $'0\nhost.docker.internal ssh-ed25519 LOCALHOSTKEY' ]] || fail "stdin: $(<"$POOL_CTL/run_stdin")"
+    # The writer removes the file when it has no lines: an empty pool.conf on the volume would send home-launch.sh down the pool path and end it with "no host service configured".
+    grep -qF 'rm -f /d/pool.conf' "$POOL_CALLS" || fail "the writer does not remove a stale pool.conf"
     run_pool hosts
     [[ "$out" == "local eng@host.docker.internal:22" ]] || fail "hosts: $out"
 }
