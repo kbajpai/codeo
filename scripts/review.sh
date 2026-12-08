@@ -12,7 +12,8 @@
 #   review.sh run <point> <file>...
 #                               send the files to agy for a review at <point> (qc, plan, issue or
 #                               triage); agy is handed only those files, copied into a scratch directory
-#                               outside the repository, and, with repoContext, the committed tree
+#                               outside the repository, and, with repoContext, the committed tree; agy
+#                               runs in its plan mode (--mode plan), and the list ends with a line saying so
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -26,7 +27,7 @@ set -euo pipefail
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$plugin_root/lib/env.sh"
 
-# agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25. The prompt is the
+# agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25, plus --mode, which is in agy 1.5.26's --help (accept-edits, auto, plan). The prompt is the
 # single argument --print=<prompt>.
 flag_model=--model
 flag_effort=--effort
@@ -34,6 +35,7 @@ flag_print_timeout=--print-timeout
 flag_json_schema=--json-schema
 flag_output_format=--output-format
 flag_print=--print
+flag_mode=--mode
 # The signed-out phrase agy prints (both streams) while it waits for a sign-in.
 signed_out_phrase='Authentication required'
 # The helper's own limit is review.agy.timeout plus this many seconds, so agy's --print-timeout
@@ -377,12 +379,14 @@ run() {
         echo "review: sending to agy ($point):"
         printf '%s\n' "${lines[@]}"
         echo "review:   total $total bytes"
+        echo "review:   agy mode: plan"
         return 0
     fi
     {
         echo "review: sending to agy ($point):"
         printf '%s\n' "${lines[@]}"
         echo "review:   total $total bytes"
+        echo "review:   agy mode: plan"
     } >&2
 
     local rc=0 err_file cause detail
@@ -395,7 +399,7 @@ run() {
         help=$(setsid --help 2>&1 || true)
         [[ "$help" != *--wait* ]] || group+=(--wait)
     fi
-    argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$plugin_root/lib/review/findings.schema.json")")
+    argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$plugin_root/lib/review/findings.schema.json")" "$flag_mode" plan)
     [[ -z "$model" ]] || argv+=("$flag_model" "$model")
     [[ -z "$effort" ]] || argv+=("$flag_effort" "$effort")
     argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(cat "$plugin_root/lib/review/prompt-$point.txt")")
