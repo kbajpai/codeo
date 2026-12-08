@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is stopped at step 2a, before any task: the plan is committed (`90a06bc`), the branch already contains `origin/main`, and `overlap.sh 291` printed overlaps with #309 and #314, which have both written their footprints since this plan was made. Q1 and Q2 are open; no task has been dispatched.
+Round 1: Q1 and Q2 (overlap with #309 and #314) are answered, proceed and coordinate. Earlier it stopped at step 2a, before any task: the plan is committed (`90a06bc`), the branch already contains `origin/main`, and `overlap.sh 291` printed overlaps with #309 and #314, which have both written their footprints since this plan was made. Q1 and Q2 are open; no task has been dispatched.
 
 ## Questions
 
@@ -22,6 +22,7 @@ Round 1 is stopped at step 2a, before any task: the plan is committed (`90a06bc`
 - *Re-scope:* drop Task 14's man page and `troubleshooting.md` / `setting-up.md` edits from this issue.
 
 **Answer:**
+Proceed and coordinate: this branch goes on; whoever merges second rebases and regenerates the man page embed and the manifest (engineer, 2026-12-08: "Go with your picks").
 
 ### Q2 — #314 (`fix/314-remove-empty-pp-codeo-man`, kbajpai, step init, waiting on /codeo:plan) shares six files with this plan. How do we proceed?
 
@@ -33,6 +34,7 @@ Round 1 is stopped at step 2a, before any task: the plan is committed (`90a06bc`
 - *Re-scope:* leave the `codeo.1` edits out of this issue.
 
 **Answer:**
+Proceed and coordinate: this branch goes on; whoever merges second rebases and regenerates the man page embed and the manifest (engineer, 2026-12-08: "Go with your picks").
 
 ## Notes
 
