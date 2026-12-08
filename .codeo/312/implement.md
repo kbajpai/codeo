@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is done: all twelve tasks of `docs/plans/2026-12-07-agy-second-reviewer-312.md` are built, reviewed task by task and as a whole branch, and the whole suite ends `all cases passed`. Nothing is open; the next step is `/codeo:qc`. The engineer chooses the reviewer there (`agy`, `agy & claude`, or none for Claude alone).
+Round 2 is done: the five blocking findings of `qc.md` round 1 (F1 to F5) and five of its small wording findings are fixed in `0920e4b` to `0c1463b`, a scoped re-review found them all addressed, and the whole suite ends `all cases passed`. Nothing is open; the next step is `/codeo:qc`, which grades the whole change again from step 0.
 
 ## Questions
 
@@ -48,6 +48,25 @@ No open questions. `overlap.sh 312` printed nothing at the start of the round an
 
 **Known minors for `/codeo:qc`, not fixed** (no second fix wave): `docs/review-engine.md`, manifest section, says "`run` waits for an explicit yes" where the skill waits; `skills/triage/SKILL.md` (~301) says the engineer can answer "go on without agy" before the call, which overstates what happens when `repoContext` is false (an announcement, not a pause); `docs/plans/2026-12-07-agy-second-reviewer-312.md:97` still has the pre-`manifest` usage line; `scripts/review.sh settings` swallows a missing config (`codeo_cfg || true`); the container's installer first-run state is unscrubbed (check at the first real image build); the Mermaid diagrams were not rendered (no `mmdc`); the image build has not been run (no container engine here).
 
+### Round 2 — 2026-12-08
+(send-back from qc.md round 1)
+
+`sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 312` printed nothing. Each finding was checked against the code before it was fixed; all five blocking ones held.
+
+**Built.**
+- F1 (`0920e4b`): `review.sh run` and `manifest` read `settings` into a variable first (`s=$(settings) || exit $?`), so an invalid `review.agy.*` setting exits 2 with the `codeo:` line and never reaches `set -u`. New case `run_and_manifest_refuse_a_bad_setting_with_exit_2` (timeout 0 and repoContext `"yes"`, both subcommands, stub log empty).
+- F2 (`9354b10`): qc and plan name the command that reads the issue body (`gh api repos/<owner>/<name>/issues/<N> --jq .body`, owner and name from `config.sh`, `<N>` from the lock) and keep only the acceptance-criteria section for `criteria.md`; the Claude reviewer still gets `init.md`'s criteria, so the two see the same criteria unless the issue was edited after init, which the round then says. The docs say "same criteria and diff", where they said "same input".
+- F3 (`8a44836`): qc has a fourth outcome, `not clear — no independent review; re-run /codeo:qc`, in step 8 (the finding has no owner), step 11, step 12, the closing block and the Hand-off; the lease is not released on it. `docs/handoff.md`, `docs/review-engine.md` and `docs/skills.md` follow.
+- F4, F5, F10, F11, F12, F14, F15 (`7c8cbef`): triage's privacy wording states what is sent (one-line titles and short quotes taken from findings and deviations, never a whole dossier file or section, a login, a branch name or a lease line); the open-issue titles are a final `## Open issues` list inside `items.md`, so one file carries them; doctor is in the no-review-point list; the issue bullet of `docs/skills.md` names `draft.md` and `request.md`; `changelog.d/312.md` says `agy & claude` runs beside Claude at qc only; the manifest section notes exit 10; the "go on without agy" and "waits for an explicit yes" sentences say what happens.
+- `0c1463b`: `tests/fixtures/skills-inventory.rules.sha256` refreshed for the reworded rule texts (markers unchanged).
+
+**Documentation.** Updated: `docs/review-engine.md`, `docs/skills.md`, `docs/handoff.md`, `docs/skills-inventory.md`, `changelog.d/312.md`. `docs/plans/**` untouched.
+
+**Build.** The configured suite `shell` has `build` `true`; exit 0. `bash tests/run.sh`: `all cases passed`. `bash scripts/containers.sh --check`: exit 0. `shellcheck scripts/review.sh`: two SC1091 infos only.
+
+**Not done this round** (non-blocking in `qc.md`, left as the round asked): F6 (header check on diff context lines), F7 (the `repoContext` strip is not listed in the manifest), F8 (the strip is slow on a large repository), F9 (the signed-out phrase is matched in all output of a failed run), F13 (image build fails if the installer is unreachable, a recorded ruling).
+
 ## Log
 
 - 2026-12-08 — round 1: all twelve tasks built, reviewed per task and as a whole branch, one fix wave; build `true` passes, full suite passes; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 168m · sonnet-5-5 1.9M in + 61.4M cached / 379k out
+- 2026-12-08 — round 2 (send-back from qc.md round 1): F1 to F5 and five wording findings fixed in five commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 30m · sonnet-5-5 173k in + 5.2M cached / 28k out
