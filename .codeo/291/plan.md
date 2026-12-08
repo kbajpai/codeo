@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q8 are answered (the engineer took every recommendation). The draft plan is written to `.codeo/291/plan-draft.md` and waits for review. Exploration was done: every finding the issue lists was re-checked against the tree at `e842499`. Most are still present. F41 (WSL message), F23 (ssh 255 text), F26 (owner derivation), F29 (indented `remove`) and the README half of F16 are already fixed, and the plan will not touch them. Seven decisions are the engineer's (Q1-Q7 below). Nothing is drafted until they are answered.
+Planned and approved. Exploration was done: every finding the issue lists was re-checked against the tree at `e842499`. Most are still present. F41 (WSL message), F23 (ssh 255 text), F26 (owner derivation), F29 (indented `remove`) and the README half of F16 are already fixed, and the plan will not touch them. Seven decisions are the engineer's (Q1-Q7 below). Nothing is drafted until they are answered.
 
 ## Questions
 
@@ -101,14 +101,6 @@ A. A real-`sshd` test that skips when `sshd` is absent, plus a structural test o
 
 - 2026-12-08 — approved by the engineer at the review gate ("Approved"); plan written to `docs/plans/2026-12-08-fix-open-findings-host-launch-291.md`, unstaged.
 
-### Footprint
-
-```
-files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.codeo/overlays/init.md, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo-container.sh, .devcontainer/scripts/home-launch.sh, .devcontainer/README.md, .codeo/overlays/init.md, tests/serve.test.sh, tests/serve-portable.test.sh, tests/serve-sshd.test.sh, tests/serve-live.sh, tests/codeo-pool.test.sh, tests/home-launch.test.sh, tests/host-launch.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/manpage.test.sh, tests/readme.test.sh, tests/init-overlay.test.sh, tests/script-help.test.sh, docs/updating.md, docs/troubleshooting.md, docs/setting-up.md, changelog.d/291.md, docs/plans/2026-12-08-fix-open-findings-host-launch-291.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
 
 Decisions I will take without asking, each stated here so the draft can be checked against them:
 
@@ -126,8 +118,31 @@ Decisions I will take without asking, each stated here so the draft can be check
 
 ## Outcome
 
-_Pending — written at the hand-off._
+_(first round)_
+
+**Plan:** `docs/plans/2026-12-08-fix-open-findings-host-launch-291.md`, approved by the engineer at the review gate and left unstaged.
+
+**Shape:** a plan under `docs/plans/` only; no reference doc, since no architectural choice outlives the work. 15 tasks: the service (1-7), the pool (8-11), `codeo` (12), machine-dependent tests (13), pages (14), the whole suite (15).
+
+**Decided:** one plan and one branch (Q1); a `CODEO_HOME` hash suffix on the serve volume only for a non-default home (Q2); a client-side bash 3.2 watchdog, 20 s, `CODEO_POOL_TIMEOUT`, `start` unbounded (Q3); a `mkdir` start lock per issue (Q4); no `from=` (Q5); the key's owner is the home image's UID (Q6); `lock_taken` names the issue (Q7); a real-`sshd` test that skips without `sshd`, plus a structural test (Q8). Taken without a question: the unreachable-origin failure, one owner-and-legacy lookup rule, a refusing host skipped, remote `rm` applying the host's Docker settings, `update --version` tolerating a 404 for the serve and pool scripts, `ensure_home` fetching by need, no `local` line for a lone install.
+
+**Rejected:** two plans or two issues; refusing a second install; hashing every volume name; a service-side watchdog; `flock`; an opt-in or bridge-subnet `from=`; a dev-image `openssh-server`.
+
+**Documentation moved:** `.devcontainer/README.md`, `docs/updating.md`, `docs/troubleshooting.md`, `docs/setting-up.md`, the `codeo serve` help and `codeo.1`, both init overlays, `changelog.d/291.md`.
+
+**Intake questions resolved:** F4 (`from=`), round-1 F8 (UID) and round-1 F9 (`lock_taken`), by Q5-Q7. Overlap: `overlap.sh 291` printed nothing; #309, #310 and #314 had no footprint and no changed files.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.codeo/overlays/init.md, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo-container.sh, .devcontainer/scripts/home-launch.sh, .devcontainer/README.md, .codeo/overlays/init.md, tests/serve.test.sh, tests/serve-portable.test.sh, tests/serve-sshd.test.sh, tests/serve-live.sh, tests/codeo-pool.test.sh, tests/home-launch.test.sh, tests/host-launch.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/manpage.test.sh, tests/readme.test.sh, tests/init-overlay.test.sh, tests/script-help.test.sh, docs/updating.md, docs/troubleshooting.md, docs/setting-up.md, changelog.d/291.md, docs/plans/2026-12-08-fix-open-findings-host-launch-291.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 
 ## Log
 
 - 2026-12-08 — Q1-Q8 raised · cost: codeo 1.1.0 · 5m · fable-5-2 133k in + 607k cached / 9k out · sonnet-5-5 436k in + 6.8M cached / 50k out
+- 2026-12-08 — planned: docs/plans/2026-12-08-fix-open-findings-host-launch-291.md · cost: codeo 1.1.0 · 27m · fable-5-2 133k in + 607k cached / 9k out · sonnet-5-5 492k in + 9.2M cached / 85k out
