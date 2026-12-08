@@ -650,7 +650,6 @@ t_the_key_line_is_restricted_and_has_nothing_else() {
     # restrict is the whole option set besides command: no from=, no no-pty, nothing else.
     want_re='^restrict,command="CODEO_SERVE_HOME='"$scratch"'/ihome bash '"$serve"' request" ssh-ed25519 [A-Za-z0-9+/=]+ codeo-serve$'
     [[ "$line" =~ $want_re ]] || fail "the key line is not the restricted forced command: $line"
-    [[ "$line" != *from=* && "$line" != *no-* && "$line" != *permitopen* ]] || fail "an extra option: $line"
     inst install
     [[ "$(wc -l <"$ak" | tr -d ' ')" == 1 ]] || fail "a second install wrote a second line: $(<"$ak")"
 }

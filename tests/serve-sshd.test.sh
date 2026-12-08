@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Proves, against a real sshd, that the host service's key line serves only the holder of the key: an
 # unprivileged sshd runs as the current user in a scratch directory, trusting one key (A) through the very
-# line `install` writes (restrict + the forced command of .devcontainer/codeo-serve.sh). Then
+# line the service writes (`authorize` -> add_key_line in .devcontainer/codeo-serve.sh). Then
 #   1. key A, `ping`           -> the service answers "serve: ok"
 #   2. key A, a shell command  -> the forced command refuses it ("serve: refused:"), `id` never runs
 #   3. key B (not authorized)  -> exit 255, "Permission denied"
@@ -59,11 +59,23 @@ ssh-keygen -q -t ed25519 -N '' -f "$scratch/hostkey"
 ssh-keygen -q -t ed25519 -N '' -f "$scratch/keyA"
 ssh-keygen -q -t ed25519 -N '' -f "$scratch/keyB"
 
-# The line `install` writes (add_key_line in codeo-serve.sh): restrict, the forced command, the key, the comment.
+# The line is written by the service itself: `authorize` (cmd_authorize -> add_key_line) with a stub docker (the
+# only thing it asks of docker is to be on the PATH), the scratch host key as the host's, a scratch ssh directory
+# and serve home. Nothing here reproduces the line, so it cannot drift from what install and authorize write.
+mkdir -p "$scratch/bin"
+printf '#!/bin/sh\nexit 0\n' >"$scratch/bin/docker"
+chmod +x "$scratch/bin/docker"
 read -r key_type key_blob _ <"$scratch/keyA.pub"
-printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" %s %s codeo-serve\n' \
-    "$scratch/home" "$serve" "$key_type" "$key_blob" >"$scratch/authorized_keys"
-chmod 600 "$scratch/authorized_keys"
+if ! authorize_out=$(CODEO_SERVE_HOME="$scratch/home" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+    CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+    bash "$serve" authorize "$key_type" "$key_blob" sshdtest "$user" 2>&1); then
+    echo "FAIL authorize wrote no key line: $authorize_out"
+    exit 1
+fi
+if [[ ! -s "$scratch/ssh/authorized_keys" ]]; then
+    echo "FAIL authorize wrote no key line: $authorize_out"
+    exit 1
+fi
 
 # A free port: one nothing answers on (a refused connection), tried from a spread of candidates.
 port_in_use() {
@@ -87,9 +99,8 @@ fi
 cat >"$scratch/sshd_config" <<CFG
 ListenAddress 127.0.0.1
 HostKey $scratch/hostkey
-AuthorizedKeysFile $scratch/authorized_keys
+AuthorizedKeysFile $scratch/ssh/authorized_keys
 PasswordAuthentication no
-KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 UsePAM no
 StrictModes no
@@ -97,6 +108,7 @@ PidFile $scratch/sshd.pid
 AllowUsers $user
 CFG
 
+# The forced command runs through the user's login shell (-c), so a nologin shell could not run it.
 # -D keeps it in the foreground (so the shell can kill it), -e logs to stderr (the file).
 "$sshd_bin" -D -e -f "$scratch/sshd_config" -p "$port" -h "$scratch/hostkey" >"$scratch/sshd.log" 2>&1 &
 sshd_pid=$!
