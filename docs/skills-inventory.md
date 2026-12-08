@@ -40,6 +40,8 @@ in prose exist (only the script's existence is checked).
 
 - [issue-10] The engineer's words have agy review the issue's draft, advisory only, through `review.sh run issue` from a `mktemp -d` outside the repository; findings sit beside the draft at the gate and in the intake dossier, agy files nothing, and a failed agy is named and the work goes on after the engineer's choice.
 
+- [issue-11] Every issue the skill files gets the start section from issue-start.sh, the number filled by one edit after the create; a failed edit never fails the filing.
+
 ## init
 
 - [init-01] Decide "is this a pull request" from `html_url` containing `/pull/`, not from an exit code.
