@@ -259,8 +259,8 @@ is the container the message names.
    bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
    committed tree at `HEAD` goes to Google as well and wait for an explicit yes; otherwise tell the engineer what is sent and run. A *no* the engineer gives to the send
    is treated as agy not having run, with the cause `declined by the engineer`, and the choices
-   below follow: with `agy` alone, *switch to Claude* or *stop*; with `agy & claude`, *go on with
-   Claude's review alone* or *stop*; with `agy & claude` the Claude review may be dispatched in the same turn. Then run
+   below follow: with `agy` alone, *switch to Claude* or *stop*; with `agy & claude`, only *go on with
+   Claude's review alone*; with `agy & claude` the Claude review may be dispatched in the same turn. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run qc <criteria.md> <diff.patch> <description.txt>`.
    A run can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's 120 s default and 600 s maximum, so run it in the background (Bash `run_in_background`) with stdout redirected to a findings file and stderr to a log file in that same directory, wait for the completion notice (never poll or sleep), then read the exit status, the log and the file. A call that ends without a status (the tool or session stopped it) is treated as `timed out`: the same choices as exit 12.
    On success it prints only the findings document on stdout, `{"summary": …,
@@ -272,22 +272,20 @@ is the container the message names.
    **When agy did not run.** The helper exits non-zero and its stderr carries
    `codeo: agy not run: <cause> — <detail>` (exit 10 not installed, 11 not signed in, 12 timed out,
    13 agy error, 14 unusable output, 15 refused input). Name the cause from that line as a warning
-   and ask. For a missing sign-in the engineer can *sign in now and retry* — they type `! agy`, then
-   run `manifest` again, tell the engineer what is sent, and run the helper again; for exit 15 (refused input) no retry helps: report the refusal and offer the choices below without it; for any other cause, *retry*. Exit 2 (a usage error or an invalid
+   and ask. For a missing sign-in the engineer can *sign in now and retry*: they run `agy` once in a terminal (the container's shell for a container, the host otherwise), sign in there, and answer *retry*; for exit 15 (refused input) no retry helps: report the refusal and offer the choices below without it; for any other cause, *retry*. Every *retry*, whatever the cause, starts over: run `manifest` again (when agy was not installed, that first `manifest` is the first announcement, since `manifest` exits 10 itself), tell the engineer which files and how many bytes are sent, ask for the explicit yes again when `repoContext` is true, and only then run the helper. Exit 2 (a usage error or an invalid
    `review.agy.*` setting) and exit 1 print a `codeo:` line without "agy not run": report it as it
    stands, say a retry cannot fix a bad setting, treat agy as not run, and make the offers below
    without the retry. If it still does not run: with `agy` alone
-   the choices are *switch to Claude* or *stop*, never skip; with `agy & claude` they are *go on
-   with Claude's review alone* or *stop*, recorded as agy's block `not run: <cause>`. Nothing falls back
+   the choices are *switch to Claude* or *stop*, never skip; with `agy & claude` the one choice is *go on
+   with Claude's review alone*, recorded as agy's block `not run: <cause>` (a re-run of `/codeo:qc` gets agy's opinion). Nothing falls back
    without the engineer's answer. *Switch to Claude* (`agy` alone) and *go on with Claude's review
    alone* (`agy & claude`) give an ordinary round: Claude's review is the independent review, agy's
    block is recorded `not run: <cause>`, there is no `No independent review` finding, and the verdict
-   follows the other findings. *Stop* ends the pass without a verdict from a reviewer the engineer
-   declined to replace. With `agy` alone no reviewer ran, so record the blocking finding
+   follows the other findings. *Stop* (`agy` alone only) ends the pass without a verdict from a reviewer the engineer
+   declined to replace: no reviewer ran, so record the blocking finding
    `No independent review: no reviewer ran (<cause>)` and decide
    ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**`` — it does not pass. With
-   `agy & claude` the Claude reviewer has already run in the same turn, so *stop* never says no
-   reviewer ran: the round keeps Claude's block and findings, records agy's block `not run: <cause>`,
+   `agy & claude` the Claude reviewer has already run in the same turn, so there is no *stop*: the round keeps Claude's block and findings, records agy's block `not run: <cause>`,
    and the verdict follows the findings as in an ordinary round; the engineer who wanted agy's
    second opinion re-runs `/codeo:qc`. The `No independent review` finding is recorded only when no
    reviewer reviewed: `agy` alone and *stop*, or the Claude dispatch failed as well.
@@ -517,7 +515,7 @@ is the container the message names.
     When agy was asked for (`agy` or `agy & claude`), step 7's review is recorded under its own
     labels: `#### Review — Claude` and `#### Review — agy`, each holding
     that reviewer's findings, unmerged, every finding marked `source: claude` or `source: agy`. A
-    reviewer that was asked for and did not run has its block read `not run: <cause>` (with `agy` alone there is no Claude block at all). A round with no cue or
+    reviewer that was asked for and did not run has its block read `not run: <cause>` (with `agy` alone there is no Claude block unless the engineer switched to Claude). A round with no cue or
     `claude` records the review unlabelled, with no `source:` marks. Only when no reviewer reviewed
     (`agy` alone and the engineer chose *stop*, or the Claude dispatch failed as well), the round
     carries the blocking finding `No independent review: no reviewer ran (<cause>)`

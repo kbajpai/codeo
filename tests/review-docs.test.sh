@@ -98,7 +98,10 @@ privacy() {
     if grep -rqF 'lets agy read the repository' lib/env.sh docs/configuration.md; then fail repocontext "repoContext is still described as letting agy read the repository"; fi
     grep -qF 'is not confined to it either way' lib/env.sh || fail repocontext "lib/env.sh does not say agy is not confined to the copy"
     grep -qF 'agy is not confined to it either way' docs/configuration.md || fail repocontext "docs/configuration.md does not say agy is not confined to the copy"
-    grep -qF 'stop* never says no reviewer ran' "$page" || fail stop "$page does not say stop with agy & claude never says no reviewer ran"
+    grep -qF 'Every *retry*, whatever the cause' "$page" || fail retry "$page does not say every retry runs manifest again"
+    grep -qF 'the manifest shows counts, not names' "$page" || fail copy "$page does not say the manifest shows counts, not names"
+    if grep -rqF '! agy' skills docs/review-engine.md docs/troubleshooting.md docs/quickstart.md docs/setting-up.md docs/container-templates.md .devcontainer/README.md; then fail signin "a page still routes the sign-in through ! agy"; fi
+    grep -qF 'no *stop*' "$page" || fail stop "$page does not say agy & claude has no stop"
     if grep -qF 'in both modes' "$page" docs/dossier.md; then fail stop "a page still says stop means no review ran in both modes"; fi
     grep -qF 'The `No independent review` finding is recorded only when no reviewer reviewed' "$page" || fail stop "$page does not bound the No independent review finding"
     grep -qF '`/codeo:doctor`, `/codeo:init`' "$page" || fail privacy "the cue section does not list doctor with the skills that have no review point"
