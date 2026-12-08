@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1: stopped at step 2. The merge of `origin/main` conflicts in six files, because #309 (#321) and #314 (#320) merged to `main` after this branch was cut, as `implement.md` Q1 and Q2 foresaw. The merge was aborted and the tree is as it was. Back to `/codeo:implement` to merge `main` and regenerate the man page embed and the manifest.
+Round 2 (full pass on the merged tree): build and both full-suite runs pass, five of six criteria are met and the sixth is met except for one test that skips here. One blocking finding (F2) and one blocking documentation finding (F3), both `/codeo:implement`'s. Back to `/codeo:implement`.
 
 ## Questions
 
@@ -56,6 +56,50 @@ The pass stopped here: no build, suite, criterion or review was run, and no `Gra
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-08
+
+`sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main` (exit 0, nothing merged; round 1's conflict is resolved, `ffe50de`).
+
+Graded base: 39013f47b4c7f0f6e43d894a57f4928afc403d39
+
+`overlap.sh 291` printed nothing (exit 0). `overlap.sh --outside 291` printed `lib/machine.sh`, `tests/completion.test.sh`, `tests/live.test.sh` (exit 0): the plan's second task names `lib/machine.sh` and its tasks add the `serve env` completion and the live checks, and `plan.md` has no `### Round 2`, so none of the three blocks. Not a finding.
+
+`scope.sh origin/main HEAD` (exit 0): `suite.shell=true` (unclassified paths: `.codeo/291/*`, `changelog.d/291.md`, `templates/containers.manifest`, the `templates/containers/` sources and overlay).
+
+**Build** (`shell`, `true`): exit 0.
+
+**Suites.** `bash tests/run.sh`, whole, twice in sequence on the merged tree: normal, `all cases passed`, `exit=0`; with `hostname` and `pgrep` hidden (`path_without`), `all cases passed`, `exit=0`. `tests/serve-sshd.test.sh` printed `skip: no sshd` here (no `/usr/sbin/sshd`), so the real-`sshd` refusal ran in neither. `.github/workflows/ci.yml` runs `bash tests/run.sh` and installs nothing, so it runs on the runner's own `sshd` if it has one; this pass cannot confirm that.
+
+| # | Acceptance criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | A pool host whose Docker never answers is abandoned within a stated timeout, and the start continues with the next host. | met | `bounded` and `CODEO_POOL_TIMEOUT` (default 20 s) in `codeo-pool.sh`, `pdown` 2 handling in `home-launch.sh`; `tests/home-launch.test.sh` and `tests/codeo-pool.test.sh` pass; the reviewer ran `bounded` on a hung command (124 at the bound, no stray process) |
+| 2 | A test refuses a caller without the key. | met, with a gap here | `tests/serve-sshd.test.sh:164` expects exit 255 and `Permission denied` from a real `sshd`; it skips here (`skip: no sshd`), so it is proven only where an `sshd` exists (F6) |
+| 3 | `drop_line` on a symlinked `authorized_keys` leaves the symlink in place. | met | `drop_line` in `codeo-serve.sh` resolves the chain and keeps the link; its case in `tests/serve.test.sh` passes |
+| 4 | Two same-codename installs with different `CODEO_HOME` keep separate keys. | met | `serve_suffix` volume suffix, identical in the three scripts; the two-home case in `tests/serve.test.sh` passes |
+| 5 | `codeo rm N` for a container held here and for one on a pool host reaches the right holder, including a legacy-named one. | met | one owner/legacy rule in `do_status`, `cmd_holds`, `local_has`; `tests/codeo-pool.test.sh` and `tests/serve.test.sh` cases pass. F2 below affects the remote path on hosts with a chatty login profile |
+| 6 | The doc corrections listed are made and `bash tests/run.sh` passes on a host without `hostname` and `pgrep`. | met except F3 | README:374, `serve` help and man page, `docs/setting-up.md` step 4, holder flowchart, `--force`, tracking-comment wording all present; both full runs above pass; `docs/updating.md:144` contradicts the change (F3) |
+
+**Documentation check.** Every page the plan named is changed and says what the code does, except `docs/updating.md:144` (F3). `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0 (the reviewer ran both). No wiki module. No rendering rules (`overlay.sh qc wiki-rules` exit 3), so the existing pages' conventions apply.
+
+**Reviewer** (opus, `QC review:`): no Critical; one Important (F2); minor findings 2 to 7 below, in its numbering mapped to F4 to F9; assessment "With fixes". Its declined-to-judge list (a `bounded` race window of under a second, `start` not bounded by plan decision Q3, `add_key_line` `chmod 600` on a link target, volume-suffix collision with a hand-named owner, `pool_holder` falling back locally when `codeo-pool.sh` is missing, the single-host `client.conf` path not bounded) is ruled on here: all out of the issue's scope and none blocking.
+
+**Findings**
+
+- **F1 (blocking in round 1) — fixed by `ffe50de`.** The merge conflict with `origin/main`; the branch now contains it.
+- **F2 — blocking, `/codeo:implement`'s.** `templates/containers/.devcontainer/codeo-pool.sh:627-640` (`cmd_run`): the client reads `codeo serve env` through `bash -lc`, and any line whose key is not `path`, `docker_host` or `docker_config` hits `*) die "the host's docker setting is not valid"`. A banner printed by the host's login profile (`.bash_profile`, nvm, conda) or a key a later version adds stops `codeo rm` and `codeo shell` for that host, which worked there before this change, while the holder lookup (`holds_on` matches `serve: holds` leniently) succeeds first. Confirmed by reading the loop and `cmd_env` (`codeo-serve.sh:914`). Root cause is the strict `*)` arm, not the host. The plan asks that the values be checked, which skipping unknown lines still does. Needs: unknown lines skipped, an invalid value of a known key still refused, and a case with a banner line.
+- **F3 — blocking (documentation), `/codeo:implement`'s.** `docs/updating.md:144` still says `codeo update --version <tag>` for a release that predates `codeo-serve.sh` fails and that the same holds for `codeo-pool.sh`; the code now keeps the installed copy and prints `codeo: <script> is not in <tag>; the installed one is kept` (`docs/updating.md:215` and `.devcontainer/README.md:233` say so). The page contradicts itself.
+- **F4 — non-blocking.** README:471 and `templates/containers/.codeo/overlays/init.md:33-34` quote the skip line as `home-launch: skipped <name>: refused`; `home-launch.sh:287` prints `refused: <reason>` when there is one.
+- **F5 — non-blocking.** `cmd_authorize` in `codeo-serve.sh` writes the key line on WSL1 and refuses afterwards (`install` refuses first); a check before `add_key_line` leaves nothing behind.
+- **F6 — non-blocking.** Criterion 2's test skips without an `sshd`; confirm the CI log of this branch shows it passing, not `skip: no sshd`, before relying on it.
+- **F7 — non-blocking.** The comments on `label_is_mine` (`codeo-serve.sh`) and `local_has` (`codeo-pool.sh`) say they follow `resolve_name`'s rule, but they compare the OS user case-insensitively while `owner_is_mine` (`codeo:1041`) compares it exactly. Already a deferred minor in `implement.md`; the claim in the comments is untrue as written.
+- **F8 — non-blocking.** A start lock left by a hard kill can block one issue's starts; the message `a start for #N is already running` does not name `$(serve_home)/.start-N.lock`.
+- **F9 — non-blocking.** `codeo.1` and the `codeo` help say `CODEO_POOL_TIMEOUT` bounds "a lookup or status call" without saying the variable is read inside the home container, not the host shell.
+
+No issue was filed. Noted without a finding: `forget_name` clears the one `name=` for every home machine (existing design); after the volume-suffix change an old unsuffixed `codeo-serve-<owner>` volume may remain, which the docs tell the user to remove.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-08 — round 1 stopped at step 2: merge with origin/main conflicts in six files (#309, #314), back to /codeo:implement · cost: codeo 1.1.0 · 0m · opus-5-5 272k in + 890k cached / 3k out
+- 2026-12-08 — round 2: merged tree graded, build and both full runs pass, two blocking findings (F2, F3), back to /codeo:implement · cost: codeo 1.1.0 · 14m · opus-5-5 499k in + 7M cached / 41k out · sonnet-5-5 118k in + 1.1M cached / 8k out
