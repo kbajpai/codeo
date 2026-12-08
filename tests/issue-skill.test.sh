@@ -119,6 +119,11 @@ must_contain 'issue runs agy only through the helper' 'scripts/review.sh" run is
 must_contain 'issue runs the manifest first' 'scripts/review.sh" manifest issue'
 must_contain 'the manifest never calls agy' 'never calls agy'
 must_contain 'a repository copy needs an explicit yes' 'wait for an explicit yes'
+must_contain 'the run goes to the background' 'run it in the background (Bash `run_in_background`)'
+must_contain 'a run without a status is timed out' 'is treated as `timed out`: the same choices as exit 12'
+must_contain 'a run waits for the completion notice' 'wait for the completion notice (never poll or sleep)'
+must_contain 'without repoContext the run follows the telling' 'otherwise tell the engineer what is sent and run'
+must_contain 'a retry runs manifest again' 'run `manifest` again, tell the engineer what is sent'
 must_contain 'a declined send goes on without agy' 'declines the send, *go on without agy*: nothing is sent'
 must_contain 'the declined send is recorded' 'records `agy declined by the engineer`'
 

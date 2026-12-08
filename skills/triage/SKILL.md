@@ -298,15 +298,16 @@ is the container the message names.
    agy is handed only files passed to `review.sh`, never a dossier file, so write `items.md` to a
    `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
    (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. `items.md` carries, per item, ONLY its one-line title and a short neutral quote of the finding or
-   deviation, a quote taken from the dossiers and never a whole dossier file; never paste implement.md prose, a dossier's `## Outcome` or `## Notes` text, assignee logins, branch names of other workflows or lease lines. An item whose evidence cannot be quoted short and neutral is left out of the file (Claude still triages it as before). `items.md` ends with a `## Open issues` list, one title per line and titles only, so the single `<items.md>` argument carries the titles the duplicate check needs. Then run
+   deviation, a quote taken from the dossiers and never a whole dossier file; never paste implement.md prose (one line quoting a deviation entry neutrally is the most), a dossier's `## Outcome` or `## Notes` text, assignee logins, branch names of other workflows or lease lines. An item whose evidence cannot be quoted short and neutral is left out of the file (Claude still triages it as before). `items.md` ends with a `## Open issues` list, one title per line and titles only, so the single `<items.md>` argument carries the titles the duplicate check needs. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest triage <items.md>`:
    it makes the same checks and copies as `run`, prints on stdout every file it would send and its
    byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
    bytes will be sent and, if they object, skip agy (*go on without agy*); when `repoContext` is true (`review.sh settings` prints it), say that the whole
-   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. If the engineer
-   declines the send, *go on without agy*: nothing is sent, the gate proceeds without agy's findings,
-   and the run file's `## Notes` records `agy declined by the engineer`. Only on a yes run
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes; otherwise tell the engineer what is sent and run, and a *no* the engineer gives still means agy did not run. If the engineer
+   declines the send, *go on without agy*: nothing is sent, the run goes on without agy's findings,
+   and the run file's `## Notes` records `agy declined by the engineer`. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run triage <items.md>`.
+   A run can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's 120 s default and 600 s maximum, so run it in the background (Bash `run_in_background`) with stdout redirected to a findings file and stderr to a log file in that same directory, wait for the completion notice (never poll or sleep), then read the exit status, the log and the file. A call that ends without a status (the tool or session stopped it) is treated as `timed out`: the same choices as exit 12.
    On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
    "severity", "where", "detail"}]}`. A finding goes as a line `agy: …` under each affected question, so the engineer reads it beside the item. They are advisory: a
    `blocking` finding is a question for the engineer, not a veto. Step 4 writes the `agy:` lines into the run file with the questions. Remove the directory
@@ -315,8 +316,7 @@ is the container the message names.
    **When agy did not run.** The helper exits non-zero and its stderr carries
    `codeo: agy not run: <cause> — <detail>` (exit 10 not installed, 11 not signed in, 12 timed out,
    13 agy error, 14 unusable output, 15 refused input). Name the cause as a warning and ask. For a
-   missing sign-in the engineer can *sign in now and retry* — they type `! agy`, then the helper is
-   run again; for exit 15 (refused input) no retry helps: report the refusal and offer only *go on without agy*; for any other cause, *retry*; or *go on without agy*. Exit 2 and exit 1 print a `codeo:`
+   missing sign-in the engineer can *sign in now and retry* — they type `! agy`, then run `manifest` again, tell the engineer what is sent, and run the helper again; for exit 15 (refused input) no retry helps: report the refusal and offer only *go on without agy*; for any other cause, *retry*; or *go on without agy*. Exit 2 and exit 1 print a `codeo:`
    line without "agy not run": report it as it stands, say a retry cannot fix a bad setting, and
    offer only *go on without agy*. The review is advisory, so the work goes on after the engineer's
    answer, and the failure is recorded under the run's `## Notes` as `agy not run: <cause>`. Nothing falls back without the answer.

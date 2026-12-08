@@ -257,11 +257,12 @@ is the container the message names.
    it makes the same checks and copies as `run`, prints on stdout every file it would send and its
    byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
    bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
-   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. A *no* to the send
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes; otherwise tell the engineer what is sent and run. A *no* the engineer gives to the send
    is treated as agy not having run, with the cause `declined by the engineer`, and the choices
    below follow: with `agy` alone, *switch to Claude* or *stop*; with `agy & claude`, *go on with
-   Claude's review alone* or *stop*. Only on a yes run
+   Claude's review alone* or *stop*; with `agy & claude` the Claude review may be dispatched in the same turn. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run qc <criteria.md> <diff.patch> <description.txt>`.
+   A run can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's 120 s default and 600 s maximum, so run it in the background (Bash `run_in_background`) with stdout redirected to a findings file and stderr to a log file in that same directory, wait for the completion notice (never poll or sleep), then read the exit status, the log and the file. A call that ends without a status (the tool or session stopped it) is treated as `timed out`: the same choices as exit 12.
    On success it prints only the findings document on stdout, `{"summary": …,
    "findings": [{"title", "severity", "where", "detail"}]}`, and each finding goes to step 8. The
    helper refuses a dossier file or anything under `.codeo`, so nothing else here calls agy.
@@ -272,7 +273,7 @@ is the container the message names.
    `codeo: agy not run: <cause> — <detail>` (exit 10 not installed, 11 not signed in, 12 timed out,
    13 agy error, 14 unusable output, 15 refused input). Name the cause from that line as a warning
    and ask. For a missing sign-in the engineer can *sign in now and retry* — they type `! agy`, then
-   the helper is run again; for exit 15 (refused input) no retry helps: report the refusal and offer the choices below without it; for any other cause, *retry*. Exit 2 (a usage error or an invalid
+   run `manifest` again, tell the engineer what is sent, and run the helper again; for exit 15 (refused input) no retry helps: report the refusal and offer the choices below without it; for any other cause, *retry*. Exit 2 (a usage error or an invalid
    `review.agy.*` setting) and exit 1 print a `codeo:` line without "agy not run": report it as it
    stands, say a retry cannot fix a bad setting, treat agy as not run, and make the offers below
    without the retry. If it still does not run: with `agy` alone
@@ -516,7 +517,7 @@ is the container the message names.
     When agy was asked for (`agy` or `agy & claude`), step 7's review is recorded under its own
     labels: `#### Review — Claude` and `#### Review — agy`, each holding
     that reviewer's findings, unmerged, every finding marked `source: claude` or `source: agy`. A
-    reviewer that did not run has its block read `not run: <cause>`. A round with no cue or
+    reviewer that was asked for and did not run has its block read `not run: <cause>` (with `agy` alone there is no Claude block at all). A round with no cue or
     `claude` records the review unlabelled, with no `source:` marks. Only when no reviewer reviewed
     (`agy` alone and the engineer chose *stop*, or the Claude dispatch failed as well), the round
     carries the blocking finding `No independent review: no reviewer ran (<cause>)`

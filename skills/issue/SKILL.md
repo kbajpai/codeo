@@ -171,10 +171,11 @@ is the container the message names.
    it makes the same checks and copies as `run`, prints on stdout every file it would send and its
    byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
    bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
-   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. If the engineer
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes; otherwise tell the engineer what is sent and run, and a *no* the engineer gives still means agy did not run. If the engineer
    declines the send, *go on without agy*: nothing is sent, the gate proceeds without agy's findings,
-   and the intake dossier's `## Notes` records `agy declined by the engineer`. Only on a yes run
+   and the intake dossier's `## Notes` records `agy declined by the engineer`. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run issue <draft.md> <request.md>`.
+   A run can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's 120 s default and 600 s maximum, so run it in the background (Bash `run_in_background`) with stdout redirected to a findings file and stderr to a log file in that same directory, wait for the completion notice (never poll or sleep), then read the exit status, the log and the file. A call that ends without a status (the tool or session stopped it) is treated as `timed out`: the same choices as exit 12.
    On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
    "severity", "where", "detail"}]}`. The findings are shown beside the draft at the review gate. They are advisory: a
    `blocking` finding is a question for the engineer, not a veto. The findings are recorded in the intake dossier under `## Notes` as `### agy review — <date>`, committed with it as in step 3. Remove the directory
@@ -183,8 +184,7 @@ is the container the message names.
    **When agy did not run.** The helper exits non-zero and its stderr carries
    `codeo: agy not run: <cause> — <detail>` (exit 10 not installed, 11 not signed in, 12 timed out,
    13 agy error, 14 unusable output, 15 refused input). Name the cause as a warning and ask. For a
-   missing sign-in the engineer can *sign in now and retry* — they type `! agy`, then the helper is
-   run again; for exit 15 (refused input) no retry helps: report the refusal and offer only *go on without agy*; for any other cause, *retry*; or *go on without agy*. Exit 2 and exit 1 print a `codeo:`
+   missing sign-in the engineer can *sign in now and retry* — they type `! agy`, then run `manifest` again, tell the engineer what is sent, and run the helper again; for exit 15 (refused input) no retry helps: report the refusal and offer only *go on without agy*; for any other cause, *retry*; or *go on without agy*. Exit 2 and exit 1 print a `codeo:`
    line without "agy not run": report it as it stands, say a retry cannot fix a bad setting, and
    offer only *go on without agy*. The review is advisory, so the work goes on after the engineer's
    answer, and the dossier records `agy not run: <cause>`. Nothing falls back without the answer.
