@@ -187,6 +187,7 @@ Proceed and coordinate. ("Go with your picks", 2026-12-08: the engineer took the
 **Recommendation:** proceed and coordinate: the edits are in different sections and #302 is still at the plan step.
 
 **Answer:**
+Proceed and coordinate. ("Go with your picks", 2026-12-08: the engineer took the recommendation)
 
 ### Q10 — Overlap with #308 on five test files, as the tokens `overlap.sh` prints them
 
@@ -195,6 +196,7 @@ Proceed and coordinate. ("Go with your picks", 2026-12-08: the engineer took the
 **Recommendation:** proceed and coordinate, as at Q8.
 
 **Answer:**
+Proceed and coordinate. ("Go with your picks", 2026-12-08: the engineer took the recommendation)
 
 ## Notes
 
@@ -247,7 +249,7 @@ for a `settings.json`-shaped string it quoted from the repo's own docs; nothing 
 files:      scripts/intake.sh, scripts/lock.sh, scripts/github.sh, scripts/cleanup.sh, scripts/live.sh, scripts/doctor.sh, hooks/home-guard.sh, hooks/subagent-model.sh, skills/implement/SKILL.md, skills/plan/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.sbx/codeo-sandbox.sh, templates/containers/.codeo/overlays/cleanup.md, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/codeo-container.sh, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, .sbx/README.md, .codeo/overlays/cleanup.md, docs/handoff.md, docs/troubleshooting.md, docs/home-checkout.md, docs/installing.md, docs/dossier.md, docs/skills.md, docs/release-checklist.md, tests/intake-lease.test.sh, tests/intake.test.sh, tests/lock-verify.test.sh, tests/identity.test.sh, tests/github.test.sh, tests/cleanup.test.sh, tests/cleanup-skill.test.sh, tests/live.test.sh, tests/doctor.test.sh, tests/home-guard.test.sh, tests/subagent-model.test.sh, tests/owner.test.sh, tests/codeo-command.test.sh, tests/codeo-pool.test.sh, tests/cmd-mode.test.sh, tests/sandbox.test.sh, tests/host-launch.test.sh, tests/serve.test.sh, tests/close-removal.test.sh, tests/script-help.test.sh, tests/codeo-help.test.sh, tests/env-allow.tsv, tests/implement-skill.test.sh, tests/plan-skill.test.sh, tests/qc-skill.test.sh, tests/close-skill.test.sh, changelog.d/290.md, docs/plans/2026-12-08-close-authorization-audit-gaps-290.md
 wiki:       none
 exclusive:  skill:implement, skill:plan, skill:qc, skill:close, skill:cleanup
-sequenced:  beside #308 — tests/sandbox.test.sh, tests/codeo-command.test.sh, tests/host-launch.test.sh, tests/serve.test.sh (Q8)
+sequenced:  beside #308 — tests/sandbox.test.sh, tests/codeo-command.test.sh, tests/host-launch.test.sh, tests/serve.test.sh (Q8); beside #308 — glob:tests/codeo-command.test.sh, glob:tests/codeo-help.test.sh, glob:tests/host-launch.test.sh, glob:tests/sandbox.test.sh, glob:tests/serve.test.sh (Q10); beside #302 — docs/skills.md, glob:docs/skills.md (Q9)
 ```
 
 ## Outcome
