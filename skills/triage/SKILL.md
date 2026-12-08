@@ -298,12 +298,16 @@ is the container the message names.
    agy is handed only files passed to `review.sh`, never a dossier file, so write `items.md`, and the titles of the open issues, to a
    `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
    (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. `items.md` carries, per item, ONLY its one-line title and a short neutral quote of the finding or
-   deviation; never paste implement.md prose, a dossier's `## Outcome` or `## Notes` text, assignee logins, branch names of other workflows or lease lines. An item whose evidence cannot be quoted short and neutral is left out of the file (Claude still triages it as before). The engineer sees the helper's file list and byte counts before the call and can answer *go on without agy*. Then run
+   deviation; never paste implement.md prose, a dossier's `## Outcome` or `## Notes` text, assignee logins, branch names of other workflows or lease lines. An item whose evidence cannot be quoted short and neutral is left out of the file (Claude still triages it as before). The engineer sees the manifest's file list and byte counts before the call and can answer *go on without agy*. Then run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest triage <items.md>`:
+   it makes the same checks and copies as `run`, prints on stdout every file it would send and its
+   byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
+   bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. Only then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run triage <items.md>`.
-   Before the call it prints on stderr every file it will send and its byte count: relay that list
-   to the engineer. On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
+   On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
    "severity", "where", "detail"}]}`. A finding goes as a line `agy: …` under each affected question, so the engineer reads it beside the item. They are advisory: a
-   `blocking` finding is a question for the engineer, not a veto. The `agy:` lines are not written until step 4: step 4 writes the `agy:` lines into the run file with the questions. Remove the directory
+   `blocking` finding is a question for the engineer, not a veto. Step 4 writes the `agy:` lines into the run file with the questions. Remove the directory
    afterwards, whether or not the helper succeeded.
 
    **When agy did not run.** The helper exits non-zero and its stderr carries

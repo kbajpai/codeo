@@ -144,6 +144,9 @@ must_contain 'and claude means the same as agy here' 'mean the same here'
 must_contain 'plan findings sit beside the draft at the gate' 'shown beside the draft at the approval gate'
 must_contain 'plan findings are recorded under Notes' '### agy review — <date>'
 must_contain 'plan runs agy only through the helper' 'scripts/review.sh" run plan'
+must_contain 'plan runs the manifest first' 'scripts/review.sh" manifest plan'
+must_contain 'the manifest never calls agy' 'never calls agy'
+must_contain 'a repository copy needs an explicit yes' 'wait for an explicit yes'
 
 must_contain 'plan findings go to plan.md Notes' "\`plan.md\`'s \`## Notes\`"
 must_contain 'criteria come from the issue body, never issue.md' 'from the GitHub issue body, as `/codeo:init` stored it, never from `issue.md`'

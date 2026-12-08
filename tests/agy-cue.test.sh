@@ -24,6 +24,7 @@ check_skill() {
     grep -qF -- '(exit 10 not installed, 11 not signed in, 12 timed out,' "$file" || fail "$1 — no exit-code list"
     grep -qF -- '13 agy error, 14 unusable output, 15 refused input)' "$file" || fail "$1 — no exit-code list tail"
     grep -qF -- 'scripts/review.sh" run '"$2" "$file" || fail "$1 — no scripts/review.sh\" run $2"
+    grep -qF -- 'scripts/review.sh" manifest '"$2" "$file" || fail "$1 — no scripts/review.sh\" manifest $2"
 }
 
 check_skill qc qc

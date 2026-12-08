@@ -141,7 +141,11 @@ must_contain 'no logins, branch names or lease lines go to agy' 'assignee logins
 must_contain 'an item that cannot be quoted neutrally is left out' 'is left out of the file'
 must_contain 'the engineer sees the file list before the call' 'and can answer *go on without agy*'
 must_contain 'the failure is recorded under the run Notes' "under the run's \`## Notes\`"
-must_contain 'step 4 writes the agy lines into the run file' 'step 4 writes the `agy:` lines into the run file'
+must_contain 'step 4 writes the agy lines into the run file' 'Step 4 writes the `agy:` lines into the run file'
+must_lack 'the redundant not-written-until clause is gone' 'are not written until step 4'
+must_contain 'triage runs the manifest first' 'scripts/review.sh" manifest triage'
+must_contain 'the manifest never calls agy' 'never calls agy'
+must_contain 'a repository copy needs an explicit yes' 'wait for an explicit yes'
 
 if ((failures)); then
     echo "$failures case(s) failed"

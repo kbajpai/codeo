@@ -116,6 +116,9 @@ must_contain 'and claude means the same as agy here' 'mean the same here'
 must_contain 'issue findings sit beside the draft at the gate' 'shown beside the draft at the review gate'
 must_contain 'issue findings are recorded in the intake dossier' 'recorded in the intake dossier under `## Notes` as `### agy review — <date>`'
 must_contain 'issue runs agy only through the helper' 'scripts/review.sh" run issue'
+must_contain 'issue runs the manifest first' 'scripts/review.sh" manifest issue'
+must_contain 'the manifest never calls agy' 'never calls agy'
+must_contain 'a repository copy needs an explicit yes' 'wait for an explicit yes'
 
 if ((failures)); then
     echo "$failures case(s) failed"

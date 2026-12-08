@@ -243,12 +243,17 @@ is the container the message names.
    <!-- rule: qc-18 -->
    **The agy input.** agy is handed only files passed to `review.sh`, never a dossier file. Write three
    files to a `mktemp -d` directory outside the repository: `criteria.md`, the acceptance criteria
-   verbatim plus the `$INVARIANTS` text and the overlay rules, as below; `diff.patch`, from
+   taken from the GitHub issue body, as `/codeo:init` stored it, never from `init.md`, so no dossier
+   text or header is copied, plus the `$INVARIANTS` text and the overlay rules, as below; `diff.patch`, from
    `git diff "$(git merge-base origin/<base> HEAD)" HEAD -- . ':(exclude).codeo'`, which leaves
    every dossier out; and `description.txt`, one line naming the issue. Then run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest qc <criteria.md> <diff.patch> <description.txt>`:
+   it makes the same checks and copies as `run`, prints on stdout every file it would send and its
+   byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
+   bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. Only then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run qc <criteria.md> <diff.patch> <description.txt>`.
-   Before the call it prints on stderr every file it will send and its byte count: relay that list
-   to the engineer. On success it prints only the findings document on stdout, `{"summary": …,
+   On success it prints only the findings document on stdout, `{"summary": …,
    "findings": [{"title", "severity", "where", "detail"}]}`, and each finding goes to step 8. The
    helper refuses a dossier file or anything under `.codeo`, so nothing else here calls agy.
    Remove the directory afterwards, whether or not the helper succeeded.
@@ -605,7 +610,7 @@ is the container the message names.
   `QC review:` — and prefers a direct `grep`/`Read` over an agent when the target is already known
   — see `${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Spinning out subagents`.
 - **Runs agy** only when the engineer's words ask for it, through
-  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run qc` and nothing else. The agy review is not a
+  `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh"` (`manifest qc`, then `run qc`) and nothing else. The agy review is not a
   subagent dispatch, and `hooks/subagent-model.sh` does not see it.
 
 ## Non-goals

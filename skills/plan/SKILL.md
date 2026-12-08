@@ -301,9 +301,13 @@ is the container the message names.
    agy is handed only files passed to `review.sh`, never a dossier file, so write `draft.md`, a copy of `plan-draft.md`, and `criteria.md`, the issue's acceptance criteria taken from the GitHub issue body, as `/codeo:init` stored it, never from `issue.md`, so no dossier text or header is copied, to a
    `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
    (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. Then run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest plan <draft.md> <criteria.md>`:
+   it makes the same checks and copies as `run`, prints on stdout every file it would send and its
+   byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
+   bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. Only then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run plan <draft.md> <criteria.md>`.
-   Before the call it prints on stderr every file it will send and its byte count: relay that list
-   to the engineer. On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
+   On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
    "severity", "where", "detail"}]}`. The findings are shown beside the draft at the approval gate. They are advisory: a
    `blocking` finding is a question for the engineer, not a veto. The findings are recorded under `plan.md`'s `## Notes` as `### agy review — <date>`. Remove the directory
    afterwards, whether or not the helper succeeded.
