@@ -8,11 +8,7 @@
 
 ## Where this stands
 
-Exploration is done and the plan is blocked on Q1-Q8 below: nothing is drafted. About thirty findings are
-in scope; most are still present (the table under `## Notes`), a few were fixed by later issues or carry a
-wrong ID in #194's list, and those need a recorded decision rather than code. The questions that change
-what gets built are the legacy removal (Q2, Q3), the hosted lease gate (Q4), the pool login (Q5), download
-pinning (Q6) and the overlap with #308 (Q8).
+Q1-Q8 are answered ("Go with your picks", 2026-12-08: every recommendation). The plan is drafted in `.codeo/290/plan-draft.md` (33 tasks in five parts) and waits for the engineer's approval; nothing is open. After approval: the plan file under `docs/plans/`, the footprint under `## Notes`, the overlap check, the five `skill:` leases, then the outcome.
 
 ## Questions
 
@@ -33,6 +29,7 @@ parts wait on new issues, and part D must follow part C (its `codeo rm` messages
 - (c) one plan, but the PR is opened in two steps (A-C first, D after), as two rounds.
 
 **Answer:**
+(a) one plan, one PR, tasks in the order A, B, C, D, E. ("Go with your picks", 2026-12-08: the engineer took the recommendation)
 
 ### Q2 — Which legacy fallbacks go, and what happens to an old unlabelled container or volume?
 
@@ -55,6 +52,7 @@ mid-workflow: no`. For an unlabelled container the criterion says "refused or re
   action goes ahead). Weaker: that is today's behaviour with a louder note.
 
 **Answer:**
+(a) remove the five the issue names and the two live-ref rows; an unlabelled container or volume is refused and `list` shows it as `unowned`. ("Go with your picks", 2026-12-08: the engineer took the recommendation)
 
 ### Q3 — A VS Code container has no `codeo.owner` label: what do we do once the OS-user fallback is gone?
 
@@ -74,6 +72,7 @@ cannot carry the GitHub login. The container is opened by VS Code, not by `codeo
   `owner_is_mine` that the issue asks to remove.
 
 **Answer:**
+(a) VS Code containers stay unlabelled and are refused; the README documents the manual removal. ("Go with your picks", 2026-12-08: the engineer took the recommendation)
 
 ### Q4 — What does a hosted web session's `lease take`, `release` and `steal` do with an unverified login?
 
@@ -95,6 +94,7 @@ first step, where a hosted session records its override. No test covers a hosted
 - (c) gate `take` and `steal` only; `release` stays open because it only frees the caller's own lease.
 
 **Answer:**
+(a) all three take the same gate as `release-all`: a verified login, or a recorded override for it; `steal` stops swallowing the `verify` failure. ("Go with your picks", 2026-12-08: the engineer took the recommendation)
 
 ### Q5 — Pool `codeo rm`/`shell`/`done` on a macOS host with a locked keychain: fix the login, or the message?
 
@@ -115,6 +115,7 @@ keychain here; the tests stub `gh`.
 - (c) both.
 
 **Answer:**
+(a) the message: say `gh` could not read its token and name `gh auth login --insecure-storage`. ("Go with your picks", 2026-12-08: the engineer took the recommendation)
 
 ### Q6 — C9: how much of "pin and verify downloads and base images" is built here?
 
@@ -135,6 +136,7 @@ The criterion lets a requirement be closed in the plan with a recorded reason.
 - (c) do only the digest pin, which has no upstream dependence beyond one `docker buildx imagetools` lookup.
 
 **Answer:**
+(b) close C9 here with the reason recorded, document the current trust, and promise the work under `## Notes`. ("Go with your picks", 2026-12-08: the engineer took the recommendation)
 
 ### Q7 — Confirm the decision for each child finding in #194's deferred list
 
@@ -158,6 +160,7 @@ a proposed decision; the plan records exactly what you answer here. The ones tha
 checkout's state directory).
 
 **Answer:**
+Accept all as proposed (fix F33, F22, F35, F38; accept and document F25; document F31 and F37; #197 F2 closed with its reason). ("Go with your picks", 2026-12-08: the engineer took the recommendation)
 
 ### Q8 — Overlap with #308 in the launcher and sandbox tests
 
@@ -175,6 +178,7 @@ shared. #302 (`skill:issue`) and #324 (`scripts/review.sh`) share no path; the s
 cases.
 
 **Answer:**
+Proceed and coordinate. ("Go with your picks", 2026-12-08: the engineer took the recommendation)
 
 ## Notes
 
@@ -227,3 +231,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-08 — Q1-Q8 raised · cost: codeo 1.1.0 · 7m · fable-5-2 102k in + 632k cached / 9k out · sonnet-5-5 585k in + 12.2M cached / 92k out
+- 2026-12-08 — Q1-Q8 answered; plan drafted for review (`.codeo/290/plan-draft.md`, uncommitted by design) · cost: codeo 1.1.0 · see the next line
