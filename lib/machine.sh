@@ -60,7 +60,8 @@ codeo_machine_label() {
                 [[ -z $name || $name == unknown ]] || name=web-${name:0:8}
                 ;;
         esac
-        [[ -n $name && $name != unknown ]] || name=$(hostname 2> /dev/null || echo unknown)
+        [[ -n $name && $name != unknown ]] || name=$({ hostname || uname -n; } 2> /dev/null || true)
+        [[ -n $name ]] || name=unknown
     fi
     codeo_ref_label "$name"
 }

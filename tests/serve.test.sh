@@ -626,7 +626,7 @@ t_install_writes_one_restricted_line() {
     [[ "$n" == 1 ]] || fail "want one line, got $n"
     want="restrict,command=\"CODEO_SERVE_HOME=$scratch/ihome bash $serve request\" ssh-ed25519 AAAAFAKEPUB1 codeo-serve"
     [[ "$(<"$ak")" == "$want" ]] || fail "line is: $(<"$ak")"
-    [[ "$(stat -c %a "$ak")" == 600 && "$(stat -c %a "$scratch/ssh")" == 700 ]] || fail "modes: $(stat -c %a "$ak") $(stat -c %a "$scratch/ssh")"
+    [[ "$(mode_of "$ak")" == 600 && "$(mode_of "$scratch/ssh")" == 700 ]] || fail "modes: $(mode_of "$ak") $(mode_of "$scratch/ssh")"
     grep -qx 'repo_url=https://example.invalid/codeo.git' "$conf" || fail "no repo_url: $(<"$conf")"
     grep -qx "container_script=$repo/.devcontainer/codeo-container.sh" "$conf" || fail "no container_script: $(<"$conf")"
     { grep -qx "user=$(id -un)" "$conf" && grep -qx 'port=22' "$conf"; } || fail "no user or port: $(<"$conf")"
@@ -1031,17 +1031,22 @@ t_drop_line_keeps_mode_and_other_lines() {
     chmod 600 "$scratch/ssh/authorized_keys"
     inst install
     local ino
-    ino=$(stat -c %i "$scratch/ssh/authorized_keys")
+    ino=$(inode_of "$scratch/ssh/authorized_keys")
     inst uninstall
-    [[ "$(stat -c %a "$scratch/ssh/authorized_keys")" == 600 ]] || fail "mode: $(stat -c %a "$scratch/ssh/authorized_keys")"
+    [[ "$(mode_of "$scratch/ssh/authorized_keys")" == 600 ]] || fail "mode: $(mode_of "$scratch/ssh/authorized_keys")"
     [[ "$(<"$scratch/ssh/authorized_keys")" == "ssh-rsa AAAAOTHER me@laptop" ]] || fail "content"
-    [[ "$(stat -c %i "$scratch/ssh/authorized_keys")" != "$ino" ]] || fail "rewritten in place, not replaced"
+    [[ "$(inode_of "$scratch/ssh/authorized_keys")" != "$ino" ]] || fail "rewritten in place, not replaced"
     [[ "$(ls "$scratch/ssh")" == authorized_keys ]] || fail "temporary file left: $(ls "$scratch/ssh")"
 }
 
 # mode_of <path>: the octal permission bits of a path, on GNU (stat -c) or BSD (stat -f; GNU's -f is a different, successful query).
 mode_of() {
     stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
+}
+
+# inode_of <path>: the inode number, on GNU (stat -c) or BSD (stat -f).
+inode_of() {
+    stat -c %i "$1" 2>/dev/null || stat -f %i "$1"
 }
 
 t_drop_line_keeps_a_symlinked_authorized_keys() {
@@ -1338,7 +1343,7 @@ t_authorize_adds_one_restricted_line() {
     want="restrict,command=\"CODEO_SERVE_HOME=$scratch/ihome bash $serve request\" ssh-ed25519 AAAAPOOLKEY1 codeo-serve"
     [[ "$(<"$ak")" == "$want" ]] || fail "line is: $(<"$ak")"
     [[ "$(<"$ak")" == 'restrict,command="'* ]] || fail "not restricted"
-    [[ "$(stat -c %a "$ak")" == 600 ]] || fail "mode $(stat -c %a "$ak")"
+    [[ "$(mode_of "$ak")" == 600 ]] || fail "mode $(mode_of "$ak")"
     ! grep -q '^docker volume\|^docker run\|^docker image' "$calls" || fail "touched a volume or image: $(<"$calls")"
 }
 
@@ -1443,7 +1448,7 @@ t_deauthorize_removes_only_that_key() {
     grep -q 'ssh-ed25519 AAAAPOOLKEY1 codeo-serve' "$ak" && fail "the key is still there"
     grep -q 'AAAAPOOLKEY2 codeo-serve' "$ak" || fail "the other key is gone: $(<"$ak")"
     grep -qx 'ssh-rsa AAAAPOOLKEY1 me@laptop' "$ak" || fail "a foreign line with the same blob was removed: $(<"$ak")"
-    [[ "$(stat -c %a "$ak")" == 600 ]] || fail "mode"
+    [[ "$(mode_of "$ak")" == 600 ]] || fail "mode"
     verb deauthorize ssh-ed25519 AAAAPOOLKEY1
     [[ "$rc" == 0 ]] || fail "deauthorize of an absent key: rc=$rc"
 }
@@ -1547,15 +1552,31 @@ t_start_exports_track_host_name() {
     grep -qx 'trackhost=unset' "$calls" || fail "absent name left it set: $(<"$calls")"
 }
 
-t_start_under_the_name_local_exports_the_machine_hostname() {
+# The machine's hostname comes from a stub hostname (not the real tool or uname), so the case needs no host tool.
+hostname_case() {
+    printf '#!/bin/bash\ncat "$SERVE_CTL/hostname"\n' >"$scratch/bin/hostname"
+    chmod +x "$scratch/bin/hostname"
     printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\nname=local\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
     : >"$SERVE_CTL/lock"
+    echo thishost.lan >"$SERVE_CTL/hostname"
     req 'start 9 feat/9-x'
-    local want
-    want=$({ hostname || uname -n; } 2>/dev/null)
-    [[ -n "$want" && "$want" != local ]] || want=thishost
-    grep -qx "trackhost=$want" "$calls" || fail "hostname not exported: $(<"$calls")"
+    grep -qx 'trackhost=thishost.lan' "$calls" || fail "hostname not exported: $(<"$calls")"
     if grep -qx 'trackhost=local' "$calls"; then fail "local was exported"; fi
+    rm -f "$scratch/bin/hostname"
+}
+
+t_start_under_the_name_local_exports_the_machine_hostname() {
+    hostname_case
+}
+
+# The same case with the real hostname tool hidden from PATH.
+t_the_hostname_case_does_not_need_a_hostname_tool() {
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    local mirror=$scratch/nohostname
+    run_path="$scratch/bin:$(path_without "$mirror" hostname)"
+    hostname_case
+    run_path=
 }
 
 # A stub hostname answers from $SERVE_CTL/hostname; the dotted, mixed-case name is exported as is, an unusable one is dropped.
@@ -1797,6 +1818,7 @@ cases=(
     t_request_refuses_authorize_deauthorize_holds
     t_start_exports_track_host_name
     t_start_under_the_name_local_exports_the_machine_hostname
+    t_the_hostname_case_does_not_need_a_hostname_tool
     t_status_ignores_a_docker_warning_on_stderr
     t_status_tells_a_missing_container_from_a_docker_that_cannot_answer
     t_authorize_without_docker_refuses_before_writing

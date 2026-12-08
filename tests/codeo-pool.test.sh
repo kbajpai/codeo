@@ -557,7 +557,7 @@ t_holder_from_the_tracking_comment_is_verified() {
     grep -qx 'track holder 5' "$POOL_CALLS" || fail "tracker not asked: $(cat "$POOL_CALLS")"
 }
 
-t_holder_trusts_local_from_the_tracker_and_ignores_a_bad_name() {
+t_holder_believes_a_tracked_local_only_when_this_machine_lists_it() {
     pool3
     # A tracked local is believed only when this machine's docker says so; it did not, so the pool is asked.
     echo local >"$POOL_CTL/track_out"
@@ -768,7 +768,7 @@ cases=(
     t_holder_names_the_container_for_the_github_login
     t_pool_without_a_login_refuses
     t_holder_from_the_tracking_comment_is_verified
-    t_holder_trusts_local_from_the_tracker_and_ignores_a_bad_name
+    t_holder_believes_a_tracked_local_only_when_this_machine_lists_it
     t_holder_falls_back_to_asking_every_host
     t_a_down_tracked_host_is_asked_once
     t_holder_names_down_hosts_when_none_holds

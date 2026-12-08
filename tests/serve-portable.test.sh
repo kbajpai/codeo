@@ -84,13 +84,30 @@ STUB
         TMPDIR=$tmp PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request 2>&1) || rc=$?
     [[ "$rc" == 0 ]] || fail "rc=$rc out=$out"
     [[ "$out" == $'one\ntwo\nthree\nserve: started codeo-tester-5' ]] || fail "out=$out"
-    if pgrep -f "tail -n \+1 -f $tmp" >/dev/null 2>&1; then fail "a tail process is still running"; fi
+    # ps, not pgrep: a straggler is a tail whose arguments name this case's temp directory.
+    local stragglers
+    stragglers=$(ps -o pid=,args= -e 2>/dev/null | grep -F "tail -n +1 -f $tmp" | grep -vF 'grep -F' || true)
+    [[ -z "$stragglers" ]] || fail "a tail process is still running: $stragglers"
+}
+
+# Both service test files pass with neither hostname nor pgrep on PATH (CODEO_PORTABLE_INNER stops the inner run from recursing).
+t_the_service_tests_pass_without_hostname_and_pgrep() {
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    local mirror out rc=0 f
+    mirror=$(path_without "$scratch/nohp" hostname pgrep)
+    for f in serve.test.sh serve-portable.test.sh; do
+        rc=0
+        out=$(CODEO_PORTABLE_INNER=1 PATH="$mirror" "$bash_abs" "$repo/tests/$f" 2>&1) || rc=$?
+        [[ "$rc" == 0 ]] || fail "$f without hostname and pgrep: rc=$rc $out"
+    done
 }
 
 cases=(
     scripts_use_only_bash_3_2_and_bsd_constructs
     t_start_follows_the_log_without_tail_pid
 )
+if [[ -z "${CODEO_PORTABLE_INNER:-}" ]]; then cases+=(t_the_service_tests_pass_without_hostname_and_pgrep); fi
 
 for current in "${cases[@]}"; do
     "$current"
