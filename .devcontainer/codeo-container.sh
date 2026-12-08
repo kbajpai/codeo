@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 22
+# codeo-template: 23
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -251,8 +251,8 @@ os_user() { id -un 2>/dev/null || true; }
 owner_is_mine() {
     local a b os
     b=$(owner_raw) || exit 1
-    a=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-    b=$(printf '%s' "$b" | tr '[:upper:]' '[:lower:]')
+    a=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    b=$(printf '%s' "$b" | LC_ALL=C tr '[:upper:]' '[:lower:]')
     [[ "$a" != "$b" ]] || return 0
     os=$(os_user)
     [[ -n "$os" && "$1" == "$os" ]]
@@ -262,7 +262,7 @@ owner_is_mine() {
 # or trailing -, at most 24 characters; die when nothing is left.
 owner_slug() {
     local s
-    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
@@ -279,7 +279,7 @@ repo_id() {
     r=${r%/}
     r=${r%.git}
     r=${r%/}
-    printf '%s\n' "$r" | tr '[:upper:]' '[:lower:]'
+    printf '%s\n' "$r" | LC_ALL=C tr '[:upper:]' '[:lower:]'
 }
 
 # container_name <suffix>: print codeo-<owner>-<suffix>; legacy_name <suffix>: print codeo-<suffix>, the name

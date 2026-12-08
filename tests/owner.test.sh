@@ -436,6 +436,37 @@ helper_parity() {
     done
 }
 
+# run_fn <file> <fn> [args]: run function <fn> as it is in <file>, in a fresh bash, with die stubbed.
+run_fn() {
+    local file=$1 fn=$2
+    shift 2
+    bash -c 'die() { echo "$*" >&2; exit 1; }; eval "$1"; shift; "$@"' _ "$(fn_body "$fn" "$file")" "$fn" "$@"
+}
+
+owner_slug_is_ascii_whatever_the_locale() {
+    local f got
+    for f in "$script" "$repo/.devcontainer/codeo" "$repo/.sbx/codeo-sandbox.sh"; do
+        got=$(LC_ALL=en_US.UTF-8 run_fn "$f" owner_slug 'Ünal') || true
+        [[ "$got" == nal ]] || fail "owner_slug 'Ünal' in ${f##*/} gave '$got'"
+        got=$(LC_ALL=en_US.UTF-8 run_fn "$f" owner_slug 'Al_ice') || true
+        [[ "$got" == al-ice ]] || fail "owner_slug 'Al_ice' in ${f##*/} gave '$got'"
+    done
+}
+
+# every_tr_in_the_owner_helpers_runs_under_lc_all_c: in each copy of the owner helpers, the tr words and the LC_ALL=C tr words are as many.
+every_tr_in_the_owner_helpers_runs_under_lc_all_c() {
+    local f fn body all c
+    for f in "$script" "$repo/.devcontainer/codeo" "$repo/.sbx/codeo-sandbox.sh"; do
+        for fn in owner_slug owner_is_mine repo_id repo_norm; do
+            body=$(fn_body "$fn" "$f")
+            [[ -n "$body" ]] || continue
+            all=$({ grep -Eo '(^|[^[:alnum:]_-])tr ' <<<"$body" || true; } | wc -l)
+            c=$({ grep -Eo 'LC_ALL=C tr ' <<<"$body" || true; } | wc -l)
+            [[ "$all" -eq "$c" ]] || fail "$fn in ${f##*/} has $all tr but $c under LC_ALL=C"
+        done
+    done
+}
+
 failed_owner_read_is_refused() {
     ow_setup failedowner
     echo running >"$ow_dir/state"
@@ -639,7 +670,7 @@ home_has_no_override() {
     ow_only_reads || fail "docker was used: $(<"$ow_dir/calls")"
 }
 
-cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found login_from_serve home_has_no_override)
+cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c)
 for current in "${cases[@]}"; do
     "$current"
 done

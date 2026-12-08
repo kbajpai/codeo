@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 6
+# codeo-template: 7
 # Starts, opens and ends one Docker Sandboxes (sbx) sandbox per GitHub issue. It runs on a Linux, macOS
 # or WSL2 host under bash 4.3 or later, and drives sbx, or sbx.exe from WSL2.
 #
@@ -64,7 +64,7 @@ owner_raw() {
 # or trailing -, at most 24 characters; die when nothing is left.
 owner_slug() {
     local s
-    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
@@ -397,7 +397,7 @@ run_start() {
 # a trailing / or .git, and with an scp-style host:path colon read as a slash.
 repo_norm() {
     local url auth
-    url=$(printf '%s' "$1" | tr -d '\r' | tr '[:upper:]' '[:lower:]')
+    url=$(printf '%s' "$1" | LC_ALL=C tr -d '\r' | LC_ALL=C tr '[:upper:]' '[:lower:]')
     url=${url#*://}
     auth=${url%%/*}
     if [[ "$auth" == *@* ]]; then url=${url#"${auth%@*}@"}; fi

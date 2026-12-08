@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 65
+# codeo-template: 66
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1034,8 +1034,8 @@ os_user() { id -un 2>/dev/null || true; }
 owner_is_mine() {
     local a b os
     b=$(owner_raw) || exit 1
-    a=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-    b=$(printf '%s' "$b" | tr '[:upper:]' '[:lower:]')
+    a=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    b=$(printf '%s' "$b" | LC_ALL=C tr '[:upper:]' '[:lower:]')
     [[ "$a" != "$b" ]] || return 0
     os=$(os_user)
     [[ -n "$os" && "$1" == "$os" ]]
@@ -1045,7 +1045,7 @@ owner_is_mine() {
 # or trailing -, at most 24 characters; die when nothing is left.
 owner_slug() {
     local s
-    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
@@ -1084,7 +1084,7 @@ repo_id() {
     r=${r%.git}
     r=${r%/}
     printf '%s
-' "$r" | tr '[:upper:]' '[:lower:]'
+' "$r" | LC_ALL=C tr '[:upper:]' '[:lower:]'
 }
 
 # container_label <name> <label>: print the container's label (empty when it has none); fail when docker cannot say.
