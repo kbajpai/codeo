@@ -78,6 +78,15 @@ Go with your picks (the engineer, in the session on 2026-12-08): In this contain
 - Not questions, stated so they can be corrected: one pull request; the plan is a `docs/plans/2026-12-08-…-308.md` implementation plan with no reference doc; no script under test is edited (the issue rules it out); the two comments in `tests/sandbox.test.sh` (lines 5-6 and 44-45) are reworded to "names a case deletes or needs absent" and "without the programs a case needs absent"; `CONTRIBUTING.md`'s Tests section is the one page that moves; the entry is `changelog.d/308.md`.
 - The issue's counts were taken at `c075be9`; `tests/home-launch.test.sh` now has four PATH lines, not three.
 
+### Footprint
+
+```
+files:      tests/fixtures/system-mirror.sh, tests/fixtures/help-harness.sh, tests/system-path.test.sh, tests/sandbox.test.sh, tests/host-launch.test.sh, tests/home-launch.test.sh, tests/codeo-help.test.sh, tests/completion.test.sh, tests/serve.test.sh, tests/host.test.sh, tests/codeo-command.test.sh, tests/meta.test.sh, CONTRIBUTING.md, changelog.d/308.md, docs/plans/2026-12-08-keep-host-tools-out-path-308.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
