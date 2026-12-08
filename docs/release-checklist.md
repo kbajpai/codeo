@@ -64,11 +64,11 @@ row.
    ```
 
    `doctor` includes the ruleset checks: `ruleset-branches` wants `chore/**` and the label
-   prefixes, `ruleset-review` wants CODEOWNERS entries for `/.github/` and `/.codeo/config.json`, and
+   prefixes, `ruleset-review` wants the last matching CODEOWNERS line to own `/.github/` and `/.codeo/config.json`, and
    `ruleset-claims` fails when an active branch ruleset that covers all branches, or names
    `codeo-claim/**` or `codeo-live/**` directly, restricts creation, update, deletion or force-push on
-   them. Its `board` row also checks that the project's Status field has the five column
-   names.
+   them, or requires signatures. Its `board` row also checks that the gate project's Status field
+   has the five column names; another synced project without them is noted and skipped.
 
    The list must show all four rulesets as `active`, and `bash tools/rulesets.sh check` and
    `bash scripts/doctor.sh` must both exit 0 before the next step. Once a second collaborator
