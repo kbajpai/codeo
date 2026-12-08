@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2: the send-back from `qc.md` round 1 (the branch conflicted with `origin/main`) is done: `origin/main` is merged in, the six conflicts are resolved, the man page embed and the manifest are regenerated, and the branch is pushed. Next step: `/codeo:qc`.
+Round 3: the two blocking findings of `qc.md` round 2 (F2, F3) are fixed and pushed. Next step: `/codeo:qc`.
 
 ## Questions
 
@@ -89,8 +89,24 @@ No code changed beyond the merge. `overlap.sh 291` printed nothing.
 
 **Build:** the `shell` suite's build command is `true`: exit 0. For information (grading is `/codeo:qc`'s): two sequential `bash tests/run.sh` runs on the merged tree, one normal and one with `hostname` and `pgrep` hidden, both printed `all cases passed` (exit 0) — `tests/manpage.test.sh` passes now that #314 is in.
 
+### Round 3
+2026-12-08
+(send-back from qc.md round 2)
+
+`sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 291` printed nothing. Both findings were checked against the code and held.
+
+- **F2** — `cmd_run` in `templates/containers/.devcontainer/codeo-pool.sh` read each line of `codeo serve env` and died on any key it did not know, so a login banner on the host stopped remote `codeo rm` and `codeo shell`. Any line that is not `path`, `docker_host` or `docker_config` is now skipped; an invalid value of a known key still dies with the same message. New test `t_remote_run_ignores_banner_lines_in_serve_env` (banner, `motd: x=y`, an unknown key, an empty `docker_host`; both `rm` and `shell` still run with the `PATH` export), which fails on the old code. Two cases left `t_run_applies_the_hosts_docker_settings`' bad-value list because they are no longer errors (`other=1`, and a second line `b` after `path=/a`); the three real bad values stay.
+- **F3** — `docs/updating.md`'s sentence saying `codeo update --version <tag>` fails for a release without `codeo-serve.sh` or `codeo-pool.sh` now says the installed copy is kept and the run says so, as the page's later section does.
+
+Regenerated: `codeo-pool.sh` stamp 26, `.devcontainer/codeo-pool.sh`, `templates/containers.manifest` (`containers.sh --check` exit 0). `docs/updating.md` totals: 352.7 kB (352678 bytes; `codeo-pool.sh` stays 32.9 kB). Commit `9ae0218`.
+
+**Build:** the `shell` suite's `true`: exit 0. For information only: two sequential full `bash tests/run.sh` runs, normal and with `hostname` and `pgrep` hidden, both `all cases passed` (exit 0).
+
+Not done, as non-blocking in `qc.md` round 2: F4 to F9 (skip-line wording, `authorize` on WSL1, the OS-user comment, the stale-lock message, the `CODEO_POOL_TIMEOUT` scope sentence, the CI check of the `sshd` test).
+
 ## Log
 
 - 2026-12-08 — Q1-Q2 raised (overlap with #309 and #314) · cost: codeo 1.1.0 · 1m · sonnet-5-5 13k in + 690k cached / 1k out
 - 2026-12-08 — implemented all 15 tasks of the plan, final review and one fix wave done, build `true` ok, handed off to /codeo:qc · cost: codeo 1.1.0 · 312m · sonnet-5-5 3.1M in + 100.2M cached / 493k out
 - 2026-12-08 — round 2: merged origin/main (#309, #314), resolved six conflicts, regenerated man embed and manifest, build `true` ok, handed off to /codeo:qc · cost: codeo 1.1.0 · 14m · sonnet-5-5 52k in + 5.7M cached / 9k out
+- 2026-12-08 — round 3: fixed qc round 2 F2 (serve env banner lines) and F3 (updating.md), build `true` ok, handed off to /codeo:qc · cost: codeo 1.1.0 · 17m · sonnet-5-5 69k in + 1.5M cached / 10k out
