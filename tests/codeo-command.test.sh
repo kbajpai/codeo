@@ -4859,7 +4859,7 @@ t_go_runs_the_steps_in_order() {
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     local want="security show-keychain-info $cm_dir/h/Library/Keychains/login.keychain-db
 board.sh status 5 pwd=$cm_dir/clone
-board.sh set 5 ready pwd=$cm_dir/clone
+board.sh set 5 ready --from backlog pwd=$cm_dir/clone
 claude -p /codeo:init #5 --approved --output-format json --permission-prompts none --allowedTools Skill Read Glob Grep Write Edit Bash pwd=$cm_dir/clone
 codeo-container.sh issue 5 feat/5-x pwd=$cm_home"
     [[ "$(go_calls)" == "$want" ]] || fail "calls: $(go_calls)"
@@ -4901,7 +4901,7 @@ t_go_board_set_failure_stops_before_claude() {
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
     [[ "$cm_err" == "codeo: go: board: could not move #5 to Ready: board refused the move" ]] || fail "stderr: $cm_err"
-    grep -q '^board.sh set 5 ready' "$cm_dir/calls" || fail "no set call"
+    grep -q '^board.sh set 5 ready --from backlog' "$cm_dir/calls" || fail "no set call"
     ! grep -qE '^(claude|codeo-container)' "$cm_dir/calls" || fail "later step ran: $(cat "$cm_dir/calls")"
 }
 
@@ -4912,7 +4912,7 @@ t_go_none_and_unset_cards_are_set_to_ready() {
         echo "$s" >"$cm_dir/board_status"
         done_run go 5
         [[ "$cm_status" -eq 0 ]] || fail "$s: exit $cm_status, err: $cm_err"
-        expect_call "board.sh set 5 ready pwd=$cm_dir/clone"
+        expect_call "board.sh set 5 ready --from backlog pwd=$cm_dir/clone"
     done
 }
 
@@ -4978,6 +4978,32 @@ t_go_stops_on_each_init_failure() {
             two) grep -q '^codeo: go: verify: .*feat/5-x feat/5-y' "$cm_dir/err" || fail "$c: $cm_err" ;;
         esac
     done
+}
+
+t_go_moves_the_card_only_from_backlog() {
+    go_setup "$current"
+    echo Backlog >"$cm_dir/board_status"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "board.sh set 5 ready --from backlog pwd=$cm_dir/clone"
+    go_setup "$current-moved"
+    echo Backlog >"$cm_dir/board_status"
+    echo 4 >"$cm_dir/board_set_rc"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit 4 of board.sh stopped go: $cm_status, err: $cm_err"
+    grep -q '^codeo: note: .*#5' <<<"$cm_err" || fail "no note: $cm_err"
+    expect_call "board.sh set 5 ready --from backlog pwd=$cm_dir/clone"
+    grep -q '^claude ' "$cm_dir/calls" || fail "go did not go on"
+    expect_call "codeo-container.sh issue 5 feat/5-x pwd=$cm_home"
+}
+
+t_go_names_the_retry_when_the_label_read_fails_after_the_start() {
+    go_setup "$current"
+    echo codeo-5 >"$cm_dir/psnames"
+    touch "$cm_dir/label_fail"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q '^codeo: go: container: .*the branch is pushed.*codeo go 5 again' <<<"$cm_err" || fail "stderr: $cm_err"
 }
 
 t_go_container_failure_says_how_to_retry() {
@@ -5077,7 +5103,7 @@ t_go_custom_backlog_name_is_still_moved() {
     echo Icebox >"$cm_dir/board_status"
     done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    expect_call "board.sh set 5 ready pwd=$cm_dir/clone"
+    expect_call "board.sh set 5 ready --from backlog pwd=$cm_dir/clone"
 }
 
 t_go_refusal_names_the_configured_names() {
@@ -5655,6 +5681,8 @@ cases=(
     t_go_existing_branch_stops_before_the_board
     t_go_stops_on_each_init_failure
     t_go_container_failure_says_how_to_retry
+    t_go_moves_the_card_only_from_backlog
+    t_go_names_the_retry_when_the_label_read_fails_after_the_start
     t_go_passes_kind_and_yes_to_issue
     t_go_keychain_locked_makes_no_other_call
     t_go_never_passes_bare

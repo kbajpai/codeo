@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 68
+# codeo-template: 69
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2822,8 +2822,13 @@ cmd_go() {
             go_fail board "the card of #$n is $status, not $ready or $backlog; nothing started"
         fi
         if [[ -n "$backlog" ]]; then
-            out=$(cd "$clone" && bash "$root/scripts/board.sh" set "$n" ready 2>&1 </dev/null) ||
+            rc=0
+            out=$(cd "$clone" && bash "$root/scripts/board.sh" set "$n" ready --from backlog 2>&1 </dev/null) || rc=$?
+            if [[ $rc -eq 4 ]]; then
+                echo "codeo: note: the card of #$n is not in Backlog; it was left where it is" >&2
+            elif [[ $rc -ne 0 ]]; then
                 go_fail board "could not move #$n to Ready: ${out%%$'\n'*}"
+            fi
         fi
     fi
 
@@ -2863,7 +2868,7 @@ cmd_go() {
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container
-    if [[ "$kind" == container ]]; then name=$(find_container "$n") || exit 1; else name=@CODENAME@-$n; fi
+    if [[ "$kind" == container ]]; then name=$(find_container "$n") || go_fail container "the container started, but its owner could not be read; the branch is pushed, run codeo go $n again"; else name=@CODENAME@-$n; fi
     printf '%s: %s\nbranch: %s\n' "$kind" "$name" "$branch"
 }
 
