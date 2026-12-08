@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 67
+# codeo-template: 68
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -966,7 +966,7 @@ branches_for() {
         tmp=$(mktemp -d "$dir/.lookup.XXXXXX") || die "could not create a temporary directory in $dir"
         git clone --bare -q --filter=blob:none "$repo_url" "$tmp" >&2 || {
             rm -rf "$tmp"
-            die "could not clone $repo_url"
+            die "could not clone $(redact_url "$repo_url")"
         }
         mv "$tmp" "$dir/.lookup.git" || {
             rm -rf "$tmp"
@@ -974,11 +974,11 @@ branches_for() {
         }
     fi
     git -C "$dir/.lookup.git" remote set-url origin "$repo_url" >&2 ||
-        die "could not point the lookup clone at $repo_url"
+        die "could not point the lookup clone at $(redact_url "$repo_url")"
     git -C "$dir/.lookup.git" fetch -q --prune origin '+refs/heads/*:refs/heads/*' >&2 ||
-        die "could not fetch $repo_url"
+        die "could not fetch $(redact_url "$repo_url")"
     refs=$(git -C "$dir/.lookup.git" for-each-ref --format='%(refname:lstrip=2)' refs/heads) ||
-        die "could not list branches of $repo_url"
+        die "could not list branches of $(redact_url "$repo_url")"
     while IFS= read -r b; do
         [[ -n "$b" ]] || continue
         if git -C "$dir/.lookup.git" rev-parse -q --verify "refs/heads/$b:.codeo/$n/init.md" >/dev/null 2>&1; then

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 24
+# codeo-template: 25
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -461,7 +461,7 @@ choose_context() {
             fi
         fi
     fi
-    echo "codeo-container: building $image from $build_context ($why)" >&2
+    echo "codeo-container: building $image from $(redact_url "$build_context") ($why)" >&2
 }
 
 # sha256_of <file>: print the SHA-256 of the file with carriage returns removed (so a CRLF and an LF checkout agree).
@@ -531,13 +531,13 @@ DOCKERFILE
         then
             if [[ ! -f "$export_dir/Dockerfile" ]]; then
                 cleanup_export
-                echo "codeo-container: note: the fetched $remote holds no Dockerfile (a .dockerignore may exclude it); building from the remote, the image will carry no Dockerfile hash" >&2
+                echo "codeo-container: note: the fetched $(redact_url "$remote") holds no Dockerfile (a .dockerignore may exclude it); building from the remote, the image will carry no Dockerfile hash" >&2
                 return 0
             fi
             build_context=$export_dir
         else
             cleanup_export
-            echo "codeo-container: note: could not fetch $remote; building from the remote, the image will carry no Dockerfile hash" >&2
+            echo "codeo-container: note: could not fetch $(redact_url "$remote"); building from the remote, the image will carry no Dockerfile hash" >&2
             return 0
         fi
     else
@@ -727,7 +727,7 @@ ensure_clone() {
     local name=$1 folder=$2 ref=$3 check_branch=$4 current
     if ! docker exec "$name" test -d "/workspaces/$folder/.git"; then
         docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" \
-            || die "could not clone branch $ref of $repo_url into $name"
+            || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
     elif [[ "$check_branch" == 1 ]]; then
         current=$(docker exec "$name" git -C "/workspaces/$folder" branch --show-current) || current=''
         [[ "$current" == "$ref" ]] && return 0

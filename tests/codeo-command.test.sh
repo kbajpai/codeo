@@ -78,8 +78,10 @@ echo "${0##*/} $*" >>"$d/calls"
 echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
 for a in "$@"; do
     case "$a" in
-        clone) [[ ! -e "$d/slow" ]] || sleep 0.3; mkdir -p "${@: -1}"; exit 0 ;;
+        clone) [[ ! -e "$d/clone_fail" ]] || exit 1; [[ ! -e "$d/slow" ]] || sleep 0.3; mkdir -p "${@: -1}"; exit 0 ;;
         --show-toplevel) cat "$d/toplevel" 2>/dev/null || exit 1; exit 0 ;;
+        set-url) [[ ! -e "$d/seturl_fail" ]] || exit 1; exit 0 ;;
+        fetch) [[ ! -e "$d/fetch_fail" ]] || exit 1; exit 0 ;;
         get-url) cat "$d/origin" 2>/dev/null || exit 1; exit 0 ;;
         for-each-ref) [[ ! -e "$d/foreach_fail" ]] || exit 1; cat "$d/branches" 2>/dev/null || true; exit 0 ;;
         *:.codeo/*/init.md) b=${a%%:*}; b=${b#refs/heads/}; grep -qxF "$b" "$d/has" 2>/dev/null && exit 0 || exit 1 ;;
@@ -908,6 +910,23 @@ t_lookup_branch_list_failure() {
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     grep -q 'could not list branches of' <<<"$cm_err" || fail "stderr: $cm_err"
     expect_no_script
+}
+
+t_credentials_in_the_repo_url_never_reach_a_message() {
+    local url f
+    for url in 'https://alice:s3cr3t@github.com/o/n.git' 'https://s3cr3t@github.com/o/n.git' 'https://alice:s3@cr3t@github.com/o/n.git'; do
+        for f in clone_fail seturl_fail fetch_fail foreach_fail; do
+            cm_setup "$current"
+            printf 'feat/a\n' >"$cm_dir/branches"
+            printf 'feat/a\n' >"$cm_dir/has"
+            if [[ "$f" == seturl_fail || "$f" == fetch_fail || "$f" == foreach_fail ]]; then mkdir -p "$cm_home/.lookup.git"; fi
+            touch "$cm_dir/$f"
+            CODEO_REPO_URL=$url cm_run issue 5
+            [[ "$cm_status" -ne 0 ]] || fail "$f: exit 0"
+            grep -q 'could not' <<<"$cm_err" || fail "$f: no message: $cm_err"
+            if grep -q 's3cr3t\|cr3t@' "$cm_dir/out" "$cm_dir/err"; then fail "$f/$url: a credential reached the output: $cm_err"; fi
+        done
+    done
 }
 
 t_help_names_kind_flags() {
@@ -4246,7 +4265,7 @@ t_rm_passes_a_set_repository_to_the_tracker_unchanged() {
     cm_setup "$current"
     rm_stubs_152
     rm_repo_tracker
-    echo https://example.com/other >"$cm_dir/repo_label" # what the launcher labels a container made against that URL
+    echo example.com/other >"$cm_dir/repo_label" # what the launcher labels a container made against that URL
     local saved=${CODEO_REPO_URL-} was_set=${CODEO_REPO_URL+1}
     CODEO_REPO_URL=https://example.com/other.git
     rm_in_fork_checkout
@@ -5422,6 +5441,7 @@ cases=(
     t_home_rebuild_twice_usage
     t_lookup_quiet_git
     t_lookup_branch_list_failure
+    t_credentials_in_the_repo_url_never_reach_a_message
     t_help_names_kind_flags
     t_rm_refusal_stops_started_container
     t_rm_container_not_found

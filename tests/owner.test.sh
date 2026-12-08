@@ -90,7 +90,7 @@ case "$1" in
     exec)
         case "$*" in
             *" test -d "*) [[ -e "$d/clone" ]] || exit 1 ;;
-            *" git clone "*) : >"$d/clone" ;;
+            *" git clone "*) [[ ! -e "$d/clonefail" ]] || exit 1; : >"$d/clone" ;;
         esac
         ;;
 esac
@@ -710,7 +710,29 @@ home_has_no_override() {
     ow_only_reads || fail "docker was used: $(<"$ow_dir/calls")"
 }
 
-cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo)
+# credentials_in_the_repo_url_never_reach_a_label_or_a_message: three spellings of a url with credentials, each run with
+# a failing git ls-remote and then a failing build and a failing in-container clone: no secret in stdout, stderr or a label.
+credentials_in_the_repo_url_never_reach_a_label_or_a_message() {
+    local url n=0 stage
+    for url in 'https://alice:s3cr3t@github.com/o/n.git' 'https://s3cr3t@github.com/o/n.git' 'https://alice:s3@cr3t@github.com/o/n.git'; do
+        for stage in build clone; do
+            n=$((n + 1))
+            ow_setup "creds$n"
+            printf '#!/bin/bash\nexit 1\n' >"$ow_dir/bin/git"
+            chmod +x "$ow_dir/bin/git"
+            if [[ "$stage" == build ]]; then : >"$ow_dir/buildfail"; else : >"$ow_dir/clonefail"; fi
+            ow_rc=0
+            env -u CODEO_CONTEXT -u CODEO_CHECKOUT -u STUB_LOGIN STUB_LOGIN=alice CODEO_REPO_URL="$url" TMPDIR="$ow_dir/tmp" \
+                CODEO_TRACK=/nonexistent PATH="$ow_dir/bin" HOME="$ow_dir" GIT_CONFIG_GLOBAL="$ow_dir/gitconfig" \
+                "$bash_abs" "$ow_dir/s/codeo-container.sh" issue 7 feat/7-x >"$ow_dir/out" 2>"$ow_dir/err" || ow_rc=$?
+            ((ow_rc != 0)) || fail "$stage/$url: the run did not fail"
+            if grep -q 's3cr3t\|cr3t@' "$ow_dir/out" "$ow_dir/err"; then fail "$stage/$url: a credential reached the output: $(cat "$ow_dir/out" "$ow_dir/err")"; fi
+            if grep -o -- '--label [^ ]*' "$ow_dir/calls" | grep -q 's3cr3t\|cr3t@'; then fail "$stage/$url: a credential reached a label"; fi
+        done
+    done
+}
+
+cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
 for current in "${cases[@]}"; do
     "$current"
 done
