@@ -103,6 +103,30 @@ Run `bash scripts/role-check.sh issue` from the project root. Exit 0: go on. Exi
 line to the engineer and stop; nothing in this session lifts it.
 ```
 
+### issue/start-section
+
+This is the first point whose text is data rather than instructions: the skill does not follow it,
+it copies it into the issue.
+
+**Where.** `/codeo:issue`, step 6, when `issue-start.sh add` builds the body shown at the gate.
+
+**May rely on.** The project root as the working directory and nothing else.
+
+**Expected back.** The section's body as literal Markdown, not instructions, with `<N>` where the
+issue number goes. No `## ` line, and not the heading `How to start this issue`, which the script
+writes.
+
+**Default when absent.** The default text in lib/issue-start.md: the six start paths and the Ready-first sentence.
+
+**Example.**
+
+```markdown
+## start-section
+
+Run `codeo go <N>` from the project root.
+Then open the dossier it prints.
+```
+
 ### plan/role-guard
 
 **Where.** `/codeo:plan`, the first paragraph of its workflow, "Check the role first, before
