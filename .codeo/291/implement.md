@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1: all 15 tasks of the plan are done and committed (`2b79de9`..`54aee7d`), reviewed task by task, and the whole branch had one final review with one fix wave. Q1 and Q2 (overlap with #309 and #314) are answered, proceed and coordinate. Next step: `/codeo:qc`.
+Round 2: the send-back from `qc.md` round 1 (the branch conflicted with `origin/main`) is done: `origin/main` is merged in, the six conflicts are resolved, the man page embed and the manifest are regenerated, and the branch is pushed. Next step: `/codeo:qc`.
 
 ## Questions
 
@@ -73,7 +73,24 @@ Also: an unreachable origin is a failure, not a refusal; a start lock per issue;
 
 **Deferred minor findings** (none touches an acceptance criterion): a `cat-file` timeout reads as a refusal; a stale start-lock take-over has a residual window and can leave a `.start-N.lock.stale.$$` directory; no test for the 1000 fallback in the pool sync, or for a failing label inspect, or for a tracked host answering "none"; the OS-user comparison is lowercased where `owner_is_mine` is case-sensitive; `bounded` and `valid_conf_*` are duplicated between scripts with only a comment guarding them; the `serve env` ssh is bounded only by `ConnectTimeout`; the `pool_holder` note looks in `CODEO_HOME`, not `CODEO_SERVE_HOME`; the docs quote the pool-sync error as a paraphrase; the README says "exit 5/3/4" for `codeo-pool.sh holder`'s codes where `codeo` itself exits 1; a 500 on the serve or pool script under `update --version` has no test. No environment is configured, so no lease was taken and nothing was deployed.
 
+### Round 2
+2026-12-08
+(send-back from qc.md round 1)
+
+`qc.md` round 1 stopped at its first step: merging `origin/main` conflicted in six files, because #309 (#321) and #314 (#320) merged to `main` after this branch was cut (the overlap `Q1` and `Q2` foresaw). Finding F1 held: `sync-main.sh` reproduced the same six conflicts. `main` gained `39013f4` (#309), `16e5836` (#314) and `6207949` (#319, rulesets).
+
+**Resolved** in `ffe50de`, each against both changes' intent:
+- `docs/setting-up.md` — #309's wording of step 3 (`serve check`), this branch's new step 4 (`gh` under `sshd`) and the renumbering to 6 steps.
+- `templates/containers/.devcontainer/codeo` and `codeo.1` — only the `codeo-template` stamp lines conflicted; the text merged cleanly, so #314's removal of the empty `.PP` and this branch's `CODEO_POOL_TIMEOUT` entry and `serve env` line both stand.
+- `.devcontainer/codeo`, `.devcontainer/codeo.1` and `templates/containers.manifest` — generated; regenerated with `bash tools/man-embed.sh`, `bash scripts/containers.sh --stamp` and `--force` (stamps 63 and 31, both above `main`'s 57 and 29), `containers.sh --check` and `man-embed.sh --check` both exit 0.
+- `docs/updating.md` — the file sizes changed with the merged `codeo` and `codeo.1`: 149.5 kB and 19.0 kB, total 352.6 kB (352642 bytes) in both example blocks (`cfbb4b6`).
+
+No code changed beyond the merge. `overlap.sh 291` printed nothing.
+
+**Build:** the `shell` suite's build command is `true`: exit 0. For information (grading is `/codeo:qc`'s): two sequential `bash tests/run.sh` runs on the merged tree, one normal and one with `hostname` and `pgrep` hidden, both printed `all cases passed` (exit 0) — `tests/manpage.test.sh` passes now that #314 is in.
+
 ## Log
 
 - 2026-12-08 — Q1-Q2 raised (overlap with #309 and #314) · cost: codeo 1.1.0 · 1m · sonnet-5-5 13k in + 690k cached / 1k out
 - 2026-12-08 — implemented all 15 tasks of the plan, final review and one fix wave done, build `true` ok, handed off to /codeo:qc · cost: codeo 1.1.0 · 312m · sonnet-5-5 3.1M in + 100.2M cached / 493k out
+- 2026-12-08 — round 2: merged origin/main (#309, #314), resolved six conflicts, regenerated man embed and manifest, build `true` ok, handed off to /codeo:qc · cost: codeo 1.1.0 · 14m · sonnet-5-5 52k in + 5.7M cached / 9k out
