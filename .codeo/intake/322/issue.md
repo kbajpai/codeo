@@ -1,8 +1,8 @@
-# Issue (draft) — maintain a GitHub Wiki for codeo
+# Issue #322 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/322 |
 | Branch | none |
 | Updated | 2026-12-08 |
 
