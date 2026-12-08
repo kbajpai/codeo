@@ -4316,6 +4316,7 @@ t_shell_uses_a_tty_and_runs_on_the_holder() {
 #!/bin/bash
 d=${0%/bin/*}
 echo "ssh $*" >>"$d/calls"
+case "$*" in *'serve env'*) exit 0 ;; esac # the host records no docker setting
 cat "$d/ssh_out"
 STUB
     chmod +x "$cm_dir/bin/ssh"

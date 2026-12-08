@@ -1,4 +1,4 @@
-.\" codeo-template: 29
+.\" codeo-template: 30
 .TH CODEO 1 "2026-12-06" "codeo 1.1.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -123,6 +123,7 @@ The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one 
 \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
 \fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR [\fIlogin\fR] and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
 \fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR asks each host.
+\fBenv\fR prints the docker settings the host recorded; \fBshell\fR and \fBrm\fR on a pool host read it over SSH.
 None of them is run by hand.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR

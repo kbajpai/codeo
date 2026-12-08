@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 57
+# codeo-template: 58
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -290,6 +290,7 @@ OPTIONS
   authorize    <type> <blob> <name> [<login>]: authorize a pool key on this host (used over SSH by add)
   deauthorize  <type> <blob>: remove a pool key from this host (used over SSH by remove)
   holds        <N>: report whether this host holds issue N's container (used over SSH)
+  env          print the docker settings this host recorded (used over SSH by shell and rm on a pool host)
   -h, --help  print this help and exit
   --          end of options; an argument after it that begins with - is a usage error
 
@@ -1378,6 +1379,7 @@ cmd_serve() {
         holds)
             [[ $# -eq 2 && "$2" =~ ^[1-9][0-9]*$ ]] || short_usage
             ;;
+        env) [[ $# -eq 1 ]] || short_usage ;;
         *) short_usage ;;
     esac
     case "$1" in add | remove | hosts) script=codeo-pool.sh ;; esac
@@ -2968,6 +2970,7 @@ The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one 
 \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
 \fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR [\fIlogin\fR] and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
 \fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR asks each host.
+\fBenv\fR prints the docker settings the host recorded; \fBshell\fR and \fBrm\fR on a pool host read it over SSH.
 None of them is run by hand.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR

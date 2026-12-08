@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 35
+# codeo-template: 36
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -48,6 +48,7 @@ SYNOPSIS
   codeo-serve.sh authorize <key-type> <key-blob> <name> [<login>]
   codeo-serve.sh deauthorize <key-type> <key-blob>
   codeo-serve.sh holds <N>
+  codeo-serve.sh env
 
 DESCRIPTION
   Answer one request from the home container. The request is read from SSH_ORIGINAL_COMMAND, which
@@ -876,6 +877,22 @@ cmd_holds() {
     echo "serve: none"
 }
 
+# cmd_env: print the docker settings serve.conf records, one "path=", "docker_host=" and "docker_config=" line each (empty
+# when none), after the checks apply_host_env makes; die when one is not valid. A local verb run over the engineer's own
+# login (the pool client reads it for codeo rm and shell): it is not a request verb, so the forced-command key cannot ask.
+cmd_env() {
+    local v
+    v=$(conf_value path)
+    [[ -z "$v" ]] || valid_conf_path "$v" || die "serve.conf has a bad path"
+    echo "path=$v"
+    v=$(conf_value docker_host)
+    [[ -z "$v" ]] || valid_conf_setting "$v" || die "serve.conf has a bad docker_host"
+    echo "docker_host=$v"
+    v=$(conf_value docker_config)
+    [[ -z "$v" ]] || valid_conf_setting "$v" || die "serve.conf has a bad docker_config"
+    echo "docker_config=$v"
+}
+
 # The fixed script that empties the volume when a container still uses it. A constant: nothing from the
 # environment or a request reaches it.
 empty_script='rm -f /d/id_ed25519 /d/known_hosts /d/client.conf'
@@ -978,6 +995,10 @@ main() {
         holds)
             [[ $# -eq 2 ]] || usage
             cmd_holds "$2"
+            ;;
+        env)
+            [[ $# -eq 1 ]] || usage
+            cmd_env
             ;;
         *) usage ;;
     esac

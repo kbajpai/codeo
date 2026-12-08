@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 19
+# codeo-template: 20
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -572,6 +572,14 @@ cmd_holder() {
 # valid_issue <N>: an issue number as codeo accepts it.
 valid_issue() { [[ "$1" =~ ^[1-9][0-9]{0,8}$ ]]; }
 
+# valid_conf_path, valid_conf_setting: the checks codeo-serve.sh's apply_host_env makes (keep in step).
+valid_conf_path() {
+    [[ "$1" =~ ^/[A-Za-z0-9._/+:-]*$ && "$1" != *::* && "$1" != *:- && "$1" != *:/ && "$1" != *:-* ]] || return 1
+}
+valid_conf_setting() {
+    [[ "$1" =~ ^[A-Za-z0-9._/+:][A-Za-z0-9._/+:-]*$ ]]
+}
+
 # cmd_run <host> shell|rm <N> [--force]: run codeo on the pool host over the engineer's own ssh login and return ssh's
 # status. The verb and the flag are chosen here from a fixed list; the number and the host's fields are validated.
 cmd_run() {
@@ -588,13 +596,29 @@ cmd_run() {
         [[ "$name" == "$host" ]] && { found=1; break; }
     done <<<"$entries"
     [[ "$found" == 1 ]] || die "$host is not in the pool"
+    # The host's own docker settings (what its login shell may lack), read once with `codeo serve env` and checked again here.
+    local envout="" k v exports=""
+    envout=$(remote "$user" "$address" "$port" env 2>/dev/null) || envout=""
+    while IFS='=' read -r k v || [[ -n "$k" ]]; do
+        v=${v//$'\r'/}
+        [[ -n "$k" ]] || continue
+        case "$k" in
+            path | docker_host | docker_config) [[ -n "$v" ]] || continue ;;
+            *) die "the host's docker setting is not valid" ;;
+        esac
+        case "$k" in
+            path) valid_conf_path "$v" || die "the host's docker setting is not valid"; exports="${exports}PATH=$v:\$PATH " ;;
+            docker_host) valid_conf_setting "$v" || die "the host's docker setting is not valid"; exports="${exports}DOCKER_HOST=$v " ;;
+            docker_config) valid_conf_setting "$v" || die "the host's docker setting is not valid"; exports="${exports}DOCKER_CONFIG=$v " ;;
+        esac
+    done <<<"$envout"
     # Positional parameters hold the ssh options (bash 3.2 has no portable array append): -t for shell, -p unless 22.
     set -- -o BatchMode=yes -o ConnectTimeout=10
     [[ "$port" == 22 ]] || set -- "$@" -p "$port"
     if [[ "$verb" == shell ]]; then
-        ssh -t "$@" -- "$user@$address" "bash -lc 'codeo shell $n --container'"
+        ssh -t "$@" -- "$user@$address" "bash -lc '${exports}codeo shell $n --container'"
     else
-        ssh "$@" -- "$user@$address" "bash -lc 'codeo rm $n$flag --container'" </dev/null
+        ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo rm $n$flag --container'" </dev/null
     fi
 }
 

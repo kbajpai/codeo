@@ -261,7 +261,7 @@ t_valid_requests_pass_validation() {
 
 t_unknown_verb_refused() {
     local c
-    for c in 'shell 5' 'rm 5' 'docker ps' 'bash' 'START 5 b' 'install'; do
+    for c in 'shell 5' 'rm 5' 'docker ps' 'bash' 'START 5 b' 'install' 'env'; do
         expect_refused "$c"
     done
 }
@@ -1460,6 +1460,16 @@ t_status_finds_a_legacy_container_of_mine() {
     [[ "$rc" == 0 && "$out" == "serve: codeo-5 stopped" ]] || fail "stopped: rc=$rc out=$out"
 }
 
+t_env_prints_the_recorded_docker_settings() {
+    inst_reset
+    printf 'owner=tester\npath=/opt/x/bin\ndocker_host=unix:///s.sock\n' >"$scratch/ihome/serve.conf"
+    verb env
+    [[ "$rc" == 0 && "$out" == $'path=/opt/x/bin\ndocker_host=unix:///s.sock\ndocker_config=' ]] || fail "env: rc=$rc out=$out"
+    printf 'path=/opt/x bin\n' >"$scratch/ihome/serve.conf"
+    verb env
+    [[ "$rc" != 0 && -z "$out" ]] || fail "bad path accepted: rc=$rc out=$out"
+}
+
 t_holds_rejects_bad_number() {
     inst_reset
     local a
@@ -1651,6 +1661,7 @@ cases=(
     t_status_rejects_extra_words
     t_valid_requests_pass_validation
     t_unknown_verb_refused
+    t_env_prints_the_recorded_docker_settings
     t_empty_or_interactive_refused
     t_refusal_runs_nothing
     t_newline_and_control_chars_refused

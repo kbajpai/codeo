@@ -82,6 +82,9 @@ cat >"$scratch/bin/ssh" <<'STUB'
 case "$*" in
     *deauthorize*) [[ ! -f "$POOL_CTL/ssh_fail_deauthorize" ]] || exit 255 ;;
 esac
+case "$*" in
+    *'serve env'*) [[ ! -f "$POOL_CTL/ssh_env_out" ]] || { cat "$POOL_CTL/ssh_env_out"; exit 0; } ;;
+esac
 h=""
 for a in "$@"; do case "$a" in *@*) h=${a#*@} ;; esac; done
 [[ -z "$h" || ! -f "$POOL_CTL/ssh_hang_$h" ]] || exec sleep 59 # (a hung docker; exec so killing the stub ends the sleep)
@@ -130,6 +133,7 @@ run_pool() {
 
 # ssh_calls, docker_calls: the logged calls of that command.
 ssh_calls() { grep '^ssh ' "$POOL_CALLS" || true; }
+ssh_last() { ssh_calls | tail -n 1; }
 docker_calls() { grep '^docker ' "$POOL_CALLS" || true; }
 
 t_add_derives_the_public_key_from_the_volume_only() {
@@ -400,6 +404,7 @@ pool3() {
     reset
     printf 'b eng 10.0.0.2 22\nc eng 10.0.0.3 2222\nd eng 10.0.0.4 22\n' >"$home/pool.conf"
     : >"$POOL_CALLS"
+    : >"$POOL_CTL/ssh_env_out" # a host that records no docker setting
 }
 
 t_holder_is_local_without_a_pool() {
@@ -593,19 +598,42 @@ t_run_builds_the_remote_command_from_fixed_words() {
     pool3
     run_pool run c shell 7
     [[ "$rc" == 0 ]] || fail "shell rc=$rc err=$err"
-    [[ "$(ssh_calls)" == "ssh [-t] [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [-p] [2222] [--] [eng@10.0.0.3] [bash -lc 'codeo shell 7 --container']" ]] ||
+    [[ "$(ssh_last)" == "ssh [-t] [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [-p] [2222] [--] [eng@10.0.0.3] [bash -lc 'codeo shell 7 --container']" ]] ||
         fail "shell: $(ssh_calls)"
     : >"$POOL_CALLS"
     run_pool run b rm 7 --force
-    [[ "$(ssh_calls)" == "ssh [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [--] [eng@10.0.0.2] [bash -lc 'codeo rm 7 --force --container']" ]] ||
+    [[ "$(ssh_last)" == "ssh [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [--] [eng@10.0.0.2] [bash -lc 'codeo rm 7 --force --container']" ]] ||
         fail "rm --force: $(ssh_calls)"
     : >"$POOL_CALLS"
     run_pool run b rm 7
-    [[ "$(ssh_calls)" == *"[bash -lc 'codeo rm 7 --container']" ]] || fail "rm: $(ssh_calls)"
-    [[ "$(ssh_calls)" != *StrictHostKeyChecking* ]] || fail "weakened host key checking"
+    [[ "$(ssh_last)" == *"[bash -lc 'codeo rm 7 --container']" ]] || fail "rm: $(ssh_calls)"
+    [[ "$(ssh_last)" != *StrictHostKeyChecking* ]] || fail "weakened host key checking"
     echo 42 >"$POOL_CTL/ssh_rc"
     run_pool run b rm 7
     [[ "$rc" == 42 ]] || fail "ssh status not returned: $rc"
+}
+
+t_run_applies_the_hosts_docker_settings() {
+    pool3
+    printf 'path=/opt/orbstack/bin\ndocker_host=\ndocker_config=\n' >"$POOL_CTL/ssh_env_out"
+    run_pool run b rm 5
+    [[ "$rc" == 0 ]] || fail "rm rc=$rc err=$err"
+    [[ "$(ssh_calls)" == *'[bash -lc '\''codeo serve env'\'']'* ]] || fail "env not asked: $(ssh_calls)"
+    [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/opt/orbstack/bin:$PATH codeo rm 5 --container'\'']' ]] || fail "rm: $(ssh_last)"
+    [[ "$(ssh_last)" != *DOCKER_* ]] || fail "names another variable: $(ssh_last)"
+    printf 'path=/a/bin:/b\ndocker_host=unix:///run/d.sock\ndocker_config=/cfg\n' >"$POOL_CTL/ssh_env_out"
+    run_pool run b shell 5
+    [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/a/bin:/b:$PATH DOCKER_HOST=unix:///run/d.sock DOCKER_CONFIG=/cfg codeo shell 5 --container'\'']' ]] ||
+        fail "shell: $(ssh_last)"
+    local bad
+    for bad in "path=/a'b" 'docker_host=a b' 'docker_config=$(id)' 'path=/a
+b' 'other=1'; do
+        printf '%s\n' "$bad" >"$POOL_CTL/ssh_env_out"
+        : >"$POOL_CALLS"
+        run_pool run b rm 5
+        [[ "$rc" != 0 && "$err" == *"pool: the host's docker setting is not valid"* ]] || fail "accepted '$bad': rc=$rc err=$err"
+        [[ "$(ssh_calls)" != *'codeo rm'* ]] || fail "ran with '$bad': $(ssh_calls)"
+    done
 }
 
 t_run_rejects_other_verbs_and_flags() {
@@ -663,6 +691,7 @@ cases=(
     t_holder_refuses_when_two_hosts_hold_it
     t_holder_names_this_docker_when_it_did_not_answer
     t_run_builds_the_remote_command_from_fixed_words
+    t_run_applies_the_hosts_docker_settings
     t_run_rejects_other_verbs_and_flags
     t_help_and_usage
 )
