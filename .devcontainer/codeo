@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 69
+# codeo-template: 72
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1861,12 +1861,20 @@ track_mark() {
     return 0
 }
 
+# rm_volume_gate <name> <N>: volume_gate once per removal, then the override it found recorded on the issue.
+rm_volume_gate() {
+    [[ -z "$gated" ]] || return 0
+    volume_gate "$1"
+    gated=1
+    commit_override "$2"
+}
+
 # cmd_rm <N> [--force] [--container|--sandbox] [--override <words>]: remove the issue's container or sandbox. A
 # container is checked for unsaved work first; --force skips the refusal and removes even when the check cannot
 # run. A container of another owner is removed only with --override, which is recorded first; --force never replaces
 # it.
 cmd_rm() {
-    local n="" force="" a kind name rc=0 report no_restart listing keep_volume mount existed removed_container="" removed_volume="" removed_image=""
+    local n="" force="" gated="" a kind name rc=0 report no_restart listing keep_volume mount existed removed_container="" removed_volume="" removed_image=""
     local -a went=()
     while [[ $# -gt 0 ]]; do
         a=$1
@@ -1937,7 +1945,12 @@ cmd_rm() {
     name=$resolved_name
     # Whose it is is read before anything else touches the container (with none listed, its volume);
     # --force never lifts the refusal. An override is on the issue before anything is touched.
-    if [[ "$resolved_missing" == 1 ]]; then volume_gate "$name"; else owner_gate "$name"; fi
+    if [[ "$resolved_missing" == 1 ]]; then
+        volume_gate "$name"
+        gated=1
+    else
+        owner_gate "$name"
+    fi
     commit_override "$n"
     # Ask what /workspaces mounts before the check restarts anything: a refusal over a failed inspect must not
     # have ended a shell or agent first. The case below uses the result.
@@ -1958,6 +1971,7 @@ cmd_rm() {
         3)
             [[ -n "$force" ]] || die "no container $name found; nothing removed"
             volume_gate "$name"
+            gated=1
             commit_override "$n"
             echo "--force: no container $name found; removing its volume and image anyway"
             ;;
@@ -1983,6 +1997,7 @@ cmd_rm() {
             volume) ;;
             other)
                 if [[ -n "$force" ]]; then
+                    rm_volume_gate "$name" "$n"
                     echo "--force: what /workspaces of $name mounts was not checked as the volume; removing the volume anyway"
                 else
                     keep_volume=1
@@ -1991,6 +2006,7 @@ cmd_rm() {
             *)
                 [[ -n "$force" ]] ||
                     die "could not check what /workspaces of $name mounts; nothing removed (to remove it anyway: docker rm -f $name; docker volume rm $name)"
+                rm_volume_gate "$name" "$n"
                 echo "--force: could not check what /workspaces of $name mounts; removing the volume anyway"
                 ;;
         esac
@@ -2010,6 +2026,8 @@ cmd_rm() {
         listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || die "could not remove container $name"
         ! grep -qxF "$name" <<<"$listing" || die "could not remove container $name"
     fi
+    # Every path to the volume's removal and the image's has passed volume_gate by here; --force does not lift it.
+    rm_volume_gate "$name" "$n"
     if [[ -n "$keep_volume" ]]; then
         # A bind-mounted container usually has no volume of its name: say nothing then.
         if docker volume inspect "$name" >/dev/null 2>&1 </dev/null; then
