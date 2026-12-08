@@ -15,4 +15,4 @@
 1 9f9416a5f1208b1fce0bda00e2e96b2417f6db79d8ba629ad04506f0a2ab45a4 .devcontainer/scripts/role.sh
 1 d60302c6565885363bd9fbb9541a5a416a25f070ec39d41a611459eab6533a35 .devcontainer/scripts/session-title.sh
 1 2f07f62ea22bc4d9b952e0549400b42b58cad7880a3dbf8d64d6d98d63af093f .devcontainer/scripts/window-title.sh
-7 fd8e8d05c5232c5684db6556928f37dfbad4829d2b901fcf007a43327fc025df .sbx/codeo-sandbox.sh
+8 f9e2d655de84cd5cf47ca6754293640ef2314317866cd8de259aad3a21d5de3e .sbx/codeo-sandbox.sh

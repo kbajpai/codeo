@@ -278,6 +278,7 @@ STUB
     cat >"$sx_dir/bin/git" <<'STUB'
 #!/bin/bash
 if [[ "$*" == *"branch --show-current"* ]]; then echo fix/x; fi
+if [[ "$*" == *"config --get remote.origin.url"* ]]; then echo https://github.com/kbajpai/codeo.git; fi
 exit 0
 STUB
     chmod +x "$sx_dir/bin/sbx" "$sx_dir/bin/git"

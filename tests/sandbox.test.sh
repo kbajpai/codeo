@@ -119,7 +119,12 @@ case "${0##*/} $1" in
     "git config") [[ -z "${SB_REAL_GIT:-}" ]] || exec "$SB_REAL_GIT" "$@" ;;
     "git clone") mkdir -p "${@: -1}/.git" ;;
     "git -C")
-        case "$*" in *"show origin/HEAD:.sbx/claude-image"*) [[ ! -f "$d/default_pin" ]] || cat "$d/default_pin" ;; esac ;;
+        case "$*" in
+            *"show origin/HEAD:.sbx/claude-image"*) [[ ! -f "$d/default_pin" ]] || cat "$d/default_pin" ;;
+            *"config --get remote.origin.url")
+                [[ ! -e "$d/hostoriginfail" ]] || exit 1
+                if [[ -f "$d/hostorigin" ]]; then cat "$d/hostorigin"; else echo "https://github.com/kbajpai/codeo.git"; fi ;;
+        esac ;;
     "git.exe config")
         case "$*" in *--get-all*) cat "$d/trusted" ;; esac ;;
 esac
@@ -466,6 +471,9 @@ pin_setup() {
     $real_git -C "$sb_dir/seed" push -q "$sb_dir/origin.git" fix/x
     $real_git clone -q --branch fix/x "$sb_dir/origin.git" "$w/codeo-113"
     rm -f "$sb_dir/default_pin"
+    # The clone's origin reads as the project's repository; the fetches still go to the local bare one.
+    $real_git -C "$w/codeo-113" config "url.$sb_dir/origin.git.insteadOf" https://github.com/kbajpai/codeo.git
+    $real_git -C "$w/codeo-113" remote set-url origin https://github.com/kbajpai/codeo.git
     cat >"$sb_dir/bin/git" <<STUB
 #!/bin/bash
 echo "\${0##*/} \$*" >>"$sb_dir/calls"
@@ -1538,6 +1546,54 @@ check_name_follows_codeo_repo_url() {
     [[ "$sb_err" == *example.com/fork/repo* && "$sb_err" != *SECRET* && "$sb_out" != *SECRET* ]] || fail "credentials leaked: $sb_err"
 }
 
+# host_clone_setup <name>: an existing clone work/codeo-113 on fix/x, no sandbox yet.
+host_clone_setup() {
+    sb_setup "$1"
+    mkdir -p "$sb_dir/work/codeo-113/.git"
+}
+
+an_existing_clone_of_another_repository_is_refused_before_anything_starts() {
+    host_clone_setup hostother
+    echo https://user:SECRET@github.com/Other/Thing.git >"$sb_dir/hostorigin"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *"codeo-113"*"github.com/kbajpai/codeo"*"github.com/other/thing"* ]] || fail "stderr was: $sb_err"
+    [[ "$sb_err" != *SECRET* && "$sb_out" != *SECRET* ]] || fail "credentials leaked: $sb_err"
+    [[ "$(sb_calls)" != *"sbx create"* ]] || fail "create was called: $(sb_calls)"
+    [[ "$(sb_calls)" != *devcontainer-start* ]] || fail "the start script ran: $(sb_calls)"
+}
+
+an_unreadable_origin_is_refused_before_create() {
+    host_clone_setup hostunreadable
+    : >"$sb_dir/hostoriginfail"
+    sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *"codeo-113"*"origin is unreadable"* ]] || fail "stderr was: $sb_err"
+    [[ "$(sb_calls)" != *"sbx create"* ]] || fail "create was called: $(sb_calls)"
+    [[ "$(sb_calls)" != *devcontainer-start* ]] || fail "the start script ran: $(sb_calls)"
+}
+
+a_matching_origin_goes_on_to_create() {
+    host_clone_setup hostmatch
+    echo git@github.com:KBajpai/Codeo.git >"$sb_dir/hostorigin"
+    sb_run issue 113 fix/x
+    ((sb_rc == 0)) || fail "exited $sb_rc: $sb_err"
+    [[ "$(sb_calls)" == *"sbx create"* ]] || fail "create did not run: $(sb_calls)"
+}
+
+the_origin_of_a_clone_made_from_CODEO_REPO_URL_matches() {
+    host_clone_setup hostcreds
+    echo https://example.com/fork/repo.git >"$sb_dir/hostorigin"
+    echo https://example.com/fork/repo.git >"$sb_dir/origin"
+    CODEO_REPO_URL=https://user:SECRET@example.com/fork/repo.git sb_run issue 113 fix/x
+    ((sb_rc == 0)) || fail "matching fork: exited $sb_rc: $sb_err"
+    [[ "$(sb_calls)" == *"sbx create"* ]] || fail "create did not run: $(sb_calls)"
+    echo https://example.com/fork/other.git >"$sb_dir/hostorigin"
+    CODEO_REPO_URL=https://user:SECRET@example.com/fork/repo.git sb_run issue 113 fix/x
+    ((sb_rc == 1)) || fail "other: exited $sb_rc: $sb_err"
+    [[ "$sb_err" == *example.com/fork/repo*example.com/fork/other* && "$sb_err" != *SECRET* && "$sb_out" != *SECRET* ]] || fail "stderr was: $sb_err"
+}
+
 a_confirm_stop_creates_nothing() {
     sb_setup trk_stop
     STUB_CONFIRM_RC=1 sb_run issue 152 fix/x
@@ -1729,6 +1785,10 @@ cases=(
     check_name_refuses_another_host
     check_name_never_prints_credentials_of_the_origin
     check_name_follows_codeo_repo_url
+    an_existing_clone_of_another_repository_is_refused_before_anything_starts
+    an_unreadable_origin_is_refused_before_create
+    a_matching_origin_goes_on_to_create
+    the_origin_of_a_clone_made_from_CODEO_REPO_URL_matches
     check_name_passes_a_matching_lock_and_repo
     sandbox_path_prints_the_working_folder
     open_writes_the_title_and_opens_the_clone_folder

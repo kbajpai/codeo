@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 7
+# codeo-template: 8
 # Starts, opens and ends one Docker Sandboxes (sbx) sandbox per GitHub issue. It runs on a Linux, macOS
 # or WSL2 host under bash 4.3 or later, and drives sbx, or sbx.exe from WSL2.
 #
@@ -269,13 +269,20 @@ sandbox_path() {
 # ensure_host_clone <N> <branch>: make ./@CODENAME@-N a clone on <branch>, or refuse one that is not; an existing
 # clone whose sandbox is missing is fast-forwarded to origin/<branch> (refused when it cannot be).
 ensure_host_clone() {
-    local dir=@CODENAME@-$1 branch=$2 current state
+    local dir=@CODENAME@-$1 branch=$2 current state want url got
     if [[ ! -e "$dir" ]]; then
         git clone --branch "$branch" "${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git}" "$dir" ||
             die "git clone of $branch into $dir failed"
         return 0
     fi
     [[ -e "$dir/.git" ]] || die "$dir exists here but is not a git clone: move it away, then run this again"
+    # A clone of another repository is refused before anything is created from it; an origin that cannot be read is too.
+    want=$(repo_wanted)
+    url=$(git -C "$dir" config --get remote.origin.url 2>/dev/null) || url=''
+    got=''
+    if [[ -n "$url" ]]; then got=$(repo_norm "$url"); fi
+    [[ "$got" == "$want" ]] ||
+        die "$dir does not hold ${want} (its origin is ${got:-unreadable}): move it away, then run this again"
     current=$(git -C "$dir" branch --show-current) || die "could not read the branch of $dir"
     [[ "$current" == "$branch" ]] ||
         die "$dir is on '$current', not $branch: check out $branch there, or remove $dir, then run this again"
@@ -409,17 +416,24 @@ repo_norm() {
     printf '%s\n' "$url"
 }
 
+# repo_wanted: print the repository a clone is made from, normalised by repo_norm: CODEO_REPO_URL when it is
+# set, else @REPO_SLUG@ on github.com.
+repo_wanted() {
+    repo_norm "${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git}"
+}
+
 # repo_matches <name>: succeed when the clone's origin in the sandbox is the repository the clone was made from:
 # CODEO_REPO_URL when it is set, else @REPO_SLUG@ on github.com. Both are normalised by repo_norm. An origin that
 # cannot be read does not match. The normalised origin (never the user info) is left in repo_origin, and the
-# normalised repository in repo_wanted, for the refusal to name.
+# normalised repository in repo_want, for the refusal to name.
 repo_matches() {
-    local url
+    local url want
     repo_origin=''
-    repo_wanted=$(repo_norm "${CODEO_REPO_URL:-https://github.com/@REPO_SLUG@.git}")
+    want=$(repo_wanted)
+    repo_want=$want
     url=$("$sbx" exec "$1" git config --get remote.origin.url 2>/dev/null) || return 1
     repo_origin=$(repo_norm "$url")
-    [[ "$repo_origin" == "$repo_wanted" ]]
+    [[ "$repo_origin" == "$want" ]]
 }
 
 # check_name <name>: refuse (exit 1) unless the clone's lock names this sandbox and its origin is this
@@ -436,7 +450,7 @@ check_name() {
         die "the sandbox is $name but its lock is for $lock: end it and run issue ${lock#@CODENAME@-} <branch>"
     fi
     repo_matches "$name" ||
-        die "the sandbox $name does not hold ${repo_wanted} (its origin is ${repo_origin:-unreadable}): end it with codeo-sandbox.sh end ${name#@CODENAME@-}, then run issue ${name#@CODENAME@-} <branch> again"
+        die "the sandbox $name does not hold ${repo_want} (its origin is ${repo_origin:-unreadable}): end it with codeo-sandbox.sh end ${name#@CODENAME@-}, then run issue ${name#@CODENAME@-} <branch> again"
 }
 
 # ensure_detached <name> [state]: unless the state (read with sandbox_state when not given) is detached,
