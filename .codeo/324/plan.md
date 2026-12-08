@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q4 are answered (the engineer's "go ahead with your picks"). The Q1 spike ran and chose the cleanup rule (Notes). The draft is `.codeo/324/plan-draft.md`, five tasks, awaiting the engineer's approval at the review gate; no `## Outcome` until then.
+Planned: the plan is `docs/plans/2026-12-08-agy-plan-mode-324.md`, approved and left unstaged. Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -73,6 +73,23 @@ Calls made without a question; object under any answer if one is wrong.
 - **Pages that move:** `docs/review-engine.md` (The flow, The scratch directory, The manifest, Limits), `tests/fixtures/agy/README.md`, `changelog.d/324.md`. `docs/troubleshooting.md` and `docs/configuration.md` are checked and expected to stay as they are.
 - **Other workflows in flight** (2026-12-08): #302 is at `init` with no footprint and no changed files yet; #308's footprint (`tests/fixtures/help-harness.sh`, several `tests/*.test.sh`, `CONTRIBUTING.md`) shares no file with what this plan expects to touch. The footprint is checked again when it is written.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-08-agy-plan-mode-324.md` (unstaged, approved 2026-12-08) |
+| Shape | a plan under `docs/plans/`, five tasks; no separate reference doc (the reference page, `docs/review-engine.md`, is changed by Task 4) |
+
+**Decisions.** `--mode plan` on every run, no config key. Cleanup rule C (Q2): remove `brain/<conversation_id>/` when agy's answer names a new uuid-shaped id, otherwise every uuid-named directory not in the listing taken before agy started; nothing else under `~/.gemini`. The canary runs in this container's session at implement time (Q3), with the roots proposed at Q4 (scratch directory, stand-in repository, sibling directory, `$HOME` except `~/.gemini`, `$TMPDIR`). The mode line `review:   agy mode: plan` ends the manifest, on stdout for `manifest` and stderr for `run`.
+
+**Rejected.** A: listing alone (can remove a concurrent session's directory) · B: id alone (leaves the directory of a run with no answer) · D: a state directory of the run's own (the spike showed `ANTIGRAVITY_APP_DATA_DIR` and `ANTIGRAVITY_EXECUTABLE_DATA_DIR` are not honoured) · a `review.agy.mode` setting (would let a project turn the layer off).
+
+**Spike (Q1, agy 1.5.26).** The `brain/<uuid>/` name is the `conversation_id`; killed and print-timed-out runs still print JSON with it; each run also leaves `conversations/<id>.db`, which stays and is documented. A follow-up issue for that was offered and not answered; it is not filed.
+
+**Documentation the plan changes.** `docs/review-engine.md` (The flow, The scratch directory and repoContext, The manifest, Privacy, Limits) and `tests/fixtures/agy/README.md`; `changelog.d/324.md`. Checked, unchanged: `docs/troubleshooting.md`, `docs/configuration.md`, `docs/skills.md`, `README.md`, `docs/quickstart.md`, `docs/handoff.md`, `docs/setting-up.md`. No wiki module.
+
+**Intake questions resolved here.** None; init left none open.
 ### Footprint
 
 ```
@@ -82,11 +99,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-08 — Q1-Q4 raised · cost: codeo 1.1.0 · 2m · fable-5-2 105k in + 808k cached / 9k out
-- 2026-12-08 — Q1-Q4 answered, Q1 spike run, plan drafted to `.codeo/324/plan-draft.md` · cost: codeo 1.1.0 · 9m · fable-5-2/sonnet-5-5 (see usage.sh at the hand-off)
+- 2026-12-08 — Q1-Q4 answered, Q1 spike run, plan drafted to `.codeo/324/plan-draft.md` · cost: codeo 1.1.0 · 9m · fable-5-2/sonnet-5-5 codeo 1.1.0 · 6m · sonnet-5-5 142k in + 1.3M cached / 25k out
+- 2026-12-08 — planned: docs/plans/2026-12-08-agy-plan-mode-324.md · cost: codeo 1.1.0 · 6m · sonnet-5-5 142k in + 1.3M cached / 25k out
