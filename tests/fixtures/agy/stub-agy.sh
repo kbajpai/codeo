@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# A stand-in for agy that replays what tests/fixtures/agy recorded. Never calls a real agy.
+#
+#   AGY_STUB_MODE   ok | not-signed-in | timeout | sleep | error | garbage | wrong-shape | no-severity | timeout-pretty | status-error | ansi-error | record
+#   AGY_STUB_LOG    file that gets, for every call, the pwd -P, the argv (one per line) and a
+#                   find . | sort listing of the working directory
+#   AGY_STUB_SIGNED_OUT_EXIT  the exit code of a not-signed-in print run (default 1; 124 replays a killed run)
+#   AGY_STUB_BG  when set, a print run first starts a background `sleep 30` and appends its pid to $AGY_STUB_LOG.pids
+#   AGY_STUB_EXIT_ALL  when set, exit with that code for every call (a stub that fails everything)
+#
+# `usage` is agy's sign-in probe: exit 0, or exit 1 in not-signed-in mode. Any other call is a
+# print run, and the mode picks what it prints.
+set -uo pipefail
+
+fixtures=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+mode=${AGY_STUB_MODE:-ok}
+
+if [[ -n "${AGY_STUB_LOG:-}" ]]; then
+    {
+        pwd -P
+        printf '%s\n' "$@"
+        find . | sort
+    } >> "$AGY_STUB_LOG"
+fi
+
+[[ -z "${AGY_STUB_EXIT_ALL:-}" ]] || exit "$AGY_STUB_EXIT_ALL"
+
+if [[ "${1:-}" == usage ]]; then
+    [[ "$mode" == not-signed-in ]] && exit 1
+    exit 0
+fi
+
+if [[ -n "${AGY_STUB_BG:-}" ]]; then
+    sleep 30 > /dev/null 2>&1 &
+    echo $! >> "$AGY_STUB_LOG.pids"
+fi
+
+case "$mode" in
+    ok)
+        cat "$fixtures/findings-sample.json"
+        ;;
+    not-signed-in)
+        # The real agy waits for a sign-in; the stub prints what it printed and exits at once.
+        cat "$fixtures/signed-out.txt"
+        exit "${AGY_STUB_SIGNED_OUT_EXIT:-1}"
+        ;;
+    timeout)
+        echo '{"status":"ERROR","response":"","error":"print timeout","finished_reason":"print_timeout"}'
+        exit 3
+        ;;
+    sleep)
+        exec sleep 30
+        ;;
+    no-severity)
+        echo '{"status":"SUCCESS","response":"x","structured_output":{"summary":"s","findings":[{"title":"t","where":"w","detail":"d"}]}}'
+        ;;
+    timeout-pretty)
+        printf '{\n  "status": "ERROR",\n  "finished_reason": "print_timeout"\n}\n'
+        exit 1
+        ;;
+    status-error)
+        echo '{"status":"ERROR","error":"model overloaded","response":"x","structured_output":{"summary":"s","findings":[]}}'
+        ;;
+    ansi-error)
+        printf '{"status":"ERROR","error":"bad \033[31mred\033[0m thing"}\n'
+        exit 1
+        ;;
+    error)
+        cat "$fixtures/bad-model.json"
+        exit 1
+        ;;
+    garbage)
+        echo "this is not json"
+        ;;
+    wrong-shape)
+        echo '{"status":"SUCCESS","response":"x","structured_output":{"summary":"s","findings":"not-an-array"}}'
+        ;;
+    record)
+        cat "$fixtures/findings-sample.json"
+        ;;
+esac
+exit 0

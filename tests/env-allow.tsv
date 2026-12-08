@@ -18,6 +18,7 @@ CODEO_PROJECT_ROOT	set by `lib/env.sh` for the scripts; not a setting
 CODEO_PROMPT_TTY	test seam: stands in for a terminal in `lib/prompt.sh`
 CODEO_RELEASE_RAW_BASE	maintainer-only seam of `tools/release.sh` (not shipped to adopters); named in that script's own `--help`
 CODEO_RELEASE_TEST_CMD	maintainer-only seam of `tools/release.sh` (not shipped to adopters); named in that script's own `--help`
+CODEO_REVIEW_TIMEOUT_GRACE	test seam: seconds added to review.agy.timeout for the helper's own limit (default 30); deliberately not a config key
 CODEO_SCHEMA	constant set by `lib/env.sh`: the config schema this plugin understands
 CODEO_SERVE_LOCK_SLEEP	tuning for how long `codeo-serve.sh` waits for its lock (default 2 s); tests shorten it; not a user setting
 CODEO_SERVE_LOCK_TRIES	tuning for how many times `codeo-serve.sh` waits for its lock (default 30); tests shorten it; not a user setting

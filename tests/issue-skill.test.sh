@@ -101,6 +101,35 @@ must_contain "DRAFT is re-derived on every resume" 're-derive `DRAFT` with that 
 must_lack "restore takes the draft-dir name" 'restore new-<slug>`'
 must_lack "--drop takes the draft-dir name" '--drop new-<slug>`'
 
+# The agy review (rule issue-10).
+must_contain 'issue-10 marker' '<!-- rule: issue-10 -->'
+must_contain 'Claude drafts as before' 'Claude drafts as before'
+must_contain 'the agy review is advisory' 'advisory'
+must_contain 'agy never files or approves' 'never edits a draft, files an issue or approves anything'
+must_contain 'the helper copy carries no dossier header' '# Issue #<N> — <step>'
+must_contain 'a failed agy asks to sign in and retry' 'sign in now and retry'
+must_contain 'every retry runs manifest again' 'Every *retry*, whatever the cause, starts over: run `manifest` again'
+must_contain 'sign-in is from a terminal' 'run `agy` once in a terminal'
+must_lack 'no session sign-in route' '! agy'
+must_contain 'a failed agy can be gone without' 'go on without agy'
+must_contain 'the dossier records the cause' 'agy not run: <cause>'
+must_contain 'exit 2 and exit 1 offer no retry' 'a retry cannot fix a bad setting'
+must_contain 'an ambiguous cue is asked about' 'ask which'
+must_contain 'and claude means the same as agy here' 'mean the same here'
+must_contain 'issue findings sit beside the draft at the gate' 'shown beside the draft at the review gate'
+must_contain 'issue findings are recorded in the intake dossier' 'recorded in the intake dossier under `## Notes` as `### agy review — <date>`'
+must_contain 'issue runs agy only through the helper' 'scripts/review.sh" run issue'
+must_contain 'issue runs the manifest first' 'scripts/review.sh" manifest issue'
+must_contain 'the manifest never calls agy' 'never calls agy'
+must_contain 'a repository copy needs an explicit yes' 'wait for an explicit yes'
+must_contain 'the run goes to the background' 'run it in the background (Bash `run_in_background`)'
+must_contain 'a run without a status is timed out' 'is treated as `timed out`: the same choices as exit 12'
+must_contain 'a run waits for the completion notice' 'wait for the completion notice (never poll or sleep)'
+must_contain 'without repoContext the run follows the telling' 'otherwise tell the engineer what is sent and run'
+must_contain 'a retry runs manifest again' 'tell the engineer which files and how many bytes are sent, ask for the explicit yes again'
+must_contain 'a declined send goes on without agy' 'declines the send, *go on without agy*: nothing is sent'
+must_contain 'the declined send is recorded' 'records `agy declined by the engineer`'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

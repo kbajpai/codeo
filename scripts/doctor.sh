@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, agy (only when the configured review.agy.command is found or any review.agy.* key is set; informational, always ok: installed or not, signed in or not verified, the model, a warning for a Claude model), containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -714,6 +714,44 @@ if [[ -r "$plugins_file" ]] && jq -e '.plugins | type == "object"' "$plugins_fil
     fi
 else
     report ok superpowers "cannot verify"
+fi
+
+# agy: the optional second reviewer. Printed only when the configured command is found or any review.agy.* key is
+# set, and always ok: it is informational, so an absent, signed-out or failing agy never fails doctor. The facts come from
+# review.sh status (one place for the logic) under a timeout; anything odd reads as "sign-in not verified".
+if [[ $config_ok -eq 1 ]]; then
+    agy_cmd=$(bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" settings 2>/dev/null | sed -n 's/^command=//p') || agy_cmd=""
+    agy_keys=$(jq -r '(.review.agy // {}) | if type == "object" then keys | length else 0 end' "$CODEO_STATE_DIR/config.json" 2>/dev/null) || agy_keys=0
+    agy_found=0
+    if [[ -n "$agy_cmd" ]]; then
+        if [[ "$agy_cmd" == */* ]]; then
+            [[ -f "$agy_cmd" && -x "$agy_cmd" ]] && agy_found=1
+        elif command -v -- "$agy_cmd" >/dev/null 2>&1; then
+            agy_found=1
+        fi
+    fi
+    if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
+        # Stock macOS has no timeout: review.sh status gets 127 from the missing timeout and reports sign-in unknown, so sign-in reads "not verified" there.
+        agy_bound=()
+        ! command -v timeout >/dev/null 2>&1 || agy_bound=(timeout 40)
+        agy_status=$(${agy_bound[@]+"${agy_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" status 2>/dev/null </dev/null) || agy_status=""
+        agy_get() { sed -n "s/^$1=//p" <<<"$agy_status" | head -n 1; }
+        agy_installed=$(agy_get installed)
+        # No answer from status, but the command resolved above: it is installed, only its sign-in is unknown.
+        [[ -n "$agy_installed" || $agy_found -ne 1 ]] || agy_installed=yes
+        agy_signin=$(agy_get sign-in)
+        agy_model=$(agy_get model)
+        [[ -n "$agy_model" ]] || agy_model=default
+        if [[ "$agy_installed" == yes ]]; then agy_msg="installed"; else agy_msg="not found"; fi
+        case "$agy_signin" in
+            yes) agy_msg="$agy_msg; sign-in yes" ;;
+            no) agy_msg="$agy_msg; sign-in no" ;;
+            *) agy_msg="$agy_msg; sign-in not verified (checked on first use)" ;;
+        esac
+        agy_msg="$agy_msg; model $agy_model"
+        [[ "$(agy_get claude-model)" != yes ]] || agy_msg="$agy_msg; warning: the model is a Claude model, which defeats an independent review"
+        report ok agy "$agy_msg"
+    fi
 fi
 
 # containers: only for a project that has them. Each managed script is classed by scripts/containers.sh --check

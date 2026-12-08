@@ -1,6 +1,6 @@
 ---
 name: issue
-description: Turn a raw idea, bug report, or out-of-scope finding into a well-formed GitHub issue — problem statement, requirements, and acceptance criteria — through a question-and-answer pass with the engineer, then file it with `gh api`, Issue Type included. Trigger on "file an issue", "draft an issue for X", "turn this into an issue", "write up a bug report", or when /codeo:plan, /codeo:implement or /codeo:triage hits work that belongs in an issue of its own. Standalone — it files the issue and hands off to nobody. Never writes application code or plan docs.
+description: Turn a raw idea, bug report, or out-of-scope finding into a well-formed GitHub issue — problem statement, requirements, and acceptance criteria — through a question-and-answer pass with the engineer, with agy reviewing the draft on request, then file it with `gh api`, Issue Type included. Trigger on "file an issue", "draft an issue for X", "turn this into an issue", "write up a bug report", or when /codeo:plan, /codeo:implement or /codeo:triage hits work that belongs in an issue of its own. Standalone — it files the issue and hands off to nobody. Never writes application code or plan docs.
 argument-hint: "<idea, bug, or problem to turn into an issue>"
 model: opus
 ---
@@ -26,6 +26,13 @@ caller with the new issue's number, nothing more.
 The repository is read from the project's config, never typed into a command:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .repo.owner` and
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .repo.name`.
+
+**Engine cue.** The engineer's words in the invocation can add a second opinion on the issue's draft:
+`agy`, `agy & claude`, `agy and claude` or `both`. Claude drafts as before whatever the words; agy
+only reviews the draft. Since Claude drafts anyway, `agy & claude`, `agy and claude` and
+`both` mean the same here as `agy`. Nothing in the project's configuration turns agy on. With no such words, or
+with `claude`, nothing changes. When the words are ambiguous — `agy` appearing inside an unrelated
+sentence, say — ask which is meant instead of guessing. The mechanics are in step 6.
 
 ## Workflow
 
@@ -154,6 +161,34 @@ is the container the message names.
      Changing it at the gate files the issue with the engineer's choice. If the engineer wants no priority, say the setting makes one required
      and ask again.
      If the engineer names a priority other than `blocker`, `high`, `medium` or `low`, say that only those four are accepted and ask again; do not file with a priority that is not one of them.
+   <!-- rule: issue-10 -->
+   **The agy review (advisory).** Only with the cue above. Claude drafts as before: the draft is
+   unchanged unless the engineer asks for a change. agy reviews the draft; it never edits a draft, files an issue or approves anything.
+   agy is handed only files passed to `review.sh`, never a dossier file, so write `draft.md`, the title and body without the dossier's own text, and `request.md`, the engineer's own words to a
+   `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
+   (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. Then run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest issue <draft.md> <request.md>`:
+   it makes the same checks and copies as `run`, prints on stdout every file it would send and its
+   byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
+   bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes; otherwise tell the engineer what is sent and run, and a *no* the engineer gives still means agy did not run. If the engineer
+   declines the send, *go on without agy*: nothing is sent, the gate proceeds without agy's findings,
+   and the intake dossier's `## Notes` records `agy declined by the engineer`. Then run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run issue <draft.md> <request.md>`.
+   A run can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's 120 s default and 600 s maximum, so run it in the background (Bash `run_in_background`) with stdout redirected to a findings file and stderr to a log file in that same directory, wait for the completion notice (never poll or sleep), then read the exit status, the log and the file. A call that ends without a status (the tool or session stopped it) is treated as `timed out`: the same choices as exit 12.
+   On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
+   "severity", "where", "detail"}]}`. The findings are shown beside the draft at the review gate. They are advisory: a
+   `blocking` finding is a question for the engineer, not a veto. The findings are recorded in the intake dossier under `## Notes` as `### agy review — <date>`, committed with it as in step 3. Remove the directory
+   afterwards, whether or not the helper succeeded.
+
+   **When agy did not run.** The helper exits non-zero and its stderr carries
+   `codeo: agy not run: <cause> — <detail>` (exit 10 not installed, 11 not signed in, 12 timed out,
+   13 agy error, 14 unusable output, 15 refused input). Name the cause as a warning and ask. For a
+   missing sign-in the engineer can *sign in now and retry*: they run `agy` once in a terminal (the container's shell for a container, the host otherwise), sign in there, and answer *retry*; for exit 15 (refused input) no retry helps: report the refusal and offer only *go on without agy*; for any other cause, *retry*; or *go on without agy*. Every *retry*, whatever the cause, starts over: run `manifest` again (when agy was not installed, that first `manifest` is the first announcement, since `manifest` exits 10 itself), tell the engineer which files and how many bytes are sent, ask for the explicit yes again when `repoContext` is true, and only then run the helper. Exit 2 and exit 1 print a `codeo:`
+   line without "agy not run": report it as it stands, say a retry cannot fix a bad setting, and
+   offer only *go on without agy*. The review is advisory, so the work goes on after the engineer's
+   answer, and the dossier records `agy not run: <cause>`. Nothing falls back without the answer.
+
    - Nothing below this line runs while a question in the dossier is still open.
    - Surface any unknown that is going into the issue as its own open question.
    - Ask for explicit approval, requested changes, or rejection.

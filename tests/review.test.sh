@@ -1,0 +1,904 @@
+#!/usr/bin/env bash
+# Exercises scripts/review.sh settings and status against scratch git repos, each with its own
+# .codeo/config.json, and the path_without helper that keeps a real agy off the test PATH. Calls no
+# real agy and makes no network call.
+#
+#   review.test.sh
+#       Exits non-zero and reports how many cases failed; prints "all cases passed" otherwise.
+set -euo pipefail
+
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+# The machine's git configuration (a signing key, a template directory) must not change a result.
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch/xdg"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+
+plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+script="$plugin_root/scripts/review.sh"
+# shellcheck source=fixtures/path-without.sh
+source "$plugin_root/tests/fixtures/path-without.sh"
+
+# A real agy may sit on this machine's PATH; no case may reach it.
+PATH="$(path_without "$scratch/realpath" agy)"
+export PATH
+
+failures=0
+case_desc=
+assert_eq() {
+    local label=$1 want=$2 got=$3
+    if [[ $want != "$got" ]]; then
+        echo "FAIL: $case_desc — $label: want [$want] got [$got]"
+        failures=$((failures + 1))
+    fi
+}
+
+# new_repo [<review-json>]: a scratch repo whose config holds the required keys plus the review key.
+new_repo() {
+    local dir
+    dir=$(mktemp -d -p "$scratch")
+    git -C "$dir" -c init.defaultBranch=main init -q
+    mkdir "$dir/.codeo"
+    jq -n --argjson review "${1:-null}" \
+        '{schema: 1, repo: {owner: "o", name: "n"}, baseBranch: "main"} + (if $review == null then {} else {review: $review} end)' \
+        > "$dir/.codeo/config.json"
+    echo "$dir"
+}
+
+# run_settings <repo>: sets out (both streams) and rc.
+run_settings() {
+    rc=0
+    out=$(cd "$1" && bash "$script" settings 2>&1) || rc=$?
+}
+
+settings_defaults() {
+    local repo
+    repo=$(new_repo)
+    run_settings "$repo"
+    assert_eq exit 0 "$rc"
+    assert_eq lines $'command=agy\nmodel=\neffort=\ntimeout=600\nrepoContext=false' "$out"
+}
+
+settings_reads_the_keys() {
+    local repo
+    repo=$(new_repo '{"agy":{"command":"/opt/agy","model":"gemini-4-neon-high","effort":"high","timeout":90,"repoContext":true}}')
+    run_settings "$repo"
+    assert_eq exit 0 "$rc"
+    assert_eq lines $'command=/opt/agy\nmodel=gemini-4-neon-high\neffort=high\ntimeout=90\nrepoContext=true' "$out"
+}
+
+settings_rejects_a_zero_timeout() {
+    local repo
+    repo=$(new_repo '{"agy":{"timeout":0}}')
+    run_settings "$repo"
+    assert_eq exit 2 "$rc"
+    assert_eq message "codeo: review.agy.timeout must be a positive integer" "$out"
+}
+
+settings_rejects_a_string_repoContext() {
+    local repo
+    repo=$(new_repo '{"agy":{"repoContext":"yes"}}')
+    run_settings "$repo"
+    assert_eq exit 2 "$rc"
+    assert_eq message "codeo: review.agy.repoContext must be true or false" "$out"
+}
+
+# run_status <repo>: sets out (stdout) and rc.
+run_status() {
+    rc=0
+    out=$(cd "$1" && bash "$script" status 2>&1) || rc=$?
+}
+
+stub="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+
+status_reports_not_installed() {
+    local repo
+    repo=$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")
+    run_status "$repo"
+    assert_eq exit 0 "$rc"
+    assert_eq lines $'installed=no\nsign-in=unknown\nmodel=default\nclaude-model=no' "$out"
+}
+
+status_installed_with_the_stub() {
+    local repo log="$scratch/status.log"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",\"model\":\"gemini-4-neon-high\"}}")
+    : > "$log"
+    AGY_STUB_MODE=ok AGY_STUB_LOG=$log run_status "$repo"
+    assert_eq exit 0 "$rc"
+    assert_eq lines $'installed=yes\nsign-in=yes\nmodel=gemini-4-neon-high\nclaude-model=no' "$out"
+    assert_eq probe usage "$(grep -x usage "$log" | head -n1)"
+    AGY_STUB_MODE=not-signed-in AGY_STUB_LOG=$log run_status "$repo"
+    assert_eq exit 0 "$rc"
+    assert_eq signed-out $'installed=yes\nsign-in=no\nmodel=gemini-4-neon-high\nclaude-model=no' "$out"
+}
+
+status_flags_a_claude_model() {
+    local repo
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",\"model\":\"claude-opus-5-5\"}}")
+    AGY_STUB_MODE=ok AGY_STUB_LOG=/dev/null run_status "$repo"
+    assert_eq claude "claude-model=yes" "$(grep '^claude-model=' <<< "$out")"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",\"model\":\"gemini-4-neon\"}}")
+    AGY_STUB_MODE=ok AGY_STUB_LOG=/dev/null run_status "$repo"
+    assert_eq gemini "claude-model=no" "$(grep '^claude-model=' <<< "$out")"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",\"model\":\"\"}}")
+    AGY_STUB_MODE=ok AGY_STUB_LOG=/dev/null run_status "$repo"
+    assert_eq empty "claude-model=no" "$(grep '^claude-model=' <<< "$out")"
+    assert_eq empty-model "model=default" "$(grep '^model=' <<< "$out")"
+}
+
+status_never_exits_non_zero() {
+    local repo
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\"}}")
+    AGY_STUB_MODE=error AGY_STUB_EXIT_ALL=1 AGY_STUB_LOG=/dev/null run_status "$repo"
+    assert_eq exit 0 "$rc"
+    assert_eq lines $'installed=yes\nsign-in=no\nmodel=default\nclaude-model=no' "$out"
+}
+
+settings_and_run_resolve_a_relative_command() {
+    local repo work log
+    repo=$(new_repo '{"agy":{"command":"./bin/agy"}}')
+    mkdir "$repo/bin"
+    # A wrapper, so the stub still finds its fixtures next to itself.
+    printf '#!/usr/bin/env bash\nexec "%s" "$@"\n' "$stub" > "$repo/bin/agy"
+    chmod +x "$repo/bin/agy"
+    work=$(mktemp -d -p "$scratch")
+    log="$work/log"
+    echo c > "$work/criteria.md"
+    run_settings "$repo"
+    assert_eq exit 0 "$rc"
+    assert_eq command "command=$(cd "$repo" && pwd -P)/bin/agy" "$(grep '^command=' <<< "$out")"
+    AGY_STUB_MODE=ok AGY_STUB_LOG=/dev/null run_status "$repo"
+    assert_eq installed "installed=yes" "$(grep '^installed=' <<< "$out")"
+    AGY_STUB_MODE=ok AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    [[ "$out" == *findings* || "$out" == *severity* ]] || assert_eq findings "findings in output" "$out"
+    repo=$(new_repo '{"agy":{"command":"./bin/missing"}}')
+    run_status "$repo"
+    assert_eq not-installed "installed=no" "$(grep '^installed=' <<< "$out")"
+    AGY_STUB_MODE=ok AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq missing-exit 10 "$rc"
+}
+
+run_repo_export_failure_is_a_codeo_line_and_exit_1() {
+    local repo work log
+    repo_with_stub true
+    echo c > "$work/criteria.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq exit 1 "$rc"
+    assert_eq line 1 "$(grep -c '^codeo: cannot export the repository for repoContext: ' <<< "$out")"
+    assert_eq no-fatal 0 "$(grep -c -e '^fatal:' -e '^tar:' <<< "$out" || true)"
+    assert_eq log "" "$(cat "$log")"
+}
+
+# run_run <repo> <args>...: sets out (both streams) and rc.
+run_run() {
+    local repo=$1
+    shift
+    rc=0
+    out=$(cd "$repo" && bash "$script" run "$@" 2>&1) || rc=$?
+}
+
+# repo_with_stub <repoContext>: a repo whose review.agy.command is the stub; sets repo and work (a
+# directory of input files outside the repo).
+repo_with_stub() {
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",\"repoContext\":$1}}")
+    work=$(mktemp -d -p "$scratch")
+    log="$work/log"
+    : > "$log"
+}
+
+run_refuses_dossier_files() {
+    local repo work log f
+    repo_with_stub false
+    mkdir -p "$repo/.codeo/312"
+    echo "# plan" > "$repo/.codeo/312/implement.md"
+    echo "notes" > "$repo/.codeo/notes.txt"
+    echo "# plan" > "$work/plan.md"
+    printf 'intro\n# Issue #312 — implement\nbody\n' > "$work/copy.txt"
+    echo "fine" > "$work/ok.txt"
+    for f in "$repo/.codeo/312/implement.md" "$repo/.codeo/notes.txt" "$work/plan.md" "$work/copy.txt"; do
+        AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/ok.txt" "$f"
+        assert_eq "exit $f" 15 "$rc"
+        [[ "$out" == "codeo: agy not run: refused input — $f: "* ]] || assert_eq "message $f" "codeo: agy not run: refused input — $f: ..." "$out"
+        assert_eq "log $f" "" "$(cat "$log")"
+    done
+}
+
+run_announces_files_and_bytes_before_calling_agy() {
+    local repo work log all a b
+    repo_with_stub false
+    printf 'one\ntwo\n' > "$work/criteria.md"
+    printf 'diff --git a b\n' > "$work/diff.patch"
+    a=$(wc -c < "$work/criteria.md" | tr -d ' ')
+    b=$(wc -c < "$work/diff.patch" | tr -d ' ')
+    all="$work/all"
+    (cd "$repo" && AGY_STUB_MODE=record AGY_STUB_LOG=$all bash "$script" run qc "$work/criteria.md" "$work/diff.patch" 2>> "$all") > /dev/null || assert_eq exit 0 "$?"
+    assert_eq manifest "$(printf 'review: sending to agy (qc):\nreview:   criteria.md  %s bytes\nreview:   diff.patch  %s bytes\nreview:   total %s bytes' "$a" "$b" "$((a + b))")" "$(head -n4 "$all")"
+    [[ "$(sed -n 5p "$all")" == /* ]] || assert_eq stub-after-manifest "an absolute pwd line" "$(sed -n 5p "$all")"
+}
+
+run_agy_cwd_is_outside_the_repo_and_holds_only_input() {
+    local repo work log cwd
+    repo_with_stub false
+    echo c > "$work/criteria.md"
+    echo d > "$work/diff.patch"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md" "$work/diff.patch"
+    assert_eq exit 0 "$rc"
+    cwd=$(head -n1 "$log")
+    [[ "$cwd" != "$(cd "$repo" && pwd -P)"* ]] || assert_eq cwd "outside the repo" "$cwd"
+    assert_eq listing $'./input\n./input/criteria.md\n./input/diff.patch' "$(grep '^\./' "$log")"
+}
+
+run_scratch_removed_after_success_failure_and_sigterm() {
+    local repo work log cwd pid sleeper
+    repo_with_stub false
+    echo c > "$work/criteria.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    cwd=$(head -n1 "$log")
+    assert_eq success-exit 0 "$rc"
+    [[ ! -e "$cwd" ]] || assert_eq success-removed gone "$cwd"
+    : > "$log"
+    AGY_STUB_MODE=error AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    cwd=$(head -n1 "$log")
+    assert_eq failure-exit 13 "$rc"
+    [[ ! -e "$cwd" ]] || assert_eq failure-removed gone "$cwd"
+    # A stub that records and then sleeps, the helper killed mid-run.
+    sleeper="$work/sleeper.sh"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\npwd -P >> "$AGY_STUB_LOG"\necho $$ >> "$AGY_STUB_LOG"\nsleep 30 & echo $! >> "$AGY_STUB_LOG.pids"\nwait\n' > "$sleeper"
+    chmod +x "$sleeper"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$sleeper\"}}")
+    : > "$log"
+    (cd "$repo" && AGY_STUB_LOG=$log exec bash "$script" run qc "$work/criteria.md" > /dev/null 2>&1) &
+    pid=$!
+    for _ in $(seq 100); do
+        [[ $(wc -l < "$log") -ge 2 ]] && break
+        sleep 0.1
+    done
+    cwd=$(head -n1 "$log")
+    [[ -d "$cwd" ]] || assert_eq sigterm-started dir "$cwd"
+    kill -TERM "$pid"
+    wait "$pid" 2> /dev/null || true
+    sleep 0.3
+    [[ ! -e "$cwd" ]] || assert_eq sigterm-removed gone "$cwd"
+    if kill -0 "$(sed -n 2p "$log")" 2> /dev/null; then
+        assert_eq sigterm-stub-dead dead alive
+        kill -KILL "$(sed -n 2p "$log")" 2> /dev/null || true
+    fi
+    if command -v setsid > /dev/null 2>&1; then
+        if kill -0 "$(head -n1 "$log.pids")" 2> /dev/null; then
+            assert_eq sigterm-grandchild-dead dead alive
+            kill -KILL "$(head -n1 "$log.pids")" 2> /dev/null || true
+        fi
+    fi
+}
+
+run_repo_context_exports_the_committed_tree_only() {
+    local repo work log
+    repo_with_stub true
+    mkdir -p "$repo/src" "$repo/.codeo/312"
+    echo committed > "$repo/src/a.txt"
+    echo tracked > "$repo/src/b.txt"
+    echo "# plan" > "$repo/.codeo/312/implement.md"
+    git -C "$repo" add -f src .codeo
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m init
+    echo untracked > "$repo/u.txt"
+    echo changed > "$repo/src/b.txt"
+    echo c > "$work/criteria.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq has-a 1 "$(grep -c '^\./repo/src/a\.txt$' "$log")"
+    assert_eq no-codeo 0 "$(grep -c '\.codeo' "$log")"
+    assert_eq no-untracked 0 "$(grep -c 'u\.txt' "$log")"
+    [[ "$out" == *"review:   repository copy: 2 files, "* ]] || assert_eq manifest "repository copy: 2 files" "$out"
+}
+
+run_repo_context_exports_head_content() {
+    local repo work log probe
+    repo_with_stub true
+    echo tracked > "$repo/b.txt"
+    git -C "$repo" add b.txt
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m init
+    echo changed > "$repo/b.txt"
+    echo c > "$work/criteria.md"
+    probe="$work/probe.sh"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\ncat repo/b.txt >> "$AGY_STUB_LOG"\n' > "$probe"
+    chmod +x "$probe"
+    repo=$(jq --arg c "$probe" '.review.agy.command = $c' "$repo/.codeo/config.json" > "$work/cfg" && cp "$work/cfg" "$(git -C "$repo" rev-parse --show-toplevel)/.codeo/config.json" && echo "$repo")
+    AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq head-content tracked "$(cat "$log")"
+}
+
+run_repo_context_drops_symlinks_nested_codeo_and_dossiers() {
+    local n
+    local repo work log
+    repo_with_stub true
+    mkdir -p "$repo/pkg/.codeo" "$repo/src/sub"
+    echo keep > "$repo/src/keep.txt"
+    ln -s /etc/passwd "$repo/abs-link"
+    ln -s ../../.. "$repo/src/sub/rel-link"
+    echo secret > "$repo/pkg/.codeo/x.md"
+    echo p > "$repo/src/plan.md"
+    printf 'x\n  # Issue #5 — QC  \n' > "$repo/src/copy.txt"
+    git -C "$repo" add -f .
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m init
+    echo c > "$work/criteria.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq listing $'./input\n./input/criteria.md\n./repo\n./repo/src\n./repo/src/keep.txt' "$(grep '^\./' "$log" | grep -v '^\./repo/\(src/sub\|pkg\)$' | grep -v '^\./repo/\.')"
+    for n in abs-link rel-link '\.codeo' 'x\.md' 'plan\.md' 'copy\.txt'; do
+        assert_eq "absent $n" 0 "$(grep -c "$n" "$log")"
+    done
+    [[ "$out" == *"repository copy: 1 files, 5 bytes"* ]] || assert_eq manifest "repository copy: 1 files, 5 bytes" "$out"
+}
+
+run_refuses_header_variants_and_symlinked_names() {
+    local repo work log f
+    repo_with_stub false
+    echo ok > "$work/ok.txt"
+    printf '  # Issue #1 — qc\n' > "$work/lead.txt"
+    printf '# Issue #1 — qc  \n' > "$work/trail.txt"
+    printf '# Issue #1 — QC\n' > "$work/upper.txt"
+    printf 'a\r\n# Issue #1 — qc\r\n' > "$work/crlf.txt"
+    ln -s "$work/ok.txt" "$work/plan.md"
+    mkdir -p "$repo/.codeo/1"
+    echo n > "$repo/.codeo/1/notes.txt"
+    ln -s "$repo/.codeo/1/notes.txt" "$work/innocent.txt"
+    for f in lead trail upper crlf; do
+        AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/$f.txt"
+        assert_eq "exit $f" 15 "$rc"
+    done
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/plan.md"
+    assert_eq symlink-name 15 "$rc"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/innocent.txt"
+    assert_eq symlink-to-codeo 15 "$rc"
+    assert_eq log "" "$(cat "$log")"
+}
+
+run_does_not_refuse_a_lookalike_directory() {
+    local repo work log
+    repo_with_stub false
+    mkdir "$work/x" "$work/x/.codeo.bak"
+    echo f > "$work/x/.codeo.bak/f"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/x/.codeo.bak/f"
+    assert_eq exit 0 "$rc"
+}
+
+run_refuses_a_cr_only_header() {
+    local repo work log
+    repo_with_stub false
+    printf 'a\r# Issue #1 — qc\rb\r' > "$work/cr.txt"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/cr.txt"
+    assert_eq exit 15 "$rc"
+}
+
+run_repo_context_fails_closed_when_a_header_file_cannot_be_removed() {
+    local repo work log shim="$scratch/rmshim" real_rm
+    real_rm=$(command -v rm)
+    repo_with_stub true
+    printf 'x\r# Issue #5 — qc\r' > "$repo/copy.txt"
+    git -C "$repo" add -f copy.txt
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m init
+    echo c > "$work/criteria.md"
+    mkdir -p "$shim"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\nfor a in "$@"; do [[ "$a" == */repo/copy.txt ]] && exit 1; done\nexec %s "$@"\n' "$real_rm" > "$shim/rm"
+    chmod +x "$shim/rm"
+    PATH="$shim:$PATH" AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq exit 15 "$rc"
+    assert_eq log "" "$(cat "$log")"
+}
+
+run_cleanup_is_bounded_when_agy_ignores_term() {
+    local repo work log cwd pid start stubpid
+    repo_with_stub false
+    echo c > "$work/criteria.md"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\ntrap "" TERM\npwd -P >> "$AGY_STUB_LOG"\necho $$ >> "$AGY_STUB_LOG"\nsleep 30\n' > "$work/stubborn.sh"
+    chmod +x "$work/stubborn.sh"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$work/stubborn.sh\"}}")
+    (cd "$repo" && AGY_STUB_LOG=$log exec bash "$script" run qc "$work/criteria.md" > /dev/null 2>&1) &
+    pid=$!
+    for _ in $(seq 100); do
+        [[ $(wc -l < "$log") -ge 2 ]] && break
+        sleep 0.1
+    done
+    cwd=$(head -n1 "$log")
+    stubpid=$(sed -n 2p "$log")
+    start=$SECONDS
+    kill -TERM "$pid"
+    wait "$pid" 2> /dev/null || true
+    [[ $((SECONDS - start)) -le 10 ]] || assert_eq prompt "within 10s" "$((SECONDS - start))s"
+    [[ ! -e "$cwd" ]] || assert_eq removed gone "$cwd"
+    if kill -0 "$stubpid" 2> /dev/null; then
+        assert_eq stub-dead dead alive
+        kill -KILL "$stubpid" 2> /dev/null || true
+    fi
+}
+
+run_refuses_a_large_file_with_a_header_on_line_one() {
+    local repo work log
+    repo_with_stub false
+    { echo '# Issue #5 — qc'; seq 20000 | sed 's/^/filler line to push the file past the pipe buffer /'; } > "$work/big.txt"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/big.txt"
+    assert_eq exit 15 "$rc"
+    assert_eq log "" "$(cat "$log")"
+}
+
+run_repo_context_strips_a_large_header_file() {
+    local repo work log
+    repo_with_stub true
+    { echo '# Issue #5 — qc'; seq 20000 | sed 's/^/filler line to push the file past the pipe buffer /'; } > "$repo/big.txt"
+    echo keep > "$repo/keep.txt"
+    git -C "$repo" add -f big.txt keep.txt
+    git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m init
+    echo c > "$work/criteria.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq big-absent 0 "$(grep -c 'big\.txt' "$log")"
+    assert_eq keep-present 1 "$(grep -c 'keep\.txt' "$log")"
+}
+
+run_refuses_when_the_header_check_cannot_run() {
+    local repo work log shim="$scratch/grepshim" real_grep
+    real_grep=$(command -v grep)
+    repo_with_stub false
+    echo fine > "$work/ok.txt"
+    mkdir -p "$shim"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\nfor a in "$@"; do [[ "$a" == *"# Issue #"* ]] && exit 2; done\nexec %s "$@"\n' "$real_grep" > "$shim/grep"
+    chmod +x "$shim/grep"
+    PATH="$shim:$PATH" AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/ok.txt"
+    assert_eq exit 15 "$rc"
+    assert_eq log "" "$(cat "$log")"
+}
+
+run_repo_context_off_sends_no_repo() {
+    local repo work log
+    repo_with_stub false
+    echo c > "$work/criteria.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq no-repo 0 "$(grep -c 'repo' <<< "$(grep '^\./' "$log")")"
+    [[ "$out" != *"repository copy"* ]] || assert_eq manifest "no repository line" "$out"
+}
+
+run_refuses_duplicate_basenames() {
+    local repo work log
+    repo_with_stub false
+    mkdir "$work/x" "$work/y" "$work/sp ace"
+    echo 1 > "$work/x/a.md"
+    echo 2 > "$work/y/a.md"
+    echo 3 > "$work/sp ace/b.md"
+    echo 4 > "$work/has space.md"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/x/a.md" "$work/y/a.md"
+    assert_eq duplicate-exit 2 "$rc"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$work/has space.md"
+    assert_eq space-exit 2 "$rc"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc
+    assert_eq no-files-exit 2 "$rc"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" bogus "$work/x/a.md"
+    assert_eq bad-point-exit 2 "$rc"
+    assert_eq log "" "$(cat "$log")"
+}
+
+# agy_repo [<extra review.agy json>]: a repo whose command is the stub; sets repo and work.
+agy_repo() {
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\"${1:+,$1}}}")
+    work=$(mktemp -d -p "$scratch")
+    log="$work/log"
+    : > "$log"
+    echo c > "$work/criteria.md"
+}
+
+# run_split: like run_run, but stdout and stderr apart (sets out, err, rc).
+run_split() {
+    local repo=$1
+    shift
+    rc=0
+    out=$(cd "$repo" && bash "$script" run "$@" 2> "$work/err") || rc=$?
+    err=$(grep -v '^review:' "$work/err" || true)
+}
+
+run_success_prints_findings() {
+    local repo work log out err
+    agy_repo
+    AGY_STUB_MODE=ok run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq stderr "" "$err"
+    assert_eq valid true "$(jq -r '(.summary|type=="string") and (.findings|type=="array") and (.findings|length==1)' <<< "$out")"
+    assert_eq keys "findings,summary" "$(jq -r 'keys|join(",")' <<< "$out")"
+}
+
+run_not_installed() {
+    local repo work log out err
+    agy_repo
+    repo=$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")
+    run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 10 "$rc"
+    assert_eq stdout "" "$out"
+    [[ "$err" == "codeo: agy not run: not installed — "* ]] || assert_eq message "codeo: agy not run: not installed — ..." "$err"
+}
+
+run_not_signed_in() {
+    local repo work log out err
+    agy_repo
+    AGY_STUB_MODE=not-signed-in run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 11 "$rc"
+    assert_eq stdout "" "$out"
+    [[ "$err" == "codeo: agy not run: not signed in — "* ]] || assert_eq message "codeo: agy not run: not signed in — ..." "$err"
+    # A killed signed-out run: timeout's 124 with the phrase in the output is still not signed in.
+    AGY_STUB_MODE=not-signed-in AGY_STUB_SIGNED_OUT_EXIT=124 run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit-124 11 "$rc"
+}
+
+run_timed_out_by_agy() {
+    local repo work log out err
+    agy_repo
+    AGY_STUB_MODE=timeout run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 12 "$rc"
+    [[ "$err" == "codeo: agy not run: timed out — "* ]] || assert_eq message "codeo: agy not run: timed out — ..." "$err"
+}
+
+run_timed_out_by_the_helper() {
+    local repo work log out err start=$SECONDS
+    agy_repo '"timeout":1'
+    CODEO_REVIEW_TIMEOUT_GRACE=0 AGY_STUB_MODE=sleep run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 12 "$rc"
+    [[ "$err" == "codeo: agy not run: timed out — "* ]] || assert_eq message "codeo: agy not run: timed out — ..." "$err"
+    [[ $((SECONDS - start)) -le 5 ]] || assert_eq quick "within 5s" "$((SECONDS - start))s"
+}
+
+run_agy_error() {
+    local repo work log out err prefix
+    agy_repo
+    AGY_STUB_MODE=error run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 13 "$rc"
+    [[ "$err" == "codeo: agy not run: agy error — "*"invalid model selection"* ]] || assert_eq message "agy error quoting agy's text" "$err"
+    [[ "$err" != *$'\n'* ]] || assert_eq one-line "one line" "$err"
+    prefix="codeo: agy not run: agy error — "
+    [[ ${#err} -le $((${#prefix} + 300)) ]] || assert_eq bounded "at most 300 chars of detail" "${#err}"
+}
+
+run_unusable_output() {
+    local repo work log out err mode
+    agy_repo
+    for mode in garbage wrong-shape no-severity; do
+        AGY_STUB_MODE=$mode run_split "$repo" qc "$work/criteria.md"
+        assert_eq "exit $mode" 14 "$rc"
+        assert_eq "stdout $mode" "" "$out"
+        [[ "$err" == "codeo: agy not run: unusable output — "* ]] || assert_eq "message $mode" "codeo: agy not run: unusable output — ..." "$err"
+    done
+}
+
+run_failure_messages_are_distinct() {
+    local repo work log out err mode seen="" m
+    agy_repo
+    run_split "$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")" qc "$work/criteria.md"
+    seen+="$err"$'\n'
+    for mode in not-signed-in timeout error garbage; do
+        AGY_STUB_MODE=$mode run_split "$repo" qc "$work/criteria.md"
+        seen+="$err"$'\n'
+    done
+    printf 'x\n# Issue #1 — qc\n' > "$work/hdr.txt"
+    run_split "$repo" qc "$work/hdr.txt"
+    seen+="$err"$'\n'
+    assert_eq count 6 "$(sort -u <<< "${seen%$'\n'}" | wc -l | tr -d ' ')"
+    for m in "not installed" "not signed in" "timed out" "agy error" "unusable output" "refused input"; do
+        [[ "$seen" == *"$m"* ]] || assert_eq "has $m" present absent
+    done
+}
+
+run_passes_the_configured_flags() {
+    local repo work log out err prompt_line
+    agy_repo '"model":"gemini-4-neon-high","effort":"high","timeout":90'
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq model $'--model\ngemini-4-neon-high' "$(grep -x -A1 -e '--model' "$log")"
+    assert_eq effort $'--effort\nhigh' "$(grep -x -A1 -e '--effort' "$log")"
+    assert_eq print-timeout $'--print-timeout\n90s' "$(grep -x -A1 -e '--print-timeout' "$log")"
+    assert_eq format $'--output-format\njson' "$(grep -x -A1 -e '--output-format' "$log")"
+    assert_eq schema-flag 1 "$(grep -cx -e '--json-schema' "$log")"
+    prompt_line=$(grep -m1 -e '^--print=' "$log" || true)
+    [[ "$prompt_line" == "--print=You are a second reviewer of a change."* ]] || assert_eq prompt "--print=You are a second reviewer of a change." "$prompt_line"
+    # Without model and effort configured, neither flag is passed.
+    agy_repo
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_split "$repo" plan "$work/criteria.md"
+    assert_eq no-model 0 "$(grep -cx -e '--model' "$log")"
+    assert_eq no-effort 0 "$(grep -cx -e '--effort' "$log")"
+    assert_eq plan-prompt 1 "$(grep -c -e '^--print=You are a second reviewer of an implementation plan' "$log")"
+}
+
+run_status_error_is_a_failure() {
+    local repo work log out err
+    agy_repo
+    AGY_STUB_MODE=status-error run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 13 "$rc"
+    assert_eq stdout "" "$out"
+    assert_eq message "codeo: agy not run: agy error — model overloaded" "$err"
+}
+
+run_error_detail_has_no_control_characters() {
+    local repo work log out err
+    agy_repo
+    AGY_STUB_MODE=ansi-error run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 13 "$rc"
+    assert_eq controls 0 "$(printf '%s' "${err#*— }" | LC_ALL=C tr -d '[:print:]' | wc -c | tr -d ' ')"
+    [[ "$err" == *"red"* ]] || assert_eq quotes "the error text" "$err"
+}
+
+run_timed_out_when_agy_ignores_term() {
+    local repo work log out err start=$SECONDS cwd
+    agy_repo '"timeout":1'
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\ntrap "" TERM\npwd -P >> "$AGY_STUB_LOG"\nwhile :; do sleep 1; done\n' > "$work/deaf.sh"
+    chmod +x "$work/deaf.sh"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$work/deaf.sh\",\"timeout\":1}}")
+    CODEO_REVIEW_TIMEOUT_GRACE=0 AGY_STUB_LOG=$log run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 12 "$rc"
+    [[ $((SECONDS - start)) -le 10 ]] || assert_eq quick "within 10s" "$((SECONDS - start))s"
+    cwd=$(head -n1 "$log")
+    [[ ! -e "$cwd" ]] || assert_eq removed gone "$cwd"
+}
+
+run_rejects_a_bad_timeout_grace() {
+    local repo work log out err
+    agy_repo
+    CODEO_REVIEW_TIMEOUT_GRACE=abc AGY_STUB_MODE=ok run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 2 "$rc"
+    assert_eq message "codeo: CODEO_REVIEW_TIMEOUT_GRACE must be a non-negative integer" "$err"
+}
+
+run_kills_a_descendant_agy_left_behind() {
+    local repo work log out err pid
+    command -v setsid > /dev/null 2>&1 || return 0
+    agy_repo '"timeout":1'
+    AGY_STUB_BG=1 AGY_STUB_MODE=ok AGY_STUB_LOG=$log run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit-ok 0 "$rc"
+    pid=$(head -n1 "$log.pids")
+    ! kill -0 "$pid" 2> /dev/null || { assert_eq descendant-dead-after-success dead alive; kill -KILL "$pid" 2> /dev/null || true; }
+    rm -f "$log.pids"
+    CODEO_REVIEW_TIMEOUT_GRACE=0 AGY_STUB_BG=1 AGY_STUB_MODE=sleep AGY_STUB_LOG=$log run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit-timeout 12 "$rc"
+    pid=$(head -n1 "$log.pids")
+    ! kill -0 "$pid" 2> /dev/null || { assert_eq descendant-dead-after-timeout dead alive; kill -KILL "$pid" 2> /dev/null || true; }
+}
+
+run_print_timeout_is_a_timeout_however_it_is_printed() {
+    local repo work log out err
+    agy_repo
+    AGY_STUB_MODE=timeout-pretty run_split "$repo" qc "$work/criteria.md"
+    assert_eq pretty-exit 12 "$rc"
+    AGY_STUB_MODE=timeout run_split "$repo" qc "$work/criteria.md"
+    assert_eq compact-exit 12 "$rc"
+    printf '#!/usr/bin/env bash\necho '"'"'{"status":"SUCCESS","finished_reason":"print_timeout","structured_output":{"summary":"s","findings":[]}}'"'"'\n' > "$work/pt.sh"
+    chmod +x "$work/pt.sh"
+    repo=$(new_repo "{\"agy\":{\"command\":\"$work/pt.sh\"}}")
+    run_split "$repo" qc "$work/criteria.md"
+    assert_eq success-with-print-timeout 12 "$rc"
+    assert_eq stdout "" "$out"
+}
+
+manifest_never_calls_agy_and_prints_what_run_prints() {
+    local repo work log all a b mout mrc=0 rrc=0 rerr
+    repo_with_stub true
+    printf 'one\ntwo\n' > "$work/criteria.md"
+    printf 'diff --git a b\n' > "$work/diff.patch"
+    echo tracked > "$repo/tracked.txt"
+    git -C "$repo" add tracked.txt
+    git -C "$repo" -c user.email=t@t -c user.name=t commit -qm one
+    : > "$log"
+    mout=$(cd "$repo" && AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" manifest qc "$work/criteria.md" "$work/diff.patch" 2> "$scratch/m.err") || mrc=$?
+    assert_eq manifest-exit 0 "$mrc"
+    assert_eq manifest-stderr "" "$(cat "$scratch/m.err")"
+    assert_eq manifest-stub-log "" "$(cat "$log")"
+    a=$(wc -c < "$work/criteria.md" | tr -d ' ')
+    b=$(wc -c < "$work/diff.patch" | tr -d ' ')
+    [[ "$mout" == "review: sending to agy (qc):"$'\n'"review:   criteria.md  $a bytes"$'\n'"review:   diff.patch  $b bytes"$'\n'"review:   repository copy: "* ]] || assert_eq manifest-lines "criteria, diff, repository copy" "$mout"
+    # run prints the same lines on stderr.
+    all="$work/all"
+    (cd "$repo" && AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" run qc "$work/criteria.md" "$work/diff.patch" 2> "$all") > /dev/null || rrc=$?
+    assert_eq run-exit 0 "$rrc"
+    rerr=$(grep '^review:' "$all")
+    assert_eq same-lines "$mout" "$rerr"
+}
+
+manifest_refuses_dossier_files_like_run() {
+    local repo work log f
+    repo_with_stub false
+    mkdir -p "$repo/.codeo/312"
+    echo "# plan" > "$repo/.codeo/312/implement.md"
+    echo "# plan" > "$work/plan.md"
+    printf 'intro\n# Issue #312 — implement\nbody\n' > "$work/copy.txt"
+    echo "fine" > "$work/ok.txt"
+    for f in "$repo/.codeo/312/implement.md" "$work/plan.md" "$work/copy.txt"; do
+        rc=0
+        out=$(cd "$repo" && AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" manifest qc "$work/ok.txt" "$f" 2>&1) || rc=$?
+        assert_eq "exit $f" 15 "$rc"
+        [[ "$out" == "codeo: agy not run: refused input — $f: "* ]] || assert_eq "message $f" "refused input" "$out"
+        assert_eq "log $f" "" "$(cat "$log")"
+    done
+    rc=0
+    out=$(cd "$repo" && bash "$script" manifest 2>&1) || rc=$?
+    assert_eq usage-exit 2 "$rc"
+}
+
+run_works_without_timeout_and_never_calls_it_not_installed() {
+    local repo work log mirror="$scratch/notimeout" got
+    repo_with_stub false
+    echo c > "$work/criteria.md"
+    path_without "$mirror" agy timeout > /dev/null
+    assert_eq no-timeout "" "$(PATH="$mirror" command -v timeout || true)"
+    rc=0
+    out=$(cd "$repo" && PATH="$mirror" AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" run qc "$work/criteria.md" 2> "$scratch/nt.err") || rc=$?
+    assert_eq exit 0 "$rc"
+    assert_eq stderr-has-no-failure 0 "$(grep -c 'agy not run' "$scratch/nt.err" || true)"
+    got=$(grep -x -A1 -e '--print-timeout' "$log" | tr '\n' ' ')
+    assert_eq print-timeout "--print-timeout 600s " "$got"
+}
+
+run_and_manifest_refuse_a_bad_setting_with_exit_2() {
+    local repo work log mode extra
+    for extra in '"timeout":0' '"timeout":false' '"timeout":""' '"model":false' '"effort":""' '"repoContext":"yes"'; do
+        repo=$(new_repo "{\"agy\":{\"command\":\"$stub\",$extra}}")
+        work=$(mktemp -d -p "$scratch")
+        log="$work/log"
+        : > "$log"
+        echo c > "$work/criteria.md"
+        for mode in run manifest; do
+            rc=0
+            out=$(cd "$repo" && AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" "$mode" qc "$work/criteria.md" 2>&1) || rc=$?
+            assert_eq "$mode $extra exit" 2 "$rc"
+            [[ "$out" == "codeo: review.agy."* ]] || assert_eq "$mode $extra message" "a codeo: review.agy. line" "$out"
+            [[ "$out" != *"unbound variable"* ]] || assert_eq "$mode $extra no bash internals" "none" "$out"
+            assert_eq "$mode $extra log" "" "$(cat "$log")"
+        done
+    done
+}
+
+settings_rejects_a_false_or_empty_timeout() {
+    local repo extra
+    for extra in '"timeout":false' '"timeout":""' '"timeout":"90"' '"timeout":null'; do
+        repo=$(new_repo "{\"agy\":{$extra}}")
+        run_settings "$repo"
+        if [[ "$extra" == '"timeout":null' ]]; then
+            assert_eq "exit $extra" 0 "$rc"
+        else
+            assert_eq "exit $extra" 2 "$rc"
+            assert_eq "message $extra" "codeo: review.agy.timeout must be a positive integer" "$out"
+        fi
+    done
+}
+
+run_repo_context_counts_without_gnu_find_or_unpadded_wc() {
+    local repo work log shims real_find real_wc mout mrc=0
+    repo_with_stub true
+    shims="$scratch/shims-$RANDOM"
+    mkdir -p "$shims"
+    real_find=$(command -v find)
+    real_wc=$(command -v wc)
+    # A find that rejects -printf the way BSD find does, and a wc that pads its numbers the way BSD wc does.
+    printf '#!/bin/sh\nfor a in "$@"; do\n  if [ "$a" = -printf ]; then echo "find: -printf: unknown primary or operator" >&2; exit 1; fi\ndone\nexec %s "$@"\n' "$real_find" > "$shims/find"
+    printf '#!/bin/sh\n%s "$@" | sed '"'"'s/^\\([0-9][0-9]*\\)/        \\1/'"'"'\n' "$real_wc" > "$shims/wc"
+    chmod +x "$shims/find" "$shims/wc"
+    printf 'abcde' > "$repo/a.txt"
+    printf 'fgh' > "$repo/b.txt"
+    git -C "$repo" add a.txt b.txt
+    git -C "$repo" commit -q -m init
+    echo c > "$work/criteria.md"
+    mout=$(cd "$repo" && PATH="$shims:$PATH" bash "$script" manifest qc "$work/criteria.md" 2>&1) || mrc=$?
+    assert_eq exit 0 "$mrc"
+    [[ "$mout" == *"repository copy: 2 files, 8 bytes"* ]] || assert_eq counts "repository copy: 2 files, 8 bytes" "$mout"
+    [[ "$mout" == *"criteria.md  2 bytes"* ]] || assert_eq input-bytes "criteria.md  2 bytes" "$mout"
+    [[ "$mout" == *"total 10 bytes"* ]] || assert_eq total "total 10 bytes" "$mout"
+}
+
+run_refuses_a_tmpdir_inside_the_repository() {
+    local repo work log rc2=0 out2
+    repo_with_stub false
+    mkdir -p "$repo/tmp"
+    echo c > "$work/criteria.md"
+    out2=$(cd "$repo" && TMPDIR="$repo/tmp" AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" run qc "$work/criteria.md" 2>&1) || rc2=$?
+    assert_eq exit 2 "$rc2"
+    assert_eq message "codeo: TMPDIR is inside the repository; set it outside" "$out2"
+    assert_eq log "" "$(cat "$log")"
+    assert_eq left-behind 0 "$(find "$repo/tmp" -mindepth 1 | wc -l | tr -d ' ')"
+    rc2=0
+    out2=$(cd "$repo" && TMPDIR="$repo/tmp" bash "$script" manifest qc "$work/criteria.md" 2>&1) || rc2=$?
+    assert_eq manifest-exit 2 "$rc2"
+}
+
+settings_report_an_unreadable_config_not_a_bad_repoContext() {
+    local repo
+    repo=$(new_repo)
+    rm "$repo/.codeo/config.json"
+    run_settings "$repo"
+    assert_eq missing-exit 2 "$rc"
+    assert_eq missing-message "codeo: cannot read review.agy settings from the config" "$out"
+    repo=$(new_repo)
+    printf '{not json' > "$repo/.codeo/config.json"
+    run_settings "$repo"
+    assert_eq malformed-exit 2 "$rc"
+    assert_eq malformed-message "codeo: cannot read review.agy settings from the config" "$out"
+    repo=$(new_repo '{"agy":"on"}')
+    run_settings "$repo"
+    assert_eq non-object-exit 2 "$rc"
+    assert_eq non-object-message "codeo: cannot read review.agy settings from the config" "$out"
+    run_status "$repo"
+    assert_eq status-exit 0 "$rc"
+}
+
+run_and_manifest_refuse_when_find_fails_or_leaves_a_link() {
+    local repo work log shims mode point
+    repo_with_stub true
+    echo c > "$repo/a.txt"
+    git -C "$repo" add a.txt
+    git -C "$repo" commit -q -m init
+    echo c > "$work/criteria.md"
+    shims="$scratch/findshims-$RANDOM"
+    mkdir -p "$shims"
+    real_find=$(command -v find)
+    for mode in fail link; do
+        if [[ "$mode" == fail ]]; then
+            printf '#!/bin/sh\nfor a in "$@"; do [ "$a" = -print0 ] && exit 1; done\nexec %s "$@"\n' "$real_find" > "$shims/find"
+        else
+            printf '#!/bin/sh\nfor a in "$@"; do last=$a; [ "$a" = -o ] && has=1; done\nif [ "$has" = 1 ] && [ "$last" = -print ]; then echo "$1/stray"; exit 0; fi\nexec %s "$@"\n' "$real_find" > "$shims/find"
+        fi
+        chmod +x "$shims/find"
+        AGY_STUB_MODE=record AGY_STUB_LOG=$log PATH="$shims:$PATH" run_run "$repo" qc "$work/criteria.md"
+        assert_eq "run-$mode-exit" 15 "$rc"
+        assert_eq "run-$mode-log" "" "$(cat "$log")"
+        rc=0
+        out=$(cd "$repo" && PATH="$shims:$PATH" bash "$script" manifest qc "$work/criteria.md" 2>&1) || rc=$?
+        assert_eq "manifest-$mode-exit" 15 "$rc"
+        [[ "$out" != *"total "* ]] || assert_eq "manifest-$mode-nothing" "no manifest" "$out"
+    done
+}
+
+run_refuses_a_link_inside_a_codeo_directory_as_passed() {
+    local repo work log
+    repo_with_stub false
+    mkdir -p "$repo/.codeo/x" "$work/outside"
+    echo secret > "$work/outside/note.txt"
+    ln -s "$work/outside/note.txt" "$repo/.codeo/x/link.txt"
+    AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" qc "$repo/.codeo/x/link.txt"
+    assert_eq exit 15 "$rc"
+    assert_eq log "" "$(cat "$log")"
+    [[ "$out" == *"inside a .codeo directory"* ]] || assert_eq message "inside a .codeo directory" "$out"
+}
+
+usage_error_exits_2() {
+    local repo
+    repo=$(new_repo)
+    rc=0
+    out=$(cd "$repo" && bash "$script" bogus 2>&1) || rc=$?
+    assert_eq exit 2 "$rc"
+    assert_eq usage "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>..." "$out"
+}
+
+path_without_hides_a_stub_named_agy() {
+    local bin="$scratch/stubbin" found hidden
+    mkdir -p "$bin"
+    printf '#!/bin/sh\nexit 0\n' > "$bin/agy"
+    chmod +x "$bin/agy"
+    found=$(PATH="$bin:$PATH" command -v agy || true)
+    assert_eq stub "$bin/agy" "$found"
+    mkdir -p "$scratch/emptybin"
+    hidden=$(PATH="$scratch/emptybin:$(PATH="$bin:$PATH" path_without "$scratch/mirror" agy)" command -v agy || true)
+    assert_eq hidden "" "$hidden"
+}
+
+no_agy_on_the_test_path() {
+    assert_eq agy "" "$(command -v agy || true)"
+}
+
+for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 settings_rejects_a_false_or_empty_timeout run_repo_context_counts_without_gnu_find_or_unpadded_wc run_refuses_a_tmpdir_inside_the_repository settings_report_an_unreadable_config_not_a_bad_repoContext run_and_manifest_refuse_when_find_fails_or_leaves_a_link run_refuses_a_link_inside_a_codeo_directory_as_passed usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2; do
+    case_desc=$c
+    "$c"
+done
+
+if [[ $failures -gt 0 ]]; then
+    echo "$failures case(s) failed"
+    exit 1
+fi
+echo "all cases passed"

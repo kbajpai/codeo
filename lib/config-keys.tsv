@@ -55,6 +55,13 @@ triage.parkedDays
 models
 models.subagent
 models.reviewer
+review
+review.agy
+review.agy.command
+review.agy.model
+review.agy.effort
+review.agy.timeout
+review.agy.repoContext
 modules
 modules.[]
 plugin

@@ -71,6 +71,67 @@ while IFS= read -r line; do
     [[ $line == 'never `implement.md' ]] || fail "step 7 names implement.md other than as never given — [$line]"
 done < <(grep -oE '(never `)?implement\.md' <<<"$step7" || true)
 
+# $1 case, $2 fixed string step 7 must contain.
+in_step7() { grep -qF -- "$2" <<<"$step7" || fail "$1 — step 7 has no [$2]"; }
+
+# Step 7: the second reviewer (qc-17, qc-18, qc-19).
+must_contain 'qc-17 marker' '<!-- rule: qc-17 -->'
+must_contain 'qc-18 marker' '<!-- rule: qc-18 -->'
+must_contain 'qc-19 marker' '<!-- rule: qc-19 -->'
+in_step7 'no cue or claude runs step 7 exactly as before' 'exactly as before'
+in_step7 'agy alone dispatches no Claude reviewer' 'no Claude reviewer is dispatched'
+in_step7 'agy & claude is a cue' 'agy & claude'
+in_step7 'both is a cue' '`both`'
+in_step7 'both reviewers run in the same turn' 'in the same turn'
+in_step7 'the diff leaves out the dossiers' "':(exclude).codeo'"
+must_contain 'an agy finding is tagged' 'source: agy'
+must_contain 'the Claude block label' '#### Review — Claude'
+must_contain 'the agy block label' '#### Review — agy'
+in_step7 'no independent review is a finding' 'No independent review'
+must_contain 'step 12 has four outcomes' 'exactly one of four outcomes'
+must_contain 'step 12 names the fourth outcome' '**Not clear — no independent review**'
+must_contain 'the closing block has the fourth goal' 'no independent review → the goal is an'
+must_contain 'the hand-off has four routes' 'exactly one of four routes'
+must_contain 'step 11 writes the fourth verdict' 'and a round with no independent review as'
+must_contain 'step 8 exempts the no-review finding from whose it is' 'which is owned by'
+must_lack 'no three-route claim' 'exactly one of three routes'
+must_contain 'switch to Claude gives an ordinary round' "*Switch to Claude* (\`agy\` alone) and *go on with Claude's review"
+must_contain 'stop is defined by what happened' '*Stop* (`agy` alone only) ends the pass without a verdict'
+must_contain 'stop with agy alone means no reviewer ran' 'no reviewer ran, so record the blocking finding'
+must_contain 'stop with both keeps the Claude block' 'so there is no *stop*: the round keeps Claude'"'"'s block'
+must_contain 'stop with both re-runs qc' 're-runs `/codeo:qc`'
+must_lack 'stop is not the same in both modes' 'in both modes'
+must_contain 'a declined send is agy not having run' 'cause `declined by the engineer`'
+must_contain 'step 11 labels only when agy was asked for' 'When agy was asked for (`agy` or `agy & claude`), step 7'"'"'s review is recorded under its own'
+must_contain 'a no-cue round is unlabelled' 'records the review unlabelled, with no `source:` marks'
+must_contain 'the finding only when no reviewer reviewed' 'reviewer reviewed: `agy` alone and *stop*, or the Claude dispatch failed as well.'
+must_lack 'no unconditional no-review sentence' 'A round whose only requested reviewer did not run has had no independent review: record'
+must_contain 'the description names the re-run route' 'or back to /codeo:qc when no independent review ran'
+must_contain 'no independent review is not clear' 'not clear — no independent review'
+in_step7 'agy runs only through the helper' 'scripts/review.sh" run qc'
+in_step7 'qc runs the manifest first' 'scripts/review.sh" manifest qc'
+in_step7 'the manifest never calls agy' 'never calls agy'
+in_step7 'a repository copy needs an explicit yes' 'wait for an explicit yes'
+in_step7 'the run goes to the background' 'run it in the background (Bash `run_in_background`)'
+in_step7 'a run without a status is timed out' 'is treated as `timed out`: the same choices as exit 12'
+in_step7 'a run waits for the completion notice' 'wait for the completion notice (never poll or sleep)'
+in_step7 'without repoContext the run follows the telling' 'otherwise tell the engineer what is sent and run'
+in_step7 'a retry runs manifest again' 'tell the engineer which files and how many bytes are sent, ask for the explicit yes again'
+in_step7 'criteria come from the GitHub issue body, not init.md' 'taken from the GitHub issue body, never from `init.md`'
+in_step7 'the fetch command is named' 'gh api repos/<owner>/<name>/issues/<N> --jq .body'
+in_step7 'the Claude reviewer keeps init.md criteria and a later edit is said' 'body was edited after init'
+must_contain 'the review is not a subagent dispatch' 'hooks/subagent-model.sh'
+in_step7 'exit 2 and exit 1 are named' 'Exit 2 (a usage error or an invalid'
+in_step7 'a retry cannot fix a bad setting' 'a retry cannot fix a bad setting'
+in_step7 'both reviewers requested offers only going on alone' "only *go on with"
+in_step7 'every retry runs manifest again' 'Every *retry*, whatever the cause, starts over: run `manifest` again'
+in_step7 'the sign-in route is a terminal, not a session command' 'run `agy` once in a terminal'
+must_lack 'no session sign-in route' '! agy'
+must_contain 'agy alone has no Claude block unless switched' 'unless the engineer switched to Claude)'
+must_contain 'an ambiguous cue is asked about' 'ask which'
+in_step7 'the scratch directory goes either way' 'whether or not the helper succeeded'
+must_contain 'a failed agy asks to sign in and retry' 'sign in now and retry'
+
 # Step 8.
 must_follow "debugging stops at Phase 1" 'Stop at the end of' 'Phase 1'
 must_contain "the blocking axis" '**Blocking or not.**'

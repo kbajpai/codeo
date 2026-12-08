@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Find the loose ends development left behind — non-blocking QC findings and implementation deviations nobody filed, stashed or abandoned workflows, branches with no PR, issue drafts never filed, issues never started, unresolved review threads on merged PRs — check each against existing issues, and ask the engineer what to do with each one; anything worth filing goes through /codeo:issue, and a filed issue the engineer calls workable moves to Ready on the project board. Trigger on "triage", "what did we forget", "any loose ends", "anything we should file", or after /codeo:close finishes a merge. Standalone and nearly read-only — its one write outside its ledger is a board card moved to Ready or Backlog on the engineer's say-so; never files an issue itself, never deletes or changes a branch.
+description: Find the loose ends development left behind — non-blocking QC findings and implementation deviations nobody filed, stashed or abandoned workflows, branches with no PR, issue drafts never filed, issues never started, unresolved review threads on merged PRs — check each against existing issues, optionally have agy review the items, and ask the engineer what to do with each one; anything worth filing goes through /codeo:issue, and a filed issue the engineer calls workable moves to Ready on the project board. Trigger on "triage", "what did we forget", "any loose ends", "anything we should file", or after /codeo:close finishes a merge. Standalone and nearly read-only — its one write outside its ledger is a board card moved to Ready or Backlog on the engineer's say-so; never files an issue itself, never deletes or changes a branch.
 argument-hint: "[optional: --docs to also scan Not-built lists in the project's docs and wiki, --todos for TODO/FIXME comments, --all for both]"
 model: sonnet
 ---
@@ -100,6 +100,13 @@ finding's first words), `implement:<N>:<slug>`, `stash:<N>`, `branch:<name>`,
 A filed issue that was never started
 has one fingerprint, `issue:<N>`, whichever source finds it; `intake:<dir>`
 is only for a `new-<slug>.<login>/` draft.
+
+**Engine cue.** The engineer's words in the invocation can add a second opinion on the collected items:
+`agy`, `agy & claude`, `agy and claude` or `both`. Claude drafts as before whatever the words; agy
+only reviews the items. Since Claude drafts anyway, `agy & claude`, `agy and claude` and
+`both` mean the same here as `agy`. Nothing in the project's configuration turns agy on. With no such words, or
+with `claude`, nothing changes. When the words are ambiguous — `agy` appearing inside an unrelated
+sentence, say — ask which is meant instead of guessing. The mechanics are in step 3.
 
 ## Workflow
 
@@ -284,6 +291,35 @@ is the container the message names.
    words: a finding whose substance an issue already covers is
    <!-- rule: triage-04 -->
    "possibly #N", with the line of the issue that covers it. Say "possibly": the engineer confirms.
+
+   <!-- rule: triage-11 -->
+   **The agy review (advisory).** Only with the cue above. Claude drafts as before: the items and questions are
+   unchanged unless the engineer asks for a change. agy reviews the items; it never edits a draft, files an issue or approves anything.
+   agy is handed only files passed to `review.sh`, never a dossier file, so write `items.md` to a
+   `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
+   (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. `items.md` carries, per item, ONLY its one-line title and a short neutral quote of the finding or
+   deviation, a quote taken from the dossiers and never a whole dossier file; never paste implement.md prose (one line quoting a deviation entry neutrally is the most), a dossier's `## Outcome` or `## Notes` text, assignee logins, branch names of other workflows or lease lines. An item whose evidence cannot be quoted short and neutral is left out of the file (Claude still triages it as before). `items.md` ends with a `## Open issues` list, one title per line and titles only, so the single `<items.md>` argument carries the titles the duplicate check needs. Then run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest triage <items.md>`:
+   it makes the same checks and copies as `run`, prints on stdout every file it would send and its
+   byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
+   bytes will be sent and, if they object, skip agy (*go on without agy*); when `repoContext` is true (`review.sh settings` prints it), say that the whole
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes; otherwise tell the engineer what is sent and run, and a *no* the engineer gives still means agy did not run. If the engineer
+   declines the send, *go on without agy*: nothing is sent, the run goes on without agy's findings,
+   and the run file's `## Notes` records `agy declined by the engineer`. Then run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run triage <items.md>`.
+   A run can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's 120 s default and 600 s maximum, so run it in the background (Bash `run_in_background`) with stdout redirected to a findings file and stderr to a log file in that same directory, wait for the completion notice (never poll or sleep), then read the exit status, the log and the file. A call that ends without a status (the tool or session stopped it) is treated as `timed out`: the same choices as exit 12.
+   On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
+   "severity", "where", "detail"}]}`. A finding goes as a line `agy: …` under each affected question, so the engineer reads it beside the item. They are advisory: a
+   `blocking` finding is a question for the engineer, not a veto. Step 4 writes the `agy:` lines into the run file with the questions. Remove the directory
+   afterwards, whether or not the helper succeeded.
+
+   **When agy did not run.** The helper exits non-zero and its stderr carries
+   `codeo: agy not run: <cause> — <detail>` (exit 10 not installed, 11 not signed in, 12 timed out,
+   13 agy error, 14 unusable output, 15 refused input). Name the cause as a warning and ask. For a
+   missing sign-in the engineer can *sign in now and retry*: they run `agy` once in a terminal (the container's shell for a container, the host otherwise), sign in there, and answer *retry*; for exit 15 (refused input) no retry helps: report the refusal and offer only *go on without agy*; for any other cause, *retry*; or *go on without agy*. Every *retry*, whatever the cause, starts over: run `manifest` again (when agy was not installed, that first `manifest` is the first announcement, since `manifest` exits 10 itself), tell the engineer which files and how many bytes are sent, ask for the explicit yes again when `repoContext` is true, and only then run the helper. Exit 2 and exit 1 print a `codeo:`
+   line without "agy not run": report it as it stands, say a retry cannot fix a bad setting, and
+   offer only *go on without agy*. The review is advisory, so the work goes on after the engineer's
+   answer, and the failure is recorded under the run's `## Notes` as `agy not run: <cause>`. Nothing falls back without the answer.
 
 4. **Write the run's dossier and stop.** One numbered question per item, most actionable first —
    a real defect before a stale doc line before a parked branch. The run file is created here with

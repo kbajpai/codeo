@@ -662,7 +662,8 @@ for the engineer, who should never have to work out where they stand or what to 
 - **Steps** are two to five numbered actions, each one thing the engineer or a skill can do. The
   first names the exact command. No step is "decide what to do".
 - **A skill with several exits states the one it took.** `/codeo:qc` is clear, back to
-  `/codeo:implement` or back to `/codeo:plan`; `/codeo:close` is waiting on a merge, sent back,
+  `/codeo:implement`, back to `/codeo:plan` or, with no independent review, `/codeo:qc` again (the
+  goal is an independent review of the change); `/codeo:close` is waiting on a merge, sent back,
   finished, stashed or abandoned. The block describes that exit and no other.
 - **It names only a command that can run.** The first step is the command that can run in the
   state the exit leaves behind. A lock a failed step kept, a lock never taken and a Ready gate not
@@ -717,6 +718,13 @@ ignores `model` and inherits — so use a named type.
 — `models.reviewer`, `opus` when unset — with a `description` that starts `QC review:`. The grader
 has to be at least as strong as what it grades, and the review is the one delegated call whose
 wrong answer ships.
+
+**The agy review is not a subagent.** When the engineer asks for agy (see
+[the second reviewer](review-engine.md)), `/codeo:qc`, `/codeo:plan`, `/codeo:issue` and
+`/codeo:triage` run `scripts/review.sh`, a script in the skill's own shell, not an `Agent`
+dispatch: the hook below does not see it and the models above do not apply to it. Its input is
+guarded by the script itself, which refuses a dossier file and anything under `.codeo`, and agy runs
+from a scratch directory outside the repository.
 
 The plugin enforces both with a `PreToolUse` hook (`hooks/subagent-model.sh`): while
 `.codeo/active` exists in the session's checkout, any other dispatch is denied with the reason —

@@ -38,6 +38,8 @@ in prose exist (only the script's existence is checked).
 
 - [issue-09] A failed Backlog move never fails the filing; report the number and quote the fix.
 
+- [issue-10] The engineer's words have agy review the issue's draft, advisory only, through `review.sh run issue` from a `mktemp -d` outside the repository; findings sit beside the draft at the gate and in the intake dossier, agy files nothing, and a failed agy is named and the work goes on after the engineer's choice.
+
 ## init
 
 - [init-01] Decide "is this a pull request" from `html_url` containing `/pull/`, not from an exit code.
@@ -89,6 +91,8 @@ in prose exist (only the script's existence is checked).
 - [plan-10] Step 0 runs `lock.sh verify`: exit 3 (another live session) is asked about and `--confirm-live` runs only on the engineer's words; exit 1 prints its line and stops; `--override` only on the engineer's explicit words.
 
 - [plan-11] An overlap question's answer is written to the footprint's `sequenced:` line before the footprint is committed: `after #M — <why> (Q<k>)` for *sequence after*, `beside #M — <what overlaps> (Q<k>)` for *proceed and coordinate*, `rescoped — <what was dropped> because of #M (Q<k>)` for *re-scope*, `locked — <resource> behind #M (Q<k>)` for an exclusive overlap the lease settles, `none` when no overlap was raised.
+
+- [plan-12] The engineer's words (`agy`, `agy & claude`, `agy and claude`, `both`) have agy review the plan's draft, advisory only: Claude drafts as before, agy gets a copy of the draft and the criteria through `review.sh run plan` from a `mktemp -d` outside the repository, findings are shown beside the draft at the gate and recorded under `## Notes`, and a failed agy is named and the work goes on after the engineer's choice.
 
 ## implement
 
@@ -149,6 +153,12 @@ in prose exist (only the script's existence is checked).
 
 - [qc-16] Each round that was graded records the base commit its tree contains, `git merge-base HEAD origin/<base>`, on a `Graded base:` line, and a round that merged base commits first says how many.
 
+- [qc-17] The engineer's words in the invocation (`agy`, `agy & claude`, `agy and claude`, `both`) choose the reviewer, never configuration; no cue or `claude` is exactly the old review, `agy` alone dispatches no Claude reviewer, both run in the same turn on the same criteria and diff and neither sees the other's output.
+
+- [qc-18] agy gets input only through `review.sh run qc` from three files in a `mktemp -d` outside the repository (criteria, a diff that excludes `.codeo`, a one-line description), never a dossier file.
+
+- [qc-19] A failed agy run is named as a warning and asked about, never skipped silently; with agy alone the choices are switch to Claude or stop, and a round with no independent review records a blocking finding and a verdict that is not clear.
+
 ## close
 
 - [close-01] Work out the phase from facts, with GitHub's REST merged semantics.
@@ -208,6 +218,8 @@ in prose exist (only the script's existence is checked).
 - [triage-09] Quote the evidence; one item can have many sources.
 
 - [triage-10] A refusal from the role check ends the step; no override.
+
+- [triage-11] The engineer's words have agy review the collected items, advisory only, through `review.sh run triage` from a `mktemp -d` outside the repository; a finding is a line `agy: …` under each affected question, written with the run's dossier, and a failed agy is named and the work goes on after the engineer's choice.
 
 ## cleanup
 

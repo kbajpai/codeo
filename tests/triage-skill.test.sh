@@ -116,6 +116,53 @@ must_contain "resume checks that the issue has no assignee" 'shows no assignee'
 must_contain "a refused move names exit 4" 'exits 4'
 must_contain "a refused move is skipped, not failed" 'board: skipped — #<N> is <current>'
 
+# The agy review (rule triage-11).
+must_contain 'triage-11 marker' '<!-- rule: triage-11 -->'
+must_contain 'Claude drafts as before' 'Claude drafts as before'
+must_contain 'the agy review is advisory' 'advisory'
+must_contain 'agy never files or approves' 'never edits a draft, files an issue or approves anything'
+must_contain 'the helper copy carries no dossier header' '# Issue #<N> — <step>'
+must_contain 'a failed agy asks to sign in and retry' 'sign in now and retry'
+must_contain 'every retry runs manifest again' 'Every *retry*, whatever the cause, starts over: run `manifest` again'
+must_contain 'sign-in is from a terminal' 'run `agy` once in a terminal'
+must_lack 'no session sign-in route' '! agy'
+must_contain 'a failed agy can be gone without' 'go on without agy'
+must_contain 'the dossier records the cause' 'agy not run: <cause>'
+must_contain 'exit 2 and exit 1 offer no retry' 'a retry cannot fix a bad setting'
+must_contain 'an ambiguous cue is asked about' 'ask which'
+must_contain 'and claude means the same as agy here' 'mean the same here'
+must_contain 'triage findings are a line under each affected question' 'a line `agy: …` under each affected question'
+must_contain 'triage runs agy only through the helper' 'scripts/review.sh" run triage'
+
+# The review-threads query keeps its full closing sequence.
+must_contain 'the review-threads query is closed' 'comments(first:1){nodes{databaseId url path body}}}}}}}}'"'"
+# What triage sends to agy.
+must_contain 'items carry only a one-line title and a short neutral quote' 'ONLY its one-line title and a short neutral quote'
+must_contain 'no implement.md prose goes to agy' 'never paste implement.md prose'
+must_contain 'no Outcome or Notes text goes to agy' "a dossier's \`## Outcome\` or \`## Notes\` text"
+must_contain 'no logins, branch names or lease lines go to agy' 'assignee logins, branch names of other workflows or lease lines'
+must_contain 'an item that cannot be quoted neutrally is left out' 'is left out of the file'
+must_contain 'the quotes are from the dossiers and never a whole dossier file' 'a quote taken from the dossiers and never a whole dossier file'
+must_contain 'the open issues titles are inside items.md' '`items.md` ends with a `## Open issues` list, one title per line and titles only'
+must_lack 'the titles are not a separate thing to write' 'write `items.md`, and the titles of the open issues'
+must_contain 'the engineer is told and may object' 'bytes will be sent and, if they object, skip agy (*go on without agy*)'
+must_lack 'the pause before the call is not overstated' 'before the call and can answer *go on without agy*'
+must_contain 'the failure is recorded under the run Notes' "under the run's \`## Notes\`"
+must_contain 'step 4 writes the agy lines into the run file' 'Step 4 writes the `agy:` lines into the run file'
+must_lack 'the redundant not-written-until clause is gone' 'are not written until step 4'
+must_contain 'triage runs the manifest first' 'scripts/review.sh" manifest triage'
+must_contain 'the manifest never calls agy' 'never calls agy'
+must_contain 'a repository copy needs an explicit yes' 'wait for an explicit yes'
+must_contain 'the run goes to the background' 'run it in the background (Bash `run_in_background`)'
+must_contain 'a run without a status is timed out' 'is treated as `timed out`: the same choices as exit 12'
+must_contain 'a run waits for the completion notice' 'wait for the completion notice (never poll or sleep)'
+must_contain 'without repoContext the run follows the telling' 'otherwise tell the engineer what is sent and run'
+must_contain 'a retry runs manifest again' 'tell the engineer which files and how many bytes are sent, ask for the explicit yes again'
+must_contain 'a declined send goes on without agy' 'declines the send, *go on without agy*: nothing is sent'
+must_contain 'the engine cue points at step 3' 'The mechanics are in step 3.'
+must_lack 'the engine cue no longer points at step 4' 'The mechanics are in step 4.'
+must_contain 'the declined send is recorded' 'records `agy declined by the engineer`'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

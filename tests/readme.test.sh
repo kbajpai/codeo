@@ -23,7 +23,7 @@
 #   adopting-paths   Setting a project up has an "Adopting codeo with containers" section naming scripts/codeo-init.sh and
 #                    /codeo:setup --containers and linking docs/container-templates.md
 #   troubleshooting-groups
-#                    Troubleshooting has three ### groups in order; the doctor group's bold leads are the twenty-four
+#                    Troubleshooting has three ### groups in order; the doctor group's bold leads are the twenty-five
 #                    check names; the Installing and the pin group opens with its two entries; the intro says three groups
 #   adopting-guard   docs/home-checkout.md has "Adopting the guard in your project" (role-guard, .codeo/overlays/,
 #                    /codeo:doctor); the README role-guard entry and docs/extension-points.md link to it
@@ -60,7 +60,7 @@ labelTypes stacks board.owner board.gateProject board.projects board.statuses.ba
 board.statuses.inProgress board.statuses.inReview board.statuses.done issue.priority triage.parkedDays
 resources[].name resources[].paths resources[].parameterised environment.resource environment.hooks.start
 environment.hooks.preflight environment.hooks.activate environment.hooks.revoke environment.hooks.deploy
-environment.hooks.deployed hooks.onLeaseChange models.subagent models.reviewer ci.requiredChecks"
+environment.hooks.deployed hooks.onLeaseChange models.subagent models.reviewer review.agy.command review.agy.model review.agy.effort review.agy.timeout review.agy.repoContext ci.requiredChecks"
 
 failed=0
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
@@ -330,12 +330,12 @@ Installing and the pin" ]] ||
 if ! grep -qxF '## Checks from /codeo:doctor' <<<"$trouble"; then
     fail troubleshooting-groups "Troubleshooting has no ## Checks from /codeo:doctor"
 else
-    doctor_checks="config schema plugin-pin plugin-allow codename config-keys gh-auth gh-scopes board priority-labels ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims suites tools deps overlays superpowers containers image"
+    doctor_checks="config schema plugin-pin plugin-allow codename config-keys gh-auth gh-scopes board priority-labels ruleset ruleset-base ruleset-review ruleset-bypass ruleset-branches ruleset-tags ruleset-claims suites tools deps overlays superpowers agy containers image"
     while IFS= read -r line; do
         lead=$(sed -n 's/^\*\*\([^*]*\)\*\*.*$/\1/p' <<<"$line")
         lead=${lead%.}
         grep -qxF -- "$lead" < <(printf '%s\n' $doctor_checks) ||
-            fail troubleshooting-groups "an entry under Checks from /codeo:doctor starts \"${line:0:60}\", not one of the twenty-four checks"
+            fail troubleshooting-groups "an entry under Checks from /codeo:doctor starts \"${line:0:60}\", not one of the twenty-five checks"
     done < <(subsection "$trouble" "Checks from /codeo:doctor" 2 | grep '^\*\*' || true)
     doctor_leads=$(subsection "$trouble" "Checks from /codeo:doctor" 2 | grep '^\*\*' | sed -n 's/^\*\*\([^*]*\)\*\*.*$/\1/p' | sed 's/\.$//' || true)
     for check in $doctor_checks; do

@@ -32,6 +32,8 @@ bash tests/run.sh [pattern]   # runs tests/*.test.sh whose name contains the pat
 
 Tests run under `set -euo pipefail`, so a producer piped into `grep -q` dies of SIGPIPE when the match comes early, and the pipeline fails on a loaded machine. A test writes `grep -q X <(producer)` or `grep -q X <<<"$v"`, and `tests/pipefail-safe.test.sh` fails a test statement whose pipeline ends in `grep -q`, `--quiet` or `--silent`. A test that bounds elapsed time uses a bound well above its idle time and well below the stall it catches, so load cannot trip it.
 
+A case that must not see a host `agy` (or another program) builds its `PATH` with `tests/fixtures/path-without.sh`, which hides the named programs from the host's real directories without writing a system path into the test; no test calls a real `agy`.
+
 `tests/sandbox.test.sh` sets its own `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` and `XDG_CONFIG_HOME`, so the machine's git configuration cannot change a result. A new test that runs real `git` against a scratch repository sets the same three variables.
 
 `tests/sandbox.test.sh` runs the script on a mirror of `/usr/bin` and `/bin` that leaves out `sbx`, `sbx.exe`, `git.exe`, `code`, `docker`, `xcode-select`, `ssh.exe` and `cmd.exe` (the `sandbox_hidden` list), so a program installed on the machine cannot change a result. A new case that needs another host program to be absent adds its name to that list, and no case writes the system directories into a `PATH` itself.

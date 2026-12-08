@@ -109,6 +109,10 @@ esac
 STUB
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH"
+# A host agy must not print the conditional agy row: hide it, and point every case that wants agy at the stub by path.
+source "$plugin_root/tests/fixtures/path-without.sh"
+export PATH="$(path_without "$work/mirror" agy)"
+stub_agy="$plugin_root/tests/fixtures/agy/stub-agy.sh"
 # Neutral by default: not in a container, so the image check prints no row unless a case opts in.
 export CODEO_DOCKERENV="$work/no-dockerenv" CODEO_CONTAINERENV="$work/no-containerenv" CODEO_SANDBOX_MARK="$work/no-sandbox-mark"
 # No case reaches the network: a tag lookup goes to a repository that does not exist unless a case points it elsewhere.
@@ -193,7 +197,7 @@ doctor_ruleset_tags_not_checked_row_survives_unreadable_rulesets() {
     grep -q '^fail ruleset-tags: could not read rulesets of acme/widgets' <<<"$out" || fail "own pin, list unreadable: $out"
     GH_RULESET_FAIL=1 run
     grep -q '^fail ruleset-tags: could not read ruleset 1 of acme/widgets' <<<"$out" || fail "own pin, ruleset unreadable: $out"
-    nogh=$(path_without gh)
+    nogh=$(path_without_names gh)
     echo "$healthy" > .codeo/config.json
     PATH="$nogh" run
     grep -qxF 'ok ruleset-tags: not checked, no plugin.repo is set' <<<"$out" || fail "unset pin, no gh: $out"
@@ -248,6 +252,74 @@ doctor_ruleset_review_fails_when_codeowners_cannot_be_read() {
     echo "$healthy" > .codeo/config.json
     GH_CODEOWNERS_ERR=1 run
     grep -q '^fail ruleset-review: could not read .github/CODEOWNERS of acme/widgets@main: ' <<<"$out" || fail "an HTTP 500 was not reported as unreadable: $out"
+}
+
+doctor_agy_absent_prints_nothing() {
+    echo "$healthy" > .codeo/config.json
+    run
+    ! grep -q '^[a-z]* agy:' <<<"$out" || fail "agy printed though absent and unconfigured: $out"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 20 ]] || fail "expected twenty ok lines: $out"
+    run --markdown
+    local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
+    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
+}
+
+doctor_agy_installed_reports_ok() {
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
+    echo '{"version":2,"plugins":{"superpowers@superpowers-marketplace":[{}]}}' > "$work/plugins.json"
+    AGY_STUB_MODE=ok CODEO_PLUGINS_FILE="$work/plugins.json" run
+    grep -qxF 'ok agy: installed; sign-in yes; model default' <<<"$out" || fail "no ok agy line: $out"
+    [[ $(grep -n '^ok superpowers:' <<<"$out" | cut -d: -f1) -lt $(grep -n '^ok agy:' <<<"$out" | cut -d: -f1) ]] || fail "agy not after superpowers: $out"
+    AGY_STUB_MODE=not-signed-in run
+    grep -qxF 'ok agy: installed; sign-in no; model default' <<<"$out" || fail "signed-out not reported: $out"
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c, model: "gemini-3"}}' <<<"$healthy" > .codeo/config.json
+    AGY_STUB_MODE=ok run --markdown
+    grep -qF '| agy | ✅ | installed; sign-in yes; model gemini-3 |' <<<"$out" || fail "no markdown agy row: $out"
+}
+
+doctor_agy_configured_but_missing_is_ok_not_fail() {
+    jq '.review = {agy: {command: "/no/such/agy"}}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -qxF 'ok agy: not found; sign-in not verified (checked on first use); model default' <<<"$out" || fail "missing agy not ok: $out"
+    jq '.review = {agy: {model: "gemini-3"}}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -qxF 'ok agy: not found; sign-in not verified (checked on first use); model gemini-3' <<<"$out" || fail "a model key alone did not print the row: $out"
+}
+
+doctor_agy_claude_model_warns_and_stays_ok() {
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c, model: "claude-sonnet-4"}}' <<<"$healthy" > .codeo/config.json
+    AGY_STUB_MODE=ok run
+    grep -qxF 'ok agy: installed; sign-in yes; model claude-sonnet-4; warning: the model is a Claude model, which defeats an independent review' <<<"$out" || fail "no warning: $out"
+    [[ $rc -eq 0 ]] || fail "a warning failed doctor: $rc"
+}
+
+doctor_agy_never_fails_when_the_stub_errors() {
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
+    AGY_STUB_MODE=error run
+    grep -q '^ok agy: installed; sign-in ' <<<"$out" || fail "erroring agy not ok: $out"
+    ! grep -q '^fail agy' <<<"$out" || fail "agy failed: $out"
+    [[ $rc -eq 0 ]] || fail "doctor failed: $rc"
+}
+
+doctor_agy_without_timeout_still_reports_installed() {
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
+    local saved=$PATH; PATH=$(path_without_names timeout)
+    ! PATH=$PATH command -v timeout >/dev/null 2>&1 || fail "the test PATH still has timeout"
+    AGY_STUB_MODE=ok run
+    PATH=$saved
+    grep -q '^ok agy: installed; sign-in ' <<<"$out" || fail "installed agy not reported without timeout: $out"
+    ! grep -q 'not found' <<<"$out" || fail "reported not found without timeout: $out"
+}
+
+doctor_agy_invalid_settings_never_fail_doctor() {
+    local base_rc
+    echo "$healthy" > .codeo/config.json
+    run; base_rc=$rc
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c, timeout: 0, repoContext: "yes"}}' <<<"$healthy" > .codeo/config.json
+    AGY_STUB_MODE=ok run
+    grep -q '^ok agy: ' <<<"$out" || fail "no ok agy row for invalid settings: $out"
+    ! grep -q '^fail agy' <<<"$out" || fail "agy failed: $out"
+    [[ $rc -eq $base_rc ]] || fail "the agy row changed doctor's exit status: $rc vs $base_rc"
 }
 
 doctor_passes_a_healthy_project() {
@@ -1191,7 +1263,7 @@ doctor_plugin_allow_asks_origin_when_origin_head_is_unset() {
 }
 
 # A directory of symlinks to every tool the real PATH has except $1, to run a case on a machine without it.
-path_without() {
+path_without_names() {
     local d f dir="$work/without-$1"
     rm -rf "$dir"; mkdir -p "$dir"
     for d in $(tr ':' ' ' <<<"$PATH"); do
@@ -1205,7 +1277,7 @@ path_without() {
 # Stock macOS has no `timeout`: the ls-remote fallback runs without it, as scripts/live.sh does.
 doctor_plugin_allow_asks_origin_without_timeout() {
     local nobin
-    nobin=$(path_without timeout)
+    nobin=$(path_without_names timeout)
     rm -rf "$work/origin.git" "$work/origin-seed"
     PATH="$nobin" command -v timeout >/dev/null 2>&1 && fail "the test PATH still has timeout"
     git init -q -b main "$work/origin-seed"
@@ -1329,6 +1401,13 @@ doctor_config_keys_ok_for_a_healthy_config() {
 
 doctor_config_keys_accepts_tools() {
     jq '.tools = ["jq"]' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "wrong line: $out"
+}
+
+doctor_config_keys_accepts_review_agy() {
+    jq '.review = {agy: {command: "agy", model: "m", effort: "high", timeout: 600, repoContext: false}}' <<<"$healthy" > .codeo/config.json
     run
     [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
     [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "wrong line: $out"
@@ -1534,7 +1613,7 @@ doctor_tools_row_appears_in_the_markdown_table() {
 }
 
 for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_all_resolve doctor_tools_prints_no_row_without_a_list doctor_tools_prints_no_row_on_a_host doctor_tools_prints_no_row_in_a_sandbox doctor_tools_fails_a_value_that_is_not_a_list doctor_tools_fails_an_entry_that_is_not_a_command_name doctor_tools_names_an_empty_entry doctor_tools_quotes_an_entry_with_whitespace doctor_tools_prints_no_row_when_the_config_is_unusable doctor_tools_row_appears_in_the_markdown_table \
-    doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_accepts_tools doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
+    doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_accepts_tools doctor_config_keys_accepts_review_agy doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
     doctor_config_keys_reaches_into_arrays_of_objects doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away \
     doctor_config_keys_lets_the_free_maps_name_anything doctor_config_keys_names_every_unknown_key_on_one_line \
     config_keys_table_lists_plugin_allow_and_sha \
@@ -1556,6 +1635,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_overlays_ok_when_none doctor_overlays_ok_counts_sections \
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
     doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
+    doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors doctor_agy_without_timeout_still_reports_installed doctor_agy_invalid_settings_never_fail_doctor \
     doctor_reports_an_unauthenticated_gh_without_hanging \
     doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly \
     doctor_does_not_call_an_unusable_config_no_board doctor_accepts_a_token_that_sends_no_scopes_header \

@@ -1,0 +1,446 @@
+#!/usr/bin/env bash
+# The optional second reviewer: agy (the Antigravity CLI) beside the /codeo:qc code reviewer.
+#
+#   review.sh settings          print the review.agy.* settings, one name=value per line:
+#                               command, model, effort, timeout, repoContext
+#   review.sh status            print installed=<yes|no>, sign-in=<yes|no|unknown>, model=<name|default>
+#                               and claude-model=<yes|no>; always exits 0
+#   review.sh manifest <point> <file>...
+#                               run every guard, the copy and the repository export exactly as run
+#                               does, print the list of what would be sent on stdout, remove the
+#                               scratch directory and exit 0; agy is never called
+#   review.sh run <point> <file>...
+#                               send the files to agy for a review at <point> (qc, plan, issue or
+#                               triage); agy is handed only those files, copied into a scratch directory
+#                               outside the repository, and, with repoContext, the committed tree
+#
+# Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
+# (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
+# (true or false, default false).
+# Exit codes: 0 findings on stdout; 2 a usage error or a setting that is not valid; 10 agy not
+# installed; 11 not signed in; 12 timed out; 13 agy error; 14 unusable output; 15 an input refused;
+# 1 any other failure. A failure of agy or its input prints `codeo: agy not run: <cause> — <detail>`
+# on stderr; exits 2 and 1 usually print a `codeo:` line without "agy not run" (a retry cannot fix a bad setting).
+set -euo pipefail
+
+plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+source "$plugin_root/lib/env.sh"
+
+# agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25. The prompt is the
+# single argument --print=<prompt>.
+flag_model=--model
+flag_effort=--effort
+flag_print_timeout=--print-timeout
+flag_json_schema=--json-schema
+flag_output_format=--output-format
+flag_print=--print
+# The signed-out phrase agy prints (both streams) while it waits for a sign-in.
+signed_out_phrase='Authentication required'
+# The helper's own limit is review.agy.timeout plus this many seconds, so agy's --print-timeout
+# fires first. CODEO_REVIEW_TIMEOUT_GRACE overrides it, for the tests only (not a config key).
+timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
+[[ "$timeout_grace" =~ ^[0-9]+$ ]] || {
+    echo "codeo: CODEO_REVIEW_TIMEOUT_GRACE must be a non-negative integer" >&2
+    exit 2
+}
+
+usage() {
+    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>..." >&2
+    exit 2
+}
+
+bad_setting() {
+    echo "codeo: $*" >&2
+    exit 2
+}
+
+# agy_setting <key> <default>: review.agy.<key>, or the default when the key is absent or null. The
+# key's own text is read, because jq's // would treat a false or an empty value as absent: a string
+# key (command, model, effort) must be a non-empty string, timeout a number, and anything else is
+# refused with exit 2 rather than replaced by the default.
+agy_setting() {
+    local value kind=string
+    [[ "$1" == timeout ]] && kind=number
+    value=$(codeo_cfg ".review.agy.$1 | if . == null then \"absent\" elif type == \"$kind\" and . != \"\" then \"ok\" + tostring else \"bad\" end" || true)
+    case "$value" in
+        absent | "") printf '%s\n' "$2" ;;
+        ok*) printf '%s\n' "${value#ok}" ;;
+        *) if [[ "$kind" == number ]]; then
+            bad_setting "review.agy.$1 must be a positive integer"
+        else
+            bad_setting "review.agy.$1 must be a non-empty string"
+        fi ;;
+    esac
+}
+
+# agy_command: review.agy.command. A value with a slash is a path, resolved against the caller's
+# directory here, the one place every consumer reads it from: run changes directory before it
+# starts the command. A bare name is left for PATH.
+agy_command() {
+    local command
+    command=$(agy_setting command agy) || exit $?
+    if [[ "$command" == */* && "$command" != /* ]]; then
+        command=$(realpath -m -- "$command" 2> /dev/null || echo "$PWD/$command")
+    fi
+    printf '%s\n' "$command"
+}
+
+settings() {
+    local command model effort timeout repo_context kind
+    # A config that cannot be read, or a review.agy that is not an object, is not a bad value.
+    kind=$( (codeo_cfg '(.review.agy // {}) | type') 2> /dev/null) || kind=
+    [[ "$kind" == object ]] || bad_setting "cannot read review.agy settings from the config"
+    # exit, not a bare assignment: settings runs on the left of ||, where errexit is off.
+    command=$(agy_command) || exit $?
+    model=$(agy_setting model "") || exit $?
+    effort=$(agy_setting effort "") || exit $?
+    timeout=$(agy_setting timeout 600) || exit $?
+    [[ "$timeout" =~ ^[1-9][0-9]*$ ]] || bad_setting "review.agy.timeout must be a positive integer"
+    # jq's // treats false as absent, so read the key's own text.
+    repo_context=$(codeo_cfg '.review.agy.repoContext | if . == null then "false" elif type == "boolean" then tostring else "bad" end' || true)
+    [[ "$repo_context" == true || "$repo_context" == false ]] || bad_setting "review.agy.repoContext must be true or false"
+    printf 'command=%s\nmodel=%s\neffort=%s\ntimeout=%s\nrepoContext=%s\n' \
+        "$command" "$model" "$effort" "$timeout" "$repo_context"
+}
+
+# status: never fails. The sign-in probe is `agy usage` (exit 0 signed in, 1 signed out, no model
+# call) under timeout 20. A probe that exits non-zero but not by the timeout is read as "no": a
+# command that fails everything cannot be used to review, which is what the answer is for. Only a
+# timeout (124) or a probe that could not run (126, 127) is "unknown", as is an absent command.
+status() {
+    local command model installed=no signin=unknown claude=no rc=0
+    # status never fails: a setting that settings refuses reads as its default here.
+    command=$(agy_command 2> /dev/null) || command=agy
+    model=$(agy_setting model "" 2> /dev/null) || model=""
+    if [[ "$command" == */* ]]; then
+        [[ -x "$command" && -f "$command" ]] && installed=yes
+    elif command -v -- "$command" > /dev/null 2>&1; then
+        installed=yes
+    fi
+    if [[ "$installed" == yes ]]; then
+        timeout 20 "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
+        case "$rc" in
+            0) signin=yes ;;
+            124 | 126 | 127) signin=unknown ;;
+            *) signin=no ;;
+        esac
+    fi
+    shopt -s nocasematch
+    [[ "$model" =~ (^|[^a-z])(claude|opus|sonnet|haiku) ]] && claude=yes
+    shopt -u nocasematch
+    printf 'installed=%s\nsign-in=%s\nmodel=%s\nclaude-model=%s\n' \
+        "$installed" "$signin" "${model:-default}" "$claude"
+}
+
+# The files that are the workflow's own record, or that carry its header, never leave the machine.
+dossier_names=" init.md issue.md plan.md implement.md qc.md close.md triage.md cleanup.md "
+
+not_installed() {
+    echo "codeo: agy not run: not installed — $1 is not an executable command (set review.agy.command)" >&2
+    exit 10
+}
+
+# refuse <path> <why>: exit 15 before agy is touched.
+refuse() {
+    echo "codeo: agy not run: refused input — $1: $2" >&2
+    exit 15
+}
+
+header_re='^[[:space:]]*# Issue #[0-9]+ — [[:alnum:]_ -]+[[:space:]]*$'
+
+# guard_path <path>: refuse a file inside a .codeo directory or a dossier by name, as passed or as
+# resolved. Anything else unusable is a usage error.
+guard_path() {
+    local path=$1 real name
+    [[ -f "$path" && -r "$path" ]] || bad_setting "not a readable file: $path"
+    real=$(realpath -- "$path")
+    local given=$path
+    [[ "$given" != ./* ]] || given=${given#./}
+    case "/$given/" in
+        */.codeo/*) refuse "$path" "it is inside a .codeo directory" ;;
+    esac
+    case "/$real/" in
+        */.codeo/*) refuse "$path" "it is inside a .codeo directory" ;;
+    esac
+    for name in "$(basename -- "$path")" "$(basename -- "$real")"; do
+        [[ "$dossier_names" != *" $name "* ]] || refuse "$path" "its name is a workflow dossier file's"
+    done
+}
+
+# has_header <path>: true when a line (CR, LF or CRLF ended) is a dossier's header line.
+has_header() {
+    # grep -c reads everything: an early-exit grep -q would SIGPIPE tr and fail the pipeline open.
+    # Anything but a clean answer (tr ok, grep 0 or 1, a number) counts as a header, so it fails closed.
+    local res n tr_rc grep_rc
+    res=$(
+        set +e
+        tr '\r' '\n' < "$1" 2> /dev/null | LC_ALL=C grep -acE -- "$header_re" 2> /dev/null
+        printf ' %s %s' "${PIPESTATUS[0]}" "${PIPESTATUS[1]}"
+    )
+    read -r n tr_rc grep_rc <<< "${res//$'\n'/}"
+    [[ "$n" =~ ^[0-9]+$ && "$tr_rc" == 0 && ( "$grep_rc" == 0 || "$grep_rc" == 1 ) ]] || return 0
+    [[ "$n" -gt 0 ]]
+}
+
+# guard_header <path> <label>: refuse a file that carries a dossier's header line.
+guard_header() {
+    ! has_header "$1" || refuse "$2" "it has a workflow dossier's header line, or could not be checked"
+}
+
+# strip_dossiers <dir>: remove from the repository copy everything the input guard would refuse, and
+# every symlink (which could lead out of the copy). It fails closed: whatever could not be removed
+# is found again by a second pass, and that refuses the run.
+strip_dossiers() {
+    local dir=$1 name f
+    find "$dir" -type l -delete
+    find "$dir" -name .codeo -prune -exec rm -rf {} +
+    for name in $dossier_names; do
+        find "$dir" -type f -name "$name" -delete
+    done
+    # Each find writes its list to a file first, so a find that fails is seen, not swallowed.
+    local list="$dir.list"
+    find "$dir" -type f -print0 > "$list" || refuse "$dir" "the repository copy could not be listed"
+    while IFS= read -r -d '' f; do
+        ! has_header "$f" || rm -f -- "$f" || true
+    done < "$list"
+    find "$dir" -type f -print0 > "$list" || refuse "$dir" "the repository copy could not be listed"
+    while IFS= read -r -d '' f; do
+        ! has_header "$f" || refuse "${f#"$dir"/}" "it has a workflow dossier's header line and could not be removed from the repository copy"
+    done < "$list"
+    find "$dir" \( -type l -o -name .codeo \) -print > "$list" || refuse "$dir" "the repository copy could not be checked for links"
+    [[ ! -s "$list" ]] || refuse "$dir" "a link or .codeo directory could not be removed from the repository copy"
+    rm -f "$list"
+}
+
+# valid_findings <stdout-file>: true when it holds JSON with structured_output in the findings shape:
+# a summary string and a findings array whose every finding has string title, where and detail and a
+# severity of blocking or non-blocking. Anything else (not JSON, no structured_output, a findings
+# string, a finding without a severity) is false, never a crash.
+valid_findings() {
+    jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.findings | type == "array") and (.summary | type == "string") and
+        all(.findings[]; (.title | type == "string") and (.where | type == "string") and
+            (.detail | type == "string") and (.severity == "blocking" or .severity == "non-blocking")))' \
+        < "$1" > /dev/null 2>&1
+}
+
+# print_timed_out <stdout-file>: true when agy's JSON says it stopped at its own print timeout.
+print_timed_out() {
+    jq -e '.finished_reason == "print_timeout"' < "$1" > /dev/null 2>&1
+}
+
+# status_error_text <stdout-file>: print .error when the output is JSON with status ERROR and an
+# error text; fail otherwise.
+status_error_text() {
+    jq -er 'select(.status == "ERROR") | .error | select(type == "string" and length > 0)' < "$1" 2> /dev/null
+}
+
+# agy_failure_cause <exit-code> <stdout-file> <stderr-file>: print the cause of a failed call, one of
+# not installed, not signed in, timed out, agy error, unusable output. The signed-out phrase is
+# checked first: a killed signed-out run exits 124 from timeout, but it is not a slow review.
+agy_failure_cause() {
+    local rc=$1 out err
+    out=$(< "$2")
+    err=$(< "$3")
+    if [[ "$out$err" == *"$signed_out_phrase"* ]]; then
+        echo "not signed in"
+    elif [[ "$rc" == 127 || "$rc" == 126 ]]; then
+        echo "not installed"
+    elif [[ "$rc" == 124 || "$rc" == 137 || "$rc" == 3 ]] || print_timed_out "$2"; then
+        echo "timed out"
+    elif status_error_text "$2" > /dev/null; then
+        echo "agy error"
+    elif [[ "$rc" == 0 ]]; then
+        echo "unusable output"
+    else
+        echo "agy error"
+    fi
+}
+
+# agy_failure_detail <cause> <exit-code> <stdout-file> <stderr-file>: the text after the dash.
+agy_failure_detail() {
+    local cause=$1 rc=$2 text
+    case "$cause" in
+        "not installed") echo "the command could not be run (exit $rc)" ;;
+        "not signed in") echo "agy asked for a sign-in; run agy once in a terminal to sign in" ;;
+        "timed out") echo "no answer within the review.agy.timeout limit (exit $rc)" ;;
+        "unusable output") echo "agy answered, but not with a findings document (summary and findings)" ;;
+        *)
+            text=$(status_error_text "$3" || cat "$3" "$4")
+            text=${text//$'\n'/ }
+            text=${text//$'\r'/ }
+            text=${text//[^[:print:]]/ }
+            echo "${text:0:300}"
+            ;;
+    esac
+}
+
+scratch=
+out_file=
+err_file_global=
+child=
+cleanup() {
+    if [[ -n "$child" ]]; then
+        kill -TERM -- "-$child" 2> /dev/null || kill -TERM "$child" 2> /dev/null || true
+        for _ in $(seq 20); do
+            kill -0 "$child" 2> /dev/null || break
+            sleep 0.1
+        done
+        kill -KILL -- "-$child" 2> /dev/null || kill -KILL "$child" 2> /dev/null || true
+        wait "$child" 2> /dev/null || true
+        child=
+    fi
+    [[ -z "$scratch" ]] || rm -rf -- "$scratch"
+    [[ -z "$out_file" ]] || rm -f -- "$out_file"
+    [[ -z "$err_file_global" ]] || rm -f -- "$err_file_global"
+}
+
+# run <point> <file>... (mode run) or manifest <point> <file>... (mode manifest): the guards, the
+# copy and the repository export are the same; manifest prints the list on stdout and stops.
+run() {
+    local mode=$1
+    shift
+    local point=${1:-} command timeout repo_context model effort key value f base bytes
+    [[ $# -ge 2 ]] || usage
+    shift
+    case "$point" in
+        qc | plan | issue | triage) ;;
+        *) bad_setting "unknown review point: $point (use qc, plan, issue or triage)" ;;
+    esac
+    local -A seen=()
+    for f in "$@"; do
+        guard_path "$f"
+        base=$(basename -- "$f")
+        [[ "$base" != *[[:space:]]* ]] || bad_setting "a file name with a space is not accepted: $f"
+        [[ -z "${seen[$base]:-}" ]] || bad_setting "two inputs are named $base"
+        seen[$base]=1
+    done
+    local s
+    s=$(settings) || exit $?
+    while IFS="=" read -r key value; do
+        case "$key" in
+            command) command=$value ;;
+            model) model=$value ;;
+            effort) effort=$value ;;
+            timeout) timeout=$value ;;
+            repoContext) repo_context=$value ;;
+        esac
+    done <<< "$s"
+
+    if [[ "$command" == */* ]]; then
+        [[ -x "$command" && -f "$command" ]] || not_installed "$command"
+    else
+        command -v -- "$command" > /dev/null 2>&1 || not_installed "$command"
+    fi
+
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    scratch=$(mktemp -d)
+    top=$(git rev-parse --show-toplevel 2> /dev/null || true)
+    if [[ -n "$top" ]]; then
+        case "$(cd "$scratch" && pwd -P)/" in
+            "$(cd "$top" && pwd -P)"/*) bad_setting "TMPDIR is inside the repository; set it outside" ;;
+        esac
+    fi
+    out_file=$(mktemp)
+    mkdir "$scratch/input"
+    local total=0 repo_files=0 repo_bytes=0 export_err
+    local -a lines=()
+    # Copy first, then judge and measure the copy: what was checked is what is sent.
+    for f in "$@"; do
+        base=$(basename -- "$f")
+        cp -- "$(realpath -- "$f")" "$scratch/input/$base"
+        guard_header "$scratch/input/$base" "$f"
+        bytes=$(wc -c < "$scratch/input/$base" | tr -d ' ')
+        total=$((total + bytes))
+        lines+=("review:   $base  $bytes bytes")
+    done
+    if [[ "$repo_context" == true ]]; then
+        mkdir "$scratch/repo"
+        export_err=$(
+            top=$(git rev-parse --show-toplevel 2>&1) || { printf '%s\n' "$top"; exit 1; }
+            cd "$top" && git archive --format=tar --output="$scratch/repo.tar" HEAD -- . ':(exclude).codeo' 2>&1 \
+                && tar -x -f "$scratch/repo.tar" -C "$scratch/repo" 2>&1
+        ) || {
+            echo "codeo: cannot export the repository for repoContext: $(printf '%s\n' "$export_err" | head -n 1 | sed 's/^fatal: //')" >&2
+            exit 1
+        }
+        rm -f "$scratch/repo.tar"
+        strip_dossiers "$scratch/repo"
+        # Portable counts: no -printf (GNU only), and BSD wc pads its numbers with spaces.
+        repo_files=$(find "$scratch/repo" -type f | wc -l | tr -d ' ')
+        repo_bytes=$(find "$scratch/repo" -type f -exec cat {} + | wc -c | tr -d ' ')
+        total=$((total + repo_bytes))
+        lines+=("review:   repository copy: $repo_files files, $repo_bytes bytes")
+    fi
+    if [[ "$mode" == manifest ]]; then
+        echo "review: sending to agy ($point):"
+        printf '%s\n' "${lines[@]}"
+        echo "review:   total $total bytes"
+        return 0
+    fi
+    {
+        echo "review: sending to agy ($point):"
+        printf '%s\n' "${lines[@]}"
+        echo "review:   total $total bytes"
+    } >&2
+
+    local rc=0 err_file cause detail
+    err_file=$(mktemp)
+    err_file_global=$err_file
+    local -a group=() argv=()
+    if command -v setsid > /dev/null 2>&1; then
+        group=(setsid)
+        local help
+        help=$(setsid --help 2>&1 || true)
+        [[ "$help" != *--wait* ]] || group+=(--wait)
+    fi
+    argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$plugin_root/lib/review/findings.schema.json")")
+    [[ -z "$model" ]] || argv+=("$flag_model" "$model")
+    [[ -z "$effort" ]] || argv+=("$flag_effort" "$effort")
+    argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(cat "$plugin_root/lib/review/prompt-$point.txt")")
+    # Without timeout (stock macOS) agy runs unbounded by the shell; its own --print-timeout still applies.
+    local -a bound=()
+    if command -v timeout > /dev/null 2>&1; then
+        bound=(timeout -k 5 "$((timeout + timeout_grace))")
+    fi
+    (cd "$scratch" && exec ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
+    child=$!
+    wait "$child" || rc=$?
+    # timeout kills only its direct child: end the whole group, so no descendant outlives the call.
+    [[ ${#group[@]} -eq 0 ]] || kill -KILL -- "-$child" 2> /dev/null || true
+    child=
+    if [[ $rc -eq 0 ]] && valid_findings "$out_file"; then
+        jq '.structured_output' < "$out_file"
+        return 0
+    fi
+    cause=$(agy_failure_cause "$rc" "$out_file" "$err_file")
+    detail=$(agy_failure_detail "$cause" "$rc" "$out_file" "$err_file")
+    echo "codeo: agy not run: $cause — $detail" >&2
+    case "$cause" in
+        "not installed") exit 10 ;;
+        "not signed in") exit 11 ;;
+        "timed out") exit 12 ;;
+        "unusable output") exit 14 ;;
+        *) exit 13 ;;
+    esac
+}
+
+case "${1:-}" in
+    run | manifest)
+        mode=$1
+        shift
+        run "$mode" "$@"
+        ;;
+    status)
+        [[ $# -eq 1 ]] || usage
+        status
+        ;;
+    settings)
+        [[ $# -eq 1 ]] || usage
+        settings
+        ;;
+    *)
+        usage
+        ;;
+esac

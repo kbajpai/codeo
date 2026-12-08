@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (23 entries)</summary>
+<summary>During a workflow (30 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -170,6 +170,42 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 - **Symptom.** A step stops with `codeo: <login> is not verified (hosted web session) — pass --override with the engineer's words to act as them`.
 - **Cause.** `GET /user` is refused in a hosted session, so the login is only the `CODEO_GITHUB_LOGIN` the host set: it names the actor, but nothing proves it. `verify` never lets it satisfy the ownership check on its own.
 - **Fix.** Ask the engineer, and run the step again with `--override "<their words>"`. The words go under `## Notes` of the issue's `init.md` as `- <date> — override: <login> over unverified: "<words>"`, and the pass counts once. A refusal that says ownership could not be checked is not lifted by it.
+
+**agy did not run: not installed.**
+
+- **Symptom.** A review step shows the warning `codeo: agy not run: not installed — <detail>` and asks what to do (`review.sh` exits 10).
+- **Cause.** agy is not installed, or `review.agy.command` names something that is not an executable.
+- **Fix.** Install agy (the dev container image does), or set `review.agy.command` to its path, then retry. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
+
+**agy did not run: not signed in.**
+
+- **Symptom.** A review step shows the warning `codeo: agy not run: not signed in — <detail>` and asks what to do (`review.sh` exits 11).
+- **Cause.** agy is installed but has no sign-in; a signed-out agy waits for one rather than failing, so the helper stops it and names the cause.
+- **Fix.** Run `agy` once in a terminal (the container's shell in a container, the host otherwise), sign in there, and answer *retry*; a command typed in the session cannot finish the sign-in, because agy asks for an authorization code. The credentials are in `~/.gemini/antigravity-cli/antigravity-oauth-token`. In the dev container, `~/.gemini` is not on a volume, so a rebuild signs agy out; sign in again by running `agy` in a terminal. Elsewhere it survives where the home directory does. Or go on without agy. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
+
+**agy did not run: timed out.**
+
+- **Symptom.** A review step shows the warning `codeo: agy not run: timed out — <detail>` and asks what to do (`review.sh` exits 12).
+- **Cause.** agy did not answer within `review.agy.timeout` (600 seconds by default).
+- **Fix.** Retry, or raise `review.agy.timeout`, or ask for a smaller review. Turn `repoContext` off if it is on. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
+
+**agy did not run: agy error.**
+
+- **Symptom.** A review step shows the warning `codeo: agy not run: agy error — <detail>` and asks what to do (`review.sh` exits 13).
+- **Cause.** agy itself failed, for example with a model that does not exist; the line carries agy's own message.
+- **Fix.** Read the message. For a model error, set `review.agy.model` to one of the names `agy models` lists; otherwise retry. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
+
+**agy did not run: unusable output.**
+
+- **Symptom.** A review step shows the warning `codeo: agy not run: unusable output — <detail>` and asks what to do (`review.sh` exits 14).
+- **Cause.** agy answered, but not with a findings document (a summary and a findings list in the expected shape).
+- **Fix.** Retry. If it repeats, try another `review.agy.model`; the answer is never treated as an empty review. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
+
+**agy did not run: refused input.**
+
+- **Symptom.** A review step shows the warning `codeo: agy not run: refused input — <file>: <why>` (`review.sh` exits 15).
+- **Cause.** A file handed to the helper is under a `.codeo` directory, is named like a dossier, or holds a dossier header line; or, with `repoContext` on, a dossier header line could not be removed from the repository copy. Nothing was sent.
+- **Fix.** A retry cannot help: the refused input is the engineer's to fix, by leaving that text out of the input. Only an unchanged context line of a `qc` diff (` # Issue #12 — init`) that looks like a dossier header is refused, for the same reason; added or removed lines are not. The choices are to go on without agy, or to review with Claude (`qc` with `agy` alone: switch to Claude or stop). See [the second reviewer](review-engine.md#when-agy-does-not-run).
 </details>
 
 ## Checks from /codeo:doctor
@@ -177,7 +213,7 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 `/codeo:doctor` shows a table with one row per check (✅ or ❌) and reports every failure; `doctor.sh` prints plain `ok` or `fail` lines without `--markdown`. Each entry below is one check and the fix its own message gives. Paths in the messages below are your project's own.
 
 <details>
-<summary>Checks from /codeo:doctor (24 entries)</summary>
+<summary>Checks from /codeo:doctor (25 entries)</summary>
 
 **config.** `config.json not found at …/.codeo/config.json` means the project has no codeo state: run `/codeo:setup`. An `invalid JSON` message means the file does not parse; fix the file with `jq . .codeo/config.json`, which points at the error. A `schema … is newer than this plugin supports (1); update the plugin` message means the project was set up by a newer codeo: run the install command to get the latest release. A `config.json: missing <key>` message (`.schema`, `.repo.owner`, `.repo.name` or `.baseBranch`) means a required key is absent, and `config.json: repo.owner is still TODO-set-me` (or `repo.name`, or `baseBranch`) means `/codeo:setup` could not read it and wrote the marker: set the value in `.codeo/config.json`. Until you do, `plugin-pin`, `plugin-allow`, `codename`, `config-keys`, `gh-scopes`, `board`, `suites` and, in a project with container scripts, `containers` also fail and report `skipped: config is unusable`, and so do `ruleset`, `ruleset-base`, `ruleset-review`, `ruleset-bypass`, `ruleset-branches`, `ruleset-tags` and `ruleset-claims`, which report `skipped: baseBranch is not set` instead only when `baseBranch` is itself `TODO-set-me` (a `baseBranch` key that is missing is `config is unusable`); `priority-labels` prints nothing, `schema` can still say `ok`, and `gh-auth`, `deps`, `overlays`, `superpowers` and, in a dev container, `image` do not read the config.
 
@@ -302,6 +338,8 @@ fail tools: not installed in this container: shellcheck; add each to the Project
 ```
 fail superpowers: not installed; install it with: claude plugin install superpowers@superpowers-marketplace
 ```
+
+**agy.** Printed only when the configured command (`review.agy.command`, default `agy`) is found or any `review.agy.*` key is set, and always `ok`: it never fails. The line reads `installed` or `not found`, then `sign-in yes`, `sign-in no` or `sign-in not verified (checked on first use)`, then `model <name>` or `model default`. `not found` with the keys set means the second reviewer cannot run until the command is installed or `review.agy.command` names it. `sign-in no` means `agy usage` reported no sign-in: run `agy` once in a terminal to sign in. `sign-in not verified` means the probe timed out or could not run; it is checked again on first use. A model whose name contains `claude`, `opus`, `sonnet` or `haiku` adds `; warning: the model is a Claude model, which defeats an independent review`: set `review.agy.model` to another model. See [the second reviewer](review-engine.md).
 
 **containers.** Printed only when the project has `.devcontainer/codeo-container.sh` or `.sbx/codeo-sandbox.sh`. It fails for any of these causes, and reports every one that applies. `older than the plugin's templates or missing: <files>; refresh with: bash <plugin>/scripts/containers.sh --force` means a managed container script is older than the plugin's template or is missing: run that command (the message prints the plugin's folder in place of `<plugin>`). `locally edited: <files>` means a managed script has the plugin's revision but other content: review its diff before you refresh, since `--force` overwrites it. A script newer than the plugin's template does not fail: the line is `ok` with the note `newer than this plugin's templates: <files>; the plugin is behind the project, so set plugin.ref …`, and the fix is a newer `plugin.ref` and plugin, never `--force`, which refuses a newer file (the line names no `--force` command while one is newer). `the container scripts are present but .codeo/config.json has no plugin.repo and plugin.ref, so the container cannot install codeo; set them (see docs/container-templates.md …)` means the container has no pin to install codeo from: run `/codeo:setup --containers`, or set both `plugin.repo` and `plugin.ref` in `.codeo/config.json` by hand. The last cause is a config the templates cannot be rendered from (a missing or invalid `codename`, `TODO-set-me` in the repository or base branch, a malformed owner or name): the line is the first line of `containers.sh`'s refusal, for example `fail containers: codeo: config.json has no codename: run /codeo:setup --containers …`, and it names its own fix; fix the config key it names, then rerun. With an unusable config the line is `skipped: config is unusable`; fix the config first. When the wizard run through `curl | bash` prints the `refresh with:` line, the path in it is the temporary clone the wizard ran from, which is gone afterwards: run `containers.sh --force` from the installed plugin's folder instead.
 

@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Checks that each skill that can run agy as a reviewer says how the engineer asks for it and
+# calls it only through scripts/review.sh. Never runs agy.
+#
+#   agy-cue.test.sh
+#       Exits non-zero and names the failing cases; prints "all cases passed" otherwise.
+set -euo pipefail
+
+plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+
+failures=0
+fail() {
+    echo "FAIL: $1"
+    failures=$((failures + 1))
+}
+
+# $1 skill, $2 review point.
+check_skill() {
+    local file="$plugin_root/skills/$1/SKILL.md"
+    grep -qF -- '**Engine cue.**' "$file" || fail "$1 — no **Engine cue.** paragraph"
+    grep -qF -- 'mktemp -d' "$file" || fail "$1 — no mktemp -d"
+    grep -qF -- 'outside the repository' "$file" || fail "$1 — no outside the repository"
+    grep -qF -- 'whether or not the helper succeeded' "$file" || fail "$1 — no cleanup on failure"
+    grep -qF -- '(exit 10 not installed, 11 not signed in, 12 timed out,' "$file" || fail "$1 — no exit-code list"
+    grep -qF -- '13 agy error, 14 unusable output, 15 refused input)' "$file" || fail "$1 — no exit-code list tail"
+    grep -qF -- 'scripts/review.sh" run '"$2" "$file" || fail "$1 — no scripts/review.sh\" run $2"
+    grep -qF -- 'scripts/review.sh" manifest '"$2" "$file" || fail "$1 — no scripts/review.sh\" manifest $2"
+}
+
+check_skill qc qc
+check_skill plan plan
+check_skill issue issue
+check_skill triage triage
+grep -qF -- '`draft.md`' "$plugin_root/skills/plan/SKILL.md" || fail "plan — no draft.md"
+grep -qF -- '`criteria.md`' "$plugin_root/skills/plan/SKILL.md" || fail "plan — no criteria.md"
+for name in qc plan; do
+    grep -qF -- 'gh api repos/<owner>/<name>/issues/<N> --jq .body' "$plugin_root/skills/$name/SKILL.md" || fail "$name — no issue-body fetch command"
+done
+grep -qF -- '`draft.md`' "$plugin_root/skills/issue/SKILL.md" || fail "issue — no draft.md"
+grep -qF -- '`request.md`' "$plugin_root/skills/issue/SKILL.md" || fail "issue — no request.md"
+grep -qF -- '`items.md`' "$plugin_root/skills/triage/SKILL.md" || fail "triage — no items.md"
+
+# A declined send is not a silent skip: each skill says what a no leads to.
+for name in plan issue triage; do
+    grep -qF -- 'declines the send, *go on without agy*: nothing is sent' "$plugin_root/skills/$name/SKILL.md" || fail "$name — no word on a declined send"
+    grep -qF -- 'agy declined by the engineer' "$plugin_root/skills/$name/SKILL.md" || fail "$name — a declined send is not recorded"
+done
+grep -qF -- 'cause `declined by the engineer`' "$plugin_root/skills/qc/SKILL.md" || fail "qc — a declined send is not treated as agy not having run"
+
+# Skills with no review point refuse the cue in one line; the precedence sentence stays first.
+precedence='Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.'
+for name in init implement close cleanup setup meta doctor; do
+    file="$plugin_root/skills/$name/SKILL.md"
+    want='**Engine cue.** This skill has no review point, so it never runs on agy. If the engineer'"'"'s words ask for agy, print `codeo: /codeo:'"$name"' has no review point; say "claude" or leave the cue out` and stop, before anything else is done.'
+    grep -qxF -- "$want" "$file" || fail "$name — no no-review-point Engine cue paragraph"
+    first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
+    [[ "$first" == "$precedence" ]] || fail "$name — precedence sentence is not the first body line"
+done
+
+if ((failures)); then
+    echo "$failures case(s) failed"
+    exit 1
+fi
+echo "all cases passed"

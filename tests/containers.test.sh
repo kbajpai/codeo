@@ -12,6 +12,12 @@ plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/containers.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+# A real agy may sit on this machine's PATH; no case may reach it.
+# shellcheck source=fixtures/path-without.sh
+source "$plugin_root/tests/fixtures/path-without.sh"
+PATH="$(path_without "$work/.realpath" agy)"
+export PATH
 export HOME="$work/home"
 mkdir -p "$HOME"
 
