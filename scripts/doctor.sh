@@ -581,14 +581,14 @@ else
         fi
 
         # codeo creates codeo-claim/<N> (a create-only push) and force-pushes and deletes codeo-live/* itself. An active
-        # branch ruleset that covers them and restricts creation, update, deletion or force-push stops it; bypass is not
+        # branch ruleset that covers them and restricts creation, update, deletion, force-push or requires signatures (codeo's claim push is an unsigned API commit) stops it; bypass is not
         # judged (the caller cannot be determined), so a match fails.
         if ! blocked=$(jq -r -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
-            and ([.rules[]?.type] | any(. == "creation" or . == "update" or . == "deletion" or . == "non_fast_forward")))
+            and ([.rules[]?.type] | any(. == "creation" or . == "update" or . == "deletion" or . == "non_fast_forward" or . == "required_signatures")))
             | . as $rs | .name as $n
             | [(if rs_applies($rs; "refs/heads/codeo-claim/1"; $base) then "codeo-claim/**" else empty end),
                (if rs_applies($rs; "refs/heads/codeo-live/1/a/b"; $base) then "codeo-live/**" else empty end)]
-            | select(length > 0) | "\($n) blocks \(join(" and ")): it covers them with creation, update, deletion or non_fast_forward"]
+            | select(length > 0) | "\($n) blocks \(join(" and ")): it covers them with creation, update, deletion, non_fast_forward or required_signatures"]
             | join("; ")' <<<"$rs_all" 2>/dev/null); then
             report fail ruleset-claims "could not evaluate the rulesets"
         elif [[ -z "$blocked" ]]; then
