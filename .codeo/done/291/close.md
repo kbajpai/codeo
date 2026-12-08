@@ -25,4 +25,4 @@ Went out on `qc.md` round 3: **Verdict: clear — forward to `/codeo:close`.** N
 
 ## Log
 
-- 2026-12-08 — opened pull request #323; board: not configured · cost: codeo 1.1.0 · 1m · sonnet-5-5 33k in + 1.2M cached / 4k out
+- 2026-12-08 — opened pull request #323; board: In review on #291 (In progress → In review on #3 Codeo) · cost: codeo 1.1.0 · 1m · sonnet-5-5 33k in + 1.2M cached / 4k out
