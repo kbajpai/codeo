@@ -10,6 +10,7 @@
 #   AGY_STUB_BRAIN  a uuid: a print run creates $HOME/.gemini/antigravity-cli/brain/<uuid>/plan/implementation_plan.md
 #                   (nothing is created when it is unset) and prints that id as conversation_id
 #   AGY_STUB_BRAIN_OTHER  a uuid: a print run also creates that second brain directory (another session's)
+#   AGY_STUB_BRAIN_MARK  a file path: created right after the brain directory is, so a test can tell the stub made it
 #   AGY_STUB_CONV_ID  the conversation_id to print instead of AGY_STUB_BRAIN (a hostile answer)
 #
 # `usage` is agy's sign-in probe: exit 0, or exit 1 in not-signed-in mode. Any other call is a
@@ -43,6 +44,7 @@ brain_id=${AGY_STUB_BRAIN:-}
 if [[ -n "$brain_id" ]]; then
     mkdir -p "$HOME/.gemini/antigravity-cli/brain/$brain_id/plan"
     echo plan > "$HOME/.gemini/antigravity-cli/brain/$brain_id/plan/implementation_plan.md"
+    [[ -z "${AGY_STUB_BRAIN_MARK:-}" ]] || : > "$AGY_STUB_BRAIN_MARK"
     if [[ -n "${AGY_STUB_BRAIN_OTHER:-}" ]]; then
         mkdir -p "$HOME/.gemini/antigravity-cli/brain/$AGY_STUB_BRAIN_OTHER/plan"
     fi

@@ -285,15 +285,17 @@ child=
 uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
 # list_brain: the uuid-named directories under $HOME/.gemini/antigravity-cli/brain/, sorted; nothing
-# when HOME is unset or the directory is absent.
+# when HOME is unset or the directory is absent. Fails when the listing or the sort fails, so a caller never
+# takes a short listing for a complete one (pipefail carries the sort's status out of the pipeline).
 list_brain() {
     local dir=${HOME:-}/.gemini/antigravity-cli/brain d name
     [[ -n "${HOME:-}" && -d "$dir" ]] || return 0
     for d in "$dir"/*/; do
         [[ -d "$d" && ! -L "${d%/}" ]] || continue
-        name=$(basename -- "$d")
-        [[ "$name" =~ $uuid_re ]] && echo "$name"
-    done | LC_ALL=C sort || true
+        name=${d%/}
+        name=${name##*/}
+        [[ ! "$name" =~ $uuid_re ]] || echo "$name"
+    done | LC_ALL=C sort
 }
 
 # remove_run_state: does nothing until the before-listing is complete; then removes the brain directory this run made (the one agy's answer names when it is
@@ -302,9 +304,13 @@ remove_run_state() {
     local before=$brain_before dir=${HOME:-}/.gemini/antigravity-cli/brain id name
     [[ -n "$brain_listed" && -n "$before" && -f "$before" && -n "${HOME:-}" && -d "$dir" ]] || return 0
     local -a fresh=()
+    local -A seen=()
+    while IFS= read -r name; do
+        [[ -z "$name" ]] || seen[$name]=1
+    done < "$before"
     while IFS= read -r name; do
         [[ -n "$name" ]] || continue
-        grep -qxF -- "$name" "$before" 2> /dev/null || fresh+=("$name")
+        [[ -z "${seen[$name]:-}" ]] && fresh+=("$name")
     done < <(list_brain || true)
     [[ ${#fresh[@]} -gt 0 ]] || return 0
     id=
@@ -455,10 +461,11 @@ run() {
     fi
     # Kept outside $scratch: that is agy's working directory and holds only the input.
     brain_before=$(mktemp)
-    list_brain > "$brain_before" 2> /dev/null || true
-    # Set only once the listing is complete: a signal before this point removes nothing, since an
-    # empty or partial listing would make every existing directory look new.
-    brain_listed=1
+    # Set only once the listing is complete: a signal before this point, or a listing that fails, removes
+    # nothing, since an empty or partial listing would make every existing directory look new.
+    if list_brain > "$brain_before" 2> /dev/null; then
+        brain_listed=1
+    fi
     (cd "$scratch" && exec ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
     child=$!
     wait "$child" || rc=$?
