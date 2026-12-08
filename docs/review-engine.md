@@ -116,7 +116,7 @@ The other choice depends on the skill:
 
 - **`plan`, `issue`, `triage`:** *go on without agy*. The review is advisory, so the work goes on after the engineer's answer, and the dossier records `agy not run: <cause>` (`plan.md`'s `## Notes`, the intake dossier's `## Notes`, the triage run's `## Notes`).
 - **`qc` with `agy & claude`:** *go on with Claude's review alone* or *stop*. The round records agy's block as `not run: <cause>`.
-- **`qc` with `agy` alone:** *switch to Claude* or *stop*, never skip. A round whose only requested reviewer did not run has had no independent review: it records the blocking finding `No independent review: agy was the only requested reviewer and did not run (<cause>)` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``. It does not pass.
+- **`qc` with `agy` alone:** *switch to Claude* or *stop*, never skip. A round whose only requested reviewer did not run has had no independent review: it records the blocking finding `No independent review: agy was the only requested reviewer and did not run (<cause>)` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``. It does not pass: the finding is owned by neither `/codeo:implement` nor `/codeo:plan`, the closing block's goal is an independent review with `/codeo:qc` as its first step, and the lease is not released.
 
 [Troubleshooting](troubleshooting.md#during-a-workflow) has an entry for each cause.
 

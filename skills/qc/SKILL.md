@@ -308,7 +308,8 @@ is the container the message names.
    Every finding gets two answers, both required, and a cause found by debugging stops at Phase 1.
    A finding from agy is classified like any other and carries `source: agy`:
    - **Blocking or not.** Blocking means the change should not merge as it stands.
-   - **Whose it is.** A finding is `/codeo:implement`'s when the code doesn't do what the plan
+   - **Whose it is.** (Not asked of `No independent review: …`, step 7's finding, which is owned by
+     neither skill, as step 9's orphan and lease cases are.) A finding is `/codeo:implement`'s when the code doesn't do what the plan
      says; it is `/codeo:plan`'s when the code does what the plan says and the plan was wrong. That
      distinction is the routing decision, so make it deliberately rather than defaulting everything
      to the implementer.
@@ -530,8 +531,9 @@ is the container the message names.
     <!-- example: clear -->
     **Verdict: clear — forward to `/codeo:close`.**
 
-    and a send-back as ``**Verdict: back to `/codeo:implement`.**`` or
-    ``**Verdict: back to `/codeo:plan`.**``, and put nothing bold labelled Verdict or Routing after
+    a send-back as ``**Verdict: back to `/codeo:implement`.**`` or
+    ``**Verdict: back to `/codeo:plan`.**``, and a round with no independent review as
+    ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``, and put nothing bold labelled Verdict or Routing after
     it in the round: the reviewer's verdict, or an earlier round's, is quoted in plain text.
 
     Append one `## Log` line, ending ` · cost: ` with what
@@ -549,7 +551,7 @@ is the container the message names.
 
     The routing decision is the deliverable: a list of findings with no verdict leaves the engineer
     doing the classification this skill exists to do, and the bar does not move because a round is
-    tiring. State the verdict plainly, and exactly one of:
+    tiring. State the verdict plainly, and exactly one of four outcomes:
     - **Clear** — no blocking finding. With `$ENV_RESOURCE` set, once the round and its `## Log`
       line are written, run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease check "$ENV_RESOURCE" <N>`.
       Exit 0, this issue holds it: run
@@ -567,11 +569,16 @@ is the container the message names.
       Then hand off to `/codeo:close`, which opens the pull request.
     - **Back to `/codeo:implement`** — name the findings and what specifically must change.
     - **Back to `/codeo:plan`** — name what the plan got wrong and why the code cannot fix it.
+    - **Not clear — no independent review** — step 7's `No independent review:` finding, which is
+      blocking and neither skill's, so nothing goes back to `/codeo:implement` or `/codeo:plan`:
+      the verdict is ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**`` and the
+      lease is not released.
 
     **End with the closing block** (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for
     the route taken: clear → the goal is the pull request, first step `/codeo:close`; back to
     implement → the goal is the named fixes, first step `/codeo:implement`; back to plan → the
-    goal is the corrected plan, first step `/codeo:plan`.
+    goal is the corrected plan, first step `/codeo:plan`; no independent review → the goal is an
+    independent review of the change, first step `/codeo:qc`.
 
     A verdict that is not clear does not release the lease: the environment stays with this issue,
     which may still owe it a redeploy. A send-back is a hand-off: write the round, name what must
@@ -599,8 +606,9 @@ is the container the message names.
   (step 9), and records no wait on it. It **releases** it at a clear verdict and only then, through
   `intake.sh lease release "$ENV_RESOURCE" <N>` when this issue holds it, with the script's output
   appended to the round.
-- **Hands off to** exactly one of three routes: forward to `/codeo:close`, back to
-  `/codeo:implement`, or back to `/codeo:plan` — and only once nothing in `.codeo/<N>/qc.md` is
+- **Hands off to** exactly one of four routes: forward to `/codeo:close`, back to
+  `/codeo:implement`, back to `/codeo:plan`, or, when no independent review ran, to `/codeo:qc`
+  again — and only once nothing in `.codeo/<N>/qc.md` is
   still open. A send-back is still a hand-off: it names the findings and stops; it does not start
   the fixing.
 - **May call** `/codeo:issue` for a real problem that is out of scope for this change — a call, not

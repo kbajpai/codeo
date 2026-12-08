@@ -188,7 +188,7 @@ The code review in step 7 is Claude's, agy's or both, as the engineer's words `a
 
 ### Hand-offs and non-goals
 
-- Hands off to exactly one of three routes: forward to `/codeo:close`, back to `/codeo:implement`, or back to `/codeo:plan`, and only once nothing in `.codeo/<N>/qc.md` is still open. A send-back is still a hand-off: it names the findings and stops; it does not start the fixing.
+- Hands off to exactly one of four routes: forward to `/codeo:close`, back to `/codeo:implement`, back to `/codeo:plan`, or, when no independent review ran (the verdict `not clear — no independent review; re-run /codeo:qc`), to `/codeo:qc` again, and only once nothing in `.codeo/<N>/qc.md` is still open. A send-back is still a hand-off: it names the findings and stops; it does not start the fixing.
 - May call `/codeo:issue` for a real problem that is out of scope for the change. This is a call, not a hand-off: control returns, and the skill records the number in its own `## Outcome` and `## Log` line.
 - Never touches code, tests, the plan's text, the issue's text, a documentation page, or another skill's dossier file. A test it wishes existed, or a page it wishes said something else, is a finding, not something to write.
 - Does not fix anything it finds, not the code, a test, or a typo; that is `/codeo:implement`'s purview.

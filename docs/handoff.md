@@ -662,7 +662,8 @@ for the engineer, who should never have to work out where they stand or what to 
 - **Steps** are two to five numbered actions, each one thing the engineer or a skill can do. The
   first names the exact command. No step is "decide what to do".
 - **A skill with several exits states the one it took.** `/codeo:qc` is clear, back to
-  `/codeo:implement` or back to `/codeo:plan`; `/codeo:close` is waiting on a merge, sent back,
+  `/codeo:implement`, back to `/codeo:plan` or, with no independent review, `/codeo:qc` again (the
+  goal is an independent review of the change); `/codeo:close` is waiting on a merge, sent back,
   finished, stashed or abandoned. The block describes that exit and no other.
 - **It names only a command that can run.** The first step is the command that can run in the
   state the exit leaves behind. A lock a failed step kept, a lock never taken and a Ready gate not
