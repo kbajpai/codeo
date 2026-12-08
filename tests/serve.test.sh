@@ -902,13 +902,44 @@ t_drop_line_keeps_mode_and_other_lines() {
     [[ "$(ls "$scratch/ssh")" == authorized_keys ]] || fail "temporary file left: $(ls "$scratch/ssh")"
 }
 
+# mode_of <path>: the octal permission bits of a path, on GNU (stat -c) or BSD (stat -f; GNU's -f is a different, successful query).
+mode_of() {
+    stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
+}
+
+t_drop_line_keeps_a_symlinked_authorized_keys() {
+    inst_reset
+    mkdir -p "$scratch/ssh" "$scratch/dotfiles"
+    printf 'ssh-rsa AAAAOTHER me@laptop\n' >"$scratch/dotfiles/authorized_keys"
+    ln -s "$scratch/dotfiles/authorized_keys" "$scratch/ssh/authorized_keys"
+    inst install
+    grep -c 'codeo-serve' "$scratch/dotfiles/authorized_keys" >/dev/null || fail "install did not write through the link"
+    chmod 640 "$scratch/dotfiles/authorized_keys"
+    inst uninstall
+    [[ -L "$scratch/ssh/authorized_keys" ]] || fail "the symlink was replaced by a regular file"
+    [[ "$(readlink "$scratch/ssh/authorized_keys")" == "$scratch/dotfiles/authorized_keys" ]] || fail "link target changed"
+    [[ "$(<"$scratch/dotfiles/authorized_keys")" == "ssh-rsa AAAAOTHER me@laptop" ]] || fail "target content: $(<"$scratch/dotfiles/authorized_keys")"
+    [[ "$(mode_of "$scratch/dotfiles/authorized_keys")" == 640 ]] || fail "target mode: $(mode_of "$scratch/dotfiles/authorized_keys")"
+}
+
+t_drop_line_keeps_a_non_600_mode() {
+    inst_reset
+    mkdir -p "$scratch/ssh"
+    printf 'ssh-rsa AAAAOTHER me@laptop\n' >"$scratch/ssh/authorized_keys"
+    inst install
+    chmod 644 "$scratch/ssh/authorized_keys"
+    inst uninstall
+    [[ "$(<"$scratch/ssh/authorized_keys")" == "ssh-rsa AAAAOTHER me@laptop" ]] || fail "content"
+    [[ "$(mode_of "$scratch/ssh/authorized_keys")" == 644 ]] || fail "mode: $(mode_of "$scratch/ssh/authorized_keys")"
+}
+
 t_uninstall_without_docker_says_so() {
     inst_reset
     inst install
     local nodocker="$scratch/nodocker" t
     rm -rf "$nodocker"
     mkdir -p "$nodocker"
-    for t in bash dirname basename mktemp rm cat tail mv chmod id env sleep tr; do
+    for t in bash dirname basename mktemp rm cat tail mv chmod id env sleep tr ls readlink; do
         ln -s "$(command -v "$t")" "$nodocker/$t"
     done
     ln -s "$scratch/bin/uname" "$nodocker/uname"
@@ -1387,6 +1418,8 @@ cases=(
     t_install_records_the_owner
     t_install_ignores_an_older_owner_record
     t_drop_line_keeps_mode_and_other_lines
+    t_drop_line_keeps_a_symlinked_authorized_keys
+    t_drop_line_keeps_a_non_600_mode
     t_uninstall_without_docker_says_so
     t_authorize_adds_one_restricted_line
     t_authorize_is_idempotent

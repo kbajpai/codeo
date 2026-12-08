@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 28
+# codeo-template: 29
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -496,14 +496,47 @@ has_volume() {
     volume_exists && choose_image && docker run --rm -v "$serve_volume":/d:ro --entrypoint bash "$home_image" -c "$files_script" </dev/null >/dev/null 2>&1
 }
 
+# resolve_link <path>: print the file a symlink chain ends at (the path itself when it is not a link). No readlink -f: it is
+# GNU-only, so the chain is followed with plain readlink, a relative target taken against the link's directory.
+resolve_link() {
+    local p=$1 t n=0
+    while [[ -L "$p" && $n -lt 40 ]]; do
+        t=$(readlink "$p") || break
+        case "$t" in /*) p=$t ;; *) p="$(dirname -- "$p")/$t" ;; esac
+        n=$((n + 1))
+    done
+    printf '%s\n' "$p"
+}
+
+# file_mode <path>: print the octal permission bits of a file (setuid/setgid/sticky left out). Parsed from ls -ld, which reads
+# the same on macOS and Linux, because stat takes different flags on BSD and GNU (and GNU's stat -f succeeds with other output).
+file_mode() {
+    local l perm i c digit mode=""
+    l=$(ls -ld "$1") || return 1
+    perm=${l:1:9}
+    for i in 0 3 6; do
+        digit=0
+        c=${perm:$i:1}
+        [[ "$c" != r ]] || digit=$((digit + 4))
+        c=${perm:$((i + 1)):1}
+        [[ "$c" != w ]] || digit=$((digit + 2))
+        c=${perm:$((i + 2)):1}
+        case "$c" in x | s | t) digit=$((digit + 1)) ;; esac
+        mode="$mode$digit"
+    done
+    printf '%s\n' "$mode"
+}
+
 # drop_line [<key-type> <key-blob>]: remove our line from authorized_keys (only the one that holds that key, when given) and
-# leave every other line and the mode as they are.
+# leave every other line and the mode as they are. When authorized_keys is a symlink (dotfiles managers do that) the new
+# content goes to the file it points at and the link stays; the mode is the original's, not a fixed 600.
 drop_line() {
-    local f line new key=""
+    local f line new mode key=""
     [[ $# -ne 2 ]] || key=" $1 $2 codeo-serve"
-    f="$(ssh_dir)/authorized_keys"
+    f=$(resolve_link "$(ssh_dir)/authorized_keys")
     [[ -f "$f" ]] || return 0
-    # A temporary file in the same directory, moved over the original: a crash leaves the old file whole.
+    mode=$(file_mode "$f") || mode=600
+    # A temporary file next to the target, moved over it: a crash leaves the old file whole.
     new=$(mktemp "$f.XXXXXX")
     tmp_dir=$new
     trap cleanup_tmp EXIT
@@ -511,7 +544,7 @@ drop_line() {
         if our_line "$line" && [[ -z "$key" || "$line" == *"$key" ]]; then continue; fi
         printf '%s\n' "$line" >>"$new"
     done <"$f"
-    chmod 600 "$new"
+    chmod "$mode" "$new"
     mv -f "$new" "$f"
     tmp_dir=""
 }
