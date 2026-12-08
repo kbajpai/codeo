@@ -14,6 +14,7 @@ Round 1. Q1 is answered and the plan is approved and written (unstaged) at `docs
 **Options:** proceed and coordinate (recommended: the hunks are far apart, and the second to merge re-derives the stamps and the manifest) · sequence after #291 · re-scope.
 
 **Answer:**
+Proceed and coordinate (engineer, in the conversation, 2026-12-08: "Proceed & Coordinate").
 
 ### Q3 — Overlap with #309 on the man page, the `codeo` script, the manifest and `tests/manpage.test.sh`: proceed, sequence or re-scope?
 
@@ -21,6 +22,7 @@ Round 1. Q1 is answered and the plan is approved and written (unstaged) at `docs
 **Options:** proceed and coordinate (recommended: the hunks are far apart, and the second to merge re-derives the stamps and the manifest) · sequence after #309 · re-scope.
 
 **Answer:**
+Proceed and coordinate (engineer, in the conversation, 2026-12-08: "Proceed & Coordinate").
 
 ## Notes`.
 
@@ -46,7 +48,7 @@ Go with your picks (engineer, in the conversation, 2026-12-08: "Go with your pic
 - 2026-12-08 — other workflows in flight (`inflight.sh --except 314`): #291, #309 and #310 are all at `init` with no footprint and `changed: none`, so there is nothing to compare yet and no overlap question to raise now. `init.md` expects #291 and perhaps #309 to edit the man page; `overlap.sh` is run again once this plan's footprint is committed.
 - 2026-12-08 — no project overlay for `plan-shape`, `proof-of-done` or `wiki-rules` (exit 3 each); no invariants document, shared environment or wiki module is configured. The `engineering` plugin's skills are not needed: there is no new component or technology choice here.
 
-- 2026-12-08 — footprint, as drafted:
+- 2026-12-08 — footprint, with Q2 and Q3 answered:
 
 ### Footprint
 
@@ -54,7 +56,7 @@ Go with your picks (engineer, in the conversation, 2026-12-08: "Go with your pic
 files:      .devcontainer/codeo.1, .devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo, templates/containers.manifest, tests/manpage.test.sh, changelog.d/314.md, docs/plans/2026-12-08-empty-pp-man-page-314.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #291 — both stamp the man page and the codeo template, rewrite templates/containers.manifest and edit tests/manpage.test.sh (Q2); beside #309 — same paths (Q3)
 ```
 
 ## Outcome
