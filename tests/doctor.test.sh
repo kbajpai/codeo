@@ -301,6 +301,27 @@ doctor_agy_never_fails_when_the_stub_errors() {
     [[ $rc -eq 0 ]] || fail "doctor failed: $rc"
 }
 
+doctor_agy_without_timeout_still_reports_installed() {
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
+    local saved=$PATH; PATH=$(path_without timeout)
+    ! PATH=$PATH command -v timeout >/dev/null 2>&1 || fail "the test PATH still has timeout"
+    AGY_STUB_MODE=ok run
+    PATH=$saved
+    grep -q '^ok agy: installed; sign-in ' <<<"$out" || fail "installed agy not reported without timeout: $out"
+    ! grep -q 'not found' <<<"$out" || fail "reported not found without timeout: $out"
+}
+
+doctor_agy_invalid_settings_never_fail_doctor() {
+    local base_rc
+    echo "$healthy" > .codeo/config.json
+    run; base_rc=$rc
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c, timeout: 0, repoContext: "yes"}}' <<<"$healthy" > .codeo/config.json
+    AGY_STUB_MODE=ok run
+    grep -q '^ok agy: ' <<<"$out" || fail "no ok agy row for invalid settings: $out"
+    ! grep -q '^fail agy' <<<"$out" || fail "agy failed: $out"
+    [[ $rc -eq $base_rc ]] || fail "the agy row changed doctor's exit status: $rc vs $base_rc"
+}
+
 doctor_passes_a_healthy_project() {
     echo "$healthy" > .codeo/config.json
     run
@@ -1614,7 +1635,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_overlays_ok_when_none doctor_overlays_ok_counts_sections \
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
     doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
-    doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors \
+    doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors doctor_agy_without_timeout_still_reports_installed doctor_agy_invalid_settings_never_fail_doctor \
     doctor_reports_an_unauthenticated_gh_without_hanging \
     doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly \
     doctor_does_not_call_an_unusable_config_no_board doctor_accepts_a_token_that_sends_no_scopes_header \

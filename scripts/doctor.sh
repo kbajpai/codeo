@@ -731,9 +731,14 @@ if [[ $config_ok -eq 1 ]]; then
         fi
     fi
     if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
-        agy_status=$(timeout 40 bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" status 2>/dev/null </dev/null) || agy_status=""
+        # Stock macOS has no timeout: status then runs unbounded (its own probe is bounded where timeout exists).
+        agy_bound=()
+        ! command -v timeout >/dev/null 2>&1 || agy_bound=(timeout 40)
+        agy_status=$(${agy_bound[@]+"${agy_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" status 2>/dev/null </dev/null) || agy_status=""
         agy_get() { sed -n "s/^$1=//p" <<<"$agy_status" | head -n 1; }
         agy_installed=$(agy_get installed)
+        # No answer from status, but the command resolved above: it is installed, only its sign-in is unknown.
+        [[ -n "$agy_installed" || $agy_found -ne 1 ]] || agy_installed=yes
         agy_signin=$(agy_get sign-in)
         agy_model=$(agy_get model)
         [[ -n "$agy_model" ]] || agy_model=default
