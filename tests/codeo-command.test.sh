@@ -14,6 +14,9 @@
 # line per problem and exits 1 otherwise.
 set -euo pipefail
 
+# shellcheck source=fixtures/system-mirror.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/fixtures/system-mirror.sh"
+
 repo_root() { cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd; }
 repo=$(repo_root)
 script="$repo/.devcontainer/codeo"
@@ -30,6 +33,8 @@ fail() {
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
+mirror="$scratch/system"
+system_mirror "$mirror"
 
 # cm_sys: $cm_dir/sys holds links to the plain system tools codeo and the stubs use, and never docker,
 # sbx, git or curl, so a program a case removes from bin/ is missing whatever the host has installed.
@@ -38,7 +43,8 @@ cm_sys() {
     mkdir -p "$cm_dir/sys"
     for t in bash env cat grep sed sort cut head tail tr wc mkdir mv cp rm chmod mktemp readlink \
         dirname basename ls sleep date find id flock cmp jq sha256sum awk; do
-        p=$(PATH=/usr/bin:/bin command -v "$t" 2>/dev/null) || continue
+        # A fixed list of plain tools, never a host-only sbx, docker or code, so the mirror's copy is the same one.
+        p=$(PATH="$mirror" command -v "$t" 2>/dev/null) || continue
         ln -sf "$p" "$cm_dir/sys/$t"
     done
 }
@@ -1927,7 +1933,7 @@ cm_tty() {
     [[ -z "${NO_COLOR:-}" ]] || nc="NO_COLOR=${NO_COLOR}"
     printf '#!/bin/bash\n%s\nexec "%s" "%s" "$@"\n' "${nc:+export $nc}" "$bash_abs" "$s" >"$cm_dir/ttyrun"
     chmod +x "$cm_dir/ttyrun"
-    (cd "${cm_cwd:-.}" && env -i HOME="$cm_dir/h" CODEO_HOME="$cm_home" PATH="$cm_dir/bin:$cm_dir/sys:/usr/bin" \
+    (cd "${cm_cwd:-.}" && env -i HOME="$cm_dir/h" CODEO_HOME="$cm_home" PATH="$cm_dir/bin:$cm_dir/sys:$mirror" \
         CODEO_REPO_URL="$cm_repo" script -qc "$cm_dir/ttyrun $*" "$cm_dir/tty" >/dev/null 2>&1) || true
 }
 
@@ -2010,7 +2016,7 @@ t_plugin_root_matches_codeo_root_sh() {
             h) entries="$mine"; env_root="$cm_dir/bad" ;;
         esac
         printf '{"plugins":{"codeo@codeo":[%s]}}\n' "$entries" >"$reg"
-        want=$(cd "$cm_dir/proj" && env -i HOME="$cm_dir/h" PATH=/usr/bin:/bin ${env_root:+CODEO_ROOT="$env_root"} bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || want=""
+        want=$(cd "$cm_dir/proj" && env -i HOME="$cm_dir/h" PATH="$mirror" ${env_root:+CODEO_ROOT="$env_root"} bash .devcontainer/scripts/codeo-root.sh 2>/dev/null) || want=""
         CODEO_ROOT="$env_root"
         cm_run update
         unset CODEO_ROOT

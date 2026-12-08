@@ -11,6 +11,9 @@
 # line per problem and exits 1 otherwise.
 set -euo pipefail
 
+# shellcheck source=fixtures/system-mirror.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/fixtures/system-mirror.sh"
+
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$repo/.devcontainer/codeo-host.sh"
 bash_abs=$(command -v bash)
@@ -24,6 +27,8 @@ fail() {
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
+mirror="$scratch/system"
+system_mirror "$mirror"
 
 # hs_setup <name> <os>: scratch dir hs_dir with bin/ stubs (each prints $d/<name>_out, or nothing when
 # that file is absent; a stub prints nothing for an arg-specific file <name>_out_<lastarg> when present
@@ -34,7 +39,8 @@ hs_setup() {
     : >"$hs_dir/calls"
     local t p n
     for t in bash env cat grep sed tr head cut date sort mkdir rm; do
-        p=$(PATH=/usr/bin:/bin command -v "$t" 2>/dev/null) || continue
+        # A fixed list of plain tools, never a host-only sbx, docker or code, so the mirror's copy is the same one.
+        p=$(PATH="$mirror" command -v "$t" 2>/dev/null) || continue
         ln -sf "$p" "$hs_dir/sys/$t"
     done
     for n in uname sw_vers scutil sysctl ipconfig networksetup id hostname nproc docker; do
