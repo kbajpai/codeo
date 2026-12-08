@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1: Q1 and Q2 (overlap with #309 and #314) are answered, proceed and coordinate. Earlier it stopped at step 2a, before any task: the plan is committed (`90a06bc`), the branch already contains `origin/main`, and `overlap.sh 291` printed overlaps with #309 and #314, which have both written their footprints since this plan was made. Q1 and Q2 are open; no task has been dispatched.
+Round 1: all 15 tasks of the plan are done and committed (`2b79de9`..`54aee7d`), reviewed task by task, and the whole branch had one final review with one fix wave. Q1 and Q2 (overlap with #309 and #314) are answered, proceed and coordinate. Next step: `/codeo:qc`.
 
 ## Questions
 
@@ -42,8 +42,38 @@ Proceed and coordinate: this branch goes on; whoever merges second rebases and r
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1
+2026-12-08
+
+All 15 tasks of `docs/plans/2026-12-08-fix-open-findings-host-launch-291.md` were dispatched through `superpowers:subagent-driven-development`, every dispatch on `sonnet` (`models.subagent`, never escalated). Each task had a task review; Tasks 3, 4, 5, 6, 8, 11, 13 and 14 each needed one fix round, and Task 8 a second (below). The branch then had one final whole-branch review and one fix wave, re-reviewed once.
+
+**What was built** (acceptance criteria of #291):
+1. A pool host whose Docker never answers is abandoned within `CODEO_POOL_TIMEOUT` (20 s default; a positive number, else 20) and the start goes on with the next host: `bounded` in `home-launch.sh` and `codeo-pool.sh` wraps `status`, `ping` and the holder lookup, never `start`, `shell` or `rm`. A refusing host is skipped as well, and a tracked host is asked once.
+2. `tests/serve-sshd.test.sh` starts an unprivileged `sshd` with the key line `authorize` writes: the key holder gets `serve: ok`, a refused command answers `serve: refused:`, another key and no key get `Permission denied`. `t_the_key_line_is_restricted_and_has_nothing_else` always runs; `tests/serve-live.sh` gained a keyless step.
+3. `drop_line` writes through a symlinked `authorized_keys` and keeps the file's mode.
+4. Volume names carry an 8-hex suffix of the serve home for a non-default `CODEO_HOME` (default, with or without a trailing slash, keeps its name); the key line carries `CODEO_SERVE_HOME`.
+5. `status`, `holds` and `local_has` use `resolve_name`'s rule, including a legacy `codeo-<N>` whose `codeo.owner` label is empty or mine; remote `rm` and `shell` apply the host's docker settings through the new `codeo serve env` verb (not a request verb).
+6. The suite passes without `hostname` and `pgrep` (a stub for `hostname`, `ps` for `pgrep`, a portable `mode_of`/`inode_of`; `lib/machine.sh` falls back to `uname -n`).
+Also: an unreachable origin is a failure, not a refusal; a start lock per issue; `lock_taken` checks the issue number (`issue: N` or `issue: #N`); the key is chowned to the image's user; pool hygiene (duplicate address:port refused, newline guard, `deauthorize` forgets the name, WSL1 refused, WSL2 warning, a lone install writes no `local` line); `ensure_home` fetches the serve and pool scripts only where used and `update --version` tolerates their 404.
+
+**Documentation pages changed:** `.devcontainer/README.md` (holder flowchart, pool and upgrade notes), `docs/updating.md` (file sizes, upgrade note), `docs/troubleshooting.md` (two entries, count 32), the `codeo` help and `codeo.1` (one added entry for `CODEO_POOL_TIMEOUT`, one line for `serve env`), the init overlay and its template twin, `changelog.d/291.md`.
+
+**Build:** the `shell` suite's build command is `true`: exit 0. For information (grading is `/codeo:qc`'s): two sequential `bash tests/run.sh` runs after the last commit, one normal and one with `hostname` and `pgrep` hidden, both failed only `tests/manpage.test.sh`, on the empty `.PP` warning at `codeo.1:197` that was there before this branch (#314's subject; the branch adds no `.PP`).
+
+**Deviations from the plan, and why:**
+- `codeo-pool.sh` was edited in Tasks 3 and 5 (volume suffix, the sync's chown) although those tasks did not list it; both were needed to keep the install and the pool sync agreeing.
+- `add_key_line`'s `chmod 600` still resets a symlink target's mode at install (ruled outside Task 2's text; 600 is the safe mode).
+- Task 8 needed a second fix round found by the sequential full run: `home-launch` once lost its temp directory, because the forked watchdog inherited the script's EXIT trap; the watchdog is now a fresh `bash -c` process, with a regression test.
+- Task 11: installs made before `kind=` was recorded keep their `local` line through a `serve.known_hosts` fallback (found in review).
+- Task 13 changed `lib/machine.sh` (not stamped) and needed `env` added to the completion test's serve verbs.
+- Task 14 also fixed a product bug the pages exposed: a lone install left an empty `pool.conf` on the volume, so `home-launch` took the pool path and exited 3; `sync_script` now removes `pool.conf` when it has no lines.
+- The final review added an upgrade note (non-default `CODEO_HOME` installs made before this branch need `codeo serve install` and `codeo home --rebuild`) and the trailing-slash rule.
+- `tests/serve-sshd.test.sh` printed `skip: no sshd` in this container (no `sshd`, no Docker); CI runs it. Its four ssh assertions were checked by reading only.
+- Overlap with #309 and #314 (Q1, Q2): the second of the three branches to merge rebases and re-runs `bash tools/man-embed.sh` and `bash scripts/containers.sh --stamp --force`. No `also changed on` lines were printed by `sync-main.sh`.
+
+**Deferred minor findings** (none touches an acceptance criterion): a `cat-file` timeout reads as a refusal; a stale start-lock take-over has a residual window and can leave a `.start-N.lock.stale.$$` directory; no test for the 1000 fallback in the pool sync, or for a failing label inspect, or for a tracked host answering "none"; the OS-user comparison is lowercased where `owner_is_mine` is case-sensitive; `bounded` and `valid_conf_*` are duplicated between scripts with only a comment guarding them; the `serve env` ssh is bounded only by `ConnectTimeout`; the `pool_holder` note looks in `CODEO_HOME`, not `CODEO_SERVE_HOME`; the docs quote the pool-sync error as a paraphrase; the README says "exit 5/3/4" for `codeo-pool.sh holder`'s codes where `codeo` itself exits 1; a 500 on the serve or pool script under `update --version` has no test. No environment is configured, so no lease was taken and nothing was deployed.
 
 ## Log
 
 - 2026-12-08 — Q1-Q2 raised (overlap with #309 and #314) · cost: codeo 1.1.0 · 1m · sonnet-5-5 13k in + 690k cached / 1k out
+- 2026-12-08 — implemented all 15 tasks of the plan, final review and one fix wave done, build `true` ok, handed off to /codeo:qc · cost: codeo 1.1.0 · 312m · sonnet-5-5 3.1M in + 100.2M cached / 493k out
