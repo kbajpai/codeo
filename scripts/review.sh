@@ -62,9 +62,21 @@ agy_setting() {
     printf '%s\n' "${value:-$2}"
 }
 
+# agy_command: review.agy.command. A value with a slash is a path, resolved against the caller's
+# directory here, the one place every consumer reads it from: run changes directory before it
+# starts the command. A bare name is left for PATH.
+agy_command() {
+    local command
+    command=$(agy_setting command agy)
+    if [[ "$command" == */* && "$command" != /* ]]; then
+        command=$(realpath -m -- "$command" 2> /dev/null || echo "$PWD/$command")
+    fi
+    printf '%s\n' "$command"
+}
+
 settings() {
     local command model effort timeout repo_context
-    command=$(agy_setting command agy)
+    command=$(agy_command)
     model=$(agy_setting model "")
     effort=$(agy_setting effort "")
     timeout=$(agy_setting timeout 600)
@@ -82,7 +94,7 @@ settings() {
 # timeout (124) or a probe that could not run (126, 127) is "unknown", as is an absent command.
 status() {
     local command model installed=no signin=unknown claude=no rc=0
-    command=$(agy_setting command agy)
+    command=$(agy_command)
     model=$(agy_setting model "")
     if [[ "$command" == */* ]]; then
         [[ -x "$command" && -f "$command" ]] && installed=yes
@@ -299,7 +311,7 @@ run() {
     scratch=$(mktemp -d)
     out_file=$(mktemp)
     mkdir "$scratch/input"
-    local total=0 repo_files=0 repo_bytes=0
+    local total=0 repo_files=0 repo_bytes=0 export_err
     local -a lines=()
     # Copy first, then judge and measure the copy: what was checked is what is sent.
     for f in "$@"; do
@@ -312,7 +324,15 @@ run() {
     done
     if [[ "$repo_context" == true ]]; then
         mkdir "$scratch/repo"
-        (cd "$(git rev-parse --show-toplevel)" && git archive --format=tar HEAD -- . ':(exclude).codeo' | tar -x -C "$scratch/repo")
+        export_err=$(
+            top=$(git rev-parse --show-toplevel 2>&1) || { printf '%s\n' "$top"; exit 1; }
+            cd "$top" && git archive --format=tar --output="$scratch/repo.tar" HEAD -- . ':(exclude).codeo' 2>&1 \
+                && tar -x -f "$scratch/repo.tar" -C "$scratch/repo" 2>&1
+        ) || {
+            echo "codeo: cannot export the repository for repoContext: $(printf '%s\n' "$export_err" | head -n 1 | sed 's/^fatal: //')" >&2
+            exit 1
+        }
+        rm -f "$scratch/repo.tar"
         strip_dossiers "$scratch/repo"
         repo_files=$(find "$scratch/repo" -type f | wc -l)
         repo_bytes=$(find "$scratch/repo" -type f -printf '%s\n' | awk '{ s += $1 } END { print s + 0 }')
