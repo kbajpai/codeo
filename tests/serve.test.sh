@@ -1239,7 +1239,7 @@ t_install_still_needs_gh() {
     rc=0
     env -u STUB_LOGIN CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
         CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
-    [[ "$rc" == 1 && "$(<"$scratch/err")" == *"sign in with gh auth login"* ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    [[ "$rc" == 1 && "$(<"$scratch/err")" == *"Sign in with gh auth login"* ]] || fail "rc=$rc err=$(<"$scratch/err")"
     [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "install changed something"
 }
 
@@ -1248,7 +1248,7 @@ t_install_needs_a_login() {
     rc=0
     env -u STUB_LOGIN CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
         CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
-    [[ "$rc" == 1 && "$(<"$scratch/err")" == *"sign in with gh auth login"* ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    [[ "$rc" == 1 && "$(<"$scratch/err")" == *"Sign in with gh auth login"* ]] || fail "rc=$rc err=$(<"$scratch/err")"
     [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "install changed something"
 }
 

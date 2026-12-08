@@ -3963,7 +3963,16 @@ t_rm_without_a_login_refuses() {
     rm_stubs
     STUB_LOGIN= cm_run rm 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == *"cannot tell who you are: sign in with gh auth login"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_err" == *"cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)"* ]] || fail "stderr: $cm_err"
+    expect_no_docker_change
+}
+
+t_rm_with_a_failing_gh_names_the_keychain_fix() {
+    cm_setup "$current"
+    rm_stubs
+    STUB_LOGIN= cm_run rm 7 --container
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == *"cannot tell who you are"* && "$cm_err" == *"--insecure-storage"* ]] || fail "stderr: $cm_err"
     expect_no_docker_change
 }
 
@@ -5566,6 +5575,7 @@ cases=(
     t_rm_override_records_then_removes
     t_override_with_old_tracker_names_update
     t_rm_without_a_login_refuses
+    t_rm_with_a_failing_gh_names_the_keychain_fix
     t_rm_finds_a_container_named_for_the_os_user
     t_rm_refuses_when_the_owner_cannot_be_read
     t_rm_finds_own_container

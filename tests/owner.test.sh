@@ -198,7 +198,7 @@ no_owner_dies() {
     ow_setup noowner
     ow_run '' home
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"cannot tell who you are: sign in with gh auth login"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)"* ]] || fail "stderr was: $ow_err"
     [[ "$(<"$ow_dir/calls")" == info ]] || fail "docker calls were: $(<"$ow_dir/calls")"
 }
 
@@ -573,7 +573,7 @@ no_login_refuses() {
     echo running >"$ow_dir/state"
     ow_run '' shell 12
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"cannot tell who you are: sign in with gh auth login"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)"* ]] || fail "stderr was: $ow_err"
     [[ "$(<"$ow_dir/calls")" == info ]] || fail "docker calls were: $(<"$ow_dir/calls")"
 }
 

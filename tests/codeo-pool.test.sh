@@ -545,7 +545,7 @@ t_pool_without_a_login_refuses() {
     pool3
     printf 'codeo-tester-5\n' >"$POOL_CTL/ps_out"
     STUB_LOGIN= run_pool holder 5
-    [[ "$rc" == 1 && "$err" == *"cannot tell who you are: sign in with gh auth login"* ]] || fail "rc=$rc err=$err"
+    [[ "$rc" == 1 && "$err" == *"cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)"* ]] || fail "rc=$rc err=$err"
 }
 
 t_holder_from_the_tracking_comment_is_verified() {
