@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 23
+# codeo-template: 24
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -271,15 +271,44 @@ owner_slug() {
     printf '%s\n' "$s"
 }
 
-# repo_id: print the lowercase owner/name of the repository ($repo_url without its host, .git and trailing /).
+# url_norm <url>: print the url as host/path: lowercased, without the scheme, user[:password]@, a leading www., a
+# trailing / or .git, and with an scp-style host:path colon read as a slash.
+url_norm() {
+    local url auth
+    url=$(printf '%s' "$1" | tr -d '\r' | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    url=${url#*://}
+    auth=${url%%/*}
+    if [[ "$auth" == *@* ]]; then url=${url#"${auth%@*}@"}; fi
+    url=${url/://}
+    url=${url#www.}
+    url=${url%/}
+    url=${url%.git}
+    url=${url%/}
+    printf '%s\n' "$url"
+}
+
+# redact_url <url>: print the url without the user[:password]@ of a scheme:// url; an scp-style url is unchanged.
+redact_url() {
+    local rest auth
+    case "$1" in
+    *://*) ;;
+    *)
+        printf '%s\n' "$1"
+        return 0
+        ;;
+    esac
+    rest=${1#*://}
+    auth=${rest%%/*}
+    if [[ "$auth" == *@* ]]; then rest=${rest#"${auth%@*}@"}; fi
+    printf '%s://%s\n' "${1%%://*}" "$rest"
+}
+
+# repo_id: print the lowercase owner/name of the repository ($repo_url as url_norm reads it, without a leading github.com/;
+# another host keeps its host).
 repo_id() {
-    local r=$repo_url
-    r=${r#https://github.com/}
-    r=${r#git@github.com:}
-    r=${r%/}
-    r=${r%.git}
-    r=${r%/}
-    printf '%s\n' "$r" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+    local r
+    r=$(url_norm "$repo_url")
+    printf '%s\n' "${r#github.com/}"
 }
 
 # container_name <suffix>: print @CODENAME@-<owner>-<suffix>; legacy_name <suffix>: print @CODENAME@-<suffix>, the name

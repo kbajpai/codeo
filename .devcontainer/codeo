@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 66
+# codeo-template: 67
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1074,17 +1074,44 @@ os_name() {
     echo "codeo-$slug-$1"
 }
 
+# url_norm <url>: print the url as host/path: lowercased, without the scheme, user[:password]@, a leading www., a
+# trailing / or .git, and with an scp-style host:path colon read as a slash.
+url_norm() {
+    local url auth
+    url=$(printf '%s' "$1" | tr -d '\r' | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    url=${url#*://}
+    auth=${url%%/*}
+    if [[ "$auth" == *@* ]]; then url=${url#"${auth%@*}@"}; fi
+    url=${url/://}
+    url=${url#www.}
+    url=${url%/}
+    url=${url%.git}
+    url=${url%/}
+    printf '%s\n' "$url"
+}
+
+# redact_url <url>: print the url without the user[:password]@ of a scheme:// url; an scp-style url is unchanged.
+redact_url() {
+    local rest auth
+    case "$1" in
+    *://*) ;;
+    *)
+        printf '%s\n' "$1"
+        return 0
+        ;;
+    esac
+    rest=${1#*://}
+    auth=${rest%%/*}
+    if [[ "$auth" == *@* ]]; then rest=${rest#"${auth%@*}@"}; fi
+    printf '%s://%s\n' "${1%%://*}" "$rest"
+}
+
 # repo_id: print the lowercase owner/name of the repository this command belongs to: CODEO_REPO_URL (else the project's
-# own) without its host, .git and trailing /, the same rule as the launcher's.
+# own) as url_norm reads it, without a leading github.com/, the same rule as the launcher's.
 repo_id() {
-    local r=${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}
-    r=${r#https://github.com/}
-    r=${r#git@github.com:}
-    r=${r%/}
-    r=${r%.git}
-    r=${r%/}
-    printf '%s
-' "$r" | LC_ALL=C tr '[:upper:]' '[:lower:]'
+    local r
+    r=$(url_norm "${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}")
+    printf '%s\n' "${r#github.com/}"
 }
 
 # container_label <name> <label>: print the container's label (empty when it has none); fail when docker cannot say.

@@ -413,7 +413,7 @@ fn_body() { awk -v n="$1" '$0 ~ "^" n "\\(\\) \\{" { on = 1; first = 1 } on { pr
 # not one of them: the launcher reads $repo_url, the command its @REPO_SLUG@.
 helper_parity() {
     local fn a b cli="$repo/.devcontainer/codeo" sbx="$repo/.sbx/codeo-sandbox.sh"
-    for fn in owner_raw owner_slug os_user owner_is_mine container_name legacy_name os_name; do
+    for fn in owner_raw owner_slug os_user owner_is_mine container_name legacy_name os_name url_norm; do
         a=$(fn_body "$fn" "$script")
         b=$(fn_body "$fn" "$cli")
         [[ -n "$a" ]] || { fail "$fn is not in the launcher"; continue; }
@@ -436,11 +436,11 @@ helper_parity() {
     done
 }
 
-# run_fn <file> <fn> [args]: run function <fn> as it is in <file>, in a fresh bash, with die stubbed.
+# run_fn <file> <fn> [args]: run function <fn> (and url_norm, when the file has it) as it is in <file>, in a fresh bash, with die stubbed.
 run_fn() {
     local file=$1 fn=$2
     shift 2
-    bash -c 'die() { echo "$*" >&2; exit 1; }; eval "$1"; shift; "$@"' _ "$(fn_body "$fn" "$file")" "$fn" "$@"
+    bash -c 'die() { echo "$*" >&2; exit 1; }; eval "$1"; eval "$2"; shift 2; "$@"' _ "$(fn_body url_norm "$file")" "$(fn_body "$fn" "$file")" "$fn" "$@"
 }
 
 owner_slug_is_ascii_whatever_the_locale() {
@@ -464,6 +464,46 @@ every_tr_in_the_owner_helpers_runs_under_lc_all_c() {
             c=$({ grep -Eo 'LC_ALL=C tr ' <<<"$body" || true; } | wc -l)
             [[ "$all" -eq "$c" ]] || fail "$fn in ${f##*/} has $all tr but $c under LC_ALL=C"
         done
+    done
+}
+
+# url_spellings: the spellings of the default repository o/n.
+url_spellings=('https://github.com/O/N.git' 'https://user:TOKEN@github.com/o/n.git' 'https://TOKEN@github.com/o/n' 'ssh://git@github.com/o/n' 'https://www.github.com/o/n/' 'git@github.com:o/n.git')
+
+repo_id_gives_one_label_for_equivalent_spellings() {
+    local u got
+    for u in "${url_spellings[@]}"; do
+        got=$(repo_url=$u run_fn "$script" repo_id) || true
+        [[ "$got" == o/n ]] || fail "launcher repo_id of $u gave '$got'"
+        got=$(CODEO_REPO_URL=$u run_fn "$repo/.devcontainer/codeo" repo_id) || true
+        [[ "$got" == o/n ]] || fail "codeo repo_id of $u gave '$got'"
+    done
+}
+
+repo_id_of_another_host_keeps_the_host() {
+    local got
+    got=$(repo_url=https://git.example.com/o/n.git run_fn "$script" repo_id) || true
+    [[ "$got" == git.example.com/o/n ]] || fail "launcher repo_id gave '$got'"
+    got=$(CODEO_REPO_URL=https://git.example.com/o/n.git run_fn "$repo/.devcontainer/codeo" repo_id) || true
+    [[ "$got" == git.example.com/o/n ]] || fail "codeo repo_id gave '$got'"
+}
+
+sandbox_repo_norm_agrees_with_repo_id() {
+    local u got id
+    for u in "${url_spellings[@]}"; do
+        got=$(run_fn "$repo/.sbx/codeo-sandbox.sh" repo_norm "$u") || true
+        id=$(repo_url=$u run_fn "$script" repo_id) || true
+        [[ "$got" == "github.com/$id" ]] || fail "repo_norm of $u gave '$got', repo_id '$id'"
+    done
+}
+
+redact_url_drops_userinfo() {
+    local f got
+    for f in "$script" "$repo/.devcontainer/codeo"; do
+        got=$(run_fn "$f" redact_url 'https://user:TOKEN@host/p') || true
+        [[ "$got" == https://host/p ]] || fail "redact_url in ${f##*/} gave '$got'"
+        got=$(run_fn "$f" redact_url 'git@github.com:o/n') || true
+        [[ "$got" == git@github.com:o/n ]] || fail "redact_url of an scp url in ${f##*/} gave '$got'"
     done
 }
 
@@ -670,7 +710,7 @@ home_has_no_override() {
     ow_only_reads || fail "docker was used: $(<"$ow_dir/calls")"
 }
 
-cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c)
+cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo)
 for current in "${cases[@]}"; do
     "$current"
 done
