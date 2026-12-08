@@ -636,6 +636,25 @@ t_install_chowns_to_the_images_uid() {
     rm -f "$SERVE_CTL/uid"
 }
 
+t_the_key_line_is_restricted_and_has_nothing_else() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    local ak="$scratch/ssh/authorized_keys" line want_re
+    [[ -f "$ak" ]] || {
+        fail "no authorized_keys written"
+        return
+    }
+    [[ "$(wc -l <"$ak" | tr -d ' ')" == 1 ]] || fail "not exactly one line: $(<"$ak")"
+    line=$(head -n 1 "$ak")
+    # restrict is the whole option set besides command: no from=, no no-pty, nothing else.
+    want_re='^restrict,command="CODEO_SERVE_HOME='"$scratch"'/ihome bash '"$serve"' request" ssh-ed25519 [A-Za-z0-9+/=]+ codeo-serve$'
+    [[ "$line" =~ $want_re ]] || fail "the key line is not the restricted forced command: $line"
+    [[ "$line" != *from=* && "$line" != *no-* && "$line" != *permitopen* ]] || fail "an extra option: $line"
+    inst install
+    [[ "$(wc -l <"$ak" | tr -d ' ')" == 1 ]] || fail "a second install wrote a second line: $(<"$ak")"
+}
+
 t_default_home_keeps_the_volume_name() {
     inst_reset
     local h="$scratch/defhome"
@@ -1556,6 +1575,7 @@ t_the_loser_of_a_stale_takeover_leaves_the_winners_lock() {
 }
 
 cases=(
+    t_the_key_line_is_restricted_and_has_nothing_else
     t_lock_for_another_issue_is_not_a_lock
     t_install_chowns_to_the_images_uid
     t_a_lock_with_no_pid_is_held_for_a_moment

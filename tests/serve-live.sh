@@ -546,6 +546,33 @@ else
     fail "the key refuses a shell" "exit $rc, expected a serve: refused: line; output: $out"
 fi
 
+# 7b. a caller without the key is refused: a key generated now, which the service never trusted, and no key at
+# all, both end in "Permission denied" (exit 255) and the service never answers.
+# shellcheck disable=SC2016  # the script is for the container's shell
+keyless_probe='
+d=$1
+read_key() { grep "^$1=" "$d/client.conf" | head -n 1 | cut -d= -f2-; }
+u=$(read_key user); h=$(read_key host); p=$(read_key port)
+t=$(mktemp -d)
+trap "rm -rf $t" EXIT
+ssh-keygen -q -t ed25519 -N "" -f "$t/stranger"
+opts="-o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$d/known_hosts -o PreferredAuthentications=publickey"
+rc=0
+SSH_AUTH_SOCK= ssh -F /dev/null $opts -i "$t/stranger" -o IdentitiesOnly=yes -p "$p" "$u@$h" ping </dev/null 2>&1 || rc=$?
+echo "stranger-rc=$rc"
+rc=0
+SSH_AUTH_SOCK= ssh -F /dev/null $opts -o IdentityFile=none -o IdentitiesOnly=yes -p "$p" "$u@$h" ping </dev/null 2>&1 || rc=$?
+echo "nokey-rc=$rc"
+'
+run docker exec -u dev "$cname" bash -c "$keyless_probe" probe "$serve_dir"
+if grep -q 'serve: ok' <<<"$out"; then
+    fail "a caller without the key is refused" "the service answered: $out"
+elif [[ "$(grep -c 'Permission denied' <<<"$out")" -ge 2 ]] && grep -q 'stranger-rc=255' <<<"$out" && grep -q 'nokey-rc=255' <<<"$out"; then
+    pass "a caller without the key is refused (a fresh key and no key: Permission denied, exit 255)"
+else
+    fail "a caller without the key is refused" "expected two Permission denied and exit 255 twice; output: $out"
+fi
+
 # 8. cleanup: the throwaway container goes now; the service goes unless asked to stay.
 rm_container
 if docker ps -a --format '{{.Names}}' | grep -qx "$cname"; then
