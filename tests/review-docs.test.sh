@@ -117,6 +117,7 @@ plan_mode() {
     grep -qF 'an extra layer the CLI offers, not a boundary' <<< "$limits" || fail plan_mode "the Limits section does not say plan mode is not a boundary"
     grep -qxF 'review:   agy mode: plan' <<< "$manifest" || fail plan_mode "the manifest example does not hold the mode line"
     grep -qF 'brain/' <<< "$scratch" || fail plan_mode "the scratch section does not say the run's brain/ directory is removed"
+    grep -qF 'that started during the review can lose its directory' <<< "$scratch" || fail plan_mode "the scratch section does not say who can lose a brain/ directory"
     grep -qF 'agy --mode plan --print=' "$page" || fail plan_mode "the flow diagram does not show agy --mode plan"
     if grep -qF '**agy is not read-only.**' "$page"; then fail plan_mode "$page still says agy is not read-only without the mode"; fi
 }
