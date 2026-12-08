@@ -640,13 +640,71 @@ run_print_timeout_is_a_timeout_however_it_is_printed() {
     assert_eq stdout "" "$out"
 }
 
+manifest_never_calls_agy_and_prints_what_run_prints() {
+    local repo work log all a b mout mrc=0 rrc=0 rerr
+    repo_with_stub true
+    printf 'one\ntwo\n' > "$work/criteria.md"
+    printf 'diff --git a b\n' > "$work/diff.patch"
+    echo tracked > "$repo/tracked.txt"
+    git -C "$repo" add tracked.txt
+    git -C "$repo" -c user.email=t@t -c user.name=t commit -qm one
+    : > "$log"
+    mout=$(cd "$repo" && AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" manifest qc "$work/criteria.md" "$work/diff.patch" 2> "$scratch/m.err") || mrc=$?
+    assert_eq manifest-exit 0 "$mrc"
+    assert_eq manifest-stderr "" "$(cat "$scratch/m.err")"
+    assert_eq manifest-stub-log "" "$(cat "$log")"
+    a=$(wc -c < "$work/criteria.md")
+    b=$(wc -c < "$work/diff.patch")
+    [[ "$mout" == "review: sending to agy (qc):"$'\n'"review:   criteria.md  $a bytes"$'\n'"review:   diff.patch  $b bytes"$'\n'"review:   repository copy: "* ]] || assert_eq manifest-lines "criteria, diff, repository copy" "$mout"
+    # run prints the same lines on stderr.
+    all="$work/all"
+    (cd "$repo" && AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" run qc "$work/criteria.md" "$work/diff.patch" 2> "$all") > /dev/null || rrc=$?
+    assert_eq run-exit 0 "$rrc"
+    rerr=$(grep '^review:' "$all")
+    assert_eq same-lines "$mout" "$rerr"
+}
+
+manifest_refuses_dossier_files_like_run() {
+    local repo work log f
+    repo_with_stub false
+    mkdir -p "$repo/.codeo/312"
+    echo "# plan" > "$repo/.codeo/312/implement.md"
+    echo "# plan" > "$work/plan.md"
+    printf 'intro\n# Issue #312 — implement\nbody\n' > "$work/copy.txt"
+    echo "fine" > "$work/ok.txt"
+    for f in "$repo/.codeo/312/implement.md" "$work/plan.md" "$work/copy.txt"; do
+        rc=0
+        out=$(cd "$repo" && AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" manifest qc "$work/ok.txt" "$f" 2>&1) || rc=$?
+        assert_eq "exit $f" 15 "$rc"
+        [[ "$out" == "codeo: agy not run: refused input — $f: "* ]] || assert_eq "message $f" "refused input" "$out"
+        assert_eq "log $f" "" "$(cat "$log")"
+    done
+    rc=0
+    out=$(cd "$repo" && bash "$script" manifest 2>&1) || rc=$?
+    assert_eq usage-exit 2 "$rc"
+}
+
+run_works_without_timeout_and_never_calls_it_not_installed() {
+    local repo work log mirror="$scratch/notimeout" got
+    repo_with_stub false
+    echo c > "$work/criteria.md"
+    path_without "$mirror" agy timeout > /dev/null
+    assert_eq no-timeout "" "$(PATH="$mirror" command -v timeout || true)"
+    rc=0
+    out=$(cd "$repo" && PATH="$mirror" AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" run qc "$work/criteria.md" 2> "$scratch/nt.err") || rc=$?
+    assert_eq exit 0 "$rc"
+    assert_eq stderr-has-no-failure 0 "$(grep -c 'agy not run' "$scratch/nt.err" || true)"
+    got=$(grep -x -A1 -e '--print-timeout' "$log" | tr '\n' ' ')
+    assert_eq print-timeout "--print-timeout 600s " "$got"
+}
+
 usage_error_exits_2() {
     local repo
     repo=$(new_repo)
     rc=0
     out=$(cd "$repo" && bash "$script" bogus 2>&1) || rc=$?
     assert_eq exit 2 "$rc"
-    assert_eq usage "usage: review.sh settings | status | run <point> <file>..." "$out"
+    assert_eq usage "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>..." "$out"
 }
 
 path_without_hides_a_stub_named_agy() {
@@ -665,7 +723,7 @@ no_agy_on_the_test_path() {
     assert_eq agy "" "$(command -v agy || true)"
 }
 
-for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed; do
+for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed; do
     case_desc=$c
     "$c"
 done

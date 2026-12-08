@@ -5,6 +5,10 @@
 #                               command, model, effort, timeout, repoContext
 #   review.sh status            print installed=<yes|no>, sign-in=<yes|no|unknown>, model=<name|default>
 #                               and claude-model=<yes|no>; always exits 0
+#   review.sh manifest <point> <file>...
+#                               run every guard, the copy and the repository export exactly as run
+#                               does, print the list of what would be sent on stdout, remove the
+#                               scratch directory and exit 0; agy is never called
 #   review.sh run <point> <file>...
 #                               send the files to agy for a review at <point> (qc, plan, issue or
 #                               triage); agy is handed only those files, copied into a scratch directory
@@ -41,7 +45,7 @@ timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
 }
 
 usage() {
-    echo "usage: review.sh settings | status | run <point> <file>..." >&2
+    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>..." >&2
     exit 2
 }
 
@@ -251,7 +255,11 @@ cleanup() {
     [[ -z "$err_file_global" ]] || rm -f -- "$err_file_global"
 }
 
+# run <point> <file>... (mode run) or manifest <point> <file>... (mode manifest): the guards, the
+# copy and the repository export are the same; manifest prints the list on stdout and stops.
 run() {
+    local mode=$1
+    shift
     local point=${1:-} command timeout repo_context model effort key value f base bytes
     [[ $# -ge 2 ]] || usage
     shift
@@ -309,6 +317,12 @@ run() {
         total=$((total + repo_bytes))
         lines+=("review:   repository copy: $repo_files files, $repo_bytes bytes")
     fi
+    if [[ "$mode" == manifest ]]; then
+        echo "review: sending to agy ($point):"
+        printf '%s\n' "${lines[@]}"
+        echo "review:   total $total bytes"
+        return 0
+    fi
     {
         echo "review: sending to agy ($point):"
         printf '%s\n' "${lines[@]}"
@@ -329,7 +343,12 @@ run() {
     [[ -z "$model" ]] || argv+=("$flag_model" "$model")
     [[ -z "$effort" ]] || argv+=("$flag_effort" "$effort")
     argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(cat "$plugin_root/lib/review/prompt-$point.txt")")
-    (cd "$scratch" && exec "${group[@]}" timeout -k 5 "$((timeout + timeout_grace))" "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
+    # Without timeout (stock macOS) agy runs unbounded by the shell; its own --print-timeout still applies.
+    local -a bound=()
+    if command -v timeout > /dev/null 2>&1; then
+        bound=(timeout -k 5 "$((timeout + timeout_grace))")
+    fi
+    (cd "$scratch" && exec "${group[@]}" "${bound[@]}" "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
     child=$!
     wait "$child" || rc=$?
     # timeout kills only its direct child: end the whole group, so no descendant outlives the call.
@@ -352,9 +371,10 @@ run() {
 }
 
 case "${1:-}" in
-    run)
+    run | manifest)
+        mode=$1
         shift
-        run "$@"
+        run "$mode" "$@"
         ;;
     status)
         [[ $# -eq 1 ]] || usage
