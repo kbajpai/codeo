@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q3 are open and nothing is drafted past them. Next: the engineer answers them in this file (or in the conversation), then `/codeo:plan` again.
+Round 1. Q1-Q3 are answered. The plan is drafted at `.codeo/302/plan-draft.md` (not committed) and waits at the review gate: approve, request changes or reject. Next: on approval it is written under `docs/plans/`, the footprint is committed and checked for overlap, and `## Outcome` is written.
 
 ## Questions
 
@@ -20,7 +20,7 @@ Round 1. Q1-Q3 are open and nothing is drafted past them. Next: the engineer ans
 - **File without the section, then add it with one edit.** The first body is exactly today's. A failed edit leaves an issue with no section at all, and the e-mail never shows one. Slightly simpler: the section is inserted once instead of twice.
 
 **Answer:**
-
+File with the section in place, `<N>` as placeholder, then edit once (engineer, in the conversation, 2026-12-08: "Go with your picks").
 
 ### Q2 — What does a project write in its overlay section: the section's literal text, or instructions for the skill?
 
@@ -30,7 +30,7 @@ Round 1. Q1-Q3 are open and nothing is drafted past them. Next: the engineer ans
 - **Instructions, like every other point.** The overlay tells the skill what the section should say, and the skill writes it. Consistent with the other points and more flexible (a project could say "leave out the sandbox path"), but the text can differ from issue to issue, and the `codeo --help` test can only check a default that sits in `SKILL.md` as an example.
 
 **Answer:**
-
+Literal Markdown with `<N>`, new point `issue/start-section`, default in `lib/issue-start.md`, filled by `scripts/issue-start.sh` (engineer, in the conversation, 2026-12-08: "Go with your picks").
 
 ### Q3 — The default text ends "See `docs/quickstart.md` and `docs/first-workflow.md`". Those pages are in codeo's repository, not in a project that uses codeo. What should the default point at?
 
@@ -41,7 +41,7 @@ Round 1. Q1-Q3 are open and nothing is drafted past them. Next: the engineer ans
 - **Bare paths, as in #301.** Right only in codeo's own repository; a project that wants working links writes its own overlay section.
 
 **Answer:**
-
+Full URLs to codeo's repository on `main` (engineer, in the conversation, 2026-12-08: "Go with your picks").
 
 ## Notes
 
@@ -52,6 +52,9 @@ Round 1. Q1-Q3 are open and nothing is drafted past them. Next: the engineer ans
 - 2026-12-08 — other workflows in flight (`inflight.sh --except 302`): #308 (`feat/308-keep-host-tools-out-path`, kbajpai) is at `init` with no footprint and `changed: none`, so there is nothing to compare yet. No lease is held or waited for. This plan's footprint will name `exclusive: skill:issue` (`skills/issue/SKILL.md`, `tests/issue-skill.test.sh`); `overlap.sh` is run once the footprint is committed.
 - 2026-12-08 — no project overlay for `plan-shape`, `proof-of-done` or `wiki-rules` (exit 3 each); no invariants document, shared environment or wiki module is configured. The `engineering` plugin's skills are not needed: one script, one text file and one skill step, with no new component boundary or technology choice.
 
+- 2026-12-08 — decided in drafting, not asked: the section is wrapped in `<!-- codeo: how-to-start -->` markers (invisible on GitHub) so `fill` touches only the section, an overlay text may hold `###` lines, and `add` is idempotent. Two facts found in the docs: `codeo go` has no `--approved` flag (it is `/codeo:init`'s, passed by `go`), so the default drops #301's sentence about it, which the help test would reject; and `docs/quickstart.md` and `docs/first-workflow.md` exist only in codeo's own repository, hence Q3.
+- 2026-12-08 — the draft's footprint (to be committed at step 10): `files:` the 13 paths in the plan's tasks plus the plan itself; `wiki: none`; `exclusive: skill:issue`; `sequenced: none` (#308 has no footprint to compare).
+
 ## Outcome
 
 _Pending — written at the hand-off._
@@ -59,3 +62,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-08 — Q1-Q3 raised
+- 2026-12-08 — Q1-Q3 answered; draft written to .codeo/302/plan-draft.md, awaiting the review gate
