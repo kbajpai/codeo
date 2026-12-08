@@ -1,6 +1,6 @@
 ---
 name: qc
-description: Quality-check what /codeo:implement produced — the build, the configured test suites, the issue's acceptance criteria, the project's invariants, an independent code review by Claude, agy or both and, when the project has a shared environment, what it actually runs — then report findings and route the engineer forward to a pull request or back to /codeo:implement or /codeo:plan. Trigger on "qc", "quality check", "run the checks", or right after /codeo:implement finishes a plan. Never fixes what it finds; reporting and routing are the whole job.
+description: Quality-check what /codeo:implement produced — the build, the configured test suites, the issue's acceptance criteria, the project's invariants, an independent code review by Claude, agy or both and, when the project has a shared environment, what it actually runs — then report findings and route the engineer forward to a pull request, back to /codeo:implement or /codeo:plan, or back to /codeo:qc when no independent review ran. Trigger on "qc", "quality check", "run the checks", or right after /codeo:implement finishes a plan. Never fixes what it finds; reporting and routing are the whole job.
 argument-hint: "[optional — defaults to the locked workflow]"
 model: opus
 ---
@@ -275,10 +275,13 @@ is the container the message names.
    without the retry. If it still does not run: with `agy` alone
    the choices are *switch to Claude* or *stop*, never skip; with `agy & claude` they are *go on
    with Claude's review alone* or *stop*, recorded as agy's block `not run: <cause>`. Nothing falls back
-   without the engineer's answer. A round whose only requested reviewer did not run has had no
-   independent review: record the blocking finding `No independent review: agy was the only
-   requested reviewer and did not run (<cause>)` and decide ``**Verdict: not clear — no independent
-   review; re-run `/codeo:qc`.**`` — it does not pass.
+   without the engineer's answer. *Switch to Claude* (`agy` alone) and *go on with Claude's review
+   alone* (`agy & claude`) give an ordinary round: Claude's review is the independent review, agy's
+   block is recorded `not run: <cause>`, there is no `No independent review` finding, and the verdict
+   follows the other findings. *Stop* means no independent review ran, in both modes, as does any
+   round where no reviewer ran: record the blocking finding `No independent review: no reviewer ran
+   (<cause>)` and decide ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**`` — it
+   does not pass. The finding is recorded only when no reviewer reviewed.
 
    <!-- rule: qc-06 -->
    The reviewer judges what was *asked for*, not what was intended, so it gets the acceptance
@@ -505,8 +508,8 @@ is the container the message names.
     Step 7's review is recorded under its own label: `#### Review — Claude` and, when agy was
     asked for, `#### Review — agy`, each holding that reviewer's findings, unmerged, every finding
     marked `source: claude` or `source: agy`. A reviewer that did not run has its block read
-    `not run: <cause>`. When the only requested reviewer did not run, the round carries the blocking
-    finding `No independent review: agy was the only requested reviewer and did not run (<cause>)`
+    `not run: <cause>`. Only when no reviewer reviewed (the engineer chose *stop*, or no reviewer ran), the round carries the blocking
+    finding `No independent review: no reviewer ran (<cause>)`
     and the decision span ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``,
     which `qc-verdict` reads as not clear.
     The criterion-by-criterion result is a table with one row per acceptance criterion in

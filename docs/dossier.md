@@ -376,9 +376,9 @@ Each is stated here once; a skill's `SKILL.md` says when it writes one.
 - **The reviewers.** When the engineer asked for agy at `/codeo:qc`, the round records step 7's
   review under two labels, `#### Review — Claude` and `#### Review — agy`, each holding that
   reviewer's findings unmerged, every finding marked `source: claude` or `source: agy`. A reviewer
-  that was asked for and did not run has its block read `not run: <cause>`. When agy was the only
-  requested reviewer and did not run, the round carries the blocking finding
-  `No independent review: agy was the only requested reviewer and did not run (<cause>)`, and its
+  that was asked for and did not run has its block read `not run: <cause>`. When no reviewer
+  reviewed (the engineer chose *stop*), the round carries the blocking finding
+  `No independent review: no reviewer ran (<cause>)`, and its
   decision span reads ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``, which
   `qc-verdict` reads as not clear. A round with no cue or `claude` has the Claude block alone, as
   before.

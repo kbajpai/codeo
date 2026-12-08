@@ -298,11 +298,11 @@ is the container the message names.
    agy is handed only files passed to `review.sh`, never a dossier file, so write `items.md` to a
    `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
    (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. `items.md` carries, per item, ONLY its one-line title and a short neutral quote of the finding or
-   deviation, a quote taken from the dossiers and never a whole dossier file; never paste implement.md prose, a dossier's `## Outcome` or `## Notes` text, assignee logins, branch names of other workflows or lease lines. An item whose evidence cannot be quoted short and neutral is left out of the file (Claude still triages it as before). `items.md` ends with a `## Open issues` list, one title per line and titles only, so the single `<items.md>` argument carries the titles the duplicate check needs. The skill tells the engineer which files and how many bytes will be sent and, if they object, skips agy (*go on without agy*). Then run
+   deviation, a quote taken from the dossiers and never a whole dossier file; never paste implement.md prose, a dossier's `## Outcome` or `## Notes` text, assignee logins, branch names of other workflows or lease lines. An item whose evidence cannot be quoted short and neutral is left out of the file (Claude still triages it as before). `items.md` ends with a `## Open issues` list, one title per line and titles only, so the single `<items.md>` argument carries the titles the duplicate check needs. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest triage <items.md>`:
    it makes the same checks and copies as `run`, prints on stdout every file it would send and its
    byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
-   bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
+   bytes will be sent and, if they object, skip agy (*go on without agy*); when `repoContext` is true (`review.sh settings` prints it), say that the whole
    committed tree at `HEAD` goes to Google as well and wait for an explicit yes. Only then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run triage <items.md>`.
    On success stdout is only the findings document, `{"summary": …, "findings": [{"title",

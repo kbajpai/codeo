@@ -115,18 +115,20 @@ Exits 2 and 1 usually print a `codeo:` line without the words "agy not run" (a u
 The other choice depends on the skill:
 
 - **`plan`, `issue`, `triage`:** *go on without agy*. The review is advisory, so the work goes on after the engineer's answer, and the dossier records `agy not run: <cause>` (`plan.md`'s `## Notes`, the intake dossier's `## Notes`, the triage run's `## Notes`).
-- **`qc` with `agy & claude`:** *go on with Claude's review alone* or *stop*. The round records agy's block as `not run: <cause>`.
-- **`qc` with `agy` alone:** *switch to Claude* or *stop*, never skip. A round whose only requested reviewer did not run has had no independent review: it records the blocking finding `No independent review: agy was the only requested reviewer and did not run (<cause>)` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``. It does not pass: the finding is owned by neither `/codeo:implement` nor `/codeo:plan`, the closing block's goal is an independent review with `/codeo:qc` as its first step, and the lease is not released.
+- **`qc` with `agy & claude`:** *go on with Claude's review alone* or *stop*.
+- **`qc` with `agy` alone:** *switch to Claude* or *stop*, never skip.
+
+*Switch to Claude* and *go on with Claude's review alone* give an ordinary round: Claude's review is the independent review, agy's block is recorded `not run: <cause>`, there is no `No independent review` finding, and the verdict follows the other findings. *Stop* means no independent review ran, in both modes, as does any round where no reviewer ran: the round records the blocking finding `No independent review: no reviewer ran (<cause>)` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``. The finding is recorded only when no reviewer reviewed. The round does not pass: the finding is owned by neither `/codeo:implement` nor `/codeo:plan`, the closing block's goal is an independent review with `/codeo:qc` as its first step, and the lease is not released.
 
 [Troubleshooting](troubleshooting.md#during-a-workflow) has an entry for each cause.
 
 ## Privacy
 
-What agy receives goes to Google: the review input and, with `repoContext` on, the committed tree at `HEAD` without `.codeo/`, symlinks, dossier-named files and files with a dossier header. The engineer keeps control of that in three ways: nothing is sent without the cue in that invocation, `review.sh manifest` names every file and byte count before any call, and `triage` sends only one-line titles and short neutral quotes taken from the findings and deviations in the dossiers, bounded by the skill's text: a quote, never a whole dossier file, an `## Outcome` or `## Notes` section, a login, a branch name or a lease line. At `triage` the skill tells the engineer which files and how many bytes will be sent before the call and, if they object, skips agy.
+What agy receives goes to Google: the review input and, with `repoContext` on, the committed tree at `HEAD` without `.codeo/`, symlinks, dossier-named files and files with a dossier header. The engineer keeps control of that in three ways: nothing is sent without the cue in that invocation, `review.sh manifest` names every file and byte count before any call, and `triage` sends only one-line titles and short neutral quotes taken from the findings and deviations in the dossiers, plus the open issues' titles, bounded by the skill's text: a quote, never a whole dossier file, an `## Outcome` or `## Notes` section, a login, a branch name or a lease line. At `triage` the skill tells the engineer which files and how many bytes will be sent before the call and, if they object, skips agy.
 
 agy runs as the same user, and its working directory is a convenience, not a boundary. It can read and write whatever that user can; the scratch directory means only that codeo hands it nothing else.
 
-The dossier is the workflow's own record and is never handed to agy. The guard is the helper's, once, for every skill: a file is refused by its path, its name and its header, and the copy that is measured and judged is the copy that is sent.
+The only `.codeo`-derived content that goes is the project's qc overlay rules, which `criteria.md` may carry, and the plan draft, which is copied from the plan-draft file; no dossier file or section goes. The dossier is the workflow's own record and is never handed to agy. The guard is the helper's, once, for every skill: a file is refused by its path, its name and its header, and the copy that is measured and judged is the copy that is sent.
 
 ## Settings
 

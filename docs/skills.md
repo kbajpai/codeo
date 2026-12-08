@@ -114,7 +114,7 @@ With the engineer's words `agy`, `agy & claude`, `agy and claude` or `both` in t
 - Writes `<plansDir>/YYYY-MM-DD-<slug>.md` or `<docsDir>/<slug>.md`, and `.codeo/<N>/plan.md` (its questions, its `## Outcome`, and one `## Log` line per invocation), committed and pushed on every turn it writes it. The plan doc itself stays unstaged while it awaits the engineer's approval; the dossier does not.
 - Writes the leases on the exclusive resources its footprint names, through `intake.sh lease`, at the hand-off. A parameterised resource such as `skill` is leased per directory (`exclusive: skill:<dir>`, the suffix being the path segment the first wildcard of the matching glob stands for); a refusal names the holder and the wait is recorded. Every answered overlap question is written to the footprint's `sequenced:` line as `after #M — <why> (Q<k>)`, `beside #M — <what overlaps> (Q<k>)`, `rescoped — <what was dropped> because of #M (Q<k>)` or `locked — <resource> behind #M (Q<k>)`, and `none` only when none was raised (see [dossier.md](dossier.md#the-footprint)).
 - Marks a task the engineer runs on their own host `Runs on: the engineer's host` and writes its commands shell-neutral, or asks which shell the engineer uses (the host-task rule in `skills/plan/SKILL.md`).
-- Runs `scripts/review.sh manifest plan`, then `run plan`, only with that cue, handing it a copy of the draft and the issue's acceptance criteria (or the engineer's own words) from a scratch directory outside the repository, never a dossier file. Writes the findings to `plan.md`'s `## Notes` as `### agy review — <date>`, and `agy not run: <cause>` there when agy did not run. See [the second reviewer](review-engine.md).
+- Runs `scripts/review.sh manifest plan`, then `run plan`, only with that cue, handing it a copy of the draft and the issue's acceptance criteria from a scratch directory outside the repository, never a dossier file. Writes the findings to `plan.md`'s `## Notes` as `### agy review — <date>`, and `agy not run: <cause>` there when agy did not run. See [the second reviewer](review-engine.md).
 
 ### Hand-offs and non-goals
 
@@ -171,7 +171,7 @@ The skill executes an already-approved plan; it does not plan, draft issues, or 
 
 ### Purpose and triggers
 
-Quality-checks what `/codeo:implement` produced: the build, the configured test suites, the issue's acceptance criteria, the project's invariants, an independent code review and, when the project has a shared environment, what it actually runs. It then reports findings and routes the engineer forward to a pull request or back to `/codeo:implement` or `/codeo:plan`. It triggers on "qc", "quality check", "run the checks", or right after `/codeo:implement` finishes a plan.
+Quality-checks what `/codeo:implement` produced: the build, the configured test suites, the issue's acceptance criteria, the project's invariants, an independent code review and, when the project has a shared environment, what it actually runs. It then reports findings and routes the engineer forward to a pull request, back to `/codeo:implement` or `/codeo:plan`, or back to `/codeo:qc` when no independent review ran. It triggers on "qc", "quality check", "run the checks", or right after `/codeo:implement` finishes a plan.
 
 The skill is the gate between building and merging. It never fixes what it finds: a skill that both judges and repairs would quietly lower its bar, and would be doing `/codeo:implement`'s job besides. Reporting and routing are the whole job. Findings are scoped to the diff under review; pre-existing debt the change happens to sit next to is not a finding.
 
@@ -197,7 +197,7 @@ The code review in step 7 is Claude's, agy's or both, as the engineer's words `a
 - Does not deploy, build for the environment, or take the lease to change what the environment runs; it reads what is deployed and sends back what is stale.
 - Does not invent acceptance criteria. If `init.md` has none to judge against, that is itself the finding, and it routes back to whoever owed them.
 - A changed path outside the plan's footprint is a finding: non-blocking on a first-round plan, blocking once the plan has a second round, because the `qc-verdict` check fails the pull request on it.
-- Never lets a round whose only requested reviewer was agy, and which did not run, pass: it records the blocking finding `No independent review` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``. It offers to switch to Claude or stop, never to skip the review.
+- Never lets a round in which no reviewer reviewed pass: when agy did not run and the engineer chose *stop*, it records the blocking finding `No independent review` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``. It offers to switch to Claude (or go on with Claude's review alone) or stop, never to skip the review; the switch gives an ordinary round with agy's block recorded `not run: <cause>`.
 - Does not merge, rank or de-duplicate what two reviewers say; each is reported under its own label.
 
 ### Extension points
