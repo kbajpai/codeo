@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 5 is done: the two blocking findings of `qc.md` round 4 (F44, F45) and thirteen of its small findings are fixed in `c3c0cc4`, `9c06c93` and `bb1200d`, a scoped re-review found all fifteen addressed with no new Critical or Important issue, and the whole suite ends `all cases passed`. Nothing is open; the next step is `/codeo:qc`, which grades the whole change again from step 0.
+Round 6 is done: the two blocking findings of `qc.md` round 5 (F60, F61) and four of its small findings (F62, F63, F64, F66) are fixed in `e482a89` and `8b873b0`, a scoped re-review found all six addressed with no new Critical or Important issue, and the whole suite ends `all cases passed`. Nothing is open; the next step is `/codeo:qc`, which grades the whole change again from step 0.
 
 ## Questions
 
@@ -122,6 +122,23 @@ No open questions. `overlap.sh 312` printed nothing at the start of the round an
 
 **Not done this round.** F56 (the seven no-review-point skills do not name the cue words) is non-blocking and touches seven skills. F13 (the image build depends on agy's installer) stays a recorded ruling pending the engineer's decision, put to them in qc round 4's report; this round did not change the Dockerfiles. F6 to F9, F25, F40 and F43 as before. The re-review's minor remarks (the F46 clause reading as part of the decline branch, the weak "nothing sent" assertion on `manifest`) are recorded here and not acted on.
 
+### Round 6 — 2026-12-08
+(send-back from qc.md round 5)
+
+`sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 312` printed nothing. F60 and F61 were each checked against the files before the fix (F60: qc-19, plan-12, issue-10 and triage-11 named the `manifest` re-run only for the sign-in retry; F61: `grep '! agy'` found the route in four skills and eight pages while `scripts/review.sh` and the start script already say to sign in from a terminal); F62, F63, F64 and F66 were read against the lines they name and held.
+
+**Built.**
+- F60, F61, F62, F63 (`e482a89`): in qc, plan, issue and triage every *retry*, whatever the cause, starts over: `manifest` again, the engineer told which files and how many bytes, the explicit yes again when `repoContext` is true, then the helper (after exit 10 the `manifest` re-run is the first announcement, since `manifest` itself exits 10 when agy is not installed). The sign-in route is now "run `agy` once in a terminal (the container's shell for a container, the host otherwise), sign in there, answer *retry*", the same as the helper's own message; `! agy` is gone. With `agy & claude` qc offers only *go on with Claude's review alone* (a declined send the same); `agy` alone keeps *switch to Claude* or *stop*, and the `No independent review` finding and the not-clear verdict stay for `agy` alone with *stop* and for a Claude dispatch that failed as well. Step 11 says there is no Claude block with `agy` alone "unless the engineer switched to Claude". Static pins in `tests/qc-skill.test.sh`, `tests/plan-skill.test.sh`, `tests/issue-skill.test.sh`, `tests/triage-skill.test.sh` and `tests/review-docs.test.sh`, including a `must_lack` on `! agy`.
+- F60, F61, F62, F64, F66 (`8b873b0`): `docs/review-engine.md` (the failure table, the retry rule, the sign-in limit, the `repoContext` copy leaving out every file named like a dossier anywhere in the tree with the manifest showing counts, not names, and the single choice with `agy & claude`), `docs/troubleshooting.md`, `docs/quickstart.md`, `docs/setting-up.md`, `docs/container-templates.md`, `.devcontainer/README.md`, `docs/dossier.md`, `docs/skills.md`, and `docs/configuration.md` (`models.reviewer` is the Claude code reviewer's model; agy has `review.agy.model`).
+
+**Documentation.** Updated: the pages above. `docs/first-workflow.md` and `docs/handoff.md` had no wording that both modes offer *stop* (reviewed, unchanged). `docs/plans/**` untouched.
+
+**Build.** The configured suite `shell` has `build` `true`; exit 0. `bash tests/run.sh`: `all cases passed`, exit 0. `bash scripts/containers.sh --check`: exit 0. `shellcheck scripts/review.sh`: two SC1091 infos only.
+
+**Deviations.** F62 took the smaller of the two fixes qc named (one choice with `agy & claude`) because the engineer gave no answer; a *stop* that can never be clear would need a new verdict form in `dossier-check.sh` and `qc-verdict.sh`, which this round did not touch. The approved plan, `docs/plans/2026-12-07-agy-second-reviewer-312.md`, still says `! agy` at lines 80 and 244 and now contradicts the docs; it is the plan's text, which this skill never edits, so it is reported here for `/codeo:plan` if the engineer wants it corrected. No F62 pin in `tests/agy-cue.test.sh` (its pins are in `qc-skill` and `review-docs`). Commits are grouped by file set.
+
+**Not done this round.** F13 (the image build depends on agy's installer) stays a recorded ruling; the engineer has not answered the question put to them in qc rounds 4 and 5, and the Dockerfiles are unchanged. F56, F65, F67, F68, F6 to F9, F25, F40 and F43 as before. The re-review's minor remarks (a clumsy repeated clause in qc step 7, the exit-15 line in `docs/review-engine.md` reading vaguely now that `agy & claude` has no *stop*) are recorded here and not acted on.
+
 ## Log
 
 - 2026-12-08 — round 1: all twelve tasks built, reviewed per task and as a whole branch, one fix wave; build `true` passes, full suite passes; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 168m · sonnet-5-5 1.9M in + 61.4M cached / 379k out
@@ -129,3 +146,4 @@ No open questions. `overlap.sh 312` printed nothing at the start of the round an
 - 2026-12-08 — round 3 (send-back from qc.md round 2): F16 and F17 and seven small findings fixed in three commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 19m · sonnet-5-5 152k in + 5.3M cached / 26k out
 - 2026-12-08 — round 4 (send-back from qc.md round 3): F26 to F30 and twelve small findings fixed in five commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 23m · sonnet-5-5 209k in + 9M cached / 43k out
 - 2026-12-08 — round 5 (send-back from qc.md round 4): F44, F45 and thirteen small findings fixed in three commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 18m · sonnet-5-5 161k in + 4M cached / 29k out
+- 2026-12-08 — round 6 (send-back from qc.md round 5): F60, F61 and four small findings fixed in two commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 21m · sonnet-5-5 128k in + 4.2M cached / 20k out
