@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The engineer approved the plan (`docs/plans/2026-12-08-tighten-wording-notes-309.md`, unstaged). Q1 is answered; Q2 (overlap with #291 on nine files) is open, so `## Outcome` stays pending until it is answered and the footprint's `sequenced:` line is written.
+Round 1 done. The engineer approved the plan (`docs/plans/2026-12-08-tighten-wording-notes-309.md`, unstaged). Q1 is answered; Q2 is answered (proceed beside #291) and `## Outcome` is written. Next: review and commit the plan, then `/codeo:implement`.
 
 ## Questions
 
@@ -39,6 +39,24 @@ Findings from reading the code, each the planner's call unless the engineer says
 
 - 2026-12-08 — approved by the engineer at the review gate ("Approved"); plan written, unstaged, at `docs/plans/2026-12-08-tighten-wording-notes-309.md`.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-08-tighten-wording-notes-309.md` (unstaged, awaiting the engineer's commit) |
+| Shape | an executable plan under `docs/plans/`; no reference doc (nothing here is a standing decision) |
+
+**Decisions.** Five tasks, one per page, the man page last because it restamps managed files: (1) `docs/troubleshooting.md` login-message prefixes by script and what `serve uninstall` leaves (F13, F16, F21); (2) the second-`/codeo:init` bullets qualified by assignee (F18, F19); (3) `docs/setting-up.md` `serve check` login line (F20); (4) `docs/quickstart.md` and `.devcontainer/README.md`: `issue` qualifier exact (`--container`), Docker checked first, what `serve uninstall` leaves (F17, F21); (5) man page `CODEO_OWNER` entry via a failing test first, then the template, `man-embed`, `--stamp`, `--force`, plus `changelog.d/309.md` (F17).
+
+**Answered.** Q1: F17 made exact everywhere, man page included. Q2: proceed beside #291 (and note #314 will also touch `codeo.1`).
+
+**Corrections to the issue's wording, from the code.** `shell <N>` prints `codeo:` or `pool:`, never `codeo-container:`; "leaves only the volume" is in `docs/troubleshooting.md` and `.devcontainer/README.md`, not in the root README or the quickstart; `serve uninstall` also leaves `pool.conf` and `pool.known_hosts`.
+
+**Rejected.** Accepting the F17 looseness; fixing it in the docs only; sequencing after #291; fixing the empty `.PP` at `codeo.1:196` (the base failure `manpage.test.sh` `case_renders_when_a_renderer_exists`, out of scope, #314's).
+
+**Documentation pages the plan changes.** `docs/troubleshooting.md`, `docs/setting-up.md`, `docs/quickstart.md`, `.devcontainer/README.md`, the man page. No wiki module.
+
 ### Footprint
 
 ```
@@ -48,8 +66,5 @@ exclusive:  none
 sequenced:  beside #291 — both restamp templates/containers/.devcontainer/codeo, codeo.1 and templates/containers.manifest, and edit .devcontainer/README.md, docs/setting-up.md, docs/troubleshooting.md and tests/manpage.test.sh in other sentences (Q2)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
+- 2026-12-08 — planned: docs/plans/2026-12-08-tighten-wording-notes-309.md · cost: codeo 1.1.0 · 0m · sonnet-5-5 843 in + 307k cached / 1k out
