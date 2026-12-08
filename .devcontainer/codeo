@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 57
+# codeo-template: 63
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -176,6 +176,7 @@ ENVIRONMENT
                     that has .devcontainer/Dockerfile and is on the branch being built (on the base branch for home,
                     on the issue's branch for issue), and CODEO_REPO_URL is not set,
                     else from the remote
+  CODEO_POOL_TIMEOUT  seconds a pool host gets to answer a lookup before it is abandoned (a positive number; default 20, 0 and anything else is 20)
   CODEO_SBX         the sbx program to run
   CODEO_SBX_IMAGE   a file holding the one-line image pin a sandbox starts from
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
@@ -265,7 +266,7 @@ SYNOPSIS
 DESCRIPTION
   Linux, macOS or WSL2 host. install sets up the host service the home container asks to start an issue's
   container: it needs sshd, adds one restricted key line to ~/.ssh/authorized_keys, and fills the
-  codeo-serve-<owner> volume the home container mounts read-only; run codeo home first. check reports
+  codeo-serve-<owner> volume the home container mounts read-only; for a home container without the mount, run codeo home --rebuild. check reports
   whether the service is installed (the authorized_keys line, serve.conf and the volume are present; it does not contact sshd), and changes nothing. uninstall removes the authorized_keys line, serve.conf and the volume (or, when a container still uses the volume, the key files on it);
   nothing else is touched. The scripts come from $CODEO_HOME (default ~/codeo), downloaded when missing. No request
   words are accepted from the command line: the service answers requests from the home container only.
@@ -289,6 +290,7 @@ OPTIONS
   authorize    <type> <blob> <name> [<login>]: authorize a pool key on this host (used over SSH by add)
   deauthorize  <type> <blob>: remove a pool key from this host (used over SSH by remove)
   holds        <N>: report whether this host holds issue N's container (used over SSH)
+  env          print the docker settings this host recorded (used over SSH by shell and rm on a pool host)
   -h, --help  print this help and exit
   --          end of options; an argument after it that begins with - is a usage error
 
@@ -902,15 +904,17 @@ raw_base() {
     printf '%s\n' "${CODEO_RAW_URL:-https://raw.githubusercontent.com/kbajpai/codeo/main}"
 }
 
-# ensure_home: create the home directory and download any missing script into it. Each download goes to
-# a temporary file of its own and is renamed into place, so concurrent first uses never share a file.
+# ensure_home [<script>...]: create the home directory and download any missing script into it. The four
+# every command may run are always fetched; codeo-serve.sh and codeo-pool.sh only when named here. Each download
+# goes to a temporary file of its own and is renamed into place, so concurrent first uses never share a file.
 ensure_home() {
-    local dir base f name tmp
+    local dir base f name tmp extra=" $* "
     dir=$(home_dir)
     base=$(raw_base)
     mkdir -p "$dir" 2>/dev/null || die "could not create $dir"
     for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh; do
         name=${f##*/}
+        case "$name" in codeo-serve.sh | codeo-pool.sh) [[ "$extra" == *" $name "* ]] || continue ;; esac
         [[ -s "$dir/$name" ]] && continue
         tmp=$(mktemp "$dir/.$name.XXXXXX") || die "could not create a temporary file in $dir"
         if ! fetch_curl -fsSL -o "$tmp" "$base/$f" 2>/dev/null; then
@@ -1247,6 +1251,13 @@ run_script() {
     exec bash "$script" "$@"
 }
 
+# holder_restore: put the caller's traps back and remove pool_holder's temporary files.
+holder_errf=""
+holder_restore() {
+    trap - EXIT INT TERM
+    if [[ -s "$holder_errf.traps" ]]; then . "$holder_errf.traps"; fi
+    rm -f "$holder_errf" "$holder_errf.traps"
+}
 # pool_holder <N> [force]: set holder_host to local, or to the pool host that holds issue N's container, asking
 # codeo-pool.sh holder in the home directory. Nothing is asked without that script (no pool, today's path), for a
 # sandbox, or once a caller has asked. When every host answered and none holds it (exit 3), or none does and this
@@ -1257,31 +1268,43 @@ run_script() {
 holder_host=local
 holder_known=""
 pool_holder() {
-    local n=$1 force=${2:-} script errf rc=0 kinds home
+    local n=$1 force=${2:-} script rc=0 kinds home
     [[ -z "$holder_known" && "$kind_flag" != sandbox ]] || return 0
     home=$(home_dir 2>/dev/null) || return 0 # a refused home directory is no pool; the local path says why
     script="$home/codeo-pool.sh"
-    [[ -f "$script" ]] || return 0
-    errf=$(mktemp "$home/.holder-err.XXXXXX") || die "could not create a temporary file in $home"
-    holder_host=$(cd "$home" && bash "$script" holder "$n" 2>"$errf" </dev/null) || rc=$?
+    if [[ ! -f "$script" ]]; then
+        if [[ -f "$home/pool.conf" ]]; then
+            echo "codeo: pool.conf exists but codeo-pool.sh is not installed; run codeo serve hosts to fetch it" >&2
+        fi
+        return 0
+    fi
+    holder_errf=$(mktemp "$home/.holder-err.XXXXXX") || die "could not create a temporary file in $home"
+    # The caller's own traps are kept in a file next to it (a subshell would not see them in bash 3.2) and put back on
+    # every way out; an interrupt must not leave either file in the home directory.
+    trap -p EXIT INT TERM >"$holder_errf.traps"
+    trap 'rm -f "$holder_errf" "$holder_errf.traps"' EXIT
+    trap 'holder_restore; exit 130' INT
+    trap 'holder_restore; exit 143' TERM
+    # (bash runs a trap only once the foreground child has ended, so an interrupt is answered after the lookup returns.)
+    holder_host=$(cd "$home" && bash "$script" holder "$n" 2>"$holder_errf" </dev/null) || rc=$?
     if [[ "$rc" -ne 0 ]]; then
         holder_host=local
         if [[ "$rc" -eq 3 || "$rc" -eq 4 ]] && [[ -z "$kind_flag" ]] && kinds=$(host_kinds "$n") && [[ "$kinds" == sandbox ]]; then
-            cat "$errf" >&2
-            rm -f "$errf"
+            cat "$holder_errf" >&2
+            holder_restore
             return 0
         fi
         if [[ "$rc" -eq 3 || "$rc" -eq 4 ]] && [[ -n "$force" || "$kind_flag" == container ]]; then
-            cat "$errf" >&2
-            rm -f "$errf"
+            cat "$holder_errf" >&2
+            holder_restore
             return 0
         fi
-        cat "$errf" >&2
-        rm -f "$errf"
+        cat "$holder_errf" >&2
+        holder_restore
         exit 1
     fi
-    cat "$errf" >&2
-    rm -f "$errf"
+    cat "$holder_errf" >&2
+    holder_restore
     # A local sandbox of the same issue with no flag is ambiguous, as it is with no pool. Only sbx is asked: a
     # listing that fails or a missing sbx is no sandbox, and never blocks the remote holder.
     if [[ "$holder_host" != local && -z "$kind_flag" ]]; then
@@ -1363,10 +1386,16 @@ cmd_serve() {
         holds)
             [[ $# -eq 2 && "$2" =~ ^[1-9][0-9]*$ ]] || short_usage
             ;;
+        env) [[ $# -eq 1 ]] || short_usage ;;
         *) short_usage ;;
     esac
-    case "$1" in add | remove | hosts) script=codeo-pool.sh ;; esac
-    ensure_home
+    case "$1" in
+        add | remove | hosts)
+            script=codeo-pool.sh
+            ensure_home codeo-pool.sh
+            ;;
+        *) ensure_home codeo-serve.sh codeo-pool.sh ;;
+    esac
     run_script "$script" "$@"
 }
 
@@ -2218,6 +2247,26 @@ upd_fetch() {
     fetch_curl -fsSL -o "$2" "$upd_base/$1" 2>/dev/null
 }
 
+# upd_skip: the files (by name) that the release does not hold (a 404 for codeo-serve.sh or codeo-pool.sh under
+# --version): the installed copy is kept and nothing else is done with them.
+declare -A upd_skip=()
+
+# upd_fetch_opt <repo-path> <dest>: like upd_fetch, but returns 2 (and removes <dest>) on HTTP 404 and 1 on any
+# other failure.
+upd_fetch_opt() {
+    local code crc=0
+    code=$(fetch_curl -sSL -o "$2" -w '%{http_code}' "$upd_base/$1" 2>/dev/null) || crc=$?
+    [[ $crc -eq 0 ]] || return 1
+    case "$code" in
+        200) return 0 ;;
+        404)
+            rm -f "$2"
+            return 2
+            ;;
+        *) return 1 ;;
+    esac
+}
+
 # upd_fetch_sums: download $upd_base/SHA256SUMS to $upd_tmp/SHA256SUMS. Returns 0 when it was loaded (HTTP 200) and
 # 1 when the release publishes none (HTTP 404; any body is removed). Any other status, a timeout or any other
 # curl failure is a refusal: a sums file that cannot be told from a missing one must not turn verification off.
@@ -2332,7 +2381,7 @@ upd_swap() {
     local -a names=() srcs=() dests=() moved=()
     mkdir -p "$upd_tmp/old" || die "could not create a temporary directory in $dir"
     for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh; do
-        [[ -z "${upd_hit[$name]-}" ]] || continue
+        [[ -z "${upd_hit[$name]-}" && -z "${upd_skip[$name]-}" ]] || continue
         names+=("$name") srcs+=("$upd_tmp/$name") dests+=("$dir/$name")
     done
     if [[ -n "$upd_man_ok" && -z "${upd_hit[codeo.1]-}" ]]; then
@@ -2459,7 +2508,7 @@ upd_completions() {
 # stderr; one that fails its checksum is a refusal. Needs no script to be present beforehand.
 cmd_update() {
     upd_parse_args "$@"
-    local dir self self_dir f name new_ver
+    local dir self self_dir f name new_ver rc
     dir=$(home_dir)
     SECONDS=0
     upd_color_resolve
@@ -2489,7 +2538,18 @@ cmd_update() {
     fi
     for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-host.sh .devcontainer/codeo-track.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo; do
         name=${f##*/}
-        upd_fetch "$f" "$upd_tmp/$name" || die "could not download $upd_base/$f; nothing changed"
+        if [[ -n "$upd_version" && ( "$name" == codeo-serve.sh || "$name" == codeo-pool.sh ) ]]; then
+            rc=0
+            upd_fetch_opt "$f" "$upd_tmp/$name" || rc=$?
+            if [[ $rc -eq 2 ]]; then
+                [[ -n "$upd_quiet" ]] || echo "codeo: $name is not in $upd_version; the installed one is kept" >&2 || true
+                upd_skip[$name]=1
+                continue
+            fi
+            [[ $rc -eq 0 ]] || die "could not download $upd_base/$f; nothing changed"
+        else
+            upd_fetch "$f" "$upd_tmp/$name" || die "could not download $upd_base/$f; nothing changed"
+        fi
         upd_verify "$f" "$upd_tmp/$name"
         [[ -s "$upd_tmp/$name" ]] || die "$upd_base/$f is empty; nothing changed"
         [[ "$(head -c2 "$upd_tmp/$name")" == "#!" ]] || die "$upd_base/$f is not a script; nothing changed"
@@ -2511,6 +2571,7 @@ cmd_update() {
     local i=0 gets=0 bytes=0 inst size man_size=""
     local -a labels=() rests=() kinds=()
     for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh codeo codeo.1; do
+        [[ -z "${upd_skip[$name]-}" ]] || continue
         i=$((i + 1))
         case "$name" in
             codeo) inst=$self ;;
@@ -2588,7 +2649,9 @@ cmd_update() {
         cp "$upd_tmp/codeo" "$upd_new" || die "could not write beside $self; nothing changed"
         chmod 755 "$upd_new"
     fi
-    chmod 755 "$upd_tmp/codeo-container.sh" "$upd_tmp/codeo-sandbox.sh" "$upd_tmp/codeo-host.sh" "$upd_tmp/codeo-track.sh" "$upd_tmp/codeo-serve.sh" "$upd_tmp/codeo-pool.sh"
+    for name in codeo-container.sh codeo-sandbox.sh codeo-host.sh codeo-track.sh codeo-serve.sh codeo-pool.sh; do
+        [[ -n "${upd_skip[$name]-}" ]] || chmod 755 "$upd_tmp/$name"
+    done
     upd_swap "$dir" "$self"
     upd_new=""
     if [[ -n "$man_size" && -z "$upd_man_ok" ]]; then
@@ -2942,7 +3005,7 @@ It exits 100 for a newer release, the same version with a differing file, a miss
 \fBcodeo serve hosts\fR
 Let the home container start issue containers on this host, and on a pool of hosts.
 Linux, macOS or WSL2 host.
-\fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fBcodeo\-serve\-<owner>\fR volume the home container mounts read-only; run \fBcodeo home\fR first.
+\fBinstall\fR sets up the host service: it needs sshd, adds one restricted key line to \fB~/.ssh/authorized_keys\fR, and fills the \fBcodeo\-serve\-<owner>\fR volume the home container mounts read-only; for a home container without the mount, run \fBcodeo home \-\-rebuild\fR.
 \fBcheck\fR reports whether the service is installed (the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume are present), does not contact \fBsshd\fR, and changes nothing.
 \fBuninstall\fR removes the \fBauthorized_keys\fR line, \fBserve.conf\fR and the volume, or, when a container still uses the volume, the key files on it; nothing else is touched.
 No request words are accepted from the command line; the service answers requests from the home container only.
@@ -2953,6 +3016,7 @@ The pool is the file \fBpool.conf\fR in the serve home (\fB$CODEO_HOME\fR), one 
 \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR act on the host that holds the container.
 \fBauthorize\fR \fItype\fR \fIblob\fR \fIname\fR [\fIlogin\fR] and \fBdeauthorize\fR \fItype\fR \fIblob\fR are the verbs \fBadd\fR and \fBremove\fR run over SSH on the other host.
 \fBholds\fR \fIN\fR is what the holder lookup of \fBcodeo shell\fR, \fBrm\fR and \fBdone\fR asks each host.
+\fBenv\fR prints the docker settings the host recorded; \fBshell\fR and \fBrm\fR on a pool host read it over SSH.
 None of them is run by hand.
 .TP
 \fBcodeo completion\fR \fBbash\fR|\fBzsh\fR
@@ -3037,6 +3101,9 @@ The command also uses it, defaulting to the repository's main branch, to fetch a
 .TP
 .B CODEO_SERVE_HOME
 Where \fBserve.conf\fR and \fBpool.conf\fR live (default \fB$CODEO_HOME\fR, else \fB~/codeo\fR).
+.TP
+.B CODEO_POOL_TIMEOUT
+Seconds a pool host gets to answer a lookup or status call before it is abandoned and reads as \fBdocker did not answer\fR (a positive number; default 20, 0 and anything else is 20).
 .TP
 .B CODEO_SERVE_PORT
 The sshd port the home container connects to (default 22), read by \fBcodeo serve install\fR.

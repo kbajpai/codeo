@@ -33,6 +33,8 @@ printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n'
 chmod +x "$scratch/bin/gh"
 export POOL_CALLS="$scratch/calls" POOL_CTL="$scratch/ctl"
 home="$scratch/home"
+# vsuf: the volume suffix of that serve home (not the default): -<first 8 hex of its SHA-256>.
+vsuf=-$(printf '%s' "$home" | sha256sum | cut -c1-8)
 
 pubkey_blob=AAAAC3NzaC1lZDI1NTE5AAAAIPUBKEYBLOB
 hostkey_blob=AAAAC3NzaC1lZDI1NTE5AAAAIHOSTKEYBLOB
@@ -43,6 +45,7 @@ cat >"$scratch/bin/docker" <<'STUB'
 echo "docker $*" >>"$POOL_CALLS"
 case "$1" in
     image) exit 0 ;;
+    inspect) cat "$POOL_CTL/label" 2>/dev/null || true; exit "$(cat "$POOL_CTL/inspect_rc" 2>/dev/null || echo 0)" ;;
     ps) cat "$POOL_CTL/ps_out" 2>/dev/null || true; exit "$(cat "$POOL_CTL/ps_rc" 2>/dev/null || echo 0)" ;;
     run)
         case "$*" in
@@ -53,6 +56,15 @@ case "$1" in
             *)
                 cat >"$POOL_CTL/run_stdin"
                 echo x >>"$POOL_CTL/runs"
+                if [[ -f "$POOL_CTL/key_owner" ]]; then
+                    # Run the writer's script for real against a scratch volume: /d is rewritten, ls answers the key's
+                    # owner from key_owner and chown only logs its arguments.
+                    mkdir -p "$POOL_CTL/shim" "$POOL_CTL/vol"
+                    printf '#!/bin/bash\necho "-rw------- 1 $(cat "$POOL_CTL/key_owner") 0 Jan 1 00:00 x"\n' >"$POOL_CTL/shim/ls"
+                    printf '#!/bin/bash\necho "chown $*" >>"$POOL_CTL/chown_log"\n' >"$POOL_CTL/shim/chown"
+                    chmod +x "$POOL_CTL/shim/ls" "$POOL_CTL/shim/chown"
+                    PATH="$POOL_CTL/shim:$PATH" bash -c "$(sed "s#/d\\([ /]\\)#$POOL_CTL/vol\\1#g; s#/d\$#$POOL_CTL/vol#" <<<"${*: -1}")" <"$POOL_CTL/run_stdin" || exit 1
+                fi
                 exit "$(cat "$POOL_CTL/run_rc" 2>/dev/null || echo 0)"
                 ;;
         esac
@@ -70,8 +82,12 @@ cat >"$scratch/bin/ssh" <<'STUB'
 case "$*" in
     *deauthorize*) [[ ! -f "$POOL_CTL/ssh_fail_deauthorize" ]] || exit 255 ;;
 esac
+case "$*" in
+    *'serve env'*) [[ ! -f "$POOL_CTL/ssh_env_out" ]] || { cat "$POOL_CTL/ssh_env_out"; exit 0; } ;;
+esac
 h=""
 for a in "$@"; do case "$a" in *@*) h=${a#*@} ;; esac; done
+[[ -z "$h" || ! -f "$POOL_CTL/ssh_hang_$h" ]] || exec sleep 59 # (a hung docker; exec so killing the stub ends the sleep)
 [[ -z "$h" || ! -f "$POOL_CTL/ssh_rc_$h" ]] || exit "$(cat "$POOL_CTL/ssh_rc_$h")"
 if [[ -n "$h" && -f "$POOL_CTL/ssh_out_$h" ]]; then cat "$POOL_CTL/ssh_out_$h"; else cat "$POOL_CTL/ssh_out" 2>/dev/null || true; fi
 exit "$(cat "$POOL_CTL/ssh_rc" 2>/dev/null || echo 0)"
@@ -95,7 +111,7 @@ chmod +x "$scratch/bin/docker" "$scratch/bin/ssh" "$scratch/bin/ssh-keygen" "$sc
 reset() {
     rm -rf "$home" "$POOL_CTL"
     mkdir -p "$home" "$POOL_CTL"
-    printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nname=local\n' >"$home/serve.conf"
+    printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nname=local\nkind=installed\n' >"$home/serve.conf"
     printf 'host.docker.internal ssh-ed25519 LOCALHOSTKEY\n' >"$home/serve.known_hosts"
     printf 'ssh-ed25519 %s codeo-serve\n' "$pubkey_blob" >"$POOL_CTL/pub"
     answer linux b
@@ -117,13 +133,14 @@ run_pool() {
 
 # ssh_calls, docker_calls: the logged calls of that command.
 ssh_calls() { grep '^ssh ' "$POOL_CALLS" || true; }
+ssh_last() { ssh_calls | tail -n 1; }
 docker_calls() { grep '^docker ' "$POOL_CALLS" || true; }
 
 t_add_derives_the_public_key_from_the_volume_only() {
     reset
     run_pool add b eng@10.0.0.5
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    grep -qF 'docker run --rm -v codeo-serve-tester:/d:ro --entrypoint ssh-keygen codeo-dev:codeo-tester-home -y -f /d/id_ed25519' "$POOL_CALLS" ||
+    grep -qF 'docker run --rm -v codeo-serve-tester'"$vsuf"':/d:ro --entrypoint ssh-keygen codeo-dev:codeo-tester-home -y -f /d/id_ed25519' "$POOL_CALLS" ||
         fail "no derivation from the volume: $(docker_calls)"
     if grep -q '^ssh-keygen ' "$POOL_CALLS"; then fail "ssh-keygen ran on the host"; fi
 }
@@ -276,6 +293,85 @@ t_remove_unreachable_host_warns_and_still_removes() {
     [[ ! -s "$home/pool.conf" ]] || fail "the entry is still there: $(cat "$home/pool.conf")"
 }
 
+t_add_refuses_a_duplicate_address_and_port() {
+    reset
+    run_pool add b eng@10.0.0.5
+    answer linux c
+    run_pool add c eng@10.0.0.5
+    [[ "$rc" == 1 && "$err" == *"pool: 10.0.0.5:22 is already in the pool as b"* ]] || fail "same address and port: rc=$rc err=$err"
+    [[ "$(<"$home/pool.conf")" == "b eng 10.0.0.5 22" ]] || fail "pool.conf changed: $(<"$home/pool.conf")"
+    answer linux d
+    run_pool add d eng@10.0.0.5:2200
+    [[ "$rc" == 0 ]] || fail "another port was refused: $err"
+}
+
+t_add_guards_a_missing_trailing_newline() {
+    reset
+    printf 'b eng 10.0.0.5 22' >"$home/pool.conf"
+    printf '10.0.0.5 ssh-ed25519 %s' "$hostkey_blob" >"$home/pool.known_hosts"
+    answer linux c
+    run_pool add c eng@10.0.0.6
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$home/pool.conf")" == $'b eng 10.0.0.5 22\nc eng 10.0.0.6 22' ]] || fail "pool.conf: $(<"$home/pool.conf")"
+    [[ "$(wc -l <"$home/pool.known_hosts" | tr -d ' ')" == 2 ]] || fail "pool.known_hosts: $(<"$home/pool.known_hosts")"
+}
+
+t_add_refuses_wsl1() {
+    reset
+    answer wsl1 b
+    run_pool add b eng@10.0.0.5
+    [[ "$rc" == 1 && "$err" == *"WSL1"*"not supported"* ]] || fail "rc=$rc err=$err"
+    [[ ! -e "$home/pool.conf" ]] || fail "an entry was written"
+    [[ "$err" == *"codeo serve deauthorize ssh-ed25519 $pubkey_blob"* ]] || fail "no manual deauthorize line: $err"
+}
+
+t_an_authorize_only_machine_has_no_local_entry() {
+    reset
+    printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nname=box\n' >"$home/serve.conf"
+    rm -f "$home/serve.known_hosts"
+    printf 'b eng 10.0.0.5 22\n' >"$home/pool.conf"
+    run_pool hosts
+    [[ "$out" == "b eng@10.0.0.5:22" ]] || fail "hosts: $out"
+    printf 'kind=installed\n' >>"$home/serve.conf"
+    run_pool hosts
+    [[ "$out" == $'local eng@host.docker.internal:22\nb eng@10.0.0.5:22' ]] || fail "installed: $out"
+}
+
+t_an_install_from_before_kind_keeps_its_local_line() {
+    reset
+    printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nname=local\n' >"$home/serve.conf"
+    run_pool add b eng@10.0.0.5
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    run_pool hosts
+    [[ "$out" == $'local eng@host.docker.internal:22\nb eng@10.0.0.5:22' ]] || fail "hosts: $out"
+}
+
+t_add_compares_the_address_without_case() {
+    reset
+    run_pool add b eng@host.example
+    answer linux c
+    run_pool add c eng@Host.example
+    [[ "$rc" == 1 && "$err" == *"is already in the pool as b"* ]] || fail "rc=$rc err=$err"
+}
+
+t_a_lone_install_writes_no_pool_conf() {
+    reset
+    run_pool sync
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$POOL_CTL/run_stdin")" == $'0\nhost.docker.internal ssh-ed25519 LOCALHOSTKEY' ]] || fail "stdin: $(<"$POOL_CTL/run_stdin")"
+    # The writer removes the file when it has no lines: an empty pool.conf on the volume would send home-launch.sh down the pool path and end it with "no host service configured".
+    grep -qF 'rm -f /d/pool.conf' "$POOL_CALLS" || fail "the writer does not remove a stale pool.conf"
+    run_pool hosts
+    [[ "$out" == "local eng@host.docker.internal:22" ]] || fail "hosts: $out"
+}
+
+t_add_after_install_writes_the_local_line() {
+    reset
+    run_pool add b eng@10.0.0.5
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$POOL_CTL/run_stdin")" == $'2\nlocal eng host.docker.internal 22\nb eng 10.0.0.5 22\n'* ]] || fail "stdin: $(<"$POOL_CTL/run_stdin")"
+}
+
 t_hosts_lists_local_and_pool() {
     reset
     run_pool add b eng@10.0.0.5
@@ -298,13 +394,29 @@ t_sync_sends_pool_and_known_hosts_on_stdin_only() {
     stdin=$(<"$POOL_CTL/run_stdin")
     [[ "$stdin" == $'2\nlocal eng host.docker.internal 22\nb eng 10.0.0.5 22\nhost.docker.internal ssh-ed25519 LOCALHOSTKEY\n10.0.0.5 ssh-ed25519 '"$hostkey_blob" ]] || fail "stdin: $stdin"
     d=$(docker_calls)
-    [[ "$d" == *'run --rm -i -u 0 -v codeo-serve-tester:/d --entrypoint bash codeo-dev:codeo-tester-home -c '* ]] || fail "docker call: $d"
+    [[ "$d" == *'run --rm -i -u 0 -v codeo-serve-tester'"$vsuf"':/d --entrypoint bash codeo-dev:codeo-tester-home -c '* ]] || fail "docker call: $d"
     [[ "$d" != *10.0.0.5* && "$d" != *LOCALHOSTKEY* && "$d" != *"$hostkey_blob"* && "$d" != *eng* ]] || fail "data in a docker argument: $d"
-    grep -qF 'chown 1000:1000' "$POOL_CALLS" || fail "no chown in the script"
+    grep -qF 'chown "$u:$u"' "$POOL_CALLS" || fail "no chown in the script"
     # Run twice: the same stdin, and without serve.conf there is no local entry.
     rm -f "$home/serve.conf" "$home/serve.known_hosts"
     run_pool sync
     [[ "$(<"$POOL_CTL/run_stdin")" == $'1\nb eng 10.0.0.5 22\n10.0.0.5 ssh-ed25519 '"$hostkey_blob" ]] || fail "stdin without local: $(cat "$POOL_CTL/run_stdin")"
+}
+
+# The sync keeps the key's owner (the image user's id install chose) instead of resetting it to 1000.
+t_sync_chowns_to_the_keys_owner() {
+    reset
+    run_pool add b eng@10.0.0.5
+    echo 1234 >"$POOL_CTL/key_owner"
+    rm -f "$POOL_CTL/chown_log"
+    run_pool sync
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$POOL_CTL/chown_log")" == "chown 1234:1234 $POOL_CTL/vol $POOL_CTL/vol/pool.conf $POOL_CTL/vol/known_hosts" ]] || fail "owner 1234: $(cat "$POOL_CTL/chown_log" 2>&1)"
+    echo x >"$POOL_CTL/key_owner"
+    rm -f "$POOL_CTL/chown_log"
+    run_pool sync
+    [[ "$(<"$POOL_CTL/chown_log")" == "chown 1000:1000 "* ]] || fail "owner x: $(cat "$POOL_CTL/chown_log" 2>&1)"
+    rm -f "$POOL_CTL/key_owner"
 }
 
 t_pool_conf_with_bad_fields_is_refused_on_read() {
@@ -353,8 +465,9 @@ t_add_sync_failure_restores_the_pool_files() {
 t_remove_keeps_shared_host_key_and_authorization() {
     reset
     run_pool add b eng@10.0.0.5
-    answer linux c
-    run_pool add c eng@10.0.0.5
+    # add refuses a second name for one address and port, so a hand-edited pool.conf makes the shared entry.
+    printf 'c eng 10.0.0.5 22\n' >>"$home/pool.conf"
+    printf '10.0.0.5 ssh-ed25519 %s\n' "$hostkey_blob" >>"$home/pool.known_hosts"
     : >"$POOL_CALLS"
     run_pool remove b
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
@@ -371,6 +484,7 @@ pool3() {
     reset
     printf 'b eng 10.0.0.2 22\nc eng 10.0.0.3 2222\nd eng 10.0.0.4 22\n' >"$home/pool.conf"
     : >"$POOL_CALLS"
+    : >"$POOL_CTL/ssh_env_out" # a host that records no docker setting
 }
 
 t_holder_is_local_without_a_pool() {
@@ -393,6 +507,21 @@ t_holder_is_local_when_this_docker_has_it() {
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
     run_pool holder 5
     [[ "$rc" != 0 ]] || fail "codeo-tester-55 matched #5"
+}
+
+t_local_has_counts_a_legacy_container_only_when_it_is_mine() {
+    pool3
+    printf 'codeo-6\n' >"$POOL_CTL/ps_out"
+    run_pool holder 6
+    [[ "$rc" == 0 && "$out" == local ]] || fail "empty label: rc=$rc out=$out err=$err"
+    printf 'TESTER\n' >"$POOL_CTL/label"
+    run_pool holder 6
+    [[ "$rc" == 0 && "$out" == local ]] || fail "own label: rc=$rc out=$out err=$err"
+    printf 'someone-else\n' >"$POOL_CTL/label"
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    run_pool holder 6
+    rm -f "$POOL_CTL/label"
+    [[ "$rc" != 0 ]] || fail "another owner's legacy container was held: $out"
 }
 
 t_holder_names_the_container_for_the_github_login() {
@@ -430,7 +559,7 @@ t_holder_from_the_tracking_comment_is_verified() {
     grep -qx 'track holder 5' "$POOL_CALLS" || fail "tracker not asked: $(cat "$POOL_CALLS")"
 }
 
-t_holder_trusts_local_from_the_tracker_and_ignores_a_bad_name() {
+t_holder_believes_a_tracked_local_only_when_this_machine_lists_it() {
     pool3
     # A tracked local is believed only when this machine's docker says so; it did not, so the pool is asked.
     echo local >"$POOL_CTL/track_out"
@@ -469,6 +598,17 @@ t_holder_falls_back_to_asking_every_host() {
     [[ "$rc" == 0 && "$out" == c ]] || fail "stale tracker: rc=$rc out=$out err=$err"
 }
 
+t_a_down_tracked_host_is_asked_once() {
+    pool3
+    echo b >"$POOL_CTL/track_out"
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    echo 255 >"$POOL_CTL/ssh_rc_10.0.0.2"
+    run_pool holder 5
+    [[ "$rc" == 5 ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$(grep -c '10\.0\.0\.2' "$POOL_CALLS")" == 1 ]] || fail "the tracked host was asked more than once: $(ssh_calls)"
+    [[ "$(grep -c '^ssh ' "$POOL_CALLS")" == 3 ]] || fail "not every host asked once: $(ssh_calls)"
+}
+
 t_holder_names_down_hosts_when_none_holds() {
     pool3
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
@@ -481,6 +621,35 @@ t_holder_names_down_hosts_when_none_holds() {
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
     run_pool holder 5
     [[ "$rc" == 3 && "$err" == *'pool: no pool host holds #5' && "$err" != *skipped* ]] || fail "all answered: rc=$rc err=$err"
+}
+
+t_holder_gives_up_on_a_hung_host_with_exit_5() {
+    pool3
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    : >"$POOL_CTL/ssh_hang_10.0.0.3"
+    local t0 left
+    t0=$(date +%s)
+    CODEO_POOL_TIMEOUT=1 run_pool holder 5
+    [[ "$rc" == 5 && -z "$out" ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$err" == *'codeo: skipped c: docker did not answer'* ]] || fail "no skipped line: $err"
+    [[ "$err" == *'; codeo shell|rm|done 5 --sandbox acts on a local sandbox' ]] || fail "message: $err"
+    (($(date +%s) - t0 < 10)) || fail "took too long"
+    left=$(ps -eo args= | grep -cE '^sleep (59|1)$') || true
+    [[ "$left" == 0 ]] || fail "$left sleep process(es) left behind"
+}
+
+t_holder_bound_needs_no_pkill() {
+    pool3
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    : >"$POOL_CTL/ssh_hang_10.0.0.3"
+    local t0 mirror
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    mirror=$(path_without "$scratch/nopkill" pkill pgrep)
+    t0=$(date +%s)
+    CODEO_POOL_TIMEOUT=1 PATH="$scratch/bin:$mirror" run_pool holder 5
+    [[ "$rc" == 5 ]] || fail "rc=$rc err=$err"
+    (($(date +%s) - t0 < 10)) || fail "took too long without pkill"
 }
 
 t_holder_refuses_when_two_hosts_hold_it() {
@@ -509,19 +678,52 @@ t_run_builds_the_remote_command_from_fixed_words() {
     pool3
     run_pool run c shell 7
     [[ "$rc" == 0 ]] || fail "shell rc=$rc err=$err"
-    [[ "$(ssh_calls)" == "ssh [-t] [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [-p] [2222] [--] [eng@10.0.0.3] [bash -lc 'codeo shell 7 --container']" ]] ||
+    [[ "$(ssh_last)" == "ssh [-t] [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [-p] [2222] [--] [eng@10.0.0.3] [bash -lc 'codeo shell 7 --container']" ]] ||
         fail "shell: $(ssh_calls)"
     : >"$POOL_CALLS"
     run_pool run b rm 7 --force
-    [[ "$(ssh_calls)" == "ssh [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [--] [eng@10.0.0.2] [bash -lc 'codeo rm 7 --force --container']" ]] ||
+    [[ "$(ssh_last)" == "ssh [-o] [BatchMode=yes] [-o] [ConnectTimeout=10] [--] [eng@10.0.0.2] [bash -lc 'codeo rm 7 --force --container']" ]] ||
         fail "rm --force: $(ssh_calls)"
     : >"$POOL_CALLS"
     run_pool run b rm 7
-    [[ "$(ssh_calls)" == *"[bash -lc 'codeo rm 7 --container']" ]] || fail "rm: $(ssh_calls)"
-    [[ "$(ssh_calls)" != *StrictHostKeyChecking* ]] || fail "weakened host key checking"
+    [[ "$(ssh_last)" == *"[bash -lc 'codeo rm 7 --container']" ]] || fail "rm: $(ssh_calls)"
+    [[ "$(ssh_last)" != *StrictHostKeyChecking* ]] || fail "weakened host key checking"
     echo 42 >"$POOL_CTL/ssh_rc"
     run_pool run b rm 7
     [[ "$rc" == 42 ]] || fail "ssh status not returned: $rc"
+}
+
+t_run_applies_the_hosts_docker_settings() {
+    pool3
+    printf 'path=/opt/orbstack/bin\ndocker_host=\ndocker_config=\n' >"$POOL_CTL/ssh_env_out"
+    run_pool run b rm 5
+    [[ "$rc" == 0 ]] || fail "rm rc=$rc err=$err"
+    [[ "$(ssh_calls)" == *'[bash -lc '\''codeo serve env'\'']'* ]] || fail "env not asked: $(ssh_calls)"
+    [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/opt/orbstack/bin:$PATH codeo rm 5 --container'\'']' ]] || fail "rm: $(ssh_last)"
+    [[ "$(ssh_last)" != *DOCKER_* ]] || fail "names another variable: $(ssh_last)"
+    printf 'path=/a/bin:/b\ndocker_host=unix:///run/d.sock\ndocker_config=/cfg\n' >"$POOL_CTL/ssh_env_out"
+    run_pool run b shell 5
+    [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/a/bin:/b:$PATH DOCKER_HOST=unix:///run/d.sock DOCKER_CONFIG=/cfg codeo shell 5 --container'\'']' ]] ||
+        fail "shell: $(ssh_last)"
+    local bad
+    for bad in "path=/a'b" 'docker_host=a b' 'docker_config=$(id)'; do
+        printf '%s\n' "$bad" >"$POOL_CTL/ssh_env_out"
+        : >"$POOL_CALLS"
+        run_pool run b rm 5
+        [[ "$rc" != 0 && "$err" == *"pool: the host's docker setting is not valid"* ]] || fail "accepted '$bad': rc=$rc err=$err"
+        [[ "$(ssh_calls)" != *'codeo rm'* ]] || fail "ran with '$bad': $(ssh_calls)"
+    done
+}
+
+t_remote_run_ignores_banner_lines_in_serve_env() {
+    pool3
+    printf 'Welcome to host\nmotd: x=y\nnew_key=1\npath=/opt/orbstack/bin\ndocker_host=\n' >"$POOL_CTL/ssh_env_out"
+    run_pool run b rm 5
+    [[ "$rc" == 0 ]] || fail "rm rc=$rc err=$err"
+    [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/opt/orbstack/bin:$PATH codeo rm 5 --container'\'']' ]] || fail "rm: $(ssh_last)"
+    run_pool run b shell 5
+    [[ "$rc" == 0 ]] || fail "shell rc=$rc err=$err"
+    [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/opt/orbstack/bin:$PATH codeo shell 5 --container'\'']' ]] || fail "shell: $(ssh_last)"
 }
 
 t_run_rejects_other_verbs_and_flags() {
@@ -546,6 +748,16 @@ t_help_and_usage() {
 }
 
 cases=(
+    t_an_install_from_before_kind_keeps_its_local_line
+    t_add_compares_the_address_without_case
+    t_add_refuses_a_duplicate_address_and_port
+    t_add_guards_a_missing_trailing_newline
+    t_add_refuses_wsl1
+    t_an_authorize_only_machine_has_no_local_entry
+    t_a_lone_install_writes_no_pool_conf
+    t_add_after_install_writes_the_local_line
+    t_local_has_counts_a_legacy_container_only_when_it_is_mine
+    t_sync_chowns_to_the_keys_owner
     t_add_derives_the_public_key_from_the_volume_only
     t_add_runs_authorize_with_the_engineers_login
     t_add_refuses_a_login_that_cannot_be_sent
@@ -568,12 +780,17 @@ cases=(
     t_holder_names_the_container_for_the_github_login
     t_pool_without_a_login_refuses
     t_holder_from_the_tracking_comment_is_verified
-    t_holder_trusts_local_from_the_tracker_and_ignores_a_bad_name
+    t_holder_believes_a_tracked_local_only_when_this_machine_lists_it
     t_holder_falls_back_to_asking_every_host
+    t_a_down_tracked_host_is_asked_once
     t_holder_names_down_hosts_when_none_holds
+    t_holder_gives_up_on_a_hung_host_with_exit_5
+    t_holder_bound_needs_no_pkill
     t_holder_refuses_when_two_hosts_hold_it
     t_holder_names_this_docker_when_it_did_not_answer
     t_run_builds_the_remote_command_from_fixed_words
+    t_run_applies_the_hosts_docker_settings
+    t_remote_run_ignores_banner_lines_in_serve_env
     t_run_rejects_other_verbs_and_flags
     t_help_and_usage
 )

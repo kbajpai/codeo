@@ -37,6 +37,8 @@ chmod +x "$scratch/bin/gh"
 echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
 export CODEO_PROC_VERSION="$scratch/proc_version"
 calls="$scratch/calls"
+# vsuf: the volume suffix of the scratch serve home inst uses (not the default home): -<first 8 hex of its SHA-256>.
+vsuf=-$(printf '%s' "$scratch/ihome" | sha256sum | cut -c1-8)
 export SERVE_CALLS="$calls" SERVE_CTL="$scratch/ctl"
 serve_home="$scratch/home"
 # The stubs log every call and take their behaviour from files in $SERVE_CTL: state (what docker inspect
@@ -56,6 +58,13 @@ case "$1" in
         ;;
     info) cat "$SERVE_CTL/os" 2>/dev/null || echo "Ubuntu 24.04" ;;
     inspect)
+        # An owner label read: the content of $SERVE_CTL/label (none: an empty label). $SERVE_CTL/only names the one
+        # container that exists; without it the state answers for whatever name is asked.
+        if [[ "$*" == *Labels* ]]; then cat "$SERVE_CTL/label" 2>/dev/null || true; exit 0; fi
+        if [[ -f "$SERVE_CTL/only" && "${*: -1}" != "$(cat "$SERVE_CTL/only")" && ! -f "$SERVE_CTL/docker_down" ]]; then
+            echo "Error: No such object: ${*: -1}" >&2
+            exit 1
+        fi
         if [[ -f "$SERVE_CTL/docker_down" ]]; then
             echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2
             exit 1
@@ -74,9 +83,26 @@ case "$1" in
         [[ ! -f "$SERVE_CTL/warn" ]] || echo "WARNING: a docker warning on stderr" >&2
         cat "$SERVE_CTL/state"
         ;;
-    exec) [[ -f "$SERVE_CTL/lock" ]] ;;
+    exec)
+        # exec <name> grep -Eq '^issue: +<n>[[:space:]]*$' <path>: answered from the content of $SERVE_CTL/active. The
+        # older cases only touch $SERVE_CTL/lock: that stands for a lock of whichever issue is asked about.
+        if [[ "$3" == grep ]]; then
+            if [[ -f "$SERVE_CTL/active" ]]; then grep -Eq "$5" "$SERVE_CTL/active"; exit; fi
+            [[ -f "$SERVE_CTL/lock" ]]
+            exit
+        fi
+        [[ -f "$SERVE_CTL/lock" ]]
+        ;;
     ps)
         [[ ! -f "$SERVE_CTL/ps_rc" ]] || exit "$(cat "$SERVE_CTL/ps_rc")"
+        # A name filter (`name=^/<name>$`) lists only that name from $SERVE_CTL/ps.
+        if [[ "$*" == *"name=^/"* ]]; then
+            f="$*"
+            f=${f#*name=^/}
+            f=${f%%\$*}
+            grep -xF "$f" "$SERVE_CTL/ps" 2>/dev/null || true
+            exit 0
+        fi
         cat "$SERVE_CTL/ps" 2>/dev/null || true
         ;;
     image) if [[ "$3" == codeo-dev:codeo-home ]]; then [[ -f "$SERVE_CTL/legacy_image" ]]; else [[ -f "$SERVE_CTL/image" ]]; fi ;;
@@ -93,6 +119,7 @@ case "$1" in
         [[ ! -f "$SERVE_CTL/run_fails" ]] || exit 1
         # The read-only check of the files on the volume succeeds only while the volume holds them.
         case "$*" in
+            *"--entrypoint id "*) cat "$SERVE_CTL/uid" 2>/dev/null || echo 1000; exit 0 ;;
             *":/d:ro"*) [[ -s "$SERVE_CTL/volume" ]]; exit ;;
             *"/d/pool.conf"*) cat >"$SERVE_CTL/sync_stdin"; exit 0 ;;
             *"rm -f /d/id_ed25519"*) : >"$SERVE_CTL/volume"; exit 0 ;;
@@ -124,7 +151,16 @@ echo "git $*" >>"$SERVE_CALLS"
 echo "git_env GIT_TERMINAL_PROMPT=${GIT_TERMINAL_PROMPT-unset}" >>"$SERVE_CALLS"
 for a in "$@"; do
     case "$a" in
-        ls-remote) exit "$(cat "$SERVE_CTL/lsremote_rc" 2>/dev/null || echo 0)" ;;
+        ls-remote)
+            rc=$(cat "$SERVE_CTL/lsremote_rc" 2>/dev/null || echo 0)
+            if [[ "$rc" != 0 && -r "$SERVE_CTL/git_err" ]]; then cat "$SERVE_CTL/git_err" >&2; fi
+            exit "$rc"
+            ;;
+        fetch)
+            rc=$(cat "$SERVE_CTL/fetch_rc" 2>/dev/null || echo 0)
+            if [[ "$rc" != 0 && -r "$SERVE_CTL/git_err" ]]; then cat "$SERVE_CTL/git_err" >&2; fi
+            exit "$rc"
+            ;;
         cat-file) exit "$(cat "$SERVE_CTL/catfile_rc" 2>/dev/null || echo 0)" ;;
     esac
 done
@@ -152,7 +188,7 @@ mk_nodocker() {
     for t in "$scratch/bin"/*; do
         [[ "${t##*/}" == docker ]] || ln -s "$t" "$d/${t##*/}"
     done
-    for t in bash dirname basename mktemp rm cat tail head mv cp chmod id env sleep tr grep sed awk date mkdir ln touch printf cut sort wc tee readlink kill ps ls find sh hostname; do
+    for t in bash dirname basename mktemp rm cat tail head mv cp chmod id env sleep tr grep sed awk date mkdir ln touch printf cut sort wc tee readlink kill ps ls find sh hostname shasum sha256sum; do
         if [[ ! -e "$d/$t" ]] && command -v "$t" >/dev/null 2>&1; then ln -s "$(command -v "$t")" "$d/$t"; fi
     done
     echo "$d"
@@ -225,7 +261,7 @@ t_valid_requests_pass_validation() {
 
 t_unknown_verb_refused() {
     local c
-    for c in 'shell 5' 'rm 5' 'docker ps' 'bash' 'START 5 b' 'install'; do
+    for c in 'shell 5' 'rm 5' 'docker ps' 'bash' 'START 5 b' 'install' 'env'; do
         expect_refused "$c"
     done
 }
@@ -289,6 +325,32 @@ t_start_branch_not_on_origin_refused() {
     [[ "$(<"$calls")" != *codeo-container* ]] || fail "started the container: $(<"$calls")"
 }
 
+t_lsremote_network_failure_is_a_failure_not_a_refusal() {
+    echo 128 >"$SERVE_CTL/lsremote_rc"
+    echo 'fatal: unable to access' >"$SERVE_CTL/git_err"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 && "$err" == "serve: failed: could not reach origin: fatal: unable to access" ]] || fail "rc=$rc err=$err"
+}
+
+t_lsremote_missing_ref_is_still_refused() {
+    echo 2 >"$SERVE_CTL/lsremote_rc"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 2 && "$err" == "serve: refused: branch is not on origin" ]] || fail "rc=$rc err=$err"
+}
+
+t_fetch_failure_is_a_failure() {
+    echo 128 >"$SERVE_CTL/fetch_rc"
+    echo 'fatal: Authentication failed' >"$SERVE_CTL/git_err"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 && "$err" == "serve: failed: could not reach origin: fatal: Authentication failed" ]] || fail "rc=$rc err=$err"
+}
+
+t_a_timed_out_check_is_a_failure() {
+    echo 124 >"$SERVE_CTL/lsremote_rc"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 && "$err" == "serve: failed: could not reach origin"* ]] || fail "rc=$rc err=$err"
+}
+
 t_start_branch_without_init_refused() {
     echo 128 >"$SERVE_CTL/catfile_rc"
     req "start 5 feat/5-x"
@@ -304,7 +366,7 @@ t_start_runs_only_container_issue() {
     n=$(grep -c '^codeo-container.sh ' "$calls" || true)
     [[ "$n" == 1 ]] || fail "container script ran $n times"
     grep -qx 'codeo-container.sh issue 5 feat/5-x --login-from-serve' "$calls" || fail "wrong container call: $(<"$calls")"
-    if grep -v -e '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 test ' "$calls"; then
+    if grep -v -e '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 grep ' "$calls"; then
         fail "an unexpected command ran"
     fi
     grep -q 'ls-remote' "$calls" || fail "no ls-remote"
@@ -340,7 +402,21 @@ t_start_reports_started_when_lock_taken() {
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     [[ "$out" == *"lock: took the lock for #5 on feat/5-x"* ]] || fail "progress missing: $out"
     [[ "$out" == *$'\n'"serve: started codeo-tester-5" ]] || fail "no started line: $out"
-    grep -q '^docker exec codeo-tester-5 test -s /workspaces/codeo-5/.codeo/active$' "$calls" || fail "no lock check: $(<"$calls")"
+    grep -qF "docker exec codeo-tester-5 grep -Eq ^issue: +#?5[[:space:]]*\$ /workspaces/codeo-5/.codeo/active" "$calls" || fail "no lock check: $(<"$calls")"
+}
+
+t_lock_for_another_issue_is_not_a_lock() {
+    : >"$SERVE_CTL/lock" # present in both halves: only the grep decides
+    printf 'branch: x\nissue:   7\n' >"$SERVE_CTL/active"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 && "$err" == "serve: failed: the container started but its lock was not taken" ]] || fail "other issue: rc=$rc err=$err"
+    printf 'branch: x\nissue:   5\n' >"$SERVE_CTL/active"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 0 && "$out" == *"serve: started codeo-tester-5" ]] || fail "own issue: rc=$rc out=$out err=$err"
+    printf 'branch: x\nissue: #5\n' >"$SERVE_CTL/active"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 0 && "$out" == *"serve: started codeo-tester-5" ]] || fail "issue: #5: rc=$rc out=$out err=$err"
+    rm -f "$SERVE_CTL/active" "$SERVE_CTL/lock"
 }
 
 t_start_without_lock_fails() {
@@ -553,14 +629,113 @@ t_install_writes_one_restricted_line() {
     [[ "$n" == 1 ]] || fail "want one line, got $n"
     want="restrict,command=\"CODEO_SERVE_HOME=$scratch/ihome bash $serve request\" ssh-ed25519 AAAAFAKEPUB1 codeo-serve"
     [[ "$(<"$ak")" == "$want" ]] || fail "line is: $(<"$ak")"
-    [[ "$(stat -c %a "$ak")" == 600 && "$(stat -c %a "$scratch/ssh")" == 700 ]] || fail "modes: $(stat -c %a "$ak") $(stat -c %a "$scratch/ssh")"
+    [[ "$(mode_of "$ak")" == 600 && "$(mode_of "$scratch/ssh")" == 700 ]] || fail "modes: $(mode_of "$ak") $(mode_of "$scratch/ssh")"
     grep -qx 'repo_url=https://example.invalid/codeo.git' "$conf" || fail "no repo_url: $(<"$conf")"
     grep -qx "container_script=$repo/.devcontainer/codeo-container.sh" "$conf" || fail "no container_script: $(<"$conf")"
     { grep -qx "user=$(id -un)" "$conf" && grep -qx 'port=22' "$conf"; } || fail "no user or port: $(<"$conf")"
-    grep -q '^docker run --rm -i .*-v codeo-serve-tester:/d ' "$calls" || fail "no volume write: $(<"$calls")"
+    grep -q '^docker run --rm -i .*-v codeo-serve-tester'"$vsuf"':/d ' "$calls" || fail "no volume write: $(<"$calls")"
     grep -q 'BEGIN OPENSSH' "$SERVE_CTL/run_stdin" || fail "the key did not travel on stdin"
     grep -q 'AAAAHOSTKEY' "$SERVE_CTL/run_stdin" || fail "no host key on stdin"
     [[ ! -e "$scratch/ssh/id_ed25519" ]] || fail "private key left in the ssh directory"
+}
+
+t_install_chowns_to_the_images_uid() {
+    inst_reset
+    echo 1234 >"$SERVE_CTL/uid"
+    inst install
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(sed -n 5p "$SERVE_CTL/run_stdin")" == 1234 ]] || fail "uid line: $(head -6 "$SERVE_CTL/run_stdin")"
+    grep -q 'chown "\$uid:\$uid"' "$calls" || fail "the script does not chown to the uid: $(<"$calls")"
+    ! grep -q 'chown 1000:1000 /d /d/id_ed25519' "$calls" || fail "a fixed owner remains"
+    inst_reset
+    echo x >"$SERVE_CTL/uid"
+    inst install
+    [[ "$(sed -n 5p "$SERVE_CTL/run_stdin")" == 1000 ]] || fail "non-digit uid: $(head -6 "$SERVE_CTL/run_stdin")"
+    rm -f "$SERVE_CTL/uid"
+}
+
+t_the_key_line_is_restricted_and_has_nothing_else() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    local ak="$scratch/ssh/authorized_keys" line want_re
+    [[ -f "$ak" ]] || {
+        fail "no authorized_keys written"
+        return
+    }
+    [[ "$(wc -l <"$ak" | tr -d ' ')" == 1 ]] || fail "not exactly one line: $(<"$ak")"
+    line=$(head -n 1 "$ak")
+    # restrict is the whole option set besides command: no from=, no no-pty, nothing else.
+    want_re='^restrict,command="CODEO_SERVE_HOME='"$scratch"'/ihome bash '"$serve"' request" ssh-ed25519 [A-Za-z0-9+/=]+ codeo-serve$'
+    [[ "$line" =~ $want_re ]] || fail "the key line is not the restricted forced command: $line"
+    inst install
+    [[ "$(wc -l <"$ak" | tr -d ' ')" == 1 ]] || fail "a second install wrote a second line: $(<"$ak")"
+}
+
+t_default_home_keeps_the_volume_name() {
+    inst_reset
+    local h="$scratch/defhome"
+    mkdir -p "$h/codeo"
+    : >"$calls"
+    rc=0
+    env -u CODEO_SERVE_HOME -u CODEO_HOME HOME="$h" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    grep -q '^docker run --rm -i .* -v codeo-serve-tester:/d ' "$calls" || fail "default home renamed the volume: $(<"$calls")"
+}
+
+# inst_home <home> <subcommand>: inst with CODEO_SERVE_HOME unset and CODEO_HOME set to <home>.
+inst_home() {
+    : >"$calls"
+    rc=0
+    env -u CODEO_SERVE_HOME CODEO_HOME="$1" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" "$2" >"$scratch/out" 2>"$scratch/err" || rc=$?
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+}
+
+t_a_second_codeo_home_gets_its_own_volume() {
+    inst_reset
+    mkdir -p "$scratch/a" "$scratch/b"
+    local va vb ka
+    inst_home "$scratch/a" install
+    [[ "$rc" == 0 ]] || fail "a: rc=$rc err=$err"
+    va=$(grep '^docker run --rm -i ' "$calls" | sed -n '1s/.* -v \(codeo-serve-tester[^: ]*\):\/d .*/\1/p')
+    ka=$(<"$scratch/ssh/authorized_keys")
+    inst_home "$scratch/b" install
+    [[ "$rc" == 0 ]] || fail "b: rc=$rc err=$err"
+    vb=$(grep '^docker run --rm -i ' "$calls" | sed -n '1s/.* -v \(codeo-serve-tester[^: ]*\):\/d .*/\1/p')
+    [[ "$va" =~ ^codeo-serve-tester-[0-9a-f]{8}$ ]] || fail "a volume: $va"
+    [[ "$vb" =~ ^codeo-serve-tester-[0-9a-f]{8}$ ]] || fail "b volume: $vb"
+    [[ "$va" != "$vb" ]] || fail "both installs use $va"
+    grep -qxF "$ka" "$scratch/ssh/authorized_keys" || fail "the second install touched the first line: $(<"$scratch/ssh/authorized_keys")"
+    inst_home "$scratch/a" check
+    [[ "$out" == *"volume $va: "* ]] || fail "a check: $out"
+    inst_home "$scratch/b" check
+    [[ "$out" == *"volume $vb: "* ]] || fail "b check: $out"
+}
+
+t_a_missing_hash_tool_refuses_a_non_default_home() {
+    inst_reset
+    local nodocker t home_before
+    nodocker="$scratch/nohash"
+    rm -rf "$nodocker"
+    mkdir -p "$nodocker"
+    for t in "$scratch/bin"/*; do ln -s "$t" "$nodocker/${t##*/}"; done
+    for t in bash dirname basename mktemp rm cat tail head mv cp chmod id env sleep tr grep sed awk date mkdir ln touch printf cut sort wc tee readlink kill ps ls find sh hostname; do
+        if [[ ! -e "$nodocker/$t" ]] && command -v "$t" >/dev/null 2>&1; then ln -s "$(command -v "$t")" "$nodocker/$t"; fi
+    done
+    rm -f "$nodocker/shasum" "$nodocker/sha256sum"
+    : >"$calls"
+    rc=0
+    env -u CODEO_SERVE_HOME CODEO_HOME="$scratch/a" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$nodocker" "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
+    err=$(<"$scratch/err")
+    [[ "$rc" != 0 ]] || fail "install went on without a hash tool"
+    [[ "$err" == *"need shasum or sha256sum to name the volume"* ]] || fail "no refusal text: $err"
+    ! grep -q '^docker run' "$calls" || fail "a volume was written: $(<"$calls")"
 }
 
 t_install_is_idempotent() {
@@ -617,7 +792,7 @@ t_uninstall_removes_only_its_line() {
     inst uninstall
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     [[ "$(<"$scratch/ssh/authorized_keys")" == $'ssh-rsa AAAAOTHER me@laptop\nrestrict,command="bash /x/other.sh" ssh-ed25519 AAAAZ other-tool\ncommand="echo hi" ssh-ed25519 AAAA other codeo-serve' ]] || fail "authorized_keys: $(<"$scratch/ssh/authorized_keys")"
-    grep -q '^docker volume rm codeo-serve-tester$' "$calls" || fail "no volume rm: $(<"$calls")"
+    grep -q '^docker volume rm codeo-serve-tester'"$vsuf"'$' "$calls" || fail "no volume rm: $(<"$calls")"
 }
 
 # The refused-volume cases: a container (the home container) still uses the volume, so `docker volume rm`
@@ -630,7 +805,7 @@ t_uninstall_empties_a_volume_that_is_in_use() {
     inst uninstall
     rm -f "$SERVE_CTL/rm_refused"
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    [[ "$out" == *"serve: the volume codeo-serve-tester is still used by a container and has been emptied; remove it with 'docker volume rm codeo-serve-tester' after removing the home container"* ]] || fail "no emptied line: $out"
+    [[ "$out" == *"serve: the volume codeo-serve-tester$vsuf is still used by a container and has been emptied; remove it with 'docker volume rm codeo-serve-tester$vsuf' after removing the home container"* ]] || fail "no emptied line: $out"
     [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf is still there"
     [[ ! -s "$scratch/ssh/authorized_keys" ]] || fail "the line is still there: $(<"$scratch/ssh/authorized_keys")"
     local run_line
@@ -662,30 +837,48 @@ t_uninstall_warns_when_the_key_may_remain() {
     [[ "$rc" != 0 && "$err" == "serve: "*"key may still be on the volume"* ]] || fail "rc=$rc err=$err"
 }
 
+t_a_trailing_slash_names_the_same_volume() {
+    local d
+    inst_reset
+    inst check
+    d=$out
+    CODEO_SERVE_HOME="$scratch/ihome/" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+        CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+        "$bash_abs" "$serve" check >"$scratch/out" 2>/dev/null || true
+    [[ "$(<"$scratch/out")" == *"volume codeo-serve-tester$vsuf: "* ]] || fail "slash, non-default: $(<"$scratch/out")"
+    # the default home, with and without a slash, has no suffix
+    for h in "$HOME/codeo" "$HOME/codeo/" "$HOME/codeo//"; do
+        CODEO_SERVE_HOME="$h" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
+            CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" \
+            "$bash_abs" "$serve" check >"$scratch/out" 2>/dev/null || true
+        [[ "$(<"$scratch/out")" == *"volume codeo-serve-tester: "* ]] || fail "default $h: $(<"$scratch/out")"
+    done
+}
+
 t_check_reports_missing_parts() {
     inst_reset
     inst check
     [[ "$rc" == 1 ]] || fail "empty: rc=$rc"
-    [[ "$out" == $'platform: linux\nauthorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester: missing\nhome container: not found' ]] || fail "empty: $out"
+    [[ "$out" == $'platform: linux\nauthorized_keys line: missing\nserve.conf: missing\nvolume codeo-serve-tester'"$vsuf"$': missing\nhome container: not found' ]] || fail "empty: $out"
     inst install
     inst check
     [[ "$rc" == 0 ]] || fail "installed: rc=$rc out=$out"
-    [[ "$out" == $'platform: linux\nauthorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester: present\nhome container: not found' ]] || fail "installed: $out"
+    [[ "$out" == $'platform: linux\nauthorized_keys line: present\nserve.conf: present\nvolume codeo-serve-tester'"$vsuf"$': present\nhome container: not found' ]] || fail "installed: $out"
     rm "$SERVE_CTL/volume"
     inst check
-    [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester: missing"$'\n'"home container: not found" ]] || fail "no volume: rc=$rc out=$out"
+    [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester$vsuf: missing"$'\n'"home container: not found" ]] || fail "no volume: rc=$rc out=$out"
 }
 
 t_check_reports_the_home_container_mount() {
     inst_reset
     inst install
-    echo "codeo-gh-tester codeo-serve-tester " >"$SERVE_CTL/state"
+    echo "codeo-gh-tester codeo-serve-tester$vsuf " >"$SERVE_CTL/state"
     inst check
-    [[ "$rc" == 0 && "$out" == *$'\n'"home container codeo-tester-home: mounts codeo-serve-tester" ]] || fail "mounted: rc=$rc out=$out"
+    [[ "$rc" == 0 && "$out" == *$'\n'"home container codeo-tester-home: mounts codeo-serve-tester$vsuf" ]] || fail "mounted: rc=$rc out=$out"
     grep -q "^docker inspect --format {{range .Mounts}}{{.Name}} {{end}} codeo-tester-home\$" "$calls" || fail "no mounts inspect: $(<"$calls")"
     echo "codeo-gh-tester " >"$SERVE_CTL/state"
     inst check
-    [[ "$rc" == 1 && "$out" == *$'\n'"home container codeo-tester-home: does not mount codeo-serve-tester; run codeo home --rebuild" ]] || fail "unmounted: rc=$rc out=$out"
+    [[ "$rc" == 1 && "$out" == *$'\n'"home container codeo-tester-home: does not mount codeo-serve-tester$vsuf; run codeo home --rebuild" ]] || fail "unmounted: rc=$rc out=$out"
     rm -f "$SERVE_CTL/state"
 }
 
@@ -810,12 +1003,12 @@ t_install_needs_the_pool_script_before_any_change() {
     [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/home2/serve.conf" && ! -e "$SERVE_CTL/volume" ]] || fail "install changed something before it refused"
 }
 
-t_install_saves_known_hosts_and_syncs_the_pool() {
+t_install_saves_known_hosts_and_syncs_the_pool() { # a lone install lists no local line
     inst_reset
     inst install
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     [[ "$(<"$scratch/ihome/serve.known_hosts")" == "host.docker.internal ssh-ed25519 AAAAHOSTKEY" ]] || fail "serve.known_hosts: $(cat "$scratch/ihome/serve.known_hosts" 2>&1)"
-    [[ "$(<"$SERVE_CTL/sync_stdin")" == $'1\nlocal '"$(id -un)"$' host.docker.internal 22\nhost.docker.internal ssh-ed25519 AAAAHOSTKEY' ]] || fail "sync stdin: $(cat "$SERVE_CTL/sync_stdin" 2>&1)"
+    [[ "$(<"$SERVE_CTL/sync_stdin")" == $'0\nhost.docker.internal ssh-ed25519 AAAAHOSTKEY' ]] || fail "sync stdin: $(cat "$SERVE_CTL/sync_stdin" 2>&1)"
 }
 
 t_start_survives_a_lost_client() {
@@ -845,11 +1038,11 @@ t_check_and_install_see_an_emptied_volume() {
     inst install
     : >"$SERVE_CTL/volume"
     inst check
-    [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester: missing"$'\n'"home container: not found" ]] || fail "emptied volume: rc=$rc out=$out"
+    [[ "$rc" == 1 && "$out" == *"volume codeo-serve-tester$vsuf: missing"$'\n'"home container: not found" ]] || fail "emptied volume: rc=$rc out=$out"
     rm -f "$SERVE_CTL/run_stdin"
     inst install
     [[ "$out" == "serve: installed" && -s "$SERVE_CTL/run_stdin" ]] || fail "install did not refill: out=$out"
-    grep -q '^docker run --rm -v codeo-serve-tester:/d:ro --entrypoint bash codeo-dev:codeo-tester-home -c test -s /d/client.conf && test -s /d/id_ed25519$' "$calls" || fail "no read-only check: $(<"$calls")"
+    grep -q '^docker run --rm -v codeo-serve-tester'"$vsuf"':/d:ro --entrypoint bash codeo-dev:codeo-tester-home -c test -s /d/client.conf && test -s /d/id_ed25519$' "$calls" || fail "no read-only check: $(<"$calls")"
 }
 
 t_drop_line_keeps_mode_and_other_lines() {
@@ -859,12 +1052,48 @@ t_drop_line_keeps_mode_and_other_lines() {
     chmod 600 "$scratch/ssh/authorized_keys"
     inst install
     local ino
-    ino=$(stat -c %i "$scratch/ssh/authorized_keys")
+    ino=$(inode_of "$scratch/ssh/authorized_keys")
     inst uninstall
-    [[ "$(stat -c %a "$scratch/ssh/authorized_keys")" == 600 ]] || fail "mode: $(stat -c %a "$scratch/ssh/authorized_keys")"
+    [[ "$(mode_of "$scratch/ssh/authorized_keys")" == 600 ]] || fail "mode: $(mode_of "$scratch/ssh/authorized_keys")"
     [[ "$(<"$scratch/ssh/authorized_keys")" == "ssh-rsa AAAAOTHER me@laptop" ]] || fail "content"
-    [[ "$(stat -c %i "$scratch/ssh/authorized_keys")" != "$ino" ]] || fail "rewritten in place, not replaced"
+    [[ "$(inode_of "$scratch/ssh/authorized_keys")" != "$ino" ]] || fail "rewritten in place, not replaced"
     [[ "$(ls "$scratch/ssh")" == authorized_keys ]] || fail "temporary file left: $(ls "$scratch/ssh")"
+}
+
+# mode_of <path>: the octal permission bits of a path, on GNU (stat -c) or BSD (stat -f; GNU's -f is a different, successful query).
+mode_of() {
+    stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"
+}
+
+# inode_of <path>: the inode number, on GNU (stat -c) or BSD (stat -f).
+inode_of() {
+    stat -c %i "$1" 2>/dev/null || stat -f %i "$1"
+}
+
+t_drop_line_keeps_a_symlinked_authorized_keys() {
+    inst_reset
+    mkdir -p "$scratch/ssh" "$scratch/dotfiles"
+    printf 'ssh-rsa AAAAOTHER me@laptop\n' >"$scratch/dotfiles/authorized_keys"
+    ln -s "$scratch/dotfiles/authorized_keys" "$scratch/ssh/authorized_keys"
+    inst install
+    grep -c 'codeo-serve' "$scratch/dotfiles/authorized_keys" >/dev/null || fail "install did not write through the link"
+    chmod 640 "$scratch/dotfiles/authorized_keys"
+    inst uninstall
+    [[ -L "$scratch/ssh/authorized_keys" ]] || fail "the symlink was replaced by a regular file"
+    [[ "$(readlink "$scratch/ssh/authorized_keys")" == "$scratch/dotfiles/authorized_keys" ]] || fail "link target changed"
+    [[ "$(<"$scratch/dotfiles/authorized_keys")" == "ssh-rsa AAAAOTHER me@laptop" ]] || fail "target content: $(<"$scratch/dotfiles/authorized_keys")"
+    [[ "$(mode_of "$scratch/dotfiles/authorized_keys")" == 640 ]] || fail "target mode: $(mode_of "$scratch/dotfiles/authorized_keys")"
+}
+
+t_drop_line_keeps_a_non_600_mode() {
+    inst_reset
+    mkdir -p "$scratch/ssh"
+    printf 'ssh-rsa AAAAOTHER me@laptop\n' >"$scratch/ssh/authorized_keys"
+    inst install
+    chmod 644 "$scratch/ssh/authorized_keys"
+    inst uninstall
+    [[ "$(<"$scratch/ssh/authorized_keys")" == "ssh-rsa AAAAOTHER me@laptop" ]] || fail "content"
+    [[ "$(mode_of "$scratch/ssh/authorized_keys")" == 644 ]] || fail "mode: $(mode_of "$scratch/ssh/authorized_keys")"
 }
 
 t_uninstall_without_docker_says_so() {
@@ -873,8 +1102,8 @@ t_uninstall_without_docker_says_so() {
     local nodocker="$scratch/nodocker" t
     rm -rf "$nodocker"
     mkdir -p "$nodocker"
-    for t in bash dirname basename mktemp rm cat tail mv chmod id env sleep tr; do
-        ln -s "$(command -v "$t")" "$nodocker/$t"
+    for t in bash dirname basename mktemp rm cat tail mv chmod id env sleep tr ls readlink shasum sha256sum; do
+        if command -v "$t" >/dev/null 2>&1; then ln -s "$(command -v "$t")" "$nodocker/$t"; fi
     done
     ln -s "$scratch/bin/uname" "$nodocker/uname"
     ln -s "$scratch/bin/gh" "$nodocker/gh"
@@ -882,7 +1111,7 @@ t_uninstall_without_docker_says_so() {
     CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" PATH="$nodocker" "$bash_abs" "$serve" uninstall >"$scratch/out" 2>"$scratch/err" || rc=$?
     out=$(<"$scratch/out")
     err=$(<"$scratch/err")
-    [[ "$rc" == 0 && "$out" == $'serve: docker not found; the volume codeo-serve-tester was not checked\nserve: uninstalled' ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$rc" == 0 && "$out" == $'serve: docker not found; the volume codeo-serve-tester'"$vsuf"$' was not checked\nserve: uninstalled' ]] || fail "rc=$rc out=$out err=$err"
 }
 
 # The service runs under sshd without the engineer's environment, where gh cannot read a macOS keychain: a request names the
@@ -899,7 +1128,7 @@ t_owner_is_the_recorded_login() {
         PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 && "$(tail -n 1 "$scratch/out")" == "serve: started codeo-ann-lee-example-5" ]] || fail "rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
     grep -q ' OWNER=unset$' "$calls" || fail "the container script was given an owner: $(<"$calls")"
-    grep -qx 'docker exec codeo-ann-lee-example-5 test -s /workspaces/codeo-5/.codeo/active' "$calls" || fail "lock check: $(<"$calls")"
+    grep -qxF 'docker exec codeo-ann-lee-example-5 grep -Eq ^issue: +#?5[[:space:]]*$ /workspaces/codeo-5/.codeo/active' "$calls" || fail "lock check: $(<"$calls")"
 }
 
 # request_uses_recorded_login: gh fails, serve.conf records alice: start, status and holds all name codeo-alice-<N>.
@@ -1081,6 +1310,51 @@ verb() {
     err=$(<"$scratch/err")
 }
 
+t_deauthorize_forgets_the_pool_name() {
+    inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "name not recorded"
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    if grep -q '^name=' "$scratch/ihome/serve.conf"; then fail "name remains: $(<"$scratch/ihome/serve.conf")"; fi
+    grep -qx 'owner=tester' "$scratch/ihome/serve.conf" || fail "owner lost"
+}
+
+t_authorize_warns_on_docker_desktop_in_wsl2() {
+    inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    echo "Linux version 5.15.0-microsoft-standard-WSL2 (gcc)" >"$scratch/proc_version"
+    echo "Docker Desktop" >"$SERVE_CTL/os"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$err" == *"serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution"* ]] || fail "no warning: $err"
+    [[ "$out" == *"serve: platform wsl2"* ]] || fail "out=$out"
+    rm -f "$SERVE_CTL/os"
+}
+
+t_wsl1_is_not_reported_as_wsl2() {
+    inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    echo "Linux version 4.4.0-19041-Microsoft (Microsoft@Microsoft.com)" >"$scratch/proc_version"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    [[ "$rc" == 0 && "$out" == *"serve: platform wsl1"* ]] || fail "authorize: rc=$rc out=$out err=$err"
+    inst_reset
+    inst install
+    echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
+    [[ "$rc" != 0 && "$err" == *"WSL1"*"not supported"* ]] || fail "install: rc=$rc err=$err"
+    [[ ! -e "$scratch/ihome/serve.conf" && ! -e "$scratch/ssh" ]] || fail "install wrote something"
+}
+
+t_install_records_kind_installed() {
+    inst_reset
+    inst install
+    grep -qx 'kind=installed' "$scratch/ihome/serve.conf" || fail "no kind=installed: $(<"$scratch/ihome/serve.conf")"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    grep -qx 'kind=installed' "$scratch/ihome/serve.conf" || fail "authorize dropped kind: $(<"$scratch/ihome/serve.conf")"
+}
+
 t_authorize_adds_one_restricted_line() {
     inst_reset
     printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
@@ -1090,7 +1364,7 @@ t_authorize_adds_one_restricted_line() {
     want="restrict,command=\"CODEO_SERVE_HOME=$scratch/ihome bash $serve request\" ssh-ed25519 AAAAPOOLKEY1 codeo-serve"
     [[ "$(<"$ak")" == "$want" ]] || fail "line is: $(<"$ak")"
     [[ "$(<"$ak")" == 'restrict,command="'* ]] || fail "not restricted"
-    [[ "$(stat -c %a "$ak")" == 600 ]] || fail "mode $(stat -c %a "$ak")"
+    [[ "$(mode_of "$ak")" == 600 ]] || fail "mode $(mode_of "$ak")"
     ! grep -q '^docker volume\|^docker run\|^docker image' "$calls" || fail "touched a volume or image: $(<"$calls")"
 }
 
@@ -1195,7 +1469,7 @@ t_deauthorize_removes_only_that_key() {
     grep -q 'ssh-ed25519 AAAAPOOLKEY1 codeo-serve' "$ak" && fail "the key is still there"
     grep -q 'AAAAPOOLKEY2 codeo-serve' "$ak" || fail "the other key is gone: $(<"$ak")"
     grep -qx 'ssh-rsa AAAAPOOLKEY1 me@laptop' "$ak" || fail "a foreign line with the same blob was removed: $(<"$ak")"
-    [[ "$(stat -c %a "$ak")" == 600 ]] || fail "mode"
+    [[ "$(mode_of "$ak")" == 600 ]] || fail "mode"
     verb deauthorize ssh-ed25519 AAAAPOOLKEY1
     [[ "$rc" == 0 ]] || fail "deauthorize of an absent key: rc=$rc"
 }
@@ -1214,6 +1488,57 @@ t_holds_reports_present_and_absent() {
     echo 3 >"$SERVE_CTL/ps_rc"
     verb holds 7
     [[ "$rc" == 1 ]] || fail "docker cannot answer: rc=$rc"
+}
+
+t_holds_finds_a_legacy_container_of_mine() {
+    inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    echo codeo-5 >"$SERVE_CTL/ps"
+    verb holds 5
+    [[ "$rc" == 0 && "$out" == "serve: holds codeo-5" ]] || fail "empty label: rc=$rc out=$out err=$err"
+    printf 'TESTER\n' >"$SERVE_CTL/label"
+    verb holds 5
+    [[ "$rc" == 0 && "$out" == "serve: holds codeo-5" ]] || fail "own label: rc=$rc out=$out err=$err"
+    rm -f "$SERVE_CTL/label"
+}
+
+t_a_legacy_container_of_another_owner_is_not_held() {
+    inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    echo codeo-5 >"$SERVE_CTL/ps"
+    printf 'someone-else\n' >"$SERVE_CTL/label"
+    verb holds 5
+    [[ "$rc" == 0 && "$out" == "serve: none" ]] || fail "holds: rc=$rc out=$out err=$err"
+    echo codeo-5 >"$SERVE_CTL/only"
+    echo true >"$SERVE_CTL/state"
+    : >"$SERVE_CTL/lock"
+    req "status 5"
+    rm -f "$SERVE_CTL/label" "$SERVE_CTL/only"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 missing" ]] || fail "status: rc=$rc out=$out"
+}
+
+t_status_finds_a_legacy_container_of_mine() {
+    echo codeo-5 >"$SERVE_CTL/only"
+    echo true >"$SERVE_CTL/state"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-5 running lock not taken" ]] || fail "running: rc=$rc out=$out"
+    : >"$SERVE_CTL/lock"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-5 running lock taken" ]] || fail "locked: rc=$rc out=$out"
+    echo false >"$SERVE_CTL/state"
+    req "status 5"
+    rm -f "$SERVE_CTL/only"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-5 stopped" ]] || fail "stopped: rc=$rc out=$out"
+}
+
+t_env_prints_the_recorded_docker_settings() {
+    inst_reset
+    printf 'owner=tester\npath=/opt/x/bin\ndocker_host=unix:///s.sock\n' >"$scratch/ihome/serve.conf"
+    verb env
+    [[ "$rc" == 0 && "$out" == $'path=/opt/x/bin\ndocker_host=unix:///s.sock\ndocker_config=' ]] || fail "env: rc=$rc out=$out"
+    printf 'path=/opt/x bin\n' >"$scratch/ihome/serve.conf"
+    verb env
+    [[ "$rc" != 0 && -z "$out" ]] || fail "bad path accepted: rc=$rc out=$out"
 }
 
 t_holds_rejects_bad_number() {
@@ -1248,15 +1573,31 @@ t_start_exports_track_host_name() {
     grep -qx 'trackhost=unset' "$calls" || fail "absent name left it set: $(<"$calls")"
 }
 
-t_start_under_the_name_local_exports_the_machine_hostname() {
+# The machine's hostname comes from a stub hostname (not the real tool or uname), so the case needs no host tool.
+hostname_case() {
+    printf '#!/bin/bash\ncat "$SERVE_CTL/hostname"\n' >"$scratch/bin/hostname"
+    chmod +x "$scratch/bin/hostname"
     printf 'repo_url=https://example.invalid/codeo.git\ncontainer_script=%s\nowner=tester\nname=local\n' "$scratch/home/codeo-container.sh" >"$scratch/home/serve.conf"
     : >"$SERVE_CTL/lock"
+    echo thishost.lan >"$SERVE_CTL/hostname"
     req 'start 9 feat/9-x'
-    local want
-    want=$({ hostname || uname -n; } 2>/dev/null)
-    [[ -n "$want" && "$want" != local ]] || want=thishost
-    grep -qx "trackhost=$want" "$calls" || fail "hostname not exported: $(<"$calls")"
+    grep -qx 'trackhost=thishost.lan' "$calls" || fail "hostname not exported: $(<"$calls")"
     if grep -qx 'trackhost=local' "$calls"; then fail "local was exported"; fi
+    rm -f "$scratch/bin/hostname"
+}
+
+t_start_under_the_name_local_exports_the_machine_hostname() {
+    hostname_case
+}
+
+# The same case with the real hostname tool hidden from PATH.
+t_the_hostname_case_does_not_need_a_hostname_tool() {
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    local mirror=$scratch/nohostname
+    run_path="$scratch/bin:$(path_without "$mirror" hostname)"
+    hostname_case
+    run_path=
 }
 
 # A stub hostname answers from $SERVE_CTL/hostname; the dotted, mixed-case name is exported as is, an unusable one is dropped.
@@ -1277,7 +1618,129 @@ t_start_under_local_exports_a_dotted_mixed_case_hostname() {
     rm -f "$scratch/bin/hostname"
 }
 
+t_a_second_start_for_the_same_issue_is_refused_while_the_first_runs() {
+    sleep 30 &
+    local holder=$!
+    mkdir "$serve_home/.start-5.lock"
+    echo "$holder" >"$serve_home/.start-5.lock/pid"
+    : >"$SERVE_CTL/lock"
+    req 'start 5 feat/5-x'
+    kill "$holder" 2>/dev/null || true
+    wait "$holder" 2>/dev/null || true
+    rm -rf "$serve_home/.start-5.lock"
+    [[ "$rc" == 1 && "$err" == "serve: failed: a start for #5 is already running" ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$calls")" != *codeo-container* ]] || fail "started the container: $(<"$calls")"
+}
+
+t_a_stale_start_lock_is_taken_over() {
+    mkdir "$serve_home/.start-5.lock"
+    echo 999999 >"$serve_home/.start-5.lock/pid"
+    : >"$SERVE_CTL/lock"
+    req 'start 5 feat/5-x'
+    [[ "$rc" == 0 && "$out" == *"serve: started"* ]] || fail "dead pid: rc=$rc out=$out err=$err"
+    mkdir "$serve_home/.start-5.lock"
+    req 'start 5 feat/5-x'
+    [[ "$rc" == 0 && "$out" == *"serve: started"* ]] || fail "no pid file: rc=$rc out=$out err=$err"
+}
+
+t_a_start_removes_its_lock_when_it_ends() {
+    : >"$SERVE_CTL/lock"
+    req 'start 5 feat/5-x'
+    [[ "$rc" == 0 ]] || fail "start: rc=$rc err=$err"
+    [[ ! -e "$serve_home/.start-5.lock" ]] || fail "the lock stayed after a start"
+    echo 1 >"$SERVE_CTL/container_rc"
+    req 'start 5 feat/5-x'
+    [[ "$rc" == 1 ]] || fail "failed start: rc=$rc err=$err"
+    [[ ! -e "$serve_home/.start-5.lock" ]] || fail "the lock stayed after a failed start"
+    echo 2 >"$SERVE_CTL/lsremote_rc"
+    req 'start 5 feat/5-x'
+    [[ "$rc" == 2 ]] || fail "refused start: rc=$rc err=$err"
+    [[ ! -e "$serve_home/.start-5.lock" ]] || fail "the lock stayed after a refused start"
+}
+
+t_starts_for_different_issues_do_not_block_each_other() {
+    sleep 30 &
+    local holder=$!
+    mkdir "$serve_home/.start-5.lock"
+    echo "$holder" >"$serve_home/.start-5.lock/pid"
+    : >"$SERVE_CTL/lock"
+    req 'start 6 feat/6-x'
+    kill "$holder" 2>/dev/null || true
+    wait "$holder" 2>/dev/null || true
+    rm -rf "$serve_home/.start-5.lock"
+    [[ "$rc" == 0 && "$out" == *"serve: started"* ]] || fail "start 6: rc=$rc out=$out err=$err"
+}
+
+t_a_lock_with_no_pid_is_held_for_a_moment() {
+    local holder lock="$serve_home/.start-5.lock"
+    sleep 30 &
+    holder=$!
+    mkdir "$lock"
+    : >"$SERVE_CTL/lock"
+    (
+        sleep 0.3
+        echo "$holder" >"$lock/pid"
+    ) &
+    rc=0
+    SSH_ORIGINAL_COMMAND='start 5 feat/5-x' CODEO_SERVE_HOME="$serve_home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=1 \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    err=$(<"$scratch/err")
+    kill "$holder" 2>/dev/null || true
+    wait 2>/dev/null || true
+    rm -rf "$lock"
+    [[ "$rc" == 1 && "$err" == "serve: failed: a start for #5 is already running" ]] || fail "rc=$rc err=$err"
+}
+
+t_an_unwritable_serve_home_is_not_reported_as_running() {
+    : >"$serve_home/.start-5.lock" # nothing can be made at that path
+    req 'start 5 feat/5-x'
+    rm -f "$serve_home/.start-5.lock"
+    [[ "$rc" == 1 && "$err" == "serve: failed: cannot create the start lock" ]] || fail "rc=$rc err=$err"
+}
+
+# A stub mv stands in for the loser of the take-over race: just before the mv of the stale lock, another request
+# replaces the lock with its own live one. The service must notice, put that lock back and answer running. This proves
+# the moved lock is checked and restored; it does not prove the (narrow) window between that check and a later mkdir.
+t_the_loser_of_a_stale_takeover_leaves_the_winners_lock() {
+    local holder lock="$serve_home/.start-5.lock" realmv
+    realmv=$(command -v mv)
+    sleep 30 &
+    holder=$!
+    echo "$holder" >"$SERVE_CTL/winner_pid"
+    mkdir "$lock"
+    echo 999999 >"$lock/pid"
+    printf '#!/bin/bash\nif [[ "$1" == *.start-5.lock && ! -e "$SERVE_CTL/mvdone" ]]; then\n    : >"$SERVE_CTL/mvdone"; rm -rf "$1"; mkdir "$1"; cat "$SERVE_CTL/winner_pid" >"$1/pid"\nfi\nexec %s "$@"\n' "$realmv" >"$scratch/bin/mv"
+    chmod +x "$scratch/bin/mv"
+    : >"$SERVE_CTL/lock"
+    req 'start 5 feat/5-x'
+    rm -f "$scratch/bin/mv"
+    local kept="" leftovers
+    [[ ! -r "$lock/pid" ]] || kept=$(<"$lock/pid")
+    leftovers=$(ls -A "$serve_home" | grep -c 'start-5.lock.stale' || true)
+    kill "$holder" 2>/dev/null || true
+    wait "$holder" 2>/dev/null || true
+    rm -rf "$lock"
+    [[ "$rc" == 1 && "$err" == "serve: failed: a start for #5 is already running" ]] || fail "rc=$rc err=$err"
+    [[ "$kept" == "$holder" ]] || fail "the winner's lock was lost: pid '$kept', want $holder"
+    [[ "$leftovers" == 0 ]] || fail "a moved lock was left behind"
+    [[ "$(<"$calls")" != *codeo-container* ]] || fail "started the container: $(<"$calls")"
+}
+
 cases=(
+    t_status_finds_a_legacy_container_of_mine
+    t_holds_finds_a_legacy_container_of_mine
+    t_a_legacy_container_of_another_owner_is_not_held
+    t_the_key_line_is_restricted_and_has_nothing_else
+    t_lock_for_another_issue_is_not_a_lock
+    t_a_trailing_slash_names_the_same_volume
+    t_install_chowns_to_the_images_uid
+    t_a_lock_with_no_pid_is_held_for_a_moment
+    t_an_unwritable_serve_home_is_not_reported_as_running
+    t_the_loser_of_a_stale_takeover_leaves_the_winners_lock
+    t_a_second_start_for_the_same_issue_is_refused_while_the_first_runs
+    t_a_stale_start_lock_is_taken_over
+    t_a_start_removes_its_lock_when_it_ends
+    t_starts_for_different_issues_do_not_block_each_other
     t_start_under_local_exports_a_dotted_mixed_case_hostname
     t_ping_answers_ok
     t_start_rejects_bad_number
@@ -1286,6 +1749,7 @@ cases=(
     t_status_rejects_extra_words
     t_valid_requests_pass_validation
     t_unknown_verb_refused
+    t_env_prints_the_recorded_docker_settings
     t_empty_or_interactive_refused
     t_refusal_runs_nothing
     t_newline_and_control_chars_refused
@@ -1294,6 +1758,10 @@ cases=(
     t_start_without_config_refused
     t_start_branch_not_on_origin_refused
     t_start_branch_without_init_refused
+    t_lsremote_network_failure_is_a_failure_not_a_refusal
+    t_lsremote_missing_ref_is_still_refused
+    t_fetch_failure_is_a_failure
+    t_a_timed_out_check_is_a_failure
     t_start_runs_only_container_issue
     t_start_container_gets_the_service_repo_and_a_clean_env
     t_start_existing_container_refused_like_issue
@@ -1305,6 +1773,10 @@ cases=(
     t_install_refuses_off_linux
     t_install_accepts_darwin
     t_install_accepts_wsl2
+    t_deauthorize_forgets_the_pool_name
+    t_authorize_warns_on_docker_desktop_in_wsl2
+    t_wsl1_is_not_reported_as_wsl2
+    t_install_records_kind_installed
     t_install_records_path_and_docker_host
     t_install_macos_writes_a_credential_free_docker_config
     t_install_warns_on_docker_desktop_in_wsl2
@@ -1312,6 +1784,9 @@ cases=(
     t_conf_values_with_bad_characters_are_refused
     t_check_prints_platform
     t_install_writes_one_restricted_line
+    t_default_home_keeps_the_volume_name
+    t_a_second_codeo_home_gets_its_own_volume
+    t_a_missing_hash_tool_refuses_a_non_default_home
     t_install_is_idempotent
     t_install_key_not_in_arguments
     t_install_and_check_use_the_legacy_home_image
@@ -1348,6 +1823,8 @@ cases=(
     t_install_records_the_owner
     t_install_ignores_an_older_owner_record
     t_drop_line_keeps_mode_and_other_lines
+    t_drop_line_keeps_a_symlinked_authorized_keys
+    t_drop_line_keeps_a_non_600_mode
     t_uninstall_without_docker_says_so
     t_authorize_adds_one_restricted_line
     t_authorize_is_idempotent
@@ -1363,6 +1840,7 @@ cases=(
     t_request_refuses_authorize_deauthorize_holds
     t_start_exports_track_host_name
     t_start_under_the_name_local_exports_the_machine_hostname
+    t_the_hostname_case_does_not_need_a_hostname_tool
     t_status_ignores_a_docker_warning_on_stderr
     t_status_tells_a_missing_container_from_a_docker_that_cannot_answer
     t_authorize_without_docker_refuses_before_writing

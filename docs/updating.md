@@ -141,7 +141,7 @@ Afterwards, restart every open Claude Code session, so it loads the updated plug
 
 ## Updating the codeo host command
 
-A project with containers also runs `codeo update` on the host after a plugin update. In codeo's own repository it downloads the highest release tag (`vX.Y.Z`, never `main`), or the release `--version <tag>` names (`v1.0.13` or `1.0.13`); the command of any other project downloads from that project's base branch, looks up no tag and refuses `--version` (exit 2). Either way it installs `codeo`, its six scripts (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`, `codeo-serve.sh` and `codeo-pool.sh`) and its man page `codeo.1`. See [.devcontainer/README.md](../.devcontainer/README.md) for the full reference. `codeo update --version <tag>` for a release that predates `codeo-serve.sh` fails, because that file is missing from the release; the same holds for `codeo-pool.sh`.
+A project with containers also runs `codeo update` on the host after a plugin update. In codeo's own repository it downloads the highest release tag (`vX.Y.Z`, never `main`), or the release `--version <tag>` names (`v1.0.13` or `1.0.13`); the command of any other project downloads from that project's base branch, looks up no tag and refuses `--version` (exit 2). Either way it installs `codeo`, its six scripts (`codeo-container.sh`, `codeo-sandbox.sh`, `codeo-host.sh`, `codeo-track.sh`, `codeo-serve.sh` and `codeo-pool.sh`) and its man page `codeo.1`. See [.devcontainer/README.md](../.devcontainer/README.md) for the full reference. `codeo update --version <tag>` for a release that predates `codeo-serve.sh` or `codeo-pool.sh` keeps the installed copy of that script and says so; see below.
 
 A host in the pool of hosts that starts issue containers ([A pool of hosts](../.devcontainer/README.md#a-pool-of-hosts)) runs `codeo update` before `codeo serve add` enrols it: `add` asks the host's own `codeo` to authorize the key, and a `codeo` that predates the pool does not know that verb.
 
@@ -170,15 +170,15 @@ Run it with no arguments and it prints one line per file, in the order `codeo-co
 
 ```
 $ codeo update
-Get:1 codeo-container.sh [41.2 kB]
-Get:2 codeo-sandbox.sh [18.7 kB]
+Get:1 codeo-container.sh [43.4 kB]
+Get:2 codeo-sandbox.sh [33.0 kB]
 Hit:3 codeo-host.sh
-Get:4 codeo-track.sh [9.4 kB]
-Get:5 codeo-serve.sh [22.3 kB]
-Get:6 codeo-pool.sh [14.1 kB]
-Get:7 codeo [96.3 kB]
-Get:8 codeo.1 [11.8 kB]
-Fetched 7 files (198.6 kB) in 2s
+Get:4 codeo-track.sh [26.8 kB]
+Get:5 codeo-serve.sh [48.1 kB]
+Get:6 codeo-pool.sh [32.9 kB]
+Get:7 codeo [149.5 kB]
+Get:8 codeo.1 [19.0 kB]
+Fetched 7 files (352.7 kB) in 2s
 codeo v1.0.13 → v1.0.14
 ```
 
@@ -195,20 +195,24 @@ When the version is the same but a file differs, the last line is `codeo v1.0.14
 
 ```
 $ codeo update --check
-Would get:1 codeo-container.sh [41.2 kB]
-Would get:2 codeo-sandbox.sh [18.7 kB]
+Would get:1 codeo-container.sh [43.4 kB]
+Would get:2 codeo-sandbox.sh [33.0 kB]
 Hit:3 codeo-host.sh
-Would get:4 codeo-track.sh [9.4 kB]
-Would get:5 codeo-serve.sh [22.3 kB]
-Would get:6 codeo-pool.sh [14.1 kB]
-Would get:7 codeo [96.3 kB]
-Would get:8 codeo.1 [11.8 kB]
-Would fetch 7 files (198.6 kB)
+Would get:4 codeo-track.sh [26.8 kB]
+Would get:5 codeo-serve.sh [48.1 kB]
+Would get:6 codeo-pool.sh [32.9 kB]
+Would get:7 codeo [149.5 kB]
+Would get:8 codeo.1 [19.0 kB]
+Would fetch 7 files (352.7 kB)
 codeo v1.0.13 → v1.0.14
 7 files would change; run codeo update
 $ echo $?
 100
 ```
+
+If you run the host service with a `CODEO_HOME` or `CODEO_SERVE_HOME` other than the default, this release names its key volume `codeo-serve-<owner>-<8 hex>` instead of `codeo-serve-<owner>`: until you re-run `codeo serve install` and `codeo home --rebuild`, `codeo serve check` reports the volume missing and the pool sync stops with `cannot read the key on the volume; run codeo serve install first`; the old volume is left behind, and `docker volume rm codeo-serve-<owner>` removes it once no container uses it (for another project, `<codename>-serve-<owner>`). The default home keeps its volume.
+
+`codeo update --version <tag>` for a tag older than the host service or the pool, which has no `codeo-serve.sh` or `codeo-pool.sh` (a `404` for either), does not fail: it prints `codeo: <script> is not in <tag>; the installed one is kept` for each and keeps the installed copy, and the file is left out of the `Get`, `Hit` and `Fetched` counts; any other failure to download them still ends with `nothing changed`.
 
 `-q` (`--quiet`) prints only errors. The notes are silenced too, the completion notes (`the <shell> completion was not updated`, `HOME is not set; the bash and zsh completions were not updated`) among them, so a successful run prints nothing; errors still print, and the exit status is unchanged. `--color=auto|always|never` colours the `Get`, `Hit` and version lines: `auto`, the default, colours a terminal and not a pipe, and `NO_COLOR` set to anything turns `auto` off. The progress is plain lines even on a terminal.
 

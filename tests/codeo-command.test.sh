@@ -94,6 +94,9 @@ d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
 echo "ctx=${CODEO_CONTEXT-} img=${CODEO_SBX_IMAGE-} checkout=${CODEO_CHECKOUT-} sbx=${CODEO_SBX-}" >"$d/env"
 [[ ! -e "$d/curl_fail" ]] || exit 22
+for a in "$@"; do
+    if grep -qxF -- "${a##*/}" "$d/missing" 2>/dev/null; then exit 22; fi
+done
 while [[ $# -gt 0 ]]; do
     if [[ "$1" == -o ]]; then
         if [[ -e "$d/curl_body" ]]; then cp "$d/curl_body" "$2"; else printf '#!/bin/bash\n[[ "${1-}" != holder ]] || echo local\nexit 0\n' >"$2"; fi
@@ -292,6 +295,34 @@ t_serve_downloads_missing_script() {
     [[ -x "$cm_home/codeo-serve.sh" ]] || fail "not installed executable"
 }
 
+t_codeo_issue_does_not_need_codeo_serve_sh() {
+    cm_setup "$current"
+    rm -f "$cm_home/codeo-serve.sh" "$cm_home/codeo-pool.sh"
+    printf 'codeo-serve.sh\ncodeo-pool.sh\n' >"$cm_dir/missing"
+    cm_run issue 5 fix/x
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "codeo-container.sh issue 5 fix/x pwd=$cm_home"
+    ! grep -q 'codeo-serve.sh\|codeo-pool.sh' "$cm_dir/calls" || fail "fetched a serve script: $(cat "$cm_dir/calls")"
+}
+
+t_codeo_serve_needs_it() {
+    cm_setup "$current"
+    rm -f "$cm_home/codeo-serve.sh"
+    printf 'codeo-serve.sh\n' >"$cm_dir/missing"
+    cm_run serve check
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == *"could not download "*"/codeo-serve.sh" ]] || fail "stderr: $cm_err"
+}
+
+t_serve_pool_verbs_fetch_only_the_pool_script() {
+    cm_setup "$current"
+    rm -f "$cm_home/codeo-serve.sh" "$cm_home/codeo-pool.sh"
+    printf 'codeo-serve.sh\n' >"$cm_dir/missing"
+    cm_run serve hosts
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ -x "$cm_home/codeo-pool.sh" ]] || fail "pool script not fetched"
+}
+
 t_runs_from_any_directory() {
     cm_setup "$current"
     cd "$cm_dir/h"
@@ -389,9 +420,10 @@ t_first_use_downloads() {
     cm_run home
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     local f
-    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh .devcontainer/codeo-serve.sh; do
+    for f in .devcontainer/codeo-container.sh .sbx/codeo-sandbox.sh; do
         grep -q "^curl --connect-timeout 10 --max-time 60 -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/$f\$" "$cm_dir/calls" || fail "no download of $f"
     done
+    ! grep -q 'codeo-serve.sh\|codeo-pool.sh' "$cm_dir/calls" || fail "home fetched a serve script"
     [[ -f "$cm_home/codeo-container.sh" && -f "$cm_home/codeo-sandbox.sh" ]] || fail "scripts not installed"
 }
 
@@ -2734,6 +2766,34 @@ t_update_version_flag_picks_a_release() {
     done
 }
 
+t_update_version_older_than_the_pool_keeps_the_installed_script() {
+    update_setup "$current"
+    printf '#!/bin/bash\n# old serve\n' >"$cm_home/codeo-serve.sh"
+    printf '#!/bin/bash\n# old pool\n' >"$cm_home/codeo-pool.sh"
+    echo 404 >"$cm_dir/status_codeo-serve.sh"
+    echo 404 >"$cm_dir/status_codeo-pool.sh"
+    cm_run update --version v1.0.14
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ "$cm_err" == *"codeo: codeo-serve.sh is not in v1.0.14; the installed one is kept"* ]] || fail "no serve note: $cm_err"
+    [[ "$cm_err" == *"codeo: codeo-pool.sh is not in v1.0.14; the installed one is kept"* ]] || fail "no pool note: $cm_err"
+    grep -q 'old serve' "$cm_home/codeo-serve.sh" || fail "serve script replaced"
+    grep -q 'old pool' "$cm_home/codeo-pool.sh" || fail "pool script replaced"
+    grep -q 'new codeo-container.sh' "$cm_home/codeo-container.sh" || fail "container script not replaced"
+    grep -q 'new codeo-track.sh' "$cm_home/codeo-track.sh" || fail "tracker not replaced"
+    grep -q 'codeo v.* → v' <<<"$cm_out" || fail "no version line: $cm_out"
+}
+
+t_update_version_still_dies_for_another_missing_file() {
+    update_setup "$current"
+    echo 404 >"$cm_dir/status_codeo-track.sh"
+    local before
+    before=$(update_snapshot)
+    cm_run update --version v1.0.14
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == *"nothing changed" ]] || fail "stderr: $cm_err"
+    [[ "$(update_snapshot)" == "$before" ]] || fail "installed files changed"
+}
+
 t_update_unknown_release_refused() {
     update_setup "$current"
     local before
@@ -4316,6 +4376,7 @@ t_shell_uses_a_tty_and_runs_on_the_holder() {
 #!/bin/bash
 d=${0%/bin/*}
 echo "ssh $*" >>"$d/calls"
+case "$*" in *'serve env'*) exit 0 ;; esac # the host records no docker setting
 cat "$d/ssh_out"
 STUB
     chmod +x "$cm_dir/bin/ssh"
@@ -4323,6 +4384,15 @@ STUB
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     expect_call "ssh -t -o BatchMode=yes -o ConnectTimeout=10 -- eng@10.0.0.2 bash -lc 'codeo shell 5 --container'"
     expect_no_script
+}
+
+t_a_pool_conf_without_the_pool_script_says_so_and_goes_local() {
+    cm_setup "$current"
+    rm -f "$cm_home/codeo-pool.sh"
+    printf 'b eng 10.0.0.2 22\n' >"$cm_home/pool.conf"
+    cm_run shell 5
+    [[ "$cm_err" == *"codeo: pool.conf exists but codeo-pool.sh is not installed; run codeo serve hosts to fetch it"* ]] || fail "no note: $cm_err"
+    ! grep -q 'codeo-pool.sh' "$cm_dir/calls" || fail "the pool script was called"
 }
 
 t_shell_runs_on_the_holder_from_the_home() {
@@ -4340,6 +4410,33 @@ t_shell_runs_on_the_holder_from_the_home() {
 # expect_no_script_but_pool: no container or sandbox script and no docker call was made.
 expect_no_script_but_pool() {
     ! grep -qE '^(codeo-container|codeo-sandbox)\.sh |^docker ' "$cm_dir/calls" || fail "ran locally: $(cat "$cm_dir/calls")"
+}
+
+# A TERM while the holder lookup runs leaves no .holder-err file in the home directory (and exits 143).
+t_pool_holder_removes_its_temp_file_on_interrupt() {
+    cm_setup "$current"
+    cat >"$cm_home/codeo-pool.sh" <<'STUB'
+#!/bin/bash
+d=${0%/home/*}
+: >"$d/holder_started"
+sleep 2
+echo local
+STUB
+    chmod +x "$cm_home/codeo-pool.sh"
+    local pid st=0 i
+    (exec env -i HOME="$cm_dir/h" STUB_LOGIN=alice CODEO_HOME="$cm_home" PATH="$cm_dir/bin:$cm_dir/sys" CODEO_REPO_URL="$cm_repo" \
+        "$bash_abs" "$script" shell 5 >"$cm_dir/out" 2>"$cm_dir/err") &
+    pid=$!
+    for i in $(seq 1 50); do
+        [[ -e "$cm_dir/holder_started" ]] && break
+        sleep 0.1
+    done
+    [[ -e "$cm_dir/holder_started" ]] || fail "the holder lookup never started: $(cat "$cm_dir/err")"
+    [[ -n "$(ls -A "$cm_home" | grep '^\.holder-err' || true)" ]] || fail "no temp file while the lookup ran"
+    kill -TERM "$pid" 2>/dev/null || true
+    wait "$pid" || st=$?
+    [[ "$st" -eq 143 ]] || fail "exit $st, want 143"
+    [[ -z "$(ls -A "$cm_home" | grep '^\.holder-err' || true)" ]] || fail "temp file left behind: $(ls -A "$cm_home")"
 }
 
 t_shell_local_holder_is_today() {
@@ -5264,6 +5361,9 @@ cases=(
     t_serve_pool_bad_arguments_are_usage_errors
     t_serve_downloads_missing_pool_script
     t_serve_downloads_missing_script
+    t_codeo_issue_does_not_need_codeo_serve_sh
+    t_codeo_serve_needs_it
+    t_serve_pool_verbs_fetch_only_the_pool_script
     t_runs_from_any_directory
     t_issue_with_branch
     t_issue_accepts_valid_branch
@@ -5490,6 +5590,8 @@ cases=(
     t_done_unsaved_work_still_refuses
     t_shell_uses_a_tty_and_runs_on_the_holder
     t_shell_runs_on_the_holder_from_the_home
+    t_a_pool_conf_without_the_pool_script_says_so_and_goes_local
+    t_pool_holder_removes_its_temp_file_on_interrupt
     t_shell_local_holder_is_today
     t_remote_holder_does_not_win_over_a_local_sandbox
     t_failed_lookup_with_a_local_sandbox_stops_for_an_unanswered_or_ambiguous_holder
@@ -5540,6 +5642,8 @@ cases=(
     t_update_downloads_the_highest_release_tag
     t_update_version_flag_picks_a_release
     t_update_unknown_release_refused
+    t_update_version_older_than_the_pool_keeps_the_installed_script
+    t_update_version_still_dies_for_another_missing_file
     t_update_unreadable_releases_refused
     t_update_raw_url_is_the_whole_base
     t_update_adopted_project_follows_its_base_branch

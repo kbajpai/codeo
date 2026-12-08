@@ -277,7 +277,7 @@ assert_eq "CODEO_MACHINE wins" refs/codeo/live/104/alice/laptop "$(refs)"
 new_world; clone_with_lock 104 web abcdef0123456789
 run beat --force
 assert_eq "web" refs/heads/codeo-live/104/alice/web-abcdef01 "$(git -C "$origin" for-each-ref --format='%(refname)' refs/heads/codeo-live/)"
-host_label=$(hostname | sed 's/[^A-Za-z0-9._-]/-/g')
+host_label=$({ hostname || uname -n; } 2>/dev/null | sed 's/[^A-Za-z0-9._-]/-/g')
 new_world; clone_with_lock 104 local
 run beat --force
 assert_eq "local" "refs/codeo/live/104/alice/$host_label" "$(refs)"

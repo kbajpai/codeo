@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 11
+# codeo-template: 26
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -77,6 +77,7 @@ ENVIRONMENT
   CODEO_SERVE_HOME  where serve.conf, pool.conf and the known_hosts files live (default $CODEO_HOME, else ~/codeo)
   CODEO_HOME        the codeo home when CODEO_SERVE_HOME is not set
   Who the containers belong to is your GitHub login, as gh api user answers it; CODEO_OWNER is not read.
+  CODEO_POOL_TIMEOUT seconds a pool host gets to answer holder's lookup before it is abandoned (a positive number of seconds; default 20, 0 and anything else is 20)
   CODEO_TRACK       the codeo-track.sh holder reads the tracking comment with (default: the one beside this script)
   CODEO_REPO_URL    the repository whose issue comments holder reads (default https://github.com/kbajpai/codeo.git)
 
@@ -150,11 +151,31 @@ owner_slug() {
 serve_volume=""
 home_image=""
 legacy_home_image="codeo-dev:codeo-home"
+# serve_suffix <serve home>: empty for the default home ($HOME/codeo), else "-" and the first 8 hex characters of the
+# SHA-256 of the home's path, so installs with different homes keep separate volumes. The same text is in codeo-serve.sh,
+# codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
+serve_suffix() {
+    local sum home=$1
+    # Trailing slashes name the same directory (a lone / stays).
+    while [[ "$home" == ?*/ ]]; do home=${home%/}; done
+    [[ "$home" != "$HOME/codeo" ]] || return 0
+    if command -v shasum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$home" | shasum -a 256) || sum=''
+    elif command -v sha256sum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$home" | sha256sum) || sum=''
+    else
+        sum=''
+    fi
+    # Callers run this in a command substitution and must test its status: an empty hash would share one volume.
+    [[ -n "$sum" ]] || { echo 'need shasum or sha256sum to name the volume' >&2; return 1; }
+    printf -- '-%s' "${sum:0:8}"
+}
 init_names() {
-    local slug raw
+    local slug raw sfx
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
-    serve_volume="codeo-serve-$slug"
+    sfx=$(serve_suffix "$(serve_home)") || exit 1
+    serve_volume="codeo-serve-$slug$sfx"
     home_image="codeo-dev:codeo-$slug-home"
 }
 choose_image() {
@@ -171,13 +192,20 @@ need_docker() {
 }
 
 # The fixed script that writes the pool to the volume. A constant: the pool and the host keys reach it only on stdin.
-# stdin holds the number of pool.conf lines, those lines, and then known_hosts to the end.
+# stdin holds the number of pool.conf lines, those lines, and then known_hosts to the end. With no lines, no pool.conf is
+# left on the volume (an empty one would turn the single-host path off). The files go to the owner of
+# the volume's key (what install chowned it to: the image user's id); with no key, or an owner that is not digits, 1000.
 # shellcheck disable=SC2016 # the dollar signs are for the container's shell
-sync_script='set -e; umask 077; IFS= read -r n; : >/d/pool.conf
+sync_script='set -e; umask 077; IFS= read -r n; rm -f /d/pool.conf
+if [ "$n" -gt 0 ]; then : >/d/pool.conf; fi
 while [ "$n" -gt 0 ]; do IFS= read -r l; printf "%s\n" "$l" >>/d/pool.conf; n=$((n - 1)); done
 cat >/d/known_hosts
-chmod 600 /d/pool.conf /d/known_hosts
-chown 1000:1000 /d /d/pool.conf /d/known_hosts'
+f=/d/known_hosts
+if [ -f /d/pool.conf ]; then f="/d/pool.conf $f"; fi
+chmod 600 $f
+u=$(ls -ln /d/id_ed25519 2>/dev/null | awk "{print \$3}")
+case "$u" in "" | *[!0-9]*) u=1000 ;; esac
+chown "$u:$u" /d $f'
 
 pool_conf() { echo "$(serve_home)/pool.conf"; }
 pool_known_hosts() { echo "$(serve_home)/pool.known_hosts"; }
@@ -206,10 +234,14 @@ pool_lines() {
     done <"$f"
 }
 
-# local_entry: print "<user> <port>" of this machine's service, or nothing when it has no serve.conf.
+# local_entry: print "<user> <port>" of this machine's service, or nothing when `install` did not set it up here (a
+# serve.conf written by `authorize` alone has no kind=installed line, and makes the machine a pool host, not a member).
 local_entry() {
-    local u p
+    local u p k
     [[ -f "$(serve_home)/serve.conf" ]] || return 0
+    # An install from before kind= was recorded has serve.known_hosts, which only install writes.
+    k=$(conf_value kind)
+    [[ "$k" == installed || ( -z "$k" && -f "$(serve_known_hosts)" ) ]] || return 0
     u=$(conf_value user)
     p=$(conf_value port)
     valid_user "$u" && valid_port "$p" || die "serve.conf has no usable user and port"
@@ -236,7 +268,8 @@ cmd_sync() {
     need_local_key
     need_docker
     lu=$(local_entry) || exit 1
-    if [[ -n "$lu" ]]; then
+    # A pool of this machine alone is the single-host path: local is written only beside another host.
+    if [[ -n "$lu" && -n "$entries" ]]; then
         lp=${lu#* }
         lu=${lu% *}
         lines="local $lu host.docker.internal $lp"$'\n'
@@ -290,6 +323,12 @@ restore_pool() {
     rm -rf "$1"
 }
 
+# end_newline <file>: a file that does not end in a newline gets one, so the next line is not glued to its last.
+end_newline() {
+    [[ -s "$1" && -n "$(tail -c1 "$1")" ]] || return 0
+    printf '\n' >>"$1"
+}
+
 # cmd_add <name> <user>@<address>[:<port>]
 cmd_add() {
     local name=$1 target=$2 user address port=22 rest entries answer line platform="" hk_type="" hk_blob="" authorized=""
@@ -315,8 +354,10 @@ cmd_add() {
     valid_port "$port" || die "bad port"
     entries=$(pool_lines) || exit 1
     need_local_key
-    while read -r line; do
-        [[ "${line%% *}" != "$name" ]] || die "the name $name is already in the pool"
+    local en eu ea ep
+    while read -r en eu ea ep; do
+        [[ "$en" != "$name" ]] || die "the name $name is already in the pool"
+        [[ -z "$en" || "$(printf '%s' "$ea" | tr 'A-Z' 'a-z')" != "$(printf '%s' "$address" | tr 'A-Z' 'a-z')" || "$ep" != "$port" ]] || die "$address:$port is already in the pool as $en"
     done <<<"$entries"
     local login
     login=$(owner_raw) || exit 1
@@ -336,6 +377,7 @@ cmd_add() {
     done <<<"$answer"
     # The key is authorized on the host by now: a check that fails from here on leaves it there, so say how to take it off.
     local manual="the key stays authorized on $user@$address; remove it there with: codeo serve deauthorize $pk_type $pk_blob (run it through ssh on that host)"
+    [[ "$platform" != wsl1 ]] || die "$address is WSL1, which is not supported ($manual)"
     case "$platform" in linux | macos | wsl2) ;; *) die "$address did not answer with a platform ($manual)" ;; esac
     [[ "$hk_type" =~ ^[a-z0-9@.-]+$ && "$hk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "$address did not answer with a host key ($manual)"
     [[ "$authorized" == "$name" ]] || die "$address did not confirm the name $name ($manual)"
@@ -348,6 +390,8 @@ cmd_add() {
     [[ ! -f "$pc" ]] || cp -p "$pc" "$snap/conf"
     [[ ! -f "$pk" ]] || cp -p "$pk" "$snap/known"
     trap 'restore_pool "$snap" "$pc" "$pk"; exit 1' INT TERM HUP
+    end_newline "$pc"
+    end_newline "$pk"
     printf '%s %s %s %s\n' "$name" "$user" "$address" "$port" >>"$pc"
     printf '%s %s %s\n' "$(spec_of "$address" "$port")" "$hk_type" "$hk_blob" >>"$pk"
     if ! (cmd_sync); then
@@ -412,10 +456,11 @@ cmd_hosts() {
     done <<<"$entries"
 }
 
-# local_has <N>: succeed when this machine's docker lists the issue's container, named for the owner or the legacy
-# codeo-<N>. A machine with no docker has none (1); a docker that does not answer is 2.
+# local_has <N>: succeed when this machine's docker lists a container of the issue that is the caller's: named for the login,
+# named for the OS user, or the legacy codeo-<N> whose codeo.owner label is empty or the login or OS user (any case; the
+# rule `resolve_name` in .devcontainer/codeo uses). A machine with no docker has none (1); a docker that does not answer is 2.
 local_has() {
-    local listing slug os oname raw
+    local listing slug os oname raw label a b
     command -v docker >/dev/null 2>&1 || return 1
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
@@ -423,7 +468,18 @@ local_has() {
     os=$(os_user)
     if [[ -n "$os" ]]; then oname=$(owner_slug "$os" 2>/dev/null) && oname="codeo-$oname-$1" || oname="codeo-$slug-$1"; fi
     listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || return 2
-    grep -qxF -e "codeo-$slug-$1" -e "$oname" -e "codeo-$1" <<<"$listing"
+    if grep -qxF -e "codeo-$slug-$1" -e "$oname" <<<"$listing"; then return 0; fi
+    grep -qxF -e "codeo-$1" <<<"$listing" || return 1
+    # the legacy container exists: its owner label says whose it is
+    label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "codeo-$1" 2>/dev/null </dev/null) || return 2
+    label=${label//$'\r'/}
+    label=${label//$'\n'/}
+    if [[ "$label" == '<no value>' ]]; then label=''; fi
+    [[ -n "$label" ]] || return 0
+    a=$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')
+    b=$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')
+    [[ "$a" != "$b" ]] || return 0
+    [[ -n "$os" && "$a" == "$(printf '%s' "$os" | tr '[:upper:]' '[:lower:]')" ]]
 }
 
 # tracked_holder <N>: print the Host the tracking comment records for the issue's container, or nothing. The tracker is
@@ -437,10 +493,52 @@ tracked_holder() {
     if [[ "$out" == local ]] || valid_pool_name "$out"; then printf '%s\n' "$out"; fi
 }
 
-# holds_on <user> <address> <port> <N>: succeed when that host says it holds the container; 2 when it did not answer.
+# bounded <seconds> <command...>: run the command, and stop it after that many seconds (status 124). A background
+# watchdog does the waiting (macOS has no timeout); it is stopped, with its sleep, when the command ends first.
+bounded() {
+    local secs=$1 pid wd rc=0 fired=""
+    shift
+    "$@" &
+    pid=$!
+    # The watchdog is a fresh bash, not a fork of this script (a fork carries the caller's EXIT trap and runs it when it is
+    # stopped early), and it is signalled only once it has said it is up (its pid, on fd 9); it says "fired" before it kills.
+    exec 9< <("${BASH:-bash}" -c '
+        sleep "$1" &
+        sp=$!
+        trap "kill \$sp 2>/dev/null; exit 1" TERM
+        echo "$$"
+        wait "$sp" || exit 1
+        echo fired
+        kill "$2" 2>/dev/null
+        exit 0
+    ' watchdog "$secs" "$pid" 2>/dev/null)
+    read -r wd <&9 || true
+    wait "$pid" 2>/dev/null || rc=$?
+    if [[ -n "$wd" ]]; then kill "$wd" 2>/dev/null || true; fi
+    read -r fired <&9 || true
+    exec 9<&-
+    if [[ "$fired" == fired ]]; then return 124; fi
+    return "$rc"
+}
+# pool_timeout: CODEO_POOL_TIMEOUT when it is a positive number, else 20 (seconds).
+pool_timeout() {
+    local t=${CODEO_POOL_TIMEOUT:-20}
+    [[ "$t" =~ ^[0-9]+$ ]] && ((10#$t > 0)) || t=20
+    printf '%s' "$((10#$t))"
+}
+# holds_on <user> <address> <port> <N>: succeed when that host says it holds the container; 2 when it did not answer,
+# 6 when it was reached but its docker did not answer within CODEO_POOL_TIMEOUT seconds.
 holds_on() {
-    local ans
-    ans=$(remote "$1" "$2" "$3" "holds $4" 2>/dev/null) || return 2
+    local ans brc=0
+    # ssh itself is the backgrounded command (not the remote function around it), so the bound kills it and nothing keeps
+    # the output open; no pkill is needed.
+    if [[ "$3" == 22 ]]; then
+        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -- "$1@$2" "bash -lc 'codeo serve holds $4'" </dev/null 2>/dev/null) || brc=$?
+    else
+        ans=$(bounded "$(pool_timeout)" ssh -o BatchMode=yes -o ConnectTimeout=10 -p "$3" -- "$1@$2" "bash -lc 'codeo serve holds $4'" </dev/null 2>/dev/null) || brc=$?
+    fi
+    if [[ "$brc" == 124 ]]; then return 6; fi
+    if [[ "$brc" != 0 ]]; then return 2; fi
     case "$ans" in *'serve: holds '*) return 0 ;; *) return 1 ;; esac
 }
 
@@ -448,7 +546,7 @@ holds_on() {
 # it (every host answered), 4 when none does and this machine's docker did not answer, 5 when none answered yes but a
 # host did not answer (it may hold it), 1 for several holders or any other failure.
 cmd_holder() {
-    local n=$1 entries tracked name user address port rc held="" down="" count=0 lrc=0
+    local n=$1 entries tracked name user address port rc held="" down="" count=0 lrc=0 trc=""
     valid_issue "$n" || die "bad issue number"
     [[ -f "$(pool_conf)" ]] || { echo local; return 0; }
     entries=$(pool_lines) || exit 1
@@ -464,16 +562,25 @@ cmd_holder() {
             rc=0
             holds_on "$user" "$address" "$port" "$n" || rc=$?
             if [[ "$rc" == 0 ]]; then echo "$name"; return 0; fi
+            trc=$rc # (its answer stands: the loop below does not ask this host again)
         done <<<"$entries"
     fi
     while read -r name user address port; do
         [[ -n "$name" ]] || continue
         rc=0
-        holds_on "$user" "$address" "$port" "$n" || rc=$?
+        if [[ -n "$tracked" && "$name" == "$tracked" && -n "$trc" ]]; then
+            rc=$trc
+        else
+            holds_on "$user" "$address" "$port" "$n" || rc=$?
+        fi
         case "$rc" in
             0) held="$held $name"; count=$((count + 1)) ;;
             2)
                 echo "codeo: skipped $name: did not answer" >&2
+                down="$down $name"
+                ;;
+            6)
+                echo "codeo: skipped $name: docker did not answer" >&2
                 down="$down $name"
                 ;;
         esac
@@ -481,7 +588,7 @@ cmd_holder() {
     case "$count" in
         1) echo "${held# }" ;;
         0)
-            if [[ -n "$down" ]]; then die "no pool host holds #$n (it may be on a host that did not answer:$down)" 5; fi
+            if [[ -n "$down" ]]; then die "no pool host holds #$n (it may be on a host that did not answer:$down); codeo shell|rm|done $n --sandbox acts on a local sandbox" 5; fi
             if [[ "$lrc" == 2 ]]; then die "this machine's docker did not answer" 4; fi
             die "no pool host holds #$n" 3
             ;;
@@ -491,6 +598,14 @@ cmd_holder() {
 
 # valid_issue <N>: an issue number as codeo accepts it.
 valid_issue() { [[ "$1" =~ ^[1-9][0-9]{0,8}$ ]]; }
+
+# valid_conf_path, valid_conf_setting: the checks codeo-serve.sh's apply_host_env makes (keep in step).
+valid_conf_path() {
+    [[ "$1" =~ ^/[A-Za-z0-9._/+:-]*$ && "$1" != *::* && "$1" != *:- && "$1" != *:/ && "$1" != *:-* ]] || return 1
+}
+valid_conf_setting() {
+    [[ "$1" =~ ^[A-Za-z0-9._/+:][A-Za-z0-9._/+:-]*$ ]]
+}
 
 # cmd_run <host> shell|rm <N> [--force]: run codeo on the pool host over the engineer's own ssh login and return ssh's
 # status. The verb and the flag are chosen here from a fixed list; the number and the host's fields are validated.
@@ -508,13 +623,29 @@ cmd_run() {
         [[ "$name" == "$host" ]] && { found=1; break; }
     done <<<"$entries"
     [[ "$found" == 1 ]] || die "$host is not in the pool"
+    # The host's own docker settings (what its login shell may lack), read once with `codeo serve env` and checked again here; any other line (a login banner, a key a later version adds) is ignored.
+    local envout="" k v exports=""
+    envout=$(remote "$user" "$address" "$port" env 2>/dev/null) || envout=""
+    while IFS='=' read -r k v || [[ -n "$k" ]]; do
+        v=${v//$'\r'/}
+        [[ -n "$k" ]] || continue
+        case "$k" in
+            path | docker_host | docker_config) [[ -n "$v" ]] || continue ;;
+            *) continue ;;
+        esac
+        case "$k" in
+            path) valid_conf_path "$v" || die "the host's docker setting is not valid"; exports="${exports}PATH=$v:\$PATH " ;;
+            docker_host) valid_conf_setting "$v" || die "the host's docker setting is not valid"; exports="${exports}DOCKER_HOST=$v " ;;
+            docker_config) valid_conf_setting "$v" || die "the host's docker setting is not valid"; exports="${exports}DOCKER_CONFIG=$v " ;;
+        esac
+    done <<<"$envout"
     # Positional parameters hold the ssh options (bash 3.2 has no portable array append): -t for shell, -p unless 22.
     set -- -o BatchMode=yes -o ConnectTimeout=10
     [[ "$port" == 22 ]] || set -- "$@" -p "$port"
     if [[ "$verb" == shell ]]; then
-        ssh -t "$@" -- "$user@$address" "bash -lc 'codeo shell $n --container'"
+        ssh -t "$@" -- "$user@$address" "bash -lc '${exports}codeo shell $n --container'"
     else
-        ssh "$@" -- "$user@$address" "bash -lc 'codeo rm $n$flag --container'" </dev/null
+        ssh "$@" -- "$user@$address" "bash -lc '${exports}codeo rm $n$flag --container'" </dev/null
     fi
 }
 

@@ -37,6 +37,7 @@ trap 'rm -rf "$scratch"' EXIT
 hl_setup() {
     hl_dir="$scratch/$1"
     mkdir -p "$hl_dir/bin"
+    for hl_tool in shasum sha256sum cut; do if hl_path=$(command -v "$hl_tool"); then ln -sf "$hl_path" "$hl_dir/bin/$hl_tool"; fi; done
     : >"$hl_dir/calls"
     echo "${2:-missing}" >"$hl_dir/state"
     echo 1 >"$hl_dir/rec_rc"
@@ -100,7 +101,7 @@ STUB
 hl_run() {
     hl_rc=0
     : >"$hl_dir/gitconfig"
-    env -i PATH="$hl_dir/bin" HOME="$hl_dir" GIT_CONFIG_GLOBAL="$hl_dir/gitconfig" \
+    env -i ${CODEO_HOME:+CODEO_HOME="$CODEO_HOME"} PATH="$hl_dir/bin" HOME="$hl_dir" GIT_CONFIG_GLOBAL="$hl_dir/gitconfig" \
         STUB_LOGIN=tester CODEO_TRACK="$hl_dir/track.sh" CODEO_HOST="${HL_HOST-$host_script}" \
         "$bash_abs" "$container_script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
     hl_err=$(<"$hl_dir/err")
@@ -460,6 +461,19 @@ t_home_run_mounts_serve_volume_read_only() {
     [[ "$call" == *' --add-host=host.docker.internal:host-gateway '* ]] || fail "no host entry: $call"
 }
 
+t_home_run_mounts_the_volume_of_a_non_default_home() {
+    hl_setup serve_a
+    CODEO_HOME="$scratch/a" hl_run home
+    local call want
+    want=$(printf '%s' "$scratch/a" | sha256sum | cut -c1-8)
+    call=$(hl_run_call codeo-tester-home)
+    [[ "$call" == *" -v codeo-serve-tester-$want:/home/dev/.config/codeo-serve:ro "* ]] || fail "no suffixed volume: $call"
+    hl_setup serve_plain
+    hl_run home
+    call=$(hl_run_call codeo-tester-home)
+    [[ "$call" == *' -v codeo-serve-tester:/home/dev/.config/codeo-serve:ro '* ]] || fail "no plain volume: $call"
+}
+
 t_issue_run_has_neither() {
     hl_setup issue
     hl_run issue 7 feat/x
@@ -510,12 +524,17 @@ t_serve_live_documents_pool_and_platform() {
 }
 
 t_readme_documents_the_pool() {
-    local readme="$repo/.devcontainer/README.md" sec word f
+    local readme="$repo/.devcontainer/README.md" sec word f setup_list
     for word in 'A pool of hosts' 'pool.conf' 'codeo serve add' 'skipped' 'is already on' 'Remote Login' 'not verified' 'command -v codeo' 'hosts tried in turn'; do
         grep -qF -- "$word" "$readme" || fail "the README lacks: $word"
     done
     if grep -qF 'This is **Linux only**' "$readme"; then fail 'the README still says Linux only'; fi
     if grep -qF 'the seven files' "$readme" "$repo/docs/updating.md"; then fail 'a page still says the seven files'; fi
+    grep -qF 'CODEO_POOL_TIMEOUT' "$readme" || fail 'the README does not name CODEO_POOL_TIMEOUT'
+    setup_list=$(awk '/^\*\*Setup\*\*/{on=1;next} /^\*\*Per platform/{on=0} on' "$readme")
+    [[ "$setup_list" == *'--insecure-storage'* ]] || fail 'the numbered setup list does not name --insecure-storage'
+    if grep -qF 'Several holders always stop' "$readme"; then fail 'the README still says several holders always stop'; fi
+    if grep -qF 'codeo-dev:codeo-<owner>-home` when only that exists' "$readme"; then fail 'the README still names the owner image as the legacy one'; fi
     sec=$(awk '/^## A pool of hosts/{on=1;next} /^## /{on=0} on' "$readme")
     [[ "$(grep -c '^```mermaid' <<<"$sec")" -ge 2 ]] || fail 'the pool section holds fewer than two mermaid blocks'
     if [[ -f "$repo/changelog.d/268.md" ]]; then
@@ -552,6 +571,7 @@ cases=(
     t_late_sandbox_image_is_an_honest_unknown
     t_new_sandbox_image_is_the_pin
     t_home_run_mounts_serve_volume_read_only
+    t_home_run_mounts_the_volume_of_a_non_default_home
     t_issue_run_has_neither
     t_home_run_has_no_socket
     t_dockerfile_installs_openssh_client

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# codeo-template: 27
+# codeo-template: 39
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
 # request is one of three fixed phrases; anything else is refused with one line. A malformed request runs no docker or git command, and
-# a refusal for a branch not on origin runs only the read-only git checks. No word of the request
+# a request for a branch the checks cannot find runs only the read-only git checks: a branch not on origin is a
+# refusal, an origin that cannot be reached is a failure. No word of the request
 # reaches a shell: each is checked against a strict rule and then used only as a quoted argument.
 #
 #   codeo-serve.sh request
@@ -47,6 +48,7 @@ SYNOPSIS
   codeo-serve.sh authorize <key-type> <key-blob> <name> [<login>]
   codeo-serve.sh deauthorize <key-type> <key-blob>
   codeo-serve.sh holds <N>
+  codeo-serve.sh env
 
 DESCRIPTION
   Answer one request from the home container. The request is read from SSH_ORIGINAL_COMMAND, which
@@ -65,7 +67,8 @@ DESCRIPTION
              the docker volume codeo-serve-<owner>; a second run changes nothing
   uninstall  remove that authorized_keys line, serve.conf and the volume (or, when a container still
              uses the volume, the key files on it); nothing else is touched
-  check      print whether the line, serve.conf and the volume are present; exit 1 if any is missing
+  check      print whether the line, serve.conf and the volume are present, and the volume it expects
+             (the volume is per owner and per serve home); exit 1 if any is missing
   authorize    (used over SSH by "codeo serve add") add the forced-command line for a pool key, record <name> in
                serve.conf and print the platform and host key; a second run changes nothing. The optional <login> is
                recorded when this host has none, and refused when this host records another
@@ -236,33 +239,99 @@ cleanup_tmp() {
     [[ -z "$tmp_dir" ]] || rm -rf "$tmp_dir"
 }
 
+# A start holds $(serve_home)/.start-<N>.lock (a directory with the holder's pid in it) for its whole run, so a second
+# start for the same issue does not race it. cleanup_exit, the EXIT trap, removes it on every way out (also die and refuse).
+start_lock=""
+release_start_lock() {
+    [[ -z "$start_lock" ]] || rm -rf "$start_lock"
+    start_lock=""
+}
+cleanup_exit() {
+    cleanup_tmp
+    release_start_lock
+}
+
+# take_start_lock <n>: take the start lock of issue n, or fail when a live start holds it. The lock is a directory with the
+# holder's pid in it; the pid is the service's own, so a SIGKILL of the service can leave its container script running.
+# A lock with no pid is held for a short wait (its owner writes the pid right after mkdir) before it counts as stale; a
+# stale lock (dead pid, or none after the wait) is taken over by an mv, which only one request wins, and the moved
+# lock is checked to be the stale one still (not a live lock another request made in between) before it is removed.
+# start_lock is set only once this request made the lock and wrote its pid, so no request releases a lock it does not own.
+take_start_lock() {
+    local lock="$(serve_home)/.start-$1.lock" holder="" again="" i nap=${CODEO_SERVE_LOCK_SLEEP:-1} moved="$(serve_home)/.start-$1.lock.stale.$$"
+    [[ "$nap" =~ ^[0-9]+$ ]] || nap=1
+    nap=$((10#$nap))
+    if ! mkdir "$lock" 2>/dev/null; then
+        [[ -d "$lock" ]] || die "failed: cannot create the start lock"
+        for ((i = 0; i < 4; i++)); do
+            holder=""
+            [[ ! -r "$lock/pid" ]] || read -r holder <"$lock/pid" || true
+            if [[ "$holder" =~ ^[0-9]+$ ]] && kill -0 "$holder" 2>/dev/null; then die "failed: a start for #$1 is already running"; fi
+            [[ -z "$holder" ]] || break
+            ((i == 3)) || sleep "$nap"
+        done
+        mv "$lock" "$moved" 2>/dev/null || die "failed: a start for #$1 is already running"
+        [[ ! -r "$moved/pid" ]] || read -r again <"$moved/pid" || true
+        if [[ "$again" != "$holder" ]] || { [[ -n "$again" ]] && kill -0 "$again" 2>/dev/null; }; then
+            mv "$moved" "$lock" 2>/dev/null || rm -rf "$moved"
+            die "failed: a start for #$1 is already running"
+        fi
+        rm -rf "$moved"
+        mkdir "$lock" 2>/dev/null || die "failed: a start for #$1 is already running"
+    fi
+    echo "$$" >"$lock/pid" || {
+        rm -rf "$lock"
+        die "failed: cannot record the start lock"
+    }
+    start_lock=$lock
+    trap cleanup_exit EXIT
+}
+
 # git_t <git args>: git, bounded by timeout 60 when timeout exists; never asks for credentials.
 git_t() {
     if command -v timeout >/dev/null 2>&1; then timeout 60 git "$@"; else git "$@"; fi
 }
 
+# origin_fail <status> <stderr file>: a git status of 2 is a refusal (the branch is not on origin); any other status,
+# a timeout's 124 included, is a failure that carries the last non-empty line of git's stderr.
+origin_fail() {
+    local st=$1 f=$2 last="" line
+    [[ "$st" != 2 ]] || refuse "branch is not on origin"
+    if [[ -r "$f" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            [[ -z "$line" ]] || last=$line
+        done <"$f"
+    fi
+    die "failed: could not reach origin${last:+: $last}"
+}
+
 # origin_has_branch <N> <branch>: refuse unless the branch is on origin and holds .codeo/<N>/init.md.
-# Read-only: ls-remote, then a blob-less depth-1 fetch into a throwaway bare repository.
+# Read-only: ls-remote, then a blob-less depth-1 fetch into a throwaway bare repository. Only ls-remote's exit 2
+# (no such ref) is a refusal; any other status of the checks is a failure to reach origin.
 origin_has_branch() {
-    local n=$1 branch=$2
+    local n=$1 branch=$2 st=0
     export GIT_TERMINAL_PROMPT=0
-    git_t ls-remote --exit-code --heads -- "$conf_repo_url" "refs/heads/$branch" >/dev/null 2>&1 || refuse "branch is not on origin"
     tmp_dir=$(mktemp -d)
-    trap cleanup_tmp EXIT
+    trap cleanup_exit EXIT
+    git_t ls-remote --exit-code --heads -- "$conf_repo_url" "refs/heads/$branch" >/dev/null 2>"$tmp_dir/err" || st=$?
+    [[ "$st" == 0 ]] || origin_fail "$st" "$tmp_dir/err"
+    mkdir "$tmp_dir/repo"
     {
-        git init --bare -q "$tmp_dir" &&
-            git -C "$tmp_dir" remote add origin "$conf_repo_url" &&
-            git_t -C "$tmp_dir" fetch -q --depth 1 --filter=blob:none origin "refs/heads/$branch"
-    } >/dev/null 2>&1 || refuse "branch is not on origin"
-    git -C "$tmp_dir" cat-file -e "FETCH_HEAD:.codeo/$n/init.md" >/dev/null 2>&1 || refuse "the branch holds no .codeo/$n/init.md"
+        git_t init --bare -q "$tmp_dir/repo" &&
+            git_t -C "$tmp_dir/repo" remote add origin "$conf_repo_url" &&
+            git_t -C "$tmp_dir/repo" fetch -q --depth 1 --filter=blob:none origin "refs/heads/$branch"
+    } >/dev/null 2>"$tmp_dir/err" || st=$?
+    [[ "$st" == 0 ]] || origin_fail 1 "$tmp_dir/err"
+    git_t -C "$tmp_dir/repo" cat-file -e "FETCH_HEAD:.codeo/$n/init.md" >/dev/null 2>&1 || refuse "the branch holds no .codeo/$n/init.md"
     cleanup_tmp
     tmp_dir=""
 }
 
-# lock_taken <name> <N>: succeed when the container's workflow lock file is non-empty. The clone folder is codeo-<N>,
+# lock_taken <name> <N>: succeed when the container's workflow lock file names issue <N> (an `issue:` line; a lock of another issue
+# is not this one's). The clone folder is codeo-<N>,
 # not the container's name (which carries the owner).
 lock_taken() {
-    docker exec "$1" test -s "/workspaces/codeo-$2/.codeo/active" >/dev/null 2>&1
+    docker exec "$1" grep -Eq "^issue: +#?$2[[:space:]]*\$" "/workspaces/codeo-$2/.codeo/active" >/dev/null 2>&1
 }
 
 # do_start <N> <branch>: start the dev container of issue N on branch.
@@ -281,10 +350,11 @@ do_start() {
     if [[ "$track_host" != "$(conf_value name)" ]]; then
         [[ "$track_host" =~ ^[A-Za-z0-9._-]{1,255}$ ]] || track_host=
     fi
+    take_start_lock "$n"
     origin_has_branch "$n" "$branch"
     log=$(mktemp)
     tmp_dir=$log
-    trap cleanup_tmp EXIT
+    trap cleanup_exit EXIT
     # A lost client (the ssh connection cut off, a tool call that timed out) must not stop the start: the
     # container script writes to the log file only, so no closed pipe can reach it, and HUP and PIPE are ignored.
     trap '' HUP PIPE
@@ -327,31 +397,91 @@ do_start() {
     die "failed: the container started but its lock was not taken"
 }
 
-# do_status <N>: report the dev container of issue N: missing, stopped or running (with its lock), or docker
-# unavailable when docker cannot answer (a stopped daemon, no docker on the PATH): that is not "missing".
-do_status() {
-    local name running errf rc=0 lowered
-    apply_host_env
-    name=$(serve_name "$1")
+# label_is_mine <label>: succeed when an owner label names the caller: empty (a container from before owners), or the login
+# serve.conf records or the OS user, in any case. The rule `resolve_name` in .devcontainer/codeo uses; keep in step.
+label_is_mine() {
+    local a b os
+    [[ -n "$1" ]] || return 0
+    b=$(request_login) || exit 1
+    a=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    b=$(printf '%s' "$b" | tr '[:upper:]' '[:lower:]')
+    [[ "$a" != "$b" ]] || return 0
+    os=$(os_user | tr '[:upper:]' '[:lower:]')
+    [[ -n "$os" && "$a" == "$os" ]]
+}
+
+# legacy_is_mine <N>: for the legacy container codeo-<N> that exists: 0 when its codeo.owner label is the caller's (or
+# empty), 1 when it is another owner's, 2 when docker could not read the label.
+legacy_is_mine() {
+    local label
+    label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "codeo-$1" 2>/dev/null </dev/null) || return 2
+    label=${label//$'\r'/}
+    label=${label//$'\n'/}
+    if [[ "$label" == '<no value>' ]]; then label=''; fi
+    label_is_mine "$label"
+}
+
+# os_name <N>: the name of the container named for the OS user (nothing when there is none to name).
+os_name() {
+    local os slug
+    os=$(os_user)
+    [[ -n "$os" ]] || return 0
+    slug=$(owner_slug "$os" 2>/dev/null) || return 0
+    echo "codeo-$slug-$1"
+}
+
+# inspect_state <name>: set state_rc, state_running and state_err (lowercased stderr) from docker inspect of the container.
+# --type container: the issue's volume carries the container's name, and a leftover one is not an answer. stderr goes to a
+# file: a warning beside a successful answer is not part of the answer.
+state_rc=0
+state_running=''
+state_gone=0
+inspect_state() {
+    local errf lowered
     errf=$(mktemp) || die "failed: could not create a temporary file"
-    # --type container: the issue's volume carries the container's name, and a leftover one is not an answer.
-    # stderr goes to a file: a warning beside a successful answer is not part of the answer.
-    running=$(docker inspect --type container --format '{{.State.Running}}' "$name" 2>"$errf") || rc=$?
+    state_rc=0
+    state_running=$(docker inspect --type container --format '{{.State.Running}}' "$1" 2>"$errf") || state_rc=$?
     lowered=$(tr '[:upper:]' '[:lower:]' <"$errf")
     rm -f "$errf"
-    if ((rc != 0)); then
-        if ((rc == 1)) && [[ "$lowered" == *"no such object"* || "$lowered" == *"no such container"* ]]; then
-            echo "serve: $name missing"
-        else
-            echo "serve: $name docker unavailable"
+    state_gone=0
+    if ((state_rc == 1)) && [[ "$lowered" == *"no such object"* || "$lowered" == *"no such container"* ]]; then state_gone=1; fi
+}
+
+# do_status <N>: report the first dev container of issue N that is the caller's (named for the login, for the OS user, or
+# the legacy codeo-<N> when its owner label is the caller's or empty): missing, stopped or running (with its lock), or docker
+# unavailable when docker cannot answer (a stopped daemon, no docker on the PATH): that is not "missing".
+do_status() {
+    local name cand mine rc
+    apply_host_env
+    name=$(serve_name "$1")
+    for cand in "$name" "$(os_name "$1")" "codeo-$1"; do
+        [[ -n "$cand" ]] || continue
+        inspect_state "$cand"
+        if ((state_rc != 0)); then
+            if ((state_gone == 1)); then continue; fi
+            echo "serve: $cand docker unavailable"
+            return 0
         fi
-    elif [[ "$running" != true ]]; then
-        echo "serve: $name stopped"
-    elif lock_taken "$name" "$1"; then
-        echo "serve: $name running lock taken"
-    else
-        echo "serve: $name running lock not taken"
-    fi
+        if [[ "$cand" == "codeo-$1" ]]; then
+            # a legacy container: its label is read only now that it exists
+            rc=0
+            legacy_is_mine "$1" || rc=$?
+            if ((rc == 2)); then
+                echo "serve: $cand docker unavailable"
+                return 0
+            fi
+            if ((rc != 0)); then continue; fi
+        fi
+        if [[ "$state_running" != true ]]; then
+            echo "serve: $cand stopped"
+        elif lock_taken "$cand" "$1"; then
+            echo "serve: $cand running lock taken"
+        else
+            echo "serve: $cand running lock not taken"
+        fi
+        return 0
+    done
+    echo "serve: $name missing"
 }
 
 # request: read the request from SSH_ORIGINAL_COMMAND, validate it and run the one fixed operation it names.
@@ -387,11 +517,31 @@ request() {
 serve_volume=""
 home_image=""
 legacy_home_image="codeo-dev:codeo-home"
+# serve_suffix <serve home>: empty for the default home ($HOME/codeo), else "-" and the first 8 hex characters of the
+# SHA-256 of the home's path, so installs with different homes keep separate volumes. The same text is in codeo-serve.sh,
+# codeo-pool.sh and codeo-container.sh (the home container's mount): they must agree.
+serve_suffix() {
+    local sum home=$1
+    # Trailing slashes name the same directory (a lone / stays).
+    while [[ "$home" == ?*/ ]]; do home=${home%/}; done
+    [[ "$home" != "$HOME/codeo" ]] || return 0
+    if command -v shasum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$home" | shasum -a 256) || sum=''
+    elif command -v sha256sum >/dev/null 2>&1; then
+        sum=$(printf '%s' "$home" | sha256sum) || sum=''
+    else
+        sum=''
+    fi
+    # Callers run this in a command substitution and must test its status: an empty hash would share one volume.
+    [[ -n "$sum" ]] || { echo 'need shasum or sha256sum to name the volume' >&2; return 1; }
+    printf -- '-%s' "${sum:0:8}"
+}
 init_names() {
-    local slug raw
+    local slug raw sfx
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
-    serve_volume="codeo-serve-$slug"
+    sfx=$(serve_suffix "$(serve_home)") || exit 1
+    serve_volume="codeo-serve-$slug$sfx"
     home_image="codeo-dev:codeo-$slug-home"
 }
 
@@ -405,14 +555,15 @@ choose_image() {
 self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$(basename -- "${BASH_SOURCE[0]}")"
 
 # The fixed script the volume writer runs. A constant: key material and paths reach it only on stdin.
-# stdin holds four lines (user, port, known_hosts host spec, host key as "type blob") and then the private key.
+# stdin holds five lines (user, port, known_hosts host spec, host key as "type blob", the image user's numeric id) and then
+# the private key.
 # shellcheck disable=SC2016 # the dollar signs are for the container's shell
-volume_script='set -e; umask 077; IFS= read -r user; IFS= read -r port; IFS= read -r hostspec; IFS= read -r hostkey
+volume_script='set -e; umask 077; IFS= read -r user; IFS= read -r port; IFS= read -r hostspec; IFS= read -r hostkey; IFS= read -r uid
 printf "%s %s\n" "$hostspec" "$hostkey" >/d/known_hosts
 printf "user=%s\nhost=host.docker.internal\nport=%s\n" "$user" "$port" >/d/client.conf
 cat >/d/id_ed25519
 chmod 600 /d/id_ed25519 /d/known_hosts /d/client.conf
-chown 1000:1000 /d /d/id_ed25519 /d/known_hosts /d/client.conf'
+chown "$uid:$uid" /d /d/id_ed25519 /d/known_hosts /d/client.conf'
 
 # ssh_dir, serve_home: where authorized_keys and serve.conf live.
 ssh_dir() { echo "${CODEO_SSH_DIR:-$HOME/.ssh}"; }
@@ -465,7 +616,7 @@ add_key_line() {
     chmod 600 "$ak"
 }
 
-# volume_exists: succeed when the owner's serve volume (codeo-serve-<owner>) exists.
+# volume_exists: succeed when the owner's serve volume (codeo-serve-<owner>, plus -<h> for a home other than ~/codeo) exists.
 volume_exists() {
     docker volume inspect "$serve_volume" >/dev/null 2>&1
 }
@@ -478,14 +629,47 @@ has_volume() {
     volume_exists && choose_image && docker run --rm -v "$serve_volume":/d:ro --entrypoint bash "$home_image" -c "$files_script" </dev/null >/dev/null 2>&1
 }
 
+# resolve_link <path>: print the file a symlink chain ends at (the path itself when it is not a link). No readlink -f: it is
+# GNU-only, so the chain is followed with plain readlink, a relative target taken against the link's directory.
+resolve_link() {
+    local p=$1 t n=0
+    while [[ -L "$p" && $n -lt 40 ]]; do
+        t=$(readlink "$p") || break
+        case "$t" in /*) p=$t ;; *) p="$(dirname -- "$p")/$t" ;; esac
+        n=$((n + 1))
+    done
+    printf '%s\n' "$p"
+}
+
+# file_mode <path>: print the octal permission bits of a file (setuid/setgid/sticky left out). Parsed from ls -ld, which reads
+# the same on macOS and Linux, because stat takes different flags on BSD and GNU (and GNU's stat -f succeeds with other output).
+file_mode() {
+    local l perm i c digit mode=""
+    l=$(ls -ld "$1") || return 1
+    perm=${l:1:9}
+    for i in 0 3 6; do
+        digit=0
+        c=${perm:$i:1}
+        [[ "$c" != r ]] || digit=$((digit + 4))
+        c=${perm:$((i + 1)):1}
+        [[ "$c" != w ]] || digit=$((digit + 2))
+        c=${perm:$((i + 2)):1}
+        case "$c" in x | s | t) digit=$((digit + 1)) ;; esac
+        mode="$mode$digit"
+    done
+    printf '%s\n' "$mode"
+}
+
 # drop_line [<key-type> <key-blob>]: remove our line from authorized_keys (only the one that holds that key, when given) and
-# leave every other line and the mode as they are.
+# leave every other line and the mode as they are. When authorized_keys is a symlink (dotfiles managers do that) the new
+# content goes to the file it points at and the link stays; the mode is the original's, not a fixed 600.
 drop_line() {
-    local f line new key=""
+    local f line new mode key=""
     [[ $# -ne 2 ]] || key=" $1 $2 codeo-serve"
-    f="$(ssh_dir)/authorized_keys"
+    f=$(resolve_link "$(ssh_dir)/authorized_keys")
     [[ -f "$f" ]] || return 0
-    # A temporary file in the same directory, moved over the original: a crash leaves the old file whole.
+    mode=$(file_mode "$f") || mode=600
+    # A temporary file next to the target, moved over it: a crash leaves the old file whole.
     new=$(mktemp "$f.XXXXXX")
     tmp_dir=$new
     trap cleanup_tmp EXIT
@@ -493,18 +677,26 @@ drop_line() {
         if our_line "$line" && [[ -z "$key" || "$line" == *"$key" ]]; then continue; fi
         printf '%s\n' "$line" >>"$new"
     done <"$f"
-    chmod 600 "$new"
+    chmod "$mode" "$new"
     mv -f "$new" "$f"
     tmp_dir=""
 }
 
-# platform: print linux, wsl2 or macos for this host; fail on anything else. CODEO_PROC_VERSION is the file read for
+# platform: print linux, wsl1, wsl2 or macos for this host; wsl1 is Microsoft in /proc/version without WSL2 or
+# microsoft-standard; fail on anything else. CODEO_PROC_VERSION is the file read for
 # "microsoft" (default /proc/version).
 platform() {
     case "$(uname -s)" in
         Darwin) echo macos ;;
         Linux)
-            if grep -qi microsoft "${CODEO_PROC_VERSION:-/proc/version}" 2>/dev/null; then echo wsl2; else echo linux; fi
+            local pv=${CODEO_PROC_VERSION:-/proc/version}
+            if ! grep -qi microsoft "$pv" 2>/dev/null; then
+                echo linux
+            elif grep -qiE 'wsl2|microsoft-standard' "$pv" 2>/dev/null; then
+                echo wsl2
+            else
+                echo wsl1
+            fi
             ;;
         *) return 1 ;;
     esac
@@ -514,6 +706,13 @@ platform() {
 host_platform=""
 need_platform() {
     host_platform=$(platform) || die "unsupported host: the host service runs on Linux, macOS and WSL2"
+}
+
+# warn_docker_desktop: on WSL2 with Docker Desktop's engine, warn that containers would reach Windows, not this distribution.
+warn_docker_desktop() {
+    if [[ "$host_platform" == wsl2 ]] && [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == *"Docker Desktop"* ]]; then
+        echo "serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution" >&2
+    fi
 }
 
 # tool_dirs: the directories of docker, git and gh as found now, de-duplicated, colon-separated.
@@ -528,9 +727,9 @@ tool_dirs() {
     printf '%s\n' "$acc"
 }
 
-# write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner>: write serve.conf in the serve home. Everything recorded is validated here and again when read.
+# write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> [<kind>]: write serve.conf in the serve home. Everything recorded is validated here and again when read.
 write_conf() {
-    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 tools dhost="" dcfg="" ctx
+    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 kind=${8:-} tools dhost="" dcfg="" ctx
     [[ -n "$owner" && "$owner" != *[[:space:]]* && "$owner" != *[[:cntrl:]]* ]] || die "no login to record: run codeo serve install"
     tools=$(tool_dirs)
     if [[ -n "$tools" ]]; then valid_conf_path "$tools" || die "the directories of docker, git and gh ($tools) have characters that cannot be recorded; use A-Z a-z 0-9 . _ / + - only"; fi
@@ -549,6 +748,7 @@ write_conf() {
     mkdir -p "$home_d"
     {
         printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\nname=%s\n' "$repo_url" "$container_script" "$user" "$port" "$owner" "$name"
+        [[ -z "$kind" ]] || printf 'kind=%s\n' "$kind"
         [[ -z "$tools" ]] || printf 'path=%s\n' "$tools"
         [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
         [[ -z "$dcfg" ]] || printf 'docker_config=%s\n' "$dcfg"
@@ -582,6 +782,7 @@ conf_inputs() {
 # cmd_install: put the key, the forced command, serve.conf and the volume in place; a second run changes nothing.
 cmd_install() {
     need_platform
+    [[ "$host_platform" != wsl1 ]] || die "WSL1 is not supported: the host service needs WSL2, Linux or macOS"
     [[ -f "$(dirname -- "$self")/codeo-pool.sh" ]] || die "codeo-pool.sh is missing beside this script"
     init_names
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
@@ -603,8 +804,12 @@ cmd_install() {
         local pub_type pub_blob
         read -r pub_type pub_blob _rest <"$tmp_dir/id_ed25519.pub" || true
         [[ -n "$pub_type" && -n "$pub_blob" ]] || die "ssh-keygen wrote no public key"
+        # The key's owner is the image's user, whatever number it has; anything but digits means 1000.
+        local img_uid
+        img_uid=$(docker run --rm --entrypoint id "$home_image" -u dev 2>/dev/null) || img_uid=
+        [[ "$img_uid" =~ ^[0-9]+$ ]] || img_uid=1000
         if ! {
-            printf '%s\n' "$user" "$port" "$hostspec" "$hk_type $hk_blob"
+            printf '%s\n' "$user" "$port" "$hostspec" "$hk_type $hk_blob" "$img_uid"
             cat "$tmp_dir/id_ed25519"
         } | docker run --rm -i -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$volume_script" >/dev/null; then
             die "could not write the key to the volume $serve_volume"
@@ -614,10 +819,8 @@ cmd_install() {
         tmp_dir=""
         echo "serve: installed"
     fi
-    if [[ "$host_platform" == wsl2 ]] && [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == *"Docker Desktop"* ]]; then
-        echo "serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution" >&2
-    fi
-    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)"
+    warn_docker_desktop
+    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)" installed
     # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
     # pool's own, so a second install or a later pool change keeps both.
     printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
@@ -654,10 +857,23 @@ cmd_authorize() {
     # docker is judged as the service will see it (serve.conf's PATH), in a subshell so nothing of that environment stays.
     (apply_host_env && command -v docker >/dev/null 2>&1) || die "docker was not found on the recorded PATH"
     if ! has_key_line "$ktype" "$kblob"; then add_key_line "$ktype" "$kblob"; fi
-    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name" "$recorded"
+    # An installed machine stays installed: kind= is kept, and authorize alone never writes it.
+    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name" "$recorded" "$(conf_value kind)"
+    (apply_host_env && warn_docker_desktop)
     echo "serve: platform $host_platform"
     echo "serve: hostkey $hk_type $hk_blob"
     echo "serve: authorized $name"
+}
+
+# forget_name: remove name= from serve.conf (the name the home machine gave this host), keeping every other line.
+forget_name() {
+    local f kept="" line
+    f="$(serve_home)/serve.conf"
+    [[ -f "$f" ]] || return 0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        case "$line" in name=*) ;; *) kept="$kept$line"$'\n' ;; esac
+    done <"$f"
+    printf '%s' "$kept" >"$f"
 }
 
 # cmd_deauthorize <key-type> <key-blob>: remove the line of that key, and no other.
@@ -665,22 +881,47 @@ cmd_deauthorize() {
     [[ "$1" =~ ^[a-z0-9@.-]+$ ]] || die "bad key type"
     [[ "$2" =~ ^[A-Za-z0-9+/=]+$ ]] || die "bad key"
     drop_line "$1" "$2"
+    forget_name
     echo "serve: deauthorized"
 }
 
-# cmd_holds <N>: print the container of issue N on this host, or none; fail when docker cannot answer.
+# cmd_holds <N>: print the container of issue N on this host, or none; fail when docker cannot answer. The set do_status
+# looks in: named for the login, named for the OS user, or the legacy codeo-<N> of the caller's (or no owner's).
 cmd_holds() {
     valid_number "$1" || die "bad issue number"
-    local name found
+    local name found cand rc
     apply_host_env
     name=$(serve_name "$1")
-    found=$(docker ps -a --filter "name=^/$name\$" --format '{{.Names}}' 2>/dev/null) || die "docker cannot answer"
-    # a container named for the OS user, from before containers were named for the login, still counts
-    if [[ -z "$found" && -n "$(os_user)" ]]; then
-        found=$(docker ps -a --filter "name=^/codeo-$(owner_slug "$(os_user)" 2>/dev/null || echo x)-$1\$" --format '{{.Names}}' 2>/dev/null) || die "docker cannot answer"
-        name=$found
-    fi
-    if [[ -n "$found" ]]; then echo "serve: holds $name"; else echo "serve: none"; fi
+    for cand in "$name" "$(os_name "$1")" "codeo-$1"; do
+        [[ -n "$cand" ]] || continue
+        found=$(docker ps -a --filter "name=^/$cand\$" --format '{{.Names}}' 2>/dev/null) || die "docker cannot answer"
+        [[ -n "$found" ]] || continue
+        if [[ "$cand" == "codeo-$1" ]]; then
+            rc=0
+            legacy_is_mine "$1" || rc=$?
+            if ((rc == 2)); then die "docker cannot answer"; fi
+            if ((rc != 0)); then continue; fi
+        fi
+        echo "serve: holds $found"
+        return 0
+    done
+    echo "serve: none"
+}
+
+# cmd_env: print the docker settings serve.conf records, one "path=", "docker_host=" and "docker_config=" line each (empty
+# when none), after the checks apply_host_env makes; die when one is not valid. A local verb run over the engineer's own
+# login (the pool client reads it for codeo rm and shell): it is not a request verb, so the forced-command key cannot ask.
+cmd_env() {
+    local v
+    v=$(conf_value path)
+    [[ -z "$v" ]] || valid_conf_path "$v" || die "serve.conf has a bad path"
+    echo "path=$v"
+    v=$(conf_value docker_host)
+    [[ -z "$v" ]] || valid_conf_setting "$v" || die "serve.conf has a bad docker_host"
+    echo "docker_host=$v"
+    v=$(conf_value docker_config)
+    [[ -z "$v" ]] || valid_conf_setting "$v" || die "serve.conf has a bad docker_config"
+    echo "docker_config=$v"
 }
 
 # The fixed script that empties the volume when a container still uses it. A constant: nothing from the
@@ -785,6 +1026,10 @@ main() {
         holds)
             [[ $# -eq 2 ]] || usage
             cmd_holds "$2"
+            ;;
+        env)
+            [[ $# -eq 1 ]] || usage
+            cmd_env
             ;;
         *) usage ;;
     esac

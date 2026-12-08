@@ -339,6 +339,10 @@ case_serve_names_who_runs_the_pool_verbs() {
     [[ "$flat" == *"authorize <type> <blob> <name> [<login>]"* ]] || fail "no [<login>] on authorize: $flat"
     [[ "$flat" == *"holds is what the holder lookup of codeo shell, rm and done asks each host"* ]] || fail "no holds sentence"
     [[ "$flat" != *"authorize, deauthorize and holds are"* ]] || fail "holds is still tied to add and remove"
+    [[ "$flat" == *"run codeo home --rebuild"* ]] || fail "help serve does not say to run codeo home --rebuild"
+    [[ "$flat" != *"run codeo home first"* ]] || fail "help serve still says run codeo home first"
+    h_run "$script" help
+    [[ "$h_out" == *"CODEO_POOL_TIMEOUT"* ]] || fail "help does not name CODEO_POOL_TIMEOUT"
     [[ "$(<"$repo/.devcontainer/codeo.1")" == *"holds"*"\\fIN\\fR is what the holder lookup"* ]] || fail "man page lacks the holds sentence"
 }
 
