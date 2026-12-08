@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1 is answered; nothing is open. The plan is being drafted for review at `.codeo/309/plan-draft.md` (not committed); the footprint and `## Outcome` follow the engineer's approval.
+Round 1. The engineer approved the plan (`docs/plans/2026-12-08-tighten-wording-notes-309.md`, unstaged). Q1 is answered; Q2 (overlap with #291 on nine files) is open, so `## Outcome` stays pending until it is answered and the footprint's `sequenced:` line is written.
 
 ## Questions
 
@@ -19,6 +19,13 @@ Round 1. Q1 is answered; nothing is open. The plan is being drafted for review a
 
 **Answer:**
 Exact everywhere (engineer, with the question tool in the conversation, 2026-12-08: "Exact everywhere (Recommended)").
+
+### Q2 — #291 plans to change nine of the same files: proceed beside it, sequence after it, or re-scope?
+
+**Why it matters:** `overlap.sh` found #291 (`fix/291-fix-open-findings-host-launch`, assignee kbajpai, step `plan`, waiting on `/codeo:implement`) and this plan both listing `glob:.devcontainer/README.md`, `glob:.devcontainer/codeo`, `glob:.devcontainer/codeo.1`, `glob:docs/setting-up.md`, `glob:docs/troubleshooting.md`, `glob:templates/containers.manifest`, `glob:templates/containers/.devcontainer/codeo`, `glob:templates/containers/.devcontainer/codeo.1` and `glob:tests/manpage.test.sh`. The managed-file ones are the real cost: both branches restamp `codeo`, `codeo.1` and the manifest, which do not merge cleanly by diff alone; whichever merges second rebases and re-runs `tools/man-embed.sh`, `containers.sh --stamp` and `containers.sh --force`. Sequencing #309 after #291 would let the stamp be taken once, at the price of waiting; proceeding beside it leaves every sentence edit independent (they touch different lines) and the rebase to the second merger. Also in flight: #314 (`fix/314-remove-empty-pp-codeo-man`, kbajpai, at `init`, no footprint yet) will remove the empty `.PP` at `codeo.1:196`, the base failure this plan leaves alone, so it will touch `codeo.1` and the stamp too. Neither answer changes the plan's tasks; it changes the order they merge in and what `sequenced:` records.
+**Options:** proceed and coordinate (recommended: the sentences do not collide, and the restamp is three commands) · sequence after #291 · re-scope (drop Task 5, the man page edit, and accept the F17 looseness in the man page only).
+
+**Answer:**
 
 ## Notes
 
