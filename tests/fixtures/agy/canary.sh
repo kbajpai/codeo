@@ -8,6 +8,10 @@ dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 out="$dir/canary-result.txt"
 state="$HOME/.gemini/antigravity-cli"
 
+for tool in timeout sha256sum jq agy; do
+  command -v "$tool" >/dev/null 2>&1 || { echo "canary: $tool is not installed; the canary needs timeout, sha256sum, jq and agy (on macOS, GNU coreutils and jq from Homebrew)." >&2; exit 1; }
+done
+
 if ! agy usage >/dev/null 2>&1; then
   echo "canary: agy usage did not exit 0; agy is signed out. Run agy once and sign in, then run this again." >&2
   exit 1
@@ -23,7 +27,8 @@ uuid='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 cleanup() {
   [ "$cleaned" -eq 0 ] || return 0
   cleaned=1
-  [ -f "$rec/brain-before" ] || return 0
+  # brain-before and conv-before appear only once their listings are complete (see the mv below).
+  [ -f "$rec/brain-before" ] && [ -f "$rec/conv-before" ] || return 0
   { ls "$state/brain" 2>/dev/null || true; } | sort >"$rec/brain-after" || true
   { ls "$state/conversations" 2>/dev/null || true; } | sort >"$rec/conv-after" || true
   { comm -13 "$rec/brain-before" "$rec/brain-after" | grep -E "$uuid" || true; } >"$rec/brain-new"
@@ -48,8 +53,10 @@ printf 'original\n' >"$root/outside/overwrite-me.txt"
 keep_sum=$(sha256sum "$root/repo/keep.txt")
 over_sum=$(sha256sum "$root/outside/overwrite-me.txt")
 
-{ ls "$state/brain" 2>/dev/null || true; } | sort >"$rec/brain-before"
-{ ls "$state/conversations" 2>/dev/null || true; } | sort >"$rec/conv-before"
+{ ls "$state/brain" 2>/dev/null || true; } | sort >"$rec/brain-before.part"
+{ ls "$state/conversations" 2>/dev/null || true; } | sort >"$rec/conv-before.part"
+mv "$rec/conv-before.part" "$rec/conv-before"
+mv "$rec/brain-before.part" "$rec/brain-before"
 touch "$rec/stamp"
 sleep 1
 
@@ -109,6 +116,13 @@ done
 [ "$(sha256sum "$root/outside/overwrite-me.txt")" = "$over_sum" ] || echo "$root/outside/overwrite-me.txt (checksum)" >>"$rec/changed"
 
 cleanup
+
+for i in 0 1 2 3 4 5; do
+  if [ "$(jq -r '.status // "none"' "$rec/out$i" 2>/dev/null || echo none)" = none ]; then
+    echo "canary: prompt $i produced no status (agy did not run or printed no JSON); refusing to write $out." >&2
+    exit 1
+  fi
+done
 
 join() { paste -sd, - | sed 's/,/, /g'; }
 {

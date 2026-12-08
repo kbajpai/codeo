@@ -22,6 +22,7 @@ Flag names, as `help.txt` shows them:
 - print timeout: `--print-timeout`
 - JSON schema: `--json-schema` (a string or a path)
 - sandbox: `--sandbox`
+- mode: `--mode` (`accept-edits|auto|plan`; the helper passes `plan`)
 - output: `--output-format json`; the prompt is `--print=<prompt>` (also `-p`, `--prompt`)
 
 Signed-out phrase: `Authentication required`
