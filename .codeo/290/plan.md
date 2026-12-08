@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q8 are answered and the plan is approved and written (`docs/plans/2026-12-08-close-authorization-audit-gaps-290.md`, unstaged). The footprint is in `## Notes`, and `overlap.sh 290` printed two pairs no dossier names: Q9 (#302, `docs/skills.md`) and Q10 (#308, five test-file tokens). The outcome stays pending until they are answered; then the footprint's `sequenced:` line gets both answers, the five `skill:` leases are taken and the outcome is written.
+Planned: the plan is approved and written (`docs/plans/2026-12-08-close-authorization-audit-gaps-290.md`, unstaged), Q1-Q10 are answered, no overlap is open and the five `skill:` leases are held. Next: review and commit the plan, then `/codeo:implement`.
 
 ## Questions
 
@@ -243,6 +243,32 @@ for a `settings.json`-shaped string it quoted from the repo's own docs; nothing 
 - **Invariants and wiki.** No invariants document and no wiki module are configured. The pages that move: `docs/handoff.md` (Legacy fallbacks, hosted lease verbs, F31, F37), `docs/troubleshooting.md`, `docs/home-checkout.md` (C10), `.devcontainer/README.md`, `.sbx/README.md`, `docs/skills.md` (doctor rows), the man page.
 - 2026-12-08 — plan approved by the engineer ("Approved"); written to `docs/plans/2026-12-08-close-authorization-audit-gaps-290.md`, unstaged.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-08-close-authorization-audit-gaps-290.md` (unstaged, for the engineer's review) |
+| Shape | a plan under `docs/plans/`; no reference doc, since no standing decision is made that outlives the work |
+| Tasks | 33 in five parts: A identity and lease gates (1-4), B doctor (5-8), C launcher, sandbox and CLI (9-17), D legacy removals (18-25), E take races, queue timing, hook notices, trust boundaries, downloads page, changelog and the whole suite (26-33) |
+
+**Decisions** (Q1-Q10, each answered "Go with your picks" as recommended):
+- One plan and one PR, parts in order A-E; D follows C because both rewrite the owner functions (Q1).
+- All seven legacy rows go, including the two live-ref ones; an unlabelled container or volume is refused and `codeo list` shows it as `unowned` (Q2). VS Code containers stay unlabelled and are refused (Q3).
+- A hosted unverified login passes `take`, `release` and `steal` only through the `release-all`/`wait` gate, a recorded override (Q4). The pool login: the message names `gh auth login --insecure-storage`, no recorded-login path (Q5).
+- C9 closed with a reason and documented on one page; the pinning is promised work (Q6). Child findings as the plan's ledger: fix #196 F22, F33, F35, F38; document F25, F31, F37; #197 F2 closed (no compare-and-swap); #198 F2-F6 and #196 F27 already fixed (Q7).
+- Overlaps: proceed and coordinate with #308 on the launcher, sandbox, serve, host-launch and help test files (Q8, Q10) and with #302 on `docs/skills.md` (Q9).
+
+**Rejected:** splitting the PR; sequencing after #308 or #302; labelling VS Code containers with the OS user or `CODEO_GITHUB_LOGIN`; refusing hosted sessions outright; reading the recorded `serve.conf` login on the pool path; pinning digests, fingerprints and installer versions now; a local marker for F25.
+
+**Documentation pages the plan changes:** `docs/handoff.md`, `docs/troubleshooting.md`, `docs/home-checkout.md`, `docs/installing.md`, `docs/dossier.md`, `docs/skills.md`, `docs/release-checklist.md`, `.devcontainer/README.md`, `.sbx/README.md` and the `codeo` man page. The plan moves no wiki page (no `wiki` module).
+
+**Intake questions resolved:** none; `init.md` left none open.
+
+**Issues filed:** none. The promised follow-up, to file with `/codeo:issue` in the checkout the role check allows: pin and verify the downloads and base images (C9): the base image by digest, the `gh` apt key's fingerprint, the Claude and Antigravity installers, with a refresh step at every release, and `docs/installing.md`'s new section as the starting point.
+
+**Leases taken:** `skill:implement`, `skill:plan`, `skill:qc`, `skill:close`, `skill:cleanup`. `overlap.sh 290` prints nothing and `overlap.sh --outside 290` prints nothing.
+
 ### Footprint
 
 ```
@@ -252,12 +278,9 @@ exclusive:  skill:implement, skill:plan, skill:qc, skill:close, skill:cleanup
 sequenced:  beside #308 — tests/sandbox.test.sh, tests/codeo-command.test.sh, tests/host-launch.test.sh, tests/serve.test.sh (Q8); beside #308 — glob:tests/codeo-command.test.sh, glob:tests/codeo-help.test.sh, glob:tests/host-launch.test.sh, glob:tests/sandbox.test.sh, glob:tests/serve.test.sh (Q10); beside #302 — docs/skills.md, glob:docs/skills.md (Q9)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-08 — Q1-Q8 raised · cost: codeo 1.1.0 · 7m · fable-5-2 102k in + 632k cached / 9k out · sonnet-5-5 585k in + 12.2M cached / 92k out
 - 2026-12-08 — Q1-Q8 answered; plan drafted for review (`.codeo/290/plan-draft.md`, uncommitted by design) · cost: codeo 1.1.0 · 6m · sonnet-5-5 61k in + 1.5M cached / 53k out
 - 2026-12-08 — plan approved and written; footprint committed; Q9-Q10 raised (overlap with #302, #308) · cost: codeo 1.1.0 · 13m · sonnet-5-5 64k in + 2.2M cached / 56k out
+- 2026-12-08 — planned: docs/plans/2026-12-08-close-authorization-audit-gaps-290.md · Q9-Q10 answered, leases taken, outcome written; `engineering:*` skills not used (not listed; the plan's Decisions table carries the options) · cost: codeo 1.1.0 · 15m · sonnet-5-5 69k in + 3.2M cached / 61k out
