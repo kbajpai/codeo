@@ -78,7 +78,7 @@ codeo asks agy for a review and nothing more: the prompt says to write no file a
 
 agy runs from a directory made by `mktemp -d` outside the repository, with the input files in it. The directory is where codeo puts what it hands agy; agy runs as the same user and is not confined to it (see [Limits](#limits)). The directory is removed when the helper ends, whether it succeeded, failed, timed out or was signalled (not after SIGKILL, which no process can handle). The helper's own limit is `review.agy.timeout` plus a grace period, so agy's `--print-timeout` fires first; a run that outlives both is killed together with every process it started in its process group (not a descendant that makes its own session).
 
-With `review.agy.repoContext` set to `true`, the directory also holds a copy of the committed tree at `HEAD` (`git archive`), so the code around the diff is in the directory agy runs from. agy is not confined to the copy either way (see [Limits](#limits)). The copy has no `.codeo/`, no symlinks, no file named like a dossier and no file with a dossier header line. If any of those cannot be removed from the copy, the run is refused. Uncommitted files are never in it. The default is `false`, and with it agy is handed only the input files.
+With `review.agy.repoContext` set to `true`, the directory also holds a copy of the committed tree at `HEAD` (`git archive`), so the code around the diff is in the directory agy runs from. agy is not confined to the copy either way (see [Limits](#limits)). The copy has no `.codeo/`, no symlinks, no file named like a dossier anywhere in the tree (a project's own `plan.md`, for example) and no file with a dossier header line; the manifest shows counts, not names. If any of those cannot be removed from the copy, the run is refused. Uncommitted files are never in it. The default is `false`, and with it agy is handed only the input files.
 
 ## The manifest
 
@@ -103,8 +103,8 @@ A failure is named and never hidden; nothing falls back to another reviewer with
 | Exit | Cause | The question asked |
 |---|---|---|
 | 0 | none: findings on stdout | none |
-| 10 | not installed | *retry* (after installing agy or fixing `review.agy.command`), or the skill's other choice below |
-| 11 | not signed in | *sign in now and retry*: the engineer types `! agy` in the session, signs in, and the skill runs `manifest` again, tells the engineer what is sent, and runs the helper again; or the other choice |
+| 10 | not installed | *retry* (after installing agy or fixing `review.agy.command`; `manifest` itself exits 10 then, so its re-run is the first announcement of what is sent), or the skill's other choice below |
+| 11 | not signed in | *sign in now and retry*: the engineer runs `agy` once in a terminal (the container's shell for a container, the host otherwise), signs in there, and answers *retry*; or the other choice |
 | 12 | timed out | *retry*, or the other choice |
 | 13 | agy error | *retry*, or the other choice |
 | 14 | unusable output | *retry*, or the other choice |
@@ -112,15 +112,17 @@ A failure is named and never hidden; nothing falls back to another reviewer with
 | 2 | a usage error or a `review.agy.*` setting that is not valid | no retry: a retry cannot fix a bad setting |
 | 1 | any other failure | no retry |
 
+Every *retry*, whatever the cause (exit 10, 11, 12, 13 or 14), starts over: the skill runs `manifest` again, tells the engineer which files and how many bytes are sent, asks for the explicit yes again when `repoContext` is true, and only then runs the helper.
+
 Exits 2 and 1 usually print a `codeo:` line without the words "agy not run" (a usage error prints `usage: …`, and exit 1 prints whatever failed). The skill reports that line as it stands, says a retry cannot fix a bad setting, treats agy as not run, and offers only the other choice.
 
 The other choice depends on the skill:
 
 - **`plan`, `issue`, `triage`:** *go on without agy*. The review is advisory, so the work goes on after the engineer's answer, and the dossier records `agy not run: <cause>` (`plan.md`'s `## Notes`, the intake dossier's `## Notes`, the triage run's `## Notes`).
-- **`qc` with `agy & claude`:** *go on with Claude's review alone* or *stop*.
+- **`qc` with `agy & claude`:** only *go on with Claude's review alone* (a re-run of `/codeo:qc` gets agy's opinion).
 - **`qc` with `agy` alone:** *switch to Claude* or *stop*, never skip.
 
-*Switch to Claude* and *go on with Claude's review alone* give an ordinary round: Claude's review is the independent review, agy's block is recorded `not run: <cause>`, there is no `No independent review` finding, and the verdict follows the other findings. *Stop* ends the pass without a verdict from a reviewer the engineer declined to replace. With `agy` alone no reviewer ran, so the round records the blocking finding `No independent review: no reviewer ran (<cause>)` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``, and does not pass: the finding is owned by neither `/codeo:implement` nor `/codeo:plan`, the closing block's goal is an independent review with `/codeo:qc` as its first step, and the lease is not released. With `agy & claude` the Claude reviewer has already run in the same turn, so *stop* never says no reviewer ran: the round keeps Claude's block and findings, records agy's block `not run: <cause>`, and the verdict follows the findings as in an ordinary round; the engineer who wanted agy's second opinion re-runs `/codeo:qc`. The `No independent review` finding is recorded only when no reviewer reviewed: `agy` alone and *stop*, or the Claude dispatch failed as well.
+*Switch to Claude* and *go on with Claude's review alone* give an ordinary round: Claude's review is the independent review, agy's block is recorded `not run: <cause>`, there is no `No independent review` finding, and the verdict follows the other findings. *Stop* (`agy` alone only) ends the pass without a verdict from a reviewer the engineer declined to replace. With `agy` alone no reviewer ran, so the round records the blocking finding `No independent review: no reviewer ran (<cause>)` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``, and does not pass: the finding is owned by neither `/codeo:implement` nor `/codeo:plan`, the closing block's goal is an independent review with `/codeo:qc` as its first step, and the lease is not released. With `agy & claude` the Claude reviewer has already run in the same turn, so there is no *stop* and nothing says no reviewer ran: the round keeps Claude's block and findings, records agy's block `not run: <cause>`, and the verdict follows the findings as in an ordinary round; the engineer who wanted agy's second opinion re-runs `/codeo:qc`. The `No independent review` finding is recorded only when no reviewer reviewed: `agy` alone and *stop*, or the Claude dispatch failed as well.
 
 A *no* to the send, at any skill, is treated as agy not having run: at `qc` the cause is `declined by the engineer` and the choices above follow; at `plan`, `issue` and `triage` the skill goes on without agy, sends nothing, and the dossier says agy was declined.
 
@@ -145,7 +147,7 @@ Five optional keys under `review.agy` in `.codeo/config.json`: `command`, `model
 - **agy inherits the session's environment variables.** It runs as the same user, so tokens such as `GH_TOKEN` or `ANTHROPIC_API_KEY`, if set, are in its environment.
 - **codeo's hooks do not enforce under agy.** The role guard, the home guard and the subagent-model hook act on Claude Code's tool calls; they do not see agy's. Nothing in the repository's guards stands between agy and a file the user can reach.
 - **The agy review is not a subagent dispatch,** and the subagent-model hook does not see it ([hand-off protocol](handoff.md#spinning-out-subagents)).
-- **Sign-in is the engineer's own.** agy keeps its credentials in `~/.gemini/antigravity-cli/antigravity-oauth-token`, with the rest of its state under `~/.gemini/`. In the dev container, `~/.gemini` is not on a volume (only `~/.config/gh` and `~/.config/git` are), so a rebuild signs agy out; sign in again with `! agy`. Elsewhere the file survives where the home directory does. The dev container image installs agy; the start script lists an optional to-do while agy is installed and not verified as signed in.
+- **Sign-in is the engineer's own.** agy keeps its credentials in `~/.gemini/antigravity-cli/antigravity-oauth-token`, with the rest of its state under `~/.gemini/`. In the dev container, `~/.gemini` is not on a volume (only `~/.config/gh` and `~/.config/git` are), so a rebuild signs agy out; sign in again by running `agy` in a terminal (a command typed in the session cannot finish it: agy asks for an authorization code and has no interactive input there). Elsewhere the file survives where the home directory does. The dev container image installs agy; the start script lists an optional to-do while agy is installed and not verified as signed in.
 - **A signed-out agy waits** for a sign-in rather than failing, so every call is made under `timeout` (and under agy's own `--print-timeout` where `timeout` is not installed), and the helper reports `not signed in` from agy's own phrase, not from the timeout.
 
 ## Deferred work

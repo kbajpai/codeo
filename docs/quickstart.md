@@ -169,7 +169,7 @@ To let `/codeo:init` start the container from the home container, set up the hos
 
 See [*Starting and finishing an issue with one command*](../.devcontainer/README.md#starting-and-finishing-an-issue-with-one-command) and [Your first workflow](first-workflow.md).
 
-The dev container image installs agy, the Antigravity CLI. Add the word `agy` to `/codeo:qc` (or `agy & claude` for both) and agy reviews the code instead of Claude or beside it; sign in once with `! agy` in a session. See [the second reviewer](review-engine.md).
+The dev container image installs agy, the Antigravity CLI. Add the word `agy` to `/codeo:qc` (or `agy & claude` for both) and agy reviews the code instead of Claude or beside it; sign in once by running `agy` in a terminal. See [the second reviewer](review-engine.md).
 
 ## Or use a sandbox
 

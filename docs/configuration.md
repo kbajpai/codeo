@@ -90,7 +90,7 @@ The table runs in five groups, in this order: required keys, project and suites,
 | Key | Required? | Default | What it does |
 |---|---|---|---|
 | `models.subagent` | no | `sonnet` | The model every subagent of a workflow runs on; a hook refuses any other while a workflow is active. |
-| `models.reviewer` | no | `opus` | The model of the `/codeo:qc` code reviewer, the one subagent allowed to differ. |
+| `models.reviewer` | no | `opus` | The model of the Claude code reviewer in `/codeo:qc` (agy has its own `review.agy.model`), the one subagent allowed to differ. |
 | `review.agy.command` | no | `agy` | The command that runs agy, the Antigravity CLI, as an optional second reviewer; a name found on `PATH` or a path, as a non-empty string. |
 | `review.agy.model` | no | agy's own | The model agy runs, one of the names `agy models` lists, as a non-empty string. |
 | `review.agy.effort` | no | agy's own | The effort agy applies: `low`, `medium`, `high`, `xhigh` or `max`, as a non-empty string. |
