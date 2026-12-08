@@ -295,7 +295,7 @@ is the container the message names.
    <!-- rule: triage-11 -->
    **The agy review (advisory).** Only with the cue above. Claude drafts as before: the items and questions are
    unchanged unless the engineer asks for a change. agy reviews the items; it never edits a draft, files an issue or approves anything.
-   agy sees only files handed to `review.sh`, never a dossier file, so write `items.md`, and the titles of the open issues, to a
+   agy is handed only files passed to `review.sh`, never a dossier file, so write `items.md`, and the titles of the open issues, to a
    `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
    (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. `items.md` carries, per item, ONLY its one-line title and a short neutral quote of the finding or
    deviation; never paste implement.md prose, a dossier's `## Outcome` or `## Notes` text, assignee logins, branch names of other workflows or lease lines. An item whose evidence cannot be quoted short and neutral is left out of the file (Claude still triages it as before). The engineer sees the helper's file list and byte counts before the call and can answer *go on without agy*. Then run
@@ -310,7 +310,7 @@ is the container the message names.
    `codeo: agy not run: <cause> — <detail>` (exit 10 not installed, 11 not signed in, 12 timed out,
    13 agy error, 14 unusable output, 15 refused input). Name the cause as a warning and ask. For a
    missing sign-in the engineer can *sign in now and retry* — they type `! agy`, then the helper is
-   run again; for any other cause, *retry*; or *go on without agy*. Exit 2 and exit 1 print a `codeo:`
+   run again; for exit 15 (refused input) no retry helps: report the refusal and offer only *go on without agy*; for any other cause, *retry*; or *go on without agy*. Exit 2 and exit 1 print a `codeo:`
    line without "agy not run": report it as it stands, say a retry cannot fix a bad setting, and
    offer only *go on without agy*. The review is advisory, so the work goes on after the engineer's
    answer, and the failure is recorded under the run's `## Notes` as `agy not run: <cause>`. Nothing falls back without the answer.

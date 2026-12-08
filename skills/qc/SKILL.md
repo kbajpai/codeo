@@ -241,7 +241,7 @@ is the container the message names.
    reported under its own label in step 11.
 
    <!-- rule: qc-18 -->
-   **The agy input.** agy sees only files handed to `review.sh`, never a dossier file. Write three
+   **The agy input.** agy is handed only files passed to `review.sh`, never a dossier file. Write three
    files to a `mktemp -d` directory outside the repository: `criteria.md`, the acceptance criteria
    verbatim plus the `$INVARIANTS` text and the overlay rules, as below; `diff.patch`, from
    `git diff "$(git merge-base origin/<base> HEAD)" HEAD -- . ':(exclude).codeo'`, which leaves
@@ -258,7 +258,7 @@ is the container the message names.
    `codeo: agy not run: <cause> — <detail>` (exit 10 not installed, 11 not signed in, 12 timed out,
    13 agy error, 14 unusable output, 15 refused input). Name the cause from that line as a warning
    and ask. For a missing sign-in the engineer can *sign in now and retry* — they type `! agy`, then
-   the helper is run again; for any other cause, *retry*. Exit 2 (a usage error or an invalid
+   the helper is run again; for exit 15 (refused input) no retry helps: report the refusal and offer the choices below without it; for any other cause, *retry*. Exit 2 (a usage error or an invalid
    `review.agy.*` setting) and exit 1 print a `codeo:` line without "agy not run": report it as it
    stands, say a retry cannot fix a bad setting, treat agy as not run, and make the offers below
    without the retry. If it still does not run: with `agy` alone

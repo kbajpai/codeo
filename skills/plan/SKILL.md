@@ -298,7 +298,7 @@ is the container the message names.
    <!-- rule: plan-12 -->
    **The agy review (advisory).** Only with the cue above. Claude drafts as before: the draft is
    unchanged unless the engineer asks for a change. agy reviews the draft; it never edits a draft, files an issue or approves anything.
-   agy sees only files handed to `review.sh`, never a dossier file, so write `draft.md`, a copy of `plan-draft.md`, and `criteria.md`, the issue's acceptance criteria taken from the GitHub issue body, as `/codeo:init` stored it, never from `issue.md`, so no dossier text or header is copied, to a
+   agy is handed only files passed to `review.sh`, never a dossier file, so write `draft.md`, a copy of `plan-draft.md`, and `criteria.md`, the issue's acceptance criteria taken from the GitHub issue body, as `/codeo:init` stored it, never from `issue.md`, so no dossier text or header is copied, to a
    `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
    (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run plan <draft.md> <criteria.md>`.
@@ -312,7 +312,7 @@ is the container the message names.
    `codeo: agy not run: <cause> — <detail>` (exit 10 not installed, 11 not signed in, 12 timed out,
    13 agy error, 14 unusable output, 15 refused input). Name the cause as a warning and ask. For a
    missing sign-in the engineer can *sign in now and retry* — they type `! agy`, then the helper is
-   run again; for any other cause, *retry*; or *go on without agy*. Exit 2 and exit 1 print a `codeo:`
+   run again; for exit 15 (refused input) no retry helps: report the refusal and offer only *go on without agy*; for any other cause, *retry*; or *go on without agy*. Exit 2 and exit 1 print a `codeo:`
    line without "agy not run": report it as it stands, say a retry cannot fix a bad setting, and
    offer only *go on without agy*. The review is advisory, so the work goes on after the engineer's
    answer, and `plan.md`'s `## Notes` records `agy not run: <cause>`. Nothing falls back without the answer.

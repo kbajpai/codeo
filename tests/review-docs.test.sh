@@ -46,11 +46,26 @@ troubleshooting() {
     done
 }
 
+limits() {
+    grep -q 'runs as the same user' "$page" || fail limits "$page does not state the same-user limit"
+    grep -q 'convenience, not a boundary' "$page" || fail limits "$page does not say the working directory is not a boundary"
+    if grep -q 'nothing else visible' "$page"; then fail limits "$page still says nothing else is visible to agy"; fi
+    grep -q 'is not on a volume' "$page" || fail limits "$page does not say ~/.gemini is not on a volume"
+}
+
+entries() {
+    grep -q '^\*\*agy did not run: refused input' docs/troubleshooting.md || fail entries "no entry for refused input"
+    local want got
+    want=$(awk '/^## During a workflow/{f=1;next}/^## Checks from/{f=0}f&&/^\*\*/' docs/troubleshooting.md | wc -l)
+    got=$(sed -n 's/^<summary>During a workflow (\([0-9]*\) entries)<\/summary>$/\1/p' docs/troubleshooting.md)
+    [[ "$want" == "$got" ]] || fail entries "During a workflow says $got entries, has $want"
+}
+
 handoff() {
     grep -q 'not a subagent' docs/handoff.md || fail handoff "docs/handoff.md does not say the agy review is not a subagent"
 }
 
-for c in headings links troubleshooting handoff; do "$c"; done
+for c in headings links troubleshooting limits entries handoff; do "$c"; done
 
 [[ $failed -eq 0 ]] || exit 1
 echo "all cases passed"

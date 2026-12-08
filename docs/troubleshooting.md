@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (28 entries)</summary>
+<summary>During a workflow (30 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -181,13 +181,13 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 
 - **Symptom.** A review step shows the warning `codeo: agy not run: not signed in — <detail>` and asks what to do (`review.sh` exits 11).
 - **Cause.** agy is installed but has no sign-in; a signed-out agy waits for one rather than failing, so the helper stops it and names the cause.
-- **Fix.** Type `! agy` in the session, sign in, and answer *retry*. The credentials are in `~/.gemini/antigravity-cli/antigravity-oauth-token` and survive a container rebuild only where the home directory does. Or go on without agy. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
+- **Fix.** Type `! agy` in the session, sign in, and answer *retry*. The credentials are in `~/.gemini/antigravity-cli/antigravity-oauth-token`. In the dev container, `~/.gemini` is not on a volume, so a rebuild signs agy out; sign in again with `! agy`. Elsewhere it survives where the home directory does. Or go on without agy. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
 
 **agy did not run: timed out.**
 
 - **Symptom.** A review step shows the warning `codeo: agy not run: timed out — <detail>` and asks what to do (`review.sh` exits 12).
 - **Cause.** agy did not answer within `review.agy.timeout` (600 seconds by default).
-- **Fix.** Retry, or raise `review.agy.timeout`, or ask for a smaller review. With `repoContext` on, a smaller copy of the tree answers faster. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
+- **Fix.** Retry, or raise `review.agy.timeout`, or ask for a smaller review. Turn `repoContext` off if it is on. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
 
 **agy did not run: agy error.**
 
@@ -200,6 +200,12 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 - **Symptom.** A review step shows the warning `codeo: agy not run: unusable output — <detail>` and asks what to do (`review.sh` exits 14).
 - **Cause.** agy answered, but not with a findings document (a summary and a findings list in the expected shape).
 - **Fix.** Retry. If it repeats, try another `review.agy.model`; the answer is never treated as an empty review. A review that asked for agy alone never passes without an independent review; with `agy & claude`, or at `plan`, `issue` and `triage`, you can go on without agy. See [the second reviewer](review-engine.md#when-agy-does-not-run).
+
+**agy did not run: refused input.**
+
+- **Symptom.** A review step shows the warning `codeo: agy not run: refused input — <file>: <why>` (`review.sh` exits 15).
+- **Cause.** A file handed to the helper is under a `.codeo` directory, is named like a dossier, or holds a dossier header line; or, with `repoContext` on, a dossier header line could not be removed from the repository copy. Nothing was sent.
+- **Fix.** A retry cannot help: the refused input is the engineer's to fix, by leaving that text out of the input. Then go on without agy, or at `qc` switch to Claude or stop. See [the second reviewer](review-engine.md#when-agy-does-not-run).
 </details>
 
 ## Checks from /codeo:doctor

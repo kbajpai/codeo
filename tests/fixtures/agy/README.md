@@ -24,7 +24,7 @@ Flag names, as `help.txt` shows them:
 
 Signed-out phrase: `Authentication required`
 Sign-in probe: `agy usage` exits 0 when signed in and 1 when not (`Please sign in to view account usage`); it makes no model call.
-Credentials: the file `~/.gemini/antigravity-cli/antigravity-oauth-token`, with the rest of agy's state under `~/.gemini/`; it survives a container rebuild only where the home directory does.
+Credentials: the file `~/.gemini/antigravity-cli/antigravity-oauth-token`, with the rest of agy's state under `~/.gemini/`; in the dev container `~/.gemini` is not on a volume (only `~/.config/gh` and `~/.config/git` are), so a rebuild signs agy out; elsewhere it survives where the home directory does.
 
 Other behaviour recorded here:
 

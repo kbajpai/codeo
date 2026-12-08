@@ -7,7 +7,7 @@
 #                               and claude-model=<yes|no>; always exits 0
 #   review.sh run <point> <file>...
 #                               send the files to agy for a review at <point> (qc, plan, issue or
-#                               triage); agy sees only those files, copied into a scratch directory
+#                               triage); agy is handed only those files, copied into a scratch directory
 #                               outside the repository, and, with repoContext, the committed tree
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
@@ -16,7 +16,7 @@
 # Exit codes: 0 findings on stdout; 2 a usage error or a setting that is not valid; 10 agy not
 # installed; 11 not signed in; 12 timed out; 13 agy error; 14 unusable output; 15 an input refused;
 # 1 any other failure. A failure of agy or its input prints `codeo: agy not run: <cause> — <detail>`
-# on stderr; exits 2 and 1 print a `codeo:` line without "agy not run" (a retry cannot fix a bad setting).
+# on stderr; exits 2 and 1 usually print a `codeo:` line without "agy not run" (a retry cannot fix a bad setting).
 set -euo pipefail
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

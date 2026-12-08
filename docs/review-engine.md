@@ -35,9 +35,10 @@ sequenceDiagram
     S->>R: run qc criteria.md diff.patch description.txt
     R->>R: refuse dossier files, build scratch input
     R-->>E: review: sending criteria.md 2314 bytes, diff.patch 18802 bytes
-    R->>A: agy --print=… (cwd = scratch, nothing else visible)
+    R->>A: agy --print=… (cwd = scratch directory)
     A-->>R: JSON
     R->>R: validate, remove scratch
+    Note over R: the scratch directory is removed on every exit: success, failure, timeout and signal
     R-->>S: findings JSON, or "agy not run: <cause>"
     S->>E: findings (qc: classified at step 8) or the warning and the question
 ```
@@ -59,7 +60,7 @@ At `plan`, `issue` and `triage` agy is advisory: a `blocking` finding is a quest
 
 ## What agy receives
 
-agy sees only the files handed to `review.sh run <point>`, copied into the scratch directory. A file is refused (exit 15) when it lies under a `.codeo` directory, is named like a dossier (`init.md`, `issue.md`, `plan.md`, `implement.md`, `qc.md`, `close.md`, `triage.md`, `cleanup.md`), or holds a dossier header line (`# Issue #<N> — <step>`). Two inputs with the same file name, or a name with a space, are refused with exit 2 rather than overwritten.
+codeo hands agy only the files passed to `review.sh run <point>`, copied into the scratch directory. A file is refused (exit 15) when it lies under a `.codeo` directory, is named like a dossier (`init.md`, `issue.md`, `plan.md`, `implement.md`, `qc.md`, `close.md`, `triage.md`, `cleanup.md`), or holds a dossier header line (`# Issue #<N> — <step>`). Two inputs with the same file name, or a name with a space, are refused with exit 2 rather than overwritten.
 
 | Point | Files |
 |---|---|
@@ -68,13 +69,13 @@ agy sees only the files handed to `review.sh run <point>`, copied into the scrat
 | `issue` | `draft.md`: the title and body. `request.md`: the engineer's own words. |
 | `triage` | `items.md`: per item only a one-line title and a short neutral quote of the finding or deviation, plus the titles of the open issues. Never `implement.md` prose, `## Outcome` or `## Notes` text, logins, other workflows' branch names or lease lines. An item whose evidence cannot be quoted short and neutral is left out; Claude still triages it. |
 
-agy runs outside the repository, so it has nothing to write there, and it files no issue, merges nothing and approves nothing. It answers one findings document, `{"summary": …, "findings": [{"title", "severity", "where", "detail"}]}`, with `severity` either `blocking` or `non-blocking`; an answer of any other shape is a failure, never an empty "no findings".
+codeo asks agy for a review and nothing more: the prompt says to write no file and change nothing, and no skill acts on anything agy does but its answer. That is an instruction, not a boundary (see [Limits](#limits)). It answers one findings document, `{"summary": …, "findings": [{"title", "severity", "where", "detail"}]}`, with `severity` either `blocking` or `non-blocking`; an answer of any other shape is a failure, never an empty "no findings".
 
 ## The scratch directory and repoContext
 
-agy runs from a directory made by `mktemp -d` outside the repository, with the input files in it. The directory is removed when the helper ends, whether it succeeded, failed, timed out or was signalled. The helper's own limit is `review.agy.timeout` plus a grace period, so agy's `--print-timeout` fires first; a run that outlives both is killed together with every process it started.
+agy runs from a directory made by `mktemp -d` outside the repository, with the input files in it. The directory is where codeo puts what it hands agy; agy runs as the same user and is not confined to it (see [Limits](#limits)). The directory is removed when the helper ends, whether it succeeded, failed, timed out or was signalled. The helper's own limit is `review.agy.timeout` plus a grace period, so agy's `--print-timeout` fires first; a run that outlives both is killed together with every process it started.
 
-With `review.agy.repoContext` set to `true`, the directory also holds a copy of the committed tree at `HEAD` (`git archive`), so agy can read the code around the diff. The copy has no `.codeo/`, no symlinks, no file named like a dossier and no file with a dossier header line. If any of those cannot be removed from the copy, the run is refused. Uncommitted files are never in it. The default is `false`, and with it agy sees only the input files.
+With `review.agy.repoContext` set to `true`, the directory also holds a copy of the committed tree at `HEAD` (`git archive`), so agy has the code around the diff to read. The copy has no `.codeo/`, no symlinks, no file named like a dossier and no file with a dossier header line. If any of those cannot be removed from the copy, the run is refused. Uncommitted files are never in it. The default is `false`, and with it agy sees only the input files.
 
 ## The manifest
 
@@ -102,11 +103,11 @@ A failure is named and never hidden; nothing falls back to another reviewer with
 | 12 | timed out | *retry*, or the other choice |
 | 13 | agy error | *retry*, or the other choice |
 | 14 | unusable output | *retry*, or the other choice |
-| 15 | refused input | the input holds something the guard refuses; report it and make the other choice |
+| 15 | refused input | no retry can help: a refused input is the engineer's to fix. The skill reports the refusal and offers the other choice, or *stop* |
 | 2 | a usage error or a `review.agy.*` setting that is not valid | no retry: a retry cannot fix a bad setting |
 | 1 | any other failure | no retry |
 
-Exits 2 and 1 print a `codeo:` line without the words "agy not run". The skill reports that line as it stands, says a retry cannot fix a bad setting, treats agy as not run, and offers only the other choice.
+Exits 2 and 1 usually print a `codeo:` line without the words "agy not run" (a usage error prints `usage: …`, and exit 1 prints whatever failed). The skill reports that line as it stands, says a retry cannot fix a bad setting, treats agy as not run, and offers only the other choice.
 
 The other choice depends on the skill:
 
@@ -120,18 +121,21 @@ The other choice depends on the skill:
 
 What agy receives goes to Google: the review input and, with `repoContext` on, the committed tree at `HEAD` without `.codeo/`, symlinks, dossier-named files and files with a dossier header. The engineer keeps control of that in three ways: nothing is sent without the cue in that invocation, the manifest names every file and byte count before the call, and `triage` sends only one-line titles and short neutral quotes, never dossier prose, `## Outcome` or `## Notes` text, logins, branch names or lease lines. At `triage` the engineer sees the manifest and can answer *go on without agy* before the call.
 
-The dossier is the workflow's own record and is never sent. The guard is the helper's, once, for every skill: a file is refused by its path, its name and its header, and the copy that is measured and judged is the copy that is sent.
+agy runs as the same user, and its working directory is a convenience, not a boundary. It can read and write whatever that user can; the scratch directory means only that codeo hands it nothing else.
+
+The dossier is the workflow's own record and is never handed to agy. The guard is the helper's, once, for every skill: a file is refused by its path, its name and its header, and the copy that is measured and judged is the copy that is sent.
 
 ## Settings
 
-Five optional keys under `review.agy` in `.codeo/config.json`: `command`, `model`, `effort`, `timeout` and `repoContext`. Their defaults and values are in [Configuration](configuration.md). `review.sh settings` prints them; `review.sh status` prints whether agy is installed and signed in without a model call (the sign-in probe is `agy usage`). A setting that is not valid exits 2. None of them turns agy on: that is the engineer's words only.
+Five optional keys under `review.agy` in `.codeo/config.json`: `command`, `model`, `effort`, `timeout` and `repoContext`. Their defaults and values are in [Configuration](configuration.md). `review.sh settings` prints them; `review.sh status` prints whether agy is installed and signed in without a model call (the sign-in probe is `agy usage`; `sign-in=unknown` means the probe timed out or could not run). A setting that is not valid exits 2. None of them turns agy on: that is the engineer's words only.
 
 ## Limits
 
-- **agy is not read-only.** It can write files and run commands in the directory it runs in. That is why it only ever reviews, from a scratch directory outside the repository that is removed afterwards.
-- **codeo's hooks do not enforce under agy.** The role guard, the home guard and the subagent-model hook act on Claude Code's tool calls; they do not see agy's. Nothing in the repository's guards stands between agy and a file it can reach, so what it can reach is the scratch directory and nothing else.
+- **agy is not read-only.** It can write files and run commands in the directory it runs in. That is why codeo only ever asks it to review, from a scratch directory outside the repository that is removed afterwards.
+- **agy runs as the same user, with no sandbox.** The helper does not pass agy's `--sandbox` flag, and a trial showed that flag did not stop file creation either. Its working directory is a convenience, not a boundary: it can read and write whatever that user can, including `~/.config/gh`, `~/.gemini` and the repository itself. The scratch directory means only that codeo hands it nothing else.
+- **codeo's hooks do not enforce under agy.** The role guard, the home guard and the subagent-model hook act on Claude Code's tool calls; they do not see agy's. Nothing in the repository's guards stands between agy and a file the user can reach.
 - **The agy review is not a subagent dispatch,** and the subagent-model hook does not see it ([hand-off protocol](handoff.md#spinning-out-subagents)).
-- **Sign-in is the engineer's own.** agy keeps its credentials in `~/.gemini/antigravity-cli/antigravity-oauth-token`, with the rest of its state under `~/.gemini/`. The file survives a container rebuild only where the home directory does. The dev container image installs agy; the start script lists a sign-in as an optional to-do while agy is installed and not signed in.
+- **Sign-in is the engineer's own.** agy keeps its credentials in `~/.gemini/antigravity-cli/antigravity-oauth-token`, with the rest of its state under `~/.gemini/`. In the dev container, `~/.gemini` is not on a volume (only `~/.config/gh` and `~/.config/git` are), so a rebuild signs agy out; sign in again with `! agy`. Elsewhere the file survives where the home directory does. The dev container image installs agy; the start script lists a sign-in as an optional to-do while agy is installed and not signed in.
 - **A signed-out agy waits** for a sign-in rather than failing, so every call is made under `timeout`, and the helper reports `not signed in` from agy's own phrase, not from the timeout.
 
 ## Deferred work
