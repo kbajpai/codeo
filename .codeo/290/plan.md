@@ -231,4 +231,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-08 — Q1-Q8 raised · cost: codeo 1.1.0 · 7m · fable-5-2 102k in + 632k cached / 9k out · sonnet-5-5 585k in + 12.2M cached / 92k out
-- 2026-12-08 — Q1-Q8 answered; plan drafted for review (`.codeo/290/plan-draft.md`, uncommitted by design) · cost: codeo 1.1.0 · see the next line
+- 2026-12-08 — Q1-Q8 answered; plan drafted for review (`.codeo/290/plan-draft.md`, uncommitted by design) · cost: codeo 1.1.0 · 6m · sonnet-5-5 61k in + 1.5M cached / 53k out
