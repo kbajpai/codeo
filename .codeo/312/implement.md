@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is done: the five blocking findings of `qc.md` round 3 (F26 to F30) and twelve of its small findings are fixed in `aed69ac` to `72edb7e`, a scoped re-review found them all addressed, and the whole suite ends `all cases passed`. Nothing is open; the next step is `/codeo:qc`, which grades the whole change again from step 0.
+Round 5 is done: the two blocking findings of `qc.md` round 4 (F44, F45) and thirteen of its small findings are fixed in `c3c0cc4`, `9c06c93` and `bb1200d`, a scoped re-review found all fifteen addressed with no new Critical or Important issue, and the whole suite ends `all cases passed`. Nothing is open; the next step is `/codeo:qc`, which grades the whole change again from step 0.
 
 ## Questions
 
@@ -104,9 +104,28 @@ No open questions. `overlap.sh 312` printed nothing at the start of the round an
 
 **Not done this round** (non-blocking in `qc.md`): F40 (exit 3 read as a timeout, from the stub only), F43 and F8 (the export is slow on a very large repository), F25, F6, F7, F9, F13 as before.
 
+### Round 5 — 2026-12-08
+(send-back from qc.md round 4)
+
+`sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 312` printed nothing. F44 and F45 were each checked against the code before the fix (F44: no skill said how to run `review.sh run` inside the Bash tool's limit; F45: line 198 held `find … -print -quit` inside `$(…)`); every other finding was read against the file it names and held, except that F47's quote sits at line 178, not 179.
+
+**Built.**
+- F45, F48, F49, F50, F59 (`c3c0cc4`): `strip_dossiers` writes each `find` list to a file beside the repository copy and refuses (exit 15) when `find` fails; its final check lists any link or `.codeo` without `-quit` and refuses on a non-empty list or a failed `find` (test `run_and_manifest_refuse_when_find_fails_or_leaves_a_link`, with a failing and a link-leaving `find` shim; agy is never called). `guard_path` also refuses a `.codeo` component in the path as passed (a link inside `.codeo` pointing out). An unreadable config or a non-object `.review.agy` is named as such by `settings` (exit 2) and no longer reported as a bad `repoContext`; `status` still never fails. The test assertions on `wc` strip the padding. The empty `group` and `bound` arrays are expanded as `${arr[@]+"${arr[@]}"}`.
+- F44, F46, F51, F53, F57 (`9c06c93`): qc, plan, issue and triage say to run `review.sh run` in the background (stdout and stderr to files in the scratch directory they already keep), wait for the completion notice, then read the status, the log and the findings file, and to treat a call that ended without a status as `timed out`, with exit 12's choices. The wait for an explicit yes applies only when `repoContext` is true; otherwise the engineer is told what is sent and the run goes ahead, and at qc with `agy & claude` the Claude review may be dispatched in the same turn. Triage no longer refers to a gate, and allows one neutral line quoting a deviation entry and nothing beyond it. qc's labelled-block sentence reads "a reviewer that was asked for and did not run". After "sign in now and retry" the skills run `manifest` again and say what is sent before the second `run`.
+- F44, F46, F47, F52, F54, F55, F58 (`bb1200d`): `docs/review-engine.md` documents the background run, the exit-15 choices per skill, and the limits of the cleanup (SIGKILL, a descendant in its own session); `docs/setting-up.md` closes the start-script to-do in a double-backtick span; `.devcontainer/README.md` lists the agy sign-in to-do; the `docs/skills.md` flow diagram gains the qc re-run edge. Static tests pin the new skill sentences.
+
+**Documentation.** Updated: `docs/review-engine.md`, `docs/setting-up.md`, `docs/skills.md`, `.devcontainer/README.md`. `docs/first-workflow.md` needed no change (reviewed, unchanged). `docs/plans/**` untouched.
+
+**Build.** The configured suite `shell` has `build` `true`; exit 0. `bash tests/run.sh`: `all cases passed`, exit 0. `bash scripts/containers.sh --check`: exit 0. `shellcheck scripts/review.sh`: two SC1091 infos only.
+
+**Deviations.** The F45 refusals use the existing refuse exit 15, not 1. The F45 test's failing `find` shim stops at the first list site; the other two sites use the same pattern and are not separately shimmed. F59 has no bash 4.3 test (no bash 4.3 here). Commits are grouped by file set, not one per finding.
+
+**Not done this round.** F56 (the seven no-review-point skills do not name the cue words) is non-blocking and touches seven skills. F13 (the image build depends on agy's installer) stays a recorded ruling pending the engineer's decision, put to them in qc round 4's report; this round did not change the Dockerfiles. F6 to F9, F25, F40 and F43 as before. The re-review's minor remarks (the F46 clause reading as part of the decline branch, the weak "nothing sent" assertion on `manifest`) are recorded here and not acted on.
+
 ## Log
 
 - 2026-12-08 — round 1: all twelve tasks built, reviewed per task and as a whole branch, one fix wave; build `true` passes, full suite passes; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 168m · sonnet-5-5 1.9M in + 61.4M cached / 379k out
 - 2026-12-08 — round 2 (send-back from qc.md round 1): F1 to F5 and five wording findings fixed in five commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 30m · sonnet-5-5 173k in + 5.2M cached / 28k out
 - 2026-12-08 — round 3 (send-back from qc.md round 2): F16 and F17 and seven small findings fixed in three commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 19m · sonnet-5-5 152k in + 5.3M cached / 26k out
 - 2026-12-08 — round 4 (send-back from qc.md round 3): F26 to F30 and twelve small findings fixed in five commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 23m · sonnet-5-5 209k in + 9M cached / 43k out
+- 2026-12-08 — round 5 (send-back from qc.md round 4): F44, F45 and thirteen small findings fixed in three commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 18m · sonnet-5-5 161k in + 4M cached / 29k out
