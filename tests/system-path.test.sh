@@ -2,9 +2,12 @@
 # Guards that no test file writes a system directory (/usr/bin, /bin, /usr/sbin, /sbin, /usr/local/bin,
 # /opt/homebrew/bin) into a PATH, so a host tool never leaks into a test's PATH. Each case is a function
 # named in the final cases=( ... ) array; add a case by writing a function and listing it. A line is flagged
-# when it mentions PATH and one of those directories stands as a whole PATH element: preceded by = : " or ',
-# and followed by : " ', a space or the end of the line. The scan covers tests/*.sh and tests/fixtures/*.sh,
-# except tests/fixtures/system-mirror.sh (which builds the mirror) and this file.
+# when it mentions PATH and one of those directories stands as a whole PATH element: preceded by one of
+# = : " ' ( - + { ` and followed by an optional single / and then one of : " ' space tab ; ) } ` or the end
+# of the line. A directory followed by /name (PATH="$a:/usr/bin/stat") is a command path, not a PATH
+# element, and is not flagged. The check reads one line at a time, so a directory held in a variable on
+# another line (sys=/usr/bin:/bin, then PATH="$s:$sys") is outside the scan. The scan covers tests/*.sh and
+# tests/fixtures/*.sh, except tests/fixtures/system-mirror.sh (which builds the mirror) and this file.
 #
 #   bash tests/system-path.test.sh
 #
@@ -31,7 +34,8 @@ trap 'rm -rf "$scratch"' EXIT
 # directory as a whole PATH element.
 system_path_hits() {
     local file=$1 line n=0
-    local re="[=:\"']((/usr/local/bin)|(/usr/bin)|(/usr/sbin)|(/opt/homebrew/bin)|(/sbin)|(/bin))([:\"' ]|\$)"
+    local tab=$'\t'
+    local re="[=:\"'(+{\`-]((/usr/local/bin)|(/usr/bin)|(/usr/sbin)|(/opt/homebrew/bin)|(/sbin)|(/bin))/?([:\"' ;)}\`$tab]|\$)"
     while IFS= read -r line || [[ -n $line ]]; do
         n=$((n + 1))
         if [[ $line == *PATH* && $line =~ $re ]]; then
@@ -48,9 +52,18 @@ PATH="$dir/bin:/usr/bin"
 PATH="/usr/local/bin:$PATH"
 env -i PATH=/bin bash
 PATH="$a:/opt/homebrew/bin:$b"
+(PATH=/usr/bin)
+PATH="${PATH:-/usr/bin:/bin}"
+PATH="$a:/usr/bin/"
+PATH=(/usr/bin)
+PATH=/usr/bin;
+PATH=$a:/usr/bin)
+PATH="${a:+/bin}"
+PATH=/sbin	x
+PATH=`/bin`
 LINES
     got=$(system_path_hits "$f" | cut -d: -f1 | tr '\n' ' ')
-    want="1 2 3 4 5 "
+    want="1 2 3 4 5 6 7 8 9 10 11 12 13 14 "
     [[ $got == "$want" ]] || fail "expected lines '$want' flagged, got '$got'"
 }
 
@@ -62,6 +75,11 @@ PATH="$dir/bin:$mirror"
 exec /usr/bin/uname "$@"
 for d in /usr/bin /bin; do
 PATH="$scratch/bin:$PATH"
+PATH="$a:/usr/bin/stat"
+PATH="$a:/usr/bin/env:$b"
+PATH="$a:/usr/binx"
+/usr/bin/env
+/usr/bin/stat
 LINES
     got=$(system_path_hits "$f")
     [[ -z $got ]] || fail "expected no hits, got: $got"
