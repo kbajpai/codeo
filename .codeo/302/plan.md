@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q3 are answered. The plan is drafted at `.codeo/302/plan-draft.md` (not committed) and waits at the review gate: approve, request changes or reject. Next: on approval it is written under `docs/plans/`, the footprint is committed and checked for overlap, and `## Outcome` is written.
+Round 1 done. Q1-Q3 answered, the plan is approved and written (unstaged) at `docs/plans/2026-12-08-issue-start-section-302.md`, the `skill:issue` lease is held, and `## Outcome` is written. Next: review and commit the plan, then `/codeo:implement`.
 
 ## Questions
 
@@ -55,6 +55,26 @@ Full URLs to codeo's repository on `main` (engineer, in the conversation, 2026-1
 - 2026-12-08 — decided in drafting, not asked: the section is wrapped in `<!-- codeo: how-to-start -->` markers (invisible on GitHub) so `fill` touches only the section, an overlay text may hold `###` lines, and `add` is idempotent. Two facts found in the docs: `codeo go` has no `--approved` flag (it is `/codeo:init`'s, passed by `go`), so the default drops #301's sentence about it, which the help test would reject; and `docs/quickstart.md` and `docs/first-workflow.md` exist only in codeo's own repository, hence Q3.
 - 2026-12-08 — draft approved by the engineer ("Approved"); written, unstaged, to `docs/plans/2026-12-08-issue-start-section-302.md`.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-08-issue-start-section-302.md` (unstaged, for the engineer to review and commit) |
+| Shape | an executable plan under `docs/plans/`: six tasks, each with its own proof of done. No reference doc: the design is small and lives in the plan's Architecture and Global Constraints. |
+
+**Decisions.**
+- Q1: the issue is filed with the section already in the body, `<N>` as placeholder, so the engineer approves it at the gate; one `gh api -X PATCH` after the create fills the number. A failed edit never fails the filing (new rule issue-11) and the report names the commands that retry it.
+- Q2: the overlay point `issue/start-section` holds literal Markdown, not instructions; the default is `lib/issue-start.md`; the new `scripts/issue-start.sh` (`add`, `fill`) does the placing and the filling, so a test can read the default.
+- Q3: the default links `docs/quickstart.md` and `docs/first-workflow.md` by full URL on `main`.
+- The section sits between invisible markers so `fill` touches only the section; `--approved` is dropped from the default because `codeo go` has no such flag; the help test checks commands, flags, `/codeo:` skills and linked doc files.
+
+**Options rejected.** File without the section and add it by edit (a failed edit leaves none); instructions-style overlay (text varies per issue and the default is untestable); links at the installed version's tag; bare doc paths.
+
+**Documentation the plan changes.** `docs/extension-points.md`, `docs/skills.md`, `docs/first-workflow.md`, and `changelog.d/302.md`. No wiki module.
+
+**Intake questions resolved here.** None; intake left none open.
+
 ### Footprint
 
 ```
@@ -64,11 +84,8 @@ exclusive:  skill:issue
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
-- 2026-12-08 — Q1-Q3 raised
-- 2026-12-08 — Q1-Q3 answered; draft written to .codeo/302/plan-draft.md, awaiting the review gate
+- 2026-12-08 — Q1-Q3 raised · cost: unavailable (not measured per turn)
+- 2026-12-08 — Q1-Q3 answered; draft written, awaiting the review gate · cost: unavailable (not measured per turn)
+- 2026-12-08 — planned: docs/plans/2026-12-08-issue-start-section-302.md · cost: codeo 1.1.0 · 6m · sonnet-5-5 142k in + 1.7M cached / 24k out
