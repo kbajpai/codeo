@@ -139,8 +139,42 @@ render_page() {
     fi
 }
 
+# empty_paragraphs <file>: one "FILE:LINE: empty .PP before .TP" line for each paragraph macro (.PP .LP .P alone on its
+# line) that is directly followed, past comment lines, by a block macro, or by the end of the file. Needs no renderer.
+empty_paragraphs() {
+    awk -v f="$1" '
+        /^\.\\"/ { next }
+        pend && /^\.(SH|SS|PP|LP|P|TP|IP|HP|TH)([ \t]|$)/ { printf "%s:%d: empty %s before %s\n", f, pend, pm, $1 }
+        /^\.(PP|LP|P)[ \t]*$/ { pend = FNR; pm = $1; next }
+        { pend = 0 }
+        END { if (pend) printf "%s:%d: empty %s at end of file\n", f, pend, pm }
+    ' "$1"
+}
+
+case_no_empty_paragraph_macro() {
+    local f out n probe="$h_scratch/empty-pp.1"
+    for f in "$page" "$tpl"; do
+        out=$(empty_paragraphs "$f")
+        [[ -z $out ]] || fail "$out"
+    done
+    printf '.SH A\n.PP\n.TP\nx\n' >"$probe"
+    n=$(empty_paragraphs "$probe" | wc -l)
+    [[ $n -eq 1 ]] || fail "empty_paragraphs: .PP then .TP gave $n lines, not 1"
+    printf '.SH A\n.PP\n.B x\n' >"$probe"
+    n=$(empty_paragraphs "$probe" | wc -l)
+    [[ $n -eq 0 ]] || fail "empty_paragraphs: .PP then .B x gave $n lines, not 0"
+    printf '.SH A\ntext\n.PP\n' >"$probe"
+    n=$(empty_paragraphs "$probe" | wc -l)
+    [[ $n -eq 1 ]] || fail "empty_paragraphs: .PP as the last line gave $n lines, not 1"
+    printf '.SH A\n.PP\n.\\" note\n.SH B\n' >"$probe"
+    n=$(empty_paragraphs "$probe" | wc -l)
+    [[ $n -eq 1 ]] || fail "empty_paragraphs: .PP, a comment, then .SH gave $n lines, not 1"
+}
+
 case_renders_when_a_renderer_exists() {
-    render_page "$page" || fail "$render_msg"
+    render_page "$page" || fail "$page: $render_msg"
+    CODENAME=acme REPO_SLUG=acme/shop BASE_BRANCH=trunk perl -pe 's/\@CODENAME\@/$ENV{CODENAME}/g; s/\@REPO_SLUG\@/$ENV{REPO_SLUG}/g; s/\@BASE_BRANCH\@/$ENV{BASE_BRANCH}/g' "$tpl" >"$h_scratch/codeo-tpl.1"
+    render_page "$h_scratch/codeo-tpl.1" || fail "$tpl (rendered): $render_msg"
 }
 
 case_the_render_check_judges_mandoc_by_exit_and_stderr() {
@@ -197,6 +231,9 @@ case_cannot_tell_list_matches_the_code() {
             if grep -qF -- "\\fB$c\\fR" <<<"$entry"; then fail "$f: the CODEO_OWNER entry names \\fB$c\\fR, which does not ask gh"; fi
         done
         if grep -qF -- pool <<<"$entry"; then fail "$f: the CODEO_OWNER entry names pool, which is not a command"; fi
+        grep -qF -- 'and \fB\-\-container\fR is not given' <<<"$entry" || fail "$f: the CODEO_OWNER entry does not qualify the saved default with --container"
+        grep -qF -- '\fBDocker is not available\fR' <<<"$entry" || fail "$f: the CODEO_OWNER entry does not say Docker is checked first"
+        grep -qF -- 'unless it starts a sandbox' <<<"$entry" || fail "$f: the CODEO_OWNER entry does not except issue on the sandbox path from the Docker check"
     done
 }
 
@@ -236,6 +273,7 @@ cases=(
     case_serve_install_names_the_rebuild_and_the_pool_timeout_is_listed
     case_template_matches_the_live_page
     case_no_placeholder_survives_a_render
+    case_no_empty_paragraph_macro
     case_renders_when_a_renderer_exists
     case_the_render_check_judges_mandoc_by_exit_and_stderr
     case_the_dev_image_has_a_renderer
