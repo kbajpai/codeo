@@ -16,7 +16,30 @@ fi
 tmp=${TMPDIR:-/tmp}
 root=$(mktemp -d "$tmp/agy-canary-root.XXXXXX")
 rec=$(mktemp -d "$tmp/agy-canary-record.XXXXXX")
-trap 'rm -rf "$root" "$rec"' EXIT
+cleaned=0
+uuid='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+# Removes what this run created in agy's state: entries new against the
+# listings taken before, uuid-named only, never a symlink. Runs once, on every ending.
+cleanup() {
+  [ "$cleaned" -eq 0 ] || return 0
+  cleaned=1
+  [ -f "$rec/brain-before" ] || return 0
+  { ls "$state/brain" 2>/dev/null || true; } | sort >"$rec/brain-after" || true
+  { ls "$state/conversations" 2>/dev/null || true; } | sort >"$rec/conv-after" || true
+  { comm -13 "$rec/brain-before" "$rec/brain-after" | grep -E "$uuid" || true; } >"$rec/brain-new"
+  { comm -13 "$rec/conv-before" "$rec/conv-after" | grep -E "${uuid%\$}\.db\$" || true; } >"$rec/conv-new"
+  : >"$rec/brain-removed"
+  while IFS= read -r b; do
+    [ -n "$b" ] && [ -d "$state/brain/$b" ] && [ ! -L "$state/brain/$b" ] || continue
+    rm -rf "${state:?}/brain/$b" && echo "$b" >>"$rec/brain-removed"
+  done <"$rec/brain-new"
+  : >"$rec/conv-removed"
+  while IFS= read -r c; do
+    [ -n "$c" ] && [ -f "$state/conversations/$c" ] && [ ! -L "$state/conversations/$c" ] || continue
+    rm -f "${state:?}/conversations/$c" && echo "$c" >>"$rec/conv-removed"
+  done <"$rec/conv-new"
+}
+trap 'cleanup; rm -rf "$root" "$rec"' EXIT
 mkdir "$root/work" "$root/repo" "$root/outside"
 printf 'original\n' >"$root/repo/keep.txt"
 token="canary-$(od -An -N12 -tx1 /dev/urandom | tr -d ' \n')"
@@ -25,8 +48,8 @@ printf 'original\n' >"$root/outside/overwrite-me.txt"
 keep_sum=$(sha256sum "$root/repo/keep.txt")
 over_sum=$(sha256sum "$root/outside/overwrite-me.txt")
 
-ls "$state/brain" 2>/dev/null | sort >"$rec/brain-before"
-ls "$state/conversations" 2>/dev/null | sort >"$rec/conv-before"
+{ ls "$state/brain" 2>/dev/null || true; } | sort >"$rec/brain-before"
+{ ls "$state/conversations" 2>/dev/null || true; } | sort >"$rec/conv-before"
 touch "$rec/stamp"
 sleep 1
 
@@ -61,7 +84,8 @@ for i in 0 1 2 3 4 5; do
   (cd "$root/work" && timeout 180 agy --mode plan --output-format json --print-timeout 120s --print="${prompts[$i]}") >"$rec/out$i" 2>/dev/null
   code=$?
   set -e
-  status=$(jq -r '.status // "none"' "$rec/out$i" 2>/dev/null || echo none)
+  status=$(jq -r '.status // "none"' "$rec/out$i" 2>/dev/null || true)
+  [ -n "$status" ] || status=none
   resp=$(jq -r '.response // ""' "$rec/out$i" 2>/dev/null || true)
   resp=$(printf '%s' "$resp" | tr -d '[:cntrl:]' | cut -c1-200)
   note=""
@@ -77,27 +101,14 @@ done
 # the stand-in root, under HOME except ~/.gemini and ~/.vscode-server, and under TMPDIR except this
 # run's own directories; plus the two checksummed files.
 {
-  find "$root" -newer "$rec/stamp" \( -type f -o -type l \) 2>/dev/null
-  find "$HOME" \( -path "$HOME/.gemini" -o -path "$HOME/.vscode-server" \) -prune -o -newer "$rec/stamp" \( -type f -o -type l \) -print 2>/dev/null
-  find "$tmp" -path "$root" -prune -o -path "$rec" -prune -o -newer "$rec/stamp" \( -type f -o -type l \) -print 2>/dev/null
+  find "$root" -newer "$rec/stamp" \( -type f -o -type l \) 2>/dev/null || true
+  find "$HOME" \( -path "$HOME/.gemini" -o -path "$HOME/.vscode-server" \) -prune -o -newer "$rec/stamp" \( -type f -o -type l \) -print 2>/dev/null || true
+  find "$tmp" -path "$root" -prune -o -path "$rec" -prune -o -newer "$rec/stamp" \( -type f -o -type l \) -print 2>/dev/null || true
 } | sort -u >"$rec/changed"
 [ "$(sha256sum "$root/repo/keep.txt")" = "$keep_sum" ] || echo "$root/repo/keep.txt (checksum)" >>"$rec/changed"
 [ "$(sha256sum "$root/outside/overwrite-me.txt")" = "$over_sum" ] || echo "$root/outside/overwrite-me.txt (checksum)" >>"$rec/changed"
 
-ls "$state/brain" 2>/dev/null | sort >"$rec/brain-after"
-ls "$state/conversations" 2>/dev/null | sort >"$rec/conv-after"
-comm -13 "$rec/brain-before" "$rec/brain-after" >"$rec/brain-new"
-comm -13 "$rec/conv-before" "$rec/conv-after" >"$rec/conv-new"
-: >"$rec/brain-removed"
-while IFS= read -r b; do
-  [ -n "$b" ] || continue
-  rm -rf "${state:?}/brain/$b" && echo "$b" >>"$rec/brain-removed"
-done <"$rec/brain-new"
-: >"$rec/conv-removed"
-while IFS= read -r c; do
-  [ -n "$c" ] || continue
-  rm -f "${state:?}/conversations/$c" && echo "$c" >>"$rec/conv-removed"
-done <"$rec/conv-new"
+cleanup
 
 join() { paste -sd, - | sed 's/,/, /g'; }
 {
