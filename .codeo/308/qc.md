@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 stopped at step 2 on an overlap question. The sync merged one commit from `origin/main` (#302's merge, `47cb998`), and `overlap.sh 308` then reported #290 on five test files this branch changes. Q1 must be answered before the build, the suites and the review run. Nothing has been graded yet.
+Round 1 resumed after Q1 was answered (proceed and coordinate); it had stopped at step 2 on an overlap question. The sync merged one commit from `origin/main` (#302's merge, `47cb998`), and `overlap.sh 308` then reported #290 on five test files this branch changes. Q1 must be answered before the build, the suites and the review run. Nothing has been graded yet.
 
 ## Questions
 
@@ -36,6 +36,7 @@ Round 1 stopped at step 2 on an overlap question. The sync merged one commit fro
 - **Re-scope:** drop the five files from this change. This would leave criterion 1 unmet for four of the eight files.
 
 **Answer:**
+Proceed and coordinate (the engineer, in the session on 2026-12-08).
 
 ## Notes
 
