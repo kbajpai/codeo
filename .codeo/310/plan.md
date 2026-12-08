@@ -84,11 +84,12 @@ No fragment (the recommendation). — given in the conversation, 2026-12-08: "Go
 
 ### Footprint
 
-files:
-- docs/plans/2026-12-08-apply-checked-in-rulesets-310.md
-wiki: none
-exclusive: none
-sequenced: none
+```
+files:      docs/plans/2026-12-08-apply-checked-in-rulesets-310.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 
 ## Log
