@@ -91,10 +91,10 @@ The table runs in five groups, in this order: required keys, project and suites,
 |---|---|---|---|
 | `models.subagent` | no | `sonnet` | The model every subagent of a workflow runs on; a hook refuses any other while a workflow is active. |
 | `models.reviewer` | no | `opus` | The model of the `/codeo:qc` code reviewer, the one subagent allowed to differ. |
-| `review.agy.command` | no | `agy` | The command that runs agy, the Antigravity CLI, as an optional second reviewer; a name found on `PATH` or a path. |
-| `review.agy.model` | no | agy's own | The model agy runs, one of the names `agy models` lists. |
-| `review.agy.effort` | no | agy's own | The effort agy applies: `low`, `medium`, `high`, `xhigh` or `max`. |
-| `review.agy.timeout` | no | `600` | Seconds agy may run before it is stopped; a positive integer, or `review.sh settings` exits 2. |
+| `review.agy.command` | no | `agy` | The command that runs agy, the Antigravity CLI, as an optional second reviewer; a name found on `PATH` or a path, as a non-empty string. |
+| `review.agy.model` | no | agy's own | The model agy runs, one of the names `agy models` lists, as a non-empty string. |
+| `review.agy.effort` | no | agy's own | The effort agy applies: `low`, `medium`, `high`, `xhigh` or `max`, as a non-empty string. |
+| `review.agy.timeout` | no | `600` | Seconds agy may run before it is stopped; a positive integer written as a JSON number (a quoted `"90"` is refused), or `review.sh settings` exits 2. |
 | `review.agy.repoContext` | no | `false` | Whether codeo hands agy a copy of the committed tree at `HEAD` (without `.codeo`, symlinks and dossier-shaped files), which is sent to Google; agy is not confined to it either way (see [Limits](review-engine.md#limits)). `true` or `false`; anything else exits 2. |
 | `ci.requiredChecks` | no | `tests` and `qc-verdict` | The status checks the base branch's ruleset must require; `/codeo:doctor` checks them, and each one must be reported by a known app: `qc-verdict` must come from GitHub Actions (integration id 15368), and every other required check must be pinned to some integration id (a check with none can be satisfied by any status of its name); it also checks that the base branch requires a pull request with an approving review and code-owner review, refuses force-push and deletion, and has no actor bypass `always` or `exempt`, and that the branch prefixes codeo cuts (`chore/**` and one per `labelTypes` value) refuse force-push and deletion. With a single collaborator the owner cannot approve their own pull request, so give the repository admin role a `pull_request`-mode bypass on the pull-request rule, as `.github/rulesets/default-branch.json` does, or the owner is locked out. |
 
