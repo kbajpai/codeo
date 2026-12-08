@@ -8,8 +8,7 @@
 
 ## Where this stands
 
-Phase 1, resumed after Q1 was answered (proceed and coordinate). QC's latest round (round 1) is clear, the tree is clean, nothing is ahead of or behind `origin/docs/302-make-codeo-issue-add-how`, and `git merge-tree` against `origin/main` is clean. `overlap.sh 302` printed one overlap with #290, not yet raised in this issue's dossiers: Q1 is open. Nothing is archived and no pull request is opened. Next: answer Q1, then `/codeo:close` again.
-
+Round 1 done. Q1 answered (proceed and coordinate); the dossier is archived and pushed and the pull request is open. Phase 2: waiting on the engineer to review and merge it. Next: merge pull request #327, then run `/codeo:close` again. QC's latest round (round 1) is clear, the tree is clean, nothing is ahead of or behind `origin/docs/302-make-codeo-issue-add-how`, and `git merge-tree` against `origin/main` is clean. `overlap.sh 302` printed one overlap with #290, not yet raised in this issue's dossiers: Q1 is open. 
 ## Questions
 
 ### Q1 — Overlap with #290 on `docs/skills.md`: proceed, sequence or re-scope?
@@ -28,8 +27,15 @@ Proceed and coordinate (engineer, in the conversation, 2026-12-08: "proceed and 
 
 ## Outcome
 
-_Pending — written at the hand-off._
+### Round 1 — pull request opened
+
+2026-12-08
+
+#327 https://github.com/kbajpai/codeo/pull/327
+
+Went out on `qc.md` round 1, verdict clear (`**Verdict: clear — forward to `/codeo:close`.**`). No override. Overlap with #290 on `docs/skills.md` answered in Q1: proceed and coordinate.
 
 ## Log
 
 - 2026-12-08 — close: Q1 raised (overlap with #290 on docs/skills.md), nothing archived, no pull request · board: unchanged · cost: codeo 1.1.0 · 1m · sonnet-5-5 33k in + 1.3M cached / 3k out
+- 2026-12-08 — close: opened #327, archived the dossier first · board: board.sh: #302 In progress → In review on #3 Codeo · cost: codeo 1.1.0 · 5m · sonnet-5-5 38k in + 3.3M cached / 7k out
