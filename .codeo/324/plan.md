@@ -73,6 +73,15 @@ Calls made without a question; object under any answer if one is wrong.
 - **Pages that move:** `docs/review-engine.md` (The flow, The scratch directory, The manifest, Limits), `tests/fixtures/agy/README.md`, `changelog.d/324.md`. `docs/troubleshooting.md` and `docs/configuration.md` are checked and expected to stay as they are.
 - **Other workflows in flight** (2026-12-08): #302 is at `init` with no footprint and no changed files yet; #308's footprint (`tests/fixtures/help-harness.sh`, several `tests/*.test.sh`, `CONTRIBUTING.md`) shares no file with what this plan expects to touch. The footprint is checked again when it is written.
 
+### Footprint
+
+```
+files:      scripts/review.sh, tests/review.test.sh, tests/review-docs.test.sh, tests/agy-fixtures.test.sh, tests/fixtures/agy/**, docs/review-engine.md, docs/plans/2026-12-08-agy-plan-mode-324.md, changelog.d/324.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
