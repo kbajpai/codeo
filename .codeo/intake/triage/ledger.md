@@ -445,7 +445,7 @@
 | `qc:286:authorize` | serve authorize refuses a pool host with no login | filed #299 | 2026-12-06 |
 | `issue:297` | tests/sandbox.test.sh fails with a real sbx on PATH | ready | 2026-12-06 |
 | `issue:301` | docs: every CODEO_* variable plus a drift test | ready | 2026-12-07 |
-| `issue:302` | /codeo:issue adds a "How to start this issue" section | backlog | 2026-12-07 |
+| `issue:302` | Lined up to start: "How to start this issue" section | ready | 2026-12-08 |
 | `qc:259:F3` | #259 container-stamp findings | deferred | 2026-12-07 |
 | `qc:259:F4` | #259 container-stamp findings | deferred | 2026-12-07 |
 | `qc:259:F5` | #259 container-stamp findings | deferred | 2026-12-07 |
@@ -475,7 +475,7 @@
 | `issue:293` | doctor, ruleset and docs findings of #201 and #272 | ready | 2026-12-07 |
 | `issue:292` | local build context and image drift findings | ready | 2026-12-07 |
 | `issue:291` | host launch service and host pool findings | ready | 2026-12-07 |
-| `issue:290` | authorization and audit gaps left by #194, #199 | backlog | 2026-12-07 |
+| `issue:290` | Lined up to start: authorization and audit gaps (#194, #199); oldest of the four, largest | ready | 2026-12-08 |
 | `issue:289` | harden codeo update | ready | 2026-12-07 |
 | `qc:297:F1` | tests/init.test.sh fails on host image state | filed #307 | 2026-12-07 |
 | `implement:297:init-test` | tests/init.test.sh fails on host image state | filed #307 | 2026-12-07 |
@@ -501,8 +501,9 @@
 | `qc:298:F21` | #298 wording notes | filed #309 | 2026-12-07 |
 | `intake:new-containers-check-drift.kbajpai` | unfiled draft of 2026-11-30: containers check vs newer repo files | dismissed — engineer's pick: moot after #259 and v1.1.0 | 2026-12-07 |
 | `issue:307` | tests/init.test.sh host state | ready | 2026-12-07 |
-| `issue:308` | PATH leak in eight test files | backlog | 2026-12-07 |
+| `issue:308` | Lined up to start: PATH leak in eight test files | ready | 2026-12-08 |
 | `issue:309` | #298 wording notes | ready | 2026-12-07 |
 | `issue:312` | agy as an opt-in second reviewer (qc, plan, issue, triage) | ready | 2026-12-07 |
 | `issue:314` | empty .PP in the codeo man page (manpage.test.sh) | ready | 2026-12-07 |
 | `issue:310` | apply the checked-in rulesets | ready | 2026-12-07 |
+| `issue:324` | Lined up to start: agy reviews in plan mode | ready | 2026-12-08 |
