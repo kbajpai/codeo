@@ -2,7 +2,8 @@
 # Guards the pages that document agy, the optional second reviewer:
 #   headings         docs/review-engine.md has its banner, Contents and each section the page promises
 #   links            README.md, docs/skills.md and docs/quickstart.md name agy and link review-engine.md
-#   troubleshooting  docs/troubleshooting.md has an entry for each of the five failure causes
+#   troubleshooting  docs/troubleshooting.md has an entry for each of the six failure causes
+#   manifest         docs/review-engine.md describes the manifest step, and its Limits section holds the same-user limit
 #   handoff          docs/handoff.md says the agy review is not a subagent
 #
 #   bash tests/review-docs.test.sh
@@ -41,16 +42,27 @@ links() {
 
 troubleshooting() {
     local cause
-    for cause in "not installed" "not signed in" "timed out" "agy error" "unusable output"; do
+    for cause in "not installed" "not signed in" "timed out" "agy error" "unusable output" "refused input"; do
         grep -q "^\*\*.*agy.*$cause" docs/troubleshooting.md || fail troubleshooting "no entry for '$cause'"
     done
 }
 
 limits() {
-    grep -q 'runs as the same user' "$page" || fail limits "$page does not state the same-user limit"
-    grep -q 'convenience, not a boundary' "$page" || fail limits "$page does not say the working directory is not a boundary"
+    local section
+    section=$(awk '/^## Limits/{f=1;next}/^## /{f=0}f' "$page")
+    [[ -n $section ]] || { fail limits "$page has no Limits section"; return; }
+    grep -qF 'runs as the same user' <<< "$section" || fail limits "the Limits section does not state the same-user limit"
+    grep -qF 'convenience, not a boundary' <<< "$section" || fail limits "the Limits section does not say the working directory is not a boundary"
     if grep -q 'nothing else visible' "$page"; then fail limits "$page still says nothing else is visible to agy"; fi
     grep -q 'is not on a volume' "$page" || fail limits "$page does not say ~/.gemini is not on a volume"
+}
+
+manifest() {
+    local section
+    section=$(awk '/^## The manifest/{f=1;next}/^## /{f=0}f' "$page")
+    grep -qF 'review.sh manifest' <<< "$section" || fail manifest "the manifest section does not describe review.sh manifest"
+    grep -qF 'never calls agy' <<< "$section" || fail manifest "the manifest section does not say manifest never calls agy"
+    grep -qF 'tells the engineer' <<< "$section" || fail manifest "the manifest section does not say the skill tells the engineer before run"
 }
 
 entries() {
@@ -65,7 +77,7 @@ handoff() {
     grep -q 'not a subagent' docs/handoff.md || fail handoff "docs/handoff.md does not say the agy review is not a subagent"
 }
 
-for c in headings links troubleshooting limits entries handoff; do "$c"; done
+for c in headings links troubleshooting limits manifest entries handoff; do "$c"; done
 
 [[ $failed -eq 0 ]] || exit 1
 echo "all cases passed"

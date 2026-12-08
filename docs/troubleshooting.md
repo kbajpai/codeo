@@ -205,7 +205,7 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 
 - **Symptom.** A review step shows the warning `codeo: agy not run: refused input — <file>: <why>` (`review.sh` exits 15).
 - **Cause.** A file handed to the helper is under a `.codeo` directory, is named like a dossier, or holds a dossier header line; or, with `repoContext` on, a dossier header line could not be removed from the repository copy. Nothing was sent.
-- **Fix.** A retry cannot help: the refused input is the engineer's to fix, by leaving that text out of the input. Then go on without agy, or at `qc` switch to Claude or stop. See [the second reviewer](review-engine.md#when-agy-does-not-run).
+- **Fix.** A retry cannot help: the refused input is the engineer's to fix, by leaving that text out of the input. A `qc` diff that touches a dossier-shaped document (a file with a `# Issue #<N> — <step>` line, even indented) is refused for the same reason: the choices are to go on without agy, or to review with Claude (`qc` with `agy` alone: switch to Claude or stop). See [the second reviewer](review-engine.md#when-agy-does-not-run).
 </details>
 
 ## Checks from /codeo:doctor
