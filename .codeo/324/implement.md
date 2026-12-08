@@ -38,8 +38,6 @@ None.
 
 **Reviews:** per-task spec and quality reviews clean (Task 3 after one fix round); whole-branch review: no Critical or Important findings. Deferred minors: an unguarded `mktemp` for the listing file, a fallback that can remove a concurrent session's directory when a run ends without an answer, `excluded-roots:` not pinned by the fixtures test.
 
-**Deployed revision:** none; no shared environment is configured.
-
 ## Log
 
 - 2026-12-08 — implemented: Tasks 1-5 of docs/plans/2026-12-08-agy-plan-mode-324.md, one canary fix round · cost: codeo 1.1.0 · 32m · sonnet-5-5 549k in + 13.7M cached / 79k out
