@@ -1,4 +1,4 @@
-# Issue — agy wider roles (draft)
+# Issue #326 — issue
 
 ## Where this stands
 Draft 3 of 3. Blocked by draft 2 for the writing role. Depends on Q1-Q3 in draft 1.
@@ -37,3 +37,13 @@ Whole skills on agy; reconciling reviewer disagreements; agy-generated wiki page
 
 ### Reference
 Spike of 2026-12-08, #312, #322, `docs/review-engine.md` (Deferred work).
+
+## Notes
+
+### agy review — 2026-12-08
+
+agy returned 6 blocking and 2 non-blocking findings on drafts 1-3 (dependency order, scope of canaries, contradictory acceptance criteria, missing criteria, implementation detail in requirements). The engineer chose: fix the drafts and keep three issues. The drafts above were revised and filed from /tmp bodies; the revised text is the issue body.
+
+## Outcome
+
+Filed as #326 (2026-12-08).
