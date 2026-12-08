@@ -391,13 +391,14 @@ t_start_reports_started_when_lock_taken() {
 }
 
 t_lock_for_another_issue_is_not_a_lock() {
+    : >"$SERVE_CTL/lock" # present in both halves: only the grep decides
     printf 'branch: x\nissue:   7\n' >"$SERVE_CTL/active"
     req "start 5 feat/5-x"
     [[ "$rc" == 1 && "$err" == "serve: failed: the container started but its lock was not taken" ]] || fail "other issue: rc=$rc err=$err"
     printf 'branch: x\nissue:   5\n' >"$SERVE_CTL/active"
     req "start 5 feat/5-x"
     [[ "$rc" == 0 && "$out" == *"serve: started codeo-tester-5" ]] || fail "own issue: rc=$rc out=$out err=$err"
-    rm -f "$SERVE_CTL/active"
+    rm -f "$SERVE_CTL/active" "$SERVE_CTL/lock"
 }
 
 t_start_without_lock_fails() {

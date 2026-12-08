@@ -55,6 +55,15 @@ case "$1" in
             *)
                 cat >"$POOL_CTL/run_stdin"
                 echo x >>"$POOL_CTL/runs"
+                if [[ -f "$POOL_CTL/key_owner" ]]; then
+                    # Run the writer's script for real against a scratch volume: /d is rewritten, ls answers the key's
+                    # owner from key_owner and chown only logs its arguments.
+                    mkdir -p "$POOL_CTL/shim" "$POOL_CTL/vol"
+                    printf '#!/bin/bash\necho "-rw------- 1 $(cat "$POOL_CTL/key_owner") 0 Jan 1 00:00 x"\n' >"$POOL_CTL/shim/ls"
+                    printf '#!/bin/bash\necho "chown $*" >>"$POOL_CTL/chown_log"\n' >"$POOL_CTL/shim/chown"
+                    chmod +x "$POOL_CTL/shim/ls" "$POOL_CTL/shim/chown"
+                    PATH="$POOL_CTL/shim:$PATH" bash -c "$(sed "s#/d\\([ /]\\)#$POOL_CTL/vol\\1#g; s#/d\$#$POOL_CTL/vol#" <<<"${*: -1}")" <"$POOL_CTL/run_stdin" || exit 1
+                fi
                 exit "$(cat "$POOL_CTL/run_rc" 2>/dev/null || echo 0)"
                 ;;
         esac
@@ -302,11 +311,27 @@ t_sync_sends_pool_and_known_hosts_on_stdin_only() {
     d=$(docker_calls)
     [[ "$d" == *'run --rm -i -u 0 -v codeo-serve-tester'"$vsuf"':/d --entrypoint bash codeo-dev:codeo-tester-home -c '* ]] || fail "docker call: $d"
     [[ "$d" != *10.0.0.5* && "$d" != *LOCALHOSTKEY* && "$d" != *"$hostkey_blob"* && "$d" != *eng* ]] || fail "data in a docker argument: $d"
-    grep -qF 'chown 1000:1000' "$POOL_CALLS" || fail "no chown in the script"
+    grep -qF 'chown "$u:$u"' "$POOL_CALLS" || fail "no chown in the script"
     # Run twice: the same stdin, and without serve.conf there is no local entry.
     rm -f "$home/serve.conf" "$home/serve.known_hosts"
     run_pool sync
     [[ "$(<"$POOL_CTL/run_stdin")" == $'1\nb eng 10.0.0.5 22\n10.0.0.5 ssh-ed25519 '"$hostkey_blob" ]] || fail "stdin without local: $(cat "$POOL_CTL/run_stdin")"
+}
+
+# The sync keeps the key's owner (the image user's id install chose) instead of resetting it to 1000.
+t_sync_chowns_to_the_keys_owner() {
+    reset
+    run_pool add b eng@10.0.0.5
+    echo 1234 >"$POOL_CTL/key_owner"
+    rm -f "$POOL_CTL/chown_log"
+    run_pool sync
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$POOL_CTL/chown_log")" == "chown 1234:1234 $POOL_CTL/vol $POOL_CTL/vol/pool.conf $POOL_CTL/vol/known_hosts" ]] || fail "owner 1234: $(cat "$POOL_CTL/chown_log" 2>&1)"
+    echo x >"$POOL_CTL/key_owner"
+    rm -f "$POOL_CTL/chown_log"
+    run_pool sync
+    [[ "$(<"$POOL_CTL/chown_log")" == "chown 1000:1000 "* ]] || fail "owner x: $(cat "$POOL_CTL/chown_log" 2>&1)"
+    rm -f "$POOL_CTL/key_owner"
 }
 
 t_pool_conf_with_bad_fields_is_refused_on_read() {
@@ -548,6 +573,7 @@ t_help_and_usage() {
 }
 
 cases=(
+    t_sync_chowns_to_the_keys_owner
     t_add_derives_the_public_key_from_the_volume_only
     t_add_runs_authorize_with_the_engineers_login
     t_add_refuses_a_login_that_cannot_be_sent
