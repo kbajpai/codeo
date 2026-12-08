@@ -99,6 +99,17 @@ Yes: `lock_taken` checks that `.codeo/active` names issue N (engineer, 2026-12-0
 A. A real-`sshd` test that skips when `sshd` is absent, plus a structural test of the key line that always runs; no change to the dev image (engineer, 2026-12-08: "Go with your picks").
 ## Notes
 
+- 2026-12-08 — approved by the engineer at the review gate ("Approved"); plan written to `docs/plans/2026-12-08-fix-open-findings-host-launch-291.md`, unstaged.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.codeo/overlays/init.md, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/codeo-container.sh, .devcontainer/scripts/home-launch.sh, .devcontainer/README.md, .codeo/overlays/init.md, tests/serve.test.sh, tests/serve-portable.test.sh, tests/serve-sshd.test.sh, tests/serve-live.sh, tests/codeo-pool.test.sh, tests/home-launch.test.sh, tests/host-launch.test.sh, tests/codeo-command.test.sh, tests/codeo-help.test.sh, tests/manpage.test.sh, tests/readme.test.sh, tests/init-overlay.test.sh, tests/script-help.test.sh, docs/updating.md, docs/troubleshooting.md, docs/setting-up.md, changelog.d/291.md, docs/plans/2026-12-08-fix-open-findings-host-launch-291.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 Decisions I will take without asking, each stated here so the draft can be checked against them:
 
 - **Branch check (F22, F7, F50).** `ls-remote` exit 2 (ref absent) stays `refused: branch is not on origin`; any other status, including a timeout, becomes `failed: could not reach origin: <last line of git's error>` (exit 1); a fetch that fails the same way. `git init` and `cat-file` run under the same bound. The README and `docs/troubleshooting.md` follow.
