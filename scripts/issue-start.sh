@@ -44,12 +44,18 @@ esac
 if [[ "$mode" == add ]]; then
     # The overlay is read here, where the text is needed. Exit 3 is "no overlay": use the default.
     rc=0
-    text=$(bash "$CODEO_PLUGIN_ROOT/scripts/overlay.sh" issue start-section 2>"${TMPDIR:-/tmp}/issue-start.$$.err") || rc=$?
+    errfile=$(mktemp 2>/dev/null) || errfile=
+    trap '[[ -z "${errfile:-}" ]] || rm -f "$errfile"' EXIT
+    if [[ -n "$errfile" ]]; then
+        text=$(bash "$CODEO_PLUGIN_ROOT/scripts/overlay.sh" issue start-section 2>"$errfile") || rc=$?
+    else
+        # No temp file: let the overlay's own stderr line through directly.
+        text=$(bash "$CODEO_PLUGIN_ROOT/scripts/overlay.sh" issue start-section) || rc=$?
+    fi
     if [[ "$rc" -ne 0 ]]; then
-        [[ "$rc" -eq 3 ]] || cat "${TMPDIR:-/tmp}/issue-start.$$.err" >&2
+        [[ "$rc" -eq 3 || -z "$errfile" ]] || cat "$errfile" >&2 || true
         text=$(cat "$CODEO_PLUGIN_ROOT/lib/issue-start.md")
     fi
-    rm -f "${TMPDIR:-/tmp}/issue-start.$$.err"
 
     # Through ENVIRON, not awk -v: -v interprets backslash escapes in the text.
     TEXT=$text OPEN=$open_marker CLOSE=$close_marker awk '

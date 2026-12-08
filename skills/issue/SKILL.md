@@ -127,7 +127,7 @@ is the container the message names.
    ```
 
    The body has no start section when drafted: step 6 adds it with `issue-start.sh`, and it is never
-   written here by hand. The comment line in the template is a drafting note and is not copied into the body.
+   written here by hand. The template's comment lines are drafting notes and are not copied into the body.
 
    <!-- rule: issue-05 -->
    Acceptance criteria are checkable outcomes ("returns 404 when X"), not a contract spec — if a

@@ -134,6 +134,15 @@ a_broken_overlay_uses_the_default_and_says_so() {
     [[ "$err" == codeo:* && "$err" != *$'\n'* ]] || fail "stderr not one codeo: line: $err"
 }
 
+an_unwritable_tmpdir_still_gives_the_default() {
+    local repo body; repo=$(make_repo); body="$repo/body.md"
+    printf '### Description\n\nText.\n' > "$body"
+    rc=0
+    out=$(cd "$repo" && TMPDIR="$scratch/no/such/dir" bash "$start_sh" add "$body" 2>"$scratch/err") || rc=$?
+    [[ "$rc" -eq 0 ]] || fail "rc=$rc err=$(cat "$scratch/err")"
+    [[ "$out" == *"$first_sentence"* ]] || fail "default section not printed with an unwritable TMPDIR"
+}
+
 # check_text <file>: prints one FAIL line per finding in a start-section text.
 check_text() {
     local file=$1 help words word cmd flag text
@@ -197,7 +206,7 @@ the_command_check_sees_a_bad_text() {
 for c in add_puts_the_section_before_reference add_appends_when_there_is_no_reference \
     add_twice_is_add_once fill_replaces_the_number_in_the_section_only \
     fill_refuses_a_bad_number_or_a_body_without_the_section an_overlay_replaces_the_default \
-    a_broken_overlay_uses_the_default_and_says_so the_default_names_only_real_commands \
+    a_broken_overlay_uses_the_default_and_says_so an_unwritable_tmpdir_still_gives_the_default the_default_names_only_real_commands \
     the_command_check_sees_a_bad_text; do
     "$c"
 done
