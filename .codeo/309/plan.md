@@ -26,6 +26,7 @@ Exact everywhere (engineer, with the question tool in the conversation, 2026-12-
 **Options:** proceed and coordinate (recommended: the sentences do not collide, and the restamp is three commands) · sequence after #291 · re-scope (drop Task 5, the man page edit, and accept the F17 looseness in the man page only).
 
 **Answer:**
+Go with your picks (engineer, in the conversation, 2026-12-08: "Go with your picks & /codeo:plan"): proceed and coordinate.
 
 ## Notes
 
@@ -44,7 +45,7 @@ Findings from reading the code, each the planner's call unless the engineer says
 files:      docs/troubleshooting.md, docs/setting-up.md, docs/quickstart.md, .devcontainer/README.md, tests/manpage.test.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, changelog.d/309.md, docs/plans/2026-12-08-tighten-wording-notes-309.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #291 — both restamp templates/containers/.devcontainer/codeo, codeo.1 and templates/containers.manifest, and edit .devcontainer/README.md, docs/setting-up.md, docs/troubleshooting.md and tests/manpage.test.sh in other sentences (Q2)
 ```
 
 ## Outcome
