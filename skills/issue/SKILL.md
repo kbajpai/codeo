@@ -171,7 +171,9 @@ is the container the message names.
    it makes the same checks and copies as `run`, prints on stdout every file it would send and its
    byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
    bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
-   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. Only then run
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. If the engineer
+   declines the send, *go on without agy*: nothing is sent, the gate proceeds without agy's findings,
+   and the intake dossier's `## Notes` records `agy declined by the engineer`. Only on a yes run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run issue <draft.md> <request.md>`.
    On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
    "severity", "where", "detail"}]}`. The findings are shown beside the draft at the review gate. They are advisory: a

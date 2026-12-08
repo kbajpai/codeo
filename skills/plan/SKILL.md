@@ -298,14 +298,16 @@ is the container the message names.
    <!-- rule: plan-12 -->
    **The agy review (advisory).** Only with the cue above. Claude drafts as before: the draft is
    unchanged unless the engineer asks for a change. agy reviews the draft; it never edits a draft, files an issue or approves anything.
-   agy is handed only files passed to `review.sh`, never a dossier file, so write `draft.md`, a copy of `plan-draft.md`, and `criteria.md`, the issue's acceptance criteria taken from the GitHub issue body, never from `issue.md`, so no dossier text or header is copied (read the body with `gh api repos/<owner>/<name>/issues/<N> --jq .body`, `<owner>` and `<name>` from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .repo.owner` and `.repo.name`, `<N>` the lock's issue, and keep only its acceptance-criteria section), to a
+   agy is handed only files passed to `review.sh`, never a dossier file, so write `draft.md`, a copy of the draft under review (`plan-draft.md`, or the `<slug>-draft.md` reference document when the output is one), and `criteria.md`, the issue's acceptance criteria taken from the GitHub issue body, never from `issue.md`, so no dossier text or header is copied (read the body with `gh api repos/<owner>/<name>/issues/<N> --jq .body`, `<owner>` and `<name>` from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .repo.owner` and `.repo.name`, `<N>` the lock's issue, and keep only its acceptance-criteria section), to a
    `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
    (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest plan <draft.md> <criteria.md>`:
    it makes the same checks and copies as `run`, prints on stdout every file it would send and its
    byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
    bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
-   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. Only then run
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. If the engineer
+   declines the send, *go on without agy*: nothing is sent, the gate proceeds without agy's findings,
+   and `plan.md`'s `## Notes` records `agy declined by the engineer`. Only on a yes run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run plan <draft.md> <criteria.md>`.
    On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
    "severity", "where", "detail"}]}`. The findings are shown beside the draft at the approval gate. They are advisory: a

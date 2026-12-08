@@ -150,6 +150,10 @@ must_lack 'the redundant not-written-until clause is gone' 'are not written unti
 must_contain 'triage runs the manifest first' 'scripts/review.sh" manifest triage'
 must_contain 'the manifest never calls agy' 'never calls agy'
 must_contain 'a repository copy needs an explicit yes' 'wait for an explicit yes'
+must_contain 'a declined send goes on without agy' 'declines the send, *go on without agy*: nothing is sent'
+must_contain 'the engine cue points at step 3' 'The mechanics are in step 3.'
+must_lack 'the engine cue no longer points at step 4' 'The mechanics are in step 4.'
+must_contain 'the declined send is recorded' 'records `agy declined by the engineer`'
 
 if ((failures)); then
     echo "$failures case(s) failed"

@@ -119,6 +119,8 @@ must_contain 'issue runs agy only through the helper' 'scripts/review.sh" run is
 must_contain 'issue runs the manifest first' 'scripts/review.sh" manifest issue'
 must_contain 'the manifest never calls agy' 'never calls agy'
 must_contain 'a repository copy needs an explicit yes' 'wait for an explicit yes'
+must_contain 'a declined send goes on without agy' 'declines the send, *go on without agy*: nothing is sent'
+must_contain 'the declined send is recorded' 'records `agy declined by the engineer`'
 
 if ((failures)); then
     echo "$failures case(s) failed"

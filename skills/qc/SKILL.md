@@ -257,7 +257,10 @@ is the container the message names.
    it makes the same checks and copies as `run`, prints on stdout every file it would send and its
    byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
    bytes will be sent; when `repoContext` is true (`review.sh settings` prints it), say that the whole
-   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. Only then run
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. A *no* to the send
+   is treated as agy not having run, with the cause `declined by the engineer`, and the choices
+   below follow: with `agy` alone, *switch to Claude* or *stop*; with `agy & claude`, *go on with
+   Claude's review alone* or *stop*. Only on a yes run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run qc <criteria.md> <diff.patch> <description.txt>`.
    On success it prints only the findings document on stdout, `{"summary": …,
    "findings": [{"title", "severity", "where", "detail"}]}`, and each finding goes to step 8. The
@@ -278,10 +281,15 @@ is the container the message names.
    without the engineer's answer. *Switch to Claude* (`agy` alone) and *go on with Claude's review
    alone* (`agy & claude`) give an ordinary round: Claude's review is the independent review, agy's
    block is recorded `not run: <cause>`, there is no `No independent review` finding, and the verdict
-   follows the other findings. *Stop* means no independent review ran, in both modes, as does any
-   round where no reviewer ran: record the blocking finding `No independent review: no reviewer ran
-   (<cause>)` and decide ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**`` — it
-   does not pass. The finding is recorded only when no reviewer reviewed.
+   follows the other findings. *Stop* ends the pass without a verdict from a reviewer the engineer
+   declined to replace. With `agy` alone no reviewer ran, so record the blocking finding
+   `No independent review: no reviewer ran (<cause>)` and decide
+   ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**`` — it does not pass. With
+   `agy & claude` the Claude reviewer has already run in the same turn, so *stop* never says no
+   reviewer ran: the round keeps Claude's block and findings, records agy's block `not run: <cause>`,
+   and the verdict follows the findings as in an ordinary round; the engineer who wanted agy's
+   second opinion re-runs `/codeo:qc`. The `No independent review` finding is recorded only when no
+   reviewer reviewed: `agy` alone and *stop*, or the Claude dispatch failed as well.
 
    <!-- rule: qc-06 -->
    The reviewer judges what was *asked for*, not what was intended, so it gets the acceptance
@@ -505,11 +513,13 @@ is the container the message names.
     criterion-by-criterion result with the test or line that settles each, the documentation check,
     the `#### Environment` block when step 9 ran, every finding with its classification, the number
     of any issue `/codeo:issue` filed for this pass, and the routing decision.
-    Step 7's review is recorded under its own label: `#### Review — Claude` and, when agy was
-    asked for, `#### Review — agy`, each holding that reviewer's findings, unmerged, every finding
-    marked `source: claude` or `source: agy`. A reviewer that did not run has its block read
-    `not run: <cause>`. Only when no reviewer reviewed (the engineer chose *stop*, or no reviewer ran), the round carries the blocking
-    finding `No independent review: no reviewer ran (<cause>)`
+    When agy was asked for (`agy` or `agy & claude`), step 7's review is recorded under its own
+    labels: `#### Review — Claude` and `#### Review — agy`, each holding
+    that reviewer's findings, unmerged, every finding marked `source: claude` or `source: agy`. A
+    reviewer that did not run has its block read `not run: <cause>`. A round with no cue or
+    `claude` records the review unlabelled, with no `source:` marks. Only when no reviewer reviewed
+    (`agy` alone and the engineer chose *stop*, or the Claude dispatch failed as well), the round
+    carries the blocking finding `No independent review: no reviewer ran (<cause>)`
     and the decision span ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``,
     which `qc-verdict` reads as not clear.
     The criterion-by-criterion result is a table with one row per acceptance criterion in

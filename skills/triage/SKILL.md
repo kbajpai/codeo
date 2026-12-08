@@ -106,7 +106,7 @@ is only for a `new-<slug>.<login>/` draft.
 only reviews the items. Since Claude drafts anyway, `agy & claude`, `agy and claude` and
 `both` mean the same here as `agy`. Nothing in the project's configuration turns agy on. With no such words, or
 with `claude`, nothing changes. When the words are ambiguous — `agy` appearing inside an unrelated
-sentence, say — ask which is meant instead of guessing. The mechanics are in step 4.
+sentence, say — ask which is meant instead of guessing. The mechanics are in step 3.
 
 ## Workflow
 
@@ -303,7 +303,9 @@ is the container the message names.
    it makes the same checks and copies as `run`, prints on stdout every file it would send and its
    byte count, and never calls agy. Tell the engineer, in your own words, which files and how many
    bytes will be sent and, if they object, skip agy (*go on without agy*); when `repoContext` is true (`review.sh settings` prints it), say that the whole
-   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. Only then run
+   committed tree at `HEAD` goes to Google as well and wait for an explicit yes. If the engineer
+   declines the send, *go on without agy*: nothing is sent, the gate proceeds without agy's findings,
+   and the run file's `## Notes` records `agy declined by the engineer`. Only on a yes run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run triage <items.md>`.
    On success stdout is only the findings document, `{"summary": …, "findings": [{"title",
    "severity", "where", "detail"}]}`. A finding goes as a line `agy: …` under each affected question, so the engineer reads it beside the item. They are advisory: a

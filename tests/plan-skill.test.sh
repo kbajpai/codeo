@@ -147,6 +147,9 @@ must_contain 'plan runs agy only through the helper' 'scripts/review.sh" run pla
 must_contain 'plan runs the manifest first' 'scripts/review.sh" manifest plan'
 must_contain 'the manifest never calls agy' 'never calls agy'
 must_contain 'a repository copy needs an explicit yes' 'wait for an explicit yes'
+must_contain 'a declined send goes on without agy' 'declines the send, *go on without agy*: nothing is sent'
+must_contain 'plan-12 names which draft is sent' 'the `<slug>-draft.md` reference document when the output is one'
+must_contain 'the declined send is recorded' 'records `agy declined by the engineer`'
 
 must_contain 'plan findings go to plan.md Notes' "\`plan.md\`'s \`## Notes\`"
 must_contain 'criteria come from the issue body, never issue.md' 'from the GitHub issue body, never from `issue.md`'

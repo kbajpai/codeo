@@ -40,6 +40,13 @@ grep -qF -- '`draft.md`' "$plugin_root/skills/issue/SKILL.md" || fail "issue —
 grep -qF -- '`request.md`' "$plugin_root/skills/issue/SKILL.md" || fail "issue — no request.md"
 grep -qF -- '`items.md`' "$plugin_root/skills/triage/SKILL.md" || fail "triage — no items.md"
 
+# A declined send is not a silent skip: each skill says what a no leads to.
+for name in plan issue triage; do
+    grep -qF -- 'declines the send, *go on without agy*: nothing is sent' "$plugin_root/skills/$name/SKILL.md" || fail "$name — no word on a declined send"
+    grep -qF -- 'agy declined by the engineer' "$plugin_root/skills/$name/SKILL.md" || fail "$name — a declined send is not recorded"
+done
+grep -qF -- 'cause `declined by the engineer`' "$plugin_root/skills/qc/SKILL.md" || fail "qc — a declined send is not treated as agy not having run"
+
 # Skills with no review point refuse the cue in one line; the precedence sentence stays first.
 precedence='Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.'
 for name in init implement close cleanup setup meta doctor; do
