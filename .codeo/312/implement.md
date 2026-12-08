@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is done: the five blocking findings of `qc.md` round 1 (F1 to F5) and five of its small wording findings are fixed in `0920e4b` to `0c1463b`, a scoped re-review found them all addressed, and the whole suite ends `all cases passed`. Nothing is open; the next step is `/codeo:qc`, which grades the whole change again from step 0.
+Round 3 is done: the two blocking findings of `qc.md` round 2 (F16, F17) and seven of its small findings are fixed in `94f5853`, `8672f64` and `5f4dfa3`, a scoped re-review found them all addressed, and the whole suite ends `all cases passed`. Nothing is open; the next step is `/codeo:qc`, which grades the whole change again from step 0.
 
 ## Questions
 
@@ -66,7 +66,26 @@ No open questions. `overlap.sh 312` printed nothing at the start of the round an
 
 **Not done this round** (non-blocking in `qc.md`, left as the round asked): F6 (header check on diff context lines), F7 (the `repoContext` strip is not listed in the manifest), F8 (the strip is slow on a large repository), F9 (the signed-out phrase is matched in all output of a failed run), F13 (image build fails if the installer is unreachable, a recorded ruling).
 
+### Round 3 — 2026-12-08
+(send-back from qc.md round 2)
+
+`sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 312` printed nothing. Both blocking findings held against the code (F16 reproduced with the stub; F17 read in the skill text).
+
+**Built.**
+- F16 and F21 (`94f5853`): `review.sh settings` resolves a `review.agy.command` that contains `/` to an absolute path once, against the caller's directory, so `status`, `doctor`, `manifest` and `run` agree (a relative `./bin/agy` was tested from one directory and run from another, and failed as "not installed"); a bare name is unchanged and a relative path that does not exist exits 10 from `run` and reads `installed=no`. A failed repository export under `repoContext` prints one `codeo: cannot export the repository for repoContext: <reason>` line and exits 1, with no raw `fatal:` or `tar:` lines. New cases `settings_and_run_resolve_a_relative_command` and `run_repo_export_failure_is_a_codeo_line_and_exit_1`.
+- F17, F18, F19, F20, F22, F23, F24 (`8672f64`): qc-19 and `docs/review-engine.md` define each outcome after a failed agy run: *switch to Claude* and *go on with Claude's review alone* give an ordinary round with agy's block recorded `not run: <cause>` and no `No independent review` finding; *stop*, and any round where no reviewer ran, records the blocking finding and the verdict `not clear — no independent review; re-run /codeo:qc`. The recorded text is now `No independent review: no reviewer ran (<cause>)`; `scripts/dossier-check.sh` still routes on the `No independent review:` prefix. The troubleshooting entry says only an unchanged context line that looks like a dossier header is refused; Privacy names the open-issue titles, the qc overlay rules and the plan draft as the only `.codeo`-derived content; the plan bullet of `docs/skills.md` lists `draft.md` and `criteria.md`; triage's manifest step carries the "if they object, skip agy" clause and the early byte-count sentence is gone; the qc skill's `description` names the re-run route; the `doctor.sh` comment says what `status` does without `timeout`.
+- `5f4dfa3`: a doubled phrase in the troubleshooting entry.
+
+**Documentation.** Updated: `docs/review-engine.md`, `docs/skills.md`, `docs/troubleshooting.md`, `docs/dossier.md`. `docs/plans/**` untouched.
+
+**Build.** The configured suite `shell` has `build` `true`; exit 0. `bash tests/run.sh`: `all cases passed`. `bash scripts/containers.sh --check`: exit 0.
+
+**Deviations.** The fixture `tests/fixtures/dossiers/good-qc-no-independent-review` and `tests/qc-verdict.test.sh` still carry the older wording of the finding (`agy was the only requested reviewer …`); the checker matches the prefix, so they pass, and they were left as they are.
+
+**Not done this round** (non-blocking in `qc.md`): F25 (a plain question about agy to a skill with no review point gets the refusal line; a design choice, not a defect), F6 to F9 and F13 as before.
+
 ## Log
 
 - 2026-12-08 — round 1: all twelve tasks built, reviewed per task and as a whole branch, one fix wave; build `true` passes, full suite passes; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 168m · sonnet-5-5 1.9M in + 61.4M cached / 379k out
 - 2026-12-08 — round 2 (send-back from qc.md round 1): F1 to F5 and five wording findings fixed in five commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 30m · sonnet-5-5 173k in + 5.2M cached / 28k out
+- 2026-12-08 — round 3 (send-back from qc.md round 2): F16 and F17 and seven small findings fixed in three commits, scoped re-review clean, build `true` and the whole suite pass; handed off to `/codeo:qc` · cost: codeo 1.1.0 · 19m · sonnet-5-5 152k in + 5.3M cached / 26k out
