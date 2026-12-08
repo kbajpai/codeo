@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 33
+# codeo-template: 34
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -326,10 +326,11 @@ origin_has_branch() {
     tmp_dir=""
 }
 
-# lock_taken <name> <N>: succeed when the container's workflow lock file is non-empty. The clone folder is codeo-<N>,
+# lock_taken <name> <N>: succeed when the container's workflow lock file names issue <N> (an `issue:` line; a lock of another issue
+# is not this one's). The clone folder is codeo-<N>,
 # not the container's name (which carries the owner).
 lock_taken() {
-    docker exec "$1" test -s "/workspaces/codeo-$2/.codeo/active" >/dev/null 2>&1
+    docker exec "$1" grep -Eq "^issue: +$2[[:space:]]*\$" "/workspaces/codeo-$2/.codeo/active" >/dev/null 2>&1
 }
 
 # do_start <N> <branch>: start the dev container of issue N on branch.
@@ -491,14 +492,15 @@ choose_image() {
 self="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/$(basename -- "${BASH_SOURCE[0]}")"
 
 # The fixed script the volume writer runs. A constant: key material and paths reach it only on stdin.
-# stdin holds four lines (user, port, known_hosts host spec, host key as "type blob") and then the private key.
+# stdin holds five lines (user, port, known_hosts host spec, host key as "type blob", the image user's numeric id) and then
+# the private key.
 # shellcheck disable=SC2016 # the dollar signs are for the container's shell
-volume_script='set -e; umask 077; IFS= read -r user; IFS= read -r port; IFS= read -r hostspec; IFS= read -r hostkey
+volume_script='set -e; umask 077; IFS= read -r user; IFS= read -r port; IFS= read -r hostspec; IFS= read -r hostkey; IFS= read -r uid
 printf "%s %s\n" "$hostspec" "$hostkey" >/d/known_hosts
 printf "user=%s\nhost=host.docker.internal\nport=%s\n" "$user" "$port" >/d/client.conf
 cat >/d/id_ed25519
 chmod 600 /d/id_ed25519 /d/known_hosts /d/client.conf
-chown 1000:1000 /d /d/id_ed25519 /d/known_hosts /d/client.conf'
+chown "$uid:$uid" /d /d/id_ed25519 /d/known_hosts /d/client.conf'
 
 # ssh_dir, serve_home: where authorized_keys and serve.conf live.
 ssh_dir() { echo "${CODEO_SSH_DIR:-$HOME/.ssh}"; }
@@ -722,8 +724,12 @@ cmd_install() {
         local pub_type pub_blob
         read -r pub_type pub_blob _rest <"$tmp_dir/id_ed25519.pub" || true
         [[ -n "$pub_type" && -n "$pub_blob" ]] || die "ssh-keygen wrote no public key"
+        # The key's owner is the image's user, whatever number it has; anything but digits means 1000.
+        local img_uid
+        img_uid=$(docker run --rm --entrypoint id "$home_image" -u dev 2>/dev/null) || img_uid=
+        [[ "$img_uid" =~ ^[0-9]+$ ]] || img_uid=1000
         if ! {
-            printf '%s\n' "$user" "$port" "$hostspec" "$hk_type $hk_blob"
+            printf '%s\n' "$user" "$port" "$hostspec" "$hk_type $hk_blob" "$img_uid"
             cat "$tmp_dir/id_ed25519"
         } | docker run --rm -i -u 0 -v "$serve_volume":/d --entrypoint bash "$home_image" -c "$volume_script" >/dev/null; then
             die "could not write the key to the volume $serve_volume"

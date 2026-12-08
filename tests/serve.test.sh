@@ -76,7 +76,16 @@ case "$1" in
         [[ ! -f "$SERVE_CTL/warn" ]] || echo "WARNING: a docker warning on stderr" >&2
         cat "$SERVE_CTL/state"
         ;;
-    exec) [[ -f "$SERVE_CTL/lock" ]] ;;
+    exec)
+        # exec <name> grep -Eq '^issue: +<n>[[:space:]]*$' <path>: answered from the content of $SERVE_CTL/active. The
+        # older cases only touch $SERVE_CTL/lock: that stands for a lock of whichever issue is asked about.
+        if [[ "$3" == grep ]]; then
+            if [[ -f "$SERVE_CTL/active" ]]; then grep -Eq "$5" "$SERVE_CTL/active"; exit; fi
+            [[ -f "$SERVE_CTL/lock" ]]
+            exit
+        fi
+        [[ -f "$SERVE_CTL/lock" ]]
+        ;;
     ps)
         [[ ! -f "$SERVE_CTL/ps_rc" ]] || exit "$(cat "$SERVE_CTL/ps_rc")"
         cat "$SERVE_CTL/ps" 2>/dev/null || true
@@ -95,6 +104,7 @@ case "$1" in
         [[ ! -f "$SERVE_CTL/run_fails" ]] || exit 1
         # The read-only check of the files on the volume succeeds only while the volume holds them.
         case "$*" in
+            *"--entrypoint id "*) cat "$SERVE_CTL/uid" 2>/dev/null || echo 1000; exit 0 ;;
             *":/d:ro"*) [[ -s "$SERVE_CTL/volume" ]]; exit ;;
             *"/d/pool.conf"*) cat >"$SERVE_CTL/sync_stdin"; exit 0 ;;
             *"rm -f /d/id_ed25519"*) : >"$SERVE_CTL/volume"; exit 0 ;;
@@ -341,7 +351,7 @@ t_start_runs_only_container_issue() {
     n=$(grep -c '^codeo-container.sh ' "$calls" || true)
     [[ "$n" == 1 ]] || fail "container script ran $n times"
     grep -qx 'codeo-container.sh issue 5 feat/5-x --login-from-serve' "$calls" || fail "wrong container call: $(<"$calls")"
-    if grep -v -e '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 test ' "$calls"; then
+    if grep -v -e '^codeo-container.sh issue 5 feat/5-x --login-from-serve$' -e '^stdin=' -e '^trackhost=' -e '^git ' -e '^git_env ' -e '^env ' -e '^docker_env ' -e '^docker inspect ' -e '^docker exec codeo-tester-5 grep ' "$calls"; then
         fail "an unexpected command ran"
     fi
     grep -q 'ls-remote' "$calls" || fail "no ls-remote"
@@ -377,7 +387,17 @@ t_start_reports_started_when_lock_taken() {
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     [[ "$out" == *"lock: took the lock for #5 on feat/5-x"* ]] || fail "progress missing: $out"
     [[ "$out" == *$'\n'"serve: started codeo-tester-5" ]] || fail "no started line: $out"
-    grep -q '^docker exec codeo-tester-5 test -s /workspaces/codeo-5/.codeo/active$' "$calls" || fail "no lock check: $(<"$calls")"
+    grep -qF "docker exec codeo-tester-5 grep -Eq ^issue: +5[[:space:]]*\$ /workspaces/codeo-5/.codeo/active" "$calls" || fail "no lock check: $(<"$calls")"
+}
+
+t_lock_for_another_issue_is_not_a_lock() {
+    printf 'branch: x\nissue:   7\n' >"$SERVE_CTL/active"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 && "$err" == "serve: failed: the container started but its lock was not taken" ]] || fail "other issue: rc=$rc err=$err"
+    printf 'branch: x\nissue:   5\n' >"$SERVE_CTL/active"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 0 && "$out" == *"serve: started codeo-tester-5" ]] || fail "own issue: rc=$rc out=$out err=$err"
+    rm -f "$SERVE_CTL/active"
 }
 
 t_start_without_lock_fails() {
@@ -598,6 +618,21 @@ t_install_writes_one_restricted_line() {
     grep -q 'BEGIN OPENSSH' "$SERVE_CTL/run_stdin" || fail "the key did not travel on stdin"
     grep -q 'AAAAHOSTKEY' "$SERVE_CTL/run_stdin" || fail "no host key on stdin"
     [[ ! -e "$scratch/ssh/id_ed25519" ]] || fail "private key left in the ssh directory"
+}
+
+t_install_chowns_to_the_images_uid() {
+    inst_reset
+    echo 1234 >"$SERVE_CTL/uid"
+    inst install
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(sed -n 5p "$SERVE_CTL/run_stdin")" == 1234 ]] || fail "uid line: $(head -6 "$SERVE_CTL/run_stdin")"
+    grep -q 'chown "\$uid:\$uid"' "$calls" || fail "the script does not chown to the uid: $(<"$calls")"
+    ! grep -q 'chown 1000:1000 /d /d/id_ed25519' "$calls" || fail "a fixed owner remains"
+    inst_reset
+    echo x >"$SERVE_CTL/uid"
+    inst install
+    [[ "$(sed -n 5p "$SERVE_CTL/run_stdin")" == 1000 ]] || fail "non-digit uid: $(head -6 "$SERVE_CTL/run_stdin")"
+    rm -f "$SERVE_CTL/uid"
 }
 
 t_default_home_keeps_the_volume_name() {
@@ -1033,7 +1068,7 @@ t_owner_is_the_recorded_login() {
         PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
     [[ "$rc" == 0 && "$(tail -n 1 "$scratch/out")" == "serve: started codeo-ann-lee-example-5" ]] || fail "rc=$rc out=$(<"$scratch/out") err=$(<"$scratch/err")"
     grep -q ' OWNER=unset$' "$calls" || fail "the container script was given an owner: $(<"$calls")"
-    grep -qx 'docker exec codeo-ann-lee-example-5 test -s /workspaces/codeo-5/.codeo/active' "$calls" || fail "lock check: $(<"$calls")"
+    grep -qxF 'docker exec codeo-ann-lee-example-5 grep -Eq ^issue: +5[[:space:]]*$ /workspaces/codeo-5/.codeo/active' "$calls" || fail "lock check: $(<"$calls")"
 }
 
 # request_uses_recorded_login: gh fails, serve.conf records alice: start, status and holds all name codeo-alice-<N>.
@@ -1520,6 +1555,8 @@ t_the_loser_of_a_stale_takeover_leaves_the_winners_lock() {
 }
 
 cases=(
+    t_lock_for_another_issue_is_not_a_lock
+    t_install_chowns_to_the_images_uid
     t_a_lock_with_no_pid_is_held_for_a_moment
     t_an_unwritable_serve_home_is_not_reported_as_running
     t_the_loser_of_a_stale_takeover_leaves_the_winners_lock
