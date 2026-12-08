@@ -602,6 +602,27 @@ t_a_bad_timeout_value_means_20() {
     done
 }
 
+# The watchdog is a fresh bash, not a fork of the script: a fork inherits the script's EXIT trap (rm -rf "$tmp") and ran it
+# when bounded stopped the watchdog early (a host that answers at once), deleting the script's own temp directory.
+t_bounded_never_runs_the_callers_exit_trap() {
+    local d="$scratch/boundedtrap"
+    mkdir -p "$d"
+    {
+        echo 'set -u'
+        sed -n '/^bounded() {/,/^}/p;/^pool_timeout() {/,/^}/p' "$script"
+        echo "trap 'echo ran >>\"$d/marker\"' EXIT"
+        echo 'for i in $(seq 1 400); do bounded 5 true || exit 9; done'
+        echo 'trap - EXIT'
+    } >"$d/run.sh"
+    : >"$d/marker"
+    # A forked watchdog "( ... ) &" is what inherits the trap; it is a bash of its own (the race itself is a few in a thousand).
+    ! sed -n '/^bounded() {/,/^}/p' "$script" | grep '^    ( *$' >/dev/null || fail "bounded forks a subshell watchdog"
+    bash "$d/run.sh" >"$d/log" 2>&1 || fail "the loop failed: $(tail -5 "$d/log")"
+    [[ ! -s "$d/marker" ]] || fail "the caller's EXIT trap ran in the watchdog $(wc -l <"$d/marker") time(s)"
+    sleep 1
+    no_stragglers
+}
+
 cases=(
     t_stub_logs_a_call
     t_no_config_falls_back
@@ -641,6 +662,7 @@ cases=(
     t_only_refusing_hosts_exit_3
     t_the_start_call_is_not_bounded
     t_a_bad_timeout_value_means_20
+    t_bounded_never_runs_the_callers_exit_trap
 )
 for current in "${cases[@]}"; do
     "$current"

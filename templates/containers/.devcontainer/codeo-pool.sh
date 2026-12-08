@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 23
+# codeo-template: 24
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -494,23 +494,28 @@ tracked_holder() {
 # bounded <seconds> <command...>: run the command, and stop it after that many seconds (status 124). A background
 # watchdog does the waiting (macOS has no timeout); it is stopped, with its sleep, when the command ends first.
 bounded() {
-    local secs=$1 pid wd rc=0 wrc=0
+    local secs=$1 pid wd rc=0 fired=""
     shift
     "$@" &
     pid=$!
-    (
-        sleep "$secs" &
+    # The watchdog is a fresh bash, not a fork of this script (a fork carries the caller's EXIT trap and runs it when it is
+    # stopped early), and it is signalled only once it has said it is up (its pid, on fd 9); it says "fired" before it kills.
+    exec 9< <("${BASH:-bash}" -c '
+        sleep "$1" &
         sp=$!
-        trap 'kill "$sp" 2>/dev/null; exit 1' TERM
-        wait "$sp"
-        kill "$pid" 2>/dev/null
-        exit 0 # reaching here at all is the bound passing, whether or not the command was still there to kill
-    ) >/dev/null 2>&1 &
-    wd=$!
+        trap "kill \$sp 2>/dev/null; exit 1" TERM
+        echo "$$"
+        wait "$sp" || exit 1
+        echo fired
+        kill "$2" 2>/dev/null
+        exit 0
+    ' watchdog "$secs" "$pid" 2>/dev/null)
+    read -r wd <&9 || true
     wait "$pid" 2>/dev/null || rc=$?
-    kill "$wd" 2>/dev/null || true
-    wait "$wd" 2>/dev/null || wrc=$?
-    if [[ "$wrc" == 0 ]]; then return 124; fi
+    if [[ -n "$wd" ]]; then kill "$wd" 2>/dev/null || true; fi
+    read -r fired <&9 || true
+    exec 9<&-
+    if [[ "$fired" == fired ]]; then return 124; fi
     return "$rc"
 }
 # pool_timeout: CODEO_POOL_TIMEOUT when it is a positive number, else 20 (seconds).
