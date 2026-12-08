@@ -706,14 +706,24 @@ t_run_applies_the_hosts_docker_settings() {
     [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/a/bin:/b:$PATH DOCKER_HOST=unix:///run/d.sock DOCKER_CONFIG=/cfg codeo shell 5 --container'\'']' ]] ||
         fail "shell: $(ssh_last)"
     local bad
-    for bad in "path=/a'b" 'docker_host=a b' 'docker_config=$(id)' 'path=/a
-b' 'other=1'; do
+    for bad in "path=/a'b" 'docker_host=a b' 'docker_config=$(id)'; do
         printf '%s\n' "$bad" >"$POOL_CTL/ssh_env_out"
         : >"$POOL_CALLS"
         run_pool run b rm 5
         [[ "$rc" != 0 && "$err" == *"pool: the host's docker setting is not valid"* ]] || fail "accepted '$bad': rc=$rc err=$err"
         [[ "$(ssh_calls)" != *'codeo rm'* ]] || fail "ran with '$bad': $(ssh_calls)"
     done
+}
+
+t_remote_run_ignores_banner_lines_in_serve_env() {
+    pool3
+    printf 'Welcome to host\nmotd: x=y\nnew_key=1\npath=/opt/orbstack/bin\ndocker_host=\n' >"$POOL_CTL/ssh_env_out"
+    run_pool run b rm 5
+    [[ "$rc" == 0 ]] || fail "rm rc=$rc err=$err"
+    [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/opt/orbstack/bin:$PATH codeo rm 5 --container'\'']' ]] || fail "rm: $(ssh_last)"
+    run_pool run b shell 5
+    [[ "$rc" == 0 ]] || fail "shell rc=$rc err=$err"
+    [[ "$(ssh_last)" == *'[bash -lc '\''PATH=/opt/orbstack/bin:$PATH codeo shell 5 --container'\'']' ]] || fail "shell: $(ssh_last)"
 }
 
 t_run_rejects_other_verbs_and_flags() {
@@ -780,6 +790,7 @@ cases=(
     t_holder_names_this_docker_when_it_did_not_answer
     t_run_builds_the_remote_command_from_fixed_words
     t_run_applies_the_hosts_docker_settings
+    t_remote_run_ignores_banner_lines_in_serve_env
     t_run_rejects_other_verbs_and_flags
     t_help_and_usage
 )

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 25
+# codeo-template: 26
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -623,7 +623,7 @@ cmd_run() {
         [[ "$name" == "$host" ]] && { found=1; break; }
     done <<<"$entries"
     [[ "$found" == 1 ]] || die "$host is not in the pool"
-    # The host's own docker settings (what its login shell may lack), read once with `codeo serve env` and checked again here.
+    # The host's own docker settings (what its login shell may lack), read once with `codeo serve env` and checked again here; any other line (a login banner, a key a later version adds) is ignored.
     local envout="" k v exports=""
     envout=$(remote "$user" "$address" "$port" env 2>/dev/null) || envout=""
     while IFS='=' read -r k v || [[ -n "$k" ]]; do
@@ -631,7 +631,7 @@ cmd_run() {
         [[ -n "$k" ]] || continue
         case "$k" in
             path | docker_host | docker_config) [[ -n "$v" ]] || continue ;;
-            *) die "the host's docker setting is not valid" ;;
+            *) continue ;;
         esac
         case "$k" in
             path) valid_conf_path "$v" || die "the host's docker setting is not valid"; exports="${exports}PATH=$v:\$PATH " ;;
