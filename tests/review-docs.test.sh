@@ -62,6 +62,8 @@ manifest() {
     section=$(awk '/^## The manifest/{f=1;next}/^## /{f=0}f' "$page")
     grep -qF 'review.sh manifest' <<< "$section" || fail manifest "the manifest section does not describe review.sh manifest"
     grep -qF 'never calls agy' <<< "$section" || fail manifest "the manifest section does not say manifest never calls agy"
+    grep -qF "an agy that is not installed 10" <<< "$section" || fail manifest "the manifest section does not say manifest exits 10 when agy is not installed"
+    grep -qF 'the skill waits for an explicit yes' <<< "$section" || fail manifest "the manifest section does not say the skill waits for an explicit yes"
     grep -qF 'tells the engineer' <<< "$section" || fail manifest "the manifest section does not say the skill tells the engineer before run"
 }
 
@@ -77,7 +79,17 @@ handoff() {
     grep -q 'not a subagent' docs/handoff.md || fail handoff "docs/handoff.md does not say the agy review is not a subagent"
 }
 
-for c in headings links troubleshooting limits manifest entries handoff; do "$c"; done
+privacy() {
+    local section
+    section=$(awk '/^## Privacy/{f=1;next}/^## /{f=0}f' "$page")
+    if grep -qF 'never dossier prose' <<< "$section"; then fail privacy "the Privacy section still says triage never sends dossier prose"; fi
+    grep -qF 'taken from the findings and deviations in the dossiers' <<< "$section" || fail privacy "the Privacy section does not say triage's quotes come from the dossiers"
+    grep -qF 'never a whole dossier file' <<< "$section" || fail privacy "the Privacy section does not state the bound on triage's quotes"
+    if grep -qF 'never dossier prose' docs/skills.md; then fail privacy "docs/skills.md still says never dossier prose"; fi
+    grep -qF '`/codeo:doctor`, `/codeo:init`' "$page" || fail privacy "the cue section does not list doctor with the skills that have no review point"
+}
+
+for c in headings links troubleshooting limits manifest entries handoff privacy; do "$c"; done
 
 [[ $failed -eq 0 ]] || exit 1
 echo "all cases passed"

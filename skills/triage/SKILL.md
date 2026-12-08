@@ -295,10 +295,10 @@ is the container the message names.
    <!-- rule: triage-11 -->
    **The agy review (advisory).** Only with the cue above. Claude drafts as before: the items and questions are
    unchanged unless the engineer asks for a change. agy reviews the items; it never edits a draft, files an issue or approves anything.
-   agy is handed only files passed to `review.sh`, never a dossier file, so write `items.md`, and the titles of the open issues, to a
+   agy is handed only files passed to `review.sh`, never a dossier file, so write `items.md` to a
    `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
    (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. `items.md` carries, per item, ONLY its one-line title and a short neutral quote of the finding or
-   deviation; never paste implement.md prose, a dossier's `## Outcome` or `## Notes` text, assignee logins, branch names of other workflows or lease lines. An item whose evidence cannot be quoted short and neutral is left out of the file (Claude still triages it as before). The engineer sees the manifest's file list and byte counts before the call and can answer *go on without agy*. Then run
+   deviation, a quote taken from the dossiers and never a whole dossier file; never paste implement.md prose, a dossier's `## Outcome` or `## Notes` text, assignee logins, branch names of other workflows or lease lines. An item whose evidence cannot be quoted short and neutral is left out of the file (Claude still triages it as before). `items.md` ends with a `## Open issues` list, one title per line and titles only, so the single `<items.md>` argument carries the titles the duplicate check needs. The skill tells the engineer which files and how many bytes will be sent and, if they object, skips agy (*go on without agy*). Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest triage <items.md>`:
    it makes the same checks and copies as `run`, prints on stdout every file it would send and its
    byte count, and never calls agy. Tell the engineer, in your own words, which files and how many

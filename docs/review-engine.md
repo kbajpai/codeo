@@ -57,7 +57,7 @@ Only the engineer's words in the invocation turn agy on: `agy`, `agy & claude`, 
 | `/codeo:issue` | Claude drafts; agy reviews the draft | The same as `plan`. The findings sit beside the draft at the review gate. |
 | `/codeo:triage` | Claude drafts the items and questions; agy reviews the items | The same as `plan`. A finding is a line `agy: …` under each affected question. |
 
-`/codeo:init`, `/codeo:implement`, `/codeo:close`, `/codeo:cleanup`, `/codeo:setup` and `/codeo:meta` have no review point. Given the cue, each prints one line saying it has none and stops before it does anything else.
+`/codeo:doctor`, `/codeo:init`, `/codeo:implement`, `/codeo:close`, `/codeo:cleanup`, `/codeo:setup` and `/codeo:meta` have no review point. Given the cue, each prints one line saying it has none and stops before it does anything else.
 
 At `plan`, `issue` and `triage` agy is advisory: a `blocking` finding is a question for the engineer, not a veto, and agy never edits a draft, files an issue or approves anything. At `qc` a finding from agy is classified at step 8 like any other, with `source: agy`, and a blocking one sends the change back.
 
@@ -82,7 +82,7 @@ With `review.agy.repoContext` set to `true`, the directory also holds a copy of 
 
 ## The manifest
 
-`review.sh manifest <point> <file>...` runs every guard, the copy and the repository export exactly as `run` does, prints on stdout each file it would send with its byte count, the repository copy's file and byte count when `repoContext` is on, and the total, removes the scratch directory and exits 0. It never calls agy. A refused input exits 15 and a usage error 2, as `run` does. `review.sh run` prints the same lines on stderr before it calls agy:
+`review.sh manifest <point> <file>...` runs every guard, the copy and the repository export exactly as `run` does, prints on stdout each file it would send with its byte count, the repository copy's file and byte count when `repoContext` is on, and the total, removes the scratch directory and exits 0. It never calls agy. A refused input exits 15, a usage error 2 and an agy that is not installed 10, as `run` does. `review.sh run` prints the same lines on stderr before it calls agy:
 
 ```text
 review: sending to agy (qc):
@@ -92,7 +92,7 @@ review:   description.txt  42 bytes
 review:   total 21158 bytes
 ```
 
-Before `run`, the skill tells the engineer in prose which files and how many bytes will be sent. When `repoContext` is true it also says that the whole committed tree at `HEAD` goes to Google, and `run` waits for an explicit yes. The manifest is measured on the copies in the scratch directory, so it lists what is sent, not what was handed over.
+Before `run`, the skill tells the engineer in prose which files and how many bytes will be sent. When `repoContext` is true it also says that the whole committed tree at `HEAD` goes to Google, and the skill waits for an explicit yes before it runs `run`. The manifest is measured on the copies in the scratch directory, so it lists what is sent, not what was handed over.
 
 ## When agy does not run
 
@@ -122,7 +122,7 @@ The other choice depends on the skill:
 
 ## Privacy
 
-What agy receives goes to Google: the review input and, with `repoContext` on, the committed tree at `HEAD` without `.codeo/`, symlinks, dossier-named files and files with a dossier header. The engineer keeps control of that in three ways: nothing is sent without the cue in that invocation, `review.sh manifest` names every file and byte count before any call, and `triage` sends only one-line titles and short neutral quotes, never dossier prose, `## Outcome` or `## Notes` text, logins, branch names or lease lines. At `triage` the engineer sees the manifest before the call and can answer *go on without agy*.
+What agy receives goes to Google: the review input and, with `repoContext` on, the committed tree at `HEAD` without `.codeo/`, symlinks, dossier-named files and files with a dossier header. The engineer keeps control of that in three ways: nothing is sent without the cue in that invocation, `review.sh manifest` names every file and byte count before any call, and `triage` sends only one-line titles and short neutral quotes taken from the findings and deviations in the dossiers, bounded by the skill's text: a quote, never a whole dossier file, an `## Outcome` or `## Notes` section, a login, a branch name or a lease line. At `triage` the skill tells the engineer which files and how many bytes will be sent before the call and, if they object, skips agy.
 
 agy runs as the same user, and its working directory is a convenience, not a boundary. It can read and write whatever that user can; the scratch directory means only that codeo hands it nothing else.
 

@@ -139,7 +139,11 @@ must_contain 'no implement.md prose goes to agy' 'never paste implement.md prose
 must_contain 'no Outcome or Notes text goes to agy' "a dossier's \`## Outcome\` or \`## Notes\` text"
 must_contain 'no logins, branch names or lease lines go to agy' 'assignee logins, branch names of other workflows or lease lines'
 must_contain 'an item that cannot be quoted neutrally is left out' 'is left out of the file'
-must_contain 'the engineer sees the file list before the call' 'and can answer *go on without agy*'
+must_contain 'the quotes are from the dossiers and never a whole dossier file' 'a quote taken from the dossiers and never a whole dossier file'
+must_contain 'the open issues titles are inside items.md' '`items.md` ends with a `## Open issues` list, one title per line and titles only'
+must_lack 'the titles are not a separate thing to write' 'write `items.md`, and the titles of the open issues'
+must_contain 'the engineer is told and may object' 'tells the engineer which files and how many bytes will be sent and, if they object, skips agy'
+must_lack 'the pause before the call is not overstated' 'before the call and can answer *go on without agy*'
 must_contain 'the failure is recorded under the run Notes' "under the run's \`## Notes\`"
 must_contain 'step 4 writes the agy lines into the run file' 'Step 4 writes the `agy:` lines into the run file'
 must_lack 'the redundant not-written-until clause is gone' 'are not written until step 4'
