@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 21
+# codeo-template: 22
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -231,8 +231,11 @@ pool_lines() {
 # local_entry: print "<user> <port>" of this machine's service, or nothing when `install` did not set it up here (a
 # serve.conf written by `authorize` alone has no kind=installed line, and makes the machine a pool host, not a member).
 local_entry() {
-    local u p
-    [[ -f "$(serve_home)/serve.conf" && "$(conf_value kind)" == installed ]] || return 0
+    local u p k
+    [[ -f "$(serve_home)/serve.conf" ]] || return 0
+    # An install from before kind= was recorded has serve.known_hosts, which only install writes.
+    k=$(conf_value kind)
+    [[ "$k" == installed || ( -z "$k" && -f "$(serve_known_hosts)" ) ]] || return 0
     u=$(conf_value user)
     p=$(conf_value port)
     valid_user "$u" && valid_port "$p" || die "serve.conf has no usable user and port"
@@ -348,7 +351,7 @@ cmd_add() {
     local en eu ea ep
     while read -r en eu ea ep; do
         [[ "$en" != "$name" ]] || die "the name $name is already in the pool"
-        [[ -z "$en" || "$ea" != "$address" || "$ep" != "$port" ]] || die "$address:$port is already in the pool as $en"
+        [[ -z "$en" || "$(printf '%s' "$ea" | tr 'A-Z' 'a-z')" != "$(printf '%s' "$address" | tr 'A-Z' 'a-z')" || "$ep" != "$port" ]] || die "$address:$port is already in the pool as $en"
     done <<<"$entries"
     local login
     login=$(owner_raw) || exit 1

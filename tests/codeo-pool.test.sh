@@ -328,11 +328,30 @@ t_add_refuses_wsl1() {
 t_an_authorize_only_machine_has_no_local_entry() {
     reset
     printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nname=box\n' >"$home/serve.conf"
+    rm -f "$home/serve.known_hosts"
+    printf 'b eng 10.0.0.5 22\n' >"$home/pool.conf"
+    run_pool hosts
+    [[ "$out" == "b eng@10.0.0.5:22" ]] || fail "hosts: $out"
+    printf 'kind=installed\n' >>"$home/serve.conf"
+    run_pool hosts
+    [[ "$out" == $'local eng@host.docker.internal:22\nb eng@10.0.0.5:22' ]] || fail "installed: $out"
+}
+
+t_an_install_from_before_kind_keeps_its_local_line() {
+    reset
+    printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nname=local\n' >"$home/serve.conf"
     run_pool add b eng@10.0.0.5
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     run_pool hosts
-    [[ "$out" == "b eng@10.0.0.5:22" ]] || fail "hosts: $out"
-    [[ "$(<"$POOL_CTL/run_stdin")" == $'1\nb eng 10.0.0.5 22\n'* ]] || fail "stdin: $(<"$POOL_CTL/run_stdin")"
+    [[ "$out" == $'local eng@host.docker.internal:22\nb eng@10.0.0.5:22' ]] || fail "hosts: $out"
+}
+
+t_add_compares_the_address_without_case() {
+    reset
+    run_pool add b eng@host.example
+    answer linux c
+    run_pool add c eng@Host.example
+    [[ "$rc" == 1 && "$err" == *"is already in the pool as b"* ]] || fail "rc=$rc err=$err"
 }
 
 t_a_lone_install_writes_no_pool_conf() {
@@ -717,6 +736,8 @@ t_help_and_usage() {
 }
 
 cases=(
+    t_an_install_from_before_kind_keeps_its_local_line
+    t_add_compares_the_address_without_case
     t_add_refuses_a_duplicate_address_and_port
     t_add_guards_a_missing_trailing_newline
     t_add_refuses_wsl1

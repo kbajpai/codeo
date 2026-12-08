@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 37
+# codeo-template: 38
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -680,7 +680,8 @@ drop_line() {
     tmp_dir=""
 }
 
-# platform: print linux, wsl1, wsl2 or macos for this host (wsl1: Microsoft in /proc/version, neither WSL2 nor microsoft-standard); fail on anything else. CODEO_PROC_VERSION is the file read for
+# platform: print linux, wsl1, wsl2 or macos for this host; wsl1 is Microsoft in /proc/version without WSL2 or
+# microsoft-standard; fail on anything else. CODEO_PROC_VERSION is the file read for
 # "microsoft" (default /proc/version).
 platform() {
     case "$(uname -s)" in
