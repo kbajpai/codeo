@@ -149,7 +149,8 @@ must_contain 'the manifest never calls agy' 'never calls agy'
 must_contain 'a repository copy needs an explicit yes' 'wait for an explicit yes'
 
 must_contain 'plan findings go to plan.md Notes' "\`plan.md\`'s \`## Notes\`"
-must_contain 'criteria come from the issue body, never issue.md' 'from the GitHub issue body, as `/codeo:init` stored it, never from `issue.md`'
+must_contain 'criteria come from the issue body, never issue.md' 'from the GitHub issue body, never from `issue.md`'
+must_contain 'the fetch command is named' 'gh api repos/<owner>/<name>/issues/<N> --jq .body'
 
 if ((failures)); then
     echo "$failures case(s) failed"

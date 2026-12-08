@@ -298,7 +298,7 @@ is the container the message names.
    <!-- rule: plan-12 -->
    **The agy review (advisory).** Only with the cue above. Claude drafts as before: the draft is
    unchanged unless the engineer asks for a change. agy reviews the draft; it never edits a draft, files an issue or approves anything.
-   agy is handed only files passed to `review.sh`, never a dossier file, so write `draft.md`, a copy of `plan-draft.md`, and `criteria.md`, the issue's acceptance criteria taken from the GitHub issue body, as `/codeo:init` stored it, never from `issue.md`, so no dossier text or header is copied, to a
+   agy is handed only files passed to `review.sh`, never a dossier file, so write `draft.md`, a copy of `plan-draft.md`, and `criteria.md`, the issue's acceptance criteria taken from the GitHub issue body, never from `issue.md`, so no dossier text or header is copied (read the body with `gh api repos/<owner>/<name>/issues/<N> --jq .body`, `<owner>` and `<name>` from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .repo.owner` and `.repo.name`, `<N>` the lock's issue, and keep only its acceptance-criteria section), to a
    `mktemp -d` directory outside the repository, as plain text: leave out any dossier header line
    (`# Issue #<N> — <step>`), because the helper refuses a file that holds one. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest plan <draft.md> <criteria.md>`:

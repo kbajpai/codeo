@@ -33,6 +33,9 @@ check_skill issue issue
 check_skill triage triage
 grep -qF -- '`draft.md`' "$plugin_root/skills/plan/SKILL.md" || fail "plan — no draft.md"
 grep -qF -- '`criteria.md`' "$plugin_root/skills/plan/SKILL.md" || fail "plan — no criteria.md"
+for name in qc plan; do
+    grep -qF -- 'gh api repos/<owner>/<name>/issues/<N> --jq .body' "$plugin_root/skills/$name/SKILL.md" || fail "$name — no issue-body fetch command"
+done
 grep -qF -- '`draft.md`' "$plugin_root/skills/issue/SKILL.md" || fail "issue — no draft.md"
 grep -qF -- '`request.md`' "$plugin_root/skills/issue/SKILL.md" || fail "issue — no request.md"
 grep -qF -- '`items.md`' "$plugin_root/skills/triage/SKILL.md" || fail "triage — no items.md"

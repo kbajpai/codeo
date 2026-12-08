@@ -19,7 +19,9 @@ what was actually asked for, and routes: forward to a pull request when everythi
 project's configuration does, so a project can never turn agy on for the engineer. With no such
 words, or with `claude`, the review is Claude's alone, exactly as before. With `agy` alone no
 Claude reviewer is dispatched. With `agy & claude`, `agy and claude` or `both` the Claude reviewer
-is dispatched and agy runs in the same turn, on the same input, and neither sees the other's output.
+is dispatched and agy runs in the same turn, on the same criteria and diff (the criteria come from
+the issue body for agy and from `init.md` for Claude, and agree unless the body was edited after
+init), and neither sees the other's output.
 When the words are ambiguous — `agy` appearing inside an unrelated sentence, say — ask which
 reviewer is meant instead of guessing.
 
@@ -236,15 +238,19 @@ is the container the message names.
    **Who reviews.** The engineer's words in the invocation decide (the *Engine cue* above). With no
    cue, or `claude`, this step runs exactly as before. With `agy`, no Claude reviewer is dispatched
    and the helper below runs in its place. With `agy & claude`, `agy and claude` or `both`, the
-   Claude reviewer is dispatched and the helper runs in the same turn, on the same input; neither
+   Claude reviewer is dispatched and the helper runs in the same turn, on the same criteria and diff; neither
    reviewer sees the other's output, and nothing is merged or de-duplicated between them — each is
    reported under its own label in step 11.
 
    <!-- rule: qc-18 -->
    **The agy input.** agy is handed only files passed to `review.sh`, never a dossier file. Write three
    files to a `mktemp -d` directory outside the repository: `criteria.md`, the acceptance criteria
-   taken from the GitHub issue body, as `/codeo:init` stored it, never from `init.md`, so no dossier
-   text or header is copied, plus the `$INVARIANTS` text and the overlay rules, as below; `diff.patch`, from
+   taken from the GitHub issue body, never from `init.md`, so no dossier text or header is copied
+   (read the body with `gh api repos/<owner>/<name>/issues/<N> --jq .body`, `<owner>` and `<name>`
+   from `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .repo.owner` and `.repo.name`, `<N>` the
+   lock's issue, and keep only its acceptance-criteria section in `criteria.md`; the Claude reviewer
+   below still gets `init.md`'s criteria verbatim, so the two see the same criteria unless the issue
+   body was edited after init, and then say so in the round), plus the `$INVARIANTS` text and the overlay rules, as below; `diff.patch`, from
    `git diff "$(git merge-base origin/<base> HEAD)" HEAD -- . ':(exclude).codeo'`, which leaves
    every dossier out; and `description.txt`, one line naming the issue. Then run
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest qc <criteria.md> <diff.patch> <description.txt>`:

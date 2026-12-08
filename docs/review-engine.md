@@ -52,7 +52,7 @@ Only the engineer's words in the invocation turn agy on: `agy`, `agy & claude`, 
 
 | Skill | Who drafts or reviews | What the cue means |
 |---|---|---|
-| `/codeo:qc` | Claude, agy or both review the code | `agy` alone dispatches no Claude reviewer. `agy & claude`, `agy and claude` and `both` dispatch the Claude reviewer and run agy in the same turn, on the same input; neither sees the other's output and nothing is merged or de-duplicated. Each is reported under its own label. |
+| `/codeo:qc` | Claude, agy or both review the code | `agy` alone dispatches no Claude reviewer. `agy & claude`, `agy and claude` and `both` dispatch the Claude reviewer and run agy in the same turn, on the same criteria and diff; neither sees the other's output and nothing is merged or de-duplicated. Each is reported under its own label. |
 | `/codeo:plan` | Claude drafts; agy reviews the draft | All four cue forms mean the same: Claude drafts anyway, so agy reviews. The findings sit beside the draft at the approval gate. |
 | `/codeo:issue` | Claude drafts; agy reviews the draft | The same as `plan`. The findings sit beside the draft at the review gate. |
 | `/codeo:triage` | Claude drafts the items and questions; agy reviews the items | The same as `plan`. A finding is a line `agy: …` under each affected question. |
@@ -67,7 +67,7 @@ codeo hands agy only the files passed to `review.sh run <point>` (and checked by
 
 | Point | Files |
 |---|---|
-| `qc` | `criteria.md`: the acceptance criteria verbatim plus the invariants text and the overlay rules. `diff.patch`: the change against the merge base, made with `.codeo` excluded so no dossier is in it. `description.txt`: one line naming the issue. |
+| `qc` | `criteria.md`: the acceptance criteria taken from the GitHub issue body (`gh api repos/<owner>/<name>/issues/<N> --jq .body`) plus the invariants text and the overlay rules. The Claude reviewer takes its criteria from `init.md`, so the two agree unless the issue body was edited after init; the round says so then. `diff.patch`: the change against the merge base, made with `.codeo` excluded so no dossier is in it. `description.txt`: one line naming the issue. |
 | `plan` | `draft.md`: a copy of the plan draft. `criteria.md`: the issue's acceptance criteria, taken from the GitHub issue body. |
 | `issue` | `draft.md`: the title and body. `request.md`: the engineer's own words. |
 | `triage` | `items.md`: per item only a one-line title and a short neutral quote of the finding or deviation, plus the titles of the open issues. Never `implement.md` prose, `## Outcome` or `## Notes` text, logins, other workflows' branch names or lease lines. An item whose evidence cannot be quoted short and neutral is left out; Claude still triages it. |
