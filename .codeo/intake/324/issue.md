@@ -1,4 +1,4 @@
-# Issue — agy plan-mode hardening (draft)
+# Issue #324 — issue
 
 | | |
 |---|---|
@@ -65,3 +65,13 @@ Three issues are drafted from the agy read-only spike (agy 1.5.26, 2026-12-08), 
 
 ### Reference
 Spike of 2026-12-08, `docs/review-engine.md`, `docs/plans/2026-12-07-agy-second-reviewer-312.md`, #312.
+
+## Notes
+
+### agy review — 2026-12-08
+
+agy returned 6 blocking and 2 non-blocking findings on drafts 1-3 (dependency order, scope of canaries, contradictory acceptance criteria, missing criteria, implementation detail in requirements). The engineer chose: fix the drafts and keep three issues. The drafts above were revised and filed from /tmp bodies; the revised text is the issue body.
+
+## Outcome
+
+Filed as #324 (2026-12-08).
