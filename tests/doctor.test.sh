@@ -109,6 +109,10 @@ esac
 STUB
 chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH"
+# A host agy must not print the conditional agy row: hide it, and point every case that wants agy at the stub by path.
+source "$plugin_root/tests/fixtures/path-without.sh"
+export PATH="$(path_without "$work/mirror" agy)"
+stub_agy="$plugin_root/tests/fixtures/agy/stub-agy.sh"
 # Neutral by default: not in a container, so the image check prints no row unless a case opts in.
 export CODEO_DOCKERENV="$work/no-dockerenv" CODEO_CONTAINERENV="$work/no-containerenv" CODEO_SANDBOX_MARK="$work/no-sandbox-mark"
 # No case reaches the network: a tag lookup goes to a repository that does not exist unless a case points it elsewhere.
@@ -248,6 +252,53 @@ doctor_ruleset_review_fails_when_codeowners_cannot_be_read() {
     echo "$healthy" > .codeo/config.json
     GH_CODEOWNERS_ERR=1 run
     grep -q '^fail ruleset-review: could not read .github/CODEOWNERS of acme/widgets@main: ' <<<"$out" || fail "an HTTP 500 was not reported as unreadable: $out"
+}
+
+doctor_agy_absent_prints_nothing() {
+    echo "$healthy" > .codeo/config.json
+    run
+    ! grep -q '^[a-z]* agy:' <<<"$out" || fail "agy printed though absent and unconfigured: $out"
+    [[ $(grep -c '^ok ' <<<"$out") -eq 20 ]] || fail "expected twenty ok lines: $out"
+    run --markdown
+    local order; order=$(sed -n '3,$p' <<<"$out" | cut -d'|' -f2 | tr -d ' ' | paste -sd, -)
+    [[ $order == config,schema,plugin-pin,plugin-allow,codename,config-keys,gh-auth,gh-scopes,board,ruleset,ruleset-base,ruleset-review,ruleset-bypass,ruleset-branches,ruleset-tags,ruleset-claims,suites,deps,overlays,superpowers ]] || fail "wrong order: $order"
+}
+
+doctor_agy_installed_reports_ok() {
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
+    echo '{"version":2,"plugins":{"superpowers@superpowers-marketplace":[{}]}}' > "$work/plugins.json"
+    AGY_STUB_MODE=ok CODEO_PLUGINS_FILE="$work/plugins.json" run
+    grep -qxF 'ok agy: installed; sign-in yes; model default' <<<"$out" || fail "no ok agy line: $out"
+    [[ $(grep -n '^ok superpowers:' <<<"$out" | cut -d: -f1) -lt $(grep -n '^ok agy:' <<<"$out" | cut -d: -f1) ]] || fail "agy not after superpowers: $out"
+    AGY_STUB_MODE=not-signed-in run
+    grep -qxF 'ok agy: installed; sign-in no; model default' <<<"$out" || fail "signed-out not reported: $out"
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c, model: "gemini-3"}}' <<<"$healthy" > .codeo/config.json
+    AGY_STUB_MODE=ok run --markdown
+    grep -qF '| agy | ✅ | installed; sign-in yes; model gemini-3 |' <<<"$out" || fail "no markdown agy row: $out"
+}
+
+doctor_agy_configured_but_missing_is_ok_not_fail() {
+    jq '.review = {agy: {command: "/no/such/agy"}}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -qxF 'ok agy: not found; sign-in not verified (checked on first use); model default' <<<"$out" || fail "missing agy not ok: $out"
+    jq '.review = {agy: {model: "gemini-3"}}' <<<"$healthy" > .codeo/config.json
+    run
+    grep -qxF 'ok agy: not found; sign-in not verified (checked on first use); model gemini-3' <<<"$out" || fail "a model key alone did not print the row: $out"
+}
+
+doctor_agy_claude_model_warns_and_stays_ok() {
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c, model: "claude-sonnet-4"}}' <<<"$healthy" > .codeo/config.json
+    AGY_STUB_MODE=ok run
+    grep -qxF 'ok agy: installed; sign-in yes; model claude-sonnet-4; warning: the model is a Claude model, which defeats an independent review' <<<"$out" || fail "no warning: $out"
+    [[ $rc -eq 0 ]] || fail "a warning failed doctor: $rc"
+}
+
+doctor_agy_never_fails_when_the_stub_errors() {
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
+    AGY_STUB_MODE=error run
+    grep -q '^ok agy: installed; sign-in ' <<<"$out" || fail "erroring agy not ok: $out"
+    ! grep -q '^fail agy' <<<"$out" || fail "agy failed: $out"
+    [[ $rc -eq 0 ]] || fail "doctor failed: $rc"
 }
 
 doctor_passes_a_healthy_project() {
@@ -1563,6 +1614,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_overlays_ok_when_none doctor_overlays_ok_counts_sections \
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
     doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
+    doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors \
     doctor_reports_an_unauthenticated_gh_without_hanging \
     doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly \
     doctor_does_not_call_an_unusable_config_no_board doctor_accepts_a_token_that_sends_no_scopes_header \
