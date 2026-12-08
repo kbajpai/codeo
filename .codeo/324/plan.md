@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored `scripts/review.sh`, its tests, the agy fixtures and `docs/review-engine.md`. The mode flag, the manifest line and the page changes are settled (see Notes). Drafting is blocked on Q1-Q4: how the helper tells its own `brain/<uuid>/` directory from another session's, and how the real-agy canary result gets recorded. Nothing is drafted yet.
+Q1-Q4 are answered (the engineer's "go ahead with your picks"). The Q1 spike ran and chose the cleanup rule (Notes). The draft is `.codeo/324/plan-draft.md`, five tasks, awaiting the engineer's approval at the review gate; no `## Outcome` until then.
 
 ## Questions
 
@@ -21,6 +21,7 @@ The spike would be three or four `agy --mode plan --print=…` runs from a `mkte
 **Options:** yes, run it (recommended) · no, you already know the answers from your 2026-12-08 spike (write them here) · no, plan without them.
 
 **Answer:**
+Go ahead with your picks (engineer, 2026-12-08): yes, run the spike. Run in this container the same day; findings under Notes.
 
 ### Q2 — How should the helper decide which `brain/<uuid>/` directory is its own?
 
@@ -34,6 +35,7 @@ The spike would be three or four `agy --mode plan --print=…` runs from a `mkte
 - **D. A state directory of the run's own.** Point agy at a state path inside the scratch directory, so the whole thing goes with the scratch directory and `~/.gemini` is never touched. The cleanest result, but only if fact (c) of Q1 holds and the sign-in still works there; it would rest on an environment variable agy does not document, so a later agy could drop it silently. I would pair it with a check that fails the run closed if a `brain/` directory appears under `~/.gemini` anyway.
 
 **Answer:**
+Go ahead with your picks (engineer, 2026-12-08): option C. The spike ruled out D (the state-path variables are not honoured).
 
 ### Q3 — Who records the real-agy canary result for the fixtures, and when?
 
@@ -44,6 +46,7 @@ The canary sends four short prompts to Google (write in the working directory, w
 **Options:** the implement step runs it in this container's session (recommended) · you run it in the container's terminal · you run it on another machine (say which shell).
 
 **Answer:**
+Go ahead with your picks (engineer, 2026-12-08): the implement step runs the canary in this container's session.
 
 ### Q4 — What should the canary check to call "nothing written outside agy's own state"?
 
@@ -54,8 +57,11 @@ My proposal: the canary makes a throwaway home directory layout of its own (a sc
 **Options:** as proposed (recommended) · add the real repository checkout to the roots (the canary would then run with the checkout reachable and compare `git status` before and after) · something else (say what).
 
 **Answer:**
+Go ahead with your picks (engineer, 2026-12-08): as proposed (scratch directory, stand-in repository, sibling directory, `$HOME` except `~/.gemini`, `$TMPDIR`; a shell-write prompt recorded as it comes).
 
 ## Notes
+
+- 2026-12-08 — spike findings (agy 1.5.26, five runs, the run's own state removed afterwards): the `brain/<uuid>/` name is the `conversation_id` in agy's JSON, created even for a run that writes no plan; a run ended by `timeout`'s SIGTERM and one ended by `--print-timeout` both left a directory and both still printed JSON with the id; `ANTIGRAVITY_APP_DATA_DIR` and `ANTIGRAVITY_EXECUTABLE_DATA_DIR` are not honoured (state went to the real `~/.gemini`); each run also leaves `conversations/<id>.db`, which the issue's removal rule does not cover, so it stays and the page documents it. A follow-up issue for that (agy conversation databases accumulate) is offered to the engineer at the gate, not filed.
 
 Calls made without a question; object under any answer if one is wrong.
 
@@ -74,3 +80,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-08 — Q1-Q4 raised · cost: codeo 1.1.0 · 2m · fable-5-2 105k in + 808k cached / 9k out
+- 2026-12-08 — Q1-Q4 answered, Q1 spike run, plan drafted to `.codeo/324/plan-draft.md` · cost: codeo 1.1.0 · 9m · fable-5-2/sonnet-5-5 (see usage.sh at the hand-off)
