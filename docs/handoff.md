@@ -157,7 +157,7 @@ flowchart TD
     X5 -- "--override" --> OV
     X6 -- "--override" --> OV
     X7 -- "--override" --> OV
-    X7 -- "--recorded-override and a recorded line for this login" --> OK2["pass, writes nothing (lease verbs)"]
+    X7 -- "--recorded-override and a recorded line for this login" --> OK2["pass, writes nothing (take, release, steal, release-all, wait)"]
 ```
 
 A lock with no `user:` line is legacy (see [Legacy fallbacks](#legacy-fallbacks)): `verify` falls back to the assignees and the pushed dossier
@@ -168,7 +168,7 @@ when it matches. `verify` refuses it with `codeo: <login> is not verified (hoste
 with the engineer's words to act as them`, and it passes only with `--override "<words>"`, which records
 `- <date> — override: <login> over unverified: "<words>"` under `## Notes` of the local `init.md` and
 lets that one run through. A refusal that says ownership could not be checked is not lifted by it. The
-lease verbs `release-all` and `wait` call `verify --no-live --recorded-override`, which passes an unverified
+lease verbs `take`, `release`, `steal`, `release-all` and `wait` call `verify --no-live --recorded-override`, which passes an unverified
 login only when the issue's local `init.md` already holds an `override: <login> over unverified:` line, as
 `verify --override` wrote it, for the same login (compared without regard to case); it prints
 `lock: verified #<N> as <login> (by recorded override)` and writes nothing. It lifts the unverified refusal
