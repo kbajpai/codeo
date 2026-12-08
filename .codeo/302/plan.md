@@ -53,7 +53,16 @@ Full URLs to codeo's repository on `main` (engineer, in the conversation, 2026-1
 - 2026-12-08 — no project overlay for `plan-shape`, `proof-of-done` or `wiki-rules` (exit 3 each); no invariants document, shared environment or wiki module is configured. The `engineering` plugin's skills are not needed: one script, one text file and one skill step, with no new component boundary or technology choice.
 
 - 2026-12-08 — decided in drafting, not asked: the section is wrapped in `<!-- codeo: how-to-start -->` markers (invisible on GitHub) so `fill` touches only the section, an overlay text may hold `###` lines, and `add` is idempotent. Two facts found in the docs: `codeo go` has no `--approved` flag (it is `/codeo:init`'s, passed by `go`), so the default drops #301's sentence about it, which the help test would reject; and `docs/quickstart.md` and `docs/first-workflow.md` exist only in codeo's own repository, hence Q3.
-- 2026-12-08 — the draft's footprint (to be committed at step 10): `files:` the 13 paths in the plan's tasks plus the plan itself; `wiki: none`; `exclusive: skill:issue`; `sequenced: none` (#308 has no footprint to compare).
+- 2026-12-08 — draft approved by the engineer ("Approved"); written, unstaged, to `docs/plans/2026-12-08-issue-start-section-302.md`.
+
+### Footprint
+
+```
+files:      skills/issue/SKILL.md, scripts/issue-start.sh, lib/issue-start.md, lib/extension-points.tsv, docs/extension-points.md, docs/skills.md, docs/skills-inventory.md, docs/first-workflow.md, docs/plans/2026-12-08-issue-start-section-302.md, tests/issue-start.test.sh, tests/overlay.test.sh, tests/issue-skill.test.sh, tests/fixtures/skills-inventory.rules.sha256, changelog.d/302.md
+wiki:       none
+exclusive:  skill:issue
+sequenced:  none
+```
 
 ## Outcome
 
