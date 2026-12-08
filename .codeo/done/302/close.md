@@ -8,7 +8,8 @@
 
 ## Where this stands
 
-Round 1 done. Q1 answered (proceed and coordinate); the dossier is archived and pushed and the pull request is open. Phase 2: waiting on the engineer to review and merge it. Next: merge pull request #327, then run `/codeo:close` again. QC's latest round (round 1) is clear, the tree is clean, nothing is ahead of or behind `origin/docs/302-make-codeo-issue-add-how`, and `git merge-tree` against `origin/main` is clean. `overlap.sh 302` printed one overlap with #290, not yet raised in this issue's dossiers: Q1 is open. 
+Round 1 done. Q1 answered (proceed and coordinate); the dossier is archived and pushed and pull request #327 is open. Phase 2: waiting on the engineer to review and merge it. Next: merge #327, then run `/codeo:close` again.
+
 ## Questions
 
 ### Q1 — Overlap with #290 on `docs/skills.md`: proceed, sequence or re-scope?
