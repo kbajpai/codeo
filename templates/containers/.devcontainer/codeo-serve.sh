@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 34
+# codeo-template: 35
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -396,31 +396,91 @@ do_start() {
     die "failed: the container started but its lock was not taken"
 }
 
-# do_status <N>: report the dev container of issue N: missing, stopped or running (with its lock), or docker
-# unavailable when docker cannot answer (a stopped daemon, no docker on the PATH): that is not "missing".
-do_status() {
-    local name running errf rc=0 lowered
-    apply_host_env
-    name=$(serve_name "$1")
+# label_is_mine <label>: succeed when an owner label names the caller: empty (a container from before owners), or the login
+# serve.conf records or the OS user, in any case. The rule `resolve_name` in .devcontainer/codeo uses; keep in step.
+label_is_mine() {
+    local a b os
+    [[ -n "$1" ]] || return 0
+    b=$(request_login) || exit 1
+    a=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
+    b=$(printf '%s' "$b" | tr '[:upper:]' '[:lower:]')
+    [[ "$a" != "$b" ]] || return 0
+    os=$(os_user | tr '[:upper:]' '[:lower:]')
+    [[ -n "$os" && "$a" == "$os" ]]
+}
+
+# legacy_is_mine <N>: for the legacy container @CODENAME@-<N> that exists: 0 when its codeo.owner label is the caller's (or
+# empty), 1 when it is another owner's, 2 when docker could not read the label.
+legacy_is_mine() {
+    local label
+    label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "@CODENAME@-$1" 2>/dev/null </dev/null) || return 2
+    label=${label//$'\r'/}
+    label=${label//$'\n'/}
+    if [[ "$label" == '<no value>' ]]; then label=''; fi
+    label_is_mine "$label"
+}
+
+# os_name <N>: the name of the container named for the OS user (nothing when there is none to name).
+os_name() {
+    local os slug
+    os=$(os_user)
+    [[ -n "$os" ]] || return 0
+    slug=$(owner_slug "$os" 2>/dev/null) || return 0
+    echo "@CODENAME@-$slug-$1"
+}
+
+# inspect_state <name>: set state_rc, state_running and state_err (lowercased stderr) from docker inspect of the container.
+# --type container: the issue's volume carries the container's name, and a leftover one is not an answer. stderr goes to a
+# file: a warning beside a successful answer is not part of the answer.
+state_rc=0
+state_running=''
+state_gone=0
+inspect_state() {
+    local errf lowered
     errf=$(mktemp) || die "failed: could not create a temporary file"
-    # --type container: the issue's volume carries the container's name, and a leftover one is not an answer.
-    # stderr goes to a file: a warning beside a successful answer is not part of the answer.
-    running=$(docker inspect --type container --format '{{.State.Running}}' "$name" 2>"$errf") || rc=$?
+    state_rc=0
+    state_running=$(docker inspect --type container --format '{{.State.Running}}' "$1" 2>"$errf") || state_rc=$?
     lowered=$(tr '[:upper:]' '[:lower:]' <"$errf")
     rm -f "$errf"
-    if ((rc != 0)); then
-        if ((rc == 1)) && [[ "$lowered" == *"no such object"* || "$lowered" == *"no such container"* ]]; then
-            echo "serve: $name missing"
-        else
-            echo "serve: $name docker unavailable"
+    state_gone=0
+    if ((state_rc == 1)) && [[ "$lowered" == *"no such object"* || "$lowered" == *"no such container"* ]]; then state_gone=1; fi
+}
+
+# do_status <N>: report the first dev container of issue N that is the caller's (named for the login, for the OS user, or
+# the legacy @CODENAME@-<N> when its owner label is the caller's or empty): missing, stopped or running (with its lock), or docker
+# unavailable when docker cannot answer (a stopped daemon, no docker on the PATH): that is not "missing".
+do_status() {
+    local name cand mine rc
+    apply_host_env
+    name=$(serve_name "$1")
+    for cand in "$name" "$(os_name "$1")" "@CODENAME@-$1"; do
+        [[ -n "$cand" ]] || continue
+        inspect_state "$cand"
+        if ((state_rc != 0)); then
+            if ((state_gone == 1)); then continue; fi
+            echo "serve: $cand docker unavailable"
+            return 0
         fi
-    elif [[ "$running" != true ]]; then
-        echo "serve: $name stopped"
-    elif lock_taken "$name" "$1"; then
-        echo "serve: $name running lock taken"
-    else
-        echo "serve: $name running lock not taken"
-    fi
+        if [[ "$cand" == "@CODENAME@-$1" ]]; then
+            # a legacy container: its label is read only now that it exists
+            rc=0
+            legacy_is_mine "$1" || rc=$?
+            if ((rc == 2)); then
+                echo "serve: $cand docker unavailable"
+                return 0
+            fi
+            if ((rc != 0)); then continue; fi
+        fi
+        if [[ "$state_running" != true ]]; then
+            echo "serve: $cand stopped"
+        elif lock_taken "$cand" "$1"; then
+            echo "serve: $cand running lock taken"
+        else
+            echo "serve: $cand running lock not taken"
+        fi
+        return 0
+    done
+    echo "serve: $name missing"
 }
 
 # request: read the request from SSH_ORIGINAL_COMMAND, validate it and run the one fixed operation it names.
@@ -793,19 +853,27 @@ cmd_deauthorize() {
     echo "serve: deauthorized"
 }
 
-# cmd_holds <N>: print the container of issue N on this host, or none; fail when docker cannot answer.
+# cmd_holds <N>: print the container of issue N on this host, or none; fail when docker cannot answer. The set do_status
+# looks in: named for the login, named for the OS user, or the legacy @CODENAME@-<N> of the caller's (or no owner's).
 cmd_holds() {
     valid_number "$1" || die "bad issue number"
-    local name found
+    local name found cand rc
     apply_host_env
     name=$(serve_name "$1")
-    found=$(docker ps -a --filter "name=^/$name\$" --format '{{.Names}}' 2>/dev/null) || die "docker cannot answer"
-    # a container named for the OS user, from before containers were named for the login, still counts
-    if [[ -z "$found" && -n "$(os_user)" ]]; then
-        found=$(docker ps -a --filter "name=^/@CODENAME@-$(owner_slug "$(os_user)" 2>/dev/null || echo x)-$1\$" --format '{{.Names}}' 2>/dev/null) || die "docker cannot answer"
-        name=$found
-    fi
-    if [[ -n "$found" ]]; then echo "serve: holds $name"; else echo "serve: none"; fi
+    for cand in "$name" "$(os_name "$1")" "@CODENAME@-$1"; do
+        [[ -n "$cand" ]] || continue
+        found=$(docker ps -a --filter "name=^/$cand\$" --format '{{.Names}}' 2>/dev/null) || die "docker cannot answer"
+        [[ -n "$found" ]] || continue
+        if [[ "$cand" == "@CODENAME@-$1" ]]; then
+            rc=0
+            legacy_is_mine "$1" || rc=$?
+            if ((rc == 2)); then die "docker cannot answer"; fi
+            if ((rc != 0)); then continue; fi
+        fi
+        echo "serve: holds $found"
+        return 0
+    done
+    echo "serve: none"
 }
 
 # The fixed script that empties the volume when a container still uses it. A constant: nothing from the

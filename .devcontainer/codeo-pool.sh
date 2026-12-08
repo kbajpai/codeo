@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 14
+# codeo-template: 15
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -433,10 +433,11 @@ cmd_hosts() {
     done <<<"$entries"
 }
 
-# local_has <N>: succeed when this machine's docker lists the issue's container, named for the owner or the legacy
-# codeo-<N>. A machine with no docker has none (1); a docker that does not answer is 2.
+# local_has <N>: succeed when this machine's docker lists a container of the issue that is the caller's: named for the login,
+# named for the OS user, or the legacy codeo-<N> whose codeo.owner label is empty or the login or OS user (any case; the
+# rule `resolve_name` in .devcontainer/codeo uses). A machine with no docker has none (1); a docker that does not answer is 2.
 local_has() {
-    local listing slug os oname raw
+    local listing slug os oname raw label a b
     command -v docker >/dev/null 2>&1 || return 1
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
@@ -444,7 +445,18 @@ local_has() {
     os=$(os_user)
     if [[ -n "$os" ]]; then oname=$(owner_slug "$os" 2>/dev/null) && oname="codeo-$oname-$1" || oname="codeo-$slug-$1"; fi
     listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || return 2
-    grep -qxF -e "codeo-$slug-$1" -e "$oname" -e "codeo-$1" <<<"$listing"
+    if grep -qxF -e "codeo-$slug-$1" -e "$oname" <<<"$listing"; then return 0; fi
+    grep -qxF -e "codeo-$1" <<<"$listing" || return 1
+    # the legacy container exists: its owner label says whose it is
+    label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "codeo-$1" 2>/dev/null </dev/null) || return 2
+    label=${label//$'\r'/}
+    label=${label//$'\n'/}
+    if [[ "$label" == '<no value>' ]]; then label=''; fi
+    [[ -n "$label" ]] || return 0
+    a=$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')
+    b=$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')
+    [[ "$a" != "$b" ]] || return 0
+    [[ -n "$os" && "$a" == "$(printf '%s' "$os" | tr '[:upper:]' '[:lower:]')" ]]
 }
 
 # tracked_holder <N>: print the Host the tracking comment records for the issue's container, or nothing. The tracker is

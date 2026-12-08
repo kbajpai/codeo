@@ -45,6 +45,7 @@ cat >"$scratch/bin/docker" <<'STUB'
 echo "docker $*" >>"$POOL_CALLS"
 case "$1" in
     image) exit 0 ;;
+    inspect) cat "$POOL_CTL/label" 2>/dev/null || true; exit "$(cat "$POOL_CTL/inspect_rc" 2>/dev/null || echo 0)" ;;
     ps) cat "$POOL_CTL/ps_out" 2>/dev/null || true; exit "$(cat "$POOL_CTL/ps_rc" 2>/dev/null || echo 0)" ;;
     run)
         case "$*" in
@@ -422,6 +423,21 @@ t_holder_is_local_when_this_docker_has_it() {
     [[ "$rc" != 0 ]] || fail "codeo-tester-55 matched #5"
 }
 
+t_local_has_counts_a_legacy_container_only_when_it_is_mine() {
+    pool3
+    printf 'codeo-6\n' >"$POOL_CTL/ps_out"
+    run_pool holder 6
+    [[ "$rc" == 0 && "$out" == local ]] || fail "empty label: rc=$rc out=$out err=$err"
+    printf 'TESTER\n' >"$POOL_CTL/label"
+    run_pool holder 6
+    [[ "$rc" == 0 && "$out" == local ]] || fail "own label: rc=$rc out=$out err=$err"
+    printf 'someone-else\n' >"$POOL_CTL/label"
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    run_pool holder 6
+    rm -f "$POOL_CTL/label"
+    [[ "$rc" != 0 ]] || fail "another owner's legacy container was held: $out"
+}
+
 t_holder_names_the_container_for_the_github_login() {
     pool3
     printf 'other\ncodeo-bob-smith-5\n' >"$POOL_CTL/ps_out"
@@ -573,6 +589,7 @@ t_help_and_usage() {
 }
 
 cases=(
+    t_local_has_counts_a_legacy_container_only_when_it_is_mine
     t_sync_chowns_to_the_keys_owner
     t_add_derives_the_public_key_from_the_volume_only
     t_add_runs_authorize_with_the_engineers_login

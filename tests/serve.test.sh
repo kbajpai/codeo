@@ -58,6 +58,13 @@ case "$1" in
         ;;
     info) cat "$SERVE_CTL/os" 2>/dev/null || echo "Ubuntu 24.04" ;;
     inspect)
+        # An owner label read: the content of $SERVE_CTL/label (none: an empty label). $SERVE_CTL/only names the one
+        # container that exists; without it the state answers for whatever name is asked.
+        if [[ "$*" == *Labels* ]]; then cat "$SERVE_CTL/label" 2>/dev/null || true; exit 0; fi
+        if [[ -f "$SERVE_CTL/only" && "${*: -1}" != "$(cat "$SERVE_CTL/only")" && ! -f "$SERVE_CTL/docker_down" ]]; then
+            echo "Error: No such object: ${*: -1}" >&2
+            exit 1
+        fi
         if [[ -f "$SERVE_CTL/docker_down" ]]; then
             echo "Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?" >&2
             exit 1
@@ -88,6 +95,14 @@ case "$1" in
         ;;
     ps)
         [[ ! -f "$SERVE_CTL/ps_rc" ]] || exit "$(cat "$SERVE_CTL/ps_rc")"
+        # A name filter (`name=^/<name>$`) lists only that name from $SERVE_CTL/ps.
+        if [[ "$*" == *"name=^/"* ]]; then
+            f="$*"
+            f=${f#*name=^/}
+            f=${f%%\$*}
+            grep -xF "$f" "$SERVE_CTL/ps" 2>/dev/null || true
+            exit 0
+        fi
         cat "$SERVE_CTL/ps" 2>/dev/null || true
         ;;
     image) if [[ "$3" == codeo-dev:codeo-home ]]; then [[ -f "$SERVE_CTL/legacy_image" ]]; else [[ -f "$SERVE_CTL/image" ]]; fi ;;
@@ -1404,6 +1419,47 @@ t_holds_reports_present_and_absent() {
     [[ "$rc" == 1 ]] || fail "docker cannot answer: rc=$rc"
 }
 
+t_holds_finds_a_legacy_container_of_mine() {
+    inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    echo codeo-5 >"$SERVE_CTL/ps"
+    verb holds 5
+    [[ "$rc" == 0 && "$out" == "serve: holds codeo-5" ]] || fail "empty label: rc=$rc out=$out err=$err"
+    printf 'TESTER\n' >"$SERVE_CTL/label"
+    verb holds 5
+    [[ "$rc" == 0 && "$out" == "serve: holds codeo-5" ]] || fail "own label: rc=$rc out=$out err=$err"
+    rm -f "$SERVE_CTL/label"
+}
+
+t_a_legacy_container_of_another_owner_is_not_held() {
+    inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    echo codeo-5 >"$SERVE_CTL/ps"
+    printf 'someone-else\n' >"$SERVE_CTL/label"
+    verb holds 5
+    [[ "$rc" == 0 && "$out" == "serve: none" ]] || fail "holds: rc=$rc out=$out err=$err"
+    echo codeo-5 >"$SERVE_CTL/only"
+    echo true >"$SERVE_CTL/state"
+    : >"$SERVE_CTL/lock"
+    req "status 5"
+    rm -f "$SERVE_CTL/label" "$SERVE_CTL/only"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-tester-5 missing" ]] || fail "status: rc=$rc out=$out"
+}
+
+t_status_finds_a_legacy_container_of_mine() {
+    echo codeo-5 >"$SERVE_CTL/only"
+    echo true >"$SERVE_CTL/state"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-5 running lock not taken" ]] || fail "running: rc=$rc out=$out"
+    : >"$SERVE_CTL/lock"
+    req "status 5"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-5 running lock taken" ]] || fail "locked: rc=$rc out=$out"
+    echo false >"$SERVE_CTL/state"
+    req "status 5"
+    rm -f "$SERVE_CTL/only"
+    [[ "$rc" == 0 && "$out" == "serve: codeo-5 stopped" ]] || fail "stopped: rc=$rc out=$out"
+}
+
 t_holds_rejects_bad_number() {
     inst_reset
     local a
@@ -1574,6 +1630,9 @@ t_the_loser_of_a_stale_takeover_leaves_the_winners_lock() {
 }
 
 cases=(
+    t_status_finds_a_legacy_container_of_mine
+    t_holds_finds_a_legacy_container_of_mine
+    t_a_legacy_container_of_another_owner_is_not_held
     t_the_key_line_is_restricted_and_has_nothing_else
     t_lock_for_another_issue_is_not_a_lock
     t_install_chowns_to_the_images_uid
