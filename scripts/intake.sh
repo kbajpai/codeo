@@ -216,15 +216,16 @@ die() { echo "intake: $*" >&2; exit 1; }
 # The login of whoever is acting, or the one `codeo:` line of codeo_whoami and exit 1. A draft
 # directory (new-<slug>.<login>), run-file, commit triage|cleanup and the lease write verbs need it;
 # commit <N> and restore never call gh.
-me() {
+me_row() {
     local row login
     row=$(codeo_whoami) || exit 1
     login=${row%%$'\t'*}
     # An unverified login in a hosted web session can be any string; a file name parses only letters,
     # digits and hyphens.
     [[ $login =~ ^[A-Za-z0-9-]+$ ]] || die "\"$login\" cannot name a file: a login holds letters, digits and hyphens (set CODEO_GITHUB_LOGIN to your GitHub login)"
-    printf '%s\n' "$login"
+    printf '%s\t%s\n' "$login" "${row#*$'\t'}"
 }
+me() { local row; row=$(me_row) || exit 1; printf '%s\n' "${row%%$'\t'*}"; }
 
 # Refuses a new-*.<login> directory that is not the caller's. A login and a slug hold letters, digits
 # and hyphens, never a dot, so everything after the first dot is the owner, compared without regard to case. A
@@ -785,8 +786,12 @@ field() { { git show "$1:$2" 2>/dev/null || true; } | sed -n "s/^$3: *//p" | hea
 # line and exit 1 when there is none) and this checkout, the machine label of the lock's host.
 who_login=
 who_checkout=
+who_type=
 lease_who() {
-    who_login=$(me) || exit 1
+    local row
+    row=$(me_row) || exit 1
+    who_login=${row%%$'\t'*}
+    who_type=${row#*$'\t'}
     who_checkout=$(codeo_machine_label "$(codeo_effective_host)")
 }
 
@@ -967,6 +972,8 @@ lease() {
             path=$base/leases/$(lease_file "$resource").md
             waiting=$base/leases/waiting/$(lease_file "$resource")-$issue.md
             lease_who
+            # A hosted web session's login is unverified: it changes a lease only on a recorded override.
+            if [[ $who_type == unverified && $op != wait ]]; then own_issue_or_die "$issue"; fi
             ;;
     esac
     hook_issue=$issue hook_resource=$resource

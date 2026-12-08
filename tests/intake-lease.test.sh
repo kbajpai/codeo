@@ -140,7 +140,7 @@ cat > "$stub_plugin/scripts/lock.sh" <<'STUB'
 [[ ${1:-} == verify ]] || exit 1
 if [[ ${LOCK_VERIFY_HOSTED:-} == 1 ]]; then
     # A hosted session: passes only with --recorded-override and a matching line in the dossier.
-    if [[ " $* " == *" --recorded-override "* ]] && grep -qE '^- [0-9-]+ — override: [^ ]+ over unverified: "' .codeo/7/init.md 2>/dev/null; then exit 0; fi
+    if [[ " $* " == *" --recorded-override "* ]] && grep -qE "^- [0-9-]+ — override: ${CODEO_GITHUB_LOGIN:-[^ ]+} over unverified: \"" .codeo/7/init.md 2>/dev/null; then exit 0; fi
     echo "codeo: alice is not verified (hosted web session)" >&2
     exit 1
 fi
@@ -234,7 +234,7 @@ run_full() {
     local bin=$intake rc= saved=
     if [[ ${1:-} == lease && $bin == "$real_intake" ]]; then
         local n=
-        case ${2:-} in wait) n=${4:-} ;; release-all) n=${3:-} ;; esac
+        case ${2:-} in wait) n=${4:-} ;; release-all) n=${3:-} ;; take | release | steal) [[ ${LOCK_VERIFY_HOSTED:-} == 1 ]] && n=${4:-} ;; esac
         if [[ -n $n && -z ${NO_LOCK:-} ]]; then
             # The case's own lock file, if any, comes back afterwards.
             saved=$scratch_root/active.saved
@@ -243,7 +243,7 @@ run_full() {
             mkdir -p "$clone/.codeo"
             printf 'issue: %s\n' "$n" > "$clone/.codeo/active"
         fi
-        case ${2:-} in wait | release-all) bin=$stub_intake rc=${LOCK_VERIFY_RC:-0} ;; esac
+        case ${2:-} in wait | release-all) bin=$stub_intake rc=${LOCK_VERIFY_RC:-0} ;; take | release | steal) [[ ${LOCK_VERIFY_HOSTED:-} == 1 ]] && bin=$stub_intake ;; esac
     fi
     out=$(cd "$clone" && CODEO_MACHINE=${CHECKOUT:-box-a} PATH="$stub_bin:$PATH" env ${rc:+LOCK_VERIFY_RC=$rc} bash "$bin" "$@" 2>"$err_file") || status=$?
     err=$(cat "$err_file")
@@ -2187,6 +2187,64 @@ for verb in release-all wait; do
     assert_eq "exit" 1 "$status"
     assert_contains "line" "is not yours to change" "$err"
 done
+
+# A hosted web session: GET /user is refused and the login is the unverified CODEO_GITHUB_LOGIN. take,
+# release and steal then need a recorded override naming it, as release-all and wait do.
+hosted() { LEASE_NO_LOGIN=1 CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=${HOSTED_LOGIN:-alice} LOCK_VERIFY_HOSTED=1 "$@"; }
+hosted_world() {
+    o=$(origin_with); c=$(clone_of "$o")
+    mkdir -p "$c/.codeo/7"
+    printf '# Init\n\n## Notes\n\n' > "$c/.codeo/7/init.md"
+    if [[ ${1:-} == override ]]; then
+        printf '# Init\n\n## Notes\n\n- 2026-12-05 — override: %s over unverified: "x"\n' "${2:-alice}" > "$c/.codeo/7/init.md"
+    fi
+}
+hosted_args() {
+    case $1 in
+        take) args=(lease take dev 7 x) ;;
+        release) args=(lease release dev 7) ;;
+        steal) args=(lease steal dev 7 "holder gone") ;;
+    esac
+}
+hosted_setup() {
+    # release and steal act on a lease already held: by #7 for release, by #8 (long quiet) for steal.
+    case $1 in
+        release) LEASE_LOGIN=alice run_full "$c" lease take dev 7 x ;;
+        steal)
+            LEASE_LOGIN=alice run_full "$c" lease take dev 8 x
+            ;;
+    esac
+}
+
+for verb in take release steal; do
+    case_desc="hosted_${verb}_without_override_refuses"
+    hosted_world; hosted_args "$verb"; hosted_setup "$verb"
+    before=$(git -C "$o" rev-parse codeo/intake)
+    CODEO_LEASE_STALE_SECONDS=0 hosted run_full "$c" "${args[@]}"
+    assert_eq "exit" 1 "$status"
+    assert_contains "line" "is not yours to change" "$err"
+    assert_eq "origin unchanged" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+
+    case_desc="hosted_${verb}_after_override_passes"
+    hosted_world override alice; hosted_args "$verb"; hosted_setup "$verb"
+    before=$(git -C "$o" rev-parse codeo/intake)
+    CODEO_LEASE_STALE_SECONDS=0 hosted run_full "$c" "${args[@]}"
+    if [[ $verb == steal && $status -ne 0 ]]; then
+        # A steal still meets the age and liveness rules; only the identity gate is under test.
+        case "$err" in *"is not yours to change"*) assert_eq "no identity refusal" "" "$err" ;; esac
+    else
+        assert_eq "exit" 0 "$status"
+        [[ $before != "$(git -C "$o" rev-parse codeo/intake)" ]] || assert_eq "origin moved" moved unchanged
+    fi
+done
+
+case_desc="hosted_take_with_another_logins_override_refuses"
+hosted_world override bob; hosted_args take
+before=$(git -C "$o" rev-parse codeo/intake)
+hosted run_full "$c" "${args[@]}"
+assert_eq "exit" 1 "$status"
+assert_contains "line" "is not yours to change" "$err"
+assert_eq "origin unchanged" "$before" "$(git -C "$o" rev-parse codeo/intake)"
 
 case_desc="release_all_by_the_owner_still_works"
 o=$(origin_with)
