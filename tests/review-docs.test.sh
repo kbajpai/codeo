@@ -107,7 +107,21 @@ privacy() {
     grep -qF '`/codeo:doctor`, `/codeo:init`' "$page" || fail privacy "the cue section does not list doctor with the skills that have no review point"
 }
 
-for c in headings links troubleshooting limits manifest entries handoff privacy; do "$c"; done
+plan_mode() {
+    local limits manifest scratch
+    limits=$(awk '/^## Limits/{f=1;next}/^## /{f=0}f' "$page")
+    manifest=$(awk '/^## The manifest/{f=1;next}/^## /{f=0}f' "$page")
+    scratch=$(awk '/^## The scratch directory and repoContext/{f=1;next}/^## /{f=0}f' "$page")
+    grep -qF 'plan mode' <<< "$limits" || fail plan_mode "the Limits section does not name plan mode"
+    grep -qF 'canary-result.txt' <<< "$limits" || fail plan_mode "the Limits section does not cite canary-result.txt"
+    grep -qF 'an extra layer the CLI offers, not a boundary' <<< "$limits" || fail plan_mode "the Limits section does not say plan mode is not a boundary"
+    grep -qxF 'review:   agy mode: plan' <<< "$manifest" || fail plan_mode "the manifest example does not hold the mode line"
+    grep -qF 'brain/' <<< "$scratch" || fail plan_mode "the scratch section does not say the run's brain/ directory is removed"
+    grep -qF 'agy --mode plan --print=' "$page" || fail plan_mode "the flow diagram does not show agy --mode plan"
+    if grep -qF '**agy is not read-only.**' "$page"; then fail plan_mode "$page still says agy is not read-only without the mode"; fi
+}
+
+for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode; do "$c"; done
 
 [[ $failed -eq 0 ]] || exit 1
 echo "all cases passed"
