@@ -10,6 +10,12 @@ set -euo pipefail
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+
+# A real agy may sit on this machine's PATH; no case may reach it.
+# shellcheck source=fixtures/path-without.sh
+source "$plugin_root/tests/fixtures/path-without.sh"
+PATH="$(path_without "$work/.realpath" agy)"
+export PATH
 mkdir -p "$work/bin" "$work/root/tools" "$work/root/.github" "$work/live"
 
 cp "$plugin_root/tools/rulesets.sh" "$work/root/tools/rulesets.sh" 2>/dev/null || true
