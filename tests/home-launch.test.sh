@@ -25,6 +25,11 @@ fail() {
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
+# shellcheck source=fixtures/system-mirror.sh
+source "$repo/tests/fixtures/system-mirror.sh"
+mirror="$scratch/system"
+system_mirror "$mirror"
+
 # hl_setup <name>: hl_dir with a stub ssh in bin/, a serve dir (key, known_hosts, client.conf) in serve/.
 hl_setup() {
     hl_dir="$scratch/$1"
@@ -51,7 +56,7 @@ STUB
 # hl_run <args...>: run the script; sets hl_rc, hl_out, hl_err.
 hl_run() {
     hl_rc=0
-    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:/usr/bin:/bin" CODEO_SERVE_DIR="$hl_dir/serve" \
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" \
         "$bash_abs" "$script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
     hl_out=$(cat "$hl_dir/out")
     hl_err=$(cat "$hl_dir/err")
@@ -148,7 +153,7 @@ t_status_and_ping_call_lines() {
 t_ssh_stdin_is_closed() {
     hl_setup stdin
     echo "serve: ok" >"$hl_dir/ssh_out"
-    printf 'leaked\n' | env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:/usr/bin:/bin" CODEO_SERVE_DIR="$hl_dir/serve" \
+    printf 'leaked\n' | env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" \
         "$bash_abs" "$script" ping >/dev/null 2>&1 || true
     [[ -s "$hl_dir/calls" ]] || fail "ssh was not called"
     [[ ! -s "$hl_dir/ssh_stdin" ]] || fail "ssh read stdin: $(cat "$hl_dir/ssh_stdin")"
@@ -269,7 +274,7 @@ hp_answer() { printf '%s\n' "$3" >"$hl_dir/ans/$1.$2"; }
 # hp_run <args...>: hl_run with the cursor file in state.
 hp_run() {
     hl_rc=0
-    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:/usr/bin:/bin" CODEO_SERVE_DIR="$hl_dir/serve" \
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" \
         CODEO_POOL_STATE="${hp_state:-$hl_dir/state}" "$bash_abs" "$script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
     hl_out=$(cat "$hl_dir/out")
     hl_err=$(cat "$hl_dir/err")
@@ -503,7 +508,7 @@ hp_timed() {
     local t0
     t0=$(date +%s)
     hl_rc=0
-    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:/usr/bin:/bin" CODEO_SERVE_DIR="$hl_dir/serve" CODEO_POOL_TIMEOUT="${hp_to-1}" \
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" CODEO_POOL_TIMEOUT="${hp_to-1}" \
         CODEO_POOL_STATE="$hl_dir/state" "$bash_abs" "$script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
     hp_secs=$(($(date +%s) - t0))
     hl_out=$(cat "$hl_dir/out")
