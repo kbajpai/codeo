@@ -30,6 +30,7 @@ Two other workflows are in flight, #302 (`docs/302-make-codeo-issue-add-how`, kb
 - **C — a copy of `sb_mirror` in each file.** No shared file to source, but nine copies of one helper to keep alike.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-08): A — one shared fixture, `tests/fixtures/system-mirror.sh`.
 
 ### Q2 — Which names should the mirror hide in the other files?
 
@@ -39,6 +40,7 @@ Two other workflows are in flight, #302 (`docs/302-make-codeo-issue-add-how`, kb
 - **A list per file:** each file hides only what its own script probes. Tighter, but five short lists to keep in step with the scripts.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-08): One list everywhere (the `sandbox_hidden` list as the fixture's default).
 
 ### Q3 — Should the guard cover every test file, or stay inside `tests/sandbox.test.sh`?
 
@@ -48,6 +50,7 @@ Two other workflows are in flight, #302 (`docs/302-make-codeo-issue-add-how`, kb
 - **B — `tests/sandbox.test.sh` only.** Its case gets the wider pattern and nothing else is guarded. The three lookups stay as they are, with the reason recorded (a fixed list of plain tools cannot bring in a host-only one). `CONTRIBUTING.md` keeps the rule scoped to that file. A new `…:/usr/bin` in any other file would go unnoticed.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-08): A — every test file, through a new `tests/system-path.test.sh`; the three lookups read from the mirror.
 
 ### Q4 — Fix the four sites the issue does not list?
 
@@ -58,6 +61,7 @@ Two other workflows are in flight, #302 (`docs/302-make-codeo-issue-add-how`, kb
 - **None.** Only the lines the issue counted; the three PATH sites go to a follow-up issue through `/codeo:issue`. With Q3 A the guard would need an exemption for each until then.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-08): The three PATH sites, not `release.test.sh`.
 
 ### Q5 — How should "passes on a host with a real `sbx`, `docker` or `code` in `/usr/bin`" be proved?
 
@@ -67,6 +71,7 @@ Two other workflows are in flight, #302 (`docs/302-make-codeo-issue-add-how`, kb
 - **Also on your host.** The same, plus a final task marked `Runs on: the engineer's host` that runs `bash tests/run.sh` on a machine with the real tools. That needs one more answer: which shell you type in there.
 
 **Answer:**
+Go with your picks (the engineer, in the session on 2026-12-08): In this container only, with `sudo` placeholders, run before and after the change.
 
 ## Notes
 
