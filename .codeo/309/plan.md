@@ -29,6 +29,17 @@ Findings from reading the code, each the planner's call unless the engineer says
 - F20 — only `docs/setting-up.md:98` carries the sentence; `.devcontainer/README.md:377` already says it right.
 - Other workflows in flight (`inflight.sh --except 309`, 2026-12-08): #291 (`fix/291-fix-open-findings-host-launch`, kbajpai) and #310 (`fix/310-apply-checked-rulesets-so-codeo`, kbajpai), both at `init` with `changed: none`. Neither has a footprint yet, so there is nothing to compare beyond that line; `overlap.sh` runs again once this footprint is committed.
 
+- 2026-12-08 — approved by the engineer at the review gate ("Approved"); plan written, unstaged, at `docs/plans/2026-12-08-tighten-wording-notes-309.md`.
+
+### Footprint
+
+```
+files:      docs/troubleshooting.md, docs/setting-up.md, docs/quickstart.md, .devcontainer/README.md, tests/manpage.test.sh, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, changelog.d/309.md, docs/plans/2026-12-08-tighten-wording-notes-309.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
