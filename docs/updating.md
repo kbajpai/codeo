@@ -176,9 +176,9 @@ Hit:3 codeo-host.sh
 Get:4 codeo-track.sh [26.8 kB]
 Get:5 codeo-serve.sh [48.1 kB]
 Get:6 codeo-pool.sh [32.9 kB]
-Get:7 codeo [149.3 kB]
-Get:8 codeo.1 [18.8 kB]
-Fetched 7 files (352.2 kB) in 2s
+Get:7 codeo [149.5 kB]
+Get:8 codeo.1 [19.0 kB]
+Fetched 7 files (352.6 kB) in 2s
 codeo v1.0.13 → v1.0.14
 ```
 
@@ -201,9 +201,9 @@ Hit:3 codeo-host.sh
 Would get:4 codeo-track.sh [26.8 kB]
 Would get:5 codeo-serve.sh [48.1 kB]
 Would get:6 codeo-pool.sh [32.9 kB]
-Would get:7 codeo [149.3 kB]
-Would get:8 codeo.1 [18.8 kB]
-Would fetch 7 files (352.2 kB)
+Would get:7 codeo [149.5 kB]
+Would get:8 codeo.1 [19.0 kB]
+Would fetch 7 files (352.6 kB)
 codeo v1.0.13 → v1.0.14
 7 files would change; run codeo update
 $ echo $?
