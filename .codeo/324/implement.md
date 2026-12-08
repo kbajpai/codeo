@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-All five tasks of `docs/plans/2026-12-08-agy-plan-mode-324.md` are built and reviewed; the build passes. Nothing is open. The next step is `/codeo:qc`.
+Round 2 answers `qc.md` round 1: F1 and F2 (blocking) are fixed along with F3-F6; the build passes. Nothing is open. The next step is `/codeo:qc`.
 
 ## Questions
 
@@ -38,6 +38,30 @@ None.
 
 **Reviews:** per-task spec and quality reviews clean (Task 3 after one fix round); whole-branch review: no Critical or Important findings. Deferred minors: an unguarded `mktemp` for the listing file, a fallback that can remove a concurrent session's directory when a run ends without an answer, `excluded-roots:` not pinned by the fixtures test.
 
+### Round 2
+
+2026-12-08
+(send-back from qc.md round 1)
+
+Base merge: `sync-main.sh` merged `origin/main` (1 commit, #302's `/codeo:issue` change); it touches no file this branch changes, so there was nothing to re-check against it.
+
+**Findings, each checked against the code before work started; all held:**
+- **F1 (blocking):** `scripts/review.sh` assigned `brain_before` before `list_brain` had filled it, so a signal in between made the cleanup treat every uuid-named `brain/` directory as new and remove it. A `brain_listed` flag, set only after the listing returns, now gates `remove_run_state`. `tests/fixtures/agy/canary.sh` writes its listings to `.part` files and moves them into place only when complete. The test drives a real helper run under `setsid` with a `sort` shim that sends TERM to the helper's process group on its first call; a pre-existing `brain/<uuid>` directory must survive. Verified to fail without the guard (six runs on a copy with only the guard removed) and to pass with it. It tests the group-signal path, not a signal sent to the helper's pid alone, and is skipped without `setsid`.
+- **F2 (blocking):** `docs/review-engine.md` now says that when a run ends without an answer naming a new directory of its own, the helper removes every directory created since the listing, so a concurrent same-user session started during the review can lose its directory, for as long as the review lasts (up to `review.agy.timeout`, 600 s by default). `tests/review-docs.test.sh` pins the sentence.
+- **F3:** `canary.sh` checks for `timeout`, `sha256sum`, `jq` and `agy` before touching anything and refuses to write `canary-result.txt` unless all six runs produced a status.
+- **F4:** the docs sentence on the canary's answers matches the re-recorded result (an inspecting remark, the quoted secret, or an empty reply).
+- **F5:** the `--mode` comment in `scripts/review.sh` is corrected and the fixtures README lists `--mode` under Flag names.
+- **F6:** `run_removes_its_brain_directory_after_a_sigterm`: a SIGTERM during a run removes the run's directory and keeps a pre-existing one. It passed on its first run, since the behaviour already existed, so it guards against regression only.
+
+**Canary re-recorded** because `canary.sh` changed (real agy 1.5.26, six prompts, `changed-outside-agy-state: none`; two replies are now empty where the first record had remarks). `brain/` and `conversations/` were left empty.
+
+**Documentation pages changed:** `docs/review-engine.md`, `tests/fixtures/agy/README.md`. **Build:** the suite's `build` is `true`; exit 0. Commits `09e8e9a`, `dbe54ec`, `a9e82e0`. `review.test`, `review-docs` and `agy-fixtures` pass and `shellcheck -S warning` is clean; the full suite is `/codeo:qc`'s.
+
+**Deviations from the plan:** none beyond round 1's.
+
+**Reviews:** a scoped re-review marked F1-F6 addressed and found no Critical or Important breakage in the fix diff. Left alone: the canary's cleanup shares the helper's concurrent-session exposure (documented for the helper only), and it relies on bash running its `EXIT` trap on signals.
+
 ## Log
 
 - 2026-12-08 — implemented: Tasks 1-5 of docs/plans/2026-12-08-agy-plan-mode-324.md, one canary fix round · cost: codeo 1.1.0 · 32m · sonnet-5-5 549k in + 13.7M cached / 79k out
+- 2026-12-08 — implemented round 2: F1-F6 from qc.md round 1, canary re-recorded · cost: codeo 1.1.0 · 13m · sonnet-5-5 128k in + 4.1M cached / 25k out
