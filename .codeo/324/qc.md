@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is written. One finding blocks: a signal that arrives while the helper is writing its `brain/` listing can make the cleanup delete every uuid-named `brain/` directory, the user's other sessions' included. The documentation also says a narrower thing than the code does about when a concurrent session can lose its directory. The change goes back to `/codeo:implement`. Nothing is open.
+Round 2 is written. Round 1's two blocking findings are fixed. The independent review found one more: a before-listing that fails part-way is trusted as complete, so the cleanup can remove other agy sessions' `brain/` directories. The change goes back to `/codeo:implement` once more. Nothing is open.
 
 ## Questions
 
@@ -67,6 +67,56 @@ No shared environment is configured; there is no `#### Environment` block. No is
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-08
+
+Graded base: 47cb99866015852da008f6de30b8a6372bf188d5
+
+The branch already contained `origin/main` (`sync-main: the branch already contains origin/main`); no `Behind:` line. `overlap.sh 324` and `overlap.sh --outside 324` printed nothing. Graded tree: `ecbb741`.
+
+**Scope** (`scope.sh origin/main HEAD`): `suite.shell=true`; unclassified paths `.codeo/324/*` and `changelog.d/324.md`; no `deploy=` line. Diff: 16 files, +990/-19.
+
+**Build.** The suite's `build` is `true`; exit 0.
+
+**Tests** (`bash tests/run.sh`, 7m52s): exit 1; two files failed, every other file passed (`readme`, `inventory`, `review`, `agy-fixtures`, `review-docs` and `live-signal` among them):
+- `codeo-pool.test.sh` — `t_holder_gives_up_on_a_hung_host_with_exit_5: 2 sleep process(es) left behind`
+- `home-launch.test.sh` — four `t_*` cases, `sleep process(es) left behind`
+
+Cause as in round 1: the VS Code server in this container runs `sleep 1` watcher loops and these tests count them; both fail identically on the base commit `f95d321` (round 1 ran them there). `live-signal.test.sh`, the one that failed under load in round 1, passed here.
+
+**Criteria**
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| A test against the stub shows `review.sh run` passes agy the plan mode | met | `tests/review.test.sh` `run_passes_agy_the_plan_mode`; the suite run above |
+| `review.sh manifest` output and `docs/review-engine.md` name the mode | met | `manifest_and_run_name_the_mode`; the manifest example and Limits in the page; `review-docs.test.sh` `plan_mode` |
+| A test with an isolated `HOME` shows the run's own `brain/<uuid>/` is gone after a successful, a failed and a timed-out run, and a pre-existing directory is still there | met | `run_removes_its_brain_directory_after_success`, `…_after_failure`, `…_after_a_helper_timeout`, `…_after_a_print_timeout`, and `…_after_a_sigterm`; `review.test.sh` exports `HOME` into its scratch directory. Finding G1 concerns a failing listing, which the criterion does not name. |
+| The canary procedure and a recorded real-agy result are in the fixtures; in the recorded run nothing is written to the scratch directory, the repository or any path outside them, other than agy's own state | met — within the stated roots | `canary.sh`, `canary-result.txt` (re-recorded in implement round 2: `changed-outside-agy-state: none`, six `prompt:` lines, `excluded-roots:`); the roots are the stand-in root, `$HOME` except `~/.gemini` and `~/.vscode-server`, and `$TMPDIR`, and the run used a stand-in repository and working directory, as the README and the page say |
+| `docs/review-engine.md` states what plan mode does and does not prevent, citing the recorded behaviour | met | the Limits section cites `canary-result.txt` and marks the spike-only facts as unrecorded (G3 and G4 are wording points) |
+| The existing test suite, including `tests/readme.test.sh` and `tests/inventory.test.sh`, still passes | met — no test that passed on the base fails here | the suite run above: only the two files named failed, identically on the base commit |
+
+**Documentation check.** `docs/review-engine.md` and `tests/fixtures/agy/README.md` are the pages the change moves, and both were changed. No other page quotes the manifest lines or the agy arguments (grep of `docs/` and `skills/` in round 1; the diff since touches none). A grep of the new page text for issue numbers, "now" and "no longer" found none. Round 1's F2 is fixed: the scratch paragraph now states when a concurrent same-user session can lose its directory and for how long. G3 and G4 below are wording points.
+
+**Independent review** (`QC review:`, opus): no Critical finding; one Important, six Minor; "With fixes". In a scratch worktree it ran the new tests against the helper from before the listing guard: `run_removes_nothing_when_a_signal_arrives_before_the_listing_is_complete` fails there (`old: want [yes] got [no]`), so that test does catch the bug it targets.
+
+**Findings**
+
+- F1 (blocking in round 1) — fixed by `09e8e9a` and `dbe54ec`.
+- F2 (blocking in round 1) — fixed by `a9e82e0`.
+- F3-F6 (non-blocking in round 1) — fixed, `09e8e9a`, `dbe54ec`, `a9e82e0`.
+- **G1 — blocking, `/codeo:implement`'s.** `scripts/review.sh:456-459` (with `list_brain` at 289-297): `list_brain > "$brain_before" 2> /dev/null || true` is followed by `brain_listed=1`, so the flag is set whether or not the listing succeeded; and `list_brain` ends in `| LC_ALL=C sort || true` with a `$(basename …)` fork per directory. A listing that fails part-way (a write error on `$TMPDIR`, `sort` failing, a `basename` fork failing) leaves `brain_before` short or empty while `brain_listed` is 1. Every already-existing uuid directory then looks new, and a run that ends without an answer naming a new id (failure, timeout, signal: the common failure paths) removes them all, including other sessions' state that the issue says stays. Root cause: round 1's fix guarded the signal path but not a failing listing; the `|| true` hides the status the guard needs. Needed: `list_brain` propagates failure (no inner `|| true`; parameter expansion instead of `basename`), `brain_listed=1` only when the listing succeeded, and a test showing that a failing listing removes nothing.
+- **G2 — non-blocking.** `tests/review.test.sh` `run_removes_its_brain_directory_after_a_helper_timeout` and `run_removes_every_new_directory_when_there_is_no_answer` use a 1 s timeout with grace 0 and assert only that directories are absent; if the stub is killed before its `mkdir` on a loaded machine they pass without testing anything. They should assert the stub created the directory first, as the SIGTERM case does.
+- **G3 — non-blocking.** `docs/review-engine.md` Privacy: "Plan mode changes writes" implies a comparison; the recorded canary ran plan mode only and the contrast with `--mode auto` comes from the unrecorded spike. Say "in the recorded plan-mode runs agy wrote nothing under the canary's roots" or cite the spike.
+- **G4 — non-blocking.** `docs/review-engine.md` Limits attributes "a plan file per run is written under `brain/`" to the canary; `canary-result.txt` records that brain directories were created, not their contents.
+- **G5 — non-blocking.** `canary.sh` cleanup removes every new `brain/` directory and `conversations/*.db` file, including a concurrent agy session's; the README does not warn of it as the page does for the helper.
+- **G6 — non-blocking.** `list_brain` and `remove_run_state` fork `basename` and `grep` per directory; with thousands of directories the cleanup, signal path included, takes seconds. Fixing G1 with parameter expansion fixes this too.
+
+`G1` is what `/codeo:implement` fixes; `G2`-`G6` are recorded and routed with it and do not on their own send the change back. The two environment-test failures above are pre-existing and not findings against this change.
+
+No shared environment is configured; there is no `#### Environment` block. No issue was filed by this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-08 — qc round 1: back to implement, F1-F2 blocking · cost: codeo 1.1.0 · 14m · opus-5-5 340k in + 1.8M cached / 15k out · sonnet-5-5 38k in + 1.7M cached / 7k out
+- 2026-12-08 — qc round 2: back to implement, G1 blocking · cost: codeo 1.1.0 · 9m · opus-5-5 409k in + 1.6M cached / 17k out · sonnet-5-5 31k in + 2.5M cached / 5k out
