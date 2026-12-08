@@ -8,16 +8,7 @@
 
 ## Where this stands
 
-Explored the eight test files the issue names, `tests/sandbox.test.sh`'s mirror and guard, `tests/fixtures/` and `CONTRIBUTING.md`'s Tests section. Nothing is drafted yet: Q1-Q5 decide where the mirror lives, which names it hides, how far the guard reaches, whether four sites the issue does not list are fixed with the rest, and how criterion 1 is proved.
-
-What the code shows today (`main` at `f95d321`):
-
-- **A PATH built from the system directories** — `tests/host-launch.test.sh:291` (and `:75`, `:265` inside the stub `docker` and `sbx`, which run the record check's command text), `tests/home-launch.test.sh:54`, `:151`, `:272`, `:506`, `tests/codeo-help.test.sh:44`, `:65`, `:69`, `:316`, `:317`, `:319`, `tests/completion.test.sh:39`, `tests/serve.test.sh:949`.
-- **Tool lookups** — `tests/host.test.sh:37`, `tests/codeo-command.test.sh:41`, `tests/meta.test.sh:252`. Each links a fixed list of plain tools (`bash env cat grep …`) into a scratch `sys/`, looked up by name. A host-only `sbx`, `docker` or `code` is never in those lists, so none of the three can leak one; they only write the literal.
-- **Not in the issue** — `tests/fixtures/help-harness.sh:34` (`h_run`, which `codeo-help`, `completion`, `env-docs`, `manpage`, `quickstart` and `script-help` all run through), `tests/codeo-command.test.sh:1930` (`PATH="$cm_dir/bin:$cm_dir/sys:/usr/bin"`, the very shape criterion 2 names) and `:2013` (`PATH=/usr/bin:/bin`), and `tests/release.test.sh:730`, which builds its own mirror of `/usr/bin` and `/bin` without `gh`.
-- **Prior art** — `tests/fixtures/path-without.sh` (`path_without <dest> <name>...`, used by nine test files) mirrors the caller's whole PATH; `sb_mirror` in `tests/sandbox.test.sh` mirrors `/usr/bin` and `/bin` only.
-
-Two other workflows are in flight, #302 (`docs/302-make-codeo-issue-add-how`, kbajpai) and #324 (`feat/324-run-agy-s-reviews-plan`, unassigned). Both are at `init` with no footprint and no changed files, so there is nothing to compare yet and no overlap question is raised; step 10 checks again.
+Q1-Q5 answered, the plan approved on 2026-12-08 and saved, unstaged, as `docs/plans/2026-12-08-keep-host-tools-out-path-308.md`. No overlap with #302 or #324. Next step: `/codeo:implement`.
 
 ## Questions
 
@@ -78,6 +69,23 @@ Go with your picks (the engineer, in the session on 2026-12-08): In this contain
 - Not questions, stated so they can be corrected: one pull request; the plan is a `docs/plans/2026-12-08-…-308.md` implementation plan with no reference doc; no script under test is edited (the issue rules it out); the two comments in `tests/sandbox.test.sh` (lines 5-6 and 44-45) are reworded to "names a case deletes or needs absent" and "without the programs a case needs absent"; `CONTRIBUTING.md`'s Tests section is the one page that moves; the entry is `changelog.d/308.md`.
 - The issue's counts were taken at `c075be9`; `tests/home-launch.test.sh` now has four PATH lines, not three.
 
+## Outcome
+
+**Plan:** `docs/plans/2026-12-08-keep-host-tools-out-path-308.md`, approved 2026-12-08 and left unstaged. Shape: an executable plan under `docs/plans/` with no reference doc; eight tasks (baseline, guard, fixture and `sandbox.test.sh`, help harness, launch and serve tests, lookups and `codeo-command`, documentation, proof with placeholders in `/usr/bin`).
+
+**Decisions.**
+- One shared fixture, `tests/fixtures/system-mirror.sh` (`system_mirror`, `system_hidden`), replaces `sb_mirror` in `tests/sandbox.test.sh`; every affected file builds one mirror per run and writes `PATH="<stubs>:$mirror"` (Q1 A, Q2 one list everywhere). The list is named `system_hidden`, not `sandbox_hidden`.
+- A new `tests/system-path.test.sh` guards every test file against a system directory as a whole PATH element, `"$dir/bin:/usr/bin"` included; the sandbox test's own guard case goes; the three `command -v` lookups read from the mirror (Q3 A).
+- Fixed beyond the issue's list: `tests/fixtures/help-harness.sh` and `tests/codeo-command.test.sh:1930,2013`; `tests/release.test.sh` stays (Q4). `PATH="$scratch/bin:$PATH"` lines in `tests/serve.test.sh` inherit the host PATH and are left, a possible follow-up.
+- Proof is in this container with `sudo` placeholders for `sbx`, `docker` and `code`, before and after; no task runs on the engineer's host (Q5).
+- The two `tests/sandbox.test.sh` comments are reworded and `CONTRIBUTING.md` states the guard's rule; no script under test changes.
+
+**Options rejected.** Reusing `path-without.sh` (it would add the caller's whole PATH), a copy of the helper per file, a per-file hidden list, a guard inside `sandbox.test.sh` only, fixing none or all four unlisted sites, a task on the engineer's host.
+
+**Documentation pages changed.** `CONTRIBUTING.md` (Tests section). No wiki module is configured.
+
+**Intake questions resolved.** None; `init.md` left none open.
+
 ### Footprint
 
 ```
@@ -87,10 +95,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-08 — Q1-Q5 raised · cost: codeo 1.1.0 · 2m · fable-5-2 90k in + 773k cached / 5k out
+- 2026-12-08 — planned: docs/plans/2026-12-08-keep-host-tools-out-path-308.md · cost: codeo 1.1.0 · 3m · sonnet-5-5 124k in + 786k cached / 20k out
