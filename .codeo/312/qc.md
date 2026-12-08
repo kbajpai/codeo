@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is written and the verdict is back to `/codeo:implement`: F1 to F5 of round 1 are fixed and the criteria still hold, but the review found two blocking defects (F16, F17), both in the code or skill text the plan called for. Nothing is open as a question. Next step: `/codeo:implement`.
+Round 3 is written and the verdict is back to `/codeo:implement`: F16 and F17 of round 2 are fixed and the criteria still hold, but the two reviewers together found five blocking defects (F26 to F30), all in the code or skill and doc text the plan called for. Nothing is open as a question. This round was reviewed by Claude and by agy (`agy & claude`). Next step: `/codeo:implement`.
 
 ## Questions
 
@@ -128,7 +128,84 @@ No issue was filed from this pass.
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-08
+
+Reviewers: `agy & claude` (the engineer's words for this invocation). Both ran on the same criteria and the same diff; neither saw the other's output, and nothing is merged or de-duplicated between them.
+
+**Sync and scope.** `sync-main.sh --abort-on-conflict`: `sync-main: the branch already contains origin/main`, exit 0. `overlap.sh 312`: nothing, exit 0. `overlap.sh --outside 312` printed the same eight paths as rounds 1 and 2 (deviations `implement.md` records; a first-round plan, not blocking by rule). `git diff origin/main...HEAD --stat`: 86 files changed, 3708 insertions, 40 deletions. `scope.sh origin/main HEAD`: `suite.shell=true`.
+
+Graded base: 5d54a9f19f8c24411a21d3c5e0e275cc2c6531ff
+
+**Build.** Suite `shell`, build `true`: exit 0.
+
+**Suites.** `bash tests/run.sh` (suite `shell`, whole): ends `all cases passed`, exit 0, on `83ede35`.
+
+**Round 2 findings, rechecked on this tree.**
+- F16 (blocking in round 2) — fixed by `94f5853`: `review.sh settings` resolves a `review.agy.command` containing `/` to an absolute path once; both reviewers' probes with the stub and `./bin/agy` agree (`status` installed, `run` exits 0).
+- F17 (blocking in round 2) — fixed by `8672f64` in part: *switch to Claude* and *go on with Claude's review alone* now give an ordinary round; the wording for *stop* with `agy & claude` still contradicts itself, which is F26 below.
+- F18 to F24 (non-blocking in round 2) — fixed by `94f5853`, `8672f64` and `5f4dfa3`. F25, F6 to F9 and F13 stand as recorded.
+
+**The agy call.** `review.sh manifest qc` listed `criteria.md` 2111 bytes, `diff.patch` 321381 bytes, `description.txt` 129 bytes, total 323621 bytes (`repoContext` false, so no repository copy). `criteria.md` was read from the GitHub issue body with `gh api repos/<owner>/<name>/issues/312 --jq .body` and holds the same 13 criteria as `init.md` (compared line by line); `diff.patch` excludes `.codeo`. `review.sh run qc …`: exit 0, a findings document of 6 findings, scratch directory removed. The engineer asked for agy in the invocation; the same manifest was printed to the session before the call.
+
+**Acceptance criteria**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | qc with no cue as before; `agy` dispatches no Claude reviewer; `agy & claude` runs both with labelled blocks | met | qc-17, qc-18, step 7, step 11 blocks; `tests/qc-skill.test.sh`, `tests/agy-cue.test.sh`; this round ran both reviewers and records two labelled blocks. A no-cue round now also carries the new headings (F36) |
+| 2 | A round whose only requested reviewer failed says it had no independent review and does not pass | met | qc-19, `dossier-check.sh` `rerun` route, `tests/qc-verdict.test.sh`. The rule for *stop* with `agy & claude` contradicts itself: F26 |
+| 3 | plan, issue and triage show agy's findings at the gate and record them; draft unchanged | met | plan-12, issue-10, triage-11 and their skill tests |
+| 4 | No dossier file reaches agy; a test fails if one does | met | `tests/review.test.sh` `run_refuses_dossier_files`, `manifest_refuses_dossier_files_like_run`, the header cases; this round's real call carried no dossier file |
+| 5 | Scratch directory outside the repository, removed afterwards; `repoContext` adds an export without `.codeo/` | met | `review.sh` scratch and trap cleanup, `git archive HEAD` with strip and recheck. The export crashes on macOS (F30) and the scratch directory follows `TMPDIR` (F38) |
+| 6 | Before every agy call the engineer is told which files and how many bytes | met | `review.sh manifest` before `run`; the skills do not say what a refusal leads to (F29) |
+| 7 | Each failure cause distinct, each tested against the stub | met | exits 10 to 15, `run_failure_messages_are_distinct` |
+| 8 | "agy" said to a skill without a review point stops with one line | met | the Engine-cue paragraph in seven skills; `tests/agy-cue.test.sh` |
+| 9 | Settings documented; documentation tests pass | met | `lib/config-keys.tsv`, `docs/configuration.md`, `tests/readme.test.sh`; the suite passes. The `repoContext` row overclaims (F28) |
+| 10 | `doctor` reports agy and never fails because of it | met | `scripts/doctor.sh` `agy` row always `ok`; `tests/doctor.test.sh` |
+| 11 | Tests never call a real `agy` | met | the round 1 logging-fake run, both reviewers' runs, and the suite; this round's one real call came from this skill, not a test |
+| 12 | Every documentation surface reviewed; the record lists each page | met | rounds 1 and 2 list them; `docs/first-workflow.md` has two stale lines (F37) and `docs/skills.md` omits one refusal bullet (F32) |
+| 13 | No page still describes the review as Claude-only | met | `grep` over README, `docs/*.md`, `.devcontainer/README.md`, `codeo.1` |
+
+**Documentation.** Pages as in rounds 1 and 2. The Mermaid diagrams in `docs/review-engine.md` were still not rendered (no `mmdc`).
+
+#### Review — Claude
+
+Opus, given the criteria only; one pass in three parts. No Critical finding; assessment "Ready to merge? With fixes" for the four Important findings, which are F26 to F29, plus eight Minor ones, F36 to F43. It ran six suites (all passed) and probed the helper with the stub; it declined to judge the troubleshooting-documented refusal of a diff context line, the template's build failure, a failing Claude reviewer under the default cue, and `curl | bash` supply chain.
+
+#### Review — agy
+
+agy (1.5.25, default model), given the criteria and the diff. Summary: "meets the acceptance criteria on Linux", one blocking portability bug and five non-blocking findings (F30 to F35). One of the six, F31, shows no failure (the suite passes), see below.
+
+**Findings**
+
+Blocking (all `/codeo:implement`'s):
+- F26 — blocking, source: claude. `skills/qc/SKILL.md` qc-19 (lines 281-284), `docs/review-engine.md:121` and `docs/dossier.md`: *stop* "means no independent review ran, in both modes", and "the finding is recorded only when no reviewer reviewed". With `agy & claude` the Claude reviewer has normally already reviewed, so the first sentence makes the agent write "no reviewer ran", which is false, and the second forbids the finding; the agent improvises the verdict. Fix: say what *stop* writes in `agy & claude` mode without claiming no reviewer ran, and make the three places agree.
+- F27 — blocking, source: claude. `docs/review-engine.md:131` says "The only `.codeo`-derived content that goes is the project's qc overlay rules … and the plan draft", but triage's `items.md` carries quotes from the dossiers (the section's first paragraph says so), the issue skill's `draft.md` is the intake draft, and `criteria.md` carries the `$INVARIANTS` file's text wherever it lives. A privacy statement understates what is sent. Fix: list every `.codeo`-derived source, or drop the "only".
+- F28 — blocking, source: claude. `docs/configuration.md:98` ("Whether agy may read the repository around the files it reviews") and `lib/env.sh:69` ("true lets agy read the repository") contradict `docs/review-engine.md` Limits: agy runs as the same user, unconfined, and can read the repository either way; `repoContext` only decides whether codeo hands it, and sends Google, a copy of the committed tree. The same class of overclaim as the one an earlier round removed. Fix: reword both.
+- F29 — blocking, source: claude. `skills/qc/SKILL.md` qc-18, `skills/plan/SKILL.md` plan-12 and `skills/issue/SKILL.md` issue-10 say to "wait for an explicit yes" (with `repoContext` true) and not what a "no" leads to; only triage says "if they object, skip agy". At qc with `agy` alone a "no" decides the verdict. Fix: treat a declined send like a failure (qc: the qc-19 choices with the cause "declined by the engineer"; plan and issue: *go on without agy*).
+- F30 — blocking, source: agy. `scripts/review.sh:338`, `find "$scratch/repo" -type f -printf` with a `%s` format: `-printf` is GNU-only. On macOS `find` exits non-zero, so with `repoContext` true both `manifest` and `run` abort under `set -euo pipefail`, although the script carries macOS fallbacks elsewhere (a `realpath -m` fallback, optional `setsid` and `timeout`). BSD `wc` also pads the counts it prints. Checked here: line 338 holds the `-printf` call. Fix: count bytes portably (`wc -c` summed over the files, or `stat`) and strip the padding.
+
+Non-blocking:
+- F31 — non-blocking, source: agy, `/codeo:implement`'s: `tests/doctor.test.sh` calls `path_without` with one argument (line 306) while the sourced fixture's takes a destination first. The file defines its own one-argument `path_without` at line 1266 and the suite passes, so no failure is shown; the duplicate name is a trap. Rename the local one.
+- F32 — non-blocking, source: agy: `docs/skills.md` has the refusal bullet under init, implement, close, cleanup, setup and meta, and not under doctor. Checked here.
+- F33 — non-blocking, source: agy: `scripts/review.sh:61` reads each setting with `// empty`, so `"timeout": false` or `""` falls back to 600 and is not rejected with exit 2 (`repoContext` already avoids this). Checked here.
+- F34 — non-blocking, source: agy: `tests/review.test.sh` runs `git init`, `add` and `commit` without the `GIT_CONFIG_GLOBAL`, `GIT_CONFIG_NOSYSTEM` and `XDG_CONFIG_HOME` that `CONTRIBUTING.md:37` asks of a new test, so a host setting such as `commit.gpgsign` can change a result. Checked here: none of the three appears in the file.
+- F35 — non-blocking, source: agy: `tests/fixtures/path-without.sh` loops with `for n in "$@"` and leaves `n` global, so it can overwrite a caller's `n`. Checked here.
+- F36 — non-blocking, source: claude: step 11 records every round's review under `#### Review — Claude` with `source:` marks, so a no-cue round gains new headings, and `docs/dossier.md` calls this "the Claude block alone, as before", which no earlier round had. Who reviews, what is classified and the routes are unchanged, so criterion 1 holds; apply the labels only when agy was asked for, or drop "as before".
+- F37 — non-blocking, source: claude: `docs/first-workflow.md:83` still says qc "asks nothing in the conversation" and line 86's Next line omits the re-run route.
+- F38 — non-blocking, source: claude: `scripts/review.sh:311`, `mktemp -d` follows `TMPDIR`, so a `TMPDIR` inside the repository puts the scratch directory inside it.
+- F39 — non-blocking, source: claude: agy inherits the session's whole environment (`scripts/review.sh:373`), including any `GH_TOKEN` or `ANTHROPIC_API_KEY`; Limits does not say so.
+- F40 — non-blocking, source: claude: `scripts/review.sh:221` reads exit 3 as a timeout; only the stub produces it, and the fixtures README records no real agy exit 3.
+- F41 — non-blocking, source: claude: `skills/triage/SKILL.md`'s Engine cue says the mechanics are in step 4; triage-11 is in step 3.
+- F42 — non-blocking, source: claude: plan-12 sends "a copy of `plan-draft.md`" and does not say which draft goes when the output is a reference document.
+- F43 — non-blocking, source: claude: the `repoContext` export runs `tr` and `grep` twice per file and is not under the agy timeout (F8 again).
+- F13 and F25, F6 to F9 stand as recorded; not re-opened.
+
+No issue was filed from this pass.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-08 — Round 1: build ok; shell suite `all cases passed`; 13 of 13 criteria met on the evidence above; independent review (Opus) found no Critical, five Important (F1 to F5 blocking), nine Minor; verdict back to implement · cost: codeo 1.1.0 · 9m · opus-5-5 484k in + 7.8M cached / 33k out · sonnet-5-5 120k in + 1.1M cached / 8k out
 - 2026-12-08 — Round 2: build ok; shell suite `all cases passed`; round 1 findings F1 to F5 fixed and rechecked; 13 of 13 criteria met; independent review (Opus) found no Critical and two blocking Important (F16 relative command, F17 undefined qc-19 outcomes); verdict back to implement · cost: codeo 1.1.0 · 8m · opus-5-5 317k in + 4.2M cached / 34k out · sonnet-5-5 29k in + 795k cached / 6k out
+- 2026-12-08 — Round 3 (agy & claude): build ok; shell suite `all cases passed`; F16 and F17 rechecked; agy ran once (323621 bytes, exit 0, 6 findings) beside the Opus reviewer (4 Important, 8 Minor); 13 of 13 criteria met; five blocking findings (F26 to F30); verdict back to implement · cost: codeo 1.1.0 · 11m · opus-5-5 411k in + 5.5M cached / 38k out · sonnet-5-5 268k in + 1.9M cached / 17k out
