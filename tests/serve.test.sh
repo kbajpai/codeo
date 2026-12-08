@@ -1464,7 +1464,65 @@ t_starts_for_different_issues_do_not_block_each_other() {
     [[ "$rc" == 0 && "$out" == *"serve: started"* ]] || fail "start 6: rc=$rc out=$out err=$err"
 }
 
+t_a_lock_with_no_pid_is_held_for_a_moment() {
+    local holder lock="$serve_home/.start-5.lock"
+    sleep 30 &
+    holder=$!
+    mkdir "$lock"
+    : >"$SERVE_CTL/lock"
+    (
+        sleep 0.3
+        echo "$holder" >"$lock/pid"
+    ) &
+    rc=0
+    SSH_ORIGINAL_COMMAND='start 5 feat/5-x' CODEO_SERVE_HOME="$serve_home" CODEO_SERVE_LOCK_TRIES=3 CODEO_SERVE_LOCK_SLEEP=1 \
+        PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
+    err=$(<"$scratch/err")
+    kill "$holder" 2>/dev/null || true
+    wait 2>/dev/null || true
+    rm -rf "$lock"
+    [[ "$rc" == 1 && "$err" == "serve: failed: a start for #5 is already running" ]] || fail "rc=$rc err=$err"
+}
+
+t_an_unwritable_serve_home_is_not_reported_as_running() {
+    : >"$serve_home/.start-5.lock" # nothing can be made at that path
+    req 'start 5 feat/5-x'
+    rm -f "$serve_home/.start-5.lock"
+    [[ "$rc" == 1 && "$err" == "serve: failed: cannot create the start lock" ]] || fail "rc=$rc err=$err"
+}
+
+# A stub mv stands in for the loser of the take-over race: just before the mv of the stale lock, another request
+# replaces the lock with its own live one. The service must notice, put that lock back and answer running. This proves
+# the moved lock is checked and restored; it does not prove the (narrow) window between that check and a later mkdir.
+t_the_loser_of_a_stale_takeover_leaves_the_winners_lock() {
+    local holder lock="$serve_home/.start-5.lock" realmv
+    realmv=$(command -v mv)
+    sleep 30 &
+    holder=$!
+    echo "$holder" >"$SERVE_CTL/winner_pid"
+    mkdir "$lock"
+    echo 999999 >"$lock/pid"
+    printf '#!/bin/bash\nif [[ "$1" == *.start-5.lock && ! -e "$SERVE_CTL/mvdone" ]]; then\n    : >"$SERVE_CTL/mvdone"; rm -rf "$1"; mkdir "$1"; cat "$SERVE_CTL/winner_pid" >"$1/pid"\nfi\nexec %s "$@"\n' "$realmv" >"$scratch/bin/mv"
+    chmod +x "$scratch/bin/mv"
+    : >"$SERVE_CTL/lock"
+    req 'start 5 feat/5-x'
+    rm -f "$scratch/bin/mv"
+    local kept="" leftovers
+    [[ ! -r "$lock/pid" ]] || kept=$(<"$lock/pid")
+    leftovers=$(ls -A "$serve_home" | grep -c 'start-5.lock.stale' || true)
+    kill "$holder" 2>/dev/null || true
+    wait "$holder" 2>/dev/null || true
+    rm -rf "$lock"
+    [[ "$rc" == 1 && "$err" == "serve: failed: a start for #5 is already running" ]] || fail "rc=$rc err=$err"
+    [[ "$kept" == "$holder" ]] || fail "the winner's lock was lost: pid '$kept', want $holder"
+    [[ "$leftovers" == 0 ]] || fail "a moved lock was left behind"
+    [[ "$(<"$calls")" != *codeo-container* ]] || fail "started the container: $(<"$calls")"
+}
+
 cases=(
+    t_a_lock_with_no_pid_is_held_for_a_moment
+    t_an_unwritable_serve_home_is_not_reported_as_running
+    t_the_loser_of_a_stale_takeover_leaves_the_winners_lock
     t_a_second_start_for_the_same_issue_is_refused_while_the_first_runs
     t_a_stale_start_lock_is_taken_over
     t_a_start_removes_its_lock_when_it_ends

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 32
+# codeo-template: 33
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -250,19 +250,40 @@ cleanup_exit() {
     release_start_lock
 }
 
-# take_start_lock <n>: take the start lock of issue n, or fail when a live start holds it. A lock whose pid is gone or
-# unwritten is removed and taken; losing that second mkdir to another request is the same failure.
+# take_start_lock <n>: take the start lock of issue n, or fail when a live start holds it. The lock is a directory with the
+# holder's pid in it; the pid is the service's own, so a SIGKILL of the service can leave its container script running.
+# A lock with no pid is held for a short wait (its owner writes the pid right after mkdir) before it counts as stale; a
+# stale lock (dead pid, or none after the wait) is taken over by an mv, which only one request wins, and the moved
+# lock is checked to be the stale one still (not a live lock another request made in between) before it is removed.
+# start_lock is set only once this request made the lock and wrote its pid, so no request releases a lock it does not own.
 take_start_lock() {
-    local lock="$(serve_home)/.start-$1.lock" holder=""
+    local lock="$(serve_home)/.start-$1.lock" holder="" again="" i nap=${CODEO_SERVE_LOCK_SLEEP:-1} moved="$(serve_home)/.start-$1.lock.stale.$$"
+    [[ "$nap" =~ ^[0-9]+$ ]] || nap=1
+    nap=$((10#$nap))
     if ! mkdir "$lock" 2>/dev/null; then
-        [[ ! -r "$lock/pid" ]] || read -r holder <"$lock/pid" || true
-        if [[ "$holder" =~ ^[0-9]+$ ]] && kill -0 "$holder" 2>/dev/null; then die "failed: a start for #$1 is already running"; fi
-        rm -rf "$lock"
+        [[ -d "$lock" ]] || die "failed: cannot create the start lock"
+        for ((i = 0; i < 4; i++)); do
+            holder=""
+            [[ ! -r "$lock/pid" ]] || read -r holder <"$lock/pid" || true
+            if [[ "$holder" =~ ^[0-9]+$ ]] && kill -0 "$holder" 2>/dev/null; then die "failed: a start for #$1 is already running"; fi
+            [[ -z "$holder" ]] || break
+            ((i == 3)) || sleep "$nap"
+        done
+        mv "$lock" "$moved" 2>/dev/null || die "failed: a start for #$1 is already running"
+        [[ ! -r "$moved/pid" ]] || read -r again <"$moved/pid" || true
+        if [[ "$again" != "$holder" ]] || { [[ -n "$again" ]] && kill -0 "$again" 2>/dev/null; }; then
+            mv "$moved" "$lock" 2>/dev/null || rm -rf "$moved"
+            die "failed: a start for #$1 is already running"
+        fi
+        rm -rf "$moved"
         mkdir "$lock" 2>/dev/null || die "failed: a start for #$1 is already running"
     fi
+    echo "$$" >"$lock/pid" || {
+        rm -rf "$lock"
+        die "failed: cannot record the start lock"
+    }
     start_lock=$lock
     trap cleanup_exit EXIT
-    echo "$$" >"$lock/pid"
 }
 
 # git_t <git args>: git, bounded by timeout 60 when timeout exists; never asks for credentials.
