@@ -199,6 +199,9 @@ mk_nodocker() {
     echo "$d"
 }
 
+# The many PATH="$scratch/bin:$PATH" lines in this file inherit the caller's PATH on purpose: codeo-serve.sh never
+# calls sbx or code, docker is always stubbed in $scratch/bin (the cases that need it absent use mk_nodocker), so a
+# host tool cannot change a result.
 # req <command>: run `request` with SSH_ORIGINAL_COMMAND set to the command; sets rc, out and err.
 req() {
     : >"$calls"

@@ -2,7 +2,7 @@
 # curl, claude, flock and jq that log "<stub> <args>" to $h_dir/calls and exit 1, and a runner that
 # starts a script under env -i so a help text is proven to need nothing from the host.
 #
-#   h_mirror                     $h_scratch/system, links to the host's tools minus the hidden names, built when sourced
+#   h_mirror                     $h_scratch/system, links to the host's tools minus the hidden names, built by the first h_setup
 #   h_setup                      make $h_dir, $h_dir/bin, $h_dir/home, an empty $h_dir/calls
 #   h_run <script> [args...]     run it; sets h_status, h_out, h_err
 #   h_headings <text>            print the column-0 all-uppercase lines of <text>
@@ -15,10 +15,10 @@ trap 'rm -rf "$h_scratch"' EXIT
 
 # shellcheck source=system-mirror.sh
 source "$(dirname "${BASH_SOURCE[0]}")/system-mirror.sh"
-system_mirror "$h_scratch/system"
 h_mirror=$h_scratch/system
 
 h_setup() {
+    [[ -d $h_mirror ]] || system_mirror "$h_mirror"
     h_dir=$(mktemp -d "$h_scratch/case.XXXXXX")
     mkdir -p "$h_dir/bin" "$h_dir/home"
     : >"$h_dir/calls"

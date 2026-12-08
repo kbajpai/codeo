@@ -2,9 +2,10 @@
 # Guards .sbx/codeo-sandbox.sh, the host-side script that starts, opens and ends one Docker Sandboxes
 # (sbx) sandbox per GitHub issue on a Linux, macOS or WSL2 host. Each case is a function named in the final
 # cases=( ... ) array; add a case by writing a function and listing it. The script runs with PATH
-# holding the stubs a case writes (sbx, sbx.exe, git, git.exe and code, and in some cases gh, ssh, uname or date) plus a
-# mirror of /usr/bin and /bin without the names a case deletes or needs absent, against a scratch directory whose calls file logs every stub call and whose sandboxes file is what the stub `sbx ls`
-# prints. It checks the usage errors, that a bad argument exits 2 before any call, the one-line
+# holding the stubs sb_setup writes (sbx, sbx.exe, git, git.exe, code, gh, ssh, ssh.exe, cmd.exe, uname) and
+# any a case adds (docker, xcode-select, date, mycode), plus a mirror of /usr/bin and /bin without the names a
+# case deletes or needs absent, against a scratch directory whose calls file logs every stub call and whose
+# sandboxes file is what the stub `sbx ls` prints. It checks the usage errors, that a bad argument exits 2 before any call, the one-line
 # error when no sbx is installed, the choice of program (sbx, sbx.exe, CODEO_SBX), the reading of
 # `sbx ls` rows by sandbox_state, that the script is committed executable with a bash shebang, and
 # that the config suite covers .sbx/.
