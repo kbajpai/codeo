@@ -297,7 +297,7 @@ else
     done
     gate=$(cfg '.board.gateProject // empty')
     [[ -z "$gate" ]] || projects=$(printf '%s\n%s\n' "$projects" "$gate" | awk 'NF && !seen[$0]++')
-    bad=() lacking=() nostatus=() unreadfields=()
+    bad=() lacking=() nostatus=() unreadfields=() notes=()
     while IFS= read -r p; do
         [[ -n "$p" ]] || continue
         if ! gh project view "$p" --owner "$board_owner" --format json >/dev/null 2>&1; then
@@ -308,7 +308,12 @@ else
             unreadfields+=("$p"); continue
         fi
         if [[ $(jq -r '[.fields[]? | select(.name == "Status" and .options != null)] | length' <<<"$fields") -eq 0 ]]; then
-            nostatus+=("$p"); continue
+            if [[ -n "$gate" && "$p" != "$gate" ]]; then
+                notes+=("project $p has no Status field: board.sh set skips it")
+            else
+                nostatus+=("$p")
+            fi
+            continue
         fi
         have=$(jq -r '.fields[] | select(.name == "Status") | .options[]?.name' <<<"$fields")
         missing=()
@@ -317,7 +322,11 @@ else
         done
         if [[ ${#missing[@]} -gt 0 ]]; then
             joined=$(printf '%s, ' "${missing[@]}")
-            lacking+=("project $p: Status lacks: ${joined%, }")
+            if [[ -n "$gate" && "$p" != "$gate" ]]; then
+                for w in "${missing[@]}"; do notes+=("project $p has no Status option $w: board.sh set skips it"); done
+            else
+                lacking+=("project $p: Status lacks: ${joined%, }")
+            fi
         fi
     done <<<"$projects"
     problems=()
@@ -327,7 +336,12 @@ else
     [[ ${#lacking[@]} -eq 0 ]] || problems+=("${lacking[@]}")
     if [[ ${#problems[@]} -eq 0 ]]; then
         joined=$(printf '%s, ' "${want[@]}")
-        report ok board "every configured project is readable and its Status field has ${joined%, }"
+        msg="every configured project is readable and its Status field has ${joined%, }"
+        if [[ ${#notes[@]} -gt 0 ]]; then
+            joined=$(printf '%s; ' "${notes[@]}")
+            msg="$msg (${joined%; })"
+        fi
+        report ok board "$msg"
     else
         joined=$(printf '%s; ' "${problems[@]}")
         report fail board "${joined%; }"
