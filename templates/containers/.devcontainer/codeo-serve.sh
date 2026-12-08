@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# codeo-template: 27
+# codeo-template: 28
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
 # request is one of three fixed phrases; anything else is refused with one line. A malformed request runs no docker or git command, and
-# a refusal for a branch not on origin runs only the read-only git checks. No word of the request
+# a request for a branch the checks cannot find runs only the read-only git checks: a branch not on origin is a
+# refusal, an origin that cannot be reached is a failure. No word of the request
 # reaches a shell: each is checked against a strict rule and then used only as a quoted argument.
 #
 #   codeo-serve.sh request
@@ -241,20 +242,37 @@ git_t() {
     if command -v timeout >/dev/null 2>&1; then timeout 60 git "$@"; else git "$@"; fi
 }
 
+# origin_fail <status> <stderr file>: a git status of 2 is a refusal (the branch is not on origin); any other status,
+# a timeout's 124 included, is a failure that carries the last non-empty line of git's stderr.
+origin_fail() {
+    local st=$1 f=$2 last="" line
+    [[ "$st" != 2 ]] || refuse "branch is not on origin"
+    if [[ -r "$f" ]]; then
+        while IFS= read -r line || [[ -n "$line" ]]; do
+            [[ -z "$line" ]] || last=$line
+        done <"$f"
+    fi
+    die "failed: could not reach origin${last:+: $last}"
+}
+
 # origin_has_branch <N> <branch>: refuse unless the branch is on origin and holds .codeo/<N>/init.md.
-# Read-only: ls-remote, then a blob-less depth-1 fetch into a throwaway bare repository.
+# Read-only: ls-remote, then a blob-less depth-1 fetch into a throwaway bare repository. Only ls-remote's exit 2
+# (no such ref) is a refusal; any other status of the checks is a failure to reach origin.
 origin_has_branch() {
-    local n=$1 branch=$2
+    local n=$1 branch=$2 st=0
     export GIT_TERMINAL_PROMPT=0
-    git_t ls-remote --exit-code --heads -- "$conf_repo_url" "refs/heads/$branch" >/dev/null 2>&1 || refuse "branch is not on origin"
     tmp_dir=$(mktemp -d)
     trap cleanup_tmp EXIT
+    git_t ls-remote --exit-code --heads -- "$conf_repo_url" "refs/heads/$branch" >/dev/null 2>"$tmp_dir/err" || st=$?
+    [[ "$st" == 0 ]] || origin_fail "$st" "$tmp_dir/err"
+    mkdir "$tmp_dir/repo"
     {
-        git init --bare -q "$tmp_dir" &&
-            git -C "$tmp_dir" remote add origin "$conf_repo_url" &&
-            git_t -C "$tmp_dir" fetch -q --depth 1 --filter=blob:none origin "refs/heads/$branch"
-    } >/dev/null 2>&1 || refuse "branch is not on origin"
-    git -C "$tmp_dir" cat-file -e "FETCH_HEAD:.codeo/$n/init.md" >/dev/null 2>&1 || refuse "the branch holds no .codeo/$n/init.md"
+        git_t init --bare -q "$tmp_dir/repo" &&
+            git_t -C "$tmp_dir/repo" remote add origin "$conf_repo_url" &&
+            git_t -C "$tmp_dir/repo" fetch -q --depth 1 --filter=blob:none origin "refs/heads/$branch"
+    } >/dev/null 2>"$tmp_dir/err" || st=$?
+    [[ "$st" == 0 ]] || origin_fail 1 "$tmp_dir/err"
+    git_t -C "$tmp_dir/repo" cat-file -e "FETCH_HEAD:.codeo/$n/init.md" >/dev/null 2>&1 || refuse "the branch holds no .codeo/$n/init.md"
     cleanup_tmp
     tmp_dir=""
 }

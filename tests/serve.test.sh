@@ -124,7 +124,16 @@ echo "git $*" >>"$SERVE_CALLS"
 echo "git_env GIT_TERMINAL_PROMPT=${GIT_TERMINAL_PROMPT-unset}" >>"$SERVE_CALLS"
 for a in "$@"; do
     case "$a" in
-        ls-remote) exit "$(cat "$SERVE_CTL/lsremote_rc" 2>/dev/null || echo 0)" ;;
+        ls-remote)
+            rc=$(cat "$SERVE_CTL/lsremote_rc" 2>/dev/null || echo 0)
+            if [[ "$rc" != 0 && -r "$SERVE_CTL/git_err" ]]; then cat "$SERVE_CTL/git_err" >&2; fi
+            exit "$rc"
+            ;;
+        fetch)
+            rc=$(cat "$SERVE_CTL/fetch_rc" 2>/dev/null || echo 0)
+            if [[ "$rc" != 0 && -r "$SERVE_CTL/git_err" ]]; then cat "$SERVE_CTL/git_err" >&2; fi
+            exit "$rc"
+            ;;
         cat-file) exit "$(cat "$SERVE_CTL/catfile_rc" 2>/dev/null || echo 0)" ;;
     esac
 done
@@ -287,6 +296,32 @@ t_start_branch_not_on_origin_refused() {
     req "start 5 feat/5-x"
     [[ "$rc" == 2 && "$err" == "serve: refused: branch is not on origin" ]] || fail "rc=$rc err=$err"
     [[ "$(<"$calls")" != *codeo-container* ]] || fail "started the container: $(<"$calls")"
+}
+
+t_lsremote_network_failure_is_a_failure_not_a_refusal() {
+    echo 128 >"$SERVE_CTL/lsremote_rc"
+    echo 'fatal: unable to access' >"$SERVE_CTL/git_err"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 && "$err" == "serve: failed: could not reach origin: fatal: unable to access" ]] || fail "rc=$rc err=$err"
+}
+
+t_lsremote_missing_ref_is_still_refused() {
+    echo 2 >"$SERVE_CTL/lsremote_rc"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 2 && "$err" == "serve: refused: branch is not on origin" ]] || fail "rc=$rc err=$err"
+}
+
+t_fetch_failure_is_a_failure() {
+    echo 128 >"$SERVE_CTL/fetch_rc"
+    echo 'fatal: Authentication failed' >"$SERVE_CTL/git_err"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 && "$err" == "serve: failed: could not reach origin: fatal: Authentication failed" ]] || fail "rc=$rc err=$err"
+}
+
+t_a_timed_out_check_is_a_failure() {
+    echo 124 >"$SERVE_CTL/lsremote_rc"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 && "$err" == "serve: failed: could not reach origin"* ]] || fail "rc=$rc err=$err"
 }
 
 t_start_branch_without_init_refused() {
@@ -1294,6 +1329,10 @@ cases=(
     t_start_without_config_refused
     t_start_branch_not_on_origin_refused
     t_start_branch_without_init_refused
+    t_lsremote_network_failure_is_a_failure_not_a_refusal
+    t_lsremote_missing_ref_is_still_refused
+    t_fetch_failure_is_a_failure
+    t_a_timed_out_check_is_a_failure
     t_start_runs_only_container_issue
     t_start_container_gets_the_service_repo_and_a_clean_env
     t_start_existing_container_refused_like_issue
