@@ -197,7 +197,7 @@ The code review in step 7 is Claude's, agy's or both, as the engineer's words `a
 - Does not deploy, build for the environment, or take the lease to change what the environment runs; it reads what is deployed and sends back what is stale.
 - Does not invent acceptance criteria. If `init.md` has none to judge against, that is itself the finding, and it routes back to whoever owed them.
 - A changed path outside the plan's footprint is a finding: non-blocking on a first-round plan, blocking once the plan has a second round, because the `qc-verdict` check fails the pull request on it.
-- Never lets a round in which no reviewer reviewed pass: when agy did not run and the engineer chose *stop*, it records the blocking finding `No independent review` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``. It offers to switch to Claude (or go on with Claude's review alone) or stop, never to skip the review; the switch gives an ordinary round with agy's block recorded `not run: <cause>`.
+- Never lets a round in which no reviewer reviewed pass: with `agy` alone and the engineer's choice of *stop* (or a failed Claude dispatch as well), it records the blocking finding `No independent review` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``. With `agy & claude` and *stop*, Claude's review has run, so the round keeps its findings, records agy's block `not run: <cause>`, and the verdict follows them. It offers to switch to Claude (or go on with Claude's review alone) or stop, never to skip the review; the switch gives an ordinary round with agy's block recorded `not run: <cause>`. A declined send is treated as agy not having run, cause `declined by the engineer`.
 - Does not merge, rank or de-duplicate what two reviewers say; each is reported under its own label.
 
 ### Extension points
@@ -349,6 +349,7 @@ The script runs twenty checks: config, schema, plugin-pin, plugin-allow, codenam
 ### Hand-offs and non-goals
 
 - Hands off to nobody. The skill reports the script's output verbatim, then ends with the closing block and adds nothing else; if the script exits non-zero, it says so and stops.
+- Has no review point, so it never runs on agy: given the words `agy`, `agy & claude`, `agy and claude` or `both`, it prints one line saying so and stops before doing anything else. See [the second reviewer](review-engine.md).
 
 ### Extension points
 

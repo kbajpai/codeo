@@ -66,7 +66,7 @@
 #   review{agy{command,model,effort,timeout,repoContext}}  optional; agy, the Antigravity CLI, as a second
 #                           reviewer (scripts/review.sh): command (default agy), model and effort (default
 #                           empty: agy's own), timeout (seconds, positive integer, default 600), repoContext
-#                           (true lets agy read the repository, default false)
+#                           (true hands agy a copy of the committed tree at HEAD, sent to Google; agy is not confined to it either way; default false)
 #   modules[]               optional modules the project enables
 #   plugin{repo,ref,sha,allow[]}  optional; the codeo plugin this project pins: repo (owner/name), ref (a vN.N.N tag), sha (40 hex: the commit the tag must resolve to) and allow[] (repos the default branch permits, default just its own plugin.repo); read by the dev container's plugins.sh
 #   stacks[]                optional; names recorded by setup.sh --stack (informational only)

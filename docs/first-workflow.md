@@ -80,11 +80,11 @@ Details: [docs/skills.md#implement](skills.md#implement).
 ## 5. /codeo:qc
 
 - **Run:** `/codeo:qc`. It checks the workflow that holds the lock.
-- **It asks:** nothing in the conversation, unless a question must be answered in the dossier, `.codeo/<N>/qc.md`; overlap with another workflow (`overlap.sh`) is one such question. It fixes nothing.
+- **It asks:** nothing in the conversation by default, and a question in the dossier, `.codeo/<N>/qc.md`, when one must be answered; overlap with another workflow (`overlap.sh`) is one such question. When you asked for agy, it also asks what to do after an agy failure, and for a yes to the send when `review.agy.repoContext` is `true`. It fixes nothing.
 - **It writes:** [.codeo/<N>/qc.md](../.codeo/done/143/qc.md): one `### Round` per pass, a table of the acceptance criteria, findings marked blocking or not, and a bold verdict with where to go next.
 - **It commits:** a round starts by merging `origin/<base>` into the branch (`sync-main.sh --abort-on-conflict`; a merge commit when the base branch has moved, and a conflict aborts the merge and sends the branch back to `/codeo:implement`). After a clean sync the round records the base it graded as `Graded base: <sha>` (the base commit the graded tree contains, found with `git merge-base HEAD origin/<base>`) and, when the sync merged commits, `Behind: merged <n> commit(s) from origin/<base> before grading`. Then `docs(codeo): qc dossier for #<N>` (`— round <n>` for a later pass).
 - **Reviewer:** the code review is Claude's alone unless you say `agy` (agy instead) or `agy & claude` (both) when you run it; each reviewer's findings are recorded under its own label in the round. See [the second reviewer](review-engine.md).
-- **Next:** `/codeo:close` when the verdict is clear. Otherwise `/codeo:implement` or `/codeo:plan`.
+- **Next:** `/codeo:close` when the verdict is clear; `/codeo:implement` or `/codeo:plan` when findings send the work back; `/codeo:qc` again when no independent review ran.
 
 Details: [docs/skills.md#qc](skills.md#qc).
 

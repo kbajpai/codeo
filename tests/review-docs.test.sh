@@ -86,6 +86,19 @@ privacy() {
     grep -qF 'taken from the findings and deviations in the dossiers' <<< "$section" || fail privacy "the Privacy section does not say triage's quotes come from the dossiers"
     grep -qF 'never a whole dossier file' <<< "$section" || fail privacy "the Privacy section does not state the bound on triage's quotes"
     if grep -qF 'never dossier prose' docs/skills.md; then fail privacy "docs/skills.md still says never dossier prose"; fi
+    if grep -qF 'The only `.codeo`-derived content' <<< "$section"; then fail privacy "the Privacy section still claims an only .codeo-derived content"; fi
+    for want in '`$INVARIANTS` file' 'issue draft (`draft.md`)' "triage's short quotes and open-issue titles" 'No dossier file and no whole dossier section is passed' 'refuses any file with a dossier header'; do
+        grep -qF -- "$want" <<< "$section" || fail privacy "the Privacy section does not list [$want]"
+    done
+    [[ $(grep -c 'Has no review point, so it never runs on agy' docs/skills.md) -eq 7 ]] || fail skills "docs/skills.md does not carry the no-review-point bullet for all seven skills"
+    grep -qF 'inherits the session' "$page" || fail limits "$page does not say agy inherits the session's environment variables"
+    grep -qF 'whether codeo hands agy a copy of the committed tree at `HEAD`' <(tr '\n' ' ' < docs/configuration.md | sed 's/Whether/whether/') || fail repocontext "docs/configuration.md does not describe repoContext as a copy handed to agy"
+    if grep -rqF 'lets agy read the repository' lib/env.sh docs/configuration.md; then fail repocontext "repoContext is still described as letting agy read the repository"; fi
+    grep -qF 'is not confined to it either way' lib/env.sh || fail repocontext "lib/env.sh does not say agy is not confined to the copy"
+    grep -qF 'agy is not confined to it either way' docs/configuration.md || fail repocontext "docs/configuration.md does not say agy is not confined to the copy"
+    grep -qF 'stop* never says no reviewer ran' "$page" || fail stop "$page does not say stop with agy & claude never says no reviewer ran"
+    if grep -qF 'in both modes' "$page" docs/dossier.md; then fail stop "a page still says stop means no review ran in both modes"; fi
+    grep -qF 'The `No independent review` finding is recorded only when no reviewer reviewed' "$page" || fail stop "$page does not bound the No independent review finding"
     grep -qF '`/codeo:doctor`, `/codeo:init`' "$page" || fail privacy "the cue section does not list doctor with the skills that have no review point"
 }
 

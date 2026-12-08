@@ -377,11 +377,13 @@ Each is stated here once; a skill's `SKILL.md` says when it writes one.
   review under two labels, `#### Review — Claude` and `#### Review — agy`, each holding that
   reviewer's findings unmerged, every finding marked `source: claude` or `source: agy`. A reviewer
   that was asked for and did not run has its block read `not run: <cause>`. When no reviewer
-  reviewed (the engineer chose *stop*), the round carries the blocking finding
-  `No independent review: no reviewer ran (<cause>)`, and its
+  reviewed (`agy` alone and the engineer chose *stop*, or the Claude dispatch failed as well), the
+  round carries the blocking finding `No independent review: no reviewer ran (<cause>)`, and its
   decision span reads ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``, which
-  `qc-verdict` reads as not clear. A round with no cue or `claude` has the Claude block alone, as
-  before.
+  `qc-verdict` reads as not clear. With `agy & claude` and *stop*, the Claude reviewer has
+  reviewed: the round keeps Claude's block and findings, records agy's block `not run: <cause>`,
+  and the verdict follows the findings. A round with no cue or `claude` records the review
+  unlabelled, with no `source:` marks.
 - **agy review notes.** When the engineer asked for agy at `/codeo:plan`, `/codeo:issue` or
   `/codeo:triage`, its findings are recorded as `### agy review — <date>` under `## Notes` of
   `plan.md` or of the intake dossier; at triage they are `agy: …` lines under the questions of the
