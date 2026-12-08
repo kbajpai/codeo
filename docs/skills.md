@@ -60,6 +60,7 @@ With the engineer's words `agy`, `agy & claude`, `agy and claude` or `both` in t
 ### Extension points
 
 - `issue/role-guard` — None; the skill runs wherever it is invoked. ([detail](extension-points.md#issuerole-guard))
+- `issue/start-section` — The default text in lib/issue-start.md: the six start paths and the Ready-first sentence. ([detail](extension-points.md#issuestart-section))
 
 ## init
 
