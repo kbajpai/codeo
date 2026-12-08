@@ -11,6 +11,7 @@ flowchart LR
     issue --> init --> plan --> implement --> qc --> close
     qc -. send-back .-> implement
     qc -. send-back .-> plan
+    qc -. no independent review, re-run .-> qc
     close -. review feedback / conflict .-> implement
     triage -. files loose ends through .-> issue
     close -. after a merge .-> triage

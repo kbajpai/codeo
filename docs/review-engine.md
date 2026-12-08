@@ -76,7 +76,7 @@ codeo asks agy for a review and nothing more: the prompt says to write no file a
 
 ## The scratch directory and repoContext
 
-agy runs from a directory made by `mktemp -d` outside the repository, with the input files in it. The directory is where codeo puts what it hands agy; agy runs as the same user and is not confined to it (see [Limits](#limits)). The directory is removed when the helper ends, whether it succeeded, failed, timed out or was signalled. The helper's own limit is `review.agy.timeout` plus a grace period, so agy's `--print-timeout` fires first; a run that outlives both is killed together with every process it started.
+agy runs from a directory made by `mktemp -d` outside the repository, with the input files in it. The directory is where codeo puts what it hands agy; agy runs as the same user and is not confined to it (see [Limits](#limits)). The directory is removed when the helper ends, whether it succeeded, failed, timed out or was signalled (not after SIGKILL, which no process can handle). The helper's own limit is `review.agy.timeout` plus a grace period, so agy's `--print-timeout` fires first; a run that outlives both is killed together with every process it started in its process group (not a descendant that makes its own session).
 
 With `review.agy.repoContext` set to `true`, the directory also holds a copy of the committed tree at `HEAD` (`git archive`), so the code around the diff is in the directory agy runs from. agy is not confined to the copy either way (see [Limits](#limits)). The copy has no `.codeo/`, no symlinks, no file named like a dossier and no file with a dossier header line. If any of those cannot be removed from the copy, the run is refused. Uncommitted files are never in it. The default is `false`, and with it agy is handed only the input files.
 
@@ -92,7 +92,9 @@ review:   description.txt  42 bytes
 review:   total 21158 bytes
 ```
 
-Before `run`, the skill tells the engineer in prose which files and how many bytes will be sent. When `repoContext` is true it also says that the whole committed tree at `HEAD` goes to Google, and the skill waits for an explicit yes before it runs `run`. The manifest is measured on the copies in the scratch directory, so it lists what is sent, not what was handed over.
+Before `run`, the skill tells the engineer in prose which files and how many bytes will be sent. When `repoContext` is true it also says that the whole committed tree at `HEAD` goes to Google, and the skill waits for an explicit yes before it runs `run`; when it is false the skill tells the engineer what is sent and runs, and a *no* the engineer gives still means agy did not run. The manifest is measured on the copies in the scratch directory, so it lists what is sent, not what was handed over.
+
+A `run` can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's 120 s default and 600 s maximum. The skill therefore runs it in the background (Bash `run_in_background`) with stdout redirected to a findings file and stderr to a log file in the scratch directory it keeps for the input files, waits for the completion notice (never polling or sleeping), then reads the exit status, the log and the file. A call that ends without a status, because the tool or the session stopped it, is treated as `timed out`: the same choices as exit 12.
 
 ## When agy does not run
 
@@ -102,11 +104,11 @@ A failure is named and never hidden; nothing falls back to another reviewer with
 |---|---|---|
 | 0 | none: findings on stdout | none |
 | 10 | not installed | *retry* (after installing agy or fixing `review.agy.command`), or the skill's other choice below |
-| 11 | not signed in | *sign in now and retry*: the engineer types `! agy` in the session, signs in, and the helper runs again; or the other choice |
+| 11 | not signed in | *sign in now and retry*: the engineer types `! agy` in the session, signs in, and the skill runs `manifest` again, tells the engineer what is sent, and runs the helper again; or the other choice |
 | 12 | timed out | *retry*, or the other choice |
 | 13 | agy error | *retry*, or the other choice |
 | 14 | unusable output | *retry*, or the other choice |
-| 15 | refused input | no retry can help: a refused input is the engineer's to fix. The skill reports the refusal and offers the other choice, or *stop* |
+| 15 | refused input | no retry can help: a refused input is the engineer's to fix. The skill reports the refusal and offers the other choice (at `qc`, or *stop*; at `plan`, `issue` and `triage`, *go on without agy*) |
 | 2 | a usage error or a `review.agy.*` setting that is not valid | no retry: a retry cannot fix a bad setting |
 | 1 | any other failure | no retry |
 

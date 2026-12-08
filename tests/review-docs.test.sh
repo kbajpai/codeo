@@ -64,6 +64,8 @@ manifest() {
     grep -qF 'never calls agy' <<< "$section" || fail manifest "the manifest section does not say manifest never calls agy"
     grep -qF "an agy that is not installed 10" <<< "$section" || fail manifest "the manifest section does not say manifest exits 10 when agy is not installed"
     grep -qF 'the skill waits for an explicit yes' <<< "$section" || fail manifest "the manifest section does not say the skill waits for an explicit yes"
+    grep -qF 'run_in_background' <<< "$section" || fail manifest "the manifest section does not say run goes to the background"
+    grep -qF 'treated as `timed out`' <<< "$section" || fail manifest "the manifest section does not say a call without a status is timed out"
     grep -qF 'tells the engineer' <<< "$section" || fail manifest "the manifest section does not say the skill tells the engineer before run"
 }
 
