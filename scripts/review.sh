@@ -27,7 +27,7 @@ set -euo pipefail
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$plugin_root/lib/env.sh"
 
-# agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25, plus --mode, which is in agy 1.5.26's --help (accept-edits, auto, plan). The prompt is the
+# agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25, plus --mode (accept-edits, auto, plan), which help.txt there lists too. The prompt is the
 # single argument --print=<prompt>.
 flag_model=--model
 flag_effort=--effort
@@ -280,6 +280,7 @@ scratch=
 out_file=
 err_file_global=
 brain_before=
+brain_listed=
 child=
 uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 
@@ -295,11 +296,11 @@ list_brain() {
     done | LC_ALL=C sort || true
 }
 
-# remove_run_state: removes the brain directory this run made (the one agy's answer names when it is
+# remove_run_state: does nothing until the before-listing is complete; then removes the brain directory this run made (the one agy's answer names when it is
 # new, else every new one). Never fails a run.
 remove_run_state() {
     local before=$brain_before dir=${HOME:-}/.gemini/antigravity-cli/brain id name
-    [[ -n "$before" && -f "$before" && -n "${HOME:-}" && -d "$dir" ]] || return 0
+    [[ -n "$brain_listed" && -n "$before" && -f "$before" && -n "${HOME:-}" && -d "$dir" ]] || return 0
     local -a fresh=()
     while IFS= read -r name; do
         [[ -n "$name" ]] || continue
@@ -455,6 +456,9 @@ run() {
     # Kept outside $scratch: that is agy's working directory and holds only the input.
     brain_before=$(mktemp)
     list_brain > "$brain_before" 2> /dev/null || true
+    # Set only once the listing is complete: a signal before this point removes nothing, since an
+    # empty or partial listing would make every existing directory look new.
+    brain_listed=1
     (cd "$scratch" && exec ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
     child=$!
     wait "$child" || rc=$?
