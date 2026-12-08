@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 answers `qc.md` round 1: F1 and F2 (blocking) are fixed along with F3-F6; the build passes. Nothing is open. The next step is `/codeo:qc`.
+Round 3 answers `qc.md` round 2: G1 (blocking) is fixed along with G2-G6; the build passes. Nothing is open. The next step is `/codeo:qc`.
 
 ## Questions
 
@@ -61,7 +61,28 @@ Base merge: `sync-main.sh` merged `origin/main` (1 commit, #302's `/codeo:issue`
 
 **Reviews:** a scoped re-review marked F1-F6 addressed and found no Critical or Important breakage in the fix diff. Left alone: the canary's cleanup shares the helper's concurrent-session exposure (documented for the helper only), and it relies on bash running its `EXIT` trap on signals.
 
+### Round 3
+
+2026-12-08
+(send-back from qc.md round 2)
+
+Base merge: `sync-main.sh` reported the branch already contains `origin/main`; nothing to re-check.
+
+**Findings, each checked against the code before work started; all held:**
+- **G1 (blocking):** `list_brain` ended in `| sort || true` and the caller set `brain_listed=1` whatever the listing's status, so a listing that failed part-way made every existing uuid directory look new. `list_brain` now propagates failure (pipefail carries `sort`'s status; no `basename` forks), and `brain_listed=1` is set only `if list_brain > "$brain_before"` succeeds. The new test `run_removes_nothing_when_the_before_listing_fails` uses a `sort` shim that fails once, on the before-listing, and a stub whose answer names no directory of the run, so the fallback would otherwise remove everything; it failed on the unfixed script (both directories removed) and passes now.
+- **G2:** the helper-timeout and no-answer tests assert that the stub created its directory first (`AGY_STUB_BRAIN_MARK` marker), so they cannot pass vacuously.
+- **G3, G4:** `docs/review-engine.md` Privacy says what the recorded plan-mode runs showed, with no comparison; Limits no longer attributes a plan file's contents to the canary, which records only that the directories were created.
+- **G5:** the fixtures README's canary section warns that its cleanup removes every new `brain/` directory and `conversations/*.db` file, a concurrent session's included. `canary.sh` is unchanged, so the recorded result stands.
+- **G6:** per-directory `basename` and `grep` forks are gone from `list_brain` and `remove_run_state`.
+
+**Documentation pages changed:** `docs/review-engine.md`, `tests/fixtures/agy/README.md`. **Build:** the suite's `build` is `true`; exit 0. Commit `b6c828a`. `review`, `review-docs`, `agy-fixtures`, `readme` and `inventory` pass; the full suite is `/codeo:qc`'s.
+
+**Deviations from the plan:** none beyond earlier rounds'.
+
+**Reviews:** I read the fix diff against each finding; no separate reviewer was dispatched for this small diff, and `/codeo:qc` reviews it independently.
+
 ## Log
 
 - 2026-12-08 — implemented: Tasks 1-5 of docs/plans/2026-12-08-agy-plan-mode-324.md, one canary fix round · cost: codeo 1.1.0 · 32m · sonnet-5-5 549k in + 13.7M cached / 79k out
 - 2026-12-08 — implemented round 2: F1-F6 from qc.md round 1, canary re-recorded · cost: codeo 1.1.0 · 13m · sonnet-5-5 128k in + 4.1M cached / 25k out
+- 2026-12-08 — implemented round 3: G1-G5 from qc.md round 2 · cost: codeo 1.1.0 · 5m · sonnet-5-5 136k in + 940k cached / 11k out
