@@ -82,7 +82,14 @@ case "$1" in
         [[ ! -e "$d/psnames" ]] || echo "$(<"$d/psnames")"
         ;;
     image)
-        case "$*" in *" --format "*) exit 0 ;; esac
+        case "$*" in
+            *" --format "*)
+                case "$*" in
+                    *codeo.owner*) [[ ! -e "$d/image.owner" ]] || { read -r v <"$d/image.owner"; echo "$v"; } ;;
+                    *codeo.repo*) [[ ! -e "$d/image.repo" ]] || { read -r v <"$d/image.repo"; echo "$v"; } ;;
+                esac
+                exit 0 ;;
+        esac
         [[ -e "$d/image" ]] || exit 1 ;;
     build) if [[ -e "$d/buildfail" ]]; then [[ ! -e "$d/errurl" ]] || echo "ERROR: failed to fetch '$(<"$d/errurl")'" >&2; exit 1; fi; : >"$d/image" ;;
     run | start) echo running >"$d/state" ;;
@@ -320,6 +327,55 @@ failed_label_read_is_refused() {
 
 # ow_only_reads: succeed when the log holds only info and inspect calls.
 ow_only_reads() { ! grep -qv '^info\|^inspect ' "$ow_dir/calls"; }
+
+# ow_image <owner> <repo>: an existing image labelled with the owner and repo (an empty argument: no such label).
+ow_image() {
+    : >"$ow_dir/image"
+    if [[ -n "$1" ]]; then echo "$1" >"$ow_dir/image.owner"; fi
+    if [[ -n "$2" ]]; then echo "$2" >"$ow_dir/image.repo"; fi
+}
+
+an_image_with_matching_labels_is_reused() {
+    ow_setup imgmatch
+    ow_image alice kbajpai/codeo
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    if grep -q '^build ' "$ow_dir/calls"; then fail "the image was rebuilt: $(<"$ow_dir/calls")"; fi
+}
+
+an_image_of_another_owner_is_rebuilt() {
+    ow_setup imgowner
+    ow_image bob kbajpai/codeo
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    grep -q '^build ' "$ow_dir/calls" || fail "the image was reused: $(<"$ow_dir/calls")"
+}
+
+an_image_of_another_repository_is_rebuilt() {
+    ow_setup imgrepo
+    ow_image alice someone/else
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    grep -q '^build ' "$ow_dir/calls" || fail "the image was reused: $(<"$ow_dir/calls")"
+}
+
+an_unlabelled_image_is_rebuilt() {
+    ow_setup imgnone
+    ow_image '' ''
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    grep -q '^build ' "$ow_dir/calls" || fail "the image was reused: $(<"$ow_dir/calls")"
+}
+
+a_built_image_carries_both_labels() {
+    ow_setup imglabels
+    ow_run alice issue 12 feat/x
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    local line
+    line=$(grep '^build ' "$ow_dir/calls" || true)
+    [[ "$line" == *"--label codeo.owner=alice"* ]] || fail "no owner label: $line"
+    [[ "$line" == *"--label codeo.repo=kbajpai/codeo"* ]] || fail "no repo label: $line"
+}
 
 rebuild_builds_before_it_removes() {
     ow_setup rebuildorder
@@ -734,7 +790,7 @@ credentials_in_the_repo_url_never_reach_a_label_or_a_message() {
     done
 }
 
-cases=(names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
+cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
 for current in "${cases[@]}"; do
     "$current"
 done

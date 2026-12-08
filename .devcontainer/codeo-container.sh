@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 26
+# codeo-template: 27
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -643,7 +643,7 @@ serve_suffix() {
 # container, and the volumes are never removed. With fresh_only
 # (issue) a container that exists and is not being rebuilt is refused rather than reused.
 ensure_container() {
-    local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug sfx replaced=0 mounted
+    local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug sfx replaced=0 mounted reuse image_owner image_repo
     case "$suffix" in [0-9]*) tracked=1; n=$suffix; kind=issue ;; esac
     override_owner=''
     if [[ "$state" != missing ]]; then owner_gate "$name"; fi
@@ -679,13 +679,20 @@ ensure_container() {
                 ;;
         esac
     fi
-    if [[ "$rebuild" == 1 ]] || ! docker image inspect "codeo-dev:$name" >/dev/null 2>&1; then
+    # An image is reused only when it was built for this owner and repository; one with neither label is rebuilt.
+    reuse=0
+    if [[ "$rebuild" == 0 ]] && docker image inspect "codeo-dev:$name" >/dev/null 2>&1; then
+        image_owner=$(image_label "codeo-dev:$name" codeo.owner)
+        image_repo=$(image_label "codeo-dev:$name" codeo.repo)
+        if [[ -n "$image_owner" && "$image_repo" == "$(repo_id)" ]] && { owner_is_mine "$image_owner" || [[ -n "$override_owner" && "$image_owner" == "$override_owner" ]]; }; then reuse=1; fi
+    fi
+    if [[ "$reuse" == 0 ]]; then
         choose_context "$ref" "codeo-dev:$name"
         record_of "$ref" "$repo_url#$ref:.devcontainer"
         if [[ -n "$label_sha" ]]; then
-            { docker build -t "codeo-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" "$build_context" 2>&1 1>&3 | redact_stream >&2; } 3>&1 || rc=$?
+            { docker build -t "codeo-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | redact_stream >&2; } 3>&1 || rc=$?
         else
-            { docker build -t "codeo-dev:$name" --label "codeo.ref=$label_ref" "$build_context" 2>&1 1>&3 | redact_stream >&2; } 3>&1 || rc=$?
+            { docker build -t "codeo-dev:$name" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | redact_stream >&2; } 3>&1 || rc=$?
         fi
         cleanup_export
         if [[ "$rc" -ne 0 ]]; then exit "$rc"; fi
