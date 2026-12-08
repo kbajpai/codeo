@@ -26,6 +26,7 @@ Explored, nothing drafted. The four files under `.github/rulesets/` are consiste
 **Options:** apply all four as they stand (recommended) · hold something back, say what.
 
 **Answer:**
+Apply all four as they stand (the recommendation). — given in the conversation, 2026-12-08: "Go with your picks".
 
 ### Q2 — Who runs `apply`, and may it run before the pull request merges?
 
@@ -35,6 +36,7 @@ The `gh` login in this container reads bypass actors, so it is an admin token an
 **Options:** `/codeo:implement` runs it in this container (recommended) · you run it yourself.
 
 **Answer:**
+/codeo:implement runs it in this container (the recommendation). — given in the conversation, 2026-12-08: "Go with your picks".
 
 ### Q3 — How is "a pull request to main still merges for the owner" proved?
 
@@ -47,6 +49,7 @@ The `gh` login in this container reads bypass actors, so it is an admin token an
 - One of #291, #309 or #314 merging first counts as the proof. Certain, but makes this issue wait on another.
 
 **Answer:**
+QC takes the API's word, and this branch's own merge at /codeo:close is the final proof; the plan carries the rollback (the recommendation). — given in the conversation, 2026-12-08: "Go with your picks".
 
 ### Q4 — Does the branch carry a changelog fragment?
 
@@ -56,6 +59,7 @@ Nothing in the shipped plugin changes: the branch holds the plan and the dossier
 **Options:** no fragment (recommended) · a fragment, `Safe to bump mid-workflow: yes`, one line.
 
 **Answer:**
+No fragment (the recommendation). — given in the conversation, 2026-12-08: "Go with your picks".
 
 ## Notes
 
