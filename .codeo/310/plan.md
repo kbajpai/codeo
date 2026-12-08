@@ -67,7 +67,13 @@ No fragment (the recommendation). — given in the conversation, 2026-12-08: "Go
 - 2026-12-08 — Rollback is small and goes in the plan: PUT the default-branch ruleset back with count 0, code-owner off and bypass `always`, and delete the issue-branches ruleset by id.
 - 2026-12-08 — No page under `docs/` moves: they already describe the intended state.
 - 2026-12-08 — In flight: #291, #309 and #314 are all at `init` with no footprint and `changed: none`, so there is nothing to compare yet. None is known to touch rulesets.
-- 2026-12-08 — Draft footprint: files `docs/plans/2026-12-08-apply-checked-in-rulesets-310.md` (plus `changelog.d/310.md` on Q4); wiki none; exclusive none; sequenced none.
+### Footprint
+
+files:
+- docs/plans/2026-12-08-apply-checked-in-rulesets-310.md
+wiki: none
+exclusive: none
+sequenced: none
 
 ## Outcome
 
