@@ -524,14 +524,15 @@ t_serve_live_documents_pool_and_platform() {
 }
 
 t_readme_documents_the_pool() {
-    local readme="$repo/.devcontainer/README.md" sec word f
+    local readme="$repo/.devcontainer/README.md" sec word f setup_list
     for word in 'A pool of hosts' 'pool.conf' 'codeo serve add' 'skipped' 'is already on' 'Remote Login' 'not verified' 'command -v codeo' 'hosts tried in turn'; do
         grep -qF -- "$word" "$readme" || fail "the README lacks: $word"
     done
     if grep -qF 'This is **Linux only**' "$readme"; then fail 'the README still says Linux only'; fi
     if grep -qF 'the seven files' "$readme" "$repo/docs/updating.md"; then fail 'a page still says the seven files'; fi
     grep -qF 'CODEO_POOL_TIMEOUT' "$readme" || fail 'the README does not name CODEO_POOL_TIMEOUT'
-    awk '/^\*\*Setup\*\*/{on=1;next} /^\*\*Per platform/{on=0} on' "$readme" | grep -qF -- '--insecure-storage' || fail 'the numbered setup list does not name --insecure-storage'
+    setup_list=$(awk '/^\*\*Setup\*\*/{on=1;next} /^\*\*Per platform/{on=0} on' "$readme")
+    [[ "$setup_list" == *'--insecure-storage'* ]] || fail 'the numbered setup list does not name --insecure-storage'
     if grep -qF 'Several holders always stop' "$readme"; then fail 'the README still says several holders always stop'; fi
     if grep -qF 'codeo-dev:codeo-<owner>-home` when only that exists' "$readme"; then fail 'the README still names the owner image as the legacy one'; fi
     sec=$(awk '/^## A pool of hosts/{on=1;next} /^## /{on=0} on' "$readme")
