@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 20
+# codeo-template: 21
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -228,10 +228,11 @@ pool_lines() {
     done <"$f"
 }
 
-# local_entry: print "<user> <port>" of this machine's service, or nothing when it has no serve.conf.
+# local_entry: print "<user> <port>" of this machine's service, or nothing when `install` did not set it up here (a
+# serve.conf written by `authorize` alone has no kind=installed line, and makes the machine a pool host, not a member).
 local_entry() {
     local u p
-    [[ -f "$(serve_home)/serve.conf" ]] || return 0
+    [[ -f "$(serve_home)/serve.conf" && "$(conf_value kind)" == installed ]] || return 0
     u=$(conf_value user)
     p=$(conf_value port)
     valid_user "$u" && valid_port "$p" || die "serve.conf has no usable user and port"
@@ -258,7 +259,8 @@ cmd_sync() {
     need_local_key
     need_docker
     lu=$(local_entry) || exit 1
-    if [[ -n "$lu" ]]; then
+    # A pool of this machine alone is the single-host path: local is written only beside another host.
+    if [[ -n "$lu" && -n "$entries" ]]; then
         lp=${lu#* }
         lu=${lu% *}
         lines="local $lu host.docker.internal $lp"$'\n'
@@ -312,6 +314,12 @@ restore_pool() {
     rm -rf "$1"
 }
 
+# end_newline <file>: a file that does not end in a newline gets one, so the next line is not glued to its last.
+end_newline() {
+    [[ -s "$1" && -n "$(tail -c1 "$1")" ]] || return 0
+    printf '\n' >>"$1"
+}
+
 # cmd_add <name> <user>@<address>[:<port>]
 cmd_add() {
     local name=$1 target=$2 user address port=22 rest entries answer line platform="" hk_type="" hk_blob="" authorized=""
@@ -337,8 +345,10 @@ cmd_add() {
     valid_port "$port" || die "bad port"
     entries=$(pool_lines) || exit 1
     need_local_key
-    while read -r line; do
-        [[ "${line%% *}" != "$name" ]] || die "the name $name is already in the pool"
+    local en eu ea ep
+    while read -r en eu ea ep; do
+        [[ "$en" != "$name" ]] || die "the name $name is already in the pool"
+        [[ -z "$en" || "$ea" != "$address" || "$ep" != "$port" ]] || die "$address:$port is already in the pool as $en"
     done <<<"$entries"
     local login
     login=$(owner_raw) || exit 1
@@ -358,6 +368,7 @@ cmd_add() {
     done <<<"$answer"
     # The key is authorized on the host by now: a check that fails from here on leaves it there, so say how to take it off.
     local manual="the key stays authorized on $user@$address; remove it there with: codeo serve deauthorize $pk_type $pk_blob (run it through ssh on that host)"
+    [[ "$platform" != wsl1 ]] || die "$address is WSL1, which is not supported ($manual)"
     case "$platform" in linux | macos | wsl2) ;; *) die "$address did not answer with a platform ($manual)" ;; esac
     [[ "$hk_type" =~ ^[a-z0-9@.-]+$ && "$hk_blob" =~ ^[A-Za-z0-9+/=]+$ ]] || die "$address did not answer with a host key ($manual)"
     [[ "$authorized" == "$name" ]] || die "$address did not confirm the name $name ($manual)"
@@ -370,6 +381,8 @@ cmd_add() {
     [[ ! -f "$pc" ]] || cp -p "$pc" "$snap/conf"
     [[ ! -f "$pk" ]] || cp -p "$pk" "$snap/known"
     trap 'restore_pool "$snap" "$pc" "$pk"; exit 1' INT TERM HUP
+    end_newline "$pc"
+    end_newline "$pk"
     printf '%s %s %s %s\n' "$name" "$user" "$address" "$port" >>"$pc"
     printf '%s %s %s\n' "$(spec_of "$address" "$port")" "$hk_type" "$hk_blob" >>"$pk"
     if ! (cmd_sync); then

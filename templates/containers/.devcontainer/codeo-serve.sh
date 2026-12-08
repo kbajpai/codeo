@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 36
+# codeo-template: 37
 # The host service that starts an issue's dev container on request from the home container. The home
 # container reaches it over SSH, and the host's authorized_keys pins this script as the forced command
 # of that key, so the request arrives in SSH_ORIGINAL_COMMAND and the key can run nothing else. The
@@ -680,13 +680,20 @@ drop_line() {
     tmp_dir=""
 }
 
-# platform: print linux, wsl2 or macos for this host; fail on anything else. CODEO_PROC_VERSION is the file read for
+# platform: print linux, wsl1, wsl2 or macos for this host (wsl1: Microsoft in /proc/version, neither WSL2 nor microsoft-standard); fail on anything else. CODEO_PROC_VERSION is the file read for
 # "microsoft" (default /proc/version).
 platform() {
     case "$(uname -s)" in
         Darwin) echo macos ;;
         Linux)
-            if grep -qi microsoft "${CODEO_PROC_VERSION:-/proc/version}" 2>/dev/null; then echo wsl2; else echo linux; fi
+            local pv=${CODEO_PROC_VERSION:-/proc/version}
+            if ! grep -qi microsoft "$pv" 2>/dev/null; then
+                echo linux
+            elif grep -qiE 'wsl2|microsoft-standard' "$pv" 2>/dev/null; then
+                echo wsl2
+            else
+                echo wsl1
+            fi
             ;;
         *) return 1 ;;
     esac
@@ -696,6 +703,13 @@ platform() {
 host_platform=""
 need_platform() {
     host_platform=$(platform) || die "unsupported host: the host service runs on Linux, macOS and WSL2"
+}
+
+# warn_docker_desktop: on WSL2 with Docker Desktop's engine, warn that containers would reach Windows, not this distribution.
+warn_docker_desktop() {
+    if [[ "$host_platform" == wsl2 ]] && [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == *"Docker Desktop"* ]]; then
+        echo "serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution" >&2
+    fi
 }
 
 # tool_dirs: the directories of docker, git and gh as found now, de-duplicated, colon-separated.
@@ -710,9 +724,9 @@ tool_dirs() {
     printf '%s\n' "$acc"
 }
 
-# write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner>: write serve.conf in the serve home. Everything recorded is validated here and again when read.
+# write_conf <home> <repo_url> <container_script> <user> <port> <name> <owner> [<kind>]: write serve.conf in the serve home. Everything recorded is validated here and again when read.
 write_conf() {
-    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 tools dhost="" dcfg="" ctx
+    local home_d=$1 repo_url=$2 container_script=$3 user=$4 port=$5 name=$6 owner=$7 kind=${8:-} tools dhost="" dcfg="" ctx
     [[ -n "$owner" && "$owner" != *[[:space:]]* && "$owner" != *[[:cntrl:]]* ]] || die "no login to record: run codeo serve install"
     tools=$(tool_dirs)
     if [[ -n "$tools" ]]; then valid_conf_path "$tools" || die "the directories of docker, git and gh ($tools) have characters that cannot be recorded; use A-Z a-z 0-9 . _ / + - only"; fi
@@ -731,6 +745,7 @@ write_conf() {
     mkdir -p "$home_d"
     {
         printf 'repo_url=%s\ncontainer_script=%s\nuser=%s\nport=%s\nowner=%s\nname=%s\n' "$repo_url" "$container_script" "$user" "$port" "$owner" "$name"
+        [[ -z "$kind" ]] || printf 'kind=%s\n' "$kind"
         [[ -z "$tools" ]] || printf 'path=%s\n' "$tools"
         [[ -z "$dhost" ]] || printf 'docker_host=%s\n' "$dhost"
         [[ -z "$dcfg" ]] || printf 'docker_config=%s\n' "$dcfg"
@@ -764,6 +779,7 @@ conf_inputs() {
 # cmd_install: put the key, the forced command, serve.conf and the volume in place; a second run changes nothing.
 cmd_install() {
     need_platform
+    [[ "$host_platform" != wsl1 ]] || die "WSL1 is not supported: the host service needs WSL2, Linux or macOS"
     [[ -f "$(dirname -- "$self")/codeo-pool.sh" ]] || die "codeo-pool.sh is missing beside this script"
     init_names
     command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is missing; install the OpenSSH client first"
@@ -800,10 +816,8 @@ cmd_install() {
         tmp_dir=""
         echo "serve: installed"
     fi
-    if [[ "$host_platform" == wsl2 ]] && [[ "$(docker info --format '{{.OperatingSystem}}' 2>/dev/null)" == *"Docker Desktop"* ]]; then
-        echo "serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution" >&2
-    fi
-    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)"
+    warn_docker_desktop
+    write_conf "$home_d" "$repo_url" "$container_script" "$user" "$port" local "$(owner_raw)" installed
     # The line install trusts for this host goes to serve.known_hosts; the pool script puts it on the volume with the
     # pool's own, so a second install or a later pool change keeps both.
     printf '%s %s %s\n' "$hostspec" "$hk_type" "$hk_blob" >"$home_d/serve.known_hosts"
@@ -840,10 +854,23 @@ cmd_authorize() {
     # docker is judged as the service will see it (serve.conf's PATH), in a subshell so nothing of that environment stays.
     (apply_host_env && command -v docker >/dev/null 2>&1) || die "docker was not found on the recorded PATH"
     if ! has_key_line "$ktype" "$kblob"; then add_key_line "$ktype" "$kblob"; fi
-    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name" "$recorded"
+    # An installed machine stays installed: kind= is kept, and authorize alone never writes it.
+    write_conf "$(serve_home)" "$repo_url" "$container_script" "$user" "$port" "$name" "$recorded" "$(conf_value kind)"
+    (apply_host_env && warn_docker_desktop)
     echo "serve: platform $host_platform"
     echo "serve: hostkey $hk_type $hk_blob"
     echo "serve: authorized $name"
+}
+
+# forget_name: remove name= from serve.conf (the name the home machine gave this host), keeping every other line.
+forget_name() {
+    local f kept="" line
+    f="$(serve_home)/serve.conf"
+    [[ -f "$f" ]] || return 0
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        case "$line" in name=*) ;; *) kept="$kept$line"$'\n' ;; esac
+    done <"$f"
+    printf '%s' "$kept" >"$f"
 }
 
 # cmd_deauthorize <key-type> <key-blob>: remove the line of that key, and no other.
@@ -851,6 +878,7 @@ cmd_deauthorize() {
     [[ "$1" =~ ^[a-z0-9@.-]+$ ]] || die "bad key type"
     [[ "$2" =~ ^[A-Za-z0-9+/=]+$ ]] || die "bad key"
     drop_line "$1" "$2"
+    forget_name
     echo "serve: deauthorized"
 }
 

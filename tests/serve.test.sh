@@ -982,12 +982,12 @@ t_install_needs_the_pool_script_before_any_change() {
     [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/home2/serve.conf" && ! -e "$SERVE_CTL/volume" ]] || fail "install changed something before it refused"
 }
 
-t_install_saves_known_hosts_and_syncs_the_pool() {
+t_install_saves_known_hosts_and_syncs_the_pool() { # a lone install lists no local line
     inst_reset
     inst install
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
     [[ "$(<"$scratch/ihome/serve.known_hosts")" == "host.docker.internal ssh-ed25519 AAAAHOSTKEY" ]] || fail "serve.known_hosts: $(cat "$scratch/ihome/serve.known_hosts" 2>&1)"
-    [[ "$(<"$SERVE_CTL/sync_stdin")" == $'1\nlocal '"$(id -un)"$' host.docker.internal 22\nhost.docker.internal ssh-ed25519 AAAAHOSTKEY' ]] || fail "sync stdin: $(cat "$SERVE_CTL/sync_stdin" 2>&1)"
+    [[ "$(<"$SERVE_CTL/sync_stdin")" == $'0\nhost.docker.internal ssh-ed25519 AAAAHOSTKEY' ]] || fail "sync stdin: $(cat "$SERVE_CTL/sync_stdin" 2>&1)"
 }
 
 t_start_survives_a_lost_client() {
@@ -1282,6 +1282,51 @@ verb() {
         "$bash_abs" "$serve" "$@" >"$scratch/out" 2>"$scratch/err" || rc=$?
     out=$(<"$scratch/out")
     err=$(<"$scratch/err")
+}
+
+t_deauthorize_forgets_the_pool_name() {
+    inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "name not recorded"
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    if grep -q '^name=' "$scratch/ihome/serve.conf"; then fail "name remains: $(<"$scratch/ihome/serve.conf")"; fi
+    grep -qx 'owner=tester' "$scratch/ihome/serve.conf" || fail "owner lost"
+}
+
+t_authorize_warns_on_docker_desktop_in_wsl2() {
+    inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    echo "Linux version 5.15.0-microsoft-standard-WSL2 (gcc)" >"$scratch/proc_version"
+    echo "Docker Desktop" >"$SERVE_CTL/os"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$err" == *"serve: warning: containers reach Windows, not this distribution, through Docker Desktop's WSL integration; use an engine installed in the distribution"* ]] || fail "no warning: $err"
+    [[ "$out" == *"serve: platform wsl2"* ]] || fail "out=$out"
+    rm -f "$SERVE_CTL/os"
+}
+
+t_wsl1_is_not_reported_as_wsl2() {
+    inst_reset
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    echo "Linux version 4.4.0-19041-Microsoft (Microsoft@Microsoft.com)" >"$scratch/proc_version"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    [[ "$rc" == 0 && "$out" == *"serve: platform wsl1"* ]] || fail "authorize: rc=$rc out=$out err=$err"
+    inst_reset
+    inst install
+    echo "Linux version 6.1.0 (gcc)" >"$scratch/proc_version"
+    [[ "$rc" != 0 && "$err" == *"WSL1"*"not supported"* ]] || fail "install: rc=$rc err=$err"
+    [[ ! -e "$scratch/ihome/serve.conf" && ! -e "$scratch/ssh" ]] || fail "install wrote something"
+}
+
+t_install_records_kind_installed() {
+    inst_reset
+    inst install
+    grep -qx 'kind=installed' "$scratch/ihome/serve.conf" || fail "no kind=installed: $(<"$scratch/ihome/serve.conf")"
+    verb authorize ssh-ed25519 AAAAPOOLKEY1 box1
+    grep -qx 'kind=installed' "$scratch/ihome/serve.conf" || fail "authorize dropped kind: $(<"$scratch/ihome/serve.conf")"
 }
 
 t_authorize_adds_one_restricted_line() {
@@ -1685,6 +1730,10 @@ cases=(
     t_install_refuses_off_linux
     t_install_accepts_darwin
     t_install_accepts_wsl2
+    t_deauthorize_forgets_the_pool_name
+    t_authorize_warns_on_docker_desktop_in_wsl2
+    t_wsl1_is_not_reported_as_wsl2
+    t_install_records_kind_installed
     t_install_records_path_and_docker_host
     t_install_macos_writes_a_credential_free_docker_config
     t_install_warns_on_docker_desktop_in_wsl2

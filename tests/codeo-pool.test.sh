@@ -111,7 +111,7 @@ chmod +x "$scratch/bin/docker" "$scratch/bin/ssh" "$scratch/bin/ssh-keygen" "$sc
 reset() {
     rm -rf "$home" "$POOL_CTL"
     mkdir -p "$home" "$POOL_CTL"
-    printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nname=local\n' >"$home/serve.conf"
+    printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nname=local\nkind=installed\n' >"$home/serve.conf"
     printf 'host.docker.internal ssh-ed25519 LOCALHOSTKEY\n' >"$home/serve.known_hosts"
     printf 'ssh-ed25519 %s codeo-serve\n' "$pubkey_blob" >"$POOL_CTL/pub"
     answer linux b
@@ -293,6 +293,64 @@ t_remove_unreachable_host_warns_and_still_removes() {
     [[ ! -s "$home/pool.conf" ]] || fail "the entry is still there: $(cat "$home/pool.conf")"
 }
 
+t_add_refuses_a_duplicate_address_and_port() {
+    reset
+    run_pool add b eng@10.0.0.5
+    answer linux c
+    run_pool add c eng@10.0.0.5
+    [[ "$rc" == 1 && "$err" == *"pool: 10.0.0.5:22 is already in the pool as b"* ]] || fail "same address and port: rc=$rc err=$err"
+    [[ "$(<"$home/pool.conf")" == "b eng 10.0.0.5 22" ]] || fail "pool.conf changed: $(<"$home/pool.conf")"
+    answer linux d
+    run_pool add d eng@10.0.0.5:2200
+    [[ "$rc" == 0 ]] || fail "another port was refused: $err"
+}
+
+t_add_guards_a_missing_trailing_newline() {
+    reset
+    printf 'b eng 10.0.0.5 22' >"$home/pool.conf"
+    printf '10.0.0.5 ssh-ed25519 %s' "$hostkey_blob" >"$home/pool.known_hosts"
+    answer linux c
+    run_pool add c eng@10.0.0.6
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$home/pool.conf")" == $'b eng 10.0.0.5 22\nc eng 10.0.0.6 22' ]] || fail "pool.conf: $(<"$home/pool.conf")"
+    [[ "$(wc -l <"$home/pool.known_hosts" | tr -d ' ')" == 2 ]] || fail "pool.known_hosts: $(<"$home/pool.known_hosts")"
+}
+
+t_add_refuses_wsl1() {
+    reset
+    answer wsl1 b
+    run_pool add b eng@10.0.0.5
+    [[ "$rc" == 1 && "$err" == *"WSL1"*"not supported"* ]] || fail "rc=$rc err=$err"
+    [[ ! -e "$home/pool.conf" ]] || fail "an entry was written"
+    [[ "$err" == *"codeo serve deauthorize ssh-ed25519 $pubkey_blob"* ]] || fail "no manual deauthorize line: $err"
+}
+
+t_an_authorize_only_machine_has_no_local_entry() {
+    reset
+    printf 'repo_url=x\nuser=eng\nport=22\nowner=tester\nname=box\n' >"$home/serve.conf"
+    run_pool add b eng@10.0.0.5
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    run_pool hosts
+    [[ "$out" == "b eng@10.0.0.5:22" ]] || fail "hosts: $out"
+    [[ "$(<"$POOL_CTL/run_stdin")" == $'1\nb eng 10.0.0.5 22\n'* ]] || fail "stdin: $(<"$POOL_CTL/run_stdin")"
+}
+
+t_a_lone_install_writes_no_pool_conf() {
+    reset
+    run_pool sync
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$POOL_CTL/run_stdin")" == $'0\nhost.docker.internal ssh-ed25519 LOCALHOSTKEY' ]] || fail "stdin: $(<"$POOL_CTL/run_stdin")"
+    run_pool hosts
+    [[ "$out" == "local eng@host.docker.internal:22" ]] || fail "hosts: $out"
+}
+
+t_add_after_install_writes_the_local_line() {
+    reset
+    run_pool add b eng@10.0.0.5
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    [[ "$(<"$POOL_CTL/run_stdin")" == $'2\nlocal eng host.docker.internal 22\nb eng 10.0.0.5 22\n'* ]] || fail "stdin: $(<"$POOL_CTL/run_stdin")"
+}
+
 t_hosts_lists_local_and_pool() {
     reset
     run_pool add b eng@10.0.0.5
@@ -386,8 +444,9 @@ t_add_sync_failure_restores_the_pool_files() {
 t_remove_keeps_shared_host_key_and_authorization() {
     reset
     run_pool add b eng@10.0.0.5
-    answer linux c
-    run_pool add c eng@10.0.0.5
+    # add refuses a second name for one address and port, so a hand-edited pool.conf makes the shared entry.
+    printf 'c eng 10.0.0.5 22\n' >>"$home/pool.conf"
+    printf '10.0.0.5 ssh-ed25519 %s\n' "$hostkey_blob" >>"$home/pool.known_hosts"
     : >"$POOL_CALLS"
     run_pool remove b
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
@@ -658,6 +717,12 @@ t_help_and_usage() {
 }
 
 cases=(
+    t_add_refuses_a_duplicate_address_and_port
+    t_add_guards_a_missing_trailing_newline
+    t_add_refuses_wsl1
+    t_an_authorize_only_machine_has_no_local_entry
+    t_a_lone_install_writes_no_pool_conf
+    t_add_after_install_writes_the_local_line
     t_local_has_counts_a_legacy_container_only_when_it_is_mine
     t_sync_chowns_to_the_keys_owner
     t_add_derives_the_public_key_from_the_volume_only
