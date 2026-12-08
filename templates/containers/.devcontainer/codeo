@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 55
+# codeo-template: 56
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -3023,7 +3023,6 @@ Otherwise, the status of the script that ran.
 .SH ENVIRONMENT
 The dev container image is built from the first of these that applies: \fBCODEO_CONTEXT\fR; then the local checkout, when \fBcodeo\fR runs in a clone of this repository that has \fB.devcontainer/Dockerfile\fR and is on the branch being built (on the base branch for \fBcodeo home\fR, on the issue's branch for \fBcodeo issue\fR), and \fBCODEO_REPO_URL\fR is not set; then the remote.
 The build says which source it used.
-.PP
 .TP
 .B CODEO_HOME
 The directory holding the scripts and sandbox clones (default \fB~/@CODENAME@\fR).
