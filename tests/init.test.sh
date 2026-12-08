@@ -29,7 +29,10 @@ esac
 exit 0
 STUB
 chmod +x "$work/bin/gh"
-export PATH="$work/bin:$PATH"
+# A real agy may sit on this machine's PATH; no case may reach it (doctor's agy row runs `agy usage`).
+# shellcheck source=fixtures/path-without.sh
+source "$plugin_root/tests/fixtures/path-without.sh"
+export PATH="$work/bin:$(path_without "$work/realpath" agy)"
 # Doctor prints its image row only inside a container, and compares the container's image with the scratch
 # project's own Dockerfile, which never matches. Point the container markers at files that do not exist so
 # no case reads the host's state; the row is covered by tests/doctor.test.sh and tests/image-check.test.sh.
