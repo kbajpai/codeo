@@ -36,6 +36,18 @@ Each skill asks `.devcontainer/scripts/role.sh --check <skill>` first, and the a
 
 `/codeo:doctor` and `/codeo:setup` are outside the guard. A host checkout is `home`, `issue:<N>` or `stray`; only a hosted web session and a container in an unrelated folder are `unguarded`.
 
+## Trust boundaries
+
+Three overrides change what the role guard decides. Each is read from the environment of the process that runs the check, and none is authentication: the guard is a convenience that keeps a skill out of the wrong checkout, not a lock against the engineer who runs it.
+
+| Override | Effect | Used by |
+|---|---|---|
+| `CLAUDE_CODE_REMOTE=true` | every skill runs, whatever the folder or the role | the hosted web session, which has no clone named `<codename>-home` |
+| `CODEO_DOCKERENV` | replaces the file the guard looks for to decide it is in a container (default `/.dockerenv`) | the tests |
+| `CODEO_CONTAINERENV` | replaces the second such file (default `/run/.containerenv`) | the tests |
+
+A container is claimed when either file exists; a missing path on both claims a host. A refusal the guard gives is lifted by setting one of these, so they belong to the engineer's own environment and to nothing a skill, a hook or a repository sets on the engineer's behalf.
+
 ## The edit guard
 
 A plugin hook, `hooks/home-guard.sh` (registered in `hooks/hooks.json`), refuses a change to the project in a checkout whose role is `home`, `stale:?` or `stray`, so the work goes through an issue: `/codeo:issue`, then `codeo issue <N>`, then the work in that issue's checkout. It asks the checkout's own `.devcontainer/scripts/role.sh` for the role, run with `bash` (it need not be executable), and keeps no copy of its rules. It judges only the session's project (`$CLAUDE_PROJECT_DIR`, else the directory the session runs in) and that project's worktrees; an edit, a `git -C` target or a `cd` target in any other repository is not judged, and that repository's `role.sh` is never run. A refusal is one line naming the role and the way out.
