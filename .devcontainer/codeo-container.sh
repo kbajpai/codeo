@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 29
+# codeo-template: 30
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -247,15 +247,13 @@ request_login() {
 # named for the GitHub login.
 os_user() { id -un 2>/dev/null || true; }
 
-# owner_is_mine <label>: succeed when an owner label names the caller: their GitHub login (in any case) or their OS user.
+# owner_is_mine <label>: succeed when an owner label is the caller's GitHub login (in any case).
 owner_is_mine() {
-    local a b os
+    local a b
     b=$(owner_raw) || exit 1
     a=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
     b=$(printf '%s' "$b" | LC_ALL=C tr '[:upper:]' '[:lower:]')
-    [[ "$a" != "$b" ]] || return 0
-    os=$(os_user)
-    [[ -n "$os" && "$1" == "$os" ]]
+    [[ "$a" == "$b" ]]
 }
 
 # owner_slug <raw>: print the owner as a name part: lowercase, each run of anything but a-z and 0-9 one -, no leading

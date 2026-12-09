@@ -733,9 +733,9 @@ container_made_before_this_change_is_found() {
     echo running >"$ow_dir/state.codeo-carol-12"
     echo carol >"$ow_dir/owner.codeo-carol-12"
     STUB_OSUSER=carol ow_run Bob.Smith shell 12
-    ((ow_rc == 0)) || fail "own OS-user container: exited $ow_rc: $ow_err"
-    grep -q '^exec -i -w /workspaces/codeo-12 codeo-carol-12 bash -l$' "$ow_dir/calls" || fail "no exec into codeo-carol-12: $(<"$ow_dir/calls")"
-    [[ "$(grep -c 'note: ' <<<"$ow_err")" == 1 ]] || fail "not exactly one note: $ow_err"
+    ((ow_rc == 1)) || fail "OS-user label: exited $ow_rc, not 1"
+    [[ "$ow_err" == *"codeo-carol-12 belongs to carol; nothing was touched"* ]] || fail "OS-user label stderr: $ow_err"
+    ow_nothing_changed
     ow_setup oldname_login
     echo missing >"$ow_dir/state.codeo-bob-smith-12"
     echo running >"$ow_dir/state.codeo-carol-12"
@@ -750,6 +750,36 @@ container_made_before_this_change_is_found() {
     ((ow_rc == 1)) || fail "foreign label: exited $ow_rc, not 1"
     [[ "$ow_err" == *"codeo-carol-12 belongs to dave; nothing was touched"* ]] || fail "foreign label stderr: $ow_err"
     ow_nothing_changed
+}
+
+# owner_is_mine_of <file> <label> <login> <osuser>: the exit status of owner_is_mine <label> in <file> for the caller <login>, whose OS user is <osuser>.
+owner_is_mine_of() {
+    local file=$1 label=$2 login=$3 osu=$4 d="$scratch/oim"
+    mkdir -p "$d"
+    printf '#!/bin/bash\necho "%s"\n' "$login" >"$d/gh"
+    printf '#!/bin/bash\necho "%s"\n' "$osu" >"$d/id"
+    chmod +x "$d/gh" "$d/id"
+    ln -sf "$(command -v tr)" "$d/tr"
+    PATH="$d" CODEO_OWNER='' "$bash_abs" -c 'die() { echo "$*" >&2; exit 1; }; eval "$1"; eval "$2"; eval "$3"; eval "$4"; owner_is_mine "$5"' _ \
+        "$(fn_body owner_raw "$file")" "$(fn_body owner_slug "$file")" "$(fn_body owner_is_mine "$file")" "$(fn_body os_user "$file")" "$label" >/dev/null 2>&1
+}
+
+a_label_naming_the_os_user_is_not_mine() {
+    local f rc
+    for f in "$script" "$repo/.devcontainer/codeo"; do
+        rc=0
+        owner_is_mine_of "$f" carol bob carol || rc=$?
+        ((rc != 0)) || fail "${f##*/}: a label naming the OS user counted as mine"
+    done
+}
+
+owner_is_mine_ignores_case() {
+    local f rc
+    for f in "$script" "$repo/.devcontainer/codeo"; do
+        rc=0
+        owner_is_mine_of "$f" Alice alice bob || rc=$?
+        ((rc == 0)) || fail "${f##*/}: Alice was not mine for the login alice"
+    done
 }
 
 # login_from_serve: the option codeo serve passes takes the login from serve.conf, never from gh; without it gh is asked; with
@@ -813,7 +843,7 @@ credentials_in_the_repo_url_never_reach_a_label_or_a_message() {
     done
 }
 
-cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused volume_refusal_names_removal_only_for_the_callers_own override_volume_refusal_does_not_say_it_is_yours own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
+cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused volume_refusal_names_removal_only_for_the_callers_own override_volume_refusal_does_not_say_it_is_yours own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found a_label_naming_the_os_user_is_not_mine owner_is_mine_ignores_case login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
 for current in "${cases[@]}"; do
     "$current"
 done

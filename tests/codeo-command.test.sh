@@ -3997,16 +3997,16 @@ t_rm_with_a_failing_gh_names_the_keychain_fix() {
     expect_no_docker_change
 }
 
-t_rm_finds_a_container_named_for_the_os_user() {
+t_rm_refuses_a_container_labelled_with_the_os_user() {
     cm_setup "$current"
     rm_stubs
     echo codeo-carol-5 >"$cm_dir/psnames"
     echo "volume codeo-carol-5" >"$cm_dir/mounts"
     echo carol >"$cm_dir/owner"
     STUB_OSUSER=carol cm_run rm 5
-    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
-    expect_call "docker rm -f codeo-carol-5"
-    [[ "$(grep -c 'note: ' <<<"$cm_err")" -eq 1 ]] || fail "not one note: $cm_err"
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$cm_err" == *"belongs to carol"* ]] || fail "stderr: $cm_err"
+    expect_no_docker_change
     cm_setup "$current-foreign"
     rm_stubs
     echo codeo-carol-5 >"$cm_dir/psnames"
@@ -5681,7 +5681,7 @@ cases=(
     t_override_with_old_tracker_names_update
     t_rm_without_a_login_refuses
     t_rm_with_a_failing_gh_names_the_keychain_fix
-    t_rm_finds_a_container_named_for_the_os_user
+    t_rm_refuses_a_container_labelled_with_the_os_user
     t_rm_refuses_when_the_owner_cannot_be_read
     t_rm_finds_own_container
     t_rm_finds_legacy_container
