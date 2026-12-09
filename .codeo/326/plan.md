@@ -89,6 +89,7 @@ Overlap printed by `overlap.sh`: `glob:scripts/review.sh`, `glob:lib/config-keys
 **Options:** sequence after #322 (recommended) · proceed and coordinate (say who rebases) · re-scope.
 
 **Answer:**
+Go with your picks (engineer, 2026-12-09, in the session). Sequence after #322 (recommended option).
 
 ### Q8 — #325 overlaps on `docs/review-engine.md` and the agy fixtures: proceed, sequence after it, or re-scope?
 
@@ -98,6 +99,7 @@ Overlap printed by `overlap.sh`: `glob:docs/review-engine.md`, `glob:tests/agy-f
 **Options:** proceed and coordinate (recommended) · sequence after #325 · re-scope.
 
 **Answer:**
+Go with your picks (engineer, 2026-12-09, in the session). Proceed and coordinate (recommended option).
 
 ## Notes
 
@@ -110,7 +112,7 @@ Overlap printed by `overlap.sh`: `glob:docs/review-engine.md`, `glob:tests/agy-f
 files:      scripts/review.sh, scripts/spec-tests.sh, lib/review/**, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/implement/SKILL.md, docs/review-engine.md, docs/skills.md, docs/skills-inventory.md, docs/configuration.md, docs/dossier.md, docs/plans/2026-12-09-agy-context-map-spec-tests-326.md, tests/review.test.sh, tests/spec-tests.test.sh, tests/agy-roles.test.sh, tests/agy-cue.test.sh, tests/agy-fixtures.test.sh, tests/dossier-check.test.sh, tests/init-skill.test.sh, tests/implement-skill.test.sh, tests/review-docs.test.sh, tests/fixtures/agy/**, tests/fixtures/skills-inventory.rules.sha256, changelog.d/326.md
 wiki:       none
 exclusive:  skill:init, skill:implement
-sequenced:  none
+sequenced:  after #322 — both add a review.sh point with its own schema and prompt, so this plan reuses #322's mechanism (Q7); beside #325 — docs/review-engine.md and the agy fixtures, whichever branch is behind rebases, documentation last (Q8)
 ```
 
 ## Outcome
