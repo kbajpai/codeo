@@ -341,6 +341,40 @@ refuses_a_stage_directory_inside_the_repository() {
     assert_eq tree "$tree_before" "$(tree_of "$repo")"
 }
 
+land_never_writes_through_a_link_that_appears_at_the_create() {
+    local repo shim real_ln
+    repo=$(new_repo)
+    real_ln=$(command -v ln)
+    answer "$scratch/a.json" tests/a.sh one tests/b.sh two
+    run_in "$repo" stage "$scratch/a.json" "$scratch/st12"
+    assert_eq rc-stage 0 "$rc"
+    # A ln wrapper that plants a link to /dev/null at the destination of the second file just
+    # before the real ln runs, as another process could in the window after the checks.
+    shim="$scratch/shim12"
+    mkdir "$shim"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\ndest="${@: -1}"\n[[ "$dest" != */tests/b.sh ]] || %s -s /dev/null "$dest"\nexec %s "$@"\n' "$real_ln" "$real_ln" > "$shim/ln"
+    chmod +x "$shim/ln"
+    rc=0
+    (cd "$repo" && PATH="$shim:$PATH" bash "$script" land "$scratch/st12") > "$scratch/out" 2> "$scratch/err" || rc=$?
+    err=$(cat "$scratch/err")
+    assert_eq rc 1 "$rc"
+    assert_eq msg "codeo: spec tests refused — tests/b.sh: file already exists" "$err"
+    assert_eq link-kept yes "$([[ "$(readlink "$repo/tests/b.sh")" == /dev/null ]] && echo yes || echo no)"
+    assert_eq a-rolled-back no "$([[ -e "$repo/tests/a.sh" ]] && echo yes || echo no)"
+    assert_eq no-temp-files "tests/b.sh" "$(cd "$repo" && find tests -type f -o -type l)"
+}
+
+refuses_an_existing_dash_stage_directory_inside_the_repository() {
+    local repo
+    repo=$(new_repo)
+    mkdir "$repo/-x"
+    answer "$scratch/a.json" tests/a.sh one
+    run_in "$repo" stage "$scratch/a.json" -x
+    assert_eq rc 1 "$rc"
+    assert_eq msg yes "$([[ "$err" == "codeo: spec tests refused — -x: stage directory is inside the repository" ]] && echo yes || echo no)"
+}
+
 usage_errors_exit_2() {
     local repo
     repo=$(new_repo)
@@ -354,7 +388,7 @@ usage_errors_exit_2() {
     assert_eq bogus 2 "$rc"
 }
 
-for c in stage_prints_a_diff_and_leaves_the_repository_untouched land_copies_after_stage_and_leaves_files_unstaged land_without_stage_is_refused refuses_absolute_dotdot_and_backslash_paths refuses_a_path_outside_every_suite_path refuses_dot_git_and_dot_codeo_paths refuses_an_existing_file_at_stage_and_again_at_land refuses_a_path_through_a_symlinked_directory refuses_duplicate_paths_and_empty_content refuses_when_no_suite_is_configured refuses_more_than_20_files stage_refusal_names_the_first_bad_path land_is_all_or_nothing usage_errors_exit_2 refuses_more_than_100000_bytes_in_all_and_accepts_exactly_100000 refuses_a_dangling_symlink_at_the_final_component refuses_git_and_codeo_parts_anywhere_and_git_control_files refuses_a_path_that_nests_inside_another_in_the_answer operands_that_start_with_a_dash_are_not_options refuses_a_stage_directory_inside_the_repository; do
+for c in stage_prints_a_diff_and_leaves_the_repository_untouched land_copies_after_stage_and_leaves_files_unstaged land_without_stage_is_refused refuses_absolute_dotdot_and_backslash_paths refuses_a_path_outside_every_suite_path refuses_dot_git_and_dot_codeo_paths refuses_an_existing_file_at_stage_and_again_at_land refuses_a_path_through_a_symlinked_directory refuses_duplicate_paths_and_empty_content refuses_when_no_suite_is_configured refuses_more_than_20_files stage_refusal_names_the_first_bad_path land_is_all_or_nothing usage_errors_exit_2 refuses_more_than_100000_bytes_in_all_and_accepts_exactly_100000 refuses_a_dangling_symlink_at_the_final_component refuses_git_and_codeo_parts_anywhere_and_git_control_files refuses_a_path_that_nests_inside_another_in_the_answer operands_that_start_with_a_dash_are_not_options refuses_a_stage_directory_inside_the_repository land_never_writes_through_a_link_that_appears_at_the_create refuses_an_existing_dash_stage_directory_inside_the_repository; do
     case_desc=$c
     "$c"
 done

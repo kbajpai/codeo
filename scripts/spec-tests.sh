@@ -44,7 +44,7 @@ refuse() {
 load_globs() {
     root=$CODEO_PROJECT_ROOT
     [[ -n "$root" ]] || codeo_die "not inside a git repository"
-    root=$(cd "$root" && pwd -P)
+    root=$(cd -- "$root" && pwd -P)
     globs=$(codeo_cfg '.suites[]?.paths[]?') || refuse "(none)" "no suite with paths is configured in .codeo/config.json"
 }
 
@@ -92,7 +92,7 @@ check_path() {
             [[ ! -L "$cur" ]] || refuse "$path" "path goes through a symlink"
             [[ -e "$cur" ]] || break
             [[ -d "$cur" ]] || refuse "$path" "a parent of the path is not a directory"
-            [[ "$(cd "$cur" && pwd -P)" == "$cur" ]] || refuse "$path" "path leaves the repository through a link"
+            [[ "$(cd -- "$cur" && pwd -P)" == "$cur" ]] || refuse "$path" "path leaves the repository through a link"
         done
     fi
 }
@@ -121,7 +121,7 @@ cmd_stage() {
     load_globs
     anc=$stage
     while [[ ! -d "$anc" ]]; do anc=$(dirname -- "$anc"); done
-    anc=$(cd "$anc" && pwd -P)
+    anc=$(cd -- "$anc" && pwd -P)
     [[ "$anc" != "$root" && "$anc" != "$root"/* ]] || refuse "$stage" "stage directory is inside the repository"
     for ((i = 0; i < n; i++)); do
         path=$(jq -j ".files[$i].path" "$answer")
@@ -172,8 +172,10 @@ cmd_land() {
     done
     # Copy; any failure undoes what was copied, so a land is all or nothing.
     local copied=() made=()
+    local tmp='' dest
     rollback() {
         local f d
+        [[ -z "$tmp" ]] || rm -f -- "$tmp"
         for f in ${copied[@]+"${copied[@]}"}; do rm -f -- "$root/$f"; done
         for ((d = ${#made[@]} - 1; d >= 0; d--)); do rmdir -- "${made[$d]}" 2> /dev/null || true; done
     }
@@ -195,16 +197,29 @@ cmd_land() {
                 fi
             done
         fi
-        # Create the file exclusively first (noclobber: a file or dangling link that appeared since the
-        # check is refused, never written through); only a file this run created is tracked and removed.
-        if [[ -e "$root/$path" || -L "$root/$path" ]] || ! (set -o noclobber && : > "$root/$path") 2> /dev/null; then
-            rollback
-            refuse "$path" "file already exists"
-        fi
-        copied+=("$path")
-        if ! cat -- "$stage/files/$path" > "$root/$path" 2> /dev/null; then
+        # Write the content to a temp file beside the destination, then hard-link it into place: ln
+        # fails when the destination exists in any form (a link or a special file included) and never
+        # follows it, so nothing that appeared since the check is written through or replaced. Only a
+        # destination this run linked is tracked, so a rollback removes nothing else.
+        dest=$root/$path
+        tmp=$(mktemp "$(dirname -- "$dest")/.spec-tests.XXXXXX") || {
             rollback
             refuse "$path" "could not write the file"
+        }
+        if ! cat -- "$stage/files/$path" > "$tmp" 2> /dev/null; then
+            rollback
+            refuse "$path" "could not write the file"
+        fi
+        if ln -- "$tmp" "$dest" 2> /dev/null; then
+            rm -f -- "$tmp"
+            tmp=
+            copied+=("$path")
+        else
+            rollback
+            if [[ -e "$dest" || -L "$dest" ]]; then
+                refuse "$path" "file already exists"
+            fi
+            refuse "$path" "could not create the file"
         fi
     done
     for path in "${paths[@]}"; do
