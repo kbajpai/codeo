@@ -201,6 +201,7 @@ codeowners_covers() {
     esac
     set -f
     while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%$'\r'}
         read -r pat rest <<<"$line"
         [[ -z $pat || $pat == \#* ]] && continue
         re=$(codeowners_pattern_regex "$pat")

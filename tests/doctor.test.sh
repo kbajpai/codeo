@@ -567,6 +567,8 @@ doctor_ruleset_review_requires_codeowners_paths() {
     grep -qxF 'fail ruleset-review: CODEOWNERS lacks an entry for /.github/' <<<"$out" || fail "no .github failure: $out"
     GH_CODEOWNERS_BODY=$'# /.github/ @me\n/.github/x @me\n/.codeo/config.json\n' run
     grep -qxF 'fail ruleset-review: CODEOWNERS lacks an entry for /.github/, /.codeo/config.json' <<<"$out" || fail "comment or ownerless line accepted: $out"
+    GH_CODEOWNERS_BODY=$'* @a\r\n/.github/\r\n/.codeo/config.json @a\r\n' run
+    grep -qxF 'fail ruleset-review: CODEOWNERS lacks an entry for /.github/' <<<"$out" || fail "a CRLF ownerless line left the path owned: $out"
     GH_CODEOWNERS_NOBODY=1 run
     grep -q '^fail ruleset-review: .*cannot read' <<<"$out" || fail "an unreadable body passed: $out"
     run
