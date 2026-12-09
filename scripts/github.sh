@@ -13,7 +13,8 @@
 #
 #   Verbs: issue view|assignee-add|assignee-remove|search|list-all, issue-types (prints nothing
 #   when the owner is a user, who has none), user login|whoami (whoami: <login><TAB><type>, a person only),
-#   pr list-for-branch|view|get|reviews|comments|review-comments|checks|create [--draft]|comment, run list,
+#   pr list-for-branch|view|get|files|reviews|comments|review-comments|checks|create [--draft]|comment
+#   (files <N>: the changed paths, one per line), run list,
 #   workflow dispatch <workflow-file> <ref> (prints nothing on success; the ref must carry the
 #   workflow file and the caller needs `actions: write`), label list | label create <name>
 #   (prints nothing on success; an existing label fails),
@@ -190,6 +191,12 @@ case $group in
                 [[ -n $out ]] || die "pr get $n: empty response"
                 printf '%s\n' "$out"
                 ;;
+            files)
+                # The paths a PR changes (each page of the paginated list), one per line; a rename prints its new path only.
+                n=${1:?pr number}
+                out=$(gh api --paginate -X GET "repos/$repo/pulls/$n/files" -q '.[].filename') || die "pr files $n: GET failed"
+                [[ -z $out ]] || printf '%s\n' "$out"
+                ;;
             reviews) n=${1:?pr number}; out=$(gh api "repos/$repo/pulls/$n/reviews") || die "pr reviews $n: GET failed"; printf '%s\n' "$out" ;;
             comments) n=${1:?pr number}; out=$(gh api "repos/$repo/issues/$n/comments") || die "pr comments $n: GET failed"; printf '%s\n' "$out" ;;
             review-comments) n=${1:?pr number}; out=$(gh api "repos/$repo/pulls/$n/comments") || die "pr review-comments $n: GET failed"; printf '%s\n' "$out" ;;
@@ -309,6 +316,6 @@ case $group in
         esac
         ;;
     *)
-        die "usage: github.sh issue view|assignee-add|assignee-remove|search|list-all | issue-types | user login | pr list-for-branch|view|get|reviews|comments|review-comments|checks|create|comment | run list | workflow dispatch | label list|create | ref put|delete"
+        die "usage: github.sh issue view|assignee-add|assignee-remove|search|list-all | issue-types | user login | pr list-for-branch|view|get|files|reviews|comments|review-comments|checks|create|comment | run list | workflow dispatch | label list|create | ref put|delete"
         ;;
 esac

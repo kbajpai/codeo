@@ -17,15 +17,33 @@
 #   wiki.sh check <pages.json>      exit 0 silent when the pages document may be written; otherwise exit 14 and
 #                                   one line "codeo: wiki pages refused — <first problem>". Reads the allowed
 #                                   names from pages.md beside the document.
+#   wiki.sh touched <N>             exit 0 and print "touched" when pull request <N> changes a file under the docs
+#                                   dir other than <docs>/plans/; exit 1 and print nothing when it does not; exit 2
+#                                   and one "codeo:" line when the file list cannot be read.
+#   wiki.sh clone <dir>             clone the wiki (remote= of settings) into <dir>, which must not exist or be
+#                                   empty. A wiki with no repository yet exits 20 with one line saying so.
+#   wiki.sh diff <pages.json> <clone>
+#                                   run check, then make the clone's top-level *.md files the answer's pages (a
+#                                   page not in the answer is deleted) and print the stat and the full diff, new
+#                                   files included. Exit 0 when something changed, else 1 and "wiki: no change".
+#                                   Writes nothing outside the clone and nothing under its .git but the index.
+#   wiki.sh publish <clone> --confirmed
+#                                   commit the clone's changes as "docs(wiki): refresh from <base> at <short sha>"
+#                                   with the identity git already has, push HEAD, print "wiki: published <n>
+#                                   page(s) at <sha>". Without --confirmed: exit 2, nothing done. Nothing to
+#                                   commit: exit 1 and "wiki: no change". A refused push exits 21.
+#   wiki.sh clean <dir>             remove a clone or stage directory made by mktemp -d directly under the
+#                                   temp directory; refuses anything else (exit 2).
 #
-# Exit codes: 0 done; 2 a usage error or a setting that is not valid; 14 check refused the pages;
-# 10-15 as review.sh; 1 any other failure.
+# Exit codes: 0 done; 2 a usage error or a setting that is not valid; 14 check refused the pages; 20 the wiki has
+# no repository yet; 21 the wiki push was refused; 10-15 as review.sh; 1 any other failure. A "no" to a
+# publication is the absence of the publish call: nothing here pushes but publish --confirmed.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
 usage() {
-    echo "usage: wiki.sh settings | stage <dir> [<clone>] [--fresh] | generate <dir> | check <pages.json>" >&2
+    echo "usage: wiki.sh settings | stage <dir> [<clone>] [--fresh] | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed | clean <dir>" >&2
     exit 2
 }
 
@@ -243,7 +261,182 @@ check() {
     [[ -z "$problem" ]] || refused "$problem"
 }
 
+# touched <N>
+touched() {
+    [[ $# -eq 1 && "$1" =~ ^[0-9]+$ ]] || usage
+    local files docs f
+    files=$(bash "$CODEO_PLUGIN_ROOT/scripts/github.sh" pr files "$1" 2> /dev/null) || {
+        echo "codeo: cannot read the files of pull request $1" >&2
+        exit 2
+    }
+    docs=$(codeo_docs_dir)
+    docs=${docs%/}
+    docs=${docs#./}
+    while IFS= read -r f; do
+        [[ -n "$f" ]] || continue
+        if [[ -z "$docs" || "$docs" == . ]]; then
+            [[ "$f" != plans/* ]] || continue
+        else
+            [[ "$f" == "$docs"/* && "$f" != "$docs"/plans/* ]] || continue
+        fi
+        echo touched
+        return 0
+    done <<< "$files"
+    return 1
+}
+
+# net_git <git args>: git with no credential prompt and a time limit.
+net_git() {
+    if command -v timeout > /dev/null 2>&1; then
+        GIT_TERMINAL_PROMPT=0 timeout 60 git "$@"
+    else
+        GIT_TERMINAL_PROMPT=0 git "$@"
+    fi
+}
+
+first_line() { sed -n '/[^[:space:]]/{p;q;}' <<< "$1"; }
+
+clone() {
+    [[ $# -eq 1 && -n "$1" ]] || usage
+    local dir=$1 owner name url errs
+    if [[ -e "$dir" ]]; then
+        [[ -d "$dir" && ! -L "$dir" && -z "$(ls -A -- "$dir")" ]] || {
+            echo "codeo: $dir exists and is not an empty directory" >&2
+            exit 2
+        }
+    fi
+    owner=$(codeo_cfg_required .repo.owner)
+    name=$(codeo_cfg_required .repo.name)
+    url=https://github.com/$owner/$name.wiki.git
+    net_git ls-remote -q -- "$url" HEAD > /dev/null 2>&1 || {
+        printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:wiki again\n" "$owner" "$name" >&2
+        exit 20
+    }
+    errs=$(net_git clone -q -- "$url" "$dir" 2>&1 > /dev/null) || {
+        echo "codeo: cannot clone the wiki — $(first_line "$errs")" >&2
+        exit 1
+    }
+}
+
+# clone_dir <path>: succeeds for a git work tree that is not the project itself.
+require_clone() {
+    local real root
+    [[ -d "$1/.git" && ! -L "$1" ]] || {
+        echo "codeo: not a wiki clone: $1" >&2
+        exit 2
+    }
+    real=$(cd -- "$1" && pwd -P)
+    root=$(cd -- "$CODEO_PROJECT_ROOT" && pwd -P)
+    [[ "$real" != "$root" ]] || {
+        echo "codeo: refusing to treat the project itself as a wiki clone" >&2
+        exit 2
+    }
+}
+
+diff_pages() {
+    [[ $# -eq 2 ]] || usage
+    local doc=$1 clone=$2 n f
+    check "$doc"
+    require_clone "$clone"
+    # Names are validated by check: no slash, no "..", no leading dot, no whitespace.
+    find "$clone" -maxdepth 1 \( -type f -o -type l \) -name '*.md' -delete
+    while IFS= read -r n; do
+        jq -j --arg n "$n" '.pages[] | select(.name == $n) | .content' "$doc" > "$clone/$n.md"
+    done < <(jq -r '.pages[].name' "$doc")
+    git -C "$clone" add -N -- . 2> /dev/null || true
+    if [[ -z "$(git -C "$clone" status --porcelain)" ]]; then
+        echo "wiki: no change"
+        return 1
+    fi
+    f=$(git -C "$clone" --no-pager diff --no-ext-diff --stat HEAD)
+    printf '%s\n\n' "$f"
+    git -C "$clone" --no-pager diff --no-ext-diff HEAD
+}
+
+publish() {
+    local clone='' confirmed=0 arg
+    for arg in "$@"; do
+        case "$arg" in
+            --confirmed) confirmed=1 ;;
+            *) if [[ -z "$clone" ]]; then clone=$arg; else usage; fi ;;
+        esac
+    done
+    [[ -n "$clone" ]] || usage
+    [[ $confirmed -eq 1 ]] || {
+        echo "codeo: publishing the wiki needs --confirmed, after the engineer has seen the diff and said yes" >&2
+        exit 2
+    }
+    require_clone "$clone"
+    local base short errs count
+    base=$(codeo_base_branch)
+    short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short "origin/$base" 2> /dev/null) \
+        || short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short HEAD) || codeo_die "cannot name the project commit"
+    git -C "$clone" add -A
+    if git -C "$clone" diff --cached --quiet; then
+        echo "wiki: no change"
+        return 1
+    fi
+    # useConfigOnly: the identity git is configured with, never one guessed from the host name.
+    errs=$(git -C "$clone" -c user.useConfigOnly=true commit -q -m "docs(wiki): refresh from $base at $short" 2>&1) || {
+        echo "codeo: cannot commit to the wiki clone (is user.name and user.email set?) — $(first_line "$errs")" >&2
+        exit 1
+    }
+    errs=$(net_git -C "$clone" push -q origin HEAD 2>&1) || {
+        echo "codeo: the wiki push was refused — $(first_line "$errs")" >&2
+        exit 21
+    }
+    count=$(find "$clone" -maxdepth 1 -type f -name '*.md' | wc -l | tr -d ' ')
+    printf 'wiki: published %s page(s) at %s\n' "$count" "$(git -C "$clone" rev-parse --short HEAD)"
+}
+
+clean() {
+    [[ $# -eq 1 && -n "$1" ]] || usage
+    local dir=${1%/} tmp real root
+    [[ -d "$dir" && ! -L "$dir" ]] || {
+        echo "codeo: not a directory to clean: $1" >&2
+        exit 2
+    }
+    tmp=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
+    real=$(cd -- "$dir" && pwd -P)
+    [[ "$(dirname -- "$real")" == "$tmp" && "$real" != "$tmp" ]] || {
+        echo "codeo: refusing to remove $1: not a directory made by mktemp -d directly under $tmp" >&2
+        exit 2
+    }
+    root=$(cd -- "$CODEO_PROJECT_ROOT" && pwd -P)
+    [[ "$root/" != "$real/"* ]] || {
+        echo "codeo: refusing to remove $1: it holds the project" >&2
+        exit 2
+    }
+    rm -rf -- "$real"
+}
+
 case "${1:-}" in
+    touched)
+        shift
+        rc=0
+        touched "$@" || rc=$?
+        exit "$rc"
+        ;;
+    clone)
+        shift
+        clone "$@"
+        ;;
+    diff)
+        shift
+        rc=0
+        diff_pages "$@" || rc=$?
+        exit "$rc"
+        ;;
+    publish)
+        shift
+        rc=0
+        publish "$@" || rc=$?
+        exit "$rc"
+        ;;
+    clean)
+        shift
+        clean "$@"
+        ;;
     settings)
         [[ $# -eq 1 ]] || usage
         settings

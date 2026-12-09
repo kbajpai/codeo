@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises scripts/wiki.sh (settings, stage, generate, check) on a scratch repository with a bare
+# Exercises scripts/wiki.sh (settings, stage, generate, check, touched, clone, diff, publish, clean) on a scratch repository with a bare
 # origin, the stub agy in tests/fixtures/agy and a scratch extension-point registry (the real one
 # gets its wiki rows in a later task). Calls no real agy and makes no network call.
 #
@@ -353,7 +353,316 @@ check_refuses_invalid_utf8_and_other_documents() {
     assert_eq no-list-exit 1 "$rc"
 }
 
-for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_refuses_invalid_utf8_and_other_documents; do
+# A stand-in gh for github.sh's `pr files`: prints $GH_FILES, or fails when it is missing. Never reaches a network.
+ghbin="$scratch/ghbin"
+mkdir -p "$ghbin"
+cat > "$ghbin/gh" <<'GH'
+#!/usr/bin/env bash
+[[ "${1:-}" == api && "$*" == *"/pulls/"*"/files"* && -f "${GH_FILES:-/nonexistent}" ]] || { echo "gh-stub: no file list for: $*" >&2; exit 1; }
+cat "$GH_FILES"
+GH
+chmod +x "$ghbin/gh"
+PATH="$ghbin:$PATH"
+export PATH
+
+touched_when_a_docs_page_is_in_the_list() {
+    local repo origin
+    new_repo
+    export GH_FILES="$scratch/files.txt"
+    printf 'src/a.sh\ndocs/guide/setup.md\n' > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq nested-exit 0 "$rc"
+    assert_eq nested-out touched "$out"
+    printf 'docs/top.md\n' > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq top-exit 0 "$rc"
+    assert_eq top-out touched "$out"
+}
+
+touched_ignores_plans_dossiers_and_other_paths() {
+    local repo origin
+    new_repo
+    export GH_FILES="$scratch/files.txt"
+    printf 'docs/plans/x.md\n.codeo/done/12.md\nsrc/docs/a.md\ndocsx/b.md\nREADME.md\n' > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq exit 1 "$rc"
+    assert_eq out "" "$out"
+    assert_eq err "" "$err"
+    : > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq empty-exit 1 "$rc"
+    jq '.docsDir = "documentation"' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
+    printf 'docs/a.md\ndocumentation/plans/p.md\n' > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq other-dir-exit 1 "$rc"
+    printf 'documentation/a.md\n' > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq other-dir-touched 0 "$rc"
+}
+
+touched_reports_an_unreadable_list() {
+    local repo origin
+    new_repo
+    export GH_FILES="$scratch/nope.txt"
+    run_wiki touched 7
+    assert_eq exit 2 "$rc"
+    assert_eq out "" "$out"
+    assert_eq one-line 1 "$(grep -c '^codeo: ' <<< "$err")"
+    run_wiki touched
+    assert_eq usage 2 "$rc"
+}
+
+# new_wiki: a bare wiki repository on master (not main) with three pages and a non-page file, which the
+# https wiki URL resolves to through git's own config; sets wbare.
+new_wiki() {
+    local w
+    wbare=$(mktemp -d -p "$scratch")
+    git init -q --bare -b master "$wbare"
+    w=$(mktemp -d -p "$scratch")
+    git -C "$w" init -q -b master
+    printf 'old home\n' > "$w/Home.md"
+    printf 'gone soon\n' > "$w/Old.md"
+    printf 'old side\n' > "$w/_Sidebar.md"
+    printf 'keep me\n' > "$w/notes.txt"
+    git -C "$w" add -A
+    git -C "$w" commit -q -m seed
+    git -C "$w" push -q "$wbare" master
+    point_wiki_at "$wbare"
+}
+
+point_wiki_at() {
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$1.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/acme/widget.wiki.git"
+}
+
+# new_answer <dir>: a stage directory whose answer rewrites Home, adds Install, drops Old.
+new_answer() {
+    pages_doc '[{"name":"Home","content":"new home [[Install]]\n"},{"name":"Install","content":"how to install\n"},{"name":"_Sidebar","content":"[[Home]]\n[[Install]]\n"}]' "$1"
+}
+
+# tree_sum <dir>: a checksum over every file and its path under <dir>.
+tree_sum() {
+    (cd "$1" && find . -type f -print0 | sort -z | xargs -0 sha256sum | sha256sum)
+}
+
+wiki_head() { git -C "$wbare" rev-parse master; }
+
+clone_checks_out_the_wiki() {
+    local repo origin wbare cl
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    assert_eq exit 0 "$rc"
+    assert_eq page "old home" "$(cat "$cl/Home.md")"
+    assert_eq head "$(wiki_head)" "$(git -C "$cl" rev-parse HEAD)"
+    run_wiki clone "$cl"
+    assert_eq non-empty-exit 2 "$rc"
+    run_wiki clean "$cl"
+    assert_eq clean-exit 0 "$rc"
+    assert_eq gone no "$([[ -e "$cl" ]] && echo yes || echo no)"
+}
+
+clone_of_a_missing_wiki_says_so() {
+    local repo origin cl
+    new_repo
+    point_wiki_at "$scratch/no-such-repository"
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    assert_eq exit 20 "$rc"
+    assert_eq line "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/acme/widget/wiki), then run /codeo:wiki again" "$err"
+    assert_eq out "" "$out"
+    rm -rf "$cl"
+}
+
+declining_leaves_the_wiki_untouched() {
+    local repo origin wbare cl before pr_before cl_before
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    before=$(wiki_head)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans1"
+    run_wiki diff "$scratch/ans1/pages.json" "$cl"
+    assert_eq diff-exit 0 "$rc"
+    assert_eq shows-new "yes" "$([[ "$out" == *Install.md* ]] && echo yes || echo no)"
+    assert_eq shows-deleted "yes" "$([[ "$out" == *Old.md* && "$out" == *"-gone soon"* ]] && echo yes || echo no)"
+    assert_eq shows-change "yes" "$([[ "$out" == *"+new home"* ]] && echo yes || echo no)"
+    # The engineer says no: the skill makes no publish call.
+    assert_eq head-unchanged "$before" "$(wiki_head)"
+    pr_before=$before
+    run_wiki clean "$cl"
+    assert_eq head-still "$pr_before" "$(wiki_head)"
+}
+
+diff_mirrors_the_answer_into_the_clone() {
+    local repo origin wbare cl git_before repo_before
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans2"
+    git_before=$(cat "$cl/.git/HEAD" "$cl/.git/config"; git -C "$cl" for-each-ref)
+    repo_before=$(tree_sum "$repo")
+    run_wiki diff "$scratch/ans2/pages.json" "$cl"
+    assert_eq exit 0 "$rc"
+    assert_eq home "new home [[Install]]" "$(cat "$cl/Home.md")"
+    assert_eq added "how to install" "$(cat "$cl/Install.md")"
+    assert_eq mirrored-away no "$([[ -e "$cl/Old.md" ]] && echo yes || echo no)"
+    assert_eq non-page-kept "keep me" "$(cat "$cl/notes.txt")"
+    assert_eq git-untouched "$git_before" "$(cat "$cl/.git/HEAD" "$cl/.git/config"; git -C "$cl" for-each-ref)"
+    assert_eq repo-untouched "$repo_before" "$(tree_sum "$repo")"
+    assert_eq stat "yes" "$([[ "$out" == *"3 files changed"* || "$out" == *"4 files changed"* ]] && echo yes || echo no)"
+    rm -rf "$cl"
+}
+
+diff_with_nothing_changed_exits_one() {
+    local repo origin wbare cl
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    printf 'Intro.\n\nHome: f\nOld: o\n_Sidebar: n\n' > "$scratch/same.md"
+    mkdir -p "$scratch/ans3"
+    cp "$scratch/same.md" "$scratch/ans3/pages.md"
+    jq -n '{summary:"s",pages:[{name:"Home",content:"old home\n"},{name:"Old",content:"gone soon\n"},{name:"_Sidebar",content:"old side\n"}]}' > "$scratch/ans3/pages.json"
+    run_wiki diff "$scratch/ans3/pages.json" "$cl"
+    assert_eq exit 1 "$rc"
+    assert_eq out "wiki: no change" "$out"
+    rm -rf "$cl"
+}
+
+diff_refuses_what_check_refuses_before_writing() {
+    local repo origin wbare cl repo_before cl_before bad
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    for bad in '../escape' 'sub/Page' '..'; do
+        pages_doc "$(jq -n --arg n "$bad" '[{name:"Home",content:"h"},{name:"_Sidebar",content:"s"},{name:$n,content:"x"}]')" "$scratch/ans4"
+        repo_before=$(tree_sum "$repo")
+        cl_before=$(tree_sum "$cl")
+        run_wiki diff "$scratch/ans4/pages.json" "$cl"
+        assert_eq "exit $bad" 14 "$rc"
+        assert_eq "line $bad" 1 "$(grep -c '^codeo: wiki pages refused — ' <<< "$err")"
+        assert_eq "repo $bad" "$repo_before" "$(tree_sum "$repo")"
+        assert_eq "clone $bad" "$cl_before" "$(tree_sum "$cl")"
+        assert_eq "no escape $bad" no "$([[ -e "$cl/../escape.md" || -e "$cl/sub" ]] && echo yes || echo no)"
+    done
+    new_answer "$scratch/ans4b"
+    run_wiki diff "$scratch/ans4b/pages.json" "$repo"
+    assert_eq not-a-wiki-clone 2 "$rc"
+    assert_eq readme-kept "# The project" "$(cat "$repo/README.md")"
+    rm -rf "$cl"
+}
+
+publish_commits_and_pushes_when_confirmed() {
+    local repo origin wbare cl before short
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    before=$(wiki_head)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans5"
+    run_wiki diff "$scratch/ans5/pages.json" "$cl"
+    run_wiki publish "$cl" --confirmed
+    assert_eq exit 0 "$rc"
+    assert_eq head-moved yes "$([[ "$(wiki_head)" != "$before" ]] && echo yes || echo no)"
+    assert_eq line "wiki: published 3 page(s) at $(git -C "$wbare" rev-parse --short master)" "$out"
+    short=$(git -C "$repo" rev-parse --short origin/main)
+    assert_eq message "docs(wiki): refresh from main at $short" "$(git -C "$wbare" log -1 --format=%s master)"
+    assert_eq files $'Home.md\nInstall.md\n_Sidebar.md\nnotes.txt' "$(git -C "$wbare" ls-tree --name-only master)"
+    assert_eq content "how to install" "$(git -C "$wbare" show master:Install.md)"
+    # A second clone of the published wiki has nothing to change.
+    run_wiki publish "$cl" --confirmed
+    assert_eq again-exit 1 "$rc"
+    assert_eq again-out "wiki: no change" "$out"
+    run_wiki clean "$cl"
+}
+
+publish_without_confirmed_pushes_nothing() {
+    local repo origin wbare cl before
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    before=$(wiki_head)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans6"
+    run_wiki diff "$scratch/ans6/pages.json" "$cl"
+    run_wiki publish "$cl"
+    assert_eq exit 2 "$rc"
+    assert_eq one-line 1 "$(grep -c '^codeo: ' <<< "$err")"
+    assert_eq head "$before" "$(wiki_head)"
+    assert_eq no-commit "$before" "$(git -C "$cl" rev-parse HEAD)"
+    rm -rf "$cl"
+}
+
+publish_reports_a_refused_push() {
+    local repo origin wbare cl before
+    new_repo
+    new_wiki
+    printf '#!/bin/sh\necho "no pushes today" >&2\nexit 1\n' > "$wbare/hooks/pre-receive"
+    chmod +x "$wbare/hooks/pre-receive"
+    cl=$(mktemp -d)
+    before=$(wiki_head)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans7"
+    run_wiki diff "$scratch/ans7/pages.json" "$cl"
+    run_wiki publish "$cl" --confirmed
+    assert_eq exit 21 "$rc"
+    assert_eq out "" "$out"
+    assert_eq one-line 1 "$(wc -l <<< "$err" | tr -d ' ')"
+    assert_eq prefix "codeo: the wiki push was refused — " "${err:0:35}"
+    assert_eq head "$before" "$(wiki_head)"
+    rm -rf "$cl"
+}
+
+publish_never_invents_an_identity() {
+    local repo origin wbare cl before
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    before=$(wiki_head)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans8"
+    run_wiki diff "$scratch/ans8/pages.json" "$cl"
+    rc=0
+    (cd "$repo" && env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL bash "$script" publish "$cl" --confirmed > "$scratch/o" 2> "$scratch/e") || rc=$?
+    assert_eq exit 1 "$rc"
+    assert_eq one-line 1 "$(grep -c '^codeo: ' "$scratch/e")"
+    assert_eq head "$before" "$(wiki_head)"
+    rm -rf "$cl"
+}
+
+clean_refuses_anything_but_a_temp_directory() {
+    local repo origin outer link
+    new_repo
+    mkdir -p "$repo/inner"
+    run_wiki clean "$repo/inner"
+    assert_eq nested-exit 2 "$rc"
+    assert_eq nested-kept yes "$([[ -d "$repo/inner" ]] && echo yes || echo no)"
+    run_wiki clean "${TMPDIR:-/tmp}"
+    assert_eq tmp-itself 2 "$rc"
+    assert_eq tmp-kept yes "$([[ -d "${TMPDIR:-/tmp}" ]] && echo yes || echo no)"
+    run_wiki clean "$scratch/no-such"
+    assert_eq missing 2 "$rc"
+    outer=$(mktemp -d)
+    link=$(mktemp -u)
+    ln -s "$outer" "$link"
+    run_wiki clean "$link"
+    assert_eq symlink-exit 2 "$rc"
+    assert_eq symlink-target-kept yes "$([[ -d "$outer" ]] && echo yes || echo no)"
+    rm -f "$link"
+    # A temp directory that is the project itself is refused.
+    git -C "$outer" init -q
+    mkdir -p "$outer/.codeo"
+    cp "$repo/.codeo/config.json" "$outer/.codeo/config.json"
+    (cd "$outer" && bash "$script" clean "$outer" > "$scratch/o" 2> "$scratch/e") && rc=0 || rc=$?
+    assert_eq project-exit 2 "$rc"
+    assert_eq project-kept yes "$([[ -d "$outer/.git" ]] && echo yes || echo no)"
+    rm -rf "$outer"
+}
+
+for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_one diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory; do
     case_desc=$c
     "$c"
 done
