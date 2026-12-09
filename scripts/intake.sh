@@ -493,12 +493,13 @@ sign_of_life() {
 # stdout), 1 not live, 2 the signals cannot be read (the reason on stdout). A signal is the holder's
 # when it is for the lease's issue, by the lease's login and, when the lease records a checkout, on
 # that checkout; a lease whose by: is an email (codeo 1.0.14 or earlier) names no login a signal
-# could carry, so any signal on its issue counts.
+# could carry, so it has no live holder.
 holder_live() {
     local here reason rows i u m h a by checkout issue_m
     here=$(dirname "${BASH_SOURCE[0]}")
     by=$(field "$1" "$2" by)
     checkout=$(field "$1" "$2" checkout)
+    [[ $by != *@* ]] || return 1
     issue_m=$(holder "$1" "$2") || { echo "the lease record is unreadable"; return 2; }
     if ! reason=$(bash "$here/live.sh" fetch 2>&1); then
         echo "${reason##*$'\n'}"
@@ -510,10 +511,8 @@ holder_live() {
     fi
     while IFS=$'\t' read -r i u m h a; do
         [[ $i == "$issue_m" ]] || continue
-        if [[ $by != *@* ]]; then
-            [[ $(lc "$u") == "$(lc "$by")" ]] || continue
-            [[ -z $checkout || $m == "$checkout" ]] || continue
-        fi
+        [[ $(lc "$u") == "$(lc "$by")" ]] || continue
+        [[ -z $checkout || $m == "$checkout" ]] || continue
         echo "$u on $m ($h) signalled ${a}s ago"
         return 0
     done <<< "$rows"
@@ -801,10 +800,6 @@ same_holder() {
     local by checkout
     by=$(field "$1" "$2" by)
     checkout=$(field "$1" "$2" checkout)
-    if [[ -z $checkout ]]; then
-        # An old lease (codeo 1.0.14 or earlier) has no checkout and names the committer's email.
-        [[ $(lc "$by") == "$(lc "$(git config user.email 2>/dev/null || true)")" ]] && return 0
-    fi
     [[ $(lc "$by") == "$(lc "$who_login")" ]] || return 1
     [[ -z $checkout || $checkout == "$who_checkout" ]]
 }
@@ -813,6 +808,10 @@ same_holder() {
 not_holder_line() {
     local checkout
     checkout=$(field "$2" "$3" checkout)
+    if [[ -z $checkout ]]; then
+        echo "$1 is held by $(field "$2" "$3" by) (#$(holder "$2" "$3")) — the lease predates holder checkouts, so no login holds it; take it over with: intake.sh lease steal $1 $(holder "$2" "$3") \"<reason>\" once it is stale"
+        return 0
+    fi
     echo "$1 is held by $(field "$2" "$3" by)${checkout:+ in $checkout} (#$(holder "$2" "$3")) — only the holder releases it, or steals it once it is stale"
 }
 

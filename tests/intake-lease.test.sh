@@ -1387,27 +1387,29 @@ CHECKOUT=box-b run_full "$c" lease release terraform 7
 assert_eq "same login any checkout releases" 0 "$status"
 
 
+# A lease an old codeo (1.0.14 or earlier) wrote: by: is the committer's email, no checkout:.
+old_email_lease() { # <origin>
+    local t
+    t=$(mktemp -d "$scratch_root/old.XXXXXX")
+    git clone -q -b codeo/intake "$1" "$t"
+    mkdir -p "$t/.codeo/intake/leases"
+    printf 'issue:   #7\nbranch:  feat/x\nby:      Old@Example.com\nsince:   2026-01-01T00:00:00Z\npurpose: p\n' > "$t/.codeo/intake/leases/terraform.md"
+    git -C "$t" add -f -A
+    git -C "$t" commit -q -m old
+    git -C "$t" push -q origin codeo/intake
+    rm -rf "$t"
+}
+
 case_desc="old_lease_with_email_by_released_by_its_own_caller"
 o=$(origin_with)
 c=$(clone_of "$o")
+old_email_lease "$o"
 git -C "$c" config user.email old@example.com
-t=$(mktemp -d "$scratch_root/old.XXXXXX")
-git clone -q -b codeo/intake "$o" "$t"
-mkdir -p "$t/.codeo/intake/leases"
-printf 'issue:   #7\nbranch:  feat/x\nby:      Old@Example.com\nsince:   2026-01-01T00:00:00Z\npurpose: p\n' > "$t/.codeo/intake/leases/terraform.md"
-git -C "$t" add -f -A
-git -C "$t" commit -q -m old
-git -C "$t" push -q origin codeo/intake
-git -C "$c" config user.email other@example.com
 LEASE_LOGIN=alice run_full "$c" lease release terraform 7
-assert_eq "other email refused" 1 "$status"
-assert_contains "other email line" "terraform is held by Old@Example.com (#7)" "$err"
-git -C "$c" config user.email old@example.com
-LEASE_LOGIN=alice run_full "$c" lease take terraform 7 x
-assert_eq "own email retake" 0 "$status"
-LEASE_LOGIN=alice run_full "$c" lease release terraform 7
-assert_eq "own email release" 0 "$status"
-assert_eq "freed" "" "$(leases_on "$o")"
+assert_eq "the committer's email is not a holder" 1 "$status"
+assert_contains "names lease steal" "lease steal" "$err"
+assert_contains "says it predates holder checkouts" "predates holder checkouts" "$err"
+assert_eq "still held" "issue:   #7" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md | head -n 1)"
 
 case_desc="release_by_other_issue_same_caller_names_the_issue_mismatch"
 o=$(origin_with)
@@ -1562,6 +1564,23 @@ steal() { # <issue> <reason> [resource]  — as bob in box-b
 }
 stolen_files() { git -C "$o" ls-tree -r --name-only codeo/intake -- .codeo/intake/leases/stolen; }
 old=2000-01-01T00:00:00Z
+
+case_desc="old_lease_with_email_by_can_be_stolen_by_age"
+o=$(origin_with); c=$(clone_of "$o"); HOOK_ORIGIN=$o
+git -C "$c" checkout -q -b feat/x
+old_email_lease "$o"
+steal 9 "the old holder is gone"
+assert_eq "exit" 0 "$status"
+assert_contains "holder now #9" "issue:   #9" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md)"
+
+case_desc="old_lease_with_email_by_is_not_live"
+o=$(origin_with); c=$(clone_of "$o"); HOOK_ORIGIN=$o
+git -C "$c" checkout -q -b feat/x
+old_email_lease "$o"
+plant_signal "$o" 7 alice box-a 30
+steal 9 "a signal does not make an email a holder"
+assert_eq "exit" 0 "$status"
+assert_contains "holder now #9" "issue:   #9" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md)"
 
 case_desc="steal_not_held_refused"
 o=$(origin_with); c=$(clone_of "$o")
