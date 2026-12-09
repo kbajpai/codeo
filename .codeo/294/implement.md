@@ -52,6 +52,21 @@ ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/
 
 Proof of done: `check` exit 0, and seven `ok ruleset*` rows (`ruleset`, `-base`, `-review`, `-bypass`, `-branches`, `-tags`, `-claims`). This is the #194 Task 15 / #201 Task 9 checkbox; it matches what #310 recorded on 2026-12-08, with no drift since #293 and #319.
 
+### Task 3 — macOS, recorded in part (2026-12-09)
+
+Host `studio` (macOS, arm64, Docker Desktop). The first run (`gh` token invalid, `HTTP 401`) failed `serve install`, `check` and `uninstall` with `cannot tell who you are` and is discarded. After `gh auth login --insecure-storage` on the Mac, `bash tests/serve-live.sh`:
+
+```
+platform: macos
+summary: 15 ok, 1 FAIL, 1 skip
+FAIL ping answers serve: ok: exit 0, output: home-launch: linux: kbajpai@linux.lan: Permission denied (publickey).
+linux: did not answer
+local: serve: ok (is sshd running and reachable from containers?)
+skip real start: CODEO_LIVE_ISSUE and CODEO_LIVE_BRANCH are not both set
+```
+
+Install, check, the bad number, bad branch and unknown branch refusals, no docker command and no docker socket in the home container, the key refusing a shell, a keyless caller refused, uninstall and the check failing afterwards were all `ok`. The proof of done ("0 FAIL") is **not met**: the one FAIL is the stale ping check from Task 2 (the answer is `<host>: serve: ok` since #268), plus the pool's `linux` host refusing the throwaway container's key (not explained: the Linux host's own run reached `studio` fine; relevant to Task 5). The keychain check (`.devcontainer/README.md:345`) is still to run.
+
 ### Task 2 — Linux, recorded (2026-12-09)
 
 Host: a real Linux machine (`platform: linux` from `serve check`), over SSH; home container `codeo-home`; gh signed in with a token (first the keyring, then `--insecure-storage`). Pool before the runs: `studio kbajpai@studio.lan:22`; during the final run: `local` only; restored afterwards (`codeo serve hosts` lists `local` and `studio`).
