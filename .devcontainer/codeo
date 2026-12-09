@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 81
+# codeo-template: 82
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2882,7 +2882,7 @@ cmd_go() {
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container
-    if [[ "$kind" == container ]]; then name=$(find_container "$n") || go_fail container "the container started, but its owner could not be read; the branch is pushed, run codeo go $n again"; else name=codeo-$n; fi
+    if [[ "$kind" == container ]]; then name=$(find_container "$n") || go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n again"; else name=codeo-$n; fi
     printf '%s: %s\nbranch: %s\n' "$kind" "$name" "$branch"
 }
 

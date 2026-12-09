@@ -5127,6 +5127,17 @@ t_go_names_the_retry_when_the_label_read_fails_after_the_start() {
     grep -q '^codeo: go: container: .*the branch is pushed.*codeo go 5 again' <<<"$cm_err" || fail "stderr: $cm_err"
 }
 
+t_go_names_the_refusal_when_the_started_container_is_not_the_callers() {
+    go_setup "$current"
+    echo codeo-5 >"$cm_dir/psnames"
+    echo bob >"$cm_dir/owner"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q 'belongs to bob' <<<"$cm_err" || fail "no refusal naming the owner: $cm_err"
+    grep -q '^codeo: go: container: the container started; see the line above.*codeo go 5 again' <<<"$cm_err" || fail "stderr: $cm_err"
+    [[ "$cm_err" != *"owner could not be read"* ]] || fail "misleading line: $cm_err"
+}
+
 t_go_container_failure_says_how_to_retry() {
     go_setup "$current"
     echo 1 >"$cm_dir/status"
@@ -5812,6 +5823,7 @@ cases=(
     t_go_container_failure_says_how_to_retry
     t_go_moves_the_card_only_from_backlog
     t_go_names_the_retry_when_the_label_read_fails_after_the_start
+    t_go_names_the_refusal_when_the_started_container_is_not_the_callers
     t_go_passes_kind_and_yes_to_issue
     t_go_keychain_locked_makes_no_other_call
     t_go_never_passes_bare
