@@ -4285,7 +4285,7 @@ t_rm_force_still_removes_its_own_volume_and_image() {
 # A volume of another owner is refused before the container goes, with or without --force, and whatever /workspaces mounts.
 t_rm_refuses_a_foreign_volume_before_removing_the_container() {
     local mount
-    for mount in "volume codeo-alice-5" "volume some-other-volume"; do
+    for mount in "volume codeo-alice-5"; do
         cm_setup "$current"
         rm_stubs
         echo "$mount" >"$cm_dir/mounts"
@@ -4301,6 +4301,40 @@ t_rm_refuses_a_foreign_volume_before_removing_the_container() {
     cm_run rm 5 --container --force
     [[ "$cm_status" -eq 1 ]] || fail "force: exit $cm_status, want 1: $cm_err"
     ! grep -qE '^docker (rm|volume rm|rmi)' "$cm_dir/calls" || fail "force: removed something: $(tr '\n' '|' <"$cm_dir/calls")"
+}
+
+# A container whose /workspaces is not mounted from the volume of its name keeps that volume, so a volume of that name
+# with no label does not stop the removal of the container.
+t_rm_of_a_bind_mounted_container_ignores_an_unlabelled_volume_of_its_name() {
+    cm_setup "$current"
+    rm_stubs
+    printf 'bind \n' >"$cm_dir/mounts"
+    : >"$cm_dir/vol_owner"
+    cm_run rm 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "docker rm -f codeo-alice-5"
+    ! grep -qx 'docker volume rm codeo-alice-5' "$cm_dir/calls" || fail "removed the volume: $(tr '\n' '|' <"$cm_dir/calls")"
+    grep -qF 'kept volume codeo-alice-5' <<<"$cm_out" || fail "stdout: $cm_out"
+    # another owner's volume of that name is kept the same way
+    cm_setup "$current-foreign"
+    rm_stubs
+    printf 'volume some-other-volume\n' >"$cm_dir/mounts"
+    echo bob >"$cm_dir/vol_owner"
+    cm_run rm 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "foreign: exit $cm_status, err: $cm_err"
+    expect_call "docker rm -f codeo-alice-5"
+}
+
+t_rm_records_a_second_override_owner_found_at_the_volume() {
+    cm_setup "$current"
+    rm_stubs
+    echo bob >"$cm_dir/owner"
+    echo carol >"$cm_dir/vol_owner"
+    cm_run rm 5 --override "both are out"
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -qx 'override 5 bob both are out' "$cm_dir/track" || fail "no record for bob: $(cat "$cm_dir/track")"
+    grep -qx 'override 5 carol both are out' "$cm_dir/track" || fail "no record for carol: $(cat "$cm_dir/track")"
+    [[ "$(grep -c '^override ' "$cm_dir/track")" -eq 2 ]] || fail "records: $(cat "$cm_dir/track")"
 }
 
 t_list_shows_only_own_and_legacy() {
@@ -5817,6 +5851,8 @@ cases=(
     t_rm_force_gates_when_the_mount_cannot_be_read
     t_rm_force_still_removes_its_own_volume_and_image
     t_rm_refuses_a_foreign_volume_before_removing_the_container
+    t_rm_of_a_bind_mounted_container_ignores_an_unlabelled_volume_of_its_name
+    t_rm_records_a_second_override_owner_found_at_the_volume
     t_go_prints_the_resolved_name
     t_rm_marks_against_the_default_repository_from_a_fork_checkout
     t_rm_passes_a_set_repository_to_the_tracker_unchanged

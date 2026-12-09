@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 85
+# codeo-template: 86
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1125,7 +1125,7 @@ container_label() {
 resolved_missing=0
 override_words=''
 override_owner=''
-override_recorded=0
+override_recorded=' ' # the override owners already on the issue, each between spaces
 
 # resolve_name <N>: set resolved_name to the container for issue N: the one named for the GitHub login; else, when that
 # is not listed, the legacy name, when it is listed and has no owner label or is the caller's (owner_gate refuses the
@@ -1186,9 +1186,10 @@ owner_gate() {
 
 # commit_override <N>: when a gate let the caller through with --override, record it on issue <N> with codeo-track.sh in
 # the home directory (CODEO_TRACK overrides), as the removal is recorded; succeed only once it is on the issue. A
-# tracker that is missing and cannot be fetched, or a record that fails, dies with nothing touched. Records once.
+# tracker that is missing and cannot be fetched, or a record that fails, dies with nothing touched. Records each
+# distinct owner once.
 commit_override() {
-    [[ -n "$override_owner" && "$override_recorded" == 0 ]] || return 0
+    [[ -n "$override_owner" && "$override_recorded" != *" $override_owner "* ]] || return 0
     local home tracker
     ensure_tracker
     home=$(home_dir) || exit 1
@@ -1201,7 +1202,7 @@ commit_override() {
     elif [[ "$rc" -ne 0 ]]; then
         die "the override was not recorded on issue #$1; nothing was touched"
     fi
-    override_recorded=1
+    override_recorded+="$override_owner "
 }
 
 # volume_label <name> <label>: print the volume's label (empty when it has none); fail when docker cannot say.
@@ -2014,9 +2015,9 @@ cmd_rm() {
         esac
     fi
     ensure_tracker # an older install did not fetch the tracker; fetch it here and never stop the removal over it
-    # Every path to the volume's removal and the image's passes volume_gate before the container goes, so a refusal
-    # removes nothing; --force does not lift it.
-    rm_volume_gate "$name" "$n"
+    # Every path to the volume's removal passes volume_gate before the container goes, so a refusal removes nothing;
+    # --force does not lift it. A volume that is kept is not the caller's to gate.
+    [[ -n "$keep_volume" ]] || rm_volume_gate "$name" "$n"
     if docker rm -f "$name" >/dev/null 2>&1 </dev/null; then
         # docker rm -f of a missing container exits 0: count it only when it was known to exist.
         if [[ "$existed" -ne 0 ]]; then
