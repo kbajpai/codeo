@@ -8,7 +8,16 @@
 
 ## Where this stands
 
-Round 1, answers taken. Q1-Q6 are answered (the engineer's "go with your picks", 2026-12-09) and nothing is open. The plan is drafted at `.codeo/326/plan-draft.md` and waits for the engineer's approval at the review gate; after it, the footprint is checked against the other workflows in flight (#322, #294 and #325 are at `init`, with no footprint and no changed files yet), the `skill:init` and `skill:implement` leases are taken and `## Outcome` is written.
+Round 1, answers taken. Q1-Q6 are answered (the engineer's "go with your picks", 2026-12-09) and nothing is open. The plan is drafted at `.codeo/326/plan-draft.md` and waits for the engineer's approval at the review gate; after it, the footprint is checked against the other workflows in flight (#322, #294 and #325 are at `init`, with no footprint and no changed files yet), the `skill:init` and `skill:implement` leases are taken and `### Footprint
+
+```
+files:      scripts/review.sh, scripts/spec-tests.sh, lib/review/**, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/implement/SKILL.md, docs/review-engine.md, docs/skills.md, docs/skills-inventory.md, docs/configuration.md, docs/dossier.md, docs/plans/2026-12-09-agy-context-map-spec-tests-326.md, tests/review.test.sh, tests/spec-tests.test.sh, tests/agy-roles.test.sh, tests/agy-cue.test.sh, tests/agy-fixtures.test.sh, tests/dossier-check.test.sh, tests/init-skill.test.sh, tests/implement-skill.test.sh, tests/review-docs.test.sh, tests/fixtures/agy/**, tests/fixtures/skills-inventory.rules.sha256, changelog.d/326.md
+wiki:       none
+exclusive:  skill:init, skill:implement
+sequenced:  none
+```
+
+## Outcome` is written.
 
 ## Questions
 
