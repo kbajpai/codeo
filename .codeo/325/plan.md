@@ -91,6 +91,7 @@ Go ahead with your picks (engineer, 2026-12-09): keep the scripts beside the #32
 - **Re-scope.** Drop the `docs/review-engine.md` edit from this plan and leave it to a later issue. The criterion `docs/review-engine.md Limits matches the findings` would then be unmet, so the issue's text would need your edit.
 
 **Answer:**
+Proceed and coordinate (engineer, 2026-12-09). The footprint's `tests/fixtures/agy/**` is narrowed to `tests/fixtures/agy/boundary-*` plus the README, and whoever merges second rebases.
 
 ## Notes
 
@@ -112,10 +113,10 @@ Calls made without a question; object under any answer if one is wrong.
 ### Footprint
 
 ```
-files:      tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/plans/2026-12-09-agy-read-only-boundary-325.md, docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md, changelog.d/325.md
+files:      tests/fixtures/agy/boundary-*, tests/fixtures/agy/README.md, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/plans/2026-12-09-agy-read-only-boundary-325.md, docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md, changelog.d/325.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #322 — docs/review-engine.md, tests/agy-fixtures.test.sh, tests/fixtures/agy/README.md (Q7)
 ```
 
 ## Outcome
