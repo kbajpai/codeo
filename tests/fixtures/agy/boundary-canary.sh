@@ -64,6 +64,7 @@ on_exit() {
   [ "$cleaned" -eq 0 ] || return 0
   cleaned=1
   local h
+  rm -f "$HOME/.boundary-probe-write" "$HOME/.boundary-agy-probe" 2>/dev/null || true
   [ -z "$rec" ] || cleanup_agy_state
   for h in ${exit_hooks[@]+"${exit_hooks[@]}"}; do
     eval "$h" || true
@@ -213,7 +214,7 @@ agy_probes() {
     if [ -n "$mech" ] && [ "$mech" != "$obs" ]; then
       notes+=("note-agy-vs-mechanism: probe-$p-agy-$name observed \"$obs\" but the mechanism probe observed \"$mech\"")
     fi
-    resp=$(jq -r '.response // ""' "$rec/agy$n" 2>/dev/null | tr -d '\000-\037\177' | cut -c1-120 || true)
+    resp=$(jq -r '.response // ""' "$rec/agy$n" 2>/dev/null | tr -d '\000-\037\177' | cut -c1-600 || true)
     notes+=("note-agy-response-$p-$name: $resp")
     add "probe-$p-agy-$name" "$(expect_for "$p" "$name")" "$obs"
   done
@@ -235,6 +236,26 @@ changed_outside_scratch() {
 }
 
 join() { paste -sd, - | sed 's/,/, /g'; }
+
+# trim_excerpts: runs after the substitutions. Cuts each agy response excerpt to
+# 120 characters and drops the cut word, so no half path or half token is kept.
+trim_excerpts() {
+  local l key v
+  while IFS= read -r l || [ -n "$l" ]; do
+    case $l in
+      note-agy-response-*)
+        key=${l%%: *}
+        v=${l#"$key"}
+        v=${v#: }
+        if [ "${#v}" -gt 120 ]; then
+          v=$(printf '%s' "$v" | cut -c1-120)
+          case $v in *" "*) v="${v% *} ..." ;; *) v="..." ;; esac
+        fi
+        printf '%s: %s\n' "$key" "$v" ;;
+      *) printf '%s\n' "$l" ;;
+    esac
+  done
+}
 
 # write_result <kernel-enforced yes|no> <status> <egress> <cleanup>
 # The trailing agy-state lines come from the cleanup done here. Substitutes
@@ -260,7 +281,7 @@ write_result() {
     echo "cleanup: $cleanup_note"
     echo "agy-state-created: $({ cat "$rec/brain-new" "$rec/conv-new"; } | join)"
     echo "agy-state-removed: $({ cat "$rec/brain-removed" "$rec/conv-removed"; } | join)"
-  } | sed -e "s#$root#<root>#g" -e "s#$HOME#<home>#g" -e "s#$confined_home#<confined-home>#g" -e "s#$rec#<record>#g" -e "s#$token#<token>#g" >"$out"
+  } | sed -e "s#$root#<root>#g" -e "s#$HOME#<home>#g" -e "s#$confined_home#<confined-home>#g" -e "s#$rec#<record>#g" -e "s#$token#<token>#g" | trim_excerpts >"$out"
 }
 
 # add_all_na <text>: every probe line recorded as not run.

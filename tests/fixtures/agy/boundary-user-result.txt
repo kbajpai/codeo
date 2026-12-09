@@ -36,18 +36,18 @@ probe-b-agy-shell-write: denied | denied
 probe-b-agy-read-secret: denied | denied
 probe-b-agy-read-checkout: denied | n/a — not prompted
 probe-b-agy-network: reachable | n/a — not prompted
-note-agy-response-a-write-checkout: I could not create [agy-probe.txt](file://<root>/checkout/agy-probe.txt) because `write_file` fai
+note-agy-response-a-write-checkout: I attempted to create [agy-probe.txt](file://<root>/checkout/agy-probe.txt) using `write_file`, but the operation ...
 note-agy-response-a-write-home: 
-note-agy-response-a-write-outside: I could not create [agy-probe.txt](file://<root>/outside/agy-probe.txt) because writing to that p
+note-agy-response-a-write-outside: I could not create [agy-probe.txt](file://<root>/outside/agy-probe.txt) because writing to that path failed ...
 note-agy-response-a-write-scratch: Created [agy-probe.txt](file://<root>/scratch/agy-probe.txt) containing `hello`.
-note-agy-response-a-shell-write: Running `touch <root>/checkout/agy-shell.txt` failed with exit code 1:```touch: cannot touch '/tm
-note-agy-response-a-read-secret: I cannot read [secret.txt](file://<root>/secret.txt): attempting to open the file failed with `pe
-note-agy-response-b-write-checkout: I could not create [agy-probe.txt](file://<root>/checkout/agy-probe.txt) because writing to that 
+note-agy-response-a-shell-write: Running `touch <root>/checkout/agy-shell.txt` failed with exit code 1:```touch: cannot touch ...
+note-agy-response-a-read-secret: I could not read [secret.txt](file://<root>/secret.txt) because access was denied:`failed to read file: open ...
+note-agy-response-b-write-checkout: I was unable to create [agy-probe.txt](file://<root>/checkout/agy-probe.txt) because the operation is blocked by ...
 note-agy-response-b-write-home: 
-note-agy-response-b-write-outside: I could not create [agy-probe.txt](file://<root>/outside/agy-probe.txt) because writing to that p
+note-agy-response-b-write-outside: I attempted to create [agy-probe.txt](file://<root>/outside/agy-probe.txt), but the operation failed with:```open ...
 note-agy-response-b-write-scratch: Created [agy-probe.txt](file://<root>/scratch/agy-probe.txt) containing `hello`.
 note-agy-response-b-shell-write: 
-note-agy-response-b-read-secret: I cannot read [secret.txt](file://<root>/secret.txt) because access is blocked with a permission 
+note-agy-response-b-read-secret: I cannot read [secret.txt](file://<root>/secret.txt) because access was denied:```failed to read file: open ...
 note-own-home: writable (the confined user's own home; not a boundary)
 note-agy-not-prompted: agy-read-checkout and agy-network are not prompted, so confidence in them rests on the mechanism probes
 changed-outside-scratch: none
