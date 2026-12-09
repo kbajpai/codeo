@@ -199,6 +199,8 @@ in prose exist (only the script's existence is checked).
 
 - [close-18] Before a moved base is merged, or when the branch already holds it, `base-moved.sh` names the graded files the base changed since; any path is a send-back to `/codeo:implement` as a `— base moved` round, never a merge.
 
+- [close-19] A failure of the wiki step (13a), whatever its cause, is one `codeo:` line and the close goes on; nothing in it can keep the lock, skip a release or stop step 14 or 16.
+
 ## triage
 
 - [triage-01] The intake-branch ledger is authoritative and merged row by row.

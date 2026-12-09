@@ -610,6 +610,26 @@ done
 
 must_contain 'close skill names where a hosted session records the override its lease verbs need' 'In a hosted web session the lease verbs are refused until the override recorded at step 0 (lock.sh verify --override) is in init.md.'
 
+# Step 13a: the wiki offer, between steps 13 and 14.
+must_precede 'step 13a sits after step 13 and before step 14' '13. **Check what the merge should have done**' '13a. **'
+must_precede 'step 13a sits before step 14' '13a. **' '14. **Release what the workflow holds'
+step_contains 'step 13a reads the wiki settings' 13a 'wiki.sh" settings'
+step_contains 'step 13a runs only with publish on' 13a 'publish=true'
+step_contains 'step 13a runs wiki.sh touched' 13a 'wiki.sh" touched <PR>'
+step_contains 'step 13a says nothing on exit 1' 13a 'say nothing'
+step_contains 'step 13a follows the wiki skill in place' 13a 'skills/wiki/SKILL.md'
+step_contains 'step 13a points a first publish at /codeo:wiki' 13a 'a first publish is better run with `/codeo:wiki`'
+step_contains 'step 13a declined line' 13a 'codeo: wiki not refreshed — run /codeo:wiki when you want it'
+step_contains 'step 13a cleans on every exit' 13a 'wiki.sh" clean'
+step_contains 'step 13a never changes step 16' 13a 'never changes whether step 16 runs'
+must_contain 'rule close-19 marker' '<!-- rule: close-19 -->'
+must_contain 'rule close-19 sentence' 'failure of the wiki step, whatever its cause'
+must_contain 'close names the wiki step in the engine cue' 'its wiki step (13a) is not one either'
+must_contain 'hand-off names wiki.sh and the wiki push' '`<repo>.wiki.git`'
+must_contain 'non-goals keep pages out of Claude hands' "Claude edits nothing there"
+first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$skill")
+[[ $first == 'Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.' ]] || fail 'precedence sentence is not the first body line'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

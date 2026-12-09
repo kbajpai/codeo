@@ -7,7 +7,7 @@ model: sonnet
 
 Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.
 
-**Engine cue.** This skill has no review point, so it never runs on agy. If the engineer's words ask for agy, print `codeo: /codeo:close has no review point; say "claude" or leave the cue out` and stop, before anything else is done.
+**Engine cue.** This skill has no review point, and its wiki step (13a) is not one either: agy runs there only on the engineer's yes at the wiki offer, never on a cue in the invocation. If the engineer's words ask for agy, print `codeo: /codeo:close has no review point; say "claude" or leave the cue out` and stop, before anything else is done.
 
 # Closing the workflow
 
@@ -547,6 +547,23 @@ is the container the message names.
       says nothing about CI; on exit 1, 2 or 4, report the one `codeo:` line it printed and carry
       on. Whatever it shows is reported, never a blocker.
 
+13a. **Offer a wiki refresh** — only when the project publishes one, and never a blocker.
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" settings` must print `publish=true`; a failure
+    there is one `codeo:` line, and on to step 14. Then
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" touched <PR>`, with `<PR>` the merged pull
+    request's number from step 1's lookup: exit 1, say nothing and go on; exit 2, one `codeo:`
+    line and go on; exit 0, ask in one message: "The merged change touched the docs. Refresh the
+    wiki? (it takes a few minutes; a first publish is better run with `/codeo:wiki`)". On a yes,
+    read `skills/wiki/SKILL.md` and follow its steps 1-9 in place. A no, or no answer, runs nothing
+    and prints one line: `codeo: wiki not refreshed — run /codeo:wiki when you want it`.
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean` runs on every exit of this step; it
+    never keeps the lock, and a failure never changes whether step 16 runs.
+
+    <!-- rule: close-19 -->
+    A failure of the wiki step, whatever its cause (agy not installed, signed out, timed out, a
+    refused input, no wiki repository, a refused push, a declined offer), is one `codeo:` line and
+    the close goes on; nothing in step 13a can keep the lock, skip a release or stop step 14 or 16.
+
 14. **Release what the workflow holds, then confirm and delete the branch.**
     - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease release-all <N>` — every lease this
       issue holds and every wait it still has queued: the environment, when neither qc nor the
@@ -855,6 +872,7 @@ ran.
 - **Moves** the issue's board card through `board.sh`, with a board: In review when the pull
   request opens or is readied again, In progress on a send-back, Ready on a stash, Backlog on an
   abandon, Done once the merge is verified. Each move is part of its step, never a gate on it.
+- **Runs** `wiki.sh` at step 13a; that step may push to `<repo>.wiki.git`, only on the engineer's publish answer, through `/codeo:wiki`'s steps.
 - **Never touches** code, tests, documentation pages, the plan's text, the issue's text, another
   skill's dossier file, or the base branch.
 - **Hands off to** `/codeo:implement` when review asks for changes, the branch conflicts with
@@ -878,6 +896,7 @@ ran.
   after the same confirmation, and except the caller's own `codeo-live/<issue>/<login>/*` live-signal
   branches and its `codeo-claim/<N>` branch, which step 16's `live.sh sweep` and
   `claim.sh --release` delete without asking: they hold an empty signal commit, never work — and never deletes the base branch, force-pushes, or rewrites history.
+- Doesn't edit documentation pages or the wiki's pages: agy writes them, the script mirrors them, and Claude edits nothing there.
 - Doesn't commit to the base branch. Its last commit is on the branch, before the merge.
 - Doesn't start the next workflow. Releasing the lock is the invitation; `/codeo:init` is still
   the engineer's to run.
