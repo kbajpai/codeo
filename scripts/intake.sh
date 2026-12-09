@@ -941,6 +941,34 @@ resource_ok() {
 
 # A file name cannot carry the colon of <name>:<suffix>, so it is spelled _ on disk.
 lease_file() { echo "${1//:/_}"; }
+
+# A take's lease is on origin (its push answered, or a later read found its own take: nonce on the
+# file): run the environment's hooks, re-read origin's tip, and print the outcome. Non-zero when a
+# hook refused. A lease that origin no longer holds for this issue, login and checkout once the hooks
+# are done was lost to a steal or a release while they ran: that is fatal, never `took`. It runs in
+# lease()'s frame and reads its variables ($resource, $issue, $path, $waiting, $override, expired).
+took_lease() {
+    local row
+    rm -f "$waiting"
+    # Granted, so the hooks may run (see granted_hooks).
+    ! is_env "$resource" || granted_hooks || return 1
+    if git fetch -q origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/dev/null; then
+        if [[ $(holder "$(origin_tip)" "$path") != "$issue" ]] || ! same_holder "$(origin_tip)" "$path"; then
+            # The abort path removes a lease only if it is still this take's own, and revokes.
+            ! is_env "$resource" || abort_take
+            die "lost the lease while its hooks ran: $resource is no longer held by #$issue for $who_login in $who_checkout"
+        fi
+    else
+        echo "intake: could not re-read $branch from origin after the hooks — $resource is reported as taken from the last read" >&2
+    fi
+    echo "intake: #$issue took $resource"
+    for row in ${expired[@]+"${expired[@]}"}; do
+        echo "intake: dropped #${row%% *}'s wait for $resource — right of way ended ${row#* }"
+    done
+    [[ -z $override ]] ||
+        echo "intake: #$issue took $resource WITH OVERRIDE: $override — record it in your dossier's ## Log line"
+    lease_changed
+}
 # The resource a lease file's name stands for; `release-all` and `list` print it as the config
 # spells it. Only a configured parameterised name's first _ is read back as the colon, so a plain
 # name that itself holds an underscore is printed as it is.
@@ -955,7 +983,7 @@ lease_name() {
 }
 
 lease() {
-    local head there reason_live op=${1:-} resource= issue= purpose path waiting attempt parent held new file found= override= checked= lost= held_in ls_status row n end drop
+    local head there reason_live op=${1:-} resource= issue= purpose path waiting attempt parent held new file found= override= checked= lost= take_nonce= held_in ls_status row n end drop
     local -a expired=()
     # An unusable config ends the script here, in the top-level shell, in one line: every lease verb
     # reads the resource list from it.
@@ -1035,6 +1063,7 @@ lease() {
                 (($# == 4)) || die "usage: intake.sh lease take <resource> <N> <purpose> [--override <reason>]"
             fi
             hook_override=$override
+            take_nonce=$$-$RANDOM-$(date -u +%s)
             ! is_env "$resource" || env_base_check "$resource"
             for ((attempt = 1; attempt <= attempts; attempt++)); do
                 parent=$(tip "$path" "$waiting")
@@ -1043,6 +1072,12 @@ lease() {
                     held_in=$(field "$(origin_tip)" "$path" checkout)
                     same_holder "$(origin_tip)" "$path" ||
                         die "#$issue holds $resource — taken by $(field "$(origin_tip)" "$path" by)${held_in:+ in $held_in} since $(field "$(origin_tip)" "$path" since); this is $who_login in $who_checkout. Its recorded owner can take it over with: intake.sh lease steal $resource $issue \"<reason>\""
+                    if [[ $(field "$(origin_tip)" "$path" take) == "$take_nonce" ]]; then
+                        # This process's own take: a push whose answer was lost landed. It is the
+                        # granted lease, so its hooks have not run yet and run exactly once, here.
+                        took_lease || return 1
+                        return 0
+                    fi
                     if [[ -n $lost ]]; then
                         # This invocation lost a push, so the holder it now reads may be a racer with
                         # this very login and checkout, still inside its own hooks: running them again
@@ -1103,9 +1138,11 @@ lease() {
                     [[ -z $n ]] || expired+=("$n $end")
                 done < <(queue_expired "$resource" "$issue")
                 mkdir -p "$(dirname "$path")"
-                printf 'issue:   #%s\nbranch:  %s\nby:      %s\ncheckout: %s\nsince:   %s\npurpose: %s\n' \
+                # take: names this process's take, so a retry after a push whose answer was lost
+                # finds its own lease on origin and knows the push landed.
+                printf 'issue:   #%s\nbranch:  %s\nby:      %s\ncheckout: %s\nsince:   %s\npurpose: %s\ntake:    %s\n' \
                     "$issue" "$(git branch --show-current)" "$who_login" "$who_checkout" \
-                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$purpose" > "$path"
+                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$purpose" "$take_nonce" > "$path"
                 [[ -z $override ]] || echo "override: $override" >> "$path"
                 # Taking the lease ends this issue's wait, in the same commit.
                 # A wait whose right of way has ended is dropped with it: the take that finds it
@@ -1120,16 +1157,7 @@ lease() {
                 abort_notify=
                 ! on_origin "$waiting" && ((${#expired[@]} == 0)) || abort_notify=1
                 if publish "$new"; then
-                    rm -f "$waiting"
-                    # Granted, so the hooks may run (see granted_hooks).
-                    ! is_env "$resource" || granted_hooks || return 1
-                    echo "intake: #$issue took $resource"
-                    for row in ${expired[@]+"${expired[@]}"}; do
-                        echo "intake: dropped #${row%% *}'s wait for $resource — right of way ended ${row#* }"
-                    done
-                    [[ -z $override ]] ||
-                        echo "intake: #$issue took $resource WITH OVERRIDE: $override — record it in your dossier's ## Log line"
-                    lease_changed
+                    took_lease || return 1
                     return 0
                 fi
                 lost=1

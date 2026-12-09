@@ -42,6 +42,23 @@ exit 1
 STUB
 chmod +x "$stub_bin/gh"
 
+# A `git` that is the real one, except that a push made while $LEASE_PUSH_LANDS names an existing
+# file lands at origin and then exits 1 once, the file removed: a push whose answer was lost. Its
+# directory goes on PATH only for the cases that need it.
+lands_git=$(command -v git)
+lands_bin="$scratch_root/lands-bin"
+mkdir -p "$lands_bin"
+cat > "$lands_bin/git" <<STUB
+#!/usr/bin/env bash
+if [[ \${1:-} == push && -n \${LEASE_PUSH_LANDS:-} && -f \$LEASE_PUSH_LANDS ]]; then
+    rm -f "\$LEASE_PUSH_LANDS"
+    "$lands_git" "\$@"
+    exit 1
+fi
+exec "$lands_git" "\$@"
+STUB
+chmod +x "$lands_bin/git"
+
 # The environment hooks: one script, named by its first argument. It logs
 # "<hook> #<CODEO_ISSUE> <CODEO_RESOURCE> <published|unpublished> override=<CODEO_OVERRIDE>" to
 # $HOOK_LOG, where published says whether origin's intake branch already carries the resource's
@@ -2284,6 +2301,55 @@ assert_eq "wait exit" 0 "$status"
 LOCK_VERIFY_RC=0 run_full "$c" lease release-all 7
 assert_eq "exit" 0 "$status"
 assert_eq "all gone" "" "$(leases_on "$o")"
+
+# --- a take reports what happened to its lease, whatever its push said ----------------------------
+
+case_desc="take_whose_push_reported_failure_but_landed_runs_the_hooks_once"
+fresh_env
+landed=$scratch_root/landed; : > "$landed"
+PATH="$lands_bin:$PATH" LEASE_PUSH_LANDS=$landed run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 0 "$status"
+assert_contains "took" "#7 took dev" "$out"
+assert_eq "the hooks ran once, in order" "start preflight activate" "$(hooks_run)"
+assert_contains "the lease is held" "issue:   #7" "$(lease_text)"
+assert_matches "the lease carries its nonce" "(^|"$'\n'")take: +[0-9]+-[0-9]+-[0-9]+("$'\n'"|$)" "$(lease_text)"
+assert_eq "one change" 1 "$(changes)"
+
+case_desc="take_of_another_resource_whose_push_landed_prints_took_without_hooks"
+fresh_env
+landed=$scratch_root/landed; : > "$landed"
+PATH="$lands_bin:$PATH" LEASE_PUSH_LANDS=$landed run_full "$c" lease take terraform 7 deploy
+assert_eq "exit" 0 "$status"
+assert_contains "took" "#7 took terraform" "$out"
+assert_eq "no hook" "" "$(cat "$HOOK_LOG")"
+
+case_desc="take_that_loses_the_lease_while_its_hooks_run_fails"
+fresh_env
+HOOK_REWRITE_AT=activate run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 1 "$status"
+assert_contains "the line" "lost the lease while its hooks ran" "$err"
+assert_not_contains "no took" "took" "$out"
+assert_contains "the new holder's lease stays" "checkout: box-z" "$(lease_text)"
+assert_eq "revoked" "revoke #7 dev" "$(tail -n 1 "$HOOK_LOG" | cut -d' ' -f1-3)"
+assert_eq "no change fired" 0 "$(changes)"
+
+case_desc="take_of_a_lease_without_a_take_field_is_unchanged"
+fresh_env
+run_full "$c" lease take dev 7 deploy
+t=$(mktemp -d "$scratch_root/old.XXXXXX")
+git clone -q -b codeo/intake "$o" "$t"
+sed -i '/^take:/d' "$t/.codeo/intake/leases/dev.md"
+git -C "$t" commit -qam "old lease: no take"
+git -C "$t" push -q origin codeo/intake
+rm -rf "$t"
+run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 0 "$status"
+assert_contains "already holds" "#7 already holds dev" "$out"
+assert_not_contains "no took" "took" "$out"
+run_full "$c" lease check dev 7
+assert_eq "check exit" 0 "$status"
+run_full "$c" lease list
+assert_contains "list shows it" "dev" "$out"
 
 if ((failures)); then
     echo "$failures case(s) failed"
