@@ -64,6 +64,8 @@ review.agy.timeout
 review.agy.repoContext
 modules
 modules.[]
+wiki
+wiki.publish
 plugin
 plugin.repo
 plugin.ref

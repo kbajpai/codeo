@@ -1487,6 +1487,20 @@ doctor_config_keys_accepts_review_agy() {
     [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "wrong line: $out"
 }
 
+doctor_config_keys_accepts_wiki_publish() {
+    jq '.wiki = {publish: true}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "wrong line: $out"
+}
+
+doctor_config_keys_names_a_misspelt_wiki_publish() {
+    jq '.wiki = {publsh: true}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    [[ $(keys_line) == 'fail config-keys: unknown key wiki.publsh (misspelt, or written for a newer codeo); did you mean wiki.publish?' ]] || fail "wiki.publsh: $out"
+}
+
 doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key() {
     local line
     jq '.enviroment = {}' <<<"$healthy" > .codeo/config.json
@@ -1687,7 +1701,7 @@ doctor_tools_row_appears_in_the_markdown_table() {
 }
 
 for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_all_resolve doctor_tools_prints_no_row_without_a_list doctor_tools_prints_no_row_on_a_host doctor_tools_prints_no_row_in_a_sandbox doctor_tools_fails_a_value_that_is_not_a_list doctor_tools_fails_an_entry_that_is_not_a_command_name doctor_tools_names_an_empty_entry doctor_tools_quotes_an_entry_with_whitespace doctor_tools_prints_no_row_when_the_config_is_unusable doctor_tools_row_appears_in_the_markdown_table \
-    doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_accepts_tools doctor_config_keys_accepts_review_agy doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
+    doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_accepts_tools doctor_config_keys_accepts_review_agy doctor_config_keys_accepts_wiki_publish doctor_config_keys_names_a_misspelt_wiki_publish doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
     doctor_config_keys_reaches_into_arrays_of_objects doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away \
     doctor_config_keys_lets_the_free_maps_name_anything doctor_config_keys_names_every_unknown_key_on_one_line \
     config_keys_table_lists_plugin_allow_and_sha \
