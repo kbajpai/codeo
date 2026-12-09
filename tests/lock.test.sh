@@ -121,9 +121,9 @@ fresh_repo() {
 
 # A dossier's init.md, with the one line find_issue and lock.sh's checkout step both key on.
 write_init() {
-    local path=$1 branch=$2
+    local path=$1 branch=$2 owner=${3:-alice}
     mkdir -p "$(dirname "$path")"
-    printf '# Init\n\n| Field | Value |\n|---|---|\n| Branch | `%s` |\n' "$branch" > "$path"
+    printf '# Init\n\n| Field | Value |\n|---|---|\n| Branch | `%s` |\n| Owner | %s |\n' "$branch" "$owner" > "$path"
 }
 
 # A fresh, empty checkout-marker file — present but empty means "no checkout ran"; non-empty means
@@ -643,8 +643,7 @@ owned_clone() {
     local owner=$1 origin
     origin=$(fresh_repo)
     git -C "$origin" checkout -q -b feat/x
-    write_init "$origin/.codeo/38/init.md" feat/x
-    printf '| Owner | %s |\n' "$owner" >> "$origin/.codeo/38/init.md"
+    write_init "$origin/.codeo/38/init.md" feat/x "$owner"
     git -C "$origin" add .codeo
     git -C "$origin" commit -q -m dossier
     git -C "$origin" checkout -q main
@@ -675,7 +674,7 @@ assert_contains "Bot" "Bot" "$out"
 case_desc="take, web session, variable only"
 repo=$(fresh_repo)
 git -C "$repo" checkout -q -b feat/x
-write_init "$repo/.codeo/38/init.md" feat/x
+write_init "$repo/.codeo/38/init.md" feat/x carol
 out=$(GH_STUB_USER=FAIL CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=carol run_lock "$repo" "$(fresh_marker)" local)
 assert_eq "lock" yes "$(active_exists "$repo")"
 assert_contains "user" "user:    carol" "$(cat "$repo/.codeo/active")"

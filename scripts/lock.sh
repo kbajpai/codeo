@@ -221,6 +221,10 @@ check_owner() {
         fi
         return 1
     fi
+    if [[ -z $owner && -z $assignees ]]; then
+        refusal="codeo: #$n has no recorded owner and no assignee — run /codeo:init #$n to record one"
+        return 1
+    fi
     return 0
 }
 

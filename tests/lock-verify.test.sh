@@ -481,6 +481,12 @@ GH_STUB_ASSIGNEES='["alice"]' run_verify
 assert_eq "exit" 0 "$rc"
 assert_contains "legacy" "legacy" "$out"
 
+case_desc="no owner and no assignee is refused"
+setup ""; write_lock ""
+GH_STUB_ASSIGNEES='[]' run_verify
+assert_eq "exit" 1 "$rc"
+assert_contains "msg" "codeo: #38 has no recorded owner and no assignee — run /codeo:init #38 to record one" "$err"
+
 case_desc="no lock"
 setup alice
 run_verify
