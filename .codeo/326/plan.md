@@ -8,16 +8,7 @@
 
 ## Where this stands
 
-Round 1, answers taken. Q1-Q6 are answered (the engineer's "go with your picks", 2026-12-09) and nothing is open. The plan is drafted at `.codeo/326/plan-draft.md` and waits for the engineer's approval at the review gate; after it, the footprint is checked against the other workflows in flight (#322, #294 and #325 are at `init`, with no footprint and no changed files yet), the `skill:init` and `skill:implement` leases are taken and `### Footprint
-
-```
-files:      scripts/review.sh, scripts/spec-tests.sh, lib/review/**, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/implement/SKILL.md, docs/review-engine.md, docs/skills.md, docs/skills-inventory.md, docs/configuration.md, docs/dossier.md, docs/plans/2026-12-09-agy-context-map-spec-tests-326.md, tests/review.test.sh, tests/spec-tests.test.sh, tests/agy-roles.test.sh, tests/agy-cue.test.sh, tests/agy-fixtures.test.sh, tests/dossier-check.test.sh, tests/init-skill.test.sh, tests/implement-skill.test.sh, tests/review-docs.test.sh, tests/fixtures/agy/**, tests/fixtures/skills-inventory.rules.sha256, changelog.d/326.md
-wiki:       none
-exclusive:  skill:init, skill:implement
-sequenced:  none
-```
-
-## Outcome` is written.
+The plan is approved and written as `docs/plans/2026-12-09-agy-context-map-spec-tests-326.md` (unstaged). The footprint check found overlaps with two workflows that pushed footprints since the first check, so `## Outcome` stays pending until Q7 (#322) and Q8 (#325) are answered. The `skill:init` and `skill:implement` leases are held.
 
 ## Questions
 
@@ -90,10 +81,37 @@ Go with your picks (engineer, 2026-12-09, in the session). Drop it. The decision
 **Answer:**
 Go with your picks (engineer, 2026-12-09, in the session). One plan, one PR, tasks ordered shared machinery, then context map, then spec tests (recommended option).
 
+### Q7 — #322 overlaps on `scripts/review.sh` and four more paths: proceed, sequence after it, or re-scope?
+
+**Why it matters:** #322 (`docs/322-add-user-facing-github-wiki`, kbajpai, at `init`, plan pushed) adds a `pages` review point to `scripts/review.sh` with its own schema and prompt (`lib/wiki/pages.schema.json`, `tests/fixtures/agy/pages-sample.json`). This plan's Task 1 makes the same change for `map` and `tests`: a per-point schema and prompt, an answer check per point, and a new stub mode. Both edit the point `case`, the argument list and `stub-agy.sh`, so whichever merges second rebases over the other's design, and two ways of choosing a schema per point would be a defect.
+Overlap printed by `overlap.sh`: `glob:scripts/review.sh`, `glob:lib/config-keys.tsv`, `glob:lib/env.sh`, `glob:docs/configuration.md`, `glob:docs/review-engine.md`, `glob:docs/skills.md`, `glob:docs/skills-inventory.md`, `glob:tests/agy-cue.test.sh`, `glob:tests/agy-fixtures.test.sh`, `glob:tests/fixtures/agy/README.md`, `glob:tests/fixtures/agy/stub-agy.sh`, `glob:tests/fixtures/skills-inventory.rules.sha256`. No `exclusive` overlap: #322 holds `skill:close` and `skill:wiki`, this plan `skill:init` and `skill:implement`. (The inventory pin file conflicts on a rebase only when both add rules in the same skill.)
+**Recommendation:** sequence after #322, then re-plan Task 1 on its per-point mechanism instead of building a second one. If you would rather not wait, proceed and coordinate, with Task 1 first and #322 rebasing onto it.
+**Options:** sequence after #322 (recommended) · proceed and coordinate (say who rebases) · re-scope.
+
+**Answer:**
+
+### Q8 — #325 overlaps on `docs/review-engine.md` and the agy fixtures: proceed, sequence after it, or re-scope?
+
+**Why it matters:** #325 (`feat/325-decide-prove-real-read-only`, kbajpai, at `init`, waiting on its own plan Q7) is the read-only boundary research. It edits `docs/review-engine.md` (Limits) and adds fixtures under `tests/fixtures/agy/`, with `tests/agy-fixtures.test.sh` and `tests/review-docs.test.sh`. This plan adds a section to the same page and its own fixtures and checks. The edits are in different sections, so the risk is a text conflict, not a design clash; no code overlaps.
+Overlap printed by `overlap.sh`: `glob:docs/review-engine.md`, `glob:tests/agy-fixtures.test.sh`, `glob:tests/fixtures/agy/**`, `glob:tests/review-docs.test.sh`.
+**Recommendation:** proceed and coordinate: whichever branch is behind rebases, and this plan's documentation task (Task 7) is done last.
+**Options:** proceed and coordinate (recommended) · sequence after #325 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-09 — exploration only; no spike run yet. agy 1.5.27 is installed and signed in here (`review.sh status`), so a throwaway spike that checks agy will answer with the new structured shapes can be a plan task instead of a question.
 - Calls made without a question; object under any answer if one is wrong. **No `review.agy.<role>` mode keys:** the cue is the engineer's words only, so no key turns a role on. **Every call stays `--mode plan`** and prints the manifest first, as `review.sh` does now; failures reuse the six named causes and exit codes unchanged and never fail the calling skill. **Spec-test landing:** agy names relative paths, codeo rejects any absolute path, `..`, a path outside the suite's configured test paths or an existing file, writes the rest into its own scratch directory, shows the diff, and copies only after the engineer says yes. **The context map** lands in `init.md` as its own `## Context map` section marked `(agy, editable)`; `dossier-check.sh` does not reject an extra section.
+
+### Footprint
+
+```
+files:      scripts/review.sh, scripts/spec-tests.sh, lib/review/**, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/implement/SKILL.md, docs/review-engine.md, docs/skills.md, docs/skills-inventory.md, docs/configuration.md, docs/dossier.md, docs/plans/2026-12-09-agy-context-map-spec-tests-326.md, tests/review.test.sh, tests/spec-tests.test.sh, tests/agy-roles.test.sh, tests/agy-cue.test.sh, tests/agy-fixtures.test.sh, tests/dossier-check.test.sh, tests/init-skill.test.sh, tests/implement-skill.test.sh, tests/review-docs.test.sh, tests/fixtures/agy/**, tests/fixtures/skills-inventory.rules.sha256, changelog.d/326.md
+wiki:       none
+exclusive:  skill:init, skill:implement
+sequenced:  none
+```
 
 ## Outcome
 
@@ -103,3 +121,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-09 — Q1-Q6 raised · cost: codeo 1.1.0 · 3m · fable-5-2 93k in + 647k cached / 5k out · sonnet-5-5 100k in + 1.1M cached / 16k out
 - 2026-12-09 — Q1-Q6 answered; plan drafted for review · cost: codeo 1.1.0
+- 2026-12-09 — plan approved; overlap with #322 and #325 raised as Q7-Q8 · cost: codeo 1.1.0 · 34m · sonnet-5-5 58k in + 2M cached / 32k out
