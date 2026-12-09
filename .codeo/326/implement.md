@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, before any task. The plan (`docs/plans/2026-12-09-agy-context-map-spec-tests-326.md`) is committed (`1cd7bb1`), the branch already contains `origin/main`, and `overlap.sh` prints nothing. One question is open (Q1): the plan was sequenced after #322, and #322 has not merged. No task has been dispatched.
+Round 1. Q1 answered: build Task 3 (`scripts/spec-tests.sh`) now, then wait for #322 before Task 1. Task 3 is in progress; Tasks 1, 2 and 4-8 are not started.
 
 ## Questions
 
@@ -23,6 +23,7 @@ Round 1, before any task. The plan (`docs/plans/2026-12-09-agy-context-map-spec-
 **Options:** wait for #322 · build Task 3 now, then wait (recommended: it uses the waiting time and breaks nothing) · reverse Q7 (send-back to `/codeo:plan`).
 
 **Answer:**
+Go with your picks (engineer, 2026-12-09, in the session): build Task 3 now, then wait for #322.
 
 ## Notes
 
