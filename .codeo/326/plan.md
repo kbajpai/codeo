@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The plan is approved and written as `docs/plans/2026-12-09-agy-context-map-spec-tests-326.md` (unstaged). The footprint check found overlaps with two workflows that pushed footprints since the first check, so `## Outcome` stays pending until Q7 (#322) and Q8 (#325) are answered. The `skill:init` and `skill:implement` leases are held.
+The plan is approved and written as `docs/plans/2026-12-09-agy-context-map-spec-tests-326.md` (unstaged). Q7-Q8 are answered (sequence after #322; proceed and coordinate with #325). `overlap.sh` then printed three more paths on the same two workflows, raised as Q9-Q10; `## Outcome` stays pending until they are answered. The `skill:init` and `skill:implement` leases are held.
 
 ## Questions
 
@@ -101,6 +101,22 @@ Overlap printed by `overlap.sh`: `glob:docs/review-engine.md`, `glob:tests/agy-f
 **Answer:**
 Go with your picks (engineer, 2026-12-09, in the session). Proceed and coordinate (recommended option).
 
+### Q9 — #322 also overlaps on its two agy fixtures: does Q7's answer cover them?
+
+**Why it matters:** `overlap.sh` found three more paths after Q7 and Q8 were raised, each under this plan's `tests/fixtures/agy/**` glob, and it drops a pair as raised only when a question names it. Printed for #322 (`docs/322-add-user-facing-github-wiki`, kbajpai, at `init`): `glob:tests/fixtures/agy/pages-sample.json` and `glob:tests/fixtures/agy/pages-spike.txt`. They are #322's own new files; this plan adds `map-sample.json`, `tests-sample.json`, `shapes.sh` and `shapes-result.txt` beside them, so only `tests/fixtures/agy/README.md` (a row each) can conflict.
+**Recommendation:** it is covered: sequence after #322, as Q7 decided.
+**Options:** covered by Q7, sequence after #322 (recommended) · proceed and coordinate · re-scope.
+
+**Answer:**
+
+### Q10 — #325 also overlaps on `tests/fixtures/agy/README.md`: does Q8's answer cover it?
+
+**Why it matters:** the same reason as Q9. Printed for #325 (`feat/325-decide-prove-real-read-only`, kbajpai, at `init`): `glob:tests/fixtures/agy/README.md`. Both branches add rows to its table, which is a text conflict resolved by keeping both rows.
+**Recommendation:** it is covered: proceed and coordinate, as Q8 decided.
+**Options:** covered by Q8, proceed and coordinate (recommended) · sequence after #325 · re-scope.
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-09 — exploration only; no spike run yet. agy 1.5.27 is installed and signed in here (`review.sh status`), so a throwaway spike that checks agy will answer with the new structured shapes can be a plan task instead of a question.
@@ -124,3 +140,4 @@ _Pending — written at the hand-off._
 - 2026-12-09 — Q1-Q6 raised · cost: codeo 1.1.0 · 3m · fable-5-2 93k in + 647k cached / 5k out · sonnet-5-5 100k in + 1.1M cached / 16k out
 - 2026-12-09 — Q1-Q6 answered; plan drafted for review · cost: codeo 1.1.0
 - 2026-12-09 — plan approved; overlap with #322 and #325 raised as Q7-Q8 · cost: codeo 1.1.0 · 34m · sonnet-5-5 58k in + 2M cached / 32k out
+- 2026-12-09 — Q7-Q8 answered; further overlap paths raised as Q9-Q10 · cost: codeo 1.1.0
