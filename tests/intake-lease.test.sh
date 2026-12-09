@@ -1400,7 +1400,7 @@ old_email_lease() { # <origin>
     rm -rf "$t"
 }
 
-case_desc="old_lease_with_email_by_released_by_its_own_caller"
+case_desc="old_lease_with_email_by_is_not_released_by_its_own_caller"
 o=$(origin_with)
 c=$(clone_of "$o")
 old_email_lease "$o"
@@ -1410,6 +1410,16 @@ assert_eq "the committer's email is not a holder" 1 "$status"
 assert_contains "names lease steal" "lease steal" "$err"
 assert_contains "says it predates holder checkouts" "predates holder checkouts" "$err"
 assert_eq "still held" "issue:   #7" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md | head -n 1)"
+
+case_desc="old_lease_with_email_by_is_not_retaken_by_its_own_author"
+o=$(origin_with)
+c=$(clone_of "$o")
+old_email_lease "$o"
+git -C "$c" config user.email old@example.com
+LEASE_LOGIN=alice run_full "$c" lease take terraform 7 x
+assert_eq "exit" 1 "$status"
+assert_contains "names steal" "steal" "$err"
+assert_eq "still the old record" "Old@Example.com" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md | sed -n 's/^by: *//p')"
 
 case_desc="release_by_other_issue_same_caller_names_the_issue_mismatch"
 o=$(origin_with)

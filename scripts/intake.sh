@@ -71,8 +71,9 @@
 #   and stolen-from). by is the login from codeo_whoami; checkout is codeo_machine_label of the
 #   lock's host (the host's own label with no lock). take, wait, release, release-all and steal need a
 #   login (codeo_whoami's `codeo:` line when there is none); check needs one only when the lease
-#   records a checkout. An old lease without one (codeo 1.0.14 or earlier, whose by: is the GitHub login, or the
-#   committer's email when the login could not be resolved) is held by the caller whose login or `git config user.email` matches its by:; a lease that
+#   records a checkout. An old lease without one (codeo 1.0.14 or earlier) is held by the caller whose login
+#   matches its by:; when its by: is an email (written when the login could not be resolved) nobody
+#   holds it, and it is taken over only with steal, which the queue and the age check gate. A lease that
 #   records a checkout keeps the strict login and checkout rule. The holder is the
 #   same login (case-insensitively) and, when the lease records a checkout, the same checkout. A
 #   take of a lease its issue holds from another checkout or login is refused before any hook, and
