@@ -216,7 +216,20 @@ Run as `bash tests/serve-live.sh --issue 332 --branch chore/332-scratch-294-live
 
 **Left to the engineer.** Close #332 and #333 and delete `chore/332-scratch-294-live-check-close` and `chore/333-scratch-294-live-check-b`; `gh auth logout` on the hosts whose token was stored in plain text; the pool rotation check if it matters (`bash tests/serve-live.sh --pool … --issue … --branch … --issue2 … --branch2 …`).
 
+### Round 2 — 2026-12-09
+(send-back from qc.md round 1)
+
+Findings checked against the code and the issue before acting; each held.
+
+- **F1 (blocking), F5, F4:** `.devcontainer/README.md` fixed in `.devcontainer/README.md:345` and `:385`: the keychain paragraph no longer says `codeo home` is the one command run on a Mac, and `codeo go`'s stop is stated for a locked keychain in a session with no GUI, without "runs nothing else"; the macOS bullet now names the unverified rotation check of `tests/serve-live.sh` and a start requested from a home container on the Mac itself. `bash tests/host-launch.test.sh` and `bash tests/readme.test.sh` pass; the literal `not verified` is still in the README (5 places).
+- **F2 and F3 (blocking), by Q2 of `qc.md`:** one follow-up issue, #339, filed (label `bug`, priority medium, board Backlog) for the pool rotation check on a Mac and in WSL2 and for the Mac's `home-launch: linux: kbajpai@linux.lan: Permission denied (publickey).`, which #334 does not cover. A comment on #294 records the descoping, and the #268 box and the first acceptance criterion are ticked on the issue body, each with a "partly … see #339" note. Both writes to #294 follow the engineer's "go with your picks" on Q2, whose chosen option named exactly these steps.
+- **F7 (non-blocking):** round 1's outcome says four boxes ticked; the issue showed five (three Key Requirements, two acceptance criteria) before this round. The earlier round stays as written; this line is the correction. After this round the issue body has every box ticked.
+- **F6, F8, F9:** no change needed (disclosed deviations; #338, #337 are filed).
+
+Documentation: `.devcontainer/README.md`. Build: the `shell` suite's `build` is `true`, exit 0. `bash tests/run.sh` was not run (QC's). No deployment: no shared environment is configured. `sync-main.sh`: the branch already contains `origin/main`; `overlap.sh 294`: nothing.
+
 ## Log
 
 - 2026-12-09 — Task 1 done; Q1-Q2 raised · cost: codeo 1.1.0 · 1m · sonnet-5-5 13k in + 350k cached / 1k out
 - 2026-12-09 — implemented: Tasks 1-4, 6-10 done, Task 5 skipped; filed #334-#338 · cost: codeo 1.1.0 · 171m · sonnet-5-5 119k in + 16.4M cached / 78k out
+- 2026-12-09 — round 2 (send-back from qc.md round 1): README fixed, #339 filed, #294 updated · cost: codeo 1.1.0 · 1m · sonnet-5-5 21k in + 2M cached / 6k out
