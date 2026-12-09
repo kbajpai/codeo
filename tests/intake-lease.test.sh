@@ -2351,6 +2351,33 @@ assert_eq "check exit" 0 "$status"
 run_full "$c" lease list
 assert_contains "list shows it" "dev" "$out"
 
+case_desc="steal_refusal_while_held_names_no_moving_time"
+steal_world terraform 7
+age_lease "$o" terraform "$old"
+LEASE_LOGIN=carol CHECKOUT=box-c run_full "$c" lease wait terraform 5
+steal 9 "mine now"
+assert_eq "exit" 1 "$status"
+assert_contains "names the head" "#5's turn" "$err"
+assert_contains "says what holds" "keeps right of way while the lease is held" "$err"
+assert_not_contains "no until-time" "right of way until" "$err"
+assert_not_contains "no ended-time" "T" "${err#*keeps right of way}"
+
+case_desc="a_release_stamped_in_the_future_gives_no_more_than_the_grace"
+o=$(origin_with)
+c=$(clone_of "$o")
+run_full "$c" lease take dev 7 deploy
+run_full "$c" lease wait dev 9
+GIT_COMMITTER_DATE="$(date -u -d '1 day' +%Y-%m-%dT%H:%M:%SZ)" run_full "$c" lease release dev 7
+assert_eq "release exit" 0 "$status"
+run_full "$c" lease take dev 5 deploy
+assert_eq "exit" 1 "$status"
+until_iso=$(sed -n "s/.*keeps right of way until \\([0-9T:Z-]*\\);.*/\\1/p" <<<"$err")
+assert_matches "names a time" '^[0-9]{4}-' "$until_iso"
+limit=$(( $(date -u +%s) + 3600 + 5 ))
+if (( $(date -u -d "${until_iso:-1970-01-01T00:00:00Z}" +%s) > limit )); then
+    assert_eq "right of way ends within the grace" "<= $limit" "$until_iso"
+fi
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

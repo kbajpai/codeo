@@ -839,6 +839,9 @@ queue_rows() {
     prefix=$(lease_file "$resource")
     freed=$(lease_freed_at "$resource")
     now=$(date -u +%s)
+    # A release stamped in the future (a clock that ran ahead) frees the lease now at the latest, so
+    # it never delays a waiter past now plus the grace.
+    [[ -z $freed ]] || ((freed <= now)) || freed=$now
     # While the lease is held no wait has right of way yet: the clock starts when it frees, so a
     # held lease counts as freeing now.
     # A record that cannot be read is not a free lease: it counts as held.
@@ -876,7 +879,7 @@ queue_rows() {
 
 # The first live wait ahead of <issue> in the cumulative order, for <resource> by an issue other than <issue>:
 # right of way is per waiter in turn, not just the earliest. That is a wait sorting before <issue>'s
-# own wait (or before an absent one), as "<issue> <right of way ends, ISO>", or nothing. The
+# own wait (or before an absent one), as "<issue> until <right of way ends, ISO>" or, while the lease is held, "<issue> while the lease is held", or nothing. The
 # search stops at <issue>'s own wait only while that wait is live: an expired own wait is skipped
 # like any other, so the waiters behind it still hold their turn.
 queue_head() {
@@ -885,7 +888,13 @@ queue_head() {
     while read -r end n _; do
         ((end > now)) || continue
         [[ $n != "$2" ]] || break
-        echo "$n $(date -u -d "@$end" +%Y-%m-%dT%H:%M:%SZ)"
+        # While the lease is held the end moves with the clock (the wait's turn starts when it
+        # frees), so no time is named: the refusal says what holds the turn instead.
+        if [[ -n $(holder "$(origin_tip)" "$base/leases/$(lease_file "$1").md" || echo unreadable) ]]; then
+            echo "$n while the lease is held"
+        else
+            echo "$n until $(date -u -d "@$end" +%Y-%m-%dT%H:%M:%SZ)"
+        fi
         return 0
     done < <(queue_rows "$1")
 }
@@ -1133,7 +1142,7 @@ lease() {
                 fi
                 head=$(queue_head "$resource" "$issue")
                 if [[ -n $head ]]; then
-                    die "$resource is #${head%% *}'s turn — it has waited since $(field "$(origin_tip)" "$base/leases/waiting/$(lease_file "$resource")-${head%% *}.md" since) and keeps right of way until ${head#* }; record your own wait with 'lease wait', or ask #${head%% *}"
+                    die "$resource is #${head%% *}'s turn — it has waited since $(field "$(origin_tip)" "$base/leases/waiting/$(lease_file "$resource")-${head%% *}.md" since) and keeps right of way ${head#* }; record your own wait with 'lease wait', or ask #${head%% *}"
                 fi
                 expired=()
                 while read -r n end; do
@@ -1206,7 +1215,7 @@ lease() {
                 head=
                 [[ -n $owner ]] || head=$(queue_head "$resource" "$issue")
                 if [[ -n $head ]]; then
-                    die "$resource is #${head%% *}'s turn — it has waited since $(field "$there" "$base/leases/waiting/$(lease_file "$resource")-${head%% *}.md" since) and keeps right of way until ${head#* }; a steal does not jump the queue"
+                    die "$resource is #${head%% *}'s turn — it has waited since $(field "$there" "$base/leases/waiting/$(lease_file "$resource")-${head%% *}.md" since) and keeps right of way ${head#* }; a steal does not jump the queue"
                 fi
                 by_old=$(field "$there" "$path" by)
                 checkout_old=$(field "$there" "$path" checkout)
