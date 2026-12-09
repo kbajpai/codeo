@@ -61,7 +61,7 @@ The cue is the engineer's yes at the offer, in the close step and in the skill a
 
 The sources are `README.md`, the top-level pages under the docs directory and each skill's name and description, read from `origin/<base>`, the base branch's committed tree. With them go the current wiki pages (none with `--fresh`) and the page list. Never `docs/plans/`, anything under `.codeo/`, a dossier or anything the review guard refuses (`review.sh refuses`): `docs/dossier.md` is left out because it carries dossier-shaped header lines, and `wiki.sh stage` prints a `left out:` line for each file it skips. The engineer sees every file and byte count first, and agy runs only on their yes.
 
-The prompt tells agy to read the input files with its file viewer, to run no shell command, to read nothing but `input/` (and `repo/` when it exists), to write no file, and to answer one JSON document of at most 8 pages. agy runs in plan mode from a scratch directory (see [Limits](review-engine.md#limits) for what plan mode is); `wiki.sh` writes the pages, agy writes nothing. agy is not confined (see [Limits](review-engine.md#limits)) and what it receives goes to Google.
+The prompt tells agy to read the input files with its file viewer, to run no shell command, to read nothing but `input/`, to write no file, and to answer one JSON document of at most 8 pages. agy runs in plan mode from a scratch directory (see [Limits](review-engine.md#limits) for what plan mode is); `wiki.sh` writes the pages, agy writes nothing. The wiki point never receives the repository copy, whatever `review.agy.repoContext` says. agy is not confined (see [Limits](review-engine.md#limits)) and what it receives goes to Google.
 
 ## The checks
 

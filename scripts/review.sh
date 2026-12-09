@@ -410,6 +410,8 @@ run() {
             repoContext) repo_context=$value ;;
         esac
     done <<< "$s"
+    # The wiki point never receives the repository copy, whatever repoContext says: its sources are staged files.
+    [[ "$point" != wiki ]] || repo_context=false
 
     if [[ "$command" == */* ]]; then
         [[ -x "$command" && -f "$command" ]] || not_installed "$command"

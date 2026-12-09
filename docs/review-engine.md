@@ -77,6 +77,8 @@ codeo hands agy only the files passed to `review.sh run <point>` (and checked by
 | `triage` | `items.md`: per item only a one-line title and a short neutral quote of the finding or deviation, plus the titles of the open issues. Never `implement.md` prose, `## Outcome` or `## Notes` text, logins, other workflows' branch names or lease lines. An item whose evidence cannot be quoted short and neutral is left out; Claude still triages it. |
 | `wiki` | `source-*.md`: `README.md`, the top-level docs pages and each skill's name and description, read from the base branch. `current-*.md`: the pages the wiki holds (none with `--fresh`). `pages.md`: the page list, one `<Page>: <what it is for>` line each, and any guidance for a regeneration. Never `docs/plans/`, `.codeo/`, a dossier or `docs/dossier.md`. agy answers one pages document, `{"summary": …, "pages": [{"name", "content"}]}`, of at most 8 pages, which `wiki.sh check` validates. |
 
+The `wiki` point never receives the repository copy, whatever `review.agy.repoContext` says: its input is only the staged files above.
+
 codeo asks agy for a review and nothing more: the prompt says to write no file and change nothing, and no skill acts on anything agy does but its answer. That is an instruction, not a boundary (see [Limits](#limits)). It answers one findings document, `{"summary": …, "findings": [{"title", "severity", "where", "detail"}]}`, with `severity` either `blocking` or `non-blocking`; an answer of any other shape is a failure, never an empty "no findings".
 
 ## The scratch directory and repoContext
