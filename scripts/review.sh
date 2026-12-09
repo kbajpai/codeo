@@ -10,8 +10,8 @@
 #                               does, print the list of what would be sent on stdout, remove the
 #                               scratch directory and exit 0; agy is never called
 #   review.sh run <point> <file>...
-#                               send the files to agy for a review at <point> (qc, plan, issue or
-#                               triage); agy is handed only those files, copied into a scratch directory
+#                               send the files to agy for a review at <point> (qc, plan, issue, triage or
+#                               wiki; wiki answers a pages document, summary and pages, not findings); agy is handed only those files, copied into a scratch directory
 #                               outside the repository, and, with repoContext, the committed tree; agy
 #                               runs in its plan mode (--mode plan), and the list ends with a line saying so
 #
@@ -47,7 +47,7 @@ timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
 }
 
 usage() {
-    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>..." >&2
+    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage or wiki)" >&2
     exit 2
 }
 
@@ -225,6 +225,35 @@ valid_findings() {
         < "$1" > /dev/null 2>&1
 }
 
+# valid_pages <stdout-file>: true when it holds JSON with structured_output in the pages shape: a
+# summary string and a non-empty pages array whose every page has a string name and content, the
+# names unique. Anything else is false, never a crash.
+valid_pages() {
+    jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.summary | type == "string") and
+        (.pages | type == "array" and length > 0) and
+        all(.pages[]; type == "object" and (.name | type == "string") and (.content | type == "string")) and
+        ((.pages | map(.name) | unique | length) == (.pages | length)))' \
+        < "$1" > /dev/null 2>&1
+}
+
+# point_parts <point>: sets prompt_file, schema_file and valid_fn (the caller's locals) for a review
+# point. The wiki point answers one document of pages (one call for all pages, as tests/fixtures/agy/
+# pages-spike.txt decided); the others answer findings.
+point_parts() {
+    case "$1" in
+        wiki)
+            prompt_file=$plugin_root/lib/wiki/prompt.txt
+            schema_file=$plugin_root/lib/wiki/pages.schema.json
+            valid_fn=valid_pages
+            ;;
+        *)
+            prompt_file=$plugin_root/lib/review/prompt-$1.txt
+            schema_file=$plugin_root/lib/review/findings.schema.json
+            valid_fn=valid_findings
+            ;;
+    esac
+}
+
 # print_timed_out <stdout-file>: true when agy's JSON says it stopped at its own print timeout.
 print_timed_out() {
     jq -e '.finished_reason == "print_timeout"' < "$1" > /dev/null 2>&1
@@ -356,9 +385,11 @@ run() {
     [[ $# -ge 2 ]] || usage
     shift
     case "$point" in
-        qc | plan | issue | triage) ;;
-        *) bad_setting "unknown review point: $point (use qc, plan, issue or triage)" ;;
+        qc | plan | issue | triage | wiki) ;;
+        *) bad_setting "unknown review point: $point (use qc, plan, issue, triage or wiki)" ;;
     esac
+    local prompt_file schema_file valid_fn
+    point_parts "$point"
     local -A seen=()
     for f in "$@"; do
         guard_path "$f"
@@ -450,10 +481,10 @@ run() {
         help=$(setsid --help 2>&1 || true)
         [[ "$help" != *--wait* ]] || group+=(--wait)
     fi
-    argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$plugin_root/lib/review/findings.schema.json")" "$flag_mode" plan)
+    argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$schema_file")" "$flag_mode" plan)
     [[ -z "$model" ]] || argv+=("$flag_model" "$model")
     [[ -z "$effort" ]] || argv+=("$flag_effort" "$effort")
-    argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(cat "$plugin_root/lib/review/prompt-$point.txt")")
+    argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(cat "$prompt_file")")
     # Without timeout (stock macOS) agy runs unbounded by the shell; its own --print-timeout still applies.
     local -a bound=()
     if command -v timeout > /dev/null 2>&1; then
@@ -472,7 +503,7 @@ run() {
     # timeout kills only its direct child: end the whole group, so no descendant outlives the call.
     [[ ${#group[@]} -eq 0 ]] || kill -KILL -- "-$child" 2> /dev/null || true
     child=
-    if [[ $rc -eq 0 ]] && valid_findings "$out_file"; then
+    if [[ $rc -eq 0 ]] && "$valid_fn" "$out_file"; then
         jq '.structured_output' < "$out_file"
         return 0
     fi

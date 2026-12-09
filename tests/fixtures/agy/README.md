@@ -15,6 +15,7 @@ The review tests replay these through `stub-agy.sh`; no test calls a real agy.
 | `canary.sh` | the procedure that records what agy does in plan mode | synthetic |
 | `canary-result.txt` | its recorded result: one `key: value` line per fact | real |
 | `pages-spike.txt` | what a real agy did with a `{"pages":[...]}` answer at three input sizes, and the `decision:` for one call or one per page | real |
+| `pages-sample.json` | the stub's `pages` answer: a pages document in the schema of `lib/wiki/pages.schema.json` | synthetic |
 
 Flag names, as `help.txt` shows them:
 
