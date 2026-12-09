@@ -95,4 +95,4 @@ _Pending — written at the hand-off._
 
 ## Log
 
-- 2026-12-09 — explored; Q1-Q6 raised
+- 2026-12-09 — explored; Q1-Q6 raised · cost: codeo 1.1.0 · 2m · fable-5-2 92k in + 834k cached / 12k out
