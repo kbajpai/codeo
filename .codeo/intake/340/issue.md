@@ -1,4 +1,4 @@
-# Issue draft — Release v1.1.1 from main
+# Issue #340 — issue
 
 Request: "Create an issue that would make a release & mark it as ready."
 
@@ -21,6 +21,7 @@ Labels: `priority: medium`. Rubric: "worth doing; there is a workaround, or the 
 Body: see `body.md` in this directory.
 
 ## Outcome
-_Pending — written at the hand-off._
+Filed #340 (https://github.com/kbajpai/codeo/issues/340) as drafted, v1.1.1 from main, `priority: medium`.
 
 ## Log
+2026-12-09 — filed #340 · cost: unavailable
