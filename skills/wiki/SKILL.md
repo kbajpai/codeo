@@ -38,6 +38,10 @@ or 4 report the one `codeo:` line and carry on unguarded.
 A refusal from the role check ends the step. The engineer's words do not lift it; the way forward
 is the container the message names.
 
+The scripts' own `codeo:` and `wiki:` lines pass through as printed; the skill adds only the retry
+suffix. Any non-zero exit of a `wiki.sh` or `review.sh` call that is not handled by its own step
+prints that call's single line plus ` — run /codeo:wiki to retry`, goes to step 9 and stops.
+
 Make a scratch directory for the run (`mktemp -d`), `<scratch>`, and in it a `clone` and a `stage`
 directory that `wiki.sh` creates. Every failure below ends in one line:
 <!-- rule: wiki-04 -->
@@ -55,11 +59,14 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
 2. **Stage the docs.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" stage <stage> <clone>`, with
    `--fresh` added when the invocation's argument says it, so every page is written from nothing and
    none is carried over from the wiki. `<stage>` is another `mktemp -d` directory. Relay every
-   `left out:` line it prints as printed.
+   `left out:` line it prints as printed. When `stage` fails, print its line with the retry suffix,
+   go to step 9 and stop.
 
 3. **Offer, and wait for the yes.** Run
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest wiki <the staged files>` and print what it
-   says, which never calls agy: the files and how many bytes go to agy. Say that they go to Google,
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest wiki` over exactly
+   `<stage>/source-*.md`, `<stage>/current-*.md` and `<stage>/pages.md` (never `pages.json`), the same
+   set `generate` sends, and print what it says, which never calls agy: the files and how many bytes
+   go to agy. Say that they go to Google,
    and ask yes or no.
    <!-- rule: wiki-01 -->
    The engineer's yes at this offer is the cue to run agy: no yes, no agy call, and a cue in the
@@ -76,10 +83,11 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
 
 5. **Check the pages.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" check <stage>/pages.json`.
    Exit 14 means agy's answer is not usable: print its one line and offer *regenerate* (back to step 3, a
-   fresh yes) or *stop*.
+   fresh yes) or *stop*. Any exit other than 14 and 0: the general rule above (line, retry suffix, step 9).
 
 6. **Diff.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" diff <stage>/pages.json <clone>`. Exit 1,
-   `wiki: no change`: say so, clean up (step 9) and stop. Exit 14: as step 5.
+   `wiki: no change`: say so, clean up (step 9) and stop. Exit 14: as step 5. Any exit other than 14 and 1 (and 0):
+   the general rule above (line, retry suffix, step 9).
 
 7. **Show the diff, and the notes beside it.** Print the diff as the script printed it. Beside it,
    print Claude's notes: read each generated page against the staged `source-*` files and list every
@@ -94,9 +102,13 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
      Nothing is pushed without a *publish* answer given after the diff was shown; the push is
      `wiki.sh publish --confirmed` and nothing else pushes.
      Exit 21 means the push was refused: print the line and offer *retry*, which runs `publish` again
-     (never `diff`, which now says no change), or *stop*.
-   - *regenerate*: append the engineer's notes and Claude's notes to `<stage>/pages.md` as guidance,
-     then go back to step 3 with a fresh yes (the manifest is shown again).
+     (never `diff`, which now says no change), or *stop*. A `publish` exit 1 (`wiki: no change`): say
+     there was nothing to push and go to step 9. A `publish` exit 2: print its line with the retry
+     suffix and go to step 9.
+   - *regenerate*: append the engineer's notes and Claude's notes to `<stage>/pages.md` under one
+     leading line `## Guidance for this regeneration`, each note a line starting with `- ` (a hyphen and a space)
+     and none leading with `Name:` text, since `wiki.sh check` reads page names from `pages.md` above that
+     heading only; then go back to step 3 with a fresh yes (the manifest is shown again).
    - *discard*: go to step 9.
 
 9. **Clean up, on every exit path.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <clone>` and

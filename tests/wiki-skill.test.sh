@@ -66,6 +66,17 @@ for needle in 'wiki.sh" settings' 'wiki.sh" clone' 'wiki.sh" stage' 'review.sh" 
     ((p > prev)) || check_fail "$needle is out of order (line $p, after line $prev)"
     prev=$p
 done
+# Every exit is covered: one general sentence, and the named cases.
+need "$text" "the skill" 'not handled by its own step' ' — run /codeo:wiki to retry' 'lines pass through as printed'
+need "$s2" "step 2" 'stage` fails'
+need "$s5" "step 5" 'other than 14'
+need "$s6" "step 6" 'other than 14 and 1'
+need "$s8" "step 8" 'publish` exit 1' 'nothing to push' 'exit 2'
+# The manifest covers what generate sends, and never pages.json.
+need "$s3" "step 3" '<stage>/source-*.md' '<stage>/current-*.md' '<stage>/pages.md'
+[[ $s3 != *'<stage>/pages.json'* ]] || check_fail "step 3 names pages.json among the manifest files"
+# Guidance cannot be read as a page name by check.
+need "$s8" "step 8" '## Guidance for this regeneration' 'a hyphen and a space'
 # Only one step pushes.
 [[ $(grep -c -- 'git push' "$skill") -eq 0 ]] || check_fail "the skill names git push; only wiki.sh publish pushes"
 grep -qF 'wiki.sh" publish' <<<"$s1$s2$s3$s4$s5$s6$s7" && check_fail "publish is named before step 8"

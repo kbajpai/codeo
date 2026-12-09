@@ -325,6 +325,21 @@ stale_pages_json_does_not_survive() {
     assert_eq generate-removes no "$([[ -e "$dir/pages.json" ]] && echo yes || echo no)"
 }
 
+check_ignores_guidance_lines_when_listing_pages() {
+    local repo origin dir
+    new_repo
+    dir="$scratch/chk-guidance"
+    pages_doc '[{"name":"Home","content":"x [[README]]"},{"name":"README","content":"y"},{"name":"_Sidebar","content":"[[Home]]"}]' "$dir"
+    printf '\n## Guidance for this regeneration\n\n- README: add a page for the readme\n- Install: write it\n' >> "$dir/pages.md"
+    run_wiki check "$dir/pages.json"
+    assert_eq exit 14 "$rc"
+    assert_eq line "codeo: wiki pages refused — page README is not in the page list" "$err"
+    pages_doc '[{"name":"Home","content":"x"},{"name":"Install","content":"y"},{"name":"_Sidebar","content":"[[Home]]"}]' "$dir"
+    printf '\n## Guidance for this regeneration\n\n- Install: shorter\n' >> "$dir/pages.md"
+    run_wiki check "$dir/pages.json"
+    assert_eq listed-page-still-allowed 0 "$rc"
+}
+
 check_refuses_invalid_utf8_and_other_documents() {
     local repo origin dir
     new_repo
@@ -774,7 +789,7 @@ status_reads_a_timeout_or_a_missing_git_as_unknown() {
     assert_eq not-run $'publish=true\nremote=unknown' "$out"
 }
 
-for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_one diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown; do
+for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_one diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown; do
     case_desc=$c
     "$c"
 done

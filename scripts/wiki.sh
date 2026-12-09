@@ -17,7 +17,7 @@
 #                                   10-15 and its "codeo: agy not run:" line pass through unchanged.
 #   wiki.sh check <pages.json>      exit 0 silent when the pages document may be written; otherwise exit 14 and
 #                                   one line "codeo: wiki pages refused — <first problem>". Reads the allowed
-#                                   names from pages.md beside the document.
+#                                   names from pages.md beside the document, above any "## Guidance" heading.
 #   wiki.sh touched <N>             exit 0 and print "touched" when pull request <N> changes a file under the docs
 #                                   dir other than <docs>/plans/; exit 1 and print nothing when it does not; exit 2
 #                                   and one "codeo:" line when the file list cannot be read.
@@ -233,7 +233,7 @@ check() {
     list=$(dirname -- "$doc")/pages.md
     [[ -f "$list" ]] || codeo_die "no pages.md beside $doc"
     iconv -f UTF-8 -t UTF-8 < "$doc" > /dev/null 2>&1 || refused "the document is not valid UTF-8"
-    allowed=$(sed -nE 's/^[-*]?[[:space:]]*([A-Za-z0-9_.-]+):[[:space:]].*$/\1/p' "$list" | jq -R . | jq -s -c '. + ["_Sidebar"] | unique')
+    allowed=$(sed -nE '/^## Guidance/q; s/^[-*]?[[:space:]]*([A-Za-z0-9_.-]+):[[:space:]].*$/\1/p' "$list" | jq -R . | jq -s -c '. + ["_Sidebar"] | unique')
     problem=$(jq -r --argjson allowed "$allowed" --argjson max "$max_pages" --argjson maxbytes "$max_bytes" '
         def refuse_name: (.name | test("[/\\\\]|\\.\\.|^\\.|\\s"));
         def safe: gsub("\\p{Cc}"; "?");
