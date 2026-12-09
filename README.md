@@ -70,6 +70,7 @@ More: [`docs/skills.md`](docs/skills.md) (each skill), [`docs/extension-points.m
 | [`/codeo:triage`](docs/skills.md#triage) | Find the loose ends development left behind and route them to issues |
 | [`/codeo:cleanup`](docs/skills.md#cleanup) | Print the commands that remove finished issues' containers; it proves each one first and runs nothing; tell it which removals you did and it stops listing them |
 | [`/codeo:meta`](docs/skills.md#meta) | Show the record of the host that created this container or sandbox: machine, OS, CPUs, memory, engine and network; it reads one file and writes nothing |
+| [`/codeo:wiki`](docs/skills.md#wiki) | Turn the docs into the pages of the project's GitHub wiki with agy, show the diff against the wiki as it is, and push only on your yes; needs `wiki.publish`, and `/codeo:close` offers it after a merge that changed the docs ([the generated wiki](docs/wiki.md)) |
 
 [`/codeo:setup`](docs/skills.md#setup) writes `.codeo/` with a starter `config.json` and creates `docs/plans/`; [`/codeo:doctor`](docs/skills.md#doctor) checks the whole set-up and reports every failure.
 

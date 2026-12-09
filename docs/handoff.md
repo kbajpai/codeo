@@ -204,13 +204,13 @@ bound checkout is not ambiguous.** The engineer named the issue when they ran `i
 lock honors that rather than guessing at it. The rule that a bare invocation stops and asks still
 holds whenever no workflow is active — which is exactly when there is no lock to read.
 
-A checkout has one role: it is the home checkout, an issue's checkout, or neither. The roles and the guard that keeps a skill out of the wrong checkout are a project's own: each guarded skill reads its `<skill>/role-guard` extension point first and runs whatever check the project's overlay gives it, and the guard applies only where that check says it does. When the check refuses, the step ends there and nothing the engineer says overrides it. `plan`, `implement`, `qc`, `close` and the home-only skills (`issue`, `init`, `triage`, `cleanup`) differ only in what the check allows.
+A checkout has one role: it is the home checkout, an issue's checkout, or neither. The roles and the guard that keeps a skill out of the wrong checkout are a project's own: each guarded skill reads its `<skill>/role-guard` extension point first and runs whatever check the project's overlay gives it, and the guard applies only where that check says it does. When the check refuses, the step ends there and nothing the engineer says overrides it. `plan`, `implement`, `qc`, `close` and the home-only skills (`issue`, `init`, `triage`, `cleanup`, `wiki`) differ only in what the check allows.
 
 `/codeo:issue` is the exception, as it is to most of this file. It runs before a number exists and
 may be called mid-flow by `plan` or `implement` without disturbing the lock: filing an issue is not
 starting work on it. `/codeo:triage` is outside the lock for the same reason: it reads across every
 issue and branch, writes only its own ledger on the intake branch, and can run in the middle of a
-workflow without touching it.
+workflow without touching it. `/codeo:wiki` is outside the lock too: it neither reads nor writes `.codeo/active`, writes no dossier and nothing in the repository, and its one write is a pushed commit to `<repo>.wiki.git`, only on the engineer's *publish* answer (see [the generated user wiki](wiki.md)).
 
 ## Parallel workflows
 
@@ -523,6 +523,7 @@ brings up to date itself: that merge is the one commit it makes that is not its 
 | `.codeo/<N>/<step>.md` | the one step named in the filename |
 | `.codeo/intake/` and the `codeo/intake` branch | `/codeo:issue`; `/codeo:init` only reads it, copying `issue.md` out when it adopts one |
 | `.codeo/intake/triage/` — the ledger and run files | `/codeo:triage` |
+| The wiki's repository, `<repo>.wiki.git` | `/codeo:wiki`, and `/codeo:close` at step 13a through its steps; a push only on the engineer's *publish* answer |
 | `.codeo/intake/leases/` — the locks on exclusive resources and who waits for them | `/codeo:plan` takes those its footprint names; `/codeo:implement` takes `environment.resource` and is the only step that deploys to it; `/codeo:qc` re-takes only a lease its issue already holds (to activate it in its own checkout), reads what is deployed, records no waits, and releases it at a clear verdict; every other wait is recorded through `intake.sh lease` only; `/codeo:close` takes `environment.resource` only for a put-back, and releases the rest at every exit |
 | `.codeo/active`, the lock, one per issue checkout | `/codeo:init`, taken in the checkout that runs the later steps; cleared by `/codeo:close` |
 
@@ -691,6 +692,7 @@ The default next goal of each skill:
 | `close` | by exit: the PR merged, review fixed, or loose ends found (`/codeo:triage`) |
 | `triage` | the next issue started — `/codeo:init #<N>` |
 | `cleanup` | the printed commands run on the host, then the next issue — `/codeo:init #<M>` |
+| `wiki` | by exit: the wiki read once on GitHub after a push; nothing further after no change or a discard; the retry the failure line named |
 
 Exits whose next command is not the default:
 

@@ -4,7 +4,7 @@ agy, the Antigravity CLI, as an optional second reviewer beside Claude at four r
 
 [README](../README.md)
 
-> **Status:** current. It describes `scripts/review.sh` and the four skills that call it. agy only ever reviews; running whole skills on agy is not built (see [Deferred work](#deferred-work)).
+> **Status:** current. It describes `scripts/review.sh` and the four skills that call it. agy only ever reviews; running whole skills on agy is not built (see [Deferred work](#deferred-work)). The `wiki` point, called by `/codeo:wiki` and step 13a of `/codeo:close`, asks agy for pages and not for findings ([the generated user wiki](wiki.md)).
 
 ## Contents
 
@@ -46,6 +46,8 @@ sequenceDiagram
     S->>E: findings (qc: classified at step 8) or the warning and the question
 ```
 
+The `wiki` point takes the same path with a different answer: `review.sh run wiki` hands agy the staged sources, the current wiki pages and the page list, and returns one pages document in place of findings. `scripts/wiki.sh generate` makes the call.
+
 ## The cue
 
 Only the engineer's words in the invocation turn agy on: `agy`, `agy & claude`, `agy and claude` or `both`. No configuration key does, so a project can never turn agy on for the engineer. With no such words, or with `claude`, a skill runs exactly what it ran without agy. When the words are ambiguous (`agy` inside an unrelated sentence, say) the skill asks which is meant.
@@ -59,6 +61,8 @@ Only the engineer's words in the invocation turn agy on: `agy`, `agy & claude`, 
 
 `/codeo:doctor`, `/codeo:init`, `/codeo:implement`, `/codeo:close`, `/codeo:cleanup`, `/codeo:setup` and `/codeo:meta` have no review point. Given the cue, each prints one line saying it has none and stops before it does anything else.
 
+The wiki step is the one place agy runs on the engineer's yes at an offer rather than on words in the invocation. `/codeo:wiki`, and step 13a of `/codeo:close` when it follows `/codeo:wiki`'s steps, show the manifest of files and bytes and ask; the yes at that offer is the cue, and a cue in the invocation's words is not a yes. `/codeo:wiki` given the cue in the invocation says that agy is asked at the offer and carries on; `/codeo:close` still prints its one line and stops. No configuration key turns the wiki step on: `wiki.publish` only makes the offer appear, and a refresh runs agy only after the yes.
+
 At `plan`, `issue` and `triage` agy is advisory: a `blocking` finding is a question for the engineer, not a veto, and agy never edits a draft, files an issue or approves anything. At `qc` a finding from agy is classified at step 8 like any other, with `source: agy`, and a blocking one sends the change back.
 
 ## What agy receives
@@ -71,6 +75,7 @@ codeo hands agy only the files passed to `review.sh run <point>` (and checked by
 | `plan` | `draft.md`: a copy of the plan draft. `criteria.md`: the issue's acceptance criteria, taken from the GitHub issue body. |
 | `issue` | `draft.md`: the title and body. `request.md`: the engineer's own words. |
 | `triage` | `items.md`: per item only a one-line title and a short neutral quote of the finding or deviation, plus the titles of the open issues. Never `implement.md` prose, `## Outcome` or `## Notes` text, logins, other workflows' branch names or lease lines. An item whose evidence cannot be quoted short and neutral is left out; Claude still triages it. |
+| `wiki` | `source-*.md`: `README.md`, the top-level docs pages and each skill's name and description, read from the base branch. `current-*.md`: the pages the wiki holds (none with `--fresh`). `pages.md`: the page list, one `<Page>: <what it is for>` line each, and any guidance for a regeneration. Never `docs/plans/`, `.codeo/`, a dossier or `docs/dossier.md`. agy answers one pages document, `{"summary": …, "pages": [{"name", "content"}]}`, of at most 8 pages, which `wiki.sh check` validates. |
 
 codeo asks agy for a review and nothing more: the prompt says to write no file and change nothing, and no skill acts on anything agy does but its answer. That is an instruction, not a boundary (see [Limits](#limits)). It answers one findings document, `{"summary": …, "findings": [{"title", "severity", "where", "detail"}]}`, with `severity` either `blocking` or `non-blocking`; an answer of any other shape is a failure, never an empty "no findings".
 
@@ -124,6 +129,7 @@ The other choice depends on the skill:
 - **`plan`, `issue`, `triage`:** *go on without agy*. The review is advisory, so the work goes on after the engineer's answer, and the dossier records `agy not run: <cause>` (`plan.md`'s `## Notes`, the intake dossier's `## Notes`, the triage run's `## Notes`).
 - **`qc` with `agy & claude`:** only *go on with Claude's review alone* (a re-run of `/codeo:qc` gets agy's opinion).
 - **`qc` with `agy` alone:** *switch to Claude* or *stop*, never skip.
+- **`wiki`:** *retry* (a fresh manifest and a fresh yes) or *stop*; there is no review to go on without. The close is never failed by it.
 
 *Switch to Claude* and *go on with Claude's review alone* give an ordinary round: Claude's review is the independent review, agy's block is recorded `not run: <cause>`, there is no `No independent review` finding, and the verdict follows the other findings. *Stop* (`agy` alone only) ends the pass without a verdict from a reviewer the engineer declined to replace. With `agy` alone no reviewer ran, so the round records the blocking finding `No independent review: no reviewer ran (<cause>)` and the verdict ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**``, and does not pass: the finding is owned by neither `/codeo:implement` nor `/codeo:plan`, the closing block's goal is an independent review with `/codeo:qc` as its first step, and the lease is not released. With `agy & claude` the Claude reviewer has already run in the same turn, so there is no *stop* and nothing says no reviewer ran: the round keeps Claude's block and findings, records agy's block `not run: <cause>`, and the verdict follows the findings as in an ordinary round; the engineer who wanted agy's second opinion re-runs `/codeo:qc`. The `No independent review` finding is recorded only when no reviewer reviewed: `agy` alone and *stop*, or the Claude dispatch failed as well.
 

@@ -4,7 +4,7 @@ How codeo's user-facing GitHub Wiki is made, checked and published.
 
 [README](../README.md)
 
-> **Status:** current once #322 is merged. It describes `scripts/wiki.sh`, the `wiki` point of `scripts/review.sh`, `/codeo:wiki` and step 13a of `/codeo:close`.
+> **Status:** current. It describes `scripts/wiki.sh`, the `wiki` point of `scripts/review.sh`, `/codeo:wiki` and step 13a of `/codeo:close`.
 
 ## Contents
 
@@ -15,7 +15,7 @@ How codeo's user-facing GitHub Wiki is made, checked and published.
 | [When it runs](#when-it-runs) | The close step, the on-demand skill and the first publish |
 | [What agy receives](#what-agy-receives) | The sources, what is left out, and what agy cannot do |
 | [The checks](#the-checks) | What `wiki.sh check` refuses |
-| [The review gate](#the-review-gate) | The diff, Claude's notes and the three answers |
+| [The review gate](#the-review-gate) | The diff, Claude's notes, the three answers and the push |
 | [The bootstrap](#the-bootstrap) | A wiki has no repository until a first page is saved |
 | [Failures](#failures) | One line per cause; a close never fails |
 | [The pages](#the-pages) | The page list and how a project sets its own |
@@ -24,7 +24,7 @@ How codeo's user-facing GitHub Wiki is made, checked and published.
 
 ## What it is
 
-The wiki at `<repo>.wiki.git` is a user-facing view of the project's documentation: less technical than `docs/`, for people who use the project and do not work on it. `docs/` stays authoritative. The wiki is a mirror of the pages the last refresh produced; a page edited in GitHub's wiki editor is overwritten by the next refresh. It is not the `wiki` entry of `modules`, which means hand-written pages kept in the repository.
+The wiki at `<repo>.wiki.git` is a user-facing view of the project's documentation: less technical than `docs/`, for people who use the project and do not work on it. `docs/` stays authoritative. The wiki is a mirror of the pages the last refresh produced: a refresh deletes every top-level `*.md` file of the wiki that it did not produce, so a page edited or added in GitHub's wiki editor is overwritten or removed by the next refresh. It is not the `wiki` entry of `modules`, which means hand-written pages kept in the repository.
 
 ## The flow
 
@@ -35,14 +35,14 @@ sequenceDiagram
     participant W as scripts/wiki.sh
     participant A as agy (plan mode, scratch directory)
     participant K as <repo>.wiki.git
-    S->>W: touched <PR> (close only)
-    S->>W: stage
+    S->>W: settings, then touched <PR> (close only)
+    S->>W: clone, then stage
     S->>E: files and bytes go to agy. Refresh the wiki?
     E-->>S: yes
     S->>W: generate
     W->>A: sources, current pages, page list
     A-->>W: JSON of pages
-    S->>W: check, clone, diff
+    S->>W: check, diff
     S->>E: the diff and Claude's notes
     E-->>S: publish, regenerate or discard
     S->>W: publish --confirmed
@@ -51,37 +51,43 @@ sequenceDiagram
 
 ## When it runs
 
-- **`/codeo:close`**, step 13a, after a merge whose pull request changed a top-level page under the docs directory, when `wiki.publish` is on. It offers; a no, no answer or any failure leaves the close unchanged.
-- **`/codeo:wiki`**, on demand, in the home checkout, outside any workflow lock. `--fresh` hands agy none of the current pages.
+- **`/codeo:close`**, step 13a, after a merge whose pull request changed a top-level page under the docs directory (`wiki.sh touched <PR>`), when `wiki.publish` is on. It offers; a no, no answer or any failure leaves the close unchanged: one `codeo:` line and the close goes on.
+- **`/codeo:wiki`**, on demand, in the checkout the project's role check allows, outside any workflow lock and with `wiki.publish` on. It updates the wiki in place; `--fresh` hands agy none of the current pages, so every page is written from the sources alone.
 - **The first publish** is `/codeo:wiki`, once the wiki has a repository (see the bootstrap).
+
+The cue is the engineer's yes at the offer, in the close step and in the skill alike. No configuration key starts a refresh: `wiki.publish` only makes the offer appear (see [the cue](review-engine.md#the-cue)).
 
 ## What agy receives
 
-`README.md`, the top-level pages under the docs directory, each skill's name and description, the current wiki pages (not with `--fresh`) and the page list, read from the base branch's committed tree. Never `docs/plans/`, anything under `.codeo/`, a dossier or a file with a dossier header (`docs/dossier.md` is left out, and the manifest says so). The engineer sees every file and byte count first, and agy runs only on their yes. agy runs in plan mode from a scratch directory, answers one JSON document of pages and writes nothing; `wiki.sh` writes the pages. agy is not confined (see [Limits](review-engine.md#limits)) and what it receives goes to Google.
+The sources are `README.md`, the top-level pages under the docs directory and each skill's name and description, read from `origin/<base>`, the base branch's committed tree. With them go the current wiki pages (none with `--fresh`) and the page list. Never `docs/plans/`, anything under `.codeo/`, a dossier or anything the review guard refuses (`review.sh refuses`): `docs/dossier.md` is left out because it carries dossier-shaped header lines, and `wiki.sh stage` prints a `left out:` line for each file it skips. The engineer sees every file and byte count first, and agy runs only on their yes.
+
+The prompt tells agy to read the input files with its file viewer, to run no shell command, to read nothing but `input/` (and `repo/` when it exists), to write no file, and to answer one JSON document of at most 8 pages. agy runs in plan mode from a scratch directory (see [Limits](review-engine.md#limits) for what plan mode is); `wiki.sh` writes the pages, agy writes nothing. agy is not confined (see [Limits](review-engine.md#limits)) and what it receives goes to Google.
 
 ## The checks
 
-`wiki.sh check` refuses a set of pages with: a name outside the list and `_Sidebar`; a name with a slash, a backslash, `..`, a leading dot or `.git`; an empty page or one over 200 KB; a `[[Link]]` to a page not in the set; no `Home` or no `_Sidebar`; text that is not UTF-8.
+`wiki.sh check` exits 14 with one `codeo: wiki pages refused — <reason>` line when the answer has: more than 8 pages; a name outside the page list and `_Sidebar`; an empty name, a duplicate name, or a name with a slash, a backslash, `..`, a leading dot, whitespace or a control character; an empty page, or one over 200 KB; a `[[Link]]` to a page that is not in the set (for `[[A|B]]`, when neither side names a page); a NUL byte or text that is not UTF-8; no `Home` page; no `_Sidebar` page; or a document that is not the pages shape. The allowed names are the `Page: ...` lines of the staged page list above its `## Guidance` heading.
 
 ## The review gate
 
-The engineer sees the diff against the current wiki. Beside it Claude lists each statement the sources do not support; it edits nothing. The answers are *publish* (the push), *regenerate* (agy runs again with the notes as guidance) and *discard* (nothing is pushed).
+The engineer sees the diff against the current wiki. Beside it Claude lists each statement the sources do not support; it edits nothing. The answers are *publish* (the push), *regenerate* (agy runs again, after a fresh yes at the manifest, with the notes added to the page list under a `## Guidance for this regeneration` heading) and *discard* (nothing is pushed).
+
+The push is `wiki.sh publish --confirmed`, run only after a *publish* answer given once the diff was shown; without `--confirmed` it exits 2. The clone is a scratch clone whose stored origin must be the project's wiki URL, or `diff` and `publish` refuse it. Publishing mirrors the pages into the clone (every top-level `*.md` the refresh did not produce is deleted), commits with the engineer's own git identity and pushes, then prints `wiki: published <N> page(s) at <sha>`. A refused push exits 21 and is retried by running `publish` again, not `diff`, which would then say `wiki: no change`; the commit is kept and pushed on the retry.
 
 ## The bootstrap
 
-GitHub creates `<repo>.wiki.git` only when a first page is saved in the wiki editor. Until then `/codeo:wiki` prints one line saying so and `/codeo:doctor` reports `no wiki repository yet`.
+GitHub creates `<repo>.wiki.git` only when a first page is saved in the wiki editor, and only when the repository's wiki feature is on. Until then `/codeo:wiki` prints one line saying so (`wiki.sh clone` exits 20) and `/codeo:doctor` reports `no wiki repository yet`. Any failing `git ls-remote` of the wiki URL (a network or authorization failure too) reads as no repository yet, so the line can be wrong about the cause; saving a first page fixes the true case, and a retry covers the rest.
 
 ## Failures
 
-agy not installed, signed out, timed out, an agy error, unusable output, a refused input, no wiki repository and a refused push each end the step with one `codeo:` line and `/codeo:wiki` as the retry. `review-engine.md` has the agy causes.
+agy not installed, signed out, timed out, an agy error, unusable output, a refused input, pages `check` refuses, no wiki repository and a refused push each end the step with one `codeo:` line and `/codeo:wiki` as the retry. In `/codeo:close` the line is followed by the rest of the close, which is never failed by this step. [When agy does not run](review-engine.md#when-agy-does-not-run) has the agy causes; [Troubleshooting](troubleshooting.md) has the wiki entries.
 
 ## The pages
 
-Home, Getting-started, Troubleshooting and `_Sidebar` by default. A project lists its own in `.codeo/overlays/wiki.md`, section `pages`, one `<Page>: <what it is for>` line each. codeo's own list adds Skills and Configuration.
+Home, Getting-started, Troubleshooting and `_Sidebar` by default (`lib/wiki/default-pages.txt`). A project lists its own in `.codeo/overlays/wiki.md`, section `pages`, one `<Page>: <what it is for>` line each ([detail](extension-points.md#wikipages)); at most 8 pages come back whatever the list. codeo's own list adds Skills and Configuration.
 
 ## Settings
 
-`wiki.publish` (default `false`) turns the offer and the skill on. agy's command, model, effort and timeout are `review.agy.*`.
+`wiki.publish` (default `false`, a JSON boolean) makes the offer in `/codeo:close` appear and lets `/codeo:wiki` run; it never starts a refresh by itself. `/codeo:doctor` prints a `wiki` row only when it is true. agy's command, model, effort and timeout are `review.agy.*` ([Configuration](configuration.md)); each git call to the wiki (the clone, the push) is cut off after 60 seconds.
 
 ## Limits
 
