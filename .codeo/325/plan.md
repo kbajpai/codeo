@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Plan approved and written to `docs/plans/2026-12-09-agy-read-only-boundary-325.md` (unstaged). `overlap.sh` found #322 sharing files with the footprint: Q7 is open, so `## Outcome` stays pending until it is answered.
+Plan approved and written to `docs/plans/2026-12-09-agy-read-only-boundary-325.md` (unstaged). `overlap.sh` found #322 sharing files with the footprint: Q7 is answered (proceed and coordinate) and Q8, the same overlap with #326, is open, so `## Outcome` stays pending until it is answered.
 
 ## Questions
 
@@ -92,6 +92,18 @@ Go ahead with your picks (engineer, 2026-12-09): keep the scripts beside the #32
 
 **Answer:**
 Proceed and coordinate (engineer, 2026-12-09). The footprint's `tests/fixtures/agy/**` is narrowed to `tests/fixtures/agy/boundary-*` plus the README, and whoever merges second rebases.
+
+### Q8 — #326 plans to change files this plan changes: proceed, sequence, or re-scope?
+
+**Why it matters:** after Q7 was answered, `overlap.sh` found #326 (`feat/326-widen-agy-beyond-review-context`, assignee kbajpai, at `init`, waiting on its own plan.md Q7 and Q8) with a footprint that shares `glob:docs/review-engine.md`, `glob:tests/agy-fixtures.test.sh`, `glob:tests/fixtures/agy/**` and `glob:tests/review-docs.test.sh` with this plan. #326 depends on this issue for its spec-test role, and its footprint has no `exclusive:` entry that collides with mine (it takes `skill:init` and `skill:implement`; I take none). The overlap is textual: both add checks to the same two test files and edit different sections of `docs/review-engine.md` (my Limits and Deferred work against its roles). #326's plan will want to cite the boundary this plan decides, so it gains from this one merging first, though neither plan needs the other to be written.
+
+**Options:**
+
+- **Proceed and coordinate (recommended).** Same as Q7: the edits are in different sections, and whoever merges second rebases. Because #326 depends on my outcome, I suggest this one is the one merged first, and the note says so for the planner of #326.
+- **Sequence after #326.** Rejected as a recommendation: #326's spec-test role needs this issue's recommendation, so the dependency runs the other way.
+- **Re-scope.** Drop the `docs/review-engine.md` edit; same cost as at Q7.
+
+**Answer:**
 
 ## Notes
 
