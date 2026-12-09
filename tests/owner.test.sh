@@ -785,7 +785,7 @@ credentials_in_the_repo_url_never_reach_a_label_or_a_message() {
             ((ow_rc != 0)) || fail "$stage/$url: the run did not fail"
             grep -q 'unable to access\|failed to fetch' "$ow_dir/err" || fail "$stage/$url: no tool error relayed: $(cat "$ow_dir/err")"
             if grep -q 's3cr3t\|cr3t@' "$ow_dir/out" "$ow_dir/err"; then fail "$stage/$url: a credential reached the output: $(cat "$ow_dir/out" "$ow_dir/err")"; fi
-            if grep -o -- '--label [^ ]*' "$ow_dir/calls" | grep -q 's3cr3t\|cr3t@'; then fail "$stage/$url: a credential reached a label"; fi
+            if grep -q 's3cr3t\|cr3t@' <(grep -o -- '--label [^ ]*' "$ow_dir/calls"); then fail "$stage/$url: a credential reached a label"; fi
         done
     done
 }

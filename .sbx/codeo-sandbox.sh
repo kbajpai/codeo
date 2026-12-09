@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 9
+# codeo-template: 10
 # Starts, opens and ends one Docker Sandboxes (sbx) sandbox per GitHub issue. It runs on a Linux, macOS
 # or WSL2 host under bash 4.3 or later, and drives sbx, or sbx.exe from WSL2.
 #
@@ -294,7 +294,7 @@ ensure_host_clone() {
     # A sandbox already made from the clone owns it now: leave it be. Otherwise bring it up to origin.
     state=$(sandbox_state "$dir")
     [[ "$state" == missing ]] || return 0
-    git -C "$dir" fetch -q origin || die "git fetch origin in $dir failed: nothing was created"
+    { git -C "$dir" fetch -q origin 2>&1 1>&3 | redact_stream >&2; } 3>&1 || die "git fetch origin in $dir failed: nothing was created"
     git -C "$dir" ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 ||
         die "origin has no branch origin/$branch: push it, then run this again"
     git -C "$dir" merge --ff-only "origin/$branch" >/dev/null 2>&1 ||
@@ -369,7 +369,7 @@ ensure_sandbox() {
     state=$(sandbox_state "$name")
     if [[ "$state" == missing ]]; then
         read_pin "$1"
-        (cd "$name" && "$sbx" create --clone --name "$name" --cpus 2 --memory 4g "$create_agent" .) ||
+        { (cd "$name" && "$sbx" create --clone --name "$name" --cpus 2 --memory 4g "$create_agent" .) 2>&1 1>&3 | redact_stream >&2; } 3>&1 ||
             die "could not create the sandbox $name"
         track add "$1" sandbox "$name"
         created=1
@@ -574,9 +574,9 @@ unpushed_commits() {
 # sandbox's git daemon answers only Windows git, so git.exe runs from inside the clone.
 fetch_sandbox() {
     if ((windows == 1)); then
-        (cd "$1" && git.exe fetch "sandbox-$2")
+        { (cd "$1" && git.exe fetch "sandbox-$2") 2>&1 1>&3 | redact_stream >&2; } 3>&1
     else
-        git -C "$1" fetch "sandbox-$2"
+        { git -C "$1" fetch "sandbox-$2" 2>&1 1>&3 | redact_stream >&2; } 3>&1
     fi
 }
 
@@ -657,8 +657,8 @@ cmd_end() {
         "$sbx" exec "$name" true || die_unreadable "$name" "$force" "could not start $name"
     fi
     fetch_sandbox "$dir" "$name" || die_unreadable "$name" "$force" "could not fetch sandbox-$name into $dir"
-    git -C "$dir" fetch origin || die "could not fetch origin: cannot prove anything is pushed, nothing removed"
-    git -C "$dir" fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*' || die "could not fetch the pull-request heads of origin: cannot prove anything is delivered, nothing removed"
+    { git -C "$dir" fetch origin 2>&1 1>&3 | redact_stream >&2; } 3>&1 || die "could not fetch origin: cannot prove anything is pushed, nothing removed"
+    { git -C "$dir" fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*' 2>&1 1>&3 | redact_stream >&2; } 3>&1 || die "could not fetch the pull-request heads of origin: cannot prove anything is delivered, nothing removed"
     refs=$(git -C "$dir" for-each-ref --count=1 --format=x "refs/sandboxes/$name/") || die "could not read the refs of $dir, nothing removed"
     if [[ -z "$refs" ]] && ((force == 0)); then
         die "no branches of $name were found under refs/sandboxes/$name/ after the fetch, so nothing can be proved and nothing is removed: end $1 --force removes it anyway"

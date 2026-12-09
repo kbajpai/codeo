@@ -64,7 +64,12 @@ case "$1" in
             *) echo false ;;
         esac
         ;;
-    image) exit 0 ;;
+    image)
+        case "$*" in
+            *codeo.owner*) echo tester ;;
+            *codeo.repo*) echo kbajpai/codeo ;;
+        esac
+        exit 0 ;;
     volume) case "$2" in inspect) exit 1 ;; esac ;;
     run | start) echo running >"$d/state" ;;
     rm) echo missing >"$d/state" ;;

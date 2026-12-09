@@ -80,8 +80,8 @@ for a in "$@"; do
     case "$a" in
         clone) [[ ! -e "$d/clone_fail" ]] || { echo "fatal: unable to access '${CODEO_REPO_URL-}'" >&2; exit 1; }; [[ ! -e "$d/slow" ]] || sleep 0.3; mkdir -p "${@: -1}"; exit 0 ;;
         --show-toplevel) cat "$d/toplevel" 2>/dev/null || exit 1; exit 0 ;;
-        set-url) [[ ! -e "$d/seturl_fail" ]] || exit 1; exit 0 ;;
-        fetch) [[ ! -e "$d/fetch_fail" ]] || exit 1; exit 0 ;;
+        set-url) [[ ! -e "$d/seturl_fail" ]] || { echo "fatal: unable to access '${CODEO_REPO_URL-}'" >&2; exit 1; }; exit 0 ;;
+        fetch) [[ ! -e "$d/fetch_fail" ]] || { echo "fatal: unable to access '${CODEO_REPO_URL-}'" >&2; exit 1; }; exit 0 ;;
         get-url) cat "$d/origin" 2>/dev/null || exit 1; exit 0 ;;
         for-each-ref) [[ ! -e "$d/foreach_fail" ]] || exit 1; cat "$d/branches" 2>/dev/null || true; exit 0 ;;
         *:.codeo/*/init.md) b=${a%%:*}; b=${b#refs/heads/}; grep -qxF "$b" "$d/has" 2>/dev/null && exit 0 || exit 1 ;;
@@ -925,7 +925,7 @@ t_credentials_in_the_repo_url_never_reach_a_message() {
             CODEO_REPO_URL=$url cm_run issue 5
             [[ "$cm_status" -ne 0 ]] || fail "$f: exit 0"
             grep -q 'could not' <<<"$cm_err" || fail "$f: no message: $cm_err"
-            [[ "$f" != clone_fail ]] || grep -q 'unable to access' <<<"$cm_err" || fail "$f: git's own error was not relayed: $cm_err"
+            [[ "$f" == foreach_fail ]] || grep -q 'unable to access' <<<"$cm_err" || fail "$f: git's own error was not relayed: $cm_err"
             if grep -q 's3cr3t\|cr3t@' "$cm_dir/out" "$cm_dir/err"; then fail "$f/$url: a credential reached the output: $cm_err"; fi
         done
     done

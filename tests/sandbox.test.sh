@@ -96,7 +96,9 @@ d=${0%/bin/*}
 echo "${0##*/} $*" >>"$d/calls"
 case "${0##*/} $1" in
     "sbx ls" | "sbx.exe ls") cat "$d/sandboxes" ;;
-    "sbx create" | "sbx.exe create") pwd >"$d/create_cwd" ;;
+    "sbx create" | "sbx.exe create")
+        pwd >"$d/create_cwd"
+        if [[ -e "$d/createfail" ]]; then echo "error: unable to access 'https://alice:SECRET@example.test/r.git'" >&2; exit 1; fi ;;
     "sbx run" | "sbx.exe run") [[ ! -e "$d/runfail" ]] || exit 1 ;;
     "sbx exec" | "sbx.exe exec")
         case "$*" in
@@ -352,6 +354,49 @@ issue_clone_failure_shows_no_credentials() {
     ((sb_rc != 0)) || fail "the clone did not fail"
     [[ "$sb_err" == *"unable to access"* ]] || fail "no clone error relayed: $sb_err"
     [[ "$sb_out$sb_err" != *SECRET* ]] || fail "a credential reached the output: $sb_out $sb_err"
+}
+
+# creds_git <pattern>: a git in front of the real one whose calls matching <pattern> fail naming a url with credentials.
+creds_git() {
+    cat >"$sb_dir/bin/git" <<STUB
+#!/bin/bash
+echo "git \$*" >>"$sb_dir/calls"
+if [[ "\$*" == $1 ]]; then echo "fatal: unable to access 'https://alice:SECRET@example.test/r.git'" >&2; exit 128; fi
+exec "$real_git" "\$@"
+STUB
+    chmod +x "$sb_dir/bin/git"
+}
+
+# creds_expect <what>: the run failed, the tool's own error is relayed and no credential is.
+creds_expect() {
+    ((sb_rc != 0)) || fail "$1: the run did not fail"
+    [[ "$sb_err" == *"unable to access"* ]] || fail "$1: no tool error relayed: $sb_err"
+    [[ "$sb_out$sb_err" != *SECRET* ]] || fail "$1: a credential reached the output: $sb_out $sb_err"
+}
+
+issue_fetch_failure_shows_no_credentials() {
+    pin_setup fetchcreds a b
+    advance_origin ahead
+    creds_git '*"fetch -q origin"*'
+    sb_run issue 113 fix/x
+    creds_expect "issue fetch"
+}
+
+issue_create_failure_shows_no_credentials() {
+    pin_setup createcreds a b
+    : >"$sb_dir/createfail"
+    sb_run issue 113 fix/x
+    creds_expect "sbx create"
+}
+
+end_fetch_failures_show_no_credentials() {
+    local pat n=0
+    for pat in '*"fetch origin"*' '*refs/pull/*' '*"fetch sandbox-"*'; do
+        end_setup "endcreds$((++n))"
+        creds_git "$pat"
+        sb_run end 113
+        creds_expect "end $pat"
+    done
 }
 
 issue_refuses_a_host_clone_on_another_branch() {
@@ -1748,6 +1793,9 @@ no_path_is_built_from_the_system_directories() {
 }
 
 cases=(
+    issue_fetch_failure_shows_no_credentials
+    issue_create_failure_shows_no_credentials
+    end_fetch_failures_show_no_credentials
     issue_clone_failure_shows_no_credentials
     sb_mirror_leaves_out_the_hidden_names
     usage_without_arguments_exits_2
