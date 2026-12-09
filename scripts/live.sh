@@ -19,10 +19,9 @@
 #       machine label (codeo-live-machine), which names the checkout until the checkout goes, and its
 #       branch ages out after the TTL. Exits 0 whatever happens.
 #   live.sh sweep
-#       Fetches (bounded) refs/heads/codeo-live/* into the refs/codeo/live-web/ namespace, reads the commit message of each
-#       older-layout refs/heads/codeo-live/<issue>/<machine> branch for its user, and deletes the caller's own
-#       refs/heads/codeo-live/<issue>/<login>/* branches on origin for the lock's issue, and each older-layout one whose
-#       message names the caller, with one `git push --delete`: the web signals a web session cannot delete
+#       Fetches (bounded) refs/heads/codeo-live/* into the refs/codeo/live-web/ namespace, then
+#       deletes the caller's own refs/heads/codeo-live/<issue>/<login>/* branches on origin for the lock's issue
+#       with one `git push --delete`: the web signals a web session cannot delete
 #       itself. Does nothing without a lock or for a web host, and touches no other issue's branch and
 #       nothing under refs/codeo/live/. Exits 0 whatever happens; a failure is one `live:` stderr line.
 #   live.sh fetch

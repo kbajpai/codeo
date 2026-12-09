@@ -16,7 +16,7 @@
 #                                           each such branch of any login whose name segments are only letters, digits, `.`, `_` and `-` (the claim: exactly
 #                                           codeo-claim/<N>). Read from the refs the fetch pruned; none, no line.
 #                                           Only the caller's own per-login branches (label matched case-insensitively against the
-#                                           login from `github.sh user login`) and the one-segment names go in the command. Another login's branch
+#                                           login from `github.sh user login`) go in the command. Another login's branch
 #                                           is a separate row, `<N> TAB leftover TAB left for <login>: <branch>`, which is a note and no command.
 #                                           When the caller's login cannot be read, no per-login branch goes in a command and one row says so:
 #                                           `<N> TAB leftover TAB your GitHub login could not be read, so no per-login live branch is listed: <branches>`.

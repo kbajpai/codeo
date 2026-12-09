@@ -180,6 +180,12 @@ push_branch 'codeo-live/7/x;touch-y'
 assert_eq "lines" "7${tab}proven${tab}-${tab}-
 7${tab}leftover${tab}git push origin --delete codeo-live/7/alice/web-a" "$(run_cleanup)"
 
+case_desc="a one-segment live branch alone prints no leftover line"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch codeo-live/7/web-a
+assert_eq "line" "7${tab}proven${tab}-${tab}-" "$(run_cleanup)"
+
 case_desc="a per-login leftover branch is printed"
 setup_repo "7:$body"
 fixture 7 closed 41 2026-01-01T00:00:00Z feat/7

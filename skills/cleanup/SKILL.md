@@ -60,7 +60,7 @@ is the container the message names.
      and no container command; an issue whose only failed proof is `name` still gets its `leftover` line (below).
    - **Leftover branches**, each `leftover` line as printed: `<N>`, `leftover` and a
      `git push origin --delete codeo-claim/<N> codeo-live/<N>/<login>/<machine> …` command (the issue's claim
-     branch, when origin holds one, and the live-signal branches of any login, or `codeo-live/<N>/<machine>` of the older layout). A hosted web session cannot delete its
+     branch, when origin holds one, and the live-signal branches of any login). A hosted web session cannot delete its
      own live-signal or claim branches, so they stay on `origin` after the workflow closed. The command deletes
      remote branches; the engineer runs it, on the host.
    <!-- rule: cleanup-02 -->
@@ -103,7 +103,7 @@ is the container the message names.
    the next run still proves every issue. Never record a number the engineer did not name. Nothing else is written outside the run record and the removal records.
 
 4. **Close.** End with the closing block
-   (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`). When something was proven, or a `leftover` line was printed (an issue that failed only `name` gets one while origin still holds a validly named `codeo-live/<N>/<login>/<machine>` (or older `codeo-live/<N>/<machine>`) branch or the issue's `codeo-claim/<N>` branch), the next
+   (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`). When something was proven, or a `leftover` line was printed (an issue that failed only `name` gets one while origin still holds a validly named `codeo-live/<N>/<login>/<machine>` branch or the issue's `codeo-claim/<N>` branch), the next
    goal is those leftovers removed on the host and the next issue started: step 1 is running the
    printed commands on the host (`git status` in each clone first, for a removal command), step 2
    `/codeo:init #<M>`, `<M>` being the next issue to start. When nothing was proven and no `leftover`
