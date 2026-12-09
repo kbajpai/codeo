@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Implemented: all 33 tasks of `docs/plans/2026-12-08-close-authorization-audit-gaps-290.md` are done, committed and pushed, the final whole-branch review and its one fix wave are clean, the base branch is merged in, and the build (`true`) passes. No question is open. Next: `/codeo:qc`.
+Round 2 is built: the seven tasks of `docs/plans/2026-12-09-close-authorization-audit-gaps-290-round-2.md` are done, committed and pushed, each task and the whole round passed review, and the build (`true`) passes. QC's F1-F8 are addressed. No question is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -78,6 +78,35 @@ None. The plan settled the design (Q1-Q10 in `plan.md`), no overlap question was
 
 **Checks this skill ran** (build only; the suites, criteria and invariants are `/codeo:qc`'s): `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0; `bash tests/run.sh` on the final tree before the base merge failed only in codeo-pool's `t_holder_gives_up_on_a_hung_host_with_exit_5` and four home-launch hung-host cases (a host-wide `sleep` count, ruling 10), and `review-docs` (fixed afterwards in `4d7998d`).
 
+### Round 2 — 2026-12-09
+(after plan.md round 2)
+
+The base branch was already contained in the branch (`sync-main.sh`: nothing to merge), so there are no `also changed on` lines; `overlap.sh 290` printed nothing. QC round 1's findings F1-F8 were read against the code before any work: each held, and none was argued back.
+
+**Built** (commits `7077f05..e6640f4`, all pushed):
+- Task 1 (F1, `f616305`): `codeowners_covers` counts `/.github/` as owned only when `.github/CODEOWNERS`, `.github/codeo-probe` and `.github/workflows/codeo-probe.yml` are all owned. The three CODEOWNERS texts QC named are tests; `docs/troubleshooting.md` states the rule.
+- Task 2 (F2, `40de204`): `resolve_name` in the launcher and in `codeo` leaves a legacy-named container labelled for another login alone; an unlabelled one is still chosen and refused, an unreadable label still stops. `docs/handoff.md` and `changelog.d/290.md` say so.
+- Task 3 (F4, F8, `eaaa675`): the `took` header comment, `not_holder_line` for an old lease held by a login, and `check_volume`'s wording for the caller's own volume of another repository.
+- Task 4 (F5, `842854c`): the home guard is silent without `jq` in a project with no `role.sh`.
+- Task 5 (F6, `8019a90`): the man page and help for `codeo list` name the `unowned` kind and say no repository label is read.
+- Task 6 (F7, `3edbe52`): `codeo rm` skips the volume gate when the volume is kept, and records each distinct override owner once.
+- Task 7: the whole suite found three failures from this round's own commits (the Task 5 help text named `codeo-<N>` instead of the project placeholder, failing `containers` and `init`; three Task 2 test lines piped into a quiet `grep`, failing `pipefail-safe`); fixed in `e6640f4`.
+
+**Documentation pages changed:** `docs/troubleshooting.md`, `docs/handoff.md`, `changelog.d/290.md`, the `codeo` man page and help. F3 needed no code: the plan round added the six paths to the footprint.
+
+**Build:** the `shell` suite's build is `true`; it exits 0. `bash scripts/containers.sh --check` and `bash tools/man-embed.sh --check` exit 0. Not a grade: `bash tests/run.sh` ends with only the five host-wide `sleep`-count cases failing (`codeo-pool`, `home-launch`), the same five that fail on `origin/main`.
+
+**Deviations from the plan:**
+- Task 1 changed `codeowners_pattern_regex` so a pattern ending `/*` matches direct children only (GitHub's reading). The plan said the function stayed as it was, but its own test (`.github/* @a` lacks `/.github/`) cannot pass otherwise.
+- Tasks 2, 3, 4 and 6 each adapted one existing test that asserted the behaviour the plan reverses (`container_made_before_owners_is_refused_with_the_inspect_hint`, `t_go_names_the_refusal_when_the_started_container_is_not_the_callers`, `volume_refusal_names_removal_only_for_the_callers_own`, the no-`jq` home-guard case, `t_rm_refuses_a_foreign_volume_before_removing_the_container`); each task's reviewer judged the adaptation faithful.
+- With the volume kept, `codeo rm` also removes the container's own image ungated, as the plan's rule says only volume removal passes the gate.
+
+**Accepted minors** (reviewers, not fixed): the `ruleset-review` page does not say a final `/*` owns direct children only; two Task 2 tests pin existing behaviour or omit the label read; no comment says the kept-volume image removal is ungated; the `list` help says the owner label is "your GitHub login", slightly narrower than the code; `--override` no longer reaches a legacy-named container labelled for another login (documented).
+
+**Deployed revision:** none; the project has no shared environment.
+
+
 ## Log
 
 - 2026-12-09 — implemented: 33 tasks, one fix wave, base merged (`e50dc15`), Part D and E decisions as in `plan.md`; leases `skill:implement`, `skill:plan`, `skill:qc`, `skill:close` and `skill:cleanup` stay held for `/codeo:qc` · cost: codeo 1.1.0 · 18m · sonnet-5-5 66k in + 2.9M cached / 11k out
+- 2026-12-09 — round 2 implemented: 7 tasks, one fix commit, final review clean, build passes · cost: codeo 1.1.0 · 78m · sonnet-5-5 899k in + 23.5M cached / 95k out
