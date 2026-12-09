@@ -11,6 +11,8 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 # The machine's git configuration (a signing key, a template directory) must not change a result.
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch/xdg"
+export HOME="$scratch/home"
+mkdir -p "$HOME"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -212,8 +214,8 @@ run_announces_files_and_bytes_before_calling_agy() {
     b=$(wc -c < "$work/diff.patch" | tr -d ' ')
     all="$work/all"
     (cd "$repo" && AGY_STUB_MODE=record AGY_STUB_LOG=$all bash "$script" run qc "$work/criteria.md" "$work/diff.patch" 2>> "$all") > /dev/null || assert_eq exit 0 "$?"
-    assert_eq manifest "$(printf 'review: sending to agy (qc):\nreview:   criteria.md  %s bytes\nreview:   diff.patch  %s bytes\nreview:   total %s bytes' "$a" "$b" "$((a + b))")" "$(head -n4 "$all")"
-    [[ "$(sed -n 5p "$all")" == /* ]] || assert_eq stub-after-manifest "an absolute pwd line" "$(sed -n 5p "$all")"
+    assert_eq manifest "$(printf 'review: sending to agy (qc):\nreview:   criteria.md  %s bytes\nreview:   diff.patch  %s bytes\nreview:   total %s bytes' "$a" "$b" "$((a + b))")"$'\nreview:   agy mode: plan' "$(head -n5 "$all")"
+    [[ "$(sed -n 6p "$all")" == /* ]] || assert_eq stub-after-manifest "an absolute pwd line" "$(sed -n 6p "$all")"
 }
 
 run_agy_cwd_is_outside_the_repo_and_holds_only_input() {
@@ -679,6 +681,29 @@ run_print_timeout_is_a_timeout_however_it_is_printed() {
     assert_eq stdout "" "$out"
 }
 
+run_passes_agy_the_plan_mode() {
+    local repo work log point
+    repo_with_stub false
+    echo c > "$work/criteria.md"
+    for point in qc plan issue triage; do
+        : > "$log"
+        AGY_STUB_MODE=record AGY_STUB_LOG=$log run_run "$repo" "$point" "$work/criteria.md"
+        assert_eq "exit $point" 0 "$rc"
+        assert_eq "mode $point" $'--mode\nplan' "$(grep -x -A1 -e '--mode' "$log")"
+        assert_eq "once $point" 1 "$(grep -cx -e '--mode' "$log")"
+    done
+}
+
+manifest_and_run_name_the_mode() {
+    local repo work log mout rerr
+    repo_with_stub false
+    echo c > "$work/criteria.md"
+    mout=$(cd "$repo" && bash "$script" manifest qc "$work/criteria.md" 2> /dev/null)
+    assert_eq manifest-last 'review:   agy mode: plan' "$(tail -n1 <<< "$mout")"
+    rerr=$(cd "$repo" && AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" run qc "$work/criteria.md" 2>&1 > /dev/null)
+    assert_eq run-last 'review:   agy mode: plan' "$(grep '^review:' <<< "$rerr" | tail -n1)"
+}
+
 manifest_never_calls_agy_and_prints_what_run_prints() {
     local repo work log all a b mout mrc=0 rrc=0 rerr
     repo_with_stub true
@@ -892,7 +917,159 @@ no_agy_on_the_test_path() {
     assert_eq agy "" "$(command -v agy || true)"
 }
 
-for c in settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 settings_rejects_a_false_or_empty_timeout run_repo_context_counts_without_gnu_find_or_unpadded_wc run_refuses_a_tmpdir_inside_the_repository settings_report_an_unreadable_config_not_a_bad_repoContext run_and_manifest_refuse_when_find_fails_or_leaves_a_link run_refuses_a_link_inside_a_codeo_directory_as_passed usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2; do
+brain_dir() { echo "$HOME/.gemini/antigravity-cli/brain"; }
+
+# brain_setup [<agy-json>]: sets repo, work and the three ids; leaves one old brain directory.
+brain_setup() {
+    agy_repo "${1:-}"
+    rm -rf "$HOME/.gemini"
+    mine=11111111-1111-4111-8111-111111111111
+    other=22222222-2222-4222-8222-222222222222
+    old=33333333-3333-4333-8333-333333333333
+    mkdir -p "$(brain_dir)/$old/plan" "$HOME/.gemini/antigravity-cli/conversations"
+}
+
+brain_exists() { [[ -d "$(brain_dir)/$1" ]] && echo yes || echo no; }
+
+run_removes_its_brain_directory_after_success() {
+    local repo work log out err mine other old
+    brain_setup
+    AGY_STUB_MODE=ok AGY_STUB_BRAIN=$mine run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq mine no "$(brain_exists "$mine")"
+    assert_eq old yes "$(brain_exists "$old")"
+}
+
+run_removes_its_brain_directory_after_failure() {
+    local repo work log out err mine other old
+    brain_setup
+    AGY_STUB_MODE=error AGY_STUB_BRAIN=$mine run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 13 "$rc"
+    assert_eq mine no "$(brain_exists "$mine")"
+    assert_eq old yes "$(brain_exists "$old")"
+}
+
+run_removes_its_brain_directory_after_a_helper_timeout() {
+    local repo work log out err mine other old
+    brain_setup '"timeout":1'
+    CODEO_REVIEW_TIMEOUT_GRACE=0 AGY_STUB_BRAIN_MARK="$work/made" AGY_STUB_MODE=sleep AGY_STUB_BRAIN=$mine run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 12 "$rc"
+    assert_eq stub-made-it yes "$([[ -e "$work/made" ]] && echo yes || echo no)"
+    assert_eq mine no "$(brain_exists "$mine")"
+    assert_eq old yes "$(brain_exists "$old")"
+}
+
+run_removes_its_brain_directory_after_a_print_timeout() {
+    local repo work log out err mine other old
+    brain_setup
+    AGY_STUB_MODE=timeout AGY_STUB_BRAIN=$mine run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 12 "$rc"
+    assert_eq mine no "$(brain_exists "$mine")"
+    assert_eq old yes "$(brain_exists "$old")"
+}
+
+run_keeps_another_sessions_directory_when_the_answer_names_its_own() {
+    local repo work log out err mine other old
+    brain_setup
+    AGY_STUB_MODE=ok AGY_STUB_BRAIN=$mine AGY_STUB_BRAIN_OTHER=$other run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq mine no "$(brain_exists "$mine")"
+    assert_eq other yes "$(brain_exists "$other")"
+    assert_eq old yes "$(brain_exists "$old")"
+}
+
+run_removes_every_new_directory_when_there_is_no_answer() {
+    local repo work log out err mine other old
+    brain_setup '"timeout":1'
+    CODEO_REVIEW_TIMEOUT_GRACE=0 AGY_STUB_BRAIN_MARK="$work/made" AGY_STUB_MODE=sleep AGY_STUB_BRAIN=$mine AGY_STUB_BRAIN_OTHER=$other run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 12 "$rc"
+    assert_eq stub-made-it yes "$([[ -e "$work/made" ]] && echo yes || echo no)"
+    assert_eq mine no "$(brain_exists "$mine")"
+    assert_eq other no "$(brain_exists "$other")"
+    assert_eq old yes "$(brain_exists "$old")"
+}
+
+run_never_removes_a_path_an_answer_names() {
+    local repo work log out err mine other old
+    brain_setup
+    mkdir -p "$HOME/.gemini/victim"
+    AGY_STUB_MODE=ok AGY_STUB_BRAIN=$mine AGY_STUB_CONV_ID=../../victim run_split "$repo" qc "$work/criteria.md"
+    assert_eq victim yes "$([[ -d "$HOME/.gemini/victim" ]] && echo yes || echo no)"
+    assert_eq old yes "$(brain_exists "$old")"
+    assert_eq mine no "$(brain_exists "$mine")"
+}
+
+run_without_a_brain_directory_is_unchanged() {
+    local repo work log out err mine other old before
+    brain_setup
+    rm -rf "$HOME/.gemini"
+    AGY_STUB_MODE=ok run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq keys "findings,summary" "$(jq -r 'keys|join(",")' <<< "$out")"
+    assert_eq nothing-made no "$([[ -e "$HOME/.gemini" ]] && echo yes || echo no)"
+    before=$out
+    rc=0
+    out=$(cd "$repo" && env -u HOME AGY_STUB_MODE=ok bash "$script" run qc "$work/criteria.md" 2> "$work/err") || rc=$?
+    assert_eq exit-no-home 0 "$rc"
+    assert_eq same "$before" "$out"
+}
+
+run_removes_nothing_when_the_before_listing_fails() {
+    local repo work log out err mine other old real shim
+    brain_setup
+    # A sort that fails the first time it runs (the before-listing), after reading its input, then behaves.
+    # The answer names no directory of this run, so a listing that looked empty would remove every one.
+    real=$(command -v sort)
+    shim="$work/shim"
+    mkdir "$shim"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\n[[ ! -e "$SORT_MARK" ]] || exec %s "$@"\n: > "$SORT_MARK"\ncat > /dev/null\nexit 1\n' "$real" > "$shim/sort"
+    chmod +x "$shim/sort"
+    PATH="$shim:$PATH" SORT_MARK="$work/sort-mark" AGY_STUB_BRAIN_MARK="$work/made" AGY_STUB_MODE=ok AGY_STUB_BRAIN=$mine AGY_STUB_CONV_ID=stub run_split "$repo" qc "$work/criteria.md"
+    assert_eq listing-failed yes "$([[ -e "$work/sort-mark" ]] && echo yes || echo no)"
+    assert_eq stub-made-it yes "$([[ -e "$work/made" ]] && echo yes || echo no)"
+    assert_eq old yes "$(brain_exists "$old")"
+    assert_eq mine yes "$(brain_exists "$mine")"
+}
+
+run_removes_its_brain_directory_after_a_sigterm() {
+    local repo work log out err mine other old pid
+    brain_setup
+    (cd "$repo" && AGY_STUB_MODE=sleep AGY_STUB_BRAIN=$mine exec bash "$script" run qc "$work/criteria.md" > /dev/null 2>&1) &
+    pid=$!
+    for _ in $(seq 100); do
+        [[ -d "$(brain_dir)/$mine" ]] && break
+        sleep 0.1
+    done
+    assert_eq started yes "$(brain_exists "$mine")"
+    kill -TERM "$pid"
+    wait "$pid" 2> /dev/null || true
+    sleep 0.3
+    assert_eq mine no "$(brain_exists "$mine")"
+    assert_eq old yes "$(brain_exists "$old")"
+}
+
+run_removes_nothing_when_a_signal_arrives_before_the_listing_is_complete() {
+    local repo work log out err mine other old pid real shim
+    command -v setsid > /dev/null 2>&1 || return 0
+    brain_setup
+    # A sort that, the first time it runs in the helper, sends TERM to its whole process group (the helper's,
+    # started under setsid) and dies with it before it writes a line: a Ctrl-C mid-listing. The helper
+    # then runs its exit trap with an empty listing file.
+    real=$(command -v sort)
+    shim="$work/shim"
+    mkdir "$shim"
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\npg=$(ps -o pgid= -p $$ | tr -d " ")\n[[ "$pg" != "$TEST_PGID" && ! -e "$SORT_MARK" ]] || exec %s "$@"\n: > "$SORT_MARK"\nkill -TERM -- "-$pg"\nsleep 5\n' "$real" > "$shim/sort"
+    chmod +x "$shim/sort"
+    (cd "$repo" && PATH="$shim:$PATH" SORT_MARK="$work/sort-mark" TEST_PGID=$(ps -o pgid= -p $$ | tr -d " ") AGY_STUB_MODE=ok exec setsid bash "$script" run qc "$work/criteria.md" > /dev/null 2>&1) &
+    pid=$!
+    wait "$pid" 2> /dev/null || true
+    assert_eq listing-interrupted yes "$([[ -e "$work/sort-mark" ]] && echo yes || echo no)"
+    assert_eq old yes "$(brain_exists "$old")"
+}
+
+for c in run_removes_its_brain_directory_after_success run_removes_its_brain_directory_after_failure run_removes_its_brain_directory_after_a_helper_timeout run_removes_its_brain_directory_after_a_print_timeout run_removes_its_brain_directory_after_a_sigterm run_removes_nothing_when_a_signal_arrives_before_the_listing_is_complete run_removes_nothing_when_the_before_listing_fails run_keeps_another_sessions_directory_when_the_answer_names_its_own run_removes_every_new_directory_when_there_is_no_answer run_never_removes_a_path_an_answer_names run_without_a_brain_directory_is_unchanged run_passes_agy_the_plan_mode manifest_and_run_name_the_mode settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 settings_rejects_a_false_or_empty_timeout run_repo_context_counts_without_gnu_find_or_unpadded_wc run_refuses_a_tmpdir_inside_the_repository settings_report_an_unreadable_config_not_a_bad_repoContext run_and_manifest_refuse_when_find_fails_or_leaves_a_link run_refuses_a_link_inside_a_codeo_directory_as_passed usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2; do
     case_desc=$c
     "$c"
 done

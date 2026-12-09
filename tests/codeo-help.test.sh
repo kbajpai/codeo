@@ -41,7 +41,7 @@ case_overview_has_the_path_hint_only_when_off_path() {
     h_run "$script" help
     [[ "$(tail -n1 <<<"$h_out")" == 'export PATH="$HOME/.local/bin:$PATH"' ]] || fail "off PATH: last line is not the export line"
     h_status=0
-    env -i HOME="$h_dir/home" PATH="$h_dir/home/.local/bin:$h_dir/bin:/usr/bin:/bin" CODEO_HOME="$h_dir/codeo" \
+    env -i HOME="$h_dir/home" PATH="$h_dir/home/.local/bin:$h_dir/bin:$h_mirror" CODEO_HOME="$h_dir/codeo" \
         bash "$script" help >"$h_dir/out" 2>"$h_dir/err" || h_status=$?
     [[ "$h_status" -eq 0 ]] || fail "on PATH: status $h_status, want 0"
     ! grep -qF 'export PATH=' "$h_dir/out" || fail "on PATH: the export line is printed"
@@ -62,11 +62,11 @@ case_help_about_help() {
 case_help_needs_nothing() {
     h_setup
     h_status=0
-    env -i PATH="$h_dir/bin:/usr/bin:/bin" bash "$script" --help >"$h_dir/out" 2>"$h_dir/err" || h_status=$?
+    env -i PATH="$h_dir/bin:$h_mirror" bash "$script" --help >"$h_dir/out" 2>"$h_dir/err" || h_status=$?
     [[ "$h_status" -eq 0 ]] || fail "HOME unset: status $h_status"
     mkdir -p "$h_dir/checkout/.git"
     h_status=0
-    env -i HOME="$h_dir/home" PATH="$h_dir/bin:/usr/bin:/bin" CODEO_HOME="$h_dir/checkout" bash "$script" --help \
+    env -i HOME="$h_dir/home" PATH="$h_dir/bin:$h_mirror" CODEO_HOME="$h_dir/checkout" bash "$script" --help \
         >"$h_dir/out" 2>"$h_dir/err" || h_status=$?
     [[ "$h_status" -eq 0 ]] || fail "CODEO_HOME with .git: status $h_status"
     h_run "$script" --help
@@ -332,10 +332,10 @@ case_command_help_needs_nothing() {
     for mode in unset gitdir missing; do
         h_status=0
         case "$mode" in
-            unset) env -i PATH="$h_dir/bin:/usr/bin:/bin" bash "$script" issue 5 --help >"$h_dir/out" 2>"$h_dir/err" || h_status=$? ;;
-            gitdir) env -i HOME="$h_dir/home2" PATH="$h_dir/bin:/usr/bin:/bin" CODEO_HOME="$h_dir/checkout" bash "$script" issue 5 --help \
+            unset) env -i PATH="$h_dir/bin:$h_mirror" bash "$script" issue 5 --help >"$h_dir/out" 2>"$h_dir/err" || h_status=$? ;;
+            gitdir) env -i HOME="$h_dir/home2" PATH="$h_dir/bin:$h_mirror" CODEO_HOME="$h_dir/checkout" bash "$script" issue 5 --help \
                 >"$h_dir/out" 2>"$h_dir/err" || h_status=$? ;;
-            missing) env -i HOME="$h_dir/home" PATH="$h_dir/bin:/usr/bin:/bin" CODEO_HOME="$h_dir/nonexistent" bash "$script" issue 5 --help \
+            missing) env -i HOME="$h_dir/home" PATH="$h_dir/bin:$h_mirror" CODEO_HOME="$h_dir/nonexistent" bash "$script" issue 5 --help \
                 >"$h_dir/out" 2>"$h_dir/err" || h_status=$? ;;
         esac
         h_out=$(cat "$h_dir/out")

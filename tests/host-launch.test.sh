@@ -30,6 +30,11 @@ fail() {
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
+# shellcheck source=fixtures/system-mirror.sh
+source "$repo/tests/fixtures/system-mirror.sh"
+mirror="$scratch/system"
+system_mirror "$mirror"
+
 # hl_setup <name>: a scratch directory hl_dir with a stub docker in bin/. Files: state (missing,
 # stopped or running), rec_rc (the status of `test -s` on the record: 1 = none yet, 0 = present),
 # write_rc (status of the record write; a failing write saves nothing), inspect_rc and inspect_out (what
@@ -37,6 +42,7 @@ trap 'rm -rf "$scratch"' EXIT
 hl_setup() {
     hl_dir="$scratch/$1"
     mkdir -p "$hl_dir/bin"
+    printf '%s' "$mirror" >"$hl_dir/mirror"
     for hl_tool in shasum sha256sum cut sed; do if hl_path=$(command -v "$hl_tool"); then ln -sf "$hl_path" "$hl_dir/bin/$hl_tool"; fi; done
     : >"$hl_dir/calls"
     echo "${2:-missing}" >"$hl_dir/state"
@@ -77,7 +83,7 @@ case "$1" in
         case "$*" in
             *"test -s"*)
                 # A saved record is judged by the real command text; otherwise rec_rc answers.
-                if [[ -f "$d/home/.codeo-host" ]]; then PATH=/usr/bin:/bin HOME="$d/home" bash -c "$5"; exit $?; fi
+                if [[ -f "$d/home/.codeo-host" ]]; then PATH=$(<"$d/mirror") HOME="$d/home" bash -c "$5"; exit $?; fi
                 exit "$(<"$d/rec_rc")" ;;
             "exec -i "*" cat > "*)
                 while IFS= read -r line || [[ -n "$line" ]]; do echo "$line"; done >"$d/rec_stdin"
@@ -249,6 +255,7 @@ sandbox_script="$repo/.sbx/codeo-sandbox.sh"
 sx_setup() {
     sx_dir="$scratch/$1"
     mkdir -p "$sx_dir/bin" "$sx_dir/work/codeo-7/.git"
+    printf '%s' "$mirror" >"$sx_dir/mirror"
     : >"$sx_dir/calls"
     if [[ "${2:-missing}" == running ]]; then echo 'codeo-7 claude running' >"$sx_dir/sandboxes"; else : >"$sx_dir/sandboxes"; fi
     echo 1 >"$sx_dir/rec_rc"
@@ -267,7 +274,7 @@ case "$1" in
         case "$*" in
             *"test -s"*)
                 # A saved record is judged by the real command text; otherwise rec_rc answers.
-                if [[ -f "$d/home/.codeo-host" ]]; then PATH=/usr/bin:/bin HOME="$d/home" bash -c "$5"; exit $?; fi
+                if [[ -f "$d/home/.codeo-host" ]]; then PATH=$(<"$d/mirror") HOME="$d/home" bash -c "$5"; exit $?; fi
                 exit "$(<"$d/rec_rc")" ;;
             "exec -i "*" cat > "*)
                 while IFS= read -r line || [[ -n "$line" ]]; do echo "$line"; done >"$d/rec_stdin"
@@ -290,11 +297,11 @@ STUB
     printf '%s\n' 'exit 0' >"$sx_dir/track.sh"
 }
 
-# sx_run: run `codeo-sandbox.sh issue 7 fix/x` with only the stubs (and /usr/bin:/bin) on PATH; sets sx_rc, sx_err.
+# sx_run: run `codeo-sandbox.sh issue 7 fix/x` with only the stubs and the mirror on PATH; sets sx_rc, sx_err.
 sx_run() {
     sx_rc=0
     : >"$sx_dir/gitconfig"
-    env -i PATH="$sx_dir/bin:/usr/bin:/bin" HOME="$sx_dir" GIT_CONFIG_GLOBAL="$sx_dir/gitconfig" \
+    env -i PATH="$sx_dir/bin:$mirror" HOME="$sx_dir" GIT_CONFIG_GLOBAL="$sx_dir/gitconfig" \
         CODEO_TRACK="$sx_dir/track.sh" CODEO_HOST="${HL_HOST-$host_script}" CODEO_SBX_IMAGE="$sx_dir/pin" \
         "$bash_abs" -c 'cd "$1" && shift && exec "$@"' _ "$sx_dir/work" "$bash_abs" "$sandbox_script" issue 7 fix/x \
         >"$sx_dir/out" 2>"$sx_dir/err" || sx_rc=$?

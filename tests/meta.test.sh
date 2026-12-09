@@ -7,11 +7,16 @@
 #       Exits non-zero and names the failing cases; prints "all cases passed" otherwise.
 set -euo pipefail
 
+# shellcheck source=fixtures/system-mirror.sh
+source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/tests/fixtures/system-mirror.sh"
+
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script=$repo/scripts/meta.sh
 
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
+mirror="$scratch/system"
+system_mirror "$mirror"
 mkdir -p "$scratch/home" "$scratch/work"
 export HOME="$scratch/home"
 unset CODEO_HOST_RECORD
@@ -249,7 +254,8 @@ real_capture_round_trips_through_the_display() {
     local stubs=$scratch/rt/bin sys=$scratch/rt/sys t p n
     mkdir -p "$stubs" "$sys"
     for t in bash env cat grep sed tr head cut date sort mkdir rm; do
-        p=$(PATH=/usr/bin:/bin command -v "$t" 2>/dev/null) || continue
+        # A fixed list of plain tools, never a host-only sbx, docker or code, so the mirror's copy is the same one.
+        p=$(PATH="$mirror" command -v "$t" 2>/dev/null) || continue
         ln -sf "$p" "$sys/$t"
     done
     # One stub, linked under every command codeo-host.sh probes, answering a macOS 15.1 host.

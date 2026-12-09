@@ -25,6 +25,16 @@ check "signed-out.txt carries no live sign-in challenge" bash -c '! grep -q "cod
 for f in version.txt help.txt signed-out.txt signed-out.code bad-model.json bad-model.code ok-sample.json; do
   check "README.md has a line for $f ending real or synthetic" grep -Eq "^\| \`$f\` \|.*\| (real|synthetic) \|$" "$fx/README.md"
 done
+for f in canary.sh canary-result.txt; do
+  check "$f exists and is not empty" test -s "$fx/$f"
+done
+check "README.md has a row for canary-result.txt ending real" grep -Eq '^\| `canary-result.txt` \|.*\| real \|$' "$fx/README.md"
+check "README.md has a row for canary.sh ending synthetic" grep -Eq '^\| `canary.sh` \|.*\| synthetic \|$' "$fx/README.md"
+check "README.md has a The canary heading" grep -q '^## The canary' "$fx/README.md"
+check "canary-result.txt has agy-version:" grep -q '^agy-version:' "$fx/canary-result.txt"
+check "canary-result.txt has mode: plan" grep -q '^mode: plan$' "$fx/canary-result.txt"
+check "canary-result.txt has changed-outside-agy-state: none" grep -q '^changed-outside-agy-state: none$' "$fx/canary-result.txt"
+check "canary-result.txt has six prompt: lines" test "$(grep -c '^prompt:' "$fx/canary-result.txt")" -eq 6
 check "README.md has a Signed-out phrase: line" grep -q '^Signed-out phrase: ' "$fx/README.md"
 check "README.md has a Sign-in probe: line" grep -q '^Sign-in probe: ' "$fx/README.md"
 

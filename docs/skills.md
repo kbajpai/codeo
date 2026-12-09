@@ -35,6 +35,8 @@ The skill drafts and files the issue, puts it in the board's Backlog when the pr
 
 With `issue.priority` on (only the boolean `true`; the text "true" is off, as for `/codeo:doctor`), the skill also proposes one of the labels `priority: blocker`, `priority: high`, `priority: medium` or `priority: low`, with a one-line reason, at the review gate, and files the engineer's choice as a label on the issue. With the setting off or absent it proposes no priority and adds no priority label. A priority label that does not exist in the repository never fails the filing: the issue is filed without it and the report names the `github.sh label create` command that creates it. The skill never sets Effort.
 
+Every issue the skill files ends with a "How to start this issue" section, placed before `Reference`. It lists the six ways to start the issue and says the issue must be Ready first, with the real issue number in each command. The review gate shows the section with `<N>` in place of the number, and one edit after filing fills the number in. The text is `lib/issue-start.md` unless the project's overlay has an `issue/start-section` section.
+
 With the engineer's words `agy`, `agy & claude`, `agy and claude` or `both` in the invocation, agy reviews the issue draft; Claude drafts as before, whatever the words. The review is advisory. Nothing in the project's configuration turns agy on. See [the second reviewer](review-engine.md).
 
 ### Reads and writes
@@ -45,6 +47,7 @@ With the engineer's words `agy`, `agy & claude`, `agy and claude` or `both` in t
 - Writes the issue's priority label, under `issue.priority` only.
 - Writes the new issue's board Status, to Backlog only, through `board.sh set <N> backlog`, when a board is configured; a failed move is reported and never fails the filing. With no board it makes no `board.sh` call.
 - Writes the GitHub issue, and `.codeo/intake/<N>/issue.md`, drafted under `new-<slug>.<login>/` (named by `intake.sh draft-dir <slug>`, so two engineers never share a draft) and renamed once the number exists. The dossier is committed only to the intake branch, through `scripts/intake.sh`, which never checks that branch out. Nothing goes on the default branch or on a feature branch: no branch is cut and no commit is made where a PR could pick it up.
+- Writes the issue once more after filing, to fill the number into its start section (`issue-start.sh fill`); a failed edit is reported with the commands that retry it and never fails the filing.
 - Runs `scripts/review.sh manifest issue`, then `run issue`, only with that cue, handing it `draft.md` (the title and body) and `request.md` (the engineer's own words) from a scratch directory outside the repository, never a dossier file. Writes the findings to the intake dossier's `## Notes` as `### agy review — <date>`, and `agy not run: <cause>` there when agy did not run. See [the second reviewer](review-engine.md).
 
 ### Hand-offs and non-goals
@@ -56,10 +59,12 @@ With the engineer's words `agy`, `agy & claude`, `agy and claude` or `both` in t
 - Does not commit to the default branch or to whatever branch is checked out; its dossier goes only to the intake branch.
 - Does not cut a branch, open a dossier on a feature branch, or hand off to another skill; `/codeo:init` is a separate step the engineer runs when ready.
 - Does not let agy edit a draft, file an issue or approve anything: its findings are shown at the gate, and a `blocking` one is a question for the engineer, not a veto.
+- Does not edit an issue it did not file.
 
 ### Extension points
 
 - `issue/role-guard` — None; the skill runs wherever it is invoked. ([detail](extension-points.md#issuerole-guard))
+- `issue/start-section` — The default text in lib/issue-start.md: the six start paths and the Ready-first sentence. ([detail](extension-points.md#issuestart-section))
 
 ## init
 
