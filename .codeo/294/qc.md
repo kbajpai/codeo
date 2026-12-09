@@ -26,6 +26,7 @@ Proceed and coordinate: `beside #322` (the engineer, 2026-12-09: "go with your p
 **Options:** record the descoping on #294, file a follow-up issue for the pool rotation check (it also needs the Mac's `Permission denied (publickey)` to `linux` explained, F3) and tick the #268 box with "partly: see #<follow-up>" (recommended) · run Task 5 first, on the three hosts, before the pull request · leave #294 open after the merge (the pull request then would not say `Closes #294`).
 
 **Answer:**
+Record the descoping on #294, file a follow-up issue for the pool rotation check (including the Mac's `Permission denied (publickey)` to `linux`, F3) and tick the #268 box with "partly: see #<follow-up>" (the engineer, 2026-12-09: "go with your picks"; the recommended option). Filing the follow-up and editing #294 are outward-facing and are done by `/codeo:implement` at the engineer's go-ahead in that step.
 
 ## Notes
 
