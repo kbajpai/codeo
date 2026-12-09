@@ -31,6 +31,7 @@ Answered by the runs: Tasks 2, 3, 4 and 6 were run on a Linux host, a Mac, a WSL
 **Options:** post Task 9 now and Task 7 once Q1's output is in · post both only after Q1 is answered · do not post; keep it all in this dossier.
 
 **Answer:**
+Yes, go ahead (the engineer, 2026-12-09): post the result comments and the footprint decision to #294 and tick its boxes.
 
 ### Q3 — File the defects found, as five issues?
 
@@ -43,6 +44,7 @@ Answered by the runs: Tasks 2, 3, 4 and 6 were run on a Linux host, a Mac, a WSL
 **Options:** file all five · file only 1-3 · file none and keep them in this dossier.
 
 **Answer:**
+Yes, go ahead (the engineer, 2026-12-09): file all five. They were filed as #334-#338 with the `bug` label and a priority, through the REST call the `/codeo:issue` skill documents and without its interview (the grouping and wording were approved in this question), and each is in the board's Backlog.
 
 ## Notes
 
@@ -195,8 +197,26 @@ Run as `bash tests/serve-live.sh --issue 332 --branch chore/332-scratch-294-live
 
 ## Outcome
 
-_Pending — written at the hand-off._
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-09-live-checks-post-merge-294.md` (`037a15c`) |
+| Build | the shell suite's `build` is `true`: exit 0 |
+| Deployed revision | none: no shared environment is configured |
+
+**What was done.** No product code changed, as the plan says. The live checks were run on real hosts and recorded under `## Notes`: Task 1 (rulesets and doctor) here; Task 2 on a Linux host; Task 3 on a Mac; Task 4 in WSL2; Task 6 on the Linux host and in its home container. Task 5 (pool rotation over SSH) was not run. Task 7: five comments on #294 and four boxes ticked (the rulesets, #267, #271 and the two doc and footprint criteria); the #268 box and the first acceptance criterion stay unticked because no `--pool` rotation check ran. Task 9: the footprint decision (accepted as is) is posted. Task 10: five defects filed, #334-#338, all in the Backlog.
+
+**Documentation changed** (`039fd5f`): `.devcontainer/README.md` (the keychain sentence and the macOS and WSL2 paragraphs), `docs/setting-up.md`, `docs/quickstart.md`. `tests/host-launch.test.sh` is unchanged: the README still holds the literal `not verified`.
+
+**Deviations from the plan, and why.**
+- No task's "0 FAIL" proof held for `tests/serve-live.sh`: Linux 19 ok / 2 FAIL, Mac 15 ok / 1 FAIL, WSL2 15 ok / 1 FAIL. The FAILs are stale expectations in the script, filed as #334 (and the `sshd` and `gh` preconditions as #335). Observed behaviour was correct.
+- Setup the plan did not foresee: `/codeo:init` of the scratch issues started their containers (through the pool, on the Mac) and had to be removed with `codeo rm` before the real start; the pool had to be emptied of `studio` and the service reinstalled for a clean Linux run; `gh` needed a fresh token on the Mac and the Linux host; WSL2 needed `sshd` installed and `codeo home` built. The scratch issues #332 and #333 were created by the engineer for the runs; the engineer closes them and deletes their branches.
+- Task 6 ran through `image-check.sh` and `scripts/doctor.sh` (Claude was not signed in in the home container), and the image is `codeo-dev:codeo-kbajpai-home`. The Mac's keychain check ran for the locked case only; `codeo done` and the unlocked `codeo go` were not run.
+- Task 8's proof `bash tests/run.sh` exits 1, with `home-launch.test.sh` (and once `home-guard.test.sh`) failing on the unmodified tree as well (#338); `bash tests/host-launch.test.sh` exits 0.
+- A WSL2 note: the Claude Code plugin there is v1.0.11 against a v1.1.0 host command and `plugin.ref`; not investigated.
+
+**Left to the engineer.** Close #332 and #333 and delete `chore/332-scratch-294-live-check-close` and `chore/333-scratch-294-live-check-b`; `gh auth logout` on the hosts whose token was stored in plain text; the pool rotation check if it matters (`bash tests/serve-live.sh --pool … --issue … --branch … --issue2 … --branch2 …`).
 
 ## Log
 
 - 2026-12-09 — Task 1 done; Q1-Q2 raised · cost: codeo 1.1.0 · 1m · sonnet-5-5 13k in + 350k cached / 1k out
+- 2026-12-09 — implemented: Tasks 1-4, 6-10 done, Task 5 skipped; filed #334-#338 · cost: codeo 1.1.0 · 171m · sonnet-5-5 119k in + 16.4M cached / 78k out
