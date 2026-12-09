@@ -230,11 +230,10 @@ clear() {
 }
 
 # Deletes on origin this lock's issue's web signal branches that are the caller's: every
-# refs/heads/codeo-live/<issue>/<caller's login label>/*, and each older-layout
-# refs/heads/codeo-live/<issue>/<machine> whose message names the caller as `user:`. Another login's
-# branch, and anything of another issue, is left.
+# refs/heads/codeo-live/<issue>/<caller's login label>/*. Another login's branch, a branch with no
+# login segment, and anything of another issue, is left.
 sweep() {
-    local reason line ref rest label own_label own_user refs=()
+    local reason line ref rest label own_label refs=()
     read_lock || return 0
     [[ $host != web ]] || return 0
     resolve_user cached || return 0
@@ -246,15 +245,10 @@ sweep() {
     while IFS= read -r line; do
         [[ -n $line ]] || continue
         ref=${line#refs/codeo/live-web/}
-        [[ $ref =~ ^$issue/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ ]] || continue
+        [[ $ref =~ ^$issue/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || continue
         rest=${ref#"$issue"/}
-        if [[ $rest == */* ]]; then
-            label=${rest%%/*}
-            [[ $label == "$own_label" ]] || continue
-        else
-            own_user=$(git log -1 --format=%B "$line" 2> /dev/null | sed -n 's/^user: //p' | head -n 1) || own_user=
-            [[ -n $own_user && $(codeo_ref_label "$own_user") == "$own_label" ]] || continue
-        fi
+        label=${rest%%/*}
+        [[ $label == "$own_label" ]] || continue
         refs+=("refs/heads/codeo-live/$ref")
     done < <(git for-each-ref --format='%(refname)' "refs/codeo/live-web/$issue/")
     ((${#refs[@]})) || return 0

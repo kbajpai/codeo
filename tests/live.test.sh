@@ -935,19 +935,12 @@ assert_eq "exit" 0 "$rc"
 assert_eq "stderr" "" "$err"
 assert_eq "only bob's left" refs/heads/codeo-live/104/bob/web-b "$(heads)"
 
-case_desc=sweep_removes_own_old_layout_branch
+case_desc=sweep_leaves_an_old_layout_branch_alone
 new_world; clone_with_lock 104 container codeo-104
 plant refs/heads/codeo-live/104/web-old "$(signal 104 alice web-old web 1)"
 run sweep
 assert_eq "exit" 0 "$rc"
 assert_eq "stderr" "" "$err"
-assert_eq "gone" "" "$(heads)"
-
-case_desc=sweep_leaves_other_logins_old_layout_branch
-new_world; clone_with_lock 104 container codeo-104
-plant refs/heads/codeo-live/104/web-old "$(signal 104 bob web-old web 1)"
-run sweep
-assert_eq "exit" 0 "$rc"
 assert_eq "stays" refs/heads/codeo-live/104/web-old "$(heads)"
 
 case_desc=sweep_leaves_other_issue

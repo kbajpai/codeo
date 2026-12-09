@@ -10,7 +10,7 @@
 #                                           every proof passed and no removal is recorded; <command> is `-` when the overlay gives none;
 #                                           <fallback> is the overlay's expanded fallback text, or `-` when it has none
 #           <N> TAB failed TAB <proof>      the first proof that failed
-#           <N> TAB leftover TAB <command>  right after a proven line or a `failed name` line, or alone when the issue's removal is recorded, when origin still holds codeo-live/<N>/<login>/<machine> branches (or codeo-live/<N>/<machine>, the older layout)
+#           <N> TAB leftover TAB <command>  right after a proven line or a `failed name` line, or alone when the issue's removal is recorded, when origin still holds codeo-live/<N>/<login>/<machine> branches
 #                                           (a hosted web session's live signal) or the codeo-claim/<N> branch (the issue's claim,
 #                                           which a hosted session cannot delete); <command> is one `git push origin --delete` naming
 #                                           each such branch of any login whose name segments are only letters, digits, `.`, `_` and `-` (the claim: exactly
@@ -193,12 +193,12 @@ name_proof() {
 }
 
 # The `<N>\tleftover\t<command>` line for issue $1, or nothing. Reads the refs the fetch pruned, never ls-remote (a failed
-# ls-remote prints nothing and would read as "none"). Only names that are exactly codeo-live/<N>/<segment> or codeo-live/<N>/<segment>/<segment> (a segment is letters, digits, . _ -, so the older one-segment and the per-login layouts both go in, every login's) or codeo-claim/<N>
+# ls-remote prints nothing and would read as "none"). Only names that are exactly codeo-live/<N>/<segment>/<segment> (a segment is letters, digits, . _ -, every login's) or codeo-claim/<N>
 # go in (the five proofs that the issue is finished passed, so its branches are deletable whatever the container name): anyone with push access can name a branch with shell metacharacters, and the engineer runs what is printed.
 leftover_proof() {
     local n=$1 name label names=() others=() unknown=() me= my_label= resolved=0
     while IFS= read -r name; do
-        [[ $name =~ ^codeo-live/$n/[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?$ || $name == "codeo-claim/$n" ]] || continue
+        [[ $name =~ ^codeo-live/$n/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ || $name == "codeo-claim/$n" ]] || continue
         if [[ $name =~ ^codeo-live/$n/([A-Za-z0-9._-]+)/[A-Za-z0-9._-]+$ ]]; then
             # Another login's signal is theirs to delete: a note row, never a command. The caller is resolved once, only when needed.
             if ((! resolved)); then
