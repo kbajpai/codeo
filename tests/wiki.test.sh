@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises scripts/wiki.sh (settings, stage, generate, check, touched, clone, diff, publish, clean) on a scratch repository with a bare
+# Exercises scripts/wiki.sh (settings, status, stage, generate, check, touched, clone, diff, publish, clean) on a scratch repository with a bare
 # origin, the stub agy in tests/fixtures/agy and a scratch extension-point registry (the real one
 # gets its wiki rows in a later task). Calls no real agy and makes no network call.
 #
@@ -718,7 +718,63 @@ touched_with_the_project_root_as_docs_counts_only_markdown_pages() {
     assert_eq readme-exit 0 "$rc"
 }
 
-for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_one diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages; do
+status_prints_publish_and_remote_and_exits_zero() {
+    local repo origin wbare
+    new_repo
+    wbare=$(mktemp -d -p "$scratch")
+    git init -q --bare -b master "$wbare"
+    jq '.wiki = {publish: true}' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
+    point_wiki_at "$wbare"
+    run_wiki status
+    assert_eq reachable-exit 0 "$rc"
+    assert_eq reachable $'publish=true\nremote=reachable' "$out"
+    point_wiki_at "$scratch/no-such-wiki.git"
+    run_wiki status
+    assert_eq missing-exit 0 "$rc"
+    assert_eq missing $'publish=true\nremote=missing' "$out"
+    unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+}
+
+status_reads_a_bad_publish_as_false_and_exits_zero() {
+    local repo origin
+    new_repo
+    jq '.wiki = {publish: "yes"}' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
+    run_wiki status
+    assert_eq exit 0 "$rc"
+    assert_eq out $'publish=false\nremote=unknown' "$out"
+}
+
+status_makes_no_network_call_when_publish_is_false() {
+    local repo origin shim
+    new_repo
+    shim=$(mktemp -d -p "$scratch")
+    printf '#!/usr/bin/env bash\necho "$*" >> "%s/calls"\nexec %s "$@"\n' "$shim" "$(command -v git)" > "$shim/git"
+    chmod +x "$shim/git"
+    PATH="$shim:$PATH" run_wiki status
+    assert_eq exit 0 "$rc"
+    assert_eq out $'publish=false\nremote=unknown' "$out"
+    assert_eq no-ls-remote 0 "$(grep -c "ls-remote" "$shim/calls" 2> /dev/null || true)"
+    jq '.wiki = {publish: true}' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
+    PATH="$shim:$PATH" run_wiki status
+    assert_eq ls-remote-called 1 "$(grep -c 'ls-remote' "$shim/calls" || true)"
+}
+
+status_reads_a_timeout_or_a_missing_git_as_unknown() {
+    local repo origin shim
+    new_repo
+    jq '.wiki = {publish: true}' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
+    shim=$(mktemp -d -p "$scratch")
+    printf '#!/usr/bin/env bash\nexit 124\n' > "$shim/timeout"
+    chmod +x "$shim/timeout"
+    PATH="$shim:$PATH" run_wiki status
+    assert_eq timeout-exit 0 "$rc"
+    assert_eq timeout $'publish=true\nremote=unknown' "$out"
+    printf '#!/usr/bin/env bash\nexit 127\n' > "$shim/timeout"
+    PATH="$shim:$PATH" run_wiki status
+    assert_eq not-run $'publish=true\nremote=unknown' "$out"
+}
+
+for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_one diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown; do
     case_desc=$c
     "$c"
 done

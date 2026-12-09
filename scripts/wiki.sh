@@ -2,6 +2,7 @@
 # The mechanics of the generated user wiki (docs/wiki.md): what to read, what agy answers and
 # whether the answer may be written. The skill decides when; this script never pushes.
 #
+#   wiki.sh status                  print publish=<true|false> and remote=<reachable|missing|unknown>; always exits 0
 #   wiki.sh settings                print publish=<true|false>, docs=<docs dir> and remote=<the wiki's clone URL>
 #   wiki.sh stage <dir> [<clone>] [--fresh]
 #                                   write the generation input into <dir>, read from origin/<base> and never
@@ -43,7 +44,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
 usage() {
-    echo "usage: wiki.sh settings | stage <dir> [<clone>] [--fresh] | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed | clean <dir>" >&2
+    echo "usage: wiki.sh settings | status | stage <dir> [<clone>] [--fresh] | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed | clean <dir>" >&2
     exit 2
 }
 
@@ -286,10 +287,10 @@ touched() {
     return 1
 }
 
-# net_git <git args>: git with no credential prompt and a time limit.
+# net_git <git args>: git with no credential prompt and a time limit (net_limit seconds, default 60).
 net_git() {
     if command -v timeout > /dev/null 2>&1; then
-        GIT_TERMINAL_PROMPT=0 timeout 60 git "$@"
+        GIT_TERMINAL_PROMPT=0 timeout "${net_limit:-60}" git "$@"
     else
         GIT_TERMINAL_PROMPT=0 git "$@"
     fi
@@ -439,7 +440,31 @@ clean() {
     rm -rf -- "$real"
 }
 
+# status: publish=<true|false> and remote=<reachable|missing|unknown>; always exits 0. A bad wiki.publish reads as
+# false, and nothing touches the network unless publish is true.
+status() {
+    local publish url remote=unknown rc=0
+    publish=$(codeo_cfg '(.wiki // {}) | if type == "object" and .publish == true then "true" else "false" end' 2> /dev/null) || publish=false
+    [[ "$publish" == true ]] || publish=false
+    if [[ "$publish" == true ]] && command -v git > /dev/null 2>&1; then
+        url=$(settings 2> /dev/null | sed -n 's/^remote=//p') || url=
+        if [[ -n "$url" ]]; then
+            net_limit=20 net_git ls-remote -q -- "$url" HEAD > /dev/null 2>&1 || rc=$?
+            case "$rc" in
+                0) remote=reachable ;;
+                124 | 126 | 127) remote=unknown ;;
+                *) remote=missing ;;
+            esac
+        fi
+    fi
+    printf 'publish=%s\nremote=%s\n' "$publish" "$remote"
+}
+
 case "${1:-}" in
+    status)
+        [[ $# -eq 1 ]] || usage
+        status
+        ;;
     touched)
         shift
         rc=0

@@ -7,7 +7,7 @@
 # With --markdown nothing is printed per check; after the last check the checks are printed once as a
 # Markdown table (Check, Status, Detail), one row per check in the order they ran. The exit status is the same.
 #
-# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, agy (only when the configured review.agy.command is found or any review.agy.* key is set; informational, always ok: installed or not, signed in or not verified, the model, a warning for a Claude model), containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
+# Checks: config, schema, plugin-pin (the running plugin against plugin.ref), plugin-allow (the pin against the default branch's allow-list), codename, config-keys (every key in the config against lib/config-keys.tsv), gh-auth, gh-scopes, board, priority-labels (only when issue.priority is true), ruleset, ruleset-base, ruleset-review, ruleset-bypass, ruleset-branches, ruleset-tags (judged only when plugin.repo names this repository), suites, tools (only in a dev container, and only when the config lists tools), deps, overlays, superpowers, agy (only when the configured review.agy.command is found or any review.agy.* key is set; informational, always ok: installed or not, signed in or not verified, the model, a warning for a Claude model), wiki (only when wiki.publish is true; informational, always ok: whether the wiki repository answers, from wiki.sh status), containers (only when the project has .devcontainer/ or .sbx/ scripts; tells files older, locally edited, newer than the plugin's templates, or missing), image (inside a container, whether the image was built from the Dockerfile in the clone).
 # Every GitHub read is `gh api` except the board check's `gh project view`, which is GraphQL-backed; nothing uses the
 # GraphQL-backed `gh issue|pr|run`.
 # The ruleset check reads the effective rules for the base branch from
@@ -807,6 +807,19 @@ if [[ $config_ok -eq 1 ]]; then
         [[ "$(agy_get claude-model)" != yes ]] || agy_msg="$agy_msg; warning: the model is a Claude model, which defeats an independent review"
         report ok agy "$agy_msg"
     fi
+fi
+
+# wiki: printed only when wiki.publish is true, and always ok: an absent or unreachable wiki never fails doctor. The
+# facts come from wiki.sh status (one place for the logic) under a timeout; anything odd reads as "not verified".
+if [[ $config_ok -eq 1 ]] && jq -e '(.wiki // {}) | type == "object" and .publish == true' "$CODEO_STATE_DIR/config.json" >/dev/null 2>&1; then
+    wiki_bound=()
+    ! command -v timeout >/dev/null 2>&1 || wiki_bound=(timeout 40)
+    wiki_status=$(${wiki_bound[@]+"${wiki_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/wiki.sh" status 2>/dev/null </dev/null) || wiki_status=""
+    case "$(sed -n 's/^remote=//p' <<<"$wiki_status" | head -n 1)" in
+        reachable) report ok wiki "reachable" ;;
+        missing) report ok wiki "no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:wiki" ;;
+        *) report ok wiki "not verified (checked on first use)" ;;
+    esac
 fi
 
 # containers: only for a project that has them. Each managed script is classed by scripts/containers.sh --check

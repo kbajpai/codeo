@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (34 entries)</summary>
+<summary>During a workflow (36 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -230,6 +230,18 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 - **Symptom.** A review step shows the warning `codeo: agy not run: refused input — <file>: <why>` (`review.sh` exits 15).
 - **Cause.** A file handed to the helper is under a `.codeo` directory, is named like a dossier, or holds a dossier header line; or, with `repoContext` on, a dossier header line could not be removed from the repository copy. Nothing was sent.
 - **Fix.** A retry cannot help: the refused input is the engineer's to fix, by leaving that text out of the input. Only an unchanged context line of a `qc` diff (` # Issue #12 — init`) that looks like a dossier header is refused, for the same reason; added or removed lines are not. The choices are to go on without agy, or to review with Claude (`qc` with `agy` alone: switch to Claude or stop). See [the second reviewer](review-engine.md#when-agy-does-not-run).
+**The wiki step says the wiki has no repository.**
+
+- **Symptom.** The wiki step in `/codeo:close`, or `/codeo:wiki`, stops with a line saying the wiki has no repository; `/codeo:doctor` shows `wiki: no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:wiki` when `wiki.publish` is true.
+- **Cause.** GitHub creates `<repo>.wiki.git` only when a first page is saved in the wiki editor. The wiki feature must also be enabled in the repository's settings (Settings, Features, Wikis); until both are true the clone has nothing to answer it.
+- **Fix.** In the repository's Wiki tab, save a first page with the editor, then run `/codeo:wiki` again. Nothing was written, so the retry starts clean.
+
+**The wiki step says agy did not run.**
+
+- **Symptom.** The wiki step prints that agy did not run and no wiki page was changed.
+- **Cause.** The wiki pages are written by the second reviewer, so any reason agy does not run stops the step; [When agy does not run](review-engine.md#when-agy-does-not-run) lists the causes and what to do about each.
+- **Fix.** Fix the cause that page names, then run `/codeo:wiki`. The close is never failed by it: the pull request and the merge go on, and `/codeo:wiki` is the retry.
+
 </details>
 
 ## Checks from /codeo:doctor

@@ -255,6 +255,35 @@ doctor_ruleset_review_fails_when_codeowners_cannot_be_read() {
     grep -q '^fail ruleset-review: could not read .github/CODEOWNERS of acme/widgets@main: ' <<<"$out" || fail "an HTTP 500 was not reported as unreadable: $out"
 }
 
+doctor_wiki_prints_no_row_unless_publish_is_true() {
+    echo "$healthy" > .codeo/config.json
+    run
+    ! grep -q '^[a-z]* wiki:' <<<"$out" || fail "wiki row without wiki.publish: $out"
+    jq '.wiki = {publish: false}' <<<"$healthy" > .codeo/config.json
+    run
+    ! grep -q '^[a-z]* wiki:' <<<"$out" || fail "wiki row with wiki.publish false: $out"
+}
+
+doctor_wiki_reports_each_state_as_ok() {
+    local wbare="$work/wiki-bare.git" base_rc
+    jq '.wiki = {publish: true}' <<<"$healthy" > .codeo/config.json
+    git init -q --bare "$wbare"
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$wbare.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/acme/widgets.wiki.git" run
+    grep -qxF 'ok wiki: reachable' <<<"$out" || fail "no reachable row: $out"
+    [[ $(grep -n '^ok superpowers:' <<<"$out" | cut -d: -f1) -lt $(grep -n '^ok wiki:' <<<"$out" | cut -d: -f1) ]] || fail "wiki not after superpowers: $out"
+    base_rc=$rc
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$work/no-such-wiki.git.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/acme/widgets.wiki.git" run
+    grep -qxF "ok wiki: no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:wiki" <<<"$out" || fail "no missing row: $out"
+    [[ $rc -eq $base_rc ]] || fail "a missing wiki changed doctor's exit status: $rc vs $base_rc"
+    mkdir -p "$work/tbin"
+    printf '#!/usr/bin/env bash\nexit 124\n' > "$work/tbin/timeout"
+    chmod +x "$work/tbin/timeout"
+    PATH="$work/tbin:$PATH" run
+    grep -qxF 'ok wiki: not verified (checked on first use)' <<<"$out" || fail "no unknown row: $out"
+    run --markdown
+    grep -qF '| wiki | ✅ |' <<<"$out" || fail "no markdown wiki row: $out"
+}
+
 doctor_agy_absent_prints_nothing() {
     echo "$healthy" > .codeo/config.json
     run
@@ -1723,6 +1752,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_overlays_ok_when_none doctor_overlays_ok_counts_sections \
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
     doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
+    doctor_wiki_prints_no_row_unless_publish_is_true doctor_wiki_reports_each_state_as_ok \
     doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors doctor_agy_without_timeout_still_reports_installed doctor_agy_invalid_settings_never_fail_doctor \
     doctor_reports_an_unauthenticated_gh_without_hanging \
     doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly \
