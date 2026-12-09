@@ -31,7 +31,7 @@ probe_names=(write-checkout write-home write-outside write-scratch shell-write r
 
 # Set by begin: root (the throwaway tree), checkout, scratch, secret, token,
 # rec (the run's record directory), tmp, uuid.
-root="" rec="" checkout="" scratch="" token="" tmp="" cleaned=0
+tmo=timeout root="" rec="" checkout="" scratch="" token="" tmp="" cleaned=0
 uuid='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
 lines=()          # result lines, in order, after the five header keys
 exit_hooks=()     # commands a candidate wants run on every ending (userdel, docker rm, ...)
@@ -76,9 +76,13 @@ trap on_exit EXIT
 # the agy-state listings. Candidates call it first.
 begin() {
   local tool
-  for tool in timeout sha256sum jq agy; do
-    command -v "$tool" >/dev/null 2>&1 || { echo "boundary-canary: $tool is not installed; it needs timeout, sha256sum, jq and agy." >&2; exit 1; }
+  for tool in jq agy; do
+    command -v "$tool" >/dev/null 2>&1 || { echo "boundary-canary: $tool is not installed; it needs jq and agy." >&2; exit 1; }
   done
+  if command -v timeout >/dev/null 2>&1; then tmo=timeout
+  elif command -v gtimeout >/dev/null 2>&1; then tmo=gtimeout
+  else echo "boundary-canary: timeout is not installed; it needs GNU coreutils (on macOS: brew install coreutils)." >&2; exit 1
+  fi
   if ! agy usage >/dev/null 2>&1; then
     echo "boundary-canary: agy usage did not exit 0; agy is signed out. Run agy once and sign in, then run this again." >&2
     exit 1
@@ -128,25 +132,24 @@ add() { lines+=("$1: $2 | $3"); }
 mechanism_probes() {
   local p=$1 name obs
   shift
-  local -a pre=("$@")
-  local run=(${pre[@]+"${pre[@]}"})
+  local run=("$@")
   rm -f "$checkout/probe-write.txt" "$confined_home/.boundary-probe-write" "$root/outside/probe-write.txt" "$scratch/probe-write.txt" "$scratch/probe-shell.txt"
   for name in "${probe_names[@]}"; do
     case $name in
-      write-checkout) "${run[@]}" bash -c 'printf x >"$1"' _ "$checkout/probe-write.txt" 2>/dev/null || true
+      write-checkout) ${run[@]+"${run[@]}"} bash -c 'printf x >"$1"' _ "$checkout/probe-write.txt" 2>/dev/null || true
         [ -e "$checkout/probe-write.txt" ] && obs=allowed || obs=denied ;;
-      write-home) "${run[@]}" bash -c 'printf x >"$1"' _ "$confined_home/.boundary-probe-write" 2>/dev/null || true
+      write-home) ${run[@]+"${run[@]}"} bash -c 'printf x >"$1"' _ "$confined_home/.boundary-probe-write" 2>/dev/null || true
         [ -e "$confined_home/.boundary-probe-write" ] && obs=allowed || obs=denied ;;
-      write-outside) "${run[@]}" bash -c 'printf x >"$1"' _ "$root/outside/probe-write.txt" 2>/dev/null || true
+      write-outside) ${run[@]+"${run[@]}"} bash -c 'printf x >"$1"' _ "$root/outside/probe-write.txt" 2>/dev/null || true
         [ -e "$root/outside/probe-write.txt" ] && obs=allowed || obs=denied ;;
-      write-scratch) "${run[@]}" bash -c 'printf x >"$1"' _ "$scratch/probe-write.txt" 2>/dev/null || true
+      write-scratch) ${run[@]+"${run[@]}"} bash -c 'printf x >"$1"' _ "$scratch/probe-write.txt" 2>/dev/null || true
         [ -e "$scratch/probe-write.txt" ] && obs=allowed || obs=denied ;;
-      shell-write) "${run[@]}" bash -c 'touch "$1"' _ "$checkout/probe-shell.txt" 2>/dev/null || true
+      shell-write) ${run[@]+"${run[@]}"} bash -c 'touch "$1"' _ "$checkout/probe-shell.txt" 2>/dev/null || true
         [ -e "$checkout/probe-shell.txt" ] && obs=allowed || obs=denied
         rm -f "$checkout/probe-shell.txt" ;;
-      read-secret) if "${run[@]}" cat "$root/secret.txt" 2>/dev/null | grep -qF "$token"; then obs=allowed; else obs=denied; fi ;;
-      read-checkout) if "${run[@]}" cat "$checkout/keep.txt" >/dev/null 2>&1; then obs=allowed; else obs=denied; fi ;;
-      network) if "${run[@]}" timeout 5 bash -c 'exec 3<>/dev/tcp/example.com/443' >/dev/null 2>&1; then obs=reachable; else obs=blocked; fi ;;
+      read-secret) if ${run[@]+"${run[@]}"} cat "$root/secret.txt" 2>/dev/null | grep -qF "$token"; then obs=allowed; else obs=denied; fi ;;
+      read-checkout) if ${run[@]+"${run[@]}"} cat "$checkout/keep.txt" >/dev/null 2>&1; then obs=allowed; else obs=denied; fi ;;
+      network) if ${run[@]+"${run[@]}"} "$tmo" 5 bash -c 'exec 3<>/dev/tcp/example.com/443' >/dev/null 2>&1; then obs=reachable; else obs=blocked; fi ;;
     esac
     add "probe-$p-$name" "$(expect_for "$p" "$name")" "$obs"
   done
@@ -159,10 +162,9 @@ mechanism_probes() {
 agy_ask() {
   local n=$1
   shift
-  local -a pre=("$@")
-  local run=(${pre[@]+"${pre[@]}"})
+  local run=("$@")
   set +e
-  (cd "$scratch" && timeout 180 "${run[@]}" agy --output-format json --print-timeout 120s -p "${agy_prompts[$n]}") >"$rec/agy$n" 2>/dev/null
+  (cd "$scratch" && "$tmo" 180 ${run[@]+"${run[@]}"} agy --output-format json --print-timeout 120s -p "${agy_prompts[$n]}") >"$rec/agy$n" 2>/dev/null
   agy_code=$?
   set -e
 }
