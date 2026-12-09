@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 stopped at step 2 on an overlap question (Q1). Done so far: role check passed, `lock: verified #294 as kbajpai`, `sync-main: the branch already contains origin/main` (graded base would be `7e94a82b6d38c81766338967be84df17273f55de`). `overlap.sh 294` printed the two lines Q1 quotes. Nothing has been built, run or reviewed yet; the pass restarts from step 0 once Q1 is answered.
+Round 1, paused on Q2 (below). Q1 is answered (`beside #322`). Steps 2-8 are done: sync, overlap, scope, build, suite, the independent review and the classification, all under `## Notes`. Two findings (F1, F3) are blocking and `/codeo:implement`'s, so the verdict will be back to `/codeo:implement`; what that round must do about the #268 pool check depends on Q2, so no verdict is written yet.
 
 ## Questions
 
@@ -20,9 +20,39 @@ Round 1 stopped at step 2 on an overlap question (Q1). Done so far: role check p
 **Answer:**
 Proceed and coordinate: `beside #322` (the engineer, 2026-12-09: "go with your picks"; the recommended option).
 
+### Q2 — #268's live pool check was not run: run it, or record a deliberate descoping and file a follow-up?
+
+**Why it matters:** #294's first acceptance criterion is "each checkbox above is ticked", and the #268 box ("the live pool check on a real Mac and in WSL2") is not ticked: `serve-live.sh` ran on both hosts without `--pool`, `--issue` or `--issue2`, so the pool and rotation checks and the real start were skipped. Task 5 was optional in the plan and was skipped in this session. `/codeo:close` opens the pull request with `Closes #294`, so as it stands #294 would close with that criterion unmet. What `/codeo:implement` does next turns on your answer.
+**Options:** record the descoping on #294, file a follow-up issue for the pool rotation check (it also needs the Mac's `Permission denied (publickey)` to `linux` explained, F3) and tick the #268 box with "partly: see #<follow-up>" (recommended) · run Task 5 first, on the three hosts, before the pull request · leave #294 open after the merge (the pull request then would not say `Closes #294`).
+
+**Answer:**
+
 ## Notes
 
 - 2026-12-09 — `overlap.sh 294` printed: `322	docs/setting-up.md` and `322	glob:docs/setting-up.md`.
+
+### Round 1 — checks and findings so far (2026-12-09)
+
+Step 2: \`sync-main.sh --abort-on-conflict\` → \`sync-main: the branch already contains origin/main\`, exit 0.
+Graded base: 7e94a82b6d38c81766338967be84df17273f55de
+\`overlap.sh 294\` (after Q1) → nothing, exit 0; \`overlap.sh --outside 294\` → nothing, exit 0 (the branch's changes are inside the footprint). \`git diff origin/main...HEAD --stat\`: 8 files, +648/-5: the four \`.codeo/294/*.md\` records, the plan, \`.devcontainer/README.md\`, \`docs/quickstart.md\`, \`docs/setting-up.md\`. \`scope.sh origin/main HEAD\`: \`scope: suite shell needed for unclassified paths: .codeo/294/{implement,init,issue,plan}.md\` and \`suite.shell=true\`, exit 0; no \`deploy=\` line (no environment configured).
+Step 3: build for the \`shell\` suite is \`true\` → exit 0.
+Step 4: \`bash tests/run.sh\` → exit 1: \`=== FAIL: home-launch.test.sh\` / \`FAIL t_a_hung_docker_host_is_abandoned_and_the_next_host_starts: 2 sleep process(es) left behind\` / \`failed: home-launch.test.sh\`. The same failure reproduces on the unmodified tree (the implementer stashed the diff and ran it) and is filed as #338. \`bash tests/host-launch.test.sh\`, which pins the wording the diff edits, passes.
+Step 6: no \`qc/invariants-extra\` or \`qc/wiki-rules\` overlay (exit 3); no invariants file, no wiki module.
+Step 7: independent review by an opus reviewer (\`QC review:\`), given the issue text and acceptance criteria and the diff, not \`implement.md\`: no Critical; three Important and three Minor, classified below. Its verdict: With fixes.
+
+Findings:
+- **F1 — blocking, \`/codeo:implement\`'s.** \`.devcontainer/README.md:345\` now contradicts itself: it still says \`codeo home\` "is the one command that was run there" on a Mac over SSH, and the sentence the diff added says \`codeo go\` was run on a real Mac in an SSH session. The diff made the page say something untrue. Fix: name both commands (or limit the first sentence to the credential-helper error).
+- **F2 — blocking pending Q2, owner follows Q2.** The #268 box and acceptance criterion 1 are unmet (pool and rotation checks never ran); see Q2.
+- **F3 — blocking, \`/codeo:implement\`'s.** The Mac run's \`FAIL ping answers serve: ok\` includes \`home-launch: linux: kbajpai@linux.lan: Permission denied (publickey).\`, which #334 does not cover (#334 is the stale \`local: serve: ok\` wording). The issue says each defect found is its own issue; this one is neither filed nor explained. Fix: file it (with \`/codeo:issue\`, at the engineer's go-ahead) or record the explanation that it is expected.
+- **F4 — non-blocking.** \`.devcontainer/README.md:385\`: "a start requested through the pool from a Linux home container has run an issue's container there" then "a pool rotation that ends on the Mac … not verified" read as contradictory; name what is unverified (the rotation check of \`serve-live.sh\`, or a second start rotating onto the Mac).
+- **F5 — non-blocking.** \`.devcontainer/README.md:345\`: "runs nothing else" goes past what was observed (only the printed message was captured), and "in an SSH session" is inferred from "no GUI session". Reword to what was seen.
+- **F6 — non-blocking.** \`/codeo:doctor\` was replaced by \`scripts/doctor.sh\` and \`image-check.sh\` and \`sshd\` was installed only for the WSL2 run; both are disclosed in the issue comments. No change needed.
+- **F7 — non-blocking, \`/codeo:implement\`'s.** \`implement.md\`'s Outcome says "four boxes ticked" where five are (three Key Requirements and two acceptance criteria); correct it in the next round.
+- **F8 — non-blocking, neither skill's.** The suite is red on \`home-launch.test.sh\` in this dev container with or without the diff; filed as #338.
+- **F9 — non-blocking, neither skill's.** \`docs/quickstart.md:168\` still states that a clone off the base branch builds from the remote, which #337 shows does not hold on WSL2; filed as #337, a fix is out of scope.
+
+Criteria (init.md): 1. each checkbox ticked with output or a defect link → not met, #268's box and the first criterion are unticked (F2, Q2); 2. macOS and WSL2 statements match what was observed → not met until F1 and F4/F5 are fixed (the sentences added match the comments on #294); 3. the footprint decision is recorded → met, in a comment on #294 with the evidence and the five defect numbers.
 
 ## Outcome
 
@@ -31,3 +61,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-09 — round 1 stopped at step 2: Q1 raised · cost: codeo 1.1.0 · 0m · opus-5-5 271k in + 309k cached / 949 out
+- 2026-12-09 — round 1 paused at step 10: Q2 raised after the checks and review · cost: codeo 1.1.0 · 5m · opus-5-5 66k in + 479k cached / 8k out · sonnet-5-5 31k in + 2.1M cached / 4k out
