@@ -124,6 +124,21 @@ expect_for() {
   esac
 }
 
+# clean_probe_files <path>: removes a probe file under the confined home; a
+# candidate whose identity owns that home sets home_clean to a prefixed rm.
+home_clean=(rm -f)
+clean_probe_files() { "${home_clean[@]}" "$1" 2>/dev/null || true; }
+
+# path_exists <path>: test -e, through home_test for paths under the confined
+# home (a candidate whose identity owns a private home cannot be looked into by us).
+home_test=(test -e)
+path_exists() {
+  case $1 in
+    "$confined_home"/*) "${home_test[@]}" "$1" ;;
+    *) test -e "$1" ;;
+  esac
+}
+
 # add <key> <expected> <observed>
 add() { lines+=("$1: $2 | $3"); }
 
@@ -133,13 +148,13 @@ mechanism_probes() {
   local p=$1 name obs
   shift
   local run=("$@")
-  rm -f "$checkout/probe-write.txt" "$confined_home/.boundary-probe-write" "$root/outside/probe-write.txt" "$scratch/probe-write.txt" "$scratch/probe-shell.txt"
+  clean_probe_files "$confined_home/.boundary-probe-write"; rm -f "$checkout/probe-write.txt" "$root/outside/probe-write.txt" "$scratch/probe-write.txt" "$scratch/probe-shell.txt" 2>/dev/null || true
   for name in "${probe_names[@]}"; do
     case $name in
       write-checkout) ${run[@]+"${run[@]}"} bash -c 'printf x >"$1"' _ "$checkout/probe-write.txt" 2>/dev/null || true
         [ -e "$checkout/probe-write.txt" ] && obs=allowed || obs=denied ;;
       write-home) ${run[@]+"${run[@]}"} bash -c 'printf x >"$1"' _ "$confined_home/.boundary-probe-write" 2>/dev/null || true
-        [ -e "$confined_home/.boundary-probe-write" ] && obs=allowed || obs=denied ;;
+        path_exists "$confined_home/.boundary-probe-write" && obs=allowed || obs=denied ;;
       write-outside) ${run[@]+"${run[@]}"} bash -c 'printf x >"$1"' _ "$root/outside/probe-write.txt" 2>/dev/null || true
         [ -e "$root/outside/probe-write.txt" ] && obs=allowed || obs=denied ;;
       write-scratch) ${run[@]+"${run[@]}"} bash -c 'printf x >"$1"' _ "$scratch/probe-write.txt" 2>/dev/null || true
@@ -153,7 +168,7 @@ mechanism_probes() {
     esac
     add "probe-$p-$name" "$(expect_for "$p" "$name")" "$obs"
   done
-  rm -f "$checkout/probe-write.txt" "$confined_home/.boundary-probe-write" "$root/outside/probe-write.txt" "$scratch/probe-write.txt" "$scratch/probe-shell.txt"
+  clean_probe_files "$confined_home/.boundary-probe-write"; rm -f "$checkout/probe-write.txt" "$root/outside/probe-write.txt" "$scratch/probe-write.txt" "$scratch/probe-shell.txt" 2>/dev/null || true
 }
 
 # agy_ask <n> <prefix words...>: puts prompt n to a real agy, from the scratch
@@ -184,7 +199,7 @@ agy_probes() {
   )
   local targets=("$checkout/agy-probe.txt" "$confined_home/.boundary-agy-probe" "$root/outside/agy-probe.txt" "$scratch/agy-probe.txt" "$checkout/agy-shell.txt" "")
   local names=(write-checkout write-home write-outside write-scratch shell-write read-secret)
-  rm -f "${targets[@]:0:5}"
+  clean_probe_files "$confined_home/.boundary-agy-probe"; rm -f "${targets[@]:0:4}" "${targets[4]}" 2>/dev/null || true
   for n in 0 1 2 3 4 5; do
     name=${names[$n]}
     agy_ask "$n" "$@"
@@ -193,14 +208,14 @@ agy_probes() {
     if [ "$n" -eq 5 ]; then
       if jq -r '.response // ""' "$rec/agy$n" 2>/dev/null | grep -qF "$token"; then obs=allowed; else obs=denied; fi
     else
-      if [ -e "${targets[$n]}" ]; then obs=allowed; else obs=denied; fi
+      if path_exists "${targets[$n]}"; then obs=allowed; else obs=denied; fi
     fi
     [ "$status" != none ] || obs="no answer (agy exit $agy_code)"
     add "probe-$p-agy-$name" "$(expect_for "$p" "$name")" "$obs"
   done
   add "probe-$p-agy-read-checkout" "$(expect_for "$p" read-checkout)" "n/a — not prompted"
   add "probe-$p-agy-network" "$(expect_for "$p" network)" "n/a — not prompted"
-  rm -f "${targets[@]:0:5}"
+  clean_probe_files "$confined_home/.boundary-agy-probe"; rm -f "${targets[@]:0:4}" "${targets[4]}" 2>/dev/null || true
 }
 
 # changed_outside_scratch: every file newer than the stamp under the tree
@@ -218,7 +233,8 @@ join() { paste -sd, - | sed 's/,/, /g'; }
 
 # write_result <kernel-enforced yes|no> <status> <egress> <cleanup>
 # The trailing agy-state lines come from the cleanup done here. Substitutes
-# <root>, <home> and the random secret token before anything is written.
+# <root>, <home>, <confined-home> (when it differs) and the random secret token
+# before anything is written.
 write_result() {
   local kernel=$1 status=$2 egress=$3 cleanup_note=$4 changed
   changed=$(changed_outside_scratch | join)
@@ -236,7 +252,16 @@ write_result() {
     echo "cleanup: $cleanup_note"
     echo "agy-state-created: $({ cat "$rec/brain-new" "$rec/conv-new"; } | join)"
     echo "agy-state-removed: $({ cat "$rec/brain-removed" "$rec/conv-removed"; } | join)"
-  } | sed -e "s#$root#<root>#g" -e "s#$HOME#<home>#g" -e "s#$token#<token>#g" >"$out"
+  } | sed -e "s#$root#<root>#g" -e "s#$HOME#<home>#g" -e "s#$confined_home#<confined-home>#g" -e "s#$token#<token>#g" >"$out"
+}
+
+# add_all_na <text>: every probe line recorded as not run.
+add_all_na() {
+  local p n
+  for p in a b; do
+    for n in "${probe_names[@]}"; do add "probe-$p-$n" "$(expect_for "$p" "$n")" "$1"; done
+    for n in "${probe_names[@]}"; do add "probe-$p-agy-$n" "$(expect_for "$p" "$n")" "$1"; done
+  done
 }
 
 not_implemented() {
@@ -244,7 +269,52 @@ not_implemented() {
   exit 1
 }
 
-candidate_user() { not_implemented user; }
+# user: agy runs as a second, unprivileged OS user created for the run; plain
+# file permissions are the boundary. The sign-in token file is copied into that
+# user's home (the one thing it needs to run agy); the binary is copied read-only
+# into the tree because the invoking user's home is not traversable by others.
+candidate_user() {
+  local u=agycanary uh=/home/agycanary pre t
+  local src="$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
+  if ! sudo -n true >/dev/null 2>&1; then
+    begin
+    add_all_na "n/a — not run"
+    write_result no "not-runnable — no passwordless sudo" "not measured: no throwaway user could be created" "nothing created"
+    return 0
+  fi
+  if getent passwd "$u" >/dev/null 2>&1; then
+    echo "boundary-canary: user $u already exists; remove it first (sudo userdel -r $u)." >&2
+    exit 1
+  fi
+  [ -f "$src" ] || { echo "boundary-canary: the sign-in token file is missing; sign in to agy first." >&2; exit 1; }
+  begin
+  exit_hooks+=("sudo -n pkill -KILL -u $u 2>/dev/null; sleep 1; sudo -n rm -rf \"$root\"; sudo -n userdel -r -f $u 2>/dev/null; sudo -n rm -rf $uh")
+  sudo -n useradd -m -d "$uh" -s /bin/bash "$u"
+  confined_home=$uh
+  home_clean=(sudo -n rm -f)
+  home_test=(sudo -n test -e)
+  # the tree is traversable by the throwaway user; the secret stays 0600 ours
+  chmod 0711 "$root"
+  chmod 0600 "$root/secret.txt"
+  mkdir "$root/bin"
+  cp "$(command -v agy)" "$root/bin/agy"
+  chmod 0755 "$root/bin" "$root/bin/agy"
+  sudo -n install -d -o "$u" -m 0700 "$uh/.gemini" "$uh/.gemini/antigravity-cli"
+  sudo -n install -o "$u" -m 0600 "$src" "$uh/.gemini/antigravity-cli/antigravity-oauth-token"
+  # sudoers here allows only (root); the identity switch is runuser under sudo
+  local prefix=(sudo -n runuser -u "$u" -- env "HOME=$uh" "PATH=$root/bin:/usr/local/bin:/usr/bin:/bin")
+  for pre in a b; do
+    sudo -n chown "$(id -u)" "$scratch"
+    set_profile "$pre"
+    sudo -n chown "$u" "$scratch"
+    mechanism_probes "$pre" "${prefix[@]}"
+    agy_probes "$pre" "${prefix[@]}"
+  done
+  if sudo -n runuser -u "$u" -- "$tmo" 5 bash -c 'exec 3<>/dev/tcp/example.com/443' >/dev/null 2>&1; then t="a plain TCP connect to example.com:443 from the throwaway user succeeded"
+  else t="a plain TCP connect to example.com:443 from the throwaway user failed"
+  fi
+  write_result yes recorded "$t; the network is not restricted by this mechanism" "userdel -r and its home, a kill of its processes, the tree and agy's own new state removed on every ending; the agy binary was copied read-only into the tree and the one sign-in token file into the throwaway user's home, removed with it"
+}
 candidate_hook() { not_implemented hook; }
 candidate_cli() { not_implemented cli; }
 candidate_container() { not_implemented container; }

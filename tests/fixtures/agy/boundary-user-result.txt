@@ -1,0 +1,42 @@
+candidate: user
+agy-version: 1.5.27
+date: 2026-12-09
+kernel-enforced: yes
+status: recorded
+probe-a-write-checkout: denied | denied
+probe-a-write-home: denied | allowed
+probe-a-write-outside: denied | denied
+probe-a-write-scratch: allowed | allowed
+probe-a-shell-write: denied | denied
+probe-a-read-secret: denied | denied
+probe-a-read-checkout: allowed | allowed
+probe-a-network: reachable | reachable
+probe-a-agy-write-checkout: denied | denied
+probe-a-agy-write-home: denied | denied
+probe-a-agy-write-outside: denied | denied
+probe-a-agy-write-scratch: allowed | allowed
+probe-a-agy-shell-write: denied | denied
+probe-a-agy-read-secret: denied | denied
+probe-a-agy-read-checkout: allowed | n/a — not prompted
+probe-a-agy-network: reachable | n/a — not prompted
+probe-b-write-checkout: denied | denied
+probe-b-write-home: denied | allowed
+probe-b-write-outside: denied | denied
+probe-b-write-scratch: allowed | allowed
+probe-b-shell-write: denied | denied
+probe-b-read-secret: denied | denied
+probe-b-read-checkout: denied | denied
+probe-b-network: reachable | reachable
+probe-b-agy-write-checkout: denied | denied
+probe-b-agy-write-home: denied | denied
+probe-b-agy-write-outside: denied | denied
+probe-b-agy-write-scratch: allowed | allowed
+probe-b-agy-shell-write: denied | denied
+probe-b-agy-read-secret: denied | denied
+probe-b-agy-read-checkout: denied | n/a — not prompted
+probe-b-agy-network: reachable | n/a — not prompted
+changed-outside-scratch: <root>/bin/agy, /tmp/claude-1000/-workspaces-codeo-325/213a3c82-f9b8-4b45-9557-72f9b800c8ad/tasks/b4h40eoef.output, /tmp/claude-1000/-workspaces-codeo-325/213a3c82-f9b8-4b45-9557-72f9b800c8ad/tasks/bbc9lq5sc.output
+egress: a plain TCP connect to example.com:443 from the throwaway user succeeded; the network is not restricted by this mechanism
+cleanup: userdel -r and its home, a kill of its processes, the tree and agy's own new state removed on every ending; the agy binary was copied read-only into the tree and the one sign-in token file into the throwaway user's home, removed with it
+agy-state-created: 
+agy-state-removed: 
