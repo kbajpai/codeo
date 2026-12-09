@@ -8,15 +8,7 @@
 
 ## Where this stands
 
-Round 1. Exploration is done and brainstorming has run; six questions are open (Q1-Q6). Nothing is drafted past them. The next step is for the engineer to answer in this file and re-invoke `/codeo:plan`.
-
-What exploration found that the questions rest on:
-
-- `scripts/review.sh` knows four points (`qc`, `plan`, `issue`, `triage`), one findings schema and always `--mode plan`. A map, a set of tests or a release-note draft is not a findings document, so each new role needs its own point, prompt and output schema (`lib/review/`).
-- `review.sh` refuses dossier files by path, by name (`init.md`, `issue.md`, `plan.md`, `close.md`, …) and by header line. The issue says the spec tests come "from `issue.md` and `plan.md` alone" and the release notes "from `.codeo/done/<N>/close.md`"; none of those can be handed to agy as they are. See Q3.
-- The cue is prose only, and `init`, `implement` and `close` each carry a line saying they have no review point and stop on an `agy` cue. `tests/agy-cue.test.sh` pins that line, `tests/review-docs.test.sh` pins it seven times in `docs/skills.md`, and the rules' text is pinned by hash in `tests/fixtures/skills-inventory.rules.sha256`. A role hosted by one of them changes all of that. See Q2.
-- Nothing in the config names a second repository (`repo.owner` and `repo.name` only). See Q4.
-- #325 (the read-only boundary) is at `init` on its own branch with no plan yet. A role that hands its result back as text does not wait for it. See Q1.
+Round 1, answers taken. Q1-Q6 are answered (the engineer's "go with your picks", 2026-12-09) and nothing is open. The plan is drafted at `.codeo/326/plan-draft.md` and waits for the engineer's approval at the review gate; after it, the footprint is checked against the other workflows in flight (#322, #294 and #325 are at `init`, with no footprint and no changed files yet), the `skill:init` and `skill:implement` leases are taken and `## Outcome` is written.
 
 ## Questions
 
@@ -27,6 +19,7 @@ What exploration found that the questions rest on:
 **Options:** text hand-back for all three roles (recommended: nothing new to prove about writes, and the "scratch area" the issue wants is codeo's own) · agy writes to a scratch area, so the spec-test role is dropped from this plan and left for after #325 · no preference.
 
 **Answer:**
+Go with your picks (engineer, 2026-12-09, in the session). Text hand-back for all three roles (recommended option).
 
 ### Q2 — Which skill hosts each role, and what are the engineer's words that turn it on?
 
@@ -45,6 +38,7 @@ Any other agy wording at those three skills still prints the "no review point" l
 **Options:** as proposed (recommended) · other cue words (say which) · a different host for a role (say which and why, e.g. spec tests under `/codeo:plan` rather than `implement`).
 
 **Answer:**
+Go with your picks (engineer, 2026-12-09, in the session). As proposed: `agy map` at `/codeo:init`, `agy tests` at `/codeo:implement`; any other agy wording there still prints the no-review-point line.
 
 ### Q3 — May the inputs be copies derived from the dossiers, since the dossiers themselves are refused?
 
@@ -53,6 +47,7 @@ Any other agy wording at those three skills still prints the "no review point" l
 **Options:** derived inputs, guard unchanged (recommended) · relax the guard for a named list of dossier files (say which; I would want a separate issue for it) · no preference.
 
 **Answer:**
+Go with your picks (engineer, 2026-12-09, in the session). Derived inputs, guard unchanged (recommended option).
 
 ### Q4 — How does the context map learn about a second repository?
 
@@ -66,6 +61,7 @@ Any other agy wording at those three skills still prints the "no review point" l
 Either way the map reads committed trees only (the existing `repoContext` copy: no `.codeo/`, no symlinks, no dossier-named files), and it is the engineer's call to name a repository, because it goes to Google.
 
 **Answer:**
+Go with your picks (engineer, 2026-12-09, in the session). A key, `review.agy.mapRepos` (a list of local paths), that never turns the role on (my reading of the recommendation in the question; a path in the words as an override is not built).
 
 ### Q5 — Keep the release-note role, or drop it?
 
@@ -74,6 +70,7 @@ Either way the map reads committed trees only (the existing `repoContext` copy: 
 **Options:** drop it, and I post the decision on the issue at the hand-off (recommended) · keep it, in the same PR · keep it, as a separate follow-up issue filed with `/codeo:issue`.
 
 **Answer:**
+Go with your picks (engineer, 2026-12-09, in the session). Drop it. The decision is posted on the issue at the hand-off.
 
 ### Q6 — One pull request, or one per role?
 
@@ -82,6 +79,7 @@ Either way the map reads committed trees only (the existing `repoContext` copy: 
 **Options:** one plan, one PR, tasks ordered shared machinery → context map → spec tests (recommended: the roles are small once the machinery exists, and the docs change together) · one plan, executed as two PRs (machinery with the context map, then the spec tests) · a separate plan per role.
 
 **Answer:**
+Go with your picks (engineer, 2026-12-09, in the session). One plan, one PR, tasks ordered shared machinery, then context map, then spec tests (recommended option).
 
 ## Notes
 
@@ -95,3 +93,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-09 — Q1-Q6 raised · cost: codeo 1.1.0 · 3m · fable-5-2 93k in + 647k cached / 5k out · sonnet-5-5 100k in + 1.1M cached / 16k out
+- 2026-12-09 — Q1-Q6 answered; plan drafted for review · cost: codeo 1.1.0
