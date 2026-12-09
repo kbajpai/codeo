@@ -375,6 +375,52 @@ refuses_an_existing_dash_stage_directory_inside_the_repository() {
     assert_eq msg yes "$([[ "$err" == "codeo: spec tests refused — -x: stage directory is inside the repository" ]] && echo yes || echo no)"
 }
 
+# mode_of <file>: the permission bits, with the GNU or BSD stat.
+mode_of() { stat -c %a "$1" 2> /dev/null || stat -f %Lp "$1"; }
+
+land_gives_the_umask_mode_and_never_executable() {
+    local repo
+    repo=$(new_repo)
+    answer "$scratch/a.json" tests/a.sh one
+    run_in "$repo" stage "$scratch/a.json" "$scratch/st13"
+    rc=0
+    (umask 022 && cd "$repo" && bash "$script" land "$scratch/st13") > /dev/null 2>&1 || rc=$?
+    assert_eq rc-022 0 "$rc"
+    assert_eq mode-022 644 "$(mode_of "$repo/tests/a.sh")"
+    rm "$repo/tests/a.sh"
+    rc=0
+    (umask 077 && cd "$repo" && bash "$script" land "$scratch/st13") > /dev/null 2>&1 || rc=$?
+    assert_eq rc-077 0 "$rc"
+    assert_eq mode-077 600 "$(mode_of "$repo/tests/a.sh")"
+    assert_eq no-temp "tests/a.sh" "$(cd "$repo" && find tests -type f)"
+}
+
+land_removes_its_temp_file_and_landed_files_on_sigterm() {
+    local repo shim pid i
+    repo=$(new_repo)
+    answer "$scratch/a.json" tests/a.sh one tests/b.sh two
+    run_in "$repo" stage "$scratch/a.json" "$scratch/st14"
+    shim="$scratch/shim14"
+    mkdir "$shim"
+    # The wrapper for ln of the second file blocks; the signal arrives while it runs.
+    # shellcheck disable=SC2016
+    printf '#!/usr/bin/env bash\n[[ "${@: -1}" == */tests/b.sh ]] || exec %s "$@"\n: > "%s/blocked"\nsleep 2\nexit 1\n' "$(command -v ln)" "$scratch" > "$shim/ln"
+    chmod +x "$shim/ln"
+    rm -f "$scratch/blocked"
+    (cd "$repo" && PATH="$shim:$PATH" exec bash "$script" land "$scratch/st14") > /dev/null 2>&1 &
+    pid=$!
+    for ((i = 0; i < 50; i++)); do
+        [[ -e "$scratch/blocked" ]] && break
+        sleep 0.1
+    done
+    assert_eq blocked yes "$([[ -e "$scratch/blocked" ]] && echo yes || echo no)"
+    kill -TERM "$pid"
+    rc=0
+    wait "$pid" || rc=$?
+    assert_eq rc 143 "$rc"
+    assert_eq nothing-left "" "$(cd "$repo" && find tests -type f 2> /dev/null)"
+}
+
 usage_errors_exit_2() {
     local repo
     repo=$(new_repo)
@@ -388,7 +434,7 @@ usage_errors_exit_2() {
     assert_eq bogus 2 "$rc"
 }
 
-for c in stage_prints_a_diff_and_leaves_the_repository_untouched land_copies_after_stage_and_leaves_files_unstaged land_without_stage_is_refused refuses_absolute_dotdot_and_backslash_paths refuses_a_path_outside_every_suite_path refuses_dot_git_and_dot_codeo_paths refuses_an_existing_file_at_stage_and_again_at_land refuses_a_path_through_a_symlinked_directory refuses_duplicate_paths_and_empty_content refuses_when_no_suite_is_configured refuses_more_than_20_files stage_refusal_names_the_first_bad_path land_is_all_or_nothing usage_errors_exit_2 refuses_more_than_100000_bytes_in_all_and_accepts_exactly_100000 refuses_a_dangling_symlink_at_the_final_component refuses_git_and_codeo_parts_anywhere_and_git_control_files refuses_a_path_that_nests_inside_another_in_the_answer operands_that_start_with_a_dash_are_not_options refuses_a_stage_directory_inside_the_repository land_never_writes_through_a_link_that_appears_at_the_create refuses_an_existing_dash_stage_directory_inside_the_repository; do
+for c in stage_prints_a_diff_and_leaves_the_repository_untouched land_copies_after_stage_and_leaves_files_unstaged land_without_stage_is_refused refuses_absolute_dotdot_and_backslash_paths refuses_a_path_outside_every_suite_path refuses_dot_git_and_dot_codeo_paths refuses_an_existing_file_at_stage_and_again_at_land refuses_a_path_through_a_symlinked_directory refuses_duplicate_paths_and_empty_content refuses_when_no_suite_is_configured refuses_more_than_20_files stage_refusal_names_the_first_bad_path land_is_all_or_nothing usage_errors_exit_2 refuses_more_than_100000_bytes_in_all_and_accepts_exactly_100000 refuses_a_dangling_symlink_at_the_final_component refuses_git_and_codeo_parts_anywhere_and_git_control_files refuses_a_path_that_nests_inside_another_in_the_answer operands_that_start_with_a_dash_are_not_options refuses_a_stage_directory_inside_the_repository land_never_writes_through_a_link_that_appears_at_the_create refuses_an_existing_dash_stage_directory_inside_the_repository land_gives_the_umask_mode_and_never_executable land_removes_its_temp_file_and_landed_files_on_sigterm; do
     case_desc=$c
     "$c"
 done

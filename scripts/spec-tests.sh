@@ -171,14 +171,29 @@ cmd_land() {
         [[ -w "$anc" && -x "$anc" ]] || refuse "$path" "directory is not writable"
     done
     # Copy; any failure undoes what was copied, so a land is all or nothing.
-    local copied=() made=()
-    local tmp='' dest
+    # Not local: the EXIT trap runs after this function has returned.
+    copied=() made=()
+    tmp='' dest='' finished=no
+    local mode
+    # The mode a plain copy would get: 0666 less the umask, never executable.
+    mode=$(printf '%o' $((0666 & ~$(umask))))
     rollback() {
         local f d
         [[ -z "$tmp" ]] || rm -f -- "$tmp"
         for f in ${copied[@]+"${copied[@]}"}; do rm -f -- "$root/$f"; done
         for ((d = ${#made[@]} - 1; d >= 0; d--)); do rmdir -- "${made[$d]}" 2> /dev/null || true; done
     }
+    # An interrupt or any early exit leaves no temp file and removes only what this run created.
+    cleanup() {
+        # A link made to the temp file just before the signal is ours too, though not yet tracked.
+        if [[ -n "$tmp" && -n "$dest" && ! -L "$dest" && "$dest" -ef "$tmp" ]]; then rm -f -- "$dest"; fi
+        [[ -z "$tmp" ]] || rm -f -- "$tmp"
+        tmp=''
+        [[ "$finished" == yes ]] || rollback
+    }
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     for path in "${paths[@]}"; do
         rest=$(dirname -- "$path")
         cur=$root
@@ -210,6 +225,10 @@ cmd_land() {
             rollback
             refuse "$path" "could not write the file"
         fi
+        if ! chmod -- "$mode" "$tmp" 2> /dev/null; then
+            rollback
+            refuse "$path" "could not write the file"
+        fi
         if ln -- "$tmp" "$dest" 2> /dev/null; then
             rm -f -- "$tmp"
             tmp=
@@ -222,6 +241,7 @@ cmd_land() {
             refuse "$path" "could not create the file"
         fi
     done
+    finished=yes
     for path in "${paths[@]}"; do
         echo "landed: $path"
     done
