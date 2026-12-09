@@ -159,7 +159,8 @@ fi
 # codeowners_pattern_regex <pattern>: prints an extended regex that matches a repository-relative file path
 # the way a gitignore-style CODEOWNERS pattern does: a leading or inner / anchors it, a trailing / is a
 # directory (its contents match), * stays inside a segment, ** crosses them, ? is one non-/ character, and
-# a pattern with no / matches at any depth. Every other character is literal.
+# a pattern with no / matches at any depth, and a final /* stays directly inside its directory. Every other
+# character is literal.
 codeowners_pattern_regex() {
     local p=$1 re='' dir=0 anchored=0 i=0 c n
     if [[ $p == */ ]]; then dir=1; p=${p%/}; fi
@@ -182,35 +183,40 @@ codeowners_pattern_regex() {
         i=$((i + 1))
     done
     if ((anchored)); then re="^$re"; else re="^(.*/)?$re"; fi
-    if ((dir)); then re+='/.*$'; else re+='(/.*)?$'; fi
+    if ((dir)); then re+='/.*$'; elif [[ $p == */'*' ]]; then re+='$'; else re+='(/.*)?$'; fi
     printf '%s' "$re"
 }
 
-# codeowners_covers <path> <text>: succeeds when <path> (/.github/ or /.codeo/config.json, tested through the
-# representative files .github/CODEOWNERS and .codeo/config.json) is owned by CODEOWNERS <text> as GitHub reads
-# it: the last non-comment line whose pattern matches the file decides, and it must name an owner (a field
-# with an @). A last matching line with no owner leaves the file un-owned. Patterns are turned into regexes
-# and never glob-expanded.
+# codeowners_covers <path> <text>: succeeds when <path> (/.github/ or /.codeo/config.json) is owned by
+# CODEOWNERS <text> as GitHub reads it. /.codeo/config.json is tested through the one file .codeo/config.json;
+# /.github/ through three sample files, .github/CODEOWNERS, .github/codeo-probe (a file directly in the
+# directory) and .github/workflows/codeo-probe.yml (a file below it), and it is owned only when every sample
+# file is. For each sample file the last non-comment line whose pattern matches it decides, and that line must
+# name an owner (a field with an @); a last matching line with no owner leaves the file un-owned. Patterns
+# are turned into regexes and never glob-expanded.
 codeowners_covers() {
-    local want=$1 text=$2 line pat rest file re o have verdict=1
-    local -a owners
+    local want=$1 text=$2 line pat rest file re o have verdict=0
+    local -a owners files
     case $want in
-        /.github/) file=.github/CODEOWNERS ;;
-        /.codeo/config.json) file=.codeo/config.json ;;
+        /.github/) files=(.github/CODEOWNERS .github/codeo-probe .github/workflows/codeo-probe.yml) ;;
+        /.codeo/config.json) files=(.codeo/config.json) ;;
         *) return 1 ;;
     esac
     set -f
-    while IFS= read -r line || [[ -n $line ]]; do
-        line=${line%$'\r'}
-        read -r pat rest <<<"$line"
-        [[ -z $pat || $pat == \#* ]] && continue
-        re=$(codeowners_pattern_regex "$pat")
-        [[ $file =~ $re ]] || continue
-        read -ra owners <<<"${rest%%#*}"
+    for file in "${files[@]}"; do
         have=0
-        for o in ${owners[@]+"${owners[@]}"}; do [[ $o == *@* ]] && { have=1; break; }; done
-        if [[ $have -eq 1 ]]; then verdict=0; else verdict=1; fi
-    done <<<"$text"
+        while IFS= read -r line || [[ -n $line ]]; do
+            line=${line%$'\r'}
+            read -r pat rest <<<"$line"
+            [[ -z $pat || $pat == \#* ]] && continue
+            re=$(codeowners_pattern_regex "$pat")
+            [[ $file =~ $re ]] || continue
+            read -ra owners <<<"${rest%%#*}"
+            have=0
+            for o in ${owners[@]+"${owners[@]}"}; do [[ $o == *@* ]] && { have=1; break; }; done
+        done <<<"$text"
+        ((have)) || verdict=1
+    done
     set +f
     return $verdict
 }
