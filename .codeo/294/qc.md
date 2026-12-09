@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1, paused on Q2 (below). Q1 is answered (`beside #322`). Steps 2-8 are done: sync, overlap, scope, build, suite, the independent review and the classification, all under `## Notes`. Two findings (F1, F3) are blocking and `/codeo:implement`'s, so the verdict will be back to `/codeo:implement`; what that round must do about the #268 pool check depends on Q2, so no verdict is written yet.
+Round 1 is written: **back to `/codeo:implement`** on F1, F2 and F3 (Q1 and Q2 are answered). The lease question does not apply (no shared environment). The next pass is a whole new round after `/codeo:implement` answers the send-back.
 
 ## Questions
 
@@ -32,7 +32,9 @@ Record the descoping on #294, file a follow-up issue for the pool rotation check
 
 - 2026-12-09 — `overlap.sh 294` printed: `322	docs/setting-up.md` and `322	glob:docs/setting-up.md`.
 
-### Round 1 — checks and findings so far (2026-12-09)
+## Outcome
+
+### Round 1 — 2026-12-09
 
 Step 2: `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main`, exit 0.
 Graded base: 7e94a82b6d38c81766338967be84df17273f55de
@@ -44,7 +46,7 @@ Step 7: independent review by an opus reviewer (`QC review:`), given the issue t
 
 Findings:
 - **F1 — blocking, `/codeo:implement`'s.** `.devcontainer/README.md:345` now contradicts itself: it still says `codeo home` "is the one command that was run there" on a Mac over SSH, and the sentence the diff added says `codeo go` was run on a real Mac in an SSH session. The diff made the page say something untrue. Fix: name both commands (or limit the first sentence to the credential-helper error).
-- **F2 — blocking pending Q2, owner follows Q2.** The #268 box and acceptance criterion 1 are unmet (pool and rotation checks never ran); see Q2.
+- **F2 — blocking, `/codeo:implement`'s (by Q2).** The #268 box and acceptance criterion 1 are unmet: the pool and rotation checks never ran. Q2 settled it: record the descoping on #294, file a follow-up issue for the pool rotation check (with the Mac's `Permission denied (publickey)` to `linux`, F3) and tick the #268 box with "partly: see #<follow-up>".
 - **F3 — blocking, `/codeo:implement`'s.** The Mac run's `FAIL ping answers serve: ok` includes `home-launch: linux: kbajpai@linux.lan: Permission denied (publickey).`, which #334 does not cover (#334 is the stale `local: serve: ok` wording). The issue says each defect found is its own issue; this one is neither filed nor explained. Fix: file it (with `/codeo:issue`, at the engineer's go-ahead) or record the explanation that it is expected.
 - **F4 — non-blocking.** `.devcontainer/README.md:385`: "a start requested through the pool from a Linux home container has run an issue's container there" then "a pool rotation that ends on the Mac … not verified" read as contradictory; name what is unverified (the rotation check of `serve-live.sh`, or a second start rotating onto the Mac).
 - **F5 — non-blocking.** `.devcontainer/README.md:345`: "runs nothing else" goes past what was observed (only the printed message was captured), and "in an SSH session" is inferred from "no GUI session". Reword to what was seen.
@@ -53,13 +55,20 @@ Findings:
 - **F8 — non-blocking, neither skill's.** The suite is red on `home-launch.test.sh` in this dev container with or without the diff; filed as #338.
 - **F9 — non-blocking, neither skill's.** `docs/quickstart.md:168` still states that a clone off the base branch builds from the remote, which #337 shows does not hold on WSL2; filed as #337, a fix is out of scope.
 
-Criteria (init.md): 1. each checkbox ticked with output or a defect link → not met, #268's box and the first criterion are unticked (F2, Q2); 2. macOS and WSL2 statements match what was observed → not met until F1 and F4/F5 are fixed (the sentences added match the comments on #294); 3. the footprint decision is recorded → met, in a comment on #294 with the evidence and the five defect numbers.
+Criteria (`init.md`), one row each:
 
-## Outcome
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | Each checkbox above is ticked with the command output or a link to the defect issue it produced | the issue body on GitHub: the #268 box and this criterion are unticked | not met — F2; Q2 settles how to close it |
+| 2 | The macOS and WSL2 statements in the docs match what was observed | the diff of `.devcontainer/README.md`, `docs/setting-up.md`, `docs/quickstart.md` against the comments on #294 | not met — F1 leaves `.devcontainer/README.md:345` contradicting itself, and F4/F5 over-state; the other added sentences match |
+| 3 | The footprint decision is recorded | the comment "Footprint decision (2026-12-09)" on #294 with the evidence and #334-#338 | met |
 
-_Pending — written at the hand-off._
+Q1 and Q2 are answered above. F1, F2 and F3 are blocking; the round sends back to `/codeo:implement`: fix F1, F4, F5 and F7 in the README and the outcome text; file the follow-up of Q2 and the Mac `Permission denied (publickey)` defect of F3 with `/codeo:issue` at the engineer's go-ahead and record both numbers on #294; then record the descoping on #294 and tick the #268 box as Q2 says, with the engineer's go-ahead for each write to #294.
+
+**Verdict: back to `/codeo:implement`.**
 
 ## Log
 
 - 2026-12-09 — round 1 stopped at step 2: Q1 raised · cost: codeo 1.1.0 · 0m · opus-5-5 271k in + 309k cached / 949 out
 - 2026-12-09 — round 1 paused at step 10: Q2 raised after the checks and review · cost: codeo 1.1.0 · 5m · opus-5-5 66k in + 479k cached / 8k out · sonnet-5-5 31k in + 2.1M cached / 4k out
+- 2026-12-09 — round 1 written: back to /codeo:implement (F1-F3 blocking) · cost: codeo 1.1.0 · 0m · sonnet-5-5 1k in + 314k cached / 658 out
