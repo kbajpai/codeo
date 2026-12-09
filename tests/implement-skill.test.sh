@@ -62,7 +62,7 @@ while IFS= read -r line; do
 done < <(grep -i 'escalat' "$skill" || true)
 
 must_contain "a queued take records a wait" 'lease wait'
-must_contain "a turn refusal is watched by its time" 'right of way until'
+must_contain "a turn refusal is watched by its time" 'until <time>'
 must_contain "the redeploy check reads deploy=true" 'deploy=true'
 must_contain "the redeploy check reads deploy=false" 'deploy=false'
 must_contain "the scope script never overrules the diff" 'never overrules the diff'
