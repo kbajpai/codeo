@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q6 answered. The Q1 spike ran and the plan is drafted to `.codeo/325/plan-draft.md`, awaiting the engineer's approval at the gate. Nothing is open.
+Plan approved and written to `docs/plans/2026-12-09-agy-read-only-boundary-325.md` (unstaged). `overlap.sh` found #322 sharing files with the footprint: Q7 is open, so `## Outcome` stays pending until it is answered.
 
 ## Questions
 
@@ -79,6 +79,18 @@ Go ahead with your picks (engineer, 2026-12-09): option A. The findings note car
 
 **Answer:**
 Go ahead with your picks (engineer, 2026-12-09): keep the scripts beside the #324 canary, with result files and a shape test.
+
+### Q7 — #322 plans to change files this plan changes: proceed, sequence, or re-scope?
+
+**Why it matters:** `overlap.sh` found #322 (`docs/322-add-user-facing-github-wiki`, assignee kbajpai, at `init`, waiting on its plan.md Q9) with a footprint that shares six paths with this plan: `glob:docs/review-engine.md`, `glob:tests/agy-fixtures.test.sh`, `glob:tests/fixtures/agy/README.md`, `glob:tests/fixtures/agy/pages-sample.json`, `glob:tests/fixtures/agy/pages-spike.txt`, `glob:tests/fixtures/agy/stub-agy.sh`. Only the first three are files this plan edits; the last three match the `tests/fixtures/agy/**` glob my footprint declares, which is coarse (this plan adds only `boundary-*` files there). The real collisions are `docs/review-engine.md` (I edit Limits and Deferred work, #322 edits what agy produces and its section on a new role), `tests/agy-fixtures.test.sh` and `tests/fixtures/agy/README.md` (both add rows and cases). They are different sections, so a textual merge is likely, but whichever merges second resolves conflicts by hand, and the Limits text I write cites results that #322's page changes could sit beside. Neither plan takes an exclusive lock on these files.
+
+**Options:**
+
+- **Proceed and coordinate (recommended).** The edits are in different sections. I narrow my footprint's `tests/fixtures/agy/**` to `tests/fixtures/agy/boundary-*` plus the README, so the declared overlap shrinks to the three real files, and whoever merges second rebases.
+- **Sequence after #322.** This plan waits until #322 merges, then plans against the merged page. Safest for the page, but #322 has not been planned yet (it waits on its own Q9), so the wait has no end date.
+- **Re-scope.** Drop the `docs/review-engine.md` edit from this plan and leave it to a later issue. The criterion `docs/review-engine.md Limits matches the findings` would then be unmet, so the issue's text would need your edit.
+
+**Answer:**
 
 ## Notes
 
