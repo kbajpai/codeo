@@ -464,6 +464,22 @@ assert_eq "outside a repo" "" "$out"
 out=$(hook "$(file_json Edit "$h" "")")
 assert_eq "empty path" "" "$out"
 
+case_desc=home_guard_a_deny_wins_over_a_role_sh_error_in_a_compound_command
+good=$(bhome ce2 src)
+bad="$scratch_root/ce1-wt"
+git -C "$good" worktree add -q "$bad" -b ce1-scratch
+printf '#!/usr/bin/env bash\nexit 3\n' >"$bad/.devcontainer/scripts/role.sh"
+out=$(hook "$(bash_json "$good" "git -C $bad push; git -C $good push")")
+assert_eq "deny wins" deny "$(decision "$out")"
+assert_eq "one json object" 1 "$(jq -s length <<<"$out")"
+assert_eq "no notice beside the deny" null "$(jq -r '.systemMessage' <<<"$out")"
+out=$(hook "$(bash_json "$good" "git -C $good status; git -C $bad push")")
+assert_eq "only the erroring segment: notice" "codeo: home-guard: not checking" "$(jq -r '.systemMessage | .[0:31]' <<<"$out")"
+assert_eq "notice is one object" 1 "$(jq -s length <<<"$out")"
+rc=0
+printf '%s' "$(bash_json "$good" "git -C $good status; git -C $bad push")" | env CODEO_DOCKERENV="$scratch_root/no-dockerenv" CODEO_CONTAINERENV="$scratch_root/no-containerenv" bash "$hook" >/dev/null 2>&1 || rc=$?
+assert_eq "exit status" 0 "$rc"
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2
     exit 1

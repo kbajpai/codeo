@@ -191,7 +191,7 @@ normalize_cmd() {
 # prints nothing and returns 1 otherwise. Quoted text is blanked first, so it is never read as a
 # command; each segment is judged by the checkout it addresses. Scripts are not looked into.
 bash_guard() {
-    local cur=${1:-.} cmd=$2 proj=${3:-.} seg w i d sub root role rc
+    local cur=${1:-.} cmd=$2 proj=${3:-.} seg w i d sub root role rc failed=0
     local -a words args
     case $cmd in *git*) ;; *) return 1 ;; esac
     if [[ $(LC_ALL=C; echo ${#cmd}) -gt 16384 ]]; then
@@ -239,14 +239,16 @@ bash_guard() {
         in_project_p "$root" "$proj" || continue
         rc=0
         role=$(guarded_role "$root") || rc=$?
-        if [[ $rc == 2 ]]; then
-            say_not_checking "role.sh failed, so the checkout's role is unknown"
-            return 0
-        fi
+        if [[ $rc == 2 ]]; then failed=1; continue; fi
         [[ $rc == 0 ]] || continue
         deny "$role"
         return 0
     done <<<"$cmd"
+    # A deny wins over the notice: the hook prints at most one JSON object.
+    if [[ $failed == 1 ]]; then
+        say_not_checking "role.sh failed, so the checkout's role is unknown"
+        return 0
+    fi
     return 1
 }
 
