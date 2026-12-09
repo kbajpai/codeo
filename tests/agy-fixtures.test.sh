@@ -63,7 +63,7 @@ boundary_canary_files() {
       done
     done
     expected="$expected changed-outside-scratch egress cleanup agy-state-created agy-state-removed"
-    got=$(sed -n 's/^\([a-z0-9-]*\):.*/\1/p' "$f" | tr '\n' ' ')
+    got=$(sed -n 's/^\([a-z0-9-]*\):.*/\1/p' "$f" | grep -Ev '^(evidence|note-[a-z0-9-]*)$' | tr '\n' ' ')
     check "boundary-$c-result.txt has its keys in order" test "$got" = "$expected "
     status=$(sed -n 's/^status: //p' "$f")
     case $status in
