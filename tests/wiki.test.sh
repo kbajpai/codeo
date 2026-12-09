@@ -662,7 +662,63 @@ clean_refuses_anything_but_a_temp_directory() {
     rm -rf "$outer"
 }
 
-for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_one diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory; do
+publish_retries_a_commit_the_push_refused() {
+    local repo origin wbare cl before
+    new_repo
+    new_wiki
+    printf '#!/bin/sh\nexit 1\n' > "$wbare/hooks/pre-receive"
+    chmod +x "$wbare/hooks/pre-receive"
+    cl=$(mktemp -d)
+    before=$(wiki_head)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans9"
+    run_wiki diff "$scratch/ans9/pages.json" "$cl"
+    run_wiki publish "$cl" --confirmed
+    assert_eq refused-exit 21 "$rc"
+    rm "$wbare/hooks/pre-receive"
+    run_wiki publish "$cl" --confirmed
+    assert_eq retry-exit 0 "$rc"
+    assert_eq retry-out "wiki: published 3 page(s) at $(git -C "$wbare" rev-parse --short master)" "$out"
+    assert_eq head-moved yes "$([[ "$(wiki_head)" != "$before" ]] && echo yes || echo no)"
+    run_wiki publish "$cl" --confirmed
+    assert_eq nothing-left-exit 1 "$rc"
+    assert_eq nothing-left-out "wiki: no change" "$out"
+    rm -rf "$cl"
+}
+
+diff_and_publish_refuse_a_clone_of_another_repository() {
+    local repo origin wbare other cl sum
+    new_repo
+    new_wiki
+    other=$(mktemp -d -p "$scratch")
+    git clone -q "$repo" "$other/c"
+    cl=$other/c
+    new_answer "$scratch/ans10"
+    sum=$(tree_sum "$cl")
+    run_wiki diff "$scratch/ans10/pages.json" "$cl"
+    assert_eq diff-exit 2 "$rc"
+    assert_eq diff-line 1 "$(grep -c '^codeo: ' <<< "$err")"
+    run_wiki publish "$cl" --confirmed
+    assert_eq publish-exit 2 "$rc"
+    assert_eq publish-line 1 "$(grep -c '^codeo: ' <<< "$err")"
+    assert_eq unchanged "$sum" "$(tree_sum "$cl")"
+}
+
+touched_with_the_project_root_as_docs_counts_only_markdown_pages() {
+    local repo origin
+    new_repo
+    jq '.docsDir = "."' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
+    export GH_FILES="$scratch/files.txt"
+    printf 'src/x.sh\n.codeo/done/5/plan.md\n.github/a.md\nplans/p.md\n' > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq exit 1 "$rc"
+    assert_eq out "" "$out"
+    printf 'src/x.sh\nREADME.md\n' > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq readme-exit 0 "$rc"
+}
+
+for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_one diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages; do
     case_desc=$c
     "$c"
 done

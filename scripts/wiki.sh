@@ -275,7 +275,8 @@ touched() {
     while IFS= read -r f; do
         [[ -n "$f" ]] || continue
         if [[ -z "$docs" || "$docs" == . ]]; then
-            [[ "$f" != plans/* ]] || continue
+            # The project root as docs dir: only Markdown pages, and not plans, dossiers or workflows.
+            [[ "$f" == *.md && "$f" != plans/* && "$f" != .codeo/* && "$f" != .github/* ]] || continue
         else
             [[ "$f" == "$docs"/* && "$f" != "$docs"/plans/* ]] || continue
         fi
@@ -294,11 +295,16 @@ net_git() {
     fi
 }
 
-first_line() { sed -n '/[^[:space:]]/{p;q;}' <<< "$1"; }
+# first_line <stderr text> <exit code>: git's first line, or "timed out" when timeout cut it off.
+first_line() {
+    local l
+    l=$(sed -n '/[^[:space:]]/{p;q;}' <<< "$1")
+    if [[ -n "$l" ]]; then echo "$l"; elif [[ "${2:-}" == 124 ]]; then echo "timed out"; else echo "no detail from git"; fi
+}
 
 clone() {
     [[ $# -eq 1 && -n "$1" ]] || usage
-    local dir=$1 owner name url errs
+    local dir=$1 owner name url errs rc
     if [[ -e "$dir" ]]; then
         [[ -d "$dir" && ! -L "$dir" && -z "$(ls -A -- "$dir")" ]] || {
             echo "codeo: $dir exists and is not an empty directory" >&2
@@ -312,17 +318,25 @@ clone() {
         printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:wiki again\n" "$owner" "$name" >&2
         exit 20
     }
-    errs=$(net_git clone -q -- "$url" "$dir" 2>&1 > /dev/null) || {
-        echo "codeo: cannot clone the wiki — $(first_line "$errs")" >&2
+    rc=0
+    errs=$(net_git clone -q -- "$url" "$dir" 2>&1 > /dev/null) || rc=$?
+    [[ $rc -eq 0 ]] || {
+        echo "codeo: cannot clone the wiki — $(first_line "$errs" "$rc")" >&2
         exit 1
     }
 }
 
 # clone_dir <path>: succeeds for a git work tree that is not the project itself.
 require_clone() {
-    local real root
+    local real root want have
     [[ -d "$1/.git" && ! -L "$1" ]] || {
         echo "codeo: not a wiki clone: $1" >&2
+        exit 2
+    }
+    want=$(settings | sed -n 's/^remote=//p')
+    have=$(git -C "$1" config --get remote.origin.url 2> /dev/null || true)
+    [[ "$have" == "$want" ]] || {
+        echo "codeo: $1 is not a clone of this project's wiki ($want)" >&2
         exit 2
     }
     real=$(cd -- "$1" && pwd -P)
@@ -339,7 +353,7 @@ diff_pages() {
     check "$doc"
     require_clone "$clone"
     # Names are validated by check: no slash, no "..", no leading dot, no whitespace.
-    find "$clone" -maxdepth 1 \( -type f -o -type l \) -name '*.md' -delete
+    find -H "$clone" -maxdepth 1 \( -type f -o -type l \) -name '*.md' -delete
     while IFS= read -r n; do
         jq -j --arg n "$n" '.pages[] | select(.name == $n) | .content' "$doc" > "$clone/$n.md"
     done < <(jq -r '.pages[].name' "$doc")
@@ -351,6 +365,18 @@ diff_pages() {
     f=$(git -C "$clone" --no-pager diff --no-ext-diff --stat HEAD)
     printf '%s\n\n' "$f"
     git -C "$clone" --no-pager diff --no-ext-diff HEAD
+}
+
+# unpushed <clone>: succeeds when HEAD holds a commit the remote does not have (a push that was refused earlier).
+unpushed() {
+    local n heads
+    if n=$(git -C "$1" rev-list --count '@{u}..HEAD' 2> /dev/null); then
+        [[ "$n" -gt 0 ]]
+        return
+    fi
+    # No upstream: ask the remote whether any ref is at HEAD.
+    heads=$(net_git -C "$1" ls-remote origin 2> /dev/null) || return 0
+    ! grep -q "^$(git -C "$1" rev-parse HEAD)[[:space:]]" <<< "$heads"
 }
 
 publish() {
@@ -372,20 +398,23 @@ publish() {
     short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short "origin/$base" 2> /dev/null) \
         || short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short HEAD) || codeo_die "cannot name the project commit"
     git -C "$clone" add -A
-    if git -C "$clone" diff --cached --quiet; then
+    if ! git -C "$clone" diff --cached --quiet; then
+        # useConfigOnly: the identity git is configured with, never one guessed from the host name.
+        errs=$(git -C "$clone" -c user.useConfigOnly=true commit -q -m "docs(wiki): refresh from $base at $short" 2>&1) || {
+            echo "codeo: cannot commit to the wiki clone (is user.name and user.email set?) — $(first_line "$errs")" >&2
+            exit 1
+        }
+    elif ! unpushed "$clone"; then
         echo "wiki: no change"
         return 1
     fi
-    # useConfigOnly: the identity git is configured with, never one guessed from the host name.
-    errs=$(git -C "$clone" -c user.useConfigOnly=true commit -q -m "docs(wiki): refresh from $base at $short" 2>&1) || {
-        echo "codeo: cannot commit to the wiki clone (is user.name and user.email set?) — $(first_line "$errs")" >&2
-        exit 1
-    }
-    errs=$(net_git -C "$clone" push -q origin HEAD 2>&1) || {
-        echo "codeo: the wiki push was refused — $(first_line "$errs")" >&2
+    local rc=0
+    errs=$(net_git -C "$clone" push -q origin HEAD 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || {
+        echo "codeo: the wiki push was refused — $(first_line "$errs" "$rc")" >&2
         exit 21
     }
-    count=$(find "$clone" -maxdepth 1 -type f -name '*.md' | wc -l | tr -d ' ')
+    count=$(find -H "$clone" -maxdepth 1 -type f -name '*.md' | wc -l | tr -d ' ')
     printf 'wiki: published %s page(s) at %s\n' "$count" "$(git -C "$clone" rev-parse --short HEAD)"
 }
 
