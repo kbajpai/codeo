@@ -52,6 +52,14 @@ ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/
 
 Proof of done: `check` exit 0, and seven `ok ruleset*` rows (`ruleset`, `-base`, `-review`, `-bypass`, `-branches`, `-tags`, `-claims`). This is the #194 Task 15 / #201 Task 9 checkbox; it matches what #310 recorded on 2026-12-08, with no drift since #293 and #319.
 
+### Task 2 — first attempt on Linux, discarded (2026-12-09)
+
+Run as `bash tests/serve-live.sh --issue 332 --branch chore/332-scratch-294-live-check-close` on a real Linux host: `summary: 12 ok, 5 FAIL, 0 skip`. Not a valid result, and the engineer restarted the live runs. What it showed:
+- `serve install`, `serve check` and `serve uninstall` failed with `serve: cannot tell who you are: sign in with gh auth login` (`gh` was not signed in there), although `ok preconditions` printed.
+- The start was refused with `#332 is already on studio (codeo-kbajpai-332 running)`: `/codeo:init #332` had started the container on the Mac through the pool.
+- `ping answers serve: ok` failed with exit 0 and the output `local: serve: ok` and `studio: serve: ok`: the host's pool was already configured, and the no-pool branch (`tests/serve-live.sh:363`) accepts only a line starting `serve: ok`. Defect candidate for Task 10.
+- Defect candidate for Task 10: `ok preconditions` passes with no `gh` login.
+
 ## Outcome
 
 _Pending — written at the hand-off._
