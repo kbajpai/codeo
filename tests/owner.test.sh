@@ -254,7 +254,7 @@ volume_refusal_names_removal_only_for_the_callers_own() {
     refused_volume othermine bob kbajpai/codeo feat/x
     [[ "$ow_err" == *"ask bob"* && "$ow_err" != *"docker volume rm"* ]] || fail "another owner's volume: $ow_err"
     refused_volume otherrepomine alice someone/else feat/x
-    [[ "$ow_err" != *"docker volume rm"* && "$ow_err" == *"it is not yours for this repository, so ask alice before removing it"* ]] || fail "another repository's volume: $ow_err"
+    [[ "$ow_err" == *"it is yours, for another repository, so docker volume rm codeo-alice-12 once nothing in it is needed"* && "$ow_err" != *"ask alice"* ]] || fail "another repository's volume: $ow_err"
 }
 
 # A volume let through for another owner by --override is still not the caller's: the refusal says to ask that owner.
@@ -268,6 +268,13 @@ override_volume_refusal_does_not_say_it_is_yours() {
     ((ow_rc == 1)) || fail "exited $ow_rc: $ow_err"
     [[ "$ow_err" == *"belongs to alice (repo kbajpai/codeo, branch feat/y); not reused: it is not yours for this repository, so ask alice before removing it"* ]] || fail "stderr was: $ow_err"
     [[ "$ow_err" != *"it is yours"* && "$ow_err" != *"docker volume rm"* ]] || fail "stderr was: $ow_err"
+}
+
+# The caller's own volume of another repository is not "ask yourself": it says whose it is and how to remove it.
+own_volume_of_another_repository_is_not_ask_yourself() {
+    refused_volume ownotherrepo alice someone/else feat/x
+    [[ "$ow_err" == *"not reused: it is yours, for another repository, so docker volume rm codeo-alice-12 once nothing in it is needed"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" != *"ask alice"* ]] || fail "stderr was: $ow_err"
 }
 
 foreign_volume_is_not_reused() { refused_volume foreignvol bob kbajpai/codeo feat/x; }
@@ -880,7 +887,7 @@ credentials_in_the_repo_url_never_reach_a_label_or_a_message() {
     done
 }
 
-cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused volume_refusal_names_removal_only_for_the_callers_own override_volume_refusal_does_not_say_it_is_yours own_volume_is_reused unlabeled_volume_is_refused_even_when_rebuilding no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_refused owner_is_mine_ignores_case_on_a_real_container labelled_legacy_of_another_owner_is_not_picked_up another_owners_legacy_home_does_not_block_home legacy_labelled_for_the_caller_in_another_case_is_chosen helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_refused unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_owners_is_refused_with_the_inspect_hint a_label_naming_the_os_user_is_not_mine owner_is_mine_ignores_case login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
+cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled own_volume_of_another_repository_is_not_ask_yourself foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused volume_refusal_names_removal_only_for_the_callers_own override_volume_refusal_does_not_say_it_is_yours own_volume_is_reused unlabeled_volume_is_refused_even_when_rebuilding no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_refused owner_is_mine_ignores_case_on_a_real_container labelled_legacy_of_another_owner_is_not_picked_up another_owners_legacy_home_does_not_block_home legacy_labelled_for_the_caller_in_another_case_is_chosen helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_refused unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_owners_is_refused_with_the_inspect_hint a_label_naming_the_os_user_is_not_mine owner_is_mine_ignores_case login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
 for current in "${cases[@]}"; do
     "$current"
 done

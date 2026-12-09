@@ -68,7 +68,8 @@
 #   `intake.sh lease release` and revoke still runs. A holder's own re-take runs the hooks again and
 #   keeps the lease (and its activation) whatever they answer.
 #   A retry after a push whose answer was lost recognises its own landed lease by the take: nonce and runs
-#   the hooks once; `took` is printed only after a re-read of origin finds the lease still the caller's.
+#   the hooks once; `took` is printed after a re-read of origin finds the lease still the caller's; when origin
+#   cannot be re-read, a warning says so and `took` is printed from the last read.
 #   Who holds a lease: the file records issue, branch, by, checkout, since and purpose (then override,
 #   stolen-from, and take, a per-take nonce written by `lease take` only). by is the login from codeo_whoami; checkout is codeo_machine_label of the
 #   lock's host (the host's own label with no lock). take, wait, release, release-all and steal need a
@@ -808,6 +809,10 @@ same_holder() {
 not_holder_line() {
     local checkout
     checkout=$(field "$2" "$3" checkout)
+    if [[ -z $checkout && $(field "$2" "$3" by) != *@* ]]; then
+        echo "$1 is held by $(field "$2" "$3" by) (#$(holder "$2" "$3")) — only the holder releases it, or steals it once it is stale"
+        return 0
+    fi
     if [[ -z $checkout ]]; then
         echo "$1 is held by $(field "$2" "$3" by) (#$(holder "$2" "$3")) — the lease predates holder checkouts, so no login holds it; take it over with: intake.sh lease steal $1 $(holder "$2" "$3") \"<reason>\" once it is stale"
         return 0

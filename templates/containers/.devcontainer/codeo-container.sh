@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 32
+# codeo-template: 33
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -577,6 +577,9 @@ check_volume() {
     # The owner label is the caller's login, or the one this run was let through on with --override.
     if owner_is_mine "$v_owner" || [[ -n "$override_owner" && "$v_owner" == "$override_owner" ]]; then owned=1; fi
     if [[ "$owned" == 0 || "$v_repo" != "$repo" || "$v_branch" != "$branch" ]]; then
+        if owner_is_mine "$v_owner" && [[ "$v_repo" != "$repo" ]]; then
+            die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: it is yours, for another repository, so docker volume rm $name once nothing in it is needed"
+        fi
         if owner_is_mine "$v_owner" && [[ "$v_repo" == "$repo" ]]; then
             die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: it is yours, so docker volume rm $name once nothing in it is needed"
         fi

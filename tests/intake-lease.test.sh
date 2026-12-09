@@ -1428,6 +1428,22 @@ assert_contains "names lease steal" "lease steal" "$err"
 assert_contains "says it predates holder checkouts" "predates holder checkouts" "$err"
 assert_eq "still held" "issue:   #7" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md | head -n 1)"
 
+case_desc="release_of_an_old_lease_held_by_a_login_names_the_holder"
+o=$(origin_with)
+c=$(clone_of "$o")
+old_email_lease "$o"
+t=$(mktemp -d "$scratch_root/oldlogin.XXXXXX")
+git clone -q -b codeo/intake "$o" "$t"
+sed -i 's/^by: .*/by:      bob/' "$t/.codeo/intake/leases/terraform.md"
+git -C "$t" add -f -A
+git -C "$t" commit -q -m login
+git -C "$t" push -q origin codeo/intake
+rm -rf "$t"
+LEASE_LOGIN=alice run_full "$c" lease release terraform 7
+assert_eq "a login that is not the caller" 1 "$status"
+assert_contains "names the holder" "terraform is held by bob (#7) — only the holder releases it, or steals it once it is stale" "$err"
+assert_eq "no predates line for a login" "" "$(grep -F "predates holder checkouts" <<<"$err")"
+
 case_desc="old_lease_with_email_by_is_not_retaken_by_its_own_author"
 o=$(origin_with)
 c=$(clone_of "$o")
