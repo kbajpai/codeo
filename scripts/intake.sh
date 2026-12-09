@@ -67,8 +67,10 @@
 #   hooks run does the same. If origin refuses that removal, the line says to run
 #   `intake.sh lease release` and revoke still runs. A holder's own re-take runs the hooks again and
 #   keeps the lease (and its activation) whatever they answer.
+#   A retry after a push whose answer was lost recognises its own landed lease by the take: nonce and runs
+#   the hooks once; `took` is printed only after a re-read of origin finds the lease still the caller's.
 #   Who holds a lease: the file records issue, branch, by, checkout, since and purpose (then override,
-#   and stolen-from). by is the login from codeo_whoami; checkout is codeo_machine_label of the
+#   stolen-from, and take, a per-take nonce written by `lease take` only). by is the login from codeo_whoami; checkout is codeo_machine_label of the
 #   lock's host (the host's own label with no lock). take, wait, release, release-all and steal need a
 #   login (codeo_whoami's `codeo:` line when there is none); check needs one only when the lease
 #   records a checkout. An old lease without one (codeo 1.0.14 or earlier) is held by the caller whose login
