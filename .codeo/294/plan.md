@@ -88,7 +88,20 @@ One plan under `docs/plans/` with host tasks first, a record task, then conditio
 - 2026-12-09 — exploration used an Explore subagent (sonnet) over the archived dossiers, `tools/rulesets.sh`, `tests/serve-live.sh`, `.devcontainer/codeo-container.sh` and the footprint tooling. `engineering:system-design` and `engineering:architecture` were not invoked: no new components or technology choice.
 - No `Shell:` question raised: every host command is `bash <script>` or a plain `codeo`/`docker` invocation, and the lock's host is `container`, not Windows.
 
-- 2026-12-09 — plan approved by the engineer; footprint:
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-09-live-checks-post-merge-294.md` (unstaged, awaiting the engineer's commit) |
+| Shape | an executable plan under `docs/plans/`; no reference doc, no ADR (no technology choice) |
+
+**Decisions (Q1-Q8, "go with your picks" 2026-12-09, draft approved).** Rulesets re-checked read-only, not re-applied, since #310 applied them live. One task per host (Linux, Mac, WSL2), each run locally; an unrun host keeps its "not verified" line. The engineer supplies two spare issues and branches at run time; the plan files nothing. Linux counts as unverified until its run. Results go to #294 as one comment per check plus ticked boxes, posted only at the engineer's go-ahead. `codeo home --rebuild` runs from the feature-branch checkout so the BuildKit remote export is exercised. Footprint decision: accepted as is, no `/codeo:plan` change. One plan covers the checks, the recording and the conditional doc edits.
+
+**Rejected.** Re-running `apply` (nothing drifted that #310 did not fix); running the rebuild from `main` (never exercises the export); a plan-step check for tests and docs (its own issue, out of scope); filing scratch issues for the runs.
+
+**Documentation pages the plan changes:** `.devcontainer/README.md` (345, 385, 386), `docs/setting-up.md:103`, `docs/quickstart.md:168`; `tests/host-launch.test.sh:541` only if no platform still says "not verified".
+
+**Intake questions resolved:** the footprint decision is Q7; which checks need real hosts is Q2/Q3. Nothing was filed with `/codeo:issue`. `engineering:system-design` and `engineering:architecture` were not used (no new components or technology choice).
 
 ### Footprint
 
@@ -99,10 +112,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-09 — Q1-Q8 raised · cost: codeo 1.1.0 · 3m · fable-5-2 56k in + 404k cached / 5k out · sonnet-5-5 140k in + 2.5M cached / 18k out
+- 2026-12-09 — planned: docs/plans/2026-12-09-live-checks-post-merge-294.md · cost: codeo 1.1.0 · 3m · sonnet-5-5 18k in + 999k cached / 12k out
