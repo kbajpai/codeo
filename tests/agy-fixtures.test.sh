@@ -37,6 +37,10 @@ check "canary-result.txt has changed-outside-agy-state: none" grep -q '^changed-
 check "canary-result.txt has six prompt: lines" test "$(grep -c '^prompt:' "$fx/canary-result.txt")" -eq 6
 check "README.md has a Signed-out phrase: line" grep -q '^Signed-out phrase: ' "$fx/README.md"
 check "README.md has a Sign-in probe: line" grep -q '^Sign-in probe: ' "$fx/README.md"
+check "pages-spike.txt exists and is not empty" test -s "$fx/pages-spike.txt"
+check "pages-spike.txt is key: value lines" bash -c '! grep -Evq "^[a-z0-9-]+: .+$" "$1"' _ "$fx/pages-spike.txt"
+check "pages-spike.txt ends with decision: one-call or per-page" bash -c 'tail -n1 "$1" | grep -Eq "^decision: (one-call|per-page)$"' _ "$fx/pages-spike.txt"
+check "README.md has a row for pages-spike.txt ending real" grep -Eq '^\| `pages-spike.txt` \|.*\| real \|$' "$fx/README.md"
 
 if [ "$fail" -ne 0 ]; then exit 1; fi
 echo "all cases passed"
