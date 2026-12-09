@@ -4,11 +4,11 @@
 |---|---|
 | Issue | https://github.com/kbajpai/codeo/issues/290 |
 | Branch | `fix/290-close-authorization-audit-gaps-left` |
-| Updated | 2026-12-08 |
+| Updated | 2026-12-09 |
 
 ## Where this stands
 
-Planned: the plan is approved and written (`docs/plans/2026-12-08-close-authorization-audit-gaps-290.md`, unstaged), Q1-Q10 are answered, no overlap is open and the five `skill:` leases are held. Next: review and commit the plan, then `/codeo:implement`.
+Round 2, after `qc.md` round 1 sent the change back (F1 blocking, the plan's). A second plan is drafted for review at `.codeo/290/plan-draft.md` (uncommitted by design): it corrects Task 7's CODEOWNERS rule (F1), leaves another login's legacy-named container alone (F2), adds the six paths to the footprint (F3) and carries F4-F8 as tasks. No question is open: each decision follows the fix `qc.md` names, and the draft's Decisions table lists what was rejected. No other workflow is in flight. Next: the engineer approves, changes or rejects the draft.
 
 ## Questions
 
@@ -284,3 +284,4 @@ sequenced:  beside #308 — tests/sandbox.test.sh, tests/codeo-command.test.sh, 
 - 2026-12-08 — Q1-Q8 answered; plan drafted for review (`.codeo/290/plan-draft.md`, uncommitted by design) · cost: codeo 1.1.0 · 6m · sonnet-5-5 61k in + 1.5M cached / 53k out
 - 2026-12-08 — plan approved and written; footprint committed; Q9-Q10 raised (overlap with #302, #308) · cost: codeo 1.1.0 · 13m · sonnet-5-5 64k in + 2.2M cached / 56k out
 - 2026-12-08 — planned: docs/plans/2026-12-08-close-authorization-audit-gaps-290.md · Q9-Q10 answered, leases taken, outcome written; `engineering:*` skills not used (not listed; the plan's Decisions table carries the options) · cost: codeo 1.1.0 · 15m · sonnet-5-5 69k in + 3.2M cached / 61k out
+- 2026-12-09 — round 2 after `qc.md` round 1: draft for review at `.codeo/290/plan-draft.md` (uncommitted by design), no question raised; `engineering:*` skills not used (not listed) · cost: codeo 1.1.0 · 3m · fable-5-2 146k in + 1.3M cached / 17k out
