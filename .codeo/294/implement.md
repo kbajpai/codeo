@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Plan `docs/plans/2026-12-09-live-checks-post-merge-294.md` is committed (`037a15c`); the branch already contained `origin/main` and `overlap.sh` printed nothing. **Task 1 is done** (below). Tasks 2-6 are marked `Runs on: the engineer's host`, so they cannot run in this container; they wait on Q1. Tasks 7-10 depend on their output and on Q2. No code is written: the plan changes none, and the build (`true`) is the configured suite's `build`.
+Round 1. Plan `docs/plans/2026-12-09-live-checks-post-merge-294.md` is committed (`037a15c`); the branch already contained `origin/main` and `overlap.sh` printed nothing. **Tasks 1 and 2 are done** (below; Task 2's proof is not met: 2 FAIL, both stale script checks). Tasks 3-6 are marked `Runs on: the engineer's host`, so they cannot run in this container; they wait on Q1. Tasks 7-10 depend on their output and on Q2. No code is written: the plan changes none, and the build (`true`) is the configured suite's `build`.
 
 ## Questions
 
@@ -51,6 +51,31 @@ ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/
 ```
 
 Proof of done: `check` exit 0, and seven `ok ruleset*` rows (`ruleset`, `-base`, `-review`, `-bypass`, `-branches`, `-tags`, `-claims`). This is the #194 Task 15 / #201 Task 9 checkbox; it matches what #310 recorded on 2026-12-08, with no drift since #293 and #319.
+
+### Task 2 — Linux, recorded (2026-12-09)
+
+Host: a real Linux machine (`platform: linux` from `serve check`), over SSH; home container `codeo-home`; gh signed in with a token (first the keyring, then `--insecure-storage`). Pool before the runs: `studio kbajpai@studio.lan:22`; during the final run: `local` only; restored afterwards (`codeo serve hosts` lists `local` and `studio`).
+
+`bash tests/serve-live.sh --issue 332 --branch chore/332-scratch-294-live-check-close`, run twice with the same result:
+
+```
+summary: 19 ok, 2 FAIL, 0 skip
+FAIL ping answers serve: ok: exit 0, output: local: serve: ok (is sshd running and reachable from containers?)
+FAIL second start fails with serve: failed:: exit 1, output: home-launch: refused: #332 is already on local (codeo-kbajpai-332 running)
+```
+
+Everything else was `ok`: install and check, the real start of #332 on `local` (`docker ps` running, `status` says running and lock taken), no rebuild on a second start, no docker command and no docker socket in the home container, the forced-command key refuses a shell, a keyless caller is refused, uninstall, and `serve check` failing afterwards. The proof of done ("0 FAIL") is **not met**; both FAILs are stale expectations in the script, not wrong behaviour (see Task 10 candidates).
+
+Real `/codeo:init`: `/codeo:init #332` and `#333` ran fresh through the pool and landed on `studio` (the Mac). `/codeo:init #333` was then re-run in the Linux home container: it resumed (`9846896`, `resumed: by kbajpai after a lost container`), started `codeo-kbajpai-333` on `local` with `lock: took the lock for #333 on chore/333-scratch-294-live-check-b`, board In progress.
+
+VS Code attach (Linux host over Remote-SSH, then *Dev Containers: Attach to Running Container…*, `codeo-kbajpai-333`): attached, shell `dev@codeo-kbajpai-333:/workspaces/codeo-333$`. The window opened on `/home/kbajpai`, and `/workspaces/codeo-333` was reached by navigating to it; the README's step says to open that folder (`.devcontainer/README.md:412`).
+
+Defect candidates for Task 10 (none filed yet):
+1. `tests/serve-live.sh:363`: the no-pool ping check wants a bare `serve: ok`, but since #268 the answer is `local: serve: ok`.
+2. `tests/serve-live.sh`: the second-start check expects `serve: failed:`; the real, correct refusal is `home-launch: refused: #<N> is already on <host> (<container> <state>)` (`.devcontainer/README.md:475`).
+3. `.devcontainer/README.md:404` still says an existing container gives `serve: failed: <reason>`, which contradicts line 475.
+4. `ok preconditions` printed with no usable `gh` login; `serve install`, `check` and `uninstall` then failed with `cannot tell who you are`.
+5. Tracking-comment update failed after the resume: three `could not update tracking comment 7564788841 on #333` lines; the Linux image, container and volume rows are missing from the comment. A manual `PATCH` of that comment from inside the container succeeded, so the token can write it.
 
 ### Task 2 — first attempt on Linux, discarded (2026-12-09)
 
