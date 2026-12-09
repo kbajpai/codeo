@@ -18,6 +18,7 @@ Round 1 stopped at step 2 on an overlap question (Q1). Done so far: role check p
 **Options:** proceed and coordinate (`beside #322`; recommended, matching #322's own answer) · sequence after #322 · re-scope (drop the `docs/setting-up.md` sentence from this branch).
 
 **Answer:**
+Proceed and coordinate: `beside #322` (the engineer, 2026-12-09: "go with your picks"; the recommended option).
 
 ## Notes
 
