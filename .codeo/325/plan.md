@@ -97,6 +97,15 @@ Calls made without a question; object under any answer if one is wrong.
 
 - 2026-12-09 — Q1 spike (agy 1.5.27, this container, state removed afterwards): a workspace `.agents/hooks.json` `PreToolUse` command hook is read under `agy -p` and `{"decision":"deny"}` stops `write_file`, `read_file` and `run_command`; the hook sees `toolCall.name`/`args`; per the changelog a failing hook fails open. `--mode auto` is unavailable for this account. The container, user-namespace and `--sandbox` candidates cannot run in this container.
 
+### Footprint
+
+```
+files:      tests/fixtures/agy/**, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/plans/2026-12-09-agy-read-only-boundary-325.md, docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md, changelog.d/325.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
