@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Plan `docs/plans/2026-12-09-live-checks-post-merge-294.md` is committed (`037a15c`); the branch already contained `origin/main` and `overlap.sh` printed nothing. **Tasks 1 and 2 are done** (below; Task 2's proof is not met: 2 FAIL, both stale script checks). Tasks 3-6 are marked `Runs on: the engineer's host`, so they cannot run in this container; they wait on Q1. Tasks 7-10 depend on their output and on Q2. No code is written: the plan changes none, and the build (`true`) is the configured suite's `build`.
+Round 1. Plan `docs/plans/2026-12-09-live-checks-post-merge-294.md` is committed (`037a15c`); the branch already contained `origin/main` and `overlap.sh` printed nothing. **Tasks 1, 2, 3 and 4 are done** (below; Task 2's proof is not met: 2 FAIL, both stale script checks). Tasks 5-6 are marked `Runs on: the engineer's host`, so they cannot run in this container; they wait on Q1. Tasks 7-10 depend on their output and on Q2. No code is written: the plan changes none, and the build (`true`) is the configured suite's `build`.
 
 ## Questions
 
@@ -51,6 +51,27 @@ ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/
 ```
 
 Proof of done: `check` exit 0, and seven `ok ruleset*` rows (`ruleset`, `-base`, `-review`, `-bypass`, `-branches`, `-tags`, `-claims`). This is the #194 Task 15 / #201 Task 9 checkbox; it matches what #310 recorded on 2026-12-08, with no drift since #293 and #319.
+
+### Task 4 — WSL2, recorded (2026-12-09)
+
+Host `Desktop`: WSL2 (`6.6.87.2-microsoft-standard-WSL2+`), Ubuntu 24.04.5, Docker Engine Community 29.10.1 installed inside the distribution (no Docker Desktop), `codeo` v1.1.0 at `~/.local/bin/codeo`. The clone is under `/mnt/d/Downloads/codeo-294` (a Windows drive). `codeo update` printed `this host command is v1.1.0, the installed plugin is v1.0.11 and plugin.ref is v1.1.0`.
+
+Setup the run needed, none of it named by the script's `ok preconditions`: the home image (`codeo home`, below) and `sshd` (`sudo apt-get install -y openssh-server`, `sudo systemctl enable --now ssh`; the first run failed `serve install` with `the host key /etc/ssh/ssh_host_ed25519_key.pub is not readable; is sshd installed and has it run once?` and then 5 more FAILs that followed from it).
+
+`bash tests/serve-live.sh` after that:
+
+```
+platform: wsl2
+summary: 15 ok, 1 FAIL, 1 skip
+FAIL ping answers serve: ok: exit 0, output: local: serve: ok (is sshd running and reachable from containers?)
+skip real start: CODEO_LIVE_ISSUE and CODEO_LIVE_BRANCH are not both set
+```
+
+Install, check, the refusals (bad number, bad branch, unknown branch through the service), no docker command or socket in the home container, the key refusing a shell, a keyless caller refused, uninstall and the check failing afterwards were all `ok`: a container on WSL2 reaches `sshd` on the host through `host.docker.internal`. Proof of done ("0 FAIL") **not met**: the one FAIL is the stale ping check. No `--pool` and no real start were run on WSL2.
+
+`codeo home` on this machine (first build there): `codeo-container: building codeo-dev:codeo-kbajpai-home from /mnt/d/Downloads/codeo-294/.devcontainer (the local checkout)`, `built from 5e638ca2176e, Dockerfile 322bee073341`; the home container started with `plugins: installed codeo v1.1.0` and the TODOs `gh auth login -s project` and `claude auth login`. The clone was on `feat/294-run-live-checks-post-merge`, and my reading of `choose_context` (`.devcontainer/codeo-container.sh:402-432`) is that a checkout off the base branch builds from the remote, so the `-o type=local` export would have run; the output says it built from the local checkout. Unexplained; the BuildKit export for #271 is therefore **not** exercised by this build.
+
+Additional defect candidate for Task 10: `ok preconditions` does not check that `sshd` is installed (6 FAILs followed).
 
 ### Task 3 — macOS, recorded in part (2026-12-09)
 
