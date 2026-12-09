@@ -231,7 +231,7 @@ valid_findings() {
 valid_pages() {
     jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.summary | type == "string") and
         (.pages | type == "array" and length > 0) and
-        all(.pages[]; type == "object" and (.name | type == "string") and (.content | type == "string")) and
+        all(.pages[]; type == "object" and (.name | type == "string" and . != "") and (.content | type == "string")) and
         ((.pages | map(.name) | unique | length) == (.pages | length)))' \
         < "$1" > /dev/null 2>&1
 }
@@ -294,7 +294,7 @@ agy_failure_detail() {
         "not installed") echo "the command could not be run (exit $rc)" ;;
         "not signed in") echo "agy asked for a sign-in; run agy once in a terminal to sign in" ;;
         "timed out") echo "no answer within the review.agy.timeout limit (exit $rc)" ;;
-        "unusable output") echo "agy answered, but not with a findings document (summary and findings)" ;;
+        "unusable output") echo "agy answered, but not with the expected document (summary and findings, or summary and pages)" ;;
         *)
             text=$(status_error_text "$3" || cat "$3" "$4")
             text=${text//$'\n'/ }

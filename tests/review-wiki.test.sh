@@ -131,6 +131,7 @@ wrong_shaped_pages_exit_14() {
         '{"status":"SUCCESS","structured_output":{"pages":[{"name":"A","content":"x"}]}}'
         '{"status":"SUCCESS","structured_output":{"summary":"s","pages":[{"name":"A","content":5}]}}'
         '{"status":"SUCCESS","structured_output":{"summary":"s","findings":[]}}'
+        '{"status":"SUCCESS","structured_output":{"summary":"s","pages":[{"name":"","content":"x"}]}}'
     )
     for answer in "${answers[@]}"; do
         fake_answer "$answer"
