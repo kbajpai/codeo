@@ -104,6 +104,7 @@ Proceed and coordinate (engineer, 2026-12-09). The footprint's `tests/fixtures/a
 - **Re-scope.** Drop the `docs/review-engine.md` edit; same cost as at Q7.
 
 **Answer:**
+Proceed and coordinate (engineer, 2026-12-09). This branch is the one to merge first, since #326's spec-test role depends on its recommendation; whoever merges second rebases.
 
 ## Notes
 
@@ -128,7 +129,7 @@ Calls made without a question; object under any answer if one is wrong.
 files:      tests/fixtures/agy/boundary-*, tests/fixtures/agy/README.md, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, docs/review-engine.md, docs/plans/2026-12-09-agy-read-only-boundary-325.md, docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md, changelog.d/325.md
 wiki:       none
 exclusive:  none
-sequenced:  beside #322 — docs/review-engine.md, tests/agy-fixtures.test.sh, tests/fixtures/agy/README.md (Q7)
+sequenced:  beside #322 — docs/review-engine.md, tests/agy-fixtures.test.sh, tests/fixtures/agy/README.md (Q7); beside #326 — docs/review-engine.md, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/fixtures/agy/** (Q8)
 ```
 
 ## Outcome
