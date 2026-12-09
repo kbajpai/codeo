@@ -5,6 +5,7 @@
 #                               command, model, effort, timeout, repoContext
 #   review.sh status            print installed=<yes|no>, sign-in=<yes|no|unknown>, model=<name|default>
 #                               and claude-model=<yes|no>; always exits 0
+#   review.sh refuses <file>    exit 0 (the reason on stdout) when the input guard would refuse the file, 1 when not, 2 when it cannot be checked
 #   review.sh manifest <point> <file>...
 #                               run every guard, the copy and the repository export exactly as run
 #                               does, print the list of what would be sent on stdout, remove the
@@ -532,6 +533,16 @@ case "${1:-}" in
     settings)
         [[ $# -eq 1 ]] || usage
         settings
+        ;;
+    refuses)
+        # refuses <file>: exit 0 and the reason on stdout when the input guard would refuse the file, 1 when not, 2 when it cannot be checked.
+        [[ $# -eq 2 ]] || usage
+        rc=0
+        reason=$( (guard_path "$2" && guard_header "$2" "$2") 2>&1 > /dev/null) || rc=$?
+        [[ $rc -ne 0 ]] || exit 1
+        [[ $rc -eq 15 ]] || exit 2
+        printf '%s\n' "${reason##*: }"
+        exit 0
         ;;
     *)
         usage
