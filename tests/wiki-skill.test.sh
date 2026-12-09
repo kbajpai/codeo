@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Pins /codeo:wiki: its front matter, the precedence sentence, the order in which it drives
+# scripts/wiki.sh, the four rules, its two extension points (registry, doc, skill marker), the
+# engine cue it prints, and this repository's overlay and switch.
+#
+#   bash tests/wiki-skill.test.sh
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+skill="$repo/skills/wiki/SKILL.md"
+fail=0
+check_fail() { printf 'FAIL %s\n' "$1"; fail=1; }
+
+[[ -f $skill ]] || { check_fail "skills/wiki/SKILL.md does not exist"; exit 1; }
+text=$(<"$skill")
+
+# Front matter and the first body line.
+fm=$(awk 'NR>1{if(/^---$/)exit;print}' "$skill")
+[[ $(sed -n 1p "$skill") == '---' ]] || check_fail "no front matter"
+grep -qxF 'name: wiki' <<<"$fm" || check_fail "front matter lacks name: wiki"
+grep -qE '^description: .{40,}' <<<"$fm" || check_fail "front matter lacks a description"
+grep -qxF 'model: sonnet' <<<"$fm" || check_fail "front matter lacks model: sonnet"
+grep -qxF 'argument-hint: "[optional: --fresh to regenerate every page from nothing]"' <<<"$fm" || check_fail "front matter lacks the argument-hint"
+desc=$(sed -n 's/^description: //p' <<<"$fm")
+for needle in 'refresh the wiki' 'update the wiki' 'publish the wiki' 'agy' 'diff'; do
+    [[ $desc == *"$needle"* ]] || check_fail "the description lacks: $needle"
+done
+precedence='Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.'
+first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$skill")
+[[ $first == "$precedence" ]] || check_fail "the precedence sentence is not the first body line"
+
+# The engine cue is the one the skill owns.
+want='**Engine cue.** This skill has no review point. agy runs here only on the engineer'"'"'s yes at step 3, never on a cue in the invocation; if the engineer'"'"'s words ask for agy when invoking, say that agy is asked at step 3 and carry on.'
+grep -qxF -- "$want" "$skill" || check_fail "the Engine cue line is not the one agy-cue.test.sh expects"
+
+# Scripts are called one way only, and the skill names no script path outside that form.
+stripped=$(sed -E 's#bash "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[A-Za-z0-9_.-]+\.sh"##g' "$skill")
+! grep -qE 'scripts/[A-Za-z0-9_.-]+\.sh' <<<"$stripped" || check_fail "a script is named outside the bash \"\${CLAUDE_PLUGIN_ROOT}/scripts/...\" form"
+grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh"' "$skill" || check_fail "the skill does not call wiki.sh"
+
+# The verbs, in the order the flow runs them. The steps are numbered 0 to 9.
+step() { awk -v n="$1" '$0 ~ "^" n "\\. \\*\\*" {f=1; print; next} /^[0-9]+\. \*\*/{f=0} /^## /{f=0} f' "$skill"; }
+for n in 0 1 2 3 4 5 6 7 8 9; do
+    [[ -n $(step "$n") ]] || check_fail "step $n is missing"
+done
+s0=$(step 0) s1=$(step 1) s2=$(step 2) s3=$(step 3) s4=$(step 4) s5=$(step 5) s6=$(step 6) s7=$(step 7) s8=$(step 8) s9=$(step 9)
+need() { # <step text> <label> <needle>...
+    local body=$1 label=$2 n; shift 2
+    for n in "$@"; do [[ $body == *"$n"* ]] || check_fail "$label lacks: $n"; done
+}
+need "$s0" "step 0" 'wiki.sh" settings' 'publish' '"wiki": {"publish": true}' '.codeo/config.json' '.codeo/active'
+need "$s1" "step 1" 'wiki.sh" clone' 'mktemp -d' 'Exit 20'
+need "$s2" "step 2" 'wiki.sh" stage' '--fresh' 'left out:'
+need "$s3" "step 3" 'review.sh" manifest wiki' 'Google' 'bytes' 'yes' 'no yes, no agy'
+need "$s4" "step 4" 'wiki.sh" generate' 'run_in_background' 'completion notice' 'review.agy.timeout' 'codeo: agy not run:' 'retry'
+need "$s5" "step 5" 'wiki.sh" check' 'pages.json' 'Exit 14'
+need "$s6" "step 6" 'wiki.sh" diff' 'wiki: no change'
+need "$s7" "step 7" 'source-' 'do not support' 'page' 'never edits'
+need "$s8" "step 8" 'wiki.sh" publish' '--confirmed' 'Exit 21' 'regenerate' 'discard' 'pages.md'
+need "$s9" "step 9" 'wiki.sh" clean' 'one line'
+pos() { grep -nF -- "$1" "$skill" | head -1 | cut -d: -f1; }
+prev=0
+for needle in 'wiki.sh" settings' 'wiki.sh" clone' 'wiki.sh" stage' 'review.sh" manifest wiki' 'wiki.sh" generate' 'wiki.sh" check' 'wiki.sh" diff' 'wiki.sh" publish' 'wiki.sh" clean'; do
+    p=$(pos "$needle")
+    [[ -n $p ]] || { check_fail "the skill never names: $needle"; continue; }
+    ((p > prev)) || check_fail "$needle is out of order (line $p, after line $prev)"
+    prev=$p
+done
+# Only one step pushes.
+[[ $(grep -c -- 'git push' "$skill") -eq 0 ]] || check_fail "the skill names git push; only wiki.sh publish pushes"
+grep -qF 'wiki.sh" publish' <<<"$s1$s2$s3$s4$s5$s6$s7" && check_fail "publish is named before step 8"
+
+# Rules.
+for r in 01 02 03 04 05; do
+    [[ $(grep -oF "<!-- rule: wiki-$r -->" "$skill" | wc -l) -eq 1 ]] || check_fail "rule marker wiki-$r does not appear exactly once"
+done
+rule() { grep -F -A4 -- "<!-- rule: wiki-$1 -->" "$skill" | tail -n +2; }
+r1=$(rule 01) r2=$(rule 02) r3=$(rule 03) r4=$(rule 04) r5=$(rule 05)
+need "$r1" "rule wiki-01" 'yes' 'cue' 'no agy call'
+need "$r2" "rule wiki-02" 'never edits' 'generated page' 'clone'
+need "$r3" "rule wiki-03" 'after the diff was shown' '--confirmed' 'nothing else pushes'
+need "$r4" "rule wiki-04" 'one `codeo:` line' 'run /codeo:wiki to retry'
+need "$r5" "rule wiki-05" "The engineer's words do not lift it"
+
+# Role guard, no lock, hand-off, non-goals.
+need "$text" "the skill" '## Hand-off' '## Non-goals' '## Tips' 'overlay.sh" wiki role-guard' 'pages' 'wiki.sh' 'outside the workflow lock' 'never touches the repository'
+! grep -qE 'git (commit|push|checkout|switch)' <<<"$text" || check_fail "the skill names a git write"
+
+# Extension points: registry, doc and marker.
+for p in role-guard pages; do
+    awk -F'\t' -v p="$p" '$1=="wiki" && $2==p{f=1} END{exit !f}' "$repo/lib/extension-points.tsv" || check_fail "wiki/$p is not in lib/extension-points.tsv"
+    grep -qxF "### wiki/$p" "$repo/docs/extension-points.md" || check_fail "docs/extension-points.md has no ### wiki/$p"
+    [[ $(grep -oF "<!-- point: wiki/$p -->" "$skill" | wc -l) -eq 1 ]] || check_fail "the skill does not carry <!-- point: wiki/$p --> once"
+done
+grep -qF 'lib/wiki/default-pages.txt' "$repo/docs/extension-points.md" || check_fail "docs/extension-points.md does not name lib/wiki/default-pages.txt"
+
+# This repository's overlay and switch.
+overlay="$repo/.codeo/overlays/wiki.md"
+[[ -f $overlay ]] || check_fail "no .codeo/overlays/wiki.md"
+guard=$(bash "$repo/scripts/overlay.sh" wiki role-guard 2>&1) || check_fail "overlay.sh wiki role-guard failed: $guard"
+[[ $guard == *'role.sh --check wiki'* ]] || check_fail "the role-guard overlay does not run role.sh --check wiki"
+pages=$(bash "$repo/scripts/overlay.sh" wiki pages 2>&1) || check_fail "overlay.sh wiki pages failed: $pages"
+[[ $(grep -c . <<<"$pages") -eq 6 ]] || check_fail "the pages overlay is not six lines: $pages"
+names=$(sed -n 's/^\([A-Za-z_-]*\): .*/\1/p' <<<"$pages" | paste -sd' ')
+[[ $names == 'Home Getting-started Skills Troubleshooting Configuration _Sidebar' ]] || check_fail "the pages overlay names: $names"
+[[ $(jq -c '.wiki' "$repo/.codeo/config.json") == '{"publish":true}' ]] || check_fail ".codeo/config.json does not set wiki.publish true"
+home=$(CODEO_PLUGIN_ROOT="$repo" bash "$repo/scripts/wiki.sh" settings 2>&1) || true
+grep -qxF 'publish=true' <<<"$home" || check_fail "wiki.sh settings does not say publish=true here: $home"
+
+[[ $fail -eq 0 ]] || exit 1
+echo "all cases passed"

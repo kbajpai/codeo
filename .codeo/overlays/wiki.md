@@ -1,0 +1,14 @@
+Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.
+
+## role-guard
+
+Run `bash .devcontainer/scripts/role.sh --check wiki` from the project root. Exit 0: go on. Exit 1: print its one line to the engineer and stop; that is the whole answer and nothing in this session lifts it. Exit 2: report its `role:` line and go on. Any other exit (the script is missing, or failed): report what it printed and go on.
+
+## pages
+
+Home: what codeo is, who it is for and where to start
+Getting-started: how to install it, set up a project and run a first workflow
+Skills: what each /codeo: skill does, in plain language, and when to use it
+Troubleshooting: the common problems and their fixes
+Configuration: the settings a user may change
+_Sidebar: the navigation links to every page

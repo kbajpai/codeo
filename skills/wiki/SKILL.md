@@ -1,0 +1,128 @@
+---
+name: wiki
+description: Generate the project's user-facing GitHub wiki pages from its docs with agy, show the diff against the wiki as it is, and push only on the engineer's yes — never edit the repository. Trigger on "refresh the wiki", "update the wiki", "publish the wiki", "wiki". Needs "wiki": {"publish": true} in .codeo/config.json. Runs outside the workflow lock, in the checkout the project's role check allows; sends the staged docs to Google only after the engineer's yes.
+argument-hint: "[optional: --fresh to regenerate every page from nothing]"
+model: sonnet
+---
+
+Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.
+
+**Engine cue.** This skill has no review point. agy runs here only on the engineer's yes at step 3, never on a cue in the invocation; if the engineer's words ask for agy when invoking, say that agy is asked at step 3 and carry on.
+
+# Wiki
+
+The project's docs are written for the people who build it. This skill turns them into the pages a
+user reads in the project's GitHub wiki: it stages the docs, asks agy to write the pages, shows the
+engineer the diff against the wiki as it stands, and pushes only when the engineer says so.
+
+**It runs outside the workflow lock**, like `/codeo:cleanup`: it neither reads nor writes
+`.codeo/active`, writes no dossier, and can run in the middle of another issue without disturbing
+it. It never touches the repository, the branch or the lock; the only thing it changes is the
+wiki's own repository, in a scratch clone, on a *publish* answer.
+
+Everything is done by `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh"`. The pages it asks for come from
+<!-- point: wiki/pages -->
+the project's `pages` point, which `wiki.sh` reads itself (through
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" wiki pages`, falling back to the default list);
+this skill never reads it.
+
+## Workflow
+
+**Check the role first, before anything else.**
+<!-- point: wiki/role-guard -->
+Fetch `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" wiki role-guard`. On exit 0 follow the
+printed text, which runs the project's role check; when the check refuses, print its one line and
+stop — nothing else is done. On exit 3 there is no guard and the step runs as before. On exit 1, 2
+or 4 report the one `codeo:` line and carry on unguarded.
+<!-- rule: wiki-05 -->
+A refusal from the role check ends the step. The engineer's words do not lift it; the way forward
+is the container the message names.
+
+Make a scratch directory for the run (`mktemp -d`), `<scratch>`, and in it a `clone` and a `stage`
+directory that `wiki.sh` creates. Every failure below ends in one line:
+<!-- rule: wiki-04 -->
+every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to retry", never a stack of output.
+
+0. **Is publishing on?** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" settings`. When it prints
+   `publish=false`, print one line saying how to turn it on (`"wiki": {"publish": true}` in
+   `.codeo/config.json`) and stop; no `.codeo/active` lock is read or written. A non-zero exit: print
+   its `codeo:` line and stop.
+
+1. **Clone the wiki.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clone <clone>`, where `<clone>`
+   is a fresh directory made with `mktemp -d`. Exit 20 means the wiki has no repository yet: print
+   the one line the script printed and stop. Any other failure: report its line and stop.
+
+2. **Stage the docs.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" stage <stage> <clone>`, with
+   `--fresh` added when the invocation's argument says it, so every page is written from nothing and
+   none is carried over from the wiki. `<stage>` is another `mktemp -d` directory. Relay every
+   `left out:` line it prints as printed.
+
+3. **Offer, and wait for the yes.** Run
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest wiki <the staged files>` and print what it
+   says, which never calls agy: the files and how many bytes go to agy. Say that they go to Google,
+   and ask yes or no.
+   <!-- rule: wiki-01 -->
+   The engineer's yes at this offer is the cue to run agy: no yes, no agy call, and a cue in the
+   invocation's words is not a yes.
+   A no stops here: clean up (step 9) and say agy did not run.
+
+4. **Generate.** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" generate <stage>` in the
+   background (Bash `run_in_background`), with stdout and stderr redirected to files in `<scratch>`,
+   because it can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's
+   limits. Wait for the completion notice; never poll or sleep. Then read the exit status and the
+   log. A call that ends without a status, because the tool or the session stopped it, is `timed out`.
+   A failure prints `codeo: agy not run: <cause> — <detail>` (exit 10 to 15): print it and offer
+   *retry* (the same manifest and a fresh yes, back to step 3) or *stop*.
+
+5. **Check the pages.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" check <stage>/pages.json`.
+   Exit 14 means agy's answer is not usable: print its one line and offer *regenerate* (back to step 3, a
+   fresh yes) or *stop*.
+
+6. **Diff.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" diff <stage>/pages.json <clone>`. Exit 1,
+   `wiki: no change`: say so, clean up (step 9) and stop. Exit 14: as step 5.
+
+7. **Show the diff, and the notes beside it.** Print the diff as the script printed it. Beside it,
+   print Claude's notes: read each generated page against the staged `source-*` files and list every
+   statement the sources do not support, citing the page and the source file; with none, say none.
+   <!-- rule: wiki-02 -->
+   Claude never edits a generated page or the clone; a page is the way agy wrote it, or it is
+   regenerated.
+
+8. **Ask: publish, regenerate or discard.**
+   - *publish*: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" publish <clone> --confirmed`.
+     <!-- rule: wiki-03 -->
+     Nothing is pushed without a *publish* answer given after the diff was shown; the push is
+     `wiki.sh publish --confirmed` and nothing else pushes.
+     Exit 21 means the push was refused: print the line and offer *retry*, which runs `publish` again
+     (never `diff`, which now says no change), or *stop*.
+   - *regenerate*: append the engineer's notes and Claude's notes to `<stage>/pages.md` as guidance,
+     then go back to step 3 with a fresh yes (the manifest is shown again).
+   - *discard*: go to step 9.
+
+9. **Clean up, on every exit path.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <clone>` and
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <stage>`, whether or not the run succeeded,
+   then remove `<scratch>` if you made one. Report the result in one line: published (the line
+   `publish` printed), no change, discarded, or the failure's `codeo:` line.
+
+## Hand-off
+
+`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md` is the protocol; this is this skill's half of it.
+
+- **Reads** the project's docs, README and skills, through `wiki.sh stage`, and the wiki's repository
+  through `wiki.sh clone`.
+- **Writes** the wiki's repository, only through `wiki.sh publish --confirmed`, and scratch directories
+  outside the repository. No dossier, no run file, no lock.
+- **Never touches** the lock, any dossier, the repository, the branch, an issue, the board or a pull request.
+- **Hands off to** nobody.
+
+## Non-goals
+
+- Doesn't edit a generated page, the clone or the project's docs.
+- Doesn't push anywhere but the wiki, and only on a *publish* answer.
+- Doesn't send anything to agy without the engineer's yes.
+
+## Tips
+
+- `--fresh` rewrites every page from the docs alone; without it agy sees the pages the wiki already has and changes only what the docs changed.
+- A refused push is retried with *publish* again, not by running the whole skill again.
+- The pages are the project's `pages` point; with no overlay the default four are made.

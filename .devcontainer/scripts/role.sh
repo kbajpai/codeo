@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 1
+# codeo-template: 2
 # What role this checkout plays, and whether a codeo skill may run in it. The role comes from the
 # clone folder (the container's Docker name, see folder-check.sh), the workflow lock and the branch,
 # with the codename and the lock's issue number taken from container-name.sh. No container-engine
@@ -24,7 +24,7 @@
 #         stray      a host checkout that is neither home nor an issue's (no lock, not '<codename>-home').
 #   role.sh --check <skill> [dir]
 #       Exits 0 printing nothing when the skill may run here, 1 printing one refusal line when it
-#       may not. The home-only skills (issue init triage cleanup) run on unguarded and home; the lock
+#       may not. The home-only skills (issue init triage cleanup wiki) run on unguarded and home; the lock
 #       skills (plan implement qc close) run on unguarded and issue:<N>; every other role refuses.
 #   dir is anywhere inside the clone (default: the current directory). Exits 2 with one "role: ..."
 #   line on stderr for an unknown skill (doctor, meta and setup are not guarded) or a non-repository.
@@ -39,7 +39,7 @@ if [[ ${1:-} == --check ]]; then
     skill=${2:-}
     shift 2 || die "--check needs a skill"
     case $skill in
-        issue|init|triage|cleanup|plan|implement|qc|close) ;;
+        issue|init|triage|cleanup|wiki|plan|implement|qc|close) ;;
         *) die "unknown skill '$skill'" ;;
     esac
 fi
@@ -83,7 +83,7 @@ if [[ -z $skill ]]; then
 fi
 
 case $skill in
-    issue|init|triage|cleanup) kind=home ;;
+    issue|init|triage|cleanup|wiki) kind=home ;;
     *) kind=lock ;;
 esac
 case $role in

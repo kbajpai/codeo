@@ -52,5 +52,8 @@
   },
   "issue": {
     "priority": true
+  },
+  "wiki": {
+    "publish": true
   }
 }

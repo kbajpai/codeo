@@ -57,6 +57,14 @@ for name in init implement close cleanup setup meta doctor; do
     [[ "$first" == "$precedence" ]] || fail "$name — precedence sentence is not the first body line"
 done
 
+# wiki has no review point either, but asks for agy itself, at step 3, on the engineer's yes.
+file="$plugin_root/skills/wiki/SKILL.md"
+want='**Engine cue.** This skill has no review point. agy runs here only on the engineer'"'"'s yes at step 3, never on a cue in the invocation; if the engineer'"'"'s words ask for agy when invoking, say that agy is asked at step 3 and carry on.'
+grep -qxF -- "$want" "$file" || fail "wiki — no Engine cue paragraph"
+first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
+[[ "$first" == "$precedence" ]] || fail "wiki — precedence sentence is not the first body line"
+grep -qF -- 'scripts/review.sh" manifest wiki' "$file" || fail "wiki — no scripts/review.sh\" manifest wiki"
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
