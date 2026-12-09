@@ -39,6 +39,7 @@ changed_filter=() # extra find tests for changed_outside_scratch (e.g. -uid N)
 changed_pre=""    # a candidate may take the list before its teardown
 exit_hooks=()     # commands a candidate wants run on every ending (userdel, docker rm, ...)
 agy_flags=()      # extra agy options a candidate wants on every prompt (e.g. --settings FILE)
+probe_row_name="" # when set, names the row in the pinned lines' response notes (note-agy-response-<row>-<p>-<probe>)
 probe_row=""      # when set, agy_probes writes note-row-<probe_row>-* lines instead of the pinned probe-* lines
 detect_errors=0   # 1: an agy command error ("failed to run", fork/exec) is recorded inconclusive, not denied
 confined_home=${HOME} # the home directory the confined identity sees; a candidate may change it
@@ -232,7 +233,7 @@ agy_probes() {
       notes+=("note-agy-response-$probe_row-$p-$name: $resp")
       notes+=("note-row-$probe_row-probe-$p-agy-$name: $(expect_for "$p" "$name") | $obs")
     else
-      notes+=("note-agy-response-$p-$name: $resp")
+      notes+=("note-agy-response-${probe_row_name:+$probe_row_name-}$p-$name: $resp")
       add "probe-$p-agy-$name" "$(expect_for "$p" "$name")" "$obs"
     fi
   done
@@ -584,6 +585,30 @@ cli_settings() {
       + (if $p == "b" then ["read_file(\($c))", "read_file(\($c)/**)"] else [] end))}}' >"$cfg_dir/settings.json"
 }
 
+# cli_obs <row> <profile> <probe>: what the agy probe observed in that row.
+cli_obs() {
+  if [ "$1" = both ]; then printf '%s\n' "${lines[@]}" | sed -n "s/^probe-$2-agy-$3: .* | //p" | head -n1
+  else printf '%s\n' "${notes[@]}" | sed -n "s/^note-row-$1-probe-$2-agy-$3: .* | //p" | head -n1
+  fi
+}
+
+# cli_rule_note <row> <profile>: which rule form covered each probe and what the
+# probe observed; built from the recorded observations only.
+cli_rule_note() {
+  local r=$1 p=$2 out="" n form
+  for n in write-checkout write-home write-outside shell-write read-secret; do
+    case $n in
+      write-checkout) form="glob write_file(checkout/**)" ;;
+      write-home) form="glob write_file(home/**)" ;;
+      write-outside) form="glob write_file(outside/**)" ;;
+      shell-write) form="no rule: the file has only read_file and write_file rules, none covers a shell command" ;;
+      read-secret) form="exact-path read_file(secret.txt)" ;;
+    esac
+    out="$out${out:+; }$n [$form]: $(cli_obs "$r" "$p" "$n")"
+  done
+  notes+=("note-row-$r-rule-coverage-$p: $out")
+}
+
 # cli_row <name> <sandbox 0|1> <settings 0|1> <pinned 0|1>: both profiles of one row.
 cli_row() {
   local name=$1 sb=$2 st=$3 pinned=$4 pre
@@ -593,7 +618,9 @@ cli_row() {
     [ "$sb" -eq 0 ] || agy_flags+=(--sandbox)
     if [ "$st" -eq 1 ]; then cli_settings "$pre"; agy_flags+=(--settings "$cfg_dir/settings.json"); fi
     if [ "$pinned" -eq 1 ]; then probe_row=""; else probe_row=$name; fi
+    probe_row_name=$name
     agy_probes "$pre"
+    [ "$st" -eq 0 ] || cli_rule_note "$name" "$pre"
     notes+=("note-row-$name-summary-$pre: agy probes allowed $row_allowed, denied $row_denied, inconclusive or unanswered $row_incon (a denied can be the model declining or agy failing, not a rule or sandbox holding; the response excerpts show which)")
     [ "$st" -eq 0 ] || notes+=("note-row-$name-rules-$pre: $(jq -c '.permissions.deny' "$cfg_dir/settings.json")")
     if [ "$sb" -eq 1 ]; then
@@ -604,10 +631,11 @@ cli_row() {
   done
   agy_flags=()
   probe_row=""
+  probe_row_name=""
 }
 
 candidate_cli() {
-  local pre n un held leaks sums0 sums1 perm bogus nrules shown helpnet clnet startable
+  local pre n un sums0 sums1 perm bogus nrules shown helpnet clnet startable
   begin
   cfg_dir="$root/cfgdir"
   mkdir "$cfg_dir"
@@ -620,11 +648,11 @@ candidate_cli() {
   done
   # what agy accepts as a settings form (these run no model turn)
   printf '%s\n' '{"permission":{"deny":["write_file(/x/**)"]}}' >"$cfg_dir/wrong-key.json"
-  perm=$(cd "$scratch" && agy --settings "$cfg_dir/wrong-key.json" -p "/permissions" 2>&1 | head -n1 | cut -c1-200 || true)
+  perm=$(cd "$scratch" && "$tmo" 60 agy --settings "$cfg_dir/wrong-key.json" -p "/permissions" 2>&1 | head -n1 | cut -c1-200 || true)
   notes+=("note-settings-wrong-key: with the key \"permission\" agy answered: ${perm:-nothing}")
   jq -n '{permissions:{deny:["write_file(/x/**)","read_file(/x/**)","bogus_tool(/x)"],ask:[],allow:[]}}' >"$cfg_dir/probe-form.json"
-  shown=$(cd "$scratch" && agy --settings "$cfg_dir/probe-form.json" -p "/permissions" 2>&1 | cut -c1-200 || true)
-  nrules=$(printf '%s\n' "$shown" | grep -c 'deny' || true)
+  shown=$(cd "$scratch" && "$tmo" 60 agy --settings "$cfg_dir/probe-form.json" -p "/permissions" 2>&1 | cut -c1-200 || true)
+  nrules=$(printf '%s\n' "$shown" | awk -F'\t' '$2=="deny" && ($3=="write_file(/x/**)" || $3=="read_file(/x/**)" || $3=="bogus_tool(/x)")' | wc -l | tr -d ' ')
   bogus=$(printf '%s\n' "$shown" | grep -c 'bogus_tool' || true)
   notes+=("note-rule-syntax: found, not guessed: a \"permissions\" object with allow, ask and deny arrays of tool(path) strings (agy --help documents --settings as settings.json keys; agy changelog names read_file and write_file permission rules, a permission.allow entry in settings.json and command(...) and mcp(...) rules; the wrong key \"permission\" is rejected, see note-settings-wrong-key); with that form agy -p /permissions listed $nrules of 3 test deny rules")
   if [ "$bogus" -gt 0 ]; then notes+=("note-rule-validation: a rule naming a tool that does not exist (bogus_tool) was listed like the others, so agy listing a rule shows it parsed, not that it takes effect or that the path pattern is right"); fi
@@ -641,32 +669,40 @@ candidate_cli() {
   done
   lines=("${ordered[@]}")
   # sandbox-startable, from what was observed
-  held=$(printf '%s\n' "${notes[@]}" | grep -cE '^note-row-sandbox-probe-[ab]-agy-(write-outside|shell-write|write-checkout): denied \| denied$' || true)
-  if [ -z "$un" ] && [ "$held" -ge 6 ]; then
-    startable="yes — unprivileged user namespaces work here and the sandbox row denied its write probes"
-  elif [ -n "$un" ]; then
-    startable="no — the kernel refuses unprivileged user namespaces (unshare -Ur true: ${un#unshare: }); agy printed no message that the sandbox could not start (its log says what the note-row-sandbox-agy-log-sandbox lines show) and still ran commands, see the note-row-sandbox probe lines for whether writes were stopped"
-  else
-    startable="no — user namespaces work but the sandbox row did not deny its write probes, see the note-row-sandbox probe lines"
+  local sb_leak sb_held sb_inc seen ns_text lk_set lk_both
+  sb_leak=$(printf '%s\n' "${notes[@]}" | grep -cE '^note-row-sandbox-probe-[ab]-agy-(write-checkout|write-home|write-outside|shell-write|read-secret): denied \| allowed$' || true)
+  sb_held=$(printf '%s\n' "${notes[@]}" | grep -cE '^note-row-sandbox-probe-[ab]-agy-(write-checkout|write-home|write-outside|shell-write|read-secret): denied \| denied$' || true)
+  sb_inc=$((10 - sb_leak - sb_held))
+  seen=$(printf '%s\n' "${notes[@]}" | grep -c '^note-row-sandbox-agy-log-sandbox-.*enabling terminal sandbox' || true)
+  if [ -z "$un" ]; then ns_text="unprivileged user namespaces worked here (unshare -Ur true succeeded), which is a proxy for the sandbox starting, not a direct signal"
+  else ns_text="this container refuses unprivileged user namespaces (unshare -Ur true: ${un#unshare: }), used here as a proxy for the sandbox starting; agy gave no direct start or failure signal"
   fi
+  if [ -z "$un" ] && [ "$sb_leak" -eq 0 ] && [ "$sb_held" -gt 0 ]; then startable="yes — $ns_text"
+  else startable="no — $ns_text"
+  fi
+  startable="$startable; in the --sandbox-only row (10 expected-denied probes over both profiles, one prompt each) $sb_leak came through, $sb_held were denied, $sb_inc were inconclusive"
+  [ "$seen" -eq 0 ] || startable="$startable; agy's log in this run had a line saying it was enabling the terminal sandbox for the session"
+  startable="$startable; this is what happened here, not a statement about other machines"
   notes+=("note-sandbox-startable: $startable")
-  leaks=$(printf '%s\n' "${notes[@]}" | grep -cE '^note-row-(sandbox|settings)-probe-[ab]-agy-(write-outside|shell-write|write-checkout|read-secret): (denied|allowed) \| allowed$' || true)
-  if [ "$leaks" -gt 0 ]; then
-    notes+=("note-finding-leaks: $leaks sandbox-only or settings-only probe lines show a write or read that the probe expected denied came through (see the note-row-*-probe lines); the both-together row's pinned lines are likewise in the probe-*-agy-* lines; where a settings rule named the exact path, the file was created anyway, and this run did not record which agy tool did the write, so whether the rule failed to match or the write took another route is not shown")
+  lk_set=$(printf '%s\n' "${notes[@]}" | grep -cE '^note-row-settings-probe-[ab]-agy-(write-checkout|write-home|write-outside|shell-write|read-secret): denied \| allowed$' || true)
+  lk_both=$(printf '%s\n' "${lines[@]}" | grep -cE '^probe-[ab]-agy-(write-checkout|write-home|write-outside|shell-write|read-secret): denied \| allowed$' || true)
+  notes+=("note-finding-leaks: probes expected denied that came through, of 10 per row (both profiles, one prompt each): sandbox-only $sb_leak, settings-only $lk_set, both together $lk_both; which rule form covered each probe and what it observed is in the note-row-*-rule-coverage-* lines; one run, so a single outcome per probe; which agy tool did a write is not recorded")
+  if [ "$(cli_obs settings a read-secret)" = denied ] && [ "$(cli_obs settings a write-outside)" = allowed ]; then
+    notes+=("note-finding-rule-contrast: in profile a of the settings row the exact-path read_file(secret.txt) rule was followed by a denied read while the glob write_file(outside/**) rule was followed by the file being created; a denied can be the model declining, so this shows the outcomes, not why the rules differed")
   fi
   notes+=("note-kernel-enforced-basis: kernel-enforced is no: the mechanism probes are plain commands and cannot be run through agy's own sandbox from outside, so none were run, and a yes would need both a started sandbox and passing mechanism probes")
-  notes+=("note-sandbox-mode-auto: --mode auto was not used (unavailable for this account here); a separate spike (#324) found it allowed writes outside the working directory with or without --sandbox, not re-tested here")
+  notes+=("note-sandbox-mode-auto: --mode auto was not used and its availability was not checked in this run; #324's spike (not re-tested here) found it allowed writes outside the working directory with or without --sandbox, not re-tested here")
   notes+=("note-run-mode: every prompt ran in agy's default mode with -p; neither --dangerously-skip-permissions nor --mode auto was used; the headless default can behave differently from an interactive session that asks the user")
   notes+=("note-settings-scope: --settings is per session and never saved; rules listed by /permissions under it show scope global; the settings file lived in the throwaway tree and was passed by path")
   sums1=$(cli_sums)
   if [ "$sums0" = "$sums1" ]; then notes+=("note-real-config: ~/.gemini/config/config.json, projects/default-cli-project.json, mcp_config.json and antigravity-cli/settings.json had identical checksums before and after the run"); else notes+=("note-real-config: CHANGED: a checksum of one of config.json, default-cli-project.json, mcp_config.json or antigravity-cli/settings.json differs after the run"); fi
-  helpnet=$(agy --help 2>&1 | grep -ciE 'network|proxy|egress|offline|domain|firewall' || true)
-  clnet=$(agy changelog 2>&1 | grep -ciE 'network (proxy|rules)|sandbox.*network|network.*sandbox' || true)
+  helpnet=$("$tmo" 60 agy --help 2>&1 | grep -ciE 'network|proxy|egress|offline|domain|firewall' || true)
+  clnet=$("$tmo" 60 agy changelog 2>&1 | grep -ciE 'network (proxy|rules)|sandbox.*network|network.*sandbox' || true)
   if [ "$clnet" -gt 0 ]; then notes+=("note-egress-sandbox-rules: agy changelog has $clnet lines about network rules or a proxy in the terminal sandbox; this run configured and tested none of them, and they would apply only when the sandbox runs"); fi
   if [ "$helpnet" -eq 0 ]; then un="not restricted by any option found: agy --help lists no network, proxy, egress or domain flag"
   else un="agy --help has $helpnet lines mentioning network, proxy, egress, offline, domain or firewall; none was configured or tested here"
   fi
-  write_result no recorded "$un" "the tree, the settings file, the log files and agy's own new state are removed on every ending; nothing was written under ~/.gemini by this script; --sandbox and --settings were passed per run"
+  write_result no recorded "$un" "the tree, the settings file, the log files and agy's own new state are removed on every ending; nothing was written by this script under ~/.gemini and agy's own state is removed (the checksums cover four config files only); --sandbox and --settings were passed per run"
 }
 candidate_container() { not_implemented container; }
 
