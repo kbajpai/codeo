@@ -103,8 +103,6 @@ The base branch was already contained in the branch (`sync-main.sh`: nothing to 
 
 **Accepted minors** (reviewers, not fixed): the `ruleset-review` page does not say a final `/*` owns direct children only; two Task 2 tests pin existing behaviour or omit the label read; no comment says the kept-volume image removal is ungated; the `list` help says the owner label is "your GitHub login", slightly narrower than the code; `--override` no longer reaches a legacy-named container labelled for another login (documented).
 
-**Deployed revision:** none; the project has no shared environment.
-
 
 ## Log
 
