@@ -88,6 +88,17 @@ One plan under `docs/plans/` with host tasks first, a record task, then conditio
 - 2026-12-09 — exploration used an Explore subagent (sonnet) over the archived dossiers, `tools/rulesets.sh`, `tests/serve-live.sh`, `.devcontainer/codeo-container.sh` and the footprint tooling. `engineering:system-design` and `engineering:architecture` were not invoked: no new components or technology choice.
 - No `Shell:` question raised: every host command is `bash <script>` or a plain `codeo`/`docker` invocation, and the lock's host is `container`, not Windows.
 
+- 2026-12-09 — plan approved by the engineer; footprint:
+
+### Footprint
+
+```
+files:      .devcontainer/README.md, docs/setting-up.md, docs/quickstart.md, tests/host-launch.test.sh
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
