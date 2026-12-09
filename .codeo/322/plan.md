@@ -153,6 +153,7 @@ Proceed and coordinate (engineer, 2026-12-09). Task 9's `docs/review-engine.md` 
 - **Re-scope.** Drop the README row; the spike is recorded in `pages-spike.txt` and `docs/wiki.md` only.
 
 **Answer:**
+Proceed and coordinate (engineer, 2026-12-09: "go with your picks"). One added table row in `tests/fixtures/agy/README.md`.
 
 ### Q12 — #326 changes the review script, its config keys and four agy documents this plan also changes: how do they go together?
 
@@ -166,6 +167,7 @@ Proceed and coordinate (engineer, 2026-12-09). Task 9's `docs/review-engine.md` 
 - **Re-scope.** Not practical: the `wiki` point is the plan's centre.
 
 **Answer:**
+Proceed and coordinate (engineer, 2026-12-09: "go with your picks"). The `review.sh` change stays one self-contained block; the inventory hash is regenerated last, after a rebase.
 
 ## Notes
 
@@ -191,7 +193,7 @@ Found during exploration:
 files:      scripts/wiki.sh, scripts/review.sh, scripts/github.sh, scripts/doctor.sh, lib/wiki/prompt.txt, lib/wiki/pages.schema.json, lib/wiki/default-pages.txt, lib/config-keys.tsv, lib/env.sh, lib/extension-points.tsv, skills/wiki/SKILL.md, skills/close/SKILL.md, .devcontainer/scripts/role.sh, templates/containers.manifest, .codeo/config.json, .codeo/overlays/wiki.md, tests/wiki.test.sh, tests/review-wiki.test.sh, tests/wiki-skill.test.sh, tests/close-skill.test.sh, tests/agy-cue.test.sh, tests/agy-fixtures.test.sh, tests/doctor.test.sh, tests/github.test.sh, tests/readme.test.sh, tests/role.test.sh, tests/role-guard.test.sh, tests/fixtures/agy/stub-agy.sh, tests/fixtures/agy/pages-sample.json, tests/fixtures/agy/pages-spike.txt, tests/fixtures/agy/README.md, tests/fixtures/skills-inventory.rules.sha256, docs/wiki.md, docs/skills.md, docs/skills-inventory.md, docs/review-engine.md, docs/configuration.md, docs/extension-points.md, docs/troubleshooting.md, docs/handoff.md, docs/setting-up.md, README.md, changelog.d/322.md, docs/plans/2026-12-09-user-facing-wiki-322.md
 wiki:       none
 exclusive:  skill:close, skill:wiki
-sequenced:  beside #294 — docs/setting-up.md, one doctor-table row, edited last after a rebase (Q9); beside #325 — docs/review-engine.md, tests/agy-fixtures.test.sh, tests/fixtures/agy/**; additions only, review-engine edit last after a rebase (Q10)
+sequenced:  beside #294 — docs/setting-up.md, one doctor-table row, edited last after a rebase (Q9); beside #325 — docs/review-engine.md, tests/agy-fixtures.test.sh, tests/fixtures/agy/**; additions only, review-engine edit last after a rebase (Q10); beside #325 — tests/fixtures/agy/README.md, one table row (Q11); beside #326 — scripts/review.sh, lib/config-keys.tsv, lib/env.sh, docs/configuration.md, docs/review-engine.md, docs/skills.md, docs/skills-inventory.md, tests/agy-cue.test.sh, tests/agy-fixtures.test.sh, tests/fixtures/agy/**, tests/fixtures/skills-inventory.rules.sha256; one self-contained review.sh block, hash regenerated last after a rebase (Q12)
 ```
 
 ## Outcome
