@@ -47,8 +47,8 @@
 #   hyphens; the login comes from codeo_whoami, and a failure there ends the verb with its one
 #   `codeo:` line. A login and a slug never hold a dot, so everything after the first dot of a new-*
 #   directory is its owner. commit of a new-* directory, and --drop of one, is refused when the owner
-#   is not the caller (the login is compared without regard to case); a new-* name with no dot is a legacy
-#   draft, allowed, and the script says it treats it as yours. Only drafts, run files, run-file and the lease
+#   is not the caller (the login is compared without regard to case); a new-* name with no dot
+#   names no owner and is refused, telling the caller to rename it. Only drafts, run files, run-file and the lease
 #   verbs need a login: commit <N> and restore never call gh.
 #
 # lease take:
@@ -230,14 +230,11 @@ me() { local row; row=$(me_row) || exit 1; printf '%s\n' "${row%%$'\t'*}"; }
 
 # Refuses a new-*.<login> directory that is not the caller's. A login and a slug hold letters, digits
 # and hyphens, never a dot, so everything after the first dot is the owner, compared without regard to case. A
-# new-* name with no dot predates owned drafts: allowed, and said so.
+# new-* name with no dot names no owner and is refused.
 guard_draft() {
     local d=$1 owner
     [[ $d == new-* ]] || return 0
-    if [[ $d != *.* ]]; then
-        echo "intake: $d names no owner; treating it as yours" >&2
-        return 0
-    fi
+    [[ $d == *.* ]] || die "$d names no owner: rename it to $d.<your login> (git mv) and run it again"
     owner=${d#*.}
     local who
     who=$(me) || exit 1

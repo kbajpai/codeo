@@ -168,11 +168,11 @@ assert_eq "origin has it" ".codeo/intake/7/issue.md" "$(on_origin "$o")"
 case_desc="commit_drop_removes_the_old_directory_in_the_same_commit"
 o=$(fresh_origin)
 c=$(clone_of "$o")
-dossier "$c" new-login/issue.md "draft"
-run "$c" commit new-login "docs(codeo): draft"
-mv "$c/.codeo/intake/new-login" "$c/.codeo/intake/43"
+dossier "$c" new-login.alice/issue.md "draft"
+run "$c" commit new-login.alice "docs(codeo): draft"
+mv "$c/.codeo/intake/new-login.alice" "$c/.codeo/intake/43"
 before=$(git -C "$o" rev-parse codeo/intake)
-run "$c" commit 43 "docs(codeo): filed as #43" --drop new-login
+run "$c" commit 43 "docs(codeo): filed as #43" --drop new-login.alice
 assert_eq "exit" 0 "$status"
 assert_eq "origin has only the new name" ".codeo/intake/43/issue.md" "$(on_origin "$o")"
 assert_eq "one commit" "$before" "$(git -C "$o" rev-parse codeo/intake~1)"
@@ -433,18 +433,19 @@ assert_eq "exit" 1 "$status"
 assert_contains "names the owner" "intake: new-fix-it.bob belongs to bob, not alice" "$err"
 assert_eq "origin unmoved" "$before" "$(git -C "$o" rev-parse codeo/intake)"
 
-case_desc="drop_of_a_legacy_unowned_draft_is_allowed_and_says_so"
+case_desc="a_draft_without_an_owner_is_refused"
 o=$(fresh_origin)
 c=$(clone_of "$o")
 dossier "$c" new-fix-it/issue.md "old"
 run "$c" commit new-fix-it "docs(codeo): draft"
-assert_eq "legacy commit exit" 0 "$status"
-assert_contains "says so" "intake: new-fix-it names no owner; treating it as yours" "$err"
+assert_eq "commit exit" 1 "$status"
+assert_contains "names no owner" "intake: new-fix-it names no owner: rename it to new-fix-it.<your login> (git mv) and run it again" "$err"
+assert_eq "nothing on origin" "" "$(git -C "$o" branch --list codeo/intake)"
 dossier "$c" 42/issue.md "filed"
 run "$c" commit 42 "docs(codeo): filed as #42" --drop new-fix-it
-assert_eq "exit" 0 "$status"
-assert_contains "says so on drop" "intake: new-fix-it names no owner; treating it as yours" "$err"
-assert_eq "only the filed dossier" ".codeo/intake/42/issue.md" "$(on_origin "$o")"
+assert_eq "drop exit" 1 "$status"
+assert_contains "drop names no owner" "intake: new-fix-it names no owner: rename it to new-fix-it.<your login> (git mv) and run it again" "$err"
+assert_eq "nothing on origin after drop" "" "$(git -C "$o" branch --list codeo/intake)"
 
 case_desc="commit_of_another_logins_draft_is_refused"
 o=$(fresh_origin)
