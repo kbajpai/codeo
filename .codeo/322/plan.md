@@ -127,6 +127,7 @@ A. Before the pull request, as the plan's last task, and yes to the spike (engin
 - **Re-scope.** Drop the `docs/setting-up.md` row (the doctor row is still described in `docs/wiki.md` and `docs/troubleshooting.md`), so the footprints no longer overlap.
 
 **Answer:**
+Proceed and coordinate (engineer, 2026-12-09: "go with your picks"). Task 6's `docs/setting-up.md` edit goes last, after a rebase on `main`.
 
 ## Notes
 
@@ -152,7 +153,7 @@ Found during exploration:
 files:      scripts/wiki.sh, scripts/review.sh, scripts/github.sh, scripts/doctor.sh, lib/wiki/prompt.txt, lib/wiki/pages.schema.json, lib/wiki/default-pages.txt, lib/config-keys.tsv, lib/env.sh, lib/extension-points.tsv, skills/wiki/SKILL.md, skills/close/SKILL.md, .devcontainer/scripts/role.sh, templates/containers.manifest, .codeo/config.json, .codeo/overlays/wiki.md, tests/wiki.test.sh, tests/review-wiki.test.sh, tests/wiki-skill.test.sh, tests/close-skill.test.sh, tests/agy-cue.test.sh, tests/agy-fixtures.test.sh, tests/doctor.test.sh, tests/github.test.sh, tests/readme.test.sh, tests/role.test.sh, tests/role-guard.test.sh, tests/fixtures/agy/stub-agy.sh, tests/fixtures/agy/pages-sample.json, tests/fixtures/agy/pages-spike.txt, tests/fixtures/agy/README.md, tests/fixtures/skills-inventory.rules.sha256, docs/wiki.md, docs/skills.md, docs/skills-inventory.md, docs/review-engine.md, docs/configuration.md, docs/extension-points.md, docs/troubleshooting.md, docs/handoff.md, docs/setting-up.md, README.md, changelog.d/322.md, docs/plans/2026-12-09-user-facing-wiki-322.md
 wiki:       none
 exclusive:  skill:close, skill:wiki
-sequenced:  none
+sequenced:  beside #294 — docs/setting-up.md, one doctor-table row, edited last after a rebase (Q9)
 ```
 
 ## Outcome
