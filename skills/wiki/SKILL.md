@@ -116,6 +116,13 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    then remove `<scratch>` if you made one. Report the result in one line: published (the line
    `publish` printed), no change, discarded, or the failure's `codeo:` line.
 
+   End with the closing block (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for the exit
+   taken. Published: the next goal is the wiki read once on GitHub, step 1 opening
+   `https://github.com/<owner>/<name>/wiki` (the `repo.owner` and `repo.name` of the config). No
+   change or discarded: nothing further, step 1 is carrying on with the engineer's own work. A
+   failure: the goal is a refresh that finishes, step 1 is the retry the failure line named
+   (`/codeo:wiki`, after the one action it asked for).
+
 ## Hand-off
 
 `${CLAUDE_PLUGIN_ROOT}/docs/handoff.md` is the protocol; this is this skill's half of it.
