@@ -1,4 +1,4 @@
-.\" codeo-template: 35
+.\" codeo-template: 36
 .TH CODEO 1 "2026-12-06" "codeo 1.1.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -60,7 +60,9 @@ The VS Code program is \fBCODEO_CODE\fR when set.
 .TP
 \fBcodeo list\fR
 Print one row per issue container or sandbox, "#\fIN\fR  \fIkind\fR  \fIstate\fR  \fIbranch\fR", containers first, each kind by number.
-It lists the caller's containers and sandboxes only: those of your GitHub login and this repository.
+It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fBcodeo\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
+The kind is \fBcontainer\fR, \fBsandbox\fR or \fBunowned\fR.
+A container labelled for another login is not listed, and the repository label is not read.
 It needs neither the scripts nor a download.
 A program that fails to list is reported on stderr and what the other shows is still printed.
 .TP

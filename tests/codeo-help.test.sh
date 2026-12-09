@@ -262,6 +262,9 @@ case_list_says_whose_rows_it_shows() {
     h_setup
     h_run "$script" list --help
     [[ "$h_out" == *"caller's containers and sandboxes"* ]] || fail "list --help does not say whose rows it prints"
+    [[ "$h_out" == *unowned* ]] || fail "list --help does not name the unowned kind"
+    [[ "$h_out" == *"owner label"* ]] || fail "list --help does not name the owner label"
+    [[ "$h_out" != *"and this repository"* ]] || fail "list --help claims to filter by repository"
 }
 
 case_sbx_image_is_a_file() {

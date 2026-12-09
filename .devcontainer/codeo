@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 83
+# codeo-template: 85
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -454,7 +454,10 @@ SYNOPSIS
 
 DESCRIPTION
   Print one row per issue container or sandbox, "#<N>  <kind>  <state>  <branch>", containers
-  first, each kind by number. It lists the caller's containers and sandboxes only. It needs neither
+  first, each kind by number. The kind is container, sandbox or unowned. It lists the
+  caller's containers and sandboxes only: the containers whose owner label is your GitHub login,
+  each container named codeo-<N> that has no owner label (unowned), and your sandboxes. A container
+  labelled for another login is not listed, and the repository label is not read. It needs neither
   the scripts nor a download. A program that fails to list is reported on stderr and what the
   other shows is still printed.
 
@@ -3003,7 +3006,9 @@ The VS Code program is \fBCODEO_CODE\fR when set.
 .TP
 \fBcodeo list\fR
 Print one row per issue container or sandbox, "#\fIN\fR  \fIkind\fR  \fIstate\fR  \fIbranch\fR", containers first, each kind by number.
-It lists the caller's containers and sandboxes only: those of your GitHub login and this repository.
+It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fBcodeo\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
+The kind is \fBcontainer\fR, \fBsandbox\fR or \fBunowned\fR.
+A container labelled for another login is not listed, and the repository label is not read.
 It needs neither the scripts nor a download.
 A program that fails to list is reported on stderr and what the other shows is still printed.
 .TP

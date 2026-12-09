@@ -252,7 +252,12 @@ case_serve_variables_are_in_help_and_page() {
 case_list_says_whose_rows_it_shows() {
     local f
     for f in "$page" "$tpl"; do
-        grep -qF "caller's containers and sandboxes" <<<"$(section "$f" DESCRIPTION)$(section "$f" COMMANDS)" || fail "$f: the list paragraph does not say whose rows it prints"
+        local text
+        text="$(section "$f" DESCRIPTION)$(section "$f" COMMANDS)"
+        grep -qF "caller's containers and sandboxes" <<<"$text" || fail "$f: the list paragraph does not say whose rows it prints"
+        grep -qF "unowned" <<<"$text" || fail "$f: the list paragraph does not name the unowned kind"
+        grep -qF "owner label" <<<"$text" || fail "$f: the list paragraph does not name the owner label"
+        ! grep -qF "and this repository" <<<"$text" || fail "$f: the list paragraph claims to filter by repository"
     done
 }
 
