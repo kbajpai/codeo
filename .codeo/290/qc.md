@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is graded: the build and the shell suite run, the criteria are mapped, and the independent review is in. Two findings need `/codeo:plan` (one blocking, one for the plan to settle while it is open). Verdict: back to `/codeo:plan`. Nothing is open for the engineer to answer first.
+Round 2 is graded: the build and the shell suite run, the criteria are mapped, and the independent review is in. Two findings are the plan's and six are `/codeo:implement`'s or noted; none is blocking, and round 1's blocking finding is fixed. Verdict: clear, forward to `/codeo:close`. Nothing is open for the engineer to answer first.
 
 ## Questions
 
@@ -16,9 +16,9 @@ None.
 
 ## Notes
 
-- `plan.md` carries no `### Round 2` yet, so the six paths outside the footprint are non-blocking (F3). After a second plan round they would block.
-- The five failing cases of the whole-suite run fail identically on `origin/main` (a worktree at `39d5bf6`, run this pass): they are the host-wide `sleep` count, not this change (see Suites).
-- Out-of-scope follow-ups promised in `implement.md`'s Notes (pinning downloads and base images; `hooks/subagent-model.sh` exiting non-zero without `jq`) are not findings against this change; they are for `/codeo:issue`.
+- `plan.md` has a `### Round 2`, so a path outside the footprint blocks from here on; `overlap.sh --outside 290` prints nothing this round.
+- The five failing cases of the whole-suite run fail identically on `origin/main` (checked in round 1 in a worktree at `39d5bf6`): the host-wide `sleep` count, not this change.
+- Out-of-scope follow-ups promised in `implement.md`'s Notes (pinning downloads and base images; `hooks/subagent-model.sh` exiting non-zero without `jq`; a foreign or unlabelled legacy-named `codeo-N` hidden from `list` and `rm` detection) are not findings against this change; they are for `/codeo:issue` in a checkout the role check allows.
 
 ## Outcome
 
@@ -91,6 +91,74 @@ No issue was filed by this pass.
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 2 — 2026-12-09
+
+Graded base: 39d5bf6051cf091c2a45a0f6695020ae8fa92cbb
+
+The branch already contained `origin/main` (`sync-main: the branch already contains origin/main`), so there is no `Behind:` line. The graded tree is `f0250d9` (the round-2 implement dossier commit). `overlap.sh 290` printed nothing (exit 0).
+
+**Scope** (`scope.sh origin/main HEAD`, exit 0):
+
+```
+scope: suite shell needed for unclassified paths:
+  .codeo/290/implement.md  .codeo/290/init.md  .codeo/290/issue.md  .codeo/290/plan.md  .codeo/290/qc.md
+  changelog.d/290.md  templates/containers.manifest  templates/containers/.codeo/overlays/cleanup.md
+  templates/containers/.devcontainer/{codeo,codeo-container.sh,codeo-pool.sh,codeo-serve.sh,codeo.1}
+  templates/containers/.sbx/codeo-sandbox.sh
+suite.shell=true
+```
+
+No environment is configured (`.environment.resource` is absent): step 9 does not apply and this round says nothing about one.
+
+**Build.** The `shell` suite's build is `true`; it exits 0.
+
+**Suites.** `bash tests/run.sh` on the graded tree ends `failed: codeo-pool.test.sh home-launch.test.sh`, exit 1, with exactly these five cases failing:
+
+```
+FAIL t_holder_gives_up_on_a_hung_host_with_exit_5: 2 sleep process(es) left behind   (codeo-pool)
+FAIL t_a_hung_docker_host_is_abandoned_and_the_next_host_starts: 2 sleep process(es) left behind
+FAIL t_every_host_hung_exits_3: 2 sleep process(es) left behind
+FAIL t_a_hung_host_in_ping_is_listed_not_waited_for: 2 sleep process(es) left behind
+FAIL t_bounded_never_runs_the_callers_exit_trap: 2 sleep process(es) left behind   (home-launch)
+```
+
+These are the same five cases, with the same message, that round 1 ran in a fresh worktree of `origin/main` (`39d5bf6`) and found failing there too: each counts host-wide `sleep` processes before and after, and stray ones from other sessions on this host are not the test's own. Every other file in the suite passes (the first run of this round's suite, before `e6640f4`, also failed `containers`, `init` and `pipefail-safe`; `/codeo:implement` fixed those and this run is the one graded). Not re-run here: the worktree attribution, since the five cases and their message are unchanged from round 1.
+
+**Acceptance criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | Each requirement is implemented with a test, or closed in the plan with a reason recorded | The first plan's `## Findings ledger`; per-task tests (for example `tests/doctor.test.sh` `doctor_codeowners_github_needs_the_whole_directory`, `tests/owner.test.sh`, `tests/intake-lease.test.sh`, `tests/codeo-command.test.sh`); `plan.md` Q6-Q7 record the closed findings; the plan's round 2 and `implement.md` round 2 | met — F1 of round 1, the one defective requirement, is fixed (below) |
+| 2 | A hosted `lease take` or `steal` with an unverified login is refused | `scripts/intake.sh` gates `take`, `release` and `steal` through `own_issue_or_die`; `tests/intake-lease.test.sh` hosted cases; the file passes in the suite run | met |
+| 3 | A `CODEO_REPO_URL` carrying credentials produces no label or message containing them | `tests/owner.test.sh` `credentials_in_the_repo_url_never_reach_a_label_or_a_message`, `redact_url_drops_userinfo`; `tests/sandbox.test.sh` clone/fetch/create failure cases; serve and codeo-command credential cases; all pass in the suite run; the reviewer checked every relayed-stderr surface | met |
+| 4 | An unlabelled container or volume is refused or reported, and the docs say so | `tests/owner.test.sh` `unlabeled_container_is_refused`, `unlabeled_volume_is_refused_even_when_rebuilding`; `tests/codeo-command.test.sh` `t_list_rows` (`unowned`); `docs/handoff.md` Legacy fallbacks, `docs/troubleshooting.md`, `.devcontainer/README.md` | met |
+| 5 | #194's deferred child findings each have a recorded decision | `plan.md` Q7 and the plan's `## Findings ledger` | met |
+| 6 | The suite passes | `bash tests/run.sh` on the graded tree: every file passes except the five host-wide `sleep`-count cases above, which fail identically on `origin/main` (round 1) | met — for this change; the suite exits 1 on this host from those five environmental cases alone |
+
+**Round 1's findings.** F1 (blocking in round 1) — fixed by `f616305`: `/.github/` is owned only when `.github/CODEOWNERS`, a file directly in `.github/` and a file under `.github/workflows/` are all owned; this pass ran `codeowners_covers /.github/` on `/.github/CODEOWNERS @a`, `CODEOWNERS @a`, `/.github/ @a` then ownerless `/.github/workflows/`, and `* @a` then ownerless `/.github/workflows/*.yml`: all four read as lacking; `/.github/ @a`, `.github/** @a`, `**/.github/ @a` and `.github @a` read as covered. F2 — fixed by `40de204` (a legacy-named container labelled for another login is left alone; the reviewer checked `resolve_name` against `host_kinds`, serve's `legacy_is_mine`, pool's `local_has` and `cmd_list`). F3 — the footprint now covers the six paths (`overlap.sh --outside 290` prints nothing). F4 and F8 — fixed by `eaaa675`; F5 — `842854c`; F6 — `8019a90`; F7 — `3edbe52`.
+
+**Footprint.** `overlap.sh --outside 290` prints nothing (exit 0).
+
+**Documentation.** Pages touched or moved: `docs/troubleshooting.md` (`ruleset-review`), `docs/handoff.md` (Legacy fallbacks), `changelog.d/290.md`, the `codeo` man page and help, plus round 1's pages. A scan of every line this round added under `docs/` and the changelog for issue numbers and for "now", "no longer", "yet" and "still" found only the changelog fragment's closing `(#290)` and its "no longer accepts", which is its history by nature; none states history in a page. No diagram changed; the project has no wiki module or wiki rules (`overlay.sh qc wiki-rules` exits 3). Findings F3 and F4 below are statements a page or template does not match.
+
+**Independent review** (opus, `QC review:`, the issue's criteria only, range `39d5bf6..f0250d9`): no Critical findings; assessment "With fixes", for two Important findings and six Minor ones, classified below. Strengths it named: the hosted lease gate at one choke point; consistent legacy-owner handling across `codeo`, the launcher, serve and pool; credential redaction on every relayed surface with `pipefail` preserving exit statuses; image labels with owner and repository; `commit_override` recording each distinct owner.
+
+**Findings**
+
+- **F1 — non-blocking — `/codeo:plan`'s.** `templates/containers/.devcontainer/codeo:1963` and `:2020`: `cmd_rm` runs `container_check`, which restarts a running container or starts a stopped one, before `rm_volume_gate` reads the volume, so a refusal over a volume with no owner label, or another owner's, ends a shell or agent session first and the message still says `nothing was touched`. The code does what the first plan's Task 14 says (the gate before the `docker volume rm` lines); the plan did not order the gate against the check, so the plan was wrong. Not blocking: nothing is removed, no data is lost, the refusal tells the caller how to remove the volume by hand, and it needs the caller's own container on an unlabelled or foreign volume. Fix: when `/workspaces` is mounted from the volume of the container's name, call `rm_volume_gate` before `container_check`, with a call-order test (no `start` or `restart` before the refusal).
+- **F2 — non-blocking — `/codeo:plan`'s.** `scripts/doctor.sh:197-222`: `/.github/` is judged through three sample files, so an ownerless line for a real file the samples do not match leaves `/.github/` read as owned: `/.github/ @a` then ownerless `/.github/dependabot.yml`, `/.github/ @a` then ownerless `*.md`, `* @a` then ownerless `/.github/workflows/*.yaml`; the reverse also holds (an ownerless `*.yml` makes `/.github/` read as lacking an owner when the repository has no `.yml` file there). The code does what Task 1 specifies. Not blocking: the base version accepted all of these too (it modelled no precedence at all), so the check is stricter than before; the plan's sample-file rule is the limit. Fix: test the real files under `.github` on the base branch as well as the samples, and word the failure as "is not owned" rather than "lacks an entry".
+- **F3 — non-blocking — `/codeo:implement`'s.** `.devcontainer/README.md:748` (and its template) says a volume of another owner, repository or branch is refused with `…; not reused: docker volume rm <name> once nothing in it is needed`; `check_volume` now ends the message three ways (`it is yours, for another repository, so docker volume rm …`, `it is yours, so docker volume rm …`, `it is not yours for this repository, so ask <owner> before removing it`).
+- **F4 — non-blocking — `/codeo:implement`'s.** `templates/containers/.devcontainer/codeo.1:63` and the `codeo list` help at `templates/containers/.devcontainer/codeo:3010` write `\fBcodeo\-\fIN\fR` where the rest of the page uses `\fB@CODENAME@\-\fIN\fR`, so a project with another codename reads a wrong name; `tests/containers.test.sh`'s name scan does not see the escaped form.
+
+Not findings: `serve`'s `label_is_mine` and pool's `local_has` lowercase with a locale-dependent `tr` (lines this change did not touch; the issue's locale item is `owner_slug`, which both fix); the new `repo_id` label form for non-GitHub and `ssh://` URLs (the changelog fragment states it); the missing-`jq` notice printing on every guarded call in a project with `role.sh` (the page says it does); `git` and `sbx` progress output hidden once piped through `redact_stream` (a recorded trade-off). Declined to judge by the reviewer, recorded here: a hosted session taking a lease after its own recorded `verify --override` (the plan's Q4); two logins sharing a 24-character slug, and sandboxes carrying no owner (out of scope in the issue); VS Code-opened containers refused until removed by hand, and a user's own unlabelled volume removable only by hand (the acceptance criterion asks for exactly this, and the docs say so).
+
+No issue was filed by this pass.
+
+**Routing.** No finding is blocking: F1 and F2 are the plan's and F3 and F4 are `/codeo:implement`'s, all four small and none changing whether the change meets the criteria; round 1's blocking finding is fixed and tested. There is no environment, so there is no lease to release; the five `skill:` leases are released by `/codeo:close`. The change goes forward; F1-F4 go to `/codeo:triage` as loose ends, or to `/codeo:implement` first if the engineer wants them in this pull request.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-09 — round 1: build and suite run (five host-wide `sleep`-count cases fail identically on `origin/main`), criteria mapped, opus review in; F1 blocking (the plan's), F2-F8 non-blocking; routed back to `/codeo:plan` · cost: codeo 1.1.0 · 8m · opus-5-5 496k in + 8.2M cached / 33k out · sonnet-5-5 331k in + 2.4M cached / 5k out
+- 2026-12-09 — round 2: build and suite run (five host-wide `sleep`-count cases fail identically on `origin/main`), criteria mapped, opus review in; round 1's F1 fixed, F1-F4 non-blocking (two the plan's, two `/codeo:implement`'s); verdict clear, forward to `/codeo:close` · cost: codeo 1.1.0 · 9m · opus-5-5 416k in + 6.1M cached / 29k out · sonnet-5-5 42k in + 2.3M cached / 10k out
