@@ -108,6 +108,7 @@ Go with your picks (engineer, 2026-12-09, in the session). Proceed and coordinat
 **Options:** covered by Q7, sequence after #322 (recommended) · proceed and coordinate · re-scope.
 
 **Answer:**
+Go with your picks (engineer, 2026-12-09, in the session). Covered by Q7: sequence after #322 (recommended option).
 
 ### Q10 — #325 also overlaps on `tests/fixtures/agy/README.md`: does Q8's answer cover it?
 
@@ -116,6 +117,7 @@ Go with your picks (engineer, 2026-12-09, in the session). Proceed and coordinat
 **Options:** covered by Q8, proceed and coordinate (recommended) · sequence after #325 · re-scope.
 
 **Answer:**
+Go with your picks (engineer, 2026-12-09, in the session). Covered by Q8: proceed and coordinate (recommended option).
 
 ## Notes
 
@@ -128,7 +130,7 @@ Go with your picks (engineer, 2026-12-09, in the session). Proceed and coordinat
 files:      scripts/review.sh, scripts/spec-tests.sh, lib/review/**, lib/config-keys.tsv, lib/env.sh, skills/init/SKILL.md, skills/implement/SKILL.md, docs/review-engine.md, docs/skills.md, docs/skills-inventory.md, docs/configuration.md, docs/dossier.md, docs/plans/2026-12-09-agy-context-map-spec-tests-326.md, tests/review.test.sh, tests/spec-tests.test.sh, tests/agy-roles.test.sh, tests/agy-cue.test.sh, tests/agy-fixtures.test.sh, tests/dossier-check.test.sh, tests/init-skill.test.sh, tests/implement-skill.test.sh, tests/review-docs.test.sh, tests/fixtures/agy/**, tests/fixtures/skills-inventory.rules.sha256, changelog.d/326.md
 wiki:       none
 exclusive:  skill:init, skill:implement
-sequenced:  after #322 — both add a review.sh point with its own schema and prompt, so this plan reuses #322's mechanism (Q7); beside #325 — docs/review-engine.md and the agy fixtures, whichever branch is behind rebases, documentation last (Q8)
+sequenced:  after #322 — both add a review.sh point with its own schema and prompt, so this plan reuses #322's mechanism (Q7, Q9); beside #325 — docs/review-engine.md and the agy fixtures, whichever branch is behind rebases, documentation last (Q8, Q10)
 ```
 
 ## Outcome
