@@ -1,4 +1,4 @@
-.\" codeo-template: 33
+.\" codeo-template: 34
 .TH CODEO 1 "2026-12-06" "codeo 1.1.0" "codeo manual"
 .SH NAME
 codeo \- work a GitHub issue in a dev container or an sbx sandbox
@@ -41,7 +41,7 @@ It is the container \fBcodeo shell home\fR opens a shell in.
 \fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-override\fR \fIwords\fR]
 Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
 The owner is your GitHub login, read with \fBgh api user\fR, so \fBgh\fR must be signed in on the host; the volume has the container's name, the image is \fBcodeo\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fBcodeo\-\fIN\fR.
-Containers named for the OS user, and those made before owners (\fBcodeo\-\fIN\fR), are still found with a \fBnote:\fR line and treated as the caller's own.
+A container made before owners (\fBcodeo\-\fIN\fR) is found when its owner label is your login; one with no owner label, or another owner's, is refused, and so is a volume with no owner label.
 \fB\-\-override\fR \fIwords\fR, with \fB\-\-rebuild\fR, rebuilds another owner's container; see \fBcodeo rm\fR.
 \fB\-\-rebuild\fR builds the new image before it removes the old container.
 Without \fIbranch\fR codeo looks the branch up on origin.

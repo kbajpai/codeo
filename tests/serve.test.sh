@@ -1503,7 +1503,7 @@ t_holds_finds_a_legacy_container_of_mine() {
     printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     echo codeo-5 >"$SERVE_CTL/ps"
     verb holds 5
-    [[ "$rc" == 0 && "$out" == "serve: holds codeo-5" ]] || fail "empty label: rc=$rc out=$out err=$err"
+    [[ "$rc" == 0 && "$out" == "serve: none" ]] || fail "empty label: rc=$rc out=$out err=$err"
     printf 'TESTER\n' >"$SERVE_CTL/label"
     verb holds 5
     [[ "$rc" == 0 && "$out" == "serve: holds codeo-5" ]] || fail "own label: rc=$rc out=$out err=$err"
@@ -1527,6 +1527,7 @@ t_a_legacy_container_of_another_owner_is_not_held() {
 
 t_status_finds_a_legacy_container_of_mine() {
     echo codeo-5 >"$SERVE_CTL/only"
+    echo tester >"$SERVE_CTL/label"
     echo true >"$SERVE_CTL/state"
     req "status 5"
     [[ "$rc" == 0 && "$out" == "serve: codeo-5 running lock not taken" ]] || fail "running: rc=$rc out=$out"
@@ -1535,7 +1536,7 @@ t_status_finds_a_legacy_container_of_mine() {
     [[ "$rc" == 0 && "$out" == "serve: codeo-5 running lock taken" ]] || fail "locked: rc=$rc out=$out"
     echo false >"$SERVE_CTL/state"
     req "status 5"
-    rm -f "$SERVE_CTL/only"
+    rm -f "$SERVE_CTL/only" "$SERVE_CTL/label"
     [[ "$rc" == 0 && "$out" == "serve: codeo-5 stopped" ]] || fail "stopped: rc=$rc out=$out"
 }
 

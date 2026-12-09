@@ -501,7 +501,9 @@ t_holder_is_local_when_this_docker_has_it() {
     [[ "$rc" == 0 && "$out" == local ]] || fail "rc=$rc out=$out err=$err"
     [[ -z "$(ssh_calls)" ]] || fail "asked a host: $(ssh_calls)"
     printf 'codeo-6\n' >"$POOL_CTL/ps_out"
+    printf 'tester\n' >"$POOL_CTL/label"
     run_pool holder 6
+    rm -f "$POOL_CTL/label"
     [[ "$out" == local ]] || fail "legacy name: out=$out"
     printf 'codeo-tester-55\n' >"$POOL_CTL/ps_out"
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
@@ -512,8 +514,9 @@ t_holder_is_local_when_this_docker_has_it() {
 t_local_has_counts_a_legacy_container_only_when_it_is_mine() {
     pool3
     printf 'codeo-6\n' >"$POOL_CTL/ps_out"
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
     run_pool holder 6
-    [[ "$rc" == 0 && "$out" == local ]] || fail "empty label: rc=$rc out=$out err=$err"
+    [[ "$rc" != 0 ]] || fail "an unlabelled legacy container was held: $out"
     printf 'TESTER\n' >"$POOL_CTL/label"
     run_pool holder 6
     [[ "$rc" == 0 && "$out" == local ]] || fail "own label: rc=$rc out=$out err=$err"
@@ -535,10 +538,10 @@ t_holder_names_the_container_for_the_github_login() {
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
     CODEO_OWNER=mallory STUB_LOGIN=Bob.Smith run_pool holder 5
     [[ "$rc" != 0 ]] || fail "a CODEO_OWNER or serve.conf owner container was found: $out"
-    # a container named for the OS user, from before containers were named for the login, still counts
+    # a container named for the OS user does not count
     printf 'codeo-%s-5\n' "$(id -un)" >"$POOL_CTL/ps_out"
     STUB_LOGIN=Bob.Smith run_pool holder 5
-    [[ "$rc" == 0 && "$out" == local ]] || fail "OS user name: rc=$rc out=$out err=$err"
+    [[ "$rc" != 0 ]] || fail "a container named for the OS user was held: $out"
 }
 
 t_pool_without_a_login_refuses() {

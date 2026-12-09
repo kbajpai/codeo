@@ -407,7 +407,7 @@ t_issue_lookup_several() {
 
 t_shell_container() {
     cm_setup "$current"
-    printf 'codeo-5\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
     cm_run shell 5
     expect_call "codeo-container.sh shell 5 pwd=$cm_home"
     cm_setup "$current-2"
@@ -633,7 +633,7 @@ t_shell_neither() {
 
 t_shell_both() {
     cm_setup "$current"
-    printf 'codeo-5\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
     printf 'NAME AGENT STATUS\ncodeo-5 claude running\n' >"$cm_dir/sbx_out"
     cm_run shell 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
@@ -648,7 +648,7 @@ t_shell_both() {
 
 t_shell_container_found() {
     cm_setup "$current"
-    printf 'codeo-5\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
     cm_run shell 5
     expect_call "codeo-container.sh shell 5 pwd=$cm_home"
 }
@@ -662,7 +662,7 @@ t_open_sandbox() {
 
 t_open_container_refused() {
     cm_setup "$current"
-    printf 'codeo-5\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-5\n' >"$cm_dir/docker_out"
     cm_run open 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     [[ "$(wc -l <"$cm_dir/err")" -eq 1 && "$cm_err" == "codeo: "* ]] || fail "not one line: $cm_err"
@@ -707,7 +707,7 @@ t_sandbox_uses_home_clone() {
 }
 
 # list_stubs: replace the docker and git stubs with ones that answer list: docker ps prints
-# $d/docker_out, docker exec codeo-<N> ... prints $d/dbranch_codeo-<N>, and git -C <dir> branch
+# $d/docker_out, docker exec codeo-<N> ... prints $d/dbranch_codeo-<N>, docker inspect <name> prints the owner label $d/downer_<name>, and git -C <dir> branch
 # --show-current prints $d/gbranch_<basename dir>; a docker_fail file makes docker exit 1.
 list_stubs() {
     cat >"$cm_dir/bin/docker" <<'STUB'
@@ -719,6 +719,7 @@ if [[ -e "$d/docker_fail" ]]; then cat "$d/docker_err" >&2 2>/dev/null; exit 1; 
 case "$1" in
     ps) cat "$d/docker_out" 2>/dev/null || true ;;
     exec) cat "$d/dbranch_$2" 2>/dev/null || true ;;
+    inspect) cat "$d/downer_${!#}" 2>/dev/null || true ;;
 esac
 exit 0
 STUB
@@ -736,8 +737,8 @@ t_list_rows() {
     cm_setup "$current"
     list_stubs
     rm -f "$cm_home"/*.sh
-    printf 'codeo-140 exited\ncodeo-home running\ncodeo-131 running\ncodeo-9 paused\ncodeo-10 restarting\nother running\n' >"$cm_dir/docker_out"
-    printf 'fix/a\n' >"$cm_dir/dbranch_codeo-131"
+    printf 'codeo-alice-140 exited\ncodeo-home running\ncodeo-alice-131 running\ncodeo-alice-9 paused\ncodeo-alice-10 restarting\nother running\n' >"$cm_dir/docker_out"
+    printf 'fix/a\n' >"$cm_dir/dbranch_codeo-alice-131"
     printf 'NAME AGENT STATUS\ncodeo-133 claude running\ncodeo-12 claude stopped\ncodeo-5 claude running (detached)\nnotcodeo-7 claude running\n' >"$cm_dir/sbx_out"
     printf 'feat/s\n' >"$cm_dir/gbranch_codeo-133"
     mkdir -p "$cm_home/codeo-133"
@@ -746,10 +747,10 @@ t_list_rows() {
     want=$'#9  container  paused  -\n#10  container  restarting  -\n#131  container  running  fix/a\n#140  container  stopped  -\n#5  sandbox  detached  -\n#12  sandbox  stopped  -\n#133  sandbox  running  feat/s'
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$cm_out" == "$want" ]] || fail "output: $cm_out"
-    ! grep -qE '^(docker (start|exec codeo-(140|9) )|sbx exec|curl)' "$cm_dir/calls" || fail "started something: $(cat "$cm_dir/calls")"
+    ! grep -qE '^(docker (start|exec codeo-alice-(140|9) )|sbx exec|curl)' "$cm_dir/calls" || fail "started something: $(cat "$cm_dir/calls")"
     [[ ! -e "$cm_home/codeo-container.sh" ]] || fail "downloaded a script"
     grep -q "^git -C $cm_home/codeo-133 branch --show-current" "$cm_dir/calls" || fail "no sandbox branch read"
-    grep -q '^docker exec codeo-131 git -C /workspaces/codeo-131 branch --show-current' "$cm_dir/calls" || fail "no container branch read"
+    grep -q '^docker exec codeo-alice-131 git -C /workspaces/codeo-131 branch --show-current' "$cm_dir/calls" || fail "no container branch read"
 }
 
 t_list_empty() {
@@ -794,7 +795,7 @@ t_list_docker_down() {
     [[ "$cm_err" == $'codeo: could not list docker containers\n  Cannot connect to the Docker daemon' ]] || fail "stderr: $cm_err"
     cm_setup "$current-2"
     rm -f "$cm_dir/bin/sbx"
-    printf 'codeo-4 running\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-4 running\n' >"$cm_dir/docker_out"
     list_stubs
     cm_run list
     [[ "$cm_out" == "#4  container  running  -" && "$cm_status" -eq 0 && -z "$cm_err" ]] || fail "sbx missing: $cm_status $cm_out $cm_err"
@@ -805,7 +806,7 @@ t_list_sbx_down() {
     list_stubs
     sbx_down_stub
     printf 'daemon not running\n' >"$cm_dir/sbx_err"
-    printf 'codeo-4 running\n' >"$cm_dir/docker_out"
+    printf 'codeo-alice-4 running\n' >"$cm_dir/docker_out"
     cm_run list
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     [[ "$cm_out" == "#4  container  running  -" ]] || fail "output: $cm_out"
@@ -1100,6 +1101,7 @@ STUB
     chmod +x "$cm_dir/bin/docker"
     # the container is its owner's and this repository's unless a case changes these
     echo alice >"$cm_dir/owner"
+    echo alice >"$cm_dir/vol_owner"
     echo kbajpai/codeo >"$cm_dir/repo_label"
 }
 
@@ -3998,22 +4000,19 @@ t_rm_with_a_failing_gh_names_the_keychain_fix() {
 }
 
 t_rm_refuses_a_container_labelled_with_the_os_user() {
-    cm_setup "$current"
-    rm_stubs
-    echo codeo-carol-5 >"$cm_dir/psnames"
-    echo "volume codeo-carol-5" >"$cm_dir/mounts"
-    echo carol >"$cm_dir/owner"
-    STUB_OSUSER=carol cm_run rm 5
-    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
-    [[ "$cm_err" == *"belongs to carol"* ]] || fail "stderr: $cm_err"
-    expect_no_docker_change
-    cm_setup "$current-foreign"
-    rm_stubs
-    echo codeo-carol-5 >"$cm_dir/psnames"
-    echo dave >"$cm_dir/owner"
-    STUB_OSUSER=carol cm_run rm 5
-    [[ "$cm_status" -eq 1 ]] || fail "foreign: exit $cm_status, want 1"
-    expect_no_docker_change
+    local name
+    # one named for the OS user is not found; a legacy-named one labelled with it is not the caller's
+    for name in codeo-carol-5 codeo-5; do
+        cm_setup "$current-$name"
+        rm_stubs
+        echo "$name" >"$cm_dir/psnames"
+        echo "volume $name" >"$cm_dir/mounts"
+        echo carol >"$cm_dir/owner"
+        STUB_OSUSER=carol cm_run rm 5
+        [[ "$cm_status" -eq 1 ]] || fail "$name: exit $cm_status, want 1"
+        [[ "$cm_err" == *"no container codeo-alice-5 or sandbox codeo-5 found"* ]] || fail "$name: stderr: $cm_err"
+        expect_no_docker_change
+    done
 }
 
 t_rm_refuses_even_with_force() {
@@ -4099,14 +4098,12 @@ t_rm_finds_legacy_container() {
     rm_stubs
     echo codeo-5 >"$cm_dir/psnames"
     echo "volume codeo-5" >"$cm_dir/mounts"
-    : >"$cm_dir/owner" # made before owners: no label
     cm_run rm 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     expect_call "docker rm -f codeo-5"
     expect_call "docker volume rm codeo-5"
     expect_call "docker rmi codeo-dev:codeo-5"
-    [[ "$cm_err" == *"codeo: note: using codeo-5, made before containers had an owner"* ]] || fail "no note: $cm_err"
-    [[ "$(grep -c 'treated as yours' <<<"$cm_err")" -eq 0 ]] || fail "doubled note: $cm_err"
+    [[ "$cm_err" != *"note: using codeo-5"* ]] || fail "a note was printed: $cm_err"
     # a legacy container labelled for another owner is left alone
     cm_setup "$current-bob"
     rm_stubs
@@ -4115,6 +4112,19 @@ t_rm_finds_legacy_container() {
     cm_run rm 5
     [[ "$cm_status" -eq 1 ]] || fail "bob's legacy: exit $cm_status, want 1"
     ! grep -qE '^docker (start|restart|stop|exec|rm|rmi|volume rm) .*codeo-5( |$)' "$cm_dir/calls" || fail "bob's legacy container was touched: $(tr '\n' "|" <"$cm_dir/calls")"
+    # a legacy container with no label is refused, with or without --force or --override
+    local extra
+    for extra in "" "--force" '--override words'; do
+        cm_setup "$current-unlabelled"
+        rm_stubs
+        echo codeo-5 >"$cm_dir/psnames"
+        : >"$cm_dir/owner"
+        # shellcheck disable=SC2086
+        cm_run rm 5 $extra
+        [[ "$cm_status" -eq 1 ]] || fail "unlabelled $extra: exit $cm_status, want 1"
+        [[ "$cm_err" == *"codeo-5 has no owner label (made before containers had an owner, or opened by VS Code); nothing was touched. If it is yours, inspect it with docker inspect codeo-5 and remove it with docker rm codeo-5"* ]] || fail "unlabelled $extra: stderr: $cm_err"
+        expect_no_docker_change
+    done
 }
 
 # The clone folder is named for the issue (codeo-5), not for the container (codeo-alice-5).
@@ -4258,11 +4268,51 @@ t_list_shows_only_own_and_legacy() {
     list_stubs
     rm -f "$cm_home"/*.sh
     printf 'codeo-alice-5 running\ncodeo-bob-6 running\ncodeo-7 exited\ncodeo-alice-8 exited\n' >"$cm_dir/docker_out"
+    echo alice >"$cm_dir/downer_codeo-7"
     printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
     cm_run list
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$cm_out" == $'#5  container  running  -\n#7  container  stopped  -\n#8  container  stopped  -' ]] || fail "output: $cm_out"
-    ! grep -q '^docker inspect' "$cm_dir/calls" || fail "read labels: $(cat "$cm_dir/calls")"
+}
+
+t_list_shows_an_unlabelled_container_as_unowned() {
+    cm_setup "$current"
+    list_stubs
+    rm -f "$cm_home"/*.sh
+    printf 'codeo-7 exited\ncodeo-8 running\n' >"$cm_dir/docker_out"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'#7  unowned  stopped  -\n#8  unowned  running  -' ]] || fail "output: $cm_out"
+    ! grep -q '^docker exec' "$cm_dir/calls" || fail "ran something in it: $(cat "$cm_dir/calls")"
+}
+
+t_list_skips_another_owners_legacy_named_container_without_exec() {
+    cm_setup "$current"
+    list_stubs
+    rm -f "$cm_home"/*.sh
+    printf 'codeo-6 running\n' >"$cm_dir/docker_out"
+    echo bob >"$cm_dir/downer_codeo-6"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == "no issue containers or sandboxes" ]] || fail "output: $cm_out"
+    ! grep -q '^docker exec' "$cm_dir/calls" || fail "ran something in it: $(cat "$cm_dir/calls")"
+}
+
+t_list_prints_one_row_for_an_issue_the_caller_owns() {
+    cm_setup "$current"
+    list_stubs
+    rm -f "$cm_home"/*.sh
+    printf 'codeo-alice-5 running\ncodeo-5 running\ncodeo-9 running\n' >"$cm_dir/docker_out"
+    echo Alice >"$cm_dir/downer_codeo-5"
+    echo alice >"$cm_dir/downer_codeo-9"
+    echo feat/5-x >"$cm_dir/dbranch_codeo-alice-5"
+    echo feat/9-y >"$cm_dir/dbranch_codeo-9"
+    printf 'NAME AGENT STATUS\n' >"$cm_dir/sbx_out"
+    cm_run list
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'#5  container  running  feat/5-x\n#9  container  running  feat/9-y' ]] || fail "output: $cm_out"
 }
 
 t_go_prints_the_resolved_name() {
@@ -4272,6 +4322,18 @@ t_go_prints_the_resolved_name() {
     STUB_OSUSER=nobody STUB_LOGIN=Carol.Smith done_run go 5
     [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
     [[ "$cm_out" == $'container: codeo-carol-smith-5\nbranch: feat/5-x' ]] || fail "stdout: $cm_out"
+}
+
+t_go_refuses_an_unowned_container() {
+    go_setup "$current"
+    cm_keychain
+    echo Backlog >"$cm_dir/board_status"
+    echo codeo-carol-smith-5 >"$cm_dir/psnames"
+    : >"$cm_dir/owner"
+    STUB_LOGIN=Carol.Smith done_run go 5
+    [[ "$cm_status" -ne 0 ]] || fail "go succeeded: $cm_out"
+    [[ "$cm_err" == *"codeo-carol-smith-5 has no owner label"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_out" != *"container: "* ]] || fail "stdout: $cm_out"
 }
 
 t_first_use_downloads_tracker() {
@@ -5686,6 +5748,10 @@ cases=(
     t_rm_finds_own_container
     t_rm_finds_legacy_container
     t_list_shows_only_own_and_legacy
+    t_list_shows_an_unlabelled_container_as_unowned
+    t_list_skips_another_owners_legacy_named_container_without_exec
+    t_list_prints_one_row_for_an_issue_the_caller_owns
+    t_go_refuses_an_unowned_container
     t_rm_reads_the_clone_folder_named_for_the_issue
     t_rm_repo_follows_codeo_repo_url
     t_rm_home_container_reads_the_home_folder
