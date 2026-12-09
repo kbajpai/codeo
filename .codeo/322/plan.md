@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The plan is approved and written (`docs/plans/2026-12-09-user-facing-wiki-322.md`, with its reference doc `docs/wiki.md`; both unstaged). The footprint is committed. The overlap check raised one question, Q9 (`docs/setting-up.md`, shared with #294), so `## Outcome` stays pending until it is answered.
+Round 1. The plan is approved and written (`docs/plans/2026-12-09-user-facing-wiki-322.md`, with `docs/wiki.md`; both unstaged). Q9 (#294) is answered and recorded in the footprint. Re-running the overlap check found a second overlap, with #325 (agy fixtures and `docs/review-engine.md`), raised as Q10. `## Outcome` stays pending until it is answered.
 
 ## Questions
 
@@ -129,6 +129,18 @@ A. Before the pull request, as the plan's last task, and yes to the spike (engin
 **Answer:**
 Proceed and coordinate (engineer, 2026-12-09: "go with your picks"). Task 6's `docs/setting-up.md` edit goes last, after a rebase on `main`.
 
+### Q10 — This plan and #325 both change the agy fixtures and `docs/review-engine.md`: how do they go together?
+
+**Why it matters:** the overlap check printed `325	glob:docs/review-engine.md`, `325	glob:tests/agy-fixtures.test.sh` and `325	glob:tests/fixtures/agy/**`. #325 (`feat/325-decide-prove-real-read-only`, assignee kbajpai, at `plan` with its Q7 waiting on the engineer) is deciding and proving whether agy can be made really read-only; its footprint is the agy fixtures, `tests/agy-fixtures.test.sh`, `tests/review-docs.test.sh` and `docs/review-engine.md`. Here: Task 1 adds `pages-spike.txt` and a README row under `tests/fixtures/agy/` and a case in `tests/agy-fixtures.test.sh`; Task 3 adds a stub mode and `pages-sample.json` there; Task 9 adds a paragraph and a table row to `docs/review-engine.md`. These are additions beside #325's edits, but #325's result may change what the review engine page says about plan mode, which this plan's new text repeats ("plan mode is agy's own layer, not a boundary").
+
+**Options:**
+
+- **Proceed and coordinate (recommended).** The fixture additions are new files and new lines, so they merge cleanly; Task 9's `docs/review-engine.md` edit goes last, after a rebase on `main`, and quotes the page's own wording for plan mode rather than restating it, so #325's change to that wording carries over. `sequenced:` records `beside #325`.
+- **Sequence after #325.** Wait for #325's pull request to merge before starting. Safest for the plan-mode wording, but #325 waits on you for a question and this plan has no other dependency on it.
+- **Re-scope.** Drop the `docs/review-engine.md` edit and the `tests/agy-fixtures.test.sh` case (record the spike in `docs/wiki.md` and the fixtures README only), which shrinks the overlap to the fixtures directory.
+
+**Answer:**
+
 ## Notes
 
 Calls I intend to make without asking. Say so under any answer if one is wrong.
@@ -165,3 +177,4 @@ _Pending — written at the hand-off._
 - 2026-12-09 — Q1-Q8 raised · cost: codeo 1.1.0 · 3m · fable-5-2 125k in + 1.1M cached / 14k out
 - 2026-12-09 — Q1-Q8 answered, plan drafted and presented for approval · cost: codeo 1.1.0 · 3m · sonnet-5-5 164k in + 1.3M cached / 26k out
 - 2026-12-09 — plan approved and written; footprint committed; overlap with #294 raised as Q9 · cost: codeo 1.1.0 · 34m · sonnet-5-5 174k in + 2.4M cached / 34k out
+- 2026-12-09 — Q9 answered; overlap with #325 raised as Q10 · cost: codeo 1.1.0 · 35m · sonnet-5-5 178k in + 3.2M cached / 37k out
