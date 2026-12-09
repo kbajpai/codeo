@@ -143,7 +143,7 @@ stage() {
     fi
 
     mkdir -p "$dir"
-    rm -f -- "$dir"/source-*.md "$dir"/current-*.md "$dir"/pages.md
+    rm -f -- "$dir"/source-*.md "$dir"/current-*.md "$dir"/pages.md "$dir"/pages.json
     local f
     for path in "${want[@]}"; do
         f=$tree/$path
@@ -184,6 +184,7 @@ stage() {
 generate() {
     [[ $# -eq 1 ]] || usage
     local dir=$1 f rc=0
+    rm -f -- "$dir/pages.json" "$dir/pages.json.new"
     local -a files=()
     for f in "$dir"/source-*.md "$dir"/current-*.md "$dir"/pages.md; do
         [[ -f "$f" ]] && files+=("$f")
@@ -216,19 +217,25 @@ check() {
     allowed=$(sed -nE 's/^[-*]?[[:space:]]*([A-Za-z0-9_.-]+):[[:space:]].*$/\1/p' "$list" | jq -R . | jq -s -c '. + ["_Sidebar"] | unique')
     problem=$(jq -r --argjson allowed "$allowed" --argjson max "$max_pages" --argjson maxbytes "$max_bytes" '
         def refuse_name: (.name | test("[/\\\\]|\\.\\.|^\\.|\\s"));
+        def safe: gsub("\\p{Cc}"; "?");
+        def links: [.content | scan("\\[\\[([^\\]]*)\\]\\]")[0]];
         if (type == "object" and (.pages | type) == "array"
             and all(.pages[]; type == "object" and (.name | type) == "string" and (.content | type) == "string")) | not
         then "the document is not JSON in the pages shape"
         else
             (.pages | map(.name)) as $names
             | [ (if (.pages | length) > $max then "the answer has \(.pages | length) pages, more than \($max)" else empty end),
+                (.pages[] | select(.name | test("\\p{Cc}")) | "a page name contains a control character"),
+                (.pages[] | select(.content | contains("\u0000")) | "page \(.name | safe) contains a NUL byte"),
+                (.pages[] | select(links | any(.[]; test("\\p{Cc}"))) | "page \(.name | safe) has a link containing a control character"),
                 (.pages[] | select(.name == "") | "a page has an empty name"),
-                (.pages[] | select(refuse_name) | "page name \(.name) is not allowed"),
-                (.pages[] | select((.name as $n | $allowed | index($n)) == null) | "page \(.name) is not in the page list"),
-                (.pages[] | select(.content | test("^\\s*$")) | "page \(.name) is empty"),
-                (.pages[] | select(.content | utf8bytelength > $maxbytes) | "page \(.name) is over \($maxbytes) bytes"),
-                (.pages[] | select(.content | contains("�")) | "page \(.name) is not valid UTF-8"),
-                (.pages[] | .name as $n | .content | [scan("\\[\\[([^\\]]*)\\]\\]")[0] | split("|")[0]] | map(select(. as $l | $names | index($l) == null)) | select(length > 0) | "page \($n) links to [[\(.[0])]], which is not in the answer"),
+                ($names | group_by(.)[] | select(length > 1) | "page name \(.[0] | safe) appears twice"),
+                (.pages[] | select(refuse_name) | "page name \(.name | safe) is not allowed"),
+                (.pages[] | select((.name as $n | $allowed | index($n)) == null) | "page \(.name | safe) is not in the page list"),
+                (.pages[] | select(.content | test("^\\s*$")) | "page \(.name | safe) is empty"),
+                (.pages[] | select(.content | utf8bytelength > $maxbytes) | "page \(.name | safe) is over \($maxbytes) bytes"),
+                (.pages[] | select(.content | contains("\ufffd")) | "page \(.name | safe) is not valid UTF-8"),
+                (.pages[] | .name as $n | [links[] | split("|") | select(any(.[]; . as $l | $names | index($l) != null) | not) | .[0]] | select(length > 0) | "page \($n | safe) links to [[\(.[0])]], which is not in the answer"),
                 (if ($names | index("Home")) == null then "the answer has no Home page" else empty end),
                 (if ($names | index("_Sidebar")) == null then "the answer has no _Sidebar page" else empty end)
               ] | first // empty

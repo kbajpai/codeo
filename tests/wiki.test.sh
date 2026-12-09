@@ -288,9 +288,41 @@ check_refuses() {
     assert_eq at-limit-exit 0 "$rc"
     check_case broken-link '[{"name":"Home","content":"See [[Nowhere]]."},{"name":"_Sidebar","content":"[[Home]]"}]' "page Home links to [[Nowhere]], which is not in the answer"
     check_case broken-link-label '[{"name":"Home","content":"See [[Nowhere|the label]]."},{"name":"_Sidebar","content":"[[Home]]"}]' "page Home links to [[Nowhere]], which is not in the answer"
+    check_case newline-name "[$ok,{\"name\":\"a\\nb\",\"content\":\"x\"}]" "a page name contains a control character"
+    check_case esc-name "[$ok,{\"name\":\"a\\u001b[31mb\",\"content\":\"x\"}]" "a page name contains a control character"
+    check_case nul-name "[$ok,{\"name\":\"a\\u0000b\",\"content\":\"x\"}]" "a page name contains a control character"
+    check_case nul-content '[{"name":"Home","content":"a\u0000b"},{"name":"_Sidebar","content":"[[Home]]"}]' "page Home contains a NUL byte"
+    check_case link-newline '[{"name":"Home","content":"See [[a\nb]]."},{"name":"_Sidebar","content":"[[Home]]"}]' "page Home has a link containing a control character"
+    check_case link-esc '[{"name":"Home","content":"See [[a\u001bb|c]]."},{"name":"_Sidebar","content":"[[Home]]"}]' "page Home has a link containing a control character"
+    check_case duplicate '[{"name":"Home","content":"x"},{"name":"Home","content":"y"},{"name":"_Sidebar","content":"x"}]' "page name Home appears twice"
+    check_case neither-side '[{"name":"Home","content":"See [[Foo|Bar]]."},{"name":"_Sidebar","content":"[[Home]]"}]' "page Home links to [[Foo]], which is not in the answer"
     check_case no-sidebar '[{"name":"Home","content":"x"}]' "the answer has no _Sidebar page"
     check_case no-home '[{"name":"_Sidebar","content":"x"}]' "the answer has no Home page"
     check_case too-many '[{"name":"Home","content":"x"},{"name":"_Sidebar","content":"x"},{"name":"Install","content":"x"},{"name":"A1","content":"x"},{"name":"A2","content":"x"},{"name":"A3","content":"x"},{"name":"A4","content":"x"},{"name":"A5","content":"x"},{"name":"A6","content":"x"}]' "the answer has 9 pages, more than 8"
+}
+
+check_accepts_a_link_whose_label_or_page_side_names_a_page() {
+    local repo origin dir
+    new_repo
+    dir="$scratch/chk4"
+    pages_doc '[{"name":"Home","content":"[[the label|Install]] and [[Install|other]] and [[Home]]"},{"name":"Install","content":"x"},{"name":"_Sidebar","content":"[[Home]]"}]' "$dir"
+    run_wiki check "$dir/pages.json"
+    assert_eq exit 0 "$rc"
+    assert_eq err "" "$err"
+}
+
+stale_pages_json_does_not_survive() {
+    local repo origin dir
+    new_repo
+    dir="$scratch/stale"
+    mkdir -p "$dir"
+    echo '{"stale":true}' > "$dir/pages.json"
+    run_wiki stage "$dir" --fresh
+    assert_eq stage-removes no "$([[ -e "$dir/pages.json" ]] && echo yes || echo no)"
+    echo '{"stale":true}' > "$dir/pages.json"
+    AGY_STUB_MODE=garbage run_wiki generate "$dir"
+    assert_eq generate-fails 14 "$rc"
+    assert_eq generate-removes no "$([[ -e "$dir/pages.json" ]] && echo yes || echo no)"
 }
 
 check_refuses_invalid_utf8_and_other_documents() {
@@ -321,7 +353,7 @@ check_refuses_invalid_utf8_and_other_documents() {
     assert_eq no-list-exit 1 "$rc"
 }
 
-for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_refuses_invalid_utf8_and_other_documents; do
+for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_refuses_invalid_utf8_and_other_documents; do
     case_desc=$c
     "$c"
 done
