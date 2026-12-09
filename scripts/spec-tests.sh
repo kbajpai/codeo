@@ -15,7 +15,8 @@
 # .suites[].paths globs of its .codeo/config.json. A file is refused unless its path is relative, has
 # no `..`, `.`, empty or `-`-leading part, no backslash or control character, does not begin with
 # .git/ or .codeo/, matches a suite glob, does not exist, and sits under no symlinked directory. At
-# most 20 files, each with content, and no path twice. agy is never called.
+# most 20 files and 100000 bytes of content in all, each file with content, and no path twice or
+# inside another (a file and a directory of one name). agy is never called.
 # Exit codes: 0 success; 1 a refusal (`codeo: spec tests refused — <path>: <why>` on stderr); 2 a usage error.
 set -euo pipefail
 
@@ -23,6 +24,7 @@ plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$plugin_root/lib/env.sh"
 
 max_files=20
+max_bytes=100000
 backslash=\\
 
 usage() {
@@ -64,8 +66,11 @@ check_path() {
         rest=${rest#*/}
     done
     lower=$(printf '%s' "$path" | tr '[:upper:]' '[:lower:]')
+    case "/$lower/" in
+        */.git/* | */.codeo/*) refuse "$path" "path has a .git or .codeo part" ;;
+    esac
     case "$lower" in
-        .git/* | .codeo/*) refuse "$path" "path is inside .git or .codeo" ;;
+        .gitattributes | .gitmodules | .gitignore) refuse "$path" "path is a git control file" ;;
     esac
     while IFS= read -r glob; do
         # shellcheck disable=SC2053
@@ -92,9 +97,21 @@ check_path() {
     fi
 }
 
+# check_unique <path>: refuses a path equal to, inside or above one already in $seen (newline list).
+check_unique() {
+    local path=$1 e
+    while IFS= read -r e; do
+        [[ -n "$e" ]] || continue
+        if [[ "$e" == "$path" || "$e/" == "$path"/* || "$path/" == "$e"/* ]]; then
+            refuse "$path" "path repeats or nests with $e"
+        fi
+    done <<< "$seen"
+    seen+="$path"$'\n'
+}
+
 cmd_stage() {
     [[ $# -eq 2 ]] || usage
-    local answer=$1 stage=$2 n i path content_len
+    local answer=$1 stage=$2 n i path content_len total=0 anc seen=$'\n'
     [[ -f "$answer" ]] || refuse "$answer" "answer file not found"
     jq -e '(.files | type == "array") and all(.files[]; (type == "object") and (.path | type == "string") and (.content | type == "string"))' \
         "$answer" > /dev/null 2>&1 || refuse "$answer" "not an answer with a files array of {path, content} strings"
@@ -102,35 +119,39 @@ cmd_stage() {
     [[ "$n" -gt 0 ]] || refuse "$answer" "no files"
     [[ "$n" -le "$max_files" ]] || refuse "$answer" "more than $max_files files ($n)"
     load_globs
-    local seen=$'\n'
+    anc=$stage
+    while [[ ! -d "$anc" ]]; do anc=$(dirname -- "$anc"); done
+    anc=$(cd "$anc" && pwd -P)
+    [[ "$anc" != "$root" && "$anc" != "$root"/* ]] || refuse "$stage" "stage directory is inside the repository"
     for ((i = 0; i < n; i++)); do
         path=$(jq -j ".files[$i].path" "$answer")
         check_path "$path"
-        [[ "$seen" != *$'\n'"$path"$'\n'* ]] || refuse "$path" "path listed twice"
-        seen+="$path"$'\n'
-        content_len=$(jq -j ".files[$i].content | length" "$answer")
+        check_unique "$path"
+        content_len=$(jq -j ".files[$i].content" "$answer" | wc -c)
         [[ "$content_len" -gt 0 ]] || refuse "$path" "empty content"
+        total=$((total + content_len))
+        [[ "$total" -le "$max_bytes" ]] || refuse "$path" "more than $max_bytes bytes of content in all"
     done
-    if [[ -e "$stage" ]] && [[ -n "$(ls -A "$stage")" ]]; then
+    if [[ -e "$stage" ]] && [[ -n "$(ls -A -- "$stage")" ]]; then
         refuse "$stage" "stage directory is not empty"
     fi
-    mkdir -p "$stage/files"
+    mkdir -p -- "$stage/files"
     : > "$stage/paths.txt"
     for ((i = 0; i < n; i++)); do
         path=$(jq -j ".files[$i].path" "$answer")
-        mkdir -p "$stage/files/$(dirname "$path")"
+        mkdir -p -- "$stage/files/$(dirname -- "$path")"
         jq -j ".files[$i].content" "$answer" > "$stage/files/$path"
         printf '%s\n' "$path" >> "$stage/paths.txt"
-        diff -u --label /dev/null --label "b/$path" /dev/null "$stage/files/$path" || true
+        diff -u --label /dev/null --label "b/$path" -- /dev/null "$stage/files/$path" || true
     done
 }
 
 cmd_land() {
     [[ $# -eq 1 ]] || usage
-    local stage=$1 path anc rest part cur
+    local stage=$1 path anc rest part cur total=0 size seen=$'\n'
     [[ -f "$stage/paths.txt" ]] || refuse "$stage" "no paths.txt: not a stage directory"
     load_globs
-    local paths=() seen=$'\n'
+    local paths=()
     while IFS= read -r path || [[ -n "$path" ]]; do
         paths+=("$path")
     done < "$stage/paths.txt"
@@ -138,24 +159,26 @@ cmd_land() {
     [[ "${#paths[@]}" -le "$max_files" ]] || refuse "$stage" "more than $max_files files"
     for path in "${paths[@]}"; do
         check_path "$path"
-        [[ "$seen" != *$'\n'"$path"$'\n'* ]] || refuse "$path" "path listed twice"
-        seen+="$path"$'\n'
+        check_unique "$path"
         [[ -f "$stage/files/$path" && ! -L "$stage/files/$path" ]] || refuse "$path" "staged file is missing"
-        [[ -s "$stage/files/$path" ]] || refuse "$path" "empty content"
+        size=$(wc -c < "$stage/files/$path")
+        [[ "$size" -gt 0 ]] || refuse "$path" "empty content"
+        total=$((total + size))
+        [[ "$total" -le "$max_bytes" ]] || refuse "$path" "more than $max_bytes bytes of content in all"
         # The nearest existing directory must take a new entry.
-        anc=$root/$(dirname "$path")
-        while [[ ! -d "$anc" ]]; do anc=$(dirname "$anc"); done
+        anc=$root/$(dirname -- "$path")
+        while [[ ! -d "$anc" ]]; do anc=$(dirname -- "$anc"); done
         [[ -w "$anc" && -x "$anc" ]] || refuse "$path" "directory is not writable"
     done
     # Copy; any failure undoes what was copied, so a land is all or nothing.
     local copied=() made=()
     rollback() {
         local f d
-        for f in ${copied[@]+"${copied[@]}"}; do rm -f "$root/$f"; done
-        for ((d = ${#made[@]} - 1; d >= 0; d--)); do rmdir "${made[$d]}" 2> /dev/null || true; done
+        for f in ${copied[@]+"${copied[@]}"}; do rm -f -- "$root/$f"; done
+        for ((d = ${#made[@]} - 1; d >= 0; d--)); do rmdir -- "${made[$d]}" 2> /dev/null || true; done
     }
     for path in "${paths[@]}"; do
-        rest=$(dirname "$path")
+        rest=$(dirname -- "$path")
         cur=$root
         if [[ "$rest" != . ]]; then
             while [[ -n "$rest" ]]; do
@@ -163,7 +186,7 @@ cmd_land() {
                 cur=$cur/$part
                 if [[ "$rest" == */* ]]; then rest=${rest#*/}; else rest=; fi
                 if [[ ! -d "$cur" ]]; then
-                    if mkdir "$cur" 2> /dev/null; then
+                    if mkdir -- "$cur" 2> /dev/null; then
                         made+=("$cur")
                     else
                         rollback
@@ -172,10 +195,14 @@ cmd_land() {
                 fi
             done
         fi
-        if cp "$stage/files/$path" "$root/$path" 2> /dev/null; then
-            copied+=("$path")
-        else
-            rm -f "$root/$path"
+        # Create the file exclusively first (noclobber: a file or dangling link that appeared since the
+        # check is refused, never written through); only a file this run created is tracked and removed.
+        if [[ -e "$root/$path" || -L "$root/$path" ]] || ! (set -o noclobber && : > "$root/$path") 2> /dev/null; then
+            rollback
+            refuse "$path" "file already exists"
+        fi
+        copied+=("$path")
+        if ! cat -- "$stage/files/$path" > "$root/$path" 2> /dev/null; then
             rollback
             refuse "$path" "could not write the file"
         fi

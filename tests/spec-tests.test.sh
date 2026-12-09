@@ -63,14 +63,19 @@ run_in() {
 }
 
 status_of() { git -C "$1" status --porcelain; }
+# tree_of <repo>: every entry outside .git, so empty directories and ignored files show too.
+tree_of() { find "$1" -not -path "*/.git/*" -not -name .git | sort; }
 
 stage_prints_a_diff_and_leaves_the_repository_untouched() {
     local repo
     repo=$(new_repo)
+    local tree_before
+    tree_before=$(tree_of "$repo")
     answer "$scratch/a.json" tests/a.sh $'echo a\n' tests/sub/b.sh $'echo b\n'
     run_in "$repo" stage "$scratch/a.json" "$scratch/st1"
     assert_eq rc 0 "$rc"
     assert_eq status "" "$(status_of "$repo")"
+    assert_eq tree "$tree_before" "$(tree_of "$repo")"
     assert_eq paths $'tests/a.sh\ntests/sub/b.sh' "$(cat "$scratch/st1/paths.txt")"
     assert_eq staged-content "echo b" "$(cat "$scratch/st1/files/tests/sub/b.sh")"
     assert_eq diff-header yes "$([[ "$out" == *"+++ b/tests/a.sh"* ]] && echo yes || echo no)"
@@ -78,8 +83,9 @@ stage_prints_a_diff_and_leaves_the_repository_untouched() {
 }
 
 land_copies_after_stage_and_leaves_files_unstaged() {
-    local repo
+    local repo head_before
     repo=$(new_repo)
+    head_before=$(git -C "$repo" rev-parse HEAD)
     answer "$scratch/a.json" tests/a.sh $'echo a\n' tests/sub/b.sh $'echo b\n'
     run_in "$repo" stage "$scratch/a.json" "$scratch/st2"
     run_in "$repo" land "$scratch/st2"
@@ -88,7 +94,7 @@ land_copies_after_stage_and_leaves_files_unstaged() {
     assert_eq cached "" "$(git -C "$repo" diff --cached)"
     assert_eq content "echo b" "$(cat "$repo/tests/sub/b.sh")"
     assert_eq untracked $'?? tests/' "$(status_of "$repo")"
-    assert_eq head "$(git -C "$repo" rev-parse HEAD)" "$(git -C "$repo" rev-parse HEAD)"
+    assert_eq head "$head_before" "$(git -C "$repo" rev-parse HEAD)"
 }
 
 land_without_stage_is_refused() {
@@ -106,15 +112,17 @@ land_without_stage_is_refused() {
 # expect_refusal <repo> <name> <path> <content>: stage of one file is refused with the path named.
 expect_refusal() {
     local repo=$1 name=$2 path=$3 content=${4-x}
-    local shown before
+    local shown before tree_before
     shown=$(printf '%s' "$path" | tr '[:cntrl:]' '?')
     before=$(status_of "$repo")
+    tree_before=$(tree_of "$repo")
     answer "$scratch/r-$name.json" "$path" "$content"
     run_in "$repo" stage "$scratch/r-$name.json" "$scratch/st-$name"
     assert_eq "rc $name" 1 "$rc"
     assert_eq "msg $name" yes "$([[ "$err" == "codeo: spec tests refused — $shown: "* ]] && echo yes || echo no)"
     assert_eq "no stage $name" no "$([[ -e "$scratch/st-$name/paths.txt" ]] && echo yes || echo no)"
     assert_eq "status $name" "$before" "$(status_of "$repo")"
+    assert_eq "tree $name" "$tree_before" "$(tree_of "$repo")"
 }
 
 refuses_absolute_dotdot_and_backslash_paths() {
@@ -248,6 +256,91 @@ land_is_all_or_nothing() {
     assert_eq no-dir no "$([[ -e "$repo/tests/z" ]] && echo yes || echo no)"
 }
 
+refuses_more_than_100000_bytes_in_all_and_accepts_exactly_100000() {
+    local repo big half
+    repo=$(new_repo)
+    half=$(head -c 50000 /dev/zero | tr '\0' a)
+    answer "$scratch/ok.json" tests/a.sh "$half" tests/b.sh "$half"
+    run_in "$repo" stage "$scratch/ok.json" "$scratch/st-ok"
+    assert_eq rc-exact 0 "$rc"
+    assert_eq bytes 100000 "$(cat "$scratch/st-ok/files/tests/a.sh" "$scratch/st-ok/files/tests/b.sh" | wc -c | tr -d ' ')"
+    big="${half}b"
+    answer "$scratch/big.json" tests/a.sh "$half" tests/b.sh "$big"
+    run_in "$repo" stage "$scratch/big.json" "$scratch/st-big"
+    assert_eq rc-over 1 "$rc"
+    assert_eq msg-over yes "$([[ "$err" == "codeo: spec tests refused — tests/b.sh: "* ]] && echo yes || echo no)"
+    assert_eq no-stage no "$([[ -e "$scratch/st-big/paths.txt" ]] && echo yes || echo no)"
+    # land re-checks the staged files
+    printf 'b' >> "$scratch/st-ok/files/tests/b.sh"
+    run_in "$repo" land "$scratch/st-ok"
+    assert_eq rc-land-over 1 "$rc"
+    assert_eq status "" "$(status_of "$repo")"
+}
+
+refuses_a_dangling_symlink_at_the_final_component() {
+    local repo
+    repo=$(new_repo)
+    mkdir "$repo/tests"
+    ln -s "$scratch/nowhere" "$repo/tests/a.sh"
+    expect_refusal "$repo" dangling tests/a.sh
+    rm "$repo/tests/a.sh"
+    answer "$scratch/a.json" tests/a.sh one tests/b.sh two
+    run_in "$repo" stage "$scratch/a.json" "$scratch/st10"
+    assert_eq rc-stage 0 "$rc"
+    ln -s "$scratch/nowhere" "$repo/tests/b.sh"
+    run_in "$repo" land "$scratch/st10"
+    assert_eq rc-land 1 "$rc"
+    assert_eq not-written-through no "$([[ -e "$scratch/nowhere" ]] && echo yes || echo no)"
+    assert_eq a-not-landed no "$([[ -e "$repo/tests/a.sh" ]] && echo yes || echo no)"
+    assert_eq link-kept yes "$([[ -L "$repo/tests/b.sh" ]] && echo yes || echo no)"
+}
+
+refuses_git_and_codeo_parts_anywhere_and_git_control_files() {
+    local repo
+    repo=$(new_repo '[{"name":"s","paths":["**"]}]')
+    expect_refusal "$repo" nested tests/.git/config
+    expect_refusal "$repo" nested2 tests/.CODEO/x
+    expect_refusal "$repo" attrs .gitattributes
+    expect_refusal "$repo" modules .GITMODULES
+    expect_refusal "$repo" ignore .gitignore
+}
+
+refuses_a_path_that_nests_inside_another_in_the_answer() {
+    local repo
+    repo=$(new_repo)
+    answer "$scratch/n.json" tests/a one tests/a/b.sh two
+    run_in "$repo" stage "$scratch/n.json" "$scratch/st11"
+    assert_eq rc 1 "$rc"
+    assert_eq msg yes "$([[ "$err" == "codeo: spec tests refused — tests/a/b.sh: "* ]] && echo yes || echo no)"
+    assert_eq no-stage no "$([[ -e "$scratch/st11/paths.txt" ]] && echo yes || echo no)"
+}
+
+operands_that_start_with_a_dash_are_not_options() {
+    local repo
+    repo=$(new_repo)
+    answer "$scratch/d.json" tests/-d/a.sh one
+    mkdir "$scratch/cwd"
+    run_in "$repo" stage "$scratch/d.json" "$scratch/cwd/-st"
+    assert_eq rc-stage 0 "$rc"
+    run_in "$repo" land "$scratch/cwd/-st"
+    assert_eq rc-land 0 "$rc"
+    assert_eq landed one "$(cat "$repo/tests/-d/a.sh")"
+}
+
+refuses_a_stage_directory_inside_the_repository() {
+    local repo
+    repo=$(new_repo)
+    answer "$scratch/a.json" tests/a.sh one
+    local tree_before
+    tree_before=$(tree_of "$repo")
+    run_in "$repo" stage "$scratch/a.json" "$repo/stage-here"
+    assert_eq rc 1 "$rc"
+    assert_eq msg yes "$([[ "$err" == "codeo: spec tests refused — $repo/stage-here: "* ]] && echo yes || echo no)"
+    run_in "$repo" stage "$scratch/a.json" "$repo/src"
+    assert_eq rc-existing 1 "$rc"
+    assert_eq tree "$tree_before" "$(tree_of "$repo")"
+}
+
 usage_errors_exit_2() {
     local repo
     repo=$(new_repo)
@@ -261,7 +354,7 @@ usage_errors_exit_2() {
     assert_eq bogus 2 "$rc"
 }
 
-for c in stage_prints_a_diff_and_leaves_the_repository_untouched land_copies_after_stage_and_leaves_files_unstaged land_without_stage_is_refused refuses_absolute_dotdot_and_backslash_paths refuses_a_path_outside_every_suite_path refuses_dot_git_and_dot_codeo_paths refuses_an_existing_file_at_stage_and_again_at_land refuses_a_path_through_a_symlinked_directory refuses_duplicate_paths_and_empty_content refuses_when_no_suite_is_configured refuses_more_than_20_files stage_refusal_names_the_first_bad_path land_is_all_or_nothing usage_errors_exit_2; do
+for c in stage_prints_a_diff_and_leaves_the_repository_untouched land_copies_after_stage_and_leaves_files_unstaged land_without_stage_is_refused refuses_absolute_dotdot_and_backslash_paths refuses_a_path_outside_every_suite_path refuses_dot_git_and_dot_codeo_paths refuses_an_existing_file_at_stage_and_again_at_land refuses_a_path_through_a_symlinked_directory refuses_duplicate_paths_and_empty_content refuses_when_no_suite_is_configured refuses_more_than_20_files stage_refusal_names_the_first_bad_path land_is_all_or_nothing usage_errors_exit_2 refuses_more_than_100000_bytes_in_all_and_accepts_exactly_100000 refuses_a_dangling_symlink_at_the_final_component refuses_git_and_codeo_parts_anywhere_and_git_control_files refuses_a_path_that_nests_inside_another_in_the_answer operands_that_start_with_a_dash_are_not_options refuses_a_stage_directory_inside_the_repository; do
     case_desc=$c
     "$c"
 done
