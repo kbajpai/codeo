@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-The plan is approved and written as `docs/plans/2026-12-09-agy-context-map-spec-tests-326.md` (unstaged). Q7-Q8 are answered (sequence after #322; proceed and coordinate with #325). `overlap.sh` then printed three more paths on the same two workflows, raised as Q9-Q10; `## Outcome` stays pending until they are answered. The `skill:init` and `skill:implement` leases are held.
+Planned: the plan is `docs/plans/2026-12-09-agy-context-map-spec-tests-326.md`, approved and left unstaged. Nothing is open. `/codeo:implement` waits for #322 to merge (Q7), then rebases this branch onto the base.
 
 ## Questions
 
@@ -124,6 +124,23 @@ Go with your picks (engineer, 2026-12-09, in the session). Covered by Q8: procee
 - 2026-12-09 — exploration only; no spike run yet. agy 1.5.27 is installed and signed in here (`review.sh status`), so a throwaway spike that checks agy will answer with the new structured shapes can be a plan task instead of a question.
 - Calls made without a question; object under any answer if one is wrong. **No `review.agy.<role>` mode keys:** the cue is the engineer's words only, so no key turns a role on. **Every call stays `--mode plan`** and prints the manifest first, as `review.sh` does now; failures reuse the six named causes and exit codes unchanged and never fail the calling skill. **Spec-test landing:** agy names relative paths, codeo rejects any absolute path, `..`, a path outside the suite's configured test paths or an existing file, writes the rest into its own scratch directory, shows the diff, and copies only after the engineer says yes. **The context map** lands in `init.md` as its own `## Context map` section marked `(agy, editable)`; `dossier-check.sh` does not reject an extra section.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-09-agy-context-map-spec-tests-326.md`, approved 2026-12-09, left unstaged |
+| Shape | an executable plan under `docs/plans/` (eight tasks); the reference page it changes is `docs/review-engine.md`, so no separate spec |
+
+**Decisions.** agy hands every result back as text and stays in `--mode plan` (Q1), so the spec-test role does not wait for #325. `agy map` at `/codeo:init` and `agy tests` at `/codeo:implement` are the only cues; any other agy wording there still prints the refusal line (Q2). The dossier guard is unchanged: the spec-test inputs are copies outside the repository (the issue's criteria, the approved plan, a conventions file), and `review.sh` refuses any input inside the repository for `tests` (Q3). A new key `review.agy.mapRepos` names the further repositories a map reads and never turns the role on (Q4). The release-note role is dropped, and the decision is posted on the issue (Q5). One plan, one PR (Q6). Sequenced after #322, whose `pages` point Task 1 reuses (Q7, Q9); beside #325, documentation last (Q8, Q10).
+
+**Options rejected.** agy writing into a scratch area (waits for #325); tests under `/codeo:plan`; relaxing the dossier guard; paths typed in the cue words; keeping release notes here or as a follow-up; one PR or plan per role; building a second per-point schema mechanism beside #322's.
+
+**Documentation the plan changes.** `docs/review-engine.md`, `docs/skills.md` (init, implement), `docs/skills-inventory.md`, `docs/configuration.md`, `docs/dossier.md`, and `changelog.d/326.md`.
+
+**Intake questions resolved here.** Whether the spec-test role needs a writable scratch area (no: text hand-back, codeo's own staging), which host skill it runs under (`/codeo:implement`), and whether release notes are kept (no).
+
+**Leases.** `skill:init` and `skill:implement` are held for #326.
+
 ### Footprint
 
 ```
@@ -133,13 +150,10 @@ exclusive:  skill:init, skill:implement
 sequenced:  after #322 — both add a review.sh point with its own schema and prompt, so this plan reuses #322's mechanism (Q7, Q9); beside #325 — docs/review-engine.md and the agy fixtures, whichever branch is behind rebases, documentation last (Q8, Q10)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-09 — Q1-Q6 raised · cost: codeo 1.1.0 · 3m · fable-5-2 93k in + 647k cached / 5k out · sonnet-5-5 100k in + 1.1M cached / 16k out
 - 2026-12-09 — Q1-Q6 answered; plan drafted for review · cost: codeo 1.1.0
 - 2026-12-09 — plan approved; overlap with #322 and #325 raised as Q7-Q8 · cost: codeo 1.1.0 · 34m · sonnet-5-5 58k in + 2M cached / 32k out
 - 2026-12-09 — Q7-Q8 answered; further overlap paths raised as Q9-Q10 · cost: codeo 1.1.0
+- 2026-12-09 — planned: docs/plans/2026-12-09-agy-context-map-spec-tests-326.md · cost: codeo 1.1.0 · 131m · sonnet-5-5 72k in + 3.9M cached / 44k out
