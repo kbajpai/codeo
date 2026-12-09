@@ -255,6 +255,11 @@ bash_guard() {
 main() {
     [[ ${CODEO_HOME_EDITS:-} == allow ]] && return 0
     if ! command -v jq >/dev/null 2>&1; then
+        # The project is found without jq: the input's cwd is unreadable, so the hook's own working directory stands in.
+        local jproj=${CLAUDE_PROJECT_DIR:-} jtop
+        [[ -d $jproj ]] || jproj=.
+        jtop=$(git -C "$jproj" rev-parse --show-toplevel 2>/dev/null) || jtop=$jproj
+        [[ -f $jtop/.devcontainer/scripts/role.sh ]] || return 0
         say_not_checking "jq is missing, so no edit or git write is judged"
         return 0
     fi

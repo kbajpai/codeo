@@ -425,14 +425,31 @@ for d in /usr/bin /bin /usr/local/bin; do
     done
 done
 rc=0
-out=$(file_json Edit "$h" "$h/src/a.txt" | (cd "$scratch_root" && env -u CLAUDE_CODE_REMOTE -u CODEO_HOME_EDITS -u CLAUDE_PROJECT_DIR \
-    PATH="$nojq" CODEO_DOCKERENV="$scratch_root/no-dockerenv" CODEO_CONTAINERENV="$scratch_root/no-containerenv" \
+out=$(file_json Edit "$h" "$h/src/a.txt" | (cd "$scratch_root" && env -u CLAUDE_CODE_REMOTE -u CODEO_HOME_EDITS \
+    CLAUDE_PROJECT_DIR="$h" PATH="$nojq" CODEO_DOCKERENV="$scratch_root/no-dockerenv" CODEO_CONTAINERENV="$scratch_root/no-containerenv" \
     "$BASH" "$hook") 2>/dev/null) || rc=$?
 assert_eq "no jq status" 0 "$rc"
 assert_eq "no jq message is valid json" "codeo: home-guard: not checking" "$(jq -r '.systemMessage | .[0:31]' <<<"$out")"
 assert_contains "no jq reason" "jq" "$out"
 out=$(file_json Edit "$h" "$h/src/a.txt" | (cd "$scratch_root" && env -u CLAUDE_CODE_REMOTE -u CLAUDE_PROJECT_DIR PATH="$nojq" CODEO_HOME_EDITS=allow "$BASH" "$hook") 2>/dev/null)
 assert_eq "override stays silent without jq" "" "$out"
+
+case_desc=home_guard_is_silent_without_jq_in_a_project_with_no_role_sh
+h2=$(clone nj2 codeo-home main)
+rm "$h2/.devcontainer/scripts/role.sh"
+rc=0
+out=$(file_json Edit "$h2" "$h2/src/a.txt" | (cd "$scratch_root" && env -u CLAUDE_CODE_REMOTE -u CODEO_HOME_EDITS \
+    CLAUDE_PROJECT_DIR="$h2" PATH="$nojq" "$BASH" "$hook") 2>/dev/null) || rc=$?
+assert_eq "no jq, no role.sh: status" 0 "$rc"
+assert_eq "no jq, no role.sh: silent" "" "$out"
+
+case_desc=home_guard_without_jq_judges_the_working_directory
+h3=$(clone nj3 codeo-home main)
+rc=0
+out=$(file_json Edit "$h3" "$h3/src/a.txt" | (cd "$h3/src" && env -u CLAUDE_CODE_REMOTE -u CODEO_HOME_EDITS -u CLAUDE_PROJECT_DIR \
+    PATH="$nojq" "$BASH" "$hook") 2>/dev/null) || rc=$?
+assert_eq "no jq, cwd project: status" 0 "$rc"
+assert_contains "no jq, cwd project: notice" "jq is missing" "$out"
 
 case_desc=home_guard_says_so_when_role_sh_errors
 h=$(clone rs1 codeo-home main)
