@@ -515,3 +515,4 @@
 | `issue:337` | Filed 2026-12-09, no branch, board Status `Backlog` | backlog | 2026-12-09 |
 | `issue:338` | Filed 2026-12-09, no branch, board Status `Backlog` | backlog | 2026-12-09 |
 | `branch:copilot/run-live-checks-and-post-merge-steps` | Pushed, PR #331 closed unmerged, last commit 2026-12-09 | dismissed — abandoned attempt at #294, which is in flight on its own branch | 2026-12-09 |
+| `issue:340` | Release v1.1.1 from main | ready | 2026-12-09 |
