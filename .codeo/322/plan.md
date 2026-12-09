@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The plan is approved and written (`docs/plans/2026-12-09-user-facing-wiki-322.md`, with `docs/wiki.md`; both unstaged). Q9 (#294) and Q10 (#325) are answered and recorded in the footprint. Re-running the overlap check found two more: the exact path `tests/fixtures/agy/README.md` with #325 (Q11) and #326, which is also changing the review script and four agy documents (Q12). `## Outcome` stays pending until they are answered.
+Planned: the plan is `docs/plans/2026-12-09-user-facing-wiki-322.md` with its reference doc `docs/wiki.md`, approved and left unstaged. Nothing is open; the leases `skill:close` and `skill:wiki` are held. The next step is `/codeo:implement`.
 
 ## Questions
 
@@ -187,6 +187,32 @@ Found during exploration:
 - #294 (`feat/294-run-live-checks-post-merge`, kbajpai, at `init` with its plan questions open) has no footprint yet and has changed no file. Its title suggests it will also edit `skills/close/SKILL.md`. The overlap check comes with the footprint, later in this step, and may add a question then.
 - This plan will touch several skills (`close`, `doctor`, and `wiki` if Q4 is A), so its footprint will name `exclusive: skill:close`, `skill:doctor` and `skill:wiki`.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-09-user-facing-wiki-322.md` (unstaged, approved 2026-12-09) |
+| Reference doc | `docs/wiki.md` (written with the plan, unstaged; Task 9 finishes it) |
+| Shape | both: an executable plan under `docs/plans/` with a `**Spec:**` line pointing at the reference doc |
+
+**Decisions** (Q1-Q8, each the recommended option):
+- **Switch:** a new key `wiki.publish` (default `false`); `modules: ["wiki"]` keeps meaning hand-written pages in the repository and stays off here. This departs from the issue's Configuration line, which the plan and the changelog say.
+- **General mechanism:** the page list and per-page briefs come from the overlay `.codeo/overlays/wiki.md` (section `pages`), with a default list; codeo's own list is this repository's overlay. This settles the issue's open question: the skill is available to any project that installs codeo, off by default.
+- **agy's cue:** the engineer's yes to the offer, given after the manifest, runs agy; a second yes gates the push. `docs/review-engine.md`'s "only the engineer's words turn agy on" stays true.
+- **Where it runs:** a new home-only skill `/codeo:wiki` (on demand, and the first publish) plus step 13a of `/codeo:close`, which never fails the close. This settles the issue's second open question: the first publish is a separate on-demand run.
+- **Sources:** `README.md`, top-level pages under `docsDir`, each skill's name and description, read from `origin/<base>`; never `docs/plans/`, `.codeo/` or a dossier-headed file (`docs/dossier.md` is left out).
+- **Update in place** (`--fresh` regenerates); a **mirror** of the produced set; **script checks, then Claude's notes beside the diff**, Claude edits nothing; answers *publish*, *regenerate*, *discard*.
+- **agy writes nothing:** plan mode, scratch directory, answers JSON; `wiki.sh` writes the pages. Gemini's `--add-dir` with `accept-edits` is rejected.
+- **First publish** is the plan's last task, after the engineer saves a first wiki page and signs agy in; the plan opens with a short real-agy spike (Task 1) that decides one call versus one call per page.
+
+**Options rejected:** Gemini's write-access design; Claude drafting with agy reviewing; a model-free sync; turning on `modules: ["wiki"]`; a close-only step with no on-demand skill.
+
+**Documentation the plan changes:** new `docs/wiki.md`; `docs/skills.md`, `docs/skills-inventory.md`, `docs/review-engine.md`, `docs/configuration.md`, `docs/extension-points.md`, `docs/troubleshooting.md`, `docs/handoff.md`, `docs/setting-up.md`, `README.md`.
+
+**Intake questions resolved here:** both of init.md's open questions (general availability; first publish separate from the close).
+
+**Overlaps** (all answered *proceed and coordinate*, recorded in `sequenced:`): #294 on `docs/setting-up.md` (Q9), #325 on the agy fixtures and `docs/review-engine.md` (Q10, Q11), #326 on the review script, its config keys and four agy documents (Q12). Leases taken: `skill:close`, `skill:wiki`.
+
 ### Footprint
 
 ```
@@ -196,10 +222,6 @@ exclusive:  skill:close, skill:wiki
 sequenced:  beside #294 — docs/setting-up.md, one doctor-table row, edited last after a rebase (Q9); beside #325 — docs/review-engine.md, tests/agy-fixtures.test.sh, tests/fixtures/agy/**; additions only, review-engine edit last after a rebase (Q10); beside #325 — tests/fixtures/agy/README.md, one table row (Q11); beside #326 — scripts/review.sh, lib/config-keys.tsv, lib/env.sh, docs/configuration.md, docs/review-engine.md, docs/skills.md, docs/skills-inventory.md, tests/agy-cue.test.sh, tests/agy-fixtures.test.sh, tests/fixtures/agy/**, tests/fixtures/skills-inventory.rules.sha256; one self-contained review.sh block, hash regenerated last after a rebase (Q12)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-09 — Q1-Q8 raised · cost: codeo 1.1.0 · 3m · fable-5-2 125k in + 1.1M cached / 14k out
@@ -207,3 +229,4 @@ _Pending — written at the hand-off._
 - 2026-12-09 — plan approved and written; footprint committed; overlap with #294 raised as Q9 · cost: codeo 1.1.0 · 34m · sonnet-5-5 174k in + 2.4M cached / 34k out
 - 2026-12-09 — Q9 answered; overlap with #325 raised as Q10 · cost: codeo 1.1.0 · 35m · sonnet-5-5 178k in + 3.2M cached / 37k out
 - 2026-12-09 — Q10 answered; overlaps with #325 (README) and #326 raised as Q11, Q12 · cost: codeo 1.1.0 · 86m · sonnet-5-5 182k in + 4M cached / 41k out
+- 2026-12-09 — planned: docs/plans/2026-12-09-user-facing-wiki-322.md · cost: codeo 1.1.0 · 1m · sonnet-5-5 5k in + 1.2M cached / 6k out
