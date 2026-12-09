@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. Plan `docs/plans/2026-12-09-live-checks-post-merge-294.md` is committed (`037a15c`); the branch already contained `origin/main` and `overlap.sh` printed nothing. **Tasks 1, 2, 3 and 4 are done** (below; Task 2's proof is not met: 2 FAIL, both stale script checks). Tasks 5-6 are marked `Runs on: the engineer's host`, so they cannot run in this container; they wait on Q1. Tasks 7-10 depend on their output and on Q2. No code is written: the plan changes none, and the build (`true`) is the configured suite's `build`.
+Round 1. Plan `docs/plans/2026-12-09-live-checks-post-merge-294.md` is committed (`037a15c`); the branch already contained `origin/main` and `overlap.sh` printed nothing. **Tasks 1, 2, 3, 4, 6 and 8 are done and Task 5 was skipped** (below; Task 2's proof is not met: 2 FAIL, both stale script checks). Tasks 2-6 were marked `Runs on: the engineer's host`, so they cannot run in this container; they wait on Q1. Tasks 7-10 depend on their output and on Q2. No code is written: the plan changes none, and the build (`true`) is the configured suite's `build`.
 
 ## Questions
 
@@ -23,11 +23,24 @@ Round 1. Plan `docs/plans/2026-12-09-live-checks-post-merge-294.md` is committed
 **Options:** paste the output of each task you have run, saying which you skipped (a skipped host keeps its "not verified" line) · run them later and re-invoke `/codeo:implement` · none can be run now.
 
 **Answer:**
+Answered by the runs: Tasks 2, 3, 4 and 6 were run on a Linux host, a Mac, a WSL2 distribution and the Linux host's home container; Task 5 was not run (see Task 5). Scratch issues #332 and #333 were created by the engineer for the runs.
 
 ### Q2 — May I post to #294 now?
 
 **Why it matters:** Task 9 (the footprint decision, with its evidence) does not depend on any host run, and Task 7 posts the output of Tasks 1-6 and ticks the issue body's boxes. Both publish to the issue.
 **Options:** post Task 9 now and Task 7 once Q1's output is in · post both only after Q1 is answered · do not post; keep it all in this dossier.
+
+**Answer:**
+
+### Q3 — File the defects found, as five issues?
+
+**Why it matters:** the issue's Out of Scope says each defect is its own issue, and acceptance criterion 1 wants "a link to the defect issue it produced". Filing creates issues on `kbajpai/codeo`, so it is outward-facing. Proposed grouping (each filed with `/codeo:issue`, with the verbatim output from the Notes below):
+1. `tests/serve-live.sh` and `.devcontainer/README.md:404` expect the pre-pool output: the ping check wants a bare `serve: ok` (the answer is `<host>: serve: ok`), the second-start check wants `serve: failed:` (the answer is `home-launch: refused: #<N> is already on <host> (…)`).
+2. `tests/serve-live.sh` prints `ok preconditions` with no valid `gh` login and with no `sshd`, then fails five to six checks that follow from it.
+3. The tracking comment is not updated after a resumed `/codeo:init #333` (three `could not update tracking comment` lines; the Linux rows are missing), although the container login can write the comment.
+4. `codeo home` on WSL2 builds from the local checkout while on a feature branch, against `docs/quickstart.md` and `choose_context`.
+5. `tests/home-launch.test.sh` fails in the full suite in the dev container on an unmodified tree (`2 sleep process(es) left behind`), and `home-guard.test.sh` failed once.
+**Options:** file all five · file only 1-3 · file none and keep them in this dossier.
 
 **Answer:**
 
@@ -51,6 +64,52 @@ ok ruleset-claims: no active branch ruleset blocks codeo-claim/** or codeo-live/
 ```
 
 Proof of done: `check` exit 0, and seven `ok ruleset*` rows (`ruleset`, `-base`, `-review`, `-bypass`, `-branches`, `-tags`, `-claims`). This is the #194 Task 15 / #201 Task 9 checkbox; it matches what #310 recorded on 2026-12-08, with no drift since #293 and #319.
+
+### Task 5 — pool rotation over SSH: not run (2026-12-09)
+
+Skipped on the engineer's say-so in this session (optional in the plan). Reasons recorded: it needs the Mac and WSL2 reachable over SSH from the Linux host, and the Mac's throwaway container was refused (`Permission denied (publickey)`) by the pool's `linux` host in the Task 3 run. The docs keep "not verified" for a pool rotation that ends on the Mac or on WSL2.
+
+### Task 6 — image drift and the BuildKit remote export, recorded (2026-12-09)
+
+On the Linux host, in the clone on `feat/294-run-live-checks-post-merge`, outside the home container:
+
+```
+$ CODEO_REPO_URL=https://github.com/kbajpai/codeo.git codeo home --rebuild
+codeo-container: building codeo-dev:codeo-kbajpai-home from https://github.com/kbajpai/codeo.git#main:.devcontainer (the remote: CODEO_REPO_URL is set)
+ => exporting to client directory
+ => => copying files 581.43kB
+ ...
+codeo-container: built from 7e94a82b6d38, Dockerfile 322bee073341
+$ docker image inspect codeo-dev:codeo-kbajpai-home --format "{{json .Config.Labels}}"
+{"codeo.dockerfile.sha256":"322bee07334190f31a141e7cfed6f3430d1f82bd317e68f63bad0f4c36b1641c","codeo.ref":"7e94a82b6d38c81766338967be84df17273f55de",...}
+```
+
+BuildKit's `-o type=local` export of a remote context works; no `note: could not fetch` line. In the new home container (`/workspaces/codeo-home`):
+
+```
+$ bash .devcontainer/scripts/image-check.sh
+match: the Dockerfile matches the image's (322bee073341, built from 7e94a82b6d38c81766338967be84df17273f55de)
+$ bash scripts/doctor.sh 2>&1 | grep -i image
+ok image: the Dockerfile matches the image's (322bee073341, built from 7e94a82b6d38c81766338967be84df17273f55de)
+$ echo "# drift check" >> .devcontainer/Dockerfile
+$ bash .devcontainer/scripts/image-check.sh
+mismatch: the image was built from a different Dockerfile than this clone's (image 322bee073341, built from 7e94a82b…; clone f594754e0369): rebuild it with codeo home --rebuild
+$ bash scripts/doctor.sh 2>&1 | grep -i image
+fail image: the image was built from a different Dockerfile than this clone's (image 322bee073341, …; clone f594754e0369): rebuild it with codeo home --rebuild
+$ git checkout .devcontainer/Dockerfile; git status --short     (prints nothing)
+```
+
+Deviations from the plan's text: the image is `codeo-dev:codeo-kbajpai-home` (the plan says `codeo-dev:codeo-home`); the checks ran through `image-check.sh` and `scripts/doctor.sh`, the script behind `/codeo:doctor`, because Claude was not signed in in the home container; the doctor rows read `ok image: …` / `fail image: …` with `match:` / `mismatch:` text. Proof of done met: the `codeo.dockerfile.sha256` label is 64 hex characters.
+
+### Task 8 — docs, done (2026-12-09)
+
+Edited, committed separately from this dossier: `.devcontainer/README.md` (the keychain sentence, the macOS and WSL2 paragraphs), `docs/setting-up.md`, `docs/quickstart.md`. `.devcontainer/README.md` keeps the literal `not verified` for what no run covered, so `tests/host-launch.test.sh:541` is unchanged. `CHANGELOG.md:79` is released history and untouched.
+
+Proof: `bash tests/host-launch.test.sh` exits 0. `bash tests/run.sh` exits **1** in this container, and does so on the unmodified tree too (stashed edits): `home-launch.test.sh` fails `t_a_hung_docker_host_is_abandoned_and_the_next_host_starts: 2 sleep process(es) left behind` in the full suite and passes alone (three runs), and `home-guard.test.sh` failed once on the unmodified tree. The container shows seven `sleep infinity` processes from other containers, which the test may be counting; not confirmed. The plan's proof for Task 8 is therefore met for the test that pins the edited wording and not for the whole suite.
+
+Further defect candidates for Task 10:
+- `codeo home` on WSL2 built from `the local checkout` while the clone was on `feat/294-run-live-checks-post-merge`; `docs/quickstart.md` and `choose_context` (`.devcontainer/codeo-container.sh:402-432`) say a checkout off the base branch builds from the remote. Unexplained.
+- `tests/home-launch.test.sh` fails in the full suite in this container on an unmodified tree (above).
 
 ### Task 4 — WSL2, recorded (2026-12-09)
 
