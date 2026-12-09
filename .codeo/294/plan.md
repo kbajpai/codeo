@@ -25,6 +25,7 @@ Round 1. Exploration is done and brainstorming has run; nothing is drafted until
 **Options:** record by reference to #310 and tick it, no new run · re-run `bash tools/rulesets.sh check` and `/codeo:doctor` once and record that output (recommended: two read-only commands) · re-run `apply` too.
 
 **Answer:**
+Re-run `bash tools/rulesets.sh check` and `/codeo:doctor` once and record that output (the recommended option; "go with your picks", 2026-12-09). No `apply`.
 
 ### Q2 — Which real hosts do you have, and where does each run happen?
 
@@ -32,6 +33,7 @@ Round 1. Exploration is done and brainstorming has run; nothing is drafted until
 **Options:** all three, each run locally on its own host · Linux host with the Mac and WSL2 over SSH via `--pool` · only some of them (name which; the others stay "not verified" and their docs lines are left alone).
 
 **Answer:**
+My pick, since the engineer named none: one task per host, each run locally on its own host (Linux, Mac, WSL2), and a platform whose task is not run keeps its "not verified" line. The `--pool` rotation run from Linux is a separate optional task. (The engineer said "go with your picks"; correct this if the hosts differ.)
 
 ### Q3 — Which spare issues and branches for the real `/codeo:init` and the pool rotation check?
 
@@ -39,6 +41,7 @@ Round 1. Exploration is done and brainstorming has run; nothing is drafted until
 **Options:** name two throwaway issue numbers and their branches · have the plan add a task that files and initialises two scratch issues first (more work, and it creates issues) · skip the real start and run only the stubbed-host checks.
 
 **Answer:**
+My pick, since no issue was named: the plan does not file or initialise anything. The Linux task and the pool task take `<issue A>`/`<branch A>` and `<issue B>`/`<branch B>` that the engineer supplies at run time (two throwaway issues whose branches are on origin and hold `.codeo/<issue>/init.md`); the engineer removes each container with `codeo rm <issue>` afterwards.
 
 ### Q4 — The docs say `serve-live.sh` "has run on a Linux host alone", but no dossier shows a run. Has it?
 
@@ -46,6 +49,7 @@ Round 1. Exploration is done and brainstorming has run; nothing is drafted until
 **Options:** it has run on Linux (say when and where) · it has not; treat Linux as unverified until this run (recommended unless you remember otherwise).
 
 **Answer:**
+It has not; Linux counts as unverified until this run (the recommended option). Both sentences are rewritten to match what is observed.
 
 ### Q5 — Where are the results recorded?
 
@@ -53,6 +57,7 @@ Round 1. Exploration is done and brainstorming has run; nothing is drafted until
 **Options:** one comment per check with the command output, plus a task that ticks the body's checkboxes and posts the footprint decision (recommended; mirrors #112's Task 6) · comments only, you tick the boxes by hand · results only in `.codeo/294/implement.md`, nothing posted to the issue.
 
 **Answer:**
+One comment per check with the command output, plus a task that ticks the body's checkboxes and posts the footprint decision (the recommended option). Both are posted only at the engineer's go-ahead in `/codeo:implement`, as they publish to the issue.
 
 ### Q6 — Run `codeo home --rebuild` from this feature branch's checkout?
 
@@ -60,6 +65,7 @@ Round 1. Exploration is done and brainstorming has run; nothing is drafted until
 **Options:** run from the #294 branch checkout on the Linux host (recommended) · run from `main` and accept that the export is not exercised · run both and record both.
 
 **Answer:**
+Run from the #294 branch checkout on the Linux host (the recommended option), so the remote-context export is exercised.
 
 ### Q7 — Footprint decision: accept the misses, or add a check to `/codeo:plan`?
 
@@ -67,6 +73,7 @@ Round 1. Exploration is done and brainstorming has run; nothing is drafted until
 **Options:** accept as is, recorded with this evidence (recommended) · accept, and file a `/codeo:issue` for a plan-step check so the work is tracked, not done here · add the check in this issue (widens scope; I would not).
 
 **Answer:**
+Accept the misses, recorded with the evidence under Q7 (the recommended option). No `/codeo:plan` change; the plan does not file a follow-up issue.
 
 ### Q8 — Plan shape: one verification plan that also edits the docs, or checks only?
 
@@ -74,6 +81,7 @@ Round 1. Exploration is done and brainstorming has run; nothing is drafted until
 **Options:** one plan under `docs/plans/` with host tasks first, a record task, then conditional doc tasks (recommended) · host tasks and recording only; the doc updates become a follow-up once results exist.
 
 **Answer:**
+One plan under `docs/plans/` with host tasks first, a record task, then conditional doc tasks (the recommended option). Defects found are filed with `/codeo:issue`, never fixed here.
 
 ## Notes
 
