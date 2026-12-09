@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Plan approved and written to `docs/plans/2026-12-09-agy-read-only-boundary-325.md` (unstaged). `overlap.sh` found #322 sharing files with the footprint: Q7 is answered (proceed and coordinate) and Q8, the same overlap with #326, is open, so `## Outcome` stays pending until it is answered.
+Planned: the plan is `docs/plans/2026-12-09-agy-read-only-boundary-325.md`, approved and left unstaged. Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -123,6 +123,20 @@ Calls made without a question; object under any answer if one is wrong.
 
 - 2026-12-09 — Q1 spike (agy 1.5.27, this container, state removed afterwards): a workspace `.agents/hooks.json` `PreToolUse` command hook is read under `agy -p` and `{"decision":"deny"}` stops `write_file`, `read_file` and `run_command`; the hook sees `toolCall.name`/`args`; per the changelog a failing hook fails open. `--mode auto` is unavailable for this account. The container, user-namespace and `--sandbox` candidates cannot run in this container.
 
+## Outcome
+
+Plan: `docs/plans/2026-12-09-agy-read-only-boundary-325.md`, unstaged, approved by the engineer 2026-12-09. Shape: an implementation plan under `docs/plans/`; the findings note (`docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md`) is written by `/codeo:implement` from the recorded canary results. No reference doc under `docs/`, because the decision lives in the note and the Limits page.
+
+**Decisions.** Four candidates, each with a canary script mode and a recorded result file (Q6): second OS user, `hooks.json` hook adapter, agy's own `--sandbox` and permission rules, container with a read-only mount. Only kernel-enforced mechanisms can be recommended as the boundary; hook and CLI rules are recorded as layers (Q2). Mechanism probes without agy plus agy probes, in both profiles. Q1 spike run here: the hook exists and is honoured under `agy -p`, fails open on error; container, user namespaces and `--sandbox` cannot run in this container. The sign-in token is copied or mounted for the run and removed (Q4). The container canary is run by the engineer on the Mac as `bash tests/fixtures/agy/boundary-canary.sh container` (Q3). The follow-up issue is drafted in the note and filed by the engineer in the home checkout before `/codeo:qc` (Q5).
+
+**Options rejected.** Recommending any candidate that passes its canaries (Q2 B); results in the note only, scripts not kept (Q6).
+
+**Documentation pages.** `docs/review-engine.md` (Limits, Deferred work, banner, Contents) and `tests/fixtures/agy/README.md`; `changelog.d/325.md`. Others checked and unchanged.
+
+**Intake questions resolved here.** The open question at intake, whether a boundary short of a container or a second user exists: partly. A `hooks.json` hook adapter exists and works under `-p`, but it is agy's own enforcement and fails open on a hook error; `--sandbox` could not be started in this container.
+
+**Overlaps.** #322 (Q7) and #326 (Q8), both proceed and coordinate; this branch is the one to merge first. No exclusive resource is touched.
+
 ### Footprint
 
 ```
@@ -132,10 +146,7 @@ exclusive:  none
 sequenced:  beside #322 — docs/review-engine.md, tests/agy-fixtures.test.sh, tests/fixtures/agy/README.md (Q7); beside #326 — docs/review-engine.md, tests/agy-fixtures.test.sh, tests/review-docs.test.sh, tests/fixtures/agy/** (Q8)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-09 — explored; Q1-Q6 raised · cost: codeo 1.1.0 · 2m · fable-5-2 92k in + 834k cached / 12k out
+- 2026-12-09 — Q1-Q6 answered, spike run, plan approved; Q7 and Q8 overlaps answered (proceed and coordinate), planned: docs/plans/2026-12-09-agy-read-only-boundary-325.md · cost: codeo 1.1.0 · 0m · sonnet-5-5 201 in + 284k cached / 787 out
