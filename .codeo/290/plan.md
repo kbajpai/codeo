@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2, after `qc.md` round 1 sent the change back (F1 blocking, the plan's). A second plan is drafted for review at `.codeo/290/plan-draft.md` (uncommitted by design): it corrects Task 7's CODEOWNERS rule (F1), leaves another login's legacy-named container alone (F2), adds the six paths to the footprint (F3) and carries F4-F8 as tasks. No question is open: each decision follows the fix `qc.md` names, and the draft's Decisions table lists what was rejected. No other workflow is in flight. Next: the engineer approves, changes or rejects the draft.
+Planned, round 2: the plan is approved and written (`docs/plans/2026-12-09-close-authorization-audit-gaps-290-round-2.md`, unstaged); no question is open and the five `skill:` leases are held. Next: review and commit the plan, then `/codeo:implement`.
 
 ## Questions
 
@@ -244,14 +244,6 @@ for a `settings.json`-shaped string it quoted from the repo's own docs; nothing 
 - 2026-12-08 — plan approved by the engineer ("Approved"); written to `docs/plans/2026-12-08-close-authorization-audit-gaps-290.md`, unstaged.
 
 
-### Footprint
-
-```
-files:      scripts/intake.sh, scripts/lock.sh, scripts/github.sh, scripts/cleanup.sh, scripts/live.sh, scripts/doctor.sh, hooks/home-guard.sh, hooks/subagent-model.sh, skills/implement/SKILL.md, skills/plan/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.sbx/codeo-sandbox.sh, templates/containers/.codeo/overlays/cleanup.md, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/codeo-container.sh, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, .sbx/README.md, .codeo/overlays/cleanup.md, docs/handoff.md, docs/troubleshooting.md, docs/home-checkout.md, docs/installing.md, docs/dossier.md, docs/skills.md, docs/release-checklist.md, tests/intake-lease.test.sh, tests/intake.test.sh, tests/lock-verify.test.sh, tests/identity.test.sh, tests/github.test.sh, tests/cleanup.test.sh, tests/cleanup-skill.test.sh, tests/live.test.sh, tests/doctor.test.sh, tests/home-guard.test.sh, tests/subagent-model.test.sh, tests/owner.test.sh, tests/codeo-command.test.sh, tests/codeo-pool.test.sh, tests/cmd-mode.test.sh, tests/sandbox.test.sh, tests/host-launch.test.sh, tests/serve.test.sh, tests/close-removal.test.sh, tests/script-help.test.sh, tests/codeo-help.test.sh, tests/env-allow.tsv, tests/implement-skill.test.sh, tests/plan-skill.test.sh, tests/qc-skill.test.sh, tests/close-skill.test.sh, changelog.d/290.md, docs/plans/2026-12-08-close-authorization-audit-gaps-290.md, docs/first-workflow.md, docs/quickstart.md, skills/cleanup/SKILL.md, tests/live-signal.test.sh, tests/lock.test.sh, tests/manpage.test.sh, docs/plans/2026-12-09-close-authorization-audit-gaps-290-round-2.md
-wiki:       none
-exclusive:  skill:implement, skill:plan, skill:qc, skill:close, skill:cleanup
-sequenced:  beside #308 — tests/sandbox.test.sh, tests/codeo-command.test.sh, tests/host-launch.test.sh, tests/serve.test.sh (Q8); beside #308 — glob:tests/codeo-command.test.sh, glob:tests/codeo-help.test.sh, glob:tests/host-launch.test.sh, glob:tests/sandbox.test.sh, glob:tests/serve.test.sh (Q10); beside #302 — docs/skills.md, glob:docs/skills.md (Q9)
-```
 
 ## Outcome
 
@@ -278,6 +270,32 @@ sequenced:  beside #308 — tests/sandbox.test.sh, tests/codeo-command.test.sh, 
 
 **Leases taken:** `skill:implement`, `skill:plan`, `skill:qc`, `skill:close`, `skill:cleanup`. `overlap.sh 290` prints nothing and `overlap.sh --outside 290` prints nothing.
 
+### Round 2
+2026-12-09
+(send-back from qc.md round 1)
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-09-close-authorization-audit-gaps-290-round-2.md` (unstaged, for the engineer's review); it corrects the first plan's Task 7 rule and the `resolve_name` clause of its Task 23, everything else of the first plan stands as built |
+| Shape | a plan under `docs/plans/`; no reference doc |
+| Tasks | 7: (1) `/.github/` owned only when `.github/CODEOWNERS`, a direct child and a `workflows/` file are all owned, with the three CODEOWNERS texts QC named as tests (F1); (2) a legacy-named container labelled for another login is left alone, an unlabelled one still refused (F2); (3) `took` comment, old-lease and own-volume wording (F4, F8); (4) home guard silent without `jq` where there is no `role.sh` (F5); (5) `codeo list` man page and help (F6); (6) `codeo rm` skips the gate on a kept volume and records every override owner (F7); (7) the whole suite and stamp checks |
+
+**Decisions** (approved by the engineer, "Approved"; no question was raised, each follows the fix `qc.md` names): F1 all three sample files; F2 restore the base behaviour, rejecting keeping the refusal and an override-only pick; F3 the six paths and this plan file added to the footprint, no code; F4 fix the comment, rejecting fail-closed (the lease is already published); F5 change the code, rejecting a page change; F6 change the wording, rejecting a filter on the repository label; F7 and F8 as the findings say.
+
+**Documentation pages the plan changes:** `docs/troubleshooting.md`, `docs/handoff.md`, `changelog.d/290.md`, the `codeo` man page and help. No wiki page (no `wiki` module).
+
+**Issues filed:** none. The promised follow-ups still wait for `/codeo:issue` in a checkout the role check allows: pinning and verifying downloads and base images; `hooks/subagent-model.sh` exiting non-zero without `jq`; a foreign or unlabelled legacy-named container hidden from `list` and `rm` detection.
+
+**Leases held:** `skill:implement`, `skill:plan`, `skill:qc`, `skill:close`, `skill:cleanup`. `overlap.sh 290` and `overlap.sh --outside 290` print nothing.
+
+### Footprint
+
+```
+files:      scripts/intake.sh, scripts/lock.sh, scripts/github.sh, scripts/cleanup.sh, scripts/live.sh, scripts/doctor.sh, hooks/home-guard.sh, hooks/subagent-model.sh, skills/implement/SKILL.md, skills/plan/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, templates/containers/.devcontainer/codeo, templates/containers/.devcontainer/codeo.1, templates/containers/.devcontainer/codeo-container.sh, templates/containers/.devcontainer/codeo-serve.sh, templates/containers/.devcontainer/codeo-pool.sh, templates/containers/.sbx/codeo-sandbox.sh, templates/containers/.codeo/overlays/cleanup.md, templates/containers.manifest, .devcontainer/codeo, .devcontainer/codeo.1, .devcontainer/codeo-container.sh, .devcontainer/codeo-serve.sh, .devcontainer/codeo-pool.sh, .devcontainer/README.md, .sbx/codeo-sandbox.sh, .sbx/README.md, .codeo/overlays/cleanup.md, docs/handoff.md, docs/troubleshooting.md, docs/home-checkout.md, docs/installing.md, docs/dossier.md, docs/skills.md, docs/release-checklist.md, tests/intake-lease.test.sh, tests/intake.test.sh, tests/lock-verify.test.sh, tests/identity.test.sh, tests/github.test.sh, tests/cleanup.test.sh, tests/cleanup-skill.test.sh, tests/live.test.sh, tests/doctor.test.sh, tests/home-guard.test.sh, tests/subagent-model.test.sh, tests/owner.test.sh, tests/codeo-command.test.sh, tests/codeo-pool.test.sh, tests/cmd-mode.test.sh, tests/sandbox.test.sh, tests/host-launch.test.sh, tests/serve.test.sh, tests/close-removal.test.sh, tests/script-help.test.sh, tests/codeo-help.test.sh, tests/env-allow.tsv, tests/implement-skill.test.sh, tests/plan-skill.test.sh, tests/qc-skill.test.sh, tests/close-skill.test.sh, changelog.d/290.md, docs/plans/2026-12-08-close-authorization-audit-gaps-290.md, docs/first-workflow.md, docs/quickstart.md, skills/cleanup/SKILL.md, tests/live-signal.test.sh, tests/lock.test.sh, tests/manpage.test.sh, docs/plans/2026-12-09-close-authorization-audit-gaps-290-round-2.md
+wiki:       none
+exclusive:  skill:implement, skill:plan, skill:qc, skill:close, skill:cleanup
+sequenced:  beside #308 — tests/sandbox.test.sh, tests/codeo-command.test.sh, tests/host-launch.test.sh, tests/serve.test.sh (Q8); beside #308 — glob:tests/codeo-command.test.sh, glob:tests/codeo-help.test.sh, glob:tests/host-launch.test.sh, glob:tests/sandbox.test.sh, glob:tests/serve.test.sh (Q10); beside #302 — docs/skills.md, glob:docs/skills.md (Q9)
+```
 
 ## Log
 
@@ -286,3 +304,4 @@ sequenced:  beside #308 — tests/sandbox.test.sh, tests/codeo-command.test.sh, 
 - 2026-12-08 — plan approved and written; footprint committed; Q9-Q10 raised (overlap with #302, #308) · cost: codeo 1.1.0 · 13m · sonnet-5-5 64k in + 2.2M cached / 56k out
 - 2026-12-08 — planned: docs/plans/2026-12-08-close-authorization-audit-gaps-290.md · Q9-Q10 answered, leases taken, outcome written; `engineering:*` skills not used (not listed; the plan's Decisions table carries the options) · cost: codeo 1.1.0 · 15m · sonnet-5-5 69k in + 3.2M cached / 61k out
 - 2026-12-09 — round 2 after `qc.md` round 1: draft for review at `.codeo/290/plan-draft.md` (uncommitted by design), no question raised; `engineering:*` skills not used (not listed) · cost: codeo 1.1.0 · 3m · fable-5-2 146k in + 1.3M cached / 17k out
+- 2026-12-09 — planned: docs/plans/2026-12-09-close-authorization-audit-gaps-290-round-2.md · round 2 approved, footprint pushed, leases held; `engineering:*` skills not used (not listed) · cost: codeo 1.1.0 · 4m · fable-5-2 147k in + 1.6M cached / 18k out · sonnet-5-5 141k in + 349k cached / 3k out
