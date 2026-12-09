@@ -2275,13 +2275,10 @@ for verb in take release steal; do
     hosted_world override alice; hosted_args "$verb"; hosted_setup "$verb"
     before=$(git -C "$o" rev-parse codeo/intake)
     CODEO_LEASE_STALE_SECONDS=0 hosted run_full "$c" "${args[@]}"
-    if [[ $verb == steal && $status -ne 0 ]]; then
-        # A steal still meets the age and liveness rules; only the identity gate is under test.
-        case "$err" in *"is not yours to change"*) assert_eq "no identity refusal" "" "$err" ;; esac
-    else
-        assert_eq "exit" 0 "$status"
-        [[ $before != "$(git -C "$o" rev-parse codeo/intake)" ]] || assert_eq "origin moved" moved unchanged
-    fi
+    assert_eq "exit" 0 "$status"
+    [[ $before != "$(git -C "$o" rev-parse codeo/intake)" ]] || assert_eq "origin moved" moved unchanged
+    # A steal's positive outcome: the lease it took over is archived under stolen/.
+    [[ $verb != steal ]] || assert_contains "stolen record" "stolen/dev-" "$(leases_on "$o")"
 done
 
 case_desc="hosted_take_with_another_logins_override_refuses"
