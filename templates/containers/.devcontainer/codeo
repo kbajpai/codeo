@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 80
+# codeo-template: 81
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -529,8 +529,7 @@ DESCRIPTION
   From the @CODENAME@-home clone, take issue N through its steps: keychain, home, branch, board, init,
   verify, container. A failed step prints codeo: go: <step>: <reason> (an init or verify failure
   adds the run's result text, indented) and the later steps do not run. It ends by printing the
-  kind and name (container: @CODENAME@-<owner>-<N>, or @CODENAME@-<N> for a container made before
-  owners) and the branch.
+  kind and name (container: @CODENAME@-<owner>-<N>) and the branch.
 
 OPTIONS
   --container  start a dev container
@@ -2981,7 +2980,7 @@ It is the container \fBcodeo shell home\fR opens a shell in.
 \fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-override\fR \fIwords\fR]
 Start a dev container (\fB@CODENAME@\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
 The owner is your GitHub login, read with \fBgh api user\fR, so \fBgh\fR must be signed in on the host; the volume has the container's name, the image is \fB@CODENAME@\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fB@CODENAME@\-\fIN\fR.
-A container made before owners (\fB@CODENAME@\-\fIN\fR) is found when its owner label is your login; one with no owner label, or another owner's, is refused, and so is a volume with no owner label.
+A container named \fB@CODENAME@\-\fIN\fR is found only when its owner label is your login; one with no owner label, or another owner's, is refused, and so is a volume with no owner label. Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
 \fB\-\-override\fR \fIwords\fR, with \fB\-\-rebuild\fR, rebuilds another owner's container; see \fBcodeo rm\fR.
 \fB\-\-rebuild\fR builds the new image before it removes the old container.
 Without \fIbranch\fR codeo looks the branch up on origin.
