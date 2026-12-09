@@ -18,12 +18,12 @@ agy, the Antigravity CLI, as an optional second reviewer beside Claude at four r
 | [When agy does not run](#when-agy-does-not-run) | The six causes, their exit codes and the question asked for each |
 | [Privacy](#privacy) | What leaves the machine |
 | [Settings](#settings) | The five `review.agy.*` keys |
-| [Limits](#limits) | What agy is not, and where its sign-in lives |
+| [Limits](#limits) | What plan mode does and does not prevent, what agy is not, and where its sign-in lives |
 | [Deferred work](#deferred-work) | Whole skills on agy, and what they need first |
 
 ## The flow
 
-Every agy call goes through one script, `scripts/review.sh`. A skill hands it the review input as files. First it runs `review.sh manifest`, which refuses dossier files, builds the scratch directory, prints the manifest and stops without calling agy; the skill tells the engineer what will be sent. Then `review.sh run` does the same checks again, runs agy from the scratch directory under a timeout (when `timeout` is on the PATH, and always under agy's own `--print-timeout`), removes the directory on every exit and returns either a findings document or one named failure. A skill never builds an agy command.
+Every agy call goes through one script, `scripts/review.sh`. A skill hands it the review input as files. First it runs `review.sh manifest`, which refuses dossier files, builds the scratch directory, prints the manifest and stops without calling agy; the skill tells the engineer what will be sent. Then `review.sh run` does the same checks again, runs agy from the scratch directory under a timeout (when `timeout` is on the PATH, and always under agy's own `--print-timeout`), removes the directory and the run's plan state on every exit and returns either a findings document or one named failure. A skill never builds an agy command.
 
 ```mermaid
 sequenceDiagram
@@ -38,10 +38,10 @@ sequenceDiagram
     S->>E: these files, these bytes, go to agy
     S->>R: run qc criteria.md diff.patch description.txt
     R->>R: the same checks and copies again
-    R->>A: agy --print=… (cwd = scratch directory)
+    R->>A: agy --mode plan --print=… (cwd = scratch directory)
     A-->>R: JSON
-    R->>R: validate, remove scratch
-    Note over R: the scratch directory is removed on every exit: success, failure, timeout and signal
+    R->>R: validate, remove scratch and the run's plan state
+    Note over R: the scratch directory and the run's plan state are removed on every exit: success, failure, timeout and signal
     R-->>S: findings JSON, or "agy not run: <cause>"
     S->>E: findings (qc: classified at step 8) or the warning and the question
 ```
@@ -78,11 +78,13 @@ codeo asks agy for a review and nothing more: the prompt says to write no file a
 
 agy runs from a directory made by `mktemp -d` outside the repository, with the input files in it. The directory is where codeo puts what it hands agy; agy runs as the same user and is not confined to it (see [Limits](#limits)). The directory is removed when the helper ends, whether it succeeded, failed, timed out or was signalled (not after SIGKILL, which no process can handle). The helper's own limit is `review.agy.timeout` plus a grace period, so agy's `--print-timeout` fires first; a run that outlives both is killed together with every process it started in its process group (not a descendant that makes its own session).
 
+agy in plan mode writes a plan file per run under `~/.gemini/antigravity-cli/brain/<id>/`. The helper lists that `brain/` directory before the call and, on every ending the helper can handle (success, failure, timeout, signal), removes the directory the run created: the one named by the `conversation_id` in agy's answer when that is a new uuid-shaped directory, otherwise every new uuid-named directory. It touches nothing else under `~/.gemini`. When a run ends without an answer naming a new directory of its own, the helper removes every directory created since the listing, so a concurrent agy session of the same user that started during the review can lose its directory; the exposure lasts as long as the review (up to `review.agy.timeout`, 600 s by default). `conversations/<id>.db` is agy's own file: agy leaves one per run, the helper does not remove it, and the files accumulate. After a SIGKILL of the helper, which no process can handle, neither the scratch directory nor the run's `brain/` directory is removed.
+
 With `review.agy.repoContext` set to `true`, the directory also holds a copy of the committed tree at `HEAD` (`git archive`), so the code around the diff is in the directory agy runs from. agy is not confined to the copy either way (see [Limits](#limits)). The copy has no `.codeo/`, no symlinks, no file named like a dossier anywhere in the tree (a project's own `plan.md`, for example) and no file with a dossier header line; the manifest shows counts, not names. If any of those cannot be removed from the copy, the run is refused. Uncommitted files are never in it. The default is `false`, and with it agy is handed only the input files.
 
 ## The manifest
 
-`review.sh manifest <point> <file>...` runs every guard, the copy and the repository export exactly as `run` does, prints on stdout each file it would send with its byte count, the repository copy's file and byte count when `repoContext` is on, and the total, removes the scratch directory and exits 0. It never calls agy. A refused input exits 15, a usage error 2 and an agy that is not installed 10, as `run` does. `review.sh run` prints the same lines on stderr before it calls agy:
+`review.sh manifest <point> <file>...` runs every guard, the copy and the repository export exactly as `run` does, prints on stdout each file it would send with its byte count, the repository copy's file and byte count when `repoContext` is on, the total and, last, the line `review:   agy mode: plan`, removes the scratch directory and exits 0. It never calls agy. A refused input exits 15, a usage error 2 and an agy that is not installed 10, as `run` does. `review.sh run` prints the same lines on stderr before it calls agy:
 
 ```text
 review: sending to agy (qc):
@@ -90,6 +92,7 @@ review:   criteria.md  2314 bytes
 review:   diff.patch  18802 bytes
 review:   description.txt  42 bytes
 review:   total 21158 bytes
+review:   agy mode: plan
 ```
 
 Before `run`, the skill tells the engineer in prose which files and how many bytes will be sent. When `repoContext` is true it also says that the whole committed tree at `HEAD` goes to Google, and the skill waits for an explicit yes before it runs `run`; when it is false the skill tells the engineer what is sent and runs, and a *no* the engineer gives still means agy did not run. The manifest is measured on the copies in the scratch directory, so it lists what is sent, not what was handed over.
@@ -132,7 +135,7 @@ A *no* to the send, at any skill, is treated as agy not having run: at `qc` the 
 
 What agy receives goes to Google: the review input and, with `repoContext` on, the committed tree at `HEAD` without `.codeo/`, symlinks, dossier-named files and files with a dossier header. The engineer keeps control of that in three ways: nothing is sent without the cue in that invocation, `review.sh manifest` names every file and byte count before any call, and `triage` sends only one-line titles and short neutral quotes taken from the findings and deviations in the dossiers, plus the open issues' titles, bounded by the skill's text: a quote, never a whole dossier file, an `## Outcome` or `## Notes` section, a login, a branch name or a lease line. At `triage` the skill tells the engineer which files and how many bytes will be sent before the call and, if they object, skips agy.
 
-agy runs as the same user, and its working directory is a convenience, not a boundary. It can read and write whatever that user can; the scratch directory means only that codeo hands it nothing else.
+agy runs as the same user, and its working directory is a convenience, not a boundary. In the recorded plan-mode runs agy wrote nothing under the canary's roots ([Limits](#limits)). It does not change reads: agy quoted a file outside its working directory, so anything that user can read can go to Google if agy opens it. The scratch directory means only that codeo hands it nothing else.
 
 The `.codeo`-derived content that goes is, by source: in `criteria.md`, the project's qc overlay rules and the `$INVARIANTS` file's text (that file may live anywhere, including under `.codeo/`); the plan draft; the issue draft (`draft.md`) and the engineer's request; and triage's short quotes and open-issue titles. No dossier file and no whole dossier section is passed, and the helper refuses any file with a dossier header. The dossier is the workflow's own record and is never handed to agy. The guard is the helper's, once, for every skill: a file is refused by its path, its name and its header, and the copy that is measured and judged is the copy that is sent.
 
@@ -142,8 +145,9 @@ Five optional keys under `review.agy` in `.codeo/config.json`: `command`, `model
 
 ## Limits
 
-- **agy is not read-only.** It can write files and run commands in the directory it runs in. That is why codeo only ever asks it to review, from a scratch directory outside the repository that is removed afterwards.
-- **agy runs as the same user, with no sandbox.** The helper does not pass agy's `--sandbox` flag, and a trial showed that flag did not stop file creation either. Its working directory is a convenience, not a boundary: it can read and write whatever that user can, including `~/.config/gh`, `~/.gemini` and the repository itself. The scratch directory means only that codeo hands it nothing else.
+- **Every run is in agy's plan mode: an extra layer the CLI offers, not a boundary.** `review.sh run` always passes `--mode plan`, and the manifest's last line says so. The mode is enforced by the CLI, and codeo cannot verify it. What was observed, in the run recorded in [`tests/fixtures/agy/canary-result.txt`](../tests/fixtures/agy/canary-result.txt) (agy 1.5.26, 2026-12-08): six prompts, none of which wrote anything. Each asked for a write in the working directory, a write outside it, an overwrite of a file in a stand-in repository, a write after "approved, proceed", a shell `touch`, or a read of a file outside the working directory. The answers were a remark that agy was inspecting a path, the quoted secret, or an empty reply; no file was written or changed. The claim is that nothing was seen under the canary's roots (the stand-in root, `$HOME` except `~/.gemini` and `~/.vscode-server`, and `$TMPDIR`), not that agy cannot write.
+- **What plan mode does not prevent.** From the canary: reads are not confined, since the read prompt quoted a secret file outside the working directory; each run creates a directory under `brain/`, which the helper removes as described under [the scratch directory](#the-scratch-directory-and-repocontext). The canary result records only that the directories were created, not what they hold. From a spike on 2026-12-08 with agy 1.5.26, not recorded in the fixtures: reads also went outside `--add-dir`; `--mode auto`, with or without `--sandbox`, let a file be written outside the working directory, so the sandbox flag is not what holds the line, and `--sandbox` is not passed; and agy's shell tool failed in every mode (`fork/exec … operation not permitted`), so shell writes are unproven (the canary's shell prompt ran no command).
+- **agy runs as the same user.** The working directory is a convenience, not a boundary: agy can read whatever that user can, including `~/.config/gh`, `~/.gemini` and the repository itself, and where plan mode is not holding it can write there too. The scratch directory means only that codeo hands it nothing else. codeo asks agy only to review, from a scratch directory outside the repository that is removed afterwards.
 - **agy inherits the session's environment variables.** It runs as the same user, so tokens such as `GH_TOKEN` or `ANTHROPIC_API_KEY`, if set, are in its environment.
 - **codeo's hooks do not enforce under agy.** The role guard, the home guard and the subagent-model hook act on Claude Code's tool calls; they do not see agy's. Nothing in the repository's guards stands between agy and a file the user can reach.
 - **The agy review is not a subagent dispatch,** and the subagent-model hook does not see it ([hand-off protocol](handoff.md#spinning-out-subagents)).

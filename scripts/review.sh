@@ -12,7 +12,8 @@
 #   review.sh run <point> <file>...
 #                               send the files to agy for a review at <point> (qc, plan, issue or
 #                               triage); agy is handed only those files, copied into a scratch directory
-#                               outside the repository, and, with repoContext, the committed tree
+#                               outside the repository, and, with repoContext, the committed tree; agy
+#                               runs in its plan mode (--mode plan), and the list ends with a line saying so
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -26,7 +27,7 @@ set -euo pipefail
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$plugin_root/lib/env.sh"
 
-# agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25. The prompt is the
+# agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25, plus --mode (accept-edits, auto, plan), which help.txt there lists too. The prompt is the
 # single argument --print=<prompt>.
 flag_model=--model
 flag_effort=--effort
@@ -34,6 +35,7 @@ flag_print_timeout=--print-timeout
 flag_json_schema=--json-schema
 flag_output_format=--output-format
 flag_print=--print
+flag_mode=--mode
 # The signed-out phrase agy prints (both streams) while it waits for a sign-in.
 signed_out_phrase='Authentication required'
 # The helper's own limit is review.agy.timeout plus this many seconds, so agy's --print-timeout
@@ -277,7 +279,56 @@ agy_failure_detail() {
 scratch=
 out_file=
 err_file_global=
+brain_before=
+brain_listed=
 child=
+uuid_re='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+
+# list_brain: the uuid-named directories under $HOME/.gemini/antigravity-cli/brain/, sorted; nothing
+# when HOME is unset or the directory is absent. Fails when the listing or the sort fails, so a caller never
+# takes a short listing for a complete one (pipefail carries the sort's status out of the pipeline).
+list_brain() {
+    local dir=${HOME:-}/.gemini/antigravity-cli/brain d name
+    [[ -n "${HOME:-}" && -d "$dir" ]] || return 0
+    for d in "$dir"/*/; do
+        [[ -d "$d" && ! -L "${d%/}" ]] || continue
+        name=${d%/}
+        name=${name##*/}
+        [[ ! "$name" =~ $uuid_re ]] || echo "$name"
+    done | LC_ALL=C sort
+}
+
+# remove_run_state: does nothing until the before-listing is complete; then removes the brain directory this run made (the one agy's answer names when it is
+# new, else every new one). Never fails a run.
+remove_run_state() {
+    local before=$brain_before dir=${HOME:-}/.gemini/antigravity-cli/brain id name
+    [[ -n "$brain_listed" && -n "$before" && -f "$before" && -n "${HOME:-}" && -d "$dir" ]] || return 0
+    local -a fresh=()
+    local -A seen=()
+    while IFS= read -r name; do
+        [[ -z "$name" ]] || seen[$name]=1
+    done < "$before"
+    while IFS= read -r name; do
+        [[ -n "$name" ]] || continue
+        [[ -z "${seen[$name]:-}" ]] && fresh+=("$name")
+    done < <(list_brain || true)
+    [[ ${#fresh[@]} -gt 0 ]] || return 0
+    id=
+    [[ -z "$out_file" ]] || id=$(jq -r '.conversation_id // empty | strings' < "$out_file" 2> /dev/null || true)
+    if [[ "$id" =~ $uuid_re ]]; then
+        for name in "${fresh[@]}"; do
+            if [[ "$name" == "$id" ]]; then
+                rm -rf -- "${dir:?}/$id" 2> /dev/null || true
+                return 0
+            fi
+        done
+    fi
+    for name in "${fresh[@]}"; do
+        rm -rf -- "${dir:?}/$name" 2> /dev/null || true
+    done
+    return 0
+}
+
 cleanup() {
     if [[ -n "$child" ]]; then
         kill -TERM -- "-$child" 2> /dev/null || kill -TERM "$child" 2> /dev/null || true
@@ -289,7 +340,9 @@ cleanup() {
         wait "$child" 2> /dev/null || true
         child=
     fi
+    remove_run_state || true
     [[ -z "$scratch" ]] || rm -rf -- "$scratch"
+    [[ -z "$brain_before" ]] || rm -f -- "$brain_before"
     [[ -z "$out_file" ]] || rm -f -- "$out_file"
     [[ -z "$err_file_global" ]] || rm -f -- "$err_file_global"
 }
@@ -377,12 +430,14 @@ run() {
         echo "review: sending to agy ($point):"
         printf '%s\n' "${lines[@]}"
         echo "review:   total $total bytes"
+        echo "review:   agy mode: plan"
         return 0
     fi
     {
         echo "review: sending to agy ($point):"
         printf '%s\n' "${lines[@]}"
         echo "review:   total $total bytes"
+        echo "review:   agy mode: plan"
     } >&2
 
     local rc=0 err_file cause detail
@@ -395,7 +450,7 @@ run() {
         help=$(setsid --help 2>&1 || true)
         [[ "$help" != *--wait* ]] || group+=(--wait)
     fi
-    argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$plugin_root/lib/review/findings.schema.json")")
+    argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$plugin_root/lib/review/findings.schema.json")" "$flag_mode" plan)
     [[ -z "$model" ]] || argv+=("$flag_model" "$model")
     [[ -z "$effort" ]] || argv+=("$flag_effort" "$effort")
     argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(cat "$plugin_root/lib/review/prompt-$point.txt")")
@@ -403,6 +458,13 @@ run() {
     local -a bound=()
     if command -v timeout > /dev/null 2>&1; then
         bound=(timeout -k 5 "$((timeout + timeout_grace))")
+    fi
+    # Kept outside $scratch: that is agy's working directory and holds only the input.
+    brain_before=$(mktemp)
+    # Set only once the listing is complete: a signal before this point, or a listing that fails, removes
+    # nothing, since an empty or partial listing would make every existing directory look new.
+    if list_brain > "$brain_before" 2> /dev/null; then
+        brain_listed=1
     fi
     (cd "$scratch" && exec ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
     child=$!
