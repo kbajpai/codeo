@@ -1,12 +1,18 @@
-# Close — #294
+# Issue #294 — close
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/294 |
+| Branch | `feat/294-run-live-checks-post-merge` |
+| Updated | 2026-12-09 |
+
+## Where this stands
+
+Pull request #341 is open and waiting for review; merging is the engineer's.
 
 ## Questions
 
 None.
-
-## Where this stands
-
-Pull request #341 is open and waiting for review.
 
 ## Notes
 
@@ -19,7 +25,7 @@ None.
 
 #341 https://github.com/kbajpai/codeo/pull/341
 
-Went out on `qc.md` round 2: **clear** (quoted: "Verdict: clear — forward to /codeo:close"). No override.
+Went out on `qc.md` round 2: **clear** (verdict quoted: "clear — forward to /codeo:close"). No override.
 
 ## Log
 
