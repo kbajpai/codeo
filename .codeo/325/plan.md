@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Exploring is done; Q1-Q6 are open. Nothing is drafted until they are answered. Re-run `/codeo:plan` once they are.
+Q1-Q6 answered. The Q1 spike ran and the plan is drafted to `.codeo/325/plan-draft.md`, awaiting the engineer's approval at the gate. Nothing is open.
 
 ## Questions
 
@@ -21,6 +21,7 @@ The spike would be about six `agy --print` runs from a `mktemp -d` directory aga
 **Options:** yes, run it (recommended) · no, make the probe the plan's first task.
 
 **Answer:**
+Go ahead with your picks (engineer, 2026-12-09): yes, run the spike here, now.
 
 ### Q2 — What counts as a boundary that "holds"?
 
@@ -32,6 +33,7 @@ The spike would be about six `agy --print` runs from a `mktemp -d` directory aga
 - **B. Any mechanism that passes every canary can be recommended**, with a note that it rests on agy's own enforcement and must be re-run per agy version.
 
 **Answer:**
+Go ahead with your picks (engineer, 2026-12-09): option A. Only kernel-enforced mechanisms can be recommended as the boundary; CLI-enforced ones get canaries and are recorded as layers.
 
 ### Q3 — Who runs the container canary, and in which shell?
 
@@ -44,6 +46,7 @@ The spike would be about six `agy --print` runs from a `mktemp -d` directory aga
 - **C. Something else** (a different machine or a container started with other privileges; say what).
 
 **Answer:**
+Go ahead with your picks (engineer, 2026-12-09): option A, the engineer runs the one script on the Mac. My call, object if wrong: the command is `bash <script path>` from the repository root, one command with no shell syntax in it, so no shell question is needed and it carries no `Shell:` label.
 
 ### Q4 — May the canaries hand agy's sign-in to the throwaway user and the throwaway container?
 
@@ -52,6 +55,7 @@ The spike would be about six `agy --print` runs from a `mktemp -d` directory aga
 **Options:** yes, copy or mount it for the run and remove it afterwards (recommended) · no, I sign in by hand for each · no, and skip any candidate that needs it (the note records it as not canaried; same criterion problem as Q3 B).
 
 **Answer:**
+Go ahead with your picks (engineer, 2026-12-09): yes, copy or mount the token for the run and remove it afterwards.
 
 ### Q5 — How is the follow-up issue filed, given this checkout cannot file one?
 
@@ -65,6 +69,7 @@ The spike would be about six `agy --print` runs from a `mktemp -d` directory aga
 If the note concludes that none holds, no issue is filed and this question has no effect.
 
 **Answer:**
+Go ahead with your picks (engineer, 2026-12-09): option A. The findings note carries the follow-up's draft; the engineer files it with `/codeo:issue` in the home checkout before `/codeo:qc` and adds the two links.
 
 ### Q6 — Should the canary scripts and their results be kept in the repository, and tested, as #324's were?
 
@@ -73,6 +78,7 @@ If the note concludes that none holds, no issue is filed and this question has n
 **Options:** keep them beside the #324 canary, with result files and a shape test (recommended) · results in the note only, scripts not kept.
 
 **Answer:**
+Go ahead with your picks (engineer, 2026-12-09): keep the scripts beside the #324 canary, with result files and a shape test.
 
 ## Notes
 
@@ -88,6 +94,8 @@ Calls made without a question; object under any answer if one is wrong.
 - **Shape.** An implementation plan under `docs/plans/` for this work, and the findings note as a second file under `docs/plans/`, written by `/codeo:implement` from the recorded results. `docs/review-engine.md` Limits (and Deferred work, where the hook adapter is named) is edited from the note. One pull request. `changelog.d/325.md`.
 - **Nothing is built.** No change to `scripts/review.sh`, to `hooks/subagent-model.sh` or to any skill, so no `skill:` lock is expected.
 - **Other workflows in flight** (2026-12-09): #322, #294 and #326 are all at `init` with no footprint and no changed files, so there is nothing to compare yet. #326 and #322 are both likely to touch `docs/review-engine.md`; that is a guess from their issue text, not a footprint. The footprint is checked again when it is written.
+
+- 2026-12-09 — Q1 spike (agy 1.5.27, this container, state removed afterwards): a workspace `.agents/hooks.json` `PreToolUse` command hook is read under `agy -p` and `{"decision":"deny"}` stops `write_file`, `read_file` and `run_command`; the hook sees `toolCall.name`/`args`; per the changelog a failing hook fails open. `--mode auto` is unavailable for this account. The container, user-namespace and `--sandbox` candidates cannot run in this container.
 
 ## Outcome
 
