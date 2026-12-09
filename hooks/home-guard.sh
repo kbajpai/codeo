@@ -283,7 +283,7 @@ main() {
     [[ $path == /* ]] || path="${cwd:-.}/$path"
 
     # The nearest existing ancestor decides: the file, or its directories, may not exist yet.
-    local dir=$path rest= base real root role rc
+    local dir=$path rest='' base real root role rc
     while [[ ! -d $dir ]]; do
         base=${dir##*/}
         rest="/$base$rest"

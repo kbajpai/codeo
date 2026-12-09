@@ -3993,7 +3993,7 @@ t_rm_without_a_login_refuses() {
 t_rm_with_a_failing_gh_names_the_keychain_fix() {
     cm_setup "$current"
     rm_stubs
-    STUB_LOGIN= cm_run rm 7 --container
+    STUB_LOGIN='' cm_run rm 7 --container
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
     [[ "$cm_err" == *"cannot tell who you are"* && "$cm_err" == *"--insecure-storage"* ]] || fail "stderr: $cm_err"
     expect_no_docker_change

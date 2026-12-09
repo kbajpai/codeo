@@ -994,7 +994,7 @@ lease_name() {
 }
 
 lease() {
-    local head there reason_live op=${1:-} resource= issue= purpose path waiting attempt parent held new file found= override= checked= lost= take_nonce= held_in ls_status row n end drop
+    local head there reason_live op=${1:-} resource='' issue='' purpose path waiting attempt parent held new file found='' override='' checked='' lost='' take_nonce='' held_in ls_status row n end drop
     local -a expired=()
     # An unusable config ends the script here, in the top-level shell, in one line: every lease verb
     # reads the resource list from it.
