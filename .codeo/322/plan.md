@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. All eight questions are answered (the engineer took the recommended option for each, 2026-12-09). The plan is drafted at `.codeo/322/plan-draft.md` with its reference doc `.codeo/322/wiki-draft.md`, and waits for the engineer's approval at the review gate. After approval: write the footprint, run the overlap check, take the locks, write the outcome.
+Round 1. The plan is approved and written (`docs/plans/2026-12-09-user-facing-wiki-322.md`, with its reference doc `docs/wiki.md`; both unstaged). The footprint is committed. The overlap check raised one question, Q9 (`docs/setting-up.md`, shared with #294), so `## Outcome` stays pending until it is answered.
 
 ## Questions
 
@@ -116,6 +116,18 @@ Either way: may the plan step also run a short real-agy spike once you have sign
 **Answer:**
 A. Before the pull request, as the plan's last task, and yes to the spike (engineer, 2026-12-09: "go with your picks"). The spike waits until you have signed agy in and saved a first wiki page; the plan names both as your actions.
 
+### Q9 — This plan and #294 both change `docs/setting-up.md`: how do they go together?
+
+**Why it matters:** the overlap check printed `294	glob:docs/setting-up.md`. #294 (`feat/294-run-live-checks-post-merge`, assignee kbajpai, at `plan`, with `implement.md` Q1 and Q2 waiting on the engineer) lists `docs/setting-up.md` in its footprint, beside `.devcontainer/README.md`, `docs/quickstart.md` and `tests/host-launch.test.sh`. Here only Task 6 touches it, to add one row to the doctor table. Nothing else in the two footprints is shared. It is a one-row addition, so a textual conflict is likely small. #326 (`feat/326-widen-agy-beyond-review-context`, at `init`) has no footprint yet; its title suggests it will touch `scripts/review.sh` and `docs/review-engine.md`, which this plan also changes, and the check will catch it once it has one.
+
+**Options:**
+
+- **Proceed and coordinate (recommended).** Task 6's page edit goes last, after a rebase on `main`, so whichever merges second resolves one table row. `sequenced:` records `beside #294`.
+- **Sequence after #294.** Wait for #294's pull request to merge before Task 6. Cleanest, but #294 waits on you for two questions and this plan has no other dependency on it.
+- **Re-scope.** Drop the `docs/setting-up.md` row (the doctor row is still described in `docs/wiki.md` and `docs/troubleshooting.md`), so the footprints no longer overlap.
+
+**Answer:**
+
 ## Notes
 
 Calls I intend to make without asking. Say so under any answer if one is wrong.
@@ -151,3 +163,4 @@ _Pending — written at the hand-off._
 
 - 2026-12-09 — Q1-Q8 raised · cost: codeo 1.1.0 · 3m · fable-5-2 125k in + 1.1M cached / 14k out
 - 2026-12-09 — Q1-Q8 answered, plan drafted and presented for approval · cost: codeo 1.1.0 · 3m · sonnet-5-5 164k in + 1.3M cached / 26k out
+- 2026-12-09 — plan approved and written; footprint committed; overlap with #294 raised as Q9 · cost: codeo 1.1.0 · 34m · sonnet-5-5 174k in + 2.4M cached / 34k out
