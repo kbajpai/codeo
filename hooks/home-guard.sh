@@ -4,13 +4,16 @@
 # git writes run through Bash (bash_guard). The role comes from the checkout's own role.sh, never a copy of its rules. Every other role, a path
 # under <root>/.codeo/, a path outside any repository and every failure to find out allows the call:
 # the guard fails open. CODEO_HOME_EDITS=allow in the hook's own environment switches it off.
+# An abnormal fail-open (no jq, a role.sh that errors, a command over 16384 characters) still exits 0 but says
+# so in a systemMessage; the normal ones (no path, no repository, no role.sh, the override) stay silent.
 # No set -e: every failure is swallowed, and the exit status is always 0.
 
-# guarded_role <dir>: prints the role and returns 0 when the checkout holding <dir> is guarded.
+# guarded_role <dir>: prints the role and returns 0 when the checkout holding <dir> is guarded; returns 2 when
+# the checkout's role.sh exists but fails (the caller says so), 1 otherwise.
 guarded_role() {
     local root=$1 role
     [[ -f $root/.devcontainer/scripts/role.sh ]] || return 1
-    role=$(bash "$root/.devcontainer/scripts/role.sh" "$root" 2>/dev/null) || return 1
+    role=$(bash "$root/.devcontainer/scripts/role.sh" "$root" 2>/dev/null) || return 2
     case $role in
         home | 'stale:?' | stray) printf '%s\n' "$role"; return 0 ;;
     esac
@@ -32,6 +35,19 @@ in_project_p() {
     a=$(common_dir_of "$1") || return 1
     b=$(common_dir_of "$2") || return 1
     [[ -n $a && $a == "$b" ]]
+}
+
+# say_not_checking <reason>: prints the one-line notice that a check was skipped, as the systemMessage the
+# session shows. It is the one output the hook gives without jq, so it escapes the text by hand then.
+say_not_checking() {
+    local m="codeo: home-guard: not checking — $1" e
+    if command -v jq >/dev/null 2>&1; then
+        jq -n --arg m "$m" '{systemMessage: $m}'
+    else
+        e=${m//\\/\\\\}
+        e=${e//\"/\\\"}
+        printf '{"systemMessage":"%s"}\n' "$e"
+    fi
 }
 
 # deny <role>: prints the one-line deny object.
@@ -175,10 +191,13 @@ normalize_cmd() {
 # prints nothing and returns 1 otherwise. Quoted text is blanked first, so it is never read as a
 # command; each segment is judged by the checkout it addresses. Scripts are not looked into.
 bash_guard() {
-    local cur=${1:-.} cmd=$2 proj=${3:-.} seg w i d sub root role
+    local cur=${1:-.} cmd=$2 proj=${3:-.} seg w i d sub root role rc
     local -a words args
     case $cmd in *git*) ;; *) return 1 ;; esac
-    [[ $(LC_ALL=C; echo ${#cmd}) -le 16384 ]] || return 1
+    if [[ $(LC_ALL=C; echo ${#cmd}) -gt 16384 ]]; then
+        say_not_checking "the command is over 16384 characters, so it is not read for git writes"
+        return 0
+    fi
     cur=$(cd "$cur" 2>/dev/null && pwd -P) || cur=$1
     normalize_cmd "$cmd"
     cmd=$NORM
@@ -218,7 +237,13 @@ bash_guard() {
         git_write_p "$sub" "$d" "${args[@]}" || continue
         root=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null) || continue
         in_project_p "$root" "$proj" || continue
-        role=$(guarded_role "$root") || continue
+        rc=0
+        role=$(guarded_role "$root") || rc=$?
+        if [[ $rc == 2 ]]; then
+            say_not_checking "role.sh failed, so the checkout's role is unknown"
+            return 0
+        fi
+        [[ $rc == 0 ]] || continue
         deny "$role"
         return 0
     done <<<"$cmd"
@@ -227,7 +252,10 @@ bash_guard() {
 
 main() {
     [[ ${CODEO_HOME_EDITS:-} == allow ]] && return 0
-    command -v jq >/dev/null 2>&1 || return 0
+    if ! command -v jq >/dev/null 2>&1; then
+        say_not_checking "jq is missing, so no edit or git write is judged"
+        return 0
+    fi
     local input tool cwd path proj ptop
     input=$(cat) || return 0
     # One jq run: the tool, the cwd and the command (Bash) or the path (the file tools), NUL-separated.
@@ -253,7 +281,7 @@ main() {
     [[ $path == /* ]] || path="${cwd:-.}/$path"
 
     # The nearest existing ancestor decides: the file, or its directories, may not exist yet.
-    local dir=$path rest= base real root role
+    local dir=$path rest= base real root role rc
     while [[ ! -d $dir ]]; do
         base=${dir##*/}
         rest="/$base$rest"
@@ -268,7 +296,13 @@ main() {
     # that does not exist yet could climb out of .codeo/, so it is never exempt.
     [[ "/$rest/" != */../* && "${real%/}$rest" == "$root"/.codeo/* ]] && return 0
     in_project_p "$root" "$proj" || return 0
-    role=$(guarded_role "$root") || return 0
+    rc=0
+    role=$(guarded_role "$root") || rc=$?
+    if [[ $rc == 2 ]]; then
+        say_not_checking "role.sh failed, so the checkout's role is unknown"
+        return 0
+    fi
+    [[ $rc == 0 ]] || return 0
     deny "$role"
 }
 

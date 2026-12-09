@@ -47,7 +47,7 @@ run_hook() {
     jq -n --arg cwd "$1" --argjson ti "$2" '{cwd: $cwd, tool_input: $ti}' |
         (cd "$scratch_root" && bash "$hook")
 }
-decision() { if [[ -z $1 ]]; then echo allow; else jq -r ".hookSpecificOutput.permissionDecision" <<<"$1"; fi; }
+decision() { if [[ -z $1 ]]; then echo allow; else jq -r ".hookSpecificOutput.permissionDecision // \"allow\"" <<<"$1"; fi; }
 
 case_desc=hook_allows_everything_without_a_lock
 p=$(project nolock '' '')
@@ -104,6 +104,21 @@ out=$(run_hook "$p" '{"model":"opus","description":"QC review: x"}')
 assert_eq "default reviewer no longer allowed" deny "$(decision "$out")"
 assert_contains "names configured model" 'must pass model \"haiku\"' "$out"
 
+case_desc=subagent_model_says_so_when_the_config_cannot_be_read
+q=$(project badcfg2 '' x)
+echo '{not json' >"$q/.codeo/config.json"
+out=$(run_hook "$q" '{"model":"sonnet"}' 2>/dev/null)
+assert_eq "valid json, allow" allow "$(decision "$out")"
+assert_eq "message" "codeo: subagent-model: not checking" "$(jq -r '.systemMessage | .[0:35]' <<<"$out")"
+out=$(run_hook "$q" '{"model":"opus","description":"Explore"}' 2>/dev/null)
+assert_eq "a deny carries it too" deny "$(decision "$out")"
+assert_contains "deny message" "not checking" "$out"
+p=$(project goodcfg '{"reviewer":"opus"}' x)
+out=$(run_hook "$p" '{"model":"sonnet"}')
+assert_eq "an unset key is normal and silent" "" "$out"
+p=$(project nocfg '' x)
+out=$(run_hook "$p" '{"model":"sonnet"}')
+assert_eq "no config is silent" "" "$out"
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2
     exit 1
