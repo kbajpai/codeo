@@ -134,6 +134,15 @@ Found during exploration:
 - #294 (`feat/294-run-live-checks-post-merge`, kbajpai, at `init` with its plan questions open) has no footprint yet and has changed no file. Its title suggests it will also edit `skills/close/SKILL.md`. The overlap check comes with the footprint, later in this step, and may add a question then.
 - This plan will touch several skills (`close`, `doctor`, and `wiki` if Q4 is A), so its footprint will name `exclusive: skill:close`, `skill:doctor` and `skill:wiki`.
 
+### Footprint
+
+```
+files:      scripts/wiki.sh, scripts/review.sh, scripts/github.sh, scripts/doctor.sh, lib/wiki/prompt.txt, lib/wiki/pages.schema.json, lib/wiki/default-pages.txt, lib/config-keys.tsv, lib/env.sh, lib/extension-points.tsv, skills/wiki/SKILL.md, skills/close/SKILL.md, .devcontainer/scripts/role.sh, templates/containers.manifest, .codeo/config.json, .codeo/overlays/wiki.md, tests/wiki.test.sh, tests/review-wiki.test.sh, tests/wiki-skill.test.sh, tests/close-skill.test.sh, tests/agy-cue.test.sh, tests/agy-fixtures.test.sh, tests/doctor.test.sh, tests/github.test.sh, tests/readme.test.sh, tests/role.test.sh, tests/role-guard.test.sh, tests/fixtures/agy/stub-agy.sh, tests/fixtures/agy/pages-sample.json, tests/fixtures/agy/pages-spike.txt, tests/fixtures/agy/README.md, tests/fixtures/skills-inventory.rules.sha256, docs/wiki.md, docs/skills.md, docs/skills-inventory.md, docs/review-engine.md, docs/configuration.md, docs/extension-points.md, docs/troubleshooting.md, docs/handoff.md, docs/setting-up.md, README.md, changelog.d/322.md, docs/plans/2026-12-09-user-facing-wiki-322.md
+wiki:       none
+exclusive:  skill:close, skill:wiki
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
