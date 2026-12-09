@@ -94,6 +94,7 @@ sequenceDiagram
 The container is the VS Code route's, with a 4 GB memory cap, and these differ:
 
 - The name, the volume and the credential volumes carry the owner: the container and its `/workspaces` volume are `codeo-<owner>-<N>`, the image is `codeo-dev:codeo-<owner>-<N>`, and the credentials live in `codeo-gh-<owner>` and `codeo-git-<owner>`, one pair per owner. The VS Code route's container is named by its folder and uses the shared `codeo-gh` and `codeo-git` volumes (see *Opening a container*).
+- Every newly created container starts with empty `codeo-gh-<owner>` and `codeo-git-<owner>` volumes, so `gh auth login` and the git identity are set up in it once. An image is reused only for the owner and repository that built it: it carries `codeo.owner` and `codeo.repo` labels, and an image with other values, or with neither, is rebuilt.
 
 - The hostname is the container's name, so the prompt reads `dev@codeo-<owner>-<N>`. The VS Code route sets none.
 - The container runs with `--init`, which the VS Code route does not set.
@@ -608,6 +609,8 @@ Each file gets one line, `containers: wrote <path>`, `containers: skip <path>` o
 | Image of an issue container | `<codename>-dev:<codename>-<owner>-<N>` |
 
 `<owner>` is the caller's GitHub login (`gh api user`; `CODEO_OWNER` is ignored); the names carry its slug (lowercase `[a-z0-9-]`, at most 24 characters) and the labels carry the raw value. A container is labelled `codeo.owner`, `codeo.repo` (`<owner>/<name>`, lowercase) and `codeo.kind` (`home` or `issue`); its `/workspaces` volume is labelled `codeo.owner`, `codeo.repo` and `codeo.branch`. A container opened through VS Code keeps the bare name `<codename>-home` or `<codename>-<N>` and the shared `<codename>-gh` and `<codename>-git` volumes.
+
+Two repositories whose names give the same codename get the same container, volume and image names, so the second is refused by the repository label: `<name> belongs to repo <label>, not <repo>; nothing was touched`. The `codeo.repo` label is the repository's normalised url without a leading `github.com/`: `<owner>/<name>` for the default github form, and the whole host and path (`gitlab.example.com/<owner>/<name>`) for another host or for an ssh or token url. A container created before the label took this form for such a repository carries the older value and is refused with the same message, naming the older label as the repository it belongs to; re-create it with `--rebuild` or remove it. The repository url's credentials are never put in a label or a message. They remain in the clone's own `origin`, the `docker build` remote, `serve.conf` and the process list, because git needs them there.
 
 **Where the `codeo` command downloads from.** The `codeo` command, and the scripts it downloads, come from the project's own repository on its base branch: `https://raw.githubusercontent.com/<owner>/<repo>/<base>`, where `<base>` is `baseBranch` in the config (default `main`). Commit `.devcontainer/`, `.sbx/` and `.codeo/` to that branch first, then install the command from the project's own copy:
 
