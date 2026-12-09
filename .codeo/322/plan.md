@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1. The issue, `docs/review-engine.md`, `scripts/review.sh`, `skills/close/SKILL.md`, `scripts/doctor.sh`, the agy fixtures and the `wiki` module's readers were read. Eight questions are open (Q1-Q8); nothing is drafted until they are answered. Under Notes are the calls I intend to make without asking, for you to correct, and what I found that the issue did not know.
+Round 1. All eight questions are answered (the engineer took the recommended option for each, 2026-12-09). The plan is drafted at `.codeo/322/plan-draft.md` with its reference doc `.codeo/322/wiki-draft.md`, and waits for the engineer's approval at the review gate. After approval: write the footprint, run the overlap check, take the locks, write the outcome.
 
 ## Questions
 
@@ -23,6 +23,7 @@ Round 1. The issue, `docs/review-engine.md`, `scripts/review.sh`, `skills/close/
 - **C. Both at once.** `wiki` on as it is today (in-repo, hand-written pages) and the generated wiki beside it. I do not recommend it: two things called "the wiki".
 
 **Answer:**
+A. A switch of its own (engineer, 2026-12-09: "go with your picks"). `modules: ["wiki"]` keeps its present meaning and stays off here; a new key turns the generated wiki on.
 
 ### Q2 — Is this for any project that installs codeo, or for this repository first? (open at intake)
 
@@ -34,6 +35,7 @@ Round 1. The issue, `docs/review-engine.md`, `scripts/review.sh`, `skills/close/
 - **B. This repository only, for now.** The page list is fixed in the prompt. Smaller, but the skill and the `/codeo:close` step still ship in the plugin to every project, so they would have to refuse or stay silent elsewhere, and a follow-up issue would generalise it.
 
 **Answer:**
+A. General mechanism, project-supplied page list (engineer, 2026-12-09: "go with your picks"). Off by default; codeo's own page list is this repository's overlay.
 
 ### Q3 — What turns agy on for this step, given that only your words do today?
 
@@ -46,6 +48,7 @@ Round 1. The issue, `docs/review-engine.md`, `scripts/review.sh`, `skills/close/
 - **C. Config alone.** With the switch on, agy runs without a question and only the push is gated. I do not recommend it: it reverses #312's rule.
 
 **Answer:**
+A. Your yes to the offer is the cue (engineer, 2026-12-09: "go with your picks"). agy runs only on a yes given after the manifest; a second yes gates the push.
 
 ### Q4 — Where does the on-demand run live, and what does `/codeo:close` do with a long run? (second question open at intake)
 
@@ -58,6 +61,7 @@ Round 1. The issue, `docs/review-engine.md`, `scripts/review.sh`, `skills/close/
 - **C. No new skill.** Only the `/codeo:close` step, with `/codeo:close --wiki` as the on-demand form. But a close needs a lock and a merged pull request, so "on demand" would work only at the end of a workflow.
 
 **Answer:**
+A. A new skill, `/codeo:wiki`, plus an offer in `/codeo:close` (engineer, 2026-12-09: "go with your picks"). The first publish is `/codeo:wiki`, not a close.
 
 ### Q5 — What may be handed to agy as source?
 
@@ -70,6 +74,7 @@ Round 1. The issue, `docs/review-engine.md`, `scripts/review.sh`, `skills/close/
 - **C. A, and the tree only when `review.agy.repoContext` is already `true`.**
 
 **Answer:**
+A. A fixed, small set (engineer, 2026-12-09: "go with your picks"): `README.md`, the pages under `docsDir` (never `docs/plans/`, never `.codeo/`), and each skill's name and description.
 
 ### Q6 — Should each refresh rewrite every page, or change only what the docs change calls for?
 
@@ -82,6 +87,7 @@ Round 1. The issue, `docs/review-engine.md`, `scripts/review.sh`, `skills/close/
 - **C. Only the affected pages.** The page list (Q2) names each page's source files, and a refresh regenerates only pages whose sources the merge touched. Smallest runs and diffs, but the mapping is one more thing to keep right, and a page can go stale when its mapping is incomplete.
 
 **Answer:**
+A. Update in place (engineer, 2026-12-09: "go with your picks"); `--fresh` regenerates from nothing.
 
 ### Q7 — Who checks the generated pages against `docs/` before you see the diff, and what can you answer at the gate?
 
@@ -94,6 +100,7 @@ Round 1. The issue, `docs/review-engine.md`, `scripts/review.sh`, `skills/close/
 - **C. A, and you may also publish some pages and hold others back.** More control, but a held-back page leaves the wiki half-updated and the sidebar may point at old text.
 
 **Answer:**
+A. Script checks, then Claude's notes beside the diff (engineer, 2026-12-09: "go with your picks"). Claude edits nothing. Answers at the gate: publish, regenerate, discard.
 
 ### Q8 — The wiki repository does not exist and agy is signed out here: who does the first publish, and when?
 
@@ -107,6 +114,7 @@ Round 1. The issue, `docs/review-engine.md`, `scripts/review.sh`, `skills/close/
 Either way: may the plan step also run a short real-agy spike once you have signed in? I need two facts nothing in the repository records: whether agy's `structured_output` can carry several whole Markdown pages in one answer within the timeout, and how large an input it accepts. The spike would send only public `docs/` content.
 
 **Answer:**
+A. Before the pull request, as the plan's last task, and yes to the spike (engineer, 2026-12-09: "go with your picks"). The spike waits until you have signed agy in and saved a first wiki page; the plan names both as your actions.
 
 ## Notes
 
@@ -133,3 +141,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-09 — Q1-Q8 raised · cost: codeo 1.1.0 · 3m · fable-5-2 125k in + 1.1M cached / 14k out
+- 2026-12-09 — Q1-Q8 answered, plan drafted and presented for approval · cost: codeo 1.1.0 · 3m · sonnet-5-5 164k in + 1.3M cached / 26k out
