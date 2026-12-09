@@ -222,12 +222,12 @@ case_every_variable_is_in_some_page() {
     for c in $tencommands; do
         # What the command can read: its own reads plus those of the scripts it runs, from the code of each command.
         case "$c" in
-            home) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT" ;;
-            issue | shell) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE" ;;
+            home) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT" ;;
+            issue | shell) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_CONTEXT CODEO_SBX CODEO_SBX_IMAGE" ;;
             open) want="CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_SBX_IMAGE CODEO_CODE" ;;
-            list) want="CODEO_HOME CODEO_SBX" ;;
-            rm) want="CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_TRACK CODEO_REPO_URL" ;;
-            go) want="$all" ;;
+            list) want="CODEO_OWNER CODEO_HOME CODEO_SBX" ;;
+            rm) want="CODEO_OWNER CODEO_HOME CODEO_RAW_URL CODEO_SBX CODEO_TRACK CODEO_REPO_URL" ;;
+            go) want="$all CODEO_OWNER" ;;
             done) want="CODEO_HOME_CLONE CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL CODEO_TRACK CODEO_SBX" ;;
             default) want="CODEO_HOME" ;;
             update) want="CODEO_HOME CODEO_RAW_URL CODEO_REPO_URL" ;;
@@ -243,6 +243,25 @@ case_every_variable_is_in_some_page() {
             grep -qw CODEO_CODE <<<"$h_out" || fail "open: the page does not name CODEO_CODE"
         fi
     done
+}
+
+case_per_command_help_says_whose_containers_it_means() {
+    h_setup
+    local c env_section
+    for c in home issue shell list rm go; do
+        h_run "$script" "$c" --help
+        env_section=$(page_section "$h_out" ENVIRONMENT)
+        grep -q '^  CODEO_OWNER  *not read' <<<"$env_section" || fail "$c: ENVIRONMENT does not list CODEO_OWNER as not read"
+    done
+    h_run "$script" rm --help
+    grep -q "^  CODEO_REPO_URL.*decides which repository's containers count" <<<"$(page_section "$h_out" ENVIRONMENT)" \
+        || fail "rm: CODEO_REPO_URL does not say it decides which repository's containers count"
+}
+
+case_list_says_whose_rows_it_shows() {
+    h_setup
+    h_run "$script" list --help
+    [[ "$h_out" == *"caller's containers and sandboxes"* ]] || fail "list --help does not say whose rows it prints"
 }
 
 case_sbx_image_is_a_file() {
@@ -391,6 +410,8 @@ cases=(
     case_examples_are_accepted
     case_every_variable_is_in_some_page
     case_sbx_image_is_a_file
+    case_per_command_help_says_whose_containers_it_means
+    case_list_says_whose_rows_it_shows
     case_default_names_exit_1
     case_rm_dashdash_help_is_usage
     case_rm_unknown_option_names_its_own_help

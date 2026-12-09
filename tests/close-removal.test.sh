@@ -164,7 +164,7 @@ fallback_checks_unpushed_work() {
         # a failure is a non-zero exit only: fetch writes its ref-update lines to stderr on every run
         [[ "$pre" != *'error on stderr'* ]] || fail "$f fallback stops on an error on stderr"
         for needle in 'a non-zero exit' 'progress lines on stderr are normal output' 'leading or trailing -' 'only ASCII a-z and 0-9' \
-            'docker inspect NAME shows the mount named NAME at /workspaces' 'stop and remove nothing else if /workspaces is another volume'; do
+            'docker inspect NAME shows the mount named NAME at /workspaces' 'if /workspaces is anything but the volume NAME'; do
             [[ "$pre" == *"$needle"* ]] || fail "$f fallback lacks, before docker rm -f: $needle"
         done
         for needle in 'codeo-<you>-{N}' 'codeo-{N}'; do
@@ -175,5 +175,13 @@ fallback_checks_unpushed_work() {
         grep -Eq '^pattern: \^[a-z@A-Z]+-\[0-9\]\+\$$' "$f" || fail "$f pattern: line changed"
     done
 }
+cleanup_fallback_covers_a_bind_mount_or_no_mount() {
+    local f
+    for f in .codeo/overlays/cleanup.md templates/containers/.codeo/overlays/cleanup.md; do
+        grep -qF 'if /workspaces is anything but the volume NAME (another volume, a bind mount, or none), do not run docker volume rm NAME' "$f" \
+            || fail "$f fallback does not cover a bind mount or no mount"
+    done
+}
 fallback_checks_unpushed_work
+cleanup_fallback_covers_a_bind_mount_or_no_mount
 echo "all cases passed"

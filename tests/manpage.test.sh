@@ -249,6 +249,13 @@ case_serve_variables_are_in_help_and_page() {
     done
 }
 
+case_list_says_whose_rows_it_shows() {
+    local f
+    for f in "$page" "$tpl"; do
+        grep -qF "caller's containers and sandboxes" <<<"$(section "$f" DESCRIPTION)$(section "$f" COMMANDS)" || fail "$f: the list paragraph does not say whose rows it prints"
+    done
+}
+
 case_serve_install_names_the_rebuild_and_the_pool_timeout_is_listed() {
     local f
     for f in "$page" "$tpl"; do
@@ -271,6 +278,7 @@ cases=(
     case_cannot_tell_list_matches_the_code
     case_serve_variables_are_in_help_and_page
     case_serve_install_names_the_rebuild_and_the_pool_timeout_is_listed
+    case_list_says_whose_rows_it_shows
     case_template_matches_the_live_page
     case_no_placeholder_survives_a_render
     case_no_empty_paragraph_macro

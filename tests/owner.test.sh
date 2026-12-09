@@ -243,8 +243,18 @@ refused_volume() {
     ow_vol codeo-alice-12 "$2" "$3" "$4"
     ow_run alice issue 12 feat/x
     ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"volume codeo-alice-12 belongs to $2 (repo $3, branch $4); not reused: docker volume rm codeo-alice-12"* ]] || fail "stderr was: $ow_err"
+    [[ "$ow_err" == *"volume codeo-alice-12 belongs to $2 (repo $3, branch $4); not reused: "* ]] || fail "stderr was: $ow_err"
     if grep -q '^run \|^rm \|^volume rm\|^volume create' "$ow_dir/calls"; then fail "something ran: $(<"$ow_dir/calls")"; fi
+}
+
+# The refusal names docker volume rm only for a volume of the caller's own owner and repository.
+volume_refusal_names_removal_only_for_the_callers_own() {
+    refused_volume ownbranch alice kbajpai/codeo feat/y
+    [[ "$ow_err" == *"it is yours, so docker volume rm codeo-alice-12 once nothing in it is needed"* ]] || fail "own volume: $ow_err"
+    refused_volume othermine bob kbajpai/codeo feat/x
+    [[ "$ow_err" == *"ask bob"* && "$ow_err" != *"docker volume rm"* ]] || fail "another owner's volume: $ow_err"
+    refused_volume otherrepomine alice someone/else feat/x
+    [[ "$ow_err" != *"docker volume rm"* ]] || fail "another repository's volume: $ow_err"
 }
 
 foreign_volume_is_not_reused() { refused_volume foreignvol bob kbajpai/codeo feat/x; }
@@ -267,7 +277,7 @@ own_volume_is_reused() {
     ow_vol codeo-alice-home alice kbajpai/codeo develop
     ow_run alice home
     ((ow_rc == 1)) || fail "a home volume of another branch exited $ow_rc, not 1"
-    [[ "$ow_err" == *"volume codeo-alice-home belongs to alice (repo kbajpai/codeo, branch develop); not reused: docker volume rm codeo-alice-home"* ]] || fail "home stderr was: $ow_err"
+    [[ "$ow_err" == *"volume codeo-alice-home belongs to alice (repo kbajpai/codeo, branch develop); not reused: it is yours, so docker volume rm codeo-alice-home"* ]] || fail "home stderr was: $ow_err"
     if grep -q "^run \|^rm \|^volume create" "$ow_dir/calls"; then fail "something ran for a home volume of another branch: $(<"$ow_dir/calls")"; fi
 }
 
@@ -790,7 +800,7 @@ credentials_in_the_repo_url_never_reach_a_label_or_a_message() {
     done
 }
 
-cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
+cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused volume_refusal_names_removal_only_for_the_callers_own own_volume_is_reused unlabeled_volume_refused_unless_rebuilding_its_container no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_treated_as_yours labelled_legacy_of_another_owner_is_not_picked_up helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_not_adopted unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_this_change_is_found login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
 for current in "${cases[@]}"; do
     "$current"
 done

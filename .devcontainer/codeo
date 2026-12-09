@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 75
+# codeo-template: 76
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -238,6 +238,7 @@ EXIT STATUS
   otherwise the status of the script that ran
 
 ENVIRONMENT
+  CODEO_OWNER     not read: you are your GitHub login (gh auth login)
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL   the base URL the scripts are downloaded from
   CODEO_REPO_URL  the repository codeo clones and records removals against
@@ -345,6 +346,7 @@ EXIT STATUS
   otherwise the status of the script that ran
 
 ENVIRONMENT
+  CODEO_OWNER      not read: you are your GitHub login (gh auth login)
   CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo clones and records removals against
@@ -388,6 +390,7 @@ EXIT STATUS
   otherwise the status of the script that ran
 
 ENVIRONMENT
+  CODEO_OWNER      not read: you are your GitHub login (gh auth login)
   CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo clones and records removals against
@@ -451,8 +454,9 @@ SYNOPSIS
 
 DESCRIPTION
   Print one row per issue container or sandbox, "#<N>  <kind>  <state>  <branch>", containers
-  first, each kind by number. It needs neither the scripts nor a download. A program that fails
-  to list is reported on stderr and what the other shows is still printed.
+  first, each kind by number. It lists the caller's containers and sandboxes only. It needs neither
+  the scripts nor a download. A program that fails to list is reported on stderr and what the
+  other shows is still printed.
 
 OPTIONS
   -h, --help  print this help and exit
@@ -464,6 +468,7 @@ EXIT STATUS
   2  usage error
 
 ENVIRONMENT
+  CODEO_OWNER not read: you are your GitHub login (gh auth login)
   CODEO_HOME  the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_SBX   the sbx program to run
 
@@ -500,9 +505,10 @@ EXIT STATUS
   otherwise the status of codeo-sandbox.sh end
 
 ENVIRONMENT
+  CODEO_OWNER     not read: you are your GitHub login (gh auth login)
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL   the base URL the scripts are downloaded from
-  CODEO_REPO_URL  the repository codeo clones and records removals against
+  CODEO_REPO_URL  the repository codeo clones and records removals against; it also decides which repository's containers count
   CODEO_TRACK     the tracker script codeo rm marks removals with
   CODEO_SBX       the sbx program to run
 
@@ -540,6 +546,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
+  CODEO_OWNER       not read: you are your GitHub login (gh auth login)
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
@@ -3010,6 +3017,7 @@ The VS Code program is \fBCODEO_CODE\fR when set.
 .TP
 \fBcodeo list\fR
 Print one row per issue container or sandbox, "#\fIN\fR  \fIkind\fR  \fIstate\fR  \fIbranch\fR", containers first, each kind by number.
+It lists the caller's containers and sandboxes only: those of your GitHub login and this repository.
 It needs neither the scripts nor a download.
 A program that fails to list is reported on stderr and what the other shows is still printed.
 .TP
