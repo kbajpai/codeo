@@ -130,6 +130,7 @@ done
 # The by-hand fallback: git status before any docker command, the sandbox script's own marking, marks after removal.
 fbline=$(grep -E '^fallback: ' "$repo/.codeo/overlays/cleanup.md")
 [[ ${fbline%%docker rm -f*} == *'status --porcelain'* ]] || check_fail "the overlay's fallback does not put the status --porcelain check before the first docker rm -f"
+[[ ${fbline%%docker rm -f*} == *'an empty codeo.owner'*'printing no removal command'* ]] || check_fail "the overlay's fallback does not stop on an empty codeo.owner before the first docker rm -f"
 for needle in 'from the folder that holds the script' 'else codeo-track.sh sits beside' 'CODEO_TRACK names it' 'records nothing' 'once the removal succeeds'; do
     [[ $fbline == *"$needle"* ]] || check_fail "the overlay's fallback line lacks: $needle"
 done
