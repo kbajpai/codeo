@@ -36,7 +36,7 @@ gen() {
 # one being completed.
 complete_with() {
     local f=$h_dir/comp.bash
-    PATH="$h_dir/bin:/usr/bin:/bin" bash -c '
+    PATH="$h_dir/bin:$h_mirror" bash -c '
         source "$1"; shift
         COMP_WORDS=("$@"); COMP_CWORD=$(($# - 1)); COMPREPLY=()
         _codeo

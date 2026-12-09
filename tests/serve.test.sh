@@ -29,6 +29,11 @@ fail() {
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
+# shellcheck source=fixtures/system-mirror.sh
+source "$repo/tests/fixtures/system-mirror.sh"
+mirror="$scratch/system"
+system_mirror "$mirror"
+
 mkdir -p "$scratch/bin" "$scratch/home" "$scratch/ctl"
 # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login).
 printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$scratch/bin/gh"
@@ -194,6 +199,9 @@ mk_nodocker() {
     echo "$d"
 }
 
+# The many PATH="$scratch/bin:$PATH" lines in this file inherit the caller's PATH on purpose: codeo-serve.sh never
+# calls sbx or code, docker is always stubbed in $scratch/bin (the cases that need it absent use mk_nodocker), so a
+# host tool cannot change a result.
 # req <command>: run `request` with SSH_ORIGINAL_COMMAND set to the command; sets rc, out and err.
 req() {
     : >"$calls"
@@ -946,7 +954,7 @@ t_request_finds_conf_through_the_baked_home() {
     for c in ping "status 5" "start 5 feat/5-x"; do
         : >"$calls"
         rc=0
-        env -i "$var" STUB_LOGIN=tester SSH_ORIGINAL_COMMAND="$c" SERVE_CALLS="$calls" SERVE_CTL="$SERVE_CTL" PATH="$scratch/bin:/usr/bin:/bin" CODEO_SERVE_LOCK_TRIES=2 CODEO_SERVE_LOCK_SLEEP=0 \
+        env -i "$var" STUB_LOGIN=tester SSH_ORIGINAL_COMMAND="$c" SERVE_CALLS="$calls" SERVE_CTL="$SERVE_CTL" PATH="$scratch/bin:$mirror" CODEO_SERVE_LOCK_TRIES=2 CODEO_SERVE_LOCK_SLEEP=0 \
             "$bash_abs" "$serve" request >"$scratch/out" 2>"$scratch/err" || rc=$?
         [[ "$rc" == 0 ]] || fail "'$c' under env -i: rc=$rc err=$(<"$scratch/err")"
     done
