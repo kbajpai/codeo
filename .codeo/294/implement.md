@@ -65,7 +65,20 @@ local: serve: ok (is sshd running and reachable from containers?)
 skip real start: CODEO_LIVE_ISSUE and CODEO_LIVE_BRANCH are not both set
 ```
 
-Install, check, the bad number, bad branch and unknown branch refusals, no docker command and no docker socket in the home container, the key refusing a shell, a keyless caller refused, uninstall and the check failing afterwards were all `ok`. The proof of done ("0 FAIL") is **not met**: the one FAIL is the stale ping check from Task 2 (the answer is `<host>: serve: ok` since #268), plus the pool's `linux` host refusing the throwaway container's key (not explained: the Linux host's own run reached `studio` fine; relevant to Task 5). The keychain check (`.devcontainer/README.md:345`) is still to run.
+Install, check, the bad number, bad branch and unknown branch refusals, no docker command and no docker socket in the home container, the key refusing a shell, a keyless caller refused, uninstall and the check failing afterwards were all `ok`. The proof of done ("0 FAIL") is **not met**: the one FAIL is the stale ping check from Task 2 (the answer is `<host>: serve: ok` since #268), plus the pool's `linux` host refusing the throwaway container's key (not explained: the Linux host's own run reached `studio` fine; relevant to Task 5). 
+Keychain check (`.devcontainer/README.md:345`), on the same Mac in a session where the login keychain is locked (no GUI session; `security` answers `User interaction is not allowed.`):
+
+```
+$ security show-keychain-info ~/Library/Keychains/login.keychain-db; echo "exit=$?"
+security: SecKeychainCopySettings /Users/kbajpai/Library/Keychains/login.keychain-db: User interaction is not allowed.
+exit=36
+$ pwd
+/Users/kbajpai/Downloads/codeo-333
+$ CODEO_HOME_CLONE=$PWD codeo go 999999
+codeo: the login keychain is locked, and claude and docker read it; unlock it, then run this again: security -v unlock-keychain ~/Library/Keychains/login.keychain-db
+```
+
+Verified: with a locked keychain `codeo go` stops at once with the unlock command. Not verified: the unlocked case (that the check does not stop an unlocked keychain), because `codeo go` goes on to its `home` step, which may build or start the home container; the engineer did not run it. `codeo done` was not run.
 
 ### Task 2 — Linux, recorded (2026-12-09)
 
