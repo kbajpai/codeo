@@ -993,6 +993,40 @@ t_rm_container_not_found() {
     grep -q "unsaved work" <<<"$cm_err" || fail "existing container that will not start: $cm_err"
 }
 
+t_shell_ignores_another_owners_legacy_named_container() {
+    cm_setup "$current"
+    list_stubs
+    printf 'codeo-12\n' >"$cm_dir/docker_out"
+    printf 'bob\n' >"$cm_dir/downer_codeo-12"
+    cm_run shell 12
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1"
+    [[ "$(wc -l <"$cm_dir/err")" -eq 1 && "$cm_err" == "codeo: "* ]] || fail "not one line: $cm_err"
+    grep -q 'codeo issue 12' <<<"$cm_err" || fail "does not name codeo issue 12: $cm_err"
+    ! grep -q '^docker exec' "$cm_dir/calls" || fail "ran docker exec: $(tr '\n' '|' <"$cm_dir/calls")"
+    expect_no_script
+}
+
+t_rm_ignores_another_owners_legacy_named_container() {
+    cm_setup "$current"
+    rm_stubs
+    printf 'codeo-12\n' >"$cm_dir/psnames"
+    echo bob >"$cm_dir/owner"
+    cm_run rm 12 --container
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, want 1: $cm_err"
+    ! grep -q 'belongs to' <<<"$cm_err" || fail "refused on the legacy container's owner: $cm_err"
+    grep -q 'no container codeo-alice-12 found' <<<"$cm_err" || fail "stderr: $cm_err"
+    ! grep -qE '^docker (rm|rmi) .*codeo-12( |$)' "$cm_dir/calls" || fail "removed codeo-12: $(tr '\n' '|' <"$cm_dir/calls")"
+    ! grep -q '^docker start codeo-12\|^docker stop\|^docker exec' "$cm_dir/calls" || fail "touched codeo-12: $(tr '\n' '|' <"$cm_dir/calls")"
+}
+
+t_resolve_reads_no_label_when_the_listing_fails() {
+    cm_setup "$current"
+    rm_stubs
+    touch "$cm_dir/ps_fail" "$cm_dir/fetch_fail"
+    cm_run rm 12 --container
+    ! grep -q 'codeo.owner.* codeo-12$' "$cm_dir/calls" || fail "read the legacy label: $(tr '\n' '|' <"$cm_dir/calls")"
+}
+
 t_rm_unlisted_state_not_stopped_by_us() {
     cm_setup "$current"
     rm_stubs
@@ -5135,7 +5169,7 @@ t_go_names_the_retry_when_the_label_read_fails_after_the_start() {
 
 t_go_names_the_refusal_when_the_started_container_is_not_the_callers() {
     go_setup "$current"
-    echo codeo-5 >"$cm_dir/psnames"
+    echo codeo-alice-5 >"$cm_dir/psnames"
     echo bob >"$cm_dir/owner"
     done_run go 5
     [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
@@ -5531,6 +5565,9 @@ t_updating_docs_have_no_known_wording_defects() {
 }
 
 cases=(
+    t_shell_ignores_another_owners_legacy_named_container
+    t_rm_ignores_another_owners_legacy_named_container
+    t_resolve_reads_no_label_when_the_listing_fails
     t_update_help_scopes_releases_to_codeos_own_repository
     t_home_passes_the_clone_it_was_started_in
     t_every_fetch_has_timeouts

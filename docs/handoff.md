@@ -195,7 +195,7 @@ fix it.
 | dot in an issue draft's `new-*` name | refused: `<draft> names no owner: rename it to <draft>.<your login> (git mv) and run it again` | rename the draft with `git mv` to `new-<slug>.<your login>` |
 | `codeo.owner` label on a container or volume | refused, and `codeo list` shows a container as `unowned`; nothing is touched | remove it with `docker rm <name>` or `docker volume rm <name>` once nothing in it is needed |
 | container label naming the OS user, not the caller's GitHub login | another owner's: refused | the owner runs the command, or `--override "<words>"` acts on it |
-| container named `codeo-<N>` (the name without a login) that belongs to another login, or has no owner label | `codeo issue <N>` for another engineer finds it before making their own and refuses, naming the owner (or saying it has no owner label); nothing is touched | the owner runs the command, `--override "<words>"` acts on a foreign one, or remove an unlabelled one with `docker rm <name>` |
+| container named `codeo-<N>` (the name without a login) that has no owner label | `codeo issue <N>` finds it before making the caller's own and refuses, saying it has no owner label; nothing is touched. One labelled for another login is left alone: the caller's own container is made beside it | remove it with `docker rm <name>` once nothing in it is needed |
 | `refs/codeo/live/<N>/<machine>` (two segments, no login) | not written, deleted or swept | delete it by hand: `git push origin --delete refs/codeo/live/<N>/<machine>` |
 | `codeo-live/<N>/<machine>` branch (one segment, no login) | not deleted or swept | delete it by hand: `git push origin --delete codeo-live/<N>/<machine>` |
 

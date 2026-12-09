@@ -488,15 +488,37 @@ owner_is_mine_ignores_case_on_a_real_container() {
     grep -q '^exec ' "$ow_dir/calls" || fail "no exec: $(<"$ow_dir/calls")"
 }
 
-labelled_legacy_of_another_owner_is_refused() {
+labelled_legacy_of_another_owner_is_not_picked_up() {
     ow_setup legacyforeign
     echo missing >"$ow_dir/state.codeo-alice-12"
     echo running >"$ow_dir/state.codeo-12"
     echo bob >"$ow_dir/owner.codeo-12"
     ow_run alice issue 12 feat/x
-    ((ow_rc == 1)) || fail "exited $ow_rc, not 1"
-    [[ "$ow_err" == *"codeo-12 belongs to bob; nothing was touched"* ]] || fail "stderr was: $ow_err"
-    ow_nothing_changed
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    grep -q '^run .*--name codeo-alice-12' "$ow_dir/calls" || fail "codeo-alice-12 was not created: $(<"$ow_dir/calls")"
+    if grep -v '^inspect ' "$ow_dir/calls" | grep -qE '(^| )codeo-12( |$)'; then fail "a call named codeo-12: $(<"$ow_dir/calls")"; fi
+    if grep '^inspect ' "$ow_dir/calls" | grep 'codeo-12\b' | grep -vq 'State.Running\|codeo.owner'; then fail "an unexpected read of codeo-12: $(<"$ow_dir/calls")"; fi
+}
+
+another_owners_legacy_home_does_not_block_home() {
+    ow_setup legacyhome
+    echo missing >"$ow_dir/state.codeo-alice-home"
+    echo running >"$ow_dir/state.codeo-home"
+    echo bob >"$ow_dir/owner.codeo-home"
+    ow_run alice home
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    grep -q '^run .*--name codeo-alice-home' "$ow_dir/calls" || fail "codeo-alice-home was not created: $(<"$ow_dir/calls")"
+    if grep -v '^inspect ' "$ow_dir/calls" | grep -qE '(^| )codeo-home( |$)'; then fail "a call named codeo-home: $(<"$ow_dir/calls")"; fi
+}
+
+legacy_labelled_for_the_caller_in_another_case_is_chosen() {
+    ow_setup legacycase
+    echo missing >"$ow_dir/state.codeo-bob-12"
+    echo running >"$ow_dir/state.codeo-12"
+    echo Bob >"$ow_dir/owner.codeo-12"
+    ow_run bob shell 12
+    ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
+    grep -q '^exec .*codeo-12' "$ow_dir/calls" || fail "no exec into codeo-12: $(<"$ow_dir/calls")"
 }
 
 # fn_body <name> <file>: the lines of function <name>, up to its closing } (its own line for a one-line function).
@@ -762,8 +784,9 @@ container_made_before_owners_is_refused_with_the_inspect_hint() {
     echo dave >"$ow_dir/owner.codeo-12"
     ow_run Bob.Smith shell 12
     ((ow_rc == 1)) || fail "foreign label: exited $ow_rc, not 1"
-    [[ "$ow_err" == *"codeo-12 belongs to dave; nothing was touched"* ]] || fail "foreign label stderr: $ow_err"
+    [[ "$ow_err" == *"no container codeo-bob-smith-12"* ]] || fail "foreign label stderr: $ow_err"
     ow_nothing_changed
+    if grep -q '^exec ' "$ow_dir/calls"; then fail "foreign label: exec ran: $(<"$ow_dir/calls")"; fi
 }
 
 # owner_is_mine_of <file> <label> <login> <osuser>: the exit status of owner_is_mine <label> in <file> for the caller <login>, whose OS user is <osuser>.
@@ -857,7 +880,7 @@ credentials_in_the_repo_url_never_reach_a_label_or_a_message() {
     done
 }
 
-cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused volume_refusal_names_removal_only_for_the_callers_own override_volume_refusal_does_not_say_it_is_yours own_volume_is_reused unlabeled_volume_is_refused_even_when_rebuilding no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_refused owner_is_mine_ignores_case_on_a_real_container labelled_legacy_of_another_owner_is_refused helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_refused unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_owners_is_refused_with_the_inspect_hint a_label_naming_the_os_user_is_not_mine owner_is_mine_ignores_case login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
+cases=(an_image_with_matching_labels_is_reused an_image_of_another_owner_is_rebuilt an_image_of_another_repository_is_rebuilt an_unlabelled_image_is_rebuilt a_built_image_carries_both_labels names_carry_the_owner two_users_two_names owner_is_sanitised labels_on_run no_owner_dies legacy_is_found fresh_volume_is_created_labeled foreign_volume_is_not_reused other_repo_volume_is_not_reused other_branch_volume_is_not_reused volume_refusal_names_removal_only_for_the_callers_own override_volume_refusal_does_not_say_it_is_yours own_volume_is_reused unlabeled_volume_is_refused_even_when_rebuilding no_value_owner_is_no_owner failed_label_read_is_refused rebuild_builds_before_it_removes failed_build_keeps_the_container refused_volume_keeps_the_container_on_rebuild rebuild_of_another_owners_container_is_refused shell_of_another_owners_container_is_refused another_repos_container_is_refused unlabeled_container_is_refused owner_is_mine_ignores_case_on_a_real_container labelled_legacy_of_another_owner_is_not_picked_up another_owners_legacy_home_does_not_block_home legacy_labelled_for_the_caller_in_another_case_is_chosen helper_parity failed_owner_read_is_refused failed_legacy_owner_read_is_refused unreadable_volume_is_refused unreadable_container_is_refused owner_is_the_github_login owner_env_is_not_a_bypass override_requires_words override_acts_and_records no_login_refuses container_made_before_owners_is_refused_with_the_inspect_hint a_label_naming_the_os_user_is_not_mine owner_is_mine_ignores_case login_from_serve home_has_no_override owner_slug_is_ascii_whatever_the_locale every_tr_in_the_owner_helpers_runs_under_lc_all_c repo_id_gives_one_label_for_equivalent_spellings repo_id_of_another_host_keeps_the_host sandbox_repo_norm_agrees_with_repo_id redact_url_drops_userinfo credentials_in_the_repo_url_never_reach_a_label_or_a_message)
 for current in "${cases[@]}"; do
     "$current"
 done

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 82
+# codeo-template: 83
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -1125,10 +1125,11 @@ override_owner=''
 override_recorded=0
 
 # resolve_name <N>: set resolved_name to the container for issue N: the one named for the GitHub login; else, when that
-# is not listed, the legacy name, when it is listed, whoever it belongs to: owner_gate gives the verdict on it (a label
-# that is not the caller's, or no label, is refused there).
+# is not listed, the legacy name, when it is listed and has no owner label or is the caller's (owner_gate refuses the
+# unlabelled one). A legacy-named container labelled for another login is left alone: resolved_missing is 1. With no
+# listing, no label is read.
 resolve_name() {
-    local listing legacy listed=1
+    local listing legacy legacy_owner listed=1
     resolved_name=$(container_name "$1") || exit 1
     listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || { listing=""; listed=0; }
     resolved_missing=0
@@ -1136,8 +1137,11 @@ resolve_name() {
     legacy=$(legacy_name "$1")
     resolved_missing=$listed
     grep -qxF "$legacy" <<<"$listing" || return 0
-    resolved_name=$legacy
-    resolved_missing=0
+    legacy_owner=$(container_label "$legacy" codeo.owner) || die "could not read the owner of $legacy; nothing was touched"
+    if [[ -z "$legacy_owner" ]] || owner_is_mine "$legacy_owner"; then
+        resolved_name=$legacy
+        resolved_missing=0
+    fi
 }
 
 # find_container <N>: print the name of the caller's container for issue N; die when it is not the caller's or has no

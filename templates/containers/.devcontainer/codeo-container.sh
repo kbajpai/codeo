@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 31
+# codeo-template: 32
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -325,18 +325,22 @@ override_owner=''
 override_recorded=0
 
 # resolve_name <suffix>: set resolved_name and resolved_state to the container for <suffix>: the one named for the GitHub
-# login; else, when that is missing, the bare legacy name @CODENAME@-<suffix>, whoever it belongs to. owner_gate gives the
-# verdict on it: a label that is not the caller's, or no label, is refused there.
+# login; else, when that is missing, the bare legacy name @CODENAME@-<suffix> when it exists and has no owner label or is
+# the caller's (owner_gate refuses the unlabelled one). A legacy-named container labelled for another login is left alone:
+# the login-named container stays the answer, missing.
 resolve_name() {
-    local legacy legacy_state
+    local legacy legacy_state legacy_owner
     resolved_name=$(container_name "$1") || exit 1
     resolved_state=$(container_state "$resolved_name") || exit 1
     if [[ "$resolved_state" == missing ]]; then
         legacy=$(legacy_name "$1")
         legacy_state=$(container_state "$legacy") || exit 1
         if [[ "$legacy_state" != missing ]]; then
-            resolved_name=$legacy
-            resolved_state=$legacy_state
+            legacy_owner=$(container_label "$legacy" codeo.owner) || die "could not read the owner of $legacy; nothing was touched"
+            if [[ -z "$legacy_owner" ]] || owner_is_mine "$legacy_owner"; then
+                resolved_name=$legacy
+                resolved_state=$legacy_state
+            fi
         fi
     fi
 }
