@@ -1,0 +1,97 @@
+# Issue #326 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/326 |
+| Branch | `feat/326-widen-agy-beyond-review-context` |
+| Updated | 2026-12-09 |
+
+## Where this stands
+
+Round 1. Exploration is done and brainstorming has run; six questions are open (Q1-Q6). Nothing is drafted past them. The next step is for the engineer to answer in this file and re-invoke `/codeo:plan`.
+
+What exploration found that the questions rest on:
+
+- `scripts/review.sh` knows four points (`qc`, `plan`, `issue`, `triage`), one findings schema and always `--mode plan`. A map, a set of tests or a release-note draft is not a findings document, so each new role needs its own point, prompt and output schema (`lib/review/`).
+- `review.sh` refuses dossier files by path, by name (`init.md`, `issue.md`, `plan.md`, `close.md`, …) and by header line. The issue says the spec tests come "from `issue.md` and `plan.md` alone" and the release notes "from `.codeo/done/<N>/close.md`"; none of those can be handed to agy as they are. See Q3.
+- The cue is prose only, and `init`, `implement` and `close` each carry a line saying they have no review point and stop on an `agy` cue. `tests/agy-cue.test.sh` pins that line, `tests/review-docs.test.sh` pins it seven times in `docs/skills.md`, and the rules' text is pinned by hash in `tests/fixtures/skills-inventory.rules.sha256`. A role hosted by one of them changes all of that. See Q2.
+- Nothing in the config names a second repository (`repo.owner` and `repo.name` only). See Q4.
+- #325 (the read-only boundary) is at `init` on its own branch with no plan yet. A role that hands its result back as text does not wait for it. See Q1.
+
+## Questions
+
+### Q1 — Does agy ever write files itself, or does every new role hand its result back as text?
+
+**Why it matters:** this decides whether the blind-spec-tests role waits for #325 or ships now, and it decides the size of `review.sh`'s change. If agy hands back text (a JSON answer holding the tests' relative paths and contents), codeo writes them into its own scratch directory, shows the diff, and copies them in after approval: agy stays in plan mode and the role does not depend on #325. If agy must write into a scratch area itself, that role is not built here and waits for #325's outcome, as the issue's intake note says.
+
+**Options:** text hand-back for all three roles (recommended: nothing new to prove about writes, and the "scratch area" the issue wants is codeo's own) · agy writes to a scratch area, so the spec-test role is dropped from this plan and left for after #325 · no preference.
+
+**Answer:**
+
+### Q2 — Which skill hosts each role, and what are the engineer's words that turn it on?
+
+**Why it matters:** the cue words and the host skill decide which `SKILL.md` files change, which exclusive `skill:<name>` leases the footprint takes, and which pinned tests and inventory rules move. Today `init`, `implement` and `close` print "has no review point" and stop when given `agy`. Each of these needs that line replaced by one that says which single agy role it has, and `agy` alone must not turn on a role.
+
+My proposal, a call you can change:
+
+| Role | Host | Cue | Runs |
+|---|---|---|---|
+| Context map | `/codeo:init` | `agy map` | after the issue is read and the branch is cut, before the hand-off to `plan` |
+| Blind spec tests | `/codeo:implement` | `agy tests` | before the first task, when the plan is approved and committed |
+| Release notes | `/codeo:close` | `agy notes` | after the merge is proven |
+
+Any other agy wording at those three skills still prints the "no review point" line (`agy`, `both`, …) and stops, so the existing cue discipline is unchanged. `qc`, `plan`, `issue` and `triage` keep their review cue.
+
+**Options:** as proposed (recommended) · other cue words (say which) · a different host for a role (say which and why, e.g. spec tests under `/codeo:plan` rather than `implement`).
+
+**Answer:**
+
+### Q3 — May the inputs be copies derived from the dossiers, since the dossiers themselves are refused?
+
+**Why it matters:** the issue's text says the spec tests are written "from `issue.md` and `plan.md` alone" and the notes from `close.md`. The guard in `review.sh` refuses those files, and that guard is what keeps dossiers off the machine; loosening it is a bigger decision than this issue. The alternative keeps the guard and builds the inputs the way `qc` already does: the issue's acceptance criteria from the GitHub issue body, and the approved plan under `docs/plans/` (a plan document, not a dossier). That plan can name implementation files in its File Structure and tasks, so the test says it is the plan *as approved*, and the manifest lists it, which is the "agy input holds no implementation file" check. For release notes the inputs would be the issue body, the changelog fragment and the pull request's number and title, not `close.md`.
+
+**Options:** derived inputs, guard unchanged (recommended) · relax the guard for a named list of dossier files (say which; I would want a separate issue for it) · no preference.
+
+**Answer:**
+
+### Q4 — How does the context map learn about a second repository?
+
+**Why it matters:** the config has no key for one, so a project that names a second repository needs a new input. A new config key means `lib/config-keys.tsv`, the `lib/env.sh` header, `docs/configuration.md`, `review.sh` validation and tests; naming paths on the invocation means none of that, but nothing is remembered between runs.
+
+**Options:**
+- **Paths in the words**: `agy map ../other-repo`. Nothing to register; each extra path must be a git repository whose committed tree codeo exports, as `repoContext` does, and the manifest lists each with its file and byte counts. The engineer types the paths each time.
+- **A key** `review.agy.mapRepos` (a list of local paths) that names the repositories available; it never turns the role on, only `agy map` does. Listed in the manifest like the other. (recommended when a project has the same siblings every time)
+- **Both**: the key as the default, paths in the words as an override.
+
+Either way the map reads committed trees only (the existing `repoContext` copy: no `.codeo/`, no symlinks, no dossier-named files), and it is the engineer's call to name a repository, because it goes to Google.
+
+**Answer:**
+
+### Q5 — Keep the release-note role, or drop it?
+
+**Why it matters:** the issue marks it "optional, last" and says that dropping it in planning needs the decision recorded in the issue. Claude already writes `changelog.d/<N>.md` per issue, so a draft adds the least, and with Q3's derived inputs its source would be those same fragments. Keeping it adds a point, a prompt, a `close` skill change, a rule, docs and tests. Dropping it leaves the other two roles in one plan with a smaller change to `close` (none).
+
+**Options:** drop it, and I post the decision on the issue at the hand-off (recommended) · keep it, in the same PR · keep it, as a separate follow-up issue filed with `/codeo:issue`.
+
+**Answer:**
+
+### Q6 — One pull request, or one per role?
+
+**Why it matters:** all roles share the new `review.sh` machinery (points with their own schema and prompt), so a split puts that shared change in the first PR and leaves the later ones depending on it. Each host skill edit takes its exclusive `skill:<name>` lease, so splitting also frees `skill:implement` and `skill:close` for other workflows sooner. One PR is one review and one set of doc and inventory pin updates.
+
+**Options:** one plan, one PR, tasks ordered shared machinery → context map → spec tests (recommended: the roles are small once the machinery exists, and the docs change together) · one plan, executed as two PRs (machinery with the context map, then the spec tests) · a separate plan per role.
+
+**Answer:**
+
+## Notes
+
+- 2026-12-09 — exploration only; no spike run yet. agy 1.5.27 is installed and signed in here (`review.sh status`), so a throwaway spike that checks agy will answer with the new structured shapes can be a plan task instead of a question.
+- Calls made without a question; object under any answer if one is wrong. **No `review.agy.<role>` mode keys:** the cue is the engineer's words only, so no key turns a role on. **Every call stays `--mode plan`** and prints the manifest first, as `review.sh` does now; failures reuse the six named causes and exit codes unchanged and never fail the calling skill. **Spec-test landing:** agy names relative paths, codeo rejects any absolute path, `..`, a path outside the suite's configured test paths or an existing file, writes the rest into its own scratch directory, shows the diff, and copies only after the engineer says yes. **The context map** lands in `init.md` as its own `## Context map` section marked `(agy, editable)`; `dossier-check.sh` does not reject an extra section.
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
+- 2026-12-09 — Q1-Q6 raised · cost: codeo 1.1.0 · 3m · fable-5-2 93k in + 647k cached / 5k out · sonnet-5-5 100k in + 1.1M cached / 16k out
