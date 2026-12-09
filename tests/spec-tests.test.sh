@@ -1,0 +1,273 @@
+#!/usr/bin/env bash
+# Exercises scripts/spec-tests.sh stage and land against scratch git repos, each with its own
+# .codeo/config.json. Calls no agy and makes no network call.
+#
+#   spec-tests.test.sh
+#       Exits non-zero and reports how many cases failed; prints "all cases passed" otherwise.
+set -euo pipefail
+
+scratch=$(mktemp -d)
+trap 'chmod -R u+rwx "$scratch" 2> /dev/null || true; rm -rf "$scratch"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CONFIG_HOME="$scratch/xdg"
+export HOME="$scratch/home"
+mkdir -p "$HOME"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+
+plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+script="$plugin_root/scripts/spec-tests.sh"
+
+failures=0
+case_desc=
+assert_eq() {
+    local label=$1 want=$2 got=$3
+    if [[ $want != "$got" ]]; then
+        echo "FAIL: $case_desc — $label: want [$want] got [$got]"
+        failures=$((failures + 1))
+    fi
+}
+
+# new_repo [<suites-json>]: a scratch repo with one commit; suites default to one with tests/**.
+new_repo() {
+    local dir default='[{"name":"s","paths":["tests/**"]}]'
+    dir=$(mktemp -d -p "$scratch")
+    git -C "$dir" -c init.defaultBranch=main init -q
+    mkdir "$dir/.codeo" "$dir/src"
+    jq -n --argjson suites "${1:-$default}" \
+        '{schema: 1, repo: {owner: "o", name: "n"}, baseBranch: "main", suites: $suites}' \
+        > "$dir/.codeo/config.json"
+    echo keep > "$dir/src/keep.sh"
+    git -C "$dir" add -A
+    git -C "$dir" commit -q -m init
+    echo "$dir"
+}
+
+# answer <file> <path> <content> ...: writes an answer.json with the given path/content pairs.
+answer() {
+    local out=$1 args=()
+    shift
+    while [[ $# -ge 2 ]]; do
+        args+=(--arg "p${#args[@]}" "$1" --arg "c${#args[@]}" "$2")
+        shift 2
+    done
+    jq -n "${args[@]}" '{summary: "s", files: ([$ARGS.named | to_entries[] | select(.key | startswith("p")) | .key as $k | {path: .value, content: $ARGS.named["c" + ($k | ltrimstr("p"))]}])}' > "$out"
+}
+
+# run_in <repo> <args>...: sets out, err and rc.
+run_in() {
+    local repo=$1
+    shift
+    rc=0
+    (cd "$repo" && bash "$script" "$@") > "$scratch/out" 2> "$scratch/err" || rc=$?
+    out=$(cat "$scratch/out")
+    err=$(cat "$scratch/err")
+}
+
+status_of() { git -C "$1" status --porcelain; }
+
+stage_prints_a_diff_and_leaves_the_repository_untouched() {
+    local repo
+    repo=$(new_repo)
+    answer "$scratch/a.json" tests/a.sh $'echo a\n' tests/sub/b.sh $'echo b\n'
+    run_in "$repo" stage "$scratch/a.json" "$scratch/st1"
+    assert_eq rc 0 "$rc"
+    assert_eq status "" "$(status_of "$repo")"
+    assert_eq paths $'tests/a.sh\ntests/sub/b.sh' "$(cat "$scratch/st1/paths.txt")"
+    assert_eq staged-content "echo b" "$(cat "$scratch/st1/files/tests/sub/b.sh")"
+    assert_eq diff-header yes "$([[ "$out" == *"+++ b/tests/a.sh"* ]] && echo yes || echo no)"
+    assert_eq diff-line yes "$([[ "$out" == *"+echo b"* ]] && echo yes || echo no)"
+}
+
+land_copies_after_stage_and_leaves_files_unstaged() {
+    local repo
+    repo=$(new_repo)
+    answer "$scratch/a.json" tests/a.sh $'echo a\n' tests/sub/b.sh $'echo b\n'
+    run_in "$repo" stage "$scratch/a.json" "$scratch/st2"
+    run_in "$repo" land "$scratch/st2"
+    assert_eq rc 0 "$rc"
+    assert_eq out $'landed: tests/a.sh\nlanded: tests/sub/b.sh' "$out"
+    assert_eq cached "" "$(git -C "$repo" diff --cached)"
+    assert_eq content "echo b" "$(cat "$repo/tests/sub/b.sh")"
+    assert_eq untracked $'?? tests/' "$(status_of "$repo")"
+    assert_eq head "$(git -C "$repo" rev-parse HEAD)" "$(git -C "$repo" rev-parse HEAD)"
+}
+
+land_without_stage_is_refused() {
+    local repo
+    repo=$(new_repo)
+    mkdir "$scratch/empty3"
+    run_in "$repo" land "$scratch/empty3"
+    assert_eq rc 1 "$rc"
+    assert_eq msg yes "$([[ "$err" == "codeo: spec tests refused — "* ]] && echo yes || echo no)"
+    run_in "$repo" land "$scratch/nonexistent3"
+    assert_eq rc-missing 1 "$rc"
+    assert_eq status "" "$(status_of "$repo")"
+}
+
+# expect_refusal <repo> <name> <path> <content>: stage of one file is refused with the path named.
+expect_refusal() {
+    local repo=$1 name=$2 path=$3 content=${4-x}
+    local shown before
+    shown=$(printf '%s' "$path" | tr '[:cntrl:]' '?')
+    before=$(status_of "$repo")
+    answer "$scratch/r-$name.json" "$path" "$content"
+    run_in "$repo" stage "$scratch/r-$name.json" "$scratch/st-$name"
+    assert_eq "rc $name" 1 "$rc"
+    assert_eq "msg $name" yes "$([[ "$err" == "codeo: spec tests refused — $shown: "* ]] && echo yes || echo no)"
+    assert_eq "no stage $name" no "$([[ -e "$scratch/st-$name/paths.txt" ]] && echo yes || echo no)"
+    assert_eq "status $name" "$before" "$(status_of "$repo")"
+}
+
+refuses_absolute_dotdot_and_backslash_paths() {
+    local repo
+    repo=$(new_repo)
+    expect_refusal "$repo" abs /tmp/tests/x.sh
+    expect_refusal "$repo" dotdot tests/../src/x.sh
+    expect_refusal "$repo" dotdot2 ../tests/x.sh
+    expect_refusal "$repo" bs 'tests\x.sh'
+    expect_refusal "$repo" dash -tests/x.sh
+    expect_refusal "$repo" ctl $'tests/x\ty.sh'
+    expect_refusal "$repo" dot tests/./x.sh
+}
+
+refuses_a_path_outside_every_suite_path() {
+    local repo
+    repo=$(new_repo)
+    expect_refusal "$repo" outside src/x.sh
+}
+
+refuses_dot_git_and_dot_codeo_paths() {
+    local repo
+    repo=$(new_repo '[{"name":"s","paths":["**"]}]')
+    expect_refusal "$repo" git .git/hooks/pre-commit
+    expect_refusal "$repo" codeo .codeo/x.json
+    expect_refusal "$repo" gitcase .GIT/x
+}
+
+refuses_an_existing_file_at_stage_and_again_at_land() {
+    local repo
+    repo=$(new_repo)
+    mkdir "$repo/tests"
+    echo old > "$repo/tests/there.sh"
+    expect_refusal "$repo" exists tests/there.sh
+    answer "$scratch/a.json" tests/a.sh $'echo a\n' tests/b.sh $'echo b\n'
+    run_in "$repo" stage "$scratch/a.json" "$scratch/st4"
+    assert_eq rc-stage 0 "$rc"
+    echo mine > "$repo/tests/b.sh"
+    run_in "$repo" land "$scratch/st4"
+    assert_eq rc-land 1 "$rc"
+    assert_eq msg yes "$([[ "$err" == "codeo: spec tests refused — tests/b.sh: "* ]] && echo yes || echo no)"
+    assert_eq b-kept mine "$(cat "$repo/tests/b.sh")"
+    assert_eq a-not-landed no "$([[ -e "$repo/tests/a.sh" ]] && echo yes || echo no)"
+}
+
+refuses_a_path_through_a_symlinked_directory() {
+    local repo
+    repo=$(new_repo)
+    mkdir "$scratch/elsewhere"
+    ln -s "$scratch/elsewhere" "$repo/tests"
+    expect_refusal "$repo" link tests/x.sh
+    assert_eq outside-empty "" "$(ls -A "$scratch/elsewhere")"
+    # a link made between stage and land
+    local repo2
+    repo2=$(new_repo)
+    answer "$scratch/a.json" tests/sub/a.sh $'echo a\n'
+    run_in "$repo2" stage "$scratch/a.json" "$scratch/st5"
+    assert_eq rc-stage 0 "$rc"
+    mkdir "$repo2/tests"
+    ln -s "$scratch/elsewhere" "$repo2/tests/sub"
+    run_in "$repo2" land "$scratch/st5"
+    assert_eq rc-land 1 "$rc"
+    assert_eq outside-empty2 "" "$(ls -A "$scratch/elsewhere")"
+}
+
+refuses_duplicate_paths_and_empty_content() {
+    local repo
+    repo=$(new_repo)
+    answer "$scratch/d.json" tests/a.sh one tests/a.sh two
+    run_in "$repo" stage "$scratch/d.json" "$scratch/st6"
+    assert_eq rc-dup 1 "$rc"
+    assert_eq msg-dup yes "$([[ "$err" == "codeo: spec tests refused — tests/a.sh: "* ]] && echo yes || echo no)"
+    expect_refusal "$repo" empty tests/e.sh ""
+    jq -n '{summary: "s", files: [{path: "tests/a.sh"}]}' > "$scratch/m.json"
+    run_in "$repo" stage "$scratch/m.json" "$scratch/st6b"
+    assert_eq rc-shape 1 "$rc"
+}
+
+refuses_when_no_suite_is_configured() {
+    local repo
+    repo=$(new_repo '[]')
+    answer "$scratch/ns.json" tests/a.sh x
+    run_in "$repo" stage "$scratch/ns.json" "$scratch/st-ns"
+    assert_eq rc-nosuite 1 "$rc"
+    assert_eq msg-nosuite "codeo: spec tests refused — (none): no suite with paths is configured in .codeo/config.json" "$err"
+    repo=$(new_repo '[{"name":"s"}]')
+    run_in "$repo" stage "$scratch/ns.json" "$scratch/st-np"
+    assert_eq rc-nopaths 1 "$rc"
+    assert_eq msg-nopaths yes "$([[ "$err" == *"no suite with paths"* ]] && echo yes || echo no)"
+}
+
+refuses_more_than_20_files() {
+    local repo args=() i
+    repo=$(new_repo)
+    for i in $(seq 1 21); do args+=("tests/f$i.sh" "echo $i"); done
+    answer "$scratch/many.json" "${args[@]}"
+    run_in "$repo" stage "$scratch/many.json" "$scratch/st7"
+    assert_eq rc-21 1 "$rc"
+    assert_eq status "" "$(status_of "$repo")"
+    args=()
+    for i in $(seq 1 20); do args+=("tests/f$i.sh" "echo $i"); done
+    answer "$scratch/twenty.json" "${args[@]}"
+    run_in "$repo" stage "$scratch/twenty.json" "$scratch/st7b"
+    assert_eq rc-20 0 "$rc"
+}
+
+stage_refusal_names_the_first_bad_path() {
+    local repo
+    repo=$(new_repo)
+    answer "$scratch/f.json" tests/ok.sh ok src/bad1.sh bad tests/../bad2.sh bad
+    run_in "$repo" stage "$scratch/f.json" "$scratch/st8"
+    assert_eq rc 1 "$rc"
+    assert_eq msg "codeo: spec tests refused — src/bad1.sh: outside every suite path" "$err"
+    assert_eq no-stage no "$([[ -e "$scratch/st8/paths.txt" ]] && echo yes || echo no)"
+}
+
+land_is_all_or_nothing() {
+    local repo
+    if [[ "$(id -u)" == 0 ]]; then return 0; fi
+    repo=$(new_repo)
+    mkdir -p "$repo/tests/ro"
+    answer "$scratch/a.json" tests/a.sh one tests/ro/b.sh two tests/z/c.sh three
+    run_in "$repo" stage "$scratch/a.json" "$scratch/st9"
+    assert_eq rc-stage 0 "$rc"
+    chmod a-w "$repo/tests/ro"
+    run_in "$repo" land "$scratch/st9"
+    chmod u+w "$repo/tests/ro"
+    assert_eq rc-land 1 "$rc"
+    assert_eq out "" "$out"
+    assert_eq nothing "" "$(find "$repo/tests" -type f)"
+    assert_eq no-dir no "$([[ -e "$repo/tests/z" ]] && echo yes || echo no)"
+}
+
+usage_errors_exit_2() {
+    local repo
+    repo=$(new_repo)
+    run_in "$repo"
+    assert_eq none 2 "$rc"
+    run_in "$repo" stage onlyone
+    assert_eq stage-args 2 "$rc"
+    run_in "$repo" land
+    assert_eq land-args 2 "$rc"
+    run_in "$repo" bogus
+    assert_eq bogus 2 "$rc"
+}
+
+for c in stage_prints_a_diff_and_leaves_the_repository_untouched land_copies_after_stage_and_leaves_files_unstaged land_without_stage_is_refused refuses_absolute_dotdot_and_backslash_paths refuses_a_path_outside_every_suite_path refuses_dot_git_and_dot_codeo_paths refuses_an_existing_file_at_stage_and_again_at_land refuses_a_path_through_a_symlinked_directory refuses_duplicate_paths_and_empty_content refuses_when_no_suite_is_configured refuses_more_than_20_files stage_refusal_names_the_first_bad_path land_is_all_or_nothing usage_errors_exit_2; do
+    case_desc=$c
+    "$c"
+done
+
+if [[ $failures -gt 0 ]]; then
+    echo "$failures case(s) failed"
+    exit 1
+fi
+echo "all cases passed"
