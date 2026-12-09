@@ -409,6 +409,7 @@ is the container the message names.
    *Stopping here*.
 
    **The lease.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease check "$ENV_RESOURCE" <N>`.
+   In a hosted web session the lease verbs are refused until the override recorded at step 0 (lock.sh verify --override) is in init.md.
    - **Exit 0**: this issue holds it — `/codeo:implement` took it and keeps it until this skill's
      clear verdict — so go on to the rows. Nothing is re-taken up front.
    - **Exit 1**: this issue does not hold it, or holds it from another checkout. Quote the check's line, which names the holder or

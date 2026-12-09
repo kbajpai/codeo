@@ -23,7 +23,7 @@ grep -qF '`leftover`' "$skill" || check_fail "step 1 does not name the leftover 
 grep -qF 'a second line, `leftover`' "$skill" || check_fail "step 1 does not say a proven issue can print two lines"
 grep -qF 'a second line, `leftover`' "$repo/scripts/cleanup.sh" || check_fail "the script header does not say a proven issue can print two lines"
 grep -qF 'git push origin --delete codeo-claim/<N> codeo-live/<N>/<login>/<machine>' "$skill" || check_fail "step 1 does not show the claim branch in the leftover command"
-grep -qF 'a validly named `codeo-live/<N>/<login>/<machine>` (or older `codeo-live/<N>/<machine>`) branch or the issue'"'"'s `codeo-claim/<N>` branch' "$skill" || check_fail "step 4 does not cover a claim branch"
+grep -qF 'a validly named `codeo-live/<N>/<login>/<machine>` branch or the issue'"'"'s `codeo-claim/<N>` branch' "$skill" || check_fail "step 4 does not cover a claim branch"
 grep -qF 'git push origin --delete' "$skill" || check_fail "step 1 does not show the leftover command as printed"
 grep -qF 'only when `name` is the proof that failed' "$skill" || check_fail "rule cleanup-02 does not say a name failure still gets the leftover line"
 grep -qF 'or an issue whose only failed proof is `name`' "$skill" || check_fail "step 1 does not say which issues get a leftover line"
@@ -130,6 +130,7 @@ done
 # The by-hand fallback: git status before any docker command, the sandbox script's own marking, marks after removal.
 fbline=$(grep -E '^fallback: ' "$repo/.codeo/overlays/cleanup.md")
 [[ ${fbline%%docker rm -f*} == *'status --porcelain'* ]] || check_fail "the overlay's fallback does not put the status --porcelain check before the first docker rm -f"
+[[ ${fbline%%docker rm -f*} == *'an empty codeo.owner'*'printing no removal command'* ]] || check_fail "the overlay's fallback does not stop on an empty codeo.owner before the first docker rm -f"
 for needle in 'from the folder that holds the script' 'else codeo-track.sh sits beside' 'CODEO_TRACK names it' 'records nothing' 'once the removal succeeds'; do
     [[ $fbline == *"$needle"* ]] || check_fail "the overlay's fallback line lacks: $needle"
 done

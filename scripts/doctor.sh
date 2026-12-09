@@ -156,28 +156,69 @@ else
     fi
 fi
 
-# codeowners_covers <path> <text>: succeeds when a CODEOWNERS line with at least one owner (an @name or an
-# email) has a pattern that covers <path> (/.github/ or /.codeo/config.json). Comments and blank lines are
-# ignored; last-match-wins precedence is not modelled.
+# codeowners_pattern_regex <pattern>: prints an extended regex that matches a repository-relative file path
+# the way a gitignore-style CODEOWNERS pattern does: a leading or inner / anchors it, a trailing / is a
+# directory (its contents match), * stays inside a segment, ** crosses them, ? is one non-/ character, and
+# a pattern with no / matches at any depth, and a final /* stays directly inside its directory. Every other
+# character is literal.
+codeowners_pattern_regex() {
+    local p=$1 re='' dir=0 anchored=0 i=0 c n
+    if [[ $p == */ ]]; then dir=1; p=${p%/}; fi
+    [[ $p == */* ]] && anchored=1
+    p=${p#/}
+    n=${#p}
+    while ((i < n)); do
+        c=${p:i:1}
+        case $c in
+            '*')
+                if [[ ${p:i:2} == '**' ]]; then
+                    if [[ ${p:i+2:1} == / ]]; then re+='(.*/)?'; i=$((i + 3)); else re+='.*'; i=$((i + 2)); fi
+                    continue
+                fi
+                re+='[^/]*' ;;
+            '?') re+='[^/]' ;;
+            '.' | '[' | ']' | '(' | ')' | '{' | '}' | '+' | '^' | '$' | '|' | '\') re+="\\$c" ;;
+            *) re+=$c ;;
+        esac
+        i=$((i + 1))
+    done
+    if ((anchored)); then re="^$re"; else re="^(.*/)?$re"; fi
+    if ((dir)); then re+='/.*$'; elif [[ $p == */'*' ]]; then re+='$'; else re+='(/.*)?$'; fi
+    printf '%s' "$re"
+}
+
+# codeowners_covers <path> <text>: succeeds when <path> (/.github/ or /.codeo/config.json) is owned by
+# CODEOWNERS <text> as GitHub reads it. /.codeo/config.json is tested through the one file .codeo/config.json;
+# /.github/ through three sample files, .github/CODEOWNERS, .github/codeo-probe (a file directly in the
+# directory) and .github/workflows/codeo-probe.yml (a file below it), and it is owned only when every sample
+# file is. For each sample file the last non-comment line whose pattern matches it decides, and that line must
+# name an owner (a field with an @); a last matching line with no owner leaves the file un-owned. Patterns
+# are turned into regexes and never glob-expanded.
 codeowners_covers() {
-    local want=$1 text=$2 line pat rest
-    local -a pats owners
+    local want=$1 text=$2 line pat rest file re o have verdict=0
+    local -a owners files
     case $want in
-        /.github/) pats=('.github/' '/.github/' '.github/**' '/.github/**') ;;
-        /.codeo/config.json) pats=('.codeo/' '/.codeo/' '.codeo/**' '/.codeo/**' '.codeo/config.json' '/.codeo/config.json') ;;
+        /.github/) files=(.github/CODEOWNERS .github/codeo-probe .github/workflows/codeo-probe.yml) ;;
+        /.codeo/config.json) files=(.codeo/config.json) ;;
         *) return 1 ;;
     esac
-    pats+=('*' '/*' '**' '/**')
-    while IFS= read -r line || [[ -n $line ]]; do
-        read -r pat rest <<<"$line"
-        [[ -z $pat || $pat == \#* ]] && continue
-        read -ra owners <<<"${rest%%#*}"
-        local o have=0
-        for o in ${owners[@]+"${owners[@]}"}; do [[ $o == *@* ]] && { have=1; break; }; done
-        [[ $have -eq 1 ]] || continue
-        for o in "${pats[@]}"; do [[ $pat == "$o" ]] && return 0; done
-    done <<<"$text"
-    return 1
+    set -f
+    for file in "${files[@]}"; do
+        have=0
+        while IFS= read -r line || [[ -n $line ]]; do
+            line=${line%$'\r'}
+            read -r pat rest <<<"$line"
+            [[ -z $pat || $pat == \#* ]] && continue
+            re=$(codeowners_pattern_regex "$pat")
+            [[ $file =~ $re ]] || continue
+            read -ra owners <<<"${rest%%#*}"
+            have=0
+            for o in ${owners[@]+"${owners[@]}"}; do [[ $o == *@* ]] && { have=1; break; }; done
+        done <<<"$text"
+        ((have)) || verdict=1
+    done
+    set +f
+    return $verdict
 }
 
 # config-keys: every key the config holds, at every level, must be in lib/config-keys.tsv, else it is a typo
@@ -297,7 +338,7 @@ else
     done
     gate=$(cfg '.board.gateProject // empty')
     [[ -z "$gate" ]] || projects=$(printf '%s\n%s\n' "$projects" "$gate" | awk 'NF && !seen[$0]++')
-    bad=() lacking=() nostatus=() unreadfields=()
+    bad=() lacking=() nostatus=() unreadfields=() notes=()
     while IFS= read -r p; do
         [[ -n "$p" ]] || continue
         if ! gh project view "$p" --owner "$board_owner" --format json >/dev/null 2>&1; then
@@ -308,7 +349,12 @@ else
             unreadfields+=("$p"); continue
         fi
         if [[ $(jq -r '[.fields[]? | select(.name == "Status" and .options != null)] | length' <<<"$fields") -eq 0 ]]; then
-            nostatus+=("$p"); continue
+            if [[ -n "$gate" && "$p" != "$gate" ]]; then
+                notes+=("project $p has no Status field: board.sh set skips it")
+            else
+                nostatus+=("$p")
+            fi
+            continue
         fi
         have=$(jq -r '.fields[] | select(.name == "Status") | .options[]?.name' <<<"$fields")
         missing=()
@@ -317,7 +363,11 @@ else
         done
         if [[ ${#missing[@]} -gt 0 ]]; then
             joined=$(printf '%s, ' "${missing[@]}")
-            lacking+=("project $p: Status lacks: ${joined%, }")
+            if [[ -n "$gate" && "$p" != "$gate" ]]; then
+                for w in "${missing[@]}"; do notes+=("project $p has no Status option $w: board.sh set skips it"); done
+            else
+                lacking+=("project $p: Status lacks: ${joined%, }")
+            fi
         fi
     done <<<"$projects"
     problems=()
@@ -327,7 +377,12 @@ else
     [[ ${#lacking[@]} -eq 0 ]] || problems+=("${lacking[@]}")
     if [[ ${#problems[@]} -eq 0 ]]; then
         joined=$(printf '%s, ' "${want[@]}")
-        report ok board "every configured project is readable and its Status field has ${joined%, }"
+        msg="every configured project is readable and its Status field has ${joined%, }"
+        if [[ ${#notes[@]} -gt 0 ]]; then
+            joined=$(printf '%s; ' "${notes[@]}")
+            msg="$msg (${joined%; })"
+        fi
+        report ok board "$msg"
     else
         joined=$(printf '%s; ' "${problems[@]}")
         report fail board "${joined%; }"
@@ -567,14 +622,14 @@ else
         fi
 
         # codeo creates codeo-claim/<N> (a create-only push) and force-pushes and deletes codeo-live/* itself. An active
-        # branch ruleset that covers them and restricts creation, update, deletion or force-push stops it; bypass is not
+        # branch ruleset that covers them and restricts creation, update, deletion, force-push or requires signatures (codeo's claim push is an unsigned API commit) stops it; bypass is not
         # judged (the caller cannot be determined), so a match fails.
         if ! blocked=$(jq -r -L "$rl" --arg base "$base" 'include "refmatch"; [.[] | select(.target == "branch" and .enforcement == "active"
-            and ([.rules[]?.type] | any(. == "creation" or . == "update" or . == "deletion" or . == "non_fast_forward")))
+            and ([.rules[]?.type] | any(. == "creation" or . == "update" or . == "deletion" or . == "non_fast_forward" or . == "required_signatures")))
             | . as $rs | .name as $n
             | [(if rs_applies($rs; "refs/heads/codeo-claim/1"; $base) then "codeo-claim/**" else empty end),
                (if rs_applies($rs; "refs/heads/codeo-live/1/a/b"; $base) then "codeo-live/**" else empty end)]
-            | select(length > 0) | "\($n) blocks \(join(" and ")): it covers them with creation, update, deletion or non_fast_forward"]
+            | select(length > 0) | "\($n) blocks \(join(" and ")): it covers them with creation, update, deletion, non_fast_forward or required_signatures"]
             | join("; ")' <<<"$rs_all" 2>/dev/null); then
             report fail ruleset-claims "could not evaluate the rulesets"
         elif [[ -z "$blocked" ]]; then

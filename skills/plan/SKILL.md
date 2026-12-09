@@ -398,6 +398,7 @@ is the container the message names.
        workflow the question named; it is written with the answer, before the footprint is committed. A
        *proceed and coordinate* or *re-scope* answer as `beside #M` or `rescoped`, not dropped;
        every form is listed at sub-step 1.
+       In a hosted web session the lease verbs are refused until the override recorded at step 0 (lock.sh verify --override) is in init.md.
     4. **Write the outcome — only when nothing was raised and every lock is held.** Nothing in
        `.codeo/<N>/plan.md` may still be open. The outcome is the plan file's path, the shape
        chosen in step 5, the decisions made and the options rejected, the documentation pages the

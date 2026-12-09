@@ -43,7 +43,7 @@ hl_setup() {
     hl_dir="$scratch/$1"
     mkdir -p "$hl_dir/bin"
     printf '%s' "$mirror" >"$hl_dir/mirror"
-    for hl_tool in shasum sha256sum cut; do if hl_path=$(command -v "$hl_tool"); then ln -sf "$hl_path" "$hl_dir/bin/$hl_tool"; fi; done
+    for hl_tool in shasum sha256sum cut sed; do if hl_path=$(command -v "$hl_tool"); then ln -sf "$hl_path" "$hl_dir/bin/$hl_tool"; fi; done
     : >"$hl_dir/calls"
     echo "${2:-missing}" >"$hl_dir/state"
     echo 1 >"$hl_dir/rec_rc"
@@ -70,7 +70,12 @@ case "$1" in
             *) echo false ;;
         esac
         ;;
-    image) exit 0 ;;
+    image)
+        case "$*" in
+            *codeo.owner*) echo tester ;;
+            *codeo.repo*) echo kbajpai/codeo ;;
+        esac
+        exit 0 ;;
     volume) case "$2" in inspect) exit 1 ;; esac ;;
     run | start) echo running >"$d/state" ;;
     rm) echo missing >"$d/state" ;;
@@ -285,6 +290,7 @@ STUB
     cat >"$sx_dir/bin/git" <<'STUB'
 #!/bin/bash
 if [[ "$*" == *"branch --show-current"* ]]; then echo fix/x; fi
+if [[ "$*" == *"config --get remote.origin.url"* ]]; then echo https://github.com/kbajpai/codeo.git; fi
 exit 0
 STUB
     chmod +x "$sx_dir/bin/sbx" "$sx_dir/bin/git"

@@ -42,6 +42,23 @@ exit 1
 STUB
 chmod +x "$stub_bin/gh"
 
+# A `git` that is the real one, except that a push made while $LEASE_PUSH_LANDS names an existing
+# file lands at origin and then exits 1 once, the file removed: a push whose answer was lost. Its
+# directory goes on PATH only for the cases that need it.
+lands_git=$(command -v git)
+lands_bin="$scratch_root/lands-bin"
+mkdir -p "$lands_bin"
+cat > "$lands_bin/git" <<STUB
+#!/usr/bin/env bash
+if [[ \${1:-} == push && -n \${LEASE_PUSH_LANDS:-} && -f \$LEASE_PUSH_LANDS ]]; then
+    rm -f "\$LEASE_PUSH_LANDS"
+    "$lands_git" "\$@"
+    exit 1
+fi
+exec "$lands_git" "\$@"
+STUB
+chmod +x "$lands_bin/git"
+
 # The environment hooks: one script, named by its first argument. It logs
 # "<hook> #<CODEO_ISSUE> <CODEO_RESOURCE> <published|unpublished> override=<CODEO_OVERRIDE>" to
 # $HOOK_LOG, where published says whether origin's intake branch already carries the resource's
@@ -140,7 +157,7 @@ cat > "$stub_plugin/scripts/lock.sh" <<'STUB'
 [[ ${1:-} == verify ]] || exit 1
 if [[ ${LOCK_VERIFY_HOSTED:-} == 1 ]]; then
     # A hosted session: passes only with --recorded-override and a matching line in the dossier.
-    if [[ " $* " == *" --recorded-override "* ]] && grep -qE '^- [0-9-]+ — override: [^ ]+ over unverified: "' .codeo/7/init.md 2>/dev/null; then exit 0; fi
+    if [[ " $* " == *" --recorded-override "* ]] && grep -qE "^- [0-9-]+ — override: ${CODEO_GITHUB_LOGIN:-[^ ]+} over unverified: \"" .codeo/7/init.md 2>/dev/null; then exit 0; fi
     echo "codeo: alice is not verified (hosted web session)" >&2
     exit 1
 fi
@@ -234,7 +251,7 @@ run_full() {
     local bin=$intake rc= saved=
     if [[ ${1:-} == lease && $bin == "$real_intake" ]]; then
         local n=
-        case ${2:-} in wait) n=${4:-} ;; release-all) n=${3:-} ;; esac
+        case ${2:-} in wait) n=${4:-} ;; release-all) n=${3:-} ;; take | release | steal) [[ ${LOCK_VERIFY_HOSTED:-} == 1 ]] && n=${4:-} ;; esac
         if [[ -n $n && -z ${NO_LOCK:-} ]]; then
             # The case's own lock file, if any, comes back afterwards.
             saved=$scratch_root/active.saved
@@ -243,7 +260,7 @@ run_full() {
             mkdir -p "$clone/.codeo"
             printf 'issue: %s\n' "$n" > "$clone/.codeo/active"
         fi
-        case ${2:-} in wait | release-all) bin=$stub_intake rc=${LOCK_VERIFY_RC:-0} ;; esac
+        case ${2:-} in wait | release-all) bin=$stub_intake rc=${LOCK_VERIFY_RC:-0} ;; take | release | steal) [[ ${LOCK_VERIFY_HOSTED:-} == 1 ]] && bin=$stub_intake ;; esac
     fi
     out=$(cd "$clone" && CODEO_MACHINE=${CHECKOUT:-box-a} PATH="$stub_bin:$PATH" env ${rc:+LOCK_VERIFY_RC=$rc} bash "$bin" "$@" 2>"$err_file") || status=$?
     err=$(cat "$err_file")
@@ -1387,27 +1404,55 @@ CHECKOUT=box-b run_full "$c" lease release terraform 7
 assert_eq "same login any checkout releases" 0 "$status"
 
 
-case_desc="old_lease_with_email_by_released_by_its_own_caller"
+# A lease an old codeo (1.0.14 or earlier) wrote: by: is the committer's email, no checkout:.
+old_email_lease() { # <origin>
+    local t
+    t=$(mktemp -d "$scratch_root/old.XXXXXX")
+    git clone -q -b codeo/intake "$1" "$t"
+    mkdir -p "$t/.codeo/intake/leases"
+    printf 'issue:   #7\nbranch:  feat/x\nby:      Old@Example.com\nsince:   2026-01-01T00:00:00Z\npurpose: p\n' > "$t/.codeo/intake/leases/terraform.md"
+    git -C "$t" add -f -A
+    git -C "$t" commit -q -m old
+    git -C "$t" push -q origin codeo/intake
+    rm -rf "$t"
+}
+
+case_desc="old_lease_with_email_by_is_not_released_by_its_own_caller"
 o=$(origin_with)
 c=$(clone_of "$o")
+old_email_lease "$o"
 git -C "$c" config user.email old@example.com
-t=$(mktemp -d "$scratch_root/old.XXXXXX")
-git clone -q -b codeo/intake "$o" "$t"
-mkdir -p "$t/.codeo/intake/leases"
-printf 'issue:   #7\nbranch:  feat/x\nby:      Old@Example.com\nsince:   2026-01-01T00:00:00Z\npurpose: p\n' > "$t/.codeo/intake/leases/terraform.md"
-git -C "$t" add -f -A
-git -C "$t" commit -q -m old
-git -C "$t" push -q origin codeo/intake
-git -C "$c" config user.email other@example.com
 LEASE_LOGIN=alice run_full "$c" lease release terraform 7
-assert_eq "other email refused" 1 "$status"
-assert_contains "other email line" "terraform is held by Old@Example.com (#7)" "$err"
+assert_eq "the committer's email is not a holder" 1 "$status"
+assert_contains "names lease steal" "lease steal" "$err"
+assert_contains "says it predates holder checkouts" "predates holder checkouts" "$err"
+assert_eq "still held" "issue:   #7" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md | head -n 1)"
+
+case_desc="release_of_an_old_lease_held_by_a_login_names_the_holder"
+o=$(origin_with)
+c=$(clone_of "$o")
+old_email_lease "$o"
+t=$(mktemp -d "$scratch_root/oldlogin.XXXXXX")
+git clone -q -b codeo/intake "$o" "$t"
+sed -i 's/^by: .*/by:      bob/' "$t/.codeo/intake/leases/terraform.md"
+git -C "$t" add -f -A
+git -C "$t" commit -q -m login
+git -C "$t" push -q origin codeo/intake
+rm -rf "$t"
+LEASE_LOGIN=alice run_full "$c" lease release terraform 7
+assert_eq "a login that is not the caller" 1 "$status"
+assert_contains "names the holder" "terraform is held by bob (#7) — only the holder releases it, or steals it once it is stale" "$err"
+assert_eq "no predates line for a login" "" "$(grep -F "predates holder checkouts" <<<"$err")"
+
+case_desc="old_lease_with_email_by_is_not_retaken_by_its_own_author"
+o=$(origin_with)
+c=$(clone_of "$o")
+old_email_lease "$o"
 git -C "$c" config user.email old@example.com
 LEASE_LOGIN=alice run_full "$c" lease take terraform 7 x
-assert_eq "own email retake" 0 "$status"
-LEASE_LOGIN=alice run_full "$c" lease release terraform 7
-assert_eq "own email release" 0 "$status"
-assert_eq "freed" "" "$(leases_on "$o")"
+assert_eq "exit" 1 "$status"
+assert_contains "names steal" "steal" "$err"
+assert_eq "still the old record" "Old@Example.com" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md | sed -n 's/^by: *//p')"
 
 case_desc="release_by_other_issue_same_caller_names_the_issue_mismatch"
 o=$(origin_with)
@@ -1562,6 +1607,23 @@ steal() { # <issue> <reason> [resource]  — as bob in box-b
 }
 stolen_files() { git -C "$o" ls-tree -r --name-only codeo/intake -- .codeo/intake/leases/stolen; }
 old=2000-01-01T00:00:00Z
+
+case_desc="old_lease_with_email_by_can_be_stolen_by_age"
+o=$(origin_with); c=$(clone_of "$o"); HOOK_ORIGIN=$o
+git -C "$c" checkout -q -b feat/x
+old_email_lease "$o"
+steal 9 "the old holder is gone"
+assert_eq "exit" 0 "$status"
+assert_contains "holder now #9" "issue:   #9" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md)"
+
+case_desc="old_lease_with_email_by_is_not_live"
+o=$(origin_with); c=$(clone_of "$o"); HOOK_ORIGIN=$o
+git -C "$c" checkout -q -b feat/x
+old_email_lease "$o"
+plant_signal "$o" 7 alice box-a 30
+steal 9 "a signal does not make an email a holder"
+assert_eq "exit" 0 "$status"
+assert_contains "holder now #9" "issue:   #9" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md)"
 
 case_desc="steal_not_held_refused"
 o=$(origin_with); c=$(clone_of "$o")
@@ -2188,6 +2250,61 @@ for verb in release-all wait; do
     assert_contains "line" "is not yours to change" "$err"
 done
 
+# A hosted web session: GET /user is refused and the login is the unverified CODEO_GITHUB_LOGIN. take,
+# release and steal then need a recorded override naming it, as release-all and wait do.
+hosted() { LEASE_NO_LOGIN=1 CLAUDE_CODE_REMOTE=true CODEO_GITHUB_LOGIN=${HOSTED_LOGIN:-alice} LOCK_VERIFY_HOSTED=1 "$@"; }
+hosted_world() {
+    o=$(origin_with); c=$(clone_of "$o")
+    mkdir -p "$c/.codeo/7"
+    printf '# Init\n\n## Notes\n\n' > "$c/.codeo/7/init.md"
+    if [[ ${1:-} == override ]]; then
+        printf '# Init\n\n## Notes\n\n- 2026-12-05 — override: %s over unverified: "x"\n' "${2:-alice}" > "$c/.codeo/7/init.md"
+    fi
+}
+hosted_args() {
+    case $1 in
+        take) args=(lease take dev 7 x) ;;
+        release) args=(lease release dev 7) ;;
+        steal) args=(lease steal dev 7 "holder gone") ;;
+    esac
+}
+hosted_setup() {
+    # release and steal act on a lease already held: by #7 for release, by #8 (long quiet) for steal.
+    case $1 in
+        release) LEASE_LOGIN=alice run_full "$c" lease take dev 7 x ;;
+        steal)
+            LEASE_LOGIN=alice run_full "$c" lease take dev 8 x
+            ;;
+    esac
+}
+
+for verb in take release steal; do
+    case_desc="hosted_${verb}_without_override_refuses"
+    hosted_world; hosted_args "$verb"; hosted_setup "$verb"
+    before=$(git -C "$o" rev-parse codeo/intake)
+    CODEO_LEASE_STALE_SECONDS=0 hosted run_full "$c" "${args[@]}"
+    assert_eq "exit" 1 "$status"
+    assert_contains "line" "is not yours to change" "$err"
+    assert_eq "origin unchanged" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+
+    case_desc="hosted_${verb}_after_override_passes"
+    hosted_world override alice; hosted_args "$verb"; hosted_setup "$verb"
+    before=$(git -C "$o" rev-parse codeo/intake)
+    CODEO_LEASE_STALE_SECONDS=0 hosted run_full "$c" "${args[@]}"
+    assert_eq "exit" 0 "$status"
+    [[ $before != "$(git -C "$o" rev-parse codeo/intake)" ]] || assert_eq "origin moved" moved unchanged
+    # A steal's positive outcome: the lease it took over is archived under stolen/.
+    [[ $verb != steal ]] || assert_contains "stolen record" "stolen/dev-" "$(leases_on "$o")"
+done
+
+case_desc="hosted_take_with_another_logins_override_refuses"
+hosted_world override bob; hosted_args take
+before=$(git -C "$o" rev-parse codeo/intake)
+hosted run_full "$c" "${args[@]}"
+assert_eq "exit" 1 "$status"
+assert_contains "line" "is not yours to change" "$err"
+assert_eq "origin unchanged" "$before" "$(git -C "$o" rev-parse codeo/intake)"
+
 case_desc="release_all_by_the_owner_still_works"
 o=$(origin_with)
 c=$(clone_of "$o")
@@ -2197,6 +2314,82 @@ assert_eq "wait exit" 0 "$status"
 LOCK_VERIFY_RC=0 run_full "$c" lease release-all 7
 assert_eq "exit" 0 "$status"
 assert_eq "all gone" "" "$(leases_on "$o")"
+
+# --- a take reports what happened to its lease, whatever its push said ----------------------------
+
+case_desc="take_whose_push_reported_failure_but_landed_runs_the_hooks_once"
+fresh_env
+landed=$scratch_root/landed; : > "$landed"
+PATH="$lands_bin:$PATH" LEASE_PUSH_LANDS=$landed run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 0 "$status"
+assert_contains "took" "#7 took dev" "$out"
+assert_eq "the hooks ran once, in order" "start preflight activate" "$(hooks_run)"
+assert_contains "the lease is held" "issue:   #7" "$(lease_text)"
+assert_matches "the lease carries its nonce" "(^|"$'\n'")take: +[0-9]+-[0-9]+-[0-9]+("$'\n'"|$)" "$(lease_text)"
+assert_eq "one change" 1 "$(changes)"
+
+case_desc="take_of_another_resource_whose_push_landed_prints_took_without_hooks"
+fresh_env
+landed=$scratch_root/landed; : > "$landed"
+PATH="$lands_bin:$PATH" LEASE_PUSH_LANDS=$landed run_full "$c" lease take terraform 7 deploy
+assert_eq "exit" 0 "$status"
+assert_contains "took" "#7 took terraform" "$out"
+assert_eq "no hook" "" "$(cat "$HOOK_LOG")"
+
+case_desc="take_that_loses_the_lease_while_its_hooks_run_fails"
+fresh_env
+HOOK_REWRITE_AT=activate run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 1 "$status"
+assert_contains "the line" "lost the lease while its hooks ran" "$err"
+assert_not_contains "no took" "took" "$out"
+assert_contains "the new holder's lease stays" "checkout: box-z" "$(lease_text)"
+assert_eq "revoked" "revoke #7 dev" "$(tail -n 1 "$HOOK_LOG" | cut -d' ' -f1-3)"
+assert_eq "no change fired" 0 "$(changes)"
+
+case_desc="take_of_a_lease_without_a_take_field_is_unchanged"
+fresh_env
+run_full "$c" lease take dev 7 deploy
+t=$(mktemp -d "$scratch_root/old.XXXXXX")
+git clone -q -b codeo/intake "$o" "$t"
+sed -i '/^take:/d' "$t/.codeo/intake/leases/dev.md"
+git -C "$t" commit -qam "old lease: no take"
+git -C "$t" push -q origin codeo/intake
+rm -rf "$t"
+run_full "$c" lease take dev 7 deploy
+assert_eq "exit" 0 "$status"
+assert_contains "already holds" "#7 already holds dev" "$out"
+assert_not_contains "no took" "took" "$out"
+run_full "$c" lease check dev 7
+assert_eq "check exit" 0 "$status"
+run_full "$c" lease list
+assert_contains "list shows it" "dev" "$out"
+
+case_desc="steal_refusal_while_held_names_no_moving_time"
+steal_world terraform 7
+age_lease "$o" terraform "$old"
+LEASE_LOGIN=carol CHECKOUT=box-c run_full "$c" lease wait terraform 5
+steal 9 "mine now"
+assert_eq "exit" 1 "$status"
+assert_contains "names the head" "#5's turn" "$err"
+assert_contains "says what holds" "keeps right of way while the lease is held" "$err"
+assert_not_contains "no until-time" "right of way until" "$err"
+assert_not_contains "no ended-time" "T" "${err#*keeps right of way}"
+
+case_desc="a_release_stamped_in_the_future_gives_no_more_than_the_grace"
+o=$(origin_with)
+c=$(clone_of "$o")
+run_full "$c" lease take dev 7 deploy
+run_full "$c" lease wait dev 9
+GIT_COMMITTER_DATE="$(date -u -d '1 day' +%Y-%m-%dT%H:%M:%SZ)" run_full "$c" lease release dev 7
+assert_eq "release exit" 0 "$status"
+run_full "$c" lease take dev 5 deploy
+assert_eq "exit" 1 "$status"
+until_iso=$(sed -n "s/.*keeps right of way until \\([0-9T:Z-]*\\);.*/\\1/p" <<<"$err")
+assert_matches "names a time" '^[0-9]{4}-' "$until_iso"
+limit=$(( $(date -u +%s) + 3600 + 5 ))
+if (( $(date -u -d "${until_iso:-1970-01-01T00:00:00Z}" +%s) > limit )); then
+    assert_eq "right of way ends within the grace" "<= $limit" "$until_iso"
+fi
 
 if ((failures)); then
     echo "$failures case(s) failed"

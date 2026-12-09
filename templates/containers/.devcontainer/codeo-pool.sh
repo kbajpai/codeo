@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 26
+# codeo-template: 29
 # The pool of hosts the home container can start an issue's dev container on. pool.conf in the serve home holds one
 # "<name> <user> <address> <port>" line per host; `add` enrols a host over the engineer's own SSH login (the home
 # container's public key is authorized there, the host's key is read from the host itself), `remove` takes it back, and
@@ -130,17 +130,13 @@ owner_raw() {
     local o=$caller_login
     if [[ -z "$o" ]]; then o=$(gh api user -q .login 2>/dev/null </dev/null) || o=''; fi
     o=${o//$'\r'/}
-    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: sign in with gh auth login'
+    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)'
     printf '%s\n' "$o"
 }
 
-# os_user: print the OS user name (nothing when it cannot be read): the owner containers were named for before they were
-# named for the GitHub login.
-os_user() { id -un 2>/dev/null || true; }
-
 owner_slug() {
     local s
-    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
@@ -457,29 +453,25 @@ cmd_hosts() {
 }
 
 # local_has <N>: succeed when this machine's docker lists a container of the issue that is the caller's: named for the login,
-# named for the OS user, or the legacy @CODENAME@-<N> whose codeo.owner label is empty or the login or OS user (any case; the
-# rule `resolve_name` in .devcontainer/codeo uses). A machine with no docker has none (1); a docker that does not answer is 2.
+# or the legacy @CODENAME@-<N> whose codeo.owner label is the login (any case; the rule `owner_is_mine` in .devcontainer/codeo
+# uses). A machine with no docker has none (1); a docker that does not answer is 2.
 local_has() {
-    local listing slug os oname raw label a b
+    local listing slug raw label a b
     command -v docker >/dev/null 2>&1 || return 1
     raw=$(owner_raw) || exit 1
     slug=$(owner_slug "$raw") || exit 1
-    oname="@CODENAME@-$slug-$1"
-    os=$(os_user)
-    if [[ -n "$os" ]]; then oname=$(owner_slug "$os" 2>/dev/null) && oname="@CODENAME@-$oname-$1" || oname="@CODENAME@-$slug-$1"; fi
     listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || return 2
-    if grep -qxF -e "@CODENAME@-$slug-$1" -e "$oname" <<<"$listing"; then return 0; fi
+    if grep -qxF -e "@CODENAME@-$slug-$1" <<<"$listing"; then return 0; fi
     grep -qxF -e "@CODENAME@-$1" <<<"$listing" || return 1
     # the legacy container exists: its owner label says whose it is
     label=$(docker inspect --type container --format '{{ index .Config.Labels "codeo.owner" }}' "@CODENAME@-$1" 2>/dev/null </dev/null) || return 2
     label=${label//$'\r'/}
     label=${label//$'\n'/}
     if [[ "$label" == '<no value>' ]]; then label=''; fi
-    [[ -n "$label" ]] || return 0
+    [[ -n "$label" ]] || return 1
     a=$(printf '%s' "$label" | tr '[:upper:]' '[:lower:]')
     b=$(printf '%s' "$raw" | tr '[:upper:]' '[:lower:]')
-    [[ "$a" != "$b" ]] || return 0
-    [[ -n "$os" && "$a" == "$(printf '%s' "$os" | tr '[:upper:]' '[:lower:]')" ]]
+    [[ "$a" == "$b" ]]
 }
 
 # tracked_holder <N>: print the Host the tracking comment records for the issue's container, or nothing. The tracker is

@@ -62,7 +62,7 @@ file_json() {
     jq -nc --arg t "$1" --arg c "$2" --arg p "$3" --arg k "$key" '{cwd: $c, tool_name: $t, tool_input: {($k): $p}}'
 }
 bash_json() { jq -nc --arg c "$1" --arg m "$2" '{cwd: $c, tool_name: "Bash", tool_input: {command: $m}}'; }
-decision() { if [[ -z $1 ]]; then echo allow; else jq -r ".hookSpecificOutput.permissionDecision" <<<"$1"; fi; }
+decision() { if [[ -z $1 ]]; then echo allow; else jq -r ".hookSpecificOutput.permissionDecision // \"allow\"" <<<"$1"; fi; }
 
 tools=(Edit Write NotebookEdit)
 
@@ -134,7 +134,8 @@ for v in 1 yes deny ""; do
 done
 printf '#!/usr/bin/env bash\nexit 3\n' >"$h/.devcontainer/scripts/role.sh"
 out=$(hook "$j")
-assert_eq "failing role.sh output" "" "$out"
+assert_eq "failing role.sh decision" allow "$(decision "$out")"
+assert_contains "failing role.sh says so" "not checking" "$out"
 rc=0
 printf '%s' "$j" | env CODEO_DOCKERENV=x bash "$hook" >/dev/null 2>&1 || rc=$?
 assert_eq "failing role.sh status" 0 "$rc"
@@ -413,6 +414,88 @@ out=$(file_json Edit "$h" "$h/src/a.txt" | (cd "$scratch_root" && env -u CLAUDE_
     CODEO_DOCKERENV="$scratch_root/no-dockerenv" CODEO_CONTAINERENV="$scratch_root/no-containerenv" \
     CLAUDE_PLUGIN_ROOT="$plugin_root" bash -c "$reg") 2>/dev/null) || true
 assert_eq "registered command denies a home edit" deny "$(decision "$out")"
+
+case_desc=home_guard_says_it_is_not_checking_without_jq
+h=$(clone nj1 codeo-home main)
+nojq="$scratch_root/nojq-bin"
+mkdir -p "$nojq"
+for d in /usr/bin /bin /usr/local/bin; do
+    for x in "$d"/*; do
+        if [[ -x $x && ${x##*/} != jq && ! -e $nojq/${x##*/} ]]; then ln -s "$x" "$nojq/${x##*/}"; fi
+    done
+done
+rc=0
+out=$(file_json Edit "$h" "$h/src/a.txt" | (cd "$scratch_root" && env -u CLAUDE_CODE_REMOTE -u CODEO_HOME_EDITS \
+    CLAUDE_PROJECT_DIR="$h" PATH="$nojq" CODEO_DOCKERENV="$scratch_root/no-dockerenv" CODEO_CONTAINERENV="$scratch_root/no-containerenv" \
+    "$BASH" "$hook") 2>/dev/null) || rc=$?
+assert_eq "no jq status" 0 "$rc"
+assert_eq "no jq message is valid json" "codeo: home-guard: not checking" "$(jq -r '.systemMessage | .[0:31]' <<<"$out")"
+assert_contains "no jq reason" "jq" "$out"
+out=$(file_json Edit "$h" "$h/src/a.txt" | (cd "$scratch_root" && env -u CLAUDE_CODE_REMOTE -u CLAUDE_PROJECT_DIR PATH="$nojq" CODEO_HOME_EDITS=allow "$BASH" "$hook") 2>/dev/null)
+assert_eq "override stays silent without jq" "" "$out"
+
+case_desc=home_guard_is_silent_without_jq_in_a_project_with_no_role_sh
+h2=$(clone nj2 codeo-home main)
+rm "$h2/.devcontainer/scripts/role.sh"
+rc=0
+out=$(file_json Edit "$h2" "$h2/src/a.txt" | (cd "$scratch_root" && env -u CLAUDE_CODE_REMOTE -u CODEO_HOME_EDITS \
+    CLAUDE_PROJECT_DIR="$h2" PATH="$nojq" "$BASH" "$hook") 2>/dev/null) || rc=$?
+assert_eq "no jq, no role.sh: status" 0 "$rc"
+assert_eq "no jq, no role.sh: silent" "" "$out"
+
+case_desc=home_guard_without_jq_judges_the_working_directory
+h3=$(clone nj3 codeo-home main)
+rc=0
+out=$(file_json Edit "$h3" "$h3/src/a.txt" | (cd "$h3/src" && env -u CLAUDE_CODE_REMOTE -u CODEO_HOME_EDITS -u CLAUDE_PROJECT_DIR \
+    PATH="$nojq" "$BASH" "$hook") 2>/dev/null) || rc=$?
+assert_eq "no jq, cwd project: status" 0 "$rc"
+assert_contains "no jq, cwd project: notice" "jq is missing" "$out"
+
+case_desc=home_guard_says_so_when_role_sh_errors
+h=$(clone rs1 codeo-home main)
+printf '#!/usr/bin/env bash\nexit 3\n' >"$h/.devcontainer/scripts/role.sh"
+out=$(hook "$(file_json Edit "$h" "$h/src/a.txt")")
+assert_eq "valid json" "codeo: home-guard: not checking" "$(jq -r '.systemMessage | .[0:31]' <<<"$out")"
+assert_contains "reason" "role.sh" "$out"
+out=$(hook "$(bash_json "$h" "git push")")
+assert_contains "bash: message" "not checking" "$out"
+
+case_desc=home_guard_says_so_for_a_command_over_the_limit
+h=$(bhome ol1 src)
+long="git push"
+while [[ ${#long} -lt 17000 ]]; do long+="; echo padding padding padding"; done
+out=$(hook "$(bash_json "$h" "$long")")
+assert_eq "valid json" "codeo: home-guard: not checking" "$(jq -r '.systemMessage | .[0:31]' <<<"$out")"
+assert_contains "reason" "16384" "$out"
+
+case_desc=home_guard_stays_silent_for_a_project_without_role_sh
+h=$(clone sl2 codeo-home main)
+rm "$h/.devcontainer/scripts/role.sh"
+out=$(hook "$(file_json Edit "$h" "$h/src/a.txt")")
+assert_eq "no role.sh" "" "$out"
+out=$(hook "$(bash_json "$h" "git push")")
+assert_eq "no role.sh, bash" "" "$out"
+mkdir -p "$scratch_root/norepo"
+out=$(hook "$(file_json Edit "$scratch_root/norepo" "$scratch_root/norepo/x")")
+assert_eq "outside a repo" "" "$out"
+out=$(hook "$(file_json Edit "$h" "")")
+assert_eq "empty path" "" "$out"
+
+case_desc=home_guard_a_deny_wins_over_a_role_sh_error_in_a_compound_command
+good=$(bhome ce2 src)
+bad="$scratch_root/ce1-wt"
+git -C "$good" worktree add -q "$bad" -b ce1-scratch
+printf '#!/usr/bin/env bash\nexit 3\n' >"$bad/.devcontainer/scripts/role.sh"
+out=$(hook "$(bash_json "$good" "git -C $bad push; git -C $good push")")
+assert_eq "deny wins" deny "$(decision "$out")"
+assert_eq "one json object" 1 "$(jq -s length <<<"$out")"
+assert_eq "no notice beside the deny" null "$(jq -r '.systemMessage' <<<"$out")"
+out=$(hook "$(bash_json "$good" "git -C $good status; git -C $bad push")")
+assert_eq "only the erroring segment: notice" "codeo: home-guard: not checking" "$(jq -r '.systemMessage | .[0:31]' <<<"$out")"
+assert_eq "notice is one object" 1 "$(jq -s length <<<"$out")"
+rc=0
+printf '%s' "$(bash_json "$good" "git -C $good status; git -C $bad push")" | env CODEO_DOCKERENV="$scratch_root/no-dockerenv" CODEO_CONTAINERENV="$scratch_root/no-containerenv" bash "$hook" >/dev/null 2>&1 || rc=$?
+assert_eq "exit status" 0 "$rc"
 
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2

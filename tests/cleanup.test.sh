@@ -138,18 +138,18 @@ assert_eq "line" "12${tab}proven${tab}$want_cmd${tab}-" "$(run_cleanup)"
 case_desc="leftover branches of a proven issue are printed after its line"
 setup_repo "7:$body"
 fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
-push_branch codeo-live/7/web-a
-push_branch codeo-live/7/web-b
+push_branch codeo-live/7/alice/web-a
+push_branch codeo-live/7/alice/web-b
 assert_eq "lines" "7${tab}proven${tab}-${tab}-
-7${tab}leftover${tab}git push origin --delete codeo-live/7/web-a codeo-live/7/web-b" "$(run_cleanup)"
+7${tab}leftover${tab}git push origin --delete codeo-live/7/alice/web-a codeo-live/7/alice/web-b" "$(run_cleanup)"
 
 case_desc="a claim branch still on origin is named in the leftover line"
 setup_repo "7:$body"
 fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
-push_branch codeo-live/7/web-a
+push_branch codeo-live/7/alice/web-a
 push_branch codeo-claim/7
 assert_eq "lines" "7${tab}proven${tab}-${tab}-
-7${tab}leftover${tab}git push origin --delete codeo-claim/7 codeo-live/7/web-a" "$(run_cleanup)"
+7${tab}leftover${tab}git push origin --delete codeo-claim/7 codeo-live/7/alice/web-a" "$(run_cleanup)"
 
 case_desc="a claim branch alone is a leftover line"
 setup_repo "7:$body"
@@ -169,16 +169,22 @@ assert_eq "line" "7${tab}proven${tab}-${tab}-" "$(run_cleanup)"
 case_desc="an issue that failed a proof gets no leftover line"
 setup_repo "7:$body"
 fixture 7 open 41 2026-01-01T00:00:00Z feat/7
-push_branch codeo-live/7/web-a
+push_branch codeo-live/7/alice/web-a
 assert_eq "line" "7${tab}failed${tab}issue" "$(run_cleanup)"
 
 case_desc="a leftover branch with metacharacters is not printed"
 setup_repo "7:$body"
 fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
-push_branch codeo-live/7/web-a
+push_branch codeo-live/7/alice/web-a
 push_branch 'codeo-live/7/x;touch-y'
 assert_eq "lines" "7${tab}proven${tab}-${tab}-
-7${tab}leftover${tab}git push origin --delete codeo-live/7/web-a" "$(run_cleanup)"
+7${tab}leftover${tab}git push origin --delete codeo-live/7/alice/web-a" "$(run_cleanup)"
+
+case_desc="a one-segment live branch alone prints no leftover line"
+setup_repo "7:$body"
+fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
+push_branch codeo-live/7/web-a
+assert_eq "line" "7${tab}proven${tab}-${tab}-" "$(run_cleanup)"
 
 case_desc="a per-login leftover branch is printed"
 setup_repo "7:$body"
@@ -187,14 +193,14 @@ push_branch codeo-live/7/alice/web-a
 assert_eq "lines" "7${tab}proven${tab}-${tab}-
 7${tab}leftover${tab}git push origin --delete codeo-live/7/alice/web-a" "$(run_cleanup)"
 
-case_desc="older and per-login leftover branches are printed together in sorted order"
+case_desc="a one-segment live branch is in no printed delete command"
 setup_repo "7:$body"
 fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
 push_branch codeo-live/7/web-b
 push_branch codeo-live/7/alice/web-a
 push_branch codeo-live/7/bob/web-a
 assert_eq "lines" "7${tab}proven${tab}-${tab}-
-7${tab}leftover${tab}git push origin --delete codeo-live/7/alice/web-a codeo-live/7/web-b
+7${tab}leftover${tab}git push origin --delete codeo-live/7/alice/web-a
 7${tab}leftover${tab}left for bob: codeo-live/7/bob/web-a" "$(run_cleanup)"
 
 case_desc="another login's live branch gets a note row, not a delete"
@@ -230,11 +236,10 @@ setup_repo "7:$body"
 fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
 push_branch codeo-live/7/alice/laptop
 push_branch codeo-live/7/bob/desk
-push_branch codeo-live/7/web-a
 push_branch codeo-claim/7
 mv "$GH_STUB_DIR/GET_user.json" "$GH_STUB_DIR/GET_user.json.off"
 assert_eq "lines" "7${tab}proven${tab}-${tab}-
-7${tab}leftover${tab}git push origin --delete codeo-claim/7 codeo-live/7/web-a
+7${tab}leftover${tab}git push origin --delete codeo-claim/7
 7${tab}leftover${tab}your GitHub login could not be read, so no per-login live branch is listed: codeo-live/7/alice/laptop codeo-live/7/bob/desk" "$(run_cleanup)"
 mv "$GH_STUB_DIR/GET_user.json.off" "$GH_STUB_DIR/GET_user.json"
 
@@ -258,9 +263,9 @@ case_desc="an issue that failed only the name proof still gets its leftover line
 setup_repo "7:$body"
 fixture 7 closed 41 2026-01-01T00:00:00Z feat/7
 set_overlay 'name: codeo-{N}'
-push_branch codeo-live/7/web-a
+push_branch codeo-live/7/alice/web-a
 assert_eq "lines" "7${tab}failed${tab}name
-7${tab}leftover${tab}git push origin --delete codeo-live/7/web-a" "$(run_cleanup)"
+7${tab}leftover${tab}git push origin --delete codeo-live/7/alice/web-a" "$(run_cleanup)"
 
 case_desc="an issue that failed only the name proof with no leftover branch gets one line"
 setup_repo "7:$body"
@@ -682,10 +687,10 @@ assert_eq "stderr" "" "$cleanup_err"
 
 case_desc="a recorded issue keeps its leftover line"
 two_proven
-push_branch codeo-live/12/m
+push_branch codeo-live/12/alice/m
 push_removed 12
 run_cleanup_split
-assert_eq "stdout" "12${tab}leftover${tab}git push origin --delete codeo-live/12/m
+assert_eq "stdout" "12${tab}leftover${tab}git push origin --delete codeo-live/12/alice/m
 30${tab}proven${tab}docker rm -f codeo-30; docker volume rm codeo-30${tab}-" "$cleanup_out"
 assert_eq "stderr" "$hide_note" "$cleanup_err"
 

@@ -127,7 +127,7 @@ preflight.
   builds the commit in a throwaway index and pushes it, so it never checks the intake branch out,
   never touches the real index, and works from any branch, dirty or clean. `--drop new-<slug>.<login>`
   records the rename to `<N>` in the same commit and removes only the caller's own draft; an old
-  unowned `new-<slug>/` is accepted, with a note. A draft whose slug holds a dot reads as owned by the
+  unowned `new-<slug>/` is refused until the engineer renames it with `git mv` to `new-<slug>.<login>`. A draft whose slug holds a dot reads as owned by the
   text after its first dot, so `commit` refuses it for anyone else and the engineer renames it by hand.
   `commit triage` and `commit cleanup` push
   only the ledger (`triage/ledger.md`), the cleanup removal records (`cleanup/removed/`) and the
@@ -246,7 +246,7 @@ The owner is read from the pushed `init.md` (`lock.sh verify` fetches the branch
 `refs/codeo/verify/<branch>` and reads it from there): the login on its **last** `- <date> — resumed: by <login> after …` line, else the
 `| Owner |` row. A resume line's login is required, since `claim.sh --resume-line` refuses a missing
 or empty one; the line keeps its form, so a resume is how a takeover lasts. A dossier with neither
-is legacy, and the step then checks the issue's assignees alone.
+is legacy, and the step then checks the issue's assignees alone; with no assignee either it refuses, and `/codeo:init #<N>` records the owner.
 
 When the engineer overrides a refused ownership check, `lock.sh verify --override "<words>"` appends
 one line under `## Notes` (created before `## Outcome` when absent) and the skill's next dossier

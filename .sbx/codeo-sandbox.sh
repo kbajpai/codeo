@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 5
+# codeo-template: 10
 # Starts, opens and ends one Docker Sandboxes (sbx) sandbox per GitHub issue. It runs on a Linux, macOS
 # or WSL2 host under bash 4.3 or later, and drives sbx, or sbx.exe from WSL2.
 #
@@ -56,7 +56,7 @@ owner_raw() {
     local o=$caller_login
     if [[ -z "$o" ]]; then o=$(gh api user -q .login 2>/dev/null </dev/null) || o=''; fi
     o=${o//$'\r'/}
-    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: sign in with gh auth login'
+    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)'
     printf '%s\n' "$o"
 }
 
@@ -64,7 +64,7 @@ owner_raw() {
 # or trailing -, at most 24 characters; die when nothing is left.
 owner_slug() {
     local s
-    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
@@ -266,23 +266,35 @@ sandbox_path() {
     "$sbx" exec "$1" pwd
 }
 
+# redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
+redact_stream() {
+    sed 's#://[^/]*@#://#g'
+}
+
 # ensure_host_clone <N> <branch>: make ./codeo-N a clone on <branch>, or refuse one that is not; an existing
 # clone whose sandbox is missing is fast-forwarded to origin/<branch> (refused when it cannot be).
 ensure_host_clone() {
-    local dir=codeo-$1 branch=$2 current state
+    local dir=codeo-$1 branch=$2 current state want url got
     if [[ ! -e "$dir" ]]; then
-        git clone --branch "$branch" "${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$dir" ||
+        { git clone --branch "$branch" "${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}" "$dir" 2>&1 1>&3 | redact_stream >&2; } 3>&1 ||
             die "git clone of $branch into $dir failed"
         return 0
     fi
     [[ -e "$dir/.git" ]] || die "$dir exists here but is not a git clone: move it away, then run this again"
+    # A clone of another repository is refused before anything is created from it; an origin that cannot be read is too.
+    want=$(repo_wanted)
+    url=$(git -C "$dir" config --get remote.origin.url 2>/dev/null) || url=''
+    got=''
+    if [[ -n "$url" ]]; then got=$(repo_norm "$url"); fi
+    [[ "$got" == "$want" ]] ||
+        die "$dir does not hold ${want} (its origin is ${got:-unreadable}): move it away, then run this again"
     current=$(git -C "$dir" branch --show-current) || die "could not read the branch of $dir"
     [[ "$current" == "$branch" ]] ||
         die "$dir is on '$current', not $branch: check out $branch there, or remove $dir, then run this again"
     # A sandbox already made from the clone owns it now: leave it be. Otherwise bring it up to origin.
     state=$(sandbox_state "$dir")
     [[ "$state" == missing ]] || return 0
-    git -C "$dir" fetch -q origin || die "git fetch origin in $dir failed: nothing was created"
+    { git -C "$dir" fetch -q origin 2>&1 1>&3 | redact_stream >&2; } 3>&1 || die "git fetch origin in $dir failed: nothing was created"
     git -C "$dir" ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1 ||
         die "origin has no branch origin/$branch: push it, then run this again"
     git -C "$dir" merge --ff-only "origin/$branch" >/dev/null 2>&1 ||
@@ -357,7 +369,7 @@ ensure_sandbox() {
     state=$(sandbox_state "$name")
     if [[ "$state" == missing ]]; then
         read_pin "$1"
-        (cd "$name" && "$sbx" create --clone --name "$name" --cpus 2 --memory 4g "$create_agent" .) ||
+        { (cd "$name" && "$sbx" create --clone --name "$name" --cpus 2 --memory 4g "$create_agent" .) 2>&1 1>&3 | redact_stream >&2; } 3>&1 ||
             die "could not create the sandbox $name"
         track add "$1" sandbox "$name"
         created=1
@@ -397,7 +409,7 @@ run_start() {
 # a trailing / or .git, and with an scp-style host:path colon read as a slash.
 repo_norm() {
     local url auth
-    url=$(printf '%s' "$1" | tr -d '\r' | tr '[:upper:]' '[:lower:]')
+    url=$(printf '%s' "$1" | LC_ALL=C tr -d '\r' | LC_ALL=C tr '[:upper:]' '[:lower:]')
     url=${url#*://}
     auth=${url%%/*}
     if [[ "$auth" == *@* ]]; then url=${url#"${auth%@*}@"}; fi
@@ -409,17 +421,24 @@ repo_norm() {
     printf '%s\n' "$url"
 }
 
+# repo_wanted: print the repository a clone is made from, normalised by repo_norm: CODEO_REPO_URL when it is
+# set, else kbajpai/codeo on github.com.
+repo_wanted() {
+    repo_norm "${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}"
+}
+
 # repo_matches <name>: succeed when the clone's origin in the sandbox is the repository the clone was made from:
 # CODEO_REPO_URL when it is set, else kbajpai/codeo on github.com. Both are normalised by repo_norm. An origin that
 # cannot be read does not match. The normalised origin (never the user info) is left in repo_origin, and the
-# normalised repository in repo_wanted, for the refusal to name.
+# normalised repository in repo_want, for the refusal to name.
 repo_matches() {
-    local url
+    local url want
     repo_origin=''
-    repo_wanted=$(repo_norm "${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}")
+    want=$(repo_wanted)
+    repo_want=$want
     url=$("$sbx" exec "$1" git config --get remote.origin.url 2>/dev/null) || return 1
     repo_origin=$(repo_norm "$url")
-    [[ "$repo_origin" == "$repo_wanted" ]]
+    [[ "$repo_origin" == "$want" ]]
 }
 
 # check_name <name>: refuse (exit 1) unless the clone's lock names this sandbox and its origin is this
@@ -436,7 +455,7 @@ check_name() {
         die "the sandbox is $name but its lock is for $lock: end it and run issue ${lock#codeo-} <branch>"
     fi
     repo_matches "$name" ||
-        die "the sandbox $name does not hold ${repo_wanted} (its origin is ${repo_origin:-unreadable}): end it with codeo-sandbox.sh end ${name#codeo-}, then run issue ${name#codeo-} <branch> again"
+        die "the sandbox $name does not hold ${repo_want} (its origin is ${repo_origin:-unreadable}): end it with codeo-sandbox.sh end ${name#codeo-}, then run issue ${name#codeo-} <branch> again"
 }
 
 # ensure_detached <name> [state]: unless the state (read with sandbox_state when not given) is detached,
@@ -555,9 +574,9 @@ unpushed_commits() {
 # sandbox's git daemon answers only Windows git, so git.exe runs from inside the clone.
 fetch_sandbox() {
     if ((windows == 1)); then
-        (cd "$1" && git.exe fetch "sandbox-$2")
+        { (cd "$1" && git.exe fetch "sandbox-$2") 2>&1 1>&3 | redact_stream >&2; } 3>&1
     else
-        git -C "$1" fetch "sandbox-$2"
+        { git -C "$1" fetch "sandbox-$2" 2>&1 1>&3 | redact_stream >&2; } 3>&1
     fi
 }
 
@@ -638,8 +657,8 @@ cmd_end() {
         "$sbx" exec "$name" true || die_unreadable "$name" "$force" "could not start $name"
     fi
     fetch_sandbox "$dir" "$name" || die_unreadable "$name" "$force" "could not fetch sandbox-$name into $dir"
-    git -C "$dir" fetch origin || die "could not fetch origin: cannot prove anything is pushed, nothing removed"
-    git -C "$dir" fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*' || die "could not fetch the pull-request heads of origin: cannot prove anything is delivered, nothing removed"
+    { git -C "$dir" fetch origin 2>&1 1>&3 | redact_stream >&2; } 3>&1 || die "could not fetch origin: cannot prove anything is pushed, nothing removed"
+    { git -C "$dir" fetch origin '+refs/pull/*/head:refs/remotes/origin/pr/*' 2>&1 1>&3 | redact_stream >&2; } 3>&1 || die "could not fetch the pull-request heads of origin: cannot prove anything is delivered, nothing removed"
     refs=$(git -C "$dir" for-each-ref --count=1 --format=x "refs/sandboxes/$name/") || die "could not read the refs of $dir, nothing removed"
     if [[ -z "$refs" ]] && ((force == 0)); then
         die "no branches of $name were found under refs/sandboxes/$name/ after the fetch, so nothing can be proved and nothing is removed: end $1 --force removes it anyway"

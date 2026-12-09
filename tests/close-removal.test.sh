@@ -149,7 +149,7 @@ fallback_checks_unpushed_work() {
         done
         [[ "${pre#*fetch --prune origin}" == *'status --porcelain'*'stash list'*'rev-list --branches'* ]] || fail "$f fallback reads out of order"
         # the owner is read before anything is started, and a foreign owner or a failed read stops the removal
-        for needle in 'docker inspect NAME' 'codeo.owner' 'an owner other than you or the read fails' 'an empty label'; do
+        for needle in 'docker inspect NAME' 'codeo.owner' 'an owner other than you or the read fails'; do
             [[ "$pre" == *"$needle"* ]] || fail "$f fallback lacks, before docker rm -f: $needle"
         done
         [[ "${pre%%'docker start NAME'*}" == *'codeo.owner'* ]] || fail "$f fallback starts NAME before reading its owner"
@@ -164,7 +164,7 @@ fallback_checks_unpushed_work() {
         # a failure is a non-zero exit only: fetch writes its ref-update lines to stderr on every run
         [[ "$pre" != *'error on stderr'* ]] || fail "$f fallback stops on an error on stderr"
         for needle in 'a non-zero exit' 'progress lines on stderr are normal output' 'leading or trailing -' 'only ASCII a-z and 0-9' \
-            'docker inspect NAME shows the mount named NAME at /workspaces' 'stop and remove nothing else if /workspaces is another volume'; do
+            'docker inspect NAME shows the mount named NAME at /workspaces' 'if /workspaces is anything but the volume NAME'; do
             [[ "$pre" == *"$needle"* ]] || fail "$f fallback lacks, before docker rm -f: $needle"
         done
         for needle in 'codeo-<you>-{N}' 'codeo-{N}'; do
@@ -175,5 +175,25 @@ fallback_checks_unpushed_work() {
         grep -Eq '^pattern: \^[a-z@A-Z]+-\[0-9\]\+\$$' "$f" || fail "$f pattern: line changed"
     done
 }
+cleanup_fallback_covers_a_bind_mount_or_no_mount() {
+    local f
+    for f in .codeo/overlays/cleanup.md templates/containers/.codeo/overlays/cleanup.md; do
+        grep -qF 'if /workspaces is anything but the volume NAME (another volume, a bind mount, or none), do not run docker volume rm NAME' "$f" \
+            || fail "$f fallback does not cover a bind mount or no mount"
+    done
+}
+# An empty codeo.owner stops the fallback with no removal command, before the first docker rm -f and before anything is started.
+fallback_refuses_a_container_with_no_owner_label() {
+    local f line pre
+    for f in .codeo/overlays/cleanup.md templates/containers/.codeo/overlays/cleanup.md; do
+        line=$(grep '^fallback:' "$f") || fail "$f has no fallback: line"
+        pre=${line%%'docker rm -f'*}
+        [[ "${pre%%'docker start NAME'*}" == *'an empty codeo.owner'*'stop, removing nothing and printing no removal command'* ]] \
+            || fail "$f fallback does not stop on an empty codeo.owner before it starts NAME"
+        [[ "$line" != *'which is yours'* ]] || fail "$f fallback still takes an unlabelled container as the caller's"
+    done
+}
 fallback_checks_unpushed_work
+fallback_refuses_a_container_with_no_owner_label
+cleanup_fallback_covers_a_bind_mount_or_no_mount
 echo "all cases passed"

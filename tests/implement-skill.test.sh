@@ -62,7 +62,7 @@ while IFS= read -r line; do
 done < <(grep -i 'escalat' "$skill" || true)
 
 must_contain "a queued take records a wait" 'lease wait'
-must_contain "a turn refusal is watched by its time" 'right of way until'
+must_contain "a turn refusal is watched by its time" 'until <time>'
 must_contain "the redeploy check reads deploy=true" 'deploy=true'
 must_contain "the redeploy check reads deploy=false" 'deploy=false'
 must_contain "the scope script never overrules the diff" 'never overrules the diff'
@@ -140,6 +140,8 @@ must_contain 'implement the override is named' '--override "<the engineer'\''s e
 must_contain 'implement the override is never inferred' 'never inferred'
 must_contain 'implement verify exit 3 asks about the live session' 'On exit 3 print its line and ask the engineer whether to carry on alongside that live session'
 must_contain 'implement confirm-live only on the engineer'\''s words' '--confirm-live "<the engineer'\''s exact words>"'
+
+must_contain 'implement skill names where a hosted session records the override its lease verbs need' 'In a hosted web session the lease verbs are refused until the override recorded at step 0 (lock.sh verify --override) is in init.md.'
 
 if ((failures)); then
     echo "$failures case(s) failed"

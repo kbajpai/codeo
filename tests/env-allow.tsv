@@ -2,8 +2,6 @@
 # Rules: a row needs a non-empty reason; rows are sorted (LC_ALL=C) with one row per name; a row whose variable is
 # no longer read, or is now documented, fails tests/env-docs.test.sh, so delete it then.
 CODEO_ASSUME_YES	exported by `codeo-init.sh --yes` for `lib/prompt.sh`; a user's environment can also set it (`CODEO_ASSUME_YES=1`), deliberately undocumented: the flag is the interface
-CODEO_CONTAINERENV	test seam: path of the container marker `meta.sh`, `doctor.sh` and `.devcontainer/scripts/role.sh` look for (default `/run/.containerenv`)
-CODEO_DOCKERENV	test seam: path of the container marker `meta.sh`, `doctor.sh` and `.devcontainer/scripts/role.sh` look for (default `/.dockerenv`)
 CODEO_EXTENSION_POINTS	test seam: replaces the registry `overlay.sh` and `doctor.sh` read (`overlay.sh` says it exists for the tests only)
 CODEO_INIT_FETCHED	set by `codeo-init.sh` before it re-runs from the fetched clone, so a second fetch does not happen
 CODEO_MEMINFO	test seam: file `codeo-host.sh` reads the memory size from (default `/proc/meminfo`)

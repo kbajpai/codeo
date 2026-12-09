@@ -340,6 +340,14 @@ t_lsremote_network_failure_is_a_failure_not_a_refusal() {
     [[ "$rc" == 1 && "$err" == "serve: failed: could not reach origin: fatal: unable to access" ]] || fail "rc=$rc err=$err"
 }
 
+t_lsremote_failure_message_hides_credentials() {
+    echo 128 >"$SERVE_CTL/lsremote_rc"
+    echo "fatal: unable to access 'https://alice:SECRET@github.com/o/n.git/'" >"$SERVE_CTL/git_err"
+    req "start 5 feat/5-x"
+    [[ "$rc" == 1 && "$err" == *"could not reach origin: fatal: unable to access"* ]] || fail "rc=$rc err=$err"
+    [[ "$err" != *SECRET* ]] || fail "a credential reached the message: $err"
+}
+
 t_lsremote_missing_ref_is_still_refused() {
     echo 2 >"$SERVE_CTL/lsremote_rc"
     req "start 5 feat/5-x"
@@ -1247,7 +1255,7 @@ t_install_still_needs_gh() {
     rc=0
     env -u STUB_LOGIN CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
         CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
-    [[ "$rc" == 1 && "$(<"$scratch/err")" == *"sign in with gh auth login"* ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    [[ "$rc" == 1 && "$(<"$scratch/err")" == *"Sign in with gh auth login"* ]] || fail "rc=$rc err=$(<"$scratch/err")"
     [[ ! -e "$scratch/ssh/authorized_keys" ]] || fail "install changed something"
 }
 
@@ -1256,7 +1264,7 @@ t_install_needs_a_login() {
     rc=0
     env -u STUB_LOGIN CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" CODEO_SSHD_KEY="$scratch/hostkey.pub" \
         CODEO_REPO_URL=https://example.invalid/codeo.git PATH="$scratch/bin:$PATH" "$bash_abs" "$serve" install >"$scratch/out" 2>"$scratch/err" || rc=$?
-    [[ "$rc" == 1 && "$(<"$scratch/err")" == *"sign in with gh auth login"* ]] || fail "rc=$rc err=$(<"$scratch/err")"
+    [[ "$rc" == 1 && "$(<"$scratch/err")" == *"Sign in with gh auth login"* ]] || fail "rc=$rc err=$(<"$scratch/err")"
     [[ ! -e "$scratch/ssh/authorized_keys" && ! -e "$scratch/ihome/serve.conf" ]] || fail "install changed something"
 }
 
@@ -1503,7 +1511,7 @@ t_holds_finds_a_legacy_container_of_mine() {
     printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
     echo codeo-5 >"$SERVE_CTL/ps"
     verb holds 5
-    [[ "$rc" == 0 && "$out" == "serve: holds codeo-5" ]] || fail "empty label: rc=$rc out=$out err=$err"
+    [[ "$rc" == 0 && "$out" == "serve: none" ]] || fail "empty label: rc=$rc out=$out err=$err"
     printf 'TESTER\n' >"$SERVE_CTL/label"
     verb holds 5
     [[ "$rc" == 0 && "$out" == "serve: holds codeo-5" ]] || fail "own label: rc=$rc out=$out err=$err"
@@ -1527,6 +1535,7 @@ t_a_legacy_container_of_another_owner_is_not_held() {
 
 t_status_finds_a_legacy_container_of_mine() {
     echo codeo-5 >"$SERVE_CTL/only"
+    echo tester >"$SERVE_CTL/label"
     echo true >"$SERVE_CTL/state"
     req "status 5"
     [[ "$rc" == 0 && "$out" == "serve: codeo-5 running lock not taken" ]] || fail "running: rc=$rc out=$out"
@@ -1535,7 +1544,7 @@ t_status_finds_a_legacy_container_of_mine() {
     [[ "$rc" == 0 && "$out" == "serve: codeo-5 running lock taken" ]] || fail "locked: rc=$rc out=$out"
     echo false >"$SERVE_CTL/state"
     req "status 5"
-    rm -f "$SERVE_CTL/only"
+    rm -f "$SERVE_CTL/only" "$SERVE_CTL/label"
     [[ "$rc" == 0 && "$out" == "serve: codeo-5 stopped" ]] || fail "stopped: rc=$rc out=$out"
 }
 
@@ -1735,6 +1744,7 @@ t_the_loser_of_a_stale_takeover_leaves_the_winners_lock() {
 }
 
 cases=(
+    t_lsremote_failure_message_hides_credentials
     t_status_finds_a_legacy_container_of_mine
     t_holds_finds_a_legacy_container_of_mine
     t_a_legacy_container_of_another_owner_is_not_held

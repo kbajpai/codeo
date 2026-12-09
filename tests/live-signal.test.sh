@@ -351,7 +351,7 @@ new_world_with_dossier() {
     new_world
     rm "$clone/.codeo/active"
     mkdir -p "$clone/.codeo/104"
-    printf '# Init\n\n| Field | Value |\n|---|---|\n| Branch | `feat/x` |\n' > "$clone/.codeo/104/init.md"
+    printf '# Init\n\n| Field | Value |\n|---|---|\n| Branch | `feat/x` |\n| Owner | alice |\n' > "$clone/.codeo/104/init.md"
     git -C "$clone" add .codeo
     git -C "$clone" -c user.name=t -c user.email=t@t commit -q -m dossier
     git -C "$clone" push -q origin feat/x

@@ -18,6 +18,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
 # A missing or unusable config must never break the session's tool calls: fall back to defaults.
 # The lookup runs in a subshell, so codeo_cfg's exit on a bad config only ends that subshell.
+# An existing config that does not parse is the abnormal case; a key that is merely unset is normal.
+notice=
+if [[ -f "$root/.codeo/config.json" ]] && ! jq empty "$root/.codeo/config.json" >/dev/null 2>&1; then
+    notice="codeo: subagent-model: not checking against the configured models — .codeo/config.json cannot be read, so the defaults (sonnet, opus) apply"
+fi
 allowed=$(codeo_cfg .models.subagent 2>/dev/null) || allowed=sonnet
 reviewer=$(codeo_cfg .models.reviewer 2>/dev/null) || reviewer=opus
 
@@ -26,8 +31,14 @@ type=$(jq -r '.tool_input.subagent_type // empty' <<<"$input")
 desc=$(jq -r '.tool_input.description // empty' <<<"$input")
 
 deny() {
-    jq -n --arg r "$1" '{hookSpecificOutput: {hookEventName: "PreToolUse",
-        permissionDecision: "deny", permissionDecisionReason: $r}}'
+    jq -n --arg r "$1" --arg n "$notice" '{hookSpecificOutput: {hookEventName: "PreToolUse",
+        permissionDecision: "deny", permissionDecisionReason: $r}} + (if $n == "" then {} else {systemMessage: $n} end)'
+    exit 0
+}
+
+# allow: exits 0, saying so first when the config could not be read.
+allow() {
+    [[ -z $notice ]] || jq -n --arg n "$notice" '{systemMessage: $n}'
     exit 0
 }
 
@@ -35,8 +46,8 @@ deny() {
 [[ $type == fork ]] && deny "A codeo workflow is active: forks inherit the skill's model. Dispatch a named subagent type with model \"$allowed\" instead."
 
 case $model in
-    "$allowed" | "claude-$allowed"-*) exit 0 ;;
-    "$reviewer" | "claude-$reviewer"-*) [[ $desc == "QC review:"* ]] && exit 0 ;;
+    "$allowed" | "claude-$allowed"-*) allow ;;
+    "$reviewer" | "claude-$reviewer"-*) [[ $desc == "QC review:"* ]] && allow ;;
     '') model='nothing, so it would inherit the skill model' ;;
 esac
 

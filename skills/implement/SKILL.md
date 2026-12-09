@@ -176,13 +176,14 @@ is the container the message names.
    - Step 2a has already merged the base branch in. The environment is about to run this branch,
      and the take refuses one that does not contain `origin/<baseBranch>`, since it would roll
      back already-merged work; if it refuses on that, run step 2a again, then take again.
+   - In a hosted web session the lease verbs are refused until the override recorded at step 0 (lock.sh verify --override) is in init.md.
    - `bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease take "$ENV_RESOURCE" <N> "<task name>"`.
      The take publishes the lease first and then runs the project's environment hooks (`start`,
      `preflight`, `activate`); on a first take a hook that fails takes the lease away again, and on a
      take by the holder it leaves the lease as it was. Its refusals are handled apart:
      - **The queue.** The refusal names the issue that holds the lease
        (`<resource> is leased to #<M>`) or the waiter whose turn it is
-       (`<resource> is #<M>'s turn — … keeps right of way until <time>`). That is a wait — *A take
+       (`<resource> is #<M>'s turn — … keeps right of way while the lease is held`, or `until <time>` once the lease is released). That is a wait — *A take
        that is queued*, below.
      - **A hook.** The refusal reads `intake: <resource> refused — the <name> hook exited <rc>`: record no wait. On a first take the lease was published, then removed again, and `revoke` ran, so no lease is held and there is nothing to release — unless origin refused the removal: then the take prints `intake: could not remove #<N>'s lease on <resource>` and a line giving the release command, the lease stays, and the engineer is told so; this skill releases nothing itself.
        When this issue already held the lease (a later environment task), the line is instead
@@ -239,8 +240,9 @@ is the container the message names.
    never a loop this skill runs itself:
    - after `is leased to #<M>`, a watch until the resource leaves the held list —
      `until ! bash "${CLAUDE_PLUGIN_ROOT}/scripts/intake.sh" lease list | grep -qFx "== $ENV_RESOURCE — held"; do sleep 300; done`;
-   - after `is #<M>'s turn`, the resource is already free, so that watch would fire at once: watch
-     instead until the `keeps right of way until <time>` the refusal names has passed —
+   - after `is #<M>'s turn … while the lease is held`, the same watch, then take again;
+   - after `is #<M>'s turn … until <time>`, the resource is already free, so that watch would fire at
+     once: watch instead until the `<time>` the refusal names has passed —
      `until (( $(date -u +%s) >= $(date -u -d "<time>" +%s) )); do sleep 300; done`.
 
    When it fires, resume from this task, taking the lease first — the holder or the waiter ahead

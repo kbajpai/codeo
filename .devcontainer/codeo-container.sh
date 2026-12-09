@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 21
+# codeo-template: 33
 # Starts a codeo dev container from a host shell, without VS Code. It runs on the host under bash 3.2
 # (macOS) and needs Docker and a signed-in gh on the host (when codeo serve starts it, it uses the login
 # codeo serve install recorded instead of gh): it builds the image from the repository's .devcontainer/, runs the
@@ -215,7 +215,7 @@ owner_raw() {
     local o=$caller_login
     if [[ -z "$o" ]]; then o=$(gh api user -q .login 2>/dev/null </dev/null) || o=''; fi
     o=${o//$'\r'/}
-    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: sign in with gh auth login'
+    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)'
     printf '%s\n' "$o"
 }
 
@@ -243,26 +243,20 @@ request_login() {
     printf '%s\n' "$o"
 }
 
-# os_user: print the OS user name (nothing when it cannot be read): the owner containers were named for before they were
-# named for the GitHub login.
-os_user() { id -un 2>/dev/null || true; }
-
-# owner_is_mine <label>: succeed when an owner label names the caller: their GitHub login (in any case) or their OS user.
+# owner_is_mine <label>: succeed when an owner label is the caller's GitHub login (in any case).
 owner_is_mine() {
-    local a b os
+    local a b
     b=$(owner_raw) || exit 1
-    a=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-    b=$(printf '%s' "$b" | tr '[:upper:]' '[:lower:]')
-    [[ "$a" != "$b" ]] || return 0
-    os=$(os_user)
-    [[ -n "$os" && "$1" == "$os" ]]
+    a=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    b=$(printf '%s' "$b" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    [[ "$a" == "$b" ]]
 }
 
 # owner_slug <raw>: print the owner as a name part: lowercase, each run of anything but a-z and 0-9 one -, no leading
 # or trailing -, at most 24 characters; die when nothing is left.
 owner_slug() {
     local s
-    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
@@ -271,15 +265,49 @@ owner_slug() {
     printf '%s\n' "$s"
 }
 
-# repo_id: print the lowercase owner/name of the repository ($repo_url without its host, .git and trailing /).
+# url_norm <url>: print the url as host/path: lowercased, without the scheme, user[:password]@, a leading www., a
+# trailing / or .git, and with an scp-style host:path colon read as a slash.
+url_norm() {
+    local url auth
+    url=$(printf '%s' "$1" | tr -d '\r' | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    url=${url#*://}
+    auth=${url%%/*}
+    if [[ "$auth" == *@* ]]; then url=${url#"${auth%@*}@"}; fi
+    url=${url/://}
+    url=${url#www.}
+    url=${url%/}
+    url=${url%.git}
+    url=${url%/}
+    printf '%s\n' "$url"
+}
+
+# redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
+redact_stream() {
+    sed 's#://[^/]*@#://#g'
+}
+
+# redact_url <url>: print the url without the user[:password]@ of a scheme:// url; an scp-style url is unchanged.
+redact_url() {
+    local rest auth
+    case "$1" in
+    *://*) ;;
+    *)
+        printf '%s\n' "$1"
+        return 0
+        ;;
+    esac
+    rest=${1#*://}
+    auth=${rest%%/*}
+    if [[ "$auth" == *@* ]]; then rest=${rest#"${auth%@*}@"}; fi
+    printf '%s://%s\n' "${1%%://*}" "$rest"
+}
+
+# repo_id: print the lowercase owner/name of the repository ($repo_url as url_norm reads it, without a leading github.com/;
+# another host keeps its host).
 repo_id() {
-    local r=$repo_url
-    r=${r#https://github.com/}
-    r=${r#git@github.com:}
-    r=${r%/}
-    r=${r%.git}
-    r=${r%/}
-    printf '%s\n' "$r" | tr '[:upper:]' '[:lower:]'
+    local r
+    r=$(url_norm "$repo_url")
+    printf '%s\n' "${r#github.com/}"
 }
 
 # container_name <suffix>: print codeo-<owner>-<suffix>; legacy_name <suffix>: print codeo-<suffix>, the name
@@ -292,55 +320,27 @@ container_name() {
 }
 legacy_name() { echo "codeo-$1"; }
 
-# os_name <suffix>: print codeo-<OS user>-<suffix>, the name a container had when it was named for the OS user; nothing
-# when there is no OS user.
-os_name() {
-    local os slug
-    os=$(os_user)
-    [[ -n "$os" ]] || return 0
-    slug=$(owner_slug "$os" 2>/dev/null) || return 0
-    echo "codeo-$slug-$1"
-}
-
-legacy_noted=0
 override_words=''
 override_owner=''
 override_recorded=0
 
 # resolve_name <suffix>: set resolved_name and resolved_state to the container for <suffix>: the one named for the GitHub
-# login; else, when that is missing, the one named for the OS user (how containers were named before the login did), with
-# a note when it is the caller's (a foreign label is left for owner_gate to refuse); else the bare legacy name when it is
-# the caller's (it has no owner label, or the caller's own), with a note. A legacy-named container labelled for someone
-# else is left alone.
+# login; else, when that is missing, the bare legacy name codeo-<suffix> when it exists and has no owner label or is
+# the caller's (owner_gate refuses the unlabelled one). A legacy-named container labelled for another login is left alone:
+# the login-named container stays the answer, missing.
 resolve_name() {
-    local legacy legacy_state legacy_owner alt alt_state alt_owner
+    local legacy legacy_state legacy_owner
     resolved_name=$(container_name "$1") || exit 1
     resolved_state=$(container_state "$resolved_name") || exit 1
-    legacy_noted=0
     if [[ "$resolved_state" == missing ]]; then
-        alt=$(os_name "$1")
-        if [[ -n "$alt" && "$alt" != "$resolved_name" ]]; then
-            alt_state=$(container_state "$alt") || exit 1
-            if [[ "$alt_state" != missing ]]; then
-                alt_owner=$(container_label "$alt" codeo.owner) || die "could not read the owner of $alt; nothing was touched"
-                if [[ -z "$alt_owner" ]] || owner_is_mine "$alt_owner"; then
-                    echo "codeo-container: note: using $alt, made before containers were named for your GitHub login" >&2
-                    legacy_noted=1
-                fi
-                resolved_name=$alt
-                resolved_state=$alt_state
-                return 0
-            fi
-        fi
         legacy=$(legacy_name "$1")
         legacy_state=$(container_state "$legacy") || exit 1
-        legacy_owner=''
-        if [[ "$legacy_state" != missing ]]; then legacy_owner=$(container_label "$legacy" codeo.owner) || die "could not read the owner of $legacy; nothing was touched"; fi
-        if [[ "$legacy_state" != missing ]] && { [[ -z "$legacy_owner" ]] || owner_is_mine "$legacy_owner"; }; then
-            echo "codeo-container: note: using $legacy, made before containers had an owner" >&2
-            resolved_name=$legacy
-            resolved_state=$legacy_state
-            legacy_noted=1
+        if [[ "$legacy_state" != missing ]]; then
+            legacy_owner=$(container_label "$legacy" codeo.owner) || die "could not read the owner of $legacy; nothing was touched"
+            if [[ -z "$legacy_owner" ]] || owner_is_mine "$legacy_owner"; then
+                resolved_name=$legacy
+                resolved_state=$legacy_state
+            fi
         fi
     fi
 }
@@ -356,16 +356,15 @@ container_label() {
 }
 
 # owner_gate <name>: succeed when the caller may start, replace or enter the existing container <name>; otherwise die
-# before anything is touched. No owner label is a legacy container, the caller's own. A label that is neither the caller's
-# GitHub login nor their OS user refuses, unless --override <words> was given for an issue's container: then override_owner
+# before anything is touched. No owner label refuses, and neither --force nor --override lifts it. A label that is not the
+# caller's GitHub login refuses, unless --override <words> was given for an issue's container: then override_owner
 # holds the label, and commit_override records it before anything is touched. --force never lifts it.
 owner_gate() {
     local name=$1 owner repo
     override_owner=''
     owner=$(container_label "$name" codeo.owner) || die "could not read the owner of $name; nothing was touched"
     if [[ -z "$owner" ]]; then
-        if [[ "$legacy_noted" == 0 ]]; then echo "codeo-container: note: $name has no owner label, so it is treated as yours" >&2; fi
-        return 0
+        die "$name has no owner label (made before containers had an owner, or opened by VS Code); nothing was touched. If it is yours, inspect it with docker inspect $name and remove it with docker rm $name"
     fi
     if ! owner_is_mine "$owner"; then
         if [[ -n "$override_words" && "${name##*-}" =~ ^[0-9]+$ ]]; then
@@ -432,7 +431,7 @@ choose_context() {
             fi
         fi
     fi
-    echo "codeo-container: building $image from $build_context ($why)" >&2
+    echo "codeo-container: building $image from $(redact_url "$build_context") ($why)" >&2
 }
 
 # sha256_of <file>: print the SHA-256 of the file with carriage returns removed (so a CRLF and an LF checkout agree).
@@ -495,20 +494,20 @@ record_of() {
         label_ref=$(remote_ref "$ref")
         export_dir=$(mktemp -d 2>/dev/null) || export_dir=''
         # The Dockerfile on stdin copies the whole context to the output, which docker writes to export_dir.
-        if [[ -n "$export_dir" ]] && docker build -f- -o "type=local,dest=$export_dir" "$remote" <<'DOCKERFILE'
+        if [[ -n "$export_dir" ]] && { docker build -f- -o "type=local,dest=$export_dir" "$remote" 2>&1 1>&3 | redact_stream >&2; } 3>&1 <<'DOCKERFILE'
 FROM scratch
 COPY . /
 DOCKERFILE
         then
             if [[ ! -f "$export_dir/Dockerfile" ]]; then
                 cleanup_export
-                echo "codeo-container: note: the fetched $remote holds no Dockerfile (a .dockerignore may exclude it); building from the remote, the image will carry no Dockerfile hash" >&2
+                echo "codeo-container: note: the fetched $(redact_url "$remote") holds no Dockerfile (a .dockerignore may exclude it); building from the remote, the image will carry no Dockerfile hash" >&2
                 return 0
             fi
             build_context=$export_dir
         else
             cleanup_export
-            echo "codeo-container: note: could not fetch $remote; building from the remote, the image will carry no Dockerfile hash" >&2
+            echo "codeo-container: note: could not fetch $(redact_url "$remote"); building from the remote, the image will carry no Dockerfile hash" >&2
             return 0
         fi
     else
@@ -555,12 +554,12 @@ volume_labels() {
     if [[ "$v_branch" == '<no value>' ]]; then v_branch=''; fi
 }
 
-# check_volume <name> <branch> <replaced:0|1>: decide whether the volume <name> may be used for docker run, touching
+# check_volume <name> <branch>: decide whether the volume <name> may be used for docker run, touching
 # nothing. volume_missing is set to 1 when there is no such volume (ensure_container creates it), else 0. An existing one is
 # reused only when its labels codeo.owner, codeo.repo and codeo.branch match the caller (or the owner overridden), the project and <branch>; one with no
-# codeo.owner is reused only when <replaced> is 1 (the container being rebuilt mounted it); any other is refused (die).
+# codeo.owner is refused (die), even while its container is being rebuilt, and so is any other.
 check_volume() {
-    local name=$1 branch=$2 replaced=$3 repo listing v_owner='' v_repo='' v_branch='' owned=0
+    local name=$1 branch=$2 repo listing v_owner='' v_repo='' v_branch='' owned=0
     repo=$(repo_id)
     volume_missing=0
     if ! docker volume inspect "$name" >/dev/null 2>&1; then
@@ -573,13 +572,18 @@ check_volume() {
     fi
     volume_labels "$name"
     if [[ -z "$v_owner" ]]; then
-        if [[ "$replaced" == 1 ]]; then return 0; fi
-        die "volume $name has no owner record and no container of yours uses it; not reused: docker volume rm $name once nothing in it is needed"
+        die "volume $name has no owner record; not reused: docker volume rm $name once nothing in it is needed"
     fi
-    # The owner label is the caller's (login or OS user), or the one this run was let through on with --override.
+    # The owner label is the caller's login, or the one this run was let through on with --override.
     if owner_is_mine "$v_owner" || [[ -n "$override_owner" && "$v_owner" == "$override_owner" ]]; then owned=1; fi
     if [[ "$owned" == 0 || "$v_repo" != "$repo" || "$v_branch" != "$branch" ]]; then
-        die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: docker volume rm $name once nothing in it is needed"
+        if owner_is_mine "$v_owner" && [[ "$v_repo" != "$repo" ]]; then
+            die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: it is yours, for another repository, so docker volume rm $name once nothing in it is needed"
+        fi
+        if owner_is_mine "$v_owner" && [[ "$v_repo" == "$repo" ]]; then
+            die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: it is yours, so docker volume rm $name once nothing in it is needed"
+        fi
+        die "volume $name belongs to $v_owner (repo $v_repo, branch $v_branch); not reused: it is not yours for this repository, so ask $v_owner before removing it"
     fi
 }
 
@@ -609,7 +613,7 @@ serve_suffix() {
 # container, and the volumes are never removed. With fresh_only
 # (issue) a container that exists and is not being rebuilt is refused rather than reused.
 ensure_container() {
-    local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug sfx replaced=0 mounted
+    local name=$1 suffix=$2 ref=$3 rebuild=$4 fresh_only=$5 yes=${6:-0} state=$7 build_context n="" tracked=0 built=0 label_sha='' label_ref='' rc=0 image_sha image_ref kind=home owner slug sfx reuse image_owner image_repo
     case "$suffix" in [0-9]*) tracked=1; n=$suffix; kind=issue ;; esac
     override_owner=''
     if [[ "$state" != missing ]]; then owner_gate "$name"; fi
@@ -631,10 +635,6 @@ ensure_container() {
     if [[ "$tracked" == 1 && "$state" == missing ]]; then
         track_confirm "$n" "$yes"
     fi
-    if [[ "$rebuild" == 1 && "$state" != missing ]]; then
-        mounted=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/workspaces"}}{{.Name}}{{end}}{{end}}' "$name" 2>/dev/null) || mounted=''
-        if [[ "$mounted" == "$name" ]]; then replaced=1; fi
-    fi
     created_now=0
     if [[ "$rebuild" == 0 ]]; then
         case "$state" in
@@ -645,13 +645,20 @@ ensure_container() {
                 ;;
         esac
     fi
-    if [[ "$rebuild" == 1 ]] || ! docker image inspect "codeo-dev:$name" >/dev/null 2>&1; then
+    # An image is reused only when it was built for this owner and repository; one with neither label is rebuilt.
+    reuse=0
+    if [[ "$rebuild" == 0 ]] && docker image inspect "codeo-dev:$name" >/dev/null 2>&1; then
+        image_owner=$(image_label "codeo-dev:$name" codeo.owner)
+        image_repo=$(image_label "codeo-dev:$name" codeo.repo)
+        if [[ -n "$image_owner" && "$image_repo" == "$(repo_id)" ]] && { owner_is_mine "$image_owner" || [[ -n "$override_owner" && "$image_owner" == "$override_owner" ]]; }; then reuse=1; fi
+    fi
+    if [[ "$reuse" == 0 ]]; then
         choose_context "$ref" "codeo-dev:$name"
         record_of "$ref" "$repo_url#$ref:.devcontainer"
         if [[ -n "$label_sha" ]]; then
-            docker build -t "codeo-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" "$build_context" || rc=$?
+            { docker build -t "codeo-dev:$name" --label "codeo.dockerfile.sha256=$label_sha" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | redact_stream >&2; } 3>&1 || rc=$?
         else
-            docker build -t "codeo-dev:$name" --label "codeo.ref=$label_ref" "$build_context" || rc=$?
+            { docker build -t "codeo-dev:$name" --label "codeo.ref=$label_ref" --label "codeo.owner=$owner" --label "codeo.repo=$(repo_id)" "$build_context" 2>&1 1>&3 | redact_stream >&2; } 3>&1 || rc=$?
         fi
         cleanup_export
         if [[ "$rc" -ne 0 ]]; then exit "$rc"; fi
@@ -660,7 +667,7 @@ ensure_container() {
     fi
     image_sha=$(image_label "codeo-dev:$name" codeo.dockerfile.sha256)
     image_ref=$(image_label "codeo-dev:$name" codeo.ref)
-    check_volume "$name" "$ref" "$replaced"
+    check_volume "$name" "$ref"
     # Last: the old container goes only once the image is built and the volume is known usable.
     if [[ "$rebuild" == 1 && "$state" != missing ]]; then
         docker rm -f "$name"
@@ -697,8 +704,8 @@ ensure_container() {
 ensure_clone() {
     local name=$1 folder=$2 ref=$3 check_branch=$4 current
     if ! docker exec "$name" test -d "/workspaces/$folder/.git"; then
-        docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" \
-            || die "could not clone branch $ref of $repo_url into $name"
+        { docker exec "$name" git clone --branch "$ref" "$repo_url" "/workspaces/$folder" 2>&1 1>&3 | redact_stream >&2; } 3>&1 \
+            || die "could not clone branch $ref of $(redact_url "$repo_url") into $name"
     elif [[ "$check_branch" == 1 ]]; then
         current=$(docker exec "$name" git -C "/workspaces/$folder" branch --show-current) || current=''
         [[ "$current" == "$ref" ]] && return 0

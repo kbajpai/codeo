@@ -155,3 +155,22 @@ Commit the file it wrote. This is its content (`jq -S . .claude/settings.json`),
 `-h` or `--help` prints sectioned help (name, synopsis, description, options, exit status, environment and examples) on stdout and exits 0, before anything else is checked; the first line of its synopsis is `install.sh [--version vX.Y.Z] [--scope user|project]`. `--scope` takes `user` (the default) or `project`. A wrong argument (an unknown option, a missing or malformed value) prints the reason and the usage line on stderr and exits 2, before any command runs. A missing tool exits 1 after the installer has named every missing tool, and installs nothing.
 
 Updating, replacing and restoring are in [Updating](updating.md#updating).
+
+## What is downloaded and not verified
+
+codeo downloads several things it does not check against a published fingerprint. This is what each one is, where it comes from and what, if anything, checks it.
+
+| What | Where it comes from | What checks it |
+| --- | --- | --- |
+| The base image of the dev container | `FROM ubuntu:26.04` in `.devcontainer/Dockerfile`: a mutable tag, with no digest | Nothing in codeo; a rebuild takes whatever the tag points at that day |
+| The `gh` apt key | `https://cli.github.com/packages/githubcli-archive-keyring.gpg`, fetched with `curl` during the image build | Nothing: the key is saved and trusted for the `gh` apt repository without a fingerprint check |
+| The Claude installer | `https://claude.ai/install.sh`, run as `curl ... \| bash -s latest` during the image build | Nothing in codeo: the script is not pinned and it installs the `latest` release. The build runs `claude --version` afterwards, which fails the build only when nothing was installed |
+| The Antigravity installer | `https://antigravity.google/cli/install.sh`, run as `curl ... \| bash` during the image build | The installer checks the SHA512 of the binary it downloads; the script itself is not pinned. The build runs `agy --version` afterwards |
+| `codeo update` | `raw.githubusercontent.com` at the highest release tag (in codeo's own repository) or at the project's base branch (in any other project) | Each file is checked against the `SHA256SUMS` fetched from the same tag on the same host. That proves the files arrived intact; it does not prove who published them, because whoever can change a file there can change `SHA256SUMS` beside it. A `SHA256SUMS` that is missing (HTTP 404) is one note and the update goes on unverified; any other failure to fetch it is a refusal. With `CODEO_RAW_URL` set, `SHA256SUMS` is not fetched or checked: one note says the downloads were not verified, and the update goes on |
+
+What is pinned:
+
+- The sandbox image, by digest: `.sbx/claude-image` holds one line, `docker.io/sbx/claude@sha256:<64 hex digits>`, and `codeo-sandbox.sh` refuses any other line.
+- The codeo plugin, by tag: `install.sh` adds the marketplace as `kbajpai/codeo@<tag>`, and a project's `ref` names the release it uses. A tag is a name a maintainer can move; it is not a content hash.
+
+Pinning the rest is a separate piece of work. Each pin needs a step that refreshes it at every release (a new base image digest, a new key fingerprint, a version and checksum for each installer), and a pin nobody refreshes ages into a build that fails or a base that stops getting security fixes.

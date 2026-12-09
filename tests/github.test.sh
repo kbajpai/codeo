@@ -931,7 +931,7 @@ ref_fixtures
 own_login
 if out=$(bash "$script" ref put refs/codeo/live/104/m "$scratch_dir/live-msg.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
 assert_eq "exit code" 1 "$rc"
-assert_contains "stderr" "ref put: refs/codeo/live/104/m has no login segment" "$(cat "$err_file")"
+assert_contains "stderr" "only refs/codeo/live/<issue>/<login>/<machine>" "$(cat "$err_file")"
 assert_eq "no write call" 0 "$(grep -cE 'METHOD=(POST|PATCH|DELETE)' "$calls_log" || true)"
 
 case_desc="ref_put_refuses_when_the_login_cannot_be_resolved"
@@ -949,29 +949,28 @@ if out=$(env -u CLAUDE_CODE_REMOTE -u CODEO_GITHUB_LOGIN bash "$script" ref dele
 assert_eq "exit code" 1 "$rc"
 assert_eq "no write call" 0 "$(grep -cE 'METHOD=(POST|PATCH|DELETE)' "$calls_log" || true)"
 
-case_desc="ref_delete_legacy_two_segment_still_works"
+case_desc="ref_delete_legacy_two_segment_refuses"
 reset_case
-write_fixture DELETE "repos/$repo/git/refs/codeo/live/104/m" <<'JSON'
-{}
-JSON
 if out=$(bash "$script" ref delete refs/codeo/live/104/m 2>"$err_file"); then rc=0; else rc=$?; fi
-assert_eq "exit code" 0 "$rc"
-assert_eq "stdout empty" "" "$out"
-assert_contains "call" "METHOD=DELETE PATH=repos/$repo/git/refs/codeo/live/104/m" "$(cat "$calls_log")"
+assert_eq "exit code" 1 "$rc"
+assert_contains "stderr" "only refs/codeo/live/<issue>/<login>/<machine>" "$(cat "$err_file")"
+assert_eq "no gh call" "" "$(cat "$calls_log")"
 
 case_desc="ref_delete_of_a_missing_ref_succeeds"
 reset_case
-mark_fail DELETE "repos/$repo/git/refs/codeo/live/104/m" "Reference does not exist"
-if out=$(bash "$script" ref delete refs/codeo/live/104/m 2>"$err_file"); then rc=0; else rc=$?; fi
+own_login
+mark_fail DELETE "repos/$repo/git/refs/codeo/live/104/alice/m" "Reference does not exist"
+if out=$(bash "$script" ref delete refs/codeo/live/104/alice/m 2>"$err_file"); then rc=0; else rc=$?; fi
 assert_eq "exit code" 0 "$rc"
 assert_eq "stdout empty" "" "$out"
 
 case_desc="ref_delete_of_a_refused_write_is_a_failure"
 reset_case
-mark_fail DELETE "repos/$repo/git/refs/codeo/live/104/m"
-if out=$(bash "$script" ref delete refs/codeo/live/104/m 2>"$err_file"); then rc=0; else rc=$?; fi
+own_login
+mark_fail DELETE "repos/$repo/git/refs/codeo/live/104/alice/m"
+if out=$(bash "$script" ref delete refs/codeo/live/104/alice/m 2>"$err_file"); then rc=0; else rc=$?; fi
 assert_eq "exit code" 1 "$rc"
-assert_contains "stderr" "github: ref delete refs/codeo/live/104/m: DELETE failed" "$(cat "$err_file")"
+assert_contains "stderr" "github: ref delete refs/codeo/live/104/alice/m: DELETE failed" "$(cat "$err_file")"
 
 case_desc="no such verb"
 reset_case

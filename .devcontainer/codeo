@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 63
+# codeo-template: 87
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -238,6 +238,7 @@ EXIT STATUS
   otherwise the status of the script that ran
 
 ENVIRONMENT
+  CODEO_OWNER     not read: you are your GitHub login (gh auth login)
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL   the base URL the scripts are downloaded from
   CODEO_REPO_URL  the repository codeo clones and records removals against
@@ -345,6 +346,7 @@ EXIT STATUS
   otherwise the status of the script that ran
 
 ENVIRONMENT
+  CODEO_OWNER      not read: you are your GitHub login (gh auth login)
   CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo clones and records removals against
@@ -388,6 +390,7 @@ EXIT STATUS
   otherwise the status of the script that ran
 
 ENVIRONMENT
+  CODEO_OWNER      not read: you are your GitHub login (gh auth login)
   CODEO_HOME       the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL    the base URL the scripts are downloaded from
   CODEO_REPO_URL   the repository codeo clones and records removals against
@@ -451,8 +454,12 @@ SYNOPSIS
 
 DESCRIPTION
   Print one row per issue container or sandbox, "#<N>  <kind>  <state>  <branch>", containers
-  first, each kind by number. It needs neither the scripts nor a download. A program that fails
-  to list is reported on stderr and what the other shows is still printed.
+  first, each kind by number. The kind is container, sandbox or unowned. It lists the
+  caller's containers and sandboxes only: the containers whose owner label is your GitHub login,
+  each container named codeo-<N> that has no owner label (unowned), and your sandboxes. A container
+  labelled for another login is not listed, and the repository label is not read. It needs neither
+  the scripts nor a download. A program that fails to list is reported on stderr and what the
+  other shows is still printed.
 
 OPTIONS
   -h, --help  print this help and exit
@@ -464,6 +471,7 @@ EXIT STATUS
   2  usage error
 
 ENVIRONMENT
+  CODEO_OWNER not read: you are your GitHub login (gh auth login)
   CODEO_HOME  the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_SBX   the sbx program to run
 
@@ -500,9 +508,10 @@ EXIT STATUS
   otherwise the status of codeo-sandbox.sh end
 
 ENVIRONMENT
+  CODEO_OWNER     not read: you are your GitHub login (gh auth login)
   CODEO_HOME      the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL   the base URL the scripts are downloaded from
-  CODEO_REPO_URL  the repository codeo clones and records removals against
+  CODEO_REPO_URL  the repository codeo clones and records removals against; it also decides which repository's containers count
   CODEO_TRACK     the tracker script codeo rm marks removals with
   CODEO_SBX       the sbx program to run
 
@@ -523,8 +532,7 @@ DESCRIPTION
   From the codeo-home clone, take issue N through its steps: keychain, home, branch, board, init,
   verify, container. A failed step prints codeo: go: <step>: <reason> (an init or verify failure
   adds the run's result text, indented) and the later steps do not run. It ends by printing the
-  kind and name (container: codeo-<owner>-<N>, or codeo-<N> for a container made before
-  owners) and the branch.
+  kind and name (container: codeo-<owner>-<N>) and the branch.
 
 OPTIONS
   --container  start a dev container
@@ -540,6 +548,7 @@ EXIT STATUS
 
 ENVIRONMENT
   CODEO_HOME_CLONE  the home checkout codeo go and codeo done work in
+  CODEO_OWNER       not read: you are your GitHub login (gh auth login)
   CODEO_HOME        the directory holding the scripts and sandbox clones (default ~/codeo)
   CODEO_RAW_URL     the base URL the scripts are downloaded from
   CODEO_REPO_URL    the repository codeo clones and records removals against
@@ -964,21 +973,21 @@ branches_for() {
     flock 9 || die "could not take the lookup lock in $dir"
     if [[ ! -d "$dir/.lookup.git" ]]; then
         tmp=$(mktemp -d "$dir/.lookup.XXXXXX") || die "could not create a temporary directory in $dir"
-        git clone --bare -q --filter=blob:none "$repo_url" "$tmp" >&2 || {
+        git clone --bare -q --filter=blob:none "$repo_url" "$tmp" 2>&1 | redact_stream >&2 || {
             rm -rf "$tmp"
-            die "could not clone $repo_url"
+            die "could not clone $(redact_url "$repo_url")"
         }
         mv "$tmp" "$dir/.lookup.git" || {
             rm -rf "$tmp"
             die "could not create $dir/.lookup.git"
         }
     fi
-    git -C "$dir/.lookup.git" remote set-url origin "$repo_url" >&2 ||
-        die "could not point the lookup clone at $repo_url"
-    git -C "$dir/.lookup.git" fetch -q --prune origin '+refs/heads/*:refs/heads/*' >&2 ||
-        die "could not fetch $repo_url"
+    git -C "$dir/.lookup.git" remote set-url origin "$repo_url" 2>&1 | redact_stream >&2 ||
+        die "could not point the lookup clone at $(redact_url "$repo_url")"
+    git -C "$dir/.lookup.git" fetch -q --prune origin '+refs/heads/*:refs/heads/*' 2>&1 | redact_stream >&2 ||
+        die "could not fetch $(redact_url "$repo_url")"
     refs=$(git -C "$dir/.lookup.git" for-each-ref --format='%(refname:lstrip=2)' refs/heads) ||
-        die "could not list branches of $repo_url"
+        die "could not list branches of $(redact_url "$repo_url")"
     while IFS= read -r b; do
         [[ -n "$b" ]] || continue
         if git -C "$dir/.lookup.git" rev-parse -q --verify "refs/heads/$b:.codeo/$n/init.md" >/dev/null 2>&1; then
@@ -1021,31 +1030,24 @@ owner_raw() {
     local o=$caller_login
     if [[ -z "$o" ]]; then o=$(gh api user -q .login 2>/dev/null </dev/null) || o=''; fi
     o=${o//$'\r'/}
-    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: sign in with gh auth login'
+    [[ -n "$o" && "$o" != *[[:space:]]* && "$o" != *[[:cntrl:]]* ]] || die 'cannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login --insecure-storage)'
     printf '%s\n' "$o"
 }
 
-# os_user: print the OS user name (nothing when it cannot be read): the owner containers were named for before they were
-# named for the GitHub login.
-os_user() { id -un 2>/dev/null || true; }
-
-# owner_is_mine <label>: succeed when an owner label names the caller: their GitHub login (in any case) or their
-# OS user.
+# owner_is_mine <label>: succeed when an owner label is the caller's GitHub login (in any case).
 owner_is_mine() {
-    local a b os
+    local a b
     b=$(owner_raw) || exit 1
-    a=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
-    b=$(printf '%s' "$b" | tr '[:upper:]' '[:lower:]')
-    [[ "$a" != "$b" ]] || return 0
-    os=$(os_user)
-    [[ -n "$os" && "$1" == "$os" ]]
+    a=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    b=$(printf '%s' "$b" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    [[ "$a" == "$b" ]]
 }
 
 # owner_slug <raw>: print the owner as a name part: lowercase, each run of anything but a-z and 0-9 one -, no leading
 # or trailing -, at most 24 characters; die when nothing is left.
 owner_slug() {
     local s
-    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs '[:lower:][:digit:]' '-') || s=''
+    s=$(printf '%s' "$1" | LC_ALL=C tr '[:upper:]' '[:lower:]' | LC_ALL=C tr -cs '[:lower:][:digit:]' '-') || s=''
     s=${s#-}
     s=${s%-}
     s=${s:0:24}
@@ -1064,27 +1066,49 @@ container_name() {
 }
 legacy_name() { echo "codeo-$1"; }
 
-# os_name <suffix>: print codeo-<OS user>-<suffix>, the name a container had when it was named for the OS user; nothing
-# when there is no OS user.
-os_name() {
-    local os slug
-    os=$(os_user)
-    [[ -n "$os" ]] || return 0
-    slug=$(owner_slug "$os" 2>/dev/null) || return 0
-    echo "codeo-$slug-$1"
+# url_norm <url>: print the url as host/path: lowercased, without the scheme, user[:password]@, a leading www., a
+# trailing / or .git, and with an scp-style host:path colon read as a slash.
+url_norm() {
+    local url auth
+    url=$(printf '%s' "$1" | tr -d '\r' | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    url=${url#*://}
+    auth=${url%%/*}
+    if [[ "$auth" == *@* ]]; then url=${url#"${auth%@*}@"}; fi
+    url=${url/://}
+    url=${url#www.}
+    url=${url%/}
+    url=${url%.git}
+    url=${url%/}
+    printf '%s\n' "$url"
+}
+
+# redact_stream: copy stdin to stdout without the user[:password]@ of any scheme:// url in it.
+redact_stream() {
+    sed 's#://[^/]*@#://#g'
+}
+
+# redact_url <url>: print the url without the user[:password]@ of a scheme:// url; an scp-style url is unchanged.
+redact_url() {
+    local rest auth
+    case "$1" in
+    *://*) ;;
+    *)
+        printf '%s\n' "$1"
+        return 0
+        ;;
+    esac
+    rest=${1#*://}
+    auth=${rest%%/*}
+    if [[ "$auth" == *@* ]]; then rest=${rest#"${auth%@*}@"}; fi
+    printf '%s://%s\n' "${1%%://*}" "$rest"
 }
 
 # repo_id: print the lowercase owner/name of the repository this command belongs to: CODEO_REPO_URL (else the project's
-# own) without its host, .git and trailing /, the same rule as the launcher's.
+# own) as url_norm reads it, without a leading github.com/, the same rule as the launcher's.
 repo_id() {
-    local r=${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}
-    r=${r#https://github.com/}
-    r=${r#git@github.com:}
-    r=${r%/}
-    r=${r%.git}
-    r=${r%/}
-    printf '%s
-' "$r" | tr '[:upper:]' '[:lower:]'
+    local r
+    r=$(url_norm "${CODEO_REPO_URL:-https://github.com/kbajpai/codeo.git}")
+    printf '%s\n' "${r#github.com/}"
 }
 
 # container_label <name> <label>: print the container's label (empty when it has none); fail when docker cannot say.
@@ -1097,51 +1121,37 @@ container_label() {
     echo "$value"
 }
 
-# resolved_missing: 1 when resolve_name saw a listing with neither name in it. legacy_noted: 1 when resolve_name chose a
-# legacy-named container and said so, so owner_gate need not say it again.
-legacy_noted=0
+# resolved_missing: 1 when resolve_name saw a listing with neither name in it.
 resolved_missing=0
 override_words=''
 override_owner=''
-override_recorded=0
+override_recorded=' ' # the override owners already on the issue, each between spaces
 
 # resolve_name <N>: set resolved_name to the container for issue N: the one named for the GitHub login; else, when that
-# is not listed, the one named for the OS user (how containers were named before the login did), with a note when it is
-# the caller's (a foreign label is left for owner_gate to refuse); else the legacy name, when it is listed and is the
-# caller's (it has no owner label, or the caller's own), with a note. A legacy-named container labelled for someone
-# else is left alone.
+# is not listed, the legacy name, when it is listed and has no owner label or is the caller's (owner_gate refuses the
+# unlabelled one). A legacy-named container labelled for another login is left alone: resolved_missing is 1. With no
+# listing, no label is read.
 resolve_name() {
-    local listing legacy legacy_owner alt alt_owner listed=1
+    local listing legacy legacy_owner listed=1
     resolved_name=$(container_name "$1") || exit 1
-    legacy_noted=0
     listing=$(docker ps -a --format '{{.Names}}' 2>/dev/null </dev/null) || { listing=""; listed=0; }
     resolved_missing=0
     grep -qxF "$resolved_name" <<<"$listing" && return 0
-    alt=$(os_name "$1")
-    if [[ -n "$alt" && "$alt" != "$resolved_name" ]] && grep -qxF "$alt" <<<"$listing"; then
-        alt_owner=$(container_label "$alt" codeo.owner) || die "could not read the owner of $alt; nothing was touched"
-        if [[ -z "$alt_owner" ]] || owner_is_mine "$alt_owner"; then
-            echo "codeo: note: using $alt, made before containers were named for your GitHub login" >&2
-            legacy_noted=1
-        fi
-        resolved_name=$alt
-        return 0
-    fi
     legacy=$(legacy_name "$1")
     resolved_missing=$listed
     grep -qxF "$legacy" <<<"$listing" || return 0
     legacy_owner=$(container_label "$legacy" codeo.owner) || die "could not read the owner of $legacy; nothing was touched"
     if [[ -z "$legacy_owner" ]] || owner_is_mine "$legacy_owner"; then
-        echo "codeo: note: using $legacy, made before containers had an owner" >&2
         resolved_name=$legacy
-        legacy_noted=1
         resolved_missing=0
     fi
 }
 
-# find_container <N>: print the name of the caller's container for issue N.
+# find_container <N>: print the name of the caller's container for issue N; die when it is not the caller's or has no
+# owner label.
 find_container() {
     resolve_name "$1"
+    if [[ "$resolved_missing" == 0 ]]; then owner_gate "$resolved_name"; fi
     echo "$resolved_name"
 }
 
@@ -1153,16 +1163,15 @@ refuse_owner() {
 }
 
 # owner_gate <name>: succeed when the caller may remove the existing container <name>; otherwise die before
-# anything is touched. No owner label is a legacy container, the caller's own. A label that is neither the caller's
-# GitHub login nor their OS user refuses, unless --override <words> was given: then override_owner holds the label, and
+# anything is touched. No owner label refuses, and neither --force nor --override lifts it. A label that is not the
+# caller's GitHub login refuses, unless --override <words> was given: then override_owner holds the label, and
 # commit_override records it before anything is touched. --force never lifts it.
 owner_gate() {
     local name=$1 owner repo
     override_owner=''
     owner=$(container_label "$name" codeo.owner) || die "could not read the owner of $name; nothing was touched"
     if [[ -z "$owner" ]]; then
-        if [[ "$legacy_noted" == 0 ]]; then echo "codeo: note: $name has no owner label, so it is treated as yours" >&2; fi
-        return 0
+        die "$name has no owner label (made before containers had an owner, or opened by VS Code); nothing was touched. If it is yours, inspect it with docker inspect $name and remove it with docker rm $name"
     fi
     if ! owner_is_mine "$owner"; then
         [[ -n "$override_words" ]] || refuse_owner "$name" "$owner"
@@ -1177,9 +1186,10 @@ owner_gate() {
 
 # commit_override <N>: when a gate let the caller through with --override, record it on issue <N> with codeo-track.sh in
 # the home directory (CODEO_TRACK overrides), as the removal is recorded; succeed only once it is on the issue. A
-# tracker that is missing and cannot be fetched, or a record that fails, dies with nothing touched. Records once.
+# tracker that is missing and cannot be fetched, or a record that fails, dies with nothing touched. Records each
+# distinct owner once.
 commit_override() {
-    [[ -n "$override_owner" && "$override_recorded" == 0 ]] || return 0
+    [[ -n "$override_owner" && "$override_recorded" != *" $override_owner "* ]] || return 0
     local home tracker
     ensure_tracker
     home=$(home_dir) || exit 1
@@ -1192,7 +1202,7 @@ commit_override() {
     elif [[ "$rc" -ne 0 ]]; then
         die "the override was not recorded on issue #$1; nothing was touched"
     fi
-    override_recorded=1
+    override_recorded+="$override_owner "
 }
 
 # volume_label <name> <label>: print the volume's label (empty when it has none); fail when docker cannot say.
@@ -1206,8 +1216,8 @@ volume_label() {
 }
 
 # volume_gate <name>: for a removal where no container of the name exists, succeed when the volume <name> is the
-# caller's (labelled for the caller and this repository, or not labelled at all: a legacy volume) or does not exist;
-# otherwise die before anything is touched. A volume that cannot be read is refused. --force never lifts this.
+# caller's (labelled for the caller and this repository) or does not exist; otherwise die before anything is touched.
+# A volume with no owner label, or one that cannot be read, is refused. --force never lifts this.
 volume_gate() {
     local name=$1 owner repo listing
     override_owner=''
@@ -1218,7 +1228,10 @@ volume_gate() {
         fi
         die "could not read the owner of volume $name; nothing was touched"
     fi
-    if [[ -n "$owner" ]] && ! owner_is_mine "$owner"; then
+    if [[ -z "$owner" ]]; then
+        die "volume $name has no owner label; nothing was touched. If it is yours, inspect it with docker volume inspect $name and remove it with docker volume rm $name"
+    fi
+    if ! owner_is_mine "$owner"; then
         [[ -n "$override_words" ]] || refuse_owner "volume $name" "$owner"
         override_owner=$owner
     fi
@@ -1447,17 +1460,20 @@ sbx_has() {
 # host_kinds <N>: print container and/or sandbox, one per line, for each that holds issue N on this host, and
 # return 3 when an installed program could not list (it says so on stderr; the other kind still counts). A
 # missing docker or sbx program is skipped silently. A container counts when it is named for the caller
-# (codeo-<owner>-<N>) or with the legacy name (codeo-<N>); a sandbox only when the first column of a
-# row of sbx ls is exactly codeo-<N>.
+# (codeo-<owner>-<N>), or has the legacy name (codeo-<N>) and an owner label that is the caller's, is empty
+# or cannot be read (owner_gate then gives the verdict); another owner's legacy container does not count. A sandbox
+# counts only when the first column of a row of sbx ls is exactly codeo-<N>.
 host_kinds() {
-    local name="codeo-$1" cname lname oname listing failed=0 sbx
+    local name="codeo-$1" cname lname listing failed=0 sbx label
     cname=$(container_name "$1") || exit 1
     lname=$(legacy_name "$1")
-    oname=$(os_name "$1")
-    [[ -n "$oname" ]] || oname=$cname
     if command -v docker >/dev/null 2>&1; then
         if listing=$(docker ps -a --format '{{.Names}}' 2>&1); then
-            if grep -qxF -e "$cname" -e "$oname" -e "$lname" <<<"$listing"; then echo container; fi
+            if grep -qxF "$cname" <<<"$listing"; then
+                echo container
+            elif grep -qxF "$lname" <<<"$listing"; then
+                if ! label=$(container_label "$lname" codeo.owner) || [[ -z "$label" ]] || owner_is_mine "$label"; then echo container; fi
+            fi
         else
             warn_listing "docker containers" "$listing"
             failed=1
@@ -1648,7 +1664,7 @@ print_sorted() {
 cmd_list() {
     [[ $# -eq 0 ]] || short_usage
     home_dir >/dev/null # a refused home directory ends the command before anything is listed
-    local listing name state branch dir agent status n rows shown=0 failed=0 sbx slug oslug
+    local listing names name state branch dir agent status n rows shown=0 failed=0 sbx slug owner kind
     command -v docker >/dev/null 2>&1 || sbx_prog >/dev/null ||
         die "neither docker nor sbx is installed: nothing to list"
     rows=""
@@ -1660,20 +1676,33 @@ cmd_list() {
     else
         need_login
         slug=$(owner_slug "$caller_login") || exit 1
-        oslug=$(os_name 0) || oslug="" # a container named for the OS user, from before containers were named for the login, still lists
-        oslug=${oslug#codeo-}
-        oslug=${oslug%-0}
-        [[ -n "$oslug" ]] || oslug=$slug
+        names=$(cut -d' ' -f1 <<<"$listing")
         while read -r name state _; do
-            [[ "$name" =~ ^codeo-($slug-|$oslug-)?([0-9]+)$ ]] || continue
+            [[ "$name" =~ ^codeo-($slug-)?([0-9]+)$ ]] || continue
             n=${BASH_REMATCH[2]}
+            kind=container
+            if [[ -z "${BASH_REMATCH[1]}" ]]; then
+                # The legacy name: its owner label says whose it is, and nothing is run in it.
+                if ! owner=$(container_label "$name" codeo.owner); then
+                    echo "codeo: could not read the owner of $name" >&2
+                    failed=1
+                    continue
+                fi
+                if [[ -z "$owner" ]]; then
+                    kind=unowned
+                elif ! owner_is_mine "$owner"; then
+                    continue
+                elif grep -qxF "codeo-$slug-$n" <<<"$names"; then
+                    continue # the same issue is listed under the login's name
+                fi
+            fi
             branch=""
             if [[ "$state" == running ]]; then
-                branch=$(docker exec "$name" git -C "/workspaces/codeo-$n" branch --show-current 2>/dev/null </dev/null) || branch=""
+                [[ "$kind" == unowned ]] || branch=$(docker exec "$name" git -C "/workspaces/codeo-$n" branch --show-current 2>/dev/null </dev/null) || branch=""
             else
                 case "$state" in paused | restarting) ;; *) state=stopped ;; esac
             fi
-            rows+="$n"$'\t'"#$n  container  $state  ${branch:--}"$'\n'
+            rows+="$n"$'\t'"#$n  $kind  $state  ${branch:--}"$'\n'
         done <<<"$listing"
         if print_sorted "${rows%$'\n'}"; then shown=1; fi
     fi
@@ -1834,12 +1863,21 @@ track_mark() {
     return 0
 }
 
+# rm_volume_gate <name> <N>: volume_gate once per removal, then the override it found recorded on the issue.
+# "gated" is a local of cmd_rm that this function reads and sets by dynamic scope.
+rm_volume_gate() {
+    [[ -z "$gated" ]] || return 0
+    volume_gate "$1"
+    gated=1
+    commit_override "$2"
+}
+
 # cmd_rm <N> [--force] [--container|--sandbox] [--override <words>]: remove the issue's container or sandbox. A
 # container is checked for unsaved work first; --force skips the refusal and removes even when the check cannot
 # run. A container of another owner is removed only with --override, which is recorded first; --force never replaces
 # it.
 cmd_rm() {
-    local n="" force="" a kind name rc=0 report no_restart listing keep_volume mount existed removed_container="" removed_volume="" removed_image=""
+    local n="" force="" gated="" a kind name rc=0 report no_restart listing keep_volume mount existed removed_container="" removed_volume="" removed_image=""
     local -a went=()
     while [[ $# -gt 0 ]]; do
         a=$1
@@ -1910,7 +1948,12 @@ cmd_rm() {
     name=$resolved_name
     # Whose it is is read before anything else touches the container (with none listed, its volume);
     # --force never lifts the refusal. An override is on the issue before anything is touched.
-    if [[ "$resolved_missing" == 1 ]]; then volume_gate "$name"; else owner_gate "$name"; fi
+    if [[ "$resolved_missing" == 1 ]]; then
+        volume_gate "$name"
+        gated=1
+    else
+        owner_gate "$name"
+    fi
     commit_override "$n"
     # Ask what /workspaces mounts before the check restarts anything: a refusal over a failed inspect must not
     # have ended a shell or agent first. The case below uses the result.
@@ -1931,6 +1974,7 @@ cmd_rm() {
         3)
             [[ -n "$force" ]] || die "no container $name found; nothing removed"
             volume_gate "$name"
+            gated=1
             commit_override "$n"
             echo "--force: no container $name found; removing its volume and image anyway"
             ;;
@@ -1956,6 +2000,7 @@ cmd_rm() {
             volume) ;;
             other)
                 if [[ -n "$force" ]]; then
+                    rm_volume_gate "$name" "$n"
                     echo "--force: what /workspaces of $name mounts was not checked as the volume; removing the volume anyway"
                 else
                     keep_volume=1
@@ -1964,11 +2009,15 @@ cmd_rm() {
             *)
                 [[ -n "$force" ]] ||
                     die "could not check what /workspaces of $name mounts; nothing removed (to remove it anyway: docker rm -f $name; docker volume rm $name)"
+                rm_volume_gate "$name" "$n"
                 echo "--force: could not check what /workspaces of $name mounts; removing the volume anyway"
                 ;;
         esac
     fi
     ensure_tracker # an older install did not fetch the tracker; fetch it here and never stop the removal over it
+    # Every path to the volume's removal passes volume_gate before the container goes, so a refusal removes nothing;
+    # --force does not lift it. A volume that is kept is not the caller's to gate.
+    [[ -n "$keep_volume" ]] || rm_volume_gate "$name" "$n"
     if docker rm -f "$name" >/dev/null 2>&1 </dev/null; then
         # docker rm -f of a missing container exits 0: count it only when it was known to exist.
         if [[ "$existed" -ne 0 ]]; then
@@ -2795,8 +2844,13 @@ cmd_go() {
             go_fail board "the card of #$n is $status, not $ready or $backlog; nothing started"
         fi
         if [[ -n "$backlog" ]]; then
-            out=$(cd "$clone" && bash "$root/scripts/board.sh" set "$n" ready 2>&1 </dev/null) ||
+            rc=0
+            out=$(cd "$clone" && bash "$root/scripts/board.sh" set "$n" ready --from backlog 2>&1 </dev/null) || rc=$?
+            if [[ $rc -eq 4 ]]; then
+                echo "codeo: note: the card of #$n is not in Backlog; it was left where it is" >&2
+            elif [[ $rc -ne 0 ]]; then
                 go_fail board "could not move #$n to Ready: ${out%%$'\n'*}"
+            fi
         fi
     fi
 
@@ -2836,7 +2890,7 @@ cmd_go() {
     kind=$kind_flag
     [[ -n "$kind" ]] || kind=$(saved_default)
     [[ "$kind" == sandbox ]] || kind=container
-    if [[ "$kind" == container ]]; then name=$(find_container "$n") || exit 1; else name=codeo-$n; fi
+    if [[ "$kind" == container ]]; then name=$(find_container "$n") || go_fail container "the container started; see the line above; the branch is pushed, run codeo go $n again"; else name=codeo-$n; fi
     printf '%s: %s\nbranch: %s\n' "$kind" "$name" "$branch"
 }
 
@@ -2934,7 +2988,7 @@ It is the container \fBcodeo shell home\fR opens a shell in.
 \fBcodeo issue\fR \fIN\fR [\fIbranch\fR] [\fB\-\-rebuild\fR] [\fB\-\-container\fR|\fB\-\-sandbox\fR] [\fB\-\-yes\fR] [\fB\-\-override\fR \fIwords\fR]
 Start a dev container (\fBcodeo\-\fIowner\fB\-\fIN\fR) or an sbx sandbox for issue \fIN\fR on its branch.
 The owner is your GitHub login, read with \fBgh api user\fR, so \fBgh\fR must be signed in on the host; the volume has the container's name, the image is \fBcodeo\-dev:\fR\fIcontainer name\fR, and the clone folder inside stays \fBcodeo\-\fIN\fR.
-Containers named for the OS user, and those made before owners (\fBcodeo\-\fIN\fR), are still found with a \fBnote:\fR line and treated as the caller's own.
+A container named \fBcodeo\-\fIN\fR is found only when its owner label is your login; one with no owner label, or another owner's, is refused, and so is a volume with no owner label. Remove an unlabelled one with \fBdocker rm\fR or \fBdocker volume rm\fR.
 \fB\-\-override\fR \fIwords\fR, with \fB\-\-rebuild\fR, rebuilds another owner's container; see \fBcodeo rm\fR.
 \fB\-\-rebuild\fR builds the new image before it removes the old container.
 Without \fIbranch\fR codeo looks the branch up on origin.
@@ -2953,6 +3007,9 @@ The VS Code program is \fBCODEO_CODE\fR when set.
 .TP
 \fBcodeo list\fR
 Print one row per issue container or sandbox, "#\fIN\fR  \fIkind\fR  \fIstate\fR  \fIbranch\fR", containers first, each kind by number.
+It lists the caller's containers and sandboxes only: the containers whose owner label is your GitHub login, each container named \fBcodeo\-\fIN\fR that has no owner label (kind \fBunowned\fR), and your sandboxes.
+The kind is \fBcontainer\fR, \fBsandbox\fR or \fBunowned\fR.
+A container labelled for another login is not listed, and the repository label is not read.
 It needs neither the scripts nor a download.
 A program that fails to list is reported on stderr and what the other shows is still printed.
 .TP
@@ -3092,7 +3149,7 @@ The build says which source it used.
 The directory holding the scripts and sandbox clones (default \fB~/codeo\fR).
 .TP
 .B CODEO_OWNER
-Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: sign in with gh auth login\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR asks only when neither \fB\-\-sandbox\fR nor \fB\-\-container\fR is given, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default and \fB\-\-container\fR is not given). \fBhome\fR and \fBshell home\fR, and \fBissue\fR unless it starts a sandbox, print \fBDocker is not available\fR before they ask, when Docker is missing or does not answer. The other serve verbs (hosts, authorize, deauthorize and holds) do not ask. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
+Ignored. Your dev containers belong to your GitHub login (\fBgh api user\fR); with no login \fBlist\fR (when \fBdocker\fR is installed and answers), \fBhome\fR, \fBopen\fR, \fBrm\fR, \fBshell\fR, \fBissue\fR, \fBserve install\fR, \fBserve check\fR, \fBserve uninstall\fR, \fBserve add\fR and \fBserve remove\fR print \fBcannot tell who you are: gh could not answer. Sign in with gh auth login; on a macOS host reached over ssh the token must not sit in the locked login keychain (gh auth login \-\-insecure\-storage)\fR (\fBrm\fR and \fBshell\fR do not ask with \fB\-\-sandbox\fR, \fBopen\fR asks only when neither \fB\-\-sandbox\fR nor \fB\-\-container\fR is given, and \fBissue\fR does not ask with \fB\-\-sandbox\fR or when \fBcodeo default sandbox\fR saved the sandbox as the default and \fB\-\-container\fR is not given). \fBhome\fR and \fBshell home\fR, and \fBissue\fR unless it starts a sandbox, print \fBDocker is not available\fR before they ask, when Docker is missing or does not answer. The other serve verbs (hosts, authorize, deauthorize and holds) do not ask. A refusal prints \fBnote: CODEO_OWNER is ignored\fR when it is set.
 The login names the containers (\fBcodeo\-\fIowner\fB\-\fIN\fR) and the per-owner \fBgh\fR and \fBgit\fR credential volumes (\fBcodeo\-gh\-\fIowner\fR, \fBcodeo\-git\-\fIowner\fR).
 .TP
 .B CODEO_RAW_URL

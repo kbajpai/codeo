@@ -317,6 +317,8 @@ must_contain 'qc the Graded base is a bare line' 'bare line'
 must_contain 'qc the Behind line form' 'Behind: merged <n> commit(s) from origin/<base> before grading'
 must_contain 'qc no Behind line when the branch already contained base' 'already contained `origin/<base>`, no `Behind:` line is written'
 
+must_contain 'qc skill names where a hosted session records the override its lease verbs need' 'In a hosted web session the lease verbs are refused until the override recorded at step 0 (lock.sh verify --override) is in init.md.'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

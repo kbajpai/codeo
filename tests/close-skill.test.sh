@@ -608,6 +608,8 @@ for row in ruleset-base ruleset-review ruleset-bypass ruleset-branches plugin-al
     grep -qF -- "$row" "$doctor_skill" || fail "doctor_skill_names_$row"
 done
 
+must_contain 'close skill names where a hosted session records the override its lease verbs need' 'In a hosted web session the lease verbs are refused until the override recorded at step 0 (lock.sh verify --override) is in init.md.'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1
