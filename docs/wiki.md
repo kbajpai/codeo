@@ -51,7 +51,7 @@ sequenceDiagram
 
 ## When it runs
 
-- **`/codeo:close`**, step 13a, after a merge whose pull request changed a top-level page under the docs directory (`wiki.sh touched <PR>`), when `wiki.publish` is on. It offers; a no, no answer or any failure leaves the close unchanged: one `codeo:` line and the close goes on.
+- **`/codeo:close`**, step 13a, after a merge whose pull request changed any file under the docs directory except `plans/`, at any depth and of any type (with the project root as the docs directory, any Markdown file outside `plans/`, `.codeo/` and `.github/`) (`wiki.sh touched <PR>`), when `wiki.publish` is on. It offers; a no, no answer or any failure leaves the close unchanged: one `codeo:` line and the close goes on.
 - **`/codeo:wiki`**, on demand, in the checkout the project's role check allows, outside any workflow lock and with `wiki.publish` on. It updates the wiki in place; `--fresh` hands agy none of the current pages, so every page is written from the sources alone.
 - **The first publish** is `/codeo:wiki`, once the wiki has a repository (see the bootstrap).
 
