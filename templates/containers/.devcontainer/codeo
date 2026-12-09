@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 86
+# codeo-template: 87
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -456,7 +456,7 @@ DESCRIPTION
   Print one row per issue container or sandbox, "#<N>  <kind>  <state>  <branch>", containers
   first, each kind by number. The kind is container, sandbox or unowned. It lists the
   caller's containers and sandboxes only: the containers whose owner label is your GitHub login,
-  each container named codeo-<N> that has no owner label (unowned), and your sandboxes. A container
+  each container named @CODENAME@-<N> that has no owner label (unowned), and your sandboxes. A container
   labelled for another login is not listed, and the repository label is not read. It needs neither
   the scripts nor a download. A program that fails to list is reported on stderr and what the
   other shows is still printed.

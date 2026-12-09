@@ -503,8 +503,8 @@ labelled_legacy_of_another_owner_is_not_picked_up() {
     ow_run alice issue 12 feat/x
     ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
     grep -q '^run .*--name codeo-alice-12' "$ow_dir/calls" || fail "codeo-alice-12 was not created: $(<"$ow_dir/calls")"
-    if grep -v '^inspect ' "$ow_dir/calls" | grep -qE '(^| )codeo-12( |$)'; then fail "a call named codeo-12: $(<"$ow_dir/calls")"; fi
-    if grep '^inspect ' "$ow_dir/calls" | grep 'codeo-12\b' | grep -vq 'State.Running\|codeo.owner'; then fail "an unexpected read of codeo-12: $(<"$ow_dir/calls")"; fi
+    if grep -qE '(^| )codeo-12( |$)' <(grep -v '^inspect ' "$ow_dir/calls"); then fail "a call named codeo-12: $(<"$ow_dir/calls")"; fi
+    if grep -vq 'State.Running\|codeo.owner' <(grep '^inspect ' "$ow_dir/calls" | grep 'codeo-12\b'); then fail "an unexpected read of codeo-12: $(<"$ow_dir/calls")"; fi
 }
 
 another_owners_legacy_home_does_not_block_home() {
@@ -515,7 +515,7 @@ another_owners_legacy_home_does_not_block_home() {
     ow_run alice home
     ((ow_rc == 0)) || fail "exited $ow_rc: $ow_err"
     grep -q '^run .*--name codeo-alice-home' "$ow_dir/calls" || fail "codeo-alice-home was not created: $(<"$ow_dir/calls")"
-    if grep -v '^inspect ' "$ow_dir/calls" | grep -qE '(^| )codeo-home( |$)'; then fail "a call named codeo-home: $(<"$ow_dir/calls")"; fi
+    if grep -qE '(^| )codeo-home( |$)' <(grep -v '^inspect ' "$ow_dir/calls"); then fail "a call named codeo-home: $(<"$ow_dir/calls")"; fi
 }
 
 legacy_labelled_for_the_caller_in_another_case_is_chosen() {
