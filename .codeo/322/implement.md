@@ -134,6 +134,28 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 
 **Checks run:** whole `bash tests/run.sh` by the implementer after each commit: all cases passed, exit 0.
 
+### Round 6 — 2026-12-10
+
+(send-back from qc.md round 5)
+
+| | |
+|---|---|
+| Commits | `a8da3cd` (J1-J11), `ccab2e9` (the docs and tests for the push-URL rule) |
+| Build | suite `shell` build is `true`: ran, exit 0 |
+| Review | task review of `a8da3cd`: all of J1-J11 ✅, one Important (a stale docs sentence) fixed in `ccab2e9` (read directly, not re-reviewed) |
+
+**Fixed** (each with a test written first):
+- J1: `fingerprint` hashes `HEAD` and its symbolic ref and the refs under `refs/heads`, `refs/tags`, `refs/stash` and `refs/replace` only, so a remote-tracking ref or a `refs/codeo/*` ref updated by the live-signal beat, a fetch or an autofetch no longer stops a refresh; a branch, tag, stash or replace-ref change still exits 22.
+- J2: the clone check accepts a push URL that is the fetch URL, or the same `owner/name.wiki` on github.com over `https://`, `git@github.com:` or `ssh://git@github.com/` (a `push-url-ok` subcommand carries the comparison); a different host, repository, port, trailing slash or user, `http://`, `file://` and local paths are refused.
+- J3: `fingerprint` also prints its lines; `fingerprint-check` takes the baseline from a file, stdin or `--baseline-text`; the skill keeps the printed baseline and compares a `sha256sum` of `scripts/wiki.sh`, `scripts/review.sh` and `lib/env.sh` before and after `generate`; docs/wiki.md says the detection assumes agy does not target the detector.
+- J4: `publish` compares the real index's `write-tree` with `--tree`. J5: config, hooks and info come from the common git directory, and included, global and system config files are followed, honouring `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`. J6: `fingerprint` fails with one `codeo:` line when git cannot read the project. J7: `pr files` also lists `previous_filename`. J8: the untrue statements corrected (docs/handoff.md, docs/wiki.md, the `diff` header) and `stage` prints a `left out:` line for symlinks and whitespace names. J9: close step 13a names the workflow preamble. J10: `stage` refuses a page name outside `[A-Za-z0-9_.-]`. J11: troubleshooting entries for exit 22 and the push-URL refusal.
+
+**Deviations:** the untrue "writes nothing in the repository" sentence was in docs/handoff.md, not docs/home-checkout.md. The skill's `sha256sum` line needed an exact-form allowance in `tests/wiki-skill.test.sh` and `tests/skills.test.sh` check 3.
+
+**Deferred minors:** the include-following part of the fingerprint needs git 2.26 or later and is empty on older git without failing (untested); the sha256 comparison is made by the model following the skill, not enforced by a script.
+
+**Checks run:** whole `bash tests/run.sh` by the implementer after each commit: all cases passed, exit 0.
+
 ## Log
 
 - 2026-12-09 — implemented plan Tasks 1-9; Task 10 left to the engineer · cost: codeo 1.1.0 · 0m · sonnet-5-5 15k in + 608k cached / 3k out
@@ -141,3 +163,4 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 - 2026-12-10 — round 3: QC round 2 findings fixed · cost: codeo 1.1.0 · 53m · sonnet-5-5 315k in + 16.2M cached / 83k out
 - 2026-12-10 — round 4: QC round 3 findings fixed · cost: codeo 1.1.0 · 31m · sonnet-5-5 279k in + 9.5M cached / 76k out
 - 2026-12-10 — round 5: QC round 4 findings fixed · cost: codeo 1.1.0 · 36m · sonnet-5-5 488k in + 12.5M cached / 85k out
+- 2026-12-10 — round 6: QC round 5 findings fixed · cost: codeo 1.1.0 · 44m · sonnet-5-5 281k in + 13.6M cached / 75k out
