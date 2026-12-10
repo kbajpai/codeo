@@ -143,9 +143,9 @@ is the container the message names.
    current branch is the lock's branch, so the branch's own tree and `.codeo/config.json` (read from
    the git top level, as `config.sh` does) are what the helper and `spec-tests.sh` see.
    <!-- rule: implement-12 -->
-   Only the words `agy tests` start the role; agy sees the criteria, the plan and the conventions and
-   never an implementation file, and nothing reaches the repository before the engineer approves the
-   diff.
+   Only the words `agy tests` start the role; codeo hands agy the criteria, the plan and the
+   conventions and no implementation file, and nothing reaches the repository before the engineer
+   approves the diff.
    <!-- rule: implement-13 -->
    A landed agy test is changed, weakened or deleted only on the engineer's word, and a task never
    reuses its path; a failing one is reported to `/codeo:qc`, which grades it like any other test.
@@ -160,14 +160,16 @@ is the container the message names.
    step 1 resolved — the committed plan, not a dossier file, and the `plan.md` dossier is not an
    input; and `conventions.md`, each suite's `name`, `test`, `filter` and `paths` from
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get .suites` and the names, never the contents, of
-   the repository's existing test files (`git ls-files` filtered by the suites' `paths`). `init.md`,
+   the repository's files under the suites' `paths` globs (`git ls-files` filtered by them; the globs
+   are triggers, not test locations, so implementation file names are listed too). `init.md`,
    `issue.md`, `plan.md`, `close.md`, `qc.md` and every implementation file are never an input; the
    helper refuses a dossier file, and nothing else is copied.
 
    Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest tests <criteria.md> <approved-plan.md> <conventions.md>`
    first: it makes the same checks as `run`, prints every file it would send and its byte count, and
    never calls agy. Tell the engineer, in your own words, which files and how many bytes go to
-   Google, and that no repository file goes; wait for an explicit yes. If the engineer declines, *go
+   Google, and that no file from the checkout goes (the plan goes as a copy, and `conventions.md` holds file
+   names, never contents); wait for an explicit yes. If the engineer declines, *go
    on without the tests*: nothing is sent, and `## Notes` of `.codeo/<N>/implement.md` (created when
    absent, in the shape `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → The shape of a file` gives) records
    `agy tests declined by the engineer`, committed, staged by name, with the subject
@@ -195,6 +197,12 @@ is the container the message names.
      `agy tests declined by the engineer`, committed and pushed as above.
    `land` refuses (exit 1, `codeo: spec tests refused — <path>: <why>`) rather than overwrite or
    leave the suites' paths; report that line, land nothing and go on without the tests as below.
+   `stage` refuses the whole answer on its first bad path (exit 1,
+   `codeo: spec tests refused — <path>: <why>`, for example a path no suite glob matches): print that
+   line, record `agy tests not run: spec tests refused — <path>: <why>` under `## Notes` (committed
+   and pushed as for any not-run case below), and offer *retry* (starts over at `manifest`) or *go on
+   without the tests*. Before saying yes the engineer reads every path in the diff: that, not the
+   globs, is the guard on where a test lands.
 
    On `land` printing `landed: <path>` per file, add to `## Where this stands` of
    `.codeo/<N>/implement.md` the line `agy spec tests landed: <path>, …` and append to `## Log` the
