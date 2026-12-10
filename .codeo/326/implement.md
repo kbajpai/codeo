@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is done: all eight tasks of the plan are built, reviewed and pushed, the whole suite passes (`bash tests/run.sh` exit 0) and the next step is `/codeo:qc`. See `## Outcome`.
+Round 2 is done: the six `/codeo:qc` round 1 findings this round took (F1-F4, F7, F8) are fixed and reviewed, the whole suite passes (`bash tests/run.sh` exit 0) and the next step is `/codeo:qc`. See `## Outcome`.
 
 ## Questions
 
@@ -62,8 +62,33 @@ Go with your picks (engineer, 2026-12-09, in the session): build Task 3 now, the
 - Deferred minors: a signal after a successful `ln` in `spec-tests.sh land` can orphan one landed file; the mode test covers umask 022/077 not 002; glob `*` crosses `/` (documented); no direct test hands a hostile `paths.txt` to `land`; `jq IN(<paths>)` quoting for a path containing `"` in step 4a (`stage` re-validates); `valid_tests` does not check path shape (`stage` does); `GIT_DIR` is not unset for review.sh's git calls; a `mapRepos` entry equal to the main checkout is accepted at init (duplicates the copy); the review-docs test pins `configuration.md` line 34 by number.
 - Leases: this workflow still holds `skill:init` and `skill:implement`; `/codeo:close` releases them.
 
+### Round 2 (2026-12-10)
+
+(send-back from qc.md round 1)
+
+**Answered:** `/codeo:qc` round 1 sent four blocking findings and several non-blocking ones. I checked each against the code and the docs before changing anything; every one held.
+- F1: `docs/review-engine.md` and rule implement-12 said agy "never sees the implementation". They now say codeo hands agy no implementation file, and that agy can still read the checkout, so true blindness waits for the read-only boundary. The pinned sum for implement-12 and its bullet in `docs/skills-inventory.md` changed with the wording; no other pin line moved.
+- F2: the Limits sentence "codeo asks agy only to review" now carries the exception for the two roles.
+- F3: step 4a no longer tells the engineer "no repository file goes"; it says no file from the checkout is handed over, the plan goes as a copy and `conventions.md` holds file names.
+- F4: the docs now describe the landing check as it is (a new, relative path outside `.git` and `.codeo`, never a git control file, under a suite's `paths` trigger glob) and say the engineer reading every path in the diff is the guard on where a test lands. `conventions.md`'s list is described as file names under the suites' `paths` globs. `scripts/spec-tests.sh` is unchanged.
+- F7: step 4a handles `stage` refusing the answer (the line is printed, `agy tests not run: spec tests refused — <path>: <why>` is recorded, retry or go on).
+- F8: step 10a asks about replacing an existing `## Context map` before the manifest, so nothing is sent before the engineer can keep the old one.
+
+**Not taken this round, as `qc.md` classified them:** F5 (a test-location setting of its own, recorded under `qc.md`'s `## Notes` as later work for `/codeo:issue`), F6 (`tests/readme.test.sh` and `tests/review-wiki.test.sh` outside the footprint: round 1 recorded the first, and the second is edited only for the usage wording `review.sh` changed), F9 (`realpath` missing exits 127), F10 (landed files untracked when a shared environment's deploy check runs; this project has none) and F11 (the earlier deferred minors).
+
+**Reviewer minors left:** `docs/review-engine.md:115` says "one of the six named causes" while step 4a now also records a refused answer; "apply to both roles unchanged" at `:113` reads awkwardly after the Limits exception.
+
+**Documentation pages changed:** `docs/review-engine.md`, `docs/skills-inventory.md`. Skills changed: `skills/implement/SKILL.md` (step 4a, rule implement-12), `skills/init/SKILL.md` (step 10a). Tests pinned in `tests/review-docs.test.sh`, `tests/implement-skill.test.sh`, `tests/init-skill.test.sh`; `tests/fixtures/skills-inventory.rules.sha256` changed on the implement-12 line only.
+
+**Build result:** the configured suite `shell` has build command `true`, which exits 0. The whole suite `bash tests/run.sh` exits 0 on `176b06c`. `ls ~/.gemini/antigravity-cli/brain | wc -l` prints `0`. This round is not graded here; `/codeo:qc` grades it.
+
+**Also changed on `origin/main`:** nothing; `sync-main.sh` reported the branch already contains it, and `overlap.sh` printed nothing.
+
+**Deviations from the plan:** none new.
+
 ## Log
 
 - 2026-12-09 — Q1 raised · cost: codeo 1.1.0
 - 2026-12-09 — Q1 answered; Task 3 built and reviewed (3 fix rounds); Tasks 1, 2, 4-8 wait for #322 · cost: codeo 1.1.0 · 35m · sonnet-5-5 269k in + 9.5M cached / 70k out
 - 2026-12-10 — #322 merged; Tasks 1, 2, 4-8 built and reviewed; final review and one fix wave; whole suite green; handed to /codeo:qc · cost: codeo 1.1.0 · 99m · sonnet-5-5 1.5M in + 32.6M cached / 225k out
+- 2026-12-10 — round 2: qc round 1 findings F1-F4, F7, F8 fixed and reviewed; whole suite green; handed to /codeo:qc · cost: codeo 1.1.0 · 15m · sonnet-5-5 445k in + 4M cached / 21k out
