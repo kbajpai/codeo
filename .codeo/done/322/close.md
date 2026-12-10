@@ -10,6 +10,10 @@
 
 Pull request #348 is open and waiting for review. The dossier is archived under `.codeo/done/322/`. The wiki offer of step 13a is declined for this first publish: the first refresh is run from the home checkout with `/codeo:wiki` after the merge.
 
+## Questions
+
+None.
+
 ## Notes
 
 - Two acceptance criteria stay not yet checkable until that first publish: the wiki has user-facing pages and a `_Sidebar`, and no page contradicts `docs/` or the code.
