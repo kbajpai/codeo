@@ -1,8 +1,8 @@
 # Skills inventory — the rules that must survive the move
 
-Source: the eight skills: the seven of the pipeline codeo was extracted from (`issue`, `init`, `plan`,
-`implement`, `qc`, `close`, `triage`), read in October 2026, and `cleanup`, which was written for codeo
-and has its own `## cleanup` section. This file holds only the generic part.
+Source: the nine skills: the seven of the pipeline codeo was extracted from (`issue`, `init`, `plan`,
+`implement`, `qc`, `close`, `triage`), read in October 2026, and `cleanup` and `wiki`, which were written for codeo
+and have their own `## cleanup` and `## wiki` sections. This file holds only the generic part.
 Anything specific to a project (its paths, tools and domain rules) belongs in that project's own
 repository, never here.
 
@@ -199,6 +199,8 @@ in prose exist (only the script's existence is checked).
 
 - [close-18] Before a moved base is merged, or when the branch already holds it, `base-moved.sh` names the graded files the base changed since; any path is a send-back to `/codeo:implement` as a `— base moved` round, never a merge.
 
+- [close-19] A failure of the wiki step (13a), whatever its cause, is one `codeo:` line and the close goes on; nothing in it can keep the lock, skip a release or stop step 14 or 16.
+
 ## triage
 
 - [triage-01] The intake-branch ledger is authoritative and merged row by row.
@@ -232,6 +234,18 @@ in prose exist (only the script's existence is checked).
 - [cleanup-03] Never run a container command, and never mount or ask for the container engine's socket.
 
 - [cleanup-04] Print only what the script printed; never build a name or a command in the skill.
+
+## wiki
+
+- [wiki-01] The engineer's yes at the step 3 offer is the cue to run agy; no yes, no agy call, and a cue in the invocation is not a yes.
+
+- [wiki-02] Claude never edits a generated page or the clone; a page is agy's, or it is regenerated.
+
+- [wiki-03] Nothing is pushed without a publish answer given after the diff was shown; the push is `wiki.sh publish --confirmed` and nothing else pushes.
+
+- [wiki-04] Every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to retry", never a stack of output.
+
+- [wiki-05] A refusal from the role check ends the step; no override.
 
 ## Riskiest places to rewrite (generic and project text interleaved)
 

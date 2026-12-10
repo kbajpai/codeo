@@ -11,7 +11,7 @@ fail=0
 
 check_fail() { printf 'FAIL %s\n' "$1"; fail=1; }
 
-for skill in issue init plan implement qc close triage cleanup; do
+for skill in issue init plan implement qc close triage cleanup wiki; do
     # The bullets of one "## <skill>" section: a section ends at the next "## " heading.
     bullets=$(awk -v s="$skill" '/^## /{in_s = ($0 == "## " s); next} in_s && /^- /{print}' "$inv")
     n=0
@@ -41,7 +41,7 @@ fixture="$repo/tests/fixtures/skills-inventory.rules.sha256"
 rules_stream() {
     awk '
         function flush() { if (id != "") printf "%s\t%s\n", id, txt; id = "" }
-        /^## / { flush(); in_s = ($0 ~ /^## (issue|init|plan|implement|qc|close|triage|cleanup)$/); next }
+        /^## / { flush(); in_s = ($0 ~ /^## (issue|init|plan|implement|qc|close|triage|cleanup|wiki)$/); next }
         in_s && /^- \[[a-z]+-[0-9]+\] / {
             flush(); id = $2; gsub(/[\[\]]/, "", id)
             txt = $0; sub(/^- \[[a-z]+-[0-9]+\] /, "", txt); next
@@ -62,7 +62,7 @@ rules_pin() {
 # unseparated <page>: one line per rule bullet that directly follows another rule's line.
 unseparated() {
     awk '
-        /^## / { in_s = ($0 ~ /^## (issue|init|plan|implement|qc|close|triage|cleanup)$/); prev = $0; next }
+        /^## / { in_s = ($0 ~ /^## (issue|init|plan|implement|qc|close|triage|cleanup|wiki)$/); prev = $0; next }
         in_s && /^- \[[a-z]+-[0-9]+\] / && prev != "" && prev !~ /^## / {
             id = $2; gsub(/[\[\]]/, "", id)
             printf "rule %s is not separated from the rule before it by a blank line\n", id

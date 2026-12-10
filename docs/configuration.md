@@ -41,7 +41,8 @@ The table runs in five groups, in this order: required keys, project and suites,
 | `docsDir` | no | `docs` | The project's documentation folder. |
 | `plansDir` | no | `docs/plans` | Where `/codeo:plan` saves plans. |
 | `invariants` | no | none | The path of the project's invariants document. `/codeo:plan` reads it and `/codeo:qc` checks the change against it. |
-| `modules` | no | none | Optional modules to switch on. Only `wiki` means anything; other entries are ignored. |
+| `modules` | no | none | Optional modules to switch on. Only `wiki` means anything; other entries are ignored. The `wiki` module means hand-written pages in the repository; it is separate from the `wiki.publish` key. |
+| `wiki.publish` | no | `false` | Turns on the offer in `/codeo:close` to refresh the generated user wiki after a merge that changed the docs, and `/codeo:wiki` runs. A JSON boolean. It is not the `wiki` entry of `modules`, which means hand-written pages in the repository. |
 | `labelTypes` | no | `enhancement:feat`, `bug:fix`, `documentation:docs`; any other label gives `chore` | Maps an issue label to the type that starts its branch name. A `labelTypes` you write replaces the defaults whole. |
 | `stacks` | no | none | Written by `/codeo:setup --stack`; read by nothing. It only records the stack names. |
 

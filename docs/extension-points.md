@@ -629,3 +629,51 @@ pattern: ^widget-[0-9]+$
 command: remove-container {name}
 fallback: without remove-container, delete {name} by hand
 ```
+
+### wiki/role-guard
+
+**Where.** `/codeo:wiki`, the first paragraph of its workflow, "Check the role first, before
+anything else", ahead of every other step.
+
+**May rely on.** The project root as the working directory and nothing else: nothing has been
+fetched, read or written yet.
+
+**Expected back.** Text that runs the project's role check for this skill and tells the skill to
+stop on its refusal.
+
+**Default when absent.** None; the skill runs wherever it is invoked.
+
+**Example.**
+
+```markdown
+## role-guard
+
+Run `bash scripts/role-check.sh wiki` from the project root. Exit 0: go on. Exit 1: print its one
+line to the engineer and stop; nothing in this session lifts it.
+```
+
+### wiki/pages
+
+**Where.** `/codeo:wiki`, through `scripts/wiki.sh`: `stage` writes the pages into the
+instructions it sends to agy and `check` accepts only these names (plus `_Sidebar`). The skill itself
+never reads the point.
+
+**May rely on.** Nothing: the point is read on every run, before anything is staged.
+
+**Expected back.** One line per page, `<Page>: <what it is for>`. `<Page>` is the page's name as
+the wiki shows it (ASCII letters, digits, `_`, `.` and `-`; `stage` refuses a `Name:` line whose name has any other character); the text after the colon says what the page is for.
+`Home` and `_Sidebar` are both required: `stage` refuses a list without `Home`, and `check` refuses an answer without `Home` or `_Sidebar`. `_Sidebar` is the navigation page; it counts toward the 8-page cap whether or not the list names it.
+
+**Default when absent.** The pages in `lib/wiki/default-pages.txt`: Home, Getting-started,
+Troubleshooting and _Sidebar.
+
+**Example.**
+
+```markdown
+## pages
+
+Home: what the project is, who it is for and where to start
+Getting-started: how to install it and run it for the first time
+Troubleshooting: the common problems and their fixes
+_Sidebar: the navigation links to every page
+```

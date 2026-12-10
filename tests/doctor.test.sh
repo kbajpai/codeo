@@ -255,6 +255,43 @@ doctor_ruleset_review_fails_when_codeowners_cannot_be_read() {
     grep -q '^fail ruleset-review: could not read .github/CODEOWNERS of acme/widgets@main: ' <<<"$out" || fail "an HTTP 500 was not reported as unreadable: $out"
 }
 
+doctor_wiki_prints_no_row_unless_publish_is_true() {
+    echo "$healthy" > .codeo/config.json
+    run
+    ! grep -q '^[a-z]* wiki:' <<<"$out" || fail "wiki row without wiki.publish: $out"
+    jq '.wiki = {publish: false}' <<<"$healthy" > .codeo/config.json
+    run
+    ! grep -q '^[a-z]* wiki:' <<<"$out" || fail "wiki row with wiki.publish false: $out"
+}
+
+doctor_wiki_reports_each_state_as_ok() {
+    local wbare="$work/wiki-bare.git" base_rc
+    jq '.wiki = {publish: true}' <<<"$healthy" > .codeo/config.json
+    git init -q --bare "$wbare"
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$wbare.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/acme/widgets.wiki.git" run
+    grep -qxF 'ok wiki: reachable' <<<"$out" || fail "no reachable row: $out"
+    [[ $(grep -n '^ok superpowers:' <<<"$out" | cut -d: -f1) -lt $(grep -n '^ok wiki:' <<<"$out" | cut -d: -f1) ]] || fail "wiki not after superpowers: $out"
+    base_rc=$rc
+    # Git's own words for a wiki that has no repository yet; any other ls-remote failure reads as not verified.
+    mkdir -p "$work/gbin"
+    printf '#!/usr/bin/env bash\ncase " $* " in\n    *" ls-remote "*) echo "remote: Repository not found." >&2; exit 128 ;;\nesac\nexec %s "$@"\n' "$(command -v git)" > "$work/gbin/git"
+    chmod +x "$work/gbin/git"
+    PATH="$work/gbin:$PATH" run
+    grep -qxF "ok wiki: no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:wiki" <<<"$out" || fail "no missing row: $out"
+    [[ $rc -eq $base_rc ]] || fail "a missing wiki changed doctor's exit status: $rc vs $base_rc"
+    # No https credentials: GitHub answers a missing wiki with a sign-in challenge, which reads the same way.
+    printf '#!/usr/bin/env bash\ncase " $* " in\n    *" ls-remote "*) echo "fatal: could not read Username for '"'"'https://github.com'"'"': terminal prompts disabled" >&2; exit 128 ;;\nesac\nexec %s "$@"\n' "$(command -v git)" > "$work/gbin/git"
+    PATH="$work/gbin:$PATH" run
+    grep -qxF 'ok wiki: no wiki found, or not reachable without credentials — save a first page, or run `gh auth setup-git`' <<<"$out" || fail "no credentials row for a credential failure: $out"
+    mkdir -p "$work/tbin"
+    printf '#!/usr/bin/env bash\nexit 124\n' > "$work/tbin/timeout"
+    chmod +x "$work/tbin/timeout"
+    PATH="$work/tbin:$PATH" run
+    grep -qxF 'ok wiki: not verified (checked on first use)' <<<"$out" || fail "no unknown row: $out"
+    run --markdown
+    grep -qF '| wiki | ✅ |' <<<"$out" || fail "no markdown wiki row: $out"
+}
+
 doctor_agy_absent_prints_nothing() {
     echo "$healthy" > .codeo/config.json
     run
@@ -1487,6 +1524,20 @@ doctor_config_keys_accepts_review_agy() {
     [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "wrong line: $out"
 }
 
+doctor_config_keys_accepts_wiki_publish() {
+    jq '.wiki = {publish: true}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -eq 0 ]] || fail "expected exit 0, got $rc: $out"
+    [[ $(keys_line) == 'ok config-keys: every key is known' ]] || fail "wrong line: $out"
+}
+
+doctor_config_keys_names_a_misspelt_wiki_publish() {
+    jq '.wiki = {publsh: true}' <<<"$healthy" > .codeo/config.json
+    run
+    [[ $rc -ne 0 ]] || fail "expected non-zero"
+    [[ $(keys_line) == 'fail config-keys: unknown key wiki.publsh (misspelt, or written for a newer codeo); did you mean wiki.publish?' ]] || fail "wiki.publsh: $out"
+}
+
 doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key() {
     local line
     jq '.enviroment = {}' <<<"$healthy" > .codeo/config.json
@@ -1687,7 +1738,7 @@ doctor_tools_row_appears_in_the_markdown_table() {
 }
 
 for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_all_resolve doctor_tools_prints_no_row_without_a_list doctor_tools_prints_no_row_on_a_host doctor_tools_prints_no_row_in_a_sandbox doctor_tools_fails_a_value_that_is_not_a_list doctor_tools_fails_an_entry_that_is_not_a_command_name doctor_tools_names_an_empty_entry doctor_tools_quotes_an_entry_with_whitespace doctor_tools_prints_no_row_when_the_config_is_unusable doctor_tools_row_appears_in_the_markdown_table \
-    doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_accepts_tools doctor_config_keys_accepts_review_agy doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
+    doctor_plugin_pin_install_command_uses_the_configured_repo doctor_config_keys_rejects_a_flat_dotted_key doctor_config_keys_ok_for_a_healthy_config doctor_config_keys_accepts_tools doctor_config_keys_accepts_review_agy doctor_config_keys_accepts_wiki_publish doctor_config_keys_names_a_misspelt_wiki_publish doctor_config_keys_names_a_misspelt_key_with_its_nearest_known_key \
     doctor_config_keys_reaches_into_arrays_of_objects doctor_config_keys_gives_no_hint_when_nothing_is_one_edit_away \
     doctor_config_keys_lets_the_free_maps_name_anything doctor_config_keys_names_every_unknown_key_on_one_line \
     config_keys_table_lists_plugin_allow_and_sha \
@@ -1709,6 +1760,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_overlays_ok_when_none doctor_overlays_ok_counts_sections \
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
     doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
+    doctor_wiki_prints_no_row_unless_publish_is_true doctor_wiki_reports_each_state_as_ok \
     doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors doctor_agy_without_timeout_still_reports_installed doctor_agy_invalid_settings_never_fail_doctor \
     doctor_reports_an_unauthenticated_gh_without_hanging \
     doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly \

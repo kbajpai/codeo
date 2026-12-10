@@ -898,7 +898,7 @@ usage_error_exits_2() {
     rc=0
     out=$(cd "$repo" && bash "$script" bogus 2>&1) || rc=$?
     assert_eq exit 2 "$rc"
-    assert_eq usage "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>..." "$out"
+    assert_eq usage "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage or wiki)" "$out"
 }
 
 path_without_hides_a_stub_named_agy() {
