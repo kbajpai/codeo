@@ -168,8 +168,8 @@ is the container the message names.
    Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest tests <criteria.md> <approved-plan.md> <conventions.md>`
    first: it makes the same checks as `run`, prints every file it would send and its byte count, and
    never calls agy. Tell the engineer, in your own words, which files and how many bytes go to
-   Google, and that no file from the checkout goes (the plan goes as a copy, and `conventions.md` holds file
-   names, never contents); wait for an explicit yes. If the engineer declines, *go
+   Google, and that nothing else from the checkout goes: the plan goes as a copy, and `conventions.md` holds file
+   names, never contents; wait for an explicit yes. If the engineer declines, *go
    on without the tests*: nothing is sent, and `## Notes` of `.codeo/<N>/implement.md` (created when
    absent, in the shape `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → The shape of a file` gives) records
    `agy tests declined by the engineer`, committed, staged by name, with the subject

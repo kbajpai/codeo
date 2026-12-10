@@ -49,7 +49,7 @@ fi
 for s in 'criteria.md' 'approved-plan.md' 'conventions.md' 'GitHub issue body' 'names, never the contents' \
     'not a dossier file' 'is not an input' 'the branch' 'if it exists' 'staged by name' 'stay unstaged' \
     'first task'\''s commit' 'implement-13' 'agy spec tests landed:' 'agy tests declined by the engineer' 'agy tests not run:' \
-    'no file from the checkout goes' 'holds file names, never contents' 'files under the suites'\'' `paths` globs' 'triggers, not test locations' 'guard on where a test lands' 'agy tests not run: spec tests refused' 'stage` refuses the whole answer' 'approve it as it is' 'approve some files' 'reject it' 'lands nothing' 'only after the engineer says yes to the diff'; do
+    'nothing else from the checkout goes' 'holds file names, never contents' 'files under the suites'\'' `paths` globs' 'triggers, not test locations' 'guard on where a test lands' 'agy tests not run: spec tests refused' 'stage` refuses the whole answer' 'approve it as it is' 'approve some files' 'reject it' 'lands nothing' 'only after the engineer says yes to the diff'; do
     grep -qF -- "$s" <<<"$spec_step" || fail "step 4a has no [$s]"
 done
 # Landed spec tests are committed (step 5's first task, then a check before step 6).
