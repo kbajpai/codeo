@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 6 is stopped at step 10 with Q3 open: the build and the whole suite pass and J1-J11 are fixed, but `/codeo:close`'s wiki offer is refused by the wiki role guard in every issue checkout, and which way that goes is the engineer's to settle before a verdict.
+Round 6 graded: the build and the whole suite pass and J1-J11 hold, but `/codeo:close`'s wiki offer is refused by the wiki role guard in every issue checkout (K1, Q3 answered: the close skips that guard) and the fingerprint check passes a baseline it cannot read (K2), so the round goes back to `/codeo:implement`.
 
 ## Questions
 
@@ -74,6 +74,8 @@ So in this project the engineer is asked "Refresh the wiki?", says yes, and is r
 - **Allow the wiki skill in issue checkouts generally.** `role.sh` stops treating `wiki` as home-only (a managed file: restamp and `man-embed`). Widest change; it also lets `/codeo:wiki` run mid-workflow.
 
 **Answer:**
+
+Close skips the wiki role guard (engineer, 2026-12-10). Step 13a follows the wiki skill's workflow preamble except its role check, and steps 1-9; `/codeo:wiki` run by hand keeps the home-only guard.
 
 
 ## Notes
@@ -356,6 +358,56 @@ Reviewer questions set aside ("Declined to judge"): a process agy leaves running
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 6 — 2026-12-10
+
+Graded base: 2ca53bae2055414029b67160e95d8fd3aadd1336
+
+Sync: `sync-main: the branch already contains origin/main` (no `Behind:` line). Round 5's findings J1-J11 were re-checked by this pass; Q3 was raised in this round and answered.
+
+**Commands run, with output**
+- `scope.sh origin/main HEAD` → `suite.shell=true`.
+- Build: suite `shell` build is `true` → exit 0.
+- Test: `bash tests/run.sh` (suite `shell`) → `all cases passed`, `exit=0`.
+- `overlap.sh 322` → no new overlap; `overlap.sh --outside 322` → `docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh`, `tests/skills.test.sh` (the first three are F7, round 1; `tests/skills.test.sh` is new: the exact-form `sha256sum` allowance of J3).
+- Overlay points `qc invariants-extra`, `qc wiki-rules` → exit 3 (none).
+- `bash .devcontainer/scripts/role.sh --check wiki` → exit 1, "/codeo:wiki runs in a home checkout … but this checkout's role is issue:322"; `--check close` → exit 0 (K1).
+- `wiki.sh fingerprint-check --baseline-text "nonsense" <stage>` → exit 0; the real 15 lines with spaces for tabs → exit 0; the real lines → exit 0 (K2).
+
+**Round 5 findings** J1 (blocking in round 5) — fixed by a8da3cd: the fingerprint hashes `HEAD`, `refs/heads`, `refs/tags`, `refs/stash` and `refs/replace` only, and `fingerprint_ignores_the_refs_git_updates_by_itself` leaves remote-tracking and `refs/codeo/*` updates silent. J2 (blocking in round 5) — fixed by a8da3cd and ccab2e9: `push_url_ok` is anchored and accepts the same wiki over https, `git@github.com:` and `ssh://git@github.com/`; lookalike hosts, userinfo tricks, other repositories, `file://` and local paths are refused (a unit test with 9 accepted and 15 refused forms, and a real publish through an ssh stub). J3-J11 fixed by a8da3cd.
+
+**Acceptance criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| After a merge that changes `docs/`, `/codeo:close` offers to refresh the wiki and shows the diff | `skills/close/SKILL.md` step 13a, `tests/close-skill.test.sh`, `tests/wiki.test.sh` `touched_*`; but 13a runs the wiki skill's role guard, which refuses in every `issue:<N>` checkout where `/codeo:close` runs (K1) | not met — K1 |
+| With a yes the pages are pushed; with a no nothing is pushed | `tests/wiki.test.sh` `publish_commits_and_pushes_when_confirmed`, `publish_without_confirmed_pushes_nothing`, `publish_refuses_pages_other_than_the_diff_showed`, `diff_and_publish_accept_a_push_url_over_ssh_for_the_same_wiki` | met |
+| A merge that touches no `docs/` file does not trigger the step | `tests/wiki.test.sh` `touched_*` cases, including a page moved out of `docs/` (J7) | met |
+| The wiki has user-facing pages (Home, a quickstart, skills, troubleshooting) and a `_Sidebar` | `.codeo/overlays/wiki.md` lists the six pages; `wiki.sh check` and `stage` require Home and `_Sidebar` | not yet checkable — nothing is generated yet |
+| agy runs against a scratch copy and cannot modify the repo or the wiki clone; a test proves it with a stubbed agy | judged per Q2 ("any change agy makes outside its scratch copy is detected and stops the step"): `fingerprint_check_names_what_agy_changed` and `fingerprint_ignores_the_refs_git_updates_by_itself`; but a baseline that is unreadable or retyped with spaces passes silently (K2), so the detection can be off on the normal path | not met — K2 |
+| With agy not installed, signed out or timed out, `/codeo:close` still completes with one `codeo:` line | close-19, `tests/close-skill.test.sh`, `tests/review-wiki.test.sh` exits 10-15 | met |
+| With no `.wiki.git` yet, the step says what to do and `/codeo:doctor` reports it | `tests/wiki.test.sh` `clone_of_a_missing_wiki_says_so`; `tests/doctor.test.sh` | met |
+| No published page states something `docs/` or the code contradicts | needs a real generated run and the engineer's review | not yet checkable — nothing is generated or published yet |
+| `bash tests/run.sh` passes | `all cases passed`, exit 0, this round | met |
+
+**Documentation check.** J8's untrue statements are corrected (docs/handoff.md, docs/wiki.md, the `diff` header comment) and the push-URL paragraph in docs/wiki.md now matches the code and docs/troubleshooting.md. Still untrue or missing: step 13a, docs/wiki.md and docs/skills.md do not say the close-time refresh skips the wiki role guard (K1, once fixed); the `diff` header comment says it writes nothing outside the clone though `clone_tree` makes a temporary index under `$TMPDIR` (K7).
+
+**Independent review** (opus, `QC review:`): one Critical (K1, settled by Q3), one Important (K2), five Minor; assessment "With fixes". Checked here: K1 and K2 both reproduce (commands above).
+
+**Findings**
+
+- **K1 — blocking, `/codeo:implement`'s (Q3 answered: the close skips the wiki role guard).** Step 13a (`skills/close/SKILL.md:557`) follows the wiki skill's preamble, whose first act is `role.sh --check wiki`, home-only; the close runs in an `issue:<N>` checkout, so the refresh is refused every time and criterion 1 is not met. Fix: 13a says "the workflow preamble except its role check, and steps 1-9" (the close's own guard has already passed); `/codeo:wiki` by hand keeps the guard; a test in `tests/close-skill.test.sh` that 13a excludes the wiki role check; docs/skills.md and docs/wiki.md say so; the overlay refusal text does not end the close (close-19 already says so).
+- **K2 — blocking, `/codeo:implement`'s.** `fingerprint-check` (scripts/wiki.sh ~880-908) passes a baseline it cannot read: a line without a tab has an empty value and an empty lookup, and keys missing from the baseline are never checked; the skill has Claude retype 15 lines of 64 hex characters into `--baseline-text`, so a tab turned into spaces, a truncation or nonsense switches the detection off with exit 0. Fix: exit 2 with one `codeo:` line unless every known key appears exactly once with a 64-hex value, accepting any run of spaces or tabs as the separator; better, `fingerprint` also prints one combined digest line and the skill copies that one value; tests for a space-separated, a truncated and a nonsense baseline (each exit 2) and a space-separated complete one (exit 0 when unchanged, 22 when changed).
+- **K3 — non-blocking, `/codeo:implement`'s.** When `publish`'s push fails and the follow-up `ls-remote` fails too, the commit is undone and the step exits 21 although the remote may have taken the push; the retry then fails `require_clone`. Say the outcome is unknown and keep the commit (scripts/wiki.sh ~754-765).
+- **K4 — non-blocking, `/codeo:implement`'s.** `docs/A B.md` and `docs/A-B.md` stage to the same `source-docs-A-B.md` and one is lost with no `left out:` line (scripts/wiki.sh ~247); detect the collision.
+- **K5 — non-blocking, `/codeo:implement`'s.** The skill's `sha256sum` line has no `shasum -a 256` fallback for stock macOS, which the script itself has.
+- **K6 — non-blocking, unverified, `/codeo:implement`'s.** A "don't ask again" permission prompt writes `.claude/settings.local.json` into the project before the check and could read as agy's change; confirm, then leave `.claude/` out of the status item or tell the engineer.
+- **K7 — non-blocking, `/codeo:implement`'s.** The `diff` header says it writes nothing outside the clone though `clone_tree` makes a temporary index; `require_clone` with `wiki.publish` false prints an empty URL; the retry advice appears twice on a `publish` exit 2.
+- **F7 (round 1), non-blocking:** four files outside the footprint (`docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh`, `tests/skills.test.sh`), still the plan's to record.
+
+Reviewer questions set aside ("Declined to judge"): an agy that attacks the detector itself, or a process that outlives the run and races `publish` (Q2's ruling; the docs say so); hand-written wiki pages deleted by a refresh (documented, visible in the diff); ssh host aliases and `org-<id>@github.com:` push URLs (documented trade-off); a `.gitattributes` or LFS filter planted in the wiki by someone with wiki write access; `docs/` subdirectories not staged while `touched` triggers on any depth (documented design); changelog lines carrying an issue number (changelog convention).
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-10 — stopped at step 2: overlap with #326 raised as Q1 · cost: codeo 1.1.0 · 1m · opus-5-5 191k in + 1.1M cached / 3k out
@@ -366,3 +418,4 @@ Reviewer questions set aside ("Declined to judge"): a process agy leaves running
 - 2026-12-10 — round 4: Q2 answered (detect and refuse); two blocking findings (the detection, binding publish to the diff), back to implement · cost: codeo 1.1.0 · 1m · opus-5-5 29k in + 687k cached / 6k out
 - 2026-12-10 — round 5: two blocking findings (the fingerprint trips on a web session's live-signal beat; a https-fetch ssh-push setup is refused), back to implement · cost: codeo 1.1.0 · 8m · opus-5-5 421k in + 3M cached / 40k out · sonnet-5-5 29k in + 887k cached / 6k out
 - 2026-12-10 — round 6: stopped at step 10, Q3 raised (the close-time wiki step against the home-only role guard) · cost: codeo 1.1.0 · 8m · opus-5-5 490k in + 4M cached / 42k out · sonnet-5-5 122k in + 844k cached / 7k out
+- 2026-12-10 — round 6: Q3 answered (the close skips the wiki role guard); two blocking findings (the close-time wiki step is refused in issue checkouts; the fingerprint check passes an unreadable baseline), back to implement · cost: codeo 1.1.0 · 9m · opus-5-5 490k in + 4M cached / 42k out · sonnet-5-5 131k in + 1.4M cached / 12k out
