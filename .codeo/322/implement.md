@@ -113,9 +113,31 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 
 **Checks run:** whole `bash tests/run.sh` by the implementer after each commit: all cases passed, exit 0.
 
+### Round 5 — 2026-12-10
+
+(send-back from qc.md round 4)
+
+| | |
+|---|---|
+| Commits | `774f2e6` (I1-I12), `a1c334b` (the fingerprint's coverage) |
+| Build | suite `shell` build is `true`: ran, exit 0 |
+| Review | task review of `774f2e6`: all of I1-I12 ✅; two Important gaps (plugin hash coverage, the repository's own git config and hooks) and Minors found and fixed in `a1c334b` (not re-reviewed) |
+
+**Fixed** (each with a test written first):
+- I1 (Q2: detect and refuse): `wiki.sh fingerprint <out> <stage>` and `fingerprint-check <before> <stage>` record and compare the project's `HEAD` with its symbolic ref, refs, working-tree status and `git diff HEAD`, the stash, the global, XDG and system git config, the repository's `.git/config`, non-sample hooks and `info/attributes` and `info/exclude`, the whole plugin root (path, mode and content or link target of every entry) and every file in the stage. A difference prints one `codeo:` line naming what changed and exits 22; the skill takes the fingerprint right before `generate` and checks it right after, goes to step 9 and publishes nothing; close step 13a treats it as a failure that never fails the close. The stub agy has a `pages-touch` mode, and a test changes each target in turn.
+- I2: `diff` prints `tree: <id>` last and writes `<out>.tree`, built in a temporary index with `add -A`; `publish --tree <id>` is required with `--confirmed`, refuses a missing or different id with exit 2, re-reads the tree after its own `add -A`, commits and pushes with `--no-verify -c core.hooksPath=/dev/null`; `require_clone` refuses a push URL that differs from the fetch URL.
+- I3-I12: docs and the test comment corrected, `clone --origin origin`, `stage` reads `ls-tree -z`, `touched` exits 2 on a config failure, `--no-color`, a push the remote accepted before a timeout is kept, the published count is the changed pages (`--no-renames`), the docs for `CODEO_*` and the `stage` fetch corrected, a `note:` for a page of another format beside a generated one.
+
+**Deviations:** `fingerprint` takes the stage directory as a second argument. The tree recheck after `add -A` in `publish` has no test of its own (the window is not reachable from a test).
+
+**Deferred minors:** a global `url.*.insteadOf` for fetch only stays allowed (a change to it by agy is caught by the fingerprint); anything the engineer changes in the checkout during the agy run, up to about ten minutes, reads as agy's change and stops the step with exit 22 (the skill and docs say so); a plugin installed where something else writes during the run fails closed.
+
+**Checks run:** whole `bash tests/run.sh` by the implementer after each commit: all cases passed, exit 0.
+
 ## Log
 
 - 2026-12-09 — implemented plan Tasks 1-9; Task 10 left to the engineer · cost: codeo 1.1.0 · 0m · sonnet-5-5 15k in + 608k cached / 3k out
 - 2026-12-10 — round 2: QC round 1 findings fixed · cost: codeo 1.1.0 · 20m · sonnet-5-5 249k in + 7.5M cached / 45k out
 - 2026-12-10 — round 3: QC round 2 findings fixed · cost: codeo 1.1.0 · 53m · sonnet-5-5 315k in + 16.2M cached / 83k out
 - 2026-12-10 — round 4: QC round 3 findings fixed · cost: codeo 1.1.0 · 31m · sonnet-5-5 279k in + 9.5M cached / 76k out
+- 2026-12-10 — round 5: QC round 4 findings fixed · cost: codeo 1.1.0 · 36m · sonnet-5-5 488k in + 12.5M cached / 85k out
