@@ -1105,6 +1105,15 @@ map_oversize_is_unusable_output() {
     jq -c '.structured_output.map = ""' "$fixtures/map-sample.json" > "$work/empty.json"
     AGY_STUB_MODE=reply AGY_STUB_REPLY=$work/empty.json run_split "$repo" map "$work/criteria.md"
     assert_eq empty-exit 14 "$rc"
+    jq -c '.structured_output.map = 5' "$fixtures/map-sample.json" > "$work/num.json"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$work/num.json run_split "$repo" map "$work/criteria.md"
+    assert_eq map-number-exit 14 "$rc"
+    jq -c 'del(.structured_output.map)' "$fixtures/map-sample.json" > "$work/nomap.json"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$work/nomap.json run_split "$repo" map "$work/criteria.md"
+    assert_eq map-missing-exit 14 "$rc"
+    jq -c '.structured_output.summary = 5' "$fixtures/map-sample.json" > "$work/numsum.json"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$work/numsum.json run_split "$repo" map "$work/criteria.md"
+    assert_eq summary-number-exit 14 "$rc"
 }
 
 tests_oversize_is_unusable_output() {
