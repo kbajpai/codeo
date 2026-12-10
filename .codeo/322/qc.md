@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 graded after Q2 was answered (detect and refuse): back to `/codeo:implement` for the detection Q2 chose (I1) and for binding `publish` to the approved diff (I2).
+Round 5 graded: build and the whole suite pass, Q2's detection and the tree binding are in and hold, but the detection and the push-URL check refuse normal setups (J1, J2), so the round goes back to `/codeo:implement`.
 
 ## Questions
 
@@ -277,6 +277,59 @@ Reviewer questions set aside ("Declined to judge"): non-github.com hosts; deleti
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 5 — 2026-12-10
+
+Graded base: 2ca53bae2055414029b67160e95d8fd3aadd1336
+
+Sync: `sync-main: the branch already contains origin/main` (no `Behind:` line). Round 4's findings I1-I12 were re-checked by this pass.
+
+**Commands run, with output**
+- `scope.sh origin/main HEAD` → `suite.shell=true`.
+- Build: suite `shell` build is `true` → exit 0.
+- Test: `bash tests/run.sh` (suite `shell`) → `all cases passed`, `exit=0`.
+- `overlap.sh 322` → no new overlap; `overlap.sh --outside 322` → `docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh` (F7, round 1; the plan's to record).
+- Overlay points `qc invariants-extra`, `qc wiki-rules` → exit 3 (none).
+- Read in this pass: `scripts/live.sh:150-162,200-210` (on a web host the live-signal beat force-pushes `refs/heads/codeo-live/<issue>/<login>/<machine>`, which updates the local `refs/remotes/origin/codeo-live/...`), `hooks/hooks.json` (the beat runs on `UserPromptSubmit` and `PostToolUse`), `scripts/wiki.sh:756-764` (the `refs` item hashes every ref from `for-each-ref`).
+
+**Round 4 findings** I1 (blocking in round 4) — fixed by 774f2e6 and a1c334b (the fingerprint, exit 22); I2 (blocking in round 4) — fixed by 774f2e6 (`diff` prints `tree:`, `publish --tree`). I3-I12 fixed by 774f2e6.
+
+**Acceptance criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| After a merge that changes `docs/`, `/codeo:close` offers to refresh the wiki and shows the diff | `skills/close/SKILL.md` step 13a, `tests/close-skill.test.sh`, `tests/wiki.test.sh` `touched_*` | met |
+| With a yes the pages are pushed; with a no nothing is pushed | `tests/wiki.test.sh` `publish_commits_and_pushes_when_confirmed`, `publish_without_confirmed_pushes_nothing`, `publish_refuses_pages_other_than_the_diff_showed`; but an engineer who fetches over https and pushes over ssh is refused at `diff` and `publish` (J2) | not met — J2 |
+| A merge that touches no `docs/` file does not trigger the step | `tests/wiki.test.sh` `touched_*` cases | met |
+| The wiki has user-facing pages (Home, a quickstart, skills, troubleshooting) and a `_Sidebar` | `.codeo/overlays/wiki.md` lists the six pages; `wiki.sh check` and `stage` require Home and `_Sidebar` | not yet checkable — nothing is generated yet |
+| agy runs against a scratch copy and cannot modify the repo or the wiki clone; a test proves it with a stubbed agy | judged per Q2 ("any change agy makes outside its scratch copy is detected and stops the step"): `fingerprint_check_names_what_agy_changed` drives a stub through each target and the check exits 22; but the refs item also trips on the live-signal beat of a web session with no agy involved (J1), so an honest refresh is stopped | not met — J1 |
+| With agy not installed, signed out or timed out, `/codeo:close` still completes with one `codeo:` line | close-19, `tests/close-skill.test.sh`, `tests/review-wiki.test.sh` exits 10-15 | met |
+| With no `.wiki.git` yet, the step says what to do and `/codeo:doctor` reports it | `tests/wiki.test.sh` `clone_of_a_missing_wiki_says_so`; `tests/doctor.test.sh` | met |
+| No published page states something `docs/` or the code contradicts | needs a real generated run and the engineer's review | not yet checkable — nothing is generated or published yet |
+| `bash tests/run.sh` passes | `all cases passed`, exit 0, this round | met |
+
+**Documentation check.** Untrue now: docs/home-checkout.md says `/codeo:wiki` writes nothing in the repository (the `stage` fetch updates `origin/<base>`); docs/wiki.md says `stage` prints a `left out:` line for each file it skips (symlinked docs and wiki pages and pages with whitespace in the name are skipped silently, scripts/wiki.sh:189,196,258-260); the `diff` comment (scripts/wiki.sh:54-55) says nothing under `.git` is written but the index and tree objects (blob objects are written too); `docs/extension-points.md` says "letters" for page names, which reads as including accented ones, while the page-list parser takes `[A-Za-z0-9_.-]` only (J10). No troubleshooting entry covers exit 22 or the push-URL refusal (J11).
+
+**Independent review** (opus, `QC review:`, given Q2's ruling as the standard): no Critical, three Important, eight Minor; assessment "With fixes". Checked here: J1 holds on reading the code (the web beat pushes a branch, git updates the remote-tracking ref, the fingerprint hashes every ref); J2's refusal is in `require_clone`'s push-URL comparison (scripts/wiki.sh:504-510).
+
+**Findings**
+
+- **J1 — blocking, `/codeo:implement`'s.** On a web host the live-signal beat (`hooks/hooks.json`: `UserPromptSubmit` and `PostToolUse` run `live-signal.sh beat`, throttled to one per 300 s) force-pushes `refs/heads/codeo-live/...`, and git updates `refs/remotes/origin/codeo-live/...` locally as a side effect. The fingerprint's `refs` item (scripts/wiki.sh:760) hashes every ref, so a beat landing between `fingerprint` and `fingerprint-check` — the engineer's "yes" message, the throttle expiring on a tool call, or any prompt typed during the up-to-ten-minute agy run — stops an honest refresh with exit 22 ("agy changed the repository's refs"). `/codeo:close` holds `.codeo/active`, so beats are live during step 13a. VS Code autofetch and `git maintenance` prefetch refs are the same class. Fix: fingerprint only refs agy could use against the step — `HEAD`, `refs/heads/`, `refs/tags/`, `refs/stash`, `refs/replace/` — and leave out `refs/remotes/*` and `refs/codeo/*`; add a test in which a remote-tracking ref changes between the two calls and the check stays silent.
+- **J2 — blocking, `/codeo:implement`'s.** `require_clone` refuses any clone whose `remote get-url --push origin` differs from the fetch URL (scripts/wiki.sh:504-510). An engineer who fetches over https and pushes over ssh (global `url."git@github.com:".pushInsteadOf "https://github.com/"`, a common setup) is refused by `diff` and `publish` every time with "its push URL is not the wiki's", with no workaround short of editing global config; the fingerprint already covers `~/.gitconfig` and the XDG config, so an agy-added `pushInsteadOf` is detected anyway. Fix: accept a push URL that resolves to the same `owner/name.wiki` on github.com over https, `git@github.com:` or `ssh://git@github.com/`, and refuse a different host or path; tests for the three forms and for a different host.
+- **J3 — non-blocking, `/codeo:implement`'s.** The fingerprint's baseline (`<scratch>/fingerprint`) and the checker (`scripts/wiki.sh`) are where agy can write, so an agy that targets the detector (re-runs `fingerprint` after its edits, or edits `wiki.sh`) defeats it; `docs/wiki.md` itself says a hostile agy is in scope. Q2 chose detection knowingly with an unconfined agy, so this is a limit to state, with a cheap mitigation: have `fingerprint` print the lines for the skill to keep in context and `fingerprint-check` take them as an argument or on stdin, and compare `sha256sum` of `scripts/wiki.sh`, `scripts/review.sh` and `lib/env.sh` directly before and after `generate`; at minimum say in docs/wiki.md that the detection assumes agy does not target the detector.
+- **J4 — non-blocking, `/codeo:implement`'s.** The second tree check in `publish` re-reads the working tree through a temporary index, not the index that is committed (scripts/wiki.sh:684-690), and its comment overclaims; compare `write-tree` of the real index with `tree_want`.
+- **J5 — non-blocking, `/codeo:implement`'s.** The fingerprint misses parts of the git config it claims: in a linked worktree `--absolute-git-dir` is `.git/worktrees/<x>`, so the common config and hooks read as absent (use `--git-common-dir`); files pulled in by `include.path` and `includeIf`, `GIT_CONFIG_GLOBAL` and `GIT_CONFIG_SYSTEM`, and a system config other than `/etc/gitconfig` are not followed (take the paths from `git config --show-origin --list`).
+- **J6 — non-blocking, `/codeo:implement`'s.** The fingerprint fails open: each git call is hashed with `2>&1`, so a git that errors (empty `CODEO_PROJECT_ROOT`, wrong directory) hashes the same error text both times and passes. Exit non-zero when `rev-parse` fails.
+- **J7 — non-blocking, `/codeo:implement`'s.** `touched` misses a file moved out of the docs directory: `scripts/github.sh` `pr files` prints `.[].filename` only, so a pull request that moves `docs/x.md` away lists only the new path; also emit `previous_filename`.
+- **J8 — non-blocking, `/codeo:implement`'s (documentation untrue).** The three statements named under the documentation check above.
+- **J9 — non-blocking, `/codeo:implement`'s.** Close step 13a never tells the model to create `<scratch>`; it says to follow the wiki skill's steps 1-9, but `<scratch>` is made in the preamble before step 0, and step 4 needs `<scratch>/fingerprint`. Say "the workflow preamble and steps 1-9".
+- **J10 — non-blocking, `/codeo:implement`'s.** `stage`'s name-counting regex and `check`'s `listed` regex take `[A-Za-z0-9_.-]+` only, so an overlay line such as `Démarrage: …` is neither counted nor allowed and every answer is refused as "not in the page list" with the cause never named; refuse unparseable `Name:` lines in `stage`, or say "ASCII letters" in docs/extension-points.md.
+- **J11 — non-blocking, `/codeo:implement`'s.** Add `docs/troubleshooting.md` entries for exit 22 (what it means, do not edit the checkout while agy runs, rerun) and for the push-URL refusal.
+- **F7 (round 1), non-blocking:** three files outside the footprint (`docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh`), still the plan's to record.
+
+Reviewer questions set aside ("Declined to judge"): a process agy leaves running after `generate` (Q2's window is the generate window); agy changes outside the listed places (`~/.bashrc`, other repositories, credentials); prompt injection through current wiki pages (documented, `--fresh` and the diff review); the truth of generated pages (needs the real run); deletion of hand-written wiki pages (documented, visible in the diff); an interactive `gpgsign` or ssh passphrase prompt; the `role.sh` manifest hash (the suite covers it).
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-10 — stopped at step 2: overlap with #326 raised as Q1 · cost: codeo 1.1.0 · 1m · opus-5-5 191k in + 1.1M cached / 3k out
@@ -285,3 +338,4 @@ Reviewer questions set aside ("Declined to judge"): non-github.com hosts; deleti
 - 2026-12-10 — round 3: two blocking findings (a replace ref hides pushed content from the diff; the containment criterion's evidence), ten non-blocking, back to implement · cost: codeo 1.1.0 · 8m · opus-5-5 474k in + 3.1M cached / 36k out · sonnet-5-5 131k in + 618k cached / 7k out
 - 2026-12-10 — round 4: stopped at step 10, Q2 raised (the agy containment criterion) · cost: codeo 1.1.0 · 7m · opus-5-5 317k in + 2.3M cached / 31k out · sonnet-5-5 197k in + 658k cached / 4k out
 - 2026-12-10 — round 4: Q2 answered (detect and refuse); two blocking findings (the detection, binding publish to the diff), back to implement · cost: codeo 1.1.0 · 1m · opus-5-5 29k in + 687k cached / 6k out
+- 2026-12-10 — round 5: two blocking findings (the fingerprint trips on a web session's live-signal beat; a https-fetch ssh-push setup is refused), back to implement · cost: codeo 1.1.0 · 8m · opus-5-5 421k in + 3M cached / 40k out · sonnet-5-5 29k in + 887k cached / 6k out
