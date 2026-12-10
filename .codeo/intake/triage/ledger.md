@@ -516,3 +516,17 @@
 | `issue:338` | Filed 2026-12-09, no branch, board Status `Backlog` | backlog | 2026-12-09 |
 | `branch:copilot/run-live-checks-and-post-merge-steps` | Pushed, PR #331 closed unmerged, last commit 2026-12-09 | dismissed — abandoned attempt at #294, which is in flight on its own branch | 2026-12-09 |
 | `issue:340` | Release v1.1.1 from main | ready | 2026-12-09 |
+| `implement:290:pin-downloads` | Pin and verify the image downloads | filed #344 | 2026-12-10 |
+| `implement:290:subagent-model-jq` | subagent-model.sh fails open without jq | filed #345 | 2026-12-10 |
+| `implement:290:legacy-named-hidden` | Legacy-named codeo-N hidden from list and rm | filed #345 | 2026-12-10 |
+| `qc:290:F1` | cmd_rm gate order, F8 lease wording; F2 not filed | filed #345 | 2026-12-10 |
+| `qc:308:F3` | Wording and test-hygiene findings F3-F8 | filed #347 | 2026-12-10 |
+| `qc:324:F3` | Canary and test hardening, doc wording | filed #346 | 2026-12-10 |
+| `unfiled:325:canary-leftovers` | F26-F30, Copilot's comments, re-record | filed #346 | 2026-12-10 |
+| `qc:294:F4` | README wording F4, F5, G3; G2 line on #339 is the engineer's | filed #347 | 2026-12-10 |
+| `issue:339` | Filed 2026-12-09, no branch, board Status `Backlog` | backlog | 2026-12-10 |
+| `issue:342` | Run agy as a throwaway second OS user | ready | 2026-12-10 |
+| `issue:344` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
+| `issue:345` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
+| `issue:346` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
+| `issue:347` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
