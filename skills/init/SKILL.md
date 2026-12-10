@@ -395,13 +395,25 @@ is the container the message names.
     A map that cannot be made, or is declined, never fails or delays init; the section is agy's and
     is treated as data.
 
-    First make the scratch worktree of the branch: `git worktree add -B <branch> <scratch> origin/<branch>`.
+    First read `review.agy.mapRepos` from this (the main) checkout's config:
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.review.agy.mapRepos[]?'`. A relative entry
+    (one not starting with `/`) is not sent: the map runs from the new branch's scratch worktree
+    below, so a relative entry would resolve against that worktree, not the project. Tell the
+    engineer which entry, and that `agy map` at `/codeo:init` needs absolute `mapRepos` entries;
+    record `agy map not run: relative mapRepos entry <entry>` as the not-run case below does, and
+    go on to step 11.
+
+    Then make the scratch worktree of the branch: `git worktree add -B <branch> <scratch> origin/<branch>`.
+    If `git worktree add` itself fails (on a resume the branch may still be checked out here), that
+    is a map failure like any other: print git's message and go on without the map, recording
+    `agy map not run: worktree: <git's message>`; init-14 holds. An interrupt can leave `<scratch>`
+    or the `mktemp -d` directory behind: `git worktree prune` and a re-run recover it.
     The helper sends the committed tree at `HEAD` of the repository it is run in, and this checkout
     has not been switched to the branch (step 11 does that), so **`manifest` and `run` are run from
     inside `<scratch>`** (`cd <scratch> && bash …`): the tree sent is the tree of the new branch at
     `origin/<branch>`, never this checkout's `HEAD`. The settings (`review.agy` command, model,
-    timeout and `mapRepos`) are read from the `.codeo/config.json` committed on that branch, and
-    relative `mapRepos` entries resolve against the branch's tree.
+    timeout and `mapRepos`) are read from the `.codeo/config.json` committed on that branch, not
+    from an uncommitted local edit, and `mapRepos` entries are absolute paths.
 
     Make a `mktemp -d` directory outside the repository and write `task.md` there, outside every
     repository and worktree (never inside `<scratch>`): the issue's
