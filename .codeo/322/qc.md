@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 graded: the suite passes and F1-F12 hold, but two new blocking findings (G1, G2: the wiki clone is not protected against what agy plants in it) go back to `/codeo:implement`. Nothing is open.
+Round 4 is being graded: build and the whole suite pass (`all cases passed`, exit 0), the round 3 findings H1-H12 hold except as below, and the independent review found one criterion the engineer must settle (Q2: confine agy, detect and stop, or amend the criterion) and a second defect that is `/codeo:implement`'s whatever Q2 says (round 4 finding I2: `publish` can push page text that was not in the approved diff). No verdict is written while Q2 is open.
 
 ## Questions
 
@@ -39,9 +39,26 @@ Round 2 graded: the suite passes and F1-F12 hold, but two new blocking findings 
 **Answer:**
 Proceed and coordinate (engineer, 2026-12-10). Whichever of #322 and #326 merges second resolves at most the one `tests/review.test.sh` line; the fixture changes are new files and added lines.
 
+### Q2 — The criterion says agy "cannot modify the repo or the wiki clone": agy is not confined, so which way does it go?
+
+**Why it matters:** round 4's review (opus) found that the criterion is not met as written, and three rounds have circled it. agy runs as the engineer's own user, `cd`'d into a scratch directory; nothing stops it writing the repository, the first wiki clone, the staged page list `pages.md`, `~/.gitconfig` or the plugin's own scripts. What the code now guarantees is narrower: `diff` and `publish` run on a fresh clone made after agy returns, with the clone's integrity checked against the remote, so a commit, ref, config or hook planted in the first clone or the repository is not pushed. The docs say so (docs/wiki.md "What agy receives": "A change agy makes to the repository's working tree is not prevented"), and the test `generate_cannot_plant_what_the_fresh_clone_would_push` has its stub commit into a separate scratch repository to show that. The acceptance criterion and its test ("proves it with a stubbed agy") were written for a stronger claim than that. Which claim the project wants decides whether `/codeo:implement` builds a sandbox or the criterion is reworded, and QC cannot choose that.
+
+**Options:**
+
+- **Detect and refuse (recommended).** Fingerprint what agy could reach before and after `generate` — the repository's `HEAD`, refs, `status --porcelain` and stash, `~/.gitconfig` and the XDG git config, the plugin root, the staged `pages.md` — and on any change print one `codeo:` line and stop without publishing. agy still can write; the step then fails closed, the test gives the stub the repository's absolute path and asserts the step stops, and the criterion's wording becomes "any change agy makes outside its scratch copy is detected and stops the step". Cheap, portable, no new dependency.
+- **Confine agy.** Run agy under `bwrap` or `firejail` on Linux and `sandbox-exec` on macOS, or as another user or a container, with only the scratch directory writable, and prove with the stub that a write to an absolute path fails. This meets the criterion literally. It adds a platform-specific dependency, and the agy CLI may need network, `$HOME` auth files and caches that the sandbox must allow.
+- **Amend the criterion.** Change the issue's wording to what the code guarantees: what is pushed comes only from the fresh clone and the pages the engineer saw, and agy is not confined. Nothing is built; the issue text changes and the engineer owns that.
+
+**Answer:**
+
+_Open._
+
 ## Notes
 
 - `scope.sh origin/main HEAD`: `suite.shell=true`.
+
+- Round 4 pass so far (no verdict yet, Q2 open): Graded base `2ca53bae2055414029b67160e95d8fd3aadd1336`; the branch already contains `origin/main`. `scope.sh origin/main HEAD` → `suite.shell=true`. Build: suite `shell` build is `true` → exit 0. Test: `bash tests/run.sh` → `all cases passed`, `exit=0`. `overlap.sh 322` → none new; `overlap.sh --outside 322` → `docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh` (F7, the plan's to record). Overlay points `qc invariants-extra`, `qc wiki-rules` → exit 3 (none).
+- Independent review (opus, `QC review:`) findings, to be classified in the round once Q2 is answered: I1 (Critical in the reviewer's grading, Q2) the criterion "agy cannot modify the repo or the wiki clone" is not met as written (scripts/review.sh ~503, docs/wiki.md:66, tests/wiki.test.sh:1121-1134). I2 (Important, `/codeo:implement`'s, blocking in this pass's reading): `publish` (scripts/wiki.sh:600-621) commits whatever top-level `*.md` is in the fresh clone when the yes arrives, so page text changed between the diff and the publish — by a process that outlived agy, or any other — is pushed unseen, while docs/wiki.md:66,74 claim only the pages in the diff are pushed; `commit` and `push` also run the engineer's global `core.hooksPath` hooks and honour global `url.*.pushInsteadOf`. Fix named by the reviewer: `diff` prints the tree id (`git write-tree` after `add -A`), `publish --tree <id>` refuses a mismatch with exit 2, commit with `--no-verify -c core.hooksPath=/dev/null`, push with `--no-verify`, and the skill and docs updated. I3 (Important): the docs say the stub is given the repository's absolute path, but it is given a separate scratch repository, so `project-head-unchanged` on `$repo` cannot fail, and `tests/review-wiki.test.sh:88-116` only tries relative paths; correct the sentence and replace the vacuous assertion (with Q2's detection test, if that option is chosen). Minor, non-blocking: I4 a global `clone.defaultRemoteName` makes every clone refused (`git clone --origin origin`); I5 `stage` drops docs and skill files with non-ASCII names silently because `git ls-tree` runs without `-z` (scripts/wiki.sh:167-179); I6 `touched` exit 1 means both "not touched" and a config failure (scripts/wiki.sh:343,346; use exit 2); I7 a global `color.ui=always` puts ANSI escapes into the diff and `--out` (add `--no-color`); I8 a push that the remote accepted but `timeout` killed is undone and reported as refused (compare `ls-remote` with the local commit first); I9 "published N page(s)" counts every top-level page, not the changed ones; I10 docs/review-engine.md says only the wiki point removes `CODEO_*` though review.sh strips them for every point; I11 docs/skills.md and the skill say the step never touches the repository though `stage` runs `git fetch origin <base>`; I12 an existing `Home.textile` or `Home.mediawiki` is left beside a new `Home.md`.
 
 ## Outcome
 
@@ -212,3 +229,4 @@ Reviewer questions set aside ("Declined to judge"): the truth of generated pages
 - 2026-12-10 — round 1: four blocking findings, back to implement · cost: codeo 1.1.0 · 9m · opus-5-5 301k in + 3.3M cached / 26k out · sonnet-5-5 220k in + 3.5M cached / 7k out
 - 2026-12-10 — round 2: two blocking findings (clone integrity, containment test), back to implement · cost: codeo 1.1.0 · 7m · opus-5-5 391k in + 2.8M cached / 28k out · sonnet-5-5 28k in + 1.2M cached / 5k out
 - 2026-12-10 — round 3: two blocking findings (a replace ref hides pushed content from the diff; the containment criterion's evidence), ten non-blocking, back to implement · cost: codeo 1.1.0 · 8m · opus-5-5 474k in + 3.1M cached / 36k out · sonnet-5-5 131k in + 618k cached / 7k out
+- 2026-12-10 — round 4: stopped at step 10, Q2 raised (the agy containment criterion) · cost: codeo 1.1.0 · 7m · opus-5-5 317k in + 2.3M cached / 31k out · sonnet-5-5 197k in + 658k cached / 4k out
