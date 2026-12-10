@@ -513,6 +513,61 @@ Reviewer questions set aside ("Declined to judge"): whether a hosted web session
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 9 — 2026-12-10
+
+Graded base: af7cb5595737773dfed72485bcb0baf3b2a3aec3
+
+Sync: `sync-main: the branch already contains origin/main` (no `Behind:` line). Round 8's findings M1-M11 were re-checked by this pass.
+
+**Commands run, with output**
+- `scope.sh origin/main HEAD` → `suite.shell=true`.
+- Build: suite `shell` build is `true` → exit 0.
+- Test: `bash tests/run.sh` (suite `shell`) → `all cases passed`, `exit=0`. The engineer's global git config was identical before and after the run (`git config --global --get core.hooksPath` prints nothing).
+- `overlap.sh 322` → no overlap; `overlap.sh --outside 322` → `docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh`, `tests/skills.test.sh` (F7; the plan's to record).
+- Overlay points `qc invariants-extra`, `qc wiki-rules` → exit 3 (none). No `$ENV_RESOURCE`, no invariants file.
+- Reproduced here, in a scratch repository with `HOME`, `XDG_CONFIG_HOME` and `GIT_CONFIG_GLOBAL` set to scratch paths: `wiki.sh fingerprint <out> <stage>`, then `git update-index --skip-worktree docs/a.md; echo PLANTED >> docs/a.md`, then `wiki.sh fingerprint-check <out> <stage>` → exit 0 (N1). With a global config that holds `[include] path=…/inc`, `inc` setting `core.hooksPath=…/gh`, and a local `core.hooksPath=.githooks`, a `post-checkout` created in `…/gh` after the baseline → `fingerprint-check` exit 0 (N2).
+
+**Round 8 findings** M1 (blocking in round 8) — fixed by e3d08b5: a `gitignore` item hashes `core.excludesFile`, `core.attributesFile` and the XDG defaults, pinned by the stub-agy case `globalignore`. M2 (blocking in round 8) — fixed by e3d08b5 and bfea24a: `repohooks` follows `git rev-parse --git-path hooks`, a `globalhooks` item watches a global `core.hooksPath` directory, and every git call on the clone goes through `clone_git` (`-c core.hooksPath=/dev/null`); the reviewer ran clone, diff and publish under a global `core.hooksPath` holding 15 hooks and no client-side hook ran. M3-M11 fixed by e3d08b5 and bfea24a (credentials row in doctor, link syntax in `check`, `core.quotePath=false`, `git add -N` dies, symlinks under `.codeo`, the plugin-root exclusion in one awk pass, usage and changelog, the `_Footer.md` note, the tag sentence).
+
+**Acceptance criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| After a merge that changes `docs/`, `/codeo:close` offers to refresh the wiki and shows the diff | `skills/close/SKILL.md` step 13a, `tests/close-skill.test.sh`, `tests/wiki.test.sh` `touched_*` | met |
+| With a yes the pages are pushed; with a no nothing is pushed | `publish_commits_and_pushes_when_confirmed`, `publish_without_confirmed_pushes_nothing`, `publish_refuses_pages_other_than_the_diff_showed`; the reviewer re-ran a refused push (exit 21, soft reset) and a clean republish | met |
+| A merge that touches no `docs/` file does not trigger the step | `tests/wiki.test.sh` `touched_*` cases | met |
+| The wiki has user-facing pages (Home, a quickstart, skills, troubleshooting) and a `_Sidebar` | `.codeo/overlays/wiki.md` lists the pages; `wiki.sh check` and `stage` require Home and `_Sidebar` | not yet checkable — nothing is generated yet |
+| agy runs against a scratch copy and cannot modify the repo or the wiki clone; a test proves it with a stubbed agy | judged per Q2 (any change outside the scratch copy is detected and stops the step): the stub-agy cases cover the listed places, but N1 and N2 show two places the docs call watched that a change can reach unseen | not met — N1, N2 |
+| With agy not installed, signed out or timed out, `/codeo:close` still completes with one `codeo:` line | close-19, `tests/close-skill.test.sh`, `tests/review-wiki.test.sh` | met |
+| With no `.wiki.git` yet, the step says what to do and `/codeo:doctor` reports it | `clone_of_a_missing_wiki_says_so`, `tests/doctor.test.sh` (including the credentials case) | met |
+| No published page states something `docs/` or the code contradicts | needs a real generated run and the engineer's review | not yet checkable — nothing is generated yet |
+| `bash tests/run.sh` passes | `all cases passed`, exit 0, this round | met |
+
+**Documentation check.** Untrue: docs/wiki.md says the diff of the tracked files is watched, but a `skip-worktree` or `assume-unchanged` flag hides an edit from the `status` and `diff` items (N1); it says the directory a global `core.hooksPath` names is watched, but one set through an `include.path` file is not read (N2); it says no git call on a wiki clone runs a hook, but a global `core.fsmonitor` command runs (N6); it says an inline code span is not read for links, but a double-backtick span and an indented code block are (N7); and docs/troubleshooting.md line 392 says `could not read Username`, `Authentication failed` and HTTP 401 read as `no wiki repository yet`, but doctor prints the separate credentials line, and the nested backticks around `gh auth setup-git` in that row break its rendering (N9). The watched list in docs/wiki.md otherwise matches the keys the code prints, one by one. No page in the diff says "now", "no longer" or an issue number about the system.
+
+**Independent review** (opus, `QC review:`): no Critical, two Important, seven Minor; assessment "With fixes". It ran its experiments in scratch repositories with the global config pointed at scratch paths, and tested that publish needs `--confirmed` and the tree id, that no client-side hook runs on the clone under a global `core.hooksPath`, and that the plugin developed in place causes no false refusal.
+
+**Findings**
+
+- **N1 — blocking, `/codeo:implement`'s.** An edit to a tracked file is not detected after `git update-index --skip-worktree <file>` or `--assume-unchanged <file>` (reproduced here, exit 0): the `status` and `diff` items (scripts/wiki.sh ~938-939) read through the index, and `.git/index` flags are not watched. One ordinary git command hides the change, it does not target the detector, and the engineer's own `git status` then hides it too, so a changed script or Makefile would go unnoticed. The ruling is that a change outside the scratch copy is detected. Hash `git ls-files -v -s` (it shows the `h` and `S` flags and is stable under a stat refresh), or hash the content of every tracked file directly; add a stub-agy case for each flag.
+- **N2 — blocking, `/codeo:implement`'s.** A global `core.hooksPath` set in a file the global config includes is not watched (reproduced here, exit 0): the `globalhooks` item reads `git config --global --get core.hooksPath` (scripts/wiki.sh ~963), which does not follow `include.path` for a named scope. Dotfile includes are common, and a hook planted there runs in all of the engineer's other repositories. Use `--includes` there (and check the other `--get` calls that name a scope); add a stub-agy case.
+- **N3 — non-blocking, `/codeo:implement`'s.** A planted file can be hidden by a self-ignoring `.gitignore` inside the repository (`docs/sub/.gitignore` holding `*`, then `docs/sub/CLAUDE.md`) → exit 0. It fits the letter of "untracked files that git does not ignore", but docs/wiki.md justifies watching the global ignore file for the same reason. Hash the ignored `.gitignore` and `.gitattributes` files, or say in docs/wiki.md that this case is outside the list.
+- **N4 — non-blocking.** Files inside an untracked nested git repository are not hashed (scripts/wiki.sh ~943): `ls-files -o` lists only `vendor/`, and the hash of a directory is "absent". Hash the directory's tree, or say so in the docs.
+- **N5 — non-blocking (documentation).** The `refs`, `stash` and `.git/config` items are shared by every linked worktree, so a commit or a `push -u` in another worktree during `generate` gives exit 22; docs/wiki.md and docs/troubleshooting.md warn only about changes "in the checkout".
+- **N6 — non-blocking (documentation untrue).** With an engineer's global `core.fsmonitor=<script>`, the script ran 30 times during clone, diff and publish; githooks(5) lists it as a hook. Add `-c core.fsmonitor=false` to `clone_git` and `clone_net_git`, or qualify the sentence.
+- **N7 — non-blocking.** `check` refuses `[[` inside a double-backtick code span and an indented code block (exit 14), against docs/wiki.md ("an inline code span is not read for links"); scripts/wiki.sh ~395.
+- **N8 — non-blocking.** `[[Home|Nope]]` passes `check` because either side may name a page, while GitHub links to the right-hand side, so a broken link is published. It matches the docs' own wording; the rule is looser than GitHub's.
+- **N9 — non-blocking (documentation).** docs/troubleshooting.md line 392, as under the documentation check.
+- **F7 (round 1), non-blocking:** four files outside the footprint (`docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh`, `tests/skills.test.sh`), still the plan's to record.
+
+Environment note, for the record: implement round 9's hook experiments left `[core] hooksPath = /tmp/tmp.PEEuc38qFU/h/hk` in the engineer's real global git config (it disabled every global hook and broke four `intake.test.sh` cases); the line was removed, and this pass's run left the config unchanged. The reviewer's experiments set `GIT_CONFIG_GLOBAL` to scratch paths.
+
+A note for the next round: N1 and N2 are the same kind as M1 and M2 (a place git reads that the list names but the code reads through a narrower door). A scan of every `git config` call in `fingerprint_lines` for `--includes`, and of every index-reading item for flagged entries, would clear the class; the other items are small.
+
+Reviewer questions set aside ("Declined to judge"): notes refs, `.git/info/grafts`, `objects/info/alternates` and sparse-checkout (not on the documented list, so the documented limit); already-ignored paths and `.claude/settings.local.json` (excluded in the docs); a process that outlives agy and acts after the check (documented); the engineer's own commit signing and credential helpers on publish; server-side hooks on a local bare remote (a file-transport artifact); case-insensitive page links; whether generated pages are true (none exist yet); the prose style of SKILL.md and the docs.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-10 — stopped at step 2: overlap with #326 raised as Q1 · cost: codeo 1.1.0 · 1m · opus-5-5 191k in + 1.1M cached / 3k out
@@ -526,3 +581,4 @@ Reviewer questions set aside ("Declined to judge"): whether a hosted web session
 - 2026-12-10 — round 6: Q3 answered (the close skips the wiki role guard); two blocking findings (the close-time wiki step is refused in issue checkouts; the fingerprint check passes an unreadable baseline), back to implement · cost: codeo 1.1.0 · 9m · opus-5-5 490k in + 4M cached / 42k out · sonnet-5-5 131k in + 1.4M cached / 12k out
 - 2026-12-10 — round 7: one blocking finding (the skill's step 4 names the baseline after the generate it must precede), six non-blocking, back to implement · cost: codeo 1.1.0 · 7m · opus-5-5 357k in + 4.2M cached / 43k out · sonnet-5-5 29k in + 649k cached / 5k out
 - 2026-12-10 — round 8: two blocking findings (the fingerprint does not watch the hooks git runs or the global ignore file; the fresh clone runs a global hook), nine non-blocking, back to implement · cost: codeo 1.1.0 · 10m · opus-5-5 210k in + 6.3M cached / 58k out · sonnet-5-5 176k in + 585k cached / 7k out
+- 2026-12-10 — round 9: two blocking findings (a tracked-file edit hidden by skip-worktree or assume-unchanged; a global hooksPath set through an included config file is not watched), seven non-blocking, back to implement · cost: codeo 1.1.0 · 11m · opus-5-5 306k in + 6.1M cached / 47k out · sonnet-5-5 154k in + 865k cached / 7k out
