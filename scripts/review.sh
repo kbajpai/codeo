@@ -494,11 +494,23 @@ run() {
             map_names[$entry]=$name
         done < <(jq -r '.[]' <<< "${map_repos:-[]}")
         # Each entry must be the root of a git repository other than this one, so that only what it names is sent.
-        local etop
+        local etop ecommon repo_common=
+        if [[ -n "$repo_top" ]] && repo_common=$(git -C "$repo_top" rev-parse --git-common-dir 2> /dev/null); then
+            repo_common=$( (cd "$repo_top" && cd "$repo_common" && pwd -P) 2> /dev/null) || repo_common=
+        else
+            repo_common=
+        fi
         for entry in "${map_entries[@]+"${map_entries[@]}"}"; do
             dir=${map_dirs[$entry]}
             [[ -d "$dir" ]] || { echo "codeo: cannot export $entry for the map: no such directory" >&2; exit 1; }
             [[ "$dir" != "$repo_top" ]] || { echo "codeo: review.agy.mapRepos: $entry is the repository itself" >&2; exit 1; }
+            # Another work tree of this repository (the main checkout, from a scratch worktree) shares its git
+            # common directory; its tree is not a further repository.
+            if [[ -n "$repo_common" ]] && ecommon=$(git -C "$dir" rev-parse --git-common-dir 2> /dev/null) \
+                && ecommon=$( (cd "$dir" && cd "$ecommon" && pwd -P) 2> /dev/null) && [[ "$ecommon" == "$repo_common" ]]; then
+                echo "codeo: review.agy.mapRepos: $entry is another work tree of this repository" >&2
+                exit 1
+            fi
             # A directory that is no work tree at all is left to the export, which says why.
             if etop=$(git -C "$dir" rev-parse --show-toplevel 2> /dev/null); then
                 etop=$( (cd "$etop" && pwd -P) || printf '%s\n' "$etop")

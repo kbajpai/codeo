@@ -1385,6 +1385,26 @@ map_refuses_the_repository_itself_and_a_missing_directory() {
         assert_eq "$shown message" "codeo: review.agy.mapRepos: $shown is the repository itself" "$err"
         assert_eq "$shown log" "" "$(cat "$log")"
     done
+    # Another work tree of this repository (the main checkout, seen from a scratch worktree) is refused too.
+    agy_repo
+    commit_file "$repo" README.md
+    local wt=$work/wt-of-repo
+    git -C "$repo" worktree add -q -b other-wt "$wt"
+    jq --arg e "$wt" '.review.agy.mapRepos = [$e]' "$repo/.codeo/config.json" > "$work/c.json"
+    cp "$work/c.json" "$repo/.codeo/config.json"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/map-sample.json AGY_STUB_LOG=$log run_split "$repo" map "$work/criteria.md"
+    assert_eq worktree-exit 1 "$rc"
+    assert_eq worktree-message "codeo: review.agy.mapRepos: $wt is another work tree of this repository" "$err"
+    assert_eq worktree-log "" "$(cat "$log")"
+    # ... and from the worktree, the main checkout.
+    jq --arg e "$repo" '.review.agy.mapRepos = [$e]' "$repo/.codeo/config.json" > "$work/c.json"
+    mkdir -p "$wt/.codeo"
+    cp "$work/c.json" "$wt/.codeo/config.json"
+    git -C "$wt" add -f .codeo/config.json
+    git -C "$wt" commit -q -m cfg
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/map-sample.json AGY_STUB_LOG=$log run_split "$wt" map "$work/criteria.md"
+    assert_eq main-exit 1 "$rc"
+    assert_eq main-message "codeo: review.agy.mapRepos: $repo is another work tree of this repository" "$err"
     agy_repo "\"mapRepos\":[\"$scratch/no-such-dir\"]"
     commit_file "$repo" README.md
     AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/map-sample.json AGY_STUB_LOG=$log run_split "$repo" map "$work/criteria.md"
