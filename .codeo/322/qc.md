@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 7 graded: the build and the whole suite pass, K1-K7 hold and Q3's fix works as asked, but step 4 of the wiki skill names the fingerprint after the action it must precede (L1), so the round goes back to `/codeo:implement`.
+Round 8 graded: the build and the whole suite pass and L1-L7 hold, but the fingerprint does not watch the hooks git actually runs or the global ignore file, and the fresh clone runs a global hook (M1, M2), so the round goes back to `/codeo:implement`.
 
 ## Questions
 
@@ -458,6 +458,61 @@ Reviewer questions set aside ("Declined to judge"): the truth of generated pages
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 8 — 2026-12-10
+
+Graded base: af7cb5595737773dfed72485bcb0baf3b2a3aec3
+
+Sync: `sync-main: the branch already contains origin/main` (no `Behind:` line). Round 7's findings L1-L7 were re-checked by this pass.
+
+**Commands run, with output**
+- `scope.sh origin/main HEAD` → `suite.shell=true`.
+- Build: suite `shell` build is `true` → exit 0.
+- Test: `bash tests/run.sh` (suite `shell`) → `all cases passed`, `exit=0` (`live-signal.test.sh`, which failed once for the implementer, passed).
+- `overlap.sh 322` → no overlap; `overlap.sh --outside 322` → `docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh`, `tests/skills.test.sh` (F7; the plan's to record).
+- Overlay points `qc invariants-extra`, `qc wiki-rules` → exit 3 (none).
+- Read here: `skills/wiki/SKILL.md` step 4 — it opens "Take both baselines before agy starts", then six numbered calls (the fingerprint, the direct hash, "Only then" `generate`, the wait, the hash again and the comparison, `fingerprint-check`), so L1 holds on reading.
+
+**Round 7 findings** L1 (blocking in round 7) — fixed by 46f2771: step 4 is a numbered order with both baselines first, pinned by a precedes test that fails when the order is swapped. L2-L7 fixed by 46f2771 (untracked contents and the `.codeo` directory are fingerprinted, the push-URL docs match the code, spaces and `#` in links resolve, the retry suffix names the home checkout, the 13a trade-off is stated, the plugin root is the script's own location).
+
+**Acceptance criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| After a merge that changes `docs/`, `/codeo:close` offers to refresh the wiki and shows the diff | `skills/close/SKILL.md` step 13a (role check excluded), `tests/close-skill.test.sh`, `tests/wiki.test.sh` `touched_*` | met |
+| With a yes the pages are pushed; with a no nothing is pushed | `tests/wiki.test.sh` `publish_commits_and_pushes_when_confirmed`, `publish_without_confirmed_pushes_nothing`, `publish_refuses_pages_other_than_the_diff_showed`, `diff_and_publish_accept_a_push_url_over_ssh_for_the_same_wiki` | met |
+| A merge that touches no `docs/` file does not trigger the step | `tests/wiki.test.sh` `touched_*` cases | met |
+| The wiki has user-facing pages (Home, a quickstart, skills, troubleshooting) and a `_Sidebar` | `.codeo/overlays/wiki.md` lists the six pages; `wiki.sh check` and `stage` require Home and `_Sidebar` | not yet checkable — nothing is generated yet |
+| agy runs against a scratch copy and cannot modify the repo or the wiki clone; a test proves it with a stubbed agy | judged per Q2: `fingerprint_check_names_what_agy_changed` and the other fingerprint tests; but the hooks git runs when `core.hooksPath` is set and the global ignore file are not watched, so a planted file can be hidden and a planted hook is not seen, and the fresh clone runs a global hook (M1, M2) | not met — M1, M2 |
+| With agy not installed, signed out or timed out, `/codeo:close` still completes with one `codeo:` line | close-19, `tests/close-skill.test.sh`, `tests/review-wiki.test.sh` exits 10-15 | met |
+| With no `.wiki.git` yet, the step says what to do and `/codeo:doctor` reports it | `tests/wiki.test.sh` `clone_of_a_missing_wiki_says_so`; `tests/doctor.test.sh`; with no https credentials GitHub answers a missing wiki with an auth challenge, not "Repository not found" (M3, non-blocking) | met |
+| No published page states something `docs/` or the code contradicts | needs a real generated run and the engineer's review | not yet checkable — nothing is generated yet |
+| `bash tests/run.sh` passes | `all cases passed`, exit 0, this round | met |
+
+**Documentation check.** Untrue: the header of `wiki.sh` and docs/wiki.md say the clone has no hooks (`--template=`), but a global `core.hooksPath` makes `clone` run that directory's `post-checkout` (M2); docs/troubleshooting.md (exit 22 entry) says a fetch moves only remote-tracking refs, but `git fetch` follows new tags into `refs/tags`, which the fingerprint hashes (M5); docs/wiki.md "The bootstrap" and the troubleshooting entry name only `Repository not found` (M3); changelog.d/322.md lists the `wiki.sh` verbs without `fingerprint`, `fingerprint-check` and `push-url-ok` (M10).
+
+**Independent review** (opus, `QC review:`): no Critical, four Important, seven Minor; assessment "With fixes". Experiments run by the reviewer in scratch repositories: a planted `planted.sh` plus a line in `$XDG_CONFIG_HOME/git/ignore` after the baseline → `fingerprint-check` exit 0; with `core.hooksPath=hk` (git-ignored) a `hk/pre-push` added after the baseline → exit 0; a global `core.hooksPath` hook ran during `wiki.sh clone`; `[[images/logo.png]]` and `[[https://example.com/a.png|alt=x]]` → `check` exit 14; `git fetch origin` that follows a tag → exit 22. Checked here: the link check compares each link target with the answer's page names exactly (`index($l)`), so M4 holds on reading; the others rest on the reviewer's runs.
+
+**Findings**
+
+- **M1 — blocking, `/codeo:implement`'s.** The fingerprint does not watch the global ignore and attributes files (`core.excludesFile`, default `${XDG_CONFIG_HOME:-~/.config}/git/ignore`; `core.attributesFile`), so agy can add a file to the repository and hide it from the `untracked` item (scripts/wiki.sh ~872-876, ~892-897). The ruling puts the working tree, untracked files and the XDG git directory in scope. Fix: hash what git resolves — `git config --get core.excludesFile` and `core.attributesFile` (expanding `~`), plus the XDG `git/ignore` and `git/attributes` defaults — as one item; a stub-agy case for "hide a planted file via the global ignore".
+- **M2 — blocking, `/codeo:implement`'s.** The `repohooks` item reads only `$cgd/hooks/*` (scripts/wiki.sh ~886-890), so with `core.hooksPath` set (husky's `.husky/_` layout, ignored by git) a hook added after the baseline is not seen, and the global `core.hooksPath` directory is unwatched; and `wiki.sh clone` (~501) runs a global `post-checkout` hook although the header and docs say the clone has no hooks. Fix: fingerprint the directory `git rev-parse --git-path hooks` resolves to and the global hooks directory (path, mode, content); clone with `-c core.hooksPath=/dev/null`; correct the header and docs; stub-agy cases for "plant into the hooksPath directory" and a test that a global hook does not run in `clone`.
+- **M3 — non-blocking, `/codeo:implement`'s.** A missing wiki read without https credentials fails as "cannot reach the wiki — could not read Username…" (exit 1; doctor "not verified") instead of the bootstrap line (scripts/wiki.sh ~471-474, ~489-496, ~1041-1046). Read `could not read Username`, `Authentication failed` and HTTP 401 as "missing, or not visible without credentials", naming both remedies (save a first page; `gh auth setup-git`); say so in docs/wiki.md and troubleshooting.md.
+- **M4 — non-blocking, `/codeo:implement`'s.** `check` refuses GitHub wiki image and external link syntax: `[[images/logo.png]]` and `[[https://example.com/a.png|alt=x]]` exit 14 (scripts/wiki.sh ~390, ~409), so a wiki that embeds an image cannot be refreshed. Skip link targets containing `/` or `://`, or ending in a file extension.
+- **M5 — non-blocking, `/codeo:implement`'s (documentation untrue).** `git fetch origin` follows tags into `refs/tags`, which the `refs` item hashes, so a fetch inside the window gives exit 22. Correct the sentence in docs/troubleshooting.md, or leave tags that did not exist at the baseline out.
+- **M6 — non-blocking.** Accented page names show octal-escaped in the stat and diff (scripts/wiki.sh ~710, ~725, ~728); pass `-c core.quotePath=false`.
+- **M7 — non-blocking.** `git add -N -- . 2>/dev/null || true` (scripts/wiki.sh ~701) can leave new pages out of the diff shown while `clone_tree` includes them; make it `codeo_die`.
+- **M8 — non-blocking.** The `state` item uses `find -type f` and misses a new symlink under `.codeo/` (scripts/wiki.sh ~880); include symlinks (`-type f -o -type l`, with the link target).
+- **M9 — non-blocking.** When the plugin root is the project (`--plugin-dir .` while developing codeo) `tree_hash` (scripts/wiki.sh ~898) covers ignored files and `.claude/settings.local.json`, bringing back the permission-prompt false exit 22; apply the same exclusion.
+- **M10 — non-blocking.** changelog.d/322.md and the `usage()` string (scripts/wiki.sh ~100) omit `fingerprint`, `fingerprint-check` and `push-url-ok`.
+- **M11 — non-blocking.** The mirror deletes `_Footer.md` and `_Header.md`, which real wikis often have; say so in docs/wiki.md "The pages".
+- **F7 (round 1), non-blocking:** four files outside the footprint (`docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh`, `tests/skills.test.sh`), still the plan's to record.
+
+A note for the next round: the places the fingerprint watches are now a long list, and each round has found another place git reads. The fix for M1 and M2 is to hash what git resolves instead of fixed paths, and docs/wiki.md should then state the watched list in one place as the whole of what is detected; a place outside that list is the documented limit of Q2's ruling.
+
+Reviewer questions set aside ("Declined to judge"): whether a hosted web session's git proxy reaches `<repo>.wiki.git`; the truth of generated pages (none exist); how reliably a model retypes 18 lines (a mistyped baseline fails closed); an agy that targets the detector; ignored files in general (`node_modules`), outside the docs' stated scope; processes that outlive agy where `setsid` is missing; case-insensitive page-name collisions, multi-line YAML descriptions, ignored new wiki pages; two-sided `[[A|B]]` acceptance (documented); the lease and lock held during 13a and the home-only `/codeo:wiki` (the engineer's rulings).
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-10 — stopped at step 2: overlap with #326 raised as Q1 · cost: codeo 1.1.0 · 1m · opus-5-5 191k in + 1.1M cached / 3k out
@@ -470,3 +525,4 @@ Reviewer questions set aside ("Declined to judge"): the truth of generated pages
 - 2026-12-10 — round 6: stopped at step 10, Q3 raised (the close-time wiki step against the home-only role guard) · cost: codeo 1.1.0 · 8m · opus-5-5 490k in + 4M cached / 42k out · sonnet-5-5 122k in + 844k cached / 7k out
 - 2026-12-10 — round 6: Q3 answered (the close skips the wiki role guard); two blocking findings (the close-time wiki step is refused in issue checkouts; the fingerprint check passes an unreadable baseline), back to implement · cost: codeo 1.1.0 · 9m · opus-5-5 490k in + 4M cached / 42k out · sonnet-5-5 131k in + 1.4M cached / 12k out
 - 2026-12-10 — round 7: one blocking finding (the skill's step 4 names the baseline after the generate it must precede), six non-blocking, back to implement · cost: codeo 1.1.0 · 7m · opus-5-5 357k in + 4.2M cached / 43k out · sonnet-5-5 29k in + 649k cached / 5k out
+- 2026-12-10 — round 8: two blocking findings (the fingerprint does not watch the hooks git runs or the global ignore file; the fresh clone runs a global hook), nine non-blocking, back to implement · cost: codeo 1.1.0 · 10m · opus-5-5 210k in + 6.3M cached / 58k out · sonnet-5-5 176k in + 585k cached / 7k out
