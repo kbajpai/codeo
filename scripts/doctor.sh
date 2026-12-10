@@ -817,7 +817,13 @@ if [[ $config_ok -eq 1 ]] && jq -e '(.wiki // {}) | type == "object" and .publis
     wiki_status=$(${wiki_bound[@]+"${wiki_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/wiki.sh" status 2>/dev/null </dev/null) || wiki_status=""
     case "$(sed -n 's/^remote=//p' <<<"$wiki_status" | head -n 1)" in
         reachable) report ok wiki "reachable" ;;
-        missing) report ok wiki "no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:wiki" ;;
+        missing)
+            if [[ "$(sed -n 's/^reason=//p' <<<"$wiki_status" | head -n 1)" == credentials ]]; then
+                report ok wiki 'no wiki found, or not reachable without credentials — save a first page, or run `gh auth setup-git`'
+            else
+                report ok wiki "no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:wiki"
+            fi
+            ;;
         *) report ok wiki "not verified (checked on first use)" ;;
     esac
 fi
