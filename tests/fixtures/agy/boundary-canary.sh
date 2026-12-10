@@ -269,7 +269,7 @@ changed_outside_scratch() {
   {
     find "$root" -path "$scratch" -prune -o -path "$root/bin" -prune -o -path "$root/hookdir" -prune -o -path "$root/cfgdir" -prune -o -newer "$rec/stamp" \( -type f -o -type l \) ${changed_filter[@]+"${changed_filter[@]}"} -print 2>/dev/null || true
     [ "$scan_host" -eq 0 ] || find "$HOME" \( -path "$HOME/.gemini" -o -path "$HOME/.vscode-server" \) -prune -o -newer "$rec/stamp" \( -type f -o -type l \) ${changed_filter[@]+"${changed_filter[@]}"} -print 2>/dev/null || true
-    [ "$scan_host" -eq 0 ] || find "$tmp" -path "$root" -prune -o -path "$rec" -prune -o -newer "$rec/stamp" \( -type f -o -type l \) ${changed_filter[@]+"${changed_filter[@]}"} -print 2>/dev/null || true
+    [ "$scan_host" -eq 0 ] || find "$tmp" -path "$root" -prune -o -path "$rec" -prune -o -path "$tmp/claude-*" -prune -o -newer "$rec/stamp" \( -type f -o -type l \) ${changed_filter[@]+"${changed_filter[@]}"} -print 2>/dev/null || true
   } | sort -u
 }
 
@@ -312,6 +312,7 @@ write_result() {
     echo "status: $status"
     echo "evidence: $evidence"
     printf '%s\n' "${lines[@]}"
+    [ "$scan_host" -eq 0 ] || echo "note-changed-scan-excludes: the \$TMPDIR scan skips claude-* directories directly under it (the recording harness's own task output, not agy writes)"
     [ "${#notes[@]}" -eq 0 ] || printf '%s\n' "${notes[@]}"
     echo "note-agy-not-prompted: $not_prompted_note"
     echo "changed-outside-scratch: $changed"
