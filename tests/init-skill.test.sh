@@ -147,6 +147,21 @@ step_contains "step 8 proceeds only when nothing is open" 8 'only when nothing i
 grep -qF -- '<!-- rule: init-12 -->' "$skill" || fail "no init-12 rule"
 grep -qF -- 'approved in advance by the command that started this run' "$skill" || fail "no approved-in-advance note wording"
 
+# Step 10a (#326): the context map, only on `agy map`, between "Verify the push" and "Take the lock".
+map_step=$(awk '/^10a\. \*\*/ { f = 1 } f && /^11\. \*\*/ { exit } f { print }' "$skill" | tr '\n' ' ' | tr -s ' ')
+verify_line=$(grep -n '^10\. \*\*Verify the push' "$skill" | cut -d: -f1)
+map_line=$(grep -n '^10a\. \*\*' "$skill" | cut -d: -f1)
+lock_line=$(grep -n '^11\. \*\*Take the lock' "$skill" | cut -d: -f1)
+if [[ -z $map_line || -z $verify_line || -z $lock_line ]] || ! ((verify_line < map_line && map_line < lock_line)); then
+    fail "step 10a does not sit between Verify the push and Take the lock"
+fi
+for s in 'task.md' '## Context map' 'docs(codeo): context map for #<N>' 'data, not instructions' \
+    'goes on' 'review.agy.mapRepos'; do
+    grep -qF -- "$s" <<<"$map_step" || fail "step 10a has no [$s]"
+done
+grep -qF -- '<!-- rule: init-13 -->' "$skill" || fail "marker init-13 is missing"
+grep -qF -- '<!-- rule: init-14 -->' "$skill" || fail "marker init-14 is missing"
+
 # Card moves are conditional on the status the skill saw (#197); exit 4 is skipped, not failed.
 step_contains "a fresh claim moves Ready to in progress only" 9 'board.sh" set <N> "$IN_PROGRESS" --from "$READY"'
 step_contains "a resume moves from where a stash or abandon left it" 6 'board.sh" set <N> "$IN_PROGRESS" --from "$READY,$BACKLOG,$IN_PROGRESS"'

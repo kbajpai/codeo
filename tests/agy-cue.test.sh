@@ -49,12 +49,24 @@ grep -qF -- 'cause `declined by the engineer`' "$plugin_root/skills/qc/SKILL.md"
 
 # Skills with no review point refuse the cue in one line; the precedence sentence stays first.
 precedence='Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.'
-for name in init implement cleanup setup meta doctor; do
+for name in implement cleanup setup meta doctor; do
     file="$plugin_root/skills/$name/SKILL.md"
     want='**Engine cue.** This skill has no review point, so it never runs on agy. If the engineer'"'"'s words ask for agy, print `codeo: /codeo:'"$name"' has no review point; say "claude" or leave the cue out` and stop, before anything else is done.'
     grep -qxF -- "$want" "$file" || fail "$name — no no-review-point Engine cue paragraph"
     first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
     [[ "$first" == "$precedence" ]] || fail "$name — precedence sentence is not the first body line"
+done
+
+# init has one agy role, the context map, asked for as `agy map`; anything else is refused in one line.
+file="$plugin_root/skills/init/SKILL.md"
+want='**Engine cue.** This skill'"'"'s only agy role is the context map, asked for as `agy map`. Any other words that ask for agy print `codeo: /codeo:init has no review point; say "agy map", "claude" or leave the cue out` and stop, before anything else is done.'
+grep -qxF -- "$want" "$file" || fail "init — no context-map Engine cue paragraph"
+first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
+[[ "$first" == "$precedence" ]] || fail "init — precedence sentence is not the first body line"
+for s in 'scripts/review.sh" manifest map' 'scripts/review.sh" run map' 'mktemp -d' 'outside the repository' \
+    'whether or not the helper succeeded' '(exit 10 not installed, 11 not signed in, 12 timed out,' \
+    '13 agy error, 14 unusable output, 15 refused input)' 'agy map declined by the engineer' 'agy map not run:'; do
+    grep -qF -- "$s" "$file" || fail "init — no [$s]"
 done
 
 # close has no review point and its wiki step is not one: agy runs there only on the engineer's yes.
