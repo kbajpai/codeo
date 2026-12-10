@@ -92,8 +92,30 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 
 **Checks run:** whole `bash tests/run.sh` by the implementer after each commit: all cases passed, exit 0.
 
+### Round 4 — 2026-12-10
+
+(send-back from qc.md round 3)
+
+| | |
+|---|---|
+| Commits | `6deb017` (H1-H12), `1f7ac3c` (worktree config, the guarantee's wording) |
+| Build | suite `shell` build is `true`: ran, exit 0 |
+| Review | task review of `6deb017`: all of H1-H12 ✅, two Important found and fixed in `1f7ac3c` (read directly, not re-reviewed) |
+
+**Fixed** (each with a test written first):
+- H1: the skill clones the wiki again after `generate` and runs `diff` and `publish` on that fresh clone, so nothing agy planted in the old clone is pushed. Every git call on a clone runs with `GIT_NO_REPLACE_OBJECTS=1`; `require_clone` refuses any ref other than the wiki's own branch and `refs/remotes/origin/*`, `info/grafts`, `objects/info/alternates` and `.git/config.worktree`, and its config allow-list names `extensions.objectformat` and `extensions.refstorage` only.
+- H3: agy's environment drops every `CODEO_*` variable and `OLDPWD`; the containment test asserts that, the scratch directory's contents, and that a commit and a replace ref planted in the old clone never reach the remote through the documented sequence. The docs say agy is not confined and state what the checks cover (the pages in the fresh clone's diff) and what they do not (global git config, the staged page list, the plugin files; `CLAUDE_PROJECT_DIR` and `CLAUDE_PLUGIN_ROOT` still reach agy).
+- H2: `clone` passes `--template=` and `--no-tags`. H4: troubleshooting and wiki.md say only "Repository not found" reads as missing, including for a private wiki. H5: `diff --out <file>` writes the full diff; the skill shows the whole file. H6: `stage` refuses a list without `Home`. H7: fenced and inline code is stripped before the link scan. H8: bidirectional controls are refused. H9: `touched` checks both directory reads. H10: `core.symlinks` is allowed. H11: a failed commit reports git's own line. H12: the agy failure line prints once.
+
+**Deviations:** `remote.origin.tagopt` joined the allow-list because `clone` passes `--no-tags`. Two existing tests create `.git/hooks` and `.git/info` themselves because `clone --template=` leaves them out. `touched` prints two `codeo:` lines when the config is unreadable (the reader's and its own).
+
+**Deferred minors:** agy can still write into the repository's working tree (documented, not prevented); a wiki tag made by hand in a clone is refused with the ref line; the real agy CLI's need for `CODEO_*` or `OLDPWD` is untested (the stub does not need them).
+
+**Checks run:** whole `bash tests/run.sh` by the implementer after each commit: all cases passed, exit 0.
+
 ## Log
 
 - 2026-12-09 — implemented plan Tasks 1-9; Task 10 left to the engineer · cost: codeo 1.1.0 · 0m · sonnet-5-5 15k in + 608k cached / 3k out
 - 2026-12-10 — round 2: QC round 1 findings fixed · cost: codeo 1.1.0 · 20m · sonnet-5-5 249k in + 7.5M cached / 45k out
 - 2026-12-10 — round 3: QC round 2 findings fixed · cost: codeo 1.1.0 · 53m · sonnet-5-5 315k in + 16.2M cached / 83k out
+- 2026-12-10 — round 4: QC round 3 findings fixed · cost: codeo 1.1.0 · 31m · sonnet-5-5 279k in + 9.5M cached / 76k out
