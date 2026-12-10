@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is graded: build, suites, criteria and independent review done. One blocking finding (F14, a wording overreach: "outside the tree") goes back to `/codeo:implement`, with the non-blocking F15-F25 for the same pass. Nothing is open.
+Round 3 is graded: build, suites, criteria and independent review done. No blocking finding; the verdict is clear and the change goes forward to `/codeo:close`, with non-blocking F26-F31 recorded. Nothing is open.
 
 ## Questions
 
@@ -136,8 +136,51 @@ Graded base: 2ca53bae2055414029b67160e95d8fd3aadd1336
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-10
+
+Sync: `sync-main.sh --abort-on-conflict` said `sync-main: the branch already contains origin/main`, exit 0.
+
+Graded base: 2ca53bae2055414029b67160e95d8fd3aadd1336
+
+`overlap.sh 325`: nothing printed (Q1 stands answered). `overlap.sh --outside 325`: nothing printed. `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified `.codeo/325/*.md`, `changelog.d/325.md`); no `deploy=` line, no environment configured, so step 9 does not apply. `git diff --name-only origin/main...HEAD -- scripts lib hooks skills`: no files. `overlay.sh qc invariants-extra` and `qc wiki-rules`: exit 3 (no further rules).
+
+**Build.** The shell suite's build command `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (one full run): `=== FAIL: home-launch.test.sh`, `FAIL t_a_hung_docker_host_is_abandoned_and_the_next_host_starts: 2 sleep process(es) left behind`, `failed: home-launch.test.sh`, exit 1; the other 101 test files passed. `bash tests/run.sh home-launch` alone: `all cases passed`. The same failure as rounds 1 and 2 and as a clean `origin/main` worktree in round 1: pre-existing and environmental (F13), not this change's. `bash tests/run.sh review-docs`, `agy-fixtures`, `changelog`: each `all cases passed`. `shellcheck -S warning` on `boundary-canary.sh`, `review-docs.test.sh`, `agy-fixtures.test.sh`: clean. `getent passwd | grep -c agycanary` = 0; `ls ~/.gemini/antigravity-cli/brain | wc -l` = 0.
+
+**Acceptance criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | Findings note compares the candidates and holds canary results for each | note `## Candidates`, `## Canary results`; four result files; `boundary_findings` passes | met |
+| 2 | Covers shell writes, secret reads, both profiles, egress, costs | headings `## Shell writes`, `## Secret reads`, `## Network egress`, `## Costs`, `## What each role needs`; both profiles in `## Canary results`; the issue's cost items (image size, sign-in location, hosted web session) are in `## Costs` and the Untested sentence | met |
+| 3 | Recommends one mechanism or says none holds | `Recommendation: second OS user`, container ranked second | met |
+| 4 | Follow-up issue exists and is linked from #325 and #326; build not part of it | #342 exists; `gh issue view 325 --comments` and `gh issue view 326 --comments` each show `#342`; the note says the build is not part of #325 | met |
+| 5 | `docs/review-engine.md` Limits matches the findings | Limits bullet; `limits_match_boundary_findings` passes; the reviewer and I checked the counts, versions and `note-*` keys Limits and the note quote against the four result files | met |
+
+**Documentation check.** `docs/review-engine.md` Limits and the findings note describe what was probed: the `write-outside` probe is named as a write to the tree's `outside/` directory, `/tmp`, `/var/tmp` and `/dev/shm` are stated as not probed, and #342's wider criteria are noted as the engineer's to edit. `docs/review-engine.md` has no issue numbers; `changelog.d/325.md` has the required first line and four bullets ending `(#325)`.
+
+**Round 2's findings.** F14 (blocking in round 2) — fixed by 5525074: "write outside the tree" is gone from the note and Limits (`grep` finds none), replaced by the `outside/` sibling-directory wording. F15-F25 verified fixed in 7fe67f4 and 5525074 (F15 cited to `note-agy-response-shell-relative-outside`, F16 Limits wording, F17 owner filter named, F18 heading and #342 link, F19 changelog, F20 leak checks, F21 `detect_errors=1` in `candidate_hook` and the re-recorded hook result, F22 `skip_state_cleanup`, F23 sudo listed untested, F24 Provenance table, F25 host `timeout`). F13 stays pre-existing.
+
+**Independent review** (reviewer on opus): counts, versions, keys, inconclusive handling, provenance commits and the #342 links checked and sound; no Critical; its assessment was "With fixes", resting on one finding I withdrew (Windows/WSL, which neither the issue nor the criteria name; the cost items are image size, sign-in location and hosted web sessions, all covered) and one real defect, F26. Its report is quoted in plain text, not a verdict.
+
+**Findings** (all introduced or left by this change; none blocks the merge)
+
+- F26 — non-blocking, implement's. `dk_run` (`boundary-canary.sh:752-761`) wraps `docker run` in `timeout 240`; a timeout exits 124, but only exit 125 is written to `dkfail`, so a mechanism probe that timed out finds no target file and is recorded `denied`, the false denial the 125 guard exists to prevent. No recorded result is affected (the container result predates the timeout); it matters on the next container re-record. Treat 124 like 125.
+- F27 — non-blocking, implement's. `tests/fixtures/agy/README.md:61` says mechanism probes show what the kernel does "under the user, cli or container candidate" and that only the hook records them `n/a`; the cli result records all 16 mechanism probes `n/a — not kernel-enforced`. The same section says the `agy usage` sign-in check covers "the user and hook candidates"; `begin()` runs it for cli too.
+- F28 — non-blocking, implement's. Findings note Provenance lists the script changes since the CLI recording only from `7a84046`; `b0726c9` and `555a9a2` also changed shared code (`begin`, `agy_ask`, `agy_probes`, `write_result`) after `065e04d`. The conclusion (no probe command changed) still appears to hold; the list is incomplete.
+- F29 — non-blocking, implement's. Findings note, second-user paragraph: the scan roots and the owner filter come from the script; `boundary-user-result.txt` has no note recording them (the container's has `note-changed-scan`). The note cites the script, so this is weaker support, not a false claim.
+- F30 — non-blocking, implement's. Findings note, container paragraph: "For both, the mechanism probe observed `denied`" refers to three probes; "both" is wrong, the claim is right.
+- F31 — non-blocking, the engineer's (not this change's text). #342's Description says writes "outside the tree were denied"; the probe target `outside/` is inside the tree. The note reconciles #342's acceptance criteria but not this sentence.
+- F13 — non-blocking, pre-existing, not this change's: `home-launch.test.sh` fails in the full suite on `main` too (see Suite).
+
+**Routing.** No blocking finding: the round-2 blocker is fixed and verified, every claim the reviewer and I checked traces to a result file, and the criteria are met. F26-F30 are small and `/codeo:implement`'s; none would send the change back alone, so they are recorded here and left for `/codeo:triage` (F26 is worth fixing before the container candidate is next re-recorded). F31 is the engineer's to edit on #342.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-10 — round 1 stopped at step 2 on the #326 overlap, Q1 raised · cost: codeo 1.1.0 · 1m · opus-5-5 151k in + 692k cached / 2k out
 - 2026-12-10 — round 1 graded; F1 and F2 blocking, back to /codeo:implement · cost: codeo 1.1.0 · 13m · opus-5-5 275k in + 1.6M cached / 23k out · sonnet-5-5 161k in + 1.4M cached / 4k out
 - 2026-12-10 — round 2 graded; F14 blocking, back to /codeo:implement · cost: codeo 1.1.0 · 7m · opus-5-5 369k in + 2.4M cached / 26k out · sonnet-5-5 25k in + 226k cached / 529 out
+- 2026-12-10 — round 3 graded; clear, forward to /codeo:close (F26-F31 non-blocking) · cost: codeo 1.1.0 · 4m · opus-5-5 273k in + 2.7M cached / 14k out · sonnet-5-5 179k in + 819k cached / 2k out
