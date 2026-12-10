@@ -122,7 +122,30 @@ plan_mode() {
     if grep -qF '**agy is not read-only.**' "$page"; then fail plan_mode "$page still says agy is not read-only without the mode"; fi
 }
 
-for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode; do "$c"; done
+boundary_findings() {
+    local note=docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md h f rec
+    [[ -f $note ]] || { fail boundary_findings "$note does not exist"; return; }
+    for h in "## Candidates" "## Canary results" "## Shell writes" "## Secret reads" "## Network egress" \
+        "## Costs" "## What each role needs" "## Recommendation"; do
+        grep -qxF -- "$h" "$note" || fail boundary_findings "$note has no heading '$h'"
+    done
+    for f in boundary-user-result.txt boundary-hook-result.txt boundary-cli-result.txt boundary-container-result.txt; do
+        grep -qF -- "$f" "$note" || fail boundary_findings "$note does not name $f"
+    done
+    rec=$(grep -E '^Recommendation: ' "$note" || true)
+    if [[ $(printf '%s\n' "$rec" | grep -c .) -ne 1 ]]; then
+        fail boundary_findings "$note does not hold exactly one 'Recommendation: ' sentence"
+    elif [[ $rec == 'Recommendation: none holds; agy stays copy-only' ]]; then
+        :
+    elif grep -qE '^Recommendation: (second OS user|container with a read-only bind mount)$' <<< "$rec"; then
+        grep -qxF '## Follow-up issue (draft)' "$note" || fail boundary_findings "$note recommends a mechanism but has no '## Follow-up issue (draft)' section"
+    else
+        fail boundary_findings "the recommendation sentence names no mechanism: $rec"
+    fi
+    if grep -qE '/home/|ya29\.' "$note"; then fail boundary_findings "$note holds a /home/ path or a token shape"; fi
+}
+
+for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings; do "$c"; done
 
 [[ $failed -eq 0 ]] || exit 1
 echo "all cases passed"
