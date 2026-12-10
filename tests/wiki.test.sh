@@ -1974,6 +1974,12 @@ fingerprint_ignores_the_refs_git_updates_by_itself() {
     assert_eq branch-exit 22 "$rc"
     assert_eq branch-line "codeo: agy changed the repository's refs outside its scratch copy" "$err"
     git -C "$repo" update-ref -d refs/heads/planted
+    printf 'x\n' >> "$repo/README.md"
+    git -C "$repo" stash -q
+    run_wiki fingerprint-check "$scratch/fp-r" "$dir"
+    assert_eq stash-exit 22 "$rc"
+    assert_eq stash-line "codeo: agy changed the repository's refs outside its scratch copy" "$err"
+    git -C "$repo" stash drop -q
     run_wiki fingerprint-check "$scratch/fp-r" "$dir"
     assert_eq branch-gone-exit 0 "$rc"
     git -C "$repo" tag planted-tag
@@ -2098,7 +2104,7 @@ push_url_ok_accepts_the_same_wiki_and_refuses_any_other() {
         run_wiki push-url-ok "$want" "$u"
         assert_eq "accept $u" 0 "$rc"
     done
-    for u in https://gitlab.com/acme/widget.wiki.git git@gitlab.com:acme/widget.wiki.git ssh://git@gitlab.com/acme/widget.wiki.git https://github.com/acme/other.wiki.git git@github.com:other/widget.wiki.git git@github.com:acme/widget.git http://github.com/acme/widget.wiki.git ftp://github.com/acme/widget.wiki.git git://github.com/acme/widget.wiki.git git@github.com.evil.example:acme/widget.wiki.git https://github.com.evil.example/acme/widget.wiki.git https://github.com/acme/widget.wiki.git/extra https://evil@github.com/acme/widget.wiki.git "$scratch/evil.git" ''; do
+    for u in https://gitlab.com/acme/widget.wiki.git git@gitlab.com:acme/widget.wiki.git ssh://git@gitlab.com/acme/widget.wiki.git https://github.com/acme/other.wiki.git git@github.com:other/widget.wiki.git git@github.com:acme/widget.git http://github.com/acme/widget.wiki.git ftp://github.com/acme/widget.wiki.git git://github.com/acme/widget.wiki.git git@github.com.evil.example:acme/widget.wiki.git ssh://git@github.com:22/acme/widget.wiki.git https://github.com/acme/widget.wiki.git/ ssh://other@github.com/acme/widget.wiki.git git@github.com:Acme/widget.wiki.git https://github.com/acme/Widget.wiki.git https://github.com.evil.example/acme/widget.wiki.git https://github.com/acme/widget.wiki.git/extra https://evil@github.com/acme/widget.wiki.git "$scratch/evil.git" ''; do
         run_wiki push-url-ok "$want" "$u"
         assert_eq "refuse [$u]" 1 "$rc"
     done
