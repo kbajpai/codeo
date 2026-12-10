@@ -193,6 +193,13 @@ roles() {
     grep -qF '`agy map`' <<< "$section" || fail roles "docs/skills.md init does not name its cue agy map"
     section=$(awk '$0=="## implement"{f=1;next}/^## /{f=0}f' docs/skills.md)
     grep -qF '`agy tests`' <<< "$section" || fail roles "docs/skills.md implement does not name its cue agy tests"
+    grep -qF '`agy map declined by the engineer`' "$page" || fail roles "$page does not give the exact agy map declined string"
+    grep -qF '`agy tests declined by the engineer`' "$page" || fail roles "$page does not give the exact agy tests declined string"
+    grep -qF '`agy map declined by the engineer`' docs/skills.md || fail roles "docs/skills.md does not give the exact agy map declined string"
+    grep -qF '`agy tests declined by the engineer`' docs/skills.md || fail roles "docs/skills.md does not give the exact agy tests declined string"
+    grep -qF 'relative mapRepos entry' docs/configuration.md || fail roles "docs/configuration.md does not say init skips a relative mapRepos entry"
+    grep -qF 'no repository files' "$page" || fail roles "$page does not say the tests send no repository files"
+    grep -qF 'spec-tests' <(sed -n 34p docs/configuration.md) || fail roles "docs/configuration.md suites paths row does not point at the spec-tests glob rule"
     grep -qF '## Context map' docs/dossier.md || fail roles "docs/dossier.md does not name the optional ## Context map section of init.md"
 }
 

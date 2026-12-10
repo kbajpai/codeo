@@ -112,7 +112,7 @@ sequenceDiagram
 
 **What the roles rely on.** agy is in plan mode, an extra layer and not a boundary; the role does not ask agy to write: its answer is the only thing codeo uses, and `spec-tests.sh` is where the repository's rules for a landed file are enforced. The read-only limits under [Limits](#limits) apply to both roles unchanged.
 
-**Failure.** Either role can end in one of the six named causes in [When agy does not run](#when-agy-does-not-run), and none of them fails the skill. The skill goes on, and records `agy map not run: <cause>` or `agy tests not run: <cause>` under `## Notes`; a *no* to the send is recorded as `declined by the engineer`.
+**Failure.** Either role can end in one of the six named causes in [When agy does not run](#when-agy-does-not-run), and none of them fails the skill. The skill goes on, and records `agy map not run: <cause>` or `agy tests not run: <cause>` under `## Notes`; a *no* to the send is recorded as `agy map declined by the engineer` or `agy tests declined by the engineer`.
 
 ## What agy receives
 
@@ -198,13 +198,13 @@ What agy receives goes to Google: the review input and, with `repoContext` on or
 
 agy runs as the same user, and its working directory is a convenience, not a boundary. In the recorded plan-mode runs agy wrote nothing under the canary's roots ([Limits](#limits)). It does not change reads: agy quoted a file outside its working directory, so anything that user can read can go to Google if agy opens it. The scratch directory means only that codeo hands it nothing else.
 
-The map is the widest send: the whole committed tree of the new branch and each `mapRepos` repository's committed `HEAD` go to Google, each without `.codeo/`, symlinks, dossier-named files and files with a dossier header, together with the issue's title and body. That is why the skill waits for an explicit yes at the manifest. The spec tests send only the acceptance criteria, the approved plan and the conventions file, and no code.
+The map is the widest send: the whole committed tree of the new branch and each `mapRepos` repository's committed `HEAD` go to Google, each without `.codeo/`, symlinks, dossier-named files and files with a dossier header, together with the issue's title and body. That is why the skill waits for an explicit yes at the manifest. The spec tests send only the acceptance criteria, the approved plan and the conventions file, and no repository files.
 
 The `.codeo`-derived content that goes is, by source: in `criteria.md`, the project's qc overlay rules and the `$INVARIANTS` file's text (that file may live anywhere, including under `.codeo/`); the plan draft; the issue draft (`draft.md`) and the engineer's request; and triage's short quotes and open-issue titles. No dossier file and no whole dossier section is passed, and the helper refuses any file with a dossier header. The dossier is the workflow's own record and is never handed to agy. The guard is the helper's, once, for every skill: a file is refused by its path, its name and its header, and the copy that is measured and judged is the copy that is sent.
 
 ## Settings
 
-Six optional keys under `review.agy` in `.codeo/config.json`: `command`, `model`, `effort`, `timeout`, `repoContext` and `mapRepos` (the local repositories the map may read, besides this one). Their defaults and values are in [Configuration](configuration.md). `review.sh settings` prints them; `review.sh status` prints whether agy is installed and signed in without a model call (the sign-in probe is `agy usage`; `sign-in=unknown` means the probe timed out or could not run). A setting that is not valid exits 2. None of them turns agy on: that is the engineer's words only; `mapRepos` only names what `agy map` may read.
+Six optional keys under `review.agy` in `.codeo/config.json`: `command`, `model`, `effort`, `timeout`, `repoContext` and `mapRepos` (the local repositories the map may read, besides this one). Their defaults and values are in [Configuration](configuration.md). `review.sh settings` prints them; `review.sh status` prints whether agy is installed and signed in without a model call (the sign-in probe is `agy usage`; `sign-in=unknown` means the probe timed out or could not run). A setting that is not valid exits 2. None of them turns agy on: that is the engineer's words only; `mapRepos` only names what `agy map` may read, and `/codeo:init` needs its entries absolute (see its row in [Configuration](configuration.md)).
 
 ## Limits
 
