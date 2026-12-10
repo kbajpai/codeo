@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 answered `qc.md` round 1: F1-F12 and the minors are fixed and reviewed. Task 10 stays the engineer's: it needs the merged skill and a run in the home checkout. Nothing is open. The next step is `/codeo:qc`.
+Round 3 answered `qc.md` round 2: G1-G13 are fixed and reviewed. Round 2 answered round 1 (F1-F12). Task 10 stays the engineer's: it needs the merged skill and a run in the home checkout. Nothing is open. The next step is `/codeo:qc`.
 
 ## Questions
 
@@ -71,7 +71,29 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 
 **Checks run:** whole `bash tests/run.sh` by the implementer after the last change: all cases passed, exit 0.
 
+### Round 3 — 2026-12-10
+
+(send-back from qc.md round 2)
+
+| | |
+|---|---|
+| Commits | `6356699` (G1-G13), `c658fbd` (branch and non-page changes), `d9344dd` (`-z` parsing) |
+| Build | suite `shell` build is `true`: ran, exit 0 |
+| Review | task review of `6356699`: all of G1-G13 ✅; scoped re-reviews of the two follow-ups |
+
+**Fixed** (each with a test written first):
+- G1: `diff` and `publish` ask the remote for its head (`ls-remote --symref origin HEAD`) and require the clone's `HEAD` to equal it and the clone to be on the branch the remote's `HEAD` names; the clone's config is read with `--includes` and accepted only from an allow-list; `publish` pushes `HEAD:refs/heads/<that branch>`; a clone with changes beyond top-level `*.md` pages (both sides of a rename, read from `git status -z`) is refused; `diff` prints page text whatever the clone's attributes say.
+- G2: a stub agy commits into a sibling `tmp.*` clone during a real `generate`, and `diff` and `publish` then refuse with the remote unchanged; direct tests for a planted commit, `pushInsteadOf`, `include.path`, another branch, and non-page files.
+- G3: `clone` exits 20 only when git says the repository was not found; other failures exit 1 with git's line; `status` reports `unknown` for them. G4: `codeo:` lines for failed `git archive` and `git add`. G5, G6, G10, G11: documentation corrected. G7: `_Sidebar` counts toward the cap of eight. G8: an empty plans directory guard. G9: control characters in page content other than tab and newline are refused. G12: test renamed. G13: skill steps 0 and 1 name step 9.
+
+**Deviations:** `tests/doctor.test.sh` changed because it relied on any `ls-remote` failure reading as missing. The G8 test passes without the fix (the plans-directory lookup falls back to `docs/plans` for an empty value); the guard is fixed regardless.
+
+**Deferred minors:** CRLF in page content is refused instead of normalised; a remote that moves between the head check and the push is rejected by the push (exit 21) and the commit undone; `clone` of an empty remote reports a generic line; from round 2, the empty-plansDir test does not discriminate.
+
+**Checks run:** whole `bash tests/run.sh` by the implementer after each commit: all cases passed, exit 0.
+
 ## Log
 
 - 2026-12-09 — implemented plan Tasks 1-9; Task 10 left to the engineer · cost: codeo 1.1.0 · 0m · sonnet-5-5 15k in + 608k cached / 3k out
 - 2026-12-10 — round 2: QC round 1 findings fixed · cost: codeo 1.1.0 · 20m · sonnet-5-5 249k in + 7.5M cached / 45k out
+- 2026-12-10 — round 3: QC round 2 findings fixed · cost: codeo 1.1.0 · 53m · sonnet-5-5 315k in + 16.2M cached / 83k out
