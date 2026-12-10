@@ -171,6 +171,11 @@ p_man=$(pos 'review.sh" manifest map')
 if ! ((p_wt > 0 && p_rel > p_wt && p_man > p_rel)); then
     fail "step 10a order is not worktree add, relative-entry check, manifest ($p_wt $p_rel $p_man)"
 fi
+p_ask=$(pos 'ask before replacing it')
+p_man2=$(pos 'review.sh" manifest map')
+if ! ((p_ask > 0 && p_ask < p_man2)); then
+    fail "step 10a asks before replacing the old map only after the manifest ($p_ask $p_man2)"
+fi
 grep -qF -- "committed config" <<<"$map_step" || fail "step 10a does not read mapRepos from the committed config"
 grep -qF -- 'if it exists' <<<"$map_step" || fail "step 10a cleanup lacks if it exists"
 grep -qF -- '<!-- rule: init-13 -->' "$skill" || fail "marker init-13 is missing"
