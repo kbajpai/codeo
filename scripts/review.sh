@@ -417,15 +417,22 @@ run() {
     local prompt_file schema_file valid_fn
     point_parts "$point"
     local -A seen=()
-    local repo_top
+    local repo_top real
     repo_top=$(git rev-parse --show-toplevel 2> /dev/null || true)
     [[ -z "$repo_top" ]] || repo_top=$(cd "$repo_top" && pwd -P)
     for f in "$@"; do
         guard_path "$f"
-        if [[ "$point" == tests && -n "$repo_top" ]]; then
-            case "$(realpath -- "$f")/" in
+        if [[ "$point" == tests ]]; then
+            # Fail closed: an input that cannot be shown to be outside every git work tree is refused.
+            [[ -n "$repo_top" ]] || refuse "$f" "a spec-test input cannot be checked: the repository root could not be determined"
+            real=$(realpath -- "$f")
+            case "$real/" in
                 "$repo_top"/*) refuse "$f" "a spec-test input must be a copy outside the repository" ;;
             esac
+            # Any work tree (another repository, a linked worktree, a submodule) counts, not only this one.
+            if git -C "$(dirname -- "$real")" rev-parse --show-toplevel > /dev/null 2>&1; then
+                refuse "$f" "a spec-test input must be a copy outside the repository"
+            fi
         fi
         base=$(basename -- "$f")
         [[ "$base" != *[[:space:]]* ]] || bad_setting "a file name with a space is not accepted: $f"
