@@ -50,12 +50,13 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
 
 0. **Is publishing on?** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" settings`. When it prints
    `publish=false`, print one line saying how to turn it on (`"wiki": {"publish": true}` in
-   `.codeo/config.json`) and stop; no `.codeo/active` lock is read or written. A non-zero exit: print
-   its `codeo:` line and stop.
+   `.codeo/config.json`) and go to step 9 and stop; no `.codeo/active` lock is read or written. A
+   non-zero exit: print its `codeo:` line, go to step 9 and stop.
 
 1. **Clone the wiki.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clone <clone>`, where `<clone>`
    is a fresh directory made with `mktemp -d`. Exit 20 means the wiki has no repository yet: print
-   the one line the script printed and stop. Any other failure: report its line and stop.
+   the one line the script printed, go to step 9 and stop. Any other failure, a wiki that could not be
+   reached included (exit 1): report its line, go to step 9 and stop.
 
 2. **Stage the docs.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" stage <stage> <clone>`, with
    `--fresh` added when the invocation's argument says it, so every page is written from nothing and
@@ -87,7 +88,9 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
 
 6. **Diff.** `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" diff <stage>/pages.json <clone>`. Exit 3,
    `wiki: no change`: say so, clean up (step 9) and stop. Exit 14: as step 5. Any exit other than 14 and 3 (and 0),
-   exit 1 included: the general rule above (line, retry suffix, step 9).
+   exit 1 included: the general rule above (line, retry suffix, step 9). Exit 2 with `the wiki clone
+   moved or the wiki changed since it was cloned` means the wiki is not where the clone was made:
+   go to step 9 and stop; a fresh `/codeo:wiki` starts again from the wiki as it is.
 
 7. **Show the diff, and the notes beside it.** Print the diff as the script printed it. Beside it,
    print Claude's notes: read each generated page against the staged `source-*` files and list every
@@ -101,8 +104,11 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
      <!-- rule: wiki-03 -->
      Nothing is pushed without a *publish* answer given after the diff was shown; the push is
      `wiki.sh publish --confirmed` and nothing else pushes.
-     Exit 21 means the push was refused: print the line and offer *retry*, which runs `publish` again
-     (never `diff`, which now says no change), or *stop*. A `publish` exit 3 (`wiki: no change`): say
+     Exit 21 means the push was refused: print the line. When the cause is transient (a network
+     failure, a time-out) offer *retry*, which runs `publish` again (never `diff`, which now says no
+     change), or *stop*. When the remote rejected the push because the wiki moved (git's line says
+     `rejected`, `fetch first` or `non-fast-forward`) a retry fails the same way: go to step 9; only a
+     fresh `/codeo:wiki` helps. A `publish` exit 3 (`wiki: no change`): say
      there was nothing to push and go to step 9. A `publish` exit 1 (for one, `codeo: cannot commit
      to the wiki clone …`, no git identity): print its line with the retry suffix and go to step 9;
      it is a failure, not "nothing to push". A `publish` exit 2: the same.
@@ -144,5 +150,5 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
 ## Tips
 
 - `--fresh` rewrites every page from the docs alone; without it agy sees the pages the wiki already has and changes only what the docs changed.
-- A refused push is retried with *publish* again, not by running the whole skill again.
+- A push refused for a transient cause is retried with *publish* again, not by running the whole skill again. A push rejected because the wiki moved is not: run `/codeo:wiki` again.
 - The pages are the project's `pages` point; with no overlay the default four are made.

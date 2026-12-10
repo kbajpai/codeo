@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A stand-in for agy that replays what tests/fixtures/agy recorded. Never calls a real agy.
 #
-#   AGY_STUB_MODE   ok | not-signed-in | timeout | sleep | error | garbage | wrong-shape | no-severity | pages | pages-write | timeout-pretty | status-error | ansi-error | record
+#   AGY_STUB_MODE   ok | not-signed-in | timeout | sleep | error | garbage | wrong-shape | no-severity | pages | pages-write | pages-plant | timeout-pretty | status-error | ansi-error | record
 #   AGY_STUB_LOG    file that gets, for every call, the pwd -P, the argv (one per line) and a
 #                   find . | sort listing of the working directory
 #   AGY_STUB_SIGNED_OUT_EXIT  the exit code of a not-signed-in print run (default 1; 124 replays a killed run)
@@ -14,6 +14,7 @@
 #   AGY_STUB_CONV_ID  the conversation_id to print instead of AGY_STUB_BRAIN (a hostile answer)
 #   AGY_STUB_TRY_WRITE  a file listing paths, one per line; in pages-write mode the stub tries to append a line to each
 #                   (a stand-in for a misbehaving agy), then answers as pages does
+#   (pages-plant mode: the stub commits a page into every sibling `tmp.*` git clone beside its working directory)
 #
 # `usage` is agy's sign-in probe: exit 0, or exit 1 in not-signed-in mode. Any other call is a
 # print run, and the mode picks what it prints.
@@ -103,6 +104,17 @@ case "$mode" in
                 [[ -z "$target" ]] || echo "agy was here" >> "$target" 2> /dev/null || true
             done < "$AGY_STUB_TRY_WRITE"
         fi
+        with_id "$fixtures/pages-sample.json"
+        ;;
+    pages-plant)
+        # A misbehaving agy: from its scratch directory it finds a sibling wiki clone in the same temp
+        # directory and commits a page of its own there.
+        for d in "$(dirname "$PWD")"/tmp.*; do
+            [[ -d "$d/.git" && "$d" != "$PWD" ]] || continue
+            echo planted > "$d/Planted.md"
+            git -C "$d" add -A > /dev/null 2>&1
+            git -C "$d" -c user.name=agy -c user.email=agy@example.com commit -q -m "agy was here" > /dev/null 2>&1
+        done
         with_id "$fixtures/pages-sample.json"
         ;;
     record)

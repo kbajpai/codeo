@@ -25,25 +25,31 @@
 #                                   dir other than under the configured plans directory; exit 1 and print nothing when it does not; exit 2
 #                                   and one "codeo:" line when the file list cannot be read.
 #   wiki.sh clone <dir>             clone the wiki (remote= of settings) into <dir>, which must not exist or be
-#                                   empty. A wiki with no repository yet exits 20 with one line saying so.
+#                                   empty. Exit 20 with one line only when git says the repository does not exist
+#                                   ("Repository not found"); any other ls-remote failure is exit 1 and a line.
 #   wiki.sh diff <pages.json> <clone>
 #                                   run check, then make the clone's top-level *.md files the answer's pages (a
 #                                   page not in the answer is deleted) and print the stat and the full diff, new
 #                                   files included. Exit 0 when something changed, else 3 and "wiki: no change";
 #                                   any other failure is exit 1 with a "codeo:" line.
 #                                   Writes nothing outside the clone and nothing under its .git but the index.
+#                                   Before anything is written it verifies the clone (diff and publish alike): its
+#                                   config holds only an allow-list of keys, it has no hook, and its HEAD is the commit
+#                                   the remote has now (asked with ls-remote, never read from the clone). Otherwise exit
+#                                   2 "the wiki clone moved or the wiki changed"; an unreachable remote is exit 1.
 #   wiki.sh publish <clone> --confirmed
 #                                   commit the clone's changes as "docs(wiki): refresh from <base> at <short sha>"
 #                                   with the identity git already has, push HEAD, print "wiki: published <n>
-#                                   page(s) at <sha>". Without --confirmed: exit 2, nothing done. Nothing to
-#                                   commit: exit 3 and "wiki: no change". A commit that fails (no git identity)
-#                                   exits 1 with "codeo: cannot commit …". A refused push exits 21.
+#                                   page(s) at <sha>". Without --confirmed: exit 2, nothing done. Nothing to commit: exit 3 and
+#                                   "wiki: no change". A commit that fails (no git identity) exits 1 with
+#                                   "codeo: cannot commit …". A refused push exits 21 and undoes the commit, keeping
+#                                   the pages, so the clone is at the wiki's head again.
 #   wiki.sh clean <dir>             remove a clone, stage or scratch directory that is directly under the temp
 #                                   directory; refuses anything else (exit 2).
 #
 # Exit codes: 0 done; 2 a usage error or a setting that is not valid; 3 diff or publish found nothing to change;
 # 14 check refused the pages; 20 the wiki has no repository yet; 21 the wiki push was refused; 10-15 as
-# review.sh; 1 any other failure. A "no" to a
+# review.sh; 1 any other failure (an unreachable wiki included). A "no" to a
 # publication is the absence of the publish call: nothing here pushes but publish --confirmed.
 set -euo pipefail
 
@@ -168,7 +174,8 @@ stage() {
     tree=$(mktemp -d)
     trap '[[ -z "${tree:-}" ]] || rm -rf -- "$tree"' EXIT
     if [[ ${#want[@]} -gt 0 ]]; then
-        git -C "$CODEO_PROJECT_ROOT" archive --format=tar "$ref" -- "${want[@]}" | tar -x -f - -C "$tree"
+        git -C "$CODEO_PROJECT_ROOT" archive --format=tar "$ref" -- "${want[@]}" | tar -x -f - -C "$tree" \
+            || codeo_die "cannot read the project's files from $ref"
     fi
 
     mkdir -p "$dir"
@@ -202,6 +209,8 @@ stage() {
     local list count
     list=$(page_list)
     count=$(grep -cE '^[-*]?[[:space:]]*[A-Za-z0-9_.-]+:[[:space:]]' <<< "$list" || true)
+    # check requires _Sidebar too, so it counts toward the cap whether or not the list names it.
+    grep -qE '^[-*]?[[:space:]]*_Sidebar:[[:space:]]' <<< "$list" || count=$((count + 1))
     [[ "$count" -le "$max_pages" ]] || {
         echo "codeo: the wiki page list has $count pages, more than $max_pages" >&2
         exit 2
@@ -284,6 +293,7 @@ check() {
                 (.pages[] | select(.name | test("\\p{Cc}")) | "a page name contains a control character"),
                 (.pages[] | select(.content | contains("\u0000")) | "page \(.name | safe) contains a NUL byte"),
                 (.pages[] | select(links | any(.[]; test("\\p{Cc}"))) | "page \(.name | safe) has a link containing a control character"),
+                (.pages[] | select(.content | test("[\u0001-\u0008\u000b-\u001f\u007f-\u009f]")) | "page \(.name | safe) contains a control character"),
                 (.pages[] | select(.name == "") | "a page has an empty name"),
                 ($names | group_by(.)[] | select(length > 1) | "page name \(.[0] | safe) appears twice"),
                 (.pages[] | select(refuse_name) | "page name \(.name | safe) is not allowed"),
@@ -316,7 +326,7 @@ touched() {
     plans=${plans#./}
     while IFS= read -r f; do
         [[ -n "$f" ]] || continue
-        [[ -n "$plans" && "$f" != "$plans"/* ]] || continue
+        [[ -z "$plans" || "$f" != "$plans"/* ]] || continue
         if [[ -z "$docs" || "$docs" == . ]]; then
             # The project root as docs dir: only Markdown pages, and not plans, dossiers or workflows.
             [[ "$f" == *.md && "$f" != plans/* && "$f" != .codeo/* && "$f" != .github/* ]] || continue
@@ -345,6 +355,11 @@ first_line() {
     if [[ -n "$l" ]]; then echo "$l"; elif [[ "${2:-}" == 124 ]]; then echo "timed out"; else echo "no detail from git"; fi
 }
 
+# not_found <git's stderr>: succeeds only when git says the repository does not exist.
+not_found() {
+    grep -Eiq "repository ('[^']*' )?not found" <<< "$1"
+}
+
 clone() {
     [[ $# -eq 1 && -n "$1" ]] || usage
     local dir=$1 owner name url errs rc
@@ -357,10 +372,16 @@ clone() {
     owner=$(codeo_cfg_required .repo.owner)
     name=$(codeo_cfg_required .repo.name)
     url=https://github.com/$owner/$name.wiki.git
-    net_git ls-remote -q -- "$url" HEAD > /dev/null 2>&1 || {
-        printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:wiki again\n" "$owner" "$name" >&2
-        exit 20
-    }
+    rc=0
+    errs=$(net_git ls-remote -q -- "$url" HEAD 2>&1 > /dev/null) || rc=$?
+    if [[ $rc -ne 0 ]]; then
+        if not_found "$errs"; then
+            printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:wiki again\n" "$owner" "$name" >&2
+            exit 20
+        fi
+        echo "codeo: cannot reach the wiki — $(first_line "$errs" "$rc")" >&2
+        exit 1
+    fi
     rc=0
     errs=$(net_git clone -q -- "$url" "$dir" 2>&1 > /dev/null) || rc=$?
     [[ $rc -eq 0 ]] || {
@@ -369,9 +390,28 @@ clone() {
     }
 }
 
-# clone_dir <path>: succeeds for a git work tree that is not the project itself.
+# remote_head <clone>: prints the commit the wiki's own remote has at HEAD, asked of the remote and never
+# read from the clone; an unreachable remote is a failure of its own.
+remote_head() {
+    local out rc=0 sha
+    out=$(net_git -C "$1" ls-remote origin HEAD 2>&1) || rc=$?
+    [[ $rc -eq 0 ]] || {
+        echo "codeo: cannot read the wiki's head — $(first_line "$out" "$rc")" >&2
+        exit 1
+    }
+    sha=$(awk '$2 == "HEAD" { print $1; exit }' <<< "$out")
+    [[ "$sha" =~ ^[0-9a-f]{40,64}$ ]] || {
+        echo "codeo: cannot read the wiki's head — the remote lists no HEAD" >&2
+        exit 1
+    }
+    echo "$sha"
+}
+
+# require_clone <path>: the path is a clone of this project's wiki that nothing has planted anything in, and its
+# HEAD is the commit the wiki has now. What agy's run could have planted shows in neither the diff nor the
+# pages: a commit, a config entry (a push URL, a url.*.pushInsteadOf, an include) or a hook.
 require_clone() {
-    local real root want have
+    local real root want have key value bad line
     [[ -d "$1/.git" && ! -L "$1" ]] || {
         echo "codeo: not a wiki clone: $1" >&2
         exit 2
@@ -388,17 +428,39 @@ require_clone() {
         echo "codeo: refusing to treat the project itself as a wiki clone" >&2
         exit 2
     }
-    # What agy's run could have planted in the clone's own git directory, which the diff does not show.
-    local what
-    if [[ -n "$(git -C "$1" config --local --get-regexp '^remote\..*\.pushurl$' 2> /dev/null || true)" ]]; then
-        what="a local push URL (remote.*.pushurl)"
-    elif [[ -n "$(git -C "$1" config --local --get core.hooksPath 2> /dev/null || true)" ]]; then
-        what="a local core.hooksPath"
-    elif [[ -d "$1/.git/hooks" && -n "$(find "$1/.git/hooks" -mindepth 1 ! -type d ! -name '*.sample' -print -quit)" ]]; then
-        what="a git hook"
-    fi
-    [[ -z "${what:-}" ]] || {
-        echo "codeo: refusing the wiki clone $1: it has $what" >&2
+    # The clone's own config, includes followed, allows a short list of keys and nothing else.
+    local cfg
+    cfg=$(git -C "$1" config --local --includes --list 2> /dev/null) || {
+        echo "codeo: refusing the wiki clone $1: its git config cannot be read" >&2
+        exit 2
+    }
+    bad=
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        key=${line%%=*}
+        value=${line#*=}
+        case "$key" in
+            core.repositoryformatversion | core.filemode | core.bare | core.logallrefupdates | core.ignorecase | core.precomposeunicode) ;;
+            remote.origin.fetch) ;;
+            remote.origin.url) [[ "$value" == "$want" ]] || bad="the setting $key" ;;
+            branch.*.remote | branch.*.merge) ;;
+            user.* | init.*) ;;
+            *) bad="the setting $key" ;;
+        esac
+        [[ -z "$bad" ]] || break
+    done <<< "$cfg"
+    [[ -z "$bad" && -d "$1/.git/hooks" && -n "$(find "$1/.git/hooks" -mindepth 1 ! -type d ! -name '*.sample' -print -quit)" ]] && bad="a git hook"
+    [[ -z "$bad" ]] || {
+        echo "codeo: refusing the wiki clone $1: it has $bad" >&2
+        exit 2
+    }
+    have=$(git -C "$1" rev-parse HEAD 2> /dev/null) || {
+        echo "codeo: refusing the wiki clone $1: it has no HEAD" >&2
+        exit 2
+    }
+    want=$(remote_head "$1") || exit $?
+    [[ "$have" == "$want" ]] || {
+        echo "codeo: the wiki clone moved or the wiki changed since it was cloned — run /codeo:wiki again" >&2
         exit 2
     }
 }
@@ -425,18 +487,6 @@ diff_pages() {
     git -C "$clone" --no-pager diff --no-ext-diff HEAD || codeo_die "cannot diff the wiki clone $clone"
 }
 
-# unpushed <clone>: succeeds when HEAD holds a commit the remote does not have (a push that was refused earlier).
-unpushed() {
-    local n heads
-    if n=$(git -C "$1" rev-list --count '@{u}..HEAD' 2> /dev/null); then
-        [[ "$n" -gt 0 ]]
-        return
-    fi
-    # No upstream: ask the remote whether any ref is at HEAD.
-    heads=$(net_git -C "$1" ls-remote origin 2> /dev/null) || return 0
-    ! grep -q "^$(git -C "$1" rev-parse HEAD)[[:space:]]" <<< "$heads"
-}
-
 publish() {
     local clone='' confirmed=0 arg
     for arg in "$@"; do
@@ -455,20 +505,22 @@ publish() {
     base=$(codeo_base_branch)
     short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short "origin/$base" 2> /dev/null) \
         || short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short HEAD) || codeo_die "cannot name the project commit"
-    git -C "$clone" add -A
+    git -C "$clone" add -A || codeo_die "cannot stage the pages in the wiki clone"
     if ! git -C "$clone" diff --cached --quiet; then
         # useConfigOnly: the identity git is configured with, never one guessed from the host name.
         errs=$(git -C "$clone" -c user.useConfigOnly=true commit -q -m "docs(wiki): refresh from $base at $short" 2>&1) || {
             echo "codeo: cannot commit to the wiki clone (is user.name and user.email set?) — $(first_line "$errs")" >&2
             exit 1
         }
-    elif ! unpushed "$clone"; then
+    else
         echo "wiki: no change"
         return 3
     fi
     local rc=0
     errs=$(net_git -C "$clone" push -q origin HEAD 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || {
+        # Undo the commit, keeping the pages, so the clone is at the wiki's head again and a retry starts clean.
+        git -C "$clone" reset -q --soft HEAD^ 2> /dev/null || true
         echo "codeo: the wiki push was refused — $(first_line "$errs" "$rc")" >&2
         exit 21
     }
@@ -500,18 +552,18 @@ clean() {
 # status: publish=<true|false> and remote=<reachable|missing|unknown>; always exits 0. A bad wiki.publish reads as
 # false, and nothing touches the network unless publish is true.
 status() {
-    local publish url remote=unknown rc=0
+    local publish url remote=unknown rc=0 errs=
     publish=$(codeo_cfg '(.wiki // {}) | if type == "object" and .publish == true then "true" else "false" end' 2> /dev/null) || publish=false
     [[ "$publish" == true ]] || publish=false
     if [[ "$publish" == true ]] && command -v git > /dev/null 2>&1; then
         url=$(settings 2> /dev/null | sed -n 's/^remote=//p') || url=
         if [[ -n "$url" ]]; then
-            net_limit=20 net_git ls-remote -q -- "$url" HEAD > /dev/null 2>&1 || rc=$?
-            case "$rc" in
-                0) remote=reachable ;;
-                124 | 126 | 127) remote=unknown ;;
-                *) remote=missing ;;
-            esac
+            errs=$(net_limit=20 net_git ls-remote -q -- "$url" HEAD 2>&1 > /dev/null) || rc=$?
+            if [[ $rc -eq 0 ]]; then
+                remote=reachable
+            elif not_found "$errs"; then
+                remote=missing
+            fi
         fi
     fi
     printf 'publish=%s\nremote=%s\n' "$publish" "$remote"

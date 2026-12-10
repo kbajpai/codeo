@@ -50,6 +50,14 @@ need() { # <step text> <label> <needle>...
 }
 need "$s0" "step 0" 'wiki.sh" settings' 'publish' '"wiki": {"publish": true}' '.codeo/config.json' '.codeo/active'
 need "$s1" "step 1" 'wiki.sh" clone' 'mktemp -d' 'Exit 20'
+# A failure at step 0 or 1 still has the scratch directories of the preamble to remove.
+need "$s0" "step 0" 'go to step 9 and stop' 'go to step 9 and stop; no'
+need "$s1" "step 1" 'go to step 9 and stop' 'exit 1'
+[[ $s0 != *'and stop.'* || $s0 == *'step 9'* ]] || check_fail "step 0 stops without going to step 9"
+[[ $(grep -o 'stop' <<<"$s1" | wc -l) -eq $(grep -o 'step 9 and stop' <<<"$s1" | wc -l) ]] || check_fail "step 1 stops somewhere without going to step 9"
+need "$(step 6)" "step 6" 'moved or the wiki changed since it was cloned'
+need "$(step 8)" "step 8" 'transient' 'non-fast-forward' 'fresh `/codeo:wiki`'
+need "$(sed -n '/^## Tips/,$p' "$skill")" "the tips" 'transient cause' 'wiki moved'
 need "$s2" "step 2" 'wiki.sh" stage' '--fresh' 'left out:'
 need "$s3" "step 3" 'wiki.sh" manifest <stage>' 'Google' 'bytes' 'yes' 'no yes, no agy'
 [[ $s3 != *'review.sh'* ]] || check_fail "step 3 builds the manifest itself; it must call wiki.sh manifest, not review.sh"

@@ -272,7 +272,11 @@ doctor_wiki_reports_each_state_as_ok() {
     grep -qxF 'ok wiki: reachable' <<<"$out" || fail "no reachable row: $out"
     [[ $(grep -n '^ok superpowers:' <<<"$out" | cut -d: -f1) -lt $(grep -n '^ok wiki:' <<<"$out" | cut -d: -f1) ]] || fail "wiki not after superpowers: $out"
     base_rc=$rc
-    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="url.$work/no-such-wiki.git.insteadOf" GIT_CONFIG_VALUE_0="https://github.com/acme/widgets.wiki.git" run
+    # Git's own words for a wiki that has no repository yet; any other ls-remote failure reads as not verified.
+    mkdir -p "$work/gbin"
+    printf '#!/usr/bin/env bash\ncase " $* " in\n    *" ls-remote "*) echo "remote: Repository not found." >&2; exit 128 ;;\nesac\nexec %s "$@"\n' "$(command -v git)" > "$work/gbin/git"
+    chmod +x "$work/gbin/git"
+    PATH="$work/gbin:$PATH" run
     grep -qxF "ok wiki: no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:wiki" <<<"$out" || fail "no missing row: $out"
     [[ $rc -eq $base_rc ]] || fail "a missing wiki changed doctor's exit status: $rc vs $base_rc"
     mkdir -p "$work/tbin"
