@@ -52,7 +52,7 @@
 #                                   dir other than under the configured plans directory; exit 1 and print nothing when it does not; exit 2
 #                                   and one "codeo:" line when the file list or the config cannot be read.
 #   wiki.sh clone <dir>             clone the wiki (remote= of settings) into <dir>, which must not exist or be
-#                                   empty, with no hook run (git clone -c core.hooksPath=/dev/null, so a global hooksPath's post-checkout does not
+#                                   empty, with no hook run (git clone -c core.hooksPath=/dev/null -c core.fsmonitor=false, so a global hooksPath's post-checkout does not
 #                                   run) and none copied in (--template=), and no tags. Exit 20 with one line when git says the repository does not
 #                                   exist ("Repository not found") or that it asked for credentials it has none for ("could not read Username",
 #                                   "Authentication failed", HTTP 401: GitHub answers a wiki it does not show so), the line then adding the
@@ -386,13 +386,15 @@ check() {
     problem=$(jq -r --argjson allowed "$allowed" --argjson listed "$listed" --argjson max "$max_pages" --argjson maxbytes "$max_bytes" '
         def refuse_name: (.name | test("[/\\\\]|\\.\\.|^\\.|\\s"));
         def safe: gsub("\\p{Cc}"; "?");
-        # Links are read from the prose: a fenced block and an inline code span can show [[ ]] as code.
+        # Links are read from the prose: a fenced block, an indented code block (4 spaces or a tab) and an inline code span (any run of
+        # backticks closed by a run of the same length) can show [[ ]] as code.
         def prose: split("\n")
             | reduce .[] as $l ({fence: null, out: []};
                 if .fence != null then (.fence as $f | if ($l | test("^\\s*" + $f)) then .fence = null else . end)
                 elif ($l | test("^\\s*(```|~~~)")) then .fence = ($l | capture("^\\s*(?<f>```|~~~)").f)
+                elif ($l | test("^(    |\t)")) then .
                 else .out += [$l] end)
-            | .out | join("\n") | gsub("`[^`\n]*`"; "");
+            | .out | join("\n") | gsub("(?<!`)(?<t>`+)(?<b>[^`\n]|[^`\n][^\n]*?[^`\n])\\k<t>(?!`)"; "");
         # GitHub resolves [[Getting started]] to Getting-started and drops a #section from the page it names.
         def link_page: sub("#.*$"; "") | gsub(" "; "-");
         def links: [.content | prose | scan("\\[\\[([^\\]]*)\\]\\]")[0]];
@@ -416,7 +418,7 @@ check() {
                 (.pages[] | select(.content | test("^\\s*$")) | "page \(.name | safe) is empty"),
                 (.pages[] | select(.content | utf8bytelength > $maxbytes) | "page \(.name | safe) is over \($maxbytes) bytes"),
                 (.pages[] | select(.content | contains("\ufffd")) | "page \(.name | safe) is not valid UTF-8"),
-                (.pages[] | .name as $n | [links[] | split("|") | select(((.[0] | media) or (length > 1 and (.[1] | media))) | not) | select(any(.[]; link_page | . as $l | $names | index($l) != null) | not) | .[0]] | select(length > 0) | "page \($n | safe) links to [[\(.[0])]], which is not in the answer"),
+                (.pages[] | .name as $n | [links[] | . as $raw | split("|") | select(((.[0] | media) or (length > 1 and (.[1] | media))) | not) | select((if length > 1 then .[1] else .[0] end) | link_page | . as $l | $names | index($l) != null | not) | $raw] | select(length > 0) | "page \($n | safe) links to [[\(.[0])]], which is not in the answer"),
                 (if ($names | index("Home")) == null then "the answer has no Home page" else empty end),
                 (if ($names | index("_Sidebar")) == null then "the answer has no _Sidebar page" else empty end),
                 ($listed[] | select(. as $l | ($names | index($l)) == null) | "the answer lacks the listed page \(. | safe)")
@@ -495,12 +497,12 @@ needs_credentials() {
 clone_git() {
     local c=$1
     shift
-    git -C "$c" -c core.hooksPath=/dev/null "$@"
+    git -C "$c" -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"
 }
 clone_net_git() {
     local c=$1
     shift
-    net_git -C "$c" -c core.hooksPath=/dev/null "$@"
+    net_git -C "$c" -c core.hooksPath=/dev/null -c core.fsmonitor=false "$@"
 }
 
 clone() {
@@ -534,7 +536,7 @@ clone() {
     # would run its post-checkout), and, given before the verb, is not written into the clone's config; --template= keeps the
     # init.templateDir hooks out, so a hook found later was planted; --no-tags keeps tags out;
     # --origin origin keeps a global clone.defaultRemoteName from naming the remote something the checks do not know.
-    errs=$(net_git -c core.hooksPath=/dev/null clone -q --origin origin --template= --no-tags -- "$url" "$dir" 2>&1 > /dev/null) || rc=$?
+    errs=$(net_git -c core.hooksPath=/dev/null -c core.fsmonitor=false clone -q --origin origin --template= --no-tags -- "$url" "$dir" 2>&1 > /dev/null) || rc=$?
     [[ $rc -eq 0 ]] || {
         echo "codeo: cannot clone the wiki — $(first_line "$errs" "$rc")" >&2
         exit 1
@@ -920,6 +922,16 @@ config_files() {
         done
 }
 
+# dir_files <project> <dir> [keep-git]: "<path relative to the project> <hash>" lines for every file under <dir> (a .git directory
+# left out unless keep-git is given; .claude/settings.local.json always), in C-locale order.
+dir_files() {
+    local f
+    if [[ "${3:-}" == keep-git ]]; then find "$2" -type f -print0 2> /dev/null; else find "$2" -name .git -prune -o -type f -print0 2> /dev/null; fi \
+        | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
+            [[ "${f#"$1"/}" == .claude/settings.local.json ]] || printf '%s %s\n' "${f#"$1"/}" "$(file_hash "$f")"
+        done
+}
+
 # fingerprint_lines <stage>: "<key><TAB><64 hex digits>" lines, in the order fingerprint_check reports them. Fails with one "codeo:"
 # line when git cannot read the project.
 fingerprint_lines() {
@@ -937,12 +949,37 @@ fingerprint_lines() {
     # The one exclusion: a "don't ask again" answer to a permission prompt writes .claude/settings.local.json into the project, with no agy involved.
     printf 'status\t%s\n' "$(git -C "$p" status --porcelain -z --untracked-files=all -- . ':(exclude).claude/settings.local.json' 2>&1 | hash_stdin)"
     printf 'diff\t%s\n' "$(git -C "$p" --no-pager diff --no-color --no-ext-diff --no-textconv --text HEAD 2>&1 | hash_stdin)"
+    # The index: the stage and flag of every tracked file (git ls-files -v -s; the tag letter shows a skip-worktree or assume-unchanged
+    # flag), and the content of every tracked file so flagged, which the status and diff items do not read.
+    printf 'index\t%s\n' "$(
+        {
+            git -C "$p" ls-files -v -s 2>&1
+            git -C "$p" ls-files -v -z 2> /dev/null | while IFS= read -r -d '' f; do
+                [[ "${f:0:1}" =~ [a-zS] ]] && printf '%s %s\n' "${f:2}" "$(file_hash "$p/${f:2}")"
+            done
+        } | hash_stdin
+    )"
     printf 'stash\t%s\n' "$(git -C "$p" stash list 2>&1 | hash_stdin)"
     # The contents of the untracked files that are not ignored: a rewrite of one that already exists leaves the status unchanged.
     printf 'untracked\t%s\n' "$(
-        git -C "$p" ls-files -o --exclude-standard -z 2> /dev/null | while IFS= read -r -d '' f; do
-            [[ "$f" == .claude/settings.local.json ]] || printf '%s %s\n' "$f" "$(file_hash "$p/$f")"
-        done | hash_stdin
+        {
+            git -C "$p" ls-files -o --exclude-standard -z 2> /dev/null | while IFS= read -r -d '' f; do
+                if [[ "$f" == */ ]]; then
+                    # An untracked nested git repository: git lists only its directory, so every file in it is hashed.
+                    printf '%s\n' "$f"
+                    dir_files "$p" "$p/${f%/}" keep-git
+                else
+                    [[ "$f" == .claude/settings.local.json ]] || printf '%s %s\n' "$f" "$(file_hash "$p/$f")"
+                fi
+            done
+            # A .gitignore or .gitattributes that git itself ignores hides what its directory holds from the lines above (a
+            # .gitignore holding *): the files under such a directory are hashed too. node_modules is not entered.
+            find "$p" \( -name .git -o -name node_modules \) -prune -o \( -name .gitignore -o -name .gitattributes \) -type f -print0 2> /dev/null \
+                | git -C "$p" check-ignore -z --stdin 2> /dev/null | while IFS= read -r -d '' f; do
+                    printf 'ignored %s\n' "${f#"$p"/}"
+                    dir_files "$p" "$(dirname -- "$f")"
+                done
+        } | hash_stdin
     )"
     # The state directory, ignored by git in a project that uses codeo: every file and symlink under it, by name and content or
     # link target, and a .codeo that is itself a link by its target.
@@ -960,7 +997,7 @@ fingerprint_lines() {
     # The hooks git runs: the directory a global core.hooksPath names, and the directory git resolves for this repository (it
     # follows core.hooksPath, relative to the worktree root, from whichever file sets it), with the common directory's own hooks
     # when that is another. Every entry by name, mode and content or link target.
-    gh=$(git -C "$p" config --global --get core.hooksPath 2> /dev/null || true)
+    gh=$(git -C "$p" config --global --includes --get core.hooksPath 2> /dev/null || true)
     gh=${gh/#\~\//$home/}
     [[ -z "$gh" || "$gh" == /* ]] || gh=$p/$gh
     printf 'globalhooks\t%s\n' "$({ [[ -z "$gh" ]] || tree_hash "$gh"; } | hash_stdin)"
@@ -974,7 +1011,7 @@ fingerprint_lines() {
     printf 'gitignore\t%s\n' "$(
         {
             for f in core.excludesFile core.attributesFile; do
-                gh=$(git -C "$p" config --get "$f" 2> /dev/null || true)
+                gh=$(git -C "$p" config --includes --get "$f" 2> /dev/null || true)
                 gh=${gh/#\~\//$home/}
                 [[ "$gh" != /* ]] || printf '%s %s\n' "$gh" "$(file_hash "$gh")"
             done
@@ -1082,6 +1119,7 @@ fingerprint_check() {
             refs) what="the repository's refs" ;;
             status) what="the repository's working tree" ;;
             diff) what="the repository's tracked files" ;;
+            index) what="the repository's index flags or the tracked files they hide" ;;
             stash) what="the repository's stash" ;;
             untracked) what="the repository's untracked files" ;;
             state) what="the .codeo directory" ;;
