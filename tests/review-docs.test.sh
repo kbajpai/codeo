@@ -148,7 +148,7 @@ boundary_findings() {
 }
 
 limits_match_boundary_findings() {
-    local note=docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md limits deferred rec mech r shell=0
+    local note=docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md limits deferred rec mech r obs shell=0
     limits=$(awk '/^## Limits/{f=1;next}/^## /{f=0}f' "$page")
     deferred=$(awk '/^## Deferred work/{f=1;next}/^## /{f=0}f' "$page")
     grep -qF "$(basename "$note")" <<< "$limits" || fail limits_match_boundary_findings "the Limits section does not name $(basename "$note")"
