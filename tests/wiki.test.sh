@@ -375,6 +375,7 @@ cat > "$ghbin/gh" <<'GH'
 #!/usr/bin/env bash
 [[ "${1:-}" == api && "$*" == *"/pulls/"*"/files"* && -f "${GH_FILES:-/nonexistent}" ]] || { echo "gh-stub: no file list for: $*" >&2; exit 1; }
 cat "$GH_FILES"
+[[ -z "${GH_BREAK:-}" ]] || echo '{' > "$GH_BREAK"
 GH
 chmod +x "$ghbin/gh"
 PATH="$ghbin:$PATH"
@@ -933,7 +934,7 @@ diff_and_publish_refuse_a_tampered_clone() {
         case "$what" in
             pushurl) git -C "$cl" config remote.origin.pushurl "$scratch/elsewhere.git" ;;
             hookspath) git -C "$cl" config core.hooksPath "$scratch/hooks" ;;
-            hook) printf '#!/bin/sh\ntouch "%s/pwned"\n' "$scratch" > "$cl/.git/hooks/pre-commit"; chmod +x "$cl/.git/hooks/pre-commit" ;;
+            hook) mkdir -p "$cl/.git/hooks"; printf '#!/bin/sh\ntouch "%s/pwned"\n' "$scratch" > "$cl/.git/hooks/pre-commit"; chmod +x "$cl/.git/hooks/pre-commit" ;;
         esac
         run_wiki diff "$scratch/ans11/pages.json" "$cl"
         assert_eq "diff-exit $what" 2 "$rc"
@@ -1106,29 +1107,221 @@ diff_and_publish_name_an_unreachable_remote() {
     rm -rf "$cl"
 }
 
-generate_cannot_plant_what_diff_and_publish_would_push() {
-    local repo origin wbare cl before dir
+generate_cannot_plant_what_the_fresh_clone_would_push() {
+    local repo origin wbare cl fresh before dir targets envdump
     new_repo
     new_wiki
     before=$(wiki_head)
-    # The clone is a mktemp -d sibling of the scratch directory agy runs in, as in the skill.
+    # The clone stage reads is a mktemp -d sibling of the scratch directory agy runs in, as in the skill.
     cl=$(mktemp -d)
     run_wiki clone "$cl"
     dir=$(mktemp -d)
     run_wiki stage "$dir" "$cl"
-    AGY_STUB_MODE=pages-plant run_wiki generate "$dir"
+    # agy is unconfined: it is told the absolute paths of the repository and of the old clone.
+    targets="$scratch/targets"
+    printf '%s\n%s\n' "$repo" "$cl" > "$targets"
+    envdump="$scratch/agy-env"
+    AGY_STUB_MODE=pages-plant AGY_STUB_TARGET=$targets AGY_STUB_ENV_DUMP=$envdump run_wiki generate "$dir"
     assert_eq generate-exit 0 "$rc"
-    assert_eq planted yes "$([[ -f "$cl/Planted.md" && "$(git -C "$cl" log --format=%s -1)" == "agy was here" ]] && echo yes || echo no)"
-    # The answer is the agy stub's own, as a stand-in the diff accepts.
+    assert_eq planted yes "$([[ -f "$cl/Planted.md" && "$(git -C "$cl" log --format=%s -1)" == "agy was here" && -n "$(git -C "$cl" for-each-ref refs/replace)" ]] && echo yes || echo no)"
+    assert_eq repo-untouched "" "$(git -C "$repo" status --porcelain)"
+    # The documented sequence: a clone made after generate returned, the pages mirrored in, the diff, the publish.
     new_answer "$dir"
-    run_wiki diff "$dir/pages.json" "$cl"
-    assert_eq diff-exit 2 "$rc"
-    assert_eq diff-line 1 "$(grep -c '^codeo: ' <<< "$err")"
+    fresh=$(mktemp -d)
+    run_wiki clone "$fresh"
+    assert_eq clone-exit 0 "$rc"
+    run_wiki diff "$dir/pages.json" "$fresh"
+    assert_eq diff-exit 0 "$rc"
+    run_wiki publish "$fresh" --confirmed
+    assert_eq publish-exit 0 "$rc"
+    assert_eq files $'Home.md\nInstall.md\n_Sidebar.md\nnotes.txt' "$(git -C "$wbare" ls-tree --name-only master)"
+    assert_eq home "new home [[Install]]" "$(git -C "$wbare" show master:Home.md)"
+    assert_eq subjects $'docs(wiki): refresh from main at '"$(git -C "$repo" rev-parse --short origin/main)"$'\nseed' "$(git -C "$wbare" log --format=%s master)"
+    # The old clone, planted in, is still refused: nothing built from it is pushed.
     run_wiki publish "$cl" --confirmed
-    assert_eq publish-exit 2 "$rc"
-    assert_eq head-unchanged "$before" "$(wiki_head)"
-    assert_eq nothing-pushed "" "$(git -C "$wbare" ls-tree --name-only master | grep Planted || true)"
-    rm -rf "$cl" "$dir"
+    assert_eq old-publish-exit 2 "$rc"
+    rm -rf "$cl" "$fresh" "$dir"
+}
+
+diff_and_publish_refuse_a_planted_replace_ref_and_what_hides_one() {
+    local repo origin wbare cl before what h c t
+    new_repo
+    new_wiki
+    before=$(wiki_head)
+    # An answer whose Home is the text the replacement tree holds: with the ref honoured, git diff HEAD would not show Home.
+    pages_doc '[{"name":"Home","content":"hidden edit\n"},{"name":"Install","content":"i\n"},{"name":"_Sidebar","content":"[[Home]]\n[[Install]]\n"}]' "$scratch/ans30"
+    for what in replace grafts alternates other-branch tag; do
+        cl=$(mktemp -d)
+        run_wiki clone "$cl"
+        case "$what" in
+            replace)
+                h=$(git -C "$cl" rev-parse HEAD)
+                printf 'hidden edit\n' > "$cl/Home.md"
+                git -C "$cl" add Home.md
+                t=$(git -C "$cl" write-tree)
+                c=$(git -C "$cl" commit-tree "$t" -m replacement)
+                git -C "$cl" reset -q --hard "$h"
+                git -C "$cl" replace "$h" "$c"
+                ;;
+            grafts) mkdir -p "$cl/.git/info"; : > "$cl/.git/info/grafts" ;;
+            alternates) mkdir -p "$cl/.git/objects/info"; echo "$scratch" > "$cl/.git/objects/info/alternates" ;;
+            other-branch) git -C "$cl" branch side ;;
+            tag) git -C "$cl" tag planted ;;
+        esac
+        run_wiki diff "$scratch/ans30/pages.json" "$cl"
+        assert_eq "diff-exit $what" 2 "$rc"
+        assert_eq "diff-line $what" 1 "$(grep -c '^codeo: ' <<< "$err")"
+        assert_eq "diff-out $what" "" "$out"
+        run_wiki publish "$cl" --confirmed
+        assert_eq "publish-exit $what" 2 "$rc"
+        assert_eq "publish-line $what" 1 "$(grep -c '^codeo: ' <<< "$err")"
+        assert_eq "head $what" "$before" "$(wiki_head)"
+        rm -rf "$cl"
+    done
+}
+
+clone_keeps_the_engineers_template_hooks_out() {
+    local repo origin wbare cl tpl
+    new_repo
+    new_wiki
+    tpl="$scratch/template"
+    mkdir -p "$tpl/hooks"
+    printf '#!/bin/sh\nexit 1\n' > "$tpl/hooks/pre-commit"
+    chmod +x "$tpl/hooks/pre-commit"
+    cl=$(mktemp -d)
+    GIT_TEMPLATE_DIR=$tpl run_wiki clone "$cl"
+    assert_eq clone-exit 0 "$rc"
+    assert_eq no-hook no "$([[ -e "$cl/.git/hooks/pre-commit" ]] && echo yes || echo no)"
+    new_answer "$scratch/ans31"
+    GIT_TEMPLATE_DIR=$tpl run_wiki diff "$scratch/ans31/pages.json" "$cl"
+    assert_eq diff-exit 0 "$rc"
+    GIT_TEMPLATE_DIR=$tpl run_wiki publish "$cl" --confirmed
+    assert_eq publish-exit 0 "$rc"
+    rm -rf "$cl"
+}
+
+diff_writes_the_whole_diff_to_a_file_with_out() {
+    local repo origin wbare cl f
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans32"
+    f="$scratch/wiki.diff"
+    run_wiki diff "$scratch/ans32/pages.json" "$cl" --out "$f"
+    assert_eq exit 0 "$rc"
+    assert_eq stat-printed yes "$([[ "$out" == *"files changed"* ]] && echo yes || echo no)"
+    assert_eq diff-not-printed no "$([[ "$out" == *"+++ "* ]] && echo yes || echo no)"
+    assert_eq file-has-diff yes "$([[ "$(< "$f")" == *"+new home [[Install]]"* && "$(< "$f")" == *"new file mode"* ]] && echo yes || echo no)"
+    run_wiki diff "$scratch/ans32/pages.json" "$cl" --out
+    assert_eq usage 2 "$rc"
+    rm -rf "$cl"
+}
+
+diff_with_nothing_changed_writes_no_out_file() {
+    local repo origin wbare cl f
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    mkdir -p "$scratch/ans33"
+    printf 'Intro.\n\nHome: f\nOld: o\n_Sidebar: n\n' > "$scratch/ans33/pages.md"
+    jq -n '{summary:"s",pages:[{name:"Home",content:"old home\n"},{name:"Old",content:"gone soon\n"},{name:"_Sidebar",content:"old side\n"}]}' > "$scratch/ans33/pages.json"
+    f="$scratch/none.diff"
+    run_wiki diff "$scratch/ans33/pages.json" "$cl" --out "$f"
+    assert_eq exit 3 "$rc"
+    assert_eq no-file no "$([[ -e "$f" ]] && echo yes || echo no)"
+    rm -rf "$cl"
+}
+
+stage_refuses_a_page_list_without_home() {
+    local repo origin dir
+    new_repo
+    set_overlay $'Install: how\n_Sidebar: links'
+    dir="$scratch/stage-nohome"
+    run_wiki stage "$dir" --fresh
+    assert_eq exit 2 "$rc"
+    assert_eq line "codeo: the wiki page list has no Home page" "$err"
+    assert_eq nothing-written no "$([[ -e "$dir/pages.md" ]] && echo yes || echo no)"
+}
+
+check_does_not_read_links_inside_code() {
+    local repo origin dir body
+    new_repo
+    dir="$scratch/chk-code"
+    body='Use `[[ -f x ]]` inline.\n\n```bash\nif [[ -n \"$a\" ]]; then echo hi; fi\n```\n\n~~~\n[[Nowhere]]\n~~~\n\nSee [[Install]].'
+    pages_doc "[{\"name\":\"Home\",\"content\":\"$body\"},{\"name\":\"Install\",\"content\":\"i\"},{\"name\":\"_Sidebar\",\"content\":\"[[Home]]\"}]" "$dir"
+    run_wiki check "$dir/pages.json"
+    assert_eq exit 0 "$rc"
+    assert_eq err "" "$err"
+    # Prose outside the code is still checked.
+    body='```\nx\n```\n\nSee [[Nowhere]].'
+    pages_doc "[{\"name\":\"Home\",\"content\":\"$body\"},{\"name\":\"_Sidebar\",\"content\":\"[[Home]]\"}]" "$dir"
+    run_wiki check "$dir/pages.json"
+    assert_eq broken-exit 14 "$rc"
+    assert_eq broken-line "codeo: wiki pages refused — page Home links to [[Nowhere]], which is not in the answer" "$err"
+}
+
+check_refuses_bidirectional_controls() {
+    local repo origin dir c
+    new_repo
+    dir="$scratch/chk-bidi"
+    for c in '‪' '‮' '⁦' '⁩' '‎' '‏' '؜'; do
+        pages_doc "[{\"name\":\"Home\",\"content\":\"see${c}here\"},{\"name\":\"Install\",\"content\":\"i\"},{\"name\":\"_Sidebar\",\"content\":\"[[Home]]\"}]" "$dir"
+        run_wiki check "$dir/pages.json"
+        assert_eq "exit $c" 14 "$rc"
+        assert_eq "line $c" "codeo: wiki pages refused — page Home contains a bidirectional control character" "$err"
+    done
+}
+
+touched_refuses_when_the_docs_setting_cannot_be_read() {
+    local repo origin
+    new_repo
+    export GH_FILES="$scratch/files.txt"
+    printf 'src/a.sh\nREADME.md\n' > "$GH_FILES"
+    GH_BREAK="$repo/.codeo/config.json" run_wiki touched 7
+    assert_eq exit-nonzero yes "$([[ $rc -ne 0 ]] && echo yes || echo no)"
+    assert_eq no-offer "" "$out"
+    # The config reader names the cause, then touched names what it could not read.
+    assert_eq lines-are-codeo 0 "$(grep -vc '^codeo: ' <<< "$err" || true)"
+    assert_eq names-the-setting yes "$([[ "$err" == *"cannot read the docs directory"* ]] && echo yes || echo no)"
+}
+
+publish_names_git_own_commit_failure() {
+    local repo origin wbare cl before
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    before=$(wiki_head)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans34"
+    run_wiki diff "$scratch/ans34/pages.json" "$cl"
+    # A signing failure is not a missing identity: the line carries git's own words and no identity hint.
+    export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_1=commit.gpgsign GIT_CONFIG_VALUE_1=true GIT_CONFIG_KEY_2=gpg.program GIT_CONFIG_VALUE_2=false
+    run_wiki publish "$cl" --confirmed
+    point_wiki_at "$wbare"
+    assert_eq exit 1 "$rc"
+    assert_eq one-line 1 "$(grep -c '^codeo: ' <<< "$err")"
+    assert_eq git-words yes "$([[ "$err" == "codeo: cannot commit to the wiki clone — "*"gpg"* ]] && echo yes || echo no)"
+    assert_eq no-identity-hint no "$([[ "$err" == *"user.name"* ]] && echo yes || echo no)"
+    assert_eq head "$before" "$(wiki_head)"
+    rm -rf "$cl"
+}
+
+diff_and_publish_accept_the_clone_products_of_other_setups() {
+    local repo origin wbare cl before
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    git -C "$cl" config core.symlinks false
+    git -C "$cl" config extensions.worktreeConfig false
+    new_answer "$scratch/ans35"
+    run_wiki diff "$scratch/ans35/pages.json" "$cl"
+    assert_eq diff-exit 0 "$rc"
+    run_wiki publish "$cl" --confirmed
+    assert_eq publish-exit 0 "$rc"
+    rm -rf "$cl"
 }
 
 publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean() {
@@ -1294,6 +1487,7 @@ diff_shows_text_whatever_the_clone_attributes_say() {
     new_wiki
     cl=$(mktemp -d)
     run_wiki clone "$cl"
+    mkdir -p "$cl/.git/info"
     printf '*.md -diff\n' > "$cl/.git/info/attributes"
     new_answer "$scratch/ans21"
     run_wiki diff "$scratch/ans21/pages.json" "$cl"
@@ -1366,7 +1560,7 @@ diff_names_a_refused_path_without_control_characters() {
     rm -rf "$cl"
 }
 
-for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so clone_names_any_other_ls_remote_failure declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_three diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts diff_and_publish_refuse_a_clone_that_was_planted_in diff_and_publish_refuse_a_wiki_that_moved_since_the_clone diff_and_publish_name_an_unreachable_remote generate_cannot_plant_what_diff_and_publish_would_push publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean stage_names_a_failed_archive publish_names_a_failed_add stage_counts_the_sidebar_toward_the_cap touched_with_an_empty_plans_directory_still_offers check_refuses_control_characters_in_page_content diff_and_publish_refuse_a_clone_on_another_branch publish_pushes_to_the_branch_the_remote_head_names diff_and_publish_refuse_changes_beyond_top_level_pages diff_shows_text_whatever_the_clone_attributes_say diff_and_publish_accept_page_names_with_spaces_and_accents diff_and_publish_refuse_a_planted_rename diff_names_a_refused_path_without_control_characters; do
+for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so clone_names_any_other_ls_remote_failure declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_three diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts diff_and_publish_refuse_a_clone_that_was_planted_in diff_and_publish_refuse_a_wiki_that_moved_since_the_clone diff_and_publish_name_an_unreachable_remote generate_cannot_plant_what_the_fresh_clone_would_push publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean stage_names_a_failed_archive publish_names_a_failed_add stage_counts_the_sidebar_toward_the_cap touched_with_an_empty_plans_directory_still_offers check_refuses_control_characters_in_page_content diff_and_publish_refuse_a_clone_on_another_branch publish_pushes_to_the_branch_the_remote_head_names diff_and_publish_refuse_changes_beyond_top_level_pages diff_shows_text_whatever_the_clone_attributes_say diff_and_publish_accept_page_names_with_spaces_and_accents diff_and_publish_refuse_a_planted_rename diff_names_a_refused_path_without_control_characters diff_and_publish_refuse_a_planted_replace_ref_and_what_hides_one clone_keeps_the_engineers_template_hooks_out diff_writes_the_whole_diff_to_a_file_with_out diff_with_nothing_changed_writes_no_out_file stage_refuses_a_page_list_without_home check_does_not_read_links_inside_code check_refuses_bidirectional_controls touched_refuses_when_the_docs_setting_cannot_be_read publish_names_git_own_commit_failure diff_and_publish_accept_the_clone_products_of_other_setups; do
     case_desc=$c
     "$c"
 done

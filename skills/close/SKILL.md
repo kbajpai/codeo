@@ -557,8 +557,9 @@ is the container the message names.
     read `${CLAUDE_PLUGIN_ROOT}/skills/wiki/SKILL.md` and follow its steps 1-9 in place, EXCEPT the closing block at the end of its step 9: this skill's own step 17 block replaces it, and no closing block is printed mid-close. A no, or no answer, runs nothing
     and prints one line: `codeo: wiki not refreshed — run /codeo:wiki when you want it`.
     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <clone>`,
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <stage>` and
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <scratch>` (one call per
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <stage>`,
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <scratch>` and, when the wiki skill's step 6 made one,
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <fresh>` (one call per
     directory the step made, each its own `mktemp -d` under `$TMPDIR`) run on every exit of this step; it never keeps the lock, and a
     failure never changes whether step 16 runs. A re-run of `/codeo:close` after step 16 kept the
     lock goes through 13a again and asks again: a yes is a refresh, a no costs one line.

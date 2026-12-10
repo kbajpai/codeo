@@ -8,7 +8,8 @@
 #                                   write the generation input into <dir>, read from origin/<base> and never
 #                                   the working tree: source-readme.md, source-docs-<name>.md (the docs
 #                                   dir's top-level pages), source-skill-<name>.md (a skill's name and
-#                                   description) and pages.md (the page list). With <clone>, an existing wiki
+#                                   description) and pages.md (the page list; a list without Home is refused, exit 2).
+#                                   With <clone>, an existing wiki
 #                                   clone, each of its pages is copied to current-<Page>.md; --fresh copies
 #                                   none. A file the review input guard refuses is printed as
 #                                   "left out: <path> — <reason>" and not written. Writes under <dir> only.
@@ -17,7 +18,9 @@
 #                                   pages.md, never pages.json. Never calls agy.
 #   wiki.sh generate <dir>          one agy call (review.sh run wiki) over the files stage wrote; the manifest
 #                                   goes to stderr once and the answer to <dir>/pages.json. review.sh's exit codes
-#                                   10-15 and its "codeo: agy not run:" line pass through unchanged.
+#                                   10-15 and its "codeo: agy not run:" line pass through unchanged. agy is not
+#                                   confined: any clone that exists while it runs may have been changed, so the
+#                                   skill clones the wiki again after generate returns and diffs and publishes that one.
 #   wiki.sh check <pages.json>      exit 0 silent when the pages document may be written; otherwise exit 14 and
 #                                   one line "codeo: wiki pages refused — <first problem>". Reads the allowed
 #                                   names from pages.md beside the document, above any "## Guidance" heading.
@@ -25,18 +28,22 @@
 #                                   dir other than under the configured plans directory; exit 1 and print nothing when it does not; exit 2
 #                                   and one "codeo:" line when the file list cannot be read.
 #   wiki.sh clone <dir>             clone the wiki (remote= of settings) into <dir>, which must not exist or be
-#                                   empty. Exit 20 with one line only when git says the repository does not exist
+#                                   empty, with no hooks (--template=) and no tags. Exit 20 with one line only when git says the repository does not exist
 #                                   ("Repository not found"); any other ls-remote failure is exit 1 and a line.
 #   wiki.sh diff <pages.json> <clone>
 #                                   run check, then make the clone's top-level *.md files the answer's pages (a
 #                                   page not in the answer is deleted) and print the stat and the full diff, new
-#                                   files included. Exit 0 when something changed, else 3 and "wiki: no change";
+#                                   files included; with --out <file> the diff is written to <file> and only the stat
+#                                   is printed (nothing is written when nothing changed). Exit 0 when something
+#                                   changed, else 3 and "wiki: no change";
 #                                   any other failure is exit 1 with a "codeo:" line.
 #                                   Writes nothing outside the clone and nothing under its .git but the index.
 #                                   Before anything is written it verifies the clone (diff and publish alike): its
-#                                   config holds only an allow-list of keys, it has no hook, and its HEAD is the commit
+#                                   config holds only an allow-list of keys, it has no hook, no graft and no alternate
+#                                   object store, its refs are only its branch and origin's, and its HEAD is the commit
 #                                   the remote has now (asked with ls-remote, never read from the clone). Otherwise exit
-#                                   2 "the wiki clone moved or the wiki changed"; an unreachable remote is exit 1.
+#                                   2 "the wiki clone moved or the wiki changed"; an unreachable remote is exit 1. Every
+#                                   git call on the clone runs with GIT_NO_REPLACE_OBJECTS=1.
 #   wiki.sh publish <clone> --confirmed
 #                                   commit the clone's changes as "docs(wiki): refresh from <base> at <short sha>"
 #                                   with the identity git already has, push HEAD, print "wiki: published <n>
@@ -208,6 +215,11 @@ stage() {
 
     local list count
     list=$(page_list)
+    # check requires Home, so a list without it would spend an agy call on an answer that is then refused.
+    grep -qE '^[-*]?[[:space:]]*Home:[[:space:]]' <<< "$list" || {
+        echo "codeo: the wiki page list has no Home page" >&2
+        exit 2
+    }
     count=$(grep -cE '^[-*]?[[:space:]]*[A-Za-z0-9_.-]+:[[:space:]]' <<< "$list" || true)
     # check requires _Sidebar too, so it counts toward the cap whether or not the list names it.
     grep -qE '^[-*]?[[:space:]]*_Sidebar:[[:space:]]' <<< "$list" || count=$((count + 1))
@@ -283,7 +295,14 @@ check() {
     problem=$(jq -r --argjson allowed "$allowed" --argjson listed "$listed" --argjson max "$max_pages" --argjson maxbytes "$max_bytes" '
         def refuse_name: (.name | test("[/\\\\]|\\.\\.|^\\.|\\s"));
         def safe: gsub("\\p{Cc}"; "?");
-        def links: [.content | scan("\\[\\[([^\\]]*)\\]\\]")[0]];
+        # Links are read from the prose: a fenced block and an inline code span can show [[ ]] as code.
+        def prose: split("\n")
+            | reduce .[] as $l ({fence: null, out: []};
+                if .fence != null then (.fence as $f | if ($l | test("^\\s*" + $f)) then .fence = null else . end)
+                elif ($l | test("^\\s*(```|~~~)")) then .fence = ($l | capture("^\\s*(?<f>```|~~~)").f)
+                else .out += [$l] end)
+            | .out | join("\n") | gsub("`[^`\n]*`"; "");
+        def links: [.content | prose | scan("\\[\\[([^\\]]*)\\]\\]")[0]];
         if (type == "object" and (.pages | type) == "array"
             and all(.pages[]; type == "object" and (.name | type) == "string" and (.content | type) == "string")) | not
         then "the document is not JSON in the pages shape"
@@ -294,6 +313,7 @@ check() {
                 (.pages[] | select(.content | contains("\u0000")) | "page \(.name | safe) contains a NUL byte"),
                 (.pages[] | select(links | any(.[]; test("\\p{Cc}"))) | "page \(.name | safe) has a link containing a control character"),
                 (.pages[] | select(.content | test("[\u0001-\u0008\u000b-\u001f\u007f-\u009f]")) | "page \(.name | safe) contains a control character"),
+                (.pages[] | select(.content | test("[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]")) | "page \(.name | safe) contains a bidirectional control character"),
                 (.pages[] | select(.name == "") | "a page has an empty name"),
                 ($names | group_by(.)[] | select(length > 1) | "page name \(.[0] | safe) appears twice"),
                 (.pages[] | select(refuse_name) | "page name \(.name | safe) is not allowed"),
@@ -318,10 +338,12 @@ touched() {
         echo "codeo: cannot read the files of pull request $1" >&2
         exit 2
     }
-    docs=$(codeo_docs_dir)
+    # Under the caller's || this function runs with errexit off, so each setting is checked here: an empty value
+    # would read as the project root and offer a refresh for any Markdown change.
+    docs=$(codeo_docs_dir) || codeo_die "cannot read the docs directory from .codeo/config.json"
     docs=${docs%/}
     docs=${docs#./}
-    plans=$(codeo_plans_dir)
+    plans=$(codeo_plans_dir) || codeo_die "cannot read the plans directory from .codeo/config.json"
     plans=${plans%/}
     plans=${plans#./}
     while IFS= read -r f; do
@@ -383,7 +405,8 @@ clone() {
         exit 1
     fi
     rc=0
-    errs=$(net_git clone -q -- "$url" "$dir" 2>&1 > /dev/null) || rc=$?
+    # --template= keeps the engineer's init.templateDir hooks out, so a hook found later was planted; --no-tags keeps tags out.
+    errs=$(net_git clone -q --template= --no-tags -- "$url" "$dir" 2>&1 > /dev/null) || rc=$?
     [[ $rc -eq 0 ]] || {
         echo "codeo: cannot clone the wiki — $(first_line "$errs" "$rc")" >&2
         exit 1
@@ -468,8 +491,9 @@ require_clone() {
         key=${line%%=*}
         value=${line#*=}
         case "$key" in
-            core.repositoryformatversion | core.filemode | core.bare | core.logallrefupdates | core.ignorecase | core.precomposeunicode) ;;
-            remote.origin.fetch) ;;
+            core.repositoryformatversion | core.filemode | core.bare | core.logallrefupdates | core.ignorecase | core.precomposeunicode | core.symlinks) ;;
+            extensions.*) ;;
+            remote.origin.fetch | remote.origin.tagopt) ;;
             remote.origin.url) [[ "$value" == "$want" ]] || bad="the setting $key" ;;
             branch.*.remote | branch.*.merge) ;;
             user.* | init.*) ;;
@@ -487,6 +511,23 @@ require_clone() {
         exit 2
     }
     remote_head "$1"
+    # Only the wiki's own branch and what the clone fetched: a replace ref (or a graft, or an alternate object store)
+    # would make git show a tree that is not the commit's.
+    [[ ! -e "$1/.git/info/grafts" && ! -e "$1/.git/objects/info/alternates" ]] || {
+        echo "codeo: refusing the wiki clone $1: it has a graft or an alternate object store" >&2
+        exit 2
+    }
+    local ref
+    while IFS= read -r ref; do
+        [[ -n "$ref" ]] || continue
+        case "$ref" in
+            "refs/heads/$remote_branch" | refs/remotes/origin/*) ;;
+            *)
+                echo "codeo: refusing the wiki clone $1: it has the ref $(printf '%s' "$ref" | LC_ALL=C tr '[:cntrl:]' '?')" >&2
+                exit 2
+                ;;
+        esac
+    done < <(git -C "$1" for-each-ref --format='%(refname)')
     cur=$(git -C "$1" symbolic-ref --short -q HEAD 2> /dev/null || true)
     [[ "$cur" == "$remote_branch" ]] || {
         echo "codeo: the wiki clone is on ${cur:-no branch}, not the wiki's own branch $remote_branch — run /codeo:wiki again" >&2
@@ -499,8 +540,20 @@ require_clone() {
 }
 
 diff_pages() {
-    [[ $# -eq 2 ]] || usage
-    local doc=$1 clone=$2 n f
+    local doc='' clone='' out='' n f
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --out)
+                [[ $# -ge 2 && -n "$2" && -z "$out" ]] || usage
+                out=$2
+                shift
+                ;;
+            *) if [[ -z "$doc" ]]; then doc=$1; elif [[ -z "$clone" ]]; then clone=$1; else usage; fi ;;
+        esac
+        shift
+    done
+    [[ -n "$doc" && -n "$clone" ]] || usage
+    export GIT_NO_REPLACE_OBJECTS=1
     check "$doc"
     require_clone "$clone"
     # Names are validated by check: no slash, no "..", no leading dot, no whitespace.
@@ -518,7 +571,11 @@ diff_pages() {
     fi
     f=$(git -C "$clone" --no-pager diff --no-ext-diff --no-textconv --text --stat HEAD) || codeo_die "cannot diff the wiki clone $clone"
     printf '%s\n\n' "$f"
-    git -C "$clone" --no-pager diff --no-ext-diff --no-textconv --text HEAD || codeo_die "cannot diff the wiki clone $clone"
+    if [[ -n "$out" ]]; then
+        git -C "$clone" --no-pager diff --no-ext-diff --no-textconv --text HEAD > "$out" || codeo_die "cannot write the diff of the wiki clone $clone to $out"
+    else
+        git -C "$clone" --no-pager diff --no-ext-diff --no-textconv --text HEAD || codeo_die "cannot diff the wiki clone $clone"
+    fi
 }
 
 publish() {
@@ -530,12 +587,13 @@ publish() {
         esac
     done
     [[ -n "$clone" ]] || usage
+    export GIT_NO_REPLACE_OBJECTS=1
     [[ $confirmed -eq 1 ]] || {
         echo "codeo: publishing the wiki needs --confirmed, after the engineer has seen the diff and said yes" >&2
         exit 2
     }
     require_clone "$clone"
-    local base short errs count
+    local base short errs count hint
     base=$(codeo_base_branch)
     short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short "origin/$base" 2> /dev/null) \
         || short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short HEAD) || codeo_die "cannot name the project commit"
@@ -544,7 +602,10 @@ publish() {
     if ! git -C "$clone" diff --cached --quiet; then
         # useConfigOnly: the identity git is configured with, never one guessed from the host name.
         errs=$(git -C "$clone" -c user.useConfigOnly=true commit -q -m "docs(wiki): refresh from $base at $short" 2>&1) || {
-            echo "codeo: cannot commit to the wiki clone (is user.name and user.email set?) — $(first_line "$errs")" >&2
+            hint=
+            [[ "$errs" != *[Uu]ser.name* && "$errs" != *[Uu]ser.email* && "$errs" != *"empty ident"* && "$errs" != *"tell me who you are"* && "$errs" != *"unable to auto-detect"* ]] \
+                || hint=" (is user.name and user.email set?)"
+            echo "codeo: cannot commit to the wiki clone$hint — $(first_line "$errs")" >&2
             exit 1
         }
     else

@@ -90,6 +90,18 @@ pre=$(awk '/^## Workflow/{f=1} /^0\. \*\*/{f=0} f' "$skill")
 need "$pre" "the preamble" '`<clone>`, `<stage>` and `<scratch>`' 'each its own `mktemp -d`' 'only the log files'
 [[ $pre != *'in it a `clone`'* ]] || check_fail "the preamble makes clone and stage inside <scratch>; wiki.sh clean refuses a directory not directly under TMPDIR"
 need "$s9" "step 9" 'clean <scratch>'
+need "$s9" "step 9" 'clean <fresh>'
+# agy is unconfined: diff and publish run on a clone made after generate, never on the one agy could reach.
+need "$pre" "the preamble" '`<fresh>`' 'nothing is ever diffed or published from it'
+need "$s6" "step 6" 'wiki.sh" clone <fresh>' 'wiki.sh" diff <stage>/pages.json <fresh> --out <scratch>/wiki.diff' 'leave `<clone>` alone'
+[[ $s6 != *'<clone>`.'*'diff <stage>/pages.json <clone>'* ]] || check_fail "step 6 still diffs the clone agy could reach"
+[[ $s8 != *'publish <clone>'* ]] || check_fail "step 8 publishes the clone agy could reach"
+need "$s7" "step 7" '<scratch>/wiki.diff' 'whole of' 'before asking'
+need "$s8" "step 8" 'publish <fresh> --confirmed'
+# One line for an agy failure: step 4 prints it, step 9 does not print it again.
+need "$s4" "step 4" 'print it, once, here'
+need "$s9" "step 9" 'not printed again' 'line step 4 printed'
+[[ $s9 != *"the failure's \`codeo:\` line"* ]] || check_fail "step 9 prints the failure line again"
 
 # Guidance cannot be read as a page name by check.
 need "$s8" "step 8" '## Guidance for this regeneration' 'a hyphen and a space'

@@ -500,7 +500,14 @@ run() {
     if list_brain > "$brain_before" 2> /dev/null; then
         brain_listed=1
     fi
-    (cd "$scratch" && exec ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
+    # agy is not confined, so its environment names no codeo variable (CODEO_PROJECT_ROOT and CODEO_STATE_DIR hold the
+    # repository's absolute path) and not the directory this call started in (OLDPWD, which the cd below sets).
+    local -a strip=(-u OLDPWD)
+    local var
+    while IFS= read -r var; do
+        [[ "$var" != CODEO_* ]] || strip+=(-u "$var")
+    done < <(compgen -e)
+    (cd "$scratch" && exec env "${strip[@]}" ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
     child=$!
     wait "$child" || rc=$?
     # timeout kills only its direct child: end the whole group, so no descendant outlives the call.

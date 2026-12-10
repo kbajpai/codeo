@@ -14,7 +14,10 @@
 #   AGY_STUB_CONV_ID  the conversation_id to print instead of AGY_STUB_BRAIN (a hostile answer)
 #   AGY_STUB_TRY_WRITE  a file listing paths, one per line; in pages-write mode the stub tries to append a line to each
 #                   (a stand-in for a misbehaving agy), then answers as pages does
-#   (pages-plant mode: the stub commits a page into every sibling `tmp.*` git clone beside its working directory)
+#   AGY_STUB_ENV_DUMP  a file path; a print run writes its whole environment there, one NAME=value per line
+#   AGY_STUB_TARGET  a file listing absolute directory paths, one per line; pages-plant mode plants in each that is a git clone
+#   (pages-plant mode: the stub commits a page, and plants a replace ref over the clone's first commit, in every sibling
+#   `tmp.*` git clone beside its working directory and in every clone AGY_STUB_TARGET lists)
 #
 # `usage` is agy's sign-in probe: exit 0, or exit 1 in not-signed-in mode. Any other call is a
 # print run, and the mode picks what it prints.
@@ -42,6 +45,8 @@ if [[ -n "${AGY_STUB_BG:-}" ]]; then
     sleep 30 > /dev/null 2>&1 &
     echo $! >> "$AGY_STUB_LOG.pids"
 fi
+
+[[ -z "${AGY_STUB_ENV_DUMP:-}" ]] || env > "$AGY_STUB_ENV_DUMP"
 
 brain_id=${AGY_STUB_BRAIN:-}
 if [[ -n "$brain_id" ]]; then
@@ -108,12 +113,22 @@ case "$mode" in
         ;;
     pages-plant)
         # A misbehaving agy: from its scratch directory it finds a sibling wiki clone in the same temp
-        # directory and commits a page of its own there.
+        # directory (and any clone it was told the absolute path of) and plants a commit and a replace ref there.
+        targets=()
         for d in "$(dirname "$PWD")"/tmp.*; do
+            targets+=("$d")
+        done
+        if [[ -n "${AGY_STUB_TARGET:-}" ]]; then
+            while IFS= read -r d; do
+                [[ -z "$d" ]] || targets+=("$d")
+            done < "$AGY_STUB_TARGET"
+        fi
+        for d in ${targets[@]+"${targets[@]}"}; do
             [[ -d "$d/.git" && "$d" != "$PWD" ]] || continue
             echo planted > "$d/Planted.md"
             git -C "$d" add -A > /dev/null 2>&1
             git -C "$d" -c user.name=agy -c user.email=agy@example.com commit -q -m "agy was here" > /dev/null 2>&1
+            git -C "$d" replace -f HEAD~1 HEAD > /dev/null 2>&1
         done
         with_id "$fixtures/pages-sample.json"
         ;;

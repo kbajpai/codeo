@@ -115,6 +115,21 @@ containment_agy_is_handed_neither_the_repo_nor_the_wiki_clone() {
     assert_eq not-the-clone yes "$([[ "$(head -n1 "$log")" != "$(cd "$wiki" && pwd -P)" ]] && echo yes || echo no)"
 }
 
+# agy is unconfined, so what review.sh can guarantee is what it hands over: no CODEO_* variable (they name the
+# repository's absolute path) and no OLDPWD, and a working directory that holds only the staged input.
+agy_environment_holds_no_codeo_variable_and_no_repo_path() {
+    local repo work log dump top
+    new_repo "$stub"
+    dump="$work/env"
+    top=$(cd "$repo" && pwd -P)
+    CODEO_EXTRA_SETTING=1 AGY_STUB_MODE=pages AGY_STUB_LOG=$log AGY_STUB_ENV_DUMP=$dump run_split run wiki "$work/source-a.md" "$work/pages.md"
+    assert_eq exit 0 "$rc"
+    assert_eq dumped yes "$([[ -s "$dump" ]] && echo yes || echo no)"
+    assert_eq no-codeo-variable "" "$(grep '^CODEO_' "$dump" || true)"
+    assert_eq no-repo-path "" "$(grep -F -e "$repo" -e "$top" "$dump" || true)"
+    assert_eq cwd-listing $'.\n./input\n./input/pages.md\n./input/source-a.md' "$(sed -n '/^\.$/,$p' "$log")"
+}
+
 # fake_answer <json>: a command that prints the JSON, as agy would; sets stub_cmd.
 fake_answer() {
     stub_cmd="$scratch/fake-$RANDOM"
@@ -202,7 +217,7 @@ unknown_point_names_wiki() {
     assert_eq line "codeo: unknown review point: nope (use qc, plan, issue, triage or wiki)" "$err"
 }
 
-for c in manifest_prints_the_files_and_never_calls_agy run_prints_the_pages_and_runs_in_plan_mode_outside_the_repo containment_agy_is_handed_neither_the_repo_nor_the_wiki_clone repo_context_true_never_exports_the_repository_for_wiki wrong_shaped_pages_exit_14 failure_modes_keep_their_exit_codes_and_lines guards_refuse_like_any_point unknown_point_names_wiki; do
+for c in manifest_prints_the_files_and_never_calls_agy run_prints_the_pages_and_runs_in_plan_mode_outside_the_repo containment_agy_is_handed_neither_the_repo_nor_the_wiki_clone agy_environment_holds_no_codeo_variable_and_no_repo_path repo_context_true_never_exports_the_repository_for_wiki wrong_shaped_pages_exit_14 failure_modes_keep_their_exit_codes_and_lines guards_refuse_like_any_point unknown_point_names_wiki; do
     case_desc=$c
     "$c"
 done
