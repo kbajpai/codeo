@@ -390,28 +390,42 @@ clone() {
     }
 }
 
-# remote_head <clone>: prints the commit the wiki's own remote has at HEAD, asked of the remote and never
-# read from the clone; an unreachable remote is a failure of its own.
+# remote_head <clone>: sets remote_sha and remote_branch to the commit and the branch the wiki's own remote has at HEAD,
+# asked of the remote (ls-remote --symref) and never read from the clone; an unreachable remote is a failure of its own.
 remote_head() {
-    local out rc=0 sha
-    out=$(net_git -C "$1" ls-remote origin HEAD 2>&1) || rc=$?
+    local out rc=0
+    out=$(net_git -C "$1" ls-remote --symref origin HEAD 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || {
         echo "codeo: cannot read the wiki's head — $(first_line "$out" "$rc")" >&2
         exit 1
     }
-    sha=$(awk '$2 == "HEAD" { print $1; exit }' <<< "$out")
-    [[ "$sha" =~ ^[0-9a-f]{40,64}$ ]] || {
-        echo "codeo: cannot read the wiki's head — the remote lists no HEAD" >&2
+    remote_sha=$(awk '$2 == "HEAD" && $1 != "ref:" { print $1; exit }' <<< "$out")
+    remote_branch=$(awk '$1 == "ref:" && $3 == "HEAD" { sub("^refs/heads/", "", $2); print $2; exit }' <<< "$out")
+    [[ "$remote_sha" =~ ^[0-9a-f]{40,64}$ && -n "$remote_branch" ]] || {
+        echo "codeo: cannot read the wiki's head — the remote names no HEAD commit or branch" >&2
         exit 1
     }
-    echo "$sha"
+}
+
+# only_pages <clone>: refuses a clone whose changed paths (tracked or not) are anything but top-level *.md files.
+only_pages() {
+    local st line path
+    st=$(git -C "$1" status --porcelain --untracked-files=all 2> /dev/null) || codeo_die "cannot read the status of the wiki clone $1"
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        path=${line:3}
+        [[ "$path" =~ ^[^/\"]+\.md$ ]] || {
+            echo "codeo: the wiki clone has a change beyond top-level pages: $path" >&2
+            exit 2
+        }
+    done <<< "$st"
 }
 
 # require_clone <path>: the path is a clone of this project's wiki that nothing has planted anything in, and its
 # HEAD is the commit the wiki has now. What agy's run could have planted shows in neither the diff nor the
 # pages: a commit, a config entry (a push URL, a url.*.pushInsteadOf, an include) or a hook.
 require_clone() {
-    local real root want have key value bad line
+    local real root want have key value bad line cur
     [[ -d "$1/.git" && ! -L "$1" ]] || {
         echo "codeo: not a wiki clone: $1" >&2
         exit 2
@@ -458,8 +472,13 @@ require_clone() {
         echo "codeo: refusing the wiki clone $1: it has no HEAD" >&2
         exit 2
     }
-    want=$(remote_head "$1") || exit $?
-    [[ "$have" == "$want" ]] || {
+    remote_head "$1"
+    cur=$(git -C "$1" symbolic-ref --short -q HEAD 2> /dev/null || true)
+    [[ "$cur" == "$remote_branch" ]] || {
+        echo "codeo: the wiki clone is on ${cur:-no branch}, not the wiki's own branch $remote_branch — run /codeo:wiki again" >&2
+        exit 2
+    }
+    [[ "$have" == "$remote_sha" ]] || {
         echo "codeo: the wiki clone moved or the wiki changed since it was cloned — run /codeo:wiki again" >&2
         exit 2
     }
@@ -476,15 +495,16 @@ diff_pages() {
         jq -j --arg n "$n" '.pages[] | select(.name == $n) | .content' "$doc" > "$clone/$n.md" || codeo_die "cannot write $n.md into $clone"
     done < <(jq -r '.pages[].name' "$doc")
     git -C "$clone" add -N -- . 2> /dev/null || true
+    only_pages "$clone"
     # No change is exit 3; a failed git call is a failure (exit 1), never read as "no change".
     f=$(git -C "$clone" status --porcelain 2> /dev/null) || codeo_die "cannot read the status of the wiki clone $clone"
     if [[ -z "$f" ]]; then
         echo "wiki: no change"
         return 3
     fi
-    f=$(git -C "$clone" --no-pager diff --no-ext-diff --stat HEAD) || codeo_die "cannot diff the wiki clone $clone"
+    f=$(git -C "$clone" --no-pager diff --no-ext-diff --no-textconv --text --stat HEAD) || codeo_die "cannot diff the wiki clone $clone"
     printf '%s\n\n' "$f"
-    git -C "$clone" --no-pager diff --no-ext-diff HEAD || codeo_die "cannot diff the wiki clone $clone"
+    git -C "$clone" --no-pager diff --no-ext-diff --no-textconv --text HEAD || codeo_die "cannot diff the wiki clone $clone"
 }
 
 publish() {
@@ -505,6 +525,7 @@ publish() {
     base=$(codeo_base_branch)
     short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short "origin/$base" 2> /dev/null) \
         || short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short HEAD) || codeo_die "cannot name the project commit"
+    only_pages "$clone"
     git -C "$clone" add -A || codeo_die "cannot stage the pages in the wiki clone"
     if ! git -C "$clone" diff --cached --quiet; then
         # useConfigOnly: the identity git is configured with, never one guessed from the host name.
@@ -517,7 +538,7 @@ publish() {
         return 3
     fi
     local rc=0
-    errs=$(net_git -C "$clone" push -q origin HEAD 2>&1) || rc=$?
+    errs=$(net_git -C "$clone" push -q origin "HEAD:refs/heads/$remote_branch" 2>&1) || rc=$?
     [[ $rc -eq 0 ]] || {
         # Undo the commit, keeping the pages, so the clone is at the wiki's head again and a retry starts clean.
         git -C "$clone" reset -q --soft HEAD^ 2> /dev/null || true
