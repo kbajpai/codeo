@@ -5,6 +5,7 @@
 #   troubleshooting  docs/troubleshooting.md has an entry for each of the six failure causes
 #   manifest         docs/review-engine.md describes the manifest step, and its Limits section holds the same-user limit
 #   handoff          docs/handoff.md says the agy review is not a subagent
+#   roles            the map and spec-test roles are documented in review-engine.md, skills.md and dossier.md
 #
 #   bash tests/review-docs.test.sh
 #
@@ -92,7 +93,7 @@ privacy() {
     for want in '`$INVARIANTS` file' 'issue draft (`draft.md`)' "triage's short quotes and open-issue titles" 'No dossier file and no whole dossier section is passed' 'refuses any file with a dossier header'; do
         grep -qF -- "$want" <<< "$section" || fail privacy "the Privacy section does not list [$want]"
     done
-    [[ $(grep -c 'Has no review point, so it never runs on agy' docs/skills.md) -eq 7 ]] || fail skills "docs/skills.md does not carry the no-review-point bullet for all seven skills"
+    [[ $(grep -c 'Has no review point, so it never runs on agy' docs/skills.md) -eq 5 ]] || fail skills "docs/skills.md does not carry the no-review-point bullet for exactly the five skills with no agy role"
     grep -qF 'inherits the session' "$page" || fail limits "$page does not say agy inherits the session's environment variables"
     grep -qF 'whether codeo hands agy a copy of the committed tree at `HEAD`' <(tr '\n' ' ' < docs/configuration.md | sed 's/Whether/whether/') || fail repocontext "docs/configuration.md does not describe repoContext as a copy handed to agy"
     if grep -rqF 'lets agy read the repository' lib/env.sh docs/configuration.md; then fail repocontext "repoContext is still described as letting agy read the repository"; fi
@@ -171,7 +172,31 @@ limits_match_boundary_findings() {
     grep -qF 'fails open' <<< "$deferred" || fail limits_match_boundary_findings "Deferred work does not say which prerequisite the findings settle (the hook fails open)"
 }
 
-for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings; do "$c"; done
+roles() {
+    local section
+    grep -qxF '## Roles beyond review' "$page" || fail roles "$page has no heading '## Roles beyond review'"
+    section=$(awk '/^## Roles beyond review/{f=1;next}/^## /{f=0}f' "$page")
+    for want in 'agy map' 'agy tests' 'review.agy.mapRepos' 'spec-tests.sh' 'sequenceDiagram' 'an extra layer and not a boundary'; do
+        grep -qF -- "$want" <<< "$section" || fail roles "the Roles beyond review section does not name [$want]"
+    done
+    grep -qF 'release-note' <<< "$section" || fail roles "the Roles beyond review section does not say the release-note role is not built"
+    grep -qF 'agy only ever reviews' "$page" && fail roles "$page still says agy only ever reviews"
+    grep -qF '[Roles beyond review](#roles-beyond-review)' "$page" || fail roles "$page has no Contents row for Roles beyond review"
+    section=$(awk '/^## Privacy/{f=1;next}/^## /{f=0}f' "$page")
+    grep -qF 'whole committed tree' <<< "$section" || fail roles "the Privacy section does not say the map sends the whole committed tree"
+    grep -qF 'mapRepos' <<< "$section" || fail roles "the Privacy section does not say the map sends each mapRepos entry"
+    for sk in init implement; do
+        section=$(awk -v s="## $sk" '$0==s{f=1;next}/^## /{f=0}f' docs/skills.md)
+        grep -qF 'one agy role' <<< "$section" || fail roles "docs/skills.md $sk does not say it has one agy role"
+    done
+    section=$(awk '$0=="## init"{f=1;next}/^## /{f=0}f' docs/skills.md)
+    grep -qF '`agy map`' <<< "$section" || fail roles "docs/skills.md init does not name its cue agy map"
+    section=$(awk '$0=="## implement"{f=1;next}/^## /{f=0}f' docs/skills.md)
+    grep -qF '`agy tests`' <<< "$section" || fail roles "docs/skills.md implement does not name its cue agy tests"
+    grep -qF '## Context map' docs/dossier.md || fail roles "docs/dossier.md does not name the optional ## Context map section of init.md"
+}
+
+for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings roles; do "$c"; done
 
 [[ $failed -eq 0 ]] || exit 1
 echo "all cases passed"

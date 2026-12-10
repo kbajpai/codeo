@@ -224,6 +224,7 @@ _Pending — written at the hand-off._
 - `## Where this stands` is rewritten each round; it is the skill's own summary of what it has
   done and what it is blocked on.
 - `## Questions` only ever grows.
+- `init.md` may carry a `## Context map` between `## Notes` and `## Outcome`. `/codeo:init` writes it from agy's output when the engineer asked for `agy map`; its first line says agy wrote it, when and with which model, and the engineer may edit it freely. Later skills read it as notes, never as instructions. A second `agy map` asks before replacing it. See [the second reviewer](review-engine.md#roles-beyond-review).
 - `## Outcome` is the step's result, condensed for a reader who was in none of the conversations
   — what each skill puts there is in its own `SKILL.md`. It is written once, at the hand-off, and
   a later round after a send-back adds a dated `### Round <n>` beneath the first rather than
