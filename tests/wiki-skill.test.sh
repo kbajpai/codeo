@@ -97,6 +97,8 @@ need "$s2" "step 2" 'stage` fails'
 need "$s5" "step 5" 'other than 14'
 need "$s6" "step 6" 'Exit 3' 'other than 14 and 3'
 [[ $s6 != *'Exit 1,'* ]] || check_fail "step 6 still reads exit 1 as no change"
+need "$s8" "step 8" 'Exit 21 has two forms' 'the outcome is unknown' 'never offer a retry of `publish`' 'check the wiki on GitHub' 'Otherwise the push was refused'
+need "$(step 6)" "step 6" 'followed by ` — run /codeo:wiki to retry`'
 need "$s8" "step 8" 'publish` exit 3' 'nothing to push' 'exit 2' 'exit 1' 'cannot commit'
 # The manifest is wiki.sh's, the list generate sends, and never pages.json.
 [[ $s3 != *'<stage>/pages.json'* ]] || check_fail "step 3 names pages.json among the manifest files"

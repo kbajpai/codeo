@@ -117,7 +117,7 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    `wiki: no change`: say so, clean up (step 9) and stop. Exit 14: as step 5. Any exit other than 14 and 3 (and 0),
    exit 1 included: the general rule above (line, retry suffix, step 9). Exit 2 with `the wiki clone
    moved or the wiki changed since it was cloned` means the wiki is not where the clone was made:
-   go to step 9 and stop; a fresh `/codeo:wiki` starts again from the wiki as it is.
+   print its line followed by ` — run /codeo:wiki to retry`, go to step 9 and stop; a fresh `/codeo:wiki` starts again from the wiki as it is.
 
 7. **Show the diff, and the notes beside it.** Read the whole of `<scratch>/wiki.diff` (a first publish of
    several pages can be longer than one tool result shows; read it in parts until the end) and show all of
@@ -133,7 +133,11 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
      <!-- rule: wiki-03 -->
      Nothing is pushed without a *publish* answer given after the diff was shown; the push is
      `wiki.sh publish --confirmed` and nothing else pushes.
-     Exit 21 means the push was refused: print the line. When the cause is transient (a network
+     Exit 21 has two forms; read the printed line. When it says the outcome is unknown (`the wiki push
+     failed and the wiki could not be asked what it holds`), the commit is kept and the wiki may have been
+     updated: never offer a retry of `publish` (it would fail with exit 2 or 3); print the line, tell the
+     engineer to check the wiki on GitHub, go to step 9 and stop; a fresh `/codeo:wiki` starts again.
+     Otherwise the push was refused: print the line. When the cause is transient (a network
      failure, a time-out) offer *retry*, which runs `publish` again (never `diff`, which now says no
      change), or *stop*. When the remote rejected the push because the wiki moved (git's line says
      `rejected`, `fetch first` or `non-fast-forward`) a retry fails the same way: go to step 9; only a
