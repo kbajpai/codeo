@@ -177,6 +177,31 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 
 **Checks run:** the implementer's whole `bash tests/run.sh` on the final tree (`51f5eb7`): all cases passed, exit 0.
 
+### Round 8 — 2026-12-10
+
+(send-back from qc.md round 7)
+
+| | |
+|---|---|
+| Commits | `46f2771` (L1-L7) |
+| Build | suite `shell` build is `true`: ran, exit 0 |
+| Review | task review of `46f2771`: L1-L7 all ✅, no Critical or Important finding, four Minor |
+
+`sync-main.sh` reported that the branch already contains `origin/main`; nothing to merge or re-check.
+
+**Fixed** (each with a test written first and seen failing):
+- L1 (blocking): step 4 of the wiki skill is a numbered order, each item its own call — the fingerprint, then the direct hash, then `generate` in the background, then the wait, then the hash again and the comparison, then `fingerprint-check` — and opens by saying both baselines are taken before agy starts. `tests/wiki-skill.test.sh` compares the line positions of the verbs in step 4 and fails when the order is swapped.
+- L2: `fingerprint` gains an `untracked` item (the contents of untracked, non-ignored files, `.claude/settings.local.json` left out) and a `state` item (every file under `.codeo/`, by name and content); both are required keys of a baseline and covered by the digest, so a baseline from an earlier run now exits 2. docs/wiki.md, docs/troubleshooting.md and the header comment list both, and docs/wiki.md says the engineer must not edit the checkout during the generate window.
+- L3: docs/wiki.md and docs/troubleshooting.md state the push-URL rule as the code applies it (equal to the fetch URL, or the same wiki over the three github.com forms; a fetch URL the engineer's own config points at another host is accepted when the push URL equals it).
+- L4: `check` maps spaces to `-` and strips `#…` in links, so `[[Getting started]]`, `[[Troubleshooting#Some section]]` and `[[Text|Page#x]]` are accepted; unknown pages and control characters are still refused.
+- L5: the close's failure lines end "run /codeo:wiki from the home checkout to retry"; the wiki skill says which suffix applies when. L6: step 13a states that the refresh holds any lease and the lock while it runs; no reordering. L7: the plugin root comes from `CODEO_PLUGIN_ROOT`, the script's own location, and the plugin-copy tests run the copy's own script.
+
+**Deviations:** none. `lib/wiki/prompt.txt` is unchanged because it only asks for `[[Page]]` links and restricts nothing.
+
+**Deferred minors:** a `.codeo` that is itself a symlink, and symlinks inside `.codeo`, are not followed by the `state` item; hashing costs about 3 ms per untracked file (3000 files take about 10 s, run twice per refresh); a file something else appends to during the generate window now trips the check on a content change, not only on appearing or disappearing. The first whole-suite run of this round failed once in `live-signal.test.sh` (`hook_two_simultaneous_hooks_take_once`), which the implementer reads as a timing race under load unrelated to this change (3 of 3 alone, and the rerun passed).
+
+**Checks run:** the implementer's whole `bash tests/run.sh` on the final tree: all cases passed, exit 0.
+
 ## Log
 
 - 2026-12-09 — implemented plan Tasks 1-9; Task 10 left to the engineer · cost: codeo 1.1.0 · 0m · sonnet-5-5 15k in + 608k cached / 3k out
@@ -186,3 +211,4 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 - 2026-12-10 — round 5: QC round 4 findings fixed · cost: codeo 1.1.0 · 36m · sonnet-5-5 488k in + 12.5M cached / 85k out
 - 2026-12-10 — round 6: QC round 5 findings fixed · cost: codeo 1.1.0 · 44m · sonnet-5-5 281k in + 13.6M cached / 75k out
 - 2026-12-10 — round 7: merged origin/main, QC round 6 findings fixed · cost: codeo 1.1.0 · 29m · sonnet-5-5 283k in + 14.8M cached / 64k out
+- 2026-12-10 — round 8: QC round 7 findings fixed · cost: codeo 1.1.0 · 31m · opus-5-5 245k in + 289k cached / 732 out · sonnet-5-5 279k in + 10M cached / 51k out
