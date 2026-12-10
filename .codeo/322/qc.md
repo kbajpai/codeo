@@ -568,6 +568,54 @@ Reviewer questions set aside ("Declined to judge"): notes refs, `.git/info/graft
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 10 — 2026-12-10
+
+Graded base: af7cb5595737773dfed72485bcb0baf3b2a3aec3
+
+Sync: `sync-main: the branch already contains origin/main` (no `Behind:` line). Round 9's findings N1-N9 were re-checked by this pass.
+
+**Commands run, with output**
+- `scope.sh origin/main HEAD` → `suite.shell=true`.
+- Build: suite `shell` build is `true` → exit 0.
+- Test: `bash tests/run.sh` (suite `shell`) → `all cases passed`, `exit=0`. The engineer's global git config was identical before and after the run (`git config --global --get core.hooksPath` prints nothing).
+- `overlap.sh 322` → no overlap; `overlap.sh --outside 322` → `docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh`, `tests/skills.test.sh` (F7; the plan's to record).
+- Overlay points `qc invariants-extra`, `qc wiki-rules` → exit 3 (none). No `$ENV_RESOURCE`, no invariants file.
+- Read here: docs/troubleshooting.md lines 229-233 (N10) and the `check` jq filter at scripts/wiki.sh ~428 (N11).
+
+**Round 9 findings** N1 (blocking in round 9) — fixed by c8f6ac6: an `index` item hashes `git ls-files -v -s` and the content of tracked files flagged `skip-worktree` or `assume-unchanged`; the reviewer set each flag before and during the run and edited the hidden file → exit 22. N2 (blocking in round 9) — fixed by c8f6ac6 and 4514cd6: the global `core.hooksPath` read follows `include.path`, `includeIf` and the XDG config; the reviewer saw exit 22 for a hook planted through a global include, an XDG include and a file created during the run. N3-N9 fixed by c8f6ac6 and 4514cd6 (the ignored-directory walk is bounded: about 1.0 s with a 2000-file `.venv` and a 2000-file `node_modules`, and churn in them does not refuse; list continuations are read for links; the right-hand side of `[[A|B]]` is the target; the fsmonitor and credentials rows).
+
+**Acceptance criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| After a merge that changes `docs/`, `/codeo:close` offers to refresh the wiki and shows the diff | `skills/close/SKILL.md` step 13a, `tests/close-skill.test.sh`, `tests/wiki.test.sh` `touched_*` | met |
+| With a yes the pages are pushed; with a no nothing is pushed | `publish_commits_and_pushes_when_confirmed`, `publish_without_confirmed_pushes_nothing`, `publish_refuses_pages_other_than_the_diff_showed`; the reviewer ran clone, diff and publish under a global `core.hooksPath` with 8 marker hooks and a global `core.fsmonitor` command: publish without `--confirmed` or `--tree` exits 2, with the tree id it publishes, and no client hook ran on the clone | met |
+| A merge that touches no `docs/` file does not trigger the step | `tests/wiki.test.sh` `touched_*` cases | met |
+| The wiki has user-facing pages (Home, a quickstart, skills, troubleshooting) and a `_Sidebar` | `.codeo/overlays/wiki.md` lists the pages; `wiki.sh check` and `stage` require Home and `_Sidebar` | not yet checkable — nothing is generated yet |
+| agy runs against a scratch copy and cannot modify the repo or the wiki clone; a test proves it with a stubbed agy | judged per Q2: the stub-agy cases and the reviewer's battery cover every place docs/wiki.md lists (hooks, global and XDG config and their includes, index flags, ignore and attributes files, the untracked and nested-repository files, `.codeo`, tags, the stash, the plugin root) and each ends in exit 22 with the right line; the documented exclusions stay silent | met |
+| With agy not installed, signed out or timed out, `/codeo:close` still completes with one `codeo:` line | close-19, `tests/close-skill.test.sh`, `tests/review-wiki.test.sh` | met |
+| With no `.wiki.git` yet, the step says what to do and `/codeo:doctor` reports it | `clone_of_a_missing_wiki_says_so`, `tests/doctor.test.sh` (including the credentials case) | met |
+| No published page states something `docs/` or the code contradicts | needs a real generated run and the engineer's review | not yet checkable — nothing is generated yet |
+| `bash tests/run.sh` passes | `all cases passed`, exit 0, this round | met |
+
+**Documentation check.** docs/wiki.md's watched list matches the keys the code prints, and the reviewer found no listed place that an ordinary change leaves unseen. Two precision points are non-blocking (N13 below). docs/troubleshooting.md has one rendering fault (N10). No page in the diff says "now", "no longer" or an issue number about the system. Close step 13a states the lease-and-lock trade-off and skips the role guard, as ruled.
+
+**Independent review** (opus, `QC review:`): no Critical, no Important, five Minor; assessment "with fixes" (the fixes it names are one-liners). It ran its experiments in scratch repositories with the global config pointed at scratch paths and ran `bash tests/run.sh wiki` (exit 0).
+
+**Findings** — none blocking.
+
+- **N10 — non-blocking, `/codeo:implement`'s (documentation).** docs/troubleshooting.md line 232: the entry heading "**The wiki step says the wiki has no repository.**" follows the previous entry's last bullet with no blank line, so Markdown renders it glued to that bullet; the file is also a wiki source. Add one blank line.
+- **N11 — non-blocking, `/codeo:implement`'s.** scripts/wiki.sh ~428: the image-or-URL skip in `check` tests both sides of `[[label|Target]]`, so a `/` in the label (`[[See a/b|Missing]]`) skips the check and a broken link can be published; docs/wiki.md line 90 says only a link target containing `/` is skipped. Test the right side, and the left side only when the right is empty or starts with `alt=`. The engineer's diff review is the check that remains.
+- **N12 — non-blocking.** `prose` in `check` (scripts/wiki.sh ~393-404) refuses some valid code with exit 14: a 4-backtick fence whose content holds a 3-backtick line, and an inline code span that wraps across a line. Rare; a regenerate passes.
+- **N13 — non-blocking.** Files inside an untracked nested git repository are hashed with its `.git` (scripts/wiki.sh ~984-994), so `git status` or `git fetch` there during the run gives exit 22 with no edit; uncommon layout, a retry passes. Also docs/wiki.md lines 72-73 say every file the global config includes is watched, but an `includeIf` whose condition is false for the project is not, and the comment at ~1033 says git reads no relative `core.excludesFile` though it resolves one from the work tree root. Both need an existing conditional file or a hidden excludes file, so neither is an ordinary action; reword to "every file git reads for this repository" and fix the comment.
+- **F7 (round 1), non-blocking:** four files outside the footprint (`docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh`, `tests/skills.test.sh`), still the plan's to record.
+
+Reviewer questions set aside ("Declined to judge"): an ignored project `.claude/` or an ignored `.venv` with no `.gitignore` of its own, files elsewhere on the machine and an agy that targets the detector (the documented limit); a UserPromptSubmit live-signal hook that could write `.codeo/active` if the engineer prompts during `generate` with no lock held (speculative, and the docs say not to act in the checkout during the window); filter drivers from global attributes (not hooks); a tag fetched by an IDE inside the window (documented); the truth of generated pages (none exist yet); retyping 1,400 hex digits for `--baseline-text` (a typo fails safe); the speed of `tree_hash` with a very large ignored tree when the plugin is developed in place (4.7 s); a dead `CLAUDE_PLUGIN_ROOT` fallback; `doctor.test.sh` not resetting `XDG_CONFIG_HOME` (it only reads).
+
+Two criteria stay `not yet checkable` until the first real publish: the wiki's user-facing pages and that no page contradicts `docs/` or the code. The engineer's review of the first diff settles them; `/codeo:close` is told to decline the wiki offer for that first publish, which is run from the home checkout after the merge.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-10 — stopped at step 2: overlap with #326 raised as Q1 · cost: codeo 1.1.0 · 1m · opus-5-5 191k in + 1.1M cached / 3k out
@@ -582,3 +630,4 @@ Reviewer questions set aside ("Declined to judge"): notes refs, `.git/info/graft
 - 2026-12-10 — round 7: one blocking finding (the skill's step 4 names the baseline after the generate it must precede), six non-blocking, back to implement · cost: codeo 1.1.0 · 7m · opus-5-5 357k in + 4.2M cached / 43k out · sonnet-5-5 29k in + 649k cached / 5k out
 - 2026-12-10 — round 8: two blocking findings (the fingerprint does not watch the hooks git runs or the global ignore file; the fresh clone runs a global hook), nine non-blocking, back to implement · cost: codeo 1.1.0 · 10m · opus-5-5 210k in + 6.3M cached / 58k out · sonnet-5-5 176k in + 585k cached / 7k out
 - 2026-12-10 — round 9: two blocking findings (a tracked-file edit hidden by skip-worktree or assume-unchanged; a global hooksPath set through an included config file is not watched), seven non-blocking, back to implement · cost: codeo 1.1.0 · 11m · opus-5-5 306k in + 6.1M cached / 47k out · sonnet-5-5 154k in + 865k cached / 7k out
+- 2026-12-10 — round 10: no blocking finding, four non-blocking, clear · cost: codeo 1.1.0 · 8m · opus-5-5 394k in + 5M cached / 43k out · sonnet-5-5 27k in + 498k cached / 4k out
