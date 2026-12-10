@@ -48,10 +48,17 @@ if [[ -z $l4 || -z $l4a || -z $l5 ]] || ! ((l4 < l4a && l4a < l5)); then
 fi
 for s in 'criteria.md' 'approved-plan.md' 'conventions.md' 'GitHub issue body' 'names, never the contents' \
     'not a dossier file' 'is not an input' 'the branch' 'if it exists' 'staged by name' 'stay unstaged' \
-    'first commit' 'implement-13' 'agy spec tests landed:' 'agy tests declined by the engineer' 'agy tests not run:' \
+    'first task'\''s commit' 'implement-13' 'agy spec tests landed:' 'agy tests declined by the engineer' 'agy tests not run:' \
     'approve it as it is' 'approve some files' 'reject it' 'lands nothing' 'only after the engineer says yes to the diff'; do
     grep -qF -- "$s" <<<"$spec_step" || fail "step 4a has no [$s]"
 done
+# Landed spec tests are committed (step 5's first task, then a check before step 6).
+for s in 'the first task'\''s commit stages the landed paths by name' 'Read them from the `agy spec tests landed:` line' \
+    'git status --porcelain -- <path>' 'test: agy spec tests for #<N>' 'engineer approved exactly those files'; do
+    must_contain "landed spec tests are committed" "$s"
+done
+must_precede 'the leftover-landed-path check sits before the build step' 'git status --porcelain -- <path>' '6. **Confirm it builds'
+must_precede 'the first-task rule sits in step 5' '5. **Invoke the plan'\''s own required sub-skill' 'the first task'\''s commit stages the landed paths by name'
 spos() { awk -v h="$1" 'BEGIN{print index(ENVIRON["T"], h)}'; }
 export T="$spec_step"
 q_dir=$(spos 'mktemp -d'); q_man=$(spos 'review.sh" manifest tests'); q_run=$(spos 'review.sh" run tests')

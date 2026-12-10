@@ -201,8 +201,8 @@ is the container the message names.
    line `- <date> — spec tests by agy · cost: ` with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" implement`'s
    output (or `cost: unavailable`); commit the dossier alone, staged by name, with the subject
    `docs(codeo): implement dossier for #<N> — agy tests`, and push, as at step 4. The landed test
-   files stay unstaged and are not committed here: they are part of the plan's first commit, made
-   by the sub-skill at step 5. Tell the sub-skill's implementers, in every task that touches one of
+   files stay unstaged and are not committed here: step 5 has the first task's commit stage them by name,
+   and a check before step 6 commits any left over. Tell the sub-skill's implementers, in every task that touches one of
    the landed paths, that the file is agy's, exists and must pass, and that the task never reuses
    the path (implement-13).
 
@@ -375,6 +375,14 @@ is the container the message names.
    <!-- rule: implement-08 -->
    Behaviour the code gained that no documentation task covers is a plan gap: report it in
    `## Outcome` rather than writing an unplanned page.
+
+   When step 4a landed spec tests, they are still untracked, and the sub-skill's implementers commit
+   only their own task files. So the first task's commit stages the landed paths by name: tell the
+   implementer of the first task to add them. Read them from the `agy spec tests landed:` line
+   in `## Where this stands` of `.codeo/<N>/implement.md`. Before step 6, once every task is done,
+   check each landed path with `git status --porcelain -- <path>`; one still printed as untracked is
+   staged and committed by name with the subject `test: agy spec tests for #<N>`.
+   The engineer approved exactly those files at the diff, and nothing else rides in that commit.
 
 6. **Confirm it builds, and stop there.** Read the configured suites with
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.suites[]? | [.name, .build, (.parallel // false)] | @tsv'`
