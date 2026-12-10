@@ -386,14 +386,21 @@ check() {
     problem=$(jq -r --argjson allowed "$allowed" --argjson listed "$listed" --argjson max "$max_pages" --argjson maxbytes "$max_bytes" '
         def refuse_name: (.name | test("[/\\\\]|\\.\\.|^\\.|\\s"));
         def safe: gsub("\\p{Cc}"; "?");
-        # Links are read from the prose: a fenced block, an indented code block (4 spaces or a tab) and an inline code span (any run of
-        # backticks closed by a run of the same length) can show [[ ]] as code.
+        # Links are read from the prose: a fenced block, an indented code block and an inline code span (any run of backticks closed
+        # by a run of the same length) can show [[ ]] as code. An indented line (4 spaces or a tab) is code only after a blank line or
+        # another code line, never inside an open list item (a list opens at a "-", "*", "+" or "1." marker and closes at a non-blank
+        # line with no indent that is not a marker); otherwise it continues the paragraph or the item and its links count.
         def prose: split("\n")
-            | reduce .[] as $l ({fence: null, out: []};
-                if .fence != null then (.fence as $f | if ($l | test("^\\s*" + $f)) then .fence = null else . end)
-                elif ($l | test("^\\s*(```|~~~)")) then .fence = ($l | capture("^\\s*(?<f>```|~~~)").f)
-                elif ($l | test("^(    |\t)")) then .
-                else .out += [$l] end)
+            | reduce .[] as $l ({fence: null, out: [], pb: true, code: false, list: false};
+                ($l | test("^\\s*$")) as $blank
+                | if .fence != null then (.fence as $f | if ($l | test("^\\s*" + $f)) then .fence = null else . end)
+                elif ($l | test("^\\s*(```|~~~)")) then (.fence = ($l | capture("^\\s*(?<f>```|~~~)").f) | .pb = false | .code = false)
+                elif ($blank | not) and ($l | test("^(    |\t)")) and (.pb or .code) and (.list | not) then .code = true | .pb = false
+                else .out += [$l]
+                    | .code = (if $blank then .code else false end)
+                    | .pb = $blank
+                    | .list = (if $blank then .list elif ($l | test("^ {0,3}([-*+]|[0-9]+[.)])\\s")) then true elif ($l | test("^[^ \t]")) then false else .list end)
+                end)
             | .out | join("\n") | gsub("(?<!`)(?<t>`+)(?<b>[^`\n]|[^`\n][^\n]*?[^`\n])\\k<t>(?!`)"; "");
         # GitHub resolves [[Getting started]] to Getting-started and drops a #section from the page it names.
         def link_page: sub("#.*$"; "") | gsub(" "; "-");
@@ -932,10 +939,23 @@ dir_files() {
         done
 }
 
+# ignored_dir_files <project> <dir>...: "<hash>  <path>" lines, in C-locale order, for the files under those directories that git or
+# Claude Code acts on by name: CLAUDE.md, AGENTS.md, GEMINI.md, .mcp.json, anything under a .claude directory (not the permission
+# file), and an executable directly inside a hooks or .githooks directory. One find, however many files the directories hold.
+ignored_dir_files() {
+    local pr=$1 hasher=(sha256sum)
+    shift
+    command -v sha256sum > /dev/null 2>&1 || hasher=(shasum -a 256)
+    find "$@" \( -name .git -o -name node_modules \) -prune -o -type f \
+        \( -name CLAUDE.md -o -name AGENTS.md -o -name GEMINI.md -o -name .mcp.json -o -path '*/.claude/*' \
+        -o \( -perm -u+x \( -path '*/hooks/*' -o -path '*/.githooks/*' \) ! -path '*/hooks/*/*' ! -path '*/.githooks/*/*' \) \) \
+        ! -path "$pr/.claude/settings.local.json" -exec "${hasher[@]}" {} + 2> /dev/null | LC_ALL=C sort -u
+}
+
 # fingerprint_lines <stage>: "<key><TAB><64 hex digits>" lines, in the order fingerprint_check reports them. Fails with one "codeo:"
 # line when git cannot read the project.
 fingerprint_lines() {
-    local root=${CODEO_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-}} home=${HOME:-/nonexistent} p=$CODEO_PROJECT_ROOT gd cgd f gh hd
+    local root=${CODEO_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-}} home=${HOME:-/nonexistent} p=$CODEO_PROJECT_ROOT gd cgd f gh hd idirs
     export GIT_OPTIONAL_LOCKS=0
     [[ -n "$p" ]] || codeo_die "not inside a git repository"
     gd=$(git -C "$p" rev-parse --absolute-git-dir 2> /dev/null) || codeo_die "cannot read the git directory of $p"
@@ -972,13 +992,16 @@ fingerprint_lines() {
                     [[ "$f" == .claude/settings.local.json ]] || printf '%s %s\n' "$f" "$(file_hash "$p/$f")"
                 fi
             done
-            # A .gitignore or .gitattributes that git itself ignores hides what its directory holds from the lines above (a
-            # .gitignore holding *): the files under such a directory are hashed too. node_modules is not entered.
-            find "$p" \( -name .git -o -name node_modules \) -prune -o \( -name .gitignore -o -name .gitattributes \) -type f -print0 2> /dev/null \
-                | git -C "$p" check-ignore -z --stdin 2> /dev/null | while IFS= read -r -d '' f; do
-                    printf 'ignored %s\n' "${f#"$p"/}"
-                    dir_files "$p" "$(dirname -- "$f")"
-                done
+            # A .gitignore or .gitattributes that git itself ignores hides what its directory holds from the lines above (a .gitignore
+            # holding *): those files are hashed, and in their directories one bounded find hashes only what git or Claude Code acts
+            # on by name (see ignored_dir_files), not the directory's content. node_modules is not entered.
+            idirs=()
+            while IFS= read -r -d '' f; do
+                printf 'ignored %s %s\n' "${f#"$p"/}" "$(file_hash "$f")"
+                idirs+=("$(dirname -- "$f")")
+            done < <(find "$p" \( -name .git -o -name node_modules \) -prune -o \( -name .gitignore -o -name .gitattributes \) -type f -print0 2> /dev/null \
+                | git -C "$p" check-ignore -z --stdin 2> /dev/null)
+            [[ ${#idirs[@]} -eq 0 ]] || ignored_dir_files "$p" "${idirs[@]}"
         } | hash_stdin
     )"
     # The state directory, ignored by git in a project that uses codeo: every file and symlink under it, by name and content or
@@ -997,7 +1020,8 @@ fingerprint_lines() {
     # The hooks git runs: the directory a global core.hooksPath names, and the directory git resolves for this repository (it
     # follows core.hooksPath, relative to the worktree root, from whichever file sets it), with the common directory's own hooks
     # when that is another. Every entry by name, mode and content or link target.
-    gh=$(git -C "$p" config --global --includes --get core.hooksPath 2> /dev/null || true)
+    gh=$(git -C "$p" config --show-scope --includes --get-regexp '^core\.hookspath$' 2> /dev/null \
+        | awk -F'\t' '$1 == "global" || $1 == "system" { v = $2; sub(/^[^ ]+ /, "", v); r = v } END { print r }' || true)
     gh=${gh/#\~\//$home/}
     [[ -z "$gh" || "$gh" == /* ]] || gh=$p/$gh
     printf 'globalhooks\t%s\n' "$({ [[ -z "$gh" ]] || tree_hash "$gh"; } | hash_stdin)"
