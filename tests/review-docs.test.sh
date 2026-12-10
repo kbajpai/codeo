@@ -159,7 +159,8 @@ limits_match_boundary_findings() {
     grep -qF -- "$mech" <<< "$limits" || fail limits_match_boundary_findings "the Limits section does not name the recommended mechanism '$mech'"
     for r in tests/fixtures/agy/boundary-*-result.txt; do
         grep -qF "$(basename "$r")" <<< "$limits" || fail limits_match_boundary_findings "the Limits section does not link $(basename "$r")"
-        if grep -E '^probe-[ab]-agy-shell-write: ' "$r" | sed 's/.*| //' | grep -qv '^n/a'; then shell=1; fi
+        obs=$(grep -E '^probe-[ab]-agy-shell-write: ' "$r" | sed 's/.*| //' || true)
+        if [[ -n $obs ]] && grep -qv '^n/a' <<< "$obs"; then shell=1; fi
     done
     if [[ $shell -eq 1 ]] && grep -qF 'shell writes are unproven' "$page"; then
         fail limits_match_boundary_findings "$page still says shell writes are unproven although a result records the shell-write probe"
