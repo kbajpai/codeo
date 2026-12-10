@@ -82,5 +82,18 @@ boundary_canary_files() {
 }
 boundary_canary_files
 
+# The sample answers for the map and tests points and the real-agy shape check's procedure (its
+# shapes-result.txt is recorded by the controller; the cases for it are added with the result).
+for f in map-sample.json tests-sample.json shapes.sh; do
+  check "$f exists and is not empty" test -s "$fx/$f"
+  check "README.md has a row for $f ending synthetic" grep -Eq "^\| \`$f\` \|.*\| synthetic \|\$" "$fx/README.md"
+done
+check "shapes.sh passes bash -n" bash -n "$fx/shapes.sh"
+check "README.md has a The shape check heading" grep -q '^## The shape check' "$fx/README.md"
+check "map-sample.json is a SUCCESS answer with a summary and a map string" \
+  jq -e '.status == "SUCCESS" and (.structured_output | (.summary | type == "string") and (.map | type == "string"))' "$fx/map-sample.json"
+check "tests-sample.json is a SUCCESS answer with a summary and files" \
+  jq -e '.status == "SUCCESS" and (.structured_output | (.summary | type == "string") and (.files | length > 0) and all(.files[]; (.path | type == "string") and (.content | type == "string")))' "$fx/tests-sample.json"
+
 if [ "$fail" -ne 0 ]; then exit 1; fi
 echo "all cases passed"

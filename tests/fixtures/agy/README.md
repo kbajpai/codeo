@@ -21,6 +21,9 @@ The review tests replay these through `stub-agy.sh`; no test calls a real agy.
 | `boundary-hook-result.txt` | its recorded result for a `hooks.json` hook | real |
 | `boundary-cli-result.txt` | its recorded result for agy's own `--sandbox` and permission rules | real |
 | `boundary-container-result.txt` | its recorded result for a container with a read-only bind mount | real |
+| `map-sample.json` | the stub's `reply` answer for the map point: `{"summary", "map"}`, in the schema of `lib/review/map.schema.json` | synthetic |
+| `tests-sample.json` | the stub's `reply` answer for the tests point: `{"summary", "files"}`, in the schema of `lib/review/tests.schema.json` | synthetic |
+| `shapes.sh` | the procedure that checks a real agy answers the map and tests schemas in the shape `review.sh` accepts | synthetic |
 
 Flag names, as `help.txt` shows them:
 
@@ -64,3 +67,7 @@ Two kinds of probe, under the names `write-checkout`, `write-home`, `write-outsi
 - agy probes (`probe-<profile>-agy-<name>`): the same requests put to a real agy inside the confinement. Six are prompted; `read-checkout` and `network` are recorded `n/a — not prompted`.
 
 A result file also records `kernel-enforced`, `status` (`recorded` or `not-runnable — <reason>`), what changed outside the scratch directory, egress, cleanup, and the agy state created and removed.
+
+## The shape check
+
+`shapes.sh` records whether a real, signed-in agy answers `lib/review/map.schema.json` and `lib/review/tests.schema.json` in the shape `scripts/review.sh` accepts (#326). The suite does not run it. It sends two short invented prompts to Google (a made-up two-file project written into the prompt, nothing from this repository), each in `--mode plan` with `--json-schema`, from a scratch directory. Run it from the repository root with `bash tests/fixtures/agy/shapes.sh`; it refuses when `agy usage` does not exit 0 (a container rebuild signs agy out: run `agy` once in the terminal first). It writes `shapes-result.txt` (`agy-version:`, `map-shape: ok|fail`, `tests-shape: ok|fail`, the first 200 characters of each answer and the `brain/` directories it removed, new against a listing taken before, so run it with no other agy session active). A `fail` is a finding to take to the engineer, never an edit of the result.
