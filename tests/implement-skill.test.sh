@@ -70,6 +70,8 @@ fi
 for f in init.md issue.md plan.md close.md qc.md; do
     grep -qF -- "$f" <<<"$spec_step" || fail "step 4a does not rule out $f"
 done
+must_contain 'the Non-goal says what codeo controls, agy'\''s input' 'and never hands agy an implementation file:'
+must_lack 'the Non-goal does not claim agy cannot see an implementation file' 'or see an implementation file'
 grep -qF -- '<!-- rule: implement-12 -->' "$skill" || fail "marker implement-12 is missing"
 grep -qF -- '<!-- rule: implement-13 -->' "$skill" || fail "marker implement-13 is missing"
 

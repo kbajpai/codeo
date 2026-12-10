@@ -468,7 +468,7 @@ is the container the message names.
 
 ## Non-goals
 
-- Doesn't let agy's tests reach the repository unseen, or see an implementation file: they land
+- Doesn't let agy's tests reach the repository unseen, and never hands agy an implementation file: they land
   only on the engineer's yes to the diff, and a landed test is the engineer's to change.
 - Doesn't author an issue itself — that's `/codeo:issue`'s purview — though it delegates
   out-of-scope findings to that skill rather than absorbing them into this change.
