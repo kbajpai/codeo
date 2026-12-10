@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 is written below: back to `/codeo:implement`. The build and the whole suite pass, and every acceptance criterion that code settles is met. Four blocking findings remain, all wording about what the spec-test role guarantees and what the engineer is told before a send (F1-F4).
+Round 2 is written below: back to `/codeo:implement`. The build and the whole suite pass, and round 1's four blocking findings are fixed. One new blocking finding remains (F12): a Non-goal line in `skills/implement/SKILL.md` still says agy's tests cannot see an implementation file.
 
 ## Questions
 
@@ -116,6 +116,98 @@ F1-F4 are wording in pages and skill text that the plan named, and the code does
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-10
+
+Under review: `implement.md`'s round 2, at `21e9cb5`. Base `origin/main` (merge base `fcae634`).
+
+Graded base: fcae6342ad379903634d0fd168da1131f5cd2196
+
+#### Commands and output
+
+- Role check exit 0. `lock.sh verify` → `lock: verified #326 as kbajpai`.
+- `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main` (exit 0).
+- `overlap.sh 326` → nothing printed (exit 0).
+- `overlap.sh --outside 326` → `tests/readme.test.sh`, `tests/review-wiki.test.sh` (exit 0). These are the same two files as round 1's F6.
+- `scope.sh origin/main HEAD` →
+  ```
+  scope: suite shell needed for unclassified paths:
+    .codeo/326/implement.md
+    .codeo/326/init.md
+    .codeo/326/issue.md
+    .codeo/326/plan.md
+    .codeo/326/qc.md
+    changelog.d/326.md
+  suite.shell=true
+  ```
+- `git diff origin/main...HEAD --stat` → `40 files changed, 2607 insertions(+), 55 deletions(-)`.
+- Build (`shell`: `true`) → exit 0.
+- Test (`shell`: `bash tests/run.sh`) → `all cases passed`, `rc=0`.
+- Overlays `qc invariants-extra` and `qc wiki-rules` → exit 3 (none).
+- Round 1's wording checked by grep over `docs/` and `skills/`: "never sees the implementation", "no repository file goes", "names of existing test files", "rules for a landed file" and a bare "asks agy only to review" no longer appear outside the plan file.
+  - `docs/review-engine.md:111` reads "codeo hands agy no implementation file".
+  - `:113` reads "The blindness is the input's only: agy can still read the checkout …".
+  - `:214` carries "Except for the two roles under [Roles beyond review] …".
+  - Step 4a handles a `stage` refusal at `skills/implement/SKILL.md:200-204`.
+  - Init step 10a asks before replacing a map at `skills/init/SKILL.md:423`, ahead of the manifest at `:430`.
+- Independent review (`QC review:`, opus) on `fcae634..21e9cb5`, given the criteria only. Its verdict was "With fixes": 0 critical, 1 important, 7 minor.
+
+#### Criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Each role runs only on its name; a test shows no agy call without the request | met | `tests/agy-roles.test.sh` (`no_script_hook_or_lib_runs_a_role`, `only_init_and_implement_call_the_roles`, `no_config_key_turns_a_role_on`, `manifests_never_call_agy`, `a_run_is_the_only_call`); `tests/agy-cue.test.sh`; whole suite above |
+| Each role's `review.sh manifest` lists what would be sent, before any call | met | `review.test.sh` `map_manifest_always_lists_a_repository_copy`, `map_manifest_lists_each_extra_repository`, `tests_never_sends_a_repository_copy`; manifest before run in init step 10a and implement step 4a, pinned in `init-skill`/`implement-skill` |
+| The context map lands in `init.md` as an editable section marked as agy's; a named second repository gets its map | met | `skills/init/SKILL.md` step 10a, pinned in `init-skill.test.sh`; `dossier_check_accepts_a_context_map_section`; `map_manifest_lists_each_extra_repository`, `map_extra_repository_has_no_dossiers_or_symlinks` |
+| Blind spec tests: no implementation file in the input; tests reach the repository only after the engineer approves; the boundary is named in the docs | not met | the input and landing halves are met (`tests_refuses_an_input_inside_the_repository`, `tests_refuses_an_input_inside_another_repository`, `tests_refuses_when_the_repository_cannot_be_determined`, `spec-tests.test.sh` stage/land). `docs/review-engine.md:113` names the boundary correctly. But the skill's own Non-goal (`skills/implement/SKILL.md:471`) still claims agy's tests cannot "see an implementation file" (F12). |
+| Release notes: a draft, never writing `CHANGELOG.md`; if dropped, the decision is recorded in the issue | met | dropped at plan Q5; issue comment 2026-12-09T21:34:18Z (round 1) |
+| Each agy failure cause produces its named message without failing the calling skill, tested with agy stubbed | met | `review.test.sh` `new_points_name_the_six_failures`; go-on paths in init step 10a and implement step 4a, pinned |
+| `docs/skills.md`, `docs/review-engine.md`, `docs/skills-inventory.md` describe the roles; documentation and inventory tests pass | met | `review-docs.test.sh` `roles`, `skills-doc`, `inventory` within the whole suite above (all cases passed). The loose wording is F14 and F17. |
+
+#### Documentation
+
+The pages round 1 flagged now say what the code does: `docs/review-engine.md:76`, `:111`, `:113`, `:214`, and the implement-12 bullet in `docs/skills-inventory.md:128`, which matches the skill text. Some untrue or loose statements remain:
+- the Non-goal in `skills/implement/SKILL.md` (F12);
+- `docs/configuration.md`'s "this repository itself" guarantee at init (F13);
+- "agy writes" in `docs/skills.md:73` and `:148` (F14);
+- the `effort` setting left out at `docs/review-engine.md:109` (F17).
+
+#### Findings
+
+Round 1's findings:
+- F1 (blocking in round 1) — fixed by 176b06c.
+- F2 (blocking in round 1) — fixed by 176b06c.
+- F3 (blocking in round 1) — fixed by 176b06c. The new sentence reads awkwardly; see F15.
+- F4 (blocking in round 1) — fixed by 176b06c.
+- F7 and F8 — fixed by 176b06c and 1dafc87.
+- F5 stays later work. It is under `## Notes`.
+- F6, F9, F10 and F11 stand as round 1 recorded them, and are non-blocking.
+
+New this round:
+
+- **F12 — blocking — `/codeo:implement`'s.** `skills/implement/SKILL.md:471-472`, a Non-goal added in 31b40d1, reads "Doesn't let agy's tests reach the repository unseen, or see an implementation file". This is the same overstatement as F1. codeo controls only agy's input, agy runs as the same user and can read the checkout, and `docs/review-engine.md:113` says so. The skill text is what the model follows, so it should match the docs. Required change: say that the skill never hands agy an implementation file. Round 1's grep missed this line because it is worded differently.
+- **F13 — non-blocking — `/codeo:implement`'s.** `docs/configuration.md:100` says a `mapRepos` entry that is "this repository itself" exits 1. At `/codeo:init`, `review.sh` runs from a scratch worktree, so `repo_top` is that worktree. An absolute entry naming the main checkout is a different work tree and passes, and its `HEAD` tree is sent under `repos/<name>`. This is round 1's F11 "a `mapRepos` entry equal to the main checkout at init". The page's guarantee does not hold there: either the check compares git common dirs, or the page says so.
+- **F14 — non-blocking — `/codeo:implement`'s.** `docs/skills.md:73` ("agy writes a context map") and `:148` ("agy writes blind tests from the spec") say agy writes. In fact codeo writes agy's answer, and the bullets that follow say so. Read "agy drafts" or "agy answers with".
+- **F15 — non-blocking — `/codeo:implement`'s.** `skills/implement/SKILL.md:171` tells the engineer that "no file from the checkout goes", then says in parentheses that the plan goes as a copy. The copy is disclosed, so the consent is informed, but the sentence contradicts itself. Something like "nothing else from the checkout goes" would read true.
+- **F16 — non-blocking — `/codeo:implement`'s.** `lib/review/prompt-tests.txt:1`, new in this change, tells agy that input/ holds "the acceptance criteria and conventions.md" and does not mention `approved-plan.md`, which is the third file sent. Its "the implementation does not exist yet or must not be consulted" is accurate. Relatedly, `docs/review-engine.md:111` reasons that no implementation file means the tests express the spec. A plan from `superpowers:writing-plans` can carry code, so the page could say the plan's text reaches agy whole.
+- **F17 — non-blocking — `/codeo:implement`'s.** Two descriptions leave something out:
+  - `docs/review-engine.md:109` lists the branch-config settings the map reads (`command`, `model`, `timeout`, `mapRepos`) and leaves out `effort`, which is read the same way;
+  - the `run` usage comment at the head of `scripts/review.sh` does not mention the `mapRepos` copies the map point sends.
+
+The review set aside, with reasons:
+- the cue criterion, proved by static greps plus stubbed manifest and run calls, because the cue is skill prose;
+- the skill's go-on behaviour, which is prose and cannot be run;
+- the dropped release notes, which are recorded on the issue;
+- exotic `spec-tests.sh` inputs (another repository's `.git` given as the input, `GIT_DIR` set in the environment);
+- `git worktree add -B` failing at init when the branch is checked out, which is documented as a map failure;
+- `realpath` portability, which predates this change.
+
+No issue was filed this pass.
+
+F12 is a two-line wording fix. F14-F17 are wording too and cheap to take in the same round. F13 is either a one-line check change or a sentence in the docs.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-10 — round 1: build and suite pass; 4 blocking wording findings (F1-F4); back to /codeo:implement · cost: codeo 1.1.0 · 8m · opus-5-5 421k in + 4.9M cached / 27k out
+- 2026-12-10 — round 2: build and suite pass; round 1 blockers fixed; 1 new blocking finding (F12, Non-goal overstates blindness); back to /codeo:implement · cost: codeo 1.1.0 · 7m · opus-5-5 227k in + 2.7M cached / 15k out
