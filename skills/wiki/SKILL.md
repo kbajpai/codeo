@@ -39,7 +39,7 @@ or 4 report the one `codeo:` line and carry on unguarded.
 A refusal from the role check ends the step. The engineer's words do not lift it; the way forward
 is the container the message names.
 
-When `/codeo:close` runs these steps in place, its own role check stands in for this one: the close neither fetches nor runs the `wiki/role-guard` point.
+When `/codeo:close` runs these steps in place, its own role check stands in for this one: the close neither fetches nor runs the `wiki/role-guard` point. The retry suffix of every failure line is ` — run /codeo:wiki to retry` when run by hand and ` — run /codeo:wiki from the home checkout to retry` when driven from `/codeo:close`, whose checkout refuses `/codeo:wiki`.
 
 The scripts' own `codeo:` and `wiki:` lines pass through as printed; the skill adds only the retry
 suffix. Any non-zero exit of a `wiki.sh` or `review.sh` call that is not handled by its own step
@@ -79,23 +79,23 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    invocation's words is not a yes.
    A no stops here: clean up (step 9) and say agy did not run.
 
-4. **Generate.** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" generate <stage>` in the
-   background (Bash `run_in_background`), with stdout and stderr redirected to files in `<scratch>`,
-   because it can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's
-   limits. Wait for the completion notice; never poll or sleep. Right before it, take a fingerprint of what
-   agy could reach: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint <scratch>/fingerprint <stage>`,
-   which writes the file and prints the same lines, the last one the `digest` line: keep the printed lines in context, the digest line included, since agy can reach the file.
-   Also run `sha256sum "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"`
-   (or `shasum -a 256 "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"`
-   in place of `sha256sum` when the latter is missing)
-   directly, not through the script, and keep its output. Right after `generate` returns, whatever its status, run that
-   same hash command again and compare the two outputs yourself: a difference is exit 22's case, with the line
-   `codeo: agy changed the fingerprint's own scripts outside its scratch copy`. Then check the fingerprint against the
-   lines kept in context: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint-check --baseline-text "<the printed lines>" <stage>`.
+4. **Generate.** Take both baselines before agy starts; a baseline taken after it started cannot show what agy did first. In this order, each its own call:
+   1. Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint <scratch>/fingerprint <stage>`, which writes the file and prints the same lines, the last one the `digest` line: keep the printed lines in context, the digest line included, since agy can reach the file.
+   2. Run `sha256sum "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"`
+      (or `shasum -a 256 "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"`
+      in place of `sha256sum` when the latter is missing) directly, not through the script, and keep its output.
+   3. Only then run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" generate <stage>` in the background
+      (Bash `run_in_background`), with stdout and stderr redirected to files in `<scratch>`, because it can
+      last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's limits.
+   4. Wait for the completion notice; never poll or sleep.
+   5. Right after `generate` returns, whatever its status, run that same hash command again and compare the two outputs yourself: a difference is exit 22's case, with the line `codeo: agy changed the fingerprint's own scripts outside its scratch copy`.
+   6. Check the fingerprint against the lines kept in context:
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint-check --baseline-text "<the printed lines>" <stage>`.
+
    Exit 2 there means the baseline was retyped wrongly or is incomplete (its line says which): print it with the retry
    suffix, go to step 9 and stop; do not publish on a baseline that could not be read.
-   Exit 22 means agy changed something outside its scratch copy (the repository, its git config or hooks,
-   the global git config, the plugin's files or the staged files). A change the engineer makes in the checkout,
+   Exit 22 means agy changed something outside its scratch copy (the repository, its untracked files, its git config or hooks,
+   the global git config, the plugin's files, the `.codeo` directory or the staged files). A change the engineer makes in the checkout,
    or an edit of any fingerprinted file, while agy runs reads as agy's change and stops the step the same way:
    do not edit the checkout while it runs. On exit 22 print its one line with the retry suffix, go to step 9 and
    stop; nothing is published, and in `/codeo:close` the close goes on. Then read the generate exit status
@@ -117,7 +117,7 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    `wiki: no change`: say so, clean up (step 9) and stop. Exit 14: as step 5. Any exit other than 14 and 3 (and 0),
    exit 1 included: the general rule above (line, retry suffix, step 9). Exit 2 with `the wiki clone
    moved or the wiki changed since it was cloned` means the wiki is not where the clone was made:
-   print its line followed by ` — run /codeo:wiki to retry`, go to step 9 and stop; a fresh `/codeo:wiki` starts again from the wiki as it is.
+   print its line followed by the retry suffix, go to step 9 and stop; a fresh `/codeo:wiki` starts again from the wiki as it is.
 
 7. **Show the diff, and the notes beside it.** Read the whole of `<scratch>/wiki.diff` (a first publish of
    several pages can be longer than one tool result shows; read it in parts until the end) and show all of

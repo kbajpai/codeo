@@ -633,6 +633,10 @@ step_contains 'step 13a skips the wiki closing block' 13a 'EXCEPT the closing bl
 step_contains 'step 13a leaves the closing block to step 17' 13a "step 17 block replaces it"
 step_contains 'step 13a asks again on a re-run' 13a 'goes through 13a again and asks again'
 step_contains 'step 13a never changes step 16' 13a 'never changes whether step 16 runs'
+step_contains 'step 13a retry suffix names the home checkout' 13a 'run /codeo:wiki from the home checkout to retry'
+step_contains 'step 13a states the lease and lock trade-off (1)' 13a 'runs before step 14'
+step_contains 'step 13a states the lease and lock trade-off (2)' 13a 'holds any lease and the lock for its duration'
+step_contains 'step 13a states the lease and lock trade-off (3)' 13a 'review.agy.timeout` + 30 s'
 must_contain 'rule close-19 marker' '<!-- rule: close-19 -->'
 must_contain 'rule close-19 sentence' 'failure of the wiki step, whatever its cause'
 must_contain 'close names the wiki step in the engine cue' 'its wiki step (13a) is not one either'

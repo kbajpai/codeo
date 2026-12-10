@@ -76,7 +76,7 @@ need "$s4" "step 4" 'wiki.sh" generate' 'run_in_background' 'completion notice' 
 need "$s4" "step 4" 'wiki.sh" fingerprint <scratch>/fingerprint <stage>' 'wiki.sh" fingerprint-check --baseline-text "<the printed lines>" <stage>' 'Exit 22' 'stop' 'nothing is published'
 # The detector is itself in agy's reach: the printed baseline stays in context and the scripts are hashed in the skill, before and after.
 need "$s4" "step 4" 'shasum -a 256 "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"' 'in place of `sha256sum` when' 'the digest line'
-need "$s4" "step 4" 'keep the printed lines in context' 'sha256sum "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"' 'run that' 'compare the two outputs yourself'
+need "$s4" "step 4" 'keep the printed lines in context' 'sha256sum "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"' 'run that same hash command' 'compare the two outputs yourself'
 need "$(sed -n '/^## Workflow/,/^The scripts/p' "$skill")" "the preamble" '`/codeo:close` runs these steps in place, its own role check stands in for this one'
 need "$s5" "step 5" 'wiki.sh" check' 'pages.json' 'Exit 14'
 need "$s6" "step 6" 'wiki.sh" diff' 'wiki: no change'
@@ -98,7 +98,7 @@ need "$s5" "step 5" 'other than 14'
 need "$s6" "step 6" 'Exit 3' 'other than 14 and 3'
 [[ $s6 != *'Exit 1,'* ]] || check_fail "step 6 still reads exit 1 as no change"
 need "$s8" "step 8" 'Exit 21 has two forms' 'the outcome is unknown' 'never offer a retry of `publish`' 'check the wiki on GitHub' 'Otherwise the push was refused'
-need "$(step 6)" "step 6" 'followed by ` — run /codeo:wiki to retry`'
+need "$(step 6)" "step 6" 'followed by the retry suffix'
 need "$s8" "step 8" 'publish` exit 3' 'nothing to push' 'exit 2' 'exit 1' 'cannot commit'
 # The manifest is wiki.sh's, the list generate sends, and never pages.json.
 [[ $s3 != *'<stage>/pages.json'* ]] || check_fail "step 3 names pages.json among the manifest files"
@@ -118,6 +118,30 @@ need "$s8" "step 8" 'publish <fresh> --confirmed --tree <id>'
 need "$s6" "step 6" 'Every `note:` line' 'shown to the engineer'
 need "$s7" "step 7" 'every `note:` line'
 need "$s4" "step 4" 'do not edit the checkout while it runs' "reads as agy's change"
+# L1: step 4 is an explicit order, and both baselines precede the launch of agy.
+need "$s4" "step 4" 'Take both baselines before agy starts; a baseline taken after it started cannot show what agy did first.'
+[[ $(sed -n 1p <<<"$s4") == *'Take both baselines before agy starts; a baseline taken after it started cannot show what agy did first.'* ]] || check_fail "step 4 does not say it in its first sentence"
+[[ $(grep -c 'Take both baselines before agy starts' <<<"$s4") -eq 1 ]] || check_fail "step 4 does not say it exactly once"
+line_of() { grep -nF -- "$1" <<<"$s4" | head -1 | cut -d: -f1; }
+l_fp=$(line_of 'wiki.sh" fingerprint <scratch>/fingerprint <stage>')
+l_hash=$(line_of 'sha256sum "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh"')
+l_gen=$(line_of 'wiki.sh" generate <stage>')
+l_chk=$(line_of 'wiki.sh" fingerprint-check')
+for v in "$l_fp" "$l_hash" "$l_gen" "$l_chk"; do [[ -n $v ]] || check_fail "step 4 lacks one of fingerprint, the hash, generate, fingerprint-check"; done
+if [[ -n $l_fp && -n $l_hash && -n $l_gen && -n $l_chk ]]; then
+    ((l_fp < l_gen)) || check_fail "step 4 names fingerprint after generate"
+    ((l_hash < l_gen)) || check_fail "step 4 names the hash command after generate"
+    ((l_chk > l_gen)) || check_fail "step 4 names fingerprint-check before generate"
+    ((l_fp < l_hash)) || check_fail "step 4 takes the hash before the fingerprint"
+fi
+for n in 1 2 3 4 5 6; do
+    [[ $(grep -cE "^   +$n\. " <<<"$s4") -eq 1 ]] || check_fail "step 4 has no numbered item $n on its own line"
+done
+n_gen=$(grep -nE '^   +3\. ' <<<"$s4" | head -1 | cut -d: -f1)
+[[ -n $n_gen && -n $l_gen && $n_gen -le $l_gen ]] || check_fail "numbered item 3 is not where generate starts"
+need "$s4" "step 4" 'in the background' 'redirected to files in `<scratch>`' 'never poll or sleep'
+# L5: the retry suffix names the home checkout when /codeo:close drives the steps.
+need "$pre" "the preamble" 'run /codeo:wiki to retry` when run by hand' 'run /codeo:wiki from the home checkout to retry` when driven from `/codeo:close`'
 need "$s6" "step 6" 'tree: <id>'
 # One line for an agy failure: step 4 prints it, step 9 does not print it again.
 need "$s4" "step 4" 'print it, once, here'

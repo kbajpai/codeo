@@ -24,11 +24,13 @@
 #                                   skill clones the wiki again after generate returns and diffs and publishes that one.
 #   wiki.sh fingerprint <out-file> <stage>
 #                                   write a fingerprint of what agy could reach and the step relies on: the project's HEAD,
-#                                   refs, working tree status, tracked-file diff and stash, its .git/config, non-sample hooks
+#                                   refs, working tree status, tracked-file diff, stash, the contents of the untracked files that git does not ignore
+#                                   (item untracked), every file under the project's .codeo directory by name and content (item
+#                                   state), its .git/config, non-sample hooks
 #                                   and info/attributes and exclude, the global git config files (~/.gitconfig, the XDG one,
-#                                   /etc/gitconfig), the whole plugin root (CLAUDE_PLUGIN_ROOT, else where this script
-#                                   lives; every entry's path, mode and content or link target, .git left out) and the
-#                                   stage's pages.md and source-*.md and current-*.md. The status item leaves out the one file
+#                                   /etc/gitconfig), the whole plugin root (where this script lives, CODEO_PLUGIN_ROOT; the
+#                                   environment's CLAUDE_PLUGIN_ROOT only when that is unset; every entry's path, mode and content or link target, .git left out) and the
+#                                   stage's pages.md and source-*.md and current-*.md. The status and untracked items leave out the one file
 #                                   .claude/settings.local.json (a permission prompt writes it). Every value is 64 hex digits; the
 #                                   last line is "digest<TAB><sha256 of the lines before it>". The skill takes it right before generate.
 #   wiki.sh fingerprint-check <before-file | - | --baseline-text <text>> <stage>
@@ -383,6 +385,8 @@ check() {
                 elif ($l | test("^\\s*(```|~~~)")) then .fence = ($l | capture("^\\s*(?<f>```|~~~)").f)
                 else .out += [$l] end)
             | .out | join("\n") | gsub("`[^`\n]*`"; "");
+        # GitHub resolves [[Getting started]] to Getting-started and drops a #section from the page it names.
+        def link_page: sub("#.*$"; "") | gsub(" "; "-");
         def links: [.content | prose | scan("\\[\\[([^\\]]*)\\]\\]")[0]];
         if (type == "object" and (.pages | type) == "array"
             and all(.pages[]; type == "object" and (.name | type) == "string" and (.content | type) == "string")) | not
@@ -402,7 +406,7 @@ check() {
                 (.pages[] | select(.content | test("^\\s*$")) | "page \(.name | safe) is empty"),
                 (.pages[] | select(.content | utf8bytelength > $maxbytes) | "page \(.name | safe) is over \($maxbytes) bytes"),
                 (.pages[] | select(.content | contains("\ufffd")) | "page \(.name | safe) is not valid UTF-8"),
-                (.pages[] | .name as $n | [links[] | split("|") | select(any(.[]; . as $l | $names | index($l) != null) | not) | .[0]] | select(length > 0) | "page \($n | safe) links to [[\(.[0])]], which is not in the answer"),
+                (.pages[] | .name as $n | [links[] | split("|") | select(any(.[]; link_page | . as $l | $names | index($l) != null) | not) | .[0]] | select(length > 0) | "page \($n | safe) links to [[\(.[0])]], which is not in the answer"),
                 (if ($names | index("Home")) == null then "the answer has no Home page" else empty end),
                 (if ($names | index("_Sidebar")) == null then "the answer has no _Sidebar page" else empty end),
                 ($listed[] | select(. as $l | ($names | index($l)) == null) | "the answer lacks the listed page \(. | safe)")
@@ -849,7 +853,7 @@ config_files() {
 # fingerprint_lines <stage>: "<key><TAB><64 hex digits>" lines, in the order fingerprint_check reports them. Fails with one "codeo:"
 # line when git cannot read the project.
 fingerprint_lines() {
-    local root=${CLAUDE_PLUGIN_ROOT:-$CODEO_PLUGIN_ROOT} home=${HOME:-/nonexistent} p=$CODEO_PROJECT_ROOT gd cgd f
+    local root=${CODEO_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-}} home=${HOME:-/nonexistent} p=$CODEO_PROJECT_ROOT gd cgd f
     export GIT_OPTIONAL_LOCKS=0
     [[ -n "$p" ]] || codeo_die "not inside a git repository"
     gd=$(git -C "$p" rev-parse --absolute-git-dir 2> /dev/null) || codeo_die "cannot read the git directory of $p"
@@ -864,6 +868,20 @@ fingerprint_lines() {
     printf 'status\t%s\n' "$(git -C "$p" status --porcelain -z --untracked-files=all -- . ':(exclude).claude/settings.local.json' 2>&1 | hash_stdin)"
     printf 'diff\t%s\n' "$(git -C "$p" --no-pager diff --no-color --no-ext-diff --no-textconv --text HEAD 2>&1 | hash_stdin)"
     printf 'stash\t%s\n' "$(git -C "$p" stash list 2>&1 | hash_stdin)"
+    # The contents of the untracked files that are not ignored: a rewrite of one that already exists leaves the status unchanged.
+    printf 'untracked\t%s\n' "$(
+        git -C "$p" ls-files -o --exclude-standard -z 2> /dev/null | while IFS= read -r -d '' f; do
+            [[ "$f" == .claude/settings.local.json ]] || printf '%s %s\n' "$f" "$(file_hash "$p/$f")"
+        done | hash_stdin
+    )"
+    # The state directory, ignored by git in a project that uses codeo: every file under it, by name and content.
+    printf 'state\t%s\n' "$(
+        if [[ -d "$p/.codeo" ]]; then
+            find "$p/.codeo" -type f -print0 2> /dev/null | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
+                printf '%s %s\n' "${f#"$p"/}" "$(file_hash "$f")"
+            done
+        fi | hash_stdin
+    )"
     printf 'repoconfig\t%s\n' "$({ file_hash "$cgd/config"; config_files "$p" '^(local|worktree)$'; } | hash_stdin)"
     printf 'repohooks\t%s\n' "$(
         for f in "$cgd"/hooks/*; do
@@ -971,6 +989,8 @@ fingerprint_check() {
             status) what="the repository's working tree" ;;
             diff) what="the repository's tracked files" ;;
             stash) what="the repository's stash" ;;
+            untracked) what="the repository's untracked files" ;;
+            state) what="the .codeo directory" ;;
             repoconfig) what="the repository's .git/config" ;;
             repohooks) what="the repository's git hooks" ;;
             repoinfo) what="the repository's .git/info files" ;;
