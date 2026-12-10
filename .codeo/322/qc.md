@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 6 graded: the build and the whole suite pass and J1-J11 hold, but `/codeo:close`'s wiki offer is refused by the wiki role guard in every issue checkout (K1, Q3 answered: the close skips that guard) and the fingerprint check passes a baseline it cannot read (K2), so the round goes back to `/codeo:implement`.
+Round 7 graded: the build and the whole suite pass, K1-K7 hold and Q3's fix works as asked, but step 4 of the wiki skill names the fingerprint after the action it must precede (L1), so the round goes back to `/codeo:implement`.
 
 ## Questions
 
@@ -408,6 +408,56 @@ Reviewer questions set aside ("Declined to judge"): an agy that attacks the dete
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 7 — 2026-12-10
+
+Graded base: af7cb5595737773dfed72485bcb0baf3b2a3aec3
+
+Sync: `sync-main: the branch already contains origin/main` (no `Behind:` line; round 7's implement merged #325 itself). Round 6's findings K1-K7 were re-checked by this pass.
+
+**Commands run, with output**
+- `scope.sh origin/main HEAD` → `suite.shell=true`.
+- Build: suite `shell` build is `true` → exit 0.
+- Test: `bash tests/run.sh` (suite `shell`) → `all cases passed`, `exit=0`.
+- `overlap.sh 322` → no overlap; `overlap.sh --outside 322` → `docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh`, `tests/skills.test.sh` (F7; the plan's to record).
+- Overlay points `qc invariants-extra`, `qc wiki-rules` → exit 3 (none).
+- `bash .devcontainer/scripts/role.sh --check wiki` → exit 1 in this `issue:322` checkout, as intended for `/codeo:wiki` run by hand; step 13a (skills/close/SKILL.md:557) now says "follow its workflow preamble except its role check, and steps 1-9".
+- `wiki.sh fingerprint` → 15 lines ending in a `digest` line; `fingerprint-check --baseline-text` with `nonsense` → exit 2; truncated (first 5 lines) → exit 2 "lacks repoconfig"; a one-character typo → exit 2 "mistyped"; the real lines with spaces for tabs → exit 0.
+
+**Round 6 findings** K1 (blocking in round 6) — fixed by b14c319: step 13a skips the wiki role check and the wiki skill says the close's own check stands in. K2 (blocking in round 6) — fixed by b14c319: unreadable, truncated, duplicated or mistyped baselines exit 2, and the digest line tells a typo from a change. K3-K7 fixed by b14c319 and 51f5eb7.
+
+**Acceptance criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| After a merge that changes `docs/`, `/codeo:close` offers to refresh the wiki and shows the diff | `skills/close/SKILL.md` step 13a (role check excluded), `tests/close-skill.test.sh`, `tests/wiki.test.sh` `touched_*` | met |
+| With a yes the pages are pushed; with a no nothing is pushed | `tests/wiki.test.sh` `publish_commits_and_pushes_when_confirmed`, `publish_without_confirmed_pushes_nothing`, `publish_refuses_pages_other_than_the_diff_showed`, `diff_and_publish_accept_a_push_url_over_ssh_for_the_same_wiki` | met |
+| A merge that touches no `docs/` file does not trigger the step | `tests/wiki.test.sh` `touched_*` cases | met |
+| The wiki has user-facing pages (Home, a quickstart, skills, troubleshooting) and a `_Sidebar` | `.codeo/overlays/wiki.md` lists the six pages; `wiki.sh check` and `stage` require Home and `_Sidebar` | not yet checkable — nothing is generated yet |
+| agy runs against a scratch copy and cannot modify the repo or the wiki clone; a test proves it with a stubbed agy | judged per Q2: `fingerprint_check_names_what_agy_changed`, `fingerprint_ignores_the_refs_git_updates_by_itself`, `fingerprint_check_refuses_a_baseline_it_cannot_read`; but the skill's step 4 names the baseline fingerprint after the `generate` it must precede (L1) | not met — L1 |
+| With agy not installed, signed out or timed out, `/codeo:close` still completes with one `codeo:` line | close-19, `tests/close-skill.test.sh`, `tests/review-wiki.test.sh` exits 10-15 | met |
+| With no `.wiki.git` yet, the step says what to do and `/codeo:doctor` reports it | `tests/wiki.test.sh` `clone_of_a_missing_wiki_says_so`; `tests/doctor.test.sh` | met |
+| No published page states something `docs/` or the code contradicts | needs a real generated run and the engineer's review | not yet checkable — nothing is generated or published yet |
+| `bash tests/run.sh` passes | `all cases passed`, exit 0, this round | met |
+
+**Documentation check.** K1's role wording is in docs/skills.md, docs/wiki.md and the skills. Untrue: the push-URL paragraph of docs/wiki.md and the troubleshooting entry say any other host is refused, but a push URL equal to the fetch URL is accepted whatever the host, so a global `url.<other>.insteadOf https://github.com/` that rewrites both passes (L3).
+
+**Independent review** (opus, `QC review:`): no Critical, two Important, five Minor; assessment "With fixes". Checked here: `skills/wiki/SKILL.md:81-94` (step 4) reads "Run `generate` … in the background … Wait for the completion notice … Right before it, take a fingerprint", so the baseline and the direct hash are described after the launch they guard — L1 holds on reading the text.
+
+**Findings**
+
+- **L1 — blocking, `/codeo:implement`'s.** `skills/wiki/SKILL.md` step 4 describes the safety steps after the action they must come before: it says to run `generate` in the background and wait, and only then "right before it, take a fingerprint" and "also run `sha256sum`". The skill runs on sonnet; a model following the text in order can start agy first and take the baseline while agy is running, and a baseline taken after agy started passes any change made before it, which is the guarantee the agy criterion is judged on. Fix: write the step as a numbered order — 1 `fingerprint` (keep the printed lines), 2 the direct hash (keep its output), 3 `generate` in the background, 4 wait for the completion notice, 5 the hash again and compare, 6 `fingerprint-check` — and pin the order in `tests/wiki-skill.test.sh` with a precedes check.
+- **L2 — non-blocking, `/codeo:implement`'s.** The `status` item (scripts/wiki.sh:864) hashes `status --porcelain` and the `diff` item tracked files only, so a rewrite of an untracked file that already exists, or of any ignored file, passes: `.codeo/active` (ignored) is read by close steps 14-16. Fix: hash the contents of the untracked, non-ignored files (`ls-files -o --exclude-standard -z`) and of `.codeo/` (the state directory), leaving `.claude/settings.local.json` out, with a case in `fingerprint_check_names_what_agy_changed`; or say in docs/wiki.md and troubleshooting.md that file contents of untracked and ignored files are not watched.
+- **L3 — non-blocking, `/codeo:implement`'s (documentation untrue).** docs/wiki.md:74 and the push-URL troubleshooting entry say any other host, owner, name or scheme is refused; `require_clone` (scripts/wiki.sh ~587) also accepts a push URL equal to the resolved fetch URL, so a global `url.<other>.insteadOf` that rewrites both is accepted. Agy cannot set it undetected (the global config is fingerprinted). Reword: "a push URL that differs from the fetch URL is accepted only when …".
+- **L4 — non-blocking, `/codeo:implement`'s.** `check` (scripts/wiki.sh ~386, 405) refuses valid GitHub wiki links `[[Getting started]]` (spaces become hyphens) and `[[Troubleshooting#section]]`; each refusal costs another agy run. Map spaces to `-` and strip `#…` before comparing.
+- **L5 — non-blocking, `/codeo:implement`'s.** In step 13a the failure lines end "run /codeo:wiki to retry", but `/codeo:wiki` is refused in the issue checkout where the close runs; say "run /codeo:wiki from the home checkout to retry" there.
+- **L6 — non-blocking, `/codeo:implement`'s (plan's design).** Step 13a runs before step 14's `lease release-all`, so a refresh (agy for up to 630 s, then the engineer reading the diff) keeps any lease and the lock that long. close-19 only forbids skipping a release; consider placing 13a after the release, or state the trade-off.
+- **L7 — non-blocking, `/codeo:implement`'s.** `fingerprint` (scripts/wiki.sh ~852) hashes the plugin root from `CLAUDE_PLUGIN_ROOT` when set; prefer the script's own location (`CODEO_PLUGIN_ROOT`).
+- **F7 (round 1), non-blocking:** four files outside the footprint (`docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh`, `tests/skills.test.sh`), still the plan's to record.
+
+Reviewer questions set aside ("Declined to judge"): the truth of generated pages (no pages exist yet); whether a Claude Code web session's git proxy reaches `<repo>.wiki.git`; agy changes to `~/.claude` or other `.git` files outside the ruling's list; an agy that targets the detector or a process that outlives it; hand-made wiki pages deleted by a refresh (documented, shown in the diff); a web session's `lock.sh take web` at the yes (predates this change); control characters already in the wiki's old pages.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-10 — stopped at step 2: overlap with #326 raised as Q1 · cost: codeo 1.1.0 · 1m · opus-5-5 191k in + 1.1M cached / 3k out
@@ -419,3 +469,4 @@ Reviewer questions set aside ("Declined to judge"): an agy that attacks the dete
 - 2026-12-10 — round 5: two blocking findings (the fingerprint trips on a web session's live-signal beat; a https-fetch ssh-push setup is refused), back to implement · cost: codeo 1.1.0 · 8m · opus-5-5 421k in + 3M cached / 40k out · sonnet-5-5 29k in + 887k cached / 6k out
 - 2026-12-10 — round 6: stopped at step 10, Q3 raised (the close-time wiki step against the home-only role guard) · cost: codeo 1.1.0 · 8m · opus-5-5 490k in + 4M cached / 42k out · sonnet-5-5 122k in + 844k cached / 7k out
 - 2026-12-10 — round 6: Q3 answered (the close skips the wiki role guard); two blocking findings (the close-time wiki step is refused in issue checkouts; the fingerprint check passes an unreadable baseline), back to implement · cost: codeo 1.1.0 · 9m · opus-5-5 490k in + 4M cached / 42k out · sonnet-5-5 131k in + 1.4M cached / 12k out
+- 2026-12-10 — round 7: one blocking finding (the skill's step 4 names the baseline after the generate it must precede), six non-blocking, back to implement · cost: codeo 1.1.0 · 7m · opus-5-5 357k in + 4.2M cached / 43k out · sonnet-5-5 29k in + 649k cached / 5k out
