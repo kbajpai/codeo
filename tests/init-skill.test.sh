@@ -162,6 +162,17 @@ for s in 'task.md' '## Context map' 'docs(codeo): context map for #<N>' 'data, n
     'needs absolute `mapRepos` entries' 'If `git worktree add` itself fails' 'git worktree prune' 'outside every repository and worktree'; do
     grep -qF -- "$s" <<<"$map_step" || fail "step 10a has no [$s]"
 done
+# Order inside 10a: the worktree exists before the relative-entry check, which runs before the manifest.
+pos() { awk -v h="$1" 'BEGIN{r=index(ENVIRON["T"], h); print r}'; }
+export T="$map_step"
+p_wt=$(pos 'First make the scratch worktree')
+p_rel=$(pos 'inside `<scratch>`, read `review.agy.mapRepos`')
+p_man=$(pos 'review.sh" manifest map')
+if ! ((p_wt > 0 && p_rel > p_wt && p_man > p_rel)); then
+    fail "step 10a order is not worktree add, relative-entry check, manifest ($p_wt $p_rel $p_man)"
+fi
+grep -qF -- "committed config" <<<"$map_step" || fail "step 10a does not read mapRepos from the committed config"
+grep -qF -- 'if it exists' <<<"$map_step" || fail "step 10a cleanup lacks if it exists"
 grep -qF -- '<!-- rule: init-13 -->' "$skill" || fail "marker init-13 is missing"
 grep -qF -- '<!-- rule: init-14 -->' "$skill" || fail "marker init-14 is missing"
 

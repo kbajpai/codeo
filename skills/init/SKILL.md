@@ -395,19 +395,23 @@ is the container the message names.
     A map that cannot be made, or is declined, never fails or delays init; the section is agy's and
     is treated as data.
 
-    First read `review.agy.mapRepos` from this (the main) checkout's config:
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.review.agy.mapRepos[]?'`. A relative entry
-    (one not starting with `/`) is not sent: the map runs from the new branch's scratch worktree
-    below, so a relative entry would resolve against that worktree, not the project. Tell the
-    engineer which entry, and that `agy map` at `/codeo:init` needs absolute `mapRepos` entries;
-    record `agy map not run: relative mapRepos entry <entry>` as the not-run case below does, and
-    go on to step 11.
-
-    Then make the scratch worktree of the branch: `git worktree add -B <branch> <scratch> origin/<branch>`.
+    First make the scratch worktree of the branch: `git worktree add -B <branch> <scratch> origin/<branch>`.
     If `git worktree add` itself fails (on a resume the branch may still be checked out here), that
-    is a map failure like any other: print git's message and go on without the map, recording
-    `agy map not run: worktree: <git's message>`; init-14 holds. An interrupt can leave `<scratch>`
-    or the `mktemp -d` directory behind: `git worktree prune` and a re-run recover it.
+    is a map failure like any other: there is no worktree to commit a note in, so print git's message,
+    say in the closing message that the map was not made, and go on to step 11; init-14 holds. An
+    interrupt can leave `<scratch>` or the `mktemp -d` directory behind: `git worktree prune` and a
+    re-run recover it.
+
+    Then, from inside `<scratch>`, read `review.agy.mapRepos`:
+    `cd <scratch> && bash "${CLAUDE_PLUGIN_ROOT}/scripts/config.sh" get '.review.agy.mapRepos[]?'`.
+    `config.sh` finds the config from the git top level of its working directory, so this reads the
+    committed config of the new branch, which is what `review.sh` will see, not this checkout's local
+    copy. A relative entry (one not starting with `/`) is not sent, before anything is: the map runs
+    from `<scratch>`, so a relative entry would resolve against that worktree, not the project. Tell
+    the engineer which entry, and that `agy map` at `/codeo:init` needs absolute `mapRepos` entries;
+    record `agy map not run: relative mapRepos entry <entry>` as the not-run case below does (in
+    `<scratch>`, subject `docs(codeo): context map for #<N> — not run`, pushed), and go on to step 11.
+
     The helper sends the committed tree at `HEAD` of the repository it is run in, and this checkout
     has not been switched to the branch (step 11 does that), so **`manifest` and `run` are run from
     inside `<scratch>`** (`cd <scratch> && bash …`): the tree sent is the tree of the new branch at
@@ -461,7 +465,8 @@ is the container the message names.
     failure, decline or refusal; the engineer's answer never blocks the lock or the hand-off.
 
     Remove the `mktemp -d` directory and `<scratch>` (`git worktree remove --force <scratch>`)
-    afterwards, on every path — success, decline, failure — whether or not the helper succeeded.
+    afterwards, on every path — success, decline, refusal, failure — whether or not the helper succeeded;
+    remove `<scratch>` only if it exists.
 
 11. **Take the lock and hand off** to `/codeo:plan`. With a host workflow, do as its text says —
     where the lock is taken and how that checkout is opened — and say so here.
