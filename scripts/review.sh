@@ -90,7 +90,7 @@ agy_command() {
 }
 
 settings() {
-    local command model effort timeout repo_context kind
+    local command model effort timeout repo_context kind map_repos
     # A config that cannot be read, or a review.agy that is not an object, is not a bad value.
     kind=$( (codeo_cfg '(.review.agy // {}) | type') 2> /dev/null) || kind=
     [[ "$kind" == object ]] || bad_setting "cannot read review.agy settings from the config"
@@ -103,8 +103,11 @@ settings() {
     # jq's // treats false as absent, so read the key's own text.
     repo_context=$(codeo_cfg '.review.agy.repoContext | if . == null then "false" elif type == "boolean" then tostring else "bad" end' || true)
     [[ "$repo_context" == true || "$repo_context" == false ]] || bad_setting "review.agy.repoContext must be true or false"
-    printf 'command=%s\nmodel=%s\neffort=%s\ntimeout=%s\nrepoContext=%s\n' \
-        "$command" "$model" "$effort" "$timeout" "$repo_context"
+    # A list of non-empty strings (no line break: the value travels on one settings line), compact.
+    map_repos=$(codeo_cfg '.review.agy.mapRepos | if . == null then "ok[]" elif type == "array" and all(.[]; type == "string" and . != "" and (test("[\\n\\r]") | not)) then "ok" + tojson else "bad" end' || true)
+    [[ "$map_repos" == ok* ]] || bad_setting "review.agy.mapRepos must be a list of non-empty strings"
+    printf 'command=%s\nmodel=%s\neffort=%s\ntimeout=%s\nrepoContext=%s\nmapRepos=%s\n' \
+        "$command" "$model" "$effort" "$timeout" "$repo_context" "${map_repos#ok}"
 }
 
 # status: never fails. The sign-in probe is `agy usage` (exit 0 signed in, 1 signed out, no model
@@ -402,12 +405,32 @@ cleanup() {
     [[ -z "$err_file_global" ]] || rm -f -- "$err_file_global"
 }
 
+# export_copy <source> <dest> <what>: the committed tree at HEAD of the repository holding <source>, without
+# .codeo, extracted into the empty directory <dest> and stripped of everything the input guard would refuse.
+# Sets copy_files and copy_bytes. A repository that cannot be exported exits 1 with "cannot export <what>".
+export_copy() {
+    local src=$1 dest=$2 what=$3 export_err
+    export_err=$(
+        top=$(git -C "$src" rev-parse --show-toplevel 2>&1) || { printf '%s\n' "$top"; exit 1; }
+        cd "$top" && git archive --format=tar --output="$dest.tar" HEAD -- . ':(exclude).codeo' 2>&1 \
+            && tar -x -f "$dest.tar" -C "$dest" 2>&1
+    ) || {
+        echo "codeo: cannot export $what: $(printf '%s\n' "$export_err" | head -n 1 | sed 's/^fatal: //')" >&2
+        exit 1
+    }
+    rm -f "$dest.tar"
+    strip_dossiers "$dest"
+    # Portable counts: no -printf (GNU only), and BSD wc pads its numbers with spaces.
+    copy_files=$(find "$dest" -type f | wc -l | tr -d ' ')
+    copy_bytes=$(find "$dest" -type f -exec cat {} + | wc -c | tr -d ' ')
+}
+
 # run <point> <file>... (mode run) or manifest <point> <file>... (mode manifest): the guards, the
 # copy and the repository export are the same; manifest prints the list on stdout and stops.
 run() {
     local mode=$1
     shift
-    local point=${1:-} command timeout repo_context model effort key value f base bytes
+    local point=${1:-} map_repos=[] command timeout repo_context model effort key value f base bytes
     [[ $# -ge 2 ]] || usage
     shift
     case "$point" in
@@ -448,8 +471,28 @@ run() {
             effort) effort=$value ;;
             timeout) timeout=$value ;;
             repoContext) repo_context=$value ;;
+            mapRepos) map_repos=$value ;;
         esac
     done <<< "$s"
+    # The further repositories of a map: only the map point reads them. A relative entry is resolved against
+    # the repository root; its name in the copy is the basename of the directory, and two must not collide.
+    local -a map_entries=()
+    local -A map_dirs=() map_names=() map_seen=()
+    if [[ "$point" == map ]]; then
+        local entry dir name
+        while IFS= read -r entry; do
+            dir=$entry
+            [[ "$dir" == /* || -z "$repo_top" ]] || dir=$repo_top/$entry
+            dir=$( (cd "$dir" 2> /dev/null && pwd -P) || printf '%s\n' "$dir")
+            name=$(basename -- "$dir")
+            [[ "$name" != *[[:space:]]* ]] || bad_setting "review.agy.mapRepos: a repository name with a space is not accepted: $entry"
+            [[ -z "${map_seen[$name]:-}" ]] || bad_setting "review.agy.mapRepos names two repositories called $name"
+            map_seen[$name]=1
+            map_entries+=("$entry")
+            map_dirs[$entry]=$dir
+            map_names[$entry]=$name
+        done < <(jq -r '.[]' <<< "${map_repos:-[]}")
+    fi
     # The wiki point never receives the repository copy, whatever repoContext says: its sources are staged files.
     [[ "$point" != wiki ]] || repo_context=false
     # map always reads the committed code; tests never does (the implementation must not be consulted).
@@ -474,7 +517,7 @@ run() {
     fi
     out_file=$(mktemp)
     mkdir "$scratch/input"
-    local total=0 repo_files=0 repo_bytes=0 export_err
+    local total=0 repo_files=0 repo_bytes=0 copy_files=0 copy_bytes=0
     local -a lines=()
     # Copy first, then judge and measure the copy: what was checked is what is sent.
     for f in "$@"; do
@@ -487,22 +530,21 @@ run() {
     done
     if [[ "$repo_context" == true ]]; then
         mkdir "$scratch/repo"
-        export_err=$(
-            top=$(git rev-parse --show-toplevel 2>&1) || { printf '%s\n' "$top"; exit 1; }
-            cd "$top" && git archive --format=tar --output="$scratch/repo.tar" HEAD -- . ':(exclude).codeo' 2>&1 \
-                && tar -x -f "$scratch/repo.tar" -C "$scratch/repo" 2>&1
-        ) || {
-            echo "codeo: cannot export the repository for repoContext: $(printf '%s\n' "$export_err" | head -n 1 | sed 's/^fatal: //')" >&2
-            exit 1
-        }
-        rm -f "$scratch/repo.tar"
-        strip_dossiers "$scratch/repo"
-        # Portable counts: no -printf (GNU only), and BSD wc pads its numbers with spaces.
-        repo_files=$(find "$scratch/repo" -type f | wc -l | tr -d ' ')
-        repo_bytes=$(find "$scratch/repo" -type f -exec cat {} + | wc -c | tr -d ' ')
+        export_copy . "$scratch/repo" "the repository for repoContext"
+        repo_files=$copy_files
+        repo_bytes=$copy_bytes
         total=$((total + repo_bytes))
         lines+=("review:   repository copy: $repo_files files, $repo_bytes bytes")
     fi
+    local entry dir name
+    for entry in "${map_entries[@]+"${map_entries[@]}"}"; do
+        dir=${map_dirs[$entry]}
+        name=${map_names[$entry]}
+        mkdir -p "$scratch/repos/$name"
+        export_copy "$dir" "$scratch/repos/$name" "$entry for the map"
+        total=$((total + copy_bytes))
+        lines+=("review:   repository copy $name: $copy_files files, $copy_bytes bytes")
+    done
     if [[ "$mode" == manifest ]]; then
         echo "review: sending to agy ($point):"
         printf '%s\n' "${lines[@]}"
