@@ -1,0 +1,1 @@
+{"conversation_id":"stub","status":"SUCCESS","response":"x","structured_output":{"summary":"One test file for one criterion.","files":[{"path":"tests/feature.test.sh","content":"#!/usr/bin/env bash\n# criterion 1: the command prints hello\nset -euo pipefail\n[[ \"$(bash scripts/hello.sh)\" == hello ]]\n"}]}}

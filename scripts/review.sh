@@ -11,8 +11,9 @@
 #                               does, print the list of what would be sent on stdout, remove the
 #                               scratch directory and exit 0; agy is never called
 #   review.sh run <point> <file>...
-#                               send the files to agy for a review at <point> (qc, plan, issue, triage or
-#                               wiki; wiki answers a pages document, summary and pages, not findings); agy is handed only those files, copied into a scratch directory
+#                               send the files to agy for a review at <point> (qc, plan, issue, triage,
+#                               wiki, map or tests; wiki answers summary and pages, map summary and a map string, tests
+#                               summary and files, the others findings; map always gets the repository copy, tests never); agy is handed only those files, copied into a scratch directory
 #                               outside the repository, and, with repoContext, the committed tree; agy
 #                               runs in its plan mode (--mode plan), and the list ends with a line saying so
 #
@@ -48,7 +49,7 @@ timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
 }
 
 usage() {
-    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage or wiki)" >&2
+    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage, wiki, map or tests)" >&2
     exit 2
 }
 
@@ -237,6 +238,25 @@ valid_pages() {
         < "$1" > /dev/null 2>&1
 }
 
+# valid_map <stdout-file>: true when it holds JSON with structured_output in the map shape: a summary
+# string and a non-empty map string of at most 30000 characters. Anything else is false, never a crash.
+valid_map() {
+    jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.summary | type == "string") and
+        (.map | type == "string" and length > 0 and length <= 30000))' \
+        < "$1" > /dev/null 2>&1
+}
+
+# valid_tests <stdout-file>: true when it holds JSON with structured_output in the tests shape: a
+# summary string and 1 to 20 files, each with a non-empty string path and a string content, the content
+# at most 100000 bytes in all. Anything else is false, never a crash.
+valid_tests() {
+    jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.summary | type == "string") and
+        (.files | type == "array" and length >= 1 and length <= 20) and
+        all(.files[]; type == "object" and (.path | type == "string" and . != "") and (.content | type == "string")) and
+        ((.files | map(.content | utf8bytelength) | add) <= 100000))' \
+        < "$1" > /dev/null 2>&1
+}
+
 # point_parts <point>: sets prompt_file, schema_file and valid_fn (the caller's locals) for a review
 # point. The wiki point answers one document of pages (one call for all pages, as tests/fixtures/agy/
 # pages-spike.txt decided); the others answer findings.
@@ -246,6 +266,11 @@ point_parts() {
             prompt_file=$plugin_root/lib/wiki/prompt.txt
             schema_file=$plugin_root/lib/wiki/pages.schema.json
             valid_fn=valid_pages
+            ;;
+        map | tests)
+            prompt_file=$plugin_root/lib/review/prompt-$1.txt
+            schema_file=$plugin_root/lib/review/$1.schema.json
+            valid_fn=valid_$1
             ;;
         *)
             prompt_file=$plugin_root/lib/review/prompt-$1.txt
@@ -295,7 +320,7 @@ agy_failure_detail() {
         "not installed") echo "the command could not be run (exit $rc)" ;;
         "not signed in") echo "agy asked for a sign-in; run agy once in a terminal to sign in" ;;
         "timed out") echo "no answer within the review.agy.timeout limit (exit $rc)" ;;
-        "unusable output") echo "agy answered, but not with the expected document (summary and findings, or summary and pages)" ;;
+        "unusable output") echo "agy answered, but not with the expected document (summary and findings, pages, a map or files, as the point asks)" ;;
         *)
             text=$(status_error_text "$3" || cat "$3" "$4")
             text=${text//$'\n'/ }
@@ -386,14 +411,22 @@ run() {
     [[ $# -ge 2 ]] || usage
     shift
     case "$point" in
-        qc | plan | issue | triage | wiki) ;;
-        *) bad_setting "unknown review point: $point (use qc, plan, issue, triage or wiki)" ;;
+        qc | plan | issue | triage | wiki | map | tests) ;;
+        *) bad_setting "unknown review point: $point (use qc, plan, issue, triage, wiki, map or tests)" ;;
     esac
     local prompt_file schema_file valid_fn
     point_parts "$point"
     local -A seen=()
+    local repo_top
+    repo_top=$(git rev-parse --show-toplevel 2> /dev/null || true)
+    [[ -z "$repo_top" ]] || repo_top=$(cd "$repo_top" && pwd -P)
     for f in "$@"; do
         guard_path "$f"
+        if [[ "$point" == tests && -n "$repo_top" ]]; then
+            case "$(realpath -- "$f")/" in
+                "$repo_top"/*) refuse "$f" "a spec-test input must be a copy outside the repository" ;;
+            esac
+        fi
         base=$(basename -- "$f")
         [[ "$base" != *[[:space:]]* ]] || bad_setting "a file name with a space is not accepted: $f"
         [[ -z "${seen[$base]:-}" ]] || bad_setting "two inputs are named $base"
@@ -412,6 +445,9 @@ run() {
     done <<< "$s"
     # The wiki point never receives the repository copy, whatever repoContext says: its sources are staged files.
     [[ "$point" != wiki ]] || repo_context=false
+    # map always reads the committed code; tests never does (the implementation must not be consulted).
+    [[ "$point" != map ]] || repo_context=true
+    [[ "$point" != tests ]] || repo_context=false
 
     if [[ "$command" == */* ]]; then
         [[ -x "$command" && -f "$command" ]] || not_installed "$command"

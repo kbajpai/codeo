@@ -1,0 +1,1 @@
+{"conversation_id":"stub","status":"SUCCESS","response":"x","structured_output":{"summary":"A small shell project.","map":"# Map\n\n- Top level: scripts/ (entry points), lib/ (helpers), tests/ (suites).\n- Entry points: scripts/run.sh.\n- Tests: tests/*.test.sh, run by tests/run.sh.\n- Conventions: bash with set -euo pipefail.\n- Surprising: none."}}

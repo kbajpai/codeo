@@ -91,6 +91,7 @@ run_status() {
 }
 
 stub="$plugin_root/tests/fixtures/agy/stub-agy.sh"
+fixtures="$plugin_root/tests/fixtures/agy"
 
 status_reports_not_installed() {
     local repo
@@ -898,7 +899,7 @@ usage_error_exits_2() {
     rc=0
     out=$(cd "$repo" && bash "$script" bogus 2>&1) || rc=$?
     assert_eq exit 2 "$rc"
-    assert_eq usage "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage or wiki)" "$out"
+    assert_eq usage "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage, wiki, map or tests)" "$out"
 }
 
 path_without_hides_a_stub_named_agy() {
@@ -1069,7 +1070,126 @@ run_removes_nothing_when_a_signal_arrives_before_the_listing_is_complete() {
     assert_eq old yes "$(brain_exists "$old")"
 }
 
-for c in run_removes_its_brain_directory_after_success run_removes_its_brain_directory_after_failure run_removes_its_brain_directory_after_a_helper_timeout run_removes_its_brain_directory_after_a_print_timeout run_removes_its_brain_directory_after_a_sigterm run_removes_nothing_when_a_signal_arrives_before_the_listing_is_complete run_removes_nothing_when_the_before_listing_fails run_keeps_another_sessions_directory_when_the_answer_names_its_own run_removes_every_new_directory_when_there_is_no_answer run_never_removes_a_path_an_answer_names run_without_a_brain_directory_is_unchanged run_passes_agy_the_plan_mode manifest_and_run_name_the_mode settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 settings_rejects_a_false_or_empty_timeout run_repo_context_counts_without_gnu_find_or_unpadded_wc run_refuses_a_tmpdir_inside_the_repository settings_report_an_unreadable_config_not_a_bad_repoContext run_and_manifest_refuse_when_find_fails_or_leaves_a_link run_refuses_a_link_inside_a_codeo_directory_as_passed usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2; do
+# commit_file <repo> <name>: a committed file, so repoContext has a HEAD to export.
+commit_file() {
+    echo "tracked" > "$1/$2"
+    git -C "$1" add "$2"
+    git -C "$1" commit -q -m c
+}
+
+map_point_returns_the_map() {
+    local repo work log out err
+    agy_repo
+    commit_file "$repo" README.md
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/map-sample.json run_split "$repo" map "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq map-type string "$(jq -r '.map | type' <<< "$out")"
+    assert_eq keys "map,summary" "$(jq -r 'keys | join(",")' <<< "$out")"
+}
+
+tests_point_returns_files() {
+    local repo work log out err
+    agy_repo
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/tests-sample.json run_split "$repo" tests "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    assert_eq path-type string "$(jq -r '.files[0].path | type' <<< "$out")"
+}
+
+map_oversize_is_unusable_output() {
+    local repo work log out err
+    agy_repo
+    commit_file "$repo" README.md
+    jq -c --arg m "$(head -c 30001 /dev/zero | tr '\0' x)" '.structured_output.map = $m' "$fixtures/map-sample.json" > "$work/big.json"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$work/big.json run_split "$repo" map "$work/criteria.md"
+    assert_eq exit 14 "$rc"
+    jq -c '.structured_output.map = ""' "$fixtures/map-sample.json" > "$work/empty.json"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$work/empty.json run_split "$repo" map "$work/criteria.md"
+    assert_eq empty-exit 14 "$rc"
+}
+
+tests_oversize_is_unusable_output() {
+    local repo work log out err
+    agy_repo
+    jq -c '.structured_output.files = [range(21) | {path: "t\(.).sh", content: "x"}]' "$fixtures/tests-sample.json" > "$work/many.json"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$work/many.json run_split "$repo" tests "$work/criteria.md"
+    assert_eq many-exit 14 "$rc"
+    jq -c --arg c "$(head -c 100001 /dev/zero | tr '\0' x)" '.structured_output.files[0].content = $c' "$fixtures/tests-sample.json" > "$work/big.json"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$work/big.json run_split "$repo" tests "$work/criteria.md"
+    assert_eq big-exit 14 "$rc"
+    jq -c '.structured_output.files = []' "$fixtures/tests-sample.json" > "$work/none.json"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$work/none.json run_split "$repo" tests "$work/criteria.md"
+    assert_eq none-exit 14 "$rc"
+}
+
+map_manifest_always_lists_a_repository_copy() {
+    local repo work log out err
+    agy_repo '"repoContext":false'
+    commit_file "$repo" README.md
+    rc=0
+    out=$(cd "$repo" && bash "$script" manifest map "$work/criteria.md" 2> /dev/null) || rc=$?
+    assert_eq exit 0 "$rc"
+    [[ "$out" == *"repository copy:"* ]] || assert_eq manifest "a repository copy line" "$out"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/map-sample.json AGY_STUB_LOG=$log run_split "$repo" map "$work/criteria.md"
+    assert_eq run-exit 0 "$rc"
+    assert_eq repo-sent yes "$(grep -q '^\./repo/README.md$' "$log" && echo yes || echo no)"
+}
+
+tests_never_sends_a_repository_copy() {
+    local repo work log out err
+    agy_repo '"repoContext":true'
+    commit_file "$repo" README.md
+    rc=0
+    out=$(cd "$repo" && bash "$script" manifest tests "$work/criteria.md" 2> /dev/null) || rc=$?
+    assert_eq exit 0 "$rc"
+    [[ "$out" != *"repository copy"* ]] || assert_eq manifest "no repository copy line" "$out"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/tests-sample.json AGY_STUB_LOG=$log run_split "$repo" tests "$work/criteria.md"
+    assert_eq run-exit 0 "$rc"
+    assert_eq no-repo 0 "$(grep -c 'repo/' "$log" || true)"
+}
+
+tests_refuses_an_input_inside_the_repository() {
+    local repo work log out err
+    agy_repo
+    echo "criteria" > "$repo/criteria-in-repo.md"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/tests-sample.json AGY_STUB_LOG=$log run_split "$repo" tests "$work/criteria.md" "$repo/criteria-in-repo.md"
+    assert_eq exit 15 "$rc"
+    [[ "$err" == "codeo: agy not run: refused input — $repo/criteria-in-repo.md: a spec-test input must be a copy outside the repository" ]] || assert_eq message "a spec-test input must be a copy outside the repository" "$err"
+    assert_eq log "" "$(cat "$log")"
+    ln -s "$repo/criteria-in-repo.md" "$work/link.md"
+    AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/tests-sample.json AGY_STUB_LOG=$log run_split "$repo" tests "$work/link.md"
+    assert_eq link-exit 15 "$rc"
+    assert_eq link-log "" "$(cat "$log")"
+}
+
+new_points_name_the_six_failures() {
+    local repo work log out err point row mode code cause
+    agy_repo
+    commit_file "$repo" README.md
+    for point in map tests; do
+        for row in "not-signed-in 11 not signed in" "timeout 12 timed out" "error 13 agy error" "garbage 14 unusable output"; do
+            read -r mode code cause <<< "$row"
+            AGY_STUB_MODE=$mode run_split "$repo" "$point" "$work/criteria.md"
+            assert_eq "$point $mode exit" "$code" "$rc"
+            [[ "$err" == "codeo: agy not run: $cause — "* ]] || assert_eq "$point $mode line" "codeo: agy not run: $cause — ..." "$err"
+        done
+        run_split "$(new_repo "{\"agy\":{\"command\":\"$scratch/no-such-agy\"}}")" "$point" "$work/criteria.md"
+        assert_eq "$point missing exit" 10 "$rc"
+        [[ "$err" == "codeo: agy not run: not installed — "* ]] || assert_eq "$point missing line" "not installed" "$err"
+    done
+}
+
+new_points_leave_the_review_points_alone() {
+    local repo work log out err point reply
+    agy_repo
+    for point in qc plan issue triage; do
+        for reply in map-sample.json tests-sample.json pages-sample.json; do
+            AGY_STUB_MODE=reply AGY_STUB_REPLY=$fixtures/$reply run_split "$repo" "$point" "$work/criteria.md"
+            assert_eq "$point $reply" 14 "$rc"
+        done
+    done
+}
+
+for c in map_point_returns_the_map tests_point_returns_files map_oversize_is_unusable_output tests_oversize_is_unusable_output map_manifest_always_lists_a_repository_copy tests_never_sends_a_repository_copy tests_refuses_an_input_inside_the_repository new_points_name_the_six_failures new_points_leave_the_review_points_alone run_removes_its_brain_directory_after_success run_removes_its_brain_directory_after_failure run_removes_its_brain_directory_after_a_helper_timeout run_removes_its_brain_directory_after_a_print_timeout run_removes_its_brain_directory_after_a_sigterm run_removes_nothing_when_a_signal_arrives_before_the_listing_is_complete run_removes_nothing_when_the_before_listing_fails run_keeps_another_sessions_directory_when_the_answer_names_its_own run_removes_every_new_directory_when_there_is_no_answer run_never_removes_a_path_an_answer_names run_without_a_brain_directory_is_unchanged run_passes_agy_the_plan_mode manifest_and_run_name_the_mode settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 settings_rejects_a_false_or_empty_timeout run_repo_context_counts_without_gnu_find_or_unpadded_wc run_refuses_a_tmpdir_inside_the_repository settings_report_an_unreadable_config_not_a_bad_repoContext run_and_manifest_refuse_when_find_fails_or_leaves_a_link run_refuses_a_link_inside_a_codeo_directory_as_passed usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2; do
     case_desc=$c
     "$c"
 done
