@@ -156,6 +156,27 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 
 **Checks run:** whole `bash tests/run.sh` by the implementer after each commit: all cases passed, exit 0.
 
+### Round 7 — 2026-12-10
+
+(send-back from qc.md round 6)
+
+| | |
+|---|---|
+| Commits | `063b8a6` (merge of origin/main), `b14c319` (K1-K7), `51f5eb7` (the review's follow-up on exit 21 and step 6) |
+| Build | suite `shell` build is `true`: ran, exit 0 |
+| Review | task review of `b14c319`: K1-K7 all ✅, one Important and one Minor in skills/wiki/SKILL.md, fixed in `51f5eb7` (read directly, not re-reviewed) |
+
+**Merge from the base branch.** `sync-main.sh` merged `origin/main` (#325, the agy read-only boundary) and stopped on two conflicts, resolved against both changes' intent: `docs/review-engine.md` (the status paragraph keeps main's "No read-only boundary around agy is built either; the recorded boundary findings are under Limits" and this branch's sentence on the `wiki` point) and `tests/fixtures/agy/README.md` (the table keeps this branch's two pages rows and main's five boundary rows). Also changed on main and re-checked against this branch: `.devcontainer/scripts/role.sh`, `README.md`, `docs/configuration.md`, `docs/extension-points.md`, `docs/handoff.md`, `docs/home-checkout.md`, `docs/setting-up.md`, `docs/skills-inventory.md`, `docs/skills.md`, `docs/troubleshooting.md`, `tests/agy-fixtures.test.sh`, `tests/review-docs.test.sh` — each merged without conflict; `bash tests/run.sh review-docs`, `agy-fixtures` pass.
+
+**Fixed** (each with a test written first, except the two pins in `51f5eb7`):
+- K1 (blocking, Q3 answered): step 13a of `/codeo:close` follows the wiki skill's workflow preamble except its role check, and steps 1-9; the wiki skill's role check stays for `/codeo:wiki` run by hand, with one sentence beside it saying the close's own check stands in when the close runs the steps in place; docs/skills.md and docs/wiki.md say which checkout runs which.
+- K2 (blocking): `fingerprint` ends with a `digest` line over the others, and `fingerprint-check` exits 2 on a baseline that lacks a key, repeats one, holds an unknown key, has a non-64-hex value or a digest that does not match; any run of spaces or tabs separates a key from its value; missing config files are hashed so every value is 64 hex.
+- K3: a push that failed with the remote unreachable afterwards keeps the commit and exits 21 with "outcome unknown"; step 8 of the skill tells the engineer to check the wiki and stops instead of offering a retry (`51f5eb7`). K4: `stage` prints `left out:` for a file whose staged name another file took. K5: the skill names `shasum -a 256` for `sha256sum`, in the same three paths. K6: the status item excludes `.claude/settings.local.json` and nothing else. K7: the `diff` header describes the temporary index; `require_clone` surfaces an invalid `wiki.publish`; four messages no longer carry "run /codeo:wiki again" and the skill appends it (step 6 now does too, `51f5eb7`).
+
+**Deviations:** none from the plan. **Deferred minors:** `require_clone` accepts a literal `publish=false`; uppercase hex in a retyped baseline is refused; the digest line is optional so a baseline from an older run still works; `docs/handoff.md` and `docs/home-checkout.md` still say the on-demand skill is home-only, which holds.
+
+**Checks run:** the implementer's whole `bash tests/run.sh` on the final tree (`51f5eb7`): all cases passed, exit 0.
+
 ## Log
 
 - 2026-12-09 — implemented plan Tasks 1-9; Task 10 left to the engineer · cost: codeo 1.1.0 · 0m · sonnet-5-5 15k in + 608k cached / 3k out
@@ -164,3 +185,4 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 - 2026-12-10 — round 4: QC round 3 findings fixed · cost: codeo 1.1.0 · 31m · sonnet-5-5 279k in + 9.5M cached / 76k out
 - 2026-12-10 — round 5: QC round 4 findings fixed · cost: codeo 1.1.0 · 36m · sonnet-5-5 488k in + 12.5M cached / 85k out
 - 2026-12-10 — round 6: QC round 5 findings fixed · cost: codeo 1.1.0 · 44m · sonnet-5-5 281k in + 13.6M cached / 75k out
+- 2026-12-10 — round 7: merged origin/main, QC round 6 findings fixed · cost: codeo 1.1.0 · 29m · sonnet-5-5 283k in + 14.8M cached / 64k out
