@@ -63,6 +63,8 @@ need "$s3" "step 3" 'wiki.sh" manifest <stage>' 'Google' 'bytes' 'yes' 'no yes, 
 [[ $s3 != *'review.sh'* ]] || check_fail "step 3 builds the manifest itself; it must call wiki.sh manifest, not review.sh"
 [[ $s3 != *'current-*.md'* ]] || check_fail "step 3 names a current-*.md glob; wiki.sh manifest builds the list"
 need "$s4" "step 4" 'wiki.sh" generate' 'run_in_background' 'completion notice' 'review.agy.timeout' 'codeo: agy not run:' 'retry'
+# agy is unconfined: what it could change outside its scratch copy is fingerprinted before generate and checked right after.
+need "$s4" "step 4" 'wiki.sh" fingerprint <scratch>/fingerprint <stage>' 'wiki.sh" fingerprint-check <scratch>/fingerprint <stage>' 'Exit 22' 'stop' 'nothing is published'
 need "$s5" "step 5" 'wiki.sh" check' 'pages.json' 'Exit 14'
 need "$s6" "step 6" 'wiki.sh" diff' 'wiki: no change'
 need "$s7" "step 7" 'source-' 'do not support' 'page' 'never edits'
@@ -97,7 +99,8 @@ need "$s6" "step 6" 'wiki.sh" clone <fresh>' 'wiki.sh" diff <stage>/pages.json <
 [[ $s6 != *'<clone>`.'*'diff <stage>/pages.json <clone>'* ]] || check_fail "step 6 still diffs the clone agy could reach"
 [[ $s8 != *'publish <clone>'* ]] || check_fail "step 8 publishes the clone agy could reach"
 need "$s7" "step 7" '<scratch>/wiki.diff' 'whole of' 'before asking'
-need "$s8" "step 8" 'publish <fresh> --confirmed'
+need "$s8" "step 8" 'publish <fresh> --confirmed --tree <id>'
+need "$s6" "step 6" 'tree: <id>'
 # One line for an agy failure: step 4 prints it, step 9 does not print it again.
 need "$s4" "step 4" 'print it, once, here'
 need "$s9" "step 9" 'not printed again' 'line step 4 printed'
@@ -122,7 +125,7 @@ need "$r4" "rule wiki-04" 'one `codeo:` line' 'run /codeo:wiki to retry'
 need "$r5" "rule wiki-05" "The engineer's words do not lift it"
 
 # Role guard, no lock, hand-off, non-goals.
-need "$text" "the skill" '## Hand-off' '## Non-goals' '## Tips' 'overlay.sh" wiki role-guard' 'pages' 'wiki.sh' 'outside the workflow lock' 'never touches the repository'
+need "$text" "the skill" '## Hand-off' '## Non-goals' '## Tips' 'overlay.sh" wiki role-guard' 'pages' 'wiki.sh' 'outside the workflow lock' 'changes neither the working tree nor any branch' 'remote-tracking ref'
 ! grep -qE 'git (commit|push|checkout|switch)' <<<"$text" || check_fail "the skill names a git write"
 
 # Extension points: registry, doc and marker.

@@ -319,9 +319,9 @@ To record a removal, the engineer names the issues they removed and the skill ru
 
 ### Purpose and triggers
 
-Turns the project's docs into the pages a user reads in its GitHub wiki, at `<repo>.wiki.git`. It stages `README.md`, the top-level pages under the docs directory and each skill's name and description from `origin/<base>` (`wiki.sh stage`), asks agy to write the pages once the engineer has said yes to the manifest of files and bytes that go to Google, checks the answer (`wiki.sh check`), shows the diff against the wiki as it stands with Claude's notes on every statement the sources do not support, and pushes only on a *publish* answer (`wiki.sh publish --confirmed`). *Regenerate* runs agy again with the notes as guidance; *discard* pushes nothing. It triggers on "refresh the wiki", "update the wiki", "publish the wiki", "wiki". `--fresh` hands agy none of the current pages. It needs `"wiki": {"publish": true}` in `.codeo/config.json`; with it off the skill prints how to turn it on and stops. The same steps run from step 13a of `/codeo:close`.
+Turns the project's docs into the pages a user reads in its GitHub wiki, at `<repo>.wiki.git`. It stages `README.md`, the top-level pages under the docs directory and each skill's name and description from `origin/<base>` (`wiki.sh stage`), asks agy to write the pages once the engineer has said yes to the manifest of files and bytes that go to Google, checks the answer (`wiki.sh check`), shows the diff against the wiki as it stands with Claude's notes on every statement the sources do not support, and pushes only on a *publish* answer (`wiki.sh publish --confirmed --tree <id>`, the tree of the diff shown). *Regenerate* runs agy again with the notes as guidance; *discard* pushes nothing. It triggers on "refresh the wiki", "update the wiki", "publish the wiki", "wiki". `--fresh` hands agy none of the current pages. It needs `"wiki": {"publish": true}` in `.codeo/config.json`; with it off the skill prints how to turn it on and stops. The same steps run from step 13a of `/codeo:close`.
 
-It runs in the checkout the project's role check allows, outside the workflow lock, and can run in the middle of another issue without disturbing it. A wiki has no repository until a first page is saved in GitHub's wiki editor; until then the skill stops with one line saying so. A failure ends in one `codeo:` line with the cause and `/codeo:wiki` as the retry. The flow, the checks and the limits are in [the generated user wiki](wiki.md).
+It runs in the checkout the project's role check allows, outside the workflow lock, and can run in the middle of another issue without disturbing it. It changes neither the repository's working tree nor any branch: `wiki.sh stage` fetches `origin/<base>` into the remote-tracking ref, nothing else. agy is not confined, so the step fingerprints the repository, the global git config, the plugin's files and the staged page list around `generate` and stops with exit 22 and one line when any of them changed. A wiki has no repository until a first page is saved in GitHub's wiki editor; until then the skill stops with one line saying so. A failure ends in one `codeo:` line with the cause and `/codeo:wiki` as the retry. The flow, the checks and the limits are in [the generated user wiki](wiki.md).
 
 ### Reads and writes
 
@@ -332,7 +332,7 @@ It runs in the checkout the project's role check allows, outside the workflow lo
 ### Hand-offs and non-goals
 
 - Hands off to nobody. It ends with the closing block: the wiki read once on GitHub after a push, or the retry its failure line named.
-- Never touches the lock, any dossier, the repository, the branch, an issue, the board or a pull request.
+- Never touches the lock, any dossier, the repository's working tree or any branch, an issue, the board or a pull request.
 - Never edits a generated page, the clone or the project's docs, and never pushes anywhere but the wiki.
 - Never calls agy without the engineer's yes at the offer: a cue in the invocation's words is not a yes, and no configuration key is.
 

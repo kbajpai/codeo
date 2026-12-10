@@ -83,8 +83,10 @@ run_prints_the_pages_and_runs_in_plan_mode_outside_the_repo() {
     assert_eq cwd-listing $'.\n./input\n./input/pages.md\n./input/source-a.md' "$(sed -n '/^\.$/,$p' "$log")"
 }
 
-# agy is handed no path of the repository or the clone; that agy cannot change what is pushed even though it can
-# reach a clone in the temp directory is proved in tests/wiki.test.sh (generate_cannot_plant_what_diff_and_publish_would_push).
+# This only shows that the paths are not handed over: the stub is tried with the relative names a page or a clone
+# would have from its working directory, which says nothing about an absolute path. What happens when agy does change
+# something it can reach is wiki.sh's: fingerprint_check_names_what_agy_changed and
+# generate_cannot_plant_what_the_fresh_clone_would_push in tests/wiki.test.sh.
 containment_agy_is_handed_neither_the_repo_nor_the_wiki_clone() {
     local repo work log wiki before after
     new_repo "$stub"

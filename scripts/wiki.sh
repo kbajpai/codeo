@@ -21,12 +21,22 @@
 #                                   10-15 and its "codeo: agy not run:" line pass through unchanged. agy is not
 #                                   confined: any clone that exists while it runs may have been changed, so the
 #                                   skill clones the wiki again after generate returns and diffs and publishes that one.
+#   wiki.sh fingerprint <out-file> <stage>
+#                                   write a fingerprint of what agy could reach and the step relies on: the project's HEAD,
+#                                   refs, working tree status and stash, the global git config files (~/.gitconfig, the XDG
+#                                   one, /etc/gitconfig), every file under the plugin's scripts, skills, lib and docs
+#                                   (CLAUDE_PLUGIN_ROOT, else where this script lives) and <stage>/pages.md. The skill takes
+#                                   it right before generate.
+#   wiki.sh fingerprint-check <before-file> <stage>
+#                                   recompute and compare with the file fingerprint wrote: exit 0 and silent when nothing
+#                                   differs; otherwise one line "codeo: agy changed <the first item that differs> outside its
+#                                   scratch copy" and exit 22. The skill runs it right after generate and publishes nothing on 22.
 #   wiki.sh check <pages.json>      exit 0 silent when the pages document may be written; otherwise exit 14 and
 #                                   one line "codeo: wiki pages refused — <first problem>". Reads the allowed
 #                                   names from pages.md beside the document, above any "## Guidance" heading.
 #   wiki.sh touched <N>             exit 0 and print "touched" when pull request <N> changes a file under the docs
 #                                   dir other than under the configured plans directory; exit 1 and print nothing when it does not; exit 2
-#                                   and one "codeo:" line when the file list cannot be read.
+#                                   and one "codeo:" line when the file list or the config cannot be read.
 #   wiki.sh clone <dir>             clone the wiki (remote= of settings) into <dir>, which must not exist or be
 #                                   empty, with no hooks (--template=) and no tags. Exit 20 with one line only when git says the repository does not exist
 #                                   ("Repository not found"); any other ls-remote failure is exit 1 and a line.
@@ -34,28 +44,37 @@
 #                                   run check, then make the clone's top-level *.md files the answer's pages (a
 #                                   page not in the answer is deleted) and print the stat and the full diff, new
 #                                   files included; with --out <file> the diff is written to <file> and only the stat
-#                                   is printed (nothing is written when nothing changed). Exit 0 when something
+#                                   is printed (nothing is written when nothing changed). A "note: <Name>.<ext> exists
+#                                   beside <Name>.md" line names a non-Markdown file of the clone that shares a generated
+#                                   page's name. The last line printed is "tree: <id>", the tree publish would commit
+#                                   (also written to <file>.tree with --out); publish --tree takes it. Exit 0 when something
 #                                   changed, else 3 and "wiki: no change";
 #                                   any other failure is exit 1 with a "codeo:" line.
-#                                   Writes nothing outside the clone (and the --out file) and nothing under its .git but the index.
+#                                   Writes nothing outside the clone (and the --out files) and nothing under its .git but the
+#                                   index and the tree objects.
 #                                   Before anything is written it verifies the clone (diff and publish alike): its
 #                                   config holds only an allow-list of keys, it has no hook, no graft and no alternate
 #                                   object store, its refs are only its branch and origin's, and its HEAD is the commit
 #                                   the remote has now (asked with ls-remote, never read from the clone). Otherwise exit
 #                                   2 "the wiki clone moved or the wiki changed"; an unreachable remote is exit 1. Every
 #                                   git call on the clone runs with GIT_NO_REPLACE_OBJECTS=1.
-#   wiki.sh publish <clone> --confirmed
+#   wiki.sh publish <clone> --confirmed --tree <id>
 #                                   commit the clone's changes as "docs(wiki): refresh from <base> at <short sha>"
 #                                   with the identity git already has, push HEAD, print "wiki: published <n>
-#                                   page(s) at <sha>". Without --confirmed: exit 2, nothing done. Nothing to commit: exit 3 and
+#                                   page(s) at <sha>" (n counts the pages that changed). The tree <id> is the one diff
+#                                   printed: exit 2 and one line when it is missing or the clone's tree differs, so only
+#                                   what the engineer saw is committed. Commit and push skip every hook (--no-verify,
+#                                   core.hooksPath=/dev/null). Without --confirmed: exit 2, nothing done. Nothing to commit: exit 3 and
 #                                   "wiki: no change". A commit that fails (no git identity) exits 1 with
 #                                   "codeo: cannot commit …". A refused push exits 21 and undoes the commit, keeping
-#                                   the pages, so the clone is at the wiki's head again.
+#                                   the pages, so the clone is at the wiki's head again; a push the remote took although
+#                                   git reported a failure (the wiki's head is the commit) counts as published.
 #   wiki.sh clean <dir>             remove a clone, stage or scratch directory that is directly under the temp
 #                                   directory; refuses anything else (exit 2).
 #
 # Exit codes: 0 done; 2 a usage error or a setting that is not valid; 3 diff or publish found nothing to change;
-# 14 check refused the pages; 20 the wiki has no repository yet; 21 the wiki push was refused; 10-15 as
+# 14 check refused the pages; 20 the wiki has no repository yet; 21 the wiki push was refused; 22 agy changed
+# something outside its scratch copy; 10-15 as
 # review.sh; 1 any other failure (an unreachable wiki included). A "no" to a
 # publication is the absence of the publish call: nothing here pushes but publish --confirmed.
 set -euo pipefail
@@ -63,7 +82,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
 usage() {
-    echo "usage: wiki.sh settings | status | stage <dir> [<clone>] [--fresh] | manifest <dir> | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed | clean <dir>" >&2
+    echo "usage: wiki.sh settings | status | stage <dir> [<clone>] [--fresh] | manifest <dir> | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed --tree <id> | fingerprint <out-file> <stage> | fingerprint-check <before-file> <stage> | clean <dir>" >&2
     exit 2
 }
 
@@ -164,24 +183,25 @@ stage() {
     fi
     local -a docs_args=("$docs/")
     [[ "$docs" != . ]] || docs_args=()
-    while IFS=$' \t' read -r mode type rest; do
+    # ls-tree -z: NUL-ended records, so a name with an accent or a space is not C-quoted into something *.md misses.
+    while IFS=' ' read -r -d '' mode type rest; do
         [[ "$type" == blob && "$mode" != 120000 ]] || continue
         path=${rest#*$'\t'}
         [[ "$path" == *.md ]] || continue
         [[ "$docs" != . || "$path" != README.md ]] || continue
         want+=("$path")
-    done < <(git -C "$CODEO_PROJECT_ROOT" ls-tree "$ref" ${docs_args[@]+"${docs_args[@]}"})
-    while IFS=$' \t' read -r mode type rest; do
+    done < <(git -C "$CODEO_PROJECT_ROOT" --literal-pathspecs ls-tree -z "$ref" ${docs_args[@]+"${docs_args[@]}"})
+    while IFS=' ' read -r -d '' mode type rest; do
         [[ "$type" == blob && "$mode" != 120000 ]] || continue
         path=${rest#*$'\t'}
         [[ "$path" == skills/*/SKILL.md ]] || continue
         want+=("$path")
-    done < <(git -C "$CODEO_PROJECT_ROOT" ls-tree -r "$ref" -- skills)
+    done < <(git -C "$CODEO_PROJECT_ROOT" --literal-pathspecs ls-tree -r -z "$ref" -- skills)
 
     tree=$(mktemp -d)
     trap '[[ -z "${tree:-}" ]] || rm -rf -- "$tree"' EXIT
     if [[ ${#want[@]} -gt 0 ]]; then
-        git -C "$CODEO_PROJECT_ROOT" archive --format=tar "$ref" -- "${want[@]}" | tar -x -f - -C "$tree" \
+        git -C "$CODEO_PROJECT_ROOT" --literal-pathspecs archive --format=tar "$ref" -- "${want[@]}" | tar -x -f - -C "$tree" \
             || codeo_die "cannot read the project's files from $ref"
     fi
 
@@ -340,10 +360,16 @@ touched() {
     }
     # Under the caller's || this function runs with errexit off, so each setting is checked here: an empty value
     # would read as the project root and offer a refresh for any Markdown change.
-    docs=$(codeo_docs_dir) || codeo_die "cannot read the docs directory from .codeo/config.json"
+    docs=$(codeo_docs_dir) || {
+        echo "codeo: cannot read the docs directory from .codeo/config.json" >&2
+        exit 2
+    }
     docs=${docs%/}
     docs=${docs#./}
-    plans=$(codeo_plans_dir) || codeo_die "cannot read the plans directory from .codeo/config.json"
+    plans=$(codeo_plans_dir) || {
+        echo "codeo: cannot read the plans directory from .codeo/config.json" >&2
+        exit 2
+    }
     plans=${plans%/}
     plans=${plans#./}
     while IFS= read -r f; do
@@ -405,8 +431,9 @@ clone() {
         exit 1
     fi
     rc=0
-    # --template= keeps the engineer's init.templateDir hooks out, so a hook found later was planted; --no-tags keeps tags out.
-    errs=$(net_git clone -q --template= --no-tags -- "$url" "$dir" 2>&1 > /dev/null) || rc=$?
+    # --template= keeps the engineer's init.templateDir hooks out, so a hook found later was planted; --no-tags keeps tags out;
+    # --origin origin keeps a global clone.defaultRemoteName from naming the remote something the checks do not know.
+    errs=$(net_git clone -q --origin origin --template= --no-tags -- "$url" "$dir" 2>&1 > /dev/null) || rc=$?
     [[ $rc -eq 0 ]] || {
         echo "codeo: cannot clone the wiki — $(first_line "$errs" "$rc")" >&2
         exit 1
@@ -471,6 +498,13 @@ require_clone() {
     have=$(git -C "$1" config --get remote.origin.url 2> /dev/null || true)
     [[ "$have" == "$want" ]] || {
         echo "codeo: $1 is not a clone of this project's wiki ($want)" >&2
+        exit 2
+    }
+    # A global url.<base>.pushInsteadOf rewrites only where a push goes: the push URL must be the fetch URL.
+    have=$(git -C "$1" remote get-url origin 2> /dev/null || true)
+    cur=$(git -C "$1" remote get-url --push origin 2> /dev/null || true)
+    [[ -n "$have" && "$cur" == "$have" ]] || {
+        echo "codeo: refusing the wiki clone $1: its push URL is not the wiki's (a pushInsteadOf or a push URL rewrites it)" >&2
         exit 2
     }
     real=$(cd -- "$1" && pwd -P)
@@ -544,6 +578,19 @@ require_clone() {
     }
 }
 
+# clone_tree <clone>: sets clone_tree_id to the tree the clone's pages would commit: every change added (as publish
+# does) into a temporary index, so the clone's own index is not touched.
+clone_tree() {
+    local idx rc=0 what=
+    idx=$(mktemp -u "${TMPDIR:-/tmp}/wiki-index.XXXXXX")
+    clone_tree_id=
+    GIT_INDEX_FILE=$idx git -C "$1" read-tree HEAD > /dev/null 2>&1 || what="cannot read the tree of the wiki clone $1"
+    [[ -n "$what" ]] || GIT_INDEX_FILE=$idx git -C "$1" add -A -- . > /dev/null 2>&1 || what="cannot stage the pages in the wiki clone"
+    [[ -n "$what" ]] || clone_tree_id=$(GIT_INDEX_FILE=$idx git -C "$1" write-tree 2> /dev/null) || what="cannot read the tree of the wiki clone $1"
+    rm -f -- "$idx"
+    [[ -z "$what" && -n "$clone_tree_id" ]] || codeo_die "${what:-cannot read the tree of the wiki clone $1}"
+}
+
 diff_pages() {
     local doc='' clone='' out='' n f
     while [[ $# -gt 0 ]]; do
@@ -574,22 +621,43 @@ diff_pages() {
         echo "wiki: no change"
         return 3
     fi
-    f=$(git -C "$clone" --no-pager diff --no-ext-diff --no-textconv --text --stat HEAD) || codeo_die "cannot diff the wiki clone $clone"
+    clone_tree "$clone"
+    f=$(git -C "$clone" --no-pager diff --no-color --no-ext-diff --no-textconv --text --stat HEAD) || codeo_die "cannot diff the wiki clone $clone"
     printf '%s\n\n' "$f"
+    # A page of another format with a generated page's name (Home.textile beside Home.md) is not touched; GitHub picks one of them.
+    local e base notes=0
+    while IFS= read -r n; do
+        for e in "$clone/$n".*; do
+            [[ -f "$e" ]] || continue
+            base=${e##*/}
+            [[ "$base" != *.md ]] || continue
+            printf 'note: %s exists beside %s.md\n' "$(printf '%s' "$base" | LC_ALL=C tr '[:cntrl:]' '?')" "$n"
+            notes=1
+        done
+    done < <(jq -r '.pages[].name' "$doc")
+    [[ $notes -eq 0 ]] || echo
     if [[ -n "$out" ]]; then
-        git -C "$clone" --no-pager diff --no-ext-diff --no-textconv --text HEAD > "$out" || codeo_die "cannot write the diff of the wiki clone $clone to $out"
+        git -C "$clone" --no-pager diff --no-color --no-ext-diff --no-textconv --text HEAD > "$out" || codeo_die "cannot write the diff of the wiki clone $clone to $out"
+        printf '%s\n' "$clone_tree_id" > "$out.tree" || codeo_die "cannot write $out.tree"
     else
-        git -C "$clone" --no-pager diff --no-ext-diff --no-textconv --text HEAD || codeo_die "cannot diff the wiki clone $clone"
+        git -C "$clone" --no-pager diff --no-color --no-ext-diff --no-textconv --text HEAD || codeo_die "cannot diff the wiki clone $clone"
     fi
+    printf 'tree: %s\n' "$clone_tree_id"
 }
 
 publish() {
-    local clone='' confirmed=0 arg
-    for arg in "$@"; do
-        case "$arg" in
+    local clone='' confirmed=0 tree_want=''
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
             --confirmed) confirmed=1 ;;
-            *) if [[ -z "$clone" ]]; then clone=$arg; else usage; fi ;;
+            --tree)
+                [[ $# -ge 2 && -z "$tree_want" ]] || usage
+                tree_want=$2
+                shift
+                ;;
+            *) if [[ -z "$clone" ]]; then clone=$1; else usage; fi ;;
         esac
+        shift
     done
     [[ -n "$clone" ]] || usage
     export GIT_NO_REPLACE_OBJECTS=1
@@ -603,10 +671,21 @@ publish() {
     short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short "origin/$base" 2> /dev/null) \
         || short=$(git -C "$CODEO_PROJECT_ROOT" rev-parse --short HEAD) || codeo_die "cannot name the project commit"
     only_pages "$clone"
+    [[ -n "$tree_want" ]] || {
+        echo "codeo: publishing the wiki needs --tree <id>, the tree diff printed for the diff the engineer saw" >&2
+        exit 2
+    }
+    clone_tree "$clone"
+    [[ "$clone_tree_id" == "$tree_want" ]] || {
+        echo "codeo: the wiki clone no longer holds the pages the diff showed — run /codeo:wiki again" >&2
+        exit 2
+    }
     git -C "$clone" add -A || codeo_die "cannot stage the pages in the wiki clone"
     if ! git -C "$clone" diff --cached --quiet; then
-        # useConfigOnly: the identity git is configured with, never one guessed from the host name.
-        errs=$(git -C "$clone" -c user.useConfigOnly=true commit -q -m "docs(wiki): refresh from $base at $short" 2>&1) || {
+        count=$(git -C "$clone" diff --cached --name-only -z HEAD | tr -cd '\0' | wc -c | tr -d ' ')
+        # useConfigOnly: the identity git is configured with, never one guessed from the host name. No hook runs, the
+        # engineer's global core.hooksPath included.
+        errs=$(git -C "$clone" -c user.useConfigOnly=true -c core.hooksPath=/dev/null commit -q --no-verify -m "docs(wiki): refresh from $base at $short" 2>&1) || {
             hint=
             [[ "$errs" != *[Uu]ser.name* && "$errs" != *[Uu]ser.email* && "$errs" != *"empty ident"* && "$errs" != *"tell me who you are"* && "$errs" != *"unable to auto-detect"* ]] \
                 || hint=" (is user.name and user.email set?)"
@@ -618,15 +697,96 @@ publish() {
         return 3
     fi
     local rc=0
-    errs=$(net_git -C "$clone" push -q origin "HEAD:refs/heads/$remote_branch" 2>&1) || rc=$?
-    [[ $rc -eq 0 ]] || {
-        # Undo the commit, keeping the pages, so the clone is at the wiki's head again and a retry starts clean.
-        git -C "$clone" reset -q --soft HEAD^ 2> /dev/null || true
-        echo "codeo: the wiki push was refused — $(first_line "$errs" "$rc")" >&2
-        exit 21
-    }
-    count=$(find -H "$clone" -maxdepth 1 -type f -name '*.md' | wc -l | tr -d ' ')
+    errs=$(net_git -C "$clone" -c core.hooksPath=/dev/null push -q --no-verify origin "HEAD:refs/heads/$remote_branch" 2>&1) || rc=$?
+    if [[ $rc -ne 0 ]]; then
+        # A push the remote took before git failed (a time-out after the last byte) is a publication: ask the remote
+        # before undoing anything.
+        local now mine
+        mine=$(git -C "$clone" rev-parse HEAD)
+        now=$(net_git -C "$clone" ls-remote origin "refs/heads/$remote_branch" 2> /dev/null | awk '{ print $1; exit }') || now=
+        if [[ "$now" != "$mine" ]]; then
+            # Undo the commit, keeping the pages, so the clone is at the wiki's head again and a retry starts clean.
+            git -C "$clone" reset -q --soft HEAD^ 2> /dev/null || true
+            echo "codeo: the wiki push was refused — $(first_line "$errs" "$rc")" >&2
+            exit 21
+        fi
+    fi
     printf 'wiki: published %s page(s) at %s\n' "$count" "$(git -C "$clone" rev-parse --short HEAD)"
+}
+
+# hash_stdin: the sha256 of standard input, as one word.
+hash_stdin() {
+    if command -v sha256sum > /dev/null 2>&1; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi
+}
+
+# file_hash <path>: the hash of a readable file's content, or "absent".
+file_hash() {
+    if [[ -f "$1" && -r "$1" ]]; then hash_stdin < "$1"; else echo absent; fi
+}
+
+# plugin_hash <root>: one hash over the path and content of every file under the plugin's scripts, skills, lib and docs.
+plugin_hash() {
+    local d f
+    local -a dirs=()
+    for d in scripts skills lib docs; do
+        [[ -d "$1/$d" ]] && dirs+=("$d")
+    done
+    [[ ${#dirs[@]} -gt 0 ]] || {
+        echo absent
+        return 0
+    }
+    while IFS= read -r -d '' f; do
+        printf '%s  %s\n' "$(file_hash "$1/$f")" "$f"
+    done < <(cd -- "$1" && find "${dirs[@]}" -type f -print0 | LC_ALL=C sort -z) | hash_stdin
+}
+
+# fingerprint_lines <stage>: "<key><TAB><hash>" lines, in the order fingerprint_check reports them.
+fingerprint_lines() {
+    local root=${CLAUDE_PLUGIN_ROOT:-$CODEO_PLUGIN_ROOT} home=${HOME:-/nonexistent} p=$CODEO_PROJECT_ROOT
+    export GIT_OPTIONAL_LOCKS=0
+    printf 'head\t%s\n' "$({ git -C "$p" rev-parse HEAD; git -C "$p" symbolic-ref -q HEAD; } 2>&1 | hash_stdin)"
+    printf 'refs\t%s\n' "$(git -C "$p" for-each-ref --format='%(objectname) %(refname)' 2>&1 | hash_stdin)"
+    printf 'status\t%s\n' "$(git -C "$p" status --porcelain -z --untracked-files=all 2>&1 | hash_stdin)"
+    printf 'stash\t%s\n' "$(git -C "$p" stash list 2>&1 | hash_stdin)"
+    printf 'gitconfig-home\t%s\n' "$(file_hash "$home/.gitconfig")"
+    printf 'gitconfig-xdg\t%s\n' "$(file_hash "${XDG_CONFIG_HOME:-$home/.config}/git/config")"
+    printf 'gitconfig-etc\t%s\n' "$(file_hash /etc/gitconfig)"
+    printf 'plugin\t%s\n' "$(plugin_hash "$root")"
+    printf 'pages\t%s\n' "$(file_hash "$1/pages.md")"
+}
+
+fingerprint() {
+    [[ $# -eq 2 && -n "$1" && -d "$2" ]] || usage
+    fingerprint_lines "$2" > "$1" || codeo_die "cannot write the fingerprint $1"
+}
+
+fingerprint_check() {
+    [[ $# -eq 2 && -d "$2" ]] || usage
+    [[ -f "$1" && -r "$1" ]] || {
+        echo "codeo: no fingerprint to compare with: $1" >&2
+        exit 2
+    }
+    local now key value want what
+    now=$(fingerprint_lines "$2")
+    while IFS=$'\t' read -r key value; do
+        want=$(awk -F'\t' -v k="$key" '$1 == k { print $2; exit }' <<< "$now")
+        [[ "$want" != "$value" ]] || continue
+        # shellcheck disable=SC2088
+        case "$key" in
+            head) what="the repository's HEAD" ;;
+            refs) what="the repository's refs" ;;
+            status) what="the repository's working tree" ;;
+            stash) what="the repository's stash" ;;
+            gitconfig-home) what='~/.gitconfig' ;;
+            gitconfig-xdg) what="the XDG git config" ;;
+            gitconfig-etc) what="/etc/gitconfig" ;;
+            plugin) what="the plugin's files" ;;
+            pages) what="the staged page list" ;;
+            *) what="what the fingerprint holds ($key)" ;;
+        esac
+        echo "codeo: agy changed $what outside its scratch copy" >&2
+        exit 22
+    done < "$1"
 }
 
 clean() {
@@ -700,6 +860,14 @@ case "${1:-}" in
     clean)
         shift
         clean "$@"
+        ;;
+    fingerprint)
+        shift
+        fingerprint "$@"
+        ;;
+    fingerprint-check)
+        shift
+        fingerprint_check "$@"
         ;;
     settings)
         [[ $# -eq 1 ]] || usage

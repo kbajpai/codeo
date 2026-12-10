@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A stand-in for agy that replays what tests/fixtures/agy recorded. Never calls a real agy.
 #
-#   AGY_STUB_MODE   ok | not-signed-in | timeout | sleep | error | garbage | wrong-shape | no-severity | pages | pages-write | pages-plant | timeout-pretty | status-error | ansi-error | record
+#   AGY_STUB_MODE   ok | not-signed-in | timeout | sleep | error | garbage | wrong-shape | no-severity | pages | pages-write | pages-plant | pages-touch | timeout-pretty | status-error | ansi-error | record
 #   AGY_STUB_LOG    file that gets, for every call, the pwd -P, the argv (one per line) and a
 #                   find . | sort listing of the working directory
 #   AGY_STUB_SIGNED_OUT_EXIT  the exit code of a not-signed-in print run (default 1; 124 replays a killed run)
@@ -18,6 +18,9 @@
 #   AGY_STUB_TARGET  a file listing absolute directory paths, one per line; pages-plant mode plants in each that is a git clone
 #   (pages-plant mode: the stub commits a page, and plants a replace ref over the clone's first commit, in every sibling
 #   `tmp.*` git clone beside its working directory and in every clone AGY_STUB_TARGET lists)
+#   AGY_STUB_TOUCH  a file listing changes, one `<verb> <absolute path>` per line; pages-touch mode makes each, then answers as
+#                   pages does. Verbs: commit (an empty commit in the git repository at the path), untracked (a new file in
+#                   it), ref (a new branch in it), append (a line appended to the file at the path)
 #
 # `usage` is agy's sign-in probe: exit 0, or exit 1 in not-signed-in mode. Any other call is a
 # print run, and the mode picks what it prints.
@@ -130,6 +133,20 @@ case "$mode" in
             git -C "$d" -c user.name=agy -c user.email=agy@example.com commit -q -m "agy was here" > /dev/null 2>&1
             git -C "$d" replace -f HEAD~1 HEAD > /dev/null 2>&1
         done
+        with_id "$fixtures/pages-sample.json"
+        ;;
+    pages-touch)
+        # A misbehaving agy: it changes what it can reach outside its scratch copy, as the test lists.
+        if [[ -n "${AGY_STUB_TOUCH:-}" ]]; then
+            while IFS=' ' read -r verb target; do
+                case "$verb" in
+                    commit) git -C "$target" -c user.name=agy -c user.email=agy@example.com commit -q --allow-empty -m "agy was here" > /dev/null 2>&1 ;;
+                    untracked) echo agy > "$target/agy-was-here.txt" ;;
+                    ref) git -C "$target" branch agy-was-here > /dev/null 2>&1 ;;
+                    append) echo "agy was here" >> "$target" ;;
+                esac
+            done < "$AGY_STUB_TOUCH"
+        fi
         with_id "$fixtures/pages-sample.json"
         ;;
     record)

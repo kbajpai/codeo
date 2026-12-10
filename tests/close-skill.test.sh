@@ -625,6 +625,7 @@ step_contains 'step 13a declined line' 13a 'codeo: wiki not refreshed — run /c
 step_contains 'step 13a cleans the clone' 13a 'wiki.sh" clean <clone>'
 step_contains 'step 13a cleans the stage' 13a 'wiki.sh" clean <stage>'
 step_contains 'step 13a cleans the fresh clone' 13a 'wiki.sh" clean <fresh>'
+step_contains 'step 13a treats exit 22 as a failure that stops nothing' 13a 'exit 22' 'nothing published'
 step_contains 'step 13a skips the wiki closing block' 13a 'EXCEPT the closing block at the end of its step 9'
 step_contains 'step 13a leaves the closing block to step 17' 13a "step 17 block replaces it"
 step_contains 'step 13a asks again on a re-run' 13a 'goes through 13a again and asks again'

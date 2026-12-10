@@ -17,8 +17,9 @@ engineer the diff against the wiki as it stands, and pushes only when the engine
 
 **It runs outside the workflow lock**, like `/codeo:cleanup`: it neither reads nor writes
 `.codeo/active`, writes no dossier, and can run in the middle of another issue without disturbing
-it. It never touches the repository, the branch or the lock; the only thing it changes is the
-wiki's own repository, in a scratch clone, on a *publish* answer.
+it. It changes neither the working tree nor any branch nor the lock: the one thing it does in the
+repository is `wiki.sh stage`'s fetch of `origin/<base>` into the remote-tracking ref, and the only
+thing it publishes is the wiki's own repository, from a scratch clone, on a *publish* answer.
 
 Everything is done by `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh"`. The pages it asks for come from
 <!-- point: wiki/pages -->
@@ -79,8 +80,14 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
 4. **Generate.** Run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" generate <stage>` in the
    background (Bash `run_in_background`), with stdout and stderr redirected to files in `<scratch>`,
    because it can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's
-   limits. Wait for the completion notice; never poll or sleep. Then read the exit status and the
-   log. A call that ends without a status, because the tool or the session stopped it, is `timed out`.
+   limits. Wait for the completion notice; never poll or sleep. Right before it, take a fingerprint of what
+   agy could reach: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint <scratch>/fingerprint <stage>`;
+   right after it returns, whatever its status, check it:
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint-check <scratch>/fingerprint <stage>`.
+   Exit 22 means agy changed something outside its scratch copy (the repository, the git config, the
+   plugin's files or the staged page list): print its one line with the retry suffix, go to step 9 and
+   stop; nothing is published, and in `/codeo:close` the close goes on. Then read the generate exit status
+   and the log. A call that ends without a status, because the tool or the session stopped it, is `timed out`.
    A failure prints `codeo: agy not run: <cause> — <detail>` (exit 10 to 15): print it, once, here (step 9
    does not print it again), and offer *retry* (the same manifest and a fresh yes, back to step 3) or *stop*.
 
@@ -92,7 +99,8 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    the previous one first, as step 9 does), run `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clone <fresh>`
    (its failures are step 1's) and then
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" diff <stage>/pages.json <fresh> --out <scratch>/wiki.diff`,
-   which mirrors the pages into `<fresh>`, prints the stat and writes the whole diff to the file. Exit 3,
+   which mirrors the pages into `<fresh>`, prints the stat and writes the whole diff to the file. Its last
+   printed line is `tree: <id>`: keep that id for step 8. Exit 3,
    `wiki: no change`: say so, clean up (step 9) and stop. Exit 14: as step 5. Any exit other than 14 and 3 (and 0),
    exit 1 included: the general rule above (line, retry suffix, step 9). Exit 2 with `the wiki clone
    moved or the wiki changed since it was cloned` means the wiki is not where the clone was made:
@@ -108,7 +116,7 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    regenerated.
 
 8. **Ask: publish, regenerate or discard.**
-   - *publish*: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" publish <fresh> --confirmed`.
+   - *publish*: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" publish <fresh> --confirmed --tree <id>`, with the id step 6 printed.
      <!-- rule: wiki-03 -->
      Nothing is pushed without a *publish* answer given after the diff was shown; the push is
      `wiki.sh publish --confirmed` and nothing else pushes.
@@ -119,7 +127,7 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
      fresh `/codeo:wiki` helps. A `publish` exit 3 (`wiki: no change`): say
      there was nothing to push and go to step 9. A `publish` exit 1 (for one, `codeo: cannot commit
      to the wiki clone …`, which carries git's own first line): print its line with the retry suffix and go to step 9;
-     it is a failure, not "nothing to push". A `publish` exit 2: the same.
+     it is a failure, not "nothing to push". A `publish` exit 2 (a `--tree` the clone no longer matches included, which means the pages changed after the diff was shown): the same.
    - *regenerate*: append the engineer's notes and Claude's notes to `<stage>/pages.md` under one
      leading line `## Guidance for this regeneration`, each note a line starting with `- ` (a hyphen and a space)
      and none leading with `Name:` text, since `wiki.sh check` reads page names from `pages.md` above that
@@ -148,7 +156,7 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
   through `wiki.sh clone`, once before agy runs and once, fresh, after it.
 - **Writes** the wiki's repository, only through `wiki.sh publish --confirmed`, and scratch directories
   outside the repository. No dossier, no run file, no lock.
-- **Never touches** the lock, any dossier, the repository, the branch, an issue, the board or a pull request.
+- **Never touches** the lock, any dossier, the repository's working tree or any branch, an issue, the board or a pull request.
 - **Hands off to** nobody.
 
 ## Non-goals

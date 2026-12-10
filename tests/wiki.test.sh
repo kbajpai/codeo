@@ -39,6 +39,7 @@ assert_eq() {
 
 # new_repo: a repository on main with a bare origin, pushed; sets repo and origin. The config sets the stub as agy.
 new_repo() {
+    last_tree=
     origin=$(mktemp -d -p "$scratch")
     git init -q --bare -b main "$origin"
     repo=$(mktemp -d -p "$scratch")
@@ -59,11 +60,17 @@ new_repo() {
 }
 
 # run_wiki <args>...: runs wiki.sh in $repo; sets out, err, rc.
+# The tree id of the last diff is handed to a publish that names none (last_tree), as the skill does; a case that tests the
+# missing or the wrong id passes --tree itself or clears last_tree.
+last_tree=
 run_wiki() {
     rc=0
-    (cd "$repo" && bash "$script" "$@" > "$scratch/o" 2> "$scratch/e") || rc=$?
+    local -a args=("$@")
+    if [[ "${1:-}" == publish && -n "$last_tree" && " $* " != *" --tree "* ]]; then args+=(--tree "$last_tree"); fi
+    (cd "$repo" && bash "$script" "${args[@]}" > "$scratch/o" 2> "$scratch/e") || rc=$?
     out=$(< "$scratch/o")
     err=$(< "$scratch/e")
+    if [[ "${1:-}" == diff ]]; then last_tree=$(sed -n 's/^tree: //p' "$scratch/o" | tail -n1); fi
 }
 
 set_overlay() {
@@ -617,7 +624,7 @@ publish_commits_and_pushes_when_confirmed() {
     run_wiki publish "$cl" --confirmed
     assert_eq exit 0 "$rc"
     assert_eq head-moved yes "$([[ "$(wiki_head)" != "$before" ]] && echo yes || echo no)"
-    assert_eq line "wiki: published 3 page(s) at $(git -C "$wbare" rev-parse --short master)" "$out"
+    assert_eq line "wiki: published 4 page(s) at $(git -C "$wbare" rev-parse --short master)" "$out"
     short=$(git -C "$repo" rev-parse --short origin/main)
     assert_eq message "docs(wiki): refresh from main at $short" "$(git -C "$wbare" log -1 --format=%s master)"
     assert_eq files $'Home.md\nInstall.md\n_Sidebar.md\nnotes.txt' "$(git -C "$wbare" ls-tree --name-only master)"
@@ -676,7 +683,7 @@ publish_never_invents_an_identity() {
     new_answer "$scratch/ans8"
     run_wiki diff "$scratch/ans8/pages.json" "$cl"
     rc=0
-    (cd "$repo" && env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL bash "$script" publish "$cl" --confirmed > "$scratch/o" 2> "$scratch/e") || rc=$?
+    (cd "$repo" && env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL bash "$script" publish "$cl" --confirmed --tree "$last_tree" > "$scratch/o" 2> "$scratch/e") || rc=$?
     assert_eq exit 1 "$rc"
     assert_eq one-line 1 "$(grep -c '^codeo: ' "$scratch/e")"
     assert_eq cannot-commit "codeo: cannot commit to the wiki clone" "$(cut -c1-38 "$scratch/e")"
@@ -730,7 +737,7 @@ publish_retries_a_commit_the_push_refused() {
     rm "$wbare/hooks/pre-receive"
     run_wiki publish "$cl" --confirmed
     assert_eq retry-exit 0 "$rc"
-    assert_eq retry-out "wiki: published 3 page(s) at $(git -C "$wbare" rev-parse --short master)" "$out"
+    assert_eq retry-out "wiki: published 4 page(s) at $(git -C "$wbare" rev-parse --short master)" "$out"
     assert_eq head-moved yes "$([[ "$(wiki_head)" != "$before" ]] && echo yes || echo no)"
     run_wiki publish "$cl" --confirmed
     assert_eq nothing-left-exit 3 "$rc"
@@ -1108,19 +1115,18 @@ diff_and_publish_name_an_unreachable_remote() {
 }
 
 generate_cannot_plant_what_the_fresh_clone_would_push() {
-    local repo origin wbare cl fresh before dir targets envdump other other_head repo_head
+    local repo origin wbare cl fresh before dir targets envdump other other_head
     new_repo
     new_wiki
     before=$(wiki_head)
-    repo_head=$(git -C "$repo" rev-parse HEAD)
     # The clone stage reads is a mktemp -d sibling of the scratch directory agy runs in, as in the skill.
     cl=$(mktemp -d)
     run_wiki clone "$cl"
     dir=$(mktemp -d)
     run_wiki stage "$dir" "$cl"
-    # agy is unconfined: it is told the absolute paths of the repository and of the old clone.
+    # agy is unconfined: it is told the absolute path of the old clone and of a scratch repository the stub commits into.
+    # That the step notices a change to the project's own repository is fingerprint_check_names_what_agy_changed's.
     targets="$scratch/targets"
-    # A separate scratch repository stands in for a project checkout the stub really commits into.
     other=$(mktemp -d -p "$scratch")
     git -C "$other" init -q -b main
     git -C "$other" commit -q --allow-empty -m first
@@ -1131,7 +1137,6 @@ generate_cannot_plant_what_the_fresh_clone_would_push() {
     assert_eq generate-exit 0 "$rc"
     assert_eq planted yes "$([[ -f "$cl/Planted.md" && "$(git -C "$cl" log --format=%s -1)" == "agy was here" && -n "$(git -C "$cl" for-each-ref refs/replace)" ]] && echo yes || echo no)"
     assert_eq other-repo-was-committed-into yes "$([[ "$(git -C "$other" rev-parse HEAD)" != "$other_head" ]] && echo yes || echo no)"
-    assert_eq project-head-unchanged "$repo_head" "$(git -C "$repo" rev-parse HEAD)"
     # The documented sequence: a clone made after generate returned, the pages mirrored in, the diff, the publish.
     new_answer "$dir"
     fresh=$(mktemp -d)
@@ -1330,7 +1335,7 @@ touched_refuses_when_the_docs_setting_cannot_be_read() {
     export GH_FILES="$scratch/files.txt"
     printf 'src/a.sh\nREADME.md\n' > "$GH_FILES"
     GH_BREAK="$repo/.codeo/config.json" run_wiki touched 7
-    assert_eq exit-nonzero yes "$([[ $rc -ne 0 ]] && echo yes || echo no)"
+    assert_eq exit 2 "$rc"
     assert_eq no-offer "" "$out"
     # The config reader names the cause, then touched names what it could not read.
     assert_eq lines-are-codeo 0 "$(grep -vc '^codeo: ' <<< "$err" || true)"
@@ -1611,7 +1616,319 @@ diff_names_a_refused_path_without_control_characters() {
     rm -rf "$cl"
 }
 
-for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so clone_names_any_other_ls_remote_failure declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_three diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts diff_and_publish_refuse_a_clone_that_was_planted_in diff_and_publish_refuse_a_wiki_that_moved_since_the_clone diff_and_publish_name_an_unreachable_remote generate_cannot_plant_what_the_fresh_clone_would_push publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean stage_names_a_failed_archive publish_names_a_failed_add stage_counts_the_sidebar_toward_the_cap touched_with_an_empty_plans_directory_still_offers check_refuses_control_characters_in_page_content diff_and_publish_refuse_a_clone_on_another_branch publish_pushes_to_the_branch_the_remote_head_names diff_and_publish_refuse_changes_beyond_top_level_pages diff_shows_text_whatever_the_clone_attributes_say diff_and_publish_accept_page_names_with_spaces_and_accents diff_and_publish_refuse_a_planted_rename diff_names_a_refused_path_without_control_characters diff_and_publish_refuse_a_planted_replace_ref_and_what_hides_one clone_keeps_the_engineers_template_hooks_out diff_writes_the_whole_diff_to_a_file_with_out diff_with_nothing_changed_writes_no_out_file stage_refuses_a_page_list_without_home check_does_not_read_links_inside_code check_refuses_bidirectional_controls touched_refuses_when_the_docs_setting_cannot_be_read publish_names_git_own_commit_failure diff_and_publish_accept_the_clone_products_of_other_setups diff_and_publish_refuse_a_worktree_config check_accepts_joiners_and_handles_fences_as_documented; do
+# touch_list <file> <verb path>...: writes the stub's list of changes.
+touch_list() {
+    local f=$1
+    shift
+    printf '%s\n' "$@" > "$f"
+}
+
+fingerprint_check_names_what_agy_changed() {
+    local repo origin wbare dir plug case_name line want before
+    new_repo
+    new_wiki
+    before=$(wiki_head)
+    plug="$scratch/plugin-copy"
+    mkdir -p "$plug"
+    cp -R "$plugin_root/scripts" "$plugin_root/skills" "$plugin_root/lib" "$plugin_root/docs" "$plug/"
+    printf '[user]\n\tname = Before\n' > "$HOME/.gitconfig"
+    mkdir -p "$XDG_CONFIG_HOME/git"
+    printf '[user]\n\temail = before@example.com\n' > "$XDG_CONFIG_HOME/git/config"
+    dir=$(mktemp -d)
+    run_wiki stage "$dir" --fresh
+    assert_eq stage-exit 0 "$rc"
+    # shellcheck disable=SC2088
+    for case_name in none commit untracked ref gitconfig xdg plugin pages; do
+        case "$case_name" in
+            none) line=; want= ;;
+            commit) line="commit $repo"; want="the repository's HEAD" ;;
+            untracked) line="untracked $repo"; want="the repository's working tree" ;;
+            ref) line="ref $repo"; want="the repository's refs" ;;
+            gitconfig) line="append $HOME/.gitconfig"; want='~/.gitconfig' ;;
+            xdg) line="append $XDG_CONFIG_HOME/git/config"; want="the XDG git config" ;;
+            plugin) line="append $plug/scripts/wiki.sh"; want="the plugin's files" ;;
+            pages) line="append $dir/pages.md"; want="the staged page list" ;;
+        esac
+        # Each case starts from the same state: the repository and the files as the fingerprint will see them.
+        git -C "$repo" reset -q --hard "$(git -C "$repo" rev-list --max-parents=0 HEAD)"
+        git -C "$repo" clean -fdq -e .codeo
+        git -C "$repo" branch -D agy-was-here > /dev/null 2>&1 || true
+        printf '[user]\n\tname = Before\n' > "$HOME/.gitconfig"
+        printf '[user]\n\temail = before@example.com\n' > "$XDG_CONFIG_HOME/git/config"
+        cp -R "$plugin_root/scripts" "$plug/"
+        run_wiki stage "$dir" --fresh
+        CLAUDE_PLUGIN_ROOT=$plug run_wiki fingerprint "$scratch/fp" "$dir"
+        assert_eq "$case_name fingerprint-exit" 0 "$rc"
+        assert_eq "$case_name fingerprint-silent" "" "$out$err"
+        touch_list "$scratch/touch" ${line:+"$line"}
+        AGY_STUB_MODE=pages-touch AGY_STUB_TOUCH=$scratch/touch run_wiki generate "$dir"
+        assert_eq "$case_name generate-exit" 0 "$rc"
+        CLAUDE_PLUGIN_ROOT=$plug run_wiki fingerprint-check "$scratch/fp" "$dir"
+        if [[ -z "$want" ]]; then
+            assert_eq "$case_name check-exit" 0 "$rc"
+            assert_eq "$case_name check-silent" "" "$out$err"
+        else
+            assert_eq "$case_name check-exit" 22 "$rc"
+            assert_eq "$case_name check-line" "codeo: agy changed $want outside its scratch copy" "$err"
+            assert_eq "$case_name check-out" "" "$out"
+        fi
+        assert_eq "$case_name nothing-pushed" "$before" "$(wiki_head)"
+    done
+    rm -f "$HOME/.gitconfig" "$XDG_CONFIG_HOME/git/config"
+    rm -rf "$dir"
+}
+
+fingerprint_check_needs_its_file_and_the_stage() {
+    local repo origin dir
+    new_repo
+    dir=$(mktemp -d)
+    run_wiki fingerprint-check "$scratch/no-such-fingerprint" "$dir"
+    assert_eq exit 2 "$rc"
+    assert_eq line "codeo: no fingerprint to compare with: $scratch/no-such-fingerprint" "$err"
+    run_wiki fingerprint "$scratch/fp-usage"
+    assert_eq usage 2 "$rc"
+    rm -rf "$dir"
+}
+
+publish_refuses_pages_other_than_the_diff_showed() {
+    local repo origin wbare cl before tree
+    new_repo
+    new_wiki
+    before=$(wiki_head)
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans40"
+    run_wiki diff "$scratch/ans40/pages.json" "$cl" --out "$scratch/diff40"
+    assert_eq diff-exit 0 "$rc"
+    tree=$last_tree
+    assert_eq tree-is-last-line "tree: $tree" "$(tail -n1 <<< "$out")"
+    assert_eq tree-looks-like-an-id yes "$([[ "$tree" =~ ^[0-9a-f]{40,64}$ ]] && echo yes || echo no)"
+    assert_eq tree-file "$tree" "$(< "$scratch/diff40.tree")"
+    # A page changed after the diff was shown.
+    echo "unseen text" >> "$cl/Home.md"
+    run_wiki publish "$cl" --confirmed --tree "$tree"
+    assert_eq changed-exit 2 "$rc"
+    assert_eq changed-line "codeo: the wiki clone no longer holds the pages the diff showed — run /codeo:wiki again" "$err"
+    assert_eq changed-head "$before" "$(wiki_head)"
+    # No tree at all.
+    run_wiki publish "$cl" --confirmed
+    last_tree=
+    run_wiki publish "$cl" --confirmed
+    assert_eq missing-exit 2 "$rc"
+    assert_eq missing-line "codeo: publishing the wiki needs --tree <id>, the tree diff printed for the diff the engineer saw" "$err"
+    assert_eq missing-head "$before" "$(wiki_head)"
+    # The tree the diff printed is the one published once the page is as shown.
+    printf 'new home [[Install]]\n' > "$cl/Home.md"
+    run_wiki publish "$cl" --confirmed --tree "$tree"
+    assert_eq matching-exit 0 "$rc"
+    assert_eq matching-moved yes "$([[ "$(wiki_head)" != "$before" ]] && echo yes || echo no)"
+    assert_eq published-tree "$tree" "$(git -C "$wbare" rev-parse 'master^{tree}')"
+    rm -rf "$cl"
+}
+
+# global_config <text>: the engineer's global git config for one call (GIT_CONFIG_GLOBAL names it), as a file under HOME.
+global_config() {
+    printf '%s\n' "$1" > "$HOME/.gitconfig"
+}
+
+publish_runs_no_global_hook() {
+    local repo origin wbare cl hooks marker before probe
+    new_repo
+    new_wiki
+    before=$(wiki_head)
+    hooks=$(mktemp -d -p "$scratch")
+    marker="$scratch/hook-ran"
+    rm -f "$marker"
+    for h in pre-commit commit-msg post-commit pre-push; do
+        printf '#!/bin/sh\necho %s >> "%s"\nexit 0\n' "$h" "$marker" > "$hooks/$h"
+        chmod +x "$hooks/$h"
+    done
+    global_config "[core]
+	hooksPath = $hooks"
+    # The hooks would run for a plain commit under this config.
+    probe=$(mktemp -d -p "$scratch")
+    git -C "$probe" init -q
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" git -C "$probe" commit -q --allow-empty -m probe
+    assert_eq hooks-are-live yes "$([[ -f "$marker" ]] && echo yes || echo no)"
+    rm -f "$marker"
+    cl=$(mktemp -d)
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" run_wiki clone "$cl"
+    new_answer "$scratch/ans41"
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" run_wiki diff "$scratch/ans41/pages.json" "$cl"
+    assert_eq diff-exit 0 "$rc"
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" run_wiki publish "$cl" --confirmed
+    assert_eq publish-exit 0 "$rc"
+    assert_eq moved yes "$([[ "$(wiki_head)" != "$before" ]] && echo yes || echo no)"
+    assert_eq no-hook-ran no "$([[ -e "$marker" ]] && echo yes || echo no)"
+    rm -f "$HOME/.gitconfig"
+    rm -rf "$cl"
+}
+
+diff_and_publish_refuse_a_rewritten_push_url() {
+    local repo origin wbare cl before evil
+    new_repo
+    new_wiki
+    before=$(wiki_head)
+    evil=$(mktemp -d -p "$scratch")
+    git init -q --bare -b master "$evil"
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans42"
+    global_config "[url \"$evil\"]
+	pushInsteadOf = https://github.com/"
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" run_wiki diff "$scratch/ans42/pages.json" "$cl"
+    assert_eq diff-exit 2 "$rc"
+    assert_eq diff-line "codeo: refusing the wiki clone $cl: its push URL is not the wiki's (a pushInsteadOf or a push URL rewrites it)" "$err"
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" run_wiki publish "$cl" --confirmed --tree 0000000000000000000000000000000000000000
+    assert_eq publish-exit 2 "$rc"
+    assert_eq publish-line "codeo: refusing the wiki clone $cl: its push URL is not the wiki's (a pushInsteadOf or a push URL rewrites it)" "$err"
+    assert_eq wiki-head "$before" "$(wiki_head)"
+    assert_eq evil-empty "" "$(git -C "$evil" for-each-ref)"
+    rm -f "$HOME/.gitconfig"
+    rm -rf "$cl"
+}
+
+clone_names_its_remote_origin_whatever_git_is_configured_to() {
+    local repo origin wbare cl before
+    new_repo
+    new_wiki
+    before=$(wiki_head)
+    global_config "[clone]
+	defaultRemoteName = up"
+    cl=$(mktemp -d)
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" run_wiki clone "$cl"
+    assert_eq clone-exit 0 "$rc"
+    assert_eq remote origin "$(git -C "$cl" remote)"
+    new_answer "$scratch/ans43"
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" run_wiki diff "$scratch/ans43/pages.json" "$cl"
+    assert_eq diff-exit 0 "$rc"
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" run_wiki publish "$cl" --confirmed
+    assert_eq publish-exit 0 "$rc"
+    assert_eq moved yes "$([[ "$(wiki_head)" != "$before" ]] && echo yes || echo no)"
+    rm -f "$HOME/.gitconfig"
+    rm -rf "$cl"
+}
+
+stage_keeps_docs_with_accents_and_spaces() {
+    local repo origin dir
+    new_repo
+    printf '# Cafe\n' > "$repo/docs/Café.md"
+    printf '# Spaced\n' > "$repo/docs/My Doc.md"
+    git -C "$repo" add -A
+    git -C "$repo" commit -q -m names
+    git -C "$repo" push -q origin main
+    dir="$scratch/stage-names"
+    run_wiki stage "$dir" --fresh
+    assert_eq exit 0 "$rc"
+    assert_eq accent "# Cafe" "$(cat "$dir/source-docs-Café.md")"
+    assert_eq space "# Spaced" "$(cat "$dir/source-docs-My-Doc.md")"
+}
+
+touched_exits_two_when_the_config_cannot_be_read_and_one_when_not_touched() {
+    local repo origin
+    new_repo
+    export GH_FILES="$scratch/files-t.txt"
+    printf 'src/a.sh\n' > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq not-touched-exit 1 "$rc"
+    assert_eq not-touched-out "" "$out$err"
+    GH_BREAK="$repo/.codeo/config.json" run_wiki touched 7
+    assert_eq broken-exit 2 "$rc"
+    assert_eq broken-lines-are-codeo 0 "$(grep -vc '^codeo: ' <<< "$err" || true)"
+}
+
+diff_prints_no_color_whatever_git_is_configured_to() {
+    local repo origin wbare cl esc
+    new_repo
+    new_wiki
+    esc=$(printf '\033')
+    global_config "[color]
+	ui = always"
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans44"
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" run_wiki diff "$scratch/ans44/pages.json" "$cl"
+    assert_eq stdout-exit 0 "$rc"
+    assert_eq stdout-no-escape no "$([[ "$out" == *"$esc"* ]] && echo yes || echo no)"
+    assert_eq stdout-has-diff yes "$([[ "$out" == *"+new home"* ]] && echo yes || echo no)"
+    rm -rf "$cl"
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" run_wiki diff "$scratch/ans44/pages.json" "$cl" --out "$scratch/diff44"
+    assert_eq out-exit 0 "$rc"
+    assert_eq stat-no-escape no "$([[ "$out" == *"$esc"* ]] && echo yes || echo no)"
+    assert_eq file-no-escape no "$([[ "$(< "$scratch/diff44")" == *"$esc"* ]] && echo yes || echo no)"
+    assert_eq file-has-diff yes "$([[ "$(< "$scratch/diff44")" == *"+new home"* ]] && echo yes || echo no)"
+    rm -f "$HOME/.gitconfig"
+    rm -rf "$cl"
+}
+
+publish_counts_a_push_the_remote_took_although_git_failed() {
+    local repo origin wbare cl before shim_dir
+    new_repo
+    new_wiki
+    before=$(wiki_head)
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans45"
+    run_wiki diff "$scratch/ans45/pages.json" "$cl"
+    # A git whose push reaches the remote and then dies, as `timeout` does to a push that is only waiting to exit.
+    shim_dir=$(mktemp -d -p "$scratch")
+    printf '#!/usr/bin/env bash\nreal=%s\nfor a in "$@"; do\n    if [[ "$a" == push ]]; then "$real" "$@" || true; exit 124; fi\ndone\nexec "$real" "$@"\n' "$(command -v git)" > "$shim_dir/git"
+    chmod +x "$shim_dir/git"
+    PATH="$shim_dir:$PATH" run_wiki publish "$cl" --confirmed
+    assert_eq exit 0 "$rc"
+    assert_eq line "wiki: published 4 page(s) at $(git -C "$wbare" rev-parse --short master)" "$out"
+    assert_eq moved yes "$([[ "$(wiki_head)" != "$before" ]] && echo yes || echo no)"
+    assert_eq clone-at-the-remote-head "$(wiki_head)" "$(git -C "$cl" rev-parse HEAD)"
+    rm -rf "$cl"
+}
+
+publish_counts_the_pages_that_changed() {
+    local repo origin wbare cl w
+    new_repo
+    new_wiki
+    w=$(mktemp -d -p "$scratch")
+    git clone -q "$wbare" "$w/c"
+    git -C "$w/c" rm -q Old.md
+    printf 'how to install\n' > "$w/c/Install.md"
+    printf '[[Home]]\n[[Install]]\n' > "$w/c/_Sidebar.md"
+    git -C "$w/c" add -A
+    git -C "$w/c" commit -q -m "settle"
+    git -C "$w/c" push -q origin master
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans46"
+    run_wiki diff "$scratch/ans46/pages.json" "$cl"
+    assert_eq diff-exit 0 "$rc"
+    run_wiki publish "$cl" --confirmed
+    assert_eq exit 0 "$rc"
+    assert_eq one-page-changed "wiki: published 1 page(s) at $(git -C "$wbare" rev-parse --short master)" "$out"
+    rm -rf "$cl"
+}
+
+diff_notes_a_page_of_another_format_beside_a_generated_one() {
+    local repo origin wbare cl w
+    new_repo
+    new_wiki
+    w=$(mktemp -d -p "$scratch")
+    git clone -q "$wbare" "$w/c"
+    printf 'textile home\n' > "$w/c/Home.textile"
+    git -C "$w/c" add -A
+    git -C "$w/c" commit -q -m "textile"
+    git -C "$w/c" push -q origin master
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans47"
+    run_wiki diff "$scratch/ans47/pages.json" "$cl"
+    assert_eq exit 0 "$rc"
+    assert_eq note 1 "$(grep -cxF 'note: Home.textile exists beside Home.md' <<< "$out")"
+    assert_eq no-other-note 1 "$(grep -c '^note: ' <<< "$out")"
+    assert_eq tree-last "tree: $last_tree" "$(tail -n1 <<< "$out")"
+    rm -rf "$cl"
+}
+
+for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so clone_names_any_other_ls_remote_failure declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_three diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts diff_and_publish_refuse_a_clone_that_was_planted_in diff_and_publish_refuse_a_wiki_that_moved_since_the_clone diff_and_publish_name_an_unreachable_remote generate_cannot_plant_what_the_fresh_clone_would_push publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean stage_names_a_failed_archive publish_names_a_failed_add stage_counts_the_sidebar_toward_the_cap touched_with_an_empty_plans_directory_still_offers check_refuses_control_characters_in_page_content diff_and_publish_refuse_a_clone_on_another_branch publish_pushes_to_the_branch_the_remote_head_names diff_and_publish_refuse_changes_beyond_top_level_pages diff_shows_text_whatever_the_clone_attributes_say diff_and_publish_accept_page_names_with_spaces_and_accents diff_and_publish_refuse_a_planted_rename diff_names_a_refused_path_without_control_characters diff_and_publish_refuse_a_planted_replace_ref_and_what_hides_one clone_keeps_the_engineers_template_hooks_out diff_writes_the_whole_diff_to_a_file_with_out diff_with_nothing_changed_writes_no_out_file stage_refuses_a_page_list_without_home check_does_not_read_links_inside_code check_refuses_bidirectional_controls touched_refuses_when_the_docs_setting_cannot_be_read publish_names_git_own_commit_failure diff_and_publish_accept_the_clone_products_of_other_setups diff_and_publish_refuse_a_worktree_config check_accepts_joiners_and_handles_fences_as_documented fingerprint_check_names_what_agy_changed fingerprint_check_needs_its_file_and_the_stage publish_refuses_pages_other_than_the_diff_showed publish_runs_no_global_hook diff_and_publish_refuse_a_rewritten_push_url clone_names_its_remote_origin_whatever_git_is_configured_to stage_keeps_docs_with_accents_and_spaces touched_exits_two_when_the_config_cannot_be_read_and_one_when_not_touched diff_prints_no_color_whatever_git_is_configured_to publish_counts_a_push_the_remote_took_although_git_failed publish_counts_the_pages_that_changed diff_notes_a_page_of_another_format_beside_a_generated_one; do
     case_desc=$c
     "$c"
 done

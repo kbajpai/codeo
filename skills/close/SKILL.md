@@ -561,7 +561,8 @@ is the container the message names.
     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <scratch>` and, when the wiki skill's step 6 made one,
     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <fresh>` (one call per
     directory the step made, each its own `mktemp -d` under `$TMPDIR`) run on every exit of this step; it never keeps the lock, and a
-    failure never changes whether step 16 runs. A re-run of `/codeo:close` after step 16 kept the
+    failure never changes whether step 16 runs. The wiki skill's exit 22 (`wiki.sh fingerprint-check`: agy changed something outside its scratch copy)
+    is such a failure: its one `codeo:` line, nothing published, and the close goes on. A re-run of `/codeo:close` after step 16 kept the
     lock goes through 13a again and asks again: a yes is a refresh, a no costs one line.
 
     <!-- rule: close-19 -->
