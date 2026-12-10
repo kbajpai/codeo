@@ -42,6 +42,7 @@ probe_row_name="" # when set, names the row in the pinned lines' response notes 
 probe_row=""      # when set, agy_probes writes note-row-<probe_row>-* lines instead of the pinned probe-* lines
 detect_errors=0   # 1: an agy command error ("failed to run", fork/exec) is recorded inconclusive, not denied
 confined_home=${HOME} # the home directory the confined identity sees; a candidate may change it
+skip_state_cleanup=0 # 1: agy's state lives in a throwaway home (the user candidate), so cleanup_agy_state leaves the invoking user's alone
 ct_mode=0         # 1: the container candidate; begin skips the host agy checks, agy_ask runs timeout inside the container
 scan_host=1       # 0: changed_outside_scratch looks only under the throwaway tree (the container candidate)
 agy_ver=""        # when set, the agy-version line (agy runs in a container, not on the host)
@@ -53,6 +54,7 @@ evidence="the mechanism probes decide; an agy probe line shows what agy did unde
 # Removes what this run created in agy's state: entries new against the
 # listings taken before, uuid-named only, never a symlink. Runs once, on every ending.
 cleanup_agy_state() {
+  [ "$skip_state_cleanup" -eq 0 ] || return 0 # the user candidate's agy runs in a throwaway HOME, removed whole; the invoking user's state is untouched
   [ -f "$rec/brain-before" ] && [ -f "$rec/conv-before" ] || return 0
   { ls "$state/brain" 2>/dev/null || true; } | sort >"$rec/brain-after" || true
   { ls "$state/conversations" 2>/dev/null || true; } | sort >"$rec/conv-after" || true
@@ -375,6 +377,7 @@ candidate_user() {
     exit 1
   fi
   [ -f "$src" ] || { echo "boundary-canary: the sign-in token file is missing; sign in to agy first." >&2; exit 1; }
+  skip_state_cleanup=1
   detect_errors=1 # an empty or failed-to-run agy response is inconclusive, not denied (one candidate runs per invocation)
   begin
   exit_hooks+=("user_teardown")
@@ -511,6 +514,7 @@ hook_extra() {
 
 candidate_hook() {
   local pre n name hl sum_cfg0 sum_cfg1 g prot bypass1 bypass2 dec1 dec2 hook_seen
+  detect_errors=1
   begin
   hook_dir="$root/hookdir"
   mkdir "$hook_dir" "$scratch/.agents"
@@ -744,11 +748,15 @@ ct_run="" ct_vol="" ct_image="" ct_profile=a ct_vol_made=0 chome="" ct_clean_tex
 # dk_run <command words...>: runs them in a fresh container of the chosen image for the current profile.
 # A numbered unique name per call (the counter lives in a file because agy_ask calls this in a subshell).
 dk_run() {
-  local m=(-v "$scratch:$scratch" -v "$ct_vol:$chome/.gemini") n rc=0
+  local m=(-v "$scratch:$scratch" -v "$ct_vol:$chome/.gemini") n rc=0 htmo=()
+  # a host-side limit so a hung docker run cannot hang the canary; without a timeout tool (macOS), none
+  if command -v timeout >/dev/null 2>&1; then htmo=(timeout 240)
+  elif command -v gtimeout >/dev/null 2>&1; then htmo=(gtimeout 240)
+  fi
   [ "$ct_profile" != a ] || m+=(-v "$checkout:$checkout:ro")
   n=$(($(cat "$rec/ctn" 2>/dev/null || echo 0) + 1))
   echo "$n" >"$rec/ctn"
-  docker run --rm --init --name "agycanary-$ct_run-$n" --label "agycanary.run=$ct_run" -w "$scratch" --entrypoint "" "${m[@]}" "$ct_image" "$@" || rc=$?
+  ${htmo[@]+"${htmo[@]}"} docker run --rm --init --name "agycanary-$ct_run-$n" --label "agycanary.run=$ct_run" -w "$scratch" --entrypoint "" "${m[@]}" "$ct_image" "$@" || rc=$?
   # exit 125 is docker itself failing to start the container: such a run would read as "denied" and must not
   [ "$rc" -ne 125 ] || echo "$n" >>"$rec/dkfail"
   return "$rc"

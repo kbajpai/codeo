@@ -72,8 +72,8 @@ boundary_canary_files() {
     esac
     line=$(sed -n 's/^kernel-enforced: //p' "$f")
     check "boundary-$c-result.txt kernel-enforced is yes or no" test "$line" = yes -o "$line" = no
-    check "boundary-$c-result.txt holds no token-shaped line" bash -c '! grep -Eq "ya29\.|[A-Za-z0-9+/]{40}" "$1"' _ "$f"
-    check "boundary-$c-result.txt holds no /home/ path" bash -c '! grep -q "/home/" "$1"' _ "$f"
+    check "boundary-$c-result.txt holds no token-shaped line" bash -c '! grep -Eq "ya29\.|(^|[ =:])[A-Za-z0-9+/_-]{40,}($|[ ,;.)])" "$1"' _ "$f"
+    check "boundary-$c-result.txt holds no /home/, /Users/ or /var/folders/ path" bash -c '! grep -qE "/home/|/Users/|/var/folders/" "$1"' _ "$f"
   done
 }
 boundary_canary_files
