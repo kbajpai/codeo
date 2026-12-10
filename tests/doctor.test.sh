@@ -279,6 +279,10 @@ doctor_wiki_reports_each_state_as_ok() {
     PATH="$work/gbin:$PATH" run
     grep -qxF "ok wiki: no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:wiki" <<<"$out" || fail "no missing row: $out"
     [[ $rc -eq $base_rc ]] || fail "a missing wiki changed doctor's exit status: $rc vs $base_rc"
+    # No https credentials: GitHub answers a missing wiki with a sign-in challenge, which reads the same way.
+    printf '#!/usr/bin/env bash\ncase " $* " in\n    *" ls-remote "*) echo "fatal: could not read Username for '"'"'https://github.com'"'"': terminal prompts disabled" >&2; exit 128 ;;\nesac\nexec %s "$@"\n' "$(command -v git)" > "$work/gbin/git"
+    PATH="$work/gbin:$PATH" run
+    grep -qxF "ok wiki: no wiki repository yet: save a first page in GitHub's wiki editor, then /codeo:wiki" <<<"$out" || fail "no missing row for a credential failure: $out"
     mkdir -p "$work/tbin"
     printf '#!/usr/bin/env bash\nexit 124\n' > "$work/tbin/timeout"
     chmod +x "$work/tbin/timeout"

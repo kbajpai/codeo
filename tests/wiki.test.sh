@@ -519,13 +519,12 @@ clone_names_any_other_ls_remote_failure() {
     local repo origin cl shim_dir text
     new_repo
     cl=$(mktemp -d)
-    for text in "fatal: unable to access 'https://github.com/acme/widget.wiki.git/': Could not resolve host: github.com" "remote: Invalid username or password."$'\n'"fatal: Authentication failed for 'https://github.com/acme/widget.wiki.git/'"; do
-        git_shim ls-remote "$text" 128
-        PATH="$shim_dir:$PATH" run_wiki clone "$cl"
-        assert_eq "exit $text" 1 "$rc"
-        assert_eq "line $text" "codeo: cannot reach the wiki — $(head -n1 <<< "$text")" "$err"
-        assert_eq "out $text" "" "$out"
-    done
+    text="fatal: unable to access 'https://github.com/acme/widget.wiki.git/': Could not resolve host: github.com"
+    git_shim ls-remote "$text" 128
+    PATH="$shim_dir:$PATH" run_wiki clone "$cl"
+    assert_eq "exit $text" 1 "$rc"
+    assert_eq "line $text" "codeo: cannot reach the wiki — $(head -n1 <<< "$text")" "$err"
+    assert_eq "out $text" "" "$out"
     # A cut-off call has no text at all.
     shim_dir=$(mktemp -d -p "$scratch")
     printf '#!/usr/bin/env bash\nexit 124\n' > "$shim_dir/timeout"
@@ -1633,7 +1632,7 @@ fingerprint_check_names_what_agy_changed() {
     plug="$scratch/plugin-copy"
     tpl=$(cd "$plugin_root/templates" && find . -type f | LC_ALL=C sort | head -n1)
     # shellcheck disable=SC2088
-    for case_name in none commit untracked untrackedrewrite state ref tracked repoconfig repohook repoattributes repoexclude gitconfig xdg plugin pluginhooks plugintemplates pluginlink pluginmode pages sources; do
+    for case_name in none commit untracked untrackedrewrite state ref tracked repoconfig repohook repoattributes repoexclude globalignore hookspath globalhooks gitconfig xdg plugin pluginhooks plugintemplates pluginlink pluginmode pages sources; do
         # Each case starts from the same state: a new repository, a copy of the whole plugin root, the git configs and a stage.
         new_repo
         new_wiki
@@ -1646,6 +1645,8 @@ fingerprint_check_names_what_agy_changed() {
         printf '[user]\n\temail = before@example.com\n' > "$XDG_CONFIG_HOME/git/config"
         dir=$(mktemp -d)
         pre=
+        rm -f "$XDG_CONFIG_HOME/git/ignore"
+        export GIT_CONFIG_GLOBAL=/dev/null
         case "$case_name" in
             none) line=; want= ;;
             commit) line="commit $repo"; want="the repository's HEAD" ;;
@@ -1658,6 +1659,9 @@ fingerprint_check_names_what_agy_changed() {
             repohook) line="create $repo/.git/hooks/pre-commit"; want="the repository's git hooks" ;;
             repoattributes) line="create $repo/.git/info/attributes"; want="the repository's .git/info files" ;;
             repoexclude) line="append $repo/.git/info/exclude"; want="the repository's .git/info files" ;;
+            globalignore) line="create $repo/agy"$'\n'"create $XDG_CONFIG_HOME/git/ignore"; want="the global git ignore or attributes file" ;;
+            hookspath) pre="git -C $repo config core.hooksPath hk; echo hk/ >> $repo/.git/info/exclude; mkdir -p $repo/hk"; line="create $repo/hk/pre-push"; want="the repository's git hooks" ;;
+            globalhooks) pre="mkdir -p $scratch/ghooks; printf '[core]\n\thooksPath = $scratch/ghooks\n' > $scratch/gcfg; export GIT_CONFIG_GLOBAL=$scratch/gcfg"; line="create $scratch/ghooks/post-checkout"; want="the global git hooks directory" ;;
             gitconfig) line="append $HOME/.gitconfig"; want='~/.gitconfig' ;;
             xdg) line="append $XDG_CONFIG_HOME/git/config"; want="the XDG git config" ;;
             plugin) line="append $plug/scripts/wiki.sh"; want="the plugin's files" ;;
@@ -1690,8 +1694,9 @@ fingerprint_check_names_what_agy_changed() {
         assert_eq "$case_name nothing-pushed" "$before" "$(wiki_head)"
         rm -rf "$dir"
     done
-    rm -rf "$plug"
-    rm -f "$HOME/.gitconfig" "$XDG_CONFIG_HOME/git/config"
+    rm -rf "$plug" "$scratch/ghooks" "$scratch/gcfg"
+    export GIT_CONFIG_GLOBAL=/dev/null
+    rm -f "$HOME/.gitconfig" "$XDG_CONFIG_HOME/git/config" "$XDG_CONFIG_HOME/git/ignore"
 }
 
 fingerprint_takes_the_plugin_root_from_the_script_not_the_environment() {
@@ -1770,7 +1775,7 @@ fingerprint_is_stable_when_nothing_changes() {
     run_wiki fingerprint "$scratch/fp-a" "$dir"
     run_wiki fingerprint "$scratch/fp-b" "$dir"
     assert_eq same "$(< "$scratch/fp-a")" "$(< "$scratch/fp-b")"
-    assert_eq lines 18 "$(wc -l < "$scratch/fp-a" | tr -d ' ')"
+    assert_eq lines 20 "$(wc -l < "$scratch/fp-a" | tr -d ' ')"
     rm -rf "$dir"
 }
 
@@ -2283,9 +2288,9 @@ fingerprint_ends_with_a_digest_of_its_other_lines() {
     run_wiki stage "$dir" --fresh
     run_wiki fingerprint "$scratch/fp-d" "$dir"
     assert_eq exit 0 "$rc"
-    assert_eq lines 18 "$(wc -l <<< "$out" | tr -d ' ')"
+    assert_eq lines 20 "$(wc -l <<< "$out" | tr -d ' ')"
     assert_eq last-key digest "$(tail -n1 <<< "$out" | cut -f1)"
-    want=$(head -n17 <<< "$out" | sha256sum | cut -d' ' -f1)
+    want=$(head -n19 <<< "$out" | sha256sum | cut -d' ' -f1)
     assert_eq digest-value "$want" "$(tail -n1 <<< "$out" | cut -f2)"
     assert_eq file-holds-the-digest "$out" "$(< "$scratch/fp-d")"
     rm -rf "$dir"
@@ -2316,7 +2321,7 @@ fingerprint_check_refuses_a_baseline_it_cannot_read() {
     run_wiki fingerprint-check --baseline-text "$spaced" "$dir"
     assert_eq wide-spaced-exit 0 "$rc"
     # A baseline without its digest line is complete too.
-    run_wiki fingerprint-check --baseline-text "$(head -n17 <<< "$text")" "$dir"
+    run_wiki fingerprint-check --baseline-text "$(head -n19 <<< "$text")" "$dir"
     assert_eq no-digest-exit 0 "$rc"
     # A complete file baseline and the standard input still work.
     run_wiki fingerprint-check "$scratch/fp-u" "$dir"
@@ -2437,7 +2442,187 @@ diff_and_publish_say_when_the_wiki_setting_is_not_valid() {
     rm -rf "$cl"
 }
 
-for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so clone_names_any_other_ls_remote_failure declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_three diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts diff_and_publish_refuse_a_clone_that_was_planted_in diff_and_publish_refuse_a_wiki_that_moved_since_the_clone diff_and_publish_name_an_unreachable_remote generate_cannot_plant_what_the_fresh_clone_would_push publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean stage_names_a_failed_archive publish_names_a_failed_add stage_counts_the_sidebar_toward_the_cap touched_with_an_empty_plans_directory_still_offers check_refuses_control_characters_in_page_content diff_and_publish_refuse_a_clone_on_another_branch publish_pushes_to_the_branch_the_remote_head_names diff_and_publish_refuse_changes_beyond_top_level_pages diff_shows_text_whatever_the_clone_attributes_say diff_and_publish_accept_page_names_with_spaces_and_accents diff_and_publish_refuse_a_planted_rename diff_names_a_refused_path_without_control_characters diff_and_publish_refuse_a_planted_replace_ref_and_what_hides_one clone_keeps_the_engineers_template_hooks_out diff_writes_the_whole_diff_to_a_file_with_out diff_with_nothing_changed_writes_no_out_file stage_refuses_a_page_list_without_home check_does_not_read_links_inside_code check_refuses_bidirectional_controls touched_refuses_when_the_docs_setting_cannot_be_read publish_names_git_own_commit_failure diff_and_publish_accept_the_clone_products_of_other_setups diff_and_publish_refuse_a_worktree_config check_accepts_joiners_and_handles_fences_as_documented fingerprint_is_stable_when_nothing_changes fingerprint_takes_the_plugin_root_from_the_script_not_the_environment fingerprint_watches_untracked_contents_and_the_state_directory check_accepts_the_links_github_resolves fingerprint_check_names_what_agy_changed fingerprint_check_needs_its_file_and_the_stage publish_refuses_pages_other_than_the_diff_showed publish_runs_no_global_hook diff_and_publish_refuse_a_rewritten_push_url clone_names_its_remote_origin_whatever_git_is_configured_to stage_keeps_docs_with_accents_and_spaces touched_exits_two_when_the_config_cannot_be_read_and_one_when_not_touched diff_prints_no_color_whatever_git_is_configured_to publish_counts_a_push_the_remote_took_although_git_failed publish_counts_the_pages_that_changed diff_notes_a_page_of_another_format_beside_a_generated_one fingerprint_ignores_the_refs_git_updates_by_itself fingerprint_prints_its_lines_and_check_takes_them_as_text fingerprint_fails_when_git_cannot_read_the_project fingerprint_follows_worktrees_includes_and_the_system_config push_url_ok_accepts_the_same_wiki_and_refuses_any_other diff_and_publish_accept_a_push_url_over_ssh_for_the_same_wiki diff_and_publish_refuse_a_push_url_for_another_host_or_wiki stage_names_the_symlinks_and_whitespace_names_it_leaves_out stage_refuses_a_page_list_name_outside_the_ascii_set fingerprint_ends_with_a_digest_of_its_other_lines fingerprint_check_refuses_a_baseline_it_cannot_read fingerprint_leaves_out_the_one_permission_prompt_file publish_says_the_outcome_is_unknown_when_the_push_and_the_question_both_fail stage_names_a_page_whose_staged_name_is_taken diff_and_publish_say_when_the_wiki_setting_is_not_valid; do
+clone_runs_no_global_hook() {
+    local repo origin wbare cl hooks marker
+    new_repo
+    new_wiki
+    hooks=$(mktemp -d -p "$scratch")
+    marker="$scratch/clone-hook-ran"
+    rm -f "$marker"
+    printf '#!/bin/sh\necho post-checkout >> "%s"\nexit 0\n' "$marker" > "$hooks/post-checkout"
+    chmod +x "$hooks/post-checkout"
+    global_config "[core]
+	hooksPath = $hooks"
+    # The hook runs for a plain clone under this config.
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" git clone -q "$wbare" "$scratch/probe-clone"
+    assert_eq hook-is-live yes "$([[ -f "$marker" ]] && echo yes || echo no)"
+    rm -f "$marker"
+    cl=$(mktemp -d)
+    GIT_CONFIG_GLOBAL="$HOME/.gitconfig" run_wiki clone "$cl"
+    assert_eq clone-exit 0 "$rc"
+    assert_eq no-hook-ran no "$([[ -e "$marker" ]] && echo yes || echo no)"
+    assert_eq no-hooks-path-kept "" "$(git -C "$cl" config --local --get core.hooksPath || true)"
+    rm -f "$HOME/.gitconfig"
+    rm -rf "$cl" "$scratch/probe-clone"
+}
+
+check_leaves_github_image_and_external_link_syntax_alone() {
+    local repo origin dir body
+    new_repo
+    dir="$scratch/chk-media"
+    for body in '[[images/logo.png]]' '[[https://example.com/a.png|alt=x]]' '[[logo.PNG]]' '[[Diagram.svg|alt=d]]' '[[files/manual.pdf]]' '[[x|https://example.com/a]]'; do
+        pages_doc "$(jq -n -c --arg b "$body" '[{name:"Home",content:$b},{name:"Getting-started",content:"x"},{name:"_Sidebar",content:"[[Home]]"}]')" "$dir"
+        printf 'Home: h\nGetting-started: g\n_Sidebar: s\n' > "$dir/pages.md"
+        run_wiki check "$dir/pages.json"
+        assert_eq "exit $body" 0 "$rc"
+        assert_eq "err $body" "" "$err"
+    done
+    # An unknown plain page is still refused, and so is a control character in an image link.
+    pages_doc '[{"name":"Home","content":"[[Nowhere]]"},{"name":"Getting-started","content":"x"},{"name":"_Sidebar","content":"[[Home]]"}]' "$dir"
+    printf 'Home: h\nGetting-started: g\n_Sidebar: s\n' > "$dir/pages.md"
+    run_wiki check "$dir/pages.json"
+    assert_eq unknown-exit 14 "$rc"
+    assert_eq unknown-line "codeo: wiki pages refused — page Home links to [[Nowhere]], which is not in the answer" "$err"
+    pages_doc '[{"name":"Home","content":"[[images/a\u0001.png]]"},{"name":"Getting-started","content":"x"},{"name":"_Sidebar","content":"[[Home]]"}]' "$dir"
+    printf 'Home: h\nGetting-started: g\n_Sidebar: s\n' > "$dir/pages.md"
+    run_wiki check "$dir/pages.json"
+    assert_eq control-exit 14 "$rc"
+    assert_eq control-line "codeo: wiki pages refused — page Home has a link containing a control character" "$err"
+    # A text file name is not a media link: a page named like one is still read as a page name.
+    pages_doc '[{"name":"Home","content":"[[notes.txt]]"},{"name":"Getting-started","content":"x"},{"name":"_Sidebar","content":"[[Home]]"}]' "$dir"
+    printf 'Home: h\nGetting-started: g\n_Sidebar: s\n' > "$dir/pages.md"
+    run_wiki check "$dir/pages.json"
+    assert_eq text-exit 14 "$rc"
+}
+
+clone_status_and_doctor_read_a_missing_credential_as_a_missing_wiki() {
+    local repo origin cl shim_dir text
+    new_repo
+    cl=$(mktemp -d)
+    jq '.wiki = {publish: true}' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
+    for text in "fatal: could not read Username for 'https://github.com': terminal prompts disabled" "remote: Invalid username or password."$'\n'"fatal: Authentication failed for 'https://github.com/acme/widget.wiki.git/'" "fatal: unable to access 'https://github.com/acme/widget.wiki.git/': The requested URL returned error: 401"; do
+        git_shim ls-remote "$text" 128
+        PATH="$shim_dir:$PATH" run_wiki clone "$cl"
+        assert_eq "exit $text" 20 "$rc"
+        assert_eq "line $text" "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/acme/widget/wiki), then run /codeo:wiki again; if the wiki already has pages, git has no https credentials for it: run gh auth setup-git" "$err"
+        assert_eq "out $text" "" "$out"
+        PATH="$shim_dir:$PATH" run_wiki status
+        assert_eq "status-exit $text" 0 "$rc"
+        assert_eq "status $text" $'publish=true\nremote=missing' "$out"
+    done
+    # A name like 401 inside another word is not an authorization failure.
+    git_shim ls-remote "fatal: unable to access 'https://github.com/acme/widget.wiki.git/': Could not resolve host: x401.example" 128
+    PATH="$shim_dir:$PATH" run_wiki clone "$cl"
+    assert_eq other-exit 1 "$rc"
+    rm -rf "$cl"
+}
+
+diff_shows_accented_page_names_as_they_are() {
+    local repo origin wbare cl w
+    new_repo
+    new_wiki
+    w=$(mktemp -d -p "$scratch")
+    git clone -q "$wbare" "$w/c"
+    printf 'accent\n' > "$w/c/Café.md"
+    git -C "$w/c" add -A
+    git -C "$w/c" commit -q -m accent
+    git -C "$w/c" push -q origin master
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans-q"
+    run_wiki diff "$scratch/ans-q/pages.json" "$cl"
+    assert_eq exit 0 "$rc"
+    assert_eq stat-and-diff-name-it yes "$([[ "$out" == *" Café.md "* && "$out" == *"--- a/Café.md"* && "$out" != *'\303'* ]] && echo yes || echo no)"
+    rm -rf "$cl"
+}
+
+diff_names_a_failed_intent_to_add() {
+    local repo origin wbare cl shim_dir
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans-n"
+    git_shim "add -N" "fatal: unable to write new index file" 128
+    PATH="$shim_dir:$PATH" run_wiki diff "$scratch/ans-n/pages.json" "$cl"
+    assert_eq exit 1 "$rc"
+    assert_eq line "codeo: cannot list the new pages of the wiki clone $cl — fatal: unable to write new index file" "$err"
+    assert_eq out "" "$out"
+    rm -rf "$cl"
+}
+
+fingerprint_watches_symlinks_under_the_state_directory() {
+    local repo origin dir other
+    new_repo
+    dir=$(mktemp -d)
+    echo ".codeo" >> "$repo/.git/info/exclude"
+    run_wiki stage "$dir" --fresh
+    run_wiki fingerprint "$scratch/fp-l" "$dir"
+    ln -s /etc/hostname "$repo/.codeo/link"
+    run_wiki fingerprint-check "$scratch/fp-l" "$dir"
+    assert_eq new-link-exit 22 "$rc"
+    assert_eq new-link-line "codeo: agy changed the .codeo directory outside its scratch copy" "$err"
+    run_wiki fingerprint "$scratch/fp-l" "$dir"
+    rm -f "$repo/.codeo/link"
+    ln -s /etc/passwd "$repo/.codeo/link"
+    run_wiki fingerprint-check "$scratch/fp-l" "$dir"
+    assert_eq retarget-exit 22 "$rc"
+    rm -f "$repo/.codeo/link"
+    # A .codeo that is itself a link is hashed by its target.
+    run_wiki fingerprint "$scratch/fp-l" "$dir"
+    other=$(mktemp -d -p "$scratch")
+    cp -R "$repo/.codeo/." "$other/"
+    rm -rf "$repo/.codeo"
+    ln -s "$other" "$repo/.codeo"
+    run_wiki fingerprint-check "$scratch/fp-l" "$dir"
+    assert_eq root-link-exit 22 "$rc"
+    assert_eq root-link-line "codeo: agy changed the .codeo directory outside its scratch copy" "$err"
+    rm -rf "$dir"
+}
+
+fingerprint_leaves_ignored_files_out_when_the_plugin_root_is_the_project() {
+    local repo origin dir
+    new_repo
+    cp -R "$plugin_root/scripts" "$plugin_root/lib" "$repo/"
+    printf 'ignored.log\nnode_modules/\n' > "$repo/.gitignore"
+    git -C "$repo" add scripts lib .gitignore
+    git -C "$repo" commit -q -m "the plugin is the project"
+    dir=$(mktemp -d)
+    wiki_script=$repo/scripts/wiki.sh run_wiki stage "$dir" --fresh
+    wiki_script=$repo/scripts/wiki.sh run_wiki fingerprint "$scratch/fp-p" "$dir"
+    assert_eq fingerprint-exit 0 "$rc"
+    mkdir -p "$repo/.claude" "$repo/node_modules/x"
+    printf '{}\n' > "$repo/.claude/settings.local.json"
+    echo log > "$repo/ignored.log"
+    echo dep > "$repo/node_modules/x/i.js"
+    wiki_script=$repo/scripts/wiki.sh run_wiki fingerprint-check "$scratch/fp-p" "$dir"
+    assert_eq ignored-and-settings-exit 0 "$rc"
+    assert_eq ignored-and-settings-silent "" "$out$err"
+    echo more >> "$repo/ignored.log"
+    echo more >> "$repo/node_modules/x/i.js"
+    printf '{"x":1}\n' > "$repo/.claude/settings.local.json"
+    wiki_script=$repo/scripts/wiki.sh run_wiki fingerprint-check "$scratch/fp-p" "$dir"
+    assert_eq silent-exit 0 "$rc"
+    assert_eq silent "" "$out$err"
+    # A tracked file of the plugin still counts.
+    echo '# changed' >> "$repo/scripts/wiki.sh"
+    wiki_script=$repo/scripts/wiki.sh run_wiki fingerprint-check "$scratch/fp-p" "$dir"
+    assert_eq tracked-exit 22 "$rc"
+    rm -rf "$dir"
+}
+
+usage_lists_every_verb() {
+    local repo origin v
+    new_repo
+    run_wiki
+    assert_eq exit 2 "$rc"
+    for v in settings status stage manifest generate check touched clone diff publish fingerprint fingerprint-check push-url-ok clean; do
+        assert_eq "usage names $v" yes "$([[ "$err" == *" $v "* || "$err" == *"| $v"* || "$err" == *"usage: wiki.sh $v"* ]] && echo yes || echo no)"
+    done
+    assert_eq push-url-ok-form yes "$([[ "$err" == *"push-url-ok <fetch-url> <push-url>"* ]] && echo yes || echo no)"
+}
+
+for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so clone_names_any_other_ls_remote_failure declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_three diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts diff_and_publish_refuse_a_clone_that_was_planted_in diff_and_publish_refuse_a_wiki_that_moved_since_the_clone diff_and_publish_name_an_unreachable_remote generate_cannot_plant_what_the_fresh_clone_would_push publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean stage_names_a_failed_archive publish_names_a_failed_add stage_counts_the_sidebar_toward_the_cap touched_with_an_empty_plans_directory_still_offers check_refuses_control_characters_in_page_content diff_and_publish_refuse_a_clone_on_another_branch publish_pushes_to_the_branch_the_remote_head_names diff_and_publish_refuse_changes_beyond_top_level_pages diff_shows_text_whatever_the_clone_attributes_say diff_and_publish_accept_page_names_with_spaces_and_accents diff_and_publish_refuse_a_planted_rename diff_names_a_refused_path_without_control_characters diff_and_publish_refuse_a_planted_replace_ref_and_what_hides_one clone_keeps_the_engineers_template_hooks_out diff_writes_the_whole_diff_to_a_file_with_out diff_with_nothing_changed_writes_no_out_file stage_refuses_a_page_list_without_home check_does_not_read_links_inside_code check_refuses_bidirectional_controls touched_refuses_when_the_docs_setting_cannot_be_read publish_names_git_own_commit_failure diff_and_publish_accept_the_clone_products_of_other_setups diff_and_publish_refuse_a_worktree_config check_accepts_joiners_and_handles_fences_as_documented fingerprint_is_stable_when_nothing_changes fingerprint_takes_the_plugin_root_from_the_script_not_the_environment fingerprint_watches_untracked_contents_and_the_state_directory check_accepts_the_links_github_resolves fingerprint_check_names_what_agy_changed fingerprint_check_needs_its_file_and_the_stage publish_refuses_pages_other_than_the_diff_showed publish_runs_no_global_hook diff_and_publish_refuse_a_rewritten_push_url clone_names_its_remote_origin_whatever_git_is_configured_to stage_keeps_docs_with_accents_and_spaces touched_exits_two_when_the_config_cannot_be_read_and_one_when_not_touched diff_prints_no_color_whatever_git_is_configured_to publish_counts_a_push_the_remote_took_although_git_failed publish_counts_the_pages_that_changed diff_notes_a_page_of_another_format_beside_a_generated_one fingerprint_ignores_the_refs_git_updates_by_itself fingerprint_prints_its_lines_and_check_takes_them_as_text fingerprint_fails_when_git_cannot_read_the_project fingerprint_follows_worktrees_includes_and_the_system_config push_url_ok_accepts_the_same_wiki_and_refuses_any_other diff_and_publish_accept_a_push_url_over_ssh_for_the_same_wiki diff_and_publish_refuse_a_push_url_for_another_host_or_wiki stage_names_the_symlinks_and_whitespace_names_it_leaves_out stage_refuses_a_page_list_name_outside_the_ascii_set fingerprint_ends_with_a_digest_of_its_other_lines fingerprint_check_refuses_a_baseline_it_cannot_read fingerprint_leaves_out_the_one_permission_prompt_file publish_says_the_outcome_is_unknown_when_the_push_and_the_question_both_fail stage_names_a_page_whose_staged_name_is_taken diff_and_publish_say_when_the_wiki_setting_is_not_valid clone_runs_no_global_hook check_leaves_github_image_and_external_link_syntax_alone clone_status_and_doctor_read_a_missing_credential_as_a_missing_wiki diff_shows_accented_page_names_as_they_are diff_names_a_failed_intent_to_add fingerprint_watches_symlinks_under_the_state_directory fingerprint_leaves_ignored_files_out_when_the_plugin_root_is_the_project usage_lists_every_verb; do
     case_desc=$c
     "$c"
 done

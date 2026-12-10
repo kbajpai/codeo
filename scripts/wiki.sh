@@ -2,7 +2,8 @@
 # The mechanics of the generated user wiki (docs/wiki.md): what to read, what agy answers and
 # whether the answer may be written. The skill decides when; this script never pushes.
 #
-#   wiki.sh status                  print publish=<true|false> and remote=<reachable|missing|unknown>; always exits 0
+#   wiki.sh status                  print publish=<true|false> and remote=<reachable|missing|unknown>; always exits 0 (missing includes
+#                                   a wiki git cannot see without credentials)
 #   wiki.sh settings                print publish=<true|false>, docs=<docs dir> and remote=<the wiki's clone URL>
 #   wiki.sh stage <dir> [<clone>] [--fresh]
 #                                   write the generation input into <dir>, read from origin/<base> and never
@@ -23,14 +24,18 @@
 #                                   confined: any clone that exists while it runs may have been changed, so the
 #                                   skill clones the wiki again after generate returns and diffs and publishes that one.
 #   wiki.sh fingerprint <out-file> <stage>
-#                                   write a fingerprint of what agy could reach and the step relies on: the project's HEAD,
-#                                   refs, working tree status, tracked-file diff, stash, the contents of the untracked files that git does not ignore
-#                                   (item untracked), every file under the project's .codeo directory by name and content (item
-#                                   state), its .git/config, non-sample hooks
-#                                   and info/attributes and exclude, the global git config files (~/.gitconfig, the XDG one,
-#                                   /etc/gitconfig), the whole plugin root (where this script lives, CODEO_PLUGIN_ROOT; the
-#                                   environment's CLAUDE_PLUGIN_ROOT only when that is unset; every entry's path, mode and content or link target, .git left out) and the
-#                                   stage's pages.md and source-*.md and current-*.md. The status and untracked items leave out the one file
+#                                   write a fingerprint of what agy could reach and the step relies on, the whole of what is
+#                                   detected (docs/wiki.md lists it once; a place outside it is the documented limit, agy is not
+#                                   confined): the project's HEAD, branch, tag, stash and replace refs, working tree status, tracked-file diff,
+#                                   the contents of the untracked files that git does not ignore (item untracked), every file and
+#                                   symlink under the project's .codeo directory (item state), its .git/config, the hooks git runs
+#                                   (the directory git resolves, core.hooksPath followed, and the global core.hooksPath directory),
+#                                   info/attributes and exclude, the files core.excludesFile and core.attributesFile name with the XDG
+#                                   git/ignore and git/attributes (item gitignore), the global git config files (~/.gitconfig, the XDG
+#                                   one, /etc/gitconfig), the whole plugin root (where this script lives, CODEO_PLUGIN_ROOT; the
+#                                   environment's CLAUDE_PLUGIN_ROOT only when that is unset; every entry's path, mode and content or link
+#                                   target, .git left out; when the root holds the project, ignored files too) and the
+#                                   stage's pages.md and source-*.md and current-*.md. The status, untracked and plugin items leave out the one file
 #                                   .claude/settings.local.json (a permission prompt writes it). Every value is 64 hex digits; the
 #                                   last line is "digest<TAB><sha256 of the lines before it>". The skill takes it right before generate.
 #   wiki.sh fingerprint-check <before-file | - | --baseline-text <text>> <stage>
@@ -47,8 +52,11 @@
 #                                   dir other than under the configured plans directory; exit 1 and print nothing when it does not; exit 2
 #                                   and one "codeo:" line when the file list or the config cannot be read.
 #   wiki.sh clone <dir>             clone the wiki (remote= of settings) into <dir>, which must not exist or be
-#                                   empty, with no hooks (--template=) and no tags. Exit 20 with one line only when git says the repository does not exist
-#                                   ("Repository not found"); any other ls-remote failure is exit 1 and a line.
+#                                   empty, with no hook run (git clone -c core.hooksPath=/dev/null, so a global hooksPath's post-checkout does not
+#                                   run) and none copied in (--template=), and no tags. Exit 20 with one line when git says the repository does not
+#                                   exist ("Repository not found") or that it asked for credentials it has none for ("could not read Username",
+#                                   "Authentication failed", HTTP 401: GitHub answers a wiki it does not show so), the line then adding the
+#                                   gh auth setup-git remedy; any other ls-remote failure is exit 1 and a line.
 #   wiki.sh diff <pages.json> <clone>
 #                                   run check, then make the clone's top-level *.md files the answer's pages (a
 #                                   page not in the answer is deleted) and print the stat and the full diff, new
@@ -97,7 +105,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
 usage() {
-    echo "usage: wiki.sh settings | status | stage <dir> [<clone>] [--fresh] | manifest <dir> | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed --tree <id> | fingerprint <out-file> <stage> | fingerprint-check <before-file | - | --baseline-text <text>> <stage> | clean <dir>" >&2
+    echo "usage: wiki.sh settings | status | stage <dir> [<clone>] [--fresh] | manifest <dir> | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed --tree <id> | fingerprint <out-file> <stage> | fingerprint-check <before-file | - | --baseline-text <text>> <stage> | push-url-ok <fetch-url> <push-url> | clean <dir>" >&2
     exit 2
 }
 
@@ -388,6 +396,8 @@ check() {
         # GitHub resolves [[Getting started]] to Getting-started and drops a #section from the page it names.
         def link_page: sub("#.*$"; "") | gsub(" "; "-");
         def links: [.content | prose | scan("\\[\\[([^\\]]*)\\]\\]")[0]];
+        # GitHub image and file syntax ([[images/logo.png]], [[https://example.com/a.png|alt=x]]) names a file or a URL, not a page.
+        def media: contains("/") or test("\\.(png|jpe?g|gif|svg|webp|pdf)$"; "i");
         if (type == "object" and (.pages | type) == "array"
             and all(.pages[]; type == "object" and (.name | type) == "string" and (.content | type) == "string")) | not
         then "the document is not JSON in the pages shape"
@@ -406,7 +416,7 @@ check() {
                 (.pages[] | select(.content | test("^\\s*$")) | "page \(.name | safe) is empty"),
                 (.pages[] | select(.content | utf8bytelength > $maxbytes) | "page \(.name | safe) is over \($maxbytes) bytes"),
                 (.pages[] | select(.content | contains("\ufffd")) | "page \(.name | safe) is not valid UTF-8"),
-                (.pages[] | .name as $n | [links[] | split("|") | select(any(.[]; link_page | . as $l | $names | index($l) != null) | not) | .[0]] | select(length > 0) | "page \($n | safe) links to [[\(.[0])]], which is not in the answer"),
+                (.pages[] | .name as $n | [links[] | split("|") | select(((.[0] | media) or (length > 1 and (.[1] | media))) | not) | select(any(.[]; link_page | . as $l | $names | index($l) != null) | not) | .[0]] | select(length > 0) | "page \($n | safe) links to [[\(.[0])]], which is not in the answer"),
                 (if ($names | index("Home")) == null then "the answer has no Home page" else empty end),
                 (if ($names | index("_Sidebar")) == null then "the answer has no _Sidebar page" else empty end),
                 ($listed[] | select(. as $l | ($names | index($l)) == null) | "the answer lacks the listed page \(. | safe)")
@@ -473,6 +483,12 @@ not_found() {
     grep -Eiq "repository ('[^']*' )?not found" <<< "$1"
 }
 
+# needs_credentials <git's stderr>: succeeds when git was refused for want of https credentials. GitHub answers a wiki it does
+# not show to an anonymous caller with a sign-in challenge, so a wiki that does not exist (or is private) reads like this too.
+needs_credentials() {
+    grep -Eiq "could not read Username|Authentication failed|(^|[^0-9A-Za-z])401([^0-9A-Za-z]|$)" <<< "$1"
+}
+
 clone() {
     [[ $# -eq 1 && -n "$1" ]] || usage
     local dir=$1 owner name url errs rc
@@ -492,13 +508,19 @@ clone() {
             printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:wiki again\n" "$owner" "$name" >&2
             exit 20
         fi
+        if needs_credentials "$errs"; then
+            printf "codeo: the wiki has no repository yet — save a first page in GitHub's wiki editor (https://github.com/%s/%s/wiki), then run /codeo:wiki again; if the wiki already has pages, git has no https credentials for it: run gh auth setup-git\n" "$owner" "$name" >&2
+            exit 20
+        fi
         echo "codeo: cannot reach the wiki — $(first_line "$errs" "$rc")" >&2
         exit 1
     fi
     rc=0
-    # --template= keeps the engineer's init.templateDir hooks out, so a hook found later was planted; --no-tags keeps tags out;
+    # -c core.hooksPath=/dev/null keeps every hook out of the clone, the engineer's global core.hooksPath included (the checkout
+    # would run its post-checkout), and, given before the verb, is not written into the clone's config; --template= keeps the
+    # init.templateDir hooks out, so a hook found later was planted; --no-tags keeps tags out;
     # --origin origin keeps a global clone.defaultRemoteName from naming the remote something the checks do not know.
-    errs=$(net_git clone -q --origin origin --template= --no-tags -- "$url" "$dir" 2>&1 > /dev/null) || rc=$?
+    errs=$(net_git -c core.hooksPath=/dev/null clone -q --origin origin --template= --no-tags -- "$url" "$dir" 2>&1 > /dev/null) || rc=$?
     [[ $rc -eq 0 ]] || {
         echo "codeo: cannot clone the wiki — $(first_line "$errs" "$rc")" >&2
         exit 1
@@ -698,7 +720,7 @@ diff_pages() {
     while IFS= read -r n; do
         jq -j --arg n "$n" '.pages[] | select(.name == $n) | .content' "$doc" > "$clone/$n.md" || codeo_die "cannot write $n.md into $clone"
     done < <(jq -r '.pages[].name' "$doc")
-    git -C "$clone" add -N -- . 2> /dev/null || true
+    f=$(git -C "$clone" add -N -- . 2>&1) || codeo_die "cannot list the new pages of the wiki clone $clone — $(first_line "$f")"
     only_pages "$clone"
     # No change is exit 3; a failed git call is a failure (exit 1), never read as "no change".
     f=$(git -C "$clone" status --porcelain 2> /dev/null) || codeo_die "cannot read the status of the wiki clone $clone"
@@ -707,7 +729,7 @@ diff_pages() {
         return 3
     fi
     clone_tree "$clone"
-    f=$(git -C "$clone" --no-pager diff --no-color --no-ext-diff --no-textconv --text --stat HEAD) || codeo_die "cannot diff the wiki clone $clone"
+    f=$(git -C "$clone" -c core.quotePath=false --no-pager diff --no-color --no-ext-diff --no-textconv --text --stat HEAD) || codeo_die "cannot diff the wiki clone $clone"
     printf '%s\n\n' "$f"
     # A page of another format with a generated page's name (Home.textile beside Home.md) is not touched; GitHub picks one of them.
     local e base notes=0
@@ -722,10 +744,10 @@ diff_pages() {
     done < <(jq -r '.pages[].name' "$doc")
     [[ $notes -eq 0 ]] || echo
     if [[ -n "$out" ]]; then
-        git -C "$clone" --no-pager diff --no-color --no-ext-diff --no-textconv --text HEAD > "$out" || codeo_die "cannot write the diff of the wiki clone $clone to $out"
+        git -C "$clone" -c core.quotePath=false --no-pager diff --no-color --no-ext-diff --no-textconv --text HEAD > "$out" || codeo_die "cannot write the diff of the wiki clone $clone to $out"
         printf '%s\n' "$clone_tree_id" > "$out.tree" || codeo_die "cannot write $out.tree"
     else
-        git -C "$clone" --no-pager diff --no-color --no-ext-diff --no-textconv --text HEAD || codeo_die "cannot diff the wiki clone $clone"
+        git -C "$clone" -c core.quotePath=false --no-pager diff --no-color --no-ext-diff --no-textconv --text HEAD || codeo_die "cannot diff the wiki clone $clone"
     fi
     printf 'tree: %s\n' "$clone_tree_id"
 }
@@ -823,20 +845,43 @@ file_hash() {
 
 # tree_hash <root>: one hash over every entry under <root> (a .git directory left out): its path and mode, and its content
 # for a file or its target text for a symlink, in C-locale order, so a new, changed, re-moded or re-linked entry changes it.
+# When <root> holds the project (the plugin developed in place), the files git ignores and .claude/settings.local.json are left
+# out, as the status and untracked items leave them out.
 tree_hash() {
-    local -a hasher=(sha256sum)
+    local -a hasher=(sha256sum) skip=() bare=()
+    local pr rr prefix ign
     command -v sha256sum > /dev/null 2>&1 || hasher=(shasum -a 256)
     [[ -d "$1" ]] || {
         echo absent
         return 0
     }
+    if [[ -n "${CODEO_PROJECT_ROOT:-}" ]]; then
+        pr=$(cd -- "$CODEO_PROJECT_ROOT" && pwd -P)
+        rr=$(cd -- "$1" && pwd -P)
+        if [[ "$pr/" == "$rr/"* ]]; then
+            prefix=${pr#"$rr"}
+            prefix=${prefix#/}
+            [[ -z "$prefix" ]] || prefix+=/
+            skip+=(-path "./${prefix}.claude/settings.local.json" -prune -o)
+            # The permission prompt may also have made .claude itself: its own entry is not listed, what it holds still is.
+            bare=(! -path "./${prefix}.claude")
+            while IFS= read -r -d '' ign; do
+                ign=${ign%/}
+                ign=${ign//\\/\\\\}
+                ign=${ign//\*/\\*}
+                ign=${ign//\?/\\?}
+                ign=${ign//\[/\\[}
+                skip+=(-path "./$prefix$ign" -prune -o)
+            done < <(git -C "$pr" ls-files -z --others --ignored --exclude-standard --directory 2> /dev/null)
+        fi
+    fi
     {
-        (cd -- "$1" && find . -name .git -prune -o -type f -exec "${hasher[@]}" {} + 2> /dev/null | sed 's/^/content /')
-        (cd -- "$1" && find . -name .git -prune -o -type l -exec sh -c 'for f; do printf "link %s -> %s\n" "$f" "$(readlink "$f")"; done' sh {} +)
+        (cd -- "$1" && find . ${skip[@]+"${skip[@]}"} -name .git -prune -o -type f -exec "${hasher[@]}" {} + 2> /dev/null | sed 's/^/content /')
+        (cd -- "$1" && find . ${skip[@]+"${skip[@]}"} -name .git -prune -o -type l -exec sh -c 'for f; do printf "link %s -> %s\n" "$f" "$(readlink "$f")"; done' sh {} +)
         if find "$1" -maxdepth 0 -printf '' > /dev/null 2>&1; then
-            (cd -- "$1" && find . -name .git -prune -o -printf 'mode %m %p\n')
+            (cd -- "$1" && find . ${skip[@]+"${skip[@]}"} -name .git -prune -o ${bare[@]+"${bare[@]}"} -printf 'mode %m %p\n')
         else
-            (cd -- "$1" && find . -name .git -prune -o -exec stat -f 'mode %Lp %N' {} +)
+            (cd -- "$1" && find . ${skip[@]+"${skip[@]}"} -name .git -prune -o ${bare[@]+"${bare[@]}"} -exec stat -f 'mode %Lp %N' {} +)
         fi
     } | LC_ALL=C sort | hash_stdin
 }
@@ -853,7 +898,7 @@ config_files() {
 # fingerprint_lines <stage>: "<key><TAB><64 hex digits>" lines, in the order fingerprint_check reports them. Fails with one "codeo:"
 # line when git cannot read the project.
 fingerprint_lines() {
-    local root=${CODEO_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-}} home=${HOME:-/nonexistent} p=$CODEO_PROJECT_ROOT gd cgd f
+    local root=${CODEO_PLUGIN_ROOT:-${CLAUDE_PLUGIN_ROOT:-}} home=${HOME:-/nonexistent} p=$CODEO_PROJECT_ROOT gd cgd f gh hd
     export GIT_OPTIONAL_LOCKS=0
     [[ -n "$p" ]] || codeo_die "not inside a git repository"
     gd=$(git -C "$p" rev-parse --absolute-git-dir 2> /dev/null) || codeo_die "cannot read the git directory of $p"
@@ -874,21 +919,45 @@ fingerprint_lines() {
             [[ "$f" == .claude/settings.local.json ]] || printf '%s %s\n' "$f" "$(file_hash "$p/$f")"
         done | hash_stdin
     )"
-    # The state directory, ignored by git in a project that uses codeo: every file under it, by name and content.
+    # The state directory, ignored by git in a project that uses codeo: every file and symlink under it, by name and content or
+    # link target, and a .codeo that is itself a link by its target.
     printf 'state\t%s\n' "$(
-        if [[ -d "$p/.codeo" ]]; then
-            find "$p/.codeo" -type f -print0 2> /dev/null | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
-                printf '%s %s\n' "${f#"$p"/}" "$(file_hash "$f")"
-            done
-        fi | hash_stdin
+        {
+            [[ ! -L "$p/.codeo" ]] || printf '.codeo -> %s\n' "$(readlink "$p/.codeo")"
+            if [[ -d "$p/.codeo" ]]; then
+                find -H "$p/.codeo" \( -type f -o -type l \) -print0 2> /dev/null | LC_ALL=C sort -z | while IFS= read -r -d '' f; do
+                    if [[ -L "$f" ]]; then printf '%s -> %s\n' "${f#"$p"/}" "$(readlink "$f")"; else printf '%s %s\n' "${f#"$p"/}" "$(file_hash "$f")"; fi
+                done
+            fi
+        } | hash_stdin
     )"
     printf 'repoconfig\t%s\n' "$({ file_hash "$cgd/config"; config_files "$p" '^(local|worktree)$'; } | hash_stdin)"
-    printf 'repohooks\t%s\n' "$(
-        for f in "$cgd"/hooks/*; do
-            [[ -e "$f" || -L "$f" ]] && [[ "$f" != *.sample ]] && printf '%s %s\n' "${f##*/}" "$(file_hash "$f")"
-        done | hash_stdin
-    )"
+    # The hooks git runs: the directory a global core.hooksPath names, and the directory git resolves for this repository (it
+    # follows core.hooksPath, relative to the worktree root, from whichever file sets it), with the common directory's own hooks
+    # when that is another. Every entry by name, mode and content or link target.
+    gh=$(git -C "$p" config --global --get core.hooksPath 2> /dev/null || true)
+    gh=${gh/#\~\//$home/}
+    [[ -z "$gh" || "$gh" == /* ]] || gh=$p/$gh
+    printf 'globalhooks\t%s\n' "$({ [[ -z "$gh" ]] || tree_hash "$gh"; } | hash_stdin)"
+    hd=$(git -C "$p" rev-parse --git-path hooks 2> /dev/null) || hd=$cgd/hooks
+    [[ "$hd" == /* ]] || hd=$p/$hd
+    printf 'repohooks\t%s\n' "$({ tree_hash "$hd"; [[ "$hd" == "$cgd/hooks" ]] || tree_hash "$cgd/hooks"; } | hash_stdin)"
     printf 'repoinfo\t%s\n' "$({ file_hash "$cgd/info/attributes"; file_hash "$cgd/info/exclude"; } | hash_stdin)"
+    # What git resolves for ignore and attributes outside the repository: the files core.excludesFile and core.attributesFile name
+    # (a leading ~/ expanded; git reads no relative one) and the XDG defaults. A name added to the global ignore file hides a planted
+    # file from the status and untracked items; an absent file hashes as nothing.
+    printf 'gitignore\t%s\n' "$(
+        {
+            for f in core.excludesFile core.attributesFile; do
+                gh=$(git -C "$p" config --get "$f" 2> /dev/null || true)
+                gh=${gh/#\~\//$home/}
+                [[ "$gh" != /* ]] || printf '%s %s\n' "$gh" "$(file_hash "$gh")"
+            done
+            for f in ignore attributes; do
+                printf '%s %s\n' "xdg-$f" "$(file_hash "${XDG_CONFIG_HOME:-$home/.config}/git/$f")"
+            done
+        } | hash_stdin
+    )"
     printf 'gitconfig-home\t%s\n' "$(file_hash "$home/.gitconfig" | hash_stdin)"
     printf 'gitconfig-xdg\t%s\n' "$(file_hash "${XDG_CONFIG_HOME:-$home/.config}/git/config" | hash_stdin)"
     # What git itself reads as the global and the system config (GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, wherever the system
@@ -992,7 +1061,9 @@ fingerprint_check() {
             untracked) what="the repository's untracked files" ;;
             state) what="the .codeo directory" ;;
             repoconfig) what="the repository's .git/config" ;;
+            globalhooks) what="the global git hooks directory" ;;
             repohooks) what="the repository's git hooks" ;;
+            gitignore) what="the global git ignore or attributes file" ;;
             repoinfo) what="the repository's .git/info files" ;;
             gitconfig-home) what='~/.gitconfig' ;;
             gitconfig-xdg) what="the XDG git config" ;;
@@ -1041,7 +1112,7 @@ status() {
             errs=$(net_limit=20 net_git ls-remote -q -- "$url" HEAD 2>&1 > /dev/null) || rc=$?
             if [[ $rc -eq 0 ]]; then
                 remote=reachable
-            elif not_found "$errs"; then
+            elif not_found "$errs" || needs_credentials "$errs"; then
                 remote=missing
             fi
         fi
