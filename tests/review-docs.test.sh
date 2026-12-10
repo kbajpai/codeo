@@ -138,7 +138,7 @@ boundary_findings() {
     elif [[ $rec == 'Recommendation: none holds; agy stays copy-only' ]]; then
         :
     elif grep -qE '^Recommendation: (second OS user|container with a read-only bind mount)$' <<< "$rec"; then
-        grep -qxF '## Follow-up issue (draft)' "$note" || fail boundary_findings "$note recommends a mechanism but has no '## Follow-up issue (draft)' section"
+        grep -qxF '## Follow-up issue (filed as #342)' "$note" || fail boundary_findings "$note recommends a mechanism but has no '## Follow-up issue (filed as #342)' section"
         grep -qF 'The build is not part of #325' "$note" || fail boundary_findings "$note's follow-up draft does not say the build is not part of #325"
         grep -qF '**Acceptance criteria.**' "$note" || fail boundary_findings "$note's follow-up draft has no acceptance criteria"
     else
