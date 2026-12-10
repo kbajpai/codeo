@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 is done: the six `/codeo:qc` round 1 findings this round took (F1-F4, F7, F8) are fixed and reviewed, the whole suite passes (`bash tests/run.sh` exit 0) and the next step is `/codeo:qc`. See `## Outcome`.
+Round 3 is done: the six findings `/codeo:qc` round 2 raised (F12-F17) are fixed and reviewed, the whole suite passes (`bash tests/run.sh` exit 0) and the next step is `/codeo:qc`. See `## Outcome`.
 
 ## Questions
 
@@ -86,9 +86,34 @@ Go with your picks (engineer, 2026-12-09, in the session): build Task 3 now, the
 
 **Deviations from the plan:** none new.
 
+### Round 3 (2026-12-10)
+
+(send-back from qc.md round 2)
+
+**Answered:** `/codeo:qc` round 2 sent one blocking finding and five non-blocking ones. I checked each against the code before changing anything; every one held.
+- F12 (blocking): the Non-goal in `skills/implement/SKILL.md` said agy's tests cannot "see an implementation file". It now says the skill never hands agy an implementation file. A grep for other phrasings found nothing that overstates; the text that remains is about codeo's input only.
+- F13: `scripts/review.sh` refuses a `mapRepos` entry that is another work tree of this repository, by comparing git common dirs, so at `/codeo:init` an absolute entry naming the main checkout no longer gets through. `docs/configuration.md` says so. A test in `tests/review.test.sh` adds a real `git worktree add` of the test repository.
+- F14: `docs/skills.md` says agy answers with a map or tests and codeo writes them.
+- F15: step 4a's pre-send sentence reads "nothing else from the checkout goes: the plan goes as a copy, and `conventions.md` holds file names, never contents", and `docs/review-engine.md` carries the same wording.
+- F16: `lib/review/prompt-tests.txt` names all three input files, and `docs/review-engine.md` says the plan is sent whole, so any code samples it holds reach agy.
+- F17: `docs/review-engine.md` lists `effort` among the settings read from the branch's committed config, and the header comment in `scripts/review.sh` names the `mapRepos` copies.
+
+**Not taken, as `qc.md` classified them:** F5 (recorded under `qc.md`'s `## Notes` as later work for `/codeo:issue`), F6, F9, F10 and F11. F13 closes the round 1 deferred minor about a `mapRepos` entry equal to the main checkout at init.
+
+**Re-review note:** the scoped re-review approved the fixes. It noted that an entry that is a subdirectory of this repository now gets "is another work tree of this repository" where it used to get "not the root of a git repository". It is still refused with exit 1, and no test pinned the old message.
+
+**Documentation pages changed:** `docs/review-engine.md`, `docs/skills.md`, `docs/configuration.md`. Skill text changed: `skills/implement/SKILL.md`. Code: `scripts/review.sh`, `lib/review/prompt-tests.txt`. Tests: `tests/review.test.sh` (the worktree case) and `tests/implement-skill.test.sh` (the new and reworded pins). No inventory fixture changed.
+
+**Build result:** the configured suite `shell` has build command `true`, which exits 0. The whole suite `bash tests/run.sh` exits 0 with `all cases passed`. One earlier run failed `home-launch.test.sh` ("1 sleep process(es) left behind"): that test counts any `sleep 1` or `sleep 59` on the machine, and it ran while the scoped review was running. It passes alone and on a clean re-run of the whole suite. This round is not graded here; `/codeo:qc` grades it.
+
+**Also changed on `origin/main`:** nothing; `sync-main.sh` reported the branch already contains it, and `overlap.sh` printed nothing.
+
+**Deviations from the plan:** none new. F13 is a code change beyond the plan's wording, taken because round 2's finding said the documented guarantee did not hold at init.
+
 ## Log
 
 - 2026-12-09 — Q1 raised · cost: codeo 1.1.0
 - 2026-12-09 — Q1 answered; Task 3 built and reviewed (3 fix rounds); Tasks 1, 2, 4-8 wait for #322 · cost: codeo 1.1.0 · 35m · sonnet-5-5 269k in + 9.5M cached / 70k out
 - 2026-12-10 — #322 merged; Tasks 1, 2, 4-8 built and reviewed; final review and one fix wave; whole suite green; handed to /codeo:qc · cost: codeo 1.1.0 · 99m · sonnet-5-5 1.5M in + 32.6M cached / 225k out
 - 2026-12-10 — round 2: qc round 1 findings F1-F4, F7, F8 fixed and reviewed; whole suite green; handed to /codeo:qc · cost: codeo 1.1.0 · 15m · sonnet-5-5 445k in + 4M cached / 21k out
+- 2026-12-10 — round 3: qc round 2 findings F12-F17 fixed and reviewed; whole suite green; handed to /codeo:qc · cost: codeo 1.1.0 · 20m · sonnet-5-5 270k in + 2.8M cached / 21k out
