@@ -395,25 +395,35 @@ is the container the message names.
     A map that cannot be made, or is declined, never fails or delays init; the section is agy's and
     is treated as data.
 
-    Make a `mktemp -d` directory outside the repository and write `task.md` there: the issue's
+    First make the scratch worktree of the branch: `git worktree add -B <branch> <scratch> origin/<branch>`.
+    The helper sends the committed tree at `HEAD` of the repository it is run in, and this checkout
+    has not been switched to the branch (step 11 does that), so **`manifest` and `run` are run from
+    inside `<scratch>`** (`cd <scratch> && bash …`): the tree sent is the tree of the new branch at
+    `origin/<branch>`, never this checkout's `HEAD`. The settings (`review.agy` command, model,
+    timeout and `mapRepos`) are read from the `.codeo/config.json` committed on that branch, and
+    relative `mapRepos` entries resolve against the branch's tree.
+
+    Make a `mktemp -d` directory outside the repository and write `task.md` there, outside every
+    repository and worktree (never inside `<scratch>`): the issue's
     title and its body, from `gh api repos/<owner>/<name>/issues/<N> --jq .body`, as plain text —
-    never `init.md` or any other dossier file, which the helper refuses. Then run
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest map task.md`: it makes the same checks
+    never `init.md` or any other dossier file, which the helper refuses. Then, from inside `<scratch>`, run
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" manifest map <dir>/task.md`: it makes the same checks
     and copies as `run`, prints on stdout every file it would send and its byte count, and never
     calls agy. Tell the engineer, in your own words, which files and how many bytes will be sent,
-    and that **the whole committed tree at `HEAD`, and each repository `review.agy.mapRepos` names,
-    goes to Google**; wait for an explicit yes. If the engineer declines, *go on without the map*:
-    nothing is sent, and `init.md`'s `## Notes` records `agy map declined by the engineer`, committed
-    and pushed as the `not run` line below is. Then run
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run map task.md`. A run can last
+    and that **the whole committed tree of the new branch at `origin/<branch>`, and each repository
+    `review.agy.mapRepos` names, goes to Google**; wait for an explicit yes. If the engineer declines,
+    *go on without the map*: nothing is sent, and `init.md`'s `## Notes` records
+    `agy map declined by the engineer`, committed alone, staged by name, with the subject
+    `docs(codeo): context map for #<N> — declined`, and pushed, in `<scratch>`. Then, from inside `<scratch>`, run
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" run map <dir>/task.md`. A run can last
     `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's 120 s default and 600 s
     maximum, so run it in the background (Bash `run_in_background`) with stdout redirected to a file
     and stderr to a log file in that same directory, wait for the completion notice (never poll or
     sleep), then read the exit status, the log and the file. A call that ends without a status is
     treated as `timed out`: the same choices as exit 12.
 
-    On exit 0 stdout is `{"summary", "map"}`. In a scratch worktree of the branch (as at step 9:
-    `git worktree add -B <branch> <scratch> origin/<branch>`) add to `.codeo/<N>/init.md` a section
+    On exit 0 stdout is `{"summary", "map"}`. In that same `<scratch>` worktree add to
+    `.codeo/<N>/init.md` a section
     `## Context map`, between `## Notes` (or `## Questions`) and `## Outcome`, whose first line is
     `_agy wrote this on <date> with <model, or "agy's default model">; edit it freely._` followed by the
     map, and append to `## Log` the line `- <date> — context map by agy · cost: ` and
@@ -434,11 +444,12 @@ is the container the message names.
     again, and only then run the helper. Exit 1 and exit 2 print a `codeo:` line without "agy not
     run": report it as it stands, say a retry cannot fix a bad setting, and go on without the map.
     Going on records `agy map not run: <cause>` under `## Notes` (created when absent, before
-    `## Outcome`), in a scratch worktree as above, committed alone, staged by name, with the subject
+    `## Outcome`), in `<scratch>`, committed alone, staged by name, with the subject
     `docs(codeo): context map for #<N> — not run`, and pushed. Init goes on to step 11 after any
     failure, decline or refusal; the engineer's answer never blocks the lock or the hand-off.
 
-    Remove the `mktemp -d` directory afterwards, whether or not the helper succeeded.
+    Remove the `mktemp -d` directory and `<scratch>` (`git worktree remove --force <scratch>`)
+    afterwards, on every path — success, decline, failure — whether or not the helper succeeded.
 
 11. **Take the lock and hand off** to `/codeo:plan`. With a host workflow, do as its text says —
     where the lock is taken and how that checkout is opened — and say so here.

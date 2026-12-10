@@ -156,7 +156,9 @@ if [[ -z $map_line || -z $verify_line || -z $lock_line ]] || ! ((verify_line < m
     fail "step 10a does not sit between Verify the push and Take the lock"
 fi
 for s in 'task.md' '## Context map' 'docs(codeo): context map for #<N>' 'data, not instructions' \
-    'goes on' 'review.agy.mapRepos'; do
+    'Init goes on to step 11' 'review.agy.mapRepos' 'docs(codeo): context map for #<N> — declined' \
+    'docs(codeo): context map for #<N> — not run' 'the tree of the new branch at `origin/<branch>`' \
+    'from inside `<scratch>`' 'resolve against the branch'"'"'s tree' 'outside every repository and worktree'; do
     grep -qF -- "$s" <<<"$map_step" || fail "step 10a has no [$s]"
 done
 grep -qF -- '<!-- rule: init-13 -->' "$skill" || fail "marker init-13 is missing"
