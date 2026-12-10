@@ -147,7 +147,30 @@ boundary_findings() {
     if grep -qE '/home/|ya29\.' "$note"; then fail boundary_findings "$note holds a /home/ path or a token shape"; fi
 }
 
-for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings; do "$c"; done
+limits_match_boundary_findings() {
+    local note=docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md limits deferred rec mech r shell=0
+    limits=$(awk '/^## Limits/{f=1;next}/^## /{f=0}f' "$page")
+    deferred=$(awk '/^## Deferred work/{f=1;next}/^## /{f=0}f' "$page")
+    grep -qF "$(basename "$note")" <<< "$limits" || fail limits_match_boundary_findings "the Limits section does not name $(basename "$note")"
+    rec=$(grep -E '^Recommendation: ' "$note" | head -1 || true)
+    mech=${rec#Recommendation: }
+    [[ -n $mech ]] || { fail limits_match_boundary_findings "$note has no recommendation"; return; }
+    if [[ $mech == 'none holds; agy stays copy-only' ]]; then mech='copy-only'; fi
+    grep -qF -- "$mech" <<< "$limits" || fail limits_match_boundary_findings "the Limits section does not name the recommended mechanism '$mech'"
+    for r in tests/fixtures/agy/boundary-*-result.txt; do
+        grep -qF "$(basename "$r")" <<< "$limits" || fail limits_match_boundary_findings "the Limits section does not link $(basename "$r")"
+        if grep -E '^probe-[ab]-shell-write: ' "$r" | grep -qv 'not run'; then shell=1; fi
+    done
+    if [[ $shell -eq 1 ]] && grep -qF 'shell writes are unproven' "$page"; then
+        fail limits_match_boundary_findings "$page still says shell writes are unproven although a result records the shell-write probe"
+    fi
+    grep -qF 'hook adapter' <<< "$deferred" || fail limits_match_boundary_findings "Deferred work does not name the hook adapter"
+    grep -qF 'launch command' <<< "$deferred" || fail limits_match_boundary_findings "Deferred work does not name the launch command"
+    grep -qF 'who writes when both engines run' <<< "$deferred" || fail limits_match_boundary_findings "Deferred work does not name the who-writes rule"
+    grep -qF 'fails open' <<< "$deferred" || fail limits_match_boundary_findings "Deferred work does not say which prerequisite the findings settle (the hook fails open)"
+}
+
+for c in headings links troubleshooting limits manifest entries handoff privacy plan_mode boundary_findings limits_match_boundary_findings; do "$c"; done
 
 [[ $failed -eq 0 ]] || exit 1
 echo "all cases passed"
