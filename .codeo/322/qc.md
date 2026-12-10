@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 graded: the suite passes, but four blocking findings (F1-F4) go back to `/codeo:implement`. Nothing is open.
+Round 2 graded: the suite passes and F1-F12 hold, but two new blocking findings (G1, G2: the wiki clone is not protected against what agy plants in it) go back to `/codeo:implement`. Nothing is open.
 
 ## Questions
 
@@ -97,7 +97,61 @@ Reviewer questions set aside ("Declined to judge"): generated page accuracy (cri
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-10
+
+Graded base: 2ca53bae2055414029b67160e95d8fd3aadd1336
+
+Sync: `sync-main: the branch already contains origin/main` (no `Behind:` line). Round 1's findings F1-F12 were re-checked by this pass.
+
+**Commands run, with output**
+- `scope.sh origin/main HEAD` → `suite.shell=true`.
+- Build: suite `shell` build is `true` → exit 0.
+- Test: `bash tests/run.sh` (suite `shell`) → `all cases passed`, `exit=0`.
+- `overlap.sh 322` → no new overlap; `overlap.sh --outside 322` → `docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh` (F7, round 1; the footprint is the plan's to correct).
+- Overlay points `qc invariants-extra`, `qc wiki-rules` → exit 3 (none).
+
+**Round 1 findings** F1 (blocking in round 1) — fixed by 37c970b; F2 (blocking in round 1) — fixed by 37c970b; F3 (blocking in round 1) — fixed by 37c970b; F4 (blocking in round 1) — fixed by 37c970b. F5, F6, F8-F12 and the minors are fixed by 37c970b; the independent review confirmed them. F7 is unchanged and stays with `/codeo:plan`.
+
+**Acceptance criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| After a merge that changes `docs/`, `/codeo:close` offers to refresh the wiki and shows the diff | `skills/close/SKILL.md` step 13a (reads `${CLAUDE_PLUGIN_ROOT}/skills/wiki/SKILL.md`), `tests/close-skill.test.sh`, `tests/wiki.test.sh` `touched_*` | met |
+| With a yes the pages are pushed; with a no nothing is pushed | `tests/wiki.test.sh` `publish_commits_and_pushes_when_confirmed`, `publish_without_confirmed_pushes_nothing`, `declining_leaves_the_wiki_untouched` | met (but see G1: a commit planted in the clone is pushed too) |
+| A merge that touches no `docs/` file does not trigger the step | `tests/wiki.test.sh` `touched_when_a_docs_page_is_in_the_list`, `touched_ignores_plans_dossiers_and_other_paths`, the plansDir cases | met |
+| The wiki has user-facing pages (Home, a quickstart, skills, troubleshooting) and a `_Sidebar` | `.codeo/overlays/wiki.md` lists Home, Getting-started, Skills, Troubleshooting, Configuration, `_Sidebar`; `wiki.sh check` now requires every listed page; the pages exist only after the engineer's first real run | not yet checkable — nothing is generated or published yet |
+| agy runs against a scratch copy and cannot modify the repo or the wiki clone; a test proves it with a stubbed agy | `tests/review-wiki.test.sh:83-108` probes fixed relative paths (`../wiki-clone/Home.md`) that do not match the real layout (the clone is a `mktemp -d` sibling of agy's scratch directory); nothing checks that the clone's `HEAD` is unchanged before a push (G1, G2) | not met |
+| With agy not installed, signed out or timed out, `/codeo:close` still completes with one `codeo:` line | close-19, `tests/close-skill.test.sh`, `tests/review-wiki.test.sh` exits 10-15 | met |
+| With no `.wiki.git` yet, the step says what to do and `/codeo:doctor` reports it | `tests/wiki.test.sh` `clone_of_a_missing_wiki_says_so`; `tests/doctor.test.sh` wiki cases; `docs/troubleshooting.md` `**wiki.**` | met |
+| No published page states something `docs/` or the code contradicts | needs a real generated run and the engineer's review | not yet checkable — nothing is generated or published yet |
+| `bash tests/run.sh` passes | `all cases passed`, exit 0, this round | met |
+
+**Documentation check.** The pages the round 1 fixes touched agree with the code (exit 3 for no change, `wiki.sh manifest`, the clone checks, the plansDir exclusion). Statements that say more than the code enforces are G5, G6, G9 and G10.
+
+**Independent review** (opus, `QC review:`): no Critical; two Important, eleven Minor; assessment "With fixes". Checked against the code where possible: `require_clone` (scripts/wiki.sh:373-404) compares only the origin URL and three config entries, and `unpushed`/`publish` push `HEAD` without comparing it to the commit the clone was made at (confirmed by reading both).
+
+**Findings**
+
+- **G1 — blocking, `/codeo:implement`'s.** The wiki clone exists on disk while agy runs (skill step 1 clones before step 4 generates), agy is not confined, and `require_clone` is a deny-list of three things. A commit planted in the clone never shows in the diff (`diff` compares against `HEAD`), and `publish` pushes `HEAD` (scripts/wiki.sh:391-403, 429-437, 458-470), so pages the engineer never saw can be pushed. `url.<x>.pushInsteadOf` and an `include.path` holding a `pushurl` also pass the check. `docs/wiki.md` presents the check as covering this. Fix: the simplest sound way is to record the commit the clone was made at (or re-clone after `generate`) and require, at `diff` and `publish`, that `HEAD` equals it (plus only the commit `publish` makes), and to read the config through `git config --local --includes --list` as an allow-list. A re-clone after `generate` (the skill clones again before step 6) also removes the clone from agy's reach.
+- **G2 — blocking, `/codeo:implement`'s.** The containment test `tests/review-wiki.test.sh:83-108` passes without testing the criterion: the misbehaving stub writes to fixed relative names that are not where the clone sits in real use (`../tmp.XXXX`), so it shows only that codeo hands agy no paths. Fix: with G1, a test in which a stub plants a commit, or writes, in a sibling `tmp.*` clone during `generate`, and `diff` and `publish` then refuse; also a direct test that a planted commit makes both refuse.
+- **G3 — non-blocking, `/codeo:implement`'s.** `clone` maps every `ls-remote` failure to exit 20 ("save a first page in GitHub's wiki editor"), including network, auth and timeouts (scripts/wiki.sh:360-363; `status` at 512-513 has the same effect); only git's `Repository not found` means no wiki repository yet.
+- **G4 — non-blocking, `/codeo:implement`'s.** `git archive … | tar` in `stage` (line 171) and `git add -A` in `publish` (line 458) run bare under `set -e`, so a failure exits with git's own status and raw stderr instead of one `codeo:` line (skill rule wiki-04).
+- **G5 — non-blocking, `/codeo:implement`'s (documentation untrue).** "A refused push is retried with *publish* again" (docs/wiki.md "The review gate", skill step 8, Tips) does not hold for a non-fast-forward: the wiki moved, every retry fails the same way, and only a fresh `/codeo:wiki` helps.
+- **G6 — non-blocking, `/codeo:implement`'s (documentation untrue).** docs/wiki.md "What agy receives" says agy writes nothing, in the same paragraph that says agy is not confined.
+- **G7 — non-blocking, `/codeo:implement`'s.** `stage` accepts a page list of 8 names without `_Sidebar` (scripts/wiki.sh:204-208), but `check` then requires those 8 plus `_Sidebar`, 9, above the cap of 8.
+- **G8 — non-blocking, `/codeo:implement`'s.** `touched` with an empty-string `plansDir` skips every file, so the offer never appears (scripts/wiki.sh:319; the guard should be `[[ -z "$plans" || "$f" != "$plans"/* ]]`).
+- **G9 — non-blocking, `/codeo:implement`'s.** `check` refuses control characters in names and links but only NUL in content; ESC and CR sequences could hide text when the diff is shown in a terminal.
+- **G10 — non-blocking, `/codeo:implement`'s (documentation gap).** `current-*.md` are the wiki's own pages, which anyone with wiki access may have edited, and the prompt says "keep what they say" — a prompt-injection path that also goes to Google; docs/wiki.md should say so and name `--fresh` as the way to avoid it.
+- **G11 — non-blocking, `/codeo:implement`'s (documentation untrue).** `changelog.d/322.md` says the trigger excludes `plans/`; the code excludes the configured plans directory. Its verb list omits `manifest`.
+- **G12 — non-blocking, `/codeo:implement`'s.** `tests/wiki.test.sh:533` `diff_with_nothing_changed_exits_one` asserts exit 3.
+- **G13 — non-blocking, `/codeo:implement`'s.** Steps 0 and 1 of `skills/wiki/SKILL.md` say "stop" without naming step 9, although the scratch directories exist from the preamble; they should say "go to step 9".
+
+Reviewer questions set aside ("Declined to judge"): the default page list has no Skills page (the overlay supplies it for codeo), the truth of generated pages (needs the real run), the `role.sh` manifest hash, `stage`'s `git fetch` writing remote-tracking refs, changes to README or skills alone not triggering step 13a, older `jq`, the 3000-file cap on `pulls/files`, issue numbers in `changelog.d`, and fsmonitor or filter drivers in the clone (agy already runs as the user). None changes the verdict.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-10 — stopped at step 2: overlap with #326 raised as Q1 · cost: codeo 1.1.0 · 1m · opus-5-5 191k in + 1.1M cached / 3k out
 - 2026-12-10 — round 1: four blocking findings, back to implement · cost: codeo 1.1.0 · 9m · opus-5-5 301k in + 3.3M cached / 26k out · sonnet-5-5 220k in + 3.5M cached / 7k out
+- 2026-12-10 — round 2: two blocking findings (clone integrity, containment test), back to implement · cost: codeo 1.1.0 · 7m · opus-5-5 391k in + 2.8M cached / 28k out · sonnet-5-5 28k in + 1.2M cached / 5k out
