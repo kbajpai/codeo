@@ -84,8 +84,10 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    agy could reach: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint <scratch>/fingerprint <stage>`;
    right after it returns, whatever its status, check it:
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint-check <scratch>/fingerprint <stage>`.
-   Exit 22 means agy changed something outside its scratch copy (the repository, the git config, the
-   plugin's files or the staged page list): print its one line with the retry suffix, go to step 9 and
+   Exit 22 means agy changed something outside its scratch copy (the repository, its git config or hooks,
+   the global git config, the plugin's files or the staged files). A change the engineer makes in the checkout,
+   or an edit of any fingerprinted file, while agy runs reads as agy's change and stops the step the same way:
+   do not edit the checkout while it runs. On exit 22 print its one line with the retry suffix, go to step 9 and
    stop; nothing is published, and in `/codeo:close` the close goes on. Then read the generate exit status
    and the log. A call that ends without a status, because the tool or the session stopped it, is `timed out`.
    A failure prints `codeo: agy not run: <cause> — <detail>` (exit 10 to 15): print it, once, here (step 9
@@ -100,7 +102,8 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    (its failures are step 1's) and then
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" diff <stage>/pages.json <fresh> --out <scratch>/wiki.diff`,
    which mirrors the pages into `<fresh>`, prints the stat and writes the whole diff to the file. Its last
-   printed line is `tree: <id>`: keep that id for step 8. Exit 3,
+   printed line is `tree: <id>`: keep that id for step 8. Every `note:` line it prints (a non-Markdown page
+   beside a generated one) is shown to the engineer with the diff. Exit 3,
    `wiki: no change`: say so, clean up (step 9) and stop. Exit 14: as step 5. Any exit other than 14 and 3 (and 0),
    exit 1 included: the general rule above (line, retry suffix, step 9). Exit 2 with `the wiki clone
    moved or the wiki changed since it was cloned` means the wiki is not where the clone was made:
@@ -108,7 +111,7 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
 
 7. **Show the diff, and the notes beside it.** Read the whole of `<scratch>/wiki.diff` (a first publish of
    several pages can be longer than one tool result shows; read it in parts until the end) and show all of
-   it with the stat, before asking anything. Beside it,
+   it with the stat and every `note:` line `diff` printed, before asking anything. Beside it,
    print Claude's notes: read each generated page against the staged `source-*` files and list every
    statement the sources do not support, citing the page and the source file; with none, say none.
    <!-- rule: wiki-02 -->

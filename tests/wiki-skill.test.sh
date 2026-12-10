@@ -100,6 +100,9 @@ need "$s6" "step 6" 'wiki.sh" clone <fresh>' 'wiki.sh" diff <stage>/pages.json <
 [[ $s8 != *'publish <clone>'* ]] || check_fail "step 8 publishes the clone agy could reach"
 need "$s7" "step 7" '<scratch>/wiki.diff' 'whole of' 'before asking'
 need "$s8" "step 8" 'publish <fresh> --confirmed --tree <id>'
+need "$s6" "step 6" 'Every `note:` line' 'shown to the engineer'
+need "$s7" "step 7" 'every `note:` line'
+need "$s4" "step 4" 'do not edit the checkout while it runs' "reads as agy's change"
 need "$s6" "step 6" 'tree: <id>'
 # One line for an agy failure: step 4 prints it, step 9 does not print it again.
 need "$s4" "step 4" 'print it, once, here'

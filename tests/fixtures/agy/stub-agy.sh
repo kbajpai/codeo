@@ -20,7 +20,8 @@
 #   `tmp.*` git clone beside its working directory and in every clone AGY_STUB_TARGET lists)
 #   AGY_STUB_TOUCH  a file listing changes, one `<verb> <absolute path>` per line; pages-touch mode makes each, then answers as
 #                   pages does. Verbs: commit (an empty commit in the git repository at the path), untracked (a new file in
-#                   it), ref (a new branch in it), append (a line appended to the file at the path)
+#                   it), ref (a new branch in it), append (a line appended to the file at the path), create (a new file at the
+#                   path, its directory made), config (a valid setting in the repository's .git/config), symlink (a new symlink at the path), chmod (the file at the path made executable)
 #
 # `usage` is agy's sign-in probe: exit 0, or exit 1 in not-signed-in mode. Any other call is a
 # print run, and the mode picks what it prints.
@@ -144,6 +145,10 @@ case "$mode" in
                     untracked) echo agy > "$target/agy-was-here.txt" ;;
                     ref) git -C "$target" branch agy-was-here > /dev/null 2>&1 ;;
                     append) echo "agy was here" >> "$target" ;;
+                    config) git -C "$target" config agy.was here ;;
+                    create) mkdir -p "$(dirname "$target")" && echo agy > "$target" ;;
+                    symlink) ln -s /etc/hostname "$target" ;;
+                    chmod) chmod a+x "$target" ;;
                 esac
             done < "$AGY_STUB_TOUCH"
         fi

@@ -23,10 +23,11 @@
 #                                   skill clones the wiki again after generate returns and diffs and publishes that one.
 #   wiki.sh fingerprint <out-file> <stage>
 #                                   write a fingerprint of what agy could reach and the step relies on: the project's HEAD,
-#                                   refs, working tree status and stash, the global git config files (~/.gitconfig, the XDG
-#                                   one, /etc/gitconfig), every file under the plugin's scripts, skills, lib and docs
-#                                   (CLAUDE_PLUGIN_ROOT, else where this script lives) and <stage>/pages.md. The skill takes
-#                                   it right before generate.
+#                                   refs, working tree status, tracked-file diff and stash, its .git/config, non-sample hooks
+#                                   and info/attributes and exclude, the global git config files (~/.gitconfig, the XDG one,
+#                                   /etc/gitconfig), the whole plugin root (CLAUDE_PLUGIN_ROOT, else where this script
+#                                   lives; every entry's path, mode and content or link target, .git left out) and the
+#                                   stage's pages.md and source-*.md and current-*.md. The skill takes it right before generate.
 #   wiki.sh fingerprint-check <before-file> <stage>
 #                                   recompute and compare with the file fingerprint wrote: exit 0 and silent when nothing
 #                                   differs; otherwise one line "codeo: agy changed <the first item that differs> outside its
@@ -681,8 +682,14 @@ publish() {
         exit 2
     }
     git -C "$clone" add -A || codeo_die "cannot stage the pages in the wiki clone"
+    # The tree is read again after the real staging, so a change between the first read and the commit is caught too.
+    clone_tree "$clone"
+    [[ "$clone_tree_id" == "$tree_want" ]] || {
+        echo "codeo: the wiki clone no longer holds the pages the diff showed — run /codeo:wiki again" >&2
+        exit 2
+    }
     if ! git -C "$clone" diff --cached --quiet; then
-        count=$(git -C "$clone" diff --cached --name-only -z HEAD | tr -cd '\0' | wc -c | tr -d ' ')
+        count=$(git -C "$clone" diff --cached --no-renames --name-only -z HEAD | tr -cd '\0' | wc -c | tr -d ' ')
         # useConfigOnly: the identity git is configured with, never one guessed from the host name. No hook runs, the
         # engineer's global core.hooksPath included.
         errs=$(git -C "$clone" -c user.useConfigOnly=true -c core.hooksPath=/dev/null commit -q --no-verify -m "docs(wiki): refresh from $base at $short" 2>&1) || {
@@ -724,35 +731,53 @@ file_hash() {
     if [[ -f "$1" && -r "$1" ]]; then hash_stdin < "$1"; else echo absent; fi
 }
 
-# plugin_hash <root>: one hash over the path and content of every file under the plugin's scripts, skills, lib and docs.
-plugin_hash() {
-    local d f
-    local -a dirs=()
-    for d in scripts skills lib docs; do
-        [[ -d "$1/$d" ]] && dirs+=("$d")
-    done
-    [[ ${#dirs[@]} -gt 0 ]] || {
+# tree_hash <root>: one hash over every entry under <root> (a .git directory left out): its path and mode, and its content
+# for a file or its target text for a symlink, in C-locale order, so a new, changed, re-moded or re-linked entry changes it.
+tree_hash() {
+    local -a hasher=(sha256sum)
+    command -v sha256sum > /dev/null 2>&1 || hasher=(shasum -a 256)
+    [[ -d "$1" ]] || {
         echo absent
         return 0
     }
-    while IFS= read -r -d '' f; do
-        printf '%s  %s\n' "$(file_hash "$1/$f")" "$f"
-    done < <(cd -- "$1" && find "${dirs[@]}" -type f -print0 | LC_ALL=C sort -z) | hash_stdin
+    {
+        (cd -- "$1" && find . -name .git -prune -o -type f -exec "${hasher[@]}" {} + 2> /dev/null | sed 's/^/content /')
+        (cd -- "$1" && find . -name .git -prune -o -type l -exec sh -c 'for f; do printf "link %s -> %s\n" "$f" "$(readlink "$f")"; done' sh {} +)
+        if find "$1" -maxdepth 0 -printf '' > /dev/null 2>&1; then
+            (cd -- "$1" && find . -name .git -prune -o -printf 'mode %m %p\n')
+        else
+            (cd -- "$1" && find . -name .git -prune -o -exec stat -f 'mode %Lp %N' {} +)
+        fi
+    } | LC_ALL=C sort | hash_stdin
 }
 
 # fingerprint_lines <stage>: "<key><TAB><hash>" lines, in the order fingerprint_check reports them.
 fingerprint_lines() {
-    local root=${CLAUDE_PLUGIN_ROOT:-$CODEO_PLUGIN_ROOT} home=${HOME:-/nonexistent} p=$CODEO_PROJECT_ROOT
+    local root=${CLAUDE_PLUGIN_ROOT:-$CODEO_PLUGIN_ROOT} home=${HOME:-/nonexistent} p=$CODEO_PROJECT_ROOT gd f
     export GIT_OPTIONAL_LOCKS=0
+    gd=$(git -C "$p" rev-parse --absolute-git-dir 2> /dev/null || echo "$p/.git")
     printf 'head\t%s\n' "$({ git -C "$p" rev-parse HEAD; git -C "$p" symbolic-ref -q HEAD; } 2>&1 | hash_stdin)"
     printf 'refs\t%s\n' "$(git -C "$p" for-each-ref --format='%(objectname) %(refname)' 2>&1 | hash_stdin)"
     printf 'status\t%s\n' "$(git -C "$p" status --porcelain -z --untracked-files=all 2>&1 | hash_stdin)"
+    printf 'diff\t%s\n' "$(git -C "$p" --no-pager diff --no-color --no-ext-diff --no-textconv --text HEAD 2>&1 | hash_stdin)"
     printf 'stash\t%s\n' "$(git -C "$p" stash list 2>&1 | hash_stdin)"
+    printf 'repoconfig\t%s\n' "$(file_hash "$gd/config")"
+    printf 'repohooks\t%s\n' "$(
+        for f in "$gd"/hooks/*; do
+            [[ -e "$f" || -L "$f" ]] && [[ "$f" != *.sample ]] && printf '%s %s\n' "${f##*/}" "$(file_hash "$f")"
+        done | hash_stdin
+    )"
+    printf 'repoinfo\t%s\n' "$({ file_hash "$gd/info/attributes"; file_hash "$gd/info/exclude"; } | hash_stdin)"
     printf 'gitconfig-home\t%s\n' "$(file_hash "$home/.gitconfig")"
     printf 'gitconfig-xdg\t%s\n' "$(file_hash "${XDG_CONFIG_HOME:-$home/.config}/git/config")"
     printf 'gitconfig-etc\t%s\n' "$(file_hash /etc/gitconfig)"
-    printf 'plugin\t%s\n' "$(plugin_hash "$root")"
+    printf 'plugin\t%s\n' "$(tree_hash "$root")"
     printf 'pages\t%s\n' "$(file_hash "$1/pages.md")"
+    printf 'sources\t%s\n' "$(
+        for f in "$1"/source-*.md "$1"/current-*.md; do
+            [[ -f "$f" ]] && printf '%s %s\n' "${f##*/}" "$(file_hash "$f")"
+        done | hash_stdin
+    )"
 }
 
 fingerprint() {
@@ -776,12 +801,17 @@ fingerprint_check() {
             head) what="the repository's HEAD" ;;
             refs) what="the repository's refs" ;;
             status) what="the repository's working tree" ;;
+            diff) what="the repository's tracked files" ;;
             stash) what="the repository's stash" ;;
+            repoconfig) what="the repository's .git/config" ;;
+            repohooks) what="the repository's git hooks" ;;
+            repoinfo) what="the repository's .git/info files" ;;
             gitconfig-home) what='~/.gitconfig' ;;
             gitconfig-xdg) what="the XDG git config" ;;
             gitconfig-etc) what="/etc/gitconfig" ;;
             plugin) what="the plugin's files" ;;
             pages) what="the staged page list" ;;
+            sources) what="the staged source files" ;;
             *) what="what the fingerprint holds ($key)" ;;
         esac
         echo "codeo: agy changed $what outside its scratch copy" >&2
