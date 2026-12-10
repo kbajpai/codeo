@@ -1,7 +1,7 @@
-# Issue (draft) — issue
+# Issue #342 — issue
 
 ## Where this stands
-Draft 1, at the review gate. Q1-Q3 answered in the conversation and recorded below.
+Filed as #342.
 
 ## Questions
 
@@ -43,6 +43,6 @@ Source: the "Follow-up issue (draft)" section of `docs/plans/2026-12-09-agy-read
 
 ## Outcome
 
-_Pending — written at filing._
+Filed as #342 (2026-12-10): https://github.com/kbajpai/codeo/issues/342
 
 ## Log
