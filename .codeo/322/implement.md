@@ -227,6 +227,30 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 
 **Checks run:** whole `bash tests/run.sh` on the final tree (`bfea24a`): all cases passed, exit 0.
 
+### Round 10 — 2026-12-10
+
+(send-back from qc.md round 9)
+
+| | |
+|---|---|
+| Commits | `c8f6ac6` (N1-N9), `4514cd6` (the review's follow-up: the ignored-ignore-file walk bounded, links in list continuations read, the XDG global config read) |
+| Build | suite `shell` build is `true`: ran, exit 0 |
+| Review | task review of `c8f6ac6`: N1, N2, N4, N5, N6, N8, N9 ✅; two Important items, N3 (the walk of a directory holding an ignored `.gitignore` took 17 s for a 5000-file `.venv` and tripped on a change inside it) and N7 (every 4-space-indented line was skipped, so a broken link in a list continuation published), both fixed in `4514cd6` (the diff read directly, not re-reviewed) |
+
+`sync-main.sh` reported that the branch already contains `origin/main`; nothing to merge or re-check.
+
+**Fixed** (each with a test written first and seen failing):
+- N1 (blocking): an `index` fingerprint item hashes `git ls-files -v -s` and the content of tracked files flagged `skip-worktree` or `assume-unchanged`, so an edit hidden by either flag, set before or after the baseline, exits 22.
+- N2 (blocking): the global `core.hooksPath` read follows `include.path` and `includeIf`; the follow-up reads it with `config --show-scope --includes --get-regexp` because `git config --global --get` reads only `~/.gitconfig` when that file exists, which missed a value in the XDG config. Stub cases cover a global include, an `includeIf` and an XDG include of `core.hooksPath`, and an include of `core.excludesFile`.
+- N3: the ignored `.gitignore` and `.gitattributes` files are hashed, and in their directories one bounded `find` hashes only `CLAUDE.md`, `AGENTS.md`, `GEMINI.md`, `.mcp.json`, anything under `.claude/` and executables in a `hooks` or `.githooks` directory, not the directory's content; a 5000-file `.venv` no longer slows `fingerprint` or trips the check. docs/wiki.md says an ignored directory is watched by those files, not by its content.
+- N4: files inside an untracked nested repository are hashed. N5: docs/wiki.md and docs/troubleshooting.md say a commit or `push -u` in another linked worktree during the run gives exit 22. N6: `-c core.fsmonitor=false` in `clone_git` and `clone_net_git`. N7: an indented line is code only after a blank line or another code line and outside an open list item; fenced, double-backtick and indented code are skipped. N8: the right-hand side of `[[A|B]]` must name a page, the left is only text. N9: docs/troubleshooting.md separates the credentials case from "no wiki repository yet" and its nested backticks are fixed.
+
+**Deviations:** none from the plan.
+
+**Deferred minors:** the `index` content hash loops over flagged files in bash (1.3 s with 300 flagged files); the `hooks` rule in `ignored_dir_files` matches `*/hooks/*`, so an ignored directory whose own path contains `/hooks/` may hash a few more files; `.codeo` itself is unchanged.
+
+**Checks run:** whole `bash tests/run.sh` on the final tree (`4514cd6`): all cases passed, exit 0; shellcheck clean; the engineer's global git config was identical after the run (`core.hooksPath` unset).
+
 ## Log
 
 - 2026-12-09 — implemented plan Tasks 1-9; Task 10 left to the engineer · cost: codeo 1.1.0 · 0m · sonnet-5-5 15k in + 608k cached / 3k out
@@ -238,3 +262,4 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 - 2026-12-10 — round 7: merged origin/main, QC round 6 findings fixed · cost: codeo 1.1.0 · 29m · sonnet-5-5 283k in + 14.8M cached / 64k out
 - 2026-12-10 — round 8: QC round 7 findings fixed · cost: codeo 1.1.0 · 31m · opus-5-5 245k in + 289k cached / 732 out · sonnet-5-5 279k in + 10M cached / 51k out
 - 2026-12-10 — round 9: QC round 8 findings fixed · cost: codeo 1.1.0 · 59m · sonnet-5-5 659k in + 18.7M cached / 95k out
+- 2026-12-10 — round 10: QC round 9 findings fixed · cost: codeo 1.1.0 · 53m · sonnet-5-5 565k in + 14.1M cached / 91k out
