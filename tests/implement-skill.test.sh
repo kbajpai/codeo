@@ -38,6 +38,34 @@ must_contain 'the link goes on the next line' 'beneath the heading, and the next
 must_contain 'a qc or close send-back round names its source' '`(send-back from qc.md round <k>)` or `(send-back from close.md round <k>)` for the round'
 must_contain 'a round after a re-plan names the plan round' 'step 3 read, or `(after plan.md round <k>)` when it follows a re-plan'
 
+# Step 4a (#326): blind spec tests, only on `agy tests`, between step 4 (ambiguity) and step 5 (sub-skill).
+spec_step=$(awk '/^4a\. \*\*/ { f = 1 } f && /^5\. \*\*/ { exit } f { print }' "$skill" | tr '\n' ' ' | tr -s ' ')
+l4=$(grep -n '^4\. \*\*Put any real ambiguity' "$skill" | cut -d: -f1)
+l4a=$(grep -n '^4a\. \*\*' "$skill" | cut -d: -f1)
+l5=$(grep -n '^5\. \*\*Invoke the plan' "$skill" | cut -d: -f1)
+if [[ -z $l4 || -z $l4a || -z $l5 ]] || ! ((l4 < l4a && l4a < l5)); then
+    fail "step 4a does not sit between step 4 and step 5"
+fi
+for s in 'criteria.md' 'approved-plan.md' 'conventions.md' 'GitHub issue body' 'names, never the contents' \
+    'not a dossier file' 'is not an input' 'the branch' 'if it exists' 'staged by name' 'stay unstaged' \
+    'first commit' 'implement-13' 'agy spec tests landed:' 'agy tests declined by the engineer' 'agy tests not run:' \
+    'approve it as it is' 'approve some files' 'reject it' 'lands nothing' 'only after the engineer says yes to the diff'; do
+    grep -qF -- "$s" <<<"$spec_step" || fail "step 4a has no [$s]"
+done
+spos() { awk -v h="$1" 'BEGIN{print index(ENVIRON["T"], h)}'; }
+export T="$spec_step"
+q_dir=$(spos 'mktemp -d'); q_man=$(spos 'review.sh" manifest tests'); q_run=$(spos 'review.sh" run tests')
+q_stage=$(spos 'spec-tests.sh" stage'); q_show=$(spos 'in the conversation'); q_yes=$(spos 'only after the engineer says yes to the diff')
+q_land=$(spos 'spec-tests.sh" land')
+if ! ((q_dir > 0 && q_man > q_dir && q_run > q_man && q_stage > q_run && q_show > q_stage && q_yes > q_show && q_land > q_yes)); then
+    fail "step 4a order is not mktemp, manifest, run, stage, diff shown, yes, land ($q_dir $q_man $q_run $q_stage $q_show $q_yes $q_land)"
+fi
+for f in init.md issue.md plan.md close.md qc.md; do
+    grep -qF -- "$f" <<<"$spec_step" || fail "step 4a does not rule out $f"
+done
+grep -qF -- '<!-- rule: implement-12 -->' "$skill" || fail "marker implement-12 is missing"
+grep -qF -- '<!-- rule: implement-13 -->' "$skill" || fail "marker implement-13 is missing"
+
 # Step 3: a `— base moved` round from /codeo:close.
 must_contain 'step 3 names a base-moved round' '`— base moved`'
 must_contain 'the base changed files QC graded' 'the base changed files QC graded'

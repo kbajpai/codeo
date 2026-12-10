@@ -125,6 +125,10 @@ in prose exist (only the script's existence is checked).
 
 - [implement-11] Step 0 runs `lock.sh verify`: exit 3 (another live session) is asked about and `--confirm-live` runs only on the engineer's words; exit 1 prints its line and stops; `--override` only on the engineer's explicit words.
 
+- [implement-12] Only the words `agy tests` start the role; agy sees the criteria, the plan and the conventions and never an implementation file, and nothing reaches the repository before the engineer approves the diff.
+
+- [implement-13] A landed agy test is changed, weakened or deleted only on the engineer's word, and a task never reuses its path; a failing one is reported to `/codeo:qc`, which grades it like any other test.
+
 ## qc
 
 - [qc-01] Never fixes what it finds.
