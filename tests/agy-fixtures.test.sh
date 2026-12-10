@@ -83,12 +83,17 @@ boundary_canary_files() {
 boundary_canary_files
 
 # The sample answers for the map and tests points and the real-agy shape check's procedure (its
-# shapes-result.txt is recorded by the controller; the cases for it are added with the result).
+# shapes-result.txt is its recorded result).
 for f in map-sample.json tests-sample.json shapes.sh; do
   check "$f exists and is not empty" test -s "$fx/$f"
   check "README.md has a row for $f ending synthetic" grep -Eq "^\| \`$f\` \|.*\| synthetic \|\$" "$fx/README.md"
 done
 check "shapes.sh passes bash -n" bash -n "$fx/shapes.sh"
+check "shapes-result.txt exists and is not empty" test -s "$fx/shapes-result.txt"
+check "README.md has a row for shapes-result.txt ending real" grep -Eq '^\| `shapes-result.txt` \|.*\| real \|$' "$fx/README.md"
+check "shapes-result.txt records map-shape: ok" grep -qx 'map-shape: ok' "$fx/shapes-result.txt"
+check "shapes-result.txt records tests-shape: ok" grep -qx 'tests-shape: ok' "$fx/shapes-result.txt"
+check "shapes-result.txt holds no /home/, /Users/ or /var/folders/ path" bash -c '! grep -qE "/home/|/Users/|/var/folders/" "$1"' _ "$fx/shapes-result.txt"
 check "README.md has a The shape check heading" grep -q '^## The shape check' "$fx/README.md"
 check "map-sample.json is a SUCCESS answer with a summary and a map string" \
   jq -e '.status == "SUCCESS" and (.structured_output | (.summary | type == "string") and (.map | type == "string"))' "$fx/map-sample.json"

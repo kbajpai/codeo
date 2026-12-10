@@ -24,6 +24,7 @@ The review tests replay these through `stub-agy.sh`; no test calls a real agy.
 | `map-sample.json` | the stub's `reply` answer for the map point: `{"summary", "map"}`, in the schema of `lib/review/map.schema.json` | synthetic |
 | `tests-sample.json` | the stub's `reply` answer for the tests point: `{"summary", "files"}`, in the schema of `lib/review/tests.schema.json` | synthetic |
 | `shapes.sh` | the procedure that checks a real agy answers the map and tests schemas in the shape `review.sh` accepts | synthetic |
+| `shapes-result.txt` | its recorded result: the agy version, `map-shape` and `tests-shape`, and the first 200 characters of each answer | real |
 
 Flag names, as `help.txt` shows them:
 
