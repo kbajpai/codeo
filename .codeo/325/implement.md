@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is built and reviewed: Tasks 1-8 are done, the engineer's Mac run (Task 5 step 2) is recorded, and the build command exits 0. Task 9 is done: the engineer filed the follow-up as #342 and linked it from #325 and #326. Hand-off is to `/codeo:qc`.
+Round 2 (the send-back from `qc.md` round 1) is built and reviewed; the build command exits 0. Nothing is open. Hand-off is to `/codeo:qc`.
 
 ## Questions
 
@@ -35,8 +35,33 @@ Plan: `docs/plans/2026-12-09-agy-read-only-boundary-325.md`. Tasks 1-8 done; eac
 
 **Task 9 (the engineer's), done 2026-12-10.** The follow-up issue is #342, filed from the draft in the findings note and linked from #325 and #326.
 
+### Round 2
+
+2026-12-10
+
+(send-back from qc.md round 1)
+
+`sync-main.sh`: the branch already contained `origin/main`; no `also changed on` lines. `overlap.sh 325`: nothing printed. Each finding was checked against the code and result files before editing; all held.
+
+**F1 (blocking), fixed.** The findings note said the hook "never decided" on the relative-path shell bypass probe. The hook's own log shows it decided `run_command:allow=1`. The canary now records the hook's decision per extra prompt (`note-hook-decision-*`) and `note-finding-hook-bypass` says the hook allowed the command and the file was not created only because agy failed afterwards. The hook result is re-recorded; the note, Limits and the result agree.
+
+**F2 (blocking), fixed.** The second-user candidate now records agy empty or failed responses as `inconclusive` (`detect_errors=1`), as the cli and container candidates do. The user result is re-recorded: `probe-a-agy-write-home`, `probe-b-agy-write-home` and `probe-b-agy-shell-write` are `inconclusive`. The note's tables, prose, counts (three inconclusive agy probes for each of the second user and the container) and `docs/review-engine.md` Limits follow.
+
+**F3-F7 (non-blocking), fixed in the findings note** (and Limits where it repeats them): "in the scanned roots" named per candidate; the opening sentence no longer claims every claim is a result-file claim; the Recommendation lists the permitted exceptions (scratch write, profile-a checkout read, network); the sandbox "appears not to have started" and the exact-path versus glob contrast is replaced by what the result shows; passwordless sudo for the container's dev user and no probe run as root are stated.
+
+**F8-F11 (non-blocking), fixed.** Teardown chowns only what the throwaway user owns (`find -user … -exec chown -h`); the stale header comment and the never-called `not_implemented` are removed; `tests/fixtures/agy/README.md` is accurate for the hook and container candidates; `obs` is local in `tests/review-docs.test.sh`. **F12** fixed: the Task 9 log line carries its cost.
+
+**F13** (`home-launch` fails in the full suite on `main`) is pre-existing and not this change's; left alone.
+
+**Found in review and fixed.** The re-recorded hook result's `changed-outside-scratch` listed the recording session's own background-task files (the hook candidate runs as the invoking user), so the scan now skips `claude-*` directories under `$TMPDIR` and says so in `note-changed-scan-excludes`; the hook result is re-recorded again and reads `none`. The note counted the container's three inconclusive agy probes as two; fixed.
+
+**Documentation pages changed.** `docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md` and `docs/review-engine.md` (Limits). `changelog.d/325.md` needed no change.
+
+**Build.** `true` exits 0. `shellcheck -S warning` on the canary and the two test files is clean; `bash tests/run.sh review-docs`, `agy-fixtures` and `changelog` pass. No `agycanary` user and no agy `brain` directory remain. The two recordings were each run once and kept as they came.
+
 ## Log
 
 - 2026-12-09 — Tasks 1-5 (step 1) built and reviewed, branch pushed, waiting for the engineer's Mac run · cost: codeo 1.1.0 · 136m · sonnet-5-5 1.5M in + 37.4M cached / 306k out
 - 2026-12-10 — Tasks 6-8 built and reviewed; round 1 handed off to /codeo:qc · cost: codeo 1.1.0 · 240m · sonnet-5-5 1.9M in + 45.3M cached / 365k out
-- 2026-12-10 — Task 9 confirmed: follow-up #342 filed and linked from #325 and #326 (checked with gh)
+- 2026-12-10 — Task 9 confirmed: follow-up #342 filed and linked from #325 and #326 (checked with gh) · cost: codeo 1.1.0 · 240m · sonnet-5-5 1.9M in + 45.3M cached / 365k out
+- 2026-12-10 — round 2 built and reviewed (send-back from qc.md round 1: F1-F12 fixed, F13 pre-existing); handed off to /codeo:qc · cost: codeo 1.1.0 · 28m · sonnet-5-5 240k in + 5.3M cached / 35k out
