@@ -81,9 +81,13 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    background (Bash `run_in_background`), with stdout and stderr redirected to files in `<scratch>`,
    because it can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's
    limits. Wait for the completion notice; never poll or sleep. Right before it, take a fingerprint of what
-   agy could reach: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint <scratch>/fingerprint <stage>`;
-   right after it returns, whatever its status, check it:
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint-check <scratch>/fingerprint <stage>`.
+   agy could reach: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint <scratch>/fingerprint <stage>`,
+   which writes the file and prints the same lines: keep the printed lines in context, since agy can reach the file.
+   Also run `sha256sum "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"`
+   directly, not through the script, and keep its output. Right after `generate` returns, whatever its status, run that
+   `sha256sum` again and compare the two outputs yourself: a difference is exit 22's case, with the line
+   `codeo: agy changed the fingerprint's own scripts outside its scratch copy`. Then check the fingerprint against the
+   lines kept in context: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint-check --baseline-text "<the printed lines>" <stage>`.
    Exit 22 means agy changed something outside its scratch copy (the repository, its git config or hooks,
    the global git config, the plugin's files or the staged files). A change the engineer makes in the checkout,
    or an edit of any fingerprinted file, while agy runs reads as agy's change and stops the step the same way:

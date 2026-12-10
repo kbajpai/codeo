@@ -69,7 +69,8 @@ lint_scripts() {
     done < <(grep -oE '\$\{CLAUDE_PLUGIN_ROOT\}/docs/[A-Za-z0-9_.-]+\.md' "$file" |
         sed -E 's#.*/docs/##' | sort -u || true)
     # What is left once the one allowed call form is removed must name no script at all.
-    stripped=$(sed -E 's#bash "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[A-Za-z0-9_.-]+\.sh"##g' "$file")
+    # The one other form is the wiki skill's direct sha256sum of the three scripts its tamper check relies on.
+    stripped=$(sed -E 's#bash "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[A-Za-z0-9_.-]+\.sh"##g; s#sha256sum "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/wiki\.sh" "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/review\.sh" "\$\{CLAUDE_PLUGIN_ROOT\}/lib/env\.sh"##g' "$file")
     leftovers=$(grep -oE "$old_dir"'[^[:space:]]*|[^[:space:]]*scripts/[^[:space:]]*\.sh[^[:space:]]*|\$\{CLAUDE_PLUGIN_ROOT\}/scripts[^[:space:]]*' <<<"$stripped" || true)
     while IFS= read -r call; do
         [[ -n "$call" ]] && lint_fail "$skill" 3 script-calls "other script form: $call"

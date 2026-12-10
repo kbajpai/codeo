@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (36 entries)</summary>
+<summary>During a workflow (38 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -241,6 +241,18 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 - **Symptom.** The wiki step prints that agy did not run and no wiki page was changed.
 - **Cause.** The wiki pages are written by the second reviewer, so any reason agy does not run stops the step; [When agy does not run](review-engine.md#when-agy-does-not-run) lists the causes and what to do about each.
 - **Fix.** Fix the cause that page names, then run `/codeo:wiki`. The close is never failed by it: the pull request and the merge go on, and `/codeo:wiki` is the retry.
+
+**The wiki step says agy changed something outside its scratch copy (exit 22).**
+
+- **Symptom.** `/codeo:wiki`, or the wiki step in `/codeo:close`, prints `codeo: agy changed <what> outside its scratch copy` and nothing is published; in `/codeo:close` the close goes on.
+- **Cause.** `wiki.sh fingerprint-check` found that something it fingerprints before `generate` differs afterwards: the repository's `HEAD`, branches, tags, stash, working tree, tracked files, config, hooks or info files, the global or system git config, a file of the plugin, or the staged pages. It cannot tell agy's change from yours, so an edit, a commit, a checkout or a git config change you make in the checkout while agy runs stops the step too. A fetch, or the live-signal beat of a web session, moves only remote-tracking refs and does not. See [the generated user wiki](wiki.md).
+- **Fix.** Do not edit the checkout while agy runs, then run `/codeo:wiki` again. When the change was not yours, look at what the line names before you rerun.
+
+**The wiki step refuses the clone's push URL.**
+
+- **Symptom.** `wiki.sh diff` or `publish` stops with `codeo: refusing the wiki clone <dir>: its push URL is not the wiki's (a pushInsteadOf or a push URL rewrites it)`.
+- **Cause.** A push must go to the wiki's own `<owner>/<name>.wiki`: the fetch URL itself, or the same path over `https://github.com/`, `git@github.com:` or `ssh://git@github.com/`, with or without `.git` and with the host in any case. A global `url."git@github.com:".pushInsteadOf "https://github.com/"` gives the second form and is accepted. Any other host, owner, name or scheme is refused, so a push cannot be sent anywhere else.
+- **Fix.** Remove the `pushInsteadOf` or push URL that points elsewhere (`git config --global --get-regexp '^url\.'` lists them), then run `/codeo:wiki` again.
 
 </details>
 

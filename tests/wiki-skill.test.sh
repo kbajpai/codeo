@@ -34,7 +34,8 @@ want='**Engine cue.** This skill has no review point. agy runs here only on the 
 grep -qxF -- "$want" "$skill" || check_fail "the Engine cue line is not the one agy-cue.test.sh expects"
 
 # Scripts are called one way only, and the skill names no script path outside that form.
-stripped=$(sed -E 's#bash "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[A-Za-z0-9_.-]+\.sh"##g' "$skill")
+# The one other form is step 4's direct sha256sum of the three scripts the detector itself relies on.
+stripped=$(sed -E 's#bash "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[A-Za-z0-9_.-]+\.sh"##g; s#sha256sum "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/wiki\.sh" "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/review\.sh" "\$\{CLAUDE_PLUGIN_ROOT\}/lib/env\.sh"##g' "$skill")
 ! grep -qE 'scripts/[A-Za-z0-9_.-]+\.sh' <<<"$stripped" || check_fail "a script is named outside the bash \"\${CLAUDE_PLUGIN_ROOT}/scripts/...\" form"
 grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh"' "$skill" || check_fail "the skill does not call wiki.sh"
 
@@ -64,7 +65,9 @@ need "$s3" "step 3" 'wiki.sh" manifest <stage>' 'Google' 'bytes' 'yes' 'no yes, 
 [[ $s3 != *'current-*.md'* ]] || check_fail "step 3 names a current-*.md glob; wiki.sh manifest builds the list"
 need "$s4" "step 4" 'wiki.sh" generate' 'run_in_background' 'completion notice' 'review.agy.timeout' 'codeo: agy not run:' 'retry'
 # agy is unconfined: what it could change outside its scratch copy is fingerprinted before generate and checked right after.
-need "$s4" "step 4" 'wiki.sh" fingerprint <scratch>/fingerprint <stage>' 'wiki.sh" fingerprint-check <scratch>/fingerprint <stage>' 'Exit 22' 'stop' 'nothing is published'
+need "$s4" "step 4" 'wiki.sh" fingerprint <scratch>/fingerprint <stage>' 'wiki.sh" fingerprint-check --baseline-text "<the printed lines>" <stage>' 'Exit 22' 'stop' 'nothing is published'
+# The detector is itself in agy's reach: the printed baseline stays in context and the scripts are hashed in the skill, before and after.
+need "$s4" "step 4" 'keep the printed lines in context' 'sha256sum "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"' 'run that' 'compare the two outputs yourself'
 need "$s5" "step 5" 'wiki.sh" check' 'pages.json' 'Exit 14'
 need "$s6" "step 6" 'wiki.sh" diff' 'wiki: no change'
 need "$s7" "step 7" 'source-' 'do not support' 'page' 'never edits'

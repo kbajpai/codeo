@@ -192,9 +192,9 @@ case $group in
                 printf '%s\n' "$out"
                 ;;
             files)
-                # The paths a PR changes (each page of the paginated list), one per line; a rename prints its new path only.
+                # The paths a PR changes (each page of the paginated list), one per line; a rename prints its new path and the path it left.
                 n=${1:?pr number}
-                out=$(gh api --paginate -X GET "repos/$repo/pulls/$n/files" -q '.[].filename') || die "pr files $n: GET failed"
+                out=$(gh api --paginate -X GET "repos/$repo/pulls/$n/files" -q '.[] | .filename, (.previous_filename // empty)') || die "pr files $n: GET failed"
                 [[ -z $out ]] || printf '%s\n' "$out"
                 ;;
             reviews) n=${1:?pr number}; out=$(gh api "repos/$repo/pulls/$n/reviews") || die "pr reviews $n: GET failed"; printf '%s\n' "$out" ;;

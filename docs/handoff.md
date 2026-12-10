@@ -210,7 +210,7 @@ A checkout has one role: it is the home checkout, an issue's checkout, or neithe
 may be called mid-flow by `plan` or `implement` without disturbing the lock: filing an issue is not
 starting work on it. `/codeo:triage` is outside the lock for the same reason: it reads across every
 issue and branch, writes only its own ledger on the intake branch, and can run in the middle of a
-workflow without touching it. `/codeo:wiki` is outside the lock too: it neither reads nor writes `.codeo/active`, writes no dossier and nothing in the repository, and its one write is a pushed commit to `<repo>.wiki.git`, only on the engineer's *publish* answer (see [the generated user wiki](wiki.md)).
+workflow without touching it. `/codeo:wiki` is outside the lock too: it neither reads nor writes `.codeo/active`, writes no dossier and nothing in the repository but the fetch of `origin/<base>` that `wiki.sh stage` makes into its remote-tracking ref, and its one write elsewhere is a pushed commit to `<repo>.wiki.git`, only on the engineer's *publish* answer (see [the generated user wiki](wiki.md)).
 
 ## Parallel workflows
 

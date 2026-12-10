@@ -661,7 +661,7 @@ never reads the point.
 **May rely on.** Nothing: the point is read on every run, before anything is staged.
 
 **Expected back.** One line per page, `<Page>: <what it is for>`. `<Page>` is the page's name as
-the wiki shows it (letters, digits, `-`, `_` and `.`); the text after the colon says what the page is for.
+the wiki shows it (ASCII letters, digits, `_`, `.` and `-`; `stage` refuses a `Name:` line whose name has any other character); the text after the colon says what the page is for.
 `Home` and `_Sidebar` are both required: `stage` refuses a list without `Home`, and `check` refuses an answer without `Home` or `_Sidebar`. `_Sidebar` is the navigation page; it counts toward the 8-page cap whether or not the list names it.
 
 **Default when absent.** The pages in `lib/wiki/default-pages.txt`: Home, Getting-started,

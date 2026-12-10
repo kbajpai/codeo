@@ -52,7 +52,7 @@
 #                                   changed, else 3 and "wiki: no change";
 #                                   any other failure is exit 1 with a "codeo:" line.
 #                                   Writes nothing outside the clone (and the --out files) and nothing under its .git but the
-#                                   index and the tree objects.
+#                                   index (intent-to-add entries for new pages) and the objects of the pages (blobs and trees).
 #                                   Before anything is written it verifies the clone (diff and publish alike): its
 #                                   config holds only an allow-list of keys, it has no hook, no graft and no alternate
 #                                   object store, its refs are only its branch and origin's, and its HEAD is the commit
@@ -70,6 +70,9 @@
 #                                   "codeo: cannot commit …". A refused push exits 21 and undoes the commit, keeping
 #                                   the pages, so the clone is at the wiki's head again; a push the remote took although
 #                                   git reported a failure (the wiki's head is the commit) counts as published.
+#   wiki.sh push-url-ok <fetch-url> <push-url>
+#                                   exit 0 when the push URL is the fetch URL's own owner/name.wiki on github.com over https, scp-like
+#                                   ssh or ssh://, else exit 1 (the comparison diff and publish make; here to be tested alone).
 #   wiki.sh clean <dir>             remove a clone, stage or scratch directory that is directly under the temp
 #                                   directory; refuses anything else (exit 2).
 #
@@ -83,7 +86,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
 usage() {
-    echo "usage: wiki.sh settings | status | stage <dir> [<clone>] [--fresh] | manifest <dir> | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed --tree <id> | fingerprint <out-file> <stage> | fingerprint-check <before-file> <stage> | clean <dir>" >&2
+    echo "usage: wiki.sh settings | status | stage <dir> [<clone>] [--fresh] | manifest <dir> | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed --tree <id> | fingerprint <out-file> <stage> | fingerprint-check <before-file | - | --baseline-text <text>> <stage> | clean <dir>" >&2
     exit 2
 }
 
@@ -186,16 +189,24 @@ stage() {
     [[ "$docs" != . ]] || docs_args=()
     # ls-tree -z: NUL-ended records, so a name with an accent or a space is not C-quoted into something *.md misses.
     while IFS=' ' read -r -d '' mode type rest; do
-        [[ "$type" == blob && "$mode" != 120000 ]] || continue
+        [[ "$type" == blob ]] || continue
         path=${rest#*$'\t'}
         [[ "$path" == *.md ]] || continue
         [[ "$docs" != . || "$path" != README.md ]] || continue
+        if [[ "$mode" == 120000 ]]; then
+            printf 'left out: %s — %s\n' "$path" "is a symbolic link"
+            continue
+        fi
         want+=("$path")
     done < <(git -C "$CODEO_PROJECT_ROOT" --literal-pathspecs ls-tree -z "$ref" ${docs_args[@]+"${docs_args[@]}"})
     while IFS=' ' read -r -d '' mode type rest; do
-        [[ "$type" == blob && "$mode" != 120000 ]] || continue
+        [[ "$type" == blob ]] || continue
         path=${rest#*$'\t'}
         [[ "$path" == skills/*/SKILL.md ]] || continue
+        if [[ "$mode" == 120000 ]]; then
+            printf 'left out: %s — %s\n' "$path" "is a symbolic link"
+            continue
+        fi
         want+=("$path")
     done < <(git -C "$CODEO_PROJECT_ROOT" --literal-pathspecs ls-tree -r -z "$ref" -- skills)
 
@@ -211,7 +222,11 @@ stage() {
     local f
     for path in "${want[@]}"; do
         f=$tree/$path
-        [[ -f "$f" && ! -L "$f" ]] || continue
+        if [[ -L "$f" ]]; then
+            printf 'left out: %s — %s\n' "$path" "is a symbolic link"
+            continue
+        fi
+        [[ -f "$f" ]] || continue
         case "$path" in
             README.md) stage_file "$f" "$path" "$dir/source-readme.md" ;;
             skills/*/SKILL.md)
@@ -234,11 +249,17 @@ stage() {
         esac
     done
 
-    local list count
+    local list count bad
     list=$(page_list)
     # check requires Home, so a list without it would spend an agy call on an answer that is then refused.
     grep -qE '^[-*]?[[:space:]]*Home:[[:space:]]' <<< "$list" || {
         echo "codeo: the wiki page list has no Home page" >&2
+        exit 2
+    }
+    # check allows [A-Za-z0-9_.-] names only, so a "Name:" line with another character would be refused for good, its cause unnamed.
+    bad=$(LC_ALL=C sed -nE '/^## Guidance/q; /^[-*]?[[:space:]]*[A-Za-z0-9_.-]+:[[:space:]]/d; /^[-*]?[[:space:]]*[^[:space:]:]+:[[:space:]]/{p;q}' <<< "$list")
+    [[ -z "$bad" ]] || {
+        echo "codeo: the wiki page list has a page name outside ASCII letters, digits, _, . and -: $bad" >&2
         exit 2
     }
     count=$(grep -cE '^[-*]?[[:space:]]*[A-Za-z0-9_.-]+:[[:space:]]' <<< "$list" || true)
@@ -255,9 +276,16 @@ stage() {
 
     if [[ -n "$clone" && $fresh -eq 0 ]]; then
         for f in "$clone"/*.md; do
-            [[ -f "$f" && ! -L "$f" ]] || continue
+            [[ -f "$f" || -L "$f" ]] || continue
             name=$(basename -- "$f" .md)
-            [[ "$name" != *[[:space:]]* ]] || continue
+            if [[ -L "$f" ]]; then
+                printf 'left out: %s — %s\n' "$name.md" "is a symbolic link"
+                continue
+            fi
+            if [[ "$name" == *[[:space:]]* ]]; then
+                printf 'left out: %s — %s\n' "$name.md" "its name has whitespace"
+                continue
+            fi
             stage_file "$f" "$name.md" "$dir/current-$name.md"
         done
     fi
@@ -486,6 +514,23 @@ only_pages() {
     rm -f -- "$list"
 }
 
+# push_url_ok <wiki fetch URL> <push URL>: success when the push URL is the same owner/name.wiki on github.com over https,
+# scp-like ssh (git@github.com:o/r.wiki.git) or ssh://git@github.com/o/r.wiki.git, with or without the trailing .git and with
+# the host in any case. Any other host, owner, name or scheme fails.
+push_url_ok() {
+    local path rest low prefix
+    path=${1#https://github.com/}
+    [[ "$path" != "$1" && -n "$path" ]] || return 1
+    path=${path%.git}
+    low=$(printf '%s' "$2" | LC_ALL=C tr '[:upper:]' '[:lower:]')
+    for prefix in https://github.com/ git@github.com: ssh://git@github.com/; do
+        [[ "$low" == "$prefix"* ]] || continue
+        rest=${2:${#prefix}}
+        [[ "$rest" == "$path" || "$rest" == "$path.git" ]] && return 0
+    done
+    return 1
+}
+
 # require_clone <path>: the path is a clone of this project's wiki that nothing has planted anything in, and its
 # HEAD is the commit the wiki has now. What agy's run could have planted shows in neither the diff nor the
 # pages: a commit, a config entry (a push URL, a url.*.pushInsteadOf, an include) or a hook.
@@ -501,10 +546,11 @@ require_clone() {
         echo "codeo: $1 is not a clone of this project's wiki ($want)" >&2
         exit 2
     }
-    # A global url.<base>.pushInsteadOf rewrites only where a push goes: the push URL must be the fetch URL.
+    # A global url.<base>.pushInsteadOf rewrites only where a push goes: the push URL must be the fetch URL, or the
+    # same wiki on github.com over ssh (a common https-fetch, ssh-push setup).
     have=$(git -C "$1" remote get-url origin 2> /dev/null || true)
     cur=$(git -C "$1" remote get-url --push origin 2> /dev/null || true)
-    [[ -n "$have" && "$cur" == "$have" ]] || {
+    [[ -n "$have" && -n "$cur" && ( "$cur" == "$have" || -n "$(push_url_ok "$want" "$cur" && echo ok)" ) ]] || {
         echo "codeo: refusing the wiki clone $1: its push URL is not the wiki's (a pushInsteadOf or a push URL rewrites it)" >&2
         exit 2
     }
@@ -682,8 +728,8 @@ publish() {
         exit 2
     }
     git -C "$clone" add -A || codeo_die "cannot stage the pages in the wiki clone"
-    # The tree is read again after the real staging, so a change between the first read and the commit is caught too.
-    clone_tree "$clone"
+    # The tree of the clone's real index, the one the commit takes, so what is committed is what the diff showed.
+    clone_tree_id=$(git -C "$clone" write-tree 2> /dev/null) || codeo_die "cannot read the tree of the wiki clone $clone"
     [[ "$clone_tree_id" == "$tree_want" ]] || {
         echo "codeo: the wiki clone no longer holds the pages the diff showed — run /codeo:wiki again" >&2
         exit 2
@@ -751,26 +797,45 @@ tree_hash() {
     } | LC_ALL=C sort | hash_stdin
 }
 
-# fingerprint_lines <stage>: "<key><TAB><hash>" lines, in the order fingerprint_check reports them.
+# config_files <project> <scope pattern>: "<path> <hash>" lines for every file git read the config entries of those scopes
+# from (an included file too), as `git config --show-scope --show-origin --list` names them, so an include is followed.
+config_files() {
+    git -C "$1" config --show-scope --show-origin --list 2> /dev/null | awk -F'\t' -v re="$2" '$1 ~ re && $2 ~ /^file:/ { print substr($2, 6) }' \
+        | LC_ALL=C sort -u | while IFS= read -r f; do
+            printf '%s %s\n' "$f" "$(file_hash "$f")"
+        done
+}
+
+# fingerprint_lines <stage>: "<key><TAB><hash>" lines, in the order fingerprint_check reports them. Fails with one "codeo:"
+# line when git cannot read the project.
 fingerprint_lines() {
-    local root=${CLAUDE_PLUGIN_ROOT:-$CODEO_PLUGIN_ROOT} home=${HOME:-/nonexistent} p=$CODEO_PROJECT_ROOT gd f
+    local root=${CLAUDE_PLUGIN_ROOT:-$CODEO_PLUGIN_ROOT} home=${HOME:-/nonexistent} p=$CODEO_PROJECT_ROOT gd cgd f
     export GIT_OPTIONAL_LOCKS=0
-    gd=$(git -C "$p" rev-parse --absolute-git-dir 2> /dev/null || echo "$p/.git")
+    [[ -n "$p" ]] || codeo_die "not inside a git repository"
+    gd=$(git -C "$p" rev-parse --absolute-git-dir 2> /dev/null) || codeo_die "cannot read the git directory of $p"
+    # In a linked worktree the config, hooks and info files are the main repository's: the common directory.
+    cgd=$(cd -- "$p" && cd -- "$(git rev-parse --git-common-dir 2> /dev/null)" 2> /dev/null && pwd -P) || cgd=$gd
+    [[ -d "$gd" && -d "$cgd" ]] || codeo_die "cannot read the git directory of $p"
     printf 'head\t%s\n' "$({ git -C "$p" rev-parse HEAD; git -C "$p" symbolic-ref -q HEAD; } 2>&1 | hash_stdin)"
-    printf 'refs\t%s\n' "$(git -C "$p" for-each-ref --format='%(objectname) %(refname)' 2>&1 | hash_stdin)"
+    # Only the refs agy could use against the step: a branch, a tag, the stash, a replace ref. refs/remotes (a fetch, the
+    # live-signal beat of a web session) and refs/codeo move without agy.
+    printf 'refs\t%s\n' "$(git -C "$p" for-each-ref --format='%(objectname) %(refname)' refs/heads refs/tags refs/stash refs/replace 2>&1 | hash_stdin)"
     printf 'status\t%s\n' "$(git -C "$p" status --porcelain -z --untracked-files=all 2>&1 | hash_stdin)"
     printf 'diff\t%s\n' "$(git -C "$p" --no-pager diff --no-color --no-ext-diff --no-textconv --text HEAD 2>&1 | hash_stdin)"
     printf 'stash\t%s\n' "$(git -C "$p" stash list 2>&1 | hash_stdin)"
-    printf 'repoconfig\t%s\n' "$(file_hash "$gd/config")"
+    printf 'repoconfig\t%s\n' "$({ file_hash "$cgd/config"; config_files "$p" '^(local|worktree)$'; } | hash_stdin)"
     printf 'repohooks\t%s\n' "$(
-        for f in "$gd"/hooks/*; do
+        for f in "$cgd"/hooks/*; do
             [[ -e "$f" || -L "$f" ]] && [[ "$f" != *.sample ]] && printf '%s %s\n' "${f##*/}" "$(file_hash "$f")"
         done | hash_stdin
     )"
-    printf 'repoinfo\t%s\n' "$({ file_hash "$gd/info/attributes"; file_hash "$gd/info/exclude"; } | hash_stdin)"
+    printf 'repoinfo\t%s\n' "$({ file_hash "$cgd/info/attributes"; file_hash "$cgd/info/exclude"; } | hash_stdin)"
     printf 'gitconfig-home\t%s\n' "$(file_hash "$home/.gitconfig")"
     printf 'gitconfig-xdg\t%s\n' "$(file_hash "${XDG_CONFIG_HOME:-$home/.config}/git/config")"
-    printf 'gitconfig-etc\t%s\n' "$(file_hash /etc/gitconfig)"
+    # What git itself reads as the global and the system config (GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, wherever the system
+    # file lives) and every file they include.
+    printf 'gitconfig-global\t%s\n' "$(config_files "$p" '^global$' | hash_stdin)"
+    printf 'gitconfig-system\t%s\n' "$({ file_hash "${GIT_CONFIG_SYSTEM:-/etc/gitconfig}"; config_files "$p" '^system$'; } | hash_stdin)"
     printf 'plugin\t%s\n' "$(tree_hash "$root")"
     printf 'pages\t%s\n' "$(file_hash "$1/pages.md")"
     printf 'sources\t%s\n' "$(
@@ -780,19 +845,42 @@ fingerprint_lines() {
     )"
 }
 
+# fingerprint <out-file> <stage>: write the fingerprint to <out-file> and print the same lines, so the caller keeps them too.
 fingerprint() {
     [[ $# -eq 2 && -n "$1" && -d "$2" ]] || usage
-    fingerprint_lines "$2" > "$1" || codeo_die "cannot write the fingerprint $1"
+    local lines
+    lines=$(fingerprint_lines "$2") || exit 1
+    printf '%s\n' "$lines" > "$1" || codeo_die "cannot write the fingerprint $1"
+    printf '%s\n' "$lines"
 }
 
+# fingerprint_check <before-file | - | --baseline-text <text>> <stage>
 fingerprint_check() {
-    [[ $# -eq 2 && -d "$2" ]] || usage
-    [[ -f "$1" && -r "$1" ]] || {
-        echo "codeo: no fingerprint to compare with: $1" >&2
+    local base what now key value want
+    if [[ "${1:-}" == --baseline-text ]]; then
+        [[ $# -eq 3 && -d "$3" ]] || usage
+        base=$2
+        what="the baseline text"
+        set -- "$1" "$3"
+    else
+        [[ $# -eq 2 && -d "$2" ]] || usage
+        if [[ "$1" == - ]]; then
+            base=$(cat)
+            what="the baseline on standard input"
+        else
+            [[ -f "$1" && -r "$1" ]] || {
+                echo "codeo: no fingerprint to compare with: $1" >&2
+                exit 2
+            }
+            base=$(< "$1")
+            what=$1
+        fi
+    fi
+    [[ -n "$base" ]] || {
+        echo "codeo: no fingerprint to compare with: $what" >&2
         exit 2
     }
-    local now key value want what
-    now=$(fingerprint_lines "$2")
+    now=$(fingerprint_lines "$2") || exit 1
     while IFS=$'\t' read -r key value; do
         want=$(awk -F'\t' -v k="$key" '$1 == k { print $2; exit }' <<< "$now")
         [[ "$want" != "$value" ]] || continue
@@ -808,7 +896,8 @@ fingerprint_check() {
             repoinfo) what="the repository's .git/info files" ;;
             gitconfig-home) what='~/.gitconfig' ;;
             gitconfig-xdg) what="the XDG git config" ;;
-            gitconfig-etc) what="/etc/gitconfig" ;;
+            gitconfig-global) what="the global git config" ;;
+            gitconfig-system) what="the system git config" ;;
             plugin) what="the plugin's files" ;;
             pages) what="the staged page list" ;;
             sources) what="the staged source files" ;;
@@ -816,7 +905,7 @@ fingerprint_check() {
         esac
         echo "codeo: agy changed $what outside its scratch copy" >&2
         exit 22
-    done < "$1"
+    done <<< "$base"
 }
 
 clean() {
@@ -890,6 +979,10 @@ case "${1:-}" in
     clean)
         shift
         clean "$@"
+        ;;
+    push-url-ok)
+        [[ $# -eq 3 ]] || usage
+        push_url_ok "$2" "$3" || exit 1
         ;;
     fingerprint)
         shift
