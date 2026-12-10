@@ -37,7 +37,7 @@
 #                                   is printed (nothing is written when nothing changed). Exit 0 when something
 #                                   changed, else 3 and "wiki: no change";
 #                                   any other failure is exit 1 with a "codeo:" line.
-#                                   Writes nothing outside the clone and nothing under its .git but the index.
+#                                   Writes nothing outside the clone (and the --out file) and nothing under its .git but the index.
 #                                   Before anything is written it verifies the clone (diff and publish alike): its
 #                                   config holds only an allow-list of keys, it has no hook, no graft and no alternate
 #                                   object store, its refs are only its branch and origin's, and its HEAD is the commit
@@ -492,7 +492,7 @@ require_clone() {
         value=${line#*=}
         case "$key" in
             core.repositoryformatversion | core.filemode | core.bare | core.logallrefupdates | core.ignorecase | core.precomposeunicode | core.symlinks) ;;
-            extensions.*) ;;
+            extensions.objectformat | extensions.refstorage) ;;
             remote.origin.fetch | remote.origin.tagopt) ;;
             remote.origin.url) [[ "$value" == "$want" ]] || bad="the setting $key" ;;
             branch.*.remote | branch.*.merge) ;;
@@ -513,6 +513,11 @@ require_clone() {
     remote_head "$1"
     # Only the wiki's own branch and what the clone fetched: a replace ref (or a graft, or an alternate object store)
     # would make git show a tree that is not the commit's.
+    # config.worktree is read by git but not listed by --local; a hooksPath or fsmonitor there would take effect.
+    [[ ! -e "$1/.git/config.worktree" ]] || {
+        echo "codeo: refusing the wiki clone $1: it has a worktree config" >&2
+        exit 2
+    }
     [[ ! -e "$1/.git/info/grafts" && ! -e "$1/.git/objects/info/alternates" ]] || {
         echo "codeo: refusing the wiki clone $1: it has a graft or an alternate object store" >&2
         exit 2

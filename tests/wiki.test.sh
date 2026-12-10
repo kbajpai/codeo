@@ -1108,10 +1108,11 @@ diff_and_publish_name_an_unreachable_remote() {
 }
 
 generate_cannot_plant_what_the_fresh_clone_would_push() {
-    local repo origin wbare cl fresh before dir targets envdump
+    local repo origin wbare cl fresh before dir targets envdump other other_head repo_head
     new_repo
     new_wiki
     before=$(wiki_head)
+    repo_head=$(git -C "$repo" rev-parse HEAD)
     # The clone stage reads is a mktemp -d sibling of the scratch directory agy runs in, as in the skill.
     cl=$(mktemp -d)
     run_wiki clone "$cl"
@@ -1119,12 +1120,18 @@ generate_cannot_plant_what_the_fresh_clone_would_push() {
     run_wiki stage "$dir" "$cl"
     # agy is unconfined: it is told the absolute paths of the repository and of the old clone.
     targets="$scratch/targets"
-    printf '%s\n%s\n' "$repo" "$cl" > "$targets"
+    # A separate scratch repository stands in for a project checkout the stub really commits into.
+    other=$(mktemp -d -p "$scratch")
+    git -C "$other" init -q -b main
+    git -C "$other" commit -q --allow-empty -m first
+    other_head=$(git -C "$other" rev-parse HEAD)
+    printf '%s\n%s\n' "$other" "$cl" > "$targets"
     envdump="$scratch/agy-env"
     AGY_STUB_MODE=pages-plant AGY_STUB_TARGET=$targets AGY_STUB_ENV_DUMP=$envdump run_wiki generate "$dir"
     assert_eq generate-exit 0 "$rc"
     assert_eq planted yes "$([[ -f "$cl/Planted.md" && "$(git -C "$cl" log --format=%s -1)" == "agy was here" && -n "$(git -C "$cl" for-each-ref refs/replace)" ]] && echo yes || echo no)"
-    assert_eq repo-untouched "" "$(git -C "$repo" status --porcelain)"
+    assert_eq other-repo-was-committed-into yes "$([[ "$(git -C "$other" rev-parse HEAD)" != "$other_head" ]] && echo yes || echo no)"
+    assert_eq project-head-unchanged "$repo_head" "$(git -C "$repo" rev-parse HEAD)"
     # The documented sequence: a clone made after generate returned, the pages mirrored in, the diff, the publish.
     new_answer "$dir"
     fresh=$(mktemp -d)
@@ -1140,7 +1147,50 @@ generate_cannot_plant_what_the_fresh_clone_would_push() {
     # The old clone, planted in, is still refused: nothing built from it is pushed.
     run_wiki publish "$cl" --confirmed
     assert_eq old-publish-exit 2 "$rc"
+    assert_eq no-trace-on-the-wiki "" "$(git -C "$wbare" log --format=%s master | grep 'agy was here' || true)"
     rm -rf "$cl" "$fresh" "$dir"
+}
+
+diff_and_publish_refuse_a_worktree_config() {
+    local repo origin wbare cl before
+    new_repo
+    new_wiki
+    before=$(wiki_head)
+    new_answer "$scratch/ans36"
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    git -C "$cl" config core.repositoryformatversion 1
+    git -C "$cl" config extensions.worktreeConfig true
+    printf '[core]\n\thooksPath = %s/hooks\n' "$scratch" > "$cl/.git/config.worktree"
+    run_wiki diff "$scratch/ans36/pages.json" "$cl"
+    assert_eq diff-exit 2 "$rc"
+    assert_eq diff-line 1 "$(grep -c '^codeo: ' <<< "$err")"
+    run_wiki publish "$cl" --confirmed
+    assert_eq publish-exit 2 "$rc"
+    assert_eq head "$before" "$(wiki_head)"
+    # The extension alone is refused too.
+    rm -f "$cl/.git/config.worktree"
+    run_wiki diff "$scratch/ans36/pages.json" "$cl"
+    assert_eq ext-exit 2 "$rc"
+    rm -rf "$cl"
+}
+
+check_accepts_joiners_and_handles_fences_as_documented() {
+    local repo origin dir
+    new_repo
+    dir="$scratch/chk-zwj"
+    pages_doc '[{"name":"Home","content":"family \ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67 and a\u200cb [[Install]]"},{"name":"Install","content":"i"},{"name":"_Sidebar","content":"[[Home]]"}]' "$dir"
+    run_wiki check "$dir/pages.json"
+    assert_eq zwj-exit 0 "$rc"
+    # An unclosed fence hides the rest of the page from the link check; no crash.
+    pages_doc '[{"name":"Home","content":"```\n[[Nowhere]]\nnever closed"},{"name":"Install","content":"i"},{"name":"_Sidebar","content":"[[Home]]"}]' "$dir"
+    run_wiki check "$dir/pages.json"
+    assert_eq unclosed-exit 0 "$rc"
+    # A tilde fence inside a backtick fence does not close it.
+    pages_doc '[{"name":"Home","content":"```\n~~~\n[[Nowhere]]\n```\n[[Gone]]"},{"name":"Install","content":"i"},{"name":"_Sidebar","content":"[[Home]]"}]' "$dir"
+    run_wiki check "$dir/pages.json"
+    assert_eq nested-exit 14 "$rc"
+    assert_eq nested-line "codeo: wiki pages refused — page Home links to [[Gone]], which is not in the answer" "$err"
 }
 
 diff_and_publish_refuse_a_planted_replace_ref_and_what_hides_one() {
@@ -1315,7 +1365,8 @@ diff_and_publish_accept_the_clone_products_of_other_setups() {
     cl=$(mktemp -d)
     run_wiki clone "$cl"
     git -C "$cl" config core.symlinks false
-    git -C "$cl" config extensions.worktreeConfig false
+    git -C "$cl" config core.repositoryformatversion 1
+    git -C "$cl" config extensions.objectformat sha1
     new_answer "$scratch/ans35"
     run_wiki diff "$scratch/ans35/pages.json" "$cl"
     assert_eq diff-exit 0 "$rc"
@@ -1560,7 +1611,7 @@ diff_names_a_refused_path_without_control_characters() {
     rm -rf "$cl"
 }
 
-for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so clone_names_any_other_ls_remote_failure declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_three diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts diff_and_publish_refuse_a_clone_that_was_planted_in diff_and_publish_refuse_a_wiki_that_moved_since_the_clone diff_and_publish_name_an_unreachable_remote generate_cannot_plant_what_the_fresh_clone_would_push publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean stage_names_a_failed_archive publish_names_a_failed_add stage_counts_the_sidebar_toward_the_cap touched_with_an_empty_plans_directory_still_offers check_refuses_control_characters_in_page_content diff_and_publish_refuse_a_clone_on_another_branch publish_pushes_to_the_branch_the_remote_head_names diff_and_publish_refuse_changes_beyond_top_level_pages diff_shows_text_whatever_the_clone_attributes_say diff_and_publish_accept_page_names_with_spaces_and_accents diff_and_publish_refuse_a_planted_rename diff_names_a_refused_path_without_control_characters diff_and_publish_refuse_a_planted_replace_ref_and_what_hides_one clone_keeps_the_engineers_template_hooks_out diff_writes_the_whole_diff_to_a_file_with_out diff_with_nothing_changed_writes_no_out_file stage_refuses_a_page_list_without_home check_does_not_read_links_inside_code check_refuses_bidirectional_controls touched_refuses_when_the_docs_setting_cannot_be_read publish_names_git_own_commit_failure diff_and_publish_accept_the_clone_products_of_other_setups; do
+for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so clone_names_any_other_ls_remote_failure declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_three diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts diff_and_publish_refuse_a_clone_that_was_planted_in diff_and_publish_refuse_a_wiki_that_moved_since_the_clone diff_and_publish_name_an_unreachable_remote generate_cannot_plant_what_the_fresh_clone_would_push publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean stage_names_a_failed_archive publish_names_a_failed_add stage_counts_the_sidebar_toward_the_cap touched_with_an_empty_plans_directory_still_offers check_refuses_control_characters_in_page_content diff_and_publish_refuse_a_clone_on_another_branch publish_pushes_to_the_branch_the_remote_head_names diff_and_publish_refuse_changes_beyond_top_level_pages diff_shows_text_whatever_the_clone_attributes_say diff_and_publish_accept_page_names_with_spaces_and_accents diff_and_publish_refuse_a_planted_rename diff_names_a_refused_path_without_control_characters diff_and_publish_refuse_a_planted_replace_ref_and_what_hides_one clone_keeps_the_engineers_template_hooks_out diff_writes_the_whole_diff_to_a_file_with_out diff_with_nothing_changed_writes_no_out_file stage_refuses_a_page_list_without_home check_does_not_read_links_inside_code check_refuses_bidirectional_controls touched_refuses_when_the_docs_setting_cannot_be_read publish_names_git_own_commit_failure diff_and_publish_accept_the_clone_products_of_other_setups diff_and_publish_refuse_a_worktree_config check_accepts_joiners_and_handles_fences_as_documented; do
     case_desc=$c
     "$c"
 done
