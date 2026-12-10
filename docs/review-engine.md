@@ -60,7 +60,7 @@ Only the engineer's words in the invocation turn agy on: `agy`, `agy & claude`, 
 | `/codeo:issue` | Claude drafts; agy reviews the draft | The same as `plan`. The findings sit beside the draft at the review gate. |
 | `/codeo:triage` | Claude drafts the items and questions; agy reviews the items | The same as `plan`. A finding is a line `agy: …` under each affected question. |
 
-`/codeo:doctor`, `/codeo:init`, `/codeo:implement`, `/codeo:close`, `/codeo:cleanup`, `/codeo:setup` and `/codeo:meta` have no review point. Given the cue, each prints one line saying it has none and stops before it does anything else.
+`/codeo:doctor`, `/codeo:init`, `/codeo:implement`, `/codeo:close`, `/codeo:cleanup`, `/codeo:setup` and `/codeo:meta` have no review point. Given the cue, each prints one line saying it has none and stops before it does anything else, with two exceptions: `/codeo:init` and `/codeo:implement` each have one agy role, run only on the exact words `agy map` and `agy tests` respectively (see [Roles beyond review](#roles-beyond-review)), and print that line for any other agy wording.
 
 The wiki step is the one place agy runs on the engineer's yes at an offer rather than on words in the invocation. `/codeo:wiki`, and step 13a of `/codeo:close` when it follows `/codeo:wiki`'s steps, show the manifest of files and bytes and ask; the yes at that offer is the cue, and a cue in the invocation's words is not a yes. `/codeo:wiki` given the cue in the invocation says that agy is asked at the offer and carries on; `/codeo:close` still prints its one line and stops. No configuration key turns the wiki step on: `wiki.publish` only makes the offer appear, and a refresh runs agy only after the yes.
 
