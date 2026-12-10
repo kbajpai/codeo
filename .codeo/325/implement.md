@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is built and reviewed: Tasks 1-8 are done, the engineer's Mac run (Task 5 step 2) is recorded, and the build command exits 0. **Open for the engineer: Task 9**, in the home checkout, file the follow-up issue from the draft in the findings note with `/codeo:issue` and link it from #325 and #326. Hand-off is to `/codeo:qc`.
+Round 1 is built and reviewed: Tasks 1-8 are done, the engineer's Mac run (Task 5 step 2) is recorded, and the build command exits 0. Task 9 is done: the engineer filed the follow-up as #342 and linked it from #325 and #326. Hand-off is to `/codeo:qc`.
 
 ## Questions
 
@@ -33,9 +33,10 @@ Plan: `docs/plans/2026-12-09-agy-read-only-boundary-325.md`. Tasks 1-8 done; eac
 
 **Deviations.** Task 5 ran in two parts by plan (step 2 on the engineer's Mac). The second-user canary ran in the Linux dev container and the container canary on the engineer's Mac, so the cost comparison is not like for like (stated in the note). Untested and marked so: hosted web sessions, `--network none`, the second user on macOS, the hook script on macOS.
 
-**Open for the engineer.** Task 9: file the follow-up issue (draft in the findings note) and link it from #325 and #326; acceptance criterion 4 stays open until then.
+**Task 9 (the engineer's), done 2026-12-10.** The follow-up issue is #342, filed from the draft in the findings note and linked from #325 and #326.
 
 ## Log
 
 - 2026-12-09 — Tasks 1-5 (step 1) built and reviewed, branch pushed, waiting for the engineer's Mac run · cost: codeo 1.1.0 · 136m · sonnet-5-5 1.5M in + 37.4M cached / 306k out
 - 2026-12-10 — Tasks 6-8 built and reviewed; round 1 handed off to /codeo:qc · cost: codeo 1.1.0 · 240m · sonnet-5-5 1.9M in + 45.3M cached / 365k out
+- 2026-12-10 — Task 9 confirmed: follow-up #342 filed and linked from #325 and #326 (checked with gh)
