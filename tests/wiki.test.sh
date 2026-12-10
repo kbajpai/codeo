@@ -1302,7 +1302,71 @@ diff_shows_text_whatever_the_clone_attributes_say() {
     rm -rf "$cl"
 }
 
-for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so clone_names_any_other_ls_remote_failure declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_three diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts diff_and_publish_refuse_a_clone_that_was_planted_in diff_and_publish_refuse_a_wiki_that_moved_since_the_clone diff_and_publish_name_an_unreachable_remote generate_cannot_plant_what_diff_and_publish_would_push publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean stage_names_a_failed_archive publish_names_a_failed_add stage_counts_the_sidebar_toward_the_cap touched_with_an_empty_plans_directory_still_offers check_refuses_control_characters_in_page_content diff_and_publish_refuse_a_clone_on_another_branch publish_pushes_to_the_branch_the_remote_head_names diff_and_publish_refuse_changes_beyond_top_level_pages diff_shows_text_whatever_the_clone_attributes_say; do
+diff_and_publish_accept_page_names_with_spaces_and_accents() {
+    local repo origin wbare cl before w
+    new_repo
+    new_wiki
+    w=$(mktemp -d -p "$scratch")
+    git clone -q "$wbare" "$w/c"
+    printf 'spaced\n' > "$w/c/My Page.md"
+    printf 'accent\n' > "$w/c/Café.md"
+    git -C "$w/c" add -A
+    git -C "$w/c" commit -q -m "odd names"
+    git -C "$w/c" push -q origin master
+    before=$(wiki_head)
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans22"
+    run_wiki diff "$scratch/ans22/pages.json" "$cl"
+    assert_eq diff-exit 0 "$rc"
+    assert_eq deleted-shown yes "$([[ "$out" == *"My Page.md"* ]] && echo yes || echo no)"
+    run_wiki publish "$cl" --confirmed
+    assert_eq publish-exit 0 "$rc"
+    assert_eq gone "" "$(git -C "$wbare" ls-tree --name-only -z master | tr '\0' '\n' | grep -E 'My Page|Caf' || true)"
+    assert_eq moved yes "$([[ "$(wiki_head)" != "$before" ]] && echo yes || echo no)"
+    rm -rf "$cl"
+}
+
+diff_and_publish_refuse_a_planted_rename() {
+    local repo origin wbare cl before what want
+    new_repo
+    new_wiki
+    before=$(wiki_head)
+    new_answer "$scratch/ans23"
+    for what in into-md out-of-md into-sub; do
+        cl=$(mktemp -d)
+        run_wiki clone "$cl"
+        case "$what" in
+            into-md) git -C "$cl" mv notes.txt b.md; want=notes.txt ;;
+            out-of-md) git -C "$cl" mv Old.md old.dat; want=old.dat ;;
+            into-sub) mkdir "$cl/sub"; git -C "$cl" mv Old.md sub/Old.md; want=sub/Old.md ;;
+        esac
+        run_wiki diff "$scratch/ans23/pages.json" "$cl"
+        assert_eq "diff-exit $what" 2 "$rc"
+        assert_eq "diff-line $what" "codeo: the wiki clone has a change beyond top-level pages: $want" "$err"
+        run_wiki publish "$cl" --confirmed
+        assert_eq "publish-exit $what" 2 "$rc"
+        assert_eq "publish-line $what" "codeo: the wiki clone has a change beyond top-level pages: $want" "$err"
+        assert_eq "head $what" "$before" "$(wiki_head)"
+        rm -rf "$cl"
+    done
+}
+
+diff_names_a_refused_path_without_control_characters() {
+    local repo origin wbare cl
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    printf 'x' > "$cl/$(printf 'bad\033[2Jname.dat')"
+    new_answer "$scratch/ans24"
+    run_wiki diff "$scratch/ans24/pages.json" "$cl"
+    assert_eq exit 2 "$rc"
+    assert_eq line "codeo: the wiki clone has a change beyond top-level pages: bad?[2Jname.dat" "$err"
+    rm -rf "$cl"
+}
+
+for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so clone_names_any_other_ls_remote_failure declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_three diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts diff_and_publish_refuse_a_clone_that_was_planted_in diff_and_publish_refuse_a_wiki_that_moved_since_the_clone diff_and_publish_name_an_unreachable_remote generate_cannot_plant_what_diff_and_publish_would_push publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean stage_names_a_failed_archive publish_names_a_failed_add stage_counts_the_sidebar_toward_the_cap touched_with_an_empty_plans_directory_still_offers check_refuses_control_characters_in_page_content diff_and_publish_refuse_a_clone_on_another_branch publish_pushes_to_the_branch_the_remote_head_names diff_and_publish_refuse_changes_beyond_top_level_pages diff_shows_text_whatever_the_clone_attributes_say diff_and_publish_accept_page_names_with_spaces_and_accents diff_and_publish_refuse_a_planted_rename diff_names_a_refused_path_without_control_characters; do
     case_desc=$c
     "$c"
 done

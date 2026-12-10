@@ -407,18 +407,32 @@ remote_head() {
     }
 }
 
-# only_pages <clone>: refuses a clone whose changed paths (tracked or not) are anything but top-level *.md files.
+# only_pages <clone>: refuses a clone whose changed paths (tracked or not, both sides of a rename or copy) are anything
+# but top-level *.md files. Reads git's NUL-separated records, which quote nothing, so a page named with a space or an
+# accent passes; the refusal line prints the path with control characters shown as "?".
 only_pages() {
-    local st line path
-    st=$(git -C "$1" status --porcelain --untracked-files=all 2> /dev/null) || codeo_die "cannot read the status of the wiki clone $1"
-    while IFS= read -r line; do
-        [[ -n "$line" ]] || continue
-        path=${line:3}
-        [[ "$path" =~ ^[^/\"]+\.md$ ]] || {
-            echo "codeo: the wiki clone has a change beyond top-level pages: $path" >&2
+    local rec path expect_second=0 re='^[^/]+\.md$' safe list
+    list=$(mktemp)
+    git -C "$1" status --porcelain -z --untracked-files=all > "$list" 2> /dev/null || {
+        rm -f -- "$list"
+        codeo_die "cannot read the status of the wiki clone $1"
+    }
+    while IFS= read -r -d '' rec; do
+        if [[ $expect_second -eq 1 ]]; then
+            expect_second=0
+            path=$rec
+        else
+            [[ "${rec:0:2}" != *[RC]* ]] || expect_second=1
+            path=${rec:3}
+        fi
+        [[ "$path" =~ $re ]] || {
+            safe=$(printf '%s' "$path" | LC_ALL=C tr '[:cntrl:]' '?')
+            rm -f -- "$list"
+            echo "codeo: the wiki clone has a change beyond top-level pages: $safe" >&2
             exit 2
         }
-    done <<< "$st"
+    done < "$list"
+    rm -f -- "$list"
 }
 
 # require_clone <path>: the path is a clone of this project's wiki that nothing has planted anything in, and its
