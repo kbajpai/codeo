@@ -303,6 +303,24 @@ refuses_git_and_codeo_parts_anywhere_and_git_control_files() {
     expect_refusal "$repo" attrs .gitattributes
     expect_refusal "$repo" modules .GITMODULES
     expect_refusal "$repo" ignore .gitignore
+    expect_refusal "$repo" nested-ignore tests/.gitignore '*'
+    expect_refusal "$repo" nested-attrs tests/.gitattributes
+    expect_refusal "$repo" nested-modules tests/sub/.GitModules
+}
+
+land_revalidates_nested_git_control_files() {
+    local repo p n=0
+    repo=$(new_repo)
+    for p in tests/.gitignore tests/.gitattributes tests/sub/.GitModules; do
+        n=$((n + 1))
+        mkdir -p "$scratch/hs$n/files/$(dirname -- "$p")"
+        printf 'x\n' > "$scratch/hs$n/files/$p"
+        printf '%s\n' "$p" > "$scratch/hs$n/paths.txt"
+        run_in "$repo" land "$scratch/hs$n"
+        assert_eq "rc land $p" 1 "$rc"
+        assert_eq "msg land $p" yes "$([[ "$err" == "codeo: spec tests refused — $p: "* ]] && echo yes || echo no)"
+        assert_eq "not landed $p" no "$([[ -e "$repo/$p" ]] && echo yes || echo no)"
+    done
 }
 
 refuses_a_path_that_nests_inside_another_in_the_answer() {
@@ -434,7 +452,7 @@ usage_errors_exit_2() {
     assert_eq bogus 2 "$rc"
 }
 
-for c in stage_prints_a_diff_and_leaves_the_repository_untouched land_copies_after_stage_and_leaves_files_unstaged land_without_stage_is_refused refuses_absolute_dotdot_and_backslash_paths refuses_a_path_outside_every_suite_path refuses_dot_git_and_dot_codeo_paths refuses_an_existing_file_at_stage_and_again_at_land refuses_a_path_through_a_symlinked_directory refuses_duplicate_paths_and_empty_content refuses_when_no_suite_is_configured refuses_more_than_20_files stage_refusal_names_the_first_bad_path land_is_all_or_nothing usage_errors_exit_2 refuses_more_than_100000_bytes_in_all_and_accepts_exactly_100000 refuses_a_dangling_symlink_at_the_final_component refuses_git_and_codeo_parts_anywhere_and_git_control_files refuses_a_path_that_nests_inside_another_in_the_answer operands_that_start_with_a_dash_are_not_options refuses_a_stage_directory_inside_the_repository land_never_writes_through_a_link_that_appears_at_the_create refuses_an_existing_dash_stage_directory_inside_the_repository land_gives_the_umask_mode_and_never_executable land_removes_its_temp_file_and_landed_files_on_sigterm; do
+for c in stage_prints_a_diff_and_leaves_the_repository_untouched land_copies_after_stage_and_leaves_files_unstaged land_without_stage_is_refused refuses_absolute_dotdot_and_backslash_paths refuses_a_path_outside_every_suite_path refuses_dot_git_and_dot_codeo_paths refuses_an_existing_file_at_stage_and_again_at_land refuses_a_path_through_a_symlinked_directory refuses_duplicate_paths_and_empty_content refuses_when_no_suite_is_configured refuses_more_than_20_files stage_refusal_names_the_first_bad_path land_is_all_or_nothing usage_errors_exit_2 refuses_more_than_100000_bytes_in_all_and_accepts_exactly_100000 refuses_a_dangling_symlink_at_the_final_component refuses_git_and_codeo_parts_anywhere_and_git_control_files land_revalidates_nested_git_control_files refuses_a_path_that_nests_inside_another_in_the_answer operands_that_start_with_a_dash_are_not_options refuses_a_stage_directory_inside_the_repository land_never_writes_through_a_link_that_appears_at_the_create refuses_an_existing_dash_stage_directory_inside_the_repository land_gives_the_umask_mode_and_never_executable land_removes_its_temp_file_and_landed_files_on_sigterm; do
     case_desc=$c
     "$c"
 done

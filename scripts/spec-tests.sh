@@ -69,7 +69,7 @@ check_path() {
     case "/$lower/" in
         */.git/* | */.codeo/*) refuse "$path" "path has a .git or .codeo part" ;;
     esac
-    case "$lower" in
+    case "${lower##*/}" in
         .gitattributes | .gitmodules | .gitignore) refuse "$path" "path is a git control file" ;;
     esac
     while IFS= read -r glob; do
