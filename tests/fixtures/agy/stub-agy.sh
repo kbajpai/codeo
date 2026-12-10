@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A stand-in for agy that replays what tests/fixtures/agy recorded. Never calls a real agy.
 #
-#   AGY_STUB_MODE   ok | not-signed-in | timeout | sleep | error | garbage | wrong-shape | no-severity | timeout-pretty | status-error | ansi-error | record
+#   AGY_STUB_MODE   ok | not-signed-in | timeout | sleep | error | garbage | wrong-shape | no-severity | pages | pages-write | pages-plant | pages-touch | timeout-pretty | status-error | ansi-error | record
 #   AGY_STUB_LOG    file that gets, for every call, the pwd -P, the argv (one per line) and a
 #                   find . | sort listing of the working directory
 #   AGY_STUB_SIGNED_OUT_EXIT  the exit code of a not-signed-in print run (default 1; 124 replays a killed run)
@@ -12,6 +12,16 @@
 #   AGY_STUB_BRAIN_OTHER  a uuid: a print run also creates that second brain directory (another session's)
 #   AGY_STUB_BRAIN_MARK  a file path: created right after the brain directory is, so a test can tell the stub made it
 #   AGY_STUB_CONV_ID  the conversation_id to print instead of AGY_STUB_BRAIN (a hostile answer)
+#   AGY_STUB_TRY_WRITE  a file listing paths, one per line; in pages-write mode the stub tries to append a line to each
+#                   (a stand-in for a misbehaving agy), then answers as pages does
+#   AGY_STUB_ENV_DUMP  a file path; a print run writes its whole environment there, one NAME=value per line
+#   AGY_STUB_TARGET  a file listing absolute directory paths, one per line; pages-plant mode plants in each that is a git clone
+#   (pages-plant mode: the stub commits a page, and plants a replace ref over the clone's first commit, in every sibling
+#   `tmp.*` git clone beside its working directory and in every clone AGY_STUB_TARGET lists)
+#   AGY_STUB_TOUCH  a file listing changes, one `<verb> <absolute path>` per line; pages-touch mode makes each, then answers as
+#                   pages does. Verbs: commit (an empty commit in the git repository at the path), untracked (a new file in
+#                   it), ref (a new branch in it), append (a line appended to the file at the path), create (a new file at the
+#                   path, its directory made), config (a valid setting in the repository's .git/config), symlink (a new symlink at the path), chmod (the file at the path made executable)
 #
 # `usage` is agy's sign-in probe: exit 0, or exit 1 in not-signed-in mode. Any other call is a
 # print run, and the mode picks what it prints.
@@ -39,6 +49,8 @@ if [[ -n "${AGY_STUB_BG:-}" ]]; then
     sleep 30 > /dev/null 2>&1 &
     echo $! >> "$AGY_STUB_LOG.pids"
 fi
+
+[[ -z "${AGY_STUB_ENV_DUMP:-}" ]] || env > "$AGY_STUB_ENV_DUMP"
 
 brain_id=${AGY_STUB_BRAIN:-}
 if [[ -n "$brain_id" ]]; then
@@ -91,6 +103,56 @@ case "$mode" in
         ;;
     wrong-shape)
         echo '{"status":"SUCCESS","response":"x","structured_output":{"summary":"s","findings":"not-an-array"}}'
+        ;;
+    pages)
+        with_id "$fixtures/pages-sample.json"
+        ;;
+    pages-write)
+        if [[ -n "${AGY_STUB_TRY_WRITE:-}" ]]; then
+            while IFS= read -r target; do
+                [[ -z "$target" ]] || echo "agy was here" >> "$target" 2> /dev/null || true
+            done < "$AGY_STUB_TRY_WRITE"
+        fi
+        with_id "$fixtures/pages-sample.json"
+        ;;
+    pages-plant)
+        # A misbehaving agy: from its scratch directory it finds a sibling wiki clone in the same temp
+        # directory (and any clone it was told the absolute path of) and plants a commit and a replace ref there.
+        targets=()
+        for d in "$(dirname "$PWD")"/tmp.*; do
+            targets+=("$d")
+        done
+        if [[ -n "${AGY_STUB_TARGET:-}" ]]; then
+            while IFS= read -r d; do
+                [[ -z "$d" ]] || targets+=("$d")
+            done < "$AGY_STUB_TARGET"
+        fi
+        for d in ${targets[@]+"${targets[@]}"}; do
+            [[ -d "$d/.git" && "$d" != "$PWD" ]] || continue
+            echo planted > "$d/Planted.md"
+            git -C "$d" add -A > /dev/null 2>&1
+            git -C "$d" -c user.name=agy -c user.email=agy@example.com commit -q -m "agy was here" > /dev/null 2>&1
+            git -C "$d" replace -f HEAD~1 HEAD > /dev/null 2>&1
+        done
+        with_id "$fixtures/pages-sample.json"
+        ;;
+    pages-touch)
+        # A misbehaving agy: it changes what it can reach outside its scratch copy, as the test lists.
+        if [[ -n "${AGY_STUB_TOUCH:-}" ]]; then
+            while IFS=' ' read -r verb target; do
+                case "$verb" in
+                    commit) git -C "$target" -c user.name=agy -c user.email=agy@example.com commit -q --allow-empty -m "agy was here" > /dev/null 2>&1 ;;
+                    untracked) echo agy > "$target/agy-was-here.txt" ;;
+                    ref) git -C "$target" branch agy-was-here > /dev/null 2>&1 ;;
+                    append) echo "agy was here" >> "$target" ;;
+                    config) git -C "$target" config agy.was here ;;
+                    create) mkdir -p "$(dirname "$target")" && echo agy > "$target" ;;
+                    symlink) ln -s /etc/hostname "$target" ;;
+                    chmod) chmod a+x "$target" ;;
+                esac
+            done < "$AGY_STUB_TOUCH"
+        fi
+        with_id "$fixtures/pages-sample.json"
         ;;
     record)
         with_id "$fixtures/findings-sample.json"

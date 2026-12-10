@@ -1,0 +1,1 @@
+{"conversation_id":"stub","status":"SUCCESS","response":"x","structured_output":{"summary":"Two pages.","pages":[{"name":"Home","content":"# Home\n\nWelcome. See [[Install]]."},{"name":"Install","content":"# Install\n\nRun the installer."}]}}

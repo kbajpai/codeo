@@ -22,3 +22,5 @@ close	ci-publish-check	None; no check of what CI did for the merge commit.
 close	host-workflow	None; the report names the lock's host and says whether anything is left to remove.
 cleanup	role-guard	None; the skill runs wherever it is invoked.
 cleanup	removal-command	None; the proven issues are listed and no command is printed.
+wiki	role-guard	None; the skill runs wherever it is invoked.
+wiki	pages	The pages in lib/wiki/default-pages.txt: Home, Getting-started, Troubleshooting and _Sidebar.

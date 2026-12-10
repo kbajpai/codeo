@@ -610,6 +610,41 @@ done
 
 must_contain 'close skill names where a hosted session records the override its lease verbs need' 'In a hosted web session the lease verbs are refused until the override recorded at step 0 (lock.sh verify --override) is in init.md.'
 
+# Step 13a: the wiki offer, between steps 13 and 14.
+must_precede 'step 13a sits after step 13 and before step 14' '13. **Check what the merge should have done**' '13a. **'
+must_precede 'step 13a sits before step 14' '13a. **' '14. **Release what the workflow holds'
+step_contains 'step 13a reads the wiki settings' 13a 'wiki.sh" settings'
+step_contains 'step 13a runs only with publish on' 13a 'publish=true'
+step_contains 'step 13a runs wiki.sh touched' 13a 'wiki.sh" touched <PR>'
+step_contains 'step 13a says nothing on exit 1' 13a 'say nothing'
+step_contains 'step 13a follows the wiki skill in place' 13a 'skills/wiki/SKILL.md'
+step_contains 'step 13a follows the wiki skill preamble as well as its steps' 13a 'workflow preamble except its role check, and steps 1-9'
+step_contains 'step 13a names why the wiki role check is skipped' 13a "this skill's own role guard has already passed" 'wiki/role-guard' 'not fetched or run from here'
+step_contains 'step 13a leaves the home-only guard to /codeo:wiki by hand' 13a '`/codeo:wiki` run by hand keeps its home-only role check'
+step_contains 'step 13a reads the wiki skill from the plugin root' 13a 'read `${CLAUDE_PLUGIN_ROOT}/skills/wiki/SKILL.md`'
+step_contains 'step 13a cleans the scratch directory too' 13a 'wiki.sh" clean <scratch>'
+step_contains 'step 13a points a first publish at /codeo:wiki' 13a 'a first publish is better run with `/codeo:wiki`'
+step_contains 'step 13a declined line' 13a 'codeo: wiki not refreshed — run /codeo:wiki when you want it'
+step_contains 'step 13a cleans the clone' 13a 'wiki.sh" clean <clone>'
+step_contains 'step 13a cleans the stage' 13a 'wiki.sh" clean <stage>'
+step_contains 'step 13a cleans the fresh clone' 13a 'wiki.sh" clean <fresh>'
+step_contains 'step 13a treats exit 22 as a failure that stops nothing' 13a 'exit 22' 'nothing published'
+step_contains 'step 13a skips the wiki closing block' 13a 'EXCEPT the closing block at the end of its step 9'
+step_contains 'step 13a leaves the closing block to step 17' 13a "step 17 block replaces it"
+step_contains 'step 13a asks again on a re-run' 13a 'goes through 13a again and asks again'
+step_contains 'step 13a never changes step 16' 13a 'never changes whether step 16 runs'
+step_contains 'step 13a retry suffix names the home checkout' 13a 'run /codeo:wiki from the home checkout to retry'
+step_contains 'step 13a states the lease and lock trade-off (1)' 13a 'runs before step 14'
+step_contains 'step 13a states the lease and lock trade-off (2)' 13a 'holds any lease and the lock for its duration'
+step_contains 'step 13a states the lease and lock trade-off (3)' 13a 'review.agy.timeout` + 30 s'
+must_contain 'rule close-19 marker' '<!-- rule: close-19 -->'
+must_contain 'rule close-19 sentence' 'failure of the wiki step, whatever its cause'
+must_contain 'close names the wiki step in the engine cue' 'its wiki step (13a) is not one either'
+must_contain 'hand-off names wiki.sh and the wiki push' '`<repo>.wiki.git`'
+must_contain 'non-goals keep pages out of Claude hands' "Claude edits nothing there"
+first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$skill")
+[[ $first == 'Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.' ]] || fail 'precedence sentence is not the first body line'
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

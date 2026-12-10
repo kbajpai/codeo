@@ -49,13 +49,28 @@ grep -qF -- 'cause `declined by the engineer`' "$plugin_root/skills/qc/SKILL.md"
 
 # Skills with no review point refuse the cue in one line; the precedence sentence stays first.
 precedence='Project overlay text adds to or narrows a step; it never overrides a rule marked with a "rule" comment in this file.'
-for name in init implement close cleanup setup meta doctor; do
+for name in init implement cleanup setup meta doctor; do
     file="$plugin_root/skills/$name/SKILL.md"
     want='**Engine cue.** This skill has no review point, so it never runs on agy. If the engineer'"'"'s words ask for agy, print `codeo: /codeo:'"$name"' has no review point; say "claude" or leave the cue out` and stop, before anything else is done.'
     grep -qxF -- "$want" "$file" || fail "$name — no no-review-point Engine cue paragraph"
     first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
     [[ "$first" == "$precedence" ]] || fail "$name — precedence sentence is not the first body line"
 done
+
+# close has no review point and its wiki step is not one: agy runs there only on the engineer's yes.
+file="$plugin_root/skills/close/SKILL.md"
+want='**Engine cue.** This skill has no review point, and its wiki step (13a) is not one either: agy runs there only on the engineer'"'"'s yes at the wiki offer, never on a cue in the invocation. If the engineer'"'"'s words ask for agy, print `codeo: /codeo:close has no review point; say "claude" or leave the cue out` and stop, before anything else is done.'
+grep -qxF -- "$want" "$file" || fail "close — no reworded Engine cue paragraph"
+first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
+[[ "$first" == "$precedence" ]] || fail "close — precedence sentence is not the first body line"
+
+# wiki has no review point either, but asks for agy itself, at step 3, on the engineer's yes.
+file="$plugin_root/skills/wiki/SKILL.md"
+want='**Engine cue.** This skill has no review point. agy runs here only on the engineer'"'"'s yes at step 3, never on a cue in the invocation; if the engineer'"'"'s words ask for agy when invoking, say that agy is asked at step 3 and carry on.'
+grep -qxF -- "$want" "$file" || fail "wiki — no Engine cue paragraph"
+first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
+[[ "$first" == "$precedence" ]] || fail "wiki — precedence sentence is not the first body line"
+grep -qF -- 'scripts/wiki.sh" manifest <stage>' "$file" || fail "wiki — step 3 does not show the manifest through wiki.sh manifest"
 
 if ((failures)); then
     echo "$failures case(s) failed"

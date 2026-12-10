@@ -972,12 +972,39 @@ if out=$(bash "$script" ref delete refs/codeo/live/104/alice/m 2>"$err_file"); t
 assert_eq "exit code" 1 "$rc"
 assert_contains "stderr" "github: ref delete refs/codeo/live/104/alice/m: DELETE failed" "$(cat "$err_file")"
 
+case_desc="pr files 12 (one path per line, paginated GET, new name of a rename and the name it moved from)"
+reset_case
+write_fixture GET "repos/$repo/pulls/12/files" <<'JSON'
+[{"filename":"docs/a.md","status":"modified"},{"filename":"docs/new name.md","previous_filename":"docs/old.md","status":"renamed"}]
+JSON
+if out=$(bash "$script" pr files 12 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "paths" $'docs/a.md\ndocs/new name.md\ndocs/old.md' "$out"
+assert_contains "sent as GET, paginated" "METHOD=GET PATH=repos/$repo/pulls/12/files PAGINATE=1" "$(cat "$calls_log")"
+
+case_desc="pr files 12 (no changed file prints nothing)"
+reset_case
+write_fixture GET "repos/$repo/pulls/12/files" <<'JSON'
+[]
+JSON
+if out=$(bash "$script" pr files 12 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "stdout empty" "" "$out"
+
+case_desc="pr files 13 (fixture 404s)"
+reset_case
+mark_fail GET "repos/$repo/pulls/13/files"
+if out=$(bash "$script" pr files 13 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "stdout empty" "" "$out"
+assert_contains "reason" "github: pr files 13: GET failed" "$(cat "$err_file")"
+
 case_desc="no such verb"
 reset_case
 if out=$(bash "$script" bogus 2>"$err_file"); then rc=0; else rc=$?; fi
 assert_eq "exit code" 1 "$rc"
 assert_contains "usage on stderr" "usage: github.sh" "$(cat "$err_file")"
-assert_contains "usage names pr get" "view|get|reviews" "$(cat "$err_file")"
+assert_contains "usage names pr get" "view|get|files|reviews" "$(cat "$err_file")"
 
 if ((failures)); then
     echo "$failures case(s) failed"

@@ -28,7 +28,7 @@ remote=""        # the value of CLAUDE_CODE_REMOTE, or empty for unset
 dockerenv=""     # the file CODEO_DOCKERENV names
 containerenv=""  # the file CODEO_CONTAINERENV names (Podman's marker); never created by mk
 
-home_skills=(issue init triage cleanup)
+home_skills=(issue init triage cleanup wiki)
 lock_skills=(plan implement qc close)
 
 fail() {

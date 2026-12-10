@@ -14,6 +14,8 @@ The review tests replay these through `stub-agy.sh`; no test calls a real agy.
 | `ok-sample.json` | a print run with `--json-schema`, signed in | real |
 | `canary.sh` | the procedure that records what agy does in plan mode | synthetic |
 | `canary-result.txt` | its recorded result: one `key: value` line per fact | real |
+| `pages-spike.txt` | what a real agy did with a `{"pages":[...]}` answer at three input sizes, and the `decision:` for one call or one per page | real |
+| `pages-sample.json` | the stub's `pages` answer: a pages document in the schema of `lib/wiki/pages.schema.json` | synthetic |
 | `boundary-canary.sh` | the procedure that records what a confined agy can still do, per candidate boundary | synthetic |
 | `boundary-user-result.txt` | its recorded result for a second OS user | real |
 | `boundary-hook-result.txt` | its recorded result for a `hooks.json` hook | real |

@@ -1,0 +1,4 @@
+Home: what the project is, who it is for and where to start
+Getting-started: how to install it and run it for the first time
+Troubleshooting: the common problems and their fixes
+_Sidebar: the navigation links to every page

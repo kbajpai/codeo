@@ -1,0 +1,45 @@
+agy-version: 1.5.27
+date: 2026-12-09
+mode: plan
+schema: {"pages":[{"name","content"}]} via --json-schema, prompt via --print, run from a mktemp -d directory outside the repository, under timeout 400 with --print-timeout 330s
+input: public docs text only, copied into the scratch directory
+finished-reason-note: the JSON has no finished_reason field on a success (keys: conversation_id, status, response, duration_seconds, num_turns, usage, json_schema, structured_output, denied_actions); recorded as absent
+run-a-prompt: three pages from docs/quickstart.md, each under 1500 characters
+run-a-bytes-sent: 13524
+run-a-seconds: 86
+run-a-structured-output: yes
+run-a-finished-reason: absent
+run-a-longest-page-bytes: 1282
+run-a-cut-off: no (3 pages, all whole)
+run-b-prompt: eight pages from docs/quickstart.md and docs/skills.md, each under 2000 characters, told only to read them
+run-b-bytes-sent: 79657
+run-b-seconds: 105
+run-b-structured-output: no
+run-b-finished-reason: absent
+run-b-longest-page-bytes: 0
+run-b-cut-off: no pages at all (empty response; agy tried a shell command, listed in denied_actions, and stopped)
+run-b2-prompt: as run b, adding that the files are in the working directory, to read them with the file-viewing tool and not to run shell commands
+run-b2-bytes-sent: 79657
+run-b2-seconds: 193
+run-b2-structured-output: yes
+run-b2-finished-reason: absent
+run-b2-longest-page-bytes: 1877
+run-b2-cut-off: no (8 pages, all whole)
+run-c-prompt: eight pages from README.md and docs/*.md except dossier.md, each under 2000 characters, told only to read them
+run-c-bytes-sent: 535320
+run-c-seconds: 8
+run-c-structured-output: no
+run-c-finished-reason: absent
+run-c-longest-page-bytes: 0
+run-c-cut-off: no pages at all (a shell command was denied and agy stopped after one turn)
+run-c2-prompt: as run c, naming the files, to use the file-viewing tool and not to run shell commands
+run-c2-bytes-sent: 535320
+run-c2-seconds: 184
+run-c2-structured-output: yes
+run-c2-finished-reason: absent
+run-c2-longest-page-bytes: 1957
+run-c2-cut-off: no (8 pages, all whole, valid JSON against the schema, each under 2000 characters)
+seconds-per-page: about 23 (run c2 took 181 s of agy's own time for 8 pages; input size changed little: 80 KB took 190 s, 535 KB took 181 s)
+brain-directories-created: 5, and 5 conversations/<id>.db files, all removed after the runs (new against listings taken first, which were empty)
+reason: run c2 at the real input size (535320 bytes) returned eight whole, valid pages in 184 s, inside 300 s; but without an instruction not to run shell commands agy failed with no output twice (runs b and c), so the prompt must say so, and time grows with page count (about 23 s a page), so eight pages is the ceiling for one call
+decision: one-call
