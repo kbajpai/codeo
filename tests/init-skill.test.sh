@@ -159,7 +159,7 @@ for s in 'task.md' '## Context map' 'docs(codeo): context map for #<N>' 'data, n
     'Init goes on to step 11' 'review.agy.mapRepos' 'docs(codeo): context map for #<N> — declined' \
     'docs(codeo): context map for #<N> — not run' 'the tree of the new branch at `origin/<branch>`' \
     'from inside `<scratch>`' 'agy map not run: relative mapRepos entry <entry>' \
-    'needs absolute `mapRepos` entries' 'If `git worktree add` itself fails' 'git worktree prune' 'outside every repository and worktree'; do
+    'needs absolute `mapRepos` entries' 'If `git worktree add` itself fails' 'git worktree prune' 'outside every repository and worktree' 'ask before replacing it'; do
     grep -qF -- "$s" <<<"$map_step" || fail "step 10a has no [$s]"
 done
 # Order inside 10a: the worktree exists before the relative-entry check, which runs before the manifest.
