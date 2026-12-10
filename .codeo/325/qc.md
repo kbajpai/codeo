@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 is graded: build and suites run, criteria checked, independent review done. Two blocking findings (F1, F2) go back to `/codeo:implement`. Q1 is answered; nothing is open.
+Round 2 is graded: build, suites, criteria and independent review done. One blocking finding (F14, a wording overreach: "outside the tree") goes back to `/codeo:implement`, with the non-blocking F15-F25 for the same pass. Nothing is open.
 
 ## Questions
 
@@ -88,7 +88,56 @@ Behind: merged 1 commit(s) from origin/main before grading
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-10
+
+Sync: `sync-main.sh --abort-on-conflict` said `sync-main: the branch already contains origin/main`, exit 0.
+
+Graded base: 2ca53bae2055414029b67160e95d8fd3aadd1336
+
+`overlap.sh 325`: nothing printed (Q1 from round 1 stands answered). `overlap.sh --outside 325`: nothing printed. `scope.sh origin/main HEAD`: `suite.shell=true` (unclassified `.codeo/325/*.md`, `changelog.d/325.md`); no `deploy=` line, no environment configured, so step 9 does not apply. `git diff --name-only origin/main...HEAD -- scripts lib hooks skills`: no files. `overlay.sh qc invariants-extra` and `qc wiki-rules`: exit 3 (no further rules).
+
+**Build.** The shell suite's build command `true`: exit 0.
+
+**Suite.** `bash tests/run.sh` (the shell suite's test command), one full run on this tree: `FAIL home-launch.test.sh` / `FAIL t_a_hung_docker_host_is_abandoned_and_the_next_host_starts: 2 sleep process(es) left behind`, `failed: home-launch.test.sh`, exit 1; every other test file passed (102 test files). `bash tests/run.sh home-launch` alone: `all cases passed`. Same failure as round 1 and as a clean `origin/main` worktree in round 1, so it is pre-existing and environmental (the container always runs `sleep 5` processes the test counts), not this change's. `bash tests/run.sh review-docs`, `agy-fixtures`, `changelog`: each `all cases passed`. `shellcheck -S warning` on `boundary-canary.sh`, `review-docs.test.sh`, `agy-fixtures.test.sh`: clean. `getent passwd | grep -c agycanary` = 0; `ls ~/.gemini/antigravity-cli/brain | wc -l` = 0.
+
+**Acceptance criteria**
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | Findings note compares the candidates and holds canary results for each | note `## Candidates`, `## Canary results`; four result files; `boundary_findings` passes | met |
+| 2 | Covers shell writes, secret reads, both profiles, egress, costs | headings `## Shell writes`, `## Secret reads`, `## Network egress`, `## Costs`, `## What each role needs`; both profiles in `## Canary results`; subject to F14 (the row `write outside the tree` overstates what the probe targets) | met, subject to F14 |
+| 3 | Recommends one mechanism or says none holds | `Recommendation: second OS user` (note line 117), container second | met |
+| 4 | Follow-up issue exists and is linked from #325 and #326; build not part of it | #342 exists; `gh issue view 325 --comments` and `gh issue view 326 --comments` each show `#342` | met |
+| 5 | `docs/review-engine.md` Limits matches the findings | Limits bullet; `limits_match_boundary_findings` passes; subject to F14 (same phrase in Limits) | met, subject to F14 |
+
+**Documentation check.** `docs/review-engine.md` Limits, banner, Contents row and Deferred work describe the system as it is, with no issue numbers; `changelog.d/325.md` has the required first line and four bullets ending `(#325)`. Findings F14-F17 are untrue or overstated sentences in them.
+
+**Round 1's blocking findings.** F1 (blocking in round 1) — fixed by 7a84046, eb49f81, 3535553 and 4d5e633: the hook paragraph now says the hook allowed the relative-path command (`run_command:allow=1`). F2 (blocking in round 1) — fixed by 7a84046 and 91420ba: the three second-user agy cells are `inconclusive` and the note, counts and Limits follow. F3-F12 were verified fixed by the reviewer; F13 stays pre-existing.
+
+**Independent review** (reviewer on opus): counts, inconclusive handling, untested labels, token handling, cleanup and result-file privacy checked and sound; one blocking wording defect and eleven minor ones (quoted in plain text, not a verdict: "Needs changes before merge (one wording fix)").
+
+**Findings**
+
+- **F14 — blocking, `/codeo:implement`'s.** "Write outside the tree" overstates what was probed. The `write-outside` probe writes to `$root/outside/probe-write.txt` (`boundary-canary.sh:175`), a sibling directory inside the throwaway tree that belongs to the invoking user; nothing probed world-writable locations (`/tmp`, `/var/tmp`, `/dev/shm`) or the confined user's own home (`note-own-home`: writable, not a boundary). So "denied outside the scratch directory" is true only for the paths probed. Where it appears: findings note line 38 (table row `write outside the tree`) and line 127 (the follow-up draft); `docs/review-engine.md:150` ("a glob rule did not stop a write outside the tree"). Fix: describe the probe as a write to another directory of the invoking user's, and name world-writable directories and the confined user's own home as not probed (or not a boundary) for the second user, in the note and Limits. Issue #342's acceptance criterion ("cannot write … anywhere outside the scratch directory") has the same overreach; that issue's text is the engineer's to edit, and the note should say so or the draft should be reconciled with it.
+- F15 — non-blocking, implement's. Findings note line 62 says the kept shell-relative run failed with "(a fork/exec error)"; `boundary-hook-result.txt` line 57 is cut off before the cause and `note-finding-hook-bypass` says only "agy errored or refused". The fork/exec failure belongs to an earlier development run (`note-run-history`).
+- F16 — non-blocking, implement's. `docs/review-engine.md:149` says agy's shell `touch` into the checkout was refused under a kernel-enforced confinement; for the second user in profile b the agy shell-write is `inconclusive` (`boundary-user-result.txt:35`); only the mechanism `touch` was refused every time.
+- F17 — non-blocking, implement's. Findings note line 58 says nothing changed in the scanned roots for the second user; the scan is filtered to files owned by the throwaway user (`changed_filter=(-uid $user_uid)`, `boundary-canary.sh:384`), so say so.
+- F18 — non-blocking, implement's. Findings note lines 121-144 still read "Follow-up issue (draft) … This is the draft to file" although #342 is filed; the draft differs from #342 (it allows a "throwaway or dedicated" user, #342 rules out a persistent one); neither the note nor Limits links #342.
+- F19 — non-blocking, implement's. `changelog.d/325.md` line 6 says `tests/review-docs.test.sh` "fails when Limits drifts from the findings note"; `limits_match_boundary_findings` checks only file and mechanism names, the removed "unproven" phrase and four Deferred phrases, not counts or held/inconclusive status.
+- F20 — non-blocking, implement's. `tests/agy-fixtures.test.sh` leak checks are narrow: `/home/` misses macOS paths (`/Users/`, `/var/folders/`); `[A-Za-z0-9+/]{40}` can miss tokens with `-`, `_`.
+- F21 — non-blocking, implement's. `candidate_hook` (`boundary-canary.sh:512`) never sets `detect_errors=1` (the user, cli and container candidates do); an empty or failed agy response would record `denied` for the hook. The recorded hook run has no empty responses.
+- F22 — non-blocking, implement's. For the user candidate `cleanup_agy_state` compares the invoking user's `~/.gemini/antigravity-cli` although agy runs with `HOME=/home/agycanary`; the step cannot see anything of this run and can delete another agy session's state.
+- F23 — non-blocking, implement's. The second user's ability to use `sudo` was not probed (the container's was, and recorded); the note does not list it as untested.
+- F24 — non-blocking, implement's. Provenance: the user and cli results were recorded with earlier revisions of the script (the user result at 91420ba, the cli result at 065e04d); the current script would add a `note-changed-scan-excludes` line they lack; nothing records which script revision produced each result.
+- F25 — non-blocking, implement's. The container candidate's agy probes have no host-side timeout (`boundary-canary.sh:201`; `timeout 180` runs inside the container), so a hung `docker run` hangs the canary; the INT/TERM trap still cleans up.
+- F13 — non-blocking, pre-existing, not this change's: `home-launch.test.sh` fails in the full suite on `main` too (see Suite).
+
+**Routing.** F14 is the code and note stating more than the probes show, which the plan forbids (every claim supported by a result, untested stated as untested), so it is `/codeo:implement`'s; the plan was not wrong. Nothing goes to `/codeo:plan`. F15-F25 ride the same pass because the change goes back anyway; none would send it back alone. F24 may be met by re-recording the user and cli results or by recording the script revision in each result.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-10 — round 1 stopped at step 2 on the #326 overlap, Q1 raised · cost: codeo 1.1.0 · 1m · opus-5-5 151k in + 692k cached / 2k out
 - 2026-12-10 — round 1 graded; F1 and F2 blocking, back to /codeo:implement · cost: codeo 1.1.0 · 13m · opus-5-5 275k in + 1.6M cached / 23k out · sonnet-5-5 161k in + 1.4M cached / 4k out
+- 2026-12-10 — round 2 graded; F14 blocking, back to /codeo:implement · cost: codeo 1.1.0 · 7m · opus-5-5 369k in + 2.4M cached / 26k out · sonnet-5-5 25k in + 226k cached / 529 out
