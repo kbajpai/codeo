@@ -202,6 +202,31 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 
 **Checks run:** the implementer's whole `bash tests/run.sh` on the final tree: all cases passed, exit 0.
 
+### Round 9 — 2026-12-10
+
+(send-back from qc.md round 8)
+
+| | |
+|---|---|
+| Commits | `e3d08b5` (M1-M11), `bfea24a` (the review's follow-up: every git call on the clone hook-free, doctor's credentials row, a bounded `tree_hash`) |
+| Build | suite `shell` build is `true`: ran, exit 0 |
+| Review | task review of `e3d08b5`: M1 and M3-M11 ✅; M2 partly (other git calls on the clone ran the engineer's global hooks) and doctor's credentials row, both fixed in `bfea24a` (the wrapper diff read directly, not re-reviewed) |
+
+`sync-main.sh` reported that the branch already contains `origin/main`; nothing to merge or re-check.
+
+**Fixed** (each with a test written first and seen failing, except the 2000-file timing test):
+- M1 (blocking): a `gitignore` fingerprint item hashes `core.excludesFile`, `core.attributesFile` and the XDG `git/ignore` and `git/attributes` defaults; a stub agy that plants a file and hides it through the global ignore file exits 22.
+- M2 (blocking): `repohooks` hashes the directory `git rev-parse --git-path hooks` names (so `core.hooksPath` is followed), a `globalhooks` item hashes a global `core.hooksPath` directory, and every git call on the wiki clone or its temporary index goes through `clone_git` / `clone_net_git` (`-c core.hooksPath=/dev/null`), `clone` included; a marker test with eight global hooks (`post-index-change`, `reference-transaction`, `post-commit`, `pre-commit`, `commit-msg`, `pre-push`, `post-checkout`, `post-merge`) over a full clone, diff, publish and refused-push undo leaves no marker, and failed against the earlier script. docs/wiki.md lists the watched places once as the whole of what is detected, and says a place outside the list is the documented limit.
+- M3: a missing wiki read without https credentials exits 20 from `clone` with the bootstrap line and both remedies; `status` adds `reason=credentials` and doctor's row says "no wiki found, or not reachable without credentials". M4: `check` skips link targets that contain `/` or end in an image or `.pdf` extension. M5: the exit-22 sentence names a tag a fetch follows. M6: `core.quotePath=false` on the stat and diff the engineer reads. M7: a failed `git add -N` dies. M8: symlinks under `.codeo` (and a symlinked `.codeo`) are in the `state` item. M9: with the plugin root holding the project, `tree_hash` drops ignored entries and `.claude/settings.local.json` in one awk pass (2000 ignored files in about 3 s). M10: `usage` and the changelog list `fingerprint`, `fingerprint-check` and `push-url-ok`. M11: docs/wiki.md says a refresh deletes hand-made `_Footer.md` and `_Header.md`.
+
+**Deviations:** none from the plan.
+
+**Deferred minors:** an empty `.claude` directory made after the baseline is not seen when the plugin root is the project; the list of ignored paths still costs time proportional to the number of ignored entries in that case; the 2000-file timing test was not run against the old pruning, so it has no failing run.
+
+**Environment note.** The implementer's last whole-suite run exited 1 with four failures in `intake.test.sh`. The cause was a stray line in the engineer's real global git config, `[core] hooksPath = /tmp/tmp.PEEuc38qFU/h/hk`, written at 17:54 during the implementer's manual hook experiments with `GIT_CONFIG_GLOBAL` pointing at the real file; the path no longer held a usable hooks directory and disabled every global hook. The line was removed from `/home/dev/.config/git/config` (a backup is at `/tmp/claude-1000/gitconfig.backup-before-hookspath-removal`), `intake.test.sh` passed, and the whole suite on `bfea24a` passed again with the global config unchanged afterwards, so no test writes it.
+
+**Checks run:** whole `bash tests/run.sh` on the final tree (`bfea24a`): all cases passed, exit 0.
+
 ## Log
 
 - 2026-12-09 — implemented plan Tasks 1-9; Task 10 left to the engineer · cost: codeo 1.1.0 · 0m · sonnet-5-5 15k in + 608k cached / 3k out
@@ -212,3 +237,4 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 - 2026-12-10 — round 6: QC round 5 findings fixed · cost: codeo 1.1.0 · 44m · sonnet-5-5 281k in + 13.6M cached / 75k out
 - 2026-12-10 — round 7: merged origin/main, QC round 6 findings fixed · cost: codeo 1.1.0 · 29m · sonnet-5-5 283k in + 14.8M cached / 64k out
 - 2026-12-10 — round 8: QC round 7 findings fixed · cost: codeo 1.1.0 · 31m · opus-5-5 245k in + 289k cached / 732 out · sonnet-5-5 279k in + 10M cached / 51k out
+- 2026-12-10 — round 9: QC round 8 findings fixed · cost: codeo 1.1.0 · 59m · sonnet-5-5 659k in + 18.7M cached / 95k out
