@@ -2,7 +2,7 @@
 # The optional second reviewer: agy (the Antigravity CLI) beside the /codeo:qc code reviewer.
 #
 #   review.sh settings          print the review.agy.* settings, one name=value per line:
-#                               command, model, effort, timeout, repoContext
+#                               command, model, effort, timeout, repoContext, mapRepos
 #   review.sh status            print installed=<yes|no>, sign-in=<yes|no|unknown>, model=<name|default>
 #                               and claude-model=<yes|no>; always exits 0
 #   review.sh refuses <file>    exit 0 (the reason on stdout) when the input guard would refuse the file, 1 when not, 2 when it cannot be checked
@@ -14,12 +14,13 @@
 #                               send the files to agy for a review at <point> (qc, plan, issue, triage,
 #                               wiki, map or tests; wiki answers summary and pages, map summary and a map string, tests
 #                               summary and files, the others findings; map always gets the repository copy, tests never); agy is handed only those files, copied into a scratch directory
-#                               outside the repository, and, with repoContext, the committed tree; agy
+#                               outside the repository, and, with repoContext, the committed tree (at map, always, plus a copy of each
+#                               review.agy.mapRepos repository at its committed HEAD); agy
 #                               runs in its plan mode (--mode plan), and the list ends with a line saying so
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
-# (true or false, default false).
+# (true or false, default false); at the map point also mapRepos (a JSON list of repository paths).
 # Exit codes: 0 findings on stdout; 2 a usage error or a setting that is not valid; 10 agy not
 # installed; 11 not signed in; 12 timed out; 13 agy error; 14 unusable output; 15 an input refused;
 # 1 any other failure. A failure of agy or its input prints `codeo: agy not run: <cause> — <detail>`
