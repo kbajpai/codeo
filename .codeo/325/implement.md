@@ -4,11 +4,11 @@
 |---|---|
 | Issue | https://github.com/kbajpai/codeo/issues/325 |
 | Branch | `feat/325-decide-prove-real-read-only` |
-| Updated | 2026-12-09 |
+| Updated | 2026-12-10 |
 
 ## Where this stands
 
-Round 1, first part. Tasks 1-4 are done and reviewed, and Task 5 step 1 (the container mode of `tests/fixtures/agy/boundary-canary.sh`) is done and reviewed; the branch is pushed. **The engineer's step is next (Task 5 step 2, on the Mac):** from the repository root of this branch, run the one command `bash tests/fixtures/agy/boundary-canary.sh container`, then commit and push the file `tests/fixtures/agy/boundary-container-result.txt` it writes. It needs Docker Desktop running, a local `codeo-dev` image (the one `/codeo:meta` records) and the sign-in token file `~/.gemini/antigravity-cli/antigravity-oauth-token` on the Mac; it copies the token into a throwaway docker volume for the run and removes the volume and containers on every exit. A not-runnable result is also a result; commit it as it comes. Then re-run `/codeo:implement` to continue with Tasks 6-8 (findings note, `docs/review-engine.md`, the whole suite). Task 9 is the engineer's in the home checkout.
+Round 1 is built and reviewed: Tasks 1-8 are done, the engineer's Mac run (Task 5 step 2) is recorded, and the build command exits 0. **Open for the engineer: Task 9**, in the home checkout, file the follow-up issue from the draft in the findings note with `/codeo:issue` and link it from #325 and #326. Hand-off is to `/codeo:qc`.
 
 ## Questions
 
@@ -16,13 +16,26 @@ None.
 
 ## Notes
 
-- 2026-12-09 — the plan stops here by design: Task 5 step 2 needs the engineer's host (Q3). `## Outcome` is written when Tasks 6-8 are done.
-- Recorded canary results so far (kept as they came): `boundary-user-result.txt`, `boundary-hook-result.txt`, `boundary-cli-result.txt`. Facts the findings note must carry: the second-user canary shows every kernel-level probe denied in both profiles with agy's own probes agreeing, and egress unrestricted; the hook is agy's own enforcement and fails open, and its shell-bypass probe was inconclusive in the kept run; `--sandbox` could not start here (user namespaces refused), 8 of 10 expected-denied probes came through, and of the `--settings` deny rules the exact-path read rule held and the `outside/**` glob write rule did not.
+- 2026-12-10 — the engineer ran the container canary on the Mac; the result is `boundary-container-result.txt` (commit 6e6387b). Task 9 is still the engineer's: file the follow-up issue from the draft in the findings note's `## Follow-up issue (draft)` section, in the home checkout, and link it from #325 and #326.
+- Deferred minors (ledger): findings note's `--sandbox` start claim is now worded as inferred; `note-hook-shell-write-caveat` wording; the second-user result records three empty agy responses as `denied` (disclosed in the note and in Limits, mechanism probes are the evidence there).
 
 ## Outcome
 
-_Pending — written at the hand-off._
+2026-12-10
+
+Plan: `docs/plans/2026-12-09-agy-read-only-boundary-325.md`. Tasks 1-8 done; each task was reviewed (spec and quality), fix rounds run where the review found Important issues, and a final whole-branch review found no Critical issue.
+
+**Built.** `tests/fixtures/agy/boundary-canary.sh` with four candidates (second OS user, `hooks.json` hook, agy's own `--sandbox`/`--settings`, container with a read-only bind mount) and one recorded result file each (`boundary-{user,hook,cli,container}-result.txt`); the shape test in `tests/agy-fixtures.test.sh`; the README rows; the findings note `docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md` with the recommendation (second OS user, container ranked second; hook and CLI rules are layers) and the follow-up issue draft; `tests/review-docs.test.sh` checks `boundary_findings` and `limits_match_boundary_findings`; `changelog.d/325.md`. Nothing under `scripts/`, `lib/`, `hooks/` or `skills/` changed.
+
+**Documentation changed.** `docs/review-engine.md`: banner, Contents row, Limits (new bullet; plan-mode bullet corrected where the canaries answered what it left unproven), Deferred work (hook-adapter prerequisite).
+
+**Build.** `true` (the configured build command) exits 0. The whole suite was run as a check, not a grade: all pass except `home-launch.test.sh`, which failed once in the full run with stray `sleep` processes from the container and passed alone three times.
+
+**Deviations.** Task 5 ran in two parts by plan (step 2 on the engineer's Mac). The second-user canary ran in the Linux dev container and the container canary on the engineer's Mac, so the cost comparison is not like for like (stated in the note). Untested and marked so: hosted web sessions, `--network none`, the second user on macOS, the hook script on macOS.
+
+**Open for the engineer.** Task 9: file the follow-up issue (draft in the findings note) and link it from #325 and #326; acceptance criterion 4 stays open until then.
 
 ## Log
 
 - 2026-12-09 — Tasks 1-5 (step 1) built and reviewed, branch pushed, waiting for the engineer's Mac run · cost: codeo 1.1.0 · 136m · sonnet-5-5 1.5M in + 37.4M cached / 306k out
+- 2026-12-10 — Tasks 6-8 built and reviewed; round 1 handed off to /codeo:qc · cost: codeo 1.1.0 · 240m · sonnet-5-5 1.9M in + 45.3M cached / 365k out
