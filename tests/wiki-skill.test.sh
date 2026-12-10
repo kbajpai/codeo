@@ -51,7 +51,9 @@ need() { # <step text> <label> <needle>...
 need "$s0" "step 0" 'wiki.sh" settings' 'publish' '"wiki": {"publish": true}' '.codeo/config.json' '.codeo/active'
 need "$s1" "step 1" 'wiki.sh" clone' 'mktemp -d' 'Exit 20'
 need "$s2" "step 2" 'wiki.sh" stage' '--fresh' 'left out:'
-need "$s3" "step 3" 'review.sh" manifest wiki' 'Google' 'bytes' 'yes' 'no yes, no agy'
+need "$s3" "step 3" 'wiki.sh" manifest <stage>' 'Google' 'bytes' 'yes' 'no yes, no agy'
+[[ $s3 != *'review.sh'* ]] || check_fail "step 3 builds the manifest itself; it must call wiki.sh manifest, not review.sh"
+[[ $s3 != *'current-*.md'* ]] || check_fail "step 3 names a current-*.md glob; wiki.sh manifest builds the list"
 need "$s4" "step 4" 'wiki.sh" generate' 'run_in_background' 'completion notice' 'review.agy.timeout' 'codeo: agy not run:' 'retry'
 need "$s5" "step 5" 'wiki.sh" check' 'pages.json' 'Exit 14'
 need "$s6" "step 6" 'wiki.sh" diff' 'wiki: no change'
@@ -60,7 +62,7 @@ need "$s8" "step 8" 'wiki.sh" publish' '--confirmed' 'Exit 21' 'regenerate' 'dis
 need "$s9" "step 9" 'wiki.sh" clean' 'one line'
 pos() { grep -nF -- "$1" "$skill" | head -1 | cut -d: -f1; }
 prev=0
-for needle in 'wiki.sh" settings' 'wiki.sh" clone' 'wiki.sh" stage' 'review.sh" manifest wiki' 'wiki.sh" generate' 'wiki.sh" check' 'wiki.sh" diff' 'wiki.sh" publish' 'wiki.sh" clean'; do
+for needle in 'wiki.sh" settings' 'wiki.sh" clone' 'wiki.sh" stage' 'wiki.sh" manifest <stage>' 'wiki.sh" generate' 'wiki.sh" check' 'wiki.sh" diff' 'wiki.sh" publish' 'wiki.sh" clean'; do
     p=$(pos "$needle")
     [[ -n $p ]] || { check_fail "the skill never names: $needle"; continue; }
     ((p > prev)) || check_fail "$needle is out of order (line $p, after line $prev)"
@@ -70,11 +72,17 @@ done
 need "$text" "the skill" 'not handled by its own step' ' — run /codeo:wiki to retry' 'lines pass through as printed'
 need "$s2" "step 2" 'stage` fails'
 need "$s5" "step 5" 'other than 14'
-need "$s6" "step 6" 'other than 14 and 1'
-need "$s8" "step 8" 'publish` exit 1' 'nothing to push' 'exit 2'
-# The manifest covers what generate sends, and never pages.json.
-need "$s3" "step 3" '<stage>/source-*.md' '<stage>/current-*.md' '<stage>/pages.md'
+need "$s6" "step 6" 'Exit 3' 'other than 14 and 3'
+[[ $s6 != *'Exit 1,'* ]] || check_fail "step 6 still reads exit 1 as no change"
+need "$s8" "step 8" 'publish` exit 3' 'nothing to push' 'exit 2' 'exit 1' 'cannot commit'
+# The manifest is wiki.sh's, the list generate sends, and never pages.json.
 [[ $s3 != *'<stage>/pages.json'* ]] || check_fail "step 3 names pages.json among the manifest files"
+# The scratch directories: clone, stage and scratch are each their own mktemp -d, siblings under $TMPDIR, so wiki.sh clean takes each.
+pre=$(awk '/^## Workflow/{f=1} /^0\. \*\*/{f=0} f' "$skill")
+need "$pre" "the preamble" '`<clone>`, `<stage>` and `<scratch>`' 'each its own `mktemp -d`' 'only the log files'
+[[ $pre != *'in it a `clone`'* ]] || check_fail "the preamble makes clone and stage inside <scratch>; wiki.sh clean refuses a directory not directly under TMPDIR"
+need "$s9" "step 9" 'clean <scratch>'
+
 # Guidance cannot be read as a page name by check.
 need "$s8" "step 8" '## Guidance for this regeneration' 'a hyphen and a space'
 # Only one step pushes.

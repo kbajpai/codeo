@@ -70,7 +70,7 @@ want='**Engine cue.** This skill has no review point. agy runs here only on the 
 grep -qxF -- "$want" "$file" || fail "wiki — no Engine cue paragraph"
 first=$(awk 'BEGIN{n=0} /^---$/{n++; next} n>=2 && NF{print; exit}' "$file")
 [[ "$first" == "$precedence" ]] || fail "wiki — precedence sentence is not the first body line"
-grep -qF -- 'scripts/review.sh" manifest wiki' "$file" || fail "wiki — no scripts/review.sh\" manifest wiki"
+grep -qF -- 'scripts/wiki.sh" manifest <stage>' "$file" || fail "wiki — step 3 does not show the manifest through wiki.sh manifest"
 
 if ((failures)); then
     echo "$failures case(s) failed"

@@ -661,7 +661,7 @@ never reads the point.
 **May rely on.** Nothing: the point is read on every run, before anything is staged.
 
 **Expected back.** One line per page, `<Page>: <what it is for>`. `<Page>` is the page's name as
-the wiki shows it (letters, digits, `-` and `_`); the text after the colon says what the page is for.
+the wiki shows it (letters, digits, `-`, `_` and `.`); the text after the colon says what the page is for.
 `_Sidebar` is the navigation page and is always allowed.
 
 **Default when absent.** The pages in `lib/wiki/default-pages.txt`: Home, Getting-started,

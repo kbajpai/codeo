@@ -12,39 +12,45 @@
 #                                   clone, each of its pages is copied to current-<Page>.md; --fresh copies
 #                                   none. A file the review input guard refuses is printed as
 #                                   "left out: <path> — <reason>" and not written. Writes under <dir> only.
+#   wiki.sh manifest <dir>          print what generate would send, the files and bytes (review.sh manifest wiki),
+#                                   over the same list generate uses: source-*.md, current-*.md when there are any,
+#                                   pages.md, never pages.json. Never calls agy.
 #   wiki.sh generate <dir>          one agy call (review.sh run wiki) over the files stage wrote; the manifest
-#                                   goes to stderr and the answer to <dir>/pages.json. review.sh's exit codes
+#                                   goes to stderr once and the answer to <dir>/pages.json. review.sh's exit codes
 #                                   10-15 and its "codeo: agy not run:" line pass through unchanged.
 #   wiki.sh check <pages.json>      exit 0 silent when the pages document may be written; otherwise exit 14 and
 #                                   one line "codeo: wiki pages refused — <first problem>". Reads the allowed
 #                                   names from pages.md beside the document, above any "## Guidance" heading.
 #   wiki.sh touched <N>             exit 0 and print "touched" when pull request <N> changes a file under the docs
-#                                   dir other than <docs>/plans/; exit 1 and print nothing when it does not; exit 2
+#                                   dir other than under the configured plans directory; exit 1 and print nothing when it does not; exit 2
 #                                   and one "codeo:" line when the file list cannot be read.
 #   wiki.sh clone <dir>             clone the wiki (remote= of settings) into <dir>, which must not exist or be
 #                                   empty. A wiki with no repository yet exits 20 with one line saying so.
 #   wiki.sh diff <pages.json> <clone>
 #                                   run check, then make the clone's top-level *.md files the answer's pages (a
 #                                   page not in the answer is deleted) and print the stat and the full diff, new
-#                                   files included. Exit 0 when something changed, else 1 and "wiki: no change".
+#                                   files included. Exit 0 when something changed, else 3 and "wiki: no change";
+#                                   any other failure is exit 1 with a "codeo:" line.
 #                                   Writes nothing outside the clone and nothing under its .git but the index.
 #   wiki.sh publish <clone> --confirmed
 #                                   commit the clone's changes as "docs(wiki): refresh from <base> at <short sha>"
 #                                   with the identity git already has, push HEAD, print "wiki: published <n>
 #                                   page(s) at <sha>". Without --confirmed: exit 2, nothing done. Nothing to
-#                                   commit: exit 1 and "wiki: no change". A refused push exits 21.
-#   wiki.sh clean <dir>             remove a clone or stage directory made by mktemp -d directly under the
-#                                   temp directory; refuses anything else (exit 2).
+#                                   commit: exit 3 and "wiki: no change". A commit that fails (no git identity)
+#                                   exits 1 with "codeo: cannot commit …". A refused push exits 21.
+#   wiki.sh clean <dir>             remove a clone, stage or scratch directory that is directly under the temp
+#                                   directory; refuses anything else (exit 2).
 #
-# Exit codes: 0 done; 2 a usage error or a setting that is not valid; 14 check refused the pages; 20 the wiki has
-# no repository yet; 21 the wiki push was refused; 10-15 as review.sh; 1 any other failure. A "no" to a
+# Exit codes: 0 done; 2 a usage error or a setting that is not valid; 3 diff or publish found nothing to change;
+# 14 check refused the pages; 20 the wiki has no repository yet; 21 the wiki push was refused; 10-15 as
+# review.sh; 1 any other failure. A "no" to a
 # publication is the absence of the publish call: nothing here pushes but publish --confirmed.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 
 usage() {
-    echo "usage: wiki.sh settings | status | stage <dir> [<clone>] [--fresh] | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed | clean <dir>" >&2
+    echo "usage: wiki.sh settings | status | stage <dir> [<clone>] [--fresh] | manifest <dir> | generate <dir> | check <pages.json> | touched <N> | clone <dir> | diff <pages.json> <clone> | publish <clone> --confirmed | clean <dir>" >&2
     exit 2
 }
 
@@ -91,10 +97,14 @@ stage_file() {
 
 # skill_facts <SKILL.md>: the front matter's name and description, as two lines.
 skill_facts() {
+    # A folded or literal block ("description: >", "|", with an optional - or +) is its indented lines joined by one space.
     awk '
         NR == 1 && $0 != "---" { exit }
         NR > 1 && $0 == "---" { exit }
+        block && /^[ \t]+[^ \t]/ { line = $0; sub(/^[ \t]+/, "", line); sub(/[ \t]+$/, "", line); desc = (desc == "" ? line : desc " " line); next }
+        { block = 0 }
         /^name:/ { sub(/^name:[ \t]*/, ""); name = $0 }
+        /^description:[ \t]*[>|][-+]?[ \t]*$/ { block = 1; desc = ""; next }
         /^description:/ { sub(/^description:[ \t]*/, ""); desc = $0 }
         END { print "name: " name; print "description: " desc }
     ' "$1"
@@ -172,6 +182,10 @@ stage() {
             skills/*/SKILL.md)
                 name=${path#skills/}
                 name=${name%/SKILL.md}
+                if [[ "$name" == */* ]]; then
+                    printf 'left out: %s — %s\n' "$path" "is not a top-level skill"
+                    continue
+                fi
                 skill_facts "$f" > "$tree/skill-facts.md"
                 # The guard sees the original file; the facts file is derived from it.
                 stage_file "$f" "$path" "$tree/skill-guard.md"
@@ -185,9 +199,16 @@ stage() {
         esac
     done
 
+    local list count
+    list=$(page_list)
+    count=$(grep -cE '^[-*]?[[:space:]]*[A-Za-z0-9_.-]+:[[:space:]]' <<< "$list" || true)
+    [[ "$count" -le "$max_pages" ]] || {
+        echo "codeo: the wiki page list has $count pages, more than $max_pages" >&2
+        exit 2
+    }
     {
         printf '%s\n\n' "$page_header"
-        page_list
+        printf '%s\n' "$list"
     } > "$dir/pages.md"
 
     if [[ -n "$clone" && $fresh -eq 0 ]]; then
@@ -200,16 +221,30 @@ stage() {
     fi
 }
 
-generate() {
-    [[ $# -eq 1 ]] || usage
-    local dir=$1 f rc=0
-    rm -f -- "$dir/pages.json" "$dir/pages.json.new"
-    local -a files=()
-    for f in "$dir"/source-*.md "$dir"/current-*.md "$dir"/pages.md; do
+# staged_files <dir>: sets the array files to what is sent to agy, the one list manifest and generate share.
+staged_files() {
+    local f
+    files=()
+    for f in "$1"/source-*.md "$1"/current-*.md "$1"/pages.md; do
         [[ -f "$f" ]] && files+=("$f")
     done
-    [[ -f "$dir/pages.md" && ${#files[@]} -ge 2 ]] || codeo_die "nothing staged in $dir (run wiki.sh stage first)"
-    bash "$review" manifest wiki "${files[@]}" >&2 || exit $?
+    [[ -f "$1/pages.md" && ${#files[@]} -ge 2 ]] || codeo_die "nothing staged in $1 (run wiki.sh stage first)"
+    return 0
+}
+
+manifest() {
+    [[ $# -eq 1 ]] || usage
+    local -a files
+    staged_files "$1"
+    bash "$review" manifest wiki "${files[@]}"
+}
+
+generate() {
+    [[ $# -eq 1 ]] || usage
+    local dir=$1 rc=0
+    rm -f -- "$dir/pages.json" "$dir/pages.json.new"
+    local -a files
+    staged_files "$dir"
     bash "$review" run wiki "${files[@]}" > "$dir/pages.json.new" || rc=$?
     if [[ $rc -ne 0 ]]; then
         rm -f -- "$dir/pages.json.new"
@@ -225,16 +260,18 @@ refused() {
 
 check() {
     [[ $# -eq 1 ]] || usage
-    local doc=$1 list problem allowed
+    local doc=$1 list problem allowed listed
     [[ -f "$doc" && -r "$doc" ]] || {
         echo "codeo: not a readable file: $doc" >&2
         exit 2
     }
     list=$(dirname -- "$doc")/pages.md
     [[ -f "$list" ]] || codeo_die "no pages.md beside $doc"
+    command -v iconv > /dev/null 2>&1 || codeo_die "iconv is not installed; wiki.sh check needs it to read the answer"
     iconv -f UTF-8 -t UTF-8 < "$doc" > /dev/null 2>&1 || refused "the document is not valid UTF-8"
-    allowed=$(sed -nE '/^## Guidance/q; s/^[-*]?[[:space:]]*([A-Za-z0-9_.-]+):[[:space:]].*$/\1/p' "$list" | jq -R . | jq -s -c '. + ["_Sidebar"] | unique')
-    problem=$(jq -r --argjson allowed "$allowed" --argjson max "$max_pages" --argjson maxbytes "$max_bytes" '
+    listed=$(sed -nE '/^## Guidance/q; s/^[-*]?[[:space:]]*([A-Za-z0-9_.-]+):[[:space:]].*$/\1/p' "$list" | jq -R . | jq -s -c '. + ["_Sidebar"] | unique')
+    allowed=$listed
+    problem=$(jq -r --argjson allowed "$allowed" --argjson listed "$listed" --argjson max "$max_pages" --argjson maxbytes "$max_bytes" '
         def refuse_name: (.name | test("[/\\\\]|\\.\\.|^\\.|\\s"));
         def safe: gsub("\\p{Cc}"; "?");
         def links: [.content | scan("\\[\\[([^\\]]*)\\]\\]")[0]];
@@ -256,7 +293,8 @@ check() {
                 (.pages[] | select(.content | contains("\ufffd")) | "page \(.name | safe) is not valid UTF-8"),
                 (.pages[] | .name as $n | [links[] | split("|") | select(any(.[]; . as $l | $names | index($l) != null) | not) | .[0]] | select(length > 0) | "page \($n | safe) links to [[\(.[0])]], which is not in the answer"),
                 (if ($names | index("Home")) == null then "the answer has no Home page" else empty end),
-                (if ($names | index("_Sidebar")) == null then "the answer has no _Sidebar page" else empty end)
+                (if ($names | index("_Sidebar")) == null then "the answer has no _Sidebar page" else empty end),
+                ($listed[] | select(. as $l | ($names | index($l)) == null) | "the answer lacks the listed page \(. | safe)")
               ] | first // empty
         end' "$doc" 2> /dev/null) || problem="the document is not JSON in the pages shape"
     [[ -z "$problem" ]] || refused "$problem"
@@ -265,7 +303,7 @@ check() {
 # touched <N>
 touched() {
     [[ $# -eq 1 && "$1" =~ ^[0-9]+$ ]] || usage
-    local files docs f
+    local files docs f plans
     files=$(bash "$CODEO_PLUGIN_ROOT/scripts/github.sh" pr files "$1" 2> /dev/null) || {
         echo "codeo: cannot read the files of pull request $1" >&2
         exit 2
@@ -273,13 +311,17 @@ touched() {
     docs=$(codeo_docs_dir)
     docs=${docs%/}
     docs=${docs#./}
+    plans=$(codeo_plans_dir)
+    plans=${plans%/}
+    plans=${plans#./}
     while IFS= read -r f; do
         [[ -n "$f" ]] || continue
+        [[ -n "$plans" && "$f" != "$plans"/* ]] || continue
         if [[ -z "$docs" || "$docs" == . ]]; then
             # The project root as docs dir: only Markdown pages, and not plans, dossiers or workflows.
             [[ "$f" == *.md && "$f" != plans/* && "$f" != .codeo/* && "$f" != .github/* ]] || continue
         else
-            [[ "$f" == "$docs"/* && "$f" != "$docs"/plans/* ]] || continue
+            [[ "$f" == "$docs"/* ]] || continue
         fi
         echo touched
         return 0
@@ -346,6 +388,19 @@ require_clone() {
         echo "codeo: refusing to treat the project itself as a wiki clone" >&2
         exit 2
     }
+    # What agy's run could have planted in the clone's own git directory, which the diff does not show.
+    local what
+    if [[ -n "$(git -C "$1" config --local --get-regexp '^remote\..*\.pushurl$' 2> /dev/null || true)" ]]; then
+        what="a local push URL (remote.*.pushurl)"
+    elif [[ -n "$(git -C "$1" config --local --get core.hooksPath 2> /dev/null || true)" ]]; then
+        what="a local core.hooksPath"
+    elif [[ -d "$1/.git/hooks" && -n "$(find "$1/.git/hooks" -mindepth 1 ! -type d ! -name '*.sample' -print -quit)" ]]; then
+        what="a git hook"
+    fi
+    [[ -z "${what:-}" ]] || {
+        echo "codeo: refusing the wiki clone $1: it has $what" >&2
+        exit 2
+    }
 }
 
 diff_pages() {
@@ -354,18 +409,20 @@ diff_pages() {
     check "$doc"
     require_clone "$clone"
     # Names are validated by check: no slash, no "..", no leading dot, no whitespace.
-    find -H "$clone" -maxdepth 1 \( -type f -o -type l \) -name '*.md' -delete
+    find -H "$clone" -maxdepth 1 \( -type f -o -type l \) -name '*.md' -delete || codeo_die "cannot clear the pages of $clone"
     while IFS= read -r n; do
-        jq -j --arg n "$n" '.pages[] | select(.name == $n) | .content' "$doc" > "$clone/$n.md"
+        jq -j --arg n "$n" '.pages[] | select(.name == $n) | .content' "$doc" > "$clone/$n.md" || codeo_die "cannot write $n.md into $clone"
     done < <(jq -r '.pages[].name' "$doc")
     git -C "$clone" add -N -- . 2> /dev/null || true
-    if [[ -z "$(git -C "$clone" status --porcelain)" ]]; then
+    # No change is exit 3; a failed git call is a failure (exit 1), never read as "no change".
+    f=$(git -C "$clone" status --porcelain 2> /dev/null) || codeo_die "cannot read the status of the wiki clone $clone"
+    if [[ -z "$f" ]]; then
         echo "wiki: no change"
-        return 1
+        return 3
     fi
-    f=$(git -C "$clone" --no-pager diff --no-ext-diff --stat HEAD)
+    f=$(git -C "$clone" --no-pager diff --no-ext-diff --stat HEAD) || codeo_die "cannot diff the wiki clone $clone"
     printf '%s\n\n' "$f"
-    git -C "$clone" --no-pager diff --no-ext-diff HEAD
+    git -C "$clone" --no-pager diff --no-ext-diff HEAD || codeo_die "cannot diff the wiki clone $clone"
 }
 
 # unpushed <clone>: succeeds when HEAD holds a commit the remote does not have (a push that was refused earlier).
@@ -407,7 +464,7 @@ publish() {
         }
     elif ! unpushed "$clone"; then
         echo "wiki: no change"
-        return 1
+        return 3
     fi
     local rc=0
     errs=$(net_git -C "$clone" push -q origin HEAD 2>&1) || rc=$?
@@ -429,7 +486,7 @@ clean() {
     tmp=$(cd -- "${TMPDIR:-/tmp}" && pwd -P)
     real=$(cd -- "$dir" && pwd -P)
     [[ "$(dirname -- "$real")" == "$tmp" && "$real" != "$tmp" ]] || {
-        echo "codeo: refusing to remove $1: not a directory made by mktemp -d directly under $tmp" >&2
+        echo "codeo: refusing to remove $1: not a directory directly under $tmp" >&2
         exit 2
     }
     root=$(cd -- "$CODEO_PROJECT_ROOT" && pwd -P)
@@ -498,6 +555,10 @@ case "${1:-}" in
     stage)
         shift
         stage "$@"
+        ;;
+    manifest)
+        shift
+        manifest "$@"
         ;;
     generate)
         shift

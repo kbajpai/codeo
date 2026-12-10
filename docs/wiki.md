@@ -51,7 +51,7 @@ sequenceDiagram
 
 ## When it runs
 
-- **`/codeo:close`**, step 13a, after a merge whose pull request changed any file under the docs directory except `plans/`, at any depth and of any type (with the project root as the docs directory, any Markdown file outside `plans/`, `.codeo/` and `.github/`) (`wiki.sh touched <PR>`), when `wiki.publish` is on. It offers; a no, no answer or any failure leaves the close unchanged: one `codeo:` line and the close goes on.
+- **`/codeo:close`**, step 13a, after a merge whose pull request changed any file under the docs directory except under the configured plans directory, at any depth and of any type (with the project root as the docs directory, any Markdown file outside `plans/`, `.codeo/` and `.github/`) (`wiki.sh touched <PR>`), when `wiki.publish` is on. It offers; a no, no answer or any failure leaves the close unchanged: one `codeo:` line and the close goes on.
 - **`/codeo:wiki`**, on demand, in the checkout the project's role check allows, outside any workflow lock and with `wiki.publish` on. It updates the wiki in place; `--fresh` hands agy none of the current pages, so every page is written from the sources alone.
 - **The first publish** is `/codeo:wiki`, once the wiki has a repository (see the bootstrap).
 
@@ -65,13 +65,15 @@ The prompt tells agy to read the input files with its file viewer, to run no she
 
 ## The checks
 
-`wiki.sh check` exits 14 with one `codeo: wiki pages refused — <reason>` line when the answer has: more than 8 pages; a name outside the page list and `_Sidebar`; an empty name, a duplicate name, or a name with a slash, a backslash, `..`, a leading dot, whitespace or a control character; an empty page, or one over 200 KB; a `[[Link]]` to a page that is not in the set (for `[[A|B]]`, when neither side names a page); a NUL byte or text that is not UTF-8; no `Home` page; no `_Sidebar` page; or a document that is not the pages shape. The allowed names are the `Page: ...` lines of the staged page list above its `## Guidance` heading.
+`wiki.sh check` exits 14 with one `codeo: wiki pages refused — <reason>` line when the answer has: more than 8 pages; a name outside the page list and `_Sidebar`; an empty name, a duplicate name, or a name with a slash, a backslash, `..`, a leading dot, whitespace or a control character; an empty page, or one over 200 KB; a `[[Link]]` to a page that is not in the set (for `[[A|B]]`, when neither side names a page); a NUL byte or text that is not UTF-8; no `Home` page; no `_Sidebar` page; or a document that is not the pages shape. The answer must also hold every page of the page list: a listed page it lacks is refused, so a page is never deleted from the wiki by being left out. The allowed names are the `Page: ...` lines of the staged page list above its `## Guidance` heading, and `wiki.sh stage` refuses a page list of more than 8 names. `wiki.sh manifest <dir>` prints the files and bytes the offer shows, over the same list `generate` sends: the sources, the current pages when there are any and the page list, never the answer.
+
+`diff` and `publish` also refuse a clone whose own git directory carries a local push URL (`remote.*.pushurl`), a `core.hooksPath` or a hook other than git's `*.sample` files, because none of those shows in the diff the engineer approves.
 
 ## The review gate
 
 The engineer sees the diff against the current wiki. Beside it Claude lists each statement the sources do not support; it edits nothing. The answers are *publish* (the push), *regenerate* (agy runs again, after a fresh yes at the manifest, with the notes added to the page list under a `## Guidance for this regeneration` heading) and *discard* (nothing is pushed).
 
-The push is `wiki.sh publish --confirmed`, run only after a *publish* answer given once the diff was shown; without `--confirmed` it exits 2. The clone is a scratch clone whose stored origin must be the project's wiki URL, or `diff` and `publish` refuse it. Publishing mirrors the pages into the clone (every top-level `*.md` the refresh did not produce is deleted), commits with the engineer's own git identity and pushes, then prints `wiki: published <N> page(s) at <sha>`. A refused push exits 21 and is retried by running `publish` again, not `diff`, which would then say `wiki: no change`; the commit is kept and pushed on the retry.
+The push is `wiki.sh publish --confirmed`, run only after a *publish* answer given once the diff was shown; without `--confirmed` it exits 2. The clone is a scratch clone whose stored origin must be the project's wiki URL, or `diff` and `publish` refuse it. `diff` mirrors the pages into the clone (every top-level `*.md` the refresh did not produce is deleted) and prints the stat and the diff; `publish` commits with the engineer's own git identity and pushes, then prints `wiki: published <N> page(s) at <sha>`. Nothing to change is exit 3 and `wiki: no change`, from `diff` and from `publish` alike; a failure is exit 1 with one `codeo:` line, such as `cannot commit to the wiki clone` when git has no identity, and is never read as "no change". A refused push exits 21 and is retried by running `publish` again, not `diff`, which would then say `wiki: no change`; the commit is kept and pushed on the retry.
 
 ## The bootstrap
 
@@ -87,7 +89,7 @@ Home, Getting-started, Troubleshooting and `_Sidebar` by default (`lib/wiki/defa
 
 ## Settings
 
-`wiki.publish` (default `false`, a JSON boolean) makes the offer in `/codeo:close` appear and lets `/codeo:wiki` run; it never starts a refresh by itself. `/codeo:doctor` prints a `wiki` row only when it is true. agy's command, model, effort and timeout are `review.agy.*` ([Configuration](configuration.md)); each git call to the wiki (the clone, the push) is cut off after 60 seconds.
+`wiki.publish` (default `false`, a JSON boolean) makes the offer in `/codeo:close` appear and lets `/codeo:wiki` run; it never starts a refresh by itself. `/codeo:doctor` prints a `wiki` row only when it is true. agy's command, model, effort and timeout are `review.agy.*` ([Configuration](configuration.md)); each git call to the wiki (the clone, the push) is cut off after 60 seconds where `timeout` exists, and is otherwise not bounded.
 
 ## Limits
 

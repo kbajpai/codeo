@@ -554,11 +554,12 @@ is the container the message names.
     request's number from step 1's lookup: exit 1, say nothing and go on; exit 2, one `codeo:`
     line and go on; exit 0, ask in one message: "The merged change touched the docs. Refresh the
     wiki? (it takes a few minutes; a first publish is better run with `/codeo:wiki`)". On a yes,
-    read `skills/wiki/SKILL.md` and follow its steps 1-9 in place, EXCEPT the closing block at the end of its step 9: this skill's own step 17 block replaces it, and no closing block is printed mid-close. A no, or no answer, runs nothing
+    read `${CLAUDE_PLUGIN_ROOT}/skills/wiki/SKILL.md` and follow its steps 1-9 in place, EXCEPT the closing block at the end of its step 9: this skill's own step 17 block replaces it, and no closing block is printed mid-close. A no, or no answer, runs nothing
     and prints one line: `codeo: wiki not refreshed — run /codeo:wiki when you want it`.
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <clone>` and
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <stage>` (two calls, for whichever
-    directories the step made) run on every exit of this step; it never keeps the lock, and a
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <clone>`,
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <stage>` and
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <scratch>` (one call per
+    directory the step made, each its own `mktemp -d` under `$TMPDIR`) run on every exit of this step; it never keeps the lock, and a
     failure never changes whether step 16 runs. A re-run of `/codeo:close` after step 16 kept the
     lock goes through 13a again and asks again: a yes is a refresh, a no costs one line.
 

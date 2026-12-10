@@ -283,7 +283,7 @@ check_refuses() {
     run_wiki check "$dir/pages.json"
     assert_eq too-big-exit 14 "$rc"
     assert_eq too-big-line "codeo: wiki pages refused — page Home is over 200000 bytes" "$err"
-    jq -n '{summary: "s", pages: [{name: "Home", content: ("a" * 200000)}, {name: "_Sidebar", content: "[[Home]]"}]}' > "$dir/pages.json"
+    jq -n '{summary: "s", pages: [{name: "Home", content: ("a" * 200000)}, {name: "Install", content: "i"}, {name: "_Sidebar", content: "[[Home]]"}]}' > "$dir/pages.json"
     run_wiki check "$dir/pages.json"
     assert_eq at-limit-exit 0 "$rc"
     check_case broken-link '[{"name":"Home","content":"See [[Nowhere]]."},{"name":"_Sidebar","content":"[[Home]]"}]' "page Home links to [[Nowhere]], which is not in the answer"
@@ -407,7 +407,7 @@ touched_ignores_plans_dossiers_and_other_paths() {
     run_wiki touched 7
     assert_eq empty-exit 1 "$rc"
     jq '.docsDir = "documentation"' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
-    printf 'docs/a.md\ndocumentation/plans/p.md\n' > "$GH_FILES"
+    printf 'docs/a.md\ndocs/plans/p.md\n' > "$GH_FILES"
     run_wiki touched 7
     assert_eq other-dir-exit 1 "$rc"
     printf 'documentation/a.md\n' > "$GH_FILES"
@@ -541,7 +541,7 @@ diff_with_nothing_changed_exits_one() {
     cp "$scratch/same.md" "$scratch/ans3/pages.md"
     jq -n '{summary:"s",pages:[{name:"Home",content:"old home\n"},{name:"Old",content:"gone soon\n"},{name:"_Sidebar",content:"old side\n"}]}' > "$scratch/ans3/pages.json"
     run_wiki diff "$scratch/ans3/pages.json" "$cl"
-    assert_eq exit 1 "$rc"
+    assert_eq exit 3 "$rc"
     assert_eq out "wiki: no change" "$out"
     rm -rf "$cl"
 }
@@ -589,7 +589,7 @@ publish_commits_and_pushes_when_confirmed() {
     assert_eq content "how to install" "$(git -C "$wbare" show master:Install.md)"
     # A second clone of the published wiki has nothing to change.
     run_wiki publish "$cl" --confirmed
-    assert_eq again-exit 1 "$rc"
+    assert_eq again-exit 3 "$rc"
     assert_eq again-out "wiki: no change" "$out"
     run_wiki clean "$cl"
 }
@@ -644,6 +644,8 @@ publish_never_invents_an_identity() {
     (cd "$repo" && env -u GIT_AUTHOR_NAME -u GIT_AUTHOR_EMAIL -u GIT_COMMITTER_NAME -u GIT_COMMITTER_EMAIL bash "$script" publish "$cl" --confirmed > "$scratch/o" 2> "$scratch/e") || rc=$?
     assert_eq exit 1 "$rc"
     assert_eq one-line 1 "$(grep -c '^codeo: ' "$scratch/e")"
+    assert_eq cannot-commit "codeo: cannot commit to the wiki clone" "$(cut -c1-38 "$scratch/e")"
+    assert_eq not-no-change "" "$(< "$scratch/o")"
     assert_eq head "$before" "$(wiki_head)"
     rm -rf "$cl"
 }
@@ -696,7 +698,7 @@ publish_retries_a_commit_the_push_refused() {
     assert_eq retry-out "wiki: published 3 page(s) at $(git -C "$wbare" rev-parse --short master)" "$out"
     assert_eq head-moved yes "$([[ "$(wiki_head)" != "$before" ]] && echo yes || echo no)"
     run_wiki publish "$cl" --confirmed
-    assert_eq nothing-left-exit 1 "$rc"
+    assert_eq nothing-left-exit 3 "$rc"
     assert_eq nothing-left-out "wiki: no change" "$out"
     rm -rf "$cl"
 }
@@ -789,7 +791,197 @@ status_reads_a_timeout_or_a_missing_git_as_unknown() {
     assert_eq not-run $'publish=true\nremote=unknown' "$out"
 }
 
-for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_one diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown; do
+manifest_after_a_fresh_stage_lists_no_current_page() {
+    local repo origin dir log
+    new_repo
+    dir="$scratch/man1"
+    log="$scratch/man1.log"
+    : > "$log"
+    run_wiki stage "$dir" --fresh
+    AGY_STUB_LOG=$log run_wiki manifest "$dir"
+    assert_eq exit 0 "$rc"
+    assert_eq head "review: sending to agy (wiki):" "$(head -n1 <<< "$out")"
+    assert_eq has-source "yes" "$([[ "$out" == *"source-readme.md"* && "$out" == *"pages.md"* ]] && echo yes || echo no)"
+    assert_eq no-current "no" "$([[ "$out" == *"current-"* ]] && echo yes || echo no)"
+    assert_eq agy-not-called "" "$(< "$log")"
+}
+
+manifest_lists_current_pages_and_never_pages_json() {
+    local repo origin dir clone
+    new_repo
+    clone=$(mktemp -d -p "$scratch")
+    git -C "$clone" init -q
+    echo "# Home page" > "$clone/Home.md"
+    dir="$scratch/man2"
+    run_wiki stage "$dir" "$clone"
+    echo '{}' > "$dir/pages.json"
+    run_wiki manifest "$dir"
+    assert_eq exit 0 "$rc"
+    assert_eq current "yes" "$([[ "$out" == *"current-Home.md"* ]] && echo yes || echo no)"
+    assert_eq no-pages-json "no" "$([[ "$out" == *"pages.json"* ]] && echo yes || echo no)"
+    mkdir "$scratch/man3"
+    run_wiki manifest "$scratch/man3"
+    assert_eq unstaged-exit 1 "$rc"
+    run_wiki manifest
+    assert_eq usage 2 "$rc"
+}
+
+generate_prints_the_manifest_once() {
+    local repo origin dir
+    new_repo
+    dir="$scratch/gen-once"
+    run_wiki stage "$dir" --fresh
+    AGY_STUB_MODE=pages run_wiki generate "$dir"
+    assert_eq exit 0 "$rc"
+    assert_eq once 1 "$(grep -c '^review: sending to agy' <<< "$err")"
+}
+
+check_refuses_an_answer_lacking_a_listed_page() {
+    local repo origin dir
+    new_repo
+    dir="$scratch/chk-missing"
+    pages_doc '[{"name":"Home","content":"h"},{"name":"_Sidebar","content":"[[Home]]"}]' "$dir"
+    run_wiki check "$dir/pages.json"
+    assert_eq exit 14 "$rc"
+    assert_eq line "codeo: wiki pages refused — the answer lacks the listed page Install" "$err"
+    pages_doc '[{"name":"Home","content":"h [[Install]]"},{"name":"Install","content":"i"},{"name":"_Sidebar","content":"[[Home]]"}]' "$dir"
+    printf '\n## Guidance for this regeneration\n\n- Extra: not a page\n' >> "$dir/pages.md"
+    run_wiki check "$dir/pages.json"
+    assert_eq complete-exit 0 "$rc"
+}
+
+stage_refuses_a_page_list_over_eight_names() {
+    local repo origin dir
+    new_repo
+    set_overlay $'Home: a\nP1: a\nP2: a\nP3: a\nP4: a\nP5: a\nP6: a\nP7: a\n_Sidebar: a'
+    dir="$scratch/stage-big"
+    run_wiki stage "$dir" --fresh
+    assert_eq exit 2 "$rc"
+    assert_eq line "codeo: the wiki page list has 9 pages, more than 8" "$err"
+    set_overlay $'Home: a\nP1: a\nP2: a\nP3: a\nP4: a\nP5: a\nP6: a\n_Sidebar: a'
+    run_wiki stage "$dir" --fresh
+    assert_eq eight-exit 0 "$rc"
+}
+
+touched_leaves_out_the_configured_plans_directory() {
+    local repo origin
+    new_repo
+    jq '.plansDir = "docs/design"' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
+    export GH_FILES="$scratch/files.txt"
+    printf 'docs/design/x.md\ndocs/design/sub/y.md\n' > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq plans-exit 1 "$rc"
+    printf 'docs/plans/x.md\n' > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq old-plans-dir-is-docs 0 "$rc"
+    jq '.docsDir = "." | .plansDir = "design/"' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
+    printf 'design/x.md\n' > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq root-plans-exit 1 "$rc"
+    printf 'guide.md\n' > "$GH_FILES"
+    run_wiki touched 7
+    assert_eq root-docs-exit 0 "$rc"
+}
+
+diff_and_publish_refuse_a_tampered_clone() {
+    local repo origin wbare cl before what
+    new_repo
+    new_wiki
+    before=$(wiki_head)
+    new_answer "$scratch/ans11"
+    for what in pushurl hookspath hook; do
+        cl=$(mktemp -d)
+        run_wiki clone "$cl"
+        case "$what" in
+            pushurl) git -C "$cl" config remote.origin.pushurl "$scratch/elsewhere.git" ;;
+            hookspath) git -C "$cl" config core.hooksPath "$scratch/hooks" ;;
+            hook) printf '#!/bin/sh\ntouch "%s/pwned"\n' "$scratch" > "$cl/.git/hooks/pre-commit"; chmod +x "$cl/.git/hooks/pre-commit" ;;
+        esac
+        run_wiki diff "$scratch/ans11/pages.json" "$cl"
+        assert_eq "diff-exit $what" 2 "$rc"
+        assert_eq "diff-line $what" 1 "$(grep -c '^codeo: ' <<< "$err")"
+        run_wiki publish "$cl" --confirmed
+        assert_eq "publish-exit $what" 2 "$rc"
+        assert_eq "publish-line $what" 1 "$(grep -c '^codeo: ' <<< "$err")"
+        assert_eq "head $what" "$before" "$(wiki_head)"
+        assert_eq "no-hook-ran $what" no "$([[ -e "$scratch/pwned" ]] && echo yes || echo no)"
+        rm -rf "$cl"
+    done
+    # The sample hooks git itself writes are fine.
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    run_wiki diff "$scratch/ans11/pages.json" "$cl"
+    assert_eq samples-ok 0 "$rc"
+    rm -rf "$cl"
+}
+
+diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change() {
+    local repo origin wbare cl
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans12"
+    printf 'garbage' > "$cl/.git/index"
+    run_wiki diff "$scratch/ans12/pages.json" "$cl"
+    assert_eq exit 1 "$rc"
+    assert_eq not-no-change "" "$out"
+    assert_eq one-line 1 "$(grep -c '^codeo: ' <<< "$err")"
+    rm -rf "$cl"
+}
+
+stage_skips_a_nested_skill_file() {
+    local repo origin dir
+    new_repo
+    mkdir -p "$repo/skills/a/b"
+    printf -- '---\nname: deep\ndescription: Nested.\n---\n' > "$repo/skills/a/b/SKILL.md"
+    git -C "$repo" add -A
+    git -C "$repo" commit -q -m nested
+    git -C "$repo" push -q origin main
+    dir="$scratch/stage-nested"
+    run_wiki stage "$dir" --fresh
+    assert_eq exit 0 "$rc"
+    assert_eq left-out "yes" "$([[ "$out" == *"left out: skills/a/b/SKILL.md — "* ]] && echo yes || echo no)"
+    assert_eq no-nested-source "$(printf 'pages.md\nsource-docs-alpha.md\nsource-docs-beta.md\nsource-readme.md\nsource-skill-bar.md\nsource-skill-foo.md')" "$(ls "$dir")"
+}
+
+stage_reads_a_folded_description() {
+    local repo origin dir
+    new_repo
+    printf -- '---\nname: folded\ndescription: >\n  First part of it,\n  second part.\nmodel: sonnet\n---\n\nBody.\n' > "$repo/skills/foo/SKILL.md"
+    printf -- '---\nname: literal\ndescription: |-\n  Line one\n  line two\n---\n' > "$repo/skills/bar/SKILL.md"
+    git -C "$repo" add -A
+    git -C "$repo" commit -q -m folded
+    git -C "$repo" push -q origin main
+    dir="$scratch/stage-folded"
+    run_wiki stage "$dir" --fresh
+    assert_eq exit 0 "$rc"
+    assert_eq folded $'name: folded\ndescription: First part of it, second part.' "$(cat "$dir/source-skill-foo.md")"
+    assert_eq literal $'name: literal\ndescription: Line one line two' "$(cat "$dir/source-skill-bar.md")"
+}
+
+check_names_a_missing_iconv() {
+    local repo origin dir mirror
+    new_repo
+    dir="$scratch/chk-iconv"
+    pages_doc '[{"name":"Home","content":"h [[Install]]"},{"name":"Install","content":"i"},{"name":"_Sidebar","content":"[[Home]]"}]' "$dir"
+    mirror=$(path_without "$scratch/no-iconv" iconv)
+    PATH="$mirror" run_wiki check "$dir/pages.json"
+    assert_eq exit 1 "$rc"
+    assert_eq line "codeo: iconv is not installed; wiki.sh check needs it to read the answer" "$err"
+}
+
+clean_names_what_it_accepts() {
+    local repo origin
+    new_repo
+    run_wiki clean "$repo/inner-missing"
+    mkdir -p "$repo/inner"
+    run_wiki clean "$repo/inner"
+    assert_eq exit 2 "$rc"
+    assert_eq line "yes" "$([[ "$err" == *"not a directory directly under "* ]] && echo yes || echo no)"
+}
+
+for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_one diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts; do
     case_desc=$c
     "$c"
 done

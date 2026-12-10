@@ -4,7 +4,7 @@ agy, the Antigravity CLI, as an optional second reviewer beside Claude at four r
 
 [README](../README.md)
 
-> **Status:** current. It describes `scripts/review.sh` and the four skills that call it. agy only ever reviews; running whole skills on agy is not built (see [Deferred work](#deferred-work)). The `wiki` point, called by `/codeo:wiki` and step 13a of `/codeo:close`, asks agy for pages and not for findings ([the generated user wiki](wiki.md)).
+> **Status:** current. It describes `scripts/review.sh` and the skills and scripts that call it. agy only ever reviews; running whole skills on agy is not built (see [Deferred work](#deferred-work)). The `wiki` point, called by `/codeo:wiki` and step 13a of `/codeo:close`, asks agy for pages and not for findings ([the generated user wiki](wiki.md)).
 
 ## Contents
 
