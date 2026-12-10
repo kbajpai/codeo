@@ -554,7 +554,7 @@ is the container the message names.
     request's number from step 1's lookup: exit 1, say nothing and go on; exit 2, one `codeo:`
     line and go on; exit 0, ask in one message: "The merged change touched the docs. Refresh the
     wiki? (it takes a few minutes; a first publish is better run with `/codeo:wiki`)". On a yes,
-    read `${CLAUDE_PLUGIN_ROOT}/skills/wiki/SKILL.md` and follow its workflow preamble and steps 1-9 in place, EXCEPT the closing block at the end of its step 9: this skill's own step 17 block replaces it, and no closing block is printed mid-close. A no, or no answer, runs nothing
+    read `${CLAUDE_PLUGIN_ROOT}/skills/wiki/SKILL.md` and follow its workflow preamble except its role check, and steps 1-9, in place: this skill's own role guard has already passed, so the wiki skill's `wiki/role-guard` point is not fetched or run from here (`/codeo:wiki` run by hand keeps its home-only role check). Also EXCEPT the closing block at the end of its step 9: this skill's own step 17 block replaces it, and no closing block is printed mid-close. A no, or no answer, runs nothing
     and prints one line: `codeo: wiki not refreshed — run /codeo:wiki when you want it`.
     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <clone>`,
     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" clean <stage>`,

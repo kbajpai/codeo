@@ -1091,10 +1091,10 @@ diff_and_publish_refuse_a_wiki_that_moved_since_the_clone() {
     new_answer "$scratch/ans14"
     run_wiki diff "$scratch/ans14/pages.json" "$cl"
     assert_eq diff-exit 2 "$rc"
-    assert_eq diff-line "codeo: the wiki clone moved or the wiki changed since it was cloned — run /codeo:wiki again" "$err"
+    assert_eq diff-line "codeo: the wiki clone moved or the wiki changed since it was cloned" "$err"
     run_wiki publish "$cl" --confirmed
     assert_eq publish-exit 2 "$rc"
-    assert_eq publish-line "codeo: the wiki clone moved or the wiki changed since it was cloned — run /codeo:wiki again" "$err"
+    assert_eq publish-line "codeo: the wiki clone moved or the wiki changed since it was cloned" "$err"
     assert_eq head "$before" "$(wiki_head)"
     rm -rf "$cl"
 }
@@ -1700,7 +1700,7 @@ fingerprint_is_stable_when_nothing_changes() {
     run_wiki fingerprint "$scratch/fp-a" "$dir"
     run_wiki fingerprint "$scratch/fp-b" "$dir"
     assert_eq same "$(< "$scratch/fp-a")" "$(< "$scratch/fp-b")"
-    assert_eq lines 15 "$(wc -l < "$scratch/fp-a" | tr -d ' ')"
+    assert_eq lines 16 "$(wc -l < "$scratch/fp-a" | tr -d ' ')"
     rm -rf "$dir"
 }
 
@@ -1734,7 +1734,7 @@ publish_refuses_pages_other_than_the_diff_showed() {
     echo "unseen text" >> "$cl/Home.md"
     run_wiki publish "$cl" --confirmed --tree "$tree"
     assert_eq changed-exit 2 "$rc"
-    assert_eq changed-line "codeo: the wiki clone no longer holds the pages the diff showed — run /codeo:wiki again" "$err"
+    assert_eq changed-line "codeo: the wiki clone no longer holds the pages the diff showed" "$err"
     assert_eq changed-head "$before" "$(wiki_head)"
     # No tree at all.
     run_wiki publish "$cl" --confirmed
@@ -2009,7 +2009,8 @@ fingerprint_prints_its_lines_and_check_takes_them_as_text() {
     run_wiki fingerprint-check - "$dir" < "$scratch/fp-t"
     assert_eq stdin-exit 0 "$rc"
     assert_eq stdin-silent "" "$out$err"
-    run_wiki fingerprint-check --baseline-text "${text/$'\nstatus\t'/$'\nstatus\t0'}" "$dir"
+    printf 'x\n' >> "$repo/README.md"
+    run_wiki fingerprint-check --baseline-text "$text" "$dir"
     assert_eq text-changed-exit 22 "$rc"
     assert_eq text-changed-line "codeo: agy changed the repository's working tree outside its scratch copy" "$err"
     run_wiki fingerprint-check --baseline-text "" "$dir"
@@ -2205,7 +2206,168 @@ stage_refuses_a_page_list_name_outside_the_ascii_set() {
     assert_eq ascii-exit 0 "$rc"
 }
 
-for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so clone_names_any_other_ls_remote_failure declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_three diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts diff_and_publish_refuse_a_clone_that_was_planted_in diff_and_publish_refuse_a_wiki_that_moved_since_the_clone diff_and_publish_name_an_unreachable_remote generate_cannot_plant_what_the_fresh_clone_would_push publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean stage_names_a_failed_archive publish_names_a_failed_add stage_counts_the_sidebar_toward_the_cap touched_with_an_empty_plans_directory_still_offers check_refuses_control_characters_in_page_content diff_and_publish_refuse_a_clone_on_another_branch publish_pushes_to_the_branch_the_remote_head_names diff_and_publish_refuse_changes_beyond_top_level_pages diff_shows_text_whatever_the_clone_attributes_say diff_and_publish_accept_page_names_with_spaces_and_accents diff_and_publish_refuse_a_planted_rename diff_names_a_refused_path_without_control_characters diff_and_publish_refuse_a_planted_replace_ref_and_what_hides_one clone_keeps_the_engineers_template_hooks_out diff_writes_the_whole_diff_to_a_file_with_out diff_with_nothing_changed_writes_no_out_file stage_refuses_a_page_list_without_home check_does_not_read_links_inside_code check_refuses_bidirectional_controls touched_refuses_when_the_docs_setting_cannot_be_read publish_names_git_own_commit_failure diff_and_publish_accept_the_clone_products_of_other_setups diff_and_publish_refuse_a_worktree_config check_accepts_joiners_and_handles_fences_as_documented fingerprint_is_stable_when_nothing_changes fingerprint_check_names_what_agy_changed fingerprint_check_needs_its_file_and_the_stage publish_refuses_pages_other_than_the_diff_showed publish_runs_no_global_hook diff_and_publish_refuse_a_rewritten_push_url clone_names_its_remote_origin_whatever_git_is_configured_to stage_keeps_docs_with_accents_and_spaces touched_exits_two_when_the_config_cannot_be_read_and_one_when_not_touched diff_prints_no_color_whatever_git_is_configured_to publish_counts_a_push_the_remote_took_although_git_failed publish_counts_the_pages_that_changed diff_notes_a_page_of_another_format_beside_a_generated_one fingerprint_ignores_the_refs_git_updates_by_itself fingerprint_prints_its_lines_and_check_takes_them_as_text fingerprint_fails_when_git_cannot_read_the_project fingerprint_follows_worktrees_includes_and_the_system_config push_url_ok_accepts_the_same_wiki_and_refuses_any_other diff_and_publish_accept_a_push_url_over_ssh_for_the_same_wiki diff_and_publish_refuse_a_push_url_for_another_host_or_wiki stage_names_the_symlinks_and_whitespace_names_it_leaves_out stage_refuses_a_page_list_name_outside_the_ascii_set; do
+fingerprint_ends_with_a_digest_of_its_other_lines() {
+    local repo origin dir want
+    new_repo
+    dir=$(mktemp -d)
+    run_wiki stage "$dir" --fresh
+    run_wiki fingerprint "$scratch/fp-d" "$dir"
+    assert_eq exit 0 "$rc"
+    assert_eq lines 16 "$(wc -l <<< "$out" | tr -d ' ')"
+    assert_eq last-key digest "$(tail -n1 <<< "$out" | cut -f1)"
+    want=$(head -n15 <<< "$out" | sha256sum | cut -d' ' -f1)
+    assert_eq digest-value "$want" "$(tail -n1 <<< "$out" | cut -f2)"
+    assert_eq file-holds-the-digest "$out" "$(< "$scratch/fp-d")"
+    rm -rf "$dir"
+}
+
+fingerprint_check_refuses_a_baseline_it_cannot_read() {
+    local repo origin dir text spaced truncated typo first
+    new_repo
+    dir=$(mktemp -d)
+    run_wiki stage "$dir" --fresh
+    run_wiki fingerprint "$scratch/fp-u" "$dir"
+    text=$out
+    run_wiki fingerprint-check --baseline-text "nonsense" "$dir"
+    assert_eq nonsense-exit 2 "$rc"
+    assert_eq nonsense-one-line 1 "$(wc -l <<< "$err" | tr -d ' ')"
+    assert_eq nonsense-prefix "codeo: " "${err:0:7}"
+    assert_eq nonsense-out "" "$out"
+    truncated=$(head -n7 <<< "$text")
+    run_wiki fingerprint-check --baseline-text "$truncated" "$dir"
+    assert_eq truncated-exit 2 "$rc"
+    assert_eq truncated-one-line 1 "$(wc -l <<< "$err" | tr -d ' ')"
+    # The lines are the same with spaces for the tabs, even a run of them; the digest line is part of them.
+    spaced=$(sed -e 's/\t/ /' <<< "$text")
+    run_wiki fingerprint-check --baseline-text "$spaced" "$dir"
+    assert_eq spaced-exit 0 "$rc"
+    assert_eq spaced-silent "" "$out$err"
+    spaced=$(sed -e 's/\t/   /' <<< "$text")
+    run_wiki fingerprint-check --baseline-text "$spaced" "$dir"
+    assert_eq wide-spaced-exit 0 "$rc"
+    # A baseline without its digest line is complete too.
+    run_wiki fingerprint-check --baseline-text "$(head -n15 <<< "$text")" "$dir"
+    assert_eq no-digest-exit 0 "$rc"
+    # A complete file baseline and the standard input still work.
+    run_wiki fingerprint-check "$scratch/fp-u" "$dir"
+    assert_eq file-exit 0 "$rc"
+    run_wiki fingerprint-check - "$dir" < "$scratch/fp-u"
+    assert_eq stdin-exit 0 "$rc"
+    # A duplicate key, an unknown key and a value that is not 64 hex characters are each unreadable.
+    run_wiki fingerprint-check --baseline-text "$text"$'\n'"$(sed -n 3p <<< "$text")" "$dir"
+    assert_eq duplicate-exit 2 "$rc"
+    run_wiki fingerprint-check --baseline-text "$text"$'\nextra\t'"$(printf '0%.0s' {1..64})" "$dir"
+    assert_eq unknown-exit 2 "$rc"
+    run_wiki fingerprint-check --baseline-text "${text/$'\nstatus\t'/$'\nstatus\t0'}" "$dir"
+    assert_eq long-value-exit 2 "$rc"
+    run_wiki fingerprint-check --baseline-text "$(sed -e 's/^refs\t.*/refs\tnothex/' <<< "$text")" "$dir"
+    assert_eq short-value-exit 2 "$rc"
+    # A one-character typo in a hash, with the digest line present, is a mistyped baseline, not a change.
+    first=$(sed -n 1p <<< "$text")
+    typo=${text/$first/${first%?}$([[ "${first: -1}" == a ]] && echo b || echo a)}
+    run_wiki fingerprint-check --baseline-text "$typo" "$dir"
+    assert_eq typo-exit 2 "$rc"
+    assert_eq typo-line "codeo: the baseline was mistyped — its digest line does not match its other lines (the baseline text)" "$err"
+    # A real change is still 22, on the printed lines and on the same lines retyped with spaces.
+    printf 'x\n' >> "$repo/README.md"
+    run_wiki fingerprint-check --baseline-text "$text" "$dir"
+    assert_eq changed-exit 22 "$rc"
+    assert_eq changed-line "codeo: agy changed the repository's working tree outside its scratch copy" "$err"
+    run_wiki fingerprint-check --baseline-text "$(sed -e 's/\t/ /' <<< "$text")" "$dir"
+    assert_eq changed-spaced-exit 22 "$rc"
+    assert_eq changed-spaced-line "codeo: agy changed the repository's working tree outside its scratch copy" "$err"
+    rm -rf "$dir"
+}
+
+fingerprint_leaves_out_the_one_permission_prompt_file() {
+    local repo origin dir
+    new_repo
+    dir=$(mktemp -d)
+    run_wiki stage "$dir" --fresh
+    run_wiki fingerprint "$scratch/fp-c" "$dir"
+    # A "don't ask again" answer writes this file into the project, with no agy involved.
+    mkdir -p "$repo/.claude"
+    printf '{}\n' > "$repo/.claude/settings.local.json"
+    run_wiki fingerprint-check "$scratch/fp-c" "$dir"
+    assert_eq settings-local-exit 0 "$rc"
+    assert_eq settings-local-silent "" "$out$err"
+    printf '{"x":1}\n' > "$repo/.claude/settings.local.json"
+    run_wiki fingerprint-check "$scratch/fp-c" "$dir"
+    assert_eq settings-local-edited-exit 0 "$rc"
+    # Any other file under .claude, or anywhere, still counts.
+    printf 'x\n' > "$repo/.claude/other.json"
+    run_wiki fingerprint-check "$scratch/fp-c" "$dir"
+    assert_eq other-claude-exit 22 "$rc"
+    assert_eq other-claude-line "codeo: agy changed the repository's working tree outside its scratch copy" "$err"
+    rm -f "$repo/.claude/other.json"
+    printf 'x\n' > "$repo/stray.txt"
+    run_wiki fingerprint-check "$scratch/fp-c" "$dir"
+    assert_eq stray-exit 22 "$rc"
+    rm -rf "$dir"
+}
+
+publish_says_the_outcome_is_unknown_when_the_push_and_the_question_both_fail() {
+    local repo origin wbare cl before shim_dir
+    new_repo
+    new_wiki
+    before=$(wiki_head)
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans-unknown"
+    run_wiki diff "$scratch/ans-unknown/pages.json" "$cl"
+    # A push that fails, and a remote that then does not answer ls-remote.
+    shim_dir=$(mktemp -d -p "$scratch")
+    printf '#!/usr/bin/env bash\nreal=%s\nmarker=%s/pushed\nfor a in "$@"; do\n    if [[ "$a" == push ]]; then : > "$marker"; echo "connection reset" >&2; exit 1; fi\n    if [[ "$a" == ls-remote && -e "$marker" ]]; then echo "no answer" >&2; exit 1; fi\ndone\nexec "$real" "$@"\n' "$(command -v git)" "$shim_dir" > "$shim_dir/git"
+    chmod +x "$shim_dir/git"
+    PATH="$shim_dir:$PATH" run_wiki publish "$cl" --confirmed
+    assert_eq exit 21 "$rc"
+    assert_eq out "" "$out"
+    assert_eq one-line 1 "$(wc -l <<< "$err" | tr -d ' ')"
+    assert_eq line "codeo: the wiki push failed and the wiki could not be asked what it holds, so the outcome is unknown; the wiki may have been updated, so check the wiki on GitHub before running /codeo:wiki again" "$err"
+    assert_eq remote-unchanged "$before" "$(wiki_head)"
+    # The commit stays, so a wiki that did take it is not committed to twice from a clone at the old head.
+    assert_eq commit-kept "docs(wiki): refresh from main at $(git -C "$repo" rev-parse --short origin/main)" "$(git -C "$cl" log -1 --format=%s)"
+    rm -rf "$cl"
+}
+
+stage_names_a_page_whose_staged_name_is_taken() {
+    local repo origin dir
+    new_repo
+    echo "# One" > "$repo/docs/A B.md"
+    echo "# Two" > "$repo/docs/A-B.md"
+    mkdir -p "$repo/skills/x y" "$repo/skills/x-y"
+    printf -- '---\nname: x y\ndescription: First.\n---\n' > "$repo/skills/x y/SKILL.md"
+    printf -- '---\nname: x-y\ndescription: Second.\n---\n' > "$repo/skills/x-y/SKILL.md"
+    git -C "$repo" add -A
+    git -C "$repo" commit -q -m names
+    git -C "$repo" push -q origin main
+    dir="$scratch/stage-taken"
+    run_wiki stage "$dir" --fresh
+    assert_eq exit 0 "$rc"
+    assert_eq docs-line 1 "$(grep -cxF 'left out: docs/A-B.md (same staged name as docs/A B.md)' <<< "$out")"
+    assert_eq skill-line 1 "$(grep -cxF 'left out: skills/x-y/SKILL.md (same staged name as skills/x y/SKILL.md)' <<< "$out")"
+    assert_eq first-kept "# One" "$(< "$dir/source-docs-A-B.md")"
+    assert_eq only-the-dossier-besides 3 "$(grep -c '^left out: ' <<< "$out")"
+}
+
+diff_and_publish_say_when_the_wiki_setting_is_not_valid() {
+    local repo origin wbare cl
+    new_repo
+    new_wiki
+    cl=$(mktemp -d)
+    run_wiki clone "$cl"
+    new_answer "$scratch/ans-bad-setting"
+    jq '.wiki = {publish: "yes"}' "$repo/.codeo/config.json" > "$scratch/c" && cp "$scratch/c" "$repo/.codeo/config.json"
+    run_wiki diff "$scratch/ans-bad-setting/pages.json" "$cl"
+    assert_eq diff-exit 2 "$rc"
+    assert_eq diff-line "codeo: wiki.publish must be true or false" "$err"
+    run_wiki publish "$cl" --confirmed --tree 0123456789012345678901234567890123456789
+    assert_eq publish-exit 2 "$rc"
+    assert_eq publish-line "codeo: wiki.publish must be true or false" "$err"
+    rm -rf "$cl"
+}
+
+for c in settings_publish_defaults_to_false settings_publish_true settings_refuses_a_publish_that_is_not_a_boolean stage_writes_the_sources_and_the_page_list stage_uses_the_overlay_page_list stage_reads_origin_not_the_working_tree stage_copies_the_wiki_clone_pages stage_usage_errors generate_runs_the_review_and_writes_pages_json generate_passes_review_exits_through generate_refuses_a_directory_that_was_not_staged check_accepts_the_stub_pages_with_a_sidebar check_refuses check_accepts_a_link_whose_label_or_page_side_names_a_page stale_pages_json_does_not_survive check_ignores_guidance_lines_when_listing_pages check_refuses_invalid_utf8_and_other_documents touched_when_a_docs_page_is_in_the_list touched_ignores_plans_dossiers_and_other_paths touched_reports_an_unreadable_list clone_checks_out_the_wiki clone_of_a_missing_wiki_says_so clone_names_any_other_ls_remote_failure declining_leaves_the_wiki_untouched diff_mirrors_the_answer_into_the_clone diff_with_nothing_changed_exits_three diff_refuses_what_check_refuses_before_writing publish_commits_and_pushes_when_confirmed publish_without_confirmed_pushes_nothing publish_reports_a_refused_push publish_never_invents_an_identity clean_refuses_anything_but_a_temp_directory publish_retries_a_commit_the_push_refused diff_and_publish_refuse_a_clone_of_another_repository touched_with_the_project_root_as_docs_counts_only_markdown_pages status_prints_publish_and_remote_and_exits_zero status_reads_a_bad_publish_as_false_and_exits_zero status_makes_no_network_call_when_publish_is_false status_reads_a_timeout_or_a_missing_git_as_unknown manifest_after_a_fresh_stage_lists_no_current_page manifest_lists_current_pages_and_never_pages_json generate_prints_the_manifest_once check_refuses_an_answer_lacking_a_listed_page stage_refuses_a_page_list_over_eight_names touched_leaves_out_the_configured_plans_directory diff_and_publish_refuse_a_tampered_clone diff_reports_an_unreadable_clone_as_a_failure_not_as_no_change stage_skips_a_nested_skill_file stage_reads_a_folded_description check_names_a_missing_iconv clean_names_what_it_accepts diff_and_publish_refuse_a_clone_that_was_planted_in diff_and_publish_refuse_a_wiki_that_moved_since_the_clone diff_and_publish_name_an_unreachable_remote generate_cannot_plant_what_the_fresh_clone_would_push publish_restores_the_clone_when_the_push_fails_so_a_retry_starts_clean stage_names_a_failed_archive publish_names_a_failed_add stage_counts_the_sidebar_toward_the_cap touched_with_an_empty_plans_directory_still_offers check_refuses_control_characters_in_page_content diff_and_publish_refuse_a_clone_on_another_branch publish_pushes_to_the_branch_the_remote_head_names diff_and_publish_refuse_changes_beyond_top_level_pages diff_shows_text_whatever_the_clone_attributes_say diff_and_publish_accept_page_names_with_spaces_and_accents diff_and_publish_refuse_a_planted_rename diff_names_a_refused_path_without_control_characters diff_and_publish_refuse_a_planted_replace_ref_and_what_hides_one clone_keeps_the_engineers_template_hooks_out diff_writes_the_whole_diff_to_a_file_with_out diff_with_nothing_changed_writes_no_out_file stage_refuses_a_page_list_without_home check_does_not_read_links_inside_code check_refuses_bidirectional_controls touched_refuses_when_the_docs_setting_cannot_be_read publish_names_git_own_commit_failure diff_and_publish_accept_the_clone_products_of_other_setups diff_and_publish_refuse_a_worktree_config check_accepts_joiners_and_handles_fences_as_documented fingerprint_is_stable_when_nothing_changes fingerprint_check_names_what_agy_changed fingerprint_check_needs_its_file_and_the_stage publish_refuses_pages_other_than_the_diff_showed publish_runs_no_global_hook diff_and_publish_refuse_a_rewritten_push_url clone_names_its_remote_origin_whatever_git_is_configured_to stage_keeps_docs_with_accents_and_spaces touched_exits_two_when_the_config_cannot_be_read_and_one_when_not_touched diff_prints_no_color_whatever_git_is_configured_to publish_counts_a_push_the_remote_took_although_git_failed publish_counts_the_pages_that_changed diff_notes_a_page_of_another_format_beside_a_generated_one fingerprint_ignores_the_refs_git_updates_by_itself fingerprint_prints_its_lines_and_check_takes_them_as_text fingerprint_fails_when_git_cannot_read_the_project fingerprint_follows_worktrees_includes_and_the_system_config push_url_ok_accepts_the_same_wiki_and_refuses_any_other diff_and_publish_accept_a_push_url_over_ssh_for_the_same_wiki diff_and_publish_refuse_a_push_url_for_another_host_or_wiki stage_names_the_symlinks_and_whitespace_names_it_leaves_out stage_refuses_a_page_list_name_outside_the_ascii_set fingerprint_ends_with_a_digest_of_its_other_lines fingerprint_check_refuses_a_baseline_it_cannot_read fingerprint_leaves_out_the_one_permission_prompt_file publish_says_the_outcome_is_unknown_when_the_push_and_the_question_both_fail stage_names_a_page_whose_staged_name_is_taken diff_and_publish_say_when_the_wiki_setting_is_not_valid; do
     case_desc=$c
     "$c"
 done

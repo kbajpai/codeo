@@ -35,7 +35,15 @@ grep -qxF -- "$want" "$skill" || check_fail "the Engine cue line is not the one 
 
 # Scripts are called one way only, and the skill names no script path outside that form.
 # The one other form is step 4's direct sha256sum of the three scripts the detector itself relies on.
-stripped=$(sed -E 's#bash "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[A-Za-z0-9_.-]+\.sh"##g; s#sha256sum "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/wiki\.sh" "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/review\.sh" "\$\{CLAUDE_PLUGIN_ROOT\}/lib/env\.sh"##g' "$skill")
+# (or the same three paths under shasum -a 256, which stands in for sha256sum where that is missing).
+hash_form='(sha256sum|shasum -a 256) "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/wiki\.sh" "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/review\.sh" "\$\{CLAUDE_PLUGIN_ROOT\}/lib/env\.sh"'
+strip_forms() { sed -E 's#bash "\$\{CLAUDE_PLUGIN_ROOT\}/scripts/[A-Za-z0-9_.-]+\.sh"##g; s#'"$hash_form"'##g'; }
+stripped=$(strip_forms < "$skill")
+# The allowance is exactly those forms: other scripts, other paths or another hasher stay visible to the check below.
+for bad in 'shasum -a 256 "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/other.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"' 'shasum -a 256 "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh"' 'sha1sum "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"'; do
+    grep -qE 'scripts/[A-Za-z0-9_.-]+\.sh' <<<"$(strip_forms <<<"$bad")" || check_fail "the hash-form allowance lets through: $bad"
+done
+grep -qE 'scripts/[A-Za-z0-9_.-]+\.sh' <<<"$(strip_forms <<<'shasum -a 256 "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"')" && check_fail "the shasum form is not allowed" || true
 ! grep -qE 'scripts/[A-Za-z0-9_.-]+\.sh' <<<"$stripped" || check_fail "a script is named outside the bash \"\${CLAUDE_PLUGIN_ROOT}/scripts/...\" form"
 grep -qF 'bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh"' "$skill" || check_fail "the skill does not call wiki.sh"
 
@@ -67,7 +75,9 @@ need "$s4" "step 4" 'wiki.sh" generate' 'run_in_background' 'completion notice' 
 # agy is unconfined: what it could change outside its scratch copy is fingerprinted before generate and checked right after.
 need "$s4" "step 4" 'wiki.sh" fingerprint <scratch>/fingerprint <stage>' 'wiki.sh" fingerprint-check --baseline-text "<the printed lines>" <stage>' 'Exit 22' 'stop' 'nothing is published'
 # The detector is itself in agy's reach: the printed baseline stays in context and the scripts are hashed in the skill, before and after.
+need "$s4" "step 4" 'shasum -a 256 "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"' 'in place of `sha256sum` when' 'the digest line'
 need "$s4" "step 4" 'keep the printed lines in context' 'sha256sum "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"' 'run that' 'compare the two outputs yourself'
+need "$(sed -n '/^## Workflow/,/^The scripts/p' "$skill")" "the preamble" '`/codeo:close` runs these steps in place, its own role check stands in for this one'
 need "$s5" "step 5" 'wiki.sh" check' 'pages.json' 'Exit 14'
 need "$s6" "step 6" 'wiki.sh" diff' 'wiki: no change'
 need "$s7" "step 7" 'source-' 'do not support' 'page' 'never edits'

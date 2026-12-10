@@ -9,6 +9,7 @@
 #                                   the working tree: source-readme.md, source-docs-<name>.md (the docs
 #                                   dir's top-level pages), source-skill-<name>.md (a skill's name and
 #                                   description) and pages.md (the page list; a list without Home is refused, exit 2).
+#                                   Two files that map to one staged name: the later is printed "left out: <path> (same staged name as <other>)".
 #                                   With <clone>, an existing wiki
 #                                   clone, each of its pages is copied to current-<Page>.md; --fresh copies
 #                                   none. A file the review input guard refuses is printed as
@@ -27,9 +28,14 @@
 #                                   and info/attributes and exclude, the global git config files (~/.gitconfig, the XDG one,
 #                                   /etc/gitconfig), the whole plugin root (CLAUDE_PLUGIN_ROOT, else where this script
 #                                   lives; every entry's path, mode and content or link target, .git left out) and the
-#                                   stage's pages.md and source-*.md and current-*.md. The skill takes it right before generate.
-#   wiki.sh fingerprint-check <before-file> <stage>
-#                                   recompute and compare with the file fingerprint wrote: exit 0 and silent when nothing
+#                                   stage's pages.md and source-*.md and current-*.md. The status item leaves out the one file
+#                                   .claude/settings.local.json (a permission prompt writes it). Every value is 64 hex digits; the
+#                                   last line is "digest<TAB><sha256 of the lines before it>". The skill takes it right before generate.
+#   wiki.sh fingerprint-check <before-file | - | --baseline-text <text>> <stage>
+#                                   recompute and compare with the lines fingerprint wrote: a baseline that does not hold every key
+#                                   exactly once with a 64-hex value (a run of spaces or tabs between them), or holds another key, is
+#                                   exit 2 and one "codeo:" line; a digest line that does not match the others is exit 2 "the baseline
+#                                   was mistyped". Otherwise exit 0 and silent when nothing
 #                                   differs; otherwise one line "codeo: agy changed <the first item that differs> outside its
 #                                   scratch copy" and exit 22. The skill runs it right after generate and publishes nothing on 22.
 #   wiki.sh check <pages.json>      exit 0 silent when the pages document may be written; otherwise exit 14 and
@@ -51,8 +57,9 @@
 #                                   (also written to <file>.tree with --out); publish --tree takes it. Exit 0 when something
 #                                   changed, else 3 and "wiki: no change";
 #                                   any other failure is exit 1 with a "codeo:" line.
-#                                   Writes nothing outside the clone (and the --out files) and nothing under its .git but the
-#                                   index (intent-to-add entries for new pages) and the objects of the pages (blobs and trees).
+#                                   Writes nothing outside the clone (and the --out files), a temporary index under $TMPDIR that
+#                                   is removed afterwards, and nothing under the clone's .git but its index (intent-to-add entries
+#                                   for new pages) and the objects of the pages (blobs and trees).
 #                                   Before anything is written it verifies the clone (diff and publish alike): its
 #                                   config holds only an allow-list of keys, it has no hook, no graft and no alternate
 #                                   object store, its refs are only its branch and origin's, and its HEAD is the commit
@@ -69,7 +76,9 @@
 #                                   "wiki: no change". A commit that fails (no git identity) exits 1 with
 #                                   "codeo: cannot commit …". A refused push exits 21 and undoes the commit, keeping
 #                                   the pages, so the clone is at the wiki's head again; a push the remote took although
-#                                   git reported a failure (the wiki's head is the commit) counts as published.
+#                                   git reported a failure (the wiki's head is the commit) counts as published. A failed push
+#                                   followed by a failed ls-remote leaves the outcome unknown: exit 21, one line saying the wiki
+#                                   may have been updated, and the commit is kept.
 #   wiki.sh push-url-ok <fetch-url> <push-url>
 #                                   exit 0 when the push URL is the fetch URL's own owner/name.wiki on github.com over https, scp-like
 #                                   ssh or ssh://, else exit 1 (the comparison diff and publish make; here to be tested alone).
@@ -159,6 +168,11 @@ page_list() {
     esac
 }
 
+# taken_by <taken lines> <staged file>: the repo path already staged under that name, or nothing.
+taken_by() {
+    awk -F'\t' -v d="$2" '$1 == d { print $2; exit }' <<< "$1"
+}
+
 stage() {
     local dir='' clone='' fresh=0 arg
     for arg in "$@"; do
@@ -218,6 +232,8 @@ stage() {
     fi
 
     mkdir -p "$dir"
+    # taken: "<staged file>\t<repo path>" lines, so two paths that map to one staged name are noticed.
+    local taken='' dest was
     rm -f -- "$dir"/source-*.md "$dir"/current-*.md "$dir"/pages.md "$dir"/pages.json
     local f
     for path in "${want[@]}"; do
@@ -236,15 +252,31 @@ stage() {
                     printf 'left out: %s — %s\n' "$path" "is not a top-level skill"
                     continue
                 fi
+                dest=$dir/source-skill-${name//[[:space:]]/-}.md
+                was=$(taken_by "$taken" "$dest")
+                if [[ -n "$was" ]]; then
+                    printf 'left out: %s (same staged name as %s)\n' "$path" "$was"
+                    continue
+                fi
                 skill_facts "$f" > "$tree/skill-facts.md"
                 # The guard sees the original file; the facts file is derived from it.
                 stage_file "$f" "$path" "$tree/skill-guard.md"
-                [[ ! -f "$tree/skill-guard.md" ]] || cp -- "$tree/skill-facts.md" "$dir/source-skill-${name//[[:space:]]/-}.md"
+                if [[ -f "$tree/skill-guard.md" ]]; then
+                    cp -- "$tree/skill-facts.md" "$dest"
+                    taken+=$dest$'\t'$path$'\n'
+                fi
                 rm -f -- "$tree/skill-guard.md"
                 ;;
             *)
                 name=$(basename -- "$path" .md)
-                stage_file "$f" "$path" "$dir/source-docs-${name//[[:space:]]/-}.md"
+                dest=$dir/source-docs-${name//[[:space:]]/-}.md
+                was=$(taken_by "$taken" "$dest")
+                if [[ -n "$was" ]]; then
+                    printf 'left out: %s (same staged name as %s)\n' "$path" "$was"
+                    continue
+                fi
+                stage_file "$f" "$path" "$dest"
+                [[ ! -f "$dest" ]] || taken+=$dest$'\t'$path$'\n'
                 ;;
         esac
     done
@@ -540,7 +572,9 @@ require_clone() {
         echo "codeo: not a wiki clone: $1" >&2
         exit 2
     }
-    want=$(settings | sed -n 's/^remote=//p')
+    # settings prints its own one line and exits 2 when wiki.publish is not a boolean (or the repo is not named); that is the answer.
+    want=$(settings) || exit "$?"
+    want=$(sed -n 's/^remote=//p' <<< "$want")
     have=$(git -C "$1" config --get remote.origin.url 2> /dev/null || true)
     [[ "$have" == "$want" ]] || {
         echo "codeo: $1 is not a clone of this project's wiki ($want)" >&2
@@ -616,11 +650,11 @@ require_clone() {
     done < <(git -C "$1" for-each-ref --format='%(refname)')
     cur=$(git -C "$1" symbolic-ref --short -q HEAD 2> /dev/null || true)
     [[ "$cur" == "$remote_branch" ]] || {
-        echo "codeo: the wiki clone is on ${cur:-no branch}, not the wiki's own branch $remote_branch — run /codeo:wiki again" >&2
+        echo "codeo: the wiki clone is on ${cur:-no branch}, not the wiki's own branch $remote_branch" >&2
         exit 2
     }
     [[ "$have" == "$remote_sha" ]] || {
-        echo "codeo: the wiki clone moved or the wiki changed since it was cloned — run /codeo:wiki again" >&2
+        echo "codeo: the wiki clone moved or the wiki changed since it was cloned" >&2
         exit 2
     }
 }
@@ -724,14 +758,14 @@ publish() {
     }
     clone_tree "$clone"
     [[ "$clone_tree_id" == "$tree_want" ]] || {
-        echo "codeo: the wiki clone no longer holds the pages the diff showed — run /codeo:wiki again" >&2
+        echo "codeo: the wiki clone no longer holds the pages the diff showed" >&2
         exit 2
     }
     git -C "$clone" add -A || codeo_die "cannot stage the pages in the wiki clone"
     # The tree of the clone's real index, the one the commit takes, so what is committed is what the diff showed.
     clone_tree_id=$(git -C "$clone" write-tree 2> /dev/null) || codeo_die "cannot read the tree of the wiki clone $clone"
     [[ "$clone_tree_id" == "$tree_want" ]] || {
-        echo "codeo: the wiki clone no longer holds the pages the diff showed — run /codeo:wiki again" >&2
+        echo "codeo: the wiki clone no longer holds the pages the diff showed" >&2
         exit 2
     }
     if ! git -C "$clone" diff --cached --quiet; then
@@ -757,6 +791,12 @@ publish() {
         local now mine
         mine=$(git -C "$clone" rev-parse HEAD)
         now=$(net_git -C "$clone" ls-remote origin "refs/heads/$remote_branch" 2> /dev/null | awk '{ print $1; exit }') || now=
+        if [[ -z "$now" ]]; then
+            # The push failed and the remote does not answer: it may have taken the commit. Keep the commit, so a retry from
+            # this clone is not made at an old head, and let the engineer look at the wiki.
+            echo "codeo: the wiki push failed and the wiki could not be asked what it holds, so the outcome is unknown; the wiki may have been updated, so check the wiki on GitHub before running /codeo:wiki again" >&2
+            exit 21
+        fi
         if [[ "$now" != "$mine" ]]; then
             # Undo the commit, keeping the pages, so the clone is at the wiki's head again and a retry starts clean.
             git -C "$clone" reset -q --soft HEAD^ 2> /dev/null || true
@@ -806,7 +846,7 @@ config_files() {
         done
 }
 
-# fingerprint_lines <stage>: "<key><TAB><hash>" lines, in the order fingerprint_check reports them. Fails with one "codeo:"
+# fingerprint_lines <stage>: "<key><TAB><64 hex digits>" lines, in the order fingerprint_check reports them. Fails with one "codeo:"
 # line when git cannot read the project.
 fingerprint_lines() {
     local root=${CLAUDE_PLUGIN_ROOT:-$CODEO_PLUGIN_ROOT} home=${HOME:-/nonexistent} p=$CODEO_PROJECT_ROOT gd cgd f
@@ -820,7 +860,8 @@ fingerprint_lines() {
     # Only the refs agy could use against the step: a branch, a tag, the stash, a replace ref. refs/remotes (a fetch, the
     # live-signal beat of a web session) and refs/codeo move without agy.
     printf 'refs\t%s\n' "$(git -C "$p" for-each-ref --format='%(objectname) %(refname)' refs/heads refs/tags refs/stash refs/replace 2>&1 | hash_stdin)"
-    printf 'status\t%s\n' "$(git -C "$p" status --porcelain -z --untracked-files=all 2>&1 | hash_stdin)"
+    # The one exclusion: a "don't ask again" answer to a permission prompt writes .claude/settings.local.json into the project, with no agy involved.
+    printf 'status\t%s\n' "$(git -C "$p" status --porcelain -z --untracked-files=all -- . ':(exclude).claude/settings.local.json' 2>&1 | hash_stdin)"
     printf 'diff\t%s\n' "$(git -C "$p" --no-pager diff --no-color --no-ext-diff --no-textconv --text HEAD 2>&1 | hash_stdin)"
     printf 'stash\t%s\n' "$(git -C "$p" stash list 2>&1 | hash_stdin)"
     printf 'repoconfig\t%s\n' "$({ file_hash "$cgd/config"; config_files "$p" '^(local|worktree)$'; } | hash_stdin)"
@@ -830,14 +871,14 @@ fingerprint_lines() {
         done | hash_stdin
     )"
     printf 'repoinfo\t%s\n' "$({ file_hash "$cgd/info/attributes"; file_hash "$cgd/info/exclude"; } | hash_stdin)"
-    printf 'gitconfig-home\t%s\n' "$(file_hash "$home/.gitconfig")"
-    printf 'gitconfig-xdg\t%s\n' "$(file_hash "${XDG_CONFIG_HOME:-$home/.config}/git/config")"
+    printf 'gitconfig-home\t%s\n' "$(file_hash "$home/.gitconfig" | hash_stdin)"
+    printf 'gitconfig-xdg\t%s\n' "$(file_hash "${XDG_CONFIG_HOME:-$home/.config}/git/config" | hash_stdin)"
     # What git itself reads as the global and the system config (GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, wherever the system
     # file lives) and every file they include.
     printf 'gitconfig-global\t%s\n' "$(config_files "$p" '^global$' | hash_stdin)"
     printf 'gitconfig-system\t%s\n' "$({ file_hash "${GIT_CONFIG_SYSTEM:-/etc/gitconfig}"; config_files "$p" '^system$'; } | hash_stdin)"
-    printf 'plugin\t%s\n' "$(tree_hash "$root")"
-    printf 'pages\t%s\n' "$(file_hash "$1/pages.md")"
+    printf 'plugin\t%s\n' "$(tree_hash "$root" | hash_stdin)"
+    printf 'pages\t%s\n' "$(file_hash "$1/pages.md" | hash_stdin)"
     printf 'sources\t%s\n' "$(
         for f in "$1"/source-*.md "$1"/current-*.md; do
             [[ -f "$f" ]] && printf '%s %s\n' "${f##*/}" "$(file_hash "$f")"
@@ -846,17 +887,49 @@ fingerprint_lines() {
 }
 
 # fingerprint <out-file> <stage>: write the fingerprint to <out-file> and print the same lines, so the caller keeps them too.
+# The last line is "digest<TAB><sha256 of the lines before it>", so a baseline retyped with a mistake is told from a change.
 fingerprint() {
     [[ $# -eq 2 && -n "$1" && -d "$2" ]] || usage
     local lines
     lines=$(fingerprint_lines "$2") || exit 1
+    lines+=$'\n'$(printf 'digest\t%s' "$(printf '%s\n' "$lines" | hash_stdin)")
     printf '%s\n' "$lines" > "$1" || codeo_die "cannot write the fingerprint $1"
     printf '%s\n' "$lines"
 }
 
+# read_baseline <baseline text> <the keys fingerprint prints, one per line> <what it is called>: prints the baseline as
+# "<key><TAB><value>" lines in the keys' order, then the digest line when it has one; any run of spaces and tabs separates
+# a key from its value. Anything else (a missing, repeated or unknown key, a value that is not 64 hex digits, a line that is not
+# "key value") is exit 2 and one line.
+read_baseline() {
+    local out
+    out=$(awk -v keys="$2" '
+        function bad(why) { print "!" why; failed = 1; exit }
+        BEGIN { n = split(keys, K, "\n"); for (i = 1; i <= n; i++) known[K[i]] = 1; known["digest"] = 1 }
+        { sub(/\r$/, "") }
+        $0 ~ /^[ \t]*$/ { next }
+        NF != 2 { bad("a line is not a key and a value") }
+        !($1 in known) { bad("it has a key the fingerprint does not print (" $1 ")") }
+        ($1 in val) { bad("it has the key " $1 " twice") }
+        length($2) != 64 || $2 !~ /^[0-9a-f]+$/ { bad("the value of " $1 " is not 64 hex digits") }
+        { val[$1] = $2 }
+        END {
+            if (failed) exit
+            for (i = 1; i <= n; i++) if (!(K[i] in val)) bad("it lacks " K[i])
+            for (i = 1; i <= n; i++) print K[i] "\t" val[K[i]]
+            if ("digest" in val) print "digest\t" val["digest"]
+        }
+    ' <<< "$1")
+    if [[ "$out" == '!'* ]]; then
+        echo "codeo: the baseline cannot be read (${out#!}): $3" >&2
+        exit 2
+    fi
+    printf '%s\n' "$out"
+}
+
 # fingerprint_check <before-file | - | --baseline-text <text>> <stage>
 fingerprint_check() {
-    local base what now key value want
+    local base what now key value want given
     if [[ "${1:-}" == --baseline-text ]]; then
         [[ $# -eq 3 && -d "$3" ]] || usage
         base=$2
@@ -881,6 +954,13 @@ fingerprint_check() {
         exit 2
     }
     now=$(fingerprint_lines "$2") || exit 1
+    base=$(read_baseline "$base" "$(cut -f1 <<< "$now")" "$what") || exit "$?"
+    given=$(awk -F'\t' '$1 == "digest" { print $2 }' <<< "$base")
+    base=$(awk -F'\t' '$1 != "digest"' <<< "$base")
+    if [[ -n "$given" && "$given" != "$(printf '%s\n' "$base" | hash_stdin)" ]]; then
+        echo "codeo: the baseline was mistyped — its digest line does not match its other lines ($what)" >&2
+        exit 2
+    fi
     while IFS=$'\t' read -r key value; do
         want=$(awk -F'\t' -v k="$key" '$1 == k { print $2; exit }' <<< "$now")
         [[ "$want" != "$value" ]] || continue

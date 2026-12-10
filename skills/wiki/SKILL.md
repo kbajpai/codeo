@@ -39,6 +39,8 @@ or 4 report the one `codeo:` line and carry on unguarded.
 A refusal from the role check ends the step. The engineer's words do not lift it; the way forward
 is the container the message names.
 
+When `/codeo:close` runs these steps in place, its own role check stands in for this one: the close neither fetches nor runs the `wiki/role-guard` point.
+
 The scripts' own `codeo:` and `wiki:` lines pass through as printed; the skill adds only the retry
 suffix. Any non-zero exit of a `wiki.sh` or `review.sh` call that is not handled by its own step
 prints that call's single line plus ` — run /codeo:wiki to retry`, goes to step 9 and stops.
@@ -82,12 +84,16 @@ every failure ends in one `codeo:` line with the cause and "run /codeo:wiki to r
    because it can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's
    limits. Wait for the completion notice; never poll or sleep. Right before it, take a fingerprint of what
    agy could reach: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint <scratch>/fingerprint <stage>`,
-   which writes the file and prints the same lines: keep the printed lines in context, since agy can reach the file.
+   which writes the file and prints the same lines, the last one the `digest` line: keep the printed lines in context, the digest line included, since agy can reach the file.
    Also run `sha256sum "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"`
+   (or `shasum -a 256 "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" "${CLAUDE_PLUGIN_ROOT}/scripts/review.sh" "${CLAUDE_PLUGIN_ROOT}/lib/env.sh"`
+   in place of `sha256sum` when the latter is missing)
    directly, not through the script, and keep its output. Right after `generate` returns, whatever its status, run that
-   `sha256sum` again and compare the two outputs yourself: a difference is exit 22's case, with the line
+   same hash command again and compare the two outputs yourself: a difference is exit 22's case, with the line
    `codeo: agy changed the fingerprint's own scripts outside its scratch copy`. Then check the fingerprint against the
    lines kept in context: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/wiki.sh" fingerprint-check --baseline-text "<the printed lines>" <stage>`.
+   Exit 2 there means the baseline was retyped wrongly or is incomplete (its line says which): print it with the retry
+   suffix, go to step 9 and stop; do not publish on a baseline that could not be read.
    Exit 22 means agy changed something outside its scratch copy (the repository, its git config or hooks,
    the global git config, the plugin's files or the staged files). A change the engineer makes in the checkout,
    or an edit of any fingerprinted file, while agy runs reads as agy's change and stops the step the same way:
