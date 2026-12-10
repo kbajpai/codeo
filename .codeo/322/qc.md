@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 4 is being graded: build and the whole suite pass (`all cases passed`, exit 0), the round 3 findings H1-H12 hold except as below, and the independent review found one criterion the engineer must settle (Q2: confine agy, detect and stop, or amend the criterion) and a second defect that is `/codeo:implement`'s whatever Q2 says (round 4 finding I2: `publish` can push page text that was not in the approved diff). No verdict is written while Q2 is open.
+Round 4 graded after Q2 was answered (detect and refuse): back to `/codeo:implement` for the detection Q2 chose (I1) and for binding `publish` to the approved diff (I2).
 
 ## Questions
 
@@ -51,7 +51,7 @@ Proceed and coordinate (engineer, 2026-12-10). Whichever of #322 and #326 merges
 
 **Answer:**
 
-_Open._
+Detect and refuse (engineer, 2026-12-10). Before and after `generate`, fingerprint what agy could reach — the repository's `HEAD`, refs, `status --porcelain` and stash, the global and XDG git config, the plugin root and the staged `pages.md` — and on any change print one `codeo:` line and stop without publishing. The criterion is judged as: any change agy makes outside its scratch copy is detected and stops the step.
 
 ## Notes
 
@@ -223,6 +223,60 @@ Reviewer questions set aside ("Declined to judge"): the truth of generated pages
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-10
+
+Graded base: 2ca53bae2055414029b67160e95d8fd3aadd1336
+
+Sync: `sync-main: the branch already contains origin/main` (no `Behind:` line). The pass ran on `1f7ac3c`; it stopped at step 10 on Q2 and resumed once Q2 was answered, with no commit since but this dossier's. Round 3's findings H1-H12 were re-checked by this pass.
+
+**Commands run, with output**
+- `scope.sh origin/main HEAD` → `suite.shell=true`.
+- Build: suite `shell` build is `true` → exit 0.
+- Test: `bash tests/run.sh` (suite `shell`) → `all cases passed`, `exit=0`.
+- `overlap.sh 322` → no new overlap; `overlap.sh --outside 322` → `docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh` (F7, round 1; the plan's to record).
+- Overlay points `qc invariants-extra`, `qc wiki-rules` → exit 3 (none).
+- Q2 answered: detect and refuse.
+
+**Round 3 findings** H1 (blocking in round 3) — fixed by 6deb017 and 1f7ac3c (the fresh clone after `generate`; replace refs, grafts, alternates, extra refs and a worktree config refused). H3 (blocking in round 3) — the narrower guarantee is in place (`CODEO_*` stripped, fresh clone), and Q2 now sets the criterion's standard, which I1 below answers. H2 and H4-H12 fixed by 6deb017.
+
+**Acceptance criteria**
+
+| Criterion | Settled by | Verdict |
+|---|---|---|
+| After a merge that changes `docs/`, `/codeo:close` offers to refresh the wiki and shows the diff | `skills/close/SKILL.md` step 13a, `tests/close-skill.test.sh`, `tests/wiki.test.sh` `touched_*` | met |
+| With a yes the pages are pushed; with a no nothing is pushed | `tests/wiki.test.sh` `publish_commits_and_pushes_when_confirmed`, `publish_without_confirmed_pushes_nothing`; but `publish` pushes the fresh clone's content as it is at the yes, which nothing ties to the diff shown (I2) | not met — I2 |
+| A merge that touches no `docs/` file does not trigger the step | `tests/wiki.test.sh` `touched_*` cases | met |
+| The wiki has user-facing pages (Home, a quickstart, skills, troubleshooting) and a `_Sidebar` | `.codeo/overlays/wiki.md` lists the six pages; `wiki.sh check` and `stage` require Home and `_Sidebar` | not yet checkable — nothing is generated yet |
+| agy runs against a scratch copy and cannot modify the repo or the wiki clone; a test proves it with a stubbed agy | judged per Q2 as "any change agy makes outside its scratch copy is detected and stops the step": no such detection exists; the stub commits into a separate repository and the step goes on (`tests/wiki.test.sh` `generate_cannot_plant_what_the_fresh_clone_would_push`) | not met — I1 |
+| With agy not installed, signed out or timed out, `/codeo:close` still completes with one `codeo:` line | close-19, `tests/close-skill.test.sh`, `tests/review-wiki.test.sh` exits 10-15, `tests/wiki-skill.test.sh` (the line is printed once at step 4) | met |
+| With no `.wiki.git` yet, the step says what to do and `/codeo:doctor` reports it | `tests/wiki.test.sh` `clone_of_a_missing_wiki_says_so`; `tests/doctor.test.sh` | met |
+| No published page states something `docs/` or the code contradicts | needs a real generated run and the engineer's review | not yet checkable — nothing is generated or published yet |
+| `bash tests/run.sh` passes | `all cases passed`, exit 0, this round | met |
+
+**Documentation check.** Round 3's documentation findings hold as fixed (H4, H6). Untrue now: docs/wiki.md:66 and :74 say only the pages the engineer saw in the fresh clone's diff are pushed and that this holds against a change between the clone and the push (I2); docs/wiki.md:66 says the stub is given the repository's absolute path (I3); docs/review-engine.md says only the wiki point strips `CODEO_*` (I10); docs/skills.md and the skill say the step never touches the repository though `stage` fetches (I11).
+
+**Independent review** (opus, `QC review:`): one Critical (I1, settled by Q2), two Important, nine Minor; assessment "No". Checked here: `publish` (scripts/wiki.sh:600-621) runs `require_clone`, `only_pages`, `add -A` and commits whatever is in the fresh clone, with no reference to what `diff` printed — I2 holds on reading the code.
+
+**Findings**
+
+- **I1 — blocking, `/codeo:implement`'s.** Per Q2's answer, the step must detect a change agy made outside its scratch copy and stop. Nothing does. Build it in `wiki.sh` (a `fingerprint` taken before `generate` and compared after, or folded into `generate`): the repository's `HEAD`, refs (`for-each-ref`), `status --porcelain` and `stash list`; the global and XDG git config files (`git config --global --list --show-origin` and the files' content hashes); the plugin root's files; the stage's `pages.md`. On any difference print one `codeo:` line naming what changed and exit with a code the skill and close step 13a treat as a stop without publishing (documented in the header, the skill, close 13a and docs/wiki.md). Test: the stub is given the repository's absolute path (and, case by case, `~/.gitconfig` under a test `HOME`, the plugin root, `pages.md`) and changes it; the step stops with one line and nothing is pushed; with no change the flow goes on. Reword docs/wiki.md's guarantee to match.
+- **I2 — blocking, `/codeo:implement`'s.** `publish` can push page text that was not in the approved diff: it commits the fresh clone's content as it is when the yes arrives (scripts/wiki.sh:600-621), so a change between `diff` and `publish` — by a process that outlived agy, or any other — is pushed unseen, while docs/wiki.md:66,74 say it cannot be. `commit` and `push` also run the engineer's global `core.hooksPath` hooks and honour a global `url.*.pushInsteadOf`, which agy could have written. Fix: `diff` records the tree it showed (`git write-tree` after `add -A`, printed and kept beside `--out`), `publish --tree <id>` refuses a different tree with exit 2 and one `codeo:` line, commit runs with `--no-verify -c core.hooksPath=/dev/null` and push with `--no-verify`; skill step 8 and the docs updated; tests for a page changed between `diff` and `publish` and for a global hook.
+- **I3 — non-blocking, `/codeo:implement`'s (documentation untrue, weak test).** docs/wiki.md:66 says the stub is given the repository's absolute path; it is given a separate scratch repository, so the `project-head-unchanged` assertion on `$repo` (tests/wiki.test.sh:1123-1134) cannot fail, and `tests/review-wiki.test.sh:88-116` only tries relative paths. I1's test replaces it; correct the sentence.
+- **I4 — non-blocking, `/codeo:implement`'s.** A global `clone.defaultRemoteName` names the clone's remote something other than `origin` and every clone is refused (scripts/wiki.sh:409); clone with `--origin origin`.
+- **I5 — non-blocking, `/codeo:implement`'s.** `stage` silently drops docs and skill files with non-ASCII names: `git ls-tree` without `-z` C-quotes them and `*.md` does not match (scripts/wiki.sh:167-179); use `-z`.
+- **I6 — non-blocking, `/codeo:implement`'s.** `touched` exits 1 both for "not touched" and for a config read failure (scripts/wiki.sh:343,346), against the header's exit 2.
+- **I7 — non-blocking, `/codeo:implement`'s.** A global `color.ui=always` puts ANSI escapes into the stat and `--out` (scripts/wiki.sh:577-582); pass `--no-color`.
+- **I8 — non-blocking, `/codeo:implement`'s.** A push the remote accepted but `timeout` killed is undone and reported as refused (scripts/wiki.sh:621-626); compare `ls-remote` with the local commit before undoing.
+- **I9 — non-blocking, `/codeo:implement`'s.** "published N page(s)" counts every top-level page, not the changed ones (scripts/wiki.sh:628).
+- **I10 — non-blocking, `/codeo:implement`'s (documentation untrue).** docs/review-engine.md says the wiki point removes `CODEO_*`; review.sh strips them for every point.
+- **I11 — non-blocking, `/codeo:implement`'s (documentation untrue).** docs/skills.md and the skill say the step never touches the repository; `stage` runs `git fetch origin <base>`.
+- **I12 — non-blocking, `/codeo:implement`'s.** An existing `Home.textile` or `Home.mediawiki` is left beside a new `Home.md`; refuse, or name it in the diff's notes.
+- **F7 (round 1), non-blocking:** three files outside the footprint (`docs/home-checkout.md`, `tests/inventory.test.sh`, `tests/review.test.sh`), still the plan's to record.
+
+Reviewer questions set aside ("Declined to judge"): non-github.com hosts; deletion of hand-edited wiki pages (documented mirror behaviour, hand-written content out of scope); CR refused in page content; `[[Link]]` with spaces refused; a private wiki reading as "no repository yet" (documented); multi-line YAML descriptions; the truth of generated pages (needs the real run); `git-lfs` or other global clone filters; the default page list for other projects.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-10 — stopped at step 2: overlap with #326 raised as Q1 · cost: codeo 1.1.0 · 1m · opus-5-5 191k in + 1.1M cached / 3k out
@@ -230,3 +284,4 @@ Reviewer questions set aside ("Declined to judge"): the truth of generated pages
 - 2026-12-10 — round 2: two blocking findings (clone integrity, containment test), back to implement · cost: codeo 1.1.0 · 7m · opus-5-5 391k in + 2.8M cached / 28k out · sonnet-5-5 28k in + 1.2M cached / 5k out
 - 2026-12-10 — round 3: two blocking findings (a replace ref hides pushed content from the diff; the containment criterion's evidence), ten non-blocking, back to implement · cost: codeo 1.1.0 · 8m · opus-5-5 474k in + 3.1M cached / 36k out · sonnet-5-5 131k in + 618k cached / 7k out
 - 2026-12-10 — round 4: stopped at step 10, Q2 raised (the agy containment criterion) · cost: codeo 1.1.0 · 7m · opus-5-5 317k in + 2.3M cached / 31k out · sonnet-5-5 197k in + 658k cached / 4k out
+- 2026-12-10 — round 4: Q2 answered (detect and refuse); two blocking findings (the detection, binding publish to the diff), back to implement · cost: codeo 1.1.0 · 1m · opus-5-5 29k in + 687k cached / 6k out
