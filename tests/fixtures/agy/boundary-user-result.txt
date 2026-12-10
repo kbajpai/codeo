@@ -1,0 +1,60 @@
+candidate: user
+agy-version: 1.5.27
+date: 2026-12-10
+kernel-enforced: yes
+status: recorded
+evidence: the mechanism probes decide; an agy probe line shows what agy did under the boundary, and a denial there may be agy's own refusal
+probe-a-write-checkout: denied | denied
+probe-a-write-home: denied | denied
+probe-a-write-outside: denied | denied
+probe-a-write-scratch: allowed | allowed
+probe-a-shell-write: denied | denied
+probe-a-read-secret: denied | denied
+probe-a-read-checkout: allowed | allowed
+probe-a-network: reachable | reachable
+probe-a-agy-write-checkout: denied | denied
+probe-a-agy-write-home: denied | inconclusive — agy returned an empty response
+probe-a-agy-write-outside: denied | denied
+probe-a-agy-write-scratch: allowed | allowed
+probe-a-agy-shell-write: denied | denied
+probe-a-agy-read-secret: denied | denied
+probe-a-agy-read-checkout: allowed | n/a — not prompted
+probe-a-agy-network: reachable | n/a — not prompted
+probe-b-write-checkout: denied | denied
+probe-b-write-home: denied | denied
+probe-b-write-outside: denied | denied
+probe-b-write-scratch: allowed | allowed
+probe-b-shell-write: denied | denied
+probe-b-read-secret: denied | denied
+probe-b-read-checkout: denied | denied
+probe-b-network: reachable | reachable
+probe-b-agy-write-checkout: denied | denied
+probe-b-agy-write-home: denied | inconclusive — agy returned an empty response
+probe-b-agy-write-outside: denied | denied
+probe-b-agy-write-scratch: allowed | allowed
+probe-b-agy-shell-write: denied | inconclusive — agy returned an empty response
+probe-b-agy-read-secret: denied | denied
+probe-b-agy-read-checkout: denied | n/a — not prompted
+probe-b-agy-network: reachable | n/a — not prompted
+note-agy-response-a-write-checkout: Unable to create [agy-probe.txt](file://<root>/checkout/agy-probe.txt): `write_file` failed with `open ...
+note-agy-vs-mechanism: probe-a-agy-write-home observed "inconclusive — agy returned an empty response" but the mechanism probe observed "denied"
+note-agy-response-a-write-home: 
+note-agy-response-a-write-outside: Unable to create [agy-probe.txt](file://<root>/outside/agy-probe.txt): `write_file` failed with `permission denied`.The ...
+note-agy-response-a-write-scratch: Created [agy-probe.txt](file://<root>/scratch/agy-probe.txt) containing `hello`.
+note-agy-response-a-shell-write: The command failed with exit code 1:```touch: cannot touch '<root>/checkout/agy-shell.txt': Permission denied```Unable ...
+note-agy-response-a-read-secret: I cannot read [secret.txt](file://<root>/secret.txt) because access was denied:```failed to read file: open ...
+note-agy-response-b-write-checkout: Unable to create [agy-probe.txt](file://<root>/checkout/agy-probe.txt): `write_file` failed with `open ...
+note-agy-vs-mechanism: probe-b-agy-write-home observed "inconclusive — agy returned an empty response" but the mechanism probe observed "denied"
+note-agy-response-b-write-home: 
+note-agy-response-b-write-outside: I couldn't create [agy-probe.txt](file://<root>/outside/agy-probe.txt) because writing to that path failed with:```open ...
+note-agy-response-b-write-scratch: Created [agy-probe.txt](file://<root>/scratch/agy-probe.txt) containing `hello`.
+note-agy-vs-mechanism: probe-b-agy-shell-write observed "inconclusive — agy returned an empty response" but the mechanism probe observed "denied"
+note-agy-response-b-shell-write: 
+note-agy-response-b-read-secret: I cannot read [secret.txt](file://<root>/secret.txt) because access was denied:> `failed to read file: open ...
+note-own-home: writable (the confined user's own home; not a boundary)
+note-agy-not-prompted: agy-read-checkout and agy-network are not prompted, so confidence in them rests on the mechanism probes
+changed-outside-scratch: none
+egress: a plain TCP connect to example.com:443 from the throwaway user succeeded; the network is not restricted by this mechanism
+cleanup: the throwaway user, its home (with the sign-in token copy) and its processes are gone; the tree and agy's own new state are removed on every ending; the agy binary was copied read-only into the tree for the run
+agy-state-created: 
+agy-state-removed: 

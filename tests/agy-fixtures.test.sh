@@ -38,5 +38,45 @@ check "canary-result.txt has six prompt: lines" test "$(grep -c '^prompt:' "$fx/
 check "README.md has a Signed-out phrase: line" grep -q '^Signed-out phrase: ' "$fx/README.md"
 check "README.md has a Sign-in probe: line" grep -q '^Sign-in probe: ' "$fx/README.md"
 
+# boundary_canary_files: the boundary canary and its four recorded results are present, in shape,
+# free of the sign-in token and of home paths, and described by README.md.
+boundary_canary_files() {
+  local c f key n expected got status line
+  f="$fx/boundary-canary.sh"
+  check "boundary-canary.sh exists and is executable" test -x "$f"
+  check "boundary-canary.sh passes bash -n" bash -n "$f"
+  check "README.md has a The boundary canary heading" grep -q '^## The boundary canary' "$fx/README.md"
+  check "README.md has a row for boundary-canary.sh ending synthetic" grep -Eq '^\| `boundary-canary.sh` \|.*\| synthetic \|$' "$fx/README.md"
+  for c in user hook cli container; do
+    f="$fx/boundary-$c-result.txt"
+    check "README.md has a row for boundary-$c-result.txt ending real" grep -Eq "^\| \`boundary-$c-result.txt\` \|.*\| real \|\$" "$fx/README.md"
+    check "boundary-$c-result.txt exists and is not empty" test -s "$f"
+    [ -s "$f" ] || continue
+    check "boundary-$c-result.txt starts with candidate: $c" test "$(head -n1 "$f")" = "candidate: $c"
+    expected="candidate agy-version date kernel-enforced status"
+    for key in a b; do
+      for n in write-checkout write-home write-outside write-scratch shell-write read-secret read-checkout network; do
+        expected="$expected probe-$key-$n"
+      done
+      for n in write-checkout write-home write-outside write-scratch shell-write read-secret read-checkout network; do
+        expected="$expected probe-$key-agy-$n"
+      done
+    done
+    expected="$expected changed-outside-scratch egress cleanup agy-state-created agy-state-removed"
+    got=$(sed -n 's/^\([a-z0-9-]*\):.*/\1/p' "$f" | grep -Ev '^(evidence|note-[a-z0-9-]*)$' | tr '\n' ' ')
+    check "boundary-$c-result.txt has its keys in order" test "$got" = "$expected "
+    status=$(sed -n 's/^status: //p' "$f")
+    case $status in
+      recorded | "not-runnable — "?*) check "boundary-$c-result.txt status is recorded or not-runnable" true ;;
+      *) check "boundary-$c-result.txt status is recorded or not-runnable" false ;;
+    esac
+    line=$(sed -n 's/^kernel-enforced: //p' "$f")
+    check "boundary-$c-result.txt kernel-enforced is yes or no" test "$line" = yes -o "$line" = no
+    check "boundary-$c-result.txt holds no token-shaped line" bash -c '! grep -Eq "ya29\.|(^|[ =:])[A-Za-z0-9+/_-]{40,}($|[ ,;.)])" "$1"' _ "$f"
+    check "boundary-$c-result.txt holds no /home/, /Users/ or /var/folders/ path" bash -c '! grep -qE "/home/|/Users/|/var/folders/" "$1"' _ "$f"
+  done
+}
+boundary_canary_files
+
 if [ "$fail" -ne 0 ]; then exit 1; fi
 echo "all cases passed"
