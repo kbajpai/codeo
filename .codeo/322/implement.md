@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Tasks 1-9 of `docs/plans/2026-12-09-user-facing-wiki-322.md` are built, reviewed and committed. Task 10 is the engineer's: saving the wiki's first page on GitHub, signing agy in on their machine, and a real `/codeo:wiki` run. Nothing is open. The next step is `/codeo:qc`.
+Round 2 answered `qc.md` round 1: F1-F12 and the minors are fixed and reviewed. Task 10 stays the engineer's: it needs the merged skill and a run in the home checkout. Nothing is open. The next step is `/codeo:qc`.
 
 ## Questions
 
@@ -44,6 +44,34 @@ None. The overlaps with #294, #325 and #326 were answered at plan time (Q9-Q12);
 
 **Checks run:** whole `bash tests/run.sh` after the final merge: all cases passed. Minors the task reviews left (see the SDD ledger) are non-blocking.
 
+### Round 2 — 2026-12-10
+
+(send-back from qc.md round 1)
+
+| | |
+|---|---|
+| Commit | `37c970b` fix(wiki): fix the QC round 1 findings in the wiki scripts, skills and docs |
+| Build | suite `shell` build is `true`: ran, exit 0 |
+| Review | task review: spec ✅ for F1-F12 and every minor, no Critical or Important finding |
+
+**Fixed** (each with a test written first):
+- F1: step 13a of `/codeo:close` reads `${CLAUDE_PLUGIN_ROOT}/skills/wiki/SKILL.md`.
+- F2: `<clone>`, `<stage>` and `<scratch>` are three sibling `mktemp -d` directories in `skills/wiki/SKILL.md`; step 9 and close 13a clean all three.
+- F3: `wiki.sh manifest <stage>` builds the list `generate` sends (one shared list-builder); the skill's step 3 calls it, so `--fresh` shows its manifest.
+- F4: `wiki: no change` is exit 3 in `diff` and `publish`; a failed commit stays exit 1; `diff` no longer reads an unexpected git failure as no change.
+- F5: `check` refuses an answer that lacks a listed page; `stage` refuses a page list over eight names.
+- F6: `touched` excludes the configured plansDir.
+- F8: `require_clone` refuses a local `pushurl`, `core.hooksPath` or a non-sample hook.
+- F9-F12: four documentation sentences corrected.
+- Minors: nested skill files, missing `iconv`, the manifest printed once, folded YAML descriptions, `clean`'s message.
+
+**Deviations:** `tests/agy-cue.test.sh` changed to pin `wiki.sh manifest <stage>` in the wiki skill's step 3; `touched` in the root-as-docs case still excludes a literal `plans/`. F7 (three files outside the footprint) is the plan's to record, not changed here.
+
+**Deferred minors from the task review:** an empty-string `plansDir` makes `touched` never fire; `require_clone` is a deny-list and does not refuse other local-config keys (`core.fsmonitor`, `core.sshCommand`, `url.*.insteadOf`); `diff_with_nothing_changed_exits_one` keeps its old name; docs say "outside `plans/`" for the root-as-docs case; one `touched` combination is untested.
+
+**Checks run:** whole `bash tests/run.sh` by the implementer after the last change: all cases passed, exit 0.
+
 ## Log
 
 - 2026-12-09 — implemented plan Tasks 1-9; Task 10 left to the engineer · cost: codeo 1.1.0 · 0m · sonnet-5-5 15k in + 608k cached / 3k out
+- 2026-12-10 — round 2: QC round 1 findings fixed · cost: codeo 1.1.0 · 20m · sonnet-5-5 249k in + 7.5M cached / 45k out
