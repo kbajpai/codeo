@@ -483,6 +483,7 @@ run() {
         while IFS= read -r entry; do
             dir=$entry
             [[ "$dir" == /* || -z "$repo_top" ]] || dir=$repo_top/$entry
+            # An entry that is not a directory keeps its raw text; the second pass below refuses it.
             dir=$( (cd "$dir" 2> /dev/null && pwd -P) || printf '%s\n' "$dir")
             name=$(basename -- "$dir")
             [[ "$name" != *[[:space:]]* ]] || bad_setting "review.agy.mapRepos: a repository name with a space is not accepted: $entry"
@@ -492,6 +493,18 @@ run() {
             map_dirs[$entry]=$dir
             map_names[$entry]=$name
         done < <(jq -r '.[]' <<< "${map_repos:-[]}")
+        # Each entry must be the root of a git repository other than this one, so that only what it names is sent.
+        local etop
+        for entry in "${map_entries[@]+"${map_entries[@]}"}"; do
+            dir=${map_dirs[$entry]}
+            [[ -d "$dir" ]] || { echo "codeo: cannot export $entry for the map: no such directory" >&2; exit 1; }
+            [[ "$dir" != "$repo_top" ]] || { echo "codeo: review.agy.mapRepos: $entry is the repository itself" >&2; exit 1; }
+            # A directory that is no work tree at all is left to the export, which says why.
+            if etop=$(git -C "$dir" rev-parse --show-toplevel 2> /dev/null); then
+                etop=$( (cd "$etop" && pwd -P) || printf '%s\n' "$etop")
+                [[ "$etop" == "$dir" ]] || { echo "codeo: cannot export $entry for the map: not the root of a git repository" >&2; exit 1; }
+            fi
+        done
     fi
     # The wiki point never receives the repository copy, whatever repoContext says: its sources are staged files.
     [[ "$point" != wiki ]] || repo_context=false
