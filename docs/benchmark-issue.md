@@ -16,7 +16,7 @@ The benchmark issue is a fixed, throwaway task that is identical on every machin
 
 Two machines running different work cannot be compared. The benchmark gives each one the same small task, so the difference between their runs is the machine: model time, tool time and network time. Engineer wait and idle depend on the person, so `clock.sh compare` shows them apart and does not compare them. The numbers only mean something when the same model and network conditions are used for every run.
 
-`docs/clock.md` describes the clock itself.
+[clock.md](clock.md) describes the clock itself.
 
 ## Running it on a machine
 
