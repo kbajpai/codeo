@@ -416,7 +416,7 @@ is the container the message names.
     has not been switched to the branch (step 11 does that), so **`manifest` and `run` are run from
     inside `<scratch>`** (`cd <scratch> && bash …`): the tree sent is the tree of the new branch at
     `origin/<branch>`, never this checkout's `HEAD`. The settings (`review.agy` command, model,
-    timeout and `mapRepos`) are read from the `.codeo/config.json` committed on that branch, not
+    effort, timeout and `mapRepos`) are read from the `.codeo/config.json` committed on that branch, not
     from an uncommitted local edit, and `mapRepos` entries are absolute paths.
 
     Before anything is sent, check `init.md` in `<scratch>` for a `## Context map` (a resume). If it

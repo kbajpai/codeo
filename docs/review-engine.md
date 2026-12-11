@@ -155,7 +155,7 @@ review:   agy mode: plan
 
 The example is a `qc` manifest. A `map` manifest also lists the repository copy and each `mapRepos` copy with file and byte counts, because the map always carries them.
 
-Before `run`, the skill tells the engineer in prose which files and how many bytes will be sent. When `repoContext` is true it also says that the whole committed tree at `HEAD` goes to Google, and the skill waits for an explicit yes before it runs `run`; when it is false the skill tells the engineer what is sent and runs, and a *no* the engineer gives still means agy did not run. The manifest is measured on the copies in the scratch directory, so it lists what is sent, not what was handed over.
+Before `run`, the skill tells the engineer in prose which files and how many bytes will be sent. When `repoContext` is true it also says that the whole committed tree at `HEAD` goes to Google, and the skill waits for an explicit yes before it runs `run`; the `map` and `tests` roles always wait for that yes, whatever `repoContext` says, because the engineer asked for them in words and what they send is not a review's diff; when it is false at a review point the skill tells the engineer what is sent and runs, and a *no* the engineer gives still means agy did not run. The manifest is measured on the copies in the scratch directory, so it lists what is sent, not what was handed over.
 
 A `run` can last `review.agy.timeout` + 30 s (630 s by default), longer than the Bash tool's 120 s default and 600 s maximum. The skill therefore runs it in the background (Bash `run_in_background`) with stdout redirected to a findings file and stderr to a log file in the scratch directory it keeps for the input files, waits for the completion notice (never polling or sleeping), then reads the exit status, the log and the file. A call that ends without a status, because the tool or the session stopped it, is treated as `timed out`: the same choices as exit 12.
 
@@ -175,7 +175,7 @@ A failure is named and never hidden; nothing falls back to another reviewer with
 | 2 | a usage error or a `review.agy.*` setting that is not valid | no retry: a retry cannot fix a bad setting |
 | 1 | any other failure | no retry |
 
-Every *retry*, whatever the cause (exit 10, 11, 12, 13 or 14), starts over: the skill runs `manifest` again, tells the engineer which files and how many bytes are sent, asks for the explicit yes again when `repoContext` is true, and only then runs the helper.
+Every *retry*, whatever the cause (exit 10, 11, 12, 13 or 14), starts over: the skill runs `manifest` again, tells the engineer which files and how many bytes are sent, asks for the explicit yes again when `repoContext` is true or the role is `map` or `tests`, and only then runs the helper.
 
 Exits 2 and 1 usually print a `codeo:` line without the words "agy not run" (a usage error prints `usage: …`, and exit 1 prints whatever failed). The skill reports that line as it stands, says a retry cannot fix a bad setting, treats agy as not run, and offers only the other choice.
 
