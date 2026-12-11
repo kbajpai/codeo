@@ -312,6 +312,13 @@ mkdir -p "$scratch_root/r2/.codeo/done"
 cp -r "$dossiers/run-ok" "$scratch_root/r2/.codeo/done/244"
 assert_eq "empty live dir does not shadow done" "$(run 244 --dir "$dossiers/run-ok")" "$(cd "$scratch_root/r2" && run 244)"
 
+case_desc=clock_snap_session_without_subagents_dir_runs_under_set_u
+rm -rf "$CLAUDE_CONFIG_DIR/projects"; mkdir -p "$CLAUDE_CONFIG_DIR/projects/p"
+cp "$fixtures/plain.jsonl" "$main"
+snap=$(CODEO_CLOCK_NOW=$(jq -rs 'map(.timestamp) | max' "$main") "$clock" snap qc 2>&1) && rc=0 || rc=$?
+assert_eq "exit" 0 "$rc"
+assert_eq "wall" 330 "$(jq -r '.wall' <<<"$snap")"
+
 # ---- compare ----
 cmpdir="$fixtures/compare"
 compare() { "$clock" compare "$@"; }

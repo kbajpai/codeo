@@ -51,7 +51,7 @@
 #       (labels sorted); runs on one label are averaged per bucket (whole seconds, half up) and a Runs row says
 #       how many; a bucket unmeasured in any of a machine's runs is `unmeasured` for it. Compared: model,
 #       tools, network and their total. Engineer wait and idle follow in a "not compared" table. Records with
-#       no clocked time, and comments without a readable record, are skipped with one stderr line each.
+#       no clocked time or with an unclocked step, and comments without a readable record, are skipped with one stderr line each.
 #
 #   clock.sh bench [--dry-run]
 #       Files the fixed benchmark issue (title and body read from docs/benchmark-issue.md next to this script)
@@ -484,4 +484,4 @@ shopt -s nullglob
 subagents=("${transcript%.jsonl}"/subagents/*.jsonl)
 jq -s -f "$(dirname "${BASH_SOURCE[0]}")/../lib/clock.jq" \
     --arg skill "$skill" --arg since "$since" --arg end "$end" \
-    --slurpfile sub <(cat /dev/null "${subagents[@]}") "$transcript"
+    --slurpfile sub <(cat /dev/null ${subagents[@]+"${subagents[@]}"}) "$transcript"
