@@ -57,6 +57,21 @@ Go with your picks (the engineer, 2026-12-11): fake `gh` tests only, since Q1 is
 
 - 2026-12-11 — plan approved by the engineer.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-11-tracking-comment-cause-336.md` (unstaged, awaiting the engineer's commit) |
+| Shape | an executable plan under `docs/plans/`, six checkbox tasks each with its proof command; no reference doc |
+
+**Decisions.** The cause of #336 was the Linux host's fine-grained token, which could read but not write the public repository's comments (Q1); the edit logic is not at fault. The fix is `gh_call`/`gh_cause` in `codeo-track.sh`: every failed `gh` call names its cause (first line, credentials removed, 200 characters), a refused write adds the *Issues: Read and write* hint, and messages without a cause are unchanged (Q3). Proved with fake-`gh` tests only (Q4).
+
+**Rejected.** Naming the cause only on the failed update (leaves the read failure blind); a live resume task on the Linux host (the token has since been fixed, so it proves nothing about this change).
+
+**Documentation the plan changes.** `.devcontainer/README.md`, `docs/home-checkout.md`, `docs/troubleshooting.md`, and the fragment `changelog.d/336.md`. No wiki module.
+
+**Open.** The verbatim `could not read the tracking comment` line of 2026-12-09 is lost (Q2) and stays unexplained. agy not run: unusable output (twice); the engineer went on without it. No intake question was resolved, no `/codeo:issue` filed, no optional skill missing.
+
 ### Footprint
 
 ```
@@ -66,10 +81,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-11 — Q1-Q4 raised · cost: codeo 1.1.1 · 2m · fable-5-2 89k in + 914k cached / 10k out · time: model 1m51s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m58s · on linux-x86_64
+- 2026-12-11 — planned: docs/plans/2026-12-11-tracking-comment-cause-336.md · cost: codeo 1.1.1 · 15m · fable-5-2 93k in + 1M cached / 11k out · sonnet-5-5 128k in + 3.4M cached / 20k out · time: model 4m57s · tools 2m27s · network 0m00s · engineer 7m09s · idle 0m00s · wall 14m33s · on linux-x86_64
