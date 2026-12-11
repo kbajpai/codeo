@@ -125,8 +125,7 @@ is the container the message names.
    and the printed `what` verbatim, with the other issue's branch, assignee and step from
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/inflight.sh"`, and the options *proceed and coordinate* ·
    *sequence after #M* · *re-scope*. The step stops until it is answered: append this
-   invocation's `## Log` line, ending ` · cost: ` with what
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" qc` prints, commit and push the dossier with the
+   invocation's `## Log` line as at step 11, with its cost and its time part, commit and push the dossier with the
    questions open, print the path and the numbers, and end the turn.
    A non-zero exit, with or without an `overlap: cannot diff …` or `overlap: cannot resolve …` line, is a
    stop to report, never "no overlap". An `overlap: skipping #<M>'s changed paths` warning with
@@ -596,7 +595,7 @@ is the container the message names.
     Immediately above the closing block print the output of
     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-qc.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot; an exit that wrote no Log line takes a snapshot right
     before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
-    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-qc.json"`.
+    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-qc.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop. Its question stop, overlap stop and step-9 stop write the Log line as at step 11, with the time part, and print the tables.
 
     **End with the closing block** (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for
     the route taken: clear → the goal is the pull request, first step `/codeo:close`; back to

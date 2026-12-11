@@ -343,7 +343,7 @@ is the container the message names.
    SHA, and append the first `## Log` line —
    `- <date> — initialized: branch <branch> off <base> at <sha> · cost: <output of bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" init>`
    (or `cost: unavailable`).
-   Take this invocation's one clock snapshot right before writing that line: the snapshot goes to `${TMPDIR:-/tmp}/codeo-clock-<N>-init.json` (<N> is the issue number the lock names; shell variables do not survive between Bash calls, so every call names this path itself):
+   Take this invocation's one clock snapshot right before writing that line: the snapshot goes to `${TMPDIR:-/tmp}/codeo-clock-<N>-init.json` (<N> is the issue number from this skill's own argument: the lock is taken at step 11, after this line; shell variables do not survive between Bash calls, so every call names this path itself):
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap init >"${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`, and append the output of
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"` right after usage.sh's output, so the line reads
    `… · cost: <usage.sh output> · time: …`. When `clock.sh` exits non-zero, write ` · time: unavailable`
@@ -503,7 +503,7 @@ is the container the message names.
     Immediately above the closing block print the output of
     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot; an exit that wrote no Log line takes a snapshot right
     before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
-    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`.
+    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`. Exits that write no time part and print no tables, and take no snapshot: a resume (its Log line carries the cost part only), the `agy map` line, and a stop before step 9's first Log line (a question, gate or role-guard stop).
     With the lock taken and no TODO, `/codeo:plan` runs next in this same session, and the closing block
     (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) has a reviewed plan as its goal and
     `/codeo:plan` as its first step (with a host workflow, the step that opens the checkout it

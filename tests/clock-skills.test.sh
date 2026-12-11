@@ -102,6 +102,49 @@ grep -qF 'recorded only on its own' "$c" || fail "close: the post-merge phase is
 # The total waits until the close's own Log line is on disk: it is called after the dossier is written.
 [[ $(grep -c '<!-- rule: close-2[01] -->' "$c") -eq 2 ]] || fail "close: the two new rule markers close-20 and close-21 are not each present"
 
+# Exits without a clock: each skill names its own at the table step, and the docs list the same ones.
+clockdoc="$root/docs/clock.md"
+exits_for() {
+    case $1 in
+        init) echo "a resume|the \`agy map\` line|a stop before step 9's first Log line" ;;
+        plan) echo "a question stop|a role-guard or lock stop" ;;
+        implement) echo "a question stop|a role-guard or lock stop|the \`agy\` line" ;;
+        qc | close) echo "a role-guard or lock stop" ;;
+    esac
+}
+docphrase_for() {
+    case $1 in
+        init) echo "a resume|its \`agy map\` line|a stop before the first Log line" ;;
+        plan) echo "a question stop|a role-guard or lock stop" ;;
+        implement) echo "a question stop|a role-guard or lock stop|its \`agy\` line" ;;
+        qc | close) echo "a role-guard or lock stop" ;;
+    esac
+}
+for s in init plan implement qc close; do
+    f="$root/skills/$s/SKILL.md"
+    grep -qF 'Exits that write no time part and print no tables, and take no snapshot:' "$f" || fail "$s: no sentence naming its exits without a clock"
+    IFS='|' read -ra sk <<<"$(exits_for "$s")"
+    for e in "${sk[@]}"; do grep -qF -- "$e" "$f" || fail "$s: the exit '$e' is not named in the skill"; done
+    IFS='|' read -ra dk <<<"$(docphrase_for "$s")"
+    bullet=$(grep -F -- "- \`/codeo:$s\`:" "$clockdoc" || true)
+    [[ -n $bullet ]] || fail "docs/clock.md: no bullet for /codeo:$s under Exits without a clock"
+    for e in "${dk[@]}"; do grep -qF -- "$e" <<<"$bullet" || fail "docs/clock.md: the $s bullet does not name '$e'"; done
+done
+# qc and close clock their question and overlap stops, and say so in both places.
+grep -qF 'question stop, overlap stop and step-9 stop write the Log line as at step 11' "$root/skills/qc/SKILL.md" || fail "qc: its clocked stops are not named"
+grep -qF 'question stop and overlap stop write the Log line as at step 6' "$root/skills/close/SKILL.md" || fail "close: its clocked stops are not named"
+grep -qF "question stop, overlap stop and step-9 stop, and \`/codeo:close\`'s question stop and overlap stop, are not on the list" "$clockdoc" 2>/dev/null || grep -qF "are not on the list" "$clockdoc" || fail "docs/clock.md: the clocked stops are not said to be off the list"
+grep -qF "The time of an exit without a clock is lost" "$clockdoc" || fail "docs/clock.md: no plain statement that the time of such an exit is lost"
+! grep -qF "are not lost" "$clockdoc" || fail "docs/clock.md: still says the buckets of such an exit are not lost"
+
+# The snapshot's <N>: init takes it from its argument (the lock comes later), plan with no issue has none.
+grep -qF "the issue number from this skill's own argument" "$root/skills/init/SKILL.md" || fail "init: <N> is not said to come from the argument"
+! grep -qF 'the issue number the lock names' "$root/skills/init/SKILL.md" || fail "init: still takes <N> from a lock that does not exist yet"
+grep -qF 'codeo-clock-plan.json' "$root/skills/plan/SKILL.md" || fail "plan: no fixed snapshot name for a plan with no issue"
+for s in implement qc close; do
+    grep -qF 'the issue number the lock names' "$root/skills/$s/SKILL.md" || fail "$s: <N> is not said to come from the lock"
+done
+
 # Standalone and other skills never name clock.sh.
 for d in "$root"/skills/*/; do
     s=$(basename "$d")

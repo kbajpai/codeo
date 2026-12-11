@@ -15,7 +15,7 @@ Every codeo step that does the work (`/codeo:init`, `/codeo:plan`, `/codeo:imple
 | [`clock.sh run`](#clocksh-run) | One run's totals from the dossiers |
 | [The machine comparison](#the-machine-comparison) | `clock.sh compare`, one column per machine |
 | [The benchmark issue](#the-benchmark-issue) | A fixed task for comparing machines |
-| [Exits without a clock](#exits-without-a-clock) | The exits that write no time part and print no tables |
+| [Exits without a clock](#exits-without-a-clock) | The exits that write no time part and print no tables, skill by skill |
 | [Unmeasured buckets](#unmeasured-buckets) | When a bucket cannot be measured, and how it reads |
 | [Limits](#limits) | What the figures are not |
 | [Platforms](#platforms) | Linux, macOS, WSL and the DGX Spark |
@@ -177,15 +177,17 @@ Two machines running different work cannot be compared. [The benchmark issue](be
 
 ## Exits without a clock
 
-Some exits end a skill without writing a time part or printing the tables, because they end before the skill's work was done or hand the turn straight back. Their Log line, when one is written, carries the cost part only, and they print no tables:
+Some exits end a skill before it reaches its snapshot, so they write no time part and print no tables. Their Log line, when one is written, carries the cost part only. This is the whole list, and each `SKILL.md` names its own at its table step; every other exit writes the time part and prints the tables:
 
-- a question stop: the skill asks the engineer something and ends the turn;
-- an overlap stop: the footprint check found another workflow touching the same files;
-- a role-guard or lock stop: the skill refuses to run in this checkout or without the lock;
-- `/codeo:init`'s resume line and its `agy map` line;
-- `/codeo:implement`'s `agy` line.
+- `/codeo:init`: a resume (its Log line is cost only), its `agy map` line, and a stop before the first Log line (a question, gate or role-guard stop);
+- `/codeo:plan`: a question stop, a role-guard or lock stop;
+- `/codeo:implement`: a question stop, a role-guard or lock stop, and its `agy` line (cost only);
+- `/codeo:qc`: a role-guard or lock stop;
+- `/codeo:close`: a role-guard or lock stop.
 
-The five buckets of such an exit are not lost: the next invocation of a skill measures from its own start, and `clock.sh run` leaves an entry with no time part out of every sum.
+`/codeo:qc`'s question stop, overlap stop and step-9 stop, and `/codeo:close`'s question stop and overlap stop, are not on the list: each writes its Log line with the time part and prints the tables.
+
+The time of an exit without a clock is lost. It appears in no Log line, no table and no workflow total: such an exit ends before a snapshot is taken, and the next invocation of a skill measures from its own start, so the interval before it belongs to no one. `clock.sh run` leaves an entry with no time part out of every sum.
 
 ## Unmeasured buckets
 

@@ -435,7 +435,7 @@ is the container the message names.
    Immediately above the closing block print the output of
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-implement.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot; an exit that wrote no Log line takes a snapshot right
    before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
-   printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-implement.json"`.
+   printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-implement.json"`. Exits that write no time part and print no tables, and take no snapshot: a question stop, a role-guard or lock stop, and the `agy` line (cost part only).
    End with the closing block (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`): the next
    goal is grading the change, the first step `/codeo:qc`. This skill does not declare the change
    good — it declares the plan's tasks done.
