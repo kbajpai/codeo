@@ -1,8 +1,8 @@
-# Issue #0 — issue
+# Issue #355 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/355 |
 | Branch | none |
 | Updated | 2026-12-11 |
 
@@ -26,4 +26,4 @@ Proposed: no Issue Type (user-owned repo), labels bug, agy, priority: medium (a 
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #355 with labels bug, agy, priority: medium. No agy review requested.
