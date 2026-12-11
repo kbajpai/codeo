@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 3 graded implement's round 2 fixes (`48ed991`) with Claude's review; agy did not run (unusable output again). Round 2's blocking findings are fixed, and the review found four new blocking findings, three of them in the fixes themselves. Routed back to `/codeo:implement`.
+Round 4 graded implement's round 3 fixes (`3aa73a4`) with Claude's review; agy did not run (unusable output, even after a retry with the engineer signed in). Round 3's five blocking findings are fixed. One finding blocks: the plan and implement question stops, and init's resume, are still left without a clock (H1). Routed back to `/codeo:implement`.
 
 ## Questions
 
@@ -239,8 +239,78 @@ This invocation asked for `agy & claude`. Under review: implement round 2 (`82ee
 | opus-5-5 (subagents) | 124k | 2.7M | 21k | 2.8M |
 | **All models** | **274k** | **5.2M** | **27k** | **5.5M** |
 
+### Round 4 — 2026-12-11
+
+Graded base: 4a17c828d3e47bdeaeb58d7d176b13d4a5e03bea
+
+This invocation asked for `agy & claude`. Under review: implement round 3 (`79cbd59..3aa73a4`).
+
+**Scope.** `sync-main.sh --abort-on-conflict`: the branch already contains origin/main. `overlap.sh 244`: nothing, exit 0. `scope.sh origin/main HEAD`: `suite.shell=true`. No shared environment is configured, so there is no environment block. `overlap.sh --outside 244`: `tests/clock-skills.test.sh` (F9).
+
+**Build.** `true` — exit 0.
+
+**Suite `shell`.** `bash tests/run.sh` — `all cases passed`, exit 0.
+
+**Criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | tables above the closing block, buckets sum to wall | not met — plan's and implement's question stops and init's resume are on the exit list and print no tables (H1) | `docs/clock.md` "Exits without a clock"; `skills/plan/SKILL.md`, `skills/implement/SKILL.md` |
+| 2 | Log line carries the five buckets | not met — the same exits write cost only (H1); `plan.md`'s own Log line "Q1-Q5 raised" has no time part | `.codeo/244/plan.md` Log |
+| 3 | one total comment after merged close, abandon or stash | met | `skills/close/SKILL.md`; `tests/clock-skills.test.sh` |
+| 4 | token table, subagents included, no money | met | `clock.sh table` on this session |
+| 5 | a command prints one run's totals | met | the reviewer's `clock.sh run 244` on the live dossiers |
+| 6 | comparison per machine, engineer wait and idle kept out | met as built: a run counts only with a clocked entry for every step; the network column reads about zero on real runs (F5a, documented) | `tests/clock.test.sh` compare cases |
+| 7 | benchmark from a clean start through QC and abandon, nothing merged | met — both routes documented; the stash route leaves a startable workflow (H3) | `docs/benchmark-issue.md` |
+| 8 | unmeasured, not zero | met | `tests/clock.test.sh` unmeasured cases |
+| 9 | same format on Linux, macOS, WSL; DGX Spark listed | met | `lib/host.sh`, `docs/clock.md → Platforms` |
+| 10 | tables render in chat and in a GitHub comment | met | the five `SKILL.md` table steps |
+| 11 | tests and docs | met | `tests/clock*.test.sh`; `docs/clock.md`, `docs/benchmark-issue.md` |
+
+**Reviewers.**
+- **Claude** (`QC review:`, opus) was given the criteria and the diff only. Its verdict, in plain text: ready with fixes. The five buckets sum to the snapshot's wall time in every window it tried on the real transcript, and an `AskUserQuestion` result carries `user_temporary`, counted as engineer wait.
+- **agy:** not run: unusable output (exit 14, empty findings file), in rounds 2, 3 and 4. In this round the engineer signed in to agy and asked for a retry; the retry failed the same way. The cause is probably agy or the helper with a diff this size (246 KB), not the sign-in. The engineer chose to go on with Claude's review alone.
+
+**Findings.**
+- **G1–G5 (blocking in round 3)** — fixed by 79cbd59, 3f7ac9e and b0b6436. G6, G8 and G9 were fixed alongside (fcdace3, 80e3b5a, 9915099). G7 is closed by b0b6436.
+- **H1 — blocking — `/codeo:implement`'s.** The question stops of `/codeo:plan` and `/codeo:implement`, and `/codeo:init`'s resume and `agy map` lines, write cost only and print no tables (`docs/clock.md:178-190`, `skills/plan/SKILL.md:304`, `skills/implement/SKILL.md:242`, `skills/init/SKILL.md:272`). Those are full-work invocations: plan's first round holds the brainstorming and exploration, and this issue's `plan.md` Log line "Q1-Q5 raised · cost: … 3m" has no time part, so `clock.sh run 244` leaves that round out of every total. The next invocation measures only from its own start, so the time is lost. qc's and close's question stops are clocked, so nothing explains why these are not. Whether plan asks a question changes the benchmark's compared figures from run to run. This was the round 3 audit route (G3); it is blocking now because acceptance criteria 1 and 2 say every invocation, and the lost time is the largest single round of a workflow. Fix: take the snapshot before writing the Log line at those exits and print the tables, so the only exits left without a clock are the role-guard and lock stops, which do no work. (Round 1 offered naming exceptions as one route; this round's evidence that real work falls into them removes that route for these exits.)
+- **H2 — non-blocking — `/codeo:plan`'s.** The network bucket reads `0m00s` on every real Log line (all six of this issue's), because a call counts as network only when the whole command is `gh`, `curl`, `github.sh` or `git push`, and 131 of 153 Bash calls here start with `cd … ;` or chain commands. codeo's own `claim.sh`, `lock.sh`, `sync-main.sh` and `board.sh` also read as tools. This is the rule the engineer chose in plan Q1 option A, and `docs/clock.md` Limits says so, so the code does what the plan says; it is F5a again, with the reviewer's evidence. The compared total then mixes network time into tools. A better rule (classify per command segment) is a plan decision.
+- **H3 — non-blocking — `/codeo:implement`'s.** `docs/benchmark-issue.md:24-27` offers the stash as "the quick route". A stash leaves the card in Ready, the issue open and the branch pushed, so each run leaves a startable workflow that `/codeo:triage` raises. The criterion says abandon. Fix: say so in the recipe, and name the cleanup.
+- **H4 — non-blocking — `/codeo:implement`'s.** Time after the snapshot (the commit, the push, the final report, init's later steps) belongs to no bucket, and `docs/clock.md:190` says lost time comes only from exits without a clock. The buckets sum to the snapshot's wall time, which ends before the step does. State this in Limits.
+- **H5 — non-blocking — `/codeo:implement`'s.** `docs/dossier.md:221`'s example Log line is a `Q1-Q2 raised` line with a time part, in the generic shape; with H1 fixed it is true for every skill's question stop except the role-guard and lock stops. Check it still reads true after H1.
+- **H6 — non-blocking.** `compare` groups by the machine that ran `close` and ignores the `tags` of the other steps; `bench` fails on a case-variant label (`Benchmark` vs `benchmark`; GitHub labels are case-insensitive). Both are reasoned from the code, not run.
+- **F5a, F8 (rest) — non-blocking.** Unchanged. F5a is H2.
+- **F9 — non-blocking — `/codeo:plan`'s.** `tests/clock-skills.test.sh` is outside the footprint; `plan.md` has no round 2, so it is not blocking by rule.
+
+**What `/codeo:implement` must change:** H1. H3, H4, H5 and H6 may go alongside if cheap.
+
+**Verdict: back to `/codeo:implement`.**
+
+**What the clock says about this round:**
+
+**⏱️ Performance: `/codeo:qc` · 8m 28s**
+
+| | Bucket | Time | Share | |
+|---|---|--:|--:|---|
+| 🧠 | Model | 6m 29s | 76% | ▓▓▓▓▓▓▓▓░░ |
+| 🛠️ | Tool execution | 0m 09s | 2% | ░░░░░░░░░░ |
+| 🌐 | Network / GitHub | 0m 00s | 0% | ░░░░░░░░░░ |
+| 🙋 | Engineer wait | 1m 50s | 22% | ▓▓░░░░░░░░ |
+| 💤 | Idle | 0m 00s | 0% | ░░░░░░░░░░ |
+| ⏱️ | **Wall time** | **8m 28s** | **100%** | |
+
+**🪙 Tokens**
+
+| Model | Input | Cached | Output | Total |
+|---|--:|--:|--:|--:|
+| opus-5-5 | 224k | 1.7M | 4k | 1.9M |
+| sonnet-5-5 | 230k | 2.5M | 3k | 2.7M |
+| opus-5-5 (subagents) | 145k | 4.3M | 31k | 4.4M |
+| **All models** | **599k** | **8.5M** | **38k** | **9.1M** |
+
 ## Log
 
 - 2026-12-11 — graded round 1: build and suite pass, 5 blocking findings, back to implement · cost: codeo 1.1.0 · 12m · opus-5-5 270k in + 5.2M cached / 33k out · sonnet-5-5 143k in + 504k cached / 6k out · time: model 6m13s · tools 5m39s · network 0m00s · engineer 0m00s · idle 0m00s · wall 11m52s · on linux-x86_64
 - 2026-12-11 — graded round 2: same tree, build and suite pass, agy not run (unusable output), 5 blocking findings stand, back to implement · cost: codeo 1.1.0 · 12m · opus-5-5 331k in + 5.1M cached / 33k out · sonnet-5-5 206k in + 2M cached / 8k out · time: model 8m37s · tools 2m07s · network 0m00s · engineer 1m00s · idle 0m00s · wall 11m44s · on linux-x86_64
 - 2026-12-11 — graded round 3: build passes, suite passes (home-guard flake re-run alone), agy not run (unusable output), round 2's blockers fixed, 5 new blocking findings, back to implement · cost: codeo 1.1.0 · 38m · opus-5-5 274k in + 5.2M cached / 27k out · time: model 1m02s · tools 2m20s · network 0m00s · engineer 34m32s · idle 0m00s · wall 37m54s · on linux-x86_64
+- 2026-12-11 — graded round 4: build and suite pass, agy not run (unusable output, retried), round 3's blockers fixed, 1 new blocking finding (question stops unclocked), back to implement · cost: codeo 1.1.0 · 8m · opus-5-5 369k in + 6M cached / 35k out · sonnet-5-5 230k in + 2.5M cached / 3k out · time: model 6m29s · tools 0m09s · network 0m00s · engineer 1m50s · idle 0m00s · wall 8m28s · on linux-x86_64
