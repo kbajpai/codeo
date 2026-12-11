@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Explored, not drafted. The code was read (`.devcontainer/codeo-track.sh`, its template copy, and its callers `codeo-container.sh`, `codeo-serve.sh`, `codeo-pool.sh`); nothing in the edit path differs between a fresh start and a resume, and the failure could not be reproduced in this container. The evidence under `## Notes` points at the host's `gh` token, not at the edit logic, and at one real defect in the tracker: it discards `gh`'s error text, so the cause was never printed. Q1-Q4 decide whether the plan is "print the cause, test the resume path" or also "find a second defect on the host". Blocked on Q1-Q4.
+Round 1 answered (Q1-Q4). Cause: the host token could not write; plan is "name the cause on every failed `gh` call, prove it with fake-`gh` tests, document it". Draft written to `plan-draft.md`, awaiting the agy review gate and approval.
 
 ## Questions
 
@@ -18,6 +18,7 @@ Explored, not drafted. The code was read (`.devcontainer/codeo-track.sh`, its te
 **Options:** yes, it was replaced or regranted · no, the same token · not sure (then the plan adds a reproduction on the host, see Q4).
 
 **Answer:**
+Yes, it was replaced or regranted (the engineer, 2026-12-11). So the cause on 2026-12-09 was the host's fine-grained token, which could read the public repository's comments but not write them; the tracker's edit logic is not at fault and the fix is to name the cause.
 
 ### Q2 — Is the run's verbatim output kept anywhere, in particular the `could not read the tracking comment` line?
 
@@ -25,6 +26,7 @@ Explored, not drafted. The code was read (`.devcontainer/codeo-track.sh`, its te
 **Options:** paste the output here · it is gone (then the plan treats the read line as unexplained and relies on Q3's cause text to explain the next one).
 
 **Answer:**
+Not sure; the verbatim output is not kept. Go with your picks (the engineer, 2026-12-11). The read line stays unexplained, and every failed call prints its cause after this change, so the next occurrence explains itself.
 
 ### Q3 — Print `gh`'s cause on every failed call of the tracker, or only on the failed update?
 
@@ -32,6 +34,7 @@ Explored, not drafted. The code was read (`.devcontainer/codeo-track.sh`, its te
 **Options:** every call, with the 403 hint (recommended) · every call, no hint · only create, update and delete.
 
 **Answer:**
+Every call (the engineer, 2026-12-11), with the 403 hint (my pick, taken as approved by "every call").
 
 ### Q4 — How is criterion 1 proved: by a test with a fake `gh`, or also by a live resume on the Linux host?
 
@@ -39,6 +42,7 @@ Explored, not drafted. The code was read (`.devcontainer/codeo-track.sh`, its te
 **Options:** fake `gh` tests only (recommended when Q1 is "yes") · tests and a live resume on the Linux host · tests, and `gh api -X PATCH` of a scratch comment on that host as a cheaper live check.
 
 **Answer:**
+Go with your picks (the engineer, 2026-12-11): fake `gh` tests only, since Q1 is "yes". No live resume task; the live check of a real token stays outside this plan.
 
 ## Notes
 
@@ -48,7 +52,19 @@ Explored, not drafted. The code was read (`.devcontainer/codeo-track.sh`, its te
   - This container's `gh` login is an OAuth token with the `repo` scope, not the host's fine-grained token, so the manual `PATCH` "from inside the container" did not test the login that failed.
   - `codeo-serve.sh:369` runs `codeo-container.sh` on the host, which calls `track add` three times (`codeo-container.sh:696-698`) with the host's login; the three `could not update` lines are `codeo-track.sh:352-353`, reached only after `find_comment` and two body reads succeeded.
   - `templates/containers/.devcontainer/codeo-track.sh` is the same file with `@REPO_SLUG@` and `@CODENAME@` placeholders; any change is made in both.
+- 2026-12-11 — agy not run: unusable output (exit 14, twice); the engineer chose to go on without agy.
 - 2026-12-11 — other workflows in flight: #338 (`fix/338-tests-home-launch-test-sh`, kbajpai) is at `init` with no footprint and no changed files yet, so there is nothing to compare; the overlap check runs again once this plan has a footprint.
+
+- 2026-12-11 — plan approved by the engineer.
+
+### Footprint
+
+```
+files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, docs/troubleshooting.md, changelog.d/336.md, docs/plans/2026-12-11-tracking-comment-cause-336.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
