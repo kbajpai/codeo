@@ -1,0 +1,70 @@
+# Issue #244 — implement
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/244 |
+| Branch | `feat/244-clock-codeo-runs-time-buckets` |
+| Owner | kbajpai |
+| Updated | 2026-12-11 |
+
+## Where this stands
+
+Round 1 finished: all 11 plan tasks built, reviewed and committed. Nothing is open. Next step: `/codeo:qc`.
+
+## Questions
+
+None.
+
+## Notes
+
+- 2026-12-11 — the plan's footprint does not list `tests/clock-skills.test.sh`, a test file Task 9 added; `overlap.sh --outside 244` prints it, and `qc-verdict` reads that as a path the plan did not cover. Footprint is `/codeo:plan`'s to amend; promised: add the path to plan.md's footprint before the pull request.
+
+## Outcome
+
+Plan: `docs/plans/2026-12-11-clock-time-buckets-244.md`, 11 tasks, each built by a fresh subagent on the configured subagent model (sonnet), reviewed for spec and quality, with fix rounds where a review found something.
+
+**Built.**
+- `scripts/clock.sh` with `snap`, `log`, `table`, `run`, `compare` and `bench`; `lib/clock.jq` (the five-bucket partition and the token counting, one jq pass); `lib/host.sh` (machine tag and label from the host record).
+- `scripts/github.sh`: `issue comment`, `comments`, `create` and `list-label`.
+- Skills `init`, `plan`, `implement`, `qc`, `close`: one snapshot per invocation, the time part on the Log line, the two tables above the closing block, `clock: unavailable` / `time: unavailable` on failure; `close` posts the workflow total once at a merged close, a stash and an abandon (rules close-20, close-21).
+- `docs/benchmark-issue.md`: the fixed benchmark issue text and its recipe.
+- Tests: `tests/clock.test.sh`, `tests/clock-skills.test.sh`, additions to `tests/github.test.sh`, fixtures under `tests/fixtures/clock/`.
+
+**Documentation pages changed.** `docs/clock.md` (new), `docs/benchmark-issue.md` (new), `docs/handoff.md`, `docs/dossier.md`, `docs/skills.md`, `docs/skills-inventory.md` (close-20, close-21), `README.md`, `changelog.d/244.md`. No wiki module.
+
+**Build result.** The configured build (`true`) passes. Beyond the build, the whole `shell` suite was run to check the branch: `bash tests/run.sh` exits 0 (all cases passed). Two earlier full runs each failed once in a different test that counts stray processes or touches the home guard (`home-guard.test.sh`, `home-launch.test.sh`: "1 sleep process left behind"); both pass alone and on rerun, so they depend on what else runs on the machine. `shellcheck -x -S warning` is clean on `scripts/clock.sh`, `lib/host.sh` and the two new test files. Grading stays with `/codeo:qc`.
+
+**Deviations from the plan, and rulings.**
+- The record schema between `run --json` and `compare` was fixed in Task 5 (the plan named both ends, not the shape): `{issue,state,machine:{tag,label},tags,steps,total}`.
+- The machine tag names the OS family (`linux`, `macos`, `wsl1`/`wsl2`), not the distribution; the distro stays in the full label.
+- A gap ending at a typed message is engineer time whatever the last assistant text says.
+- The plan's docs section said no new `CODEO_*` variable was planned; `CODEO_CLOCK_NOW` (the end of a snapshot, used by the tests) exists and is documented in `docs/clock.md`.
+- The benchmark recipe ends by `/codeo:close --stash` or by abandoning a closed pull request; the plan said only "abandon", which `close` offers only after a pull request is closed unmerged.
+- The merge phase of `close` writes no dossier Log line, so the posted total does not include it; its time is on its own pull request comment line. Documented in `docs/clock.md`.
+- Footprint gap: see Notes.
+- Minor findings deferred, none blocking: the exact-60 s boundary has no fixture; `FOO=1 gh …` and `git -c k=v push` sort as tools; bucket values have no upper bound in `compare`; a step-17 pointer to the table rule in `close`; a 500-entry Log takes about 6 s to parse.
+
+**What the clock says about this round (measured by the new `clock.sh` on this session):**
+
+**⏱️ Performance: `/codeo:implement` · 96m 44s**
+
+| | Bucket | Time | Share | |
+|---|---|--:|--:|---|
+| 🧠 | Model | 94m 51s | 98% | ▓▓▓▓▓▓▓▓▓▓ |
+| 🛠️ | Tool execution | 1m 15s | 1% | ░░░░░░░░░░ |
+| 🌐 | Network / GitHub | 0m 00s | 0% | ░░░░░░░░░░ |
+| 🙋 | Engineer wait | 0m 38s | 1% | ░░░░░░░░░░ |
+| 💤 | Idle | 0m 00s | 0% | ░░░░░░░░░░ |
+| ⏱️ | **Wall time** | **96m 44s** | **100%** | |
+
+**🪙 Tokens**
+
+| Model | Input | Cached | Output | Total |
+|---|--:|--:|--:|--:|
+| sonnet-5-5 | 223k | 33.8M | 92k | 34.2M |
+| sonnet-5-5 (subagents) | 1.3M | 14.7M | 238k | 16.3M |
+| **All models** | **1.6M** | **48.5M** | **331k** | **50.4M** |
+
+## Log
+
+- 2026-12-11 — implemented: 11 tasks, build passes · cost: codeo 1.1.0 · 97m · sonnet-5-5 1.6M in + 48.5M cached / 331k out · time: model 94m51s · tools 1m15s · network 0m00s · engineer 0m38s · idle 0m00s · wall 96m44s · on linux-x86_64
