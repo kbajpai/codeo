@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Rounds 1 and 2 graded Part 1 of the plan (the documentation and changelog-fragment fixes on this branch). One blocking finding and four non-blocking ones; sent back to `/codeo:implement` for all five. Part 2 (the release pull request, `publish`, the proofs, the rebuild) does not exist yet, so its criteria are not yet checkable.
+Round 2 graded Part 1 again after round 1's five findings were fixed. The build and the full suite pass. One new blocking finding (F6: the changelog's `Shared state:` line omits the dossier forms #312 added) and four non-blocking ones (F7-F10); sent back to `/codeo:implement`. Part 2 (the release pull request, `publish`, the proofs, the rebuild) does not exist yet, so its criteria are not yet checkable.
 
 ## Questions
 
