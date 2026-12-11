@@ -1,5 +1,100 @@
 # Changelog
 
+## v1.1.1 — 2026-12-11
+
+Config schema: 1 (adds the optional `review` keys, among them `review.agy.mapRepos`, and `wiki.publish`; a config without them is unchanged)
+Shared state: a dossier Log line may end with a ` · time: … · wall … · on <machine>` part (or ` · time: unavailable`) that `clock.sh run` reads back; a line without it reads as before; the lease file gains a take: line; leases written before it are read as before; a qc.md round may carry the finding `No independent review: no reviewer ran (<cause>)` and end with the decision `Verdict: not clear — no independent review; re-run /codeo:qc`, which names no route (the v1.1.0 dossier checker does not recognise it as one), and its `Review — Claude` and `Review — agy` blocks may read `not run: <cause>`; the Notes of plan.md, the intake dossier and the triage run file may carry `agy declined by the engineer` or `agy not run: <cause>`; none is required, and a dossier without them is read as before; `init.md` may carry a `Context map` section, and `init.md` Notes may carry `agy map not run: <cause>` or `agy map declined by the engineer`, `implement.md` Notes may carry `agy tests not run: <cause>` or `agy tests declined by the engineer`, and `Where this stands` of `implement.md` may carry `agy spec tests landed: <path>, …`; none is required, and a dossier without them is read as before
+Safe to bump mid-workflow: no — a container or volume without an owner label, a lease whose holder is an email, a draft without an owner, a workflow with no owner and a container of a non-github, ssh or token-url repository are refused after the bump; finish or re-create them first; yes, with a step: run `containers.sh --force` to refresh the managed container files, since their template revisions moved and `/codeo:doctor` reports the older copy in its `containers` check
+
+- `/codeo:init`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and `/codeo:close` print a time table (model, tools, network, engineer wait, idle) and a token table above their closing block (#244).
+- The Log line of those five skills ends with a time part, `· time: … · wall … · on <machine>`, or `time: unavailable` when the clock cannot run; only the stops that write no Log line (role-guard and lock stops, and init's stops before a Log line) have no clock and print no tables; every question and overlap stop, and init's resume, is clocked, and the `agy` lines carry the cost part only (#244).
+- `/codeo:close` posts the workflow total as one comment on the issue at a merged close, an abandon and a stash (#244).
+- `scripts/clock.sh` has the verbs `snap`, `log`, `table`, `run`, `compare` and `bench`; `docs/clock.md` describes them (#244).
+- A `benchmark` issue, filed by `clock.sh bench`, gives every machine the same task so `clock.sh compare` can set their runs side by side (#244).
+- `github.sh` gains `issue comment`, `issue comments`, `issue create` and `issue list-label` (#244).
+- `codeo update` refuses when `SHA256SUMS` cannot be fetched: only an HTTP 404 means a release publishes none (one note, then it goes on unverified); any other status, a timeout or any other failure exits 1 with `codeo: could not fetch SHA256SUMS: <reason>; nothing changed`, `--check` included. With `CODEO_RAW_URL` set `SHA256SUMS` is not fetched and one note says the downloads were not verified (#289).
+- `codeo update`'s plugin line reads the plugin registry (or `$CODEO_ROOT`) and no longer runs `.devcontainer/scripts/codeo-root.sh` from the current directory (#289).
+- Every download of `codeo update`, `codeo home`, `codeo issue` and `codeo open` waits at most 10 seconds to connect and 60 seconds in all (#289).
+- A Ctrl-C or SIGTERM inside the last `mv` of `codeo update` rolls everything back and exits 130 (143) with `codeo: interrupted; nothing was changed` (#289).
+- `codeo update --check` also reports a missing or differing bash or zsh completion, as `Would install <shell> completion`, when the eight files are identical, and exits 100 for it (#289).
+- `codeo update -q` silences the completion notes too; a file that is not executable counts as differing; the help, `codeo.1` and `docs/updating.md` scope releases, `--version` and a host ahead of the latest release to codeo's own repository (#289).
+- The v1.1.0 entry in `CHANGELOG.md` named the wrong command for listing completions; it reads `codeo update --check` (#289).
+- A hosted unverified login can use `lease take`, `release` and `steal` only after the override recorded at step 0; the skills say where it is recorded, and a failed `gh` login names the macOS keychain fix instead of a re-login. The lease file gains a `take:` line that holds the nonce of the take, so a retry whose push landed finds its own lease (#290).
+- `/codeo:doctor`'s board row judges the gate project only, `ruleset-claims` reads `required_signatures`, and `codeowners_covers` follows CODEOWNERS precedence (#290).
+- The `codeo` launcher shares one normal form and one credential redaction for `CODEO_REPO_URL`, and no label or message carries credentials. The `codeo.repo` label of a container for a non-github, ssh or token-url repository changes form, so an older container of such a repository is refused as belonging to another repository; the default github form is unchanged. `codeo go` moves a card only from Backlog, the sandbox checks the clone's origin before `sbx create`, and `rm --force` and a reused image check the owner and repository, so an image built before the owner and repository labels is rebuilt rather than reused, and a volume with no owner label is refused even during `--rebuild` (#290).
+- The legacy fallbacks are removed: `lock.sh verify` refuses a record with no owner and no assignee, a container or volume without an owner label is refused and `list` shows it as unowned, a draft without an owner is refused, only the caller's login counts as the caller, and the `codeo` launcher no longer accepts a container labelled with the OS user. A container with the legacy name `codeo-N` and no owner label is refused, and one labelled for another engineer is left alone, so `codeo issue N` makes the caller's own beside it. A lease whose holder is an email is nobody's and is taken over only by steal once aged. The old-layout branch sweep and the live-ref fallbacks go, so one-segment live-signal branches are left alone and deleted by hand (#290).
+- A take whose push landed is reported as taken and a lease lost while its hooks ran is not; the queue refusal while a lease is held names no moving time and a future-dated release gives at most the grace; the guards that fail open (`home-guard.sh`, `subagent-model.sh`) print a `not checking` notice; the role-guard overrides and what codeo downloads and does not verify are documented (#290).
+- `codeo serve` and the pool no longer wait on a pool host whose Docker hangs: each status, ping and holder call is abandoned after `CODEO_POOL_TIMEOUT` seconds (default 20) and the host is reported as `docker did not answer`; a host that refuses is skipped like one that is down (#291).
+- A start fails with `serve: failed: could not reach origin` when origin cannot be reached, and refuses only when the branch is missing or holds no `.codeo/<N>/init.md` (#291).
+- A second start for the same issue fails at once with `a start for #<N> is already running`, and `status` reports `running lock taken` only when the container's lock names that issue (#291).
+- A test now proves that a caller without the service's key is refused by `sshd` before the script runs (#291).
+- `codeo serve uninstall` and `deauthorize` keep a symlinked `authorized_keys` and the file's mode, and `deauthorize` forgets the name the home machine gave the host (#291).
+- Installs with a different `CODEO_HOME` keep separate volumes and keys (`codeo-serve-<owner>-<8 hex>`), and the key and pool files belong to the home image's user, not to a fixed UID 1000 (#291).
+- `status`, `holds` and the local check agree on which containers are the caller's (the owner's, the OS user's and an unlabelled legacy `codeo-<N>`), and remote `codeo rm` and `shell` use the host's own Docker settings, read with the new `codeo serve env` (#291).
+- `codeo serve add` refuses an address and port that are already in the pool and no longer glues a new line onto a pool file that lacks its final newline, `authorize` warns on WSL2 with Docker Desktop, and WSL1 is refused (#291).
+- A machine with the service installed and no other host has no `pool.conf` and takes the single-host path; `local` joins the pool with the first added host (#291).
+- `codeo` downloads `codeo-serve.sh` and `codeo-pool.sh` only for the commands that use them, and `codeo update --version <older tag>` keeps the installed ones when the tag has none (#291).
+- An install with a non-default `CODEO_HOME` looks for its key volume under the new suffixed name: re-run `codeo serve install` and `codeo home --rebuild`, then remove the old volume with `docker volume rm codeo-serve-<owner>`; a trailing slash on the directory does not change the name (#291).
+- `codeo home` builds from the local checkout only when it is on the base branch, and otherwise builds the base branch from the remote and says which branch the checkout is on (#292).
+- An exported `CDPATH` no longer hides a relative checkout (#292).
+- The export directory is removed when a build is interrupted (#292).
+- A `.dockerignore` that excludes `Dockerfile` builds from the remote (#292).
+- `core.sshCommand` and `GIT_SSH` are honoured for the commit label (#292).
+- The image check's rebuild command is `codeo issue <N> --container --rebuild` and is right from a worktree (#292).
+- `/codeo:doctor` and `tools/rulesets.sh check` share one ref matcher: it honours `exclude`, `exempt`, wildcard includes and `refs/tags/*`, reads every page of the repository's rulesets (`tools/rulesets.sh` too, for `check` and `apply`), compares names exactly and takes a CODEOWNERS owner as an owner (#293).
+- The `ruleset` check's required-check rule takes `qc-verdict` only from GitHub Actions and any other check from any pinned app (#293).
+- `ruleset-tags` is judged only where `plugin.repo` names this repository, and is `ok` with `not checked` elsewhere even when the rulesets cannot be read (#293).
+- The `ruleset-bypass` ok line says no actor bypasses the base branch `always` or `exempt`, the two modes the row fails (#293).
+- `/codeo:doctor` reads the base config from `origin/HEAD`, else from origin's answer, without a fetch (the `ls-remote` fallback runs without `timeout` where it is missing), and treats an empty `plugin.sha` as unset (#293).
+- A `tools` entry with a newline is read as one entry by `devcontainer-start.sh`, and an empty `tools` entry is shown in the `tools` check as quoted JSON (#293).
+- `codeo-init.sh` writes `plugin.sha` beside `plugin.ref` (#293).
+- The `plugin-pin` behind message tells the engineer to set `plugin.ref` to the running tag and `plugin.sha` to the commit the tag points at, or to remove `plugin.sha` (#293).
+- Documentation corrections for the ruleset checks, `tools`, the doctor skill's check counts and the troubleshooting order (#293).
+- `tests/sandbox.test.sh` no longer fails on a host with a real `sbx`, `sbx.exe`, `git.exe`, `code` or `docker` installed, and the release clean-clone suite no longer fails for it; the script itself is unchanged (#297).
+- The man page, the container README and the quick start list the commands that print `cannot tell who you are` as `list`, `home`, `open`, `rm`, `shell`, `issue`, `serve install`, `serve check`, `serve uninstall`, `serve add` and `serve remove`; the man page and README no longer name a `pool` command, which does not exist (#298).
+- The troubleshooting, container-templates, installing, setting-up and quick start pages and the README sample are corrected where they disagreed with the code (#298).
+- The cleanup overlay no longer names `CODEO_OWNER` (#298).
+- `codeo serve add` sends your GitHub login to the pool host and `codeo serve authorize` records it when the host has none, so a pool host no longer needs `codeo serve install`; a host that records another login refuses and names both (#299).
+- `codeo serve --help` and `codeo(1)` list `CODEO_SERVE_HOME` and `CODEO_SERVE_PORT`; `CODEO_SERVE_DIR` and `CODEO_PLUGIN_URL` are documented; and `tests/env-docs.test.sh` fails on a variable the code reads that is in neither the docs nor `tests/env-allow.tsv` (#301).
+- `/codeo:issue` adds a "How to start this issue" section to every issue it files, with the issue's number filled in by one edit after filing (#302).
+- The new extension point `issue/start-section` replaces its text (#302).
+- `tests/issue-start.test.sh` fails when the default text names a command `codeo --help` does not list (#302).
+- `release.sh prepare` runs `containers.sh --stamp` only when that script has a `--stamp` option, and refuses when `plugin.json` has more or fewer than one `version` key, or `.codeo/config.json` more or fewer than one `ref` key (#303).
+- tests/init.test.sh passes in a codeo container whatever image it was built from, so the full suite no longer fails on the doctor image row there (#307).
+- Eight test files and the shared help harness no longer find a real `sbx`, `docker` or `code` in `/usr/bin` when they build a PATH, through `tests/fixtures/system-mirror.sh` (#308).
+- `tests/system-path.test.sh` fails a test that writes a system directory into a PATH (#308).
+- The troubleshooting page names the prefix of `cannot tell who you are` for every command that prints it, says what `serve uninstall` leaves behind, and says who a second `/codeo:init` stops and where (#309).
+- The man page, the container README and the quick start say that `codeo issue --container` asks for the login whatever the saved default, and that `home`, `issue` and `shell home` check Docker first; the setting-up page says when `serve check` prints a login line (#309).
+- The engineer's cue picks the reviewer at the four review points, `/codeo:qc`, `/codeo:plan`, `/codeo:issue` and `/codeo:triage`: `agy` runs the Antigravity CLI `agy` as the second reviewer, `agy & claude` or `both` runs it beside the Claude reviewer at `/codeo:qc` only; at `/codeo:plan`, `/codeo:issue` and `/codeo:triage` those words mean the same as `agy`. No config key turns agy on, and without a cue the review is Claude's alone, unchanged (#312).
+- `scripts/review.sh` owns every `agy` call: an input guard, a scratch directory, a manifest of the files and bytes sent (`review.sh manifest` prints it before the call is made), and a named cause for every failure (#312).
+- Five `review.agy.*` settings tune it: `command`, `model`, `effort`, `timeout` and `repoContext` (#312).
+- The dev container image installs `agy`, and `devcontainer-start.sh` lists its sign-in as an optional reminder at start (#312).
+- `/codeo:doctor` reports an informational `agy` row; it never fails the check (#312).
+- Saying "agy" to a skill with no review point gets a one-line refusal (#312).
+- `agy` is not read-only and the hooks do not enforce under it: it runs as the same user as the session, so what it can read or write is what that user can, and an adopter should weigh that before using the cue (#312).
+- `docs/review-engine.md` describes the review engine, the cue, the failures, privacy and the limits (#312).
+- The man page's ENVIRONMENT section no longer has an empty `.PP`, so mandoc renders it without a warning (#314).
+- `tests/manpage.test.sh` renders both copies of the page and fails on an empty paragraph macro without needing a renderer (#314).
+- The `/codeo:wiki` skill turns the project's docs into the pages of its GitHub wiki with agy, shows the diff against the wiki as it is, and pushes to `<repo>.wiki.git` only on the engineer's publish answer; it runs outside the workflow lock and `docs/wiki.md` describes the flow (#322).
+- Step 13a of `/codeo:close` offers a wiki refresh after a merge whose pull request changed any file under the docs directory except under the configured plans directory; a no or any failure is one `codeo:` line and the close goes on (#322).
+- The `wiki.publish` config key (a boolean, default `false`) makes that offer and the skill available; `modules: ["wiki"]` is not the switch, which departs from how the issue first described it, and still means hand-written pages in the repository (#322).
+- `scripts/review.sh` has a `wiki` point that asks agy for a pages document, and `review.sh refuses <file>` says whether the input guard would refuse a file (#322).
+- `scripts/wiki.sh` carries the verbs settings, status, stage, manifest, generate, check, touched, clone, diff, publish, fingerprint, fingerprint-check, push-url-ok and clean (#322).
+- `/codeo:doctor` prints a `wiki` row when `wiki.publish` is true: informational, always ok (#322).
+- `scripts/github.sh pr files <N>` lists the paths a pull request changed (#322).
+- `scripts/review.sh run` always runs agy in its plan mode (`--mode plan`), an extra layer the CLI enforces and not a boundary codeo can verify; in the recorded runs agy wrote nothing under the canary's roots, and reads are not confined (#324).
+- The manifest's last line, `review:   agy mode: plan`, names the mode (#324).
+- The helper lists agy's `brain/` directory before the call and removes the run's own directory after every ending, touching nothing else under `~/.gemini`; `conversations/<id>.db` is agy's and stays (#324).
+- `tests/fixtures/agy/canary.sh` records a real agy run in plan mode, and `tests/fixtures/agy/canary-result.txt` holds the result the Limits section of `docs/review-engine.md` cites (#324).
+- `tests/fixtures/agy/boundary-canary.sh` records what a confined agy can still do under four candidate read-only boundaries (a second OS user, a container with a read-only bind mount, a `hooks.json` hook, and agy's own `--sandbox` and permission rules), with one result file each (#325).
+- The findings note `docs/plans/2026-12-09-agy-read-only-boundary-325-findings.md` recommends a second OS user, ranks the container second, and holds the follow-up issue draft; nothing is built (#325).
+- `docs/review-engine.md` Limits states the boundary result, corrects what plan mode left unproven (shell writes, hooks, `--sandbox`), and says what the hook-adapter prerequisite now has behind it (#325).
+- `tests/review-docs.test.sh` checks that Limits names the findings note, the recommended mechanism and the result files (#325).
+- `agy map` at `/codeo:init` asks agy for a context map of the new branch's whole committed tree, each `review.agy.mapRepos` repository and the issue, after an explicit yes to the manifest; the result is written into `init.md` as a `Context map` section and can be edited (#326).
+- `agy tests` at `/codeo:implement` asks agy for blind spec tests written from the acceptance criteria, the approved plan and the test conventions, never the implementation; `scripts/spec-tests.sh` stages them as a diff and lands them only after the engineer approves it (#326).
+- New optional setting `review.agy.mapRepos`: the local repositories besides this one that the map may read. It never turns the role on (#326).
+- The release-note role is dropped: agy does not draft release notes (#326).
+
 ## v1.1.0 — 2026-12-06
 
 Config schema: 1 (adds the optional `tools`, `plugin.sha` and `plugin.allow` keys; a config without them is unchanged)
