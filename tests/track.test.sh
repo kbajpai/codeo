@@ -27,7 +27,8 @@ mkdir -p "$stub_bin"
 # $state/after_patch (a sed script) is applied to the written body right after a PATCH, while
 # $state/after_patch_n holds a count left (or "all"), simulating another writer's later write;
 # $state/stale_once (a body): the first body read after a PATCH serves it instead; $state/failverify:
-# body reads after a PATCH fail; $state/faildelete: DELETE fails.
+# body reads after a PATCH fail; $state/faildelete: DELETE fails; $state/failpatch: PATCH fails (POST still works).
+# $state/errtext: when present, every failing exit above first prints its content on stderr.
 # The stub does no jq: it applies the author-association and starts-with-marker conditions itself,
 # and fails a list call whose --jq program text lacks author_association or startswith.
 cat > "$stub_bin/gh" <<'STUB'
@@ -48,7 +49,8 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n $method ]] || { [[ -n $bodyfile ]] && method=POST || method=GET; }
 echo "$method $path" >> "$GH_STATE/calls"
-[[ -f $GH_STATE/fail ]] && exit 1
+die() { [[ -f $GH_STATE/errtext ]] && cat "$GH_STATE/errtext" >&2; exit 1; }
+[[ -f $GH_STATE/fail ]] && die
 case $method in
     GET)
         if [[ $path == user ]]; then
@@ -56,7 +58,7 @@ case $method in
             [[ $jq == .login ]] || { echo "gh-stub: user wants --jq .login" >&2; exit 1; }
             echo "${STUB_LOGIN:-alice}"; exit 0
         fi
-        [[ -f $GH_STATE/failread ]] && exit 1
+        [[ -f $GH_STATE/failread ]] && die
         case $path in
             repos/acme/widgets/issues/*/comments)
                 n=${path#repos/acme/widgets/issues/}; n=${n%/comments}
@@ -74,8 +76,8 @@ case $method in
                 exit 0 ;;
             repos/acme/widgets/issues/comments/*)
                 cid=${path##*/}
-                [[ -f $GH_STATE/failbody ]] && exit 1
-                [[ -f $GH_STATE/failverify && -f $GH_STATE/patched_$cid ]] && exit 1
+                [[ -f $GH_STATE/failbody ]] && die
+                [[ -f $GH_STATE/failverify && -f $GH_STATE/patched_$cid ]] && die
                 if [[ -f $GH_STATE/stale_once && -f $GH_STATE/patched_$cid ]]; then
                     cat "$GH_STATE/stale_once"; rm -f "$GH_STATE/stale_once"; exit 0
                 fi
@@ -101,6 +103,7 @@ case $method in
         echo "99 OWNER" >> "$GH_STATE/list_$n"; cp "$bodyfile" "$GH_STATE/body_99"; cp "$bodyfile" "$GH_STATE/posted"
         echo 99; exit 0 ;;
     PATCH)
+        [[ -f $GH_STATE/failpatch ]] && die
         id=${path##*/}
         cp "$bodyfile" "$GH_STATE/body_$id"; : > "$GH_STATE/patched_$id"
         if [[ -f $GH_STATE/after_patch && -f $GH_STATE/after_patch_n ]]; then
@@ -112,7 +115,7 @@ case $method in
         fi
         exit 0 ;;
     DELETE)
-        [[ -f $GH_STATE/faildelete ]] && exit 1
+        [[ -f $GH_STATE/faildelete ]] && die
         id=${path##*/}
         for l in "$GH_STATE"/list_*; do
             [[ -f $l ]] || continue
@@ -723,6 +726,26 @@ assert_eq rc3 0 "$rc"; assert_has owner '- 2026-11-22 — override: alice over -
 run override -h
 assert_eq rc4 0 "$rc"; assert_has help "usage" "$(printf '%s' "$out" | tr 'A-Z' 'a-z')"
 assert_eq written 3 "$(body 77 | grep -c '^- 2026-11-22 — override:')"
+
+case_desc=resume_after_a_lost_container
+reset; echo "7 OWNER" > "$state/list_333"
+old_rows=('| branch | `fix/333-x` | | active | 2026-11-01T00:00:00Z | |'
+    '| image | `codeo-dev:codeo-alice-333` | studio | removed | 2026-11-01T00:00:00Z | 2026-11-02T00:00:00Z |'
+    '| container | `codeo-alice-333` | studio | removed | 2026-11-01T00:00:00Z | 2026-11-02T00:00:00Z |'
+    '| volume | `codeo-alice-333` | studio | removed | 2026-11-01T00:00:00Z | 2026-11-02T00:00:00Z |')
+{ printf '<!-- codeo:tracking -->\n\n%s\n|---|---|---|---|---|---|\n' "$hdr"
+  for r in "${old_rows[@]}"; do printf '%s\n' "$r"; done; } > "$state/body_7"
+run add 333 image codeo-dev:codeo-alice-333; assert_eq rc-image 0 "$rc"
+run add 333 container codeo-alice-333; assert_eq rc-container 0 "$rc"
+run add 333 volume codeo-alice-333; assert_eq rc-volume 0 "$rc"
+b=$(body 7)
+assert_has new-image '| image | `codeo-dev:codeo-alice-333` | box1 | active |' "$b"
+assert_has new-container '| container | `codeo-alice-333` | box1 | active |' "$b"
+assert_has new-volume '| volume | `codeo-alice-333` | box1 | active |' "$b"
+assert_eq three-new 3 "$(printf '%s\n' "$b" | grep -c '| box1 | active |')"
+for r in "${old_rows[@]}"; do assert_has old-row "$r" "$b"; done
+assert_not post POST "$(calls)"
+assert_eq patches 3 "$(grep -c '^PATCH repos/acme/widgets/issues/comments/7$' "$state/calls")"
 
 if ((failures)); then echo "$failures failure(s)"; exit 1; fi
 echo "all cases passed"
