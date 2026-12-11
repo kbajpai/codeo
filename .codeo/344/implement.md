@@ -1,0 +1,43 @@
+# Issue #344 — implement
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/344 |
+| Branch | `feat/344-pin-verify-what-dev-container` |
+| Updated | 2026-12-11 |
+
+## Where this stands
+
+Round 1 done: Tasks 1-4 and 6 built and reviewed; Task 5 (the builds on the engineer's host) is not run and waits for the engineer. Nothing is open for the plan. The next step is `/codeo:qc`.
+
+## Questions
+
+None.
+
+## Notes
+
+- 2026-12-11 — Rulings made while executing (the ledger is deleted with its workspace): R1, an offline run of `claude install` to learn whether it fetches again was refused by the permission check, so it was not attempted, and `docs/installing.md` words the Claude row as "may fetch files itself; codeo does not check that fetch" (cost if wrong: the row is more cautious than needed; Task 5 step 2 settles it). R2, Task 5 is not run by an agent: it needs Docker on the engineer's host (cost: criterion 2, "a build fails when a pin does not match", is proved by text tests and by the gh fingerprint pipeline run against the real keyring, not by a real build, until the engineer runs Task 5).
+- 2026-12-11 — Deferred minors, promised for `/codeo:triage` (no issue number): the new gh test does not assert the `[ "$fp" = … ]` compare, its `exit 1` or the tmp-file removal; the Claude and agy text tests do not assert that the checksum comes before `chmod` and the install; `pipe_re` in `tools/pins.sh` misses `| tee f | bash` and `| env bash` (still refused as "not checked"); no test that `apt-get install curl && curl …` stays caught; a `sha256sum -c` anywhere in an instruction silences the no-check fault for every download in it; the `refresh` EXIT trap expands `"${STAGED[@]}"` under `set -u` (bash 4.4 or later); the CHANGED-under-same-version note compares the template's old value; `stage_file` adds a trailing newline to a file that lacked one; the seed-file doc test is scoped to the whole page.
+- 2026-12-11 — The example's own toolchain downloads (`dotnet-install.sh`, NodeSource, Docker's apt key, kubectl, Playwright's Chrome) are promised for `/codeo:issue` (Q6 a), no number yet.
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-11-pin-image-downloads-344.md` |
+| Commits | `32c6ffc`, `7bb8d41`, `0b9f501`, `f078bcd`, `fee580a`, `aa2e222`, `1fb8c68`, `f064a51` |
+| Build | `true` (the `shell` suite's build): exit 0. Not graded here: the suites, criteria and review are `/codeo:qc`'s |
+
+**Built.** Task 1: `ARG UBUNTU_DIGEST` and `FROM ubuntu:26.04@${UBUNTU_DIGEST}`; the `gh` keyring is downloaded to `/tmp`, its primary-key fingerprints compared with `GH_KEY_FINGERPRINTS`, and trusted only when equal. Task 2: Claude Code and agy are downloaded as pinned binaries per architecture and checked with `sha256sum -c` and `sha512sum -c`; neither installer script runs. All in the template, `.devcontainer/Dockerfile` and `examples/csharp-angular/.devcontainer/Dockerfile`. Tasks 3-4: `tools/pins.sh` with `check` (offline) and `refresh [--accept-key]`, and `tests/pins.test.sh`; one fix round each (the curl detection, and `refresh`'s failure messages, all-or-nothing writes and repair of a disagreeing file). Task 6: the pages below and `changelog.d/344.md`. Tests changed: `tests/devcontainer.test.sh`, `tests/agy-image.test.sh`.
+
+**Documentation changed.** `docs/installing.md` (the unverified table and "What is pinned", with a Mermaid flow), `docs/container-templates.md` (the seed-file sentence), `docs/release-checklist.md` (the refresh step in step 6, before `prepare`). No wiki module.
+
+**Deviations from the plan.** (1) Task 5 was not run (R2). (2) `tools/pins.sh refresh` run for real during Task 4 moved Claude Code from 2.1.345 to 2.1.346, so the Dockerfiles pin 2.1.346 while the plan's Task 5 step 3 and Global Constraints text still say 2.1.345: the engineer expects the `ARG CLAUDE_VERSION` value (2.1.346), and the plan is not edited here. (3) The plan's per-task proof is `bash tests/run.sh <pattern>`; the whole suite and `bash scripts/containers.sh --check` also passed at Task 6 and the final review ran `bash tools/pins.sh check` and `containers.sh --check` clean. (4) Task 6 created `changelog.d/` (it did not exist in this tree).
+
+**To run on the engineer's host (Task 5).** From the repository root: `docker build -f .devcontainer/Dockerfile -t codeo-pins-check .devcontainer`; then `docker run --rm codeo-pins-check claude --version` (the pinned `ARG CLAUDE_VERSION`, 2.1.346) and `docker run --rm codeo-pins-check agy --version` (1.5.29); then the four failing builds with `--build-arg` set to a wrong `UBUNTU_DIGEST`, `GH_KEY_FINGERPRINTS`, `CLAUDE_SHA256_AMD64` (`ARM64` on an arm64 host) and `AGY_SHA512_AMD64` (`ARM64`), each of which must fail. Also record whether the Claude step downloads a second time, and whether BuildKit prints a lint warning for the name `GH_KEY_FINGERPRINTS` (rename to `GH_KEYRING_FINGERPRINTS` only if it does).
+
+**Review.** Each task had a spec and quality review; Tasks 3 and 4 each needed one fix round (Important findings fixed and re-reviewed). The final whole-branch review found no Critical issue; its two doc points were fixed in `f064a51`.
+
+## Log
+
+- 2026-12-11 — implemented: Tasks 1-4 and 6 (Task 5 left for the engineer's host), 8 commits 32c6ffc..f064a51 · cost: codeo 1.1.1 · 86m · sonnet-5-5 822k in + 24.5M cached / 162k out · time: model 85m41s · tools 0m36s · network 0m00s · engineer 0m00s · idle 0m00s · wall 86m17s · on linux-x86_64
