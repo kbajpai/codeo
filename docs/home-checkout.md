@@ -113,7 +113,7 @@ flowchart TD
 
 The guard is the project's to keep. `/codeo:setup --containers` writes `.devcontainer/scripts/role.sh` as a managed script and the eight `## role-guard` overlays as seed files the project may edit; `scripts/codeo-init.sh --env containers` writes the same. Plain `/codeo:setup`, without `--containers`, writes no guard, and a project without one is never refused.
 
-The eight guarded skills are `issue`, `init`, `triage`, `cleanup`, `plan`, `implement`, `qc` and `close`. Each has a `## role-guard` section in `.codeo/overlays/<skill>.md`, plain text that tells the skill to run the project's check first and what each exit means:
+The nine guarded skills are `issue`, `init`, `triage`, `cleanup`, `wiki`, `plan`, `implement`, `qc` and `close`. Each has a `## role-guard` section in `.codeo/overlays/<skill>.md`, plain text that tells the skill to run the project's check first and what each exit means:
 
 - 0: go on.
 - 1: print the one line and stop; nothing the engineer says lifts it.
