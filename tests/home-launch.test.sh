@@ -23,7 +23,16 @@ fail() {
 }
 
 scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+# decoy_pid: the pid of a decoy sleep a case started; the trap kills it so an early exit leaves none behind.
+decoy_pid=
+cleanup() {
+    if [[ -n "$decoy_pid" ]]; then
+        kill "$decoy_pid" 2>/dev/null || true
+        wait "$decoy_pid" 2>/dev/null || true
+    fi
+    rm -rf "$scratch"
+}
+trap cleanup EXIT
 
 # shellcheck source=fixtures/system-mirror.sh
 source "$repo/tests/fixtures/system-mirror.sh"
@@ -639,8 +648,10 @@ t_bounded_never_runs_the_callers_exit_trap() {
 
 # A sleep this file did not start (another test file's, running in parallel) is not a straggler of this file (#338).
 t_the_straggler_check_ignores_sleeps_it_did_not_start() {
+    : >"$scratch/sleeps"
     sleep 59 &
     local d=$!
+    decoy_pid=$d
     hp_setup decoy "a ua ha 2201" "b ub hb 2202"
     local h
     for h in ua@ha ub@hb; do hp_answer "$h" status "serve: codeo-N missing"; hp_answer "$h" start "serve: started codeo-N"; done

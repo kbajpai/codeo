@@ -11,6 +11,8 @@
 #   sleep_ledger_left <ledger>
 #       Prints how many pids in <ledger> are alive and run a command whose first word has the
 #       basename sleep (a recycled pid is not counted). Prints 0 for an absent or empty ledger.
+#       A sleep between writing its pid and its exec reads as bash, so it is not counted; that window is
+#       microseconds, which a straggler that lives for seconds does not fall in.
 sleep_ledger_install() {
     local bin=$1 ledger=$2 real
     real=$(command -v sleep) || {

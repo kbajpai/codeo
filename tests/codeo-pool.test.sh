@@ -26,7 +26,16 @@ fail() {
 }
 
 scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+# decoy_pid: the pid of a decoy sleep a case started; the trap kills it so an early exit leaves none behind.
+decoy_pid=
+cleanup() {
+    if [[ -n "$decoy_pid" ]]; then
+        kill "$decoy_pid" 2>/dev/null || true
+        wait "$decoy_pid" 2>/dev/null || true
+    fi
+    rm -rf "$scratch"
+}
+trap cleanup EXIT
 mkdir -p "$scratch/bin" "$scratch/ctl"
 # shellcheck source=fixtures/sleep-ledger.sh
 source "$repo/tests/fixtures/sleep-ledger.sh"
@@ -649,8 +658,10 @@ t_holder_gives_up_on_a_hung_host_with_exit_5() {
 
 # A sleep this file did not start (another test file's, running in parallel) is not a straggler of this file (#338).
 t_holder_hung_host_check_ignores_sleeps_it_did_not_start() {
+    : >"$scratch/sleeps"
     sleep 59 &
     local d=$!
+    decoy_pid=$d
     pool3
     printf 'serve: none\n' >"$POOL_CTL/ssh_out"
     : >"$POOL_CTL/ssh_hang_10.0.0.3"
