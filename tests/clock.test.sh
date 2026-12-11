@@ -432,6 +432,15 @@ o=$(compare --file "$cmpdir/cost-only-extra.md" 2>"$scratch_root/cost.err")
 assert_eq "runs" "| | Runs | 1 |" "$(grep Runs <<<"$o")"
 assert_eq "no stderr" "" "$(cat "$scratch_root/cost.err")"
 
+case_desc=clock_compare_skips_a_run_that_ran_on_more_than_one_machine
+o=$(compare --file "$cmpdir/multi-machine.md" --file "$cmpdir/alpha-1.md" 2>"$scratch_root/multi.err")
+assert_eq "runs" "| | Runs | 1 |" "$(grep Runs <<<"$o")"
+assert_eq "stderr" "clock: $cmpdir/multi-machine.md ran on more than one machine (#110); skipped" "$(cat "$scratch_root/multi.err")"
+assert_eq "only that run: nothing to compare" 1 "$(compare --file "$cmpdir/multi-machine.md" >/dev/null 2>&1; echo $?)"
+o=$(compare --file "$cmpdir/one-machine.md" 2>"$scratch_root/one.err")
+assert_eq "same-machine tags count" "| | Runs | 1 |" "$(grep Runs <<<"$o")"
+assert_eq "no stderr" "" "$(cat "$scratch_root/one.err")"
+
 case_desc=clock_compare_crlf_comment_record_is_used
 o=$(compare --file "$cmpdir/crlf.md")
 assert_eq "model" "| 🧠 | Model | 0m 10s |" "$(grep Model <<<"$o")"
@@ -442,7 +451,8 @@ assert_eq "model" "| 🧠 | Model | 1m 00s |" "$(grep Model <<<"$o")"
 assert_eq "runs" "| | Runs | 1 |" "$(grep Runs <<<"$o")"
 
 case_desc=clock_compare_unrecorded_machine_has_its_own_column
-CODEO_HOST_RECORD=/nonexistent "$clock" run 244 --dir "$dossiers/run-ok" --comment >"$scratch_root/unrec.md"
+# An unrecorded host's entries all read `on unrecorded`; the fixture's entries name linux-x86_64, so its tags are rewritten.
+CODEO_HOST_RECORD=/nonexistent "$clock" run 244 --dir "$dossiers/run-ok" --comment | sed 's/"tags":\["linux-x86_64"\]/"tags":["unrecorded"]/' >"$scratch_root/unrec.md"
 o=$(compare --file "$scratch_root/unrec.md" --file "$cmpdir/alpha-1.md")
 assert_eq "header" "| | Bucket | Alpha | unrecorded |" "$(grep Bucket <<<"$o" | head -n1)"
 
@@ -539,6 +549,12 @@ assert_eq "first" 41 "$b1"
 assert_eq "second is a new issue" 42 "$b2"
 assert_eq "no label create" 0 "$(grep -c 'POST repos/acme/widgets/labels' "$bench_log")"
 assert_eq "two issues filed" 2 "$(grep -c 'POST repos/acme/widgets/issues ' "$bench_log")"
+
+case_desc=clock_bench_label_match_is_case_insensitive
+bench_reset; printf '%s\n' bug Benchmark >"$scratch_root/labels.txt"
+b1=$(gh_bench)
+assert_eq "issue filed" 41 "$b1"
+assert_eq "no label create" 0 "$(grep -c 'POST repos/acme/widgets/labels' "$bench_log")"
 
 case_desc=clock_bench_dry_run_prints_text_and_calls_nothing
 bench_reset

@@ -53,11 +53,13 @@
 #       tools, network and their total. Engineer wait and idle follow in a "not compared" table. Records with
 #       no clocked time, or with a step (init, plan, implement, qc, close) that has no clocked Log entry, and
 #       comments without a readable record, are skipped with one stderr line each. A cost-only line in a step
-#       that also has a clocked entry does not drop the run.
+#       that also has a clocked entry does not drop the run. A run whose Log entries name more than one machine
+#       (`tags` holds a tag other than the close machine's) is skipped too: `clock: <file> ran on more than one
+#       machine (#N); skipped`.
 #
 #   clock.sh bench [--dry-run]
 #       Files the fixed benchmark issue (title and body read from docs/benchmark-issue.md next to this script)
-#       through github.sh with the `benchmark` label, creating the label when it is missing, and prints the new
+#       through github.sh with the `benchmark` label, creating the label when it is missing (matched without regard to case), and prints the new
 #       issue number. A failed label step is an error and no issue is filed. --dry-run prints the title and the
 #       body and calls no github.sh verb. Run the workflow on the issue, then compare. See docs/benchmark-issue.md.
 set -euo pipefail
@@ -349,6 +351,9 @@ if [[ ${1:-} == compare ]]; then
             && [[ -n $steps ]]; then
             n=$(jq -r '.issue // "?"' <<<"$rec")
             echo "clock: $1 is missing a clocked step (#$n $steps); skipped" >&2
+        elif [[ $(jq -r '(.machine.tag // "") as $m | [(.tags // [])[] | select(. != $m)] | length' <<<"$rec") != 0 ]]; then
+            n=$(jq -r '.issue // "?"' <<<"$rec")
+            echo "clock: $1 ran on more than one machine (#$n); skipped" >&2
         else
             recs+=$(jq -c . <<<"$rec")$'\n'
         fi
@@ -446,7 +451,7 @@ if [[ ${1:-} == bench ]]; then
     trap 'rm -f "$body_file"' EXIT
     printf '%s\n' "$body" >"$body_file"
     labels=$(bash "$gh_sh" label list 2>/dev/null) || die "github.sh label list failed"
-    if ! grep -qxF benchmark <<<"$labels"; then
+    if ! grep -qixF benchmark <<<"$labels"; then
         bash "$gh_sh" label create benchmark >/dev/null 2>&1 || die "github.sh label create benchmark failed"
     fi
     created=$(bash "$gh_sh" issue create "$title" "$body_file" benchmark 2>/dev/null) || die "github.sh issue create failed"
