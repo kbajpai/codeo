@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1, stopped before the verdict on Q1. The change does what the plan says and the straggler failure of #338 is gone (the two files it touched pass), but `bash tests/run.sh` still exits 1 here, because `home-guard.test.sh` fails in about two full runs in five, with an empty log. Its cause is found (below) and is not in this diff. Whether the issue's one acceptance criterion can stand without fixing it is the engineer's to settle, and so is one blocking finding of this pass (F1) that is the implementer's either way.
+Round 1 is written: back to `/codeo:implement` for F1. Q1 is answered (keep `home-guard.test.sh` out; file it on its own), so criterion 1 is recorded `not met`, with the reason, until that issue lands.
 
 ## Questions
 
@@ -19,6 +19,7 @@ Round 1, stopped before the verdict on Q1. The change does what the plan says an
 **Options:** include the fix of `tests/home-guard.test.sh` in #338 (back to `/codeo:plan`) · keep it out and file it as its own issue (recommended: the issue's *Out of Scope* says "Other tests", the cause is a different bug in a different file, and a loaded run of the three touched files was green 60 of 60) · no preference, you pick.
 
 **Answer:**
+Keep it out and file it as its own issue (the engineer, in the conversation, 2026-12-11).
 
 ## Notes
 
@@ -44,8 +45,31 @@ Further rules (`overlay.sh qc invariants-extra`): none. No invariants file. No a
 
 ## Outcome
 
-_Pending — written at the verdict, once Q1 is answered._
+### Round 1 — 2026-12-11
+
+Graded base: b575258f2d26c7b917a772490edf713eea5436e9
+
+Graded head: `5898b75` (the dossier commit `a24bed8` since changes nothing under test). Commands and their output are under `## Notes`: `sync-main.sh` (already contained `origin/main`), `overlap.sh 338` and `--outside 338` (nothing), `scope.sh` (`suite.shell=true`), build `true` (exit 0), `bash tests/run.sh` (exit 1 after 614 s, `failed: home-guard.test.sh` only), and the Phase 1 trace of `home-guard.test.sh` (7 failures in 96 loaded runs, SIGPIPE in its no-jq cases).
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `bash tests/run.sh` exits 0 in the dev container with other containers running. | `bash tests/run.sh` this pass: exit 1, `failed: home-guard.test.sh` | not met — the only failing file is `home-guard.test.sh` (F2), which this diff does not touch and Q1 keeps out of #338; `home-launch.test.sh` and `codeo-pool.test.sh` passed in the same run |
+
+Documentation: `CONTRIBUTING.md` (Tests) and `changelog.d/338.md` say what the code does; no `docs/` page moves, as the plan said. No invariants file, no further rules, no wiki module.
+
+Review: one independent review (Claude, opus), unlabelled; its findings are F1, F3 and F4 below. Its own assessment, quoted plainly: ready to merge with fixes.
+
+Findings:
+- **F1 — blocking, `/codeo:implement`'s.** `tests/home-launch.test.sh:650`, `tests/codeo-pool.test.sh:660`: the "sleeps went through the stub" guard `[[ -s "$scratch/sleeps" ]]` cannot fail, because the ledger is file-wide and earlier hung-host cases filled it. Empty the ledger at the start of each decoy case (`: >"$scratch/sleeps"`), or assert it grew.
+- **F2 — non-blocking for this change, neither skill's (Q1).** `tests/home-guard.test.sh:418-448`: a SIGPIPE race in the no-jq cases (the hook exits without reading stdin; `pipefail` reports 141); fails about 2 full runs in 5 here. Out of #338 by Q1; to be filed as its own issue with `/codeo:issue`.
+- **F3 — non-blocking, `/codeo:implement`'s.** The decoy `sleep 59` in each decoy case is not in the file's EXIT trap, so an early exit leaves it running up to 59 s.
+- **F4 — non-blocking, `/codeo:implement`'s.** `tests/fixtures/sleep-ledger.sh` header could say a sleep between writing its pid and `exec` is not counted (a microsecond window).
+
+Routing: `/codeo:implement` fixes F1 (and may take F3 and F4); the next `/codeo:qc` runs the whole pass again. Filing F2 is owed: a `/codeo:issue` for the `home-guard.test.sh` no-jq SIGPIPE race, with the trace evidence under `## Notes`.
+
+**Verdict: back to `/codeo:implement`.**
 
 ## Log
 
 - 2026-12-11 — Q1 raised · cost: codeo 1.1.1 · 21m · opus-5-5 320k in + 1.9M cached / 12k out · sonnet-5-5 49k in + 2.8M cached / 11k out · time: model 14m36s · tools 6m52s · network 0m00s · engineer 0m00s · idle 0m00s · wall 21m28s · on linux-x86_64
+- 2026-12-11 — round 1: back to /codeo:implement (F1); Q1 answered · cost: codeo 1.1.1 · 1m · opus-5-5 301k in + 672k cached / 3k out · time: model 0m29s · tools 0m02s · network 0m00s · engineer 0m26s · idle 0m00s · wall 0m57s · on linux-x86_64
