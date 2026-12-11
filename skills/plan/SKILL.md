@@ -408,9 +408,9 @@ is the container the message names.
        `- <date> — planned: <plan path> · cost: <output of bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" plan>`
        (or `cost: unavailable` and why, when it cannot run), naming any `/codeo:issue` number
        filed and any optional skill that was unavailable.
-       Take this invocation's one clock snapshot right before writing that line: `CLOCK=$(mktemp)`, then
-       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap plan >"$CLOCK"`, and append the output of
-       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "$CLOCK"` right after usage.sh's output, so the line reads
+       Take this invocation's one clock snapshot right before writing that line: the snapshot goes to `${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json` (<N> is the issue number the lock names; shell variables do not survive between Bash calls, so every call names this path itself):
+       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap plan >"${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`, and append the output of
+       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"` right after usage.sh's output, so the line reads
        `… · cost: <usage.sh output> · time: …`. When `clock.sh` exits non-zero, write ` · time: unavailable`
        there instead, never an estimate.
        Commit the dossier, staged by name, with
@@ -427,9 +427,9 @@ is the container the message names.
 
 11. **Report** the file path and a one-line summary.
     Immediately above the closing block print the output of
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "$CLOCK"` (the same snapshot; an exit that wrote no Log line takes a snapshot right
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot; an exit that wrote no Log line takes a snapshot right
     before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
-    printed>` in its place; then `rm -f "$CLOCK"`.
+    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`.
     Then end with the closing block
     (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`): the next goal is building the plan,
     the steps are to review and commit it and then run `/codeo:implement`. If this plan tracks a GitHub issue but no branch
