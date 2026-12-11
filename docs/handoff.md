@@ -671,7 +671,7 @@ for the engineer, who should never have to work out where they stand or what to 
   `/codeo:implement`, back to `/codeo:plan` or, with no independent review, `/codeo:qc` again (the
   goal is an independent review of the change); `/codeo:close` is waiting on a merge, sent back,
   finished, stashed or abandoned. The block describes that exit and no other.
-- **The clock tables sit above the rule.** `/codeo:init`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and `/codeo:close` print the time and token tables of [the clock](clock.md#the-step-tables) immediately above the block, so nothing still comes after it.
+- **The clock tables go above the rule.** For `/codeo:init`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc` and `/codeo:close`, the [clock](clock.md#the-step-tables) time and token tables are printed immediately above the block; the block is still the last thing printed.
 - **It names only a command that can run.** The first step is the command that can run in the
   state the exit leaves behind. A lock a failed step kept, a lock never taken and a Ready gate not
   yet passed each change which command that is. The block never names the command the state

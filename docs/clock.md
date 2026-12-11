@@ -18,7 +18,7 @@ Every codeo step that does the work (`/codeo:init`, `/codeo:plan`, `/codeo:imple
 | [Unmeasured buckets](#unmeasured-buckets) | When a bucket cannot be measured, and how it reads |
 | [Limits](#limits) | What the figures are not |
 | [Platforms](#platforms) | Linux, macOS, WSL and the DGX Spark |
-| [Environment variables](#environment-variables) | `CODEO_CLOCK_NOW` and `CODEO_HOST_RECORD` |
+| [Environment variables](#environment-variables) | `CODEO_CLOCK_NOW`, `CODEO_HOST_RECORD`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CONFIG_DIR` |
 | [How a figure travels](#how-a-figure-travels) | From the transcript to the comparison |
 
 ## What the clock measures
@@ -35,8 +35,8 @@ Every codeo step that does the work (`/codeo:init`, `/codeo:plan`, `/codeo:imple
 
 How a tool call is sorted:
 
-- **Network** when the whole Bash command is `gh`, `scripts/github.sh` (any path ending in `github.sh`, also run through `bash`), `curl`, `wget`, or `git push`, `git fetch`, `git pull`, `git clone` or `git ls-remote`. A command that chains anything else (`&&`, `||`, `;`, a pipe, `&`, a newline, `$( )` or backticks) is tools, whatever its parts are. Separators inside quotes do not count.
-- **Engineer** when the tool call's result records that the engineer answered a permission prompt for it.
+- **Network** when the whole Bash command is `gh`, `scripts/github.sh` (any path ending in `github.sh`, also run through `bash`), `curl`, `wget`, or `git push`, `git fetch`, `git pull`, `git clone` or `git ls-remote`, also as `git -C <path> push` and the like. A command that chains anything else (`&&`, `||`, `;`, a pipe, `&`, a newline, `$( )` or backticks) is tools, whatever its parts are. Separators inside quotes do not count.
+- **Engineer** when the tool call's result records that the engineer answered a permission prompt for it. This comes first: a network command held at a prompt the engineer answered counts as engineer time.
 - **Model** for `Agent`, `Task`, `TaskOutput` and `BashOutput` calls.
 - **Tools** for every other call.
 
@@ -57,6 +57,27 @@ Each of the five skills prints two Markdown tables above its closing block, from
 
 **Tokens.** One row per model for the main thread, one row per model for the subagents (marked `(subagents)`) and an All models row. The columns are input (fresh), cached and output tokens and their total, rounded (`14k`, `1.2M`). Tokens are counted as `scripts/usage.sh` counts them. There is no money in either table: a price changes, a time and a token count do not.
 
+```
+**⏱️ Performance: `/codeo:qc` · 12m 35s**
+
+| | Bucket | Time | Share | |
+|---|---|--:|--:|---|
+| 🧠 | Model | 4m 12s | 33% | ▓▓▓░░░░░░░ |
+| 🛠️ | Tool execution | 1m 05s | 9% | ▓░░░░░░░░░ |
+| 🌐 | Network / GitHub | 0m 38s | 5% | ▓░░░░░░░░░ |
+| 🙋 | Engineer wait | 6m 40s | 53% | ▓▓▓▓▓░░░░░ |
+| 💤 | Idle | 0m 00s | 0% | ░░░░░░░░░░ |
+| ⏱️ | **Wall time** | **12m 35s** | **100%** | |
+
+**🪙 Tokens**
+
+| Model | Input | Cached | Output | Total |
+|---|--:|--:|--:|--:|
+| opus-5-5 | 14k | 110k | 1k | 125k |
+| sonnet-5-5 (subagents) | 22k | 40k | 3k | 65k |
+| **All models** | **36k** | **150k** | **4k** | **190k** |
+```
+
 When `clock.sh` cannot run, the skill prints `clock: unavailable — <the one line it printed>` in place of the tables.
 
 ## The Log time part
@@ -66,6 +87,8 @@ When `clock.sh` cannot run, the skill prints `clock: unavailable — <the one li
 ```
 - 2026-03-04 — Plan written · cost: codeo 1.0.14 · 14m · fable-5-2 96k in + 1.2M cached / 18k out · time: model 4m12s · tools 1m05s · network 0m38s · engineer 6m40s · idle 0m00s · wall 12m35s · on linux-x86_64
 ```
+
+A snapshot whose model time is unmeasured reads ` · time: model unmeasured · tools 0m10s · network 0m10s · engineer 0m30s · idle 0m00s · unmeasured 0m50s · wall 1m40s · on linux-x86_64`.
 
 The time part is ` · time: ` and the five buckets in the order model, tools, network, engineer, idle, then ` · wall <time>` and ` · on <tag>`. Durations are `<minutes>m<seconds>s`, the minutes passing 59 when they must.
 
@@ -81,7 +104,7 @@ When a workflow ends, `/codeo:close` posts one comment on the issue with the who
 
 The comment holds:
 
-- a table headed `Workflow total: #<N> · <state>` (`merged`, `abandoned` or `stashed`), a row per step that has a dossier and a bold Total row, with the five buckets, the wall time and the tokens;
+- a table headed `🏁 Workflow total: #<N> · <state>` (`merged`, `abandoned` or `stashed`), a row per step whose dossier has at least one Log entry and a bold Total row, with the five buckets, the wall time and the tokens;
 - a `Machine: <label>` line, the label being the host's name, OS, CPUs, memory and engine from the host record;
 - the same figures as one line of JSON in an HTML comment, `<!-- codeo-clock {...} -->`, which `clock.sh compare` reads back.
 
@@ -101,14 +124,19 @@ It reads the `## Log` entries of `init.md`, `plan.md`, `implement.md`, `qc.md` a
 - `--json` prints one JSON object (the issue, the state, the machine, the tags of the counted entries, a figure set per step and the total, seconds as integers, `null` for unmeasured). `--comment` prints the comment body described above.
 
 ```
-**Workflow total: #244 · merged**
+**🏁 Workflow total: #123 · merged**
 
-| Step | Model | Tools | Network | Engineer | Idle | Wall | Tokens |
+| Step | 🧠 Model | 🛠️ Tools | 🌐 Network | 🙋 Engineer | 💤 Idle | ⏱️ Wall | 🪙 Tokens |
 |---|--:|--:|--:|--:|--:|--:|--:|
-| init | 1m 12s | 0m 40s | 0m 21s | 0m 30s | 0m 00s | 2m 43s | 410k |
-| plan | 9m 05s | 1m 10s | 0m 44s | 14m 22s | 3m 10s | 28m 31s | 3.1M |
-| Total | 10m 17s | 1m 50s | 1m 05s | 14m 52s | 3m 10s | 31m 14s | 3.5M |
+| init | 0m 20s | 0m 05s | 0m 15s | 0m 30s | 0m 00s | 1m 10s | 16k |
+| plan | 6m 10s | 0m 40s | 0m 20s | 9m 00s | 0m 00s | 16m 10s | 95k |
+| implement | 18m 00s | 7m 30s | 1m 10s | 2m 00s | 0m 20s | 29m 00s | 1.4M |
+| qc | 4m 12s | 1m 05s | 0m 38s | 6m 40s | 0m 00s | 12m 35s | 125k |
+| close | 1m 30s | 0m 20s | 3m 10s | 4m 00s | 0m 00s | 9m 00s | 40k |
+| **Total** | **30m 12s** | **9m 40s** | **5m 33s** | **22m 10s** | **0m 20s** | **67m 55s** | **1.6M** |
 ```
+
+The figures in this and the other examples on this page are illustrative: each is the real output of the tool on a test fixture.
 
 ## The machine comparison
 
@@ -124,6 +152,25 @@ It compares runs across machines from the records `run --comment` posted. Withou
 - Compared: model, tools, network and their total. Engineer wait and idle depend on the person, not the machine, so they follow in a second table headed `Not compared`.
 - A record with no clocked time, or a comment with no readable record, is skipped with one line on stderr naming it. With nothing left, `compare` stops with `no clock records to compare`.
 
+```
+**🖥️ Machine comparison: 2 machine(s), 3 run(s)**
+
+| | Bucket | Alpha | Beta\|Box |
+|---|---|--:|--:|
+| 🧠 | Model | 1m 41s | 3m 20s |
+| 🛠️ | Tools | 0m 51s | 1m 00s |
+| 🌐 | Network / GitHub | 0m 30s | unmeasured |
+| | **Compared total** | **3m 02s** | **unmeasured** |
+| | Runs | 2 | 1 |
+
+**Not compared** — engineer wait and idle depend on the person, not the machine:
+
+| | Bucket | Alpha | Beta\|Box |
+|---|---|--:|--:|
+| 🙋 | Engineer wait | 0m 15s | 0m 00s |
+| 💤 | Idle | 0m 06s | 0m 00s |
+```
+
 ## The benchmark issue
 
 Two machines running different work cannot be compared. [The benchmark issue](benchmark-issue.md) is a fixed, throwaway task, the same on every machine. `clock.sh bench` files it with the `benchmark` label (creating the label when missing) and prints its number; `clock.sh bench --dry-run` prints the title and body and files nothing. Run the workflow on it through `/codeo:qc`, answer abandon at `/codeo:close` so that it posts the total and merges nothing, then `clock.sh compare` from anywhere.
@@ -138,9 +185,9 @@ A bucket is `unmeasured` when the transcript cannot show it, and it is never pri
 ## Limits
 
 - The token figures in a Log line are rounded (`14k`, `1.2M`), so what `clock.sh run` sums from Log lines is approximate. The tables printed by a step use the exact counts, rounded only for display.
-- The cost of parsing a Bash command is not separated: a command's time is its whole call.
+- A Bash command is sorted as a whole, by its text: a command that chains anything (`&&`, `;`, a pipe and the rest) counts as tools even when part of it is a network call.
 - A message the engineer types inside a measured interval (while the model or a tool is running) is not marked as engineer wait: only a gap between intervals is.
-- Model time is the time spent waiting on the model service. GPU or accelerator time is not measured, on any machine.
+- Model time is the time spent waiting on the model service, and also the waits on subagents and background tasks. GPU or accelerator time is not measured, on any machine.
 - A figure is a measure of this session: the time before the skill's invocation and any other session on the workflow are not in it.
 
 ## Platforms
