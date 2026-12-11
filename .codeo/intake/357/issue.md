@@ -1,8 +1,8 @@
-# Issue #0 — issue
+# Issue #357 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/357 |
 | Branch | none |
 | Updated | 2026-12-11 |
 
@@ -26,4 +26,4 @@ Proposed: no Issue Type, labels enhancement, agy, priority: medium (the exposure
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #357 with labels enhancement, agy, priority: medium. No agy review requested.
