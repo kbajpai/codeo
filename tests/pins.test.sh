@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Exercises tools/pins.sh check on scratch copies of the three real Dockerfiles.
+# Exercises tools/pins.sh check and refresh (no network: a stub curl) on scratch copies of the three real Dockerfiles.
 #
 #   pins.test.sh
 #       Exits non-zero and names the failing cases; prints "all cases passed" otherwise.
@@ -160,12 +160,6 @@ run_check "$root" check
 assert_eq "status" 0 "$status"
 assert_eq "output" "" "$out"
 
-case_desc=refresh_is_not_written_yet
-root=$(scratch_root)
-run_check "$root" refresh
-assert_eq "status" 2 "$status"
-assert_eq "output" "pins: refresh is not written yet" "$out"
-
 case_desc=check_ignores_the_toolchain_section
 root=$(scratch_root)
 add_line "$root/$template" 'RUN curl -fsSL https://example.test/i.sh | bash' inside
@@ -192,6 +186,180 @@ root=$(scratch_root)
 for args in "" "frob" "check extra"; do
     # shellcheck disable=SC2086 # the words of $args are the arguments
     run_check "$root" $args
+    assert_eq "[$args] status" 2 "$status"
+    [[ $err == *"usage: pins.sh"* ]] || fail "[$args] no usage line on stderr: [$err]"
+done
+
+case_desc=refresh_fixtures_are_built_offline
+# A stub curl first on PATH: it reads $PINS_FIXTURES/<last argument with every non-alphanumeric character as _>.
+stub_bin="$scratch_base/bin"
+mkdir -p "$stub_bin"
+cat > "$stub_bin/curl" <<'STUB'
+#!/usr/bin/env bash
+out="" url=""
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    [[ ${args[i]} == -o ]] && out=${args[i + 1]}
+    url=${args[i]}
+done
+echo "$url" >> "$PINS_LOG"
+fixture="$PINS_FIXTURES/${url//[^[:alnum:]]/_}"
+[[ -f $fixture ]] || exit 22
+if [[ -n $out ]]; then cat "$fixture" > "$out"; else cat "$fixture"; fi
+STUB
+chmod +x "$stub_bin/curl"
+
+keygnupg="$scratch_base/gnupg-fixture"
+mkdir -m 700 "$keygnupg"
+key_a="$scratch_base/key-a.gpg"
+GNUPGHOME=$keygnupg gpg --batch --quiet --pinentry-mode loopback --passphrase '' \
+    --quick-gen-key 'pins-test <t@example.test>' ed25519 sign never 2>/dev/null
+GNUPGHOME=$keygnupg gpg --batch --export > "$key_a"
+fixture_fp=$(GNUPGHOME=$keygnupg gpg --batch --with-colons --fingerprint | awk -F: '$1=="fpr"{print $10; exit}')
+assert_eq "fixture fingerprint length" 40 "${#fixture_fp}"
+
+claude_amd=$(printf 'a%.0s' {1..64})
+claude_arm=$(printf 'b%.0s' {1..64})
+agy_amd=$(printf 'c%.0s' {1..128})
+agy_arm=$(printf 'd%.0s' {1..128})
+agy_url_amd=https://storage.googleapis.com/antigravity-public/antigravity-cli/7.7.7-1/linux-x64/cli_linux_x64.tar.gz
+agy_url_arm=https://storage.googleapis.com/antigravity-public/antigravity-cli/7.7.7-1/linux-arm/cli_linux_arm64.tar.gz
+
+# fixture_name <url>: the fixture file name for a url.
+fixture_name() { local u=$1; echo "${u//[^[:alnum:]]/_}"; }
+# make_fixtures <dir>: a complete, consistent set of vendor answers.
+make_fixtures() {
+    local d=$1 base=https://downloads.claude.ai/claude-code-releases
+    local m=https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests
+    mkdir -p "$d"
+    echo '{"token":"tok"}' > "$d/$(fixture_name 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/ubuntu:pull')"
+    echo '{"schemaVersion":2,"manifests":[{"platform":{"architecture":"amd64"}},{"platform":{"architecture":"arm64"}}]}' \
+        > "$d/$(fixture_name 'https://registry-1.docker.io/v2/library/ubuntu/manifests/24.04')"
+    echo 9.9.9 > "$d/$(fixture_name "$base/latest")"
+    printf '{"platforms":{"linux-x64":{"checksum":"%s"},"linux-arm64":{"checksum":"%s"}}}\n' "$claude_amd" "$claude_arm" \
+        > "$d/$(fixture_name "$base/9.9.9/manifest.json")"
+    printf '{"version":"7.7.7","url":"%s","sha512":"%s"}\n' "$agy_url_amd" "$agy_amd" > "$d/$(fixture_name "$m/linux_amd64.json")"
+    printf '{"version":"7.7.7","url":"%s","sha512":"%s"}\n' "$agy_url_arm" "$agy_arm" > "$d/$(fixture_name "$m/linux_arm64.json")"
+    cp "$key_a" "$d/$(fixture_name https://cli.github.com/packages/githubcli-archive-keyring.gpg)"
+}
+fx_registry=$(fixture_name 'https://registry-1.docker.io/v2/library/ubuntu/manifests/24.04')
+fx_claude=$(fixture_name https://downloads.claude.ai/claude-code-releases/9.9.9/manifest.json)
+fx_agy_amd=$(fixture_name https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json)
+fx_agy_arm=$(fixture_name https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json)
+
+# run_refresh <root> <fixtures> [args...]: refresh with the stub curl first on PATH; sets status, out, err, urls (what was fetched).
+urls=""
+run_refresh() {
+    local root=$1 fx=$2; shift 2
+    : > "$scratch_base/urls"
+    status=0
+    out=$(PATH="$stub_bin:$PATH" PINS_FIXTURES=$fx PINS_LOG="$scratch_base/urls" PINS_ROOT="$root" \
+        bash "$pins" refresh "$@" 2>"$scratch_base/err") || status=$?
+    err=$(<"$scratch_base/err")
+    urls=$(<"$scratch_base/urls")
+}
+# tree_sum <root>: one checksum over the three files.
+tree_sum() { (cd "$1" && sha256sum "${dockerfiles[@]}" | sha256sum); }
+# set_tag <root>: the tag in all three files becomes 24.04, since the fixtures answer for that tag.
+set_tag() { local f; for f in "${dockerfiles[@]}"; do sed -i 's|^FROM ubuntu:[^@]*@|FROM ubuntu:24.04@|' "$1/$f"; done; }
+
+case_desc=refresh_rewrites_every_pin_in_all_three_files
+root=$(scratch_root); fx="$scratch_base/fx1"; make_fixtures "$fx"; set_tag "$root"
+run_refresh "$root" "$fx" --accept-key
+assert_eq "status ($err)" 0 "$status"
+registry_digest="sha256:$(sha256sum "$fx/$fx_registry" | cut -d' ' -f1)"
+want=("$registry_digest" "$fixture_fp" 9.9.9 "$claude_amd" "$claude_arm" "$agy_url_amd" "$agy_amd" "$agy_url_arm" "$agy_arm")
+for f in "${dockerfiles[@]}"; do
+    for i in "${!pin_names[@]}"; do
+        got=$(grep "^ARG ${pin_names[i]}=" "$root/$f" || true)
+        assert_eq "$f ${pin_names[i]}" "ARG ${pin_names[i]}=${want[i]}" "$got"
+    done
+done
+for name in "${pin_names[@]}"; do assert_line "$name printed" "$name" "->" "$out"; done
+status=0
+chk=$(PINS_ROOT="$root" bash "$pins" check 2>&1) || status=$?
+assert_eq "check status ($chk)" 0 "$status"
+
+case_desc=refresh_twice_reports_unchanged
+before=$(tree_sum "$root")
+run_refresh "$root" "$fx"
+assert_eq "status ($out $err)" 0 "$status"
+assert_eq "unchanged lines" 9 "$(grep -c ' unchanged$' <<<"$out")"
+assert_eq "files" "$before" "$(tree_sum "$root")"
+
+case_desc=refresh_stops_on_a_changed_key_set_without_accept_key
+root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")
+run_refresh "$root" "$fx"
+assert_eq "status" 1 "$status"
+assert_eq "files" "$before" "$(tree_sum "$root")"
+assert_contains "new set" "$fixture_fp" "$out"
+assert_contains "old set" "$fp_a,$fp_b" "$out"
+assert_contains "flag" "--accept-key" "$out"
+
+case_desc=refresh_writes_nothing_when_any_fetch_fails
+root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")
+fx2="$scratch_base/fx2"; make_fixtures "$fx2"; rm -f "${fx2:?}/${fx_agy_arm:?}"
+run_refresh "$root" "$fx2" --accept-key
+assert_eq "status" 1 "$status"
+assert_eq "files" "$before" "$(tree_sum "$root")"
+assert_not_contains "no change lines" "->" "$out"
+assert_contains "names the fault" "pins:" "$out"
+
+# refuse_case <mutation function, called with the fixture dir> <text the output must hold>
+refuse_case() {
+    local fxr="$scratch_base/fxr"
+    rm -rf "${fxr:?}"; make_fixtures "$fxr"
+    root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")
+    "$1" "$fxr"
+    run_refresh "$root" "$fxr" --accept-key
+    assert_eq "status" 1 "$status"
+    assert_eq "files" "$before" "$(tree_sum "$root")"
+    assert_eq "one pins: line" 1 "$(grep -c '^pins:' <<<"$out")"
+    assert_not_contains "no change lines" "->" "$out"
+    assert_contains "message" "$2" "$out"
+}
+mut_agy_url() { sed -i 's|storage.googleapis.com|evil.example.test|' "$1/$fx_agy_amd"; }
+mut_claude_sum() { sed -i 's|"checksum":"a*"|"checksum":"xyz"|' "$1/$fx_claude"; }
+mut_single_arch() { echo '{"schemaVersion":2,"config":{},"layers":[]}' > "$1/$fx_registry"; }
+mut_agy_version() { sed -i 's|"version":"7.7.7"|"version":"8.8.8"|' "$1/$fx_agy_arm"; }
+case_desc=refresh_refuses_an_agy_url_outside_google_storage;          refuse_case mut_agy_url "storage.googleapis.com"
+case_desc=refresh_refuses_a_claude_checksum_that_is_not_64_hex;       refuse_case mut_claude_sum "checksum"
+case_desc=refresh_refuses_a_single_architecture_registry_manifest;    refuse_case mut_single_arch "multi-architecture"
+case_desc=refresh_refuses_agy_manifests_that_disagree_on_the_version; refuse_case mut_agy_version "disagree"
+
+case_desc=refresh_flags_a_new_checksum_under_the_same_version
+root=$(scratch_root); set_tag "$root"
+fx3="$scratch_base/fx3"; make_fixtures "$fx3"
+run_refresh "$root" "$fx3" --accept-key
+assert_eq "first status" 0 "$status"
+changed_sum=$(printf 'e%.0s' {1..64})
+sed -i "s|\"linux-x64\":{\"checksum\":\"[0-9a-f]*\"|\"linux-x64\":{\"checksum\":\"$changed_sum\"|" "$fx3/$fx_claude"
+run_refresh "$root" "$fx3"
+assert_eq "status ($out)" 0 "$status"
+assert_line "flagged" "CLAUDE_SHA256_AMD64 $claude_amd -> $changed_sum" "CHANGED under the same version" "$out"
+assert_eq "other pins unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
+
+case_desc=refresh_keeps_the_ubuntu_tag
+root=$(scratch_root); set_tag "$root"; fx4="$scratch_base/fx4"; make_fixtures "$fx4"
+run_refresh "$root" "$fx4" --accept-key
+assert_contains "registry url" "https://registry-1.docker.io/v2/library/ubuntu/manifests/24.04" "$urls"
+
+case_desc=refresh_needs_its_tools
+root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")
+nojq="$scratch_base/nojq"; mkdir -p "$nojq"
+for t in bash cat cp cut dirname grep gpg head mktemp mv paste rm sort sha256sum awk; do ln -sf "$(command -v "$t")" "$nojq/$t"; done
+ln -sf "$stub_bin/curl" "$nojq/curl"
+status=0
+out=$(PATH="$nojq" PINS_ROOT="$root" "$(command -v bash)" "$pins" refresh 2>&1) || status=$?
+assert_eq "status" 1 "$status"
+assert_contains "message" "pins: needs jq" "$out"
+assert_eq "files" "$before" "$(tree_sum "$root")"
+
+case_desc=refresh_bad_calls_exit_2
+root=$(scratch_root)
+for args in "--frob" "extra" "--accept-key extra"; do
+    # shellcheck disable=SC2086 # the words of $args are the arguments
+    run_check "$root" refresh $args
     assert_eq "[$args] status" 2 "$status"
     [[ $err == *"usage: pins.sh"* ]] || fail "[$args] no usage line on stderr: [$err]"
 done

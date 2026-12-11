@@ -10,8 +10,12 @@
 #       no line pipes curl or wget into a shell and every instruction that runs curl or wget also checks what it fetched
 #       (sha256sum -c, sha512sum -c or gpg --show-keys). Prints one "pins: <path>: <what is wrong>" line per fault;
 #       prints nothing when all is well.
-#   pins.sh refresh
-#       Not written yet.
+#   pins.sh refresh [--accept-key]
+#       Network. Reads every pin from its vendor (the registry digest of the template's ubuntu tag, the Claude Code and agy
+#       manifests, the gh keyring), checks all of them first, and only then rewrites the three Dockerfiles. Prints one line
+#       per pin: "pins: <NAME> unchanged" or "pins: <NAME> <old> -> <new>" (with "CHANGED under the same version" for a
+#       checksum that moved under an unmoved version). A changed gh key set stops with exit 1 and writes nothing unless
+#       --accept-key is given. Needs curl, jq, gpg and sha256sum.
 #
 # PINS_ROOT names the repository root (default: the parent of this script's directory); tests set it to a scratch copy.
 # Exit codes: 0 ok, 1 a fault found, 2 a bad call (a "usage: pins.sh ..." line on stderr).
@@ -22,7 +26,7 @@ PINS_ROOT=${PINS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 readonly PIN_NAMES=(UBUNTU_DIGEST GH_KEY_FINGERPRINTS CLAUDE_VERSION CLAUDE_SHA256_AMD64 CLAUDE_SHA256_ARM64
     AGY_URL_AMD64 AGY_SHA512_AMD64 AGY_URL_ARM64 AGY_SHA512_ARM64)
 
-usage_error() { echo "usage: pins.sh check | refresh" >&2; exit 2; }
+usage_error() { echo "usage: pins.sh check | refresh [--accept-key]" >&2; exit 2; }
 
 # The three Dockerfiles, relative to PINS_ROOT, the template first.
 pin_files() {
@@ -130,10 +134,142 @@ check() {
     [[ $faults -eq 0 ]]
 }
 
+# ---- refresh -------------------------------------------------------------------------------------------------------
+
+# NEW holds each pin's fetched value; the fetch_* functions fill it. Each returns 1 after printing one "pins:" line.
+declare -A NEW=()
+tmp=""
+
+# get <url> [curl args...]: the body on stdout, or a "pins:" line and return 1.
+get() {
+    local url=$1; shift
+    curl -fsSL --max-time 30 "$@" "$url" || { echo "pins: cannot fetch $url"; return 1; }
+}
+
+fetch_ubuntu() {
+    local line tag token body digest
+    line=$(grep -m1 '^FROM ubuntu:' "$PINS_ROOT/$(pin_files | head -n1)" || true)
+    tag=${line#FROM ubuntu:}; tag=${tag%%@*}
+    [[ -n $line && -n $tag ]] || { echo "pins: no FROM ubuntu:<tag>@ line in the template"; return 1; }
+    token=$(get "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/ubuntu:pull" \
+        | jq -r '.token // empty') || { echo "pins: no registry token"; return 1; }
+    [[ -n $token ]] || { echo "pins: no registry token"; return 1; }
+    body="$tmp/ubuntu-index.json"
+    get "https://registry-1.docker.io/v2/library/ubuntu/manifests/$tag" -o "$body" \
+        -H "Authorization: Bearer $token" -H "Accept: application/vnd.oci.image.index.v1+json" || return 1
+    jq -e '.manifests | type == "array"' "$body" >/dev/null 2>&1 \
+        || { echo "pins: ubuntu:$tag is not a multi-architecture index (no .manifests array)"; return 1; }
+    digest="sha256:$(sha256sum "$body" | cut -d' ' -f1)"
+    pin_ok UBUNTU_DIGEST "$digest" || { echo "pins: bad ubuntu digest [$digest]"; return 1; }
+    NEW[UBUNTU_DIGEST]=$digest
+}
+
+fetch_claude() {
+    local version manifest arch name sum
+    version=$(get https://downloads.claude.ai/claude-code-releases/latest) || return 1
+    version=${version//[$'\r\n ']/}
+    pin_ok CLAUDE_VERSION "$version" || { echo "pins: the latest Claude Code version is not x.y.z: [$version]"; return 1; }
+    manifest="$tmp/claude-manifest.json"
+    get "https://downloads.claude.ai/claude-code-releases/$version/manifest.json" -o "$manifest" || return 1
+    NEW[CLAUDE_VERSION]=$version
+    for arch in amd64:linux-x64 arm64:linux-arm64; do
+        name=CLAUDE_SHA256_${arch%%:*}; name=${name^^}
+        sum=$(jq -r --arg p "${arch#*:}" '.platforms[$p].checksum // empty' "$manifest" 2>/dev/null) || sum=""
+        pin_ok "$name" "$sum" || { echo "pins: Claude Code $version has no 64-hex checksum for ${arch#*:}: [$sum]"; return 1; }
+        NEW[$name]=$sum
+    done
+}
+
+fetch_agy() {
+    local base=https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests arch up version="" v url sum f
+    for arch in amd64 arm64; do
+        up=${arch^^}
+        f="$tmp/agy-$arch.json"
+        get "$base/linux_$arch.json" -o "$f" || return 1
+        v=$(jq -r '.version // empty' "$f" 2>/dev/null) || v=""
+        url=$(jq -r '.url // empty' "$f" 2>/dev/null) || url=""
+        sum=$(jq -r '.sha512 // empty' "$f" 2>/dev/null) || sum=""
+        [[ -n $v ]] || { echo "pins: the agy $arch manifest has no version"; return 1; }
+        if [[ -z $version ]]; then version=$v
+        elif [[ $version != "$v" ]]; then
+            echo "pins: the agy manifests disagree on the version: [$version] and [$v]"; return 1
+        fi
+        pin_ok "AGY_URL_$up" "$url" || { echo "pins: the agy $arch url is not under https://storage.googleapis.com/antigravity-public/: [$url]"; return 1; }
+        pin_ok "AGY_SHA512_$up" "$sum" || { echo "pins: the agy $arch sha512 is not 128 hex: [$sum]"; return 1; }
+        NEW[AGY_URL_$up]=$url NEW[AGY_SHA512_$up]=$sum
+    done
+}
+
+fetch_gh_key() {
+    local ring="$tmp/gh-keyring.gpg" fps
+    get https://cli.github.com/packages/githubcli-archive-keyring.gpg -o "$ring" || return 1
+    fps=$(gpg --show-keys --with-colons "$ring" 2>/dev/null | key_fingerprints | LC_ALL=C sort -u | paste -sd,) || fps=""
+    pin_ok GH_KEY_FINGERPRINTS "$fps" || { echo "pins: cannot read the gh keyring's fingerprints: [$fps]"; return 1; }
+    NEW[GH_KEY_FINGERPRINTS]=$fps
+}
+
+# rewrite_pin <NAME> <value>: sets the ARG NAME= line in each of the three files, through a temp file and mv.
+rewrite_pin() {
+    local name=$1 value=$2 rel file new line
+    while IFS= read -r rel; do
+        file="$PINS_ROOT/$rel"
+        new=$(mktemp "$file.XXXXXX")
+        cp -p "$file" "$new"
+        while IFS= read -r line || [[ -n $line ]]; do
+            if [[ $line == "ARG $name="* ]]; then printf '%s\n' "ARG $name=$value"; else printf '%s\n' "$line"; fi
+        done < "$file" > "$new"
+        mv "$new" "$file"
+    done < <(pin_files)
+}
+
+refresh() {
+    local accept=0 arg tool missing=() name new note changed=0 template
+    for arg in "$@"; do
+        if [[ $arg == --accept-key ]]; then accept=1; else usage_error; fi
+    done
+    for tool in curl jq gpg sha256sum; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
+    if [[ ${#missing[@]} -gt 0 ]]; then echo "pins: needs ${missing[*]}"; exit 1; fi
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    export GNUPGHOME="$tmp/gnupg"; mkdir -m 700 "$GNUPGHOME"
+    template="$PINS_ROOT/$(pin_files | head -n1)"
+    [[ -f $template ]] || { echo "pins: $template: file not found"; exit 1; }
+
+    fetch_ubuntu && fetch_claude && fetch_agy && fetch_gh_key || exit 1
+
+    local -A OLD=() LINE=()
+    for name in "${PIN_NAMES[@]}"; do
+        OLD[$name]=$(pin_value "$template" "$name") || { echo "pins: the template has no single ARG $name= line"; exit 1; }
+        new=${NEW[$name]}
+        if [[ ${OLD[$name]} == "$new" ]]; then
+            LINE[$name]="pins: $name unchanged"
+            continue
+        fi
+        changed=1
+        note=""
+        case "$name" in
+            CLAUDE_SHA256_*) [[ ${OLD[CLAUDE_VERSION]} == "${NEW[CLAUDE_VERSION]}" ]] && note=" CHANGED under the same version" ;;
+            AGY_SHA512_*) [[ ${OLD[AGY_URL_${name#AGY_SHA512_}]} == "${NEW[AGY_URL_${name#AGY_SHA512_}]}" ]] \
+                && note=" CHANGED under the same version" ;;
+        esac
+        LINE[$name]="pins: $name ${OLD[$name]} -> $new$note"
+    done
+    if [[ ${OLD[GH_KEY_FINGERPRINTS]} != "${NEW[GH_KEY_FINGERPRINTS]}" && $accept -eq 0 ]]; then
+        echo "${LINE[GH_KEY_FINGERPRINTS]}"
+        echo "pins: the gh apt key changed; read it, then run refresh --accept-key"
+        exit 1
+    fi
+    for name in "${PIN_NAMES[@]}"; do echo "${LINE[$name]}"; done
+    [[ $changed -eq 0 ]] && return 0
+    for name in "${PIN_NAMES[@]}"; do
+        [[ ${OLD[$name]} == "${NEW[$name]}" ]] || rewrite_pin "$name" "${NEW[$name]}"
+    done
+}
+
 main() {
     case "${1:-}" in
         check) [[ $# -eq 1 ]] || usage_error; check || exit 1 ;;
-        refresh) [[ $# -eq 1 ]] || usage_error; echo "pins: refresh is not written yet"; exit 2 ;;
+        refresh) shift; refresh "$@" ;;
         *) usage_error ;;
     esac
 }

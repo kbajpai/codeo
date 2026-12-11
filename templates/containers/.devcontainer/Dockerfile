@@ -61,9 +61,9 @@ ENV CLAUDE_CONFIG_DIR=/home/${USERNAME}/.claude \
 # (including a machine id) into the config directory; keep only settings.json so none of it is baked in.
 # Each download is pinned by version and checked against a recorded checksum before it runs. The last step, `claude install`,
 # is what claude.ai/install.sh ran as it stood on 2026-12-11. The final claude --version fails the build if nothing installed.
-ARG CLAUDE_VERSION=2.1.345
-ARG CLAUDE_SHA256_AMD64=ae700e8ead0ca546017716bb07d708b13647de63e0cb9218eed14f3ec59139d6
-ARG CLAUDE_SHA256_ARM64=15c947b38f057fae24a172a02f236e5d08dab8377f2c7b152c41905f59975ac1
+ARG CLAUDE_VERSION=2.1.346
+ARG CLAUDE_SHA256_AMD64=b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06
+ARG CLAUDE_SHA256_ARM64=da5e5a2b886c5d1322ceaeb7f187007f7fb43bed5420e570d8de7f136d2f9efb
 RUN case "$(dpkg --print-architecture)" in \
         amd64) arch=x64; sum="${CLAUDE_SHA256_AMD64}" ;; \
         arm64) arch=arm64; sum="${CLAUDE_SHA256_ARM64}" ;; \
