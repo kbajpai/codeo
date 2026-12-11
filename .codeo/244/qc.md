@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 graded `62daa26`: build and suite pass, but seven findings, five of them blocking. Routed back to `/codeo:implement`.
+Round 2 re-graded the unchanged tree (`62daa26`, no commit since round 1) with Claude's review; agy did not run. The five blocking findings stand. Routed back to `/codeo:implement`.
 
 ## Questions
 
@@ -90,6 +90,64 @@ Graded base: 4a17c828d3e47bdeaeb58d7d176b13d4a5e03bea
 | opus-5-5 (subagents) | 132k | 3.8M | 28k | 4M |
 | **All models** | **413k** | **5.7M** | **38k** | **6.1M** |
 
+### Round 2 — 2026-12-11
+
+Graded base: 4a17c828d3e47bdeaeb58d7d176b13d4a5e03bea
+
+The tree is the one round 1 graded: `git diff 62daa26..HEAD` holds only `.codeo/244/qc.md`. This invocation asked for `agy & claude`.
+
+**Scope.** `sync-main.sh`: the branch already contains origin/main. No overlap with another workflow. No shared environment is configured, so there is no environment block.
+
+**Build.** `true` — exit 0.
+
+**Suite `shell`.** `bash tests/run.sh` — `all cases passed`, exit 0.
+
+**Criteria.** Unchanged from round 1; the table there stands: criteria 1, 2 and 7 not met, criterion 6 met with the caveat of F5b, the rest met. The agy input's criteria were taken from the issue body and agree with `init.md`.
+
+**Reviewers.** Claude (`QC review:`, opus), a fresh pass that was given the criteria and the diff only: verdict in plain text, ready to merge with fixes; it independently reached F1–F5 below. agy: not run: unusable output — agy answered, but not with the expected document (exit 14: its findings file was empty). The engineer chose to go on with Claude's review alone; a re-run of `/codeo:qc agy & claude` after the fixes gets agy's opinion.
+
+**Findings.** Each is a round 1 finding, still open, unless marked new.
+
+- **F1 — blocking — `/codeo:implement`'s.** `lib/clock.jq` tests `permissionDecision.source == "user"`; the real transcript says `user_temporary` (and the fixtures an invented `user`), so an answered permission prompt is filed as tools. Fix: any `source` starting with `user`, with real values (`accept`, `user_temporary`, a reject) in the fixtures.
+- **F2 — blocking — `/codeo:implement`'s.** `$CLOCK` and `$BODY` do not survive between Bash calls; the table step gets an empty path and prints `clock: unavailable`, and close's total body is lost the same way. Fix: a fixed snapshot path the next call can name, and the body built and posted in one command.
+- **F3 — blocking — `/codeo:implement`'s.** The question, overlap and stop exits of plan, implement, qc and close, init's resume and agy lines and implement's agy line write a Log line with no time part and print no tables; `changelog.d/244.md`, `docs/handoff.md` and `docs/dossier.md` say every line carries one. Fix: clock those exits, or name them as exceptions in the docs and the changelog.
+- **F4 — blocking — `/codeo:implement`'s.** The benchmark recipe stops at `/codeo:init` on a project with a board: the card never reaches Ready. Fix: say how it gets there, or have `bench` do it.
+- **F5b — blocking — `/codeo:implement`'s.** `compare` averages in a run with an unclocked step, so that machine looks faster; the Runs row does not show it.
+- **F5a — non-blocking — `/codeo:implement`'s.** The network bucket reads about zero on real calls (compound commands count as tools). Documented under Limits.
+- **F6 — non-blocking — `/codeo:implement`'s.** Entries with no request id share one null group in the no-request-timestamps mode and swell model time.
+- **F7 — non-blocking — `/codeo:implement`'s.** Two sentences in `docs/clock.md` say less than the code does.
+- **F8 — non-blocking.** Start detection also matches a tool_result holding the marker (inherited from `usage.sh`); `compare` trusts any commenter, groups unrecorded hosts in one column and aborts on one failing issue; the machine label includes the engine version and memory, so an upgrade splits a machine into two columns.
+- **F9 — non-blocking — `/codeo:plan`'s.** `tests/clock-skills.test.sh` is outside the plan's footprint.
+- **F10 — non-blocking — `/codeo:implement`'s (new).** `scripts/clock.sh` `snap` expands an empty `subagents` array under `set -u`, which is an unbound variable on bash 4.3 (README's minimum) when the session has no subagents. Fix: `${subagents[@]+"${subagents[@]}"}`.
+- **F11 — non-blocking (new).** "Print the output of `clock.sh table`" can be read as the tool's output, which the chat collapses; saying the tables go in the assistant's own message text makes the chat rendering reliable.
+
+**What `/codeo:implement` must change** is round 1's list: F1, F2, F3, F4 and F5b, with F6, F7, F10 and F5a alongside if cheap.
+
+**Verdict: back to `/codeo:implement`.**
+
+**What the clock says about this round:**
+
+**⏱️ Performance: `/codeo:qc` · 11m 44s**
+
+| | Bucket | Time | Share | |
+|---|---|--:|--:|---|
+| 🧠 | Model | 8m 37s | 73% | ▓▓▓▓▓▓▓░░░ |
+| 🛠️ | Tool execution | 2m 07s | 18% | ▓▓░░░░░░░░ |
+| 🌐 | Network / GitHub | 0m 00s | 0% | ░░░░░░░░░░ |
+| 🙋 | Engineer wait | 1m 00s | 9% | ▓░░░░░░░░░ |
+| 💤 | Idle | 0m 00s | 0% | ░░░░░░░░░░ |
+| ⏱️ | **Wall time** | **11m 44s** | **100%** | |
+
+**🪙 Tokens**
+
+| Model | Input | Cached | Output | Total |
+|---|--:|--:|--:|--:|
+| opus-5-5 | 196k | 1.5M | 6k | 1.7M |
+| sonnet-5-5 | 206k | 2M | 8k | 2.2M |
+| opus-5-5 (subagents) | 135k | 3.6M | 27k | 3.7M |
+| **All models** | **537k** | **7.1M** | **40k** | **7.7M** |
+
 ## Log
 
 - 2026-12-11 — graded round 1: build and suite pass, 5 blocking findings, back to implement · cost: codeo 1.1.0 · 12m · opus-5-5 270k in + 5.2M cached / 33k out · sonnet-5-5 143k in + 504k cached / 6k out · time: model 6m13s · tools 5m39s · network 0m00s · engineer 0m00s · idle 0m00s · wall 11m52s · on linux-x86_64
+- 2026-12-11 — graded round 2: same tree, build and suite pass, agy not run (unusable output), 5 blocking findings stand, back to implement · cost: codeo 1.1.0 · 12m · opus-5-5 331k in + 5.1M cached / 33k out · sonnet-5-5 206k in + 2M cached / 8k out · time: model 8m37s · tools 2m07s · network 0m00s · engineer 1m00s · idle 0m00s · wall 11m44s · on linux-x86_64
