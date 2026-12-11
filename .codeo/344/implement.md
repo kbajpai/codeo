@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 done: Tasks 1-4 and 6 built and reviewed; Task 5 (the builds on the engineer's host) was run by the engineer on `amd64` and passed (see `## Notes`). Nothing is open for the plan. The next step is `/codeo:qc`.
+Round 2 done: the one blocking finding from `qc.md` round 1 (F1) is fixed. The next step is `/codeo:qc`.
 
 ## Questions
 
@@ -40,6 +40,19 @@ None.
 
 **Review.** Each task had a spec and quality review; Tasks 3 and 4 each needed one fix round (Important findings fixed and re-reviewed). The final whole-branch review found no Critical issue; its two doc points were fixed in `f064a51`.
 
+### Round 2 — 2026-12-11
+
+(send-back from qc.md round 1)
+
+**Answers.** F1 holds: `examples/csharp-angular/.devcontainer/Dockerfile` fetches `dotnet-install.sh`, `setup_22.x | bash -`, Docker's apt key and kubectl in its Project toolchain section with no check, so "Every download in this file is pinned and checked" was untrue there and would become untrue in any project that adds a toolchain download. Fixed in `272b91d`: line 4 of the template, `.devcontainer/Dockerfile` and the example now reads "Every download outside the "Project toolchain" section is pinned and checked: … What you add there is yours to pin and check." The three copies are identical outside the toolchain section, and the sentence sits in a comment, so the template's excluded-word check is unaffected.
+
+**Not changed.** M1-M6 are non-blocking and stay deferred for `/codeo:triage`, as `qc.md` records; no code was touched for them.
+
+**Base.** `sync-main.sh` merged 1 commit from `origin/main` at the start of this round; `also changed on main` printed nothing that touches this branch's files.
+
+**Build.** The suite `build` command (`true`) exits 0; `bash tools/pins.sh check` exits 0; `bash scripts/containers.sh --check` exits 0; `bash tests/run.sh` with `pins`, `devcontainer`, `agy-image`, `containers`, `example` and `links` each exits 0. The full suite is `/codeo:qc`'s.
+
 ## Log
 
 - 2026-12-11 — implemented: Tasks 1-4 and 6 (Task 5 left for the engineer's host), 8 commits 32c6ffc..f064a51 · cost: codeo 1.1.1 · 86m · sonnet-5-5 822k in + 24.5M cached / 162k out · time: model 85m41s · tools 0m36s · network 0m00s · engineer 0m00s · idle 0m00s · wall 86m17s · on linux-x86_64
+- 2026-12-11 — implemented round 2: F1 fixed (272b91d) · cost: codeo 1.1.1 · 4m · sonnet-5-5 165k in + 751k cached / 3k out ·  · time: model 0m21s · tools 3m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 3m37s · on linux-x86_64
