@@ -113,7 +113,9 @@ if [[ ${1:-} == run ]]; then
     # entry <step> <text>: appends one TSV line to $rows.
     rows=
     entry() {
-        local step=$1 text=$2 usage=$2 rest tok=0 a b c tag=- rec
+        local step=$1 text=$2 usage rest tok=0 a b c tag=- rec
+        while [[ $text == *'  '* ]]; do text=${text//  / }; done   # a wrapped line may hold runs of spaces
+        usage=$text
         local re_time=' · time: model ([^ ]+) · tools ([^ ]+) · network ([^ ]+) · engineer ([^ ]+) · idle ([^ ]+)( · unmeasured [^ ]+)? · wall ([^ ]+)( · on ([^ ]+))?'
         local re_tok='([0-9.]+[kM]?) in \+ ([0-9.]+[kM]?) cached / ([0-9.]+[kM]?) out'
         if [[ $text == *' · time: '* && ' · time: '${text##* · time: } =~ $re_time ]]; then

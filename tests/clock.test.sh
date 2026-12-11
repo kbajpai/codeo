@@ -315,6 +315,17 @@ q='· time: model 1m00s · tools 1m00s · network 1m00s · engineer 1m00s · idl
 jd=$(run 244 --dir "$dec" --json)
 assert_eq "qc" '{"model":11,"tools":21,"network":31,"engineer":41,"idle":51,"wall":155,"tokens":12000,"clocked":2,"unclocked":0}' "$(jq -c .steps.qc <<<"$jd")"
 
+case_desc=clock_run_wrapped_log_line_with_a_double_space_is_still_clocked
+wrap="$scratch_root/wrap"
+mkdir -p "$wrap"
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-02 — wrapped · cost: codeo 1.1.0 · 1m · m 2k in + 3k cached / 4k out · time: model 0m10s ·\n'
+    printf '  tools 0m20s  · network 0m30s · engineer 0m40s · idle 0m50s · wall 2m30s · on linux-x86_64\n'
+} >"$wrap/qc.md"
+jw=$(run 244 --dir "$wrap" --json)
+assert_eq "qc clocked" '{"model":10,"tools":20,"network":30,"engineer":40,"idle":50,"wall":150,"tokens":9000,"clocked":1,"unclocked":0}' "$(jq -c .steps.qc <<<"$jw")"
+
 case_desc=clock_run_dir_without_step_files_is_no_dossiers
 mkdir -p "$scratch_root/emptydir" "$scratch_root/r2/.codeo/244"
 git -C "$scratch_root/r2" init -q
