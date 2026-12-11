@@ -594,7 +594,7 @@ is the container the message names.
       lease is not released.
 
     Immediately above the closing block print the output of
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "$CLOCK"` (the same snapshot; an exit that wrote no Log line takes it right
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "$CLOCK"` (the same snapshot; an exit that wrote no Log line takes a snapshot right
     before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
     printed>` in its place; then `rm -f "$CLOCK"`.
 

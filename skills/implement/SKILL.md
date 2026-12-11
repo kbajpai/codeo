@@ -433,7 +433,7 @@ is the container the message names.
 
 9. **Report** which checklist tasks completed and the build result, and hand off to `/codeo:qc`.
    Immediately above the closing block print the output of
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "$CLOCK"` (the same snapshot; an exit that wrote no Log line takes it right
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "$CLOCK"` (the same snapshot; an exit that wrote no Log line takes a snapshot right
    before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
    printed>` in its place; then `rm -f "$CLOCK"`.
    End with the closing block (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`): the next

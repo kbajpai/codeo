@@ -357,7 +357,7 @@ is the container the message names.
    it. Every exit of this skill ends with the closing block
    (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for the exit taken, and immediately above every
    one of them prints the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "$CLOCK"` (the same snapshot the exit's
-   Log line used; an exit that wrote no Log line takes it right before its closing block), or, when `clock.sh`
+   Log line used; an exit that wrote no Log line takes a snapshot right before its closing block), or, when `clock.sh`
    could not run, `clock: unavailable — <the one line it printed>` in its place; a Log line written then ends
    ` · time: unavailable`, never an estimate. Then `rm -f "$CLOCK"`. Here: the goal is
    the merged pull request; the steps are to review and merge it, then run `/codeo:close` again.
@@ -810,10 +810,10 @@ resume on. Then let go of what a parked workflow must not hold, in this order:
 
 Then write beneath the round what the environment is left carrying, when a `Deployed revision:`
 was recorded, and append this invocation's `## Log` line — the date, the stash, what was released, the board
-result, then ` · cost: ` with what `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints, then
-`CLOCK=$(mktemp)` and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap close >"$CLOCK"` right before the line and
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "$CLOCK"`'s output right after the cost —
-and commit `close.md`, staged by name, with the same subject, and push. Delete `.codeo/active`
+result, then ` · cost: ` with what `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints. Take this invocation's
+one clock snapshot right before that line: `CLOCK=$(mktemp)`, then
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap close >"$CLOCK"`, and append the output of
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "$CLOCK"` right after the cost, as step 6 does. Then commit `close.md`, staged by name, with the same subject, and push. Delete `.codeo/active`
 last, with the signal cleared and its web branches swept, in one command:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; rm -f .codeo/active`.
 That command does not run `claim.sh --release`, which step 16's does: a stash does not release the claim, since the
