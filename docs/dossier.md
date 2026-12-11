@@ -392,9 +392,11 @@ Each is stated here once; a skill's `SKILL.md` says when it writes one.
   [the second reviewer](review-engine.md).
 - **agy map and tests notes.** When the engineer asked for `agy map` at `/codeo:init` and it did
   not run, `## Notes` of `init.md` carries `agy map not run: <cause>`; a relative `mapRepos` entry
-  gives `agy map not run: relative mapRepos entry <entry>`. When `agy tests` at `/codeo:implement`
+  gives `agy map not run: relative mapRepos entry <entry>`. When the engineer declined the manifest, it
+  carries `agy map declined by the engineer`. When `agy tests` at `/codeo:implement`
   did not run, `## Notes` of `implement.md` carries `agy tests not run: <cause>`, or
-  `agy tests not run: spec tests refused — <path>: <why>` when `spec-tests.sh` refused a path. When
+  `agy tests not run: spec tests refused — <path>: <why>` when `spec-tests.sh` refused a path; when the engineer declined the manifest, or rejected the
+  staged diff, it carries `agy tests declined by the engineer`. When
   the tests landed, `## Where this stands` of `implement.md` carries
   `agy spec tests landed: <path>, …`. None of these lines is required.
 

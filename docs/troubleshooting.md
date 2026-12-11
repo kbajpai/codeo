@@ -230,6 +230,7 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 - **Symptom.** A review step shows the warning `codeo: agy not run: refused input — <file>: <why>` (`review.sh` exits 15).
 - **Cause.** A file handed to the helper is under a `.codeo` directory, is named like a dossier, or holds a dossier header line; or, with `repoContext` on, a dossier header line could not be removed from the repository copy; or, for `tests`, an input file is inside a git work tree (this repository, another one, a linked worktree or a submodule), or git could not say whether it is. Nothing was sent.
 - **Fix.** A retry cannot help: the refused input is the engineer's to fix, by leaving that text out of the input, or, for `tests`, by handing the helper a copy of the file outside every git work tree. Only an unchanged context line of a `qc` diff (` # Issue #12 — init`) that looks like a dossier header is refused, for the same reason; added or removed lines are not. The choices are to go on without agy, or to review with Claude (`qc` with `agy` alone: switch to Claude or stop). See [the second reviewer](review-engine.md#when-agy-does-not-run).
+
 **`codeo: spec tests refused — <path>: <why>`.**
 
 - **Symptom.** After `agy tests`, `/codeo:implement` stops with `codeo: spec tests refused — <path>: <why>` (`spec-tests.sh` exits 1) and no test file is written: the repository is not touched, and a refusal while landing removes the files it had already copied.
