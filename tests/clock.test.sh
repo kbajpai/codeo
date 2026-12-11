@@ -195,6 +195,92 @@ sed -i '/^- 2026-03-04 — Q1 answered/a '"${entry//&/\\&}" "$dossier/plan.md"
 assert_eq "plan.md has the line" 1 "$(grep -cF -- "$entry" "$dossier/plan.md")"
 assert_eq "dossier-check output" "" "$(bash "$plugin_root/scripts/dossier-check.sh" "$dossier" 2>&1)"
 
+# --- clock.sh run <N>: one run's totals from the dossiers' Log lines ------------------------------
+dossiers="$fixtures/dossiers"
+run() { CODEO_HOST_RECORD=${CODEO_HOST_RECORD:-$host/host-linux} "$clock" run "$@"; }
+
+case_desc=clock_run_table_sums_rounds_per_step_with_total
+assert_eq "table" "$(cat "$fixtures/run-ok.md")" "$(run 244 --dir "$dossiers/run-ok" --state merged)"
+
+case_desc=clock_run_state_defaults_to_in_progress
+assert_eq "heading" '**🏁 Workflow total: #244 · in progress**' "$(run 244 --dir "$dossiers/run-ok" | head -n1)"
+
+case_desc=clock_run_step_without_clock_reads_no_clock
+got=$(run 244 --dir "$dossiers/run-old")
+assert_eq "plan row" '| plan | no clock | no clock | no clock | no clock | no clock | no clock | no clock |' "$(grep '^| plan ' <<<"$got")"
+assert_eq "init is counted" '| init | 0m 20s | 0m 05s | 0m 15s | 0m 30s | 0m 00s | 1m 10s | 16k |' "$(grep '^| init ' <<<"$got")"
+assert_eq "total leaves the old lines out" '| **Total** | **4m 32s** | **1m 10s** | **0m 53s** | **7m 10s** | **0m 00s** | **13m 45s** | **141k** |' "$(grep 'Total' <<<"$got" | tail -n1)"
+assert_eq "no footnote" 0 "$(grep -c 'had no clock' <<<"$got")"
+
+case_desc=clock_run_mixed_step_sums_clocked_lines_and_footnotes
+got=$(run 244 --dir "$dossiers/run-mixed")
+assert_eq "plan row" '| plan | 4m 00s | 0m 30s | 0m 10s | 5m 00s | 0m 00s | 9m 40s | 72k |' "$(grep '^| plan ' <<<"$got")"
+assert_eq "last line" '1 Log line(s) had no clock and are not counted.' "$(tail -n1 <<<"$got")"
+
+case_desc=clock_run_unmeasured_bucket_makes_cell_and_total_unmeasured
+got=$(run 244 --dir "$dossiers/run-unmeasured")
+assert_eq "qc row" '| qc | unmeasured | 0m 10s | 0m 10s | 0m 30s | 0m 00s | 1m 40s | 125k |' "$(grep '^| qc ' <<<"$got")"
+assert_eq "total" '| **Total** | **unmeasured** | **0m 15s** | **0m 25s** | **1m 00s** | **0m 00s** | **2m 50s** | **141k** |' "$(grep 'Total' <<<"$got" | tail -n1)"
+
+case_desc=clock_run_all_rows_have_header_cell_count
+for d in run-ok run-old run-mixed run-unmeasured; do
+    run 244 --dir "$dossiers/$d" | awk -v d="$d" '
+        /^\|/ { n = gsub(/\|/, "|"); if (!h) h = n; else if (n != h) print "ragged in " d ": " $0 }' >"$scratch_root/ragged"
+    assert_eq "$d ragged rows" "" "$(cat "$scratch_root/ragged")"
+done
+
+case_desc=clock_run_json_shape
+json=$(run 244 --dir "$dossiers/run-ok" --state merged --json)
+assert_eq "one line" 1 "$(wc -l <<<"$json")"
+assert_eq "issue/state" '244 merged' "$(jq -r '"\(.issue) \(.state)"' <<<"$json")"
+assert_eq "machine" 'linux-x86_64 devbox · Linux 6.5.0 x86_64 · 8 CPUs · 16 GiB · Docker Engine 27.3.1' "$(jq -r '"\(.machine.tag) \(.machine.label)"' <<<"$json")"
+assert_eq "tags" '["linux-x86_64"]' "$(jq -c .tags <<<"$json")"
+assert_eq "step keys" '["init","plan","implement","qc","close"]' "$(jq -c '.steps | keys_unsorted' <<<"$json")"
+assert_eq "plan" '{"model":370,"tools":40,"network":20,"engineer":540,"idle":0,"wall":970,"tokens":95000,"clocked":2,"unclocked":0}' "$(jq -c .steps.plan <<<"$json")"
+assert_eq "implement tokens (rounded figures)" 1370000 "$(jq .steps.implement.tokens <<<"$json")"
+assert_eq "total" '{"model":1812,"tools":580,"network":333,"engineer":1330,"idle":20,"wall":4075,"tokens":1646000,"clocked":6,"unclocked":0}' "$(jq -c .total <<<"$json")"
+js=$(run 244 --dir "$dossiers/run-unmeasured" --json)
+assert_eq "null bucket" null "$(jq '.steps.qc.model' <<<"$js")"
+assert_eq "null total" null "$(jq '.total.model' <<<"$js")"
+assert_eq "tags are distinct and sorted" '["linux-x86_64","macos-arm64"]' "$(jq -c .tags <<<"$js")"
+jo=$(run 244 --dir "$dossiers/run-old" --json)
+assert_eq "no clock step" '{"model":null,"tools":null,"network":null,"engineer":null,"idle":null,"wall":0,"tokens":0,"clocked":0,"unclocked":2}' "$(jq -c .steps.plan <<<"$jo")"
+assert_eq "no money" 0 "$(jq '[.. | strings, (objects | keys[]) | select(test("cost|usd|price|[$]"; "i"))] | length' <<<"$json")"
+
+case_desc=clock_run_comment_has_table_machine_and_hidden_record
+com=$(run 244 --dir "$dossiers/run-ok" --state merged --comment)
+assert_eq "table first" "$(run 244 --dir "$dossiers/run-ok" --state merged)" "$(head -n 11 <<<"$com")"
+assert_eq "machine line" 'Machine: devbox · Linux 6.5.0 x86_64 · 8 CPUs · 16 GiB · Docker Engine 27.3.1' "$(grep '^Machine: ' <<<"$com")"
+assert_eq "one record line" 1 "$(grep -c '^<!-- codeo-clock ' <<<"$com")"
+assert_eq "record is the json" "$(jq -S . <<<"$json")" "$(sed -n 's/^<!-- codeo-clock \(.*\) -->$/\1/p' <<<"$com" | jq -S .)"
+assert_eq "no early comment end" 1 "$(grep -o -e '-->' <<<"$com" | wc -l)"
+assert_eq "unrecorded machine" 'Machine: unrecorded' "$(CODEO_HOST_RECORD=$scratch_root/none run 244 --dir "$dossiers/run-ok" --comment | grep '^Machine: ')"
+
+case_desc=clock_run_finds_live_then_done_dossiers
+repo="$scratch_root/repo"
+mkdir -p "$repo/.codeo/done"
+git -C "$repo" init -q
+cp -r "$dossiers/run-ok" "$repo/.codeo/done/244"
+assert_eq "done layout, from a subdirectory" "$(run 244 --dir "$dossiers/run-ok")" "$(cd "$repo" && mkdir -p sub && cd sub && run 244)"
+cp -r "$dossiers/run-old" "$repo/.codeo/244"
+assert_eq "live wins over done" '| plan | no clock | no clock | no clock | no clock | no clock | no clock | no clock |' "$(cd "$repo" && run 244 | grep '^| plan ')"
+rm -rf "$repo/.codeo/244" "$repo/.git"
+assert_eq "not a repo: cwd" "$(run 244 --dir "$dossiers/run-ok")" "$(cd "$repo" && run 244)"
+
+case_desc=clock_run_errors_are_one_line_exit_1
+for args in "244 --dir $scratch_root/nowhere" "999"; do
+    # shellcheck disable=SC2086
+    out=$(cd "$scratch_root" && run $args 2>&1) && rc=0 || rc=$?
+    assert_eq "exit ($args)" 1 "$rc"
+    assert_eq "message ($args)" "clock.sh: no dossiers for #${args%% *}" "$out"
+done
+out=$(run 244 --dir "$dossiers/run-ok" --bogus 2>&1) && rc=0 || rc=$?
+assert_eq "unknown flag exit" 1 "$rc"
+assert_eq "unknown flag lines" 1 "$(wc -l <<<"$out")"
+out=$(run 244 --dir "$dossiers/run-ok" --state weird 2>&1) && rc=0 || rc=$?
+assert_eq "unknown state exit" 1 "$rc"
+assert_eq "unknown state lines" 1 "$(wc -l <<<"$out")"
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2
     exit 1

@@ -24,11 +24,176 @@
 #       Prints the snapshot as Markdown: a bold heading, the time table (shares are whole percents that sum
 #       to 100, bars of 10 blocks, an Unmeasured row only when a remainder exists, a bold wall row), then
 #       `**🪙 Tokens**` and the token table (one row per model, per subagent model, and All models). No money.
+#
+#   clock.sh run <N> [--dir <path>] [--state merged|abandoned|stashed] [--json | --comment]
+#       One run's totals from the issue's dossiers (init.md, plan.md, implement.md, qc.md, close.md; a missing
+#       file is a step with no row). The dossiers are in --dir, else .codeo/<N>/ under the git toplevel (cwd when
+#       not in a repo), else .codeo/done/<N>/. Every `## Log` entry (`- YYYY-MM-DD — ...`, indented lines
+#       continue it, fenced blocks ignored) is read; send-back rounds are more entries of the same step and are
+#       summed. An entry's time part gives the five buckets and wall (the `unmeasured` remainder is part of
+#       wall already); its tokens are every model group's fresh + cached + out. The token figures are the
+#       rounded ones the Log recorded (14k, 1.2M), so the sums are approximate. An entry with no ` · time: ` part
+#       has no clock: it is left out of every sum, never counted as zero. A step whose entries all lack one prints
+#       `no clock`; a step with both sums the clocked ones and a footnote counts the others. A bucket that is
+#       `unmeasured` in a counted entry is `unmeasured` in its step and in the Total.
+#       Default: a Markdown table headed `**🏁 Workflow total: #<N> · <state>**` (state defaults to `in progress`),
+#       a row per present step and a bold Total row. --json: one JSON object,
+#       {issue, state, machine:{tag,label}, tags:[...], steps:{init|plan|implement|qc|close:{model,tools,network,
+#       engineer,idle,wall,tokens,clocked,unclocked}}, total:{same}}, seconds as integers, null = unmeasured (and
+#       a step with clocked 0 has null buckets, wall 0, tokens 0); machine is the host running `run`, tags the
+#       distinct `on <tag>` values of the counted entries. --comment: the comment body to post on the issue: the
+#       table, `Machine: <label>`, and the --json object on one line in `<!-- codeo-clock ... -->`. No money.
 set -euo pipefail
 
 die() { echo "clock.sh: $*" >&2; exit 1; }
 
 plugin_lib=$(dirname "${BASH_SOURCE[0]}")/../lib
+
+if [[ ${1:-} == run ]]; then
+    issue=${2:-}
+    [[ $issue =~ ^[0-9]+$ ]] || die "usage: clock.sh run <N> [--dir <path>] [--state merged|abandoned|stashed] [--json | --comment]"
+    shift 2
+    dir='' state='in progress' mode=table
+    while (($#)); do
+        case $1 in
+            --dir) dir=${2:-}; [[ -n $dir ]] || die "--dir needs a path"; shift 2 ;;
+            --state)
+                state=${2:-}
+                [[ $state == merged || $state == abandoned || $state == stashed ]] || die "unknown state: ${state:-(none)} (merged, abandoned or stashed)"
+                shift 2 ;;
+            --json) mode=json; shift ;;
+            --comment) mode=comment; shift ;;
+            *) die "unknown argument: $1" ;;
+        esac
+    done
+    if [[ -z $dir ]]; then
+        top=$(git rev-parse --show-toplevel 2>/dev/null) || top=$PWD
+        if [[ -d $top/.codeo/$issue ]]; then dir=$top/.codeo/$issue
+        elif [[ -d $top/.codeo/done/$issue ]]; then dir=$top/.codeo/done/$issue
+        fi
+    fi
+    [[ -n $dir && -d $dir ]] || die "no dossiers for #$issue"
+
+    # secs <4m12s|unmeasured>: whole seconds, or null.
+    secs() {
+        if [[ $1 =~ ^([0-9]+)m([0-9]+)s$ ]]; then echo $((10#${BASH_REMATCH[1]} * 60 + 10#${BASH_REMATCH[2]})); else echo null; fi
+    }
+    # num <14|14k|1.2M>: the figure as a whole number.
+    num() {
+        local v=$1 mult=1 frac=0 int
+        case $v in *k) mult=1000; v=${v%k} ;; *M) mult=1000000; v=${v%M} ;; esac
+        int=${v%%.*}
+        [[ $v == *.* ]] && frac=${v#*.}
+        frac=${frac:0:1}
+        echo $((10#${int:-0} * mult + 10#${frac:-0} * mult / 10))
+    }
+    # entry <step> <text>: appends one TSV line to $rows.
+    rows=
+    entry() {
+        local step=$1 text=$2 usage=$2 rest tok=0 a b c tag=- rec
+        local re_time=' · time: model ([^ ]+) · tools ([^ ]+) · network ([^ ]+) · engineer ([^ ]+) · idle ([^ ]+)( · unmeasured [^ ]+)? · wall ([^ ]+)( · on ([^ ]+))?'
+        local re_tok='([0-9.]+[kM]?) in \+ ([0-9.]+[kM]?) cached / ([0-9.]+[kM]?) out'
+        if [[ $text =~ $re_time ]]; then
+            rec="1	$(secs "${BASH_REMATCH[1]}")	$(secs "${BASH_REMATCH[2]}")	$(secs "${BASH_REMATCH[3]}")	$(secs "${BASH_REMATCH[4]}")	$(secs "${BASH_REMATCH[5]}")	$(secs "${BASH_REMATCH[7]}")"
+            [[ -n ${BASH_REMATCH[9]} ]] && tag=${BASH_REMATCH[9]}
+            usage=${text%% · time: *}
+        else
+            rec="0	null	null	null	null	null	null"
+        fi
+        rest=$usage
+        while [[ $rest =~ $re_tok ]]; do
+            a=$(num "${BASH_REMATCH[1]}") b=$(num "${BASH_REMATCH[2]}") c=$(num "${BASH_REMATCH[3]}")
+            tok=$((tok + a + b + c))
+            rest=${rest#*"${BASH_REMATCH[0]}"}
+        done
+        rows+="$step	$rec	$tok	$tag"$'\n'
+    }
+    for step in init plan implement qc close; do
+        file=$dir/$step.md
+        [[ -f $file && -r $file ]] || continue
+        inlog=0 fenced=0 cur='' have=0
+        while IFS= read -r line || [[ -n $line ]]; do
+            line=${line%$'\r'}
+            if [[ $line == '```'* || $line == '~~~'* ]]; then fenced=$((1 - fenced)); continue; fi
+            ((fenced)) && continue
+            if [[ $line == '## '* ]]; then
+                ((have)) && entry "$step" "$cur"
+                have=0 cur=
+                [[ $line == '## Log'* ]] && inlog=1 || inlog=0
+                continue
+            fi
+            ((inlog)) || continue
+            if [[ $line =~ ^-\ [0-9]{4}-[0-9]{2}-[0-9]{2}\ —\  ]]; then
+                ((have)) && entry "$step" "$cur"
+                have=1 cur=$line
+            elif ((have)) && [[ $line == [[:space:]]* && -n ${line//[[:space:]]/} ]]; then
+                cur+=" ${line#"${line%%[![:space:]]*}"}"
+            else
+                ((have)) && entry "$step" "$cur"
+                have=0 cur=
+            fi
+        done <"$file"
+        ((have)) && entry "$step" "$cur"
+    done
+
+    # shellcheck source=../lib/host.sh
+    source "$plugin_lib/host.sh"
+    # shellcheck source=../lib/mdcell.sh
+    source "$plugin_lib/mdcell.sh"
+    tag=$(codeo_host_tag)
+    label=$(codeo_host_label)
+    json=$(jq -Rsc --argjson issue "$issue" --arg state "$state" --arg tag "$tag" --arg label "$label" '
+        def cols: ["model","tools","network","engineer","idle"];
+        def agg:   # a list of counted entries -> sums, null where any is unmeasured
+            . as $e
+            | (reduce cols[] as $c ({}; .[$c] = (if ($e | length) == 0 or any($e[]; .[$c] == null) then null else ([$e[][$c]] | add) end)))
+              + {wall: ([$e[].wall // 0] | add // 0), tokens: ([$e[].tokens] | add // 0)};
+        [split("\n")[] | select(length > 0) | split("\t")
+         | {step: .[0], clock: (.[1] == "1"),
+            model: (.[2] | fromjson), tools: (.[3] | fromjson), network: (.[4] | fromjson), engineer: (.[5] | fromjson),
+            idle: (.[6] | fromjson), wall: (.[7] | fromjson), tokens: (.[8] | tonumber), tag: .[9]}] as $all
+        | (reduce ($all | map(.step) | unique[]) as $s ({}; .[$s] = ($all | map(select(.step == $s))))) as $by
+        | (["init","plan","implement","qc","close"] | map(select($by[.] != null))) as $present
+        | ($present | map({key: ., value: ($by[.] | (map(select(.clock)) as $c | ($c | agg) + {clocked: ($c | length), unclocked: (length - ($c | length))})) }) | from_entries) as $steps
+        | ($all | map(select(.clock))) as $counted
+        | {issue: $issue, state: $state, machine: {tag: $tag, label: $label},
+           tags: ([$counted[].tag | select(. != "-")] | unique),
+           steps: $steps,
+           total: (($counted | agg) + {clocked: ($counted | length), unclocked: ($all | length) - ($counted | length)})}
+        ' <<<"$rows")
+    json=${json//>/\\u003e}
+
+    if [[ $mode == json ]]; then
+        printf '%s\n' "$json"
+        exit 0
+    fi
+
+    table_rows=$(jq -r '
+        def dur: (. / 60 | floor) as $m | (. % 60) as $s | "\($m)m \(if $s < 10 then "0" else "" end)\($s)s";
+        def n: if . >= 1e6 then "\(. / 1e5 | round / 10)M" elif . >= 1e3 then "\(. / 1e3 | round)k" else tostring end;
+        def row($name; $r; $bold):
+            ([$name] + (if $r.clocked == 0 then ["no clock","no clock","no clock","no clock","no clock","no clock","no clock"]
+                else ([$r.model, $r.tools, $r.network, $r.engineer, $r.idle] | map(if . == null then "unmeasured" else dur end))
+                     + [($r.wall | dur), ($r.tokens | n)] end))
+            | if $bold then map("**\(.)**") else . end | @tsv;
+        (.steps | to_entries[] | row(.key; .value; false)), row("Total"; .total; true)' <<<"$json")
+    {
+        printf '**🏁 Workflow total: #%s · %s**\n\n' "$issue" "$(codeo_md_cell "$state")"
+        echo '| Step | 🧠 Model | 🛠️ Tools | 🌐 Network | 🙋 Engineer | 💤 Idle | ⏱️ Wall | 🪙 Tokens |'
+        echo '|---|--:|--:|--:|--:|--:|--:|--:|'
+        while IFS=$'\t' read -r -a cells; do
+            line='|'
+            for cell in "${cells[@]}"; do line+=" $(codeo_md_cell "$cell") |"; done
+            printf '%s\n' "$line"
+        done <<<"$table_rows"
+        mixed=$(jq -r '[.steps[] | select(.clocked > 0 and .unclocked > 0) | .unclocked] | add // 0' <<<"$json")
+        ((mixed == 0)) || printf '\n%s Log line(s) had no clock and are not counted.\n' "$mixed"
+        if [[ $mode == comment ]]; then
+            printf '\nMachine: %s\n\n<!-- codeo-clock %s -->\n' "$(codeo_md_cell "$label")" "$json"
+        fi
+    }
+    exit 0
+fi
 
 if [[ ${1:-} == log || ${1:-} == table ]]; then
     verb=$1
@@ -110,7 +275,7 @@ if [[ ${1:-} == log || ${1:-} == table ]]; then
     exit 0
 fi
 
-[[ ${1:-} == snap ]] || die "usage: clock.sh snap <skill> [--since <ISO-8601>] | log <snap-file|-> | table <snap-file|->"
+[[ ${1:-} == snap ]] || die "usage: clock.sh snap <skill> [--since <ISO-8601>] | log <snap-file|-> | table <snap-file|-> | run <N> [--dir <path>]"
 skill=${2:-}
 [[ -n $skill ]] || die "name the skill: clock.sh snap <skill> [--since <ISO-8601>]"
 since=
