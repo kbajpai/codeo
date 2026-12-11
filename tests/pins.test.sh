@@ -203,6 +203,7 @@ for ((i = 0; i < ${#args[@]}; i++)); do
     url=${args[i]}
 done
 echo "$url" >> "$PINS_LOG"
+echo "$*" >> "$PINS_LOG.args"
 fixture="$PINS_FIXTURES/${url//[^[:alnum:]]/_}"
 [[ -f $fixture ]] || exit 22
 if [[ -n $out ]]; then cat "$fixture" > "$out"; else cat "$fixture"; fi
@@ -229,12 +230,12 @@ agy_url_arm=https://storage.googleapis.com/antigravity-public/antigravity-cli/7.
 fixture_name() { local u=$1; echo "${u//[^[:alnum:]]/_}"; }
 # make_fixtures <dir>: a complete, consistent set of vendor answers.
 make_fixtures() {
-    local d=$1 base=https://downloads.claude.ai/claude-code-releases
+    local d=$1 tag=${2:-24.04} base=https://downloads.claude.ai/claude-code-releases
     local m=https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests
     mkdir -p "$d"
     echo '{"token":"tok"}' > "$d/$(fixture_name 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/ubuntu:pull')"
     echo '{"schemaVersion":2,"manifests":[{"platform":{"architecture":"amd64"}},{"platform":{"architecture":"arm64"}}]}' \
-        > "$d/$(fixture_name 'https://registry-1.docker.io/v2/library/ubuntu/manifests/24.04')"
+        > "$d/$(fixture_name "https://registry-1.docker.io/v2/library/ubuntu/manifests/$tag")"
     echo 9.9.9 > "$d/$(fixture_name "$base/latest")"
     printf '{"platforms":{"linux-x64":{"checksum":"%s"},"linux-arm64":{"checksum":"%s"}}}\n' "$claude_amd" "$claude_arm" \
         > "$d/$(fixture_name "$base/9.9.9/manifest.json")"
@@ -248,20 +249,20 @@ fx_agy_amd=$(fixture_name https://antigravity-cli-auto-updater-974169037036.us-c
 fx_agy_arm=$(fixture_name https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json)
 
 # run_refresh <root> <fixtures> [args...]: refresh with the stub curl first on PATH; sets status, out, err, urls (what was fetched).
-urls=""
+urls="" curl_args=""
 run_refresh() {
     local root=$1 fx=$2; shift 2
-    : > "$scratch_base/urls"
+    : > "$scratch_base/urls"; : > "$scratch_base/urls.args"
     status=0
     out=$(PATH="$stub_bin:$PATH" PINS_FIXTURES=$fx PINS_LOG="$scratch_base/urls" PINS_ROOT="$root" \
         bash "$pins" refresh "$@" 2>"$scratch_base/err") || status=$?
     err=$(<"$scratch_base/err")
-    urls=$(<"$scratch_base/urls")
+    urls=$(<"$scratch_base/urls") curl_args=$(<"$scratch_base/urls.args")
 }
 # tree_sum <root>: one checksum over the three files.
 tree_sum() { (cd "$1" && sha256sum "${dockerfiles[@]}" | sha256sum); }
 # set_tag <root>: the tag in all three files becomes 24.04, since the fixtures answer for that tag.
-set_tag() { local f; for f in "${dockerfiles[@]}"; do sed -i 's|^FROM ubuntu:[^@]*@|FROM ubuntu:24.04@|' "$1/$f"; done; }
+set_tag() { local f; for f in "${dockerfiles[@]}"; do sed -i "s|^FROM ubuntu:[^@]*@|FROM ubuntu:${2:-24.04}@|" "$1/$f"; done; }
 
 case_desc=refresh_rewrites_every_pin_in_all_three_files
 root=$(scratch_root); fx="$scratch_base/fx1"; make_fixtures "$fx"; set_tag "$root"
@@ -323,7 +324,7 @@ mut_claude_sum() { sed -i 's|"checksum":"a*"|"checksum":"xyz"|' "$1/$fx_claude";
 mut_single_arch() { echo '{"schemaVersion":2,"config":{},"layers":[]}' > "$1/$fx_registry"; }
 mut_agy_version() { sed -i 's|"version":"7.7.7"|"version":"8.8.8"|' "$1/$fx_agy_arm"; }
 case_desc=refresh_refuses_an_agy_url_outside_google_storage;          refuse_case mut_agy_url "storage.googleapis.com"
-case_desc=refresh_refuses_a_claude_checksum_that_is_not_64_hex;       refuse_case mut_claude_sum "checksum"
+case_desc=refresh_refuses_a_claude_checksum_that_is_not_64_hex;       refuse_case mut_claude_sum "64-hex checksum"
 case_desc=refresh_refuses_a_single_architecture_registry_manifest;    refuse_case mut_single_arch "multi-architecture"
 case_desc=refresh_refuses_agy_manifests_that_disagree_on_the_version; refuse_case mut_agy_version "disagree"
 
@@ -339,10 +340,99 @@ assert_eq "status ($out)" 0 "$status"
 assert_line "flagged" "CLAUDE_SHA256_AMD64 $claude_amd -> $changed_sum" "CHANGED under the same version" "$out"
 assert_eq "other pins unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
 
-case_desc=refresh_keeps_the_ubuntu_tag
-root=$(scratch_root); set_tag "$root"; fx4="$scratch_base/fx4"; make_fixtures "$fx4"
+case_desc=refresh_keeps_the_ubuntu_tag_and_sends_the_registry_headers
+root=$(scratch_root); set_tag "$root" 25.10; fx4="$scratch_base/fx4"; make_fixtures "$fx4" 25.10
 run_refresh "$root" "$fx4" --accept-key
-assert_contains "registry url" "https://registry-1.docker.io/v2/library/ubuntu/manifests/24.04" "$urls"
+assert_eq "status ($out)" 0 "$status"
+assert_contains "registry url" "https://registry-1.docker.io/v2/library/ubuntu/manifests/25.10" "$urls"
+assert_contains "bearer token" "Authorization: Bearer tok" "$curl_args"
+assert_contains "accept header" "Accept: application/vnd.oci.image.index.v1+json" "$curl_args"
+assert_contains "tag kept in the file" "FROM ubuntu:25.10@" "$(grep '^FROM' "$root/$template")"
+
+case_desc=refresh_flags_a_new_agy_checksum_under_the_same_version
+root=$(scratch_root); set_tag "$root"
+fx5="$scratch_base/fx5"; make_fixtures "$fx5"
+run_refresh "$root" "$fx5" --accept-key
+assert_eq "first status" 0 "$status"
+changed_agy=$(printf 'f%.0s' {1..128})
+sed -i "s|\"sha512\":\"[0-9a-f]*\"|\"sha512\":\"$changed_agy\"|" "$fx5/$fx_agy_amd"
+run_refresh "$root" "$fx5"
+assert_eq "status ($out)" 0 "$status"
+assert_line "flagged" "AGY_SHA512_AMD64 $agy_amd -> $changed_agy" "CHANGED under the same version" "$out"
+assert_eq "other pins unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
+
+# fetch_fails_case <fixture file name to remove> <text naming what could not be fetched>
+fetch_fails_case() {
+    local fxf="$scratch_base/fxf"
+    rm -rf "${fxf:?}"; make_fixtures "$fxf"; rm -f "${fxf:?}/${1:?}"
+    root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")
+    run_refresh "$root" "$fxf" --accept-key
+    assert_eq "status" 1 "$status"
+    assert_eq "files" "$before" "$(tree_sum "$root")"
+    assert_eq "exactly one pins: line, nothing else ($out)" 1 "$(grep -c '' <<<"$out")"
+    assert_contains "names the fetch" "pins: cannot fetch" "$out"
+    assert_contains "names what" "$2" "$out"
+}
+case_desc=refresh_names_a_failed_latest_fetch
+fetch_fails_case "$(fixture_name https://downloads.claude.ai/claude-code-releases/latest)" "claude-code-releases/latest"
+case_desc=refresh_names_a_failed_registry_token_fetch
+fetch_fails_case "$(fixture_name 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/ubuntu:pull')" "auth.docker.io"
+
+case_desc=refresh_repairs_a_file_that_disagrees_with_the_vendor_and_the_template
+root=$(scratch_root); set_tag "$root"
+fx6="$scratch_base/fx6"; make_fixtures "$fx6"
+run_refresh "$root" "$fx6" --accept-key
+assert_eq "first status" 0 "$status"
+example=examples/csharp-angular/.devcontainer/Dockerfile
+sed -i 's|^ARG CLAUDE_VERSION=.*|ARG CLAUDE_VERSION=1.0.0|' "$root/$example"
+status=0; chk=$(PINS_ROOT="$root" bash "$pins" check 2>&1) || status=$?
+assert_eq "check sees the disagreement" 1 "$status"
+run_refresh "$root" "$fx6"
+assert_eq "status ($out)" 0 "$status"
+assert_line "repair line" "CLAUDE_VERSION 1.0.0 -> 9.9.9" "" "$out"
+assert_eq "the others stay unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
+status=0; chk=$(PINS_ROOT="$root" bash "$pins" check 2>&1) || status=$?
+assert_eq "check after repair ($chk)" 0 "$status"
+
+case_desc=refresh_refuses_when_a_non_template_file_lacks_an_arg_line
+root=$(scratch_root); set_tag "$root"
+sed -i '/^ARG AGY_URL_ARM64=/d' "$root/$example"
+before=$(tree_sum "$root")
+run_refresh "$root" "$fx6" --accept-key
+assert_eq "status" 1 "$status"
+assert_eq "files" "$before" "$(tree_sum "$root")"
+assert_line "names file and pin" "$example" "AGY_URL_ARM64" "$out"
+assert_not_contains "no change lines" "->" "$out"
+
+case_desc=refresh_reports_a_failed_write_and_leaves_no_temp_files
+# Three renames cannot be one atomic step: the guarantee is that every file is complete (never half-rewritten), that a
+# failed move is reported loudly, and that no temp file is left behind. This mv fails on its second call.
+root=$(scratch_root); set_tag "$root"
+mvfail="$scratch_base/mvfail"; mkdir -p "$mvfail"; real_mv=$(command -v mv)
+cat > "$mvfail/mv" <<STUB
+#!/usr/bin/env bash
+n=\$(cat "$scratch_base/mvcount" 2>/dev/null || echo 0)
+echo \$((n + 1)) > "$scratch_base/mvcount"
+[[ \$n -ge 1 ]] && exit 1
+exec "$real_mv" "\$@"
+STUB
+chmod +x "$mvfail/mv"
+: > "$scratch_base/mvcount"
+fx7="$scratch_base/fx7"; make_fixtures "$fx7"
+status=0
+out=$(PATH="$mvfail:$stub_bin:$PATH" PINS_FIXTURES=$fx7 PINS_LOG="$scratch_base/urls" PINS_ROOT="$root" \
+    bash "$pins" refresh --accept-key 2>&1) || status=$?
+assert_eq "status" 1 "$status"
+assert_contains "loud" "pins: " "$out"
+assert_not_contains "no change lines printed" "->" "$out"
+assert_eq "only the three files remain" 3 "$(find "$root" -type f | wc -l)"
+for f in "${dockerfiles[@]}"; do
+    for name in "${pin_names[@]}"; do
+        pin_line=$(grep -c "^ARG $name=" "$root/$f" || true)
+        assert_eq "$f $name complete" 1 "$pin_line"
+    done
+done
+
 
 case_desc=refresh_needs_its_tools
 root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")

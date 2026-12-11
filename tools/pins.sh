@@ -151,9 +151,9 @@ fetch_ubuntu() {
     line=$(grep -m1 '^FROM ubuntu:' "$PINS_ROOT/$(pin_files | head -n1)" || true)
     tag=${line#FROM ubuntu:}; tag=${tag%%@*}
     [[ -n $line && -n $tag ]] || { echo "pins: no FROM ubuntu:<tag>@ line in the template"; return 1; }
-    token=$(get "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/ubuntu:pull" \
-        | jq -r '.token // empty') || { echo "pins: no registry token"; return 1; }
-    [[ -n $token ]] || { echo "pins: no registry token"; return 1; }
+    get "https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/ubuntu:pull" -o "$tmp/token.json" || return 1
+    token=$(jq -r '.token // empty' "$tmp/token.json" 2>/dev/null) || token=""
+    [[ -n $token ]] || { echo "pins: the registry answered with no token"; return 1; }
     body="$tmp/ubuntu-index.json"
     get "https://registry-1.docker.io/v2/library/ubuntu/manifests/$tag" -o "$body" \
         -H "Authorization: Bearer $token" -H "Accept: application/vnd.oci.image.index.v1+json" || return 1
@@ -166,7 +166,8 @@ fetch_ubuntu() {
 
 fetch_claude() {
     local version manifest arch name sum
-    version=$(get https://downloads.claude.ai/claude-code-releases/latest) || return 1
+    get https://downloads.claude.ai/claude-code-releases/latest -o "$tmp/latest" || return 1
+    version=$(<"$tmp/latest")
     version=${version//[$'\r\n ']/}
     pin_ok CLAUDE_VERSION "$version" || { echo "pins: the latest Claude Code version is not x.y.z: [$version]"; return 1; }
     manifest="$tmp/claude-manifest.json"
@@ -208,40 +209,56 @@ fetch_gh_key() {
     NEW[GH_KEY_FINGERPRINTS]=$fps
 }
 
-# rewrite_pin <NAME> <value>: sets the ARG NAME= line in each of the three files, through a temp file and mv.
-rewrite_pin() {
-    local name=$1 value=$2 rel file new line
-    while IFS= read -r rel; do
-        file="$PINS_ROOT/$rel"
-        new=$(mktemp "$file.XXXXXX")
-        cp -p "$file" "$new"
-        while IFS= read -r line || [[ -n $line ]]; do
-            if [[ $line == "ARG $name="* ]]; then printf '%s\n' "ARG $name=$value"; else printf '%s\n' "$line"; fi
-        done < "$file" > "$new"
-        mv "$new" "$file"
-    done < <(pin_files)
+# Temp files made beside the Dockerfiles; the EXIT trap removes whatever is left of them.
+STAGED=()
+
+# stage_file <rel> <NAME>...: writes the whole new text of one Dockerfile (every listed pin rewritten in one pass, from
+# NEW) to a temp file beside it, keeping its mode, and records it in STAGED.
+stage_file() {
+    local rel=$1 file="$PINS_ROOT/$1" staged line name; shift
+    staged=$(mktemp "$file.XXXXXX") || { echo "pins: $rel: cannot write beside it"; return 1; }
+    STAGED+=("$staged")
+    cp -p "$file" "$staged" || { echo "pins: $rel: cannot copy it"; return 1; }
+    while IFS= read -r line || [[ -n $line ]]; do
+        for name in "$@"; do
+            if [[ $line == "ARG $name="* ]]; then line="ARG $name=${NEW[$name]}"; break; fi
+        done
+        printf '%s\n' "$line"
+    done < "$file" > "$staged"
 }
 
 refresh() {
-    local accept=0 arg tool missing=() name new note changed=0 template
+    local accept=0 arg tool missing=() name new note changed=0 rel value first_old
     for arg in "$@"; do
         if [[ $arg == --accept-key ]]; then accept=1; else usage_error; fi
     done
     for tool in curl jq gpg sha256sum; do command -v "$tool" >/dev/null 2>&1 || missing+=("$tool"); done
     if [[ ${#missing[@]} -gt 0 ]]; then echo "pins: needs ${missing[*]}"; exit 1; fi
     tmp=$(mktemp -d)
-    trap 'rm -rf "$tmp"' EXIT
+    trap 'rm -rf "${tmp:?}"; rm -f "${STAGED[@]}"' EXIT
     export GNUPGHOME="$tmp/gnupg"; mkdir -m 700 "$GNUPGHOME"
-    template="$PINS_ROOT/$(pin_files | head -n1)"
-    [[ -f $template ]] || { echo "pins: $template: file not found"; exit 1; }
+    local files=() template
+    mapfile -t files < <(pin_files)
+    template="$PINS_ROOT/${files[0]}"
+    for rel in "${files[@]}"; do
+        [[ -f $PINS_ROOT/$rel ]] || { echo "pins: $rel: file not found"; exit 1; }
+    done
 
     fetch_ubuntu && fetch_claude && fetch_agy && fetch_gh_key || exit 1
 
-    local -A OLD=() LINE=()
+    # Every file's value of every pin: a missing or doubled ARG line in any file stops the run before anything is written.
+    local -A OLD=() LINE=() DIFFERS=()
     for name in "${PIN_NAMES[@]}"; do
-        OLD[$name]=$(pin_value "$template" "$name") || { echo "pins: the template has no single ARG $name= line"; exit 1; }
-        new=${NEW[$name]}
-        if [[ ${OLD[$name]} == "$new" ]]; then
+        OLD[$name]=$(pin_value "$template" "$name") || { echo "pins: ${files[0]}: want exactly one ARG $name= line"; exit 1; }
+        new=${NEW[$name]} first_old=""
+        for rel in "${files[@]}"; do
+            value=$(pin_value "$PINS_ROOT/$rel" "$name") || { echo "pins: $rel: want exactly one ARG $name= line"; exit 1; }
+            if [[ $value != "$new" ]]; then
+                DIFFERS[$rel]+=" $name"
+                [[ -n $first_old ]] || first_old=$value
+            fi
+        done
+        if [[ -z $first_old ]]; then
             LINE[$name]="pins: $name unchanged"
             continue
         fi
@@ -252,18 +269,31 @@ refresh() {
             AGY_SHA512_*) [[ ${OLD[AGY_URL_${name#AGY_SHA512_}]} == "${NEW[AGY_URL_${name#AGY_SHA512_}]}" ]] \
                 && note=" CHANGED under the same version" ;;
         esac
-        LINE[$name]="pins: $name ${OLD[$name]} -> $new$note"
+        LINE[$name]="pins: $name $first_old -> $new$note"
     done
-    if [[ ${OLD[GH_KEY_FINGERPRINTS]} != "${NEW[GH_KEY_FINGERPRINTS]}" && $accept -eq 0 ]]; then
+    if [[ ${LINE[GH_KEY_FINGERPRINTS]} != *" unchanged" && $accept -eq 0 ]]; then
         echo "${LINE[GH_KEY_FINGERPRINTS]}"
         echo "pins: the gh apt key changed; read it, then run refresh --accept-key"
         exit 1
     fi
+    if [[ $changed -eq 1 ]]; then
+        # Stage the complete new text of every file that differs, then move the staged files into place. Three renames
+        # cannot be one atomic step: the guarantee is that each file is complete (never half-rewritten) and a failed move
+        # is reported loudly; the change lines are printed only once every move has succeeded.
+        local staged_rel=()
+        for rel in "${files[@]}"; do
+            [[ -n ${DIFFERS[$rel]:-} ]] || continue
+            # shellcheck disable=SC2086 # the words of DIFFERS are pin names
+            stage_file "$rel" ${DIFFERS[$rel]} || exit 1
+            staged_rel+=("$rel")
+        done
+        local i
+        for i in "${!staged_rel[@]}"; do
+            rel=${staged_rel[i]}
+            mv "${STAGED[i]}" "$PINS_ROOT/$rel" || { echo "pins: $rel: cannot replace it; ${#staged_rel[@]} file(s) were to change, check git status"; exit 1; }
+        done
+    fi
     for name in "${PIN_NAMES[@]}"; do echo "${LINE[$name]}"; done
-    [[ $changed -eq 0 ]] && return 0
-    for name in "${PIN_NAMES[@]}"; do
-        [[ ${OLD[$name]} == "${NEW[$name]}" ]] || rewrite_pin "$name" "${NEW[$name]}"
-    done
 }
 
 main() {
