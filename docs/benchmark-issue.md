@@ -21,11 +21,12 @@ Two machines running different work cannot be compared. The benchmark gives each
 ## Running it on a machine
 
 1. File a fresh issue: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" bench`. It makes sure the `benchmark` label exists, files the issue with it and prints the new issue number. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" bench --dry-run` prints the title and body and files nothing.
-2. Run the workflow on it, one step after another: `/codeo:init #<N>`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc`.
-3. End the workflow without a merge, by one of two routes. Nothing merges on either, and close posts the workflow total on the issue, as a comment that holds the run's record.
+2. On a project with a project board, `/codeo:init` starts only an issue whose card is in Ready, so move the new issue's card to Ready first: by hand on the board, or with `/codeo:triage` on the engineer's say-so. A project without a board needs nothing.
+3. Run the workflow on it, one step after another: `/codeo:init #<N>`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc`.
+4. End the workflow without a merge, by one of two routes. Nothing merges on either, and close posts the workflow total on the issue, as a comment that holds the run's record.
    - Stash, the quick route: `/codeo:close --stash` parks the workflow. The total is posted with the state `stashed`.
    - Abandon: `/codeo:close` opens the pull request, close that pull request unmerged on GitHub, run `/codeo:close` again and choose abandon. The total is posted with the state `abandoned`.
-4. On any machine, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" compare` reads the records from the issues labelled `benchmark` and compares the machines.
+5. On any machine, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" compare` reads the records from the issues labelled `benchmark` and compares the machines.
 
 `${CLAUDE_PLUGIN_ROOT}` is the plugin's directory, so the commands work in any project that has installed codeo.
 
