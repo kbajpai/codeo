@@ -88,6 +88,24 @@ Decided without asking, as defaults you can overrule at the draft review:
 - **Pace of the clock:** one pass over the transcript with `jq`, the way `usage.sh` does, so it adds no meaningful time to a step.
 - **Linux, macOS and WSL** use the same `jq`-based reader and the same output format; `date` is only used through `jq`, so nothing differs between GNU and BSD tools. The DGX Spark is treated as Linux, and the docs list what it cannot do.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-11-clock-time-buckets-244.md` (unstaged, awaiting commit) |
+| Shape | `$PLANS` implementation plan, 11 tasks, tests first; no reference doc (the design is small, and `docs/clock.md` is written by Task 10) |
+| Documentation moved | `docs/clock.md` (new), `docs/benchmark-issue.md` (new), `docs/handoff.md`, `docs/dossier.md`, `docs/skills.md`, `README.md`, `changelog.d/244.md`; no wiki module |
+
+**Decisions (Q1-Q5, all the recommended option, on the engineer's "Go with your picks").** Network vs tools by command text; engineer wait = a gap ending at a typed message after an assistant stop or a permission prompt, idle = other gaps over 60 s, subagent waits count as model; a new `scripts/clock.sh` (`snap`, `log`, `table`, `run`, `compare`, `bench`), `usage.sh` untouched; a short machine tag in each Log line and the full label plus a hidden record in the posted comment, from `~/.codeo-host`; a committed benchmark issue text filed fresh per run with a `benchmark` label.
+
+**Rejected.** Only `gh`/`github.sh` as network; instrumenting scripts; merging engineer wait and idle; a `codeo` host subcommand; folding into `usage.sh`; label only in the comment; local-dossiers-only comparison; one reused benchmark issue; filing it by hand.
+
+**Settled by the plan, not asked.** Wall time runs from invocation to the snapshot, one snapshot feeds both the table and the Log part; unmeasured buckets print `unmeasured` with a remainder row; `jq`-only time arithmetic for identical output on Linux, macOS and WSL; closing-block rule gets one sentence; the total is posted by `close` through a new `github.sh issue comment` verb.
+
+**Intake questions resolved.** None; `init.md` recorded none open.
+
+**Leases.** `skill:init`, `skill:plan`, `skill:implement`, `skill:qc`, `skill:close`, taken for #244. No other workflow in flight, no overlap.
+
 ### Footprint
 
 ```
@@ -97,10 +115,7 @@ exclusive:  skill:init, skill:plan, skill:implement, skill:qc, skill:close
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-11 — Q1-Q5 raised · cost: codeo 1.1.0 · 3m · fable-5-2 7k in + 253k cached / 2k out · sonnet-5-5 132k in + 901k cached / 17k out
+- 2026-12-11 — planned: docs/plans/2026-12-11-clock-time-buckets-244.md · cost: codeo 1.1.0 · 3m · sonnet-5-5 28k in + 1.3M cached / 17k out
