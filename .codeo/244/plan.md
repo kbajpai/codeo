@@ -30,6 +30,7 @@ What exploration established, so the questions below are grounded:
 - **C.** Instrument the scripts to emit their own network timings. More exact, but every script that calls out would need to change.
 
 **Answer:**
+Go with the recommended pick (option A). — engineer, in the session, 2026-12-11: "Go with your picks" (recorded here by the plan step on their word, so the answer survives the conversation).
 
 ### Q2 — What separates "engineer wait" from "idle"?
 
@@ -40,6 +41,7 @@ What exploration established, so the questions below are grounded:
 - **C.** Merge them in the table and show one "waiting on a person" row. This drops a bucket the issue lists, so it needs your say.
 
 **Answer:**
+Go with the recommended pick (option A). — engineer, in the session, 2026-12-11: "Go with your picks" (recorded here by the plan step on their word, so the answer survives the conversation).
 
 ### Q3 — Where does the clock live, and how do you run "one run's totals"?
 
@@ -50,6 +52,7 @@ What exploration established, so the questions below are grounded:
 - **C.** Fold the buckets into `usage.sh`. One fewer file, but it changes a script four skills and three tests depend on.
 
 **Answer:**
+Go with the recommended pick (option A). — engineer, in the session, 2026-12-11: "Go with your picks" (recorded here by the plan step on their word, so the answer survives the conversation).
 
 ### Q4 — What does the machine comparison read, and how is a machine named?
 
@@ -60,6 +63,7 @@ What exploration established, so the questions below are grounded:
 - **C.** The comparison reads local dossiers only, so you copy the results from each machine yourself. No GitHub reads, but the comparison is manual.
 
 **Answer:**
+Go with the recommended pick (option A). — engineer, in the session, 2026-12-11: "Go with your picks" (recorded here by the plan step on their word, so the answer survives the conversation).
 
 ### Q5 — What is the fixed benchmark issue, and how is it started?
 
@@ -70,6 +74,7 @@ What exploration established, so the questions below are grounded:
 - **C.** Only the committed text; you file each copy by hand with `/codeo:issue`. Least code, but each filing can drift in wording.
 
 **Answer:**
+Go with the recommended pick (option A). — engineer, in the session, 2026-12-11: "Go with your picks" (recorded here by the plan step on their word, so the answer survives the conversation).
 
 ## Notes
 
