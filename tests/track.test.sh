@@ -747,5 +747,46 @@ for r in "${old_rows[@]}"; do assert_has old-row "$r" "$b"; done
 assert_not post POST "$(calls)"
 assert_eq patches 3 "$(grep -c '^PATCH repos/acme/widgets/issues/comments/7$' "$state/calls")"
 
+case_desc=failed_update_names_its_cause
+cause_fixture() {
+    reset; echo "7 OWNER" > "$state/list_336"
+    { printf '<!-- codeo:tracking -->\n\n%s\n|---|---|---|---|---|---|\n' "$hdr"
+      printf '%s\n' '| container | `codeo-alice-336` | box1 | active | 2026-11-01T00:00:00Z | |'; } > "$state/body_7"
+    touch "$state/failpatch"
+}
+cause_fixture
+printf '%s\n' 'gh: Resource not accessible by personal access token (HTTP 403)' > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_eq rc-add 3 "$rc"
+assert_eq lines-add 1 "$(nlines "$out")"
+want='track: could not update tracking comment 7 on #336 (gh: Resource not accessible by personal access token (HTTP 403)'
+assert_eq prefix-add "$want" "${out:0:${#want}}"
+assert_has hint-add 'a fine-grained token needs Issues: Read and write' "$out"
+assert_has tail-add 'add this row by hand: | container | `codeo-alice-337` | box1 | active | 2026-11-22T10:00:00Z | |' "$out"
+run mark 336 container codeo-alice-336 removed
+assert_eq rc-mark 3 "$rc"
+assert_has msg-mark 'could not update tracking comment 7 on #336 (gh: Resource not accessible by personal access token (HTTP 403)' "$out"
+assert_has hint-mark 'a fine-grained token needs Issues: Read and write' "$out"
+assert_has row-mark 'set container `codeo-alice-336` to removed' "$out"
+cause_fixture
+printf '%s\n' 'gh: bad credentials ghp_abcdefghijklmnopqrstuvwxyz0123456789 and github_pat_11ABCDEFG_xyz and Bearer abc123' > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_eq redacted 3 "$(printf '%s' "$out" | grep -o '<redacted>' | wc -l | tr -d ' ')"
+assert_not secret1 'ghp_abcdefghijklmnopqrstuvwxyz0123456789' "$out"
+assert_not secret2 'github_pat_11ABCDEFG_xyz' "$out"
+assert_not secret3 'abc123' "$out"
+cause_fixture
+long=$(printf 'x%.0s' $(seq 1 500))
+printf 'gh: %s\nsecond line text\n' "$long" > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_not second-line 'second line text' "$out"
+assert_not over-long "$(printf 'x%.0s' $(seq 1 201))" "$out"
+assert_has cut-200 "$(printf 'x%.0s' $(seq 1 190))" "$out"
+cause_fixture
+printf '%s\n' 'gh: Internal Server Error (HTTP 500)' > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_has cause-500 'could not update tracking comment 7 on #336 (gh: Internal Server Error (HTTP 500))' "$out"
+assert_not no-hint-500 'fine-grained' "$out"
+
 if ((failures)); then echo "$failures failure(s)"; exit 1; fi
 echo "all cases passed"

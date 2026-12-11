@@ -185,6 +185,35 @@ trap cleanup EXIT
 tmp_file=
 new_tmp() { tmp_file=$(mktemp "${TMPDIR:-/tmp}/codeo-track.XXXXXX") || return 1; tmp_files+=("$tmp_file"); }
 
+# The scratch file for gh's stderr, made once so gh_call works inside $(...) too.
+err_file=
+new_tmp 2>/dev/null && err_file=$tmp_file
+
+# gh_call <gh args...>: run gh with its stderr kept in $err_file (cleared on success), so a failure can name its cause.
+gh_call() {
+    local rc
+    gh "$@" 2>"${err_file:-/dev/null}"; rc=$?
+    [[ $rc -eq 0 && -n $err_file ]] && : >"$err_file"
+    return $rc
+}
+
+# gh_cause [write]: print ` (gh: <cause>)` for the last failed gh_call, or nothing. The first line only, one leading
+# `gh: ` dropped, control characters dropped, credentials replaced, at most 200 characters. With `write`, a 403 or
+# 404 adds what a fine-grained token needs.
+gh_cause() {
+    local raw c
+    [[ -n $err_file ]] || return 0
+    raw=$(head -n 1 "$err_file" 2>/dev/null | tr -d '\000-\037')
+    raw=${raw#gh: }
+    [[ -n $raw ]] || return 0
+    c=$(printf '%s' "$raw" | sed -E 's/(ghp_|gho_|ghu_|ghs_|ghr_|github_pat_)[A-Za-z0-9_]*/<redacted>/g; s/[Bb]earer +[^ ]+/<redacted>/g')
+    c=${c:0:200}
+    if [[ ${1:-} == write && $raw =~ (HTTP\ 40[34]|Resource\ not\ accessible) ]]; then
+        c="$c; a fine-grained token needs Issues: Read and write"
+    fi
+    printf ' (gh: %s)' "$c"
+}
+
 trim() { local v=$1; v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"}; printf '%s' "$v"; }
 
 # `find_comment <N>` sets cid (empty when none): the oldest comment whose body starts with the marker
@@ -320,13 +349,13 @@ save() {
     f=$tmp_file
     { printf '%s' "$head_text"; build_table_text; printf '%s' "$tail_text"; } > "$f"
     if [[ -z $cid ]]; then
-        newid=$(gh api -X POST "repos/$slug/issues/$n/comments" -F "body=@$f" --jq .id 2>/dev/null)             || fail_record "could not create the tracking comment on #$n; $hint"
+        newid=$(gh_call api -X POST "repos/$slug/issues/$n/comments" -F "body=@$f" --jq .id)             || fail_record "could not create the tracking comment on #$n$(gh_cause write); $hint"
         newid=${newid%%$'\n'*}
         find_comment "$n" || fail_record "could not verify the tracking comment on #$n after creating it; $hint"
         if [[ -z $cid || -z $newid ]]; then
             msg="the created comment ${newid:-(id unknown)} on #$n is not recognised as the tracking comment (marker or author association); $hint"
-            if [[ -n $newid ]] && ! gh api -X DELETE "repos/$slug/issues/comments/$newid" >/dev/null 2>&1; then
-                msg="$msg; the created comment $newid could not be deleted — delete it by hand"
+            if [[ -n $newid ]] && ! gh_call api -X DELETE "repos/$slug/issues/comments/$newid" >/dev/null; then
+                msg="$msg; the created comment $newid could not be deleted$(gh_cause write) — delete it by hand"
             fi
             fail_record "$msg"
         fi
@@ -340,17 +369,17 @@ save() {
             [[ $have -eq 1 ]] || rows+=("$r")
         done
         { printf '%s' "$head_text"; build_table_text; printf '%s' "$tail_text"; } > "$f"
-        gh api -X PATCH "repos/$slug/issues/comments/$cid" -F "body=@$f" >/dev/null 2>&1 \
-            || fail_record "could not update tracking comment $cid on #$n; $hint"
+        gh_call api -X PATCH "repos/$slug/issues/comments/$cid" -F "body=@$f" >/dev/null \
+            || fail_record "could not update tracking comment $cid on #$n$(gh_cause write); $hint"
         wrote=1
-        gh api -X DELETE "repos/$slug/issues/comments/$newid" >/dev/null 2>&1 \
-            || fail_record "could not delete the duplicate tracking comment $newid on #$n; $hint"
+        gh_call api -X DELETE "repos/$slug/issues/comments/$newid" >/dev/null \
+            || fail_record "could not delete the duplicate tracking comment $newid on #$n$(gh_cause write); $hint"
         verify_write "$n" "$hint"
     else
         body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
         [[ $body == "$loaded_body" ]] || return 10
-        gh api -X PATCH "repos/$slug/issues/comments/$cid" -F "body=@$f" >/dev/null 2>&1 \
-            || fail_record "could not update tracking comment $cid on #$n; $hint"
+        gh_call api -X PATCH "repos/$slug/issues/comments/$cid" -F "body=@$f" >/dev/null \
+            || fail_record "could not update tracking comment $cid on #$n$(gh_cause write); $hint"
         wrote=1
         verify_write "$n" "$hint"
     fi
@@ -492,9 +521,9 @@ cmd_override() {
     valid_num "$n" || usage
     [[ -n $owner && -n $words && $owner != *$'\n'* && $words != *$'\n'* && $owner != *$'\r'* && $words != *$'\r'* ]] || usage
     command -v gh >/dev/null 2>&1 || fail_record "could not read your GitHub login (gh is not installed); the override was not recorded on #$n"
-    login=$(gh api user --jq .login 2>/dev/null) || login=
+    login=$(gh_call api user --jq .login) || login=
     login=$(trim "${login%%$'\n'*}")
-    [[ -n $login && $login != *' '* ]] || fail_record "could not read your GitHub login (gh api user failed); the override was not recorded on #$n"
+    [[ -n $login && $login != *' '* ]] || fail_record "could not read your GitHub login (gh api user failed)$(gh_cause); the override was not recorded on #$n"
     day=$(now); day=${day%%T*}
     line="- $day — override: $login over $owner: \"$words\""
     hint="add this line below the table of the tracking comment by hand: $line"
