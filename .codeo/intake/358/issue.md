@@ -1,8 +1,8 @@
-# Issue #0 — issue
+# Issue #358 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/358 |
 | Branch | none |
 | Updated | 2026-12-11 |
 
@@ -34,4 +34,4 @@ Proposed: no Issue Type, labels enhancement, agy, priority: medium (a workaround
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #358 with labels enhancement, agy, priority: medium. No agy review requested. Engineer kept the shared per-owner volume after comparing it with per-container (under /workspaces).
