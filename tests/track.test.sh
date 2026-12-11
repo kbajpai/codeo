@@ -27,7 +27,8 @@ mkdir -p "$stub_bin"
 # $state/after_patch (a sed script) is applied to the written body right after a PATCH, while
 # $state/after_patch_n holds a count left (or "all"), simulating another writer's later write;
 # $state/stale_once (a body): the first body read after a PATCH serves it instead; $state/failverify:
-# body reads after a PATCH fail; $state/faildelete: DELETE fails.
+# body reads after a PATCH fail; $state/faildelete: DELETE fails; $state/failpatch: PATCH fails (POST still works).
+# $state/errtext: when present, every failing exit above first prints its content on stderr.
 # The stub does no jq: it applies the author-association and starts-with-marker conditions itself,
 # and fails a list call whose --jq program text lacks author_association or startswith.
 cat > "$stub_bin/gh" <<'STUB'
@@ -48,7 +49,8 @@ while [[ $# -gt 0 ]]; do
 done
 [[ -n $method ]] || { [[ -n $bodyfile ]] && method=POST || method=GET; }
 echo "$method $path" >> "$GH_STATE/calls"
-[[ -f $GH_STATE/fail ]] && exit 1
+die() { [[ -f $GH_STATE/errtext ]] && cat "$GH_STATE/errtext" >&2; exit 1; }
+[[ -f $GH_STATE/fail ]] && die
 case $method in
     GET)
         if [[ $path == user ]]; then
@@ -56,7 +58,7 @@ case $method in
             [[ $jq == .login ]] || { echo "gh-stub: user wants --jq .login" >&2; exit 1; }
             echo "${STUB_LOGIN:-alice}"; exit 0
         fi
-        [[ -f $GH_STATE/failread ]] && exit 1
+        [[ -f $GH_STATE/failread ]] && die
         case $path in
             repos/acme/widgets/issues/*/comments)
                 n=${path#repos/acme/widgets/issues/}; n=${n%/comments}
@@ -74,8 +76,8 @@ case $method in
                 exit 0 ;;
             repos/acme/widgets/issues/comments/*)
                 cid=${path##*/}
-                [[ -f $GH_STATE/failbody ]] && exit 1
-                [[ -f $GH_STATE/failverify && -f $GH_STATE/patched_$cid ]] && exit 1
+                [[ -f $GH_STATE/failbody ]] && die
+                [[ -f $GH_STATE/failverify && -f $GH_STATE/patched_$cid ]] && die
                 if [[ -f $GH_STATE/stale_once && -f $GH_STATE/patched_$cid ]]; then
                     cat "$GH_STATE/stale_once"; rm -f "$GH_STATE/stale_once"; exit 0
                 fi
@@ -101,6 +103,7 @@ case $method in
         echo "99 OWNER" >> "$GH_STATE/list_$n"; cp "$bodyfile" "$GH_STATE/body_99"; cp "$bodyfile" "$GH_STATE/posted"
         echo 99; exit 0 ;;
     PATCH)
+        [[ -f $GH_STATE/failpatch ]] && die
         id=${path##*/}
         cp "$bodyfile" "$GH_STATE/body_$id"; : > "$GH_STATE/patched_$id"
         if [[ -f $GH_STATE/after_patch && -f $GH_STATE/after_patch_n ]]; then
@@ -112,7 +115,7 @@ case $method in
         fi
         exit 0 ;;
     DELETE)
-        [[ -f $GH_STATE/faildelete ]] && exit 1
+        [[ -f $GH_STATE/faildelete ]] && die
         id=${path##*/}
         for l in "$GH_STATE"/list_*; do
             [[ -f $l ]] || continue
@@ -723,6 +726,114 @@ assert_eq rc3 0 "$rc"; assert_has owner '- 2026-11-22 — override: alice over -
 run override -h
 assert_eq rc4 0 "$rc"; assert_has help "usage" "$(printf '%s' "$out" | tr 'A-Z' 'a-z')"
 assert_eq written 3 "$(body 77 | grep -c '^- 2026-11-22 — override:')"
+
+case_desc=resume_after_a_lost_container
+reset; echo "7 OWNER" > "$state/list_333"
+old_rows=('| branch | `fix/333-x` | | active | 2026-11-01T00:00:00Z | |'
+    '| image | `codeo-dev:codeo-alice-333` | studio | removed | 2026-11-01T00:00:00Z | 2026-11-02T00:00:00Z |'
+    '| container | `codeo-alice-333` | studio | removed | 2026-11-01T00:00:00Z | 2026-11-02T00:00:00Z |'
+    '| volume | `codeo-alice-333` | studio | removed | 2026-11-01T00:00:00Z | 2026-11-02T00:00:00Z |')
+{ printf '<!-- codeo:tracking -->\n\n%s\n|---|---|---|---|---|---|\n' "$hdr"
+  for r in "${old_rows[@]}"; do printf '%s\n' "$r"; done; } > "$state/body_7"
+run add 333 image codeo-dev:codeo-alice-333; assert_eq rc-image 0 "$rc"
+run add 333 container codeo-alice-333; assert_eq rc-container 0 "$rc"
+run add 333 volume codeo-alice-333; assert_eq rc-volume 0 "$rc"
+b=$(body 7)
+assert_has new-image '| image | `codeo-dev:codeo-alice-333` | box1 | active |' "$b"
+assert_has new-container '| container | `codeo-alice-333` | box1 | active |' "$b"
+assert_has new-volume '| volume | `codeo-alice-333` | box1 | active |' "$b"
+assert_eq three-new 3 "$(printf '%s\n' "$b" | grep -c '| box1 | active |')"
+for r in "${old_rows[@]}"; do assert_has old-row "$r" "$b"; done
+assert_not post POST "$(calls)"
+assert_eq patches 3 "$(grep -c '^PATCH repos/acme/widgets/issues/comments/7$' "$state/calls")"
+
+case_desc=failed_update_names_its_cause
+cause_fixture() {
+    reset; echo "7 OWNER" > "$state/list_336"
+    { printf '<!-- codeo:tracking -->\n\n%s\n|---|---|---|---|---|---|\n' "$hdr"
+      printf '%s\n' '| container | `codeo-alice-336` | box1 | active | 2026-11-01T00:00:00Z | |'; } > "$state/body_7"
+    touch "$state/failpatch"
+}
+cause_fixture
+printf '%s\n' 'gh: Resource not accessible by personal access token (HTTP 403)' > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_eq rc-add 3 "$rc"
+assert_eq lines-add 1 "$(nlines "$out")"
+want='track: could not update tracking comment 7 on #336 (gh: Resource not accessible by personal access token (HTTP 403)'
+assert_eq prefix-add "$want" "${out:0:${#want}}"
+assert_has hint-add 'a fine-grained token needs Issues: Read and write' "$out"
+assert_has tail-add 'add this row by hand: | container | `codeo-alice-337` | box1 | active | 2026-11-22T10:00:00Z | |' "$out"
+run mark 336 container codeo-alice-336 removed
+assert_eq rc-mark 3 "$rc"
+assert_has msg-mark 'could not update tracking comment 7 on #336 (gh: Resource not accessible by personal access token (HTTP 403)' "$out"
+assert_has hint-mark 'a fine-grained token needs Issues: Read and write' "$out"
+assert_has row-mark 'set container `codeo-alice-336` to removed' "$out"
+cause_fixture
+printf '%s\n' 'gh: bad credentials ghp_abcdefghijklmnopqrstuvwxyz0123456789 and github_pat_11ABCDEFG_xyz and Bearer abc123' > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_eq redacted 3 "$(printf '%s' "$out" | grep -o '<redacted>' | wc -l | tr -d ' ')"
+assert_not secret1 'ghp_abcdefghijklmnopqrstuvwxyz0123456789' "$out"
+assert_not secret2 'github_pat_11ABCDEFG_xyz' "$out"
+assert_not secret3 'abc123' "$out"
+cause_fixture
+long=$(printf 'x%.0s' $(seq 1 500))
+printf 'gh: %s\nsecond line text\n' "$long" > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_not second-line 'second line text' "$out"
+assert_not over-long "$(printf 'x%.0s' $(seq 1 201))" "$out"
+assert_has cut-200 "$(printf 'x%.0s' $(seq 1 190))" "$out"
+cause_fixture
+printf '%s\n' 'gh: Internal Server Error (HTTP 500)' > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_has cause-500 'could not update tracking comment 7 on #336 (gh: Internal Server Error (HTTP 500))' "$out"
+assert_not no-hint-500 'fine-grained' "$out"
+
+case_desc=failed_update_404_gets_the_hint
+cause_fixture
+printf '%s\n' 'gh: Not Found (HTTP 404)' > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_has cause-404 'could not update tracking comment 7 on #336 (gh: Not Found (HTTP 404); a fine-grained token needs Issues: Read and write)' "$out"
+
+case_desc=failed_reads_name_their_cause
+read_fixture() {
+    reset; echo "7 OWNER" > "$state/list_336"
+    { printf '<!-- codeo:tracking -->\n\n%s\n|---|---|---|---|---|---|\n' "$hdr"
+      printf '%s\n' '| container | `codeo-alice-336` | box1 | active | 2026-11-01T00:00:00Z | |'; } > "$state/body_7"
+    printf '%s\n' 'gh: HTTP 401: Bad credentials' > "$state/errtext"
+}
+cause='(gh: HTTP 401: Bad credentials)'
+read_fixture; touch "$state/fail"
+run add 336 container codeo-alice-337
+assert_eq rc-list 3 "$rc"; assert_eq lines-list 1 "$(nlines "$out")"
+assert_has list "track: could not read the comments of #336 $cause; add this row by hand: " "$out"
+read_fixture; touch "$state/failbody"
+run add 336 container codeo-alice-337
+assert_eq rc-body 3 "$rc"
+assert_has body "could not read tracking comment 7 on #336 $cause; " "$out"
+read_fixture; touch "$state/failverify"
+run add 336 container codeo-alice-337
+assert_eq rc-verify 3 "$rc"
+assert_has verify "could not verify tracking comment 7 on #336 after updating it $cause; " "$out"
+read_fixture; touch "$state/failread"
+run confirm 336 --yes
+assert_eq rc-confirm 1 "$rc"
+assert_eq msg-confirm "track: could not read the tracking comment for #336 $cause; not going on" "$out"
+rm -f "$state/errtext"
+run confirm 336 --yes
+assert_eq rc-confirm-plain 1 "$rc"
+assert_eq msg-confirm-plain "track: could not read the tracking comment for #336; not going on" "$out"
+read_fixture; touch "$state/fail"
+run holder 336
+assert_eq rc-holder 3 "$rc"
+assert_eq msg-holder "track: could not read the comments of #336 $cause; see the tracking comment of #336 by hand" "$out"
+read_fixture
+{ printf '<!-- codeo:tracking -->\n\n%s\n|---|---|---|---|---|---|\n' "$hdr"
+  printf '%s\n' '| widget | `x` | box1 | zombie | t | |'; } > "$state/body_7"
+run confirm 336 --yes
+assert_eq rc-stale 1 "$rc"; assert_not stale '(gh:' "$out"
+assert_eq msg-stale "track: could not read the tracking comment for #336; not going on" "$out"
+run holder 336
+assert_eq rc-stale-holder 3 "$rc"; assert_not stale-holder '(gh:' "$out"
 
 if ((failures)); then echo "$failures failure(s)"; exit 1; fi
 echo "all cases passed"

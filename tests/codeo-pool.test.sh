@@ -26,8 +26,23 @@ fail() {
 }
 
 scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+# decoy_pid: the pid of a decoy sleep a case started; the trap kills it so an early exit leaves none behind.
+decoy_pid=
+cleanup() {
+    if [[ -n "$decoy_pid" ]]; then
+        kill "$decoy_pid" 2>/dev/null || true
+        wait "$decoy_pid" 2>/dev/null || true
+    fi
+    rm -rf "$scratch"
+}
+trap cleanup EXIT
 mkdir -p "$scratch/bin" "$scratch/ctl"
+# shellcheck source=fixtures/sleep-ledger.sh
+source "$repo/tests/fixtures/sleep-ledger.sh"
+sleep_ledger_install "$scratch/bin" "$scratch/sleeps" || {
+    echo "FAIL codeo-pool.test.sh: cannot install the sleep ledger"
+    exit 1
+}
 # gh answers `api user -q .login` from STUB_LOGIN (the caller's GitHub login).
 printf '#!/bin/bash\n[[ -n "${STUB_LOGIN:-}" ]] || exit 1\necho "$STUB_LOGIN"\n' >"$scratch/bin/gh"
 chmod +x "$scratch/bin/gh"
@@ -637,8 +652,27 @@ t_holder_gives_up_on_a_hung_host_with_exit_5() {
     [[ "$err" == *'codeo: skipped c: docker did not answer'* ]] || fail "no skipped line: $err"
     [[ "$err" == *'; codeo shell|rm|done 5 --sandbox acts on a local sandbox' ]] || fail "message: $err"
     (($(date +%s) - t0 < 10)) || fail "took too long"
-    left=$(ps -eo args= | grep -cE '^sleep (59|1)$') || true
+    left=$(sleep_ledger_left "$scratch/sleeps")
     [[ "$left" == 0 ]] || fail "$left sleep process(es) left behind"
+}
+
+# A sleep this file did not start (another test file's, running in parallel) is not a straggler of this file (#338).
+t_holder_hung_host_check_ignores_sleeps_it_did_not_start() {
+    : >"$scratch/sleeps"
+    sleep 59 &
+    local d=$!
+    decoy_pid=$d
+    pool3
+    printf 'serve: none\n' >"$POOL_CTL/ssh_out"
+    : >"$POOL_CTL/ssh_hang_10.0.0.3"
+    local left
+    CODEO_POOL_TIMEOUT=1 run_pool holder 5
+    [[ "$rc" == 5 ]] || fail "rc=$rc err=$err"
+    [[ -s "$scratch/sleeps" ]] || fail "the run's sleeps never went through the stub"
+    left=$(sleep_ledger_left "$scratch/sleeps")
+    [[ "$left" == 0 ]] || fail "$left sleep process(es) left behind"
+    kill "$d"
+    wait "$d" 2>/dev/null || true
 }
 
 t_holder_bound_needs_no_pkill() {
@@ -789,6 +823,7 @@ cases=(
     t_holder_names_down_hosts_when_none_holds
     t_holder_gives_up_on_a_hung_host_with_exit_5
     t_holder_bound_needs_no_pkill
+    t_holder_hung_host_check_ignores_sleeps_it_did_not_start
     t_holder_refuses_when_two_hosts_hold_it
     t_holder_names_this_docker_when_it_did_not_answer
     t_run_builds_the_remote_command_from_fixed_words

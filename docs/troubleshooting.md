@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (39 entries)</summary>
+<summary>During a workflow (40 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -34,6 +34,12 @@ The plugin also ships an edit guard, `hooks/home-guard.sh` (registered in `hooks
 - **Symptom.** `/codeo:init` prints `serve: failed: could not reach origin`, followed by the last line `git` printed, and then the manual commands.
 - **Cause.** The host could not check the issue's branch on origin: no network, a credential `git` was refused, or a `git` call that ran over 60 seconds. This is a failure, not a refusal: the branch may well exist. A branch that is not on origin, or that holds no `.codeo/<N>/init.md`, is refused instead (`serve: refused: …`).
 - **Fix.** On the host, run `git ls-remote --heads <repository> <branch>` as the engineer who owns the install, fix what it reports (the network, or a credential `git` can read without a prompt), and run `/codeo:init` again.
+
+**`track: could not update tracking comment <id> on #<N>`.** This applies to a project with containers.
+
+- **Symptom.** A container starts, but its rows are missing from the issue's tracking comment, and the start printed `track: could not update tracking comment <id> on #<N> (gh: Resource not accessible by personal access token (HTTP 403); a fine-grained token needs Issues: Read and write); add this row by hand: | container | ... |`.
+- **Cause.** The token `gh` uses is a fine-grained token that can read the repository but not write issue comments. A public repository can be read with no permission at all, so reads work while the write is refused. The text in the parentheses is the first line of `gh`'s own answer, with credentials replaced by `<redacted>`.
+- **Fix.** Give the token *Issues: Read and write* on the repository, or sign in with a classic token (`gh auth login`, with `--insecure-storage` on a host reached over ssh). Then add the rows the line printed by hand.
 
 **`home-launch: skipped <name>: docker did not answer`.** This applies to a pool of hosts.
 

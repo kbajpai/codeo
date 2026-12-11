@@ -23,12 +23,29 @@ fail() {
 }
 
 scratch=$(mktemp -d)
-trap 'rm -rf "$scratch"' EXIT
+# decoy_pid: the pid of a decoy sleep a case started; the trap kills it so an early exit leaves none behind.
+decoy_pid=
+cleanup() {
+    if [[ -n "$decoy_pid" ]]; then
+        kill "$decoy_pid" 2>/dev/null || true
+        wait "$decoy_pid" 2>/dev/null || true
+    fi
+    rm -rf "$scratch"
+}
+trap cleanup EXIT
 
 # shellcheck source=fixtures/system-mirror.sh
 source "$repo/tests/fixtures/system-mirror.sh"
 mirror="$scratch/system"
 system_mirror "$mirror"
+
+# shellcheck source=fixtures/sleep-ledger.sh
+source "$repo/tests/fixtures/sleep-ledger.sh"
+sleepbin="$scratch/sleepbin"
+sleep_ledger_install "$sleepbin" "$scratch/sleeps" || {
+    echo "FAIL home-launch.test.sh: cannot install the sleep ledger"
+    exit 1
+}
 
 # hl_setup <name>: hl_dir with a stub ssh in bin/, a serve dir (key, known_hosts, client.conf) in serve/.
 hl_setup() {
@@ -508,16 +525,17 @@ hp_timed() {
     local t0
     t0=$(date +%s)
     hl_rc=0
-    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" CODEO_POOL_TIMEOUT="${hp_to-1}" \
+    env -i HOME="$hl_dir/home" PATH="$hl_dir/bin:$sleepbin:$mirror" CODEO_SERVE_DIR="$hl_dir/serve" CODEO_POOL_TIMEOUT="${hp_to-1}" \
         CODEO_POOL_STATE="$hl_dir/state" "$bash_abs" "$script" "$@" >"$hl_dir/out" 2>"$hl_dir/err" || hl_rc=$?
     hp_secs=$(($(date +%s) - t0))
     hl_out=$(cat "$hl_dir/out")
     hl_err=$(cat "$hl_dir/err")
 }
-# no_stragglers: no stub sleep (59 s) and no watchdog sleep (1 s) is left running.
+# no_stragglers: none of the sleeps this run started (the stub's 59 s, the watchdog's 1 s) is left running. It counts
+# the run's own sleeps, from the ledger the stub in $sleepbin keeps, not every sleep on the machine (#338).
 no_stragglers() {
     local left
-    left=$(ps -eo args= | grep -cE '^sleep (59|1)$') || true
+    left=$(sleep_ledger_left "$scratch/sleeps")
     [[ "$left" == 0 ]] || fail "$left sleep process(es) left behind"
 }
 
@@ -622,10 +640,28 @@ t_bounded_never_runs_the_callers_exit_trap() {
     : >"$d/marker"
     # A forked watchdog "( ... ) &" is what inherits the trap; it is a bash of its own (the race itself is a few in a thousand).
     ! sed -n '/^bounded() {/,/^}/p' "$script" | grep '^    ( *$' >/dev/null || fail "bounded forks a subshell watchdog"
-    bash "$d/run.sh" >"$d/log" 2>&1 || fail "the loop failed: $(tail -5 "$d/log")"
+    PATH="$sleepbin:$PATH" bash "$d/run.sh" >"$d/log" 2>&1 || fail "the loop failed: $(tail -5 "$d/log")"
     [[ ! -s "$d/marker" ]] || fail "the caller's EXIT trap ran in the watchdog $(wc -l <"$d/marker") time(s)"
     sleep 1
     no_stragglers
+}
+
+# A sleep this file did not start (another test file's, running in parallel) is not a straggler of this file (#338).
+t_the_straggler_check_ignores_sleeps_it_did_not_start() {
+    : >"$scratch/sleeps"
+    sleep 59 &
+    local d=$!
+    decoy_pid=$d
+    hp_setup decoy "a ua ha 2201" "b ub hb 2202"
+    local h
+    for h in ua@ha ub@hb; do hp_answer "$h" status "serve: codeo-N missing"; hp_answer "$h" start "serve: started codeo-N"; done
+    hp_hang ua@ha status
+    hp_timed start 1 feat/1-x
+    expect_rc 0
+    [[ -s "$scratch/sleeps" ]] || fail "the run's sleeps never went through the stub"
+    no_stragglers
+    kill "$d"
+    wait "$d" 2>/dev/null || true
 }
 
 cases=(
@@ -668,6 +704,7 @@ cases=(
     t_the_start_call_is_not_bounded
     t_a_bad_timeout_value_means_20
     t_bounded_never_runs_the_callers_exit_trap
+    t_the_straggler_check_ignores_sleeps_it_did_not_start
 )
 for current in "${cases[@]}"; do
     "$current"
