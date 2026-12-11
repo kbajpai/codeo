@@ -1,0 +1,5 @@
+{"type":"user","timestamp":"2026-01-01T00:00:00Z","isSidechain":false,"message":{"role":"user","content":"<command-name>/codeo:qc</command-name>"}}
+{"type":"assistant","timestamp":"2026-01-01T00:00:10Z","isSidechain":false,"message":{"id":"m1","model":"claude-sonnet-5-5","role":"assistant","content":[{"type":"text","text":"a"}],"usage":{"input_tokens":10,"output_tokens":5}}}
+{"type":"user","timestamp":"2026-01-01T00:05:00Z","isSidechain":false,"message":{"role":"user","content":"go on"}}
+{"type":"assistant","timestamp":"2026-01-01T00:05:10Z","isSidechain":false,"message":{"id":"m2","model":"claude-sonnet-5-5","role":"assistant","content":[{"type":"text","text":"b"}],"usage":{"input_tokens":10,"output_tokens":5}}}
+{"type":"system","timestamp":"2026-01-01T00:05:20Z","subtype":"turn_duration"}

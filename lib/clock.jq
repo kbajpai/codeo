@@ -56,7 +56,9 @@ def token_rows($main; $sub; $since; $end):
 . as $raw
 | ($since | epoch) as $start
 | ($end | epoch) as $end
-| [ .[] | select(.timestamp != null and (.isSidechain | not)) | . + {t: (.timestamp | epoch)} ] as $all
+# an assistant entry with neither requestRef nor requestId (rid "noid-N") is a request of its own
+| [ [ .[] | select(.timestamp != null and (.isSidechain | not)) | . + {t: (.timestamp | epoch)} ] | to_entries[]
+    | .value + (if .value.type == "assistant" then {rid: (.value.requestRef // .value.requestId // "noid-\(.key)")} else {} end) ] as $all
 | ($all | map(select(.type == "api-request"))) as $reqs
 | ($all | map(select(.type == "assistant"))) as $asst
 | ($all | map(select(.type == "user"))) as $users
@@ -66,7 +68,7 @@ def token_rows($main; $sub; $since; $end):
       | {key: .tool_use_id, value: {t: $u.t, user: ((($u.permissionDecision // {}) | .source? // "" | tostring) | startswith("user"))}} ] | from_entries ) as $results
 | [ $asst[] | . as $a | blocks[] | select(.type == "tool_use")
     | ($results[.id]) as $r
-    | ($r // {t: ([ $all[] | select(.t > $a.t and (.type != "assistant" or (.requestRef // .requestId) != ($a.requestRef // $a.requestId))) | .t ] | min // $end),
+    | ($r // {t: ([ $all[] | select(.t > $a.t and (.type != "assistant" or .rid != $a.rid)) | .t ] | min // $end),
               user: false}) as $r
     | {f: $a.t, t: $r.t,
        b: (if $r.user then "engineer"
@@ -75,7 +77,7 @@ def token_rows($main; $sub; $since; $end):
            else "tools" end)} ] as $toolsegs
 
 # model requests
-| ($asst | group_by(.requestRef // .requestId) | map({id: (.[0].requestRef // .[0].requestId), first: (map(.t) | min), last: (map(.t) | max)})) as $groups
+| ($asst | group_by(.rid) | map({id: .[0].rid, first: (map(.t) | min), last: (map(.t) | max)})) as $groups
 | ($reqs | length > 0) as $measured
 | (if $measured then
      [ $reqs[] | . as $r | $groups[] | select(.id == $r.id and .last >= $r.t) | {f: $r.t, t: .last, b: "model"} ]
