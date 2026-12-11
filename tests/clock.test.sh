@@ -281,6 +281,36 @@ out=$(run 244 --dir "$dossiers/run-ok" --state weird 2>&1) && rc=0 || rc=$?
 assert_eq "unknown state exit" 1 "$rc"
 assert_eq "unknown state lines" 1 "$(wc -l <<<"$out")"
 
+case_desc=clock_run_reads_the_last_time_part_and_only_the_log_section
+dec="$scratch_root/decoy"
+mkdir -p "$dec"
+q='· time: model 1m00s · tools 1m00s · network 1m00s · engineer 1m00s · idle 1m00s · wall 5m00s'
+{
+    printf '## Log\n\n'
+    printf -- '- 2026-12-01 — old round quoted %s · cost: codeo 1.0.0 · 1m · m 1k in + 1k cached / 1k out · time: model 0m01s · tools 0m01s · network 0m01s · engineer 0m01s · idle 0m01s · wall 0m05s · on linux-x86_64\n' "$q"
+    printf -- '- 2026-12-02 — said "x %s" | pipe · cost: codeo 1.1.0 · 1m · m 2k in + 3k cached / 4k out · time: model 0m10s · tools 0m20s · network 0m30s · engineer 0m40s · idle 0m50s · wall 2m30s · on linux-x86_64\n' "$q"
+    printf '\n## Logbook\n\n'
+    printf -- '- 2026-12-03 — not the log · time: model 9m00s · tools 9m00s · network 9m00s · engineer 9m00s · idle 9m00s · wall 45m00s\n'
+} >"$dec/qc.md"
+jd=$(run 244 --dir "$dec" --json)
+assert_eq "qc" '{"model":11,"tools":21,"network":31,"engineer":41,"idle":51,"wall":155,"tokens":12000,"clocked":2,"unclocked":0}' "$(jq -c .steps.qc <<<"$jd")"
+
+case_desc=clock_run_dir_without_step_files_is_no_dossiers
+mkdir -p "$scratch_root/emptydir" "$scratch_root/r2/.codeo/244"
+git -C "$scratch_root/r2" init -q
+for args in "244 --dir $scratch_root/emptydir"; do
+    # shellcheck disable=SC2086
+    out=$(cd "$scratch_root" && run $args 2>&1) && rc=0 || rc=$?
+    assert_eq "exit" 1 "$rc"
+    assert_eq "message" "clock.sh: no dossiers for #244" "$out"
+done
+out=$(cd "$scratch_root/r2" && run 244 2>&1) && rc=0 || rc=$?
+assert_eq "empty live dir exit" 1 "$rc"
+assert_eq "empty live dir message" "clock.sh: no dossiers for #244" "$out"
+mkdir -p "$scratch_root/r2/.codeo/done"
+cp -r "$dossiers/run-ok" "$scratch_root/r2/.codeo/done/244"
+assert_eq "empty live dir does not shadow done" "$(run 244 --dir "$dossiers/run-ok")" "$(cd "$scratch_root/r2" && run 244)"
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2
     exit 1

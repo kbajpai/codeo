@@ -53,6 +53,12 @@ if [[ ${1:-} == run ]]; then
     issue=${2:-}
     [[ $issue =~ ^[0-9]+$ ]] || die "usage: clock.sh run <N> [--dir <path>] [--state merged|abandoned|stashed] [--json | --comment]"
     shift 2
+    # has_steps <dir>: the directory holds at least one step file.
+    has_steps() {
+        local f
+        for f in init plan implement qc close; do [[ -f $1/$f.md ]] && return 0; done
+        return 1
+    }
     dir='' state='in progress' mode=table
     while (($#)); do
         case $1 in
@@ -68,11 +74,11 @@ if [[ ${1:-} == run ]]; then
     done
     if [[ -z $dir ]]; then
         top=$(git rev-parse --show-toplevel 2>/dev/null) || top=$PWD
-        if [[ -d $top/.codeo/$issue ]]; then dir=$top/.codeo/$issue
-        elif [[ -d $top/.codeo/done/$issue ]]; then dir=$top/.codeo/done/$issue
-        fi
+        for cand in "$top/.codeo/$issue" "$top/.codeo/done/$issue"; do
+            has_steps "$cand" && { dir=$cand; break; }
+        done
     fi
-    [[ -n $dir && -d $dir ]] || die "no dossiers for #$issue"
+    [[ -n $dir ]] && has_steps "$dir" || die "no dossiers for #$issue"
 
     # secs <4m12s|unmeasured>: whole seconds, or null.
     secs() {
@@ -93,10 +99,10 @@ if [[ ${1:-} == run ]]; then
         local step=$1 text=$2 usage=$2 rest tok=0 a b c tag=- rec
         local re_time=' · time: model ([^ ]+) · tools ([^ ]+) · network ([^ ]+) · engineer ([^ ]+) · idle ([^ ]+)( · unmeasured [^ ]+)? · wall ([^ ]+)( · on ([^ ]+))?'
         local re_tok='([0-9.]+[kM]?) in \+ ([0-9.]+[kM]?) cached / ([0-9.]+[kM]?) out'
-        if [[ $text =~ $re_time ]]; then
+        if [[ $text == *' · time: '* && ' · time: '${text##* · time: } =~ $re_time ]]; then
             rec="1	$(secs "${BASH_REMATCH[1]}")	$(secs "${BASH_REMATCH[2]}")	$(secs "${BASH_REMATCH[3]}")	$(secs "${BASH_REMATCH[4]}")	$(secs "${BASH_REMATCH[5]}")	$(secs "${BASH_REMATCH[7]}")"
             [[ -n ${BASH_REMATCH[9]} ]] && tag=${BASH_REMATCH[9]}
-            usage=${text%% · time: *}
+            usage=${text% · time: *}
         else
             rec="0	null	null	null	null	null	null"
         fi
@@ -119,7 +125,7 @@ if [[ ${1:-} == run ]]; then
             if [[ $line == '## '* ]]; then
                 ((have)) && entry "$step" "$cur"
                 have=0 cur=
-                [[ $line == '## Log'* ]] && inlog=1 || inlog=0
+                [[ $line =~ ^##\ Log[[:space:]]*$ ]] && inlog=1 || inlog=0
                 continue
             fi
             ((inlog)) || continue
