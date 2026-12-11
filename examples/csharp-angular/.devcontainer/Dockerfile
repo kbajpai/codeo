@@ -1,7 +1,7 @@
 # Development image: Ubuntu with git, jq, gh and Claude Code, running as the non-root user dev. It is
 # stack-neutral on purpose: no language runtimes, SDKs or cloud CLIs. Add yours in the "Project toolchain"
 # section below, and nowhere else, so an update of this template stays a small diff.
-# Every download in this file is pinned and checked: the pins are the ARG lines (UBUNTU_DIGEST, GH_APT_FINGERPRINTS, ...).
+# Every download outside the "Project toolchain" section is pinned and checked: the pins are the ARG lines (UBUNTU_DIGEST, GH_APT_FINGERPRINTS, ...). What you add there is yours to pin and check.
 # Overriding one with --build-arg is only for proving that a build fails when a pin is wrong; never to move a pin.
 # To move a pin, change the ARG line itself.
 ARG UBUNTU_DIGEST=sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
