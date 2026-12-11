@@ -24,9 +24,20 @@
 # A request is the api-request entry whose id equals the assistant entries' requestRef (else requestId).
 # Overlapping intervals (parallel tool calls) go to whichever started first. A tool call with no result runs
 # to the next entry after it that is not an assistant entry of the same request, or to the snapshot end.
-# Time arithmetic is jq's fromdateiso8601 on timestamps stripped of fractional seconds, never date(1).
+# Time arithmetic is jq's fromdateiso8601 on timestamps stripped of fractional seconds (Z or a +HH:MM offset), never
+# date(1); every comparison is on epoch seconds. A time that is not ISO-8601 stops with a message naming it.
 
-def epoch: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
+def epoch:
+    . as $in
+    | sub("\\.[0-9]+"; "")
+    | if test("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(Z|[+-][0-9]{2}:?[0-9]{2})$") | not
+      then error("not an ISO-8601 time: \($in)")
+      else capture("^(?<b>.{19})(?<o>.*)$")
+           | (.b + "Z" | fromdateiso8601)
+             - (if .o == "Z" then 0
+                else ((.o[0:1] | if . == "-" then -1 else 1 end)
+                      * ((.o[1:3] | tonumber) * 3600 + (.o | gsub(":"; "") | .[3:5] | tonumber) * 60)) end)
+      end;
 def blocks: .message.content | if type == "array" then . else [] end;
 def text_of: .message.content | if type == "string" then . else ([.[]? | .text? // empty] | join(" ")) end;
 def network($c):
@@ -40,7 +51,7 @@ def network($c):
 # $sub holds the subagent transcripts' entries; they never reach the partition below.
 def token_rows($main; $sub; $since; $end):
     ([ ($main | map(. + {scope: "main"})[]), ($sub[] | . + {scope: "subagents"}) ]
-     | map(select(.type == "assistant" and .timestamp >= $since and .message.usage != null
+     | map(select(.type == "assistant" and (.timestamp | epoch) >= $since and .message.usage != null
                   and (.message.model // "<synthetic>") != "<synthetic>" and (.timestamp | epoch) <= $end))
      | unique_by(.message.id)) as $entries
     | def row($model; $scope; $es):
@@ -121,4 +132,4 @@ def token_rows($main; $sub; $since; $end):
    wall: ($end - $start),
    buckets: (if $measured then $buckets else $buckets + {model: null} end),
    unmeasured: (if $measured or $buckets.model == 0 then [] else [{bucket: "model", seconds: $buckets.model}] end),
-   tokens: token_rows($raw; $sub; $since; $end)}
+   tokens: token_rows($raw; $sub; $start; $end)}

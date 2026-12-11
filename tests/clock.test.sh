@@ -91,6 +91,26 @@ since_snap=$(CODEO_CLOCK_NOW=2026-01-01T00:01:20Z "$clock" snap qc --since 2026-
 assert_eq "only m2 after --since" '{"model":"sonnet-5-5","scope":"main","input":20,"cached":2000,"output":7,"total":2027}' "$(row "$since_snap" sonnet-5-5 main)"
 assert_eq "all row after --since" 2027 "$(jq '.tokens[] | select(.scope == "all") | .total' <<<"$since_snap")"
 
+case_desc=clock_snap_since_compares_epoch_seconds_not_strings
+cp "$main" "$scratch_root/main.keep"
+{
+    printf '%s\n' '{"type":"user","timestamp":"2026-01-01T00:00:00Z","isSidechain":false,"message":{"role":"user","content":"<command-name>/codeo:qc</command-name>"}}'
+    printf '%s\n' '{"type":"assistant","timestamp":"2026-01-01T00:01:20.500Z","requestId":"r","isSidechain":false,"message":{"id":"f1","model":"claude-sonnet-5-5","role":"assistant","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":4,"output_tokens":1}}}'
+} >"$main"
+for since in 2026-01-01T00:01:20Z 2026-01-01T00:01:20+00:00 2026-01-01T01:01:20+01:00; do
+    fsnap=$(CODEO_CLOCK_NOW=2026-01-01T00:02:00Z "$clock" snap qc --since "$since")
+    assert_eq "same-second entry counted for $since" 5 "$(jq '.tokens[] | select(.scope == "all") | .total' <<<"$fsnap")"
+done
+cp "$scratch_root/main.keep" "$main.keep"
+
+case_desc=clock_snap_since_that_is_not_a_time_names_it
+ferr=$(CODEO_CLOCK_NOW=2026-01-01T00:02:00Z "$clock" snap qc --since yesterday 2>&1 >/dev/null) && rc=0 || rc=$?
+assert_eq "exit" 1 "$([[ $rc -ne 0 ]] && echo 1 || echo 0)"
+[[ $ferr == *"not an ISO-8601 time: yesterday"* ]] && ok=1 || ok=0
+assert_eq "message names the value" 1 "$ok"
+cp "$scratch_root/main.keep" "$main"
+rm -f "$main.keep"
+
 case_desc=clock_snap_tokens_exclude_entries_after_end
 end_snap=$(CODEO_CLOCK_NOW=2026-01-01T00:00:20Z "$clock" snap qc)
 assert_eq "all row up to end" "$((110 + 1000 + 5))" "$(jq '.tokens[] | select(.scope == "all") | .total' <<<"$end_snap")"
