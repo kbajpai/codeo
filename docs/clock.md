@@ -150,7 +150,7 @@ It compares runs across machines from the records `run --comment` posted. Withou
 - Runs on one label are averaged per bucket, to whole seconds, and a Runs row says how many.
 - A bucket that is unmeasured in any of a machine's runs is `unmeasured` for it, and so is the compared total.
 - Compared: model, tools, network and their total. Engineer wait and idle depend on the person, not the machine, so they follow in a second table headed `Not compared`.
-- A record with no clocked time, a run with an unclocked step (its missing time would pull the average down; the line names the issue and the step), or a comment with no readable record, is skipped with one line on stderr naming it. With nothing left, `compare` stops with `no clock records to compare`.
+- A record with no clocked time, a run with a step that has no clocked Log entry (its missing time would pull the average down; the line names the issue and the missing steps), or a comment with no readable record, is skipped with one line on stderr naming it. With nothing left, `compare` stops with `no clock records to compare`.
 
 ```
 **🖥️ Machine comparison: 2 machine(s), 3 run(s)**
@@ -200,7 +200,7 @@ A bucket is `unmeasured` when the transcript cannot show it, and it is never pri
 - A Bash command is sorted as a whole, by its text: a command that chains anything (`&&`, `;`, a pipe and the rest) counts as tools even when part of it is a network call.
 - A message the engineer types inside a measured interval (while the model or a tool is running) is not marked as engineer wait: only a gap between intervals is.
 - Model time is the time spent waiting on the model service, and also the waits on subagents and background tasks. GPU or accelerator time is not measured, on any machine.
-- A run, on a machine, counts for the comparison only when every step has a clocked Log entry: `compare` skips a run with an unclocked step and says so on stderr, but `run` still totals the clocked entries of such a run and footnotes the rest.
+- A run, on a machine, counts for the comparison only when each of the five steps (init, plan, implement, qc, close) has at least one clocked Log entry: `compare` skips a run with a step that has none, or that never ran, and says so on stderr. A cost-only line in a step that also has a clocked entry does not drop the run. `run` still totals the clocked entries of such a run and footnotes the rest.
 - A figure is a measure of this session: the time before the skill's invocation and any other session on the workflow are not in it.
 
 ## Platforms

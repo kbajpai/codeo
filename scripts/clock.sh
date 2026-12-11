@@ -51,7 +51,9 @@
 #       (labels sorted); runs on one label are averaged per bucket (whole seconds, half up) and a Runs row says
 #       how many; a bucket unmeasured in any of a machine's runs is `unmeasured` for it. Compared: model,
 #       tools, network and their total. Engineer wait and idle follow in a "not compared" table. Records with
-#       no clocked time or with an unclocked step, and comments without a readable record, are skipped with one stderr line each.
+#       no clocked time, or with a step (init, plan, implement, qc, close) that has no clocked Log entry, and
+#       comments without a readable record, are skipped with one stderr line each. A cost-only line in a step
+#       that also has a clocked entry does not drop the run.
 #
 #   clock.sh bench [--dry-run]
 #       Files the fixed benchmark issue (title and body read from docs/benchmark-issue.md next to this script)
@@ -331,8 +333,9 @@ if [[ ${1:-} == compare ]]; then
         done <<<"$2"
         return 0
     }
-    # add_record <name>: rec joins recs unless it has no clocked time or a step that was never clocked (its
-    # missing time would pull the average down).
+    # add_record <name>: rec joins recs unless it has no clocked time or a step (init, plan, implement, qc, close)
+    # with no clocked Log entry: a missing step would pull the average down. A cost-only line in a step that
+    # also has a clocked entry does not drop the run.
     add_record() {
         local n
         if [[ -z $rec ]]; then
@@ -340,10 +343,10 @@ if [[ ${1:-} == compare ]]; then
         elif [[ $(jq -r '.total.clocked // 0' <<<"$rec") == 0 ]]; then
             n=$(jq -r '.issue // "?"' <<<"$rec")
             echo "clock: $1 has no clocked time (#$n); skipped" >&2
-        elif steps=$(jq -r '[.steps // {} | to_entries[] | select((.value.unclocked // 0) > 0) | .key] | join(",")' <<<"$rec") \
-            && [[ -n $steps || $(jq -r '.total.unclocked // 0' <<<"$rec") != 0 ]]; then
+        elif steps=$(jq -r '. as $r | ["init","plan","implement","qc","close"] | map(select((($r.steps // {})[.].clocked // 0) <= 0)) | join(",")' <<<"$rec") \
+            && [[ -n $steps ]]; then
             n=$(jq -r '.issue // "?"' <<<"$rec")
-            echo "clock: $1 has an unclocked step (#$n ${steps:-?}); skipped" >&2
+            echo "clock: $1 is missing a clocked step (#$n $steps); skipped" >&2
         else
             recs+=$(jq -c . <<<"$rec")$'\n'
         fi

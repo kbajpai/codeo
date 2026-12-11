@@ -384,12 +384,22 @@ o=$(compare --file "$cmpdir/absent.md")
 assert_eq "network" "| 🌐 | Network / GitHub | unmeasured |" "$(grep Network <<<"$o")"
 assert_eq "total" "|  | **Compared total** | **unmeasured** |" "$(grep Compared <<<"$o" | sed 's/^| |/|  |/')"
 
-case_desc=clock_compare_skips_a_run_with_an_unclocked_step
+case_desc=clock_compare_skips_a_run_with_a_step_that_has_no_clocked_entry
 o=$(compare --file "$cmpdir/unclocked-step.md" --file "$cmpdir/alpha-1.md" 2>"$scratch_root/unc.err")
 assert_eq "average is alpha-1 alone" "| 🧠 | Model | 1m 40s |" "$(grep Model <<<"$o")"
 assert_eq "runs" "| | Runs | 1 |" "$(grep Runs <<<"$o")"
-assert_eq "stderr" "clock: $cmpdir/unclocked-step.md has an unclocked step (#107 qc); skipped" "$(cat "$scratch_root/unc.err")"
+assert_eq "stderr" "clock: $cmpdir/unclocked-step.md is missing a clocked step (#107 qc); skipped" "$(cat "$scratch_root/unc.err")"
 assert_eq "only that run: nothing to compare" 1 "$(compare --file "$cmpdir/unclocked-step.md" >/dev/null 2>&1; echo $?)"
+
+case_desc=clock_compare_skips_a_run_that_never_reached_a_step
+o=$(compare --file "$cmpdir/partial.md" --file "$cmpdir/alpha-1.md" 2>"$scratch_root/part.err")
+assert_eq "runs" "| | Runs | 1 |" "$(grep Runs <<<"$o")"
+assert_eq "stderr" "clock: $cmpdir/partial.md is missing a clocked step (#109 implement,qc,close); skipped" "$(cat "$scratch_root/part.err")"
+
+case_desc=clock_compare_counts_a_run_whose_step_also_has_a_cost_only_line
+o=$(compare --file "$cmpdir/cost-only-extra.md" 2>"$scratch_root/cost.err")
+assert_eq "runs" "| | Runs | 1 |" "$(grep Runs <<<"$o")"
+assert_eq "no stderr" "" "$(cat "$scratch_root/cost.err")"
 
 case_desc=clock_compare_crlf_comment_record_is_used
 o=$(compare --file "$cmpdir/crlf.md")
