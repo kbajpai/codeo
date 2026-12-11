@@ -130,6 +130,8 @@ case_desc=clock_log_machine_tags
 assert_eq "linux" "linux-x86_64" "$(log_of snap-known.json | sed 's/.* on //')"
 assert_eq "macos" "macos-arm64" "$(log_of snap-known.json "$host/host-macos" | sed 's/.* on //')"
 assert_eq "wsl" "wsl2-x86_64" "$(log_of snap-known.json "$host/host-wsl" | sed 's/.* on //')"
+assert_eq "ubuntu" "linux-x86_64" "$(log_of snap-known.json "$host/host-ubuntu" | sed 's/.* on //')"
+assert_eq "dgx" "linux-aarch64" "$(log_of snap-known.json "$host/host-dgx" | sed 's/.* on //')"
 assert_eq "no record" "unrecorded" "$(log_of snap-known.json "$scratch_root/none" | sed 's/.* on //')"
 printf 'host_name=x\n' >"$scratch_root/partial"
 assert_eq "facts missing" "unrecorded" "$(log_of snap-known.json "$scratch_root/partial" | sed 's/.* on //')"

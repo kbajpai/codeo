@@ -3,9 +3,9 @@
 # key=value file scripts/meta.sh shows). Source it; it is safe under `set -euo pipefail` and does nothing at
 # source time. The record is read line by line and never sourced or evaluated; CRLF line endings are tolerated.
 #
-#   codeo_host_tag     prints a short machine tag, `<os>-<arch>` lowercased: the first word of host_os, with
-#                      `wsl2` (or `wsl1`) in its place when host_os carries a `(WSL2, <distro>)` marker, then
-#                      host_arch. E.g. `linux-x86_64`, `macos-arm64`, `wsl2-x86_64`. Prints `unrecorded` when
+#   codeo_host_tag     prints a short machine tag, `<os>-<arch>` lowercased, <os> being the
+#                      OS family: `wsl1`/`wsl2` when host_os carries a `(WSL2, <distro>)` marker, `macos` for macOS/Darwin,
+#                      else `linux` (Ubuntu, DGX OS ... the distro is in codeo_host_label only), then host_arch. E.g. `linux-x86_64`, `macos-arm64`, `wsl2-x86_64`. Prints `unrecorded` when
 #                      there is no readable record or host_os or host_arch is missing.
 #   codeo_host_label   prints the full label `<host_name> · <host_os> <host_arch> · <N> CPUs · <memory> · <engine>`,
 #                      leaving out a fact the record lacks; `unrecorded` when there is no readable record or no fact.
@@ -41,11 +41,15 @@ codeo_host_tag() {
         echo unrecorded
         return 0
     fi
-    word=${_codeo_h_os%%[[:space:]]*}
     if [[ $_codeo_h_os =~ \(WSL([0-9]*) ]]; then
-        word=wsl${BASH_REMATCH[1]}
+        os=wsl${BASH_REMATCH[1]}
+    else
+        word=$(printf '%s' "${_codeo_h_os%%[[:space:]]*}" | tr '[:upper:]' '[:lower:]')
+        case $word in
+            macos | darwin | mac*) os=macos ;;
+            *) os=linux ;;
+        esac
     fi
-    os=$(printf '%s' "$word" | tr '[:upper:]' '[:lower:]')
     printf '%s-%s\n' "$os" "$(printf '%s' "$_codeo_h_arch" | tr '[:upper:]' '[:lower:]' | tr -s '[:space:]' '-')"
 }
 

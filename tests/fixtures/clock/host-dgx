@@ -1,0 +1,3 @@
+host_name=dgx
+host_os=DGX OS 7
+host_arch=aarch64
