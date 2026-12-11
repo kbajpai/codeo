@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 is done: all five plan tasks are complete and reviewed; nothing is open. Next: `/codeo:qc`.
+Round 2 is done: QC round 1's blocking finding F1 and its minors F3 and F4 are fixed and reviewed; nothing is open. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -50,6 +50,26 @@ None.
 
 **Deferred minors** (not blocking): the ledger is file-wide, so a leaked sleep from one case is reported again by every later `no_stragglers` call, with the failure attributed to the later case's name.
 
+### Round 2 — 2026-12-11
+
+(send-back from qc.md round 1)
+
+Base: `sync-main.sh` merged `origin/main` (1 commit, #336's work). Also changed on `main`: `.devcontainer/codeo-track.sh`, `templates/containers/.devcontainer/codeo-track.sh`, `templates/containers.manifest`, `tests/track.test.sh`, `.devcontainer/README.md`, `docs/home-checkout.md`, `docs/troubleshooting.md`, `changelog.d/336.md`, `docs/plans/2026-12-11-tracking-comment-cause-336.md` and `.codeo/done/336/`; none is a file this branch changes, so there is nothing to re-check against its work. `overlap.sh 338`: nothing.
+
+**Findings taken** (each checked against the code before work; all held):
+- F1 (blocking): the guard `[[ -s "$scratch/sleeps" ]]` in the two decoy cases could not fail, because the file-wide ledger was already full. Each decoy case now empties it first (`: >"$scratch/sleeps"`), before its decoy and its run.
+- F3: each file's EXIT trap now kills and waits the decoy (`decoy_pid`, a `cleanup` function), as well as removing the scratch directory.
+- F4: the `sleep-ledger.sh` header names the microsecond window in which a starting sleep reads as bash.
+
+**Not taken:** F2, the `home-guard.test.sh` no-jq SIGPIPE race, which Q1 of `qc.md` keeps out of #338. It is still to be filed as its own issue with `/codeo:issue`; none is filed yet.
+
+**Built** (commit `4ca0360`): `tests/home-launch.test.sh`, `tests/codeo-pool.test.sh`, `tests/fixtures/sleep-ledger.sh` (a comment). One task review by a sonnet reviewer: approved, with one minor deferred: after the in-case `kill`/`wait` the trap still holds the dead `decoy_pid` (a pid-recycling window that can be ignored; clearing the variable after the `wait` would close it).
+
+**Proof:** `bash tests/run.sh home-launch` and `bash tests/run.sh codeo-pool` five times each, and `sleep-ledger`, `pipefail-safe` and `system-path` once, all ended `all cases passed` (implementer's run, reported in the report file). Build: the `shell` suite's `build` is `true`: exit 0. The full suite is `/codeo:qc`'s.
+
+**Documentation pages changed:** none this round. No deployment: no shared environment is configured.
+
 ## Log
 
 - 2026-12-11 — implemented: 5 tasks, build exit 0, loaded runs green · cost: codeo 1.1.1 · 55m · sonnet-5-5 471k in + 11.5M cached / 56k out · time: model 54m54s · tools 0m23s · network 0m00s · engineer 0m00s · idle 0m00s · wall 55m17s · on linux-x86_64
+- 2026-12-11 — round 2: F1, F3, F4 fixed (send-back from qc.md round 1) · cost: codeo 1.1.1 · 6m · sonnet-5-5 145k in + 4.3M cached / 12k out · time: model 5m27s · tools 0m06s · network 0m00s · engineer 0m00s · idle 0m00s · wall 5m33s · on linux-x86_64
