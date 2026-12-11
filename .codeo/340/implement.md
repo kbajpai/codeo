@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Part 1 of the plan (Tasks 1-7) is built and builds. Part 2 (Tasks 8-12: the release PR, the merge, `publish`, the proofs, the rebuild) runs after this branch's pull request merges. Next: `/codeo:qc`.
+Part 1 of the plan (Tasks 1-7) is built and builds. Part 2 (Tasks 8-12: the release PR, the merge, `publish`, the proofs, the rebuild) runs after this branch's pull request merges. Round 2 fixed the five findings of `qc.md` round 1. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -38,6 +38,22 @@ None.
 - **Deviations from the plan:** Task 1's `Shared state:` wording for `244.md` names `clock.sh run` and the `time: unavailable` form (checked against `clock.sh`); `.devcontainer/README.md:637` got the `/codeo:wiki` addition too (the same list); Task 5 corrected the doctor-section entry count to 26, which the page's own entries give; the 326 line lost its `## ` marker (above). The `skill:doctor` lease is held by #340 and is released with the lock at close.
 - **Not environment work:** no `environment.resource` is configured; no deploy.
 
+### Round 2
+
+2026-12-11
+(send-back from qc.md round 1)
+
+Each of the five findings was checked against the file and the code, and each held.
+
+- **F1 (blocking):** `docs/troubleshooting.md` — a blank line before the `spec tests refused` entry, so it renders as an entry and not inside the previous Fix bullet; no count changed.
+- **F2:** `docs/home-checkout.md` — eight of the nine guarded skills, all but `wiki`, have a seed `## role-guard` section a `--containers` project gets; this repository's own overlays also carry `wiki`.
+- **F3:** `changelog.d/326.md` — the `Shared state:` line puts the `agy map` and `agy tests` not-run and declined lines under Notes of `init.md` and `implement.md`, and `agy spec tests landed:` under `Where this stands` of `implement.md`; it carries no heading marker.
+- **F4:** `docs/dossier.md` — the "agy map and tests notes" item adds `agy map declined by the engineer` and `agy tests declined by the engineer` (written on a declined manifest and, for tests, on a rejected diff), checked against `skills/init/SKILL.md` and `skills/implement/SKILL.md`; the same lines are in the `326.md` line.
+- **F5:** `docs/updating.md` and `.devcontainer/README.md` — "every download `codeo` makes" waits at most 10 seconds to connect and 60 in all (`fetch_curl`); `.devcontainer/codeo.1` already says so.
+- **Build result:** the `shell` suite's build is `true`; it exits 0. The tests for the changed pages (`readme`, `links`, `changelog`, `release`, `dossier-check`, `review-docs`) each ended `all cases passed`; the full suite is `/codeo:qc`'s.
+- **Deviations from the plan:** none. No environment work.
+
 ## Log
 
 - 2026-12-11 — built: Tasks 1-7 of docs/plans/2026-12-11-release-v1-1-1-340.md · cost: codeo 1.1.0 · 40m · sonnet-5-5 346k in + 12.9M cached / 48k out
+- 2026-12-11 — round 2: fixed qc.md round 1 findings F1-F5 · cost: codeo 1.1.0 · 4m · sonnet-5-5 73k in + 1.4M cached / 6k out
