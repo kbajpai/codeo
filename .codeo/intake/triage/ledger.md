@@ -530,3 +530,6 @@
 | `issue:345` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
 | `issue:346` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
 | `issue:347` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
+| `qc:244:K1` | Network bucket always 0m00s; K2-K4, K6 wording and compare | filed #351 | 2026-12-11 |
+| `qc:322:N10` | Wiki check, prose and wording leftovers N10-N13, F7 | filed #352 | 2026-12-11 |
+| `qc:326:F22` | Agy-roles wording and lock.sh leftovers F21, F22 | filed #352 | 2026-12-11 |
