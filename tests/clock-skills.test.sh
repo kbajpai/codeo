@@ -75,12 +75,13 @@ for st in merged stashed abandoned; do
     l=$(lines close "$CLK run <N> --state $st --comment >\"\$BODY\" && " | head -1)
     if [[ -n $l ]]; then
         # Body built and posted in the one command, and removed at its end.
-        grep -F "$CLK run <N> --state $st" "$c" | grep -qF 'BODY=$(mktemp) && ' || fail "close: the $st total does not build BODY in the same command"
-        grep -F "$CLK run <N> --state $st" "$c" | grep -qF 'issue comment <N> "$BODY"; rm -f "$BODY"' || fail "close: the $st total does not post and remove BODY in the same command"
+        grep -qF 'BODY=$(mktemp) && ' < <(grep -F "$CLK run <N> --state $st" "$c") || fail "close: the $st total does not build BODY in the same command"
+        grep -qF 'issue comment <N> "$BODY"; rm -f "$BODY"' < <(grep -F "$CLK run <N> --state $st" "$c") || fail "close: the $st total does not post and remove BODY in the same command"
     fi
 done
 # BODY is never used on a line of its own command: every line naming it also builds it.
-[[ $(grep -F '$BODY' "$c" | grep -vcF 'BODY=$(mktemp) && ') -eq 0 ]] || fail "close: BODY is used in a command that does not build it"
+stray=$(grep -F '$BODY' "$c" > /dev/null && grep -vF 'BODY=$(mktemp) && ' <(grep -F '$BODY' "$c") || true)
+[[ -z $stray ]] || fail "close: BODY is used in a command that does not build it"
 [[ $(count close 'github.sh" issue comment <N> "$BODY"') -eq 3 ]] || fail "close: the total is not posted exactly three times"
 m=$(lines close "$CLK run <N> --state merged" | head -1)
 s15=$(grep -n '^15\. \*\*Record it' "$c" | cut -d: -f1)
