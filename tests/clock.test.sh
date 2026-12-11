@@ -298,6 +298,7 @@ assert_eq "qc" '{"model":11,"tools":21,"network":31,"engineer":41,"idle":51,"wal
 case_desc=clock_run_dir_without_step_files_is_no_dossiers
 mkdir -p "$scratch_root/emptydir" "$scratch_root/r2/.codeo/244"
 git -C "$scratch_root/r2" init -q
+# shellcheck disable=SC2066
 for args in "244 --dir $scratch_root/emptydir"; do
     # shellcheck disable=SC2086
     out=$(cd "$scratch_root" && run $args 2>&1) && rc=0 || rc=$?
@@ -418,6 +419,7 @@ jq -n --arg old "$old" --arg new "$new" --arg h 'hello' \
       {id:2,body:("newer\n"+$new),created_at:"2026-01-02T00:00:00Z",user:{login:"u"}},
       {id:3,body:$h,created_at:"2026-01-03T00:00:00Z",user:{login:"u"}}]' >"$scratch_root/ghfix/repos_acme_widgets_issues_7_comments.json"
 jq -n --arg b "$beta" '[{id:4,body:$b,created_at:"2026-01-01T00:00:00Z",user:{login:"u"}}]' >"$scratch_root/ghfix/repos_acme_widgets_issues_8_comments.json"
+# shellcheck disable=SC2120
 gh_compare() { (cd "$gh_root" && PATH="$scratch_root/ghbin:$PATH" GH_FIX="$scratch_root/ghfix" "$clock" compare "$@"); }
 gout=$(gh_compare 2>&1)
 assert_eq "heading" '**🖥️ Machine comparison: 2 machine(s), 2 run(s)**' "$(head -n1 <<<"$gout")"
@@ -439,6 +441,7 @@ cat >"$scratch_root/ghbin/gh" <<'STUB'
 shift
 args=("$@")
 printf '%s\n' "${args[*]}" >>"$GH_LOG"
+[[ -n ${GH_FAIL:-} && "${args[*]}" == *"$GH_FAIL"* ]] && { echo "gh: boom" >&2; exit 1; }
 for a in "${args[@]}"; do
     case $a in body=@*) cp "${a#body=@}" "$GH_LOG.body.$(grep -c 'POST repos/acme/widgets/issues ' "$GH_LOG")" ;; esac
 done
@@ -455,7 +458,7 @@ bench_reset() { rm -f "$bench_log" "$bench_log".body.*; : >"$bench_log"; }
 doc_body=$(sed -n '/^<!-- benchmark-body:start -->$/,/^<!-- benchmark-body:end -->$/p' "$bench_doc" | sed '1d;$d')
 
 case_desc=clock_bench_doc_regions_parse
-assert_eq "title" "Add a hello script and its test" "$(awk '/^## Title$/{f=1;next} f&&NF{print;exit}' "$bench_doc")"
+assert_eq "title" "Add a hello script and its test" "$(awk '/^### Title$/{f=1;next} f&&NF{print;exit}' "$bench_doc")"
 assert_eq "body first line" "### Description" "$(head -n1 <<<"$doc_body")"
 for want in 'codeo-benchmark/hello.sh' 'codeo-benchmark/hello.test.sh' 'bash codeo-benchmark/hello.test.sh' '### Description' '### Motivation / Context' '### Key Requirements' '### Acceptance Criteria' '- [ ]'; do
     grep -qF -- "$want" <<<"$doc_body" || assert_eq "body has $want" yes no
@@ -496,6 +499,20 @@ assert_eq "exit" 1 "$rc"
 assert_eq "lines" 1 "$(wc -l <<<"$berr")"
 assert_eq "no issue filed" 0 "$(grep -c 'POST repos/acme/widgets/issues ' "$bench_log")"
 
+case_desc=clock_bench_failed_label_create_files_no_issue
+bench_reset; printf '%s\n' bug >"$scratch_root/labels.txt"
+berr=$(GH_FAIL='-X POST repos/acme/widgets/labels' gh_bench 2>&1 >/dev/null) && rc=0 || rc=$?
+assert_eq "exit" 1 "$rc"
+assert_eq "message" "clock.sh: github.sh label create benchmark failed" "$berr"
+assert_eq "no issue filed" 0 "$(grep -c 'POST repos/acme/widgets/issues ' "$bench_log")"
+
+case_desc=clock_bench_failed_issue_create_is_one_line_and_prints_nothing
+bench_reset; printf '%s\n' benchmark >"$scratch_root/labels.txt"
+bout=$(GH_FAIL='-X POST repos/acme/widgets/issues ' gh_bench 2>"$scratch_root/bench.err") && rc=0 || rc=$?
+assert_eq "exit" 1 "$rc"
+assert_eq "stdout empty" "" "$bout"
+assert_eq "message" "clock.sh: github.sh issue create failed" "$(cat "$scratch_root/bench.err")"
+
 case_desc=clock_bench_ill_formed_doc_is_one_line
 mkdir -p "$scratch_root/fake/scripts" "$scratch_root/fake/lib" "$scratch_root/fake/docs"
 cp "$clock" "$scratch_root/fake/scripts/clock.sh"; cp -r "$plugin_root"/lib/. "$scratch_root/fake/lib/"
@@ -503,7 +520,7 @@ for variant in missing notitle emptybody; do
     case $variant in
         missing) rm -f "$scratch_root/fake/docs/benchmark-issue.md" ;;
         notitle) printf '%s\n' 'x' '<!-- benchmark-body:start -->' 'b' '<!-- benchmark-body:end -->' >"$scratch_root/fake/docs/benchmark-issue.md" ;;
-        emptybody) printf '%s\n' '## Title' '' 't' '<!-- benchmark-body:start -->' '<!-- benchmark-body:end -->' >"$scratch_root/fake/docs/benchmark-issue.md" ;;
+        emptybody) printf '%s\n' '### Title' '' 't' '<!-- benchmark-body:start -->' '<!-- benchmark-body:end -->' >"$scratch_root/fake/docs/benchmark-issue.md" ;;
     esac
     bench_reset
     berr=$(cd "$gh_root" && PATH="$scratch_root/ghbin:$PATH" GH_LOG="$bench_log" "$scratch_root/fake/scripts/clock.sh" bench 2>&1) && rc=0 || rc=$?

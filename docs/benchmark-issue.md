@@ -20,20 +20,24 @@ Two machines running different work cannot be compared. The benchmark gives each
 
 ## Running it on a machine
 
-1. File a fresh issue: `bash scripts/clock.sh bench`. It makes sure the `benchmark` label exists, files the issue with it and prints the new issue number. `bash scripts/clock.sh bench --dry-run` prints the title and body and files nothing.
+1. File a fresh issue: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" bench`. It makes sure the `benchmark` label exists, files the issue with it and prints the new issue number. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" bench --dry-run` prints the title and body and files nothing.
 2. Run the workflow on it, one step after another: `/codeo:init #<N>`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc`.
 3. Run `/codeo:close` and answer abandon. Nothing merges. Close posts the workflow total on the issue, as a comment that holds the run's record.
-4. On any machine, `bash scripts/clock.sh compare` reads the records from the issues labelled `benchmark` and compares the machines.
+4. On any machine, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" compare` reads the records from the issues labelled `benchmark` and compares the machines.
+
+`${CLAUDE_PLUGIN_ROOT}` is the plugin's directory, so the commands work in any project that has installed codeo.
 
 Every run files its own issue, so a second run on the same machine is another issue, and compare averages the runs of one machine.
 
 ## The issue text
 
-`clock.sh bench` reads the two regions below: the line after `## Title` is the title, and the lines between the two comment markers are the body.
+`clock.sh bench` reads the two regions below: the line after `### Title` is the title, and the lines between the two comment markers are the body.
 
-## Title
+### Title
 
 Add a hello script and its test
+
+### Body
 
 <!-- benchmark-body:start -->
 ### Description

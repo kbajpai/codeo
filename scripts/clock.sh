@@ -423,7 +423,7 @@ if [[ ${1:-} == bench ]]; then
     doc=$(dirname "${BASH_SOURCE[0]}")/../docs/benchmark-issue.md
     title='' body=''
     if [[ -r $doc ]]; then
-        title=$(awk '/^## Title[[:space:]]*$/ {f=1; next} f && NF {sub(/\r$/, ""); print; exit}' "$doc")
+        title=$(awk '/^### Title[[:space:]]*$/ {f=1; next} f && NF {sub(/\r$/, ""); print; exit}' "$doc")
         body=$(awk '/^<!-- benchmark-body:start -->[[:space:]]*$/ {f=1; next} /^<!-- benchmark-body:end -->[[:space:]]*$/ {f=0} f {sub(/\r$/, ""); print}' "$doc")
     fi
     [[ -n $title && -n ${body//[[:space:]]/} ]] || die "benchmark issue text not found in $doc"
