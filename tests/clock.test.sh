@@ -363,6 +363,33 @@ err2=$(compare --file "$cmpdir/norecord.md" 2>&1 >/dev/null) || true
 assert_eq "last line" "clock.sh: no clock records to compare" "$(tail -n1 <<<"$err2")"
 assert_eq "stdout empty" "" "$out2"
 
+case_desc=clock_compare_wrong_shape_records_are_skipped_and_the_rest_continues
+for bad in badstring negative; do
+    o=$(compare --file "$cmpdir/$bad.md" --file "$cmpdir/alpha-1.md" 2>"$scratch_root/bad.err") && rc=0 || rc=$?
+    assert_eq "$bad exit" 0 "$rc"
+    assert_eq "$bad alpha still compared" "| 🧠 | Model | 1m 40s |" "$(grep Model <<<"$o")"
+    assert_eq "$bad stderr names the file" "clock: $cmpdir/$bad.md has an unreadable clock record; skipped" "$(head -n1 "$scratch_root/bad.err")"
+done
+
+case_desc=clock_compare_absent_bucket_is_unmeasured
+o=$(compare --file "$cmpdir/absent.md")
+assert_eq "network" "| 🌐 | Network / GitHub | unmeasured |" "$(grep Network <<<"$o")"
+assert_eq "total" "|  | **Compared total** | **unmeasured** |" "$(grep Compared <<<"$o" | sed 's/^| |/|  |/')"
+
+case_desc=clock_compare_crlf_comment_record_is_used
+o=$(compare --file "$cmpdir/crlf.md")
+assert_eq "model" "| 🧠 | Model | 0m 10s |" "$(grep Model <<<"$o")"
+
+case_desc=clock_compare_last_valid_record_in_a_comment_wins
+o=$(compare --file "$cmpdir/twice.md")
+assert_eq "model" "| 🧠 | Model | 1m 00s |" "$(grep Model <<<"$o")"
+assert_eq "runs" "| | Runs | 1 |" "$(grep Runs <<<"$o")"
+
+case_desc=clock_compare_unrecorded_machine_has_its_own_column
+CODEO_HOST_RECORD=/nonexistent "$clock" run 244 --dir "$dossiers/run-ok" --comment >"$scratch_root/unrec.md"
+o=$(compare --file "$scratch_root/unrec.md" --file "$cmpdir/alpha-1.md")
+assert_eq "header" "| | Bucket | Alpha | unrecorded |" "$(grep Bucket <<<"$o" | head -n1)"
+
 # github path: a stub gh answering gh api by path.
 case_desc=clock_compare_github_path_takes_newest_record_comment_per_issue
 gh_root="$scratch_root/ghrepo"

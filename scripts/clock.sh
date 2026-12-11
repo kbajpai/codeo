@@ -309,10 +309,15 @@ if [[ ${1:-} == compare ]]; then
         local line json
         rec=
         while IFS= read -r line; do
+            line=${line%$'\r'}
             [[ $line == '<!-- codeo-clock '* ]] || continue
             json=${line#'<!-- codeo-clock '}
             json=${json%' -->'}
-            if jq -e 'type == "object" and (.total | type) == "object" and (.machine.label | type) == "string"' <<<"$json" >/dev/null 2>&1; then
+            if jq -e 'def okn: . == null or (type == "number" and . >= 0);
+                   type == "object" and (.total | type) == "object"
+                   and (.machine.label | type == "string" and length > 0)
+                   and (.total.clocked | type) == "number"
+                   and all(.total.model, .total.tools, .total.network, .total.engineer, .total.idle, .total.wall, .total.tokens; okn)' <<<"$json" >/dev/null 2>&1; then
                 rec=$json
             else
                 echo "clock: $1 has an unreadable clock record; skipped" >&2
