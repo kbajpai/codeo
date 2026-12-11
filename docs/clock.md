@@ -150,7 +150,7 @@ It compares runs across machines from the records `run --comment` posted. Withou
 - Runs on one label are averaged per bucket, to whole seconds, and a Runs row says how many.
 - A bucket that is unmeasured in any of a machine's runs is `unmeasured` for it, and so is the compared total.
 - Compared: model, tools, network and their total. Engineer wait and idle depend on the person, not the machine, so they follow in a second table headed `Not compared`.
-- A record with no clocked time, or a comment with no readable record, is skipped with one line on stderr naming it. With nothing left, `compare` stops with `no clock records to compare`.
+- A record with no clocked time, a run with an unclocked step (its missing time would pull the average down; the line names the issue and the step), or a comment with no readable record, is skipped with one line on stderr naming it. With nothing left, `compare` stops with `no clock records to compare`.
 
 ```
 **🖥️ Machine comparison: 2 machine(s), 3 run(s)**

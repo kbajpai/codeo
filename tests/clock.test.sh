@@ -377,6 +377,13 @@ o=$(compare --file "$cmpdir/absent.md")
 assert_eq "network" "| 🌐 | Network / GitHub | unmeasured |" "$(grep Network <<<"$o")"
 assert_eq "total" "|  | **Compared total** | **unmeasured** |" "$(grep Compared <<<"$o" | sed 's/^| |/|  |/')"
 
+case_desc=clock_compare_skips_a_run_with_an_unclocked_step
+o=$(compare --file "$cmpdir/unclocked-step.md" --file "$cmpdir/alpha-1.md" 2>"$scratch_root/unc.err")
+assert_eq "average is alpha-1 alone" "| 🧠 | Model | 1m 40s |" "$(grep Model <<<"$o")"
+assert_eq "runs" "| | Runs | 1 |" "$(grep Runs <<<"$o")"
+assert_eq "stderr" "clock: $cmpdir/unclocked-step.md has an unclocked step (#107 qc); skipped" "$(cat "$scratch_root/unc.err")"
+assert_eq "only that run: nothing to compare" 1 "$(compare --file "$cmpdir/unclocked-step.md" >/dev/null 2>&1; echo $?)"
+
 case_desc=clock_compare_crlf_comment_record_is_used
 o=$(compare --file "$cmpdir/crlf.md")
 assert_eq "model" "| 🧠 | Model | 0m 10s |" "$(grep Model <<<"$o")"

@@ -331,7 +331,8 @@ if [[ ${1:-} == compare ]]; then
         done <<<"$2"
         return 0
     }
-    # add_record <name>: rec joins recs unless it has no clocked time.
+    # add_record <name>: rec joins recs unless it has no clocked time or a step that was never clocked (its
+    # missing time would pull the average down).
     add_record() {
         local n
         if [[ -z $rec ]]; then
@@ -339,6 +340,10 @@ if [[ ${1:-} == compare ]]; then
         elif [[ $(jq -r '.total.clocked // 0' <<<"$rec") == 0 ]]; then
             n=$(jq -r '.issue // "?"' <<<"$rec")
             echo "clock: $1 has no clocked time (#$n); skipped" >&2
+        elif steps=$(jq -r '[.steps // {} | to_entries[] | select((.value.unclocked // 0) > 0) | .key] | join(",")' <<<"$rec") \
+            && [[ -n $steps || $(jq -r '.total.unclocked // 0' <<<"$rec") != 0 ]]; then
+            n=$(jq -r '.issue // "?"' <<<"$rec")
+            echo "clock: $1 has an unclocked step (#$n ${steps:-?}); skipped" >&2
         else
             recs+=$(jq -c . <<<"$rec")$'\n'
         fi
