@@ -177,7 +177,7 @@ Two machines running different work cannot be compared. [The benchmark issue](be
 
 ## Exits without a clock
 
-An exit that writes no Log line takes no snapshot, so it writes no time part and prints no tables. Only the stops that do no work are in that case: they print one line and write nothing. This is the whole list, and each `SKILL.md` names its own at its table step; every other exit writes the time part and prints the tables:
+One rule: a stop that writes no Log line takes no snapshot, writes no time part and prints no tables; every exit that writes a Log line takes the snapshot right before that line, and prints its tables from that same snapshot. The stops that write no Log line are the whole list below, and each `SKILL.md` names its own at its table step:
 
 - `/codeo:init`: a stop that writes no Log line (a question, gate, role-guard or lock stop before the first Log line of a start or a resume);
 - `/codeo:plan`: a role-guard or lock stop;

@@ -593,8 +593,8 @@ is the container the message names.
       lease is not released.
 
     Immediately above the closing block print the output of
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-qc.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot; an exit that wrote no Log line takes a snapshot right
-    before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-qc.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot the exit's Log line used, taken right
+    before that line), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
     printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-qc.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop. Its question stop, overlap stop and step-9 stop write the Log line as at step 11, with the time part, and print the tables.
 
     **End with the closing block** (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for

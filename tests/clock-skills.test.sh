@@ -167,6 +167,16 @@ for d in "$root"/skills/*/; do
     if grep -qF 'clock.sh' "$d/SKILL.md"; then fail "$s: names clock.sh, but is not one of the five workflow skills"; fi
 done
 
+# One snapshot rule: a stop that writes no Log line takes no snapshot, so no skill says an exit without a Log line takes one.
+for s in init plan implement qc close; do
+    if grep -qF 'an exit that wrote no Log line takes a snapshot' < <(tr '\n' ' ' <"$root/skills/$s/SKILL.md" | tr -s ' '); then
+        fail "$s: says an exit that wrote no Log line takes a snapshot, which contradicts its list of exits with no snapshot"
+    fi
+done
+if grep -qF 'Only the stops that do no work' "$root/docs/clock.md"; then
+    fail "docs/clock.md: still says only the stops that do no work are without a clock"
+fi
+
 if ((failures)); then
     echo "$failures case(s) failed"
     exit 1

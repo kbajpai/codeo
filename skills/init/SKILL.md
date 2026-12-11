@@ -503,8 +503,8 @@ is the container the message names.
     `lock already taken: …` line, because some TODOs (a volume or sandbox name it could not read) are
     printed after the lock was written; the closing block below names the recovery for each case.
     Immediately above the closing block print the output of
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot; an exit that wrote no Log line takes a snapshot right
-    before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot the exit's Log line used, taken right
+    before that line), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
     printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`. Exits that write no time part and print no tables, and take no snapshot: a stop that writes no Log line (a question, gate or role-guard stop before step 9's first Log line or a resume's line, and a lock stop). A resume writes its Log line with the time part (step 6, sub-step 3) and prints the tables. The `agy map` line is not an exit: it is written after step 9's snapshot, carries the cost part only, and its run time falls after the snapshot (docs/clock.md, Limits).
     With the lock taken and no TODO, `/codeo:plan` runs next in this same session, and the closing block
     (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) has a reviewed plan as its goal and

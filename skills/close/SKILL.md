@@ -357,7 +357,7 @@ is the container the message names.
    it. Every exit of this skill ends with the closing block
    (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for the exit taken, and immediately above every
    one of them prints the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-close.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot the exit's
-   Log line used; an exit that wrote no Log line takes a snapshot right before its closing block), or, when `clock.sh`
+   Log line used, taken right before that line, above the closing block), or, when `clock.sh`
    could not run, `clock: unavailable — <the one line it printed>` in its place; a Log line written then ends
    ` · time: unavailable`, never an estimate. Then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-close.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop. Its question stop and overlap stop write the Log line as at step 6, with the time part, and print the tables. Here: the goal is
    the merged pull request; the steps are to review and merge it, then run `/codeo:close` again.
