@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 is done: the six findings `/codeo:qc` round 2 raised (F12-F17) are fixed and reviewed, the whole suite passes (`bash tests/run.sh` exit 0) and the next step is `/codeo:qc`. See `## Outcome`.
+Round 4 is done: the finding `/codeo:qc` round 3 raised as blocking (F18) and its non-blocking companions (F19, six of the F20 items) are fixed and reviewed, the whole suite passes (`bash tests/run.sh` exit 0) and the next step is `/codeo:qc`. See `## Outcome`.
 
 ## Questions
 
@@ -110,6 +110,28 @@ Go with your picks (engineer, 2026-12-09, in the session): build Task 3 now, the
 
 **Deviations from the plan:** none new. F13 is a code change beyond the plan's wording, taken because round 2's finding said the documented guarantee did not hold at init.
 
+### Round 4 (2026-12-11)
+
+(send-back from qc.md round 3)
+
+**Answered:** `/codeo:qc` round 3 sent one blocking finding and two non-blocking groups. I checked F18 against the code before changing anything (`lib/identity.sh:41`, `scripts/lock.sh:72-75` and `:103-116`, `scripts/claim.sh:152`); it held.
+- F18 (blocking): the context map is now written into `init.md` with every line indented four spaces, by `sed -e '$a\' <map-file> | sed 's/^/    /'`, under the `_agy wrote this on …_` line (which stays at column 0) and a blank line. The scripts that read `init.md` line by line match on column 0, so an indented line cannot change the owner, the parked state, the override record or a section boundary. A code fence would not have helped, because those scripts do not know fences. Rule init-14, `docs/dossier.md` and `docs/review-engine.md` say why. A new test, `tests/context-map-inert.test.sh`, runs the real readers over a hostile map (resume lines, a `## Notes` heading with an override line, a stash heading, an `## Outcome` heading, a `| Branch |` row, and a map with no final newline) and shows the indented form changes nothing, while the same map un-indented does.
+- The scoped re-review found one reader the indent did not cover: `find_issue` in `scripts/lock.sh` matched `| Branch | \`<branch>\`` anywhere in a line, so an indented map line that quoted the header row still counted. It now reads only the column-0 row, with the branch escaped. A first version of the pattern tripped `container-stamp.test.sh` (no `\|` next to `sed`), so the pipes are written `[|]`.
+- F19: the spec-test input guard in `scripts/review.sh` refuses (exit 15) on any git failure other than "not a git repository", and runs git with `LC_ALL=C` so that message is the English one. The docs sentence "fails closed when it cannot tell" is now true.
+- F20, six items taken: a subdirectory entry gets "is inside this repository"; an unreadable common dir exits 1 (no test, because no reliable way to make `--git-common-dir` fail while `--show-toplevel` works); a regular file reports "is not a directory"; `valid_tests` rejects empty `content` (exit 14); `effort` is listed in `docs/skills.md` and init step 10a; `docs/review-engine.md` says the tests role always asks for the yes.
+
+**Not taken:** the `<name>.tar` and `<name>.list` temp-name collision between `mapRepos` entries, and the likely-unreachable "no suite with paths is configured" refusal in `scripts/spec-tests.sh`. F5, F6, F9, F10 and F11 stand as `qc.md` classified them.
+
+**Files outside the plan's footprint:** `scripts/lock.sh` (the `find_issue` fix; the work needed it) and `tests/context-map-inert.test.sh` (new). `overlap.sh --outside` also lists `tests/readme.test.sh` and `tests/review-wiki.test.sh` from rounds 1 and 2.
+
+**Documentation pages changed:** `docs/dossier.md`, `docs/review-engine.md`, `docs/skills.md`, `docs/skills-inventory.md` (init-14). Skill text: `skills/init/SKILL.md` step 10a. Code: `scripts/review.sh`, `scripts/lock.sh`. Tests: `tests/context-map-inert.test.sh` (new), `tests/init-skill.test.sh`, `tests/review.test.sh`. `tests/fixtures/skills-inventory.rules.sha256` changed on the init-14 line only.
+
+**Build result:** the configured suite `shell` has build command `true`, which exits 0. The whole suite `bash tests/run.sh` exits 0 with `all cases passed` on the last commit. A first whole-suite run failed `container-stamp.test.sh` on the `find_issue` pattern, and passed after the change above. `shellcheck -S warning` is clean on the changed files except SC1007 on lines in `scripts/lock.sh` that this round did not touch. This round is not graded here; `/codeo:qc` grades it.
+
+**Also changed on `origin/main`:** nothing; `sync-main.sh` reported the branch already contains it, and `overlap.sh` printed nothing.
+
+**Deviations from the plan:** none new. F18 is a change to how step 10a writes the section, within the plan's section shape, and `scripts/lock.sh` is touched only for the anchoring.
+
 ## Log
 
 - 2026-12-09 — Q1 raised · cost: codeo 1.1.0
@@ -117,3 +139,4 @@ Go with your picks (engineer, 2026-12-09, in the session): build Task 3 now, the
 - 2026-12-10 — #322 merged; Tasks 1, 2, 4-8 built and reviewed; final review and one fix wave; whole suite green; handed to /codeo:qc · cost: codeo 1.1.0 · 99m · sonnet-5-5 1.5M in + 32.6M cached / 225k out
 - 2026-12-10 — round 2: qc round 1 findings F1-F4, F7, F8 fixed and reviewed; whole suite green; handed to /codeo:qc · cost: codeo 1.1.0 · 15m · sonnet-5-5 445k in + 4M cached / 21k out
 - 2026-12-10 — round 3: qc round 2 findings F12-F17 fixed and reviewed; whole suite green; handed to /codeo:qc · cost: codeo 1.1.0 · 20m · sonnet-5-5 270k in + 2.8M cached / 21k out
+- 2026-12-11 — round 4: qc round 3 findings F18 (blocking), F19 and six F20 items fixed and reviewed; whole suite green; handed to /codeo:qc · cost: codeo 1.1.0 · 37m · sonnet-5-5 205k in + 7.3M cached / 46k out
