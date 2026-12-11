@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 finished: all 11 plan tasks built, reviewed and committed. Nothing is open. Next step: `/codeo:qc`.
+Round 2 finished: the blocking findings of `qc.md` round 2 (F1, F2, F3, F4, F5b) are fixed, with F6, F7, F10 and F11 alongside. Nothing is open. Next step: `/codeo:qc`.
 
 ## Questions
 
@@ -65,6 +65,55 @@ Plan: `docs/plans/2026-12-11-clock-time-buckets-244.md`, 11 tasks, each built by
 | sonnet-5-5 (subagents) | 1.3M | 14.7M | 238k | 16.3M |
 | **All models** | **1.6M** | **48.5M** | **331k** | **50.4M** |
 
+### Round 2 — 2026-12-11
+
+(send-back from qc.md round 1)
+
+Each finding was checked against the code before work started; all held. Two sonnet implementers worked in turn (code and tests, then skills and docs). No base-branch changes: `sync-main.sh` found the branch already containing `origin/main`; no overlap.
+
+**Built.**
+- F1 (82ee90a): `lib/clock.jq` files a tool call as engineer wait when its permission `source` starts with `user` (`user_temporary` in real transcripts); fixtures carry real values (`user_temporary`, `config`).
+- F6 (3142b82): an assistant entry with no request id gets its own group in the no-request mode.
+- F5b (18388d1): `clock.sh compare` skips a run with an unclocked step and names the issue and step on stderr.
+- F10 (d4f5d54): `snap` expands an empty `subagents` array safely under `set -u`.
+- F2 and F11 (3652a4b): the snapshot goes to a fixed path each call names; close builds and posts the total in one command; the skills say the tables go in the assistant's own message text.
+- F3 and F7 (0bb3647): `docs/clock.md` has an "Exits without a clock" section, with `docs/handoff.md`, `docs/dossier.md` and `changelog.d/244.md` naming the same exceptions; the gap rule and caption sentences state what the code does.
+- F4 (99a81ff): `docs/benchmark-issue.md` step 2 says how the card gets to Ready on a project with a board.
+- Test fix (de7298d): a pipe into `grep -q` in `tests/clock-skills.test.sh` failed `pipefail-safe`.
+
+**Documentation.** `docs/clock.md`, `docs/benchmark-issue.md`, `docs/handoff.md`, `docs/dossier.md`, `changelog.d/244.md`.
+
+**Build result.** `true` — exit 0. Not graded here: the full suite also exited 0 on this tree.
+
+**Deviations.**
+- F3 took the exception route (name the unclocked exits) rather than clocking them, because those exits stop before a snapshot is worth taking.
+- F10's new test is not red-first: bash 5.3 here does not fail on an empty array under `set -u`, so it passes with or without the fix.
+- F5a (network bucket on compound commands) is deferred: it stays documented under Limits.
+
+**Deferred, not blocking.** F5a; F8's minors; F9 is `/codeo:plan`'s (`tests/clock-skills.test.sh` is outside the footprint).
+
+**What the clock says about this round:**
+
+**⏱️ Performance: `/codeo:implement` · 19m 01s**
+
+| | Bucket | Time | Share | |
+|---|---|--:|--:|---|
+| 🧠 | Model | 17m 41s | 93% | ▓▓▓▓▓▓▓▓▓░ |
+| 🛠️ | Tool execution | 1m 20s | 7% | ▓░░░░░░░░░ |
+| 🌐 | Network / GitHub | 0m 00s | 0% | ░░░░░░░░░░ |
+| 🙋 | Engineer wait | 0m 00s | 0% | ░░░░░░░░░░ |
+| 💤 | Idle | 0m 00s | 0% | ░░░░░░░░░░ |
+| ⏱️ | **Wall time** | **19m 01s** | **100%** | |
+
+**🪙 Tokens**
+
+| Model | Input | Cached | Output | Total |
+|---|--:|--:|--:|--:|
+| sonnet-5-5 | 108k | 2.1M | 7k | 2.2M |
+| sonnet-5-5 (subagents) | 136k | 3.3M | 21k | 3.5M |
+| **All models** | **244k** | **5.4M** | **28k** | **5.7M** |
+
 ## Log
 
 - 2026-12-11 — implemented: 11 tasks, build passes · cost: codeo 1.1.0 · 97m · sonnet-5-5 1.6M in + 48.5M cached / 331k out · time: model 94m51s · tools 1m15s · network 0m00s · engineer 0m38s · idle 0m00s · wall 96m44s · on linux-x86_64
+- 2026-12-11 — implemented round 2: F1-F4, F5b, F6, F7, F10, F11 fixed, build passes · cost: codeo 1.1.0 · 19m · sonnet-5-5 244k in + 5.4M cached / 28k out · time: model 17m41s · tools 1m20s · network 0m00s · engineer 0m00s · idle 0m00s · wall 19m01s · on linux-x86_64
