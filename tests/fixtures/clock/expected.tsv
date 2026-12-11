@@ -1,0 +1,5 @@
+plain	65	60	0	105	100	330	0
+network	35	40	35	0	0	110	0
+waits	390	0	0	90	220	700	0
+subagent	80	0	0	0	0	80	0
+no-requests	unmeasured	30	0	140	0	220	50
