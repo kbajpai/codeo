@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 finished: the blocking findings of `qc.md` round 2 (F1, F2, F3, F4, F5b) are fixed, with F6, F7, F10 and F11 alongside. Nothing is open. Next step: `/codeo:qc`.
+Round 3 finished: the blocking findings of `qc.md` round 3 (G1–G5) are fixed, with G6, G8 and G9 alongside. Nothing is open. Next step: `/codeo:qc`.
 
 ## Questions
 
@@ -113,7 +113,54 @@ Each finding was checked against the code before work started; all held. Two son
 | sonnet-5-5 (subagents) | 136k | 3.3M | 21k | 3.5M |
 | **All models** | **244k** | **5.4M** | **28k** | **5.7M** |
 
+### Round 3 — 2026-12-11
+
+(send-back from qc.md round 3)
+
+Each finding was checked against the code before work started; all held. Two sonnet implementers worked in turn (code and tests, then skills and docs). `sync-main.sh`: the branch already contains `origin/main`; no overlap. The send-back-link drift on `qc.md` round 2 stays: round 2 of this file answered round 1's findings, which round 2 of `qc.md` repeated unchanged, so only round 3 of `qc.md` needed an answer of its own.
+
+**Built.**
+- G4 (79cbd59): `snap` ignores a tool_result entry that holds the invocation marker when it looks for the start.
+- G1 and G2 (3f7ac9e): `compare` judges a run by step: each of init, plan, implement, qc and close needs a clocked Log entry. A cost-only extra line no longer drops a run, and a run missing a step is skipped with one stderr line. `docs/clock.md` and the header comments say the same.
+- G6 (fcdace3): a permission source counts as engineer wait when it is `user` or starts with `user_`.
+- G8 (80e3b5a): `--since` compares epoch seconds and accepts offsets; a bad time stops with a message.
+- G9 (9915099): a wrapped Log line with a double space still reads as clocked.
+- G3, G5 and G7 (b0b6436): one list of exits without a clock, skill by skill, in `docs/clock.md`, with each `SKILL.md` naming its own at its table step; the qc and close overlap stops now write the time part; the time of an unclocked exit is stated as lost; init names `<N>` from its argument, and plan without an issue uses `codeo-clock-plan.json`.
+
+**Documentation.** `docs/clock.md`, `docs/handoff.md`, `docs/dossier.md`, `changelog.d/244.md`.
+
+**Build result.** `true` — exit 0. Not graded here: the full suite also exited 0 on this tree.
+
+**Deviations.**
+- G1 and G2 were not strictly red-first: the existing `compare` fixtures had no steps, so they were given five clocked steps in the same commit. G4, G6 and G9 were red first.
+- G3 took the audit route: the list of exits without a clock is the exits whose skill text really writes cost only. As a result init's resume path prints no tables, which is a change from before.
+- The role-guard and lock stops of qc and close are listed from the docs as writing no Log line; they were not re-checked in the skill text.
+
+**Deferred, not blocking.** F5a; F8's minors; F9 is `/codeo:plan`'s.
+
+**What the clock says about this round:**
+
+**⏱️ Performance: `/codeo:implement` · 13m 58s**
+
+| | Bucket | Time | Share | |
+|---|---|--:|--:|---|
+| 🧠 | Model | 6m 40s | 48% | ▓▓▓▓▓░░░░░ |
+| 🛠️ | Tool execution | 7m 18s | 52% | ▓▓▓▓▓░░░░░ |
+| 🌐 | Network / GitHub | 0m 00s | 0% | ░░░░░░░░░░ |
+| 🙋 | Engineer wait | 0m 00s | 0% | ░░░░░░░░░░ |
+| 💤 | Idle | 0m 00s | 0% | ░░░░░░░░░░ |
+| ⏱️ | **Wall time** | **13m 58s** | **100%** | |
+
+**🪙 Tokens**
+
+| Model | Input | Cached | Output | Total |
+|---|--:|--:|--:|--:|
+| sonnet-5-5 | 194k | 1.9M | 5k | 2.1M |
+| sonnet-5-5 (subagents) | 149k | 2.3M | 26k | 2.5M |
+| **All models** | **343k** | **4.3M** | **31k** | **4.6M** |
+
 ## Log
 
 - 2026-12-11 — implemented: 11 tasks, build passes · cost: codeo 1.1.0 · 97m · sonnet-5-5 1.6M in + 48.5M cached / 331k out · time: model 94m51s · tools 1m15s · network 0m00s · engineer 0m38s · idle 0m00s · wall 96m44s · on linux-x86_64
 - 2026-12-11 — implemented round 2: F1-F4, F5b, F6, F7, F10, F11 fixed, build passes · cost: codeo 1.1.0 · 19m · sonnet-5-5 244k in + 5.4M cached / 28k out · time: model 17m41s · tools 1m20s · network 0m00s · engineer 0m00s · idle 0m00s · wall 19m01s · on linux-x86_64
+- 2026-12-11 — implemented round 3: G1-G5, G6, G8, G9 fixed, build passes · cost: codeo 1.1.0 · 14m · sonnet-5-5 343k in + 4.3M cached / 31k out · time: model 6m40s · tools 7m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 13m58s · on linux-x86_64
