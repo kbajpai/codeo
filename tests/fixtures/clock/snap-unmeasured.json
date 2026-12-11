@@ -1,0 +1,1 @@
+{"skill":"qc","start":"2026-12-11T10:00:00Z","end":"2026-12-11T10:01:40Z","wall":100,"buckets":{"model":null,"tools":10,"network":10,"engineer":30,"idle":0},"unmeasured":[{"bucket":"model","seconds":50}],"tokens":[{"model":"all","scope":"all","input":1234,"cached":1500000,"output":999,"total":1502233}]}

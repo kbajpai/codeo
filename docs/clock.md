@@ -1,0 +1,247 @@
+# The clock
+
+> **Status:** current. `scripts/clock.sh` reads a Claude Code session's transcript and says where a skill's time went; this page is the authority on its buckets, its tables, the Log time part, the workflow total and the machine comparison.
+
+Every codeo step that does the work (`/codeo:init`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc`, `/codeo:close`) takes one clock snapshot of its own invocation, appends the time to its `## Log` line, and prints two tables above its closing block. `/codeo:close` also posts the whole workflow's total on the issue. The same figures, from machines of different kinds, can be put side by side.
+
+## Contents
+
+| Section | What it covers |
+|---|---|
+| [What the clock measures](#what-the-clock-measures) | The five buckets and how a tool call or a gap is sorted |
+| [The step tables](#the-step-tables) | The time table and the token table printed above the closing block |
+| [The Log time part](#the-log-time-part) | The format appended to a Log line, `time: unavailable`, the machine tag |
+| [The workflow total](#the-workflow-total) | The comment `/codeo:close` posts at the end of a workflow |
+| [`clock.sh run`](#clocksh-run) | One run's totals from the dossiers |
+| [The machine comparison](#the-machine-comparison) | `clock.sh compare`, one column per machine |
+| [The benchmark issue](#the-benchmark-issue) | A fixed task for comparing machines |
+| [Exits without a clock](#exits-without-a-clock) | The exits that write no time part and print no tables, skill by skill |
+| [Unmeasured buckets](#unmeasured-buckets) | When a bucket cannot be measured, and how it reads |
+| [Limits](#limits) | What the figures are not |
+| [Platforms](#platforms) | Linux, macOS, WSL and the DGX Spark |
+| [Environment variables](#environment-variables) | `CODEO_CLOCK_NOW`, `CODEO_HOST_RECORD`, `CLAUDE_CODE_SESSION_ID`, `CLAUDE_CONFIG_DIR` |
+| [How a figure travels](#how-a-figure-travels) | From the transcript to the comparison |
+
+## What the clock measures
+
+`clock.sh snap <skill>` partitions the wall time from the skill's invocation to the snapshot into five buckets. Every second lands in exactly one, so the five add up to the snapshot's wall time (the snapshot ends right before the Log line; see Limits).
+
+| Bucket | What it holds |
+|---|---|
+| Model | Request time: from a request's start to the last assistant entry of that request; also the time waiting on a subagent (an `Agent` or `Task` call) or on a background task |
+| Tools | A tool call, from its `tool_use` entry to its matching `tool_result`, except what is network |
+| Network | A tool call that is only a network command (below) |
+| Engineer | The engineer's wait: a gap that ends at a message the engineer typed, or a tool call held at a permission prompt that the engineer answered |
+| Idle | Any other gap of more than 60 seconds |
+
+How a tool call is sorted:
+
+- **Network** when the whole Bash command is `gh`, `scripts/github.sh` (any path ending in `github.sh`, also run through `bash`), `curl`, `wget`, or `git push`, `git fetch`, `git pull`, `git clone` or `git ls-remote`, also as `git -C <path> push` and the like. A command that chains anything else (`&&`, `||`, `;`, a pipe, `&`, a newline, `$( )` or backticks) is tools, whatever its parts are. Separators inside quotes do not count.
+- **Engineer** when the tool call's result records that the engineer answered a permission prompt for it. This comes first: a network command held at a prompt the engineer answered counts as engineer time.
+- **Model** for `Agent`, `Task`, `TaskOutput` and `BashOutput` calls.
+- **Tools** for every other call.
+
+How a gap is sorted. A gap is the time between two measured intervals (a request or a tool call):
+
+- The last classifying entry in the gap decides the whole gap, however long it is: a message the engineer typed makes it engineer wait, and a hand-back from a peer or a task notification makes it model time. A typed message followed by a task notification in the same gap gives model time.
+- Otherwise a gap of more than 60 seconds is idle, and a gap of 60 seconds or less (exactly 60 included) joins the interval before it.
+- Other entries (system lines, attachments, skill text) neither cut nor classify a gap.
+
+Calls that overlap, such as parallel tool calls, are counted once, to whichever started first. A tool call with no result runs to the next entry that is not part of the same request, or to the end of the snapshot. Subagent transcripts add no wall time of their own: they only add token rows.
+
+## The step tables
+
+Each of the five skills prints two Markdown tables above its closing block, from the snapshot it took for its Log line (`clock.sh table`).
+
+**Performance: `/codeo:<skill>` · wall time.** One row per bucket with its time, its share of the wall time and a bar of ten blocks. Shares are whole percents that add up to 100. An Unmeasured row appears only when there is a remainder to show, and the last row is the wall time in bold.
+
+**Tokens.** One row per model for the main thread, one row per model for the subagents (marked `(subagents)`) and an All models row. The columns are input (fresh), cached and output tokens and their total, rounded (`14k`, `1.2M`). Tokens are counted as `scripts/usage.sh` counts them. There is no money in either table: a price changes, a time and a token count do not.
+
+```
+**⏱️ Performance: `/codeo:qc` · 12m 35s**
+
+| | Bucket | Time | Share | |
+|---|---|--:|--:|---|
+| 🧠 | Model | 4m 12s | 33% | ▓▓▓░░░░░░░ |
+| 🛠️ | Tool execution | 1m 05s | 9% | ▓░░░░░░░░░ |
+| 🌐 | Network / GitHub | 0m 38s | 5% | ▓░░░░░░░░░ |
+| 🙋 | Engineer wait | 6m 40s | 53% | ▓▓▓▓▓░░░░░ |
+| 💤 | Idle | 0m 00s | 0% | ░░░░░░░░░░ |
+| ⏱️ | **Wall time** | **12m 35s** | **100%** | |
+
+**🪙 Tokens**
+
+| Model | Input | Cached | Output | Total |
+|---|--:|--:|--:|--:|
+| opus-5-5 | 14k | 110k | 1k | 125k |
+| sonnet-5-5 (subagents) | 22k | 40k | 3k | 65k |
+| **All models** | **36k** | **150k** | **4k** | **190k** |
+```
+
+When `clock.sh` cannot run, the skill prints `clock: unavailable — <the one line it printed>` in place of the tables.
+
+## The Log time part
+
+`clock.sh log` prints the part a skill appends to its `## Log` line, right after the cost:
+
+```
+- 2026-03-04 — Plan written · cost: codeo 1.0.14 · 14m · fable-5-2 96k in + 1.2M cached / 18k out · time: model 4m12s · tools 1m05s · network 0m38s · engineer 6m40s · idle 0m00s · wall 12m35s · on linux-x86_64
+```
+
+A snapshot whose model time is unmeasured reads ` · time: model unmeasured · tools 0m10s · network 0m10s · engineer 0m30s · idle 0m00s · unmeasured 0m50s · wall 1m40s · on linux-x86_64`.
+
+The time part is ` · time: ` and the five buckets in the order model, tools, network, engineer, idle, then ` · wall <time>` and ` · on <tag>`. Durations are `<minutes>m<seconds>s`, the minutes passing 59 when they must.
+
+- **Unavailable.** When `clock.sh` cannot run, the line ends ` · time: unavailable`, never an estimate. A line like that is not counted by `clock.sh run`.
+- **Unmeasured.** A bucket the snapshot could not measure reads `unmeasured`, and ` · unmeasured <time>` (the time that bucket would hold) comes before `wall`. See [unmeasured buckets](#unmeasured-buckets).
+- **The machine tag** is `<os>-<arch>` in lower case, from the host record the container or sandbox was created with (the one `/codeo:meta` shows). `<os>` is the OS family: `wsl1` or `wsl2` when the recorded OS carries a WSL marker, `macos` for macOS, `linux` for anything else (Ubuntu, DGX OS and the like: the distribution is not part of the tag). `<arch>` is the recorded architecture. Without a readable record, or without an OS or architecture in it, the tag is `unrecorded`. Examples: `linux-x86_64`, `macos-arm64`, `wsl2-x86_64`.
+
+[The dossier](dossier.md#the-shape-of-a-file) and [the hand-off protocol](handoff.md#who-owns-what) have the rule for the Log line itself.
+
+## The workflow total
+
+When a workflow ends, `/codeo:close` posts one comment on the issue with the whole workflow's time and tokens, built by `clock.sh run <N> --comment`. It does so at three ends: a merged close, an abandon and a stash. Posting it never stops the close: a failed `run` or post is reported with the body, so the engineer can post it by hand.
+
+The comment holds:
+
+- a table headed `🏁 Workflow total: #<N> · <state>` (`merged`, `abandoned` or `stashed`), a row per step whose dossier has at least one Log entry and a bold Total row, with the five buckets, the wall time and the tokens;
+- a `Machine: <label>` line, the label being the host's name, OS, CPUs, memory and engine from the host record;
+- the same figures as one line of JSON in an HTML comment, `<!-- codeo-clock {...} -->`, which `clock.sh compare` reads back.
+
+The post-merge phase of close (the steps after the merge is proved) is recorded on its own PR comment line and is not in the total, because nothing is committed after the merge: the total reads the Log lines of the archived dossier. A re-run of `/codeo:close` that reaches the end again posts a new comment that carries the steps as they now stand. The earlier comment stands, and the newest is the one `compare` reads.
+
+## `clock.sh run`
+
+```
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> [--dir <path>] [--state merged|abandoned|stashed] [--json | --comment]
+```
+
+It reads the `## Log` entries of `init.md`, `plan.md`, `implement.md`, `qc.md` and `close.md` under `.codeo/<N>/` (else `.codeo/done/<N>/`, or `--dir`), and sums them per step. A missing file is a step with no row. Send-back rounds are more entries of the same step and are summed. The state defaults to `in progress`.
+
+- An entry with no time part has no clock: it is left out of every sum, never counted as zero. A step whose entries all lack one prints `no clock`; a step with both counts the clocked ones and a footnote says how many Log lines were not counted.
+- A bucket that is `unmeasured` in a counted entry is `unmeasured` in its step and in the Total.
+- Tokens are the sum of every model group's fresh, cached and output figures in the Log line. They are the rounded figures the line recorded, so the sums are approximate.
+- `--json` prints one JSON object (the issue, the state, the machine, the tags of the counted entries, a figure set per step and the total, seconds as integers, `null` for unmeasured). `--comment` prints the comment body described above.
+
+```
+**🏁 Workflow total: #123 · merged**
+
+| Step | 🧠 Model | 🛠️ Tools | 🌐 Network | 🙋 Engineer | 💤 Idle | ⏱️ Wall | 🪙 Tokens |
+|---|--:|--:|--:|--:|--:|--:|--:|
+| init | 0m 20s | 0m 05s | 0m 15s | 0m 30s | 0m 00s | 1m 10s | 16k |
+| plan | 6m 10s | 0m 40s | 0m 20s | 9m 00s | 0m 00s | 16m 10s | 95k |
+| implement | 18m 00s | 7m 30s | 1m 10s | 2m 00s | 0m 20s | 29m 00s | 1.4M |
+| qc | 4m 12s | 1m 05s | 0m 38s | 6m 40s | 0m 00s | 12m 35s | 125k |
+| close | 1m 30s | 0m 20s | 3m 10s | 4m 00s | 0m 00s | 9m 00s | 40k |
+| **Total** | **30m 12s** | **9m 40s** | **5m 33s** | **22m 10s** | **0m 20s** | **67m 55s** | **1.6M** |
+```
+
+The figures in this and the other examples on this page come from test fixtures, so they are not a measurement of any real run: each is the tool's own output on invented data.
+
+## The machine comparison
+
+```
+bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" compare [--label <label>] [--file <comment-file>...]
+```
+
+It compares runs across machines from the records `run --comment` posted. Without `--file` it asks `github.sh` for the issues labelled `benchmark` (or `--label`) and, for each, uses the newest comment that holds a record. With `--file`, each file is a comment body.
+
+- One column per machine, named by the label from the host record, the columns sorted by label.
+- Runs on one label are averaged per bucket, to whole seconds, and a Runs row says how many.
+- A bucket that is unmeasured in any of a machine's runs is `unmeasured` for it, and so is the compared total.
+- Compared: model, tools, network and their total. Engineer wait and idle depend on the person, not the machine, so they follow in a second table headed `Not compared`.
+- A record with no clocked time, a run with a step that has no clocked Log entry (its missing time would pull the average down; the line names the issue and the missing steps), a run whose clocked entries were written on more than one machine (a tag in the record's `tags` other than the close machine's; `clock: <file> ran on more than one machine (#N); skipped`), or a comment with no readable record, is skipped with one line on stderr naming it. With nothing left, `compare` stops with `no clock records to compare`.
+
+```
+**🖥️ Machine comparison: 2 machine(s), 3 run(s)**
+
+| | Bucket | Alpha | Beta\|Box |
+|---|---|--:|--:|
+| 🧠 | Model | 1m 41s | 3m 20s |
+| 🛠️ | Tools | 0m 51s | 1m 00s |
+| 🌐 | Network / GitHub | 0m 30s | unmeasured |
+| | **Compared total** | **3m 02s** | **unmeasured** |
+| | Runs | 2 | 1 |
+
+**Not compared** — engineer wait and idle depend on the person, not the machine:
+
+| | Bucket | Alpha | Beta\|Box |
+|---|---|--:|--:|
+| 🙋 | Engineer wait | 0m 15s | 0m 00s |
+| 💤 | Idle | 0m 06s | 0m 00s |
+```
+
+## The benchmark issue
+
+Two machines running different work cannot be compared. [The benchmark issue](benchmark-issue.md) is a fixed, throwaway task, the same on every machine. `clock.sh bench` files it with the `benchmark` label (creating the label when missing) and prints its number; `clock.sh bench --dry-run` prints the title and body and files nothing. Run the workflow on it through `/codeo:qc`, end it by abandoning (open the pull request, close it unmerged and abandon; `/codeo:close --stash` is the quick route and leaves a startable workflow; the recipe has both) so that it posts the total and merges nothing, then `clock.sh compare` from anywhere.
+
+## Exits without a clock
+
+An exit that writes no Log line takes no snapshot, so it writes no time part and prints no tables. Only the stops that do no work are in that case: they print one line and write nothing. This is the whole list, and each `SKILL.md` names its own at its table step; every other exit writes the time part and prints the tables:
+
+- `/codeo:init`: a stop that writes no Log line (a question, gate, role-guard or lock stop before the first Log line of a start or a resume);
+- `/codeo:plan`: a role-guard or lock stop;
+- `/codeo:implement`: a role-guard or lock stop;
+- `/codeo:qc`: a role-guard or lock stop;
+- `/codeo:close`: a role-guard or lock stop.
+
+Every other stop that writes a Log line is clocked: `/codeo:plan`'s and `/codeo:implement`'s question stops, `/codeo:init`'s resume, `/codeo:qc`'s question stop, overlap stop and step-9 stop, and `/codeo:close`'s question stop and overlap stop each take the snapshot right before the Log line, end it with the time part and print the tables. The `agy` lines of `/codeo:implement` and `/codeo:init` (the spec tests and the context map) carry the cost part only: each is written inside an invocation, and the time of the first sits in that invocation's one snapshot, while the second is written after init's snapshot (see Limits).
+
+The time of an exit without a clock is lost. It appears in no Log line, no table and no workflow total: such an exit ends before a snapshot is taken, and the next invocation of a skill measures from its own start, so the interval before it belongs to no one. `clock.sh run` leaves an entry with no time part out of every sum.
+
+## Unmeasured buckets
+
+A bucket is `unmeasured` when the transcript cannot show it, and it is never printed as zero:
+
+- **No request timestamps.** A transcript with no api-request entries cannot say when each request began, so the model bucket is `unmeasured`. The time that bucket would hold, taken from the user entry before each response, is reported as the unmeasured remainder; the other buckets are unaffected.
+- **A resumed session with no invocation marker.** The start of a snapshot is the latest invocation of the skill in the session's transcript. A session resumed from another one has none; `clock.sh snap` then needs `--since <ISO-8601 UTC>` with the time the invocation began. Without it, it stops and the Log line reads `time: unavailable`.
+
+## Limits
+
+- The token figures in a Log line are rounded (`14k`, `1.2M`), so what `clock.sh run` sums from Log lines is approximate. The tables printed by a step use the exact counts, rounded only for display.
+- A Bash command is sorted as a whole, by its text: a command that chains anything (`&&`, `;`, a pipe and the rest) counts as tools even when part of it is a network call.
+- A message the engineer types inside a measured interval (while the model or a tool is running) is not marked as engineer wait: only a gap between intervals is.
+- Model time is the time spent waiting on the model service, and also the waits on subagents and background tasks. GPU or accelerator time is not measured, on any machine.
+- A run, on a machine, counts for the comparison only when each of the five steps (init, plan, implement, qc, close) has at least one clocked Log entry: `compare` skips a run with a step that has none, or that never ran, and says so on stderr. A cost-only line in a step that also has a clocked entry does not drop the run. `run` still totals the clocked entries of such a run and footnotes the rest.
+- The snapshot ends right before the Log line, so what follows it belongs to no bucket: the commit, the push, the final report and any later step of the skill (init's `agy map` run is one). The five buckets sum to the snapshot's wall time, which is shorter than the step's.
+- A figure is a measure of this session: the time before the skill's invocation and any other session on the workflow are not in it.
+
+## Platforms
+
+The Log time part has the same format on every platform, and the clock reads time with `jq` only, never with `date` arithmetic, so the same transcript gives the same figures on Linux, macOS and WSL.
+
+| Platform | Machine tag | Notes |
+|---|---|---|
+| Linux | `linux-<arch>` | |
+| macOS | `macos-<arch>` | The host record names it `macOS` or `Darwin` |
+| WSL | `wsl1-<arch>` or `wsl2-<arch>` | Recognised by the WSL marker in the recorded OS |
+| DGX Spark | `linux-<arch>` | Treated as Linux: its OS, DGX OS, is a Linux distribution, and the distribution is not part of the tag |
+
+What the DGX Spark, like every platform, does not get: no accelerator or GPU time is measured, so its figures are times waiting on the model service, the tools and the network, which is what makes them comparable with those of a laptop; and the tag carries no hardware beyond OS family and architecture, so the machine's name and size appear only in the label of the workflow total and the comparison, taken from the host record. Nothing in the clock is specific to it.
+
+## Environment variables
+
+| Variable | Read by | What it does |
+|---|---|---|
+| `CODEO_CLOCK_NOW` | `clock.sh snap` | Ends the snapshot at this ISO-8601 UTC time instead of now. For tests: a fixed end gives a fixed figure |
+| `CODEO_HOST_RECORD` | `lib/host.sh`, so the machine tag and label | The path of the host record, instead of `$HOME/.codeo-host`. The record is read as text, never sourced |
+| `CLAUDE_CODE_SESSION_ID` | `clock.sh snap` | Names the session whose transcript is read; set by Claude Code, and `snap` stops without it |
+| `CLAUDE_CONFIG_DIR` | `clock.sh snap` | Where the transcripts live, `$HOME/.claude` when unset |
+
+## How a figure travels
+
+```mermaid
+flowchart LR
+    T[Session transcript] --> S["clock.sh snap"]
+    S --> L["clock.sh log"]
+    S --> B["clock.sh table"]
+    L --> D["Dossier ## Log line"]
+    B --> E["Tables above the closing block"]
+    D --> R["clock.sh run --comment"]
+    R --> C["Workflow total comment on the issue"]
+    C --> M["clock.sh compare"]
+    H["Host record"] --> L
+    H --> R
+```
+
+The snapshot is taken once per invocation, so the Log line and the tables of one step carry the same figures. `run` reads only what the dossiers recorded, which is why a step whose Log line says `time: unavailable` has no clock. See [the benchmark issue](benchmark-issue.md), [the dossier](dossier.md) and [the hand-off protocol](handoff.md).

@@ -116,7 +116,10 @@ is the container the message names.
    Commit `.codeo/<N>/plan.md` and push before saying anything — staged by name, with the subject
    `docs(codeo): plan dossier for #<N> — Q<first>-Q<last> raised`
    (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability`). This is the stop that hands control
-   back to a human indefinitely, so it is the one that most needs to survive the machine. Then
+   back to a human indefinitely, so it is the one that most needs to survive the machine. Append
+   this invocation's `## Log` line first, `- <date> — Q<first>-Q<last> raised · cost: …`, as at step 10
+   sub-step 4, with its cost and its time part: the one clock snapshot is taken right before writing
+   that line, and the tables are printed (step 11 says where) above what the stop prints. Then
    print the dossier's path and the numbers still open, and end the turn. Do not draft past an
    unresolved unknown. Re-invoking this skill resumes *from the file*: re-read it, take the
    answers, and either raise follow-ups as new numbers or carry on. Raise the follow-ups — a plan
@@ -407,7 +410,13 @@ is the container the message names.
        (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → The footprint`). Append one `## Log` line —
        `- <date> — planned: <plan path> · cost: <output of bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" plan>`
        (or `cost: unavailable` and why, when it cannot run), naming any `/codeo:issue` number
-       filed and any optional skill that was unavailable. Commit the dossier, staged by name, with
+       filed and any optional skill that was unavailable.
+       Take this invocation's one clock snapshot right before writing that line: the snapshot goes to `${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json` (<N> is the issue number the lock names; a plan that tracks no issue has no <N> and uses the fixed name `${TMPDIR:-/tmp}/codeo-clock-plan.json` in every call below and at the table step; shell variables do not survive between Bash calls, so every call names this path itself):
+       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap plan >"${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`, and append the output of
+       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"` right after usage.sh's output, so the line reads
+       `… · cost: <usage.sh output> · time: …`. When `clock.sh` exits non-zero, write ` · time: unavailable`
+       there instead, never an estimate.
+       Commit the dossier, staged by name, with
        the subject `docs(codeo): plan dossier for #<N>`, and push, as at step 4. A failed push is
        loud but not fatal (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability`).
 
@@ -419,7 +428,12 @@ is the container the message names.
        block in the file, and a stale one goes on producing overlaps; moving the new block out of
        `## Notes` to end the new round is all that is left to do.
 
-11. **Report** the file path and a one-line summary, then end with the closing block
+11. **Report** the file path and a one-line summary.
+    Immediately above the closing block print the output of
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot; an exit that wrote no Log line takes a snapshot right
+    before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
+    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop, which prints one line and writes no Log line. Its question stop (step 4, or step 8's shell question) writes the Log line as at step 10 sub-step 4, with the time part, and prints the tables.
+    Then end with the closing block
     (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`): the next goal is building the plan,
     the steps are to review and commit it and then run `/codeo:implement`. If this plan tracks a GitHub issue but no branch
     exists yet, `/codeo:init #<number>` is the step that was skipped — it runs upstream of this

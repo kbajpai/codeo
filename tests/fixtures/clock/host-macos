@@ -1,0 +1,7 @@
+# codeo host record
+host_name=studio
+host_os=macOS 15.1
+host_arch=arm64
+host_cpus=12
+host_memory=32 GiB
+engine=Docker Desktop 4.35.0

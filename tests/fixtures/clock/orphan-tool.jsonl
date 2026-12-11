@@ -1,0 +1,6 @@
+{"type":"user","timestamp":"2026-01-01T00:00:00Z","isSidechain":false,"message":{"role":"user","content":"<command-name>/codeo:qc</command-name>"}}
+{"type":"api-request","timestamp":"2026-01-01T00:00:00Z","id":"ref-o1","querySource":"repl_main_thread"}
+{"type":"assistant","timestamp":"2026-01-01T00:00:10Z","requestId":"req_o1","requestRef":"ref-o1","isSidechain":false,"message":{"id":"mo1","model":"claude-sonnet-5-5","role":"assistant","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"make"}}]}}
+{"type":"user","timestamp":"2026-01-01T00:01:40Z","isSidechain":false,"message":{"role":"user","content":"stop"}}
+{"type":"api-request","timestamp":"2026-01-01T00:01:40Z","id":"ref-o2","querySource":"repl_main_thread"}
+{"type":"assistant","timestamp":"2026-01-01T00:01:50Z","requestId":"req_o2","requestRef":"ref-o2","isSidechain":false,"message":{"id":"mo2","model":"claude-sonnet-5-5","role":"assistant","content":[{"type":"text","text":"ok"}]}}

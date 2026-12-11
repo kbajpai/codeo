@@ -209,6 +209,10 @@ in prose exist (only the script's existence is checked).
 
 - [close-19] A failure of the wiki step (13a), whatever its cause, is one `codeo:` line and the close goes on; nothing in it can keep the lock, skip a release or stop step 14 or 16.
 
+- [close-20] The workflow's total is posted once, with `github.sh issue comment`, at each of its three ends: after the merged close's step 15 and before step 16, at the end of a completed stash, and at the end of a completed abandon; a re-run that reaches the end again posts a new comment and the earlier one stands.
+
+- [close-21] A failed total run or post is reported loudly with the body (or the error) and never stops the close, skips a release or keeps the lock.
+
 ## triage
 
 - [triage-01] The intake-branch ledger is authoritative and merged row by row.

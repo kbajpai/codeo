@@ -130,7 +130,10 @@ is the container the message names.
    `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Questions, and the cycle` the rules for a question.
    Commit it, staged by name, with the subject
    `docs(codeo): implement dossier for #<N> — Q<first>-Q<last> raised`, and push
-   (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability`); then print the path and the numbers
+   (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability`). Before committing, append this
+   invocation's `## Log` line as at step 8, with its cost and its time part: the one clock snapshot
+   is taken right before writing that line, and the tables are printed (step 9 says where) above
+   what the stop prints. Then print the path and the numbers
    still open, and end the turn. Dispatching tasks around a guess is how a plan gets silently
    deviated from. Re-invoking this skill resumes from the file: re-read it and take the answers.
    <!-- rule: implement-05 -->
@@ -421,11 +424,21 @@ is the container the message names.
    that answered a send-back to `/codeo:plan`
    (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → What a finished dossier looks like`).
    Append one `## Log` line, ending `· cost: ` with what
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" implement` prints, then commit the dossier, staged
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" implement` prints.
+   Take this invocation's one clock snapshot right before writing that line: the snapshot goes to `${TMPDIR:-/tmp}/codeo-clock-<N>-implement.json` (<N> is the issue number the lock names; shell variables do not survive between Bash calls, so every call names this path itself):
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap implement >"${TMPDIR:-/tmp}/codeo-clock-<N>-implement.json"`, and append the output of
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "${TMPDIR:-/tmp}/codeo-clock-<N>-implement.json"` right after usage.sh's output, so the line reads
+   `… · cost: <usage.sh output> · time: …`. When `clock.sh` exits non-zero, write ` · time: unavailable`
+   there instead, never an estimate.
+   Then commit the dossier, staged
    by name, and push as at step 4, with the subject `docs(codeo): implement dossier for #<N>`
    (`— round <n>` for a later round; `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability`).
 
 9. **Report** which checklist tasks completed and the build result, and hand off to `/codeo:qc`.
+   Immediately above the closing block print the output of
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-implement.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot; an exit that wrote no Log line takes a snapshot right
+   before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
+   printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-implement.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop, which prints one line and writes no Log line. Its question stop writes the Log line as at step 8, with the time part, and prints the tables. The `agy` line is not an exit: it is written in the middle of the invocation, carries the cost part only, and its time is inside the one snapshot taken at step 8.
    End with the closing block (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`): the next
    goal is grading the change, the first step `/codeo:qc`. This skill does not declare the change
    good — it declares the plan's tasks done.

@@ -1,0 +1,11 @@
+{"type":"user","timestamp":"2026-01-01T00:00:00Z","isSidechain":false,"message":{"role":"user","content":"<command-name>/codeo:qc</command-name>"}}
+{"type":"api-request","timestamp":"2026-01-01T00:00:00Z","id":"ref-r1","querySource":"repl_main_thread"}
+{"type":"assistant","timestamp":"2026-01-01T00:00:10Z","requestId":"req_r1","isSidechain":false,"message":{"id":"m1","model":"claude-sonnet-5-5","role":"assistant","content":[{"type":"tool_use","id":"tu1","name":"Bash","input":{"command":"rm -rf build"}}],"usage":{"input_tokens":10,"output_tokens":5}},"requestRef":"ref-r1"}
+{"type":"user","timestamp":"2026-01-01T00:01:40Z","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu1","content":"done"}]},"toolUseResult":{"stdout":"done"},"permissionDecision":{"decision":"accept","source":"user_temporary","grantScope":"session","reasonCode":"workingDir"}}
+{"type":"api-request","timestamp":"2026-01-01T00:01:40Z","id":"ref-r2","querySource":"repl_main_thread"}
+{"type":"assistant","timestamp":"2026-01-01T00:01:50Z","requestId":"req_r2","isSidechain":false,"message":{"id":"m2","model":"claude-sonnet-5-5","role":"assistant","content":[{"type":"tool_use","id":"tu2","name":"Agent","input":{}}],"usage":{"input_tokens":10,"output_tokens":5}},"requestRef":"ref-r2"}
+{"type":"user","timestamp":"2026-01-01T00:06:40Z","isSidechain":false,"message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"tu2","content":"done"}]},"toolUseResult":{"stdout":"done"},"permissionDecision":{"decision":"accept","source":"config"}}
+{"type":"api-request","timestamp":"2026-01-01T00:06:40Z","id":"ref-r3","querySource":"repl_main_thread"}
+{"type":"assistant","timestamp":"2026-01-01T00:07:00Z","requestId":"req_r3","isSidechain":false,"message":{"id":"m3","model":"claude-sonnet-5-5","role":"assistant","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"output_tokens":5}},"requestRef":"ref-r3"}
+{"type":"assistant","timestamp":"2026-01-01T00:08:00Z","requestId":"req_r3","isSidechain":false,"message":{"id":"m3","model":"claude-sonnet-5-5","role":"assistant","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"output_tokens":5}},"requestRef":"ref-r3"}
+{"type":"system","timestamp":"2026-01-01T00:11:40Z","subtype":"turn_duration"}

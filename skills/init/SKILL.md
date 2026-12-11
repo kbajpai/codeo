@@ -268,7 +268,9 @@ is the container the message names.
    3. Append to `<scratch>/.codeo/<N>/init.md`'s `## Log` the line
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --resume-line <N> <branch> . <login>` prints,
       followed by ` · cost: ` and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" init`'s output
-      (or `cost: unavailable` when it cannot run).
+      (or `cost: unavailable` when it cannot run), and then the time part: take this invocation's one clock
+      snapshot right before writing that line and append `clock.sh log`'s output, exactly as step 9 does for
+      a fresh start (the same snapshot file; step 9 does not run on a resume).
       <!-- rule: init-05 -->
       Write nothing else on that line: the script chose its wording, `--stash-live` counts it, and
       an engineer's override goes under `## Notes`, never on that line. `<login>` is what step 3's
@@ -342,7 +344,13 @@ is the container the message names.
    `.codeo/` that no feature branch sees. Fill in `## Where this stands` with the branch and base
    SHA, and append the first `## Log` line —
    `- <date> — initialized: branch <branch> off <base> at <sha> · cost: <output of bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" init>`
-   (or `cost: unavailable`). Add the `| Owner | <login> |` row, the login step 3's `user whoami` printed, to
+   (or `cost: unavailable`).
+   Take this invocation's one clock snapshot right before writing that line: the snapshot goes to `${TMPDIR:-/tmp}/codeo-clock-<N>-init.json` (<N> is the issue number from this skill's own argument: the lock is taken at step 11, after this line; shell variables do not survive between Bash calls, so every call names this path itself):
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap init >"${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`, and append the output of
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"` right after usage.sh's output, so the line reads
+   `… · cost: <usage.sh output> · time: …`. When `clock.sh` exits non-zero, write ` · time: unavailable`
+   there instead, never an estimate.
+   Add the `| Owner | <login> |` row, the login step 3's `user whoami` printed, to
    the header table, after `| Branch |`, in the dossier it drafts.
    <!-- rule: init-09 -->
    Commit `.codeo/.gitignore`, `.codeo/<N>/init.md`, and any adopted `issue.md` there, staged by
@@ -494,6 +502,10 @@ is the container the message names.
     lock exists is told by the script's own `lock: took the lock for #<N> on <branch>` or
     `lock already taken: …` line, because some TODOs (a volume or sandbox name it could not read) are
     printed after the lock was written; the closing block below names the recovery for each case.
+    Immediately above the closing block print the output of
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot; an exit that wrote no Log line takes a snapshot right
+    before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
+    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`. Exits that write no time part and print no tables, and take no snapshot: a stop that writes no Log line (a question, gate or role-guard stop before step 9's first Log line or a resume's line, and a lock stop). A resume writes its Log line with the time part (step 6, sub-step 3) and prints the tables. The `agy map` line is not an exit: it is written after step 9's snapshot, carries the cost part only, and its run time falls after the snapshot (docs/clock.md, Limits).
     With the lock taken and no TODO, `/codeo:plan` runs next in this same session, and the closing block
     (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) has a reviewed plan as its goal and
     `/codeo:plan` as its first step (with a host workflow, the step that opens the checkout it

@@ -1,0 +1,10 @@
+# codeo host record
+captured=2026-12-11T00:00:00Z
+source=host-command
+host_name=devbox
+host_user=n
+host_os=Linux 6.5.0
+host_arch=x86_64
+host_cpus=8
+host_memory=16 GiB
+engine=Docker Engine 27.3.1

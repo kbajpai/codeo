@@ -218,7 +218,7 @@ _Pending — written at the hand-off._
 
 ## Log
 
-- 2026-03-04 — Q1-Q2 raised · cost: codeo 1.0.14 · 14m · fable-5-2 96k in + 1.2M cached / 18k out · sonnet-5-5 41k in + 380k cached / 4k out
+- 2026-03-04 — Q1-Q2 raised · cost: codeo 1.0.14 · 14m · fable-5-2 96k in + 1.2M cached / 18k out · sonnet-5-5 41k in + 380k cached / 4k out · time: model 4m12s · tools 1m05s · network 0m38s · engineer 6m40s · idle 0m00s · wall 12m35s · on linux-x86_64
 ```
 
 - `## Where this stands` is rewritten each round; it is the skill's own summary of what it has
@@ -234,7 +234,7 @@ _Pending — written at the hand-off._
 - `## Log` gets one line per invocation, appended and never edited: the date, what the invocation
   did, then ` · cost: ` and the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" <skill>`
   — it opens with `codeo <version> · `, the version of the codeo that wrote the line, then elapsed minutes, then one `<model> <fresh> in + <cached> cached / <out> out` group per model,
-  all separated by ` · ` — or `cost: unavailable` when the script cannot run. The newest `codeo <version>`
+  all separated by ` · ` — or `cost: unavailable` when the script cannot run. The five skills that do the work then append the time part, ` · time: model 4m12s · tools 1m05s · network 0m38s · engineer 6m40s · idle 0m00s · wall 12m35s · on linux-x86_64`, the output of `clock.sh log` (` · time: unavailable` when `clock.sh` cannot run). `codeo <version>` stays first after `cost: `, the clock part comes last, and `clock.sh run` reads it back; [the clock](clock.md#the-log-time-part) has its format. Exits without a clock (the list in [the clock](clock.md#exits-without-a-clock), which names them skill by skill) are the role-guard and lock stops and init's stops before a Log line: they write no Log line and print no tables. Every other exit, every skill's question stop and `/codeo:qc`'s and `/codeo:close`'s overlap stops included, writes the time part, as the example line above does for a question stop. The newest `codeo <version>`
   across an issue's Log lines is the newest codeo to have worked it. `handoff.md` has the rule.
 
 ## The owner

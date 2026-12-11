@@ -11,9 +11,12 @@
 #       reason on stderr and exits non-zero. The repository is repo.owner/repo.name from the
 #       project's .codeo/config.json.
 #
-#   Verbs: issue view|assignee-add|assignee-remove|search|list-all, issue-types (prints nothing
+#   Verbs: issue view|assignee-add|assignee-remove|search|list-all|comment|comments|create|list-label, issue-types (prints nothing
 #   when the owner is a user, who has none), user login|whoami (whoami: <login><TAB><type>, a person only),
 #   pr list-for-branch|view|get|files|reviews|comments|review-comments|checks|create [--draft]|comment
+#   (issue comment <N> <body-file> prints nothing; issue comments <N> and issue list-label <label>
+#   print one compact JSON object per line; issue create <title> <body-file> [label...] prints
+#   {number,html_url}; bodies always come from a file),
 #   (files <N>: the changed paths, one per line), run list,
 #   workflow dispatch <workflow-file> <ref> (prints nothing on success; the ref must carry the
 #   workflow file and the caller needs `actions: write`), label list | label create <name>
@@ -142,6 +145,35 @@ case $group in
                 out=$(gh api -X GET "repos/$repo/issues" -f state=all --paginate \
                     -q '.[] | select(.pull_request == null) | {number,title,state,body}') \
                     || die "issue list failed"
+                [[ -z $out ]] || printf '%s\n' "$out"
+                ;;
+            comment)
+                n=${1:?issue number}; body_file=${2:?body file}
+                gh api -X POST "repos/$repo/issues/$n/comments" -F "body=@$body_file" >/dev/null \
+                    || die "issue comment $n: POST failed"
+                ;;
+            comments)
+                n=${1:?issue number}
+                out=$(gh api -X GET "repos/$repo/issues/$n/comments" --paginate \
+                    -q '.[] | {id,body,created_at,user:.user.login}') \
+                    || die "issue comments $n: GET failed"
+                [[ -z $out ]] || printf '%s\n' "$out"
+                ;;
+            create)
+                title=${1:?title}; body_file=${2:?body file}; shift 2
+                labels=()
+                for l in "$@"; do labels+=(-f "labels[]=$l"); done
+                # Captured, then printed, like pr create: a failed POST's error body stays off stdout.
+                out=$(gh api -X POST "repos/$repo/issues" -f "title=$title" -F "body=@$body_file" \
+                    ${labels[@]+"${labels[@]}"} -q '{number,html_url}') \
+                    || die "issue create: POST failed"
+                printf '%s\n' "$out"
+                ;;
+            list-label)
+                label=${1:?label}
+                out=$(gh api -X GET "repos/$repo/issues" -f state=all -f "labels=$label" --paginate \
+                    -q '.[] | select(.pull_request == null) | {number,title,state}') \
+                    || die "issue list-label $label: GET failed"
                 [[ -z $out ]] || printf '%s\n' "$out"
                 ;;
             *) die "unknown issue subcommand: $sub" ;;
@@ -316,6 +348,6 @@ case $group in
         esac
         ;;
     *)
-        die "usage: github.sh issue view|assignee-add|assignee-remove|search|list-all | issue-types | user login | pr list-for-branch|view|get|files|reviews|comments|review-comments|checks|create|comment | run list | workflow dispatch | label list|create | ref put|delete"
+        die "usage: github.sh issue view|assignee-add|assignee-remove|search|list-all|comment|comments|create|list-label | issue-types | user login | pr list-for-branch|view|get|files|reviews|comments|review-comments|checks|create|comment | run list | workflow dispatch | label list|create | ref put|delete"
         ;;
 esac
