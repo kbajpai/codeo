@@ -1,7 +1,7 @@
 # Development image: Ubuntu with git, jq, gh and Claude Code, running as the non-root user dev. It is
 # stack-neutral on purpose: no language runtimes, SDKs or cloud CLIs. Add yours in the "Project toolchain"
 # section below, and nowhere else, so an update of this template stays a small diff.
-# Every download in this file is pinned and checked: the pins are the ARG lines (UBUNTU_DIGEST, GH_KEY_FINGERPRINTS, ...).
+# Every download in this file is pinned and checked: the pins are the ARG lines (UBUNTU_DIGEST, GH_APT_FINGERPRINTS, ...).
 # Overriding one with --build-arg is only for proving that a build fails when a pin is wrong; never to move a pin.
 # To move a pin, change the ARG line itself.
 ARG UBUNTU_DIGEST=sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
@@ -19,11 +19,11 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # gh comes from GitHub's own apt repository; Ubuntu's package lags behind.
-ARG GH_KEY_FINGERPRINTS=2C6106201985B60E6C7AC87323F3D4EA75716059,7F38BBB59D064DBCB3D84D725612B36462313325
+ARG GH_APT_FINGERPRINTS=2C6106201985B60E6C7AC87323F3D4EA75716059,7F38BBB59D064DBCB3D84D725612B36462313325
 RUN install -d -m 0755 /etc/apt/keyrings \
     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /tmp/gh-keyring.gpg \
     && fp="$(gpg --show-keys --with-colons /tmp/gh-keyring.gpg | awk -F: '$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}' | LC_ALL=C sort | paste -sd,)" \
-    && { [ "$fp" = "${GH_KEY_FINGERPRINTS}" ] || { echo "gh keyring: fingerprints are ${fp}, expected ${GH_KEY_FINGERPRINTS}" >&2; exit 1; }; } \
+    && { [ "$fp" = "${GH_APT_FINGERPRINTS}" ] || { echo "gh keyring: fingerprints are ${fp}, expected ${GH_APT_FINGERPRINTS}" >&2; exit 1; }; } \
     && install -m 0644 /tmp/gh-keyring.gpg /etc/apt/keyrings/githubcli-archive-keyring.gpg \
     && rm -f /tmp/gh-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \

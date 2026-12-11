@@ -23,7 +23,7 @@ set -euo pipefail
 
 PINS_ROOT=${PINS_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
 
-readonly PIN_NAMES=(UBUNTU_DIGEST GH_KEY_FINGERPRINTS CLAUDE_VERSION CLAUDE_SHA256_AMD64 CLAUDE_SHA256_ARM64
+readonly PIN_NAMES=(UBUNTU_DIGEST GH_APT_FINGERPRINTS CLAUDE_VERSION CLAUDE_SHA256_AMD64 CLAUDE_SHA256_ARM64
     AGY_URL_AMD64 AGY_SHA512_AMD64 AGY_URL_ARM64 AGY_SHA512_ARM64)
 
 usage_error() { echo "usage: pins.sh check | refresh [--accept-key]" >&2; exit 2; }
@@ -47,7 +47,7 @@ pin_ok() {
     local name=$1 value=$2 sorted
     case "$name" in
         UBUNTU_DIGEST) [[ $value =~ ^sha256:[0-9a-f]{64}$ ]] ;;
-        GH_KEY_FINGERPRINTS)
+        GH_APT_FINGERPRINTS)
             [[ $value =~ ^[0-9A-F]{40}(,[0-9A-F]{40})*$ ]] || return 1
             sorted=$(printf '%s\n' "${value//,/$'\n'}" | LC_ALL=C sort -u | paste -sd,)
             [[ $sorted == "$value" ]] ;;
@@ -205,8 +205,8 @@ fetch_gh_key() {
     local ring="$tmp/gh-keyring.gpg" fps
     get https://cli.github.com/packages/githubcli-archive-keyring.gpg -o "$ring" || return 1
     fps=$(gpg --show-keys --with-colons "$ring" 2>/dev/null | key_fingerprints | LC_ALL=C sort -u | paste -sd,) || fps=""
-    pin_ok GH_KEY_FINGERPRINTS "$fps" || { echo "pins: cannot read the gh keyring's fingerprints: [$fps]"; return 1; }
-    NEW[GH_KEY_FINGERPRINTS]=$fps
+    pin_ok GH_APT_FINGERPRINTS "$fps" || { echo "pins: cannot read the gh keyring's fingerprints: [$fps]"; return 1; }
+    NEW[GH_APT_FINGERPRINTS]=$fps
 }
 
 # Temp files made beside the Dockerfiles; the EXIT trap removes whatever is left of them.
@@ -271,8 +271,8 @@ refresh() {
         esac
         LINE[$name]="pins: $name $first_old -> $new$note"
     done
-    if [[ ${LINE[GH_KEY_FINGERPRINTS]} != *" unchanged" && $accept -eq 0 ]]; then
-        echo "${LINE[GH_KEY_FINGERPRINTS]}"
+    if [[ ${LINE[GH_APT_FINGERPRINTS]} != *" unchanged" && $accept -eq 0 ]]; then
+        echo "${LINE[GH_APT_FINGERPRINTS]}"
         echo "pins: the gh apt key changed; read it, then run refresh --accept-key"
         exit 1
     fi

@@ -170,7 +170,7 @@ codeo downloads several things it does not check against a published fingerprint
 What is pinned:
 
 - The base image, by digest: `UBUNTU_DIGEST` holds the digest of the `26.04` tag's index, so one value serves `amd64` and `arm64`, and the first `FROM` line is `FROM ubuntu:26.04@${UBUNTU_DIGEST}`.
-- The `gh` keyring, by fingerprint: `GH_KEY_FINGERPRINTS` lists the primary-key fingerprints the keyring may hold; the build fetches the keyring, compares its fingerprints with the list, and trusts it only when they are equal.
+- The `gh` keyring, by fingerprint: `GH_APT_FINGERPRINTS` lists the primary-key fingerprints the keyring may hold; the build fetches the keyring, compares its fingerprints with the list, and trusts it only when they are equal.
 - Claude Code, by version and checksum: `CLAUDE_VERSION` and one SHA256 per architecture (`CLAUDE_SHA256_AMD64`, `CLAUDE_SHA256_ARM64`).
 - agy, by URL and checksum: one URL (`AGY_URL_AMD64`, `AGY_URL_ARM64`) and one SHA512 (`AGY_SHA512_AMD64`, `AGY_SHA512_ARM64`) per architecture.
 - The sandbox image, by digest: `.sbx/claude-image` holds one line, `docker.io/sbx/claude@sha256:<64 hex digits>`, and `codeo-sandbox.sh` refuses any other line.

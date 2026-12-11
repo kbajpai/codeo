@@ -164,7 +164,7 @@ dockerfile_is_ubuntu_2604_with_the_tools() {
 dockerfile_trusts_the_gh_key_only_after_comparing_fingerprints() {
     local code awk_prog show_line install_line
     code=$(dockerfile_code) || { fail 'Dockerfile is missing or unreadable'; return 0; }
-    grep -qE '^ARG GH_KEY_FINGERPRINTS=([0-9A-F]{40})(,[0-9A-F]{40})*$' <<<"$code" || fail 'no ARG GH_KEY_FINGERPRINTS of comma-separated 40-hex fingerprints'
+    grep -qE '^ARG GH_APT_FINGERPRINTS=([0-9A-F]{40})(,[0-9A-F]{40})*$' <<<"$code" || fail 'no ARG GH_APT_FINGERPRINTS of comma-separated 40-hex fingerprints'
     grep -qF -- '-o /tmp/gh-keyring.gpg' <<<"$code" || fail 'the gh key is not downloaded to /tmp/gh-keyring.gpg'
     if grep -qF -- '-o /etc/apt/keyrings/githubcli-archive-keyring.gpg' <<<"$code"; then
         fail 'the gh key is downloaded straight into the trusted keyring'

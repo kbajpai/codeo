@@ -9,7 +9,7 @@ plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 pins="$plugin_root/tools/pins.sh"
 template=templates/containers/.devcontainer/Dockerfile
 dockerfiles=("$template" .devcontainer/Dockerfile examples/csharp-angular/.devcontainer/Dockerfile)
-pin_names=(UBUNTU_DIGEST GH_KEY_FINGERPRINTS CLAUDE_VERSION CLAUDE_SHA256_AMD64 CLAUDE_SHA256_ARM64
+pin_names=(UBUNTU_DIGEST GH_APT_FINGERPRINTS CLAUDE_VERSION CLAUDE_SHA256_AMD64 CLAUDE_SHA256_ARM64
     AGY_URL_AMD64 AGY_SHA512_AMD64 AGY_URL_ARM64 AGY_SHA512_ARM64)
 
 scratch_base=$(mktemp -d)
@@ -85,7 +85,7 @@ for name in "${pin_names[@]}"; do
 done
 
 case_desc=check_names_a_malformed_pin
-for name in UBUNTU_DIGEST GH_KEY_FINGERPRINTS AGY_URL_AMD64; do
+for name in UBUNTU_DIGEST GH_APT_FINGERPRINTS AGY_URL_AMD64; do
     root=$(scratch_root)
     sed -i "s|^ARG $name=.*|ARG $name=x|" "$root/$template"
     run_check "$root" check
@@ -96,10 +96,10 @@ fp_a=2C6106201985B60E6C7AC87323F3D4EA75716059
 fp_b=7F38BBB59D064DBCB3D84D725612B36462313325
 for list in "$fp_b,$fp_a" "$fp_a,$fp_a"; do
     root=$(scratch_root)
-    for f in "${dockerfiles[@]}"; do sed -i "s|^ARG GH_KEY_FINGERPRINTS=.*|ARG GH_KEY_FINGERPRINTS=$list|" "$root/$f"; done
+    for f in "${dockerfiles[@]}"; do sed -i "s|^ARG GH_APT_FINGERPRINTS=.*|ARG GH_APT_FINGERPRINTS=$list|" "$root/$f"; done
     run_check "$root" check
     assert_eq "[$list] status" 1 "$status"
-    assert_line "[$list] path and name" "$template" GH_KEY_FINGERPRINTS "$out"
+    assert_line "[$list] path and name" "$template" GH_APT_FINGERPRINTS "$out"
 done
 
 case_desc=check_names_a_pin_that_differs_between_files
@@ -470,7 +470,7 @@ assert_not_contains "section" "Pinning the rest is a separate piece of work" "$s
 
 case_desc=installing_md_says_what_is_pinned
 sec=$(awk 'index($0, "What is pinned") == 1 {on=1} on && /^## / {exit} on' "$plugin_root/docs/installing.md")
-for s in UBUNTU_DIGEST GH_KEY_FINGERPRINTS CLAUDE_VERSION 'tools/pins.sh refresh' '```mermaid'; do
+for s in UBUNTU_DIGEST GH_APT_FINGERPRINTS CLAUDE_VERSION 'tools/pins.sh refresh' '```mermaid'; do
     assert_contains "pinned section" "$s" "$sec"
 done
 
