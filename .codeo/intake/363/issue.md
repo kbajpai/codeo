@@ -1,8 +1,8 @@
-# Issue #0 — issue
+# Issue #363 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/363 |
 | Branch | none |
 | Updated | 2026-12-11 |
 
@@ -26,4 +26,4 @@ Proposed: no Issue Type, labels bug, priority: medium (the suite is the gate and
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #363 with labels bug, priority: medium. No agy review requested.
