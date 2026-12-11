@@ -454,9 +454,9 @@ run() {
                 "$repo_top"/*) refuse "$f" "a spec-test input must be a copy outside the repository" ;;
             esac
             # Any work tree (another repository, a linked worktree, a submodule) counts, not only this one.
-            # Only "not a git repository" counts as outside; any other git failure (a safe.directory refusal,
+            # Only "not a git repository" (git run with LC_ALL=C, so its words are the English ones) counts as outside; any other git failure (a safe.directory refusal,
             # a path inside a .git directory) means it could not be checked, which is a refusal too.
-            if gerr=$(git -C "$(dirname -- "$real")" rev-parse --show-toplevel 2>&1 > /dev/null); then
+            if gerr=$(LC_ALL=C git -C "$(dirname -- "$real")" rev-parse --show-toplevel 2>&1 > /dev/null); then
                 refuse "$f" "a spec-test input must be a copy outside the repository"
             elif [[ "$gerr" != *"not a git repository"* ]]; then
                 refuse "$f" "a spec-test input cannot be checked: git could not say whether it is in a work tree"
