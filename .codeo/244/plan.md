@@ -89,4 +89,4 @@ _Pending — written at the hand-off._
 
 ## Log
 
-- 2026-12-11 — Q1-Q5 raised · cost: codeo 1.1.0 · 12m · fable-5-2 plan session
+- 2026-12-11 — Q1-Q5 raised · cost: codeo 1.1.0 · 3m · fable-5-2 7k in + 253k cached / 2k out · sonnet-5-5 132k in + 901k cached / 17k out
