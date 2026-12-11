@@ -105,7 +105,7 @@ t_the_stub_keeps_the_pid_of_the_sleep() {
     started+=("$p")
     await_exec "$p"
     local args
-    args=$(ps -o args= -p "$p")
+    args=$(ps -o args= -p "$p" 2>/dev/null) || args=""
     [[ "$(command_of "$p")" == sleep ]] || fail "pid $p runs '$args', want a command whose first word is sleep"
     grep -qx "$p" "$scratch/ledger" || fail "ledger does not hold $p"
     [[ "$args" == *"sleep 30" ]] || fail "pid $p runs '$args', want a command ending in 'sleep 30'"

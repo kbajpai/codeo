@@ -32,7 +32,7 @@ bash tests/run.sh [pattern]   # runs tests/*.test.sh whose name contains the pat
 
 Tests run under `set -euo pipefail`, so a producer piped into `grep -q` dies of SIGPIPE when the match comes early, and the pipeline fails on a loaded machine. A test writes `grep -q X <(producer)` or `grep -q X <<<"$v"`, and `tests/pipefail-safe.test.sh` fails a test statement whose pipeline ends in `grep -q`, `--quiet` or `--silent`. A test that bounds elapsed time uses a bound well above its idle time and well below the stall it catches, so load cannot trip it.
 
-A test that checks a run left no process behind counts the processes that run started, never the machine's: `tests/run.sh` runs files in parallel, so another file's `sleep` is always in the process table. The test puts the stub from `tests/fixtures/sleep-ledger.sh` first on the `PATH` of the script under test and reads the ledger with `sleep_ledger_left`; `tests/home-launch.test.sh` is the example.
+A test that checks a run left no process behind counts the processes that run started, never the machine's: `tests/run.sh` runs files in parallel, so another file's `sleep` is always in the process table. The test writes the stub from `tests/fixtures/sleep-ledger.sh` with `sleep_ledger_install <bin-dir> <ledger>`, puts that directory on the `PATH` of the script under test ahead of the system programs, and reads the ledger with `sleep_ledger_left`; `tests/home-launch.test.sh` is the example.
 
 A case that must not see a host `agy` (or another program) builds its `PATH` with `tests/fixtures/path-without.sh`, which hides the named programs from the host's real directories without writing a system path into the test; no test calls a real `agy`. It is the form for a program the caller's own `PATH` supplies.
 
