@@ -1,4 +1,11 @@
-# Close — #338
+# Issue #338 — close
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/338 |
+| Branch | `fix/338-tests-home-launch-test-sh` |
+| Owner | kbajpai |
+| Updated | 2026-12-11 |
 
 ## Where this stands
 
