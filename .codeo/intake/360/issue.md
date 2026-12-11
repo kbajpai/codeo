@@ -1,8 +1,8 @@
-# Issue #0 — issue
+# Issue #360 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/360 |
 | Branch | none |
 | Updated | 2026-12-11 |
 
@@ -42,4 +42,4 @@ Proposed: no Issue Type, labels enhancement, agy, priority: low (polish; typing 
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #360 with labels enhancement, agy, priority: low. No agy review requested.
