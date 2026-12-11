@@ -48,15 +48,26 @@ stop() {
     wait "$1" 2>/dev/null || true
 }
 
-# await_exec <pid>: wait (up to 5s) until the stub has appended its pid and exec'd the real sleep.
+# command_of <pid>: print the basename of the first word of the pid's command line ("" when gone).
+command_of() {
+    local args first
+    args=$(ps -o args= -p "$1" 2>/dev/null) || args=""
+    first=${args#"${args%%[![:space:]]*}"}
+    first=${first%%[[:space:]]*}
+    echo "${first##*/}"
+}
+
+# await_exec <pid>: wait (up to 5s) until the stub has appended its pid to the ledger and exec'd the
+# real sleep (the command's first word is sleep, not the stub's bash).
 await_exec() {
-    local i args
+    local i
     for ((i = 0; i < 100; i++)); do
-        args=$(ps -o args= -p "$1" 2>/dev/null) || args=""
-        [[ "$args" == *"sleep 30" ]] && return 0
+        if grep -qx "$1" "$scratch/ledger" && [[ "$(command_of "$1")" == sleep ]]; then
+            return 0
+        fi
         sleep 0.05
     done
-    fail "pid $1 never became 'sleep 30'"
+    fail "pid $1 never became a sleep listed in the ledger"
 }
 
 t_a_sleep_it_did_not_start_is_not_counted() {
@@ -95,6 +106,7 @@ t_the_stub_keeps_the_pid_of_the_sleep() {
     await_exec "$p"
     local args
     args=$(ps -o args= -p "$p")
+    [[ "$(command_of "$p")" == sleep ]] || fail "pid $p runs '$args', want a command whose first word is sleep"
     grep -qx "$p" "$scratch/ledger" || fail "ledger does not hold $p"
     [[ "$args" == *"sleep 30" ]] || fail "pid $p runs '$args', want a command ending in 'sleep 30'"
     stop "$p"
