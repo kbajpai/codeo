@@ -431,6 +431,87 @@ assert_eq "lines" 1 "$(wc -l <<<"$gerr")"
 assert_eq "message" "clock.sh: github.sh issue list-label benchmark failed" "$gerr"
 rm -f "$scratch_root/ghfix/fail"
 
+# bench: a stub gh that logs every call, answers label list, and copies the body file of a create.
+bench_doc="$plugin_root/docs/benchmark-issue.md"
+bench_log="$scratch_root/bench.log"
+cat >"$scratch_root/ghbin/gh" <<'STUB'
+#!/usr/bin/env bash
+shift
+args=("$@")
+printf '%s\n' "${args[*]}" >>"$GH_LOG"
+for a in "${args[@]}"; do
+    case $a in body=@*) cp "${a#body=@}" "$GH_LOG.body.$(grep -c 'POST repos/acme/widgets/issues ' "$GH_LOG")" ;; esac
+done
+case "${args[*]}" in
+    *"repos/acme/widgets/labels"*"-X POST"*|*"-X POST repos/acme/widgets/labels"*) ;;
+    *"repos/acme/widgets/labels"*) cat "$GH_LABELS" ;;
+    *"-X POST repos/acme/widgets/issues "*) n=$(grep -c 'POST repos/acme/widgets/issues ' "$GH_LOG"); echo "{\"number\":$((40 + n)),\"html_url\":\"u\"}" ;;
+esac
+STUB
+chmod +x "$scratch_root/ghbin/gh"
+gh_bench() { (cd "$gh_root" && PATH="$scratch_root/ghbin:$PATH" GH_LOG="$bench_log" GH_LABELS="$scratch_root/labels.txt" "$clock" bench "$@"); }
+# bench_reset: empties the stub's log and body copies.
+bench_reset() { rm -f "$bench_log" "$bench_log".body.*; : >"$bench_log"; }
+doc_body=$(sed -n '/^<!-- benchmark-body:start -->$/,/^<!-- benchmark-body:end -->$/p' "$bench_doc" | sed '1d;$d')
+
+case_desc=clock_bench_doc_regions_parse
+assert_eq "title" "Add a hello script and its test" "$(awk '/^## Title$/{f=1;next} f&&NF{print;exit}' "$bench_doc")"
+assert_eq "body first line" "### Description" "$(head -n1 <<<"$doc_body")"
+for want in 'codeo-benchmark/hello.sh' 'codeo-benchmark/hello.test.sh' 'bash codeo-benchmark/hello.test.sh' '### Description' '### Motivation / Context' '### Key Requirements' '### Acceptance Criteria' '- [ ]'; do
+    grep -qF -- "$want" <<<"$doc_body" || assert_eq "body has $want" yes no
+done
+if grep -qiE 'cost|price|money|dollar|\$|usd|€|£' <<<"$doc_body"; then assert_eq "body has no money wording" none found; fi
+
+case_desc=clock_bench_files_labelled_issue_and_prints_its_number
+bench_reset; printf '%s\n' bug >"$scratch_root/labels.txt"
+bout=$(gh_bench 2>"$scratch_root/bench.err")
+assert_eq "stdout is the number" 41 "$bout"
+assert_eq "stderr empty" "" "$(cat "$scratch_root/bench.err")"
+post=$(grep 'POST repos/acme/widgets/issues ' "$bench_log")
+grep -qF 'title=Add a hello script and its test' <<<"$post" || assert_eq "title in POST" yes no
+grep -qF 'labels[]=benchmark' <<<"$post" || assert_eq "label in POST" yes no
+assert_eq "body file equals the doc's body region" "$doc_body" "$(cat "$bench_log.body.1")"
+assert_eq "label created when absent" 1 "$(grep -c 'POST repos/acme/widgets/labels' "$bench_log")"
+grep -qF 'name=benchmark' "$bench_log" || assert_eq "label name" yes no
+
+case_desc=clock_bench_skips_label_create_when_present_and_files_a_second_issue
+bench_reset; printf '%s\n' bug benchmark >"$scratch_root/labels.txt"
+b1=$(gh_bench); b2=$(gh_bench)
+assert_eq "first" 41 "$b1"
+assert_eq "second is a new issue" 42 "$b2"
+assert_eq "no label create" 0 "$(grep -c 'POST repos/acme/widgets/labels' "$bench_log")"
+assert_eq "two issues filed" 2 "$(grep -c 'POST repos/acme/widgets/issues ' "$bench_log")"
+
+case_desc=clock_bench_dry_run_prints_text_and_calls_nothing
+bench_reset
+dry=$(gh_bench --dry-run)
+assert_eq "log stays empty" 0 "$(wc -c <"$bench_log")"
+assert_eq "title first" "Add a hello script and its test" "$(head -n1 <<<"$dry")"
+grep -qF 'bash codeo-benchmark/hello.test.sh' <<<"$dry" || assert_eq "body printed" yes no
+
+case_desc=clock_bench_failed_label_step_is_one_line_and_files_nothing
+bench_reset; rm -f "$scratch_root/labels.txt"
+berr=$(gh_bench 2>&1 >/dev/null) && rc=0 || rc=$?
+assert_eq "exit" 1 "$rc"
+assert_eq "lines" 1 "$(wc -l <<<"$berr")"
+assert_eq "no issue filed" 0 "$(grep -c 'POST repos/acme/widgets/issues ' "$bench_log")"
+
+case_desc=clock_bench_ill_formed_doc_is_one_line
+mkdir -p "$scratch_root/fake/scripts" "$scratch_root/fake/lib" "$scratch_root/fake/docs"
+cp "$clock" "$scratch_root/fake/scripts/clock.sh"; cp -r "$plugin_root"/lib/. "$scratch_root/fake/lib/"
+for variant in missing notitle emptybody; do
+    case $variant in
+        missing) rm -f "$scratch_root/fake/docs/benchmark-issue.md" ;;
+        notitle) printf '%s\n' 'x' '<!-- benchmark-body:start -->' 'b' '<!-- benchmark-body:end -->' >"$scratch_root/fake/docs/benchmark-issue.md" ;;
+        emptybody) printf '%s\n' '## Title' '' 't' '<!-- benchmark-body:start -->' '<!-- benchmark-body:end -->' >"$scratch_root/fake/docs/benchmark-issue.md" ;;
+    esac
+    bench_reset
+    berr=$(cd "$gh_root" && PATH="$scratch_root/ghbin:$PATH" GH_LOG="$bench_log" "$scratch_root/fake/scripts/clock.sh" bench 2>&1) && rc=0 || rc=$?
+    assert_eq "$variant exit" 1 "$rc"
+    assert_eq "$variant message" "clock.sh: benchmark issue text not found in $scratch_root/fake/scripts/../docs/benchmark-issue.md" "$berr"
+    assert_eq "$variant no calls" 0 "$(wc -c <"$bench_log")"
+done
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2
     exit 1

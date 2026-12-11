@@ -1,0 +1,58 @@
+# The benchmark issue
+
+> **Status:** current. `clock.sh bench` files the issue below on the repository it runs in; the run recipe and the issue text live here and nowhere else.
+
+The benchmark issue is a fixed, throwaway task that is identical on every machine. Running it through the workflow on several machines gives runs that can be put side by side with `clock.sh compare`. It depends on no repository state and no particular project, so any project that has installed codeo can run it.
+
+## Contents
+
+| Section | What it covers |
+|---|---|
+| [What it is for](#what-it-is-for) | Why a fixed task, and what the numbers mean |
+| [Running it on a machine](#running-it-on-a-machine) | The recipe, from filing the issue to abandoning it |
+| [The issue text](#the-issue-text) | The title and body `clock.sh bench` files |
+
+## What it is for
+
+Two machines running different work cannot be compared. The benchmark gives each one the same small task, so the difference between their runs is the machine: model time, tool time and network time. Engineer wait and idle depend on the person, so `clock.sh compare` shows them apart and does not compare them. The numbers only mean something when the same model and network conditions are used for every run.
+
+`docs/clock.md` describes the clock itself.
+
+## Running it on a machine
+
+1. File a fresh issue: `bash scripts/clock.sh bench`. It makes sure the `benchmark` label exists, files the issue with it and prints the new issue number. `bash scripts/clock.sh bench --dry-run` prints the title and body and files nothing.
+2. Run the workflow on it, one step after another: `/codeo:init #<N>`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc`.
+3. Run `/codeo:close` and answer abandon. Nothing merges. Close posts the workflow total on the issue, as a comment that holds the run's record.
+4. On any machine, `bash scripts/clock.sh compare` reads the records from the issues labelled `benchmark` and compares the machines.
+
+Every run files its own issue, so a second run on the same machine is another issue, and compare averages the runs of one machine.
+
+## The issue text
+
+`clock.sh bench` reads the two regions below: the line after `## Title` is the title, and the lines between the two comment markers are the body.
+
+## Title
+
+Add a hello script and its test
+
+<!-- benchmark-body:start -->
+### Description
+
+Add a small shell script that prints one fixed line, and a test that runs it and checks the output. Both files go in a new directory `codeo-benchmark/` at the top of the repository.
+
+### Motivation / Context
+
+This is a fixed task used to time the workflow on different machines. It is the same everywhere, needs nothing from the project it runs in, and is abandoned after the run, so it is never merged.
+
+### Key Requirements
+
+- Create `codeo-benchmark/hello.sh`. It prints exactly the line `hello, benchmark` and exits 0.
+- Create `codeo-benchmark/hello.test.sh`. It runs `hello.sh`, exits 0 only if the output is exactly `hello, benchmark`, and exits non-zero otherwise.
+- Use plain bash and no dependency. Do not touch the project's own suites, configuration or any other file.
+
+### Acceptance Criteria
+
+- [ ] `codeo-benchmark/hello.sh` exists, prints exactly `hello, benchmark` and exits 0.
+- [ ] `codeo-benchmark/hello.test.sh` exists, runs `hello.sh` and exits 0 only when the output matches.
+- [ ] `bash codeo-benchmark/hello.test.sh` exits 0.
+<!-- benchmark-body:end -->

@@ -52,6 +52,12 @@
 #       how many; a bucket unmeasured in any of a machine's runs is `unmeasured` for it. Compared: model,
 #       tools, network and their total. Engineer wait and idle follow in a "not compared" table. Records with
 #       no clocked time, and comments without a readable record, are skipped with one stderr line each.
+#
+#   clock.sh bench [--dry-run]
+#       Files the fixed benchmark issue (title and body read from docs/benchmark-issue.md next to this script)
+#       through github.sh with the `benchmark` label, creating the label when it is missing, and prints the new
+#       issue number. A failed label step is an error and no issue is filed. --dry-run prints the title and the
+#       body and calls no github.sh verb. Run the workflow on the issue, then compare. See docs/benchmark-issue.md.
 set -euo pipefail
 
 die() { echo "clock.sh: $*" >&2; exit 1; }
@@ -406,7 +412,41 @@ if [[ ${1:-} == compare ]]; then
     exit 0
 fi
 
-[[ ${1:-} == snap ]] || die "usage: clock.sh snap <skill> [--since <ISO-8601>] | log <snap-file|-> | table <snap-file|-> | run <N> [--dir <path>] | compare [--label <label>] [--file <comment-file>...]"
+if [[ ${1:-} == bench ]]; then
+    dry=0
+    case ${2:-} in
+        '') ;;
+        --dry-run) dry=1 ;;
+        *) die "usage: clock.sh bench [--dry-run]" ;;
+    esac
+    [[ $# -le 2 ]] || die "usage: clock.sh bench [--dry-run]"
+    doc=$(dirname "${BASH_SOURCE[0]}")/../docs/benchmark-issue.md
+    title='' body=''
+    if [[ -r $doc ]]; then
+        title=$(awk '/^## Title[[:space:]]*$/ {f=1; next} f && NF {sub(/\r$/, ""); print; exit}' "$doc")
+        body=$(awk '/^<!-- benchmark-body:start -->[[:space:]]*$/ {f=1; next} /^<!-- benchmark-body:end -->[[:space:]]*$/ {f=0} f {sub(/\r$/, ""); print}' "$doc")
+    fi
+    [[ -n $title && -n ${body//[[:space:]]/} ]] || die "benchmark issue text not found in $doc"
+    if ((dry)); then
+        printf '%s\n\n%s\n' "$title" "$body"
+        exit 0
+    fi
+    gh_sh=$(dirname "${BASH_SOURCE[0]}")/github.sh
+    body_file=$(mktemp)
+    trap 'rm -f "$body_file"' EXIT
+    printf '%s\n' "$body" >"$body_file"
+    labels=$(bash "$gh_sh" label list 2>/dev/null) || die "github.sh label list failed"
+    if ! grep -qxF benchmark <<<"$labels"; then
+        bash "$gh_sh" label create benchmark >/dev/null 2>&1 || die "github.sh label create benchmark failed"
+    fi
+    created=$(bash "$gh_sh" issue create "$title" "$body_file" benchmark 2>/dev/null) || die "github.sh issue create failed"
+    number=$(jq -r '.number // empty' <<<"$created" 2>/dev/null) || number=
+    [[ $number =~ ^[0-9]+$ ]] || die "github.sh issue create gave no issue number"
+    echo "$number"
+    exit 0
+fi
+
+[[ ${1:-} == snap ]] || die "usage: clock.sh snap <skill> [--since <ISO-8601>] | log <snap-file|-> | table <snap-file|-> | run <N> [--dir <path>] | compare [--label <label>] [--file <comment-file>...] | bench [--dry-run]"
 skill=${2:-}
 [[ -n $skill ]] || die "name the skill: clock.sh snap <skill> [--since <ISO-8601>]"
 since=
