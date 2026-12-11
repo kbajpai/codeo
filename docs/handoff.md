@@ -546,7 +546,7 @@ without it is a data point lost. If the script cannot find the invocation (a res
 `--since <ISO-8601>`; if it cannot run at all, write `cost: unavailable` and why, never an estimate.
 The five skills that do the work (`init`, `plan`, `implement`, `qc`, `close`) append one more part after the cost output, ` · time: ` and
 the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log <snapshot>`: the five buckets, the wall time and the machine tag.
-When `clock.sh` cannot run, the line ends ` · time: unavailable`, never an estimate. [The clock](clock.md) has the format. Exits without a clock (the list in [the clock](clock.md#exits-without-a-clock), which names them skill by skill) write the cost part only, or no Log line, and print no tables. Every other exit, `/codeo:qc`'s and `/codeo:close`'s question and overlap stops included, writes the time part and prints the tables.
+When `clock.sh` cannot run, the line ends ` · time: unavailable`, never an estimate. [The clock](clock.md) has the format. Exits without a clock (the list in [the clock](clock.md#exits-without-a-clock), which names them skill by skill) are the role-guard and lock stops and init's stops before a Log line: they write no Log line and print no tables. Every other exit, every skill's question stop and `/codeo:qc`'s and `/codeo:close`'s overlap stops included, writes the time part and prints the tables.
 
 ## A hand-off
 

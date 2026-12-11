@@ -106,18 +106,14 @@ grep -qF 'recorded only on its own' "$c" || fail "close: the post-merge phase is
 clockdoc="$root/docs/clock.md"
 exits_for() {
     case $1 in
-        init) echo "a resume|the \`agy map\` line|a stop before step 9's first Log line" ;;
-        plan) echo "a question stop|a role-guard or lock stop" ;;
-        implement) echo "a question stop|a role-guard or lock stop|the \`agy\` line" ;;
-        qc | close) echo "a role-guard or lock stop" ;;
+        init) echo "a stop that writes no Log line" ;;
+        plan | implement | qc | close) echo "a role-guard or lock stop" ;;
     esac
 }
 docphrase_for() {
     case $1 in
-        init) echo "a resume|its \`agy map\` line|a stop before the first Log line" ;;
-        plan) echo "a question stop|a role-guard or lock stop" ;;
-        implement) echo "a question stop|a role-guard or lock stop|its \`agy\` line" ;;
-        qc | close) echo "a role-guard or lock stop" ;;
+        init) echo "a stop that writes no Log line" ;;
+        plan | implement | qc | close) echo "a role-guard or lock stop" ;;
     esac
 }
 for s in init plan implement qc close; do
@@ -130,10 +126,29 @@ for s in init plan implement qc close; do
     [[ -n $bullet ]] || fail "docs/clock.md: no bullet for /codeo:$s under Exits without a clock"
     for e in "${dk[@]}"; do grep -qF -- "$e" <<<"$bullet" || fail "docs/clock.md: the $s bullet does not name '$e'"; done
 done
-# qc and close clock their question and overlap stops, and say so in both places.
+# Every stop that writes a Log line is clocked, and each skill says so in its table step.
 grep -qF 'question stop, overlap stop and step-9 stop write the Log line as at step 11' "$root/skills/qc/SKILL.md" || fail "qc: its clocked stops are not named"
 grep -qF 'question stop and overlap stop write the Log line as at step 6' "$root/skills/close/SKILL.md" || fail "close: its clocked stops are not named"
-grep -qF "question stop, overlap stop and step-9 stop, and \`/codeo:close\`'s question stop and overlap stop, are not on the list" "$clockdoc" 2>/dev/null || grep -qF "are not on the list" "$clockdoc" || fail "docs/clock.md: the clocked stops are not said to be off the list"
+grep -qF "Its question stop (step 4, or step 8's shell question) writes the Log line as at step 10 sub-step 4, with the time part, and prints the tables" "$root/skills/plan/SKILL.md" || fail "plan: its question stop is not said to be clocked"
+grep -qF 'Its question stop writes the Log line as at step 8, with the time part, and prints the tables' "$root/skills/implement/SKILL.md" || fail "implement: its question stop is not said to be clocked"
+grep -qF 'A resume writes its Log line with the time part (step 6, sub-step 3) and prints the tables' "$root/skills/init/SKILL.md" || fail "init: its resume is not said to be clocked"
+# The question stops write the Log line, with the time part, at the stop itself.
+for s in plan implement; do
+    f="$root/skills/$s/SKILL.md"
+    q=$(grep -n 'Q<first>-Q<last> raised' "$f" | head -1 | cut -d: -f1)
+    [[ -n $q ]] || { fail "$s: no question-stop subject"; continue; }
+    grep -qF 'its time part' < <(sed -n "${q},$((q + 8))p" "$f") || fail "$s: the question stop does not write the time part"
+    grep -qF 'right before writing' < <(sed -n "${q},$((q + 8))p" "$f") || fail "$s: the question stop does not take its snapshot before the Log line"
+done
+r=$(grep -n 'snapshot right before writing that line and append `clock.sh log`' "$root/skills/init/SKILL.md" | head -1 | cut -d: -f1)
+[[ -n $r ]] || fail "init: the resume's Log line does not take the snapshot and the time part"
+# Time before an exit's Log line is a measured one: no skill still lists a question stop, a resume or an agy line as an exit without a clock.
+for s in init plan implement; do
+    ! grep -qF 'a question stop and a role-guard' "$root/skills/$s/SKILL.md" || fail "$s: still lists a question stop as an exit without a clock"
+done
+! grep -qF 'a resume (its Log line carries the cost part only)' "$root/skills/init/SKILL.md" || fail "init: still lists a resume as an exit without a clock"
+grep -qF "Every other stop that writes a Log line is clocked" "$clockdoc" || fail "docs/clock.md: the clocked stops are not said to be off the list"
+grep -qF "The snapshot ends right before the Log line" "$clockdoc" || fail "docs/clock.md: Limits does not say the snapshot ends before the Log line"
 grep -qF "The time of an exit without a clock is lost" "$clockdoc" || fail "docs/clock.md: no plain statement that the time of such an exit is lost"
 ! grep -qF "are not lost" "$clockdoc" || fail "docs/clock.md: still says the buckets of such an exit are not lost"
 

@@ -130,7 +130,10 @@ is the container the message names.
    `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Questions, and the cycle` the rules for a question.
    Commit it, staged by name, with the subject
    `docs(codeo): implement dossier for #<N> — Q<first>-Q<last> raised`, and push
-   (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability`); then print the path and the numbers
+   (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability`). Before committing, append this
+   invocation's `## Log` line as at step 8, with its cost and its time part: the one clock snapshot
+   is taken right before writing that line, and the tables are printed (step 9 says where) above
+   what the stop prints. Then print the path and the numbers
    still open, and end the turn. Dispatching tasks around a guess is how a plan gets silently
    deviated from. Re-invoking this skill resumes from the file: re-read it and take the answers.
    <!-- rule: implement-05 -->
@@ -435,7 +438,7 @@ is the container the message names.
    Immediately above the closing block print the output of
    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-implement.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot; an exit that wrote no Log line takes a snapshot right
    before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
-   printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-implement.json"`. Exits that write no time part and print no tables, and take no snapshot: a question stop, a role-guard or lock stop, and the `agy` line (cost part only).
+   printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-implement.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop, which prints one line and writes no Log line. Its question stop writes the Log line as at step 8, with the time part, and prints the tables. The `agy` line is not an exit: it is written in the middle of the invocation, carries the cost part only, and its time is inside the one snapshot taken at step 8.
    End with the closing block (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`): the next
    goal is grading the change, the first step `/codeo:qc`. This skill does not declare the change
    good — it declares the plan's tasks done.

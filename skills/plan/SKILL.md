@@ -116,7 +116,10 @@ is the container the message names.
    Commit `.codeo/<N>/plan.md` and push before saying anything — staged by name, with the subject
    `docs(codeo): plan dossier for #<N> — Q<first>-Q<last> raised`
    (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability`). This is the stop that hands control
-   back to a human indefinitely, so it is the one that most needs to survive the machine. Then
+   back to a human indefinitely, so it is the one that most needs to survive the machine. Append
+   this invocation's `## Log` line first, `- <date> — Q<first>-Q<last> raised · cost: …`, as at step 10
+   sub-step 4, with its cost and its time part: the one clock snapshot is taken right before writing
+   that line, and the tables are printed (step 11 says where) above what the stop prints. Then
    print the dossier's path and the numbers still open, and end the turn. Do not draft past an
    unresolved unknown. Re-invoking this skill resumes *from the file*: re-read it, take the
    answers, and either raise follow-ups as new numbers or carry on. Raise the follow-ups — a plan
@@ -429,7 +432,7 @@ is the container the message names.
     Immediately above the closing block print the output of
     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot; an exit that wrote no Log line takes a snapshot right
     before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
-    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`. Exits that write no time part and print no tables, and take no snapshot: a question stop and a role-guard or lock stop.
+    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-plan.json"`. Exits that write no time part and print no tables, and take no snapshot: a role-guard or lock stop, which prints one line and writes no Log line. Its question stop (step 4, or step 8's shell question) writes the Log line as at step 10 sub-step 4, with the time part, and prints the tables.
     Then end with the closing block
     (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`): the next goal is building the plan,
     the steps are to review and commit it and then run `/codeo:implement`. If this plan tracks a GitHub issue but no branch

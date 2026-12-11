@@ -268,7 +268,9 @@ is the container the message names.
    3. Append to `<scratch>/.codeo/<N>/init.md`'s `## Log` the line
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/claim.sh" --resume-line <N> <branch> . <login>` prints,
       followed by ` · cost: ` and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" init`'s output
-      (or `cost: unavailable` when it cannot run).
+      (or `cost: unavailable` when it cannot run), and then the time part: take this invocation's one clock
+      snapshot right before writing that line and append `clock.sh log`'s output, exactly as step 9 does for
+      a fresh start (the same snapshot file; step 9 does not run on a resume).
       <!-- rule: init-05 -->
       Write nothing else on that line: the script chose its wording, `--stash-live` counts it, and
       an engineer's override goes under `## Notes`, never on that line. `<login>` is what step 3's
@@ -503,7 +505,7 @@ is the container the message names.
     Immediately above the closing block print the output of
     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`, the tables copied into your own message text (not left in the tool output, which the chat collapses) (the same snapshot; an exit that wrote no Log line takes a snapshot right
     before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
-    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`. Exits that write no time part and print no tables, and take no snapshot: a resume (its Log line carries the cost part only), the `agy map` line, and a stop before step 9's first Log line (a question, gate or role-guard stop).
+    printed>` in its place; then `rm -f "${TMPDIR:-/tmp}/codeo-clock-<N>-init.json"`. Exits that write no time part and print no tables, and take no snapshot: a stop that writes no Log line (a question, gate or role-guard stop before step 9's first Log line or a resume's line, and a lock stop). A resume writes its Log line with the time part (step 6, sub-step 3) and prints the tables. The `agy map` line is not an exit: it is written after step 9's snapshot, carries the cost part only, and its run time falls after the snapshot (docs/clock.md, Limits).
     With the lock taken and no TODO, `/codeo:plan` runs next in this same session, and the closing block
     (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) has a reviewed plan as its goal and
     `/codeo:plan` as its first step (with a host workflow, the step that opens the checkout it

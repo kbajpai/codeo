@@ -24,7 +24,7 @@ Every codeo step that does the work (`/codeo:init`, `/codeo:plan`, `/codeo:imple
 
 ## What the clock measures
 
-`clock.sh snap <skill>` partitions the wall time from the skill's invocation to now into five buckets. Every second lands in exactly one, so the five add up to the wall time.
+`clock.sh snap <skill>` partitions the wall time from the skill's invocation to the snapshot into five buckets. Every second lands in exactly one, so the five add up to the snapshot's wall time (the snapshot ends right before the Log line; see Limits).
 
 | Bucket | What it holds |
 |---|---|
@@ -150,7 +150,7 @@ It compares runs across machines from the records `run --comment` posted. Withou
 - Runs on one label are averaged per bucket, to whole seconds, and a Runs row says how many.
 - A bucket that is unmeasured in any of a machine's runs is `unmeasured` for it, and so is the compared total.
 - Compared: model, tools, network and their total. Engineer wait and idle depend on the person, not the machine, so they follow in a second table headed `Not compared`.
-- A record with no clocked time, a run with a step that has no clocked Log entry (its missing time would pull the average down; the line names the issue and the missing steps), or a comment with no readable record, is skipped with one line on stderr naming it. With nothing left, `compare` stops with `no clock records to compare`.
+- A record with no clocked time, a run with a step that has no clocked Log entry (its missing time would pull the average down; the line names the issue and the missing steps), a run whose clocked entries were written on more than one machine (a tag in the record's `tags` other than the close machine's; `clock: <file> ran on more than one machine (#N); skipped`), or a comment with no readable record, is skipped with one line on stderr naming it. With nothing left, `compare` stops with `no clock records to compare`.
 
 ```
 **🖥️ Machine comparison: 2 machine(s), 3 run(s)**
@@ -173,19 +173,19 @@ It compares runs across machines from the records `run --comment` posted. Withou
 
 ## The benchmark issue
 
-Two machines running different work cannot be compared. [The benchmark issue](benchmark-issue.md) is a fixed, throwaway task, the same on every machine. `clock.sh bench` files it with the `benchmark` label (creating the label when missing) and prints its number; `clock.sh bench --dry-run` prints the title and body and files nothing. Run the workflow on it through `/codeo:qc`, end it with `/codeo:close --stash` (or open the pull request, close it unmerged and abandon; the recipe has both) so that it posts the total and merges nothing, then `clock.sh compare` from anywhere.
+Two machines running different work cannot be compared. [The benchmark issue](benchmark-issue.md) is a fixed, throwaway task, the same on every machine. `clock.sh bench` files it with the `benchmark` label (creating the label when missing) and prints its number; `clock.sh bench --dry-run` prints the title and body and files nothing. Run the workflow on it through `/codeo:qc`, end it by abandoning (open the pull request, close it unmerged and abandon; `/codeo:close --stash` is the quick route and leaves a startable workflow; the recipe has both) so that it posts the total and merges nothing, then `clock.sh compare` from anywhere.
 
 ## Exits without a clock
 
-Some exits end a skill before it reaches its snapshot, so they write no time part and print no tables. Their Log line, when one is written, carries the cost part only. This is the whole list, and each `SKILL.md` names its own at its table step; every other exit writes the time part and prints the tables:
+An exit that writes no Log line takes no snapshot, so it writes no time part and prints no tables. Only the stops that do no work are in that case: they print one line and write nothing. This is the whole list, and each `SKILL.md` names its own at its table step; every other exit writes the time part and prints the tables:
 
-- `/codeo:init`: a resume (its Log line is cost only), its `agy map` line, and a stop before the first Log line (a question, gate or role-guard stop);
-- `/codeo:plan`: a question stop, a role-guard or lock stop;
-- `/codeo:implement`: a question stop, a role-guard or lock stop, and its `agy` line (cost only);
+- `/codeo:init`: a stop that writes no Log line (a question, gate, role-guard or lock stop before the first Log line of a start or a resume);
+- `/codeo:plan`: a role-guard or lock stop;
+- `/codeo:implement`: a role-guard or lock stop;
 - `/codeo:qc`: a role-guard or lock stop;
 - `/codeo:close`: a role-guard or lock stop.
 
-`/codeo:qc`'s question stop, overlap stop and step-9 stop, and `/codeo:close`'s question stop and overlap stop, are not on the list: each writes its Log line with the time part and prints the tables.
+Every other stop that writes a Log line is clocked: `/codeo:plan`'s and `/codeo:implement`'s question stops, `/codeo:init`'s resume, `/codeo:qc`'s question stop, overlap stop and step-9 stop, and `/codeo:close`'s question stop and overlap stop each take the snapshot right before the Log line, end it with the time part and print the tables. The `agy` lines of `/codeo:implement` and `/codeo:init` (the spec tests and the context map) carry the cost part only: each is written inside an invocation, and the time of the first sits in that invocation's one snapshot, while the second is written after init's snapshot (see Limits).
 
 The time of an exit without a clock is lost. It appears in no Log line, no table and no workflow total: such an exit ends before a snapshot is taken, and the next invocation of a skill measures from its own start, so the interval before it belongs to no one. `clock.sh run` leaves an entry with no time part out of every sum.
 
@@ -203,6 +203,7 @@ A bucket is `unmeasured` when the transcript cannot show it, and it is never pri
 - A message the engineer types inside a measured interval (while the model or a tool is running) is not marked as engineer wait: only a gap between intervals is.
 - Model time is the time spent waiting on the model service, and also the waits on subagents and background tasks. GPU or accelerator time is not measured, on any machine.
 - A run, on a machine, counts for the comparison only when each of the five steps (init, plan, implement, qc, close) has at least one clocked Log entry: `compare` skips a run with a step that has none, or that never ran, and says so on stderr. A cost-only line in a step that also has a clocked entry does not drop the run. `run` still totals the clocked entries of such a run and footnotes the rest.
+- The snapshot ends right before the Log line, so what follows it belongs to no bucket: the commit, the push, the final report and any later step of the skill (init's `agy map` run is one). The five buckets sum to the snapshot's wall time, which is shorter than the step's.
 - A figure is a measure of this session: the time before the skill's invocation and any other session on the workflow are not in it.
 
 ## Platforms
