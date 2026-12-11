@@ -1,8 +1,8 @@
-# Issue #0 — issue
+# Issue #362 — issue
 
 | | |
 |---|---|
-| Issue | not filed yet |
+| Issue | https://github.com/kbajpai/codeo/issues/362 |
 | Branch | none |
 | Updated | 2026-12-11 |
 
@@ -34,4 +34,4 @@ Proposed: no Issue Type, labels enhancement, agy, priority: low (nothing committ
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #362 with labels enhancement, agy, priority: low. No agy review requested. Time-box left as an open question.
