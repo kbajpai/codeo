@@ -65,16 +65,19 @@ fault() { echo "pins: $1: $2"; faults=$((faults + 1)); }
 # check_instructions <relative path>: the FROM line and the download rules, on the file outside its toolchain section.
 check_instructions() {
     local rel=$1 line instr="" start=0 n=0 in_section=0 seen_from=0
-    # curl or wget as a command (after RUN, ;, &, |, ( or $( ), not as a package name in an apt-get line.
-    local run_re='(^RUN[[:space:]]+|[;&|({]|\$\()[[:space:]]*(sudo[[:space:]]+)?(curl|wget)([[:space:]]|$)'
+    local run_re='(^|[^[:alnum:]_./-])(curl|wget)([^[:alnum:]_.-]|$)' apt_re='(apt-get|apt)[[:space:]]+install[^;&|]*' stripped
+    # curl or wget as a command word anywhere, except as a package name in an apt-get install argument list.
     local pipe_re='(curl|wget)[^|]*\|[[:space:]]*(sudo[[:space:]]+)?(ba|da|z)?sh([[:space:];&]|$)'
     flush() {
         [[ -n $instr ]] || return 0
-        if [[ $instr =~ $run_re ]]; then
+        stripped=$instr
+        while [[ $stripped =~ $apt_re ]]; do stripped=${stripped/"${BASH_REMATCH[0]}"/ }; done
+        if [[ $stripped =~ $run_re ]]; then
             if [[ $instr =~ $pipe_re ]]; then
                 fault "$rel" "line $start pipes curl or wget into a shell"
-            elif [[ $instr != *"sha256sum -c"* && $instr != *"sha512sum -c"* && $instr != *"gpg --show-keys"* ]]; then
-                fault "$rel" "line $start downloads with curl or wget and checks nothing (sha256sum -c, sha512sum -c or gpg --show-keys)"
+            fi
+            if [[ $instr != *"sha256sum -c"* && $instr != *"sha512sum -c"* && $instr != *"gpg --show-keys"* ]]; then
+                fault "$rel" "line $start downloads with curl or wget and the download is not checked (sha256sum -c, sha512sum -c or gpg --show-keys)"
             fi
         fi
         instr=""
@@ -103,11 +106,10 @@ check_instructions() {
 }
 
 check() {
-    local rel name value first_rel first_value
-    local -A seen=()
+    local rel name value
+    local -A seen=() seen_in=()
     while IFS= read -r rel; do
         if [[ ! -f $PINS_ROOT/$rel ]]; then fault "$rel" "file not found"; continue; fi
-        first_rel=$(pin_files | head -n 1)
         for name in "${PIN_NAMES[@]}"; do
             if ! value=$(pin_value "$PINS_ROOT/$rel" "$name"); then
                 fault "$rel" "$name: want exactly one ARG $name= line"
@@ -117,11 +119,10 @@ check() {
                 fault "$rel" "$name: malformed value [$value]"
                 continue
             fi
-            if [[ $rel == "$first_rel" ]]; then
-                seen[$name]=$value
-            elif [[ -n ${seen[$name]+set} && ${seen[$name]} != "$value" ]]; then
-                first_value=${seen[$name]}
-                fault "$rel" "$name is [$value] but $first_rel has [$first_value]"
+            if [[ -z ${seen[$name]+set} ]]; then
+                seen[$name]=$value seen_in[$name]=$rel
+            elif [[ ${seen[$name]} != "$value" ]]; then
+                fault "$rel" "$name is [$value] but ${seen_in[$name]} has [${seen[$name]}]"
             fi
         done
         check_instructions "$rel"
