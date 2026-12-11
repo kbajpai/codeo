@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 4 graded implement's round 3 fixes (`3aa73a4`) with Claude's review; agy did not run (unusable output, even after a retry with the engineer signed in). Round 3's five blocking findings are fixed. One finding blocks: the plan and implement question stops, and init's resume, are still left without a clock (H1). Routed back to `/codeo:implement`.
+Round 5 graded implement's round 4 fixes (`101e63f`) with Claude's review (`/codeo:qc claude`, no agy). Round 4's blocking finding (H1) is fixed, the build and full suite pass, and no finding blocks. Clear, forward to `/codeo:close`. The non-blocking findings (the network bucket, a few doc wording gaps, F9) are routed below.
 
 ## Questions
 
@@ -308,9 +308,79 @@ This invocation asked for `agy & claude`. Under review: implement round 3 (`79cb
 | opus-5-5 (subagents) | 145k | 4.3M | 31k | 4.4M |
 | **All models** | **599k** | **8.5M** | **38k** | **9.1M** |
 
+### Round 5 — 2026-12-11
+
+Graded base: 4a17c828d3e47bdeaeb58d7d176b13d4a5e03bea
+
+This invocation asked for `claude` only, so agy was not asked. Under review: implement round 4 (`6a4ae6c..101e63f`).
+
+**Scope.** `sync-main.sh --abort-on-conflict`: the branch already contains origin/main. `overlap.sh 244`: nothing, exit 0. `scope.sh origin/main HEAD`: `suite.shell=true`. No shared environment is configured, so there is no environment block. `overlap.sh --outside 244`: `tests/clock-skills.test.sh` (F9).
+
+**Build.** `true` — exit 0.
+
+**Suite `shell`.** `bash tests/run.sh` — `all cases passed`, exit 0.
+
+**Criteria.**
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | tables above the closing block, buckets sum to wall | met — every exit that does work takes a snapshot and prints the tables; the role-guard and lock stops, and init stops before its first Log line, are named exceptions (K2) | `docs/clock.md` "Exits without a clock"; the five `SKILL.md` table steps; the reviewer's `snap` on the real transcript sums to wall |
+| 2 | Log line carries the five buckets | met on the same terms: plan's and implement's question stops and init's resume now write the time part | `skills/plan/SKILL.md`, `skills/implement/SKILL.md`; `tests/clock-skills.test.sh` |
+| 3 | one total comment after merged close, abandon or stash | met | `skills/close/SKILL.md`; `tests/clock-skills.test.sh` (a re-run after a kept lock can post a second one, K5) |
+| 4 | token table, subagents included, no money | met | `clock.sh table` on this session |
+| 5 | a command prints one run's totals | met | `clock.sh run 244` on the live dossiers (the reviewer's run) |
+| 6 | comparison per machine, engineer wait and idle kept out | met | `tests/clock.test.sh` compare cases; the reviewer fed `run --comment` into `compare --file` |
+| 7 | benchmark from a clean start through QC and abandon, nothing merged | met — abandon is the main route; the stash route names its cleanup | `docs/benchmark-issue.md` |
+| 8 | unmeasured, not zero | met for a bucket the clock cannot read; the network bucket is measured by the plan's rule and reads zero on chained commands (K1) | `tests/clock.test.sh` unmeasured cases; `docs/clock.md` Limits |
+| 9 | same format on Linux, macOS, WSL; DGX Spark listed | met | `lib/host.sh`, `docs/clock.md → Platforms` |
+| 10 | tables render in chat and in a GitHub comment | met | the five `SKILL.md` table steps |
+| 11 | tests and docs | met | `tests/clock*.test.sh`; `docs/clock.md`, `docs/benchmark-issue.md` (K4 names a false sentence) |
+
+**Reviewers.**
+- **Claude** (`QC review:`, opus) was given the criteria and the diff only. Its verdict, in plain text: ready with fixes. On the real transcript the buckets sum to wall exactly for the plan, implement and qc invocations, `run`, `compare --file` and `github.sh issue comments` work, and an `AskUserQuestion` answer is counted as engineer wait.
+- **agy:** not asked (`claude` only). It failed with an empty findings file in rounds 2, 3 and 4.
+
+**Findings.**
+- **H1 (blocking in round 4)** — fixed by 87785e7. H3, H4, H5 and H6 were fixed alongside (b34819e, 87785e7, 6a4ae6c).
+- **K1 — non-blocking — `/codeo:plan`'s.** The network bucket reads `0m00s` on every real Log line (8 of 8 for this issue; 34 of 165 Bash calls here call git push, fetch or `gh`, and none counted as network), because a call counts as network only when the whole command is a network command. The reviewer graded it important; it is the rule chosen in plan Q1 option A, and `docs/clock.md` Limits says so, so the code does what the plan says. It is H2 and F5a again, and the third round the reviewer raises it. A better rule (classify per command segment) is a plan decision, and the benchmark's compared total mixes network time into tools until then. MCP and WebFetch calls land in tools as well.
+- **K2 — non-blocking — `/codeo:implement`'s.** `docs/clock.md:180` says "Only the stops that do no work are in that case", but init's question and gate stops before its first Log line do work (they validate the issue and wait), and their time is lost. Reword the sentence, or clock them.
+- **K3 — non-blocking — `/codeo:implement`'s.** Each `SKILL.md` table step says both "an exit that wrote no Log line takes a snapshot right before its closing block" and, a sentence later, that exits which write no Log line take no snapshot (the role-guard and lock stops). Make the first sentence say which exits it means.
+- **K4 — non-blocking — `/codeo:implement`'s.** `docs/clock.md:176` and `docs/benchmark-issue.md:29` say `compare` works "from anywhere" or "on any machine". Without `--file` it reads GitHub through `github.sh`, which needs the project's `.codeo/config.json`; run from `/tmp` it fails, and `clock.sh` hides the cause by sending stderr to /dev/null.
+- **K5 — non-blocking.** A merged close can post a second total comment when step 16 keeps the lock and the re-run posts again; the total also leaves out the post-merge phase. Documented; `compare` reads the newest comment.
+- **K6 — non-blocking.** The moved-machines check compares only `<os>-<arch>`, so a move between two hosts of the same tag is not caught; runs with no host record all fall into one `unrecorded` column.
+- **F5a, F8 (rest) — non-blocking.** Unchanged. F5a is K1.
+- **F9 — non-blocking — `/codeo:plan`'s.** `tests/clock-skills.test.sh` is outside the footprint; `plan.md` has no round 2, so it is not blocking by rule.
+
+**What goes with the change:** nothing is required. K2, K3 and K4 are wording fixes that can go in any later round; K1 and F9 are `/codeo:plan`'s.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
+**What the clock says about this round:**
+
+**⏱️ Performance: `/codeo:qc` · 10m 17s**
+
+| | Bucket | Time | Share | |
+|---|---|--:|--:|---|
+| 🧠 | Model | 10m 10s | 99% | ▓▓▓▓▓▓▓▓▓▓ |
+| 🛠️ | Tool execution | 0m 07s | 1% | ░░░░░░░░░░ |
+| 🌐 | Network / GitHub | 0m 00s | 0% | ░░░░░░░░░░ |
+| 🙋 | Engineer wait | 0m 00s | 0% | ░░░░░░░░░░ |
+| 💤 | Idle | 0m 00s | 0% | ░░░░░░░░░░ |
+| ⏱️ | **Wall time** | **10m 17s** | **100%** | |
+
+**🪙 Tokens**
+
+| Model | Input | Cached | Output | Total |
+|---|--:|--:|--:|--:|
+| opus-5-5 | 279k | 1.2M | 2k | 1.5M |
+| sonnet-5-5 | 28k | 1.2M | 2k | 1.2M |
+| opus-5-5 (subagents) | 154k | 4.3M | 29k | 4.5M |
+| **All models** | **462k** | **6.7M** | **33k** | **7.2M** |
+
 ## Log
 
 - 2026-12-11 — graded round 1: build and suite pass, 5 blocking findings, back to implement · cost: codeo 1.1.0 · 12m · opus-5-5 270k in + 5.2M cached / 33k out · sonnet-5-5 143k in + 504k cached / 6k out · time: model 6m13s · tools 5m39s · network 0m00s · engineer 0m00s · idle 0m00s · wall 11m52s · on linux-x86_64
 - 2026-12-11 — graded round 2: same tree, build and suite pass, agy not run (unusable output), 5 blocking findings stand, back to implement · cost: codeo 1.1.0 · 12m · opus-5-5 331k in + 5.1M cached / 33k out · sonnet-5-5 206k in + 2M cached / 8k out · time: model 8m37s · tools 2m07s · network 0m00s · engineer 1m00s · idle 0m00s · wall 11m44s · on linux-x86_64
 - 2026-12-11 — graded round 3: build passes, suite passes (home-guard flake re-run alone), agy not run (unusable output), round 2's blockers fixed, 5 new blocking findings, back to implement · cost: codeo 1.1.0 · 38m · opus-5-5 274k in + 5.2M cached / 27k out · time: model 1m02s · tools 2m20s · network 0m00s · engineer 34m32s · idle 0m00s · wall 37m54s · on linux-x86_64
 - 2026-12-11 — graded round 4: build and suite pass, agy not run (unusable output, retried), round 3's blockers fixed, 1 new blocking finding (question stops unclocked), back to implement · cost: codeo 1.1.0 · 8m · opus-5-5 369k in + 6M cached / 35k out · sonnet-5-5 230k in + 2.5M cached / 3k out · time: model 6m29s · tools 0m09s · network 0m00s · engineer 1m50s · idle 0m00s · wall 8m28s · on linux-x86_64
+- 2026-12-11 — graded round 5: build and suite pass, claude only, round 4's blocker fixed, no blocking finding, clear · cost: codeo 1.1.0 · 10m · opus-5-5 434k in + 5.5M cached / 31k out · sonnet-5-5 28k in + 1.2M cached / 2k out · time: model 10m10s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 10m17s · on linux-x86_64
