@@ -176,7 +176,7 @@ What is pinned:
 - The sandbox image, by digest: `.sbx/claude-image` holds one line, `docker.io/sbx/claude@sha256:<64 hex digits>`, and `codeo-sandbox.sh` refuses any other line.
 - The codeo plugin, by tag: `install.sh` adds the marketplace as `kbajpai/codeo@<tag>`, and a project's `ref` names the release it uses. A tag is a name a maintainer can move; it is not a content hash.
 
-The nine values are `ARG` lines in `.devcontainer/Dockerfile`. The Dockerfile runs neither vendor installer script: it downloads each pinned binary, checks it and installs it. A build fails at the step that downloaded the bytes, with the checking tool's mismatch line, when a digest, a fingerprint or a checksum differs from its pin.
+The nine values are `ARG` lines in `.devcontainer/Dockerfile`. The Dockerfile runs neither vendor installer script: it downloads each pinned binary, checks it and installs it. When a digest, a fingerprint or a checksum differs from its pin, the build stops at the step that downloaded the value and prints an error naming it: a checksum mismatch from `sha256sum` or `sha512sum`, the `gh keyring: fingerprints are …` line, or a pull error for the base image.
 
 ```mermaid
 flowchart TD

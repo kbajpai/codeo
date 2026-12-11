@@ -99,6 +99,8 @@ row.
    git commit -m "chore: refresh the image pins"
    ```
 
+   When `git diff` is empty after the refresh, the pins are already current: skip the commit and go on.
+
    Then prepare the release and read what it changed:
 
    ```bash
