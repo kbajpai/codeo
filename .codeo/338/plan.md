@@ -9,11 +9,7 @@
 
 ## Where this stands
 
-Round 1. Exploration is done and the cause is confirmed; the plan is not drafted, because three choices change what it contains (Q1-Q3). Engine cue `agy & claude`: Claude drafts, agy reviews the draft at step 9 once the questions are answered.
-
-**Cause (confirmed by sampling `ps` for 100 s while `bash tests/run.sh` ran).** `no_stragglers` (`tests/home-launch.test.sh:518`) runs `ps -eo args= | grep -cE '^sleep (59|1)$'`: it counts every `sleep 59` and `sleep 1` in the container's whole process table, not the ones the case started. `tests/run.sh` runs the test files in parallel (`xargs -P`, one worker per CPU, 8 here, 110 files), so during `t_a_hung_docker_host_is_abandoned_and_the_next_host_starts` (and the three cases at lines 534, 547, 558, and `t_bounded_never_runs_the_callers_exit_trap` at 628) another file's `sleep 1` is alive. Sampled owners of a live `sleep 1`: `tests/devcontainer.test.sh:1563,1574` (`( sleep 1; … ) &`), `tests/home-launch.test.sh:627` itself, and the 1 s watchdogs of `home-launch.sh`. Alone, nothing else is running, so it passes. The `sleep infinity` processes of other containers do not match `^sleep (59|1)$`; the issue's guess was wrong. `tests/codeo-pool.test.sh:640` carries the same check, and its hung-host stub and watchdog make the same `sleep 59` / `sleep 1`, so the two files can count each other's.
-
-**Proposed shape (Claude's, pending Q1-Q3).** The test counts only the sleeps its own run started: a `sleep` stub first on the script-under-test's `PATH` logs its pid and `exec`s the real `sleep` (same pid), and `no_stragglers` counts the logged pids that are still a live `sleep`. A deterministic regression case starts a decoy `sleep 1` and `sleep 59` outside the run and asserts the check ignores them and still catches a real leftover.
+Done: the plan is approved by the engineer and written to `docs/plans/2026-12-11-home-launch-stragglers-338.md` (unstaged, for the engineer to commit). Q1-Q3 are answered; nothing is open. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -60,6 +56,24 @@ Go with your picks (the engineer, in the conversation, 2026-12-11, on Q1, Q2 and
 - Reproduction, final: of three unmodified full-suite runs (431-461 s) only run 1 failed (`home-guard.test.sh`, empty log); runs 2 and 3 exited 0, so `home-launch.test.sh`'s failure did *not* recur in them. The cause rests on the `ps` sampling (other files' live `sleep 1`/`sleep 59` match the pattern) and on #294's two sightings; the plan's Task 2 and 3 decoy cases make the flaw deterministic, which the full runs could not.
 - Reproduction (superseded by the line above): three full-suite runs were started in the background at 19:26 (output in the session scratchpad); the cause above rests on the `ps` sampling, which already shows the cross-file owners, not on those runs finishing.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-11-home-launch-stragglers-338.md`, unstaged until the engineer commits it |
+| Shape | an executable plan under `docs/plans/`, five tasks; no reference doc (no standing decision) |
+
+**Decisions.** A `sleep` stub first on the tested script's PATH logs its pid and execs the real `sleep`; `no_stragglers` counts ledger pids still alive (Q1 a). Both `tests/home-launch.test.sh` and `tests/codeo-pool.test.sh` change, with one fixture, `tests/fixtures/sleep-ledger.sh` (Q2). `home-guard.test.sh` is not fixed here; Task 5 captures its silent failure under load and files it (Q3).
+
+**Rejected.** Reading `/proc/<pid>/environ` (Linux only; the project runs on Macs); a unique `sleep` duration (the watchdog's comes from `pool_timeout`, integers only); fixing only `home-launch` (codeo-pool counts its `sleep 59`).
+
+**Documentation the plan changes.** `CONTRIBUTING.md` (Tests), `changelog.d/338.md`. No `docs/` page moves; no wiki module.
+
+**Intake questions resolved.** The issue's guess that the test counted other containers' `sleep infinity` was wrong: those do not match `^sleep (59|1)$`; the matches are other test files' sleeps under `tests/run.sh`'s parallel run.
+
+**Skills.** `engineering:system-design` and `engineering:architecture` not used (no component or technology choice). agy: not run, unusable output twice (exit 14), the engineer chose to go on without it. No `/codeo:issue` filed.
+
 ### Footprint
 
 ```
@@ -69,10 +83,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-11 — Q1-Q3 raised · cost: codeo 1.1.1 · 7m · fable-5-2 82k in + 979k cached / 9k out · sonnet-5-5 84k in + 320k cached / 4k out · time: model 2m19s · tools 1m52s · network 0m00s · engineer 3m03s · idle 0m00s · wall 7m14s · on linux-x86_64
+- 2026-12-11 — planned: docs/plans/2026-12-11-home-launch-stragglers-338.md · cost: codeo 1.1.1 · 14m · sonnet-5-5 38k in + 3.9M cached / 26k out · time: model 3m24s · tools 3m16s · network 0m00s · engineer 7m39s · idle 0m00s · wall 14m19s · on linux-x86_64
