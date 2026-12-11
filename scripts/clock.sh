@@ -43,6 +43,15 @@
 #       a step with clocked 0 has null buckets, wall 0, tokens 0); machine is the host running `run`, tags the
 #       distinct `on <tag>` values of the counted entries. --comment: the comment body to post on the issue: the
 #       table, `Machine: <label>`, and the --json object on one line in `<!-- codeo-clock ... -->`. No money.
+#
+#   clock.sh compare [--label <label>] [--file <comment-file>...]
+#       Compares runs across machines from posted `run --comment` records. With --file each file is a comment
+#       body; without, github.sh lists the issues labelled <label> (default benchmark) and the newest comment
+#       of each that holds a record is used. Records are grouped by machine label, one column per machine
+#       (labels sorted); runs on one label are averaged per bucket (whole seconds, half up) and a Runs row says
+#       how many; a bucket unmeasured in any of a machine's runs is `unmeasured` for it. Compared: model,
+#       tools, network and their total. Engineer wait and idle follow in a "not compared" table. Records with
+#       no clocked time, and comments without a readable record, are skipped with one stderr line each.
 set -euo pipefail
 
 die() { echo "clock.sh: $*" >&2; exit 1; }
@@ -281,7 +290,118 @@ if [[ ${1:-} == log || ${1:-} == table ]]; then
     exit 0
 fi
 
-[[ ${1:-} == snap ]] || die "usage: clock.sh snap <skill> [--since <ISO-8601>] | log <snap-file|-> | table <snap-file|-> | run <N> [--dir <path>]"
+if [[ ${1:-} == compare ]]; then
+    shift
+    label=benchmark files=() use_files=0
+    while (($#)); do
+        case $1 in
+            --label) label=${2:-}; [[ -n $label ]] || die "--label needs a name"; shift 2 ;;
+            --file) [[ -n ${2:-} ]] || die "--file needs a path"; files+=("$2"); use_files=1; shift 2 ;;
+            *) die "unknown argument: $1" ;;
+        esac
+    done
+    # shellcheck source=../lib/mdcell.sh
+    source "$plugin_lib/mdcell.sh"
+    recs=
+    # last_record <name> <text>: sets rec to the last readable record in the text, else empty. A line that opens
+    # a record but is not valid JSON of the right shape costs one stderr line.
+    last_record() {
+        local line json
+        rec=
+        while IFS= read -r line; do
+            [[ $line == '<!-- codeo-clock '* ]] || continue
+            json=${line#'<!-- codeo-clock '}
+            json=${json%' -->'}
+            if jq -e 'type == "object" and (.total | type) == "object" and (.machine.label | type) == "string"' <<<"$json" >/dev/null 2>&1; then
+                rec=$json
+            else
+                echo "clock: $1 has an unreadable clock record; skipped" >&2
+            fi
+        done <<<"$2"
+        return 0
+    }
+    # add_record <name>: rec joins recs unless it has no clocked time.
+    add_record() {
+        local n
+        if [[ -z $rec ]]; then
+            echo "clock: $1 has no clock record; skipped" >&2
+        elif [[ $(jq -r '.total.clocked // 0' <<<"$rec") == 0 ]]; then
+            n=$(jq -r '.issue // "?"' <<<"$rec")
+            echo "clock: $1 has no clocked time (#$n); skipped" >&2
+        else
+            recs+=$(jq -c . <<<"$rec")$'\n'
+        fi
+    }
+    if ((use_files)); then
+        for f in "${files[@]}"; do
+            [[ -r $f ]] || die "cannot read $f"
+            last_record "$f" "$(cat -- "$f")"
+            add_record "$f"
+        done
+    else
+        gh_sh=$(dirname "${BASH_SOURCE[0]}")/github.sh
+        issues=$(bash "$gh_sh" issue list-label "$label" 2>/dev/null) || die "github.sh issue list-label $label failed"
+        while IFS= read -r iline; do
+            [[ -n $iline ]] || continue
+            n=$(jq -r '.number' <<<"$iline")
+            comments=$(bash "$gh_sh" issue comments "$n" 2>/dev/null) || die "github.sh issue comments $n failed"
+            found=
+            while IFS= read -r cline; do
+                [[ -n $cline ]] || continue
+                last_record "#$n" "$(jq -r '.body // ""' <<<"$cline")"
+                [[ -z $rec ]] || found=$rec
+            done <<<"$comments"
+            rec=$found
+            add_record "#$n"
+        done <<<"$issues"
+    fi
+    [[ -n $recs ]] || die "no clock records to compare"
+
+    # Rows come out as JSON arrays of cells: heading counts, header labels, then the two tables' rows.
+    out=$(jq -sr '
+        def dur: (. / 60 | floor) as $m | (. % 60) as $s | "\($m)m \(if $s < 10 then "0" else "" end)\($s)s";
+        def avg($b): if any(.[]; .total[$b] == null) then null
+                     else ((([.[].total[$b]] | add) * 2 + length) / (2 * length) | floor) end;
+        def cell: if . == null then "unmeasured" else dur end;
+        (group_by(.machine.label) | map({label: (.[0].machine.label | gsub("[\t\n\r]"; " ")), runs: length,
+            model: avg("model"), tools: avg("tools"), network: avg("network"), engineer: avg("engineer"), idle: avg("idle")})) as $m
+        | [$m[] | . + {total: (if .model == null or .tools == null or .network == null then null else .model + .tools + .network end)}] as $m
+        | ["\($m | length)", "\(length)"],
+          (["", "Bucket"] + [$m[].label]),
+          (["🧠", "Model"] + [$m[].model | cell]),
+          (["🛠️", "Tools"] + [$m[].tools | cell]),
+          (["🌐", "Network / GitHub"] + [$m[].network | cell]),
+          (["", "**Compared total**"] + [$m[].total | cell | "**\(.)**"]),
+          (["", "Runs"] + [$m[].runs | tostring]),
+          (["🙋", "Engineer wait"] + [$m[].engineer | cell]),
+          (["💤", "Idle"] + [$m[].idle | cell])
+        | @json' <<<"$recs")
+    mapfile -t jrows <<<"$out"
+    emit_row() {
+        local cells c line='|'
+        mapfile -t cells < <(jq -r '.[]' <<<"$1")
+        for c in "${cells[@]}"; do
+            if [[ -z $c ]]; then line+=" |"; else line+=" $(codeo_md_cell "$c") |"; fi
+        done
+        printf '%s\n' "$line"
+    }
+    emit_sep() {
+        local line='|---|---' i
+        for ((i = 0; i < $1; i++)); do line+='|--:'; done
+        printf '%s|\n' "$line"
+    }
+    counts=$(jq -r '"\(.[0]) machine(s), \(.[1]) run(s)"' <<<"${jrows[0]}")
+    ncols=$(jq 'length - 2' <<<"${jrows[1]}")
+    printf '**🖥️ Machine comparison: %s**\n\n' "$counts"
+    emit_row "${jrows[1]}"; emit_sep "$ncols"
+    for i in 2 3 4 5 6; do emit_row "${jrows[i]}"; done
+    printf '\n**Not compared** — engineer wait and idle depend on the person, not the machine:\n\n'
+    emit_row "${jrows[1]}"; emit_sep "$ncols"
+    for i in 7 8; do emit_row "${jrows[i]}"; done
+    exit 0
+fi
+
+[[ ${1:-} == snap ]] || die "usage: clock.sh snap <skill> [--since <ISO-8601>] | log <snap-file|-> | table <snap-file|-> | run <N> [--dir <path>] | compare [--label <label>] [--file <comment-file>...]"
 skill=${2:-}
 [[ -n $skill ]] || die "name the skill: clock.sh snap <skill> [--since <ISO-8601>]"
 since=

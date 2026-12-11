@@ -311,6 +311,99 @@ mkdir -p "$scratch_root/r2/.codeo/done"
 cp -r "$dossiers/run-ok" "$scratch_root/r2/.codeo/done/244"
 assert_eq "empty live dir does not shadow done" "$(run 244 --dir "$dossiers/run-ok")" "$(cd "$scratch_root/r2" && run 244)"
 
+# ---- compare ----
+cmpdir="$fixtures/compare"
+compare() { "$clock" compare "$@"; }
+all_files=("$cmpdir/alpha-1.md" "$cmpdir/alpha-2.md" "$cmpdir/beta.md" "$cmpdir/gamma-decoy.md" "$cmpdir/norecord.md" "$cmpdir/zero.md")
+file_args=()
+for f in "${all_files[@]}"; do file_args+=(--file "$f"); done
+
+case_desc=clock_compare_files_golden_output
+out=$(compare "${file_args[@]}" 2>"$scratch_root/cmp.err")
+want='**🖥️ Machine comparison: 3 machine(s), 4 run(s)**
+
+| | Bucket | Alpha | Beta\|Box | Gamma |
+|---|---|--:|--:|--:|
+| 🧠 | Model | 1m 41s | 3m 20s | 60m 00s |
+| 🛠️ | Tools | 0m 51s | 1m 00s | 2m 05s |
+| 🌐 | Network / GitHub | 0m 30s | unmeasured | 0m 59s |
+| | **Compared total** | **3m 02s** | **unmeasured** | **63m 04s** |
+| | Runs | 2 | 1 | 1 |
+
+**Not compared** — engineer wait and idle depend on the person, not the machine:
+
+| | Bucket | Alpha | Beta\|Box | Gamma |
+|---|---|--:|--:|--:|
+| 🙋 | Engineer wait | 0m 15s | 0m 00s | 0m 07s |
+| 💤 | Idle | 0m 06s | 0m 00s | 0m 03s |'
+assert_eq "output" "$want" "$out"
+
+case_desc=clock_compare_averages_half_up_and_unmeasured_stays_unmeasured
+assert_eq "alpha model 100.5 -> 101" "| 🧠 | Model | 1m 41s | 3m 20s | 60m 00s |" "$(grep 'Model' <<<"$out")"
+assert_eq "beta network and total" "| 🌐 | Network / GitHub | 0m 30s | unmeasured | 0m 59s |" "$(grep 'Network' <<<"$out")"
+
+case_desc=clock_compare_engineer_and_idle_only_in_the_not_compared_table
+first=${out%%'**Not compared**'*}
+second=${out#*'**Not compared**'}
+[[ $first != *Engineer* && $first != *Idle* ]] && ok=1 || ok=0
+assert_eq "compared table has neither" 1 "$ok"
+[[ $second == *Engineer* && $second == *Idle* && $second != *Model* ]] && ok=1 || ok=0
+assert_eq "second table has both and no model" 1 "$ok"
+
+case_desc=clock_compare_skips_unusable_comments_with_one_stderr_line_each
+err=$(cat "$scratch_root/cmp.err")
+assert_eq "stderr" "clock: $cmpdir/gamma-decoy.md has an unreadable clock record; skipped
+clock: $cmpdir/norecord.md has no clock record; skipped
+clock: $cmpdir/zero.md has no clocked time (#105); skipped" "$err"
+
+case_desc=clock_compare_nothing_usable_fails
+out2=$(compare --file "$cmpdir/norecord.md" --file "$cmpdir/zero.md" 2>/dev/null) && rc=0 || rc=$?
+assert_eq "exit" 1 "$rc"
+err2=$(compare --file "$cmpdir/norecord.md" 2>&1 >/dev/null) || true
+assert_eq "last line" "clock.sh: no clock records to compare" "$(tail -n1 <<<"$err2")"
+assert_eq "stdout empty" "" "$out2"
+
+# github path: a stub gh answering gh api by path.
+case_desc=clock_compare_github_path_takes_newest_record_comment_per_issue
+gh_root="$scratch_root/ghrepo"
+mkdir -p "$gh_root/.codeo" "$scratch_root/ghbin" "$scratch_root/ghfix"
+git -C "$gh_root" init -q
+printf '%s\n' '{"schema":1,"repo":{"owner":"acme","name":"widgets"},"baseBranch":"main"}' >"$gh_root/.codeo/config.json"
+cat >"$scratch_root/ghbin/gh" <<'STUB'
+#!/usr/bin/env bash
+path= q=
+shift
+while (($#)); do
+    case $1 in -q) q=$2; shift 2 ;; -X|-f|-F) shift 2 ;; -*) shift ;; *) path=$1; shift ;; esac
+done
+f="$GH_FIX/$(printf %s "$path" | tr -c A-Za-z0-9 _).json"
+[[ -f $GH_FIX/fail ]] && { echo "gh: boom" >&2; exit 1; }
+[[ -f $f ]] || { echo "gh-stub: no fixture $path" >&2; exit 1; }
+jq -rc "$q" "$f"
+STUB
+chmod +x "$scratch_root/ghbin/gh"
+printf '%s\n' '[{"number":7,"title":"a","state":"closed"},{"number":8,"title":"b","state":"closed"}]' >"$scratch_root/ghfix/repos_acme_widgets_issues.json"
+old=$(tail -n1 "$cmpdir/alpha-1.md")
+new=$(tail -n1 "$cmpdir/alpha-2.md")
+beta=$(tail -n1 "$cmpdir/beta.md")
+jq -n --arg old "$old" --arg new "$new" --arg h 'hello' \
+    '[{id:1,body:("old\n"+$old),created_at:"2026-01-01T00:00:00Z",user:{login:"u"}},
+      {id:2,body:("newer\n"+$new),created_at:"2026-01-02T00:00:00Z",user:{login:"u"}},
+      {id:3,body:$h,created_at:"2026-01-03T00:00:00Z",user:{login:"u"}}]' >"$scratch_root/ghfix/repos_acme_widgets_issues_7_comments.json"
+jq -n --arg b "$beta" '[{id:4,body:$b,created_at:"2026-01-01T00:00:00Z",user:{login:"u"}}]' >"$scratch_root/ghfix/repos_acme_widgets_issues_8_comments.json"
+gh_compare() { (cd "$gh_root" && PATH="$scratch_root/ghbin:$PATH" GH_FIX="$scratch_root/ghfix" "$clock" compare "$@"); }
+gout=$(gh_compare 2>&1)
+assert_eq "heading" '**🖥️ Machine comparison: 2 machine(s), 2 run(s)**' "$(head -n1 <<<"$gout")"
+assert_eq "model row uses issue 7's newest record" "| 🧠 | Model | 1m 41s | 3m 20s |" "$(grep 'Model' <<<"$gout")"
+
+case_desc=clock_compare_github_failure_is_one_line_exit_1
+touch "$scratch_root/ghfix/fail"
+gerr=$(gh_compare 2>&1 >/dev/null) && rc=0 || rc=$?
+assert_eq "exit" 1 "$rc"
+assert_eq "lines" 1 "$(wc -l <<<"$gerr")"
+assert_eq "message" "clock.sh: github.sh issue list-label benchmark failed" "$gerr"
+rm -f "$scratch_root/ghfix/fail"
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2
     exit 1
