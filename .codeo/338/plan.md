@@ -60,6 +60,15 @@ Go with your picks (the engineer, in the conversation, 2026-12-11, on Q1, Q2 and
 - Reproduction, final: of three unmodified full-suite runs (431-461 s) only run 1 failed (`home-guard.test.sh`, empty log); runs 2 and 3 exited 0, so `home-launch.test.sh`'s failure did *not* recur in them. The cause rests on the `ps` sampling (other files' live `sleep 1`/`sleep 59` match the pattern) and on #294's two sightings; the plan's Task 2 and 3 decoy cases make the flaw deterministic, which the full runs could not.
 - Reproduction (superseded by the line above): three full-suite runs were started in the background at 19:26 (output in the session scratchpad); the cause above rests on the `ps` sampling, which already shows the cross-file owners, not on those runs finishing.
 
+### Footprint
+
+```
+files:      tests/fixtures/sleep-ledger.sh, tests/sleep-ledger.test.sh, tests/home-launch.test.sh, tests/codeo-pool.test.sh, CONTRIBUTING.md, changelog.d/338.md, docs/plans/2026-12-11-home-launch-stragglers-338.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
