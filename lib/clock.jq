@@ -12,8 +12,8 @@
 #   network   the same, when the whole Bash command is gh, scripts/github.sh (or any path ending github.sh,
 #             also run through bash), curl, wget, or git push/fetch/pull/clone/ls-remote; a compound command
 #             (&&, ||, ;, |, &, a newline, $( ), backticks) is tools.
-#   engineer  a tool call whose tool_result carries permissionDecision.source starting with "user" (the engineer
-#             answered a prompt: "user", or "user_temporary" as a real transcript spells it; the sources
+#   engineer  a tool call whose tool_result carries permissionDecision.source "user" or starting
+#             with "user_" (the engineer answered a prompt: "user", or "user_temporary" as a real transcript spells it; the sources
 #             "config" and the like are rules, not the engineer); and a whole gap between measured intervals that holds a message the engineer typed.
 #   idle      any other gap over 60 s. A gap is the time between two measured intervals (model, tool). The
 #             last user entry in it that is a typed message (not a tool_result, not isMeta, origin.kind absent
@@ -65,7 +65,7 @@ def token_rows($main; $sub; $since; $end):
 
 # tool calls: tool_use entry -> tool_result entry
 | ( [ $users[] | . as $u | blocks[] | select(.type == "tool_result")
-      | {key: .tool_use_id, value: {t: $u.t, user: ((($u.permissionDecision // {}) | .source? // "" | tostring) | startswith("user"))}} ] | from_entries ) as $results
+      | {key: .tool_use_id, value: {t: $u.t, user: ((($u.permissionDecision // {}) | .source? // "" | tostring) | . == "user" or startswith("user_"))}} ] | from_entries ) as $results
 | [ $asst[] | . as $a | blocks[] | select(.type == "tool_use")
     | ($results[.id]) as $r
     | ($r // {t: ([ $all[] | select(.t > $a.t and (.type != "assistant" or .rid != $a.rid)) | .t ] | min // $end),
