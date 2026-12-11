@@ -251,12 +251,12 @@ valid_map() {
 }
 
 # valid_tests <stdout-file>: true when it holds JSON with structured_output in the tests shape: a
-# summary string and 1 to 20 files, each with a non-empty string path and a string content, the content
+# summary string and 1 to 20 files, each with a non-empty string path and a non-empty string content, the content
 # at most 100000 bytes in all. Anything else is false, never a crash.
 valid_tests() {
     jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.summary | type == "string") and
         (.files | type == "array" and length >= 1 and length <= 20) and
-        all(.files[]; type == "object" and (.path | type == "string" and . != "") and (.content | type == "string")) and
+        all(.files[]; type == "object" and (.path | type == "string" and . != "") and (.content | type == "string" and . != "")) and
         ((.files | map(.content | utf8bytelength) | add) <= 100000))' \
         < "$1" > /dev/null 2>&1
 }
@@ -441,7 +441,7 @@ run() {
     local prompt_file schema_file valid_fn
     point_parts "$point"
     local -A seen=()
-    local repo_top real
+    local repo_top real gerr
     repo_top=$(git rev-parse --show-toplevel 2> /dev/null || true)
     [[ -z "$repo_top" ]] || repo_top=$(cd "$repo_top" && pwd -P)
     for f in "$@"; do
@@ -454,8 +454,12 @@ run() {
                 "$repo_top"/*) refuse "$f" "a spec-test input must be a copy outside the repository" ;;
             esac
             # Any work tree (another repository, a linked worktree, a submodule) counts, not only this one.
-            if git -C "$(dirname -- "$real")" rev-parse --show-toplevel > /dev/null 2>&1; then
+            # Only "not a git repository" counts as outside; any other git failure (a safe.directory refusal,
+            # a path inside a .git directory) means it could not be checked, which is a refusal too.
+            if gerr=$(git -C "$(dirname -- "$real")" rev-parse --show-toplevel 2>&1 > /dev/null); then
                 refuse "$f" "a spec-test input must be a copy outside the repository"
+            elif [[ "$gerr" != *"not a git repository"* ]]; then
+                refuse "$f" "a spec-test input cannot be checked: git could not say whether it is in a work tree"
             fi
         fi
         base=$(basename -- "$f")
@@ -496,20 +500,35 @@ run() {
         done < <(jq -r '.[]' <<< "${map_repos:-[]}")
         # Each entry must be the root of a git repository other than this one, so that only what it names is sent.
         local etop ecommon repo_common=
-        if [[ -n "$repo_top" ]] && repo_common=$(git -C "$repo_top" rev-parse --git-common-dir 2> /dev/null); then
-            repo_common=$( (cd "$repo_top" && cd "$repo_common" && pwd -P) 2> /dev/null) || repo_common=
-        else
-            repo_common=
+        if [[ -n "$repo_top" ]]; then
+            # Fail closed: with the repository root known, an unreadable common directory cannot be skipped.
+            if repo_common=$(git -C "$repo_top" rev-parse --git-common-dir 2> /dev/null); then
+                repo_common=$( (cd "$repo_top" && cd "$repo_common" && pwd -P) 2> /dev/null) || repo_common=
+            else
+                repo_common=
+            fi
+            if [[ -z "$repo_common" && ${#map_entries[@]} -gt 0 ]]; then
+                echo "codeo: review.agy.mapRepos: cannot check the entries against this repository: its git common directory could not be read" >&2
+                exit 1
+            fi
         fi
         for entry in "${map_entries[@]+"${map_entries[@]}"}"; do
             dir=${map_dirs[$entry]}
+            if [[ -e "$dir" && ! -d "$dir" ]]; then
+                echo "codeo: cannot export $entry for the map: is not a directory" >&2
+                exit 1
+            fi
             [[ -d "$dir" ]] || { echo "codeo: cannot export $entry for the map: no such directory" >&2; exit 1; }
             [[ "$dir" != "$repo_top" ]] || { echo "codeo: review.agy.mapRepos: $entry is the repository itself" >&2; exit 1; }
             # Another work tree of this repository (the main checkout, from a scratch worktree) shares its git
             # common directory; its tree is not a further repository.
             if [[ -n "$repo_common" ]] && ecommon=$(git -C "$dir" rev-parse --git-common-dir 2> /dev/null) \
                 && ecommon=$( (cd "$dir" && cd "$ecommon" && pwd -P) 2> /dev/null) && [[ "$ecommon" == "$repo_common" ]]; then
-                echo "codeo: review.agy.mapRepos: $entry is another work tree of this repository" >&2
+                if [[ "$dir" == "$repo_top"/* ]]; then
+                    echo "codeo: review.agy.mapRepos: $entry is inside this repository" >&2
+                else
+                    echo "codeo: review.agy.mapRepos: $entry is another work tree of this repository" >&2
+                fi
                 exit 1
             fi
             # A directory that is no work tree at all is left to the export, which says why.
