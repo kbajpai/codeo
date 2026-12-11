@@ -4,11 +4,13 @@
 #
 #   clock.sh snap <skill> [--since <ISO-8601 UTC>]
 #       Prints one JSON object: {skill, start, end, wall, buckets:{model,tools,network,engineer,idle},
-#       unmeasured:[{bucket,seconds}]}, seconds as integers. A bucket the transcript cannot measure is
+#       unmeasured:[{bucket,seconds}], tokens:[{model,scope,input,cached,output,total}]}, seconds as integers. A bucket the transcript cannot measure is
 #       null and its time is listed under unmeasured; no estimate is ever printed for it.
 #       <skill> is the bare name (qc, not /codeo:qc). The start is the latest invocation of /codeo:<skill>
 #       in this session's transcript; --since overrides it when there is none, e.g. after the session
 #       was resumed from another one. CODEO_CLOCK_NOW (ISO-8601 UTC) ends the snapshot; default is now.
+#       tokens has a row per model for the main thread (scope "main"), one per model for the subagents
+#       (scope "subagents") and a model "all" row summing every row; counted as usage.sh counts them.
 #       The partition rules are in lib/clock.jq.
 set -euo pipefail
 
@@ -41,6 +43,10 @@ fi
 
 end=${CODEO_CLOCK_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}
 
-# Subagent transcripts (<sid>/subagents/*.jsonl) add no wall time of their own, so only the main one is read.
+# Subagent transcripts (<sid>/subagents/*.jsonl) add no wall time of their own: the buckets read only the
+# main one, and the subagents' lines go in separately as $sub, for the token rows alone.
+shopt -s nullglob
+subagents=("${transcript%.jsonl}"/subagents/*.jsonl)
 jq -s -f "$(dirname "${BASH_SOURCE[0]}")/../lib/clock.jq" \
-    --arg skill "$skill" --arg since "$since" --arg end "$end" "$transcript"
+    --arg skill "$skill" --arg since "$since" --arg end "$end" \
+    --slurpfile sub <(cat /dev/null "${subagents[@]}") "$transcript"

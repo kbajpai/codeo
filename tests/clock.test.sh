@@ -70,6 +70,45 @@ while IFS=$'\t' read -r name model tools network engineer idle wall unmeasured; 
     assert_eq "five buckets plus unmeasured equal wall" "$wall" "$sum"
 done <"$fixtures/expected.tsv"
 
+# --- tokens: counted exactly as scripts/usage.sh counts them ---------------------------------------
+usage="$plugin_root/scripts/usage.sh"
+row() { jq -c --arg m "$2" --arg s "$3" '.tokens[] | select(.model == $m and .scope == $s)' <<<"$1"; }
+
+case_desc=clock_snap_tokens_per_model_main_subagents_and_all
+snap=$(snap_fixture subagent)
+# main: m1 (10+100 in, 1000 cached, 5 out) and m2 (20 in, 2000 cached, 7 out); the entry before the start
+# and the duplicate id m2 in the subagent file do not count. subagent: sm1 (3000+500 in, 4000 cached, 700 out).
+assert_eq "main row" '{"model":"sonnet-5-5","scope":"main","input":130,"cached":3000,"output":12,"total":3142}' "$(row "$snap" sonnet-5-5 main)"
+assert_eq "subagents row" '{"model":"opus-5-5","scope":"subagents","input":3500,"cached":4000,"output":700,"total":8200}' "$(row "$snap" opus-5-5 subagents)"
+assert_eq "all row" '{"model":"all","scope":"all","input":3630,"cached":7000,"output":712,"total":11342}' "$(row "$snap" all all)"
+assert_eq "row count" 3 "$(jq '.tokens | length' <<<"$snap")"
+
+case_desc=clock_snap_tokens_equal_message_id_counts_once_main_wins
+assert_eq "no subagents row for the shared id" "" "$(row "$snap" sonnet-5-5 subagents)"
+
+case_desc=clock_snap_tokens_exclude_entries_before_since
+since_snap=$(CODEO_CLOCK_NOW=2026-01-01T00:01:20Z "$clock" snap qc --since 2026-01-01T00:01:00Z)
+assert_eq "only m2 after --since" '{"model":"sonnet-5-5","scope":"main","input":20,"cached":2000,"output":7,"total":2027}' "$(row "$since_snap" sonnet-5-5 main)"
+assert_eq "all row after --since" 2027 "$(jq '.tokens[] | select(.scope == "all") | .total' <<<"$since_snap")"
+
+case_desc=clock_snap_tokens_exclude_entries_after_end
+end_snap=$(CODEO_CLOCK_NOW=2026-01-01T00:00:20Z "$clock" snap qc)
+assert_eq "all row up to end" "$((110 + 1000 + 5))" "$(jq '.tokens[] | select(.scope == "all") | .total' <<<"$end_snap")"
+
+case_desc=clock_snap_has_no_money_field
+assert_eq "money keys or symbols" 0 "$(jq '[.. | strings, (objects | keys[]) | select(test("cost|usd|price|[$]"; "i"))] | length' <<<"$snap")"
+
+case_desc=clock_snap_tokens_agree_with_usage_sh
+line=$("$usage" qc --since 2026-01-01T00:00:00Z)
+# usage.sh prints "<model> <fresh> in + <cached> cached / <out> out" per model, numbers rounded (1234 -> 1k);
+# the snapshot's main and subagents rows of a model, rounded the same way, must give the same text.
+for model in sonnet-5-5 opus-5-5; do
+    want=$(jq -r --arg m "$model" '
+        def n: if . >= 1e6 then "\(. / 1e5 | round / 10)M" elif . >= 1e3 then "\(. / 1e3 | round)k" else tostring end;
+        [.tokens[] | select(.model == $m)] | "\(map(.input) | add | n) in + \(map(.cached) | add | n) cached / \(map(.output) | add | n) out"' <<<"$snap")
+    assert_eq "usage.sh text for $model" "$model $want" "$(grep -oE "$model [0-9.]+[kM]? in \+ [0-9.]+[kM]? cached / [0-9.]+[kM]? out" <<<"$line")"
+done
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2
     exit 1

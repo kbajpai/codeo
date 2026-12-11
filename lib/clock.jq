@@ -1,6 +1,7 @@
 # Partitions the wall time of a codeo skill's run into five buckets, in one jq pass.
 # Run by scripts/clock.sh as `jq -s -f lib/clock.jq --arg skill S --arg since ISO --arg end ISO <main transcript>`;
-# prints {skill, start, end, wall, buckets:{model,tools,network,engineer,idle}, unmeasured:[{bucket,seconds}]}.
+# --slurpfile sub <subagent transcripts>; prints {skill, start, end, wall, buckets:{model,tools,network,engineer,idle},
+# unmeasured:[{bucket,seconds}], tokens:[{model,scope,input,cached,output,total}]}.
 #
 # Every instant from $since to $end lands in exactly one bucket (seconds are integers, so the sums are exact):
 #   model     an api-request entry's time to the last assistant entry of that request (grouped by requestId);
@@ -33,7 +34,26 @@ def network($c):
       and ($c | test("^\\s*((bash|sh)\\s+)?(\"?[^\\s\"]*github\\.sh\"?|gh|curl|wget)(\\s|$)")
                or test("^\\s*git(\\s+-C\\s+\\S+)?\\s+(push|fetch|pull|clone|ls-remote)(\\s|$)"));
 
-($since | epoch) as $start
+# tokens, counted as scripts/usage.sh does: assistant entries from the start on with usage, not synthetic,
+# unique by message.id (the main transcript's entry wins over a subagent's), plus an end bound.
+# $sub holds the subagent transcripts' entries; they never reach the partition below.
+def token_rows($main; $sub; $since; $end):
+    ([ ($main | map(. + {scope: "main"})[]), ($sub[] | . + {scope: "subagents"}) ]
+     | map(select(.type == "assistant" and .timestamp >= $since and .message.usage != null
+                  and (.message.model // "<synthetic>") != "<synthetic>" and (.timestamp | epoch) <= $end))
+     | unique_by(.message.id)) as $entries
+    | def row($model; $scope; $es):
+          ($es | map(.message.usage | (.input_tokens // 0) + (.cache_creation_input_tokens // 0)) | add // 0) as $in
+          | ($es | map(.message.usage.cache_read_input_tokens // 0) | add // 0) as $cached
+          | ($es | map(.message.usage.output_tokens // 0) | add // 0) as $out
+          | {model: $model, scope: $scope, input: $in, cached: $cached, output: $out, total: ($in + $cached + $out)};
+      [ ("main", "subagents") as $scope
+        | $entries | map(select(.scope == $scope)) | group_by(.message.model)[]
+        | row(.[0].message.model | sub("^claude-"; ""); $scope; .) ]
+      | . + [row("all"; "all"; $entries)];
+
+. as $raw
+| ($since | epoch) as $start
 | ($end | epoch) as $end
 | [ .[] | select(.timestamp != null and (.isSidechain | not)) | . + {t: (.timestamp | epoch)} ] as $all
 | ($all | map(select(.type == "api-request"))) as $reqs
@@ -97,4 +117,5 @@ def network($c):
    end: ($end | todate),
    wall: ($end - $start),
    buckets: (if $measured then $buckets else $buckets + {model: null} end),
-   unmeasured: (if $measured or $buckets.model == 0 then [] else [{bucket: "model", seconds: $buckets.model}] end)}
+   unmeasured: (if $measured or $buckets.model == 0 then [] else [{bucket: "model", seconds: $buckets.model}] end),
+   tokens: token_rows($raw; $sub; $since; $end)}
