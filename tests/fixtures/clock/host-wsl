@@ -1,0 +1,7 @@
+# codeo host record
+host_name=winbox
+host_os=Ubuntu 22.04 (WSL2, Ubuntu)
+host_arch=x86_64
+host_cpus=16
+host_memory=8 GiB (WSL2 VM, Ubuntu)
+engine=Docker Engine 26.1.0

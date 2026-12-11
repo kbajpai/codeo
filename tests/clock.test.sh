@@ -109,6 +109,90 @@ for model in sonnet-5-5 opus-5-5; do
     assert_eq "usage.sh text for $model" "$model $want" "$(grep -oE "$model [0-9.]+[kM]? in \+ [0-9.]+[kM]? cached / [0-9.]+[kM]? out" <<<"$line")"
 done
 
+# --- clock.sh log and table: render a snapshot file (or stdin) -------------------------------------
+host="$fixtures"
+log_of() { CODEO_HOST_RECORD=${2:-$host/host-linux} "$clock" log "$fixtures/$1"; }
+
+case_desc=clock_log_prints_one_exact_line
+assert_eq "line" ' · time: model 4m12s · tools 1m05s · network 0m38s · engineer 6m40s · idle 0m00s · wall 12m35s · on linux-x86_64' "$(log_of snap-known.json)"
+assert_eq "one line" 1 "$(log_of snap-known.json | wc -l)"
+
+case_desc=clock_log_reads_stdin_with_dash
+assert_eq "stdin" "$(log_of snap-known.json)" "$(CODEO_HOST_RECORD=$host/host-linux "$clock" log - <"$fixtures/snap-known.json")"
+
+case_desc=clock_log_minutes_may_exceed_59
+assert_eq "wall" ' · time: model 0m01s · tools 0m01s · network 0m01s · engineer 67m52s · idle 0m00s · wall 67m55s · on linux-x86_64' "$(log_of snap-long.json)"
+
+case_desc=clock_log_null_bucket_reads_unmeasured_with_remainder
+assert_eq "line" ' · time: model unmeasured · tools 0m10s · network 0m10s · engineer 0m30s · idle 0m00s · unmeasured 0m50s · wall 1m40s · on linux-x86_64' "$(log_of snap-unmeasured.json)"
+
+case_desc=clock_log_machine_tags
+assert_eq "linux" "linux-x86_64" "$(log_of snap-known.json | sed 's/.* on //')"
+assert_eq "macos" "macos-arm64" "$(log_of snap-known.json "$host/host-macos" | sed 's/.* on //')"
+assert_eq "wsl" "wsl2-x86_64" "$(log_of snap-known.json "$host/host-wsl" | sed 's/.* on //')"
+assert_eq "no record" "unrecorded" "$(log_of snap-known.json "$scratch_root/none" | sed 's/.* on //')"
+printf 'host_name=x\n' >"$scratch_root/partial"
+assert_eq "facts missing" "unrecorded" "$(log_of snap-known.json "$scratch_root/partial" | sed 's/.* on //')"
+
+case_desc=clock_log_one_format_whatever_the_host
+base=$(log_of snap-known.json | sed 's/ on .*//')
+for rec in host-macos host-wsl; do
+    assert_eq "$rec format" "$base" "$(log_of snap-known.json "$host/$rec" | sed 's/ on .*//')"
+done
+assert_eq "no record format" "$base" "$(log_of snap-known.json "$scratch_root/none" | sed 's/ on .*//')"
+
+case_desc=clock_host_label_lists_facts
+# shellcheck source=../lib/host.sh
+source "$plugin_root/lib/host.sh"
+assert_eq "linux" 'devbox · Linux 6.5.0 x86_64 · 8 CPUs · 16 GiB · Docker Engine 27.3.1' "$(CODEO_HOST_RECORD=$host/host-linux codeo_host_label)"
+assert_eq "macos (CRLF)" 'studio · macOS 15.1 arm64 · 12 CPUs · 32 GiB · Docker Desktop 4.35.0' "$(CODEO_HOST_RECORD=$host/host-macos codeo_host_label)"
+assert_eq "partial" 'x' "$(CODEO_HOST_RECORD=$scratch_root/partial codeo_host_label)"
+assert_eq "none" unrecorded "$(CODEO_HOST_RECORD=$scratch_root/none codeo_host_label)"
+
+case_desc=clock_table_prints_the_two_tables
+got=$("$clock" table "$fixtures/snap-known.json")
+assert_eq "table" "$(cat "$fixtures/table-known.md")" "$got"
+assert_eq "first line is the heading" '**⏱️ Performance: `/codeo:qc` · 12m 35s**' "$(head -n1 <<<"$got")"
+assert_eq "stdin" "$got" "$("$clock" table - <"$fixtures/snap-known.json")"
+
+case_desc=clock_table_unmeasured_row
+assert_eq "table" "$(cat "$fixtures/table-unmeasured.md")" "$("$clock" table "$fixtures/snap-unmeasured.json")"
+
+case_desc=clock_table_shares_sum_to_100
+for f in snap-known snap-long snap-thirds snap-half snap-unmeasured; do
+    sum=$("$clock" table "$fixtures/$f.json" | awk -F'|' '/^\| .* \| [0-9]+% \|/ && !/Wall time/ { gsub(/[^0-9]/, "", $5); s += $5 } END { print s }')
+    assert_eq "$f share sum" 100 "$sum"
+done
+assert_eq "thirds" '34% 33% 33%' "$("$clock" table "$fixtures/snap-thirds.json" | grep -oE '[0-9]+%' | head -3 | paste -sd' ')"
+
+case_desc=clock_table_rows_have_header_cell_count
+for f in snap-known snap-long snap-unmeasured; do
+    "$clock" table "$fixtures/$f.json" | awk -v f="$f" '
+        function cells(s) { gsub(/\\\\/, "", s); gsub(/\\\|/, "", s); return gsub(/\|/, "|", s) - 1 }
+        /^\|/ { n = cells($0); if (!inblock) { hdr = n; inblock = 1 } else if (n != hdr) print "ragged row in " f ": " $0; next }
+        { inblock = 0 }' >"$scratch_root/ragged"
+    assert_eq "$f ragged rows" "" "$(cat "$scratch_root/ragged")"
+done
+
+case_desc=clock_table_escapes_cell_text_and_has_no_money
+printf '%s' '{"skill":"qc","wall":10,"buckets":{"model":10,"tools":0,"network":0,"engineer":0,"idle":0},"unmeasured":[],"tokens":[{"model":"a|b","scope":"main","input":1,"cached":1,"output":1,"total":3},{"model":"all","scope":"all","input":1,"cached":1,"output":1,"total":3}]}' >"$scratch_root/pipe.json"
+assert_eq "escaped pipe" '| a\|b | 1 | 1 | 1 | 3 |' "$("$clock" table "$scratch_root/pipe.json" | grep 'a\\|b')"
+for f in snap-known snap-unmeasured; do
+    assert_eq "$f money words" 0 "$("$clock" table "$fixtures/$f.json" | grep -ciE '[$]|cost|usd|price')"
+done
+
+case_desc=clock_log_line_keeps_the_dossier_log_valid
+usage_line='- 2026-12-11 — planned: x · cost: codeo 1.1.0 · 12m · fable-5-2 7k in + 1k cached / 2k out'
+entry="$usage_line$(log_of snap-known.json)"
+# shellcheck source=../lib/version.sh
+source "$plugin_root/lib/version.sh"
+assert_eq "stamp" 1.1.0 "$(printf '## Log\n\n%s\n' "$entry" | codeo_stamps_of)"
+dossier="$scratch_root/dossier"
+cp -r "$plugin_root/tests/fixtures/dossiers/good-basic" "$dossier"
+sed -i '/^- 2026-03-04 — Q1 answered/a '"${entry//&/\\&}" "$dossier/plan.md"
+assert_eq "plan.md has the line" 1 "$(grep -cF -- "$entry" "$dossier/plan.md")"
+assert_eq "dossier-check output" "" "$(bash "$plugin_root/scripts/dossier-check.sh" "$dossier" 2>&1)"
+
 if [[ $failures -gt 0 ]]; then
     echo "$failures assertion(s) failed" >&2
     exit 1
