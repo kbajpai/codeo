@@ -88,6 +88,15 @@ Decided without asking, as defaults you can overrule at the draft review:
 - **Pace of the clock:** one pass over the transcript with `jq`, the way `usage.sh` does, so it adds no meaningful time to a step.
 - **Linux, macOS and WSL** use the same `jq`-based reader and the same output format; `date` is only used through `jq`, so nothing differs between GNU and BSD tools. The DGX Spark is treated as Linux, and the docs list what it cannot do.
 
+### Footprint
+
+```
+files:      scripts/clock.sh, lib/clock.jq, lib/host.sh, scripts/github.sh, skills/init/SKILL.md, skills/plan/SKILL.md, skills/implement/SKILL.md, skills/qc/SKILL.md, skills/close/SKILL.md, tests/clock.test.sh, tests/fixtures/clock/**, tests/github.test.sh, tests/init-skill.test.sh, tests/plan-skill.test.sh, tests/implement-skill.test.sh, tests/qc-skill.test.sh, tests/close-skill.test.sh, tests/fixtures/skills-inventory.rules.sha256, docs/clock.md, docs/benchmark-issue.md, docs/handoff.md, docs/dossier.md, docs/skills.md, docs/skills-inventory.md, docs/plans/2026-12-11-clock-time-buckets-244.md, README.md, changelog.d/244.md
+wiki:       none
+exclusive:  skill:init, skill:plan, skill:implement, skill:qc, skill:close
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
