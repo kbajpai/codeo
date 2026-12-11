@@ -62,6 +62,7 @@ review.agy.model
 review.agy.effort
 review.agy.timeout
 review.agy.repoContext
+review.agy.mapRepos
 modules
 modules.[]
 wiki

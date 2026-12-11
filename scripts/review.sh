@@ -2,7 +2,7 @@
 # The optional second reviewer: agy (the Antigravity CLI) beside the /codeo:qc code reviewer.
 #
 #   review.sh settings          print the review.agy.* settings, one name=value per line:
-#                               command, model, effort, timeout, repoContext
+#                               command, model, effort, timeout, repoContext, mapRepos
 #   review.sh status            print installed=<yes|no>, sign-in=<yes|no|unknown>, model=<name|default>
 #                               and claude-model=<yes|no>; always exits 0
 #   review.sh refuses <file>    exit 0 (the reason on stdout) when the input guard would refuse the file, 1 when not, 2 when it cannot be checked
@@ -11,14 +11,16 @@
 #                               does, print the list of what would be sent on stdout, remove the
 #                               scratch directory and exit 0; agy is never called
 #   review.sh run <point> <file>...
-#                               send the files to agy for a review at <point> (qc, plan, issue, triage or
-#                               wiki; wiki answers a pages document, summary and pages, not findings); agy is handed only those files, copied into a scratch directory
-#                               outside the repository, and, with repoContext, the committed tree; agy
+#                               send the files to agy for a review at <point> (qc, plan, issue, triage,
+#                               wiki, map or tests; wiki answers summary and pages, map summary and a map string, tests
+#                               summary and files, the others findings; map always gets the repository copy, tests never); agy is handed only those files, copied into a scratch directory
+#                               outside the repository, and, with repoContext, the committed tree (at map, always, plus a copy of each
+#                               review.agy.mapRepos repository at its committed HEAD); agy
 #                               runs in its plan mode (--mode plan), and the list ends with a line saying so
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
-# (true or false, default false).
+# (true or false, default false); at the map point also mapRepos (a JSON list of repository paths).
 # Exit codes: 0 findings on stdout; 2 a usage error or a setting that is not valid; 10 agy not
 # installed; 11 not signed in; 12 timed out; 13 agy error; 14 unusable output; 15 an input refused;
 # 1 any other failure. A failure of agy or its input prints `codeo: agy not run: <cause> — <detail>`
@@ -48,7 +50,7 @@ timeout_grace=${CODEO_REVIEW_TIMEOUT_GRACE:-30}
 }
 
 usage() {
-    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage or wiki)" >&2
+    echo "usage: review.sh settings | status | manifest <point> <file>... | run <point> <file>... (point: qc, plan, issue, triage, wiki, map or tests)" >&2
     exit 2
 }
 
@@ -89,7 +91,7 @@ agy_command() {
 }
 
 settings() {
-    local command model effort timeout repo_context kind
+    local command model effort timeout repo_context kind map_repos
     # A config that cannot be read, or a review.agy that is not an object, is not a bad value.
     kind=$( (codeo_cfg '(.review.agy // {}) | type') 2> /dev/null) || kind=
     [[ "$kind" == object ]] || bad_setting "cannot read review.agy settings from the config"
@@ -102,8 +104,11 @@ settings() {
     # jq's // treats false as absent, so read the key's own text.
     repo_context=$(codeo_cfg '.review.agy.repoContext | if . == null then "false" elif type == "boolean" then tostring else "bad" end' || true)
     [[ "$repo_context" == true || "$repo_context" == false ]] || bad_setting "review.agy.repoContext must be true or false"
-    printf 'command=%s\nmodel=%s\neffort=%s\ntimeout=%s\nrepoContext=%s\n' \
-        "$command" "$model" "$effort" "$timeout" "$repo_context"
+    # A list of non-empty strings (no line break: the value travels on one settings line), compact.
+    map_repos=$(codeo_cfg '.review.agy.mapRepos | if . == null then "ok[]" elif type == "array" and all(.[]; type == "string" and . != "" and (test("[\\n\\r]") | not)) then "ok" + tojson else "bad" end' || true)
+    [[ "$map_repos" == ok* ]] || bad_setting "review.agy.mapRepos must be a list of non-empty strings"
+    printf 'command=%s\nmodel=%s\neffort=%s\ntimeout=%s\nrepoContext=%s\nmapRepos=%s\n' \
+        "$command" "$model" "$effort" "$timeout" "$repo_context" "${map_repos#ok}"
 }
 
 # status: never fails. The sign-in probe is `agy usage` (exit 0 signed in, 1 signed out, no model
@@ -237,6 +242,25 @@ valid_pages() {
         < "$1" > /dev/null 2>&1
 }
 
+# valid_map <stdout-file>: true when it holds JSON with structured_output in the map shape: a summary
+# string and a non-empty map string of at most 30000 characters. Anything else is false, never a crash.
+valid_map() {
+    jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.summary | type == "string") and
+        (.map | type == "string" and length > 0 and length <= 30000))' \
+        < "$1" > /dev/null 2>&1
+}
+
+# valid_tests <stdout-file>: true when it holds JSON with structured_output in the tests shape: a
+# summary string and 1 to 20 files, each with a non-empty string path and a non-empty string content, the content
+# at most 100000 bytes in all. Anything else is false, never a crash.
+valid_tests() {
+    jq -e '.status == "SUCCESS" and (.finished_reason // "") != "print_timeout" and (.structured_output | (.summary | type == "string") and
+        (.files | type == "array" and length >= 1 and length <= 20) and
+        all(.files[]; type == "object" and (.path | type == "string" and . != "") and (.content | type == "string" and . != "")) and
+        ((.files | map(.content | utf8bytelength) | add) <= 100000))' \
+        < "$1" > /dev/null 2>&1
+}
+
 # point_parts <point>: sets prompt_file, schema_file and valid_fn (the caller's locals) for a review
 # point. The wiki point answers one document of pages (one call for all pages, as tests/fixtures/agy/
 # pages-spike.txt decided); the others answer findings.
@@ -246,6 +270,11 @@ point_parts() {
             prompt_file=$plugin_root/lib/wiki/prompt.txt
             schema_file=$plugin_root/lib/wiki/pages.schema.json
             valid_fn=valid_pages
+            ;;
+        map | tests)
+            prompt_file=$plugin_root/lib/review/prompt-$1.txt
+            schema_file=$plugin_root/lib/review/$1.schema.json
+            valid_fn=valid_$1
             ;;
         *)
             prompt_file=$plugin_root/lib/review/prompt-$1.txt
@@ -295,7 +324,7 @@ agy_failure_detail() {
         "not installed") echo "the command could not be run (exit $rc)" ;;
         "not signed in") echo "agy asked for a sign-in; run agy once in a terminal to sign in" ;;
         "timed out") echo "no answer within the review.agy.timeout limit (exit $rc)" ;;
-        "unusable output") echo "agy answered, but not with the expected document (summary and findings, or summary and pages)" ;;
+        "unusable output") echo "agy answered, but not with the expected document (summary and findings, pages, a map or files, as the point asks)" ;;
         *)
             text=$(status_error_text "$3" || cat "$3" "$4")
             text=${text//$'\n'/ }
@@ -377,23 +406,62 @@ cleanup() {
     [[ -z "$err_file_global" ]] || rm -f -- "$err_file_global"
 }
 
+# export_copy <source> <dest> <what>: the committed tree at HEAD of the repository holding <source>, without
+# .codeo, extracted into the empty directory <dest> and stripped of everything the input guard would refuse.
+# Sets copy_files and copy_bytes. A repository that cannot be exported exits 1 with "cannot export <what>".
+export_copy() {
+    local src=$1 dest=$2 what=$3 export_err
+    export_err=$(
+        top=$(git -C "$src" rev-parse --show-toplevel 2>&1) || { printf '%s\n' "$top"; exit 1; }
+        cd "$top" && git archive --format=tar --output="$dest.tar" HEAD -- . ':(exclude).codeo' 2>&1 \
+            && tar -x -f "$dest.tar" -C "$dest" 2>&1
+    ) || {
+        echo "codeo: cannot export $what: $(printf '%s\n' "$export_err" | head -n 1 | sed 's/^fatal: //')" >&2
+        exit 1
+    }
+    rm -f "$dest.tar"
+    strip_dossiers "$dest"
+    # Portable counts: no -printf (GNU only), and BSD wc pads its numbers with spaces.
+    copy_files=$(find "$dest" -type f | wc -l | tr -d ' ')
+    copy_bytes=$(find "$dest" -type f -exec cat {} + | wc -c | tr -d ' ')
+}
+
 # run <point> <file>... (mode run) or manifest <point> <file>... (mode manifest): the guards, the
 # copy and the repository export are the same; manifest prints the list on stdout and stops.
 run() {
     local mode=$1
     shift
-    local point=${1:-} command timeout repo_context model effort key value f base bytes
+    local point=${1:-} map_repos=[] command timeout repo_context model effort key value f base bytes
     [[ $# -ge 2 ]] || usage
     shift
     case "$point" in
-        qc | plan | issue | triage | wiki) ;;
-        *) bad_setting "unknown review point: $point (use qc, plan, issue, triage or wiki)" ;;
+        qc | plan | issue | triage | wiki | map | tests) ;;
+        *) bad_setting "unknown review point: $point (use qc, plan, issue, triage, wiki, map or tests)" ;;
     esac
     local prompt_file schema_file valid_fn
     point_parts "$point"
     local -A seen=()
+    local repo_top real gerr
+    repo_top=$(git rev-parse --show-toplevel 2> /dev/null || true)
+    [[ -z "$repo_top" ]] || repo_top=$(cd "$repo_top" && pwd -P)
     for f in "$@"; do
         guard_path "$f"
+        if [[ "$point" == tests ]]; then
+            # Fail closed: an input that cannot be shown to be outside every git work tree is refused.
+            [[ -n "$repo_top" ]] || refuse "$f" "a spec-test input cannot be checked: the repository root could not be determined"
+            real=$(realpath -- "$f")
+            case "$real/" in
+                "$repo_top"/*) refuse "$f" "a spec-test input must be a copy outside the repository" ;;
+            esac
+            # Any work tree (another repository, a linked worktree, a submodule) counts, not only this one.
+            # Only "not a git repository" (git run with LC_ALL=C, so its words are the English ones) counts as outside; any other git failure (a safe.directory refusal,
+            # a path inside a .git directory) means it could not be checked, which is a refusal too.
+            if gerr=$(LC_ALL=C git -C "$(dirname -- "$real")" rev-parse --show-toplevel 2>&1 > /dev/null); then
+                refuse "$f" "a spec-test input must be a copy outside the repository"
+            elif [[ "$gerr" != *"not a git repository"* ]]; then
+                refuse "$f" "a spec-test input cannot be checked: git could not say whether it is in a work tree"
+            fi
+        fi
         base=$(basename -- "$f")
         [[ "$base" != *[[:space:]]* ]] || bad_setting "a file name with a space is not accepted: $f"
         [[ -z "${seen[$base]:-}" ]] || bad_setting "two inputs are named $base"
@@ -408,10 +476,73 @@ run() {
             effort) effort=$value ;;
             timeout) timeout=$value ;;
             repoContext) repo_context=$value ;;
+            mapRepos) map_repos=$value ;;
         esac
     done <<< "$s"
+    # The further repositories of a map: only the map point reads them. A relative entry is resolved against
+    # the repository root; its name in the copy is the basename of the directory, and two must not collide.
+    local -a map_entries=()
+    local -A map_dirs=() map_names=() map_seen=()
+    if [[ "$point" == map ]]; then
+        local entry dir name
+        while IFS= read -r entry; do
+            dir=$entry
+            [[ "$dir" == /* || -z "$repo_top" ]] || dir=$repo_top/$entry
+            # An entry that is not a directory keeps its raw text; the second pass below refuses it.
+            dir=$( (cd "$dir" 2> /dev/null && pwd -P) || printf '%s\n' "$dir")
+            name=$(basename -- "$dir")
+            [[ "$name" != *[[:space:]]* ]] || bad_setting "review.agy.mapRepos: a repository name with a space is not accepted: $entry"
+            [[ -z "${map_seen[$name]:-}" ]] || bad_setting "review.agy.mapRepos names two repositories called $name"
+            map_seen[$name]=1
+            map_entries+=("$entry")
+            map_dirs[$entry]=$dir
+            map_names[$entry]=$name
+        done < <(jq -r '.[]' <<< "${map_repos:-[]}")
+        # Each entry must be the root of a git repository other than this one, so that only what it names is sent.
+        local etop ecommon repo_common=
+        if [[ -n "$repo_top" ]]; then
+            # Fail closed: with the repository root known, an unreadable common directory cannot be skipped.
+            if repo_common=$(git -C "$repo_top" rev-parse --git-common-dir 2> /dev/null); then
+                repo_common=$( (cd "$repo_top" && cd "$repo_common" && pwd -P) 2> /dev/null) || repo_common=
+            else
+                repo_common=
+            fi
+            if [[ -z "$repo_common" && ${#map_entries[@]} -gt 0 ]]; then
+                echo "codeo: review.agy.mapRepos: cannot check the entries against this repository: its git common directory could not be read" >&2
+                exit 1
+            fi
+        fi
+        for entry in "${map_entries[@]+"${map_entries[@]}"}"; do
+            dir=${map_dirs[$entry]}
+            if [[ -e "$dir" && ! -d "$dir" ]]; then
+                echo "codeo: cannot export $entry for the map: is not a directory" >&2
+                exit 1
+            fi
+            [[ -d "$dir" ]] || { echo "codeo: cannot export $entry for the map: no such directory" >&2; exit 1; }
+            [[ "$dir" != "$repo_top" ]] || { echo "codeo: review.agy.mapRepos: $entry is the repository itself" >&2; exit 1; }
+            # Another work tree of this repository (the main checkout, from a scratch worktree) shares its git
+            # common directory; its tree is not a further repository.
+            if [[ -n "$repo_common" ]] && ecommon=$(git -C "$dir" rev-parse --git-common-dir 2> /dev/null) \
+                && ecommon=$( (cd "$dir" && cd "$ecommon" && pwd -P) 2> /dev/null) && [[ "$ecommon" == "$repo_common" ]]; then
+                if [[ "$dir" == "$repo_top"/* ]]; then
+                    echo "codeo: review.agy.mapRepos: $entry is inside this repository" >&2
+                else
+                    echo "codeo: review.agy.mapRepos: $entry is another work tree of this repository" >&2
+                fi
+                exit 1
+            fi
+            # A directory that is no work tree at all is left to the export, which says why.
+            if etop=$(git -C "$dir" rev-parse --show-toplevel 2> /dev/null); then
+                etop=$( (cd "$etop" && pwd -P) || printf '%s\n' "$etop")
+                [[ "$etop" == "$dir" ]] || { echo "codeo: cannot export $entry for the map: not the root of a git repository" >&2; exit 1; }
+            fi
+        done
+    fi
     # The wiki point never receives the repository copy, whatever repoContext says: its sources are staged files.
     [[ "$point" != wiki ]] || repo_context=false
+    # map always reads the committed code; tests never does (the implementation must not be consulted).
+    [[ "$point" != map ]] || repo_context=true
+    [[ "$point" != tests ]] || repo_context=false
 
     if [[ "$command" == */* ]]; then
         [[ -x "$command" && -f "$command" ]] || not_installed "$command"
@@ -431,7 +562,7 @@ run() {
     fi
     out_file=$(mktemp)
     mkdir "$scratch/input"
-    local total=0 repo_files=0 repo_bytes=0 export_err
+    local total=0 repo_files=0 repo_bytes=0 copy_files=0 copy_bytes=0
     local -a lines=()
     # Copy first, then judge and measure the copy: what was checked is what is sent.
     for f in "$@"; do
@@ -444,22 +575,21 @@ run() {
     done
     if [[ "$repo_context" == true ]]; then
         mkdir "$scratch/repo"
-        export_err=$(
-            top=$(git rev-parse --show-toplevel 2>&1) || { printf '%s\n' "$top"; exit 1; }
-            cd "$top" && git archive --format=tar --output="$scratch/repo.tar" HEAD -- . ':(exclude).codeo' 2>&1 \
-                && tar -x -f "$scratch/repo.tar" -C "$scratch/repo" 2>&1
-        ) || {
-            echo "codeo: cannot export the repository for repoContext: $(printf '%s\n' "$export_err" | head -n 1 | sed 's/^fatal: //')" >&2
-            exit 1
-        }
-        rm -f "$scratch/repo.tar"
-        strip_dossiers "$scratch/repo"
-        # Portable counts: no -printf (GNU only), and BSD wc pads its numbers with spaces.
-        repo_files=$(find "$scratch/repo" -type f | wc -l | tr -d ' ')
-        repo_bytes=$(find "$scratch/repo" -type f -exec cat {} + | wc -c | tr -d ' ')
+        export_copy . "$scratch/repo" "the repository for repoContext"
+        repo_files=$copy_files
+        repo_bytes=$copy_bytes
         total=$((total + repo_bytes))
         lines+=("review:   repository copy: $repo_files files, $repo_bytes bytes")
     fi
+    local entry dir name
+    for entry in "${map_entries[@]+"${map_entries[@]}"}"; do
+        dir=${map_dirs[$entry]}
+        name=${map_names[$entry]}
+        mkdir -p "$scratch/repos/$name"
+        export_copy "$dir" "$scratch/repos/$name" "$entry for the map"
+        total=$((total + copy_bytes))
+        lines+=("review:   repository copy $name: $copy_files files, $copy_bytes bytes")
+    done
     if [[ "$mode" == manifest ]]; then
         echo "review: sending to agy ($point):"
         printf '%s\n' "${lines[@]}"

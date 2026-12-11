@@ -216,7 +216,7 @@ unknown_point_names_wiki() {
     new_repo "$stub"
     run_split run nope "$work/source-a.md"
     assert_eq exit 2 "$rc"
-    assert_eq line "codeo: unknown review point: nope (use qc, plan, issue, triage or wiki)" "$err"
+    assert_eq line "codeo: unknown review point: nope (use qc, plan, issue, triage, wiki, map or tests)" "$err"
 }
 
 for c in manifest_prints_the_files_and_never_calls_agy run_prints_the_pages_and_runs_in_plan_mode_outside_the_repo containment_agy_is_handed_neither_the_repo_nor_the_wiki_clone agy_environment_holds_no_codeo_variable_and_no_repo_path repo_context_true_never_exports_the_repository_for_wiki wrong_shaped_pages_exit_14 failure_modes_keep_their_exit_codes_and_lines guards_refuse_like_any_point unknown_point_names_wiki; do

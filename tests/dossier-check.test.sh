@@ -257,6 +257,18 @@ FAIL plan.md [gate-sections] missing: ## Questions, ## Outcome' "$out"
 assert_eq "stderr" "" "$err"
 assert_eq "exit code" 1 "$rc"
 
+# --- a ## Context map section between Questions and Outcome is neither a FAIL nor drift --------
+case_desc="dossier_check_accepts_a_context_map_section"
+mkdir "$scratch/context-map"
+awk '/^## Outcome/ {
+    print "## Context map\n\n_agy wrote this on 2026-03-03 with agy'"'"'s default model; edit it freely._\n\nThe export lives in src/export.\n"
+} { print }' "$fixtures/good-basic/init.md" >"$scratch/context-map/init.md"
+grep -q '^## Context map' "$scratch/context-map/init.md" || { echo "FAIL: $case_desc — no section written"; failures=$((failures + 1)); }
+run_check "$scratch/context-map"
+assert_eq "stdout" "" "$out"
+assert_eq "stderr" "" "$err"
+assert_eq "exit code" 0 "$rc"
+
 # --- usage errors: exit 2, one "dossier-check:" line on stderr, nothing on stdout --------------
 mkdir "$scratch/empty" "$scratch/unrelated"
 printf 'notes\n' >"$scratch/unrelated/notes.md"

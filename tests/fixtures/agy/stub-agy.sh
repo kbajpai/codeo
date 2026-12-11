@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A stand-in for agy that replays what tests/fixtures/agy recorded. Never calls a real agy.
 #
-#   AGY_STUB_MODE   ok | not-signed-in | timeout | sleep | error | garbage | wrong-shape | no-severity | pages | pages-write | pages-plant | pages-touch | timeout-pretty | status-error | ansi-error | record
+#   AGY_STUB_MODE   ok | not-signed-in | timeout | sleep | error | garbage | wrong-shape | no-severity | pages | pages-write | pages-plant | pages-touch | reply | timeout-pretty | status-error | ansi-error | record
 #   AGY_STUB_LOG    file that gets, for every call, the pwd -P, the argv (one per line) and a
 #                   find . | sort listing of the working directory
 #   AGY_STUB_SIGNED_OUT_EXIT  the exit code of a not-signed-in print run (default 1; 124 replays a killed run)
@@ -18,6 +18,7 @@
 #   AGY_STUB_TARGET  a file listing absolute directory paths, one per line; pages-plant mode plants in each that is a git clone
 #   (pages-plant mode: the stub commits a page, and plants a replace ref over the clone's first commit, in every sibling
 #   `tmp.*` git clone beside its working directory and in every clone AGY_STUB_TARGET lists)
+#   AGY_STUB_REPLY  a file: in reply mode a print run prints that file, its conversation_id replaced as with_id does
 #   AGY_STUB_TOUCH  a file listing changes, one `<verb> <absolute path>` per line; pages-touch mode makes each, then answers as
 #                   pages does. Verbs: commit (an empty commit in the git repository at the path), untracked (a new file in
 #                   it), ref (a new branch in it), append (a line appended to the file at the path), create (a new file at the
@@ -153,6 +154,9 @@ case "$mode" in
             done < "$AGY_STUB_TOUCH"
         fi
         with_id "$fixtures/pages-sample.json"
+        ;;
+    reply)
+        with_id "$AGY_STUB_REPLY"
         ;;
     record)
         with_id "$fixtures/findings-sample.json"

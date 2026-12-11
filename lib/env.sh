@@ -63,10 +63,11 @@
 #   triage{parkedDays}      optional; days without a pushed change after which /codeo:triage asks
 #                           about an in-flight workflow (default 7; more than this is parked)
 #   models{subagent,reviewer}
-#   review{agy{command,model,effort,timeout,repoContext}}  optional; agy, the Antigravity CLI, as a second
+#   review{agy{command,model,effort,timeout,repoContext,mapRepos}}  optional; agy, the Antigravity CLI, as a second
 #                           reviewer (scripts/review.sh): command (default agy), model and effort (default
 #                           empty: agy's own), timeout (seconds, positive integer, default 600), repoContext
-#                           (true hands agy a copy of the committed tree at HEAD, sent to Google; agy is not confined to it either way; default false)
+#                           (true hands agy a copy of the committed tree at HEAD, sent to Google; agy is not confined to it either way; default false),
+#                           mapRepos (a JSON list of further local repositories the map point exports, sent to Google; default [])
 #   wiki{publish}           optional; publish is a bool, default false: true makes /codeo:close offer to refresh the generated user wiki after a merge that changed the docs, and /codeo:wiki run. Not the wiki entry of modules[]
 #   modules[]               optional modules the project enables
 #   plugin{repo,ref,sha,allow[]}  optional; the codeo plugin this project pins: repo (owner/name), ref (a vN.N.N tag), sha (40 hex: the commit the tag must resolve to) and allow[] (repos the default branch permits, default just its own plugin.repo); read by the dev container's plugins.sh

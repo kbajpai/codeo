@@ -1,0 +1,7 @@
+agy-version: 1.5.28
+date: 2026-12-10
+map-shape: ok
+tests-shape: ok
+map-answer: {"map":"# Project Map\n\n## Top-Level Layout\n- `scripts/` — Application scripts directory.\n  - `scripts/hello.sh` — Bash script that prints `hello`.\n- `tests/` — Test harness and test files directo
+tests-answer: {"files":[{"content":"#!/usr/bin/env bash\nset -uo pipefail\n\nSCRIPT_DIR=\"$(cd \"$(dirname \"${BASH_SOURCE[0]}\")\" && pwd)\"\nROOT_DIR=\"$(cd \"${SCRIPT_DIR}/..\" && pwd)\"\nHELLO_SCRIPT=\"${ROOT_D
+brain-directories-removed: 244ed144-35d5-4fa1-9566-4de626c423b8, dad5680c-1b4b-48cb-acce-ef0e2e21779d

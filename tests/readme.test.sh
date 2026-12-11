@@ -60,7 +60,7 @@ labelTypes stacks board.owner board.gateProject board.projects board.statuses.ba
 board.statuses.inProgress board.statuses.inReview board.statuses.done issue.priority triage.parkedDays
 resources[].name resources[].paths resources[].parameterised environment.resource environment.hooks.start
 environment.hooks.preflight environment.hooks.activate environment.hooks.revoke environment.hooks.deploy
-environment.hooks.deployed hooks.onLeaseChange models.subagent models.reviewer review.agy.command review.agy.model review.agy.effort review.agy.timeout review.agy.repoContext ci.requiredChecks wiki.publish"
+environment.hooks.deployed hooks.onLeaseChange models.subagent models.reviewer review.agy.command review.agy.model review.agy.effort review.agy.timeout review.agy.repoContext review.agy.mapRepos ci.requiredChecks wiki.publish"
 
 failed=0
 fail() { printf 'FAIL %s: %s\n' "$1" "$2"; failed=1; }
