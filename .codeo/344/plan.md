@@ -45,6 +45,7 @@ versioned `storage.googleapis.com` URL per platform).
   versioned archives (unknown) and a pinned agy URL would then fail the build until the next refresh.
 
 **Answer:**
+(a) replace both installer scripts with direct downloads of the pinned binary, each checked against a checksum recorded in the Dockerfile, for both architectures. ("Go with your picks", 2026-12-11: the engineer took the recommendation)
 
 ### Q2 — Which Claude Code version does a refresh pin, and does Claude keep updating itself in a running container?
 
@@ -64,6 +65,7 @@ first self-update replaces the binary with one codeo never checked.
   template update, and agy has no such switch that I know of.
 
 **Answer:**
+(a) pin `latest` at refresh time, leave self-update on, and list the self-update of Claude Code and agy in `docs/installing.md` as still unverified. ("Go with your picks", 2026-12-11: the engineer took the recommendation)
 
 ### Q3 — Where do the pins live?
 
@@ -81,6 +83,7 @@ with the one recorded in the image, and nothing else.
   needs the image check widened to hash it, and makes the build depend on its context holding the file.
 
 **Answer:**
+(a) the pins live in the Dockerfile itself: the digest on the `FROM` line and `ARG` lines above each step. ("Go with your picks", 2026-12-11: the engineer took the recommendation)
 
 ### Q4 — How is the refresh done at a release?
 
@@ -104,6 +107,7 @@ it is the one pin where "new" may mean "replaced by someone else". Under (a) and
 new fingerprints and stops unless run with `--accept-key`.
 
 **Answer:**
+(a) a new `tools/pins.sh` with `refresh` and `check`, run as a checklist step before `prepare`; `prepare` stays offline; `refresh` stops on a changed `gh` key unless run with `--accept-key`. ("Go with your picks", 2026-12-11: the engineer took the recommendation)
 
 ### Q5 — How is "a build fails when a pin does not match" proved?
 
@@ -127,6 +131,7 @@ If (a) or (c): which shell do you type in on the host (bash, zsh, PowerShell, cm
 written as single lines that pass through any of them; I ask so I can label one if it cannot be.
 
 **Answer:**
+(a) plain check lines in the Dockerfile, a suite test of the Dockerfile's text, and one task marked `Runs on: the engineer's host` for the real builds. Shell: no answer given, so the build commands are written as single neutral lines, and any command that cannot be neutral is asked about then. ("Go with your picks", 2026-12-11: the engineer took the recommendation)
 
 ### Q6 — Does `examples/csharp-angular` get its own downloads pinned here?
 
@@ -144,6 +149,7 @@ piped into `bash`, Docker's apt key, kubectl from `stable.txt`, Playwright's Chr
 - (c) pin them here.
 
 **Answer:**
+(a) not here: the example follows the template, and its own toolchain downloads go to a new issue through `/codeo:issue`. ("Go with your picks", 2026-12-11: the engineer took the recommendation)
 
 ## Notes
 
@@ -177,3 +183,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-11 — Q1-Q6 raised · cost: codeo 1.1.1 · 2m · fable-5-2 100k in + 877k cached / 13k out · time: model 2m10s · tools 0m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m20s · on linux-x86_64
+- 2026-12-11 — Q1-Q6 answered ("go with your picks"); draft written to plan-draft.md and held at the review gate: agy not run (exit 14, unusable output); engineer to choose retry or go on without agy; engineering:architecture and system-design not installed, structure applied directly · cost: codeo 1.1.1 · 8m · sonnet-5-5 73k in + 3.3M cached / 49k out · time: model 5m54s · tools 2m23s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m17s · on linux-x86_64
