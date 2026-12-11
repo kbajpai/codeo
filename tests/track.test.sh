@@ -788,5 +788,52 @@ run add 336 container codeo-alice-337
 assert_has cause-500 'could not update tracking comment 7 on #336 (gh: Internal Server Error (HTTP 500))' "$out"
 assert_not no-hint-500 'fine-grained' "$out"
 
+case_desc=failed_update_404_gets_the_hint
+cause_fixture
+printf '%s\n' 'gh: Not Found (HTTP 404)' > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_has cause-404 'could not update tracking comment 7 on #336 (gh: Not Found (HTTP 404); a fine-grained token needs Issues: Read and write)' "$out"
+
+case_desc=failed_reads_name_their_cause
+read_fixture() {
+    reset; echo "7 OWNER" > "$state/list_336"
+    { printf '<!-- codeo:tracking -->\n\n%s\n|---|---|---|---|---|---|\n' "$hdr"
+      printf '%s\n' '| container | `codeo-alice-336` | box1 | active | 2026-11-01T00:00:00Z | |'; } > "$state/body_7"
+    printf '%s\n' 'gh: HTTP 401: Bad credentials' > "$state/errtext"
+}
+cause='(gh: HTTP 401: Bad credentials)'
+read_fixture; touch "$state/fail"
+run add 336 container codeo-alice-337
+assert_eq rc-list 3 "$rc"; assert_eq lines-list 1 "$(nlines "$out")"
+assert_has list "track: could not read the comments of #336 $cause; add this row by hand: " "$out"
+read_fixture; touch "$state/failbody"
+run add 336 container codeo-alice-337
+assert_eq rc-body 3 "$rc"
+assert_has body "could not read tracking comment 7 on #336 $cause; " "$out"
+read_fixture; touch "$state/failverify"
+run add 336 container codeo-alice-337
+assert_eq rc-verify 3 "$rc"
+assert_has verify "could not verify tracking comment 7 on #336 after updating it $cause; " "$out"
+read_fixture; touch "$state/failread"
+run confirm 336 --yes
+assert_eq rc-confirm 1 "$rc"
+assert_eq msg-confirm "track: could not read the tracking comment for #336 $cause; not going on" "$out"
+rm -f "$state/errtext"
+run confirm 336 --yes
+assert_eq rc-confirm-plain 1 "$rc"
+assert_eq msg-confirm-plain "track: could not read the tracking comment for #336; not going on" "$out"
+read_fixture; touch "$state/fail"
+run holder 336
+assert_eq rc-holder 3 "$rc"
+assert_eq msg-holder "track: could not read the comments of #336 $cause; see the tracking comment of #336 by hand" "$out"
+read_fixture
+{ printf '<!-- codeo:tracking -->\n\n%s\n|---|---|---|---|---|---|\n' "$hdr"
+  printf '%s\n' '| widget | `x` | box1 | zombie | t | |'; } > "$state/body_7"
+run confirm 336 --yes
+assert_eq rc-stale 1 "$rc"; assert_not stale '(gh:' "$out"
+assert_eq msg-stale "track: could not read the tracking comment for #336; not going on" "$out"
+run holder 336
+assert_eq rc-stale-holder 3 "$rc"; assert_not stale-holder '(gh:' "$out"
+
 if ((failures)); then echo "$failures failure(s)"; exit 1; fi
 echo "all cases passed"

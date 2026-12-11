@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 6
+# codeo-template: 7
 # Records an issue's branch, containers, images, volumes and sandboxes, and their removal, in ONE
 # comment on the issue (found by its hidden marker, created once, then edited). Bash 3.2 and
 # macOS portable; needs only `gh` (api, --paginate, --jq, -F body=@file, -X PATCH, -X DELETE), `hostname`,
@@ -222,12 +222,12 @@ trim() { local v=$1; v=${v#"${v%%[![:space:]]*}"}; v=${v%"${v##*[![:space:]]}"};
 find_comment() {
     local ids
     command -v gh >/dev/null 2>&1 || return 1
-    ids=$(gh api --paginate "repos/$slug/issues/$1/comments" \
-        --jq ".[] | select((.body | startswith(\"$marker\")) and (.author_association == \"OWNER\" or .author_association == \"MEMBER\" or .author_association == \"COLLABORATOR\")) | .id" 2>/dev/null) || return 1
+    ids=$(gh_call api --paginate "repos/$slug/issues/$1/comments" \
+        --jq ".[] | select((.body | startswith(\"$marker\")) and (.author_association == \"OWNER\" or .author_association == \"MEMBER\" or .author_association == \"COLLABORATOR\")) | .id") || return 1
     cid=${ids%%$'\n'*}
 }
 
-read_body() { gh api "repos/$slug/issues/comments/$1" --jq .body 2>/dev/null; }
+read_body() { gh_call api "repos/$slug/issues/comments/$1" --jq .body; }
 
 # parse_body <body>: sets head_text (through the separator), rows[] (kind|name|host|status|created|removed),
 # tail_text (after the table). Returns 1 when there is no recognisable table.
@@ -281,14 +281,14 @@ load() {
     local n=$1 hint=$2 body
     loaded_body=
     slug=$(repo_slug) || fail_record "cannot read owner/repo from CODEO_REPO_URL; $hint"
-    find_comment "$n" || fail_record "could not read the comments of #$n; $hint"
+    find_comment "$n" || fail_record "could not read the comments of #$n$(gh_cause); $hint"
     if [[ -z $cid ]]; then
         head_text="$marker${nl}Codeo tracking for #$n: branches, containers and their removal.$nl$nl$header$nl$separator$nl"
         tail_text="${nl}Edited by codeo; the table is rewritten, text outside it is kept.$nl"
         rows=()
         return 0
     fi
-    body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
+    body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n$(gh_cause); $hint"
     loaded_body=$body
     parse_body "$body"
     case $? in
@@ -330,7 +330,7 @@ effect_present() {
 # or an unreadable table ends the run with exit 3.
 verify_write() {
     local n=$1 hint=$2 vbody
-    vbody=$(read_body "$cid") || fail_record "could not verify tracking comment $cid on #$n after updating it; $hint"
+    vbody=$(read_body "$cid") || fail_record "could not verify tracking comment $cid on #$n after updating it$(gh_cause); $hint"
     parse_body "$vbody" || fail_record "could not verify tracking comment $cid on #$n after updating it; $hint"
     effect_present || return 10
     return 0
@@ -351,7 +351,7 @@ save() {
     if [[ -z $cid ]]; then
         newid=$(gh_call api -X POST "repos/$slug/issues/$n/comments" -F "body=@$f" --jq .id)             || fail_record "could not create the tracking comment on #$n$(gh_cause write); $hint"
         newid=${newid%%$'\n'*}
-        find_comment "$n" || fail_record "could not verify the tracking comment on #$n after creating it; $hint"
+        find_comment "$n" || fail_record "could not verify the tracking comment on #$n after creating it$(gh_cause); $hint"
         if [[ -z $cid || -z $newid ]]; then
             msg="the created comment ${newid:-(id unknown)} on #$n is not recognised as the tracking comment (marker or author association); $hint"
             if [[ -n $newid ]] && ! gh_call api -X DELETE "repos/$slug/issues/comments/$newid" >/dev/null; then
@@ -361,7 +361,7 @@ save() {
         fi
         [[ $cid != "$newid" ]] || return 0
         mine=(${rows[@]+"${rows[@]}"})
-        body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
+        body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n$(gh_cause); $hint"
         parse_body "$body" || fail_record "tracking comment $cid on #$n has no recognisable table and was left untouched; $hint"
         for r in ${mine[@]+"${mine[@]}"}; do
             have=0
@@ -376,7 +376,7 @@ save() {
             || fail_record "could not delete the duplicate tracking comment $newid on #$n$(gh_cause write); $hint"
         verify_write "$n" "$hint"
     else
-        body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n; $hint"
+        body=$(read_body "$cid") || fail_record "could not read tracking comment $cid on #$n$(gh_cause); $hint"
         [[ $body == "$loaded_body" ]] || return 10
         gh_call api -X PATCH "repos/$slug/issues/comments/$cid" -F "body=@$f" >/dev/null \
             || fail_record "could not update tracking comment $cid on #$n$(gh_cause write); $hint"
@@ -474,7 +474,7 @@ cmd_confirm() {
             lines="$lines  - $k \`$nm\` on host ${h:-unknown}, created $c, status $s$nl"
         done
     else
-        printf 'track: could not read the tracking comment for #%s; not going on\n' "$n"
+        printf 'track: could not read the tracking comment for #%s%s; not going on\n' "$n" "$(gh_cause)"
         return 1
     fi
     [[ -n $lines || -n $local_text ]] || return 0
