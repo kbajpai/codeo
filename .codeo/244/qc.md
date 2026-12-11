@@ -102,7 +102,21 @@ The tree is the one round 1 graded: `git diff 62daa26..HEAD` holds only `.codeo/
 
 **Suite `shell`.** `bash tests/run.sh` — `all cases passed`, exit 0.
 
-**Criteria.** Unchanged from round 1; the table there stands: criteria 1, 2 and 7 not met, criterion 6 met with the caveat of F5b, the rest met. The agy input's criteria were taken from the issue body and agree with `init.md`.
+**Criteria.** The tree is unchanged, so each verdict is round 1's, re-checked against this pass's output; the agy input's criteria were taken from the issue body and agree with `init.md`.
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | tables above the closing block, buckets sum to wall | not met — final-report exits only (F3); `$CLOCK` lost between calls (F2) | `skills/*/SKILL.md`; real-transcript snap sums exactly |
+| 2 | Log line carries the five buckets | not met — question, overlap, stop, resume and agy lines carry cost only (F3) | `.codeo/244/plan.md` Log line |
+| 3 | one total comment after merged close, abandon or stash | met | close-20, close-21; `tests/clock-skills.test.sh` |
+| 4 | token table, subagents included, no money | met | `clock.sh table` on the real transcript |
+| 5 | a command prints one run's totals | met | `clock.sh run 244` |
+| 6 | comparison per machine, engineer wait and idle kept out | met as built; an unclocked step is averaged in as if complete (F5b) | `tests/clock.test.sh` compare cases |
+| 7 | benchmark from a clean start through QC and abandon, nothing merged | not met on a project with a board — init stops unless the card is Ready (F4) | `docs/benchmark-issue.md` step 2 |
+| 8 | unmeasured, not zero | met | `tests/clock.test.sh` unmeasured cases |
+| 9 | same format on Linux, macOS, WSL; DGX Spark listed | met | `lib/host.sh`, `docs/clock.md → Platforms` |
+| 10 | tables render as tables in chat and in a GitHub comment | met (see F11 for the chat caveat) | valid GFM, cells escaped |
+| 11 | tests and docs | met — the permission fixture uses an invented value (F1) | `tests/clock*.test.sh`; `docs/clock.md`, `docs/benchmark-issue.md` |
 
 **Reviewers.** Claude (`QC review:`, opus), a fresh pass that was given the criteria and the diff only: verdict in plain text, ready to merge with fixes; it independently reached F1–F5 below. agy: not run: unusable output — agy answered, but not with the expected document (exit 14: its findings file was empty). The engineer chose to go on with Claude's review alone; a re-run of `/codeo:qc agy & claude` after the fixes gets agy's opinion.
 
