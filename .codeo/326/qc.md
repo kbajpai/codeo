@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 3 is written below: back to `/codeo:implement`. The build and the whole suite pass, and round 2's findings are fixed. One new blocking finding remains (F18): agy's context map goes into `init.md` unfenced, and scripts that read that file line by line take ownership and park state from lines anywhere in it.
+Round 4 is written below: clear, forward to `/codeo:close`. The build and the whole suite pass, every acceptance criterion is met, round 3's blocking finding (F18) is fixed, and nothing this round found is blocking.
 
 ## Questions
 
@@ -314,8 +314,90 @@ F18 is the one thing between this change and a pull request. It is a fence or es
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-11
+
+Under review: `implement.md`'s round 4, at `76f069c`. Base `origin/main` (merge base `fcae634`).
+
+Graded base: fcae6342ad379903634d0fd168da1131f5cd2196
+
+#### Commands and output
+
+- Role check exit 0. `lock.sh verify` → `lock: verified #326 as kbajpai`.
+- `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main` (exit 0).
+- `overlap.sh 326` → nothing printed (exit 0).
+- `overlap.sh --outside 326` → `scripts/lock.sh`, `tests/context-map-inert.test.sh`, `tests/readme.test.sh`, `tests/review-wiki.test.sh` (exit 0). See F21.
+- `grep '^### Round' .codeo/326/plan.md` → nothing: the plan has one round, so a file outside the footprint is not blocking by rule.
+- `scope.sh origin/main HEAD` →
+  ```
+  scope: suite shell needed for unclassified paths:
+    .codeo/326/implement.md
+    .codeo/326/init.md
+    .codeo/326/issue.md
+    .codeo/326/plan.md
+    .codeo/326/qc.md
+    changelog.d/326.md
+  suite.shell=true
+  ```
+- `git diff origin/main...HEAD --stat` → `42 files changed, 3097 insertions(+), 63 deletions(-)`.
+- Build (`shell`: `true`) → exit 0.
+- Test (`shell`: `bash tests/run.sh`) → `all cases passed`. Nothing else ran alongside it: the reviewer was told to run no tests.
+- Overlays `qc invariants-extra` and `qc wiki-rules` → exit 3 (none).
+- Independent review (`QC review:`, opus) on `fcae634..76f069c`, given the criteria only. Its verdict was "With fixes": 0 critical, 0 important, 4 minor. It checked every reader of `init.md` in `scripts/`, `lib/`, `hooks/` and `.devcontainer/scripts/`, and found that each anchors at column 0 or reads only a section the map is not in, so an indented map cannot be read as a resume line, park heading, override, header row, fence or heading.
+
+#### Criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Each role runs only on its name; a test shows no agy call without the request | met | `tests/agy-roles.test.sh` (`no_script_hook_or_lib_runs_a_role`, `only_init_and_implement_call_the_roles`, `no_config_key_turns_a_role_on`, `manifests_never_call_agy`, `a_run_is_the_only_call`); `tests/agy-cue.test.sh`; whole suite above |
+| Each role's `review.sh manifest` lists what would be sent, before any call | met | `review.test.sh` `map_manifest_always_lists_a_repository_copy`, `map_manifest_lists_each_extra_repository`, `tests_never_sends_a_repository_copy`; manifest before run in init step 10a and implement step 4a, pinned in `init-skill`/`implement-skill` |
+| The context map lands in `init.md` as an editable section marked as agy's; a named second repository gets its map | met | `skills/init/SKILL.md` step 10a (first line `_agy wrote this on …_`, then the map indented four spaces), pinned in `init-skill.test.sh`; `tests/context-map-inert.test.sh` (a hostile map, indented, leaves owner, park, override, `find_issue` and `dossier-check` unchanged; un-indented, it does not); `dossier_check_accepts_a_context_map_section`; `map_manifest_lists_each_extra_repository` |
+| Blind spec tests: no implementation file in the input; tests reach the repository only after the engineer approves; the boundary is named in the docs | met | `tests_refuses_an_input_inside_the_repository`, `tests_refuses_an_input_inside_another_repository`, `tests_refuses_when_the_repository_cannot_be_determined`, `tests_refuses_an_input_git_cannot_place`; `spec-tests.test.sh` stage/land; `docs/review-engine.md:113` names the boundary |
+| Release notes: a draft, never writing `CHANGELOG.md`; if dropped, the decision is recorded in the issue | met | dropped at plan Q5; issue comment 2026-12-09T21:34:18Z (round 1); nothing in the diff writes `CHANGELOG.md` |
+| Each agy failure cause produces its named message without failing the calling skill, tested with agy stubbed | met | `review.test.sh` `new_points_name_the_six_failures`; go-on paths in init step 10a and implement step 4a, pinned |
+| `docs/skills.md`, `docs/review-engine.md`, `docs/skills-inventory.md` describe the roles; documentation and inventory tests pass | met | `review-docs.test.sh` `roles`, `skills-doc`, `inventory` within the whole suite above (all cases passed) |
+
+#### Documentation
+
+The pages the plan named say what the code does, including round 3's points:
+- `docs/dossier.md` and `docs/review-engine.md` say the map is indented and why;
+- rule init-14 in `docs/skills-inventory.md` matches the skill text;
+- `docs/review-engine.md` says the tests guard fails closed, and the code now does;
+- `effort` is listed in `docs/skills.md`.
+
+The remaining loose statements are minor: `scripts/spec-tests.sh`'s header comment and the wording for a relative `mapRepos` entry (F22). No page talks about the issue instead of the system.
+
+#### Findings
+
+Earlier rounds:
+- F18 (blocking in round 3) — fixed by 7abafa4, b553ca3, b959ee0 and the follow-up to `find_issue`'s pattern.
+- F19 and F20 — fixed by 853fff9, f22a527 and 2e48722, except the two F20 items round 4 of `implement.md` did not take: the temp-name collision and the unreachable "no suite with paths" refusal.
+- F12 (blocking in round 2) and F1-F4 (blocking in round 1) stay fixed.
+- F5 stays later work (`## Notes`).
+- F6, F9, F10 and F11 stand as round 1 recorded them, and are non-blocking.
+
+New this round:
+
+- **F21 — non-blocking — `/codeo:plan`'s.** Two more files are outside the plan's footprint: `scripts/lock.sh` (`find_issue` anchored to the column-0 Branch row, which F18 needed) and `tests/context-map-inert.test.sh` (new, F18's test). Together with round 1's F6 that makes four. The work needed each one, and the footprint, which is what other workflows were told this one would touch, left them out. The plan has one round, so this is not blocking by rule, but `/codeo:close` should say so in the pull request. `overlap.sh 326` reports no other workflow touching them.
+- **F22 — non-blocking — `/codeo:implement`'s.** Reviewer minors:
+  - `scripts/spec-tests.sh:16`'s header says no part may start with `-`; the code refuses only a leading `-` on the whole path. It also says "does not begin with .git/ or .codeo/" where the code refuses such a part at any depth. The comment is wrong both ways; the code is safe, since every use passes `--` or an absolute path.
+  - `docs/configuration.md` (the `review.agy.mapRepos` row) and `docs/review-engine.md` ("The map.") read as if only a relative entry is dropped. In fact the whole map is not run.
+  - `skills/init/SKILL.md` step 10a does not say what to do when the push of its dossier commit fails, which would leave step 11 to take the lock over an unpushed commit.
+  - `scripts/lock.sh` `find_issue` escapes `/`, which GNU grep 3.8 and later warns about on a stderr the script discards.
+
+The review set aside, with reasons:
+- whether the suites pass, since it was told to run none (the suite run above settles it);
+- how the skill prose behaves when run;
+- the release-note decision on GitHub, which round 1 read from the issue;
+- real agy's behaviour;
+- unrealistic `mapRepos` entries (`/`, `@`).
+
+No issue was filed this pass.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-10 — round 1: build and suite pass; 4 blocking wording findings (F1-F4); back to /codeo:implement · cost: codeo 1.1.0 · 8m · opus-5-5 421k in + 4.9M cached / 27k out
 - 2026-12-10 — round 2: build and suite pass; round 1 blockers fixed; 1 new blocking finding (F12, Non-goal overstates blindness); back to /codeo:implement · cost: codeo 1.1.0 · 7m · opus-5-5 227k in + 2.7M cached / 15k out
 - 2026-12-11 — round 3: build and suite pass; round 2 findings fixed; 1 new blocking finding (F18, unfenced context map can change owner/park/override state); back to /codeo:implement · cost: codeo 1.1.0 · 13m · opus-5-5 308k in + 2.7M cached / 27k out
+- 2026-12-11 — round 4: build and suite pass; all criteria met; round 3 blocker fixed; no blocking findings; clear, forward to /codeo:close · cost: codeo 1.1.0 · 8m · opus-5-5 416k in + 4M cached / 30k out
