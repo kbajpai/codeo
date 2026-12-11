@@ -12,10 +12,16 @@
 #             also run through bash), curl, wget, or git push/fetch/pull/clone/ls-remote; a compound command
 #             (&&, ||, ;, |, &, a newline, $( ), backticks) is tools.
 #   engineer  a tool call whose tool_result carries permissionDecision.source == "user" (the engineer answered
-#             a prompt); and a gap over 60 s that ends at a message the engineer typed.
-#   idle      any other gap over 60 s. A gap ending at a task notification is model. A gap of 60 s or less
-#             joins the interval before it (exactly 60 s joins).
-# Overlapping intervals (parallel tool calls) go to whichever started first; unmatched tool calls are ignored.
+#             a prompt); and a whole gap between measured intervals that holds a message the engineer typed.
+#   idle      any other gap over 60 s. A gap is the time between two measured intervals (model, tool). The
+#             last user entry in it that is a typed message (not a tool_result, not isMeta, origin.kind absent
+#             or "human") makes the whole gap engineer, whatever its length; a peer hand-back (isMeta with
+#             origin.kind "peer") or a task notification makes it model. Other entries (system, attachment,
+#             isMeta skill text ...) neither cut nor classify a gap. Without such an entry a gap over 60 s is
+#             idle, and one of 60 s or less joins the interval before it (exactly 60 s joins).
+# A request is the api-request entry whose id equals the assistant entries' requestRef (else requestId).
+# Overlapping intervals (parallel tool calls) go to whichever started first. A tool call with no result runs
+# to the next entry after it that is not an assistant entry of the same request, or to the snapshot end.
 # Time arithmetic is jq's fromdateiso8601 on timestamps stripped of fractional seconds, never date(1).
 
 def epoch: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
@@ -37,15 +43,18 @@ def network($c):
 # tool calls: tool_use entry -> tool_result entry
 | ( [ $users[] | . as $u | blocks[] | select(.type == "tool_result")
       | {key: .tool_use_id, value: {t: $u.t, user: ((($u.permissionDecision // {}) | .source?) == "user")}} ] | from_entries ) as $results
-| [ $asst[] | . as $a | blocks[] | select(.type == "tool_use") | select($results[.id] != null)
-    | {f: $a.t, t: $results[.id].t,
-       b: (if $results[.id].user then "engineer"
+| [ $asst[] | . as $a | blocks[] | select(.type == "tool_use")
+    | ($results[.id]) as $r
+    | ($r // {t: ([ $all[] | select(.t > $a.t and (.type != "assistant" or (.requestRef // .requestId) != ($a.requestRef // $a.requestId))) | .t ] | min // $end),
+              user: false}) as $r
+    | {f: $a.t, t: $r.t,
+       b: (if $r.user then "engineer"
            elif (.name | IN("Agent", "Task", "TaskOutput", "BashOutput")) then "model"
            elif .name == "Bash" and network(.input.command // "") then "network"
            else "tools" end)} ] as $toolsegs
 
 # model requests
-| ($asst | group_by(.requestId) | map({id: .[0].requestId, first: (map(.t) | min), last: (map(.t) | max)})) as $groups
+| ($asst | group_by(.requestRef // .requestId) | map({id: (.[0].requestRef // .[0].requestId), first: (map(.t) | min), last: (map(.t) | max)})) as $groups
 | ($reqs | length > 0) as $measured
 | (if $measured then
      [ $reqs[] | . as $r | $groups[] | select(.id == $r.id and .last >= $r.t) | {f: $r.t, t: .last, b: "model"} ]
@@ -60,26 +69,23 @@ def network($c):
       ([$s.f, .cur] | max) as $f | ([$s.t, $end] | min) as $t
       | if $t > $f then .out += [{f: $f, t: $t, b: $s.b}] | .cur = $t else . end) ) as $covered
 
-# messages that end a gap
+# entries that classify a gap: typed by the engineer, or a hand-back (peer, task notification)
 | ([ $users[] | select(blocks | any(.type == "tool_result") | not)
-      | select(.isMeta != true) | select(text_of | contains("<task-notification>") | not)
-      | .t ]) as $typed
-| ([ $users[] | select(text_of | contains("<task-notification>")) | .t ]) as $notes
+      | (text_of | contains("<task-notification>")) as $note
+      | (.origin.kind? // "human") as $kind
+      | if $note or (.isMeta == true and $kind == "peer") then {t: .t, b: "model"}
+        elif .isMeta != true and $kind == "human" then {t: .t, b: "engineer"}
+        else empty end ]) as $marks
 
-# fill the gaps between covered intervals; a gap is cut at every transcript entry, so each piece ends at one
-| ([ $all[].t ] | unique) as $times
+# fill the gaps between measured intervals; the whole gap is classified by its last mark
 | ( reduce ($covered.out[], {f: $end, t: $end, b: "end"}) as $s ({cur: $start, out: []};
       (if $s.f > .cur then {f: .cur, t: $s.f} else null end) as $g
       | (if $g == null then .
          else
-           ([$g.f] + [ $times[] | select(. > $g.f and . < $g.t) ] + [$g.t]) as $cuts
-           | reduce range(0; $cuts | length - 1) as $i (.;
-               {f: $cuts[$i], t: $cuts[$i + 1]} as $p
-               | if ($p.t - $p.f) <= 60 then .out += [{f: $p.f, t: $p.t, b: (.out[-1].b // "model")}]
-                 else
-                   ([ ($typed[] | select(. == $p.t) | "engineer"), ($notes[] | select(. == $p.t) | "model") ] | first // "idle") as $b
-                   | .out += [{f: $p.f, t: $p.t, b: $b}]
-                 end)
+           ([ $marks[] | select(.t > $g.f and .t <= $g.t) ] | max_by(.t) | .b?) as $b
+           | if $b != null then .out += [{f: $g.f, t: $g.t, b: $b}]
+             elif ($g.t - $g.f) <= 60 then .out += [{f: $g.f, t: $g.t, b: (.out[-1].b // "model")}]
+             else .out += [{f: $g.f, t: $g.t, b: "idle"}] end
          end)
       | if $s.b == "end" then . else .out += [$s] | .cur = $s.t end) ).out as $parts
 

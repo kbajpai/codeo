@@ -1,0 +1,15 @@
+{"type":"user","timestamp":"2026-01-01T00:00:00Z","isSidechain":false,"message":{"role":"user","content":"<command-name>/codeo:qc</command-name>"}}
+{"type":"api-request","timestamp":"2026-01-01T00:00:00Z","id":"ref-g1","querySource":"repl_main_thread"}
+{"type":"assistant","timestamp":"2026-01-01T00:00:10Z","requestId":"req_g1","requestRef":"ref-g1","isSidechain":false,"message":{"id":"mg1","model":"claude-sonnet-5-5","role":"assistant","content":[{"type":"text","text":"ok"}]}}
+{"type":"system","timestamp":"2026-01-01T00:01:40Z","subtype":"away_summary"}
+{"type":"attachment","timestamp":"2026-01-01T00:02:30Z","isSidechain":false}
+{"type":"user","timestamp":"2026-01-01T00:03:20Z","isSidechain":false,"message":{"role":"user","content":"Base directory for this skill: x"},"isMeta":true}
+{"type":"system","timestamp":"2026-01-01T00:05:00Z","subtype":"turn_duration"}
+{"type":"last-prompt","timestamp":"2026-01-01T00:05:20Z"}
+{"type":"user","timestamp":"2026-01-01T00:06:30Z","isSidechain":false,"message":{"role":"user","content":"looks fine"},"origin":{"kind":"human"}}
+{"type":"api-request","timestamp":"2026-01-01T00:06:35Z","id":"ref-g2","querySource":"repl_main_thread"}
+{"type":"assistant","timestamp":"2026-01-01T00:06:45Z","requestId":"req_g2","requestRef":"ref-g2","isSidechain":false,"message":{"id":"mg2","model":"claude-sonnet-5-5","role":"assistant","content":[{"type":"text","text":"ok"}]}}
+{"type":"user","timestamp":"2026-01-01T00:09:50Z","isSidechain":false,"message":{"role":"user","content":"Another Claude session sent a message"},"isMeta":true,"origin":{"kind":"peer"}}
+{"type":"api-request","timestamp":"2026-01-01T00:10:00Z","id":"ref-g3","querySource":"repl_main_thread"}
+{"type":"assistant","timestamp":"2026-01-01T00:10:10Z","requestId":"req_g3","requestRef":"ref-g3","isSidechain":false,"message":{"id":"mg3","model":"claude-sonnet-5-5","role":"assistant","content":[{"type":"text","text":"ok"}]}}
+{"type":"system","timestamp":"2026-01-01T00:10:50Z","subtype":"turn_duration"}
