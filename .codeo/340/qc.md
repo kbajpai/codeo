@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 3 graded Part 1 again after round 2's findings were fixed. The build and the full suite pass; criterion 2 is met. One new blocking finding (F11: the `spec tests refused` troubleshooting entry describes a stop the implement skill does not make) and three non-blocking ones (F12-F14); sent back to `/codeo:implement`. Part 2 (the release pull request, `publish`, the proofs, the rebuild) does not exist yet.
+Round 4 graded Part 1 clear: the build and the full suite pass, criterion 2 is met and criterion 3 is met. Three non-blocking findings (F16-F18) are recorded. Forward to `/codeo:close`. Part 2 (the release pull request, `publish`, the proofs, the rebuild) is still to do, so criteria 1 and 4-7 are not yet checkable.
 
 ## Questions
 
@@ -136,8 +136,43 @@ No issue was filed by this pass. Declined to judge (the reviewer's list, adopted
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 4 — 2026-12-11
+
+Graded base: 7a909fac2e51b13ee9a230ac1d237411c88d1879
+
+Sync: `sync-main: the branch already contains origin/main` (exit 0, no `Behind:` line). `overlap.sh 340` and `overlap.sh --outside 340`: no output, exit 0. `scope.sh origin/main HEAD`: `suite.shell=true`. `git diff origin/main...HEAD --shortstat`: 25 files changed, 687 insertions, 40 deletions.
+
+**Build.** The `shell` suite's build is `true`; it exited 0.
+
+**Suite.** `bash tests/run.sh` on HEAD `a90e095`, run alone: `all cases passed`, exit 0.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| The release pull request is merged to `main`: version 1.1.1, `plugin.ref` v1.1.1, a `## v1.1.1 — <date>` section built from the fragments, fragments removed | not yet checkable — the release pull request does not exist yet (plan Task 8); nothing on this branch puts it at risk: `plugin.json` and `config.json` each hold one version key and no `## Unreleased` heading exists (reviewer) | — |
+| The changelog section's `Safe to bump mid-workflow` line names the `containers.sh --force` step | met — the assembled line names the step once | `tools/changelog.sh assemble v1.1.1 2026-12-11` on a scratch copy, exit 0, run by the reviewer |
+| The README and `docs/` match what v1.1.1 does | met — the reviewer checked the added sentences against the code and found them true; three minor imprecisions remain (F16-F18, non-blocking) | independent review; the code lines checked in this pass |
+| `bash tools/release.sh publish v1.1.1` completes | not yet checkable — `publish` runs after the merge (plan Task 10) | — |
+| `git ls-remote --tags origin` lists `v1.1.1` at the release commit | not yet checkable — no tag yet (plan Task 11) | — |
+| `gh release view v1.1.1` shows a release built from the changelog section, with `SHA256SUMS` | not yet checkable — no release yet (plan Task 11) | — |
+| After a rebuild the installed codeo plugin reports v1.1.1 | not yet checkable — after the release (plan Task 12) | — |
+
+**Round 3 recap.** F11 (blocking in round 3) — fixed by `868dccc`: the `spec tests refused` entry now says the step goes on without the tests and offers *retry* or *go on*. F12, F13, F14 — fixed by `868dccc`, re-read and found true. F15 was withdrawn in round 3.
+
+**Documentation check.** The independent review (opus, a `QC review:` dispatch) assembled the changelog on a scratch copy (exit 0, no `## ` marker in the body), ran the `links`, `readme`, `skills-doc`, `review-docs`, `env-docs`, `changelog` and `doctor` tests (all passed), and checked every header line the diff adds (`Config schema:`, the 244, 312 and 326 `Shared state:` lines) against the code: all true.
+
+**Findings** (each checked against the code in this pass; no blocking finding):
+
+- **F16 — non-blocking — `/codeo:implement`'s.** `docs/troubleshooting.md:237` (the `spec tests refused` Cause) reads as a complete list but leaves out refusals in `scripts/spec-tests.sh`: `path leaves the repository through a link` (line 95), `directory is not writable` and the two `could not create a directory` / `could not write the file` write failures. The Fix starts with "Read the `<why>`", so the harm is small.
+- **F17 — non-blocking — `/codeo:implement`'s.** `docs/first-workflow.md:78` says agy gets "the names of the suites' files, never their contents"; `skills/implement/SKILL.md:167` says it gets the names of every file under the suites' `paths` globs, "so implementation file names are listed too". The sentence makes what goes to Google sound narrower than it is; `docs/review-engine.md` gives the exact list.
+- **F18 — non-blocking — `/codeo:implement`'s.** `changelog.d/244.md`'s `Shared state:` line names the Log time part but not the `<!-- codeo-clock … -->` record `clock.sh` writes into a posted comment and reads back (`scripts/clock.sh:219,325`). The file is new since v1.1.0 (`git diff v1.1.0..HEAD --stat -- scripts/clock.sh`: 499 insertions), so no older reader exists to break; a mid-workflow bump is not affected.
+
+No issue was filed by this pass. Declined to judge (the reviewer's list, adopted): the no-plus-yes Safe line merge in `tools/changelog.sh` (out of scope); the #290 and #291 fragments (not in the diff); an older plugin reading a newer dossier (a downgrade, not a bump); the `docs/handoff.md` sentence on `.codeo` inputs to `agy map` (pre-existing); criteria 1 and 4-7 (after the merge). The non-blocking findings are recorded here for `/codeo:triage`; they do not send the change back.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-11 — graded round 1: back to implement, 1 blocking and 3 non-blocking findings · cost: codeo 1.1.0 · 8m · opus-5-5 372k in + 5M cached / 19k out · sonnet-5-5 31k in + 1.6M cached / 2k out
 - 2026-12-11 — graded round 2: back to implement, 1 blocking and 3 non-blocking findings · cost: codeo 1.1.0 · 8m · opus-5-5 409k in + 4.7M cached / 21k out · sonnet-5-5 29k in + 1.3M cached / 6k out
 - 2026-12-11 — graded round 3: back to implement, 1 blocking and 3 non-blocking findings · cost: codeo 1.1.0 · 11m · opus-5-5 594k in + 6.8M cached / 26k out · sonnet-5-5 123k in + 570k cached / 4k out
+- 2026-12-11 — graded round 4: clear, three non-blocking findings recorded · cost: codeo 1.1.0 · 8m · opus-5-5 334k in + 7.6M cached / 25k out · sonnet-5-5 27k in + 747k cached / 4k out
