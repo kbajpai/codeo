@@ -113,7 +113,9 @@ flowchart TD
 
 The guard is the project's to keep. `/codeo:setup --containers` writes `.devcontainer/scripts/role.sh` as a managed script and the eight `## role-guard` overlays as seed files the project may edit; `scripts/codeo-init.sh --env containers` writes the same. Plain `/codeo:setup`, without `--containers`, writes no guard, and a project without one is never refused.
 
-The eight guarded skills are `issue`, `init`, `triage`, `cleanup`, `plan`, `implement`, `qc` and `close`. Each has a `## role-guard` section in `.codeo/overlays/<skill>.md`, plain text that tells the skill to run the project's check first and what each exit means:
+The eight seeds cover the skills but `wiki`. `role.sh` guards `wiki` as home-only, yet a `--containers` project has no overlay that calls it, so `/codeo:wiki` runs wherever it is invoked. To guard it, add a `## role-guard` section to `.codeo/overlays/wiki.md` that runs `bash .devcontainer/scripts/role.sh --check wiki` and says what each exit means, as the other overlays do.
+
+The nine guarded skills are `issue`, `init`, `triage`, `cleanup`, `wiki`, `plan`, `implement`, `qc` and `close`. Eight of them, all but `wiki`, have a seed `## role-guard` section in `.codeo/overlays/<skill>.md` that a `--containers` project gets, and this repository's own overlays carry one for `wiki` as well. Each section is plain text that tells the skill to run the project's check first and what each exit means:
 
 - 0: go on.
 - 1: print the one line and stop; nothing the engineer says lifts it.

@@ -729,8 +729,9 @@ wrong answer ships.
 
 **The agy review is not a subagent.** When the engineer asks for agy (see
 [the second reviewer](review-engine.md)), `/codeo:qc`, `/codeo:plan`, `/codeo:issue` and
-`/codeo:triage` run `scripts/review.sh`, a script in the skill's own shell, not an `Agent`
-dispatch: the hook below does not see it and the models above do not apply to it. Its input is
+`/codeo:triage` run `scripts/review.sh`, and so do `/codeo:init` (`agy map`), `/codeo:implement`
+(`agy tests`) and `/codeo:wiki` (through `wiki.sh generate`). It is a script in the skill's own
+shell, not an `Agent` dispatch: the hook below does not see it and the models above do not apply to it. Its input is
 guarded by the script itself, which refuses a dossier file and anything under `.codeo`, and agy runs
 from a scratch directory outside the repository.
 
