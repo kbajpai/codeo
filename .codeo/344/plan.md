@@ -176,6 +176,19 @@ Other workflows in flight (`inflight.sh`, 2026-12-11): #336 at plan, with a foot
 no footprint yet. Under Q3 (a) and Q5 (a) this plan touches none of #336's files; Q3 (b) or Q5 (b) would add
 a manifest entry and so an overlap question. The formal check runs once the footprint is drafted.
 
+- 2026-12-11 — agy not run: unusable output (exit 14). The engineer went on to commit, push and implement without a retry.
+- 2026-12-11 — the engineer approved the draft by asking for it to be committed and pushed, then `/codeo:implement`.
+- `engineering:architecture` and `engineering:system-design` were not available; their structure (context, options, trade-offs, consequences) is applied in Q1-Q6 and the plan's Architecture and Review Focus.
+
+### Footprint
+
+```
+files:      templates/containers/.devcontainer/Dockerfile, .devcontainer/Dockerfile, examples/csharp-angular/.devcontainer/Dockerfile, tools/pins.sh, tests/pins.test.sh, tests/devcontainer.test.sh, tests/agy-image.test.sh, docs/installing.md, docs/container-templates.md, docs/release-checklist.md, changelog.d/344.md, docs/plans/2026-12-11-pin-image-downloads-344.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
