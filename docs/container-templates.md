@@ -66,6 +66,8 @@ A project that is not codeo therefore carries its own name, its repository and i
 - `.sbx/claude-image`
 - `.codeo/overlays/issue.md`, `init.md`, `triage.md`, `cleanup.md`, `plan.md`, `implement.md`, `qc.md` and `close.md`
 
+The Dockerfile's pins (the `ARG` lines named in [Installing](installing.md#what-is-downloaded-and-not-verified)) are refreshed in the template at each release by `tools/pins.sh`. As the Dockerfile is a seed file, a project that wants newer pins copies those lines from the template.
+
 The seeds cover the skills but `wiki`: `role.sh` guards `wiki` as home-only, a `--containers` project has no overlay that calls it, and `/codeo:wiki` runs wherever it is invoked. To guard it, add a `## role-guard` section to `.codeo/overlays/wiki.md` that runs `bash .devcontainer/scripts/role.sh --check wiki`, as the other overlays do.
 
 The seeds `.devcontainer/devcontainer.json` and the overlays `init.md`, `cleanup.md` and `close.md` carry the codename. After a change of codename, `--force` rewrites the managed files only: delete those seeds, then run `--force` again to write them with the new name (or edit the old name in them by hand). `/codeo:doctor` cannot tell an old name in a seed from a deliberate one, so it does not check them. Rename the home clone's folder to `<newname>-home` too: under the old folder name the role check reads a host clone with no lock as `stray` and refuses the home skills there. Existing `<old>-N` containers and volumes keep the old name.

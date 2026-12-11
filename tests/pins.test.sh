@@ -454,6 +454,42 @@ for args in "--frob" "extra" "--accept-key extra"; do
     [[ $err == *"usage: pins.sh"* ]] || fail "[$args] no usage line on stderr: [$err]"
 done
 
+# section <file> <heading line prefix>: prints the lines from the heading to the next "## " heading.
+doc_section() { awk -v h="$2" 'index($0, h) == 1 {on=1; print; next} on && /^## / {exit} on' "$plugin_root/$1"; }
+
+case_desc=installing_md_lists_only_what_is_still_unverified
+sec=$(doc_section docs/installing.md "## What is downloaded and not verified")
+rows=$(grep '^|' <<<"$sec" || true)
+for s in 'FROM ubuntu:26.04' 'claude.ai/install.sh' 'antigravity.google/cli/install.sh' 'apt key'; do
+    assert_not_contains "rows" "$s" "$rows"
+done
+for s in 'update themselves' 'apt' 'SHA256SUMS'; do
+    assert_contains "rows" "$s" "$rows"
+done
+assert_not_contains "section" "Pinning the rest is a separate piece of work" "$sec"
+
+case_desc=installing_md_says_what_is_pinned
+sec=$(awk 'index($0, "What is pinned") == 1 {on=1} on && /^## / {exit} on' "$plugin_root/docs/installing.md")
+for s in UBUNTU_DIGEST GH_KEY_FINGERPRINTS CLAUDE_VERSION 'tools/pins.sh refresh' '```mermaid'; do
+    assert_contains "pinned section" "$s" "$sec"
+done
+
+case_desc=release_checklist_has_the_refresh_step_before_prepare
+rc="$plugin_root/docs/release-checklist.md"
+refresh_line=$(grep -n 'bash tools/pins.sh refresh' "$rc" | head -1 | cut -d: -f1 || true)
+prepare_line=$(grep -n 'bash tools/release.sh prepare' "$rc" | head -1 | cut -d: -f1 || true)
+grep -q 'bash tools/pins.sh check' "$rc" || fail "no pins.sh check in the checklist"
+if [[ -z $refresh_line || -z $prepare_line ]]; then
+    fail "refresh line [$refresh_line] or prepare line [$prepare_line] missing"
+else
+    [[ $refresh_line -lt $prepare_line ]] || fail "refresh (line $refresh_line) is not before prepare (line $prepare_line)"
+fi
+
+case_desc=container_templates_md_says_the_pins_are_a_seed_file
+ct=$(<"$plugin_root/docs/container-templates.md")
+grep -qF "tools/pins.sh" <<<"$ct" || fail "page lacks tools/pins.sh"
+grep -qF "seed" <<<"$ct" || fail "page lacks seed"
+
 case_desc=pins_sh_is_shellcheck_clean
 status=0
 sc_out=$(shellcheck "$pins" 2>&1) || status=$?

@@ -162,15 +162,27 @@ codeo downloads several things it does not check against a published fingerprint
 
 | What | Where it comes from | What checks it |
 | --- | --- | --- |
-| The base image of the dev container | `FROM ubuntu:26.04` in `.devcontainer/Dockerfile`: a mutable tag, with no digest | Nothing in codeo; a rebuild takes whatever the tag points at that day |
-| The `gh` apt key | `https://cli.github.com/packages/githubcli-archive-keyring.gpg`, fetched with `curl` during the image build | Nothing: the key is saved and trusted for the `gh` apt repository without a fingerprint check |
-| The Claude installer | `https://claude.ai/install.sh`, run as `curl ... \| bash -s latest` during the image build | Nothing in codeo: the script is not pinned and it installs the `latest` release. The build runs `claude --version` afterwards, which fails the build only when nothing was installed |
-| The Antigravity installer | `https://antigravity.google/cli/install.sh`, run as `curl ... \| bash` during the image build | The installer checks the SHA512 of the binary it downloads; the script itself is not pinned. The build runs `agy --version` afterwards |
+| The `apt` packages of the dev container | Ubuntu's archive, and `gh` from GitHub's `apt` repository, during the image build | `apt` checks their signatures; the package versions are not pinned, so a rebuild can take newer ones |
+| Claude Code and agy in a running container | Each tool's own update, run from the container | Nothing in codeo: both update themselves, so after the first update the binary is not the pinned one. The pinned binary is checksummed at build, and its own `install` step may fetch files itself, which codeo does not check |
+| The pinned checksums themselves | The vendor's manifest, read over TLS when an engineer ran `bash tools/pins.sh refresh` | Nothing beyond TLS: they stop a rebuild from changing, and do not show who published the bytes |
 | `codeo update` | `raw.githubusercontent.com` at the highest release tag (in codeo's own repository) or at the project's base branch (in any other project) | Each file is checked against the `SHA256SUMS` fetched from the same tag on the same host. That proves the files arrived intact; it does not prove who published them, because whoever can change a file there can change `SHA256SUMS` beside it. A `SHA256SUMS` that is missing (HTTP 404) is one note and the update goes on unverified; any other failure to fetch it is a refusal. With `CODEO_RAW_URL` set, `SHA256SUMS` is not fetched or checked: one note says the downloads were not verified, and the update goes on |
 
 What is pinned:
 
+- The base image, by digest: `UBUNTU_DIGEST` holds the digest of the `26.04` tag's index, so one value serves `amd64` and `arm64`, and the first `FROM` line is `FROM ubuntu:26.04@${UBUNTU_DIGEST}`.
+- The `gh` keyring, by fingerprint: `GH_KEY_FINGERPRINTS` lists the primary-key fingerprints the keyring may hold; the build fetches the keyring, compares its fingerprints with the list, and trusts it only when they are equal.
+- Claude Code, by version and checksum: `CLAUDE_VERSION` and one SHA256 per architecture (`CLAUDE_SHA256_AMD64`, `CLAUDE_SHA256_ARM64`).
+- agy, by URL and checksum: one URL (`AGY_URL_AMD64`, `AGY_URL_ARM64`) and one SHA512 (`AGY_SHA512_AMD64`, `AGY_SHA512_ARM64`) per architecture.
 - The sandbox image, by digest: `.sbx/claude-image` holds one line, `docker.io/sbx/claude@sha256:<64 hex digits>`, and `codeo-sandbox.sh` refuses any other line.
 - The codeo plugin, by tag: `install.sh` adds the marketplace as `kbajpai/codeo@<tag>`, and a project's `ref` names the release it uses. A tag is a name a maintainer can move; it is not a content hash.
 
-Pinning the rest is a separate piece of work. Each pin needs a step that refreshes it at every release (a new base image digest, a new key fingerprint, a version and checksum for each installer), and a pin nobody refreshes ages into a build that fails or a base that stops getting security fixes.
+The nine values are `ARG` lines in `.devcontainer/Dockerfile`. The Dockerfile runs neither vendor installer script: it downloads each pinned binary, checks it and installs it. A build fails at the step that downloaded the bytes, with the checking tool's mismatch line, when a digest, a fingerprint or a checksum differs from its pin.
+
+```mermaid
+flowchart TD
+  A["FROM ubuntu:26.04@digest"] --> B["gh keyring: fetch, compare fingerprints, then trust"]
+  B --> C["Claude Code: fetch binary, sha256sum -c, claude install"]
+  C --> D["agy: fetch archive, sha512sum -c, install"]
+```
+
+A refresh at every release moves the pins: `bash tools/pins.sh refresh`, a step of [the release checklist](release-checklist.md), reads each value from its vendor and rewrites the three Dockerfiles. When GitHub rotates the `gh` key, rebuilds fail until the next `bash tools/pins.sh refresh --accept-key`. A project's own Dockerfile is a seed file and keeps the pins it was written with; see [Container templates](container-templates.md#managed-and-seed-files).
