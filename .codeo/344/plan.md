@@ -180,6 +180,23 @@ a manifest entry and so an overlap question. The formal check runs once the foot
 - 2026-12-11 — the engineer approved the draft by asking for it to be committed and pushed, then `/codeo:implement`.
 - `engineering:architecture` and `engineering:system-design` were not available; their structure (context, options, trade-offs, consequences) is applied in Q1-Q6 and the plan's Architecture and Review Focus.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-11-pin-image-downloads-344.md` |
+| Shape | an executable plan under `docs/plans/` (no reference doc: the trust model is documented in `docs/installing.md`, which Task 6 rewrites) |
+| Tasks | 6: base digest and `gh` key check; Claude Code and agy from pinned checksummed downloads; `tools/pins.sh check`; `tools/pins.sh refresh`; host build proofs (`Runs on: the engineer's host`); documentation, release-checklist step and changelog fragment |
+
+**Decisions** (Q1-Q6, all "go with your picks"): (1) the two installer scripts are replaced by direct downloads of the pinned binary per architecture, each checked against a checksum in the Dockerfile; (2) pin `latest` at refresh time and leave Claude Code's and agy's self-update on, listed as unverified; (3) pins are `ARG` lines in the Dockerfile; (4) a new `tools/pins.sh` with `check` and `refresh`, run before `release.sh prepare` as its own commit, with a changed `gh` key needing `--accept-key`; (5) the build checks are plain lines in the Dockerfile, tested as text in the suite, and proved by builds on the engineer's host; (6) the example's own toolchain downloads are not pinned here.
+
+**Options rejected:** running the vendors' scripts with a checksum on the script (leaves the bootstrap binary and the agy version unpinned); a separate pins file (adds a manifest entry and widens the image check); `prepare` calling `refresh` (needs the network and ships whatever was served that minute); a stub-`curl` script inside the Dockerfile (still leaves the real build unproved).
+
+**Documentation the plan changes:** `docs/installing.md`, `docs/container-templates.md`, `docs/release-checklist.md`, and `changelog.d/344.md`. No wiki module.
+
+**Intake questions resolved:** none open at intake. **Issues filed:** none. A follow-up for the example's toolchain downloads (Q6 a) is promised for `/codeo:issue`; no number yet. agy did not run (exit 14, unusable output).
+
 ### Footprint
 
 ```
@@ -189,11 +206,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-11 — Q1-Q6 raised · cost: codeo 1.1.1 · 2m · fable-5-2 100k in + 877k cached / 13k out · time: model 2m10s · tools 0m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m20s · on linux-x86_64
 - 2026-12-11 — Q1-Q6 answered ("go with your picks"); draft written to plan-draft.md and held at the review gate: agy not run (exit 14, unusable output); engineer to choose retry or go on without agy; engineering:architecture and system-design not installed, structure applied directly · cost: codeo 1.1.1 · 8m · sonnet-5-5 73k in + 3.3M cached / 49k out · time: model 5m54s · tools 2m23s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m17s · on linux-x86_64
+- 2026-12-11 — planned: docs/plans/2026-12-11-pin-image-downloads-344.md · cost: codeo 1.1.1 · 14m · sonnet-5-5 77k in + 4.1M cached / 54k out · time: model 6m27s · tools 2m33s · network 0m00s · engineer 4m59s · idle 0m00s · wall 13m59s · on linux-x86_64
