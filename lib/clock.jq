@@ -1,0 +1,94 @@
+# Partitions the wall time of a codeo skill's run into five buckets, in one jq pass.
+# Run by scripts/clock.sh as `jq -s -f lib/clock.jq --arg skill S --arg since ISO --arg end ISO <main transcript>`;
+# prints {skill, start, end, wall, buckets:{model,tools,network,engineer,idle}, unmeasured:[{bucket,seconds}]}.
+#
+# Every instant from $since to $end lands in exactly one bucket (seconds are integers, so the sums are exact):
+#   model     an api-request entry's time to the last assistant entry of that request (grouped by requestId);
+#             also an Agent/Task call or a wait on a background task. A transcript with no api-request entry
+#             cannot measure it: each request is then taken from the user entry before its first assistant
+#             entry, and that time is reported under `unmeasured` while buckets.model is null.
+#   tools     a tool_use entry to its matching tool_result, except the network commands below.
+#   network   the same, when the whole Bash command is gh, scripts/github.sh (or any path ending github.sh,
+#             also run through bash), curl, wget, or git push/fetch/pull/clone/ls-remote; a compound command
+#             (&&, ||, ;, |, &, a newline, $( ), backticks) is tools.
+#   engineer  a tool call whose tool_result carries permissionDecision.source == "user" (the engineer answered
+#             a prompt); and a gap over 60 s that ends at a message the engineer typed.
+#   idle      any other gap over 60 s. A gap ending at a task notification is model. A gap of 60 s or less
+#             joins the interval before it (exactly 60 s joins).
+# Overlapping intervals (parallel tool calls) go to whichever started first; unmatched tool calls are ignored.
+# Time arithmetic is jq's fromdateiso8601 on timestamps stripped of fractional seconds, never date(1).
+
+def epoch: sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601;
+def blocks: .message.content | if type == "array" then . else [] end;
+def text_of: .message.content | if type == "string" then . else ([.[]? | .text? // empty] | join(" ")) end;
+def network($c):
+    ($c | gsub("[0-9]*>&[0-9-]"; "") | gsub("\"[^\"]*\""; "Q") | gsub("'[^']*'"; "Q")) as $s
+    | ($s | test("&|\\|\\||[;|\\n`]|\\$\\(") | not)
+      and ($c | test("^\\s*((bash|sh)\\s+)?(\"?[^\\s\"]*github\\.sh\"?|gh|curl|wget)(\\s|$)")
+               or test("^\\s*git(\\s+-C\\s+\\S+)?\\s+(push|fetch|pull|clone|ls-remote)(\\s|$)"));
+
+($since | epoch) as $start
+| ($end | epoch) as $end
+| [ .[] | select(.timestamp != null and (.isSidechain | not)) | . + {t: (.timestamp | epoch)} ] as $all
+| ($all | map(select(.type == "api-request"))) as $reqs
+| ($all | map(select(.type == "assistant"))) as $asst
+| ($all | map(select(.type == "user"))) as $users
+
+# tool calls: tool_use entry -> tool_result entry
+| ( [ $users[] | . as $u | blocks[] | select(.type == "tool_result")
+      | {key: .tool_use_id, value: {t: $u.t, user: ((($u.permissionDecision // {}) | .source?) == "user")}} ] | from_entries ) as $results
+| [ $asst[] | . as $a | blocks[] | select(.type == "tool_use") | select($results[.id] != null)
+    | {f: $a.t, t: $results[.id].t,
+       b: (if $results[.id].user then "engineer"
+           elif (.name | IN("Agent", "Task", "TaskOutput", "BashOutput")) then "model"
+           elif .name == "Bash" and network(.input.command // "") then "network"
+           else "tools" end)} ] as $toolsegs
+
+# model requests
+| ($asst | group_by(.requestId) | map({id: .[0].requestId, first: (map(.t) | min), last: (map(.t) | max)})) as $groups
+| ($reqs | length > 0) as $measured
+| (if $measured then
+     [ $reqs[] | . as $r | $groups[] | select(.id == $r.id and .last >= $r.t) | {f: $r.t, t: .last, b: "model"} ]
+   else
+     [ $groups[] | . as $g
+       | ([ $users[] | select(.t <= $g.first) | .t ] | max // $g.first) as $from
+       | {f: $from, t: $g.last, b: "model"} ]
+   end) as $modelsegs
+
+# clip to the window, first-started wins on overlap
+| ( reduce (($modelsegs + $toolsegs) | sort_by(.f))[] as $s ({cur: $start, out: []};
+      ([$s.f, .cur] | max) as $f | ([$s.t, $end] | min) as $t
+      | if $t > $f then .out += [{f: $f, t: $t, b: $s.b}] | .cur = $t else . end) ) as $covered
+
+# messages that end a gap
+| ([ $users[] | select(blocks | any(.type == "tool_result") | not)
+      | select(.isMeta != true) | select(text_of | contains("<task-notification>") | not)
+      | .t ]) as $typed
+| ([ $users[] | select(text_of | contains("<task-notification>")) | .t ]) as $notes
+
+# fill the gaps between covered intervals; a gap is cut at every transcript entry, so each piece ends at one
+| ([ $all[].t ] | unique) as $times
+| ( reduce ($covered.out[], {f: $end, t: $end, b: "end"}) as $s ({cur: $start, out: []};
+      (if $s.f > .cur then {f: .cur, t: $s.f} else null end) as $g
+      | (if $g == null then .
+         else
+           ([$g.f] + [ $times[] | select(. > $g.f and . < $g.t) ] + [$g.t]) as $cuts
+           | reduce range(0; $cuts | length - 1) as $i (.;
+               {f: $cuts[$i], t: $cuts[$i + 1]} as $p
+               | if ($p.t - $p.f) <= 60 then .out += [{f: $p.f, t: $p.t, b: (.out[-1].b // "model")}]
+                 else
+                   ([ ($typed[] | select(. == $p.t) | "engineer"), ($notes[] | select(. == $p.t) | "model") ] | first // "idle") as $b
+                   | .out += [{f: $p.f, t: $p.t, b: $b}]
+                 end)
+         end)
+      | if $s.b == "end" then . else .out += [$s] | .cur = $s.t end) ).out as $parts
+
+| ($parts | group_by(.b) | map({key: .[0].b, value: (map(.t - .f) | add)}) | from_entries) as $sum
+| ["model", "tools", "network", "engineer", "idle"] as $names
+| ($names | map({key: ., value: ($sum[.] // 0)}) | from_entries) as $buckets
+| {skill: $skill,
+   start: ($start | todate),
+   end: ($end | todate),
+   wall: ($end - $start),
+   buckets: (if $measured then $buckets else $buckets + {model: null} end),
+   unmeasured: (if $measured or $buckets.model == 0 then [] else [{bucket: "model", seconds: $buckets.model}] end)}
