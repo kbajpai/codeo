@@ -469,7 +469,9 @@ if [[ -z $since ]]; then
     since=$(jq -rs --arg cmd "<command-name>/codeo:$skill</command-name>" \
         --arg skill "codeo:$skill" '
         [ .[] | select(
-            (.type == "user" and ((.message.content | tostring) | contains($cmd))) or
+            (.type == "user"
+                and (((.message.content | if type == "array" then any(.[]?; .type? == "tool_result") else false end) | not))
+                and ((.message.content | tostring) | contains($cmd))) or
             (.type == "assistant" and any(.message.content[]?;
                 .type == "tool_use" and .name == "Skill" and .input.skill == $skill)))
           | .timestamp ] | max // empty' "$transcript")
