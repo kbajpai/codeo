@@ -71,6 +71,11 @@ for st in merged stashed abandoned; do
         grep -qF 'scripts/github.sh" issue comment <N> "$BODY"' < <(sed -n "${l},$((l + 4))p" "$c") || fail "close: the $st total is not posted with issue comment within four lines"
     fi
 done
+# Each site removes BODY after the post (the merged one is after close-21's paragraph, the others on the post's line).
+for st in merged stashed abandoned; do
+    l=$(lines close "$CLK run <N> --state $st --comment >\"\$BODY\"" | head -1)
+    [[ -n $l ]] && { grep -qF 'rm -f "$BODY"' < <(sed -n "${l},$((l + 12))p" "$c") || fail "close: the $st total never removes BODY after the post"; }
+done
 [[ $(count close 'github.sh" issue comment <N> "$BODY"') -eq 3 ]] || fail "close: the total is not posted exactly three times"
 m=$(lines close "$CLK run <N> --state merged" | head -1)
 s15=$(grep -n '^15\. \*\*Record it' "$c" | cut -d: -f1)

@@ -173,7 +173,7 @@ It compares runs across machines from the records `run --comment` posted. Withou
 
 ## The benchmark issue
 
-Two machines running different work cannot be compared. [The benchmark issue](benchmark-issue.md) is a fixed, throwaway task, the same on every machine. `clock.sh bench` files it with the `benchmark` label (creating the label when missing) and prints its number; `clock.sh bench --dry-run` prints the title and body and files nothing. Run the workflow on it through `/codeo:qc`, answer abandon at `/codeo:close` so that it posts the total and merges nothing, then `clock.sh compare` from anywhere.
+Two machines running different work cannot be compared. [The benchmark issue](benchmark-issue.md) is a fixed, throwaway task, the same on every machine. `clock.sh bench` files it with the `benchmark` label (creating the label when missing) and prints its number; `clock.sh bench --dry-run` prints the title and body and files nothing. Run the workflow on it through `/codeo:qc`, end it with `/codeo:close --stash` (or open the pull request, close it unmerged and abandon; the recipe has both) so that it posts the total and merges nothing, then `clock.sh compare` from anywhere.
 
 ## Unmeasured buckets
 

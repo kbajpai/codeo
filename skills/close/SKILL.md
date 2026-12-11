@@ -644,6 +644,8 @@ is the container the message names.
     A failed `run` or post is reported loudly, with the body (or the error) in the report so the engineer can
     post it by hand, and never stops the close, skips a release or keeps the lock.
 
+    Then `rm -f "$BODY"`, whether or not the post succeeded.
+
 16. **Release the lock.**
     <!-- rule: close-10 -->
     Delete `.codeo/active` — last, so a failure anywhere above leaves the workflow intact and
@@ -821,7 +823,7 @@ workflow is parked, not finished, and `codeo-claim/<N>` keeps naming the branch 
 `/codeo:close --stash` again in this checkout finishes the stash. When the lock is gone, the workflow
 has ended: post its total, once, as close-20 says for a merge:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state stashed --comment >"$BODY"` and
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"` (close-21 applies). An interrupted stash posts nothing; the re-run does.
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"` (close-21 applies), then `rm -f "$BODY"`. An interrupted stash posts nothing; the re-run does.
 Once the lock is gone, everything
 is pushed, so this checkout holds nothing the branch lacks: say what is left of it as step 17
 does, by the lock's host, read before the lock goes. Fetch the project's `close/host-workflow` as step 17 does, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow` and its exits handled the same way, and relay the part that is for this exit. An open pull request stays open; say so. End
@@ -870,7 +872,7 @@ close-10 does on the merge path, and running
 
 When the lock is gone, the workflow has ended: post its total, once, as a stash does, with
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state abandoned --comment >"$BODY"` and
-`bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"` (close-21 applies). An interrupted abandon posts nothing; the re-run does.
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"` (close-21 applies), then `rm -f "$BODY"`. An interrupted abandon posts nothing; the re-run does.
 Once the lock is gone, say what is left of the checkout as step 17 does, by the lock's host, read
 before the lock goes. With the branch kept, the checkout holds nothing the branch lacks. Fetch the project's `close/host-workflow` as step 17 does, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow` and its exits handled the same way, and relay the part that is for this exit. When the
 engineer had the branch deleted,

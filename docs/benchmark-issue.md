@@ -9,7 +9,7 @@ The benchmark issue is a fixed, throwaway task that is identical on every machin
 | Section | What it covers |
 |---|---|
 | [What it is for](#what-it-is-for) | Why a fixed task, and what the numbers mean |
-| [Running it on a machine](#running-it-on-a-machine) | The recipe, from filing the issue to abandoning it |
+| [Running it on a machine](#running-it-on-a-machine) | The recipe, from filing the issue to stashing or abandoning it |
 | [The issue text](#the-issue-text) | The title and body `clock.sh bench` files |
 
 ## What it is for
@@ -22,10 +22,14 @@ Two machines running different work cannot be compared. The benchmark gives each
 
 1. File a fresh issue: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" bench`. It makes sure the `benchmark` label exists, files the issue with it and prints the new issue number. `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" bench --dry-run` prints the title and body and files nothing.
 2. Run the workflow on it, one step after another: `/codeo:init #<N>`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc`.
-3. Run `/codeo:close` and answer abandon. Nothing merges. Close posts the workflow total on the issue, as a comment that holds the run's record.
+3. End the workflow without a merge, by one of two routes. Nothing merges on either, and close posts the workflow total on the issue, as a comment that holds the run's record.
+   - Stash, the quick route: `/codeo:close --stash` parks the workflow. The total is posted with the state `stashed`.
+   - Abandon: `/codeo:close` opens the pull request, close that pull request unmerged on GitHub, run `/codeo:close` again and choose abandon. The total is posted with the state `abandoned`.
 4. On any machine, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" compare` reads the records from the issues labelled `benchmark` and compares the machines.
 
 `${CLAUDE_PLUGIN_ROOT}` is the plugin's directory, so the commands work in any project that has installed codeo.
+
+`clock.sh compare` accepts either state, but use the same route for every run on every machine, so the runs are comparable.
 
 Every run files its own issue, so a second run on the same machine is another issue, and compare averages the runs of one machine.
 
@@ -46,7 +50,7 @@ Add a small shell script that prints one fixed line, and a test that runs it and
 
 ### Motivation / Context
 
-This is a fixed task used to time the workflow on different machines. It is the same everywhere, needs nothing from the project it runs in, and is abandoned after the run, so it is never merged.
+This is a fixed task used to time the workflow on different machines. It is the same everywhere, needs nothing from the project it runs in, and is stashed or abandoned after the run, so it is never merged.
 
 ### Key Requirements
 
