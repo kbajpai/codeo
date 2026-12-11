@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1 is written: back to `/codeo:implement` for F1. Q1 is answered (keep `home-guard.test.sh` out; file it on its own), so criterion 1 is recorded `not met`, with the reason, until that issue lands.
+Round 2 is written: clear, forward to `/codeo:close`. The full suite exited 0 this pass, and the review found nothing blocking. The `home-guard.test.sh` race (F2 of round 1) is still unfiled and is not this change's.
 
 ## Questions
 
@@ -69,7 +69,41 @@ Routing: `/codeo:implement` fixes F1 (and may take F3 and F4); the next `/codeo:
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 2 — 2026-12-11
+
+Graded base: 005db69b9c352c73ff4adc5763cfc7a25262683d
+
+`sync-main.sh --abort-on-conflict` exited 0 with `sync-main: the branch already contains origin/main`, so no `Behind:` line. Graded head: `c516f24` plus this dossier. `overlap.sh 338` and `overlap.sh --outside 338` printed nothing (exit 0). The `qc/invariants-extra` and `qc/wiki-rules` overlay points do not exist (exit 3), and no invariants file or wiki module is configured.
+
+Scope (`scope.sh origin/main HEAD`, exit 0): `suite.shell=true`, with `suite shell needed for unclassified paths:` `.codeo/338/*.md`, `CONTRIBUTING.md`, `changelog.d/338.md`. Diff against `origin/main`: 11 files, 686 insertions, 7 deletions (the three test files, `tests/fixtures/sleep-ledger.sh`, `tests/sleep-ledger.test.sh`, `CONTRIBUTING.md`, `changelog.d/338.md`, the plan, and the dossiers).
+
+Build (`true`, the `shell` suite's build): exit 0.
+
+Suite: `bash tests/run.sh` ended `all cases passed` and `suite exit=0 after 817 s`, with no `=== FAIL` line in the log (0 matches). It ran in this container with the test files in parallel.
+
+| # | Criterion | Settled by | Verdict |
+|---|---|---|---|
+| 1 | `bash tests/run.sh` exits 0 in the dev container with other containers running. | `bash tests/run.sh` this pass: exit 0, 0 failing files, 817 s | met — on this run. Round 1's run failed on `home-guard.test.sh` (F2), which this change does not touch and Q1 keeps out of #338, so a later run can still fail there until that issue lands |
+
+Documentation: `CONTRIBUTING.md` (Tests) names `sleep_ledger_install <bin-dir> <ledger>`, the PATH placement and `sleep_ledger_left`, which is what the code does; `changelog.d/338.md` says what changed. No page describes the old regex count, and the plan said no `docs/` page moves; checked against `grep` of the diff: no "now", "no longer" or issue number in a page under `docs/` (the changelog fragment's `(#338)` is its convention).
+
+#### Review
+
+One independent review (Claude, opus), unlabelled. Its assessment, in its words: ready to merge, with an optional one-line fix. It also ran `sleep-ledger`, `home-launch` and `codeo-pool` one after another beside a foreign `sleep 120` and all three exited 0.
+
+Findings:
+- **F1 (blocking in round 1) — fixed by `4ca0360`.** Both decoy cases empty the ledger first, so the `-s` guard now proves the case's own run wrote to it; the reviewer read `tests/home-launch.test.sh:651` and `tests/codeo-pool.test.sh:661`. F3 and F4 of round 1 are fixed by the same commit.
+- **F2 (round 1) — non-blocking, neither skill's.** The `home-guard.test.sh` no-jq SIGPIPE race, out of #338 by Q1. Still to be filed with `/codeo:issue`; no number yet.
+- **F5 — non-blocking, `/codeo:implement`'s.** `tests/home-launch.test.sh:651-664` and `tests/codeo-pool.test.sh:661-676` (and the same pattern in `tests/sleep-ledger.test.sh:26-49`): `decoy_pid` is not cleared after the case reaps its decoy, so the EXIT trap signals a pid that could in theory have been recycled. Fix: `decoy_pid=` after the `wait`.
+- **F6 — non-blocking, `/codeo:implement`'s.** `tests/fixtures/sleep-ledger.sh:12-13`: the header says a recycled pid is not counted; that holds only when the pid is reused by something other than a `sleep`.
+- **F7 — non-blocking, `/codeo:implement`'s.** `tests/fixtures/sleep-ledger.sh:23`: the self-exec guard compares strings exactly, so a `<bin-dir>` with a trailing slash or a relative path would miss it. Every current caller passes an absolute path without one.
+
+No blocking finding is open. F5 to F7 are polish: on their own they never send the change back, and they are routed to `/codeo:triage` with F2.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-11 — Q1 raised · cost: codeo 1.1.1 · 21m · opus-5-5 320k in + 1.9M cached / 12k out · sonnet-5-5 49k in + 2.8M cached / 11k out · time: model 14m36s · tools 6m52s · network 0m00s · engineer 0m00s · idle 0m00s · wall 21m28s · on linux-x86_64
 - 2026-12-11 — round 1: back to /codeo:implement (F1); Q1 answered · cost: codeo 1.1.1 · 1m · opus-5-5 301k in + 672k cached / 3k out · time: model 0m29s · tools 0m02s · network 0m00s · engineer 0m26s · idle 0m00s · wall 0m57s · on linux-x86_64
+- 2026-12-11 — round 2: clear, forward to /codeo:close · cost: codeo 1.1.1 · 14m · opus-5-5 199k in + 1.1M cached / 9k out · sonnet-5-5 32k in + 621k cached / 3k out · time: model 14m09s · tools 0m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 14m18s · on linux-x86_64
