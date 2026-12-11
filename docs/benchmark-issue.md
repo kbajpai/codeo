@@ -24,8 +24,8 @@ Two machines running different work cannot be compared. The benchmark gives each
 2. On a project with a project board, `/codeo:init` starts only an issue whose card is in Ready, so move the new issue's card to Ready first: by hand on the board, or with `/codeo:triage` on the engineer's say-so. A project without a board needs nothing.
 3. Run the workflow on it, one step after another: `/codeo:init #<N>`, `/codeo:plan`, `/codeo:implement`, `/codeo:qc`.
 4. End the workflow without a merge, by one of two routes. Nothing merges on either, and close posts the workflow total on the issue, as a comment that holds the run's record.
-   - Stash, the quick route: `/codeo:close --stash` parks the workflow. The total is posted with the state `stashed`.
-   - Abandon: `/codeo:close` opens the pull request, close that pull request unmerged on GitHub, run `/codeo:close` again and choose abandon. The total is posted with the state `abandoned`.
+   - Abandon, the route to prefer: `/codeo:close` opens the pull request, close that pull request unmerged on GitHub, run `/codeo:close` again and choose abandon. The total is posted with the state `abandoned`, and the workflow goes back to the backlog.
+   - Stash, the quick route: `/codeo:close --stash` parks the workflow and posts the total with the state `stashed`. It leaves a startable workflow behind: the card stays Ready, the issue stays open and the branch stays pushed, so `/codeo:triage` raises it. Remove it by closing the issue and deleting the branch on GitHub, or run `/codeo:triage` and let it handle the leftover.
 5. On any machine, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" compare` reads the records from the issues labelled `benchmark` and compares the machines.
 
 `${CLAUDE_PLUGIN_ROOT}` is the plugin's directory, so the commands work in any project that has installed codeo.
