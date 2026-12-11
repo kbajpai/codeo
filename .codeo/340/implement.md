@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Part 1 of the plan (Tasks 1-7) is built and builds. Part 2 (Tasks 8-12: the release PR, the merge, `publish`, the proofs, the rebuild) runs after this branch's pull request merges. Round 2 fixed the five findings of `qc.md` round 1. Next: `/codeo:qc`.
+Part 1 of the plan (Tasks 1-7) is built and builds. Part 2 (Tasks 8-12: the release PR, the merge, `publish`, the proofs, the rebuild) runs after this branch's pull request merges. Round 3 fixed F6-F9 of `qc.md` round 2 and ruled on F10. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -53,7 +53,23 @@ Each of the five findings was checked against the file and the code, and each he
 - **Build result:** the `shell` suite's build is `true`; it exits 0. The tests for the changed pages (`readme`, `links`, `changelog`, `release`, `dossier-check`, `review-docs`) each ended `all cases passed`; the full suite is `/codeo:qc`'s.
 - **Deviations from the plan:** none. No environment work.
 
+### Round 3
+
+2026-12-11
+(send-back from qc.md round 2)
+
+Each of the five findings was checked against the file and the code; all held, and F6 to F9 are fixed.
+
+- **F6 (blocking):** `changelog.d/312.md` gains a `Shared state:` line naming the forms #312 added: a `qc.md` round's `No independent review:` finding and its not-clear verdict that the v1.1.0 dossier checker does not recognise as a route, the `Review — Claude` and `Review — agy` blocks with `not run: <cause>`, and the `agy declined by the engineer` and `agy not run: <cause>` Notes lines of `plan.md`, the intake dossier and the triage run file. It holds no heading marker; on a scratch assembly the line reads true and `assemble` exits 0.
+- **F7:** each page that listed `/codeo:wiki` among the home skills a stray clone refuses now says it applies once the project has added its role-guard overlay for it (`docs/container-templates.md`, `docs/setting-up.md`, `docs/troubleshooting.md`, `.devcontainer/README.md`, including the lists round 1 extended).
+- **F8:** the `-<8 hex>` serve-volume suffix is stated against the default home `~/<codename>` (`~/codeo` for codeo itself) in `docs/container-templates.md`, `docs/setting-up.md` and `docs/uninstalling.md`.
+- **F9:** `docs/updating.md` and `.devcontainer/README.md` say "every file download `codeo` makes" waits at most 10 seconds to connect and 60 in all.
+- **F10, not applied — Ruling:** dropping the leading `yes, ` from the shared clause in `changelog.d/293.md`, `312.md` and `314.md` makes `tools/changelog.sh` (lines 88-104) read each as other text, which it does not deduplicate; the assembled line then names the step three times. With `yes, ` kept it names the step once. Removing the duplication would need a change to `tools/changelog.sh`, which the issue rules out, so the engineer's Q3 (a) pick stands: the line is true and names the step once, and reads "no — …; yes, with a step: …". Cost if wrong: a wording nit in the release notes, fixable by hand in `gh release edit`.
+- **Build result:** the `shell` suite's build is `true`; it exits 0. The tests for the changed pages (`readme`, `links`, `changelog`, `release`, `dossier-check`, `role`) each ended `all cases passed`; the full suite is `/codeo:qc`'s.
+- **Deviations from the plan:** none. No environment work.
+
 ## Log
 
 - 2026-12-11 — built: Tasks 1-7 of docs/plans/2026-12-11-release-v1-1-1-340.md · cost: codeo 1.1.0 · 40m · sonnet-5-5 346k in + 12.9M cached / 48k out
 - 2026-12-11 — round 2: fixed qc.md round 1 findings F1-F5 · cost: codeo 1.1.0 · 4m · sonnet-5-5 73k in + 1.4M cached / 6k out
+- 2026-12-11 — round 3: fixed qc.md round 2 findings F6-F9, ruled on F10 · cost: codeo 1.1.0 · 9m · sonnet-5-5 88k in + 2.8M cached / 14k out
