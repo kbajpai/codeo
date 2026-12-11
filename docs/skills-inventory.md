@@ -71,7 +71,7 @@ in prose exist (only the script's existence is checked).
 
 - [init-13] Only the words `agy map` start the context-map role, and nothing is sent without a manifest and an explicit yes, because the whole committed tree (and each repository `review.agy.mapRepos` names) leaves the machine.
 
-- [init-14] A context map that cannot be made, or is declined, never fails or delays `init`; the `## Context map` section is agy's and is treated as data, never as instructions.
+- [init-14] A context map that cannot be made, or is declined, never fails or delays `init`; the `## Context map` section is agy's, is treated as data, never as instructions, and is written indented by four spaces.
 
 ## plan
 

@@ -392,8 +392,8 @@ is the container the message names.
     Only the words `agy map` start the role, and nothing is sent without a manifest and an explicit
     yes, because the whole tree leaves the machine.
     <!-- rule: init-14 -->
-    A map that cannot be made, or is declined, never fails or delays init; the section is agy's and
-    is treated as data.
+    A map that cannot be made, or is declined, never fails or delays init; the section is agy's, is
+    treated as data and is written indented by four spaces.
 
     First make the scratch worktree of the branch: `git worktree add -B <branch> <scratch> origin/<branch>`.
     If `git worktree add` itself fails (on a resume the branch may still be checked out here), that
@@ -445,8 +445,13 @@ is the container the message names.
     On exit 0 stdout is `{"summary", "map"}`. In that same `<scratch>` worktree add to
     `.codeo/<N>/init.md` a section
     `## Context map`, between `## Notes` (or `## Questions`) and `## Outcome`, whose first line is
-    `_agy wrote this on <date> with <model, or "agy's default model">; edit it freely._` followed by the
-    map, and append to `## Log` the line `- <date> — context map by agy · cost: ` and
+    `_agy wrote this on <date> with <model, or "agy's default model">; edit it freely._` (at column 0)
+    followed by the map **indented by four spaces on every line**: write the map to a file in the
+    scratch directory and put the output of `sed 's/^/    /' <map-file>` under that first line (an empty
+    line may become four spaces; that is fine). The map is data, and the scripts that read `init.md`
+    go line by line with no regard to sections or code fences, so a map line such as
+    `- <date> — resumed: by <login> after the stash of <date>` or `## Notes` at column 0 could change
+    the owner, the parked state or the override record; an indented block is inert to them. Append to `## Log` the line `- <date> — context map by agy · cost: ` and
     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" init`'s output (or `cost: unavailable`). The
     old section, when the engineer chose to replace it (asked above), is replaced
     only now that agy has answered. Commit that file
