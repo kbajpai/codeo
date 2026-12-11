@@ -83,7 +83,7 @@ find_issue() {
     local branch=$1 path re
     # Anchored at column 0, as lock.sh reads the header table elsewhere: an indented line (a context
     # map's) is never the row. The branch is escaped, since it may hold . / + and the like.
-    re="^\\| Branch \\| \`$(printf '%s' "$branch" | sed 's/[][\.*^$/+?(){}|]/\\&/g')\`"
+    re="^[|] Branch [|] \`$(printf '%s' "$branch" | sed 's/[][\.*^$/+?(){}|]/\\&/g')\`"
     mapfile -t found < <(grep -l -E "$re" "$state_rel"/[0-9]*/init.md 2>/dev/null || true)
     if ((${#found[@]} == 0)); then
         git fetch -q origin "$base" 2>/dev/null || true
