@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Part 1 of the plan (Tasks 1-7) is built and builds. Part 2 (Tasks 8-12: the release PR, the merge, `publish`, the proofs, the rebuild) runs after this branch's pull request merges. Round 3 fixed F6-F9 of `qc.md` round 2 and ruled on F10. Next: `/codeo:qc`.
+Part 1 of the plan (Tasks 1-7) is built and builds. Part 2 (Tasks 8-12: the release PR, the merge, `publish`, the proofs, the rebuild) runs after this branch's pull request merges. Round 4 fixed F11-F14 of `qc.md` round 3. Next: `/codeo:qc`.
 
 ## Questions
 
@@ -68,8 +68,23 @@ Each of the five findings was checked against the file and the code; all held, a
 - **Build result:** the `shell` suite's build is `true`; it exits 0. The tests for the changed pages (`readme`, `links`, `changelog`, `release`, `dossier-check`, `role`) each ended `all cases passed`; the full suite is `/codeo:qc`'s.
 - **Deviations from the plan:** none. No environment work.
 
+### Round 4
+
+2026-12-11
+(send-back from qc.md round 3)
+
+Each finding was checked against the code; F11 to F14 held and are fixed in `868dccc`. F15 was withdrawn by `/codeo:qc` (outside the diff).
+
+- **F11 (blocking):** the `spec tests refused` entry in `docs/troubleshooting.md` now says `/codeo:implement` prints the line, lands no test file and goes on without the tests; a refusal while staging is recorded under Notes as `agy tests not run: spec tests refused — …` and the engineer is offered *retry* or *go on without the tests*; the answer never blocks the plan. The Fix for a path or size refusal is a retry, which asks agy again with the same inputs, going on without the tests, or writing them by hand.
+- **F12:** `docs/setting-up.md` says the Docker Desktop warning of `install` and `authorize` is printed on a WSL2 host.
+- **F13:** `docs/setting-up.md` says `CODEO_POOL_TIMEOUT` also bounds the lookups of which host holds an issue's container (`codeo shell`, `rm`, `done`).
+- **F14:** the pages-shape sentence in `docs/troubleshooting.md` says "a page without a name or a string `content`"; `docs/review-engine.md` and `docs/wiki.md` make no such claim.
+- **Build result:** the `shell` suite's build is `true`; it exits 0. The `readme`, `links`, `env-docs`, `review-docs`, `release` and `changelog` tests each ended `all cases passed`; the full suite is `/codeo:qc`'s.
+- **Deviations from the plan:** none. No environment work.
+
 ## Log
 
 - 2026-12-11 — built: Tasks 1-7 of docs/plans/2026-12-11-release-v1-1-1-340.md · cost: codeo 1.1.0 · 40m · sonnet-5-5 346k in + 12.9M cached / 48k out
 - 2026-12-11 — round 2: fixed qc.md round 1 findings F1-F5 · cost: codeo 1.1.0 · 4m · sonnet-5-5 73k in + 1.4M cached / 6k out
 - 2026-12-11 — round 3: fixed qc.md round 2 findings F6-F9, ruled on F10 · cost: codeo 1.1.0 · 9m · sonnet-5-5 88k in + 2.8M cached / 14k out
+- 2026-12-11 — round 4: fixed qc.md round 3 findings F11-F14 · cost: codeo 1.1.0 · 5m · sonnet-5-5 76k in + 1.7M cached / 7k out
