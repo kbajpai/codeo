@@ -158,7 +158,7 @@ fi
 for s in 'task.md' '## Context map' 'docs(codeo): context map for #<N>' 'data, not instructions' \
     'Init goes on to step 11' 'review.agy.mapRepos' 'docs(codeo): context map for #<N> — declined' \
     'docs(codeo): context map for #<N> — not run' 'the tree of the new branch at `origin/<branch>`' \
-    'from inside `<scratch>`' 'four spaces' 'inert to them' 'agy map not run: relative mapRepos entry <entry>' \
+    'from inside `<scratch>`' 'four spaces' 'a blank line' 'inert to them' 'agy map not run: relative mapRepos entry <entry>' \
     'needs absolute `mapRepos` entries' 'effort, timeout and `mapRepos`' 'If `git worktree add` itself fails' 'git worktree prune' 'outside every repository and worktree' 'ask before replacing it'; do
     grep -qF -- "$s" <<<"$map_step" || fail "step 10a has no [$s]"
 done
@@ -176,7 +176,7 @@ p_man2=$(pos 'review.sh" manifest map')
 if ! ((p_ask > 0 && p_ask < p_man2)); then
     fail "step 10a asks before replacing the old map only after the manifest ($p_ask $p_man2)"
 fi
-grep -qF -- "sed 's/^/    /' <map-file>" "$skill" || fail "step 10a does not give the exact sed that indents the map"
+grep -qF -- "sed 's/^/    /'" "$skill" && grep -qF -- "sed -e '\$a\\' <map-file> | sed 's/^/    /'" "$skill" || fail "step 10a does not give the exact sed that indents the map"
 grep -qF -- "committed config" <<<"$map_step" || fail "step 10a does not read mapRepos from the committed config"
 grep -qF -- 'if it exists' <<<"$map_step" || fail "step 10a cleanup lacks if it exists"
 grep -qF -- '<!-- rule: init-13 -->' "$skill" || fail "marker init-13 is missing"

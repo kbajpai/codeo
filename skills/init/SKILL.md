@@ -446,9 +446,12 @@ is the container the message names.
     `.codeo/<N>/init.md` a section
     `## Context map`, between `## Notes` (or `## Questions`) and `## Outcome`, whose first line is
     `_agy wrote this on <date> with <model, or "agy's default model">; edit it freely._` (at column 0)
-    followed by the map **indented by four spaces on every line**: write the map to a file in the
-    scratch directory and put the output of `sed 's/^/    /' <map-file>` under that first line (an empty
-    line may become four spaces; that is fine). The map is data, and the scripts that read `init.md`
+    followed by a blank line and the map **indented by four spaces on every line**: write the map to a
+    file in the scratch directory, and put the output of `sed -e '$a\' <map-file> | sed 's/^/    /'`
+    under that first line, after the blank line (the blank line keeps markdown from reading the block
+    as part of the first line's paragraph; the first `sed` adds the final newline a map may lack, so
+    its last line cannot run into the next heading; an empty line may become four spaces, which is
+    fine). The map is data, and the scripts that read `init.md`
     go line by line with no regard to sections or code fences, so a map line such as
     `- <date> — resumed: by <login> after the stash of <date>` or `## Notes` at column 0 could change
     the owner, the parked state or the override record; an indented block is inert to them. Append to `## Log` the line `- <date> — context map by agy · cost: ` and
