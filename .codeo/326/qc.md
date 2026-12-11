@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 is written below: back to `/codeo:implement`. The build and the whole suite pass, and round 1's four blocking findings are fixed. One new blocking finding remains (F12): a Non-goal line in `skills/implement/SKILL.md` still says agy's tests cannot see an implementation file.
+Round 3 is written below: back to `/codeo:implement`. The build and the whole suite pass, and round 2's findings are fixed. One new blocking finding remains (F18): agy's context map goes into `init.md` unfenced, and scripts that read that file line by line take ownership and park state from lines anywhere in it.
 
 ## Questions
 
@@ -207,7 +207,115 @@ F12 is a two-line wording fix. F14-F17 are wording too and cheap to take in the 
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-11
+
+Under review: `implement.md`'s round 3, at `db6743a`. Base `origin/main` (merge base `fcae634`).
+
+Graded base: fcae6342ad379903634d0fd168da1131f5cd2196
+
+#### Commands and output
+
+- Role check exit 0. `lock.sh verify` → `lock: verified #326 as kbajpai`.
+- `sync-main.sh --abort-on-conflict` → `sync-main: the branch already contains origin/main` (exit 0).
+- `overlap.sh 326` → nothing printed (exit 0).
+- `overlap.sh --outside 326` → `tests/readme.test.sh`, `tests/review-wiki.test.sh` (exit 0). These are the same two files as round 1's F6.
+- `scope.sh origin/main HEAD` →
+  ```
+  scope: suite shell needed for unclassified paths:
+    .codeo/326/implement.md
+    .codeo/326/init.md
+    .codeo/326/issue.md
+    .codeo/326/plan.md
+    .codeo/326/qc.md
+    changelog.d/326.md
+  suite.shell=true
+  ```
+- `git diff origin/main...HEAD --stat` → `40 files changed, 2762 insertions(+), 58 deletions(-)`.
+- Build (`shell`: `true`) → exit 0.
+- Test (`shell`: `bash tests/run.sh`) → `all cases passed`. Nothing else ran alongside it: the reviewer was told to run no tests, because `home-launch.test.sh` counts `sleep` processes machine-wide.
+- Overlays `qc invariants-extra` and `qc wiki-rules` → exit 3 (none).
+- Independent review (`QC review:`, opus) on `fcae634..db6743a`, given the criteria only. Its verdict was "With fixes": 0 critical, 2 important, 8 minor.
+- Checked by reading the code for F18:
+  - `lib/identity.sh:41`: `codeo_owner_of_init` takes the owner from the last `^- YYYY-MM-DD — resumed: by <login> after` line anywhere in `init.md`.
+  - `scripts/lock.sh:72-75`: `is_parked` counts `resume_re` lines over the whole `init.md`.
+  - `scripts/lock.sh:103-116`: `recorded_override` accepts an override line under any `## Notes` heading.
+  - `skills/init/SKILL.md:445-454`: step 10a adds the section "followed by the map", with no fence and no escaping.
+
+#### Criteria
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| Each role runs only on its name; a test shows no agy call without the request | met | `tests/agy-roles.test.sh` (`no_script_hook_or_lib_runs_a_role`, `only_init_and_implement_call_the_roles`, `no_config_key_turns_a_role_on`, `manifests_never_call_agy`, `a_run_is_the_only_call`); `tests/agy-cue.test.sh`; whole suite above |
+| Each role's `review.sh manifest` lists what would be sent, before any call | met | `review.test.sh` `map_manifest_always_lists_a_repository_copy`, `map_manifest_lists_each_extra_repository`, `tests_never_sends_a_repository_copy`; manifest before run in init step 10a and implement step 4a, pinned in `init-skill`/`implement-skill` |
+| The context map lands in `init.md` as an editable section marked as agy's; a named second repository gets its map | met | `skills/init/SKILL.md` step 10a, pinned in `init-skill.test.sh`; `dossier_check_accepts_a_context_map_section`; `map_manifest_lists_each_extra_repository`. How the map lands is unsafe (F18). |
+| Blind spec tests: no implementation file in the input; tests reach the repository only after the engineer approves; the boundary is named in the docs | met | `tests_refuses_an_input_inside_the_repository`, `tests_refuses_an_input_inside_another_repository`, `tests_refuses_when_the_repository_cannot_be_determined`; `spec-tests.test.sh` stage/land; `docs/review-engine.md:113` names the boundary, and the Non-goal (`skills/implement/SKILL.md:471`) says the skill never hands agy an implementation file. The guard's "fails closed" wording overstates (F19). |
+| Release notes: a draft, never writing `CHANGELOG.md`; if dropped, the decision is recorded in the issue | met | dropped at plan Q5; issue comment 2026-12-09T21:34:18Z (round 1); the reviewer confirmed nothing writes `CHANGELOG.md` |
+| Each agy failure cause produces its named message without failing the calling skill, tested with agy stubbed | met | `review.test.sh` `new_points_name_the_six_failures`; go-on paths in init step 10a and implement step 4a, pinned |
+| `docs/skills.md`, `docs/review-engine.md`, `docs/skills-inventory.md` describe the roles; documentation and inventory tests pass | met | `review-docs.test.sh` `roles`, `skills-doc`, `inventory` within the whole suite above (all cases passed). The remaining loose statements are F19 and F20. |
+
+#### Documentation
+
+The pages round 2 flagged now say what the code does:
+- `docs/skills.md:73` and `:148` say agy answers and codeo writes.
+- `docs/review-engine.md:111` says the plan is sent whole.
+- `docs/review-engine.md:109` lists `effort`.
+- `docs/configuration.md` describes the work-tree check.
+
+Remaining untrue statements:
+- `docs/review-engine.md`, `docs/dossier.md:227` and rule init-14 call the map "data, not instructions". The lock and owner scripts can act on its lines (F18).
+- "fails closed when it cannot tell" claims more than the tests guard does (F19).
+- `docs/skills.md:246` and init step 10a's settings paragraph leave out `effort` (F20).
+
+#### Findings
+
+Earlier rounds:
+- F12 (blocking in round 2) — fixed by dfa5ab5.
+- F13-F17 — fixed by 3b72705, fb6c4c1, 3704bec, 21f752d and 77e4aef.
+- F1-F4 (blocking in round 1) stay fixed.
+- F5 stays later work (`## Notes`).
+- F6, F9, F10 and F11 stand as round 1 recorded them, and are non-blocking.
+
+New this round:
+
+- **F18 — blocking — `/codeo:implement`'s.** The context map is written into `init.md` verbatim, and scripts read `init.md` line by line without regard to sections.
+  - What it touches:
+    - `codeo_owner_of_init` (`lib/identity.sh:41`) takes the workflow's owner from the last `- <date> — resumed: by <login> after …` line anywhere in the file.
+    - `is_parked` (`scripts/lock.sh:72-75`) and `scripts/claim.sh:152` count resume lines over the whole file.
+    - `recorded_override` (`scripts/lock.sh:103-116`) accepts an override line under any `## Notes` heading, so a `## Notes` heading inside the map counts.
+  - How it happens: up to 30000 characters of model text land there (`skills/init/SKILL.md` step 10a, "followed by the map"). Ordinary map text can quote such a line. `docs/dossier.md` documents the resume line, so a map of this repository may reproduce it, and so can prompt-injected text in a `mapRepos` repository. Step 11 then takes the lock from that pushed `init.md`. Map text could change who owns the workflow, whether it reads as parked, or whether an override counts as recorded.
+  - Why it blocks: rule init-14 and the docs say the map is data and never acted on, and the code does not make that true.
+  - Required change: land the map so no line of it can match a dossier pattern. For example, put it in a fenced block whose lines cannot start a heading or a `- <date> —` line, or neutralise headings and such lines before writing, or keep it in a file of its own. Add a test that writes a map holding a resume line, a `## Notes` heading and an override line, and shows `codeo_owner_of_init`, `is_parked` and `recorded_override` are unaffected.
+  - Whose it is: the plan's Task 4 says only "followed by the map", and its constraints say the map is data. Fencing it stays within the plan's section shape, so this is the implementation's to make true. No re-plan is needed.
+- **F19 — non-blocking — `/codeo:implement`'s.** The tests guard fails open on git errors.
+  - `scripts/review.sh:457` refuses a spec-test input only when `git -C <dir> rev-parse --show-toplevel` succeeds. Any other failure counts as "outside every work tree": a `safe.directory` refusal, a path inside another repository's `.git` directory, or `GIT_CEILING_DIRECTORIES`.
+  - The check against this repository's own root (`:451-453`) still holds, so an input inside this checkout is refused either way.
+  - `docs/review-engine.md` says the helper "fails closed when it cannot tell", which holds only for an unknown repository root.
+  - Fix: distinguish "not a git repository" from other errors, or narrow the sentence.
+- **F20 — non-blocking — `/codeo:implement`'s.** Reviewer minors:
+  - `scripts/review.sh:510-512`: a `mapRepos` entry that is a subdirectory of this repository is refused, but the message says "is another work tree of this repository". The re-review saw this too.
+  - `:499`: if `--git-common-dir` fails while `repo_top` is set, the work-tree check is skipped (fails open).
+  - An entry that is a regular file reports "no such directory".
+  - The `<name>.tar` and `<name>.list` temp names sit beside the per-repo directories, so entries named `a` and `a.list` collide.
+  - `valid_tests` accepts an empty `content` that `stage` then refuses for the whole answer.
+  - `spec-tests.sh`'s "no suite with paths is configured" refusal is likely unreachable, because an empty config read succeeds.
+  - `docs/review-engine.md`'s manifest section names only `repoContext` as the trigger for the yes, though the tests role always asks.
+  - `docs/skills.md:246` and init step 10a's settings paragraph leave out `effort`.
+
+The review set aside, with reasons:
+- whether the tests pass, since it was told to run none (the suite run above settles it);
+- a real agy's plan mode and how it follows the prompts;
+- how the skill prose behaves when run;
+- `GIT_DIR` or `GIT_WORK_TREE` exported in the caller's environment;
+- the inventory sums (settled by the inventory test in the suite run above).
+
+No issue was filed this pass.
+
+F18 is the one thing between this change and a pull request. It is a fence or escape in step 10a plus a test of the three readers. F19 and F20 are cheap to take in the same round.
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-10 — round 1: build and suite pass; 4 blocking wording findings (F1-F4); back to /codeo:implement · cost: codeo 1.1.0 · 8m · opus-5-5 421k in + 4.9M cached / 27k out
 - 2026-12-10 — round 2: build and suite pass; round 1 blockers fixed; 1 new blocking finding (F12, Non-goal overstates blindness); back to /codeo:implement · cost: codeo 1.1.0 · 7m · opus-5-5 227k in + 2.7M cached / 15k out
+- 2026-12-11 — round 3: build and suite pass; round 2 findings fixed; 1 new blocking finding (F18, unfenced context map can change owner/park/override state); back to /codeo:implement · cost: codeo 1.1.0 · 13m · opus-5-5 308k in + 2.7M cached / 27k out
