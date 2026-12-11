@@ -80,13 +80,16 @@ is_parked() {
 # archived under done/ by close while its PR is open — but only an archive the base branch does
 # not have yet, since every branch carries the base branch's archive of issues long merged.
 find_issue() {
-    local branch=$1 path
-    mapfile -t found < <(grep -l -F "| Branch | \`$branch\`" "$state_rel"/[0-9]*/init.md 2>/dev/null || true)
+    local branch=$1 path re
+    # Anchored at column 0, as lock.sh reads the header table elsewhere: an indented line (a context
+    # map's) is never the row. The branch is escaped, since it may hold . / + and the like.
+    re="^\\| Branch \\| \`$(printf '%s' "$branch" | sed 's/[][\.*^$/+?(){}|]/\\&/g')\`"
+    mapfile -t found < <(grep -l -E "$re" "$state_rel"/[0-9]*/init.md 2>/dev/null || true)
     if ((${#found[@]} == 0)); then
         git fetch -q origin "$base" 2>/dev/null || true
         while IFS= read -r path; do
             git cat-file -e "origin/$base:$path" 2>/dev/null || found+=("$path")
-        done < <(grep -l -F "| Branch | \`$branch\`" "$state_rel"/done/[0-9]*/init.md 2>/dev/null || true)
+        done < <(grep -l -E "$re" "$state_rel"/done/[0-9]*/init.md 2>/dev/null || true)
     fi
 }
 
