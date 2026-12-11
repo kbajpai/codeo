@@ -89,13 +89,11 @@ Go as the issue says; #338 is not touched, and a failure at `publish` is reporte
 ### Footprint
 
 ```
-files:      docs/skills.md, docs/home-checkout.md, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/uninstalling.md, docs/release-checklist.md, docs/first-workflow.md, docs/dossier.md, docs/handoff.md, docs/updating.md, .devcontainer/README.md, README.md, skills/doctor/SKILL.md, changelog.d/244.md, changelog.d/293.md, changelog.d/312.md, changelog.d/314.md, changelog.d/326.md
+files:      docs/skills.md, docs/home-checkout.md, docs/setting-up.md, docs/container-templates.md, docs/troubleshooting.md, docs/uninstalling.md, docs/release-checklist.md, docs/first-workflow.md, docs/dossier.md, docs/handoff.md, docs/updating.md, .devcontainer/README.md, README.md, skills/doctor/SKILL.md, changelog.d/244.md, changelog.d/293.md, changelog.d/312.md, changelog.d/314.md, changelog.d/326.md, docs/plans/2026-12-11-release-v1-1-1-340.md
 wiki:       none
 exclusive:  skill:doctor
 sequenced:  none
 ```
-
-(Provisional: it follows Q2's recommendation and is rewritten with the answers.)
 
 ## Outcome
 
