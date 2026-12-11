@@ -9,14 +9,7 @@
 
 ## Where this stands
 
-Explored, not yet drafted. Five questions are open (Q1-Q5); the plan waits on them. No other workflow is in flight (`inflight.sh --except 340`), so no overlap question. #294 is closed; #338 is open and out of scope.
-
-What exploration found:
-
-- `tools/release.sh prepare v1.1.1` ran cleanly on a scratch clone of this branch (exit 0, `containers.sh --check` green). It rewrote the version pins, `CHANGELOG.md`, `SHA256SUMS`, the templates and the man page, and deleted 21 fragments. A full-suite run on that prepared copy was still running when this was written; its result is added to this file before the plan is drafted.
-- `tools/changelog.sh assemble v1.1.1` yields `Safe to bump mid-workflow: no — …; yes, with a step: run containers.sh --force … (3 reworded copies)`. It names the step, but three differently worded copies of it are joined, which reads badly (Q3).
-- The assembled `Config schema:` line says only that `review.agy.mapRepos` is added. Since v1.1.0, `lib/config-keys.tsv` also gained `review`, `review.agy`, `review.agy.command|model|effort|timeout|repoContext` and `wiki`, `wiki.publish`. All are optional and the schema number stays 1 (Q4).
-- Three read-only audits of `README.md` and `docs/*.md` against the 21 fragments found no false statement except one; the rest are stale counts, lists and omissions (Q2).
+Round 1. Q1-Q5 answered ("Go with your picks", 2026-12-11); no overlap with another workflow. The draft plan is at `.codeo/340/plan-draft.md`, awaiting the engineer's approval. A full suite run on a prepared v1.1.1 copy of the pre-edit tip passed (`all cases passed`). Next: approval, then the real file under `docs/plans/`, the footprint check, the `skill:doctor` lease and the outcome.
 
 ## Questions
 
@@ -29,6 +22,7 @@ What exploration found:
 - (c) *no documentation fixes*: release as is; the README/`docs/` acceptance criterion is then checked only (nothing found wrong enough to fix). Not recommended: the audit found real staleness.
 
 **Answer:**
+(a) docs first: this branch's PR carries the documentation and fragment fixes and merges; then `release/v1.1.1` is cut from that `main`. (Engineer: "Go with your picks", 2026-12-11.)
 
 ### Q2 — Which audit findings are fixed in this change?
 
@@ -59,6 +53,7 @@ Touching `skills/doctor/SKILL.md` (item 2) takes the exclusive `skill:doctor` le
 **My recommendation:** A + B including `skills/doctor/SKILL.md`: a user-facing count that is wrong in two places is one defect, and the lease costs nothing with no other workflow in flight.
 
 **Answer:**
+Group A and B including `skills/doctor/SKILL.md`; group C is promised under `## Notes` of `implement.md`. (Engineer: "Go with your picks", 2026-12-11.)
 
 ### Q3 — How should the changelog's `Safe to bump mid-workflow:` line read?
 
@@ -68,6 +63,7 @@ Touching `skills/doctor/SKILL.md` (item 2) takes the exclusive `skill:doctor` le
 - (b) leave as assembled.
 
 **Answer:**
+(a) one identical clause in `293.md`, `312.md` and `314.md`. (Engineer: "Go with your picks", 2026-12-11.)
 
 ### Q4 — What should `Config schema:` and `Shared state:` say?
 
@@ -78,6 +74,7 @@ Touching `skills/doctor/SKILL.md` (item 2) takes the exclusive `skill:doctor` le
 - (c) leave both.
 
 **Answer:**
+(a) the widened `Config schema:` line in `326.md`, and a `Shared state:` line in `244.md` and `326.md`. (Engineer: "Go with your picks", 2026-12-11.)
 
 ### Q5 — Anything to hold the release for, or to prove beyond the suite?
 
@@ -85,6 +82,7 @@ Touching `skills/doctor/SKILL.md` (item 2) takes the exclusive `skill:doctor` le
 **Options:** go as the issue says · also fix #338 here (the issue lists it out of scope; I would not) · hold for something else, say what.
 
 **Answer:**
+Go as the issue says; #338 is not touched, and a failure at `publish` is reported on #338. (Engineer: "Go with your picks", 2026-12-11.)
 
 ## Notes
 
