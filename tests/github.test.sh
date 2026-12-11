@@ -999,6 +999,119 @@ assert_eq "exit code" 1 "$rc"
 assert_eq "stdout empty" "" "$out"
 assert_contains "reason" "github: pr files 13: GET failed" "$(cat "$err_file")"
 
+case_desc="issue comment"
+reset_case
+write_fixture POST "repos/$repo/issues/7/comments" <<'JSON'
+{"id":1}
+JSON
+if out=$(bash "$script" issue comment 7 "$scratch_dir/body.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "stdout empty" "" "$out"
+assert_contains "POST with body file" "METHOD=POST PATH=repos/$repo/issues/7/comments FIELD=body=@$scratch_dir/body.txt" "$(cat "$calls_log")"
+
+case_desc="issue comment (POST fails)"
+reset_case
+mark_fail POST "repos/$repo/issues/7/comments"
+if out=$(bash "$script" issue comment 7 "$scratch_dir/body.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "stdout empty" "" "$out"
+assert_eq "one github: reason line" 1 "$(grep -c "^github:" "$err_file")"
+assert_contains "reason" "github: issue comment 7: POST failed" "$(cat "$err_file")"
+
+case_desc="issue comment (missing body file)"
+reset_case
+if out=$(bash "$script" issue comment 7 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "stdout empty" "" "$out"
+
+case_desc="issue comments"
+reset_case
+write_fixture GET "repos/$repo/issues/7/comments" <<'JSON'
+[{"id":11,"body":"first\nline","created_at":"2026-01-01T00:00:00Z","user":{"login":"ann"},"extra":1},{"id":12,"body":"second","created_at":"2026-01-02T00:00:00Z","user":{"login":"bob"}}]
+JSON
+if out=$(bash "$script" issue comments 7 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "line count" 2 "$(printf '%s\n' "$out" | grep -c .)"
+assert_eq "first compact object" '{"id":11,"body":"first\nline","created_at":"2026-01-01T00:00:00Z","user":"ann"}' "$(head -n1 <<<"$out")"
+assert_eq "second user" "bob" "$(tail -n1 <<<"$out" | jq -r .user)"
+assert_contains "GET paginated" "METHOD=GET PATH=repos/$repo/issues/7/comments PAGINATE=1" "$(cat "$calls_log")"
+
+case_desc="issue comments (GET fails)"
+reset_case
+mark_fail GET "repos/$repo/issues/7/comments"
+if out=$(bash "$script" issue comments 7 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "stdout empty" "" "$out"
+assert_eq "one github: reason line" 1 "$(grep -c "^github:" "$err_file")"
+assert_contains "reason" "github: issue comments 7: GET failed" "$(cat "$err_file")"
+
+case_desc="issue comments (missing number)"
+reset_case
+if out=$(bash "$script" issue comments 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "stdout empty" "" "$out"
+
+case_desc="issue create"
+reset_case
+write_fixture POST "repos/$repo/issues" <<'JSON'
+{"number":300,"html_url":"https://github.com/acme/widgets/issues/300","id":9}
+JSON
+if out=$(bash "$script" issue create "Bench run" "$scratch_dir/body.txt" benchmark codeo 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "output" '{"number":300,"html_url":"https://github.com/acme/widgets/issues/300"}' "$out"
+assert_contains "title and body" "METHOD=POST PATH=repos/$repo/issues FIELD=title=Bench run FIELD=body=@$scratch_dir/body.txt" "$(cat "$calls_log")"
+assert_contains "labels" "FIELD=labels[]=benchmark FIELD=labels[]=codeo" "$(cat "$calls_log")"
+
+case_desc="issue create (no labels)"
+reset_case
+write_fixture POST "repos/$repo/issues" <<'JSON'
+{"number":301,"html_url":"u"}
+JSON
+if out=$(bash "$script" issue create "T" "$scratch_dir/body.txt" 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "number" 301 "$(jq -r .number <<<"$out")"
+assert_eq "no label field" "" "$(grep -o 'labels\[\]' "$calls_log" || true)"
+
+case_desc="issue create (POST fails)"
+reset_case
+mark_fail POST "repos/$repo/issues"
+if out=$(bash "$script" issue create "T" "$scratch_dir/body.txt" x 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "stdout empty" "" "$out"
+assert_eq "one github: reason line" 1 "$(grep -c "^github:" "$err_file")"
+assert_contains "reason" "github: issue create: POST failed" "$(cat "$err_file")"
+
+case_desc="issue create (missing body file)"
+reset_case
+if out=$(bash "$script" issue create "T" 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "stdout empty" "" "$out"
+
+case_desc="issue list-label"
+reset_case
+write_fixture GET "repos/$repo/issues" <<'JSON'
+[{"number":1,"title":"A pull request","state":"open","pull_request":{"url":"x"}},{"number":2,"title":"Bench","state":"closed","body":"b"}]
+JSON
+if out=$(bash "$script" issue list-label benchmark 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 0 "$rc"
+assert_eq "output" '{"number":2,"title":"Bench","state":"closed"}' "$out"
+assert_contains "GET paginated with state and label" "METHOD=GET PATH=repos/$repo/issues FIELD=state=all FIELD=labels=benchmark PAGINATE=1" "$(cat "$calls_log")"
+
+case_desc="issue list-label (GET fails)"
+reset_case
+mark_fail GET "repos/$repo/issues"
+if out=$(bash "$script" issue list-label benchmark 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "stdout empty" "" "$out"
+assert_eq "one github: reason line" 1 "$(grep -c "^github:" "$err_file")"
+assert_contains "reason" "github: issue list-label benchmark: GET failed" "$(cat "$err_file")"
+
+case_desc="issue list-label (missing label)"
+reset_case
+if out=$(bash "$script" issue list-label 2>"$err_file"); then rc=0; else rc=$?; fi
+assert_eq "exit code" 1 "$rc"
+assert_eq "stdout empty" "" "$out"
+
 case_desc="no such verb"
 reset_case
 if out=$(bash "$script" bogus 2>"$err_file"); then rc=0; else rc=$?; fi
