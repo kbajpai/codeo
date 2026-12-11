@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 3 finished: the blocking findings of `qc.md` round 3 (G1–G5) are fixed, with G6, G8 and G9 alongside. Nothing is open. Next step: `/codeo:qc`.
+Round 4 finished: the blocking finding of `qc.md` round 4 (H1) is fixed, with H3, H4, H5 and H6 alongside. Nothing is open. Next step: `/codeo:qc`.
 
 ## Questions
 
@@ -159,8 +159,53 @@ Each finding was checked against the code before work started; all held. Two son
 | sonnet-5-5 (subagents) | 149k | 2.3M | 26k | 2.5M |
 | **All models** | **343k** | **4.3M** | **31k** | **4.6M** |
 
+### Round 4 — 2026-12-11
+
+(send-back from qc.md round 4)
+
+H1 was checked against the exit list in `docs/clock.md` and the skill texts before work started; it held, and so did H3–H6. One sonnet implementer did the work. `sync-main.sh`: the branch already contains `origin/main`; no overlap. The send-back-link drift on `qc.md` round 2 stays, for the reason round 3 gives.
+
+**Built.**
+- H1 (87785e7): the question stops of plan and implement, and init's resume, now take the snapshot before the Log line, write the time part and print the tables, as qc's and close's question stops do. The exits left without a clock are the role-guard and lock stops, and init's stops that write no Log line. `docs/clock.md`, `docs/handoff.md`, `docs/dossier.md`, `changelog.d/244.md`, the five `SKILL.md` table steps and `tests/clock-skills.test.sh` say the same.
+- H4 (87785e7): `docs/clock.md` Limits says the snapshot ends right before the Log line, so the commit, the push, the final report and later steps belong to no bucket.
+- H5 (87785e7): the `docs/dossier.md` example Log line was re-checked and reads true.
+- H3 (b34819e): `docs/benchmark-issue.md` makes abandon the main route and names the cleanup a stash needs.
+- H6 (6a4ae6c): `compare` skips a run whose steps ran on more than one machine, and `bench` matches the label without regard to case.
+
+**Documentation.** `docs/clock.md`, `docs/benchmark-issue.md`, `docs/handoff.md`, `docs/dossier.md`, `changelog.d/244.md`.
+
+**Build result.** `true` — exit 0. Not graded here: the full suite also exited 0 on this tree.
+
+**Deviations.**
+- The `agy` lines (implement's spec-tests line, init's `agy map` line) stay cost-only: every snapshot measures from the invocation's start, so a second time part would count the same time twice. implement's `agy` line is covered by its one snapshot. init's map run happens after its snapshot, so up to about ten minutes of it is unmeasured; `docs/clock.md` Limits says so. Moving init's snapshot after the map would fix it.
+- The unrecorded-machine `compare` test needed its fixture tags rewritten to `unrecorded`, since the new rule correctly skips linux-tagged entries on an unrecorded close host.
+
+**Deferred, not blocking.** H2 (network classification: `/codeo:plan`'s), F5a, F8's minors, F9 (`/codeo:plan`'s).
+
+**What the clock says about this round:**
+
+**⏱️ Performance: `/codeo:implement` · 11m 37s**
+
+| | Bucket | Time | Share | |
+|---|---|--:|--:|---|
+| 🧠 | Model | 4m 20s | 37% | ▓▓▓▓░░░░░░ |
+| 🛠️ | Tool execution | 7m 17s | 63% | ▓▓▓▓▓▓░░░░ |
+| 🌐 | Network / GitHub | 0m 00s | 0% | ░░░░░░░░░░ |
+| 🙋 | Engineer wait | 0m 00s | 0% | ░░░░░░░░░░ |
+| 💤 | Idle | 0m 00s | 0% | ░░░░░░░░░░ |
+| ⏱️ | **Wall time** | **11m 37s** | **100%** | |
+
+**🪙 Tokens**
+
+| Model | Input | Cached | Output | Total |
+|---|--:|--:|--:|--:|
+| sonnet-5-5 | 16k | 1.3M | 3k | 1.4M |
+| sonnet-5-5 (subagents) | 104k | 2M | 17k | 2.1M |
+| **All models** | **121k** | **3.3M** | **19k** | **3.5M** |
+
 ## Log
 
 - 2026-12-11 — implemented: 11 tasks, build passes · cost: codeo 1.1.0 · 97m · sonnet-5-5 1.6M in + 48.5M cached / 331k out · time: model 94m51s · tools 1m15s · network 0m00s · engineer 0m38s · idle 0m00s · wall 96m44s · on linux-x86_64
 - 2026-12-11 — implemented round 2: F1-F4, F5b, F6, F7, F10, F11 fixed, build passes · cost: codeo 1.1.0 · 19m · sonnet-5-5 244k in + 5.4M cached / 28k out · time: model 17m41s · tools 1m20s · network 0m00s · engineer 0m00s · idle 0m00s · wall 19m01s · on linux-x86_64
 - 2026-12-11 — implemented round 3: G1-G5, G6, G8, G9 fixed, build passes · cost: codeo 1.1.0 · 14m · sonnet-5-5 343k in + 4.3M cached / 31k out · time: model 6m40s · tools 7m18s · network 0m00s · engineer 0m00s · idle 0m00s · wall 13m58s · on linux-x86_64
+- 2026-12-11 — implemented round 4: H1, H3, H4, H5, H6 fixed, build passes · cost: codeo 1.1.0 · 12m · sonnet-5-5 121k in + 3.3M cached / 19k out · time: model 4m20s · tools 7m17s · network 0m00s · engineer 0m00s · idle 0m00s · wall 11m37s · on linux-x86_64
