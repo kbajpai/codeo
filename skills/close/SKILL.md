@@ -240,6 +240,10 @@ is the container the message names.
      un-archives and writes the round.
    - Append this invocation's `## Log` line, ending ` · cost: ` with what
      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints.
+     Take this invocation's one clock snapshot right before it: `CLOCK=$(mktemp)`, then
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap close >"$CLOCK"`, and append the output of
+     `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "$CLOCK"` right after the cost, so the line reads
+     `… · cost: <usage.sh output> · time: …`; step 8 says what to write when `clock.sh` cannot run.
    - Commit `close.md`, staged by name, with the subject
      `docs(codeo): close dossier for #<N> — conflicts with <base>`, and push. A failed push is
      reported loudly and the commit kept, and there is no hand-off until it lands.
@@ -326,6 +330,10 @@ is the container the message names.
 
    Append one `## Log` line: the date, what this invocation did, the board result, then ` · cost: `
    with what `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints.
+   Take this invocation's one clock snapshot right before it: `CLOCK=$(mktemp)`, then
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap close >"$CLOCK"`, and append the output of
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "$CLOCK"` right after the cost, so the line reads
+   `… · cost: <usage.sh output> · time: …`; step 8 says what to write when `clock.sh` cannot run.
 
 7. **Commit and push.** One commit carrying `.codeo/done/<N>/close.md`, staged by name — and, on a
    return from review or a pull request opened on the live dossier, the rename `archive.sh` staged at
@@ -347,7 +355,11 @@ is the container the message names.
    that the workflow stays open until it merges, that merging is the engineer's, and that running
    `/codeo:close` again afterwards — in this checkout, or any checkout holding the lock — finishes
    it. Every exit of this skill ends with the closing block
-   (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for the exit taken. Here: the goal is
+   (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for the exit taken, and immediately above every
+   one of them prints the output of `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "$CLOCK"` (the same snapshot the exit's
+   Log line used; an exit that wrote no Log line takes it right before its closing block), or, when `clock.sh`
+   could not run, `clock: unavailable — <the one line it printed>` in its place; a Log line written then ends
+   ` · time: unavailable`, never an estimate. Then `rm -f "$CLOCK"`. Here: the goal is
    the merged pull request; the steps are to review and merge it, then run `/codeo:close` again.
 
    **Offer a background watch** rather than only ending the turn: the Monitor tool on an
@@ -484,7 +496,12 @@ is the container the message names.
       `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$IN_PROGRESS" --from "$IN_REVIEW,$IN_PROGRESS"`, handled as the
       preamble says (exit 4 is `board: skipped — #<N> is <current>`); the send-back carries on whatever it prints.
     - Append this invocation's `## Log` line, ending ` · cost: ` with what
-      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints. Commit, staged by name — the
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints.
+      Take this invocation's one clock snapshot right before it: `CLOCK=$(mktemp)`, then
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap close >"$CLOCK"`, and append the output of
+      `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "$CLOCK"` right after the cost, so the line reads
+      `… · cost: <usage.sh output> · time: …`; step 8 says what to write when `clock.sh` cannot run.
+      Commit, staged by name — the
       rename `archive.sh` staged, and `.codeo/<N>/close.md` — with the subject
       `docs(codeo): close dossier for #<N> — review feedback` (or `— conflicts with <base>`), and
       push; a moved base's subject is `docs(codeo): close dossier for #<N> — base moved`. A failed push is reported loudly and the commit kept, and there is no hand-off until
@@ -605,11 +622,27 @@ is the container the message names.
     `mktemp` file outside the working tree. It carries the merge commit and time, each check from
     steps 12 and 13 with its result, the board line, what was released (`release-all`'s output),
     what was deleted and what kept — with the engineer's answer at step 14, and a ruleset refusal with the admin's delete command — and one line ending
-    ` · cost: ` with what `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints. A comment
+    ` · cost: ` with what `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints.
+    Take this invocation's one clock snapshot right before that line: `CLOCK=$(mktemp)`, then
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap close >"$CLOCK"`, and append the output of
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "$CLOCK"` right after the cost, so the line reads
+    `… · cost: <usage.sh output> · time: …`. A comment
     that fails to post is reported loudly, with its body in the report, so the engineer can post it
     by hand. A re-run after step 16 kept the lock asks step 14's question again and posts a new
     comment: the earlier comment stands, and the new one records only what is new — the release or
     deletion that failed before, and how it went this time.
+
+    <!-- rule: close-20 -->
+    The workflow ends here, so post its total, once: `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state merged --comment >"$BODY"`,
+    `BODY` a `mktemp` file outside the working tree, then
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"`. Nothing is committed after the merge, so the
+    total reads the Log lines of the archived dossier, `.codeo/done/<N>/close.md`, and this phase is
+    recorded only on its own PR comment line above. A re-run that reaches this point again posts a new
+    comment that carries the steps as they now stand: the earlier comment stands, and
+    `clock.sh compare` reads the newest.
+    <!-- rule: close-21 -->
+    A failed `run` or post is reported loudly, with the body (or the error) in the report so the engineer can
+    post it by hand, and never stops the close, skips a release or keeps the lock.
 
 16. **Release the lock.**
     <!-- rule: close-10 -->
@@ -777,13 +810,19 @@ resume on. Then let go of what a parked workflow must not hold, in this order:
 
 Then write beneath the round what the environment is left carrying, when a `Deployed revision:`
 was recorded, and append this invocation's `## Log` line — the date, the stash, what was released, the board
-result, then ` · cost: ` with what `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints —
+result, then ` · cost: ` with what `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" close` prints, then
+`CLOCK=$(mktemp)` and `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap close >"$CLOCK"` right before the line and
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "$CLOCK"`'s output right after the cost —
 and commit `close.md`, staged by name, with the same subject, and push. Delete `.codeo/active`
 last, with the signal cleared and its web branches swept, in one command:
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" clear; bash "${CLAUDE_PLUGIN_ROOT}/scripts/live.sh" sweep; rm -f .codeo/active`.
 That command does not run `claim.sh --release`, which step 16's does: a stash does not release the claim, since the
 workflow is parked, not finished, and `codeo-claim/<N>` keeps naming the branch `/codeo:init` resumes it on. When the release or a push failed, keep the lock, say what failed, and that running
-`/codeo:close --stash` again in this checkout finishes the stash. Once the lock is gone, everything
+`/codeo:close --stash` again in this checkout finishes the stash. When the lock is gone, the workflow
+has ended: post its total, once, as close-20 says for a merge:
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state stashed --comment >"$BODY"` and
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"` (close-21 applies). An interrupted stash posts nothing; the re-run does.
+Once the lock is gone, everything
 is pushed, so this checkout holds nothing the branch lacks: say what is left of it as step 17
 does, by the lock's host, read before the lock goes. Fetch the project's `close/host-workflow` as step 17 does, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow` and its exits handled the same way, and relay the part that is for this exit. An open pull request stays open; say so. End
 with the closing block that matches how the stash ended.
@@ -818,7 +857,7 @@ it was archived, committed and pushed with the subject
 the assignee removed. Bar the board: an abandoned issue is not Ready, so with a board
 `bash "${CLAUDE_PLUGIN_ROOT}/scripts/board.sh" set <N> "$BACKLOG" --from "$IN_PROGRESS,$IN_REVIEW,$BACKLOG"` moves its card there, handled
 as a stash's is (`board: Backlog on #<n>…`, `board: skipped — <current>` on exit 4, or `board: failed — <reason>` with the card left for
-the engineer to move by hand). Then the `## Log` line and the last commit and push. It deletes
+the engineer to move by hand). Then the `## Log` line, with its cost and its time as a stash's has them, and the last commit and push. It deletes
 the branch only if the engineer asks, after the
 same confirmation as step 14 — what the branch carries shown, and asked once, saying that
 deleting an unmerged branch deletes the only copy of its dossier, `close.md` and the abandon round
@@ -829,6 +868,9 @@ as a stash does, as step 16 does, with the signal cleared and its web branches s
 close-10 does on the merge path, and running
 `/codeo:close` again finishes the abandon. The claim release is handled as step 16's is: a failed one prints git's message and the lock still goes.
 
+When the lock is gone, the workflow has ended: post its total, once, as a stash does, with
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" run <N> --state abandoned --comment >"$BODY"` and
+`bash "${CLAUDE_PLUGIN_ROOT}/scripts/github.sh" issue comment <N> "$BODY"` (close-21 applies). An interrupted abandon posts nothing; the re-run does.
 Once the lock is gone, say what is left of the checkout as step 17 does, by the lock's host, read
 before the lock goes. With the branch kept, the checkout holds nothing the branch lacks. Fetch the project's `close/host-workflow` as step 17 does, with `bash "${CLAUDE_PLUGIN_ROOT}/scripts/overlay.sh" close host-workflow` and its exits handled the same way, and relay the part that is for this exit. When the
 engineer had the branch deleted,
