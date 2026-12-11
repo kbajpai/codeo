@@ -26,6 +26,7 @@ Round 1. Exploration is done and the cause is confirmed; the plan is not drafted
 - **(c) A unique `sleep` duration.** Not possible for the watchdog: `pool_timeout` accepts integers only and the stub-side value would still collide with other files' integers.
 
 **Answer:**
+Go with your picks (the engineer, in the conversation, 2026-12-11, on Q1, Q2 and Q3): (a), the `sleep` stub that logs its pid and execs the real `sleep`.
 
 ### Q2 — Does `tests/codeo-pool.test.sh:640` (the same check, the same flaw) go in this plan?
 
@@ -35,6 +36,7 @@ Round 1. Exploration is done and the cause is confirmed; the plan is not drafted
 - **`home-launch.test.sh` only; file `codeo-pool` as its own issue with `/codeo:issue`.** Keeps to the issue's literal scope; the suite can stay red until that issue lands.
 
 **Answer:**
+Go with your picks (the engineer, in the conversation, 2026-12-11, on Q1, Q2 and Q3): fix both files with one shared fixture in `tests/fixtures/`.
 
 ### Q3 — `home-guard.test.sh` "failed once" in #294. What does this plan do about it?
 
@@ -45,6 +47,7 @@ Round 1. Exploration is done and the cause is confirmed; the plan is not drafted
 - **Drop the criterion's reading to "`home-launch.test.sh` passes in the full suite".** Needs the issue's wording changed by you.
 
 **Answer:**
+Go with your picks (the engineer, in the conversation, 2026-12-11, on Q1, Q2 and Q3): out of scope as a fix; the plan's last task is the load verification, and files an issue when `home-guard` fails.
 
 ## Notes
 
@@ -52,7 +55,10 @@ Round 1. Exploration is done and the cause is confirmed; the plan is not drafted
 - Documentation: `CONTRIBUTING.md`'s Tests section says how tests build their `PATH`; the plan adds one sentence there if Q1 (a) is chosen (a test that counts processes counts the ones it started, through a `sleep` stub), and a `changelog.d/338.md` fragment (the directory is empty at v1.1.1; the task creates it).
 - Overlap check at this point: `inflight.sh --except 338` shows #344 and #336, both at `init` with no footprint and `changed: none`, so there is nothing to compare yet. Step 10 runs `overlap.sh 338` against their pushed branches once the footprint is written; the footprint then names `tests/home-launch.test.sh`, `tests/fixtures/*`, `CONTRIBUTING.md`, `changelog.d/338.md` and, with Q2, `tests/codeo-pool.test.sh`. None of these is under a `skill` resource glob (`skills/**`, `tests/*-skill.test.sh`), so `exclusive:` is `none`.
 - No shared environment, no wiki module and no invariants document are configured, so no task carries a lease marker and none runs on the engineer's host.
-- Reproduction: three full-suite runs were started in the background at 19:26 (output in the session scratchpad); the cause above rests on the `ps` sampling, which already shows the cross-file owners, not on those runs finishing.
+- New evidence on Q3, 2026-12-11: full-suite run 1 of the three (440 s) failed with `=== FAIL: home-guard.test.sh` and an *empty* log — no `FAIL` line, no `assert` output, so the file exited non-zero without an assertion failing (a command dying under `set -euo pipefail`). `home-launch.test.sh` did not fail in that run. Three runs of `home-guard.test.sh` alone (during run 2) passed. The pick on Q3 stands; the plan's Task 5 captures the failure with `bash -x` under load and files it, and says plainly that criterion 1 may stay unmet until that issue lands.
+- 2026-12-11 — agy not run: unusable output (exit 14, twice; the engineer chose retry once, then go on without agy). 16,160 bytes (the draft and the acceptance criterion; no repository tree) were sent each time; no findings came back.
+- Reproduction, final: of three unmodified full-suite runs (431-461 s) only run 1 failed (`home-guard.test.sh`, empty log); runs 2 and 3 exited 0, so `home-launch.test.sh`'s failure did *not* recur in them. The cause rests on the `ps` sampling (other files' live `sleep 1`/`sleep 59` match the pattern) and on #294's two sightings; the plan's Task 2 and 3 decoy cases make the flaw deterministic, which the full runs could not.
+- Reproduction (superseded by the line above): three full-suite runs were started in the background at 19:26 (output in the session scratchpad); the cause above rests on the `ps` sampling, which already shows the cross-file owners, not on those runs finishing.
 
 ## Outcome
 
