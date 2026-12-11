@@ -421,11 +421,21 @@ is the container the message names.
    that answered a send-back to `/codeo:plan`
    (`${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → What a finished dossier looks like`).
    Append one `## Log` line, ending `· cost: ` with what
-   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" implement` prints, then commit the dossier, staged
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" implement` prints.
+   Take this invocation's one clock snapshot right before writing that line: `CLOCK=$(mktemp)`, then
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap implement >"$CLOCK"`, and append the output of
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "$CLOCK"` right after usage.sh's output, so the line reads
+   `… · cost: <usage.sh output> · time: …`. When `clock.sh` exits non-zero, write ` · time: unavailable`
+   there instead, never an estimate.
+   Then commit the dossier, staged
    by name, and push as at step 4, with the subject `docs(codeo): implement dossier for #<N>`
    (`— round <n>` for a later round; `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability`).
 
 9. **Report** which checklist tasks completed and the build result, and hand off to `/codeo:qc`.
+   Immediately above the closing block print the output of
+   `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "$CLOCK"` (the same snapshot; an exit that wrote no Log line takes it right
+   before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
+   printed>` in its place; then `rm -f "$CLOCK"`.
    End with the closing block (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`): the next
    goal is grading the change, the first step `/codeo:qc`. This skill does not declare the change
    good — it declares the plan's tasks done.

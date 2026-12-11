@@ -550,7 +550,13 @@ is the container the message names.
     it in the round: the reviewer's verdict, or an earlier round's, is quoted in plain text.
 
     Append one `## Log` line, ending ` · cost: ` with what
-    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" qc` prints, then commit the dossier, staged by
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/usage.sh" qc` prints.
+    Take this invocation's one clock snapshot right before writing that line: `CLOCK=$(mktemp)`, then
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" snap qc >"$CLOCK"`, and append the output of
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" log "$CLOCK"` right after usage.sh's output, so the line reads
+    `… · cost: <usage.sh output> · time: …`. When `clock.sh` exits non-zero, write ` · time: unavailable`
+    there instead, never an estimate.
+    Then commit the dossier, staged by
     name, and push, with the subject `docs(codeo): qc dossier for #<N>` (`— round <n>` for a later
     round; `${CLAUDE_PLUGIN_ROOT}/docs/dossier.md → Durability`).
 
@@ -586,6 +592,11 @@ is the container the message names.
       blocking and neither skill's, so nothing goes back to `/codeo:implement` or `/codeo:plan`:
       the verdict is ``**Verdict: not clear — no independent review; re-run `/codeo:qc`.**`` and the
       lease is not released.
+
+    Immediately above the closing block print the output of
+    `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" table "$CLOCK"` (the same snapshot; an exit that wrote no Log line takes it right
+    before its closing block), or, when `clock.sh` could not run, `clock: unavailable — <the one line it
+    printed>` in its place; then `rm -f "$CLOCK"`.
 
     **End with the closing block** (`${CLAUDE_PLUGIN_ROOT}/docs/handoff.md → Closing block`) for
     the route taken: clear → the goal is the pull request, first step `/codeo:close`; back to
