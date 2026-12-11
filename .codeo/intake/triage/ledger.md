@@ -511,9 +511,9 @@
 | `issue:325` | Lined up to start: real read-only boundary for agy | ready | 2026-12-08 |
 | `issue:334` | Filed 2026-12-09, no branch, board Status `Backlog` | backlog | 2026-12-09 |
 | `issue:335` | Filed 2026-12-09, no branch, board Status `Backlog` | backlog | 2026-12-09 |
-| `issue:336` | Filed 2026-12-09, no branch, board Status `Backlog` | backlog | 2026-12-09 |
+| `issue:336` | codeo-track.sh fails to update tracking comment on resume | ready | 2026-12-11 |
 | `issue:337` | Filed 2026-12-09, no branch, board Status `Backlog` | backlog | 2026-12-09 |
-| `issue:338` | Filed 2026-12-09, no branch, board Status `Backlog` | backlog | 2026-12-09 |
+| `issue:338` | home-launch.test.sh counts foreign sleep processes | ready | 2026-12-11 |
 | `branch:copilot/run-live-checks-and-post-merge-steps` | Pushed, PR #331 closed unmerged, last commit 2026-12-09 | dismissed — abandoned attempt at #294, which is in flight on its own branch | 2026-12-09 |
 | `issue:340` | Release v1.1.1 from main | ready | 2026-12-09 |
 | `implement:290:pin-downloads` | Pin and verify the image downloads | filed #344 | 2026-12-10 |
@@ -526,10 +526,11 @@
 | `qc:294:F4` | README wording F4, F5, G3; G2 line on #339 is the engineer's | filed #347 | 2026-12-10 |
 | `issue:339` | Filed 2026-12-09, no branch, board Status `Backlog` | backlog | 2026-12-10 |
 | `issue:342` | Run agy as a throwaway second OS user | ready | 2026-12-10 |
-| `issue:344` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
+| `issue:344` | Pin and verify image downloads; Dockerfile, installing.md, release-checklist.md | ready | 2026-12-11 |
 | `issue:345` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
 | `issue:346` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
 | `issue:347` | Filed 2026-12-10, board Status `Backlog` | backlog | 2026-12-10 |
 | `qc:244:K1` | Network bucket always 0m00s; K2-K4, K6 wording and compare | filed #351 | 2026-12-11 |
 | `qc:322:N10` | Wiki check, prose and wording leftovers N10-N13, F7 | filed #352 | 2026-12-11 |
 | `qc:326:F22` | Agy-roles wording and lock.sh leftovers F21, F22 | filed #352 | 2026-12-11 |
+| `issue:351` | Clock leftovers: network bucket, docs, compare | ready | 2026-12-11 |
