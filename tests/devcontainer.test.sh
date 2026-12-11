@@ -153,7 +153,11 @@ dockerfile_is_ubuntu_2604_with_the_tools() {
     done
     grep -q 'apt-get install .*[[:space:]]gh[[:space:]]*\\*$' <<<"$code" || fail 'no apt-get install of gh'
     grep -q 'https://cli.github.com/packages stable main' <<<"$code" || fail "gh's apt repository is not configured"
-    grep -q 'curl -fsSL https://claude.ai/install.sh | bash -s latest' <<<"$code" || fail 'no Claude Code installer line'
+    grep -qE '^ARG CLAUDE_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' <<<"$code" || fail 'no ARG CLAUDE_VERSION=<x.y.z>'
+    grep -qE '^ARG CLAUDE_SHA256_AMD64=[0-9a-f]{64}$' <<<"$code" || fail 'no ARG CLAUDE_SHA256_AMD64=<64 hex>'
+    grep -qE '^ARG CLAUDE_SHA256_ARM64=[0-9a-f]{64}$' <<<"$code" || fail 'no ARG CLAUDE_SHA256_ARM64=<64 hex>'
+    grep -qF 'sha256sum -c -' <<<"$code" || fail 'the Claude Code download is not checked with sha256sum -c -'
+    ! grep -qF 'claude.ai/install.sh' <<<"$code" || fail 'the Dockerfile still runs claude.ai/install.sh'
     grep -q '&& claude --version$' <<<"$code" || fail 'no claude --version check after the install'
 }
 
