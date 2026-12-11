@@ -15,6 +15,7 @@ Every codeo step that does the work (`/codeo:init`, `/codeo:plan`, `/codeo:imple
 | [`clock.sh run`](#clocksh-run) | One run's totals from the dossiers |
 | [The machine comparison](#the-machine-comparison) | `clock.sh compare`, one column per machine |
 | [The benchmark issue](#the-benchmark-issue) | A fixed task for comparing machines |
+| [Exits without a clock](#exits-without-a-clock) | The exits that write no time part and print no tables |
 | [Unmeasured buckets](#unmeasured-buckets) | When a bucket cannot be measured, and how it reads |
 | [Limits](#limits) | What the figures are not |
 | [Platforms](#platforms) | Linux, macOS, WSL and the DGX Spark |
@@ -42,8 +43,7 @@ How a tool call is sorted:
 
 How a gap is sorted. A gap is the time between two measured intervals (a request or a tool call):
 
-- The last entry in the gap that is a message the engineer typed makes the whole gap engineer wait, however long it is.
-- A hand-back from a peer, or a task notification, makes the whole gap model time.
+- The last classifying entry in the gap decides the whole gap, however long it is: a message the engineer typed makes it engineer wait, and a hand-back from a peer or a task notification makes it model time. A typed message followed by a task notification in the same gap gives model time.
 - Otherwise a gap of more than 60 seconds is idle, and a gap of 60 seconds or less (exactly 60 included) joins the interval before it.
 - Other entries (system lines, attachments, skill text) neither cut nor classify a gap.
 
@@ -136,7 +136,7 @@ It reads the `## Log` entries of `init.md`, `plan.md`, `implement.md`, `qc.md` a
 | **Total** | **30m 12s** | **9m 40s** | **5m 33s** | **22m 10s** | **0m 20s** | **67m 55s** | **1.6M** |
 ```
 
-The figures in this and the other examples on this page are illustrative: each is the real output of the tool on a test fixture.
+The figures in this and the other examples on this page come from test fixtures, so they are not a measurement of any real run: each is the tool's own output on invented data.
 
 ## The machine comparison
 
@@ -175,6 +175,18 @@ It compares runs across machines from the records `run --comment` posted. Withou
 
 Two machines running different work cannot be compared. [The benchmark issue](benchmark-issue.md) is a fixed, throwaway task, the same on every machine. `clock.sh bench` files it with the `benchmark` label (creating the label when missing) and prints its number; `clock.sh bench --dry-run` prints the title and body and files nothing. Run the workflow on it through `/codeo:qc`, end it with `/codeo:close --stash` (or open the pull request, close it unmerged and abandon; the recipe has both) so that it posts the total and merges nothing, then `clock.sh compare` from anywhere.
 
+## Exits without a clock
+
+Some exits end a skill without writing a time part or printing the tables, because they end before the skill's work was done or hand the turn straight back. Their Log line, when one is written, carries the cost part only, and they print no tables:
+
+- a question stop: the skill asks the engineer something and ends the turn;
+- an overlap stop: the footprint check found another workflow touching the same files;
+- a role-guard or lock stop: the skill refuses to run in this checkout or without the lock;
+- `/codeo:init`'s resume line and its `agy map` line;
+- `/codeo:implement`'s `agy` line.
+
+The five buckets of such an exit are not lost: the next invocation of a skill measures from its own start, and `clock.sh run` leaves an entry with no time part out of every sum.
+
 ## Unmeasured buckets
 
 A bucket is `unmeasured` when the transcript cannot show it, and it is never printed as zero:
@@ -188,6 +200,7 @@ A bucket is `unmeasured` when the transcript cannot show it, and it is never pri
 - A Bash command is sorted as a whole, by its text: a command that chains anything (`&&`, `;`, a pipe and the rest) counts as tools even when part of it is a network call.
 - A message the engineer types inside a measured interval (while the model or a tool is running) is not marked as engineer wait: only a gap between intervals is.
 - Model time is the time spent waiting on the model service, and also the waits on subagents and background tasks. GPU or accelerator time is not measured, on any machine.
+- A run, on a machine, counts for the comparison only when every step has a clocked Log entry: `compare` skips a run with an unclocked step and says so on stderr, but `run` still totals the clocked entries of such a run and footnotes the rest.
 - A figure is a measure of this session: the time before the skill's invocation and any other session on the workflow are not in it.
 
 ## Platforms
