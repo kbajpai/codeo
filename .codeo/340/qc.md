@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 2 graded Part 1 again after round 1's five findings were fixed. The build and the full suite pass. One new blocking finding (F6: the changelog's `Shared state:` line omits the dossier forms #312 added) and four non-blocking ones (F7-F10); sent back to `/codeo:implement`. Part 2 (the release pull request, `publish`, the proofs, the rebuild) does not exist yet, so its criteria are not yet checkable.
+Round 3 graded Part 1 again after round 2's findings were fixed. The build and the full suite pass; criterion 2 is met. One new blocking finding (F11: the `spec tests refused` troubleshooting entry describes a stop the implement skill does not make) and four non-blocking ones (F12-F15); sent back to `/codeo:implement`. Part 2 (the release pull request, `publish`, the proofs, the rebuild) does not exist yet.
 
 ## Questions
 
@@ -100,7 +100,44 @@ No issue was filed by this pass. Declined to judge (the reviewer's list, adopted
 
 **Verdict: back to `/codeo:implement`.**
 
+### Round 3 — 2026-12-11
+
+Graded base: 7a909fac2e51b13ee9a230ac1d237411c88d1879
+
+Sync: `sync-main: the branch already contains origin/main` (exit 0, no `Behind:` line). `overlap.sh 340` and `overlap.sh --outside 340`: no output, exit 0. `scope.sh origin/main HEAD`: `suite.shell=true`. `git diff origin/main...HEAD --shortstat`: 25 files changed, 635 insertions, 40 deletions.
+
+**Build.** The `shell` suite's build is `true`; it exited 0.
+
+**Suite.** `bash tests/run.sh` on HEAD `cda53d3`, run alone: `all cases passed`, exit 0.
+
+| Criterion | Verdict | Settled by |
+|---|---|---|
+| The release pull request is merged to `main`: version 1.1.1, `plugin.ref` v1.1.1, a `## v1.1.1 — <date>` section built from the fragments, fragments removed | not yet checkable — the release pull request does not exist yet (plan Task 8) | — |
+| The changelog section's `Safe to bump mid-workflow` line names the `containers.sh --force` step | met — the assembled line names the step once | `tools/changelog.sh assemble v1.1.1 2026-12-11` on a scratch copy, exit 0, run by the reviewer and this pass |
+| The README and `docs/` match what v1.1.1 does | not met — F11 below | independent review; the code lines checked in this pass |
+| `bash tools/release.sh publish v1.1.1` completes | not yet checkable — `publish` runs after the merge (plan Task 10) | — |
+| `git ls-remote --tags origin` lists `v1.1.1` at the release commit | not yet checkable — no tag yet (plan Task 11) | — |
+| `gh release view v1.1.1` shows a release built from the changelog section, with `SHA256SUMS` | not yet checkable — no release yet (plan Task 11) | — |
+| After a rebuild the installed codeo plugin reports v1.1.1 | not yet checkable — after the release (plan Task 12) | — |
+
+**Round 2 recap.** F6 (blocking in round 2) — fixed by `8b492e7`: `changelog.d/312.md` carries a `Shared state:` line; the assembled line is true for every read-back form the reviewer could find. F7, F8, F9 — fixed by `8b492e7`, re-read and found true. F10 — ruled by `/codeo:implement` (dropping `yes, ` makes `tools/changelog.sh` repeat the step three times; the tool is out of scope); accepted: the line names the step once, so the criterion holds.
+
+**Documentation check.** The independent review (opus, a `QC review:` dispatch) checked the added sentences against the code and found them true except those below; it also ran 39 test files in a scratch clone, all passing.
+
+**Findings** (each checked against the code in this pass):
+
+- **F11 — blocking — `/codeo:implement`'s.** `docs/troubleshooting.md:234` (the `spec tests refused` entry) says `/codeo:implement` "stops" on the refusal and, in its Fix, "ask agy again with narrower words: nothing is retried for you". `skills/implement/SKILL.md:201-207` says a `land` refusal is reported and the step goes on without the tests, and a `stage` refusal records `agy tests not run: spec tests refused — …` and offers *retry* or *go on without the tests*; `:231-232` says the engineer's answer never blocks the plan. The inputs sent are fixed, so there are no "words" to narrow. The page describes a hard stop that does not exist; criterion 3 needs it to match.
+- **F12 — non-blocking — `/codeo:implement`'s.** `docs/setting-up.md:103` says `install` and `authorize` warn "when the engine is Docker Desktop's"; `warn_docker_desktop` (`templates/containers/.devcontainer/codeo-serve.sh:703-705`) warns only when `host_platform == wsl2`. The sentence sits in the WSL paragraph but reads as unconditional.
+- **F13 — non-blocking — `/codeo:implement`'s.** `docs/setting-up.md:107` limits `CODEO_POOL_TIMEOUT` to "a `status` or `ping` call"; it also bounds the `holds` lookups of `codeo shell`, `rm` and `done` (`codeo-pool.sh:528`; `.devcontainer/README.md:471` says so). Incomplete, not false.
+- **F14 — non-blocking — `/codeo:implement`'s.** The reviewer reports `docs/troubleshooting.md` saying a page "without … content" is refused for `review.sh`; `valid_pages` (`scripts/review.sh:240-243`) requires `content` to be a string but accepts `""` (the page text was not located by the phrase in this pass; the entry for pages `check` refuses is near line 226). An empty-content page is accepted. Tighten to "without a string `content`".
+- **F15 — non-blocking — `/codeo:implement`'s.** The `Safe to bump` no-reason "a workflow with no owner" understates the refusal: `scripts/lock.sh:227` refuses only when there is no recorded owner and no assignee. The text is in the fragment that carries that reason; it is read in the published notes.
+
+No issue was filed by this pass. Declined to judge (the reviewer's list, adopted): the no-plus-yes merge in `tools/changelog.sh` (out of scope); whether the #291 volume rename belongs in the no-list; that `serve authorize` writes the key on WSL1 before `serve add` refuses (existing behaviour); whether `Review — agy` blocks belong in `Shared state:` (no script reads them); the stale "`/codeo:wiki` is refused in this checkout" in `skills/close/SKILL.md` (not in this diff).
+
+**Verdict: back to `/codeo:implement`.**
+
 ## Log
 
 - 2026-12-11 — graded round 1: back to implement, 1 blocking and 4 non-blocking findings · cost: codeo 1.1.0 · 8m · opus-5-5 372k in + 5M cached / 19k out · sonnet-5-5 31k in + 1.6M cached / 2k out
 - 2026-12-11 — graded round 2: back to implement, 1 blocking and 4 non-blocking findings · cost: codeo 1.1.0 · 8m · opus-5-5 409k in + 4.7M cached / 21k out · sonnet-5-5 29k in + 1.3M cached / 6k out
+- 2026-12-11 — graded round 3: back to implement, 1 blocking and 4 non-blocking findings · cost: codeo 1.1.0 · 11m · opus-5-5 594k in + 6.8M cached / 26k out · sonnet-5-5 123k in + 570k cached / 4k out
