@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1. Q1-Q5 answered ("Go with your picks", 2026-12-11); no overlap with another workflow. The draft plan is at `.codeo/340/plan-draft.md`, awaiting the engineer's approval. A full suite run on a prepared v1.1.1 copy of the pre-edit tip passed (`all cases passed`). Next: approval, then the real file under `docs/plans/`, the footprint check, the `skill:doctor` lease and the outcome.
+Planned and approved. All five questions answered, no overlap with any other workflow, the `skill:doctor` lease taken. Next: review and commit `docs/plans/2026-12-11-release-v1-1-1-340.md`, then `/codeo:implement`.
 
 ## Questions
 
@@ -86,6 +86,16 @@ Go as the issue says; #338 is not touched, and a failure at `publish` is reporte
 
 ## Notes
 
+## Outcome
+
+- **Plan:** `docs/plans/2026-12-11-release-v1-1-1-340.md` (left unstaged for the engineer's review).
+- **Shape:** an executable plan under `docs/plans/`, in two parts; no standing reference doc.
+- **Decisions:** two pull requests, documentation first, then `release/v1.1.1` cut from the merged `main` (Q1 a); all audit groups A and B fixed, including `skills/doctor/SKILL.md`, with group C promised for `/codeo:triage` (Q2); one identical `containers.sh --force` clause in the three fragments (Q3 a); the `Config schema:` line widened to the `review` keys and `wiki.publish`, and `Shared state:` lines for the time part and context-map forms (Q4 a); release as the issue says, #338 untouched (Q5).
+- **Rejected:** documentation inside the release PR, a release with no documentation fixes, leaving the changelog lines as assembled, fixing #338 here.
+- **Documentation pages changed:** `docs/skills.md`, `docs/home-checkout.md`, `docs/setting-up.md`, `docs/container-templates.md`, `docs/troubleshooting.md`, `docs/uninstalling.md`, `docs/release-checklist.md`, `docs/first-workflow.md`, `docs/dossier.md`, `docs/handoff.md`, `docs/updating.md`, `.devcontainer/README.md`, `README.md`, `skills/doctor/SKILL.md`. No wiki module.
+- **Intake questions resolved here:** none open at intake.
+- **Evidence:** `release.sh prepare v1.1.1` on a scratch clone exited 0 and the full suite on it ended `all cases passed`.
+
 ### Footprint
 
 ```
@@ -95,10 +105,7 @@ exclusive:  skill:doctor
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-11 — Q1-Q5 raised · cost: codeo 1.1.0 · 7m · fable-5-2 99k in + 1.5M cached / 11k out · sonnet-5-5 567k in + 16M cached / 62k out
+- 2026-12-11 — planned: docs/plans/2026-12-11-release-v1-1-1-340.md · cost: codeo 1.1.0 · 14m · fable-5-2 99k in + 1.5M cached / 11k out · sonnet-5-5 600k in + 18.4M cached / 87k out
