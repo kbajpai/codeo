@@ -617,6 +617,55 @@ t_serve_live_header_names_gh_and_sshd() {
     grep -qF '#335' "$repo/changelog.d/335.md" || fail 'changelog.d/335.md does not cite #335'
 }
 
+t_serve_live_ping_setup() {
+    local f="$repo/tests/fixtures/serve-live-answers.sh" got
+    [[ -f "$f" ]] || { fail 'tests/fixtures/serve-live-answers.sh is missing'; return; }
+    got=$(source "$f" && ping_setup 0 'serve: ok') || fail 'bare serve: ok was refused'
+    [[ "$got" == single ]] || fail "bare serve: ok gave '$got', not single"
+    got=$(source "$f" && ping_setup 0 'local: serve: ok') || fail 'local: serve: ok was refused'
+    [[ "$got" == pool ]] || fail "local: serve: ok gave '$got', not pool"
+    got=$(source "$f" && ping_setup 0 $'mac2: serve: ok\nlocal: serve: ok') || fail 'local: serve: ok among other host lines was refused'
+    [[ "$got" == pool ]] || fail "local: serve: ok among other lines gave '$got', not pool"
+    local rc out
+    for case_ in '1|serve: ok' '0|local: did not answer' '0|'; do
+        out=$(source "$f" && ping_setup "${case_%%|*}" "${case_#*|}") && rc=0 || rc=$?
+        [[ "$rc" -eq 1 ]] || fail "ping_setup '$case_' returned $rc, not 1"
+        [[ -z "$out" ]] || fail "ping_setup '$case_' printed '$out'"
+    done
+}
+
+t_serve_live_second_start_is_judged_by_setup() {
+    local f="$repo/tests/fixtures/serve-live-answers.sh" c setup rc out want
+    [[ -f "$f" ]] || { fail 'tests/fixtures/serve-live-answers.sh is missing'; return; }
+    local failed='serve: failed: codeo-tester-5 already exists (running)'
+    local refused='home-launch: refused: #5 is already on local (codeo-tester-5 running)'
+    local stopped='home-launch: refused: #5 is already on mac2 (codeo-tester-5 stopped)'
+    local other='home-launch: refused: #6 is already on local (codeo-tester-6 running)'
+    local cases_=(
+        "0|single|1|$failed"
+        "0|pool|1|$refused"
+        "0|pool|1|$stopped"
+        "1|pool|1|$failed"
+        "1|single|1|$refused"
+        "1|pool|1|$other"
+        "1|single|0|$failed"
+        "1|pool|0|$refused"
+        "1|single|2|$failed"
+        "1|pool|2|$refused"
+        "1|bogus|1|$failed"
+    )
+    for c in "${cases_[@]}"; do
+        want=${c%%|*}
+        c=${c#*|}
+        setup=${c%%|*}
+        c=${c#*|}
+        rc=${c%%|*}
+        out=${c#*|}
+        (source "$f" && second_start_ok "$setup" "$rc" "$out" 5 codeo-tester-5) && c=0 || c=$?
+        [[ "$c" -eq "$want" ]] || fail "second_start_ok $setup rc=$rc '$out' returned $c, wanted $want"
+    done
+}
+
 t_readme_documents_the_pool() {
     local readme="$repo/.devcontainer/README.md" sec word f setup_list
     for word in 'A pool of hosts' 'pool.conf' 'codeo serve add' 'skipped' 'is already on' 'Remote Login' 'not verified' 'command -v codeo' 'hosts tried in turn'; do
@@ -676,6 +725,8 @@ cases=(
     t_serve_live_reports_gh_first
     t_serve_live_owner_is_the_gh_login
     t_serve_live_header_names_gh_and_sshd
+    t_serve_live_ping_setup
+    t_serve_live_second_start_is_judged_by_setup
     t_readme_documents_the_pool
 )
 
