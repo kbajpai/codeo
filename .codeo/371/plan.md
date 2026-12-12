@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 written after the send-back in `qc.md` round 1; the amended plan is approved and left unstaged. Next: `/codeo:implement` (Task 3).
+Round 3, after the send-back in `qc.md` round 2 (F6 blocking). Q3 answered: a known scheme is kept and the rest of the line after `Authorization:` is redacted. The amended plan is drafted in `.codeo/371/plan-draft.md` and waits for the engineer's approval.
 
 ## Questions
 
@@ -28,6 +28,14 @@ Header + long value (the engineer, 2026-12-12, asked in the conversation with th
 **Answer:**
 Widen the rule (the engineer, 2026-12-12, asked in the conversation with the question tool).
 
+### Q3 — The widened `Authorization:` rule prints the credential of any other scheme (qc.md round 2, F6): which rule?
+
+**Why it matters:** round 2's rule knows only `Bearer`, `Basic` and `token`, so `Authorization: Negotiate YIIsecret` becomes `Authorization: <redacted> YIIsecret`; round 1's rule redacted that value but let a scheme-less one through. A scheme-less value and an unknown scheme cannot be told apart by the first word, so the rule has to give something up: the tail of the line, a third word, or the scheme keyword.
+**Options:** keep `Bearer`, `Basic` or `token` (any letter case) as the scheme and redact everything after it, or after `Authorization:` when there is none, to the end of the line (recommended; cost: text after the value is lost, and `authorization: required for this endpoint` reads `authorization: <redacted>`) · redact the next two words (a third word, such as a `Digest` parameter, still passes) · redact everything after `Authorization:`, scheme word included.
+
+**Answer:**
+Keep the scheme, redact the rest of the line (the engineer, 2026-12-12, asked in the conversation with the question tool).
+
 ## Notes
 
 - 2026-12-12 — my calls, stated in the draft's Decisions: redact then cut (the code's order today; resolves the question left open at intake); 40 *or more* hex digits so a 64-digit hash leaves no tail; a URL keeps `<redacted>@host`, and a user with no password is redacted too; `Bearer` is kept as a keyword; `TOKEN` in any letter case, so `GH_TOKEN=<value>` is covered; `docs/troubleshooting.md` is not changed (its sentence stays true).
@@ -41,6 +49,9 @@ Widen the rule (the engineer, 2026-12-12, asked in the conversation with the que
 - 2026-12-12 — round 2, my calls on the non-blocking findings of `qc.md` round 1, stated in the draft's Decisions. F2: taken. The widened rule 3 turns the prose line into `authorization: <redacted> for this endpoint` (one word lost, pinned by a test as the accepted cost), and rule 4's value may no longer start with `/`, `.` or `~`, so a file path after `token:` is left alone. F3: taken as a test step of the new task (the second cut case asserts the cut marker itself). F4: not taken. Letting rule 5 run past `/` would redact credential-free URLs with `@` in the path (`https://registry.npmjs.org/@scope/pkg`); git requires a `/` in a password to be percent-encoded. F5 (upper-case `BEARER`): pre-existing and outside the issue's forms; it stays with the `/codeo:triage` note in `qc.md`.
 - 2026-12-12 — round 2: the candidate rules 3 and 4 were tried with GNU `sed -E` on the 11 rows of the existing test, the two prose lines, QC's lines for F1 and F2, and a base64 value holding `/`: the secrets are redacted, the paths and the two prose lines are unchanged.
 - 2026-12-12 — round 2, other workflows in flight (`inflight.sh`): #357, #335 and #363 are all at `close` with a pull request open; none lists or has changed a path of this plan.
+
+- 2026-12-12 — round 3, my calls on the non-blocking findings of `qc.md` round 2, stated in the draft's Decisions. F5 (upper-case `BEARER`): taken, since rule 3 now reads the scheme words in any letter case and rule 2 would otherwise be the odd one out; this settles the `BEARER` half of the `/codeo:triage` note in `qc.md`. F7 (a tab before the value): taken, a tab becomes a space before the other control characters are dropped. F8 (`ssh://git@host`): the behaviour stays (a token is often passed as the user), and the pages' wording is made to say so. F4: unchanged, not taken, for the reason given in round 2. The header's name is matched in any letter case as well.
+- 2026-12-12 — round 3: the candidate program was tried with GNU `sed -E` on the rows of the existing test, QC's lines for F6 and F7, and the usual credential-free lines of `gh`: the secrets are redacted, and the credential-free lines other than the two `Authorization:` prose ones are unchanged.
 
 ## Outcome
 
