@@ -46,6 +46,19 @@ The stubbed suite cases only, no host task (the recommended option; "go with you
 
 - 2026-12-12 — agy not run: unusable output (exit 14); the engineer said to go on without agy, and approved the plan as drafted.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-12-serve-live-preconditions-335.md` (unstaged, awaiting the engineer's commit) |
+| Shape | a plan under `docs/plans/`, no reference document: three tasks, one pull request |
+
+**Decisions.** Q1: the live script's owner becomes the `gh` login the new precondition reads, replacing its `CODEO_OWNER` / `serve.conf` / `id -un` lookup, so it matches the service. Q2: the proof is stubbed suite cases in `tests/host-launch.test.sh` (`bash tests/host-launch.test.sh`, then `bash tests/run.sh`); no task runs on the engineer's host. Three precondition lines (`gh` installed, `gh` prints a login, the host key from `CODEO_SSHD_KEY` readable) go through the existing `need`, so each missing prerequisite is one `FAIL precondition:` line and a stop.
+
+**Rejected.** Checking that `sshd` runs or is reachable (the issue asks only for "not installed"); installing `gh` or `sshd` (out of scope); filing the owner mismatch as a separate issue (Q1); a real-host task (Q2).
+
+**Documentation.** No page moves; the script's own header and `changelog.d/335.md` are the documentation tasks (Task 3). No intake question was resolved. No `/codeo:issue` filed; the `engineering` skills were not needed (no new component or technology choice). agy did not run (exit 14) and was skipped.
+
 ### Footprint
 
 ```
@@ -55,11 +68,9 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-12 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · fable-5-2 77k in + 785k cached / 8k out · time: model 1m14s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m21s · on linux-x86_64
 - 2026-12-12 — Q1-Q2 answered; plan drafted, awaiting approval (agy exit 14) · cost: codeo 1.1.1 · 4m · fable-5-2 80k in + 882k cached / 9k out · sonnet-5-5 99k in + 686k cached / 11k out · time: model 2m42s · tools 0m33s · network 0m00s · engineer 0m58s · idle 0m00s · wall 4m13s · on linux-x86_64
+- 2026-12-12 — planned: docs/plans/2026-12-12-serve-live-preconditions-335.md · cost: codeo 1.1.1 · 6m · fable-5-2 80k in + 882k cached / 9k out · sonnet-5-5 103k in + 1.4M cached / 14k out · time: model 3m07s · tools 0m42s · network 0m00s · engineer 1m46s · idle 0m00s · wall 5m35s · on linux-x86_64
