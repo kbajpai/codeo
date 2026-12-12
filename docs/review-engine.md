@@ -24,7 +24,7 @@ agy, the Antigravity CLI, as an optional second reviewer beside Claude at four r
 
 ## The flow
 
-Every agy call goes through one script, `scripts/review.sh`. A skill hands it the review input as files. First it runs `review.sh manifest`, which refuses dossier files, builds the scratch directory, prints the manifest and stops without calling agy; the skill tells the engineer what will be sent. Then `review.sh run` does the same checks again, runs agy from the scratch directory under a timeout (when `timeout` is on the PATH, and always under agy's own `--print-timeout`), removes the directory and the run's plan state on every exit and returns either a findings document or one named failure. A skill never builds an agy command.
+Every agy call goes through one script, `scripts/review.sh`. A skill hands it the review input as files. First it runs `review.sh manifest`, which refuses dossier files, builds the scratch directory, prints the manifest and stops without calling agy; the skill tells the engineer what will be sent. Then `review.sh run` does the same checks again, runs agy from the scratch directory under a timeout (`timeout`, or `gtimeout` when `timeout` is absent; with neither, only agy's own `--print-timeout`), removes the directory and the run's plan state on every exit and returns either a findings document or one named failure. A skill never builds an agy command.
 
 ```mermaid
 sequenceDiagram
@@ -204,7 +204,7 @@ The `.codeo`-derived content that goes is, by source: in `criteria.md`, the proj
 
 ## Settings
 
-Six optional keys under `review.agy` in `.codeo/config.json`: `command`, `model`, `effort`, `timeout`, `repoContext` and `mapRepos` (the local repositories the map may read, besides this one). Their defaults and values are in [Configuration](configuration.md). `review.sh settings` prints them; `review.sh status` prints whether agy is installed and signed in without a model call (the sign-in probe is `agy usage`; `sign-in=unknown` means the probe timed out or could not run). A setting that is not valid exits 2. None of them turns agy on: that is the engineer's words only; `mapRepos` only names what `agy map` may read, and `/codeo:init` needs its entries absolute (see its row in [Configuration](configuration.md)).
+Six optional keys under `review.agy` in `.codeo/config.json`: `command`, `model`, `effort`, `timeout`, `repoContext` and `mapRepos` (the local repositories the map may read, besides this one). Their defaults and values are in [Configuration](configuration.md). `review.sh settings` prints them; `review.sh status` prints whether agy is installed and signed in without a model call (the sign-in probe is `agy usage`, run under `timeout`, or `gtimeout` when `timeout` is absent, for 20 seconds and unbounded when neither is on the `PATH`; `sign-in=unknown` means the probe was stopped by that bound or could not run). A setting that is not valid exits 2. None of them turns agy on: that is the engineer's words only; `mapRepos` only names what `agy map` may read, and `/codeo:init` needs its entries absolute (see its row in [Configuration](configuration.md)).
 
 ## Limits
 
@@ -216,7 +216,7 @@ Six optional keys under `review.agy` in `.codeo/config.json`: `command`, `model`
 - **codeo's hooks do not enforce under agy.** The role guard, the home guard and the subagent-model hook act on Claude Code's tool calls; they do not see agy's. Nothing in the repository's guards stands between agy and a file the user can reach.
 - **The agy review is not a subagent dispatch,** and the subagent-model hook does not see it ([hand-off protocol](handoff.md#spinning-out-subagents)).
 - **Sign-in is the engineer's own.** agy keeps its credentials in `~/.gemini/antigravity-cli/antigravity-oauth-token`, with the rest of its state under `~/.gemini/`. In the dev container, `~/.gemini` is not on a volume (only `~/.config/gh` and `~/.config/git` are), so a rebuild signs agy out; sign in again by running `agy` in a terminal (a command typed in the session cannot finish it: agy asks for an authorization code and has no interactive input there). Elsewhere the file survives where the home directory does. The dev container image installs agy; the start script lists an optional to-do while agy is installed and not verified as signed in.
-- **A signed-out agy waits** for a sign-in rather than failing, so every call is made under `timeout` (and under agy's own `--print-timeout` where `timeout` is not installed), and the helper reports `not signed in` from agy's own phrase, not from the timeout.
+- **A signed-out agy waits** for a sign-in rather than failing, so every call is made under `timeout`, or `gtimeout` when `timeout` is absent (Homebrew's coreutils on macOS); with neither, a review still has agy's own `--print-timeout` and the `status` probe has no bound. The helper reports `not signed in` from agy's own phrase, not from the timeout.
 
 ## Deferred work
 
