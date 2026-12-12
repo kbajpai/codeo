@@ -169,7 +169,7 @@ cm_run() {
         ${repo_url:+CODEO_REPO_URL="$repo_url"} ${CODEO_RAW_URL:+CODEO_RAW_URL="$CODEO_RAW_URL"} ${CODEO_SBX:+CODEO_SBX="$CODEO_SBX"} \
         ${CODEO_CHECKOUT:+CODEO_CHECKOUT="$CODEO_CHECKOUT"} ${CODEO_CONTEXT:+CODEO_CONTEXT="$CODEO_CONTEXT"} ${CODEO_SBX_IMAGE:+CODEO_SBX_IMAGE="$CODEO_SBX_IMAGE"} \
         ${CODEO_HOME_CLONE:+CODEO_HOME_CLONE="$CODEO_HOME_CLONE"} \
-        ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${cm_tmp:+TMPDIR="$cm_tmp"} \
+        ${CODEO_ROOT:+CODEO_ROOT="$CODEO_ROOT"} ${cm_tmp:+TMPDIR="$cm_tmp"} ${CM_CDPATH:+CDPATH="$CM_CDPATH"} \
         "$bash_abs" "${cm_script:-$script}" "$@") >"$cm_dir/out" 2>"$cm_dir/err" || cm_status=$?
     cm_out=$(cat "$cm_dir/out")
     cm_err=$(cat "$cm_dir/err")
@@ -3528,6 +3528,20 @@ t_update_run_by_bare_name() {
     [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo"
 }
 
+# CDPATH must not leak into the path resolution: with CDPATH=.: a cd to a relative "inst" prints the directory.
+t_update_with_cdpath_set() {
+    update_setup "$current"
+    bsd_readlink
+    cm_cwd="$cm_dir"
+    cm_script=inst/codeo
+    CM_CDPATH=.:
+    cm_run update
+    CM_CDPATH=
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
+    [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo"
+}
+
 t_codeo_has_no_readlink_f() {
     local f hit
     for f in "$script" "$(repo_root)/templates/containers/.devcontainer/codeo"; do
@@ -5832,6 +5846,7 @@ cases=(
     t_update_through_symlink_without_readlink_f
     t_update_through_relative_symlink_chain
     t_update_run_by_bare_name
+    t_update_with_cdpath_set
     t_codeo_has_no_readlink_f
     t_relative_codeo_home
     t_relative_codeo_home_rm

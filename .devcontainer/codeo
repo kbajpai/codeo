@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 89
+# codeo-template: 90
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/codeo). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2562,10 +2562,11 @@ resolve_link() {
 
 # upd_self: print the absolute path of this script with every symlink followed. resolve_link follows the chain;
 # cd -P and pwd -P then give its directory without links, so a relative or bare name still yields a full path.
+# CDPATH is emptied for the cd: with it set, cd prints the directory it moved to, which would land in the result.
 upd_self() {
     local p d
     p=$(resolve_link "${BASH_SOURCE[0]}")
-    d=$(cd -P -- "$(dirname -- "$p")" 2>/dev/null && pwd -P) || return 1
+    d=$(CDPATH='' cd -P -- "$(dirname -- "$p")" >/dev/null 2>&1 && pwd -P) || return 1
     [[ "$d" != / ]] || d=""
     printf '%s/%s\n' "$d" "${p##*/}"
 }
