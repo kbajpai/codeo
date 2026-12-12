@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1: Q1-Q4 answered ("go with your picks", 2026-12-12). The plan is drafted in `.codeo/334/plan-draft.md` and waits for the engineer's approval.
+Round 1 done: Q1-Q4 answered, the plan was approved on 2026-12-12 and written to `docs/plans/2026-12-12-serve-live-pool-wording-334.md` (unstaged, awaiting the engineer's commit). Nothing is open; the next step is `/codeo:implement`.
 
 What exploration found:
 
@@ -68,6 +68,19 @@ The stubbed suite cases only, no host task (the recommended option; "go with you
 
 - 2026-12-12 — a later issue is promised: without `--pool` on a host that has a pool, `tests/serve-live.sh`'s real start can land on another host, so its local `docker ps`/`docker inspect` checks report a false FAIL and the container is never removed (Q3). `/codeo:issue` was refused here by the role check (`/codeo:issue runs in a home checkout … but this checkout's role is issue:334`); file it with `/codeo:issue` in the home checkout.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-12-serve-live-pool-wording-334.md` (unstaged, awaiting the engineer's commit) |
+| Shape | a plan under `docs/plans/`, no reference document: three tasks, one pull request |
+
+**Decisions.** Q1: the README gives one answer per setup, each sentence naming its setup and pointing at the other. Q2: the script is strict by setup: the ping answer (`serve: ok` or `local: serve: ok`) tells it which wording the second start must have. Q3: the false FAIL when the real start lands on another pool host is not fixed here; it is a promised later issue (see Notes), `/codeo:issue` being refused by the role check in this checkout. Q4: the proof is stubbed suite cases in `tests/host-launch.test.sh` (`bash tests/host-launch.test.sh`, then `bash tests/run.sh`); no task runs on the engineer's host. The two judgements become pure functions in `tests/fixtures/serve-live-answers.sh`, so the suite can replay the issue's quoted lines without a container.
+
+**Rejected.** One wording for both setups (needs a behaviour change, out of scope); accepting either wording on any host (would pass a pool host whose pre-check missed the container); widening this plan to the Q3 false FAIL; a real-host task.
+
+**Documentation.** `.devcontainer/README.md` lines 404 and 475 move (Task 3), plus `changelog.d/334.md`. No intake question was resolved. No `/codeo:issue` filed (refused by the role check); the `engineering` skills were not needed. agy did not run (not asked for).
+
 ### Footprint
 
 ```
@@ -77,10 +90,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-12 — Q1-Q4 raised · cost: codeo 1.1.1 · 2m · fable-5-2 92k in + 1M cached / 12k out · time: model 1m58s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m05s · on linux-x86_64
+- 2026-12-12 — Q1-Q4 answered; plan approved and written: docs/plans/2026-12-12-serve-live-pool-wording-334.md · cost: codeo 1.1.1 · 17m · fable-5-2 97k in + 1.1M cached / 13k out · sonnet-5-5 129k in + 1.2M cached / 13k out · time: model 3m52s · tools 0m27s · network 0m00s · engineer 12m20s · idle 0m00s · wall 16m39s · on linux-x86_64
