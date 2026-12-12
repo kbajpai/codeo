@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1, answers in (Q1, Q2). The plan is drafted in `.codeo/335/plan-draft.md` and waits for the engineer's approval; the agy review did not run (exit 14, unusable output) and waits on a retry-or-skip answer.
+Round 1, answers in (Q1, Q2). The plan is drafted in `docs/plans/2026-12-12-serve-live-preconditions-335.md` and was approved on 2026-12-12; agy did not run (exit 14) and was skipped on the engineer's say-so.
 
 What exploration found:
 
@@ -43,6 +43,17 @@ The stubbed suite cases only, no host task (the recommended option; "go with you
 
 - 2026-12-12 — calls made without asking, to correct at the draft if wrong: the `gh` check is two `need` lines, `gh is not installed` and `gh has no usable login (gh api user printed none); run 'gh auth login'`; the `sshd` check is the service's own test of `${CODEO_SSHD_KEY:-/etc/ssh/ssh_host_ed25519_key.pub}`, readable and a regular file, with the fix named as installing `sshd` and starting it once. Whether `sshd` is running and reachable from a container is not checked: the issue asks only for "not installed", and the ping check already reports the other.
 - 2026-12-12 — one pull request; the output is a plan under `docs/plans/`, no reference document.
+
+- 2026-12-12 — agy not run: unusable output (exit 14); the engineer said to go on without agy, and approved the plan as drafted.
+
+### Footprint
+
+```
+files:      tests/serve-live.sh, tests/host-launch.test.sh, changelog.d/335.md, docs/plans/2026-12-12-serve-live-preconditions-335.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
 
 ## Outcome
 
