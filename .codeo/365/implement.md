@@ -55,7 +55,9 @@ None.
 ### Round 2
 
 2026-12-12
-(send-back from implement.md round 1: the engineer's Mac run of plan Task 9 failed three patterns)
+(send-back from implement.md round 1)
+
+The engineer's Mac run of plan Task 9 failed three patterns, so this round answers round 1.
 
 **Cause.** BSD `wc -l` pads its count to width 8; GNU prints it bare. The covered tests compared the padded value as a string, and `scripts/dossier-check.sh` interpolated padded counts into its own messages, a real macOS bug in a covered script.
 
