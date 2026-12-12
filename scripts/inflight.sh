@@ -60,6 +60,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/time.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/version.sh"
 
 steps=(issue init plan implement qc close)
@@ -111,8 +112,8 @@ last_step() {
     echo "${done:-none}"
 }
 
-# A date worth trusting: YYYY-MM-DD that `date` accepts.
-valid_date() { [[ $1 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && date -u -d "$1" +%s >/dev/null 2>&1; }
+# A date worth trusting: a real calendar date, YYYY-MM-DD.
+valid_date() { [[ $1 =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && time_valid_date "$1"; }
 
 # When a workflow was last touched, and by what evidence: `<date><TAB><source>`. The candidates are the
 # branch tip's committer date and, per dossier step, its `| Updated |` row and its newest `## Log` date.
@@ -139,7 +140,7 @@ touched_of() {
 # Whole calendar days from a YYYY-MM-DD to today (CODEO_TODAY, else `date +%F`), never below 0.
 days_since() {
     local then now today=${CODEO_TODAY:-$(date +%F)}
-    then=$(date -u -d "$1" +%s) now=$(date -u -d "$today" +%s)
+    then=$(time_epoch_of_date "$1") now=$(time_epoch_of_date "$today")
     echo $(((now - then) / 86400 > 0 ? (now - then) / 86400 : 0))
 }
 
@@ -206,7 +207,7 @@ verdict_of() {
     round=$(printf '%s\n' "$outcome" | awk '/^### Round [0-9]+/ { r = "" } { r = r $0 "\n" } END { printf "%s", r }')
     span=$(printf '%s\n' "$round" | tr '\n' ' ' | { grep -o -i -E '\*\*(verdict|routing)( then)?:[^*]*\*\*' || true; } | tail -n1)
     [[ -n $span ]] || return 0
-    span=$(sed -E 's/\*\*//g; s/[`_]//g; s/^[[:space:]]*(verdict|routing)( then)?:[[:space:]]*//I; s/[[:space:]]+$//' <<< "$span")
+    span=$(sed -E 's/\*\*//g; s/[`_]//g; s/^[[:space:]]*([Vv][Ee][Rr][Dd][Ii][Cc][Tt]|[Rr][Oo][Uu][Tt][Ii][Nn][Gg])( [Tt][Hh][Ee][Nn])?:[[:space:]]*//; s/[[:space:]]+$//' <<< "$span")
     printf 'round %s — %s\n' "${k:-1}" "$span"
 }
 
