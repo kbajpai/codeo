@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1: Q1-Q4 are open. Nothing is drafted yet; the plan waits for the answers.
+Round 1: Q1-Q4 answered ("go with your picks", 2026-12-12). The plan is drafted in `.codeo/334/plan-draft.md` and waits for the engineer's approval.
 
 What exploration found:
 
@@ -35,6 +35,7 @@ What exploration found:
 **Options:** one answer per setup, each sentence naming its setup and pointing at the other (recommended: it is the only reading that is true without changing behaviour) · one answer outright; this issue then only fixes the script, and the behaviour change is filed through `/codeo:issue`.
 
 **Answer:**
+One answer per setup, each sentence naming its setup and pointing at the other (the recommended option; "go with your picks", 2026-12-12).
 
 ### Q2 — Should the script hold each setup to its own wording, or accept either wording anywhere?
 
@@ -42,6 +43,7 @@ What exploration found:
 **Options:** strict, by setup (recommended: a live check exists to catch the wrong answer, and the setup is readable from the ping line the script already has) · loose, either wording on any host.
 
 **Answer:**
+Strict, by setup (the recommended option; "go with your picks", 2026-12-12).
 
 ### Q3 — Without `--pool` on a host that has a pool, the "real start" can land on another machine. Fix here, file it, or leave it?
 
@@ -49,6 +51,7 @@ What exploration found:
 **Options:** file it as its own issue through `/codeo:issue` (recommended: the issue's two checks stay the whole scope here) · fix it in this plan: when the start lands on a host other than `local`, the local `docker` checks become a `skip` naming that host · leave it, the second issue is not worth having.
 
 **Answer:**
+File it as its own issue through `/codeo:issue`; the issue's two checks stay the whole scope here (the recommended option; "go with your picks", 2026-12-12).
 
 ### Q4 — Is a stubbed suite case the proof, or do you also want the live run on a pool host?
 
@@ -56,11 +59,14 @@ What exploration found:
 **Options:** the stubbed suite cases only (recommended: same call as #335's Q2; the stubs feed the checks the very lines the hosts printed) · also one host task at the end; name the issue number and branch to use, or say "pick at run time".
 
 **Answer:**
+The stubbed suite cases only, no host task (the recommended option; "go with your picks", 2026-12-12).
 
 ## Notes
 
 - 2026-12-12 — calls made without asking, to correct at the draft if wrong: only the no-`--pool` branch of the ping check and the real-start block's second-start check change, plus the script's header comment (`tests/serve-live.sh:34-38`) so it names both wordings; the `--pool` path, `home-launch.sh`, `codeo-serve.sh` and `codeo-pool.sh` are not touched. The protocol table (`README.md:394`) stays, since it is the service's answer. A `changelog.d/334.md` entry follows the existing convention. `.devcontainer/README.md` is the only documentation page that moves.
 - 2026-12-12 — the `engineering` skills are not needed: no new component, data flow or technology choice.
+
+- 2026-12-12 — a later issue is promised: without `--pool` on a host that has a pool, `tests/serve-live.sh`'s real start can land on another host, so its local `docker ps`/`docker inspect` checks report a false FAIL and the container is never removed (Q3). `/codeo:issue` was refused here by the role check (`/codeo:issue runs in a home checkout … but this checkout's role is issue:334`); file it with `/codeo:issue` in the home checkout.
 
 ## Outcome
 
