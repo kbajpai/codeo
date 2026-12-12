@@ -560,3 +560,6 @@
 | `issue:387` | Close the remaining gaps in gh_cause redaction | ready | 2026-12-12 |
 | `issue:388` | Three small wording and test leftovers from #357, #335 and #334 | ready | 2026-12-12 |
 | `branch:release/v1.1.0` | Merged via #296, still on origin | dismissed — engineer deletes merged release branches by hand | 2026-12-12 |
+| `qc:368:leftovers` | #368 leftovers: HUP trap and temp-dir window in wiki.sh, weak interrupt and CDPATH tests, deferred minors | filed #390 | 2026-12-12 |
+| `issue:390` | Signal-handling and test-strength leftovers from #368 | backlog | 2026-12-12 |
+| `issue:385` | Configure Antigravity permission defaults and sandbox posture in devcontainers | backlog | 2026-12-12 |
