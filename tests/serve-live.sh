@@ -4,9 +4,11 @@
 # not *.test.sh). It installs the service, starts a throwaway container from the home image, and
 # exercises ping, refusals, the missing engine and the key that refuses a shell.
 #
-# Needs: Linux, macOS or WSL2; docker; ssh-keygen; a running sshd the containers can reach at host.docker.internal;
-# `codeo` on PATH (or CODEO_BIN); the home image codeo-dev:codeo-<owner>-home (run `codeo home` once).
-# <owner> is the owner slug (CODEO_OWNER, else owner= in serve.conf, else `id -un`, lowercased, runs of
+# Needs: Linux, macOS or WSL2; gh signed in (`gh api user` prints your login); docker; ssh-keygen; sshd installed, so
+# that its host key /etc/ssh/ssh_host_ed25519_key.pub (CODEO_SSHD_KEY) exists, and running where the containers can
+# reach it at host.docker.internal; `codeo` on PATH (or CODEO_BIN); the home image codeo-dev:codeo-<owner>-home (run
+# `codeo home` once). A missing gh login or host key fails once, as a precondition.
+# <owner> is the GitHub login that `gh api user` prints, slugged as the service slugs it (lowercased, runs of
 # anything but a-z and 0-9 one -, trimmed, at most 24 characters). The service volume is codeo-serve-<owner>
 # and an issue container is codeo-<owner>-<issue>.
 #
@@ -59,7 +61,8 @@
 #
 # The real-start checks leave codeo-<owner>-<issue> running; remove it yourself with `codeo rm <issue>`.
 #
-# Exit status: 0 every check passed (skips are not failures); 1 a check failed or a precondition is missing;
+# Exit status: 0 every check passed (skips are not failures); 1 a check failed, or a precondition is missing
+# (no usable gh login, sshd not installed: each fails once with one FAIL precondition: line and stops);
 # 2 a usage error.
 set -euo pipefail
 
@@ -69,6 +72,8 @@ serve_sh="$root/.devcontainer/codeo-serve.sh"
 image=""
 serve_volume=""
 owner=""
+login=""
+hostkey=""
 cname="codeo-serve-live-$$"
 serve_dir=/home/dev/.config/codeo-serve
 issue=${CODEO_LIVE_ISSUE:-}
@@ -228,23 +233,8 @@ trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
 
-# owner_raw / owner_slug / init_names: keep in step with .devcontainer/codeo-serve.sh (which cannot be sourced here).
-# shellcheck disable=SC2329  # called through init_names
-owner_raw() {
-    local o=${CODEO_OWNER:-} conf key value
-    conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}/serve.conf"
-    if [[ -z "$o" && -r "$conf" && -f "$conf" ]]; then
-        while IFS='=' read -r key value || [[ -n "$key" ]]; do
-            if [[ "$key" == owner ]]; then
-                o=$value
-                break
-            fi
-        done <"$conf"
-    fi
-    if [[ -z "$o" ]]; then o=$(id -un 2>/dev/null) || o=""; fi
-    [[ -n "$o" && "$o" != *[[:cntrl:]]* ]] || return 1
-    printf '%s\n' "$o"
-}
+# owner_slug / init_names: keep in step with owner_raw and init_names in .devcontainer/codeo-serve.sh (which cannot be sourced
+# here); both read the gh login only.
 # shellcheck disable=SC2329  # called through init_names
 owner_slug() {
     local s
@@ -258,8 +248,7 @@ owner_slug() {
 }
 # init_names: set owner, serve_volume and image the way init_names in codeo-serve.sh does.
 init_names() {
-    local raw
-    raw=$(owner_raw) && owner=$(owner_slug "$raw") || return 1
+    owner=$(owner_slug "$login") || return 1
     serve_volume="codeo-serve-$owner"
     image="codeo-dev:codeo-$owner-home"
 }
@@ -304,10 +293,18 @@ case "$(uname -s)" in
     Linux | Darwin) ;;
     *) need "this must run on a Linux, macOS or WSL2 host" ;;
 esac
-init_names || need "cannot tell who the containers belong to: set CODEO_OWNER"
+command -v gh >/dev/null 2>&1 || need "gh is not installed; install it from https://cli.github.com and run 'gh auth login'"
+login=$(gh api user -q .login 2>/dev/null </dev/null) || login=""
+login=${login//$'\r'/}
+if [[ -z "$login" || "$login" == *[[:space:]]* || "$login" == *[[:cntrl:]]* ]]; then
+    need "gh has no usable login (gh api user printed none); run 'gh auth login' (on a Mac reached over ssh: gh auth login --insecure-storage)"
+fi
+init_names || need "cannot tell who the containers belong to: the GitHub login $login has no letters or digits"
 command -v docker >/dev/null 2>&1 || need "docker is not installed"
 docker info >/dev/null 2>&1 || need "docker does not answer (docker info failed)"
 command -v ssh-keygen >/dev/null 2>&1 || need "ssh-keygen is not installed"
+hostkey=${CODEO_SSHD_KEY:-/etc/ssh/ssh_host_ed25519_key.pub}
+[[ -r "$hostkey" && -f "$hostkey" ]] || need "the host key $hostkey is not readable; install sshd (openssh-server) and start it once so it makes the key"
 docker image inspect "$image" >/dev/null 2>&1 || need "the image $image does not exist; run 'codeo home' once"
 [[ -f "$launch" && -f "$serve_sh" ]] || need "the clone lacks .devcontainer/codeo-serve.sh or scripts/home-launch.sh"
 pass "preconditions"

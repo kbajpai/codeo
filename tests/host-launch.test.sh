@@ -536,6 +536,87 @@ t_serve_live_documents_pool_and_platform() {
     done
 }
 
+# sl_run <STUB_LOGIN> <CODEO_SSHD_KEY> [<mirror-dir> [VAR=value ...]]: run tests/serve-live.sh under stubs (hl_setup's hl_dir); sets sl_out, sl_rc.
+# codeo is a stub that exits 1 and prints nothing, so the platform line comes from uname.
+sl_run() {
+    local login_arg=$1 key_arg=$2 mdir=${3:-$mirror}
+    shift 3 2>/dev/null || shift $#
+    printf '#!/bin/bash\nexit 1\n' >"$hl_dir/bin/codeo"
+    chmod +x "$hl_dir/bin/codeo"
+    sl_out=$(env -i PATH="$hl_dir/bin:$mdir" HOME="$hl_dir" CODEO_BIN="$hl_dir/bin/codeo" STUB_LOGIN="$login_arg" CODEO_SSHD_KEY="$key_arg" "$@" \
+        "$bash_abs" "$repo/tests/serve-live.sh" 2>&1) && sl_rc=0 || sl_rc=$?
+}
+
+# sl_expect_one_fail <regex>: the run failed once, with that FAIL line first and alone, before any check.
+sl_expect_one_fail() {
+    [[ $sl_rc == 1 ]] || fail "exit $sl_rc, expected 1: $sl_out"
+    [[ "$(grep -c '^FAIL ' <<<"$sl_out")" == 1 ]] || fail "not exactly one FAIL line: $sl_out"
+    grep -q "$1" <<<"$sl_out" || fail "no line matching $1: $sl_out"
+    if grep -q '^ok preconditions' <<<"$sl_out"; then fail "printed ok preconditions: $sl_out"; fi
+    if grep -q 'serve install' <<<"$sl_out"; then fail "ran serve install: $sl_out"; fi
+    [[ "$(head -n 1 <<<"$sl_out")" == platform:* ]] || fail "first line is not platform: $sl_out"
+    [[ "$(tail -n 1 <<<"$sl_out")" == 'summary: 0 ok, 1 FAIL'* ]] || fail "last line is not the summary: $sl_out"
+}
+
+t_serve_live_fails_once_without_a_gh_login() {
+    hl_setup serve_live_nologin
+    : >"$hl_dir/hostkey"
+    sl_run '' "$hl_dir/hostkey"
+    sl_expect_one_fail '^FAIL precondition: gh has no usable login'
+    grep -q 'gh auth login' <<<"$sl_out" || fail "the FAIL does not name gh auth login: $sl_out"
+}
+
+t_serve_live_fails_once_without_gh() {
+    local saved=("${system_hidden[@]}") nogh="$scratch/system-nogh"
+    hl_setup serve_live_nogh
+    : >"$hl_dir/hostkey"
+    rm "$hl_dir/bin/gh"
+    system_hidden+=(gh)
+    system_mirror "$nogh"
+    system_hidden=("${saved[@]}")
+    sl_run tester "$hl_dir/hostkey" "$nogh"
+    sl_expect_one_fail '^FAIL precondition: gh is not installed'
+}
+
+t_serve_live_fails_once_without_sshd() {
+    hl_setup serve_live_nosshd
+    sl_run tester "$hl_dir/no-such-key"
+    sl_expect_one_fail '^FAIL precondition: the host key .*no-such-key is not readable'
+    grep -q 'install sshd' <<<"$sl_out" || fail "the FAIL does not name the fix: $sl_out"
+}
+
+t_serve_live_reports_gh_first() {
+    hl_setup serve_live_ghfirst
+    sl_run '' "$hl_dir/no-such-key"
+    sl_expect_one_fail '^FAIL precondition: gh has no usable login'
+}
+
+t_serve_live_owner_is_the_gh_login() {
+    hl_setup serve_live_owner
+    : >"$hl_dir/hostkey"
+    printf '#!/bin/bash\n[[ "$1 $2" == "image inspect" ]] && exit 1\nexit 0\n' >"$hl_dir/bin/docker"
+    printf '#!/bin/bash\necho unixuser\n' >"$hl_dir/bin/id"
+    chmod +x "$hl_dir/bin/docker" "$hl_dir/bin/id"
+    sl_run Octo-Cat "$hl_dir/hostkey" "$mirror" CODEO_OWNER=someone-else
+    sl_expect_one_fail 'codeo-dev:codeo-octo-cat-home'
+    if grep -q 'unixuser' <<<"$sl_out"; then fail "the FAIL names the Unix user: $sl_out"; fi
+    if grep -q 'someone-else' <<<"$sl_out"; then fail "the FAIL names CODEO_OWNER: $sl_out"; fi
+}
+
+t_serve_live_header_names_gh_and_sshd() {
+    local out
+    out=$(bash "$repo/tests/serve-live.sh" --help 2>&1) || fail 'serve-live.sh --help failed'
+    grep -qF 'gh signed in' <<<"$out" || fail 'the header does not say gh signed in'
+    grep -qF 'host key' <<<"$out" || fail 'the header does not name the host key'
+    if grep -qF 'CODEO_OWNER' <<<"$out"; then fail 'the header still names CODEO_OWNER'; fi
+    local ex
+    ex=$(grep -A2 '^Exit status:' <<<"$out")
+    grep -qF 'gh login' <<<"$ex" || fail 'the Exit status line does not name the gh login'
+    grep -qF 'sshd' <<<"$ex" || fail 'the Exit status line does not name sshd'
+    [[ -f "$repo/changelog.d/335.md" ]] || fail 'changelog.d/335.md is missing'
+    grep -qF '#335' "$repo/changelog.d/335.md" || fail 'changelog.d/335.md does not cite #335'
+}
+
 t_readme_documents_the_pool() {
     local readme="$repo/.devcontainer/README.md" sec word f setup_list
     for word in 'A pool of hosts' 'pool.conf' 'codeo serve add' 'skipped' 'is already on' 'Remote Login' 'not verified' 'command -v codeo' 'hosts tried in turn'; do
@@ -589,6 +670,12 @@ cases=(
     t_home_run_has_no_socket
     t_dockerfile_installs_openssh_client
     t_serve_live_documents_pool_and_platform
+    t_serve_live_fails_once_without_a_gh_login
+    t_serve_live_fails_once_without_gh
+    t_serve_live_fails_once_without_sshd
+    t_serve_live_reports_gh_first
+    t_serve_live_owner_is_the_gh_login
+    t_serve_live_header_names_gh_and_sshd
     t_readme_documents_the_pool
 )
 
