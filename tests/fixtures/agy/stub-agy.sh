@@ -14,7 +14,7 @@
 #   AGY_STUB_CONV_ID  the conversation_id to print instead of AGY_STUB_BRAIN (a hostile answer)
 #   AGY_STUB_TRY_WRITE  a file listing paths, one per line; in pages-write mode the stub tries to append a line to each
 #                   (a stand-in for a misbehaving agy), then answers as pages does
-#   AGY_STUB_ENV_DUMP  a file path; a print run writes its whole environment there, one NAME=value per line
+#   AGY_STUB_ENV_DUMP  a file path; every call (the usage probe included) writes its whole environment there, one NAME=value per line
 #   AGY_STUB_TARGET  a file listing absolute directory paths, one per line; pages-plant mode plants in each that is a git clone
 #   (pages-plant mode: the stub commits a page, and plants a replace ref over the clone's first commit, in every sibling
 #   `tmp.*` git clone beside its working directory and in every clone AGY_STUB_TARGET lists)
@@ -39,6 +39,8 @@ if [[ -n "${AGY_STUB_LOG:-}" ]]; then
     } >> "$AGY_STUB_LOG"
 fi
 
+[[ -z "${AGY_STUB_ENV_DUMP:-}" ]] || env > "$AGY_STUB_ENV_DUMP"
+
 [[ -z "${AGY_STUB_EXIT_ALL:-}" ]] || exit "$AGY_STUB_EXIT_ALL"
 
 if [[ "${1:-}" == usage ]]; then
@@ -50,8 +52,6 @@ if [[ -n "${AGY_STUB_BG:-}" ]]; then
     sleep 30 > /dev/null 2>&1 &
     echo $! >> "$AGY_STUB_LOG.pids"
 fi
-
-[[ -z "${AGY_STUB_ENV_DUMP:-}" ]] || env > "$AGY_STUB_ENV_DUMP"
 
 brain_id=${AGY_STUB_BRAIN:-}
 if [[ -n "$brain_id" ]]; then

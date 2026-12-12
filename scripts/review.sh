@@ -111,10 +111,26 @@ settings() {
         "$command" "$model" "$effort" "$timeout" "$repo_context" "${map_repos#ok}"
 }
 
+# agy_env_strip: fill agy_strip with env's -u arguments for everything agy is not handed. agy is not confined, so this
+# is the one list of what its environment never names: codeo's own variables (CODEO_PROJECT_ROOT and CODEO_STATE_DIR hold
+# the repository's absolute path), the session's (CLAUDE_PROJECT_DIR does too), Anthropic's and GitHub's credentials, and
+# OLDPWD (the directory a call started in, which run's cd sets). A named strip, not an allow-list: nothing else is removed.
+agy_strip=()
+agy_env_strip() {
+    agy_strip=(-u OLDPWD -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN)
+    local var
+    while IFS= read -r var; do
+        case "$var" in
+            CODEO_* | CLAUDE_* | ANTHROPIC_*) agy_strip+=(-u "$var") ;;
+        esac
+    done < <(compgen -e)
+}
+
 # status: never fails. The sign-in probe is `agy usage` (exit 0 signed in, 1 signed out, no model
 # call) under timeout 20. A probe that exits non-zero but not by the timeout is read as "no": a
 # command that fails everything cannot be used to review, which is what the answer is for. Only a
-# timeout (124) or a probe that could not run (126, 127) is "unknown", as is an absent command.
+# timeout (124) or a probe that could not run (126, 127) is "unknown", as is an absent command. The probe runs with
+# the same stripped environment as a review (agy_env_strip).
 status() {
     local command model installed=no signin=unknown claude=no rc=0
     # status never fails: a setting that settings refuses reads as its default here.
@@ -126,7 +142,8 @@ status() {
         installed=yes
     fi
     if [[ "$installed" == yes ]]; then
-        timeout 20 "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
+        agy_env_strip
+        env "${agy_strip[@]}" timeout 20 "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
         case "$rc" in
             0) signin=yes ;;
             124 | 126 | 127) signin=unknown ;;
@@ -630,14 +647,8 @@ run() {
     if list_brain > "$brain_before" 2> /dev/null; then
         brain_listed=1
     fi
-    # agy is not confined, so its environment names no codeo variable (CODEO_PROJECT_ROOT and CODEO_STATE_DIR hold the
-    # repository's absolute path) and not the directory this call started in (OLDPWD, which the cd below sets).
-    local -a strip=(-u OLDPWD)
-    local var
-    while IFS= read -r var; do
-        [[ "$var" != CODEO_* ]] || strip+=(-u "$var")
-    done < <(compgen -e)
-    (cd "$scratch" && exec env "${strip[@]}" ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
+    agy_env_strip
+    (cd "$scratch" && exec env "${agy_strip[@]}" ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
     child=$!
     wait "$child" || rc=$?
     # timeout kills only its direct child: end the whole group, so no descendant outlives the call.
