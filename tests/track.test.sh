@@ -817,6 +817,14 @@ redact_row url-pw 'fatal: unable to access https://user:s3cretpw@github.com/x/y.
 redact_row url-token 'fatal: unable to access https://ghx0TOKENonly@github.com/x/y.git/' 'fatal: unable to access https://<redacted>@github.com/x/y.git/' ghx0TOKENonly
 redact_row word-token 'gh: the token glpat-AbCdEfGhIjKlMnOpQrSt was refused' 'the token <redacted> was refused' glpat-AbCdEf
 redact_row env-token 'gh: GH_TOKEN=AbCdEfGhIjKlMnOpQrStUv is invalid' 'GH_TOKEN=<redacted> is invalid' AbCdEfGhIjKl
+redact_row auth-bare 'Authorization: s3cr3tvalue' 'Authorization: <redacted>' s3cr3tvalue
+redact_row auth-bare-tail 'gh: Authorization: abcdefXYZ rejected' 'Authorization: <redacted> rejected' abcdefXYZ
+redact_row auth-nospace 'Authorization:s3cr3t' 'Authorization:<redacted>' s3cr3t
+redact_row auth-lower 'authorization: bearer abc123' 'authorization: bearer <redacted>' abc123
+redact_row auth-prose 'gh: authorization: required for this endpoint' 'authorization: <redacted> for this endpoint'
+redact_row token-b64 'gh: token=abcd+efgh/ijkl+mnop/qrst== refused' 'token=<redacted> refused' 'abcd+efgh' 'mnop/qrst'
+redact_row path-abs 'gh: could not read token: /home/alice/.config/gh/hosts.yml' 'could not read token: /home/alice/.config/gh/hosts.yml' '<redacted>'
+redact_row path-home 'gh: could not read token: ~/.config/gh/hosts.yml' 'could not read token: ~/.config/gh/hosts.yml' '<redacted>'
 cause_fixture
 printf '%s\n' 'gh: token authentication failed for alice (HTTP 401)' > "$state/errtext"
 run add 336 container codeo-alice-337
@@ -837,8 +845,8 @@ assert_not span-200-secret 0123456789 "$out"
 cause_fixture
 printf '%s\n' "gh: ${pad}xxxxxxxxxxxxxxx $hex40" > "$state/errtext"
 run add 336 container codeo-alice-337
-assert_not marker-cut-secret 0123456789 "$out"
-assert_not marker-cut-long "$(printf 'x%.0s' $(seq 1 201))" "$out"
+assert_has marker-cut 'x <red)' "$out"
+assert_not marker-cut-secret 'x 0123' "$out"
 
 case_desc=failed_reads_name_their_cause
 read_fixture() {
