@@ -61,7 +61,8 @@
 #
 # The real-start checks leave codeo-<owner>-<issue> running; remove it yourself with `codeo rm <issue>`.
 #
-# Exit status: 0 every check passed (skips are not failures); 1 a check failed or a precondition is missing;
+# Exit status: 0 every check passed (skips are not failures); 1 a check failed, or a precondition is missing
+# (no usable gh login, sshd not installed: each fails once with one FAIL precondition: line and stops);
 # 2 a usage error.
 set -euo pipefail
 

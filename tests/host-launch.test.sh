@@ -609,6 +609,10 @@ t_serve_live_header_names_gh_and_sshd() {
     grep -qF 'gh signed in' <<<"$out" || fail 'the header does not say gh signed in'
     grep -qF 'host key' <<<"$out" || fail 'the header does not name the host key'
     if grep -qF 'CODEO_OWNER' <<<"$out"; then fail 'the header still names CODEO_OWNER'; fi
+    local ex
+    ex=$(grep -A2 '^Exit status:' <<<"$out")
+    grep -qF 'gh login' <<<"$ex" || fail 'the Exit status line does not name the gh login'
+    grep -qF 'sshd' <<<"$ex" || fail 'the Exit status line does not name sshd'
     [[ -f "$repo/changelog.d/335.md" ]] || fail 'changelog.d/335.md is missing'
     grep -qF '#335' "$repo/changelog.d/335.md" || fail 'changelog.d/335.md does not cite #335'
 }
