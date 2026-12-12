@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3, after the send-back in `qc.md` round 2 (F6 blocking). Q3 answered: a known scheme is kept and the rest of the line after `Authorization:` is redacted. The amended plan is drafted in `.codeo/371/plan-draft.md` and waits for the engineer's approval.
+Round 3 written after the send-back in `qc.md` round 2; the amended plan is approved and left unstaged. Next: `/codeo:implement` (Task 4).
 
 ## Questions
 
@@ -53,15 +53,6 @@ Keep the scheme, redact the rest of the line (the engineer, 2026-12-12, asked in
 - 2026-12-12 — round 3, my calls on the non-blocking findings of `qc.md` round 2, stated in the draft's Decisions. F5 (upper-case `BEARER`): taken, since rule 3 now reads the scheme words in any letter case and rule 2 would otherwise be the odd one out; this settles the `BEARER` half of the `/codeo:triage` note in `qc.md`. F7 (a tab before the value): taken, a tab becomes a space before the other control characters are dropped. F8 (`ssh://git@host`): the behaviour stays (a token is often passed as the user), and the pages' wording is made to say so. F4: unchanged, not taken, for the reason given in round 2. The header's name is matched in any letter case as well.
 - 2026-12-12 — round 3: the candidate program was tried with GNU `sed -E` on the rows of the existing test, QC's lines for F6 and F7, and the usual credential-free lines of `gh`: the secrets are redacted, and the credential-free lines other than the two `Authorization:` prose ones are unchanged.
 
-### Footprint
-
-```
-files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/371.md, docs/plans/2026-12-12-redact-cause-credentials-371.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
-
 ## Outcome
 
 **Plan.** `docs/plans/2026-12-12-redact-cause-credentials-371.md` (left unstaged, approved by the engineer 2026-12-12). Shape: an executable plan with checkbox tasks, no reference doc (a bug fix; the reasoning is in the plan's Decisions).
@@ -89,6 +80,29 @@ sequenced:  none
 
 **agy.** Not asked for this round. No `/codeo:issue` filed; optional `engineering` skills not used.
 
+### Round 3 — 2026-12-12
+(send-back from qc.md round 2)
+
+**Plan.** `docs/plans/2026-12-12-redact-cause-credentials-371.md`, amended in place (left unstaged, approved by the engineer 2026-12-12): the rounds note, the rules table (rules 2 and 3), four round 3 Decisions, four Review Focus lines, and a new Task 4. Tasks 1-3 are marked done. Shape unchanged.
+
+**Decisions.** Q3 (answered by the engineer): after `Authorization:` everything to the end of the line is redacted, with a `Bearer`, `Basic` or `token` scheme word kept, and the header name and the scheme words read in any letter case (F6). Rejected: the next two words, and the whole header with the scheme word. Accepted costs: the text after an `Authorization:` value is lost (an `(HTTP 401)` at the end of that line too), and so is prose after `authorization:`; the 403/404 hint still appears. F5 taken (rule 2 reads `Bearer` in any case). F7 taken (a tab becomes a space before the control characters are dropped). F8 stays as the plan chose it, with the pages' wording made to say it. F4 not taken, as in round 2.
+
+**Tasks.** 4: three changed and nine new rows in `tests/track.test.sh`, the tab step and rules 2 and 3 in the template, stamp 9 to 10 and refresh, the sentence in both pages, the revision in `changelog.d/371.md`, the whole suite.
+
+**Documentation pages the plan changes.** `.devcontainer/README.md`, `docs/home-checkout.md` (the same sentence); `changelog.d/371.md`. No others.
+
+**agy.** Not asked for this round. No `/codeo:issue` filed; optional `engineering` skills not used.
+
+### Footprint
+
+```
+files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/371.md, docs/plans/2026-12-12-redact-cause-credentials-371.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Log
 - 2026-12-12 — planned: docs/plans/2026-12-12-redact-cause-credentials-371.md · cost: codeo 1.1.1 · 8m · fable-5-2 118k in + 1.4M cached / 19k out · sonnet-5-5 119k in + 1.8M cached / 7k out · time: model 4m31s · tools 0m37s · network 0m00s · engineer 3m00s · idle 0m00s · wall 8m08s · on linux-x86_64
 - 2026-12-12 — planned (round 2): docs/plans/2026-12-12-redact-cause-credentials-371.md · cost: codeo 1.1.1 · 5m · fable-5-2 164k in + 1.5M cached / 22k out · sonnet-5-5 157k in + 374k cached / 3k out · time:  · time: model 3m43s · tools 0m27s · network 0m00s · engineer 0m50s · idle 0m00s · wall 5m00s · on linux-x86_64
+- 2026-12-12 — planned (round 3): docs/plans/2026-12-12-redact-cause-credentials-371.md · cost: codeo 1.1.1 · 11m · fable-5-2 294k in + 1.3M cached / 16k out · sonnet-5-5 30k in + 580k cached / 2k out · time:  · time: model 2m36s · tools 0m09s · network 0m00s · engineer 8m50s · idle 0m00s · wall 11m35s · on linux-x86_64
