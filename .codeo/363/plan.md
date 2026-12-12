@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Q1-Q3 are answered; the draft is at `.codeo/363/plan-draft.md` awaiting the engineer's approval.
+Done: the plan is approved and written to `docs/plans/2026-12-12-no-jq-sigpipe-363.md` (unstaged). Q1-Q3 are answered; nothing is open. Next: `/codeo:implement`.
 
 ## Questions
 
@@ -52,6 +52,17 @@ Go with your picks (the engineer, in the conversation, 2026-12-12, "Approved"): 
 - 2026-12-12 — Other workflow in flight: #357 (`feat/357-strip-host-credentials-agy-s`, kbajpai, at `init`, nothing changed yet), so it has no footprint to compare; nothing overlaps so far.
 - 2026-12-12 — No invariants document, no shared environment, no `wiki` module; the `plan/plan-shape`, `plan/proof-of-done` and `plan/wiki-rules` overlay points do not exist (exit 3). Output shape: a plan under `docs/plans/`, no reference doc.
 
+## Outcome
+
+
+Plan: `docs/plans/2026-12-12-no-jq-sigpipe-363.md` (unstaged, for the engineer to commit). Shape: an executable plan under `docs/plans/`, no reference doc.
+
+**Decisions.** Q1: the four no-jq statements build the JSON first and pass it to the hook as a here-string; `hooks/home-guard.sh` is not changed. Q2: the `hook()` helper takes the same fix (one line, same file). Q3: a `jq` that sleeps 0.1 s is the red/green proof, kept outside the repository; the 100-run repeat (8 at a time, 2 CPUs) is the final check. Rejected: shielding the producer with `|| true`; making the hook read stdin; a permanent slow-jq test; a static scanner rule.
+
+**Cause.** Without `jq` (and under `CODEO_HOME_EDITS=allow`) the hook exits without reading stdin, so the producer dies of SIGPIPE and `pipefail` reports 141; line 434 had no `|| rc=$?`, which ended the file silently.
+
+**Documentation.** `CONTRIBUTING.md` (Tests), one sentence; `changelog.d/363.md`. No `docs/` page and no wiki page moves.
+
 ### Footprint
 
 ```
@@ -61,10 +72,7 @@ exclusive:   none
 sequenced:   none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-12 — Q1-Q3 raised · cost: codeo 1.1.1 · 4m · fable-5-2 81k in + 592k cached / 10k out · time: model 1m37s · tools 2m26s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m03s · on linux-x86_64
+- 2026-12-12 — planned: docs/plans/2026-12-12-no-jq-sigpipe-363.md · cost: codeo 1.1.1 · 13m · fable-5-2 86k in + 694k cached / 11k out · sonnet-5-5 94k in + 680k cached / 9k out · time: model 2m58s · tools 2m44s · network 0m00s · engineer 7m32s · idle 0m00s · wall 13m14s · on linux-x86_64
