@@ -1,7 +1,11 @@
 # Development image: Ubuntu with git, jq, gh and Claude Code, running as the non-root user dev. It is
 # stack-neutral on purpose: no language runtimes, SDKs or cloud CLIs. Add yours in the "Project toolchain"
 # section below, and nowhere else, so an update of this template stays a small diff.
-FROM ubuntu:26.04
+# Every download outside the "Project toolchain" section is pinned and checked: the pins are the ARG lines (UBUNTU_DIGEST, GH_APT_FINGERPRINTS, ...). What you add there is yours to pin and check.
+# Overriding one with --build-arg is only for proving that a build fails when a pin is wrong; never to move a pin.
+# To move a pin, change the ARG line itself.
+ARG UBUNTU_DIGEST=sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+FROM ubuntu:26.04@${UBUNTU_DIGEST}
 
 ARG USERNAME=dev
 ARG USER_UID=1000
@@ -15,10 +19,13 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # gh comes from GitHub's own apt repository; Ubuntu's package lags behind.
+ARG GH_APT_FINGERPRINTS=2C6106201985B60E6C7AC87323F3D4EA75716059,7F38BBB59D064DBCB3D84D725612B36462313325
 RUN install -d -m 0755 /etc/apt/keyrings \
-    && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-        -o /etc/apt/keyrings/githubcli-archive-keyring.gpg \
-    && chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+    && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg -o /tmp/gh-keyring.gpg \
+    && fp="$(gpg --show-keys --with-colons /tmp/gh-keyring.gpg | awk -F: '$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}' | LC_ALL=C sort | paste -sd,)" \
+    && { [ "$fp" = "${GH_APT_FINGERPRINTS}" ] || { echo "gh keyring: fingerprints are ${fp}, expected ${GH_APT_FINGERPRINTS}" >&2; exit 1; }; } \
+    && install -m 0644 /tmp/gh-keyring.gpg /etc/apt/keyrings/githubcli-archive-keyring.gpg \
+    && rm -f /tmp/gh-keyring.gpg \
     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
         > /etc/apt/sources.list.d/github-cli.list \
     && apt-get update \
@@ -94,16 +101,44 @@ ENV CLAUDE_CONFIG_DIR=/home/${USERNAME}/.claude \
     PATH=/home/${USERNAME}/.local/bin:${PATH} \
     LANG=en_US.UTF-8
 
-# Claude Code is left to update itself in a running container. The installer's first run writes state
+# Claude Code is left to update itself in a running container, and so is agy. The installer's first run writes state
 # (including a machine id) into the config directory; keep only settings.json so none of it is baked in.
-# The final claude --version fails the build if the download did not install anything (a failed curl
-# piped into bash exits 0 under /bin/sh).
-RUN curl -fsSL https://claude.ai/install.sh | bash -s latest \
+# Each download is pinned by version and checked against a recorded checksum before it runs. The last step, `claude install`,
+# is what claude.ai/install.sh ran as it stood on 2026-12-11. The final claude --version fails the build if nothing installed.
+ARG CLAUDE_VERSION=2.1.346
+ARG CLAUDE_SHA256_AMD64=b76dfbed1b73751a5485bb8d44ea15325854909ac82010a77143b6210c220d06
+ARG CLAUDE_SHA256_ARM64=da5e5a2b886c5d1322ceaeb7f187007f7fb43bed5420e570d8de7f136d2f9efb
+RUN case "$(dpkg --print-architecture)" in \
+        amd64) arch=x64; sum="${CLAUDE_SHA256_AMD64}" ;; \
+        arm64) arch=arm64; sum="${CLAUDE_SHA256_ARM64}" ;; \
+        *) echo "no pinned Claude Code build for $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "https://downloads.claude.ai/claude-code-releases/${CLAUDE_VERSION}/linux-${arch}/claude" -o /tmp/claude \
+    && echo "${sum}  /tmp/claude" | sha256sum -c - \
+    && chmod +x /tmp/claude \
+    && /tmp/claude install "${CLAUDE_VERSION}" \
+    && rm -f /tmp/claude \
     && find "${CLAUDE_CONFIG_DIR}" -mindepth 1 -maxdepth 1 ! -name settings.json -exec rm -rf {} + \
     && claude --version
 
 # agy (the Antigravity CLI) is optional: it is the second reviewer /codeo:qc, plan, issue and triage can use. The image installs
 # it so an engineer can sign in later; signing in is never required, and codeo reviews with Claude alone without it. It lands in
-# dev's ~/.local/bin, on PATH above. The installer checks the download's SHA512; the final agy --version fails the build if
-# nothing was installed (a failed curl piped into bash exits 0 under /bin/sh).
-RUN curl -fsSL https://antigravity.google/cli/install.sh | bash && agy --version
+# dev's ~/.local/bin, on PATH above. The download is checked against its recorded SHA512 before it is unpacked; `agy install` is
+# the last step of antigravity.google/cli/install.sh as it stood on 2026-12-11. The final agy --version fails the build if
+# nothing was installed.
+ARG AGY_URL_AMD64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/linux-x64/cli_linux_x64.tar.gz
+ARG AGY_SHA512_AMD64=c1a8daa2fba8a7e03d2281c524bf48ff8f76d83d8f91b8dda24d9638b913eed3c98a83bc7b2d3e46ca285ce908bc363ac0d04332a37b53ffa24bab989f892c26
+ARG AGY_URL_ARM64=https://storage.googleapis.com/antigravity-public/antigravity-cli/1.5.29-4984632496750592/linux-arm/cli_linux_arm64.tar.gz
+ARG AGY_SHA512_ARM64=040fbdca9f8baac95744e03d5861229745861d694ef59c5c52d24b9fc430e31f99f3a355debac8692dde8a9f260e2a85842c9611d0df4dc52cf92149b3ec1b3b
+RUN case "$(dpkg --print-architecture)" in \
+        amd64) url="${AGY_URL_AMD64}"; sum="${AGY_SHA512_AMD64}" ;; \
+        arm64) url="${AGY_URL_ARM64}"; sum="${AGY_SHA512_ARM64}" ;; \
+        *) echo "no pinned agy build for $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac \
+    && curl -fsSL "${url}" -o /tmp/agy.tar.gz \
+    && echo "${sum}  /tmp/agy.tar.gz" | sha512sum -c - \
+    && tar -xzf /tmp/agy.tar.gz -C /tmp antigravity \
+    && install -D -m 0755 /tmp/antigravity "/home/${USERNAME}/.local/bin/agy" \
+    && rm -f /tmp/agy.tar.gz /tmp/antigravity \
+    && { agy install || true; } \
+    && agy --version

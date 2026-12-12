@@ -1,0 +1,502 @@
+#!/usr/bin/env bash
+# Exercises tools/pins.sh check and refresh (no network: a stub curl) on scratch copies of the three real Dockerfiles.
+#
+#   pins.test.sh
+#       Exits non-zero and names the failing cases; prints "all cases passed" otherwise.
+set -euo pipefail
+
+plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+pins="$plugin_root/tools/pins.sh"
+template=templates/containers/.devcontainer/Dockerfile
+dockerfiles=("$template" .devcontainer/Dockerfile examples/csharp-angular/.devcontainer/Dockerfile)
+pin_names=(UBUNTU_DIGEST GH_APT_FINGERPRINTS CLAUDE_VERSION CLAUDE_SHA256_AMD64 CLAUDE_SHA256_ARM64
+    AGY_URL_AMD64 AGY_SHA512_AMD64 AGY_URL_ARM64 AGY_SHA512_ARM64)
+
+scratch_base=$(mktemp -d)
+cleanup() { rm -rf "$scratch_base"; }
+trap cleanup EXIT
+
+failures=0
+case_desc=
+fail() { echo "FAIL: $case_desc — $*"; failures=$((failures + 1)); }
+assert_eq() {
+    local label=$1 want=$2 got=$3
+    [[ $want == "$got" ]] || fail "$label: want [$want] got [$got]"
+}
+assert_not_contains() {
+    local label=$1 needle=$2 haystack=$3
+    [[ $haystack != *"$needle"* ]] || fail "$label: unwanted substring [$needle] in [$haystack]"
+}
+assert_contains() {
+    local label=$1 needle=$2 haystack=$3
+    [[ $haystack == *"$needle"* ]] || fail "$label: want substring [$needle] in [$haystack]"
+}
+
+assert_line() {
+    local label=$1 a=$2 b=$3 haystack=$4 l
+    while IFS= read -r l; do [[ $l == *"$a"* && $l == *"$b"* ]] && return 0; done <<<"$haystack"
+    fail "$label: no one line holds [$a] and [$b] in [$haystack]"
+}
+
+counter=0
+# A scratch PINS_ROOT holding the three real Dockerfiles at their relative paths; prints its path.
+scratch_root() {
+    local dir f
+    counter=$((counter + 1))
+    dir="$scratch_base/root$counter"
+    for f in "${dockerfiles[@]}"; do
+        mkdir -p "$dir/$(dirname "$f")"
+        cp "$plugin_root/$f" "$dir/$f"
+    done
+    echo "$dir"
+}
+
+# run_check <root> [args...]: sets status, out (stdout), err (stderr).
+status=0 out="" err=""
+run_check() {
+    local root=$1; shift
+    status=0
+    out=$(PINS_ROOT="$root" bash "$pins" "$@" 2>"$scratch_base/err") || status=$?
+    err=$(<"$scratch_base/err")
+}
+# Insert the given line before the toolchain section's start marker, or after it when $3 is "inside".
+add_line() {
+    local file=$1 line=$2 where=${3:-above} marker='^# ---- Project toolchain'
+    if [[ $where == inside ]]; then
+        sed -i "/$marker/a $line" "$file"
+    else
+        sed -i "/$marker/i $line" "$file"
+    fi
+}
+
+case_desc=check_passes_on_this_repository
+status=0
+out=$(cd "$plugin_root" && bash tools/pins.sh check 2>&1) || status=$?
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+
+case_desc=check_names_each_missing_pin
+for name in "${pin_names[@]}"; do
+    root=$(scratch_root)
+    sed -i "/^ARG $name=/d" "$root/$template"
+    run_check "$root" check
+    assert_eq "$name status" 1 "$status"
+    assert_line "$name path and name" "$template" "$name" "$out"
+done
+
+case_desc=check_names_a_malformed_pin
+for name in UBUNTU_DIGEST GH_APT_FINGERPRINTS AGY_URL_AMD64; do
+    root=$(scratch_root)
+    sed -i "s|^ARG $name=.*|ARG $name=x|" "$root/$template"
+    run_check "$root" check
+    assert_eq "$name status" 1 "$status"
+    assert_line "$name path and name" "$template" "$name" "$out"
+done
+fp_a=2C6106201985B60E6C7AC87323F3D4EA75716059
+fp_b=7F38BBB59D064DBCB3D84D725612B36462313325
+for list in "$fp_b,$fp_a" "$fp_a,$fp_a"; do
+    root=$(scratch_root)
+    for f in "${dockerfiles[@]}"; do sed -i "s|^ARG GH_APT_FINGERPRINTS=.*|ARG GH_APT_FINGERPRINTS=$list|" "$root/$f"; done
+    run_check "$root" check
+    assert_eq "[$list] status" 1 "$status"
+    assert_line "[$list] path and name" "$template" GH_APT_FINGERPRINTS "$out"
+done
+
+case_desc=check_names_a_pin_that_differs_between_files
+root=$(scratch_root)
+sed -i 's|^ARG CLAUDE_VERSION=.*|ARG CLAUDE_VERSION=9.9.9|' "$root/examples/csharp-angular/.devcontainer/Dockerfile"
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "name" CLAUDE_VERSION "$out"
+assert_contains "template path" "$template" "$out"
+assert_contains "example path" examples/csharp-angular/.devcontainer/Dockerfile "$out"
+
+case_desc=check_refuses_an_installer_piped_into_a_shell
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://example.test/i.sh | bash'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "path" "$template" "$out"
+assert_contains "message" "pipes curl or wget into a shell" "$out"
+
+case_desc=check_refuses_a_download_with_no_check
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://example.test/x -o /tmp/x'
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "path" "$template" "$out"
+assert_contains "message" "is not checked" "$out"
+assert_not_contains "message" "pipes curl" "$out"
+
+case_desc=check_finds_curl_and_wget_in_any_command_position
+shapes=(
+    'RUN if true; then curl -fsSL https://e.test/x -o /tmp/x; fi'
+    'RUN echo a | xargs curl -O'
+    'RUN FOO=1 curl -O https://e.test/x'
+    'RUN sh -c "curl -O https://e.test/x"'
+    'RUN env curl -O https://e.test/x'
+    'RUN time wget https://e.test/x'
+    "RUN bash -c 'curl -O https://e.test/x'"
+    'RUN if false; then true; else curl -O https://e.test/x; fi'
+)
+for shape in "${shapes[@]}"; do
+    root=$(scratch_root)
+    add_line "$root/$template" "$shape"
+    run_check "$root" check
+    assert_eq "[$shape] status" 1 "$status"
+    assert_line "[$shape] path and message" "$template" "is not checked" "$out"
+done
+root=$(scratch_root)
+add_line "$root/$template" 'RUN if true; then curl -fsSL https://e.test/x | bash; fi'
+run_check "$root" check
+assert_eq "pipe in an if: status" 1 "$status"
+assert_contains "pipe in an if: message" "pipes curl or wget into a shell" "$out"
+
+case_desc=check_accepts_curl_as_an_apt_package_name
+root=$(scratch_root)
+add_line "$root/$template" 'RUN apt-get install -y --no-install-recommends ca-certificates curl git \
+    && rm -rf /var/lib/apt/lists/*'
+run_check "$root" check
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+
+case_desc=check_ignores_the_toolchain_section
+root=$(scratch_root)
+add_line "$root/$template" 'RUN curl -fsSL https://example.test/i.sh | bash' inside
+add_line "$root/$template" 'RUN curl -fsSL https://example.test/x -o /tmp/x' inside
+run_check "$root" check
+assert_eq "status" 0 "$status"
+assert_eq "output" "" "$out"
+
+case_desc=check_wants_the_from_line_to_use_the_digest_arg
+root=$(scratch_root)
+sed -i 's|^FROM .*|FROM ubuntu:26.04|' "$root/$template"
+run_check "$root" check
+assert_eq "status" 1 "$status"
+assert_contains "path" "$template" "$out"
+
+case_desc=the_fingerprint_pipeline_is_the_same_text_in_the_dockerfile_and_the_tool
+# shellcheck disable=SC2016 # the awk program is literal text
+awk_program='awk -F: '\''$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}'\'
+grep -qF -- "$awk_program" "$pins" || fail "awk program missing from tools/pins.sh"
+grep -qF -- "$awk_program" "$plugin_root/$template" || fail "awk program missing from the template Dockerfile"
+
+case_desc=bad_calls_exit_2
+root=$(scratch_root)
+for args in "" "frob" "check extra"; do
+    # shellcheck disable=SC2086 # the words of $args are the arguments
+    run_check "$root" $args
+    assert_eq "[$args] status" 2 "$status"
+    [[ $err == *"usage: pins.sh"* ]] || fail "[$args] no usage line on stderr: [$err]"
+done
+
+case_desc=refresh_fixtures_are_built_offline
+# A stub curl first on PATH: it reads $PINS_FIXTURES/<last argument with every non-alphanumeric character as _>.
+stub_bin="$scratch_base/bin"
+mkdir -p "$stub_bin"
+cat > "$stub_bin/curl" <<'STUB'
+#!/usr/bin/env bash
+out="" url=""
+args=("$@")
+for ((i = 0; i < ${#args[@]}; i++)); do
+    [[ ${args[i]} == -o ]] && out=${args[i + 1]}
+    url=${args[i]}
+done
+echo "$url" >> "$PINS_LOG"
+echo "$*" >> "$PINS_LOG.args"
+fixture="$PINS_FIXTURES/${url//[^[:alnum:]]/_}"
+[[ -f $fixture ]] || exit 22
+if [[ -n $out ]]; then cat "$fixture" > "$out"; else cat "$fixture"; fi
+STUB
+chmod +x "$stub_bin/curl"
+
+keygnupg="$scratch_base/gnupg-fixture"
+mkdir -m 700 "$keygnupg"
+key_a="$scratch_base/key-a.gpg"
+GNUPGHOME=$keygnupg gpg --batch --quiet --pinentry-mode loopback --passphrase '' \
+    --quick-gen-key 'pins-test <t@example.test>' ed25519 sign never 2>/dev/null
+GNUPGHOME=$keygnupg gpg --batch --export > "$key_a"
+fixture_fp=$(GNUPGHOME=$keygnupg gpg --batch --with-colons --fingerprint | awk -F: '$1=="fpr"{print $10; exit}')
+assert_eq "fixture fingerprint length" 40 "${#fixture_fp}"
+
+claude_amd=$(printf 'a%.0s' {1..64})
+claude_arm=$(printf 'b%.0s' {1..64})
+agy_amd=$(printf 'c%.0s' {1..128})
+agy_arm=$(printf 'd%.0s' {1..128})
+agy_url_amd=https://storage.googleapis.com/antigravity-public/antigravity-cli/7.7.7-1/linux-x64/cli_linux_x64.tar.gz
+agy_url_arm=https://storage.googleapis.com/antigravity-public/antigravity-cli/7.7.7-1/linux-arm/cli_linux_arm64.tar.gz
+
+# fixture_name <url>: the fixture file name for a url.
+fixture_name() { local u=$1; echo "${u//[^[:alnum:]]/_}"; }
+# make_fixtures <dir>: a complete, consistent set of vendor answers.
+make_fixtures() {
+    local d=$1 tag=${2:-24.04} base=https://downloads.claude.ai/claude-code-releases
+    local m=https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests
+    mkdir -p "$d"
+    echo '{"token":"tok"}' > "$d/$(fixture_name 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/ubuntu:pull')"
+    echo '{"schemaVersion":2,"manifests":[{"platform":{"architecture":"amd64"}},{"platform":{"architecture":"arm64"}}]}' \
+        > "$d/$(fixture_name "https://registry-1.docker.io/v2/library/ubuntu/manifests/$tag")"
+    echo 9.9.9 > "$d/$(fixture_name "$base/latest")"
+    printf '{"platforms":{"linux-x64":{"checksum":"%s"},"linux-arm64":{"checksum":"%s"}}}\n' "$claude_amd" "$claude_arm" \
+        > "$d/$(fixture_name "$base/9.9.9/manifest.json")"
+    printf '{"version":"7.7.7","url":"%s","sha512":"%s"}\n' "$agy_url_amd" "$agy_amd" > "$d/$(fixture_name "$m/linux_amd64.json")"
+    printf '{"version":"7.7.7","url":"%s","sha512":"%s"}\n' "$agy_url_arm" "$agy_arm" > "$d/$(fixture_name "$m/linux_arm64.json")"
+    cp "$key_a" "$d/$(fixture_name https://cli.github.com/packages/githubcli-archive-keyring.gpg)"
+}
+fx_registry=$(fixture_name 'https://registry-1.docker.io/v2/library/ubuntu/manifests/24.04')
+fx_claude=$(fixture_name https://downloads.claude.ai/claude-code-releases/9.9.9/manifest.json)
+fx_agy_amd=$(fixture_name https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json)
+fx_agy_arm=$(fixture_name https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_arm64.json)
+
+# run_refresh <root> <fixtures> [args...]: refresh with the stub curl first on PATH; sets status, out, err, urls (what was fetched).
+urls="" curl_args=""
+run_refresh() {
+    local root=$1 fx=$2; shift 2
+    : > "$scratch_base/urls"; : > "$scratch_base/urls.args"
+    status=0
+    out=$(PATH="$stub_bin:$PATH" PINS_FIXTURES=$fx PINS_LOG="$scratch_base/urls" PINS_ROOT="$root" \
+        bash "$pins" refresh "$@" 2>"$scratch_base/err") || status=$?
+    err=$(<"$scratch_base/err")
+    urls=$(<"$scratch_base/urls") curl_args=$(<"$scratch_base/urls.args")
+}
+# tree_sum <root>: one checksum over the three files.
+tree_sum() { (cd "$1" && sha256sum "${dockerfiles[@]}" | sha256sum); }
+# set_tag <root>: the tag in all three files becomes 24.04, since the fixtures answer for that tag.
+set_tag() { local f; for f in "${dockerfiles[@]}"; do sed -i "s|^FROM ubuntu:[^@]*@|FROM ubuntu:${2:-24.04}@|" "$1/$f"; done; }
+
+case_desc=refresh_rewrites_every_pin_in_all_three_files
+root=$(scratch_root); fx="$scratch_base/fx1"; make_fixtures "$fx"; set_tag "$root"
+run_refresh "$root" "$fx" --accept-key
+assert_eq "status ($err)" 0 "$status"
+registry_digest="sha256:$(sha256sum "$fx/$fx_registry" | cut -d' ' -f1)"
+want=("$registry_digest" "$fixture_fp" 9.9.9 "$claude_amd" "$claude_arm" "$agy_url_amd" "$agy_amd" "$agy_url_arm" "$agy_arm")
+for f in "${dockerfiles[@]}"; do
+    for i in "${!pin_names[@]}"; do
+        got=$(grep "^ARG ${pin_names[i]}=" "$root/$f" || true)
+        assert_eq "$f ${pin_names[i]}" "ARG ${pin_names[i]}=${want[i]}" "$got"
+    done
+done
+for name in "${pin_names[@]}"; do assert_line "$name printed" "$name" "->" "$out"; done
+status=0
+chk=$(PINS_ROOT="$root" bash "$pins" check 2>&1) || status=$?
+assert_eq "check status ($chk)" 0 "$status"
+
+case_desc=refresh_twice_reports_unchanged
+before=$(tree_sum "$root")
+run_refresh "$root" "$fx"
+assert_eq "status ($out $err)" 0 "$status"
+assert_eq "unchanged lines" 9 "$(grep -c ' unchanged$' <<<"$out")"
+assert_eq "files" "$before" "$(tree_sum "$root")"
+
+case_desc=refresh_stops_on_a_changed_key_set_without_accept_key
+root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")
+run_refresh "$root" "$fx"
+assert_eq "status" 1 "$status"
+assert_eq "files" "$before" "$(tree_sum "$root")"
+assert_contains "new set" "$fixture_fp" "$out"
+assert_contains "old set" "$fp_a,$fp_b" "$out"
+assert_contains "flag" "--accept-key" "$out"
+
+case_desc=refresh_writes_nothing_when_any_fetch_fails
+root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")
+fx2="$scratch_base/fx2"; make_fixtures "$fx2"; rm -f "${fx2:?}/${fx_agy_arm:?}"
+run_refresh "$root" "$fx2" --accept-key
+assert_eq "status" 1 "$status"
+assert_eq "files" "$before" "$(tree_sum "$root")"
+assert_not_contains "no change lines" "->" "$out"
+assert_contains "names the fault" "pins:" "$out"
+
+# refuse_case <mutation function, called with the fixture dir> <text the output must hold>
+refuse_case() {
+    local fxr="$scratch_base/fxr"
+    rm -rf "${fxr:?}"; make_fixtures "$fxr"
+    root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")
+    "$1" "$fxr"
+    run_refresh "$root" "$fxr" --accept-key
+    assert_eq "status" 1 "$status"
+    assert_eq "files" "$before" "$(tree_sum "$root")"
+    assert_eq "one pins: line" 1 "$(grep -c '^pins:' <<<"$out")"
+    assert_not_contains "no change lines" "->" "$out"
+    assert_contains "message" "$2" "$out"
+}
+mut_agy_url() { sed -i 's|storage.googleapis.com|evil.example.test|' "$1/$fx_agy_amd"; }
+mut_claude_sum() { sed -i 's|"checksum":"a*"|"checksum":"xyz"|' "$1/$fx_claude"; }
+mut_single_arch() { echo '{"schemaVersion":2,"config":{},"layers":[]}' > "$1/$fx_registry"; }
+mut_agy_version() { sed -i 's|"version":"7.7.7"|"version":"8.8.8"|' "$1/$fx_agy_arm"; }
+case_desc=refresh_refuses_an_agy_url_outside_google_storage;          refuse_case mut_agy_url "storage.googleapis.com"
+case_desc=refresh_refuses_a_claude_checksum_that_is_not_64_hex;       refuse_case mut_claude_sum "64-hex checksum"
+case_desc=refresh_refuses_a_single_architecture_registry_manifest;    refuse_case mut_single_arch "multi-architecture"
+case_desc=refresh_refuses_agy_manifests_that_disagree_on_the_version; refuse_case mut_agy_version "disagree"
+
+case_desc=refresh_flags_a_new_checksum_under_the_same_version
+root=$(scratch_root); set_tag "$root"
+fx3="$scratch_base/fx3"; make_fixtures "$fx3"
+run_refresh "$root" "$fx3" --accept-key
+assert_eq "first status" 0 "$status"
+changed_sum=$(printf 'e%.0s' {1..64})
+sed -i "s|\"linux-x64\":{\"checksum\":\"[0-9a-f]*\"|\"linux-x64\":{\"checksum\":\"$changed_sum\"|" "$fx3/$fx_claude"
+run_refresh "$root" "$fx3"
+assert_eq "status ($out)" 0 "$status"
+assert_line "flagged" "CLAUDE_SHA256_AMD64 $claude_amd -> $changed_sum" "CHANGED under the same version" "$out"
+assert_eq "other pins unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
+
+case_desc=refresh_keeps_the_ubuntu_tag_and_sends_the_registry_headers
+root=$(scratch_root); set_tag "$root" 25.10; fx4="$scratch_base/fx4"; make_fixtures "$fx4" 25.10
+run_refresh "$root" "$fx4" --accept-key
+assert_eq "status ($out)" 0 "$status"
+assert_contains "registry url" "https://registry-1.docker.io/v2/library/ubuntu/manifests/25.10" "$urls"
+assert_contains "bearer token" "Authorization: Bearer tok" "$curl_args"
+assert_contains "accept header" "Accept: application/vnd.oci.image.index.v1+json" "$curl_args"
+assert_contains "tag kept in the file" "FROM ubuntu:25.10@" "$(grep '^FROM' "$root/$template")"
+
+case_desc=refresh_flags_a_new_agy_checksum_under_the_same_version
+root=$(scratch_root); set_tag "$root"
+fx5="$scratch_base/fx5"; make_fixtures "$fx5"
+run_refresh "$root" "$fx5" --accept-key
+assert_eq "first status" 0 "$status"
+changed_agy=$(printf 'f%.0s' {1..128})
+sed -i "s|\"sha512\":\"[0-9a-f]*\"|\"sha512\":\"$changed_agy\"|" "$fx5/$fx_agy_amd"
+run_refresh "$root" "$fx5"
+assert_eq "status ($out)" 0 "$status"
+assert_line "flagged" "AGY_SHA512_AMD64 $agy_amd -> $changed_agy" "CHANGED under the same version" "$out"
+assert_eq "other pins unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
+
+# fetch_fails_case <fixture file name to remove> <text naming what could not be fetched>
+fetch_fails_case() {
+    local fxf="$scratch_base/fxf"
+    rm -rf "${fxf:?}"; make_fixtures "$fxf"; rm -f "${fxf:?}/${1:?}"
+    root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")
+    run_refresh "$root" "$fxf" --accept-key
+    assert_eq "status" 1 "$status"
+    assert_eq "files" "$before" "$(tree_sum "$root")"
+    assert_eq "exactly one pins: line, nothing else ($out)" 1 "$(grep -c '' <<<"$out")"
+    assert_contains "names the fetch" "pins: cannot fetch" "$out"
+    assert_contains "names what" "$2" "$out"
+}
+case_desc=refresh_names_a_failed_latest_fetch
+fetch_fails_case "$(fixture_name https://downloads.claude.ai/claude-code-releases/latest)" "claude-code-releases/latest"
+case_desc=refresh_names_a_failed_registry_token_fetch
+fetch_fails_case "$(fixture_name 'https://auth.docker.io/token?service=registry.docker.io&scope=repository:library/ubuntu:pull')" "auth.docker.io"
+
+case_desc=refresh_repairs_a_file_that_disagrees_with_the_vendor_and_the_template
+root=$(scratch_root); set_tag "$root"
+fx6="$scratch_base/fx6"; make_fixtures "$fx6"
+run_refresh "$root" "$fx6" --accept-key
+assert_eq "first status" 0 "$status"
+example=examples/csharp-angular/.devcontainer/Dockerfile
+sed -i 's|^ARG CLAUDE_VERSION=.*|ARG CLAUDE_VERSION=1.0.0|' "$root/$example"
+status=0; chk=$(PINS_ROOT="$root" bash "$pins" check 2>&1) || status=$?
+assert_eq "check sees the disagreement" 1 "$status"
+run_refresh "$root" "$fx6"
+assert_eq "status ($out)" 0 "$status"
+assert_line "repair line" "CLAUDE_VERSION 1.0.0 -> 9.9.9" "" "$out"
+assert_eq "the others stay unchanged" 8 "$(grep -c ' unchanged$' <<<"$out")"
+status=0; chk=$(PINS_ROOT="$root" bash "$pins" check 2>&1) || status=$?
+assert_eq "check after repair ($chk)" 0 "$status"
+
+case_desc=refresh_refuses_when_a_non_template_file_lacks_an_arg_line
+root=$(scratch_root); set_tag "$root"
+sed -i '/^ARG AGY_URL_ARM64=/d' "$root/$example"
+before=$(tree_sum "$root")
+run_refresh "$root" "$fx6" --accept-key
+assert_eq "status" 1 "$status"
+assert_eq "files" "$before" "$(tree_sum "$root")"
+assert_line "names file and pin" "$example" "AGY_URL_ARM64" "$out"
+assert_not_contains "no change lines" "->" "$out"
+
+case_desc=refresh_reports_a_failed_write_and_leaves_no_temp_files
+# Three renames cannot be one atomic step: the guarantee is that every file is complete (never half-rewritten), that a
+# failed move is reported loudly, and that no temp file is left behind. This mv fails on its second call.
+root=$(scratch_root); set_tag "$root"
+mvfail="$scratch_base/mvfail"; mkdir -p "$mvfail"; real_mv=$(command -v mv)
+cat > "$mvfail/mv" <<STUB
+#!/usr/bin/env bash
+n=\$(cat "$scratch_base/mvcount" 2>/dev/null || echo 0)
+echo \$((n + 1)) > "$scratch_base/mvcount"
+[[ \$n -ge 1 ]] && exit 1
+exec "$real_mv" "\$@"
+STUB
+chmod +x "$mvfail/mv"
+: > "$scratch_base/mvcount"
+fx7="$scratch_base/fx7"; make_fixtures "$fx7"
+status=0
+out=$(PATH="$mvfail:$stub_bin:$PATH" PINS_FIXTURES=$fx7 PINS_LOG="$scratch_base/urls" PINS_ROOT="$root" \
+    bash "$pins" refresh --accept-key 2>&1) || status=$?
+assert_eq "status" 1 "$status"
+assert_contains "loud" "pins: " "$out"
+assert_not_contains "no change lines printed" "->" "$out"
+assert_eq "only the three files remain" 3 "$(find "$root" -type f | wc -l)"
+for f in "${dockerfiles[@]}"; do
+    for name in "${pin_names[@]}"; do
+        pin_line=$(grep -c "^ARG $name=" "$root/$f" || true)
+        assert_eq "$f $name complete" 1 "$pin_line"
+    done
+done
+
+
+case_desc=refresh_needs_its_tools
+root=$(scratch_root); set_tag "$root"; before=$(tree_sum "$root")
+nojq="$scratch_base/nojq"; mkdir -p "$nojq"
+for t in bash cat cp cut dirname grep gpg head mktemp mv paste rm sort sha256sum awk; do ln -sf "$(command -v "$t")" "$nojq/$t"; done
+ln -sf "$stub_bin/curl" "$nojq/curl"
+status=0
+out=$(PATH="$nojq" PINS_ROOT="$root" "$(command -v bash)" "$pins" refresh 2>&1) || status=$?
+assert_eq "status" 1 "$status"
+assert_contains "message" "pins: needs jq" "$out"
+assert_eq "files" "$before" "$(tree_sum "$root")"
+
+case_desc=refresh_bad_calls_exit_2
+root=$(scratch_root)
+for args in "--frob" "extra" "--accept-key extra"; do
+    # shellcheck disable=SC2086 # the words of $args are the arguments
+    run_check "$root" refresh $args
+    assert_eq "[$args] status" 2 "$status"
+    [[ $err == *"usage: pins.sh"* ]] || fail "[$args] no usage line on stderr: [$err]"
+done
+
+# section <file> <heading line prefix>: prints the lines from the heading to the next "## " heading.
+doc_section() { awk -v h="$2" 'index($0, h) == 1 {on=1; print; next} on && /^## / {exit} on' "$plugin_root/$1"; }
+
+case_desc=installing_md_lists_only_what_is_still_unverified
+sec=$(doc_section docs/installing.md "## What is downloaded and not verified")
+rows=$(grep '^|' <<<"$sec" || true)
+for s in 'FROM ubuntu:26.04' 'claude.ai/install.sh' 'antigravity.google/cli/install.sh' 'apt key'; do
+    assert_not_contains "rows" "$s" "$rows"
+done
+for s in 'update themselves' 'apt' 'SHA256SUMS'; do
+    assert_contains "rows" "$s" "$rows"
+done
+assert_not_contains "section" "Pinning the rest is a separate piece of work" "$sec"
+
+case_desc=installing_md_says_what_is_pinned
+sec=$(awk 'index($0, "What is pinned") == 1 {on=1} on && /^## / {exit} on' "$plugin_root/docs/installing.md")
+for s in UBUNTU_DIGEST GH_APT_FINGERPRINTS CLAUDE_VERSION 'tools/pins.sh refresh' '```mermaid'; do
+    assert_contains "pinned section" "$s" "$sec"
+done
+
+case_desc=release_checklist_has_the_refresh_step_before_prepare
+rc="$plugin_root/docs/release-checklist.md"
+refresh_line=$(grep -n 'bash tools/pins.sh refresh' "$rc" | head -1 | cut -d: -f1 || true)
+prepare_line=$(grep -n 'bash tools/release.sh prepare' "$rc" | head -1 | cut -d: -f1 || true)
+grep -q 'bash tools/pins.sh check' "$rc" || fail "no pins.sh check in the checklist"
+if [[ -z $refresh_line || -z $prepare_line ]]; then
+    fail "refresh line [$refresh_line] or prepare line [$prepare_line] missing"
+else
+    [[ $refresh_line -lt $prepare_line ]] || fail "refresh (line $refresh_line) is not before prepare (line $prepare_line)"
+fi
+
+case_desc=container_templates_md_says_the_pins_are_a_seed_file
+ct=$(<"$plugin_root/docs/container-templates.md")
+grep -qF "tools/pins.sh" <<<"$ct" || fail "page lacks tools/pins.sh"
+grep -qF "seed" <<<"$ct" || fail "page lacks seed"
+
+case_desc=pins_sh_is_shellcheck_clean
+status=0
+sc_out=$(shellcheck "$pins" 2>&1) || status=$?
+assert_eq "status ($sc_out)" 0 "$status"
+
+if [[ $failures -gt 0 ]]; then
+    echo "$failures failure(s)"
+    exit 1
+fi
+echo "all cases passed"

@@ -143,7 +143,8 @@ dockerfile_is_ubuntu_2604_with_the_tools() {
     local code first tool
     code=$(dockerfile_code) || { fail 'Dockerfile is missing or unreadable'; return 0; }
     first=$(grep -m1 '^FROM ' <<<"$code" || true)
-    [[ "$first" == 'FROM ubuntu:26.04' ]] || fail "first FROM is not ubuntu:26.04 (got: $first)"
+    [[ "$first" == 'FROM ubuntu:26.04@${UBUNTU_DIGEST}' ]] || fail "first FROM is not ubuntu:26.04 pinned by UBUNTU_DIGEST (got: $first)"
+    grep -qE '^ARG UBUNTU_DIGEST=sha256:[0-9a-f]{64}$' <<<"$code" || fail 'no ARG UBUNTU_DIGEST=sha256:<64 hex>'
     # git, jq and shellcheck must sit in the apt package list: a bare word, not part of a path or URL.
     for tool in git jq shellcheck; do
         if ! grep -qE "^[[:space:]]+[a-z0-9. -]*[[:space:]]$tool([[:space:]]|\\\\|$)" <<<"$code"; then
@@ -152,8 +153,30 @@ dockerfile_is_ubuntu_2604_with_the_tools() {
     done
     grep -q 'apt-get install .*[[:space:]]gh[[:space:]]*\\*$' <<<"$code" || fail 'no apt-get install of gh'
     grep -q 'https://cli.github.com/packages stable main' <<<"$code" || fail "gh's apt repository is not configured"
-    grep -q 'curl -fsSL https://claude.ai/install.sh | bash -s latest' <<<"$code" || fail 'no Claude Code installer line'
+    grep -qE '^ARG CLAUDE_VERSION=[0-9]+\.[0-9]+\.[0-9]+$' <<<"$code" || fail 'no ARG CLAUDE_VERSION=<x.y.z>'
+    grep -qE '^ARG CLAUDE_SHA256_AMD64=[0-9a-f]{64}$' <<<"$code" || fail 'no ARG CLAUDE_SHA256_AMD64=<64 hex>'
+    grep -qE '^ARG CLAUDE_SHA256_ARM64=[0-9a-f]{64}$' <<<"$code" || fail 'no ARG CLAUDE_SHA256_ARM64=<64 hex>'
+    grep -qF 'sha256sum -c -' <<<"$code" || fail 'the Claude Code download is not checked with sha256sum -c -'
+    ! grep -qF 'claude.ai/install.sh' <<<"$code" || fail 'the Dockerfile still runs claude.ai/install.sh'
     grep -q '&& claude --version$' <<<"$code" || fail 'no claude --version check after the install'
+}
+
+dockerfile_trusts_the_gh_key_only_after_comparing_fingerprints() {
+    local code awk_prog show_line install_line
+    code=$(dockerfile_code) || { fail 'Dockerfile is missing or unreadable'; return 0; }
+    grep -qE '^ARG GH_APT_FINGERPRINTS=([0-9A-F]{40})(,[0-9A-F]{40})*$' <<<"$code" || fail 'no ARG GH_APT_FINGERPRINTS of comma-separated 40-hex fingerprints'
+    grep -qF -- '-o /tmp/gh-keyring.gpg' <<<"$code" || fail 'the gh key is not downloaded to /tmp/gh-keyring.gpg'
+    if grep -qF -- '-o /etc/apt/keyrings/githubcli-archive-keyring.gpg' <<<"$code"; then
+        fail 'the gh key is downloaded straight into the trusted keyring'
+    fi
+    awk_prog='awk -F: '\''$1=="pub"{n=1} $1=="fpr"&&n{print $10;n=0}'\'
+    grep -qF -- "$awk_prog" <<<"$code" || fail 'the fingerprint awk program is missing'
+    show_line=$(grep -nF -- 'gpg --show-keys --with-colons' <<<"$code" | head -n1 | cut -d: -f1)
+    install_line=$(grep -nF -- 'install -m 0644 /tmp/gh-keyring.gpg /etc/apt/keyrings/githubcli-archive-keyring.gpg' <<<"$code" | head -n1 | cut -d: -f1)
+    if [[ -z "$show_line" || -z "$install_line" ]] || (( show_line >= install_line )); then
+        fail 'gpg --show-keys does not come before the install of the gh key'
+    fi
+    grep -qF -- 'gh keyring: fingerprints are' <<<"$code" || fail 'the failure does not name both fingerprint sets'
 }
 
 dockerfile_creates_dev_uid_1000_and_the_gh_dir() {
@@ -3332,6 +3355,7 @@ cases=(
     git_config_global_points_into_the_git_volume
     no_bind_mounts_or_secrets
     dockerfile_is_ubuntu_2604_with_the_tools
+    dockerfile_trusts_the_gh_key_only_after_comparing_fingerprints
     dockerfile_creates_dev_uid_1000_and_the_gh_dir
     dockerfile_creates_the_git_config_dir
     git_global_writes_land_in_the_volume_file
