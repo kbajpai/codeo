@@ -41,22 +41,29 @@ sha256_of() {
     printf '%s\n' "${out%% *}"
 }
 
-# _real_tool <name>: the real tool, skipping stub directories (so stubs can be made under a stubbed PATH);
-# /usr/bin and /bin are searched last, since sha256sum may be hidden from PATH.
+# _real_tool <name>: the real tool, skipping stub directories (those holding a .bsd-stub marker, so stubs can
+# be made under a stubbed PATH). The $PATH entries come first; /usr/bin/<name> and /bin/<name> are tried last,
+# since sha256sum may be hidden from PATH. Returns 1 when there is none.
 _real_tool() {
-    local p search="$PATH:/usr/bin:/bin"
+    local p
     local IFS=:
-    for p in $search; do
-        [[ -x $p/$1 && ! -e $p/.bsd-stub ]] && { printf '%s\n' "$p/$1"; return 0; }
+    for p in $PATH; do
+        [[ -n $p && -x $p/$1 && ! -e $p/.bsd-stub ]] && { printf '%s\n' "$p/$1"; return 0; }
+    done
+    for p in "/usr/bin/$1" "/bin/$1"; do
+        [[ -x $p ]] && { printf '%s\n' "$p"; return 0; }
     done
     return 1
 }
 
-# make_bsd_stubs <dir>: see the header. The real tools are resolved now, from the current PATH.
+# make_bsd_stubs <dir>: see the header. Both <dir> and <dir>/nosha256 get a .bsd-stub marker file, which
+# _real_tool uses to skip them. Where there is no sha256sum (macOS), the shasum stub runs the real shasum.
+# The real tools are resolved now, from the current PATH.
 # shellcheck disable=SC2016  # the stubs are written out with their $ unexpanded on purpose
 make_bsd_stubs() {
     local dir=$1 real_date real_sed real_sha p f name
-    real_date=$(_real_tool date) real_sed=$(_real_tool sed) real_sha=$(_real_tool sha256sum)
+    real_date=$(_real_tool date) real_sed=$(_real_tool sed)
+    real_sha=$(_real_tool sha256sum) || real_sha=''
     mkdir -p "$dir/nosha256"
     : > "$dir/.bsd-stub" && : > "$dir/nosha256/.bsd-stub"
     {
@@ -78,8 +85,13 @@ make_bsd_stubs() {
     } > "$dir/sed"
     {
         printf '#!/bin/bash\n'
-        printf 'if [[ ${1:-} == -a && ${2:-} == 256 ]]; then shift 2; fi\n'
-        printf 'exec %q "$@"\n' "$real_sha"
+        if [[ -n $real_sha ]]; then
+            printf 'if [[ ${1:-} == -a && ${2:-} == 256 ]]; then shift 2; fi\n'
+            printf 'exec %q "$@"\n' "$real_sha"
+        else
+            # no sha256sum here (macOS): the real shasum takes -a 256 itself
+            printf 'exec %q "$@"\n' "$(_real_tool shasum)"
+        fi
     } > "$dir/shasum"
     chmod +x "$dir/date" "$dir/sed" "$dir/shasum"
     local IFS=:

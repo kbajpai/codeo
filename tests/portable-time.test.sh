@@ -95,7 +95,7 @@ t_valid_date() {
 }
 
 t_no_date_call() {
-    if grep -v '^[[:space:]]*#' "$repo/lib/time.sh" | grep -qE '(^|[^[:alnum:]_])date([^[:alnum:]_]|$)'; then
+    if grep -qE '(^|[^[:alnum:]_])date([^[:alnum:]_]|$)' <(grep -v '^[[:space:]]*#' "$repo/lib/time.sh"); then
         fail "lib/time.sh calls date"
     fi
 }
