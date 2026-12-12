@@ -547,3 +547,16 @@
 | `issue:362` | Spike: how Antigravity handles plugins, hooks and transcripts | backlog | 2026-12-12 |
 | `issue:363` | home-guard flake | backlog | 2026-12-12 |
 | `issue:371` | Redact token, 40-hex and user:pass@ in codeo-track.sh cause text | backlog | 2026-12-12 |
+| `qc:355:doctor-unbounded` | /codeo:doctor can hang with neither timeout nor gtimeout | filed #386 | 2026-12-12 |
+| `qc:371:redaction-edges` | Redaction gaps left by #371 (JSON Authorization, quoted token, `/` in URL password, over-redaction) | filed #387 | 2026-12-12 |
+| `qc:357:wording-leftovers` | wiki.md env list, serve-live Remote Login hint, second start after failed ping (#357, #335, #334) | filed #388 | 2026-12-12 |
+| `issue:373` | review.sh: surface the cause of exit 14 and keep a redacted diagnostic log | ready | 2026-12-12 |
+| `issue:367` | gtimeout fallback across the remaining timeout-guarded scripts | ready | 2026-12-12 |
+| `issue:366` | shellcheck in CI and macOS portability coverage | ready | 2026-12-12 |
+| `issue:381` | Preserve Docker Desktop CLI plugins in macOS docker-config | ready | 2026-12-12 |
+| `issue:382` | Enforce single-controller and worker-only roles in the host pool | ready | 2026-12-12 |
+| `issue:383` | Make codeo list pool-aware on the controller | backlog — let #382 land first | 2026-12-12 |
+| `issue:386` | Bound the agy sign-in probe in review.sh status | ready | 2026-12-12 |
+| `issue:387` | Close the remaining gaps in gh_cause redaction | ready | 2026-12-12 |
+| `issue:388` | Three small wording and test leftovers from #357, #335 and #334 | ready | 2026-12-12 |
+| `branch:release/v1.1.0` | Merged via #296, still on origin | dismissed — engineer deletes merged release branches by hand | 2026-12-12 |
