@@ -43,6 +43,15 @@ Widen the rule (the engineer, 2026-12-12, asked in the conversation with the que
 - 2026-12-12 — round 2, other workflows in flight (`inflight.sh`): #357, #335 and #363 are all at `close` with a pull request open; none lists or has changed a path of this plan.
 
 
+### Footprint
+
+```
+files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/371.md, docs/plans/2026-12-12-redact-cause-credentials-371.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 **Plan.** `docs/plans/2026-12-12-redact-cause-credentials-371.md` (left unstaged, approved by the engineer 2026-12-12). Shape: an executable plan with checkbox tasks, no reference doc (a bug fix; the reasoning is in the plan's Decisions).
@@ -56,15 +65,6 @@ Widen the rule (the engineer, 2026-12-12, asked in the conversation with the que
 **Intake question resolved.** Whether the cut runs before or after the redaction: after.
 
 **agy.** Requested by the engineer; not run, unusable output (exit 14) on the first run and both retries; the engineer chose to go on with Claude alone. Cause recorded under Notes for `/codeo:triage`. No `/codeo:issue` filed. Optional skills `engineering:system-design` and `engineering:architecture` not used (no new component or technology choice).
-
-### Footprint
-
-```
-files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/371.md, docs/plans/2026-12-12-redact-cause-credentials-371.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
 
 ## Log
 - 2026-12-12 — planned: docs/plans/2026-12-12-redact-cause-credentials-371.md · cost: codeo 1.1.1 · 8m · fable-5-2 118k in + 1.4M cached / 19k out · sonnet-5-5 119k in + 1.8M cached / 7k out · time: model 4m31s · tools 0m37s · network 0m00s · engineer 3m00s · idle 0m00s · wall 8m08s · on linux-x86_64
