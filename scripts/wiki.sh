@@ -709,16 +709,20 @@ require_clone() {
 }
 
 # clone_tree <clone>: sets clone_tree_id to the tree the clone's pages would commit: every change added (as publish
-# does) into a temporary index, so the clone's own index is not touched.
+# does) into a temporary index, so the clone's own index is not touched. The index lives in a private directory that the
+# subshell's own trap removes on success, failure, INT and TERM.
 clone_tree() {
-    local idx rc=0 what=
-    idx=$(mktemp -u "${TMPDIR:-/tmp}/wiki-index.XXXXXX")
-    clone_tree_id=
-    GIT_INDEX_FILE=$idx clone_git "$1" read-tree HEAD > /dev/null 2>&1 || what="cannot read the tree of the wiki clone $1"
-    [[ -n "$what" ]] || GIT_INDEX_FILE=$idx clone_git "$1" add -A -- . > /dev/null 2>&1 || what="cannot stage the pages in the wiki clone"
-    [[ -n "$what" ]] || clone_tree_id=$(GIT_INDEX_FILE=$idx clone_git "$1" write-tree 2> /dev/null) || what="cannot read the tree of the wiki clone $1"
-    rm -f -- "$idx"
-    [[ -z "$what" && -n "$clone_tree_id" ]] || codeo_die "${what:-cannot read the tree of the wiki clone $1}"
+    clone_tree_id=$(
+        dir=$(mktemp -d "${TMPDIR:-/tmp}/wiki-index.XXXXXX") || codeo_die "cannot create a temporary directory in ${TMPDIR:-/tmp}"
+        trap 'rm -rf -- "$dir"' EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+        export GIT_INDEX_FILE=$dir/index
+        clone_git "$1" read-tree HEAD > /dev/null 2>&1 || codeo_die "cannot read the tree of the wiki clone $1"
+        clone_git "$1" add -A -- . > /dev/null 2>&1 || codeo_die "cannot stage the pages in the wiki clone"
+        clone_git "$1" write-tree 2> /dev/null || codeo_die "cannot read the tree of the wiki clone $1"
+    ) || exit $?
+    [[ -n "$clone_tree_id" ]] || codeo_die "cannot read the tree of the wiki clone $1"
 }
 
 diff_pages() {
