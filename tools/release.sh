@@ -148,8 +148,10 @@ move_versions() {
     if [[ $(jq ".plugin | objects | has(\"sha\")" "$config") == true ]]; then
         jq "del(.plugin.sha)" "$config" > "$config.new" && mv "$config.new" "$config" || die "could not remove plugin.sha from $config"
     fi
-    sed -i -E "s/^CODEO_VERSION=.*/CODEO_VERSION=$ver/" "$tpl_script"
-    sed -i -E "s/^(\.TH CODEO [^ ]+ )\"[^\"]*\" \"codeo [^\"]*\"/\1\"$date\" \"codeo $ver\"/" "$tpl_man"
+    sed -E "s/^CODEO_VERSION=.*/CODEO_VERSION=$ver/" "$tpl_script" > "$tpl_script.new" && mv "$tpl_script.new" "$tpl_script" ||
+        die "could not edit $tpl_script"
+    sed -E "s/^(\.TH CODEO [^ ]+ )\"[^\"]*\" \"codeo [^\"]*\"/\1\"$date\" \"codeo $ver\"/" "$tpl_man" > "$tpl_man.new" && mv "$tpl_man.new" "$tpl_man" ||
+        die "could not edit $tpl_man"
     read_versions .
     [[ $plugin_ver == "$ver" && $pin_ver == "$ver" && $script_ver == "$ver" && $man_ver == "$ver" ]] ||
         die "the version edits did not stick (plugin $plugin_ver, ref $pin_ver, $tpl_script $script_ver, $tpl_man $man_ver)"
@@ -160,20 +162,43 @@ move_versions() {
 COVERED=(.devcontainer/codeo .devcontainer/codeo-container.sh .devcontainer/codeo-host.sh .devcontainer/codeo-serve.sh .devcontainer/codeo-pool.sh .devcontainer/codeo-track.sh
     .devcontainer/codeo.1 .sbx/codeo-sandbox.sh install.sh)
 
-# write_sums   writes SHA256SUMS in the current directory from COVERED, LC_ALL=C sorted, in sha256sum's format.
+# sha256_of_stdin   the bare SHA-256 hash of stdin, by the GNU hash tool or else shasum (stock macOS has only shasum).
+sha256_of_stdin() {
+    local out
+    if command -v sha256sum >/dev/null 2>&1; then # gnu-free: ok
+        out=$(sha256sum) || return 1 # gnu-free: ok
+    elif command -v shasum >/dev/null 2>&1; then
+        out=$(shasum -a 256) || return 1
+    else
+        die "need sha256sum or shasum to hash files" # gnu-free: ok
+    fi
+    printf '%s\n' "${out%% *}"
+}
+
+# sha256_of <file>   the bare SHA-256 hash of a file.
+sha256_of() { sha256_of_stdin < "$1"; }
+
+# write_sums   writes SHA256SUMS in the current directory from COVERED, LC_ALL=C sorted, in the GNU tool's format.
 write_sums() {
-    printf '%s\n' "${COVERED[@]}" | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+    local path hash
+    : > SHA256SUMS
+    while IFS= read -r path; do
+        hash=$(sha256_of "$path") || die "cannot hash $path"
+        printf '%s  %s\n' "$hash" "$path" >> SHA256SUMS
+    done < <(printf '%s\n' "${COVERED[@]}" | LC_ALL=C sort)
 }
 
 # check_sums <dir>   refuses (exit 1) unless <dir>/SHA256SUMS lists exactly the COVERED paths and every
 # listed hash matches the file in <dir>.
 check_sums() {
-    local dir=$1 listed want
+    local dir=$1 listed want hash path
     [[ -f $dir/SHA256SUMS ]] || die "no SHA256SUMS in $dir"
     listed=$(sed 's/^[0-9a-f]*  //' "$dir/SHA256SUMS" | LC_ALL=C sort)
     want=$(printf '%s\n' "${COVERED[@]}" | LC_ALL=C sort)
     [[ $listed == "$want" ]] || die "SHA256SUMS does not list exactly the covered files"
-    (cd "$dir" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1) || die "SHA256SUMS does not match the files in $dir"
+    while read -r hash path; do
+        [[ -f $dir/$path && $(sha256_of "$dir/$path") == "$hash" ]] || die "SHA256SUMS does not match the files in $dir"
+    done < "$dir/SHA256SUMS"
 }
 
 # check_tag_absent <tag>   refuses (exit 1) when the tag exists locally or on origin, or origin cannot be reached.
@@ -270,9 +295,10 @@ cmd_publish() {
     tmp='' keep=0 # global: the EXIT trap reads them
     cd "$root"
     local missing= t
-    for t in gh curl jq sha256sum; do
+    for t in gh curl jq; do
         command -v "$t" >/dev/null 2>&1 || missing+=" $t"
     done
+    command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 || missing+=" sha256sum-or-shasum" # gnu-free: ok
     [[ -z $missing ]] || die "publish needs these tools, missing:$missing"
     gh auth status >/dev/null 2>&1 || die "gh is not logged in (gh auth status fails)"
     read_config
@@ -348,7 +374,7 @@ cmd_publish() {
     local hash path got body=$tmp/fetched
     while read -r hash path; do
         curl -fsSL "$base/$tag/$path" -o "$body" || die "cannot fetch $base/$tag/$path; $after"
-        got=$(sha256sum < "$body" | cut -d' ' -f1)
+        got=$(sha256_of "$body")
         [[ $got == "$hash" ]] ||
             die "$path as published at $base/$tag/$path does not match SHA256SUMS; $after"
     done < <(sed 's/^\([0-9a-f]*\)  \(.*\)$/\1 \2/' "$clone/SHA256SUMS")

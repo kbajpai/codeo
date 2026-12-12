@@ -7,6 +7,8 @@
 set -euo pipefail
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=portable-helpers.sh
+source "$plugin_root/tests/portable-helpers.sh"
 
 export GIT_AUTHOR_NAME="Release Test" GIT_AUTHOR_EMAIL="release-test@example.com"
 export GIT_COMMITTER_NAME="Release Test" GIT_COMMITTER_EMAIL="release-test@example.com"
@@ -99,6 +101,14 @@ rr() {
     err=$(cat "$errf")
 }
 
+# verify_sums <dir>   0 when every hash listed in <dir>/SHA256SUMS matches its file, else 1.
+verify_sums() {
+    local hash path
+    while read -r hash path; do
+        [[ $(sha256_of "$1/$path") == "$hash" ]] || return 1
+    done < "$1/SHA256SUMS"
+}
+
 assert_clean() { assert_eq "git status" "" "$(cd "$repo" && git status --porcelain)"; }
 
 commit_all() { (cd "$repo" && git add -A && git commit -q -m "$1"); }
@@ -126,7 +136,7 @@ done
 
 case_desc=refuses_pin_disagreeing_with_version
 repo=$(new_release_repo)
-sed -i "s/\"ref\": \"v$current_version\"/\"ref\": \"v$lower_current\"/" "$repo/.codeo/config.json"
+edit_in_place "s/\"ref\": \"v$current_version\"/\"ref\": \"v$lower_current\"/" "$repo/.codeo/config.json"
 commit_all "skew the pin"
 rr prepare v99.0.0
 assert_eq "rc" 1 "$rc"
@@ -155,7 +165,9 @@ for pair in ".claude-plugin/plugin.json:version" ".codeo/config.json:ref"; do
     file=${pair%%:*} key=${pair##*:}
     repo=$(new_release_repo)
     # jq collapses a repeated key, so the duplicate is written into the text by hand, just before the real one.
-    sed -i -E "0,/^( *)\"$key\": *\"[^\"]*\",?\$/s//\1\"$key\": \"0.0.1\",\n&/" "$repo/$file"
+    awk -v key="$key" 'BEGIN { re = "^ *\"" key "\": *\"[^\"]*\",?$" }
+        !done && $0 ~ re { match($0, /^ */); print substr($0, 1, RLENGTH) "\"" key "\": \"0.0.1\","; done = 1 }
+        { print }' "$repo/$file" > "$repo/$file.new" && mv "$repo/$file.new" "$repo/$file"
     jq empty "$repo/$file" || { echo "FAIL: fixture for $file is not JSON" >&2; exit 1; }
     [[ $(grep -c "\"$key\" *:" "$repo/$file") == 2 ]] || { echo "FAIL: fixture for $file does not hold the key twice" >&2; exit 1; }
     commit_all "duplicate $key"
@@ -184,7 +196,7 @@ assert_clean
 
 case_desc=refuses_codeo_version_mismatch
 repo=$(new_release_repo)
-sed -i "s/^CODEO_VERSION=.*/CODEO_VERSION=$lower_current/" "$repo/templates/containers/.devcontainer/codeo"
+edit_in_place "s/^CODEO_VERSION=.*/CODEO_VERSION=$lower_current/" "$repo/templates/containers/.devcontainer/codeo"
 commit_all "skew CODEO_VERSION"
 rr prepare v99.0.0
 assert_eq "rc" 1 "$rc"
@@ -306,7 +318,7 @@ assert_clean
 
 case_desc=prepare_moves_th_line_that_is_not_first
 repo=$(new_release_repo)
-(cd "$repo" && for f in "$tpl_dir/codeo.1" .devcontainer/codeo.1; do sed -i '1i .\\" stamp line' "$f"; done)
+(cd "$repo" && for f in "$tpl_dir/codeo.1" .devcontainer/codeo.1; do { printf '%s\n' '.\" stamp line'; cat "$f"; } > "$f.tmp" && mv "$f.tmp" "$f"; done)
 commit_all "stamp line first"
 rr prepare v99.0.0 --date 2026-12-02
 assert_eq "rc" 0 "$rc"
@@ -473,8 +485,8 @@ repo=$(new_release_repo)
 rr prepare v99.0.0 --date 2026-12-02
 assert_eq "rc" 0 "$rc"
 verify_rc=0
-(cd "$repo" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1) || verify_rc=$?
-assert_eq "sha256sum -c" 0 "$verify_rc"
+verify_sums "$repo" || verify_rc=$?
+assert_eq "SHA256SUMS verifies" 0 "$verify_rc"
 assert_eq "line count" 9 "$(wc -l < "$repo/SHA256SUMS" | tr -d ' ')"
 sort_rc=0
 sum_paths "$repo" | LC_ALL=C sort -c 2>/dev/null || sort_rc=$?
@@ -484,10 +496,10 @@ assert_eq "paths" "$(printf '%s\n' $covered_paths | LC_ALL=C sort)" "$(sum_paths
 
 case_desc=sums_are_written_after_the_render
 repo=$(new_release_repo)
-committed=$(cd "$repo" && sha256sum .devcontainer/codeo | cut -d' ' -f1)
+committed=$(sha256_of "$repo/.devcontainer/codeo")
 rr prepare v99.0.0 --date 2026-12-02
 assert_eq "rc" 0 "$rc"
-now=$(cd "$repo" && sha256sum .devcontainer/codeo | cut -d' ' -f1)
+now=$(sha256_of "$repo/.devcontainer/codeo")
 listed=$(cd "$repo" && grep '  \.devcontainer/codeo$' SHA256SUMS | cut -d' ' -f1)
 assert_eq "hash is the bumped file's" "$now" "$listed"
 if [[ $listed == "$committed" ]]; then
@@ -501,9 +513,9 @@ rr prepare v99.0.0 --date 2026-12-02
 assert_eq "rc" 0 "$rc"
 printf 'x' >> "$repo/.devcontainer/codeo-track.sh"
 verify_rc=0
-(cd "$repo" && sha256sum -c --quiet SHA256SUMS >/dev/null 2>&1) || verify_rc=$?
+verify_sums "$repo" || verify_rc=$?
 if ((verify_rc == 0)); then
-    echo "FAIL: $case_desc — sha256sum -c accepted a changed file"
+    echo "FAIL: $case_desc — the sums check accepted a changed file"
     failures=$((failures + 1))
 fi
 
@@ -623,7 +635,7 @@ assert_not_contains "no next heading" "## " "$(cat "$gh_dir/notes")"
 
 case_desc=publish_refuses_pin_disagreement
 new_published_repo
-sed -i 's/"ref": "v99.0.0"/"ref": "v99.0.1"/' "$repo/.codeo/config.json"
+edit_in_place 's/"ref": "v99.0.0"/"ref": "v99.0.1"/' "$repo/.codeo/config.json"
 push_main "skew the pin"
 rr publish v99.0.0 --commit "$(cd "$repo" && git rev-parse HEAD)"
 assert_eq "rc" 1 "$rc"
@@ -643,7 +655,7 @@ assert_eq "no local tag" "" "$(cd "$repo" && git tag -l v99.0.0)"
 
 case_desc=publish_refuses_a_sums_list_missing_a_path
 new_published_repo
-sed -i '/  install.sh$/d' "$repo/SHA256SUMS"
+edit_in_place '/  install.sh$/d' "$repo/SHA256SUMS"
 push_main "drop install.sh from the sums"
 rr publish v99.0.0 --commit "$(cd "$repo" && git rev-parse HEAD)"
 assert_eq "rc" 1 "$rc"
@@ -652,7 +664,7 @@ assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
 
 case_desc=publish_refuses_a_sums_list_with_an_extra_path
 new_published_repo
-(cd "$repo" && sha256sum tools/release.sh >> SHA256SUMS)
+printf '%s  %s\n' "$(sha256_of "$repo/tools/release.sh")" tools/release.sh >> "$repo/SHA256SUMS"
 push_main "add an extra path to the sums"
 rr publish v99.0.0 --commit "$(cd "$repo" && git rev-parse HEAD)"
 assert_eq "rc" 1 "$rc"
@@ -683,7 +695,7 @@ assert_contains "tag at the release commit" "$rel_sha	refs/tags/v99.0.0" "$(orig
 
 case_desc=publish_refuses_a_tip_with_a_later_version
 new_published_repo
-sed -i 's/"version": "99.0.0"/"version": "99.0.1"/' "$repo/.claude-plugin/plugin.json"
+edit_in_place 's/"version": "99.0.0"/"version": "99.0.1"/' "$repo/.claude-plugin/plugin.json"
 push_main "bump the version"
 rr publish v99.0.0
 assert_eq "rc" 1 "$rc"
@@ -840,6 +852,58 @@ assert_contains "checklist CODEO_VERSION" "CODEO_VERSION" "$checklist"
 assert_not_contains "checklist old move list" "move to the release before it" "$checklist"
 assert_contains "contributing heading" "## Cutting a release" "$(cat "$plugin_root/CONTRIBUTING.md")"
 assert_not_contains "install test ordering stub" "v1.0.15" "$(cat "$plugin_root/tests/install.test.sh")"
+
+# --- No GNU-only tools: the GNU hash tool hidden behind a shasum, a sed that refuses -i -----------------------------------
+
+bsd_dir="$scratch_root/bsd"
+make_bsd_stubs "$bsd_dir"
+bsd=$(bsd_path "$bsd_dir")
+# rrp <PATH> <args...>   rr with a different PATH.
+rrp() {
+    local p=$1
+    shift
+    PATH="$p" rr "$@"
+}
+
+case_desc=prepare_without_sed_i_or_gnu_hash
+repo=$(new_release_repo)
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc gnu" 0 "$rc"
+want_sums=$(cat "$repo/SHA256SUMS")
+repo=$(new_release_repo)
+rrp "$bsd" prepare v99.0.0 --date 2026-12-02
+assert_eq "rc stubbed" 0 "$rc"
+assert_eq "no sed or hash error" "" "$err"
+assert_eq "SHA256SUMS bytes" "$want_sums" "$(cat "$repo/SHA256SUMS")"
+assert_eq ".TH" '.TH CODEO 1 "2026-12-02" "codeo 99.0.0" "codeo manual"' "$(cd "$repo" && th_line "$tpl_dir/codeo.1")"
+assert_eq "CODEO_VERSION" "CODEO_VERSION=99.0.0" "$(grep '^CODEO_VERSION=' "$repo/$tpl_dir/codeo")"
+verify_rc=0
+verify_sums "$repo" || verify_rc=$?
+assert_eq "SHA256SUMS verifies" 0 "$verify_rc"
+
+case_desc=publish_checks_sums_with_shasum_only
+new_published_repo
+rrp "$bsd" publish v99.0.0 --dry-run
+assert_eq "rc accepts" 0 "$rc"
+assert_not_contains "no missing tool" "missing" "$err"
+printf 'x' >> "$repo/.devcontainer/codeo-track.sh"
+push_main "change a covered file"
+rrp "$bsd" publish v99.0.0 --commit "$(cd "$repo" && git rev-parse HEAD)"
+assert_eq "rc refuses" 1 "$rc"
+assert_contains "names SHA256SUMS" "SHA256SUMS does not match" "$err"
+assert_eq "no origin tag" "" "$(origin_tag v99.0.0)"
+
+case_desc=publish_needs_a_hash_tool
+new_published_repo
+only_dir="$scratch_root/no-hash-tools"
+mkdir -p "$only_dir"
+for f in "$bsd_dir/nosha256"/*; do ln -sf "$(readlink "$f")" "$only_dir/${f##*/}"; done
+ln -sf "$bsd_dir/date" "$bsd_dir/sed" "$only_dir/"
+rrp "$only_dir" publish v99.0.0 --dry-run
+assert_eq "rc" 1 "$rc"
+assert_contains "names the tools" "publish needs these tools, missing:" "$err"
+assert_contains "names the GNU tool" "256sum" "$err"
+assert_contains "names shasum" "shasum" "$err"
 
 if ((failures > 0)); then
     echo "$failures failure(s)"
