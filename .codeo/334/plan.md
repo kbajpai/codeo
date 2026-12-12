@@ -68,6 +68,15 @@ The stubbed suite cases only, no host task (the recommended option; "go with you
 
 - 2026-12-12 — a later issue is promised: without `--pool` on a host that has a pool, `tests/serve-live.sh`'s real start can land on another host, so its local `docker ps`/`docker inspect` checks report a false FAIL and the container is never removed (Q3). `/codeo:issue` was refused here by the role check (`/codeo:issue runs in a home checkout … but this checkout's role is issue:334`); file it with `/codeo:issue` in the home checkout.
 
+### Footprint
+
+```
+files:      tests/serve-live.sh, tests/fixtures/serve-live-answers.sh, tests/host-launch.test.sh, .devcontainer/README.md, changelog.d/334.md, docs/plans/2026-12-12-serve-live-pool-wording-334.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
