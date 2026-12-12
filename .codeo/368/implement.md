@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-All four plan tasks are built, reviewed and committed. Nothing is open; the next step is `/codeo:qc`.
+Round 2 (send-back from qc.md round 1) is built and committed; the build passes. Nothing is open; the next step is `/codeo:qc`.
 
 ## Questions
 
@@ -40,6 +40,26 @@ None.
 
 **Deviations from the plan.** (1) The shellcheck reading above. (2) Task 4 had no separate task review; the whole-branch review covered it. (3) `index_shim`, a small helper in `tests/wiki.test.sh`, is not in the plan's text (Task 1 needed shims that run arbitrary lines). No deployment: no shared environment is configured.
 
+### Round 2
+2026-12-12
+(send-back from qc.md round 1)
+
+| | |
+|---|---|
+| Commit | `3cc2bc7` |
+| Build | suite `shell`: build `true` — passes |
+
+**Sync.** `sync-main.sh` merged `origin/main` (1 commit, `#355`: `review.sh`, `doctor.sh`, their tests and docs; no file shared with this branch); `overlap.sh 368` printed nothing.
+
+**F1 (blocking) — held.** `upd_self` in the template `codeo` ran `cd -P` without shielding it from `CDPATH`; with `CDPATH=.:` exported and `bash dir/codeo`, the captured directory held two lines. Verified before touching code: the real `resolve_link` and `upd_self` bodies in a scratch directory printed `./dir` then the absolute path. Fixed: the `cd` now runs as `CDPATH='' cd -P -- … >/dev/null 2>&1`, so `|| return 1` still fires when the directory cannot be entered (`CDPATH=` alone would raise SC1007). One comment line added above `upd_self`. New case `t_update_with_cdpath_set` in `tests/codeo-command.test.sh` (runs update by the relative path `inst/codeo` with `CDPATH=.:` and a `readlink` that refuses `-f`; `cm_run` gains an optional `CM_CDPATH` pass-through). It fails against the old line (`mktemp: failed to create file via template $'./inst\n…'`, exit 1) and passes with the fix; `bash tests/run.sh codeo-command` → `all cases passed`; `containers.sh --check` → all ok.
+
+**Template revision.** 89 → 90: the template, `.devcontainer/codeo` and the manifest line agree; `changelog.d/368.md` now says 90. No other template was re-stamped.
+
+**Shellcheck.** No new finding: `tests/codeo-command.test.sh` 41 (unchanged), both `codeo` copies 19 total and 5 at warning (unchanged).
+
+**Deviations from the plan.** The fix is not a plan task: it answers a QC finding, and the plan text is untouched. The round got no separate task-reviewer subagent; the controller read the whole fix diff, reproduced the defect, and ran the new case red and green, and `/codeo:qc` grades the round independently. F2 (the deferred minors) is unchanged.
+
 ## Log
 
 - 2026-12-12 — implemented: 4 tasks, build ok · cost: codeo 1.1.1 · 82m · sonnet-5-5 622k in + 17.2M cached / 72k out · time: model 59m23s · tools 0m45s · network 0m00s · engineer 22m17s · idle 0m00s · wall 82m25s · on linux-x86_64
+- 2026-12-12 — implemented (round 2): F1 fixed, build ok · cost: codeo 1.1.1 · 25m · sonnet-5-5 74k in + 3.3M cached / 13k out · time: model 17m37s · tools 7m44s · network 0m00s · engineer 0m00s · idle 0m00s · wall 25m21s · on linux-x86_64
