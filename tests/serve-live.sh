@@ -69,6 +69,8 @@ serve_sh="$root/.devcontainer/codeo-serve.sh"
 image=""
 serve_volume=""
 owner=""
+login=""
+hostkey=""
 cname="codeo-serve-live-$$"
 serve_dir=/home/dev/.config/codeo-serve
 issue=${CODEO_LIVE_ISSUE:-}
@@ -304,10 +306,18 @@ case "$(uname -s)" in
     Linux | Darwin) ;;
     *) need "this must run on a Linux, macOS or WSL2 host" ;;
 esac
+command -v gh >/dev/null 2>&1 || need "gh is not installed; install it from https://cli.github.com and run 'gh auth login'"
+login=$(gh api user -q .login 2>/dev/null </dev/null) || login=""
+login=${login//$'\r'/}
+if [[ -z "$login" || "$login" == *[[:space:]]* || "$login" == *[[:cntrl:]]* ]]; then
+    need "gh has no usable login (gh api user printed none); run 'gh auth login' (on a Mac reached over ssh: gh auth login --insecure-storage)"
+fi
 init_names || need "cannot tell who the containers belong to: set CODEO_OWNER"
 command -v docker >/dev/null 2>&1 || need "docker is not installed"
 docker info >/dev/null 2>&1 || need "docker does not answer (docker info failed)"
 command -v ssh-keygen >/dev/null 2>&1 || need "ssh-keygen is not installed"
+hostkey=${CODEO_SSHD_KEY:-/etc/ssh/ssh_host_ed25519_key.pub}
+[[ -r "$hostkey" && -f "$hostkey" ]] || need "the host key $hostkey is not readable; install sshd (openssh-server) and start it once so it makes the key"
 docker image inspect "$image" >/dev/null 2>&1 || need "the image $image does not exist; run 'codeo home' once"
 [[ -f "$launch" && -f "$serve_sh" ]] || need "the clone lacks .devcontainer/codeo-serve.sh or scripts/home-launch.sh"
 pass "preconditions"
