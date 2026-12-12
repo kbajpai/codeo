@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-No question was raised: the issue, its criteria and intake Q1 (named strip, allow-list left open) settle the design. The draft is in `.codeo/357/plan-draft.md` (three tasks: the shared strip helper, the flag, the reference doc), awaiting the engineer's approval at the review gate. Nothing is written under `docs/plans/` yet.
+Planned and approved. No question was raised. The plan is `docs/plans/2026-12-12-strip-agy-environment-357.md` (unstaged, awaiting the engineer's commit). Next: `/codeo:implement`.
 
 ## Questions
 
@@ -25,6 +25,23 @@ None.
 
 - 2026-12-12 — plan approved by the engineer.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-12-strip-agy-environment-357.md` (unstaged, awaiting the engineer's commit) |
+| Shape | an executable plan under `docs/plans/`, three checkbox tasks each with its proof command; no reference doc (`docs/review-engine.md` is updated by Task 3) |
+
+**Decisions.** One helper, `agy_env_strip`, in `scripts/review.sh` is the only list of what agy is not handed; `run` and `status` both start agy through `env "${agy_strip[@]}"`. Named strip (intake Q1): every `CODEO_*`, `CLAUDE_*` and `ANTHROPIC_*` variable, `GH_TOKEN`, `GITHUB_TOKEN`, `GH_ENTERPRISE_TOKEN`, `GITHUB_ENTERPRISE_TOKEN` and `OLDPWD`; lookalikes such as `CLAUDECODE` and `GH_TOKEN_EXTRA` stay. `--disable-slash-commands` is one fixed element of `run`'s argument list. The stub's `AGY_STUB_ENV_DUMP` now also writes on the `usage` probe so `status` can be tested.
+
+**Rejected.** A strict allow-list (out of scope, may drop a variable agy needs, #342 may make it moot); a second inline strip in `status` (two lists to keep equal); a config key for extra names (YAGNI).
+
+**Documentation the plan changes.** `docs/review-engine.md` (flow diagram, scratch directory, Privacy, Limits incl. line 215), `tests/review-docs.test.sh` (pins the new wording), and the fragment `changelog.d/357.md`. No wiki module.
+
+**Open.** Nothing. No intake question was resolved here, no `/codeo:issue` filed; `engineering:system-design` and `engineering:architecture` were not called (no new component, no technology choice). No agy review was requested. `status` still runs agy in the caller's working directory (not in the criteria; #355).
+
+
 ### Footprint
 
 ```
@@ -34,10 +51,7 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-12 — draft at the review gate, no questions raised · cost: codeo 1.1.1 · 4m · fable-5-2 139k in + 1.8M cached / 24k out · time: model 3m54s · tools 0m15s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m09s · on linux-x86_64
+- 2026-12-12 — planned: docs/plans/2026-12-12-strip-agy-environment-357.md · cost: codeo 1.1.1 · 15m · fable-5-2 143k in + 2.1M cached / 26k out · sonnet-5-5 139k in + 178k cached / 2k out · time: model 4m27s · tools 0m22s · network 0m00s · engineer 10m35s · idle 0m00s · wall 15m24s · on linux-x86_64
