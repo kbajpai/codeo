@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Sourced by tests (not run by tests/run.sh: the name is not *.test.sh). Time, in-place edit and hash helpers that
+# use only forms stock macOS has, and make_bsd_stubs, which builds a PATH where GNU-only forms fail the way BSD does.
+#
+#   source "$(dirname "${BASH_SOURCE[0]}")/portable-helpers.sh"
+#
+# iso_in <seconds>        now plus the offset (may be negative) as YYYY-MM-DDTHH:MM:SSZ
+# iso_epoch <iso>         epoch seconds of a YYYY-MM-DDTHH:MM:SSZ time
+# edit_in_place [-E] <sed script> <file>   sed through a temp file and mv, keeping the file's mode
+# sha256_of <file>        the bare SHA-256 hash, by sha256sum or shasum -a 256
+# make_bsd_stubs <dir>    stub date, sed and shasum in <dir>, and <dir>/nosha256, symlinks to the other tools
+# bsd_path <dir>          the PATH value that puts the stubs first and leaves sha256sum out
+
+iso_in() { jq -nr --argjson o "$1" '(now + $o) | floor | todate'; }
+
+iso_epoch() { jq -nr --arg t "$1" '$t | fromdateiso8601'; }
+
+edit_in_place() {
+    local flag=() script file tmp
+    if [[ $1 == -E ]]; then
+        flag=(-E)
+        shift
+    fi
+    script=$1 file=$2
+    tmp="$file.tmp.$$"
+    sed "${flag[@]}" -e "$script" "$file" > "$tmp" || {
+        rm -f "$tmp"
+        return 1
+    }
+    # cat over the file keeps its inode, so its mode stays.
+    cat "$tmp" > "$file" && rm -f "$tmp"
+}
+
+sha256_of() {
+    local out
+    if command -v sha256sum > /dev/null 2>&1; then
+        out=$(sha256sum < "$1")
+    else
+        out=$(shasum -a 256 < "$1")
+    fi
+    printf '%s\n' "${out%% *}"
+}
+
+# make_bsd_stubs <dir>: see the header. The real tools are resolved now, from the current PATH.
+# shellcheck disable=SC2016  # the stubs are written out with their $ unexpanded on purpose
+make_bsd_stubs() {
+    local dir=$1 real_date real_sed real_sha p f name
+    real_date=$(command -v date) real_sed=$(command -v sed) real_sha=$(command -v sha256sum)
+    mkdir -p "$dir/nosha256"
+    {
+        printf '#!/bin/bash\n'
+        printf 'for a in "$@"; do\n'
+        printf '    if [[ $a == -d ]]; then echo "date: illegal option -- d" >&2; exit 1; fi\n'
+        printf 'done\n'
+        printf 'exec %q "$@"\n' "$real_date"
+    } > "$dir/date"
+    {
+        printf '#!/bin/bash\n'
+        printf 'for a in "$@"; do\n'
+        printf '    case $a in\n'
+        printf '        -i* | -[!-]*i* | --in-place* | */I | */I\;* | */I\\ *)\n'
+        printf '            echo "sed: illegal option -- i (or the I flag): $a" >&2; exit 1 ;;\n'
+        printf '    esac\n'
+        printf 'done\n'
+        printf 'exec %q "$@"\n' "$real_sed"
+    } > "$dir/sed"
+    {
+        printf '#!/bin/bash\n'
+        printf 'if [[ ${1:-} == -a && ${2:-} == 256 ]]; then shift 2; fi\n'
+        printf 'exec %q "$@"\n' "$real_sha"
+    } > "$dir/shasum"
+    chmod +x "$dir/date" "$dir/sed" "$dir/shasum"
+    local IFS=:
+    for p in $PATH; do
+        [[ -d $p ]] || continue
+        for f in "$p"/*; do
+            [[ -f $f && -x $f ]] || continue
+            name=${f##*/}
+            case $name in sha256sum | shasum | date | sed) continue ;; esac
+            [[ -e $dir/nosha256/$name || -L $dir/nosha256/$name ]] || ln -s "$f" "$dir/nosha256/$name"
+        done
+    done
+}
+
+bsd_path() { printf '%s:%s\n' "$1" "$1/nosha256"; }
