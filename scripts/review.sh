@@ -16,7 +16,7 @@
 #                               summary and files, the others findings; map always gets the repository copy, tests never); agy is handed only those files, copied into a scratch directory
 #                               outside the repository, and, with repoContext, the committed tree (at map, always, plus a copy of each
 #                               review.agy.mapRepos repository at its committed HEAD); agy
-#                               runs in its plan mode (--mode plan), and the list ends with a line saying so
+#                               runs in its plan mode (--mode plan) with slash commands disabled (--disable-slash-commands), and the list ends with a line saying so
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -30,7 +30,7 @@ set -euo pipefail
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$plugin_root/lib/env.sh"
 
-# agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25, plus --mode (accept-edits, auto, plan), which help.txt there lists too. The prompt is the
+# agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25, plus --mode (accept-edits, auto, plan) and --disable-slash-commands ("Disable slash command and skill expansion in print mode"), which help.txt there lists too. The prompt is the
 # single argument --print=<prompt>.
 flag_model=--model
 flag_effort=--effort
@@ -39,6 +39,7 @@ flag_json_schema=--json-schema
 flag_output_format=--output-format
 flag_print=--print
 flag_mode=--mode
+flag_disable_slash=--disable-slash-commands
 # The signed-out phrase agy prints (both streams) while it waits for a sign-in.
 signed_out_phrase='Authentication required'
 # The helper's own limit is review.agy.timeout plus this many seconds, so agy's --print-timeout
@@ -111,10 +112,26 @@ settings() {
         "$command" "$model" "$effort" "$timeout" "$repo_context" "${map_repos#ok}"
 }
 
+# agy_env_strip: fill agy_strip with env's -u arguments for everything agy is not handed. agy is not confined, so this
+# is the one list of what its environment never names: codeo's own variables (CODEO_PROJECT_ROOT and CODEO_STATE_DIR hold
+# the repository's absolute path), the session's (CLAUDE_PROJECT_DIR does too), Anthropic's and GitHub's credentials, and
+# OLDPWD (the directory a call started in, which run's cd sets). A named strip, not an allow-list: nothing else is removed.
+agy_strip=()
+agy_env_strip() {
+    agy_strip=(-u OLDPWD -u GH_TOKEN -u GITHUB_TOKEN -u GH_ENTERPRISE_TOKEN -u GITHUB_ENTERPRISE_TOKEN)
+    local var
+    while IFS= read -r var; do
+        case "$var" in
+            CODEO_* | CLAUDE_* | ANTHROPIC_*) agy_strip+=(-u "$var") ;;
+        esac
+    done < <(compgen -e)
+}
+
 # status: never fails. The sign-in probe is `agy usage` (exit 0 signed in, 1 signed out, no model
 # call) under timeout 20. A probe that exits non-zero but not by the timeout is read as "no": a
 # command that fails everything cannot be used to review, which is what the answer is for. Only a
-# timeout (124) or a probe that could not run (126, 127) is "unknown", as is an absent command.
+# timeout (124) or a probe that could not run (126, 127) is "unknown", as is an absent command. The probe runs with
+# the same stripped environment as a review (agy_env_strip).
 status() {
     local command model installed=no signin=unknown claude=no rc=0
     # status never fails: a setting that settings refuses reads as its default here.
@@ -126,7 +143,8 @@ status() {
         installed=yes
     fi
     if [[ "$installed" == yes ]]; then
-        timeout 20 "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
+        agy_env_strip
+        env "${agy_strip[@]}" timeout 20 "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
         case "$rc" in
             0) signin=yes ;;
             124 | 126 | 127) signin=unknown ;;
@@ -614,7 +632,7 @@ run() {
         help=$(setsid --help 2>&1 || true)
         [[ "$help" != *--wait* ]] || group+=(--wait)
     fi
-    argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$schema_file")" "$flag_mode" plan)
+    argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$schema_file")" "$flag_mode" plan "$flag_disable_slash")
     [[ -z "$model" ]] || argv+=("$flag_model" "$model")
     [[ -z "$effort" ]] || argv+=("$flag_effort" "$effort")
     argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(cat "$prompt_file")")
@@ -630,14 +648,8 @@ run() {
     if list_brain > "$brain_before" 2> /dev/null; then
         brain_listed=1
     fi
-    # agy is not confined, so its environment names no codeo variable (CODEO_PROJECT_ROOT and CODEO_STATE_DIR hold the
-    # repository's absolute path) and not the directory this call started in (OLDPWD, which the cd below sets).
-    local -a strip=(-u OLDPWD)
-    local var
-    while IFS= read -r var; do
-        [[ "$var" != CODEO_* ]] || strip+=(-u "$var")
-    done < <(compgen -e)
-    (cd "$scratch" && exec env "${strip[@]}" ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
+    agy_env_strip
+    (cd "$scratch" && exec env "${agy_strip[@]}" ${group[@]+"${group[@]}"} ${bound[@]+"${bound[@]}"} "$command" "${argv[@]}") > "$out_file" 2> "$err_file" < /dev/null &
     child=$!
     wait "$child" || rc=$?
     # timeout kills only its direct child: end the whole group, so no descendant outlives the call.
