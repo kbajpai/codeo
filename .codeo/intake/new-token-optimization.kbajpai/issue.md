@@ -7,7 +7,7 @@
 
 ## Where this stands
 
-Brief read and checked against `main`. No duplicate among the open or closed issues (searched: token, triage dossiers, rgignore, prune done, list-all). The code references hold: `github.sh issue list-all` (line 144) returns `{number,title,state,body}` for `state=all`; `review.sh` `export_copy` (starts near line 427, the brief says 416) drops `.codeo` only; `.rgignore` and `.ignore` do not exist; the triage dossier scan is at `skills/triage/SKILL.md:144-149`. Counts on `main` today: 137 directories under `.codeo/done/` and 169 files under `docs/plans/` (brief measured 134 and 166). The draft waits on Q1-Q4.
+Brief read and checked against `main`. No duplicate among the open or closed issues (searched: token, triage dossiers, rgignore, prune done, list-all). The code references hold: `github.sh issue list-all` (line 144) returns `{number,title,state,body}` for `state=all`; `review.sh` `export_copy` (starts near line 427, the brief says 416) drops `.codeo` only; `.rgignore` and `.ignore` do not exist; the triage dossier scan is at `skills/triage/SKILL.md:144-149`. Counts on `main` today: 137 directories under `.codeo/done/` and 169 files under `docs/plans/` (brief measured 134 and 166). Q1-Q5 answered; draft body written for the review gate.
 
 ## Questions
 
@@ -17,6 +17,7 @@ Brief read and checked against `main`. No duplicate among the open or closed iss
 **Options:** one umbrella issue (as briefed) · four issues: (a) `.rgignore` + `review.sh` plans exclusion, (b) compact `github.sh` listing + two-step triage lookup, (c) triage `.codeo/done/` watermark, (d) pruning · no preference, you pick.
 
 **Answer:**
+One umbrella issue (engineer's answer).
 
 ### Q2 — What retention rule decides when a done dossier may be pruned?
 
@@ -24,6 +25,7 @@ Brief read and checked against `main`. No duplicate among the open or closed iss
 **Options:** at release time (everything shipped in the previous release, once triaged and cleanup-recorded) · by age or count (keep the last N issues or 30 days) · a manual command only · leave it open for `/codeo:plan`.
 
 **Answer:**
+By age or count (engineer's answer). The exact threshold and the mechanism are left to `/codeo:plan`.
 
 ### Q3 — Prune `docs/plans/` from `main` too, or only exclude it from search and exports?
 
@@ -31,6 +33,7 @@ Brief read and checked against `main`. No duplicate among the open or closed iss
 **Options:** exclude only, never prune plans · prune plans with dossiers · leave it open for `/codeo:plan`.
 
 **Answer:**
+Left open for `/codeo:plan` (engineer's answer). Goes into the issue as an open question.
 
 ### Q4 — Should `/codeo:setup` also add the search-ignore file in adopting projects?
 
@@ -38,6 +41,7 @@ Brief read and checked against `main`. No duplicate among the open or closed iss
 **Options:** this repository only · also from `/codeo:setup`, using the project's `plansDir`.
 
 **Answer:**
+Engineer: go with Claude's pick. Pick: this repository only; `/codeo:setup` propagation is a follow-up, listed under Out of Scope.
 
 ### Q5 — Priority
 
@@ -45,6 +49,7 @@ Brief read and checked against `main`. No duplicate among the open or closed iss
 **Options:** `priority: medium` · `priority: high` · `priority: low`
 
 **Answer:**
+`priority: low` (engineer's answer).
 
 ## Notes
 
@@ -57,3 +62,11 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-12 — Q1-Q5 raised
+- 2026-12-12 — Q1-Q5 answered, draft presented
+
+## Draft for the review gate
+
+Title: Reduce token consumption from accumulated `.codeo/done/` dossiers, `docs/plans/` and full-body issue listings
+Type: none (the repository has no Issue Types)
+Labels: enhancement, priority: low (reason: polish with no one waiting on it, per the engineer)
+Body: as presented in the conversation.
