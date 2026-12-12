@@ -43,6 +43,15 @@ t_epoch_of_iso() {
     expect_out 0 time_epoch_of_iso 1970-01-01T00:00:00Z
 }
 
+t_epoch_of_iso_rejects_impossible_times() {
+    local bad
+    for bad in 2026-02-30T00:00:00Z 2026-12-12T23:59:60Z 2026-13-01T00:00:00Z 2026-12-12T24:00:00Z 2025-02-29T00:00:00Z 2026-04-31T00:00:00Z 2026-00-10T00:00:00Z; do
+        expect_refused time_epoch_of_iso "$bad"
+    done
+    expect_out 1709208000 time_epoch_of_iso 2024-02-29T12:00:00Z
+    expect_out 1797076799 time_epoch_of_iso 2026-12-12T11:59:59Z
+}
+
 t_epoch_of_iso_rejects_bad_shape() {
     local bad
     for bad in '' 2026-12-12 '2026-12-12 00:00:00' 2026-12-12T00:00:00 'x' '2026-12-12T00:00:00Z; id'; do
@@ -67,7 +76,7 @@ t_iso_of_epoch() {
     expect_out 1970-01-01T00:00:00Z time_iso_of_epoch 0
     expect_refused time_iso_of_epoch ''
     expect_refused time_iso_of_epoch abc
-    expect_refused time_iso_of_epoch -5
+    expect_out 1969-12-31T00:00:00Z time_iso_of_epoch -86400
     expect_refused time_iso_of_epoch 1.5
 }
 
@@ -81,6 +90,15 @@ t_epoch_of_date_rejects_invalid() {
     for bad in 2026-02-30 2026-13-01 2026-1-1 '' 12/12/2026 2026-02-30T00:00:00Z 2026-12-12T00:00:00Z 2026-00-10 2025-02-29; do
         expect_refused time_epoch_of_date "$bad"
     done
+}
+
+t_negative_epochs() {
+    expect_out -86400 time_epoch_of_date 1969-12-31
+    time_valid_date 1969-12-31 || fail "time_valid_date 1969-12-31 refused"
+    expect_out -60 time_epoch_of_iso 1969-12-31T23:59:00Z
+    # jq 1.8 cannot read the last two seconds before 1970 (epochs -2 and -1): refused, harmlessly.
+    # jq prints year 1 as "1-01-01T...", so it fails the round trip and stays refused.
+    expect_refused time_valid_date 0001-01-01
 }
 
 t_valid_date() {
@@ -102,11 +120,13 @@ t_no_date_call() {
 
 cases=(
     t_epoch_of_iso
+    t_epoch_of_iso_rejects_impossible_times
     t_epoch_of_iso_rejects_bad_shape
     t_epoch_of_iso_bad_shape_does_not_call_jq
     t_iso_of_epoch
     t_epoch_of_date
     t_epoch_of_date_rejects_invalid
+    t_negative_epochs
     t_valid_date
     t_no_date_call
 )

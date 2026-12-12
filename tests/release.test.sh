@@ -288,6 +288,17 @@ check_rc=0
 assert_eq "containers --check" 0 "$check_rc"
 assert_contains "ends prepared" "release: prepared v99.0.0" "$out"
 
+case_desc=prepare_keeps_the_file_modes
+repo=$(new_release_repo)
+assert_eq "seeded mode" "100755" "$(cd "$repo" && git ls-files -s -- "$tpl_dir/codeo" | cut -d' ' -f1)"
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc" 0 "$rc"
+for f in "$tpl_dir/codeo" .devcontainer/codeo; do
+    [[ -x "$repo/$f" ]] || { echo "FAIL: $case_desc — $f is no longer executable"; failures=$((failures + 1)); }
+done
+assert_eq "mode changes" "" "$(cd "$repo" && git diff --summary | grep "mode change" || true)"
+assert_eq "left-over .new files" "" "$(cd "$repo" && find . -name '*.new' -not -path './.git/*')"
+
 case_desc=release_prepare_removes_plugin_sha
 seed_hook='jq ".plugin.sha = \"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"" .codeo/config.json > c.new && mv c.new .codeo/config.json'
 repo=$(new_release_repo)

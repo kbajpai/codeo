@@ -9,18 +9,21 @@
 #   time_iso_of_epoch <seconds>                prints YYYY-MM-DDTHH:MM:SSZ
 #   time_valid_date <YYYY-MM-DD>               returns 0 when it is a real calendar date, prints nothing
 
-# time_epoch_of_iso <iso>: epoch seconds of a UTC ISO time.
+# time_epoch_of_iso <iso>: epoch seconds of a UTC ISO time. jq normalises out-of-range fields (2026-02-30,
+# a leap second), so the epoch is printed back and must equal the input.
 time_epoch_of_iso() {
     [[ "${1-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || return 1
-    local out
+    local out back
     out=$(jq -nr --arg t "$1" '$t | fromdateiso8601' 2>/dev/null) || return 1
     [[ "$out" =~ ^-?[0-9]+$ ]] || return 1
+    back=$(time_iso_of_epoch "$out") || return 1
+    [[ "$back" == "$1" ]] || return 1
     printf '%s\n' "$out"
 }
 
 # time_iso_of_epoch <seconds>: the UTC ISO time of an epoch.
 time_iso_of_epoch() {
-    [[ "${1-}" =~ ^[0-9]+$ ]] || return 1
+    [[ "${1-}" =~ ^-?[0-9]+$ ]] || return 1
     local out
     out=$(jq -nr --argjson n "$1" '$n | todateiso8601' 2>/dev/null) || return 1
     [[ -n "$out" ]] || return 1

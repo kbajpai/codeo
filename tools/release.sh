@@ -130,9 +130,15 @@ check_single_key() {
     jq -e "$path | strings" "$file" >/dev/null 2>&1 || die "$file has \"$key\" but not as a string at $path"
 }
 
+# keep_mode <new> <file>   writes <new> over <file> and removes <new>. cat into the existing file keeps its inode and so
+# its mode (a launcher stays executable); mv would leave the umask mode, and the GNU-only ways of copying a mode are out.
+keep_mode() {
+    cat "$1" > "$2" && rm -f "$1"
+}
+
 # set_key <file> <path> <value>   sets <path> in <file> to the string <value> with jq, through <file>.new.
 set_key() {
-    jq --arg v "$3" "$2 = \$v" "$1" > "$1.new" && mv "$1.new" "$1" || { rm -f "$1.new"; die "could not set $2 in $1"; }
+    jq --arg v "$3" "$2 = \$v" "$1" > "$1.new" && keep_mode "$1.new" "$1" || { rm -f "$1.new"; die "could not set $2 in $1"; }
 }
 
 # move_versions <version-without-v> <date>   after checking that each key occurs exactly once, rewrites the plugin version
@@ -146,12 +152,14 @@ move_versions() {
     set_key .claude-plugin/plugin.json .version "$ver"
     set_key "$config" .plugin.ref "v$ver"
     if [[ $(jq ".plugin | objects | has(\"sha\")" "$config") == true ]]; then
-        jq "del(.plugin.sha)" "$config" > "$config.new" && mv "$config.new" "$config" || die "could not remove plugin.sha from $config"
+        jq "del(.plugin.sha)" "$config" > "$config.new" && keep_mode "$config.new" "$config" || { rm -f "$config.new"; die "could not remove plugin.sha from $config"; }
     fi
-    if ! { sed -E "s/^CODEO_VERSION=.*/CODEO_VERSION=$ver/" "$tpl_script" > "$tpl_script.new" && mv "$tpl_script.new" "$tpl_script"; }; then
+    if ! { sed -E "s/^CODEO_VERSION=.*/CODEO_VERSION=$ver/" "$tpl_script" > "$tpl_script.new" && keep_mode "$tpl_script.new" "$tpl_script"; }; then
+        rm -f "$tpl_script.new"
         die "could not edit $tpl_script"
     fi
-    if ! { sed -E "s/^(\.TH CODEO [^ ]+ )\"[^\"]*\" \"codeo [^\"]*\"/\1\"$date\" \"codeo $ver\"/" "$tpl_man" > "$tpl_man.new" && mv "$tpl_man.new" "$tpl_man"; }; then
+    if ! { sed -E "s/^(\.TH CODEO [^ ]+ )\"[^\"]*\" \"codeo [^\"]*\"/\1\"$date\" \"codeo $ver\"/" "$tpl_man" > "$tpl_man.new" && keep_mode "$tpl_man.new" "$tpl_man"; }; then
+        rm -f "$tpl_man.new"
         die "could not edit $tpl_man"
     fi
     read_versions .

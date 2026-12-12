@@ -1694,6 +1694,13 @@ git -C "$c" push -q -f origin feat/x
 steal 9 "impatient"
 assert_eq "exit" 0 "$status"
 
+case_desc="steal_reads_an_impossible_since_as_no_sign_of_life"
+steal_world terraform 7
+age_lease "$o" terraform 2099-02-30T00:00:00Z
+steal 9 "the since: is not a time"
+assert_eq "exit" 0 "$status"
+assert_contains "holder now #9" "issue:   #9" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md)"
+
 case_desc="steal_allowed_when_stale"
 steal_world terraform 7
 age_lease "$o" terraform "$old"
