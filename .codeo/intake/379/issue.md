@@ -1,8 +1,8 @@
-# Issue draft — container-attach-automation (Issue A)
+# Issue #379 — issue
 
 | | |
 |---|---|
-| Issue | not filed |
+| Issue | https://github.com/kbajpai/codeo/issues/379 |
 | Branch | none |
 | Updated | 2026-12-12 |
 
@@ -83,4 +83,4 @@ Type: none. Labels: enhancement, priority: medium (a manual workaround exists). 
 
 ## Outcome
 
-Pending.
+Filed as #379 with labels enhancement, priority: medium, no Issue Type. Engineer asked for one change at the gate: Remote-SSH made explicit in the first acceptance criterion. No agy review requested. Issue B (Claude auth, zero-touch start) is filed separately by the engineer.
