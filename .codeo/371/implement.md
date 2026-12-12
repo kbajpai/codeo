@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 done: both plan tasks built and committed, the `shell` suite's build (`true`) passes, ready for `/codeo:qc`. Commits are pushed.
+Round 2 done (answering qc.md round 1): plan Task 3 built and committed (`a01a7c8`), the `shell` suite's build (`true`) passes, ready for `/codeo:qc`. Pushed with this dossier.
 
 ## Questions
 
@@ -32,6 +32,22 @@ None.
 
 **Review.** Task 1: reviewed, approved, no Critical or Important findings. Final whole-branch review (Sonnet, as the project's subagent model is never escalated): ready to merge, no Critical or Important findings.
 
+### Round 2 — 2026-12-12
+(after plan.md round 2, which answered the send-back from qc.md round 1)
+
+**Built.** Plan Task 3, one commit (`a01a7c8`, `fix: redact an Authorization value with no scheme, leave paths after "token" alone (#371)`). In `gh_cause` (template, refreshed into `.devcontainer/codeo-track.sh`): rule 3 is now `([Aa]uthorization: *)(([Bb]earer|[Bb]asic|[Tt]oken) +)?[^ ]+` → `\1\2<redacted>` (the word after `Authorization:` is always redacted; `Bearer`, `Basic` and `token` stay as the scheme), and rule 4's value may not start with `/`, `.` or `~`. Template revision 8 to 9, manifest re-stamped, the comment above `gh_cause` rewritten (no line over 120 columns). `tests/track.test.sh`: eight new rows in `cause_redacts_every_credential_form` (`auth-bare`, `auth-bare-tail`, `auth-nospace`, `auth-lower`, `auth-prose`, `token-b64`, `path-abs`, `path-home`), and the second cut case now asserts `x <red)` present and `x 0123` absent (QC F3). RED before the code: 11 expected failures and none unexpected.
+
+**Answers to the send-back (qc.md round 1).** F1 (blocking): fixed by the widened rule and the matching sentence in both pages. F2: the path after `token:` is left alone; the prose line after `authorization:` loses one word, pinned by `auth-prose`. F3: fixed in the cut test. F4 (not taken by the plan) and F5 (pre-existing) need nothing here.
+
+**Documentation pages changed.** `.devcontainer/README.md` (line 711) and `docs/home-checkout.md` (line 160), the same sentence; `changelog.d/371.md` names revision 9. No wiki module.
+
+**Build result.** The `shell` suite's `build` is `true`: exit 0. For the implementer's own evidence: `bash tests/run.sh track`, `template-manifest` and `containers` pass, `bash scripts/containers.sh --check` exits 0, `bash tests/run.sh` exits 0, shellcheck messages equal to `origin/main`'s (11, 11, 102). Not graded here: that is `/codeo:qc`'s.
+
+**Deviations from the plan.** None in the code. The plan's Task 3 text says the two script copies differ in "five" placeholder lines; they differ in six (`@REPO_SLUG@` twice, `@CODENAME@` four times), as they did before the task, so the task added none. A separate whole-branch review was not dispatched for this round: the round is one task, whose own review (spec compliant, approved, no Critical or Important, two notes that need nothing) covers the whole round-2 diff; round 1's whole-branch review stands for the rest. No deployment (no environment configured).
+
+**Deferred minors.** The test polish listed under Notes for round 1 other than F3 stays deferred.
+
 ## Log
 
 - 2026-12-12 — implemented: plan tasks 1-2 (commits 59900b2, a45dea4) · cost: codeo 1.1.1 · 33m · sonnet-5-5 299k in + 5.6M cached / 31k out  · time: model 32m35s · tools 0m35s · network 0m00s · engineer 0m00s · idle 0m00s · wall 33m10s · on linux-x86_64
+- 2026-12-12 — implemented round 2: plan task 3 (commit a01a7c8) · cost: codeo 1.1.1 · 14m · sonnet-5-5 210k in + 4.4M cached / 19k out · time:  · time: model 11m56s · tools 0m10s · network 0m00s · engineer 1m56s · idle 0m00s · wall 14m02s · on linux-x86_64
