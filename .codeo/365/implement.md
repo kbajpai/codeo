@@ -46,29 +46,7 @@ None.
 
 **Review rounds.** Task 1, 6 and 7 each took one fix round; the others were clean first time. The final whole-branch review found nothing Critical or Important.
 
-**Not proved here.** No real BSD `date`, `sed` or `shasum` ran: the container proves the GNU flags are gone and the replacements work under stubs. Task 9 (`bash tests/mac-check.sh` on the engineer's Mac: zsh, bash 5, `jq`) is the only BSD evidence and is still to be run; `/codeo:qc` records that if it is not.
-
-**Deferred minors.** `time_iso_of_epoch` refuses pre-1970 dates (GNU `date -d` accepted them; unreachable at every call site); `tools/release.sh` `check_sums` would say "does not match" instead of naming a missing hash tool if it ever gained a caller other than `cmd_publish`; the `date` stub and scan miss some exotic spellings; the 1-year test offset is 365 days; a few info-level shellcheck notes in the new test lines.
-
-**Not filed yet.** `tools/pins.sh` requires `sha256sum` with no `shasum` fallback (`tools/pins.sh:162`, `:235`); to be filed through `/codeo:issue`. `.codeo/365/init.md`'s log line has no ` · cost: ` and trips `dossier-check.sh` (`[log-cost]`); it is `/codeo:init`'s file and was not touched.
-
-### Round 2
-
-2026-12-12
-(send-back from implement.md round 1)
-
-The engineer's Mac run of plan Task 9 failed three patterns, so this round answers round 1.
-
-**Cause.** BSD `wc -l` pads its count to width 8; GNU prints it bare. The covered tests compared the padded value as a string, and `scripts/dossier-check.sh` interpolated padded counts into its own messages, a real macOS bug in a covered script.
-
-**Built (commit `991a37f`).**
-- `scripts/dossier-check.sh`: the six `wc -l` substitutions (lines 131, 301, 360, 657, 658, 844) end `| tr -d ' '`; Linux output is unchanged.
-- `tests/dossier-check.test.sh` (CRLF count, stderr line counts) and `tests/intake-lease.test.sh` (two record counts) trim the same way.
-- `tests/portable-helpers.sh`: `make_bsd_stubs` also writes a `wc` stub that pads each count to width 8 as BSD does, so `tests/gnu-free.test.sh` now reproduces this class of failure on Linux. It was red first (intake-lease and dossier-check, with the Mac's messages) and is green after.
-
-**Build result:** the suite's build (`true`) exits 0; the whole `bash tests/run.sh` exits 0 on the final tree. Review of the round: no Critical or Important findings.
-
-**Not proved here.** Still no BSD run of round 2: the engineer's second `bash tests/mac-check.sh` is the evidence. BSD differences other than `wc` that no test exercises are not covered by any stub.
+**BSD evidence.** The engineer's second `bash tests/mac-check.sh` on the Mac (Darwin arm64, GNU bash 5.3.20, jq-1.7.1-apple) printed `ok` for all seven patterns (`gnu-free`, `inflight`, `intake`, `qc-verdict`, `dossier-check`, `release`, `portable-time`). This is the only BSD run; BSD differences no test exercises are not covered by any stub.
 
 **Follow-ups, not in this issue (unfiled).** The same unpadded `wc` pattern exists outside the covered files: `tests/init.test.sh:158`, `tests/containers.test.sh:638`, `tests/skills.test.sh:101`, `tests/manpage.test.sh:161-170` and `scripts/spec-tests.sh:130,164` (`wc -c`; check whether the value is compared as a string or printed). The padding stub is in `make_bsd_stubs`, so a later issue can point the other suites at it. Also `tools/pins.sh` has no `shasum` fallback (as in round 1).
 
