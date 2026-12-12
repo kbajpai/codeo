@@ -1499,8 +1499,8 @@ diff_removes_its_index_when_interrupted() {
     run_wiki clone "$cl"
     new_answer "$scratch/ans-idx3"
     t=$(mktemp -d -p "$scratch")
-    index_shim "write-tree" '        kill -TERM "$PPID"
-        exit 1'
+    index_shim "write-tree" "        kill -TERM \"\$PPID\"
+        exit 1"
     PATH="$shim_dir:$PATH" TMPDIR="$t" run_wiki diff "$scratch/ans-idx3/pages.json" "$cl"
     assert_eq exit 143 "$rc"
     assert_eq removed no "$(compgen -G "$t/wiki-index.*" > /dev/null && echo yes || echo no)"
