@@ -39,4 +39,49 @@ out=$(bash "$runner" 2>&1) || rc=$?
 printf '#!/usr/bin/env bash\n[[ -z ${CODEO_GOLDEN_DIR+set} ]] || { echo "golden dir leaked"; exit 1; }\n' > "$scratch/tests/gamma.test.sh"
 out=$(CODEO_GOLDEN_DIR=/nowhere bash "$runner" gamma 2>&1) || fail "CODEO_GOLDEN_DIR must be unset for the tests: $out"
 
+# Worker count: nproc, else sysctl -n hw.ncpu (macOS has no nproc), else 2. The mirror holds every
+# command on PATH except nproc and sysctl; a stub xargs records the number after -P.
+# shellcheck disable=SC1091  # the fixture is not followed without -x
+source "$repo_root/tests/fixtures/path-without.sh"
+mirror=$(path_without "$scratch/mirror" nproc sysctl)
+stubs="$scratch/stubs"
+mkdir -p "$stubs"
+cat > "$stubs/xargs" <<STUB
+#!/usr/bin/env bash
+args=("\$@")
+while [[ \$# -gt 0 ]]; do
+  [[ "\$1" == -P ]] && printf '%s\\n' "\$2" > "$scratch/jobs"
+  shift
+done
+exec "$mirror/xargs" "\${args[@]}"
+STUB
+chmod +x "$stubs/xargs"
+
+# stub_nproc / stub_sysctl <n>: a stub in $stubs printing <n> (sysctl exits 1 for an empty <n>).
+stub_nproc() { printf '#!/usr/bin/env bash\necho %s\n' "$1" > "$stubs/nproc"; chmod +x "$stubs/nproc"; }
+stub_sysctl() {
+    printf '#!/usr/bin/env bash\n[[ "$*" == "-n hw.ncpu" ]] || exit 1\n' > "$stubs/sysctl"
+    if [[ -n "$1" ]]; then printf 'echo %s\n' "$1" >> "$stubs/sysctl"; else printf 'exit 1\n' >> "$stubs/sysctl"; fi
+    chmod +x "$stubs/sysctl"
+}
+jobs_for() {
+    rm -f "$scratch/jobs" "$stubs/nproc" "$stubs/sysctl"
+    [[ -z "$1" ]] || stub_nproc "$1"
+    [[ -z "$2" ]] || stub_sysctl "$2"
+    shift 2
+    env "$@" PATH="$stubs:$mirror" bash "$runner" alpha >/dev/null 2>&1 || return 1
+    cat "$scratch/jobs"
+}
+
+got=$(jobs_for '' 6 -u CODEO_TEST_JOBS) || fail "no nproc: the run should pass"
+[[ "$got" == 6 ]] || fail "no nproc, sysctl 6 should use 6 workers, got '$got'"
+got=$(jobs_for '' '' -u CODEO_TEST_JOBS) || fail "no nproc, no sysctl: the run should pass"
+[[ "$got" == 2 ]] || fail "no nproc and no sysctl should use 2 workers, got '$got'"
+got=$(jobs_for 3 6 -u CODEO_TEST_JOBS) || fail "nproc 3: the run should pass"
+[[ "$got" == 3 ]] || fail "nproc should win over sysctl, got '$got'"
+got=$(jobs_for 3 6 CODEO_TEST_JOBS=5) || fail "CODEO_TEST_JOBS=5: the run should pass"
+[[ "$got" == 5 ]] || fail "CODEO_TEST_JOBS should win over nproc, got '$got'"
+got=$(jobs_for 0 '' -u CODEO_TEST_JOBS) || fail "nproc 0: the run should pass"
+[[ "$got" == 2 ]] || fail "nproc 0 with sysctl failing should use 2 workers, got '$got'"
+
 echo "all cases passed"
