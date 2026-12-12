@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 1 finished. Plan tasks 1-8 are built, reviewed and committed; Task 9 is the engineer's run on a Mac and cannot run here. The `shell` suite's build (`true`) passes and the whole `bash tests/run.sh` exits 0 on the final tree. Next: `/codeo:qc`.
+Round 2 finished. The engineer's Task 9 run on a Mac (Darwin arm64, bash 5.3.20, jq-1.7.1-apple) failed three patterns on BSD `wc -l` padding; round 2 fixes them (commit 991a37f) and the whole `bash tests/run.sh` exits 0 on Linux. Next: the engineer runs `bash tests/mac-check.sh` on the Mac again, then `/codeo:qc`.
 
 ## Questions
 
@@ -17,6 +17,8 @@ None.
 ## Notes
 
 - 2026-12-12 — approved in advance by the command that started this run
+
+- 2026-12-12 — Task 9, the engineer's first run of `bash tests/mac-check.sh` (zsh, Darwin arm64, GNU bash 5.3.20, jq-1.7.1-apple): `inflight`, `qc-verdict`, `release` and `portable-time` ok; `gnu-free`, `intake` and `dossier-check` FAILED, all on BSD `wc -l` padding (`want [1] got [       1]`; `scripts/dossier-check.sh` printed padded counts in `[finished-pr]` and `[footprint-single]` messages). The `intake-lease` skips for the `/proc` hook cases are expected on macOS.
 
 ## Outcome
 
@@ -50,6 +52,25 @@ None.
 
 **Not filed yet.** `tools/pins.sh` requires `sha256sum` with no `shasum` fallback (`tools/pins.sh:162`, `:235`); to be filed through `/codeo:issue`. `.codeo/365/init.md`'s log line has no ` · cost: ` and trips `dossier-check.sh` (`[log-cost]`); it is `/codeo:init`'s file and was not touched.
 
+### Round 2
+
+2026-12-12
+(after the engineer's Mac run of plan Task 9)
+
+**Cause.** BSD `wc -l` pads its count to width 8; GNU prints it bare. The covered tests compared the padded value as a string, and `scripts/dossier-check.sh` interpolated padded counts into its own messages, a real macOS bug in a covered script.
+
+**Built (commit `991a37f`).**
+- `scripts/dossier-check.sh`: the six `wc -l` substitutions (lines 131, 301, 360, 657, 658, 844) end `| tr -d ' '`; Linux output is unchanged.
+- `tests/dossier-check.test.sh` (CRLF count, stderr line counts) and `tests/intake-lease.test.sh` (two record counts) trim the same way.
+- `tests/portable-helpers.sh`: `make_bsd_stubs` also writes a `wc` stub that pads each count to width 8 as BSD does, so `tests/gnu-free.test.sh` now reproduces this class of failure on Linux. It was red first (intake-lease and dossier-check, with the Mac's messages) and is green after.
+
+**Build result:** the suite's build (`true`) exits 0; the whole `bash tests/run.sh` exits 0 on the final tree. Review of the round: no Critical or Important findings.
+
+**Not proved here.** Still no BSD run of round 2: the engineer's second `bash tests/mac-check.sh` is the evidence. BSD differences other than `wc` that no test exercises are not covered by any stub.
+
+**Follow-ups, not in this issue (unfiled).** The same unpadded `wc` pattern exists outside the covered files: `tests/init.test.sh:158`, `tests/containers.test.sh:638`, `tests/skills.test.sh:101`, `tests/manpage.test.sh:161-170` and `scripts/spec-tests.sh:130,164` (`wc -c`; check whether the value is compared as a string or printed). The padding stub is in `make_bsd_stubs`, so a later issue can point the other suites at it. Also `tools/pins.sh` has no `shasum` fallback (as in round 1).
+
 ## Log
 
 - 2026-12-12 — implemented: plan tasks 1-8 (Task 9 pending the engineer's Mac run) · cost: codeo 1.1.1 · 136m · sonnet-5-5 1.2M in + 35.5M cached / 163k out · time: model 108m23s · tools 0m36s · network 0m00s · engineer 27m28s · idle 0m00s · wall 136m27s · on linux-x86_64
+- 2026-12-12 — round 2: BSD wc padding fix after the Mac run (commit 991a37f) · cost: codeo 1.1.1 · 197m · sonnet-5-5 1.5M in + 43.2M cached / 192k out · time: model 145m41s · tools 0m40s · network 0m00s · engineer 50m40s · idle 0m00s · wall 197m01s · on linux-x86_64
