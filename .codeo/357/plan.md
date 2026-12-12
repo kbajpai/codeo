@@ -23,6 +23,17 @@ None.
 - 2026-12-12 — other workflows in flight: #363 (`fix/363-make-no-jq-cases-tests`, kbajpai) is at `init` with no footprint and no changed files, so there is nothing to compare yet; `overlap.sh` runs once this plan's footprint is written. Draft footprint: `scripts/review.sh`, `tests/review.test.sh`, `tests/review-docs.test.sh`, `tests/fixtures/agy/stub-agy.sh`, `docs/review-engine.md`, `changelog.d/357.md`, the plan file; no wiki page; no exclusive resource (nothing under `skills/**` or `tests/*-skill.test.sh`).
 - 2026-12-12 — no agy review asked for in this invocation.
 
+- 2026-12-12 — plan approved by the engineer.
+
+### Footprint
+
+```
+files:      scripts/review.sh, tests/review.test.sh, tests/review-docs.test.sh, tests/fixtures/agy/stub-agy.sh, docs/review-engine.md, changelog.d/357.md, docs/plans/2026-12-12-strip-agy-environment-357.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
