@@ -617,6 +617,15 @@ t_serve_live_header_names_gh_and_sshd() {
     grep -qF '#335' "$repo/changelog.d/335.md" || fail 'changelog.d/335.md does not cite #335'
 }
 
+t_serve_live_header_names_both_setups() {
+    local out
+    out=$(bash "$repo/tests/serve-live.sh" --help 2>&1) || fail 'serve-live.sh --help failed'
+    grep -qF 'local: serve: ok' <<<"$out" || fail 'the header does not name local: serve: ok'
+    grep -qF 'home-launch: refused: #<N> is already on' <<<"$out" || fail 'the header does not name the pool refusal'
+    grep -qF 'serve-live-answers.sh' "$repo/tests/serve-live.sh" || fail 'serve-live.sh does not source serve-live-answers.sh'
+    if grep -qF "grep -q '^serve: ok'" "$repo/tests/serve-live.sh"; then fail 'serve-live.sh still holds the single-wording ping check'; fi
+}
+
 t_serve_live_ping_setup() {
     local f="$repo/tests/fixtures/serve-live-answers.sh" got
     [[ -f "$f" ]] || { fail 'tests/fixtures/serve-live-answers.sh is missing'; return; }
@@ -727,6 +736,7 @@ cases=(
     t_serve_live_header_names_gh_and_sshd
     t_serve_live_ping_setup
     t_serve_live_second_start_is_judged_by_setup
+    t_serve_live_header_names_both_setups
     t_readme_documents_the_pool
 )
 
