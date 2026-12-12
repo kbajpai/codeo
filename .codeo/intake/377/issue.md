@@ -1,7 +1,8 @@
-# Issue draft — issue
+# Issue #377 — issue
 
 | | |
 |---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/377 |
 | Source | Engineer's brief `token-optimization-issue-brief.md` |
 | Updated | 2026-12-12 |
 
@@ -57,7 +58,7 @@ Brief's labels: `enhancement`. Issue type and label names are checked at the rev
 
 ## Outcome
 
-_Pending — written at the hand-off._
+Filed as #377 with labels `enhancement` and `priority: low`; no Issue Type (the repository defines none). Open at filing: whether `docs/plans/` is pruned from `main`, and the age or count threshold, both left for `/codeo:plan`.
 
 ## Log
 
@@ -70,3 +71,4 @@ Title: Reduce token consumption from accumulated `.codeo/done/` dossiers, `docs/
 Type: none (the repository has no Issue Types)
 Labels: enhancement, priority: low (reason: polish with no one waiting on it, per the engineer)
 Body: as presented in the conversation.
+- 2026-12-12 — filed as #377
