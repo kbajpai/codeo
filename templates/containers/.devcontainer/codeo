@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# codeo-template: 88
+# codeo-template: 89
 # codeo: the host command for working an issue in a dev container or a Docker Sandboxes (sbx)
 # sandbox. It wraps codeo-container.sh and codeo-sandbox.sh, which live in $CODEO_HOME (default
 # ~/@CODENAME@). Needs bash 4.3 or later on Linux or macOS; docker and sbx are each optional.
@@ -2548,6 +2548,28 @@ upd_completions() {
     return 0
 }
 
+# resolve_link <path>: print the file a symlink chain ends at (the path itself when it is not a link). No readlink -f:
+# it is GNU-only, so the chain is followed with plain readlink, a relative target taken against the link's directory.
+resolve_link() {
+    local p=$1 t n=0
+    while [[ -L "$p" && $n -lt 40 ]]; do
+        t=$(readlink "$p") || break
+        case "$t" in /*) p=$t ;; *) p="$(dirname -- "$p")/$t" ;; esac
+        n=$((n + 1))
+    done
+    printf '%s\n' "$p"
+}
+
+# upd_self: print the absolute path of this script with every symlink followed. resolve_link follows the chain;
+# cd -P and pwd -P then give its directory without links, so a relative or bare name still yields a full path.
+upd_self() {
+    local p d
+    p=$(resolve_link "${BASH_SOURCE[0]}")
+    d=$(cd -P -- "$(dirname -- "$p")" 2>/dev/null && pwd -P) || return 1
+    [[ "$d" != / ]] || d=""
+    printf '%s/%s\n' "$d" "${p##*/}"
+}
+
 # cmd_update: replace codeo and its six scripts, and the man page, with the release's files. The release's
 # SHA256SUMS is fetched first (a note when it has none or CODEO_RAW_URL is set; any other failure refuses).
 # All six scripts are downloaded into a fresh
@@ -2564,7 +2586,7 @@ cmd_update() {
     upd_resolve
     command -v cmp >/dev/null 2>&1 ||
         die "cmp is needed to compare the downloads with the installed files; nothing changed"
-    self=$(readlink -f "${BASH_SOURCE[0]}")
+    self=$(upd_self) || die "could not resolve the path of ${BASH_SOURCE[0]}; nothing changed"
     self_dir=${self%/*}
     [[ -n "$upd_check" ]] || mkdir -p "$dir" 2>/dev/null || die "could not create $dir"
     trap upd_cleanup EXIT

@@ -3478,6 +3478,64 @@ t_update_through_symlink() {
     [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo"
 }
 
+# bsd_readlink: a readlink that refuses -f, as on macOS before 12.3; anything else goes to the real one.
+bsd_readlink() {
+    cat >"$cm_dir/bin/readlink" <<EOF
+#!/bin/bash
+if [[ "\$1" == -f ]]; then
+    echo "readlink: illegal option -- f" >&2
+    exit 1
+fi
+exec "$cm_dir/sys/readlink" "\$@"
+EOF
+    chmod +x "$cm_dir/bin/readlink"
+}
+
+t_update_through_symlink_without_readlink_f() {
+    update_setup "$current"
+    bsd_readlink
+    ln -s "$cm_dir/inst/codeo" "$cm_dir/link"
+    cm_script="$cm_dir/link"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ -L "$cm_dir/link" ]] || fail "symlink replaced"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "target not replaced"
+    [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo"
+}
+
+t_update_through_relative_symlink_chain() {
+    update_setup "$current"
+    bsd_readlink
+    mkdir "$cm_dir/a"
+    ln -s ../inst/codeo "$cm_dir/a/link"
+    ln -s a/link "$cm_dir/link2"
+    cm_script="$cm_dir/link2"
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    [[ -L "$cm_dir/link2" && -L "$cm_dir/a/link" ]] || fail "a symlink was replaced"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "target not replaced"
+    [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo"
+}
+
+t_update_run_by_bare_name() {
+    update_setup "$current"
+    bsd_readlink
+    cm_cwd="$cm_dir/inst"
+    cm_script=codeo
+    cm_run update
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status: $cm_err"
+    grep -q 'new codeo$' "$cm_dir/inst/codeo" || fail "codeo not replaced"
+    [[ "$(ls -A "$cm_dir/inst")" == codeo ]] || fail "inst holds more than codeo"
+}
+
+t_codeo_has_no_readlink_f() {
+    local f hit
+    for f in "$script" "$(repo_root)/templates/containers/.devcontainer/codeo"; do
+        hit=$(grep -vE '^[[:space:]]*#' "$f" | grep -nF 'readlink -f') || hit=''
+        [[ -z "$hit" ]] || fail "$f uses readlink -f: $hit"
+    done
+}
+
 t_rm_pr_head_delivered() {
     cm_setup "$current"
     rm_stubs
@@ -5771,6 +5829,10 @@ cases=(
     t_update_man_page_without_home_is_a_note
     t_first_use_downloads_codeo_host
     t_update_through_symlink
+    t_update_through_symlink_without_readlink_f
+    t_update_through_relative_symlink_chain
+    t_update_run_by_bare_name
+    t_codeo_has_no_readlink_f
     t_relative_codeo_home
     t_relative_codeo_home_rm
     t_relative_overrides_made_absolute
