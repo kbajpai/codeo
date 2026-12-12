@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 2 written: back to `/codeo:plan`. Round 1's F1 is fixed, but the widened `Authorization:` rule introduces a regression (F6, blocking): it redacts the scheme word and prints the credential for any scheme other than `Bearer`, `Basic` and `token`, or in other letter case. Everything else passed, the whole suite included.
+Round 3 written: clear — forward to `/codeo:close`. Round 2\'s blocking F6 is fixed; the suite, containers check and shellcheck comparison pass; the reviewer found only three Minor edges (F9-F11), recorded as non-blocking.
 
 ## Questions
 
@@ -20,6 +20,7 @@ None.
 - 2026-12-12 — for `/codeo:triage`, to be filed with `/codeo:issue` (no issue number yet): a value in quotes after `token` (`token "abc…"`, JSON `"token":"…"`) and an upper-case `BEARER abc123` pass through the cause line; the second was already so before this change. Both are outside the issue's forms.
 
 - 2026-12-12 — for `/codeo:triage`, to be filed with `/codeo:issue` (no issue number yet): the control-character drop (`tr -d '\000-\037'`) runs before the redaction, so a tab between `token` or `Bearer` and its value deletes the separator and the value then matches no rule (`token<TAB>abcdefghijklmnopqrstuvwxyz0123` prints as `tokenabcdefghijklmnopqrstuvwxyz0123`). The order is older than this branch; gh does not normally print a tab there.
+- 2026-12-12 — for `/codeo:triage`, to be filed with `/codeo:issue` (no issue number yet): the Authorization rule needs `Authorization:` with the colon right after the name, so a JSON-quoted or space-before-colon header (`"Authorization":"Basic …"`) keeps its value; a value after `token` starting with a quote or `/` is not redacted; the URL-userinfo rule hides everything from `://` to the first `@`, wider than the docs' "user and password" (`?q=a@b.com`). All three are non-blocking and out of the issue's table.
 
 ## Outcome
 
@@ -111,7 +112,46 @@ An independent review ran on the issue's criteria and the diff (reviewer model `
 
 **Verdict: back to `/codeo:plan`.**
 
+### Round 3 — 2026-12-12
+
+Graded base: 6b4bfb927f60f279c16783504e6811d432e78354
+
+`sync-main.sh --abort-on-conflict`: the branch already contains `origin/main`, so nothing was merged and no `Behind:` line is written. `overlap.sh 371` and `overlap.sh --outside 371` printed nothing (exit 0).
+
+**Scope** (`scope.sh origin/main HEAD`): `suite.shell=true` (unclassified paths: `.codeo/371/*`, `changelog.d/371.md`, `templates/containers.manifest`, `templates/containers/.devcontainer/codeo-track.sh`). No environment is configured: no `deploy=` line and no `#### Environment` block. The `invariants-extra` overlay exits 3. Diff against `origin/main`: 13 files, 728 insertions, 11 deletions.
+
+**Build and suites.** Build `true` (exit 0). `bash tests/run.sh` (the whole `shell` suite): `all cases passed`, exit 0. `bash scripts/containers.sh --check`: exit 0, every managed file `ok`, `.devcontainer/codeo-track.sh` included. The two `codeo-track.sh` copies differ in 12 diff lines, all placeholder lines (`@REPO_SLUG@`, `@CODENAME@`), and both say `# codeo-template: 10`. `shellcheck -f gcc` on both copies and on `tests/track.test.sh`: 11, 11 and 102 findings, with the same sorted-message hashes as `origin/main` (`ac31e343`, `ac31e343`, `51da2726`), so the change adds none (the round 1 note under Notes applies).
+
+| # | Criterion | Verdict | Settled by |
+|---|---|---|---|
+| 1 | A test feeds each form in the table, plus `github_pat_…` and `Bearer …`, and shows no secret and `<redacted>` in its place | met | `cause_redacts_every_credential_form` rows `ghp`, `pat`, `bearer`, `auth-token`, `basic`, `bare40`, `sha256`, `url-pw`, `url-token`, `word-token`, `env-token`, `auth-bare`, `auth-bare-tail`, `auth-nospace`, `auth-lower`, `auth-upper`, `auth-negotiate`, `auth-ntlm-tail`, `auth-digest`, `auth-name-upper`, `auth-hinted`, `bearer-upper`, `token-tab`, `bearer-tab`, `token-b64` |
+| 2 | A cause line with no credential is unchanged, apart from the 40-hex rule | met for the lines the tests pin (`prose`, `path-abs`, `path-home`, the 403, 404 and 500 causes, the long line); `authorization: required for this endpoint` becomes `authorization: <redacted>`, `a Bearer token is required` loses a word, and `ssh://git@host` becomes `ssh://<redacted>@host`, all deliberate and documented | `prose`, `prose-redacted`, `auth-prose`, `path-abs`, `path-home`; the existing 403/404/500 cases unedited |
+| 3 | A line of 200 characters or more is still cut at 200, and the secret is not left in a cut that splits it | met | `cut-200`, `over-long`, `span-200`, `span-200-secret`, `marker-cut`, `marker-cut-secret`; redaction runs before the cut in `gh_cause` |
+| 4 | The 403/404 hint for a fine-grained token still appears | met | `redacted-hinted`, `auth-hinted`, `cause-404`, `hint-add` (the hint tests the raw line) |
+| 5 | `scripts/containers.sh --check` and `bash tests/run.sh` pass, and `shellcheck` is clean | met | both exit 0 above; shellcheck adds no finding |
+
+**Documentation check.** `.devcontainer/README.md` (line 711) and `docs/home-checkout.md` (line 160) carry the same sentence once each, in the present tense, with no issue number. It says everything after `Authorization:` to the end of the line is redacted with a `Bearer`, `Basic` or `token` scheme word kept, which is what the code does (round 3 changed the rule to match; the reviewer found nothing else untrue except the wording in F11). `changelog.d/371.md` names template revision 10, as the script and manifest do.
+
+**Findings.**
+- F1 (blocking in round 1) — fixed by `a01a7c8`.
+- F2, F3 (non-blocking in round 1) — fixed by `a01a7c8`.
+- F5 (non-blocking, pre-existing in round 2) — fixed by `8c59516`: `BEARER abc123` is redacted in any letter case (`bearer-upper`).
+- F6 (blocking in round 2) — fixed by `8c59516`: the whole header value is redacted whatever the scheme or letter case (`auth-negotiate`, `auth-ntlm-tail`, `auth-digest`, `auth-upper`, `auth-name-upper`).
+- F7 (non-blocking in round 2) — fixed by `8c59516`: a tab becomes a space before the rules run (`token-tab`, `bearer-tab`).
+- F8 (non-blocking in round 2) — the wording is fixed by `8c59516`; `ssh://git@host` is still redacted by design.
+- F4 — non-blocking, `/codeo:plan`'s, unchanged: a URL password with an unencoded `/` is not redacted (git requires it percent-encoded).
+- F9 — non-blocking, `/codeo:plan`'s. A header not written as `Authorization:` keeps its value, because the rule needs the colon right after the name. Reproduced with the live program: `{"Authorization":"Basic dXNlcjpwYXNzd29yZA=="}` and `Authorization : Basic dXNlcjpwYXNzd29yZA==` print unchanged. `gh` prints neither on the first line of its stderr (the JSON body goes to stdout), so the impact is low. source: claude.
+- F10 — non-blocking, `/codeo:plan`'s. A value after `token` that starts with a quote or `/` is not redacted (`gh: "token": "AbCdEfGhIjKlMnOpQrStUvWx"`, `token=/bCdEfGhIjKlMnOpQrStUvWx+abc==`, reproduced). The quoted form was already a triage note in round 1, and the `/` exception is stated in the docs. `ghp_`-style tokens are still caught by their prefix. source: claude.
+- F11 — non-blocking, `/codeo:plan`'s. The documentation says the rule hides "the user, and the password when there is one, before the `@` of a URL", but it hides everything from `://` to the first `@` before a `/` or space: `https://api.github.com?q=a@b.com failed` prints `https://<redacted>@b.com failed`. Over-redaction only; nothing leaks. source: claude.
+
+**Review.** An independent review ran on the issue's criteria and the diff (reviewer model `opus`, description `QC review:`), range `6b4bfb9..c1c04c3`. Its report: no Critical, no Important; three Minor (F9, F10, F11); assessment "Ready to merge". It confirmed the redaction runs before the 200-character cut, so a cut can split only the marker, and that the 403/404 hint reads the raw line. It also noted that some credential-free prose changes (`a Bearer token is required`, `authorization: required…`), a deliberate departure from criterion 2 that the pull request should say. It declined to judge: tabs now becoming spaces, other control characters joining words, invalid multibyte bytes, `password:` forms (not in the issue's table), values under 20 characters after `token`, the header rule removing a trailing `(HTTP 401)`, the template revision jump, existing shellcheck findings and BSD `sed`.
+
+**Routing.** No blocking finding: round 2's blocking F6 is fixed and everything the criteria name is met. F9, F10 and F11 are polish and are not worth a round; they are recorded for `/codeo:triage`.
+
+**Verdict: clear — forward to `/codeo:close`.**
+
 ## Log
 
 - 2026-12-12 — qc round 1: back to /codeo:plan · cost: codeo 1.1.1 · 26m · opus-5-5 289k in + 1.7M cached / 12k out · sonnet-5-5 213k in + 1.4M cached / 7k out  · time: model 23m38s · tools 0m22s · network 0m00s · engineer 2m23s · idle 0m00s · wall 26m23s · on linux-x86_64
 - 2026-12-12 — qc round 2: back to /codeo:plan · cost: codeo 1.1.1 · 8m · opus-5-5 313k in + 2.1M cached / 12k out · sonnet-5-5 242k in + 823k cached / 8k out · time:  · time: model 8m00s · tools 0m19s · network 0m00s · engineer 0m00s · idle 0m00s · wall 8m19s · on linux-x86_64
+- 2026-12-12 — qc round 3: clear — forward to /codeo:close · cost: codeo 1.1.1 · 8m · opus-5-5 530k in + 1.2M cached / 14k out · sonnet-5-5 121k in + 568k cached / 5k out · time:  · time: model 1m52s · tools 5m23s · network 0m00s · engineer 0m51s · idle 0m00s · wall 8m06s · on linux-x86_64
