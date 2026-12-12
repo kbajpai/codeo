@@ -41,12 +41,24 @@ sha256_of() {
     printf '%s\n' "${out%% *}"
 }
 
+# _real_tool <name>: the real tool, skipping stub directories (so stubs can be made under a stubbed PATH);
+# /usr/bin and /bin are searched last, since sha256sum may be hidden from PATH.
+_real_tool() {
+    local p search="$PATH:/usr/bin:/bin"
+    local IFS=:
+    for p in $search; do
+        [[ -x $p/$1 && ! -e $p/.bsd-stub ]] && { printf '%s\n' "$p/$1"; return 0; }
+    done
+    return 1
+}
+
 # make_bsd_stubs <dir>: see the header. The real tools are resolved now, from the current PATH.
 # shellcheck disable=SC2016  # the stubs are written out with their $ unexpanded on purpose
 make_bsd_stubs() {
     local dir=$1 real_date real_sed real_sha p f name
-    real_date=$(command -v date) real_sed=$(command -v sed) real_sha=$(command -v sha256sum)
+    real_date=$(_real_tool date) real_sed=$(_real_tool sed) real_sha=$(_real_tool sha256sum)
     mkdir -p "$dir/nosha256"
+    : > "$dir/.bsd-stub" && : > "$dir/nosha256/.bsd-stub"
     {
         printf '#!/bin/bash\n'
         printf 'for a in "$@"; do\n'
