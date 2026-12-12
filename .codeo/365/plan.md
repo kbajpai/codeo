@@ -8,6 +8,10 @@
 
 ## Where this stands
 
+Finished. Q1-Q3 answered, the plan is approved and written at `docs/plans/2026-12-12-gnu-free-core-scripts-365.md`, unstaged. The footprint check prints nothing and no exclusive resource is named. Next: commit the plan, then `/codeo:implement`. The earlier text of this section, from the question round, is superseded.
+
+(Round 1 summary kept below.)
+
 Round 1. The code is read and the approach is settled where the issue settles it (see Notes). Three things the issue leaves open would change the plan's tasks: Q1-Q3. No draft is written until they are answered. No other workflow in flight overlaps this one so far (`inflight.sh --except 365`: #355 has a footprint and shares no file; #334 and #368 have none yet and no changed files).
 
 ## Questions
@@ -63,6 +67,28 @@ Decided from the issue and the code, not asked:
 - **One pull request.** The four parts are small and share the regression scan.
 - **Documentation:** no page under `docs/` describes the GNU dependence, so likely none moves; `changelog.d/365.md` is added, as for #357, #363 and #371. The draft will say so under Global Constraints.
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-12-gnu-free-core-scripts-365.md` (unstaged, awaiting the engineer's commit) |
+| Shape | an executable plan under `docs/plans/`, nine tasks; no reference doc, since no standing decision is made |
+
+**Decisions.**
+- Time handling moves to `jq` (`fromdateiso8601` / `todateiso8601`) in a new `lib/time.sh` sourced by `inflight.sh` and `intake.sh`; dates are validated by a round trip so `2026-02-30` stays refused. `intake.sh` now needs `jq`.
+- The `sed ...//I` label strip becomes explicit `[Vv]` classes in `qc-verdict.sh`, `dossier-check.sh` and `inflight.sh:209` (Q2a).
+- `tools/release.sh`: temp-file-and-`mv` edits; one `sha256` helper choosing `sha256sum` or `shasum -a 256`; `sha256sum -c` replaced by per-line hash comparison.
+- Q1: all GNU-only calls in the five named test files are converted through `tests/portable-helpers.sh`. Q2: (a) in, `tools/pins.sh` to be filed as its own issue, `date +%s%N` left alone. Q3: container proof (scan plus stubbed-`PATH` run of the five test files, in `tests/gnu-free.test.sh`) and a final Mac task, `bash tests/mac-check.sh`.
+- Bash stays 4.3+; one pull request.
+
+**Options rejected.** Converting only the new cases' tests and filing the rest; fixing `tools/pins.sh` here; container proof only; lowering the scripts to bash 3.2; `sha256sum -c` through `shasum -c` (its `--quiet` is not known to exist on macOS).
+
+**Documentation pages the plan changes.** None under `docs/`; the README already states bash 4.3 and `jq`. A changelog fragment `changelog.d/365.md` is the only record (Task 8). No wiki module.
+
+**Intake questions resolved.** None were open.
+
+**Follow-up not yet filed.** `tools/pins.sh` requires `sha256sum` with no `shasum` fallback (`tools/pins.sh:162`, `:235`); to be filed with `/codeo:issue`.
+
 ### Footprint
 
 ```
@@ -72,10 +98,8 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
 
 ## Log
 
 - 2026-12-12 — Q1-Q3 raised · cost: codeo 1.1.1 · 1m · fable-5-2 91k in + 675k cached / 6k out · time: model 1m04s · tools 0m08s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m12s · on linux-x86_64
+- 2026-12-12 — planned: docs/plans/2026-12-12-gnu-free-core-scripts-365.md · cost: codeo 1.1.1 · 15m · fable-5-2 94k in + 897k cached / 10k out · sonnet-5-5 118k in + 927k cached / 21k out · time: model 4m04s · tools 0m37s · network 0m00s · engineer 9m57s · idle 0m00s · wall 14m38s · on linux-x86_64
