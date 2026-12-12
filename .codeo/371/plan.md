@@ -31,6 +31,21 @@ Header + long value (the engineer, 2026-12-12, asked in the conversation with th
 
 - 2026-12-12 — plan approved by the engineer.
 
+
+## Outcome
+
+**Plan.** `docs/plans/2026-12-12-redact-cause-credentials-371.md` (left unstaged, approved by the engineer 2026-12-12). Shape: an executable plan with checkbox tasks, no reference doc (a bug fix; the reasoning is in the plan's Decisions).
+
+**Decisions.** `gh_cause` redacts with six `sed -E` rules in one program: the GitHub prefixes (as now), `Bearer <x>`, the value after `Authorization: <scheme>`, 20 or more token characters after `token` (any letter case, so `GH_TOKEN=` too), the userinfo of a URL, and any run of 40 or more hex digits. Q1: the `token <x>` rule is narrow, so "personal access token (HTTP 403)" and "token authentication failed" stay readable; a bare `token` followed by fewer than 20 characters, outside a header, passes through (accepted). Redaction runs before the 200-character cut, as the code already does, which settles the issue's open question: a cut can split only the `<redacted>` marker. Keywords (`Bearer`, `token`) and a URL's host are kept. Rejected: any word after `token` (damages prose), the header only (misses `token glpat-…`), cutting first (can leave a partial secret), exactly 40 hex (leaves a SHA-256 tail).
+
+**Tasks.** 1: two failing test cases in `tests/track.test.sh`, the `sed` change in the template, then `man-embed`, `containers.sh --stamp` (revision 7 to 8) and `--force`. 2: the tracker paragraph in `.devcontainer/README.md` and `docs/home-checkout.md`, `changelog.d/371.md`, the whole suite.
+
+**Documentation pages the plan changes.** `.devcontainer/README.md`, `docs/home-checkout.md`. `docs/troubleshooting.md` is unchanged (its sentence stays true).
+
+**Intake question resolved.** Whether the cut runs before or after the redaction: after.
+
+**agy.** Requested by the engineer; not run, unusable output (exit 14) on the first run and both retries; the engineer chose to go on with Claude alone. Cause recorded under Notes for `/codeo:triage`. No `/codeo:issue` filed. Optional skills `engineering:system-design` and `engineering:architecture` not used (no new component or technology choice).
+
 ### Footprint
 
 ```
@@ -40,9 +55,5 @@ exclusive:  none
 sequenced:  none
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
-
+- 2026-12-12 — planned: docs/plans/2026-12-12-redact-cause-credentials-371.md · cost: codeo 1.1.1 · 8m · fable-5-2 118k in + 1.4M cached / 19k out · sonnet-5-5 119k in + 1.8M cached / 7k out · time: model 4m31s · tools 0m37s · network 0m00s · engineer 3m00s · idle 0m00s · wall 8m08s · on linux-x86_64
