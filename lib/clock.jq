@@ -9,9 +9,10 @@
 #             cannot measure it: each request is then taken from the user entry before its first assistant
 #             entry, and that time is reported under `unmeasured` while buckets.model is null.
 #   tools     a tool_use entry to its matching tool_result, except the network commands below.
-#   network   the same, when the whole Bash command is gh, scripts/github.sh (or any path ending github.sh,
-#             also run through bash), curl, wget, or git push/fetch/pull/clone/ls-remote; a compound command
-#             (&&, ||, ;, |, &, a newline, $( ), backticks) is tools.
+#   network   the same, when any segment of a Bash command is gh, scripts/github.sh (or any path ending
+#             github.sh, also run through bash), curl, wget, or git push/fetch/pull/clone/ls-remote; segments
+#             split on &&, ||, ;, |, &, a newline, $( ) and backticks, after quoted text is blanked, so the
+#             whole call counts as network. Also any tool named mcp__* and WebFetch. An engineer prompt wins first.
 #   engineer  a tool call whose tool_result carries permissionDecision.source "user" or starting
 #             with "user_" (the engineer answered a prompt: "user", or "user_temporary" as a real transcript spells it; the sources
 #             "config" and the like are rules, not the engineer); and a whole gap between measured intervals that holds a message the engineer typed.
@@ -41,10 +42,12 @@ def epoch:
 def blocks: .message.content | if type == "array" then . else [] end;
 def text_of: .message.content | if type == "string" then . else ([.[]? | .text? // empty] | join(" ")) end;
 def network($c):
-    ($c | gsub("[0-9]*>&[0-9-]"; "") | gsub("\"[^\"]*\""; "Q") | gsub("'[^']*'"; "Q")) as $s
-    | ($s | test("&|\\|\\||[;|\\n`]|\\$\\(") | not)
-      and ($c | test("^\\s*((bash|sh)\\s+)?(\"?[^\\s\"]*github\\.sh\"?|gh|curl|wget)(\\s|$)")
-               or test("^\\s*git(\\s+-C\\s+\\S+)?\\s+(push|fetch|pull|clone|ls-remote)(\\s|$)"));
+    ($c | gsub("[0-9]*>&[0-9-]"; "")
+        | gsub("\"(?<p>[^\"]*github\\.sh)\""; .p)
+        | gsub("\"[^\"]*\""; "Q") | gsub("'[^']*'"; "Q")) as $s
+    | any($s | split("&|\\|\\||[;|\\n`]|\\$\\("; null)[];
+          test("^\\s*((bash|sh)\\s+)?([^\\s\"]*github\\.sh|gh|curl|wget)(\\s|$)")
+          or test("^\\s*git(\\s+-C\\s+\\S+)?\\s+(push|fetch|pull|clone|ls-remote)(\\s|$)"));
 
 # tokens, counted as scripts/usage.sh does: assistant entries from the start on with usage, not synthetic,
 # unique by message.id (the main transcript's entry wins over a subagent's), plus an end bound.
@@ -84,6 +87,7 @@ def token_rows($main; $sub; $since; $end):
     | {f: $a.t, t: $r.t,
        b: (if $r.user then "engineer"
            elif (.name | IN("Agent", "Task", "TaskOutput", "BashOutput")) then "model"
+           elif (.name | startswith("mcp__") or . == "WebFetch") then "network"
            elif .name == "Bash" and network(.input.command // "") then "network"
            else "tools" end)} ] as $toolsegs
 

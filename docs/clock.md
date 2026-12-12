@@ -30,13 +30,13 @@ Every codeo step that does the work (`/codeo:init`, `/codeo:plan`, `/codeo:imple
 |---|---|
 | Model | Request time: from a request's start to the last assistant entry of that request; also the time waiting on a subagent (an `Agent` or `Task` call) or on a background task |
 | Tools | A tool call, from its `tool_use` entry to its matching `tool_result`, except what is network |
-| Network | A tool call that is only a network command (below) |
+| Network | A tool call that is a network command, or has a network segment (below), and the MCP and `WebFetch` calls |
 | Engineer | The engineer's wait: a gap that ends at a message the engineer typed, or a tool call held at a permission prompt that the engineer answered |
 | Idle | Any other gap of more than 60 seconds |
 
 How a tool call is sorted:
 
-- **Network** when the whole Bash command is `gh`, `scripts/github.sh` (any path ending in `github.sh`, also run through `bash`), `curl`, `wget`, or `git push`, `git fetch`, `git pull`, `git clone` or `git ls-remote`, also as `git -C <path> push` and the like. A command that chains anything else (`&&`, `||`, `;`, a pipe, `&`, a newline, `$( )` or backticks) is tools, whatever its parts are. Separators inside quotes do not count.
+- **Network** when any segment of a Bash command is `gh`, `scripts/github.sh` (any path ending in `github.sh`, also run through `bash`), `curl`, `wget`, or `git push`, `git fetch`, `git pull`, `git clone` or `git ls-remote`, also as `git -C <path> push` and the like. The command is split into segments at `&&`, `||`, `;`, a pipe, `&`, a newline, `$( )` and backticks; separators inside quotes do not split. The segments cannot be timed apart, so the whole call's time goes to Network. A tool call named `mcp__*` (an MCP tool) and a `WebFetch` call are Network too.
 - **Engineer** when the tool call's result records that the engineer answered a permission prompt for it. This comes first: a network command held at a prompt the engineer answered counts as engineer time.
 - **Model** for `Agent`, `Task`, `TaskOutput` and `BashOutput` calls.
 - **Tools** for every other call.
@@ -173,11 +173,11 @@ It compares runs across machines from the records `run --comment` posted. Withou
 
 ## The benchmark issue
 
-Two machines running different work cannot be compared. [The benchmark issue](benchmark-issue.md) is a fixed, throwaway task, the same on every machine. `clock.sh bench` files it with the `benchmark` label (creating the label when missing) and prints its number; `clock.sh bench --dry-run` prints the title and body and files nothing. Run the workflow on it through `/codeo:qc`, end it by abandoning (open the pull request, close it unmerged and abandon; `/codeo:close --stash` is the quick route and leaves a startable workflow; the recipe has both) so that it posts the total and merges nothing, then `clock.sh compare` from anywhere.
+Two machines running different work cannot be compared. [The benchmark issue](benchmark-issue.md) is a fixed, throwaway task, the same on every machine. `clock.sh bench` files it with the `benchmark` label (creating the label when missing) and prints its number; `clock.sh bench --dry-run` prints the title and body and files nothing. Run the workflow on it through `/codeo:qc`, end it by abandoning (open the pull request, close it unmerged and abandon; `/codeo:close --stash` is the quick route and leaves a startable workflow; the recipe has both) so that it posts the total and merges nothing, then `clock.sh compare`. Without `--file` it reads the benchmark issues through `scripts/github.sh`, so it needs a configured project (`.codeo/config.json`); outside one, give it `--file`.
 
 ## Exits without a clock
 
-An exit that writes no Log line takes no snapshot, so it writes no time part and prints no tables. Only the stops that do no work are in that case: they print one line and write nothing. This is the whole list, and each `SKILL.md` names its own at its table step; every other exit writes the time part and prints the tables:
+One rule: a stop that writes no Log line takes no snapshot, writes no time part and prints no tables; every exit that writes a Log line takes the snapshot right before that line, and prints its tables from that same snapshot. The stops that write no Log line are the whole list below, and each `SKILL.md` names its own at its table step:
 
 - `/codeo:init`: a stop that writes no Log line (a question, gate, role-guard or lock stop before the first Log line of a start or a resume);
 - `/codeo:plan`: a role-guard or lock stop;
@@ -199,7 +199,9 @@ A bucket is `unmeasured` when the transcript cannot show it, and it is never pri
 ## Limits
 
 - The token figures in a Log line are rounded (`14k`, `1.2M`), so what `clock.sh run` sums from Log lines is approximate. The tables printed by a step use the exact counts, rounded only for display.
-- A Bash command is sorted as a whole, by its text: a command that chains anything (`&&`, `;`, a pipe and the rest) counts as tools even when part of it is a network call.
+- A Bash command is sorted as a whole, by its text: a call with any network segment counts whole as Network, so a slow non-network step chained with a network one is over-counted as Network. A heredoc body line that starts like a network command counts as network too.
+- Hosts that share one `<os>-<arch>` machine tag are not told apart when a workflow's runs are checked for having moved machines.
+- Runs with no host record all carry the tag `unrecorded` and fall into one column.
 - A message the engineer types inside a measured interval (while the model or a tool is running) is not marked as engineer wait: only a gap between intervals is.
 - Model time is the time spent waiting on the model service, and also the waits on subagents and background tasks. GPU or accelerator time is not measured, on any machine.
 - A run, on a machine, counts for the comparison only when each of the five steps (init, plan, implement, qc, close) has at least one clocked Log entry: `compare` skips a run with a step that has none, or that never ran, and says so on stderr. A cost-only line in a step that also has a clocked entry does not drop the run. `run` still totals the clocked entries of such a run and footnotes the rest.

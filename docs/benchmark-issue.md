@@ -28,7 +28,7 @@ Two machines running different work cannot be compared. The benchmark gives each
    - Stash, the quick route: `/codeo:close --stash` parks the workflow and posts the total with the state `stashed`. It leaves a startable workflow behind: the card stays Ready, the issue stays open and the branch stays pushed, so `/codeo:triage` raises it. Remove it by closing the issue and deleting the branch on GitHub, or run `/codeo:triage` and let it handle the leftover.
 5. On any machine, `bash "${CLAUDE_PLUGIN_ROOT}/scripts/clock.sh" compare` reads the records from the issues labelled `benchmark` and compares the machines.
 
-`${CLAUDE_PLUGIN_ROOT}` is the plugin's directory, so the commands work in any project that has installed codeo.
+`${CLAUDE_PLUGIN_ROOT}` is the plugin's directory, so the commands find the scripts in any project that has installed codeo. `compare` without `--file` reads the issues through `scripts/github.sh`, so it needs a configured project (`.codeo/config.json`); outside one, pass `--file`.
 
 `clock.sh compare` accepts either state, but use the same route for every run on every machine, so the runs are comparable.
 

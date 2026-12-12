@@ -366,11 +366,13 @@ if [[ ${1:-} == compare ]]; then
         done
     else
         gh_sh=$(dirname "${BASH_SOURCE[0]}")/github.sh
-        issues=$(bash "$gh_sh" issue list-label "$label" 2>/dev/null) || die "github.sh issue list-label $label failed"
+        gh_hint="; compare reads issues through the project's .codeo/config.json, so run it inside a configured project or pass --file"
+        gh_err=$(mktemp)
+        issues=$(bash "$gh_sh" issue list-label "$label" 2>"$gh_err") || { reason=$(<"$gh_err"); rm -f "$gh_err"; die "github.sh issue list-label $label failed: $reason$gh_hint"; }
         while IFS= read -r iline; do
             [[ -n $iline ]] || continue
             n=$(jq -r '.number' <<<"$iline")
-            comments=$(bash "$gh_sh" issue comments "$n" 2>/dev/null) || die "github.sh issue comments $n failed"
+            comments=$(bash "$gh_sh" issue comments "$n" 2>"$gh_err") || { reason=$(<"$gh_err"); rm -f "$gh_err"; die "github.sh issue comments $n failed: $reason$gh_hint"; }
             found=
             while IFS= read -r cline; do
                 [[ -n $cline ]] || continue
@@ -380,6 +382,7 @@ if [[ ${1:-} == compare ]]; then
             rec=$found
             add_record "#$n"
         done <<<"$issues"
+        rm -f "$gh_err"
     fi
     [[ -n $recs ]] || die "no clock records to compare"
 

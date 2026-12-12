@@ -490,12 +490,12 @@ gout=$(gh_compare 2>&1)
 assert_eq "heading" '**🖥️ Machine comparison: 2 machine(s), 2 run(s)**' "$(head -n1 <<<"$gout")"
 assert_eq "model row uses issue 7's newest record" "| 🧠 | Model | 1m 41s | 3m 20s |" "$(grep 'Model' <<<"$gout")"
 
-case_desc=clock_compare_github_failure_is_one_line_exit_1
+case_desc=clock_compare_github_failure_keeps_reason_and_names_config_exit_1
 touch "$scratch_root/ghfix/fail"
 gerr=$(gh_compare 2>&1 >/dev/null) && rc=0 || rc=$?
 assert_eq "exit" 1 "$rc"
-assert_eq "lines" 1 "$(wc -l <<<"$gerr")"
-assert_eq "message" "clock.sh: github.sh issue list-label benchmark failed" "$gerr"
+[[ $gerr == "clock.sh: github.sh issue list-label benchmark failed: "*"gh: boom"*".codeo/config.json"*"--file" ]] && ok=yes || ok=no
+assert_eq "message" yes "$ok"
 rm -f "$scratch_root/ghfix/fail"
 
 # bench: a stub gh that logs every call, answers label list, and copies the body file of a create.
@@ -583,6 +583,17 @@ bout=$(GH_FAIL='-X POST repos/acme/widgets/issues ' gh_bench 2>"$scratch_root/be
 assert_eq "exit" 1 "$rc"
 assert_eq "stdout empty" "" "$bout"
 assert_eq "message" "clock.sh: github.sh issue create failed" "$(cat "$scratch_root/bench.err")"
+
+case_desc=clock_compare_without_config_says_why_and_suggests_file
+mkdir -p "$scratch_root/noproj"
+cerr=$(cd "$scratch_root/noproj" && "$clock" compare 2>&1) && rc=0 || rc=$?
+assert_eq "exit" 1 "$rc"
+[[ $cerr == *.codeo/config.json* ]] && ok=yes || ok=no
+assert_eq "names config" yes "$ok"
+[[ $cerr == *--file* ]] && ok=yes || ok=no
+assert_eq "suggests --file" yes "$ok"
+[[ $cerr == *"not inside a git repository"* ]] && ok=yes || ok=no
+assert_eq "github.sh reason shown" yes "$ok"
 
 case_desc=clock_bench_ill_formed_doc_is_one_line
 mkdir -p "$scratch_root/fake/scripts" "$scratch_root/fake/lib" "$scratch_root/fake/docs"
