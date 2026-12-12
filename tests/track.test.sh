@@ -794,6 +794,52 @@ printf '%s\n' 'gh: Not Found (HTTP 404)' > "$state/errtext"
 run add 336 container codeo-alice-337
 assert_has cause-404 'could not update tracking comment 7 on #336 (gh: Not Found (HTTP 404); a fine-grained token needs Issues: Read and write)' "$out"
 
+case_desc=cause_redacts_every_credential_form
+# redact_row <name> <first line> <expected cause> <secret>...: the cause line must hold the expected text and none of the secrets
+redact_row() {
+    local name=$1 line=$2 want=$3 s
+    shift 3
+    cause_fixture
+    printf '%s\n' "$line" > "$state/errtext"
+    run add 336 container codeo-alice-337
+    assert_has "$name" "(gh: $want)" "$out"
+    for s in "$@"; do assert_not "$name-secret" "$s" "$out"; done
+}
+hex40=0123456789abcdef0123456789abcdef01234567
+redact_row ghp 'gh: bad credentials ghp_abcDEF123456' 'bad credentials <redacted>' ghp_abcDEF123456
+redact_row pat 'gh: github_pat_11ABCDEFG_xyz refused' '<redacted> refused' github_pat_11ABCDEFG_xyz
+redact_row bearer 'Authorization: Bearer abc123' 'Authorization: Bearer <redacted>' abc123
+redact_row auth-token "curl: Authorization: token $hex40 rejected" 'curl: Authorization: token <redacted> rejected' 0123456789abcdef
+redact_row basic 'Authorization: Basic dXNlcjpwYXNz' 'Authorization: Basic <redacted>' dXNlcjpwYXNz
+redact_row bare40 "gh: $hex40 is not valid" '<redacted> is not valid' 0123456789abcdef
+redact_row sha256 'gh: sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 mismatch' 'sha256 <redacted> mismatch' e3b0c442 7852b855
+redact_row url-pw 'fatal: unable to access https://user:s3cretpw@github.com/x/y.git/' 'fatal: unable to access https://<redacted>@github.com/x/y.git/' s3cretpw 'user:'
+redact_row url-token 'fatal: unable to access https://ghx0TOKENonly@github.com/x/y.git/' 'fatal: unable to access https://<redacted>@github.com/x/y.git/' ghx0TOKENonly
+redact_row word-token 'gh: the token glpat-AbCdEfGhIjKlMnOpQrSt was refused' 'the token <redacted> was refused' glpat-AbCdEf
+redact_row env-token 'gh: GH_TOKEN=AbCdEfGhIjKlMnOpQrStUv is invalid' 'GH_TOKEN=<redacted> is invalid' AbCdEfGhIjKl
+cause_fixture
+printf '%s\n' 'gh: token authentication failed for alice (HTTP 401)' > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_has prose '(gh: token authentication failed for alice (HTTP 401))' "$out"
+assert_not prose-redacted '<redacted>' "$out"
+cause_fixture
+printf '%s\n' "gh: HTTP 403: token $hex40 refused" > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_has redacted-hinted '(gh: HTTP 403: token <redacted> refused; a fine-grained token needs Issues: Read and write)' "$out"
+
+case_desc=cause_cut_never_splits_a_secret
+pad=$(printf 'x%.0s' $(seq 1 180))
+cause_fixture
+printf '%s\n' "gh: $pad $hex40 tail" > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_has span-200 "$pad <redacted> tail" "$out"
+assert_not span-200-secret 0123456789 "$out"
+cause_fixture
+printf '%s\n' "gh: ${pad}xxxxxxxxxxxxxxx $hex40" > "$state/errtext"
+run add 336 container codeo-alice-337
+assert_not marker-cut-secret 0123456789 "$out"
+assert_not marker-cut-long "$(printf 'x%.0s' $(seq 1 201))" "$out"
+
 case_desc=failed_reads_name_their_cause
 read_fixture() {
     reset; echo "7 OWNER" > "$state/list_336"
