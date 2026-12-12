@@ -20,6 +20,7 @@
 #   codeo_base_branch             baseBranch (required)
 #   codeo_docs_dir                docsDir, or "docs" when the key is absent
 #   codeo_plans_dir               plansDir, or "docs/plans" when the key is absent
+#   codeo_timeout_bin             prints timeout when it is on the PATH, else gtimeout (Homebrew's GNU coreutils), else nothing; always exits 0
 #
 # Config keys (.codeo/config.json). A new key is also added to lib/config-keys.tsv, the table
 # /codeo:doctor's config-keys check reads; without it doctor reports the key as unknown:
@@ -124,4 +125,13 @@ codeo_docs_dir() {
 
 codeo_plans_dir() {
     codeo_cfg .plansDir || echo docs/plans
+}
+
+codeo_timeout_bin() {
+    if command -v timeout > /dev/null 2>&1; then
+        echo timeout
+    elif command -v gtimeout > /dev/null 2>&1; then
+        echo gtimeout
+    fi
+    return 0
 }

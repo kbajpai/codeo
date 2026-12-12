@@ -786,9 +786,10 @@ if [[ $config_ok -eq 1 ]]; then
         fi
     fi
     if [[ $agy_found -eq 1 || "${agy_keys:-0}" =~ ^[1-9][0-9]*$ ]]; then
-        # Stock macOS has no timeout: review.sh status gets 127 from the missing timeout and reports sign-in unknown, so sign-in reads "not verified" there.
+        # Bounded by timeout, or gtimeout when timeout is absent; with neither (stock macOS) review.sh status runs unbounded, as its own probe does.
         agy_bound=()
-        ! command -v timeout >/dev/null 2>&1 || agy_bound=(timeout 40)
+        agy_bin=$(codeo_timeout_bin)
+        [[ -z $agy_bin ]] || agy_bound=("$agy_bin" 40)
         agy_status=$(${agy_bound[@]+"${agy_bound[@]}"} bash "$CODEO_PLUGIN_ROOT/scripts/review.sh" status 2>/dev/null </dev/null) || agy_status=""
         agy_get() { sed -n "s/^$1=//p" <<<"$agy_status" | head -n 1; }
         agy_installed=$(agy_get installed)

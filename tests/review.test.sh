@@ -136,6 +136,75 @@ status_never_exits_non_zero() {
     assert_eq lines $'installed=yes\nsign-in=no\nmodel=default\nclaude-model=no' "$out"
 }
 
+tstub="$plugin_root/tests/fixtures/stub-timeout.sh"
+
+# timeout_paths: sets bare (a PATH with neither timeout nor gtimeout), gbin (a directory holding only a gtimeout stub),
+# bothbin (timeout and gtimeout stubs) and tlog (the stubs' log, emptied).
+timeout_paths() {
+    local dir
+    dir=$(mktemp -d -p "$scratch")
+    bare=$(path_without "$dir/bare" agy timeout gtimeout)
+    gbin=$dir/g bothbin=$dir/both tlog=$dir/log
+    mkdir "$gbin" "$bothbin"
+    ln -s "$tstub" "$gbin/gtimeout"
+    ln -s "$tstub" "$bothbin/gtimeout"
+    ln -s "$tstub" "$bothbin/timeout"
+    : > "$tlog"
+}
+
+status_without_a_timeout_binary_reads_the_probe() {
+    local repo bare gbin bothbin tlog
+    timeout_paths
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\"}}")
+    PATH=$bare AGY_STUB_MODE=ok run_status "$repo"
+    assert_eq exit 0 "$rc"
+    assert_eq signed-in $'installed=yes\nsign-in=yes\nmodel=default\nclaude-model=no' "$out"
+    PATH=$bare AGY_STUB_MODE=not-signed-in run_status "$repo"
+    assert_eq signed-out "sign-in=no" "$(grep '^sign-in=' <<< "$out")"
+    PATH=$bare AGY_STUB_EXIT_ALL=127 run_status "$repo"
+    assert_eq could-not-run "sign-in=unknown" "$(grep '^sign-in=' <<< "$out")"
+    assert_eq exit-127 0 "$rc"
+}
+
+status_uses_gtimeout_when_timeout_is_absent() {
+    local repo bare gbin bothbin tlog
+    timeout_paths
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\"}}")
+    PATH=$gbin:$bare TIMEOUT_STUB_LOG=$tlog AGY_STUB_MODE=ok run_status "$repo"
+    assert_eq signed-in "sign-in=yes" "$(grep '^sign-in=' <<< "$out")"
+    assert_eq probe "gtimeout -k 5 20 $stub usage" "$(cat "$tlog")"
+    PATH=$gbin:$bare AGY_STUB_MODE=not-signed-in run_status "$repo"
+    assert_eq signed-out "sign-in=no" "$(grep '^sign-in=' <<< "$out")"
+    PATH=$gbin:$bare TIMEOUT_STUB_EXIT=137 run_status "$repo"
+    assert_eq killed "sign-in=unknown" "$(grep '^sign-in=' <<< "$out")"
+}
+
+status_prefers_timeout_and_keeps_unknown_on_124() {
+    local repo bare gbin bothbin tlog
+    timeout_paths
+    repo=$(new_repo "{\"agy\":{\"command\":\"$stub\"}}")
+    PATH=$bothbin:$bare TIMEOUT_STUB_LOG=$tlog AGY_STUB_MODE=ok run_status "$repo"
+    assert_eq signed-in "sign-in=yes" "$(grep '^sign-in=' <<< "$out")"
+    assert_eq probe "timeout -k 5 20 $stub usage" "$(cat "$tlog")"
+    PATH=$bothbin:$bare TIMEOUT_STUB_EXIT=124 run_status "$repo"
+    assert_eq timed-out "sign-in=unknown" "$(grep '^sign-in=' <<< "$out")"
+    assert_eq exit 0 "$rc"
+}
+
+run_uses_gtimeout_when_timeout_is_absent() {
+    local repo work log out err bare gbin bothbin tlog first
+    timeout_paths
+    agy_repo
+    PATH=$gbin:$bare TIMEOUT_STUB_LOG=$tlog AGY_STUB_MODE=ok run_split "$repo" qc "$work/criteria.md"
+    assert_eq exit 0 "$rc"
+    first=$(head -n 1 "$tlog")
+    assert_eq bound "gtimeout -k 5 630 $stub --output-format" "${first%% json*}"
+    : > "$tlog"
+    PATH=$bothbin:$bare TIMEOUT_STUB_LOG=$tlog AGY_STUB_MODE=ok run_split "$repo" qc "$work/criteria.md"
+    first=$(head -n 1 "$tlog")
+    assert_eq prefers-timeout "timeout -k 5 630 $stub --output-format" "${first%% json*}"
+}
+
 # with_host_credentials <command>...: run the command with every variable agy must not see, and three it must.
 with_host_credentials() {
     CLAUDE_PROJECT_DIR=/secret/project CLAUDE_PLUGIN_ROOT=/secret/plugin ANTHROPIC_API_KEY=sk-secret-anthropic \
@@ -806,8 +875,9 @@ run_works_without_timeout_and_never_calls_it_not_installed() {
     local repo work log mirror="$scratch/notimeout" got
     repo_with_stub false
     echo c > "$work/criteria.md"
-    path_without "$mirror" agy timeout > /dev/null
+    path_without "$mirror" agy timeout gtimeout > /dev/null
     assert_eq no-timeout "" "$(PATH="$mirror" command -v timeout || true)"
+    assert_eq no-gtimeout "" "$(PATH="$mirror" command -v gtimeout || true)"
     rc=0
     out=$(cd "$repo" && PATH="$mirror" AGY_STUB_MODE=record AGY_STUB_LOG=$log bash "$script" run qc "$work/criteria.md" 2> "$scratch/nt.err") || rc=$?
     assert_eq exit 0 "$rc"
@@ -1499,7 +1569,7 @@ map_refuses_the_repository_itself_and_a_missing_directory() {
     assert_eq missing-message "codeo: cannot export $scratch/no-such-dir for the map: no such directory" "$err"
 }
 
-for c in map_refuses_an_entry_that_is_not_a_repository_root map_refuses_the_repository_itself_and_a_missing_directory settings_mapRepos_defaults_to_empty settings_rejects_a_mapRepos_that_is_not_a_list_of_strings map_manifest_lists_each_extra_repository map_extra_repository_has_no_dossiers_or_symlinks map_refuses_a_repository_that_is_not_one map_refuses_two_entries_with_one_name qc_never_sends_mapRepos map_point_returns_the_map tests_point_returns_files map_oversize_is_unusable_output tests_oversize_is_unusable_output map_manifest_always_lists_a_repository_copy tests_never_sends_a_repository_copy tests_refuses_an_input_inside_the_repository tests_refuses_when_the_repository_cannot_be_determined tests_refuses_an_input_inside_another_repository tests_refuses_an_input_git_cannot_place map_names_a_subdirectory_and_a_file_entry tests_accepts_an_input_given_as_a_relative_path_outside_the_repository new_points_name_the_six_failures new_points_leave_the_review_points_alone run_removes_its_brain_directory_after_success run_removes_its_brain_directory_after_failure run_removes_its_brain_directory_after_a_helper_timeout run_removes_its_brain_directory_after_a_print_timeout run_removes_its_brain_directory_after_a_sigterm run_removes_nothing_when_a_signal_arrives_before_the_listing_is_complete run_removes_nothing_when_the_before_listing_fails run_keeps_another_sessions_directory_when_the_answer_names_its_own run_removes_every_new_directory_when_there_is_no_answer run_never_removes_a_path_an_answer_names run_without_a_brain_directory_is_unchanged run_passes_agy_the_plan_mode run_disables_slash_commands_at_every_point manifest_and_run_name_the_mode settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 settings_rejects_a_false_or_empty_timeout run_repo_context_counts_without_gnu_find_or_unpadded_wc run_refuses_a_tmpdir_inside_the_repository settings_report_an_unreadable_config_not_a_bad_repoContext run_and_manifest_refuse_when_find_fails_or_leaves_a_link run_refuses_a_link_inside_a_codeo_directory_as_passed usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero run_strips_host_credentials_from_agys_environment status_strips_host_credentials_from_agys_environment path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2; do
+for c in map_refuses_an_entry_that_is_not_a_repository_root map_refuses_the_repository_itself_and_a_missing_directory settings_mapRepos_defaults_to_empty settings_rejects_a_mapRepos_that_is_not_a_list_of_strings map_manifest_lists_each_extra_repository map_extra_repository_has_no_dossiers_or_symlinks map_refuses_a_repository_that_is_not_one map_refuses_two_entries_with_one_name qc_never_sends_mapRepos map_point_returns_the_map tests_point_returns_files map_oversize_is_unusable_output tests_oversize_is_unusable_output map_manifest_always_lists_a_repository_copy tests_never_sends_a_repository_copy tests_refuses_an_input_inside_the_repository tests_refuses_when_the_repository_cannot_be_determined tests_refuses_an_input_inside_another_repository tests_refuses_an_input_git_cannot_place map_names_a_subdirectory_and_a_file_entry tests_accepts_an_input_given_as_a_relative_path_outside_the_repository new_points_name_the_six_failures new_points_leave_the_review_points_alone run_removes_its_brain_directory_after_success run_removes_its_brain_directory_after_failure run_removes_its_brain_directory_after_a_helper_timeout run_removes_its_brain_directory_after_a_print_timeout run_removes_its_brain_directory_after_a_sigterm run_removes_nothing_when_a_signal_arrives_before_the_listing_is_complete run_removes_nothing_when_the_before_listing_fails run_keeps_another_sessions_directory_when_the_answer_names_its_own run_removes_every_new_directory_when_there_is_no_answer run_never_removes_a_path_an_answer_names run_without_a_brain_directory_is_unchanged run_passes_agy_the_plan_mode run_disables_slash_commands_at_every_point manifest_and_run_name_the_mode settings_defaults settings_reads_the_keys settings_rejects_a_zero_timeout settings_rejects_a_string_repoContext settings_and_run_resolve_a_relative_command run_repo_export_failure_is_a_codeo_line_and_exit_1 settings_rejects_a_false_or_empty_timeout run_repo_context_counts_without_gnu_find_or_unpadded_wc run_refuses_a_tmpdir_inside_the_repository settings_report_an_unreadable_config_not_a_bad_repoContext run_and_manifest_refuse_when_find_fails_or_leaves_a_link run_refuses_a_link_inside_a_codeo_directory_as_passed usage_error_exits_2 status_reports_not_installed status_installed_with_the_stub status_flags_a_claude_model status_never_exits_non_zero status_without_a_timeout_binary_reads_the_probe status_uses_gtimeout_when_timeout_is_absent status_prefers_timeout_and_keeps_unknown_on_124 run_uses_gtimeout_when_timeout_is_absent run_strips_host_credentials_from_agys_environment status_strips_host_credentials_from_agys_environment path_without_hides_a_stub_named_agy no_agy_on_the_test_path run_refuses_dossier_files run_announces_files_and_bytes_before_calling_agy run_agy_cwd_is_outside_the_repo_and_holds_only_input run_scratch_removed_after_success_failure_and_sigterm run_repo_context_exports_the_committed_tree_only run_repo_context_exports_head_content run_repo_context_drops_symlinks_nested_codeo_and_dossiers run_refuses_header_variants_and_symlinked_names run_does_not_refuse_a_lookalike_directory run_refuses_a_cr_only_header run_repo_context_fails_closed_when_a_header_file_cannot_be_removed run_cleanup_is_bounded_when_agy_ignores_term run_refuses_a_large_file_with_a_header_on_line_one run_repo_context_strips_a_large_header_file run_refuses_when_the_header_check_cannot_run run_repo_context_off_sends_no_repo run_refuses_duplicate_basenames run_success_prints_findings run_not_installed run_not_signed_in run_timed_out_by_agy run_timed_out_by_the_helper run_agy_error run_unusable_output run_failure_messages_are_distinct run_passes_the_configured_flags run_status_error_is_a_failure run_error_detail_has_no_control_characters run_timed_out_when_agy_ignores_term run_rejects_a_bad_timeout_grace run_kills_a_descendant_agy_left_behind run_print_timeout_is_a_timeout_however_it_is_printed manifest_never_calls_agy_and_prints_what_run_prints manifest_refuses_dossier_files_like_run run_works_without_timeout_and_never_calls_it_not_installed run_and_manifest_refuse_a_bad_setting_with_exit_2; do
     case_desc=$c
     "$c"
 done
