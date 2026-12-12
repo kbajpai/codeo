@@ -21,6 +21,7 @@ Round 1. The code is read and the approach is settled where the issue settles it
 - *Convert only what the new cases need:* the script fixes and their new cases are portable, the existing GNU-only test lines stay, and I file the rest as its own issue through `/codeo:issue`.
 
 **Answer:**
+Convert all of them in the five named files (engineer, in the conversation, 2026-12-12: accepted the recommendation).
 
 ### Q2 — Three GNU-only spots are outside the issue's list. Which of them belong in this change?
 
@@ -36,6 +37,7 @@ Round 1. The code is read and the approach is settled where the issue settles it
 - *Only what the issue lists:* (a) and (b) are both filed separately.
 
 **Answer:**
+(a) in this change, (b) `tools/pins.sh` filed as its own issue, (c) left alone (engineer, in the conversation, 2026-12-12: accepted the recommendation).
 
 ### Q3 — Do you want a task that you run on your Mac before this closes, or is the proof inside the container enough?
 
@@ -48,6 +50,7 @@ One fact bears on it: these scripts already need bash 4 or later (`dossier-check
 - *Container proof only:* the scan and the stub cases are the whole proof, and the plan's Global Constraints say that no real BSD run was made.
 
 **Answer:**
+Container proof plus one Mac task, accepted (engineer, in the conversation, 2026-12-12). The Mac types in zsh, has bash 5 and `jq` installed.
 
 ## Notes
 
