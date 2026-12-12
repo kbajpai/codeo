@@ -33,7 +33,7 @@ None.
 **Review.** Task 1: reviewed, approved, no Critical or Important findings. Final whole-branch review (Sonnet, as the project's subagent model is never escalated): ready to merge, no Critical or Important findings.
 
 ### Round 2 — 2026-12-12
-(after plan.md round 2, which answered the send-back from qc.md round 1)
+(after plan.md round 2)
 
 **Built.** Plan Task 3, one commit (`a01a7c8`, `fix: redact an Authorization value with no scheme, leave paths after "token" alone (#371)`). In `gh_cause` (template, refreshed into `.devcontainer/codeo-track.sh`): rule 3 is now `([Aa]uthorization: *)(([Bb]earer|[Bb]asic|[Tt]oken) +)?[^ ]+` → `\1\2<redacted>` (the word after `Authorization:` is always redacted; `Bearer`, `Basic` and `token` stay as the scheme), and rule 4's value may not start with `/`, `.` or `~`. Template revision 8 to 9, manifest re-stamped, the comment above `gh_cause` rewritten (no line over 120 columns). `tests/track.test.sh`: eight new rows in `cause_redacts_every_credential_form` (`auth-bare`, `auth-bare-tail`, `auth-nospace`, `auth-lower`, `auth-prose`, `token-b64`, `path-abs`, `path-home`), and the second cut case now asserts `x <red)` present and `x 0123` absent (QC F3). RED before the code: 11 expected failures and none unexpected.
 
