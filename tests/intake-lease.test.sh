@@ -13,6 +13,7 @@ set -euo pipefail
 
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 intake="$plugin_root/scripts/intake.sh"
+source "$plugin_root/tests/portable-helpers.sh"
 
 export GIT_AUTHOR_NAME="Lease Test" GIT_AUTHOR_EMAIL="lease-test@example.com"
 export GIT_COMMITTER_NAME="Lease Test" GIT_COMMITTER_EMAIL="lease-test@example.com"
@@ -95,7 +96,8 @@ if [[ ${HOOK_REWRITE_AT:-} == "$name" ]]; then
     # A steal from another checkout, as origin sees it: the lease's checkout: line is rewritten.
     t=$(mktemp -d "${TMPDIR:-/tmp}/rw.XXXXXX")
     git clone -q -b codeo/intake "$HOOK_ORIGIN" "$t"
-    sed -i 's/^checkout:.*/checkout: box-z/' "$t/.codeo/intake/leases/${CODEO_RESOURCE//:/_}.md"
+    lf="$t/.codeo/intake/leases/${CODEO_RESOURCE//:/_}.md"
+    sed 's/^checkout:.*/checkout: box-z/' "$lf" > "$lf.tmp" && mv "$lf.tmp" "$lf"
     git -C "$t" commit -qam "rewrite checkout"
     git -C "$t" push -q origin codeo/intake
     rm -rf "$t"
@@ -949,7 +951,7 @@ wait_since() {
     local origin=$1 resource=$2 n=$3 iso=$4 t
     t=$(mktemp -d "$scratch_root/ws.XXXXXX")
     git clone -q -b codeo/intake "$origin" "$t"
-    sed -i "s/^since:.*/since:   $iso/" "$t/.codeo/intake/leases/waiting/$resource-$n.md"
+    edit_in_place "s/^since:.*/since:   $iso/" "$t/.codeo/intake/leases/waiting/$resource-$n.md"
     git -C "$t" add -A
     if ! git -C "$t" diff --cached --quiet; then
         git -C "$t" commit -q -m "age $resource-$n"
@@ -978,7 +980,7 @@ case_desc="a later waiter is refused behind an earlier one"
 run_full "$c" lease take dev 7 deploy
 run_full "$c" lease wait dev 9
 run_full "$c" lease wait dev 5
-wait_since "$o" dev 9 "$(date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)"
+wait_since "$o" dev 9 "$(iso_in -60)"
 run_full "$c" lease release dev 7
 run_full "$c" lease take dev 5 deploy
 assert_eq "exit" 1 "$status"
@@ -1040,8 +1042,8 @@ queue_of_two() {
     run_full "$c" lease take dev 7 deploy
     run_full "$c" lease wait dev 9
     run_full "$c" lease wait dev 5
-    wait_since "$o" dev 9 "$(date -u -d '2 minutes ago' +%Y-%m-%dT%H:%M:%SZ)"
-    wait_since "$o" dev 5 "$(date -u -d '1 minute ago' +%Y-%m-%dT%H:%M:%SZ)"
+    wait_since "$o" dev 9 "$(iso_in -120)"
+    wait_since "$o" dev 5 "$(iso_in -60)"
     run_full "$c" lease release dev 7
 }
 
@@ -1083,7 +1085,7 @@ midnight_bin="$scratch_root/midnight-bin"
 mkdir -p "$midnight_bin"
 cat > "$midnight_bin/date" <<STUB
 #!/usr/bin/env bash
-if [[ "\$*" == "-u +%s" ]]; then echo \$((\$($real_date -u -d 'today 00:00' +%s) + 1800)); else exec $real_date "\$@"; fi
+if [[ "\$*" == "-u +%s" ]]; then echo \$((\$($real_date -u +%s) / 86400 * 86400 + 1800)); else exec $real_date "\$@"; fi
 STUB
 chmod +x "$midnight_bin/date"
 
@@ -1147,7 +1149,7 @@ o=$(origin_with)
 c=$(clone_of "$o")
 case_desc="a lapsed wait on a free lease is renewed, not reported as already waiting"
 run_full "$c" lease wait dev 9
-wait_since "$o" dev 9 "$(date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+wait_since "$o" dev 9 "$(iso_in -7200)"
 before=$(row_since "$o" dev-9)
 clock_ahead $((3600 + 60))
 run_full "$c" lease wait dev 9
@@ -1434,7 +1436,7 @@ c=$(clone_of "$o")
 old_email_lease "$o"
 t=$(mktemp -d "$scratch_root/oldlogin.XXXXXX")
 git clone -q -b codeo/intake "$o" "$t"
-sed -i 's/^by: .*/by:      bob/' "$t/.codeo/intake/leases/terraform.md"
+edit_in_place 's/^by: .*/by:      bob/' "$t/.codeo/intake/leases/terraform.md"
 git -C "$t" add -f -A
 git -C "$t" commit -q -m login
 git -C "$t" push -q origin codeo/intake
@@ -1507,7 +1509,7 @@ c=$(clone_of "$o")
 case_desc="future_since_cannot_extend_right_of_way"
 run_full "$c" lease take dev 7 deploy
 run_full "$c" lease wait dev 8
-wait_since "$o" dev 8 "$(date -u -d '1 year' +%Y-%m-%dT%H:%M:%SZ)"
+wait_since "$o" dev 8 "$(iso_in 31536000)"
 run_full "$c" lease release dev 7
 run_full "$c" lease take dev 5 deploy
 assert_eq "still protected inside the grace" 1 "$status"
@@ -1589,7 +1591,7 @@ age_lease() { # <origin> <lease file stem> <iso>
     local t
     t=$(mktemp -d "$scratch_root/al.XXXXXX")
     git clone -q -b codeo/intake "$1" "$t"
-    sed -i "s/^since:.*/since:   $3/" "$t/.codeo/intake/leases/$2.md"
+    edit_in_place "s/^since:.*/since:   $3/" "$t/.codeo/intake/leases/$2.md"
     git -C "$t" add -A
     git -C "$t" commit -q -m "age $2"
     git -C "$t" push -q origin codeo/intake
@@ -2043,7 +2045,7 @@ fresh_env
 LEASE_LOGIN=carol run_full "$c" lease take dev 7 deploy
 t=$(mktemp -d "$scratch_root/old.XXXXXX")
 git clone -q -b codeo/intake "$o" "$t"
-sed -i '/^checkout:/d' "$t/.codeo/intake/leases/dev.md"
+edit_in_place '/^checkout:/d' "$t/.codeo/intake/leases/dev.md"
 git -C "$t" commit -qam "old lease: no checkout"
 git -C "$t" push -q origin codeo/intake
 rm -rf "$t"
@@ -2351,7 +2353,7 @@ fresh_env
 run_full "$c" lease take dev 7 deploy
 t=$(mktemp -d "$scratch_root/old.XXXXXX")
 git clone -q -b codeo/intake "$o" "$t"
-sed -i '/^take:/d' "$t/.codeo/intake/leases/dev.md"
+edit_in_place '/^take:/d' "$t/.codeo/intake/leases/dev.md"
 git -C "$t" commit -qam "old lease: no take"
 git -C "$t" push -q origin codeo/intake
 rm -rf "$t"
@@ -2380,16 +2382,77 @@ o=$(origin_with)
 c=$(clone_of "$o")
 run_full "$c" lease take dev 7 deploy
 run_full "$c" lease wait dev 9
-GIT_COMMITTER_DATE="$(date -u -d '1 day' +%Y-%m-%dT%H:%M:%SZ)" run_full "$c" lease release dev 7
+GIT_COMMITTER_DATE="$(iso_in 86400)" run_full "$c" lease release dev 7
 assert_eq "release exit" 0 "$status"
 run_full "$c" lease take dev 5 deploy
 assert_eq "exit" 1 "$status"
 until_iso=$(sed -n "s/.*keeps right of way until \\([0-9T:Z-]*\\);.*/\\1/p" <<<"$err")
 assert_matches "names a time" '^[0-9]{4}-' "$until_iso"
 limit=$(( $(date -u +%s) + 3600 + 5 ))
-if (( $(date -u -d "${until_iso:-1970-01-01T00:00:00Z}" +%s) > limit )); then
+if (( $(iso_epoch "${until_iso:-1970-01-01T00:00:00Z}") > limit )); then
     assert_eq "right of way ends within the grace" "<= $limit" "$until_iso"
 fi
+
+# --- no GNU-only date flag: the same exits and times with a BSD-like date first on PATH --------------------
+
+# A `date` that refuses -d, a `sed` that refuses -i and the I flag, and no sha256sum (tests/portable-helpers.sh).
+bsd_dir="$scratch_root/bsd-stubs"
+make_bsd_stubs "$bsd_dir"
+bsd_on() { PATH=$(bsd_path "$bsd_dir"); }
+bsd_off() { PATH=$saved_path; }
+saved_path=$PATH
+
+case_desc="no_gnu_date_take_and_wait"
+o=$(origin_with)
+c=$(clone_of "$o")
+bsd_on
+run_full "$c" lease take dev 7 deploy
+bsd_off
+assert_eq "take exit" 0 "$status"
+assert_contains "took it" "#7 took dev" "$out"
+bsd_on
+run_full "$c" lease wait dev 9
+bsd_off
+assert_eq "wait exit" 0 "$status"
+
+case_desc="no_gnu_date_queue_refusal_names_an_end_time"
+o=$(origin_with)
+c=$(clone_of "$o")
+run_full "$c" lease take dev 7 deploy
+run_full "$c" lease wait dev 9
+wait_since "$o" dev 9 "$(iso_in -60)"
+run_full "$c" lease release dev 7
+run_full "$c" lease take dev 5 deploy
+plain_status=$status plain_err=$err
+assert_eq "plain exit" 1 "$plain_status"
+assert_matches "plain names an end time" "keeps right of way until [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z" "$plain_err"
+bsd_on
+run_full "$c" lease take dev 5 deploy
+bsd_off
+assert_eq "stubbed exit" "$plain_status" "$status"
+assert_eq "stubbed refusal text" "$plain_err" "$err"
+
+case_desc="no_gnu_date_steal_refusal_names_the_sign_of_life"
+steal_world terraform 7
+age_lease "$o" terraform "$(iso_in -60)"
+steal 9 "impatient"
+plain_status=$status plain_err=$err
+assert_eq "plain exit" 1 "$plain_status"
+assert_matches "plain line" "last showed a sign of life at [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z .* not stale until [0-9]{4}-" "$plain_err"
+bsd_on
+steal 9 "impatient"
+bsd_off
+assert_eq "stubbed exit" "$plain_status" "$status"
+assert_eq "stubbed text" "$plain_err" "$err"
+
+case_desc="no_gnu_date_stale_steal_succeeds"
+steal_world terraform 7
+age_lease "$o" terraform "$old"
+bsd_on
+steal 9 "the old holder is gone"
+bsd_off
+assert_eq "exit" 0 "$status"
+assert_contains "holder now #9" "issue:   #9" "$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md)"
 
 if ((failures)); then
     echo "$failures case(s) failed"

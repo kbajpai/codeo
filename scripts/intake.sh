@@ -184,11 +184,14 @@
 # older copy back. commit triage and commit cleanup add only the caller's own run files and the
 # shared records, and triage/ledger.md is merged by fingerprint, so neither puts back another
 # engineer's file.
+#
+# Needs git and jq (lib/time.sh turns ISO times and epoch seconds into each other with jq; the lease times use it).
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/env.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/identity.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/../lib/machine.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/time.sh"
 [[ -n $CODEO_PROJECT_ROOT ]] || codeo_die "not inside a git repository"
 cd "$CODEO_PROJECT_ROOT"
 
@@ -465,7 +468,7 @@ sign_of_life() {
     now=$(date -u +%s)
     life=0 life_evidence="no sign of life recorded" life_unreadable=
     since=$(field "$1" "$2" since)
-    if [[ $since =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && t=$(date -u -d "$since" +%s 2>/dev/null); then
+    if [[ $since =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && t=$(time_epoch_of_iso "$since" 2>/dev/null); then
         ((t <= now)) || t=$now
         life=$t life_evidence="the lease's since: $since"
     fi
@@ -869,9 +872,8 @@ queue_rows() {
         rows+=("$pos $n $since $accepted")
     done < <(git ls-tree --name-only "$there" -- "$base/leases/waiting/")
     ((${#rows[@]})) || return 0
-    # GNU date (-d) only.
     while read -r _ n since accepted; do
-        start=$(date -u -d "$since" +%s)
+        start=$(time_epoch_of_iso "$since")
         # A since later than the commit that last wrote the wait, or than now, is a clock that runs ahead.
         ((start <= accepted)) || start=$accepted
         ((start <= now)) || start=$now
@@ -898,7 +900,7 @@ queue_head() {
         if [[ -n $(holder "$(origin_tip)" "$base/leases/$(lease_file "$1").md" || echo unreadable) ]]; then
             echo "$n while the lease is held"
         else
-            echo "$n until $(date -u -d "@$end" +%Y-%m-%dT%H:%M:%SZ)"
+            echo "$n until $(time_iso_of_epoch "$end")"
         fi
         return 0
     done < <(queue_rows "$1")
@@ -911,7 +913,7 @@ queue_expired() {
     now=$(date -u +%s)
     while read -r end n _; do
         [[ $n != "$2" ]] || continue
-        ((end > now)) || echo "$n $(date -u -d "@$end" +%Y-%m-%dT%H:%M:%SZ)"
+        ((end > now)) || echo "$n $(time_iso_of_epoch "$end")"
     done < <(queue_rows "$1")
 }
 
@@ -1237,7 +1239,7 @@ lease() {
                 fi
                 now=$(date -u +%s)
                 if [[ -z $owner ]] && ((now - life < stale)); then
-                    die "$from last showed a sign of life at $(date -u -d "@$life" +%Y-%m-%dT%H:%M:%SZ) ($life_evidence) — $resource is not stale until $(date -u -d "@$((life + stale))" +%Y-%m-%dT%H:%M:%SZ)"
+                    die "$from last showed a sign of life at $(time_iso_of_epoch "$life") ($life_evidence) — $resource is not stale until $(time_iso_of_epoch "$((life + stale))")"
                 fi
                 since_old=$(field "$there" "$path" since)
                 record=$base/leases/stolen/$(lease_file "$resource")-$issue-$(date -u +%Y%m%dT%H%M%SZ).md
@@ -1249,7 +1251,7 @@ lease() {
                     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "stolen: $reason" "$from" > "$path"
                 printf 'resource: %s\nstolen-by: #%s by %s in %s\nstolen-at: %s\nstolen-from: %s\nholder-since: %s\nlast-sign-of-life: %s\nevidence: %s\nreason: %s\n' \
                     "$resource" "$issue" "$who_login" "$who_checkout" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$from" \
-                    "$since_old" "$(date -u -d "@$life" +%Y-%m-%dT%H:%M:%SZ)" "$life_evidence" "$reason" > "$record"
+                    "$since_old" "$(time_iso_of_epoch "$life")" "$life_evidence" "$reason" > "$record"
                 new=$(build "$parent" "docs(codeo): #$issue steals $resource from #$held — $reason" "$waiting" "$path" "$record")
                 # The push is the compare-and-swap, as in a take: refused means someone moved the
                 # branch, so the holder is read again.
