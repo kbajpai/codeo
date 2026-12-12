@@ -173,7 +173,7 @@ add_form $'### Round 1 — 2026-03-06\n\n**Verdict: clear — forward to `/codeo
 cr=$(printf '\r')
 edit_in_place "s/\$/$cr/" "$scratch/forms/form-$form_n.md"
 case_desc="CRLF form fixture"
-assert_eq "lines ending in CR in the last form" "$(wc -l <"$scratch/forms/form-$form_n.md")" "$(grep -c "$cr\$" "$scratch/forms/form-$form_n.md")"
+assert_eq "lines ending in CR in the last form" "$(wc -l <"$scratch/forms/form-$form_n.md" | tr -d ' ')" "$(grep -c "$cr\$" "$scratch/forms/form-$form_n.md")"
 
 agree_repo=$(mktemp -d -p "$scratch")
 git -C "$agree_repo" -c init.defaultBranch=main init -q
@@ -310,7 +310,7 @@ usage_case() {
     run_check "$@"
     assert_eq "exit code" 2 "$rc"
     assert_eq "stdout" "" "$out"
-    assert_eq "stderr line count" 1 "$(wc -l <<<"$err")"
+    assert_eq "stderr line count" 1 "$(wc -l <<<"$err" | tr -d ' ')"
     assert_eq "stderr prefix" "dossier-check:" "${err%% *}"
 }
 usage_case "no argument"

@@ -8,7 +8,8 @@
 # iso_epoch <iso>         epoch seconds of a YYYY-MM-DDTHH:MM:SSZ time
 # edit_in_place [-E] <sed script> <file>   sed through a temp file and mv, keeping the file's mode
 # sha256_of <file>        the bare SHA-256 hash, by sha256sum or shasum -a 256
-# make_bsd_stubs <dir>    stub date, sed and shasum in <dir>, and <dir>/nosha256, symlinks to the other tools
+# make_bsd_stubs <dir>    stub date, sed, shasum and wc in <dir>, and <dir>/nosha256, symlinks to the other tools;
+#                         the wc stub pads each leading count to width 8 with spaces, as BSD wc does
 # bsd_path <dir>          the PATH value that puts the stubs first and leaves sha256sum out
 
 iso_in() { jq -nr --argjson o "$1" '(now + $o) | floor | todate'; }
@@ -61,8 +62,8 @@ _real_tool() {
 # The real tools are resolved now, from the current PATH.
 # shellcheck disable=SC2016  # the stubs are written out with their $ unexpanded on purpose
 make_bsd_stubs() {
-    local dir=$1 real_date real_sed real_sha p f name
-    real_date=$(_real_tool date) real_sed=$(_real_tool sed)
+    local dir=$1 real_date real_sed real_sha real_wc p f name
+    real_date=$(_real_tool date) real_sed=$(_real_tool sed) real_wc=$(_real_tool wc)
     real_sha=$(_real_tool sha256sum) || real_sha=''
     mkdir -p "$dir/nosha256"
     : > "$dir/.bsd-stub" && : > "$dir/nosha256/.bsd-stub"
@@ -93,14 +94,25 @@ make_bsd_stubs() {
             printf 'exec %q "$@"\n' "$(_real_tool shasum)"
         fi
     } > "$dir/shasum"
-    chmod +x "$dir/date" "$dir/sed" "$dir/shasum"
+    {
+        # BSD wc right-aligns every count to width 8 ("       1"); GNU wc prints "1". Reformat the leading
+        # numeric fields with %8d, so a count already padded (the real wc on macOS) comes out the same.
+        printf '#!/bin/bash\n'
+        printf 'out=$(%q "$@")\n' "$real_wc"
+        printf 'rc=$?\n'
+        printf 'if [[ -n $out ]]; then\n'
+        printf '    printf "%%s\\n" "$out" | awk %q\n' '{ line = $0; pre = ""; while (match(line, /^[ \t]*[0-9]+/)) { n = substr(line, 1, RLENGTH); gsub(/[ \t]/, "", n); pre = pre sprintf("%8d", n); line = substr(line, RLENGTH + 1) } print pre line }'
+        printf 'fi\n'
+        printf 'exit $rc\n'
+    } > "$dir/wc"
+    chmod +x "$dir/date" "$dir/sed" "$dir/shasum" "$dir/wc"
     local IFS=:
     for p in $PATH; do
         [[ -d $p ]] || continue
         for f in "$p"/*; do
             [[ -f $f && -x $f ]] || continue
             name=${f##*/}
-            case $name in sha256sum | shasum | date | sed) continue ;; esac
+            case $name in sha256sum | shasum | date | sed | wc) continue ;; esac
             [[ -e $dir/nosha256/$name || -L $dir/nosha256/$name ]] || ln -s "$f" "$dir/nosha256/$name"
         done
     done

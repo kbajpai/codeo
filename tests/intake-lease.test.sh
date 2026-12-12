@@ -1841,7 +1841,7 @@ for round in 1 2 3 4 5; do
     winner=$(git -C "$o" show codeo/intake:.codeo/intake/leases/terraform.md | sed -n 's/^issue: *#//p')
     [[ $r1 == 0 ]] && want=8 || want=9
     assert_eq "round $round the winner holds it" "$want" "$winner"
-    assert_eq "round $round one record" 1 "$(git -C "$o" ls-tree -r --name-only codeo/intake -- .codeo/intake/leases/stolen | wc -l)"
+    assert_eq "round $round one record" 1 "$(git -C "$o" ls-tree -r --name-only codeo/intake -- .codeo/intake/leases/stolen | wc -l | tr -d ' ')"
 done
 
 
@@ -1907,7 +1907,7 @@ age_lease "$o" terraform "$old"
 LEASE_LOGIN=bob CHECKOUT=box-b run_full "$c" lease steal terraform 9 "third"
 assert_eq "third exit" 0 "$status"
 PATH=$saved_path
-assert_eq "three distinct records" 3 "$(stolen_files | wc -l)"
+assert_eq "three distinct records" 3 "$(stolen_files | wc -l | tr -d ' ')"
 assert_eq "both of #9's kept" 2 "$(stolen_files | grep -c 'terraform-9-20300101T000000Z')"
 
 
