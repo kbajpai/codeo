@@ -13,9 +13,18 @@ unset CODEO_GOLDEN_DIR
 dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 pattern="${1:-}"
 
-# Files run in parallel (CODEO_TEST_JOBS workers, default one per CPU). Each file's output goes to
-# its own log, so a passing file stays quiet and a failing one is replayed below.
-jobs="${CODEO_TEST_JOBS:-$(nproc 2>/dev/null || echo 2)}"
+# Files run in parallel (CODEO_TEST_JOBS workers, default one per CPU: nproc, else sysctl -n
+# hw.ncpu on macOS, else 2). Each file's output goes to its own log, so a passing file stays quiet
+# and a failing one is replayed below.
+cpu_count() {
+    local n
+    n=$(nproc 2>/dev/null) || n=''
+    [[ "$n" =~ ^[1-9][0-9]*$ ]] && { echo "$n"; return; }
+    n=$(sysctl -n hw.ncpu 2>/dev/null) || n=''
+    [[ "$n" =~ ^[1-9][0-9]*$ ]] && { echo "$n"; return; }
+    echo 2
+}
+jobs="${CODEO_TEST_JOBS:-$(cpu_count)}"
 logs=$(mktemp -d)
 trap 'rm -rf "$logs"' EXIT
 

@@ -128,12 +128,15 @@ agy_env_strip() {
 }
 
 # status: never fails. The sign-in probe is `agy usage` (exit 0 signed in, 1 signed out, no model
-# call) under timeout 20. A probe that exits non-zero but not by the timeout is read as "no": a
-# command that fails everything cannot be used to review, which is what the answer is for. Only a
-# timeout (124) or a probe that could not run (126, 127) is "unknown", as is an absent command. The probe runs with
-# the same stripped environment as a review (agy_env_strip).
+# call) under `timeout -k 5 20`, or `gtimeout` when `timeout` is absent, or unbounded when neither is
+# on the PATH (stock macOS). A probe that exits non-zero but not by the bound is read as "no": a
+# command that fails everything cannot be used to review, which is what the answer is for. Only the
+# bound ending it (124, or 137 when it ignored TERM) or a probe that could not run (126, 127) is
+# "unknown", as is an absent command. The probe runs with the same stripped environment as a review
+# (agy_env_strip).
 status() {
-    local command model installed=no signin=unknown claude=no rc=0
+    local command model bin installed=no signin=unknown claude=no rc=0
+    local -a bound=()
     # status never fails: a setting that settings refuses reads as its default here.
     command=$(agy_command 2> /dev/null) || command=agy
     model=$(agy_setting model "" 2> /dev/null) || model=""
@@ -144,10 +147,12 @@ status() {
     fi
     if [[ "$installed" == yes ]]; then
         agy_env_strip
-        env "${agy_strip[@]}" timeout 20 "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
+        bin=$(codeo_timeout_bin)
+        [[ -z "$bin" ]] || bound=("$bin" -k 5 20)
+        env "${agy_strip[@]}" ${bound[@]+"${bound[@]}"} "$command" usage > /dev/null 2>&1 < /dev/null || rc=$?
         case "$rc" in
             0) signin=yes ;;
-            124 | 126 | 127) signin=unknown ;;
+            124 | 137 | 126 | 127) signin=unknown ;;
             *) signin=no ;;
         esac
     fi
@@ -636,10 +641,12 @@ run() {
     [[ -z "$model" ]] || argv+=("$flag_model" "$model")
     [[ -z "$effort" ]] || argv+=("$flag_effort" "$effort")
     argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(cat "$prompt_file")")
-    # Without timeout (stock macOS) agy runs unbounded by the shell; its own --print-timeout still applies.
+    # Without timeout or gtimeout (stock macOS) agy runs unbounded by the shell; its own --print-timeout still applies.
     local -a bound=()
-    if command -v timeout > /dev/null 2>&1; then
-        bound=(timeout -k 5 "$((timeout + timeout_grace))")
+    local bin
+    bin=$(codeo_timeout_bin)
+    if [[ -n "$bin" ]]; then
+        bound=("$bin" -k 5 "$((timeout + timeout_grace))")
     fi
     # Kept outside $scratch: that is agy's working directory and holds only the input.
     brain_before=$(mktemp)

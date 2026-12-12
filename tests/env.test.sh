@@ -31,6 +31,9 @@ make_repo() {
 
 good='{"schema":1,"repo":{"owner":"o","name":"n"},"baseBranch":"main"}'
 
+# shellcheck source=fixtures/path-without.sh
+source "$plugin_root/tests/fixtures/path-without.sh"
+
 resolves_project_root_from_a_subdirectory() {
     local repo; repo=$(make_repo "$good")
     mkdir -p "$repo/a/b"
@@ -138,7 +141,22 @@ env_key_reference_lists_plugin() {
     grep -qE '^#   plugin\{repo,ref,sha,allow\[\]\} ' "$plugin_root/lib/env.sh" || fail 'lib/env.sh does not document the plugin key'
 }
 
-for c in env_key_reference_lists_plugin docs_and_plans_dirs_default_and_override todo_marker_is_refused_for_each_required_key setup_then_validate_refuses_a_repo_without_origin failures_print_exactly_one_line resolves_project_root_from_a_subdirectory missing_config_names_the_file \
+timeout_bin_prefers_timeout_then_gtimeout() {
+    local dir none bin out repo
+    dir=$(mktemp -d "$scratch_root/tb.XXXXXX")
+    none=$(path_without "$dir/none" timeout gtimeout)
+    mkdir "$dir/g" "$dir/both"
+    ln -s "$plugin_root/tests/fixtures/stub-timeout.sh" "$dir/g/gtimeout"
+    ln -s "$plugin_root/tests/fixtures/stub-timeout.sh" "$dir/both/gtimeout"
+    ln -s "$plugin_root/tests/fixtures/stub-timeout.sh" "$dir/both/timeout"
+    repo=$(make_repo "$good")
+    for bin in "both timeout" "g gtimeout" "none-only "; do
+        out=$(cd "$repo" && PATH="$dir/${bin%% *}:$none" bash -c "set -euo pipefail; source '$plugin_root/lib/env.sh'; b=\$(codeo_timeout_bin); echo \"[\$b]\"") || fail "codeo_timeout_bin failed under set -e for ${bin%% *}"
+        [[ "$out" == "[${bin#* }]" ]] || fail "${bin%% *}: want [${bin#* }] got $out"
+    done
+}
+
+for c in env_key_reference_lists_plugin timeout_bin_prefers_timeout_then_gtimeout docs_and_plans_dirs_default_and_override todo_marker_is_refused_for_each_required_key setup_then_validate_refuses_a_repo_without_origin failures_print_exactly_one_line resolves_project_root_from_a_subdirectory missing_config_names_the_file \
     invalid_json_names_the_file newer_schema_is_refused_naming_both_numbers \
     missing_base_branch_names_the_key optional_key_is_empty_with_exit_1_and_get_works \
     no_write_outside_project_or_secrets_dir; do

@@ -341,12 +341,27 @@ doctor_agy_never_fails_when_the_stub_errors() {
 
 doctor_agy_without_timeout_still_reports_installed() {
     jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
-    local saved=$PATH; PATH=$(path_without_names timeout)
+    local saved=$PATH; PATH=$(path_without "$work/no-timeouts" timeout gtimeout)
     ! PATH=$PATH command -v timeout >/dev/null 2>&1 || fail "the test PATH still has timeout"
+    ! PATH=$PATH command -v gtimeout >/dev/null 2>&1 || fail "the test PATH still has gtimeout"
     AGY_STUB_MODE=ok run
     PATH=$saved
-    grep -q '^ok agy: installed; sign-in ' <<<"$out" || fail "installed agy not reported without timeout: $out"
+    grep -qxF 'ok agy: installed; sign-in yes; model default' <<<"$out" || fail "installed agy not reported without timeout: $out"
     ! grep -q 'not found' <<<"$out" || fail "reported not found without timeout: $out"
+}
+
+doctor_agy_uses_gtimeout_when_timeout_is_absent() {
+    jq --arg c "$stub_agy" '.review = {agy: {command: $c}}' <<<"$healthy" > .codeo/config.json
+    local saved=$PATH tlog="$work/gtimeout.log"
+    rm -rf "$work/gt"; mkdir -p "$work/gt"; : > "$tlog"
+    ln -s "$plugin_root/tests/fixtures/stub-timeout.sh" "$work/gt/gtimeout"
+    PATH="$work/gt:$(path_without "$work/no-timeouts-g" timeout gtimeout)"
+    TIMEOUT_STUB_LOG=$tlog AGY_STUB_MODE=ok run
+    PATH=$saved
+    grep -qxF 'ok agy: installed; sign-in yes; model default' <<<"$out" || fail "no signed-in agy row with only gtimeout: $out"
+    grep -q '^gtimeout 40 bash .*/scripts/review\.sh status$' "$tlog" || fail "doctor's outer guard did not use gtimeout: $(cat "$tlog")"
+    grep -qxF "gtimeout -k 5 20 $stub_agy usage" "$tlog" || fail "status did not probe under gtimeout: $(cat "$tlog")"
+    ! grep -q '^timeout ' "$tlog" || fail "timeout was called: $(cat "$tlog")"
 }
 
 doctor_agy_invalid_settings_never_fail_doctor() {
@@ -1761,7 +1776,7 @@ for c in doctor_tools_fails_naming_every_missing_tool doctor_tools_is_ok_when_al
     doctor_overlays_fail_names_file_section_and_known_points doctor_superpowers_fail_with_install_command \
     doctor_superpowers_ok_when_present doctor_superpowers_undetectable_is_not_a_fail \
     doctor_wiki_prints_no_row_unless_publish_is_true doctor_wiki_reports_each_state_as_ok \
-    doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors doctor_agy_without_timeout_still_reports_installed doctor_agy_invalid_settings_never_fail_doctor \
+    doctor_agy_absent_prints_nothing doctor_agy_installed_reports_ok doctor_agy_configured_but_missing_is_ok_not_fail doctor_agy_claude_model_warns_and_stays_ok doctor_agy_never_fails_when_the_stub_errors doctor_agy_without_timeout_still_reports_installed doctor_agy_uses_gtimeout_when_timeout_is_absent doctor_agy_invalid_settings_never_fail_doctor \
     doctor_reports_an_unauthenticated_gh_without_hanging \
     doctor_outside_a_repository_prints_twenty_lines_and_fails_cleanly \
     doctor_does_not_call_an_unusable_config_no_board doctor_accepts_a_token_that_sends_no_scopes_header \

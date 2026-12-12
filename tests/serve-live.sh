@@ -31,11 +31,17 @@
 #   CODEO_LIVE_KEEP   1: do not run `serve uninstall` or `serve remove` at the end
 #
 # Cases without --pool (the host service alone):
-#   preconditions; serve install; serve check; a throwaway home container; ping answers "serve: ok";
+#   preconditions; serve install; serve check; a throwaway home container; ping answers "serve: ok"
+#   (or "local: serve: ok" on a host that has a pool);
 #   a malformed number and a malformed branch refused by the client; an unknown branch refused by the
 #   service with no container created; with an issue and a branch, the real start (docker ps, status,
 #   a second start refused, the container not rebuilt); no docker command and no docker socket in the
 #   home container; the forced-command key refuses a shell; cleanup.
+#
+# The two setups answer differently, and the script holds each to its own wording. Without a pool a ping
+# answers "serve: ok" and a second start fails with "serve: failed:". With a pool a ping answers
+# "<name>: serve: ok" ("local: serve: ok" for this machine) and a second start is refused as
+# "home-launch: refused: #<N> is already on <name> (<container> <state>)".
 #
 # Cases with --pool (after the install, before the throwaway container):
 #   1. `codeo serve add <name> <user>@<address>[:<port>]` for each host; a host whose name is already
@@ -67,9 +73,12 @@
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+# shellcheck source=tests/fixtures/serve-live-answers.sh
+source "$root/tests/fixtures/serve-live-answers.sh"
 launch="$root/.devcontainer/scripts/home-launch.sh"
 serve_sh="$root/.devcontainer/codeo-serve.sh"
 image=""
+setup=""         # single or pool, learned from the ping answer (no --pool run)
 serve_volume=""
 owner=""
 login=""
@@ -358,10 +367,15 @@ if [[ -n "$pool_names" ]]; then
             fail "ping answers $n: serve: ok" "exit $rc, output: $out"
         fi
     done
-elif ((rc == 0)) && grep -q '^serve: ok' <<<"$out"; then
-    pass "ping answers serve: ok"
 else
-    fail "ping answers serve: ok" "exit $rc, output: $out (is sshd running and reachable from containers?)"
+    setup=$(ping_setup "$rc" "$out") || setup=""
+    if [[ "$setup" == single ]]; then
+        pass "ping answers serve: ok"
+    elif [[ "$setup" == pool ]]; then
+        pass "ping answers local: serve: ok (this host has a pool)"
+    else
+        fail "ping answers serve: ok" "exit $rc, output: $out (is sshd running and reachable from containers?)"
+    fi
 fi
 
 # 4. refusals: the client refuses malformed words before ssh (a missing serve dir would give exit 3
@@ -492,10 +506,11 @@ elif [[ -n "$issue" && -n "$branch" ]]; then
             run docker inspect --format '{{.Id}} {{.State.StartedAt}}' "codeo-$owner-$issue"
             before=$out
             launch_in_home start "$issue" "$branch"
-            if ((rc == 1)) && grep -q 'serve: failed:' <<<"$out"; then
-                pass "second start fails with serve: failed:"
+            if [[ "${setup:-single}" == pool ]]; then second_wording="home-launch: refused:"; else second_wording="serve: failed:"; fi
+            if second_start_ok "${setup:-single}" "$rc" "$out" "$issue" "codeo-$owner-$issue"; then
+                pass "second start is refused ($second_wording)"
             else
-                fail "second start fails with serve: failed:" "exit $rc, output: $out"
+                fail "second start is refused ($second_wording)" "exit $rc, output: $out"
             fi
             run docker inspect --format '{{.Id}} {{.State.StartedAt}}' "codeo-$owner-$issue"
             if [[ "$out" == "$before" ]]; then
