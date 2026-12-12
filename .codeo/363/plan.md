@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Explored and reproduced; Q1-Q3 are open and the draft waits on them. Next: answer them here (or in the conversation) and run `/codeo:plan` again.
+Q1-Q3 are answered; the draft is at `.codeo/363/plan-draft.md` awaiting the engineer's approval.
 
 ## Questions
 
@@ -22,6 +22,7 @@ Explored and reproduced; Q1-Q3 are open and the draft waits on them. Next: answe
 - **(c) Make the hook read its stdin before exiting.** The issue puts changing `hooks/home-guard.sh` out of scope. The fix does not show the hook needs it: the only caller harmed is this test, so I would leave the hook alone and file nothing for it unless you say otherwise.
 
 **Answer:**
+Go with your picks (the engineer, in the conversation, 2026-12-12, "Approved"): (a), build the JSON first and give it to the hook as a here-string; the hook is not changed.
 
 ### Q2 — The same shape exists once more in this file, outside the no-jq cases. Does it go in?
 
@@ -32,6 +33,7 @@ Explored and reproduced; Q1-Q3 are open and the draft waits on them. Next: answe
 - **Leave it and only note it** in the plan as a known, unseen follow-up.
 
 **Answer:**
+Go with your picks (the engineer, in the conversation, 2026-12-12, "Approved"): change the `hook()` helper to the here-string form too, in this plan.
 
 ### Q3 — How is the fix proved, given the flake does not show up on an idle machine?
 
@@ -42,12 +44,22 @@ Explored and reproduced; Q1-Q3 are open and the draft waits on them. Next: answe
 - **Add a static guard instead:** extend `tests/pipefail-safe.test.sh` to fail a statement that pipes into `"$hook"`. Cheap at run time, but it is new scanner behaviour beyond this issue.
 
 **Answer:**
+Go with your picks (the engineer, in the conversation, 2026-12-12, "Approved"): the slow `jq` is the plan's red/green proof only; the 100-run repeat is the final check; nothing new stays in the suite.
 
 ## Notes
 
 - 2026-12-12 — Reproduction (read-only, shim kept outside the repository): `PATH=<dir with a jq that sleeps 0.1 s then execs /usr/bin/jq>:$PATH bash tests/home-guard.test.sh` on the unmodified tree → `FAIL: home_guard_says_it_is_not_checking_without_jq — no jq status: want [0] got [141]`, exit 141 after 2m04s. A plain run exits 0.
 - 2026-12-12 — Other workflow in flight: #357 (`feat/357-strip-host-credentials-agy-s`, kbajpai, at `init`, nothing changed yet), so it has no footprint to compare; nothing overlaps so far.
 - 2026-12-12 — No invariants document, no shared environment, no `wiki` module; the `plan/plan-shape`, `plan/proof-of-done` and `plan/wiki-rules` overlay points do not exist (exit 3). Output shape: a plan under `docs/plans/`, no reference doc.
+
+### Footprint
+
+```
+files:       tests/home-guard.test.sh, CONTRIBUTING.md, changelog.d/363.md, docs/plans/2026-12-12-no-jq-sigpipe-363.md
+wiki:        none
+exclusive:   none
+sequenced:   none
+```
 
 ## Outcome
 
