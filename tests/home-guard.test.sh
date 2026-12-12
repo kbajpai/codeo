@@ -52,9 +52,9 @@ clone() {
 hook() {
     local json=$1
     shift
-    printf '%s' "$json" | (cd "$scratch_root" && env -u CLAUDE_CODE_REMOTE -u CODEO_HOME_EDITS -u CLAUDE_PROJECT_DIR \
+    (cd "$scratch_root" && env -u CLAUDE_CODE_REMOTE -u CODEO_HOME_EDITS -u CLAUDE_PROJECT_DIR \
         CODEO_DOCKERENV="$scratch_root/no-dockerenv" CODEO_CONTAINERENV="$scratch_root/no-containerenv" \
-        "$@" bash "$hook") 2>/dev/null
+        "$@" bash "$hook") <<<"$json" 2>/dev/null
 }
 file_json() {
     local key=file_path
