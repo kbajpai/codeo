@@ -1,0 +1,48 @@
+# Issue #371 — plan
+
+| | |
+|---|---|
+| Issue | https://github.com/kbajpai/codeo/issues/371 |
+| Branch | `fix/371-redact-token-x-bare-40` |
+| Updated | 2026-12-12 |
+
+## Where this stands
+
+Q1 answered; plan approved by the engineer (agy not run, see Notes). The plan is `docs/plans/2026-12-12-redact-cause-credentials-371.md`, left unstaged for review. Next: `/codeo:implement`.
+
+## Questions
+
+### Q1 — How narrow is the `token <x>` rule?
+
+**Why it matters:** a plain `token <word>` rule turns `gh`'s own "Resource not accessible by personal access token (HTTP 403)" into "token <redacted> 403)", which is why #336 dropped it (`.codeo/done/336/implement.md`, Notes). The answer decides the `sed` rule and which lines the tests pin as unchanged.
+**Options:** header + long value: the value after `Authorization: <scheme>` always, and elsewhere 20 or more token characters after `token` (recommended) · any word after `token` unless it starts with `(` · the `Authorization:` header only.
+
+**Answer:**
+Header + long value (the engineer, 2026-12-12, asked in the conversation with the question tool).
+
+## Notes
+
+- 2026-12-12 — my calls, stated in the draft's Decisions: redact then cut (the code's order today; resolves the question left open at intake); 40 *or more* hex digits so a 64-digit hash leaves no tail; a URL keeps `<redacted>@host`, and a user with no password is redacted too; `Bearer` is kept as a keyword; `TOKEN` in any letter case, so `GH_TOKEN=<value>` is covered; `docs/troubleshooting.md` is not changed (its sentence stays true).
+- 2026-12-12 — the candidate rules were tried on the issue's five lines and on "personal access token (HTTP 403)" and "token authentication failed" with GNU `sed -E`: the five are redacted, the two prose lines are unchanged.
+- 2026-12-12 — other workflows in flight (`inflight.sh`): #357 (`feat/357-strip-host-credentials-agy-s`, kbajpai, plan) lists `scripts/review.sh`, `tests/review.test.sh`, `tests/review-docs.test.sh`, `tests/fixtures/agy/stub-agy.sh`, `docs/review-engine.md`, `changelog.d/357.md` and its plan file: no path in common with this draft. #335 and #363 are at `init` with no footprint and no changed files, so there is nothing to compare yet.
+- 2026-12-12 — steps 6 and 7 (`engineering:system-design`, `engineering:architecture`) not used: no new component, boundary or technology choice.
+
+- 2026-12-12 — agy not run: unusable output (exit 14, three times: the first run and both retries the engineer asked for, same draft and criteria, 14,163 and 559 bytes). The engineer chose to go on with Claude alone after the second retry. For `/codeo:triage`, to be filed with `/codeo:issue` (no issue number yet): the installed `agy` is 1.5.30 and the fixtures in `tests/fixtures/agy/` were captured from 1.5.25; a change in agy's answer shape since then is a possible cause (not verified: `review.sh` discards the raw answer, so the session could not see what agy returned). Exit 14 also hit #336's plan review on 2026-12-11, so it is not one session's accident. Worth an issue: make `review.sh` keep the unusable answer (redacted) in a log so the cause can be read.
+
+- 2026-12-12 — plan approved by the engineer.
+
+### Footprint
+
+```
+files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/371.md, docs/plans/2026-12-12-redact-cause-credentials-371.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
+## Outcome
+
+_Pending — written at the hand-off._
+
+## Log
+
