@@ -230,23 +230,8 @@ trap cleanup EXIT
 trap 'cleanup; exit 130' INT
 trap 'cleanup; exit 143' TERM
 
-# owner_raw / owner_slug / init_names: keep in step with .devcontainer/codeo-serve.sh (which cannot be sourced here).
-# shellcheck disable=SC2329  # called through init_names
-owner_raw() {
-    local o=${CODEO_OWNER:-} conf key value
-    conf="${CODEO_SERVE_HOME:-${CODEO_HOME:-$HOME/codeo}}/serve.conf"
-    if [[ -z "$o" && -r "$conf" && -f "$conf" ]]; then
-        while IFS='=' read -r key value || [[ -n "$key" ]]; do
-            if [[ "$key" == owner ]]; then
-                o=$value
-                break
-            fi
-        done <"$conf"
-    fi
-    if [[ -z "$o" ]]; then o=$(id -un 2>/dev/null) || o=""; fi
-    [[ -n "$o" && "$o" != *[[:cntrl:]]* ]] || return 1
-    printf '%s\n' "$o"
-}
+# owner_slug / init_names: keep in step with owner_raw and init_names in .devcontainer/codeo-serve.sh (which cannot be sourced
+# here); both read the gh login only.
 # shellcheck disable=SC2329  # called through init_names
 owner_slug() {
     local s
@@ -260,8 +245,7 @@ owner_slug() {
 }
 # init_names: set owner, serve_volume and image the way init_names in codeo-serve.sh does.
 init_names() {
-    local raw
-    raw=$(owner_raw) && owner=$(owner_slug "$raw") || return 1
+    owner=$(owner_slug "$login") || return 1
     serve_volume="codeo-serve-$owner"
     image="codeo-dev:codeo-$owner-home"
 }
@@ -312,7 +296,7 @@ login=${login//$'\r'/}
 if [[ -z "$login" || "$login" == *[[:space:]]* || "$login" == *[[:cntrl:]]* ]]; then
     need "gh has no usable login (gh api user printed none); run 'gh auth login' (on a Mac reached over ssh: gh auth login --insecure-storage)"
 fi
-init_names || need "cannot tell who the containers belong to: set CODEO_OWNER"
+init_names || need "cannot tell who the containers belong to: the GitHub login $login has no letters or digits"
 command -v docker >/dev/null 2>&1 || need "docker is not installed"
 docker info >/dev/null 2>&1 || need "docker does not answer (docker info failed)"
 command -v ssh-keygen >/dev/null 2>&1 || need "ssh-keygen is not installed"
