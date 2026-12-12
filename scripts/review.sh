@@ -16,7 +16,7 @@
 #                               summary and files, the others findings; map always gets the repository copy, tests never); agy is handed only those files, copied into a scratch directory
 #                               outside the repository, and, with repoContext, the committed tree (at map, always, plus a copy of each
 #                               review.agy.mapRepos repository at its committed HEAD); agy
-#                               runs in its plan mode (--mode plan), and the list ends with a line saying so
+#                               runs in its plan mode (--mode plan) with slash commands disabled (--disable-slash-commands), and the list ends with a line saying so
 #
 # Settings come from .codeo/config.json under review.agy: command (default agy), model and effort
 # (default empty: agy's own), timeout (seconds, a positive integer, default 600) and repoContext
@@ -30,7 +30,7 @@ set -euo pipefail
 plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 source "$plugin_root/lib/env.sh"
 
-# agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25, plus --mode (accept-edits, auto, plan), which help.txt there lists too. The prompt is the
+# agy's flag names, as tests/fixtures/agy/README.md records them for agy 1.5.25, plus --mode (accept-edits, auto, plan) and --disable-slash-commands ("Disable slash command and skill expansion in print mode"), which help.txt there lists too. The prompt is the
 # single argument --print=<prompt>.
 flag_model=--model
 flag_effort=--effort
@@ -39,6 +39,7 @@ flag_json_schema=--json-schema
 flag_output_format=--output-format
 flag_print=--print
 flag_mode=--mode
+flag_disable_slash=--disable-slash-commands
 # The signed-out phrase agy prints (both streams) while it waits for a sign-in.
 signed_out_phrase='Authentication required'
 # The helper's own limit is review.agy.timeout plus this many seconds, so agy's --print-timeout
@@ -631,7 +632,7 @@ run() {
         help=$(setsid --help 2>&1 || true)
         [[ "$help" != *--wait* ]] || group+=(--wait)
     fi
-    argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$schema_file")" "$flag_mode" plan)
+    argv=("$flag_output_format" json "$flag_json_schema" "$(jq -c . "$schema_file")" "$flag_mode" plan "$flag_disable_slash")
     [[ -z "$model" ]] || argv+=("$flag_model" "$model")
     [[ -z "$effort" ]] || argv+=("$flag_effort" "$effort")
     argv+=("$flag_print_timeout" "${timeout}s" "$flag_print=$(cat "$prompt_file")")
