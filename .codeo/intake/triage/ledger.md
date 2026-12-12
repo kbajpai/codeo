@@ -534,3 +534,16 @@
 | `qc:322:N10` | Wiki check, prose and wording leftovers N10-N13, F7 | filed #352 | 2026-12-11 |
 | `qc:326:F22` | Agy-roles wording and lock.sh leftovers F21, F22 | filed #352 | 2026-12-11 |
 | `issue:351` | Clock leftovers: network bucket, docs, compare | ready | 2026-12-11 |
+| `qc:338:home-guard-flake` | home-guard.test.sh SIGPIPE race, about 2 full runs in 5 | filed #363 | 2026-12-12 |
+| `qc:336:F1` | Token redaction in codeo-track.sh misses `token <x>`, bare 40-hex and `user:pass@` | filed #371 | 2026-12-12 |
+| `qc:336:test-wording` | Small test-fixture and wording leftovers from #336 and #338 | deferred | 2026-12-12 |
+| `qc:340:docs-accuracy` | Docs-accuracy leftovers from #340 (F2-F5, F7-F10, F12-F14) | deferred | 2026-12-12 |
+| `issue:352` | Leftovers from the wiki and agy-roles work | ready | 2026-12-12 |
+| `issue:355` | review.sh status reports sign-in=unknown on macOS | ready | 2026-12-12 |
+| `issue:357` | Strip host credentials from agy's environment | ready | 2026-12-12 |
+| `issue:358` | Persist agy sign-in on a Docker volume | backlog | 2026-12-12 |
+| `issue:359` | Record agy tokens and duration in usage.sh and clock.sh | backlog | 2026-12-12 |
+| `issue:360` | Per-point agy model/effort and CODEO_REVIEW_DEFAULT | backlog | 2026-12-12 |
+| `issue:362` | Spike: how Antigravity handles plugins, hooks and transcripts | backlog | 2026-12-12 |
+| `issue:363` | home-guard flake | backlog | 2026-12-12 |
+| `issue:371` | Redact token, 40-hex and user:pass@ in codeo-track.sh cause text | backlog | 2026-12-12 |
