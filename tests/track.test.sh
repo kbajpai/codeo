@@ -809,7 +809,7 @@ hex40=0123456789abcdef0123456789abcdef01234567
 redact_row ghp 'gh: bad credentials ghp_abcDEF123456' 'bad credentials <redacted>' ghp_abcDEF123456
 redact_row pat 'gh: github_pat_11ABCDEFG_xyz refused' '<redacted> refused' github_pat_11ABCDEFG_xyz
 redact_row bearer 'Authorization: Bearer abc123' 'Authorization: Bearer <redacted>' abc123
-redact_row auth-token "curl: Authorization: token $hex40 rejected" 'curl: Authorization: token <redacted> rejected' 0123456789abcdef
+redact_row auth-token "curl: Authorization: token $hex40 rejected" 'curl: Authorization: token <redacted>' 0123456789abcdef
 redact_row basic 'Authorization: Basic dXNlcjpwYXNz' 'Authorization: Basic <redacted>' dXNlcjpwYXNz
 redact_row bare40 "gh: $hex40 is not valid" '<redacted> is not valid' 0123456789abcdef
 redact_row sha256 'gh: sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855 mismatch' 'sha256 <redacted> mismatch' e3b0c442 7852b855
@@ -818,13 +818,22 @@ redact_row url-token 'fatal: unable to access https://ghx0TOKENonly@github.com/x
 redact_row word-token 'gh: the token glpat-AbCdEfGhIjKlMnOpQrSt was refused' 'the token <redacted> was refused' glpat-AbCdEf
 redact_row env-token 'gh: GH_TOKEN=AbCdEfGhIjKlMnOpQrStUv is invalid' 'GH_TOKEN=<redacted> is invalid' AbCdEfGhIjKl
 redact_row auth-bare 'Authorization: s3cr3tvalue' 'Authorization: <redacted>' s3cr3tvalue
-redact_row auth-bare-tail 'gh: Authorization: abcdefXYZ rejected' 'Authorization: <redacted> rejected' abcdefXYZ
+redact_row auth-bare-tail 'gh: Authorization: abcdefXYZ rejected' 'Authorization: <redacted>' abcdefXYZ
 redact_row auth-nospace 'Authorization:s3cr3t' 'Authorization:<redacted>' s3cr3t
 redact_row auth-lower 'authorization: bearer abc123' 'authorization: bearer <redacted>' abc123
-redact_row auth-prose 'gh: authorization: required for this endpoint' 'authorization: <redacted> for this endpoint'
+redact_row auth-prose 'gh: authorization: required for this endpoint' 'authorization: <redacted>'
 redact_row token-b64 'gh: token=abcd+efgh/ijkl+mnop/qrst== refused' 'token=<redacted> refused' 'abcd+efgh' 'mnop/qrst'
 redact_row path-abs 'gh: could not read token: /home/alice/.config/gh/hosts.yml' 'could not read token: /home/alice/.config/gh/hosts.yml' '<redacted>'
 redact_row path-home 'gh: could not read token: ~/.config/gh/hosts.yml' 'could not read token: ~/.config/gh/hosts.yml' '<redacted>'
+redact_row auth-upper 'Authorization: BEARER abc123secret' 'Authorization: BEARER <redacted>' abc123secret
+redact_row auth-negotiate 'Authorization: Negotiate YIIsecretblob123' 'Authorization: <redacted>' YIIsecretblob123
+redact_row auth-ntlm-tail 'gh: Authorization: NTLM TlRMTVNTUAABsecret (HTTP 401)' 'Authorization: <redacted>' TlRMTVNTUAABsecret
+redact_row auth-digest 'Authorization: Digest username="alice", response="6629fae4"' 'Authorization: <redacted>' username= 6629fae4
+redact_row auth-name-upper 'AUTHORIZATION: Negotiate YIIsecretblob123' 'AUTHORIZATION: <redacted>' YIIsecretblob123
+redact_row auth-hinted 'gh: HTTP 403: Authorization: Negotiate YIIsecretblob123' 'HTTP 403: Authorization: <redacted>; a fine-grained token needs Issues: Read and write' YIIsecretblob123
+redact_row bearer-upper 'gh: BEARER abc123secret was refused' 'BEARER <redacted> was refused' abc123secret
+redact_row token-tab "$(printf 'gh: the token\tglpat-AbCdEfGhIjKlMnOpQrSt was refused')" 'the token <redacted> was refused' glpat-AbCdEf
+redact_row bearer-tab "$(printf 'gh: Bearer\tabc123secret')" 'Bearer <redacted>' abc123secret
 cause_fixture
 printf '%s\n' 'gh: token authentication failed for alice (HTTP 401)' > "$state/errtext"
 run add 336 container codeo-alice-337
