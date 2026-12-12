@@ -148,10 +148,12 @@ move_versions() {
     if [[ $(jq ".plugin | objects | has(\"sha\")" "$config") == true ]]; then
         jq "del(.plugin.sha)" "$config" > "$config.new" && mv "$config.new" "$config" || die "could not remove plugin.sha from $config"
     fi
-    sed -E "s/^CODEO_VERSION=.*/CODEO_VERSION=$ver/" "$tpl_script" > "$tpl_script.new" && mv "$tpl_script.new" "$tpl_script" ||
+    if ! { sed -E "s/^CODEO_VERSION=.*/CODEO_VERSION=$ver/" "$tpl_script" > "$tpl_script.new" && mv "$tpl_script.new" "$tpl_script"; }; then
         die "could not edit $tpl_script"
-    sed -E "s/^(\.TH CODEO [^ ]+ )\"[^\"]*\" \"codeo [^\"]*\"/\1\"$date\" \"codeo $ver\"/" "$tpl_man" > "$tpl_man.new" && mv "$tpl_man.new" "$tpl_man" ||
+    fi
+    if ! { sed -E "s/^(\.TH CODEO [^ ]+ )\"[^\"]*\" \"codeo [^\"]*\"/\1\"$date\" \"codeo $ver\"/" "$tpl_man" > "$tpl_man.new" && mv "$tpl_man.new" "$tpl_man"; }; then
         die "could not edit $tpl_man"
+    fi
     read_versions .
     [[ $plugin_ver == "$ver" && $pin_ver == "$ver" && $script_ver == "$ver" && $man_ver == "$ver" ]] ||
         die "the version edits did not stick (plugin $plugin_ver, ref $pin_ver, $tpl_script $script_ver, $tpl_man $man_ver)"
