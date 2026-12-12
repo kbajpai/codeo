@@ -23,7 +23,7 @@ edit_in_place() {
     fi
     script=$1 file=$2
     tmp="$file.tmp.$$"
-    sed "${flag[@]}" -e "$script" "$file" > "$tmp" || {
+    sed ${flag[@]+"${flag[@]}"} -e "$script" "$file" > "$tmp" || {
         rm -f "$tmp"
         return 1
     }
@@ -50,7 +50,7 @@ make_bsd_stubs() {
     {
         printf '#!/bin/bash\n'
         printf 'for a in "$@"; do\n'
-        printf '    if [[ $a == -d ]]; then echo "date: illegal option -- d" >&2; exit 1; fi\n'
+        printf '    case $a in -d* | -[!-]*d* | --date*) echo "date: illegal option -- d" >&2; exit 1 ;; esac\n'
         printf 'done\n'
         printf 'exec %q "$@"\n' "$real_date"
     } > "$dir/date"

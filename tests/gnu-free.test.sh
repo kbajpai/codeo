@@ -27,6 +27,9 @@ fail() {
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 
+# GNU-only forms: date -d/-ud/--date, sed -i and clusters such as -Ei/-ri, --in-place. A line with the text
+# "gnu-free: ok" (as a trailing comment) is exempt in every file.
+gnu_re='date +(-[a-zA-Z]+ +)*(-[a-zA-Z]*d|--date)|sed +(-[a-zA-Z]+ +)*(-[a-zA-Z]*i|--in-place)'
 scripts=(scripts/inflight.sh scripts/intake.sh scripts/qc-verdict.sh scripts/dossier-check.sh tools/release.sh)
 covered=(inflight intake-lease qc-verdict dossier-check release)
 
@@ -37,9 +40,10 @@ scan_for_gnu_forms() {
         while IFS= read -r line; do
             n=${line%%:*}
             [[ $line =~ ^[0-9]+:[[:space:]]*(#|$) ]] && continue
-            if [[ $line =~ date\ (-u\ )?-d|//I|sed\ (-E\ )?-i ]]; then
+            [[ $line == *'gnu-free: ok'* ]] && continue
+            if [[ $line =~ $gnu_re|//I ]]; then
                 fail "$f:$n holds a GNU-only form: ${line#*:}"
-            elif [[ $line == *sha256sum* && $line != *'command -v sha256sum'* ]]; then
+            elif [[ $line == *sha256sum* ]]; then
                 fail "$f:$n uses sha256sum: ${line#*:}"
             fi
         done < <(grep -n '' "$repo/$f")
@@ -48,7 +52,8 @@ scan_for_gnu_forms() {
         while IFS= read -r line; do
             n=${line%%:*}
             [[ $line =~ ^[0-9]+:[[:space:]]*(#|$) ]] && continue
-            if [[ $line =~ date\ (-u\ )?-d|sed\ (-E\ )?-i ]]; then
+            [[ $line == *'gnu-free: ok'* ]] && continue
+            if [[ $line =~ $gnu_re ]]; then
                 fail "tests/$f.test.sh:$n holds a GNU-only form: ${line#*:}"
             fi
         done < <(grep -n '' "$repo/tests/$f.test.sh")
