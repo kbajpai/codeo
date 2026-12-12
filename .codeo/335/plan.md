@@ -9,7 +9,7 @@
 
 ## Where this stands
 
-Round 1. Exploration is done and brainstorming has run; nothing is drafted until the questions below are answered. The engine cue `agy` was given, so agy reviews the draft at the gate.
+Round 1, answers in (Q1, Q2). The plan is drafted in `.codeo/335/plan-draft.md` and waits for the engineer's approval; the agy review did not run (exit 14, unusable output) and waits on a retry-or-skip answer.
 
 What exploration found:
 
@@ -29,6 +29,7 @@ What exploration found:
 **Options:** fix it here, the owner becomes the login the new precondition reads (recommended: same block, same cause of a misleading precondition) · file it as its own issue through `/codeo:issue` and leave the code alone here · leave it, not a problem in practice.
 
 **Answer:**
+Fix it here, the owner becomes the login the new precondition reads (the recommended option; "go with your picks", 2026-12-12).
 
 ### Q2 — Is the stubbed suite case the proof, or do you also want a run on a real host?
 
@@ -36,6 +37,7 @@ What exploration found:
 **Options:** the stubbed suite cases only (recommended: the checks are two lines each, and the stubs exercise the same lines a host would) · also one host task; name the host's shell (bash, zsh, PowerShell) · also a host task on each of Linux, macOS and WSL2; name each shell.
 
 **Answer:**
+The stubbed suite cases only, no host task (the recommended option; "go with your picks", 2026-12-12).
 
 ## Notes
 
@@ -49,3 +51,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-12 — Q1-Q2 raised · cost: codeo 1.1.1 · 1m · fable-5-2 77k in + 785k cached / 8k out · time: model 1m14s · tools 0m07s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m21s · on linux-x86_64
+- 2026-12-12 — Q1-Q2 answered; plan drafted, awaiting approval (agy exit 14) · cost: codeo 1.1.1 · 4m · fable-5-2 80k in + 882k cached / 9k out · sonnet-5-5 99k in + 686k cached / 11k out · time: model 2m42s · tools 0m33s · network 0m00s · engineer 0m58s · idle 0m00s · wall 4m13s · on linux-x86_64
