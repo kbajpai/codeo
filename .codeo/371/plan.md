@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1 answered; plan approved by the engineer (agy not run, see Notes). The plan is `docs/plans/2026-12-12-redact-cause-credentials-371.md`, left unstaged for review. Next: `/codeo:implement`.
+Round 2, after the send-back in `qc.md` round 1 (F1 blocking). Q2 answered: the `Authorization:` rule widens. The amended plan is drafted in `.codeo/371/plan-draft.md` and waits for the engineer's approval; the plan file itself is not changed yet.
 
 ## Questions
 
@@ -20,6 +20,14 @@ Q1 answered; plan approved by the engineer (agy not run, see Notes). The plan is
 **Answer:**
 Header + long value (the engineer, 2026-12-12, asked in the conversation with the question tool).
 
+### Q2 — The pages say more than the `Authorization:` rule redacts (qc.md round 1, F1): widen the rule or narrow the pages?
+
+**Why it matters:** `.devcontainer/README.md` and `docs/home-checkout.md` say the value of an `Authorization:` header is redacted, but rule 3 fires only after a scheme word, so `Authorization: s3cr3tvalue` passes through in clear. The answer decides whether the code changes again (template revision 8 to 9) or only the two pages.
+**Options:** widen the rule: the word after `Authorization:` is always redacted, and `Bearer`, `Basic` and `token` are kept as the scheme with the word after them redacted (recommended; cost: `authorization: required for this endpoint` reads `authorization: <redacted> for this endpoint`) · narrow the pages only, a scheme-less value stays a documented limit · redact the rest of the line after `Authorization:`.
+
+**Answer:**
+Widen the rule (the engineer, 2026-12-12, asked in the conversation with the question tool).
+
 ## Notes
 
 - 2026-12-12 — my calls, stated in the draft's Decisions: redact then cut (the code's order today; resolves the question left open at intake); 40 *or more* hex digits so a 64-digit hash leaves no tail; a URL keeps `<redacted>@host`, and a user with no password is redacted too; `Bearer` is kept as a keyword; `TOKEN` in any letter case, so `GH_TOKEN=<value>` is covered; `docs/troubleshooting.md` is not changed (its sentence stays true).
@@ -30,6 +38,9 @@ Header + long value (the engineer, 2026-12-12, asked in the conversation with th
 - 2026-12-12 — agy not run: unusable output (exit 14, three times: the first run and both retries the engineer asked for, same draft and criteria, 14,163 and 559 bytes). The engineer chose to go on with Claude alone after the second retry. For `/codeo:triage`, to be filed with `/codeo:issue` (no issue number yet): the installed `agy` is 1.5.30 and the fixtures in `tests/fixtures/agy/` were captured from 1.5.25; a change in agy's answer shape since then is a possible cause (not verified: `review.sh` discards the raw answer, so the session could not see what agy returned). Exit 14 also hit #336's plan review on 2026-12-11, so it is not one session's accident. Worth an issue: make `review.sh` keep the unusable answer (redacted) in a log so the cause can be read.
 
 - 2026-12-12 — plan approved by the engineer.
+- 2026-12-12 — round 2, my calls on the non-blocking findings of `qc.md` round 1, stated in the draft's Decisions. F2: taken. The widened rule 3 turns the prose line into `authorization: <redacted> for this endpoint` (one word lost, pinned by a test as the accepted cost), and rule 4's value may no longer start with `/`, `.` or `~`, so a file path after `token:` is left alone. F3: taken as a test step of the new task (the second cut case asserts the cut marker itself). F4: not taken. Letting rule 5 run past `/` would redact credential-free URLs with `@` in the path (`https://registry.npmjs.org/@scope/pkg`); git requires a `/` in a password to be percent-encoded. F5 (upper-case `BEARER`): pre-existing and outside the issue's forms; it stays with the `/codeo:triage` note in `qc.md`.
+- 2026-12-12 — round 2: the candidate rules 3 and 4 were tried with GNU `sed -E` on the 11 rows of the existing test, the two prose lines, QC's lines for F1 and F2, and a base64 value holding `/`: the secrets are redacted, the paths and the two prose lines are unchanged.
+- 2026-12-12 — round 2, other workflows in flight (`inflight.sh`): #357, #335 and #363 are all at `close` with a pull request open; none lists or has changed a path of this plan.
 
 
 ## Outcome
