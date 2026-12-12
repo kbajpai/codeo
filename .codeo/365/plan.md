@@ -63,6 +63,15 @@ Decided from the issue and the code, not asked:
 - **One pull request.** The four parts are small and share the regression scan.
 - **Documentation:** no page under `docs/` describes the GNU dependence, so likely none moves; `changelog.d/365.md` is added, as for #357, #363 and #371. The draft will say so under Global Constraints.
 
+### Footprint
+
+```
+files:      lib/time.sh, scripts/inflight.sh, scripts/intake.sh, scripts/qc-verdict.sh, scripts/dossier-check.sh, tools/release.sh, tests/portable-helpers.sh, tests/portable-time.test.sh, tests/gnu-free.test.sh, tests/mac-check.sh, tests/inflight.test.sh, tests/intake-lease.test.sh, tests/qc-verdict.test.sh, tests/dossier-check.test.sh, tests/release.test.sh, changelog.d/365.md, docs/plans/2026-12-12-gnu-free-core-scripts-365.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 _Pending — written at the hand-off._
