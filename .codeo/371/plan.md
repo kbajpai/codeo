@@ -53,6 +53,15 @@ Keep the scheme, redact the rest of the line (the engineer, 2026-12-12, asked in
 - 2026-12-12 — round 3, my calls on the non-blocking findings of `qc.md` round 2, stated in the draft's Decisions. F5 (upper-case `BEARER`): taken, since rule 3 now reads the scheme words in any letter case and rule 2 would otherwise be the odd one out; this settles the `BEARER` half of the `/codeo:triage` note in `qc.md`. F7 (a tab before the value): taken, a tab becomes a space before the other control characters are dropped. F8 (`ssh://git@host`): the behaviour stays (a token is often passed as the user), and the pages' wording is made to say so. F4: unchanged, not taken, for the reason given in round 2. The header's name is matched in any letter case as well.
 - 2026-12-12 — round 3: the candidate program was tried with GNU `sed -E` on the rows of the existing test, QC's lines for F6 and F7, and the usual credential-free lines of `gh`: the secrets are redacted, and the credential-free lines other than the two `Authorization:` prose ones are unchanged.
 
+### Footprint
+
+```
+files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/371.md, docs/plans/2026-12-12-redact-cause-credentials-371.md
+wiki:       none
+exclusive:  none
+sequenced:  none
+```
+
 ## Outcome
 
 **Plan.** `docs/plans/2026-12-12-redact-cause-credentials-371.md` (left unstaged, approved by the engineer 2026-12-12). Shape: an executable plan with checkbox tasks, no reference doc (a bug fix; the reasoning is in the plan's Decisions).
@@ -79,15 +88,6 @@ Keep the scheme, redact the rest of the line (the engineer, 2026-12-12, asked in
 **Documentation pages the plan changes.** `.devcontainer/README.md`, `docs/home-checkout.md` (the same sentence); `changelog.d/371.md`. No others.
 
 **agy.** Not asked for this round. No `/codeo:issue` filed; optional `engineering` skills not used.
-
-### Footprint
-
-```
-files:      .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest, tests/track.test.sh, .devcontainer/README.md, docs/home-checkout.md, changelog.d/371.md, docs/plans/2026-12-12-redact-cause-credentials-371.md
-wiki:       none
-exclusive:  none
-sequenced:  none
-```
 
 ## Log
 - 2026-12-12 — planned: docs/plans/2026-12-12-redact-cause-credentials-371.md · cost: codeo 1.1.1 · 8m · fable-5-2 118k in + 1.4M cached / 19k out · sonnet-5-5 119k in + 1.8M cached / 7k out · time: model 4m31s · tools 0m37s · network 0m00s · engineer 3m00s · idle 0m00s · wall 8m08s · on linux-x86_64
