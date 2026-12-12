@@ -4,9 +4,11 @@
 # not *.test.sh). It installs the service, starts a throwaway container from the home image, and
 # exercises ping, refusals, the missing engine and the key that refuses a shell.
 #
-# Needs: Linux, macOS or WSL2; docker; ssh-keygen; a running sshd the containers can reach at host.docker.internal;
-# `codeo` on PATH (or CODEO_BIN); the home image codeo-dev:codeo-<owner>-home (run `codeo home` once).
-# <owner> is the owner slug (CODEO_OWNER, else owner= in serve.conf, else `id -un`, lowercased, runs of
+# Needs: Linux, macOS or WSL2; gh signed in (`gh api user` prints your login); docker; ssh-keygen; sshd installed, so
+# that its host key /etc/ssh/ssh_host_ed25519_key.pub (CODEO_SSHD_KEY) exists, and running where the containers can
+# reach it at host.docker.internal; `codeo` on PATH (or CODEO_BIN); the home image codeo-dev:codeo-<owner>-home (run
+# `codeo home` once). A missing gh login or host key fails once, as a precondition.
+# <owner> is the GitHub login that `gh api user` prints, slugged as the service slugs it (lowercased, runs of
 # anything but a-z and 0-9 one -, trimmed, at most 24 characters). The service volume is codeo-serve-<owner>
 # and an issue container is codeo-<owner>-<issue>.
 #

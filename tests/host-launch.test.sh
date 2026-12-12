@@ -603,6 +603,16 @@ t_serve_live_owner_is_the_gh_login() {
     if grep -q 'someone-else' <<<"$sl_out"; then fail "the FAIL names CODEO_OWNER: $sl_out"; fi
 }
 
+t_serve_live_header_names_gh_and_sshd() {
+    local out
+    out=$(bash "$repo/tests/serve-live.sh" --help 2>&1) || fail 'serve-live.sh --help failed'
+    grep -qF 'gh signed in' <<<"$out" || fail 'the header does not say gh signed in'
+    grep -qF 'host key' <<<"$out" || fail 'the header does not name the host key'
+    if grep -qF 'CODEO_OWNER' <<<"$out"; then fail 'the header still names CODEO_OWNER'; fi
+    [[ -f "$repo/changelog.d/335.md" ]] || fail 'changelog.d/335.md is missing'
+    grep -qF '#335' "$repo/changelog.d/335.md" || fail 'changelog.d/335.md does not cite #335'
+}
+
 t_readme_documents_the_pool() {
     local readme="$repo/.devcontainer/README.md" sec word f setup_list
     for word in 'A pool of hosts' 'pool.conf' 'codeo serve add' 'skipped' 'is already on' 'Remote Login' 'not verified' 'command -v codeo' 'hosts tried in turn'; do
@@ -661,6 +671,7 @@ cases=(
     t_serve_live_fails_once_without_sshd
     t_serve_live_reports_gh_first
     t_serve_live_owner_is_the_gh_login
+    t_serve_live_header_names_gh_and_sshd
     t_readme_documents_the_pool
 )
 
