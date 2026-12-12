@@ -436,7 +436,8 @@ spans_of() {
 # span_text <span>: the span's text after its label, bold, backticks and underscores gone — the
 # text qc-verdict.sh judges.
 span_text() {
-    sed -E 's/\*\*//g; s/[`_]//g; s/^[[:space:]]*(verdict|routing)( then)?:[[:space:]]*//I' <<<"$1"
+    # no sed I flag: BSD sed rejects it
+    sed -E 's/\*\*//g; s/[`_]//g; s/^[[:space:]]*([Vv][Ee][Rr][Dd][Ii][Cc][Tt]|[Rr][Oo][Uu][Tt][Ii][Nn][Gg])( [Tt][Hh][Ee][Nn])?:[[:space:]]*//' <<<"$1"
 }
 
 # is_clear_text <text>: status 0 when the span text reads clear by qc-verdict.sh's rule: "clear",

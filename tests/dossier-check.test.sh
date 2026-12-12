@@ -18,6 +18,9 @@ plugin_root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 script="$plugin_root/scripts/dossier-check.sh"
 fixtures="$plugin_root/tests/fixtures/dossiers"
 
+# shellcheck source=tests/portable-helpers.sh
+source "$plugin_root/tests/portable-helpers.sh"
+
 failures=0
 case_desc=
 assert_eq() {
@@ -166,7 +169,11 @@ add_form $'### Round 1 — 2026-03-06\n\n**Verdict: clear—forward to `/codeo:c
 # A bold recap after the decision decides, wrongly, in both readers (qc/SKILL.md step 11).
 add_form $'### Round 1 — 2026-03-06\n\n**Verdict: back to `/codeo:implement`.** The last round read **Verdict: clear**'
 add_form $'### Round 1 — 2026-03-06\n\n**Verdict: clear — forward to `/codeo:close`.**'
-sed -i 's/$/\r/' "$scratch/forms/form-$form_n.md"
+# A CR byte held in a variable: BSD sed reads \r in a replacement as a literal r.
+cr=$(printf '\r')
+edit_in_place "s/\$/$cr/" "$scratch/forms/form-$form_n.md"
+case_desc="CRLF form fixture"
+assert_eq "lines ending in CR in the last form" "$(wc -l <"$scratch/forms/form-$form_n.md")" "$(grep -c "$cr\$" "$scratch/forms/form-$form_n.md")"
 
 agree_repo=$(mktemp -d -p "$scratch")
 git -C "$agree_repo" -c init.defaultBranch=main init -q
@@ -206,11 +213,35 @@ assert_eq "qc.md files judged not clear" 1 "$((seen_not_clear > 0))"
 case_desc="CRLF line endings"
 mkdir "$scratch/crlf"
 for f in "$fixtures"/good-basic/*.md; do
-    sed 's/$/\r/' "$f" >"$scratch/crlf/$(basename "$f")"
+    sed "s/\$/$cr/" "$f" >"$scratch/crlf/$(basename "$f")"
 done
 run_check "$scratch/crlf"
 assert_eq "stdout" "" "$out"
 assert_eq "exit code" 0 "$rc"
+
+# --- the label in any letter case, with a sed that refuses the I flag (as BSD sed does) ---------
+bsd_dir="$scratch/bsd"
+make_bsd_stubs "$bsd_dir"
+label_case() {
+    local span=$1 want_clear=$2
+    case_desc="label case, BSD sed: $span"
+    rm -rf "$scratch/label" && mkdir "$scratch/label"
+    printf '# Issue #12 — qc\n\n## Outcome\n\n### Round 1 — 2026-03-06\n\n%s\n\n## Log\n\n- 2026-03-06 — x · cost: 1m\n' "$span" >"$scratch/label/qc.md"
+    cp "$fixtures/good-basic/close.md" "$scratch/label/close.md"
+    out=$(PATH="$(bsd_path "$bsd_dir")" bash "$script" "$scratch/label" 2>"$scratch/stderr") && rc=0 || rc=$?
+    err=$(cat "$scratch/stderr")
+    assert_eq "stderr" "" "$err"
+    if grep -q ' \[finished-qc-clear\] ' <<<"$out"; then got=not-clear; else got=clear; fi
+    assert_eq "checker reads" "$want_clear" "$got"
+}
+label_case '**Verdict: Clear**' clear
+label_case '**VERDICT: Clear**' clear
+label_case '**Verdict: CLEAR.**' clear
+label_case '**ROUTING THEN: clear**' clear
+label_case '**routing then: Clear**' clear
+label_case '**Verdict: not clear**' not-clear
+label_case '**Verdict: clearly fine**' not-clear
+label_case '**Verdict: back to `/codeo:implement`**' not-clear
 
 # --- a file whose last line has no newline keeps that line ---------------------------------------
 case_desc="no final newline"
