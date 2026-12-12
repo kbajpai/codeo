@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Round 3 written: clear — forward to `/codeo:close`. Round 2\'s blocking F6 is fixed; the suite, containers check and shellcheck comparison pass; the reviewer found only three Minor edges (F9-F11), recorded as non-blocking.
+Round 3 written: clear — forward to `/codeo:close`. Round 2's blocking F6 is fixed; the suite, containers check and shellcheck comparison pass; the reviewer found only three Minor edges (F9-F11), recorded as non-blocking.
 
 ## Questions
 
