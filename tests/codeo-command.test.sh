@@ -1687,6 +1687,16 @@ t_updating_docs_have_no_known_wording_defects() {
     done
 }
 
+t_a_second_setup_under_one_name_restores_a_removed_tool() {
+    cm_setup twice
+    rm -f "$cm_dir/sys/cmp"
+    [[ ! -e "$cm_dir/sys/cmp" ]] || fail "setup: cmp is still there after rm"
+    cm_setup twice
+    [[ -e "$cm_dir/sys/cmp" ]] || fail "a second cm_setup under the same name left cmp missing"
+    [[ ! -e "$cm_dir/sys/sys-shared" ]] || fail "a second cm_setup nested a sys-shared directory"
+    [[ -e "$cm_sys_shared/cmp" ]] || fail "the shared mirror lost cmp"
+}
+
 cases=(
     t_shell_ignores_another_owners_legacy_named_container
     t_resolve_reads_no_label_when_the_listing_fails
@@ -1821,6 +1831,7 @@ cases=(
     t_init_check_finds_codeo_init_past_noise
     t_init_check_names_slash_commands_seen
     t_live_claude_lists_the_init_command
+    t_a_second_setup_under_one_name_restores_a_removed_tool
 )
 
 for current in "${cases[@]}"; do

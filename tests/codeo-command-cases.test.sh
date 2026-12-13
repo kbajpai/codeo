@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Guards the split of tests/codeo-command.test.sh (issue #409): every t_* function of a tests/codeo-command*.test.sh file is
-# listed in the cases=( ... ) array of its own file and in no other, a file that sources the helper library does not
+# listed in the cases=( ... ) array of its own file and in no other, every file sources the helper library and does not
 # define the library's cm_setup or cm_run itself, the six expected files exist, and no file lists an empty array. Four
 # cases, each a function named in the final cases=( ... ) array.
 #
@@ -76,13 +76,12 @@ t_every_case_is_listed_once() {
     [[ -z "$dup" ]] || fail "listed more than once: $(printf '%s' "$dup" | tr '\n' ' ')"
 }
 
-t_every_file_sources_the_library_or_is_whole() {
+t_every_file_sources_the_library_and_leaves_its_helpers_there() {
     local f
     while IFS= read -r f; do
-        if grep -q 'source .*codeo-command-lib\.sh' "$f"; then
-            ! grep -q '^cm_setup()' "$f" || fail "${f##*/}: sources the library and defines cm_setup"
-            ! grep -q '^cm_run()' "$f" || fail "${f##*/}: sources the library and defines cm_run"
-        fi
+        grep -q 'source .*codeo-command-lib\.sh' "$f" || fail "${f##*/}: does not source tests/fixtures/codeo-command-lib.sh"
+        ! grep -q '^cm_setup()' "$f" || fail "${f##*/}: sources the library and defines cm_setup"
+        ! grep -q '^cm_run()' "$f" || fail "${f##*/}: sources the library and defines cm_run"
     done < <(case_files)
 }
 
@@ -90,7 +89,7 @@ cases=(
     t_the_six_files_exist
     t_no_file_lists_an_empty_array
     t_every_case_is_listed_once
-    t_every_file_sources_the_library_or_is_whole
+    t_every_file_sources_the_library_and_leaves_its_helpers_there
 )
 
 for current in "${cases[@]}"; do

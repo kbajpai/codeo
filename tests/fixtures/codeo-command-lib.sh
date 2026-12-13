@@ -40,8 +40,9 @@ done
 unset cm_t cm_p
 
 # cm_sys: $cm_dir/sys is a private copy of cm_sys_shared (a real directory of links), so a case that removes a tool
-# from it deletes from its own copy only.
-cm_sys() { cp -a "$cm_sys_shared" "$cm_dir/sys"; }
+# from it deletes from its own copy only. A second setup under the same name starts from a whole copy again: the old
+# sys/ goes first, because cp -a into a directory that exists would nest sys-shared inside it and keep the removed tool missing.
+cm_sys() { rm -rf "$cm_dir/sys"; cp -a "$cm_sys_shared" "$cm_dir/sys"; }
 
 # cm_setup <name>: a scratch directory cm_dir with stubs in bin/ that log "<stub> <args>" to calls,
 # and a $CODEO_HOME (cm_home) holding stub codeo-container.sh and codeo-sandbox.sh that log
