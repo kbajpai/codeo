@@ -53,6 +53,11 @@ row.
    - `issue branches: no force-push, no delete` (`issue-branches.json`): `feat/**`, `fix/**`,
      `docs/**`, `chore/**` and `issue/**`; the admin role bypasses it always.
    - `release tags: owner only` (`release-tags.json`): step 5.
+   - The Actions policy `Allow pull_request_target for qc-verdict`
+     (`.github/actions-policies/qc-verdict.json`), without which `qc-verdict.yml` ends
+     `startup_failure` on a public repository. Create it once with
+     `gh api --method POST repos/kbajpai/codeo/actions/policies --input .github/actions-policies/qc-verdict.json`;
+     `tools/rulesets.sh check` does not read it.
 
 5. The tag ruleset, so only an admin can create, move or delete `v*` tags, is applied by step 4
    from `.github/rulesets/release-tags.json`. Check the result:

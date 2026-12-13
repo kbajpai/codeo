@@ -9,7 +9,7 @@ The entries are in three groups. *During a workflow* covers what stops a step wh
 ## During a workflow
 
 <details>
-<summary>During a workflow (42 entries)</summary>
+<summary>During a workflow (43 entries)</summary>
 
 **A role-guard refusal.** The skill guard is the project's own: it is this project's role check, run at the start of each skill. A plain `/codeo:setup` project has none, and `/codeo:setup --containers` installs `.devcontainer/scripts/role.sh` and the role-guard overlays, so such a project can be refused. If you meet a refusal, you are in a project that has added the guard; [docs/home-checkout.md](home-checkout.md) and [.devcontainer/README.md](../.devcontainer/README.md#roles-and-the-guard) describe it. To add a guard to your own project, see [Adopting the guard in your project](home-checkout.md#adopting-the-guard-in-your-project).
 
@@ -278,6 +278,15 @@ Another `lock: TODO` line, specific to a container lock, is `--sandbox needs a n
 - **Symptom.** `wiki.sh diff` or `publish` stops with `codeo: refusing the wiki clone <dir>: its push URL is not the wiki's (a pushInsteadOf or a push URL rewrites it)`.
 - **Cause.** The push URL must equal the fetch URL, or be the same `<owner>/<name>.wiki` over `https://github.com/`, `git@github.com:` or `ssh://git@github.com/`, with or without `.git` and with the host in any case. A global `url."git@github.com:".pushInsteadOf "https://github.com/"` gives the second form and is accepted. A fetch URL that the engineer's own git configuration already points at another host is the engineer's choice and is accepted when the push URL equals it. Otherwise another host, owner, name or scheme is refused, so a push is not sent anywhere the fetch did not come from.
 - **Fix.** Remove the `pushInsteadOf` or push URL that points elsewhere (`git config --global --get-regexp '^url\.'` lists them), then run `/codeo:wiki` again.
+
+**A `qc-verdict` run that ends `startup_failure`.** This applies to a public repository whose `qc-verdict` workflow runs on `pull_request_target`. The run has no job and no log, so the check never appears on the pull request; the only reason is the annotation on the run's page. `gh api repos/<owner>/<name>/actions/policies` listing no policy confirms it. The fix is the Actions policy in `.github/actions-policies/qc-verdict.json`, which allows `pull_request_target` for `.github/workflows/qc-verdict.yml` alone: create it with the second command below, or in Settings → Actions → Policies. A pull request cannot pass `qc-verdict` until a run starts.
+
+```
+GitHub restricts `pull_request_target` on public repositories by default. To allow the event trigger, configure an Actions policy.
+
+gh api repos/<owner>/<name>/actions/policies
+gh api --method POST repos/<owner>/<name>/actions/policies --input .github/actions-policies/qc-verdict.json
+```
 
 </details>
 

@@ -23,18 +23,3 @@ jobs:
         run: bash scripts/containers.sh --check
       - name: Run the test suite
         run: bash tests/run.sh
-
-  # The required check `qc-verdict`: reads the archived dossier's qc verdict and fails closed on a
-  # live dossier. It judges a pull request's diff, so it passes trivially elsewhere.
-  qc-verdict:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          fetch-depth: 0
-      - name: Read the qc verdict
-        if: github.event_name == 'pull_request'
-        run: >
-          bash scripts/qc-verdict.sh
-          "origin/${{ github.base_ref }}"
-          "${{ github.event.pull_request.head.sha }}"
