@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q5 answered and the plan approved at the review gate (saved, unstaged, as `docs/plans/2026-12-13-close-redaction-gaps-387.md`). Q6-Q8 (overlaps with #366, #379, #367) are answered, all *proceed and coordinate*. A fourth overlap appeared when #381 published its footprint: Q9. `## Outcome` stays pending until it is answered.
+Q1-Q9 answered; the plan is approved and saved (unstaged) and the footprint is written. Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -111,6 +111,22 @@ Proceed and coordinate with #381, as recommended and matching #381's Q11: differ
 
 - 2026-12-13 — plan approved by the engineer at the review gate; saved, unstaged, as `docs/plans/2026-12-13-close-redaction-gaps-387.md`. The answers to Q1-Q5 were given in the conversation and recorded here by the skill, attributed to the engineer.
 
+
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-13-close-redaction-gaps-387.md` (unstaged, approved by the engineer 2026-12-13) |
+| Shape | An executable plan with checkbox tasks and a Mermaid flow; no reference doc (a bug fix; the reasoning is in the plan and this dossier) |
+| Tasks | 1. `redact_credentials` and its failing rows first (`tests/track.test.sh`, the template and `.devcontainer/` copy, the manifest stamp 10 → 11); 2. the two pages, `changelog.d/387.md` and the whole suite |
+
+**Decisions.** The six `sed -E` rules move into one function, `redact_credentials` (standard input to standard output, nothing else), which `gh_cause` calls before the cut; #387 merges before #373 so #373 copies that one block (Q5). Rule 3 accepts a quote or spaces around the `Authorization` colon and redacts to the end of the line, except a tail of three or more lowercase words, optionally followed by ` (HTTP nnn)` (Q1); the exemption applies only when no `au` precedes the header name. Rule 4 allows a quote after `token`. Rule 5 allows a `/` only after a `:` in a URL's userinfo (Q2). `marker-cut-long` is a new assertion that the cause is exactly 200 characters, shown able to fail in a scratch copy (Q3). Nine of the new or changed rows fail before the change.
+**Rejected.** A closed word list or only the issue's exact sentence for the prose exemption; redacting everything up to the last `@`, or a numeric-port exemption, in the URL rule; rewriting the `marker-cut` fixture; sequencing after #366, #367, #379 or #381 (Q4, Q6-Q9: all *proceed and coordinate*; the second to merge re-runs `bash scripts/containers.sh --stamp` and `--force`).
+**Accepted limits, written in the pages.** A credential written as three or more lowercase words after `Authorization:` is printed; a URL with a port and a later `@` loses its host.
+**Documentation the plan changes.** `.devcontainer/README.md` (line 732), `docs/home-checkout.md` (line 160), `changelog.d/387.md`. `docs/troubleshooting.md` stays true. No wiki module; no diagram changes.
+**Intake questions resolved.** None open at intake. Out-of-scope work filed: none.
+**Optional skills.** `engineering:system-design` and `engineering:architecture` were not used (no new component or technology choice); `superpowers:brainstorming` and `superpowers:writing-plans` were.
+
 ### Footprint
 
 ```
@@ -120,12 +136,9 @@ exclusive:  none
 sequenced:  beside #367 — templates/containers.manifest, different lines (Q4, Q8); beside #366 — .devcontainer/codeo-track.sh, templates/containers/.devcontainer/codeo-track.sh, templates/containers.manifest (Q6); beside #379 — .devcontainer/README.md, templates/containers.manifest (Q7); beside #381 — .devcontainer/README.md, templates/containers.manifest (Q9); #387 merges before #373, which copies redact_credentials (Q5)
 ```
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-13 — Q1-Q5 raised · cost: codeo 1.1.1 · 2m · fable-5-2 94k in + 566k cached / 14k out · time: model 2m18s · tools 0m10s · network 0m00s · engineer 0m00s · idle 0m00s · wall 2m28s · on linux-x86_64
 - 2026-12-13 — plan approved and saved: docs/plans/2026-12-13-close-redaction-gaps-387.md; Q6-Q8 raised (overlaps with #366, #379, #367) · cost: codeo 1.1.1 · 9m · fable-5-2 100k in + 680k cached / 15k out · sonnet-5-5 133k in + 1.4M cached / 25k out · time: model 5m31s · tools 0m37s · network 0m00s · engineer 2m31s · idle 0m00s · wall 8m39s · on linux-x86_64
 - 2026-12-13 — Q6-Q8 answered; Q9 raised (overlap with #381) · cost: codeo 1.1.1 · 10m · fable-5-2 100k in + 680k cached / 15k out · sonnet-5-5 143k in + 2.1M cached / 30k out · time: model 5m55s · tools 0m54s · network 0m00s · engineer 3m33s · idle 0m00s · wall 10m22s · on linux-x86_64
+- 2026-12-13 — planned: docs/plans/2026-12-13-close-redaction-gaps-387.md (Q9 answered, overlaps settled) · cost: codeo 1.1.1 · 14m · fable-5-2 100k in + 680k cached / 15k out · sonnet-5-5 146k in + 2.6M cached / 32k out · time: model 6m16s · tools 1m07s · network 0m00s · engineer 6m29s · idle 0m00s · wall 13m52s · on linux-x86_64
