@@ -58,6 +58,7 @@ File it through `/codeo:issue` (the engineer, in the session on 2026-12-13: "go 
 **Options:** proceed and coordinate (my pick: different entries; the second to merge rebases and re-runs `bash tests/run.sh`) · sequence after #372 · re-scope (drop the troubleshooting entry from this plan).
 
 **Answer:**
+Proceed and coordinate (the engineer, in the session on 2026-12-13: "go with your picks").
 
 ## Notes
 
@@ -80,7 +81,7 @@ File it through `/codeo:issue` (the engineer, in the session on 2026-12-13: "go 
 files:      .github/workflows/qc-verdict.yml, .github/workflows/ci.yml, .github/actions-policies/qc-verdict.json, tests/rulesets.test.sh, docs/handoff.md, docs/troubleshooting.md, docs/release-checklist.md, docs/setting-up.md, changelog.d/364.md, docs/plans/2026-12-13-qc-verdict-pull-request-target-364.md
 wiki:       none
 exclusive:  none
-sequenced:  none
+sequenced:  beside #372 — docs/troubleshooting.md (Q4)
 ```
 
 ## Outcome
