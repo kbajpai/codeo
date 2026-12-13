@@ -119,7 +119,9 @@ default 25; newest by the commit time of `close.md`, ties to the higher number) 
 being looked at. An older one is pruned only when all four of these hold:
 
 1. It is outside the newest `prune.keep`.
-2. `/codeo:triage` has read it: the triage ledger holds a `scan:<N>` row.
+2. `/codeo:triage` has settled it: the pushed triage ledger holds a `scan:<N>` row, which triage writes
+   only when every item from the dossier has a firm decision, and no item of it is deferred or
+   fix-named. A prune reads the ledger on `origin/codeo/intake` only, never a local copy.
 3. Its container removal is recorded: `cleanup.sh record <N>` wrote a removal record, read from
    `origin/codeo/intake`. `/codeo:cleanup` finds issues by listing `done/<N>/` on the base branch, so
    a pruned issue could never be proven again.
@@ -132,8 +134,10 @@ flowchart TD
     B -- yes --> K["keep"]
     B -- no --> C{"scan:N row in the triage ledger?"}
     C -- no --> H1["keep: no scan row (run /codeo:triage)"]
-    C -- yes --> D{"removal record on codeo/intake?"}
-    D -- no --> H2["keep: no removal record (cleanup.sh record N)"]
+    C -- yes --> U{"undecided triage item?"}
+    U -- yes --> H4["keep: undecided triage item (run /codeo:triage)"]
+    U -- no --> D{"removal record on codeo/intake?"}
+    D -- no --> H2["keep: no removal record (run /codeo:cleanup)"]
     D -- yes --> E{"linked from a tracked page?"}
     E -- yes --> H3["keep: linked from the page"]
     E -- no --> P["prune: git rm the dossier and its plan"]
@@ -145,6 +149,9 @@ The commands:
 bash scripts/prune.sh            # one line per issue past the newest prune.keep: prune, or keep and why
 bash scripts/prune.sh --apply    # git rm the pruned dossiers and plans from the working tree
 ```
+
+A dossier whose `## Outcome` names no existing plan is pruned without a plan: its line lists `-` for
+the plan and the plans directory is untouched.
 
 `prune.sh` prints `<N>`, a tab, `prune` or `keep`, a tab, and the plan path or the reason, then a
 summary line on stderr. `--apply` refuses on the base branch, removes nothing unless every path is
