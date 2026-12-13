@@ -8,7 +8,7 @@
 
 ## Where this stands
 
-Q1-Q3 are answered (1a, 2a, 3a). The plan is drafted in `.codeo/409/plan-draft.md` (not committed) and waits for the engineer's approval; nothing is open. After approval it is written to `docs/plans/2026-12-13-speed-up-slow-test-files-409.md`, unstaged.
+Planned: `docs/plans/2026-12-13-speed-up-slow-test-files-409.md`, approved and unstaged. Nothing is open; the next step is `/codeo:implement`.
 
 ## Questions
 
@@ -98,6 +98,21 @@ mirror must not be written through; those cases take a private copy first (my ca
 The timing figures are standalone runs on an idle machine for the acceptance criteria's "locally";
 under `tests/run.sh`'s parallelism every file is slower (my assumption).
 
+## Outcome
+
+| | |
+|---|---|
+| Plan | `docs/plans/2026-12-13-speed-up-slow-test-files-409.md` (unstaged, approved by the engineer) |
+| Shape | an executable plan under `docs/plans`; no reference doc, nothing here outlives the change |
+
+**Decisions.** The profile, not the issue's guess, set the fixes: `release`'s 237s is its nested rerun, so the nested run stops before `# ---- publish` (Q1a) and `new_release_repo` copies a template (the two `seed_hook` cases keep the slow path); `wiki`'s cost is one 77s case that `tar`-copies the plugin root about 35 times, so a pristine copy plus a `new_repo` template; `codeo-command` is spread at about 1.1s a case, so the shared mirror is a per-case `cp -a` of one mirror (private copy, so the eight `rm -f sys/<tool>` sites stay safe) and the file splits into six by command, `update` in two halves, helpers in `tests/fixtures/codeo-command-lib.sh` (Q3a). `doctor` and `intake-lease` are out of scope and go to their own issue (Q2a).
+
+**Rejected.** Nested run keeping every case, or a smoke list (Q1b, c); three-file split (Q3b); symlinking one `sys/` for all cases (a case that removes a tool would delete from everyone's mirror).
+
+**Documentation the plan changes.** `CONTRIBUTING.md` (tests section), plus `changelog.d/409.md`. No page under `docs/` and no wiki page moves.
+
+**Intake questions resolved.** The issue left the split and the nested cut-down to `/codeo:plan`: both settled above. No `/codeo:issue` filed yet; the `doctor`/`intake-lease` follow-up is still to be filed by the engineer.
+
 ### Footprint
 
 files:
@@ -117,10 +132,7 @@ wiki: none
 exclusive: none
 sequenced: none
 
-## Outcome
-
-_Pending — written at the hand-off._
-
 ## Log
 
 - 2026-12-13 — Q1-Q3 raised · cost: codeo 1.1.1 · 17m · fable-5-2 97k in + 1.6M cached / 9k out · sonnet-5-5 107k in + 848k cached / 7k out · time: model 2m28s · tools 8m31s · network 0m00s · engineer 6m01s · idle 0m00s · wall 17m00s · on linux-x86_64
+- 2026-12-13 — planned: docs/plans/2026-12-13-speed-up-slow-test-files-409.md · cost: codeo 1.1.1 · 34m · fable-5-2 97k in + 1.6M cached / 9k out · sonnet-5-5 147k in + 3.3M cached / 36k out · time: model 5m49s · tools 10m25s · network 0m00s · engineer 17m22s · idle 0m00s · wall 33m36s · on linux-x86_64
