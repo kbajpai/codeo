@@ -9,10 +9,7 @@
 
 ## Where this stands
 
-Round 1. The code, the CI workflow and its test, the ruleset and the docs were read, and shellcheck
-0.11.0 was run over every tracked shell file to size the work. Nothing is drafted yet: Q1-Q7 below
-decide the scope of the gate and the shape of the macOS job, and the plan is written once they are
-answered.
+Round 1, Q1-Q7 answered by the engineer in the conversation (recorded under each question). The one-time SC1007 scan found no typo. The draft is `.codeo/366/plan-draft.md` (8 tasks), awaiting the engineer's approval; nothing is open.
 
 ## Questions
 
@@ -28,6 +25,7 @@ fix work and touches most test files; leaving it out means the plan files a foll
 scripts and `tests/` in this issue · no preference, you pick.
 
 **Answer:**
+Shipped scripts only in this issue; file a follow-up issue for tests/ via /codeo:issue.
 
 ### Q2 — SC1007 (108 of the 154 findings): turn it off project-wide, or rewrite every site?
 
@@ -42,6 +40,7 @@ SC2178, SC2155, SC2100, ...) are fixed or given an inline disable with a reason 
 sites · no preference, you pick.
 
 **Answer:**
+Disable SC1007 in .shellcheckrc with a one-line reason (local a= b= and CDPATH= cd idioms); do a quick one-time scan of the 108 hits first to ensure none is an accidental typo.
 
 ### Q3 — Which severity fails the gate?
 
@@ -53,6 +52,7 @@ tasks more than double.
 · the default, `info` and `style` fail too · no preference, you pick.
 
 **Answer:**
+--severity=warning (errors and warnings fail).
 
 ### Q4 — Is the gate a new required check, or part of the existing `tests` check?
 
@@ -67,6 +67,7 @@ applied with `tools/rulesets.sh apply`, a `ci.requiredChecks` entry, and edits t
 named `shellcheck` · no preference, you pick.
 
 **Answer:**
+A shellcheck job inside the tests aggregator (needs: [containers, shard, shellcheck]), no new required check name.
 
 ### Q5 — Should `bash tests/run.sh` run shellcheck too, and at which version?
 
@@ -83,6 +84,7 @@ test that calls it, the runner's own shellcheck · CI only, no test in `tests/ru
 preference, you pick.
 
 **Answer:**
+One script (tools/shellcheck.sh), a tests/shellcheck.test.sh that calls it (skipping with a note when shellcheck is absent, and skipped in CI shard jobs if needed to avoid runner version mismatch), and CI shellcheck job pinned to 0.11.0 with SHA-256 verification.
 
 ### Q6 — Is the macOS job required for merging?
 
@@ -95,6 +97,7 @@ either way.
 (recommended) · required through the `tests` aggregator · no preference, you pick.
 
 **Answer:**
+Its own top-level macos job, visible on PRs/main, not required (outside the tests aggregator), with no continue-on-error.
 
 ### Q7 — Which suites does the macOS job run, and what happens to one that fails there?
 
@@ -113,6 +116,7 @@ gets its own issue (recommended) · the curated list; fix every failure in this 
 `tests/run.sh` on macOS · no preference, you pick.
 
 **Answer:**
+Curated list (tests/mac-check.sh suites under Homebrew bash >= 4.3, plus serve-portable, cmd-mode, host, install, and a /bin/bash 3.2 syntax check on host scripts); any suite that fails on macOS for an outside reason leaves the list and gets its own /codeo:issue.
 
 ## Notes
 
@@ -122,6 +126,9 @@ gets its own issue (recommended) · the curated list; fix every failure in this 
   `templates/containers/.devcontainer/codeo`, `tests/fixtures/codeo-1.0.12`.
 - Other workflow in flight: #367 `feat/367-use-gtimeout-fallback-across-all`, at `init`, no
   footprint and no changed files yet, so nothing can be compared with it until it has a plan.
+- 2026-12-13 — the SC1007 scan Q2 asked for: all 108 hits in the shipped scripts are empty multi-variable declarations (`a= b= c=`) or `CDPATH= cd`; none is a typo.
+- Later work, no issue yet: add shellcheck over `tests/` (178 warnings at 0.11.0 with the plan's flags) as its own gate. `/codeo:issue` is refused in this checkout (role `issue:366`); file it with `/codeo:issue` in the home checkout.
+- Other workflow in flight, #367 (`feat/367-use-gtimeout-fallback-across-all`): at `init`, no footprint, no changed files, so no overlap can be shown yet; `overlap.sh` is run on the written footprint at the hand-off.
 - No invariants document, no shared environment and no `wiki` module are configured; the overlay
   has no `plan-shape`, `proof-of-done` or `wiki-rules` section, so the generic forms apply.
 
@@ -132,3 +139,4 @@ _Pending — written at the hand-off._
 ## Log
 
 - 2026-12-13 — Q1-Q7 raised · cost: codeo 1.1.1 · 5m · fable-5-2 78k in + 872k cached / 6k out · time: model 1m12s · tools 3m28s · network 0m00s · engineer 0m00s · idle 0m00s · wall 4m40s · on linux-x86_64
+- 2026-12-13 — Q1-Q7 answered; draft written, awaiting approval · cost: codeo 1.1.1 · 21m · fable-5-2 88k in + 1.2M cached / 12k out · sonnet-5-5 140k in + 1.8M cached / 35k out · time: model 5m42s · tools 6m53s · network 0m00s · engineer 8m38s · idle 0m00s · wall 21m13s · on linux-x86_64
