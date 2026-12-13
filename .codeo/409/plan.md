@@ -98,6 +98,25 @@ mirror must not be written through; those cases take a private copy first (my ca
 The timing figures are standalone runs on an idle machine for the acceptance criteria's "locally";
 under `tests/run.sh`'s parallelism every file is slower (my assumption).
 
+### Footprint
+
+files:
+- tests/release.test.sh
+- tests/wiki.test.sh
+- tests/fixtures/codeo-command-lib.sh
+- tests/codeo-command.test.sh
+- tests/codeo-command-rm.test.sh
+- tests/codeo-command-check.test.sh
+- tests/codeo-command-go-done-serve.test.sh
+- tests/codeo-command-update.test.sh
+- tests/codeo-command-update-2.test.sh
+- tests/codeo-command-cases.test.sh
+- CONTRIBUTING.md
+- changelog.d/409.md
+wiki: none
+exclusive: none
+sequenced: none
+
 ## Outcome
 
 _Pending — written at the hand-off._
