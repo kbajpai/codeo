@@ -35,7 +35,7 @@ assert_eq "patterns" ".codeo/done/
 docs/plans/" "$patterns"
 
 case_desc=tracking_is_unchanged
-listed=$(git -C "$plugin_root" ls-files .codeo/done docs/plans | head -n 1)
+listed=$(git -C "$plugin_root" ls-files .codeo/done docs/plans)
 if [[ -z $listed ]]; then
     echo "FAIL: $case_desc — git ls-files lists nothing under .codeo/done or docs/plans"
     failures=$((failures + 1))
@@ -52,7 +52,7 @@ elif [[ -f $plugin_root/.rgignore ]]; then
         echo needle > "$work/$f"
     done
     # --no-require-git: the scratch directory is not a repository; --no-ignore-parent: ignore outer files.
-    found=$(cd "$work" && rg --no-require-git --no-ignore-parent -l needle | sort)
+    found=$(cd "$work" && rg --hidden --no-require-git --no-ignore-parent -l needle | sort)
     assert_eq "search lists only src/a.md" "src/a.md" "$found"
     named=$(cd "$work" && rg --no-require-git --no-ignore-parent -l needle .codeo/done/1/qc.md)
     assert_eq "a named file is still searched" ".codeo/done/1/qc.md" "$named"
