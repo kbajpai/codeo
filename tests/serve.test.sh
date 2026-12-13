@@ -1333,8 +1333,7 @@ t_deauthorize_forgets_the_pool_name() {
     grep -qx 'name=box1' "$scratch/ihome/serve.conf" || fail "name not recorded"
     verb deauthorize ssh-ed25519 AAAAPOOLKEY1
     [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
-    if grep -q '^name=' "$scratch/ihome/serve.conf"; then fail "name remains: $(<"$scratch/ihome/serve.conf")"; fi
-    grep -qx 'owner=tester' "$scratch/ihome/serve.conf" || fail "owner lost"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf remains: $(<"$scratch/ihome/serve.conf")"
 }
 
 t_authorize_warns_on_docker_desktop_in_wsl2() {
@@ -1632,6 +1631,83 @@ t_authorize_writes_name_to_serve_conf() {
     inst_reset
     inst install
     grep -qx 'name=local' "$scratch/ihome/serve.conf" || fail "install: no name=local: $(<"$scratch/ihome/serve.conf")"
+}
+
+t_deauthorize_of_the_last_key_returns_a_worker_to_unconfigured() {
+    worker_fixture box1 AAAAPOOLKEY1
+    mkdir -p "$scratch/ihome/docker-config"
+    echo '{}' >"$scratch/ihome/docker-config/config.json"
+    printf 'ssh-rsa AAAAOTHER me@laptop\n' >>"$scratch/ssh/authorized_keys"
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    [[ "$rc" == 0 && "$out" == "serve: deauthorized" ]] || fail "rc=$rc out=$out err=$err"
+    [[ ! -e "$scratch/ihome/serve.conf" && ! -e "$scratch/ihome/docker-config" ]] || fail "worker files remain"
+    [[ "$(<"$scratch/ssh/authorized_keys")" == "ssh-rsa AAAAOTHER me@laptop" ]] || fail "authorized_keys: $(<"$scratch/ssh/authorized_keys")"
+    printf 'owner=tester\n' >"$scratch/ihome/serve.conf"
+    verb authorize ssh-ed25519 AAAAPOOLKEY2 box2
+    [[ "$rc" == 0 ]] || fail "authorize after: rc=$rc err=$err"
+}
+
+t_deauthorize_keeps_a_worker_that_holds_another_key() {
+    worker_fixture box1 AAAAPOOLKEY1
+    printf 'restrict,command="CODEO_SERVE_HOME=%s bash %s request" ssh-ed25519 AAAAPOOLKEY2 codeo-serve\n' "$scratch/ihome" "$serve" >>"$scratch/ssh/authorized_keys"
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    [[ "$rc" == 0 ]] || fail "rc=$rc err=$err"
+    grep -q 'AAAAPOOLKEY1' "$scratch/ssh/authorized_keys" && fail "the first key remains"
+    grep -q 'AAAAPOOLKEY2 codeo-serve' "$scratch/ssh/authorized_keys" || fail "the second key is gone"
+    [[ -f "$scratch/ihome/serve.conf" ]] || fail "serve.conf removed"
+}
+
+t_deauthorize_refuses_on_a_controller() {
+    inst_reset
+    inst install
+    [[ "$rc" == 0 ]] || fail "install: rc=$rc err=$err"
+    local before
+    before=$(snap)
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    refused_untouched "$before" "this host is the controller: deauthorize is for workers; run codeo serve uninstall to remove the service here"
+}
+
+t_deauthorize_on_an_unconfigured_host_succeeds_and_touches_nothing() {
+    inst_reset
+    rm -f "$scratch/ihome/serve.conf"
+    local before
+    before=$(snap)
+    verb deauthorize ssh-ed25519 AAAAPOOLKEY1
+    [[ "$rc" == 0 && "$out" == "serve: deauthorized" ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$(snap)" == "$before" ]] || fail "a file changed: $(snap)"
+    [[ ! -s "$calls" ]] || fail "ran a command: $(<"$calls")"
+}
+
+t_uninstall_on_a_worker_needs_neither_gh_nor_docker() {
+    # shellcheck source=fixtures/path-without.sh
+    source "$repo/tests/fixtures/path-without.sh"
+    worker_fixture box1 AAAAPOOLKEY1
+    mkdir -p "$scratch/ihome/docker-config" "$scratch/onlyuname"
+    echo '{}' >"$scratch/ihome/docker-config/config.json"
+    printf 'ssh-rsa AAAAOTHER me@laptop\n' >>"$scratch/ssh/authorized_keys"
+    ln -sf "$scratch/bin/uname" "$scratch/onlyuname/uname"
+    run_path="$scratch/onlyuname:$(path_without "$scratch/nogh" gh docker)"
+    rc=0
+    CODEO_SERVE_HOME="$scratch/ihome" CODEO_SSH_DIR="$scratch/ssh" PATH="$run_path" \
+        "$bash_abs" "$serve" uninstall >"$scratch/out" 2>"$scratch/err" || rc=$?
+    run_path=
+    out=$(<"$scratch/out")
+    err=$(<"$scratch/err")
+    [[ "$rc" == 0 && "$out" == $'serve: uninstalled\nserve: this host was the worker box1: if its controller is reachable, run codeo serve remove box1 there' ]] || fail "rc=$rc out=$out err=$err"
+    [[ "$(<"$scratch/ssh/authorized_keys")" == "ssh-rsa AAAAOTHER me@laptop" ]] || fail "authorized_keys: $(<"$scratch/ssh/authorized_keys")"
+    [[ ! -e "$scratch/ihome/serve.conf" && ! -e "$scratch/ihome/docker-config" ]] || fail "worker files remain"
+    [[ ! -s "$calls" ]] || fail "ran a command: $(<"$calls")"
+    inst install
+    [[ "$rc" == 0 ]] || fail "install after: rc=$rc err=$err"
+}
+
+t_uninstall_on_a_controller_is_unchanged() {
+    inst_reset
+    inst install
+    inst uninstall
+    [[ "$rc" == 0 && "$out" == "serve: uninstalled" ]] || fail "rc=$rc out=$out err=$err"
+    [[ ! -e "$scratch/ihome/serve.conf" ]] || fail "serve.conf remains"
+    grep -q '^docker volume rm codeo-serve-tester'"$vsuf"'$' "$calls" || fail "no volume rm: $(<"$calls")"
 }
 
 t_deauthorize_removes_only_that_key() {
@@ -2026,6 +2102,12 @@ cases=(
     t_an_unknown_role_value_is_ignored
     t_authorize_writes_name_to_serve_conf
     t_deauthorize_removes_only_that_key
+    t_deauthorize_of_the_last_key_returns_a_worker_to_unconfigured
+    t_deauthorize_keeps_a_worker_that_holds_another_key
+    t_deauthorize_refuses_on_a_controller
+    t_deauthorize_on_an_unconfigured_host_succeeds_and_touches_nothing
+    t_uninstall_on_a_worker_needs_neither_gh_nor_docker
+    t_uninstall_on_a_controller_is_unchanged
     t_holds_reports_present_and_absent
     t_holds_rejects_bad_number
     t_request_refuses_authorize_deauthorize_holds

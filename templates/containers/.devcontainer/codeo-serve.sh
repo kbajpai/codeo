@@ -925,23 +925,24 @@ cmd_authorize() {
     echo "serve: authorized $name"
 }
 
-# forget_name: remove name= from serve.conf (the name the home machine gave this host), keeping every other line.
-forget_name() {
-    local f kept="" line
-    f="$(serve_home)/serve.conf"
-    [[ -f "$f" ]] || return 0
-    while IFS= read -r line || [[ -n "$line" ]]; do
-        case "$line" in name=*) ;; *) kept="$kept$line"$'\n' ;; esac
-    done <"$f"
-    printf '%s' "$kept" >"$f"
+# forget_worker: remove serve.conf and the docker config this host holds, which returns a worker to unconfigured.
+forget_worker() {
+    rm -f "$(serve_home)/serve.conf" "$(serve_home)/docker-config/config.json"
+    rmdir "$(serve_home)/docker-config" 2>/dev/null || true
 }
 
-# cmd_deauthorize <key-type> <key-blob>: remove the line of that key, and no other.
+# cmd_deauthorize <key-type> <key-blob>: remove the line of that key, and no other. A worker whose last line goes is
+# unconfigured again; a controller refuses; an unconfigured host has nothing to remove.
 cmd_deauthorize() {
     [[ "$1" =~ ^[a-z0-9@.-]+$ ]] || die "bad key type"
     [[ "$2" =~ ^[A-Za-z0-9+/=]+$ ]] || die "bad key"
-    drop_line "$1" "$2"
-    forget_name
+    case $(machine_role) in
+        controller) die "this host is the controller: deauthorize is for workers; run codeo serve uninstall to remove the service here" ;;
+        worker)
+            drop_line "$1" "$2"
+            if [[ $(our_line_count) -eq 0 ]]; then forget_worker; fi
+            ;;
+    esac
     echo "serve: deauthorized"
 }
 
@@ -992,9 +993,17 @@ empty_script='rm -f /d/id_ed25519 /d/known_hosts /d/client.conf'
 # uses the volume, the key files on it); touch nothing else. No private key is left behind.
 cmd_uninstall() {
     need_platform
+    if [[ $(machine_role) == worker ]]; then
+        local wname
+        wname=$(machine_name)
+        drop_line
+        forget_worker
+        echo "serve: uninstalled"
+        echo "serve: this host was the worker $wname: if its controller is reachable, run codeo serve remove $wname there"
+        return 0
+    fi
     drop_line
-    rm -f "$(serve_home)/serve.conf" "$(serve_home)/docker-config/config.json"
-    rmdir "$(serve_home)/docker-config" 2>/dev/null || true
+    forget_worker
     init_names # the key and serve.conf are gone before this asks gh: no login leaves only the volume
     if ! command -v docker >/dev/null 2>&1; then
         echo "serve: docker not found; the volume $serve_volume was not checked"
