@@ -30,6 +30,10 @@ If the `/codeo:*` commands are not listed after the hook ran, start a new sessio
 bash tests/run.sh [pattern]   # runs tests/*.test.sh whose name contains the pattern
 ```
 
+`bash tests/run.sh --shard <k>/<N> [pattern]` runs the k-th of N balanced shards of the matching files (CI runs six), and `bash tests/run.sh --list [pattern]` prints the files that would run, in dispatch order, without running them.
+
+Files are dispatched largest first by weight: the seconds `tests/weights.tsv` lists for a file, or else its size in bytes divided by 1000. A stale or missing entry is harmless, and a new test that takes a long time belongs in the table. `tests/gnu-free-<suite>.test.sh` are the BSD-stub runs of the five suites `tests/gnu-free.test.sh` names, one file each.
+
 Tests run under `set -euo pipefail`, so a producer piped into `grep -q` dies of SIGPIPE when the match comes early, and the pipeline fails on a loaded machine. A test writes `grep -q X <(producer)` or `grep -q X <<<"$v"`, and `tests/pipefail-safe.test.sh` fails a test statement whose pipeline ends in `grep -q`, `--quiet` or `--silent`. A test that bounds elapsed time uses a bound well above its idle time and well below the stall it catches, so load cannot trip it.
 
 A test that feeds a hook which may exit without reading its input (the no-`jq` path, `CODEO_HOME_EDITS=allow`) passes the JSON as a here-string, `( … bash "$hook") <<<"$json"`, never `producer | ( … )`, because the producer is killed by SIGPIPE when the hook exits first and `pipefail` reports 141.

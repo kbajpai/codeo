@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Structural checks on .github/workflows/ci.yml (issue #408), read as text: the required check `tests` is an
+# aggregator behind a `containers` job and a matrix of N shards of tests/run.sh. Each case is a function
+# named in the final cases=( ... ) array.
+#
+#   bash tests/ci-workflow.test.sh
+#
+# Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
+# line per problem and exits 1 otherwise.
+set -euo pipefail
+
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+ci="$repo/.github/workflows/ci.yml"
+ruleset="$repo/.github/rulesets/main-checks.json"
+
+b=""
+failures=0
+current=""
+
+# fail <message>: record one failure against the running case.
+fail() {
+    printf 'FAIL %s: %s\n' "$current" "$1"
+    failures=$((failures + 1))
+}
+
+# job_block <job>: the lines of one job (its key sits at two spaces), comment lines dropped.
+job_block() {
+    awk -v job="$1" '$0 == "  " job ":" { on = 1; next } on && /^  [A-Za-z_-]+:/ { exit } on && $0 !~ /^[[:space:]]*#/ { print }' "$ci"
+}
+
+# need_job <job>: sets $b to the block of <job>; records a failure and returns 1 when the job is absent.
+# (Not run in a subshell, so the failure count survives.)
+need_job() {
+    b=$(job_block "$1")
+    if [[ -z $b ]]; then
+        fail "ci.yml has no job named $1"
+        return 1
+    fi
+}
+
+tests_job_is_an_aggregator_that_always_runs() {
+    need_job tests || return 0
+    grep -Eq '^    needs: \[containers, shard\]$' <<<"$b" || fail "tests does not have needs: [containers, shard]"
+    grep -Eq '^    if: always\(\)$' <<<"$b" || fail "tests does not have if: always()"
+    ! grep -q 'continue-on-error' <<<"$b" || fail "tests sets continue-on-error"
+}
+
+tests_job_requires_every_result_to_be_success() {
+    need_job tests || return 0
+    grep -Fq 'needs.containers.result' <<<"$b" || fail "tests does not read needs.containers.result"
+    grep -Fq 'needs.shard.result' <<<"$b" || fail "tests does not read needs.shard.result"
+    grep -Eq '"\$CONTAINERS" == success' <<<"$b" || fail "tests does not compare \$CONTAINERS to success"
+    grep -Eq '"\$SHARDS" == success' <<<"$b" || fail "tests does not compare \$SHARDS to success"
+}
+
+containers_job_checks_the_rendered_files() {
+    need_job containers || return 0
+    grep -Eq 'run: bash scripts/containers\.sh --check$' <<<"$b" || fail "containers does not run bash scripts/containers.sh --check"
+}
+
+shard_job_is_a_six_way_matrix_of_run_sh() {
+    local list n runn
+    need_job shard || return 0
+    grep -Eq '^      fail-fast: false$' <<<"$b" || fail "shard does not set fail-fast: false"
+    list=$(sed -n 's/^        shard: \[\(.*\)\]$/\1/p' <<<"$b")
+    [[ -n $list ]] || { fail "shard has no matrix shard: [...] list"; return 0; }
+    n=$(tr ',' '\n' <<<"$list" | grep -c '[0-9]') || n=0
+    [[ $n -eq 6 ]] || fail "the matrix lists $n shards, expected 6"
+    runn=$(sed -n 's|^ *run: bash tests/run\.sh --shard \${{ matrix\.shard }}/\([0-9][0-9]*\)$|\1|p' <<<"$b")
+    [[ -n $runn ]] || { fail "shard has no run: bash tests/run.sh --shard \${{ matrix.shard }}/N line"; return 0; }
+    [[ $runn == "$n" ]] || fail "the run line says /$runn but the matrix lists $n shards"
+    [[ $runn == 6 ]] || fail "the shard count is $runn, expected 6"
+}
+
+every_shard_number_is_listed_once() {
+    local list n k count
+    need_job shard || return 0
+    list=$(sed -n 's/^        shard: \[\(.*\)\]$/\1/p' <<<"$b")
+    [[ -n $list ]] || { fail "shard has no matrix shard: [...] list"; return 0; }
+    n=$(tr ',' '\n' <<<"$list" | grep -c '[0-9]') || n=0
+    for ((k = 1; k <= n; k++)); do
+        count=$(tr ',' '\n' <<<"$list" | tr -d ' ' | grep -cx "$k") || count=0
+        [[ $count -eq 1 ]] || fail "shard $k is listed $count times"
+    done
+    [[ -z $(tr ',' '\n' <<<"$list" | tr -d ' ' | grep -vx '[0-9][0-9]*' || true) ]] || fail "the matrix holds a non-number"
+}
+
+main_checks_ruleset_still_requires_tests() {
+    [[ -f $ruleset ]] || { fail "$ruleset is missing"; return 0; }
+    jq -e '[.rules[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context] | index("tests") != null' "$ruleset" >/dev/null \
+        || fail "main-checks.json does not require the context tests"
+}
+
+cases=(tests_job_is_an_aggregator_that_always_runs tests_job_requires_every_result_to_be_success
+    containers_job_checks_the_rendered_files shard_job_is_a_six_way_matrix_of_run_sh
+    every_shard_number_is_listed_once main_checks_ruleset_still_requires_tests)
+for c in "${cases[@]}"; do
+    current=$c
+    "$c"
+done
+
+if [[ $failures -ne 0 ]]; then
+    exit 1
+fi
+echo "all cases passed"
