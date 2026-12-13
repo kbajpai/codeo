@@ -42,6 +42,19 @@ None.
 
 **Deferred, for `/codeo:triage`:** `review.sh`'s unsafe-`plansDir` check misses `./`, `*` and `../x/..` (the export then fails loudly) and the exclude pathspec is glob-interpreted (`:(exclude,literal)` would be exact); `prune.sh` can stage a plan shared by a kept and a pruned issue, and accepts a detached HEAD; the dossier page omits the fallback for a `close.md`-less dossier and `docs/review-engine.md` omits the unsafe-`plansDir` fallback; triage step 6 does not say what a run abandoned before step 6 leaves (safe: the dossiers are read again).
 
+### Round 2 — 2026-12-13
+(send-back from qc.md round 1)
+
+QC round 1 stopped at the sync: #372 merged to `main` first and conflicted with this branch. Both findings were checked against the code and held.
+
+- **F1, conflict with `main` (merge `c1d74f7`).** `sync-main.sh` merged `origin/main`; two files conflicted and were resolved against both changes' intent:
+  - `docs/review-engine.md`: the `repoContext` paragraph keeps #372's `repo-files.txt` text and this branch's two additions, the copy leaving out the exported repository's own `plansDir` and an input file being sent whether or not it sits under `plansDir`.
+  - `tests/review.test.sh`: this branch's `plans_repo` helper and five cases kept beside #372's cases, and the `for c in` list is #372's list with the five `plansDir` cases in front.
+- **F2, files outside the footprint** (`tests/doctor.test.sh`, `tests/readme.test.sh`): both are the recorded deviations of round 1 (the `prune.keep` doctor case and the `known_keys` entry), kept. The plan has one round, so this does not block. `/codeo:plan` owns the footprint text; nothing was edited here.
+- **Also changed on `main`**, re-checked against this branch's work: `changelog.d/372.md`, `docs/review-engine.md`, `docs/troubleshooting.md`, `lib/review/prompt-*.txt` (six files), `scripts/review.sh`, `tests/agy-fixtures.test.sh`, `tests/fixtures/agy/*`, `tests/review-docs.test.sh`, `tests/review.test.sh`. `scripts/review.sh` merged without a conflict; this branch's change stays inside `export_copy`, #372's in the prompt and listing code. `docs/troubleshooting.md` merged without a conflict (this branch's block is appended at the end).
+- **Checks after the merge:** `bash tests/run.sh review.test`, `review-docs`, `links`, `readme` and `changelog` each print `all cases passed`. `overlap.sh 377` prints nothing. The `shell` suite's build command `true` exits 0. The full suite is `/codeo:qc`'s.
+
 ## Log
 
 - 2026-12-13 — implemented plan docs/plans/2026-12-13-reduce-token-consumption-377.md (9 tasks, 12 commits) · cost: codeo 1.1.1 · 107m · sonnet-5-5 1.1M in + 34.3M cached / 161k out · time: model 101m46s · tools 5m09s · network 0m00s · engineer 0m00s · idle 0m00s · wall 106m55s · on linux-x86_64
+- 2026-12-13 — round 2: merged origin/main (#372), resolved docs/review-engine.md and tests/review.test.sh · cost: codeo 1.1.1 · 2m · sonnet-5-5 166k in + 1.3M cached / 4k out · time: model 0m33s · tools 1m16s · network 0m00s · engineer 0m00s · idle 0m00s · wall 1m49s · on linux-x86_64
