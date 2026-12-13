@@ -1,14 +1,20 @@
 # <test file> TAB <seconds>: how long the file takes (8 files at once on 8 cores, 2026-12-13). run.sh
 # dispatches largest-first and deals shards by it; a file not listed weighs its size in bytes / 1000.
 # A name that no longer exists, or a line that is not "<name> TAB <integer>", is ignored.
-codeo-command.test.sh	377
+codeo-command.test.sh	57
+codeo-command-rm.test.sh	58
+codeo-command-update-2.test.sh	58
+codeo-command-update.test.sh	55
+codeo-command-check.test.sh	41
+codeo-command-go-done-serve.test.sh	31
 doctor.test.sh	209
-wiki.test.sh	197
+wiki-fingerprint.test.sh	106
+wiki.test.sh	66
 gnu-free-intake-lease.test.sh	124
-gnu-free-release.test.sh	130
+gnu-free-release.test.sh	117
 devcontainer.test.sh	131
 gnu-free-dossier-check.test.sh	79
-release.test.sh	337
+release.test.sh	139
 intake-lease.test.sh	180
 dossier-check.test.sh	111
 review.test.sh	89

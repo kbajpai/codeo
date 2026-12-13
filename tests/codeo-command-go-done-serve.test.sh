@@ -1,0 +1,679 @@
+#!/usr/bin/env bash
+# Guards .devcontainer/codeo, the host command, for the go, done and serve commands.
+# Split out of tests/codeo-command.test.sh (issue #409); the stubbed host, the helpers and the tool mirror live in
+# tests/fixtures/codeo-command-lib.sh. Each case is a function named in the final cases=( ... ) array.
+#
+#   bash tests/codeo-command-go-done-serve.test.sh
+#
+# Exits 0 and prints "all cases passed" when every case holds; prints one "FAIL <case>: <detail>"
+# line per problem and exits 1 otherwise.
+set -euo pipefail
+
+# shellcheck source=fixtures/codeo-command-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/fixtures/codeo-command-lib.sh"
+
+t_serve_runs_script() {
+    local sub
+    for sub in install uninstall check; do
+        cm_setup "$current-$sub"
+        cd "$cm_dir/h"
+        cm_run serve "$sub"
+        cd "$repo"
+        [[ "$cm_status" -eq 0 ]] || fail "$sub: exit $cm_status"
+        expect_call "codeo-serve.sh $sub pwd=$cm_home"
+    done
+}
+
+# cm_pool_stub: a logging codeo-pool.sh in the home directory, like the other script stubs.
+cm_pool_stub() {
+    cp "$cm_home/codeo-serve.sh" "$cm_home/codeo-pool.sh"
+}
+
+t_serve_pool_verbs_run_scripts() {
+    local line which
+    for line in "pool:add a me@h:2222" "pool:add a me@h" "pool:remove a" "pool:hosts" \
+        "serve:authorize ssh-ed25519 AAAAC3Nz+/= a" "serve:authorize ssh-ed25519 AAAAC3Nz+/= a alice" "serve:deauthorize ssh-ed25519 AAAAC3Nz+/=" "serve:holds 5"; do
+        which=${line%%:*}
+        cm_setup "$current-${line//[^a-z0-9]/_}"
+        cm_pool_stub
+        cd "$cm_dir/h"
+        # shellcheck disable=SC2086
+        cm_run serve ${line#*:}
+        cd "$repo"
+        [[ "$cm_status" -eq 0 ]] || fail "$line: exit $cm_status, err: $cm_err"
+        expect_call "codeo-$which.sh ${line#*:} pwd=$cm_home"
+    done
+}
+
+t_serve_pool_bad_arguments_are_usage_errors() {
+    local a
+    for a in "add" "add a" "add a me@h x" "add A me@h" "add a me" "add a @h" "add a me@" "add a me@h:0" "add a me@h:123456" "add a me@-h" "add a -u@h" \
+        "add 1a me@h" "add aaaaaaaaaaaaaaaaaaaaaaaaa me@h" "remove" "remove a b" "remove A" "hosts x" \
+        "authorize" "authorize ssh-ed25519 AAAA" "authorize ssh-ed25519 AA!A a" "authorize ssh-ed25519 AAAA A" "authorize ssh-ed25519 AAAA a b c" "authorize ssh-ed25519 AAAA a -b" "authorize ssh-ed25519 AAAA a a;b" \
+        "deauthorize ssh-ed25519" "deauthorize ssh-ed25519 AA!A" "holds" "holds 0" "holds 05" "holds x" "holds 5 6" "sync" "holder 5" "run a shell 5"; do
+        cm_setup "$current"
+        # shellcheck disable=SC2086
+        cm_run serve $a
+        [[ "$cm_status" -eq 2 ]] || fail "serve $a: exit $cm_status, want 2"
+        [[ "$cm_err" == "usage: "* ]] || fail "serve $a: stderr: $cm_err"
+        expect_no_script
+    done
+}
+
+t_serve_downloads_missing_pool_script() {
+    cm_setup "$current"
+    rm -f "$cm_home/codeo-pool.sh"
+    cm_run serve hosts
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q "^curl --connect-timeout 10 --max-time 60 -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-pool.sh\$" "$cm_dir/calls" || fail "no download"
+    [[ -x "$cm_home/codeo-pool.sh" ]] || fail "not installed executable"
+}
+
+t_serve_bad_arguments_are_usage_errors() {
+    local a
+    for a in "" "install extra" "start 5 x" "request" "check --bogus" "Install"; do
+        cm_setup "$current"
+        # shellcheck disable=SC2086
+        cm_run serve $a
+        [[ "$cm_status" -eq 2 ]] || fail "serve $a: exit $cm_status, want 2"
+        [[ "$cm_err" == "usage: "* ]] || fail "serve $a: stderr: $cm_err"
+        expect_no_script
+    done
+}
+
+t_serve_downloads_missing_script() {
+    cm_setup "$current"
+    rm -f "$cm_home/codeo-serve.sh"
+    cm_run serve check
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q "^curl --connect-timeout 10 --max-time 60 -fsSL -o $cm_home/.* https://raw.githubusercontent.com/kbajpai/codeo/main/.devcontainer/codeo-serve.sh\$" "$cm_dir/calls" || fail "no download"
+    [[ -x "$cm_home/codeo-serve.sh" ]] || fail "not installed executable"
+}
+
+t_serve_pool_verbs_fetch_only_the_pool_script() {
+    cm_setup "$current"
+    rm -f "$cm_home/codeo-serve.sh" "$cm_home/codeo-pool.sh"
+    printf 'codeo-serve.sh\n' >"$cm_dir/missing"
+    cm_run serve hosts
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ -x "$cm_home/codeo-pool.sh" ]] || fail "pool script not fetched"
+}
+
+t_serve_home_beats_codeo_home_for_the_role() {
+    cm_setup "$current"
+    mkdir -p "$cm_dir/sh"
+    printf 'name=w1\n' >"$cm_dir/sh/serve.conf"
+    CODEO_SERVE_HOME="$cm_dir/sh" cm_run home
+    [[ $cm_status -eq 1 ]] || fail "status $cm_status"
+    [[ "$cm_err" == "codeo: home: this host is a worker (w1); run codeo home on the controller" ]] || fail "stderr: $cm_err"
+    expect_no_script
+}
+
+t_go_prints_the_resolved_name() {
+    go_setup "$current"
+    cm_keychain
+    echo Backlog >"$cm_dir/board_status"
+    STUB_OSUSER=nobody STUB_LOGIN=Carol.Smith done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'container: codeo-carol-smith-5\nbranch: feat/5-x' ]] || fail "stdout: $cm_out"
+}
+
+t_go_refuses_an_unowned_container() {
+    go_setup "$current"
+    cm_keychain
+    echo Backlog >"$cm_dir/board_status"
+    echo codeo-carol-smith-5 >"$cm_dir/psnames"
+    : >"$cm_dir/owner"
+    STUB_LOGIN=Carol.Smith done_run go 5
+    [[ "$cm_status" -ne 0 ]] || fail "go succeeded: $cm_out"
+    [[ "$cm_err" == *"codeo-carol-smith-5 has no owner label"* ]] || fail "stderr: $cm_err"
+    [[ "$cm_out" != *"container: "* ]] || fail "stdout: $cm_out"
+}
+
+t_done_removes_when_every_proof_passes() {
+    done_setup "$current"
+    done_run done 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "docker rm -f codeo-alice-5"
+    expect_call "docker volume rm codeo-alice-5"
+    [[ "$cm_out" == "removed codeo-alice-5"* ]] || fail "stdout: $cm_out"
+    expect_call "cleanup.sh prove 5 pwd=$cm_dir/clone"
+    expect_call "git -C $cm_dir/clone fetch -q origin"
+    local got
+    got=$(grep -E '^(cleanup|intake)\.sh (record|commit)' "$cm_dir/calls")
+    [[ "$got" == "cleanup.sh record 5 pwd=$cm_dir/clone"$'\n'"intake.sh commit cleanup docs(codeo): cleanup removal recorded for #5 pwd=$cm_dir/clone" ]] || fail "record calls: $got"
+    ! grep -qE '^(claude|gh) ' "$cm_dir/calls" || fail "claude or gh called"
+}
+
+t_done_names_the_failed_proof_and_removes_nothing() {
+    local p
+    for p in issue pull-request branch dossier lease; do
+        done_setup "$current-$p"
+        printf '5\tfailed\t%s\n' "$p" >"$cm_dir/prove_out"
+        done_run done 5 --container
+        [[ "$cm_status" -eq 1 ]] || fail "$p: exit $cm_status"
+        [[ "$cm_err" == "codeo: done: #5 is not finished: $p failed; nothing removed" ]] || fail "$p: stderr: $cm_err"
+        ! grep -q '^docker' "$cm_dir/calls" || fail "$p: docker called"
+        ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "$p: recorded"
+    done
+}
+
+t_done_proves_locally_removes_remotely_and_records_locally() {
+    done_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    done_run done 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local got
+    got=$(grep -E '^(cleanup|intake|codeo-pool)\.sh' "$cm_dir/calls")
+    [[ "$got" == "cleanup.sh prove 5 pwd=$cm_dir/clone"$'\n'"codeo-pool.sh holder 5 pwd=$cm_home"$'\n'"codeo-pool.sh run b rm 5 pwd=$cm_home"$'\n'"cleanup.sh record 5 pwd=$cm_dir/clone"$'\n'"intake.sh commit cleanup docs(codeo): cleanup removal recorded for #5 pwd=$cm_dir/clone" ]] ||
+        fail "order: $got"
+    expect_no_script_but_pool
+}
+
+t_done_remote_failure_records_nothing() {
+    done_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    echo 4 >"$cm_dir/run_rc"
+    done_run done 5
+    [[ "$cm_status" -eq 4 ]] || fail "exit $cm_status"
+    ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "recorded"
+}
+
+t_done_removes_nothing_when_the_proof_fails() {
+    done_setup "$current"
+    pool_stub
+    echo b >"$cm_dir/holder_out"
+    printf '5\tfailed\tbranch\n' >"$cm_dir/prove_out"
+    done_run done 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    ! grep -q '^codeo-pool.sh' "$cm_dir/calls" || fail "asked the pool before the proof: $(cat "$cm_dir/calls")"
+    ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "recorded"
+}
+
+t_done_local_holder_removes_here() {
+    done_setup "$current"
+    pool_stub
+    done_run done 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "docker rm -f codeo-alice-5"
+    [[ "$(grep -c '^codeo-pool.sh holder' "$cm_dir/calls")" -eq 1 ]] || fail "holder asked twice: $(cat "$cm_dir/calls")"
+}
+
+t_done_unsaved_work_still_refuses() {
+    done_setup "$current"
+    printf 'abc1234\n' >"$cm_dir/g_rev-list"
+    done_run done 5 --container
+    expect_refused abc1234
+    grep -qF 'holds work that exists only there' <<<"$cm_err" || fail "not rm's line: $cm_err"
+    ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "recorded"
+}
+
+t_done_container_not_found_records_nothing() {
+    done_setup "$current"
+    touch "$cm_dir/gone" "$cm_dir/start_fail"
+    done_run done 5 --container
+    [[ "$cm_status" -eq 1 && "$cm_err" == "codeo: no container codeo-alice-5 found; nothing removed" ]] || fail "$cm_status $cm_err"
+    ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "recorded"
+}
+
+t_done_record_failure_warns_and_exits_zero() {
+    done_setup "$current"
+    touch "$cm_dir/record_fail"
+    done_run done 5 --container
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == "codeo: warning: #5 was removed but the removal was not recorded: cleanup: no origin" ]] || fail "stderr: $cm_err"
+    ! grep -q 'intake.sh' "$cm_dir/calls" || fail "committed after a failed record"
+}
+
+t_done_passes_the_kind_flag_to_rm() {
+    done_setup "$current"
+    done_run done 5 --sandbox
+    expect_call "codeo-sandbox.sh end 5 pwd=$cm_home"
+    ! grep -q -- '--force' "$cm_dir/calls" || fail "force passed"
+    local got
+    got=$(grep -E '^(cleanup|intake)\.sh (record|commit)' "$cm_dir/calls")
+    [[ "$got" == "cleanup.sh record 5 pwd=$cm_dir/clone"$'\n'"intake.sh commit cleanup docs(codeo): cleanup removal recorded for #5 pwd=$cm_dir/clone" ]] || fail "sandbox record calls: $got"
+}
+
+t_done_sandbox_end_failure_records_nothing() {
+    done_setup "$current"
+    echo 7 >"$cm_dir/status"
+    done_run done 5 --sandbox
+    [[ "$cm_status" -eq 7 ]] || fail "exit $cm_status, want 7"
+    ! grep -qE 'cleanup.sh record|intake.sh' "$cm_dir/calls" || fail "recorded"
+}
+
+t_done_never_passes_force() {
+    done_setup "$current"
+    done_run done 5 --force
+    [[ "$cm_status" -eq 2 && "$cm_err" == usage:* ]] || fail "$cm_status $cm_err"
+    [[ ! -s "$cm_dir/calls" ]] || fail "calls: $(cat "$cm_dir/calls")"
+}
+
+t_done_dies_with_codeo_roots_line() {
+    done_setup "$current"
+    rm -f "$cm_dir/plug/scripts/lock.sh"
+    done_run done 5 --container
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == "codeo: codeo-root: CODEO_ROOT=$cm_dir/plug has no scripts/lock.sh" ]] || fail "stderr: $cm_err"
+    ! grep -q '^docker' "$cm_dir/calls" || fail "docker called"
+}
+
+# go_setup: done_setup's home clone and stub plugin root, plus real jq, a claude stub (prints $d/claude_out,
+# exits $d/claude_rc, and when it runs moves the lookup state to has_after/branches_after, as a pushed branch
+# would) and board.sh/config.sh stubs (board.sh prints $d/board_status, exits $d/board_rc).
+go_setup() {
+    done_setup "$1"
+    rm -f "$cm_dir/bin/jq"
+    cat >"$cm_dir/bin/claude" <<'STUB'
+#!/bin/bash
+d=${0%/bin/*}
+echo "claude $* pwd=$(pwd)" >>"$d/calls"
+if [[ -e "$d/has_after" ]]; then cp "$d/has_after" "$d/has"; cp "$d/branches_after" "$d/branches"; fi
+[[ ! -e "$d/claude_err" ]] || cat "$d/claude_err" >&2
+cat "$d/claude_out"
+exit "$(cat "$d/claude_rc")"
+STUB
+    chmod +x "$cm_dir/bin/claude"
+    printf '{"subtype":"success","is_error":false,"result":"all done","permission_denials":[]}\n' >"$cm_dir/claude_out"
+    echo 0 >"$cm_dir/claude_rc"
+    printf 'feat/5-x\n' >"$cm_dir/has_after"
+    printf 'feat/5-x\n' >"$cm_dir/branches_after"
+    echo Ready >"$cm_dir/board_status"
+    cat >"$cm_dir/plug/scripts/board.sh" <<'STUB'
+#!/bin/bash
+d=${0%/plug/*}
+echo "board.sh $* pwd=$(pwd)" >>"$d/calls"
+[[ ! -e "$d/board_warn" ]] || cat "$d/board_warn" >&2
+[[ "$1" != status ]] || cat "$d/board_status"
+if [[ "$1" == set && -e "$d/board_set_rc" ]]; then echo "board refused the move" >&2; exit "$(cat "$d/board_set_rc")"; fi
+exit "$(cat "$d/board_rc" 2>/dev/null || echo 0)"
+STUB
+    cat >"$cm_dir/plug/scripts/config.sh" <<'STUB'
+#!/bin/bash
+d=${0%/plug/*}
+echo "config.sh $*" >>"$d/calls"
+case "$2" in
+    *ready*) cat "$d/ready_name" 2>/dev/null || echo Ready ;;
+    *) cat "$d/backlog_name" 2>/dev/null || echo Backlog ;;
+esac
+STUB
+}
+
+go_calls() { grep -E '^(security|board\.sh|claude|codeo-container\.sh)' "$cm_dir/calls"; }
+
+t_go_runs_the_steps_in_order() {
+    go_setup "$current"
+    cm_keychain
+    echo Darwin >"$cm_dir/uname_out"
+    echo Backlog >"$cm_dir/board_status"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    local want="security show-keychain-info $cm_dir/h/Library/Keychains/login.keychain-db
+board.sh status 5 pwd=$cm_dir/clone
+board.sh set 5 ready --from backlog pwd=$cm_dir/clone
+claude -p /codeo:init #5 --approved --output-format json --permission-prompts none --allowedTools Skill Read Glob Grep Write Edit Bash pwd=$cm_dir/clone
+codeo-container.sh issue 5 feat/5-x pwd=$cm_home"
+    [[ "$(go_calls)" == "$want" ]] || fail "calls: $(go_calls)"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x' ]] || fail "stdout: $cm_out"
+}
+
+t_go_ready_card_is_not_moved() {
+    go_setup "$current"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    ! grep -q '^board.sh set' "$cm_dir/calls" || fail "card moved"
+    grep -q '^claude ' "$cm_dir/calls" || fail "no claude call"
+}
+
+t_go_missing_jq_stops_before_the_board() {
+    go_setup "$current"
+    rm -f "$cm_dir/bin/jq" "$cm_dir/sys/jq"
+    echo Backlog >"$cm_dir/board_status"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == "codeo: go: home: jq is not installed" ]] || fail "stderr: $cm_err"
+    ! grep -qE '^(board.sh|claude|codeo-container)' "$cm_dir/calls" || fail "later step ran: $(cat "$cm_dir/calls")"
+}
+
+t_go_missing_claude_stops_before_the_board() {
+    go_setup "$current"
+    rm -f "$cm_dir/bin/claude"
+    echo Backlog >"$cm_dir/board_status"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == "codeo: go: home: claude is not installed" ]] || fail "stderr: $cm_err"
+    ! grep -qE '^(board.sh|codeo-container)' "$cm_dir/calls" || fail "later step ran: $(cat "$cm_dir/calls")"
+}
+
+t_go_board_set_failure_stops_before_claude() {
+    go_setup "$current"
+    echo Backlog >"$cm_dir/board_status"
+    echo 1 >"$cm_dir/board_set_rc"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == "codeo: go: board: could not move #5 to Ready: board refused the move" ]] || fail "stderr: $cm_err"
+    grep -q '^board.sh set 5 ready --from backlog' "$cm_dir/calls" || fail "no set call"
+    ! grep -qE '^(claude|codeo-container)' "$cm_dir/calls" || fail "later step ran: $(cat "$cm_dir/calls")"
+}
+
+t_go_none_and_unset_cards_are_set_to_ready() {
+    local s
+    for s in none unset; do
+        go_setup "$current-$s"
+        echo "$s" >"$cm_dir/board_status"
+        done_run go 5
+        [[ "$cm_status" -eq 0 ]] || fail "$s: exit $cm_status, err: $cm_err"
+        expect_call "board.sh set 5 ready --from backlog pwd=$cm_dir/clone"
+    done
+}
+
+t_go_refuses_a_card_past_ready() {
+    local s
+    for s in "In progress" "In review" Done; do
+        go_setup "$current-${s// /-}"
+        echo "$s" >"$cm_dir/board_status"
+        done_run go 5
+        [[ "$cm_status" -eq 1 ]] || fail "$s: exit $cm_status"
+        [[ "$cm_err" == "codeo: go: board: "*"$s"* ]] || fail "$s: stderr: $cm_err"
+        [[ "$(wc -l <"$cm_dir/err")" -eq 1 ]] || fail "$s: not one line: $cm_err"
+        ! grep -qE '^(claude|docker|codeo-container)' "$cm_dir/calls" || fail "$s: later step ran: $(cat "$cm_dir/calls")"
+        ! grep -q '^board.sh set' "$cm_dir/calls" || fail "$s: card moved"
+    done
+}
+
+t_go_without_a_board_skips_the_move() {
+    go_setup "$current"
+    echo 3 >"$cm_dir/board_rc"
+    echo "board: not configured" >"$cm_dir/board_status"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_err" == "codeo: note: go: board: not configured, skipped" ]] || fail "stderr: $cm_err"
+    ! grep -q '^board.sh set' "$cm_dir/calls" || fail "card moved"
+    grep -q '^claude ' "$cm_dir/calls" || fail "no claude call"
+}
+
+t_go_existing_branch_stops_before_the_board() {
+    go_setup "$current"
+    printf 'feat/5-old\n' >"$cm_dir/branches"
+    printf 'feat/5-old\n' >"$cm_dir/has"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == "codeo: go: branch: "*"feat/5-old"*"codeo issue 5 feat/5-old"*"/codeo:init #5"* ]] || fail "stderr: $cm_err"
+    ! grep -qE '^(board.sh|claude|codeo-container)' "$cm_dir/calls" || fail "later step ran: $(cat "$cm_dir/calls")"
+}
+
+t_go_stops_on_each_init_failure() {
+    local c
+    for c in exit nonjson subtype denied nobranch two; do
+        go_setup "$current-$c"
+        case $c in
+            exit) echo 1 >"$cm_dir/claude_rc" ;;
+            nonjson) echo 'not json at all' >"$cm_dir/claude_out" ;;
+            subtype) echo '{"subtype":"error_max_turns","is_error":false,"result":"ran out"}' >"$cm_dir/claude_out" ;;
+            denied) echo '{"subtype":"success","is_error":false,"result":"blocked","permission_denials":[{"tool_name":"Bash"},{"tool_name":"Write"}]}' >"$cm_dir/claude_out" ;;
+            nobranch) rm -f "$cm_dir/has_after" "$cm_dir/branches_after"
+                echo '{"subtype":"success","is_error":false,"result":"Which scope do you want?"}' >"$cm_dir/claude_out" ;;
+            two) printf 'feat/5-x\nfeat/5-y\n' >"$cm_dir/has_after"; cp "$cm_dir/has_after" "$cm_dir/branches_after" ;;
+        esac
+        done_run go 5
+        [[ "$cm_status" -eq 1 ]] || fail "$c: exit $cm_status"
+        [[ "$(head -n 1 "$cm_dir/err")" == "codeo: go: init: "* || "$(head -n 1 "$cm_dir/err")" == "codeo: go: verify: "* ]] || fail "$c: stderr: $cm_err"
+        [[ "$(grep -c '^codeo: ' "$cm_dir/err")" -eq 1 ]] || fail "$c: not one codeo line: $cm_err"
+        ! grep -q '^codeo-container.sh' "$cm_dir/calls" || fail "$c: container step ran"
+        case $c in
+            exit) [[ "$(head -n 1 "$cm_dir/err")" == "codeo: go: init: claude exited 1" ]] || fail "$c: $cm_err" ;;
+            nonjson) grep -q 'not JSON' <<<"$cm_err" || fail "$c: $cm_err" ;;
+            subtype) grep -q 'error_max_turns' <<<"$cm_err" && grep -q '^    ran out$' "$cm_dir/err" || fail "$c: $cm_err" ;;
+            denied) grep -q 'Bash, Write' <<<"$cm_err" || fail "$c: $cm_err" ;;
+            nobranch) grep -q '^codeo: go: verify: ' "$cm_dir/err" && grep -q '^    Which scope do you want?$' "$cm_dir/err" || fail "$c: $cm_err" ;;
+            two) grep -q '^codeo: go: verify: .*feat/5-x feat/5-y' "$cm_dir/err" || fail "$c: $cm_err" ;;
+        esac
+    done
+}
+
+t_go_moves_the_card_only_from_backlog() {
+    go_setup "$current"
+    echo Backlog >"$cm_dir/board_status"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "board.sh set 5 ready --from backlog pwd=$cm_dir/clone"
+    go_setup "$current-moved"
+    echo Backlog >"$cm_dir/board_status"
+    echo 4 >"$cm_dir/board_set_rc"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit 4 of board.sh stopped go: $cm_status, err: $cm_err"
+    grep -q '^codeo: note: .*#5' <<<"$cm_err" || fail "no note: $cm_err"
+    expect_call "board.sh set 5 ready --from backlog pwd=$cm_dir/clone"
+    grep -q '^claude ' "$cm_dir/calls" || fail "go did not go on"
+    expect_call "codeo-container.sh issue 5 feat/5-x pwd=$cm_home"
+}
+
+t_go_names_the_retry_when_the_label_read_fails_after_the_start() {
+    go_setup "$current"
+    echo codeo-5 >"$cm_dir/psnames"
+    touch "$cm_dir/label_fail"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q '^codeo: go: container: .*the branch is pushed.*codeo go 5 again' <<<"$cm_err" || fail "stderr: $cm_err"
+}
+
+t_go_names_the_refusal_when_the_started_container_is_not_the_callers() {
+    go_setup "$current"
+    echo codeo-alice-5 >"$cm_dir/psnames"
+    echo bob >"$cm_dir/owner"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    grep -q 'belongs to bob' <<<"$cm_err" || fail "no refusal naming the owner: $cm_err"
+    grep -q '^codeo: go: container: the container started; see the line above.*codeo go 5 again' <<<"$cm_err" || fail "stderr: $cm_err"
+    [[ "$cm_err" != *"owner could not be read"* ]] || fail "misleading line: $cm_err"
+}
+
+t_go_container_failure_says_how_to_retry() {
+    go_setup "$current"
+    echo 1 >"$cm_dir/status"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_err" == *"codeo: go: container: codeo issue 5 feat/5-x failed; the branch is pushed: retry with codeo issue 5 feat/5-x" ]] || fail "stderr: $cm_err"
+}
+
+t_go_passes_kind_and_yes_to_issue() {
+    go_setup "$current"
+    done_run go 5 --sandbox --yes
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "codeo-sandbox.sh issue 5 feat/5-x --yes pwd=$cm_home"
+}
+
+t_go_keychain_locked_makes_no_other_call() {
+    go_setup "$current"
+    cm_keychain
+    echo Darwin >"$cm_dir/uname_out"
+    echo 36 >"$cm_dir/security_status"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "status $cm_status"
+    [[ "$cm_err" == "codeo: the login keychain is locked, "* ]] || fail "stderr: $cm_err"
+    [[ "$(wc -l <"$cm_dir/calls")" -eq 1 ]] || fail "calls: $(cat "$cm_dir/calls")"
+}
+
+t_go_never_passes_bare() {
+    go_setup "$current"
+    done_run go 5
+    ! grep -qE -- "--bare|--dangerously-skip-permissions" <(grep "^claude " "$cm_dir/calls") || fail "claude called with a banned flag"
+}
+
+t_go_odd_claude_output_is_one_init_line() {
+    local c
+    for c in array string number denials_string subtype_number; do
+        go_setup "$current-$c"
+        case $c in
+            array) echo '[{"type":"result","subtype":"success"}]' >"$cm_dir/claude_out" ;;
+            string) echo '"hello"' >"$cm_dir/claude_out" ;;
+            number) echo '42' >"$cm_dir/claude_out" ;;
+            denials_string) echo '{"subtype":"success","is_error":false,"result":"x","permission_denials":"Bash"}' >"$cm_dir/claude_out" ;;
+            subtype_number) echo '{"subtype":7,"is_error":false,"result":"x"}' >"$cm_dir/claude_out" ;;
+        esac
+        done_run go 5
+        [[ "$cm_status" -eq 1 ]] || fail "$c: exit $cm_status"
+        [[ "$(grep -c '^codeo: go: init: ' "$cm_dir/err")" -eq 1 ]] || fail "$c: stderr: $cm_err"
+        ! grep -qi 'jq:' "$cm_dir/err" || fail "$c: raw jq error: $cm_err"
+        ! grep -q '^codeo-container.sh' "$cm_dir/calls" || fail "$c: container step ran"
+    done
+}
+
+t_go_stderr_warning_on_success_is_not_the_path() {
+    go_setup "$current"
+    printf '#!/bin/bash\necho "warning: noise" >&2\necho home\n' >"$cm_dir/clone/.devcontainer/scripts/role.sh"
+    printf '\necho "warning: root noise" >&2\n' >>"$cm_dir/clone/.devcontainer/scripts/codeo-root.sh"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x' ]] || fail "stdout: $cm_out"
+    expect_call "board.sh status 5 pwd=$cm_dir/clone"
+}
+
+t_go_creates_a_missing_home() {
+    go_setup "$current"
+    cm_home="$cm_dir/fresh/codeo"
+    done_run go 5
+    [[ -d "$cm_home" ]] || fail "home not created: $cm_err"
+    ! grep -q '^codeo: go: branch:' "$cm_dir/err" || fail "branch step failed: $cm_err"
+    expect_call "board.sh status 5 pwd=$cm_dir/clone"
+}
+
+t_go_home_that_cannot_be_created_is_one_home_line() {
+    go_setup "$current"
+    : >"$cm_dir/afile"
+    cm_home="$cm_dir/afile/codeo"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == "codeo: go: home: could not create $cm_home" ]] || fail "stderr: $cm_err"
+    ! grep -qE '^(board.sh|claude)' "$cm_dir/calls" || fail "later step ran"
+}
+
+t_go_honours_a_custom_ready_name() {
+    go_setup "$current"
+    echo Go >"$cm_dir/ready_name"
+    echo Go >"$cm_dir/board_status"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    ! grep -q '^board.sh set' "$cm_dir/calls" || fail "card moved"
+    grep -q '^claude ' "$cm_dir/calls" || fail "no claude call"
+}
+
+t_go_custom_backlog_name_is_still_moved() {
+    go_setup "$current"
+    echo Icebox >"$cm_dir/backlog_name"
+    echo Icebox >"$cm_dir/board_status"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    expect_call "board.sh set 5 ready --from backlog pwd=$cm_dir/clone"
+}
+
+t_go_refusal_names_the_configured_names() {
+    go_setup "$current"
+    echo Go >"$cm_dir/ready_name"
+    echo Icebox >"$cm_dir/backlog_name"
+    echo Done >"$cm_dir/board_status"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$cm_err" == "codeo: go: board: the card of #5 is Done, not Go or Icebox; nothing started" ]] || fail "stderr: $cm_err"
+}
+
+t_go_shows_the_last_claude_stderr_line() {
+    go_setup "$current"
+    echo 1 >"$cm_dir/claude_rc"
+    printf 'first\nnot logged in\n\n' >"$cm_dir/claude_err"
+    echo '{"result":"partial"}' >"$cm_dir/claude_out"
+    done_run go 5
+    [[ "$cm_status" -eq 1 ]] || fail "exit $cm_status"
+    [[ "$(head -n 1 "$cm_dir/err")" == "codeo: go: init: claude exited 1: not logged in" ]] || fail "stderr: $cm_err"
+    [[ "$(grep -c '^codeo: ' "$cm_dir/err")" -eq 1 ]] || fail "not one codeo line: $cm_err"
+    grep -q '^    partial$' "$cm_dir/err" || fail "result text missing: $cm_err"
+}
+
+t_go_board_stderr_is_not_the_status() {
+    go_setup "$current"
+    echo "warning: gh is out of date" >"$cm_dir/board_warn"
+    done_run go 5
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    ! grep -q '^board.sh set' "$cm_dir/calls" || fail "card moved"
+    grep -q '^claude ' "$cm_dir/calls" || fail "no claude call"
+}
+
+t_go_names_a_sandbox_by_kind() {
+    go_setup "$current"
+    done_run go 5 --sandbox
+    [[ "$cm_status" -eq 0 ]] || fail "exit $cm_status, err: $cm_err"
+    [[ "$cm_out" == $'sandbox: codeo-5\nbranch: feat/5-x' ]] || fail "flag: $cm_out"
+    go_setup "$current-saved"
+    echo sandbox >"$cm_home/default"
+    done_run go 5
+    [[ "$cm_out" == $'sandbox: codeo-5\nbranch: feat/5-x' ]] || fail "saved default: $cm_out"
+    go_setup "$current-override"
+    echo sandbox >"$cm_home/default"
+    done_run go 5 --container
+    [[ "$cm_out" == $'container: codeo-alice-5\nbranch: feat/5-x' ]] || fail "--container: $cm_out"
+}
+
+cases=(
+    t_serve_runs_script
+    t_serve_bad_arguments_are_usage_errors
+    t_serve_pool_verbs_run_scripts
+    t_serve_pool_bad_arguments_are_usage_errors
+    t_serve_downloads_missing_pool_script
+    t_serve_downloads_missing_script
+    t_serve_pool_verbs_fetch_only_the_pool_script
+    t_serve_home_beats_codeo_home_for_the_role
+    t_go_refuses_an_unowned_container
+    t_go_prints_the_resolved_name
+    t_done_removes_when_every_proof_passes
+    t_done_names_the_failed_proof_and_removes_nothing
+    t_done_unsaved_work_still_refuses
+    t_done_proves_locally_removes_remotely_and_records_locally
+    t_done_remote_failure_records_nothing
+    t_done_removes_nothing_when_the_proof_fails
+    t_done_local_holder_removes_here
+    t_done_container_not_found_records_nothing
+    t_done_record_failure_warns_and_exits_zero
+    t_done_passes_the_kind_flag_to_rm
+    t_done_sandbox_end_failure_records_nothing
+    t_done_never_passes_force
+    t_done_dies_with_codeo_roots_line
+    t_go_runs_the_steps_in_order
+    t_go_ready_card_is_not_moved
+    t_go_missing_jq_stops_before_the_board
+    t_go_missing_claude_stops_before_the_board
+    t_go_board_set_failure_stops_before_claude
+    t_go_none_and_unset_cards_are_set_to_ready
+    t_go_refuses_a_card_past_ready
+    t_go_without_a_board_skips_the_move
+    t_go_existing_branch_stops_before_the_board
+    t_go_stops_on_each_init_failure
+    t_go_container_failure_says_how_to_retry
+    t_go_moves_the_card_only_from_backlog
+    t_go_names_the_retry_when_the_label_read_fails_after_the_start
+    t_go_names_the_refusal_when_the_started_container_is_not_the_callers
+    t_go_passes_kind_and_yes_to_issue
+    t_go_keychain_locked_makes_no_other_call
+    t_go_never_passes_bare
+    t_go_odd_claude_output_is_one_init_line
+    t_go_stderr_warning_on_success_is_not_the_path
+    t_go_creates_a_missing_home
+    t_go_home_that_cannot_be_created_is_one_home_line
+    t_go_honours_a_custom_ready_name
+    t_go_custom_backlog_name_is_still_moved
+    t_go_refusal_names_the_configured_names
+    t_go_shows_the_last_claude_stderr_line
+    t_go_board_stderr_is_not_the_status
+    t_go_names_a_sandbox_by_kind
+)
+
+for current in "${cases[@]}"; do
+    "$current"
+done
+
+if ((failures > 0)); then
+    exit 1
+fi
+echo "all cases passed"

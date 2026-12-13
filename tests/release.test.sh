@@ -43,6 +43,16 @@ assert_not_contains() {
     fi
 }
 
+# Ends the run: reports the failure count (exit 1) or "all cases passed" (exit 0).
+finish_cases() {
+    if ((failures > 0)); then
+        echo "$failures failure(s)"
+        exit 1
+    fi
+    echo "all cases passed"
+    exit 0
+}
+
 # The current version of the checkout under test, and one that is always lower than it: the patch number minus one,
 # or the previous minor (patch 0) or major (minor and patch 0). Cases that depend on the current version use these,
 # never a literal released version.
@@ -63,7 +73,7 @@ seed_paths=(.claude-plugin .codeo/config.json .codeo/overlays .devcontainer .sbx
 
 # Builds a scratch repository on branch release/<version> (default v99.0.0) with a local bare origin;
 # prints its path.
-new_release_repo() {
+new_release_repo_scratch() {
     local version=${1:-v99.0.0} repo f
     repo=$(mktemp -d "$scratch_root/repo.XXXXXX")
     while IFS= read -r f; do
@@ -92,6 +102,48 @@ new_release_repo() {
     )
     printf '%s\n' "$repo"
 }
+
+# The same repository as new_release_repo_scratch builds, built once as $scratch_root/release-template (plus its
+# bare origin) and copied per call with cp -a; the copy's origin is repointed at its own bare repository and it
+# is put on release/<version>. Cases that set seed_hook keep the from-scratch path: the hook's changes belong in
+# the seed commit. A case never writes to the template.
+new_release_repo() {
+    local version=${1:-v99.0.0} repo f tpl="$scratch_root/release-template"
+    if [[ -n ${seed_hook:-} ]]; then
+        new_release_repo_scratch "$@"
+        return
+    fi
+    if [[ ! -d $tpl.origin.git ]]; then
+        rm -rf "$tpl"
+        mkdir -p "$tpl"
+        while IFS= read -r f; do
+            [[ -e $plugin_root/$f ]] || continue
+            mkdir -p "$tpl/$(dirname "$f")"
+            cp -p "$plugin_root/$f" "$tpl/$f"
+        done < <(cd "$plugin_root" && git ls-files --cached --others --exclude-standard -- "${seed_paths[@]}")
+        if ! grep -qs '^Config schema: ' "$tpl"/changelog.d/[0-9]*.md; then
+            mkdir -p "$tpl/changelog.d"
+            printf 'Config schema: 1 (unchanged)\nShared state: none\nSafe to bump mid-workflow: yes\n\n- A fixture change.\n' > "$tpl/changelog.d/9000.md"
+        fi
+        (
+            cd "$tpl"
+            git init -q -b main
+            git add -A
+            git commit -q -m "seed"
+            git clone -q --bare . "$tpl.origin.git"
+            git remote add origin "$tpl.origin.git"
+            git fetch -q origin
+            git branch -q --set-upstream-to=origin/main main
+        )
+    fi
+    repo=$(mktemp -d "$scratch_root/repo.XXXXXX")
+    cp -a "$tpl/." "$repo/"
+    cp -a "$tpl.origin.git" "$repo.origin.git"
+    git -C "$repo" remote set-url origin "$repo.origin.git"
+    git -C "$repo" checkout -q -b "release/$version"
+    printf '%s\n' "$repo"
+}
+
 
 # Runs tools/release.sh in $repo with the given arguments; sets rc, out and err.
 rr() {
@@ -539,8 +591,50 @@ want=$(printf '%s\n' "$from_update" .devcontainer/codeo.1 install.sh | LC_ALL=C 
 assert_eq "covered" "$want" "$(printf '%s\n' "$from_script" | LC_ALL=C sort)"
 assert_eq "covered count" 9 "$(printf '%s\n' "$from_script" | wc -l | tr -d ' ')"
 
-# The nested run takes about a minute; it is skipped inside itself. It runs this file at a repository that has
-# just been prepared as a release, which is what the release pull request's CI runs.
+case_desc=release_docs_name_the_script
+checklist=$(cat "$plugin_root/docs/release-checklist.md")
+assert_contains "checklist prepare" "bash tools/release.sh prepare" "$checklist"
+assert_contains "checklist publish" "bash tools/release.sh publish" "$checklist"
+assert_contains "checklist dry run" "--dry-run" "$checklist"
+assert_contains "checklist CODEO_VERSION" "CODEO_VERSION" "$checklist"
+assert_not_contains "checklist old move list" "move to the release before it" "$checklist"
+assert_contains "contributing heading" "## Cutting a release" "$(cat "$plugin_root/CONTRIBUTING.md")"
+assert_not_contains "install test ordering stub" "v1.0.15" "$(cat "$plugin_root/tests/install.test.sh")"
+
+# --- No GNU-only tools: the GNU hash tool hidden behind a shasum, a sed that refuses -i -----------------------------------
+
+# These stubs link every other tool found on PATH when they are made; the publish cases below make their own once the stub gh is on PATH.
+bsd_prep_dir="$scratch_root/bsd-prepare"
+make_bsd_stubs "$bsd_prep_dir"
+bsd_prep=$(bsd_path "$bsd_prep_dir")
+# rrp <PATH> <args...>   rr with a different PATH.
+rrp() {
+    local p=$1
+    shift
+    PATH="$p" rr "$@"
+}
+
+case_desc=prepare_without_sed_i_or_gnu_hash
+repo=$(new_release_repo)
+rr prepare v99.0.0 --date 2026-12-02
+assert_eq "rc gnu" 0 "$rc"
+want_sums=$(cat "$repo/SHA256SUMS")
+repo=$(new_release_repo)
+rrp "$bsd_prep" prepare v99.0.0 --date 2026-12-02
+assert_eq "rc stubbed" 0 "$rc"
+assert_eq "no sed or hash error" "" "$err"
+assert_eq "SHA256SUMS bytes" "$want_sums" "$(cat "$repo/SHA256SUMS")"
+assert_eq ".TH" '.TH CODEO 1 "2026-12-02" "codeo 99.0.0" "codeo manual"' "$(cd "$repo" && th_line "$tpl_dir/codeo.1")"
+assert_eq "CODEO_VERSION" "CODEO_VERSION=99.0.0" "$(grep '^CODEO_VERSION=' "$repo/$tpl_dir/codeo")"
+verify_rc=0
+verify_sums "$repo" || verify_rc=$?
+assert_eq "SHA256SUMS verifies" 0 "$verify_rc"
+
+# The nested run is skipped inside itself (CODEO_RELEASE_TEST_NESTED, which tests/gnu-free-release.test.sh also sets to skip
+# it). It runs this file's cases up to, not including, the publish section at a repository that has just been prepared as a
+# release, and stops there because the nested invocation also sets CODEO_RELEASE_TEST_STOP_AT_PUBLISH; the publish cases
+# build their own repositories, run once on the checkout under test, and the release pull request's own CI runs the whole
+# file there. The release docs and BSD prepare cases above run in the nested run too.
 case_desc=release_tests_survive_a_release
 if [[ -z ${CODEO_RELEASE_TEST_NESTED:-} ]]; then
     # v98.0.0, not v99.0.0: the nested file cuts v99.0.0 itself and needs a lower current version
@@ -550,10 +644,16 @@ if [[ -z ${CODEO_RELEASE_TEST_NESTED:-} ]]; then
     (cd "$plugin_root" && cp -R tests docs CONTRIBUTING.md "$repo/")
     commit_all "release v98.0.0"
     nested_rc=0
-    nested_out=$(cd "$repo" && env -u CODEO_RELEASE_TEST_CMD -u CODEO_RELEASE_RAW_BASE CODEO_RELEASE_TEST_NESTED=1 \
+    nested_out=$(cd "$repo" && env -u CODEO_RELEASE_TEST_CMD -u CODEO_RELEASE_RAW_BASE CODEO_RELEASE_TEST_NESTED=1 CODEO_RELEASE_TEST_STOP_AT_PUBLISH=1 \
         bash tests/release.test.sh 2>&1) || nested_rc=$?
     assert_eq "nested rc" 0 "$nested_rc"
+    assert_contains "nested run ends before publish" "nested: stopped before publish" "$nested_out"
     assert_eq "nested last line" "all cases passed" "$(printf '%s\n' "$nested_out" | tail -n 1)"
+fi
+
+if [[ -n ${CODEO_RELEASE_TEST_STOP_AT_PUBLISH:-} ]]; then
+    echo "nested: stopped before publish"
+    finish_cases
 fi
 
 # ---- publish ----------------------------------------------------------------------------------------
@@ -854,43 +954,10 @@ err=$(cat "$scratch_root/err")
 assert_eq "rc unset" 0 "$rc"
 assert_not_contains "no raw base warning when unset" "CODEO_RELEASE_RAW_BASE" "$err"
 
-case_desc=release_docs_name_the_script
-checklist=$(cat "$plugin_root/docs/release-checklist.md")
-assert_contains "checklist prepare" "bash tools/release.sh prepare" "$checklist"
-assert_contains "checklist publish" "bash tools/release.sh publish" "$checklist"
-assert_contains "checklist dry run" "--dry-run" "$checklist"
-assert_contains "checklist CODEO_VERSION" "CODEO_VERSION" "$checklist"
-assert_not_contains "checklist old move list" "move to the release before it" "$checklist"
-assert_contains "contributing heading" "## Cutting a release" "$(cat "$plugin_root/CONTRIBUTING.md")"
-assert_not_contains "install test ordering stub" "v1.0.15" "$(cat "$plugin_root/tests/install.test.sh")"
-
-# --- No GNU-only tools: the GNU hash tool hidden behind a shasum, a sed that refuses -i -----------------------------------
-
+# Made here, after the stub gh is on PATH: the stubs link the tools found on PATH now, and these cases run publish, which calls gh.
 bsd_dir="$scratch_root/bsd"
 make_bsd_stubs "$bsd_dir"
 bsd=$(bsd_path "$bsd_dir")
-# rrp <PATH> <args...>   rr with a different PATH.
-rrp() {
-    local p=$1
-    shift
-    PATH="$p" rr "$@"
-}
-
-case_desc=prepare_without_sed_i_or_gnu_hash
-repo=$(new_release_repo)
-rr prepare v99.0.0 --date 2026-12-02
-assert_eq "rc gnu" 0 "$rc"
-want_sums=$(cat "$repo/SHA256SUMS")
-repo=$(new_release_repo)
-rrp "$bsd" prepare v99.0.0 --date 2026-12-02
-assert_eq "rc stubbed" 0 "$rc"
-assert_eq "no sed or hash error" "" "$err"
-assert_eq "SHA256SUMS bytes" "$want_sums" "$(cat "$repo/SHA256SUMS")"
-assert_eq ".TH" '.TH CODEO 1 "2026-12-02" "codeo 99.0.0" "codeo manual"' "$(cd "$repo" && th_line "$tpl_dir/codeo.1")"
-assert_eq "CODEO_VERSION" "CODEO_VERSION=99.0.0" "$(grep '^CODEO_VERSION=' "$repo/$tpl_dir/codeo")"
-verify_rc=0
-verify_sums "$repo" || verify_rc=$?
-assert_eq "SHA256SUMS verifies" 0 "$verify_rc"
 
 case_desc=publish_checks_sums_with_shasum_only
 new_published_repo
@@ -916,8 +983,4 @@ assert_contains "names the tools" "publish needs these tools, missing:" "$err"
 assert_contains "names the GNU tool" "256sum" "$err"
 assert_contains "names shasum" "shasum" "$err"
 
-if ((failures > 0)); then
-    echo "$failures failure(s)"
-    exit 1
-fi
-echo "all cases passed"
+finish_cases
