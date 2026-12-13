@@ -95,7 +95,7 @@ cat >"$scratch/bin/ssh" <<'STUB'
     echo
 } >>"$POOL_CALLS"
 case "$*" in
-    *deauthorize*) [[ ! -f "$POOL_CTL/ssh_fail_deauthorize" ]] || exit 255 ;;
+    *deauthorize*) [[ ! -f "$POOL_CTL/ssh_refuse_deauthorize" ]] || exit 1; [[ ! -f "$POOL_CTL/ssh_fail_deauthorize" ]] || exit 255 ;;
 esac
 case "$*" in
     *'serve env'*) [[ ! -f "$POOL_CTL/ssh_env_out" ]] || { cat "$POOL_CTL/ssh_env_out"; exit 0; } ;;
@@ -314,6 +314,12 @@ t_remove_warns_that_the_host_did_not_take_the_removal() {
     touch "$POOL_CTL/ssh_fail_deauthorize"
     run_pool remove b
     [[ "$rc" == 0 && "$err" == *"did not take the removal (it did not answer, or refused it)"* ]] || fail "rc=$rc err=$err"
+    reset
+    run_pool add b eng@10.0.0.5
+    touch "$POOL_CTL/ssh_refuse_deauthorize"
+    run_pool remove b
+    [[ "$rc" == 0 && "$err" == *"did not take the removal (it did not answer, or refused it)"* ]] || fail "refused: rc=$rc err=$err"
+    [[ ! -s "$home/pool.conf" ]] || fail "the entry is still there after a refusal"
 }
 
 t_add_refuses_a_duplicate_address_and_port() {
