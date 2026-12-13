@@ -43,6 +43,16 @@ assert_not_contains() {
     fi
 }
 
+# Ends the run: reports the failure count (exit 1) or "all cases passed" (exit 0).
+finish_cases() {
+    if ((failures > 0)); then
+        echo "$failures failure(s)"
+        exit 1
+    fi
+    echo "all cases passed"
+    exit 0
+}
+
 # The current version of the checkout under test, and one that is always lower than it: the patch number minus one,
 # or the previous minor (patch 0) or major (minor and patch 0). Cases that depend on the current version use these,
 # never a literal released version.
@@ -63,7 +73,7 @@ seed_paths=(.claude-plugin .codeo/config.json .codeo/overlays .devcontainer .sbx
 
 # Builds a scratch repository on branch release/<version> (default v99.0.0) with a local bare origin;
 # prints its path.
-new_release_repo() {
+new_release_repo_scratch() {
     local version=${1:-v99.0.0} repo f
     repo=$(mktemp -d "$scratch_root/repo.XXXXXX")
     while IFS= read -r f; do
@@ -92,6 +102,48 @@ new_release_repo() {
     )
     printf '%s\n' "$repo"
 }
+
+# The same repository as new_release_repo_scratch builds, built once as $scratch_root/release-template (plus its
+# bare origin) and copied per call with cp -a; the copy's origin is repointed at its own bare repository and it
+# is put on release/<version>. Cases that set seed_hook keep the from-scratch path: the hook's changes belong in
+# the seed commit. A case never writes to the template.
+new_release_repo() {
+    local version=${1:-v99.0.0} repo f tpl="$scratch_root/release-template"
+    if [[ -n ${seed_hook:-} ]]; then
+        new_release_repo_scratch "$@"
+        return
+    fi
+    if [[ ! -d $tpl.origin.git ]]; then
+        rm -rf "$tpl"
+        mkdir -p "$tpl"
+        while IFS= read -r f; do
+            [[ -e $plugin_root/$f ]] || continue
+            mkdir -p "$tpl/$(dirname "$f")"
+            cp -p "$plugin_root/$f" "$tpl/$f"
+        done < <(cd "$plugin_root" && git ls-files --cached --others --exclude-standard -- "${seed_paths[@]}")
+        if ! grep -qs '^Config schema: ' "$tpl"/changelog.d/[0-9]*.md; then
+            mkdir -p "$tpl/changelog.d"
+            printf 'Config schema: 1 (unchanged)\nShared state: none\nSafe to bump mid-workflow: yes\n\n- A fixture change.\n' > "$tpl/changelog.d/9000.md"
+        fi
+        (
+            cd "$tpl"
+            git init -q -b main
+            git add -A
+            git commit -q -m "seed"
+            git clone -q --bare . "$tpl.origin.git"
+            git remote add origin "$tpl.origin.git"
+            git fetch -q origin
+            git branch -q --set-upstream-to=origin/main main
+        )
+    fi
+    repo=$(mktemp -d "$scratch_root/repo.XXXXXX")
+    cp -a "$tpl/." "$repo/"
+    cp -a "$tpl.origin.git" "$repo.origin.git"
+    git -C "$repo" remote set-url origin "$repo.origin.git"
+    git -C "$repo" checkout -q -b "release/$version"
+    printf '%s\n' "$repo"
+}
+
 
 # Runs tools/release.sh in $repo with the given arguments; sets rc, out and err.
 rr() {
@@ -553,7 +605,13 @@ if [[ -z ${CODEO_RELEASE_TEST_NESTED:-} ]]; then
     nested_out=$(cd "$repo" && env -u CODEO_RELEASE_TEST_CMD -u CODEO_RELEASE_RAW_BASE CODEO_RELEASE_TEST_NESTED=1 \
         bash tests/release.test.sh 2>&1) || nested_rc=$?
     assert_eq "nested rc" 0 "$nested_rc"
+    assert_contains "nested run ends before publish" "nested: stopped before publish" "$nested_out"
     assert_eq "nested last line" "all cases passed" "$(printf '%s\n' "$nested_out" | tail -n 1)"
+fi
+
+if [[ -n ${CODEO_RELEASE_TEST_NESTED:-} ]]; then
+    echo "nested: stopped before publish"
+    finish_cases
 fi
 
 # ---- publish ----------------------------------------------------------------------------------------
@@ -916,8 +974,4 @@ assert_contains "names the tools" "publish needs these tools, missing:" "$err"
 assert_contains "names the GNU tool" "256sum" "$err"
 assert_contains "names shasum" "shasum" "$err"
 
-if ((failures > 0)); then
-    echo "$failures failure(s)"
-    exit 1
-fi
-echo "all cases passed"
+finish_cases
